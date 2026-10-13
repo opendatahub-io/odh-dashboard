@@ -10,3 +10,4 @@ done
 
 jest --silent "$@"
 node --test "$(dirname "$0")/package-subtree-files.integration.cjs"
+bash "$(dirname "$0")/tests/package-subtree-progress.sh"
