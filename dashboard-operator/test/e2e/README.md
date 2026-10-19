@@ -330,22 +330,25 @@ component registry should set it explicitly as the smoke quality gate.
   Jenkins collection and PR reporting.
 - Component quality-gate arguments are appended to the image entrypoint.
 
-### DevOps handoff (owned outside this repo)
+### Jenkins handoff and packaged-image migration
 
-These remain to be configured under RHOAIENG-96237 before early-gate E2E is
-live:
+Konflux registration of the `odh-dashboard-operator-e2e-ci` Component and its
+`build-pipeline-odh-dashboard-operator-e2e-ci` ServiceAccount is complete
+(RHAI-22609). Both image builds described above are enabled.
 
-1. Add `resources/configs/components-testing/components/dashboard-operator/main.yaml`
-   in `ods/jenkins` with `metadata.earlyGateTestRunner: shiftleft`, image
-   `quay.io/opendatahub/odh-dashboard-operator-e2e:odh-stable`,
+1. Configure `resources/configs/components-testing/components/dashboard-operator/main.yaml`
+   in `ods/jenkins` with `metadata.earlyGateTestRunner: shiftleft`,
    `workingDir: /e2e`, `resultsDir: /e2e/results`, and the smoke arguments above
-   under `qualityGatesMap.default`.
-2. ROSA HCP cluster-pool / Jenkins access for the component.
+   under `qualityGatesMap.default`. The entry can initially compile the workspace
+   source in a compatible toolchain image using `workspaceE2e`.
+2. Verify that the Jenkins runner can pull both a published `pr-<N>` tag and
+   `odh-stable` from `quay.io/opendatahub/odh-dashboard-operator-e2e`.
+3. Set `image.url` to `quay.io/opendatahub/odh-dashboard-operator-e2e` and
+   resolve PR tags against that repository, with `odh-stable` as the fallback.
+   If the entry used workspace compilation, remove `workspaceE2e`, the
+   toolchain-only `releaseTag`, and the interim runner hooks in the same change.
 
-Completed: Konflux tenant registration of the `odh-dashboard-operator-e2e-ci`
-Component and its `build-pipeline-odh-dashboard-operator-e2e-ci` ServiceAccount
-(RHAI-22609). The temporary `false` guard has been removed from both PipelineRun
-CEL expressions, so the `.tekton` E2E builds described above are live.
+Cluster test execution requires ROSA HCP cluster-pool and Jenkins access.
 
 ## Authoring Scenarios
 
