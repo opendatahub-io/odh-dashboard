@@ -80,7 +80,7 @@ describe(
           if (isS390x && testData.servingRuntimeName && testData.servingRuntimeYamlPath) {
             const runtimeYamlPath = testData.servingRuntimeYamlPath;
             cy.log(`Creating ServingRuntime for s390x: ${testData.servingRuntimeName}`);
-            cleanupTemplates(testData.servingRuntime).then(() => {
+            cleanupTemplates(testData.servingRuntimeName).then(() => {
               if (!applicationNamespace) {
                 throw new Error('APPLICATIONS_NAMESPACE is not configured.');
               }
@@ -101,7 +101,7 @@ describe(
       }
       if (isS390x && testData.servingRuntimeName) {
         cy.log(`Cleaning up ServingRuntime: ${testData.servingRuntimeName}`);
-        cleanupTemplates(testData.servingRuntime);
+        cleanupTemplates(testData.servingRuntimeName);
       }
       if (!projectName) {
         return;
