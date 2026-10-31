@@ -45,6 +45,10 @@ var _ = Describe("ModelCatalogRepository", func() {
 			To(Equal("https://model-catalog.test.svc.cluster.local:8443/api/mcp_catalog/v1alpha1"))
 		Expect(repository.ResolveServerAddress("model-catalog.test.svc.cluster.local", 8443, true, AgentCatalogAPIPath)).
 			To(Equal("https://model-catalog.test.svc.cluster.local:8443/api/agent_catalog/v1alpha1"))
+		Expect(repository.ResolveServerAddress("model-catalog.test.svc.cluster.local", 8443, true, ModelCatalogV1APIPath)).
+			To(Equal("https://model-catalog.test.svc.cluster.local:8443/api/model_catalog/v1"))
+		Expect(repository.ResolveServerAddress("model-catalog.test.svc.cluster.local", 8443, true, ServingRuntimeCatalogAPIPath)).
+			To(Equal("https://model-catalog.test.svc.cluster.local:8443/api/serving_runtime_catalog/v1"))
 	})
 
 	It("falls back to the portable service DNS suffix", func() {
