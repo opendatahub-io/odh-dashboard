@@ -8,5 +8,10 @@
     "path": "packages/cypress/cypress/tests/e2e/maasPortal/testMaaSPortalOpenShift.cy.ts",
     "owner": "quality-e2e-testing-reviewers",
     "reason": "Requires a pre-enabled MaaS Portal, an OpenShift test user in rhods-users, and MaaS/model-serving resources that standard Cypress CI does not provision; restore it when RHAI-50075 keeps the Portal enabled in dash-e2e-int."
+  },
+  {
+    "path": "packages/cypress/cypress/tests/e2e/gpu/testGpuHardwareProfile.cy.ts",
+    "owner": "quality-e2e-testing-reviewers",
+    "reason": "Requires a real NVIDIA GPU node with allocatable nvidia.com/gpu, which standard Cypress CI does not provision, and the spec skips itself when no GPU is present. Run it explicitly on a GPU cluster with CYPRESS_skipTags=\"@Bug @NonConcurrent\", which drops only @Maintain from the list the workflow sets. Remove this exclusion once a GPU lane exists."
   }
 ]
