@@ -64,7 +64,7 @@ describe('Verify Performance Filters are available', () => {
   it(
     'Performance view toggle enables filters and shows benchmark data on validated models',
     {
-      tags: ['@Smoke', '@SmokeSet1', '@Dashboard', '@ModelCatalog', '@ModelCatalogCI'],
+      tags: ['@Smoke', '@SmokeSet1', '@Dashboard', '@ModelCatalog', '@ModelCatalogCI', '@s390X'],
     },
     () => {
       if (skipTest) {
