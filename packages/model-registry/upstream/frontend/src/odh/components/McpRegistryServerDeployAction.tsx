@@ -1,11 +1,9 @@
 import React from 'react';
 import { FlexItem } from '@patternfly/react-core';
 import useMcpServerDeployAvailable from '~/odh/hooks/useMcpServerDeployAvailable';
-import useMcpImageDeployReadiness from '~/odh/hooks/useMcpImageDeployReadiness';
 import type { McpDeployModalData, McpDeployment } from '~/odh/types/mcpDeploymentTypes';
 import McpDeployModal from '~/odh/components/McpDeployModal';
-import McpDeployButton from '~/odh/components/McpDeployButton';
-import { DeployButtonState, getMcpDeployReadinessBlock } from '~/odh/utils/mcpDeployReadiness';
+import McpDeployButton, { DeployButtonState } from '~/odh/components/McpDeployButton';
 
 type McpRegistryServerDeployActionProps = {
   deployData?: McpDeployModalData;
@@ -30,10 +28,8 @@ const isMcpRegistryServerDeployActionProps = (
  * `McpDeployModalData` — the caller handles registry-to-modal data
  * conversion and provides an optional post-deploy callback.
  *
- * Deploy also waits for the deploy readiness of the prefilled image, so servers that
- * require an MCP gateway (the MCP server for Red Hat OpenShift) stay blocked without one.
- * Without a prefilled image the user enters one in the deploy modal, and the BFF checks it
- * when creating the deployment.
+ * Servers that require an MCP gateway are checked in the deploy modal, where the user picks
+ * the gateway; the BFF enforces it again on create.
  */
 const McpRegistryServerDeployAction: React.FC<McpRegistryServerDeployActionProps> = ({
   deployData,
@@ -41,11 +37,6 @@ const McpRegistryServerDeployAction: React.FC<McpRegistryServerDeployActionProps
   onDeployed,
 }) => {
   const { available, loaded } = useMcpServerDeployAvailable();
-  // Without MCP Lifecycle nothing can be deployed, so there is nothing to check (or poll).
-  const [readiness, readinessLoaded, readinessError] = useMcpImageDeployReadiness(
-    loaded && available ? deployData?.namespace : undefined,
-    deployData?.image,
-  );
   const [openModal, setOpenModal] = React.useState(false);
 
   const buttonState = React.useMemo<DeployButtonState>(() => {
@@ -65,14 +56,8 @@ const McpRegistryServerDeployAction: React.FC<McpRegistryServerDeployActionProps
     if (!deployData) {
       return { enabled: false, loading: false };
     }
-    if (deployData.image) {
-      const readinessBlock = getMcpDeployReadinessBlock(readiness, readinessLoaded, readinessError);
-      if (readinessBlock) {
-        return { enabled: false, ...readinessBlock };
-      }
-    }
     return { enabled: true, loading: false };
-  }, [disabledReason, loaded, available, deployData, readiness, readinessLoaded, readinessError]);
+  }, [disabledReason, loaded, available, deployData]);
 
   return (
     <FlexItem>

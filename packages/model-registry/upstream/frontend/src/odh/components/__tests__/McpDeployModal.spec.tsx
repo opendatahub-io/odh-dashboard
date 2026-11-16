@@ -5,12 +5,35 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import McpDeployModal from '~/odh/components/McpDeployModal';
 import { createMcpDeployment, updateMcpDeployment } from '~/odh/api/mcpCatalogDeployment/service';
-import { McpDeployModalData } from '~/odh/types/mcpDeploymentTypes';
+import useMcpImageDeployReadiness from '~/odh/hooks/useMcpImageDeployReadiness';
+import { useUserInteraction } from '~/concepts/userInteraction';
+import {
+  McpAvailableGateway,
+  McpDeployModalData,
+  McpDeployReadinessReason,
+  McpGatewayListener,
+  McpServerDeployReadiness,
+} from '~/odh/types/mcpDeploymentTypes';
+import { McpGatewayFieldState } from '~/odh/utils/mcpGatewaySelection';
 import { mockMcpDeployment } from '~/__mocks__/mockMcpDeployment';
 
 jest.mock('~/odh/api/mcpCatalogDeployment/service', () => ({
   createMcpDeployment: jest.fn(),
   updateMcpDeployment: jest.fn(),
+}));
+
+jest.mock('~/odh/hooks/useMcpImageDeployReadiness', () => ({
+  __esModule: true,
+  default: jest.fn(),
+}));
+
+jest.mock('~/concepts/userInteraction', () => ({
+  useUserInteraction: jest.fn(),
+}));
+
+jest.mock('@odh-dashboard/plugin-core', () => ({
+  useExtensions: jest.fn(() => []),
+  LazyCodeRefComponent: () => null,
 }));
 
 jest.mock('@odh-dashboard/internal/app/ThemeContext', () => ({
@@ -68,6 +91,22 @@ jest.mock('~/odh/components/NamespaceSelectorFieldWrapper', () => {
 
 const mockCreateMcpDeployment = jest.mocked(createMcpDeployment);
 const mockUpdateMcpDeployment = jest.mocked(updateMcpDeployment);
+const mockUseMcpImageDeployReadiness = jest.mocked(useMcpImageDeployReadiness);
+const mockTrackSimpleEvent = jest.fn();
+jest.mocked(useUserInteraction).mockReturnValue({
+  trackFormEvent: jest.fn(),
+  trackLinkEvent: jest.fn(),
+  trackSimpleEvent: mockTrackSimpleEvent,
+  trackPageEvent: jest.fn(),
+});
+
+const setReadiness = (
+  readiness: McpServerDeployReadiness | null,
+  loaded = true,
+  error?: Error,
+): void => {
+  mockUseMcpImageDeployReadiness.mockReturnValue([readiness, loaded, error, jest.fn()]);
+};
 
 const mockDeployment = () =>
   mockMcpDeployment({
@@ -89,6 +128,7 @@ const renderModal = (data?: McpDeployModalData, onDeployed?: jest.Mock, onClose 
 describe('McpDeployModal', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    setReadiness({ gatewayRequired: false, deployable: true });
   });
 
   it('should disable the OCI image field for catalog deployments', () => {
@@ -434,5 +474,276 @@ describe('McpDeployModal', () => {
     await userEvent.click(screen.getByTestId('modal-cancel-button'));
 
     expect(onClose).toHaveBeenCalledWith();
+  });
+});
+
+const OCP_IMAGE = 'registry.redhat.io/openshift-mcp/openshift-mcp-server-rhel9:1.1';
+const ocpCatalogData: McpDeployModalData = {
+  image: OCP_IMAGE,
+  displayName: 'OpenShift MCP',
+  serverName: 'openshift-mcp-server',
+  yaml: 'config:\n  port: 8080\n',
+};
+
+const listener = (name: string, hostname: string): McpGatewayListener => ({ name, hostname });
+/** An extension named `<gateway>-extension` that targets the Gateway `<gateway>`. */
+const gateway = (gatewayName: string, listeners: McpGatewayListener[]): McpAvailableGateway => ({
+  name: `${gatewayName}-extension`,
+  namespace: 'gateway-system',
+  gateway: { name: gatewayName, namespace: 'gateway-system', listeners },
+});
+const publicAndWildcard = [
+  listener('mcp', 'mcp.apps.example.com'),
+  listener('mcps', '*.mcp.local'),
+];
+
+const getDeployButton = () => screen.getByTestId('modal-submit-button');
+
+const lastCreateRequest = () => {
+  const createCall = mockCreateMcpDeployment.mock.results[0].value as jest.Mock;
+  return createCall.mock.calls[0][1];
+};
+
+describe('McpDeployModal MCP gateway', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockCreateMcpDeployment.mockReturnValue(jest.fn().mockResolvedValue(mockDeployment()));
+  });
+
+  it('should check readiness only once a project is selected in the catalog flow', async () => {
+    setReadiness(null, false);
+    renderModal(ocpCatalogData);
+
+    expect(mockUseMcpImageDeployReadiness).toHaveBeenLastCalledWith(undefined, OCP_IMAGE);
+    expect(screen.queryByTestId('mcp-deploy-gateway-readonly')).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByTestId('mcp-deploy-namespace-select'));
+    expect(mockUseMcpImageDeployReadiness).toHaveBeenLastCalledWith('test-project', OCP_IMAGE);
+    expect(getDeployButton()).toBeDisabled();
+  });
+
+  it('should not check readiness when editing a deployment', () => {
+    renderModal({ name: 'my-server', namespace: 'test-project', image: OCP_IMAGE });
+    expect(mockUseMcpImageDeployReadiness).toHaveBeenLastCalledWith(undefined, undefined);
+  });
+
+  it('should show no gateway field and send no gatewayRef for an image that needs none', async () => {
+    setReadiness({ gatewayRequired: false, deployable: true });
+    renderModal({
+      image: 'quay.io/mcp/weather:1.2.0',
+      displayName: 'Weather',
+      serverName: 'weather',
+    });
+    await userEvent.click(screen.getByTestId('mcp-deploy-namespace-select'));
+
+    expect(screen.queryByText('MCP gateway')).not.toBeInTheDocument();
+    await userEvent.click(getDeployButton());
+    await waitFor(() => expect(mockCreateMcpDeployment).toHaveBeenCalled());
+    expect(lastCreateRequest()).toEqual(expect.objectContaining({ gatewayRef: undefined }));
+    expect(mockTrackSimpleEvent).not.toHaveBeenCalled();
+  });
+
+  it('should show the only Gateway read-only and send it with its only wildcard listener', async () => {
+    setReadiness({
+      gatewayRequired: true,
+      deployable: true,
+      gateways: [gateway('mcp-gateway', publicAndWildcard)],
+    });
+    renderModal(ocpCatalogData);
+    await userEvent.click(screen.getByTestId('mcp-deploy-namespace-select'));
+
+    expect(screen.getByTestId('mcp-deploy-gateway-readonly')).toHaveValue(
+      'mcp-gateway (gateway-system)',
+    );
+    expect(screen.queryByTestId('mcp-deploy-listener-select')).not.toBeInTheDocument();
+
+    await userEvent.click(getDeployButton());
+    await waitFor(() => expect(mockCreateMcpDeployment).toHaveBeenCalled());
+    expect(lastCreateRequest()).toEqual(
+      expect.objectContaining({
+        yaml: 'config:\n  port: 8080\n',
+        gatewayRef: {
+          extensionName: 'mcp-gateway-extension',
+          extensionNamespace: 'gateway-system',
+          listener: 'mcps',
+        },
+      }),
+    );
+    expect(mockTrackSimpleEvent).toHaveBeenCalledTimes(1);
+    expect(mockTrackSimpleEvent).toHaveBeenCalledWith('MCP Deploy Gateway State Viewed', {
+      state: McpGatewayFieldState.SINGLE,
+      reason: undefined,
+      gatewayCount: 1,
+      source: 'catalog',
+    });
+  });
+
+  it('should hide the listener select when the only gateway has one listener', async () => {
+    setReadiness({
+      gatewayRequired: true,
+      deployable: true,
+      gateways: [gateway('mcp-gateway', [listener('mcps', '*.mcp.local')])],
+    });
+    renderModal(ocpCatalogData);
+    await userEvent.click(screen.getByTestId('mcp-deploy-namespace-select'));
+
+    expect(screen.queryByTestId('mcp-deploy-listener-select')).not.toBeInTheDocument();
+    expect(getDeployButton()).toBeEnabled();
+  });
+
+  it('should require picking a listener when no single wildcard listener can be preselected', async () => {
+    setReadiness({
+      gatewayRequired: true,
+      deployable: true,
+      gateways: [
+        gateway('mcp-gateway', [
+          listener('team-a', '*.a.mcp.local'),
+          listener('team-b', '*.b.mcp.local'),
+        ]),
+      ],
+    });
+    renderModal(ocpCatalogData);
+    await userEvent.click(screen.getByTestId('mcp-deploy-namespace-select'));
+
+    expect(getDeployButton()).toBeDisabled();
+    expect(screen.getByTestId('mcp-deploy-listener-helper-text')).toHaveTextContent(
+      "The listener on this gateway that the MCP server's route attaches to.",
+    );
+    await userEvent.click(screen.getByTestId('mcp-deploy-listener-select'));
+    await userEvent.click(await screen.findByRole('option', { name: /team-b/ }));
+    expect(getDeployButton()).toBeEnabled();
+
+    await userEvent.click(getDeployButton());
+    await waitFor(() => expect(mockCreateMcpDeployment).toHaveBeenCalled());
+    expect(lastCreateRequest().gatewayRef).toEqual(expect.objectContaining({ listener: 'team-b' }));
+  });
+
+  it('should require picking one of several gateways', async () => {
+    setReadiness({
+      gatewayRequired: true,
+      deployable: true,
+      gateways: [
+        gateway('mcp-gateway-prod', [listener('mcps', '*.mcp.local')]),
+        gateway('mcp-gateway-dev', publicAndWildcard),
+      ],
+    });
+    renderModal(ocpCatalogData);
+    await userEvent.click(screen.getByTestId('mcp-deploy-namespace-select'));
+
+    expect(getDeployButton()).toBeDisabled();
+    expect(screen.queryByTestId('mcp-deploy-listener-select')).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByTestId('mcp-deploy-gateway-select'));
+    expect(
+      await screen.findAllByText('Namespace: gateway-system · Listener: mcps (*.mcp.local)'),
+    ).toHaveLength(2);
+    await userEvent.click(screen.getByRole('option', { name: /mcp-gateway-dev/ }));
+
+    expect(screen.getByTestId('mcp-deploy-gateway-select')).toHaveTextContent('mcp-gateway-dev');
+    expect(screen.queryByTestId('mcp-deploy-listener-select')).not.toBeInTheDocument();
+    await userEvent.click(getDeployButton());
+    await waitFor(() => expect(mockCreateMcpDeployment).toHaveBeenCalled());
+    expect(lastCreateRequest().gatewayRef).toEqual({
+      extensionName: 'mcp-gateway-dev-extension',
+      extensionNamespace: 'gateway-system',
+      listener: 'mcps',
+    });
+    expect(mockTrackSimpleEvent).toHaveBeenCalledWith(
+      'MCP Deploy Gateway State Viewed',
+      expect.objectContaining({ state: McpGatewayFieldState.MULTIPLE, gatewayCount: 2 }),
+    );
+  });
+
+  it.each([
+    [
+      McpDeployReadinessReason.NO_GATEWAY_AVAILABLE,
+      'No MCP gateway available on this cluster',
+      'Contact a cluster administrator to make an MCP gateway available.',
+    ],
+    [
+      McpDeployReadinessReason.OPERATOR_NOT_READY,
+      'MCP lifecycle operator is not ready',
+      'Try again later or contact your cluster administrator.',
+    ],
+  ])('should block Deploy and explain why for %s', async (reason, value, helper) => {
+    setReadiness({ gatewayRequired: true, deployable: false, reason });
+    renderModal(ocpCatalogData);
+    await userEvent.click(screen.getByTestId('mcp-deploy-namespace-select'));
+
+    expect(screen.getByTestId('mcp-deploy-gateway-unavailable')).toHaveValue(value);
+    expect(screen.getByTestId('mcp-deploy-gateway-helper-text')).toHaveTextContent(helper);
+    expect(screen.getByTestId('mcp-deploy-gateway-docs-link')).toHaveTextContent(
+      'How to set up an MCP gateway',
+    );
+    expect(getDeployButton()).toBeDisabled();
+    expect(mockTrackSimpleEvent).toHaveBeenCalledWith('MCP Deploy Gateway State Viewed', {
+      state: McpGatewayFieldState.UNAVAILABLE,
+      reason,
+      gatewayCount: 0,
+      source: 'catalog',
+    });
+  });
+
+  it('should block Deploy when the readiness check fails', async () => {
+    setReadiness(null, false, new Error('Forbidden'));
+    renderModal(ocpCatalogData);
+    await userEvent.click(screen.getByTestId('mcp-deploy-namespace-select'));
+
+    expect(screen.getByTestId('mcp-deploy-gateway-unavailable')).toHaveValue(
+      'Unable to check MCP gateway availability',
+    );
+    expect(screen.queryByTestId('mcp-deploy-gateway-docs-link')).not.toBeInTheDocument();
+    expect(getDeployButton()).toBeDisabled();
+  });
+
+  it('should send the gateway selection from the registry flow', async () => {
+    setReadiness({
+      gatewayRequired: true,
+      deployable: true,
+      gateways: [gateway('mcp-gateway', [listener('mcps', '*.mcp.local')])],
+    });
+    renderModal({
+      image: OCP_IMAGE,
+      displayName: 'OpenShift MCP',
+      registryServer: 'io.example/openshift',
+      registryVersion: '1.0.0',
+      namespace: 'test-project',
+    });
+
+    expect(mockUseMcpImageDeployReadiness).toHaveBeenLastCalledWith('test-project', OCP_IMAGE);
+    await userEvent.click(getDeployButton());
+    await waitFor(() => expect(mockCreateMcpDeployment).toHaveBeenCalled());
+    expect(lastCreateRequest()).toEqual(
+      expect.objectContaining({
+        registryServer: 'io.example/openshift',
+        gatewayRef: {
+          extensionName: 'mcp-gateway-extension',
+          extensionNamespace: 'gateway-system',
+          listener: 'mcps',
+        },
+      }),
+    );
+    expect(mockTrackSimpleEvent).toHaveBeenCalledWith(
+      'MCP Deploy Gateway State Viewed',
+      expect.objectContaining({ source: 'registry' }),
+    );
+  });
+
+  it('should check the typed image in the registry flow once typing stops', async () => {
+    setReadiness({ gatewayRequired: false, deployable: true });
+    renderModal({
+      image: '',
+      displayName: 'OpenShift MCP',
+      registryServer: 'io.example/openshift',
+      registryVersion: '1.0.0',
+      namespace: 'test-project',
+    });
+
+    await userEvent.type(screen.getByTestId('mcp-deploy-oci-image-input'), OCP_IMAGE);
+    expect(getDeployButton()).toBeDisabled();
+    await waitFor(() =>
+      expect(mockUseMcpImageDeployReadiness).toHaveBeenLastCalledWith('test-project', OCP_IMAGE),
+    );
+    await waitFor(() => expect(getDeployButton()).toBeEnabled());
   });
 });

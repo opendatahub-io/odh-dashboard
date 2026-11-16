@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -66,5 +67,40 @@ func requireMcpServersAccess(app *api.App, w http.ResponseWriter, r *http.Reques
 		return false
 	}
 
+	return true
+}
+
+type configMapsAccessChecker interface {
+	CanCreateConfigMaps(ctx context.Context, client k8s.KubernetesClientInterface, identity *k8s.RequestIdentity, namespace string) (bool, error)
+}
+
+// requireConfigMapsCreateAccess checks that the requesting user may create ConfigMaps in
+// the namespace. Like requireMcpDeploymentAccess, it only runs for the "internal" auth
+// method; with user tokens the K8s API server enforces it on create.
+func requireConfigMapsCreateAccess(app *api.App, w http.ResponseWriter, r *http.Request, checker configMapsAccessChecker, client k8s.KubernetesClientInterface, namespace string) bool {
+	if app.Config().AuthMethod != config.AuthMethodInternal {
+		return true
+	}
+
+	identity, ok := r.Context().Value(constants.RequestIdentityKey).(*k8s.RequestIdentity)
+	if !ok || identity == nil {
+		app.BadRequest(w, r, fmt.Errorf("missing RequestIdentity in context"))
+		return false
+	}
+
+	allowed, err := checker.CanCreateConfigMaps(r.Context(), client, identity, namespace)
+	if err != nil {
+		app.Logger().Error("ConfigMap access check failed",
+			slog.String("user", identity.UserID),
+			slog.String("namespace", namespace),
+			slog.Any("error", err),
+		)
+		app.Forbidden(w, r, fmt.Sprintf("access check failed for create configmaps in %s: %v", namespace, err))
+		return false
+	}
+	if !allowed {
+		app.Forbidden(w, r, fmt.Sprintf("user %s cannot create configmaps in namespace %s", identity.UserID, namespace))
+		return false
+	}
 	return true
 }

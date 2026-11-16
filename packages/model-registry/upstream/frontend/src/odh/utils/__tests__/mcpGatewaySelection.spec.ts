@@ -1,0 +1,247 @@
+import {
+  McpAvailableGateway,
+  McpDeployReadinessReason,
+  McpGatewayListener,
+} from '~/odh/types/mcpDeploymentTypes';
+import {
+  getDefaultListener,
+  getGatewayDisplayName,
+  getSelectableListeners,
+  getGatewayFieldState,
+  getGatewayOptionDescription,
+  getListenerOptionDescription,
+  getUnavailableGatewayText,
+  McpGatewayFieldState,
+  reconcileGatewaySelection,
+  toGatewayRef,
+} from '~/odh/utils/mcpGatewaySelection';
+
+const listener = (name: string, hostname: string): McpGatewayListener => ({ name, hostname });
+const publicListener = listener('mcp', 'mcp.apps.example.com');
+const wildcardListener = listener('mcps', '*.mcp.local');
+
+/** An extension named `<gateway>-extension` that targets the Gateway `<gateway>`. */
+const gateway = (gatewayName: string, listeners: McpGatewayListener[]): McpAvailableGateway => ({
+  name: `${gatewayName}-extension`,
+  namespace: 'gateway-system',
+  gateway: { name: gatewayName, namespace: 'gateway-system', listeners },
+});
+
+describe('getGatewayFieldState', () => {
+  it('should report an error before anything else', () => {
+    expect(
+      getGatewayFieldState({ gatewayRequired: true, deployable: true }, true, new Error('x')),
+    ).toBe(McpGatewayFieldState.ERROR);
+  });
+
+  it('should report loading until readiness is loaded', () => {
+    expect(getGatewayFieldState(null, false, undefined)).toBe(McpGatewayFieldState.LOADING);
+    expect(getGatewayFieldState(null, true, undefined)).toBe(McpGatewayFieldState.LOADING);
+  });
+
+  it('should report that no gateway is required', () => {
+    expect(
+      getGatewayFieldState({ gatewayRequired: false, deployable: true }, true, undefined),
+    ).toBe(McpGatewayFieldState.NOT_REQUIRED);
+  });
+
+  it('should report unavailable when not deployable or when no gateway is listed', () => {
+    expect(
+      getGatewayFieldState(
+        {
+          gatewayRequired: true,
+          deployable: false,
+          reason: McpDeployReadinessReason.NO_GATEWAY_AVAILABLE,
+        },
+        true,
+        undefined,
+      ),
+    ).toBe(McpGatewayFieldState.UNAVAILABLE);
+    expect(getGatewayFieldState({ gatewayRequired: true, deployable: true }, true, undefined)).toBe(
+      McpGatewayFieldState.UNAVAILABLE,
+    );
+  });
+
+  it('should report single or multiple by the number of gateways', () => {
+    const one = gateway('a', [wildcardListener]);
+    const two = gateway('b', [wildcardListener]);
+    expect(
+      getGatewayFieldState(
+        { gatewayRequired: true, deployable: true, gateways: [one] },
+        true,
+        undefined,
+      ),
+    ).toBe(McpGatewayFieldState.SINGLE);
+    expect(
+      getGatewayFieldState(
+        { gatewayRequired: true, deployable: true, gateways: [one, two] },
+        true,
+        undefined,
+      ),
+    ).toBe(McpGatewayFieldState.MULTIPLE);
+  });
+});
+
+describe('getSelectableListeners', () => {
+  it('should offer only wildcard listeners when the Gateway has any', () => {
+    expect(getSelectableListeners(gateway('a', [publicListener, wildcardListener]))).toEqual([
+      wildcardListener,
+    ]);
+  });
+
+  it('should offer direct listeners only when there is no wildcard listener', () => {
+    expect(getSelectableListeners(gateway('a', [publicListener]))).toEqual([publicListener]);
+  });
+});
+
+describe('getDefaultListener', () => {
+  it('should pick the only listener, wildcard or not', () => {
+    expect(getDefaultListener(gateway('a', [publicListener]))).toBe(publicListener);
+  });
+
+  it('should pick the only wildcard listener among several', () => {
+    expect(getDefaultListener(gateway('a', [publicListener, wildcardListener]))).toBe(
+      wildcardListener,
+    );
+  });
+
+  it('should pick nothing when several wildcard listeners or none can be chosen', () => {
+    expect(
+      getDefaultListener(gateway('a', [wildcardListener, listener('team', '*.team.mcp.local')])),
+    ).toBeUndefined();
+    expect(
+      getDefaultListener(gateway('a', [publicListener, listener('other', 'other.example.com')])),
+    ).toBeUndefined();
+  });
+});
+
+describe('reconcileGatewaySelection', () => {
+  const single = gateway('mcp-gateway', [publicListener, wildcardListener]);
+  const other = gateway('team-gateway', [wildcardListener]);
+
+  it('should select the only gateway and its default listener', () => {
+    expect(reconcileGatewaySelection(undefined, [single])).toEqual({
+      extensionName: 'mcp-gateway-extension',
+      extensionNamespace: 'gateway-system',
+      listener: 'mcps',
+    });
+  });
+
+  it('should select nothing among several gateways until one is picked', () => {
+    expect(reconcileGatewaySelection(undefined, [single, other])).toBeUndefined();
+  });
+
+  it('should keep a picked gateway and fill in its default listener', () => {
+    expect(
+      reconcileGatewaySelection(
+        { extensionName: 'team-gateway-extension', extensionNamespace: 'gateway-system' },
+        [single, other],
+      ),
+    ).toEqual({
+      extensionName: 'team-gateway-extension',
+      extensionNamespace: 'gateway-system',
+      listener: 'mcps',
+    });
+  });
+
+  it('should keep a picked listener that still exists', () => {
+    const twoWildcards = gateway('mcp-gateway', [
+      wildcardListener,
+      listener('team', '*.team.mcp.local'),
+    ]);
+    expect(
+      reconcileGatewaySelection(
+        {
+          extensionName: 'mcp-gateway-extension',
+          extensionNamespace: 'gateway-system',
+          listener: 'team',
+        },
+        [twoWildcards],
+      )?.listener,
+    ).toBe('team');
+  });
+
+  it('should replace a direct listener with the wildcard one when the Gateway has it', () => {
+    expect(
+      reconcileGatewaySelection(
+        {
+          extensionName: 'mcp-gateway-extension',
+          extensionNamespace: 'gateway-system',
+          listener: 'mcp',
+        },
+        [single],
+      )?.listener,
+    ).toBe('mcps');
+  });
+
+  it('should replace a listener that no longer exists with the default', () => {
+    expect(
+      reconcileGatewaySelection(
+        {
+          extensionName: 'mcp-gateway-extension',
+          extensionNamespace: 'gateway-system',
+          listener: 'gone',
+        },
+        [single],
+      )?.listener,
+    ).toBe('mcps');
+  });
+
+  it('should drop a gateway that disappeared when several remain', () => {
+    const third = gateway('third-gateway-extension', [wildcardListener]);
+    expect(
+      reconcileGatewaySelection(
+        { extensionName: 'gone', extensionNamespace: 'gateway-system', listener: 'mcps' },
+        [single, third],
+      ),
+    ).toBeUndefined();
+  });
+
+  it('should select nothing without gateways', () => {
+    expect(reconcileGatewaySelection(undefined, [])).toBeUndefined();
+  });
+});
+
+describe('toGatewayRef', () => {
+  it('should build a gateway reference only once a listener is selected', () => {
+    expect(toGatewayRef(undefined)).toBeUndefined();
+    expect(toGatewayRef({ extensionName: 'a', extensionNamespace: 'ns' })).toBeUndefined();
+    expect(
+      toGatewayRef({ extensionName: 'a', extensionNamespace: 'ns', listener: 'mcps' }),
+    ).toEqual({ extensionName: 'a', extensionNamespace: 'ns', listener: 'mcps' });
+  });
+});
+
+describe('display text', () => {
+  it('should describe gateways and listeners', () => {
+    const g = gateway('mcp-gateway-prod', [wildcardListener]);
+    expect(getGatewayDisplayName(g)).toBe('mcp-gateway-prod (gateway-system)');
+    expect(getGatewayOptionDescription(g)).toBe(
+      'Namespace: gateway-system · Listener: mcps (*.mcp.local)',
+    );
+    expect(getGatewayOptionDescription(gateway('b', [publicListener, wildcardListener]))).toBe(
+      'Namespace: gateway-system · Listener: mcps (*.mcp.local)',
+    );
+    expect(
+      getGatewayOptionDescription(
+        gateway('c', [wildcardListener, listener('team', '*.team.mcp.local')]),
+      ),
+    ).toBe('Namespace: gateway-system · 2 listeners');
+    expect(getListenerOptionDescription(wildcardListener)).toBe('*.mcp.local');
+    expect(getListenerOptionDescription(publicListener)).toBe(
+      'mcp.apps.example.com · one server only',
+    );
+  });
+
+  it('should explain each unavailable reason and fall back for unknown ones', () => {
+    expect(getUnavailableGatewayText(McpDeployReadinessReason.NO_GATEWAY_AVAILABLE).value).toBe(
+      'No MCP gateway available on this cluster',
+    );
+    expect(getUnavailableGatewayText('SOMETHING_NEW')).toEqual(
+      getUnavailableGatewayText(McpDeployReadinessReason.GATEWAY_STATUS_UNAVAILABLE),
+    );
+    expect(getUnavailableGatewayText(undefined).value).toBe(
+      'MCP gateway availability could not be determined',
+    );
+  });
+});

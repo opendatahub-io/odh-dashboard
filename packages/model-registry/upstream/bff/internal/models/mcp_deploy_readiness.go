@@ -16,7 +16,29 @@ const (
 	McpDeployReadinessNoGatewayAvailable McpDeployReadinessReason = "NO_GATEWAY_AVAILABLE"
 )
 
-// McpServerDeployReadiness reports whether a catalog MCP server can be deployed.
+// McpGatewayListener is a listener of a Gateway that an MCP server's route can attach to.
+type McpGatewayListener struct {
+	Name     string `json:"name"`
+	Hostname string `json:"hostname"`
+}
+
+// McpGatewayTarget is the Gateway that an MCP gateway extension targets.
+type McpGatewayTarget struct {
+	Name      string               `json:"name"`
+	Namespace string               `json:"namespace"`
+	Listeners []McpGatewayListener `json:"listeners"`
+}
+
+// McpAvailableGateway is a ready MCPGatewayExtension listed in the MCPLifecycleOperator
+// status.availableMCPGateways, with the listeners of its Gateway.
+type McpAvailableGateway struct {
+	// Name and Namespace identify the MCPGatewayExtension.
+	Name      string           `json:"name"`
+	Namespace string           `json:"namespace"`
+	Gateway   McpGatewayTarget `json:"gateway"`
+}
+
+// McpServerDeployReadiness reports whether an MCP server can be deployed.
 type McpServerDeployReadiness struct {
 	// GatewayRequired is true when the server can only be deployed with an MCP gateway.
 	GatewayRequired bool `json:"gatewayRequired"`
@@ -25,4 +47,6 @@ type McpServerDeployReadiness struct {
 	// Reason and Message are set only when Deployable is false.
 	Reason  McpDeployReadinessReason `json:"reason,omitempty"`
 	Message string                   `json:"message,omitempty"`
+	// Gateways lists the usable MCP gateways when GatewayRequired is true.
+	Gateways []McpAvailableGateway `json:"gateways,omitempty"`
 }

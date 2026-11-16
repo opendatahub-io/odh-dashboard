@@ -29,7 +29,26 @@ const advance = async (ms: number) => {
 
 const IMAGE = 'registry.redhat.io/openshift-mcp/openshift-mcp-server-rhel9:1.0';
 
-const deployable: McpServerDeployReadiness = { gatewayRequired: true, deployable: true };
+const gatewayEntry = (name: string) => ({
+  name,
+  namespace: 'gateway-system',
+  gateway: {
+    name: `${name}-gw`,
+    namespace: 'gateway-system',
+    listeners: [{ name: 'mcps', hostname: '*.mcp.local' }],
+  },
+});
+const deployable: McpServerDeployReadiness = {
+  gatewayRequired: true,
+  deployable: true,
+  gateways: [gatewayEntry('mcp-gateway-extension')],
+};
+const twoGateways: McpServerDeployReadiness = {
+  gatewayRequired: true,
+  deployable: true,
+  gateways: [gatewayEntry('mcp-gateway-extension'), gatewayEntry('team-gateway-extension')],
+};
+const noGatewayNeeded: McpServerDeployReadiness = { gatewayRequired: false, deployable: true };
 const blocked: McpServerDeployReadiness = {
   gatewayRequired: true,
   deployable: false,
@@ -82,10 +101,10 @@ describe('useMcpImageDeployReadiness', () => {
     expect(renderResult.result.current[1]).toBe(false);
   });
 
-  it('should poll while blocked and stop once the image becomes deployable', async () => {
+  it('should keep polling while a gateway is required, so gateways added later show up', async () => {
     // Enabling polling re-runs the request once immediately, so queue enough blocked
-    // responses to observe interval-driven re-checks before the image becomes deployable.
-    const fetchFn = mockResponses(blocked, blocked, blocked, deployable);
+    // responses to observe interval-driven re-checks.
+    const fetchFn = mockResponses(blocked, blocked, blocked, deployable, deployable, twoGateways);
 
     const renderResult = testHook(useMcpImageDeployReadiness)('team-ns', IMAGE);
     await flushPromises();
@@ -94,11 +113,23 @@ describe('useMcpImageDeployReadiness', () => {
     await advance(POLL_INTERVAL);
     await advance(POLL_INTERVAL);
     expect(renderResult.result.current[0]).toEqual(deployable);
-    const callsWhenDeployable = fetchFn.mock.calls.length;
+
+    await advance(POLL_INTERVAL);
+    await advance(POLL_INTERVAL);
+    expect(renderResult.result.current[0]).toEqual(twoGateways);
+    expect(fetchFn.mock.calls.length).toBeGreaterThanOrEqual(5);
+  });
+
+  it('should stop polling for an image that needs no gateway', async () => {
+    const fetchFn = mockResponses(noGatewayNeeded);
+
+    const renderResult = testHook(useMcpImageDeployReadiness)('team-ns', 'quay.io/x/weather:1');
+    await flushPromises();
+    expect(renderResult.result.current[0]).toEqual(noGatewayNeeded);
+    const calls = fetchFn.mock.calls.length;
 
     await advance(POLL_INTERVAL * 3);
-    // Disabling polling re-runs the request at most once; no interval afterwards.
-    expect(fetchFn.mock.calls.length).toBeLessThanOrEqual(callsWhenDeployable + 1);
+    expect(fetchFn.mock.calls.length).toBe(calls);
   });
 
   it('should re-check when the image changes', async () => {

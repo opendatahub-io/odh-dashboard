@@ -16,24 +16,7 @@ import {
   McpServerDeployReadiness,
 } from '~/odh/types/mcpDeploymentTypes';
 
-export const getMcpServerDeployReadiness =
-  (hostPath: string, queryParams: Record<string, unknown> = {}) =>
-  (opts: APIOptions, serverId: string): Promise<McpServerDeployReadiness> =>
-    handleRestFailures(
-      restGET(
-        hostPath,
-        `${URL_PREFIX}/api/${BFF_API_VERSION}/mcp_catalog/mcp_servers/${serverId}/deploy_readiness`,
-        queryParams,
-        opts,
-      ),
-    ).then((response) => {
-      if (isModArchResponse<McpServerDeployReadiness>(response)) {
-        return response.data;
-      }
-      throw new Error('Invalid response format');
-    });
-
-/** Deploy readiness for an image, for deploy entry points without a catalog server ID. */
+/** Deploy readiness for an image in a namespace, with the usable MCP gateways. */
 export const getMcpDeployReadiness =
   (hostPath: string, queryParams: Record<string, unknown> = {}) =>
   (opts: APIOptions, image: string): Promise<McpServerDeployReadiness> =>

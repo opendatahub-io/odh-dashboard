@@ -1106,40 +1106,10 @@ paths:
           $ref: "#/components/responses/InternalServerError"
       operationId: getMcpServerTools
       description: Gets the list of tools exposed by an `McpServer`.
-  /api/v1/mcp_catalog/mcp_servers/{server_id}/deploy_readiness:
-    description: >-
-      The REST endpoint/path used to check whether an `McpServer` can be deployed
-      (downstream-only).
-    get:
-      summary: Check deploy prerequisites for an MCP server
-      tags:
-        - MCPCatalogService
-      parameters:
-        - $ref: "#/components/parameters/kubeflowUserId"
-        - $ref: "#/components/parameters/namespace"
-        - $ref: "#/components/parameters/serverId"
-      responses:
-        "200":
-          $ref: "#/components/responses/McpServerDeployReadinessResponse"
-        "400":
-          $ref: "#/components/responses/BadRequest"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "404":
-          $ref: "#/components/responses/NotFound"
-        "500":
-          $ref: "#/components/responses/InternalServerError"
-      operationId: getMcpServerDeployReadiness
-      description: >-
-        Reports whether the `McpServer` requires an MCP gateway and whether it can be
-        deployed now. Gateway checks fail closed: when availability cannot be determined,
-        the response is `deployable: false` with a reason.
-
   /api/v1/mcp_deploy_readiness:
     description: >-
       The REST endpoint/path used to check whether an MCP server image can be deployed to a
-      namespace, for deploy entry points without a catalog server ID such as an MCP registry
-      (downstream-only).
+      namespace, and which MCP gateways it can use (downstream-only).
     get:
       summary: Check deploy prerequisites for an MCP server image
       tags:
@@ -1172,12 +1142,67 @@ paths:
           $ref: "#/components/responses/InternalServerError"
       operationId: getMcpDeployReadiness
       description: >-
-        Reports whether deploying the image requires an MCP gateway and whether it can be
-        deployed now. Only the image decides; MCP registry names are not used. For an image
-        that requires a gateway, the caller must be allowed to create `mcpservers` in the
-        namespace; other images are reported as deployable without a permission check.
-        Gateway checks fail closed: when availability cannot be determined, the response is
-        `deployable: false` with a reason.
+        Reports whether deploying the image requires an MCP gateway, whether it can be
+        deployed now and, for an image that requires a gateway, the usable gateways from the
+        MCPLifecycleOperator status. Only the image decides; catalog and MCP registry names
+        are not used. For an image that requires a gateway, the caller must be allowed to
+        create `mcpservers` in the namespace; other images are reported as deployable without
+        a permission check. Gateway checks fail closed: when availability cannot be
+        determined, the response is `deployable: false` with a reason.
+
+  /api/v1/mcp_deployments:
+    description: >-
+      The REST endpoint/path used to deploy MCP servers as `MCPServer` resources
+      (downstream-only).
+    post:
+      summary: Deploy an MCP server
+      tags:
+        - MCPCatalogService
+      parameters:
+        - $ref: "#/components/parameters/kubeflowUserId"
+        - $ref: "#/components/parameters/namespace"
+      requestBody:
+        description: The MCP server to deploy.
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - data
+              properties:
+                data:
+                  $ref: "#/components/schemas/McpDeploymentCreateRequest"
+        required: true
+      responses:
+        "201":
+          $ref: "#/components/responses/McpDeploymentResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: The caller cannot create the `MCPServer` or the gateway ConfigMap.
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: >-
+            The deployment already exists, the image requires an MCP gateway and none is
+            available, or the selected gateway or listener is no longer available.
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      operationId: createMcpDeployment
+      description: >-
+        Creates an `MCPServer` in the namespace. With `gatewayRef`, it also creates a
+        ConfigMap for the gateway provider in the namespace, owned by the `MCPServer`, and
+        sets `spec.gateway` to use it. `gatewayRef` must match a gateway and listener from
+        the deploy readiness response. It is required for images that require an MCP gateway
+        and rejected for all other images.
 
   # Agent catalog endpoints
   /api/v1/agent_catalog/agents:
@@ -4134,7 +4159,7 @@ components:
         tool:
           $ref: "#/components/schemas/McpTool"
     McpServerDeployReadiness:
-      description: Deploy prerequisites for a catalog MCP server.
+      description: Deploy prerequisites for an MCP server image.
       type: object
       required:
         - gatewayRequired
@@ -4156,6 +4181,187 @@ components:
         message:
           type: string
           description: Human-readable explanation. Set only when `deployable` is false.
+        gateways:
+          type: array
+          description: >-
+            Ready MCP gateways with at least one listener. Set only when a gateway is
+            required and at least one is usable.
+          items:
+            $ref: "#/components/schemas/McpAvailableGateway"
+    McpAvailableGateway:
+      description: >-
+        A ready `MCPGatewayExtension` from the MCPLifecycleOperator
+        `status.availableMCPGateways`.
+      type: object
+      required:
+        - name
+        - namespace
+        - gateway
+      properties:
+        name:
+          type: string
+          description: Name of the `MCPGatewayExtension`.
+          example: mcp-gateway-extension
+        namespace:
+          type: string
+          description: Namespace of the `MCPGatewayExtension`.
+          example: gateway-system
+        gateway:
+          $ref: "#/components/schemas/McpGatewayTarget"
+    McpGatewayTarget:
+      description: The Gateway an `MCPGatewayExtension` targets.
+      type: object
+      required:
+        - name
+        - namespace
+        - listeners
+      properties:
+        name:
+          type: string
+          example: mcp-gateway
+        namespace:
+          type: string
+          example: gateway-system
+        listeners:
+          type: array
+          items:
+            $ref: "#/components/schemas/McpGatewayListener"
+    McpGatewayListener:
+      description: A Gateway listener an MCP server's route can attach to.
+      type: object
+      required:
+        - name
+        - hostname
+      properties:
+        name:
+          type: string
+          example: mcps
+        hostname:
+          type: string
+          description: Wildcard hostnames start with `*.`.
+          example: "*.mcp.local"
+    McpDeploymentGatewayRef:
+      description: The MCP gateway and listener selected for a new deployment.
+      type: object
+      required:
+        - extensionName
+        - extensionNamespace
+        - listener
+      properties:
+        extensionName:
+          type: string
+          example: mcp-gateway-extension
+        extensionNamespace:
+          type: string
+          example: gateway-system
+        listener:
+          type: string
+          example: mcps
+    McpDeploymentCreateRequest:
+      description: An MCP server to deploy.
+      type: object
+      required:
+        - image
+      properties:
+        name:
+          type: string
+          description: Resource name. Generated when omitted.
+        displayName:
+          type: string
+        serverName:
+          type: string
+          description: Catalog server the deployment comes from.
+        registryServer:
+          type: string
+          description: MCP registry server the deployment comes from.
+        registryVersion:
+          type: string
+        image:
+          type: string
+          example: registry.redhat.io/openshift-mcp/openshift-mcp-server-rhel9:1.1
+        yaml:
+          type: string
+          description: The `config` and `runtime` sections of the `MCPServer` spec, as YAML.
+        gatewayRef:
+          description: Required for images that require an MCP gateway; rejected otherwise.
+          allOf:
+            - $ref: "#/components/schemas/McpDeploymentGatewayRef"
+    McpDeployment:
+      description: A deployed `MCPServer`.
+      type: object
+      required:
+        - name
+        - namespace
+        - uid
+        - creationTimestamp
+        - image
+        - port
+        - conditions
+      properties:
+        name:
+          type: string
+        displayName:
+          type: string
+        serverName:
+          type: string
+        registryServer:
+          type: string
+        registryVersion:
+          type: string
+        registryServerDisplayName:
+          type: string
+        namespace:
+          type: string
+        uid:
+          type: string
+        creationTimestamp:
+          type: string
+        image:
+          type: string
+        port:
+          type: integer
+          format: int32
+        path:
+          type: string
+        yaml:
+          type: string
+        conditions:
+          type: array
+          items:
+            type: object
+            required:
+              - type
+              - status
+            properties:
+              type:
+                type: string
+              status:
+                type: string
+              lastTransitionTime:
+                type: string
+              reason:
+                type: string
+              message:
+                type: string
+        address:
+          type: object
+          required:
+            - url
+          properties:
+            url:
+              type: string
+        gateway:
+          type: object
+          description: The `spec.gateway` of the `MCPServer`, when set.
+          required:
+            - provider
+          properties:
+            provider:
+              type: string
+              example: kuadrant
+            configRef:
+              type: string
+              example: ocp-mcp-server-gateway-3f9a
     McpToolList:
       description: List of MCP tools (with server context).
       allOf:
@@ -5204,7 +5410,16 @@ components:
             properties:
               data:
                 $ref: "#/components/schemas/McpServerDeployReadiness"
-      description: A response containing deploy prerequisites for an `McpServer`.
+      description: A response containing deploy prerequisites for an MCP server image.
+    McpDeploymentResponse:
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data:
+                $ref: "#/components/schemas/McpDeployment"
+      description: A response containing a single deployed `MCPServer`.
     McpServerToolListResponse:
       content:
         application/json:

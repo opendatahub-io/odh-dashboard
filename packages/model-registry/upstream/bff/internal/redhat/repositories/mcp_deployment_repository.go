@@ -2,6 +2,8 @@ package repositories
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +15,7 @@ import (
 	k8s "github.com/kubeflow/hub/ui/bff/internal/integrations/kubernetes"
 	"github.com/kubeflow/hub/ui/bff/internal/models"
 	"gopkg.in/yaml.v3"
+	authv1 "k8s.io/api/authorization/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -20,6 +23,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/dynamic"
+	"k8s.io/client-go/kubernetes"
 )
 
 var (
@@ -32,26 +36,54 @@ var k8sNameRegexp = regexp.MustCompile(`^[a-z0-9]([a-z0-9\-]*[a-z0-9])?$`)
 
 var mcpServerGVR = schema.GroupVersionResource{
 	Group:    "mcp.x-k8s.io",
-	Version:  "v1alpha1",
+	Version:  "v1beta1",
 	Resource: "mcpservers",
 }
 
+var configMapGVR = schema.GroupVersionResource{Version: "v1", Resource: "configmaps"}
+
 const (
-	mcpServerAPIVersion          = "mcp.x-k8s.io/v1alpha1"
+	mcpServerAPIVersion          = "mcp.x-k8s.io/v1beta1"
 	mcpServerKind                = "MCPServer"
 	mcpDisplayNameAnnotation     = "mcp.opendatahub.io/display-name"
 	mcpCatalogServerAnnotation   = "mcp.opendatahub.io/catalog-server"
 	mcpRegistryServerAnnotation  = "mcp.opendatahub.io/registry-server"
 	mcpRegistryVersionAnnotation = "mcp.opendatahub.io/registry-version"
 	defaultMcpPort               = int32(8080)
+
+	// The kuadrant provider of the MCP lifecycle operator reads these keys from the
+	// ConfigMap named by spec.gateway.configRef.
+	mcpGatewayProvider              = "kuadrant"
+	mcpGatewayExtensionNameKey      = "extension-name"
+	mcpGatewayExtensionNamespaceKey = "extension-namespace"
+	mcpGatewaySectionNameKey        = "section-name"
+	mcpGatewayConfigMapInfix        = "-gateway-"
+	dashboardResourceLabel          = "opendatahub.io/dashboard"
+	maxK8sNameLength                = 253
 )
 
 type McpDeploymentRepository struct {
 	logger *slog.Logger
+	// Overridable in tests.
+	dynamicClientFor func(client k8s.KubernetesClientInterface) (dynamic.Interface, error)
+	randomSuffix     func() (string, error)
 }
 
 func NewMcpDeploymentRepository(logger *slog.Logger) *McpDeploymentRepository {
-	return &McpDeploymentRepository{logger: logger}
+	if logger == nil {
+		logger = slog.New(slog.DiscardHandler)
+	}
+	r := &McpDeploymentRepository{logger: logger, randomSuffix: randomHex4}
+	r.dynamicClientFor = r.buildDynamicClient
+	return r
+}
+
+func randomHex4() (string, error) {
+	b := make([]byte, 2)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b), nil
 }
 
 func (r *McpDeploymentRepository) buildDynamicClient(client k8s.KubernetesClientInterface) (dynamic.Interface, error) {
@@ -75,7 +107,7 @@ func (r *McpDeploymentRepository) List(
 		return models.McpDeploymentList{}, errors.New("namespace is required")
 	}
 
-	dyn, err := r.buildDynamicClient(client)
+	dyn, err := r.dynamicClientFor(client)
 	if err != nil {
 		return models.McpDeploymentList{}, err
 	}
@@ -111,7 +143,7 @@ func (r *McpDeploymentRepository) Get(
 		return models.McpDeployment{}, errors.New("namespace and name are required")
 	}
 
-	dyn, err := r.buildDynamicClient(client)
+	dyn, err := r.dynamicClientFor(client)
 	if err != nil {
 		return models.McpDeployment{}, err
 	}
@@ -141,7 +173,7 @@ func (r *McpDeploymentRepository) Create(
 		return models.McpDeployment{}, err
 	}
 
-	dyn, err := r.buildDynamicClient(client)
+	dyn, err := r.dynamicClientFor(client)
 	if err != nil {
 		return models.McpDeployment{}, err
 	}
@@ -149,6 +181,24 @@ func (r *McpDeploymentRepository) Create(
 	server, err := buildMcpServerFromCreateRequest(namespace, req)
 	if err != nil {
 		return models.McpDeployment{}, err
+	}
+
+	var gatewayConfigMap *unstructured.Unstructured
+	if req.GatewayRef != nil {
+		suffix, err := r.randomSuffix()
+		if err != nil {
+			return models.McpDeployment{}, fmt.Errorf("failed to generate gateway ConfigMap name: %w", err)
+		}
+		configMapName := mcpGatewayConfigMapName(server.Metadata.Name, suffix)
+		server.Spec.Gateway = &models.MCPGatewaySpec{Provider: mcpGatewayProvider, ConfigRef: configMapName}
+		gatewayConfigMap = buildMcpGatewayConfigMap(namespace, configMapName, *req.GatewayRef)
+
+		// Fail on permissions or admission before anything exists that would need a rollback.
+		if _, err := dyn.Resource(configMapGVR).Namespace(namespace).Create(
+			ctx, gatewayConfigMap, metav1.CreateOptions{DryRun: []string{metav1.DryRunAll}},
+		); err != nil {
+			return models.McpDeployment{}, fmt.Errorf("failed to create gateway ConfigMap %q: %w", configMapName, err)
+		}
 	}
 
 	obj, err := convertMcpServerToUnstructured(server)
@@ -164,7 +214,88 @@ func (r *McpDeploymentRepository) Create(
 		return models.McpDeployment{}, fmt.Errorf("failed to create MCPServer: %w", err)
 	}
 
+	if gatewayConfigMap != nil {
+		gatewayConfigMap.SetOwnerReferences([]metav1.OwnerReference{{
+			APIVersion: mcpServerAPIVersion,
+			Kind:       mcpServerKind,
+			Name:       created.GetName(),
+			UID:        created.GetUID(),
+		}})
+		if _, err := dyn.Resource(configMapGVR).Namespace(namespace).Create(ctx, gatewayConfigMap, metav1.CreateOptions{}); err != nil {
+			createErr := fmt.Errorf("failed to create gateway ConfigMap %q: %w", gatewayConfigMap.GetName(), err)
+			if deleteErr := dyn.Resource(mcpServerGVR).Namespace(namespace).Delete(ctx, created.GetName(), metav1.DeleteOptions{}); deleteErr != nil && !apierrors.IsNotFound(deleteErr) {
+				r.logger.Error("failed to roll back MCPServer after gateway ConfigMap creation failed",
+					"name", created.GetName(), "namespace", namespace, "error", deleteErr)
+				return models.McpDeployment{}, fmt.Errorf("%w; MCPServer %q was created and could not be removed: %v", createErr, created.GetName(), deleteErr)
+			}
+			return models.McpDeployment{}, createErr
+		}
+	}
+
 	return convertUnstructuredToMcpDeployment(*created)
+}
+
+// CanCreateConfigMaps reports whether the user may create ConfigMaps in the namespace.
+// Use it when the client acts with the BFF service account rather than the user's token.
+func (r *McpDeploymentRepository) CanCreateConfigMaps(
+	ctx context.Context,
+	client k8s.KubernetesClientInterface,
+	identity *k8s.RequestIdentity,
+	namespace string,
+) (bool, error) {
+	if identity == nil {
+		return false, errors.New("missing request identity")
+	}
+	cfg, err := restConfigForClient(client)
+	if err != nil {
+		return false, err
+	}
+	clientset, err := kubernetes.NewForConfig(cfg)
+	if err != nil {
+		return false, fmt.Errorf("failed to create Kubernetes client: %w", err)
+	}
+	review, err := clientset.AuthorizationV1().SubjectAccessReviews().Create(ctx, &authv1.SubjectAccessReview{
+		Spec: authv1.SubjectAccessReviewSpec{
+			User:   identity.UserID,
+			Groups: identity.Groups,
+			ResourceAttributes: &authv1.ResourceAttributes{
+				Verb:      "create",
+				Resource:  "configmaps",
+				Namespace: namespace,
+			},
+		},
+	}, metav1.CreateOptions{})
+	if err != nil {
+		return false, fmt.Errorf("failed to check ConfigMap access: %w", err)
+	}
+	return review.Status.Allowed, nil
+}
+
+// mcpGatewayConfigMapName returns "<server>-gateway-<suffix>", shortening the server name
+// so the result stays a valid object name.
+func mcpGatewayConfigMapName(serverName, suffix string) string {
+	maxPrefix := maxK8sNameLength - len(mcpGatewayConfigMapInfix) - len(suffix)
+	if len(serverName) > maxPrefix {
+		serverName = strings.TrimRight(serverName[:maxPrefix], "-")
+	}
+	return serverName + mcpGatewayConfigMapInfix + suffix
+}
+
+func buildMcpGatewayConfigMap(namespace, name string, ref models.McpDeploymentGatewayRef) *unstructured.Unstructured {
+	return &unstructured.Unstructured{Object: map[string]interface{}{
+		"apiVersion": "v1",
+		"kind":       "ConfigMap",
+		"metadata": map[string]interface{}{
+			"name":      name,
+			"namespace": namespace,
+			"labels":    map[string]interface{}{dashboardResourceLabel: "true"},
+		},
+		"data": map[string]interface{}{
+			mcpGatewayExtensionNameKey:      ref.ExtensionName,
+			mcpGatewayExtensionNamespaceKey: ref.ExtensionNamespace,
+			mcpGatewaySectionNameKey:        ref.Listener,
+		},
+	}}
 }
 
 func (r *McpDeploymentRepository) Update(
@@ -178,7 +309,7 @@ func (r *McpDeploymentRepository) Update(
 		return models.McpDeployment{}, errors.New("namespace and name are required")
 	}
 
-	dyn, err := r.buildDynamicClient(client)
+	dyn, err := r.dynamicClientFor(client)
 	if err != nil {
 		return models.McpDeployment{}, err
 	}
@@ -216,7 +347,7 @@ func (r *McpDeploymentRepository) Delete(
 		return errors.New("namespace and name are required")
 	}
 
-	dyn, err := r.buildDynamicClient(client)
+	dyn, err := r.dynamicClientFor(client)
 	if err != nil {
 		return err
 	}
@@ -234,6 +365,9 @@ func (r *McpDeploymentRepository) Delete(
 func validateCreateRequest(req models.McpDeploymentCreateRequest) error {
 	if strings.TrimSpace(req.Image) == "" {
 		return fmt.Errorf("%w: image is required", ErrMcpDeploymentValidation)
+	}
+	if ref := req.GatewayRef; ref != nil && (ref.ExtensionName == "" || ref.ExtensionNamespace == "" || ref.Listener == "") {
+		return fmt.Errorf("%w: gatewayRef needs extensionName, extensionNamespace and listener", ErrMcpDeploymentValidation)
 	}
 	if req.Name != "" {
 		if err := validateMcpDeploymentName(req.Name); err != nil {
@@ -369,6 +503,13 @@ func convertUnstructuredToMcpDeployment(obj unstructured.Unstructured) (models.M
 		specBody.Runtime = server.Spec.Runtime
 	}
 	deployment.YAML = marshalSpecToYAML(specBody)
+
+	if server.Spec.Gateway != nil {
+		deployment.Gateway = &models.McpDeploymentGateway{
+			Provider:  server.Spec.Gateway.Provider,
+			ConfigRef: server.Spec.Gateway.ConfigRef,
+		}
+	}
 
 	deployment.Conditions = extractMcpServerConditions(obj)
 	deployment.Address = extractMcpServerAddress(obj)

@@ -2,6 +2,7 @@ package repositories
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"sync"
@@ -122,7 +123,7 @@ func (r StaticMCPLifecycleOperatorReader) Get(_ context.Context) (*unstructured.
 }
 
 // NewMockMCPLifecycleOperator returns a ready MCPLifecycleOperator with one ready
-// gateway, for mock mode.
+// gateway that has a public and a wildcard listener, for mock mode.
 func NewMockMCPLifecycleOperator() *unstructured.Unstructured {
 	return &unstructured.Unstructured{Object: map[string]interface{}{
 		"apiVersion": mcpLifecycleOperatorGVR.GroupVersion().String(),
@@ -141,6 +142,7 @@ func NewMockMCPLifecycleOperator() *unstructured.Unstructured {
 						"name":      "mcp-gateway",
 						"namespace": "gateway-system",
 						"listeners": []interface{}{
+							map[string]interface{}{"name": "mcp", "hostname": "mcp.example.com"},
 							map[string]interface{}{"name": "mcps", "hostname": "*.mcp.example.com"},
 						},
 					},
@@ -183,12 +185,11 @@ func EvaluateMcpGatewayReadiness(obj *unstructured.Unstructured, getErr error) (
 		return notDeployable(models.McpDeployReadinessGatewayStatusUnavailable, mcpDeployReadinessGatewayStatusUnavailableMessage),
 			fmt.Errorf("unexpected status.availableMCPGateways: %w", err)
 	}
-	for _, g := range gateways {
-		if isUsableGateway(g) {
-			return models.McpServerDeployReadiness{GatewayRequired: true, Deployable: true}, nil
-		}
+	usable := usableGateways(gateways)
+	if len(usable) == 0 {
+		return notDeployable(models.McpDeployReadinessNoGatewayAvailable, mcpDeployReadinessNoGatewayAvailableMessage), nil
 	}
-	return notDeployable(models.McpDeployReadinessNoGatewayAvailable, mcpDeployReadinessNoGatewayAvailableMessage), nil
+	return models.McpServerDeployReadiness{GatewayRequired: true, Deployable: true, Gateways: usable}, nil
 }
 
 func notDeployable(reason models.McpDeployReadinessReason, message string) models.McpServerDeployReadiness {
@@ -200,20 +201,41 @@ func notDeployable(reason models.McpDeployReadinessReason, message string) model
 	}
 }
 
-// isUsableGateway reports whether a discovered gateway is ready and has at least one
-// listener. The operator already lists only listeners a server can use, so hostnames are
-// not filtered again here.
-func isUsableGateway(entry interface{}) bool {
-	gateway, ok := entry.(map[string]interface{})
-	if !ok {
-		return false
+// availableMCPGateway is an entry of status.availableMCPGateways.
+type availableMCPGateway struct {
+	Name      string                  `json:"name"`
+	Namespace string                  `json:"namespace"`
+	Ready     bool                    `json:"ready"`
+	Gateway   models.McpGatewayTarget `json:"gateway"`
+}
+
+// usableGateways returns the ready gateways that have at least one listener. Malformed
+// entries are skipped. The operator already lists only listeners a server can use, so
+// listeners are not filtered again here.
+func usableGateways(entries []interface{}) []models.McpAvailableGateway {
+	gateways := make([]models.McpAvailableGateway, 0, len(entries))
+	for _, entry := range entries {
+		raw, err := json.Marshal(entry)
+		if err != nil {
+			continue
+		}
+		var g availableMCPGateway
+		if err := json.Unmarshal(raw, &g); err != nil || !g.Ready || g.Name == "" || g.Namespace == "" {
+			continue
+		}
+		listeners := make([]models.McpGatewayListener, 0, len(g.Gateway.Listeners))
+		for _, l := range g.Gateway.Listeners {
+			if l.Name != "" {
+				listeners = append(listeners, l)
+			}
+		}
+		if len(listeners) == 0 {
+			continue
+		}
+		g.Gateway.Listeners = listeners
+		gateways = append(gateways, models.McpAvailableGateway{Name: g.Name, Namespace: g.Namespace, Gateway: g.Gateway})
 	}
-	ready, found, err := unstructured.NestedBool(gateway, "ready")
-	if err != nil || !found || !ready {
-		return false
-	}
-	listeners, _, err := unstructured.NestedSlice(gateway, "gateway", "listeners")
-	return err == nil && len(listeners) > 0
+	return gateways
 }
 
 func isConditionTrue(obj *unstructured.Unstructured, conditionType string) (bool, error) {

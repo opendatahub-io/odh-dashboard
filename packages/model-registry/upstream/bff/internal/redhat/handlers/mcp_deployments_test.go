@@ -27,6 +27,8 @@ type mockMcpDeploymentRepo struct {
 	createFn func(ctx context.Context, client k8s.KubernetesClientInterface, namespace string, req models.McpDeploymentCreateRequest) (models.McpDeployment, error)
 	updateFn func(ctx context.Context, client k8s.KubernetesClientInterface, namespace string, name string, req models.McpDeploymentUpdateRequest) (models.McpDeployment, error)
 	deleteFn func(ctx context.Context, client k8s.KubernetesClientInterface, namespace string, name string) error
+	// canCreateConfigMapsFn defaults to allowing.
+	canCreateConfigMapsFn func(ctx context.Context, identity *k8s.RequestIdentity, namespace string) (bool, error)
 }
 
 func (m *mockMcpDeploymentRepo) List(ctx context.Context, client k8s.KubernetesClientInterface, namespace string) (models.McpDeploymentList, error) {
@@ -62,6 +64,13 @@ func (m *mockMcpDeploymentRepo) Delete(ctx context.Context, client k8s.Kubernete
 		return nil
 	}
 	return m.deleteFn(ctx, client, namespace, name)
+}
+
+func (m *mockMcpDeploymentRepo) CanCreateConfigMaps(ctx context.Context, _ k8s.KubernetesClientInterface, identity *k8s.RequestIdentity, namespace string) (bool, error) {
+	if m.canCreateConfigMapsFn == nil {
+		return true, nil
+	}
+	return m.canCreateConfigMapsFn(ctx, identity, namespace)
 }
 
 func withMcpDeploymentRepo(t *testing.T, repo mcpDeploymentRepository) {
