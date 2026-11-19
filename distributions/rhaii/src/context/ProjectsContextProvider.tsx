@@ -6,28 +6,39 @@ import {
   byName,
   getDisplayNameFromK8sResource,
   isAvailableProject,
-  isAiProject,
   NamespacePhase,
 } from '@odh-dashboard/k8s-core';
 import { useBrowserStorage } from '@odh-dashboard/ui-core/hooks/useBrowserStorage';
 import { PREFERRED_NAMESPACE_STORAGE_KEY } from '@odh-dashboard/ui-core/context/getStoredPreferredProject';
-import { useRecentProjects } from '@odh-dashboard/ui-core/hooks/useRecentProjects';
-import {
-  WorkingProjectProvider,
-  type ProjectIdentity,
-} from '@odh-dashboard/ui-core/context/WorkingProjectContext';
+import { parseStoredWorkingProjectName } from '@odh-dashboard/ui-core/context/workingProjectStorage';
+import { WorkingProjectProvider } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import { useWorkingProjectSynchronization } from '@odh-dashboard/ui-core/hooks/useWorkingProjectSynchronization';
 import fetchNamespaces, {
   FETCH_TIMEOUT_MS,
   NamespaceListUnavailableError,
-  NamespaceUnavailableError,
   fetchNamespaceByName,
+  type RhaiiProject,
 } from './fetchNamespaces';
 import { DashboardNamespaceContext } from './DashboardNamespaceContext';
 
 const WAIT_FOR_PROJECT_TIMEOUT_MS = 30_000;
 const WAIT_FOR_PROJECT_POLL_MS = 2_000;
 const RECENT_NAMESPACES_KEY = 'rhaii-recent-namespaces';
+
+const readRecentNames = (): string[] => {
+  try {
+    const raw: unknown = JSON.parse(localStorage.getItem(RECENT_NAMESPACES_KEY) ?? '[]');
+    return Array.isArray(raw)
+      ? raw.filter(
+          (name): name is string =>
+            typeof name === 'string' &&
+            parseStoredWorkingProjectName(JSON.stringify(name)) === name,
+        )
+      : [];
+  } catch {
+    return [];
+  }
+};
 
 type ProjectsContextProviderProps = {
   children: React.ReactNode;
@@ -37,14 +48,16 @@ type ProjectsContextProviderProps = {
  * Host-side ProjectsContext for RHAII / xKS.
  * Loads namespaces via Core BFF and exposes them as ProjectKind-shaped values
  * so model-serving (and other packages) can consume ProjectsContext without
- * the OpenShift Project watch used by the main ODH frontend.
+ * the OpenShift Project watch used by the main ODH frontend. On xKS they come
+ * from the BFF's authorized namespace discovery; where that endpoint is absent
+ * the namespace list is used.
  */
 const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ children }) => {
   const unifiedProjectSelectorEnabled = useIsAreaAvailable(
     SupportedArea.UNIFIED_PROJECT_SELECTOR,
   ).status;
   const dashboardNamespace = React.useContext(DashboardNamespaceContext);
-  const [projectData, setProjectData] = React.useState<ProjectKind[]>([]);
+  const [projectData, setProjectData] = React.useState<RhaiiProject[]>([]);
   const [loaded, setLoaded] = React.useState(false);
   const [loadError, setLoadError] = React.useState<Error | undefined>(undefined);
   const [listingUnavailable, setListingUnavailable] = React.useState(false);
@@ -74,7 +87,8 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
         }
       } catch (err) {
         if (!unmounted) {
-          setProjectData([]);
+          // A partial listing still carries the namespaces the BFF authorized.
+          setProjectData(err instanceof NamespaceListUnavailableError ? err.projects ?? [] : []);
           setListingUnavailable(err instanceof NamespaceListUnavailableError);
           setLoadError(
             err instanceof NamespaceListUnavailableError
@@ -115,8 +129,8 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
   );
 
   const { projects, modelServingProjects, nonActiveProjects } = React.useMemo(() => {
-    const active: ProjectKind[] = [];
-    const terminating: ProjectKind[] = [];
+    const active: RhaiiProject[] = [];
+    const terminating: RhaiiProject[] = [];
     for (const project of projectData) {
       if (!isAvailableProject(project.metadata.name, dashboardNamespace)) {
         continue;
@@ -130,8 +144,9 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
     const sorted = active.toSorted((a, b) => a.metadata.name.localeCompare(b.metadata.name));
     return {
       projects: sorted,
-      // On xKS every available namespace is a valid deployment target.
-      modelServingProjects: sorted,
+      // Namespace discovery marks where the caller may deploy; a project it
+      // reports without deploy access is shown but never offered as a target.
+      modelServingProjects: sorted.filter((project) => project.canDeploy !== false),
       nonActiveProjects: terminating.toSorted((a, b) =>
         a.metadata.name.localeCompare(b.metadata.name),
       ),
@@ -149,12 +164,11 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
       return;
     }
     initializedFromStorage.current = true;
-    const storedProject = projects.find(byName(storedPreferredName));
-    if (storedProject) {
-      setPreferredProject(storedProject);
-    } else if (unifiedProjectSelectorEnabled) {
-      // A fallback is not an explicit choice; retain the saved preference for a later load.
-      setPreferredProject(projects.find(isAiProject) ?? projects[0]);
+    if (storedPreferredName) {
+      const match = projects.find(byName(storedPreferredName));
+      if (match) {
+        setPreferredProject(match);
+      }
     }
   }, [
     loaded,
@@ -201,24 +215,22 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
           if (controller.signal.aborted) {
             return;
           }
+          let fresh: RhaiiProject[] | undefined;
           try {
-            const fresh = await fetchNamespaces(controller.signal);
-            // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- signal may change during await
-            if (controller.signal.aborted) {
-              return;
-            }
-            if (fresh.find(byName(projectName))) {
-              clearTimeout(timer);
-              waitRejectRef.current = null;
-              setProjectData(fresh);
-              resolve();
-              return;
-            }
-          } catch {
-            // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- signal may change during await
-            if (controller.signal.aborted) {
-              return;
-            }
+            fresh = await fetchNamespaces(controller.signal);
+          } catch (err) {
+            fresh = err instanceof NamespaceListUnavailableError ? err.projects : undefined;
+          }
+          // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- signal may change during await
+          if (controller.signal.aborted) {
+            return;
+          }
+          if (fresh?.find(byName(projectName))) {
+            clearTimeout(timer);
+            waitRejectRef.current = null;
+            setProjectData(fresh);
+            resolve();
+            return;
           }
           setTimeout(() => void poll(), WAIT_FOR_PROJECT_POLL_MS);
         };
@@ -228,7 +240,7 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
   );
 
   const addProject = React.useCallback(
-    (project: ProjectKind) => {
+    (project: RhaiiProject, remember = true) => {
       const { name } = project.metadata;
       if (
         !isAvailableProject(name, dashboardNamespace) ||
@@ -237,9 +249,23 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
         return;
       }
       setProjectData((previous) => [...previous.filter((p) => p.metadata.name !== name), project]);
+      if (remember) {
+        try {
+          localStorage.setItem(
+            RECENT_NAMESPACES_KEY,
+            JSON.stringify([name, ...readRecentNames().filter((item) => item !== name)]),
+          );
+        } catch {
+          // Browser storage is optional; keep the in-memory entry.
+        }
+      }
     },
     [dashboardNamespace],
   );
+
+  // Lookups validated in this session, so a project activated from a
+  // persisted identity keeps what the BFF reported for it (deploy access).
+  const validatedProjectsRef = React.useRef(new Map<string, RhaiiProject>());
 
   const validateProject = React.useCallback(
     async (name: string, signal?: AbortSignal) => {
@@ -250,6 +276,7 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
       if (!isAvailableProject(project.metadata.name, dashboardNamespace)) {
         throw new Error('No access to that project, or it does not exist.');
       }
+      validatedProjectsRef.current.set(name, project);
       return project;
     },
     [dashboardNamespace],
@@ -263,31 +290,10 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
     [validateProject],
   );
 
-  const restoreRecentProject = React.useCallback(
-    async (name: string, signal: AbortSignal) => {
-      try {
-        return await validateProject(name, signal);
-      } catch (error) {
-        if (error instanceof NamespaceUnavailableError) {
-          return null;
-        }
-        throw error;
-      }
-    },
-    [validateProject],
-  );
-  const rememberRecentProject = useRecentProjects({
-    storageKey: RECENT_NAMESPACES_KEY,
-    enabled: unifiedProjectSelectorEnabled && loaded && !loadError && listingUnavailable,
-    validateProject: restoreRecentProject,
-    onProjectRestored: addProject,
-  });
-
   const rememberProject = React.useCallback(
     async (name: string, signal: AbortSignal) => {
       const project = await validateProject(name, signal);
       addProject(project);
-      rememberRecentProject(name);
       if (listingUnavailable && projects.length === 0 && !preferredProject) {
         updatePreferredProject(project);
       }
@@ -295,7 +301,6 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
     [
       addProject,
       validateProject,
-      rememberRecentProject,
       listingUnavailable,
       projects.length,
       preferredProject,
@@ -328,16 +333,30 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
     [projects, loaded, loadError, updatePreferredProject],
   );
 
-  // The sync hook passes the exact validated identity to onProjectValidated.
-  // Keep each request's resource separate, even for concurrent lookups of the same name.
-  const validatedProjects = React.useRef(new WeakMap<ProjectIdentity, ProjectKind>());
+  const validatedProjects = React.useRef(new WeakMap<object, ProjectKind>());
   const onProjectValidated = React.useCallback(
-    (identity: ProjectIdentity) => {
-      const project = validatedProjects.current.get(identity);
-      if (project) {
-        addProject(project);
-        validatedProjects.current.delete(identity);
+    (identity: { name: string; displayName?: string }) => {
+      // The synchronization hook publishes a provider-validated identity before activation.
+      // Preserve its display name, but do not infer access from persisted browser data.
+      const validated = validatedProjectsRef.current.get(identity.name);
+      if (validated) {
+        addProject(validated, false);
+        return;
       }
+      addProject(
+        {
+          apiVersion: 'v1',
+          kind: 'Namespace',
+          metadata: {
+            name: identity.name,
+            ...(identity.displayName && {
+              annotations: { 'openshift.io/display-name': identity.displayName },
+            }),
+          },
+          status: { phase: NamespacePhase.Active },
+        },
+        false,
+      );
     },
     [addProject],
   );
@@ -366,12 +385,29 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
         return;
       }
       return validateProject(identity.name).then((project) => {
-        addProject(project);
+        addProject(project, false);
         updatePreferredProject(project);
       });
     },
     [status, selectProject, validateProject, addProject, updatePreferredProject],
   );
+
+  React.useEffect(() => {
+    if (!unifiedProjectSelectorEnabled || status !== 'listing-unavailable') {
+      return;
+    }
+    const controller = new AbortController();
+    readRecentNames().forEach((name) => {
+      void fetchNamespaceByName(name, controller.signal)
+        .then((project) => {
+          if (!controller.signal.aborted) {
+            addProject(project, false);
+          }
+        })
+        .catch(() => undefined);
+    });
+    return () => controller.abort();
+  }, [status, unifiedProjectSelectorEnabled, addProject]);
 
   const contextValue = React.useMemo<ProjectsContextType>(
     () => ({
