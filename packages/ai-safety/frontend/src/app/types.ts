@@ -83,31 +83,36 @@ export type GuardrailConfigSource = {
   mainModel?: string;
 };
 
-export type GuardrailDeployment = {
+export type GuardrailServerConfig = {
+  configId: string;
+  configMaps: string[];
+  default?: boolean;
+  found: boolean;
+  keys?: string[];
+  templateName?: string;
+  templateNamespace?: string;
+  modelWired: boolean;
+  mainModel?: string;
+  checksOnly?: boolean;
+  railFlows?: GuardrailRailFlow[];
+};
+
+export type GuardrailServer = {
   name: string;
   namespace: string;
   phase: string;
   ready: boolean;
-  modelWired: boolean;
-  mainModel?: string;
   endpoint?: string;
   replicas?: number;
   createdAt: string;
+  dashboardManaged: boolean;
   conditions: GuardrailCondition[];
-  configSources: GuardrailConfigSource[];
+  configs: GuardrailServerConfig[];
 };
 
-export type GuardrailNemoConfig = {
-  name: string;
-  configMaps: string[];
-  default: boolean;
-};
-
-export type GuardrailDeploymentDetail = GuardrailDeployment & {
+export type GuardrailServerDetail = GuardrailServer & {
   exposeRoute?: boolean;
   envVarNames?: string[];
-  nemoConfigs?: GuardrailNemoConfig[];
-  mainModel?: string;
 };
 
 export type GuardrailModelWiring = {
@@ -122,9 +127,8 @@ export type GuardrailTemplateUpsertRequest = {
   configYAML: string;
 };
 
-export type GuardrailDeploymentCreateRequest = {
-  name: string;
-  namespace: string;
+export type GuardrailConfigAddRequest = {
+  configId: string;
   templateName: string;
   templateNamespace?: string;
   model?: GuardrailModelWiring;

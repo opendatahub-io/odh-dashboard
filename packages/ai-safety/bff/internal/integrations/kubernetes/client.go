@@ -25,6 +25,8 @@ type KubernetesClientInterface interface {
 	GetNemoGuardrails(ctx context.Context, namespace string, name string) (*unstructured.Unstructured, error)
 	// CreateNemoGuardrails creates a NemoGuardrails custom resource in the namespace.
 	CreateNemoGuardrails(ctx context.Context, namespace string, cr *unstructured.Unstructured) (*unstructured.Unstructured, error)
+	// UpdateNemoGuardrails updates a NemoGuardrails custom resource in the namespace.
+	UpdateNemoGuardrails(ctx context.Context, namespace string, cr *unstructured.Unstructured) (*unstructured.Unstructured, error)
 	// CreateConfigMap creates a ConfigMap in the namespace.
 	CreateConfigMap(ctx context.Context, namespace string, configMap *corev1.ConfigMap) (*corev1.ConfigMap, error)
 	// UpdateConfigMap updates a ConfigMap in the namespace.
@@ -66,4 +68,7 @@ type KubernetesClientInterface interface {
 	// CanDeleteNemoGuardrails reports whether the request identity may delete
 	// NemoGuardrails custom resources in the namespace.
 	CanDeleteNemoGuardrails(ctx context.Context, identity *RequestIdentity, namespace string) (bool, error)
+	// CanUpdateNemoGuardrails reports whether the request identity may update
+	// NemoGuardrails custom resources in the namespace.
+	CanUpdateNemoGuardrails(ctx context.Context, identity *RequestIdentity, namespace string) (bool, error)
 }

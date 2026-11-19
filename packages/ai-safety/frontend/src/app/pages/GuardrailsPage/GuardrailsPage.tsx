@@ -9,29 +9,38 @@ import {
 } from '@patternfly/react-core';
 import { useNamespaceSelector } from 'mod-arch-core';
 import ApplicationsPage from '~/app/components/ApplicationsPage';
-import { useGuardrailDeployments, useGuardrailTemplates } from '~/app/hooks/useGuardrails';
-import { GuardrailDeployment, GuardrailTemplate } from '~/app/types';
+import { useGuardrailServers, useGuardrailTemplates } from '~/app/hooks/useGuardrails';
+import { GuardrailServer, GuardrailServerConfig, GuardrailTemplate } from '~/app/types';
+import { removeGuardrailServerConfig } from '~/app/api/guardrails';
 import TemplatesTab from './TemplatesTab';
-import DeploymentsTab from './DeploymentsTab';
+import ServersTab from './ServersTab';
 import TemplateDrawerPanel from './TemplateDrawerPanel';
-import DeploymentDrawerPanel from './DeploymentDrawerPanel';
+import ServerDrawerPanel from './ServerDrawerPanel';
 import DeployGuardrailModal from './DeployGuardrailModal';
-import DeleteGuardrailModal from './DeleteGuardrailModal';
+import DeleteServerModal from './DeleteServerModal';
 import TestGuardrailModal from './TestGuardrailModal';
 import ManageTemplateModal, { ManageTemplateTarget } from './ManageTemplateModal';
 import DeleteTemplateModal from './DeleteTemplateModal';
 import NamespaceSelector from './NamespaceSelector';
 
 const TEMPLATES_TAB = 0;
-const DEPLOYMENTS_TAB = 1;
+const SERVERS_TAB = 1;
 
 const GuardrailsPage: React.FC = () => {
   const [activeTabKey, setActiveTabKey] = React.useState<string | number>(TEMPLATES_TAB);
   const [selectedTemplate, setSelectedTemplate] = React.useState<GuardrailTemplate | null>(null);
-  const [selectedDeployment, setSelectedDeployment] = React.useState<string | null>(null);
+  const [selectedServer, setSelectedServer] = React.useState<string | null>(null);
   const [deployTemplate, setDeployTemplate] = React.useState<GuardrailTemplate | null>(null);
-  const [deleteDeployment, setDeleteDeployment] = React.useState<GuardrailDeployment | null>(null);
-  const [testDeployment, setTestDeployment] = React.useState<GuardrailDeployment | null>(null);
+  const [deleteServer, setDeleteServer] = React.useState<GuardrailServer | null>(null);
+  const [testConfig, setTestConfig] = React.useState<{
+    namespace: string;
+    serverName: string;
+    config: GuardrailServerConfig;
+  } | null>(null);
+  const [removeConfig, setRemoveConfig] = React.useState<{
+    serverName: string;
+    config: GuardrailServerConfig;
+  } | null>(null);
   const [manageTemplate, setManageTemplate] = React.useState<ManageTemplateTarget | null>(null);
   const [deleteTemplate, setDeleteTemplate] = React.useState<GuardrailTemplate | null>(null);
 
@@ -47,8 +56,7 @@ const GuardrailsPage: React.FC = () => {
   } = useNamespaceSelector({ storeLastNamespace: true });
   const namespace = preferredNamespace?.name ?? '';
 
-  const [deployments, deploymentsLoaded, deploymentsError, refreshDeployments] =
-    useGuardrailDeployments(namespace);
+  const [servers, serversLoaded, serversError, refreshServers] = useGuardrailServers(namespace);
   const [templates, templatesLoaded, templatesError, refreshTemplates] =
     useGuardrailTemplates(namespace);
 
@@ -57,7 +65,7 @@ const GuardrailsPage: React.FC = () => {
     // Clear the drawer selection when switching tabs so the panel does not
     // show content from the previous tab.
     setSelectedTemplate(null);
-    setSelectedDeployment(null);
+    setSelectedServer(null);
   }, []);
 
   const onNamespaceChange = React.useCallback(
@@ -65,16 +73,35 @@ const GuardrailsPage: React.FC = () => {
       const match = namespaces.find((ns) => ns.name === nextNamespace);
       updatePreferredNamespace(match ?? { name: nextNamespace });
       setSelectedTemplate(null);
-      setSelectedDeployment(null);
+      setSelectedServer(null);
     },
     [namespaces, updatePreferredNamespace],
   );
 
-  const onDeleted = React.useCallback(() => {
-    setDeleteDeployment(null);
-    setSelectedDeployment(null);
-    refreshDeployments();
-  }, [refreshDeployments]);
+  const onServerDeleted = React.useCallback(() => {
+    setDeleteServer(null);
+    setSelectedServer(null);
+    refreshServers();
+  }, [refreshServers]);
+
+  const onConfigRemoved = React.useCallback(async () => {
+    if (!removeConfig) {
+      return;
+    }
+    try {
+      await removeGuardrailServerConfig(
+        '',
+        namespace,
+        removeConfig.serverName,
+        removeConfig.config.configId,
+      );
+      setRemoveConfig(null);
+      refreshServers();
+    } catch {
+      // Errors surface through the refresh; the action link is fire-and-forget.
+      setRemoveConfig(null);
+    }
+  }, [removeConfig, namespace, refreshServers]);
 
   const onDeployed = React.useCallback(
     (deployedNamespace: string) => {
@@ -82,11 +109,11 @@ const GuardrailsPage: React.FC = () => {
       const match = namespaces.find((ns) => ns.name === deployedNamespace);
       updatePreferredNamespace(match ?? { name: deployedNamespace });
       setSelectedTemplate(null);
-      setSelectedDeployment(null);
-      setActiveTabKey(DEPLOYMENTS_TAB);
-      refreshDeployments();
+      setSelectedServer(null);
+      setActiveTabKey(SERVERS_TAB);
+      refreshServers();
     },
-    [namespaces, updatePreferredNamespace, refreshDeployments],
+    [namespaces, updatePreferredNamespace, refreshServers],
   );
 
   const onTemplateDeleted = React.useCallback(() => {
@@ -106,7 +133,7 @@ const GuardrailsPage: React.FC = () => {
   );
 
   const isTemplatesTab = activeTabKey === TEMPLATES_TAB;
-  const isDrawerExpanded = isTemplatesTab ? !!selectedTemplate : !!selectedDeployment;
+  const isDrawerExpanded = isTemplatesTab ? !!selectedTemplate : !!selectedServer;
 
   const panelContent = isTemplatesTab ? (
     <TemplateDrawerPanel
@@ -116,10 +143,12 @@ const GuardrailsPage: React.FC = () => {
       onDelete={setDeleteTemplate}
     />
   ) : (
-    <DeploymentDrawerPanel
+    <ServerDrawerPanel
       namespace={namespace}
-      name={selectedDeployment}
-      onClose={() => setSelectedDeployment(null)}
+      name={selectedServer}
+      onClose={() => setSelectedServer(null)}
+      onTestConfig={(serverName, config) => setTestConfig({ namespace, serverName, config })}
+      onRemoveConfig={() => onConfigRemoved()}
     />
   );
 
@@ -162,17 +191,16 @@ const GuardrailsPage: React.FC = () => {
                   />
                 </Tab>
                 <Tab
-                  eventKey={DEPLOYMENTS_TAB}
-                  title={<TabTitleText>Deployments</TabTitleText>}
-                  data-testid="guardrails-deployments-tab"
+                  eventKey={SERVERS_TAB}
+                  title={<TabTitleText>Servers</TabTitleText>}
+                  data-testid="guardrails-servers-tab"
                 >
-                  <DeploymentsTab
-                    onSelect={setSelectedDeployment}
-                    onTest={setTestDeployment}
-                    onDelete={setDeleteDeployment}
-                    deployments={deployments}
-                    deploymentsLoaded={deploymentsLoaded}
-                    deploymentsError={deploymentsError}
+                  <ServersTab
+                    onSelect={setSelectedServer}
+                    onDelete={setDeleteServer}
+                    servers={servers}
+                    serversLoaded={serversLoaded}
+                    serversError={serversError}
                   />
                 </Tab>
               </Tabs>
@@ -183,16 +211,21 @@ const GuardrailsPage: React.FC = () => {
       <DeployGuardrailModal
         template={deployTemplate}
         defaultNamespace={namespace}
-        namespaces={namespaces}
+        servers={servers}
         onClose={() => setDeployTemplate(null)}
         onDeployed={onDeployed}
       />
-      <DeleteGuardrailModal
-        deployment={deleteDeployment}
-        onClose={() => setDeleteDeployment(null)}
-        onDeleted={onDeleted}
+      <DeleteServerModal
+        server={deleteServer}
+        onClose={() => setDeleteServer(null)}
+        onDeleted={onServerDeleted}
       />
-      <TestGuardrailModal deployment={testDeployment} onClose={() => setTestDeployment(null)} />
+      <TestGuardrailModal
+        namespace={testConfig?.namespace ?? ''}
+        serverName={testConfig?.serverName ?? null}
+        config={testConfig?.config ?? null}
+        onClose={() => setTestConfig(null)}
+      />
       <DeleteTemplateModal
         template={deleteTemplate}
         onClose={() => setDeleteTemplate(null)}

@@ -1,6 +1,7 @@
 import type {
-  GuardrailDeployment,
-  GuardrailDeploymentDetail,
+  GuardrailServer,
+  GuardrailServerConfig,
+  GuardrailServerDetail,
   GuardrailTemplate,
   GuardrailTemplateDetail,
   ServingModel,
@@ -40,18 +41,34 @@ export const mockGuardrailTemplateDetail = (
   ...options,
 });
 
-export const mockGuardrailDeployment = (
-  options?: Partial<GuardrailDeployment>,
-): GuardrailDeployment => ({
+export const mockGuardrailServerConfig = (
+  options?: Partial<GuardrailServerConfig>,
+): GuardrailServerConfig => ({
+  configId: 'main-config',
+  configMaps: ['guardrail-my-guardrails'],
+  default: true,
+  found: true,
+  keys: ['config.yaml', 'prompts.yml'],
+  templateName: 'trustyai-service-operator-nemo-guardrails-default-pii',
+  templateNamespace: 'redhat-ods-applications',
+  modelWired: true,
+  mainModel: 'openai/placeholder',
+  checksOnly: false,
+  railFlows: [
+    { category: 'input', flow: 'hf classifier check input $classifier="prompt-injection"' },
+  ],
+  ...options,
+});
+
+export const mockGuardrailServer = (options?: Partial<GuardrailServer>): GuardrailServer => ({
   name: 'my-guardrails',
   namespace: 'test-namespace',
   phase: 'Ready',
   ready: true,
-  modelWired: true,
-  mainModel: 'openai/placeholder',
   endpoint: 'https://my-guardrails.test-namespace.svc.cluster.local',
   replicas: 1,
   createdAt: '2026-01-15T10:30:00Z',
+  dashboardManaged: true,
   conditions: [
     {
       type: 'DeploymentReady',
@@ -61,35 +78,16 @@ export const mockGuardrailDeployment = (
       lastTransitionTime: '2026-01-15T10:31:00Z',
     },
   ],
-  configSources: [
-    {
-      name: 'guardrail-my-guardrails',
-      found: true,
-      keys: ['config.yaml', 'prompts.yml'],
-      hasModelSpec: true,
-      isOperatorTemplate: false,
-      isDashboardManaged: true,
-      templateName: 'trustyai-service-operator-nemo-guardrails-default-pii',
-      templateNamespace: 'redhat-ods-applications',
-      mainModel: 'my-model',
-    },
-  ],
+  configs: [mockGuardrailServerConfig({})],
   ...options,
 });
 
-export const mockGuardrailDeploymentDetail = (
-  options?: Partial<GuardrailDeploymentDetail>,
-): GuardrailDeploymentDetail => ({
-  ...mockGuardrailDeployment(),
+export const mockGuardrailServerDetail = (
+  options?: Partial<GuardrailServerDetail>,
+): GuardrailServerDetail => ({
+  ...mockGuardrailServer(),
   exposeRoute: true,
   envVarNames: ['OPENAI_API_KEY'],
-  nemoConfigs: [
-    {
-      name: 'main-config',
-      configMaps: ['guardrail-placeholder'],
-      default: true,
-    },
-  ],
   ...options,
 });
 

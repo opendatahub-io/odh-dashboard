@@ -1,4 +1,4 @@
-import { GuardrailConfigSource, GuardrailDeployment } from '~/app/types';
+import { GuardrailConfigSource, GuardrailServer } from '~/app/types';
 
 /** Strips the operator template prefix for display purposes. */
 export const getTemplateDisplayName = (name: string): string =>
@@ -10,10 +10,10 @@ export type GuardrailStatus = {
   isFailed: boolean;
 };
 
-export const getDeploymentStatus = (deployment: GuardrailDeployment): GuardrailStatus => {
+export const getDeploymentStatus = (server: GuardrailServer): GuardrailStatus => {
   // A freshly created CR has no phase until the operator reconciles it.
-  const phase = deployment.phase || 'Pending';
-  if (deployment.ready) {
+  const phase = server.phase || 'Pending';
+  if (server.ready) {
     return { label: phase, isReady: true, isFailed: false };
   }
   const isFailed = /fail|error|degrad|unknown/i.test(phase);

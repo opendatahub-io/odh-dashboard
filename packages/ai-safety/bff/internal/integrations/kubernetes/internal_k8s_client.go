@@ -121,6 +121,15 @@ func (kc *InternalKubernetesClient) CanDeleteConfigMaps(ctx context.Context, ide
 	return kc.subjectAccessReview(ctx, identity, "delete", "", "configmaps", namespace)
 }
 
+// CanUpdateNemoGuardrails performs a SubjectAccessReview for the request
+// identity against NemoGuardrails updates in the namespace.
+func (kc *InternalKubernetesClient) CanUpdateNemoGuardrails(ctx context.Context, identity *RequestIdentity, namespace string) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+
+	return kc.subjectAccessReview(ctx, identity, "update", constants.NemoGuardrailsAPIGroup, constants.NemoGuardrailsPlural, namespace)
+}
+
 // CanListInferenceServices performs a SubjectAccessReview for the request
 // identity against KServe InferenceServices in the namespace.
 func (kc *InternalKubernetesClient) CanListInferenceServices(ctx context.Context, identity *RequestIdentity, namespace string) (bool, error) {

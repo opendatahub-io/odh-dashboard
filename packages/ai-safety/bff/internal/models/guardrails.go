@@ -76,21 +76,56 @@ type GuardrailConfigSource struct {
 	TemplateNamespace string `json:"templateNamespace,omitempty"`
 	// MainModel is the model name of the config.yaml main model entry.
 	MainModel string `json:"mainModel,omitempty"`
+	// RailFlows lists the config.yaml's rail flows with their positions.
+	RailFlows []GuardrailRailFlow `json:"railFlows,omitempty"`
 }
 
-// GuardrailDeployment is a NemoGuardrails deployment in a namespace.
-type GuardrailDeployment struct {
-	Name          string                  `json:"name"`
-	Namespace     string                  `json:"namespace"`
-	Phase         string                  `json:"phase"`
-	Ready         bool                    `json:"ready"`
-	ModelWired    bool                    `json:"modelWired"`
-	MainModel     string                  `json:"mainModel,omitempty"`
-	Endpoint      string                  `json:"endpoint,omitempty"`
-	Replicas      *int64                  `json:"replicas,omitempty"`
-	CreatedAt     string                  `json:"createdAt"`
-	Conditions    []GuardrailCondition    `json:"conditions"`
-	ConfigSources []GuardrailConfigSource `json:"configSources"`
+// GuardrailServer is a NemoGuardrails resource: a guardrails server
+// hosting one or more guardrail configurations. The configurations are the
+// unit users manage; requests select between them by config id
+// (guardrails.config_id), which is also what AI gateway consumers
+// (AIGuardrail checks) reference.
+type GuardrailServer struct {
+	Name      string `json:"name"`
+	Namespace string `json:"namespace"`
+	Phase     string `json:"phase"`
+	Ready     bool   `json:"ready"`
+	Endpoint  string `json:"endpoint,omitempty"`
+	Replicas  *int64 `json:"replicas,omitempty"`
+	CreatedAt string `json:"createdAt"`
+	// DashboardManaged reports whether the dashboard created the server CR.
+	DashboardManaged bool                    `json:"dashboardManaged"`
+	Conditions       []GuardrailCondition    `json:"conditions"`
+	Configs          []GuardrailServerConfig `json:"configs"`
+}
+
+// GuardrailServerConfig is a single guardrail configuration (a nemoConfigs
+// entry) hosted by a guardrails server.
+type GuardrailServerConfig struct {
+	// ConfigID is the nemoConfigs entry name: the id requests select via
+	// guardrails.config_id.
+	ConfigID string `json:"configId"`
+	// ConfigMaps lists the ConfigMaps comprising the configuration.
+	ConfigMaps []string `json:"configMaps"`
+	Default    bool     `json:"default,omitempty"`
+	// Found reports whether all of the entry's ConfigMaps exist.
+	Found bool     `json:"found"`
+	Keys  []string `json:"keys,omitempty"`
+	// TemplateName and TemplateNamespace record the template the dashboard
+	// copied the configuration from, when it created it.
+	TemplateName      string `json:"templateName,omitempty"`
+	TemplateNamespace string `json:"templateNamespace,omitempty"`
+	// ModelWired reports whether the configuration resolves a model: its
+	// own main model entry, or the server's MAIN_MODEL_BASE_URL
+	// environment variable.
+	ModelWired bool `json:"modelWired"`
+	// MainModel is the model name of the configuration's main model entry.
+	MainModel string `json:"mainModel,omitempty"`
+	// ChecksOnly reports whether the configuration's rails do not require
+	// a model: no rail flow needs the main LLM (the self-check family).
+	// Such guardrails are fully testable without model wiring.
+	ChecksOnly bool                `json:"checksOnly,omitempty"`
+	RailFlows  []GuardrailRailFlow `json:"railFlows,omitempty"`
 }
 
 // GuardrailNemoConfig is a single nemoConfigs entry of a NemoGuardrails resource.
@@ -100,13 +135,11 @@ type GuardrailNemoConfig struct {
 	Default    bool     `json:"default"`
 }
 
-// GuardrailDeploymentDetail is a NemoGuardrails deployment with its full specification.
-type GuardrailDeploymentDetail struct {
-	GuardrailDeployment
-	ExposeRoute bool                  `json:"exposeRoute,omitempty"`
-	EnvVarNames []string              `json:"envVarNames,omitempty"`
-	NemoConfigs []GuardrailNemoConfig `json:"nemoConfigs,omitempty"`
-	MainModel   string                `json:"mainModel,omitempty"`
+// GuardrailServerDetail is a guardrails server with its full specification.
+type GuardrailServerDetail struct {
+	GuardrailServer
+	ExposeRoute bool     `json:"exposeRoute,omitempty"`
+	EnvVarNames []string `json:"envVarNames,omitempty"`
 }
 
 // GuardrailModelWiring captures the model a guardrail deployment is wired to:
@@ -117,13 +150,14 @@ type GuardrailModelWiring struct {
 	Endpoint string `json:"endpoint"`
 }
 
-// GuardrailDeploymentCreateRequest is the request body for deploying a guardrail
-// template into a namespace. The optional Model wires the deployment to a
-// serving model: it sets MAIN_MODEL_BASE_URL on the CR and injects a main
-// model entry into the copied config.yaml.
-type GuardrailDeploymentCreateRequest struct {
-	Name              string                `json:"name"`
-	Namespace         string                `json:"namespace"`
+// GuardrailConfigAddRequest is the request body for adding a guardrail
+// configuration (from a template) to a guardrails server. When the server
+// does not exist yet, it is created with this configuration as its first.
+// The optional Model wires the configuration to a serving model: it sets
+// MAIN_MODEL_BASE_URL on the server CR and injects a main model entry into
+// the copied config.yaml.
+type GuardrailConfigAddRequest struct {
+	ConfigID          string                `json:"configId"`
 	TemplateName      string                `json:"templateName"`
 	TemplateNamespace string                `json:"templateNamespace,omitempty"`
 	Model             *GuardrailModelWiring `json:"model,omitempty"`

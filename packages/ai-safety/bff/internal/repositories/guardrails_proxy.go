@@ -61,31 +61,40 @@ func (e *ModelNameRequiredError) Error() string {
 	)
 }
 
-// TestDeployment runs a test message through a guardrail deployment: it calls
-// the deployment's /v1/checks endpoint for a structured pass/block verdict
-// and, for messages that pass, /v1/chat/completions for the model's answer.
-// Both calls are made with the requesting user's token; the guardrail's
-// kube-rbac-proxy authorizes it against the service resource.
-func (r *GuardrailsRepository) TestDeployment(
+// TestServerConfig runs a test message through one configuration of a
+// guardrails server: it calls the server's /v1/checks endpoint for a
+// structured pass/block verdict and, for messages that pass,
+// /v1/chat/completions for the model's answer. Both calls select the
+// configuration through guardrails.config_id and are made with the
+// requesting user's token; the guardrail's kube-rbac-proxy authorizes it
+// against the service resource.
+func (r *GuardrailsRepository) TestServerConfig(
 	client k8s.KubernetesClientInterface,
 	ctx context.Context,
-	namespace, name string,
+	namespace, serverName, configID string,
 	request models.GuardrailTestRequest,
 ) (*models.GuardrailTestResult, error) {
-	item, err := client.GetNemoGuardrails(ctx, namespace, name)
+	item, err := client.GetNemoGuardrails(ctx, namespace, serverName)
 	if err != nil {
 		if apierrors.IsNotFound(err) {
 			return nil, err
 		}
-		return nil, fmt.Errorf("error fetching NemoGuardrails deployment %s: %w", name, err)
+		return nil, fmt.Errorf("error fetching guardrails server %s: %w", serverName, err)
+	}
+
+	// The configuration must exist on the server: it selects the rails that
+	// evaluate the message.
+	entry, found := findNemoConfig(nestedNemoConfigs(item), configID)
+	if !found {
+		return nil, &ConfigNotFoundError{Server: serverName, ConfigID: configID}
 	}
 
 	if !isDeploymentReady(item) {
-		return nil, &DeploymentNotReadyError{Name: name}
+		return nil, &DeploymentNotReadyError{Name: serverName}
 	}
 	endpoint, _, _ := unstructured.NestedString(item.Object, "status", "endpoint")
 	if strings.TrimSpace(endpoint) == "" {
-		return nil, &DeploymentNotReadyError{Name: name}
+		return nil, &DeploymentNotReadyError{Name: serverName}
 	}
 	if err := validateGuardrailEndpoint(endpoint); err != nil {
 		return nil, err
@@ -94,7 +103,7 @@ func (r *GuardrailsRepository) TestDeployment(
 	// Local development: reach the guardrail through its route instead of the
 	// cluster-internal service URL. Route certificates are signed by the
 	// ingress operator CA, so the service serving CA pool does not apply.
-	tlsConfig := r.guardrailTLSConfig(client, ctx, namespace, name)
+	tlsConfig := r.guardrailTLSConfig(client, ctx, namespace, serverName)
 	if r.local != nil && r.local.RouteSuffix != "" {
 		endpoint = r.routeEndpoint(endpoint)
 		tlsConfig = &tls.Config{RootCAs: r.local.RouteCAs}
@@ -115,24 +124,31 @@ func (r *GuardrailsRepository) TestDeployment(
 	}
 
 	// Model name resolution: an explicit request override wins, then the
-	// deployment's configured main model (dashboard-created deployments),
-	// then the guardrail service itself, which reports the model it is wired
-	// to through its OpenAI-compatible /v1/models endpoint.
+	// configuration's own main model, then the guardrail service itself,
+	// which reports the model it is wired to through its OpenAI-compatible
+	// /v1/models endpoint.
 	modelName := strings.TrimSpace(request.Model)
 	if modelName == "" {
-		modelName = r.resolveMainModel(client, ctx, namespace, item)
+		modelName = resolveConfigMainModel(client, ctx, namespace, entry)
 	}
 	if modelName == "" {
 		modelName = fetchGuardrailModelName(ctx, httpClient, endpoint, token)
 	}
+	includeChat := true
 	if modelName == "" {
-		if hasMainModelBaseURL(item) {
-			return nil, &ModelNameRequiredError{Name: name}
+		// A guardrail whose rails never call the main LLM (classifiers,
+		// detection, masking) is fully testable without a model: the check
+		// verdict is the result. Only the self-check family needs a model.
+		if configRailsRequireModel(client, ctx, namespace, entry) {
+			if hasMainModelBaseURL(item) {
+				return nil, &ModelNameRequiredError{Name: serverName}
+			}
+			return nil, &ModelNotWiredError{Name: serverName}
 		}
-		return nil, &ModelNotWiredError{Name: name}
+		includeChat = false
 	}
 
-	result, err := runGuardrailTest(ctx, httpClient, endpoint, token, modelName, strings.TrimSpace(request.Message))
+	result, err := runGuardrailTest(ctx, httpClient, endpoint, token, modelName, strings.TrimSpace(request.Message), includeChat, configID)
 	if err != nil {
 		// The guardrail service itself failed (connection or error
 		// response). The message is sanitized and describes a service the
@@ -346,19 +362,69 @@ type guardrailCheckResponse struct {
 	Rail    string `json:"rail"`
 }
 
+// resolveConfigMainModel finds the main model name from a configuration's
+// own ConfigMaps. It returns an empty string when none is wired.
+func resolveConfigMainModel(client k8s.KubernetesClientInterface, ctx context.Context, namespace string, entry models.GuardrailNemoConfig) string {
+	for _, configMapName := range entry.ConfigMaps {
+		configMap, err := client.GetConfigMap(ctx, namespace, configMapName)
+		if err != nil {
+			continue
+		}
+		if configYAML, ok := configMap.Data[constants.GuardrailsConfigYAMLKey]; ok {
+			if name := mainModelNameFromConfig(configYAML); name != "" {
+				return name
+			}
+		}
+	}
+	return ""
+}
+
+// configRailsRequireModel reports whether any rail flow referenced by the
+// configuration's ConfigMaps needs the main LLM to evaluate.
+func configRailsRequireModel(client k8s.KubernetesClientInterface, ctx context.Context, namespace string, entry models.GuardrailNemoConfig) bool {
+	for _, configMapName := range entry.ConfigMaps {
+		configMap, err := client.GetConfigMap(ctx, namespace, configMapName)
+		if err != nil {
+			continue
+		}
+		if configYAML, ok := configMap.Data[constants.GuardrailsConfigYAMLKey]; ok {
+			summary := parseConfigSummary(configYAML)
+			for _, railFlow := range summary.RailFlows {
+				if railFlowRequiresModel(railFlow.Flow) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
 // runGuardrailTest performs the check and chat calls against a guardrail
-// endpoint. It is separate from TestDeployment so tests can exercise it
-// against an httptest server.
+// endpoint, selecting the configuration through guardrails.config_id. It is
+// separate from TestServerConfig so tests can exercise it against an
+// httptest server. When includeChat is false (checks-only guardrails without
+// a model), the check verdict is the whole result.
 func runGuardrailTest(
 	ctx context.Context,
 	httpClient *http.Client,
 	endpoint, token, model, message string,
+	includeChat bool,
+	configID string,
 ) (*models.GuardrailTestResult, error) {
 	result := &models.GuardrailTestResult{}
+
+	// The checks endpoint requires a model field even when the rails never
+	// call one; an inert placeholder keeps the request valid.
+	if model == "" {
+		model = "guardrails-checks"
+	}
 
 	body, err := json.Marshal(map[string]interface{}{
 		"model":    model,
 		"messages": []map[string]string{{"role": "user", "content": message}},
+		"guardrails": map[string]interface{}{
+			"config_id": configID,
+		},
 	})
 	if err != nil {
 		return nil, err
@@ -387,8 +453,8 @@ func runGuardrailTest(
 
 	// 2. The model's answer. Skipped when the rails already blocked the
 	// message: the check response carries the block message and the model is
-	// not called.
-	if result.Status == "blocked" {
+	// not called. Also skipped for checks-only guardrails without a model.
+	if result.Status == "blocked" || !includeChat {
 		return result, nil
 	}
 

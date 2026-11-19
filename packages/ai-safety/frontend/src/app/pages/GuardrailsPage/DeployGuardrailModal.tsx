@@ -19,14 +19,13 @@ import {
   TextInput,
 } from '@patternfly/react-core';
 import { useNotification } from '~/app/hooks/useNotification';
-import { createGuardrailDeployment } from '~/app/api/guardrails';
+import { addGuardrailServerConfig } from '~/app/api/guardrails';
 import { useServingModels } from '~/app/hooks/useGuardrails';
 import { getTemplateDisplayName } from '~/app/utilities/guardrailsUtils';
-import { GuardrailTemplate, NamespaceKind } from '~/app/types';
+import { GuardrailServer, GuardrailTemplate } from '~/app/types';
 
-const DEPLOYMENT_NAME_PATTERN = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
-const CUSTOM_MODEL_KEY = '__custom__';
-const NO_MODEL_KEY = '__none__';
+const DNS1123_PATTERN = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
+const NEW_SERVER_KEY = '__new__';
 
 const isValidEndpoint = (value: string): boolean => {
   try {
@@ -40,7 +39,7 @@ const isValidEndpoint = (value: string): boolean => {
 type DeployGuardrailModalProps = {
   template: GuardrailTemplate | null;
   defaultNamespace: string;
-  namespaces: NamespaceKind[];
+  servers: GuardrailServer[];
   onClose: () => void;
   onDeployed: (namespace: string) => void;
 };
@@ -48,65 +47,108 @@ type DeployGuardrailModalProps = {
 const DeployGuardrailModal: React.FC<DeployGuardrailModalProps> = ({
   template,
   defaultNamespace,
-  namespaces,
+  servers,
   onClose,
   onDeployed,
 }) => {
   const notification = useNotification();
-  const [name, setName] = React.useState('');
-  // Null means "no explicit choice": follow the page's selected namespace,
-  // which may default after the modal opens. This avoids resetting the form
-  // when the page namespace arrives late.
-  const [namespaceOverride, setNamespaceOverride] = React.useState<string | null>(null);
-  const [isNamespaceOpen, setIsNamespaceOpen] = React.useState(false);
-  const [selectedModelKey, setSelectedModelKey] = React.useState<string>(NO_MODEL_KEY);
+  const [configId, setConfigId] = React.useState('');
+  const [serverKey, setServerKey] = React.useState<string>('');
+  const [newServerName, setNewServerName] = React.useState('');
+  const [isServerOpen, setIsServerOpen] = React.useState(false);
+  const [selectedModelKey, setSelectedModelKey] = React.useState<string>('__none__');
   const [isModelOpen, setIsModelOpen] = React.useState(false);
   const [modelName, setModelName] = React.useState('');
   const [modelEndpoint, setModelEndpoint] = React.useState('');
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [error, setError] = React.useState<Error | null>(null);
 
-  const namespace = namespaceOverride ?? defaultNamespace;
-  const [servingModels, modelsLoaded, modelsLoadError] = useServingModels(namespace);
+  const namespace = defaultNamespace;
+  const [servingModels, modelsLoaded] = useServingModels(namespace);
 
-  const nameValid = DEPLOYMENT_NAME_PATTERN.test(name);
+  const nameValid = DNS1123_PATTERN.test(configId);
+  const serverName = serverKey === NEW_SERVER_KEY ? newServerName : serverKey;
+  const serverNameValid = serverKey !== NEW_SERVER_KEY || DNS1123_PATTERN.test(newServerName);
 
   const modelWiringStarted = modelName.trim() !== '' || modelEndpoint.trim() !== '';
   const modelValid =
     !modelWiringStarted || (modelName.trim() !== '' && isValidEndpoint(modelEndpoint.trim()));
 
-  const isSubmitDisabled = !template || !nameValid || !namespace || !modelValid || isSubmitting;
+  const isSubmitDisabled =
+    !template || !nameValid || !serverKey || !serverNameValid || !modelValid || isSubmitting;
 
   React.useEffect(() => {
     if (template) {
-      setName('');
+      setConfigId('');
       setError(null);
-      setNamespaceOverride(null);
-      setSelectedModelKey(NO_MODEL_KEY);
+      setServerKey('');
+      setNewServerName('');
+      setSelectedModelKey('__none__');
       setModelName('');
       setModelEndpoint('');
     }
   }, [template]);
 
-  const namespaceOptions = React.useMemo(
-    () =>
-      namespaces.map((ns) => (
-        <SelectOption key={ns.name} value={ns.name}>
-          {ns.name}
-        </SelectOption>
-      )),
-    [namespaces],
-  );
+  const serverOptions = React.useMemo(() => {
+    const options: React.ReactNode[] = servers.map((server) => (
+      <SelectOption key={server.name} value={server.name}>
+        {server.name} ({server.configs.length}{' '}
+        {server.configs.length === 1 ? 'guardrail' : 'guardrails'})
+      </SelectOption>
+    ));
+    options.push(
+      <SelectOption key={NEW_SERVER_KEY} value={NEW_SERVER_KEY}>
+        New server…
+      </SelectOption>,
+    );
+    return options;
+  }, [servers]);
 
-  const onNamespaceSelect = React.useCallback(
+  const onServerSelect = React.useCallback(
     (_event: React.MouseEvent | undefined, value: string | number | undefined) => {
       if (typeof value === 'string') {
-        setNamespaceOverride(value);
+        setServerKey(value);
+        if (value !== NEW_SERVER_KEY) {
+          // Pre-suggest the next configuration id.
+          setConfigId(getTemplateDisplayName(template?.name ?? 'my-guardrail'));
+        } else {
+          setConfigId(getTemplateDisplayName(template?.name ?? 'my-guardrail'));
+          setNewServerName(`${namespace}-guardrails`);
+        }
       }
-      setIsNamespaceOpen(false);
+      setIsServerOpen(false);
     },
-    [],
+    [template, namespace],
   );
+
+  const modelOptions = React.useMemo(() => {
+    const options: React.ReactNode[] = [
+      <SelectOption key="__none__" value="__none__">
+        None (checks only)
+      </SelectOption>,
+    ];
+    if (modelsLoaded) {
+      servingModels.forEach((model) => {
+        const key = `${model.kind}/${model.resourceName}`;
+        options.push(
+          <SelectOption
+            key={key}
+            value={key}
+            isDisabled={!model.ready || !model.endpoint}
+            description={model.kind}
+          >
+            {model.name}
+          </SelectOption>,
+        );
+      });
+    }
+    options.push(
+      <SelectOption key="__custom__" value="__custom__">
+        Custom model…
+      </SelectOption>,
+    );
+    return options;
+  }, [servingModels, modelsLoaded]);
 
   const onModelSelect = React.useCallback(
     (_event: React.MouseEvent | undefined, value: string | number | undefined) => {
@@ -115,10 +157,10 @@ const DeployGuardrailModal: React.FC<DeployGuardrailModalProps> = ({
       }
       setSelectedModelKey(value);
       setIsModelOpen(false);
-      if (value === NO_MODEL_KEY) {
+      if (value === '__none__') {
         setModelName('');
         setModelEndpoint('');
-      } else if (value === CUSTOM_MODEL_KEY) {
+      } else if (value === '__custom__') {
         setModelName('');
         setModelEndpoint('');
       } else {
@@ -132,63 +174,15 @@ const DeployGuardrailModal: React.FC<DeployGuardrailModalProps> = ({
     [servingModels],
   );
 
-  const modelOptions = React.useMemo(() => {
-    const options: React.ReactNode[] = [
-      <SelectOption key={NO_MODEL_KEY} value={NO_MODEL_KEY}>
-        None (configure later)
-      </SelectOption>,
-    ];
-    if (modelsLoaded) {
-      if (servingModels.length === 0) {
-        options.push(
-          <SelectOption key="no-models" isDisabled>
-            No models found in {namespace || 'this namespace'}
-          </SelectOption>,
-        );
-      }
-      servingModels.forEach((model) => {
-        const key = `${model.kind}/${model.resourceName}`;
-        options.push(
-          <SelectOption
-            key={key}
-            value={key}
-            isDisabled={!model.ready || !model.endpoint}
-            description={`${model.kind}${model.ready ? '' : ' · not ready'}`}
-          >
-            {model.name}
-          </SelectOption>,
-        );
-      });
-    }
-    options.push(
-      <SelectOption key={CUSTOM_MODEL_KEY} value={CUSTOM_MODEL_KEY}>
-        Custom model…
-      </SelectOption>,
-    );
-    return options;
-  }, [servingModels, modelsLoaded, namespace]);
-
-  const selectedModelLabel = React.useMemo(() => {
-    if (selectedModelKey === NO_MODEL_KEY) {
-      return 'None (configure later)';
-    }
-    if (selectedModelKey === CUSTOM_MODEL_KEY) {
-      return 'Custom model…';
-    }
-    const model = servingModels.find((m) => `${m.kind}/${m.resourceName}` === selectedModelKey);
-    return model ? model.name : selectedModelKey;
-  }, [selectedModelKey, servingModels]);
-
   const onSubmit = React.useCallback(async () => {
-    if (!template || !nameValid || !namespace || !modelValid) {
+    if (!template || !nameValid || !serverKey || !serverNameValid || !modelValid) {
       return;
     }
     setIsSubmitting(true);
     setError(null);
     try {
-      await createGuardrailDeployment('', {
-        name,
-        namespace,
+      await addGuardrailServerConfig('', namespace, serverName, {
+        configId,
         templateName: template.name,
         templateNamespace: template.namespace,
         ...(modelWiringStarted
@@ -196,8 +190,8 @@ const DeployGuardrailModal: React.FC<DeployGuardrailModalProps> = ({
           : {}),
       });
       notification.success(
-        'Deployment created',
-        `Guardrail deployment ${name} was created in namespace ${namespace}. It may take a moment for the operator to report its status.`,
+        'Guardrail added',
+        `Guardrail ${configId} was added to server ${serverName} in namespace ${namespace}. It may take a moment for the server to pick it up.`,
       );
       onDeployed(namespace);
     } catch (e) {
@@ -207,13 +201,16 @@ const DeployGuardrailModal: React.FC<DeployGuardrailModalProps> = ({
     }
   }, [
     template,
-    name,
+    configId,
     nameValid,
-    namespace,
+    serverKey,
+    serverName,
+    serverNameValid,
     modelValid,
     modelWiringStarted,
     modelName,
     modelEndpoint,
+    namespace,
     notification,
     onDeployed,
   ]);
@@ -232,54 +229,74 @@ const DeployGuardrailModal: React.FC<DeployGuardrailModalProps> = ({
     >
       <ModalHeader
         title="Deploy guardrail"
-        description={`Deploy the ${getTemplateDisplayName(template.name)} template into one of your namespaces.`}
+        description={`Add the ${getTemplateDisplayName(template.name)} template to a guardrails server.`}
       />
       <ModalBody>
         <Form>
-          <FormGroup label="Deployment name" isRequired fieldId="guardrail-deployment-name">
-            <TextInput
-              isRequired
-              id="guardrail-deployment-name"
-              name="guardrail-deployment-name"
-              value={name}
-              validated={name === '' || nameValid ? 'default' : 'error'}
-              onChange={(_event, value) => setName(value)}
-              placeholder="For example, my-pii-guardrail"
-              data-testid="guardrail-deployment-name-input"
-            />
-            {name !== '' && !nameValid && (
-              <FormHelperText>
-                <HelperText>
-                  <HelperTextItem variant="error">
-                    Name must be lowercase alphanumeric with hyphens, start and end with an
-                    alphanumeric character, and be at most 63 characters.
-                  </HelperTextItem>
-                </HelperText>
-              </FormHelperText>
-            )}
-          </FormGroup>
-          <FormGroup label="Target namespace" isRequired fieldId="guardrail-deployment-namespace">
+          <FormGroup label="Server" isRequired fieldId="guardrail-deployment-server">
             <Select
-              isOpen={isNamespaceOpen}
-              onOpenChange={(open) => setIsNamespaceOpen(open)}
-              onSelect={onNamespaceSelect}
-              maxMenuHeight="300px"
+              isOpen={isServerOpen}
+              onOpenChange={(open) => setIsServerOpen(open)}
+              onSelect={onServerSelect}
               popperProps={{ appendTo: 'inline' }}
               toggle={(toggleRef) => (
                 <MenuToggle
                   ref={toggleRef}
-                  onClick={() => setIsNamespaceOpen(!isNamespaceOpen)}
-                  isExpanded={isNamespaceOpen}
+                  onClick={() => setIsServerOpen(!isServerOpen)}
+                  isExpanded={isServerOpen}
                   isFullWidth
-                  data-testid="guardrail-deployment-namespace-select"
+                  data-testid="guardrail-deployment-server-select"
                 >
-                  {namespace || 'Select a namespace'}
+                  {serverKey === NEW_SERVER_KEY ? 'New server…' : serverKey || 'Select a server'}
                 </MenuToggle>
               )}
-              selected={namespace}
+              selected={serverKey}
             >
-              <SelectList>{namespaceOptions}</SelectList>
+              <SelectList>{serverOptions}</SelectList>
             </Select>
+            <FormHelperText>
+              <HelperText>
+                <HelperTextItem>
+                  A server hosts multiple guardrails; each one is selected by its configuration id.
+                </HelperTextItem>
+              </HelperText>
+            </FormHelperText>
+          </FormGroup>
+          {serverKey === NEW_SERVER_KEY && (
+            <FormGroup label="Server name" isRequired fieldId="guardrail-deployment-server-name">
+              <TextInput
+                isRequired
+                id="guardrail-deployment-server-name"
+                name="guardrail-deployment-server-name"
+                value={newServerName}
+                validated={newServerName === '' || serverNameValid ? 'default' : 'error'}
+                onChange={(_event, value) => setNewServerName(value)}
+                placeholder="For example, my-project-guardrails"
+                data-testid="guardrail-deployment-server-name-input"
+              />
+            </FormGroup>
+          )}
+          <FormGroup label="Configuration id" isRequired fieldId="guardrail-deployment-name">
+            <TextInput
+              isRequired
+              id="guardrail-deployment-name"
+              name="guardrail-deployment-name"
+              value={configId}
+              validated={configId === '' || nameValid ? 'default' : 'error'}
+              onChange={(_event, value) => setConfigId(value)}
+              placeholder="For example, my-pii-guardrail"
+              data-testid="guardrail-deployment-name-input"
+            />
+            {configId !== '' && !nameValid && (
+              <FormHelperText>
+                <HelperText>
+                  <HelperTextItem variant="error">
+                    Must be lowercase alphanumeric with hyphens, start and end with alphanumeric,
+                    and be at most 63 characters.
+                  </HelperTextItem>
+                </HelperText>
+              </FormHelperText>
+            )}
           </FormGroup>
           <FormGroup label="Model" fieldId="guardrail-deployment-model">
             <Select
@@ -297,7 +314,13 @@ const DeployGuardrailModal: React.FC<DeployGuardrailModalProps> = ({
                   data-testid="guardrail-deployment-model-select"
                 >
                   {modelsLoaded ? (
-                    selectedModelLabel
+                    selectedModelKey === '__none__' ? (
+                      'None (checks only)'
+                    ) : selectedModelKey === '__custom__' ? (
+                      'Custom model…'
+                    ) : (
+                      modelName
+                    )
                   ) : (
                     <Spinner size="sm" aria-label="Loading models" />
                   )}
@@ -310,23 +333,13 @@ const DeployGuardrailModal: React.FC<DeployGuardrailModalProps> = ({
             <FormHelperText>
               <HelperText>
                 <HelperTextItem>
-                  The model the guardrail passes allowed messages to. Wiring a model lets you test
-                  the deployment from the deployments list.
+                  Optional: the model allowed messages are forwarded to. Guardrails with classifier
+                  rails need no model.
                 </HelperTextItem>
               </HelperText>
             </FormHelperText>
-            {modelsLoadError && (
-              <FormHelperText>
-                <HelperText>
-                  <HelperTextItem variant="warning">
-                    Models in {namespace || 'the namespace'} could not be listed. You can still
-                    enter a custom model.
-                  </HelperTextItem>
-                </HelperText>
-              </FormHelperText>
-            )}
           </FormGroup>
-          {selectedModelKey !== NO_MODEL_KEY && (
+          {selectedModelKey === '__custom__' && (
             <>
               <FormGroup
                 label="Model name"
@@ -376,9 +389,10 @@ const DeployGuardrailModal: React.FC<DeployGuardrailModalProps> = ({
         {error && (
           <Alert
             variant="danger"
-            title="Failed to create deployment"
+            title="Failed to add guardrail"
             isInline
             className="pf-v6-u-mt-md"
+            data-testid="deploy-guardrail-error"
           >
             {error.message}
           </Alert>

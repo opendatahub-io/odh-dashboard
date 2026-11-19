@@ -20,9 +20,8 @@ import (
 
 type GuardrailTemplatesEnvelope Envelope[[]models.GuardrailTemplate, None]
 type GuardrailTemplateEnvelope Envelope[models.GuardrailTemplateDetail, None]
-type GuardrailDeploymentsEnvelope Envelope[[]models.GuardrailDeployment, None]
-type GuardrailDeploymentEnvelope Envelope[models.GuardrailDeploymentDetail, None]
-type CreatedGuardrailDeploymentEnvelope Envelope[models.GuardrailDeployment, None]
+type GuardrailServersEnvelope Envelope[[]models.GuardrailServer, None]
+type GuardrailServerEnvelope Envelope[models.GuardrailServerDetail, None]
 type ServingModelsEnvelope Envelope[[]models.ServingModel, None]
 type GuardrailTestResultEnvelope Envelope[models.GuardrailTestResult, None]
 type UpsertedGuardrailTemplateEnvelope Envelope[models.GuardrailTemplate, None]
@@ -304,10 +303,9 @@ func (app *App) GetGuardrailTemplateHandler(w http.ResponseWriter, r *http.Reque
 	}
 }
 
-// GetGuardrailDeploymentsHandler lists the NemoGuardrails deployments in the
-// requested namespace. Access is gated by a SelfSubjectAccessReview for the
-// nemoguardrails resource in that namespace.
-func (app *App) GetGuardrailDeploymentsHandler(w http.ResponseWriter, r *http.Request, _ httprouter.Params) {
+// GetGuardrailServersHandler lists the guardrails servers
+// (NemoGuardrails resources) in the namespace with their configurations.
+func (app *App) GetGuardrailServersHandler(w http.ResponseWriter, r *http.Request, _ httprouter.Params) {
 	ctx := r.Context()
 	namespace, ok := ctx.Value(constants.NamespaceHeaderParameterKey).(string)
 	if !ok || namespace == "" {
@@ -337,21 +335,21 @@ func (app *App) GetGuardrailDeploymentsHandler(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	deployments, err := app.repositories.Guardrails.GetDeployments(client, ctx, namespace)
+	servers, err := app.repositories.Guardrails.GetServers(client, ctx, namespace)
 	if err != nil {
 		app.serverErrorResponse(w, r, err)
 		return
 	}
 
-	envelope := GuardrailDeploymentsEnvelope{Data: deployments}
+	envelope := GuardrailServersEnvelope{Data: servers}
 	if err := app.WriteJSON(w, http.StatusOK, envelope, nil); err != nil {
 		app.serverErrorResponse(w, r, err)
 	}
 }
 
-// GetGuardrailDeploymentHandler returns a single NemoGuardrails deployment
-// with its full specification.
-func (app *App) GetGuardrailDeploymentHandler(w http.ResponseWriter, r *http.Request, ps httprouter.Params) {
+// GetGuardrailServerHandler returns a single guardrails server with its
+// full specification.
+func (app *App) GetGuardrailServerHandler(w http.ResponseWriter, r *http.Request, ps httprouter.Params) {
 	ctx := r.Context()
 	name := ps.ByName("name")
 	namespace, ok := ctx.Value(constants.NamespaceHeaderParameterKey).(string)
@@ -382,7 +380,7 @@ func (app *App) GetGuardrailDeploymentHandler(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	deployment, err := app.repositories.Guardrails.GetDeployment(client, ctx, namespace, name)
+	server, err := app.repositories.Guardrails.GetServer(client, ctx, namespace, name)
 	if err != nil {
 		if apierrors.IsNotFound(err) {
 			app.notFoundResponse(w, r)
@@ -392,17 +390,24 @@ func (app *App) GetGuardrailDeploymentHandler(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	envelope := GuardrailDeploymentEnvelope{Data: *deployment}
+	envelope := GuardrailServerEnvelope{Data: *server}
 	if err := app.WriteJSON(w, http.StatusOK, envelope, nil); err != nil {
 		app.serverErrorResponse(w, r, err)
 	}
 }
 
-// CreateGuardrailDeploymentHandler deploys a guardrail template into a
-// namespace. Access is gated by a SelfSubjectAccessReview covering creation of
-// both the ConfigMap copy and the NemoGuardrails custom resource.
-func (app *App) CreateGuardrailDeploymentHandler(w http.ResponseWriter, r *http.Request, _ httprouter.Params) {
+// AddGuardrailServerConfigHandler adds a guardrail configuration (from a
+// template) to a guardrails server, creating the server when it does not
+// exist. Access is gated by SelfSubjectAccessReviews covering ConfigMap
+// creation and NemoGuardrails creation or update.
+func (app *App) AddGuardrailServerConfigHandler(w http.ResponseWriter, r *http.Request, ps httprouter.Params) {
 	ctx := r.Context()
+	serverName := ps.ByName("name")
+	namespace, ok := ctx.Value(constants.NamespaceHeaderParameterKey).(string)
+	if !ok || namespace == "" {
+		app.badRequestResponse(w, r, fmt.Errorf("missing namespace in request context"))
+		return
+	}
 
 	identity, ok := ctx.Value(constants.RequestIdentityKey).(*kubernetes.RequestIdentity)
 	if !ok || identity == nil {
@@ -415,16 +420,20 @@ func (app *App) CreateGuardrailDeploymentHandler(w http.ResponseWriter, r *http.
 		app.badRequestResponse(w, r, fmt.Errorf("failed to read request body: %w", err))
 		return
 	}
-	var request models.GuardrailDeploymentCreateRequest
+	var request models.GuardrailConfigAddRequest
 	if err := json.Unmarshal(body, &request); err != nil {
 		app.badRequestResponse(w, r, fmt.Errorf("invalid request body: %w", err))
 		return
 	}
-	if request.Name == "" || request.Namespace == "" || request.TemplateName == "" {
-		app.badRequestResponse(w, r, fmt.Errorf("name, namespace, and templateName are required"))
+	if request.ConfigID == "" || request.TemplateName == "" {
+		app.badRequestResponse(w, r, fmt.Errorf("configId and templateName are required"))
 		return
 	}
-	if err := repositories.ValidateDeploymentName(request.Name); err != nil {
+	if err := repositories.ValidateServerName(serverName); err != nil {
+		app.badRequestResponse(w, r, err)
+		return
+	}
+	if err := repositories.ValidateConfigID(request.ConfigID); err != nil {
 		app.badRequestResponse(w, r, err)
 		return
 	}
@@ -441,13 +450,20 @@ func (app *App) CreateGuardrailDeploymentHandler(w http.ResponseWriter, r *http.
 		return
 	}
 
-	allowed, err := client.CanCreateGuardrailDeployment(ctx, identity, request.Namespace)
+	// The permissions depend on whether the server already exists; check
+	// both create and update rights up front so the failure mode is clear.
+	canCreate, err := client.CanCreateGuardrailDeployment(ctx, identity, namespace)
 	if err != nil {
 		app.serverErrorResponse(w, r, err)
 		return
 	}
-	if !allowed {
-		app.forbiddenResponse(w, r, fmt.Sprintf("user is not allowed to create guardrail deployments in namespace %s", request.Namespace))
+	canUpdate, err := client.CanUpdateNemoGuardrails(ctx, identity, namespace)
+	if err != nil {
+		app.serverErrorResponse(w, r, err)
+		return
+	}
+	if !canCreate && !canUpdate {
+		app.forbiddenResponse(w, r, fmt.Sprintf("user is not allowed to create or update guardrails servers in namespace %s", namespace))
 		return
 	}
 
@@ -457,13 +473,14 @@ func (app *App) CreateGuardrailDeploymentHandler(w http.ResponseWriter, r *http.
 		return
 	}
 
-	deployment, err := app.repositories.Guardrails.CreateDeploymentFromTemplate(
-		client, internalClient, ctx, app.config.GuardrailsTemplateNamespace, request)
+	server, err := app.repositories.Guardrails.AddConfigToServer(
+		client, internalClient, ctx, app.config.GuardrailsTemplateNamespace, namespace, serverName, request)
 	if err != nil {
+		var configExists *repositories.ConfigIDExistsError
 		switch {
 		case apierrors.IsNotFound(err):
 			app.notFoundResponse(w, r)
-		case apierrors.IsAlreadyExists(err):
+		case errors.As(err, &configExists):
 			app.conflictResponse(w, r, err)
 		default:
 			app.serverErrorResponse(w, r, err)
@@ -471,16 +488,84 @@ func (app *App) CreateGuardrailDeploymentHandler(w http.ResponseWriter, r *http.
 		return
 	}
 
-	envelope := CreatedGuardrailDeploymentEnvelope{Data: *deployment}
+	detail := &models.GuardrailServerDetail{GuardrailServer: *server}
+	envelope := GuardrailServerEnvelope{Data: *detail}
 	if err := app.WriteJSON(w, http.StatusCreated, envelope, nil); err != nil {
 		app.serverErrorResponse(w, r, err)
 	}
 }
 
-// DeleteGuardrailDeploymentHandler deletes a NemoGuardrails deployment and the
-// dashboard-created ConfigMap copies for it. Access is gated by a
-// SelfSubjectAccessReview for deleting NemoGuardrails in the namespace.
-func (app *App) DeleteGuardrailDeploymentHandler(w http.ResponseWriter, r *http.Request, ps httprouter.Params) {
+// RemoveGuardrailServerConfigHandler removes a configuration from a
+// guardrails server; removing the last configuration deletes the server.
+// Access is gated by SelfSubjectAccessReviews for updating NemoGuardrails
+// and deleting ConfigMaps.
+func (app *App) RemoveGuardrailServerConfigHandler(w http.ResponseWriter, r *http.Request, ps httprouter.Params) {
+	ctx := r.Context()
+	serverName := ps.ByName("name")
+	configID := ps.ByName("configId")
+	namespace, ok := ctx.Value(constants.NamespaceHeaderParameterKey).(string)
+	if !ok || namespace == "" {
+		app.badRequestResponse(w, r, fmt.Errorf("missing namespace in request context"))
+		return
+	}
+
+	identity, ok := ctx.Value(constants.RequestIdentityKey).(*kubernetes.RequestIdentity)
+	if !ok || identity == nil {
+		app.badRequestResponse(w, r, fmt.Errorf("missing RequestIdentity in context"))
+		return
+	}
+
+	client, err := app.kubernetesClientFactory.GetClient(ctx)
+	if err != nil {
+		app.serverErrorResponse(w, r, fmt.Errorf("failed to get Kubernetes client: %w", err))
+		return
+	}
+
+	allowed, err := client.CanUpdateNemoGuardrails(ctx, identity, namespace)
+	if err != nil {
+		app.serverErrorResponse(w, r, err)
+		return
+	}
+	if !allowed {
+		app.forbiddenResponse(w, r, fmt.Sprintf("user is not allowed to update guardrails servers in namespace %s", namespace))
+		return
+	}
+
+	serverDeleted, err := app.repositories.Guardrails.RemoveConfigFromServer(client, ctx, namespace, serverName, configID)
+	if err != nil {
+		var configNotFound *repositories.ConfigNotFoundError
+		switch {
+		case apierrors.IsNotFound(err):
+			app.notFoundResponse(w, r)
+		case errors.As(err, &configNotFound):
+			app.notFoundResponse(w, r)
+		default:
+			app.serverErrorResponse(w, r, err)
+		}
+		return
+	}
+
+	if serverDeleted {
+		// The last configuration was removed, taking the server with it.
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+
+	server, err := app.repositories.Guardrails.GetServer(client, ctx, namespace, serverName)
+	if err != nil {
+		app.serverErrorResponse(w, r, err)
+		return
+	}
+	envelope := GuardrailServerEnvelope{Data: *server}
+	if err := app.WriteJSON(w, http.StatusOK, envelope, nil); err != nil {
+		app.serverErrorResponse(w, r, err)
+	}
+}
+
+// DeleteGuardrailServerHandler deletes a guardrails server and the
+// dashboard-created ConfigMap copies for its configurations. Access is gated
+// by a SelfSubjectAccessReview for deleting NemoGuardrails in the namespace.
+func (app *App) DeleteGuardrailServerHandler(w http.ResponseWriter, r *http.Request, ps httprouter.Params) {
 	ctx := r.Context()
 	name := ps.ByName("name")
 	namespace, ok := ctx.Value(constants.NamespaceHeaderParameterKey).(string)
@@ -511,7 +596,7 @@ func (app *App) DeleteGuardrailDeploymentHandler(w http.ResponseWriter, r *http.
 		return
 	}
 
-	if err := app.repositories.Guardrails.DeleteDeployment(client, ctx, namespace, name); err != nil {
+	if err := app.repositories.Guardrails.DeleteServer(client, ctx, namespace, name); err != nil {
 		switch {
 		case apierrors.IsNotFound(err):
 			app.notFoundResponse(w, r)
@@ -576,15 +661,17 @@ func (app *App) DeleteGuardrailTemplateHandler(w http.ResponseWriter, r *http.Re
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// TestGuardrailDeploymentHandler runs a test message through a guardrail
-// deployment: the BFF proxies the check and chat completion calls to the
-// guardrail service with the requesting user's token. Access is gated by a
-// SelfSubjectAccessReview for the nemoguardrails resource in the namespace;
-// the guardrail's own kube-rbac-proxy additionally authorizes the forwarded
-// token against the service resource.
-func (app *App) TestGuardrailDeploymentHandler(w http.ResponseWriter, r *http.Request, ps httprouter.Params) {
+// TestGuardrailServerConfigHandler runs a test message through one
+// configuration of a guardrails server: the BFF proxies the check and chat
+// completion calls to the guardrail service with the requesting user's
+// token, selecting the configuration through its config id. Access is gated
+// by a SelfSubjectAccessReview for the nemoguardrails resource in the
+// namespace; the guardrail's own kube-rbac-proxy additionally authorizes
+// the forwarded token against the service resource.
+func (app *App) TestGuardrailServerConfigHandler(w http.ResponseWriter, r *http.Request, ps httprouter.Params) {
 	ctx := r.Context()
-	name := ps.ByName("name")
+	serverName := ps.ByName("name")
+	configID := ps.ByName("configId")
 	namespace, ok := ctx.Value(constants.NamespaceHeaderParameterKey).(string)
 	if !ok || namespace == "" {
 		app.badRequestResponse(w, r, fmt.Errorf("missing namespace in request context"))
@@ -628,14 +715,17 @@ func (app *App) TestGuardrailDeploymentHandler(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	result, err := app.repositories.Guardrails.TestDeployment(client, ctx, namespace, name, request)
+	result, err := app.repositories.Guardrails.TestServerConfig(client, ctx, namespace, serverName, configID, request)
 	if err != nil {
 		var notReady *repositories.DeploymentNotReadyError
 		var notWired *repositories.ModelNotWiredError
 		var nameRequired *repositories.ModelNameRequiredError
 		var upstream *repositories.GuardrailUpstreamError
+		var configNotFound *repositories.ConfigNotFoundError
 		switch {
 		case apierrors.IsNotFound(err):
+			app.notFoundResponse(w, r)
+		case errors.As(err, &configNotFound):
 			app.notFoundResponse(w, r)
 		case errors.As(err, &notReady):
 			app.conflictResponse(w, r, err)

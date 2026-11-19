@@ -121,6 +121,21 @@ func (kc *SharedClientLogic) CreateNemoGuardrails(ctx context.Context, namespace
 	return created, nil
 }
 
+// UpdateNemoGuardrails updates a NemoGuardrails custom resource in the namespace.
+func (kc *SharedClientLogic) UpdateNemoGuardrails(ctx context.Context, namespace string, cr *unstructured.Unstructured) (*unstructured.Unstructured, error) {
+	if kc.DynamicClient == nil {
+		return nil, fmt.Errorf("dynamic kubernetes client is not available")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+
+	updated, err := kc.DynamicClient.Resource(nemoGuardrailsGVR).Namespace(namespace).Update(ctx, cr, metav1.UpdateOptions{})
+	if err != nil {
+		return nil, fmt.Errorf("failed to update NemoGuardrails %s in namespace %s: %w", cr.GetName(), namespace, err)
+	}
+	return updated, nil
+}
+
 func (kc *SharedClientLogic) CreateConfigMap(ctx context.Context, namespace string, configMap *corev1.ConfigMap) (*corev1.ConfigMap, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()

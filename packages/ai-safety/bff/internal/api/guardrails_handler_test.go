@@ -332,8 +332,8 @@ func TestGetGuardrailTemplateHandlerNotFound(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, recorder.Code)
 }
 
-func TestGetGuardrailDeploymentsHandler(t *testing.T) {
-	recorder, body := setupGuardrailsRequest(t, http.MethodGet, "/api/v1/guardrails/deployments?namespace=test-ns", true)
+func TestGetGuardrailServersHandler(t *testing.T) {
+	recorder, body := setupGuardrailsRequest(t, http.MethodGet, "/api/v1/guardrails/servers?namespace=test-ns", true)
 
 	require.Equal(t, http.StatusOK, recorder.Code)
 	data, ok := body["data"].([]interface{})
@@ -346,7 +346,7 @@ func TestGetGuardrailDeploymentsHandler(t *testing.T) {
 	assert.Equal(t, true, deployment["ready"])
 }
 
-func TestGetGuardrailDeploymentsHandlerMainModel(t *testing.T) {
+func TestGetGuardrailServersHandlerMainModel(t *testing.T) {
 	// A config-side main model entry surfaces as the deployment's mainModel.
 	client := &guardrailsFakeClient{
 		configMaps: []corev1.ConfigMap{
@@ -361,29 +361,34 @@ func TestGetGuardrailDeploymentsHandlerMainModel(t *testing.T) {
 		allowList:      true,
 	}
 
-	recorder, body := performGuardrailsRequest(t, client, http.MethodGet, "/api/v1/guardrails/deployments?namespace=test-ns", nil)
+	recorder, body := performGuardrailsRequest(t, client, http.MethodGet, "/api/v1/guardrails/servers?namespace=test-ns", nil)
 	require.Equal(t, http.StatusOK, recorder.Code)
 	data, ok := body["data"].([]interface{})
 	require.True(t, ok, "expected data array in response")
 	require.Len(t, data, 1)
 
-	deployment := data[0].(map[string]interface{})
-	assert.Equal(t, true, deployment["modelWired"])
-	assert.Equal(t, "my-model", deployment["mainModel"])
+	server := data[0].(map[string]interface{})
+	configs, ok := server["configs"].([]interface{})
+	require.True(t, ok, "expected configs array")
+	require.Len(t, configs, 1)
+	config := configs[0].(map[string]interface{})
+	assert.Equal(t, true, config["modelWired"])
+	assert.Equal(t, "my-model", config["mainModel"])
+	assert.Equal(t, true, config["checksOnly"], "classifier-only rails need no model")
 }
 
-func TestGetGuardrailDeploymentsHandlerForbidden(t *testing.T) {
-	recorder, _ := setupGuardrailsRequest(t, http.MethodGet, "/api/v1/guardrails/deployments?namespace=test-ns", false)
+func TestGetGuardrailServersHandlerForbidden(t *testing.T) {
+	recorder, _ := setupGuardrailsRequest(t, http.MethodGet, "/api/v1/guardrails/servers?namespace=test-ns", false)
 	assert.Equal(t, http.StatusForbidden, recorder.Code)
 }
 
-func TestGetGuardrailDeploymentsHandlerMissingNamespace(t *testing.T) {
-	recorder, _ := setupGuardrailsRequest(t, http.MethodGet, "/api/v1/guardrails/deployments", true)
+func TestGetGuardrailServersHandlerMissingNamespace(t *testing.T) {
+	recorder, _ := setupGuardrailsRequest(t, http.MethodGet, "/api/v1/guardrails/servers/my-guardrails", true)
 	assert.Equal(t, http.StatusBadRequest, recorder.Code)
 }
 
-func TestGetGuardrailDeploymentHandler(t *testing.T) {
-	recorder, body := setupGuardrailsRequest(t, http.MethodGet, "/api/v1/guardrails/deployments/my-guardrails?namespace=test-ns", true)
+func TestGetGuardrailServerHandler(t *testing.T) {
+	recorder, body := setupGuardrailsRequest(t, http.MethodGet, "/api/v1/guardrails/servers/my-guardrails?namespace=test-ns", true)
 
 	require.Equal(t, http.StatusOK, recorder.Code)
 	data, ok := body["data"].(map[string]interface{})
@@ -395,7 +400,7 @@ func TestGetGuardrailDeploymentHandler(t *testing.T) {
 	assert.Equal(t, []interface{}{"OPENAI_API_KEY"}, envVarNames)
 }
 
-func TestGetGuardrailDeploymentHandlerNotFound(t *testing.T) {
+func TestGetGuardrailServerHandlerNotFound(t *testing.T) {
 	recorder, _ := setupGuardrailsRequest(t, http.MethodGet, "/api/v1/guardrails/deployments/missing?namespace=test-ns", true)
 	assert.Equal(t, http.StatusNotFound, recorder.Code)
 }
@@ -403,76 +408,77 @@ func TestGetGuardrailDeploymentHandlerNotFound(t *testing.T) {
 // Compile-time guard: the handlers must match the httprouter handle signature.
 var (
 	_ httprouter.Handle = (*App)(nil).GetGuardrailTemplatesHandler
-	_ httprouter.Handle = (*App)(nil).GetGuardrailDeploymentsHandler
+	_ httprouter.Handle = (*App)(nil).GetGuardrailServersHandler
 )
 
-func TestCreateGuardrailDeploymentHandler(t *testing.T) {
+func TestAddGuardrailServerConfigHandler(t *testing.T) {
 	body := map[string]interface{}{
-		"name":         "new-guardrail",
-		"namespace":    "test-ns",
+		"configId":     "new-guardrail",
 		"templateName": "trustyai-service-operator-nemo-guardrails-default-pii",
 	}
 	recorder, responseBody := setupGuardrailsRequestWithBody(
-		t, http.MethodPost, "/api/v1/guardrails/deployments", true, true, body)
+		t, http.MethodPost, "/api/v1/guardrails/servers/my-guardrails/configs?namespace=test-ns", true, true, body)
 
 	require.Equal(t, http.StatusCreated, recorder.Code)
 	data, ok := responseBody["data"].(map[string]interface{})
 	require.True(t, ok, "expected data object in response")
-	assert.Equal(t, "new-guardrail", data["name"])
+	assert.Equal(t, "my-guardrails", data["name"])
 	assert.Equal(t, "test-ns", data["namespace"])
+	configs, ok := data["configs"].([]interface{})
+	require.True(t, ok)
+	require.Len(t, configs, 2)
+	config := configs[1].(map[string]interface{})
+	assert.Equal(t, "new-guardrail", config["configId"])
 }
 
-func TestCreateGuardrailDeploymentHandlerForbidden(t *testing.T) {
+func TestAddGuardrailServerConfigHandlerForbidden(t *testing.T) {
 	body := map[string]interface{}{
-		"name":         "new-guardrail",
-		"namespace":    "test-ns",
+		"configId":     "new-guardrail",
 		"templateName": "trustyai-service-operator-nemo-guardrails-default-pii",
 	}
 	recorder, _ := setupGuardrailsRequestWithBody(
-		t, http.MethodPost, "/api/v1/guardrails/deployments", true, false, body)
+		t, http.MethodPost, "/api/v1/guardrails/servers/my-guardrails/configs?namespace=test-ns", true, false, body)
 	assert.Equal(t, http.StatusForbidden, recorder.Code)
 }
 
-func TestCreateGuardrailDeploymentHandlerInvalidName(t *testing.T) {
+func TestAddGuardrailServerConfigHandlerInvalidName(t *testing.T) {
 	body := map[string]interface{}{
-		"name":         "Invalid Name",
-		"namespace":    "test-ns",
+		"configId":     "new-guardrail",
 		"templateName": "trustyai-service-operator-nemo-guardrails-default-pii",
 	}
 	recorder, _ := setupGuardrailsRequestWithBody(
-		t, http.MethodPost, "/api/v1/guardrails/deployments", true, true, body)
+		t, http.MethodPost, "/api/v1/guardrails/servers/Invalid Name/configs?namespace=test-ns", true, true, body)
 	assert.Equal(t, http.StatusBadRequest, recorder.Code)
 }
 
-func TestCreateGuardrailDeploymentHandlerMissingFields(t *testing.T) {
+func TestAddGuardrailServerConfigHandlerMissingFields(t *testing.T) {
 	body := map[string]interface{}{
-		"name": "new-guardrail",
+		"configId": "new-guardrail",
 	}
 	recorder, _ := setupGuardrailsRequestWithBody(
-		t, http.MethodPost, "/api/v1/guardrails/deployments", true, true, body)
+		t, http.MethodPost, "/api/v1/guardrails/servers/my-guardrails/configs?namespace=test-ns", true, true, body)
 	assert.Equal(t, http.StatusBadRequest, recorder.Code)
 }
 
-func TestCreateGuardrailDeploymentHandlerMissingTemplate(t *testing.T) {
+func TestAddGuardrailServerConfigHandlerMissingTemplate(t *testing.T) {
 	body := map[string]interface{}{
-		"name":         "new-guardrail",
-		"namespace":    "test-ns",
+		"configId":     "new-guardrail",
 		"templateName": "missing-template",
 	}
 	recorder, _ := setupGuardrailsRequestWithBody(
-		t, http.MethodPost, "/api/v1/guardrails/deployments", true, true, body)
+		t, http.MethodPost, "/api/v1/guardrails/servers/my-guardrails/configs?namespace=test-ns", true, true, body)
 	assert.Equal(t, http.StatusNotFound, recorder.Code)
 }
 
-func TestCreateGuardrailDeploymentHandlerAlreadyExists(t *testing.T) {
-	// my-guardrails already exists in test-ns via guardrailsTestDeploymentCR
+func TestAddGuardrailServerConfigHandlerAlreadyExists(t *testing.T) {
+	// my-guardrails already hosts the main-config configuration via
+	// guardrailsTestDeploymentCR; adding the same id conflicts.
 	body := map[string]interface{}{
-		"name":         "my-guardrails",
-		"namespace":    "test-ns",
+		"configId":     "main-config",
 		"templateName": "trustyai-service-operator-nemo-guardrails-default-pii",
 	}
 	recorder, _ := setupGuardrailsRequestWithBody(
-		t, http.MethodPost, "/api/v1/guardrails/deployments", true, true, body)
+		t, http.MethodPost, "/api/v1/guardrails/servers/my-guardrails/configs?namespace=test-ns", true, true, body)
 	assert.Equal(t, http.StatusConflict, recorder.Code)
 }
 
@@ -510,20 +516,24 @@ func TestGetGuardrailTemplatesUserNamespaceForbidden(t *testing.T) {
 	assert.Equal(t, "platform", template["source"])
 }
 
-func TestCreateGuardrailDeploymentFromUserTemplate(t *testing.T) {
+func TestAddGuardrailServerConfigFromUserTemplate(t *testing.T) {
 	body := map[string]interface{}{
-		"name":              "new-guardrail",
-		"namespace":         "test-ns",
+		"configId":          "new-guardrail",
 		"templateName":      "my-custom-guardrail",
 		"templateNamespace": "test-ns",
 	}
 	recorder, responseBody := setupGuardrailsRequestWithBody(
-		t, http.MethodPost, "/api/v1/guardrails/deployments", true, true, body)
+		t, http.MethodPost, "/api/v1/guardrails/servers/my-guardrails/configs?namespace=test-ns", true, true, body)
 
 	require.Equal(t, http.StatusCreated, recorder.Code)
 	data, ok := responseBody["data"].(map[string]interface{})
 	require.True(t, ok, "expected data object in response")
-	assert.Equal(t, "new-guardrail", data["name"])
+	assert.Equal(t, "my-guardrails", data["name"])
+	configs, ok := data["configs"].([]interface{})
+	require.True(t, ok)
+	require.Len(t, configs, 2)
+	config := configs[1].(map[string]interface{})
+	assert.Equal(t, "new-guardrail", config["configId"])
 }
 
 func (f *guardrailsFakeClient) DeleteNemoGuardrails(_ context.Context, namespace string, name string) error {
@@ -550,7 +560,21 @@ func (f *guardrailsFakeClient) CanDeleteNemoGuardrails(_ context.Context, _ *kub
 	return f.allowDelete, nil
 }
 
-func TestDeleteGuardrailDeploymentHandler(t *testing.T) {
+func (f *guardrailsFakeClient) CanUpdateNemoGuardrails(_ context.Context, _ *kubernetes.RequestIdentity, _ string) (bool, error) {
+	return f.allowCreate, nil
+}
+
+func (f *guardrailsFakeClient) UpdateNemoGuardrails(_ context.Context, _ string, cr *unstructured.Unstructured) (*unstructured.Unstructured, error) {
+	for i, item := range f.nemoGuardrails {
+		if item.GetName() == cr.GetName() {
+			f.nemoGuardrails[i] = *cr
+			return cr, nil
+		}
+	}
+	return nil, apierrors.NewNotFound(schema.GroupResource{Group: "trustyai.opendatahub.io", Resource: "nemoguardrails"}, cr.GetName())
+}
+
+func TestDeleteGuardrailServerHandler(t *testing.T) {
 	// allowDelete needs wiring into the setup helper; use a custom client.
 	client := &guardrailsFakeClient{
 		configMaps:     guardrailsTestConfigMaps(),
@@ -570,7 +594,7 @@ func TestDeleteGuardrailDeploymentHandler(t *testing.T) {
 		repositories:            repositories.NewRepositories(nil),
 	}
 
-	req, err := http.NewRequest(http.MethodDelete, "/api/v1/guardrails/deployments/my-guardrails?namespace=test-ns", http.NoBody)
+	req, err := http.NewRequest(http.MethodDelete, "/api/v1/guardrails/servers/my-guardrails?namespace=test-ns", http.NoBody)
 	require.NoError(t, err)
 	req.Header.Set(constants.KubeflowUserIDHeader, "test-user")
 
@@ -585,7 +609,7 @@ func TestDeleteGuardrailDeploymentHandler(t *testing.T) {
 	assert.Empty(t, client.nemoGuardrails)
 }
 
-func TestDeleteGuardrailDeploymentHandlerForbidden(t *testing.T) {
+func TestDeleteGuardrailServerHandlerForbidden(t *testing.T) {
 	client := &guardrailsFakeClient{
 		configMaps:     guardrailsTestConfigMaps(),
 		nemoGuardrails: []unstructured.Unstructured{guardrailsTestDeploymentCR()},
@@ -604,7 +628,7 @@ func TestDeleteGuardrailDeploymentHandlerForbidden(t *testing.T) {
 		repositories:            repositories.NewRepositories(nil),
 	}
 
-	req, err := http.NewRequest(http.MethodDelete, "/api/v1/guardrails/deployments/my-guardrails?namespace=test-ns", http.NoBody)
+	req, err := http.NewRequest(http.MethodDelete, "/api/v1/guardrails/servers/my-guardrails?namespace=test-ns", http.NoBody)
 	require.NoError(t, err)
 	req.Header.Set(constants.KubeflowUserIDHeader, "test-user")
 
@@ -619,7 +643,7 @@ func TestDeleteGuardrailDeploymentHandlerForbidden(t *testing.T) {
 	assert.Len(t, client.nemoGuardrails, 1)
 }
 
-func TestDeleteGuardrailDeploymentHandlerNotFound(t *testing.T) {
+func TestDeleteGuardrailServerHandlerNotFound(t *testing.T) {
 	recorder, _ := setupGuardrailsRequest(
 		t, http.MethodDelete, "/api/v1/guardrails/deployments/missing?namespace=test-ns", true)
 	assert.Equal(t, http.StatusNotFound, recorder.Code)
@@ -734,7 +758,7 @@ func TestGetServingModelsHandlerMissingNamespace(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, recorder.Code)
 }
 
-func TestCreateGuardrailDeploymentHandlerWithModel(t *testing.T) {
+func TestAddGuardrailServerConfigHandlerWithModel(t *testing.T) {
 	client := &guardrailsFakeClient{
 		configMaps:  guardrailsTestConfigMaps(),
 		allowList:   true,
@@ -742,25 +766,29 @@ func TestCreateGuardrailDeploymentHandlerWithModel(t *testing.T) {
 	}
 
 	requestBody := map[string]interface{}{
-		"name":         "wired-guardrail",
-		"namespace":    "test-ns",
+		"configId":     "wired-guardrail",
 		"templateName": "trustyai-service-operator-nemo-guardrails-default-pii",
 		"model": map[string]interface{}{
 			"name":     "my-model",
 			"endpoint": "https://my-model.test-ns.svc.cluster.local:8000",
 		},
 	}
-	recorder, body := performGuardrailsRequest(t, client, http.MethodPost, "/api/v1/guardrails/deployments", requestBody)
+	recorder, body := performGuardrailsRequest(t, client, http.MethodPost, "/api/v1/guardrails/servers/new-server/configs?namespace=test-ns", requestBody)
 	require.Equal(t, http.StatusCreated, recorder.Code)
 
 	data, ok := body["data"].(map[string]interface{})
 	require.True(t, ok)
-	assert.Equal(t, true, data["modelWired"])
+	configs, ok := data["configs"].([]interface{})
+	require.True(t, ok)
+	require.Len(t, configs, 1)
+	config := configs[0].(map[string]interface{})
+	assert.Equal(t, true, config["modelWired"])
+	assert.Equal(t, "my-model", config["mainModel"])
 
 	// The CR carries the model wiring environment variables.
 	var created *unstructured.Unstructured
 	for i := range client.nemoGuardrails {
-		if client.nemoGuardrails[i].GetName() == "wired-guardrail" {
+		if client.nemoGuardrails[i].GetName() == "new-server" {
 			created = &client.nemoGuardrails[i]
 		}
 	}
@@ -786,7 +814,7 @@ func TestCreateGuardrailDeploymentHandlerWithModel(t *testing.T) {
 	assert.Contains(t, configYAML, "mask sensitive data on input", "template rails must be preserved")
 }
 
-func TestCreateGuardrailDeploymentHandlerInvalidModel(t *testing.T) {
+func TestAddGuardrailServerConfigHandlerInvalidModel(t *testing.T) {
 	client := &guardrailsFakeClient{
 		configMaps:  guardrailsTestConfigMaps(),
 		allowList:   true,
@@ -802,7 +830,7 @@ func TestCreateGuardrailDeploymentHandlerInvalidModel(t *testing.T) {
 			"endpoint": "not a url",
 		},
 	}
-	recorder, _ := performGuardrailsRequest(t, client, http.MethodPost, "/api/v1/guardrails/deployments", requestBody)
+	recorder, _ := performGuardrailsRequest(t, client, http.MethodPost, "/api/v1/guardrails/servers/my-guardrails/configs?namespace=test-ns", requestBody)
 	assert.Equal(t, http.StatusBadRequest, recorder.Code)
 }
 
@@ -821,39 +849,39 @@ func guardrailsTestReadyWiredDeploymentCR() unstructured.Unstructured {
 	return cr
 }
 
-func TestTestGuardrailDeploymentHandlerMissingMessage(t *testing.T) {
+func TestTestGuardrailServerConfigHandlerMissingMessage(t *testing.T) {
 	client := &guardrailsFakeClient{
 		nemoGuardrails: []unstructured.Unstructured{guardrailsTestReadyWiredDeploymentCR()},
 		allowList:      true,
 	}
 
-	recorder, _ := performGuardrailsRequest(t, client, http.MethodPost, "/api/v1/guardrails/deployments/my-guardrails/test?namespace=test-ns", map[string]interface{}{})
+	recorder, _ := performGuardrailsRequest(t, client, http.MethodPost, "/api/v1/guardrails/servers/my-guardrails/configs/main-config/test?namespace=test-ns", map[string]interface{}{})
 	assert.Equal(t, http.StatusBadRequest, recorder.Code)
 }
 
-func TestTestGuardrailDeploymentHandlerNotFound(t *testing.T) {
+func TestTestGuardrailServerConfigHandlerNotFound(t *testing.T) {
 	client := &guardrailsFakeClient{allowList: true}
 
-	recorder, _ := performGuardrailsRequest(t, client, http.MethodPost, "/api/v1/guardrails/deployments/missing/test?namespace=test-ns", map[string]interface{}{
+	recorder, _ := performGuardrailsRequest(t, client, http.MethodPost, "/api/v1/guardrails/servers/missing/configs/main-config/test?namespace=test-ns", map[string]interface{}{
 		"message": "hello",
 	})
 	assert.Equal(t, http.StatusNotFound, recorder.Code)
 }
 
-func TestTestGuardrailDeploymentHandlerNotReady(t *testing.T) {
+func TestTestGuardrailServerConfigHandlerNotReady(t *testing.T) {
 	// The default test CR has no status.endpoint and no DeploymentReady-wired state.
 	client := &guardrailsFakeClient{
 		nemoGuardrails: []unstructured.Unstructured{guardrailsTestDeploymentCR()},
 		allowList:      true,
 	}
 
-	recorder, _ := performGuardrailsRequest(t, client, http.MethodPost, "/api/v1/guardrails/deployments/my-guardrails/test?namespace=test-ns", map[string]interface{}{
+	recorder, _ := performGuardrailsRequest(t, client, http.MethodPost, "/api/v1/guardrails/servers/my-guardrails/configs/main-config/test?namespace=test-ns", map[string]interface{}{
 		"message": "hello",
 	})
 	assert.Equal(t, http.StatusConflict, recorder.Code)
 }
 
-func TestTestGuardrailDeploymentHandlerNotWired(t *testing.T) {
+func TestTestGuardrailServerConfigHandlerNotWired(t *testing.T) {
 	cr := guardrailsTestDeploymentCR()
 	cr.Object["status"] = map[string]interface{}{
 		"phase":    "Ready",
@@ -862,28 +890,43 @@ func TestTestGuardrailDeploymentHandlerNotWired(t *testing.T) {
 			map[string]interface{}{"type": "DeploymentReady", "status": "True"},
 		},
 	}
+	// Self-check rails need the main LLM, so a deployment without any model
+	// wiring is not testable.
 	client := &guardrailsFakeClient{
 		nemoGuardrails: []unstructured.Unstructured{cr},
-		allowList:      true,
+		configMaps: []corev1.ConfigMap{{
+			ObjectMeta: metav1.ObjectMeta{Namespace: "test-ns", Name: "guardrail-placeholder"},
+			Data: map[string]string{
+				"config.yaml": "rails:\n  input:\n    flows:\n      - self check input\n",
+			},
+		}},
+		allowList: true,
 	}
 
-	recorder, _ := performGuardrailsRequest(t, client, http.MethodPost, "/api/v1/guardrails/deployments/my-guardrails/test?namespace=test-ns", map[string]interface{}{
+	recorder, _ := performGuardrailsRequest(t, client, http.MethodPost, "/api/v1/guardrails/servers/my-guardrails/configs/main-config/test?namespace=test-ns", map[string]interface{}{
 		"message": "hello",
 	})
 	assert.Equal(t, http.StatusBadRequest, recorder.Code)
 }
 
-func TestTestGuardrailDeploymentHandlerModelNameRequired(t *testing.T) {
+func TestTestGuardrailServerConfigHandlerModelNameRequired(t *testing.T) {
 	// The deployment is wired only through the MAIN_MODEL_BASE_URL
 	// environment variable, its config carries no main model entry, and the
 	// guardrail endpoint does not resolve (the status endpoint points at an
-	// in-cluster service), so the model name cannot be determined.
+	// in-cluster service), so the model name cannot be determined. The
+	// self-check rails need the model, making the deployment untestable.
 	client := &guardrailsFakeClient{
 		nemoGuardrails: []unstructured.Unstructured{guardrailsTestReadyWiredDeploymentCR()},
-		allowList:      true,
+		configMaps: []corev1.ConfigMap{{
+			ObjectMeta: metav1.ObjectMeta{Namespace: "test-ns", Name: "guardrail-placeholder"},
+			Data: map[string]string{
+				"config.yaml": "rails:\n  input:\n    flows:\n      - self check input\n",
+			},
+		}},
+		allowList: true,
 	}
 
-	recorder, _ := performGuardrailsRequest(t, client, http.MethodPost, "/api/v1/guardrails/deployments/my-guardrails/test?namespace=test-ns", map[string]interface{}{
+	recorder, _ := performGuardrailsRequest(t, client, http.MethodPost, "/api/v1/guardrails/servers/my-guardrails/configs/main-config/test?namespace=test-ns", map[string]interface{}{
 		"message": "hello",
 	})
 	assert.Equal(t, http.StatusBadRequest, recorder.Code)
@@ -895,7 +938,7 @@ func TestTestGuardrailDeploymentHandlerModelNameRequired(t *testing.T) {
 	assert.Contains(t, errObj["message"], "model name could not be determined")
 }
 
-func TestTestGuardrailDeploymentHandlerUpstreamError(t *testing.T) {
+func TestTestGuardrailServerConfigHandlerUpstreamError(t *testing.T) {
 	// The deployment's config carries a main model, so the model name
 	// resolves without a network call; the guardrail endpoint then does not
 	// resolve (in-cluster service DNS from a test), surfacing an upstream
@@ -921,7 +964,7 @@ func TestTestGuardrailDeploymentHandlerUpstreamError(t *testing.T) {
 		allowList:      true,
 	}
 
-	recorder, _ := performGuardrailsRequest(t, client, http.MethodPost, "/api/v1/guardrails/deployments/my-guardrails/test?namespace=test-ns", map[string]interface{}{
+	recorder, _ := performGuardrailsRequest(t, client, http.MethodPost, "/api/v1/guardrails/servers/my-guardrails/configs/main-config/test?namespace=test-ns", map[string]interface{}{
 		"message": "hello",
 	})
 	assert.Equal(t, http.StatusBadGateway, recorder.Code)
@@ -933,13 +976,13 @@ func TestTestGuardrailDeploymentHandlerUpstreamError(t *testing.T) {
 	assert.Contains(t, errObj["message"], "guardrail check request failed")
 }
 
-func TestTestGuardrailDeploymentHandlerForbidden(t *testing.T) {
+func TestTestGuardrailServerConfigHandlerForbidden(t *testing.T) {
 	client := &guardrailsFakeClient{
 		nemoGuardrails: []unstructured.Unstructured{guardrailsTestReadyWiredDeploymentCR()},
 		allowList:      false,
 	}
 
-	recorder, _ := performGuardrailsRequest(t, client, http.MethodPost, "/api/v1/guardrails/deployments/my-guardrails/test?namespace=test-ns", map[string]interface{}{
+	recorder, _ := performGuardrailsRequest(t, client, http.MethodPost, "/api/v1/guardrails/servers/my-guardrails/configs/main-config/test?namespace=test-ns", map[string]interface{}{
 		"message": "hello",
 	})
 	assert.Equal(t, http.StatusForbidden, recorder.Code)

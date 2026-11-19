@@ -34,16 +34,16 @@ class GuardrailsPage {
     return cy.findByTestId('guardrails-templates-tab');
   }
 
-  findDeploymentsTabButton() {
-    return cy.findByRole('tab', { name: 'Deployments' });
+  findServersTabButton() {
+    return cy.findByRole('tab', { name: 'Servers' });
   }
 
   findTemplatesTable() {
     return cy.findByTestId('guardrails-templates-table');
   }
 
-  findDeploymentsTable() {
-    return cy.findByTestId('guardrails-deployments-table');
+  findServersTable() {
+    return cy.findByTestId('guardrails-servers-table');
   }
 
   findTemplateSearch() {
@@ -54,8 +54,8 @@ class GuardrailsPage {
     return cy.findByTestId('guardrails-templates-empty');
   }
 
-  findDeploymentsEmpty() {
-    return cy.findByTestId('guardrails-deployments-empty');
+  findServersEmpty() {
+    return cy.findByTestId('guardrails-servers-empty');
   }
 
   findTemplateRow(name: string) {
@@ -68,6 +68,10 @@ class GuardrailsPage {
 
   findDeployModal() {
     return cy.findByTestId('deploy-guardrail-modal');
+  }
+
+  findDeployServerSelect() {
+    return cy.findByTestId('guardrail-deployment-server-select');
   }
 
   findDeployNameInput() {
@@ -111,34 +115,34 @@ class GuardrailsPage {
   }
 
   findTestAction(name: string) {
-    return cy.findByTestId(`guardrails-deployment-test-${name}`);
+    return cy.findByTestId(`guardrails-config-test-${name}`);
   }
 
   findDeleteAction(name: string) {
-    return cy.findByTestId(`guardrails-deployment-delete-${name}`);
+    return cy.findByTestId(`guardrails-server-delete-${name}`);
   }
 
   /** Opens the row actions menu and returns the chain for item selection. */
-  openDeploymentActions(name: string) {
-    return this.findDeploymentRow(name)
+  openServerActions(name: string) {
+    return this.findServerRow(name)
       .findByRole('button', { name: `${name} actions` })
       .click();
   }
 
-  findDeploymentRow(name: string) {
-    return cy.findByTestId(`guardrails-deployment-row-${name}`);
+  findServerRow(name: string) {
+    return cy.findByTestId(`guardrails-server-row-${name}`);
   }
 
   findTemplateDrawer() {
     return cy.findByTestId('guardrails-template-drawer');
   }
 
-  findDeploymentDrawer() {
-    return cy.findByTestId('guardrails-deployment-drawer');
+  findServerDrawer() {
+    return cy.findByTestId('guardrails-server-drawer');
   }
 
-  findDeploymentStatus(name: string) {
-    return cy.findByTestId(`guardrails-deployment-status-${name}`);
+  findServerStatus(name: string) {
+    return cy.findByTestId(`guardrails-server-status-${name}`);
   }
 
   findNamespaceSelect() {

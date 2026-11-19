@@ -172,6 +172,16 @@ func (kc *TokenKubernetesClient) CanDeleteConfigMaps(ctx context.Context, _ *Req
 	return kc.selfSubjectAccessReview(ctx, "delete", "", "configmaps", namespace)
 }
 
+// CanUpdateNemoGuardrails performs a SelfSubjectAccessReview for the token
+// user against NemoGuardrails updates in the namespace.
+// RequestIdentity is unused because the token already represents the user identity.
+func (kc *TokenKubernetesClient) CanUpdateNemoGuardrails(ctx context.Context, _ *RequestIdentity, namespace string) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+
+	return kc.selfSubjectAccessReview(ctx, "update", constants.NemoGuardrailsAPIGroup, constants.NemoGuardrailsPlural, namespace)
+}
+
 // CanListInferenceServices performs a SelfSubjectAccessReview for the token
 // user against KServe InferenceServices in the namespace.
 // RequestIdentity is unused because the token already represents the user identity.

@@ -4,7 +4,7 @@ import {
   getTemplateDisplayName,
   formatDate,
 } from '~/app/utilities/guardrailsUtils';
-import { GuardrailConfigSource, GuardrailDeployment } from '~/app/types';
+import { GuardrailConfigSource, GuardrailServer } from '~/app/types';
 
 describe('getTemplateDisplayName', () => {
   it('should strip the operator template prefix', () => {
@@ -19,44 +19,44 @@ describe('getTemplateDisplayName', () => {
 });
 
 describe('getDeploymentStatus', () => {
-  const makeDeployment = (phase: string, ready: boolean): GuardrailDeployment => ({
+  const makeServer = (phase: string, ready: boolean): GuardrailServer => ({
     name: 'test',
     namespace: 'test-ns',
     phase,
     ready,
-    modelWired: true,
     createdAt: '2026-01-01T00:00:00Z',
+    dashboardManaged: true,
     conditions: [],
-    configSources: [],
+    configs: [],
   });
 
   it('should mark ready deployments as ready', () => {
-    const status = getDeploymentStatus(makeDeployment('Ready', true));
+    const status = getDeploymentStatus(makeServer('Ready', true));
     expect(status.isReady).toBe(true);
     expect(status.isFailed).toBe(false);
     expect(status.label).toBe('Ready');
   });
 
   it('should mark failed phases as failed', () => {
-    const status = getDeploymentStatus(makeDeployment('Failed', false));
+    const status = getDeploymentStatus(makeServer('Failed', false));
     expect(status.isReady).toBe(false);
     expect(status.isFailed).toBe(true);
   });
 
   it('should mark unknown phases as failed', () => {
-    const status = getDeploymentStatus(makeDeployment('Unknown', false));
+    const status = getDeploymentStatus(makeServer('Unknown', false));
     expect(status.isFailed).toBe(true);
   });
 
   it('should treat empty phases as pending, not failed', () => {
-    const status = getDeploymentStatus(makeDeployment('', false));
+    const status = getDeploymentStatus(makeServer('', false));
     expect(status.label).toBe('Pending');
     expect(status.isReady).toBe(false);
     expect(status.isFailed).toBe(false);
   });
 
   it('should treat pending phases as neither ready nor failed', () => {
-    const status = getDeploymentStatus(makeDeployment('Provisioning', false));
+    const status = getDeploymentStatus(makeServer('Provisioning', false));
     expect(status.isReady).toBe(false);
     expect(status.isFailed).toBe(false);
   });

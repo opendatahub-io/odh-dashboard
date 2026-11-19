@@ -1,7 +1,7 @@
 import { testHook } from '~/__tests__/unit/testUtils/hooks';
 import {
-  useGuardrailDeployment,
-  useGuardrailDeployments,
+  useGuardrailServer,
+  useGuardrailServers,
   useGuardrailTemplate,
   useGuardrailTemplates,
   useServingModels,
@@ -12,8 +12,8 @@ import { GuardrailTemplate } from '~/app/types';
 jest.mock('~/app/api/guardrails', () => ({
   getGuardrailTemplates: jest.fn(),
   getGuardrailTemplate: jest.fn(),
-  getGuardrailDeployments: jest.fn(),
-  getGuardrailDeployment: jest.fn(),
+  getGuardrailServers: jest.fn(),
+  getGuardrailServer: jest.fn(),
   getServingModels: jest.fn(),
 }));
 
@@ -101,19 +101,19 @@ describe('useGuardrailTemplate', () => {
   });
 });
 
-describe('useGuardrailDeployments', () => {
+describe('useGuardrailServers', () => {
   beforeEach(() => {
     jest.clearAllMocks();
   });
 
   it('should return an empty list when no namespace is set', async () => {
-    const renderResult = testHook(useGuardrailDeployments)('');
+    const renderResult = testHook(useGuardrailServers)('');
     await renderResult.waitForNextUpdate();
 
     const [deployments, loaded] = renderResult.result.current;
     expect(deployments).toEqual([]);
     expect(loaded).toBe(true);
-    expect(apiMocks.getGuardrailDeployments).not.toHaveBeenCalled();
+    expect(apiMocks.getGuardrailServers).not.toHaveBeenCalled();
   });
 
   it('should fetch deployments for the namespace', async () => {
@@ -126,34 +126,34 @@ describe('useGuardrailDeployments', () => {
       conditions: [],
       configSources: [],
     };
-    apiMocks.getGuardrailDeployments.mockReturnValue(
+    apiMocks.getGuardrailServers.mockReturnValue(
       jest.fn().mockResolvedValue([deployment]) as never,
     );
 
-    const renderResult = testHook(useGuardrailDeployments)('test-ns');
+    const renderResult = testHook(useGuardrailServers)('test-ns');
     await renderResult.waitForNextUpdate();
 
     const [result, loaded, error] = renderResult.result.current;
     expect(loaded).toBe(true);
     expect(error).toBeUndefined();
     expect(result).toEqual([deployment]);
-    expect(apiMocks.getGuardrailDeployments).toHaveBeenCalledWith('', 'test-ns');
+    expect(apiMocks.getGuardrailServers).toHaveBeenCalledWith('', 'test-ns');
   });
 });
 
-describe('useGuardrailDeployment', () => {
+describe('useGuardrailServer', () => {
   beforeEach(() => {
     jest.clearAllMocks();
   });
 
   it('should not fetch when name or namespace is missing', async () => {
-    const renderResult = testHook(useGuardrailDeployment)('test-ns', null);
+    const renderResult = testHook(useGuardrailServer)('test-ns', null);
     await renderResult.waitForNextUpdate();
 
     const [detail, loaded] = renderResult.result.current;
     expect(detail).toBeNull();
     expect(loaded).toBe(true);
-    expect(apiMocks.getGuardrailDeployment).not.toHaveBeenCalled();
+    expect(apiMocks.getGuardrailServer).not.toHaveBeenCalled();
   });
 
   it('should fetch the deployment detail', async () => {
@@ -167,9 +167,9 @@ describe('useGuardrailDeployment', () => {
       configSources: [],
       envVarNames: ['OPENAI_API_KEY'],
     };
-    apiMocks.getGuardrailDeployment.mockReturnValue(jest.fn().mockResolvedValue(detail) as never);
+    apiMocks.getGuardrailServer.mockReturnValue(jest.fn().mockResolvedValue(detail) as never);
 
-    const renderResult = testHook(useGuardrailDeployment)('test-ns', 'my-guardrails');
+    const renderResult = testHook(useGuardrailServer)('test-ns', 'my-guardrails');
     await renderResult.waitForNextUpdate();
 
     const [result, loaded, error] = renderResult.result.current;

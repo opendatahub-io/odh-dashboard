@@ -1,17 +1,17 @@
 import React from 'react';
 import { Alert, Button, Modal, ModalBody, ModalFooter, ModalHeader } from '@patternfly/react-core';
 import { useNotification } from '~/app/hooks/useNotification';
-import { deleteGuardrailDeployment } from '~/app/api/guardrails';
-import { GuardrailDeployment } from '~/app/types';
+import { deleteGuardrailServer } from '~/app/api/guardrails';
+import { GuardrailServer } from '~/app/types';
 
 type DeleteGuardrailModalProps = {
-  deployment: GuardrailDeployment | null;
+  server: GuardrailServer | null;
   onClose: () => void;
   onDeleted: () => void;
 };
 
 const DeleteGuardrailModal: React.FC<DeleteGuardrailModalProps> = ({
-  deployment,
+  server,
   onClose,
   onDeleted,
 }) => {
@@ -20,22 +20,22 @@ const DeleteGuardrailModal: React.FC<DeleteGuardrailModalProps> = ({
   const [error, setError] = React.useState<Error | null>(null);
 
   React.useEffect(() => {
-    if (deployment) {
+    if (server) {
       setError(null);
     }
-  }, [deployment]);
+  }, [server]);
 
   const onSubmit = React.useCallback(async () => {
-    if (!deployment) {
+    if (!server) {
       return;
     }
     setIsSubmitting(true);
     setError(null);
     try {
-      await deleteGuardrailDeployment('', deployment.namespace, deployment.name);
+      await deleteGuardrailServer('', server.namespace, server.name);
       notification.success(
-        'Deployment deleted',
-        `Guardrails deployment ${deployment.name} was deleted from namespace ${deployment.namespace}.`,
+        'Server deleted',
+        `Guardrails server ${server.name} was deleted from namespace ${server.namespace}.`,
       );
       onDeleted();
     } catch (e) {
@@ -43,9 +43,9 @@ const DeleteGuardrailModal: React.FC<DeleteGuardrailModalProps> = ({
     } finally {
       setIsSubmitting(false);
     }
-  }, [deployment, notification, onDeleted]);
+  }, [server, notification, onDeleted]);
 
-  if (!deployment) {
+  if (!server) {
     return null;
   }
 
@@ -54,20 +54,21 @@ const DeleteGuardrailModal: React.FC<DeleteGuardrailModalProps> = ({
       isOpen
       onClose={onClose}
       variant="small"
-      aria-label="Delete guardrails deployment"
-      data-testid="delete-guardrail-modal"
+      aria-label="Delete guardrails server"
+      data-testid="delete-server-modal"
     >
-      <ModalHeader title="Delete guardrails deployment?" />
+      <ModalHeader title="Delete guardrails server?" />
       <ModalBody>
         <p>
-          The deployment <strong>{deployment.name}</strong> and its running guardrails server will
-          be removed from namespace <strong>{deployment.namespace}</strong>. Any applications
-          routing through this guardrail will lose its protection.
+          The server <strong>{server.name}</strong>, its running guardrails server pod and all its
+          hosted guardrail configurations will be removed from namespace{' '}
+          <strong>{server.namespace}</strong>. Any applications routing through this server will
+          lose its protection.
         </p>
         {error && (
           <Alert
             variant="danger"
-            title="Failed to delete deployment"
+            title="Failed to delete server"
             isInline
             className="pf-v6-u-mt-md"
           >
@@ -80,11 +81,11 @@ const DeleteGuardrailModal: React.FC<DeleteGuardrailModalProps> = ({
           variant="danger"
           onClick={onSubmit}
           isDisabled={isSubmitting}
-          data-testid="delete-guardrail-submit-button"
+          data-testid="delete-server-submit-button"
         >
           Delete
         </Button>
-        <Button variant="link" onClick={onClose} data-testid="delete-guardrail-cancel-button">
+        <Button variant="link" onClick={onClose} data-testid="delete-server-cancel-button">
           Cancel
         </Button>
       </ModalFooter>

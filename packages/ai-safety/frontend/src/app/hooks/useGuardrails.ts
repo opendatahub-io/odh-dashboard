@@ -1,15 +1,15 @@
 import React from 'react';
 import { APIOptions, FetchStateCallbackPromise, useFetchState } from 'mod-arch-core';
 import {
-  getGuardrailDeployment,
-  getGuardrailDeployments,
+  getGuardrailServer,
+  getGuardrailServers,
   getGuardrailTemplate,
   getGuardrailTemplates,
   getServingModels,
 } from '~/app/api/guardrails';
 import {
-  GuardrailDeployment,
-  GuardrailDeploymentDetail,
+  GuardrailServer,
+  GuardrailServerDetail,
   GuardrailTemplate,
   GuardrailTemplateDetail,
   ServingModel,
@@ -41,35 +41,35 @@ export const useGuardrailTemplate = (
   return useFetchState<GuardrailTemplateDetail | null>(callback, null);
 };
 
-export const useGuardrailDeployments = (
+export const useGuardrailServers = (
   namespace: string,
-): [GuardrailDeployment[], boolean, Error | undefined, () => void] => {
-  const callback = React.useCallback<FetchStateCallbackPromise<GuardrailDeployment[]>>(
+): [GuardrailServer[], boolean, Error | undefined, () => void] => {
+  const callback = React.useCallback<FetchStateCallbackPromise<GuardrailServer[]>>(
     (opts: APIOptions) => {
       if (!namespace) {
         return Promise.resolve([]);
       }
-      return getGuardrailDeployments('', namespace)(opts);
+      return getGuardrailServers('', namespace)(opts);
     },
     [namespace],
   );
-  return useFetchState<GuardrailDeployment[]>(callback, []);
+  return useFetchState<GuardrailServer[]>(callback, []);
 };
 
-export const useGuardrailDeployment = (
+export const useGuardrailServer = (
   namespace: string,
   name: string | null,
-): [GuardrailDeploymentDetail | null, boolean, Error | undefined, () => void] => {
-  const callback = React.useCallback<FetchStateCallbackPromise<GuardrailDeploymentDetail | null>>(
+): [GuardrailServerDetail | null, boolean, Error | undefined, () => void] => {
+  const callback = React.useCallback<FetchStateCallbackPromise<GuardrailServerDetail | null>>(
     async (opts: APIOptions) => {
       if (!namespace || !name) {
         return Promise.resolve(null);
       }
-      return getGuardrailDeployment('', namespace, name)(opts);
+      return getGuardrailServer('', namespace, name)(opts);
     },
     [namespace, name],
   );
-  return useFetchState<GuardrailDeploymentDetail | null>(callback, null);
+  return useFetchState<GuardrailServerDetail | null>(callback, null);
 };
 
 export const useServingModels = (

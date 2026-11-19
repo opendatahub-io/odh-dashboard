@@ -368,7 +368,7 @@ func deploymentCR() unstructured.Unstructured {
 		})
 }
 
-func TestGetDeployments(t *testing.T) {
+func TestGetServers(t *testing.T) {
 	client := &fakeGuardrailsClient{
 		nemoGuardrails: []unstructured.Unstructured{deploymentCR()},
 		configMaps: []corev1.ConfigMap{
@@ -379,47 +379,49 @@ func TestGetDeployments(t *testing.T) {
 	}
 
 	repo := NewGuardrailsRepository(nil)
-	deployments, err := repo.GetDeployments(client, context.Background(), "test-ns")
+	deployments, err := repo.GetServers(client, context.Background(), "test-ns")
 	require.NoError(t, err)
 	require.Len(t, deployments, 1)
 
-	deployment := deployments[0]
-	assert.Equal(t, "my-guardrails", deployment.Name)
-	assert.Equal(t, "test-ns", deployment.Namespace)
-	assert.Equal(t, "Ready", deployment.Phase)
-	assert.True(t, deployment.Ready)
-	assert.Equal(t, "https://my-guardrails.test-ns.svc.cluster.local", deployment.Endpoint)
-	require.NotNil(t, deployment.Replicas)
-	assert.Equal(t, int64(1), *deployment.Replicas)
-	require.Len(t, deployment.Conditions, 2)
-	assert.Equal(t, "DeploymentReady", deployment.Conditions[0].Type)
+	server := deployments[0]
+	assert.Equal(t, "my-guardrails", server.Name)
+	assert.Equal(t, "test-ns", server.Namespace)
+	assert.Equal(t, "Ready", server.Phase)
+	assert.True(t, server.Ready)
+	assert.Equal(t, "https://my-guardrails.test-ns.svc.cluster.local", server.Endpoint)
+	require.NotNil(t, server.Replicas)
+	assert.Equal(t, int64(1), *server.Replicas)
+	require.Len(t, server.Conditions, 2)
+	assert.Equal(t, "DeploymentReady", server.Conditions[0].Type)
 
-	require.Len(t, deployment.ConfigSources, 1)
-	source := deployment.ConfigSources[0]
-	assert.Equal(t, "guardrail-placeholder", source.Name)
-	assert.True(t, source.Found)
-	assert.Equal(t, []string{"config.yaml", "prompts.yml"}, source.Keys)
-	assert.True(t, source.HasModelSpec)
-	assert.False(t, source.IsOperatorTemplate)
+	require.Len(t, server.Configs, 1)
+	config := server.Configs[0]
+	assert.Equal(t, "main-config", config.ConfigID)
+	assert.Equal(t, []string{"guardrail-placeholder"}, config.ConfigMaps)
+	assert.True(t, config.Default)
+	assert.True(t, config.Found)
+	assert.Equal(t, []string{"config.yaml", "prompts.yml"}, config.Keys)
+	assert.True(t, config.ModelWired, "config.yaml main model wires the configuration")
+	assert.Equal(t, "placeholder", config.MainModel)
 }
 
-func TestGetDeploymentsMissingConfigMap(t *testing.T) {
+func TestGetServersMissingConfigMap(t *testing.T) {
 	client := &fakeGuardrailsClient{
 		nemoGuardrails: []unstructured.Unstructured{deploymentCR()},
 	}
 
 	repo := NewGuardrailsRepository(nil)
-	deployments, err := repo.GetDeployments(client, context.Background(), "test-ns")
+	deployments, err := repo.GetServers(client, context.Background(), "test-ns")
 	require.NoError(t, err)
 	require.Len(t, deployments, 1)
 
-	require.Len(t, deployments[0].ConfigSources, 1)
-	source := deployments[0].ConfigSources[0]
-	assert.False(t, source.Found)
-	assert.Empty(t, source.Keys)
+	require.Len(t, deployments[0].Configs, 1)
+	config := deployments[0].Configs[0]
+	assert.False(t, config.Found)
+	assert.Empty(t, config.Keys)
 }
 
-func TestGetDeploymentsNotReady(t *testing.T) {
+func TestGetServersNotReady(t *testing.T) {
 	cr := deploymentCR()
 	_ = unstructured.SetNestedSlice(cr.Object, []interface{}{
 		map[string]interface{}{
@@ -434,14 +436,14 @@ func TestGetDeploymentsNotReady(t *testing.T) {
 	client := &fakeGuardrailsClient{nemoGuardrails: []unstructured.Unstructured{cr}}
 
 	repo := NewGuardrailsRepository(nil)
-	deployments, err := repo.GetDeployments(client, context.Background(), "test-ns")
+	deployments, err := repo.GetServers(client, context.Background(), "test-ns")
 	require.NoError(t, err)
 	require.Len(t, deployments, 1)
 	assert.False(t, deployments[0].Ready)
 	assert.Equal(t, "Failed", deployments[0].Phase)
 }
 
-func TestGetDeploymentDetail(t *testing.T) {
+func TestGetServerDetail(t *testing.T) {
 	client := &fakeGuardrailsClient{
 		nemoGuardrails: []unstructured.Unstructured{deploymentCR()},
 		configMaps: []corev1.ConfigMap{
@@ -455,45 +457,43 @@ func TestGetDeploymentDetail(t *testing.T) {
 	}
 
 	repo := NewGuardrailsRepository(nil)
-	detail, err := repo.GetDeployment(client, context.Background(), "test-ns", "my-guardrails")
+	detail, err := repo.GetServer(client, context.Background(), "test-ns", "my-guardrails")
 	require.NoError(t, err)
 	assert.Equal(t, "my-guardrails", detail.Name)
 	assert.True(t, detail.ExposeRoute)
-	require.Len(t, detail.NemoConfigs, 1)
-	assert.Equal(t, "main-config", detail.NemoConfigs[0].Name)
-	assert.Equal(t, []string{"guardrail-placeholder"}, detail.NemoConfigs[0].ConfigMaps)
-	assert.True(t, detail.NemoConfigs[0].Default)
 
 	// Only env var names are surfaced, never values.
 	assert.Equal(t, []string{"OPENAI_API_KEY"}, detail.EnvVarNames)
 
-	require.Len(t, detail.ConfigSources, 1)
-	source := detail.ConfigSources[0]
-	assert.True(t, source.IsOperatorTemplate)
-	assert.False(t, source.HasModelSpec)
+	require.Len(t, detail.Configs, 1)
+	config := detail.Configs[0]
+	assert.Equal(t, "main-config", config.ConfigID)
+	assert.True(t, config.Found)
+	assert.Empty(t, config.MainModel, "passthrough config has no main model")
+	assert.True(t, config.ChecksOnly, "passthrough rails need no model")
 }
 
-func TestGetDeploymentDetailNotFound(t *testing.T) {
+func TestGetServerDetailNotFound(t *testing.T) {
 	repo := NewGuardrailsRepository(nil)
-	_, err := repo.GetDeployment(&fakeGuardrailsClient{}, context.Background(), "test-ns", "missing")
+	_, err := repo.GetServer(&fakeGuardrailsClient{}, context.Background(), "test-ns", "missing")
 	assert.True(t, apierrors.IsNotFound(err))
 }
 
-func TestValidateDeploymentName(t *testing.T) {
-	assert.NoError(t, ValidateDeploymentName("my-guardrail"))
-	assert.NoError(t, ValidateDeploymentName("a"))
-	assert.NoError(t, ValidateDeploymentName("a-b-c-123"))
+func TestValidateServerAndConfigNames(t *testing.T) {
+	assert.NoError(t, ValidateServerName("my-guardrail"))
+	assert.NoError(t, ValidateServerName("a"))
+	assert.NoError(t, ValidateServerName("a-b-c-123"))
 
-	assert.Error(t, ValidateDeploymentName(""))
-	assert.Error(t, ValidateDeploymentName("My-Guardrail"))
-	assert.Error(t, ValidateDeploymentName("-starts-with-hyphen"))
-	assert.Error(t, ValidateDeploymentName("ends-with-hyphen-"))
-	assert.Error(t, ValidateDeploymentName("has_underscore"))
-	assert.Error(t, ValidateDeploymentName("has.dot"))
-	assert.Error(t, ValidateDeploymentName("way-too-long-"+strings.Repeat("a", 60)))
+	assert.Error(t, ValidateServerName(""))
+	assert.Error(t, ValidateServerName("My-Guardrail"))
+	assert.Error(t, ValidateServerName("-starts-with-hyphen"))
+	assert.Error(t, ValidateServerName("ends-with-hyphen-"))
+	assert.Error(t, ValidateServerName("has_underscore"))
+	assert.Error(t, ValidateServerName("has.dot"))
+	assert.Error(t, ValidateServerName("way-too-long-"+strings.Repeat("a", 60)))
 }
 
-func TestCreateDeploymentFromTemplate(t *testing.T) {
+func TestAddConfigToServer(t *testing.T) {
 	template := testConfigMap("redhat-ods-applications", "trustyai-service-operator-nemo-guardrails-default-pii",
 		map[string]string{"nemo-guardrails-config": "true"},
 		map[string]string{"config.yaml": passthroughConfigYAML, "rails.co": "..."})
@@ -502,16 +502,16 @@ func TestCreateDeploymentFromTemplate(t *testing.T) {
 	internalClient := &fakeGuardrailsClient{configMaps: []corev1.ConfigMap{template}}
 
 	repo := NewGuardrailsRepository(nil)
-	deployment, err := repo.CreateDeploymentFromTemplate(
+	server, err := repo.AddConfigToServer(
 		client, internalClient, context.Background(), "redhat-ods-applications",
-		models.GuardrailDeploymentCreateRequest{
-			Name:         "my-pii-guardrail",
-			Namespace:    "test-ns",
+		"test-ns", "my-pii-server",
+		models.GuardrailConfigAddRequest{
+			ConfigID:     "my-pii-guardrail",
 			TemplateName: "trustyai-service-operator-nemo-guardrails-default-pii",
 		})
 	require.NoError(t, err)
-	assert.Equal(t, "my-pii-guardrail", deployment.Name)
-	assert.Equal(t, "test-ns", deployment.Namespace)
+	assert.Equal(t, "my-pii-server", server.Name)
+	assert.Equal(t, "test-ns", server.Namespace)
 
 	// The template ConfigMap is copied into the target namespace with the
 	// dashboard and guardrails-config labels.
@@ -533,7 +533,7 @@ func TestCreateDeploymentFromTemplate(t *testing.T) {
 	// The NemoGuardrails CR references the copy.
 	require.Len(t, client.createdNemoGuardrails, 1)
 	cr := client.createdNemoGuardrails[0]
-	assert.Equal(t, "my-pii-guardrail", cr.GetName())
+	assert.Equal(t, "my-pii-server", cr.GetName())
 	assert.Equal(t, "NemoGuardrails", cr.GetKind())
 	nemoConfigs, found, err := unstructured.NestedSlice(cr.Object, "spec", "nemoConfigs")
 	require.NoError(t, err)
@@ -550,47 +550,70 @@ func TestCreateDeploymentFromTemplate(t *testing.T) {
 	annotations := cr.GetAnnotations()
 	assert.Equal(t, "true", annotations["security.opendatahub.io/enable-auth"])
 
-	// The created deployment reports its config source.
-	require.Len(t, deployment.ConfigSources, 1)
-	assert.Equal(t, "guardrail-my-pii-guardrail", deployment.ConfigSources[0].Name)
-	assert.True(t, deployment.ConfigSources[0].Found)
+	// The created server reports its configuration.
+	require.Len(t, server.Configs, 1)
+	assert.Equal(t, "my-pii-guardrail", server.Configs[0].ConfigID)
+	assert.True(t, server.Configs[0].Found)
 }
 
-func TestCreateDeploymentFromTemplateInvalidName(t *testing.T) {
+func TestAddConfigToServerInvalidName(t *testing.T) {
 	repo := NewGuardrailsRepository(nil)
-	_, err := repo.CreateDeploymentFromTemplate(
+	_, err := repo.AddConfigToServer(
 		&fakeGuardrailsClient{}, &fakeGuardrailsClient{}, context.Background(), "redhat-ods-applications",
-		models.GuardrailDeploymentCreateRequest{Name: "Invalid Name", Namespace: "test-ns", TemplateName: "tpl"})
+		"test-ns", "Invalid Name",
+		models.GuardrailConfigAddRequest{ConfigID: "my-config", TemplateName: "tpl"})
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "invalid deployment name")
+	assert.Contains(t, err.Error(), "invalid server name")
 }
 
-func TestCreateDeploymentFromTemplateMissingTemplate(t *testing.T) {
+func TestAddConfigToServerMissingTemplate(t *testing.T) {
 	repo := NewGuardrailsRepository(nil)
-	_, err := repo.CreateDeploymentFromTemplate(
+	_, err := repo.AddConfigToServer(
 		&fakeGuardrailsClient{}, &fakeGuardrailsClient{}, context.Background(), "redhat-ods-applications",
-		models.GuardrailDeploymentCreateRequest{Name: "my-guardrail", Namespace: "test-ns", TemplateName: "missing"})
+		"test-ns", "my-server",
+		models.GuardrailConfigAddRequest{ConfigID: "my-config", TemplateName: "missing"})
 	assert.True(t, apierrors.IsNotFound(err))
 }
 
-func TestCreateDeploymentFromTemplateAlreadyExists(t *testing.T) {
+func TestAddConfigToServerExistingServer(t *testing.T) {
 	template := testConfigMap("redhat-ods-applications", "tpl",
 		map[string]string{"nemo-guardrails-config": "true"},
 		map[string]string{"config.yaml": passthroughConfigYAML})
-	existingCR := deploymentCR() // name: my-guardrails in test-ns
+	existingCR := deploymentCR() // name: my-guardrails in test-ns, entry main-config
 
 	client := &fakeGuardrailsClient{nemoGuardrails: []unstructured.Unstructured{existingCR}}
 	internalClient := &fakeGuardrailsClient{configMaps: []corev1.ConfigMap{template}}
 
 	repo := NewGuardrailsRepository(nil)
-	_, err := repo.CreateDeploymentFromTemplate(
+	server, err := repo.AddConfigToServer(
 		client, internalClient, context.Background(), "redhat-ods-applications",
-		models.GuardrailDeploymentCreateRequest{Name: "my-guardrails", Namespace: "test-ns", TemplateName: "tpl"})
-	// The ConfigMap copy succeeds but the CR conflicts.
-	assert.True(t, apierrors.IsAlreadyExists(err))
+		"test-ns", "my-guardrails",
+		models.GuardrailConfigAddRequest{ConfigID: "my-config", TemplateName: "tpl"})
+	require.NoError(t, err)
+
+	// The existing server gains the configuration; the CR was updated, not
+	// recreated.
+	require.Len(t, server.Configs, 2)
+	assert.Equal(t, "main-config", server.Configs[0].ConfigID)
+	assert.Equal(t, "my-config", server.Configs[1].ConfigID)
+	assert.Empty(t, client.createdNemoGuardrails)
+	require.Len(t, client.nemoGuardrails, 1)
+	entries, found, err := unstructured.NestedSlice(client.nemoGuardrails[0].Object, "spec", "nemoConfigs")
+	require.NoError(t, err)
+	require.True(t, found)
+	require.Len(t, entries, 2)
+
+	// A duplicate configuration id is rejected: it is an ambiguous
+	// reference and a colliding mount.
+	_, err = repo.AddConfigToServer(
+		client, internalClient, context.Background(), "redhat-ods-applications",
+		"test-ns", "my-guardrails",
+		models.GuardrailConfigAddRequest{ConfigID: "my-config", TemplateName: "tpl"})
+	var exists *ConfigIDExistsError
+	require.ErrorAs(t, err, &exists)
 }
 
-func TestCreateDeploymentFromTemplateConfigMapConflict(t *testing.T) {
+func TestAddConfigToServerConfigMapConflict(t *testing.T) {
 	template := testConfigMap("redhat-ods-applications", "tpl",
 		map[string]string{"nemo-guardrails-config": "true"},
 		map[string]string{"config.yaml": passthroughConfigYAML})
@@ -602,9 +625,10 @@ func TestCreateDeploymentFromTemplateConfigMapConflict(t *testing.T) {
 	internalClient := &fakeGuardrailsClient{configMaps: []corev1.ConfigMap{template}}
 
 	repo := NewGuardrailsRepository(nil)
-	_, err := repo.CreateDeploymentFromTemplate(
+	_, err := repo.AddConfigToServer(
 		client, internalClient, context.Background(), "redhat-ods-applications",
-		models.GuardrailDeploymentCreateRequest{Name: "my-guardrail", Namespace: "test-ns", TemplateName: "tpl"})
+		"test-ns", "my-server",
+		models.GuardrailConfigAddRequest{ConfigID: "my-guardrail", TemplateName: "tpl"})
 	assert.True(t, apierrors.IsAlreadyExists(err))
 }
 
@@ -706,7 +730,7 @@ func (f *forbiddenConfigMapsClient) ListConfigMapsByLabel(_ context.Context, _ s
 	return nil, apierrors.NewForbidden(schema.GroupResource{Group: "", Resource: "configmaps"}, "", nil)
 }
 
-func TestCreateDeploymentFromUserTemplate(t *testing.T) {
+func TestAddConfigFromUserTemplate(t *testing.T) {
 	userTemplate := testConfigMap("test-ns", "my-custom-guardrail",
 		map[string]string{"nemo-guardrails-config": "true"},
 		map[string]string{"config.yaml": customConfigYAML})
@@ -717,21 +741,31 @@ func TestCreateDeploymentFromUserTemplate(t *testing.T) {
 	internalClient := &fakeGuardrailsClient{}
 
 	repo := NewGuardrailsRepository(nil)
-	deployment, err := repo.CreateDeploymentFromTemplate(
+	server, err := repo.AddConfigToServer(
 		client, internalClient, context.Background(), "redhat-ods-applications",
-		models.GuardrailDeploymentCreateRequest{
-			Name:              "from-user-template",
-			Namespace:         "test-ns",
+		"test-ns", "my-server",
+		models.GuardrailConfigAddRequest{
+			ConfigID:          "from-user-template",
 			TemplateName:      "my-custom-guardrail",
 			TemplateNamespace: "test-ns",
 		})
 	require.NoError(t, err)
-	assert.Equal(t, "from-user-template", deployment.Name)
+	assert.Equal(t, "my-server", server.Name)
 
 	// The copy lands in the target namespace with the user template's data.
 	require.Len(t, client.createdConfigMaps, 1)
 	assert.Equal(t, "guardrail-from-user-template", client.createdConfigMaps[0].Name)
 	assert.Equal(t, customConfigYAML, client.createdConfigMaps[0].Data["config.yaml"])
+}
+
+func (f *fakeGuardrailsClient) UpdateNemoGuardrails(_ context.Context, namespace string, cr *unstructured.Unstructured) (*unstructured.Unstructured, error) {
+	for i, item := range f.nemoGuardrails {
+		if item.GetNamespace() == namespace && item.GetName() == cr.GetName() {
+			f.nemoGuardrails[i] = *cr
+			return cr, nil
+		}
+	}
+	return nil, apierrors.NewNotFound(schema.GroupResource{Group: "trustyai.opendatahub.io", Resource: "nemoguardrails"}, cr.GetName())
 }
 
 func (f *fakeGuardrailsClient) DeleteNemoGuardrails(_ context.Context, namespace string, name string) error {
@@ -758,7 +792,7 @@ func (f *fakeGuardrailsClient) CanDeleteNemoGuardrails(_ context.Context, _ *kub
 	return true, nil
 }
 
-func TestDeleteDeployment(t *testing.T) {
+func TestDeleteServer(t *testing.T) {
 	cr := deploymentCR() // references guardrail-placeholder in test-ns
 	dashboardCopy := testConfigMap("test-ns", "guardrail-placeholder",
 		map[string]string{"nemo-guardrails-config": "true", "opendatahub.io/dashboard": "true"},
@@ -770,7 +804,7 @@ func TestDeleteDeployment(t *testing.T) {
 	}
 
 	repo := NewGuardrailsRepository(nil)
-	err := repo.DeleteDeployment(client, context.Background(), "test-ns", "my-guardrails")
+	err := repo.DeleteServer(client, context.Background(), "test-ns", "my-guardrails")
 	require.NoError(t, err)
 
 	// Both the CR and the dashboard-created ConfigMap copy are gone.
@@ -778,7 +812,7 @@ func TestDeleteDeployment(t *testing.T) {
 	assert.Empty(t, client.configMaps)
 }
 
-func TestDeleteDeploymentKeepsUserManagedConfigMaps(t *testing.T) {
+func TestDeleteServerKeepsUserManagedConfigMaps(t *testing.T) {
 	cr := deploymentCR() // references guardrail-placeholder
 	// A user-managed ConfigMap with the same reference: no dashboard label.
 	userConfigMap := testConfigMap("test-ns", "guardrail-placeholder",
@@ -791,7 +825,7 @@ func TestDeleteDeploymentKeepsUserManagedConfigMaps(t *testing.T) {
 	}
 
 	repo := NewGuardrailsRepository(nil)
-	err := repo.DeleteDeployment(client, context.Background(), "test-ns", "my-guardrails")
+	err := repo.DeleteServer(client, context.Background(), "test-ns", "my-guardrails")
 	require.NoError(t, err)
 
 	// The CR is gone; the user-managed ConfigMap remains.
@@ -800,9 +834,9 @@ func TestDeleteDeploymentKeepsUserManagedConfigMaps(t *testing.T) {
 	assert.Equal(t, "guardrail-placeholder", client.configMaps[0].Name)
 }
 
-func TestDeleteDeploymentNotFound(t *testing.T) {
+func TestDeleteServerNotFound(t *testing.T) {
 	repo := NewGuardrailsRepository(nil)
-	err := repo.DeleteDeployment(&fakeGuardrailsClient{}, context.Background(), "test-ns", "missing")
+	err := repo.DeleteServer(&fakeGuardrailsClient{}, context.Background(), "test-ns", "missing")
 	assert.True(t, apierrors.IsNotFound(err))
 }
 
@@ -879,4 +913,76 @@ func TestNewTemplateModelDerivesActionsAndLocationsWithoutAnnotations(t *testing
 	derived := newTemplateModel(&annotated)
 	assert.Equal(t, []string{"mask"}, derived.Actions)
 	assert.Equal(t, []string{"input", "output"}, derived.Locations)
+}
+
+func TestRemoveConfigFromServer(t *testing.T) {
+	cr := deploymentCR() // my-guardrails in test-ns, entry main-config -> guardrail-placeholder
+	// Add a second entry so removal leaves the server standing.
+	entries, _, _ := unstructured.NestedSlice(cr.Object, "spec", "nemoConfigs")
+	entries = append(entries, map[string]interface{}{
+		"name":       "second-config",
+		"configMaps": []interface{}{"guardrail-second-config"},
+	})
+	require.NoError(t, unstructured.SetNestedSlice(cr.Object, entries, "spec", "nemoConfigs"))
+
+	secondCM := testConfigMap("test-ns", "guardrail-second-config",
+		map[string]string{"nemo-guardrails-config": "true", "opendatahub.io/dashboard": "true"},
+		map[string]string{"config.yaml": passthroughConfigYAML})
+	dashboardCopy := testConfigMap("test-ns", "guardrail-placeholder",
+		map[string]string{"nemo-guardrails-config": "true", "opendatahub.io/dashboard": "true"},
+		map[string]string{"config.yaml": customConfigYAML})
+
+	t.Run("removes a configuration and its ConfigMap", func(t *testing.T) {
+		client := &fakeGuardrailsClient{
+			nemoGuardrails: []unstructured.Unstructured{cr},
+			configMaps:     []corev1.ConfigMap{dashboardCopy, secondCM},
+		}
+		repo := NewGuardrailsRepository(nil)
+		serverDeleted, err := repo.RemoveConfigFromServer(client, context.Background(), "test-ns", "my-guardrails", "second-config")
+		require.NoError(t, err)
+		assert.False(t, serverDeleted, "the server still hosts main-config")
+
+		// The entry is gone from the CR; the ConfigMap is deleted.
+		remaining, _, _ := unstructured.NestedSlice(client.nemoGuardrails[0].Object, "spec", "nemoConfigs")
+		require.Len(t, remaining, 1)
+		assert.Equal(t, "main-config", remaining[0].(map[string]interface{})["name"])
+		require.Len(t, client.configMaps, 1)
+		assert.Equal(t, "guardrail-placeholder", client.configMaps[0].Name)
+	})
+
+	t.Run("removing the last configuration deletes the server", func(t *testing.T) {
+		client := &fakeGuardrailsClient{
+			nemoGuardrails: []unstructured.Unstructured{deploymentCR()},
+			configMaps:     []corev1.ConfigMap{dashboardCopy},
+		}
+		repo := NewGuardrailsRepository(nil)
+		serverDeleted, err := repo.RemoveConfigFromServer(client, context.Background(), "test-ns", "my-guardrails", "main-config")
+		require.NoError(t, err)
+		assert.True(t, serverDeleted)
+		assert.Empty(t, client.nemoGuardrails)
+		assert.Empty(t, client.configMaps)
+	})
+
+	t.Run("unknown configuration id is rejected", func(t *testing.T) {
+		client := &fakeGuardrailsClient{nemoGuardrails: []unstructured.Unstructured{deploymentCR()}}
+		repo := NewGuardrailsRepository(nil)
+		_, err := repo.RemoveConfigFromServer(client, context.Background(), "test-ns", "my-guardrails", "missing")
+		var notFound *ConfigNotFoundError
+		require.ErrorAs(t, err, &notFound)
+	})
+
+	t.Run("user-managed ConfigMaps are preserved", func(t *testing.T) {
+		handWritten := testConfigMap("test-ns", "guardrail-placeholder",
+			map[string]string{"nemo-guardrails-config": "true"},
+			map[string]string{"config.yaml": customConfigYAML})
+		client := &fakeGuardrailsClient{
+			nemoGuardrails: []unstructured.Unstructured{deploymentCR()},
+			configMaps:     []corev1.ConfigMap{handWritten},
+		}
+		repo := NewGuardrailsRepository(nil)
+		serverDeleted, err := repo.RemoveConfigFromServer(client, context.Background(), "test-ns", "my-guardrails", "main-config")
+		require.NoError(t, err)
+		assert.True(t, serverDeleted, "last config removed the server")
+		require.Len(t, client.configMaps, 1, "the hand-written ConfigMap remains")
+	})
 }

@@ -11,11 +11,13 @@ import {
   ModalHeader,
   TextArea,
 } from '@patternfly/react-core';
-import { testGuardrailDeployment } from '~/app/api/guardrails';
-import { GuardrailDeployment, GuardrailTestResult } from '~/app/types';
+import { testGuardrailServerConfig } from '~/app/api/guardrails';
+import { GuardrailServerConfig, GuardrailTestResult } from '~/app/types';
 
 type TestGuardrailModalProps = {
-  deployment: GuardrailDeployment | null;
+  namespace: string;
+  serverName: string | null;
+  config: GuardrailServerConfig | null;
   onClose: () => void;
 };
 
@@ -25,30 +27,35 @@ const verdictLabel: Record<string, { color: 'green' | 'red' | 'grey'; text: stri
   unknown: { color: 'grey', text: 'No verdict available' },
 };
 
-const TestGuardrailModal: React.FC<TestGuardrailModalProps> = ({ deployment, onClose }) => {
+const TestGuardrailModal: React.FC<TestGuardrailModalProps> = ({
+  namespace,
+  serverName,
+  config,
+  onClose,
+}) => {
   const [message, setMessage] = React.useState('');
   const [isRunning, setIsRunning] = React.useState(false);
   const [result, setResult] = React.useState<GuardrailTestResult | null>(null);
   const [error, setError] = React.useState<Error | null>(null);
 
   React.useEffect(() => {
-    if (deployment) {
+    if (config) {
       setMessage('');
       setResult(null);
       setError(null);
     }
-  }, [deployment]);
+  }, [config]);
 
   const onRunTest = React.useCallback(async () => {
-    if (!deployment || message.trim() === '') {
+    if (!serverName || !config || message.trim() === '') {
       return;
     }
     setIsRunning(true);
     setError(null);
     try {
-      // The BFF resolves the wired model name (deployment configuration or
-      // the guardrail service itself); the test only needs the message.
-      const response = await testGuardrailDeployment('', deployment.namespace, deployment.name, {
+      // The BFF resolves the wired model name (configuration or the guardrail
+      // service itself); the test only needs the message.
+      const response = await testGuardrailServerConfig('', namespace, serverName, config.configId, {
         message: message.trim(),
       });
       setResult(response);
@@ -57,9 +64,9 @@ const TestGuardrailModal: React.FC<TestGuardrailModalProps> = ({ deployment, onC
     } finally {
       setIsRunning(false);
     }
-  }, [deployment, message]);
+  }, [namespace, serverName, config, message]);
 
-  if (!deployment) {
+  if (!serverName || !config) {
     return null;
   }
 
@@ -74,8 +81,8 @@ const TestGuardrailModal: React.FC<TestGuardrailModalProps> = ({ deployment, onC
       data-testid="test-guardrail-modal"
     >
       <ModalHeader
-        title={`Test ${deployment.name}`}
-        description="Send a message through the guardrail to see whether it is allowed or blocked."
+        title={`Test ${config.configId}`}
+        description="Send a message through this guardrail configuration to see whether it is allowed or blocked."
       />
       <ModalBody>
         <Form>

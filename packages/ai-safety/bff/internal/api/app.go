@@ -34,12 +34,14 @@ const (
 	UserPath        = ApiPathPrefix + "/user"
 	NamespacePath   = ApiPathPrefix + "/namespaces"
 
-	GuardrailsTemplatesPath        = ApiPathPrefix + "/guardrails/templates"
-	GuardrailsTemplateDetailPath   = ApiPathPrefix + "/guardrails/templates/:name"
-	GuardrailsDeploymentsPath      = ApiPathPrefix + "/guardrails/deployments"
-	GuardrailsDeploymentDetailPath = ApiPathPrefix + "/guardrails/deployments/:name"
-	GuardrailsDeploymentTestPath   = ApiPathPrefix + "/guardrails/deployments/:name/test"
-	ModelsPath                     = ApiPathPrefix + "/models"
+	GuardrailsTemplatesPath          = ApiPathPrefix + "/guardrails/templates"
+	GuardrailsTemplateDetailPath     = ApiPathPrefix + "/guardrails/templates/:name"
+	GuardrailsServersPath            = ApiPathPrefix + "/guardrails/servers"
+	GuardrailsServerDetailPath       = ApiPathPrefix + "/guardrails/servers/:name"
+	GuardrailsServerConfigsPath      = ApiPathPrefix + "/guardrails/servers/:name/configs"
+	GuardrailsServerConfigDetailPath = ApiPathPrefix + "/guardrails/servers/:name/configs/:configId"
+	GuardrailsServerConfigTestPath   = ApiPathPrefix + "/guardrails/servers/:name/configs/:configId/test"
+	ModelsPath                       = ApiPathPrefix + "/models"
 )
 
 type App struct {
@@ -193,11 +195,12 @@ func (app *App) Routes() http.Handler {
 	apiRouter.GET(GuardrailsTemplateDetailPath, app.GetGuardrailTemplateHandler)
 	apiRouter.PUT(GuardrailsTemplateDetailPath, app.UpdateGuardrailTemplateHandler)
 	apiRouter.DELETE(GuardrailsTemplateDetailPath, app.DeleteGuardrailTemplateHandler)
-	apiRouter.GET(GuardrailsDeploymentsPath, app.AttachNamespace(app.GetGuardrailDeploymentsHandler))
-	apiRouter.POST(GuardrailsDeploymentsPath, app.CreateGuardrailDeploymentHandler)
-	apiRouter.GET(GuardrailsDeploymentDetailPath, app.AttachNamespace(app.GetGuardrailDeploymentHandler))
-	apiRouter.DELETE(GuardrailsDeploymentDetailPath, app.AttachNamespace(app.DeleteGuardrailDeploymentHandler))
-	apiRouter.POST(GuardrailsDeploymentTestPath, app.AttachNamespace(app.TestGuardrailDeploymentHandler))
+	apiRouter.GET(GuardrailsServersPath, app.AttachNamespace(app.GetGuardrailServersHandler))
+	apiRouter.GET(GuardrailsServerDetailPath, app.AttachNamespace(app.GetGuardrailServerHandler))
+	apiRouter.POST(GuardrailsServerConfigsPath, app.AttachNamespace(app.AddGuardrailServerConfigHandler))
+	apiRouter.DELETE(GuardrailsServerConfigDetailPath, app.AttachNamespace(app.RemoveGuardrailServerConfigHandler))
+	apiRouter.DELETE(GuardrailsServerDetailPath, app.AttachNamespace(app.DeleteGuardrailServerHandler))
+	apiRouter.POST(GuardrailsServerConfigTestPath, app.AttachNamespace(app.TestGuardrailServerConfigHandler))
 
 	// Serving models for guardrail model wiring
 	apiRouter.GET(ModelsPath, app.AttachNamespace(app.GetServingModelsHandler))
