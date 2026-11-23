@@ -60,9 +60,6 @@ const ModelDeploymentWizard: React.FC<ModelDeploymentWizardProps> = ({
   cancelReturnRoute,
 }) => {
   const onRefresh = useRefreshWizardPage(existingDeployment);
-  const { isExitModalOpen, openExitModal, closeExitModal, handleExitConfirm, exitWizardOnSubmit } =
-    useExitDeploymentWizard({ returnRoute, cancelReturnRoute, isEdit: !!existingDeployment });
-
   // External data state - loaded by ExternalDataLoader component
   const [externalData, setExternalData] = React.useState<ExternalDataMap>({});
 
@@ -71,10 +68,18 @@ const ModelDeploymentWizard: React.FC<ModelDeploymentWizardProps> = ({
     project?.metadata.name,
     externalData,
   );
-  const { resources: formAsResources, setLatestResourcesFromYaml } = useFormToResourcesTransformer(
-    wizardFormData,
-    existingDeployment,
-  );
+  const {
+    resources: formAsResources,
+    setLatestResourcesFromYaml,
+    loaded: formResourcesLoaded,
+  } = useFormToResourcesTransformer(wizardFormData, existingDeployment);
+  const { isExitModalOpen, openExitModal, closeExitModal, handleExitConfirm, exitWizardOnSubmit } =
+    useExitDeploymentWizard({
+      returnRoute,
+      cancelReturnRoute,
+      isEdit: !!existingDeployment,
+      formData: wizardFormData,
+    });
 
   const shouldShowPreconfigureStep = calcShouldShowPreconfigureStep(
     project,
@@ -178,6 +183,9 @@ const ModelDeploymentWizard: React.FC<ModelDeploymentWizardProps> = ({
               viewMode={viewMode}
               yamlErrors={yamlToFormErrors}
               canUpdateFormFromYaml={!!initialDataFromYaml?.formData}
+              isSwitchToFormLoading={!initialDataFromYaml?.loaded}
+              // External data re-initializes fields on load; switching earlier snapshots stale YAML
+              isSwitchToYamlLoading={!formResourcesLoaded || !externalDataReady}
               switchToForm={(updateFormWithYaml = true) => {
                 if (
                   updateFormWithYaml &&

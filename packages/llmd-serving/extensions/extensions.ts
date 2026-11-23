@@ -17,7 +17,7 @@ import type {
   WizardFieldDeploymentFunctionsExtension,
   WizardTrackingPropertiesExtension,
 } from '@odh-dashboard/model-serving/extension-points/deployment-wizard';
-import { SupportedArea } from '@odh-dashboard/plugin-core/areas';
+import { DataScienceStackComponent, SupportedArea } from '@odh-dashboard/plugin-core/areas';
 import type {
   AreaExtension,
   HrefNavItemExtension,
@@ -25,12 +25,13 @@ import type {
   TabRouteTabExtension,
 } from '@odh-dashboard/plugin-core/extension-points';
 import type { FetchStateObject } from '@odh-dashboard/ui-core/hooks/useFetch';
-import type { LLMdDeployment, LLMInferenceServiceConfigKind } from '../src/types';
-import type { LLMConfigOptionsFieldType } from '../src/wizardFields/LlmConfigOptionsField';
 import type {
+  LLMdDeployment,
+  LLMInferenceServiceConfigKind,
   TopologyTypeFieldData,
-  TopologyTypeFieldType,
-} from '../src/wizardFields/TopologyTypeField';
+} from '../src/types';
+import type { LLMConfigOptionsFieldType } from '../src/wizardFields/LlmConfigOptionsField';
+import type { TopologyTypeFieldType } from '../src/wizardFields/TopologyTypeField';
 import type {
   CustomTopologyConfigFieldData,
   CustomTopologyConfigFieldType,
@@ -152,10 +153,12 @@ const llmdTrackingPropertiesExtension: WizardTrackingPropertiesExtension<LLMdDep
   properties: {
     platform: LLMD_SERVING_ID,
     getProperties: () =>
-      import('../src/tracking/llmdWizardTracking').then((m) => m.getLlmdWizardTrackingProperties),
+      import('../src/tracking/llmdWizardTracking').then(
+        (m) => m.extractLlmdDeploymentTrackingProperties,
+      ),
   },
   flags: {
-    required: [LLMD_SERVING_ID, SupportedArea.LLMD_GATEWAY_FIELD],
+    required: [LLMD_SERVING_ID],
   },
 };
 
@@ -415,7 +418,8 @@ const extensions: (
     type: 'app.area',
     properties: {
       id: LLMD_SERVING_ID,
-      reliantAreas: [SupportedArea.K_SERVE],
+      requiredComponents: [DataScienceStackComponent.K_SERVE],
+      reliantAreas: [SupportedArea.MODEL_SERVING],
       featureFlags: ['disableLLMd'],
     },
   },

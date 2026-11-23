@@ -27,8 +27,8 @@ export type MockDashboardConfigType = {
   disableModelRegistry?: boolean;
   disableModelRegistrySecureDB?: boolean;
   disableServingRuntimeParams?: boolean;
-  disableConnectionTypes?: boolean;
   disableAdminConnectionTypes?: boolean;
+  hideCommunityPluginsSettingsPage?: boolean;
   disableStorageClasses?: boolean;
   disableNotebookController?: boolean;
   notebookSizes?: NotebookSize[]; // deprecated
@@ -134,6 +134,7 @@ export const mockDashboardConfig = ({
   disableModelRegistrySecureDB = false,
   disableServingRuntimeParams = false,
   disableStorageClasses = false,
+  hideCommunityPluginsSettingsPage = false,
   disableNotebookController = false,
   disableNIMModelServing = false,
   disableLMEval = true,
@@ -341,6 +342,7 @@ export const mockDashboardConfig = ({
       disableStorageClasses,
       disableNIMModelServing,
       disableAdminConnectionTypes: false,
+      hideCommunityPluginsSettingsPage,
       disableFineTuning,
       disableLMEval,
       disableKueue,
