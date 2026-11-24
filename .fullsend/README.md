@@ -320,9 +320,14 @@ GitHub.
   severity like any other finding (contract in
   [`personas/README.md`](personas/README.md)).
 - **PR images.** [`fetch-pr-images.sh`](scripts/fetch-pr-images.sh) captures
-  GitHub-hosted images referenced by the PR body and issue comments and
-  stages `pr-images.json` and `pr-images.tar.gz` for `test-impact-review`.
-  Every failure is a skip reason or a warning, never a failed review. The
+  GitHub-hosted images referenced by the PR body and stages `pr-images.json`
+  and `pr-images.tar.gz` for `test-impact-review`. PR issue comments are not
+  a media source. Every artifact carries a stable `label` (`Image 1`,
+  `Video 1`, ...) and its body order in `position`, so reviewers cite
+  `[Image 1](source_url)` instead of a UUID; animated GIFs are kept and carry
+  a frame count, and a recording is catalogued in the manifest's `videos`
+  list by container and declared size without being downloaded. Every
+  failure is a skip reason or a warning, never a failed review. The
   limits are environment overrides read by
   [`fetch_pr_images.py`](scripts/fetch_pr_images.py): `REVIEW_PR_IMAGES_MAX`,
   `REVIEW_PR_IMAGE_MAX_BYTES`, `REVIEW_PR_IMAGES_MAX_BYTES`,
