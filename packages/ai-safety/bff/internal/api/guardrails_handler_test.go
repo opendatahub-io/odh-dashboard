@@ -482,40 +482,6 @@ func TestAddGuardrailServerConfigHandlerAlreadyExists(t *testing.T) {
 	assert.Equal(t, http.StatusConflict, recorder.Code)
 }
 
-func TestGetGuardrailTemplatesWithUserNamespace(t *testing.T) {
-	// The fake factory returns the same client for both paths, so requesting a
-	// namespace merges the platform catalog with the user namespace templates.
-	recorder, body := setupGuardrailsRequest(
-		t, http.MethodGet, "/api/v1/guardrails/templates?namespace=test-ns", true)
-
-	require.Equal(t, http.StatusOK, recorder.Code)
-	data, ok := body["data"].([]interface{})
-	require.True(t, ok, "expected data array in response")
-	require.Len(t, data, 2)
-
-	byName := map[string]map[string]interface{}{}
-	for _, raw := range data {
-		template := raw.(map[string]interface{})
-		byName[template["name"].(string)] = template
-	}
-	assert.Equal(t, "platform", byName["trustyai-service-operator-nemo-guardrails-default-pii"]["source"])
-	assert.Equal(t, "user", byName["my-custom-guardrail"]["source"])
-}
-
-func TestGetGuardrailTemplatesUserNamespaceForbidden(t *testing.T) {
-	recorder, body := setupGuardrailsRequest(
-		t, http.MethodGet, "/api/v1/guardrails/templates?namespace=test-ns", false)
-
-	// The platform catalog remains available when the user cannot list
-	// ConfigMaps in the requested namespace.
-	require.Equal(t, http.StatusOK, recorder.Code)
-	data, ok := body["data"].([]interface{})
-	require.True(t, ok, "expected data array in response")
-	require.Len(t, data, 1)
-	template := data[0].(map[string]interface{})
-	assert.Equal(t, "platform", template["source"])
-}
-
 func TestAddGuardrailServerConfigFromUserTemplate(t *testing.T) {
 	body := map[string]interface{}{
 		"configId":          "new-guardrail",
@@ -988,7 +954,7 @@ func TestTestGuardrailServerConfigHandlerForbidden(t *testing.T) {
 	assert.Equal(t, http.StatusForbidden, recorder.Code)
 }
 
-func TestCreateGuardrailTemplateHandler(t *testing.T) {
+func TestCreateGuardrailConfigurationHandler(t *testing.T) {
 	client := &guardrailsFakeClient{allowCreate: true}
 
 	requestBody := map[string]interface{}{
@@ -997,7 +963,7 @@ func TestCreateGuardrailTemplateHandler(t *testing.T) {
 		"description": "My custom guardrail",
 		"configYAML":  "passthrough: true\n",
 	}
-	recorder, body := performGuardrailsRequest(t, client, http.MethodPost, "/api/v1/guardrails/templates", requestBody)
+	recorder, body := performGuardrailsRequest(t, client, http.MethodPost, "/api/v1/guardrails/configurations", requestBody)
 	require.Equal(t, http.StatusCreated, recorder.Code)
 
 	data, ok := body["data"].(map[string]interface{})
@@ -1018,10 +984,10 @@ func TestCreateGuardrailTemplateHandler(t *testing.T) {
 	assert.Equal(t, "true", created.Labels["opendatahub.io/dashboard"])
 }
 
-func TestCreateGuardrailTemplateHandlerForbidden(t *testing.T) {
+func TestCreateGuardrailConfigurationHandlerForbidden(t *testing.T) {
 	client := &guardrailsFakeClient{allowCreate: false}
 
-	recorder, _ := performGuardrailsRequest(t, client, http.MethodPost, "/api/v1/guardrails/templates", map[string]interface{}{
+	recorder, _ := performGuardrailsRequest(t, client, http.MethodPost, "/api/v1/guardrails/configurations", map[string]interface{}{
 		"name":       "my-new-template",
 		"namespace":  "test-ns",
 		"configYAML": "passthrough: true\n",
@@ -1029,10 +995,10 @@ func TestCreateGuardrailTemplateHandlerForbidden(t *testing.T) {
 	assert.Equal(t, http.StatusForbidden, recorder.Code)
 }
 
-func TestCreateGuardrailTemplateHandlerInvalidYAML(t *testing.T) {
+func TestCreateGuardrailConfigurationHandlerInvalidYAML(t *testing.T) {
 	client := &guardrailsFakeClient{allowCreate: true}
 
-	recorder, _ := performGuardrailsRequest(t, client, http.MethodPost, "/api/v1/guardrails/templates", map[string]interface{}{
+	recorder, _ := performGuardrailsRequest(t, client, http.MethodPost, "/api/v1/guardrails/configurations", map[string]interface{}{
 		"name":       "my-new-template",
 		"namespace":  "test-ns",
 		"configYAML": "\tinvalid: [yaml",
@@ -1040,10 +1006,10 @@ func TestCreateGuardrailTemplateHandlerInvalidYAML(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, recorder.Code)
 }
 
-func TestCreateGuardrailTemplateHandlerPlatformNamespace(t *testing.T) {
+func TestCreateGuardrailConfigurationHandlerPlatformNamespace(t *testing.T) {
 	client := &guardrailsFakeClient{allowCreate: true}
 
-	recorder, _ := performGuardrailsRequest(t, client, http.MethodPost, "/api/v1/guardrails/templates", map[string]interface{}{
+	recorder, _ := performGuardrailsRequest(t, client, http.MethodPost, "/api/v1/guardrails/configurations", map[string]interface{}{
 		"name":       "my-new-template",
 		"namespace":  "redhat-ods-applications",
 		"configYAML": "passthrough: true\n",
@@ -1051,7 +1017,7 @@ func TestCreateGuardrailTemplateHandlerPlatformNamespace(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, recorder.Code)
 }
 
-func TestUpdateGuardrailTemplateHandler(t *testing.T) {
+func TestUpdateGuardrailConfigurationHandler(t *testing.T) {
 	client := &guardrailsFakeClient{
 		configMaps: []corev1.ConfigMap{
 			{
@@ -1076,7 +1042,7 @@ func TestUpdateGuardrailTemplateHandler(t *testing.T) {
 		"description": "Updated",
 		"configYAML":  "passthrough: false\n",
 	}
-	recorder, body := performGuardrailsRequest(t, client, http.MethodPut, "/api/v1/guardrails/templates/my-template?namespace=test-ns", requestBody)
+	recorder, body := performGuardrailsRequest(t, client, http.MethodPut, "/api/v1/guardrails/configurations/my-template?namespace=test-ns", requestBody)
 	require.Equal(t, http.StatusOK, recorder.Code)
 
 	data, ok := body["data"].(map[string]interface{})
@@ -1088,7 +1054,7 @@ func TestUpdateGuardrailTemplateHandler(t *testing.T) {
 	assert.Equal(t, "define flow", updated.Data["rails.co"])
 }
 
-func TestUpdateGuardrailTemplateHandlerNotDashboardManaged(t *testing.T) {
+func TestUpdateGuardrailConfigurationHandlerNotDashboardManaged(t *testing.T) {
 	client := &guardrailsFakeClient{
 		configMaps: []corev1.ConfigMap{
 			{
@@ -1103,31 +1069,31 @@ func TestUpdateGuardrailTemplateHandlerNotDashboardManaged(t *testing.T) {
 		allowCreate: true,
 	}
 
-	recorder, _ := performGuardrailsRequest(t, client, http.MethodPut, "/api/v1/guardrails/templates/hand-made?namespace=test-ns", map[string]interface{}{
+	recorder, _ := performGuardrailsRequest(t, client, http.MethodPut, "/api/v1/guardrails/configurations/hand-made?namespace=test-ns", map[string]interface{}{
 		"configYAML": "passthrough: false\n",
 	})
 	assert.Equal(t, http.StatusForbidden, recorder.Code)
 }
 
-func TestUpdateGuardrailTemplateHandlerPlatformNamespace(t *testing.T) {
+func TestUpdateGuardrailConfigurationHandlerPlatformNamespace(t *testing.T) {
 	client := &guardrailsFakeClient{allowCreate: true}
 
-	recorder, _ := performGuardrailsRequest(t, client, http.MethodPut, "/api/v1/guardrails/templates/some-template?namespace=redhat-ods-applications", map[string]interface{}{
+	recorder, _ := performGuardrailsRequest(t, client, http.MethodPut, "/api/v1/guardrails/configurations/some-template?namespace=redhat-ods-applications", map[string]interface{}{
 		"configYAML": "passthrough: false\n",
 	})
 	assert.Equal(t, http.StatusBadRequest, recorder.Code)
 }
 
-func TestUpdateGuardrailTemplateHandlerNotFound(t *testing.T) {
+func TestUpdateGuardrailConfigurationHandlerNotFound(t *testing.T) {
 	client := &guardrailsFakeClient{allowCreate: true}
 
-	recorder, _ := performGuardrailsRequest(t, client, http.MethodPut, "/api/v1/guardrails/templates/missing?namespace=test-ns", map[string]interface{}{
+	recorder, _ := performGuardrailsRequest(t, client, http.MethodPut, "/api/v1/guardrails/configurations/missing?namespace=test-ns", map[string]interface{}{
 		"configYAML": "passthrough: false\n",
 	})
 	assert.Equal(t, http.StatusNotFound, recorder.Code)
 }
 
-func TestDeleteGuardrailTemplateHandler(t *testing.T) {
+func TestDeleteGuardrailConfigurationHandler(t *testing.T) {
 	userTemplate := corev1.ConfigMap{
 		ObjectMeta: metav1.ObjectMeta{
 			Namespace: "test-ns",
@@ -1161,7 +1127,7 @@ func TestDeleteGuardrailTemplateHandler(t *testing.T) {
 			allowList:   true,
 			allowDelete: true,
 		}
-		recorder, _ := performGuardrailsRequest(t, client, http.MethodDelete, "/api/v1/guardrails/templates/my-template?namespace=test-ns", nil)
+		recorder, _ := performGuardrailsRequest(t, client, http.MethodDelete, "/api/v1/guardrails/configurations/my-template?namespace=test-ns", nil)
 		assert.Equal(t, http.StatusNoContent, recorder.Code)
 		require.Len(t, client.configMaps, 0)
 	})
@@ -1172,31 +1138,114 @@ func TestDeleteGuardrailTemplateHandler(t *testing.T) {
 			allowList:   true,
 			allowDelete: false,
 		}
-		recorder, _ := performGuardrailsRequest(t, client, http.MethodDelete, "/api/v1/guardrails/templates/my-template?namespace=test-ns", nil)
+		recorder, _ := performGuardrailsRequest(t, client, http.MethodDelete, "/api/v1/guardrails/configurations/my-template?namespace=test-ns", nil)
 		assert.Equal(t, http.StatusForbidden, recorder.Code)
 		require.Len(t, client.configMaps, 1)
 	})
 
-	t.Run("deployment configuration copies are rejected", func(t *testing.T) {
+	t.Run("detached deployment copies are deletable", func(t *testing.T) {
 		client := &guardrailsFakeClient{
 			configMaps:  []corev1.ConfigMap{deploymentCopy},
 			allowList:   true,
 			allowDelete: true,
 		}
-		recorder, _ := performGuardrailsRequest(t, client, http.MethodDelete, "/api/v1/guardrails/templates/guardrail-my-deployment?namespace=test-ns", nil)
-		assert.Equal(t, http.StatusBadRequest, recorder.Code)
-		require.Len(t, client.configMaps, 1)
-
-		var body map[string]interface{}
-		require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &body))
-		errObj, ok := body["error"].(map[string]interface{})
-		require.True(t, ok, "expected error envelope")
-		assert.Contains(t, errObj["message"], "delete its guardrail deployment instead")
+		recorder, _ := performGuardrailsRequest(t, client, http.MethodDelete, "/api/v1/guardrails/configurations/guardrail-my-deployment?namespace=test-ns", nil)
+		assert.Equal(t, http.StatusNoContent, recorder.Code)
+		require.Len(t, client.configMaps, 0)
 	})
 
 	t.Run("missing template returns not found", func(t *testing.T) {
 		client := &guardrailsFakeClient{allowList: true, allowDelete: true}
-		recorder, _ := performGuardrailsRequest(t, client, http.MethodDelete, "/api/v1/guardrails/templates/missing?namespace=test-ns", nil)
+		recorder, _ := performGuardrailsRequest(t, client, http.MethodDelete, "/api/v1/guardrails/configurations/missing?namespace=test-ns", nil)
 		assert.Equal(t, http.StatusNotFound, recorder.Code)
 	})
+}
+
+func TestGetGuardrailConfigurationsHandler(t *testing.T) {
+	client := &guardrailsFakeClient{
+		configMaps: []corev1.ConfigMap{
+			{
+				ObjectMeta: metav1.ObjectMeta{
+					Namespace: "test-ns",
+					Name:      "my-config",
+					Labels:    map[string]string{"nemo-guardrails-config": "true"},
+				},
+				Data: map[string]string{"config.yaml": "passthrough: true\n"},
+			},
+			{
+				ObjectMeta: metav1.ObjectMeta{
+					Namespace: "test-ns",
+					Name:      "guardrail-placeholder",
+					Labels: map[string]string{
+						"nemo-guardrails-config":           "true",
+						"opendatahub.io/dashboard":         "true",
+						"opendatahub.io/deployment-config": "true",
+					},
+					Annotations: map[string]string{
+						"opendatahub.io/template-source": "redhat-ods-applications/some-template",
+					},
+				},
+				Data: map[string]string{"config.yaml": "passthrough: true\n"},
+			},
+		},
+		nemoGuardrails: []unstructured.Unstructured{guardrailsTestDeploymentCR()},
+		allowList:      true,
+	}
+
+	recorder, body := performGuardrailsRequest(t, client, http.MethodGet, "/api/v1/guardrails/configurations?namespace=test-ns", nil)
+	require.Equal(t, http.StatusOK, recorder.Code)
+
+	data, ok := body["data"].([]interface{})
+	require.True(t, ok, "expected data array")
+	// Both user-authored and deployment-copied ConfigMaps appear.
+	require.Len(t, data, 2)
+
+	byName := map[string]map[string]interface{}{}
+	for _, raw := range data {
+		config := raw.(map[string]interface{})
+		byName[config["name"].(string)] = config
+	}
+
+	// The user-authored configuration has no server attachments.
+	assert.Empty(t, byName["my-config"]["attachedServers"])
+
+	// The deployment copy records its template origin and server attachment.
+	deployed := byName["guardrail-placeholder"]
+	assert.NotEmpty(t, deployed["attachedServers"])
+	servers := deployed["attachedServers"].([]interface{})
+	assert.Contains(t, servers, "my-guardrails")
+}
+
+func TestGetGuardrailConfigurationsHandlerForbidden(t *testing.T) {
+	client := &guardrailsFakeClient{allowList: false}
+
+	recorder, _ := performGuardrailsRequest(t, client, http.MethodGet, "/api/v1/guardrails/configurations?namespace=test-ns", nil)
+	assert.Equal(t, http.StatusForbidden, recorder.Code)
+}
+
+func TestDeleteConfigurationInUse(t *testing.T) {
+	// A configuration referenced by a server's nemoConfigs cannot be deleted.
+	// The ConfigMap must be in the same namespace as the server CR.
+	attachedCM := corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{
+			Namespace: "test-ns",
+			Name:      "guardrail-placeholder",
+			Labels:    map[string]string{"nemo-guardrails-config": "true"},
+		},
+		Data: map[string]string{"config.yaml": "passthrough: true\n"},
+	}
+	client := &guardrailsFakeClient{
+		configMaps:     []corev1.ConfigMap{attachedCM},
+		nemoGuardrails: []unstructured.Unstructured{guardrailsTestDeploymentCR()},
+		allowList:      true,
+		allowDelete:    true,
+	}
+	recorder, _ := performGuardrailsRequest(t, client, http.MethodDelete, "/api/v1/guardrails/configurations/guardrail-placeholder?namespace=test-ns", nil)
+	assert.Equal(t, http.StatusConflict, recorder.Code)
+
+	var body map[string]interface{}
+	require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &body))
+	errObj, ok := body["error"].(map[string]interface{})
+	require.True(t, ok, "expected error envelope")
+	assert.Contains(t, errObj["message"], "attached to server")
 }

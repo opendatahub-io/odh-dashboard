@@ -54,6 +54,32 @@ export type GuardrailTemplate = {
   source: 'platform' | 'user';
 };
 
+export type GuardrailConfiguration = {
+  name: string;
+  namespace: string;
+  keys?: string[];
+  createdAt: string;
+  summary: GuardrailConfigSummary;
+  description?: string;
+  actions?: string[];
+  locations?: string[];
+  tags?: string[];
+  templateName?: string;
+  templateNamespace?: string;
+  attachedServers?: string[];
+};
+
+export type GuardrailConfigurationDetail = GuardrailConfiguration & {
+  files: GuardrailConfigFile[];
+};
+
+export type GuardrailConfigurationUpsertRequest = {
+  name: string;
+  namespace: string;
+  description?: string;
+  configYAML: string;
+};
+
 export type GuardrailConfigFile = {
   key: string;
   content: string;

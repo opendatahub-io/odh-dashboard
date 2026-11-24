@@ -19,6 +19,8 @@ import (
 )
 
 type GuardrailTemplatesEnvelope Envelope[[]models.GuardrailTemplate, None]
+type GuardrailConfigurationsEnvelope Envelope[[]models.GuardrailConfiguration, None]
+type GuardrailConfigurationEnvelope Envelope[models.GuardrailConfigurationDetail, None]
 type GuardrailTemplateEnvelope Envelope[models.GuardrailTemplateDetail, None]
 type GuardrailServersEnvelope Envelope[[]models.GuardrailServer, None]
 type GuardrailServerEnvelope Envelope[models.GuardrailServerDetail, None]
@@ -29,7 +31,7 @@ type UpsertedGuardrailTemplateEnvelope Envelope[models.GuardrailTemplate, None]
 // CreateGuardrailTemplateHandler creates a user guardrail template (a single
 // config.yaml) as a ConfigMap in the user's namespace. Access is gated by a
 // SelfSubjectAccessReview for ConfigMap creation in the namespace.
-func (app *App) CreateGuardrailTemplateHandler(w http.ResponseWriter, r *http.Request, _ httprouter.Params) {
+func (app *App) CreateGuardrailConfigurationHandler(w http.ResponseWriter, r *http.Request, _ httprouter.Params) {
 	ctx := r.Context()
 
 	identity, ok := ctx.Value(constants.RequestIdentityKey).(*kubernetes.RequestIdentity)
@@ -43,7 +45,7 @@ func (app *App) CreateGuardrailTemplateHandler(w http.ResponseWriter, r *http.Re
 		app.badRequestResponse(w, r, fmt.Errorf("failed to read request body: %w", err))
 		return
 	}
-	var request models.GuardrailTemplateUpsertRequest
+	var request models.GuardrailConfigurationUpsertRequest
 	if err := json.Unmarshal(body, &request); err != nil {
 		app.badRequestResponse(w, r, fmt.Errorf("invalid request body: %w", err))
 		return
@@ -73,7 +75,7 @@ func (app *App) CreateGuardrailTemplateHandler(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	template, err := app.repositories.Guardrails.CreateTemplate(client, ctx, request)
+	template, err := app.repositories.Guardrails.CreateConfiguration(client, ctx, request)
 	if err != nil {
 		switch {
 		case apierrors.IsAlreadyExists(err):
@@ -94,7 +96,7 @@ func (app *App) CreateGuardrailTemplateHandler(w http.ResponseWriter, r *http.Re
 // config.yaml and description. Access is gated by a SelfSubjectAccessReview
 // for ConfigMap updates in the namespace; the platform template namespace is
 // always rejected.
-func (app *App) UpdateGuardrailTemplateHandler(w http.ResponseWriter, r *http.Request, ps httprouter.Params) {
+func (app *App) UpdateGuardrailConfigurationHandler(w http.ResponseWriter, r *http.Request, ps httprouter.Params) {
 	ctx := r.Context()
 	name := ps.ByName("name")
 	namespace := r.URL.Query().Get(string(constants.NamespaceHeaderParameterKey))
@@ -119,7 +121,7 @@ func (app *App) UpdateGuardrailTemplateHandler(w http.ResponseWriter, r *http.Re
 		app.badRequestResponse(w, r, fmt.Errorf("failed to read request body: %w", err))
 		return
 	}
-	var request models.GuardrailTemplateUpsertRequest
+	var request models.GuardrailConfigurationUpsertRequest
 	if err := json.Unmarshal(body, &request); err != nil {
 		app.badRequestResponse(w, r, fmt.Errorf("invalid request body: %w", err))
 		return
@@ -145,7 +147,7 @@ func (app *App) UpdateGuardrailTemplateHandler(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	template, err := app.repositories.Guardrails.UpdateTemplate(client, ctx, namespace, name, request)
+	template, err := app.repositories.Guardrails.UpdateConfiguration(client, ctx, namespace, name, request)
 	if err != nil {
 		var notManaged *repositories.NotDashboardManagedError
 		switch {
@@ -220,6 +222,9 @@ func (app *App) GetServingModelsHandler(w http.ResponseWriter, r *http.Request, 
 // the platform catalog (read with the BFF's own credentials) plus, when a
 // namespace query parameter is given and the user may list ConfigMaps there,
 // the user-created templates in that namespace.
+// GetGuardrailTemplatesHandler lists the platform catalog: guardrail
+// templates shipped in the shared namespace. Read-only; the BFF's
+// credentials are used.
 func (app *App) GetGuardrailTemplatesHandler(w http.ResponseWriter, r *http.Request, _ httprouter.Params) {
 	ctx := r.Context()
 
@@ -229,38 +234,107 @@ func (app *App) GetGuardrailTemplatesHandler(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	userNamespace := r.URL.Query().Get(string(constants.NamespaceHeaderParameterKey))
-	var client kubernetes.KubernetesClientInterface
-	if userNamespace != "" {
-		identity, ok := ctx.Value(constants.RequestIdentityKey).(*kubernetes.RequestIdentity)
-		if !ok || identity == nil {
-			app.badRequestResponse(w, r, fmt.Errorf("missing RequestIdentity in context"))
-			return
-		}
-		client, err = app.kubernetesClientFactory.GetClient(ctx)
-		if err != nil {
-			app.serverErrorResponse(w, r, fmt.Errorf("failed to get Kubernetes client: %w", err))
-			return
-		}
-		allowed, err := client.CanListConfigMaps(ctx, identity, userNamespace)
-		if err != nil {
-			app.serverErrorResponse(w, r, err)
-			return
-		}
-		if !allowed {
-			// The platform catalog remains available; user templates are not.
-			userNamespace = ""
-		}
-	}
-
 	templates, err := app.repositories.Guardrails.GetTemplates(
-		internalClient, client, ctx, app.config.GuardrailsTemplateNamespace, userNamespace)
+		internalClient, ctx, app.config.GuardrailsTemplateNamespace)
 	if err != nil {
 		app.serverErrorResponse(w, r, err)
 		return
 	}
 
 	envelope := GuardrailTemplatesEnvelope{Data: templates}
+	if err := app.WriteJSON(w, http.StatusOK, envelope, nil); err != nil {
+		app.serverErrorResponse(w, r, err)
+	}
+}
+
+// GetGuardrailConfigurationsHandler lists every guardrail configuration in
+// the user's namespace, with server attachment information.
+func (app *App) GetGuardrailConfigurationsHandler(w http.ResponseWriter, r *http.Request, _ httprouter.Params) {
+	ctx := r.Context()
+	namespace := r.URL.Query().Get(string(constants.NamespaceHeaderParameterKey))
+	if namespace == "" {
+		app.badRequestResponse(w, r, fmt.Errorf("missing required query parameter: namespace"))
+		return
+	}
+
+	identity, ok := ctx.Value(constants.RequestIdentityKey).(*kubernetes.RequestIdentity)
+	if !ok || identity == nil {
+		app.badRequestResponse(w, r, fmt.Errorf("missing RequestIdentity in context"))
+		return
+	}
+
+	client, err := app.kubernetesClientFactory.GetClient(ctx)
+	if err != nil {
+		app.serverErrorResponse(w, r, fmt.Errorf("failed to get Kubernetes client: %w", err))
+		return
+	}
+
+	allowed, err := client.CanListConfigMaps(ctx, identity, namespace)
+	if err != nil {
+		app.serverErrorResponse(w, r, err)
+		return
+	}
+	if !allowed {
+		app.forbiddenResponse(w, r, fmt.Sprintf("user is not allowed to list ConfigMaps in namespace %s", namespace))
+		return
+	}
+
+	configurations, err := app.repositories.Guardrails.GetConfigurations(client, ctx, namespace)
+	if err != nil {
+		app.serverErrorResponse(w, r, err)
+		return
+	}
+
+	envelope := GuardrailConfigurationsEnvelope{Data: configurations}
+	if err := app.WriteJSON(w, http.StatusOK, envelope, nil); err != nil {
+		app.serverErrorResponse(w, r, err)
+	}
+}
+
+// GetGuardrailConfigurationHandler returns a single configuration with its
+// full file contents.
+func (app *App) GetGuardrailConfigurationHandler(w http.ResponseWriter, r *http.Request, ps httprouter.Params) {
+	ctx := r.Context()
+	name := ps.ByName("name")
+	namespace := r.URL.Query().Get(string(constants.NamespaceHeaderParameterKey))
+	if namespace == "" {
+		app.badRequestResponse(w, r, fmt.Errorf("missing required query parameter: namespace"))
+		return
+	}
+
+	identity, ok := ctx.Value(constants.RequestIdentityKey).(*kubernetes.RequestIdentity)
+	if !ok || identity == nil {
+		app.badRequestResponse(w, r, fmt.Errorf("missing RequestIdentity in context"))
+		return
+	}
+
+	client, err := app.kubernetesClientFactory.GetClient(ctx)
+	if err != nil {
+		app.serverErrorResponse(w, r, fmt.Errorf("failed to get Kubernetes client: %w", err))
+		return
+	}
+
+	allowed, err := client.CanListConfigMaps(ctx, identity, namespace)
+	if err != nil {
+		app.serverErrorResponse(w, r, err)
+		return
+	}
+	if !allowed {
+		app.forbiddenResponse(w, r, fmt.Sprintf("user is not allowed to list ConfigMaps in namespace %s", namespace))
+		return
+	}
+
+	detail, err := app.repositories.Guardrails.GetConfiguration(client, ctx, namespace, name)
+	if err != nil {
+		if apierrors.IsNotFound(err) {
+			app.notFoundResponse(w, r)
+			return
+		}
+		app.serverErrorResponse(w, r, err)
+		return
+	}
+
+	envelope := GuardrailConfigurationEnvelope{Data: *detail}
 	if err := app.WriteJSON(w, http.StatusOK, envelope, nil); err != nil {
 		app.serverErrorResponse(w, r, err)
 	}
@@ -613,7 +687,7 @@ func (app *App) DeleteGuardrailServerHandler(w http.ResponseWriter, r *http.Requ
 // Access is gated by a SelfSubjectAccessReview for deleting ConfigMaps in the
 // namespace; operator-managed templates and deployment configuration copies
 // are rejected.
-func (app *App) DeleteGuardrailTemplateHandler(w http.ResponseWriter, r *http.Request, ps httprouter.Params) {
+func (app *App) DeleteGuardrailConfigurationHandler(w http.ResponseWriter, r *http.Request, ps httprouter.Params) {
 	ctx := r.Context()
 	name := ps.ByName("name")
 	namespace := r.URL.Query().Get(string(constants.NamespaceHeaderParameterKey))
@@ -644,14 +718,14 @@ func (app *App) DeleteGuardrailTemplateHandler(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	if err := app.repositories.Guardrails.DeleteTemplate(client, ctx, namespace, name); err != nil {
+	if err := app.repositories.Guardrails.DeleteConfiguration(client, ctx, namespace, name); err != nil {
 		var notManaged *repositories.NotDashboardManagedError
-		var deploymentConfig *repositories.IsDeploymentConfigError
+		var inUse *repositories.ConfigurationInUseError
 		switch {
 		case apierrors.IsNotFound(err):
 			app.notFoundResponse(w, r)
-		case errors.As(err, &notManaged), errors.As(err, &deploymentConfig):
-			app.badRequestResponse(w, r, err)
+		case errors.As(err, &notManaged), errors.As(err, &inUse):
+			app.conflictResponse(w, r, err)
 		default:
 			app.serverErrorResponse(w, r, err)
 		}

@@ -48,47 +48,24 @@ func NewGuardrailsRepository(local *GuardrailsLocalConfig) *GuardrailsRepository
 // GetTemplates lists the guardrail configuration templates: the platform
 // templates plus, when a user namespace is given, the user-created template
 // ConfigMaps in that namespace. Each template is tagged with its source.
+// GetTemplates lists the platform catalog: guardrail configuration
+// templates shipped by the trustyai-service-operator in the shared
+// namespace. The catalog is read-only; user-authored configurations are
+// managed through the configurations API.
 func (r *GuardrailsRepository) GetTemplates(
 	internalClient k8s.KubernetesClientInterface,
-	client k8s.KubernetesClientInterface,
 	ctx context.Context,
 	templateNamespace string,
-	userNamespace string,
 ) ([]models.GuardrailTemplate, error) {
 	platformConfigMaps, err := internalClient.ListConfigMapsByLabel(ctx, templateNamespace, constants.GuardrailsTemplateLabel)
 	if err != nil {
 		return nil, fmt.Errorf("error fetching platform guardrail templates: %w", err)
 	}
 
-	var userConfigMaps []corev1.ConfigMap
-	if userNamespace != "" {
-		userConfigMaps, err = client.ListConfigMapsByLabel(ctx, userNamespace, constants.GuardrailsTemplateLabel)
-		if err != nil {
-			if apierrors.IsForbidden(err) || apierrors.IsNotFound(err) {
-				// The user cannot list ConfigMaps in this namespace; the
-				// platform catalog remains available.
-				userConfigMaps = nil
-			} else {
-				return nil, fmt.Errorf("error fetching guardrail templates in namespace %s: %w", userNamespace, err)
-			}
-		}
-	}
-
-	templates := make([]models.GuardrailTemplate, 0, len(platformConfigMaps)+len(userConfigMaps))
+	templates := make([]models.GuardrailTemplate, 0, len(platformConfigMaps))
 	for i := range platformConfigMaps {
 		template := newTemplateModel(&platformConfigMaps[i])
 		template.Source = "platform"
-		templates = append(templates, template)
-	}
-	for i := range userConfigMaps {
-		// Per-deployment template copies carry the guardrails config label
-		// (the running guardrail needs it) but are runtime configuration,
-		// not catalog templates — exclude them.
-		if isDeploymentConfig(&userConfigMaps[i]) {
-			continue
-		}
-		template := newTemplateModel(&userConfigMaps[i])
-		template.Source = "user"
 		templates = append(templates, template)
 	}
 
@@ -96,6 +73,125 @@ func (r *GuardrailsRepository) GetTemplates(
 		return templates[i].Name < templates[j].Name
 	})
 	return templates, nil
+}
+
+// GetConfigurations lists every guardrail configuration in the user's
+// namespace: any ConfigMap with the guardrails label, whether authored as
+// YAML, copied from a catalog template, or left behind by a detached
+// server. Each configuration records which servers reference it.
+func (r *GuardrailsRepository) GetConfigurations(
+	client k8s.KubernetesClientInterface,
+	ctx context.Context,
+	namespace string,
+) ([]models.GuardrailConfiguration, error) {
+	configMaps, err := client.ListConfigMapsByLabel(ctx, namespace, constants.GuardrailsTemplateLabel)
+	if err != nil {
+		if apierrors.IsForbidden(err) || apierrors.IsNotFound(err) {
+			return []models.GuardrailConfiguration{}, nil
+		}
+		return nil, fmt.Errorf("error fetching guardrail configurations in namespace %s: %w", namespace, err)
+	}
+
+	// Map each ConfigMap name to the servers whose nemoConfigs reference it.
+	serverRefs := r.configMapServerReferences(client, ctx, namespace)
+
+	configurations := make([]models.GuardrailConfiguration, 0, len(configMaps))
+	for i := range configMaps {
+		configMap := &configMaps[i]
+		config := newConfigurationModel(configMap)
+		config.AttachedServers = serverRefs[configMap.Name]
+		configurations = append(configurations, config)
+	}
+
+	sort.Slice(configurations, func(i, j int) bool {
+		return configurations[i].Name < configurations[j].Name
+	})
+	return configurations, nil
+}
+
+// GetConfiguration returns a single configuration with its file contents.
+func (r *GuardrailsRepository) GetConfiguration(
+	client k8s.KubernetesClientInterface,
+	ctx context.Context,
+	namespace, name string,
+) (*models.GuardrailConfigurationDetail, error) {
+	configMap, err := client.GetConfigMap(ctx, namespace, name)
+	if err != nil {
+		if apierrors.IsNotFound(err) {
+			return nil, err
+		}
+		return nil, fmt.Errorf("error fetching guardrail configuration %s: %w", name, err)
+	}
+
+	serverRefs := r.configMapServerReferences(client, ctx, namespace)
+	config := newConfigurationModel(configMap)
+	config.AttachedServers = serverRefs[configMap.Name]
+
+	detail := &models.GuardrailConfigurationDetail{
+		GuardrailConfiguration: config,
+		Files:                  make([]models.GuardrailConfigFile, 0, len(configMap.Data)),
+	}
+	for _, key := range sortedKeys(configMap.Data) {
+		detail.Files = append(detail.Files, models.GuardrailConfigFile{
+			Key:     key,
+			Content: configMap.Data[key],
+		})
+	}
+	return detail, nil
+}
+
+// configMapServerReferences builds a map from ConfigMap name to the names
+// of guardrails servers whose nemoConfigs entries reference it.
+func (r *GuardrailsRepository) configMapServerReferences(
+	client k8s.KubernetesClientInterface,
+	ctx context.Context,
+	namespace string,
+) map[string][]string {
+	refs := map[string][]string{}
+	servers, err := client.ListNemoGuardrails(ctx, namespace)
+	if err != nil {
+		return refs
+	}
+	for i := range servers {
+		serverName := servers[i].GetName()
+		for _, entry := range nestedNemoConfigs(&servers[i]) {
+			for _, configMapName := range entry.ConfigMaps {
+				refs[configMapName] = append(refs[configMapName], serverName)
+			}
+		}
+	}
+	return refs
+}
+
+// newConfigurationModel builds a configuration model from a ConfigMap.
+func newConfigurationModel(configMap *corev1.ConfigMap) models.GuardrailConfiguration {
+	config := models.GuardrailConfiguration{
+		Name:        configMap.Name,
+		Namespace:   configMap.Namespace,
+		Keys:        sortedKeys(configMap.Data),
+		CreatedAt:   configMap.CreationTimestamp.UTC().Format(time.RFC3339),
+		Summary:     models.GuardrailConfigSummary{},
+		Description: strings.TrimSpace(configMap.Annotations[descriptionAnnotation]),
+		Actions:     parseAnnotationList(configMap.Annotations[actionsAnnotation]),
+		Locations:   parseAnnotationList(configMap.Annotations[locationsAnnotation]),
+		Tags:        parseAnnotationList(configMap.Annotations[tagsAnnotation]),
+	}
+	config.TemplateNamespace, config.TemplateName = parseTemplateSource(
+		configMap.Annotations[constants.TemplateSourceAnnotation],
+	)
+	if configYAML, ok := configMap.Data[constants.GuardrailsConfigYAMLKey]; ok {
+		config.Summary = parseConfigSummary(configYAML)
+		// Derive actions and locations from rail flows when the
+		// annotations are absent.
+		actions, locations := deriveGuardrailActionsAndLocations(config.Summary)
+		if len(config.Actions) == 0 {
+			config.Actions = actions
+		}
+		if len(config.Locations) == 0 {
+			config.Locations = locations
+		}
+	}
+	return config
 }
 
 // GetTemplate returns a single guardrail configuration template with its full
@@ -140,24 +236,37 @@ func (e *IsDeploymentConfigError) Error() string {
 // templates and hand-written ConfigMaps are rejected, and so are the
 // per-deployment configuration copies (deleting one would break its
 // deployment).
-func (r *GuardrailsRepository) DeleteTemplate(
+// ConfigurationInUseError reports a delete attempt against a configuration
+// referenced by a guardrails server. Detach it from the server first.
+type ConfigurationInUseError struct {
+	Name    string
+	Servers []string
+}
+
+func (e *ConfigurationInUseError) Error() string {
+	return fmt.Sprintf(
+		"guardrail configuration %s is attached to server(s) %s; remove it from the server(s) before deleting",
+		e.Name, strings.Join(e.Servers, ", "))
+}
+
+func (r *GuardrailsRepository) DeleteConfiguration(
 	client k8s.KubernetesClientInterface,
 	ctx context.Context,
 	namespace, name string,
 ) error {
-	configMap, err := client.GetConfigMap(ctx, namespace, name)
+	_, err := client.GetConfigMap(ctx, namespace, name)
 	if err != nil {
 		if apierrors.IsNotFound(err) {
 			return err
 		}
-		return fmt.Errorf("error fetching guardrail template %s: %w", name, err)
+		return fmt.Errorf("error fetching guardrail configuration %s: %w", name, err)
 	}
 
-	if isDeploymentConfig(configMap) {
-		return &IsDeploymentConfigError{Name: name}
-	}
-	if configMap.Labels[constants.DashboardManagedLabel] != "true" {
-		return &NotDashboardManagedError{Name: name}
+	// A configuration referenced by a server's nemoConfigs cannot be
+	// deleted; detach it first so the server does not break.
+	serverRefs := r.configMapServerReferences(client, ctx, namespace)
+	if servers, attached := serverRefs[name]; attached {
+		return &ConfigurationInUseError{Name: name, Servers: servers}
 	}
 
 	if err := client.DeleteConfigMap(ctx, namespace, name); err != nil {
@@ -178,7 +287,7 @@ func (r *GuardrailsRepository) DeleteServer(
 	ctx context.Context,
 	namespace, name string,
 ) error {
-	item, err := client.GetNemoGuardrails(ctx, namespace, name)
+	_, err := client.GetNemoGuardrails(ctx, namespace, name)
 	if err != nil {
 		if apierrors.IsNotFound(err) {
 			return err
@@ -193,23 +302,8 @@ func (r *GuardrailsRepository) DeleteServer(
 		return err
 	}
 
-	// Best-effort cleanup of the dashboard-created ConfigMap copies. Missing
-	// or forbidden ConfigMaps are skipped: a user without configmap delete
-	// permission still gets the deployment removed, and user-managed
-	// ConfigMaps are never touched.
-	for _, configMapName := range referencedConfigMapNames(item) {
-		configMap, err := client.GetConfigMap(ctx, namespace, configMapName)
-		if err != nil {
-			continue
-		}
-		if configMap.Labels[constants.DashboardManagedLabel] != "true" {
-			continue
-		}
-		if err := client.DeleteConfigMap(ctx, namespace, configMapName); err != nil && !apierrors.IsNotFound(err) {
-			return fmt.Errorf("error deleting configmap %s: %w", configMapName, err)
-		}
-	}
-
+	// The server CR is deleted; its configuration ConfigMaps remain as
+	// detached configurations the user manages from the configurations tab.
 	return nil
 }
 
@@ -447,10 +541,10 @@ func templateAnnotations(description string) map[string]string {
 // CreateTemplate creates a user guardrail template (a single config.yaml) as
 // a ConfigMap in the user's namespace, labeled so it merges into the template
 // catalog and is recognizable as dashboard-managed.
-func (r *GuardrailsRepository) CreateTemplate(
+func (r *GuardrailsRepository) CreateConfiguration(
 	client k8s.KubernetesClientInterface,
 	ctx context.Context,
-	request models.GuardrailTemplateUpsertRequest,
+	request models.GuardrailConfigurationUpsertRequest,
 ) (*models.GuardrailTemplate, error) {
 	if err := ValidateTemplateName(request.Name); err != nil {
 		return nil, err
@@ -488,11 +582,11 @@ func (r *GuardrailsRepository) CreateTemplate(
 // UpdateTemplate updates a dashboard-created user template's config.yaml and
 // description. Templates not created by the dashboard are rejected so
 // operator-managed and hand-written ConfigMaps are never modified.
-func (r *GuardrailsRepository) UpdateTemplate(
+func (r *GuardrailsRepository) UpdateConfiguration(
 	client k8s.KubernetesClientInterface,
 	ctx context.Context,
 	namespace, name string,
-	request models.GuardrailTemplateUpsertRequest,
+	request models.GuardrailConfigurationUpsertRequest,
 ) (*models.GuardrailTemplate, error) {
 	if err := ValidateTemplateName(name); err != nil {
 		return nil, err
@@ -731,25 +825,14 @@ func (r *GuardrailsRepository) RemoveConfigFromServer(
 	}
 
 	entries := nestedNemoConfigs(item)
-	entry, found := findNemoConfig(entries, configID)
+	_, found := findNemoConfig(entries, configID)
 	if !found {
 		return false, &ConfigNotFoundError{Server: serverName, ConfigID: configID}
 	}
 
-	// Best-effort cleanup of the dashboard-created ConfigMaps for the
-	// configuration: user-managed ConfigMaps are never touched.
-	for _, configMapName := range entry.ConfigMaps {
-		configMap, err := client.GetConfigMap(ctx, namespace, configMapName)
-		if err != nil {
-			continue
-		}
-		if configMap.Labels[constants.DashboardManagedLabel] != "true" {
-			continue
-		}
-		if err := client.DeleteConfigMap(ctx, namespace, configMapName); err != nil && !apierrors.IsNotFound(err) {
-			return false, fmt.Errorf("error deleting configmap %s: %w", configMapName, err)
-		}
-	}
+	// Detach only: the ConfigMaps remain as unattached configurations the
+	// user can manage (edit, re-attach, or delete) from the configurations
+	// tab. Deleting a configuration that is still attached is blocked.
 
 	if len(entries) == 1 {
 		// The last configuration: remove the server as well.

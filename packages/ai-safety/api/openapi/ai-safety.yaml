@@ -134,6 +134,180 @@ paths:
         Creates a user guardrail template (a single config.yaml) as a ConfigMap
         in the user's namespace. Requires permission to create configmaps in
         the namespace. The template appears in the catalog with source user.
+  /api/v1/guardrails/configurations:
+    summary: Path used to list and create guardrail configurations in a namespace.
+    get:
+      tags:
+        - Guardrails
+      parameters:
+        - $ref: '#/components/parameters/namespace'
+      responses:
+        '200':
+          description: 'Ok'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/GuardrailConfiguration'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+      operationId: listGuardrailConfigurations
+      summary: List Guardrail Configurations
+      description: >-
+        Lists every guardrail configuration in the namespace: any ConfigMap
+        with the guardrails label, whether authored as YAML, copied from a
+        catalog template, or left behind by a detached server. Each
+        configuration records which servers reference it.
+    post:
+      tags:
+        - Guardrails
+      parameters:
+        - $ref: '#/components/parameters/namespace'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GuardrailConfigurationUpsertRequest'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/GuardrailConfiguration'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+      operationId: createGuardrailConfiguration
+      summary: Create a Guardrail Configuration
+      description: >-
+        Creates a guardrail configuration (a single config.yaml) as a
+        ConfigMap in the namespace.
+  /api/v1/guardrails/configurations/{name}:
+    summary: Path used to manage a single guardrail configuration.
+    get:
+      tags:
+        - Guardrails
+      parameters:
+        - name: name
+          description: Name of the guardrail configuration ConfigMap.
+          schema:
+            type: string
+          in: path
+          required: true
+        - $ref: '#/components/parameters/namespace'
+      responses:
+        '200':
+          description: 'Ok'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/GuardrailConfigurationDetail'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+      operationId: getGuardrailConfiguration
+      summary: Get Guardrail Configuration
+      description: Returns a single guardrail configuration with its full file contents.
+    put:
+      tags:
+        - Guardrails
+      parameters:
+        - name: name
+          description: Name of the guardrail configuration ConfigMap.
+          schema:
+            type: string
+          in: path
+          required: true
+        - $ref: '#/components/parameters/namespace'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GuardrailConfigurationUpsertRequest'
+      responses:
+        '200':
+          description: 'Ok'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/GuardrailConfiguration'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+      operationId: updateGuardrailConfiguration
+      summary: Update a Guardrail Configuration
+      description: >-
+        Updates a guardrail configuration's config.yaml and description.
+        Configurations attached to a server can be updated; the server
+        picks up the change on its next reload.
+    delete:
+      tags:
+        - Guardrails
+      parameters:
+        - name: name
+          description: Name of the guardrail configuration ConfigMap.
+          schema:
+            type: string
+          in: path
+          required: true
+        - $ref: '#/components/parameters/namespace'
+      responses:
+        '204':
+          description: No Content
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/ConflictResponse'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+      operationId: deleteGuardrailConfiguration
+      summary: Delete a Guardrail Configuration
+      description: >-
+        Deletes a guardrail configuration. Configurations attached to a
+        server cannot be deleted; remove them from the server first.
   /api/v1/guardrails/templates/{name}:
     summary: Path used to get a single guardrail configuration template.
     get:
@@ -796,6 +970,90 @@ components:
           type: array
           items:
             type: string
+    GuardrailConfiguration:
+      description: A guardrail configuration in a user namespace — any ConfigMap with the guardrails label.
+      type: object
+      required:
+        - name
+        - namespace
+        - createdAt
+      properties:
+        name:
+          description: Name of the configuration ConfigMap.
+          type: string
+        namespace:
+          description: Namespace of the configuration ConfigMap.
+          type: string
+        keys:
+          description: The configuration's file keys.
+          type: array
+          items:
+            type: string
+        createdAt:
+          description: Creation timestamp (RFC 3339).
+          type: string
+        summary:
+          $ref: '#/components/schemas/GuardrailConfigSummary'
+        description:
+          description: The configuration's description annotation.
+          type: string
+        actions:
+          description: Guard actions (block, mask), from annotations or derived from rail flows.
+          type: array
+          items:
+            type: string
+        locations:
+          description: Enforcement locations (input, output), from annotations or derived.
+          type: array
+          items:
+            type: string
+        tags:
+          description: Tags from the configuration's annotations.
+          type: array
+          items:
+            type: string
+        templateName:
+          description: Name of the catalog template the configuration was copied from, when recorded.
+          type: string
+        templateNamespace:
+          description: Namespace of the catalog template the configuration was copied from, when recorded.
+          type: string
+        attachedServers:
+          description: Names of guardrails servers whose nemoConfigs reference this configuration.
+          type: array
+          items:
+            type: string
+    GuardrailConfigurationDetail:
+      description: A guardrail configuration with its full file contents.
+      allOf:
+        - $ref: '#/components/schemas/GuardrailConfiguration'
+        - type: object
+          properties:
+            files:
+              description: The configuration's files with full contents.
+              type: array
+              items:
+                $ref: '#/components/schemas/GuardrailConfigFile'
+    GuardrailConfigurationUpsertRequest:
+      description: Request to create or update a guardrail configuration.
+      type: object
+      required:
+        - name
+        - namespace
+        - configYAML
+      properties:
+        name:
+          description: Name of the configuration ConfigMap.
+          type: string
+        namespace:
+          description: Namespace for the configuration.
+          type: string
+        description:
+          description: Optional description.
+          type: string
+        configYAML:
+          description: The config.yaml content.
+          type: string
     GuardrailTemplateDetail:
       description: A guardrail configuration template with full file contents.
       allOf:

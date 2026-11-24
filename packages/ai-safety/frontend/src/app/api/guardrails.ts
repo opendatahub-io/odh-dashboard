@@ -10,6 +10,9 @@ import {
 import { BFF_API_VERSION, URL_PREFIX } from '~/app/utilities/const';
 import {
   GuardrailConfigAddRequest,
+  GuardrailConfiguration,
+  GuardrailConfigurationDetail,
+  GuardrailConfigurationUpsertRequest,
   GuardrailServer,
   GuardrailServerDetail,
   GuardrailTemplate,
@@ -20,31 +23,29 @@ import {
   ServingModel,
 } from '~/app/types';
 
-export const getGuardrailTemplates =
-  (hostPath: string, namespace: string) =>
-  (opts: APIOptions): Promise<GuardrailTemplate[]> =>
+export const getGuardrailTemplates = (
+  hostPath: string,
+): ((opts: APIOptions) => Promise<GuardrailTemplate[]>) => {
+  const fn = (opts: APIOptions): Promise<GuardrailTemplate[]> =>
     handleRestFailures(
-      restGET(
-        hostPath,
-        `${URL_PREFIX}/api/${BFF_API_VERSION}/guardrails/templates`,
-        namespace ? { namespace } : {},
-        opts,
-      ),
+      restGET(hostPath, `${URL_PREFIX}/api/${BFF_API_VERSION}/guardrails/templates`, {}, opts),
     ).then((response) => {
       if (isModArchResponse<GuardrailTemplate[]>(response)) {
         return response.data;
       }
       throw new Error('Invalid response format');
     });
+  return fn;
+};
 
 export const getGuardrailTemplate =
-  (hostPath: string, name: string, namespace: string) =>
+  (hostPath: string, name: string) =>
   (opts: APIOptions): Promise<GuardrailTemplateDetail> =>
     handleRestFailures(
       restGET(
         hostPath,
         `${URL_PREFIX}/api/${BFF_API_VERSION}/guardrails/templates/${name}`,
-        namespace ? { namespace } : {},
+        {},
         opts,
       ),
     ).then((response) => {
@@ -127,6 +128,98 @@ export const removeGuardrailServerConfig = (
       { namespace },
       // 200 carries the updated server, 204 means the last configuration was
       // removed and the server with it; either way the caller refreshes.
+      { parseJSON: false },
+    ),
+  ).then(() => undefined);
+
+export const getGuardrailConfigurations =
+  (hostPath: string, namespace: string) =>
+  (opts: APIOptions): Promise<GuardrailConfiguration[]> =>
+    handleRestFailures(
+      restGET(
+        hostPath,
+        `${URL_PREFIX}/api/${BFF_API_VERSION}/guardrails/configurations`,
+        { namespace },
+        opts,
+      ),
+    ).then((response) => {
+      if (isModArchResponse<GuardrailConfiguration[]>(response)) {
+        return response.data;
+      }
+      throw new Error('Invalid response format');
+    });
+
+export const getGuardrailConfiguration =
+  (hostPath: string, namespace: string, name: string) =>
+  (opts: APIOptions): Promise<GuardrailConfigurationDetail> =>
+    handleRestFailures(
+      restGET(
+        hostPath,
+        `${URL_PREFIX}/api/${BFF_API_VERSION}/guardrails/configurations/${name}`,
+        { namespace },
+        opts,
+      ),
+    ).then((response) => {
+      if (isModArchResponse<GuardrailConfigurationDetail>(response)) {
+        return response.data;
+      }
+      throw new Error('Invalid response format');
+    });
+
+export const createGuardrailConfiguration = (
+  hostPath: string,
+  request: GuardrailConfigurationUpsertRequest,
+): Promise<GuardrailConfiguration> =>
+  handleRestFailures(
+    restCREATE(hostPath, `${URL_PREFIX}/api/${BFF_API_VERSION}/guardrails/configurations`, {
+      name: request.name,
+      namespace: request.namespace,
+      ...(request.description ? { description: request.description } : {}),
+      configYAML: request.configYAML,
+    }),
+  ).then((response) => {
+    if (isModArchResponse<GuardrailConfiguration>(response)) {
+      return response.data;
+    }
+    throw new Error('Invalid response format');
+  });
+
+export const updateGuardrailConfiguration = (
+  hostPath: string,
+  namespace: string,
+  name: string,
+  request: Omit<GuardrailConfigurationUpsertRequest, 'name' | 'namespace'>,
+): Promise<GuardrailConfiguration> =>
+  handleRestFailures(
+    restUPDATE(
+      hostPath,
+      `${URL_PREFIX}/api/${BFF_API_VERSION}/guardrails/configurations/${name}`,
+      {
+        name,
+        namespace,
+        ...(request.description ? { description: request.description } : {}),
+        configYAML: request.configYAML,
+      },
+      { namespace },
+    ),
+  ).then((response) => {
+    if (isModArchResponse<GuardrailConfiguration>(response)) {
+      return response.data;
+    }
+    throw new Error('Invalid response format');
+  });
+
+export const deleteGuardrailConfiguration = (
+  hostPath: string,
+  namespace: string,
+  name: string,
+): Promise<void> =>
+  handleRestFailures(
+    restDELETE(
+      hostPath,
+      `${URL_PREFIX}/api/${BFF_API_VERSION}/guardrails/configurations/${name}`,
+      {},
+      { namespace },
       { parseJSON: false },
     ),
   ).then(() => undefined);

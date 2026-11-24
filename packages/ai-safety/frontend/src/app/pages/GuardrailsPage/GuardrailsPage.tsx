@@ -9,10 +9,20 @@ import {
 } from '@patternfly/react-core';
 import { useNamespaceSelector } from 'mod-arch-core';
 import ApplicationsPage from '~/app/components/ApplicationsPage';
-import { useGuardrailServers, useGuardrailTemplates } from '~/app/hooks/useGuardrails';
-import { GuardrailServer, GuardrailServerConfig, GuardrailTemplate } from '~/app/types';
+import {
+  useGuardrailConfigurations,
+  useGuardrailServers,
+  useGuardrailTemplates,
+} from '~/app/hooks/useGuardrails';
+import {
+  GuardrailConfiguration,
+  GuardrailServer,
+  GuardrailServerConfig,
+  GuardrailTemplate,
+} from '~/app/types';
 import { removeGuardrailServerConfig } from '~/app/api/guardrails';
 import TemplatesTab from './TemplatesTab';
+import ConfigurationsTab from './ConfigurationsTab';
 import ServersTab from './ServersTab';
 import TemplateDrawerPanel from './TemplateDrawerPanel';
 import ServerDrawerPanel from './ServerDrawerPanel';
@@ -23,11 +33,12 @@ import ManageTemplateModal, { ManageTemplateTarget } from './ManageTemplateModal
 import DeleteTemplateModal from './DeleteTemplateModal';
 import NamespaceSelector from './NamespaceSelector';
 
-const TEMPLATES_TAB = 0;
-const SERVERS_TAB = 1;
+const CATALOG_TAB = 0;
+const CONFIGURATIONS_TAB = 1;
+const SERVERS_TAB = 2;
 
 const GuardrailsPage: React.FC = () => {
-  const [activeTabKey, setActiveTabKey] = React.useState<string | number>(TEMPLATES_TAB);
+  const [activeTabKey, setActiveTabKey] = React.useState<string | number>(CATALOG_TAB);
   const [selectedTemplate, setSelectedTemplate] = React.useState<GuardrailTemplate | null>(null);
   const [selectedServer, setSelectedServer] = React.useState<string | null>(null);
   const [deployTemplate, setDeployTemplate] = React.useState<GuardrailTemplate | null>(null);
@@ -42,6 +53,7 @@ const GuardrailsPage: React.FC = () => {
     config: GuardrailServerConfig;
   } | null>(null);
   const [manageTemplate, setManageTemplate] = React.useState<ManageTemplateTarget | null>(null);
+  const [, setSelectedConfiguration] = React.useState<GuardrailConfiguration | null>(null);
   const [deleteTemplate, setDeleteTemplate] = React.useState<GuardrailTemplate | null>(null);
 
   // The selected namespace is persisted (last used) and restored on load,
@@ -57,8 +69,9 @@ const GuardrailsPage: React.FC = () => {
   const namespace = preferredNamespace?.name ?? '';
 
   const [servers, serversLoaded, serversError, refreshServers] = useGuardrailServers(namespace);
-  const [templates, templatesLoaded, templatesError, refreshTemplates] =
-    useGuardrailTemplates(namespace);
+  const [configurations, configurationsLoaded, configurationsError, refreshConfigurations] =
+    useGuardrailConfigurations(namespace);
+  const [templates, templatesLoaded, templatesError, refreshTemplates] = useGuardrailTemplates();
 
   const onTabSelect = React.useCallback((_event: React.MouseEvent, tabKey: string | number) => {
     setActiveTabKey(tabKey);
@@ -126,13 +139,14 @@ const GuardrailsPage: React.FC = () => {
     (template: GuardrailTemplate) => {
       setManageTemplate(null);
       refreshTemplates();
+      refreshConfigurations();
       // Show the saved template in the drawer with fresh contents.
       setSelectedTemplate(template);
     },
-    [refreshTemplates],
+    [refreshTemplates, refreshConfigurations],
   );
 
-  const isTemplatesTab = activeTabKey === TEMPLATES_TAB;
+  const isTemplatesTab = activeTabKey === CATALOG_TAB;
   const isDrawerExpanded = isTemplatesTab ? !!selectedTemplate : !!selectedServer;
 
   const panelContent = isTemplatesTab ? (
@@ -177,7 +191,7 @@ const GuardrailsPage: React.FC = () => {
             >
               <Tabs activeKey={activeTabKey} onSelect={onTabSelect} data-testid="guardrails-tabs">
                 <Tab
-                  eventKey={TEMPLATES_TAB}
+                  eventKey={CATALOG_TAB}
                   title={<TabTitleText>Templates</TabTitleText>}
                   data-testid="guardrails-templates-tab"
                 >
@@ -188,6 +202,19 @@ const GuardrailsPage: React.FC = () => {
                     onUpload={() => setManageTemplate({ mode: 'create' })}
                     onSelect={setSelectedTemplate}
                     onDeploy={setDeployTemplate}
+                  />
+                </Tab>
+                <Tab
+                  eventKey={CONFIGURATIONS_TAB}
+                  title={<TabTitleText>Configurations</TabTitleText>}
+                  data-testid="guardrails-configurations-tab"
+                >
+                  <ConfigurationsTab
+                    configurations={configurations}
+                    configurationsLoaded={configurationsLoaded}
+                    configurationsError={configurationsError}
+                    onUpload={() => setManageTemplate({ mode: 'create' })}
+                    onSelect={setSelectedConfiguration}
                   />
                 </Tab>
                 <Tab

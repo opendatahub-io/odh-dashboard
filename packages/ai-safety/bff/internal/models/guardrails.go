@@ -31,6 +31,36 @@ type GuardrailTemplate struct {
 	Source      string                 `json:"source"`
 }
 
+// GuardrailConfiguration is a guardrail configuration in the user's
+// namespace: any ConfigMap with the guardrails label, whether created from
+// a template, authored as YAML, or left behind by a detached server. A
+// configuration is the user-facing asset; servers reference them through
+// their nemoConfigs entries.
+type GuardrailConfiguration struct {
+	Name        string                 `json:"name"`
+	Namespace   string                 `json:"namespace"`
+	Keys        []string               `json:"keys"`
+	CreatedAt   string                 `json:"createdAt"`
+	Summary     GuardrailConfigSummary `json:"summary"`
+	Description string                 `json:"description,omitempty"`
+	Actions     []string               `json:"actions,omitempty"`
+	Locations   []string               `json:"locations,omitempty"`
+	Tags        []string               `json:"tags,omitempty"`
+	// TemplateName and TemplateNamespace record the catalog template the
+	// configuration was copied from, when the dashboard created it.
+	TemplateName      string `json:"templateName,omitempty"`
+	TemplateNamespace string `json:"templateNamespace,omitempty"`
+	// AttachedServers lists the names of guardrails servers whose
+	// nemoConfigs reference this configuration's ConfigMaps.
+	AttachedServers []string `json:"attachedServers,omitempty"`
+}
+
+// GuardrailConfigurationDetail is a configuration with full file contents.
+type GuardrailConfigurationDetail struct {
+	GuardrailConfiguration
+	Files []GuardrailConfigFile `json:"files"`
+}
+
 // GuardrailConfigFile is a single configuration file within a guardrail ConfigMap.
 type GuardrailConfigFile struct {
 	Key     string `json:"key"`
@@ -161,6 +191,15 @@ type GuardrailConfigAddRequest struct {
 	TemplateName      string                `json:"templateName"`
 	TemplateNamespace string                `json:"templateNamespace,omitempty"`
 	Model             *GuardrailModelWiring `json:"model,omitempty"`
+}
+
+// GuardrailConfigurationUpsertRequest is the request body for creating or
+// updating a guardrail configuration (a single config.yaml) in a namespace.
+type GuardrailConfigurationUpsertRequest struct {
+	Name        string `json:"name"`
+	Namespace   string `json:"namespace"`
+	Description string `json:"description,omitempty"`
+	ConfigYAML  string `json:"configYAML"`
 }
 
 // GuardrailTemplateUpsertRequest is the request body for creating or updating

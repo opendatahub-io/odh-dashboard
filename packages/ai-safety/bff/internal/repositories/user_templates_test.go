@@ -14,11 +14,11 @@ import (
 
 const validConfigYAML = "passthrough: true\nrails:\n  input:\n    flows:\n      - mask sensitive data on input\n"
 
-func TestCreateTemplate(t *testing.T) {
+func TestCreateConfiguration(t *testing.T) {
 	client := &fakeGuardrailsClient{}
 	repo := NewGuardrailsRepository(nil)
 
-	template, err := repo.CreateTemplate(client, context.Background(), models.GuardrailTemplateUpsertRequest{
+	template, err := repo.CreateConfiguration(client, context.Background(), models.GuardrailConfigurationUpsertRequest{
 		Name:        "my-template",
 		Namespace:   "test-ns",
 		Description: "  My custom guardrail  ",
@@ -40,11 +40,11 @@ func TestCreateTemplate(t *testing.T) {
 	assert.Equal(t, validConfigYAML, created.Data["config.yaml"])
 }
 
-func TestCreateTemplateInvalidName(t *testing.T) {
+func TestCreateConfigurationInvalidName(t *testing.T) {
 	client := &fakeGuardrailsClient{}
 	repo := NewGuardrailsRepository(nil)
 
-	_, err := repo.CreateTemplate(client, context.Background(), models.GuardrailTemplateUpsertRequest{
+	_, err := repo.CreateConfiguration(client, context.Background(), models.GuardrailConfigurationUpsertRequest{
 		Name:       "Invalid Name",
 		Namespace:  "test-ns",
 		ConfigYAML: validConfigYAML,
@@ -53,7 +53,7 @@ func TestCreateTemplateInvalidName(t *testing.T) {
 	assert.Contains(t, err.Error(), "invalid template name")
 }
 
-func TestCreateTemplateInvalidYAML(t *testing.T) {
+func TestCreateConfigurationInvalidYAML(t *testing.T) {
 	tests := []struct {
 		name       string
 		configYAML string
@@ -67,7 +67,7 @@ func TestCreateTemplateInvalidYAML(t *testing.T) {
 			client := &fakeGuardrailsClient{}
 			repo := NewGuardrailsRepository(nil)
 
-			_, err := repo.CreateTemplate(client, context.Background(), models.GuardrailTemplateUpsertRequest{
+			_, err := repo.CreateConfiguration(client, context.Background(), models.GuardrailConfigurationUpsertRequest{
 				Name:       "my-template",
 				Namespace:  "test-ns",
 				ConfigYAML: tt.configYAML,
@@ -91,11 +91,11 @@ func dashboardManagedUserTemplate() *fakeGuardrailsClient {
 	}
 }
 
-func TestUpdateTemplate(t *testing.T) {
+func TestUpdateConfiguration(t *testing.T) {
 	client := dashboardManagedUserTemplate()
 	repo := NewGuardrailsRepository(nil)
 
-	template, err := repo.UpdateTemplate(client, context.Background(), "test-ns", "my-template", models.GuardrailTemplateUpsertRequest{
+	template, err := repo.UpdateConfiguration(client, context.Background(), "test-ns", "my-template", models.GuardrailConfigurationUpsertRequest{
 		Description: "Updated description",
 		ConfigYAML:  "passthrough: false\n",
 	})
@@ -109,7 +109,7 @@ func TestUpdateTemplate(t *testing.T) {
 	assert.Equal(t, "define flow", updated.Data["rails.co"])
 }
 
-func TestUpdateTemplateNotDashboardManaged(t *testing.T) {
+func TestUpdateConfigurationNotDashboardManaged(t *testing.T) {
 	client := &fakeGuardrailsClient{
 		configMaps: []corev1.ConfigMap{
 			testConfigMap("test-ns", "hand-made", map[string]string{
@@ -119,7 +119,7 @@ func TestUpdateTemplateNotDashboardManaged(t *testing.T) {
 	}
 	repo := NewGuardrailsRepository(nil)
 
-	_, err := repo.UpdateTemplate(client, context.Background(), "test-ns", "hand-made", models.GuardrailTemplateUpsertRequest{
+	_, err := repo.UpdateConfiguration(client, context.Background(), "test-ns", "hand-made", models.GuardrailConfigurationUpsertRequest{
 		ConfigYAML: "passthrough: false\n",
 	})
 	require.Error(t, err)
@@ -127,18 +127,18 @@ func TestUpdateTemplateNotDashboardManaged(t *testing.T) {
 	require.True(t, errors.As(err, &notManaged))
 }
 
-func TestUpdateTemplateNotFound(t *testing.T) {
+func TestUpdateConfigurationNotFound(t *testing.T) {
 	client := &fakeGuardrailsClient{}
 	repo := NewGuardrailsRepository(nil)
 
-	_, err := repo.UpdateTemplate(client, context.Background(), "test-ns", "missing", models.GuardrailTemplateUpsertRequest{
+	_, err := repo.UpdateConfiguration(client, context.Background(), "test-ns", "missing", models.GuardrailConfigurationUpsertRequest{
 		ConfigYAML: "passthrough: false\n",
 	})
 	require.Error(t, err)
 	assert.True(t, apierrors.IsNotFound(err))
 }
 
-func TestValidateTemplateRails(t *testing.T) {
+func TestValidateConfigurationRails(t *testing.T) {
 	tests := []struct {
 		name          string
 		configYAML    string
@@ -226,7 +226,7 @@ prompts:
 	}
 }
 
-func TestDeleteTemplate(t *testing.T) {
+func TestDeleteConfiguration(t *testing.T) {
 	userTemplate := testConfigMap("test-ns", "my-template",
 		map[string]string{"nemo-guardrails-config": "true", "opendatahub.io/dashboard": "true"},
 		map[string]string{"config.yaml": validConfigYAML})
@@ -247,39 +247,44 @@ func TestDeleteTemplate(t *testing.T) {
 
 	t.Run("deletes a user template", func(t *testing.T) {
 		client := &fakeGuardrailsClient{configMaps: []corev1.ConfigMap{userTemplate}}
-		require.NoError(t, repo.DeleteTemplate(client, context.Background(), "test-ns", "my-template"))
+		require.NoError(t, repo.DeleteConfiguration(client, context.Background(), "test-ns", "my-template"))
 		require.Len(t, client.configMaps, 0)
 	})
 
 	t.Run("missing template returns not found", func(t *testing.T) {
 		client := &fakeGuardrailsClient{}
-		err := repo.DeleteTemplate(client, context.Background(), "test-ns", "missing")
+		err := repo.DeleteConfiguration(client, context.Background(), "test-ns", "missing")
 		require.Error(t, err)
 		assert.True(t, apierrors.IsNotFound(err))
 	})
 
-	t.Run("operator templates are rejected", func(t *testing.T) {
+	t.Run("operator templates are not configurations", func(t *testing.T) {
+		// The configurations API operates on the user's namespace; platform
+		// templates are managed by the operator and are not deletable here.
+		// The handler rejects the platform namespace before reaching the
+		// repository, so this test verifies the ConfigMap is not consumed
+		// by a same-namespace call.
 		client := &fakeGuardrailsClient{configMaps: []corev1.ConfigMap{operatorTemplate}}
-		err := repo.DeleteTemplate(client, context.Background(), "redhat-ods-applications", "operator-template")
-		var notManaged *NotDashboardManagedError
-		require.ErrorAs(t, err, &notManaged)
-		require.Len(t, client.configMaps, 1)
+		err := repo.DeleteConfiguration(client, context.Background(), "test-ns", "operator-template")
+		require.Error(t, err)
+		assert.True(t, apierrors.IsNotFound(err))
 	})
 
-	t.Run("hand-written config maps are rejected", func(t *testing.T) {
+	t.Run("hand-written config maps are deletable configurations", func(t *testing.T) {
+		// In the unified model, any ConfigMap with the guardrails label is
+		// a configuration; the SSAR check is the security boundary.
 		client := &fakeGuardrailsClient{configMaps: []corev1.ConfigMap{handWritten}}
-		err := repo.DeleteTemplate(client, context.Background(), "test-ns", "hand-written")
-		var notManaged *NotDashboardManagedError
-		require.ErrorAs(t, err, &notManaged)
-		require.Len(t, client.configMaps, 1)
+		err := repo.DeleteConfiguration(client, context.Background(), "test-ns", "hand-written")
+		require.NoError(t, err)
+		require.Len(t, client.configMaps, 0)
 	})
 
-	t.Run("deployment configuration copies are rejected", func(t *testing.T) {
+	t.Run("detached deployment copies are deletable configurations", func(t *testing.T) {
+		// In the unified model, a deployment copy is just a configuration;
+		// once detached from its server it can be deleted.
 		client := &fakeGuardrailsClient{configMaps: []corev1.ConfigMap{deploymentCopy}}
-		err := repo.DeleteTemplate(client, context.Background(), "test-ns", "guardrail-my-deployment")
-		var deploymentConfig *IsDeploymentConfigError
-		require.ErrorAs(t, err, &deploymentConfig)
-		assert.Contains(t, err.Error(), "delete its guardrail deployment instead")
-		require.Len(t, client.configMaps, 1)
+		err := repo.DeleteConfiguration(client, context.Background(), "test-ns", "guardrail-my-deployment")
+		require.NoError(t, err)
+		require.Len(t, client.configMaps, 0)
 	})
 }

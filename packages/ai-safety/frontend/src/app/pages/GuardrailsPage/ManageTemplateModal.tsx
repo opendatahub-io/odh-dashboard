@@ -17,7 +17,7 @@ import {
 } from '@patternfly/react-core';
 import { useNotification } from '~/app/hooks/useNotification';
 import { createGuardrailTemplate, updateGuardrailTemplate } from '~/app/api/guardrails';
-import { useGuardrailTemplate } from '~/app/hooks/useGuardrails';
+import { useGuardrailConfiguration } from '~/app/hooks/useGuardrails';
 import GuardrailsCodeEditor from '~/app/components/GuardrailsCodeEditor';
 import { GuardrailTemplate } from '~/app/types';
 
@@ -75,9 +75,9 @@ const ManageTemplateModal: React.FC<ManageTemplateModalProps> = ({
   const editTemplate = isEdit ? target.template : null;
 
   // Fetch the current contents for edit mode.
-  const [detail, detailLoaded, detailError] = useGuardrailTemplate(
+  const [detail, detailLoaded, detailError] = useGuardrailConfiguration(
+    defaultNamespace,
     editTemplate?.name ?? null,
-    editTemplate?.namespace ?? '',
   );
 
   // Prefill from the template detail once it arrives (edit mode only).

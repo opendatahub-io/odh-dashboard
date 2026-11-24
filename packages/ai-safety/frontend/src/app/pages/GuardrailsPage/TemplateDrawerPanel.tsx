@@ -37,10 +37,7 @@ const TemplateDrawerPanel: React.FC<TemplateDrawerPanelProps> = ({
   onEdit,
   onDelete,
 }) => {
-  const [detail, detailLoaded, detailError] = useGuardrailTemplate(
-    template?.name ?? null,
-    template?.namespace ?? '',
-  );
+  const [detail, detailLoaded, detailError] = useGuardrailTemplate(template?.name ?? null);
 
   return (
     <DrawerPanelContent

@@ -271,7 +271,8 @@ func TestGetTemplates(t *testing.T) {
 	}
 
 	repo := NewGuardrailsRepository(nil)
-	templates, err := repo.GetTemplates(client, nil, context.Background(), "redhat-ods-applications", "")
+	templates, err := repo.GetTemplates(
+		client, context.Background(), "redhat-ods-applications")
 	require.NoError(t, err)
 	require.Len(t, templates, 2)
 
@@ -638,98 +639,6 @@ func nestedBoolForTest(item *unstructured.Unstructured, fields ...string) bool {
 	return found && err == nil && value
 }
 
-func TestGetTemplatesMergesUserNamespace(t *testing.T) {
-	platformTemplate := testConfigMap("redhat-ods-applications", "trustyai-service-operator-nemo-guardrails-default-pii",
-		map[string]string{"nemo-guardrails-config": "true"},
-		map[string]string{"config.yaml": passthroughConfigYAML})
-	userTemplate := testConfigMap("test-ns", "my-custom-guardrail",
-		map[string]string{"nemo-guardrails-config": "true"},
-		map[string]string{"config.yaml": customConfigYAML})
-
-	internalClient := &fakeGuardrailsClient{configMaps: []corev1.ConfigMap{platformTemplate}}
-	userClient := &fakeGuardrailsClient{configMaps: []corev1.ConfigMap{userTemplate}}
-
-	repo := NewGuardrailsRepository(nil)
-	templates, err := repo.GetTemplates(
-		internalClient, userClient, context.Background(), "redhat-ods-applications", "test-ns")
-	require.NoError(t, err)
-	require.Len(t, templates, 2)
-
-	// Sorted by name: my-custom-guardrail < trustyai-...
-	assert.Equal(t, "my-custom-guardrail", templates[0].Name)
-	assert.Equal(t, "user", templates[0].Source)
-	assert.Equal(t, "test-ns", templates[0].Namespace)
-	assert.Equal(t, "trustyai-service-operator-nemo-guardrails-default-pii", templates[1].Name)
-	assert.Equal(t, "platform", templates[1].Source)
-}
-
-func TestGetTemplatesExcludesDeploymentCopies(t *testing.T) {
-	platformTemplate := testConfigMap("redhat-ods-applications", "trustyai-service-operator-nemo-guardrails-default-pii",
-		map[string]string{"nemo-guardrails-config": "true"},
-		map[string]string{"config.yaml": passthroughConfigYAML})
-	userTemplate := testConfigMap("test-ns", "my-custom-guardrail",
-		map[string]string{"nemo-guardrails-config": "true"},
-		map[string]string{"config.yaml": customConfigYAML})
-	// The per-deployment copy a template deployment creates: labeled like a
-	// template (the running guardrail needs it) but marked as runtime config.
-	deploymentCopy := testConfigMap("test-ns", "guardrail-my-deployment",
-		map[string]string{"nemo-guardrails-config": "true"},
-		map[string]string{"config.yaml": passthroughConfigYAML})
-	deploymentCopy.Labels["opendatahub.io/deployment-config"] = "true"
-	deploymentCopy.Annotations = map[string]string{
-		"opendatahub.io/template-source": "redhat-ods-applications/trustyai-service-operator-nemo-guardrails-default-pii",
-	}
-	// A copy created before the deployment-config label existed is still
-	// recognized by its recorded template source.
-	legacyCopy := testConfigMap("test-ns", "guardrail-legacy-deployment",
-		map[string]string{"nemo-guardrails-config": "true"},
-		map[string]string{"config.yaml": passthroughConfigYAML})
-	legacyCopy.Annotations = map[string]string{
-		"opendatahub.io/template-source": "redhat-ods-applications/trustyai-service-operator-nemo-guardrails-default-pii",
-	}
-
-	internalClient := &fakeGuardrailsClient{configMaps: []corev1.ConfigMap{platformTemplate}}
-	userClient := &fakeGuardrailsClient{configMaps: []corev1.ConfigMap{
-		userTemplate, deploymentCopy, legacyCopy,
-	}}
-
-	repo := NewGuardrailsRepository(nil)
-	templates, err := repo.GetTemplates(
-		internalClient, userClient, context.Background(), "redhat-ods-applications", "test-ns")
-	require.NoError(t, err)
-	require.Len(t, templates, 2)
-
-	assert.Equal(t, "my-custom-guardrail", templates[0].Name)
-	assert.Equal(t, "user", templates[0].Source)
-	assert.Equal(t, "trustyai-service-operator-nemo-guardrails-default-pii", templates[1].Name)
-	assert.Equal(t, "platform", templates[1].Source)
-}
-
-func TestGetTemplatesUserNamespaceForbidden(t *testing.T) {
-	platformTemplate := testConfigMap("redhat-ods-applications", "tpl",
-		map[string]string{"nemo-guardrails-config": "true"},
-		map[string]string{"config.yaml": passthroughConfigYAML})
-
-	internalClient := &fakeGuardrailsClient{configMaps: []corev1.ConfigMap{platformTemplate}}
-	forbiddenClient := &forbiddenConfigMapsClient{}
-
-	repo := NewGuardrailsRepository(nil)
-	templates, err := repo.GetTemplates(
-		internalClient, forbiddenClient, context.Background(), "redhat-ods-applications", "test-ns")
-	require.NoError(t, err)
-	require.Len(t, templates, 1)
-	assert.Equal(t, "platform", templates[0].Source)
-}
-
-// forbiddenConfigMapsClient denies all ConfigMap listing.
-type forbiddenConfigMapsClient struct {
-	fakeGuardrailsClient
-}
-
-func (f *forbiddenConfigMapsClient) ListConfigMapsByLabel(_ context.Context, _ string, _ string) ([]corev1.ConfigMap, error) {
-	return nil, apierrors.NewForbidden(schema.GroupResource{Group: "", Resource: "configmaps"}, "", nil)
-}
-
 func TestAddConfigFromUserTemplate(t *testing.T) {
 	userTemplate := testConfigMap("test-ns", "my-custom-guardrail",
 		map[string]string{"nemo-guardrails-config": "true"},
@@ -807,9 +716,10 @@ func TestDeleteServer(t *testing.T) {
 	err := repo.DeleteServer(client, context.Background(), "test-ns", "my-guardrails")
 	require.NoError(t, err)
 
-	// Both the CR and the dashboard-created ConfigMap copy are gone.
+	// The server CR is deleted; the configuration ConfigMap remains as a
+	// detached configuration the user manages from the configurations tab.
 	assert.Empty(t, client.nemoGuardrails)
-	assert.Empty(t, client.configMaps)
+	require.Len(t, client.configMaps, 1)
 }
 
 func TestDeleteServerKeepsUserManagedConfigMaps(t *testing.T) {
@@ -942,15 +852,15 @@ func TestRemoveConfigFromServer(t *testing.T) {
 		require.NoError(t, err)
 		assert.False(t, serverDeleted, "the server still hosts main-config")
 
-		// The entry is gone from the CR; the ConfigMap is deleted.
+		// The entry is gone from the CR; the ConfigMap remains as a
+		// detached configuration.
 		remaining, _, _ := unstructured.NestedSlice(client.nemoGuardrails[0].Object, "spec", "nemoConfigs")
 		require.Len(t, remaining, 1)
 		assert.Equal(t, "main-config", remaining[0].(map[string]interface{})["name"])
-		require.Len(t, client.configMaps, 1)
-		assert.Equal(t, "guardrail-placeholder", client.configMaps[0].Name)
+		require.Len(t, client.configMaps, 2, "both ConfigMaps remain after detach")
 	})
 
-	t.Run("removing the last configuration deletes the server", func(t *testing.T) {
+	t.Run("removing the last configuration deletes the server, not the configs", func(t *testing.T) {
 		client := &fakeGuardrailsClient{
 			nemoGuardrails: []unstructured.Unstructured{deploymentCR()},
 			configMaps:     []corev1.ConfigMap{dashboardCopy},
@@ -960,7 +870,8 @@ func TestRemoveConfigFromServer(t *testing.T) {
 		require.NoError(t, err)
 		assert.True(t, serverDeleted)
 		assert.Empty(t, client.nemoGuardrails)
-		assert.Empty(t, client.configMaps)
+		// The configuration ConfigMap remains as a detached configuration.
+		require.Len(t, client.configMaps, 1)
 	})
 
 	t.Run("unknown configuration id is rejected", func(t *testing.T) {

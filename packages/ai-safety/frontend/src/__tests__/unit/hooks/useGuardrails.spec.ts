@@ -44,7 +44,7 @@ describe('useGuardrailTemplates', () => {
       jest.fn().mockResolvedValue([mockTemplate]) as never,
     );
 
-    const renderResult = testHook(useGuardrailTemplates)('test-ns');
+    const renderResult = testHook(useGuardrailTemplates)();
     await renderResult.waitForNextUpdate();
 
     const [templates, loaded, error] = renderResult.result.current;
@@ -59,7 +59,7 @@ describe('useGuardrailTemplates', () => {
       jest.fn().mockRejectedValue(new Error('fetch failed')) as never,
     );
 
-    const renderResult = testHook(useGuardrailTemplates)('test-ns');
+    const renderResult = testHook(useGuardrailTemplates)();
     await renderResult.waitForNextUpdate();
 
     const [, loaded, error] = renderResult.result.current;
@@ -74,7 +74,7 @@ describe('useGuardrailTemplate', () => {
   });
 
   it('should not fetch when no name is selected', async () => {
-    const renderResult = testHook(useGuardrailTemplate)(null, '');
+    const renderResult = testHook(useGuardrailTemplate)(null);
     await renderResult.waitForNextUpdate();
 
     const [detail, loaded] = renderResult.result.current;
@@ -88,10 +88,7 @@ describe('useGuardrailTemplate', () => {
       jest.fn().mockResolvedValue({ ...mockTemplate, files: [] }) as never,
     );
 
-    const renderResult = testHook(useGuardrailTemplate)(
-      mockTemplate.name,
-      'redhat-ods-applications',
-    );
+    const renderResult = testHook(useGuardrailTemplate)(mockTemplate.name);
     await renderResult.waitForNextUpdate();
 
     const [detail, loaded, error] = renderResult.result.current;
