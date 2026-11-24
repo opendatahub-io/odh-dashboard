@@ -1,5 +1,5 @@
 import { NoopAnalyticsTrackingProvider } from '@odh-dashboard/analytics/react';
-import * as React from 'react';
+import React, { createContext, useContext, useMemo, type FC, type PropsWithChildren } from 'react';
 import { k8sPatchResource } from '@openshift/dynamic-plugin-sdk-utils';
 import {
   HostApiContext,
@@ -17,23 +17,32 @@ import {
   getSecretsByLabel,
 } from '@odh-dashboard/k8s-core/api/secrets';
 import { SecretModel } from '@odh-dashboard/k8s-core/api/models';
-import type { K8sResourceCommon, SecretKind } from '@odh-dashboard/k8s-core';
 import { getGatewayOptions } from '@odh-dashboard/model-serving/shared/api/gatewayDiscovery';
 import {
   ModelServingDataContext,
   type ModelServingDataServices,
 } from '@odh-dashboard/model-serving/shared/contexts/ModelServingDataContext';
+import {
+  KnownLabels,
+  NamespaceApplicationCase,
+  type K8sResourceCommon,
+  type SecretKind,
+} from '@odh-dashboard/k8s-core';
+import {
+  patchNamespaceMetadata,
+  type NamespaceMetadataChange,
+} from '@odh-dashboard/k8s-core/api/namespaces';
 import { DashboardNamespaceContext } from './DashboardNamespaceContext';
 import { checkAccess } from './checkAccess';
 
-const ProjectDetailsContext = React.createContext(null);
+const ProjectDetailsContext = createContext(null);
 const MODEL_SERVING_CONTEXT_VALUE = {
   inferenceServices: {
     data: { items: [] },
     loaded: true,
   },
 };
-const ModelServingContext = React.createContext(MODEL_SERVING_CONTEXT_VALUE);
+const ModelServingContext = createContext(MODEL_SERVING_CONTEXT_VALUE);
 
 const ModelServingContextProvider: HostApiServices['contexts']['ModelServingContextProvider'] = ({
   children,
@@ -134,9 +143,37 @@ const infraApi: HostApiInfraServices = {
   getDashboardPvcs: () => Promise.resolve([]),
 };
 
+const NIM_SUPPORT_ANNOTATION = 'opendatahub.io/nim-support';
+
+const servingPlatformChanges: Partial<Record<NamespaceApplicationCase, NamespaceMetadataChange>> = {
+  [NamespaceApplicationCase.KSERVE_PROMOTION]: {
+    labels: { [KnownLabels.MODEL_SERVING_PROJECT]: 'false' },
+  },
+  [NamespaceApplicationCase.RESET_MODEL_SERVING_PLATFORM]: {
+    labels: { [KnownLabels.MODEL_SERVING_PROJECT]: null },
+    annotations: { [NIM_SUPPORT_ANNOTATION]: null },
+  },
+};
+
+const setProjectServingPlatform: HostApiServices['setProjectServingPlatform'] = (
+  name,
+  servingPlatform,
+  dryRun,
+) => {
+  const change = servingPlatformChanges[servingPlatform];
+  if (!change) {
+    return Promise.reject(
+      new Error(
+        `The ${NamespaceApplicationCase[servingPlatform]} platform case is not supported in the RHAII host.`,
+      ),
+    );
+  }
+  return patchNamespaceMetadata(name, change, { dryRun });
+};
+
 const hostApi: HostApiServices = {
   useTemplates: () => [[], true, undefined],
-  setProjectServingPlatform: (name) => Promise.resolve(name),
+  setProjectServingPlatform,
   useWatchConnectionTypes: () => [[], true, undefined, () => Promise.resolve([])],
   useServingConnections: () => [[], true, undefined, () => Promise.resolve([])],
   getDashboardConfigTemplateOrder: () => Promise.resolve([]),
@@ -155,16 +192,12 @@ const hostApi: HostApiServices = {
 // positions are not available in RHAII, so getPendingWorkloads stays unset.
 const servingDataServices: ModelServingDataServices = { getGatewayOptions };
 
-type HostApiProviderProps = {
-  children: React.ReactNode;
-};
-
 /** Minimal xKS host services needed by the federated model-serving UI. */
 // Tracking is intentionally disabled in RHAII until its Segment delivery integration is implemented.
 // Consumers still need a mounted provider.
-const HostApiProvider: React.FC<HostApiProviderProps> = ({ children }) => {
-  const dashboardNamespace = React.useContext(DashboardNamespaceContext);
-  const coreApi = React.useMemo(() => createCoreApi(dashboardNamespace), [dashboardNamespace]);
+const HostApiProvider: FC<PropsWithChildren> = ({ children }) => {
+  const dashboardNamespace = useContext(DashboardNamespaceContext);
+  const coreApi = useMemo(() => createCoreApi(dashboardNamespace), [dashboardNamespace]);
 
   return (
     <NoopAnalyticsTrackingProvider>
