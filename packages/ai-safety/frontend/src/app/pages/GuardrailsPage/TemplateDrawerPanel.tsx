@@ -28,7 +28,7 @@ type TemplateDrawerPanelProps = {
   template: GuardrailTemplate | null;
   onClose: () => void;
   onEdit: (template: GuardrailTemplate) => void;
-  onDelete: (template: GuardrailTemplate) => void;
+  onDelete?: (template: GuardrailTemplate) => void;
 };
 
 const TemplateDrawerPanel: React.FC<TemplateDrawerPanelProps> = ({
@@ -60,7 +60,7 @@ const TemplateDrawerPanel: React.FC<TemplateDrawerPanelProps> = ({
                 variant="plain"
                 aria-label={`Delete ${template.name}`}
                 icon={<TrashIcon />}
-                onClick={() => onDelete(template)}
+                onClick={() => onDelete?.(template)}
                 data-testid={`guardrails-template-delete-${getTemplateDisplayName(template.name)}`}
               />
             </>

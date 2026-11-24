@@ -23,6 +23,7 @@ import {
 import { removeGuardrailServerConfig } from '~/app/api/guardrails';
 import TemplatesTab from './TemplatesTab';
 import ConfigurationsTab from './ConfigurationsTab';
+import ConfigurationDrawerPanel from './ConfigurationDrawerPanel';
 import ServersTab from './ServersTab';
 import TemplateDrawerPanel from './TemplateDrawerPanel';
 import ServerDrawerPanel from './ServerDrawerPanel';
@@ -30,7 +31,7 @@ import DeployGuardrailModal from './DeployGuardrailModal';
 import DeleteServerModal from './DeleteServerModal';
 import TestGuardrailModal from './TestGuardrailModal';
 import ManageTemplateModal, { ManageTemplateTarget } from './ManageTemplateModal';
-import DeleteTemplateModal from './DeleteTemplateModal';
+import DeleteConfigurationModal from './DeleteConfigurationModal';
 import NamespaceSelector from './NamespaceSelector';
 
 const CATALOG_TAB = 0;
@@ -53,8 +54,10 @@ const GuardrailsPage: React.FC = () => {
     config: GuardrailServerConfig;
   } | null>(null);
   const [manageTemplate, setManageTemplate] = React.useState<ManageTemplateTarget | null>(null);
-  const [, setSelectedConfiguration] = React.useState<GuardrailConfiguration | null>(null);
-  const [deleteTemplate, setDeleteTemplate] = React.useState<GuardrailTemplate | null>(null);
+  const [selectedConfiguration, setSelectedConfiguration] =
+    React.useState<GuardrailConfiguration | null>(null);
+  const [deleteConfiguration, setDeleteConfiguration] =
+    React.useState<GuardrailConfiguration | null>(null);
 
   // The selected namespace is persisted (last used) and restored on load,
   // falling back to the first accessible namespace — the same pattern the
@@ -71,7 +74,7 @@ const GuardrailsPage: React.FC = () => {
   const [servers, serversLoaded, serversError, refreshServers] = useGuardrailServers(namespace);
   const [configurations, configurationsLoaded, configurationsError, refreshConfigurations] =
     useGuardrailConfigurations(namespace);
-  const [templates, templatesLoaded, templatesError, refreshTemplates] = useGuardrailTemplates();
+  const [templates, templatesLoaded, templatesError] = useGuardrailTemplates();
 
   const onTabSelect = React.useCallback((_event: React.MouseEvent, tabKey: string | number) => {
     setActiveTabKey(tabKey);
@@ -129,32 +132,43 @@ const GuardrailsPage: React.FC = () => {
     [namespaces, updatePreferredNamespace, refreshServers],
   );
 
-  const onTemplateDeleted = React.useCallback(() => {
-    setDeleteTemplate(null);
-    setSelectedTemplate(null);
-    refreshTemplates();
-  }, [refreshTemplates]);
+  const onConfigurationDeleted = React.useCallback(() => {
+    setDeleteConfiguration(null);
+    setSelectedConfiguration(null);
+    refreshConfigurations();
+  }, [refreshConfigurations]);
 
-  const onTemplateSaved = React.useCallback(
-    (template: GuardrailTemplate) => {
+  const onConfigurationSaved = React.useCallback(
+    (configuration: GuardrailConfiguration) => {
       setManageTemplate(null);
-      refreshTemplates();
       refreshConfigurations();
-      // Show the saved template in the drawer with fresh contents.
-      setSelectedTemplate(template);
+      // The saved configuration appears in the configurations list.
+      setSelectedConfiguration(configuration);
     },
-    [refreshTemplates, refreshConfigurations],
+    [refreshConfigurations],
   );
 
   const isTemplatesTab = activeTabKey === CATALOG_TAB;
-  const isDrawerExpanded = isTemplatesTab ? !!selectedTemplate : !!selectedServer;
+  const isConfigurationsTab = activeTabKey === CONFIGURATIONS_TAB;
+  const isDrawerExpanded = isTemplatesTab
+    ? !!selectedTemplate
+    : isConfigurationsTab
+      ? !!selectedConfiguration
+      : !!selectedServer;
 
   const panelContent = isTemplatesTab ? (
     <TemplateDrawerPanel
       template={selectedTemplate}
       onClose={() => setSelectedTemplate(null)}
       onEdit={(template) => setManageTemplate({ mode: 'edit', template })}
-      onDelete={setDeleteTemplate}
+    />
+  ) : isConfigurationsTab ? (
+    <ConfigurationDrawerPanel
+      namespace={namespace}
+      configuration={selectedConfiguration}
+      onClose={() => setSelectedConfiguration(null)}
+      onEdit={(configuration) => setManageTemplate({ mode: 'edit', template: configuration })}
+      onDelete={setDeleteConfiguration}
     />
   ) : (
     <ServerDrawerPanel
@@ -253,16 +267,16 @@ const GuardrailsPage: React.FC = () => {
         config={testConfig?.config ?? null}
         onClose={() => setTestConfig(null)}
       />
-      <DeleteTemplateModal
-        template={deleteTemplate}
-        onClose={() => setDeleteTemplate(null)}
-        onDeleted={onTemplateDeleted}
+      <DeleteConfigurationModal
+        configuration={deleteConfiguration}
+        onClose={() => setDeleteConfiguration(null)}
+        onDeleted={onConfigurationDeleted}
       />
       <ManageTemplateModal
         target={manageTemplate}
         defaultNamespace={namespace}
         onClose={() => setManageTemplate(null)}
-        onSaved={onTemplateSaved}
+        onSaved={onConfigurationSaved}
       />
     </>
   );

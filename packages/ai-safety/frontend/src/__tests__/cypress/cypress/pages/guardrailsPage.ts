@@ -38,6 +38,22 @@ class GuardrailsPage {
     return cy.findByRole('tab', { name: 'Servers' });
   }
 
+  findConfigurationsTabButton() {
+    return cy.findByRole('tab', { name: 'Configurations' });
+  }
+
+  findConfigurationRow(name: string) {
+    return cy.findByTestId(`guardrails-configuration-row-${name}`);
+  }
+
+  findConfigurationsEmpty() {
+    return cy.findByTestId('guardrails-configurations-empty');
+  }
+
+  findConfigurationDrawer() {
+    return cy.findByTestId('guardrails-configuration-drawer');
+  }
+
   findTemplatesTable() {
     return cy.findByTestId('guardrails-templates-table');
   }

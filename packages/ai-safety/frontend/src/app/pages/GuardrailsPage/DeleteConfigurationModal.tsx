@@ -1,17 +1,17 @@
 import React from 'react';
 import { Alert, Button, Modal, ModalBody, ModalFooter, ModalHeader } from '@patternfly/react-core';
 import { useNotification } from '~/app/hooks/useNotification';
-import { deleteGuardrailTemplate } from '~/app/api/guardrails';
-import { GuardrailTemplate } from '~/app/types';
+import { deleteGuardrailConfiguration } from '~/app/api/guardrails';
+import { GuardrailConfiguration } from '~/app/types';
 
 type DeleteTemplateModalProps = {
-  template: GuardrailTemplate | null;
+  configuration: GuardrailConfiguration | null;
   onClose: () => void;
   onDeleted: () => void;
 };
 
 const DeleteTemplateModal: React.FC<DeleteTemplateModalProps> = ({
-  template,
+  configuration,
   onClose,
   onDeleted,
 }) => {
@@ -20,22 +20,22 @@ const DeleteTemplateModal: React.FC<DeleteTemplateModalProps> = ({
   const [error, setError] = React.useState<Error | null>(null);
 
   React.useEffect(() => {
-    if (template) {
+    if (configuration) {
       setError(null);
     }
-  }, [template]);
+  }, [configuration]);
 
   const onSubmit = React.useCallback(async () => {
-    if (!template) {
+    if (!configuration) {
       return;
     }
     setIsSubmitting(true);
     setError(null);
     try {
-      await deleteGuardrailTemplate('', template.namespace, template.name);
+      await deleteGuardrailConfiguration('', configuration.namespace, configuration.name);
       notification.success(
-        'Template deleted',
-        `Guardrail template ${template.name} was deleted from namespace ${template.namespace}.`,
+        'Configuration deleted',
+        `Guardrail configuration ${configuration.name} was deleted from namespace ${configuration.namespace}.`,
       );
       onDeleted();
     } catch (e) {
@@ -43,9 +43,9 @@ const DeleteTemplateModal: React.FC<DeleteTemplateModalProps> = ({
     } finally {
       setIsSubmitting(false);
     }
-  }, [template, notification, onDeleted]);
+  }, [configuration, notification, onDeleted]);
 
-  if (!template) {
+  if (!configuration) {
     return null;
   }
 
@@ -54,23 +54,23 @@ const DeleteTemplateModal: React.FC<DeleteTemplateModalProps> = ({
       isOpen
       onClose={onClose}
       variant="small"
-      aria-label="Delete guardrail template"
-      data-testid="delete-template-modal"
+      aria-label="Delete guardrail configuration"
+      data-testid="delete-configuration-modal"
     >
-      <ModalHeader title="Delete guardrail template?" />
+      <ModalHeader title="Delete guardrail configuration?" />
       <ModalBody>
         <p>
-          The template <strong>{template.name}</strong> will be removed from namespace{' '}
-          <strong>{template.namespace}</strong>. Deployments already created from it keep their own
-          copy of the configuration and are not affected.
+          The configuration <strong>{configuration.name}</strong> will be removed from namespace{' '}
+          <strong>{configuration.namespace}</strong>. Deployments already created from it keep their
+          own copy of the configuration and are not affected.
         </p>
         {error && (
           <Alert
             variant="danger"
-            title="Failed to delete template"
+            title="Failed to delete configuration"
             isInline
             className="pf-v6-u-mt-md"
-            data-testid="delete-template-error"
+            data-testid="delete-configuration-error"
           >
             {error.message}
           </Alert>
@@ -81,11 +81,11 @@ const DeleteTemplateModal: React.FC<DeleteTemplateModalProps> = ({
           variant="danger"
           onClick={onSubmit}
           isDisabled={isSubmitting}
-          data-testid="delete-template-submit-button"
+          data-testid="delete-configuration-submit-button"
         >
           Delete
         </Button>
-        <Button variant="link" onClick={onClose} data-testid="delete-template-cancel-button">
+        <Button variant="link" onClick={onClose} data-testid="delete-configuration-cancel-button">
           Cancel
         </Button>
       </ModalFooter>

@@ -2,6 +2,7 @@ import type { Namespace } from 'mod-arch-core';
 import { mockNamespace } from '~/__mocks__/mockNamespace';
 import { mockUserSettings } from '~/__mocks__/mockUserSettings';
 import {
+  mockGuardrailConfiguration,
   mockGuardrailServer,
   mockGuardrailServerConfig,
   mockGuardrailServerDetail,
@@ -140,6 +141,45 @@ const initIntercepts = ({
     mockGuardrailServerDetail({}),
   );
 
+  // Configurations in the selected namespace.
+  cy.interceptApi(
+    'GET /api/:apiVersion/guardrails/configurations',
+    {
+      path: {
+        apiVersion: CLIENT_API_VERSION,
+      },
+      query: {
+        namespace: TEST_NAMESPACE,
+      },
+    },
+    [mockGuardrailConfiguration({})],
+  );
+
+  // Configuration detail.
+  cy.interceptApi(
+    'GET /api/:apiVersion/guardrails/configurations/:name',
+    {
+      path: {
+        apiVersion: CLIENT_API_VERSION,
+        name: 'guardrail-placeholder',
+      },
+      query: {
+        namespace: TEST_NAMESPACE,
+      },
+    },
+    {
+      ...mockGuardrailConfiguration({}),
+      files: [
+        {
+          key: 'config.yaml',
+          content:
+            'passthrough: true\nrails:\n  input:\n    flows:\n      - mask sensitive data on input\n',
+        },
+        { key: 'rails.co', content: 'define flow mask sensitive data on input' },
+      ],
+    },
+  );
+
   // Serving models for the deploy modal's model wiring section.
   cy.interceptApi(
     'GET /api/:apiVersion/models',
@@ -181,6 +221,95 @@ describe('Guardrails', () => {
       );
     });
     guardrailsPage.findTemplateRow('default-injection').should('exist');
+  });
+
+  it('should list configurations with attachment status', () => {
+    initIntercepts({});
+    guardrailsPage.visit();
+
+    guardrailsPage.findConfigurationsTabButton().click();
+
+    // The configurations tab lists every guardrail ConfigMap in the
+    // namespace: the deployment copy (attached) and any user-authored
+    // configurations.
+    guardrailsPage.findConfigurationRow('guardrail-placeholder').should('contain', 'my-guardrails');
+    guardrailsPage
+      .findConfigurationRow('guardrail-placeholder')
+      .should('contain', 'from default-pii');
+  });
+
+  it('should show an empty state when no configurations exist', () => {
+    initIntercepts({});
+    // Override the configurations intercept to return nothing.
+    cy.interceptApi(
+      'GET /api/:apiVersion/guardrails/configurations',
+      {
+        path: {
+          apiVersion: CLIENT_API_VERSION,
+        },
+        query: {
+          namespace: TEST_NAMESPACE,
+        },
+      },
+      [],
+    );
+    guardrailsPage.visit();
+
+    guardrailsPage.findConfigurationsTabButton().click();
+    guardrailsPage.findConfigurationsEmpty().should('exist');
+  });
+
+  it('should open the configuration drawer with config.yaml contents', () => {
+    initIntercepts({});
+    guardrailsPage.visit();
+
+    guardrailsPage.findConfigurationsTabButton().click();
+    guardrailsPage.findConfigurationRow('guardrail-placeholder').click();
+
+    // The drawer shows the config.yaml contents.
+    guardrailsPage.findConfigurationDrawer().findByText('config.yaml').should('exist');
+    guardrailsPage.findConfigurationDrawer().findByText('rails.co').should('not.exist');
+  });
+
+  it('should delete an unattached configuration', () => {
+    initIntercepts({});
+    guardrailsPage.visit();
+
+    guardrailsPage.findConfigurationsTabButton().click();
+    guardrailsPage.findConfigurationRow('guardrail-placeholder').click();
+    guardrailsPage
+      .findConfigurationDrawer()
+      .findByTestId('guardrails-configuration-delete-guardrail-placeholder')
+      .click();
+    cy.findByTestId('delete-configuration-modal').should('exist');
+
+    // Reply with a true 204 No Content like the real BFF.
+    cy.intercept(
+      {
+        method: 'DELETE',
+        pathname: '/ai-safety/api/v1/guardrails/configurations/guardrail-placeholder',
+        query: { namespace: TEST_NAMESPACE },
+      },
+      { statusCode: 204, body: '' },
+    ).as('deleteConfiguration');
+
+    // The refreshed configurations list no longer includes it.
+    cy.interceptApi(
+      'GET /api/:apiVersion/guardrails/configurations',
+      {
+        path: {
+          apiVersion: CLIENT_API_VERSION,
+        },
+        query: {
+          namespace: TEST_NAMESPACE,
+        },
+      },
+      [],
+    );
+
+    cy.findByTestId('delete-configuration-submit-button').click();
+    cy.wait('@deleteConfiguration');
+    guardrailsPage.findConfigurationRow('guardrail-placeholder').should('not.exist');
   });
 
   it('should persist the selected namespace across reloads', () => {

@@ -16,10 +16,10 @@ import {
   TextInput,
 } from '@patternfly/react-core';
 import { useNotification } from '~/app/hooks/useNotification';
-import { createGuardrailTemplate, updateGuardrailTemplate } from '~/app/api/guardrails';
+import { createGuardrailConfiguration, updateGuardrailConfiguration } from '~/app/api/guardrails';
 import { useGuardrailConfiguration } from '~/app/hooks/useGuardrails';
 import GuardrailsCodeEditor from '~/app/components/GuardrailsCodeEditor';
-import { GuardrailTemplate } from '~/app/types';
+import { GuardrailConfiguration } from '~/app/types';
 
 const TEMPLATE_NAME_PATTERN = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 
@@ -47,13 +47,13 @@ rails:
 
 export type ManageTemplateTarget =
   | { mode: 'create' }
-  | { mode: 'edit'; template: GuardrailTemplate };
+  | { mode: 'edit'; template: GuardrailConfiguration };
 
 type ManageTemplateModalProps = {
   target: ManageTemplateTarget | null;
   defaultNamespace: string;
   onClose: () => void;
-  onSaved: (template: GuardrailTemplate) => void;
+  onSaved: (configuration: GuardrailConfiguration) => void;
 };
 
 const hasConfigContent = (value: string): boolean => value.trim() !== '';
@@ -117,7 +117,7 @@ const ManageTemplateModal: React.FC<ManageTemplateModalProps> = ({
     setError(null);
     try {
       if (isEdit && editTemplate) {
-        const updated = await updateGuardrailTemplate(
+        const updated = await updateGuardrailConfiguration(
           '',
           editTemplate.namespace,
           editTemplate.name,
@@ -127,20 +127,20 @@ const ManageTemplateModal: React.FC<ManageTemplateModalProps> = ({
           },
         );
         notification.success(
-          'Template updated',
-          `Guardrail template ${editTemplate.name} was updated.`,
+          'Configuration updated',
+          `Guardrail configuration ${editTemplate.name} was updated.`,
         );
         onSaved(updated);
       } else {
-        const created = await createGuardrailTemplate('', {
+        const created = await createGuardrailConfiguration('', {
           name,
           namespace: defaultNamespace,
           configYAML,
           ...(description.trim() ? { description: description.trim() } : {}),
         });
         notification.success(
-          'Template created',
-          `Guardrail template ${name} was created in namespace ${defaultNamespace}.`,
+          'Configuration created',
+          `Guardrail configuration ${name} was created in namespace ${defaultNamespace}.`,
         );
         onSaved(created);
       }
@@ -172,15 +172,15 @@ const ManageTemplateModal: React.FC<ManageTemplateModalProps> = ({
       isOpen
       onClose={onClose}
       variant="medium"
-      aria-label={isEdit ? 'Edit guardrail template' : 'Upload guardrail template'}
+      aria-label={isEdit ? 'Edit guardrail configuration' : 'Create guardrail configuration'}
       data-testid="manage-template-modal"
     >
       <ModalHeader
-        title={isEdit ? `Edit ${editTemplate?.name}` : 'Upload template'}
+        title={isEdit ? `Edit ${editTemplate?.name}` : 'Create configuration'}
         description={
           isEdit
             ? 'Edit the guardrail configuration. The config.yaml is updated in place.'
-            : 'Create a guardrail template from a config.yaml in your namespace. Upload a file or write the YAML directly.'
+            : 'Create a guardrail configuration from a config.yaml in your namespace. Upload a file or write the YAML directly.'
         }
       />
       <ModalBody>
@@ -250,7 +250,7 @@ const ManageTemplateModal: React.FC<ManageTemplateModalProps> = ({
         {error && (
           <Alert
             variant="danger"
-            title={isEdit ? 'Failed to update template' : 'Failed to create template'}
+            title={isEdit ? 'Failed to update configuration' : 'Failed to create configuration'}
             isInline
             className="pf-v6-u-mt-md"
             data-testid="manage-template-error"

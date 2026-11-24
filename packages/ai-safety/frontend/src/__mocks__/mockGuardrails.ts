@@ -1,4 +1,5 @@
 import type {
+  GuardrailConfiguration,
   GuardrailServer,
   GuardrailServerConfig,
   GuardrailServerDetail,
@@ -88,6 +89,30 @@ export const mockGuardrailServerDetail = (
   ...mockGuardrailServer(),
   exposeRoute: true,
   envVarNames: ['OPENAI_API_KEY'],
+  ...options,
+});
+
+export const mockGuardrailConfiguration = (
+  options?: Partial<GuardrailConfiguration>,
+): GuardrailConfiguration => ({
+  name: 'guardrail-placeholder',
+  namespace: 'test-namespace',
+  keys: ['config.yaml', 'prompts.yml'],
+  createdAt: '2026-01-15T10:30:00Z',
+  summary: {
+    modelCount: 0,
+    models: [],
+    railFlows: [{ category: 'input', flow: 'hf classifier check input' }],
+    promptCount: 0,
+    passthrough: false,
+  },
+  description: 'A guardrail that masks personally identifiable information.',
+  actions: ['mask'],
+  locations: ['input', 'output'],
+  tags: ['pii'],
+  templateName: 'trustyai-service-operator-nemo-guardrails-default-pii',
+  templateNamespace: 'redhat-ods-applications',
+  attachedServers: ['my-guardrails'],
   ...options,
 });
 
