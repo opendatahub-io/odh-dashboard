@@ -273,7 +273,8 @@ export const DeploymentRow: React.FC<{
               currentState={deployment.status.stoppedStates}
               onStart={onStart}
               onStop={onStop}
-              isDisabled={isDeleting}
+              // Starting and stopping patch the deployment.
+              isDisabled={isDeleting || !canEdit}
             />
           ) : (
             '-'
@@ -340,7 +341,10 @@ export const DeploymentRow: React.FC<{
             setEditLoading(false);
           }}
           onStopDeployment={
-            !isDeleting && startStopActionExtension && !deployment.status?.stoppedStates?.isStopped
+            !isDeleting &&
+            canEdit &&
+            startStopActionExtension &&
+            !deployment.status?.stoppedStates?.isStopped
               ? () => {
                   setStatusModalOpen(false);
                   onStop();
