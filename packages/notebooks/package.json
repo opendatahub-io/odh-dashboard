@@ -56,7 +56,7 @@
       "workspaces/controller/manifests/kustomize/base/namespace/",
       "workspaces/controller/manifests/kustomize/base/kustomization.yaml"
     ],
-    "commit": "5c6e687727dcc6fc8310aa6a78148e362312d606"
+    "commit": "a22143a12b07396c60577030a1953b131d41affe"
   },
   "module-federation": {
     "name": "notebooks",
