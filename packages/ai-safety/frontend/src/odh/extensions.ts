@@ -16,18 +16,6 @@ const extensions: (NavExtension | RouteExtension | AreaExtension)[] = [
     },
   },
   {
-    type: 'app.navigation/section',
-    flags: {
-      required: [SupportedArea.PLUGIN_AI_SAFETY],
-    },
-    properties: {
-      id: 'ai-safety',
-      title: 'AI Safety Studio',
-      group: '7_ai_safety_studio',
-      iconRef: () => import('./AiSafetyNavIcon'),
-    },
-  },
-  {
     type: 'app.navigation/href',
     flags: {
       required: [SupportedArea.PLUGIN_AI_SAFETY],
@@ -35,9 +23,10 @@ const extensions: (NavExtension | RouteExtension | AreaExtension)[] = [
     properties: {
       id: 'ai-safety-guardrails-view',
       title: 'Guardrails',
-      href: '/ai-safety/guardrails',
-      section: 'ai-safety',
-      path: '/ai-safety/guardrails/*',
+      href: '/ai-hub/guardrails',
+      section: 'ai-hub',
+      path: '/ai-hub/guardrails/*',
+      group: '5_guardrails',
       label: 'Tech Preview',
     },
   },
@@ -47,18 +36,8 @@ const extensions: (NavExtension | RouteExtension | AreaExtension)[] = [
       required: [SupportedArea.PLUGIN_AI_SAFETY],
     },
     properties: {
-      path: '/ai-safety/guardrails/*',
+      path: '/ai-hub/guardrails/*',
       component: () => import('./AiSafetyGuardrailsWrapper'),
-    },
-  },
-  {
-    type: 'app.route',
-    flags: {
-      required: [SupportedArea.PLUGIN_AI_SAFETY],
-    },
-    properties: {
-      path: '/ai-safety/main-view/*',
-      component: () => import('./AiSafetyWrapper'),
     },
   },
 ];
