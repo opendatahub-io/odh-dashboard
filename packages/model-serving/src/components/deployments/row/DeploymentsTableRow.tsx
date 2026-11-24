@@ -91,6 +91,7 @@ export const DeploymentRow: React.FC<{
   const { namespace } = deployment.model.metadata;
   const projectActions = namespace ? getProjectDeploymentActions?.(namespace) : undefined;
   const canEdit = projectActions?.canEdit !== false;
+  const canStartStop = projectActions?.canStartStop !== false;
   const canDelete = projectActions?.canDelete !== false;
   const project = projects.find((p) => p.metadata.name === namespace);
   const { isKueueFeatureEnabled, isProjectKueueEnabled } = useKueueConfiguration(project);
@@ -273,8 +274,8 @@ export const DeploymentRow: React.FC<{
               currentState={deployment.status.stoppedStates}
               onStart={onStart}
               onStop={onStop}
-              // Starting and stopping patch the deployment.
-              isDisabled={isDeleting || !canEdit}
+              // Starting and stopping patch the deployment's stopped annotation.
+              isDisabled={isDeleting || !canStartStop}
             />
           ) : (
             '-'
@@ -342,7 +343,7 @@ export const DeploymentRow: React.FC<{
           }}
           onStopDeployment={
             !isDeleting &&
-            canEdit &&
+            canStartStop &&
             startStopActionExtension &&
             !deployment.status?.stoppedStates?.isStopped
               ? () => {
