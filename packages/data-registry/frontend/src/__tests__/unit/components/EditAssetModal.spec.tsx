@@ -207,6 +207,38 @@ describe('EditAssetModal', () => {
     expect(mockUpdateGenericTable.mock.calls[0][3]).not.toHaveProperty('remove_labels');
   });
 
+  it('should update the display name without changing the resource name', async () => {
+    const user = userEvent.setup();
+    mockUpdateGenericTable.mockResolvedValue(undefined);
+    render(
+      <EditAssetModal
+        asset={asset}
+        assetKind="table"
+        access={grantedRegistryAccess()}
+        project="test-project"
+        collection="analytics"
+        name="claims-data"
+        onClose={jest.fn()}
+        onSaved={jest.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId('data-resource-name-input')).toHaveValue('claims-data');
+    expect(screen.getByTestId('data-resource-name-input')).toHaveAttribute('readonly');
+    fireEvent.change(screen.getByTestId('data-name-input'), {
+      target: { value: 'Claims data (curated)' },
+    });
+    await user.click(screen.getByTestId('edit-asset-save'));
+
+    await waitFor(() => expect(mockUpdateGenericTable).toHaveBeenCalled());
+    expect(mockUpdateGenericTable).toHaveBeenCalledWith(
+      'test-project',
+      'analytics',
+      'claims-data',
+      expect.objectContaining({ display_name: 'Claims data (curated)' }),
+    );
+  });
+
   describe.each(['table', 'volume'] as const)('%s connection updates', (kind) => {
     const update = kind === 'table' ? mockUpdateGenericTable : mockUpdateVolume;
     const renderWithConnection = (connectionRef: ConnectionRef) => {
