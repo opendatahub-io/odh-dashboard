@@ -78,35 +78,35 @@ class GuardrailsPage {
     return cy.findByTestId(`guardrails-template-row-${name}`);
   }
 
-  findDeployButton(name: string) {
-    return cy.findByTestId(`guardrails-template-deploy-${name}`);
+  findAddConfigButton(name: string) {
+    return cy.findByTestId(`guardrails-template-add-${name}`);
   }
 
-  findDeployModal() {
-    return cy.findByTestId('deploy-guardrail-modal');
+  findAddConfigModal() {
+    return cy.findByTestId('add-configuration-modal');
   }
 
-  findDeployServerSelect() {
+  findServerSelect() {
     return cy.findByTestId('guardrail-deployment-server-select');
   }
 
-  findDeployNameInput() {
-    return cy.findByTestId('guardrail-deployment-name-input');
+  findConfigNameInput() {
+    return cy.findByTestId('guardrail-configuration-name-input');
   }
 
-  findDeploySubmitButton() {
-    return cy.findByTestId('guardrail-deployment-submit-button');
+  findAddConfigSubmitButton() {
+    return cy.findByTestId('add-configuration-submit-button');
   }
 
-  findDeployModelSelect() {
-    return cy.findByTestId('guardrail-deployment-model-select');
+  findModelSelect() {
+    return cy.findByTestId('guardrail-configuration-model-select');
   }
 
-  findDeployModelNameInput() {
+  findModelNameInput() {
     return cy.findByTestId('guardrail-deployment-model-name-input');
   }
 
-  findDeployModelEndpointInput() {
+  findModelEndpointInput() {
     return cy.findByTestId('guardrail-deployment-model-endpoint-input');
   }
 

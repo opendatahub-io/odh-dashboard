@@ -470,11 +470,90 @@ func (app *App) GetGuardrailServerHandler(w http.ResponseWriter, r *http.Request
 	}
 }
 
-// AddGuardrailServerConfigHandler adds a guardrail configuration (from a
-// template) to a guardrails server, creating the server when it does not
-// exist. Access is gated by SelfSubjectAccessReviews covering ConfigMap
-// creation and NemoGuardrails creation or update.
-func (app *App) AddGuardrailServerConfigHandler(w http.ResponseWriter, r *http.Request, ps httprouter.Params) {
+// CreateGuardrailConfigurationFromTemplateHandler clones a catalog template
+// into the user's namespace as a guardrail configuration. This is step one
+// of the two-step flow: no server is involved. Access is gated by a
+// SelfSubjectAccessReview for ConfigMap creation.
+func (app *App) CreateGuardrailConfigurationFromTemplateHandler(w http.ResponseWriter, r *http.Request, _ httprouter.Params) {
+	ctx := r.Context()
+
+	identity, ok := ctx.Value(constants.RequestIdentityKey).(*kubernetes.RequestIdentity)
+	if !ok || identity == nil {
+		app.badRequestResponse(w, r, fmt.Errorf("missing RequestIdentity in context"))
+		return
+	}
+
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		app.badRequestResponse(w, r, fmt.Errorf("failed to read request body: %w", err))
+		return
+	}
+	var request models.GuardrailConfigurationFromTemplateRequest
+	if err := json.Unmarshal(body, &request); err != nil {
+		app.badRequestResponse(w, r, fmt.Errorf("invalid request body: %w", err))
+		return
+	}
+	if request.Name == "" || request.Namespace == "" || request.TemplateName == "" {
+		app.badRequestResponse(w, r, fmt.Errorf("name, namespace, and templateName are required"))
+		return
+	}
+	if request.Model != nil {
+		if _, err := repositories.ValidateModelWiring(request.Model); err != nil {
+			app.badRequestResponse(w, r, err)
+			return
+		}
+	}
+
+	client, err := app.kubernetesClientFactory.GetClient(ctx)
+	if err != nil {
+		app.serverErrorResponse(w, r, fmt.Errorf("failed to get Kubernetes client: %w", err))
+		return
+	}
+
+	allowed, err := client.CanCreateConfigMaps(ctx, identity, request.Namespace)
+	if err != nil {
+		app.serverErrorResponse(w, r, err)
+		return
+	}
+	if !allowed {
+		app.forbiddenResponse(w, r, fmt.Sprintf("user is not allowed to create ConfigMaps in namespace %s", request.Namespace))
+		return
+	}
+
+	internalClient, err := app.kubernetesClientFactory.GetInternalClient()
+	if err != nil {
+		app.serverErrorResponse(w, r, fmt.Errorf("failed to get internal Kubernetes client: %w", err))
+		return
+	}
+
+	configuration, err := app.repositories.Guardrails.CreateConfigurationFromTemplate(
+		client, internalClient, ctx, app.config.GuardrailsTemplateNamespace, request)
+	if err != nil {
+		switch {
+		case apierrors.IsNotFound(err):
+			app.notFoundResponse(w, r)
+		case apierrors.IsAlreadyExists(err):
+			app.conflictResponse(w, r, err)
+		default:
+			app.serverErrorResponse(w, r, err)
+		}
+		return
+	}
+
+	envelope := GuardrailConfigurationEnvelope{Data: models.GuardrailConfigurationDetail{
+		GuardrailConfiguration: *configuration,
+	}}
+	if err := app.WriteJSON(w, http.StatusCreated, envelope, nil); err != nil {
+		app.serverErrorResponse(w, r, err)
+	}
+}
+
+// AttachGuardrailServerConfigHandler attaches an existing guardrail
+// configuration to a guardrails server, creating the server when it does not
+// exist. This is step two of the two-step flow. Access is gated by
+// SelfSubjectAccessReviews covering ConfigMap reads and NemoGuardrails
+// creation or update.
+func (app *App) AttachGuardrailServerConfigHandler(w http.ResponseWriter, r *http.Request, ps httprouter.Params) {
 	ctx := r.Context()
 	serverName := ps.ByName("name")
 	namespace, ok := ctx.Value(constants.NamespaceHeaderParameterKey).(string)
@@ -494,13 +573,13 @@ func (app *App) AddGuardrailServerConfigHandler(w http.ResponseWriter, r *http.R
 		app.badRequestResponse(w, r, fmt.Errorf("failed to read request body: %w", err))
 		return
 	}
-	var request models.GuardrailConfigAddRequest
+	var request models.GuardrailConfigAttachRequest
 	if err := json.Unmarshal(body, &request); err != nil {
 		app.badRequestResponse(w, r, fmt.Errorf("invalid request body: %w", err))
 		return
 	}
-	if request.ConfigID == "" || request.TemplateName == "" {
-		app.badRequestResponse(w, r, fmt.Errorf("configId and templateName are required"))
+	if request.ConfigID == "" || request.ConfigurationName == "" {
+		app.badRequestResponse(w, r, fmt.Errorf("configId and configurationName are required"))
 		return
 	}
 	if err := repositories.ValidateServerName(serverName); err != nil {
@@ -511,12 +590,6 @@ func (app *App) AddGuardrailServerConfigHandler(w http.ResponseWriter, r *http.R
 		app.badRequestResponse(w, r, err)
 		return
 	}
-	if request.Model != nil {
-		if _, err := repositories.ValidateModelWiring(request.Model); err != nil {
-			app.badRequestResponse(w, r, err)
-			return
-		}
-	}
 
 	client, err := app.kubernetesClientFactory.GetClient(ctx)
 	if err != nil {
@@ -524,8 +597,6 @@ func (app *App) AddGuardrailServerConfigHandler(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	// The permissions depend on whether the server already exists; check
-	// both create and update rights up front so the failure mode is clear.
 	canCreate, err := client.CanCreateGuardrailDeployment(ctx, identity, namespace)
 	if err != nil {
 		app.serverErrorResponse(w, r, err)
@@ -541,14 +612,8 @@ func (app *App) AddGuardrailServerConfigHandler(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	internalClient, err := app.kubernetesClientFactory.GetInternalClient()
-	if err != nil {
-		app.serverErrorResponse(w, r, fmt.Errorf("failed to get internal Kubernetes client: %w", err))
-		return
-	}
-
-	server, err := app.repositories.Guardrails.AddConfigToServer(
-		client, internalClient, ctx, app.config.GuardrailsTemplateNamespace, namespace, serverName, request)
+	server, err := app.repositories.Guardrails.AttachConfigurationToServer(
+		client, ctx, namespace, serverName, request)
 	if err != nil {
 		var configExists *repositories.ConfigIDExistsError
 		switch {

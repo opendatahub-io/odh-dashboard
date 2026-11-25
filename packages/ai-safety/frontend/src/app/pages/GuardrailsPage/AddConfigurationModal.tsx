@@ -19,13 +19,12 @@ import {
   TextInput,
 } from '@patternfly/react-core';
 import { useNotification } from '~/app/hooks/useNotification';
-import { addGuardrailServerConfig } from '~/app/api/guardrails';
+import { createConfigurationFromTemplate } from '~/app/api/guardrails';
 import { useServingModels } from '~/app/hooks/useGuardrails';
 import { getTemplateDisplayName } from '~/app/utilities/guardrailsUtils';
-import { GuardrailServer, GuardrailTemplate } from '~/app/types';
+import { GuardrailTemplate } from '~/app/types';
 
 const DNS1123_PATTERN = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
-const NEW_SERVER_KEY = '__new__';
 
 const isValidEndpoint = (value: string): boolean => {
   try {
@@ -36,26 +35,21 @@ const isValidEndpoint = (value: string): boolean => {
   }
 };
 
-type DeployGuardrailModalProps = {
+type AddConfigurationModalProps = {
   template: GuardrailTemplate | null;
   defaultNamespace: string;
-  servers: GuardrailServer[];
   onClose: () => void;
-  onDeployed: (namespace: string) => void;
+  onCreated: (namespace: string) => void;
 };
 
-const DeployGuardrailModal: React.FC<DeployGuardrailModalProps> = ({
+const AddConfigurationModal: React.FC<AddConfigurationModalProps> = ({
   template,
   defaultNamespace,
-  servers,
   onClose,
-  onDeployed,
+  onCreated,
 }) => {
   const notification = useNotification();
-  const [configId, setConfigId] = React.useState('');
-  const [serverKey, setServerKey] = React.useState<string>('');
-  const [newServerName, setNewServerName] = React.useState('');
-  const [isServerOpen, setIsServerOpen] = React.useState(false);
+  const [name, setName] = React.useState('');
   const [selectedModelKey, setSelectedModelKey] = React.useState<string>('__none__');
   const [isModelOpen, setIsModelOpen] = React.useState(false);
   const [modelName, setModelName] = React.useState('');
@@ -66,60 +60,23 @@ const DeployGuardrailModal: React.FC<DeployGuardrailModalProps> = ({
   const namespace = defaultNamespace;
   const [servingModels, modelsLoaded] = useServingModels(namespace);
 
-  const nameValid = DNS1123_PATTERN.test(configId);
-  const serverName = serverKey === NEW_SERVER_KEY ? newServerName : serverKey;
-  const serverNameValid = serverKey !== NEW_SERVER_KEY || DNS1123_PATTERN.test(newServerName);
+  const nameValid = DNS1123_PATTERN.test(name);
 
   const modelWiringStarted = modelName.trim() !== '' || modelEndpoint.trim() !== '';
   const modelValid =
     !modelWiringStarted || (modelName.trim() !== '' && isValidEndpoint(modelEndpoint.trim()));
 
-  const isSubmitDisabled =
-    !template || !nameValid || !serverKey || !serverNameValid || !modelValid || isSubmitting;
+  const isSubmitDisabled = !template || !nameValid || !modelValid || isSubmitting;
 
   React.useEffect(() => {
     if (template) {
-      setConfigId('');
+      setName(getTemplateDisplayName(template.name));
       setError(null);
-      setServerKey('');
-      setNewServerName('');
       setSelectedModelKey('__none__');
       setModelName('');
       setModelEndpoint('');
     }
   }, [template]);
-
-  const serverOptions = React.useMemo(() => {
-    const options: React.ReactNode[] = servers.map((server) => (
-      <SelectOption key={server.name} value={server.name}>
-        {server.name} ({server.configs.length}{' '}
-        {server.configs.length === 1 ? 'guardrail' : 'guardrails'})
-      </SelectOption>
-    ));
-    options.push(
-      <SelectOption key={NEW_SERVER_KEY} value={NEW_SERVER_KEY}>
-        New server…
-      </SelectOption>,
-    );
-    return options;
-  }, [servers]);
-
-  const onServerSelect = React.useCallback(
-    (_event: React.MouseEvent | undefined, value: string | number | undefined) => {
-      if (typeof value === 'string') {
-        setServerKey(value);
-        if (value !== NEW_SERVER_KEY) {
-          // Pre-suggest the next configuration id.
-          setConfigId(getTemplateDisplayName(template?.name ?? 'my-guardrail'));
-        } else {
-          setConfigId(getTemplateDisplayName(template?.name ?? 'my-guardrail'));
-          setNewServerName(`${namespace}-guardrails`);
-        }
-      }
-      setIsServerOpen(false);
-    },
-    [template, namespace],
-  );
 
   const modelOptions = React.useMemo(() => {
     const options: React.ReactNode[] = [
@@ -175,14 +132,15 @@ const DeployGuardrailModal: React.FC<DeployGuardrailModalProps> = ({
   );
 
   const onSubmit = React.useCallback(async () => {
-    if (!template || !nameValid || !serverKey || !serverNameValid || !modelValid) {
+    if (!template || !nameValid || !modelValid) {
       return;
     }
     setIsSubmitting(true);
     setError(null);
     try {
-      await addGuardrailServerConfig('', namespace, serverName, {
-        configId,
+      await createConfigurationFromTemplate('', {
+        name,
+        namespace,
         templateName: template.name,
         templateNamespace: template.namespace,
         ...(modelWiringStarted
@@ -190,10 +148,10 @@ const DeployGuardrailModal: React.FC<DeployGuardrailModalProps> = ({
           : {}),
       });
       notification.success(
-        'Guardrail added',
-        `Guardrail ${configId} was added to server ${serverName} in namespace ${namespace}. It may take a moment for the server to pick it up.`,
+        'Configuration created',
+        `Configuration ${name} was created in namespace ${namespace}. Attach it to a guardrails server to activate it.`,
       );
-      onDeployed(namespace);
+      onCreated(namespace);
     } catch (e) {
       setError(e instanceof Error ? e : new Error(String(e)));
     } finally {
@@ -201,18 +159,15 @@ const DeployGuardrailModal: React.FC<DeployGuardrailModalProps> = ({
     }
   }, [
     template,
-    configId,
+    name,
     nameValid,
-    serverKey,
-    serverName,
-    serverNameValid,
     modelValid,
     modelWiringStarted,
     modelName,
     modelEndpoint,
     namespace,
     notification,
-    onDeployed,
+    onCreated,
   ]);
 
   if (!template) {
@@ -224,70 +179,27 @@ const DeployGuardrailModal: React.FC<DeployGuardrailModalProps> = ({
       isOpen
       onClose={onClose}
       variant="small"
-      aria-label="Deploy guardrail"
-      data-testid="deploy-guardrail-modal"
+      aria-label="Create configuration from template"
+      data-testid="add-configuration-modal"
     >
       <ModalHeader
-        title="Deploy guardrail"
-        description={`Add the ${getTemplateDisplayName(template.name)} template to a guardrails server.`}
+        title="Create configuration"
+        description={`Create a configuration from the ${getTemplateDisplayName(template.name)} template. Attach it to a guardrails server when you are ready to use it.`}
       />
       <ModalBody>
         <Form>
-          <FormGroup label="Server" isRequired fieldId="guardrail-deployment-server">
-            <Select
-              isOpen={isServerOpen}
-              onOpenChange={(open) => setIsServerOpen(open)}
-              onSelect={onServerSelect}
-              popperProps={{ appendTo: 'inline' }}
-              toggle={(toggleRef) => (
-                <MenuToggle
-                  ref={toggleRef}
-                  onClick={() => setIsServerOpen(!isServerOpen)}
-                  isExpanded={isServerOpen}
-                  isFullWidth
-                  data-testid="guardrail-deployment-server-select"
-                >
-                  {serverKey === NEW_SERVER_KEY ? 'New server…' : serverKey || 'Select a server'}
-                </MenuToggle>
-              )}
-              selected={serverKey}
-            >
-              <SelectList>{serverOptions}</SelectList>
-            </Select>
-            <FormHelperText>
-              <HelperText>
-                <HelperTextItem>
-                  A server hosts multiple guardrails; each one is selected by its configuration id.
-                </HelperTextItem>
-              </HelperText>
-            </FormHelperText>
-          </FormGroup>
-          {serverKey === NEW_SERVER_KEY && (
-            <FormGroup label="Server name" isRequired fieldId="guardrail-deployment-server-name">
-              <TextInput
-                isRequired
-                id="guardrail-deployment-server-name"
-                name="guardrail-deployment-server-name"
-                value={newServerName}
-                validated={newServerName === '' || serverNameValid ? 'default' : 'error'}
-                onChange={(_event, value) => setNewServerName(value)}
-                placeholder="For example, my-project-guardrails"
-                data-testid="guardrail-deployment-server-name-input"
-              />
-            </FormGroup>
-          )}
-          <FormGroup label="Configuration id" isRequired fieldId="guardrail-deployment-name">
+          <FormGroup label="Configuration name" isRequired fieldId="guardrail-configuration-name">
             <TextInput
               isRequired
-              id="guardrail-deployment-name"
-              name="guardrail-deployment-name"
-              value={configId}
-              validated={configId === '' || nameValid ? 'default' : 'error'}
-              onChange={(_event, value) => setConfigId(value)}
+              id="guardrail-configuration-name"
+              name="guardrail-configuration-name"
+              value={name}
+              validated={name === '' || nameValid ? 'default' : 'error'}
+              onChange={(_event, value) => setName(value)}
               placeholder="For example, my-pii-guardrail"
-              data-testid="guardrail-deployment-name-input"
+              data-testid="guardrail-configuration-name-input"
             />
-            {configId !== '' && !nameValid && (
+            {name !== '' && !nameValid && (
               <FormHelperText>
                 <HelperText>
                   <HelperTextItem variant="error">
@@ -298,7 +210,7 @@ const DeployGuardrailModal: React.FC<DeployGuardrailModalProps> = ({
               </FormHelperText>
             )}
           </FormGroup>
-          <FormGroup label="Model" fieldId="guardrail-deployment-model">
+          <FormGroup label="Model" fieldId="guardrail-configuration-model">
             <Select
               isOpen={isModelOpen}
               onOpenChange={(open) => setIsModelOpen(open)}
@@ -311,7 +223,7 @@ const DeployGuardrailModal: React.FC<DeployGuardrailModalProps> = ({
                   onClick={() => setIsModelOpen(!isModelOpen)}
                   isExpanded={isModelOpen}
                   isFullWidth
-                  data-testid="guardrail-deployment-model-select"
+                  data-testid="guardrail-configuration-model-select"
                 >
                   {modelsLoaded ? (
                     selectedModelKey === '__none__' ? (
@@ -344,25 +256,25 @@ const DeployGuardrailModal: React.FC<DeployGuardrailModalProps> = ({
               <FormGroup
                 label="Model name"
                 isRequired={modelWiringStarted}
-                fieldId="guardrail-deployment-model-name"
+                fieldId="guardrail-configuration-model-name"
               >
                 <TextInput
-                  id="guardrail-deployment-model-name"
-                  name="guardrail-deployment-model-name"
+                  id="guardrail-configuration-model-name"
+                  name="guardrail-configuration-model-name"
                   value={modelName}
                   onChange={(_event, value) => setModelName(value)}
                   placeholder="For example, Qwen/Qwen3-VL-30B-A3B-Instruct"
-                  data-testid="guardrail-deployment-model-name-input"
+                  data-testid="guardrail-configuration-model-name-input"
                 />
               </FormGroup>
               <FormGroup
                 label="Model endpoint"
                 isRequired={modelWiringStarted}
-                fieldId="guardrail-deployment-model-endpoint"
+                fieldId="guardrail-configuration-model-endpoint"
               >
                 <TextInput
-                  id="guardrail-deployment-model-endpoint"
-                  name="guardrail-deployment-model-endpoint"
+                  id="guardrail-configuration-model-endpoint"
+                  name="guardrail-configuration-model-endpoint"
                   value={modelEndpoint}
                   validated={
                     modelEndpoint === '' || isValidEndpoint(modelEndpoint.trim())
@@ -371,7 +283,7 @@ const DeployGuardrailModal: React.FC<DeployGuardrailModalProps> = ({
                   }
                   onChange={(_event, value) => setModelEndpoint(value)}
                   placeholder="For example, https://my-model-predictor.my-project.svc.cluster.local:8080/v1"
-                  data-testid="guardrail-deployment-model-endpoint-input"
+                  data-testid="guardrail-configuration-model-endpoint-input"
                 />
                 {modelEndpoint !== '' && !isValidEndpoint(modelEndpoint.trim()) && (
                   <FormHelperText>
@@ -389,10 +301,10 @@ const DeployGuardrailModal: React.FC<DeployGuardrailModalProps> = ({
         {error && (
           <Alert
             variant="danger"
-            title="Failed to add guardrail"
+            title="Failed to create configuration"
             isInline
             className="pf-v6-u-mt-md"
-            data-testid="deploy-guardrail-error"
+            data-testid="add-configuration-error"
           >
             {error.message}
           </Alert>
@@ -404,11 +316,11 @@ const DeployGuardrailModal: React.FC<DeployGuardrailModalProps> = ({
           onClick={onSubmit}
           isDisabled={isSubmitDisabled}
           isLoading={isSubmitting}
-          data-testid="guardrail-deployment-submit-button"
+          data-testid="add-configuration-submit-button"
         >
-          Deploy
+          Create
         </Button>
-        <Button variant="link" onClick={onClose} data-testid="guardrail-deployment-cancel-button">
+        <Button variant="link" onClick={onClose} data-testid="add-configuration-cancel-button">
           Cancel
         </Button>
       </ModalFooter>
@@ -416,4 +328,4 @@ const DeployGuardrailModal: React.FC<DeployGuardrailModalProps> = ({
   );
 };
 
-export default DeployGuardrailModal;
+export default AddConfigurationModal;

@@ -153,6 +153,19 @@ export type GuardrailTemplateUpsertRequest = {
   configYAML: string;
 };
 
+export type GuardrailConfigurationFromTemplateRequest = {
+  name: string;
+  namespace: string;
+  templateName: string;
+  templateNamespace?: string;
+  model?: GuardrailModelWiring;
+};
+
+export type GuardrailConfigAttachRequest = {
+  configId: string;
+  configurationName: string;
+};
+
 export type GuardrailConfigAddRequest = {
   configId: string;
   templateName: string;

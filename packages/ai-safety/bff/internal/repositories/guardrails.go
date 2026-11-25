@@ -628,26 +628,19 @@ func (r *GuardrailsRepository) UpdateConfiguration(
 	return &template, nil
 }
 
-// CreateDeploymentFromTemplate deploys a guardrail template into a namespace:
-// it copies the template ConfigMap into the target namespace and creates a
-// NemoGuardrails custom resource referencing the copy. The template is read
-// with the internal (service account) client; the copy and the CR are created
-// with the requesting user's client. When the request carries model wiring,
-// the copied config.yaml gains a main model entry and the CR gains the
-// MAIN_MODEL_BASE_URL and MAIN_MODEL_ENGINE environment variables, so
-// requests work with or without a model field.
-func (r *GuardrailsRepository) AddConfigToServer(
+// CreateConfigurationFromTemplate clones a catalog template into the user's
+// namespace as a guardrail configuration (step one of the two-step flow).
+// The configuration exists independently of any server; attaching it is a
+// separate action. The optional Model injects a main model entry into the
+// copied config.yaml.
+func (r *GuardrailsRepository) CreateConfigurationFromTemplate(
 	client k8s.KubernetesClientInterface,
 	internalClient k8s.KubernetesClientInterface,
 	ctx context.Context,
 	templateNamespace string,
-	namespace, serverName string,
-	request models.GuardrailConfigAddRequest,
-) (*models.GuardrailServer, error) {
-	if err := ValidateServerName(serverName); err != nil {
-		return nil, err
-	}
-	if err := ValidateConfigID(request.ConfigID); err != nil {
+	request models.GuardrailConfigurationFromTemplateRequest,
+) (*models.GuardrailConfiguration, error) {
+	if err := ValidateTemplateName(request.Name); err != nil {
 		return nil, err
 	}
 
@@ -670,33 +663,14 @@ func (r *GuardrailsRepository) AddConfigToServer(
 		return nil, fmt.Errorf("error fetching guardrail template %s: %w", request.TemplateName, err)
 	}
 
-	// Fetch the server CR up front so a duplicate configuration id fails
-	// before anything is created.
-	item, err := client.GetNemoGuardrails(ctx, namespace, serverName)
-	if err != nil && !apierrors.IsNotFound(err) {
-		return nil, fmt.Errorf("error fetching guardrails server %s: %w", serverName, err)
-	}
-	serverExists := err == nil
-	if serverExists {
-		// The configuration id is the mount directory name; duplicates are
-		// both an ambiguous reference and a colliding mount.
-		for _, entry := range nestedNemoConfigs(item) {
-			if entry.Name == request.ConfigID {
-				return nil, &ConfigIDExistsError{Server: serverName, ConfigID: request.ConfigID}
-			}
-		}
-	}
-
-	// Copy the template ConfigMap into the server's namespace. nemoConfigs
-	// reference ConfigMaps in the CR's own namespace, so the copy is required.
-	configMapName := fmt.Sprintf("guardrail-%s", request.ConfigID)
+	// Clone the template ConfigMap into the user's namespace as a
+	// configuration.
 	configMapCopy := &corev1.ConfigMap{
 		ObjectMeta: metav1.ObjectMeta{
-			Name: configMapName,
+			Name: request.Name,
 			Labels: map[string]string{
 				"nemo-guardrails-config":        "true",
 				constants.DashboardManagedLabel: "true",
-				constants.DeploymentConfigLabel: "true",
 			},
 			Annotations: map[string]string{
 				// Record where the copy came from so the configuration can
@@ -707,8 +681,6 @@ func (r *GuardrailsRepository) AddConfigToServer(
 		Data: template.Data,
 	}
 
-	hasModelSpec := false
-	mainModel := ""
 	if wiring != nil {
 		configYAML, ok := configMapCopy.Data[constants.GuardrailsConfigYAMLKey]
 		if !ok {
@@ -719,19 +691,61 @@ func (r *GuardrailsRepository) AddConfigToServer(
 			return nil, fmt.Errorf("error wiring model into template config: %w", err)
 		}
 		configMapCopy.Data[constants.GuardrailsConfigYAMLKey] = modified
-		hasModelSpec = true
-		mainModel = wiring.Name
 	}
 
-	if _, err := client.CreateConfigMap(ctx, namespace, configMapCopy); err != nil {
+	created, err := client.CreateConfigMap(ctx, request.Namespace, configMapCopy)
+	if err != nil {
 		return nil, err
 	}
 
-	// Add the configuration entry to the existing server, or create the
-	// server with it as the first configuration.
+	config := newConfigurationModel(created)
+	return &config, nil
+}
+
+// AttachConfigurationToServer attaches an existing guardrail configuration
+// to a guardrails server by patching the server's nemoConfigs (step two of
+// the two-step flow). When the server does not exist yet, it is created
+// with this configuration as its first.
+func (r *GuardrailsRepository) AttachConfigurationToServer(
+	client k8s.KubernetesClientInterface,
+	ctx context.Context,
+	namespace, serverName string,
+	request models.GuardrailConfigAttachRequest,
+) (*models.GuardrailServer, error) {
+	if err := ValidateServerName(serverName); err != nil {
+		return nil, err
+	}
+	if err := ValidateConfigID(request.ConfigID); err != nil {
+		return nil, err
+	}
+
+	// The configuration (ConfigMap) must exist in the namespace.
+	configMap, err := client.GetConfigMap(ctx, namespace, request.ConfigurationName)
+	if err != nil {
+		if apierrors.IsNotFound(err) {
+			return nil, err
+		}
+		return nil, fmt.Errorf("error fetching guardrail configuration %s: %w", request.ConfigurationName, err)
+	}
+
+	// Fetch the server CR up front so a duplicate configuration id fails
+	// before anything changes.
+	item, err := client.GetNemoGuardrails(ctx, namespace, serverName)
+	if err != nil && !apierrors.IsNotFound(err) {
+		return nil, fmt.Errorf("error fetching guardrails server %s: %w", serverName, err)
+	}
+	serverExists := err == nil
+	if serverExists {
+		for _, entry := range nestedNemoConfigs(item) {
+			if entry.Name == request.ConfigID {
+				return nil, &ConfigIDExistsError{Server: serverName, ConfigID: request.ConfigID}
+			}
+		}
+	}
+
 	nemoConfigEntry := map[string]interface{}{
 		"name":       request.ConfigID,
-		"configMaps": []interface{}{configMapName},
+		"configMaps": []interface{}{configMap.Name},
 	}
 	// A new server's first configuration is the default one.
 	if !serverExists {
@@ -745,19 +759,6 @@ func (r *GuardrailsRepository) AddConfigToServer(
 			"replicas":    int64(1),
 			"exposeRoute": true,
 			"nemoConfigs": []interface{}{nemoConfigEntry},
-		}
-		if wiring != nil {
-			// The server reads these when a request carries a model field.
-			spec["env"] = []interface{}{
-				map[string]interface{}{
-					"name":  constants.MainModelBaseURLEnv,
-					"value": wiring.Endpoint,
-				},
-				map[string]interface{}{
-					"name":  constants.MainModelEngineEnv,
-					"value": constants.MainModelEngineDefault,
-				},
-			}
 		}
 		cr := &unstructured.Unstructured{
 			Object: map[string]interface{}{
@@ -780,13 +781,10 @@ func (r *GuardrailsRepository) AddConfigToServer(
 			return nil, err
 		}
 	} else {
-		// Add the entry to the existing list. A model wiring on an existing
-		// server only takes effect for configurations that carry their own
-		// main model entry; the env on an existing CR is left untouched.
 		entries, _, _ := unstructured.NestedSlice(item.Object, "spec", "nemoConfigs")
 		entries = append(entries, nemoConfigEntry)
 		if err := unstructured.SetNestedSlice(item.Object, entries, "spec", "nemoConfigs"); err != nil {
-			return nil, fmt.Errorf("error adding configuration to server %s: %w", serverName, err)
+			return nil, fmt.Errorf("error attaching configuration to server %s: %w", serverName, err)
 		}
 		updatedCR, err = client.UpdateNemoGuardrails(ctx, namespace, item)
 		if err != nil {
@@ -794,23 +792,56 @@ func (r *GuardrailsRepository) AddConfigToServer(
 		}
 	}
 
+	// Build the server model with the updated CR.
 	configSources := map[string]models.GuardrailConfigSource{
-		configMapName: {
-			Name:         configMapName,
-			Found:        true,
-			Keys:         sortedKeys(template.Data),
-			HasModelSpec: hasModelSpec,
-			MainModel:    mainModel,
+		configMap.Name: {
+			Name:      configMap.Name,
+			Found:     true,
+			Keys:      sortedKeys(configMap.Data),
+			MainModel: mainModelNameFromConfig(configMap.Data[constants.GuardrailsConfigYAMLKey]),
 		},
 	}
 	server := newServerModel(updatedCR, configSources)
 	return &server, nil
 }
 
+// ConfigIDExistsError reports an attach attempt with a configuration id the
+// server already hosts.
+type ConfigIDExistsError struct {
+	Server   string
+	ConfigID string
+}
+
+func (e *ConfigIDExistsError) Error() string {
+	return fmt.Sprintf("guardrails server %s already hosts a configuration with id %s", e.Server, e.ConfigID)
+}
+
+// ConfigNotFoundError reports a reference to a configuration the server
+// does not host.
+type ConfigNotFoundError struct {
+	Server   string
+	ConfigID string
+}
+
+func (e *ConfigNotFoundError) Error() string {
+	return fmt.Sprintf("guardrails server %s does not host a configuration with id %s", e.Server, e.ConfigID)
+}
+
+// findNemoConfig finds a nemoConfigs entry by name.
+func findNemoConfig(entries []models.GuardrailNemoConfig, name string) (models.GuardrailNemoConfig, bool) {
+	for _, entry := range entries {
+		if entry.Name == name {
+			return entry, true
+		}
+	}
+	return models.GuardrailNemoConfig{}, false
+}
+
 // RemoveConfigFromServer removes a configuration from a guardrails server
-// and deletes the dashboard-created ConfigMaps for it. When the last
-// configuration is removed, the server itself is deleted; the return value
-// reports whether that happened.
+// by dropping its nemoConfigs entry. This detaches only: the configuration
+// ConfigMap remains as a detached configuration the user manages from the
+// Configurations tab. When the last configuration is removed, the server
+// itself is deleted; the return value reports whether that happened.
 func (r *GuardrailsRepository) RemoveConfigFromServer(
 	client k8s.KubernetesClientInterface,
 	ctx context.Context,
@@ -862,38 +893,6 @@ func (r *GuardrailsRepository) RemoveConfigFromServer(
 		return false, err
 	}
 	return false, nil
-}
-
-// ConfigIDExistsError reports an add attempt with a configuration id the
-// server already hosts.
-type ConfigIDExistsError struct {
-	Server   string
-	ConfigID string
-}
-
-func (e *ConfigIDExistsError) Error() string {
-	return fmt.Sprintf("guardrails server %s already hosts a configuration with id %s", e.Server, e.ConfigID)
-}
-
-// ConfigNotFoundError reports a reference to a configuration the server
-// does not host.
-type ConfigNotFoundError struct {
-	Server   string
-	ConfigID string
-}
-
-func (e *ConfigNotFoundError) Error() string {
-	return fmt.Sprintf("guardrails server %s does not host a configuration with id %s", e.Server, e.ConfigID)
-}
-
-// findNemoConfig finds a nemoConfigs entry by name.
-func findNemoConfig(entries []models.GuardrailNemoConfig, name string) (models.GuardrailNemoConfig, bool) {
-	for _, entry := range entries {
-		if entry.Name == name {
-			return entry, true
-		}
-	}
-	return models.GuardrailNemoConfig{}, false
 }
 
 // toStringSlice converts a string slice for unstructured nesting.

@@ -395,44 +395,37 @@ describe('Guardrails', () => {
     guardrailsPage.findServerDrawer().findByText('OPENAI_API_KEY').should('exist');
   });
 
-  it('should add a template to a server and switch to the servers tab', () => {
+  it('should create a configuration from a template', () => {
     initIntercepts({});
     guardrailsPage.visit();
 
-    guardrailsPage.findDeployButton('default-pii').click();
-    guardrailsPage.findDeployModal().should('exist');
+    guardrailsPage.findAddConfigButton('default-pii').click();
+    guardrailsPage.findAddConfigModal().should('exist');
 
-    // Select the existing server; the configuration id prefills.
-    guardrailsPage.findDeployServerSelect().click();
-    cy.findByRole('option', { name: /my-guardrails/ }).click();
-    guardrailsPage.findDeployNameInput().should('have.value', 'default-pii');
-    guardrailsPage.findDeployNameInput().clear();
-    guardrailsPage.findDeployNameInput().type('my-new-guardrail');
+    // The name prefills from the template display name.
+    guardrailsPage.findConfigNameInput().should('have.value', 'default-pii');
+    guardrailsPage.findConfigNameInput().clear();
+    guardrailsPage.findConfigNameInput().type('my-new-config');
 
-    // Register the POST response and the refreshed servers list including
-    // the new configuration before submitting.
+    // Register the POST response before submitting.
     cy.interceptApi(
-      'POST /api/:apiVersion/guardrails/servers/my-guardrails/configs',
+      'POST /api/:apiVersion/guardrails/configurations/from-template',
       {
         path: {
           apiVersion: CLIENT_API_VERSION,
         },
       },
-      mockGuardrailServer({
-        configs: [
-          mockGuardrailServerConfig({}),
-          mockGuardrailServerConfig({
-            configId: 'my-new-guardrail',
-            configMaps: ['guardrail-my-new-guardrail'],
-            default: false,
-            keys: ['config.yaml'],
-          }),
-        ],
+      mockGuardrailConfiguration({
+        name: 'my-new-config',
+        templateName: 'trustyai-service-operator-nemo-guardrails-default-pii',
+        templateNamespace: 'redhat-ods-applications',
+        attachedServers: [],
       }),
-    ).as('addConfig');
+    ).as('createConfig');
 
+    // The refreshed configurations list includes the new configuration.
     cy.interceptApi(
-      'GET /api/:apiVersion/guardrails/servers',
+      'GET /api/:apiVersion/guardrails/configurations',
       {
         path: {
           apiVersion: CLIENT_API_VERSION,
@@ -442,40 +435,30 @@ describe('Guardrails', () => {
         },
       },
       [
-        mockGuardrailServer({
-          configs: [
-            mockGuardrailServerConfig({}),
-            mockGuardrailServerConfig({
-              configId: 'my-new-guardrail',
-              configMaps: ['guardrail-my-new-guardrail'],
-              default: false,
-              keys: ['config.yaml'],
-            }),
-          ],
+        mockGuardrailConfiguration({}),
+        mockGuardrailConfiguration({
+          name: 'my-new-config',
+          templateName: 'trustyai-service-operator-nemo-guardrails-default-pii',
+          templateNamespace: 'redhat-ods-applications',
+          attachedServers: [],
         }),
       ],
     );
 
-    // Wait for the submit button to become enabled (the page namespace may
-    // still be defaulting when the modal opens).
-    guardrailsPage.findDeploySubmitButton().should('be.enabled');
-    guardrailsPage.findDeploySubmitButton().click();
+    guardrailsPage.findAddConfigSubmitButton().should('be.enabled');
+    guardrailsPage.findAddConfigSubmitButton().click();
 
-    cy.wait('@addConfig').then((interception) => {
+    cy.wait('@createConfig').then((interception) => {
       expect(interception.request.body).to.eql({
-        configId: 'my-new-guardrail',
+        name: 'my-new-config',
+        namespace: TEST_NAMESPACE,
         templateName: 'trustyai-service-operator-nemo-guardrails-default-pii',
         templateNamespace: 'redhat-ods-applications',
       });
     });
 
-    // The page switches to the servers tab and the configuration appears on
-    // the server row.
-    guardrailsPage.findServersTable().should('exist');
-    guardrailsPage
-      .findServerRow('my-guardrails')
-      .findByTestId('guardrails-server-config-my-guardrails-my-new-guardrail')
-      .should('exist');
+    // The page switches to the Configurations tab showing the new entry.
+    guardrailsPage.findConfigurationRow('my-new-config').should('exist');
   });
 
   it('should delete a server from the servers tab', () => {
@@ -524,46 +507,43 @@ describe('Guardrails', () => {
     initIntercepts({});
     guardrailsPage.visit();
 
-    guardrailsPage.findDeployButton('default-pii').click();
-    guardrailsPage.findDeployModal().should('exist');
-    guardrailsPage.findDeployNameInput().type('Invalid Name');
-    guardrailsPage.findDeploySubmitButton().should('be.disabled');
+    guardrailsPage.findAddConfigButton('default-pii').click();
+    guardrailsPage.findAddConfigModal().should('exist');
+    guardrailsPage.findConfigNameInput().type('Invalid Name');
+    guardrailsPage.findAddConfigSubmitButton().should('be.disabled');
   });
 
-  it('should wire a model when deploying a template', () => {
+  it('should wire a model when creating a configuration from a template', () => {
     initIntercepts({});
     guardrailsPage.visit();
 
-    guardrailsPage.findDeployButton('default-pii').click();
-    guardrailsPage.findDeployModal().should('exist');
+    guardrailsPage.findAddConfigButton('default-pii').click();
+    guardrailsPage.findAddConfigModal().should('exist');
 
-    guardrailsPage.findDeployServerSelect().click();
-    cy.findByRole('option', { name: /my-guardrails/ }).click();
-    guardrailsPage.findDeployNameInput().clear();
-    guardrailsPage.findDeployNameInput().type('my-wired-guardrail');
+    guardrailsPage.findConfigNameInput().clear();
+    guardrailsPage.findConfigNameInput().type('my-wired-config');
 
-    // Select the served model from the namespace list; the wiring rides the
-    // request. The option's accessible name includes the kind description,
-    // so match partially.
-    guardrailsPage.findDeployModelSelect().click();
+    // Select the served model; the wiring rides the request.
+    guardrailsPage.findModelSelect().click();
     cy.findByRole('option', { name: /my-model/ }).click();
 
     cy.interceptApi(
-      'POST /api/:apiVersion/guardrails/servers/my-guardrails/configs',
+      'POST /api/:apiVersion/guardrails/configurations/from-template',
       {
         path: {
           apiVersion: CLIENT_API_VERSION,
         },
       },
-      mockGuardrailServer({}),
-    ).as('addWiredConfig');
+      mockGuardrailConfiguration({ name: 'my-wired-config' }),
+    ).as('createWiredConfig');
 
-    guardrailsPage.findDeploySubmitButton().should('be.enabled');
-    guardrailsPage.findDeploySubmitButton().click();
+    guardrailsPage.findAddConfigSubmitButton().should('be.enabled');
+    guardrailsPage.findAddConfigSubmitButton().click();
 
-    cy.wait('@addWiredConfig').then((interception) => {
+    cy.wait('@createWiredConfig').then((interception) => {
       expect(interception.request.body).to.eql({
-        configId: 'my-wired-guardrail',
+        name: 'my-wired-config',
+        namespace: TEST_NAMESPACE,
         templateName: 'trustyai-service-operator-nemo-guardrails-default-pii',
         templateNamespace: 'redhat-ods-applications',
         model: {

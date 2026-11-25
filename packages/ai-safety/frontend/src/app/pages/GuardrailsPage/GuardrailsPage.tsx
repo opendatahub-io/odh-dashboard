@@ -27,7 +27,7 @@ import ConfigurationDrawerPanel from './ConfigurationDrawerPanel';
 import ServersTab from './ServersTab';
 import TemplateDrawerPanel from './TemplateDrawerPanel';
 import ServerDrawerPanel from './ServerDrawerPanel';
-import DeployGuardrailModal from './DeployGuardrailModal';
+import AddConfigurationModal from './AddConfigurationModal';
 import DeleteServerModal from './DeleteServerModal';
 import TestGuardrailModal from './TestGuardrailModal';
 import ManageTemplateModal, { ManageTemplateTarget } from './ManageTemplateModal';
@@ -42,7 +42,7 @@ const GuardrailsPage: React.FC = () => {
   const [activeTabKey, setActiveTabKey] = React.useState<string | number>(CATALOG_TAB);
   const [selectedTemplate, setSelectedTemplate] = React.useState<GuardrailTemplate | null>(null);
   const [selectedServer, setSelectedServer] = React.useState<string | null>(null);
-  const [deployTemplate, setDeployTemplate] = React.useState<GuardrailTemplate | null>(null);
+  const [addConfigTemplate, setAddConfigTemplate] = React.useState<GuardrailTemplate | null>(null);
   const [deleteServer, setDeleteServer] = React.useState<GuardrailServer | null>(null);
   const [testConfig, setTestConfig] = React.useState<{
     namespace: string;
@@ -119,17 +119,17 @@ const GuardrailsPage: React.FC = () => {
     }
   }, [removeConfig, namespace, refreshServers]);
 
-  const onDeployed = React.useCallback(
-    (deployedNamespace: string) => {
-      setDeployTemplate(null);
-      const match = namespaces.find((ns) => ns.name === deployedNamespace);
-      updatePreferredNamespace(match ?? { name: deployedNamespace });
+  const onConfigurationCreated = React.useCallback(
+    (createdNamespace: string) => {
+      setAddConfigTemplate(null);
+      const match = namespaces.find((ns) => ns.name === createdNamespace);
+      updatePreferredNamespace(match ?? { name: createdNamespace });
       setSelectedTemplate(null);
       setSelectedServer(null);
-      setActiveTabKey(SERVERS_TAB);
-      refreshServers();
+      setActiveTabKey(CONFIGURATIONS_TAB);
+      refreshConfigurations();
     },
-    [namespaces, updatePreferredNamespace, refreshServers],
+    [namespaces, updatePreferredNamespace, refreshConfigurations],
   );
 
   const onConfigurationDeleted = React.useCallback(() => {
@@ -214,7 +214,7 @@ const GuardrailsPage: React.FC = () => {
                     templatesLoaded={templatesLoaded}
                     templatesError={templatesError}
                     onSelect={setSelectedTemplate}
-                    onDeploy={setDeployTemplate}
+                    onAddConfiguration={setAddConfigTemplate}
                   />
                 </Tab>
                 <Tab
@@ -248,12 +248,11 @@ const GuardrailsPage: React.FC = () => {
           </DrawerContentBody>
         </DrawerContent>
       </Drawer>
-      <DeployGuardrailModal
-        template={deployTemplate}
+      <AddConfigurationModal
+        template={addConfigTemplate}
         defaultNamespace={namespace}
-        servers={servers}
-        onClose={() => setDeployTemplate(null)}
-        onDeployed={onDeployed}
+        onClose={() => setAddConfigTemplate(null)}
+        onCreated={onConfigurationCreated}
       />
       <DeleteServerModal
         server={deleteServer}

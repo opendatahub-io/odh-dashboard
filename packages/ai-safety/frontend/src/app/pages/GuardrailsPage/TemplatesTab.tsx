@@ -24,7 +24,7 @@ type TemplatesTabProps = {
   templatesLoaded: boolean;
   templatesError?: Error;
   onSelect: (template: GuardrailTemplate | null) => void;
-  onDeploy: (template: GuardrailTemplate | null) => void;
+  onAddConfiguration: (template: GuardrailTemplate | null) => void;
 };
 
 const TemplatesTab: React.FC<TemplatesTabProps> = ({
@@ -32,7 +32,7 @@ const TemplatesTab: React.FC<TemplatesTabProps> = ({
   templatesLoaded,
   templatesError,
   onSelect,
-  onDeploy,
+  onAddConfiguration,
 }) => {
   const [query, setQuery] = React.useState('');
 
@@ -95,7 +95,7 @@ const TemplatesTab: React.FC<TemplatesTabProps> = ({
             <Tr
               key={`${template.namespace}/${template.name}`}
               onRowClick={(event) => {
-                // Ignore clicks that propagate up from the deploy button and
+                // Ignore clicks that propagate up from the add button and
                 // other interactive descendants — they have their own handlers.
                 const clickedInteractiveDescendant =
                   event?.target instanceof Element &&
@@ -149,10 +149,10 @@ const TemplatesTab: React.FC<TemplatesTabProps> = ({
               <Td dataLabel="Actions">
                 <Button
                   variant="secondary"
-                  onClick={() => onDeploy(template)}
-                  data-testid={`guardrails-template-deploy-${getTemplateDisplayName(template.name)}`}
+                  onClick={() => onAddConfiguration(template)}
+                  data-testid={`guardrails-template-add-${getTemplateDisplayName(template.name)}`}
                 >
-                  Deploy
+                  Use this template
                 </Button>
               </Td>
             </Tr>

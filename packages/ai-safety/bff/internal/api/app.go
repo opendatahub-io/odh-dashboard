@@ -34,16 +34,17 @@ const (
 	UserPath        = ApiPathPrefix + "/user"
 	NamespacePath   = ApiPathPrefix + "/namespaces"
 
-	GuardrailsTemplatesPath           = ApiPathPrefix + "/guardrails/templates"
-	GuardrailsTemplateDetailPath      = ApiPathPrefix + "/guardrails/templates/:name"
-	GuardrailsConfigurationsPath      = ApiPathPrefix + "/guardrails/configurations"
-	GuardrailsConfigurationDetailPath = ApiPathPrefix + "/guardrails/configurations/:name"
-	GuardrailsServersPath             = ApiPathPrefix + "/guardrails/servers"
-	GuardrailsServerDetailPath        = ApiPathPrefix + "/guardrails/servers/:name"
-	GuardrailsServerConfigsPath       = ApiPathPrefix + "/guardrails/servers/:name/configs"
-	GuardrailsServerConfigDetailPath  = ApiPathPrefix + "/guardrails/servers/:name/configs/:configId"
-	GuardrailsServerConfigTestPath    = ApiPathPrefix + "/guardrails/servers/:name/configs/:configId/test"
-	ModelsPath                        = ApiPathPrefix + "/models"
+	GuardrailsTemplatesPath                  = ApiPathPrefix + "/guardrails/templates"
+	GuardrailsTemplateDetailPath             = ApiPathPrefix + "/guardrails/templates/:name"
+	GuardrailsConfigurationsPath             = ApiPathPrefix + "/guardrails/configurations"
+	GuardrailsConfigurationDetailPath        = ApiPathPrefix + "/guardrails/configurations/:name"
+	GuardrailsConfigurationsFromTemplatePath = ApiPathPrefix + "/guardrails/configurations/from-template"
+	GuardrailsServersPath                    = ApiPathPrefix + "/guardrails/servers"
+	GuardrailsServerDetailPath               = ApiPathPrefix + "/guardrails/servers/:name"
+	GuardrailsServerConfigsPath              = ApiPathPrefix + "/guardrails/servers/:name/configs"
+	GuardrailsServerConfigDetailPath         = ApiPathPrefix + "/guardrails/servers/:name/configs/:configId"
+	GuardrailsServerConfigTestPath           = ApiPathPrefix + "/guardrails/servers/:name/configs/:configId/test"
+	ModelsPath                               = ApiPathPrefix + "/models"
 )
 
 type App struct {
@@ -197,11 +198,12 @@ func (app *App) Routes() http.Handler {
 	apiRouter.GET(GuardrailsConfigurationsPath, app.GetGuardrailConfigurationsHandler)
 	apiRouter.GET(GuardrailsConfigurationDetailPath, app.GetGuardrailConfigurationHandler)
 	apiRouter.POST(GuardrailsConfigurationsPath, app.CreateGuardrailConfigurationHandler)
+	apiRouter.POST(GuardrailsConfigurationsFromTemplatePath, app.CreateGuardrailConfigurationFromTemplateHandler)
 	apiRouter.PUT(GuardrailsConfigurationDetailPath, app.UpdateGuardrailConfigurationHandler)
 	apiRouter.DELETE(GuardrailsConfigurationDetailPath, app.DeleteGuardrailConfigurationHandler)
 	apiRouter.GET(GuardrailsServersPath, app.AttachNamespace(app.GetGuardrailServersHandler))
 	apiRouter.GET(GuardrailsServerDetailPath, app.AttachNamespace(app.GetGuardrailServerHandler))
-	apiRouter.POST(GuardrailsServerConfigsPath, app.AttachNamespace(app.AddGuardrailServerConfigHandler))
+	apiRouter.POST(GuardrailsServerConfigsPath, app.AttachNamespace(app.AttachGuardrailServerConfigHandler))
 	apiRouter.DELETE(GuardrailsServerConfigDetailPath, app.AttachNamespace(app.RemoveGuardrailServerConfigHandler))
 	apiRouter.DELETE(GuardrailsServerDetailPath, app.AttachNamespace(app.DeleteGuardrailServerHandler))
 	apiRouter.POST(GuardrailsServerConfigTestPath, app.AttachNamespace(app.TestGuardrailServerConfigHandler))

@@ -9,7 +9,8 @@ import {
 } from 'mod-arch-core';
 import { BFF_API_VERSION, URL_PREFIX } from '~/app/utilities/const';
 import {
-  GuardrailConfigAddRequest,
+  GuardrailConfigAttachRequest,
+  GuardrailConfigurationFromTemplateRequest,
   GuardrailConfiguration,
   GuardrailConfigurationDetail,
   GuardrailConfigurationUpsertRequest,
@@ -88,31 +89,6 @@ export const getGuardrailServer =
       }
       throw new Error('Invalid response format');
     });
-
-export const addGuardrailServerConfig = (
-  hostPath: string,
-  namespace: string,
-  serverName: string,
-  request: GuardrailConfigAddRequest,
-): Promise<GuardrailServer> =>
-  handleRestFailures(
-    restCREATE(
-      hostPath,
-      `${URL_PREFIX}/api/${BFF_API_VERSION}/guardrails/servers/${serverName}/configs`,
-      {
-        configId: request.configId,
-        templateName: request.templateName,
-        ...(request.templateNamespace ? { templateNamespace: request.templateNamespace } : {}),
-        ...(request.model ? { model: request.model } : {}),
-      },
-      { namespace },
-    ),
-  ).then((response) => {
-    if (isModArchResponse<GuardrailServer>(response)) {
-      return response.data;
-    }
-    throw new Error('Invalid response format');
-  });
 
 export const removeGuardrailServerConfig = (
   hostPath: string,
@@ -223,6 +199,52 @@ export const deleteGuardrailConfiguration = (
       { parseJSON: false },
     ),
   ).then(() => undefined);
+
+export const createConfigurationFromTemplate = (
+  hostPath: string,
+  request: GuardrailConfigurationFromTemplateRequest,
+): Promise<GuardrailConfiguration> =>
+  handleRestFailures(
+    restCREATE(
+      hostPath,
+      `${URL_PREFIX}/api/${BFF_API_VERSION}/guardrails/configurations/from-template`,
+      {
+        name: request.name,
+        namespace: request.namespace,
+        templateName: request.templateName,
+        ...(request.templateNamespace ? { templateNamespace: request.templateNamespace } : {}),
+        ...(request.model ? { model: request.model } : {}),
+      },
+    ),
+  ).then((response) => {
+    if (isModArchResponse<GuardrailConfiguration>(response)) {
+      return response.data;
+    }
+    throw new Error('Invalid response format');
+  });
+
+export const attachConfigurationToServer = (
+  hostPath: string,
+  namespace: string,
+  serverName: string,
+  request: GuardrailConfigAttachRequest,
+): Promise<GuardrailServer> =>
+  handleRestFailures(
+    restCREATE(
+      hostPath,
+      `${URL_PREFIX}/api/${BFF_API_VERSION}/guardrails/servers/${serverName}/configs`,
+      {
+        configId: request.configId,
+        configurationName: request.configurationName,
+      },
+      { namespace },
+    ),
+  ).then((response) => {
+    if (isModArchResponse<GuardrailServer>(response)) {
+      return response.data;
+    }
+    throw new Error('Invalid response format');
+  });
 
 export const getServingModels =
   (hostPath: string, namespace: string) =>

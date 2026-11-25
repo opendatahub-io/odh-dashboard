@@ -180,17 +180,27 @@ type GuardrailModelWiring struct {
 	Endpoint string `json:"endpoint"`
 }
 
-// GuardrailConfigAddRequest is the request body for adding a guardrail
-// configuration (from a template) to a guardrails server. When the server
-// does not exist yet, it is created with this configuration as its first.
-// The optional Model wires the configuration to a serving model: it sets
-// MAIN_MODEL_BASE_URL on the server CR and injects a main model entry into
-// the copied config.yaml.
-type GuardrailConfigAddRequest struct {
-	ConfigID          string                `json:"configId"`
+// GuardrailConfigurationFromTemplateRequest is the request body for creating
+// a guardrail configuration by cloning a catalog template into the user's
+// namespace. This is step one of the two-step flow: the configuration is
+// created independently of any server; attaching it to a server is a
+// separate action.
+type GuardrailConfigurationFromTemplateRequest struct {
+	Name              string                `json:"name"`
+	Namespace         string                `json:"namespace"`
 	TemplateName      string                `json:"templateName"`
 	TemplateNamespace string                `json:"templateNamespace,omitempty"`
 	Model             *GuardrailModelWiring `json:"model,omitempty"`
+}
+
+// GuardrailConfigAttachRequest is the request body for attaching an existing
+// guardrail configuration to a guardrails server. This is step two of the
+// two-step flow: the configuration (ConfigMap) already exists; this patches
+// the server's nemoConfigs to reference it. When the server does not exist
+// yet, it is created with this configuration as its first.
+type GuardrailConfigAttachRequest struct {
+	ConfigID          string `json:"configId"`
+	ConfigurationName string `json:"configurationName"`
 }
 
 // GuardrailConfigurationUpsertRequest is the request body for creating or

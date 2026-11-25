@@ -411,39 +411,37 @@ var (
 	_ httprouter.Handle = (*App)(nil).GetGuardrailServersHandler
 )
 
-func TestAddGuardrailServerConfigHandler(t *testing.T) {
+func TestCreateGuardrailConfigurationFromTemplateHandler(t *testing.T) {
 	body := map[string]interface{}{
-		"configId":     "new-guardrail",
+		"name":         "new-guardrail",
+		"namespace":    "test-ns",
 		"templateName": "trustyai-service-operator-nemo-guardrails-default-pii",
 	}
 	recorder, responseBody := setupGuardrailsRequestWithBody(
-		t, http.MethodPost, "/api/v1/guardrails/servers/my-guardrails/configs?namespace=test-ns", true, true, body)
+		t, http.MethodPost, "/api/v1/guardrails/configurations/from-template", true, true, body)
 
 	require.Equal(t, http.StatusCreated, recorder.Code)
 	data, ok := responseBody["data"].(map[string]interface{})
 	require.True(t, ok, "expected data object in response")
-	assert.Equal(t, "my-guardrails", data["name"])
+	assert.Equal(t, "new-guardrail", data["name"])
 	assert.Equal(t, "test-ns", data["namespace"])
-	configs, ok := data["configs"].([]interface{})
-	require.True(t, ok)
-	require.Len(t, configs, 2)
-	config := configs[1].(map[string]interface{})
-	assert.Equal(t, "new-guardrail", config["configId"])
 }
 
-func TestAddGuardrailServerConfigHandlerForbidden(t *testing.T) {
+func TestCreateConfigurationFromTemplateHandlerForbidden(t *testing.T) {
 	body := map[string]interface{}{
-		"configId":     "new-guardrail",
+		"name":         "new-guardrail",
+		"namespace":    "test-ns",
 		"templateName": "trustyai-service-operator-nemo-guardrails-default-pii",
 	}
 	recorder, _ := setupGuardrailsRequestWithBody(
-		t, http.MethodPost, "/api/v1/guardrails/servers/my-guardrails/configs?namespace=test-ns", true, false, body)
+		t, http.MethodPost, "/api/v1/guardrails/configurations/from-template", true, false, body)
 	assert.Equal(t, http.StatusForbidden, recorder.Code)
 }
 
-func TestAddGuardrailServerConfigHandlerInvalidName(t *testing.T) {
+func TestCreateConfigurationFromTemplateHandlerInvalidName(t *testing.T) {
 	body := map[string]interface{}{
-		"configId":     "new-guardrail",
+		"name":         "new-guardrail",
+		"namespace":    "test-ns",
 		"templateName": "trustyai-service-operator-nemo-guardrails-default-pii",
 	}
 	recorder, _ := setupGuardrailsRequestWithBody(
@@ -451,55 +449,60 @@ func TestAddGuardrailServerConfigHandlerInvalidName(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, recorder.Code)
 }
 
-func TestAddGuardrailServerConfigHandlerMissingFields(t *testing.T) {
+func TestCreateConfigurationFromTemplateHandlerMissingFields(t *testing.T) {
 	body := map[string]interface{}{
-		"configId": "new-guardrail",
+		"name": "new-guardrail",
 	}
 	recorder, _ := setupGuardrailsRequestWithBody(
-		t, http.MethodPost, "/api/v1/guardrails/servers/my-guardrails/configs?namespace=test-ns", true, true, body)
+		t, http.MethodPost, "/api/v1/guardrails/configurations/from-template", true, true, body)
 	assert.Equal(t, http.StatusBadRequest, recorder.Code)
 }
 
-func TestAddGuardrailServerConfigHandlerMissingTemplate(t *testing.T) {
+func TestCreateConfigurationFromTemplateHandlerMissingTemplate(t *testing.T) {
 	body := map[string]interface{}{
-		"configId":     "new-guardrail",
+		"name":         "new-guardrail",
+		"namespace":    "test-ns",
 		"templateName": "missing-template",
 	}
 	recorder, _ := setupGuardrailsRequestWithBody(
-		t, http.MethodPost, "/api/v1/guardrails/servers/my-guardrails/configs?namespace=test-ns", true, true, body)
+		t, http.MethodPost, "/api/v1/guardrails/configurations/from-template", true, true, body)
 	assert.Equal(t, http.StatusNotFound, recorder.Code)
 }
 
-func TestAddGuardrailServerConfigHandlerAlreadyExists(t *testing.T) {
+func TestAttachConfigurationToServerHandlerAlreadyExists(t *testing.T) {
 	// my-guardrails already hosts the main-config configuration via
-	// guardrailsTestDeploymentCR; adding the same id conflicts.
-	body := map[string]interface{}{
-		"configId":     "main-config",
-		"templateName": "trustyai-service-operator-nemo-guardrails-default-pii",
+	// guardrailsTestDeploymentCR; attaching the same id conflicts.
+	client := &guardrailsFakeClient{
+		configMaps: []corev1.ConfigMap{{
+			ObjectMeta: metav1.ObjectMeta{Namespace: "test-ns", Name: "main-config"},
+			Data:       map[string]string{"config.yaml": "passthrough: true\n"},
+		}},
+		nemoGuardrails: []unstructured.Unstructured{guardrailsTestDeploymentCR()},
+		allowList:      true,
+		allowCreate:    true,
 	}
-	recorder, _ := setupGuardrailsRequestWithBody(
-		t, http.MethodPost, "/api/v1/guardrails/servers/my-guardrails/configs?namespace=test-ns", true, true, body)
+	body := map[string]interface{}{
+		"configId":          "main-config",
+		"configurationName": "main-config",
+	}
+	recorder, _ := performGuardrailsRequest(t, client, http.MethodPost, "/api/v1/guardrails/servers/my-guardrails/configs?namespace=test-ns", body)
 	assert.Equal(t, http.StatusConflict, recorder.Code)
 }
 
-func TestAddGuardrailServerConfigFromUserTemplate(t *testing.T) {
+func TestCreateConfigurationFromTemplateFromUserTemplate(t *testing.T) {
 	body := map[string]interface{}{
-		"configId":          "new-guardrail",
+		"name":              "new-guardrail",
+		"namespace":         "test-ns",
 		"templateName":      "my-custom-guardrail",
 		"templateNamespace": "test-ns",
 	}
 	recorder, responseBody := setupGuardrailsRequestWithBody(
-		t, http.MethodPost, "/api/v1/guardrails/servers/my-guardrails/configs?namespace=test-ns", true, true, body)
+		t, http.MethodPost, "/api/v1/guardrails/configurations/from-template", true, true, body)
 
 	require.Equal(t, http.StatusCreated, recorder.Code)
 	data, ok := responseBody["data"].(map[string]interface{})
 	require.True(t, ok, "expected data object in response")
-	assert.Equal(t, "my-guardrails", data["name"])
-	configs, ok := data["configs"].([]interface{})
-	require.True(t, ok)
-	require.Len(t, configs, 2)
-	config := configs[1].(map[string]interface{})
-	assert.Equal(t, "new-guardrail", config["configId"])
+	assert.Equal(t, "new-guardrail", data["name"])
 }
 
 func (f *guardrailsFakeClient) DeleteNemoGuardrails(_ context.Context, namespace string, name string) error {
@@ -724,7 +727,7 @@ func TestGetServingModelsHandlerMissingNamespace(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, recorder.Code)
 }
 
-func TestAddGuardrailServerConfigHandlerWithModel(t *testing.T) {
+func TestCreateConfigurationFromTemplateHandlerWithModel(t *testing.T) {
 	client := &guardrailsFakeClient{
 		configMaps:  guardrailsTestConfigMaps(),
 		allowList:   true,
@@ -732,44 +735,30 @@ func TestAddGuardrailServerConfigHandlerWithModel(t *testing.T) {
 	}
 
 	requestBody := map[string]interface{}{
-		"configId":     "wired-guardrail",
+		"name":         "wired-guardrail",
+		"namespace":    "test-ns",
 		"templateName": "trustyai-service-operator-nemo-guardrails-default-pii",
 		"model": map[string]interface{}{
 			"name":     "my-model",
 			"endpoint": "https://my-model.test-ns.svc.cluster.local:8000",
 		},
 	}
-	recorder, body := performGuardrailsRequest(t, client, http.MethodPost, "/api/v1/guardrails/servers/new-server/configs?namespace=test-ns", requestBody)
+	recorder, body := performGuardrailsRequest(t, client, http.MethodPost, "/api/v1/guardrails/configurations/from-template", requestBody)
 	require.Equal(t, http.StatusCreated, recorder.Code)
 
 	data, ok := body["data"].(map[string]interface{})
 	require.True(t, ok)
-	configs, ok := data["configs"].([]interface{})
-	require.True(t, ok)
-	require.Len(t, configs, 1)
-	config := configs[0].(map[string]interface{})
-	assert.Equal(t, true, config["modelWired"])
-	assert.Equal(t, "my-model", config["mainModel"])
+	assert.Equal(t, "wired-guardrail", data["name"])
+	assert.Equal(t, "test-ns", data["namespace"])
 
 	// The CR carries the model wiring environment variables.
-	var created *unstructured.Unstructured
-	for i := range client.nemoGuardrails {
-		if client.nemoGuardrails[i].GetName() == "new-server" {
-			created = &client.nemoGuardrails[i]
-		}
-	}
-	require.NotNil(t, created)
-	env, found, err := unstructured.NestedSlice(created.Object, "spec", "env")
-	require.NoError(t, err)
-	require.True(t, found)
-	require.Len(t, env, 2)
-	assert.Equal(t, map[string]interface{}{"name": "MAIN_MODEL_BASE_URL", "value": "https://my-model.test-ns.svc.cluster.local:8000/v1"}, env[0])
-	assert.Equal(t, map[string]interface{}{"name": "MAIN_MODEL_ENGINE", "value": "openai"}, env[1])
+	// The from-template flow creates no server, only a configuration.
+	// The from-template flow does not create or modify any server.
 
 	// The copied ConfigMap's config.yaml gained a main model entry.
 	var copied *corev1.ConfigMap
 	for i := range client.configMaps {
-		if client.configMaps[i].Namespace == "test-ns" && client.configMaps[i].Name == "guardrail-wired-guardrail" {
+		if client.configMaps[i].Namespace == "test-ns" && client.configMaps[i].Name == "wired-guardrail" {
 			copied = &client.configMaps[i]
 		}
 	}
@@ -796,7 +785,7 @@ func TestAddGuardrailServerConfigHandlerInvalidModel(t *testing.T) {
 			"endpoint": "not a url",
 		},
 	}
-	recorder, _ := performGuardrailsRequest(t, client, http.MethodPost, "/api/v1/guardrails/servers/my-guardrails/configs?namespace=test-ns", requestBody)
+	recorder, _ := performGuardrailsRequest(t, client, http.MethodPost, "/api/v1/guardrails/configurations/from-template", requestBody)
 	assert.Equal(t, http.StatusBadRequest, recorder.Code)
 }
 
