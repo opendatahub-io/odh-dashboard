@@ -109,10 +109,8 @@ export const lifecycleExtensions: LLMDServingExtension[] = [
     flags: { required: [SupportedArea.LLMD_SERVING] },
     properties: {
       platform: SupportedArea.LLMD_SERVING,
-      modelLabelSelector: (name) => ({
-        'app.kubernetes.io/name': name,
-        'app.kubernetes.io/part-of': 'llminferenceservice',
-      }),
+      modelNameLabel: 'app.kubernetes.io/name',
+      additionalLabels: { 'app.kubernetes.io/part-of': 'llminferenceservice' },
       resources: [
         {
           apiGroup: 'apps',
