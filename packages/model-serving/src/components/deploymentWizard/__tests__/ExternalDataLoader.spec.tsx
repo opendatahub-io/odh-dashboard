@@ -16,6 +16,7 @@ it.each([false, true])(
     const field: WizardField = {
       id: 'probe',
       type: 'addition',
+      isActive: () => true,
       reducerFunctions: { setFieldData: (value) => value, getInitialFieldData },
       externalDataHook: () => snapshot,
       component: () => null,
