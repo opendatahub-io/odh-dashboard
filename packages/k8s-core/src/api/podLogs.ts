@@ -1,5 +1,10 @@
-import { commonFetch, getK8sResourceURL } from '@openshift/dynamic-plugin-sdk-utils';
+import {
+  commonFetch,
+  getK8sResourceURL,
+  K8sStatusError as SdkK8sStatusError,
+} from '@openshift/dynamic-plugin-sdk-utils';
 import { PodModel } from './models';
+import { K8sStatusError } from '../errorUtils';
 
 type PodLogSnapshotRequest = {
   namespace: string;
@@ -40,7 +45,13 @@ export const fetchPodLogSnapshot = async ({
     { headers: { Accept: 'text/plain, application/json' }, signal },
     undefined,
     true,
-  );
+  ).catch((error: unknown) => {
+    // Host fetch implementations may throw either the SDK or Dashboard status error.
+    if (error instanceof SdkK8sStatusError) {
+      throw new K8sStatusError(error.status);
+    }
+    throw error;
+  });
   if (!response.ok) {
     throw new PodLogHttpError(response.status);
   }

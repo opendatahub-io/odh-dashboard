@@ -1,4 +1,7 @@
-import { commonFetch } from '@openshift/dynamic-plugin-sdk-utils';
+import {
+  commonFetch,
+  K8sStatusError as SdkK8sStatusError,
+} from '@openshift/dynamic-plugin-sdk-utils';
 import { K8sStatusError } from '../../errorUtils';
 import { fetchPodLogSnapshot, PodLogHttpError } from '../podLogs';
 
@@ -40,6 +43,21 @@ it('preserves an SDK Kubernetes error', async () => {
   });
   fetchMock.mockRejectedValue(error);
   await expect(fetchPodLogSnapshot({ ...target, previous: false })).rejects.toBe(error);
+});
+
+it.each([400, 403, 404])('normalizes the SDK status error with code %s', async (code) => {
+  const status = {
+    apiVersion: 'v1',
+    kind: 'Status',
+    code,
+    message: 'Request failed',
+    reason: 'Failure',
+    status: 'Failure' as const,
+  };
+  fetchMock.mockRejectedValue(new SdkK8sStatusError(status));
+  const request = fetchPodLogSnapshot({ ...target, previous: false });
+  await expect(request).rejects.toBeInstanceOf(K8sStatusError);
+  await expect(request).rejects.toMatchObject({ statusObject: status });
 });
 
 it('rejects an unsuccessful response returned by the SDK', async () => {
