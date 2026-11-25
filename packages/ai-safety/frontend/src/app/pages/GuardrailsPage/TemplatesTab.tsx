@@ -14,7 +14,7 @@ import {
   ToolbarContent,
   ToolbarItem,
 } from '@patternfly/react-core';
-import { SearchIcon, UploadIcon } from '@patternfly/react-icons';
+import { SearchIcon } from '@patternfly/react-icons';
 import { Table, Tbody, Td, Th, Thead, Tr } from '@patternfly/react-table';
 import { getTemplateDisplayName, formatDate } from '~/app/utilities/guardrailsUtils';
 import { GuardrailTemplate } from '~/app/types';
@@ -23,7 +23,6 @@ type TemplatesTabProps = {
   templates: GuardrailTemplate[];
   templatesLoaded: boolean;
   templatesError?: Error;
-  onUpload: () => void;
   onSelect: (template: GuardrailTemplate | null) => void;
   onDeploy: (template: GuardrailTemplate | null) => void;
 };
@@ -32,7 +31,6 @@ const TemplatesTab: React.FC<TemplatesTabProps> = ({
   templates,
   templatesLoaded,
   templatesError,
-  onUpload,
   onSelect,
   onDeploy,
 }) => {
@@ -79,16 +77,6 @@ const TemplatesTab: React.FC<TemplatesTabProps> = ({
               onClear={() => setQuery('')}
               data-testid="guardrails-templates-search"
             />
-          </ToolbarItem>
-          <ToolbarItem>
-            <Button
-              variant="secondary"
-              icon={<UploadIcon />}
-              onClick={onUpload}
-              data-testid="guardrails-templates-upload-button"
-            >
-              Upload template
-            </Button>
           </ToolbarItem>
         </ToolbarContent>
       </Toolbar>

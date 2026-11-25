@@ -176,7 +176,7 @@ const ConfigurationsTab: React.FC<ConfigurationsTabProps> = ({
                   </Title>
                   <EmptyStateBody>
                     {configurations.length === 0
-                      ? 'Create a configuration from YAML or deploy a template from the catalog.'
+                      ? 'Create a configuration from YAML, or add one from the catalog.'
                       : 'Adjust the search to find your configurations.'}
                   </EmptyStateBody>
                 </EmptyState>

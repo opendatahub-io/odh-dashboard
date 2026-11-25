@@ -213,7 +213,6 @@ const GuardrailsPage: React.FC = () => {
                     templates={templates}
                     templatesLoaded={templatesLoaded}
                     templatesError={templatesError}
-                    onUpload={() => setManageTemplate({ mode: 'create' })}
                     onSelect={setSelectedTemplate}
                     onDeploy={setDeployTemplate}
                   />

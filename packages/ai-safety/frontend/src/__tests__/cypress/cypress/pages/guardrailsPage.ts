@@ -165,10 +165,6 @@ class GuardrailsPage {
     return cy.findByTestId('guardrails-namespace-select');
   }
 
-  findUploadTemplateButton() {
-    return cy.findByTestId('guardrails-templates-upload-button');
-  }
-
   findManageTemplateModal() {
     return cy.findByTestId('manage-template-modal');
   }
