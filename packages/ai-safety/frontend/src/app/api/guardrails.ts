@@ -205,17 +205,13 @@ export const createConfigurationFromTemplate = (
   request: GuardrailConfigurationFromTemplateRequest,
 ): Promise<GuardrailConfiguration> =>
   handleRestFailures(
-    restCREATE(
-      hostPath,
-      `${URL_PREFIX}/api/${BFF_API_VERSION}/guardrails/configurations/from-template`,
-      {
-        name: request.name,
-        namespace: request.namespace,
-        templateName: request.templateName,
-        ...(request.templateNamespace ? { templateNamespace: request.templateNamespace } : {}),
-        ...(request.model ? { model: request.model } : {}),
-      },
-    ),
+    restCREATE(hostPath, `${URL_PREFIX}/api/${BFF_API_VERSION}/guardrails/configurations`, {
+      name: request.name,
+      namespace: request.namespace,
+      templateName: request.templateName,
+      ...(request.templateNamespace ? { templateNamespace: request.templateNamespace } : {}),
+      ...(request.model ? { model: request.model } : {}),
+    }),
   ).then((response) => {
     if (isModArchResponse<GuardrailConfiguration>(response)) {
       return response.data;
@@ -236,6 +232,8 @@ export const attachConfigurationToServer = (
       {
         configId: request.configId,
         configurationName: request.configurationName,
+        ...(request.integrationMode ? { integrationMode: request.integrationMode } : {}),
+        ...(request.model ? { model: request.model } : {}),
       },
       { namespace },
     ),

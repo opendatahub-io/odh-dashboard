@@ -18,7 +18,7 @@ import {
   Spinner,
   Title,
 } from '@patternfly/react-core';
-import { PencilAltIcon, TrashIcon } from '@patternfly/react-icons';
+import { LinkIcon, PencilAltIcon, TrashIcon } from '@patternfly/react-icons';
 import { useGuardrailConfiguration } from '~/app/hooks/useGuardrails';
 import { getTemplateDisplayName } from '~/app/utilities/guardrailsUtils';
 import { GuardrailConfiguration } from '~/app/types';
@@ -29,6 +29,7 @@ type ConfigurationDrawerPanelProps = {
   onClose: () => void;
   onEdit: (configuration: GuardrailConfiguration) => void;
   onDelete: (configuration: GuardrailConfiguration) => void;
+  onAttach: (configuration: GuardrailConfiguration) => void;
 };
 
 const ConfigurationDrawerPanel: React.FC<ConfigurationDrawerPanelProps> = ({
@@ -37,6 +38,7 @@ const ConfigurationDrawerPanel: React.FC<ConfigurationDrawerPanelProps> = ({
   onClose,
   onEdit,
   onDelete,
+  onAttach,
 }) => {
   const [detail, detailLoaded, detailError] = useGuardrailConfiguration(
     namespace,
@@ -51,6 +53,13 @@ const ConfigurationDrawerPanel: React.FC<ConfigurationDrawerPanelProps> = ({
     >
       <DrawerHead>
         <DrawerActions>
+          <Button
+            variant="plain"
+            aria-label={`Attach ${configuration?.name} to a server`}
+            icon={<LinkIcon />}
+            onClick={() => configuration && onAttach(configuration)}
+            data-testid={`guardrails-configuration-attach-${configuration?.name}`}
+          />
           <Button
             variant="plain"
             aria-label={`Edit ${configuration?.name}`}

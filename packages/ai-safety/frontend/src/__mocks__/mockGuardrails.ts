@@ -70,6 +70,8 @@ export const mockGuardrailServer = (options?: Partial<GuardrailServer>): Guardra
   replicas: 1,
   createdAt: '2026-01-15T10:30:00Z',
   dashboardManaged: true,
+  integrationMode: 'gateway',
+  modelEnvWired: false,
   conditions: [
     {
       type: 'DeploymentReady',

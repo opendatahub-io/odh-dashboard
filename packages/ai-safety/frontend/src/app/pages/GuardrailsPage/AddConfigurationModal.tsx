@@ -7,33 +7,19 @@ import {
   FormHelperText,
   HelperText,
   HelperTextItem,
-  MenuToggle,
   Modal,
   ModalBody,
   ModalFooter,
   ModalHeader,
-  Select,
-  SelectOption,
-  SelectList,
-  Spinner,
   TextInput,
 } from '@patternfly/react-core';
 import { useNotification } from '~/app/hooks/useNotification';
 import { createConfigurationFromTemplate } from '~/app/api/guardrails';
-import { useServingModels } from '~/app/hooks/useGuardrails';
 import { getTemplateDisplayName } from '~/app/utilities/guardrailsUtils';
-import { GuardrailTemplate } from '~/app/types';
+import { GuardrailModelWiring, GuardrailTemplate } from '~/app/types';
+import GuardrailModelPicker, { isValidModelEndpoint } from './GuardrailModelPicker';
 
 const DNS1123_PATTERN = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
-
-const isValidEndpoint = (value: string): boolean => {
-  try {
-    const url = new URL(value);
-    return (url.protocol === 'http:' || url.protocol === 'https:') && url.hostname !== '';
-  } catch {
-    return false;
-  }
-};
 
 type AddConfigurationModalProps = {
   template: GuardrailTemplate | null;
@@ -50,21 +36,18 @@ const AddConfigurationModal: React.FC<AddConfigurationModalProps> = ({
 }) => {
   const notification = useNotification();
   const [name, setName] = React.useState('');
-  const [selectedModelKey, setSelectedModelKey] = React.useState<string>('__none__');
-  const [isModelOpen, setIsModelOpen] = React.useState(false);
-  const [modelName, setModelName] = React.useState('');
-  const [modelEndpoint, setModelEndpoint] = React.useState('');
+  const [model, setModel] = React.useState<GuardrailModelWiring | null>(null);
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [error, setError] = React.useState<Error | null>(null);
 
   const namespace = defaultNamespace;
-  const [servingModels, modelsLoaded] = useServingModels(namespace);
 
   const nameValid = DNS1123_PATTERN.test(name);
 
-  const modelWiringStarted = modelName.trim() !== '' || modelEndpoint.trim() !== '';
+  const modelWiringStarted = model !== null;
   const modelValid =
-    !modelWiringStarted || (modelName.trim() !== '' && isValidEndpoint(modelEndpoint.trim()));
+    !modelWiringStarted ||
+    (model.name.trim() !== '' && isValidModelEndpoint(model.endpoint.trim()));
 
   const isSubmitDisabled = !template || !nameValid || !modelValid || isSubmitting;
 
@@ -72,64 +55,9 @@ const AddConfigurationModal: React.FC<AddConfigurationModalProps> = ({
     if (template) {
       setName(getTemplateDisplayName(template.name));
       setError(null);
-      setSelectedModelKey('__none__');
-      setModelName('');
-      setModelEndpoint('');
+      setModel(null);
     }
   }, [template]);
-
-  const modelOptions = React.useMemo(() => {
-    const options: React.ReactNode[] = [
-      <SelectOption key="__none__" value="__none__">
-        None (checks only)
-      </SelectOption>,
-    ];
-    if (modelsLoaded) {
-      servingModels.forEach((model) => {
-        const key = `${model.kind}/${model.resourceName}`;
-        options.push(
-          <SelectOption
-            key={key}
-            value={key}
-            isDisabled={!model.ready || !model.endpoint}
-            description={model.kind}
-          >
-            {model.name}
-          </SelectOption>,
-        );
-      });
-    }
-    options.push(
-      <SelectOption key="__custom__" value="__custom__">
-        Custom model…
-      </SelectOption>,
-    );
-    return options;
-  }, [servingModels, modelsLoaded]);
-
-  const onModelSelect = React.useCallback(
-    (_event: React.MouseEvent | undefined, value: string | number | undefined) => {
-      if (typeof value !== 'string') {
-        return;
-      }
-      setSelectedModelKey(value);
-      setIsModelOpen(false);
-      if (value === '__none__') {
-        setModelName('');
-        setModelEndpoint('');
-      } else if (value === '__custom__') {
-        setModelName('');
-        setModelEndpoint('');
-      } else {
-        const model = servingModels.find((m) => `${m.kind}/${m.resourceName}` === value);
-        if (model) {
-          setModelName(model.name);
-          setModelEndpoint(model.endpoint ?? '');
-        }
-      }
-    },
-    [servingModels],
-  );
 
   const onSubmit = React.useCallback(async () => {
     if (!template || !nameValid || !modelValid) {
@@ -143,8 +71,8 @@ const AddConfigurationModal: React.FC<AddConfigurationModalProps> = ({
         namespace,
         templateName: template.name,
         templateNamespace: template.namespace,
-        ...(modelWiringStarted
-          ? { model: { name: modelName.trim(), endpoint: modelEndpoint.trim() } }
+        ...(model && model.name.trim() !== '' && isValidModelEndpoint(model.endpoint.trim())
+          ? { model: { name: model.name.trim(), endpoint: model.endpoint.trim() } }
           : {}),
       });
       notification.success(
@@ -157,18 +85,7 @@ const AddConfigurationModal: React.FC<AddConfigurationModalProps> = ({
     } finally {
       setIsSubmitting(false);
     }
-  }, [
-    template,
-    name,
-    nameValid,
-    modelValid,
-    modelWiringStarted,
-    modelName,
-    modelEndpoint,
-    namespace,
-    notification,
-    onCreated,
-  ]);
+  }, [template, name, nameValid, modelValid, model, namespace, notification, onCreated]);
 
   if (!template) {
     return null;
@@ -210,93 +127,14 @@ const AddConfigurationModal: React.FC<AddConfigurationModalProps> = ({
               </FormHelperText>
             )}
           </FormGroup>
-          <FormGroup label="Model" fieldId="guardrail-configuration-model">
-            <Select
-              isOpen={isModelOpen}
-              onOpenChange={(open) => setIsModelOpen(open)}
-              onSelect={onModelSelect}
-              maxMenuHeight="300px"
-              popperProps={{ appendTo: 'inline' }}
-              toggle={(toggleRef) => (
-                <MenuToggle
-                  ref={toggleRef}
-                  onClick={() => setIsModelOpen(!isModelOpen)}
-                  isExpanded={isModelOpen}
-                  isFullWidth
-                  data-testid="guardrail-configuration-model-select"
-                >
-                  {modelsLoaded ? (
-                    selectedModelKey === '__none__' ? (
-                      'None (checks only)'
-                    ) : selectedModelKey === '__custom__' ? (
-                      'Custom model…'
-                    ) : (
-                      modelName
-                    )
-                  ) : (
-                    <Spinner size="sm" aria-label="Loading models" />
-                  )}
-                </MenuToggle>
-              )}
-              selected={selectedModelKey}
-            >
-              <SelectList>{modelOptions}</SelectList>
-            </Select>
-            <FormHelperText>
-              <HelperText>
-                <HelperTextItem>
-                  Optional: the model allowed messages are forwarded to. Guardrails with classifier
-                  rails need no model.
-                </HelperTextItem>
-              </HelperText>
-            </FormHelperText>
-          </FormGroup>
-          {selectedModelKey === '__custom__' && (
-            <>
-              <FormGroup
-                label="Model name"
-                isRequired={modelWiringStarted}
-                fieldId="guardrail-configuration-model-name"
-              >
-                <TextInput
-                  id="guardrail-configuration-model-name"
-                  name="guardrail-configuration-model-name"
-                  value={modelName}
-                  onChange={(_event, value) => setModelName(value)}
-                  placeholder="For example, Qwen/Qwen3-VL-30B-A3B-Instruct"
-                  data-testid="guardrail-configuration-model-name-input"
-                />
-              </FormGroup>
-              <FormGroup
-                label="Model endpoint"
-                isRequired={modelWiringStarted}
-                fieldId="guardrail-configuration-model-endpoint"
-              >
-                <TextInput
-                  id="guardrail-configuration-model-endpoint"
-                  name="guardrail-configuration-model-endpoint"
-                  value={modelEndpoint}
-                  validated={
-                    modelEndpoint === '' || isValidEndpoint(modelEndpoint.trim())
-                      ? 'default'
-                      : 'error'
-                  }
-                  onChange={(_event, value) => setModelEndpoint(value)}
-                  placeholder="For example, https://my-model-predictor.my-project.svc.cluster.local:8080/v1"
-                  data-testid="guardrail-configuration-model-endpoint-input"
-                />
-                {modelEndpoint !== '' && !isValidEndpoint(modelEndpoint.trim()) && (
-                  <FormHelperText>
-                    <HelperText>
-                      <HelperTextItem variant="error">
-                        Endpoint must be an http or https URL, including the /v1 suffix.
-                      </HelperTextItem>
-                    </HelperText>
-                  </FormHelperText>
-                )}
-              </FormGroup>
-            </>
-          )}
+          <GuardrailModelPicker
+            key={template.name}
+            namespace={namespace}
+            noneLabel="None (checks only)"
+            helperText="Optional: the model allowed messages are forwarded to. Guardrails with classifier rails need no model."
+            testIdPrefix="guardrail-configuration-model"
+            onChange={setModel}
+          />
         </Form>
         {error && (
           <Alert

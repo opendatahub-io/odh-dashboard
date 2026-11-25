@@ -77,6 +77,16 @@ const ServerDrawerPanel: React.FC<ServerDrawerPanelProps> = ({
                 <DescriptionListTerm>Phase</DescriptionListTerm>
                 <DescriptionListDescription>{detail.phase}</DescriptionListDescription>
               </DescriptionListGroup>
+              {detail.integrationMode && (
+                <DescriptionListGroup>
+                  <DescriptionListTerm>Integration</DescriptionListTerm>
+                  <DescriptionListDescription data-testid="guardrails-server-detail-integration">
+                    {detail.integrationMode === 'direct'
+                      ? 'Direct — clients call this server and messages are forwarded to a model'
+                      : 'AI Gateway — an AI Gateway calls this server to screen messages'}
+                  </DescriptionListDescription>
+                </DescriptionListGroup>
+              )}
               {detail.endpoint && (
                 <DescriptionListGroup>
                   <DescriptionListTerm>Endpoint</DescriptionListTerm>
@@ -127,7 +137,11 @@ const ServerDrawerPanel: React.FC<ServerDrawerPanelProps> = ({
                     </Td>
                     <Td dataLabel="Model">
                       {config.mainModel ??
-                        (config.checksOnly ? 'Checks only' : config.modelWired ? 'Wired' : 'None')}
+                        (config.checksOnly
+                          ? 'Checks only'
+                          : config.modelWired
+                            ? 'Server-wide model'
+                            : 'None')}
                     </Td>
                     <Td dataLabel="Status">{config.found ? 'Ready' : 'Missing configuration'}</Td>
                     <Td isActionCell>

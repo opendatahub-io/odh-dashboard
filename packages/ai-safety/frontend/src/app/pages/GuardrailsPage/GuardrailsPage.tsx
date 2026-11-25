@@ -28,6 +28,7 @@ import ServersTab from './ServersTab';
 import TemplateDrawerPanel from './TemplateDrawerPanel';
 import ServerDrawerPanel from './ServerDrawerPanel';
 import AddConfigurationModal from './AddConfigurationModal';
+import AttachConfigurationModal, { AttachConfigurationTarget } from './AttachConfigurationModal';
 import DeleteServerModal from './DeleteServerModal';
 import TestGuardrailModal from './TestGuardrailModal';
 import ManageTemplateModal, { ManageTemplateTarget } from './ManageTemplateModal';
@@ -58,6 +59,7 @@ const GuardrailsPage: React.FC = () => {
     React.useState<GuardrailConfiguration | null>(null);
   const [deleteConfiguration, setDeleteConfiguration] =
     React.useState<GuardrailConfiguration | null>(null);
+  const [attachTarget, setAttachTarget] = React.useState<AttachConfigurationTarget | null>(null);
 
   // The selected namespace is persisted (last used) and restored on load,
   // falling back to the first accessible namespace — the same pattern the
@@ -138,6 +140,18 @@ const GuardrailsPage: React.FC = () => {
     refreshConfigurations();
   }, [refreshConfigurations]);
 
+  const onConfigurationAttached = React.useCallback(
+    (serverName: string) => {
+      setAttachTarget(null);
+      setSelectedConfiguration(null);
+      setSelectedServer(serverName);
+      setActiveTabKey(SERVERS_TAB);
+      refreshServers();
+      refreshConfigurations();
+    },
+    [refreshServers, refreshConfigurations],
+  );
+
   const onConfigurationSaved = React.useCallback(
     (configuration: GuardrailConfiguration) => {
       setManageTemplate(null);
@@ -169,6 +183,7 @@ const GuardrailsPage: React.FC = () => {
       onClose={() => setSelectedConfiguration(null)}
       onEdit={(configuration) => setManageTemplate({ mode: 'edit', template: configuration })}
       onDelete={setDeleteConfiguration}
+      onAttach={(configuration) => setAttachTarget({ configurationName: configuration.name })}
     />
   ) : (
     <ServerDrawerPanel
@@ -238,6 +253,8 @@ const GuardrailsPage: React.FC = () => {
                   <ServersTab
                     onSelect={setSelectedServer}
                     onDelete={setDeleteServer}
+                    onCreateServer={() => setAttachTarget({})}
+                    onAddConfiguration={(serverName) => setAttachTarget({ serverName })}
                     servers={servers}
                     serversLoaded={serversLoaded}
                     serversError={serversError}
@@ -269,6 +286,14 @@ const GuardrailsPage: React.FC = () => {
         configuration={deleteConfiguration}
         onClose={() => setDeleteConfiguration(null)}
         onDeleted={onConfigurationDeleted}
+      />
+      <AttachConfigurationModal
+        target={attachTarget}
+        namespace={namespace}
+        configurations={configurations}
+        servers={servers}
+        onClose={() => setAttachTarget(null)}
+        onAttached={onConfigurationAttached}
       />
       <ManageTemplateModal
         target={manageTemplate}

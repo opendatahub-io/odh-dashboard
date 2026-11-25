@@ -18,6 +18,7 @@ type HandlersProps = {
   templates?: ReturnType<typeof mockGuardrailTemplate>[];
   userTemplates?: ReturnType<typeof mockGuardrailTemplate>[];
   servers?: ReturnType<typeof mockGuardrailServer>[];
+  configurations?: ReturnType<typeof mockGuardrailConfiguration>[];
   servingModels?: ReturnType<typeof mockServingModel>[];
 };
 
@@ -55,6 +56,7 @@ const initIntercepts = ({
     }),
   ],
   servers = [mockGuardrailServer({})],
+  configurations = [mockGuardrailConfiguration({})],
   servingModels = [mockServingModel({})],
 }: HandlersProps = {}) => {
   cy.interceptApi(
@@ -152,7 +154,7 @@ const initIntercepts = ({
         namespace: TEST_NAMESPACE,
       },
     },
-    [mockGuardrailConfiguration({})],
+    configurations,
   );
 
   // Configuration detail.
@@ -395,6 +397,193 @@ describe('Guardrails', () => {
     guardrailsPage.findServerDrawer().findByText('OPENAI_API_KEY').should('exist');
   });
 
+  it('should create a server by attaching configurations', () => {
+    initIntercepts({
+      servers: [],
+      configurations: [
+        mockGuardrailConfiguration({}),
+        mockGuardrailConfiguration({ name: 'guardrail-injection', attachedServers: [] }),
+      ],
+    });
+    guardrailsPage.visit();
+
+    guardrailsPage.findServersTabButton().click();
+    guardrailsPage.findServersEmpty().should('exist');
+    guardrailsPage.findCreateServerButton().click();
+    guardrailsPage.findAttachModal().should('exist');
+
+    // Create-server mode: no server picker, just a name input, and the
+    // integration mode defaults to AI Gateway.
+    guardrailsPage.findAttachServerSelect().should('not.exist');
+    guardrailsPage.findAttachServerNameInput().should('exist');
+    guardrailsPage.findAttachServerNameInput().type('my-new-server');
+    guardrailsPage.findAttachIntegrationRadio('gateway').should('be.checked');
+
+    // Multiple configurations can be selected; the config ID is derived
+    // from the configuration name, so there is no ID input.
+    guardrailsPage.findAttachConfigSelect().click();
+    cy.findByRole('option', { name: /guardrail-placeholder/ }).click();
+    cy.findByRole('option', { name: /guardrail-injection/ }).click();
+    guardrailsPage.findAttachConfigSelect().should('contain', '2 selected');
+    guardrailsPage.findAttachConfigIdInput().should('not.exist');
+    guardrailsPage.findAttachConfigSelect().click();
+
+    // The default configuration is chosen explicitly among the selected
+    // ones; the designated default is attached first.
+    guardrailsPage.findAttachDefaultConfigSelect().should('have.text', 'guardrail-placeholder');
+    guardrailsPage.findAttachDefaultConfigSelect().click();
+    cy.findByRole('option', { name: /^guardrail-injection/ }).click();
+
+    // The refreshed server list includes the new server; its drawer opens.
+    cy.interceptApi(
+      'GET /api/:apiVersion/guardrails/servers',
+      {
+        path: {
+          apiVersion: CLIENT_API_VERSION,
+        },
+        query: {
+          namespace: TEST_NAMESPACE,
+        },
+      },
+      [mockGuardrailServer({ name: 'my-new-server', configs: [] })],
+    );
+    cy.interceptApi(
+      'GET /api/:apiVersion/guardrails/servers/:name',
+      {
+        path: {
+          apiVersion: CLIENT_API_VERSION,
+          name: 'my-new-server',
+        },
+        query: {
+          namespace: TEST_NAMESPACE,
+        },
+      },
+      mockGuardrailServerDetail({ name: 'my-new-server' }),
+    ).as('getNewServer');
+    cy.interceptApi(
+      'POST /api/:apiVersion/guardrails/servers/:name/configs',
+      {
+        path: {
+          apiVersion: CLIENT_API_VERSION,
+          name: 'my-new-server',
+        },
+        query: {
+          namespace: TEST_NAMESPACE,
+        },
+      },
+      mockGuardrailServer({ name: 'my-new-server' }),
+    ).as('attachConfig');
+
+    guardrailsPage.findAttachSubmitButton().click();
+
+    // Each selected configuration is attached under its own name; the
+    // designated default is attached first and its call creates the
+    // server, recording the integration mode.
+    cy.wait('@attachConfig').then((interception) => {
+      expect(interception.request.body).to.eql({
+        configId: 'guardrail-injection',
+        configurationName: 'guardrail-injection',
+        integrationMode: 'gateway',
+      });
+    });
+    cy.wait('@attachConfig').then((interception) => {
+      expect(interception.request.body).to.eql({
+        configId: 'guardrail-placeholder',
+        configurationName: 'guardrail-placeholder',
+      });
+    });
+    cy.wait('@getNewServer');
+    guardrailsPage.findServerDrawer().should('exist');
+  });
+
+  it('should require models for direct integration configurations', () => {
+    initIntercepts({
+      servers: [],
+      configurations: [
+        mockGuardrailConfiguration({}),
+        mockGuardrailConfiguration({
+          name: 'guardrail-wired',
+          attachedServers: [],
+          summary: {
+            modelCount: 1,
+            models: ['openai/placeholder (main)'],
+            railFlows: [],
+            promptCount: 0,
+            passthrough: false,
+          },
+        }),
+      ],
+    });
+    guardrailsPage.visit();
+
+    guardrailsPage.findServersTabButton().click();
+    guardrailsPage.findCreateServerButton().click();
+
+    guardrailsPage.findAttachServerNameInput().type('my-direct-server');
+    guardrailsPage.findAttachIntegrationRadio('direct').click();
+
+    // A model-less configuration cannot be hosted on a direct server
+    // without a server-wide model.
+    guardrailsPage.findAttachConfigSelect().click();
+    cy.findByRole('option', { name: /guardrail-placeholder/ }).click();
+    cy.findByRole('option', { name: /guardrail-wired/ }).click();
+    guardrailsPage.findAttachConfigSelect().click();
+    guardrailsPage.findAttachModal().should('contain', 'guardrail-placeholder has no model');
+    guardrailsPage.findAttachSubmitButton().should('be.disabled');
+
+    // Associating a server-wide model resolves it: the model-less
+    // configuration resolves through MAIN_MODEL_BASE_URL.
+    guardrailsPage.findAttachModelSelect().click();
+    cy.findByRole('option', { name: /my-model/ }).click();
+    guardrailsPage.findAttachModal().should('not.contain', 'has no model');
+    guardrailsPage.findAttachSubmitButton().should('be.enabled');
+  });
+
+  it('should attach a configuration to an existing server from the kebab', () => {
+    initIntercepts({});
+    guardrailsPage.visit();
+
+    guardrailsPage.findServersTabButton().click();
+    guardrailsPage.openServerActions('my-guardrails');
+    guardrailsPage.findServerAddConfigAction('my-guardrails').click();
+    guardrailsPage.findAttachModal().should('exist');
+
+    // Invoked from a server row: the server is fixed — named in the
+    // description, with no picker or name input.
+    guardrailsPage.findAttachModal().should('contain', 'my-guardrails');
+    guardrailsPage.findAttachServerSelect().should('not.exist');
+    guardrailsPage.findAttachServerNameInput().should('not.exist');
+
+    guardrailsPage.findAttachConfigSelect().click();
+    cy.findByRole('option', { name: /guardrail-placeholder/ }).click();
+    guardrailsPage.findAttachConfigSelect().click();
+
+    cy.interceptApi(
+      'POST /api/:apiVersion/guardrails/servers/:name/configs',
+      {
+        path: {
+          apiVersion: CLIENT_API_VERSION,
+          name: 'my-guardrails',
+        },
+        query: {
+          namespace: TEST_NAMESPACE,
+        },
+      },
+      mockGuardrailServer({}),
+    ).as('attachConfig');
+
+    guardrailsPage.findAttachSubmitButton().click();
+
+    // The configuration is hosted under its own name as the config ID.
+    cy.wait('@attachConfig').then((interception) => {
+      expect(interception.request.body).to.eql({
+        configId: 'guardrail-placeholder',
+        configurationName: 'guardrail-placeholder',
+      });
+    });
+    guardrailsPage.findServerDrawer().should('exist');
+  });
+
   it('should create a configuration from a template', () => {
     initIntercepts({});
     guardrailsPage.visit();
@@ -409,7 +598,7 @@ describe('Guardrails', () => {
 
     // Register the POST response before submitting.
     cy.interceptApi(
-      'POST /api/:apiVersion/guardrails/configurations/from-template',
+      'POST /api/:apiVersion/guardrails/configurations',
       {
         path: {
           apiVersion: CLIENT_API_VERSION,
@@ -528,7 +717,7 @@ describe('Guardrails', () => {
     cy.findByRole('option', { name: /my-model/ }).click();
 
     cy.interceptApi(
-      'POST /api/:apiVersion/guardrails/configurations/from-template',
+      'POST /api/:apiVersion/guardrails/configurations',
       {
         path: {
           apiVersion: CLIENT_API_VERSION,

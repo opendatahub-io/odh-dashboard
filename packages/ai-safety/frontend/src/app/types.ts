@@ -132,6 +132,10 @@ export type GuardrailServer = {
   replicas?: number;
   createdAt: string;
   dashboardManaged: boolean;
+  /** How the server is consumed: 'gateway' (checks only) or 'direct' (forwards to a model). */
+  integrationMode?: 'gateway' | 'direct';
+  /** Whether MAIN_MODEL_BASE_URL is set: model-less configurations resolve through it. */
+  modelEnvWired?: boolean;
   conditions: GuardrailCondition[];
   configs: GuardrailServerConfig[];
 };
@@ -164,6 +168,10 @@ export type GuardrailConfigurationFromTemplateRequest = {
 export type GuardrailConfigAttachRequest = {
   configId: string;
   configurationName: string;
+  /** Only used when the attach creates the server: 'gateway' (default) or 'direct'. */
+  integrationMode?: 'gateway' | 'direct';
+  /** Only used when the attach creates the server: the server-wide model (MAIN_MODEL_BASE_URL). */
+  model?: GuardrailModelWiring;
 };
 
 export type GuardrailConfigAddRequest = {

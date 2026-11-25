@@ -102,6 +102,58 @@ class GuardrailsPage {
     return cy.findByTestId('guardrail-configuration-model-select');
   }
 
+  findCreateServerButton() {
+    return cy.findByTestId('guardrails-servers-create-button');
+  }
+
+  findServersEmptyCreateButton() {
+    return cy.findByTestId('guardrails-servers-empty-create-button');
+  }
+
+  findAttachModal() {
+    return cy.findByTestId('attach-configuration-modal');
+  }
+
+  findAttachServerSelect() {
+    return cy.findByTestId('attach-configuration-server-select');
+  }
+
+  findAttachServerNameInput() {
+    return cy.findByTestId('attach-configuration-server-name-input');
+  }
+
+  findAttachConfigSelect() {
+    return cy.findByTestId('attach-configuration-config-select');
+  }
+
+  findAttachConfigIdInput() {
+    return cy.findByTestId('attach-configuration-config-id-input');
+  }
+
+  findAttachIntegrationRadio(mode: 'gateway' | 'direct') {
+    return cy.findByTestId(`attach-configuration-integration-${mode}`);
+  }
+
+  findAttachDefaultConfigSelect() {
+    return cy.findByTestId('attach-configuration-default-select');
+  }
+
+  findAttachModelSelect() {
+    return cy.findByTestId('attach-configuration-model-select');
+  }
+
+  findAttachSubmitButton() {
+    return cy.findByTestId('attach-configuration-submit-button');
+  }
+
+  findAttachError() {
+    return cy.findByTestId('attach-configuration-error');
+  }
+
+  findServerAddConfigAction(name: string) {
+    return cy.findByTestId(`guardrails-server-add-config-${name}`);
+  }
+
   findModelNameInput() {
     return cy.findByTestId('guardrail-deployment-model-name-input');
   }
