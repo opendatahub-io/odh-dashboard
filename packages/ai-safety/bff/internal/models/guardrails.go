@@ -124,9 +124,17 @@ type GuardrailServer struct {
 	Replicas  *int64 `json:"replicas,omitempty"`
 	CreatedAt string `json:"createdAt"`
 	// DashboardManaged reports whether the dashboard created the server CR.
-	DashboardManaged bool                    `json:"dashboardManaged"`
-	Conditions       []GuardrailCondition    `json:"conditions"`
-	Configs          []GuardrailServerConfig `json:"configs"`
+	DashboardManaged bool `json:"dashboardManaged"`
+	// IntegrationMode reports how the server is consumed: "gateway" (an AI
+	// Gateway calls it for checks only) or "direct" (clients call it
+	// directly and configurations forward to a model). Empty when the CR
+	// was not created by the dashboard.
+	IntegrationMode string `json:"integrationMode,omitempty"`
+	// ModelEnvWired reports whether MAIN_MODEL_BASE_URL is set on the CR:
+	// configurations without their own main model resolve through it.
+	ModelEnvWired bool                    `json:"modelEnvWired"`
+	Conditions    []GuardrailCondition    `json:"conditions"`
+	Configs       []GuardrailServerConfig `json:"configs"`
 }
 
 // GuardrailServerConfig is a single guardrail configuration (a nemoConfigs
@@ -180,19 +188,6 @@ type GuardrailModelWiring struct {
 	Endpoint string `json:"endpoint"`
 }
 
-// GuardrailConfigurationFromTemplateRequest is the request body for creating
-// a guardrail configuration by cloning a catalog template into the user's
-// namespace. This is step one of the two-step flow: the configuration is
-// created independently of any server; attaching it to a server is a
-// separate action.
-type GuardrailConfigurationFromTemplateRequest struct {
-	Name              string                `json:"name"`
-	Namespace         string                `json:"namespace"`
-	TemplateName      string                `json:"templateName"`
-	TemplateNamespace string                `json:"templateNamespace,omitempty"`
-	Model             *GuardrailModelWiring `json:"model,omitempty"`
-}
-
 // GuardrailConfigAttachRequest is the request body for attaching an existing
 // guardrail configuration to a guardrails server. This is step two of the
 // two-step flow: the configuration (ConfigMap) already exists; this patches
@@ -201,15 +196,27 @@ type GuardrailConfigurationFromTemplateRequest struct {
 type GuardrailConfigAttachRequest struct {
 	ConfigID          string `json:"configId"`
 	ConfigurationName string `json:"configurationName"`
+	// IntegrationMode is only used when the attach creates the server:
+	// "gateway" (default) or "direct". See IntegrationModeAnnotation.
+	IntegrationMode string `json:"integrationMode,omitempty"`
+	// Model is only used when the attach creates the server: the
+	// server-wide model that configurations without their own main model
+	// resolve through (MAIN_MODEL_BASE_URL/MAIN_MODEL_ENGINE env).
+	Model *GuardrailModelWiring `json:"model,omitempty"`
 }
 
-// GuardrailConfigurationUpsertRequest is the request body for creating or
-// updating a guardrail configuration (a single config.yaml) in a namespace.
+// GuardrailConfigurationUpsertRequest is the request body for creating a
+// guardrail configuration. Provide either ConfigYAML (hand-authored) or
+// TemplateName (clone from a catalog template); the optional Model wires
+// a serving model into the cloned config.yaml.
 type GuardrailConfigurationUpsertRequest struct {
-	Name        string `json:"name"`
-	Namespace   string `json:"namespace"`
-	Description string `json:"description,omitempty"`
-	ConfigYAML  string `json:"configYAML"`
+	Name              string                `json:"name"`
+	Namespace         string                `json:"namespace"`
+	Description       string                `json:"description,omitempty"`
+	ConfigYAML        string                `json:"configYAML,omitempty"`
+	TemplateName      string                `json:"templateName,omitempty"`
+	TemplateNamespace string                `json:"templateNamespace,omitempty"`
+	Model             *GuardrailModelWiring `json:"model,omitempty"`
 }
 
 // GuardrailTemplateUpsertRequest is the request body for creating or updating

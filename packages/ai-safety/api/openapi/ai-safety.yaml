@@ -198,8 +198,10 @@ paths:
       operationId: createGuardrailConfiguration
       summary: Create a Guardrail Configuration
       description: >-
-        Creates a guardrail configuration (a single config.yaml) as a
-        ConfigMap in the namespace.
+        Creates a guardrail configuration as a ConfigMap in the namespace,
+        either from hand-authored config.yaml or by cloning a catalog
+        template (step one of the two-step flow; attaching to a server is
+        a separate action).
   /api/v1/guardrails/configurations/{name}:
     summary: Path used to manage a single guardrail configuration.
     get:
@@ -560,10 +562,11 @@ paths:
       operationId: addGuardrailServerConfig
       summary: Add a Guardrail Configuration to a Server
       description: >-
-        Adds a guardrail configuration (from a template) to a guardrails
-        server, creating the server when it does not exist. The optional
-        model wiring sets MAIN_MODEL_BASE_URL on a new server and injects a
-        main model entry into the copied config.yaml.
+        Attaches an existing guardrail configuration to a guardrails server,
+        creating the server when it does not exist. The configuration is
+        hosted under its config id; a new server's first configuration is
+        its default. The integration mode is recorded on a newly created
+        server.
   /api/v1/guardrails/servers/{name}/configs/{configId}:
     summary: Path used to remove a guardrail configuration from a server.
     delete:
@@ -1035,12 +1038,15 @@ components:
               items:
                 $ref: '#/components/schemas/GuardrailConfigFile'
     GuardrailConfigurationUpsertRequest:
-      description: Request to create or update a guardrail configuration.
+      description: >-
+        Request to create a guardrail configuration. Provide either
+        configYAML (hand-authored) or templateName (clone from a catalog
+        template); the two are mutually exclusive. The optional model wires
+        a serving model into the cloned config.yaml.
       type: object
       required:
         - name
         - namespace
-        - configYAML
       properties:
         name:
           description: Name of the configuration ConfigMap.
@@ -1052,8 +1058,17 @@ components:
           description: Optional description.
           type: string
         configYAML:
-          description: The config.yaml content.
+          description: The config.yaml content. Mutually exclusive with templateName.
           type: string
+        templateName:
+          description: Name of the catalog template to clone. Mutually exclusive with configYAML.
+          type: string
+        templateNamespace:
+          description: Optional namespace of the template when it is not the platform template namespace.
+          type: string
+        model:
+          description: Optional serving model wired into the cloned config.yaml.
+          $ref: '#/components/schemas/GuardrailModelWiring'
     GuardrailTemplateDetail:
       description: A guardrail configuration template with full file contents.
       allOf:
@@ -1181,6 +1196,21 @@ components:
         dashboardManaged:
           description: Whether the dashboard created the server.
           type: boolean
+        integrationMode:
+          description: >-
+            How the server is consumed: gateway (an AI Gateway calls it for
+            checks only) or direct (clients call it directly and
+            configurations forward to a model). Empty for servers not created
+            by the dashboard.
+          type: string
+          enum:
+            - gateway
+            - direct
+        modelEnvWired:
+          description: >-
+            Whether MAIN_MODEL_BASE_URL is set on the CR: configurations
+            without their own main model resolve through it.
+          type: boolean
         conditions:
           description: Status conditions reported by the operator.
           type: array
@@ -1254,23 +1284,33 @@ components:
               items:
                 type: string
     GuardrailConfigAddRequest:
-      description: Request to add a guardrail configuration to a server.
+      description: >-
+        Request to attach an existing guardrail configuration to a server,
+        creating the server when it does not exist.
       type: object
       required:
         - configId
-        - templateName
+        - configurationName
       properties:
         configId:
           description: The configuration id (nemoConfigs entry name).
           type: string
-        templateName:
-          description: Name of the template to copy.
+        configurationName:
+          description: Name of the configuration ConfigMap in the namespace.
           type: string
-        templateNamespace:
-          description: Namespace of a user-created template; platform templates need no namespace.
+        integrationMode:
+          description: >-
+            Only used when the attach creates the server: gateway (default,
+            checks only) or direct (configurations forward to a model).
           type: string
+          enum:
+            - gateway
+            - direct
         model:
-          description: Optional model wiring.
+          description: >-
+            Only used when the attach creates the server: the server-wide
+            model that configurations without their own main model resolve
+            through (MAIN_MODEL_BASE_URL/MAIN_MODEL_ENGINE env).
           $ref: '#/components/schemas/GuardrailModelWiring'
     GuardrailModelWiring:
       description: The model a guardrail deployment is wired to.

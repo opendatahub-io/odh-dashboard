@@ -638,7 +638,7 @@ func (r *GuardrailsRepository) CreateConfigurationFromTemplate(
 	internalClient k8s.KubernetesClientInterface,
 	ctx context.Context,
 	templateNamespace string,
-	request models.GuardrailConfigurationFromTemplateRequest,
+	request models.GuardrailConfigurationUpsertRequest,
 ) (*models.GuardrailConfiguration, error) {
 	if err := ValidateTemplateName(request.Name); err != nil {
 		return nil, err
@@ -718,6 +718,17 @@ func (r *GuardrailsRepository) AttachConfigurationToServer(
 	if err := ValidateConfigID(request.ConfigID); err != nil {
 		return nil, err
 	}
+	// The model wiring is only used when the attach creates the server;
+	// validate it up front so an invalid wiring fails before anything
+	// changes.
+	var wiring *models.GuardrailModelWiring
+	if request.Model != nil {
+		validated, err := ValidateModelWiring(request.Model)
+		if err != nil {
+			return nil, err
+		}
+		wiring = validated
+	}
 
 	// The configuration (ConfigMap) must exist in the namespace.
 	configMap, err := client.GetConfigMap(ctx, namespace, request.ConfigurationName)
@@ -754,11 +765,35 @@ func (r *GuardrailsRepository) AttachConfigurationToServer(
 
 	var updatedCR *unstructured.Unstructured
 	if !serverExists {
+		// Validate and default the integration mode before anything changes.
+		integrationMode := request.IntegrationMode
+		if integrationMode == "" {
+			integrationMode = constants.IntegrationModeGateway
+		}
+		if integrationMode != constants.IntegrationModeGateway && integrationMode != constants.IntegrationModeDirect {
+			return nil, fmt.Errorf("invalid integration mode %q: must be %q or %q",
+				integrationMode, constants.IntegrationModeGateway, constants.IntegrationModeDirect)
+		}
+
 		// Create the server with this configuration as its first.
 		spec := map[string]interface{}{
 			"replicas":    int64(1),
 			"exposeRoute": true,
 			"nemoConfigs": []interface{}{nemoConfigEntry},
+		}
+		if wiring != nil {
+			// Server-wide model: configurations without their own main
+			// model resolve through these environment variables.
+			spec["env"] = []interface{}{
+				map[string]interface{}{
+					"name":  constants.MainModelBaseURLEnv,
+					"value": wiring.Endpoint,
+				},
+				map[string]interface{}{
+					"name":  constants.MainModelEngineEnv,
+					"value": constants.MainModelEngineDefault,
+				},
+			}
 		}
 		cr := &unstructured.Unstructured{
 			Object: map[string]interface{}{
@@ -771,6 +806,7 @@ func (r *GuardrailsRepository) AttachConfigurationToServer(
 					},
 					"annotations": map[string]interface{}{
 						"security.opendatahub.io/enable-auth": "true",
+						constants.IntegrationModeAnnotation:   integrationMode,
 					},
 				},
 				"spec": spec,
@@ -1156,6 +1192,8 @@ func newServerModel(item *unstructured.Unstructured, configSources map[string]mo
 		Endpoint:         endpoint,
 		CreatedAt:        item.GetCreationTimestamp().UTC().Format(time.RFC3339),
 		DashboardManaged: item.GetLabels()[constants.DashboardManagedLabel] == "true",
+		IntegrationMode:  item.GetAnnotations()[constants.IntegrationModeAnnotation],
+		ModelEnvWired:    hasMainModelBaseURL(item),
 		Conditions:       nestedConditions(item),
 		Configs:          []models.GuardrailServerConfig{},
 	}

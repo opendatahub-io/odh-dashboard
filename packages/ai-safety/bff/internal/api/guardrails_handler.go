@@ -50,8 +50,16 @@ func (app *App) CreateGuardrailConfigurationHandler(w http.ResponseWriter, r *ht
 		app.badRequestResponse(w, r, fmt.Errorf("invalid request body: %w", err))
 		return
 	}
-	if request.Name == "" || request.Namespace == "" || request.ConfigYAML == "" {
-		app.badRequestResponse(w, r, fmt.Errorf("name, namespace, and configYAML are required"))
+	if request.Name == "" || request.Namespace == "" {
+		app.badRequestResponse(w, r, fmt.Errorf("name and namespace are required"))
+		return
+	}
+	if request.TemplateName == "" && request.ConfigYAML == "" {
+		app.badRequestResponse(w, r, fmt.Errorf("either templateName or configYAML is required"))
+		return
+	}
+	if request.TemplateName != "" && request.ConfigYAML != "" {
+		app.badRequestResponse(w, r, fmt.Errorf("templateName and configYAML are mutually exclusive"))
 		return
 	}
 	if request.Namespace == app.config.GuardrailsTemplateNamespace {
@@ -72,6 +80,45 @@ func (app *App) CreateGuardrailConfigurationHandler(w http.ResponseWriter, r *ht
 	}
 	if !allowed {
 		app.forbiddenResponse(w, r, fmt.Sprintf("user is not allowed to create configmaps in namespace %s", request.Namespace))
+		return
+	}
+
+	if request.TemplateName != "" {
+		// Step one of the two-step flow: clone a catalog template as a
+		// configuration. No server is involved; attaching is a separate action.
+		if request.Model != nil {
+			if _, err := repositories.ValidateModelWiring(request.Model); err != nil {
+				app.badRequestResponse(w, r, err)
+				return
+			}
+		}
+
+		internalClient, err := app.kubernetesClientFactory.GetInternalClient()
+		if err != nil {
+			app.serverErrorResponse(w, r, fmt.Errorf("failed to get internal Kubernetes client: %w", err))
+			return
+		}
+
+		configuration, err := app.repositories.Guardrails.CreateConfigurationFromTemplate(
+			client, internalClient, ctx, app.config.GuardrailsTemplateNamespace, request)
+		if err != nil {
+			switch {
+			case apierrors.IsNotFound(err):
+				app.notFoundResponse(w, r)
+			case apierrors.IsAlreadyExists(err):
+				app.conflictResponse(w, r, err)
+			default:
+				app.serverErrorResponse(w, r, err)
+			}
+			return
+		}
+
+		envelope := GuardrailConfigurationEnvelope{Data: models.GuardrailConfigurationDetail{
+			GuardrailConfiguration: *configuration,
+		}}
+		if err := app.WriteJSON(w, http.StatusCreated, envelope, nil); err != nil {
+			app.serverErrorResponse(w, r, err)
+		}
 		return
 	}
 
@@ -466,84 +513,6 @@ func (app *App) GetGuardrailServerHandler(w http.ResponseWriter, r *http.Request
 
 	envelope := GuardrailServerEnvelope{Data: *server}
 	if err := app.WriteJSON(w, http.StatusOK, envelope, nil); err != nil {
-		app.serverErrorResponse(w, r, err)
-	}
-}
-
-// CreateGuardrailConfigurationFromTemplateHandler clones a catalog template
-// into the user's namespace as a guardrail configuration. This is step one
-// of the two-step flow: no server is involved. Access is gated by a
-// SelfSubjectAccessReview for ConfigMap creation.
-func (app *App) CreateGuardrailConfigurationFromTemplateHandler(w http.ResponseWriter, r *http.Request, _ httprouter.Params) {
-	ctx := r.Context()
-
-	identity, ok := ctx.Value(constants.RequestIdentityKey).(*kubernetes.RequestIdentity)
-	if !ok || identity == nil {
-		app.badRequestResponse(w, r, fmt.Errorf("missing RequestIdentity in context"))
-		return
-	}
-
-	body, err := io.ReadAll(r.Body)
-	if err != nil {
-		app.badRequestResponse(w, r, fmt.Errorf("failed to read request body: %w", err))
-		return
-	}
-	var request models.GuardrailConfigurationFromTemplateRequest
-	if err := json.Unmarshal(body, &request); err != nil {
-		app.badRequestResponse(w, r, fmt.Errorf("invalid request body: %w", err))
-		return
-	}
-	if request.Name == "" || request.Namespace == "" || request.TemplateName == "" {
-		app.badRequestResponse(w, r, fmt.Errorf("name, namespace, and templateName are required"))
-		return
-	}
-	if request.Model != nil {
-		if _, err := repositories.ValidateModelWiring(request.Model); err != nil {
-			app.badRequestResponse(w, r, err)
-			return
-		}
-	}
-
-	client, err := app.kubernetesClientFactory.GetClient(ctx)
-	if err != nil {
-		app.serverErrorResponse(w, r, fmt.Errorf("failed to get Kubernetes client: %w", err))
-		return
-	}
-
-	allowed, err := client.CanCreateConfigMaps(ctx, identity, request.Namespace)
-	if err != nil {
-		app.serverErrorResponse(w, r, err)
-		return
-	}
-	if !allowed {
-		app.forbiddenResponse(w, r, fmt.Sprintf("user is not allowed to create ConfigMaps in namespace %s", request.Namespace))
-		return
-	}
-
-	internalClient, err := app.kubernetesClientFactory.GetInternalClient()
-	if err != nil {
-		app.serverErrorResponse(w, r, fmt.Errorf("failed to get internal Kubernetes client: %w", err))
-		return
-	}
-
-	configuration, err := app.repositories.Guardrails.CreateConfigurationFromTemplate(
-		client, internalClient, ctx, app.config.GuardrailsTemplateNamespace, request)
-	if err != nil {
-		switch {
-		case apierrors.IsNotFound(err):
-			app.notFoundResponse(w, r)
-		case apierrors.IsAlreadyExists(err):
-			app.conflictResponse(w, r, err)
-		default:
-			app.serverErrorResponse(w, r, err)
-		}
-		return
-	}
-
-	envelope := GuardrailConfigurationEnvelope{Data: models.GuardrailConfigurationDetail{
-		GuardrailConfiguration: *configuration,
-	}}
-	if err := app.WriteJSON(w, http.StatusCreated, envelope, nil); err != nil {
 		app.serverErrorResponse(w, r, err)
 	}
 }

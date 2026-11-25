@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/opendatahub-io/ai-safety/bff/internal/constants"
 	"github.com/opendatahub-io/ai-safety/bff/internal/integrations/kubernetes"
 	"github.com/opendatahub-io/ai-safety/bff/internal/models"
 	"github.com/stretchr/testify/assert"
@@ -505,7 +506,7 @@ func TestCreateConfigurationFromTemplate(t *testing.T) {
 	repo := NewGuardrailsRepository(nil)
 	config, err := repo.CreateConfigurationFromTemplate(
 		client, internalClient, context.Background(), "redhat-ods-applications",
-		models.GuardrailConfigurationFromTemplateRequest{
+		models.GuardrailConfigurationUpsertRequest{
 			Name:         "my-pii-guardrail",
 			Namespace:    "test-ns",
 			TemplateName: "trustyai-service-operator-nemo-guardrails-default-pii",
@@ -536,7 +537,7 @@ func TestCreateConfigurationFromTemplateInvalidName(t *testing.T) {
 	repo := NewGuardrailsRepository(nil)
 	_, err := repo.CreateConfigurationFromTemplate(
 		&fakeGuardrailsClient{}, &fakeGuardrailsClient{}, context.Background(), "redhat-ods-applications",
-		models.GuardrailConfigurationFromTemplateRequest{
+		models.GuardrailConfigurationUpsertRequest{
 			Name:         "Invalid Name",
 			Namespace:    "test-ns",
 			TemplateName: "tpl",
@@ -549,7 +550,7 @@ func TestCreateConfigurationFromTemplateMissingTemplate(t *testing.T) {
 	repo := NewGuardrailsRepository(nil)
 	_, err := repo.CreateConfigurationFromTemplate(
 		&fakeGuardrailsClient{}, &fakeGuardrailsClient{}, context.Background(), "redhat-ods-applications",
-		models.GuardrailConfigurationFromTemplateRequest{
+		models.GuardrailConfigurationUpsertRequest{
 			Name:         "my-config",
 			Namespace:    "test-ns",
 			TemplateName: "missing",
@@ -635,6 +636,55 @@ func TestAttachConfigurationToNewServer(t *testing.T) {
 	assert.True(t, nestedBoolForTest(&cr, "spec", "exposeRoute"))
 }
 
+func TestAttachConfigurationToNewServerWithModel(t *testing.T) {
+	// An existing model-less configuration in the namespace, no server yet.
+	configCM := testConfigMap("test-ns", "my-config",
+		map[string]string{"nemo-guardrails-config": "true", "opendatahub.io/dashboard": "true"},
+		map[string]string{"config.yaml": passthroughConfigYAML})
+
+	client := &fakeGuardrailsClient{
+		configMaps: []corev1.ConfigMap{configCM},
+	}
+
+	repo := NewGuardrailsRepository(nil)
+	server, err := repo.AttachConfigurationToServer(
+		client, context.Background(), "test-ns", "my-direct-server",
+		models.GuardrailConfigAttachRequest{
+			ConfigID:          "my-config",
+			ConfigurationName: "my-config",
+			IntegrationMode:   constants.IntegrationModeDirect,
+			Model: &models.GuardrailModelWiring{
+				Name:     "qwen",
+				Endpoint: "https://my-model.test-ns.svc.cluster.local/v1",
+			},
+		})
+	require.NoError(t, err)
+	assert.Equal(t, "my-direct-server", server.Name)
+
+	require.Len(t, client.createdNemoGuardrails, 1)
+	cr := client.createdNemoGuardrails[0]
+
+	// The server-wide model is recorded as CR env: model-less
+	// configurations resolve through MAIN_MODEL_BASE_URL.
+	env, found, err := unstructured.NestedSlice(cr.Object, "spec", "env")
+	require.NoError(t, err)
+	require.True(t, found)
+	require.Len(t, env, 2)
+	envEntry := env[0].(map[string]interface{})
+	assert.Equal(t, constants.MainModelBaseURLEnv, envEntry["name"])
+	assert.Equal(t, "https://my-model.test-ns.svc.cluster.local/v1", envEntry["value"])
+	engineEntry := env[1].(map[string]interface{})
+	assert.Equal(t, constants.MainModelEngineEnv, engineEntry["name"])
+	assert.Equal(t, constants.MainModelEngineDefault, engineEntry["value"])
+
+	// The integration mode is recorded on the created CR.
+	assert.Equal(
+		t,
+		constants.IntegrationModeDirect,
+		cr.GetAnnotations()[constants.IntegrationModeAnnotation],
+	)
+}
+
 func TestCreateConfigurationFromTemplateConfigMapConflict(t *testing.T) {
 	template := testConfigMap("redhat-ods-applications", "tpl",
 		map[string]string{"nemo-guardrails-config": "true"},
@@ -649,7 +699,7 @@ func TestCreateConfigurationFromTemplateConfigMapConflict(t *testing.T) {
 	repo := NewGuardrailsRepository(nil)
 	_, err := repo.CreateConfigurationFromTemplate(
 		client, internalClient, context.Background(), "redhat-ods-applications",
-		models.GuardrailConfigurationFromTemplateRequest{
+		models.GuardrailConfigurationUpsertRequest{
 			Name:         "my-config",
 			Namespace:    "test-ns",
 			TemplateName: "tpl",
@@ -675,7 +725,7 @@ func TestCreateConfigurationFromUserTemplate(t *testing.T) {
 	repo := NewGuardrailsRepository(nil)
 	config, err := repo.CreateConfigurationFromTemplate(
 		client, internalClient, context.Background(), "redhat-ods-applications",
-		models.GuardrailConfigurationFromTemplateRequest{
+		models.GuardrailConfigurationUpsertRequest{
 			Name:              "from-user-template",
 			Namespace:         "test-ns",
 			TemplateName:      "my-custom-guardrail",

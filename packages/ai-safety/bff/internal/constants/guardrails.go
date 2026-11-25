@@ -33,6 +33,21 @@ const (
 	// ConfigMap was copied from, as "<namespace>/<name>".
 	TemplateSourceAnnotation = "opendatahub.io/template-source"
 
+	// IntegrationModeAnnotation records how a guardrails server is consumed:
+	// "gateway" (an AI Gateway calls it for checks only) or "direct" (clients
+	// call it directly and messages are forwarded to a model). Recorded on
+	// the NemoGuardrails CR at creation.
+	IntegrationModeAnnotation = "opendatahub.io/integration-mode"
+
+	// IntegrationModeGateway is the integration mode for servers consumed by
+	// an AI Gateway: configurations run checks only, no model association.
+	IntegrationModeGateway = "gateway"
+
+	// IntegrationModeDirect is the integration mode for servers called
+	// directly by clients: configurations must be associated with a model
+	// that messages are forwarded to.
+	IntegrationModeDirect = "direct"
+
 	// DefaultGuardrailsTemplateNamespace is the default platform namespace holding the
 	// guardrail template ConfigMaps.
 	DefaultGuardrailsTemplateNamespace = "redhat-ods-applications"

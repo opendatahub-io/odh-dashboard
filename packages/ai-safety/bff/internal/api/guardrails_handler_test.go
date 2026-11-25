@@ -418,7 +418,7 @@ func TestCreateGuardrailConfigurationFromTemplateHandler(t *testing.T) {
 		"templateName": "trustyai-service-operator-nemo-guardrails-default-pii",
 	}
 	recorder, responseBody := setupGuardrailsRequestWithBody(
-		t, http.MethodPost, "/api/v1/guardrails/configurations/from-template", true, true, body)
+		t, http.MethodPost, "/api/v1/guardrails/configurations", true, true, body)
 
 	require.Equal(t, http.StatusCreated, recorder.Code)
 	data, ok := responseBody["data"].(map[string]interface{})
@@ -434,7 +434,7 @@ func TestCreateConfigurationFromTemplateHandlerForbidden(t *testing.T) {
 		"templateName": "trustyai-service-operator-nemo-guardrails-default-pii",
 	}
 	recorder, _ := setupGuardrailsRequestWithBody(
-		t, http.MethodPost, "/api/v1/guardrails/configurations/from-template", true, false, body)
+		t, http.MethodPost, "/api/v1/guardrails/configurations", true, false, body)
 	assert.Equal(t, http.StatusForbidden, recorder.Code)
 }
 
@@ -454,7 +454,7 @@ func TestCreateConfigurationFromTemplateHandlerMissingFields(t *testing.T) {
 		"name": "new-guardrail",
 	}
 	recorder, _ := setupGuardrailsRequestWithBody(
-		t, http.MethodPost, "/api/v1/guardrails/configurations/from-template", true, true, body)
+		t, http.MethodPost, "/api/v1/guardrails/configurations", true, true, body)
 	assert.Equal(t, http.StatusBadRequest, recorder.Code)
 }
 
@@ -465,7 +465,7 @@ func TestCreateConfigurationFromTemplateHandlerMissingTemplate(t *testing.T) {
 		"templateName": "missing-template",
 	}
 	recorder, _ := setupGuardrailsRequestWithBody(
-		t, http.MethodPost, "/api/v1/guardrails/configurations/from-template", true, true, body)
+		t, http.MethodPost, "/api/v1/guardrails/configurations", true, true, body)
 	assert.Equal(t, http.StatusNotFound, recorder.Code)
 }
 
@@ -497,7 +497,7 @@ func TestCreateConfigurationFromTemplateFromUserTemplate(t *testing.T) {
 		"templateNamespace": "test-ns",
 	}
 	recorder, responseBody := setupGuardrailsRequestWithBody(
-		t, http.MethodPost, "/api/v1/guardrails/configurations/from-template", true, true, body)
+		t, http.MethodPost, "/api/v1/guardrails/configurations", true, true, body)
 
 	require.Equal(t, http.StatusCreated, recorder.Code)
 	data, ok := responseBody["data"].(map[string]interface{})
@@ -743,7 +743,7 @@ func TestCreateConfigurationFromTemplateHandlerWithModel(t *testing.T) {
 			"endpoint": "https://my-model.test-ns.svc.cluster.local:8000",
 		},
 	}
-	recorder, body := performGuardrailsRequest(t, client, http.MethodPost, "/api/v1/guardrails/configurations/from-template", requestBody)
+	recorder, body := performGuardrailsRequest(t, client, http.MethodPost, "/api/v1/guardrails/configurations", requestBody)
 	require.Equal(t, http.StatusCreated, recorder.Code)
 
 	data, ok := body["data"].(map[string]interface{})
@@ -785,7 +785,7 @@ func TestAddGuardrailServerConfigHandlerInvalidModel(t *testing.T) {
 			"endpoint": "not a url",
 		},
 	}
-	recorder, _ := performGuardrailsRequest(t, client, http.MethodPost, "/api/v1/guardrails/configurations/from-template", requestBody)
+	recorder, _ := performGuardrailsRequest(t, client, http.MethodPost, "/api/v1/guardrails/configurations", requestBody)
 	assert.Equal(t, http.StatusBadRequest, recorder.Code)
 }
 
