@@ -12,7 +12,6 @@ import { EVAL_HUB_EVENTS } from '~/app/tracking/evalhubTrackingConstants';
 const { mockTrackEvent, render } = setupTrackingTest();
 
 const mockUseProviders = jest.fn();
-const mockNavigate = jest.fn();
 
 jest.mock('~/app/hooks/useProviders', () => ({
   useProviders: () => mockUseProviders(),
@@ -23,11 +22,6 @@ jest.mock('~/app/hooks/useNamespaceSelectorWithPersistence', () => ({
     namespaces: [{ name: 'test-project', displayName: 'Test Project' }],
     namespacesLoaded: true,
   }),
-}));
-
-jest.mock('react-router-dom', () => ({
-  ...jest.requireActual('react-router-dom'),
-  useNavigate: () => mockNavigate,
 }));
 
 jest.mock('@odh-dashboard/ui-core', () => ({
@@ -43,16 +37,9 @@ const makeProvider = (overrides: Partial<Provider> = {}): Provider => ({
   ...overrides,
 });
 
-const renderPage = (state?: Record<string, unknown>) =>
+const renderPage = () =>
   render(
-    <MemoryRouter
-      initialEntries={[
-        {
-          pathname: '/evaluation/test-project/create/single-benchmark',
-          state,
-        },
-      ]}
-    >
+    <MemoryRouter initialEntries={['/evaluation/test-project/create/single-benchmark']}>
       <Routes>
         <Route
           path="/evaluation/:namespace/create/single-benchmark"
@@ -97,12 +84,7 @@ describe('SingleBenchmarkWizardPage', () => {
 
   it('should render the filter input with correct placeholder', () => {
     renderPage();
-    expect(screen.getByPlaceholderText('Filter by name or ID')).toBeInTheDocument();
-  });
-
-  it('should not render the evaluation type breadcrumb', () => {
-    renderPage();
-    expect(screen.queryByRole('link', { name: 'Select evaluation type' })).not.toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Search benchmarks')).toBeInTheDocument();
   });
 
   it('should show all benchmarks when no filter is applied', () => {
@@ -116,7 +98,7 @@ describe('SingleBenchmarkWizardPage', () => {
     ).toBeInTheDocument();
   });
 
-  it('should track benchmark details opened from the grid', () => {
+  it('should track benchmark details opened from the catalog', () => {
     renderPage();
 
     fireEvent.click(screen.getByRole('button', { name: 'Basic science Q&A' }));
@@ -127,38 +109,9 @@ describe('SingleBenchmarkWizardPage', () => {
         event_source: 'evalhub_ui',
         collection_type: 'unknown',
         provider_type: 'unknown',
-        source: 'catalogGrid',
+        source: 'catalogTable',
       },
       expect.objectContaining({ pageContextPolicy: expect.any(Function) }),
-    );
-  });
-
-  it('should navigate to run configuration with benchmark and source context when selected', () => {
-    renderPage({ source: 'gallery' });
-
-    fireEvent.click(screen.getAllByTestId('select-benchmark-button')[0]);
-
-    expect(mockNavigate).toHaveBeenCalledWith(
-      '/evaluation/test-project/create/start?type=benchmark&providerId=lm_evaluation_harness&benchmarkId=arc_easy',
-      {
-        state: expect.objectContaining({
-          benchmark: expect.objectContaining({ id: 'arc_easy' }),
-          source: 'gallery',
-          selectedBenchmarkKey: 'lm_evaluation_harness:arc_easy',
-        }),
-      },
-    );
-  });
-
-  it('should mark the benchmark selected after returning from run configuration', () => {
-    renderPage({
-      source: 'gallery',
-      selectedBenchmarkKey: 'lm_evaluation_harness:arc_easy',
-    });
-
-    expect(screen.getByTestId('benchmark-card-lm_evaluation_harness-arc_easy')).toHaveAttribute(
-      'data-selected',
-      'true',
     );
   });
 
@@ -207,7 +160,7 @@ describe('SingleBenchmarkWizardPage', () => {
 
   it('should filter benchmarks by name', () => {
     renderPage();
-    fireEvent.change(screen.getByPlaceholderText('Filter by name or ID'), {
+    fireEvent.change(screen.getByPlaceholderText('Search benchmarks'), {
       target: { value: 'TruthfulQA' },
     });
     expect(
@@ -223,7 +176,7 @@ describe('SingleBenchmarkWizardPage', () => {
 
   it('should filter benchmarks by ID', () => {
     renderPage();
-    fireEvent.change(screen.getByPlaceholderText('Filter by name or ID'), {
+    fireEvent.change(screen.getByPlaceholderText('Search benchmarks'), {
       target: { value: 'arc_easy' },
     });
     expect(screen.getByTestId('benchmark-card-lm_evaluation_harness-arc_easy')).toBeInTheDocument();
@@ -237,7 +190,7 @@ describe('SingleBenchmarkWizardPage', () => {
 
   it('should match benchmarks by partial ID', () => {
     renderPage();
-    fireEvent.change(screen.getByPlaceholderText('Filter by name or ID'), {
+    fireEvent.change(screen.getByPlaceholderText('Search benchmarks'), {
       target: { value: 'inspect/' },
     });
     expect(
@@ -254,7 +207,7 @@ describe('SingleBenchmarkWizardPage', () => {
   it('should match benchmarks by name or ID when input matches both', () => {
     renderPage();
     // 'arc' matches the name "ARC" and the IDs "arc_easy" and "inspect/arc"
-    fireEvent.change(screen.getByPlaceholderText('Filter by name or ID'), {
+    fireEvent.change(screen.getByPlaceholderText('Search benchmarks'), {
       target: { value: 'arc' },
     });
     expect(screen.getByTestId('benchmark-card-lm_evaluation_harness-arc_easy')).toBeInTheDocument();
@@ -268,7 +221,7 @@ describe('SingleBenchmarkWizardPage', () => {
 
   it('should show chip label as "Name or ID" when filter is active', () => {
     renderPage();
-    fireEvent.change(screen.getByPlaceholderText('Filter by name or ID'), {
+    fireEvent.change(screen.getByPlaceholderText('Search benchmarks'), {
       target: { value: 'arc' },
     });
     expect(screen.getByText('Name or ID')).toBeInTheDocument();
@@ -276,7 +229,7 @@ describe('SingleBenchmarkWizardPage', () => {
 
   it('should show no results message when filter matches nothing', () => {
     renderPage();
-    fireEvent.change(screen.getByPlaceholderText('Filter by name or ID'), {
+    fireEvent.change(screen.getByPlaceholderText('Search benchmarks'), {
       target: { value: 'zzznomatch' },
     });
     expect(screen.queryByText('Basic science Q&A')).not.toBeInTheDocument();
@@ -291,7 +244,7 @@ describe('SingleBenchmarkWizardPage', () => {
 
   it('should filter benchmarks by ID case-insensitively', () => {
     renderPage();
-    fireEvent.change(screen.getByPlaceholderText('Filter by name or ID'), {
+    fireEvent.change(screen.getByPlaceholderText('Search benchmarks'), {
       target: { value: 'ARC_EASY' },
     });
     expect(screen.getByTestId('benchmark-card-lm_evaluation_harness-arc_easy')).toBeInTheDocument();
@@ -305,7 +258,7 @@ describe('SingleBenchmarkWizardPage', () => {
 
   it('should restore all benchmarks after removing the name/ID filter chip', () => {
     renderPage();
-    fireEvent.change(screen.getByPlaceholderText('Filter by name or ID'), {
+    fireEvent.change(screen.getByPlaceholderText('Search benchmarks'), {
       target: { value: 'arc_easy' },
     });
     expect(
@@ -323,14 +276,15 @@ describe('SingleBenchmarkWizardPage', () => {
     ).toBeInTheDocument();
   });
 
-  it('should show a loading spinner while providers are loading', () => {
+  it('should show benchmark card skeletons while providers are loading', () => {
     mockUseProviders.mockReturnValue({
       providers: [],
       loaded: false,
       loadError: undefined,
     });
     renderPage();
-    expect(screen.getByRole('progressbar')).toBeInTheDocument();
-    expect(screen.queryByPlaceholderText('Filter by name or ID')).not.toBeInTheDocument();
+    expect(screen.getByTestId('benchmarks-loading')).toBeInTheDocument();
+    expect(screen.getAllByTestId('benchmark-card-loading')).toHaveLength(6);
+    expect(screen.queryByPlaceholderText('Search benchmarks')).not.toBeInTheDocument();
   });
 });
