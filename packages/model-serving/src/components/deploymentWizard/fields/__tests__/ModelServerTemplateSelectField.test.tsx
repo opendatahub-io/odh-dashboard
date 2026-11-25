@@ -43,6 +43,33 @@ describe('ModelServerTemplateSelectField', () => {
     jest.clearAllMocks();
   });
 
+  it.each([undefined, new Error('Forbidden')])(
+    'should retain the label but hide controls while loading or on error (%s)',
+    (loadError) => {
+      render(
+        <ModelServerTemplateSelectField
+          modelServerState={makeModelServerState()}
+          label="Accelerator configuration"
+          helperText="Select a configuration."
+          isLoading
+          loadError={loadError}
+        />,
+      );
+      expect(screen.getByText('Accelerator configuration')).toBeVisible();
+      expect(screen.getByText('Select a configuration.')).toBeVisible();
+      expect(screen.queryByRole('radio')).not.toBeInTheDocument();
+      expect(
+        screen.queryByTestId('serving-runtime-template-selection-toggle'),
+      ).not.toBeInTheDocument();
+      if (loadError) {
+        expect(screen.getByText('Unable to load accelerator configurations')).toBeVisible();
+        expect(screen.queryByText('Loading accelerator configurations')).not.toBeInTheDocument();
+      } else {
+        expect(screen.getByText('Loading accelerator configurations')).toBeInTheDocument();
+      }
+    },
+  );
+
   describe('radio state (non-editing mode)', () => {
     it('should disable radio 1 and show the dropdown when there is no suggestion', () => {
       render(

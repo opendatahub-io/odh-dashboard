@@ -327,6 +327,32 @@ describe('AcceleratorConfigFieldComponent edit configRef resolution', () => {
     return onChange;
   };
 
+  it('should hide the toggle until the saved accelerator reference has resolved', () => {
+    const onChange = jest.fn();
+    const props = { id: 'accelerator-config', onChange, isEditing: true };
+    const pending = { configRef: 'rocm' };
+    const { rerender } = render(<AcceleratorConfigFieldComponent {...props} value={pending} />);
+    expect(screen.getByText('Loading accelerator configurations')).toBeInTheDocument();
+    const externalData = { data: { configs: [rocm] }, loaded: true };
+    rerender(
+      <AcceleratorConfigFieldComponent {...props} value={pending} externalData={externalData} />,
+    );
+    expect(onChange).toHaveBeenCalledWith({ selectedConfig: rocm });
+    expect(
+      screen.queryByTestId('serving-runtime-template-selection-toggle'),
+    ).not.toBeInTheDocument();
+    rerender(
+      <AcceleratorConfigFieldComponent
+        {...props}
+        value={{ selectedConfig: rocm }}
+        externalData={externalData}
+      />,
+    );
+    expect(screen.getByTestId('serving-runtime-template-selection-toggle')).toHaveTextContent(
+      'rocm',
+    );
+  });
+
   it('lists accelerator configs when no topology field is present (llmdTemplates off)', () => {
     // Regression: with the topology field absent the deployment is implicitly single-node, so
     // single-node configs must still be selectable. Previously visibleConfigs was empty here, so the

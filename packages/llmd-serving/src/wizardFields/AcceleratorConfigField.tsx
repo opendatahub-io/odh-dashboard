@@ -282,6 +282,8 @@ export const AcceleratorConfigFieldComponent: AcceleratorConfigFieldType['compon
   return (
     <ModelServerTemplateSelectField
       label="Accelerator configuration"
+      isLoading={!isLoaded || (!!configRef && !existingSelection)}
+      loadError={externalData?.loadError}
       // needs-ux: wording
       helperText="Optionally override the container image with an accelerator-specific configuration."
       isEditing={isEditing}

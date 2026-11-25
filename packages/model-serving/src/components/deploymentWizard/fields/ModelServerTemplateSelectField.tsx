@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { z } from 'zod';
 import {
+  Alert,
   Flex,
   FlexItem,
   FormGroup,
@@ -11,6 +12,7 @@ import {
   LabelGroup,
   MenuItem,
   Radio,
+  Skeleton,
   Truncate,
 } from '@patternfly/react-core';
 import { HardwareProfileKind, IdentifierResourceType, TemplateKind } from '@odh-dashboard/k8s-core';
@@ -95,6 +97,8 @@ type ModelServerTemplateSelectFieldProps = {
   isEditing?: boolean;
   label?: string;
   helperText?: string;
+  isLoading?: boolean;
+  loadError?: Error;
 };
 
 const ModelServerTemplateSelectField: React.FC<ModelServerTemplateSelectFieldProps> = ({
@@ -102,6 +106,8 @@ const ModelServerTemplateSelectField: React.FC<ModelServerTemplateSelectFieldPro
   isEditing,
   label = 'Deployment resource',
   helperText,
+  isLoading,
+  loadError,
 }) => {
   const { data, setData, options } = modelServerState;
   const [searchServer, setSearchServer] = React.useState('');
@@ -246,7 +252,11 @@ const ModelServerTemplateSelectField: React.FC<ModelServerTemplateSelectFieldPro
           </HelperText>
         </FormHelperText>
       )}
-      {isEditing ? (
+      {loadError ? (
+        <Alert isInline variant="danger" title={`Unable to load ${label.toLowerCase()}s`} />
+      ) : isLoading ? (
+        <Skeleton screenreaderText={`Loading ${label.toLowerCase()}s`} />
+      ) : isEditing ? (
         <Flex gap={{ default: 'gapSm' }} alignItems={{ default: 'alignItemsCenter' }}>
           {templateDropdown(isEditing)}
         </Flex>
