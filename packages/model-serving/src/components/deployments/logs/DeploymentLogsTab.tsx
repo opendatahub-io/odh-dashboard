@@ -105,6 +105,7 @@ const DeploymentLogsTab: React.FC<{ deployment: Deployment }> = ({ deployment })
           <FlexItem>
             <SimpleSelect
               ariaLabel="Pod"
+              popperProps={{ maxWidth: 'calc(100vw - 2rem)' }}
               placeholder="Select a Pod"
               value={pod?.metadata.uid}
               options={pods.flatMap(({ metadata }) =>
@@ -121,6 +122,7 @@ const DeploymentLogsTab: React.FC<{ deployment: Deployment }> = ({ deployment })
           <FlexItem>
             <SimpleSelect
               ariaLabel="Container"
+              popperProps={{ maxWidth: 'calc(100vw - 2rem)' }}
               placeholder="Select a container"
               value={hasContainer ? container : undefined}
               groupedOptions={groupedOptions}
@@ -135,6 +137,7 @@ const DeploymentLogsTab: React.FC<{ deployment: Deployment }> = ({ deployment })
           <FlexItem>
             <SimpleSelect
               ariaLabel="Container instance"
+              popperProps={{ maxWidth: 'calc(100vw - 2rem)' }}
               value={previous ? 'previous' : 'current'}
               options={[
                 { key: 'current', label: 'Current' },
