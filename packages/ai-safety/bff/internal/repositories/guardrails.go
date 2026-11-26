@@ -664,7 +664,8 @@ func (r *GuardrailsRepository) CreateConfigurationFromTemplate(
 	}
 
 	// Clone the template ConfigMap into the user's namespace as a
-	// configuration.
+	// configuration: the whole file set (config.yaml, rails.co,
+	// actions.py, ...) is copied — nothing references the original.
 	configMapCopy := &corev1.ConfigMap{
 		ObjectMeta: metav1.ObjectMeta{
 			Name: request.Name,
@@ -679,6 +680,23 @@ func (r *GuardrailsRepository) CreateConfigurationFromTemplate(
 			},
 		},
 		Data: template.Data,
+	}
+
+	// The provided config.yaml (when the user edited the template's in the
+	// configure flow) replaces the template's; the other files ride along.
+	if request.ConfigYAML != "" {
+		if _, ok := configMapCopy.Data[constants.GuardrailsConfigYAMLKey]; !ok {
+			return nil, fmt.Errorf("template %s has no %s to replace", request.TemplateName, constants.GuardrailsConfigYAMLKey)
+		}
+		configMapCopy.Data[constants.GuardrailsConfigYAMLKey] = request.ConfigYAML
+	}
+	if request.Description != "" {
+		annotations := configMapCopy.Annotations
+		if annotations == nil {
+			annotations = map[string]string{}
+		}
+		annotations[descriptionAnnotation] = strings.TrimSpace(request.Description)
+		configMapCopy.Annotations = annotations
 	}
 
 	if wiring != nil {

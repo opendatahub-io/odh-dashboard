@@ -58,10 +58,9 @@ func (app *App) CreateGuardrailConfigurationHandler(w http.ResponseWriter, r *ht
 		app.badRequestResponse(w, r, fmt.Errorf("either templateName or configYAML is required"))
 		return
 	}
-	if request.TemplateName != "" && request.ConfigYAML != "" {
-		app.badRequestResponse(w, r, fmt.Errorf("templateName and configYAML are mutually exclusive"))
-		return
-	}
+	// templateName with configYAML is allowed: the template's full file set
+	// is cloned and the provided config.yaml replaces the template's — the
+	// other files (rails.co, actions.py) ride along unedited.
 	if request.Namespace == app.config.GuardrailsTemplateNamespace {
 		app.badRequestResponse(w, r, fmt.Errorf("templates cannot be created in the platform template namespace %s", app.config.GuardrailsTemplateNamespace))
 		return

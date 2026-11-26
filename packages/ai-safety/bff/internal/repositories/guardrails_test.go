@@ -685,6 +685,43 @@ func TestAttachConfigurationToNewServerWithModel(t *testing.T) {
 	)
 }
 
+func TestCreateConfigurationFromTemplateWithConfigOverride(t *testing.T) {
+	// A template carrying a full file set.
+	template := testConfigMap("redhat-ods-applications", "tpl",
+		map[string]string{"nemo-guardrails-config": "true"},
+		map[string]string{"config.yaml": passthroughConfigYAML, "rails.co": "define flow custom check"})
+
+	client := &fakeGuardrailsClient{}
+	internalClient := &fakeGuardrailsClient{configMaps: []corev1.ConfigMap{template}}
+
+	repo := NewGuardrailsRepository(nil)
+	config, err := repo.CreateConfigurationFromTemplate(
+		client, internalClient, context.Background(), "redhat-ods-applications",
+		models.GuardrailConfigurationUpsertRequest{
+			Name:         "my-config",
+			Namespace:    "test-ns",
+			TemplateName: "tpl",
+			ConfigYAML:   "passthrough: false\n",
+			Description:  " edited description ",
+		})
+	require.NoError(t, err)
+	assert.Equal(t, "my-config", config.Name)
+
+	// The whole file set is cloned: the edited config.yaml replaces the
+	// template's and rails.co rides along unedited.
+	require.Len(t, client.createdConfigMaps, 1)
+	created := client.createdConfigMaps[0]
+	assert.Equal(t, "passthrough: false\n", created.Data["config.yaml"])
+	assert.Equal(t, "define flow custom check", created.Data["rails.co"])
+	// The description is recorded and the template origin preserved.
+	assert.Equal(t, "edited description", created.Annotations["guardrail-description"])
+	assert.Equal(
+		t,
+		"redhat-ods-applications/tpl",
+		created.Annotations["opendatahub.io/template-source"],
+	)
+}
+
 func TestCreateConfigurationFromTemplateConfigMapConflict(t *testing.T) {
 	template := testConfigMap("redhat-ods-applications", "tpl",
 		map[string]string{"nemo-guardrails-config": "true"},

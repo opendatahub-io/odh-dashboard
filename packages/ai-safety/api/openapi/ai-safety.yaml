@@ -1039,10 +1039,10 @@ components:
                 $ref: '#/components/schemas/GuardrailConfigFile'
     GuardrailConfigurationUpsertRequest:
       description: >-
-        Request to create a guardrail configuration. Provide either
-        configYAML (hand-authored) or templateName (clone from a catalog
-        template); the two are mutually exclusive. The optional model wires
-        a serving model into the cloned config.yaml.
+        Request to create a guardrail configuration. Provide configYAML
+        (hand-authored), templateName (clone a catalog template's full file
+        set), or both (clone the template and replace its config.yaml with
+        the provided one — rails.co and actions.py ride along unedited).
       type: object
       required:
         - name
