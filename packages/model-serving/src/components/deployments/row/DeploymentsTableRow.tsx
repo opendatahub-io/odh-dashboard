@@ -7,6 +7,7 @@ import {
   ResourceTr,
   ResourceNameTooltip,
   StateActionToggle,
+  useNotification,
 } from '@odh-dashboard/ui-core';
 import { getDisplayNameFromK8sResource, SchedulingType } from '@odh-dashboard/k8s-core';
 import { useKueueConfiguration } from '@odh-dashboard/hardware-profiles/shared/kueueUtils';
@@ -85,6 +86,15 @@ export const DeploymentRow: React.FC<{
   const [isEditLoading, setEditLoading] = React.useState(false);
 
   const { watchDeployment } = useModelDeploymentNotification(deployment);
+  const notification = useNotification();
+
+  const handleStartStopError = React.useCallback(
+    (error: unknown) => {
+      const message = error instanceof Error ? error.message : String(error);
+      notification.error('Unable to update deployment status', message);
+    },
+    [notification],
+  );
 
   const { projects } = React.useContext(ProjectsContext);
   const { namespace } = deployment.model.metadata;
@@ -129,22 +139,24 @@ export const DeploymentRow: React.FC<{
     if (!startStopActionExtension) return;
     startStopActionExtension.properties
       .patchDeploymentStoppedStatus()
-      .then(async (resolvedFunction) => {
-        await resolvedFunction(deployment, false);
+      .then((resolvedFunction) => resolvedFunction(deployment, false))
+      .then(() => {
         // Start watching for deployment status changes
         watchDeployment();
-      });
-  }, [deployment, startStopActionExtension, watchDeployment]);
+      })
+      .catch(handleStartStopError);
+  }, [deployment, startStopActionExtension, watchDeployment, handleStartStopError]);
 
   const onStop = React.useCallback(() => {
     if (dontShowModalValue) {
       startStopActionExtension?.properties
         .patchDeploymentStoppedStatus()
-        .then((resolvedFunction) => resolvedFunction(deployment, true));
+        .then((resolvedFunction) => resolvedFunction(deployment, true))
+        .catch(handleStartStopError);
     } else {
       setOpenConfirm(true);
     }
-  }, [dontShowModalValue, deployment, startStopActionExtension]);
+  }, [dontShowModalValue, deployment, startStopActionExtension, handleStartStopError]);
 
   const row = (
     <>
@@ -311,7 +323,8 @@ export const DeploymentRow: React.FC<{
             if (confirmStatus) {
               startStopActionExtension.properties
                 .patchDeploymentStoppedStatus()
-                .then((resolvedFunction) => resolvedFunction(deployment, true));
+                .then((resolvedFunction) => resolvedFunction(deployment, true))
+                .catch(handleStartStopError);
             }
           }}
         />
