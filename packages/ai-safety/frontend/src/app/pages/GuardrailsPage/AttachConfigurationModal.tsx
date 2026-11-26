@@ -372,6 +372,7 @@ const AttachConfigurationModal: React.FC<AttachConfigurationModalProps> = ({
                     value={configuration.name}
                     hasCheckbox
                     isSelected={selectedConfigNames.includes(configuration.name)}
+                    data-testid={`attach-configuration-option-${configuration.name}`}
                     description={`${configuration.summary.modelCount > 0 ? `Model: ${configuration.summary.models[0] ?? 'configured'}` : 'No model'}${
                       configuration.attachedServers && configuration.attachedServers.length > 0
                         ? ` · attached to ${configuration.attachedServers.join(', ')}`
@@ -455,7 +456,11 @@ const AttachConfigurationModal: React.FC<AttachConfigurationModalProps> = ({
               >
                 <SelectList>
                   {selectedConfigNames.map((name) => (
-                    <SelectOption key={name} value={name}>
+                    <SelectOption
+                      key={name}
+                      value={name}
+                      data-testid={`attach-configuration-default-option-${name}`}
+                    >
                       {name}
                     </SelectOption>
                   ))}

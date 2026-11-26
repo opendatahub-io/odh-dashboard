@@ -3,6 +3,8 @@ import {
   Alert,
   Button,
   Bullseye,
+  Content,
+  ContentVariants,
   Form,
   FormGroup,
   FormHelperText,
@@ -19,7 +21,8 @@ import { useNotification } from '~/app/hooks/useNotification';
 import { createGuardrailConfiguration, updateGuardrailConfiguration } from '~/app/api/guardrails';
 import { useGuardrailConfiguration } from '~/app/hooks/useGuardrails';
 import GuardrailsCodeEditor from '~/app/components/GuardrailsCodeEditor';
-import { GuardrailConfiguration } from '~/app/types';
+import { getTemplateDisplayName } from '~/app/utilities/guardrailsUtils';
+import { GuardrailConfiguration, GuardrailTemplateDetail } from '~/app/types';
 
 const TEMPLATE_NAME_PATTERN = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 
@@ -47,6 +50,7 @@ rails:
 
 export type ManageTemplateTarget =
   | { mode: 'create' }
+  | { mode: 'create-from-template'; template: GuardrailTemplateDetail }
   | { mode: 'edit'; template: GuardrailConfiguration };
 
 type ManageTemplateModalProps = {
@@ -57,6 +61,31 @@ type ManageTemplateModalProps = {
 };
 
 const hasConfigContent = (value: string): boolean => value.trim() !== '';
+
+// Joins file names in code style with an "and" before the last item.
+const joinCodeList = (keys: string[]): React.ReactNode =>
+  keys.map((key, index) => (
+    <React.Fragment key={key}>
+      {index > 0 && (index === keys.length - 1 ? ' and ' : ', ')}
+      <code>{key}</code>
+    </React.Fragment>
+  ));
+
+// Why each additional file matters, for the alert above the form. The
+// file names render in code style.
+const ADDITIONAL_FILE_PURPOSES: Record<string, React.ReactNode> = {
+  'rails.co': (
+    <>
+      <code>rails.co</code> defines the flows that the rails in your <code>config.yaml</code> use.
+    </>
+  ),
+  'actions.py': (
+    <>
+      <code>actions.py</code> contains the code those flows run — for example, calling a classifier
+      to screen messages.
+    </>
+  ),
+};
 
 const ManageTemplateModal: React.FC<ManageTemplateModalProps> = ({
   target,
@@ -73,12 +102,23 @@ const ManageTemplateModal: React.FC<ManageTemplateModalProps> = ({
 
   const isEdit = target?.mode === 'edit';
   const editTemplate = isEdit ? target.template : null;
+  const isFromTemplate = target?.mode === 'create-from-template';
+  const sourceTemplate = isFromTemplate ? target.template : null;
 
   // Fetch the current contents for edit mode.
   const [detail, detailLoaded, detailError] = useGuardrailConfiguration(
     defaultNamespace,
     editTemplate?.name ?? null,
   );
+
+  // Files beyond config.yaml: copied from the template (from-template
+  // mode) or already in the configuration (edit mode) and carried along
+  // unchanged — surfaced so users know more than the YAML rides along.
+  const additionalFileKeys = (
+    isFromTemplate ? (sourceTemplate?.files ?? []) : isEdit ? (detail?.files ?? []) : []
+  )
+    .filter((file) => file.key !== 'config.yaml')
+    .map((file) => file.key);
 
   // Prefill from the template detail once it arrives (edit mode only).
   const prefillApplied = React.useRef(false);
@@ -92,13 +132,26 @@ const ManageTemplateModal: React.FC<ManageTemplateModalProps> = ({
   }, [isEdit, detail, detailLoaded]);
 
   // Reset the form when the target changes. New templates start from the
-  // starter skeleton; edits start empty and prefill from the detail.
+  // starter skeleton; edits start empty and prefill from the detail;
+  // template-configures prefill from the template's contents.
   React.useEffect(() => {
     if (target) {
       prefillApplied.current = false;
-      setName(isEdit ? (editTemplate?.name ?? '') : '');
-      setDescription('');
-      setConfigYAML(isEdit ? '' : STARTER_CONFIG_YAML);
+      if (isEdit) {
+        setName(editTemplate?.name ?? '');
+        setDescription('');
+        setConfigYAML('');
+      } else if (isFromTemplate && sourceTemplate) {
+        setName(getTemplateDisplayName(sourceTemplate.name));
+        setDescription(sourceTemplate.description ?? '');
+        setConfigYAML(
+          sourceTemplate.files.find((file) => file.key === 'config.yaml')?.content ?? '',
+        );
+      } else {
+        setName('');
+        setDescription('');
+        setConfigYAML(STARTER_CONFIG_YAML);
+      }
       setError(null);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -135,6 +188,15 @@ const ManageTemplateModal: React.FC<ManageTemplateModalProps> = ({
         const created = await createGuardrailConfiguration('', {
           name,
           namespace: defaultNamespace,
+          // From a template, the whole file set is cloned server-side and
+          // the edited config.yaml replaces the template's — rails.co and
+          // actions.py ride along unedited.
+          ...(isFromTemplate && sourceTemplate
+            ? {
+                templateName: sourceTemplate.name,
+                templateNamespace: sourceTemplate.namespace,
+              }
+            : {}),
           configYAML,
           ...(description.trim() ? { description: description.trim() } : {}),
         });
@@ -153,6 +215,8 @@ const ManageTemplateModal: React.FC<ManageTemplateModalProps> = ({
     target,
     isEdit,
     editTemplate,
+    isFromTemplate,
+    sourceTemplate,
     name,
     nameValid,
     configValid,
@@ -180,7 +244,9 @@ const ManageTemplateModal: React.FC<ManageTemplateModalProps> = ({
         description={
           isEdit
             ? 'Edit the guardrail configuration. The config.yaml is updated in place.'
-            : 'Create a guardrail configuration from a config.yaml in your namespace. Upload a file or write the YAML directly.'
+            : isFromTemplate
+              ? `Create a guardrail configuration in your namespace, prefilled from the ${getTemplateDisplayName(sourceTemplate?.name ?? '')} template. Adjust the name, description, or YAML before saving.`
+              : 'Create a guardrail configuration from a config.yaml in your namespace. Upload a file or write the YAML directly.'
         }
       />
       <ModalBody>
@@ -193,6 +259,35 @@ const ManageTemplateModal: React.FC<ManageTemplateModalProps> = ({
           <Bullseye data-testid="manage-template-loading">
             <Spinner />
           </Bullseye>
+        )}
+        {(!isEdit || detailLoaded) && additionalFileKeys.length > 0 && (
+          <Alert
+            variant="info"
+            isInline
+            className="pf-v6-u-mb-md"
+            title={
+              isFromTemplate
+                ? 'Additional files copied from the template'
+                : 'Additional files in this configuration'
+            }
+            data-testid="manage-template-additional-files"
+          >
+            <Content component={ContentVariants.p}>
+              {joinCodeList(additionalFileKeys)}{' '}
+              {isFromTemplate
+                ? additionalFileKeys.length === 1
+                  ? 'is a file dependency that is copied from the template to your namespace, unmodified.'
+                  : 'are file dependencies that are copied from the template to your namespace, unmodified.'
+                : additionalFileKeys.length === 1
+                  ? 'is preserved unmodified; only the config.yaml is edited.'
+                  : 'are preserved unmodified; only the config.yaml is edited.'}{' '}
+              {additionalFileKeys
+                .map((key) => ADDITIONAL_FILE_PURPOSES[key])
+                .filter(Boolean)
+                .reduce<React.ReactNode[]>((previous, node) => [...previous, ' ', node], [])}{' '}
+              The configuration needs these files in its namespace to run.
+            </Content>
+          </Alert>
         )}
         {(!isEdit || detailLoaded) && (
           <Form>

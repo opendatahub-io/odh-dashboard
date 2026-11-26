@@ -21,7 +21,7 @@ const editorsInContainer = (container: HTMLElement): any[] => {
 
 class GuardrailsPage {
   visit() {
-    cy.visit('/guardrails');
+    cy.visit('/ai-safety/guardrails');
     this.wait();
   }
 
@@ -35,7 +35,7 @@ class GuardrailsPage {
   }
 
   findServersTabButton() {
-    return cy.findByRole('tab', { name: 'Servers' });
+    return cy.findByRole('tab', { name: 'Deployments' });
   }
 
   findConfigurationsTabButton() {
@@ -50,12 +50,8 @@ class GuardrailsPage {
     return cy.findByTestId('guardrails-configurations-empty');
   }
 
-  findConfigurationDrawer() {
-    return cy.findByTestId('guardrails-configuration-drawer');
-  }
-
-  findTemplatesTable() {
-    return cy.findByTestId('guardrails-templates-table');
+  findTemplatesGallery() {
+    return cy.findByTestId('guardrails-templates-gallery');
   }
 
   findServersTable() {
@@ -74,32 +70,52 @@ class GuardrailsPage {
     return cy.findByTestId('guardrails-servers-empty');
   }
 
-  findTemplateRow(name: string) {
-    return cy.findByTestId(`guardrails-template-row-${name}`);
+  findTemplateCard(name: string) {
+    return cy.findByTestId(`guardrails-template-card-${name}`);
   }
 
-  findAddConfigButton(name: string) {
-    return cy.findByTestId(`guardrails-template-add-${name}`);
+  findTemplateTitle(name: string) {
+    return cy.findByTestId(`guardrails-template-title-${name}`);
   }
 
-  findAddConfigModal() {
-    return cy.findByTestId('add-configuration-modal');
+  findDetailBreadcrumb() {
+    return cy.findByTestId('guardrail-detail-breadcrumb');
+  }
+
+  findDetailConfigureButton() {
+    return cy.findByTestId('guardrail-detail-configure-button');
+  }
+
+  findDetailActionsToggle() {
+    return cy.findByTestId('guardrail-detail-actions-toggle');
+  }
+
+  findDetailDeleteAction() {
+    return cy.findByTestId('guardrail-detail-delete-action');
+  }
+
+  findDetailAttachAction() {
+    return cy.findByTestId('guardrail-detail-attach-action');
+  }
+
+  findDetailConfigYaml() {
+    return cy.findByTestId('guardrail-detail-config-yaml');
+  }
+
+  findDetailSource() {
+    return cy.findByTestId('guardrail-detail-source');
+  }
+
+  findDetailModel() {
+    return cy.findByTestId('guardrail-detail-model');
+  }
+
+  findDetailFiles() {
+    return cy.findByTestId('guardrail-detail-files');
   }
 
   findServerSelect() {
     return cy.findByTestId('guardrail-deployment-server-select');
-  }
-
-  findConfigNameInput() {
-    return cy.findByTestId('guardrail-configuration-name-input');
-  }
-
-  findAddConfigSubmitButton() {
-    return cy.findByTestId('add-configuration-submit-button');
-  }
-
-  findModelSelect() {
-    return cy.findByTestId('guardrail-configuration-model-select');
   }
 
   findCreateServerButton() {
@@ -120,6 +136,18 @@ class GuardrailsPage {
 
   findAttachServerNameInput() {
     return cy.findByTestId('attach-configuration-server-name-input');
+  }
+
+  findAttachOption(name: string) {
+    return cy.findByTestId(`attach-configuration-option-${name}`);
+  }
+
+  findAttachDefaultOption(name: string) {
+    return cy.findByTestId(`attach-configuration-default-option-${name}`);
+  }
+
+  findAttachModelOption(name: string) {
+    return cy.findByTestId(`attach-configuration-model-option-${name}`);
   }
 
   findAttachConfigSelect() {
@@ -152,14 +180,6 @@ class GuardrailsPage {
 
   findServerAddConfigAction(name: string) {
     return cy.findByTestId(`guardrails-server-add-config-${name}`);
-  }
-
-  findModelNameInput() {
-    return cy.findByTestId('guardrail-deployment-model-name-input');
-  }
-
-  findModelEndpointInput() {
-    return cy.findByTestId('guardrail-deployment-model-endpoint-input');
   }
 
   findTestModal() {
@@ -201,10 +221,6 @@ class GuardrailsPage {
     return cy.findByTestId(`guardrails-server-row-${name}`);
   }
 
-  findTemplateDrawer() {
-    return cy.findByTestId('guardrails-template-drawer');
-  }
-
   findServerDrawer() {
     return cy.findByTestId('guardrails-server-drawer');
   }
@@ -215,6 +231,10 @@ class GuardrailsPage {
 
   findNamespaceSelect() {
     return cy.findByTestId('guardrails-namespace-select');
+  }
+
+  findManageTemplateAdditionalFiles() {
+    return cy.findByTestId('manage-template-additional-files');
   }
 
   findManageTemplateModal() {

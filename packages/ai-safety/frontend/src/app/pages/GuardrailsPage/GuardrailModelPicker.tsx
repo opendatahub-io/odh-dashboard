@@ -74,6 +74,7 @@ const GuardrailModelPicker: React.FC<GuardrailModelPickerProps> = ({
             value={key}
             isDisabled={!model.ready || !model.endpoint}
             description={model.kind}
+            data-testid={`${testIdPrefix}-option-${model.name}`}
           >
             {model.name}
           </SelectOption>,
@@ -86,7 +87,7 @@ const GuardrailModelPicker: React.FC<GuardrailModelPickerProps> = ({
       </SelectOption>,
     );
     return options;
-  }, [servingModels, modelsLoaded, noneLabel]);
+  }, [servingModels, modelsLoaded, noneLabel, testIdPrefix]);
 
   const onModelSelect = React.useCallback(
     (_event: React.MouseEvent | undefined, value: string | number | undefined) => {

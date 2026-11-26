@@ -3,10 +3,18 @@ import {
   Alert,
   Bullseye,
   Button,
+  Card,
+  CardBody,
+  CardFooter,
+  CardHeader,
+  CardTitle,
   EmptyState,
   EmptyStateBody,
   EmptyStateVariant,
+  Gallery,
+  GalleryItem,
   Label,
+  LabelGroup,
   SearchInput,
   Spinner,
   Title,
@@ -14,17 +22,115 @@ import {
   ToolbarContent,
   ToolbarItem,
 } from '@patternfly/react-core';
-import { SearchIcon } from '@patternfly/react-icons';
-import { Table, Tbody, Td, Th, Thead, Tr } from '@patternfly/react-table';
-import { getTemplateDisplayName, formatDate } from '~/app/utilities/guardrailsUtils';
+import { getTemplateDisplayName } from '~/app/utilities/guardrailsUtils';
 import { GuardrailTemplate } from '~/app/types';
+import './TemplatesTab.scss';
+
+type TemplateCardProps = {
+  template: GuardrailTemplate;
+  onSelect: (template: GuardrailTemplate) => void;
+};
+
+// The design's shield mark: outline with the left half filled, right half
+// transparent. Uses currentColor so it follows the theme text color.
+const HalfShieldIcon: React.FC<{ size?: number }> = ({ size = 22 }) => (
+  <svg
+    viewBox="0 0 24 24"
+    width={size}
+    height={size}
+    aria-hidden="true"
+    focusable="false"
+    role="presentation"
+  >
+    <path
+      d="M12 2 L20 5 V11 C20 16 16.5 19.5 12 22 C7.5 19.5 4 16 4 11 V5 Z"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinejoin="round"
+    />
+    <path d="M12 2 L4 5 V11 C4 16 7.5 19.5 12 22 Z" fill="currentColor" />
+  </svg>
+);
+
+const TemplateCard: React.FC<TemplateCardProps> = ({ template, onSelect }) => {
+  const displayName = getTemplateDisplayName(template.name);
+  return (
+    <Card
+      isClickable
+      onClick={(event: React.MouseEvent) => {
+        // Ignore clicks that propagate up from the title link, the add
+        // button, and other interactive descendants — they have their own
+        // handlers.
+        const clickedInteractiveDescendant =
+          event.target instanceof Element && !!event.target.closest('a, button, input, label');
+        if (!clickedInteractiveDescendant) {
+          onSelect(template);
+        }
+      }}
+      className="guardrails-template-card"
+      data-testid={`guardrails-template-card-${displayName}`}
+    >
+      <CardHeader
+        actions={{
+          actions:
+            template.source === 'platform' ? (
+              <Label data-testid={`guardrails-template-origin-${displayName}`}>Red Hat</Label>
+            ) : undefined,
+        }}
+      >
+        <HalfShieldIcon />
+      </CardHeader>
+      <CardTitle>
+        <Button
+          variant="link"
+          isInline
+          onClick={() => onSelect(template)}
+          data-testid={`guardrails-template-title-${displayName}`}
+        >
+          {displayName}
+        </Button>
+      </CardTitle>
+      <CardBody>
+        <span
+          className="pf-v6-u-color-200"
+          data-testid={`guardrails-template-description-${displayName}`}
+        >
+          {template.description ?? '—'}
+        </span>
+      </CardBody>
+      <CardFooter>
+        <LabelGroup>
+          {(template.actions ?? []).map((action) => (
+            <Label
+              key={action}
+              variant="outline"
+              color="blue"
+              data-testid={`guardrails-template-actions-${displayName}`}
+            >
+              {action}
+            </Label>
+          ))}
+          {(template.locations ?? []).map((location) => (
+            <Label
+              key={location}
+              variant="outline"
+              data-testid={`guardrails-template-locations-${displayName}`}
+            >
+              {location}
+            </Label>
+          ))}
+        </LabelGroup>
+      </CardFooter>
+    </Card>
+  );
+};
 
 type TemplatesTabProps = {
   templates: GuardrailTemplate[];
   templatesLoaded: boolean;
   templatesError?: Error;
   onSelect: (template: GuardrailTemplate | null) => void;
-  onAddConfiguration: (template: GuardrailTemplate | null) => void;
 };
 
 const TemplatesTab: React.FC<TemplatesTabProps> = ({
@@ -32,7 +138,6 @@ const TemplatesTab: React.FC<TemplatesTabProps> = ({
   templatesLoaded,
   templatesError,
   onSelect,
-  onAddConfiguration,
 }) => {
   const [query, setQuery] = React.useState('');
 
@@ -80,105 +185,33 @@ const TemplatesTab: React.FC<TemplatesTabProps> = ({
           </ToolbarItem>
         </ToolbarContent>
       </Toolbar>
-      <Table aria-label="Guardrail templates" data-testid="guardrails-templates-table">
-        <Thead>
-          <Tr>
-            <Th width={45}>Template</Th>
-            <Th width={15}>Guard actions</Th>
-            <Th width={15}>Applied to</Th>
-            <Th width={15}>Created</Th>
-            <Th width={10}>Actions</Th>
-          </Tr>
-        </Thead>
-        <Tbody>
+      {filteredTemplates.length === 0 ? (
+        <Bullseye>
+          <EmptyState variant={EmptyStateVariant.sm} data-testid="guardrails-templates-empty">
+            <Title headingLevel="h3" size="lg">
+              No templates found
+            </Title>
+            <EmptyStateBody>
+              {templates.length === 0
+                ? 'No guardrail templates are available on this platform.'
+                : 'No templates match the search query.'}
+            </EmptyStateBody>
+          </EmptyState>
+        </Bullseye>
+      ) : (
+        <Gallery
+          hasGutter
+          minWidths={{ default: '300px' }}
+          className="guardrails-templates-gallery"
+          data-testid="guardrails-templates-gallery"
+        >
           {filteredTemplates.map((template: GuardrailTemplate) => (
-            <Tr
-              key={`${template.namespace}/${template.name}`}
-              onRowClick={(event) => {
-                // Ignore clicks that propagate up from the add button and
-                // other interactive descendants — they have their own handlers.
-                const clickedInteractiveDescendant =
-                  event?.target instanceof Element &&
-                  !!event.target.closest('a, button, input, label');
-                if (!clickedInteractiveDescendant) {
-                  onSelect(template);
-                }
-              }}
-              isClickable
-              data-testid={`guardrails-template-row-${getTemplateDisplayName(template.name)}`}
-            >
-              <Td dataLabel="Template">
-                <Title headingLevel="h4" size="md">
-                  {getTemplateDisplayName(template.name)}
-                  <Label
-                    color="grey"
-                    className="pf-v6-u-ml-sm"
-                    data-testid={`guardrails-template-origin-${getTemplateDisplayName(template.name)}`}
-                  >
-                    {template.source === 'user' ? 'Custom' : 'Platform'}
-                  </Label>
-                </Title>
-                {template.description && (
-                  <span
-                    className="pf-v6-u-font-size-sm pf-v6-u-color-200"
-                    data-testid={`guardrails-template-description-${getTemplateDisplayName(template.name)}`}
-                  >
-                    {template.description}
-                  </span>
-                )}
-              </Td>
-              <Td dataLabel="Guard actions">
-                <span
-                  data-testid={`guardrails-template-actions-${getTemplateDisplayName(template.name)}`}
-                >
-                  {template.actions && template.actions.length > 0
-                    ? template.actions.join(', ')
-                    : '—'}
-                </span>
-              </Td>
-              <Td dataLabel="Applied to">
-                <span
-                  data-testid={`guardrails-template-locations-${getTemplateDisplayName(template.name)}`}
-                >
-                  {template.locations && template.locations.length > 0
-                    ? template.locations.join(', ')
-                    : '—'}
-                </span>
-              </Td>
-              <Td dataLabel="Created">{formatDate(template.createdAt)}</Td>
-              <Td dataLabel="Actions">
-                <Button
-                  variant="secondary"
-                  onClick={() => onAddConfiguration(template)}
-                  data-testid={`guardrails-template-add-${getTemplateDisplayName(template.name)}`}
-                >
-                  Use this template
-                </Button>
-              </Td>
-            </Tr>
+            <GalleryItem key={`${template.namespace}/${template.name}`}>
+              <TemplateCard template={template} onSelect={onSelect} />
+            </GalleryItem>
           ))}
-          {filteredTemplates.length === 0 && (
-            <Tr>
-              <Td colSpan={5}>
-                <EmptyState
-                  variant={EmptyStateVariant.sm}
-                  icon={SearchIcon}
-                  data-testid="guardrails-templates-empty"
-                >
-                  <Title headingLevel="h3" size="lg">
-                    No templates found
-                  </Title>
-                  <EmptyStateBody>
-                    {templates.length === 0
-                      ? 'No guardrail templates are available on this platform.'
-                      : 'No templates match the search query.'}
-                  </EmptyStateBody>
-                </EmptyState>
-              </Td>
-            </Tr>
-          )}
-        </Tbody>
-      </Table>
+        </Gallery>
+      )}
     </>
   );
 };

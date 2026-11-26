@@ -34,15 +34,16 @@ export const useGuardrailTemplates = (): [
 
 export const useGuardrailTemplate = (
   name: string | null,
+  namespace?: string,
 ): [GuardrailTemplateDetail | null, boolean, Error | undefined, () => void] => {
   const callback = React.useCallback<FetchStateCallbackPromise<GuardrailTemplateDetail | null>>(
     async (opts: APIOptions) => {
       if (!name) {
         return Promise.resolve(null);
       }
-      return getGuardrailTemplate('', name)(opts);
+      return getGuardrailTemplate('', name, namespace)(opts);
     },
-    [name],
+    [name, namespace],
   );
   return useFetchState<GuardrailTemplateDetail | null>(callback, null);
 };

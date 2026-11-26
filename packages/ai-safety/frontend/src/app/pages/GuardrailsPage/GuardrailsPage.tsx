@@ -7,6 +7,7 @@ import {
   Tabs,
   TabTitleText,
 } from '@patternfly/react-core';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useNamespaceSelector } from 'mod-arch-core';
 import ApplicationsPage from '~/app/components/ApplicationsPage';
 import {
@@ -14,36 +15,47 @@ import {
   useGuardrailServers,
   useGuardrailTemplates,
 } from '~/app/hooks/useGuardrails';
-import {
-  GuardrailConfiguration,
-  GuardrailServer,
-  GuardrailServerConfig,
-  GuardrailTemplate,
-} from '~/app/types';
+import { GuardrailServer, GuardrailServerConfig } from '~/app/types';
 import { removeGuardrailServerConfig } from '~/app/api/guardrails';
+import {
+  guardrailsCatalogDetailRoute,
+  guardrailsConfigurationDetailRoute,
+} from '~/app/utilities/routes';
 import TemplatesTab from './TemplatesTab';
 import ConfigurationsTab from './ConfigurationsTab';
-import ConfigurationDrawerPanel from './ConfigurationDrawerPanel';
 import ServersTab from './ServersTab';
-import TemplateDrawerPanel from './TemplateDrawerPanel';
 import ServerDrawerPanel from './ServerDrawerPanel';
-import AddConfigurationModal from './AddConfigurationModal';
 import AttachConfigurationModal, { AttachConfigurationTarget } from './AttachConfigurationModal';
 import DeleteServerModal from './DeleteServerModal';
 import TestGuardrailModal from './TestGuardrailModal';
 import ManageTemplateModal, { ManageTemplateTarget } from './ManageTemplateModal';
-import DeleteConfigurationModal from './DeleteConfigurationModal';
 import NamespaceSelector from './NamespaceSelector';
 
 const CATALOG_TAB = 0;
 const CONFIGURATIONS_TAB = 1;
 const SERVERS_TAB = 2;
 
+const TAB_PARAM_NAMES: Record<string | number, string> = {
+  [CATALOG_TAB]: 'catalog',
+  [CONFIGURATIONS_TAB]: 'configurations',
+  [SERVERS_TAB]: 'deployments',
+};
+
 const GuardrailsPage: React.FC = () => {
-  const [activeTabKey, setActiveTabKey] = React.useState<string | number>(CATALOG_TAB);
-  const [selectedTemplate, setSelectedTemplate] = React.useState<GuardrailTemplate | null>(null);
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  // The active tab is URL-driven (?tab=) so detail-page breadcrumbs can
+  // restore the tab the user came from.
+  const tabParam = searchParams.get('tab');
+  const activeTabKey =
+    tabParam === 'configurations'
+      ? CONFIGURATIONS_TAB
+      : tabParam === 'deployments'
+        ? SERVERS_TAB
+        : CATALOG_TAB;
+
   const [selectedServer, setSelectedServer] = React.useState<string | null>(null);
-  const [addConfigTemplate, setAddConfigTemplate] = React.useState<GuardrailTemplate | null>(null);
   const [deleteServer, setDeleteServer] = React.useState<GuardrailServer | null>(null);
   const [testConfig, setTestConfig] = React.useState<{
     namespace: string;
@@ -55,10 +67,6 @@ const GuardrailsPage: React.FC = () => {
     config: GuardrailServerConfig;
   } | null>(null);
   const [manageTemplate, setManageTemplate] = React.useState<ManageTemplateTarget | null>(null);
-  const [selectedConfiguration, setSelectedConfiguration] =
-    React.useState<GuardrailConfiguration | null>(null);
-  const [deleteConfiguration, setDeleteConfiguration] =
-    React.useState<GuardrailConfiguration | null>(null);
   const [attachTarget, setAttachTarget] = React.useState<AttachConfigurationTarget | null>(null);
 
   // The selected namespace is persisted (last used) and restored on load,
@@ -78,19 +86,27 @@ const GuardrailsPage: React.FC = () => {
     useGuardrailConfigurations(namespace);
   const [templates, templatesLoaded, templatesError] = useGuardrailTemplates();
 
-  const onTabSelect = React.useCallback((_event: React.MouseEvent, tabKey: string | number) => {
-    setActiveTabKey(tabKey);
-    // Clear the drawer selection when switching tabs so the panel does not
-    // show content from the previous tab.
-    setSelectedTemplate(null);
-    setSelectedServer(null);
-  }, []);
+  const onTabSelect = React.useCallback(
+    (_event: React.MouseEvent, tabKey: string | number) => {
+      setSearchParams(
+        (previous) => {
+          const next = new URLSearchParams(previous);
+          next.set('tab', TAB_PARAM_NAMES[tabKey] ?? 'catalog');
+          return next;
+        },
+        { replace: true },
+      );
+      // Clear the drawer selection when switching tabs so the panel does not
+      // show content from the previous tab.
+      setSelectedServer(null);
+    },
+    [setSearchParams],
+  );
 
   const onNamespaceChange = React.useCallback(
     (nextNamespace: string) => {
       const match = namespaces.find((ns) => ns.name === nextNamespace);
       updatePreferredNamespace(match ?? { name: nextNamespace });
-      setSelectedTemplate(null);
       setSelectedServer(null);
     },
     [namespaces, updatePreferredNamespace],
@@ -121,84 +137,45 @@ const GuardrailsPage: React.FC = () => {
     }
   }, [removeConfig, namespace, refreshServers]);
 
-  const onConfigurationCreated = React.useCallback(
-    (createdNamespace: string) => {
-      setAddConfigTemplate(null);
-      const match = namespaces.find((ns) => ns.name === createdNamespace);
-      updatePreferredNamespace(match ?? { name: createdNamespace });
-      setSelectedTemplate(null);
-      setSelectedServer(null);
-      setActiveTabKey(CONFIGURATIONS_TAB);
-      refreshConfigurations();
-    },
-    [namespaces, updatePreferredNamespace, refreshConfigurations],
-  );
-
-  const onConfigurationDeleted = React.useCallback(() => {
-    setDeleteConfiguration(null);
-    setSelectedConfiguration(null);
-    refreshConfigurations();
-  }, [refreshConfigurations]);
-
   const onConfigurationAttached = React.useCallback(
     (serverName: string) => {
       setAttachTarget(null);
-      setSelectedConfiguration(null);
       setSelectedServer(serverName);
-      setActiveTabKey(SERVERS_TAB);
+      setSearchParams(
+        (previous) => {
+          const next = new URLSearchParams(previous);
+          next.set('tab', 'deployments');
+          return next;
+        },
+        { replace: true },
+      );
       refreshServers();
       refreshConfigurations();
     },
-    [refreshServers, refreshConfigurations],
+    [refreshServers, refreshConfigurations, setSearchParams],
   );
 
-  const onConfigurationSaved = React.useCallback(
-    (configuration: GuardrailConfiguration) => {
-      setManageTemplate(null);
-      refreshConfigurations();
-      // The saved configuration appears in the configurations list.
-      setSelectedConfiguration(configuration);
-    },
-    [refreshConfigurations],
-  );
-
-  const isTemplatesTab = activeTabKey === CATALOG_TAB;
-  const isConfigurationsTab = activeTabKey === CONFIGURATIONS_TAB;
-  const isDrawerExpanded = isTemplatesTab
-    ? !!selectedTemplate
-    : isConfigurationsTab
-      ? !!selectedConfiguration
-      : !!selectedServer;
-
-  const panelContent = isTemplatesTab ? (
-    <TemplateDrawerPanel
-      template={selectedTemplate}
-      onClose={() => setSelectedTemplate(null)}
-      onEdit={(template) => setManageTemplate({ mode: 'edit', template })}
-    />
-  ) : isConfigurationsTab ? (
-    <ConfigurationDrawerPanel
-      namespace={namespace}
-      configuration={selectedConfiguration}
-      onClose={() => setSelectedConfiguration(null)}
-      onEdit={(configuration) => setManageTemplate({ mode: 'edit', template: configuration })}
-      onDelete={setDeleteConfiguration}
-      onAttach={(configuration) => setAttachTarget({ configurationName: configuration.name })}
-    />
-  ) : (
-    <ServerDrawerPanel
-      namespace={namespace}
-      name={selectedServer}
-      onClose={() => setSelectedServer(null)}
-      onTestConfig={(serverName, config) => setTestConfig({ namespace, serverName, config })}
-      onRemoveConfig={() => onConfigRemoved()}
-    />
-  );
+  const onConfigurationSaved = React.useCallback(() => {
+    setManageTemplate(null);
+    refreshConfigurations();
+  }, [refreshConfigurations]);
 
   return (
     <>
-      <Drawer isExpanded={isDrawerExpanded}>
-        <DrawerContent panelContent={panelContent}>
+      <Drawer isExpanded={!!selectedServer}>
+        <DrawerContent
+          panelContent={
+            <ServerDrawerPanel
+              namespace={namespace}
+              name={selectedServer}
+              onClose={() => setSelectedServer(null)}
+              onTestConfig={(serverName, config) =>
+                setTestConfig({ namespace, serverName, config })
+              }
+              onRemoveConfig={() => onConfigRemoved()}
+            />
+          }
+        >
           <DrawerContentBody>
             <ApplicationsPage
               title="Guardrails"
@@ -221,15 +198,17 @@ const GuardrailsPage: React.FC = () => {
               <Tabs activeKey={activeTabKey} onSelect={onTabSelect} data-testid="guardrails-tabs">
                 <Tab
                   eventKey={CATALOG_TAB}
-                  title={<TabTitleText>Templates</TabTitleText>}
+                  title={<TabTitleText>Catalog</TabTitleText>}
                   data-testid="guardrails-templates-tab"
                 >
                   <TemplatesTab
                     templates={templates}
                     templatesLoaded={templatesLoaded}
                     templatesError={templatesError}
-                    onSelect={setSelectedTemplate}
-                    onAddConfiguration={setAddConfigTemplate}
+                    onSelect={(template) =>
+                      template &&
+                      navigate(guardrailsCatalogDetailRoute(template.name, template.namespace))
+                    }
                   />
                 </Tab>
                 <Tab
@@ -242,12 +221,15 @@ const GuardrailsPage: React.FC = () => {
                     configurationsLoaded={configurationsLoaded}
                     configurationsError={configurationsError}
                     onUpload={() => setManageTemplate({ mode: 'create' })}
-                    onSelect={setSelectedConfiguration}
+                    onSelect={(configuration) =>
+                      configuration &&
+                      navigate(guardrailsConfigurationDetailRoute(configuration.name, namespace))
+                    }
                   />
                 </Tab>
                 <Tab
                   eventKey={SERVERS_TAB}
-                  title={<TabTitleText>Servers</TabTitleText>}
+                  title={<TabTitleText>Deployments</TabTitleText>}
                   data-testid="guardrails-servers-tab"
                 >
                   <ServersTab
@@ -265,12 +247,6 @@ const GuardrailsPage: React.FC = () => {
           </DrawerContentBody>
         </DrawerContent>
       </Drawer>
-      <AddConfigurationModal
-        template={addConfigTemplate}
-        defaultNamespace={namespace}
-        onClose={() => setAddConfigTemplate(null)}
-        onCreated={onConfigurationCreated}
-      />
       <DeleteServerModal
         server={deleteServer}
         onClose={() => setDeleteServer(null)}
@@ -281,11 +257,6 @@ const GuardrailsPage: React.FC = () => {
         serverName={testConfig?.serverName ?? null}
         config={testConfig?.config ?? null}
         onClose={() => setTestConfig(null)}
-      />
-      <DeleteConfigurationModal
-        configuration={deleteConfiguration}
-        onClose={() => setDeleteConfiguration(null)}
-        onDeleted={onConfigurationDeleted}
       />
       <AttachConfigurationModal
         target={attachTarget}

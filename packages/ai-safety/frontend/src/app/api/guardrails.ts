@@ -40,13 +40,13 @@ export const getGuardrailTemplates = (
 };
 
 export const getGuardrailTemplate =
-  (hostPath: string, name: string) =>
+  (hostPath: string, name: string, namespace?: string) =>
   (opts: APIOptions): Promise<GuardrailTemplateDetail> =>
     handleRestFailures(
       restGET(
         hostPath,
         `${URL_PREFIX}/api/${BFF_API_VERSION}/guardrails/templates/${name}`,
-        {},
+        namespace ? { namespace } : {},
         opts,
       ),
     ).then((response) => {
@@ -151,7 +151,9 @@ export const createGuardrailConfiguration = (
       name: request.name,
       namespace: request.namespace,
       ...(request.description ? { description: request.description } : {}),
-      configYAML: request.configYAML,
+      ...(request.configYAML ? { configYAML: request.configYAML } : {}),
+      ...(request.templateName ? { templateName: request.templateName } : {}),
+      ...(request.templateNamespace ? { templateNamespace: request.templateNamespace } : {}),
     }),
   ).then((response) => {
     if (isModArchResponse<GuardrailConfiguration>(response)) {

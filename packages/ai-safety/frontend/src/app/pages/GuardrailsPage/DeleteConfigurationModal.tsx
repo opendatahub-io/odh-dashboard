@@ -60,10 +60,25 @@ const DeleteTemplateModal: React.FC<DeleteTemplateModalProps> = ({
       <ModalHeader title="Delete guardrail configuration?" />
       <ModalBody>
         <p>
-          The configuration <strong>{configuration.name}</strong> will be removed from namespace{' '}
-          <strong>{configuration.namespace}</strong>. Deployments already created from it keep their
-          own copy of the configuration and are not affected.
+          The configuration <strong>{configuration.name}</strong> will be permanently deleted from
+          namespace <strong>{configuration.namespace}</strong>.
         </p>
+        {configuration.attachedServers && configuration.attachedServers.length > 0 ? (
+          <Alert
+            variant="warning"
+            title="Configuration is in use"
+            isInline
+            className="pf-v6-u-mt-md"
+            data-testid="delete-configuration-in-use"
+          >
+            This configuration is attached to {configuration.attachedServers.join(', ')}.
+            Deployments reference it directly — remove it from{' '}
+            {configuration.attachedServers.length === 1 ? 'that deployment' : 'those deployments'}{' '}
+            before deleting it.
+          </Alert>
+        ) : (
+          <p>It is not attached to any deployment.</p>
+        )}
         {error && (
           <Alert
             variant="danger"
@@ -80,7 +95,10 @@ const DeleteTemplateModal: React.FC<DeleteTemplateModalProps> = ({
         <Button
           variant="danger"
           onClick={onSubmit}
-          isDisabled={isSubmitting}
+          isDisabled={
+            isSubmitting ||
+            !!(configuration.attachedServers && configuration.attachedServers.length > 0)
+          }
           data-testid="delete-configuration-submit-button"
         >
           Delete

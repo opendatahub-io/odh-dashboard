@@ -6,6 +6,7 @@ import type {
 // The SupportedArea entry and feature flag must be registered in the host before building:
 // see the odh-dashboard /module-onboarding skill (Phase 3).
 import { SupportedArea } from '@odh-dashboard/plugin-core/areas';
+import { globAiSafetyAll, globGuardrailsAll, guardrailsRoute } from '~/app/utilities/routes';
 
 const extensions: (NavExtension | RouteExtension | AreaExtension)[] = [
   {
@@ -23,9 +24,9 @@ const extensions: (NavExtension | RouteExtension | AreaExtension)[] = [
     properties: {
       id: 'ai-safety-guardrails-view',
       title: 'Guardrails',
-      href: '/ai-hub/guardrails',
+      href: guardrailsRoute,
       section: 'ai-hub',
-      path: '/ai-hub/guardrails/*',
+      path: globGuardrailsAll,
       group: '5_guardrails',
       label: 'Tech Preview',
     },
@@ -36,7 +37,7 @@ const extensions: (NavExtension | RouteExtension | AreaExtension)[] = [
       required: [SupportedArea.PLUGIN_AI_SAFETY],
     },
     properties: {
-      path: '/ai-hub/guardrails/*',
+      path: globAiSafetyAll,
       component: () => import('./AiSafetyGuardrailsWrapper'),
     },
   },

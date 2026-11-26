@@ -1,0 +1,14 @@
+// Every gallery row matches the tallest card so all cards render at a
+// consistent size, and the card body grows so the footer pills pin to
+// the bottom of the card.
+.guardrails-templates-gallery {
+  grid-auto-rows: 1fr;
+}
+
+.guardrails-template-card {
+  height: 100%;
+
+  .pf-v6-c-card__body {
+    flex-grow: 1;
+  }
+}

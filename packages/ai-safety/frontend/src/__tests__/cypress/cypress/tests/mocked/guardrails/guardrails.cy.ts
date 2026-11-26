@@ -207,22 +207,24 @@ describe('Guardrails', () => {
     // time. A single retrying should() callback re-queries the row on every
     // attempt, so the assertions survive the re-renders.
     // User templates do not appear in the platform-only catalog.
-    guardrailsPage.findTemplateRow('default-pii').should(($row) => {
-      // Platform templates are labeled as such, mirroring the Custom label.
-      expect($row.find('[data-testid="guardrails-template-origin-default-pii"]')).to.have.text(
-        'Platform',
+    guardrailsPage.findTemplateCard('default-pii').should(($card) => {
+      // Platform templates carry the Red Hat pill.
+      expect($card.find('[data-testid="guardrails-template-origin-default-pii"]')).to.have.text(
+        'Red Hat',
       );
-      expect($row.find('[data-testid="guardrails-template-actions-default-pii"]')).to.have.text(
+      expect($card.find('[data-testid="guardrails-template-actions-default-pii"]')).to.have.text(
         'mask',
       );
-      expect($row.find('[data-testid="guardrails-template-locations-default-pii"]')).to.have.text(
-        'input, output',
-      );
-      expect($row.find('[data-testid="guardrails-template-description-default-pii"]')).to.have.text(
-        'A guardrail that masks personally identifiable information.',
-      );
+      // Applied-to is one bordered pill per location.
+      const locations = $card.find('[data-testid="guardrails-template-locations-default-pii"]');
+      expect(locations).to.have.length(2);
+      expect(locations.eq(0)).to.have.text('input');
+      expect(locations.eq(1)).to.have.text('output');
+      expect(
+        $card.find('[data-testid="guardrails-template-description-default-pii"]'),
+      ).to.have.text('A guardrail that masks personally identifiable information.');
     });
-    guardrailsPage.findTemplateRow('default-injection').should('exist');
+    guardrailsPage.findTemplateCard('default-injection').should('exist');
   });
 
   it('should list configurations with attachment status', () => {
@@ -261,28 +263,61 @@ describe('Guardrails', () => {
     guardrailsPage.findConfigurationsEmpty().should('exist');
   });
 
-  it('should open the configuration drawer with config.yaml contents', () => {
+  it('should open the configuration detail page with config.yaml contents', () => {
     initIntercepts({});
     guardrailsPage.visit();
 
     guardrailsPage.findConfigurationsTabButton().click();
     guardrailsPage.findConfigurationRow('guardrail-placeholder').click();
 
-    // The drawer shows the config.yaml contents.
-    guardrailsPage.findConfigurationDrawer().findByText('config.yaml').should('exist');
-    guardrailsPage.findConfigurationDrawer().findByText('rails.co').should('not.exist');
+    // The breadcrumb shows the parent tab and the configuration name.
+    cy.url().should('include', '/guardrails/configurations/guardrail-placeholder');
+    guardrailsPage
+      .findDetailBreadcrumb()
+      .should('contain', 'Configurations')
+      .and('contain', 'guardrail-placeholder');
+
+    // The Configuration box shows the config.yaml contents.
+    guardrailsPage.findDetailConfigYaml().should('contain', 'passthrough');
+    guardrailsPage.findDetailSource().should('contain', 'Template: default-pii');
+    guardrailsPage.findDetailFiles().should('contain', 'config.yaml');
+    guardrailsPage.findDetailConfigureButton().should('exist');
   });
 
   it('should delete an unattached configuration', () => {
-    initIntercepts({});
+    // The default mock configuration is attached to my-guardrails; the
+    // delete flow requires an unattached one.
+    initIntercepts({
+      configurations: [mockGuardrailConfiguration({ attachedServers: [] })],
+    });
+    cy.interceptApi(
+      'GET /api/:apiVersion/guardrails/configurations/:name',
+      {
+        path: {
+          apiVersion: CLIENT_API_VERSION,
+          name: 'guardrail-placeholder',
+        },
+        query: {
+          namespace: TEST_NAMESPACE,
+        },
+      },
+      {
+        ...mockGuardrailConfiguration({ attachedServers: [] }),
+        files: [
+          {
+            key: 'config.yaml',
+            content:
+              'passthrough: true\nrails:\n  input:\n    flows:\n      - mask sensitive data on input\n',
+          },
+        ],
+      },
+    );
     guardrailsPage.visit();
 
     guardrailsPage.findConfigurationsTabButton().click();
     guardrailsPage.findConfigurationRow('guardrail-placeholder').click();
-    guardrailsPage
-      .findConfigurationDrawer()
-      .findByTestId('guardrails-configuration-delete-guardrail-placeholder')
-      .click();
+    guardrailsPage.findDetailActionsToggle().click();
+    guardrailsPage.findDetailDeleteAction().click();
     cy.findByTestId('delete-configuration-modal').should('exist');
 
     // Reply with a true 204 No Content like the real BFF.
@@ -339,8 +374,8 @@ describe('Guardrails', () => {
     guardrailsPage.visit();
 
     guardrailsPage.findTemplateSearch().type('injection');
-    guardrailsPage.findTemplateRow('default-pii').should('not.exist');
-    guardrailsPage.findTemplateRow('default-injection').should('exist');
+    guardrailsPage.findTemplateCard('default-pii').should('not.exist');
+    guardrailsPage.findTemplateCard('default-injection').should('exist');
   });
 
   it('should show an empty state when no templates exist', () => {
@@ -350,15 +385,26 @@ describe('Guardrails', () => {
     guardrailsPage.findTemplatesEmpty().should('exist');
   });
 
-  it('should open the template drawer with the config.yaml contents', () => {
+  it('should open the catalog detail page with the config.yaml contents', () => {
     initIntercepts({});
     guardrailsPage.visit();
 
-    guardrailsPage.findTemplateRow('default-pii').click();
-    // The drawer shows the config.yaml contents; the other bundle files
-    // (rails.co, actions.py) are not surfaced.
-    guardrailsPage.findTemplateDrawer().findByText('config.yaml').should('exist');
-    guardrailsPage.findTemplateDrawer().findByText('rails.co').should('not.exist');
+    guardrailsPage.findTemplateCard('default-pii').click();
+
+    // The breadcrumb shows the parent tab and the template name.
+    cy.url().should('include', '/guardrails/catalog/');
+    guardrailsPage
+      .findDetailBreadcrumb()
+      .should('contain', 'Guardrail catalog')
+      .and('contain', 'default-pii');
+
+    // The Configuration box shows the config.yaml contents; the other
+    // bundle files (rails.co, actions.py) are not surfaced.
+    guardrailsPage.findDetailConfigYaml().should('contain', 'mask pii on input');
+    guardrailsPage.findDetailConfigYaml().should('not.contain', 'define user ask pii');
+    guardrailsPage.findDetailSource().should('contain', 'Red Hat');
+    guardrailsPage.findDetailFiles().should('contain', 'config.yaml, rails.co');
+    guardrailsPage.findDetailConfigureButton().should('exist');
   });
 
   it('should list the servers in the selected namespace', () => {
@@ -422,8 +468,8 @@ describe('Guardrails', () => {
     // Multiple configurations can be selected; the config ID is derived
     // from the configuration name, so there is no ID input.
     guardrailsPage.findAttachConfigSelect().click();
-    cy.findByRole('option', { name: /guardrail-placeholder/ }).click();
-    cy.findByRole('option', { name: /guardrail-injection/ }).click();
+    guardrailsPage.findAttachOption('guardrail-placeholder').click();
+    guardrailsPage.findAttachOption('guardrail-injection').click();
     guardrailsPage.findAttachConfigSelect().should('contain', '2 selected');
     guardrailsPage.findAttachConfigIdInput().should('not.exist');
     guardrailsPage.findAttachConfigSelect().click();
@@ -432,7 +478,7 @@ describe('Guardrails', () => {
     // ones; the designated default is attached first.
     guardrailsPage.findAttachDefaultConfigSelect().should('have.text', 'guardrail-placeholder');
     guardrailsPage.findAttachDefaultConfigSelect().click();
-    cy.findByRole('option', { name: /^guardrail-injection/ }).click();
+    guardrailsPage.findAttachDefaultOption('guardrail-injection').click();
 
     // The refreshed server list includes the new server; its drawer opens.
     cy.interceptApi(
@@ -525,8 +571,8 @@ describe('Guardrails', () => {
     // A model-less configuration cannot be hosted on a direct server
     // without a server-wide model.
     guardrailsPage.findAttachConfigSelect().click();
-    cy.findByRole('option', { name: /guardrail-placeholder/ }).click();
-    cy.findByRole('option', { name: /guardrail-wired/ }).click();
+    guardrailsPage.findAttachOption('guardrail-placeholder').click();
+    guardrailsPage.findAttachOption('guardrail-wired').click();
     guardrailsPage.findAttachConfigSelect().click();
     guardrailsPage.findAttachModal().should('contain', 'guardrail-placeholder has no model');
     guardrailsPage.findAttachSubmitButton().should('be.disabled');
@@ -534,7 +580,7 @@ describe('Guardrails', () => {
     // Associating a server-wide model resolves it: the model-less
     // configuration resolves through MAIN_MODEL_BASE_URL.
     guardrailsPage.findAttachModelSelect().click();
-    cy.findByRole('option', { name: /my-model/ }).click();
+    guardrailsPage.findAttachModelOption('my-model').click();
     guardrailsPage.findAttachModal().should('not.contain', 'has no model');
     guardrailsPage.findAttachSubmitButton().should('be.enabled');
   });
@@ -555,7 +601,7 @@ describe('Guardrails', () => {
     guardrailsPage.findAttachServerNameInput().should('not.exist');
 
     guardrailsPage.findAttachConfigSelect().click();
-    cy.findByRole('option', { name: /guardrail-placeholder/ }).click();
+    guardrailsPage.findAttachOption('guardrail-placeholder').click();
     guardrailsPage.findAttachConfigSelect().click();
 
     cy.interceptApi(
@@ -588,13 +634,22 @@ describe('Guardrails', () => {
     initIntercepts({});
     guardrailsPage.visit();
 
-    guardrailsPage.findAddConfigButton('default-pii').click();
-    guardrailsPage.findAddConfigModal().should('exist');
+    guardrailsPage.findTemplateCard('default-pii').click();
+    guardrailsPage.findDetailConfigureButton().click();
+    guardrailsPage.findManageTemplateModal().should('exist');
 
-    // The name prefills from the template display name.
-    guardrailsPage.findConfigNameInput().should('have.value', 'default-pii');
-    guardrailsPage.findConfigNameInput().clear();
-    guardrailsPage.findConfigNameInput().type('my-new-config');
+    // The name and YAML prefill from the template, and the additional
+    // files riding along are surfaced.
+    guardrailsPage.findTemplateNameInput().should('have.value', 'default-pii');
+    guardrailsPage
+      .findManageTemplateAdditionalFiles()
+      .should('contain', 'rails.co')
+      .and('contain', 'copied from the template to your namespace, unmodified');
+    guardrailsPage
+      .getTemplateConfigYAML()
+      .should('eq', 'passthrough: true\nrails:\n  input:\n    flows:\n      - mask pii on input\n');
+    guardrailsPage.findTemplateNameInput().clear();
+    guardrailsPage.findTemplateNameInput().type('my-new-config');
 
     // Register the POST response before submitting.
     cy.interceptApi(
@@ -634,15 +689,19 @@ describe('Guardrails', () => {
       ],
     );
 
-    guardrailsPage.findAddConfigSubmitButton().should('be.enabled');
-    guardrailsPage.findAddConfigSubmitButton().click();
+    guardrailsPage.findTemplateSubmitButton().should('be.enabled');
+    guardrailsPage.findTemplateSubmitButton().click();
 
     cy.wait('@createConfig').then((interception) => {
+      // The whole template file set is cloned server-side; the edited
+      // config.yaml rides along as the override.
       expect(interception.request.body).to.eql({
         name: 'my-new-config',
         namespace: TEST_NAMESPACE,
         templateName: 'trustyai-service-operator-nemo-guardrails-default-pii',
         templateNamespace: 'redhat-ods-applications',
+        configYAML: 'passthrough: true\nrails:\n  input:\n    flows:\n      - mask pii on input\n',
+        description: 'A guardrail that masks personally identifiable information.',
       });
     });
 
@@ -692,55 +751,32 @@ describe('Guardrails', () => {
     guardrailsPage.findServersEmpty().should('exist');
   });
 
-  it('should disable the deploy submit button for an invalid name', () => {
+  it('should disable the create submit button for an invalid name', () => {
     initIntercepts({});
     guardrailsPage.visit();
 
-    guardrailsPage.findAddConfigButton('default-pii').click();
-    guardrailsPage.findAddConfigModal().should('exist');
-    guardrailsPage.findConfigNameInput().type('Invalid Name');
-    guardrailsPage.findAddConfigSubmitButton().should('be.disabled');
+    guardrailsPage.findTemplateCard('default-pii').click();
+    guardrailsPage.findDetailConfigureButton().click();
+    guardrailsPage.findManageTemplateModal().should('exist');
+
+    guardrailsPage.findTemplateNameInput().clear();
+    guardrailsPage.findTemplateNameInput().type('Invalid Name');
+    guardrailsPage.findTemplateSubmitButton().should('be.disabled');
   });
 
-  it('should wire a model when creating a configuration from a template', () => {
+  it('should open the edit modal from the configuration detail page', () => {
     initIntercepts({});
     guardrailsPage.visit();
 
-    guardrailsPage.findAddConfigButton('default-pii').click();
-    guardrailsPage.findAddConfigModal().should('exist');
+    guardrailsPage.findConfigurationsTabButton().click();
+    guardrailsPage.findConfigurationRow('guardrail-placeholder').click();
+    guardrailsPage.findDetailConfigureButton().click();
+    guardrailsPage.findManageTemplateModal().should('exist');
 
-    guardrailsPage.findConfigNameInput().clear();
-    guardrailsPage.findConfigNameInput().type('my-wired-config');
-
-    // Select the served model; the wiring rides the request.
-    guardrailsPage.findModelSelect().click();
-    cy.findByRole('option', { name: /my-model/ }).click();
-
-    cy.interceptApi(
-      'POST /api/:apiVersion/guardrails/configurations',
-      {
-        path: {
-          apiVersion: CLIENT_API_VERSION,
-        },
-      },
-      mockGuardrailConfiguration({ name: 'my-wired-config' }),
-    ).as('createWiredConfig');
-
-    guardrailsPage.findAddConfigSubmitButton().should('be.enabled');
-    guardrailsPage.findAddConfigSubmitButton().click();
-
-    cy.wait('@createWiredConfig').then((interception) => {
-      expect(interception.request.body).to.eql({
-        name: 'my-wired-config',
-        namespace: TEST_NAMESPACE,
-        templateName: 'trustyai-service-operator-nemo-guardrails-default-pii',
-        templateNamespace: 'redhat-ods-applications',
-        model: {
-          name: 'my-model',
-          endpoint: 'https://my-model-predictor.test-namespace.svc.cluster.local:8080/v1',
-        },
-      });
-    });
+    // Edit mode locks the name and prefills the YAML from the detail.
+    guardrailsPage.findTemplateNameInput().should('have.value', 'guardrail-placeholder');
+    guardrailsPage.findTemplateNameInput().should('be.disabled');
+    guardrailsPage.getTemplateConfigYAML().should('contain', 'mask sensitive data on input');
   });
 
   it('should offer the test action for checks-only configurations without a model', () => {

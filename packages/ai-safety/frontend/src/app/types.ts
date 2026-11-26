@@ -77,7 +77,11 @@ export type GuardrailConfigurationUpsertRequest = {
   name: string;
   namespace: string;
   description?: string;
-  configYAML: string;
+  /** Hand-authored config.yaml; mutually exclusive with templateName unless overriding the template's. */
+  configYAML?: string;
+  /** Clone this template's full file set into the namespace. */
+  templateName?: string;
+  templateNamespace?: string;
 };
 
 export type GuardrailConfigFile = {
