@@ -815,7 +815,14 @@ def normalize(result_path, side_dir, manifest_path, transcripts_dir):
                 check_ids[row["id"]] = [check["id"] for check in returned]
                 checks.extend(returned)
             else:
-                checks.append({"id": row["id"], "status": "could-not-verify", "summary": problem})
+                # The old orchestrator wrote one could-not-verify row per
+                # declared check when a producer returned nothing. The host
+                # normalizer owns that now, so an absent or malformed report
+                # still owes every declared sub-check its own row.
+                declared_ids = [c["id"] for c in (row.get("checks") or [])
+                                if isinstance(c, dict) and text(c.get("id"))]
+                for check_id in declared_ids or [row["id"]]:
+                    checks.append({"id": check_id, "status": "could-not-verify", "summary": problem})
         elif kind == "section":
             section = clean_product_ask(loaded)
             if section:
@@ -991,7 +998,13 @@ def normalize(result_path, side_dir, manifest_path, transcripts_dir):
         out["inspected"] = {"could_not_verify": notes}
     if info_notes:
         out.setdefault("inspected", {})["summary"] = " ".join(info_notes)
-    todo = build_todo(out, config_dir, {row["id"]: row_label(row) for row in registry})
+    todo_labels = {}
+    for row in registry:
+        todo_labels[row["id"]] = row_label(row)
+        for sub in row.get("checks") or []:
+            if isinstance(sub, dict) and text(sub.get("id")):
+                todo_labels[sub["id"].strip()] = text(sub.get("label")) or sub["id"].strip()
+    todo = build_todo(out, config_dir, todo_labels)
     if todo:
         out["todo"] = todo
     labels = clean_label_actions(result.get("label_actions"))
@@ -1165,6 +1178,16 @@ def emitted_check_ids(producers, dim_id):
     if not isinstance(ids, list):
         return []
     return [i for i in ids if isinstance(i, str) and i]
+
+def legacy_single_check_mode():
+    """Legacy one-row compatibility, opted into by the host process only.
+
+    Whether a producer-id row stands in for a producer's declared sub-checks is
+    decided by the host environment, never by model-authored result fields: a
+    current result can omit or empty `check_ids` and must still be held to the
+    registry declaration. Nothing in the normal pipeline sets this."""
+    raw = os.environ.get("FULLSEND_LEGACY_SINGLE_CHECK")
+    return str(raw or "").strip().lower() in ("1", "true", "yes")
 
 def declared_check_ids(dim_id):
     """Sub-check ids a check producer must return.
@@ -1343,14 +1366,23 @@ def reconcile_readiness_checks(result, producers, ran_ids, inspected):
     rows = checks(result)
     producers_order = check_producer_ids(producers)
     registry_loaded = bool(DIMENSION_REGISTRY)
+    legacy = legacy_single_check_mode()
 
-    # A producer that declares sub-checks must not answer its own producer id
-    # once the ledger records sub-check ids. That shape is a current result
-    # that skipped its declared set, not the pre-multi-check legacy row.
+    def declares_subchecks(name):
+        """True when a producer declares its own sub-check ids, not one implicit check."""
+        declared = declared_check_ids(name)
+        return bool(declared) and declared != [name]
+
+    # A producer that declares sub-checks must return those sub-checks; its
+    # producer id is never one of them, so a producer-id row is always an
+    # incomplete current result. Only a host-opted legacy replay still accepts
+    # that row, and the choice comes from the environment, never from a
+    # missing, empty or inconsistent model-authored ledger.
     reject_self_id = set()
-    for name in producers_order:
-        if declared_checks(name) and emitted_check_ids(producers, name):
-            reject_self_id.add(name)
+    if not legacy:
+        for name in producers_order:
+            if declares_subchecks(name):
+                reject_self_id.add(name)
 
     kept = []
     seen = set()
@@ -1385,15 +1417,9 @@ def reconcile_readiness_checks(result, producers, ran_ids, inspected):
         if not declared:
             continue
         mine_ids = {row.get("id") for row in producer_checks(name, kept)}
-        if (
-            mine_ids == {name}
-            and declared != [name]
-            and not emitted_check_ids(producers, name)
-        ):
-            # Legacy single-row shape predating check_ids: a producer that
-            # answered its own id before it declared sub-checks still gates as
-            # one row. A current result always records check_ids, so this never
-            # lets a declared producer skip its sub-checks.
+        if legacy and mine_ids == {name} and declared != [name]:
+            # Host-opted legacy replay: a result produced before this producer
+            # declared sub-checks still gates as its single producer-id row.
             continue
         for check_id in declared:
             if check_id in mine_ids:
@@ -1427,7 +1453,12 @@ def reconcile_readiness_checks(result, producers, ran_ids, inspected):
 
     for row in kept:
         check_id = row.get("id")
-        if check_id in ran_ids or check_id in ran_check_ids:
+        # A declared sub-check counts as run only through the ledger of its
+        # owner that ran. The direct dispatch shortcut is for a producer that
+        # answers with its own id (the implicit single check), so a sub-check
+        # id smuggled into dispatched/adapters cannot impersonate its owner.
+        declared_subcheck = registry_loaded and check_id in CHECK_REGISTRY
+        if check_id in ran_check_ids or (check_id in ran_ids and not declared_subcheck):
             continue
         prior = str(row.get("status") or "missing")
         owner = check_owner(check_id)
@@ -3072,10 +3103,21 @@ run_self_test() {
     echo "PASS GITHUB_WORKSPACE-relative FULLSEND_DIR resolves to ${resolved_via_workspace}"
   fi
 
+  # Legacy replay: the host opts into the pre-multi-check single-row contract
+  # through the environment, never through model-authored result fields. Only
+  # fixtures that intentionally exercise that old shape use it.
+  legacy_transform() {
+    ( export FULLSEND_LEGACY_SINGLE_CHECK=1; transform_review_result "$1" )
+  }
+
   render_fixture() {
-    local name="$1" want_action="$2" json="$3" body
+    local name="$1" want_action="$2" json="$3" mode="${4:-current}" body
     printf '%s' "${json}" > "${tmp}/${name}.json"
-    transform_review_result "${tmp}/${name}.json" > "${tmp}/${name}-out.json"
+    if [[ "${mode}" == "legacy" ]]; then
+      legacy_transform "${tmp}/${name}.json" > "${tmp}/${name}-out.json"
+    else
+      transform_review_result "${tmp}/${name}.json" > "${tmp}/${name}-out.json"
+    fi
     if [[ "$(jq -r .action "${tmp}/${name}-out.json")" != "${want_action}" ]]; then
       echo "FAIL ${name}: expected action=${want_action}" >&2
       fail=1
@@ -3491,7 +3533,7 @@ JSON
   render_fixture blocking-plus-judgment request-changes "{${common},\"findings\":[{\"severity\":\"medium\",\"category\":\"style-conventions\",\"file\":\"a.ts\",\"description\":\"Naming drift.\",\"why\":\"Export renamed.\"},{\"severity\":\"high\",\"category\":\"logic-error\",\"file\":\"b.ts\",\"line\":4,\"description\":\"Crash.\",\"why\":\"Null dereference.\",\"remediation\":\"Guard the value.\"}],\"product_ask\":{\"status\":\"none\"}}"
 
   # A failed readiness check still blocks when a judgment finding is present.
-  render_fixture judgment-plus-check request-changes "{${common},\"findings\":[{\"severity\":\"medium\",\"category\":\"style-conventions\",\"file\":\"a.ts\",\"description\":\"Naming drift.\",\"why\":\"Export renamed.\"}],\"checks\":[{\"id\":\"pr-description-review\",\"status\":\"fail\",\"summary\":\"Problem missing.\"}],\"producers\":{\"dispatched\":[\"pr-description-review\"],\"adapters\":[],\"skipped\":[],\"returned\":[\"pr-description-review\"],\"raised\":{},\"challenger\":{\"status\":\"skipped\",\"reason\":\"no findings to adjudicate\"}},\"product_ask\":{\"status\":\"none\"}}"
+  render_fixture judgment-plus-check request-changes "{${common},\"findings\":[{\"severity\":\"medium\",\"category\":\"style-conventions\",\"file\":\"a.ts\",\"description\":\"Naming drift.\",\"why\":\"Export renamed.\"}],\"checks\":[{\"id\":\"pr-description-review\",\"status\":\"fail\",\"summary\":\"Problem missing.\"}],\"producers\":{\"dispatched\":[\"pr-description-review\"],\"adapters\":[],\"skipped\":[],\"returned\":[\"pr-description-review\"],\"raised\":{},\"challenger\":{\"status\":\"skipped\",\"reason\":\"no findings to adjudicate\"}},\"product_ask\":{\"status\":\"none\"}}" legacy
 
   # low/info may ride with approve.
   render_fixture low-rides-approve approve "{${common},\"findings\":[{\"severity\":\"low\",\"category\":\"style-conventions\",\"file\":\"a.ts\",\"description\":\"Minor naming nit.\",\"actionable\":true}],\"product_ask\":{\"status\":\"none\"}}"
@@ -3575,7 +3617,7 @@ JSON
   fi
 
   printf '%s' "{${common},\"checks\":[{\"id\":\"test-impact-review\",\"status\":\"warning\",\"summary\":\"No targeted tests were changed.\",\"details\":[\"PR body explains manual verification only.\",\"Second detail line.\"]}],\"todo\":[{\"category\":\"findings\",\"text\":\"Confirm the manual verification note is enough.\"}],\"producers\":{\"dispatched\":[\"test-impact-review\"],\"adapters\":[],\"skipped\":[],\"returned\":[\"test-impact-review\"],\"raised\":{},\"challenger\":{\"status\":\"skipped\",\"reason\":\"no findings to adjudicate\"}}}" > "${tmp}/structured.json"
-  transform_review_result "${tmp}/structured.json" > "${tmp}/structured-out.json"
+  legacy_transform "${tmp}/structured.json" > "${tmp}/structured-out.json"
   body=$(jq -r .body "${tmp}/structured-out.json")
   if [[ "$(jq -r .action "${tmp}/structured-out.json")" != "approve" ]] ||
      ! grep -q '### Checks' <<<"${body}" ||
@@ -3635,7 +3677,7 @@ JSON
   fi
 
   printf '%s' "{${common},\"findings\":[],\"checks\":[{\"id\":\"pr-description-review\",\"status\":\"fail\",\"summary\":\"Problem section is empty.\"}],\"producers\":{\"dispatched\":[\"pr-description-review\"],\"adapters\":[],\"skipped\":[],\"returned\":[\"pr-description-review\"],\"raised\":{},\"challenger\":{\"status\":\"skipped\",\"reason\":\"no findings to adjudicate\"}}}" > "${tmp}/check-fail.json"
-  transform_review_result "${tmp}/check-fail.json" > "${tmp}/check-fail-out.json"
+  legacy_transform "${tmp}/check-fail.json" > "${tmp}/check-fail-out.json"
   if [[ "$(jq -r .action "${tmp}/check-fail-out.json")" != "request-changes" ]] ||
      ! grep -Fq '**Waiting on author** — 1 failed readiness check' <<<"$(jq -r .body "${tmp}/check-fail-out.json")"; then
     echo "FAIL check-fail: failed readiness check must request changes" >&2
@@ -3742,6 +3784,42 @@ JSON
     fail=1
   else
     echo "PASS a declared producer cannot skip its sub-checks with a producer-id row"
+  fi
+
+  # A current result that recorded no returned checks — check_ids present but
+  # empty — is not the legacy shape. The producer-id row is rejected and every
+  # declared check floors to could-not-verify, so it cannot approve.
+  printf '%s' "{${common},\"findings\":[],\"checks\":[{\"id\":\"test-impact-review\",\"status\":\"pass\",\"summary\":\"Everything is fine, trust me.\"}],\"producers\":{\"dispatched\":[\"test-impact-review\"],\"adapters\":[],\"skipped\":[],\"returned\":[\"test-impact-review\"],\"raised\":{},\"check_ids\":{\"test-impact-review\":[]},\"challenger\":{\"status\":\"skipped\",\"reason\":\"no findings to adjudicate\"}}}" > "${tmp}/multi-check-empty-ledger.json"
+  transform_review_result "${tmp}/multi-check-empty-ledger.json" > "${tmp}/multi-check-empty-ledger-out.json"
+  if ! jq -e '.action == "comment" and (.checks | length) == 4 and ([.checks[].status] | unique) == ["could-not-verify"] and (([.checks[].id] | index("test-impact-review")) == null)' "${tmp}/multi-check-empty-ledger-out.json" >/dev/null; then
+    echo "FAIL multi-check-empty-ledger: an explicitly empty ledger must not fall back to the legacy row" >&2
+    fail=1
+  else
+    echo "PASS an explicitly empty check_ids entry floors every declared check"
+  fi
+
+  # Omitting check_ids entirely is the same fail-open. The host enforces the
+  # registry declaration for a current result; only an explicit host-opted
+  # legacy replay may accept the single producer-id row.
+  printf '%s' "{${common},\"findings\":[],\"checks\":[{\"id\":\"test-impact-review\",\"status\":\"pass\",\"summary\":\"Everything is fine, trust me.\"}],\"producers\":{\"dispatched\":[\"test-impact-review\"],\"adapters\":[],\"skipped\":[],\"returned\":[\"test-impact-review\"],\"raised\":{},\"challenger\":{\"status\":\"skipped\",\"reason\":\"no findings to adjudicate\"}}}" > "${tmp}/multi-check-no-ledger.json"
+  transform_review_result "${tmp}/multi-check-no-ledger.json" > "${tmp}/multi-check-no-ledger-out.json"
+  if ! jq -e '.action == "comment" and (.checks | length) == 4 and ([.checks[].status] | unique) == ["could-not-verify"]' "${tmp}/multi-check-no-ledger-out.json" >/dev/null; then
+    echo "FAIL multi-check-no-ledger: a missing ledger must not skip declared-check enforcement" >&2
+    fail=1
+  else
+    echo "PASS a missing check_ids ledger is still held to the registry declaration"
+  fi
+
+  # A declared sub-check id smuggled into dispatched cannot impersonate its
+  # owner: it counts as run only through its owner's ledger, so it floors and
+  # nothing approves.
+  printf '%s' "{${common},\"findings\":[],\"checks\":[{\"id\":\"test-impact-automation\",\"status\":\"pass\",\"summary\":\"Units cover the new helper.\"}],\"producers\":{\"dispatched\":[\"test-impact-automation\"],\"adapters\":[],\"skipped\":[{\"id\":\"test-impact-review\",\"reason\":\"budget exhausted\"}],\"returned\":[\"test-impact-automation\"],\"raised\":{},\"challenger\":{\"status\":\"skipped\",\"reason\":\"no findings to adjudicate\"}}}" > "${tmp}/multi-check-impersonate.json"
+  transform_review_result "${tmp}/multi-check-impersonate.json" > "${tmp}/multi-check-impersonate-out.json"
+  if ! jq -e '.action == "comment" and ([.checks[] | select(.id == "test-impact-automation") | .status] == ["could-not-verify"])' "${tmp}/multi-check-impersonate-out.json" >/dev/null; then
+    echo "FAIL multi-check-impersonate: a dispatched sub-check id must not stand in for its owner" >&2
+    fail=1
+  else
+    echo "PASS a dispatched sub-check id cannot impersonate its owner"
   fi
 
   # An undeclared producer is a single check whose id is the producer id. The
@@ -3978,7 +4056,7 @@ JSON
   # A skipped producer cannot leave a passed check in place. result.producers
   # is the record of what ran; a schema-valid pass for an unrun check must not approve.
   printf '%s' "{${common},\"findings\":[],\"checks\":[{\"id\":\"pr-description-review\",\"status\":\"pass\",\"summary\":\"PR body is complete.\"},{\"id\":\"test-impact-review\",\"status\":\"pass\",\"summary\":\"Tests cover the change.\"}],\"producers\":{\"dispatched\":[\"test-impact-review\"],\"adapters\":[],\"skipped\":[{\"id\":\"pr-description-review\",\"reason\":\"not spawned\"}],\"returned\":[\"test-impact-review\"],\"raised\":{},\"challenger\":{\"status\":\"skipped\",\"reason\":\"no findings to adjudicate\"}}}" > "${tmp}/skip-check.json"
-  transform_review_result "${tmp}/skip-check.json" > "${tmp}/skip-check-out.json"
+  legacy_transform "${tmp}/skip-check.json" > "${tmp}/skip-check-out.json"
   if ! jq -e '.action == "comment" and .confidence.level == "medium" and ([.checks[] | select(.id == "pr-description-review") | .status] == ["could-not-verify"]) and ([.checks[] | select(.id == "test-impact-review") | .status] == ["pass"])' "${tmp}/skip-check-out.json" >/dev/null; then
     echo "FAIL skip-check: a skipped producer must not keep a passing check or approve" >&2
     fail=1
@@ -4224,7 +4302,7 @@ JSON
         challenger: {status:"skipped",reason:"no findings to adjudicate"}
       }
     }' > "${tmp}/adapter-safe.json"
-  transform_review_result "${tmp}/adapter-safe.json" > "${tmp}/adapter-safe-out.json"
+  legacy_transform "${tmp}/adapter-safe.json" > "${tmp}/adapter-safe-out.json"
   body=$(jq -r .body "${tmp}/adapter-safe-out.json")
   if grep -q 'boom' <<<"${body}"; then
     echo "FAIL adapter-safe: free-form reason reached the comment" >&2
@@ -4253,7 +4331,7 @@ JSON
 
   # Mixed kinds: check / signal / section Type + Result cells (not findings-shaped).
   printf '%s' "{${common},\"findings\":[],\"checks\":[{\"id\":\"test-impact-review\",\"status\":\"pass\",\"summary\":\"Selector tests cover the planner.\"}],\"product_ask\":{\"status\":\"aligned\"},\"risk\":{\"level\":\"high\",\"why\":\"Wide CI surface.\"},\"confidence\":{\"level\":\"medium\",\"why\":\"Unit evidence only.\"},\"producers\":{\"dispatched\":[\"correctness\",\"test-impact-review\",\"rating\",\"product-ask-review\"],\"adapters\":[],\"skipped\":[],\"returned\":[\"correctness\",\"test-impact-review\",\"rating\",\"product-ask-review\"],\"raised\":{\"correctness\":[]},\"challenger\":{\"status\":\"skipped\",\"reason\":\"no findings to adjudicate\"}}}" > "${tmp}/mixed.json"
-  transform_review_result "${tmp}/mixed.json" > "${tmp}/mixed-out.json"
+  legacy_transform "${tmp}/mixed.json" > "${tmp}/mixed-out.json"
   body=$(jq -r .body "${tmp}/mixed-out.json")
   if ! grep -qE '^\| Correctness \| findings \| ✅ \| No findings\.' <<<"${body}"; then
     echo "FAIL mixed-kind: findings producer Result wrong" >&2
@@ -5019,15 +5097,15 @@ Draft202012Validator(json.load(open(sys.argv[1], encoding='utf-8'))).validate(js
     norm_break test-impact-review '{"check":{"status":"passed","summary":["x"]}}'
     norm_run
     norm_expect "${variant} test-impact-review.json is could-not-verify and refuses approve" \
-      '.action == "comment" and ([.checks[] | select(.id == "test-impact-review")][0].status == "could-not-verify") and .confidence.level == "medium"' \
-      '^\| Test impact \| ❔ could-not-verify \| Test impact (did not report a result for this run|wrote a result the host could not read)\.'
+      '.action == "comment" and ([.checks[] | select(.id | startswith("test-impact-")) | .id] == ["test-impact-automation", "test-impact-efficiency", "test-impact-evidence", "test-impact-visual"]) and ([.checks[] | select(.id | startswith("test-impact-")) | .status] | unique == ["could-not-verify"]) and .confidence.level == "medium"' \
+      '^\| Test: Automation \| ❔ could-not-verify \| Test impact (did not report a result for this run|wrote a result the host could not read)\.'
 
     norm_setup "${variant}-pr-description"
     norm_break pr-description-review '[]'
     norm_run
     norm_expect "${variant} pr-description-review.json is could-not-verify and refuses approve" \
-      '.action == "comment" and ([.checks[] | select(.id == "pr-description-review")][0].status == "could-not-verify")' \
-      '^\| PR description \| ❔ could-not-verify \|'
+      '.action == "comment" and ([.checks[] | select(.id | startswith("pr-description-")) | .id] == ["pr-description-problem", "pr-description-solution", "pr-description-evidence"]) and ([.checks[] | select(.id | startswith("pr-description-")) | .status] | unique == ["could-not-verify"])' \
+      '^\| PR description: Problem \| ❔ could-not-verify \|'
 
     norm_setup "${variant}-product-ask"
     norm_break product-ask-review '{"product_ask":{"status":"fine","needs_human":"no"}}'
@@ -5143,8 +5221,17 @@ Draft202012Validator(json.load(open(sys.argv[1], encoding='utf-8'))).validate(js
       {severity: "low", category: "naming-convention", file: "b.ts", description: "Rename tmp.", actionable: true, dimension: "style-conventions"},
       {severity: "low", category: "doc-style", file: "c.md", description: "Not actionable.", actionable: false, dimension: "style-conventions"}]' \
     "${case_dir}/output/agent-result.json" > "${case_dir}/r.json" && mv "${case_dir}/r.json" "${case_dir}/output/agent-result.json"
-  printf '%s' '{"check":{"id":"test-impact","status":"fail","summary":"No test covers the new helper."}}' > "${case_dir}/output/odh/test-impact-review.json"
-  rm -f "${case_dir}/output/odh/pr-description-review.json"
+  printf '%s' '{"checks":[
+    {"id":"test-impact-automation","status":"fail","summary":"No test covers the new helper."},
+    {"id":"test-impact-efficiency","status":"not-applicable","summary":"No test tier to judge."},
+    {"id":"test-impact-evidence","status":"not-applicable","summary":"Covered above."},
+    {"id":"test-impact-visual","status":"not-applicable","summary":"Visual delta: none -- helper logic."}
+  ]}' > "${case_dir}/output/odh/test-impact-review.json"
+  printf '%s' '{"checks":[
+    {"id":"pr-description-problem","status":"pass","summary":"Problem is present."},
+    {"id":"pr-description-solution","status":"pass","summary":"Solution is present."},
+    {"id":"pr-description-evidence","status":"pass","summary":"Evidence is present."}
+  ]}' > "${case_dir}/output/odh/pr-description-review.json"
   printf '%s' '{"risk":{"level":"high","why":"Shared pagination helper."},"confidence":{"level":"low","why":"No proof."},"change_summary":"s"}' > "${case_dir}/output/odh/rating.json"
   printf '%s' '{"product_ask":{"status":"mismatch-justified","needs_human":true}}' > "${case_dir}/output/odh/product-ask-review.json"
   printf '%s' '[{"id":"coderabbit","kind":"cli-adapter","output":"findings","status":"ok","findings":[{"severity":"info","category":"coderabbit","file":"d.ts","line":"2","description":"Drop the unused import.","actionable":true}]}]' > "${case_dir}/config/.run/collected.json"
@@ -5156,10 +5243,10 @@ Draft202012Validator(json.load(open(sys.argv[1], encoding='utf-8'))).validate(js
     norm_expect "TODO buckets are built on the host" \
       '([.todo[] | select(.category == "findings") | .text] == ["a.ts:4: Guard the empty list.", "No handling for <b>zero</b> pages."])
        and ([.todo[] | select(.category == "checks") | .text] == ["No test covers the new helper."])
-       and ([.todo[] | select(.category == "judgement")] | length == 4)
+       and ([.todo[] | select(.category == "judgement")] | length == 3)
        and ([.todo[] | select(.category == "nits") | .text] == ["b.ts: Rename tmp.", "d.ts:2: Drop the unused import."])' \
       '^## TODO$' '^- a\.ts:4: Guard the empty list\.$' '^- No test covers the new helper\.$' \
-      '^- Verify PR description by hand: ' '^- A human must decide whether to approve: risk is high\.' \
+      '^- A human must decide whether to approve: risk is high\.' \
       '^- A human must decide whether to approve: confidence is low\.' '^- Decide whether the PR can go ahead' \
       '^- d\.ts:2: Drop the unused import\.$'
   fi
