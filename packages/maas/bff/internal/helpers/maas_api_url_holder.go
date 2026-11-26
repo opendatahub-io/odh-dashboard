@@ -71,12 +71,13 @@ func StartMaasApiDiscoveryLoop(
 	discover DiscoverMaasApiURLFunc,
 ) {
 	if discover == nil {
-		discover = DiscoverMaasApiURL
+		discover = DiscoverMaasApiURLDirect
 	}
 
 	go runMaasApiDiscoveryLoop(ctx, cfg, logger, rootCAs, holder, onReady, discover, maasDiscoveryInitialBackoff, maasDiscoveryMaxBackoff)
 }
 
+// runMaasApiDiscoveryLoop retries discovery until it succeeds or ctx is cancelled.
 func runMaasApiDiscoveryLoop(
 	ctx context.Context,
 	cfg config.EnvConfig,

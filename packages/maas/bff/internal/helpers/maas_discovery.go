@@ -10,7 +10,9 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/opendatahub-io/maas-library/bff/internal/config"
@@ -118,15 +120,57 @@ func ResolveMaasApiInternalURL(cfg config.EnvConfig) (string, error) {
 	return fmt.Sprintf("https://%s.%s.svc.cluster.local:%d", maasAPIServiceName, namespace, maasAPIServicePort), nil
 }
 
+// The discovery retry loop calls restConfigForDiscovery on every attempt (every few seconds
+// while degraded), so the kubeconfig fallback reason is a static condition that is logged
+// only once instead of on each attempt.
+var logKubeconfigFallbackOnce sync.Once
+
+// restConfigForDiscovery returns a rest config with a bearer token for /v1/tenants discovery.
+// In-cluster (service account) is preferred. When the BFF runs outside the cluster
+// (e.g. local development with an oc login session), it falls back to the local
+// kubeconfig so discovery still has a token to authenticate with.
+func restConfigForDiscovery(logger *slog.Logger) (*clientRest.Config, error) {
+	restCfg, inClusterErr := clientRest.InClusterConfig()
+	if inClusterErr == nil && restCfg.BearerToken != "" {
+		return restCfg, nil
+	}
+	logKubeconfigFallbackOnce.Do(func() {
+		if inClusterErr != nil {
+			logger.Info("Not running in-cluster; falling back to kubeconfig for maas-api tenant discovery",
+				"error", inClusterErr)
+			return
+		}
+		logger.Info("In-cluster config has no bearer token; falling back to kubeconfig for maas-api tenant discovery")
+	})
+
+	kubeCfg, kubeErr := GetKubeconfig()
+	if kubeErr != nil {
+		return nil, fmt.Errorf("load kubeconfig for maas-api tenant discovery (in-cluster: %v, kubeconfig: %w)", inClusterErr, kubeErr)
+	}
+	if kubeCfg.BearerToken == "" {
+		return nil, fmt.Errorf("kubeconfig has no bearer token for maas-api tenant discovery")
+	}
+	return kubeCfg, nil
+}
+
+// ServiceURLForwarder rewrites cluster-internal Service URLs (e.g.
+// maas-api.<namespace>.svc.cluster.local) to locally reachable URLs through a
+// DevMode port-forward over the Kubernetes API. It is implemented by
+// integrations/kubernetes.PortForwardManager and defined here so discovery can
+// depend on it without importing that package (which imports this one for
+// GetKubeconfig). A nil forwarder connects to Service URLs directly.
+type ServiceURLForwarder interface {
+	ForwardURL(ctx context.Context, rawURL string) (string, error)
+}
+
 // DiscoverMaasApiURL calls GET /v1/tenants on the internal maas-api Service and returns
 // the external gateway URL with /maas-api suffix for passthrough calls.
-func DiscoverMaasApiURL(ctx context.Context, cfg config.EnvConfig, logger *slog.Logger, rootCAs *x509.CertPool) (string, error) {
-	restCfg, err := clientRest.InClusterConfig()
+// forwarder, when non-nil (DevMode), rewrites the internal Service URL to a local
+// port-forward so the BFF can discover maas-api while running outside the cluster.
+func DiscoverMaasApiURL(ctx context.Context, cfg config.EnvConfig, logger *slog.Logger, rootCAs *x509.CertPool, forwarder ServiceURLForwarder) (string, error) {
+	restCfg, err := restConfigForDiscovery(logger)
 	if err != nil {
-		return "", fmt.Errorf("load in-cluster config for maas-api tenant discovery: %w", err)
-	}
-	if restCfg.BearerToken == "" {
-		return "", fmt.Errorf("in-cluster config has no bearer token for maas-api tenant discovery")
+		return "", err
 	}
 
 	// When internal URL/namespace are not overridden, resolve infra NS from DSC product type.
@@ -142,12 +186,18 @@ func DiscoverMaasApiURL(ctx context.Context, cfg config.EnvConfig, logger *slog.
 		}
 	}
 
-	return discoverMaasApiURLWithToken(ctx, cfg, logger, rootCAs, restCfg.BearerToken)
+	return discoverMaasApiURLWithToken(ctx, cfg, logger, rootCAs, restCfg.BearerToken, forwarder)
+}
+
+// DiscoverMaasApiURLDirect adapts DiscoverMaasApiURL without a DevMode forwarder to
+// the DiscoverMaasApiURLFunc signature used by the discovery retry loops.
+func DiscoverMaasApiURLDirect(ctx context.Context, cfg config.EnvConfig, logger *slog.Logger, rootCAs *x509.CertPool) (string, error) {
+	return DiscoverMaasApiURL(ctx, cfg, logger, rootCAs, nil)
 }
 
 // discoverMaasApiURLWithToken performs /v1/tenants discovery using an explicit bearer token.
 // Separated from DiscoverMaasApiURL so unit tests can exercise the HTTP path without in-cluster config.
-func discoverMaasApiURLWithToken(ctx context.Context, cfg config.EnvConfig, logger *slog.Logger, rootCAs *x509.CertPool, bearerToken string) (string, error) {
+func discoverMaasApiURLWithToken(ctx context.Context, cfg config.EnvConfig, logger *slog.Logger, rootCAs *x509.CertPool, bearerToken string, forwarder ServiceURLForwarder) (string, error) {
 	internalURL, err := ResolveMaasApiInternalURL(cfg)
 	if err != nil {
 		return "", err
@@ -158,11 +208,52 @@ func discoverMaasApiURLWithToken(ctx context.Context, cfg config.EnvConfig, logg
 		return "", fmt.Errorf("build tenants discovery URL: %w", err)
 	}
 
+	var proxyFunc func(*http.Request) (*url.URL, error)
+	if os.Getenv("E2E_USE_PROXY_FROM_ENV") == "true" {
+		// Fallback for reaching the internal Service when no forwarder is
+		// available: match MaasClient and honor the environment proxy. Such a
+		// proxy may not resolve *.svc.cluster.local, which is why DevMode
+		// discovery prefers the port-forward below.
+		proxyFunc = http.ProxyFromEnvironment
+	}
+
+	// In DevMode the BFF may run outside the cluster (e.g. local development),
+	// where the internal Service DNS name is unreachable — including through
+	// an environment proxy. Following the eval-hub pattern, the
+	// forwarder rewrites the Service URL to a local port-forward established
+	// over the Kubernetes API, still exercising the Service and namespace
+	// lookup that discovery is meant to cover.
+	requestURL := tenantsURL
+	tlsServerName := ""
+	if forwarder != nil {
+		forwarded, forwardErr := forwarder.ForwardURL(ctx, tenantsURL)
+		if forwardErr != nil {
+			return "", fmt.Errorf("port-forward maas-api GET /v1/tenants URL %s: %w", tenantsURL, forwardErr)
+		}
+		if forwarded != tenantsURL {
+			logger.Info("Forwarding maas-api discovery through DevMode port-forward",
+				"from", tenantsURL,
+				"to", forwarded)
+			requestURL = forwarded
+			// The forwarded URL points at localhost, but the maas-api Service
+			// serves its own certificate: keep validating TLS against the
+			// original Service hostname instead of a localhost name the Service
+			// does not serve.
+			if parsed, parseErr := url.Parse(tenantsURL); parseErr == nil && parsed.Hostname() != "" {
+				tlsServerName = parsed.Hostname()
+			}
+			// A localhost port-forward must never be sent through the environment proxy.
+			proxyFunc = nil
+		}
+	}
+
 	transport := &http.Transport{
+		Proxy: proxyFunc,
 		TLSClientConfig: &tls.Config{
 			RootCAs:            rootCAs,
 			InsecureSkipVerify: cfg.InsecureSkipVerify,
 			MinVersion:         tls.VersionTLS12,
+			ServerName:         tlsServerName,
 		},
 	}
 	client := &http.Client{
@@ -170,7 +261,7 @@ func discoverMaasApiURLWithToken(ctx context.Context, cfg config.EnvConfig, logg
 		Transport: transport,
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, tenantsURL, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, requestURL, nil)
 	if err != nil {
 		return "", fmt.Errorf("create tenants discovery request: %w", err)
 	}

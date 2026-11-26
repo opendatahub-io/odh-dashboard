@@ -14,6 +14,7 @@ import (
 
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
 
 	"github.com/opendatahub-io/maas-library/bff/internal/constants"
@@ -59,6 +60,38 @@ func cacheControlForStaticFile(filePath string) string {
 	return "no-cache"
 }
 
+// Test seams for initPortForwardManager (see app_wiring_test.go).
+var (
+	getKubeconfig         = helper.GetKubeconfig
+	newK8sClientset       = func(restCfg *rest.Config) (kubernetes.Interface, error) { return kubernetes.NewForConfig(restCfg) }
+	newPortForwardManager = k8s.NewPortForwardManager
+)
+
+// initPortForwardManager creates the DevMode port-forward manager used by maas-api
+// discovery. Following the eval-hub pattern, it lets the BFF reach the internal
+// maas-api Service while running outside the cluster (e.g. local development,
+// where *.svc.cluster.local is not resolvable) by establishing a
+// port-forward over the Kubernetes API. Returns nil unless DevMode is enabled and
+// a kubeconfig is available, so production never instantiates it.
+func initPortForwardManager(cfg config.EnvConfig, logger *slog.Logger) *k8s.PortForwardManager {
+	if !cfg.DevMode || cfg.MockK8Client {
+		return nil
+	}
+
+	restCfg, err := getKubeconfig()
+	if err != nil {
+		logger.Warn("could not initialize dynamic port-forwarding for maas-api discovery", "error", err)
+		return nil
+	}
+	clientset, err := newK8sClientset(restCfg)
+	if err != nil {
+		logger.Warn("could not initialize dynamic port-forwarding for maas-api discovery", "error", err)
+		return nil
+	}
+	logger.Info("dynamic port-forwarding enabled for maas-api discovery through in-cluster service URLs")
+	return newPortForwardManager(restCfg, clientset, logger)
+}
+
 type App struct {
 	config                  config.EnvConfig
 	logger                  *slog.Logger
@@ -69,6 +102,9 @@ type App struct {
 	maasFakeServer *httptest.Server
 	// rootCAs used for outbound TLS connections to Client Service
 	rootCAs *x509.CertPool
+	// portForwardManager backs DevMode maas-api discovery when the BFF runs
+	// outside the cluster (nil in production and mock modes).
+	portForwardManager *k8s.PortForwardManager
 	// maasApiURL holds the discovered or configured MaaS API base URL (may be empty while retrying).
 	maasApiURL *helper.MaasApiURLHolder
 	// discoveryCancel stops the background maas-api discovery retry loop.
@@ -142,6 +178,19 @@ func NewApp(cfg config.EnvConfig, logger *slog.Logger) (*App, error) {
 		k8sFactory, err = k8s.NewKubernetesClientFactory(cfg, logger)
 	}
 
+	// DevMode port-forward manager for maas-api discovery (eval-hub pattern):
+	// nil unless DevMode is on and a kubeconfig is available.
+	portForwardManager := initPortForwardManager(cfg, logger)
+	// discoverFn routes every discovery attempt (initial and background retry)
+	// through the same forwarder so the internal maas-api Service URL is
+	// reached consistently regardless of which path triggers it.
+	var discoverFn helper.DiscoverMaasApiURLFunc = helper.DiscoverMaasApiURLDirect
+	if portForwardManager != nil {
+		discoverFn = func(ctx context.Context, cfg config.EnvConfig, logger *slog.Logger, rootCAs *x509.CertPool) (string, error) {
+			return helper.DiscoverMaasApiURL(ctx, cfg, logger, rootCAs, portForwardManager)
+		}
+	}
+
 	if cfg.MockHTTPClient {
 		maasFakeServer = maas.CreateMaasFakeServer()
 		logger.Info("MaaS Fake API Server is running", "url", maasFakeServer.URL)
@@ -151,7 +200,7 @@ func NewApp(cfg config.EnvConfig, logger *slog.Logger) (*App, error) {
 		maasApiURL.Set(cfg.MaasApiUrl)
 	} else {
 		discoverCtx, discoverCancel := context.WithTimeout(context.Background(), helper.MaasDiscoveryAttemptTimeout)
-		discoveredURL, discoverErr := helper.DiscoverMaasApiURL(discoverCtx, cfg, logger, rootCAs)
+		discoveredURL, discoverErr := discoverFn(discoverCtx, cfg, logger, rootCAs)
 		discoverCancel()
 		if discoverErr != nil {
 			logger.Warn("Failed to discover MaaS API URL via /v1/tenants; starting in degraded mode and retrying in background",
@@ -160,6 +209,7 @@ func NewApp(cfg config.EnvConfig, logger *slog.Logger) (*App, error) {
 		} else {
 			cfg.MaasApiUrl = discoveredURL
 			maasApiURL.Set(discoveredURL)
+			logger.Info("MaaS API URL ready at startup", "url", discoveredURL, "source", "discovery")
 		}
 	}
 
@@ -196,6 +246,9 @@ func NewApp(cfg config.EnvConfig, logger *slog.Logger) (*App, error) {
 
 	repos, err := repositories.NewRepositories(logger, k8sFactory, cfg, subscriptionsRepo, policiesRepo, modelRefsRepo, externalModelsRepo, externalProvidersRepo, secretsRepo, yamlRepo)
 	if err != nil {
+		if portForwardManager != nil {
+			portForwardManager.Close()
+		}
 		return nil, fmt.Errorf("failed to create repositories: %w", err)
 	}
 
@@ -207,6 +260,7 @@ func NewApp(cfg config.EnvConfig, logger *slog.Logger) (*App, error) {
 		testEnv:                 testEnv,
 		maasFakeServer:          maasFakeServer,
 		rootCAs:                 rootCAs,
+		portForwardManager:      portForwardManager,
 		maasApiURL:              maasApiURL,
 	}
 
@@ -221,7 +275,7 @@ func NewApp(cfg config.EnvConfig, logger *slog.Logger) (*App, error) {
 			rootCAs,
 			maasApiURL,
 			app.wireMaasApiURL,
-			nil,
+			discoverFn,
 		)
 	}
 
@@ -265,6 +319,9 @@ func (app *App) Shutdown() error {
 	app.logger.Info("shutting down app...")
 	if app.discoveryCancel != nil {
 		app.discoveryCancel()
+	}
+	if app.portForwardManager != nil {
+		app.portForwardManager.Close()
 	}
 	if app.testEnv != nil {
 		//shutdown the envtest control plane when we are in the mock mode.
