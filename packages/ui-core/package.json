@@ -19,6 +19,7 @@
     "./hooks/useFetch": "./src/hooks/useFetch.ts",
     "./hooks/useFetchState": "./src/hooks/useFetchState.ts",
     "./hooks/useK8sWatchResourceList": "./src/hooks/useK8sWatchResourceList.ts",
+    "./watch": "./src/watch/index.ts",
     "./design": "./src/design/index.ts",
     "./design/vars.scss": "./src/design/vars.scss",
     "./design/icons": "./src/images/icons/index.ts",

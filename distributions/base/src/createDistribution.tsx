@@ -7,6 +7,7 @@ import type { Extension } from '@openshift/dynamic-plugin-sdk';
 import { PluginStoreProvider } from '@openshift/dynamic-plugin-sdk';
 import { PluginStore } from '@odh-dashboard/plugin-core';
 import { BrowserStorageContextProvider } from '@odh-dashboard/ui-core/hooks/useBrowserStorage';
+import { SharedWatchProvider } from '@odh-dashboard/ui-core/watch';
 import Shell from './Shell';
 import ShellHeader from './ShellHeader';
 import ShellNav from './ShellNav';
@@ -61,10 +62,13 @@ const DistributionApp: React.FC<{ config: DistributionConfig }> = ({ config }) =
   );
 
   const appContent = AppWrapper ? <AppWrapper>{shellContent}</AppWrapper> : shellContent;
+  // Hold Kubernetes watches across route transitions (page ↔ wizard) so the SDK does not
+  // tear down and recreate sockets mid-flight. Must sit inside the SDK store providers.
+  const watchedContent = <SharedWatchProvider>{appContent}</SharedWatchProvider>;
   const storeContent = PluginStoreWrapper ? (
-    <PluginStoreWrapper store={store}>{appContent}</PluginStoreWrapper>
+    <PluginStoreWrapper store={store}>{watchedContent}</PluginStoreWrapper>
   ) : (
-    <PluginStoreProvider store={store}>{appContent}</PluginStoreProvider>
+    <PluginStoreProvider store={store}>{watchedContent}</PluginStoreProvider>
   );
 
   return (

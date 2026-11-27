@@ -82,6 +82,25 @@ export const applyModelLocation = (
       uri: modelLocationData.additionalFields.modelUri,
     };
   }
+  // Adds uri for URI connections: the llm-d controller requires a non-empty spec.model.uri even
+  // though the value also lives in the connection Secret
+  if (
+    modelLocationData.connectionTypeObject &&
+    isModelServingCompatible(
+      modelLocationData.connectionTypeObject ?? [],
+      ModelServingCompatibleTypes.URI,
+    )
+  ) {
+    const uriValue =
+      modelLocationData.additionalFields.modelUri || modelLocationData.fieldValues.URI;
+    const uri = uriValue ? String(uriValue) : '';
+    if (uri) {
+      result.spec.model = {
+        ...result.spec.model,
+        uri,
+      };
+    }
+  }
   return result;
 };
 
@@ -187,7 +206,10 @@ const extractAdditionalFields = (deployment: LLMInferenceServiceKind): Record<st
       deployment.metadata.annotations?.['opendatahub.io/connection-path'] || '';
   }
 
-  if (connectionType === ModelServingCompatibleTypes.OCI) {
+  if (
+    connectionType === ModelServingCompatibleTypes.OCI ||
+    connectionType === ModelServingCompatibleTypes.URI
+  ) {
     additionalFields.modelUri = model.uri || '';
   }
 

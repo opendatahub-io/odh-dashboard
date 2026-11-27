@@ -105,6 +105,7 @@ export const ModelSourceStepContent: React.FC<ModelSourceStepProps> = ({
           setModelLocationData={wizardState.state.modelLocationData.setData}
           resetModelLocationData={() => wizardState.state.modelLocationData.setData(undefined)}
           connections={wizardState.state.modelLocationData.connections}
+          connectionsError={wizardState.state.modelLocationData.connectionsError}
           setSelectedConnection={wizardState.state.modelLocationData.setSelectedConnection}
           selectedConnection={wizardState.state.modelLocationData.selectedConnection}
           pvcs={wizardState.state.modelLocationData.pvcs}

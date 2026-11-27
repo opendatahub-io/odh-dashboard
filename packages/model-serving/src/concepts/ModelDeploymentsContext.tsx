@@ -11,6 +11,8 @@ type ModelDeploymentsContextType = {
   deployments?: Deployment[];
   loaded: boolean;
   errors?: Error[];
+  /** Errors grouped by platform id, for per-platform degradation (e.g. 403 handling). */
+  errorsByPlatform?: Record<string, Error[]>;
   projects?: ProjectKind[];
 };
 
@@ -106,6 +108,7 @@ export const ModelDeploymentsProvider: React.FC<ModelDeploymentsProviderProps> =
   const contextValue = React.useMemo<ModelDeploymentsContextType>(() => {
     const allDeployments: Deployment[] = [];
     const errors: Error[] = [];
+    const errorsByPlatform: Record<string, Error[]> = {};
 
     for (const key in platformDeployments) {
       const state = platformDeployments[key];
@@ -114,6 +117,8 @@ export const ModelDeploymentsProvider: React.FC<ModelDeploymentsProviderProps> =
       }
       if (state.errors) {
         errors.push(...state.errors);
+        const platformId = key.split('-project-')[0];
+        errorsByPlatform[platformId] = [...(errorsByPlatform[platformId] ?? []), ...state.errors];
       }
     }
 
@@ -135,6 +140,7 @@ export const ModelDeploymentsProvider: React.FC<ModelDeploymentsProviderProps> =
       loaded: allLoaded,
       // sort errors so they are always in the same order
       errors: errors.toSorted((a, b) => a.message.localeCompare(b.message)),
+      errorsByPlatform,
       projects,
     };
   }, [projects, platformDeployments, deploymentWatchersLoaded, availablePlatforms]);

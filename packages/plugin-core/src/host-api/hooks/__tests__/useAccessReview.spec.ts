@@ -79,6 +79,38 @@ describe('useAccessReview', () => {
       namespace: '',
     });
   });
+
+  it('should re-run the review when the host-reported identity changes', async () => {
+    const next = pendingReview();
+    const checkAccess = jest.fn().mockResolvedValueOnce(true).mockReturnValueOnce(next.promise);
+
+    let currentUserName: string | undefined = 'user-a';
+    const IdentityWrapper: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+      const core = React.useContext(HostApiCoreContext);
+      return React.createElement(
+        HostApiCoreContext.Provider,
+        { value: { ...core, checkAccess, userName: currentUserName } },
+        children,
+      );
+    };
+    IdentityWrapper.displayName = 'IdentityWrapper';
+
+    const { result, rerender } = renderHook(
+      () => useAccessReview({ verb: 'create', group: 'apps', resource: 'deployments' }),
+      { wrapper: IdentityWrapper },
+    );
+    await waitFor(() => expect(result.current).toEqual([true, true]));
+    expect(checkAccess).toHaveBeenCalledTimes(1);
+
+    // Same attributes, different caller: the grant must be revoked and the review re-run.
+    currentUserName = 'user-b';
+    rerender();
+    expect(result.current).toEqual([false, false]);
+    expect(checkAccess).toHaveBeenCalledTimes(2);
+
+    await act(async () => next.resolve(false));
+    expect(result.current).toEqual([false, true]);
+  });
 });
 
 const pendingReview = () => {

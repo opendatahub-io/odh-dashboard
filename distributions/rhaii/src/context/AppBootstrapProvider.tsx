@@ -11,7 +11,7 @@ import { ExclamationCircleIcon } from '@patternfly/react-icons/dist/esm/icons/ex
 import { DashboardNamespaceContext } from './DashboardNamespaceContext';
 import { useAppBootstrap, type BootstrapState } from './useAppBootstrap';
 
-const BootstrapStateContext = createContext<BootstrapState | null>(null);
+export const BootstrapStateContext = createContext<BootstrapState | null>(null);
 
 export const useBootstrapState = (): BootstrapState => {
   const state = useContext(BootstrapStateContext);

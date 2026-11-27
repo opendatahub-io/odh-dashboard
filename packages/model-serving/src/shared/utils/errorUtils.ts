@@ -9,9 +9,11 @@ const K8S_RESOURCE_TYPE_MAP: Record<string, string> = {
 };
 
 // Regex patterns derived from the type map for replacing K8s resource group
-// references (e.g. "inferenceservices.serving.kserve.io") in error messages
+// references (e.g. "inferenceservices.serving.kserve.io") in error messages.
+// Word boundaries keep shorter keys ("inferenceservices") from matching inside
+// longer ones ("llminferenceservices"), which mangled messages like "llmmodel deployment".
 const K8S_RESOURCE_PATTERNS: [RegExp, string][] = Object.entries(K8S_RESOURCE_TYPE_MAP).map(
-  ([kind, typeName]) => [new RegExp(`${kind}\\.\\S+`, 'i'), typeName],
+  ([kind, typeName]) => [new RegExp(`\\b${kind}\\.\\S+`, 'i'), typeName],
 );
 
 const getResourceTypeName = (kind?: string): string =>

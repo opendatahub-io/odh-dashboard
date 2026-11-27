@@ -11,7 +11,7 @@ export const useAccessReview = (
   resourceAttributes: AccessReviewResourceAttributes,
   shouldRunCheck = true,
 ): [boolean, boolean] => {
-  const { checkAccess } = React.useContext(HostApiCoreContext);
+  const { checkAccess, userName } = React.useContext(HostApiCoreContext);
   const {
     group = '',
     resource = '',
@@ -26,8 +26,10 @@ export const useAccessReview = (
       checkAccess,
       shouldRunCheck,
       attributes: { group, resource, subresource, verb, name, namespace },
+      // Key on the host-reported identity so reviews re-run when the caller changes
+      userName,
     }),
-    [checkAccess, shouldRunCheck, group, resource, subresource, verb, name, namespace],
+    [checkAccess, shouldRunCheck, group, resource, subresource, verb, name, namespace, userName],
   );
   const [result, setResult] = React.useState<{
     request: typeof request;

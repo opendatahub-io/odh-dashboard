@@ -15,6 +15,7 @@ import {
   isDeployedModelServingDetails,
   type DeploymentsTableColumn,
 } from '../../../extension-points';
+import { AccessReviewCacheProvider } from '../../concepts/accessReviewCache';
 import DeleteModelServingModal from '../deleteModal/DeleteModelServingModal';
 
 const expandedInfoColumn: SortableData<Deployment> = {
@@ -114,7 +115,7 @@ const DeploymentsTable: React.FC<DeploymentsTableProps> = ({
   );
 
   return (
-    <>
+    <AccessReviewCacheProvider>
       <PlatformExtensionDataLoader
         predicate={isDeployedModelServingDetails}
         platformIds={Object.keys(extensionDataMap)}
@@ -158,7 +159,7 @@ const DeploymentsTable: React.FC<DeploymentsTableProps> = ({
           }}
         />
       )}
-    </>
+    </AccessReviewCacheProvider>
   );
 };
 

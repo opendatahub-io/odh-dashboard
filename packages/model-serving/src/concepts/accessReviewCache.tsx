@@ -1,0 +1,67 @@
+import * as React from 'react';
+import { HostApiCoreContext } from '@odh-dashboard/plugin-core/host-api';
+import type { HostApiCoreServices } from '@odh-dashboard/plugin-core/host-api';
+import type { AccessReviewResourceAttributes } from '@odh-dashboard/k8s-core';
+
+/** How long a settled access-review result is reused before the review re-runs. */
+const ACCESS_REVIEW_CACHE_TTL_MS = 30_000;
+
+type CacheEntry = { timestamp: number; value: boolean } | { promise: Promise<boolean> };
+
+/**
+ * Deduplicates SelfSubjectAccessReview traffic for the subtree it wraps. Hooks based on
+ * `useAccessReview` fire one review per component instance (e.g. one per table row), all
+ * with identical attributes; this provider makes concurrent identical reviews share one
+ * request and reuses settled results for a short window. It does not change review
+ * semantics: attribute or identity changes produce different requests and re-run.
+ */
+export const AccessReviewCacheProvider: React.FC<{ children: React.ReactNode }> = ({
+  children,
+}) => {
+  const core = React.useContext(HostApiCoreContext);
+  const cacheRef = React.useRef(new Map<string, CacheEntry>());
+
+  // A new host core value (different identity or transport) invalidates cached grants.
+  // Layout effect: it must run before the children's review effects (passive) re-run on the
+  // same commit, otherwise a row could be served a settled grant from the previous identity.
+  React.useLayoutEffect(() => {
+    cacheRef.current.clear();
+  }, [core]);
+
+  const checkAccess = React.useCallback<HostApiCoreServices['checkAccess']>(
+    async (attributes: Required<AccessReviewResourceAttributes>) => {
+      const key = JSON.stringify(attributes);
+      const cache = cacheRef.current;
+      const cached = cache.get(key);
+      if (cached) {
+        if ('timestamp' in cached) {
+          if (Date.now() - cached.timestamp < ACCESS_REVIEW_CACHE_TTL_MS) {
+            return cached.value;
+          }
+          cache.delete(key);
+        } else {
+          // An identical review is already in flight; share it.
+          return cached.promise;
+        }
+      }
+      const promise = core
+        .checkAccess(attributes)
+        .then((value) => {
+          cache.set(key, { timestamp: Date.now(), value });
+          return value;
+        })
+        .catch((error) => {
+          // Failed reviews are not cached; the next call retries.
+          cache.delete(key);
+          throw error;
+        });
+      cache.set(key, { promise });
+      return promise;
+    },
+    [core],
+  );
+
+  const value = React.useMemo(() => ({ ...core, checkAccess }), [core, checkAccess]);
+
+  return <HostApiCoreContext.Provider value={value}>{children}</HostApiCoreContext.Provider>;
+};

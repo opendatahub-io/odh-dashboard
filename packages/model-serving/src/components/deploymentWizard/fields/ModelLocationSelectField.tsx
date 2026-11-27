@@ -48,6 +48,7 @@ type ModelLocationSelectFieldProps = {
   resetModelLocationData: () => void;
   modelLocationData?: ModelLocationData;
   connections: Connection[];
+  connectionsError?: Error;
   setSelectedConnection: (connection: Connection | undefined) => void;
   selectedConnection: Connection | undefined;
   pvcs: PersistentVolumeClaimKind[];
@@ -62,6 +63,7 @@ export const ModelLocationSelectField: React.FC<ModelLocationSelectFieldProps> =
   resetModelLocationData,
   modelLocationData,
   connections,
+  connectionsError,
   setSelectedConnection,
   selectedConnection,
   pvcs,
@@ -302,6 +304,18 @@ export const ModelLocationSelectField: React.FC<ModelLocationSelectFieldProps> =
             )}
           </StackItem>
           <ZodErrorHelperText zodIssue={validationIssues} />
+          {connectionsError && (
+            <StackItem>
+              <Alert
+                variant="warning"
+                isInline
+                title="Connections could not be loaded"
+                data-testid="connections-load-error"
+              >
+                Existing connections are unavailable: {connectionsError.message}
+              </Alert>
+            </StackItem>
+          )}
           {modelLocation && !hasOnlyExtensionFields(modelLocation) && (
             <StackItem>
               <ModelLocationInputFields

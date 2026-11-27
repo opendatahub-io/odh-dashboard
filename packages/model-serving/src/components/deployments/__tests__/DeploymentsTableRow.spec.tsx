@@ -4,12 +4,15 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { mockUseAssignHardwareProfileResult } from '@odh-dashboard/hardware-profiles/__mocks__/mockUseAssignHardwareProfileResult';
 import { useAssignHardwareProfile } from '@odh-dashboard/hardware-profiles/shared/useAssignHardwareProfile';
+import { useAccessReview } from '@odh-dashboard/plugin-core';
 import { ModelDeploymentState } from '@odh-dashboard/model-serving/shared';
 import { Deployment } from '../../../../extension-points';
 import { mockExtensions } from '../../../__tests__/mockUtils';
 import { DeploymentRow } from '../row/DeploymentsTableRow';
 
 jest.mock('@odh-dashboard/plugin-core');
+
+jest.mocked(useAccessReview).mockReturnValue([true, true]);
 
 // Mock the useModelDeploymentNotification hook
 jest.mock('../../../concepts/useModelDeploymentNotification', () => ({

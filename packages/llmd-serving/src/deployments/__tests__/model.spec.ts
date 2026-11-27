@@ -1,5 +1,81 @@
+import type { ConnectionTypeConfigMapObj } from '@odh-dashboard/k8s-core';
+import { ModelLocationType } from '@odh-dashboard/model-serving/shared/types/form-data';
 import { mockLLMInferenceServiceK8sResource } from '../../__mocks__/mockLLMInferenceServiceK8sResource';
-import { applyDefaultScheduler, applyK8sNameAndNamespace } from '../model';
+import { applyDefaultScheduler, applyK8sNameAndNamespace, applyModelLocation } from '../model';
+
+describe('applyModelLocation', () => {
+  const uriConnectionType = {
+    apiVersion: 'v1',
+    kind: 'ConfigMap',
+    metadata: {
+      name: 'uri-v1',
+      namespace: 'test-project',
+      labels: { 'opendatahub.io/connection-type': 'true' },
+      annotations: {},
+    },
+    data: {
+      fields: [{ envVar: 'URI', name: 'URI', type: 'uri', required: true, properties: {} }],
+    },
+  } as unknown as ConnectionTypeConfigMapObj;
+
+  it('should write the entered URI into spec.model.uri for URI connection types', () => {
+    const service = mockLLMInferenceServiceK8sResource({ isExistingResource: false, modelUri: '' });
+
+    const result = applyModelLocation(
+      service,
+      {
+        type: ModelLocationType.NEW,
+        connectionTypeObject: uriConnectionType,
+        fieldValues: { URI: 'hf://facebook/opt-125m' },
+        additionalFields: {},
+      },
+      undefined,
+      undefined,
+      true,
+    );
+
+    expect(result.spec.model.uri).toBe('hf://facebook/opt-125m');
+  });
+
+  it('should prefer additionalFields.modelUri for URI connection types (edit round-trip)', () => {
+    const service = mockLLMInferenceServiceK8sResource({ isExistingResource: false, modelUri: '' });
+
+    const result = applyModelLocation(
+      service,
+      {
+        type: ModelLocationType.EXISTING,
+        connectionTypeObject: uriConnectionType,
+        connection: 'my-connection',
+        fieldValues: {},
+        additionalFields: { modelUri: 'hf://facebook/opt-125m' },
+      },
+      'my-connection',
+      undefined,
+      true,
+    );
+
+    expect(result.spec.model.uri).toBe('hf://facebook/opt-125m');
+  });
+
+  it('should leave spec.model.uri empty when no URI is available', () => {
+    const service = mockLLMInferenceServiceK8sResource({ isExistingResource: false, modelUri: '' });
+
+    const result = applyModelLocation(
+      service,
+      {
+        type: ModelLocationType.NEW,
+        connectionTypeObject: uriConnectionType,
+        fieldValues: {},
+        additionalFields: {},
+      },
+      undefined,
+      undefined,
+      true,
+    );
+
+    expect(result.spec.model.uri).toBe('');
+  });
+});
 
 describe('applyDefaultScheduler', () => {
   it('should preserve a configured scheduler when llm-d is selected', () => {

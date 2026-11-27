@@ -1,5 +1,5 @@
 import React from 'react';
-import { Flex, FlexItem, Icon, Popover, Spinner } from '@patternfly/react-core';
+import { Flex, FlexItem, Icon, Popover, Spinner, Tooltip } from '@patternfly/react-core';
 import { ExclamationTriangleIcon } from '@patternfly/react-icons';
 import { Td, Tbody } from '@patternfly/react-table';
 import {
@@ -28,6 +28,7 @@ import {
 import { DeploymentHardwareProfileCell } from './DeploymentHardwareProfileCell';
 import { DeploymentRowExpandedSection } from './DeploymentsTableRowExpandedSection';
 import { useNavigateToDeploymentWizard } from '../../deploymentWizard/useNavigateToDeploymentWizard';
+import { useDeploymentModelAccess } from '../../../concepts/deploymentAccess';
 import DeploymentCapabilities from '../DeploymentCapabilities';
 import DeploymentLastDeployed from '../DeploymentLastDeployed';
 import DeploymentStatus from '../DeploymentStatus';
@@ -106,6 +107,20 @@ export const DeploymentRow: React.FC<{
   const isStoppedOrStopping = Boolean(
     deployment.status?.stoppedStates?.isStopped || deployment.status?.stoppedStates?.isStopping,
   );
+
+  // Start/Stop patch the model resource; gate them on the caller's patch permission. The
+  // review is keyed on the deployment's namespace (and the host-reported identity), so it
+  // re-runs when the effective project or caller changes. Pending and failed reviews deny.
+  const [canPatchDeployment, patchReviewLoaded] = useDeploymentModelAccess(
+    deployment.modelServingPlatformId,
+    'patch',
+    deployment.model.metadata.namespace,
+  );
+  const startStopDisabledReason = !canPatchDeployment
+    ? patchReviewLoaded
+      ? 'You do not have permission to update this deployment.'
+      : 'Checking your permission to update this deployment…'
+    : undefined;
   const hardwareProfile = bindingStateInfo?.profile;
   const directQueueName = deployment.model.metadata.labels?.[KUEUE_QUEUE_LABEL];
   const hasLocalQueueAssigned = hardwareProfile
@@ -276,11 +291,24 @@ export const DeploymentRow: React.FC<{
         </Td>
         <Td dataLabel="State toggle">
           {startStopActionExtension && deployment.status?.stoppedStates ? (
-            <StateActionToggle
-              currentState={deployment.status.stoppedStates}
-              onStart={onStart}
-              onStop={onStop}
-            />
+            startStopDisabledReason ? (
+              <Tooltip content={startStopDisabledReason}>
+                <span>
+                  <StateActionToggle
+                    currentState={deployment.status.stoppedStates}
+                    onStart={onStart}
+                    onStop={onStop}
+                    isDisabled
+                  />
+                </span>
+              </Tooltip>
+            ) : (
+              <StateActionToggle
+                currentState={deployment.status.stoppedStates}
+                onStart={onStart}
+                onStop={onStop}
+              />
+            )
           ) : (
             '-'
           )}
@@ -337,7 +365,9 @@ export const DeploymentRow: React.FC<{
             setEditLoading(false);
           }}
           onStopDeployment={
-            startStopActionExtension && !deployment.status?.stoppedStates?.isStopped
+            startStopActionExtension &&
+            !deployment.status?.stoppedStates?.isStopped &&
+            !startStopDisabledReason
               ? () => {
                   setStatusModalOpen(false);
                   onStop();

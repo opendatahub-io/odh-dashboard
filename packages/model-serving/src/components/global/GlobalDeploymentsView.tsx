@@ -1,7 +1,7 @@
 import React from 'react';
 import { ApplicationsPage, ProjectObjectType, ProjectsContext } from '@odh-dashboard/ui-core';
 import TitleWithIcon from '@odh-dashboard/ui-core/design/TitleWithIcon';
-import { byName, type ProjectKind } from '@odh-dashboard/k8s-core';
+import { byName, K8sStatusError, type ProjectKind } from '@odh-dashboard/k8s-core';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Alert, List, ListItem } from '@patternfly/react-core';
 import { GlobalNoModelsView } from './GlobalNoModelsView';
@@ -35,7 +35,7 @@ const GlobalDeploymentsView: React.FC<GlobalDeploymentsViewProps> = ({
   const {
     deployments,
     loaded: deploymentsLoaded,
-    errors: deploymentsErrors,
+    errorsByPlatform,
   } = React.useContext(ModelDeploymentsContext);
   const hasDeployments = deployments && deployments.length > 0;
   const isLoading = !deploymentsLoaded || !projectsLoaded;
@@ -45,27 +45,63 @@ const GlobalDeploymentsView: React.FC<GlobalDeploymentsViewProps> = ({
   const { namespace: modelNamespace } = useParams<{ namespace: string }>();
   const currentProject = modelProjects?.find(byName(modelNamespace));
 
-  const hasDeploymentErrors = Boolean(deploymentsErrors && deploymentsErrors.length > 0);
+  // A platform whose watches all failed with permission errors is unavailable to this caller,
+  // not a page error — degrade it to a scoped notice instead of the page-level danger banner
+  // so the remaining platforms' deployments stay usable (e.g. LLMd-only users without KServe read rights).
+  const isForbiddenError = React.useCallback(
+    (error: Error): boolean =>
+      (error instanceof K8sStatusError && error.statusObject.code === 403) ||
+      error.message.toLowerCase().includes('forbidden'),
+    [],
+  );
+  const { pageErrors, forbiddenPlatforms } = React.useMemo(() => {
+    const errors: Error[] = [];
+    const forbidden: string[] = [];
+    for (const [platform, platformErrors] of Object.entries(errorsByPlatform ?? {})) {
+      if (platformErrors.length > 0 && platformErrors.every(isForbiddenError)) {
+        forbidden.push(platform);
+      } else {
+        errors.push(...platformErrors);
+      }
+    }
+    return {
+      pageErrors: errors.toSorted((a, b) => a.message.localeCompare(b.message)),
+      forbiddenPlatforms: forbidden,
+    };
+  }, [errorsByPlatform, isForbiddenError]);
+  const hasDeploymentErrors = pageErrors.length > 0;
+  const hasForbiddenPlatforms = forbiddenPlatforms.length > 0;
   const pageDescription = hidePageDescription
     ? undefined
     : 'View and manage the health and performance of deployed models. ';
 
-  const deploymentErrorsAlert =
-    hasDeploymentErrors && deploymentsErrors ? (
-      <Alert
-        variant="danger"
-        isInline
-        title="Error encountered while loading deployments"
-        isExpandable
-        data-testid="error-loading-deployments"
-      >
-        <List>
-          {deploymentsErrors.map((error) => (
-            <ListItem key={error.message}>{error.message}</ListItem>
-          ))}
-        </List>
-      </Alert>
-    ) : null;
+  const deploymentErrorsAlert = hasDeploymentErrors ? (
+    <Alert
+      variant="danger"
+      isInline
+      title="Error encountered while loading deployments"
+      isExpandable
+      data-testid="error-loading-deployments"
+    >
+      <List>
+        {pageErrors.map((error) => (
+          <ListItem key={error.message}>{error.message}</ListItem>
+        ))}
+      </List>
+    </Alert>
+  ) : null;
+
+  const forbiddenPlatformsAlert = hasForbiddenPlatforms ? (
+    <Alert
+      variant="warning"
+      isInline
+      title="Some model serving platforms are unavailable"
+      data-testid="forbidden-platforms-notice"
+    >
+      Deployments from the following platforms could not be loaded because you do not have access to
+      them: {forbiddenPlatforms.join(', ')}. Deployments from other platforms are shown below.
+    </Alert>
+  ) : null;
 
   const getDeploymentsPath = React.useCallback(
     (ns: string) => (useSubTabPaths ? deploymentsInternalPath(ns) : deploymentsLegacyPath(ns)),
@@ -76,6 +112,7 @@ const GlobalDeploymentsView: React.FC<GlobalDeploymentsViewProps> = ({
     <>
       {useSubTabPaths && <ModelServingProjectSelection getRedirectPath={getDeploymentsPath} />}
       {deploymentErrorsAlert}
+      {forbiddenPlatformsAlert}
       <ApplicationsPage
         loaded={!isLoading}
         loadingContent={

@@ -36,6 +36,7 @@ export type ModelLocationDataField = {
   projectName?: string;
   connections: Connection[];
   connectionsLoaded: boolean;
+  connectionsError?: Error;
   connectionTypes: ConnectionTypeConfigMapObj[];
   connectionTypesLoaded: boolean;
   selectedConnection: Connection | undefined;
@@ -50,7 +51,11 @@ export const useModelLocationData = (
 ): ModelLocationDataField => {
   // Gets all connection types, even disabled ones
   const [connectionTypes, connectionTypesLoaded] = useWatchConnectionTypes(true);
-  const [connections, connectionsLoaded] = useServingConnections(projectName, true, false);
+  const [connections, connectionsLoaded, connectionsError] = useServingConnections(
+    projectName,
+    true,
+    false,
+  );
   const { data: pvcs, loaded: pvcsLoaded } = usePvcs(projectName);
 
   const [draftModelLocationData, setDraftModelLocationData] = React.useState<
@@ -149,6 +154,7 @@ export const useModelLocationData = (
     projectName,
     connections,
     connectionsLoaded,
+    connectionsError,
     connectionTypes,
     connectionTypesLoaded,
     selectedConnection,

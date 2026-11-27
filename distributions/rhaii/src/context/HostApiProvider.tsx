@@ -33,6 +33,7 @@ import {
   type NamespaceMetadataChange,
 } from '@odh-dashboard/k8s-core/api/namespaces';
 import { DashboardNamespaceContext } from './DashboardNamespaceContext';
+import { BootstrapStateContext } from './AppBootstrapProvider';
 import { checkAccess } from './checkAccess';
 import { useServingConnections } from './useServingConnections';
 import { useWatchConnectionTypes } from './useWatchConnectionTypes';
@@ -118,8 +119,9 @@ const patchSecretWithProtocolAnnotation = (
     ],
   });
 
-const createCoreApi = (dashboardNamespace: string): HostApiCoreServices => ({
+const createCoreApi = (dashboardNamespace: string, userName?: string): HostApiCoreServices => ({
   dashboardNamespace,
+  userName,
   checkAccess,
   fetchDashboardConfig: () =>
     Promise.reject(new Error('DashboardConfig is not available in the RHAII host.')),
@@ -201,7 +203,11 @@ const servingDataServices: ModelServingDataServices = { getGatewayOptions };
 // Consumers still need a mounted provider.
 const HostApiProvider: FC<PropsWithChildren> = ({ children }) => {
   const dashboardNamespace = useContext(DashboardNamespaceContext);
-  const coreApi = useMemo(() => createCoreApi(dashboardNamespace), [dashboardNamespace]);
+  const userName = useContext(BootstrapStateContext)?.userName;
+  const coreApi = useMemo(
+    () => createCoreApi(dashboardNamespace, userName),
+    [dashboardNamespace, userName],
+  );
 
   return (
     <NoopAnalyticsTrackingProvider>

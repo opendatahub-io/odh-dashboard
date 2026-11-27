@@ -1,5 +1,6 @@
 import React from 'react';
 import { ProjectsContext } from '@odh-dashboard/ui-core';
+import { byName } from '@odh-dashboard/k8s-core';
 import { LazyCodeRefComponent, useExtensions } from '@odh-dashboard/plugin-core';
 import { isDetailTabExtension } from '@odh-dashboard/plugin-core/extension-points';
 import { ExtensibleDetailTabs } from '@odh-dashboard/plugin-core/helpers/ui';
@@ -42,20 +43,43 @@ const GlobalModelsPageContent: React.FC<GlobalModelsPageContentProps> = ({
 }) => {
   const availablePlatforms = useExtensions(isModelServingPlatformExtension);
   const globalPageExtensions = useExtensions(isModelServingPlatformGlobalModelsPage);
-  const { projects, loaded: projectsLoaded, preferredProject } = React.useContext(ProjectsContext);
+  const {
+    projects,
+    loaded: projectsLoaded,
+    preferredProject,
+    updatePreferredProject,
+  } = React.useContext(ProjectsContext);
   const { namespace } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
 
+  // The route's namespace is the source of truth for this page: sync the persisted project
+  // selection (and therefore the watches and the selector) to it so that URL navigations
+  // (reload, bookmark, shared link) do not keep targeting the previously selected namespace.
+  React.useEffect(() => {
+    if (!namespace) {
+      return;
+    }
+    const routeProject = projects.find(byName(namespace));
+    if (routeProject && preferredProject?.metadata.name !== namespace) {
+      updatePreferredProject(routeProject);
+    }
+  }, [namespace, projects, preferredProject, updatePreferredProject]);
+
   const projectsToShow = React.useMemo(() => {
+    if (namespace) {
+      // While projects are still loading, fall back to the preferred project to avoid
+      // flashing an empty page; once loaded, an unknown namespace shows no data.
+      if (projectsLoaded) {
+        return projects.filter((project) => project.metadata.name === namespace);
+      }
+      return preferredProject ? [preferredProject] : projects;
+    }
     if (preferredProject) {
       return [preferredProject];
     }
-    if (namespace) {
-      return projects.filter((project) => project.metadata.name === namespace);
-    }
     return projects;
-  }, [preferredProject, projects, namespace]);
+  }, [preferredProject, projects, namespace, projectsLoaded]);
 
   React.useEffect(() => {
     if (hasDeploymentSubTabs && isExternalDeploymentsPath(location.pathname)) {

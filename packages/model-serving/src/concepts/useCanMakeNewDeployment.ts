@@ -1,7 +1,9 @@
 import type { ProjectKind } from '@odh-dashboard/k8s-core';
+import { SupportedArea } from '@odh-dashboard/plugin-core/areas';
 import { useKueueConfiguration } from '@odh-dashboard/hardware-profiles/shared';
 import { useServingRuntimeTemplates } from './servingRuntimeTemplates/useServingRuntimeTemplates';
 import { useModelServingDeployMethods } from './useModelServingDeployMethods';
+import { useDeploymentModelAccess } from './deploymentAccess';
 
 /** Platforms whose deploy path still depends on serving-runtime templates. */
 const PLATFORMS_REQUIRING_SERVING_RUNTIME_TEMPLATES = new Set(['kserve']);
@@ -24,8 +26,41 @@ export const useCanMakeNewDeployment = (
   const isMissingTemplates =
     needsServingRuntimeTemplates && globalTemplates.length === 0 && globalTemplatesLoaded;
 
-  const disabled = isMissingTemplates || isKueueDisabled || isMissingDeployMethods;
-  const disabledReason = isMissingTemplates
+  // Gate the deploy action on the caller's create permission in the target project. The
+  // reviews are keyed on the namespace, so they re-run when the effective project changes.
+  const namespace = project?.metadata.name;
+  const platforms = deployMethods.map((ext) => ext.properties.platform);
+  const [canCreateKserve, kserveReviewLoaded] = useDeploymentModelAccess(
+    SupportedArea.K_SERVE,
+    'create',
+    namespace,
+    platforms.includes(SupportedArea.K_SERVE) && !!namespace,
+  );
+  const [canCreateLlmd, llmdReviewLoaded] = useDeploymentModelAccess(
+    SupportedArea.LLMD_SERVING,
+    'create',
+    namespace,
+    platforms.includes(SupportedArea.LLMD_SERVING) && !!namespace,
+  );
+  const activeReviews: [boolean, boolean][] = [];
+  if (platforms.includes(SupportedArea.K_SERVE) && namespace) {
+    activeReviews.push([canCreateKserve, kserveReviewLoaded]);
+  }
+  if (platforms.includes(SupportedArea.LLMD_SERVING) && namespace) {
+    activeReviews.push([canCreateLlmd, llmdReviewLoaded]);
+  }
+  // Pending and failed reviews deny: the button stays disabled while the create permission
+  // is being checked (or re-checked after a project or identity change) and when denied.
+  const isCreateBlocked = activeReviews.length > 0 && !activeReviews.some(([allowed]) => allowed);
+  const reviewsSettled = activeReviews.every(([, loaded]) => loaded);
+
+  const disabled =
+    isMissingTemplates || isKueueDisabled || isMissingDeployMethods || isCreateBlocked;
+  const disabledReason = isCreateBlocked
+    ? reviewsSettled
+      ? 'You do not have permission to deploy models in this project.'
+      : 'Checking your permission to deploy models in this project…'
+    : isMissingTemplates
     ? 'At least one serving runtime must be enabled to deploy a model. Contact your administrator.'
     : isKueueDisabled
     ? 'Kueue is not enabled. Contact your administrator.'

@@ -56,12 +56,13 @@ const HostApiProvider: React.FC<HostApiProviderProps> = ({ children }) => {
   const core = React.useMemo<HostApiCoreServices>(
     () => ({
       dashboardNamespace,
+      userName: username,
       checkAccess,
       fetchDashboardConfig,
       fetchClusterSettings,
       updateClusterSettings,
     }),
-    [dashboardNamespace],
+    [dashboardNamespace, username],
   );
 
   const infra = React.useMemo<HostApiInfraServices>(

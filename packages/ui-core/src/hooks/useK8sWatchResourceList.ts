@@ -3,10 +3,14 @@ import {
   type K8sModelCommon,
   type K8sResourceCommon,
   type WatchK8sResource,
-  type WebSocketOptions,
   useK8sWatchResource,
 } from '@openshift/dynamic-plugin-sdk-utils';
 import { isK8sStatus, K8sStatusError, type K8sWatchResult } from '@odh-dashboard/k8s-core';
+import {
+  getWatchLeaseKey,
+  WatchLeaseContext,
+  type K8sWatchOptions,
+} from '../watch/watchLeaseRegistry';
 
 /**
  * Watches a Kubernetes resource list while normalizing list and error semantics for consumers.
@@ -18,10 +22,10 @@ import { isK8sStatus, K8sStatusError, type K8sWatchResult } from '@odh-dashboard
  * @param options - Optional WebSocket and request options passed to the SDK watch.
  * @returns Watched list data, its loaded state, and any normalized load error.
  */
-const useK8sWatchResourceList = <T extends K8sResourceCommon[]>(
+const useK8sWatchResourceListRaw = <T extends K8sResourceCommon[]>(
   initResource: WatchK8sResource | null,
   initModel?: K8sModelCommon,
-  options?: Partial<WebSocketOptions & RequestInit & { wsPrefix?: string; pathPrefix?: string }>,
+  options?: K8sWatchOptions,
 ): K8sWatchResult<T> => {
   const initListResource = React.useMemo(
     () => (initResource != null ? { ...initResource, isList: true } : null),
@@ -51,4 +55,46 @@ const useK8sWatchResourceList = <T extends K8sResourceCommon[]>(
   return [React.useMemo(() => data ?? [], [data]), loaded, loadError];
 };
 
+/**
+ * Consumer-facing variant of {@link useK8sWatchResourceListRaw}. When a
+ * `SharedWatchProvider` is mounted, each watch also acquires a lease so the underlying
+ * WebSocket survives this consumer's unmount/remount (navigation transitions); the
+ * provider's entry components hold the actual reference. Without the provider the hook
+ * behaves exactly like the raw SDK watch.
+ */
+const useK8sWatchResourceList = <T extends K8sResourceCommon[]>(
+  initResource: WatchK8sResource | null,
+  initModel?: K8sModelCommon,
+  options?: K8sWatchOptions,
+): K8sWatchResult<T> => {
+  const result = useK8sWatchResourceListRaw<T>(initResource, initModel, options);
+
+  const registry = React.useContext(WatchLeaseContext);
+  // Content-based key: remounts of the same watch produce the same key regardless of
+  // object identity (inline resource/options objects churn identity per render).
+  const leaseKey = React.useMemo(
+    () =>
+      registry && initResource != null
+        ? getWatchLeaseKey(initResource, initModel, options)
+        : undefined,
+    [registry, initResource, initModel, options],
+  );
+
+  // Full deps on purpose: identity churn re-runs this effect, but the lease absorbs it —
+  // the release schedules the grace-period teardown and the matching acquire in the same
+  // tick cancels it, so the held watch and its entry are unaffected. No refs, no
+  // render-phase writes.
+  React.useEffect(() => {
+    if (!registry || !leaseKey || initResource == null) {
+      return undefined;
+    }
+    registry.acquire(leaseKey, { resource: initResource, model: initModel, options });
+    return () => registry.release(leaseKey);
+  }, [registry, leaseKey, initResource, initModel, options]);
+
+  return result;
+};
+
+export { useK8sWatchResourceListRaw };
+export type { K8sWatchOptions };
 export default useK8sWatchResourceList;

@@ -77,6 +77,16 @@ describe('translateModelServingError', () => {
         input: 'inferenceservices.serving.kserve.io is forbidden: User cannot update',
         expected: 'model deployment is forbidden: User cannot update',
       },
+      {
+        // Regression guard: "inferenceservices" must not match inside "llminferenceservices",
+        // which used to produce the mangled "llmmodel deployment ..." message.
+        input: 'llminferenceservices.serving.kserve.io "my-deploy" already exists',
+        expected: 'model deployment "my-deploy" already exists',
+      },
+      {
+        input: 'llminferenceservices.serving.kserve.io is forbidden: User cannot create',
+        expected: 'model deployment is forbidden: User cannot create',
+      },
     ])('replaces resource group in "$input"', ({ input, expected }) => {
       expect(translateModelServingError(new Error(input))).toBe(expected);
     });

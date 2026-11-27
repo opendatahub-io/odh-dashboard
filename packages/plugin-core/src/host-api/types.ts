@@ -50,6 +50,13 @@ export type HostApiCoreServices = {
   /** The namespace where the dashboard operator is installed. */
   dashboardNamespace: string;
 
+  /**
+   * Identity of the current caller, as the host knows it. Optional: hosts without an
+   * identity signal omit it. Consumers key permission state on it so grants are
+   * re-evaluated when the caller changes (e.g. re-login).
+   */
+  userName?: string;
+
   /** Perform a SelfSubjectAccessReview to check whether the current user has a specific permission. */
   checkAccess: (attrs: Required<AccessReviewResourceAttributes>) => Promise<boolean>;
 
