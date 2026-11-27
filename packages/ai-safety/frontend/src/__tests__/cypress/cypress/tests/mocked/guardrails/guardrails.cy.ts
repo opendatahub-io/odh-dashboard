@@ -672,7 +672,16 @@ describe('Guardrails', () => {
     initIntercepts({
       servers: [],
       configurations: [
-        mockGuardrailConfiguration({}),
+        mockGuardrailConfiguration({
+          attachedServers: [],
+          summary: {
+            modelCount: 0,
+            models: [],
+            railFlows: [{ category: 'input', flow: 'self check input' }],
+            promptCount: 0,
+            passthrough: false,
+          },
+        }),
         mockGuardrailConfiguration({
           name: 'guardrail-wired',
           attachedServers: [],

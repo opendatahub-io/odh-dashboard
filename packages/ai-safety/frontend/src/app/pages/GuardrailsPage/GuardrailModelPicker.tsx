@@ -57,7 +57,7 @@ const GuardrailModelPicker: React.FC<GuardrailModelPickerProps> = ({
   const [isOpen, setIsOpen] = React.useState(false);
   const [modelName, setModelName] = React.useState('');
   const [modelEndpoint, setModelEndpoint] = React.useState('');
-  const [servingModels, modelsLoaded] = useServingModels(namespace);
+  const [servingModels, modelsLoaded, modelsError] = useServingModels(namespace);
 
   const modelOptions = React.useMemo(() => {
     const options: React.ReactNode[] = [
@@ -65,7 +65,7 @@ const GuardrailModelPicker: React.FC<GuardrailModelPickerProps> = ({
         {noneLabel}
       </SelectOption>,
     ];
-    if (modelsLoaded) {
+    if (modelsLoaded || modelsError) {
       servingModels.forEach((model) => {
         const key = `${model.kind}/${model.resourceName}`;
         options.push(
@@ -87,7 +87,7 @@ const GuardrailModelPicker: React.FC<GuardrailModelPickerProps> = ({
       </SelectOption>,
     );
     return options;
-  }, [servingModels, modelsLoaded, noneLabel, testIdPrefix]);
+  }, [servingModels, modelsLoaded, modelsError, noneLabel, testIdPrefix]);
 
   const onModelSelect = React.useCallback(
     (_event: React.MouseEvent | undefined, value: string | number | undefined) => {
@@ -134,7 +134,7 @@ const GuardrailModelPicker: React.FC<GuardrailModelPickerProps> = ({
               isFullWidth
               data-testid={`${testIdPrefix}-select`}
             >
-              {modelsLoaded ? (
+              {modelsLoaded || modelsError ? (
                 selectedKey === NONE_KEY ? (
                   noneLabel
                 ) : selectedKey === CUSTOM_KEY ? (

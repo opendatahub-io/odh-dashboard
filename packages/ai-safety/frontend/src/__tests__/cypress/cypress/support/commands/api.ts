@@ -3,10 +3,14 @@ import type { GenericStaticResponse, RouteHandlerController } from 'cypress/type
 import type { Namespace, UserSettings } from 'mod-arch-core';
 import { mockModArchResponse } from 'mod-arch-core';
 import type {
-  GuardrailDeployment,
-  GuardrailDeploymentDetail,
+  GuardrailConfiguration,
+  GuardrailConfigurationDetail,
+  GuardrailServer,
+  GuardrailServerDetail,
   GuardrailTemplate,
   GuardrailTemplateDetail,
+  ServingModel,
+  GuardrailTestResult,
 } from '~/app/types';
 import type { RoleBindingKind } from '../../../shared/types';
 
@@ -49,7 +53,7 @@ declare global {
         ) => Cypress.Chainable<null>) &
         ((
           type: 'GET /api/:apiVersion/guardrails/templates',
-          options: { path: { apiVersion: string } },
+          options: { path: { apiVersion: string }; query?: { namespace: string } },
           response: ApiResponse<GuardrailTemplate[]>,
         ) => Cypress.Chainable<null>) &
         ((
@@ -58,24 +62,52 @@ declare global {
           response: ApiResponse<GuardrailTemplateDetail>,
         ) => Cypress.Chainable<null>) &
         ((
-          type: 'GET /api/:apiVersion/guardrails/deployments',
+          type: 'GET /api/:apiVersion/guardrails/servers',
           options: { path: { apiVersion: string }; query: { namespace: string } },
-          response: ApiResponse<GuardrailDeployment[]>,
+          response: ApiResponse<GuardrailServer[]>,
         ) => Cypress.Chainable<null>) &
         ((
-          type: 'POST /api/:apiVersion/guardrails/deployments',
+          type: 'GET /api/:apiVersion/guardrails/servers/:name',
+          options: { path: { apiVersion: string; name: string }; query: { namespace: string } },
+          response: ApiResponse<GuardrailServerDetail>,
+        ) => Cypress.Chainable<null>) &
+        ((
+          type: 'POST /api/:apiVersion/guardrails/servers/:name/configs',
+          options: { path: { apiVersion: string; name: string }; query: { namespace: string } },
+          response: ApiResponse<GuardrailServerDetail>,
+        ) => Cypress.Chainable<null>) &
+        ((
+          type: 'PUT /api/:apiVersion/guardrails/servers/:name/default',
+          options: { path: { apiVersion: string; name: string }; query: { namespace: string } },
+          response: ApiResponse<GuardrailServerDetail>,
+        ) => Cypress.Chainable<null>) &
+        ((
+          type: 'POST /api/:apiVersion/guardrails/servers/:name/configs/:configId/test',
+          options: {
+            path: { apiVersion: string; name: string; configId: string };
+            query?: { namespace: string };
+          },
+          response: ApiResponse<GuardrailTestResult>,
+        ) => Cypress.Chainable<null>) &
+        ((
+          type: 'GET /api/:apiVersion/guardrails/configurations',
+          options: { path: { apiVersion: string }; query: { namespace: string } },
+          response: ApiResponse<GuardrailConfiguration[]>,
+        ) => Cypress.Chainable<null>) &
+        ((
+          type: 'GET /api/:apiVersion/guardrails/configurations/:name',
+          options: { path: { apiVersion: string; name: string }; query: { namespace: string } },
+          response: ApiResponse<GuardrailConfigurationDetail>,
+        ) => Cypress.Chainable<null>) &
+        ((
+          type: 'POST /api/:apiVersion/guardrails/configurations',
           options: { path: { apiVersion: string } },
-          response: ApiResponse<GuardrailDeployment>,
+          response: ApiResponse<GuardrailConfiguration>,
         ) => Cypress.Chainable<null>) &
         ((
-          type: 'DELETE /api/:apiVersion/guardrails/deployments/:name',
-          options: { path: { apiVersion: string; name: string }; query: { namespace: string } },
-          response: ApiResponse<void>,
-        ) => Cypress.Chainable<null>) &
-        ((
-          type: 'GET /api/:apiVersion/guardrails/deployments/:name',
-          options: { path: { apiVersion: string; name: string }; query: { namespace: string } },
-          response: ApiResponse<GuardrailDeploymentDetail>,
+          type: 'GET /api/:apiVersion/models',
+          options: { path: { apiVersion: string }; query: { namespace: string } },
+          response: ApiResponse<ServingModel[]>,
         ) => Cypress.Chainable<null>);
     }
   }

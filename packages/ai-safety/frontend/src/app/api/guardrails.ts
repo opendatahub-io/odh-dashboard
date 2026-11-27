@@ -89,6 +89,41 @@ export const getGuardrailServer =
       throw new Error('Invalid response format');
     });
 
+/**
+ * callRest does not check response.ok, and handleRestFailures only throws
+ * on a parsed object with an error key — so a response left as raw text
+ * (parseJSON: false) resolves error envelopes as success. This helper
+ * re-parses the text body and throws when it carries an error envelope.
+ * An empty body (204 No Content) is a success.
+ */
+const throwOnTextErrorEnvelope = (body: unknown): unknown => {
+  if (typeof body !== 'string' || body === '') {
+    return body;
+  }
+  try {
+    const parsed: unknown = JSON.parse(body);
+    if (
+      parsed &&
+      typeof parsed === 'object' &&
+      'error' in parsed &&
+      typeof parsed.error === 'object' &&
+      parsed.error !== null &&
+      'message' in parsed.error
+    ) {
+      const { message } = parsed.error;
+      throw new Error(typeof message === 'string' ? message : 'Request failed');
+    }
+  } catch (e) {
+    if (e instanceof SyntaxError) {
+      // Not JSON — a plain-text response the BFF does not produce for
+      // these endpoints; treat it as opaque success text.
+      return body;
+    }
+    throw e;
+  }
+  return body;
+};
+
 export const setGuardrailServerDefaultConfig = (
   hostPath: string,
   namespace: string,
@@ -103,7 +138,9 @@ export const setGuardrailServerDefaultConfig = (
       { namespace },
       { parseJSON: false },
     ),
-  ).then(() => undefined);
+  )
+    .then(throwOnTextErrorEnvelope)
+    .then(() => undefined);
 
 export const removeGuardrailServerConfig = (
   hostPath: string,
@@ -121,11 +158,13 @@ export const removeGuardrailServerConfig = (
       // removed and the server with it.
       { parseJSON: false },
     ),
-  ).then((body) => ({
-    // The BFF replies 204 (no content) exactly when the server went with
-    // the last configuration; a 200 carries the updated server as JSON.
-    serverDeleted: body === '',
-  }));
+  )
+    .then(throwOnTextErrorEnvelope)
+    .then((body) => ({
+      // The BFF replies 204 (no content) exactly when the server went with
+      // the last configuration; a 200 carries the updated server as JSON.
+      serverDeleted: body === '',
+    }));
 
 export const getGuardrailConfigurations =
   (hostPath: string, namespace: string) =>
@@ -219,7 +258,9 @@ export const deleteGuardrailConfiguration = (
       { namespace },
       { parseJSON: false },
     ),
-  ).then(() => undefined);
+  )
+    .then(throwOnTextErrorEnvelope)
+    .then(() => undefined);
 
 export const createConfigurationFromTemplate = (
   hostPath: string,
@@ -312,4 +353,6 @@ export const deleteGuardrailServer = (
       // The BFF responds with 204 No Content (an empty body); skip JSON parsing.
       { parseJSON: false },
     ),
-  ).then(() => undefined);
+  )
+    .then(throwOnTextErrorEnvelope)
+    .then(() => undefined);

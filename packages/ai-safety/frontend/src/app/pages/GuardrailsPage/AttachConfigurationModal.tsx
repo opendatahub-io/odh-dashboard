@@ -23,6 +23,7 @@ import {
 import { useNotification } from '~/app/hooks/useNotification';
 import { attachConfigurationToServer } from '~/app/api/guardrails';
 import { GuardrailConfiguration, GuardrailModelWiring, GuardrailServer } from '~/app/types';
+import { configurationIsChecksOnly } from '~/app/utilities/guardrailsUtils';
 import GuardrailModelPicker, { isValidModelEndpoint } from './GuardrailModelPicker';
 
 const DNS1123_PATTERN = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
@@ -126,17 +127,23 @@ const AttachConfigurationModal: React.FC<AttachConfigurationModalProps> = ({
       )
     : [];
   // Direct servers forward messages to a model. A configuration without
-  // its own model is fine as long as the server resolves one: the
-  // server-wide model chosen here (new servers) or MAIN_MODEL_BASE_URL
-  // already set on the CR (existing servers).
+  // its own model is fine as long as either its rails never call the main
+  // LLM (checks-only: classifiers, detection, masking — the same analysis
+  // the BFF applies) or the server resolves one: the server-wide model
+  // chosen here (new servers) or MAIN_MODEL_BASE_URL already set on the
+  // CR (existing servers).
   const serverModelValid = isNewServer
     ? model !== null && model.name.trim() !== '' && isValidModelEndpoint(model.endpoint.trim())
     : !!targetServer?.modelEnvWired;
   const modellessNames =
     effectiveMode === 'direct' && !serverModelValid
-      ? selectedConfigNames.filter(
-          (name) => (configurations.find((c) => c.name === name)?.summary.modelCount ?? 0) === 0,
-        )
+      ? selectedConfigNames.filter((name) => {
+          const configuration = configurations.find((c) => c.name === name);
+          return (
+            (configuration?.summary.modelCount ?? 0) === 0 &&
+            !configurationIsChecksOnly(configuration?.summary)
+          );
+        })
       : [];
 
   const isSubmitDisabled =

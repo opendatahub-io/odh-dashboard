@@ -203,7 +203,7 @@ const ServersTab: React.FC<ServersTabProps> = ({
           ))}
           {servers.length === 0 && (
             <Tr>
-              <Td colSpan={5}>
+              <Td colSpan={7}>
                 <EmptyState variant={EmptyStateVariant.sm} data-testid="guardrails-servers-empty">
                   <Title headingLevel="h3" size="lg">
                     No guardrails servers
