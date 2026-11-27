@@ -280,23 +280,6 @@ func (r *GuardrailsRepository) guardrailTLSConfig(client k8s.KubernetesClientInt
 	return nil
 }
 
-// resolveMainModel finds the main model name from the deployment's referenced
-// configuration ConfigMaps. It returns an empty string when none is wired.
-func (r *GuardrailsRepository) resolveMainModel(client k8s.KubernetesClientInterface, ctx context.Context, namespace string, item *unstructured.Unstructured) string {
-	for _, configMapName := range referencedConfigMapNames(item) {
-		configMap, err := client.GetConfigMap(ctx, namespace, configMapName)
-		if err != nil {
-			continue
-		}
-		if configYAML, ok := configMap.Data[constants.GuardrailsConfigYAMLKey]; ok {
-			if name := mainModelNameFromConfig(configYAML); name != "" {
-				return name
-			}
-		}
-	}
-	return ""
-}
-
 // guardrailModelsResponse is the subset of the OpenAI-compatible /v1/models
 // response the model name resolution needs.
 type guardrailModelsResponse struct {

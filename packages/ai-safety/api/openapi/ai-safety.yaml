@@ -567,6 +567,57 @@ paths:
         hosted under its config id; a new server's first configuration is
         its default. The integration mode is recorded on a newly created
         server.
+  /api/v1/guardrails/servers/{name}/default:
+    summary: Path used to change a guardrails server's default configuration.
+    put:
+      tags:
+        - Guardrails
+      parameters:
+        - name: name
+          description: Name of the NemoGuardrails custom resource.
+          schema:
+            type: string
+          in: path
+          required: true
+        - $ref: '#/components/parameters/namespace'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - configId
+              properties:
+                configId:
+                  description: The configuration id to make the server default.
+                  type: string
+      responses:
+        '200':
+          description: 'Ok'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/GuardrailServerDetail'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+      operationId: setGuardrailServerDefaultConfig
+      summary: Set the Default Configuration on a Guardrails Server
+      description: >-
+        Makes the named configuration the server's default — the one applied
+        to requests that do not pass guardrails.config_id — clearing the flag
+        from the other hosted configurations.
   /api/v1/guardrails/servers/{name}/configs/{configId}:
     summary: Path used to remove a guardrail configuration from a server.
     delete:
@@ -1196,12 +1247,19 @@ components:
         dashboardManaged:
           description: Whether the dashboard created the server.
           type: boolean
+        aiGatewayMode:
+          description: >-
+            The official spec.aiGatewayMode field: when true the operator
+            runs the workloads in the AI Gateway infra namespace and manages
+            copies of the referenced ConfigMaps there.
+          type: boolean
         integrationMode:
           description: >-
             How the server is consumed: gateway (an AI Gateway calls it for
-            checks only) or direct (clients call it directly and
-            configurations forward to a model). Empty for servers not created
-            by the dashboard.
+            checks only; derived from spec.aiGatewayMode) or direct (clients
+            call it directly and configurations forward to a model; from the
+            dashboard annotation). Empty for servers not created by the
+            dashboard.
           type: string
           enum:
             - gateway
@@ -1302,6 +1360,8 @@ components:
           description: >-
             Only used when the attach creates the server: gateway (default,
             checks only) or direct (configurations forward to a model).
+            Gateway sets the official spec.aiGatewayMode field on the
+            created NemoGuardrails CR.
           type: string
           enum:
             - gateway

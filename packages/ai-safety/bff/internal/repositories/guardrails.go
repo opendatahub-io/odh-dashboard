@@ -616,7 +616,19 @@ func (r *GuardrailsRepository) UpdateConfiguration(
 	}
 	data[constants.GuardrailsConfigYAMLKey] = request.ConfigYAML
 	configMap.Data = data
-	configMap.Annotations = templateAnnotations(request.Description)
+	// Merge the description into the existing annotations — replacing
+	// them wholesale would wipe the template-source origin (and any
+	// operator annotations) recorded when the configuration was created.
+	annotations := configMap.Annotations
+	if annotations == nil {
+		annotations = map[string]string{}
+	}
+	if trimmed := strings.TrimSpace(request.Description); trimmed != "" {
+		annotations[descriptionAnnotation] = trimmed
+	} else {
+		delete(annotations, descriptionAnnotation)
+	}
+	configMap.Annotations = annotations
 
 	updated, err := client.UpdateConfigMap(ctx, namespace, configMap)
 	if err != nil {
@@ -684,9 +696,16 @@ func (r *GuardrailsRepository) CreateConfigurationFromTemplate(
 
 	// The provided config.yaml (when the user edited the template's in the
 	// configure flow) replaces the template's; the other files ride along.
+	// The replacement is validated exactly like a hand-authored one.
 	if request.ConfigYAML != "" {
 		if _, ok := configMapCopy.Data[constants.GuardrailsConfigYAMLKey]; !ok {
 			return nil, fmt.Errorf("template %s has no %s to replace", request.TemplateName, constants.GuardrailsConfigYAMLKey)
+		}
+		if err := validateTemplateConfigYAML(request.ConfigYAML); err != nil {
+			return nil, err
+		}
+		if err := validateTemplateRails(request.ConfigYAML); err != nil {
+			return nil, err
 		}
 		configMapCopy.Data[constants.GuardrailsConfigYAMLKey] = request.ConfigYAML
 	}
@@ -798,6 +817,12 @@ func (r *GuardrailsRepository) AttachConfigurationToServer(
 			"replicas":    int64(1),
 			"exposeRoute": true,
 			"nemoConfigs": []interface{}{nemoConfigEntry},
+		}
+		if integrationMode == constants.IntegrationModeGateway {
+			// The official CR field: the operator runs the workloads in the
+			// AI Gateway infra namespace and manages copies of the
+			// referenced ConfigMaps there.
+			spec["aiGatewayMode"] = true
 		}
 		if wiring != nil {
 			// Server-wide model: configurations without their own main
@@ -930,15 +955,19 @@ func (r *GuardrailsRepository) RemoveConfigFromServer(
 		return true, nil
 	}
 
-	remaining := make([]interface{}, 0, len(entries)-1)
-	for _, e := range entries {
-		if e.Name != configID {
-			remaining = append(remaining, map[string]interface{}{
-				"name":       e.Name,
-				"configMaps": toStringSlice(e.ConfigMaps),
-				"default":    e.Default,
-			})
+	// Filter the raw entries: rebuilding them from the parsed model would
+	// drop any fields hand-authored CRs carry beyond
+	// name/configMaps/default.
+	rawEntries, found, err := unstructured.NestedSlice(item.Object, "spec", "nemoConfigs")
+	if err != nil || !found {
+		return false, fmt.Errorf("error reading configurations of server %s", serverName)
+	}
+	remaining := make([]interface{}, 0, len(rawEntries)-1)
+	for _, e := range rawEntries {
+		if entry, ok := e.(map[string]interface{}); ok && entry["name"] == configID {
+			continue
 		}
+		remaining = append(remaining, e)
 	}
 	if err := unstructured.SetNestedSlice(item.Object, remaining, "spec", "nemoConfigs"); err != nil {
 		return false, fmt.Errorf("error removing configuration from server %s: %w", serverName, err)
@@ -947,6 +976,63 @@ func (r *GuardrailsRepository) RemoveConfigFromServer(
 		return false, err
 	}
 	return false, nil
+}
+
+// SetDefaultConfig makes the named nemoConfigs entry the server's default
+// (the configuration applied to requests that do not pass
+// guardrails.config_id), clearing the flag from the other entries.
+func (r *GuardrailsRepository) SetDefaultConfig(
+	client k8s.KubernetesClientInterface,
+	ctx context.Context,
+	namespace, serverName, configID string,
+) (*models.GuardrailServerDetail, error) {
+	item, err := client.GetNemoGuardrails(ctx, namespace, serverName)
+	if err != nil {
+		if apierrors.IsNotFound(err) {
+			return nil, err
+		}
+		return nil, fmt.Errorf("error fetching guardrails server %s: %w", serverName, err)
+	}
+
+	entries := nestedNemoConfigs(item)
+	if _, found := findNemoConfig(entries, configID); !found {
+		return nil, &ConfigNotFoundError{Server: serverName, ConfigID: configID}
+	}
+
+	// Mutate the raw entries in place: rebuilding them from the parsed
+	// model would drop any fields hand-authored CRs carry beyond
+	// name/configMaps/default.
+	rawEntries, found, err := unstructured.NestedSlice(item.Object, "spec", "nemoConfigs")
+	if err != nil || !found {
+		return nil, fmt.Errorf("error reading configurations of server %s", serverName)
+	}
+	for _, e := range rawEntries {
+		entry, ok := e.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		entry["default"] = entry["name"] == configID
+	}
+	if err := unstructured.SetNestedSlice(item.Object, rawEntries, "spec", "nemoConfigs"); err != nil {
+		return nil, fmt.Errorf("error setting default configuration on server %s: %w", serverName, err)
+	}
+	updatedCR, err := client.UpdateNemoGuardrails(ctx, namespace, item)
+	if err != nil {
+		return nil, err
+	}
+
+	referenced := map[string]bool{}
+	for _, configMapName := range referencedConfigMapNames(updatedCR) {
+		referenced[configMapName] = true
+	}
+	configSources := r.resolveConfigSources(client, ctx, namespace, referenced)
+
+	detail := &models.GuardrailServerDetail{
+		GuardrailServer: newServerModel(updatedCR, configSources),
+		ExposeRoute:     nestedBool(updatedCR, "spec", "exposeRoute"),
+		EnvVarNames:     nestedEnvVarNames(updatedCR),
+	}
+	return detail, nil
 }
 
 // toStringSlice converts a string slice for unstructured nesting.
@@ -1067,17 +1153,6 @@ func (r *GuardrailsRepository) resolveConfigSources(client k8s.KubernetesClientI
 		sources[name] = source
 	}
 	return sources
-}
-
-// isDeploymentConfig reports whether a ConfigMap is the per-deployment copy
-// the dashboard creates when deploying a template, rather than a catalog
-// template. New copies carry the deployment-config label; copies made before
-// the label existed are recognized by their recorded template source.
-func isDeploymentConfig(configMap *corev1.ConfigMap) bool {
-	if configMap.Labels[constants.DeploymentConfigLabel] == "true" {
-		return true
-	}
-	return strings.TrimSpace(configMap.Annotations[constants.TemplateSourceAnnotation]) != ""
 }
 
 // parseTemplateSource splits a template-source annotation value
@@ -1210,10 +1285,18 @@ func newServerModel(item *unstructured.Unstructured, configSources map[string]mo
 		Endpoint:         endpoint,
 		CreatedAt:        item.GetCreationTimestamp().UTC().Format(time.RFC3339),
 		DashboardManaged: item.GetLabels()[constants.DashboardManagedLabel] == "true",
-		IntegrationMode:  item.GetAnnotations()[constants.IntegrationModeAnnotation],
 		ModelEnvWired:    hasMainModelBaseURL(item),
+		AiGatewayMode:    nestedBool(item, "spec", "aiGatewayMode"),
 		Conditions:       nestedConditions(item),
 		Configs:          []models.GuardrailServerConfig{},
+	}
+	// The official aiGatewayMode field is authoritative for gateway use;
+	// the dashboard annotation distinguishes direct servers from ones we
+	// did not create.
+	if server.AiGatewayMode {
+		server.IntegrationMode = constants.IntegrationModeGateway
+	} else if integrationMode := item.GetAnnotations()[constants.IntegrationModeAnnotation]; integrationMode != "" {
+		server.IntegrationMode = integrationMode
 	}
 
 	if replicas, ok, _ := unstructured.NestedInt64(item.Object, "spec", "replicas"); ok {
@@ -1265,7 +1348,9 @@ func newServerModel(item *unstructured.Unstructured, configSources map[string]mo
 		}
 		// Rails that never call the main LLM (classifiers, detection,
 		// masking) make the configuration testable without model wiring.
-		config.ChecksOnly = !requiresModel
+		// A configuration whose ConfigMap is missing is not checks-only —
+		// its rails cannot be known.
+		config.ChecksOnly = config.Found && !requiresModel
 		server.Configs = append(server.Configs, config)
 	}
 

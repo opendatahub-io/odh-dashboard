@@ -22,13 +22,6 @@ const (
 	// removes ConfigMaps carrying it.
 	DashboardManagedLabel = "opendatahub.io/dashboard"
 
-	// DeploymentConfigLabel marks the per-deployment ConfigMap copies the
-	// dashboard creates when deploying a template. They carry the guardrails
-	// config label (the running guardrail needs it) but are runtime
-	// configuration, not catalog templates, and are excluded from template
-	// listings.
-	DeploymentConfigLabel = "opendatahub.io/deployment-config"
-
 	// TemplateSourceAnnotation records the template a dashboard-created
 	// ConfigMap was copied from, as "<namespace>/<name>".
 	TemplateSourceAnnotation = "opendatahub.io/template-source"

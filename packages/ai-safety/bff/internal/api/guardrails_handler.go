@@ -516,6 +516,76 @@ func (app *App) GetGuardrailServerHandler(w http.ResponseWriter, r *http.Request
 	}
 }
 
+// SetDefaultGuardrailConfigHandler changes a guardrails server's default
+// configuration (the one applied to requests that do not pass
+// guardrails.config_id). Access is gated by a SelfSubjectAccessReview for
+// NemoGuardrails updates.
+func (app *App) SetDefaultGuardrailConfigHandler(w http.ResponseWriter, r *http.Request, ps httprouter.Params) {
+	ctx := r.Context()
+	serverName := ps.ByName("name")
+	namespace, ok := ctx.Value(constants.NamespaceHeaderParameterKey).(string)
+	if !ok || namespace == "" {
+		app.badRequestResponse(w, r, fmt.Errorf("missing namespace in request context"))
+		return
+	}
+
+	identity, ok := ctx.Value(constants.RequestIdentityKey).(*kubernetes.RequestIdentity)
+	if !ok || identity == nil {
+		app.badRequestResponse(w, r, fmt.Errorf("missing RequestIdentity in context"))
+		return
+	}
+
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		app.badRequestResponse(w, r, fmt.Errorf("failed to read request body: %w", err))
+		return
+	}
+	var request models.GuardrailSetDefaultRequest
+	if err := json.Unmarshal(body, &request); err != nil {
+		app.badRequestResponse(w, r, fmt.Errorf("invalid request body: %w", err))
+		return
+	}
+	if request.ConfigID == "" {
+		app.badRequestResponse(w, r, fmt.Errorf("configId is required"))
+		return
+	}
+
+	client, err := app.kubernetesClientFactory.GetClient(ctx)
+	if err != nil {
+		app.serverErrorResponse(w, r, fmt.Errorf("failed to get Kubernetes client: %w", err))
+		return
+	}
+
+	allowed, err := client.CanUpdateNemoGuardrails(ctx, identity, namespace)
+	if err != nil {
+		app.serverErrorResponse(w, r, err)
+		return
+	}
+	if !allowed {
+		app.forbiddenResponse(w, r, fmt.Sprintf("user is not allowed to update guardrails servers in namespace %s", namespace))
+		return
+	}
+
+	server, err := app.repositories.Guardrails.SetDefaultConfig(client, ctx, namespace, serverName, request.ConfigID)
+	if err != nil {
+		var configNotFound *repositories.ConfigNotFoundError
+		switch {
+		case apierrors.IsNotFound(err):
+			app.notFoundResponse(w, r)
+		case errors.As(err, &configNotFound):
+			app.notFoundResponse(w, r)
+		default:
+			app.serverErrorResponse(w, r, err)
+		}
+		return
+	}
+
+	envelope := GuardrailServerEnvelope{Data: *server}
+	if err := app.WriteJSON(w, http.StatusOK, envelope, nil); err != nil {
+		app.serverErrorResponse(w, r, err)
+	}
+}
+
 // AttachGuardrailServerConfigHandler attaches an existing guardrail
 // configuration to a guardrails server, creating the server when it does not
 // exist. This is step two of the two-step flow. Access is gated by
@@ -604,8 +674,8 @@ func (app *App) AttachGuardrailServerConfigHandler(w http.ResponseWriter, r *htt
 
 // RemoveGuardrailServerConfigHandler removes a configuration from a
 // guardrails server; removing the last configuration deletes the server.
-// Access is gated by SelfSubjectAccessReviews for updating NemoGuardrails
-// and deleting ConfigMaps.
+// Access is gated by SelfSubjectAccessReviews for updating and deleting
+// NemoGuardrails (the CR is deleted when the last configuration goes).
 func (app *App) RemoveGuardrailServerConfigHandler(w http.ResponseWriter, r *http.Request, ps httprouter.Params) {
 	ctx := r.Context()
 	serverName := ps.ByName("name")
@@ -635,6 +705,18 @@ func (app *App) RemoveGuardrailServerConfigHandler(w http.ResponseWriter, r *htt
 	}
 	if !allowed {
 		app.forbiddenResponse(w, r, fmt.Sprintf("user is not allowed to update guardrails servers in namespace %s", namespace))
+		return
+	}
+	// Removing the last configuration deletes the NemoGuardrails CR, so
+	// delete permission is required up front rather than surfacing a raw
+	// Kubernetes Forbidden as a 500.
+	canDelete, err := client.CanDeleteNemoGuardrails(ctx, identity, namespace)
+	if err != nil {
+		app.serverErrorResponse(w, r, err)
+		return
+	}
+	if !canDelete {
+		app.forbiddenResponse(w, r, fmt.Sprintf("user is not allowed to delete guardrails servers in namespace %s", namespace))
 		return
 	}
 
@@ -669,9 +751,10 @@ func (app *App) RemoveGuardrailServerConfigHandler(w http.ResponseWriter, r *htt
 	}
 }
 
-// DeleteGuardrailServerHandler deletes a guardrails server and the
-// dashboard-created ConfigMap copies for its configurations. Access is gated
-// by a SelfSubjectAccessReview for deleting NemoGuardrails in the namespace.
+// DeleteGuardrailServerHandler deletes a guardrails server CR only — its
+// configuration ConfigMaps remain as detached configurations. Access is
+// gated by a SelfSubjectAccessReview for deleting NemoGuardrails in the
+// namespace.
 func (app *App) DeleteGuardrailServerHandler(w http.ResponseWriter, r *http.Request, ps httprouter.Params) {
 	ctx := r.Context()
 	name := ps.ByName("name")
@@ -741,6 +824,13 @@ func (app *App) DeleteGuardrailConfigurationHandler(w http.ResponseWriter, r *ht
 		return
 	}
 
+	// The platform template namespace holds the operator-managed catalog;
+	// deleting from it is rejected like create and update.
+	if namespace == app.config.GuardrailsTemplateNamespace {
+		app.badRequestResponse(w, r, fmt.Errorf("templates cannot be deleted in the platform template namespace %s", app.config.GuardrailsTemplateNamespace))
+		return
+	}
+
 	allowed, err := client.CanDeleteConfigMaps(ctx, identity, namespace)
 	if err != nil {
 		app.serverErrorResponse(w, r, err)
@@ -752,12 +842,11 @@ func (app *App) DeleteGuardrailConfigurationHandler(w http.ResponseWriter, r *ht
 	}
 
 	if err := app.repositories.Guardrails.DeleteConfiguration(client, ctx, namespace, name); err != nil {
-		var notManaged *repositories.NotDashboardManagedError
 		var inUse *repositories.ConfigurationInUseError
 		switch {
 		case apierrors.IsNotFound(err):
 			app.notFoundResponse(w, r)
-		case errors.As(err, &notManaged), errors.As(err, &inUse):
+		case errors.As(err, &inUse):
 			app.conflictResponse(w, r, err)
 		default:
 			app.serverErrorResponse(w, r, err)

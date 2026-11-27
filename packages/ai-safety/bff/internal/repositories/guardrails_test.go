@@ -636,6 +636,64 @@ func TestAttachConfigurationToNewServer(t *testing.T) {
 	assert.True(t, nestedBoolForTest(&cr, "spec", "exposeRoute"))
 }
 
+func TestSetDefaultConfig(t *testing.T) {
+	// A server hosting two configurations; main-config is the default.
+	configA := testConfigMap("test-ns", "config-a",
+		map[string]string{"nemo-guardrails-config": "true"},
+		map[string]string{"config.yaml": passthroughConfigYAML})
+	configB := testConfigMap("test-ns", "config-b",
+		map[string]string{"nemo-guardrails-config": "true"},
+		map[string]string{"config.yaml": passthroughConfigYAML})
+	cr := deploymentCR()
+	entries, found, err := unstructured.NestedSlice(cr.Object, "spec", "nemoConfigs")
+	require.NoError(t, err)
+	require.True(t, found)
+	entries = append(entries, map[string]interface{}{
+		"name":       "config-b",
+		"configMaps": []interface{}{"config-b"},
+		"default":    false,
+	})
+	require.NoError(t, unstructured.SetNestedSlice(cr.Object, entries, "spec", "nemoConfigs"))
+
+	client := &fakeGuardrailsClient{
+		configMaps:     []corev1.ConfigMap{configA, configB},
+		nemoGuardrails: []unstructured.Unstructured{cr},
+	}
+
+	repo := NewGuardrailsRepository(nil)
+	detail, err := repo.SetDefaultConfig(client, context.Background(), "test-ns", "my-guardrails", "config-b")
+	require.NoError(t, err)
+
+	// The response reflects the new default.
+	var defaultConfig *models.GuardrailServerConfig
+	for i := range detail.Configs {
+		if detail.Configs[i].Default {
+			defaultConfig = &detail.Configs[i]
+			break
+		}
+	}
+	require.NotNil(t, defaultConfig)
+	assert.Equal(t, "config-b", defaultConfig.ConfigID)
+
+	// The CR was updated: config-b is the only default.
+	updatedEntries, _, err := unstructured.NestedSlice(client.nemoGuardrails[0].Object, "spec", "nemoConfigs")
+	require.NoError(t, err)
+	defaults := 0
+	for _, e := range updatedEntries {
+		entry := e.(map[string]interface{})
+		if isDefault, _, _ := unstructured.NestedBool(entry, "default"); isDefault {
+			defaults++
+			assert.Equal(t, "config-b", entry["name"])
+		}
+	}
+	assert.Equal(t, 1, defaults)
+
+	// An unknown configuration id is rejected.
+	_, err = repo.SetDefaultConfig(client, context.Background(), "test-ns", "my-guardrails", "missing")
+	var notFound *ConfigNotFoundError
+	require.ErrorAs(t, err, &notFound)
+}
+
 func TestAttachConfigurationToNewServerWithModel(t *testing.T) {
 	// An existing model-less configuration in the namespace, no server yet.
 	configCM := testConfigMap("test-ns", "my-config",
@@ -663,6 +721,11 @@ func TestAttachConfigurationToNewServerWithModel(t *testing.T) {
 
 	require.Len(t, client.createdNemoGuardrails, 1)
 	cr := client.createdNemoGuardrails[0]
+
+	// Direct integration does not enable the AI Gateway field.
+	isGatewayMode, found, err := unstructured.NestedBool(cr.Object, "spec", "aiGatewayMode")
+	require.NoError(t, err)
+	assert.False(t, found && isGatewayMode)
 
 	// The server-wide model is recorded as CR env: model-less
 	// configurations resolve through MAIN_MODEL_BASE_URL.
@@ -719,6 +782,42 @@ func TestCreateConfigurationFromTemplateWithConfigOverride(t *testing.T) {
 		t,
 		"redhat-ods-applications/tpl",
 		created.Annotations["opendatahub.io/template-source"],
+	)
+}
+
+func TestAttachConfigurationToNewGatewayServer(t *testing.T) {
+	// A configuration in the namespace, no server yet.
+	configCM := testConfigMap("test-ns", "my-config",
+		map[string]string{"nemo-guardrails-config": "true", "opendatahub.io/dashboard": "true"},
+		map[string]string{"config.yaml": passthroughConfigYAML})
+
+	client := &fakeGuardrailsClient{configMaps: []corev1.ConfigMap{configCM}}
+
+	repo := NewGuardrailsRepository(nil)
+	server, err := repo.AttachConfigurationToServer(
+		client, context.Background(), "test-ns", "my-gateway-server",
+		models.GuardrailConfigAttachRequest{
+			ConfigID:          "my-config",
+			ConfigurationName: "my-config",
+			IntegrationMode:   constants.IntegrationModeGateway,
+		})
+	require.NoError(t, err)
+	assert.Equal(t, "my-gateway-server", server.Name)
+
+	require.Len(t, client.createdNemoGuardrails, 1)
+	cr := client.createdNemoGuardrails[0]
+
+	// Gateway integration sets the official spec.aiGatewayMode field: the
+	// operator runs the workloads in the AI Gateway infra namespace and
+	// manages copies of the referenced ConfigMaps there.
+	isGatewayMode, found, err := unstructured.NestedBool(cr.Object, "spec", "aiGatewayMode")
+	require.NoError(t, err)
+	require.True(t, found)
+	assert.True(t, isGatewayMode)
+	assert.Equal(
+		t,
+		constants.IntegrationModeGateway,
+		cr.GetAnnotations()[constants.IntegrationModeAnnotation],
 	)
 }
 

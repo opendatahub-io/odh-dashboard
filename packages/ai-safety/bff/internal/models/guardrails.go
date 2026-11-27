@@ -125,10 +125,15 @@ type GuardrailServer struct {
 	CreatedAt string `json:"createdAt"`
 	// DashboardManaged reports whether the dashboard created the server CR.
 	DashboardManaged bool `json:"dashboardManaged"`
+	// AiGatewayMode reports the official spec.aiGatewayMode field: when
+	// true the operator runs the workloads in the AI Gateway infra
+	// namespace and manages copies of the referenced ConfigMaps there.
+	AiGatewayMode bool `json:"aiGatewayMode"`
 	// IntegrationMode reports how the server is consumed: "gateway" (an AI
-	// Gateway calls it for checks only) or "direct" (clients call it
-	// directly and configurations forward to a model). Empty when the CR
-	// was not created by the dashboard.
+	// Gateway calls it for checks only; derived from spec.aiGatewayMode)
+	// or "direct" (clients call it directly and configurations forward to
+	// a model; from the dashboard annotation). Empty when the CR was not
+	// created by the dashboard.
 	IntegrationMode string `json:"integrationMode,omitempty"`
 	// ModelEnvWired reports whether MAIN_MODEL_BASE_URL is set on the CR:
 	// configurations without their own main model resolve through it.
@@ -205,6 +210,12 @@ type GuardrailConfigAttachRequest struct {
 	Model *GuardrailModelWiring `json:"model,omitempty"`
 }
 
+// GuardrailSetDefaultRequest is the request body for changing a guardrails
+// server's default configuration.
+type GuardrailSetDefaultRequest struct {
+	ConfigID string `json:"configId"`
+}
+
 // GuardrailConfigurationUpsertRequest is the request body for creating a
 // guardrail configuration. Provide either ConfigYAML (hand-authored) or
 // TemplateName (clone from a catalog template); the optional Model wires
@@ -217,15 +228,6 @@ type GuardrailConfigurationUpsertRequest struct {
 	TemplateName      string                `json:"templateName,omitempty"`
 	TemplateNamespace string                `json:"templateNamespace,omitempty"`
 	Model             *GuardrailModelWiring `json:"model,omitempty"`
-}
-
-// GuardrailTemplateUpsertRequest is the request body for creating or updating
-// a user-created guardrail template (a single config.yaml) in a namespace.
-type GuardrailTemplateUpsertRequest struct {
-	Name        string `json:"name"`
-	Namespace   string `json:"namespace"`
-	Description string `json:"description,omitempty"`
-	ConfigYAML  string `json:"configYAML"`
 }
 
 // ServingModel is a model served in a namespace that a guardrail deployment
