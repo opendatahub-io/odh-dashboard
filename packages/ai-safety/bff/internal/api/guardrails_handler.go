@@ -26,11 +26,12 @@ type GuardrailServersEnvelope Envelope[[]models.GuardrailServer, None]
 type GuardrailServerEnvelope Envelope[models.GuardrailServerDetail, None]
 type ServingModelsEnvelope Envelope[[]models.ServingModel, None]
 type GuardrailTestResultEnvelope Envelope[models.GuardrailTestResult, None]
-type UpsertedGuardrailTemplateEnvelope Envelope[models.GuardrailTemplate, None]
+type UpsertedGuardrailConfigurationEnvelope Envelope[models.GuardrailConfiguration, None]
 
-// CreateGuardrailTemplateHandler creates a user guardrail template (a single
-// config.yaml) as a ConfigMap in the user's namespace. Access is gated by a
-// SelfSubjectAccessReview for ConfigMap creation in the namespace.
+// CreateGuardrailConfigurationHandler creates a guardrail configuration
+// from hand-authored YAML or by cloning a catalog template. Access is
+// gated by a SelfSubjectAccessReview for ConfigMap creation in the
+// namespace.
 func (app *App) CreateGuardrailConfigurationHandler(w http.ResponseWriter, r *http.Request, _ httprouter.Params) {
 	ctx := r.Context()
 
@@ -132,7 +133,7 @@ func (app *App) CreateGuardrailConfigurationHandler(w http.ResponseWriter, r *ht
 		return
 	}
 
-	envelope := UpsertedGuardrailTemplateEnvelope{Data: *template}
+	envelope := UpsertedGuardrailConfigurationEnvelope{Data: *template}
 	if err := app.WriteJSON(w, http.StatusCreated, envelope, nil); err != nil {
 		app.serverErrorResponse(w, r, err)
 	}
@@ -207,7 +208,7 @@ func (app *App) UpdateGuardrailConfigurationHandler(w http.ResponseWriter, r *ht
 		return
 	}
 
-	envelope := UpsertedGuardrailTemplateEnvelope{Data: *template}
+	envelope := UpsertedGuardrailConfigurationEnvelope{Data: *template}
 	if err := app.WriteJSON(w, http.StatusOK, envelope, nil); err != nil {
 		app.serverErrorResponse(w, r, err)
 	}
@@ -264,10 +265,6 @@ func (app *App) GetServingModelsHandler(w http.ResponseWriter, r *http.Request, 
 	}
 }
 
-// GetGuardrailTemplatesHandler lists the guardrail configuration templates:
-// the platform catalog (read with the BFF's own credentials) plus, when a
-// namespace query parameter is given and the user may list ConfigMaps there,
-// the user-created templates in that namespace.
 // GetGuardrailTemplatesHandler lists the platform catalog: guardrail
 // templates shipped in the shared namespace. Read-only; the BFF's
 // credentials are used.
@@ -409,11 +406,15 @@ func (app *App) GetGuardrailTemplateHandler(w http.ResponseWriter, r *http.Reque
 
 	template, err := app.repositories.Guardrails.GetTemplate(client, ctx, namespace, name)
 	if err != nil {
-		if apierrors.IsNotFound(err) {
+		switch {
+		case apierrors.IsNotFound(err):
 			app.notFoundResponse(w, r)
-			return
+		case apierrors.IsForbidden(err):
+			// A user-namespace template the caller may not read.
+			app.forbiddenResponse(w, r, err.Error())
+		default:
+			app.serverErrorResponse(w, r, err)
 		}
-		app.serverErrorResponse(w, r, err)
 		return
 	}
 
@@ -731,7 +732,11 @@ func (app *App) RemoveGuardrailServerConfigHandler(w http.ResponseWriter, r *htt
 		return
 	}
 	if !canDelete {
-		app.forbiddenResponse(w, r, fmt.Sprintf("user is not allowed to delete guardrails servers in namespace %s", namespace))
+		// Deleting permission is required because removing the last
+		// configuration deletes the server; on multi-config servers the
+		// removal itself only needs update permission, but the verbs are
+		// checked together to keep the gate ahead of the mutation.
+		app.forbiddenResponse(w, r, fmt.Sprintf("user is not allowed to update and delete guardrails servers in namespace %s (removing the last configuration deletes the server)", namespace))
 		return
 	}
 

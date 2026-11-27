@@ -28,7 +28,6 @@ func TestCreateConfiguration(t *testing.T) {
 
 	assert.Equal(t, "my-template", template.Name)
 	assert.Equal(t, "test-ns", template.Namespace)
-	assert.Equal(t, "user", template.Source)
 	assert.Equal(t, "My custom guardrail", template.Description)
 	assert.Equal(t, []string{"config.yaml"}, template.Keys)
 
@@ -100,7 +99,6 @@ func TestUpdateConfiguration(t *testing.T) {
 		ConfigYAML:  "passthrough: false\n",
 	})
 	require.NoError(t, err)
-	assert.Equal(t, "user", template.Source)
 	assert.Equal(t, "Updated description", template.Description)
 
 	// The other ConfigMap keys survive the update.

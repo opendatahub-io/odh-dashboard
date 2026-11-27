@@ -636,6 +636,50 @@ func TestAttachConfigurationToNewServer(t *testing.T) {
 	assert.True(t, nestedBoolForTest(&cr, "spec", "exposeRoute"))
 }
 
+func TestRemoveConfigFromGatewayManagedServer(t *testing.T) {
+	cr := deploymentCR()
+	require.NoError(t, unstructured.SetNestedField(cr.Object, true, "spec", "aiGatewayMode"))
+	client := &fakeGuardrailsClient{nemoGuardrails: []unstructured.Unstructured{cr}}
+
+	repo := NewGuardrailsRepository(nil)
+	_, err := repo.RemoveConfigFromServer(client, context.Background(), "test-ns", "my-guardrails", "main-config")
+	var gatewayManaged *GatewayManagedError
+	require.ErrorAs(t, err, &gatewayManaged)
+}
+
+func TestSetDefaultConfigOnGatewayManagedServer(t *testing.T) {
+	cr := deploymentCR()
+	require.NoError(t, unstructured.SetNestedField(cr.Object, true, "spec", "aiGatewayMode"))
+	client := &fakeGuardrailsClient{nemoGuardrails: []unstructured.Unstructured{cr}}
+
+	repo := NewGuardrailsRepository(nil)
+	_, err := repo.SetDefaultConfig(client, context.Background(), "test-ns", "my-guardrails", "main-config")
+	var gatewayManaged *GatewayManagedError
+	require.ErrorAs(t, err, &gatewayManaged)
+}
+
+func TestAttachConfigurationToGatewayManagedServer(t *testing.T) {
+	configCM := testConfigMap("test-ns", "my-config",
+		map[string]string{"nemo-guardrails-config": "true"},
+		map[string]string{"config.yaml": passthroughConfigYAML})
+	cr := deploymentCR()
+	require.NoError(t, unstructured.SetNestedField(cr.Object, true, "spec", "aiGatewayMode"))
+	client := &fakeGuardrailsClient{
+		configMaps:     []corev1.ConfigMap{configCM},
+		nemoGuardrails: []unstructured.Unstructured{cr},
+	}
+
+	repo := NewGuardrailsRepository(nil)
+	_, err := repo.AttachConfigurationToServer(
+		client, context.Background(), "test-ns", "my-guardrails",
+		models.GuardrailConfigAttachRequest{ConfigID: "my-config", ConfigurationName: "my-config"})
+	var gatewayManaged *GatewayManagedError
+	require.ErrorAs(t, err, &gatewayManaged)
+	// Nothing was mutated.
+	require.Empty(t, client.createdNemoGuardrails)
+	require.Len(t, client.nemoGuardrails, 1)
+}
+
 func TestSetDefaultConfig(t *testing.T) {
 	// A server hosting two configurations; main-config is the default.
 	configA := testConfigMap("test-ns", "config-a",

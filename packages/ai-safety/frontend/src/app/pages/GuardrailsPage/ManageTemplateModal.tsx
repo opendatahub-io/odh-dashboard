@@ -23,10 +23,8 @@ import { useNotification } from '~/app/hooks/useNotification';
 import { createGuardrailConfiguration, updateGuardrailConfiguration } from '~/app/api/guardrails';
 import { useGuardrailConfiguration } from '~/app/hooks/useGuardrails';
 import GuardrailsCodeEditor from '~/app/components/GuardrailsCodeEditor';
-import { getTemplateDisplayName } from '~/app/utilities/guardrailsUtils';
+import { DNS1123_PATTERN, getTemplateDisplayName } from '~/app/utilities/guardrailsUtils';
 import { GuardrailConfiguration, GuardrailTemplateDetail, NamespaceKind } from '~/app/types';
-
-const TEMPLATE_NAME_PATTERN = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 
 // Starter skeleton shown for new templates: a working prompt-injection
 // guardrail using a server-provided classifier rail. The model is chosen
@@ -130,7 +128,7 @@ const ManageTemplateModal: React.FC<ManageTemplateModalProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [target]);
 
-  const nameValid = isEdit || TEMPLATE_NAME_PATTERN.test(name);
+  const nameValid = isEdit || DNS1123_PATTERN.test(name);
   const configValid = hasConfigContent(configYAML);
   const isSubmitDisabled =
     !target || !nameValid || !configValid || isSubmitting || (isEdit && !detailLoaded);

@@ -958,7 +958,6 @@ func TestCreateGuardrailConfigurationHandler(t *testing.T) {
 	data, ok := body["data"].(map[string]interface{})
 	require.True(t, ok)
 	assert.Equal(t, "my-new-template", data["name"])
-	assert.Equal(t, "user", data["source"])
 	assert.Equal(t, "My custom guardrail", data["description"])
 
 	// The ConfigMap was created with the catalog and ownership labels.

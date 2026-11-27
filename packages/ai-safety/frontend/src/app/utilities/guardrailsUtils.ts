@@ -1,5 +1,26 @@
 import { GuardrailServer } from '~/app/types';
 
+/** Matches DNS-1123 lowercase names up to 63 characters (mirrors the BFF). */
+export const DNS1123_PATTERN = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
+
+/**
+ * Whether a model endpoint is acceptable. Mirrors the BFF's Go net/url
+ * validation rather than the WHATWG URL parser: the URL must be an
+ * absolute http(s) URL with an authority (Go rejects scheme-opaque forms
+ * like "https:example.com" that JavaScript accepts).
+ */
+export const isValidModelEndpoint = (value: string): boolean => {
+  if (!/^https?:\/\//.test(value)) {
+    return false;
+  }
+  try {
+    const url = new URL(value);
+    return url.hostname !== '';
+  } catch {
+    return false;
+  }
+};
+
 /**
  * Whether a rail flow calls the main LLM (mirrors the BFF's
  * railFlowRequiresModel): self-check flows prompt the model, while

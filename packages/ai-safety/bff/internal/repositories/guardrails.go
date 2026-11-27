@@ -90,7 +90,10 @@ func (r *GuardrailsRepository) GetConfigurations(
 	}
 
 	// Map each ConfigMap name to the servers whose nemoConfigs reference it.
-	serverRefs := r.configMapServerReferences(client, ctx, namespace)
+	serverRefs, err := r.configMapServerReferences(client, ctx, namespace)
+	if err != nil {
+		return nil, err
+	}
 
 	configurations := make([]models.GuardrailConfiguration, 0, len(configMaps))
 	for i := range configMaps {
@@ -120,7 +123,10 @@ func (r *GuardrailsRepository) GetConfiguration(
 		return nil, fmt.Errorf("error fetching guardrail configuration %s: %w", name, err)
 	}
 
-	serverRefs := r.configMapServerReferences(client, ctx, namespace)
+	serverRefs, err := r.configMapServerReferences(client, ctx, namespace)
+	if err != nil {
+		return nil, err
+	}
 	config := newConfigurationModel(configMap)
 	config.AttachedServers = serverRefs[configMap.Name]
 
@@ -139,15 +145,19 @@ func (r *GuardrailsRepository) GetConfiguration(
 
 // configMapServerReferences builds a map from ConfigMap name to the names
 // of guardrails servers whose nemoConfigs entries reference it.
+// configMapServerReferences maps each ConfigMap name to the servers whose
+// nemoConfigs reference it. The list error is propagated so callers fail
+// closed — an unreadable server list must never look like "no references"
+// (the delete guard depends on it).
 func (r *GuardrailsRepository) configMapServerReferences(
 	client k8s.KubernetesClientInterface,
 	ctx context.Context,
 	namespace string,
-) map[string][]string {
+) (map[string][]string, error) {
 	refs := map[string][]string{}
 	servers, err := client.ListNemoGuardrails(ctx, namespace)
 	if err != nil {
-		return refs
+		return nil, fmt.Errorf("error listing guardrails servers in namespace %s: %w", namespace, err)
 	}
 	for i := range servers {
 		serverName := servers[i].GetName()
@@ -157,7 +167,7 @@ func (r *GuardrailsRepository) configMapServerReferences(
 			}
 		}
 	}
-	return refs
+	return refs, nil
 }
 
 // newConfigurationModel builds a configuration model from a ConfigMap.
@@ -261,8 +271,13 @@ func (r *GuardrailsRepository) DeleteConfiguration(
 	}
 
 	// A configuration referenced by a server's nemoConfigs cannot be
-	// deleted; detach it first so the server does not break.
-	serverRefs := r.configMapServerReferences(client, ctx, namespace)
+	// deleted; detach it first so the server does not break. The reference
+	// lookup fails closed — an unreadable server list is an error, not an
+	// empty one.
+	serverRefs, err := r.configMapServerReferences(client, ctx, namespace)
+	if err != nil {
+		return err
+	}
 	if servers, attached := serverRefs[name]; attached {
 		return &ConfigurationInUseError{Name: name, Servers: servers}
 	}
@@ -377,31 +392,32 @@ func (r *GuardrailsRepository) GetServer(client k8s.KubernetesClientInterface, c
 // dns1123NamePattern matches DNS-1123 lowercase names up to 63 characters.
 var dns1123NamePattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 
+// validateDNS1123 checks that a name is a valid DNS-1123 lowercase name
+// (lowercase alphanumeric with hyphens, start and end with alphanumeric,
+// at most 63 characters). The what label names the value in the error.
+func validateDNS1123(value, what string) error {
+	if !dns1123NamePattern.MatchString(value) {
+		return fmt.Errorf("invalid %s %q: must be lowercase alphanumeric with hyphens, start and end with alphanumeric, and be at most 63 characters", what, value)
+	}
+	return nil
+}
+
 // ValidateServerName checks that the server name is a valid DNS-1123
 // lowercase name suitable for the CR.
 func ValidateServerName(name string) error {
-	if !dns1123NamePattern.MatchString(name) {
-		return fmt.Errorf("invalid server name %q: must be lowercase alphanumeric with hyphens, start and end with alphanumeric, and be at most 63 characters", name)
-	}
-	return nil
+	return validateDNS1123(name, "server name")
 }
 
 // ValidateConfigID checks that the configuration id is a valid DNS-1123
 // lowercase name: it is the nemoConfigs entry name and mount directory.
 func ValidateConfigID(name string) error {
-	if !dns1123NamePattern.MatchString(name) {
-		return fmt.Errorf("invalid configuration id %q: must be lowercase alphanumeric with hyphens, start and end with alphanumeric, and be at most 63 characters", name)
-	}
-	return nil
+	return validateDNS1123(name, "configuration id")
 }
 
 // ValidateTemplateName checks that the template name is a valid DNS-1123
 // lowercase name suitable for the ConfigMap.
 func ValidateTemplateName(name string) error {
-	if !dns1123NamePattern.MatchString(name) {
-		return fmt.Errorf("invalid template name %q: must be lowercase alphanumeric with hyphens, start and end with alphanumeric, and be at most 63 characters", name)
-	}
-	return nil
+	return validateDNS1123(name, "template name")
 }
 
 // maxTemplateConfigSize bounds the config.yaml accepted for user templates
@@ -542,7 +558,7 @@ func (r *GuardrailsRepository) CreateConfiguration(
 	client k8s.KubernetesClientInterface,
 	ctx context.Context,
 	request models.GuardrailConfigurationUpsertRequest,
-) (*models.GuardrailTemplate, error) {
+) (*models.GuardrailConfiguration, error) {
 	if err := ValidateTemplateName(request.Name); err != nil {
 		return nil, err
 	}
@@ -571,9 +587,8 @@ func (r *GuardrailsRepository) CreateConfiguration(
 		return nil, err
 	}
 
-	template := newTemplateModel(created)
-	template.Source = "user"
-	return &template, nil
+	configuration := newConfigurationModel(created)
+	return &configuration, nil
 }
 
 // UpdateConfiguration updates a dashboard-created configuration's
@@ -585,7 +600,7 @@ func (r *GuardrailsRepository) UpdateConfiguration(
 	ctx context.Context,
 	namespace, name string,
 	request models.GuardrailConfigurationUpsertRequest,
-) (*models.GuardrailTemplate, error) {
+) (*models.GuardrailConfiguration, error) {
 	if err := ValidateTemplateName(name); err != nil {
 		return nil, err
 	}
@@ -633,9 +648,8 @@ func (r *GuardrailsRepository) UpdateConfiguration(
 		return nil, err
 	}
 
-	template := newTemplateModel(updated)
-	template.Source = "user"
-	return &template, nil
+	configuration := newConfigurationModel(updated)
+	return &configuration, nil
 }
 
 // CreateConfigurationFromTemplate clones a catalog template into the user's

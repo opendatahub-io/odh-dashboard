@@ -12,19 +12,11 @@ import {
   TextInput,
 } from '@patternfly/react-core';
 import { useServingModels } from '~/app/hooks/useGuardrails';
+import { isValidModelEndpoint } from '~/app/utilities/guardrailsUtils';
 import { GuardrailModelWiring } from '~/app/types';
 
 const NONE_KEY = '__none__';
 const CUSTOM_KEY = '__custom__';
-
-export const isValidModelEndpoint = (value: string): boolean => {
-  try {
-    const url = new URL(value);
-    return (url.protocol === 'http:' || url.protocol === 'https:') && url.hostname !== '';
-  } catch {
-    return false;
-  }
-};
 
 type GuardrailModelPickerProps = {
   namespace: string;

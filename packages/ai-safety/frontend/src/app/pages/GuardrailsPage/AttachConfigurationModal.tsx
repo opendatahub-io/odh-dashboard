@@ -23,10 +23,13 @@ import {
 import { useNotification } from '~/app/hooks/useNotification';
 import { attachConfigurationToServer } from '~/app/api/guardrails';
 import { GuardrailConfiguration, GuardrailModelWiring, GuardrailServer } from '~/app/types';
-import { configurationIsChecksOnly } from '~/app/utilities/guardrailsUtils';
-import GuardrailModelPicker, { isValidModelEndpoint } from './GuardrailModelPicker';
+import {
+  configurationIsChecksOnly,
+  DNS1123_PATTERN,
+  isValidModelEndpoint,
+} from '~/app/utilities/guardrailsUtils';
+import GuardrailModelPicker from './GuardrailModelPicker';
 
-const DNS1123_PATTERN = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 const NEW_SERVER_KEY = '__new__';
 
 // Where the attach flow was invoked from. The modal adapts to the entry
@@ -134,7 +137,12 @@ const AttachConfigurationModal: React.FC<AttachConfigurationModalProps> = ({
   // CR (existing servers).
   const serverModelValid = isNewServer
     ? model !== null && model.name.trim() !== '' && isValidModelEndpoint(model.endpoint.trim())
-    : !!targetServer?.modelEnvWired;
+    : createdServerName
+      ? // A server created by a partial attach was created by this modal
+        // with the model state above — gateway servers need none, and a
+        // direct server was only created with a valid model wired.
+        integrationMode !== 'direct' || !!(model && model.name.trim() !== '')
+      : !!targetServer?.modelEnvWired;
   const modellessNames =
     effectiveMode === 'direct' && !serverModelValid
       ? selectedConfigNames.filter((name) => {

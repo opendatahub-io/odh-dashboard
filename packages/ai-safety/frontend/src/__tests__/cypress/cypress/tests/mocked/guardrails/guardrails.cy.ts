@@ -455,6 +455,104 @@ describe('Guardrails', () => {
     guardrailsPage.findServerEvaluationsEmpty().should('exist');
   });
 
+  it('should lock configuration mutations on AI Gateway deployments', () => {
+    initIntercepts({});
+    // A gateway-managed server (spec.aiGatewayMode): the detail page shows
+    // the managed alert and offers no configuration mutations.
+    cy.interceptApi(
+      'GET /api/:apiVersion/guardrails/servers/:name',
+      {
+        path: {
+          apiVersion: CLIENT_API_VERSION,
+          name: 'my-guardrails',
+        },
+        query: {
+          namespace: TEST_NAMESPACE,
+        },
+      },
+      mockGuardrailServerDetail({}),
+    );
+    guardrailsPage.visit();
+
+    guardrailsPage.findServersTabButton().click();
+    guardrailsPage.findServerRow('my-guardrails').click();
+    guardrailsPage.findServerDetailConfigurationTab().click();
+
+    cy.findByTestId('guardrails-server-gateway-managed').should('contain', 'AI Gateway managed');
+    cy.findByTestId('guardrails-server-detail-add-config-button').should('not.exist');
+    guardrailsPage.openServerConfigActions('main-config');
+    cy.findByTestId('guardrails-config-remove-main-config').should('not.exist');
+    cy.findByTestId('guardrails-config-set-default-main-config').should('not.exist');
+    cy.findByTestId('guardrails-config-test-main-config').should('exist');
+  });
+
+  it('should surface remove failures instead of false success', () => {
+    const twoConfigs = [
+      mockGuardrailServerConfig({ default: true }),
+      mockGuardrailServerConfig({
+        configId: 'second-config',
+        configMaps: ['config-b'],
+        default: false,
+      }),
+    ];
+    initIntercepts({
+      servers: [
+        mockGuardrailServer({
+          aiGatewayMode: false,
+          integrationMode: 'direct',
+          configs: twoConfigs,
+        }),
+      ],
+    });
+    cy.interceptApi(
+      'GET /api/:apiVersion/guardrails/servers/:name',
+      {
+        path: {
+          apiVersion: CLIENT_API_VERSION,
+          name: 'my-guardrails',
+        },
+        query: {
+          namespace: TEST_NAMESPACE,
+        },
+      },
+      mockGuardrailServerDetail({
+        aiGatewayMode: false,
+        integrationMode: 'direct',
+        configs: twoConfigs,
+      }),
+    ).as('serverDetail');
+    guardrailsPage.visit();
+
+    guardrailsPage.findServersTabButton().click();
+    guardrailsPage.findServerRow('my-guardrails').click();
+    guardrailsPage.findServerDetailConfigurationTab().click();
+
+    // The detach fails with an error envelope carried as raw text
+    // (parseJSON: false). The helper must throw, so the success path —
+    // which refreshes the server — must not run: the detail stays at
+    // exactly one fetch (the page load).
+    cy.intercept(
+      {
+        method: 'DELETE',
+        pathname: '/ai-safety/api/v1/guardrails/servers/my-guardrails/configs/second-config',
+        query: { namespace: TEST_NAMESPACE },
+      },
+      {
+        statusCode: 403,
+        body: { error: { code: 'RBAC', message: 'not allowed to update guardrails servers' } },
+      },
+    ).as('removeConfig');
+
+    guardrailsPage.openServerConfigActions('second-config');
+    cy.findByTestId('guardrails-config-remove-second-config').click();
+
+    cy.wait('@removeConfig').then(() =>
+      cy.get('@serverDetail.all').then((calls) => {
+        // One call (the page load) — the error path does not refresh.
+        expect(calls).to.have.length(1);
+      }),
+    );
+  });
   it('should change the default configuration', () => {
     const twoConfigs = [
       mockGuardrailServerConfig({ default: true }),
