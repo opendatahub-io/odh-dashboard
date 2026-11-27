@@ -52,7 +52,7 @@ type GuardrailDetailPageProps = {
 };
 
 // Standard copy explaining how a guardrail configuration is used.
-const USING_THIS_CONFIGURATION = `Guardrail configurations run on NeMo Guardrails deployments. A deployment hosts one or more configurations and applies their rails to model traffic: prompts and responses are screened as they pass through. Requests select a configuration by passing its id (guardrails.config_id); when a request does not name one, the deployment's default configuration is applied. Checks run on the deployment itself, so traffic is screened before it reaches the model — checks-only guardrails need no model.`;
+const USING_THIS_CONFIGURATION = `Guardrail configurations run on NeMo Guardrails servers. A server hosts one or more configurations and applies their rails to model traffic: prompts and responses are screened as they pass through. Requests select a configuration by passing its id (guardrails.config_id); when a request does not name one, the server's default configuration is applied. Checks run on the server itself, so traffic is screened before it reaches the model — checks-only guardrails need no model.`;
 
 const GuardrailDetailPage: React.FC<GuardrailDetailPageProps> = ({ source }) => {
   const { name } = useParams();
@@ -61,7 +61,9 @@ const GuardrailDetailPage: React.FC<GuardrailDetailPageProps> = ({ source }) => 
 
   const isCatalog = source === 'catalog';
   const urlNamespace = searchParams.get('namespace') ?? '';
-  const { preferredNamespace } = useNamespaceSelector({ storeLastNamespace: true });
+  const { namespaces, preferredNamespace, updatePreferredNamespace } = useNamespaceSelector({
+    storeLastNamespace: true,
+  });
   const namespace = urlNamespace || preferredNamespace?.name || '';
 
   const [templateDetail, templateLoaded, templateError] = useGuardrailTemplate(
@@ -73,8 +75,12 @@ const GuardrailDetailPage: React.FC<GuardrailDetailPageProps> = ({ source }) => 
     isCatalog ? null : (name ?? null),
   );
 
-  const [servers, , , refreshServers] = useGuardrailServers(namespace);
-  const [configurations, , , refreshConfigurations] = useGuardrailConfigurations(namespace);
+  // Only the configuration detail page uses these (attach modal); on
+  // catalog pages the namespace is the template's, so skip the fetches.
+  const [servers, , , refreshServers] = useGuardrailServers(isCatalog ? '' : namespace);
+  const [configurations, , , refreshConfigurations] = useGuardrailConfigurations(
+    isCatalog ? '' : namespace,
+  );
 
   const [manageTarget, setManageTarget] = React.useState<ManageTemplateTarget | null>(null);
   const [attachTarget, setAttachTarget] = React.useState<AttachConfigurationTarget | null>(null);
@@ -179,7 +185,7 @@ const GuardrailDetailPage: React.FC<GuardrailDetailPageProps> = ({ source }) => 
                 }
               }}
             >
-              <span data-testid="guardrail-detail-attach-action">Attach to deployment</span>
+              <span data-testid="guardrail-detail-attach-action">Attach to server</span>
             </DropdownItem>
             <DropdownItem
               key="delete"
@@ -314,9 +320,16 @@ const GuardrailDetailPage: React.FC<GuardrailDetailPageProps> = ({ source }) => 
         // Creating from a template targets the user's namespace — the URL
         // namespace on catalog pages is the template's, not the user's.
         defaultNamespace={isCatalog ? (preferredNamespace?.name ?? '') : namespace}
+        namespaces={namespaces}
         onClose={() => setManageTarget(null)}
-        onSaved={() => {
+        onSaved={(configuration) => {
           setManageTarget(null);
+          // Creating in another project switches to it so the new
+          // configuration is visible on the list we navigate to.
+          if (configuration.namespace && configuration.namespace !== namespace) {
+            const match = namespaces.find((ns) => ns.name === configuration.namespace);
+            updatePreferredNamespace(match ?? { name: configuration.namespace });
+          }
           refreshConfigurations();
           // Both flows land on the configurations list: a created
           // configuration or an edited one.

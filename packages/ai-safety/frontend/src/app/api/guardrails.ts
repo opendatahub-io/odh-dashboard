@@ -18,7 +18,6 @@ import {
   GuardrailServerDetail,
   GuardrailTemplate,
   GuardrailTemplateDetail,
-  GuardrailTemplateUpsertRequest,
   GuardrailTestRequest,
   GuardrailTestResult,
   ServingModel,
@@ -90,12 +89,28 @@ export const getGuardrailServer =
       throw new Error('Invalid response format');
     });
 
-export const removeGuardrailServerConfig = (
+export const setGuardrailServerDefaultConfig = (
   hostPath: string,
   namespace: string,
   serverName: string,
   configId: string,
 ): Promise<void> =>
+  handleRestFailures(
+    restUPDATE(
+      hostPath,
+      `${URL_PREFIX}/api/${BFF_API_VERSION}/guardrails/servers/${serverName}/default`,
+      { configId },
+      { namespace },
+      { parseJSON: false },
+    ),
+  ).then(() => undefined);
+
+export const removeGuardrailServerConfig = (
+  hostPath: string,
+  namespace: string,
+  serverName: string,
+  configId: string,
+): Promise<{ serverDeleted: boolean }> =>
   handleRestFailures(
     restDELETE(
       hostPath,
@@ -103,10 +118,14 @@ export const removeGuardrailServerConfig = (
       {},
       { namespace },
       // 200 carries the updated server, 204 means the last configuration was
-      // removed and the server with it; either way the caller refreshes.
+      // removed and the server with it.
       { parseJSON: false },
     ),
-  ).then(() => undefined);
+  ).then((body) => ({
+    // The BFF replies 204 (no content) exactly when the server went with
+    // the last configuration; a 200 carries the updated server as JSON.
+    serverDeleted: body === '',
+  }));
 
 export const getGuardrailConfigurations =
   (hostPath: string, namespace: string) =>
@@ -294,62 +313,3 @@ export const deleteGuardrailServer = (
       { parseJSON: false },
     ),
   ).then(() => undefined);
-
-export const createGuardrailTemplate = (
-  hostPath: string,
-  request: GuardrailTemplateUpsertRequest,
-): Promise<GuardrailTemplate> =>
-  handleRestFailures(
-    restCREATE(hostPath, `${URL_PREFIX}/api/${BFF_API_VERSION}/guardrails/templates`, {
-      name: request.name,
-      namespace: request.namespace,
-      ...(request.description ? { description: request.description } : {}),
-      configYAML: request.configYAML,
-    }),
-  ).then((response) => {
-    if (isModArchResponse<GuardrailTemplate>(response)) {
-      return response.data;
-    }
-    throw new Error('Invalid response format');
-  });
-
-export const deleteGuardrailTemplate = (
-  hostPath: string,
-  namespace: string,
-  name: string,
-): Promise<void> =>
-  handleRestFailures(
-    restDELETE(
-      hostPath,
-      `${URL_PREFIX}/api/${BFF_API_VERSION}/guardrails/templates/${name}`,
-      {},
-      { namespace },
-      // The BFF responds with 204 No Content (an empty body); skip JSON parsing.
-      { parseJSON: false },
-    ),
-  ).then(() => undefined);
-
-export const updateGuardrailTemplate = (
-  hostPath: string,
-  namespace: string,
-  name: string,
-  request: Omit<GuardrailTemplateUpsertRequest, 'name' | 'namespace'>,
-): Promise<GuardrailTemplate> =>
-  handleRestFailures(
-    restUPDATE(
-      hostPath,
-      `${URL_PREFIX}/api/${BFF_API_VERSION}/guardrails/templates/${name}`,
-      {
-        name,
-        namespace,
-        ...(request.description ? { description: request.description } : {}),
-        configYAML: request.configYAML,
-      },
-      { namespace },
-    ),
-  ).then((response) => {
-    if (isModArchResponse<GuardrailTemplate>(response)) {
-      return response.data;
-    }
-    throw new Error('Invalid response format');
-  });

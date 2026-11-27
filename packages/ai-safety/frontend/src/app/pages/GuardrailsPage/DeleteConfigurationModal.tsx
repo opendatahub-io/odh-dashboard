@@ -73,11 +73,11 @@ const DeleteTemplateModal: React.FC<DeleteTemplateModalProps> = ({
           >
             This configuration is attached to {configuration.attachedServers.join(', ')}.
             Deployments reference it directly — remove it from{' '}
-            {configuration.attachedServers.length === 1 ? 'that deployment' : 'those deployments'}{' '}
-            before deleting it.
+            {configuration.attachedServers.length === 1 ? 'that server' : 'those servers'} before
+            deleting it.
           </Alert>
         ) : (
-          <p>It is not attached to any deployment.</p>
+          <p>It is not attached to any server.</p>
         )}
         {error && (
           <Alert

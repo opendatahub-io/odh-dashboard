@@ -73,6 +73,10 @@ const AttachConfigurationModal: React.FC<AttachConfigurationModalProps> = ({
   const [model, setModel] = React.useState<GuardrailModelWiring | null>(null);
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [error, setError] = React.useState<Error | null>(null);
+  // Set when a new server has been created by a partial attach: further
+  // submits attach to the existing server instead of trying to create it
+  // again.
+  const [createdServerName, setCreatedServerName] = React.useState<string | null>(null);
 
   // Fixed target server when invoked from a server row; the user chooses
   // the target when invoked from a configuration drawer.
@@ -91,6 +95,7 @@ const AttachConfigurationModal: React.FC<AttachConfigurationModalProps> = ({
       setDefaultConfigName(preselected[0] ?? '');
       setIntegrationMode('gateway');
       setModel(null);
+      setCreatedServerName(null);
       setError(null);
     }
     // Reset whenever the modal opens; servers/configurations are refreshed
@@ -98,15 +103,19 @@ const AttachConfigurationModal: React.FC<AttachConfigurationModalProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [target]);
 
-  const isNewServer = isChooseMode ? serverKey === NEW_SERVER_KEY : !fixedServerName;
-  const serverName = fixedServerName || (isNewServer ? newServerName.trim() : serverKey);
+  const baseIsNewServer = isChooseMode ? serverKey === NEW_SERVER_KEY : !fixedServerName;
+  const isNewServer = baseIsNewServer && !createdServerName;
+  const serverName =
+    fixedServerName || createdServerName || (baseIsNewServer ? newServerName.trim() : serverKey);
   const targetServer = servers.find((s) => s.name === serverName);
 
   // The effective integration mode: chosen when creating a server, read
-  // from the target server when attaching to an existing one.
-  const effectiveMode = isNewServer
-    ? integrationMode
-    : (targetServer?.integrationMode ?? 'gateway');
+  // from the target server when attaching to an existing one. A server
+  // created by a partial attach keeps the mode it was created with.
+  const effectiveMode =
+    isNewServer || createdServerName
+      ? integrationMode
+      : (targetServer?.integrationMode ?? 'gateway');
 
   const serverNameValid = DNS1123_PATTERN.test(newServerName.trim());
   // A configuration is hosted under its own name as the config ID, so a
@@ -135,7 +144,7 @@ const AttachConfigurationModal: React.FC<AttachConfigurationModalProps> = ({
     collidingNames.length > 0 ||
     modellessNames.length > 0 ||
     (isNewServer && (newServerName.trim() === '' || !serverNameValid)) ||
-    (!isNewServer && !targetServer) ||
+    (!isNewServer && !targetServer && !createdServerName) ||
     isSubmitting;
 
   const onConfigSelect = React.useCallback(
@@ -143,17 +152,15 @@ const AttachConfigurationModal: React.FC<AttachConfigurationModalProps> = ({
       if (typeof value !== 'string') {
         return;
       }
-      setSelectedConfigNames((previous) => {
-        const next = previous.includes(value)
-          ? previous.filter((name) => name !== value)
-          : [...previous, value];
-        // Keep the default valid: fall back to the first selection when
-        // the designated default is deselected.
-        setDefaultConfigName((current) => (next.includes(current) ? current : (next[0] ?? '')));
-        return next;
-      });
+      const next = selectedConfigNames.includes(value)
+        ? selectedConfigNames.filter((name) => name !== value)
+        : [...selectedConfigNames, value];
+      setSelectedConfigNames(next);
+      // Keep the default valid: fall back to the first selection when
+      // the designated default is deselected.
+      setDefaultConfigName((current) => (next.includes(current) ? current : (next[0] ?? '')));
     },
-    [],
+    [selectedConfigNames],
   );
 
   const onSubmit = React.useCallback(async () => {
@@ -162,16 +169,18 @@ const AttachConfigurationModal: React.FC<AttachConfigurationModalProps> = ({
     }
     setIsSubmitting(true);
     setError(null);
-    try {
-      // Attach each configuration under its own name as the config ID.
-      // The designated default is attached first: that call creates the
-      // server when it does not exist, making it the server default and
-      // recording the integration mode.
-      const ordered = [
-        defaultConfigName,
-        ...selectedConfigNames.filter((name) => name !== defaultConfigName),
-      ].filter(Boolean);
-      for (const [index, configurationName] of ordered.entries()) {
+    // Attach each configuration under its own name as the config ID.
+    // The designated default is attached first: that call creates the
+    // server when it does not exist, making it the server default and
+    // recording the integration mode.
+    const ordered = [
+      defaultConfigName,
+      ...selectedConfigNames.filter((name) => name !== defaultConfigName),
+    ].filter(Boolean);
+    const attached: string[] = [];
+    let failure: { configurationName: string; err: Error } | null = null;
+    for (const [index, configurationName] of ordered.entries()) {
+      try {
         await attachConfigurationToServer('', namespace, serverName, {
           configId: configurationName,
           configurationName,
@@ -186,23 +195,46 @@ const AttachConfigurationModal: React.FC<AttachConfigurationModalProps> = ({
               }
             : {}),
         });
+        attached.push(configurationName);
+      } catch (e) {
+        failure = { configurationName, err: e instanceof Error ? e : new Error(String(e)) };
+        break;
       }
-      notification.success(
-        isNewServer ? 'Server created' : 'Configurations attached',
-        isNewServer
-          ? `Server ${serverName} was created hosting ${selectedConfigNames.length} configuration${
-              selectedConfigNames.length === 1 ? '' : 's'
-            }.`
-          : `${selectedConfigNames.length} configuration${
-              selectedConfigNames.length === 1 ? '' : 's'
-            } attached to server ${serverName}.`,
-      );
-      onAttached(serverName);
-    } catch (e) {
-      setError(e instanceof Error ? e : new Error(String(e)));
-    } finally {
-      setIsSubmitting(false);
     }
+    setIsSubmitting(false);
+
+    if (attached.length > 0) {
+      // A partial attach still counts: the successfully attached ones are
+      // removed from the selection so a retry only attempts the rest, and
+      // a newly created server is remembered so the retry attaches to it
+      // instead of trying to create it again.
+      setSelectedConfigNames((previous) => previous.filter((name) => !attached.includes(name)));
+      setDefaultConfigName((current) => (attached.includes(current) ? '' : current));
+      if (isNewServer) {
+        setCreatedServerName(serverName);
+      }
+    }
+
+    if (failure) {
+      setError(
+        new Error(
+          `Failed to attach ${failure.configurationName}: ${failure.err.message}${
+            attached.length > 0 ? ` (attached before the failure: ${attached.join(', ')})` : ''
+          }`,
+        ),
+      );
+      return;
+    }
+
+    notification.success(
+      isNewServer ? 'Server created' : 'Configurations attached',
+      isNewServer
+        ? `Server ${serverName} was created hosting ${ordered.length} configuration${
+            ordered.length === 1 ? '' : 's'
+          }.`
+        : `${ordered.length} configuration${ordered.length === 1 ? '' : 's'} attached to server ${serverName}.`,
+    );
+    onAttached(serverName);
   }, [
     isSubmitDisabled,
     namespace,

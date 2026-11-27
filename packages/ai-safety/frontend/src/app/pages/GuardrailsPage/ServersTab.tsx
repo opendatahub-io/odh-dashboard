@@ -18,7 +18,7 @@ import {
 } from '@patternfly/react-core';
 import { PlusCircleIcon, RhUiEllipsisVerticalFillIcon } from '@patternfly/react-icons';
 import { ActionsColumn, Table, Tbody, Td, Th, Thead, Tr } from '@patternfly/react-table';
-import { getDeploymentStatus, formatDate } from '~/app/utilities/guardrailsUtils';
+import { getDeploymentStatus } from '~/app/utilities/guardrailsUtils';
 import { GuardrailServer } from '~/app/types';
 
 const StatusLabel: React.FC<{ server: GuardrailServer }> = ({ server }) => {
@@ -85,10 +85,12 @@ const ServersTab: React.FC<ServersTabProps> = ({
       <Table aria-label="Guardrails servers" data-testid="guardrails-servers-table">
         <Thead>
           <Tr>
-            <Th width={25}>Server</Th>
+            <Th width={15}>Name</Th>
+            <Th width={10}>Usage</Th>
             <Th width={10}>Status</Th>
-            <Th width={40}>Guardrails</Th>
-            <Th width={15}>Created</Th>
+            <Th width={25}>Configurations</Th>
+            <Th width={15}>Inference model</Th>
+            <Th width={15}>AI asset endpoint</Th>
             <Th width={10}>Actions</Th>
           </Tr>
         </Thead>
@@ -109,47 +111,72 @@ const ServersTab: React.FC<ServersTabProps> = ({
               isClickable
               data-testid={`guardrails-server-row-${server.name}`}
             >
-              <Td dataLabel="Server">
-                <Title headingLevel="h4" size="md">
+              <Td dataLabel="Name">
+                <Button
+                  variant="link"
+                  isInline
+                  onClick={() => onSelect(server.name)}
+                  data-testid={`guardrails-server-name-${server.name}`}
+                >
                   {server.name}
-                </Title>
-                {server.endpoint && (
-                  <span className="pf-v6-u-font-size-sm pf-v6-u-color-200">{server.endpoint}</span>
-                )}
+                </Button>
+              </Td>
+              <Td dataLabel="Usage">
+                <span data-testid={`guardrails-server-usage-${server.name}`}>
+                  {server.integrationMode === 'direct'
+                    ? 'Direct'
+                    : server.integrationMode === 'gateway'
+                      ? 'AI Gateway'
+                      : '—'}
+                </span>
               </Td>
               <Td dataLabel="Status">
                 <StatusLabel server={server} />
               </Td>
-              <Td dataLabel="Guardrails">
+              <Td dataLabel="Configurations">
                 {server.configs.length > 0 ? (
-                  server.configs.map((config) => (
-                    <Label
-                      key={config.configId}
-                      color={config.found ? (config.default ? 'teal' : 'grey') : 'red'}
-                      className="pf-v6-u-mr-xs"
-                      data-testid={`guardrails-server-config-${server.name}-${config.configId}`}
-                    >
-                      {config.configId}
-                      {config.default ? ' · default' : ''}
-                      {!config.found ? ' · missing' : ''}
-                    </Label>
-                  ))
+                  <span data-testid={`guardrails-server-configs-text-${server.name}`}>
+                    {server.configs
+                      .map(
+                        (config) =>
+                          `${config.configId}${config.default ? ' (default)' : ''}${
+                            !config.found ? ' (missing)' : ''
+                          }`,
+                      )
+                      .join(', ')}
+                  </span>
                 ) : (
                   <span>—</span>
                 )}
               </Td>
-              <Td dataLabel="Created">{formatDate(server.createdAt)}</Td>
+              <Td dataLabel="Inference model">
+                <span data-testid={`guardrails-server-model-${server.name}`}>
+                  {server.configs.find((config) => config.default)?.mainModel ||
+                    (server.modelEnvWired ? 'Server-wide model' : '—')}
+                </span>
+              </Td>
+              <Td dataLabel="AI asset endpoint">
+                <span data-testid={`guardrails-server-endpoint-${server.name}`}>
+                  {server.endpoint ?? '—'}
+                </span>
+              </Td>
               <Td isActionCell>
                 <ActionsColumn
                   items={[
-                    {
-                      title: (
-                        <span data-testid={`guardrails-server-add-config-${server.name}`}>
-                          Add configuration
-                        </span>
-                      ),
-                      onClick: () => onAddConfiguration(server.name),
-                    },
+                    // AI Gateway deployments are managed by the gateway;
+                    // configurations cannot be added after creation.
+                    ...(server.aiGatewayMode
+                      ? []
+                      : [
+                          {
+                            title: (
+                              <span data-testid={`guardrails-server-add-config-${server.name}`}>
+                                Add configuration
+                              </span>
+                            ),
+                            onClick: () => onAddConfiguration(server.name),
+                          },
+                        ]),
                     {
                       title: (
                         <span data-testid={`guardrails-server-delete-${server.name}`}>

@@ -35,7 +35,7 @@ class GuardrailsPage {
   }
 
   findServersTabButton() {
-    return cy.findByRole('tab', { name: 'Deployments' });
+    return cy.findByRole('tab', { name: 'Servers' });
   }
 
   findConfigurationsTabButton() {
@@ -221,8 +221,52 @@ class GuardrailsPage {
     return cy.findByTestId(`guardrails-server-row-${name}`);
   }
 
-  findServerDrawer() {
-    return cy.findByTestId('guardrails-server-drawer');
+  findServerDetailBreadcrumb() {
+    return cy.findByTestId('guardrails-server-detail-breadcrumb');
+  }
+
+  findServerDetailConfigurationTab() {
+    return cy.findByTestId('guardrails-server-detail-configuration-tab');
+  }
+
+  findServerDetailEvaluationsTab() {
+    return cy.findByTestId('guardrails-server-detail-evaluations-tab');
+  }
+
+  findServerEvaluationsEmpty() {
+    return cy.findByTestId('guardrails-server-evaluations-empty');
+  }
+
+  findServerConfigsText(name: string) {
+    return cy.findByTestId(`guardrails-server-configs-text-${name}`);
+  }
+
+  /** Opens a configuration row's actions kebab (no-op when already open). */
+  openServerConfigActions(configId: string) {
+    cy.findByTestId(`guardrails-config-actions-${configId}`).then(($toggle) => {
+      if ($toggle.attr('aria-expanded') !== 'true') {
+        cy.wrap($toggle).click();
+        cy.wrap($toggle).should('have.attr', 'aria-expanded', 'true');
+      }
+    });
+  }
+
+  /** Closes a configuration row's actions kebab (no-op when already closed). */
+  closeServerConfigActions(configId: string) {
+    cy.findByTestId(`guardrails-config-actions-${configId}`).then(($toggle) => {
+      if ($toggle.attr('aria-expanded') === 'true') {
+        cy.wrap($toggle).click();
+        cy.wrap($toggle).should('have.attr', 'aria-expanded', 'false');
+      }
+    });
+  }
+
+  findServerUsage(name: string) {
+    return cy.findByTestId(`guardrails-server-usage-${name}`);
+  }
+
+  findServerEndpoint(name: string) {
+    return cy.findByTestId(`guardrails-server-endpoint-${name}`);
   }
 
   findServerStatus(name: string) {
@@ -233,8 +277,12 @@ class GuardrailsPage {
     return cy.findByTestId('guardrails-namespace-select');
   }
 
-  findManageTemplateAdditionalFiles() {
-    return cy.findByTestId('manage-template-additional-files');
+  findManageTemplateInUse() {
+    return cy.findByTestId('manage-template-in-use');
+  }
+
+  findTemplateConfigPrefill() {
+    return cy.findByTestId('guardrail-template-config-prefill');
   }
 
   findManageTemplateModal() {

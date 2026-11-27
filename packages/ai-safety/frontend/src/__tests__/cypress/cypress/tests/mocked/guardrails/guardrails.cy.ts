@@ -237,9 +237,6 @@ describe('Guardrails', () => {
     // namespace: the deployment copy (attached) and any user-authored
     // configurations.
     guardrailsPage.findConfigurationRow('guardrail-placeholder').should('contain', 'my-guardrails');
-    guardrailsPage
-      .findConfigurationRow('guardrail-placeholder')
-      .should('contain', 'from default-pii');
   });
 
   it('should show an empty state when no configurations exist', () => {
@@ -415,10 +412,15 @@ describe('Guardrails', () => {
     guardrailsPage.findServerRow('my-guardrails').should('exist');
     // The server row lists its hosted guardrail configurations.
     guardrailsPage
-      .findServerRow('my-guardrails')
-      .findByTestId('guardrails-server-config-my-guardrails-main-config')
-      .should('contain', 'main-config · default');
+      .findServerConfigsText('my-guardrails')
+      .should('contain', 'main-config (default)');
     guardrailsPage.findServerStatus('my-guardrails').should('have.text', 'Ready');
+    // The new UX columns: usage reflects the integration mode and the
+    // endpoint is surfaced directly.
+    guardrailsPage.findServerUsage('my-guardrails').should('have.text', 'AI Gateway');
+    guardrailsPage
+      .findServerEndpoint('my-guardrails')
+      .should('contain', 'my-guardrails.test-namespace.svc.cluster.local');
   });
 
   it('should show an empty state when no servers exist', () => {
@@ -435,12 +437,135 @@ describe('Guardrails', () => {
 
     guardrailsPage.findServersTabButton().click();
     guardrailsPage.findServerRow('my-guardrails').click();
-    guardrailsPage.findServerDrawer().should('exist');
+
+    // The breadcrumb shows the parent tab and the server name; the Details
+    // tab shows the deployment information.
+    cy.url().should('include', '/guardrails/servers/my-guardrails');
     guardrailsPage
-      .findServerDrawer()
-      .findByTestId('guardrails-server-detail-namespace')
-      .should('have.text', TEST_NAMESPACE);
-    guardrailsPage.findServerDrawer().findByText('OPENAI_API_KEY').should('exist');
+      .findServerDetailBreadcrumb()
+      .should('contain', 'Servers')
+      .and('contain', 'my-guardrails');
+    cy.findByTestId('guardrails-server-detail-project').should('have.text', TEST_NAMESPACE);
+    cy.findByTestId('guardrails-server-detail-usage').should('have.text', 'AI Gateway');
+    cy.findByTestId('guardrails-server-detail-configurations').should('contain', '1 hosted');
+    cy.findByTestId('guardrails-server-detail-references').should('contain', 'main-config');
+
+    // The Evaluations tab is a placeholder for now.
+    guardrailsPage.findServerDetailEvaluationsTab().click();
+    guardrailsPage.findServerEvaluationsEmpty().should('exist');
+  });
+
+  it('should change the default configuration', () => {
+    const twoConfigs = [
+      mockGuardrailServerConfig({ default: true }),
+      mockGuardrailServerConfig({
+        configId: 'second-config',
+        configMaps: ['config-b'],
+        default: false,
+      }),
+    ];
+    initIntercepts({
+      servers: [
+        mockGuardrailServer({
+          aiGatewayMode: false,
+          integrationMode: 'direct',
+          configs: twoConfigs,
+        }),
+      ],
+    });
+    // The detail page must serve the same two-config direct server.
+    cy.interceptApi(
+      'GET /api/:apiVersion/guardrails/servers/:name',
+      {
+        path: {
+          apiVersion: CLIENT_API_VERSION,
+          name: 'my-guardrails',
+        },
+        query: {
+          namespace: TEST_NAMESPACE,
+        },
+      },
+      mockGuardrailServerDetail({
+        aiGatewayMode: false,
+        integrationMode: 'direct',
+        configs: twoConfigs,
+      }),
+    );
+    guardrailsPage.visit();
+
+    guardrailsPage.findServersTabButton().click();
+    guardrailsPage.findServerRow('my-guardrails').click();
+    guardrailsPage.findServerDetailConfigurationTab().click();
+
+    // The default configuration offers no set-default action; the other
+    // one does.
+    guardrailsPage.openServerConfigActions('main-config');
+    cy.findByTestId('guardrails-config-set-default-main-config').should('not.exist');
+    cy.findByTestId('guardrails-config-remove-main-config').should('exist');
+    guardrailsPage.closeServerConfigActions('main-config');
+    guardrailsPage.openServerConfigActions('second-config');
+    cy.findByTestId('guardrails-config-set-default-second-config').should('exist');
+
+    // The PUT and the refreshed detail with the swapped default.
+    cy.interceptApi(
+      'PUT /api/:apiVersion/guardrails/servers/:name/default',
+      {
+        path: {
+          apiVersion: CLIENT_API_VERSION,
+          name: 'my-guardrails',
+        },
+        query: {
+          namespace: TEST_NAMESPACE,
+        },
+      },
+      mockGuardrailServerDetail({
+        aiGatewayMode: false,
+        integrationMode: 'direct',
+        configs: [
+          mockGuardrailServerConfig({ default: false }),
+          mockGuardrailServerConfig({
+            configId: 'second-config',
+            configMaps: ['config-b'],
+            default: true,
+          }),
+        ],
+      }),
+    ).as('setDefault');
+    cy.interceptApi(
+      'GET /api/:apiVersion/guardrails/servers/:name',
+      {
+        path: {
+          apiVersion: CLIENT_API_VERSION,
+          name: 'my-guardrails',
+        },
+        query: {
+          namespace: TEST_NAMESPACE,
+        },
+      },
+      mockGuardrailServerDetail({
+        aiGatewayMode: false,
+        integrationMode: 'direct',
+        configs: [
+          mockGuardrailServerConfig({ default: false }),
+          mockGuardrailServerConfig({
+            configId: 'second-config',
+            configMaps: ['config-b'],
+            default: true,
+          }),
+        ],
+      }),
+    );
+
+    // The kebab is still open from the assertion above.
+    cy.findByTestId('guardrails-config-set-default-second-config').click();
+
+    cy.wait('@setDefault').then((interception) => {
+      expect(interception.request.body).to.eql({ configId: 'second-config' });
+    });
+    // The refreshed table shows the new default. (Assert on the badge —
+    // row text also contains the template name 'default-pii'.)
+    cy.findByTestId('guardrails-config-default-second-config').should('exist');
+    cy.findByTestId('guardrails-config-default-main-config').should('not.exist');
   });
 
   it('should create a server by attaching configurations', () => {
@@ -539,7 +664,8 @@ describe('Guardrails', () => {
       });
     });
     cy.wait('@getNewServer');
-    guardrailsPage.findServerDrawer().should('exist');
+    cy.url().should('include', '/guardrails/servers/my-new-server');
+    guardrailsPage.findServerDetailBreadcrumb().should('contain', 'my-new-server');
   });
 
   it('should require models for direct integration configurations', () => {
@@ -586,7 +712,12 @@ describe('Guardrails', () => {
   });
 
   it('should attach a configuration to an existing server from the kebab', () => {
-    initIntercepts({});
+    // AI Gateway deployments (spec.aiGatewayMode) do not offer the
+    // add-configuration action; this server carries only the gateway
+    // annotation, like the pre-field servers.
+    initIntercepts({
+      servers: [mockGuardrailServer({ aiGatewayMode: false, integrationMode: 'gateway' })],
+    });
     guardrailsPage.visit();
 
     guardrailsPage.findServersTabButton().click();
@@ -627,7 +758,8 @@ describe('Guardrails', () => {
         configurationName: 'guardrail-placeholder',
       });
     });
-    guardrailsPage.findServerDrawer().should('exist');
+    cy.url().should('include', '/guardrails/servers/my-guardrails');
+    guardrailsPage.findServerDetailBreadcrumb().should('contain', 'my-guardrails');
   });
 
   it('should create a configuration from a template', () => {
@@ -638,13 +770,13 @@ describe('Guardrails', () => {
     guardrailsPage.findDetailConfigureButton().click();
     guardrailsPage.findManageTemplateModal().should('exist');
 
-    // The name and YAML prefill from the template, and the additional
-    // files riding along are surfaced.
+    // The name and YAML prefill from the template; the field description
+    // notes the supporting files are retained.
     guardrailsPage.findTemplateNameInput().should('have.value', 'default-pii');
     guardrailsPage
-      .findManageTemplateAdditionalFiles()
-      .should('contain', 'rails.co')
-      .and('contain', 'copied from the template to your namespace, unmodified');
+      .findTemplateConfigPrefill()
+      .should('contain', 'Prefilled from template')
+      .and('contain', 'Supporting files are retained');
     guardrailsPage
       .getTemplateConfigYAML()
       .should('eq', 'passthrough: true\nrails:\n  input:\n    flows:\n      - mask pii on input\n');
@@ -773,6 +905,11 @@ describe('Guardrails', () => {
     guardrailsPage.findDetailConfigureButton().click();
     guardrailsPage.findManageTemplateModal().should('exist');
 
+    // The configuration is attached, so the edit warns about it.
+    guardrailsPage
+      .findManageTemplateInUse()
+      .should('contain', 'my-guardrails')
+      .and('contain', 'until it restarts');
     // Edit mode locks the name and prefills the YAML from the detail.
     guardrailsPage.findTemplateNameInput().should('have.value', 'guardrail-placeholder');
     guardrailsPage.findTemplateNameInput().should('be.disabled');
@@ -845,25 +982,21 @@ describe('Guardrails', () => {
     guardrailsPage.findServersTabButton().click();
     guardrailsPage.findServerRow('my-guardrails').click();
 
-    // Both configurations expose their test action in the drawer.
-    guardrailsPage
-      .findServerDrawer()
-      .findByTestId('guardrails-config-test-classifier-guard')
-      .should('exist');
-    guardrailsPage
-      .findServerDrawer()
-      .findByTestId('guardrails-config-test-self-check-guard')
-      .should('exist');
+    // Both configurations expose their test action in the row kebab on
+    // the Configurations tab.
+    guardrailsPage.findServerDetailConfigurationTab().click();
+    guardrailsPage.openServerConfigActions('classifier-guard');
+    cy.findByTestId('guardrails-config-test-classifier-guard').should('exist');
+    guardrailsPage.closeServerConfigActions('classifier-guard');
+    guardrailsPage.openServerConfigActions('self-check-guard');
+    cy.findByTestId('guardrails-config-test-self-check-guard').should('exist');
 
     // The model column states the difference.
-    guardrailsPage
-      .findServerDrawer()
-      .findByTestId('guardrails-server-config-row-classifier-guard')
-      .should('contain', 'Checks only');
-    guardrailsPage
-      .findServerDrawer()
-      .findByTestId('guardrails-server-config-row-self-check-guard')
-      .should('contain', 'None');
+    cy.findByTestId('guardrails-server-config-row-classifier-guard').should(
+      'contain',
+      'Checks only',
+    );
+    cy.findByTestId('guardrails-server-config-row-self-check-guard').should('contain', 'None');
   });
 
   it('should test a configuration and show the block verdict', () => {
@@ -872,7 +1005,9 @@ describe('Guardrails', () => {
 
     guardrailsPage.findServersTabButton().click();
     guardrailsPage.findServerRow('my-guardrails').click();
-    guardrailsPage.findServerDrawer().findByTestId('guardrails-config-test-main-config').click();
+    guardrailsPage.findServerDetailConfigurationTab().click();
+    guardrailsPage.openServerConfigActions('main-config');
+    cy.findByTestId('guardrails-config-test-main-config').click();
     guardrailsPage.findTestModal().should('exist');
     guardrailsPage.findTestModal().should('contain', 'Test main-config');
 
@@ -949,10 +1084,9 @@ describe('Guardrails', () => {
 
     guardrailsPage.findServersTabButton().click();
     guardrailsPage.findServerRow('my-guardrails').click();
-    guardrailsPage
-      .findServerDrawer()
-      .findByTestId('guardrails-config-test-env-wired-guard')
-      .click();
+    guardrailsPage.findServerDetailConfigurationTab().click();
+    guardrailsPage.openServerConfigActions('env-wired-guard');
+    cy.findByTestId('guardrails-config-test-env-wired-guard').click();
 
     guardrailsPage.findTestMessageInput().type('What is the capital of France?');
     guardrailsPage.findTestRunButton().should('be.enabled');

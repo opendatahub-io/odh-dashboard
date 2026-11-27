@@ -17,6 +17,11 @@ export const guardrailsCatalogDetailRoute = (name: string, namespace: string): s
     namespace,
   )}`;
 
+export const guardrailsServerDetailRoute = (name: string, namespace: string): string =>
+  `${guardrailsRoute}/servers/${encodeURIComponent(name)}?namespace=${encodeURIComponent(
+    namespace,
+  )}`;
+
 export const guardrailsConfigurationDetailRoute = (name: string, namespace: string): string =>
   `${guardrailsRoute}/configurations/${encodeURIComponent(
     name,

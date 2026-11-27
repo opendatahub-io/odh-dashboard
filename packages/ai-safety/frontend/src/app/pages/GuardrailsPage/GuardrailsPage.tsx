@@ -1,12 +1,5 @@
 import React from 'react';
-import {
-  Drawer,
-  DrawerContent,
-  DrawerContentBody,
-  Tab,
-  Tabs,
-  TabTitleText,
-} from '@patternfly/react-core';
+import { Tab, Tabs, TabTitleText } from '@patternfly/react-core';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useNamespaceSelector } from 'mod-arch-core';
 import ApplicationsPage from '~/app/components/ApplicationsPage';
@@ -15,19 +8,17 @@ import {
   useGuardrailServers,
   useGuardrailTemplates,
 } from '~/app/hooks/useGuardrails';
-import { GuardrailServer, GuardrailServerConfig } from '~/app/types';
-import { removeGuardrailServerConfig } from '~/app/api/guardrails';
+import { GuardrailConfiguration, GuardrailServer } from '~/app/types';
 import {
   guardrailsCatalogDetailRoute,
   guardrailsConfigurationDetailRoute,
+  guardrailsServerDetailRoute,
 } from '~/app/utilities/routes';
 import TemplatesTab from './TemplatesTab';
 import ConfigurationsTab from './ConfigurationsTab';
 import ServersTab from './ServersTab';
-import ServerDrawerPanel from './ServerDrawerPanel';
 import AttachConfigurationModal, { AttachConfigurationTarget } from './AttachConfigurationModal';
 import DeleteServerModal from './DeleteServerModal';
-import TestGuardrailModal from './TestGuardrailModal';
 import ManageTemplateModal, { ManageTemplateTarget } from './ManageTemplateModal';
 import NamespaceSelector from './NamespaceSelector';
 
@@ -38,7 +29,7 @@ const SERVERS_TAB = 2;
 const TAB_PARAM_NAMES: Record<string | number, string> = {
   [CATALOG_TAB]: 'catalog',
   [CONFIGURATIONS_TAB]: 'configurations',
-  [SERVERS_TAB]: 'deployments',
+  [SERVERS_TAB]: 'servers',
 };
 
 const GuardrailsPage: React.FC = () => {
@@ -51,21 +42,11 @@ const GuardrailsPage: React.FC = () => {
   const activeTabKey =
     tabParam === 'configurations'
       ? CONFIGURATIONS_TAB
-      : tabParam === 'deployments'
+      : tabParam === 'servers'
         ? SERVERS_TAB
         : CATALOG_TAB;
 
-  const [selectedServer, setSelectedServer] = React.useState<string | null>(null);
   const [deleteServer, setDeleteServer] = React.useState<GuardrailServer | null>(null);
-  const [testConfig, setTestConfig] = React.useState<{
-    namespace: string;
-    serverName: string;
-    config: GuardrailServerConfig;
-  } | null>(null);
-  const [removeConfig, setRemoveConfig] = React.useState<{
-    serverName: string;
-    config: GuardrailServerConfig;
-  } | null>(null);
   const [manageTemplate, setManageTemplate] = React.useState<ManageTemplateTarget | null>(null);
   const [attachTarget, setAttachTarget] = React.useState<AttachConfigurationTarget | null>(null);
 
@@ -96,9 +77,6 @@ const GuardrailsPage: React.FC = () => {
         },
         { replace: true },
       );
-      // Clear the drawer selection when switching tabs so the panel does not
-      // show content from the previous tab.
-      setSelectedServer(null);
     },
     [setSearchParams],
   );
@@ -107,156 +85,116 @@ const GuardrailsPage: React.FC = () => {
     (nextNamespace: string) => {
       const match = namespaces.find((ns) => ns.name === nextNamespace);
       updatePreferredNamespace(match ?? { name: nextNamespace });
-      setSelectedServer(null);
     },
     [namespaces, updatePreferredNamespace],
   );
 
   const onServerDeleted = React.useCallback(() => {
     setDeleteServer(null);
-    setSelectedServer(null);
     refreshServers();
   }, [refreshServers]);
-
-  const onConfigRemoved = React.useCallback(async () => {
-    if (!removeConfig) {
-      return;
-    }
-    try {
-      await removeGuardrailServerConfig(
-        '',
-        namespace,
-        removeConfig.serverName,
-        removeConfig.config.configId,
-      );
-      setRemoveConfig(null);
-      refreshServers();
-    } catch {
-      // Errors surface through the refresh; the action link is fire-and-forget.
-      setRemoveConfig(null);
-    }
-  }, [removeConfig, namespace, refreshServers]);
 
   const onConfigurationAttached = React.useCallback(
     (serverName: string) => {
       setAttachTarget(null);
-      setSelectedServer(serverName);
-      setSearchParams(
-        (previous) => {
-          const next = new URLSearchParams(previous);
-          next.set('tab', 'deployments');
-          return next;
-        },
-        { replace: true },
-      );
       refreshServers();
       refreshConfigurations();
+      // Land on the server's detail page.
+      navigate(guardrailsServerDetailRoute(serverName, namespace));
     },
-    [refreshServers, refreshConfigurations, setSearchParams],
+    [refreshServers, refreshConfigurations, navigate, namespace],
   );
 
-  const onConfigurationSaved = React.useCallback(() => {
-    setManageTemplate(null);
-    refreshConfigurations();
-  }, [refreshConfigurations]);
+  const onConfigurationSaved = React.useCallback(
+    (configuration: GuardrailConfiguration) => {
+      setManageTemplate(null);
+      // Creating in another project switches the page to it so the new
+      // configuration is visible.
+      if (configuration.namespace && configuration.namespace !== namespace) {
+        const match = namespaces.find((ns) => ns.name === configuration.namespace);
+        updatePreferredNamespace(match ?? { name: configuration.namespace });
+      }
+      refreshConfigurations();
+    },
+    [refreshConfigurations, namespace, namespaces, updatePreferredNamespace],
+  );
 
   return (
     <>
-      <Drawer isExpanded={!!selectedServer}>
-        <DrawerContent
-          panelContent={
-            <ServerDrawerPanel
+      <ApplicationsPage
+        title="Guardrails"
+        description="Browse guardrail configuration templates and monitor NeMo Guardrails deployments."
+        headerAction={
+          namespacesLoadError ? null : (
+            <NamespaceSelector
+              namespaces={namespaces}
               namespace={namespace}
-              name={selectedServer}
-              onClose={() => setSelectedServer(null)}
-              onTestConfig={(serverName, config) =>
-                setTestConfig({ namespace, serverName, config })
-              }
-              onRemoveConfig={() => onConfigRemoved()}
+              onChange={onNamespaceChange}
+              loaded={namespacesLoaded}
             />
-          }
-        >
-          <DrawerContentBody>
-            <ApplicationsPage
-              title="Guardrails"
-              description="Browse guardrail configuration templates and monitor NeMo Guardrails deployments."
-              headerAction={
-                namespacesLoadError ? null : (
-                  <NamespaceSelector
-                    namespaces={namespaces}
-                    namespace={namespace}
-                    onChange={onNamespaceChange}
-                    loaded={namespacesLoaded}
-                  />
-                )
+          )
+        }
+        loaded
+        empty={false}
+        provideChildrenPadding
+        removeChildrenTopPadding
+      >
+        <Tabs activeKey={activeTabKey} onSelect={onTabSelect} data-testid="guardrails-tabs">
+          <Tab
+            eventKey={CATALOG_TAB}
+            title={<TabTitleText>Catalog</TabTitleText>}
+            data-testid="guardrails-templates-tab"
+          >
+            <TemplatesTab
+              templates={templates}
+              templatesLoaded={templatesLoaded}
+              templatesError={templatesError}
+              onSelect={(template) =>
+                template &&
+                navigate(guardrailsCatalogDetailRoute(template.name, template.namespace))
               }
-              loaded
-              empty={false}
-              provideChildrenPadding
-              removeChildrenTopPadding
-            >
-              <Tabs activeKey={activeTabKey} onSelect={onTabSelect} data-testid="guardrails-tabs">
-                <Tab
-                  eventKey={CATALOG_TAB}
-                  title={<TabTitleText>Catalog</TabTitleText>}
-                  data-testid="guardrails-templates-tab"
-                >
-                  <TemplatesTab
-                    templates={templates}
-                    templatesLoaded={templatesLoaded}
-                    templatesError={templatesError}
-                    onSelect={(template) =>
-                      template &&
-                      navigate(guardrailsCatalogDetailRoute(template.name, template.namespace))
-                    }
-                  />
-                </Tab>
-                <Tab
-                  eventKey={CONFIGURATIONS_TAB}
-                  title={<TabTitleText>Configurations</TabTitleText>}
-                  data-testid="guardrails-configurations-tab"
-                >
-                  <ConfigurationsTab
-                    configurations={configurations}
-                    configurationsLoaded={configurationsLoaded}
-                    configurationsError={configurationsError}
-                    onUpload={() => setManageTemplate({ mode: 'create' })}
-                    onSelect={(configuration) =>
-                      configuration &&
-                      navigate(guardrailsConfigurationDetailRoute(configuration.name, namespace))
-                    }
-                  />
-                </Tab>
-                <Tab
-                  eventKey={SERVERS_TAB}
-                  title={<TabTitleText>Deployments</TabTitleText>}
-                  data-testid="guardrails-servers-tab"
-                >
-                  <ServersTab
-                    onSelect={setSelectedServer}
-                    onDelete={setDeleteServer}
-                    onCreateServer={() => setAttachTarget({})}
-                    onAddConfiguration={(serverName) => setAttachTarget({ serverName })}
-                    servers={servers}
-                    serversLoaded={serversLoaded}
-                    serversError={serversError}
-                  />
-                </Tab>
-              </Tabs>
-            </ApplicationsPage>
-          </DrawerContentBody>
-        </DrawerContent>
-      </Drawer>
+            />
+          </Tab>
+          <Tab
+            eventKey={CONFIGURATIONS_TAB}
+            title={<TabTitleText>Configurations</TabTitleText>}
+            data-testid="guardrails-configurations-tab"
+          >
+            <ConfigurationsTab
+              namespace={namespace}
+              configurations={configurations}
+              configurationsLoaded={configurationsLoaded}
+              configurationsError={configurationsError}
+              onUpload={() => setManageTemplate({ mode: 'create' })}
+              onSelect={(configuration) =>
+                configuration &&
+                navigate(guardrailsConfigurationDetailRoute(configuration.name, namespace))
+              }
+            />
+          </Tab>
+          <Tab
+            eventKey={SERVERS_TAB}
+            title={<TabTitleText>Servers</TabTitleText>}
+            data-testid="guardrails-servers-tab"
+          >
+            <ServersTab
+              onSelect={(serverName) =>
+                serverName && navigate(guardrailsServerDetailRoute(serverName, namespace))
+              }
+              onDelete={setDeleteServer}
+              onCreateServer={() => setAttachTarget({})}
+              onAddConfiguration={(serverName) => setAttachTarget({ serverName })}
+              servers={servers}
+              serversLoaded={serversLoaded}
+              serversError={serversError}
+            />
+          </Tab>
+        </Tabs>
+      </ApplicationsPage>
       <DeleteServerModal
         server={deleteServer}
         onClose={() => setDeleteServer(null)}
         onDeleted={onServerDeleted}
-      />
-      <TestGuardrailModal
-        namespace={testConfig?.namespace ?? ''}
-        serverName={testConfig?.serverName ?? null}
-        config={testConfig?.config ?? null}
-        onClose={() => setTestConfig(null)}
       />
       <AttachConfigurationModal
         target={attachTarget}
@@ -269,6 +207,7 @@ const GuardrailsPage: React.FC = () => {
       <ManageTemplateModal
         target={manageTemplate}
         defaultNamespace={namespace}
+        namespaces={namespaces}
         onClose={() => setManageTemplate(null)}
         onSaved={onConfigurationSaved}
       />

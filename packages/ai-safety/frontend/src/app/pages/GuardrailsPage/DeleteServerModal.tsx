@@ -60,10 +60,10 @@ const DeleteGuardrailModal: React.FC<DeleteGuardrailModalProps> = ({
       <ModalHeader title="Delete guardrails server?" />
       <ModalBody>
         <p>
-          The server <strong>{server.name}</strong>, its running guardrails server pod and all its
-          hosted guardrail configurations will be removed from namespace{' '}
-          <strong>{server.namespace}</strong>. Any applications routing through this server will
-          lose its protection.
+          The server <strong>{server.name}</strong> and its running guardrails server pod will be
+          removed from namespace <strong>{server.namespace}</strong>. Its hosted guardrail
+          configurations are kept and return to the Configurations tab as detached configurations.
+          Any applications routing through this server will lose its protection.
         </p>
         {error && (
           <Alert

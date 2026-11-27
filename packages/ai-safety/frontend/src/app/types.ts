@@ -136,6 +136,8 @@ export type GuardrailServer = {
   replicas?: number;
   createdAt: string;
   dashboardManaged: boolean;
+  /** The official spec.aiGatewayMode field: workloads run in the AI Gateway infra namespace. */
+  aiGatewayMode?: boolean;
   /** How the server is consumed: 'gateway' (checks only) or 'direct' (forwards to a model). */
   integrationMode?: 'gateway' | 'direct';
   /** Whether MAIN_MODEL_BASE_URL is set: model-less configurations resolve through it. */
@@ -154,13 +156,6 @@ export type GuardrailModelWiring = {
   endpoint: string;
 };
 
-export type GuardrailTemplateUpsertRequest = {
-  name: string;
-  namespace: string;
-  description?: string;
-  configYAML: string;
-};
-
 export type GuardrailConfigurationFromTemplateRequest = {
   name: string;
   namespace: string;
@@ -175,13 +170,6 @@ export type GuardrailConfigAttachRequest = {
   /** Only used when the attach creates the server: 'gateway' (default) or 'direct'. */
   integrationMode?: 'gateway' | 'direct';
   /** Only used when the attach creates the server: the server-wide model (MAIN_MODEL_BASE_URL). */
-  model?: GuardrailModelWiring;
-};
-
-export type GuardrailConfigAddRequest = {
-  configId: string;
-  templateName: string;
-  templateNamespace?: string;
   model?: GuardrailModelWiring;
 };
 

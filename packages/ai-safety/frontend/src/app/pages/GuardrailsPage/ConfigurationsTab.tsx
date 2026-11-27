@@ -6,7 +6,6 @@ import {
   EmptyState,
   EmptyStateBody,
   EmptyStateVariant,
-  Label,
   SearchInput,
   Spinner,
   Title,
@@ -16,10 +15,13 @@ import {
 } from '@patternfly/react-core';
 import { SearchIcon, UploadIcon } from '@patternfly/react-icons';
 import { Table, Tbody, Td, Th, Thead, Tr } from '@patternfly/react-table';
-import { formatDate, getTemplateDisplayName } from '~/app/utilities/guardrailsUtils';
+import { Link } from 'react-router-dom';
+import { guardrailsServerDetailRoute } from '~/app/utilities/routes';
+import { formatDate } from '~/app/utilities/guardrailsUtils';
 import { GuardrailConfiguration } from '~/app/types';
 
 type ConfigurationsTabProps = {
+  namespace: string;
   configurations: GuardrailConfiguration[];
   configurationsLoaded: boolean;
   configurationsError?: Error;
@@ -28,6 +30,7 @@ type ConfigurationsTabProps = {
 };
 
 const ConfigurationsTab: React.FC<ConfigurationsTabProps> = ({
+  namespace,
   configurations,
   configurationsLoaded,
   configurationsError,
@@ -42,9 +45,7 @@ const ConfigurationsTab: React.FC<ConfigurationsTabProps> = ({
       return configurations;
     }
     return configurations.filter((config) =>
-      `${config.name} ${getTemplateDisplayName(config.templateName ?? '')} ${
-        config.description ?? ''
-      } ${(config.attachedServers ?? []).join(' ')}`
+      `${config.name} ${config.description ?? ''} ${(config.attachedServers ?? []).join(' ')}`
         .toLowerCase()
         .includes(trimmed),
     );
@@ -121,11 +122,6 @@ const ConfigurationsTab: React.FC<ConfigurationsTabProps> = ({
                 <Title headingLevel="h4" size="md">
                   {config.name}
                 </Title>
-                {config.templateName && (
-                  <span className="pf-v6-u-font-size-sm pf-v6-u-color-200">
-                    from {getTemplateDisplayName(config.templateName)}
-                  </span>
-                )}
                 {config.description && (
                   <span
                     className="pf-v6-u-font-size-sm pf-v6-u-color-200"
@@ -149,10 +145,16 @@ const ConfigurationsTab: React.FC<ConfigurationsTabProps> = ({
               </Td>
               <Td dataLabel="Attached to">
                 {config.attachedServers && config.attachedServers.length > 0 ? (
-                  config.attachedServers.map((server) => (
-                    <Label key={server} color="teal" className="pf-v6-u-mr-xs">
-                      {server}
-                    </Label>
+                  config.attachedServers.map((server, index) => (
+                    <React.Fragment key={server}>
+                      {index > 0 && ', '}
+                      <Link
+                        to={guardrailsServerDetailRoute(server, namespace)}
+                        data-testid={`guardrails-configuration-server-link-${config.name}-${server}`}
+                      >
+                        {server}
+                      </Link>
+                    </React.Fragment>
                   ))
                 ) : (
                   <span className="pf-v6-u-color-200">Not attached</span>

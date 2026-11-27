@@ -71,6 +71,7 @@ export const mockGuardrailServer = (options?: Partial<GuardrailServer>): Guardra
   createdAt: '2026-01-15T10:30:00Z',
   dashboardManaged: true,
   integrationMode: 'gateway',
+  aiGatewayMode: true,
   modelEnvWired: false,
   conditions: [
     {

@@ -3,17 +3,19 @@ import {
   Alert,
   Button,
   Bullseye,
-  Content,
-  ContentVariants,
   Form,
   FormGroup,
   FormHelperText,
   HelperText,
   HelperTextItem,
+  MenuToggle,
   Modal,
   ModalBody,
   ModalFooter,
   ModalHeader,
+  Select,
+  SelectOption,
+  SelectList,
   Spinner,
   TextInput,
 } from '@patternfly/react-core';
@@ -22,7 +24,7 @@ import { createGuardrailConfiguration, updateGuardrailConfiguration } from '~/ap
 import { useGuardrailConfiguration } from '~/app/hooks/useGuardrails';
 import GuardrailsCodeEditor from '~/app/components/GuardrailsCodeEditor';
 import { getTemplateDisplayName } from '~/app/utilities/guardrailsUtils';
-import { GuardrailConfiguration, GuardrailTemplateDetail } from '~/app/types';
+import { GuardrailConfiguration, GuardrailTemplateDetail, NamespaceKind } from '~/app/types';
 
 const TEMPLATE_NAME_PATTERN = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 
@@ -56,44 +58,23 @@ export type ManageTemplateTarget =
 type ManageTemplateModalProps = {
   target: ManageTemplateTarget | null;
   defaultNamespace: string;
+  namespaces: NamespaceKind[];
   onClose: () => void;
   onSaved: (configuration: GuardrailConfiguration) => void;
 };
 
 const hasConfigContent = (value: string): boolean => value.trim() !== '';
 
-// Joins file names in code style with an "and" before the last item.
-const joinCodeList = (keys: string[]): React.ReactNode =>
-  keys.map((key, index) => (
-    <React.Fragment key={key}>
-      {index > 0 && (index === keys.length - 1 ? ' and ' : ', ')}
-      <code>{key}</code>
-    </React.Fragment>
-  ));
-
-// Why each additional file matters, for the alert above the form. The
-// file names render in code style.
-const ADDITIONAL_FILE_PURPOSES: Record<string, React.ReactNode> = {
-  'rails.co': (
-    <>
-      <code>rails.co</code> defines the flows that the rails in your <code>config.yaml</code> use.
-    </>
-  ),
-  'actions.py': (
-    <>
-      <code>actions.py</code> contains the code those flows run — for example, calling a classifier
-      to screen messages.
-    </>
-  ),
-};
-
 const ManageTemplateModal: React.FC<ManageTemplateModalProps> = ({
   target,
   defaultNamespace,
+  namespaces,
   onClose,
   onSaved,
 }) => {
   const notification = useNotification();
+  const [namespace, setNamespace] = React.useState(defaultNamespace);
+  const [isNamespaceOpen, setIsNamespaceOpen] = React.useState(false);
   const [name, setName] = React.useState('');
   const [description, setDescription] = React.useState('');
   const [configYAML, setConfigYAML] = React.useState('');
@@ -110,15 +91,6 @@ const ManageTemplateModal: React.FC<ManageTemplateModalProps> = ({
     defaultNamespace,
     editTemplate?.name ?? null,
   );
-
-  // Files beyond config.yaml: copied from the template (from-template
-  // mode) or already in the configuration (edit mode) and carried along
-  // unchanged — surfaced so users know more than the YAML rides along.
-  const additionalFileKeys = (
-    isFromTemplate ? (sourceTemplate?.files ?? []) : isEdit ? (detail?.files ?? []) : []
-  )
-    .filter((file) => file.key !== 'config.yaml')
-    .map((file) => file.key);
 
   // Prefill from the template detail once it arrives (edit mode only).
   const prefillApplied = React.useRef(false);
@@ -137,6 +109,7 @@ const ManageTemplateModal: React.FC<ManageTemplateModalProps> = ({
   React.useEffect(() => {
     if (target) {
       prefillApplied.current = false;
+      setNamespace(defaultNamespace);
       if (isEdit) {
         setName(editTemplate?.name ?? '');
         setDescription('');
@@ -187,7 +160,7 @@ const ManageTemplateModal: React.FC<ManageTemplateModalProps> = ({
       } else {
         const created = await createGuardrailConfiguration('', {
           name,
-          namespace: defaultNamespace,
+          namespace,
           // From a template, the whole file set is cloned server-side and
           // the edited config.yaml replaces the template's — rails.co and
           // actions.py ride along unedited.
@@ -202,7 +175,7 @@ const ManageTemplateModal: React.FC<ManageTemplateModalProps> = ({
         });
         notification.success(
           'Configuration created',
-          `Guardrail configuration ${name} was created in namespace ${defaultNamespace}.`,
+          `Guardrail configuration ${name} was created in namespace ${namespace}.`,
         );
         onSaved(created);
       }
@@ -222,7 +195,7 @@ const ManageTemplateModal: React.FC<ManageTemplateModalProps> = ({
     configValid,
     configYAML,
     description,
-    defaultNamespace,
+    namespace,
     notification,
     onSaved,
   ]);
@@ -236,11 +209,11 @@ const ManageTemplateModal: React.FC<ManageTemplateModalProps> = ({
       isOpen
       onClose={onClose}
       variant="medium"
-      aria-label={isEdit ? 'Edit guardrail configuration' : 'Create guardrail configuration'}
+      aria-label={isEdit ? 'Edit guardrail configuration' : 'Save guardrail configuration'}
       data-testid="manage-template-modal"
     >
       <ModalHeader
-        title={isEdit ? `Edit ${editTemplate?.name}` : 'Create configuration'}
+        title={isEdit ? `Edit ${editTemplate?.name}` : 'Save guardrail configuration'}
         description={
           isEdit
             ? 'Edit the guardrail configuration. The config.yaml is updated in place.'
@@ -260,37 +233,62 @@ const ManageTemplateModal: React.FC<ManageTemplateModalProps> = ({
             <Spinner />
           </Bullseye>
         )}
-        {(!isEdit || detailLoaded) && additionalFileKeys.length > 0 && (
+        {isEdit && (detail?.attachedServers ?? editTemplate?.attachedServers ?? []).length > 0 && (
           <Alert
-            variant="info"
+            variant="warning"
             isInline
             className="pf-v6-u-mb-md"
-            title={
-              isFromTemplate
-                ? 'Additional files copied from the template'
-                : 'Additional files in this configuration'
-            }
-            data-testid="manage-template-additional-files"
+            title="Configuration is in use"
+            data-testid="manage-template-in-use"
           >
-            <Content component={ContentVariants.p}>
-              {joinCodeList(additionalFileKeys)}{' '}
-              {isFromTemplate
-                ? additionalFileKeys.length === 1
-                  ? 'is a file dependency that is copied from the template to your namespace, unmodified.'
-                  : 'are file dependencies that are copied from the template to your namespace, unmodified.'
-                : additionalFileKeys.length === 1
-                  ? 'is preserved unmodified; only the config.yaml is edited.'
-                  : 'are preserved unmodified; only the config.yaml is edited.'}{' '}
-              {additionalFileKeys
-                .map((key) => ADDITIONAL_FILE_PURPOSES[key])
-                .filter(Boolean)
-                .reduce<React.ReactNode[]>((previous, node) => [...previous, ' ', node], [])}{' '}
-              The configuration needs these files in its namespace to run.
-            </Content>
+            This configuration is referenced by{' '}
+            {(detail?.attachedServers ?? editTemplate?.attachedServers ?? []).join(', ')}. Your
+            changes are saved to the configuration; the running server keeps using its cached copy
+            until it restarts.
           </Alert>
         )}
         {(!isEdit || detailLoaded) && (
           <Form>
+            {!isEdit && (
+              <FormGroup label="Project" isRequired fieldId="guardrail-template-namespace">
+                <Select
+                  isOpen={isNamespaceOpen}
+                  onOpenChange={(open) => setIsNamespaceOpen(open)}
+                  onSelect={(_event, value) => {
+                    if (typeof value === 'string') {
+                      setNamespace(value);
+                      setIsNamespaceOpen(false);
+                    }
+                  }}
+                  maxMenuHeight="300px"
+                  popperProps={{ appendTo: 'inline' }}
+                  toggle={(toggleRef) => (
+                    <MenuToggle
+                      ref={toggleRef}
+                      onClick={() => setIsNamespaceOpen(!isNamespaceOpen)}
+                      isExpanded={isNamespaceOpen}
+                      isFullWidth
+                      data-testid="guardrail-template-namespace-select"
+                    >
+                      {namespace || 'Select a project'}
+                    </MenuToggle>
+                  )}
+                  selected={namespace}
+                >
+                  <SelectList>
+                    {namespaces.map((ns) => (
+                      <SelectOption
+                        key={ns.name}
+                        value={ns.name}
+                        data-testid={`guardrail-template-namespace-option-${ns.name}`}
+                      >
+                        {ns.name}
+                      </SelectOption>
+                    ))}
+                  </SelectList>
+                </Select>
+              </FormGroup>
+            )}
             <FormGroup label="Name" isRequired={!isEdit} fieldId="guardrail-template-name">
               <TextInput
                 isRequired={!isEdit}
@@ -324,12 +322,34 @@ const ManageTemplateModal: React.FC<ManageTemplateModalProps> = ({
                 data-testid="guardrail-template-description-input"
               />
             </FormGroup>
-            <FormGroup label="config.yaml" isRequired fieldId="guardrail-template-config">
+            <FormGroup
+              label="Your configuration (YAML)"
+              isRequired
+              fieldId="guardrail-template-config"
+            >
+              {isFromTemplate && (
+                <p
+                  className="pf-v6-u-color-200 pf-v6-u-mb-sm"
+                  data-testid="guardrail-template-config-prefill"
+                >
+                  Prefilled from template. Edit your copy as needed; the template baseline stays
+                  unchanged. Supporting files are retained.
+                </p>
+              )}
               <GuardrailsCodeEditor
                 code={configYAML}
                 onCodeChange={(value) => setConfigYAML(value)}
                 data-testid="guardrail-template-config-editor"
               />
+              <p
+                className="pf-v6-u-color-200 pf-v6-u-mt-sm"
+                data-testid="guardrail-template-config-note"
+              >
+                Do not include credentials; use cluster-secret references for required dependencies.
+                Syntax and basic structure are checked, not endpoint access or NeMo schema
+                compatibility. Confirm that any added rails are supported by the bundled NeMo
+                version.
+              </p>
               {!configValid && (
                 <FormHelperText>
                   <HelperText>
@@ -362,7 +382,7 @@ const ManageTemplateModal: React.FC<ManageTemplateModalProps> = ({
           isLoading={isSubmitting}
           data-testid="guardrail-template-submit-button"
         >
-          {isEdit ? 'Save' : 'Create'}
+          {isEdit ? 'Save' : 'Save guardrail'}
         </Button>
         <Button variant="link" onClick={onClose} data-testid="guardrail-template-cancel-button">
           Cancel
