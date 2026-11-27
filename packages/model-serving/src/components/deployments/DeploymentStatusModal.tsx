@@ -398,9 +398,7 @@ const DeploymentStatusModal: React.FC<DeploymentStatusModalProps> = ({
       />
       <ModalBody>
         <Stack hasGutter>
-          {activeTab === PROGRESS_TAB && (
-            <DeploymentKueueAlert deploymentStatus={deployment.status} />
-          )}
+          <DeploymentKueueAlert deploymentStatus={deployment.status} />
           <StackItem>
             <Tabs
               activeKey={activeTab}
