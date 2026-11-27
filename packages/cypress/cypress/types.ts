@@ -339,6 +339,8 @@ export type TestConfig = {
   OCI_SECRET_VALUE: string;
   OCI_MODEL_URI: string;
   MAAS_URL?: string;
+  MAAS_EXTERNAL_PROVIDER_ENDPOINT?: string;
+  MAAS_EXTERNAL_PROVIDER_API_KEY?: string;
   MAAS_PORTAL_URL?: string;
   ENABLE_MAAS_PORTAL_E2E?: boolean | string;
   ENABLE_MAAS_PORTAL_ONLY_E2E?: boolean | string;

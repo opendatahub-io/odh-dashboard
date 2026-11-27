@@ -58,6 +58,7 @@ let externalModelName: string;
 let externalModelDescription: string;
 let providerType: string;
 let providerEndpoint: string;
+let providerApiKey: string | undefined;
 let providerAuthType: string;
 let providerConfigPair: {
   key: string;
@@ -87,6 +88,19 @@ const setupExternalModelProject = (scenario: string) => {
   cy.log('Loading external model test data');
   return loadExternalModelFixture('e2e/maas/testExternalModels.yaml')
     .then((fixtureData: ExternalModelTestData) => {
+      const configuredEndpoint: unknown = Cypress.env('MAAS_EXTERNAL_PROVIDER_ENDPOINT');
+      const configuredApiKey: unknown = Cypress.env('MAAS_EXTERNAL_PROVIDER_API_KEY');
+      const endpointOverride =
+        typeof configuredEndpoint === 'string' ? configuredEndpoint.trim() : '';
+      const apiKeyOverride = typeof configuredApiKey === 'string' ? configuredApiKey.trim() : '';
+      if (
+        (configuredEndpoint !== undefined || configuredApiKey !== undefined) &&
+        (!endpointOverride || !apiKeyOverride)
+      ) {
+        throw new Error(
+          'Set both MAAS_EXTERNAL_PROVIDER_ENDPOINT and MAAS_EXTERNAL_PROVIDER_API_KEY to use a test provider override.',
+        );
+      }
       projectName = `${fixtureData.projectResourceName}-${uuid}-${scenario}`;
       existingSecretName = `${fixtureData.existingSecretName}-${uuid}-${scenario}`;
       externalProviderName = `${fixtureData.externalProviderName}-${uuid}-${scenario}`;
@@ -95,7 +109,8 @@ const setupExternalModelProject = (scenario: string) => {
       externalModelName = `${fixtureData.externalModelName}-${uuid}-${scenario}`;
       externalModelDescription = `${fixtureData.externalModelDescription}`;
       providerType = fixtureData.providerType;
-      providerEndpoint = fixtureData.providerEndpoint;
+      providerEndpoint = endpointOverride || fixtureData.providerEndpoint;
+      providerApiKey = apiKeyOverride || undefined;
       providerAuthType = fixtureData.providerAuthType;
       providerConfigPair = fixtureData.providerConfigPair;
       targetModel = fixtureData.targetModel;
@@ -104,9 +119,10 @@ const setupExternalModelProject = (scenario: string) => {
       providerRef = {
         ...fixtureData.providerRef,
         displayName: `${fixtureData.providerRef.displayName}-${uuid}-${scenario}`,
+        endpoint: endpointOverride || fixtureData.providerRef.endpoint,
         newSecret: {
-          ...fixtureData.providerRef.newSecret,
           name: `${fixtureData.providerRef.newSecret.name}-${uuid}-${scenario}`,
+          apiKey: apiKeyOverride || fixtureData.providerRef.newSecret.apiKey,
         },
       };
       pathPlaceholderKey = fixtureData.pathPlaceholderKey;
@@ -137,7 +153,7 @@ const setupExternalModelProject = (scenario: string) => {
     .then(() => {
       ensureAdminOcSession();
       cy.log(`Create a Secret for the External Provider`);
-      createExternalProviderSecret(projectName, existingSecretName);
+      createExternalProviderSecret(projectName, existingSecretName, undefined, providerApiKey);
       checkSecretExists(projectName, existingSecretName);
       setupComplete = true;
     });

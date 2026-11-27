@@ -47,6 +47,10 @@ GEMINI_API_KEY: ''
 OCI_SECRET_VALUE: cmhvYWlfZGFzaGJvYXJkK3Job
 OCI_MODEL_URI: quay.io/my_user/my_oci_model:latest
 MAAS_URL: https://maas.apps.your-cluster.com
+# Optional overrides for both providers in testExternalModels.cy.ts. Set both values
+# in the local test config or CI environment. Use a hostname without a scheme or path.
+# MAAS_EXTERNAL_PROVIDER_ENDPOINT: openai-fixture.apps.your-cluster.com
+# MAAS_EXTERNAL_PROVIDER_API_KEY: your-test-provider-key
 # Used by the Keycloak Portal E2E spec; the OpenShift spec discovers its URL.
 MAAS_PORTAL_URL: https://maas.apps.your-cluster.com/maas-portal/
 ENABLE_MAAS_PORTAL_E2E: false
