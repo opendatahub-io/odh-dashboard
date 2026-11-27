@@ -575,6 +575,11 @@ func (app *App) SetDefaultGuardrailConfigHandler(w http.ResponseWriter, r *http.
 		case errors.As(err, &configNotFound):
 			app.notFoundResponse(w, r)
 		default:
+			var gatewayManaged *repositories.GatewayManagedError
+			if errors.As(err, &gatewayManaged) {
+				app.conflictResponse(w, r, err)
+				return
+			}
 			app.serverErrorResponse(w, r, err)
 		}
 		return
@@ -659,7 +664,17 @@ func (app *App) AttachGuardrailServerConfigHandler(w http.ResponseWriter, r *htt
 			app.notFoundResponse(w, r)
 		case errors.As(err, &configExists):
 			app.conflictResponse(w, r, err)
+		case apierrors.IsForbidden(err):
+			// The repository requires the permission matching the actual
+			// operation (create when the server is absent, update when it
+			// exists); surface a denial as 403 rather than a raw 500.
+			app.forbiddenResponse(w, r, err.Error())
 		default:
+			var gatewayManaged *repositories.GatewayManagedError
+			if errors.As(err, &gatewayManaged) {
+				app.conflictResponse(w, r, err)
+				return
+			}
 			app.serverErrorResponse(w, r, err)
 		}
 		return
@@ -729,6 +744,11 @@ func (app *App) RemoveGuardrailServerConfigHandler(w http.ResponseWriter, r *htt
 		case errors.As(err, &configNotFound):
 			app.notFoundResponse(w, r)
 		default:
+			var gatewayManaged *repositories.GatewayManagedError
+			if errors.As(err, &gatewayManaged) {
+				app.conflictResponse(w, r, err)
+				return
+			}
 			app.serverErrorResponse(w, r, err)
 		}
 		return

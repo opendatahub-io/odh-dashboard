@@ -45,9 +45,6 @@ func NewGuardrailsRepository(local *GuardrailsLocalConfig) *GuardrailsRepository
 	return &GuardrailsRepository{local: local}
 }
 
-// GetTemplates lists the guardrail configuration templates: the platform
-// templates plus, when a user namespace is given, the user-created template
-// ConfigMaps in that namespace. Each template is tagged with its source.
 // GetTemplates lists the platform catalog: guardrail configuration
 // templates shipped by the trustyai-service-operator in the shared
 // namespace. The catalog is read-only; user-authored configurations are
@@ -219,23 +216,24 @@ func (r *GuardrailsRepository) GetTemplate(client k8s.KubernetesClientInterface,
 	return detail, nil
 }
 
-// IsDeploymentConfigError reports a delete attempt against a per-deployment
-// configuration copy rather than a template. Deleting the copy would break
-// its guardrail deployment; the deployment should be deleted instead.
-type IsDeploymentConfigError struct {
-	Name string
-}
-
-func (e *IsDeploymentConfigError) Error() string {
-	return fmt.Sprintf(
-		"config map %s is a guardrail deployment configuration, not a template; delete its guardrail deployment instead",
-		e.Name)
-}
-
 // DeleteTemplate deletes a user-created guardrail template. Operator-managed
 // templates and hand-written ConfigMaps are rejected, and so are the
 // per-deployment configuration copies (deleting one would break its
 // deployment).
+// GatewayManagedError reports a mutation attempt against a server running
+// in AI Gateway mode: the operator manages its workloads and configuration
+// copies in the AI Gateway infra namespace, so configurations can only be
+// changed by deleting and recreating the server.
+type GatewayManagedError struct {
+	Server string
+}
+
+func (e *GatewayManagedError) Error() string {
+	return fmt.Sprintf(
+		"guardrails server %s runs in AI Gateway mode; its configurations are managed by the AI Gateway — delete and recreate the server to change them",
+		e.Server)
+}
+
 // ConfigurationInUseError reports a delete attempt against a configuration
 // referenced by a guardrails server. Detach it from the server first.
 type ConfigurationInUseError struct {
@@ -538,9 +536,8 @@ func templateAnnotations(description string) map[string]string {
 	return annotations
 }
 
-// CreateTemplate creates a user guardrail template (a single config.yaml) as
-// a ConfigMap in the user's namespace, labeled so it merges into the template
-// catalog and is recognizable as dashboard-managed.
+// CreateConfiguration creates a guardrail configuration (a single
+// config.yaml) as a ConfigMap in the user's namespace.
 func (r *GuardrailsRepository) CreateConfiguration(
 	client k8s.KubernetesClientInterface,
 	ctx context.Context,
@@ -579,9 +576,10 @@ func (r *GuardrailsRepository) CreateConfiguration(
 	return &template, nil
 }
 
-// UpdateTemplate updates a dashboard-created user template's config.yaml and
-// description. Templates not created by the dashboard are rejected so
-// operator-managed and hand-written ConfigMaps are never modified.
+// UpdateConfiguration updates a dashboard-created configuration's
+// config.yaml and description. Configurations not created by the dashboard
+// are rejected so operator-managed and hand-written ConfigMaps are never
+// modified.
 func (r *GuardrailsRepository) UpdateConfiguration(
 	client k8s.KubernetesClientInterface,
 	ctx context.Context,
@@ -784,6 +782,9 @@ func (r *GuardrailsRepository) AttachConfigurationToServer(
 	}
 	serverExists := err == nil
 	if serverExists {
+		if nestedBool(item, "spec", "aiGatewayMode") {
+			return nil, &GatewayManagedError{Server: serverName}
+		}
 		for _, entry := range nestedNemoConfigs(item) {
 			if entry.Name == request.ConfigID {
 				return nil, &ConfigIDExistsError{Server: serverName, ConfigID: request.ConfigID}
@@ -933,6 +934,9 @@ func (r *GuardrailsRepository) RemoveConfigFromServer(
 		}
 		return false, fmt.Errorf("error fetching guardrails server %s: %w", serverName, err)
 	}
+	if nestedBool(item, "spec", "aiGatewayMode") {
+		return false, &GatewayManagedError{Server: serverName}
+	}
 
 	entries := nestedNemoConfigs(item)
 	_, found := findNemoConfig(entries, configID)
@@ -994,6 +998,10 @@ func (r *GuardrailsRepository) SetDefaultConfig(
 		return nil, fmt.Errorf("error fetching guardrails server %s: %w", serverName, err)
 	}
 
+	if nestedBool(item, "spec", "aiGatewayMode") {
+		return nil, &GatewayManagedError{Server: serverName}
+	}
+
 	entries := nestedNemoConfigs(item)
 	if _, found := findNemoConfig(entries, configID); !found {
 		return nil, &ConfigNotFoundError{Server: serverName, ConfigID: configID}
@@ -1033,15 +1041,6 @@ func (r *GuardrailsRepository) SetDefaultConfig(
 		EnvVarNames:     nestedEnvVarNames(updatedCR),
 	}
 	return detail, nil
-}
-
-// toStringSlice converts a string slice for unstructured nesting.
-func toStringSlice(values []string) []interface{} {
-	result := make([]interface{}, 0, len(values))
-	for _, value := range values {
-		result = append(result, value)
-	}
-	return result
 }
 
 // ValidateModelWiring checks the model wiring fields and normalizes the
@@ -1132,10 +1131,28 @@ func injectMainModel(configYAML string, wiring *models.GuardrailModelWiring) (st
 // rather than failing the whole listing.
 func (r *GuardrailsRepository) resolveConfigSources(client k8s.KubernetesClientInterface, ctx context.Context, namespace string, names map[string]bool) map[string]models.GuardrailConfigSource {
 	sources := make(map[string]models.GuardrailConfigSource, len(names))
+
+	// One labeled list covers the guardrail ConfigMaps (the common case);
+	// only referenced ConfigMaps outside that label fall back to
+	// individual gets.
+	indexed := make(map[string]*corev1.ConfigMap)
+	if listed, err := client.ListConfigMapsByLabel(ctx, namespace, constants.GuardrailsTemplateLabel); err == nil {
+		for i := range listed {
+			indexed[listed[i].Name] = &listed[i]
+		}
+	}
+
 	for name := range names {
 		source := models.GuardrailConfigSource{Name: name, Found: false}
-		configMap, err := client.GetConfigMap(ctx, namespace, name)
-		if err == nil {
+		configMap, found := indexed[name]
+		if !found {
+			fetched, err := client.GetConfigMap(ctx, namespace, name)
+			if err == nil {
+				configMap = fetched
+				found = true
+			}
+		}
+		if found {
 			source.Found = true
 			source.Keys = sortedKeys(configMap.Data)
 			source.IsOperatorTemplate = configMap.Labels[operatorTemplatePartOfLabel] == operatorTemplatePartOfValue

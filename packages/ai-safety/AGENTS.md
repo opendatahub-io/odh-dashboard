@@ -181,17 +181,26 @@ cd frontend && pnpm run test:cypress-ci -- --spec "**/testfile.cy.ts"
 
 ### Current Endpoints
 
-| Method | Path                                    | Description                                                 |
-| ------ | --------------------------------------- | ----------------------------------------------------------- |
-| GET    | `/healthcheck`                          | Liveness probe                                              |
-| GET    | `/api/v1/user`                          | Returns authenticated user info                             |
-| GET    | `/api/v1/namespaces`                    | List namespaces (dev/mock mode only)                        |
-| GET    | `/api/v1/guardrails/templates`          | List templates: platform catalog plus user namespace        |
-| GET    | `/api/v1/guardrails/templates/{name}`   | Get a guardrail template with full file contents            |
-| GET    | `/api/v1/guardrails/deployments`        | List NemoGuardrails deployments in a namespace (SSAR-gated) |
-| POST   | `/api/v1/guardrails/deployments`        | Deploy a template (SSAR-gated on create configmaps + CRs)   |
-| GET    | `/api/v1/guardrails/deployments/{name}` | Get a NemoGuardrails deployment with its full specification |
-| DELETE | `/api/v1/guardrails/deployments/{name}` | Delete a deployment and its dashboard-created ConfigMaps    |
+| Method | Path                                                        | Description                                                   |
+| ------ | ----------------------------------------------------------- | ------------------------------------------------------------- |
+| GET    | `/healthcheck`                                              | Liveness probe                                                |
+| GET    | `/api/v1/user`                                              | Returns authenticated user info                               |
+| GET    | `/api/v1/namespaces`                                        | List namespaces (dev/mock mode only)                          |
+| GET    | `/api/v1/guardrails/templates`                              | List the platform template catalog                            |
+| GET    | `/api/v1/guardrails/templates/{name}`                       | Get a guardrail template with full file contents              |
+| GET    | `/api/v1/guardrails/configurations`                         | List guardrail configurations in a namespace                  |
+| POST   | `/api/v1/guardrails/configurations`                         | Create a configuration (config.yaml, template clone, or both) |
+| GET    | `/api/v1/guardrails/configurations/{name}`                  | Get a configuration with its file contents                    |
+| PUT    | `/api/v1/guardrails/configurations/{name}`                  | Update a configuration's config.yaml and description          |
+| DELETE | `/api/v1/guardrails/configurations/{name}`                  | Delete a configuration (blocked while attached, 409)          |
+| GET    | `/api/v1/guardrails/servers`                                | List NemoGuardrails servers in a namespace                    |
+| GET    | `/api/v1/guardrails/servers/{name}`                         | Get a server with its full specification                      |
+| DELETE | `/api/v1/guardrails/servers/{name}`                         | Delete a server CR (configurations remain, detached)          |
+| POST   | `/api/v1/guardrails/servers/{name}/configs`                 | Attach configurations, creating the server when absent        |
+| DELETE | `/api/v1/guardrails/servers/{name}/configs/{configId}`      | Detach a configuration (last one deletes the server)          |
+| PUT    | `/api/v1/guardrails/servers/{name}/default`                 | Change the server's default configuration                     |
+| POST   | `/api/v1/guardrails/servers/{name}/configs/{configId}/test` | Test a configuration with a message                           |
+| GET    | `/api/v1/models`                                            | List served models available for wiring                       |
 
 Guardrails notes:
 

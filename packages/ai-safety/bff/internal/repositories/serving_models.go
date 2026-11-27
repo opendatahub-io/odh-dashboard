@@ -28,7 +28,9 @@ func (r *GuardrailsRepository) GetServingModels(
 
 	inferenceServices, err := client.ListInferenceServices(ctx, namespace)
 	if err != nil {
-		if !apierrors.IsForbidden(err) {
+		// A missing CRD (NotFound) or a resource the user may not list
+		// (Forbidden) means the resource type contributes no models.
+		if !apierrors.IsForbidden(err) && !apierrors.IsNotFound(err) {
 			return nil, fmt.Errorf("error fetching InferenceServices: %w", err)
 		}
 		inferenceServices = nil
@@ -41,7 +43,9 @@ func (r *GuardrailsRepository) GetServingModels(
 
 	llmInferenceServices, err := client.ListLLMInferenceServices(ctx, namespace)
 	if err != nil {
-		if !apierrors.IsForbidden(err) {
+		// A missing CRD (NotFound) or a resource the user may not list
+		// (Forbidden) means the resource type contributes no models.
+		if !apierrors.IsForbidden(err) && !apierrors.IsNotFound(err) {
 			return nil, fmt.Errorf("error fetching LLMInferenceServices: %w", err)
 		}
 		llmInferenceServices = nil

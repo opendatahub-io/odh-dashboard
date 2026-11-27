@@ -13,10 +13,6 @@ const (
 	// template ConfigMaps, both operator-shipped templates and user namespace copies.
 	GuardrailsTemplateLabel = "nemo-guardrails-config=true"
 
-	// GuardrailsOperatorTemplateLabel is the label applied to ConfigMaps managed by the
-	// trustyai-service-operator, used to distinguish operator templates from user copies.
-	GuardrailsOperatorTemplateLabel = "platform.opendatahub.io/part-of=trustyai-module-operator"
-
 	// DashboardManagedLabel marks ConfigMaps created by the dashboard (for
 	// example the per-deployment template copies); the delete flow only
 	// removes ConfigMaps carrying it.
