@@ -18,6 +18,7 @@ describe('LLM-d deployment extension entry point', () => {
         'model-serving.deployment/assemble-model-resource',
         'model-serving.deployment/tracking-properties',
         'model-serving.deployments-table/start-stop-action',
+        'model-serving.platform/fetch-deployment-status',
       ]),
     );
     const gateway = deployments.filter(

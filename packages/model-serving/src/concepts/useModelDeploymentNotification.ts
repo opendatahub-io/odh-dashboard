@@ -5,152 +5,200 @@ import {
   NotificationResponseStatus,
   NotificationWatcherContext,
 } from '@odh-dashboard/ui-core';
+import { useResolvedExtensions } from '@odh-dashboard/plugin-core';
 import { FAST_POLL_INTERVAL } from '@odh-dashboard/ui-core/utilities';
 import { ModelDeploymentState } from '@odh-dashboard/model-serving/shared';
-import { useResolvedDeploymentExtension } from '../concepts/extensionUtils';
-import {
-  Deployment,
-  isModelServingPlatformFetchDeploymentStatus,
-  ModelServingPlatformFetchDeploymentStatus,
-} from '../../extension-points';
+import { Deployment, isModelServingPlatformFetchDeploymentStatus } from '../../extension-points';
 
 type ModelDeploymentNotification = {
   watchDeployment: () => void;
 };
 
-export const useModelDeploymentNotification = (
+export type DeploymentOutcomeWatchOptions = {
+  /**
+   * Count a failure observed before any non-failed state was seen (null/UNKNOWN last
+   * state) as a notifiable transition. Intended for freshly created deployments, where a
+   * fast failure (e.g. an unschedulable pod) can settle before a PENDING state is ever
+   * observed. Leave off for restart flows, where the pre-existing status may be stale.
+   */
+  immediateFailure?: boolean;
+};
+
+/**
+ * Registers a notification watcher for a deployment's outcome. Resolves the platform's
+ * status-fetch extension at call time, so the registrar can be invoked with a deployment
+ * that only becomes known then (e.g. the wizard's created deployment).
+ */
+export const useDeploymentOutcomeRegistrar = (): ((
   deployment: Deployment,
-): ModelDeploymentNotification => {
-  const { namespace } = deployment.model.metadata;
-
-  const [fetchDeploymentExtension, fetchDeploymentExtensionLoaded] =
-    useResolvedDeploymentExtension<ModelServingPlatformFetchDeploymentStatus>(
-      isModelServingPlatformFetchDeploymentStatus,
-      deployment,
-    );
-
+  options?: DeploymentOutcomeWatchOptions,
+) => void) => {
   const navigate = useNavigate();
   const notification = useNotification();
   const { registerNotification } = React.useContext(NotificationWatcherContext);
-  // Holds initial deployment state when the notification is registered, and updates when the deployment state changes
-  const lastSeenState = React.useRef<ModelDeploymentState | null>(null);
+  const [fetchDeploymentExtensions, fetchDeploymentExtensionsLoaded] = useResolvedExtensions(
+    isModelServingPlatformFetchDeploymentStatus,
+  );
 
-  const watchDeployment = React.useCallback(() => {
-    registerNotification({
-      callbackDelay: FAST_POLL_INTERVAL,
-      callback: async () => {
-        try {
-          if (!fetchDeploymentExtensionLoaded) {
-            return { status: NotificationResponseStatus.REPOLL };
-          }
+  return React.useCallback(
+    (deployment: Deployment, options?: DeploymentOutcomeWatchOptions) => {
+      const { immediateFailure = false } = options ?? {};
+      const { namespace } = deployment.model.metadata;
 
-          if (!fetchDeploymentExtension) {
-            return { status: NotificationResponseStatus.STOP };
-          }
-
-          const fetchedDeployment = await fetchDeploymentExtension.properties.fetch(
-            deployment.model.metadata.name,
-            deployment.model.metadata.namespace,
-          );
-          const deploymentStatus = fetchedDeployment?.status;
-
-          const currentStatus = deploymentStatus;
-          if (!currentStatus) {
-            return { status: NotificationResponseStatus.STOP };
-          }
-
-          const deploymentState = currentStatus.state;
-          const {
-            isStarting: isStartingState,
-            isRunning: isRunningState,
-            isStopped: isStoppedState,
-          } = currentStatus.stoppedStates || {};
-          const isFailedState = deploymentState === ModelDeploymentState.FAILED_TO_LOAD;
-
-          // Track previous state of the deployment
-          let lastState = lastSeenState.current;
-
-          // Reset lastState if we're transitioning from a failed state to a starting state
-          if (
-            lastState === ModelDeploymentState.FAILED_TO_LOAD &&
-            (deploymentState === ModelDeploymentState.UNKNOWN ||
-              deploymentState === ModelDeploymentState.PENDING)
-          ) {
-            lastSeenState.current = null;
-            lastState = null;
-          } else {
-            lastSeenState.current = deploymentState;
-          }
-
-          // Only consider it failed if it's not stopped, the state is FAILED_TO_LOAD, and the last state was PENDING
-          const isFailed = isFailedState && lastState === ModelDeploymentState.PENDING;
-
-          if (isFailed) {
-            notification.error(
-              'Model deployment failed',
-              currentStatus.message ||
-                'Failed to load the model. Please check the model configuration and try again.',
-              [
-                {
-                  title: 'View deployment',
-                  onClick: () => navigate(`/ai-hub/models/deployments/${namespace}`),
-                },
-              ],
-            );
-            return { status: NotificationResponseStatus.STOP };
-          }
-
-          if (isRunningState && lastState === ModelDeploymentState.LOADED) {
-            // Model is running, stop polling
-            return { status: NotificationResponseStatus.STOP };
-          }
-
-          if (isStoppedState) {
-            // Model appears stopped, but let's continue polling for a bit to see if it's just in transition
-            // Only stop if we've seen the same stopped state multiple times
-            if (lastState === ModelDeploymentState.UNKNOWN || lastState === null) {
-              // First time seeing this state, continue polling
+      registerNotification({
+        callbackDelay: FAST_POLL_INTERVAL,
+        callback: async () => {
+          try {
+            if (!fetchDeploymentExtensionsLoaded) {
               return { status: NotificationResponseStatus.REPOLL };
             }
-            // Model is genuinely stopped, stop polling
+
+            const fetchDeploymentExtension =
+              fetchDeploymentExtensions.find(
+                (ext) => ext.properties.platform === deployment.modelServingPlatformId,
+              ) ?? null;
+            if (!fetchDeploymentExtension) {
+              return { status: NotificationResponseStatus.STOP };
+            }
+
+            const fetchedDeployment = await fetchDeploymentExtension.properties.fetch(
+              deployment.model.metadata.name,
+              deployment.model.metadata.namespace,
+            );
+            const deploymentStatus = fetchedDeployment?.status;
+
+            const currentStatus = deploymentStatus;
+            if (!currentStatus) {
+              return { status: NotificationResponseStatus.STOP };
+            }
+
+            const deploymentState = currentStatus.state;
+            const {
+              isStarting: isStartingState,
+              isRunning: isRunningState,
+              isStopped: isStoppedState,
+            } = currentStatus.stoppedStates || {};
+            const isFailedState = deploymentState === ModelDeploymentState.FAILED_TO_LOAD;
+
+            // Track previous state of the deployment
+            let lastState = lastSeenState(deployment);
+
+            // Reset lastState if we're transitioning from a failed state to a starting state
+            if (
+              lastState === ModelDeploymentState.FAILED_TO_LOAD &&
+              (deploymentState === ModelDeploymentState.UNKNOWN ||
+                deploymentState === ModelDeploymentState.PENDING)
+            ) {
+              setLastSeenState(deployment, null);
+              lastState = null;
+            } else {
+              setLastSeenState(deployment, deploymentState);
+            }
+
+            // Only consider it failed if the state is FAILED_TO_LOAD and the last state was
+            // PENDING — or, for freshly created deployments, that nothing was observed yet
+            // (fast failures can settle before a PENDING poll ever runs).
+            const isFailed =
+              isFailedState &&
+              (lastState === ModelDeploymentState.PENDING ||
+                (immediateFailure &&
+                  (lastState === null || lastState === ModelDeploymentState.UNKNOWN)));
+
+            if (isFailed) {
+              notification.error(
+                'Model deployment failed',
+                currentStatus.message ||
+                  'Failed to load the model. Please check the model configuration and try again.',
+                [
+                  {
+                    title: 'View deployment',
+                    onClick: () => navigate(`/ai-hub/models/deployments/${namespace}`),
+                  },
+                ],
+              );
+              return { status: NotificationResponseStatus.STOP };
+            }
+
+            if (isRunningState && lastState === ModelDeploymentState.LOADED) {
+              // Model is running, stop polling
+              return { status: NotificationResponseStatus.STOP };
+            }
+
+            if (isStoppedState) {
+              // Model appears stopped, but let's continue polling for a bit to see if it's just in transition
+              // Only stop if we've seen the same stopped state multiple times
+              if (lastState === ModelDeploymentState.UNKNOWN || lastState === null) {
+                // First time seeing this state, continue polling
+                return { status: NotificationResponseStatus.REPOLL };
+              }
+              // Model is genuinely stopped, stop polling
+              return { status: NotificationResponseStatus.STOP };
+            }
+
+            if (
+              isStartingState ||
+              lastState === ModelDeploymentState.PENDING ||
+              lastState === ModelDeploymentState.LOADING
+            ) {
+              // Model is still starting/loading, continue polling
+              return { status: NotificationResponseStatus.REPOLL };
+            }
+
             return { status: NotificationResponseStatus.STOP };
-          }
+          } catch (error: unknown) {
+            // If we can't fetch the inference service, it was probably deleted
+            const errorMessage = error instanceof Error ? error.message : String(error);
+            if (errorMessage.includes('404') || errorMessage.includes('not found')) {
+              // Model was deleted, stop polling
+              return { status: NotificationResponseStatus.STOP };
+            }
 
-          if (
-            isStartingState ||
-            lastState === ModelDeploymentState.PENDING ||
-            lastState === ModelDeploymentState.LOADING
-          ) {
-            // Model is still starting/loading, continue polling
-            return { status: NotificationResponseStatus.REPOLL };
+            notification.error('Error checking model deployment', errorMessage);
+            return {
+              status: NotificationResponseStatus.STOP,
+            };
           }
+        },
+      });
+    },
+    [
+      registerNotification,
+      navigate,
+      notification,
+      fetchDeploymentExtensions,
+      fetchDeploymentExtensionsLoaded,
+    ],
+  );
+};
 
-          return { status: NotificationResponseStatus.STOP };
-        } catch (error: unknown) {
-          // If we can't fetch the inference service, it was probably deleted
-          const errorMessage = error instanceof Error ? error.message : String(error);
-          if (errorMessage.includes('404') || errorMessage.includes('not found')) {
-            // Model was deleted, stop polling
-            return { status: NotificationResponseStatus.STOP };
-          }
+// Last-seen state keyed by the deployment identity, mirroring the per-registration ref the
+// row-scoped hook used. Keyed weakly so registrations for unmounted rows can be collected.
+//
+// IDENTITY CONSTRAINT: the key is the specific object passed to registerOutcomeWatch —
+// the callback closure holds that reference, so the entry is stable for the registration's
+// lifetime. If a caller ever re-registers with a recreated deployment object (e.g. a fresh
+// watch emission), the new registration starts with lastState = null (WeakMap miss), which
+// resets the transition tracking. With immediateFailure this can re-enable a first-poll
+// failure toast; without it, the PENDING precondition is reset. No current caller
+// re-registers with recreated objects — the wizard passes its created deployment once,
+// and the Start button passes the row's current deployment once per click.
+const lastSeenStates = new WeakMap<Deployment, ModelDeploymentState | null>();
 
-          notification.error('Error checking model deployment', errorMessage);
-          return {
-            status: NotificationResponseStatus.STOP,
-          };
-        }
-      },
-    });
-  }, [
-    registerNotification,
-    navigate,
-    namespace,
-    deployment.model.metadata.name,
-    deployment.model.metadata.namespace,
-    notification,
-    fetchDeploymentExtension,
-    fetchDeploymentExtensionLoaded,
-  ]);
+const lastSeenState = (deployment: Deployment): ModelDeploymentState | null =>
+  lastSeenStates.get(deployment) ?? null;
+
+const setLastSeenState = (deployment: Deployment, state: ModelDeploymentState | null): void => {
+  lastSeenStates.set(deployment, state);
+};
+
+export const useModelDeploymentNotification = (
+  deployment: Deployment,
+): ModelDeploymentNotification => {
+  const registerOutcomeWatch = useDeploymentOutcomeRegistrar();
+
+  const watchDeployment = React.useCallback(() => {
+    registerOutcomeWatch(deployment);
+  }, [registerOutcomeWatch, deployment]);
 
   return { watchDeployment };
 };

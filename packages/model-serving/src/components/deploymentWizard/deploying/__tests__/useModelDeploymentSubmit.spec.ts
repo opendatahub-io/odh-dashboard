@@ -11,6 +11,9 @@ jest.mock('../useDeployMethod');
 jest.mock('../../useWizardFieldApply');
 jest.mock('../useWizardFieldPreDeploy');
 jest.mock('../useWizardFieldPostDeploy');
+jest.mock('../../../../concepts/useModelDeploymentNotification', () => ({
+  useDeploymentOutcomeRegistrar: () => jest.fn(),
+}));
 jest.mock('../../../../shared/tracking/useModelDeployedTracking', () => ({
   useModelDeployedTracking: () => ({ fireModelDeployedTracking: jest.fn() }),
 }));

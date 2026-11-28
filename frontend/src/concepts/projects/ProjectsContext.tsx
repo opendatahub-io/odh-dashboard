@@ -173,6 +173,9 @@ const ProjectsContextProvider: React.FC<ProjectsProviderProps> = ({ children }) 
       updatePreferredProject,
       loaded,
       loadError,
+      // The OpenShift Project watch has no listing-permission distinction: a failed
+      // listing surfaces as loadError, and an empty result is genuinely empty.
+      listingUnavailable: false,
       waitForProject,
     }),
     [

@@ -385,16 +385,20 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
       updatePreferredProject,
       loaded,
       loadError,
+      // Distinguishes "the listing was denied" from a genuine empty project list; the
+      // unified selector falls back to per-name discovery in this state.
+      listingUnavailable,
       waitForProject,
     }),
     [
       projects,
       modelServingProjects,
       nonActiveProjects,
-      preferredProject,
-      updatePreferredProject,
       loaded,
       loadError,
+      preferredProject?.metadata.name,
+      updatePreferredProject,
+      listingUnavailable,
       waitForProject,
     ],
   );

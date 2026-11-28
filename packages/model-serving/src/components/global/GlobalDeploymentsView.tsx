@@ -8,6 +8,7 @@ import { GlobalNoModelsView } from './GlobalNoModelsView';
 import GlobalDeploymentsTable from './GlobalDeploymentsTable';
 import ModelServingProjectSelection from './ModelServingProjectSelection';
 import NoProjectsPage from './NoProjectsPage';
+import ProjectsUnavailablePage from './ProjectsUnavailablePage';
 import GlobalModelsLoading from './GlobalModelsLoading';
 import { deploymentsInternalPath, deploymentsLegacyPath } from './deploymentsPaths';
 import { ModelDeploymentsContext } from '../../concepts/ModelDeploymentsContext';
@@ -28,7 +29,7 @@ const GlobalDeploymentsView: React.FC<GlobalDeploymentsViewProps> = ({
   hidePageDescription = false,
   useSubTabPaths = false,
 }) => {
-  const { preferredProject } = React.useContext(ProjectsContext);
+  const { preferredProject, loadError, listingUnavailable } = React.useContext(ProjectsContext);
   const navigate = useNavigate();
 
   const { hasDeployMethods } = useModelServingDeployMethods();
@@ -66,9 +67,15 @@ const GlobalDeploymentsView: React.FC<GlobalDeploymentsViewProps> = ({
     }
     return {
       pageErrors: errors.toSorted((a, b) => a.message.localeCompare(b.message)),
-      forbiddenPlatforms: forbidden,
+      // A platform whose deployments are rendered is not "unavailable", even when some of
+      // its auxiliary watches were denied (e.g. a caller without config-resource read
+      // rights still sees that platform's deployments). Only claim unavailability for
+      // platforms that contributed nothing to the table.
+      forbiddenPlatforms: forbidden.filter(
+        (platform) => !(deployments ?? []).some((d) => d.modelServingPlatformId === platform),
+      ),
     };
-  }, [errorsByPlatform, isForbiddenError]);
+  }, [errorsByPlatform, isForbiddenError, deployments]);
   const hasDeploymentErrors = pageErrors.length > 0;
   const hasForbiddenPlatforms = forbiddenPlatforms.length > 0;
   const pageDescription = hidePageDescription
@@ -84,8 +91,8 @@ const GlobalDeploymentsView: React.FC<GlobalDeploymentsViewProps> = ({
       data-testid="error-loading-deployments"
     >
       <List>
-        {pageErrors.map((error) => (
-          <ListItem key={error.message}>{error.message}</ListItem>
+        {pageErrors.map((error, index) => (
+          <ListItem key={`${index}-${error.message}`}>{error.message}</ListItem>
         ))}
       </List>
     </Alert>
@@ -130,7 +137,9 @@ const GlobalDeploymentsView: React.FC<GlobalDeploymentsViewProps> = ({
         }
         empty={isEmpty}
         emptyStatePage={
-          projects.length === 0 ? (
+          projects.length === 0 && (loadError || listingUnavailable) ? (
+            <ProjectsUnavailablePage message={loadError?.message} />
+          ) : projects.length === 0 ? (
             <NoProjectsPage />
           ) : !hasDeployMethods ? (
             <EmptyModelServingPlatform />

@@ -8,7 +8,12 @@ import {
   checkModelPodStatus,
   type ModelStatus,
 } from '@odh-dashboard/model-serving/shared';
-import { k8sPatchResource } from '@openshift/dynamic-plugin-sdk-utils';
+import {
+  k8sGetResource,
+  k8sListResourceItems,
+  k8sPatchResource,
+} from '@openshift/dynamic-plugin-sdk-utils';
+import { SupportedArea } from '@odh-dashboard/plugin-core/areas';
 import type { K8sAPIOptions, K8sWatchResult, PodKind } from '@odh-dashboard/k8s-core';
 import { PodModel } from '@odh-dashboard/k8s-core/api/models';
 import { groupVersionKind } from '@odh-dashboard/k8s-core/api/k8sUtils';
@@ -276,4 +281,42 @@ export const getLLMInferenceServiceStatusMessage = (
     is.status?.conditions?.find((condition) => condition.type === 'Ready')?.message ?? 'Unknown';
 
   return stateMessage;
+};
+
+/**
+ * Fetch a single LLMd deployment's status by name (used by the deployment outcome
+ * watcher). Kueue status is not resolved on this path: it is optional for the state
+ * computation and unavailable on clusters without Kueue.
+ */
+export const fetchLLMdDeploymentStatus = async (
+  name: string,
+  namespace: string,
+): Promise<LLMdDeployment | null> => {
+  try {
+    const inferenceService = await k8sGetResource<LLMInferenceServiceKind>({
+      model: LLMInferenceServiceModel,
+      queryOptions: { name, ns: namespace },
+    });
+
+    const deploymentPods = await k8sListResourceItems<PodKind>({
+      model: PodModel,
+      queryOptions: {
+        ns: namespace,
+        queryParams: {
+          labelSelector: `app.kubernetes.io/part-of=llminferenceservice,app.kubernetes.io/name=${name}`,
+        },
+      },
+    });
+
+    return {
+      modelServingPlatformId: SupportedArea.LLMD_SERVING,
+      model: inferenceService,
+      status: getLLMdDeploymentStatus(inferenceService, deploymentPods),
+    };
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('404')) {
+      return null;
+    }
+    throw error;
+  }
 };

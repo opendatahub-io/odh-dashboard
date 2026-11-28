@@ -17,6 +17,7 @@ import { WizardFormState } from '../useDeploymentWizardReducer';
 import { ModelDeploymentWizardViewMode } from '../ModelDeploymentWizard';
 import { ExternalDataMap, isExternalDataReady } from '../ExternalDataLoader';
 import { useModelDeployedTracking } from '../../../shared/tracking/useModelDeployedTracking';
+import { useDeploymentOutcomeRegistrar } from '../../../concepts/useModelDeploymentNotification';
 
 /**
  * Get the onSubmit function to create / update the deployment.
@@ -62,6 +63,12 @@ export const useModelDeploymentSubmit = (
   );
   const { runPreDeploy, preDeployExtensionsLoaded } = useWizardFieldPreDeploy(formState);
   const { runPostDeploy, postDeployExtensionsLoaded } = useWizardFieldPostDeploy(formState);
+  // Watch the deployment's outcome after a successful submit: an asynchronous failure
+  // (e.g. unschedulable pod or an unreachable model) surfaces as a toast with a View
+  // deployment action. immediateFailure covers fast failures that settle before a
+  // PENDING state is ever observed; the deployment is freshly created, so its first
+  // observed state cannot be stale.
+  const registerDeploymentOutcome = useDeploymentOutcomeRegistrar();
 
   const isReadinessLoading =
     !deployMethodLoaded ||
@@ -119,7 +126,7 @@ export const useModelDeploymentSubmit = (
             ),
         );
 
-        await deployModel(
+        const deploymentResult = await deployModel(
           formState,
           externalData,
           secretOps,
@@ -135,6 +142,7 @@ export const useModelDeploymentSubmit = (
           runPreDeploy,
           runPostDeploy,
         );
+        registerDeploymentOutcome(deploymentResult, { immediateFailure: true });
 
         try {
           await fireModelDeployedTracking('submit', true);
@@ -171,6 +179,7 @@ export const useModelDeploymentSubmit = (
       applyAllFieldDataFn,
       runPreDeploy,
       runPostDeploy,
+      registerDeploymentOutcome,
       exitWizardOnSubmit,
       fireModelDeployedTracking,
     ],

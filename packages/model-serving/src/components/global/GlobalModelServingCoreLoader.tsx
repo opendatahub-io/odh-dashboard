@@ -6,6 +6,7 @@ import InvalidProject from '@odh-dashboard/ui-core/components/InvalidProject';
 import { useHostApi } from '@odh-dashboard/plugin-core';
 import { getStoredPreferredProject } from '@odh-dashboard/ui-core/context/getStoredPreferredProject';
 import NoProjectsPage from './NoProjectsPage';
+import ProjectsUnavailablePage from './ProjectsUnavailablePage';
 import ModelServingProjectSelection from './ModelServingProjectSelection';
 
 type ApplicationPageProps = React.ComponentProps<typeof ApplicationsPage>;
@@ -24,11 +25,17 @@ const GlobalModelServingCoreLoader: React.FC<GlobalModelServingCoreLoaderProps> 
     contexts: { ModelServingContextProvider },
   } = useHostApi();
   const { namespace } = useParams<{ namespace: string }>();
-  const { projects, preferredProject } = React.useContext(ProjectsContext);
+  const { projects, preferredProject, loadError, listingUnavailable } =
+    React.useContext(ProjectsContext);
   const storedProject = getStoredPreferredProject(projects);
 
   let renderStateProps: ApplicationPageRenderState & { children?: React.ReactNode };
-  if (projects.length === 0) {
+  if (projects.length === 0 && (loadError || listingUnavailable)) {
+    renderStateProps = {
+      empty: true,
+      emptyStatePage: <ProjectsUnavailablePage message={loadError?.message} />,
+    };
+  } else if (projects.length === 0) {
     renderStateProps = {
       empty: true,
       emptyStatePage: <NoProjectsPage />,

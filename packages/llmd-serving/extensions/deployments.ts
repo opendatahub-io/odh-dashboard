@@ -284,6 +284,17 @@ export const startStopAction: LLMDServingExtension = {
   },
 };
 
+export const fetchDeploymentStatusExtension: LLMDServingExtension = {
+  type: 'model-serving.platform/fetch-deployment-status',
+  properties: {
+    platform: SupportedArea.LLMD_SERVING,
+    fetch: () => import('../src/deployments/status').then((m) => m.fetchLLMdDeploymentStatus),
+  },
+  flags: {
+    required: [SupportedArea.LLMD_SERVING],
+  },
+};
+
 const extensions: LLMDServingExtension[] = [
   ...lifecycleExtensions,
   modelServerFieldOverride,
@@ -293,6 +304,7 @@ const extensions: LLMDServingExtension[] = [
   llmdTrackingPropertiesExtension,
   deploymentMethodExtractorExtensionLllmdOnly,
   startStopAction,
+  fetchDeploymentStatusExtension,
 ];
 
 export default extensions;

@@ -8,6 +8,7 @@ import {
   llmdTrackingPropertiesExtension,
   deploymentMethodExtractorExtensionLllmdOnly,
   startStopAction,
+  fetchDeploymentStatusExtension,
 } from './deployments';
 import {
   modelAvailabilityFieldOverride,
@@ -52,6 +53,7 @@ const extensions: LLMDServingExtension[] = [
   deploymentMethodExtractorExtensionLllmdOnly,
   deploymentMethodExtractorExtensionvLLMOnMaaS,
   startStopAction,
+  fetchDeploymentStatusExtension,
   ...settingsExtensions,
 ];
 export default extensions;
