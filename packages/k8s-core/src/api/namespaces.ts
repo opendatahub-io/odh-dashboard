@@ -94,8 +94,27 @@ export const patchNamespaceMetadata = async (
   const namespace = await getNamespace(name, opts);
   const patches = buildNamespaceMetadataPatches(namespace, change);
   if (patches.length > 0) {
+    // Guard against concurrent modifications: if another actor changed the namespace
+    // between the GET and this PATCH, the test op fails and the patch is rejected
+    // (matching the secret patch pattern in the host's patchSecretWithOwnerReference).
+    const conflictGuard = namespace.metadata.resourceVersion
+      ? [
+          {
+            op: 'test' as const,
+            path: '/metadata/resourceVersion',
+            value: namespace.metadata.resourceVersion,
+          },
+        ]
+      : [];
     await k8sPatchResource<ProjectKind>(
-      applyK8sAPIOptions({ model: NamespaceModel, queryOptions: { name }, patches }, opts),
+      applyK8sAPIOptions(
+        {
+          model: NamespaceModel,
+          queryOptions: { name },
+          patches: [...conflictGuard, ...patches],
+        },
+        opts,
+      ),
     );
   }
   return name;

@@ -6,6 +6,9 @@ export type BootstrapState = {
   namespace: string;
   userName: string | undefined;
   capabilities: ServingCapabilities;
+  /** True when serving capabilities are degraded because discovery failed (not because
+   * the APIs are absent). Consumers can surface a retry notice when this is set. */
+  capabilitiesDegraded: boolean;
 };
 
 export type AppBootstrap = {
@@ -34,19 +37,20 @@ export const useAppBootstrap = (): AppBootstrap => {
 
     setState(null);
     setError(null);
+    let capabilitiesDegraded = false;
     void Promise.all([
       fetchBootstrapStatus(controller.signal),
       // Degrade serving-discovery failures to capabilities-disabled rather than
       // killing the whole shell: a transient 500 from the discovery endpoint should
       // not blank the masthead/nav. Only /api/status failures are fatal.
-      fetchServingCapabilities(controller.signal).catch(() => ({
-        llmdServing: false,
-        kServe: false,
-      })),
+      fetchServingCapabilities(controller.signal).catch(() => {
+        capabilitiesDegraded = true;
+        return { llmdServing: false, kServe: false };
+      }),
     ])
       .then(([{ namespace, userName }, capabilities]) => {
         if (!cancelled) {
-          setState({ namespace, userName, capabilities });
+          setState({ namespace, userName, capabilities, capabilitiesDegraded });
         }
       })
       .catch((e: unknown) => {

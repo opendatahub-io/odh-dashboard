@@ -149,7 +149,7 @@ describe('AccessReviewCacheProvider', () => {
     );
 
     const first = renderHook(() => useAccessReview(attributes), { wrapper });
-    await waitFor(() => expect(first.result.current).toEqual([false, true]));
+    await waitFor(() => expect(first.result.current).toEqual([false, false]));
     first.unmount();
 
     const second = renderHook(() => useAccessReview(attributes), { wrapper });

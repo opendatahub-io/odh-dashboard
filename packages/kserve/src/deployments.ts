@@ -1,5 +1,5 @@
 import React from 'react';
-import type { ProjectKind } from '@odh-dashboard/k8s-core';
+import type { ProjectKind, PodKind } from '@odh-dashboard/k8s-core';
 import { K8sAPIOptions } from '@odh-dashboard/k8s-core';
 import {
   type InferenceServiceKind,
@@ -137,28 +137,40 @@ export const fetchDeploymentStatus = async (
   namespace: string,
   opts?: K8sAPIOptions,
 ): Promise<KServeDeployment | null> => {
+  let inferenceService: InferenceServiceKind;
   try {
-    const inferenceService = await getInferenceService(name, namespace, opts);
-
-    const deploymentPods = await getInferenceServicePods(name, namespace);
-    const kueueStatus = await resolveKueueStatusForInferenceService(
-      inferenceService,
-      deploymentPods,
-    );
-
-    const deployment: KServeDeployment = {
-      modelServingPlatformId: SupportedArea.K_SERVE,
-      model: inferenceService,
-      status: getKServeDeploymentStatus(inferenceService, deploymentPods, kueueStatus),
-    };
-
-    return deployment;
+    inferenceService = await getInferenceService(name, namespace, opts);
   } catch (error) {
     if (error instanceof Error && error.message.includes('404')) {
       return null;
     }
     throw error;
   }
+
+  // Pod listing and Kueue resolution are auxiliary: a failure (e.g. RBAC denial on
+  // pods) must not kill the status computation — the watch path tolerates pod
+  // errors the same way. Compute status with an empty pod list if listing fails.
+  let deploymentPods: PodKind[] = [];
+  try {
+    deploymentPods = await getInferenceServicePods(name, namespace);
+  } catch {
+    // Tolerate pod-list failures (403, transport error): the InferenceService
+    // status is still authoritative for the state machine.
+  }
+
+  let kueueStatus: Awaited<ReturnType<typeof resolveKueueStatusForInferenceService>> = null;
+  try {
+    kueueStatus = await resolveKueueStatusForInferenceService(inferenceService, deploymentPods);
+  } catch {
+    // Kueue resolution already degrades to null internally on RBAC/CRD absence;
+    // tolerate unexpected failures here for the same reason as the pod list.
+  }
+
+  return {
+    modelServingPlatformId: SupportedArea.K_SERVE,
+    model: inferenceService,
+    status: getKServeDeploymentStatus(inferenceService, deploymentPods, kueueStatus),
+  };
 };
 
 export const deleteDeployment = async (

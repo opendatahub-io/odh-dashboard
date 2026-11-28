@@ -292,13 +292,25 @@ export const fetchLLMdDeploymentStatus = async (
   name: string,
   namespace: string,
 ): Promise<LLMdDeployment | null> => {
+  let inferenceService: LLMInferenceServiceKind;
   try {
-    const inferenceService = await k8sGetResource<LLMInferenceServiceKind>({
+    inferenceService = await k8sGetResource<LLMInferenceServiceKind>({
       model: LLMInferenceServiceModel,
       queryOptions: { name, ns: namespace },
     });
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('404')) {
+      return null;
+    }
+    throw error;
+  }
 
-    const deploymentPods = await k8sListResourceItems<PodKind>({
+  // Pod listing is auxiliary: a failure (e.g. RBAC denial on pods) must not kill
+  // the status computation — the watch path tolerates pod errors the same way.
+  // Compute status with an empty pod list if listing fails.
+  let deploymentPods: PodKind[] = [];
+  try {
+    deploymentPods = await k8sListResourceItems<PodKind>({
       model: PodModel,
       queryOptions: {
         ns: namespace,
@@ -307,16 +319,14 @@ export const fetchLLMdDeploymentStatus = async (
         },
       },
     });
-
-    return {
-      modelServingPlatformId: SupportedArea.LLMD_SERVING,
-      model: inferenceService,
-      status: getLLMdDeploymentStatus(inferenceService, deploymentPods),
-    };
-  } catch (error) {
-    if (error instanceof Error && error.message.includes('404')) {
-      return null;
-    }
-    throw error;
+  } catch {
+    // Tolerate pod-list failures (403, transport error): the LLMInferenceService
+    // status is still authoritative for the state machine.
   }
+
+  return {
+    modelServingPlatformId: SupportedArea.LLMD_SERVING,
+    model: inferenceService,
+    status: getLLMdDeploymentStatus(inferenceService, deploymentPods),
+  };
 };

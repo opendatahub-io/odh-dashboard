@@ -10,6 +10,12 @@ import { FAST_POLL_INTERVAL } from '@odh-dashboard/ui-core/utilities';
 import { ModelDeploymentState } from '@odh-dashboard/model-serving/shared';
 import { Deployment, isModelServingPlatformFetchDeploymentStatus } from '../../extension-points';
 
+/** Bound the wait for lazy-loaded fetch-status extensions: after this many REPOLLs
+ * (~90s at the 3s fast-poll interval), stop silently instead of polling forever.
+ * Extensions resolve well within this budget; exceeding it means something is
+ * structurally wrong and no toast would ever fire anyway. */
+const MAX_EXTENSION_WAIT_POLLS = 30;
+
 type ModelDeploymentNotification = {
   watchDeployment: () => void;
 };
@@ -44,12 +50,17 @@ export const useDeploymentOutcomeRegistrar = (): ((
     (deployment: Deployment, options?: DeploymentOutcomeWatchOptions) => {
       const { immediateFailure = false } = options ?? {};
       const { namespace } = deployment.model.metadata;
+      let extensionWaitPolls = 0;
 
       registerNotification({
         callbackDelay: FAST_POLL_INTERVAL,
         callback: async () => {
           try {
             if (!fetchDeploymentExtensionsLoaded) {
+              if (extensionWaitPolls >= MAX_EXTENSION_WAIT_POLLS) {
+                return { status: NotificationResponseStatus.STOP };
+              }
+              extensionWaitPolls += 1;
               return { status: NotificationResponseStatus.REPOLL };
             }
 

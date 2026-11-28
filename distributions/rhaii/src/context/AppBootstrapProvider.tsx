@@ -12,6 +12,7 @@ import { DashboardNamespaceContext } from './DashboardNamespaceContext';
 import { useAppBootstrap, type BootstrapState } from './useAppBootstrap';
 
 export const BootstrapStateContext = createContext<BootstrapState | null>(null);
+export const BootstrapReloadContext = createContext<() => void>(() => undefined);
 
 export const useBootstrapState = (): BootstrapState => {
   const state = useContext(BootstrapStateContext);
@@ -20,6 +21,8 @@ export const useBootstrapState = (): BootstrapState => {
   }
   return state;
 };
+
+export const useBootstrapReload = (): (() => void) => useContext(BootstrapReloadContext);
 
 /**
  * Withhold children until the namespace and capabilities resolve, so no request
@@ -60,11 +63,13 @@ const AppBootstrapProvider: FC<PropsWithChildren> = ({ children }) => {
   }
 
   return (
-    <BootstrapStateContext.Provider value={state}>
-      <DashboardNamespaceContext.Provider value={state.namespace}>
-        {children}
-      </DashboardNamespaceContext.Provider>
-    </BootstrapStateContext.Provider>
+    <BootstrapReloadContext.Provider value={reload}>
+      <BootstrapStateContext.Provider value={state}>
+        <DashboardNamespaceContext.Provider value={state.namespace}>
+          {children}
+        </DashboardNamespaceContext.Provider>
+      </BootstrapStateContext.Provider>
+    </BootstrapReloadContext.Provider>
   );
 };
 

@@ -55,7 +55,7 @@ const GlobalDeploymentsView: React.FC<GlobalDeploymentsViewProps> = ({
       error.message.toLowerCase().includes('forbidden'),
     [],
   );
-  const { pageErrors, forbiddenPlatforms } = React.useMemo(() => {
+  const { pageErrors, forbiddenPlatforms, partialForbiddenPlatforms } = React.useMemo(() => {
     const errors: Error[] = [];
     const forbidden: string[] = [];
     for (const [platform, platformErrors] of Object.entries(errorsByPlatform ?? {})) {
@@ -65,19 +65,26 @@ const GlobalDeploymentsView: React.FC<GlobalDeploymentsViewProps> = ({
         errors.push(...platformErrors);
       }
     }
+    const platformHasDeployments = (platform: string) =>
+      (deployments ?? []).some((d) => d.modelServingPlatformId === platform);
     return {
       pageErrors: errors.toSorted((a, b) => a.message.localeCompare(b.message)),
       // A platform whose deployments are rendered is not "unavailable", even when some of
       // its auxiliary watches were denied (e.g. a caller without config-resource read
       // rights still sees that platform's deployments). Only claim unavailability for
       // platforms that contributed nothing to the table.
-      forbiddenPlatforms: forbidden.filter(
-        (platform) => !(deployments ?? []).some((d) => d.modelServingPlatformId === platform),
-      ),
+      forbiddenPlatforms: forbidden.filter((platform) => !platformHasDeployments(platform)),
+      // Platforms with deployments AND all-403 errors: the deployments are visible but
+      // some watches were denied. Surface as a scoped notice instead of silently
+      // dropping the errors (the pre-degradation behavior showed a danger banner for
+      // these, which was too aggressive — but dropping them entirely hides real
+      // per-project access gaps).
+      partialForbiddenPlatforms: forbidden.filter((platform) => platformHasDeployments(platform)),
     };
   }, [errorsByPlatform, isForbiddenError, deployments]);
   const hasDeploymentErrors = pageErrors.length > 0;
   const hasForbiddenPlatforms = forbiddenPlatforms.length > 0;
+  const hasPartialForbiddenPlatforms = partialForbiddenPlatforms.length > 0;
   const pageDescription = hidePageDescription
     ? undefined
     : 'View and manage the health and performance of deployed models. ';
@@ -110,6 +117,18 @@ const GlobalDeploymentsView: React.FC<GlobalDeploymentsViewProps> = ({
     </Alert>
   ) : null;
 
+  const partialForbiddenAlert = hasPartialForbiddenPlatforms ? (
+    <Alert
+      variant="info"
+      isInline
+      title="Some deployments may be missing"
+      data-testid="partial-forbidden-platforms-notice"
+    >
+      Deployments from {partialForbiddenPlatforms.join(', ')} are shown, but some could not be
+      loaded because you do not have access to them in every project.
+    </Alert>
+  ) : null;
+
   const getDeploymentsPath = React.useCallback(
     (ns: string) => (useSubTabPaths ? deploymentsInternalPath(ns) : deploymentsLegacyPath(ns)),
     [useSubTabPaths],
@@ -120,6 +139,7 @@ const GlobalDeploymentsView: React.FC<GlobalDeploymentsViewProps> = ({
       {useSubTabPaths && <ModelServingProjectSelection getRedirectPath={getDeploymentsPath} />}
       {deploymentErrorsAlert}
       {forbiddenPlatformsAlert}
+      {partialForbiddenAlert}
       <ApplicationsPage
         loaded={!isLoading}
         loadingContent={

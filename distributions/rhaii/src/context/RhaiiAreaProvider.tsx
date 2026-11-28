@@ -1,11 +1,12 @@
 import React, { useLayoutEffect, useMemo, useState, type FC, type PropsWithChildren } from 'react';
 import { useFeatureFlag, usePluginStore } from '@openshift/dynamic-plugin-sdk';
+import { Alert, AlertActionLink } from '@patternfly/react-core';
 import {
   AreaContext,
   SupportedArea,
   type IsAreaAvailableStatus,
 } from '@odh-dashboard/plugin-core/areas';
-import { useBootstrapState } from './AppBootstrapProvider';
+import { useBootstrapState, useBootstrapReload } from './AppBootstrapProvider';
 
 const availableAreaStatus: IsAreaAvailableStatus = {
   status: true,
@@ -40,7 +41,8 @@ const getAreasStatus = (
  */
 const RhaiiAreaProvider: FC<PropsWithChildren> = ({ children }) => {
   const [unifiedProjectSelectorEnabled] = useFeatureFlag('unified-project-selector');
-  const { capabilities } = useBootstrapState();
+  const { capabilities, capabilitiesDegraded } = useBootstrapState();
+  const reload = useBootstrapReload();
   const pluginStore = usePluginStore();
 
   const areasStatus = useMemo(
@@ -76,7 +78,23 @@ const RhaiiAreaProvider: FC<PropsWithChildren> = ({ children }) => {
     return null;
   }
 
-  return <AreaContext.Provider value={areaContextValue}>{children}</AreaContext.Provider>;
+  return (
+    <AreaContext.Provider value={areaContextValue}>
+      {capabilitiesDegraded && (
+        <Alert
+          variant="warning"
+          isInline
+          title="Model serving availability could not be verified"
+          data-testid="capabilities-degraded-notice"
+          actionLinks={<AlertActionLink onClick={reload}>Retry</AlertActionLink>}
+        >
+          The model serving platforms could not be checked because the serving API discovery failed.
+          Both platforms are currently disabled. Click Retry to check again.
+        </Alert>
+      )}
+      {children}
+    </AreaContext.Provider>
+  );
 };
 
 export default RhaiiAreaProvider;

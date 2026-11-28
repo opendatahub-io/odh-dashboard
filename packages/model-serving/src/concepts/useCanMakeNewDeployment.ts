@@ -51,7 +51,14 @@ export const useCanMakeNewDeployment = (
   }
   // Pending and failed reviews deny: the button stays disabled while the create permission
   // is being checked (or re-checked after a project or identity change) and when denied.
-  const isCreateBlocked = activeReviews.length > 0 && !activeReviews.some(([allowed]) => allowed);
+  // However, if any deploy method is for a platform we don't gate (e.g. NIM, which has
+  // no SSAR check because it's not in DEPLOYMENT_MODEL_RESOURCES), the button stays
+  // enabled — the ungated platform is available even when the gated ones deny.
+  const hasUngatedPlatform = platforms.some(
+    (platform) => platform !== SupportedArea.K_SERVE && platform !== SupportedArea.LLMD_SERVING,
+  );
+  const isCreateBlocked =
+    !hasUngatedPlatform && activeReviews.length > 0 && !activeReviews.some(([allowed]) => allowed);
   const reviewsSettled = activeReviews.every(([, loaded]) => loaded);
 
   const disabled =

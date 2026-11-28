@@ -104,7 +104,7 @@ describe('RHAII host access reviews through the Kubernetes transport', () => {
     const { result } = renderHook(() => useAccessReview(llmAttributes), {
       wrapper: HostApiProvider,
     });
-    await waitFor(() => expect(result.current).toEqual([false, true]));
+    await waitFor(() => expect(result.current).toEqual([false, false]));
   });
 
   it.each([401, 403, 404, 500])(
@@ -114,7 +114,7 @@ describe('RHAII host access reviews through the Kubernetes transport', () => {
       const { result } = renderHook(() => useAccessReview(llmAttributes), {
         wrapper: HostApiProvider,
       });
-      await waitFor(() => expect(result.current).toEqual([false, true]));
+      await waitFor(() => expect(result.current).toEqual([false, false]));
     },
   );
 
@@ -125,7 +125,7 @@ describe('RHAII host access reviews through the Kubernetes transport', () => {
       const { result } = renderHook(() => useAccessReview(llmAttributes), {
         wrapper: HostApiProvider,
       });
-      await waitFor(() => expect(result.current).toEqual([false, true]));
+      await waitFor(() => expect(result.current).toEqual([false, false]));
     },
   );
 
@@ -135,7 +135,7 @@ describe('RHAII host access reviews through the Kubernetes transport', () => {
     const { result } = renderHook(() => useAccessReview(llmAttributes), {
       wrapper: HostApiProvider,
     });
-    await waitFor(() => expect(result.current).toEqual([false, true]));
+    await waitFor(() => expect(result.current).toEqual([false, false]));
   });
 
   it('should deny a network failure', async () => {
@@ -143,7 +143,7 @@ describe('RHAII host access reviews through the Kubernetes transport', () => {
     const { result } = renderHook(() => useAccessReview(llmAttributes), {
       wrapper: HostApiProvider,
     });
-    await waitFor(() => expect(result.current).toEqual([false, true]));
+    await waitFor(() => expect(result.current).toEqual([false, false]));
   });
 
   it('should expose transport rejection to direct host API callers', async () => {
@@ -193,7 +193,7 @@ describe('RHAII host access reviews through the Kubernetes transport', () => {
     await waitFor(() => expect(result.current).toEqual([true, true]));
 
     rerender('second-project');
-    await waitFor(() => expect(result.current).toEqual([false, true]));
+    await waitFor(() => expect(result.current).toEqual([false, false]));
   });
 
   it('should revoke a granted permission when a re-review loses the transport', async () => {
@@ -206,7 +206,7 @@ describe('RHAII host access reviews through the Kubernetes transport', () => {
     await waitFor(() => expect(result.current).toEqual([true, true]));
 
     rerender('other-model');
-    await waitFor(() => expect(result.current).toEqual([false, true]));
+    await waitFor(() => expect(result.current).toEqual([false, false]));
   });
 
   it('should not make a request for a disabled check', () => {

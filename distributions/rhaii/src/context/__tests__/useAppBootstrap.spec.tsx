@@ -59,6 +59,7 @@ describe('useAppBootstrap', () => {
       namespace: 'rhaii-operator',
       userName: 'dev@redhat.com',
       capabilities: { llmdServing: true, kServe: true },
+      capabilitiesDegraded: false,
     });
   });
 

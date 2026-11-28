@@ -136,7 +136,7 @@ describe('RhaiiAreaProvider serving capability discovery', () => {
     );
   });
 
-  it('should degrade to capabilities-disabled on a discovery error instead of gating the shell', async () => {
+  it('should degrade to capabilities-disabled on a discovery error and surface a retry notice', async () => {
     globalThis.fetch = createBootstrapFetch({ [SERVING_GROUP_URL]: errorResponse(500) });
 
     render(
@@ -152,6 +152,9 @@ describe('RhaiiAreaProvider serving capability discovery', () => {
       ),
     );
     expect(screen.queryByTestId('bootstrap-error')).not.toBeInTheDocument();
+    // The degraded-discovery notice is visible with a Retry action.
+    expect(screen.getByTestId('capabilities-degraded-notice')).toBeInTheDocument();
+    expect(screen.getByText('Retry')).toBeInTheDocument();
   });
 });
 

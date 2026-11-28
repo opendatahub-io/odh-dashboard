@@ -296,26 +296,28 @@ describe('useAccessReview request isolation', () => {
 });
 
 describe('useAccessReview failure handling', () => {
-  it('should deny a rejected review and finish loading', async () => {
+  it('should deny a rejected review and stay pending (loaded: false) until the retry settles', async () => {
     const checkAccess = jest.fn().mockRejectedValue(new Error('Forbidden'));
     const { result } = renderHook(() => useAccessReview(attributes), {
       wrapper: createWrapper(checkAccess),
     });
-    await waitFor(() => expect(result.current).toEqual([false, true]));
+    // Errored reviews report loaded: false so consumers show their pending/
+    // “checking” state — the 30s retry will settle it to a real verdict.
+    await waitFor(() => expect(result.current).toEqual([false, false]));
   });
 
-  it('should deny a synchronously throwing host service', async () => {
+  it('should deny a synchronously throwing host service and stay pending', async () => {
     const checkAccess = jest.fn(() => {
       throw new Error('Host service unavailable');
     });
     const { result } = renderHook(() => useAccessReview(attributes), {
       wrapper: createWrapper(checkAccess),
     });
-    await waitFor(() => expect(result.current).toEqual([false, true]));
+    await waitFor(() => expect(result.current).toEqual([false, false]));
   });
 
   it('should deny when no host provider is mounted', async () => {
     const { result } = renderHook(() => useAccessReview(attributes));
-    await waitFor(() => expect(result.current).toEqual([false, true]));
+    await waitFor(() => expect(result.current).toEqual([false, false]));
   });
 });

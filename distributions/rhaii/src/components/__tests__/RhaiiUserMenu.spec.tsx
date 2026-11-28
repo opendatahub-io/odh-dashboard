@@ -16,6 +16,7 @@ describe('RhaiiUserMenu', () => {
       namespace: 'rhaii-operator',
       userName: 'dev@redhat.com',
       capabilities: { llmdServing: true, kServe: true },
+      capabilitiesDegraded: false,
     });
   });
 
@@ -34,6 +35,7 @@ describe('RhaiiUserMenu', () => {
       namespace: 'rhaii-operator',
       userName: undefined,
       capabilities: { llmdServing: true, kServe: true },
+      capabilitiesDegraded: false,
     });
 
     render(<RhaiiUserMenu />);
