@@ -101,6 +101,26 @@ export const applyModelLocation = (
       };
     }
   }
+  // Clear a stale spec.model.uri when the connection type is neither URI- nor
+  // OCI-compatible — both of those branches write a URI, so only clear when
+  // the location was switched to a type that doesn't produce one (matching
+  // the S3 annotation-delete pattern). Guarding on the OCI check prevents
+  // wiping the URI the OCI branch above just wrote for OCI-compatible types
+  // (which are URI-incompatible, so the URI branch's else would otherwise fire).
+  if (
+    result.spec.model.uri &&
+    modelLocationData.connectionTypeObject &&
+    !isModelServingCompatible(
+      modelLocationData.connectionTypeObject ?? [],
+      ModelServingCompatibleTypes.URI,
+    ) &&
+    !isModelServingCompatible(
+      modelLocationData.connectionTypeObject ?? [],
+      ModelServingCompatibleTypes.OCI,
+    )
+  ) {
+    result.spec.model = { ...result.spec.model, uri: '' };
+  }
   return result;
 };
 

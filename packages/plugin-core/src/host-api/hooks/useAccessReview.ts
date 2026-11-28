@@ -6,18 +6,30 @@ import { HostApiCoreContext } from '../HostApiCoreContext';
  * SSAR backend 500) don't permanently disable gated actions for the session. */
 const ACCESS_REVIEW_RETRY_MS = 30_000;
 
+/** Max retry attempts before settling to a terminal state. After this many
+ * consecutive errored reviews (~5 min at the 30s retry interval), the hook
+ * stops retrying and reports a terminal denial, disarming the retry timer.
+ * Both exhaustion and genuine denial produce the same [false, true] return —
+ * the retryExhausted flag is available in the internal result state for
+ * future consumers that need to distinguish them, but the current 2-tuple
+ * return shape does not expose it. */
+const ACCESS_REVIEW_MAX_RETRIES = 10;
+
 /**
  * Non-cached access review for the current host and resource attributes.
  * Returns [allowed, loaded]. Pending and disabled checks deny access; failed
  * checks settle as denied. Results from superseded requests are discarded.
  *
- * Errored reviews (transport failure, backend 500) also settle as denied but are
- * retried after {@link ACCESS_REVIEW_RETRY_MS} — a genuine RBAC denial (the SSAR
- * succeeded and returned `allowed: false`) is not retried. This prevents a single
- * transient failure from permanently disabling Deploy/Start/Stop on hosts whose
- * checkAccess rejects on error (e.g. RHAII's `failureMode: 'reject'`), while
- * preserving fail-closed semantics: the action stays disabled until the retry
- * succeeds.
+ * Errored reviews (transport failure, backend 500) report `[false, false]`
+ * (pending/"checking") and are retried after {@link ACCESS_REVIEW_RETRY_MS}.
+ * After {@link ACCESS_REVIEW_MAX_RETRIES} consecutive errored attempts, the
+ * review settles to terminal `[false, true]` with the retry timer disarmed —
+ * no more background SSAR churn. A genuine RBAC denial (the SSAR succeeded
+ * and returned `allowed: false`) is never retried and reports `[false, true]`
+ * immediately. Note: terminal exhaustion and genuine denial are
+ * indistinguishable through the 2-tuple return — both produce
+ * `[false, true]`. The retryExhausted flag in the internal result state
+ * is available for future consumers that need to differentiate them.
  */
 export const useAccessReview = (
   resourceAttributes: AccessReviewResourceAttributes,
@@ -47,6 +59,8 @@ export const useAccessReview = (
     request: typeof request;
     allowed: boolean;
     errored: boolean;
+    /** True when the retry budget was exhausted — terminal, no further retries. */
+    retryExhausted: boolean;
   }>();
 
   React.useEffect(() => {
@@ -55,6 +69,7 @@ export const useAccessReview = (
     }
     let active = true;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    let retryCount = 0;
 
     const review = async () => {
       let allowed = false;
@@ -67,13 +82,23 @@ export const useAccessReview = (
         errored = true;
       }
       if (active) {
-        setResult({ request, allowed, errored });
         if (errored) {
+          retryCount += 1;
+          if (retryCount >= ACCESS_REVIEW_MAX_RETRIES) {
+            // Retry budget exhausted: settle to terminal denial and stop the
+            // retry timer — no more background SSAR churn.
+            setResult({ request, allowed: false, errored: false, retryExhausted: true });
+            return;
+          }
+          setResult({ request, allowed, errored, retryExhausted: false });
           retryTimer = setTimeout(() => {
             if (active) {
               void review();
             }
           }, ACCESS_REVIEW_RETRY_MS);
+        } else {
+          // Success or genuine denial: settle with the real verdict, no retry.
+          setResult({ request, allowed, errored: false, retryExhausted: false });
         }
       }
     };
@@ -87,9 +112,10 @@ export const useAccessReview = (
   }, [request]);
 
   // When the review errored (transport failure, backend 500), report loaded: false
-  // so consumers render their pending/“checking” state instead of a terminal
-  // “not available” message — the retry will settle it to a real verdict.
+  // so consumers render their pending/"checking" state instead of a terminal
+  // "not available" message — the retry will settle it to a real verdict.
   // A genuine RBAC denial (errored: false, allowed: false) reports loaded: true.
+  // Retry exhaustion also reports loaded: true (terminal) with allowed: false.
   return request.shouldRunCheck && result?.request === request
     ? [result.allowed, !result.errored]
     : [false, false];

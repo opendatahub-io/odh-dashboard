@@ -12,6 +12,11 @@ const DEPLOYMENT_MODEL_RESOURCES: Partial<Record<string, { group: string; resour
   [SupportedArea.LLMD_SERVING]: { group: 'serving.kserve.io', resource: 'llminferenceservices' },
 };
 
+/** Platforms that have SSAR-based create/patch gating. Exported so consumers (e.g.
+ * useCanMakeNewDeployment) can derive the ungated set from the same source of
+ * truth, avoiding a hardcoded exemption list that silently drifts. */
+export const GATED_DEPLOYMENT_PLATFORMS = new Set(Object.keys(DEPLOYMENT_MODEL_RESOURCES));
+
 export const getDeploymentResourceAttributes = (
   platform: string,
   verb: K8sVerb,

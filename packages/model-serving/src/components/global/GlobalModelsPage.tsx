@@ -73,6 +73,12 @@ const GlobalModelsPageContent: React.FC<GlobalModelsPageContentProps> = ({
       if (projectsLoaded) {
         return projects.filter((project) => project.metadata.name === namespace);
       }
+      // DELIBERATE TRADEOFF: while projects load under a URL namespace, we
+      // serve the stale preferred project to avoid flashing an empty page.
+      // This means ModelDeploymentsProvider briefly starts watchers for the
+      // previous project's deployments under a URL naming another project.
+      // Transient, self-correcting (the route-sync effect fires once projects
+      // load), and accepted: the alternative (an empty flash) is worse UX.
       return preferredProject ? [preferredProject] : projects;
     }
     if (preferredProject) {

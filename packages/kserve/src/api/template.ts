@@ -92,8 +92,11 @@ export const useFetchTemplate = (
     supportsTemplates &&
     !!name &&
     !!namespace &&
-    templatesLoaded &&
-    !templatesError &&
+    // Allow the fallback when the bridged watch errored — the direct GET is a
+    // different transport path that may succeed where the watch failed (e.g. a
+    // transient RBAC issue on the watch that doesn't affect one-shot requests).
+    // Also allow when the watch loaded but missed the template (the common case).
+    (templatesLoaded || !!templatesError) &&
     !bridgedTemplate;
 
   const fetchCallbackPromise = React.useCallback(async (): Promise<TemplateKind | undefined> => {

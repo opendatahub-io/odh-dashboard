@@ -3,7 +3,7 @@ import { SupportedArea } from '@odh-dashboard/plugin-core/areas';
 import { useKueueConfiguration } from '@odh-dashboard/hardware-profiles/shared';
 import { useServingRuntimeTemplates } from './servingRuntimeTemplates/useServingRuntimeTemplates';
 import { useModelServingDeployMethods } from './useModelServingDeployMethods';
-import { useDeploymentModelAccess } from './deploymentAccess';
+import { useDeploymentModelAccess, GATED_DEPLOYMENT_PLATFORMS } from './deploymentAccess';
 
 /** Platforms whose deploy path still depends on serving-runtime templates. */
 const PLATFORMS_REQUIRING_SERVING_RUNTIME_TEMPLATES = new Set(['kserve']);
@@ -54,8 +54,10 @@ export const useCanMakeNewDeployment = (
   // However, if any deploy method is for a platform we don't gate (e.g. NIM, which has
   // no SSAR check because it's not in DEPLOYMENT_MODEL_RESOURCES), the button stays
   // enabled — the ungated platform is available even when the gated ones deny.
+  // Derived from GATED_DEPLOYMENT_PLATFORMS so adding a new gated platform
+  // automatically removes it from the ungated exemption.
   const hasUngatedPlatform = platforms.some(
-    (platform) => platform !== SupportedArea.K_SERVE && platform !== SupportedArea.LLMD_SERVING,
+    (platform) => !GATED_DEPLOYMENT_PLATFORMS.has(platform),
   );
   const isCreateBlocked =
     !hasUngatedPlatform && activeReviews.length > 0 && !activeReviews.some(([allowed]) => allowed);

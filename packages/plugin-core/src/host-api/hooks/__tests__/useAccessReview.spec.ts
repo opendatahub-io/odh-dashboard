@@ -321,3 +321,67 @@ describe('useAccessReview failure handling', () => {
     await waitFor(() => expect(result.current).toEqual([false, false]));
   });
 });
+
+describe('useAccessReview retry exhaustion', () => {
+  it('should settle to terminal [false, true] after max retries and stop the retry timer', async () => {
+    jest.useFakeTimers();
+    const checkAccess = jest.fn().mockRejectedValue(new Error('SSAR backend down'));
+    const { result } = renderHook(() => useAccessReview(attributes), {
+      wrapper: createWrapper(checkAccess),
+    });
+
+    // Initial attempt: errored, stays pending
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(result.current).toEqual([false, false]);
+
+    // Advance past each retry interval — 10 retries (ACCESS_REVIEW_MAX_RETRIES)
+    for (let i = 0; i < 10; i++) {
+      await act(async () => {
+        jest.advanceTimersByTime(30_000);
+        await Promise.resolve();
+      });
+    }
+
+    // After the 10th retry, the hook settles to terminal [false, true]
+    expect(result.current).toEqual([false, true]);
+
+    // Verify the timer is disarmed — advancing more time should not re-fire
+    const callCount = checkAccess.mock.calls.length;
+    await act(async () => {
+      jest.advanceTimersByTime(120_000);
+      await Promise.resolve();
+    });
+    expect(checkAccess.mock.calls.length).toBe(callCount);
+    expect(result.current).toEqual([false, true]);
+
+    jest.useRealTimers();
+  });
+
+  it('should NOT retry a genuine denial (SSAR returned allowed: false)', async () => {
+    jest.useFakeTimers();
+    // The SSAR succeeded but returned allowed: false — not an error
+    const checkAccess = jest.fn().mockResolvedValue(false);
+    const { result } = renderHook(() => useAccessReview(attributes), {
+      wrapper: createWrapper(checkAccess),
+    });
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    // Immediate terminal state — no retries
+    expect(result.current).toEqual([false, true]);
+    expect(checkAccess).toHaveBeenCalledTimes(1);
+
+    // Advancing time does not re-fire
+    await act(async () => {
+      jest.advanceTimersByTime(120_000);
+      await Promise.resolve();
+    });
+    expect(checkAccess).toHaveBeenCalledTimes(1);
+
+    jest.useRealTimers();
+  });
+});

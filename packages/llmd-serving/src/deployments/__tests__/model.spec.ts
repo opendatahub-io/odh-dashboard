@@ -3,21 +3,21 @@ import { ModelLocationType } from '@odh-dashboard/model-serving/shared/types/for
 import { mockLLMInferenceServiceK8sResource } from '../../__mocks__/mockLLMInferenceServiceK8sResource';
 import { applyDefaultScheduler, applyK8sNameAndNamespace, applyModelLocation } from '../model';
 
-describe('applyModelLocation', () => {
-  const uriConnectionType = {
-    apiVersion: 'v1',
-    kind: 'ConfigMap',
-    metadata: {
-      name: 'uri-v1',
-      namespace: 'test-project',
-      labels: { 'opendatahub.io/connection-type': 'true' },
-      annotations: {},
-    },
-    data: {
-      fields: [{ envVar: 'URI', name: 'URI', type: 'uri', required: true, properties: {} }],
-    },
-  } as unknown as ConnectionTypeConfigMapObj;
+const uriConnectionType = {
+  apiVersion: 'v1',
+  kind: 'ConfigMap',
+  metadata: {
+    name: 'uri-v1',
+    namespace: 'test-project',
+    labels: { 'opendatahub.io/connection-type': 'true' },
+    annotations: {},
+  },
+  data: {
+    fields: [{ envVar: 'URI', name: 'URI', type: 'uri', required: true, properties: {} }],
+  },
+} as unknown as ConnectionTypeConfigMapObj;
 
+describe('applyModelLocation', () => {
   it('should write the entered URI into spec.model.uri for URI connection types', () => {
     const service = mockLLMInferenceServiceK8sResource({ isExistingResource: false, modelUri: '' });
 
@@ -169,5 +169,138 @@ describe('applyK8sNameAndNamespace', () => {
 
     expect(result.metadata.name).toBe('renamed');
     expect(result.spec.model.name).toBe('facebook/opt-125m');
+  });
+});
+
+describe('applyModelLocation — stale URI clearing', () => {
+  const ociConnectionType = {
+    apiVersion: 'v1',
+    kind: 'ConfigMap',
+    metadata: {
+      name: 'oci-v1',
+      namespace: 'test-project',
+      labels: { 'opendatahub.io/connection-type': 'true' },
+      annotations: {},
+    },
+    data: {
+      fields: [
+        {
+          envVar: '.dockerconfigjson',
+          name: 'Docker Config JSON',
+          type: 'text',
+          required: true,
+          properties: {},
+        },
+        { envVar: 'OCI_HOST', name: 'OCI Host', type: 'text', required: true, properties: {} },
+      ],
+    },
+  } as unknown as ConnectionTypeConfigMapObj;
+
+  const s3ConnectionType = {
+    apiVersion: 'v1',
+    kind: 'ConfigMap',
+    metadata: {
+      name: 's3-v1',
+      namespace: 'test-project',
+      labels: { 'opendatahub.io/connection-type': 'true' },
+      annotations: {},
+    },
+    data: {
+      fields: [
+        {
+          envVar: 'AWS_ACCESS_KEY_ID',
+          name: 'AWS Access Key ID',
+          type: 'text',
+          required: true,
+          properties: {},
+        },
+      ],
+    },
+  } as unknown as ConnectionTypeConfigMapObj;
+
+  const makeBaseService = () =>
+    mockLLMInferenceServiceK8sResource({ isExistingResource: false, modelUri: 'hf://old-model' });
+
+  it('should NOT clear spec.model.uri for OCI-compatible connection types (regression guard)', () => {
+    const service = makeBaseService();
+
+    const result = applyModelLocation(
+      service,
+      {
+        type: ModelLocationType.NEW,
+        connectionTypeObject: ociConnectionType,
+        fieldValues: {},
+        additionalFields: { modelUri: 'oci://registry/model:latest' },
+      },
+      undefined,
+      undefined,
+      true,
+    );
+
+    // The OCI branch writes the URI; the stale-clear must NOT wipe it just
+    // because the type is URI-incompatible (it falls to the URI branch's else).
+    expect(result.spec.model.uri).toBe('oci://registry/model:latest');
+  });
+
+  it('should clear a stale spec.model.uri when switching to a non-URI, non-OCI type', () => {
+    const service = makeBaseService();
+
+    const result = applyModelLocation(
+      service,
+      {
+        type: ModelLocationType.NEW,
+        connectionTypeObject: s3ConnectionType,
+        fieldValues: {},
+        additionalFields: {},
+      },
+      undefined,
+      undefined,
+      true,
+    );
+
+    // S3 is neither URI- nor OCI-compatible — the stale URI should be cleared.
+    expect(result.spec.model.uri).toBe('');
+  });
+
+  it('should NOT clear spec.model.uri for URI-compatible connection types', () => {
+    const service = makeBaseService();
+
+    const result = applyModelLocation(
+      service,
+      {
+        type: ModelLocationType.NEW,
+        connectionTypeObject: uriConnectionType,
+        fieldValues: { URI: 'hf://new-model' },
+        additionalFields: {},
+      },
+      undefined,
+      undefined,
+      true,
+    );
+
+    // The URI branch writes the new URI — it should not be cleared.
+    expect(result.spec.model.uri).toBe('hf://new-model');
+  });
+
+  it('should preserve spec.model.uri when no connection type is selected (e.g. YAML-set)', () => {
+    const service = makeBaseService();
+
+    const result = applyModelLocation(
+      service,
+      {
+        type: ModelLocationType.NEW,
+        connectionTypeObject: undefined,
+        fieldValues: {},
+        additionalFields: {},
+      },
+      undefined,
+      undefined,
+      true,
+    );
+
+    // No connection type — neither the URI nor OCI branch fired, and the
+    // stale-clear requires a connectionTypeObject to evaluate compatibility.
+    // The YAML-set URI should be preserved (it was set outside the wizard).
+    expect(result.spec.model.uri).toBe('hf://old-model');
   });
 });

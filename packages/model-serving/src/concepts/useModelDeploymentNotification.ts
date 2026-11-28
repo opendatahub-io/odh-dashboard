@@ -16,6 +16,14 @@ import { Deployment, isModelServingPlatformFetchDeploymentStatus } from '../../e
  * structurally wrong and no toast would ever fire anyway. */
 const MAX_EXTENSION_WAIT_POLLS = 30;
 
+/** Total poll cap for the outcome watcher — bounds the time the watcher can spend
+ * REPOLLing on a non-terminal state (e.g. a Kueue-gated deployment that is never
+ * admitted, or a pod-list 403 that suppresses the fast-failure signal). After
+ * this many total polls (~5 min at the 3s interval), emit a timeout notification
+ * and STOP, so the user always gets feedback. Distinct from
+ * MAX_EXTENSION_WAIT_POLLS (which only bounds extension resolution). */
+const MAX_TOTAL_POLLS = 100;
+
 type ModelDeploymentNotification = {
   watchDeployment: () => void;
 };
@@ -51,11 +59,25 @@ export const useDeploymentOutcomeRegistrar = (): ((
       const { immediateFailure = false } = options ?? {};
       const { namespace } = deployment.model.metadata;
       let extensionWaitPolls = 0;
+      let totalPolls = 0;
 
       registerNotification({
         callbackDelay: FAST_POLL_INTERVAL,
         callback: async () => {
           try {
+            totalPolls += 1;
+            if (totalPolls > MAX_TOTAL_POLLS) {
+              // The watcher has been polling for ~5 minutes without reaching a
+              // terminal state (e.g. a Kueue-gated deployment that was never
+              // admitted, or a pod-list denial suppressing the fast-failure
+              // signal). Emit a timeout notification so the user gets feedback.
+              notification.warning(
+                'Deployment status unknown',
+                'The deployment outcome could not be determined. Check the deployment details for more information.',
+              );
+              return { status: NotificationResponseStatus.STOP };
+            }
+
             if (!fetchDeploymentExtensionsLoaded) {
               if (extensionWaitPolls >= MAX_EXTENSION_WAIT_POLLS) {
                 return { status: NotificationResponseStatus.STOP };

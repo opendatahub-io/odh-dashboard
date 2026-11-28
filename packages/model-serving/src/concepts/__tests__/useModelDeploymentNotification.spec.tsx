@@ -32,16 +32,20 @@ jest.mock('react-router-dom', () => ({
 jest.mock('@odh-dashboard/ui-core', () => {
   const actual = jest.requireActual('@odh-dashboard/ui-core');
   const mockNotificationError = jest.fn();
+  const mockNotificationWarning = jest.fn();
   return {
     ...actual,
     __mockNotificationError: mockNotificationError,
-    useNotification: () => ({ error: mockNotificationError }),
+    __mockNotificationWarning: mockNotificationWarning,
+    useNotification: () => ({ error: mockNotificationError, warning: mockNotificationWarning }),
   };
 });
 
 const mockFetch = jest.requireMock('@odh-dashboard/plugin-core').__mockFetch as jest.Mock;
 const mockNotificationError = jest.requireMock('@odh-dashboard/ui-core')
   .__mockNotificationError as jest.Mock;
+const mockNotificationWarning = jest.requireMock('@odh-dashboard/ui-core')
+  .__mockNotificationWarning as jest.Mock;
 
 const makeDeployment = (): Deployment =>
   ({
@@ -172,5 +176,82 @@ describe('useModelDeploymentNotification', () => {
     expect(registerNotification).not.toHaveBeenCalled();
     result.current.watchDeployment();
     expect(registerNotification).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('useDeploymentOutcomeRegistrar — total poll cap', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.useFakeTimers();
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('should emit a timeout warning after exceeding MAX_TOTAL_POLLS and stop', async () => {
+    const registerNotification = jest.fn();
+    const { result } = renderHook(() => useDeploymentOutcomeRegistrar(), {
+      wrapper: makeWatcherWrapper(registerNotification),
+    });
+
+    // Mock the fetch to always return PENDING (never terminal)
+    mockFetch.mockResolvedValue(statusResult(ModelDeploymentState.PENDING));
+    result.current(makeDeployment(), { immediateFailure: true });
+
+    // Verify the registration was created
+    expect(registerNotification).toHaveBeenCalledTimes(1);
+    const item = registerNotification.mock.calls[0][0] as NotificationWatcherItem;
+
+    // Simulate 101 polls (MAX_TOTAL_POLLS = 100, so the 101st triggers timeout)
+    let lastResponse: { status: string } | undefined;
+    for (let i = 0; i < 101; i++) {
+      const response = await item.callback(new AbortController().signal);
+      lastResponse = response as { status: string };
+    }
+
+    // The 101st poll should have returned STOP (not REPOLL)
+    expect(lastResponse?.status).toBe('stop');
+
+    // The timeout warning was emitted (not an error)
+    expect(mockNotificationWarning).toHaveBeenCalledWith(
+      'Deployment status unknown',
+      expect.stringContaining('could not be determined'),
+    );
+    expect(mockNotificationError).not.toHaveBeenCalled();
+  });
+
+  it('should NOT trigger the timeout when the deployment reaches a terminal state quickly', async () => {
+    const registerNotification = jest.fn();
+    const { result } = renderHook(() => useDeploymentOutcomeRegistrar(), {
+      wrapper: makeWatcherWrapper(registerNotification),
+    });
+
+    // PENDING then LOADED (terminal)
+    mockFetch
+      .mockResolvedValueOnce({
+        status: {
+          state: ModelDeploymentState.PENDING,
+          stoppedStates: { isStarting: true },
+        },
+      })
+      .mockResolvedValue({
+        status: { state: ModelDeploymentState.LOADED, stoppedStates: { isRunning: true } },
+      });
+
+    result.current(makeDeployment(), { immediateFailure: true });
+    const item = registerNotification.mock.calls[0][0] as NotificationWatcherItem;
+
+    // First poll: PENDING → REPOLL
+    const first = await item.callback(new AbortController().signal);
+    expect((first as { status: string }).status).toBe('repoll');
+
+    // Second poll: LOADED → confirm running → STOP
+    await item.callback(new AbortController().signal);
+    const third = await item.callback(new AbortController().signal);
+    expect((third as { status: string }).status).toBe('stop');
+
+    // Only 3 polls total — far below the cap
+    expect(mockNotificationError).not.toHaveBeenCalled();
   });
 });
