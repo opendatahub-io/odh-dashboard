@@ -136,7 +136,7 @@ describe('RhaiiAreaProvider serving capability discovery', () => {
     );
   });
 
-  it('should surface a discovery error instead of gating silently', async () => {
+  it('should degrade to capabilities-disabled on a discovery error instead of gating the shell', async () => {
     globalThis.fetch = createBootstrapFetch({ [SERVING_GROUP_URL]: errorResponse(500) });
 
     render(
@@ -145,7 +145,13 @@ describe('RhaiiAreaProvider serving capability discovery', () => {
       </AreaProviders>,
     );
 
-    await waitFor(() => expect(screen.getByTestId('bootstrap-error')).toBeInTheDocument());
+    // The shell must render (no bootstrap-error); capabilities degrade to disabled.
+    await waitFor(() =>
+      expect(screen.getByTestId('area-flags')).toHaveTextContent(
+        'llmd:false kserve:false model-serving:true',
+      ),
+    );
+    expect(screen.queryByTestId('bootstrap-error')).not.toBeInTheDocument();
   });
 });
 

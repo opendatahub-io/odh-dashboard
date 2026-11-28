@@ -36,7 +36,13 @@ export const useAppBootstrap = (): AppBootstrap => {
     setError(null);
     void Promise.all([
       fetchBootstrapStatus(controller.signal),
-      fetchServingCapabilities(controller.signal),
+      // Degrade serving-discovery failures to capabilities-disabled rather than
+      // killing the whole shell: a transient 500 from the discovery endpoint should
+      // not blank the masthead/nav. Only /api/status failures are fatal.
+      fetchServingCapabilities(controller.signal).catch(() => ({
+        llmdServing: false,
+        kServe: false,
+      })),
     ])
       .then(([{ namespace, userName }, capabilities]) => {
         if (!cancelled) {

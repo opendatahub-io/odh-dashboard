@@ -65,6 +65,13 @@ export const ResourceClaimTemplateModel: K8sModelCommon = {
   plural: 'resourceclaimtemplates',
 };
 
+export const TemplateModel: K8sModelCommon = {
+  apiVersion: 'v1',
+  apiGroup: 'template.openshift.io',
+  kind: 'Template',
+  plural: 'templates',
+};
+
 export const ClusterQueueModel: K8sModelCommon = {
   apiVersion: 'v1beta2',
   apiGroup: 'kueue.x-k8s.io',

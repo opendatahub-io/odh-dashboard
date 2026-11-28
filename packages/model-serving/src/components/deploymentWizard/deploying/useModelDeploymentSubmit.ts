@@ -142,7 +142,12 @@ export const useModelDeploymentSubmit = (
           runPreDeploy,
           runPostDeploy,
         );
-        registerDeploymentOutcome(deploymentResult, { immediateFailure: true });
+        // Only count a first-poll failure as notifiable for fresh creates — an edited
+        // deployment may already be in a failed state, and the first poll would fire a
+        // spurious "Model deployment failed" toast before the update reconciles.
+        registerDeploymentOutcome(deploymentResult, {
+          immediateFailure: !existingDeployment,
+        });
 
         try {
           await fireModelDeployedTracking('submit', true);

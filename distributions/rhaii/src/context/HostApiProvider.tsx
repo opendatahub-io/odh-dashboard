@@ -122,6 +122,8 @@ const patchSecretWithProtocolAnnotation = (
 const createCoreApi = (dashboardNamespace: string, userName?: string): HostApiCoreServices => ({
   dashboardNamespace,
   userName,
+  // RHAII runs on xKS: no OpenShift Template CRDs, no template.openshift.io traffic.
+  supportsTemplates: false,
   checkAccess,
   fetchDashboardConfig: () =>
     Promise.reject(new Error('DashboardConfig is not available in the RHAII host.')),

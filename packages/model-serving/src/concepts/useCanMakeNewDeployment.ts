@@ -58,7 +58,7 @@ export const useCanMakeNewDeployment = (
     isMissingTemplates || isKueueDisabled || isMissingDeployMethods || isCreateBlocked;
   const disabledReason = isCreateBlocked
     ? reviewsSettled
-      ? 'You do not have permission to deploy models in this project.'
+      ? 'Deploying models is not available in this project. Contact your administrator if you believe you should have access.'
       : 'Checking your permission to deploy models in this project…'
     : isMissingTemplates
     ? 'At least one serving runtime must be enabled to deploy a model. Contact your administrator.'

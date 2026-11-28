@@ -118,7 +118,7 @@ export const DeploymentRow: React.FC<{
   );
   const startStopDisabledReason = !canPatchDeployment
     ? patchReviewLoaded
-      ? 'You do not have permission to update this deployment.'
+      ? 'Updating this deployment is not available. Contact your administrator if you believe you should have access.'
       : 'Checking your permission to update this deployment…'
     : undefined;
   const hardwareProfile = bindingStateInfo?.profile;

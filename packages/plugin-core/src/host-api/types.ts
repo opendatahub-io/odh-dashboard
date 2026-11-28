@@ -57,6 +57,14 @@ export type HostApiCoreServices = {
    */
   userName?: string;
 
+  /**
+   * Whether the host supports OpenShift serving-runtime Templates
+   * (template.openshift.io). Hosts that do not (e.g. RHAII on xKS) set this false;
+   * consumers must not issue direct template API requests when it is false. Optional:
+   * defaults to true for backward compatibility with hosts that don't set it.
+   */
+  supportsTemplates?: boolean;
+
   /** Perform a SelfSubjectAccessReview to check whether the current user has a specific permission. */
   checkAccess: (attrs: Required<AccessReviewResourceAttributes>) => Promise<boolean>;
 
