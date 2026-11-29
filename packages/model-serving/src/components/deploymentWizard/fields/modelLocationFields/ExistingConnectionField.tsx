@@ -7,6 +7,7 @@ import {
   getConnectionTypeDisplayName,
   isModelServingCompatible,
   ModelServingCompatibleTypes,
+  parseConnectionSecretValues,
 } from '@odh-dashboard/k8s-core';
 import type { Connection, ConnectionTypeConfigMapObj } from '@odh-dashboard/k8s-core';
 import TypeaheadSelect, {
@@ -106,8 +107,8 @@ export const ExistingConnectionField: React.FC<ExistingConnectionFieldProps> = (
                 type: ModelLocationType.EXISTING,
                 connectionTypeObject: newConnectionType,
                 connection: getResourceNameFromK8sResource(newConnection),
-                fieldValues: {},
-                additionalFields: modelLocationData?.additionalFields ?? {},
+                fieldValues: parseConnectionSecretValues(newConnection, newConnectionType),
+                additionalFields: {},
               });
             }}
             popperProps={{ appendTo: 'inline' }}

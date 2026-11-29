@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { act, render, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { renderHook } from '@odh-dashboard/jest-config/hooks';
 import {
   HostApiCoreContext,
@@ -196,6 +196,134 @@ describe('AccessReviewCacheProvider', () => {
 
     await waitFor(() => expect(getByText('false')).toBeInTheDocument());
     expect(coreB.checkAccess).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not let an in-flight review settle into the cache after the identity changed', async () => {
+    let resolveOld!: (value: boolean) => void;
+    const coreA = createCore(
+      jest.fn(
+        () =>
+          new Promise<boolean>((resolve) => {
+            resolveOld = resolve;
+          }),
+      ),
+    );
+    const coreB = createCore(jest.fn(() => Promise.resolve(false)));
+    let core = coreA;
+
+    const results: boolean[] = [];
+    const CallCheck: React.FC = () => {
+      const { checkAccess } = React.useContext(HostApiCoreContext);
+      return (
+        <button
+          data-testid="call-check"
+          onClick={() => checkAccess(attributes).then((v) => results.push(v))}
+        />
+      );
+    };
+
+    const Harness: React.FC = () => (
+      <HostApiCoreContext.Provider value={core}>
+        <AccessReviewCacheProvider>
+          <CallCheck />
+        </AccessReviewCacheProvider>
+      </HostApiCoreContext.Provider>
+    );
+
+    const { rerender } = render(<Harness />);
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('call-check'));
+    });
+    expect(coreA.checkAccess).toHaveBeenCalledTimes(1);
+
+    core = coreB;
+    rerender(<Harness />);
+
+    await act(async () => {
+      resolveOld(true);
+    });
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('call-check'));
+    });
+    expect(coreB.checkAccess).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(results).toEqual([true, false]));
+  });
+
+  it('does not let an in-flight rejection from a previous identity delete the new identity entry', async () => {
+    let rejectOld!: (error: Error) => void;
+    const coreA = createCore(
+      jest.fn(
+        () =>
+          new Promise<boolean>((_, reject) => {
+            rejectOld = reject;
+          }),
+      ),
+    );
+    let resolveNew!: (value: boolean) => void;
+    const coreB = createCore(
+      jest.fn(
+        () =>
+          new Promise<boolean>((resolve) => {
+            resolveNew = resolve;
+          }),
+      ),
+    );
+    let core = coreA;
+
+    const results: boolean[] = [];
+    const CallCheck: React.FC = () => {
+      const { checkAccess } = React.useContext(HostApiCoreContext);
+      return (
+        <button
+          data-testid="call-check"
+          onClick={() =>
+            checkAccess(attributes).then(
+              (v) => results.push(v),
+              () => results.push(false),
+            )
+          }
+        />
+      );
+    };
+
+    const Harness: React.FC = () => (
+      <HostApiCoreContext.Provider value={core}>
+        <AccessReviewCacheProvider>
+          <CallCheck />
+        </AccessReviewCacheProvider>
+      </HostApiCoreContext.Provider>
+    );
+
+    const { rerender } = render(<Harness />);
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('call-check'));
+    });
+    expect(coreA.checkAccess).toHaveBeenCalledTimes(1);
+
+    core = coreB;
+    rerender(<Harness />);
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('call-check'));
+    });
+    expect(coreB.checkAccess).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      rejectOld(new Error('identity A SSAR failed'));
+    });
+    await waitFor(() => expect(results).toEqual([false]));
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('call-check'));
+    });
+    expect(coreB.checkAccess).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      resolveNew(true);
+    });
+    await waitFor(() => expect(results).toEqual([false, true, true]));
   });
 
   it('renders children unchanged', () => {

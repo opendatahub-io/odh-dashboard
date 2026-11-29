@@ -133,7 +133,7 @@ export const useModelLocationData = (
         type: ModelLocationType.EXISTING,
         connectionTypeObject: selectedConnectionType ?? undefined,
         connection: getResourceNameFromK8sResource(connection),
-        fieldValues: {},
+        fieldValues: parseConnectionSecretValues(connection, selectedConnectionType),
         additionalFields: {},
       });
     },

@@ -20,11 +20,13 @@ export const AccessReviewCacheProvider: React.FC<{ children: React.ReactNode }> 
 }) => {
   const core = React.useContext(HostApiCoreContext);
   const cacheRef = React.useRef(new Map<string, CacheEntry>());
+  const generationRef = React.useRef(0);
 
   // A new host core value (different identity or transport) invalidates cached grants.
   // Layout effect: it must run before the children's review effects (passive) re-run on the
   // same commit, otherwise a row could be served a settled grant from the previous identity.
   React.useLayoutEffect(() => {
+    generationRef.current += 1;
     cacheRef.current.clear();
   }, [core]);
 
@@ -44,15 +46,23 @@ export const AccessReviewCacheProvider: React.FC<{ children: React.ReactNode }> 
           return cached.promise;
         }
       }
+      const generation = generationRef.current;
       const promise = core
         .checkAccess(attributes)
         .then((value) => {
-          cache.set(key, { timestamp: Date.now(), value });
+          // An identity change invalidates in-flight results: writing back would
+          // seed the cleared cache with the previous identity's grant.
+          if (generationRef.current === generation) {
+            cache.set(key, { timestamp: Date.now(), value });
+          }
           return value;
         })
         .catch((error) => {
           // Failed reviews are not cached; the next call retries.
-          cache.delete(key);
+          // Same guard: don't touch the new identity's entry.
+          if (generationRef.current === generation) {
+            cache.delete(key);
+          }
           throw error;
         });
       cache.set(key, { promise });
