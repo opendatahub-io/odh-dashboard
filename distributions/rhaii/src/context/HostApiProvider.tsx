@@ -124,10 +124,8 @@ const createCoreApi = (dashboardNamespace: string, userName?: string): HostApiCo
   userName,
   // RHAII runs on xKS: no OpenShift Template CRDs, no template.openshift.io traffic.
   supportsTemplates: false,
-  // The RHAII checkAccess transport (host gateway → k8s) can fail transiently;
-  // retry errored reviews instead of settling them as false denials. The
-  // OpenShift frontend does not set this — its data-fetch gates rely on failed
-  // reviews settling immediately so pages degrade to read-only, not spinners.
+  // Transient gateway failures must not settle as false denials — see
+  // HostApiCoreServices.retryFailedAccessReviews.
   retryFailedAccessReviews: true,
   checkAccess,
   fetchDashboardConfig: () =>

@@ -28,9 +28,6 @@ describe('getPlatformDisplayName', () => {
 
 describe('classifyDeploymentErrors', () => {
   it('returns no forbidden platforms while deployments are loading', () => {
-    // While loading, "no deployments rendered" is unknown — classifying now would
-    // flash the stronger "platforms are unavailable" warning for a partial-403
-    // platform before flipping to the info notice once its deployments arrive.
     const result = classifyDeploymentErrors(
       { kserve: [forbiddenError()] },
       [makeDeployment('kserve')],

@@ -23,10 +23,9 @@ import { k8sGetResource, k8sListResourceItems } from '@openshift/dynamic-plugin-
  */
 export const useFetchTemplates = (namespace?: string): FetchStateObject<TemplateKind[]> => {
   const { supportsTemplates = true } = useHostApiCore();
-  // Always call the bridge hook (hooks can't be conditional); its result is only
-  // used when the host doesn't support templates. When supportsTemplates is true,
-  // the bridge doesn't start a watch (namespace is undefined) and the direct
-  // list below is the authoritative source.
+  // The bridge hook's result is only used when the host doesn't support templates;
+  // otherwise the namespace is undefined (no watch starts) and the direct list
+  // below is authoritative.
   const [bridgedTemplates, bridgedLoaded] = useTemplates(supportsTemplates ? undefined : namespace);
 
   const stubResult = React.useMemo(
@@ -95,7 +94,6 @@ export const useFetchTemplate = (
     // Allow the fallback when the bridged watch errored — the direct GET is a
     // different transport path that may succeed where the watch failed (e.g. a
     // transient RBAC issue on the watch that doesn't affect one-shot requests).
-    // Also allow when the watch loaded but missed the template (the common case).
     (templatesLoaded || !!templatesError) &&
     !bridgedTemplate;
 
@@ -112,12 +110,10 @@ export const useFetchTemplate = (
     });
   }, [bridgedTemplate, needsDirectLookup, namespace, name]);
 
-  // When the fallback is suppressed (host doesn't support templates, or shouldFetch is
-  // false), the NotReadyError leaves `loaded: false` indefinitely. This is intentional:
-  // the only consumer (deploymentServingDetails) relies on permanently-pending loaded
-  // to suppress the misleading "ServingRuntime template removed" badge on hosts where
-  // templates are unsupported. Do NOT add a consumer that gates a loading spinner on
-  // this hook's `loaded` without first checking `supportsTemplates` — check
-  // `useHostApiCore().supportsTemplates` and render a stable state instead.
+  // The suppressed fallback leaves `loaded: false` indefinitely by design: the only
+  // consumer (deploymentServingDetails) relies on permanently-pending loaded to
+  // suppress the "ServingRuntime template removed" badge on hosts without templates.
+  // Do NOT gate a loading spinner on this hook's `loaded` without checking
+  // `useHostApiCore().supportsTemplates` first.
   return useFetch<TemplateKind | undefined>(fetchCallbackPromise, bridgedTemplate);
 };

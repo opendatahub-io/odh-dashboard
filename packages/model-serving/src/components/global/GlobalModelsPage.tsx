@@ -68,8 +68,6 @@ const GlobalModelsPageContent: React.FC<GlobalModelsPageContentProps> = ({
 
   const projectsToShow = React.useMemo(() => {
     if (namespace) {
-      // While projects are still loading, fall back to the preferred project to avoid
-      // flashing an empty page; once loaded, an unknown namespace shows no data.
       if (projectsLoaded) {
         return projects.filter((project) => project.metadata.name === namespace);
       }

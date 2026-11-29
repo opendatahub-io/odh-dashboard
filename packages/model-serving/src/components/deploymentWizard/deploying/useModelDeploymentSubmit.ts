@@ -63,11 +63,6 @@ export const useModelDeploymentSubmit = (
   );
   const { runPreDeploy, preDeployExtensionsLoaded } = useWizardFieldPreDeploy(formState);
   const { runPostDeploy, postDeployExtensionsLoaded } = useWizardFieldPostDeploy(formState);
-  // Watch the deployment's outcome after a successful submit: an asynchronous failure
-  // (e.g. unschedulable pod or an unreachable model) surfaces as a toast with a View
-  // deployment action. immediateFailure covers fast failures that settle before a
-  // PENDING state is ever observed; the deployment is freshly created, so its first
-  // observed state cannot be stale.
   const registerDeploymentOutcome = useDeploymentOutcomeRegistrar();
 
   const isReadinessLoading =

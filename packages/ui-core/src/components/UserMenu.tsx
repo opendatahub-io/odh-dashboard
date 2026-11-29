@@ -8,7 +8,6 @@ export type UserMenuProps = {
   onSignOut: () => void;
 };
 
-/** Generic label when no user name is provided. */
 const FALLBACK_USER_NAME = 'User';
 
 /**

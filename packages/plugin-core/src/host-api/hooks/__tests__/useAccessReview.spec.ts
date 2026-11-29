@@ -445,11 +445,9 @@ describe('useAccessReview retry exhaustion', () => {
       await Promise.resolve();
     });
 
-    // Immediate terminal state — no retries
     expect(result.current).toEqual([false, true]);
     expect(checkAccess).toHaveBeenCalledTimes(1);
 
-    // Advancing time does not re-fire
     await act(async () => {
       jest.advanceTimersByTime(120_000);
       await Promise.resolve();

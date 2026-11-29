@@ -108,9 +108,7 @@ export const DeploymentRow: React.FC<{
     deployment.status?.stoppedStates?.isStopped || deployment.status?.stoppedStates?.isStopping,
   );
 
-  // Start/Stop patch the model resource; gate them on the caller's patch permission. The
-  // review is keyed on the deployment's namespace (and the host-reported identity), so it
-  // re-runs when the effective project or caller changes. Pending and failed reviews deny.
+  // Start/Stop patch the model resource; gate them on the caller's patch permission.
   const [canPatchDeployment, patchReviewLoaded, patchReviewErrored] = useDeploymentModelAccess(
     deployment.modelServingPlatformId,
     'patch',

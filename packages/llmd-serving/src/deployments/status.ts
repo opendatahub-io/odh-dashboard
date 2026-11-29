@@ -320,8 +320,7 @@ export const fetchLLMdDeploymentStatus = async (
       },
     });
   } catch {
-    // Tolerate pod-list failures (403, transport error): the LLMInferenceService
-    // status is still authoritative for the state machine.
+    // The LLMInferenceService status is authoritative for the state machine.
   }
 
   return {

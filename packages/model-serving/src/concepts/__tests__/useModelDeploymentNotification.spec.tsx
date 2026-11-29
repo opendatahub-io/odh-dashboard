@@ -195,11 +195,9 @@ describe('useDeploymentOutcomeRegistrar — total poll cap', () => {
       wrapper: makeWatcherWrapper(registerNotification),
     });
 
-    // Mock the fetch to always return PENDING (never terminal)
     mockFetch.mockResolvedValue(statusResult(ModelDeploymentState.PENDING));
     result.current(makeDeployment(), { immediateFailure: true });
 
-    // Verify the registration was created
     expect(registerNotification).toHaveBeenCalledTimes(1);
     const item = registerNotification.mock.calls[0][0] as NotificationWatcherItem;
 
@@ -210,10 +208,8 @@ describe('useDeploymentOutcomeRegistrar — total poll cap', () => {
       lastResponse = response as { status: string };
     }
 
-    // The 251st poll should have returned STOP (not REPOLL)
     expect(lastResponse?.status).toBe('stop');
 
-    // The timeout warning was emitted (not an error)
     expect(mockNotificationWarning).toHaveBeenCalledWith(
       'Deployment status unknown',
       expect.stringContaining('could not be determined'),
@@ -255,7 +251,6 @@ describe('useDeploymentOutcomeRegistrar — total poll cap', () => {
       response = (await item.callback(new AbortController().signal)) as { status: string };
     }
 
-    // The failure was observed and produced the failure toast — not the timeout warning
     expect(mockNotificationError).toHaveBeenCalledWith(
       'Model deployment failed',
       expect.any(String),
@@ -324,16 +319,13 @@ describe('useDeploymentOutcomeRegistrar — total poll cap', () => {
     result.current(makeDeployment(), { immediateFailure: true });
     const item = registerNotification.mock.calls[0][0] as NotificationWatcherItem;
 
-    // First poll: PENDING → REPOLL
     const first = await item.callback(new AbortController().signal);
     expect((first as { status: string }).status).toBe('repoll');
 
-    // Second poll: LOADED → confirm running → STOP
     await item.callback(new AbortController().signal);
     const third = await item.callback(new AbortController().signal);
     expect((third as { status: string }).status).toBe('stop');
 
-    // Only 3 polls total — far below the cap
     expect(mockNotificationError).not.toHaveBeenCalled();
   });
 });

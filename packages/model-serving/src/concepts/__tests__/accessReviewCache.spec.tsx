@@ -194,7 +194,6 @@ describe('AccessReviewCacheProvider', () => {
     core = coreB;
     rerender(<Harness />);
 
-    // The previous grant is revoked and the new identity's review runs fresh.
     await waitFor(() => expect(getByText('false')).toBeInTheDocument());
     expect(coreB.checkAccess).toHaveBeenCalledTimes(1);
   });

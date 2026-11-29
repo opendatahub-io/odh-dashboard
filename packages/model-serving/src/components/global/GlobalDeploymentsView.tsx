@@ -17,9 +17,8 @@ import { useModelServingDeployMethods } from '../../concepts/useModelServingDepl
 import EmptyModelServingPlatform from '../projectDetails/EmptyModelServingPlatform';
 import DeploymentsBannerSlot from '../deployments/DeploymentsBannerSlot';
 
-// User-facing names for the platform ids surfaced in the degradation alerts. The ids
-// come from ModelDeploymentsContext keys (extension SupportedArea values); render
-// them as product names instead of raw identifiers. Unknown ids fall back to the id.
+// Display names for the platform ids surfaced in the degradation alerts — the ids are
+// ModelDeploymentsContext watch keys (extension SupportedArea values), not a registry.
 const PLATFORM_DISPLAY_NAMES: Record<string, string> = {
   [SupportedArea.K_SERVE]: 'KServe',
   [SupportedArea.LLMD_SERVING]: 'LLM-d',
@@ -75,11 +74,8 @@ export const classifyDeploymentErrors = (
   return {
     pageErrors: errors.toSorted((a, b) => a.message.localeCompare(b.message)),
     forbiddenPlatforms: forbidden.filter((platform) => !platformHasDeployments(platform)),
-    // Platforms with deployments AND all-403 errors: the deployments are visible but
-    // some watches were denied. Surface as a scoped notice instead of silently
-    // dropping the errors (the pre-degradation behavior showed a danger banner for
-    // these, which was too aggressive — but dropping them entirely hides real
-    // per-project access gaps).
+    // Forbidden platforms that still rendered deployments — surfaced as a scoped
+    // notice rather than dropped, so real per-project access gaps stay visible.
     partialForbiddenPlatforms: forbidden.filter((platform) => platformHasDeployments(platform)),
   };
 };
@@ -114,9 +110,6 @@ const GlobalDeploymentsView: React.FC<GlobalDeploymentsViewProps> = ({
   const { namespace: modelNamespace } = useParams<{ namespace: string }>();
   const currentProject = modelProjects?.find(byName(modelNamespace));
 
-  // A platform whose watches all failed with permission errors is unavailable to this caller,
-  // not a page error — degrade it to a scoped notice instead of the page-level danger banner
-  // so the remaining platforms' deployments stay usable (e.g. LLMd-only users without KServe read rights).
   const { pageErrors, forbiddenPlatforms, partialForbiddenPlatforms } = React.useMemo(
     () => classifyDeploymentErrors(errorsByPlatform, deployments, deploymentsLoaded),
     [errorsByPlatform, deployments, deploymentsLoaded],

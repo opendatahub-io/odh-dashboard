@@ -23,25 +23,20 @@ const MAX_EXTENSION_WAIT_POLLS = 30;
  * notification and STOP, so the user always gets feedback. Distinct from
  * MAX_EXTENSION_WAIT_POLLS (which only bounds extension resolution).
  *
- * The cap only applies to deployments that never showed progress (PENDING/UNKNOWN
- * for their whole lifetime — see isProgressingState). A deployment observed in
- * LOADING is doing real work (weights download has no k8s deadline) and keeps
- * polling until its outcome arrives.
+ * The cap only applies to deployments that never showed progress (see
+ * isProgressingState); a deployment doing real work keeps polling until its
+ * outcome arrives.
  *
  * The cap must exceed the worst-case time for a legitimate failure verdict to
  * surface: k8s's default ProgressDeadlineSeconds is 600s (200 polls at 3s), so
  * a large model that legitimately fails via ProgressDeadlineExceeded still
  * gets its 'Model deployment failed' toast before the cap fires. The extra
- * margin covers controller latency and the extension-wait budget (30 polls).
- * Never-admitted Kueue deployments wait ~12.5 min for the timeout warning
- * instead of hanging forever — an accepted tradeoff. */
+ * margin covers controller latency and the extension-wait budget (30 polls). */
 const MAX_TOTAL_POLLS = 250;
 
-/** Whether a polled state proves the deployment got past scheduling/admission —
- * pods were created and the model load began (LOADING) or completed (LOADED).
- * States before that (PENDING/UNKNOWN) can mean a Kueue-gated deployment that
- * will never be admitted, which is what the poll cap exists to bound. STANDBY
- * is a scale-to-zero resting state and proves nothing — it is excluded. */
+/** States that prove the deployment got past scheduling/admission. PENDING/UNKNOWN
+ * can mean a Kueue-gated deployment that will never be admitted — what the poll
+ * cap exists to bound. STANDBY is a resting state and proves nothing. */
 const isProgressingState = (state: ModelDeploymentState): boolean =>
   state === ModelDeploymentState.LOADING || state === ModelDeploymentState.LOADED;
 
@@ -81,10 +76,7 @@ export const useDeploymentOutcomeRegistrar = (): ((
       const { namespace } = deployment.model.metadata;
       let extensionWaitPolls = 0;
       let totalPolls = 0;
-      // Set once the deployment is observed doing real work. A large model can
-      // legitimately spend an unbounded time in LOADING (weights download has no
-      // k8s deadline), so progress evidence exempts it from the poll cap — its
-      // outcome toast must still fire when the load finally succeeds or fails.
+      // Progress evidence exempts the deployment from the poll cap — see MAX_TOTAL_POLLS.
       let hasObservedProgress = false;
 
       registerNotification({
@@ -94,13 +86,8 @@ export const useDeploymentOutcomeRegistrar = (): ((
             totalPolls += 1;
             if (
               totalPolls > MAX_TOTAL_POLLS &&
-              // A deployment that never showed progress (only PENDING/UNKNOWN) is
-              // stuck waiting — e.g. a Kueue-gated deployment that was never admitted,
-              // or a pod-list denial suppressing the fast-failure signal. The watcher
-              // has been polling for ~12.5 minutes without reaching a terminal state:
-              // emit a timeout notification so the user gets feedback, then stop.
-              // A deployment that DID show progress keeps polling — its eventual
-              // success/failure toast is still expected and must not be lost.
+              // Cap applies only to never-progressed deployments (see MAX_TOTAL_POLLS);
+              // a progressing deployment's eventual outcome toast must not be lost.
               !hasObservedProgress
             ) {
               notification.warning(
@@ -239,17 +226,10 @@ export const useDeploymentOutcomeRegistrar = (): ((
   );
 };
 
-// Last-seen state keyed by the deployment identity, mirroring the per-registration ref the
-// row-scoped hook used. Keyed weakly so registrations for unmounted rows can be collected.
-//
-// IDENTITY CONSTRAINT: the key is the specific object passed to registerOutcomeWatch —
-// the callback closure holds that reference, so the entry is stable for the registration's
-// lifetime. If a caller ever re-registers with a recreated deployment object (e.g. a fresh
-// watch emission), the new registration starts with lastState = null (WeakMap miss), which
-// resets the transition tracking. With immediateFailure this can re-enable a first-poll
-// failure toast; without it, the PENDING precondition is reset. No current caller
-// re-registers with recreated objects — the wizard passes its created deployment once,
-// and the Start button passes the row's current deployment once per click.
+// Last-seen state keyed weakly by the exact object passed to registerOutcomeWatch,
+// so registrations for unmounted rows can be collected. Re-registering with a
+// recreated deployment object resets the transition tracking (WeakMap miss →
+// lastState = null); no current caller does this.
 const lastSeenStates = new WeakMap<Deployment, ModelDeploymentState | null>();
 
 const lastSeenState = (deployment: Deployment): ModelDeploymentState | null =>

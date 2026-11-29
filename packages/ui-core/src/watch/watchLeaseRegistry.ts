@@ -5,7 +5,6 @@ import type {
   WebSocketOptions,
 } from '@openshift/dynamic-plugin-sdk-utils';
 
-/** Options accepted by the SDK watch hooks (WebSocket and request options). */
 export type K8sWatchOptions = Partial<
   WebSocketOptions & RequestInit & { wsPrefix?: string; pathPrefix?: string }
 >;
@@ -24,13 +23,12 @@ type WatchLease = {
   releaseTimer?: number;
 };
 
-/** Type predicate: an object with a callable toJSON (Date, …). */
 const hasToJSON = (value: object): value is { toJSON: () => unknown } =>
   'toJSON' in value && typeof value.toJSON === 'function';
 
-/** Type predicate: a keyed collection without enumerable own keys (Headers,
- * URLSearchParams, Map) — enumerable via forEach. Duck-typed on forEach+get so plain
- * objects are left to the branch below. */
+/** Headers/URLSearchParams/Map-style collection: enumerable via forEach, no own keys.
+ * Duck-typed on forEach+get so plain objects defining those properties still fall
+ * through to the branch below. */
 const isKeyedIterable = (
   value: object,
 ): value is { forEach: (cb: (entryValue: unknown, entryKey: string) => void) => void } =>
@@ -51,9 +49,8 @@ export const stableStringify = (value: unknown): string => {
   if (value === null || typeof value !== 'object') {
     return JSON.stringify(value);
   }
-  // Objects with a toJSON method (Date, …) have no enumerable own keys, so the
-  // plain-object branch below would render them all as "{}" — collapsing distinct
-  // values onto one key. Serialize their JSON representation instead.
+  // toJSON objects (Date, …) have no enumerable own keys — without this branch
+  // they would all stringify as "{}", collapsing distinct values onto one key.
   if (hasToJSON(value)) {
     return stableStringify(value.toJSON());
   }
@@ -121,10 +118,9 @@ export class WatchLeaseRegistry {
 
   private readonly listeners = new Set<() => void>();
 
-  /** Cached entries snapshot, invalidated directly at each mutation site (a new
-   * lease in acquire, the grace-period teardown in release). useSyncExternalStore
-   * requires getSnapshot to return a stable reference between mutations — building
-   * a fresh array per call would loop the re-render check. */
+  /** Cached entries snapshot, invalidated at each mutation site. useSyncExternalStore
+   * requires getSnapshot to return a stable reference between mutations — a fresh
+   * array per call would loop the re-render check. */
   private entriesCache: { key: string; request: WatchLeaseRequest }[] | null = null;
 
   constructor(private readonly gracePeriodMs: number) {}

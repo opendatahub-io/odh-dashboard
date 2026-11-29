@@ -26,8 +26,7 @@ export const useCanMakeNewDeployment = (
   const isMissingTemplates =
     needsServingRuntimeTemplates && globalTemplates.length === 0 && globalTemplatesLoaded;
 
-  // Gate the deploy action on the caller's create permission in the target project. The
-  // reviews are keyed on the namespace, so they re-run when the effective project changes.
+  // Gate the deploy action on the caller's create permission in the target project.
   const namespace = project?.metadata.name;
   const platforms = deployMethods.map((ext) => ext.properties.platform);
   const [canCreateKserve, kserveReviewLoaded, kserveReviewErrored] = useDeploymentModelAccess(
@@ -49,13 +48,8 @@ export const useCanMakeNewDeployment = (
   if (platforms.includes(SupportedArea.LLMD_SERVING) && namespace) {
     activeReviews.push([canCreateLlmd, llmdReviewLoaded, llmdReviewErrored]);
   }
-  // Pending and failed reviews deny: the button stays disabled while the create permission
-  // is being checked (or re-checked after a project or identity change) and when denied.
-  // However, if any deploy method is for a platform we don't gate (e.g. NIM, which has
-  // no SSAR check because it's not in DEPLOYMENT_MODEL_RESOURCES), the button stays
-  // enabled — the ungated platform is available even when the gated ones deny.
-  // Derived from GATED_DEPLOYMENT_PLATFORMS so adding a new gated platform
-  // automatically removes it from the ungated exemption.
+  // A platform we don't gate (e.g. NIM, which has no SSAR check because it's not in
+  // DEPLOYMENT_MODEL_RESOURCES) keeps the button enabled even when the gated ones deny.
   const hasUngatedPlatform = platforms.some(
     (platform) => !GATED_DEPLOYMENT_PLATFORMS.has(platform),
   );

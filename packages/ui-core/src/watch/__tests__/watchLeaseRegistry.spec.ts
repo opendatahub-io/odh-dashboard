@@ -173,8 +173,7 @@ describe('WatchLeaseRegistry', () => {
     const registry = new WatchLeaseRegistry(1000);
     registry.acquire('key', request);
 
-    // No mutation between calls: same array reference (a fresh array per call would
-    // loop useSyncExternalStore's re-render check).
+    // No mutation between calls: same array reference.
     expect(registry.getEntries()).toBe(registry.getEntries());
 
     registry.release('key');

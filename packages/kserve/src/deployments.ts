@@ -154,8 +154,7 @@ export const fetchDeploymentStatus = async (
   try {
     deploymentPods = await getInferenceServicePods(name, namespace);
   } catch {
-    // Tolerate pod-list failures (403, transport error): the InferenceService
-    // status is still authoritative for the state machine.
+    // The InferenceService status is authoritative for the state machine.
   }
 
   let kueueStatus: Awaited<ReturnType<typeof resolveKueueStatusForInferenceService>> = null;

@@ -57,6 +57,5 @@ export const useDeploymentModelAccess = (
     attributes ?? DISABLED_ATTRIBUTES,
     shouldRun,
   );
-  // Unknown platforms have no registered model resource and are deliberately ungated.
   return attributes != null ? [allowed, loaded, errored] : [true, true, false];
 };

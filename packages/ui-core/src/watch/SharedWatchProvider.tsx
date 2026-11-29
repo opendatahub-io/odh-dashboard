@@ -6,12 +6,8 @@ import {
 } from './watchLeaseRegistry';
 import { useK8sWatchResourceListRaw } from '../hooks/useK8sWatchResourceList';
 
-/**
- * How long the last watch of a given resource stays alive after its last consumer
- * unmounts. Navigation transitions (page ↔ wizard ↔ project switches) remount the same
- * watches well within this window, so the underlying WebSocket is never torn down and
- * recreated mid-flight.
- */
+/** How long the last watch of a resource stays alive after its last consumer unmounts;
+ * navigation transitions remount the same watches well within this window. */
 export const SHARED_WATCH_GRACE_PERIOD_MS = 5_000;
 
 /**

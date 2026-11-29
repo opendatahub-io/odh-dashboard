@@ -39,7 +39,6 @@ const WatcherRegistration: React.FC<{ responses: NotificationWatcherResponse[] }
       callbackDelay: 10,
       callback: async () => responses[Math.min(call++, responses.length - 1)],
     });
-    // Register once on mount.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   return null;

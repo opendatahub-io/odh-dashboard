@@ -8,11 +8,8 @@ import type { HostApiCoreServices } from '../types';
  * applies when the host opted in via `retryFailedAccessReviews`. */
 const ACCESS_REVIEW_RETRY_MS = 30_000;
 
-/** Max retry attempts before settling to a terminal state. After this many
- * consecutive errored reviews (~5 min at the 30s retry interval), the hook
- * stops retrying and reports a terminal denial, disarming the retry timer.
- * Both exhaustion and genuine denial produce the same [false, true] return —
- * useAccessReviewStatus distinguishes them for consumers that need to. */
+/** Max retry attempts before settling to a terminal state (~5 min at the 30s
+ * retry interval). */
 const ACCESS_REVIEW_MAX_RETRIES = 10;
 
 type AccessReviewRequest = {
@@ -100,16 +97,15 @@ const useAccessReviewResult = (
       try {
         allowed = (await request.checkAccess(request.attributes)) === true;
       } catch {
-        // Missing host services and failed reviews never grant permission, but
-        // flag the error so the retry path (opt-in hosts) can re-attempt.
+        // Failed reviews never grant permission; flag the error so the retry
+        // path (opt-in hosts) can re-attempt.
         errored = true;
       }
       if (active) {
         if (errored && request.retryFailedAccessReviews) {
           retryCount += 1;
           if (retryCount >= ACCESS_REVIEW_MAX_RETRIES) {
-            // Retry budget exhausted: settle to terminal denial and stop the
-            // retry timer — no more background SSAR churn.
+            // Exhausted: settle terminal — no more background SSAR churn.
             setResult({
               request,
               allowed: false,
@@ -126,10 +122,9 @@ const useAccessReviewResult = (
             }
           }, ACCESS_REVIEW_RETRY_MS);
         } else {
-          // Success, genuine denial, or a host that did not opt into retries:
-          // settle with the real verdict, no retry. On non-retry hosts an errored
-          // attempt settles as a denial (base contract) but keeps failed: true so
-          // useAccessReviewStatus consumers can tell it apart from a real denial.
+          // On non-retry hosts an errored attempt settles as a denial (base
+          // contract) but keeps failed: true so useAccessReviewStatus can tell
+          // it apart from a real denial.
           setResult({
             request,
             allowed,
@@ -168,11 +163,8 @@ const useAccessReviewResult = (
  *
  * When the host opts in (`retryFailedAccessReviews: true`, e.g. RHAII), errored
  * reviews report `[false, false]` (pending/"checking") and are retried after
- * {@link ACCESS_REVIEW_RETRY_MS}. After {@link ACCESS_REVIEW_MAX_RETRIES}
- * consecutive errored attempts, the review settles to terminal `[false, true]`
- * with the retry timer disarmed — no more background SSAR churn. Note: terminal
- * exhaustion and genuine denial are indistinguishable through the 2-tuple
- * return — both produce `[false, true]`.
+ * {@link ACCESS_REVIEW_RETRY_MS} until {@link ACCESS_REVIEW_MAX_RETRIES}
+ * attempts, then settle to terminal `[false, true]`.
  *
  * Consumers that must distinguish "could not verify" from "denied" (e.g. action
  * gates whose copy asserts a permissions problem) should use
