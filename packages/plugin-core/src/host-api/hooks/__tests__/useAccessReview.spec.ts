@@ -8,12 +8,13 @@ import { useAccessReview } from '../useAccessReview';
 
 function createWrapper(
   checkAccess: HostApiCoreServices['checkAccess'],
+  retryFailedAccessReviews = false,
 ): React.FC<{ children: React.ReactNode }> {
   const Wrapper: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     const core = React.useContext(HostApiCoreContext);
     return React.createElement(
       HostApiCoreContext.Provider,
-      { value: { ...core, checkAccess } },
+      { value: { ...core, checkAccess, retryFailedAccessReviews } },
       children,
     );
   };
@@ -296,29 +297,30 @@ describe('useAccessReview request isolation', () => {
 });
 
 describe('useAccessReview failure handling', () => {
-  it('should deny a rejected review and stay pending (loaded: false) until the retry settles', async () => {
+  it('should deny a rejected review and stay pending (loaded: false) until the retry settles (opt-in host)', async () => {
     const checkAccess = jest.fn().mockRejectedValue(new Error('Forbidden'));
     const { result } = renderHook(() => useAccessReview(attributes), {
-      wrapper: createWrapper(checkAccess),
+      wrapper: createWrapper(checkAccess, true),
     });
     // Errored reviews report loaded: false so consumers show their pending/
     // “checking” state — the 30s retry will settle it to a real verdict.
     await waitFor(() => expect(result.current).toEqual([false, false]));
   });
 
-  it('should deny a synchronously throwing host service and stay pending', async () => {
+  it('should deny a synchronously throwing host service and stay pending (opt-in host)', async () => {
     const checkAccess = jest.fn(() => {
       throw new Error('Host service unavailable');
     });
     const { result } = renderHook(() => useAccessReview(attributes), {
-      wrapper: createWrapper(checkAccess),
+      wrapper: createWrapper(checkAccess, true),
     });
     await waitFor(() => expect(result.current).toEqual([false, false]));
   });
 
   it('should deny when no host provider is mounted', async () => {
+    // Missing host services settle as denied (base contract) — never a grant.
     const { result } = renderHook(() => useAccessReview(attributes));
-    await waitFor(() => expect(result.current).toEqual([false, false]));
+    await waitFor(() => expect(result.current).toEqual([false, true]));
   });
 });
 
@@ -327,7 +329,7 @@ describe('useAccessReview retry exhaustion', () => {
     jest.useFakeTimers();
     const checkAccess = jest.fn().mockRejectedValue(new Error('SSAR backend down'));
     const { result } = renderHook(() => useAccessReview(attributes), {
-      wrapper: createWrapper(checkAccess),
+      wrapper: createWrapper(checkAccess, true),
     });
 
     // Initial attempt: errored, stays pending
@@ -382,6 +384,47 @@ describe('useAccessReview retry exhaustion', () => {
     });
     expect(checkAccess).toHaveBeenCalledTimes(1);
 
+    jest.useRealTimers();
+  });
+});
+
+describe('useAccessReview base behavior (host did not opt into retries)', () => {
+  it('should settle a rejected review as terminal [false, true] immediately (base contract)', async () => {
+    const checkAccess = jest.fn().mockRejectedValue(new Error('SSAR backend down'));
+    const { result } = renderHook(() => useAccessReview(attributes), {
+      wrapper: createWrapper(checkAccess),
+    });
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+    // No retry: a failed review settles as denied so data-fetch gates degrade
+    // to read-only instead of blocking the page on a spinner during an outage.
+    expect(result.current).toEqual([false, true]);
+    expect(checkAccess).toHaveBeenCalledTimes(1);
+  });
+
+  it('should not retry a throwing host service when retries are not opted in', async () => {
+    jest.useFakeTimers();
+    const checkAccess = jest.fn(() => {
+      throw new Error('Host service unavailable');
+    });
+    const { result } = renderHook(() => useAccessReview(attributes), {
+      wrapper: createWrapper(checkAccess),
+    });
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(result.current).toEqual([false, true]);
+
+    // No retry timer is armed — advancing time does not re-fire
+    await act(async () => {
+      jest.advanceTimersByTime(120_000);
+      await Promise.resolve();
+    });
+    expect(checkAccess).toHaveBeenCalledTimes(1);
+    expect(result.current).toEqual([false, true]);
     jest.useRealTimers();
   });
 });

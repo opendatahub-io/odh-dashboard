@@ -3,7 +3,8 @@ import type { AccessReviewResourceAttributes } from '@odh-dashboard/k8s-core';
 import { HostApiCoreContext } from '../HostApiCoreContext';
 
 /** Re-run an errored review after this delay, so transient failures (gateway hiccup,
- * SSAR backend 500) don't permanently disable gated actions for the session. */
+ * SSAR backend 500) don't permanently disable gated actions for the session. Only
+ * applies when the host opted in via `retryFailedAccessReviews`. */
 const ACCESS_REVIEW_RETRY_MS = 30_000;
 
 /** Max retry attempts before settling to a terminal state. After this many
@@ -20,22 +21,30 @@ const ACCESS_REVIEW_MAX_RETRIES = 10;
  * Returns [allowed, loaded]. Pending and disabled checks deny access; failed
  * checks settle as denied. Results from superseded requests are discarded.
  *
- * Errored reviews (transport failure, backend 500) report `[false, false]`
- * (pending/"checking") and are retried after {@link ACCESS_REVIEW_RETRY_MS}.
- * After {@link ACCESS_REVIEW_MAX_RETRIES} consecutive errored attempts, the
- * review settles to terminal `[false, true]` with the retry timer disarmed —
- * no more background SSAR churn. A genuine RBAC denial (the SSAR succeeded
- * and returned `allowed: false`) is never retried and reports `[false, true]`
- * immediately. Note: terminal exhaustion and genuine denial are
- * indistinguishable through the 2-tuple return — both produce
- * `[false, true]`. The retryExhausted flag in the internal result state
- * is available for future consumers that need to differentiate them.
+ * A genuine RBAC denial (the SSAR succeeded and returned `allowed: false`) is
+ * never retried and reports `[false, true]` immediately.
+ *
+ * When the host does not opt into `retryFailedAccessReviews` (the default —
+ * e.g. the OpenShift frontend), an errored review also settles immediately as
+ * `[false, true]`, preserving the base contract that data-fetch gates rely on:
+ * during a checkAccess outage they degrade to read-only rather than blocking
+ * the page pending.
+ *
+ * When the host opts in (`retryFailedAccessReviews: true`, e.g. RHAII), errored
+ * reviews report `[false, false]` (pending/"checking") and are retried after
+ * {@link ACCESS_REVIEW_RETRY_MS}. After {@link ACCESS_REVIEW_MAX_RETRIES}
+ * consecutive errored attempts, the review settles to terminal `[false, true]`
+ * with the retry timer disarmed — no more background SSAR churn. Note: terminal
+ * exhaustion and genuine denial are indistinguishable through the 2-tuple
+ * return — both produce `[false, true]`. The retryExhausted flag in the
+ * internal result state is available for future consumers that need to
+ * differentiate them.
  */
 export const useAccessReview = (
   resourceAttributes: AccessReviewResourceAttributes,
   shouldRunCheck = true,
 ): [boolean, boolean] => {
-  const { checkAccess, userName } = React.useContext(HostApiCoreContext);
+  const { checkAccess, userName, retryFailedAccessReviews } = React.useContext(HostApiCoreContext);
   const {
     group = '',
     resource = '',
@@ -52,8 +61,20 @@ export const useAccessReview = (
       attributes: { group, resource, subresource, verb, name, namespace },
       // Key on the host-reported identity so reviews re-run when the caller changes
       userName,
+      retryFailedAccessReviews: retryFailedAccessReviews === true,
     }),
-    [checkAccess, shouldRunCheck, group, resource, subresource, verb, name, namespace, userName],
+    [
+      checkAccess,
+      shouldRunCheck,
+      group,
+      resource,
+      subresource,
+      verb,
+      name,
+      namespace,
+      userName,
+      retryFailedAccessReviews,
+    ],
   );
   const [result, setResult] = React.useState<{
     request: typeof request;
@@ -78,11 +99,11 @@ export const useAccessReview = (
         allowed = (await request.checkAccess(request.attributes)) === true;
       } catch {
         // Missing host services and failed reviews never grant permission, but
-        // flag the error so the retry timer can re-attempt after a cooldown.
+        // flag the error so the retry path (opt-in hosts) can re-attempt.
         errored = true;
       }
       if (active) {
-        if (errored) {
+        if (errored && request.retryFailedAccessReviews) {
           retryCount += 1;
           if (retryCount >= ACCESS_REVIEW_MAX_RETRIES) {
             // Retry budget exhausted: settle to terminal denial and stop the
@@ -97,7 +118,8 @@ export const useAccessReview = (
             }
           }, ACCESS_REVIEW_RETRY_MS);
         } else {
-          // Success or genuine denial: settle with the real verdict, no retry.
+          // Success, genuine denial, or a host that did not opt into retries:
+          // settle with the real verdict, no retry.
           setResult({ request, allowed, errored: false, retryExhausted: false });
         }
       }
@@ -111,8 +133,8 @@ export const useAccessReview = (
     };
   }, [request]);
 
-  // When the review errored (transport failure, backend 500), report loaded: false
-  // so consumers render their pending/"checking" state instead of a terminal
+  // When the review errored (opt-in hosts only), report loaded: false so
+  // consumers render their pending/"checking" state instead of a terminal
   // "not available" message — the retry will settle it to a real verdict.
   // A genuine RBAC denial (errored: false, allowed: false) reports loaded: true.
   // Retry exhaustion also reports loaded: true (terminal) with allowed: false.

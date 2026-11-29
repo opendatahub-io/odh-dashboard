@@ -19,10 +19,18 @@ const MAX_EXTENSION_WAIT_POLLS = 30;
 /** Total poll cap for the outcome watcher — bounds the time the watcher can spend
  * REPOLLing on a non-terminal state (e.g. a Kueue-gated deployment that is never
  * admitted, or a pod-list 403 that suppresses the fast-failure signal). After
- * this many total polls (~5 min at the 3s interval), emit a timeout notification
- * and STOP, so the user always gets feedback. Distinct from
- * MAX_EXTENSION_WAIT_POLLS (which only bounds extension resolution). */
-const MAX_TOTAL_POLLS = 100;
+ * this many total polls (~12.5 min at the 3s interval), emit a timeout
+ * notification and STOP, so the user always gets feedback. Distinct from
+ * MAX_EXTENSION_WAIT_POLLS (which only bounds extension resolution).
+ *
+ * The cap must exceed the worst-case time for a legitimate failure verdict to
+ * surface: k8s's default ProgressDeadlineSeconds is 600s (200 polls at 3s), so
+ * a large model that legitimately fails via ProgressDeadlineExceeded still
+ * gets its 'Model deployment failed' toast before the cap fires. The extra
+ * margin covers controller latency and the extension-wait budget (30 polls).
+ * Never-admitted Kueue deployments wait ~12.5 min for the timeout warning
+ * instead of hanging forever — an accepted tradeoff. */
+const MAX_TOTAL_POLLS = 250;
 
 type ModelDeploymentNotification = {
   watchDeployment: () => void;

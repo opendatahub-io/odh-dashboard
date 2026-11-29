@@ -203,14 +203,14 @@ describe('useDeploymentOutcomeRegistrar — total poll cap', () => {
     expect(registerNotification).toHaveBeenCalledTimes(1);
     const item = registerNotification.mock.calls[0][0] as NotificationWatcherItem;
 
-    // Simulate 101 polls (MAX_TOTAL_POLLS = 100, so the 101st triggers timeout)
+    // Simulate 251 polls (MAX_TOTAL_POLLS = 250, so the 251st triggers timeout)
     let lastResponse: { status: string } | undefined;
-    for (let i = 0; i < 101; i++) {
+    for (let i = 0; i < 251; i++) {
       const response = await item.callback(new AbortController().signal);
       lastResponse = response as { status: string };
     }
 
-    // The 101st poll should have returned STOP (not REPOLL)
+    // The 251st poll should have returned STOP (not REPOLL)
     expect(lastResponse?.status).toBe('stop');
 
     // The timeout warning was emitted (not an error)
@@ -219,6 +219,50 @@ describe('useDeploymentOutcomeRegistrar — total poll cap', () => {
       expect.stringContaining('could not be determined'),
     );
     expect(mockNotificationError).not.toHaveBeenCalled();
+  });
+
+  it('should still fire the failure toast for a slow failure that lands after 5 min but before the cap', async () => {
+    const registerNotification = jest.fn();
+    const { result } = renderHook(() => useDeploymentOutcomeRegistrar(), {
+      wrapper: makeWatcherWrapper(registerNotification),
+    });
+
+    // 200 polls of PENDING (~10 min — the k8s default ProgressDeadlineSeconds),
+    // then the CR reports FAILED_TO_LOAD. The old 100-poll cap would have
+    // stopped the watcher at ~5 min and swallowed this verdict.
+    const pending = {
+      status: {
+        state: ModelDeploymentState.PENDING,
+        stoppedStates: { isStarting: true },
+      },
+    };
+    const failed = {
+      status: {
+        state: ModelDeploymentState.FAILED_TO_LOAD,
+        stoppedStates: { isFailed: true },
+      },
+    };
+    for (let i = 0; i < 200; i++) {
+      mockFetch.mockResolvedValueOnce(pending);
+    }
+    mockFetch.mockResolvedValue(failed);
+
+    result.current(makeDeployment(), { immediateFailure: true });
+    const item = registerNotification.mock.calls[0][0] as NotificationWatcherItem;
+
+    let response: { status: string } | undefined;
+    for (let i = 0; i < 202; i++) {
+      response = (await item.callback(new AbortController().signal)) as { status: string };
+    }
+
+    // The failure was observed and produced the failure toast — not the timeout warning
+    expect(mockNotificationError).toHaveBeenCalledWith(
+      'Model deployment failed',
+      expect.any(String),
+      expect.anything(),
+    );
+    expect(mockNotificationWarning).not.toHaveBeenCalled();
+    expect(response?.status).toBe('stop');
   });
 
   it('should NOT trigger the timeout when the deployment reaches a terminal state quickly', async () => {

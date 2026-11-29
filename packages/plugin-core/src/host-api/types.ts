@@ -65,6 +65,17 @@ export type HostApiCoreServices = {
    */
   supportsTemplates?: boolean;
 
+  /**
+   * Opt-in: retry errored SelfSubjectAccessReviews instead of settling them as
+   * denied. Hosts whose checkAccess transport can fail transiently (e.g. RHAII
+   * behind a gateway) set this true so a transient failure keeps gated UI in its
+   * pending state and retries, rather than showing a false denial. Hosts that
+   * omit it (e.g. the OpenShift frontend) keep the base contract: a failed
+   * review settles immediately as denied so data-fetch gates degrade to
+   * read-only instead of blocking pages on a spinner during an outage.
+   */
+  retryFailedAccessReviews?: boolean;
+
   /** Perform a SelfSubjectAccessReview to check whether the current user has a specific permission. */
   checkAccess: (attrs: Required<AccessReviewResourceAttributes>) => Promise<boolean>;
 
