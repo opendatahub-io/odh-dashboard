@@ -26,7 +26,9 @@ import {
   KnownLabels,
   NamespaceApplicationCase,
   type K8sResourceCommon,
+  type K8sWatchResult,
   type SecretKind,
+  type TemplateKind,
 } from '@odh-dashboard/k8s-core';
 import {
   patchNamespaceMetadata,
@@ -182,8 +184,12 @@ const setProjectServingPlatform: HostApiServices['setProjectServingPlatform'] = 
   return patchNamespaceMetadata(name, change, { dryRun });
 };
 
+// Stable identity: a per-call fresh array re-triggers identity-comparing consumers
+// (useFetchTemplates' memo, HookNotify's effect) every render, looping the renderer.
+const EMPTY_TEMPLATES_RESULT: K8sWatchResult<TemplateKind[]> = [[], true, undefined];
+
 const hostApi: HostApiServices = {
-  useTemplates: () => [[], true, undefined],
+  useTemplates: () => EMPTY_TEMPLATES_RESULT,
   setProjectServingPlatform,
   useWatchConnectionTypes,
   useServingConnections,

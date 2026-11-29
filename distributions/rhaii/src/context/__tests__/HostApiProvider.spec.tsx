@@ -277,6 +277,23 @@ const namespaceBody = (
   },
 });
 
+describe('RHAII host templates stub', () => {
+  it('returns a referentially stable result', () => {
+    // Consumers memoize and compare by identity (e.g. useFetchTemplates' stub memo,
+    // HookNotify's effect deps); a per-call fresh array would retrigger their effects
+    // every render and loop the renderer.
+    const { result, rerender } = renderHook(() => useHostApi().useTemplates('opendatahub'), {
+      wrapper: HostApiProvider,
+    });
+    const first = result.current;
+    rerender();
+    const second = result.current;
+    expect(second).toBe(first);
+    expect(second[0]).toBe(first[0]);
+    expect(second).toEqual([[], true, undefined]);
+  });
+});
+
 describe('RHAII host serving platform selection', () => {
   it('should patch the namespace label through the Kubernetes transport', async () => {
     fetchMock.mockResolvedValueOnce(response(namespaceBody({ 'modelmesh-enabled': 'true' })));
