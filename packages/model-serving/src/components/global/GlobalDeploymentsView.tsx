@@ -27,11 +27,14 @@ const PLATFORM_DISPLAY_NAMES: Record<string, string> = {
 export const getPlatformDisplayName = (platform: string): string =>
   PLATFORM_DISPLAY_NAMES[platform] ?? platform;
 
-// Permission denials are identified by the K8s status code, with a message-substring
-// fallback for errors that lost their status object (e.g. wrapped by a watch bridge).
+// Permission denials are identified by the K8s status code, with a word-boundary
+// message fallback for errors that lost their status object (e.g. wrapped by a watch
+// bridge). The word boundary avoids downgrading a genuine non-permission error whose
+// text merely contains the substring.
+const FORBIDDEN_MESSAGE_PATTERN = /\bforbidden\b/i;
 const isForbiddenError = (error: Error): boolean =>
   (error instanceof K8sStatusError && error.statusObject.code === 403) ||
-  error.message.toLowerCase().includes('forbidden');
+  FORBIDDEN_MESSAGE_PATTERN.test(error.message);
 
 /**
  * Classify per-platform watch errors for the degradation alerts: a platform whose

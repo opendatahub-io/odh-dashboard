@@ -111,14 +111,18 @@ export const DeploymentRow: React.FC<{
   // Start/Stop patch the model resource; gate them on the caller's patch permission. The
   // review is keyed on the deployment's namespace (and the host-reported identity), so it
   // re-runs when the effective project or caller changes. Pending and failed reviews deny.
-  const [canPatchDeployment, patchReviewLoaded] = useDeploymentModelAccess(
+  const [canPatchDeployment, patchReviewLoaded, patchReviewErrored] = useDeploymentModelAccess(
     deployment.modelServingPlatformId,
     'patch',
     deployment.model.metadata.namespace,
   );
   const startStopDisabledReason = !canPatchDeployment
     ? patchReviewLoaded
-      ? 'Updating this deployment is not available. Contact your administrator if you believe you should have access.'
+      ? patchReviewErrored
+        ? // The review could not be verified (checkAccess failure or retry exhaustion) —
+          // do not claim a permissions problem that may not exist.
+          'Unable to verify your permission to update this deployment. Try again later.'
+        : 'Updating this deployment is not available. Contact your administrator if you believe you should have access.'
       : 'Checking your permission to update this deployment…'
     : undefined;
   const hardwareProfile = bindingStateInfo?.profile;

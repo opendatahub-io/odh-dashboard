@@ -1,7 +1,7 @@
 import * as React from 'react';
 import type { AccessReviewResourceAttributes, K8sVerb } from '@odh-dashboard/k8s-core';
 import { SupportedArea } from '@odh-dashboard/plugin-core/areas';
-import { useAccessReview } from '@odh-dashboard/plugin-core';
+import { useAccessReviewStatus } from '@odh-dashboard/plugin-core';
 
 /**
  * Model resources deployed by the known model serving platforms, keyed by platform id.
@@ -35,22 +35,28 @@ const DISABLED_ATTRIBUTES: AccessReviewResourceAttributes = { verb: 'get' };
 /**
  * Access review for acting on a platform's model deployment resource. Keyed on the
  * namespace so reviews re-run whenever the effective project changes. Unknown platforms
- * (no registered model resource) are not gated: `[true, true]`.
+ * (no registered model resource) are not gated: `[true, true, false]`.
  *
- * Returns `[allowed, loaded]`; pending reviews report `allowed=false, loaded=false`.
+ * Returns `[allowed, loaded, errored]`; pending reviews report `allowed=false,
+ * loaded=false`. `errored` distinguishes an unverifiable review (checkAccess failure
+ * or retry exhaustion) from a genuine denial, so gating copy does not assert a
+ * permissions problem during an outage.
  */
 export const useDeploymentModelAccess = (
   platform: string,
   verb: K8sVerb,
   namespace?: string,
   enabled = true,
-): [allowed: boolean, loaded: boolean] => {
+): [allowed: boolean, loaded: boolean, errored: boolean] => {
   const attributes = React.useMemo(
     () => getDeploymentResourceAttributes(platform, verb, namespace),
     [platform, verb, namespace],
   );
   const shouldRun = enabled && attributes != null;
-  const [allowed, loaded] = useAccessReview(attributes ?? DISABLED_ATTRIBUTES, shouldRun);
+  const { allowed, loaded, errored } = useAccessReviewStatus(
+    attributes ?? DISABLED_ATTRIBUTES,
+    shouldRun,
+  );
   // Unknown platforms have no registered model resource and are deliberately ungated.
-  return attributes != null ? [allowed, loaded] : [true, true];
+  return attributes != null ? [allowed, loaded, errored] : [true, true, false];
 };

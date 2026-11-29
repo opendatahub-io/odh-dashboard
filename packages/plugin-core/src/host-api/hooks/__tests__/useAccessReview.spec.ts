@@ -4,7 +4,7 @@ import type { AccessReviewResourceAttributes } from '@odh-dashboard/k8s-core';
 import { renderHook } from '@odh-dashboard/jest-config/hooks';
 import type { HostApiCoreServices } from '../../types';
 import { HostApiCoreContext } from '../../HostApiCoreContext';
-import { useAccessReview } from '../useAccessReview';
+import { useAccessReview, useAccessReviewStatus } from '../useAccessReview';
 
 function createWrapper(
   checkAccess: HostApiCoreServices['checkAccess'],
@@ -111,6 +111,78 @@ describe('useAccessReview', () => {
 
     await act(async () => next.resolve(false));
     expect(result.current).toEqual([false, true]);
+  });
+});
+
+describe('useAccessReviewStatus', () => {
+  it('reports pending as not loaded and not errored', () => {
+    // eslint-disable-next-line @typescript-eslint/no-empty-function
+    const checkAccess = jest.fn(() => new Promise<boolean>(() => {}));
+    const { result } = renderHook(
+      () => useAccessReviewStatus({ verb: 'create', group: 'apps', resource: 'deployments' }),
+      { wrapper: createWrapper(checkAccess) },
+    );
+    expect(result.current).toEqual({ allowed: false, loaded: false, errored: false });
+  });
+
+  it('reports a genuine denial as loaded with errored: false', async () => {
+    const checkAccess = jest.fn(() => Promise.resolve(false));
+    const { result } = renderHook(
+      () => useAccessReviewStatus({ verb: 'delete', group: 'apps', resource: 'deployments' }),
+      { wrapper: createWrapper(checkAccess) },
+    );
+    await act(() => Promise.resolve());
+    expect(result.current).toEqual({ allowed: false, loaded: true, errored: false });
+  });
+
+  it('distinguishes a settled error from a denial on a non-retry host', async () => {
+    // The base-contract host (no retryFailedAccessReviews): an errored review settles
+    // [false, true] through useAccessReview, but useAccessReviewStatus keeps
+    // errored: true so gating copy can avoid asserting a permissions problem.
+    const checkAccess = jest.fn(() => Promise.reject(new Error('gateway unavailable')));
+    const { result } = renderHook(
+      () => useAccessReviewStatus({ verb: 'patch', group: 'apps', resource: 'deployments' }),
+      { wrapper: createWrapper(checkAccess) },
+    );
+    await act(() => Promise.resolve());
+    expect(result.current).toEqual({ allowed: false, loaded: true, errored: true });
+  });
+
+  it('reports an in-flight retry (retry host) as not loaded but errored', async () => {
+    const checkAccess = jest.fn(() => Promise.reject(new Error('gateway unavailable')));
+    const { result } = renderHook(
+      () => useAccessReviewStatus({ verb: 'patch', group: 'apps', resource: 'deployments' }),
+      { wrapper: createWrapper(checkAccess, true) },
+    );
+    await act(() => Promise.resolve());
+    expect(result.current).toEqual({ allowed: false, loaded: false, errored: true });
+  });
+
+  it('reports retry exhaustion (retry host) as loaded and errored, not denied', async () => {
+    jest.useFakeTimers();
+    const checkAccess = jest.fn(() => Promise.reject(new Error('gateway unavailable')));
+    const { result } = renderHook(
+      () => useAccessReviewStatus({ verb: 'patch', group: 'apps', resource: 'deployments' }),
+      { wrapper: createWrapper(checkAccess, true) },
+    );
+    // Burn through the retry budget (ACCESS_REVIEW_MAX_RETRIES).
+    for (let i = 0; i < 10; i++) {
+      await act(async () => {
+        jest.advanceTimersByTime(30_000);
+      });
+    }
+    expect(result.current).toEqual({ allowed: false, loaded: true, errored: true });
+    jest.useRealTimers();
+  });
+
+  it('does not call checkAccess when shouldRunCheck is false', () => {
+    const checkAccess = jest.fn(() => Promise.resolve(true));
+    const { result } = renderHook(
+      () => useAccessReviewStatus({ verb: 'get', group: 'apps', resource: 'deployments' }, false),
+      { wrapper: createWrapper(checkAccess) },
+    );
+    expect(checkAccess).not.toHaveBeenCalled();
+    expect(result.current).toEqual({ allowed: false, loaded: false, errored: false });
   });
 });
 

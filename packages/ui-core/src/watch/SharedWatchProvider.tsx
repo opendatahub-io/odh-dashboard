@@ -34,13 +34,18 @@ export const SharedWatchProvider: React.FC<{
   gracePeriodMs?: number;
 }> = ({ children, gracePeriodMs = SHARED_WATCH_GRACE_PERIOD_MS }) => {
   const registry = React.useMemo(() => new WatchLeaseRegistry(gracePeriodMs), [gracePeriodMs]);
-  const [, setTick] = React.useState(0);
 
-  // Layout effect: subscribes before any child consumer's acquire effect can fire, so no
-  // lease-creation notification is lost to effect ordering.
-  React.useLayoutEffect(() => registry.subscribe(() => setTick((tick) => tick + 1)), [registry]);
-
-  const entries = registry.getEntries();
+  // useSyncExternalStore instead of a manual getEntries()-during-render + setTick: the
+  // registry is mutated from consumer effects, and a concurrent render reading a fresh
+  // array per call could observe a torn entry list. The registry caches its snapshot
+  // (stable identity between mutations), and React's post-subscription snapshot check
+  // covers mutations that fire between render and subscription (e.g. a child consumer's
+  // acquire effect running before this component's subscription), so no layout-effect
+  // ordering tricks are needed.
+  const entries = React.useSyncExternalStore(
+    React.useCallback((onStoreChange: () => void) => registry.subscribe(onStoreChange), [registry]),
+    React.useCallback(() => registry.getEntries(), [registry]),
+  );
   return (
     <WatchLeaseContext.Provider value={registry}>
       {children}

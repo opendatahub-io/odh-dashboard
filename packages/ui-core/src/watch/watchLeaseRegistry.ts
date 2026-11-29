@@ -24,6 +24,21 @@ type WatchLease = {
   releaseTimer?: number;
 };
 
+/** Type predicate: an object with a callable toJSON (Date, …). */
+const hasToJSON = (value: object): value is { toJSON: () => unknown } =>
+  'toJSON' in value && typeof value.toJSON === 'function';
+
+/** Type predicate: a keyed collection without enumerable own keys (Headers,
+ * URLSearchParams, Map) — enumerable via forEach. Duck-typed on forEach+get so plain
+ * objects are left to the branch below. */
+const isKeyedIterable = (
+  value: object,
+): value is { forEach: (cb: (entryValue: unknown, entryKey: string) => void) => void } =>
+  'forEach' in value &&
+  typeof value.forEach === 'function' &&
+  'get' in value &&
+  typeof value.get === 'function';
+
 /**
  * JSON.stringify with sorted object keys, so equal-content objects with different key
  * order produce the same string. Arrays keep their order (selector expression order is
@@ -36,8 +51,24 @@ export const stableStringify = (value: unknown): string => {
   if (value === null || typeof value !== 'object') {
     return JSON.stringify(value);
   }
+  // Objects with a toJSON method (Date, …) have no enumerable own keys, so the
+  // plain-object branch below would render them all as "{}" — collapsing distinct
+  // values onto one key. Serialize their JSON representation instead.
+  if (hasToJSON(value)) {
+    return stableStringify(value.toJSON());
+  }
   if (Array.isArray(value)) {
     return `[${value.map(stableStringify).join(',')}]`;
+  }
+  // Keyed collections (Headers, …): enumerate into a plain record so their content
+  // participates in the key — two watches differing only in request headers must not
+  // collapse onto the same lease key.
+  if (isKeyedIterable(value)) {
+    const record: Record<string, unknown> = {};
+    value.forEach((entryValue, entryKey) => {
+      record[entryKey] = entryValue;
+    });
+    return stableStringify(record);
   }
   const entries = Object.entries(value)
     .filter(([, v]) => v !== undefined)
@@ -90,6 +121,12 @@ export class WatchLeaseRegistry {
 
   private readonly listeners = new Set<() => void>();
 
+  /** Cached entries snapshot, invalidated directly at each mutation site (a new
+   * lease in acquire, the grace-period teardown in release). useSyncExternalStore
+   * requires getSnapshot to return a stable reference between mutations — building
+   * a fresh array per call would loop the re-render check. */
+  private entriesCache: { key: string; request: WatchLeaseRequest }[] | null = null;
+
   constructor(private readonly gracePeriodMs: number) {}
 
   acquire(key: string, request: WatchLeaseRequest): void {
@@ -103,6 +140,7 @@ export class WatchLeaseRegistry {
       return;
     }
     this.leases.set(key, { key, request, refCount: 1 });
+    this.entriesCache = null;
     this.emit();
   }
 
@@ -123,12 +161,19 @@ export class WatchLeaseRegistry {
     lease.releaseTimer = window.setTimeout(() => {
       lease.releaseTimer = undefined;
       this.leases.delete(key);
+      this.entriesCache = null;
       this.emit();
     }, this.gracePeriodMs);
   }
 
   getEntries(): { key: string; request: WatchLeaseRequest }[] {
-    return Array.from(this.leases.values(), ({ key, request }) => ({ key, request }));
+    if (this.entriesCache === null) {
+      this.entriesCache = Array.from(this.leases.values(), ({ key, request }) => ({
+        key,
+        request,
+      }));
+    }
+    return this.entriesCache;
   }
 
   subscribe(listener: () => void): () => void {

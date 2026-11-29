@@ -25,6 +25,16 @@ describe('stableStringify', () => {
   it('drops undefined values', () => {
     expect(stableStringify({ a: 1, b: undefined })).toBe(stableStringify({ a: 1 }));
   });
+
+  it('serializes objects with a toJSON method (Headers, Date) by their JSON representation', () => {
+    // A Headers instance has no enumerable own keys — without toJSON handling it would
+    // stringify as "{}", collapsing watches that differ only in header content.
+    const headersA = new Headers({ authorization: 'Bearer a' });
+    const headersB = new Headers({ authorization: 'Bearer b' });
+    expect(stableStringify({ headers: headersA })).not.toBe(stableStringify({ headers: headersB }));
+    expect(stableStringify(headersA)).toContain('Bearer a');
+    expect(stableStringify(new Date(0))).toBe(JSON.stringify(new Date(0)));
+  });
 });
 
 describe('getWatchLeaseKey', () => {
@@ -157,5 +167,31 @@ describe('WatchLeaseRegistry', () => {
     registry.release('key');
     jest.advanceTimersByTime(1000);
     expect(listener).toHaveBeenCalledTimes(2);
+  });
+
+  it('caches the entries snapshot between mutations — stable identity for useSyncExternalStore', () => {
+    const registry = new WatchLeaseRegistry(1000);
+    registry.acquire('key', request);
+
+    // No mutation between calls: same array reference (a fresh array per call would
+    // loop useSyncExternalStore's re-render check).
+    expect(registry.getEntries()).toBe(registry.getEntries());
+
+    registry.release('key');
+    jest.advanceTimersByTime(1000);
+    // The grace-period teardown mutates: new snapshot, now empty.
+    expect(registry.getEntries()).not.toHaveLength(1);
+    expect(registry.getEntries()).toBe(registry.getEntries());
+  });
+
+  it('does not notify when an existing lease is re-acquired (entries unchanged)', () => {
+    const registry = new WatchLeaseRegistry(1000);
+    const listener = jest.fn();
+    registry.subscribe(listener);
+
+    registry.acquire('key', request);
+    registry.acquire('key', request);
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(registry.getEntries()).toHaveLength(1);
   });
 });

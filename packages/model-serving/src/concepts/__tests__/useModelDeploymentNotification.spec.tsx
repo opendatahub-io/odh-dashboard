@@ -265,6 +265,44 @@ describe('useDeploymentOutcomeRegistrar — total poll cap', () => {
     expect(response?.status).toBe('stop');
   });
 
+  it('should keep polling past the cap for a deployment observed making progress, without a timeout warning', async () => {
+    const registerNotification = jest.fn();
+    const { result } = renderHook(() => useDeploymentOutcomeRegistrar(), {
+      wrapper: makeWatcherWrapper(registerNotification),
+    });
+
+    // A large model legitimately spends an unbounded time in LOADING (weights
+    // download has no k8s deadline). 260 LOADING polls — past MAX_TOTAL_POLLS (250)
+    // — then LOADED. The never-progressed timeout must not fire; the watcher must
+    // still be alive to observe the terminal state.
+    const loading = {
+      status: {
+        state: ModelDeploymentState.LOADING,
+        stoppedStates: { isStarting: true },
+      },
+    };
+    for (let i = 0; i < 260; i++) {
+      mockFetch.mockResolvedValueOnce(loading);
+    }
+    mockFetch.mockResolvedValue({
+      status: { state: ModelDeploymentState.LOADED, stoppedStates: { isRunning: true } },
+    });
+
+    result.current(makeDeployment(), { immediateFailure: true });
+    const item = registerNotification.mock.calls[0][0] as NotificationWatcherItem;
+
+    let response: { status: string } | undefined;
+    for (let i = 0; i < 263; i++) {
+      response = (await item.callback(new AbortController().signal)) as { status: string };
+    }
+
+    // Polls 251–260 (past the cap) still REPOLLed, and the LOADED observation stopped
+    // the watcher normally — no false 'status unknown' warning.
+    expect(response?.status).toBe('stop');
+    expect(mockNotificationWarning).not.toHaveBeenCalled();
+    expect(mockNotificationError).not.toHaveBeenCalled();
+  });
+
   it('should NOT trigger the timeout when the deployment reaches a terminal state quickly', async () => {
     const registerNotification = jest.fn();
     const { result } = renderHook(() => useDeploymentOutcomeRegistrar(), {

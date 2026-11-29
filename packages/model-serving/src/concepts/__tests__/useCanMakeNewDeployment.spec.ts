@@ -11,6 +11,7 @@ import type { ModelServingDeploy } from '../../../extension-points/deployment-wi
 import { useCanMakeNewDeployment } from '../useCanMakeNewDeployment';
 import { useModelServingDeployMethods } from '../useModelServingDeployMethods';
 import { useServingRuntimeTemplates } from '../servingRuntimeTemplates/useServingRuntimeTemplates';
+import { useDeploymentModelAccess } from '../deploymentAccess';
 
 jest.mock('@odh-dashboard/hardware-profiles/shared', () => ({
   ...jest.requireActual('@odh-dashboard/hardware-profiles/shared'),
@@ -18,10 +19,15 @@ jest.mock('@odh-dashboard/hardware-profiles/shared', () => ({
 }));
 jest.mock('../useModelServingDeployMethods');
 jest.mock('../servingRuntimeTemplates/useServingRuntimeTemplates');
+jest.mock('../deploymentAccess', () => ({
+  ...jest.requireActual('../deploymentAccess'),
+  useDeploymentModelAccess: jest.fn(),
+}));
 
 const mockUseKueueConfiguration = jest.mocked(useKueueConfiguration);
 const mockUseModelServingDeployMethods = jest.mocked(useModelServingDeployMethods);
 const mockUseServingRuntimeTemplates = jest.mocked(useServingRuntimeTemplates);
+const mockUseDeploymentModelAccess = jest.mocked(useDeploymentModelAccess);
 
 const mockTemplates = (
   templates: TemplateKind[] = [mockServingRuntimeTemplateK8sResource({})],
@@ -64,6 +70,9 @@ describe('useCanMakeNewDeployment', () => {
       kueueFilteringState: KueueFilteringState.ONLY_NON_KUEUE_PROFILES,
     });
     mockUseServingRuntimeTemplates.mockReturnValue(mockTemplates());
+    // Default review state: pending (the real hook reports [false, false, false]
+    // while the check has not run or has not settled).
+    mockUseDeploymentModelAccess.mockReturnValue([false, false, false]);
   });
 
   it('should enable deployment when all requirements are met', () => {
@@ -171,5 +180,45 @@ describe('useCanMakeNewDeployment', () => {
     testHook(useCanMakeNewDeployment)(null);
 
     expect(mockUseKueueConfiguration).toHaveBeenCalledWith(undefined);
+  });
+
+  describe('create-permission gate copy', () => {
+    it('should show the administrator copy when the create review is genuinely denied', () => {
+      const project = mockProjectK8sResource({ k8sName: 'test-project' });
+      mockUseDeploymentModelAccess.mockReturnValue([false, true, false]);
+
+      const renderResult = testHook(useCanMakeNewDeployment)(project);
+
+      expect(renderResult).hookToStrictEqual({
+        disabled: true,
+        disabledReason:
+          'Deploying models is not available in this project. Contact your administrator if you believe you should have access.',
+      });
+    });
+
+    it('should show neutral copy when the create review could not be verified', () => {
+      const project = mockProjectK8sResource({ k8sName: 'test-project' });
+      mockUseDeploymentModelAccess.mockReturnValue([false, true, true]);
+
+      const renderResult = testHook(useCanMakeNewDeployment)(project);
+
+      expect(renderResult).hookToStrictEqual({
+        disabled: true,
+        disabledReason:
+          'Unable to verify your permission to deploy models in this project. Try again later.',
+      });
+    });
+
+    it('should show the checking copy while the create review is pending', () => {
+      const project = mockProjectK8sResource({ k8sName: 'test-project' });
+      mockUseDeploymentModelAccess.mockReturnValue([false, false, false]);
+
+      const renderResult = testHook(useCanMakeNewDeployment)(project);
+
+      expect(renderResult).hookToStrictEqual({
+        disabled: true,
+        disabledReason: 'Checking your permission to deploy models in this project…',
+      });
+    });
   });
 });

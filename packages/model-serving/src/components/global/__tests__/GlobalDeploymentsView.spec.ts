@@ -74,13 +74,23 @@ describe('classifyDeploymentErrors', () => {
     expect(result.partialForbiddenPlatforms).toEqual([]);
   });
 
-  it('recognizes permission denials via the message substring fallback', () => {
+  it('recognizes permission denials via the word-boundary message fallback', () => {
     const result = classifyDeploymentErrors(
-      { 'llmd-serving': [forbiddenMessageError()] },
+      { 'llmd-serving': [new Error('somewhere: something was Forbidden for user')] },
       [],
       true,
     );
     expect(result.forbiddenPlatforms).toEqual(['llmd-serving']);
+  });
+
+  it('does not classify a message where forbidden is only a substring of a larger word', () => {
+    const result = classifyDeploymentErrors(
+      { 'llmd-serving': [new Error('failed while reading unforbiddenindex.dat')] },
+      [],
+      true,
+    );
+    expect(result.forbiddenPlatforms).toEqual([]);
+    expect(result.pageErrors).toHaveLength(1);
   });
 
   it('sorts page errors by message for stable alert ordering', () => {

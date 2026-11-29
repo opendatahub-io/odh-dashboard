@@ -23,6 +23,11 @@ const MAX_EXTENSION_WAIT_POLLS = 30;
  * notification and STOP, so the user always gets feedback. Distinct from
  * MAX_EXTENSION_WAIT_POLLS (which only bounds extension resolution).
  *
+ * The cap only applies to deployments that never showed progress (PENDING/UNKNOWN
+ * for their whole lifetime — see isProgressingState). A deployment observed in
+ * LOADING is doing real work (weights download has no k8s deadline) and keeps
+ * polling until its outcome arrives.
+ *
  * The cap must exceed the worst-case time for a legitimate failure verdict to
  * surface: k8s's default ProgressDeadlineSeconds is 600s (200 polls at 3s), so
  * a large model that legitimately fails via ProgressDeadlineExceeded still
@@ -31,6 +36,14 @@ const MAX_EXTENSION_WAIT_POLLS = 30;
  * Never-admitted Kueue deployments wait ~12.5 min for the timeout warning
  * instead of hanging forever — an accepted tradeoff. */
 const MAX_TOTAL_POLLS = 250;
+
+/** Whether a polled state proves the deployment got past scheduling/admission —
+ * pods were created and the model load began (LOADING) or completed (LOADED).
+ * States before that (PENDING/UNKNOWN) can mean a Kueue-gated deployment that
+ * will never be admitted, which is what the poll cap exists to bound. STANDBY
+ * is a scale-to-zero resting state and proves nothing — it is excluded. */
+const isProgressingState = (state: ModelDeploymentState): boolean =>
+  state === ModelDeploymentState.LOADING || state === ModelDeploymentState.LOADED;
 
 type ModelDeploymentNotification = {
   watchDeployment: () => void;
@@ -68,17 +81,28 @@ export const useDeploymentOutcomeRegistrar = (): ((
       const { namespace } = deployment.model.metadata;
       let extensionWaitPolls = 0;
       let totalPolls = 0;
+      // Set once the deployment is observed doing real work. A large model can
+      // legitimately spend an unbounded time in LOADING (weights download has no
+      // k8s deadline), so progress evidence exempts it from the poll cap — its
+      // outcome toast must still fire when the load finally succeeds or fails.
+      let hasObservedProgress = false;
 
       registerNotification({
         callbackDelay: FAST_POLL_INTERVAL,
         callback: async () => {
           try {
             totalPolls += 1;
-            if (totalPolls > MAX_TOTAL_POLLS) {
-              // The watcher has been polling for ~5 minutes without reaching a
-              // terminal state (e.g. a Kueue-gated deployment that was never
-              // admitted, or a pod-list denial suppressing the fast-failure
-              // signal). Emit a timeout notification so the user gets feedback.
+            if (
+              totalPolls > MAX_TOTAL_POLLS &&
+              // A deployment that never showed progress (only PENDING/UNKNOWN) is
+              // stuck waiting — e.g. a Kueue-gated deployment that was never admitted,
+              // or a pod-list denial suppressing the fast-failure signal. The watcher
+              // has been polling for ~12.5 minutes without reaching a terminal state:
+              // emit a timeout notification so the user gets feedback, then stop.
+              // A deployment that DID show progress keeps polling — its eventual
+              // success/failure toast is still expected and must not be lost.
+              !hasObservedProgress
+            ) {
               notification.warning(
                 'Deployment status unknown',
                 'The deployment outcome could not be determined. Check the deployment details for more information.',
@@ -114,6 +138,9 @@ export const useDeploymentOutcomeRegistrar = (): ((
             }
 
             const deploymentState = currentStatus.state;
+            if (isProgressingState(deploymentState)) {
+              hasObservedProgress = true;
+            }
             const {
               isStarting: isStartingState,
               isRunning: isRunningState,

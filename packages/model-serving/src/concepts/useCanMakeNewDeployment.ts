@@ -30,24 +30,24 @@ export const useCanMakeNewDeployment = (
   // reviews are keyed on the namespace, so they re-run when the effective project changes.
   const namespace = project?.metadata.name;
   const platforms = deployMethods.map((ext) => ext.properties.platform);
-  const [canCreateKserve, kserveReviewLoaded] = useDeploymentModelAccess(
+  const [canCreateKserve, kserveReviewLoaded, kserveReviewErrored] = useDeploymentModelAccess(
     SupportedArea.K_SERVE,
     'create',
     namespace,
     platforms.includes(SupportedArea.K_SERVE) && !!namespace,
   );
-  const [canCreateLlmd, llmdReviewLoaded] = useDeploymentModelAccess(
+  const [canCreateLlmd, llmdReviewLoaded, llmdReviewErrored] = useDeploymentModelAccess(
     SupportedArea.LLMD_SERVING,
     'create',
     namespace,
     platforms.includes(SupportedArea.LLMD_SERVING) && !!namespace,
   );
-  const activeReviews: [boolean, boolean][] = [];
+  const activeReviews: [boolean, boolean, boolean][] = [];
   if (platforms.includes(SupportedArea.K_SERVE) && namespace) {
-    activeReviews.push([canCreateKserve, kserveReviewLoaded]);
+    activeReviews.push([canCreateKserve, kserveReviewLoaded, kserveReviewErrored]);
   }
   if (platforms.includes(SupportedArea.LLMD_SERVING) && namespace) {
-    activeReviews.push([canCreateLlmd, llmdReviewLoaded]);
+    activeReviews.push([canCreateLlmd, llmdReviewLoaded, llmdReviewErrored]);
   }
   // Pending and failed reviews deny: the button stays disabled while the create permission
   // is being checked (or re-checked after a project or identity change) and when denied.
@@ -62,12 +62,20 @@ export const useCanMakeNewDeployment = (
   const isCreateBlocked =
     !hasUngatedPlatform && activeReviews.length > 0 && !activeReviews.some(([allowed]) => allowed);
   const reviewsSettled = activeReviews.every(([, loaded]) => loaded);
+  // A settled review that neither allowed nor errored is a genuine RBAC denial; an
+  // errored one means the verdict could not be verified (checkAccess outage, retry
+  // exhaustion). The disabled copy must not assert a permissions problem for the latter.
+  const hasGenuineDenial = activeReviews.some(
+    ([allowed, loaded, errored]) => loaded && !allowed && !errored,
+  );
 
   const disabled =
     isMissingTemplates || isKueueDisabled || isMissingDeployMethods || isCreateBlocked;
   const disabledReason = isCreateBlocked
     ? reviewsSettled
-      ? 'Deploying models is not available in this project. Contact your administrator if you believe you should have access.'
+      ? hasGenuineDenial
+        ? 'Deploying models is not available in this project. Contact your administrator if you believe you should have access.'
+        : 'Unable to verify your permission to deploy models in this project. Try again later.'
       : 'Checking your permission to deploy models in this project…'
     : isMissingTemplates
     ? 'At least one serving runtime must be enabled to deploy a model. Contact your administrator.'
