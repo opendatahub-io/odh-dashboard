@@ -42,7 +42,6 @@ describe('ExpandedModelContent', () => {
           policies={[]}
           returnTo="/maas/maas-governance/overview?view=groups"
         />
-        ,
       </MemoryRouter>,
     );
 
@@ -70,7 +69,6 @@ describe('ExpandedModelContent', () => {
           policies={[]}
           returnTo="/maas/maas-governance/overview?view=groups"
         />
-        ,
       </MemoryRouter>,
     );
 
@@ -92,7 +90,6 @@ describe('ExpandedModelContent', () => {
           policies={[]}
           returnTo="/maas/maas-governance/overview?view=groups"
         />
-        ,
       </MemoryRouter>,
     );
 
