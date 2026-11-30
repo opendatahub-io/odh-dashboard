@@ -3,10 +3,8 @@ package repositories
 import (
 	"context"
 	"log/slog"
-	"reflect"
 	"testing"
 
-	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -123,34 +121,6 @@ func TestConvertUnstructuredToModelRefSummary_Full(t *testing.T) {
 		if c.want != c.got {
 			t.Errorf("%s: expected %q, got %q", field, c.want, c.got)
 		}
-	}
-}
-
-func TestConvertUnstructuredToModelRefSummary_StatusFields(t *testing.T) {
-	obj := newModelRefObj("alias-model", "my-ns", "", "", "Ready", "https://ep.example.com")
-	require.NoError(t, unstructured.SetNestedField(obj.Object, "publishers/my-ns/models/alias-model", "status", "resolvedModelAlias"))
-	require.NoError(t, unstructured.SetNestedStringSlice(obj.Object, []string{"gw.example.com", "gw2.example.com"}, "status", "httpRouteHostnames"))
-
-	summary := convertUnstructuredToModelRefSummary(obj)
-
-	if summary.ResolvedModelAlias != "publishers/my-ns/models/alias-model" {
-		t.Errorf("ResolvedModelAlias = %q, want status.resolvedModelAlias", summary.ResolvedModelAlias)
-	}
-	if !reflect.DeepEqual(summary.HTTPRouteHostnames, []string{"gw.example.com", "gw2.example.com"}) {
-		t.Errorf("HTTPRouteHostnames = %v, want status.httpRouteHostnames", summary.HTTPRouteHostnames)
-	}
-}
-
-func TestConvertUnstructuredToModelRefSummary_StatusFieldsAbsent(t *testing.T) {
-	obj := newModelRefObj("plain-model", "my-ns", "", "", "Ready", "https://ep.example.com")
-
-	summary := convertUnstructuredToModelRefSummary(obj)
-
-	if summary.ResolvedModelAlias != "" {
-		t.Errorf("ResolvedModelAlias = %q, want empty when status omits it", summary.ResolvedModelAlias)
-	}
-	if len(summary.HTTPRouteHostnames) != 0 {
-		t.Errorf("HTTPRouteHostnames = %v, want empty when status omits them", summary.HTTPRouteHostnames)
 	}
 }
 

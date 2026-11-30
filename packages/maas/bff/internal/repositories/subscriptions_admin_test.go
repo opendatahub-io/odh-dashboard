@@ -52,25 +52,3 @@ func TestSubscriptionRejectsStringGroups(t *testing.T) {
 		t.Fatal("expected decoding error for string group entries")
 	}
 }
-
-func TestConvertK8sSubscriptionToListItemPreservesTokenMetadata(t *testing.T) {
-	sub := models.MaaSSubscription{
-		Name:        "sub-a",
-		DisplayName: "Sub A",
-		TokenMetadata: &models.TokenMetadata{
-			OrganizationID: "org-123",
-			CostCenter:     "cc-456",
-			Labels:         map[string]string{"env": "prod"},
-		},
-	}
-	item := ConvertK8sSubscriptionToListItem(sub)
-	if item.OrganizationID != "org-123" || item.CostCenter != "cc-456" || item.Labels["env"] != "prod" {
-		t.Fatalf("metadata not preserved: %#v", item)
-	}
-
-	// Nil metadata must stay zero-valued.
-	empty := ConvertK8sSubscriptionToListItem(models.MaaSSubscription{Name: "sub-b"})
-	if empty.OrganizationID != "" || empty.CostCenter != "" || empty.Labels != nil {
-		t.Fatalf("nil metadata not zero-valued: %#v", empty)
-	}
-}

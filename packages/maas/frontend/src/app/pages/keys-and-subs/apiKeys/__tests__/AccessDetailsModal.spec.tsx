@@ -14,10 +14,12 @@ jest.mock('~/app/api/maas-models', () => ({
 
 let mockGetMaaSModelsList: () => Promise<MaaSModel[]>;
 
+let mockSubscriptionsLoaded = true;
+
 jest.mock('~/app/context/KeysAndSubsContext', () => ({
   useKeysAndSubsContext: () => ({
     subscriptions: mockSubscriptions,
-    subscriptionsLoaded: true,
+    subscriptionsLoaded: mockSubscriptionsLoaded,
     gatewayUrl: 'https://example.invalid',
   }),
 }));
@@ -232,15 +234,34 @@ describe('AccessDetailsModal', () => {
     expect(screen.getByLabelText('Subscription ID')).toHaveValue('external-subscription');
   });
 
-  it('shows an error when the individual subscription fetch fails', async () => {
+  it('shows a members-only notice when the subscription fetch fails for a non-member', async () => {
     renderModal({ ...mockApiKey, subscription: 'missing-subscription' });
-    expect(await screen.findByTestId('access-details-subscription-error')).toBeVisible();
-    expect(screen.getByTestId('access-details-subscription-error')).toHaveTextContent(
-      'Subscription not found',
+    // The context subscription list has loaded without this subscription, so the
+    // failed lookup is an expected membership outcome, not a load error.
+    expect(await screen.findByTestId('access-details-subscription-members-only')).toBeVisible();
+    expect(screen.getByTestId('access-details-subscription-members-only')).toHaveTextContent(
+      "member of this subscription to view this key's connection details",
     );
+    expect(screen.queryByTestId('access-details-subscription-error')).not.toBeInTheDocument();
     // The model selector must not render a misleading "No models available" state
     // when the subscription itself failed to load.
     expect(screen.queryByTestId('access-details-available-models-toggle')).not.toBeInTheDocument();
+  });
+
+  it('shows an error when the subscription fetch fails before the list has loaded', async () => {
+    mockSubscriptionsLoaded = false;
+    try {
+      renderModal({ ...mockApiKey, subscription: 'missing-subscription' });
+      expect(await screen.findByTestId('access-details-subscription-error')).toBeVisible();
+      expect(screen.getByTestId('access-details-subscription-error')).toHaveTextContent(
+        'Subscription not found',
+      );
+      expect(
+        screen.queryByTestId('access-details-subscription-members-only'),
+      ).not.toBeInTheDocument();
+    } finally {
+      mockSubscriptionsLoaded = true;
+    }
   });
 
   it('shows an error and hides connection details when the model catalog fetch fails', async () => {

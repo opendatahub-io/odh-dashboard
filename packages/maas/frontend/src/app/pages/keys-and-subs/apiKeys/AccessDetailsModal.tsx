@@ -80,7 +80,7 @@ const AccessDetailsModal: React.FC<AccessDetailsModalProps> = ({
   subscription: subscriptionProp,
   onClose,
 }) => {
-  const { subscriptions } = useKeysAndSubsContext();
+  const { subscriptions, subscriptionsLoaded } = useKeysAndSubsContext();
   const [isModelSelectOpen, setIsModelSelectOpen] = React.useState(false);
   const [selectedModel, setSelectedModel] = React.useState<string | undefined>(undefined);
   const [copied, setCopied] = React.useState(false);
@@ -92,6 +92,13 @@ const AccessDetailsModal: React.FC<AccessDetailsModalProps> = ({
     () => subscriptions.find((s) => s.subscription_id_header === apiKey.subscription),
     [subscriptions, apiKey.subscription],
   );
+
+  // Connection details are membership-scoped: when the caller's subscription list
+  // has loaded and does not contain the key's subscription, the caller is not a
+  // member and the individual lookup is expected to return not-found. Classify
+  // that outcome as a members-only notice instead of a load failure.
+  const isKnownNonMemberSubscription =
+    !subscriptionProp && !!apiKey.subscription && subscriptionsLoaded && !contextSubscription;
 
   const fetchSubscriptionCallback = React.useCallback<
     FetchStateCallbackPromise<UserSubscription | undefined>
@@ -213,7 +220,7 @@ const AccessDetailsModal: React.FC<AccessDetailsModalProps> = ({
             <Divider className="pf-v6-u-mt-md" />
           </StackItem>
           <StackItem>
-            {!subscription && fetchedSubscriptionError && (
+            {!subscription && fetchedSubscriptionError && !isKnownNonMemberSubscription && (
               <Alert
                 variant="danger"
                 isInline
@@ -387,6 +394,18 @@ const AccessDetailsModal: React.FC<AccessDetailsModalProps> = ({
                 </Alert>
               )}
             </Form>
+            {!subscription && fetchedSubscriptionError && isKnownNonMemberSubscription && (
+              <Alert
+                variant="info"
+                isInline
+                title="Connection details unavailable"
+                className="pf-v6-u-mt-lg"
+                data-testid="access-details-subscription-members-only"
+              >
+                You need to be a member of this subscription to view this key&apos;s connection
+                details.
+              </Alert>
+            )}
           </StackItem>
         </Stack>
       </ModalBody>

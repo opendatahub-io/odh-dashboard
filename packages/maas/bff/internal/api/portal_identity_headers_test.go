@@ -18,12 +18,6 @@ import (
 const portalAccessToken = "portal-access-token"
 
 func TestPortalIdentityHeadersAreNotForwardedToMaaSAPI(t *testing.T) {
-	// Header forwarding only; stub the admin probe so the models handler's
-	// admin merge does not attempt a real access review with the portal token.
-	originalCheck := isMaasAdminCheck
-	isMaasAdminCheck = func(*App, *http.Request) (bool, error) { return false, nil }
-	t.Cleanup(func() { isMaasAdminCheck = originalCheck })
-
 	type upstreamRequest struct {
 		method  string
 		path    string
