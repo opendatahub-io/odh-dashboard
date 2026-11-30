@@ -81,11 +81,14 @@ const useAfterCatalogQuery = (
   }, [pending, loaded, settleWithoutLoadingKey]);
 
   React.useEffect(() => {
-    if (!pending || !hasSeenLoadingRef.current || !loaded) {
+    if (!pending || !hasSeenLoadingRef.current) {
       return;
     }
     if (loadError) {
       onSkip();
+      return;
+    }
+    if (!loaded) {
       return;
     }
 
