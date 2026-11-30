@@ -109,11 +109,14 @@ projection (see RHOAIENG-99044), have the MaaS Portal and model-serving
 prerequisites installed, and provide the configured `TEST_USER_3` OpenShift
 user. Do not enable this flag on a shared cluster; use the regular
 `testMaaSPortal.cy.ts` spec for the existing Keycloak portal coverage.
+Portal-only mode also needs a dashboard-operator that reports
+`status.observedGeneration` on the Dashboard resource (3.6 builds do).
 
 The flag alone is not enough: the spec changes the DSC only when the cluster
 carries the lane marker, a ConfigMap named `maas-portal-only-e2e-lane` in the
-applications namespace. Create it once on the dedicated cluster, without labels,
-and never on a shared cluster:
+applications namespace (`APPLICATIONS_NAMESPACE`). Create it once on the
+dedicated cluster, without labels, and never on a shared cluster. On RHOAI the
+applications namespace is `redhat-ods-applications`:
 
 ```bash
 oc create configmap maas-portal-only-e2e-lane -n redhat-ods-applications

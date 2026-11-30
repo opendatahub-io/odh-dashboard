@@ -44,6 +44,9 @@ const dscResourceArgs = (dsc: MaaSPortalDscSnapshot): string =>
 
 const dashboardResource = 'dashboards.components.platform.opendatahub.io/default-dashboard';
 
+/** Exec timeout for single oc reads and patches, longer than the 60 s Cypress default. */
+const ocCommandTimeoutMs = 120_000;
+
 export const getRequiredApplicationsNamespace = (): string => {
   const applicationsNamespace = Cypress.env('APPLICATIONS_NAMESPACE');
   if (
@@ -113,6 +116,7 @@ const dashboardObservedGenerationStep = (): Cypress.Chainable<string | null> =>
   cy
     .exec(`oc get ${dashboardResource} -o jsonpath='{.metadata.generation}'`, {
       failOnNonZeroExit: false,
+      timeout: ocCommandTimeoutMs,
     })
     .then((result) => {
       const generation = result.stdout.trim();
@@ -137,6 +141,7 @@ const listDeploymentNames = (
   cy
     .exec(`oc get deployment -n ${shellQuote(applicationsNamespace)} -o json`, {
       failOnNonZeroExit: false,
+      timeout: ocCommandTimeoutMs,
     })
     .then((result) => {
       if (result.exitCode !== 0) {
@@ -231,22 +236,24 @@ const getDSC = (): Cypress.Chainable<DSC | null> => {
   const ocCommand = 'oc get datasciencecluster -o json';
   cy.log(`Executing command: ${ocCommand}`);
 
-  return cy.exec(ocCommand, { failOnNonZeroExit: false }).then((result: CommandLineResult) => {
-    if (result.exitCode !== 0 || !result.stdout) {
-      cy.log('Failed to retrieve DSC or DSC not found.');
-      return cy.wrap(null as DSC | null);
-    }
+  return cy
+    .exec(ocCommand, { failOnNonZeroExit: false, timeout: ocCommandTimeoutMs })
+    .then((result: CommandLineResult) => {
+      if (result.exitCode !== 0 || !result.stdout) {
+        cy.log('Failed to retrieve DSC or DSC not found.');
+        return cy.wrap(null as DSC | null);
+      }
 
-    try {
-      const dscList = JSON.parse(result.stdout);
-      const dsc = (dscList.items?.[0] || dscList) as DSC;
-      return cy.wrap(dsc as DSC | null);
-    } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : String(error);
-      cy.log(`Error parsing DSC JSON: ${errorMessage}`);
-      return cy.wrap(null as DSC | null);
-    }
-  });
+      try {
+        const dscList = JSON.parse(result.stdout);
+        const dsc = (dscList.items?.[0] || dscList) as DSC;
+        return cy.wrap(dsc as DSC | null);
+      } catch (error) {
+        const errorMessage = error instanceof Error ? error.message : String(error);
+        cy.log(`Error parsing DSC JSON: ${errorMessage}`);
+        return cy.wrap(null as DSC | null);
+      }
+    });
 };
 
 const getDSCComponentState = (
@@ -326,7 +333,7 @@ export const verifyMaaSPortalOnlyLaneMarker = (
       `oc get configmap ${shellQuote(MAAS_PORTAL_ONLY_LANE_MARKER)} -n ${shellQuote(
         applicationsNamespace,
       )} -o name`,
-      { failOnNonZeroExit: false },
+      { failOnNonZeroExit: false, timeout: ocCommandTimeoutMs },
     )
     .then((result) => {
       if (result.exitCode !== 0) {
@@ -456,7 +463,10 @@ export const waitForMaaSPortalOnlyInstall = (
     )
     .then(() =>
       cy
-        .exec(`oc get ${dashboardResource} -o json`, { failOnNonZeroExit: true })
+        .exec(`oc get ${dashboardResource} -o json`, {
+          failOnNonZeroExit: true,
+          timeout: ocCommandTimeoutMs,
+        })
         .then((dashboardResult) => {
           const dashboard = JSON.parse(dashboardResult.stdout) as DashboardResource;
           const portalUrl = dashboard.status?.maasPortalUrl?.trim();
@@ -466,6 +476,7 @@ export const waitForMaaSPortalOnlyInstall = (
           return cy
             .exec(`oc get datasciencecluster ${dscResourceArgs(snapshot)} -o json`, {
               failOnNonZeroExit: true,
+              timeout: ocCommandTimeoutMs,
             })
             .then((dscResult) => {
               const dsc = JSON.parse(dscResult.stdout) as DscResource;
@@ -529,6 +540,7 @@ export const restoreDsc = (
         `oc patch datasciencecluster ${dscResourceArgs(snapshot)} --type=merge -p ${shellQuote(
           JSON.stringify(patch),
         )}`,
+        ocCommandTimeoutMs / 1000,
       ).then((result) =>
         cy.wrap<string | null>(
           result.exitCode === 0
