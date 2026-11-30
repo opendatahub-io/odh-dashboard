@@ -170,7 +170,7 @@ describe('ConnectionsTab', () => {
     mockCreateConnectionWizard.mockImplementation(({ isOpen, onClose }) =>
       isOpen ? (
         <div data-testid="mock-create-connection-wizard">
-          <button type="button" onClick={onClose}>
+          <button type="button" onClick={() => onClose('cancelled')}>
             Close mocked wizard
           </button>
         </div>
