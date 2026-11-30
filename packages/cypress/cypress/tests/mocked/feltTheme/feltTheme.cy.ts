@@ -122,8 +122,7 @@ describe('Felt theme (RHAI-19115)', () => {
     initIntercepts();
     cy.visitWithLogin('/projects');
 
-    cy.findByTestId('appearance-settings-button').focus();
-    cy.press(Cypress.Keyboard.Keys.ENTER);
+    cy.findByTestId('appearance-settings-button').type('{enter}');
     cy.findByTestId('appearance-settings-button').should('have.attr', 'aria-expanded', 'true');
     appChrome.findColorSchemeToggle('System').should('be.focused');
 
