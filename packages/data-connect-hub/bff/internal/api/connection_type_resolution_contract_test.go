@@ -42,6 +42,20 @@ func TestConnectionTypeResolutionContractServer(t *testing.T) {
 			var object map[string]any
 			require.NoError(t, json.Unmarshal(body, &object))
 			resource := object["resource"].(map[string]any)
+			metadata := object["metadata"].(map[string]any)
+			field := resource["credentials_fields"].([]any)[0].(map[string]any)
+			if strings.HasPrefix(namespace, "missing-") || strings.HasPrefix(namespace, "null-") {
+				parts := strings.SplitN(namespace, "-", 3)
+				if len(parts) == 3 {
+					target := map[string]map[string]any{"metadata": metadata, "resource": resource, "field": field}[parts[1]]
+					property := strings.ReplaceAll(parts[2], "-", "_")
+					if parts[0] == "missing" {
+						delete(target, property)
+					} else {
+						target[property] = nil
+					}
+				}
+			}
 			switch namespace {
 			case "omitted":
 				delete(resource, "credentials_fields")
@@ -49,6 +63,14 @@ func TestConnectionTypeResolutionContractServer(t *testing.T) {
 				resource["credentials_fields"] = nil
 			case "empty":
 				resource["credentials_fields"] = []any{}
+			case "invalid-created-at":
+				metadata["created_at"] = "yesterday"
+			case "invalid-updated-at":
+				metadata["updated_at"] = "2026-01-01"
+			case "invalid-type-id":
+				metadata["id"] = "not-a-uuid"
+			case "optional-credential":
+				field["required"] = false
 			}
 			payload = object
 			if strings.HasSuffix(r.URL.Path, "/connection-types") {

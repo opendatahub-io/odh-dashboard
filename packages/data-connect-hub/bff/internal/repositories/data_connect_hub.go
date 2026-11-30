@@ -73,6 +73,11 @@ func (r *DataConnectHubRepository) ListConnectionTypes(ctx context.Context) ([]m
 	if response.Items == nil {
 		response.Items = []models.ConnectionType{}
 	}
+	for i := range response.Items {
+		if err := models.ValidateConnectionType(response.Items[i]); err != nil {
+			return nil, fmt.Errorf("invalid connection type at index %d: %w", i, err)
+		}
+	}
 	return response.Items, nil
 }
 
@@ -84,6 +89,9 @@ func (r *DataConnectHubRepository) GetConnectionType(ctx context.Context, id str
 	}
 	if err := r.get(ctx, dataConnectionTypesPath+"/"+url.PathEscape(id), &connectionType); err != nil {
 		return connectionType, fmt.Errorf("failed to get connection type: %w", err)
+	}
+	if err := models.ValidateConnectionType(connectionType); err != nil {
+		return connectionType, err
 	}
 	return connectionType, nil
 }

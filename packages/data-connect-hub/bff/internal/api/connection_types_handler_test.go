@@ -157,15 +157,18 @@ func TestConnectionTypeHandlersPreserveUpstreamTags(t *testing.T) {
 		resource string
 		wantTags any
 	}{
-		{name: "populated", resource: `"tags":["domain: database","engine: postgresql"]`, wantTags: []any{"domain: database", "engine: postgresql"}},
-		{name: "empty", resource: `"tags":[]`, wantTags: []any{}},
-		{name: "null", resource: `"tags":null`},
-		{name: "omitted", resource: `"name":"PostgreSQL"`},
+		{name: "populated", resource: `,"tags":["domain: database","engine: postgresql"]`, wantTags: []any{"domain: database", "engine: postgresql"}},
+		{name: "empty", resource: `,"tags":[]`, wantTags: []any{}},
+		{name: "null", resource: `,"tags":null`},
+		{name: "omitted"},
 	}
 	for _, tt := range tests {
 		for _, list := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/list=%t", tt.name, list), func(t *testing.T) {
-				upstream := fmt.Sprintf(`{"resource":{%s}}`, tt.resource)
+				upstream := fmt.Sprintf(`{
+					"metadata":{"id":"550e8400-e29b-41d4-a716-446655440003","created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:00:00Z"},
+					"resource":{"name":"PostgreSQL","provider":"postgres","credentials_fields":[]%s}
+				}`, tt.resource)
 				if list {
 					upstream = `{"items":[` + upstream + `]}`
 				}

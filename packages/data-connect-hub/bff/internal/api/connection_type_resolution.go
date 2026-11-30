@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/opendatahub-io/data-connect-hub/bff/internal/integrations/kubernetes"
+	"github.com/opendatahub-io/data-connect-hub/bff/internal/models"
 )
 
 func (app *App) resolveConnectionTypesParameter(w http.ResponseWriter, r *http.Request, namespace string, identity *kubernetes.RequestIdentity) (resolve, ok bool) {
@@ -52,12 +53,8 @@ func resolveConnectionTypes(ctx context.Context, repository dataConnectHubReader
 }
 
 func validateResolvedConnectionType(connectionType *ConnectionType, id string) error {
-	if connectionType == nil || !strings.EqualFold(connectionType.Metadata.ID, id) || connectionType.Resource.Provider == "" {
+	if connectionType == nil || !strings.EqualFold(connectionType.Metadata.ID, id) {
 		return fmt.Errorf("invalid resolved connection type for %q", id)
 	}
-	// The response contract requires an array: [] is valid, but omitted or null is not.
-	if connectionType.Resource.CredentialsFields == nil {
-		return fmt.Errorf("resolved connection type %q is missing credentials_fields", id)
-	}
-	return nil
+	return models.ValidateConnectionType(*connectionType)
 }

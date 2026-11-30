@@ -158,5 +158,51 @@ describe('Connection list and type resolution contracts', () => {
         );
       }
     });
+
+    it.each([
+      'missing-metadata-id',
+      'missing-metadata-created-at',
+      'missing-metadata-updated-at',
+      'missing-resource-name',
+      'missing-resource-provider',
+      'missing-field-name',
+      'missing-field-label',
+      'missing-field-required',
+      'missing-field-type',
+      'null-metadata-created-at',
+      'null-field-required',
+      'invalid-type-id',
+      'invalid-created-at',
+      'invalid-updated-at',
+    ])('should reject an invalid resolved type (%s) without returning data', async (namespace) => {
+      const result = await client.get(
+        `/api/v1/connections${suffix}?namespace=${namespace}&resolve_connection_types=true`,
+      );
+      expect(result.success).toBe(false);
+      if (!result.success) {
+        expect({ status: result.error.status, data: result.error.data }).toMatchContract(schema, {
+          ref: '#/components/responses/InternalServerError/content/application~1json/schema',
+          status: 500,
+        });
+        expect(result.error.data).not.toHaveProperty('data');
+      }
+    });
+
+    it('should preserve a credential field with required=false', async () => {
+      const result = await client.get(
+        `/api/v1/connections${suffix}?namespace=optional-credential&resolve_connection_types=true`,
+      );
+      expect(result).toMatchContract(schema, {
+        ref: `#/components/responses/${response}/content/application~1json/schema`,
+        status: 200,
+      });
+      expect(result.success).toBe(true);
+      if (result.success) {
+        expect(result.response.data).toHaveProperty(
+          `${dataPath}.resource.data_connection_type.resource.credentials_fields.0.required`,
+          false,
+        );
+      }
+    });
   });
 });
