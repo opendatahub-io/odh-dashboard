@@ -1128,8 +1128,10 @@ components:
         Include the referenced connection type in each connection's resource.data_connection_type.
         Requires get access to data-connection-types in the selected namespace.
         Resolved types must include a non-null credentials_fields array, which may be empty.
-        An unresolved type or invalid upstream response fails the request with 500;
-        upstream HTTP errors are forwarded. No partial response is returned.
+        When listing connections, types absent from the available types list are omitted;
+        their original data_connection_type_id is retained and other types are still resolved.
+        An invalid resolved type or invalid upstream response fails the request with 500;
+        upstream HTTP errors are forwarded.
       schema:
         type: boolean
         default: false

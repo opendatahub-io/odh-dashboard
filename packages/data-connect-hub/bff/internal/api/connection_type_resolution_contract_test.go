@@ -53,6 +53,9 @@ func TestConnectionTypeResolutionContractServer(t *testing.T) {
 			payload = object
 			if strings.HasSuffix(r.URL.Path, "/connection-types") {
 				payload = map[string]any{"items": []any{object}}
+				if namespace == "missing-types" {
+					payload = map[string]any{"items": []any{}}
+				}
 			}
 		} else if strings.HasSuffix(r.URL.Path, "/connections") {
 			switch namespace {
@@ -60,6 +63,8 @@ func TestConnectionTypeResolutionContractServer(t *testing.T) {
 				connections = append(connections, Connection{})
 			case "empty-connections":
 				connections = []Connection{}
+			case "mixed-types":
+				connections = mockConnections(namespace)
 			}
 			payload = map[string]any{"items": connections}
 		} else {

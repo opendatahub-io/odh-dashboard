@@ -107,12 +107,15 @@ func TestConnectionTypeResolutionFailures(t *testing.T) {
 			{"unavailable", `{"code":"503","message":"unavailable"}`, 503, 503},
 			{"not found", `{"code":"404","message":"missing"}`, 404, 404},
 			{"invalid json", `{`, 200, 500},
-			{"missing type", `{"items":[]}`, 200, 500},
 			{"missing provider", `{"metadata":{"id":"550e8400-e29b-41d4-a716-446655440003"},"resource":{}}`, 200, 500},
 			{"mismatched type", `{"metadata":{"id":"550e8400-e29b-41d4-a716-446655440099"},"resource":{"provider":"s3"}}`, 200, 500},
 			{"missing credentials fields", `{"metadata":{"id":"550e8400-e29b-41d4-a716-446655440003","created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:00:00Z"},"resource":{"name":"PostgreSQL","provider":"postgres"}}`, 200, 500},
 			{"null credentials fields", `{"metadata":{"id":"550e8400-e29b-41d4-a716-446655440003","created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:00:00Z"},"resource":{"name":"PostgreSQL","provider":"postgres","credentials_fields":null}}`, 200, 500},
 		} {
+			if !single && tc.name == "mismatched type" {
+				// Unrelated types in a list are allowed; only single-type lookups must match.
+				continue
+			}
 			t.Run(map[bool]string{false: "list/", true: "single/"}[single]+tc.name, func(t *testing.T) {
 				connections := mockConnections("test-project")[:1]
 				upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -145,6 +148,60 @@ func TestConnectionTypeResolutionFailures(t *testing.T) {
 				require.NotContains(t, response.Body.String(), `"data":`)
 			})
 		}
+	}
+}
+
+func TestConnectionTypeResolutionWithUnavailableTypes(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		types []ConnectionType
+	}{
+		{"no available types", []ConnectionType{}},
+		{"one available type", mockConnectionTypes("test-project")[1:2]},
+		{"unrelated type", mockConnectionTypes("test-project")[2:]},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			connections := mockConnections("test-project")
+			// Preserve repeated references and resolve available types after a missing type.
+			connections = append(connections, connections[0])
+			connections[2].Metadata.ID = "550e8400-e29b-41d4-a716-446655440005"
+			calls := []string{}
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls = append(calls, r.URL.Path)
+				w.Header().Set("Content-Type", "application/json")
+				switch r.URL.Path {
+				case "/api/v1alpha1/data/connections":
+					require.NoError(t, json.NewEncoder(w).Encode(map[string]any{"items": connections}))
+				case "/api/v1alpha1/data/connection-types":
+					require.NoError(t, json.NewEncoder(w).Encode(map[string]any{"items": tc.types}))
+				default:
+					t.Errorf("unexpected upstream request: %s", r.URL.Path)
+					w.WriteHeader(http.StatusInternalServerError)
+				}
+			}))
+			defer upstream.Close()
+			app := &App{config: config.EnvConfig{DataConnectHubAPIURL: upstream.URL, MockK8Client: true}, logger: slog.Default()}
+			response, request := requestWithIdentity(t, http.MethodGet, "/api/v1/connections?namespace=test-project&resolve_connection_types=true")
+			app.GetConnectionsHandler(response, request, nil)
+
+			require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+			require.Equal(t, []string{"/api/v1alpha1/data/connections", "/api/v1alpha1/data/connection-types"}, calls)
+			var envelope ConnectionsEnvelope
+			require.NoError(t, json.Unmarshal(response.Body.Bytes(), &envelope))
+			require.Len(t, envelope.Data, len(connections))
+			for i, connection := range envelope.Data {
+				var expectedType *ConnectionType
+				for j := range tc.types {
+					if strings.EqualFold(tc.types[j].Metadata.ID, connections[i].Resource.DataConnectionTypeID) {
+						expectedType = &tc.types[j]
+					}
+				}
+				require.Equal(t, expectedType, connection.Resource.DataConnectionType)
+				connection.Resource.DataConnectionType = nil
+				connections[i].Resource.Properties = map[string]string{}
+				require.Equal(t, connections[i], connection)
+			}
+		})
 	}
 }
 

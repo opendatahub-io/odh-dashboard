@@ -54,6 +54,40 @@ describe('Connection list and type resolution contracts', () => {
     },
   );
 
+  it.each(['missing-types', 'mixed-types'])(
+    'should preserve connections with unavailable types in %s',
+    async (namespace) => {
+      const result = await client.get(
+        `/api/v1/connections?namespace=${namespace}&resolve_connection_types=true`,
+      );
+      expect(result).toMatchContract(schema, {
+        ref: '#/components/responses/ConnectionsResponse/content/application~1json/schema',
+        status: 200,
+      });
+      expect(result.success).toBe(true);
+      if (result.success) {
+        const { data } = result.response;
+        if (namespace === 'mixed-types') {
+          expect(data).toHaveProperty('data.length', 2);
+          expect(data).toHaveProperty(
+            'data.0.resource.data_connection_type.metadata.id',
+            '550e8400-e29b-41d4-a716-446655440003',
+          );
+        } else {
+          expect(data).toHaveProperty('data.length', 1);
+        }
+        const unresolvedPath = namespace === 'mixed-types' ? 'data.1' : 'data.0';
+        expect(data).toHaveProperty(
+          `${unresolvedPath}.resource.data_connection_type_id`,
+          namespace === 'mixed-types'
+            ? '550e8400-e29b-41d4-a716-446655440004'
+            : '550e8400-e29b-41d4-a716-446655440003',
+        );
+        expect(data).not.toHaveProperty(`${unresolvedPath}.resource.data_connection_type`);
+      }
+    },
+  );
+
   describe.each([
     { name: 'list', suffix: '', response: 'ConnectionsResponse', dataPath: 'data.0' },
     {
