@@ -93,7 +93,11 @@ Before you begin, ensure you have the following installed:
 
 ### MaaS Portal portal-only E2E prerequisites
 
-The OpenShift-authenticated MaaS Portal spec requires a dedicated RHOAI 3.6/3.7
+By default the OpenShift-authenticated MaaS Portal spec
+(`maasPortal/testMaaSPortalOpenShift.cy.ts`) is read-only: the Portal must
+already be enabled, and the spec changes no cluster-wide state.
+
+Its portal-only mode requires a dedicated RHOAI 3.6/3.7
 portal-only cluster lane. Set `ENABLE_MAAS_PORTAL_ONLY_E2E: true` only for that
 lane. The test temporarily patches the DSC v3 Dashboard component to
 `standard: Removed` and `maasPortal: Managed`, waits for the Dashboard and
@@ -105,6 +109,38 @@ projection (see RHOAIENG-99044), have the MaaS Portal and model-serving
 prerequisites installed, and provide the configured `TEST_USER_3` OpenShift
 user. Do not enable this flag on a shared cluster; use the regular
 `testMaaSPortal.cy.ts` spec for the existing Keycloak portal coverage.
+
+The flag alone is not enough: the spec changes the DSC only when the cluster
+carries the lane marker, a ConfigMap named `maas-portal-only-e2e-lane` in the
+applications namespace. Create it once on the dedicated cluster, without labels,
+and never on a shared cluster:
+
+```bash
+oc create configmap maas-portal-only-e2e-lane -n redhat-ods-applications
+```
+
+Run the spec from the `frontend` directory with `CY_TEST_CONFIG` set and `oc`
+logged in to the cluster:
+
+```bash
+# Read-only: the Portal must already be enabled.
+pnpm run cypress:run --spec "$PWD/../packages/cypress/cypress/tests/e2e/maasPortal/testMaaSPortalOpenShift.cy.ts"
+
+# Portal-only lane: switch the DSC, run the journey, restore the DSC.
+CYPRESS_ENABLE_MAAS_PORTAL_ONLY_E2E=true pnpm run cypress:run --spec "$PWD/../packages/cypress/cypress/tests/e2e/maasPortal/testMaaSPortalOpenShift.cy.ts"
+```
+
+If a portal-only run is killed before its `after` hook, the DSC stays
+portal-only. The log line `Captured DSC ...` shows the state before the switch.
+To put the full Dashboard back (and turn the Portal off again only if it was off
+before):
+
+```bash
+oc patch "$(oc get datasciencecluster -o name)" --type=merge \
+  -p '{"spec":{"components":{"dashboard":{"standard":{"managementState":"Managed"}}}}}'
+oc patch "$(oc get datasciencecluster -o name)" --type=merge \
+  -p '{"spec":{"components":{"dashboard":{"maasPortal":{"managementState":"Removed"}}}}}'
+```
 
 ### Data Registry E2E cluster prerequisites
 
