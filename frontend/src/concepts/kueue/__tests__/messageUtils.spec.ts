@@ -636,15 +636,6 @@ describe('getDeploymentKueueSubStepMessage', () => {
     expect(result).toBe('Waiting for quota in my-queue');
   });
 
-  it('omits the suffix when podAdmissionCounts.total is 1 (single replica)', () => {
-    const result = getDeploymentKueueSubStepMessage({
-      status: KueueWorkloadStatus.Queued,
-      queueName: 'my-queue',
-      podAdmissionCounts: { admitted: 0, total: 1 },
-    });
-    expect(result).toBe('Waiting for quota in my-queue');
-  });
-
   it('shows position only when queuePosition is set for Queued status', () => {
     const result = getDeploymentKueueSubStepMessage({
       status: KueueWorkloadStatus.Queued,

@@ -9,6 +9,12 @@ import { KUEUE_STATUSES_OVERRIDE_MODEL_DEPLOYMENT } from '@odh-dashboard/k8s-cor
 import { ModelDeploymentState } from '../types';
 import type { DeploymentStatus } from '../../../extension-points';
 
+const hasOverridingKueueStatus = (status?: DeploymentStatus | null): boolean =>
+  Boolean(
+    status?.kueueStatus?.status &&
+      KUEUE_STATUSES_OVERRIDE_MODEL_DEPLOYMENT.includes(status.kueueStatus.status),
+  );
+
 /**
  * Subtitle text shown next to the deployment status label (mirrors the workbench status
  * subtitle): the human-readable Kueue scheduling message when one is "interesting"
@@ -20,10 +26,7 @@ export const getDeploymentStatusSubtitle = (status?: DeploymentStatus | null): s
   }
   const { kueueStatus, message, state } = status;
 
-  if (
-    kueueStatus?.status &&
-    KUEUE_STATUSES_OVERRIDE_MODEL_DEPLOYMENT.includes(kueueStatus.status)
-  ) {
+  if (hasOverridingKueueStatus(status) && kueueStatus) {
     return getModelDeploymentKueueDetailMessage(kueueStatus);
   }
 
@@ -37,17 +40,11 @@ export const getDeploymentStatusSubtitle = (status?: DeploymentStatus | null): s
 export const getDeploymentStatusSubtitleBoldText = (
   status?: DeploymentStatus | null,
 ): string | undefined =>
-  status?.kueueStatus?.status &&
-  KUEUE_STATUSES_OVERRIDE_MODEL_DEPLOYMENT.includes(status.kueueStatus.status)
-    ? status.kueueStatus.queueName
-    : undefined;
+  hasOverridingKueueStatus(status) ? status?.kueueStatus?.queueName : undefined;
 
 /** Text color for the status subtitle, matching the severity of what it's reporting. */
 export const getDeploymentStatusSubtitleColor = (status?: DeploymentStatus | null): string => {
-  if (
-    status?.kueueStatus?.status &&
-    KUEUE_STATUSES_OVERRIDE_MODEL_DEPLOYMENT.includes(status.kueueStatus.status)
-  ) {
+  if (hasOverridingKueueStatus(status) && status?.kueueStatus) {
     const level = getKueueStatusInfo(status.kueueStatus.status).status;
     if (level === 'danger') return DangerColor.var;
     if (level === 'warning') return WarningColor.var;

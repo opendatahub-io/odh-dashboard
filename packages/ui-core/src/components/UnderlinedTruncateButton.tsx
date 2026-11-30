@@ -8,9 +8,11 @@ import {
   TruncateProps,
 } from '@patternfly/react-core';
 import { t_global_spacer_xs as ExtraSmallSpacerSize } from '@patternfly/react-tokens';
+import { QueueSubtitleText } from '../kueue/KueueSubtitleText';
 
 type UnderlinedTruncateButtonProps = ButtonProps & {
   content: string;
+  boldText?: string;
   color?: string;
   textDecoration?: string;
   contentProps?: ContentProps;
@@ -19,12 +21,14 @@ type UnderlinedTruncateButtonProps = ButtonProps & {
 
 const UnderlinedTruncateButton: React.FC<UnderlinedTruncateButtonProps> = ({
   content,
+  boldText,
   color = 'grey',
   textDecoration = 'underline dashed',
   contentProps,
   truncateProps,
   ...props
 }) => {
+  const buttonRef = React.useRef<HTMLButtonElement>(null);
   const truncateStyle = {
     textDecoration,
     color,
@@ -32,9 +36,19 @@ const UnderlinedTruncateButton: React.FC<UnderlinedTruncateButtonProps> = ({
   };
 
   return (
-    <Button variant="link" isInline {...props}>
+    <Button variant="link" isInline ref={buttonRef} {...props}>
       <Content {...contentProps}>
-        <Truncate content={content} style={truncateStyle} {...truncateProps} />
+        {boldText ? (
+          <QueueSubtitleText
+            text={content}
+            queue={boldText}
+            color={color}
+            textDecoration={textDecoration}
+            tooltipTriggerRef={buttonRef}
+          />
+        ) : (
+          <Truncate content={content} style={truncateStyle} {...truncateProps} />
+        )}
       </Content>
     </Button>
   );

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Button, Flex, FlexItem, Icon, Popover, Spinner } from '@patternfly/react-core';
+import { Flex, FlexItem, Icon, Popover, Spinner } from '@patternfly/react-core';
 import { ExclamationTriangleIcon } from '@patternfly/react-icons';
 import { Td, Tbody } from '@patternfly/react-table';
 import {
@@ -18,7 +18,6 @@ import { KUEUE_QUEUE_LABEL } from '@odh-dashboard/k8s-core/kueue/workloadStatus'
 import { ProjectsContext } from '@odh-dashboard/ui-core/context/ProjectsContext';
 import { useTrackEvent } from '@odh-dashboard/analytics/react';
 import UnderlinedTruncateButton from '@odh-dashboard/ui-core/components/UnderlinedTruncateButton';
-import { QueueSubtitleText } from '@odh-dashboard/ui-core/kueue/KueueSubtitleText';
 import { ModelDeploymentState } from '@odh-dashboard/model-serving/shared';
 import {
   ModelStatusIcon,
@@ -256,27 +255,13 @@ export const DeploymentRow: React.FC<{
             </FlexItem>
             {statusSubtitle != null && (
               <FlexItem>
-                {statusSubtitleBoldText ? (
-                  <Button
-                    variant="link"
-                    isInline
-                    data-testid="deployment-status-subtitle"
-                    onClick={openStatusModal}
-                  >
-                    <QueueSubtitleText
-                      text={statusSubtitle}
-                      queue={statusSubtitleBoldText}
-                      color={statusSubtitleColor}
-                    />
-                  </Button>
-                ) : (
-                  <UnderlinedTruncateButton
-                    data-testid="deployment-status-subtitle"
-                    content={statusSubtitle}
-                    color={statusSubtitleColor}
-                    onClick={openStatusModal}
-                  />
-                )}
+                <UnderlinedTruncateButton
+                  data-testid="deployment-status-subtitle"
+                  content={statusSubtitle}
+                  boldText={statusSubtitleBoldText}
+                  color={statusSubtitleColor}
+                  onClick={openStatusModal}
+                />
               </FlexItem>
             )}
           </Flex>

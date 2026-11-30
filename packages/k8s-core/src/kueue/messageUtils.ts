@@ -222,9 +222,6 @@ export const getModelDeploymentKueueDetailMessage = (
     return formatQueuePosition(queuePosition, queueName);
   }
 
-  const displayQueueName =
-    queueName && !queueName.endsWith('queue') ? `${queueName} queue` : queueName;
-
   const rawMessage = message?.trim() || undefined;
   const isQuotaShaped =
     (status === KueueWorkloadStatus.Failed || status === KueueWorkloadStatus.Inadmissible) &&
@@ -234,14 +231,14 @@ export const getModelDeploymentKueueDetailMessage = (
   if (isQuotaShaped) {
     return rawMessage;
   }
-  if (
-    queueName &&
+  const isQueueNotFound =
     (status === KueueWorkloadStatus.Failed || status === KueueWorkloadStatus.Inadmissible) &&
     rawMessage != null &&
-    QUEUE_NOT_FOUND_REGEX.test(rawMessage)
-  ) {
-    return `Queue ${queueName} does not exist`;
-  }
+    QUEUE_NOT_FOUND_REGEX.test(rawMessage);
+  const displayQueueName =
+    queueName && !queueName.endsWith('queue') && !isQueueNotFound
+      ? `${queueName} queue`
+      : queueName;
   if (status === KueueWorkloadStatus.Requeued) {
     return getRequeuedMessage(kueueStatus);
   }
