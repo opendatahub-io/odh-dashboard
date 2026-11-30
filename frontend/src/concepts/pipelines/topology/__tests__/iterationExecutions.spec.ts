@@ -3,7 +3,6 @@ import { Execution, Value } from '#~/third_party/mlmd';
 import {
   executionsForIterationScope,
   executionsForSelectedNode,
-  iterationScopeForNode,
   resolveIterationExecutionId,
 } from '#~/concepts/pipelines/topology/iterationExecutions';
 
@@ -120,74 +119,6 @@ describe('executionsForIterationScope', () => {
   });
 });
 
-describe('iterationScopeForNode', () => {
-  const iterationGroup = {
-    id: 'loop-iteration-1',
-    group: true,
-    children: ['loop-iteration-1~train'],
-    data: {
-      pipelineTask: {
-        iterationTaskName: 'for-loop',
-        iterationIndex: 1,
-        iterationExecutionId: 12,
-      },
-    },
-  };
-  const child = { id: 'loop-iteration-1~train' };
-  const nodes = [iterationGroup, child];
-
-  it('should read the scope from the iteration group', () => {
-    expect(iterationScopeForNode(iterationGroup, nodes)).toEqual({
-      iterationTaskName: 'for-loop',
-      iterationIndex: 1,
-      iterationExecutionId: 12,
-    });
-  });
-
-  it('should read the scope from the parent iteration group of a child', () => {
-    expect(iterationScopeForNode(child, nodes)).toEqual({
-      iterationTaskName: 'for-loop',
-      iterationIndex: 1,
-      iterationExecutionId: 12,
-    });
-  });
-
-  it('should prefer the inner iteration when two loops share a name', () => {
-    const outer = {
-      id: 'outer-iteration-1',
-      group: true,
-      children: ['outer-iteration-1~inner-iteration-0'],
-      data: {
-        pipelineTask: {
-          iterationTaskName: 'loop',
-          iterationIndex: 1,
-          iterationExecutionId: 11,
-        },
-      },
-    };
-    const inner = {
-      id: 'outer-iteration-1~inner-iteration-0',
-      group: true,
-      children: ['outer-iteration-1~inner-iteration-0~train'],
-      data: {
-        pipelineTask: {
-          iterationTaskName: 'loop',
-          iterationIndex: 0,
-          iterationExecutionId: 31,
-        },
-      },
-    };
-    const train = { id: 'outer-iteration-1~inner-iteration-0~train' };
-
-    expect(iterationScopeForNode(train, [outer, inner, train])?.iterationExecutionId).toBe(31);
-  });
-
-  it('should return undefined for a node outside an iteration', () => {
-    expect(iterationScopeForNode({ id: 'step-a' }, nodes)).toBeUndefined();
-    expect(iterationScopeForNode(null, nodes)).toBeUndefined();
-  });
-});
-
 describe('executionsForSelectedNode', () => {
   const iteration0 = execution(10, { parent_dag_id: { int: 1 }, iteration_index: { int: 0 } });
   const iteration1 = execution(11, { parent_dag_id: { int: 1 }, iteration_index: { int: 1 } });
@@ -236,5 +167,76 @@ describe('executionsForSelectedNode', () => {
 
   it('should return every execution for a node outside an iteration', () => {
     expect(executionsForSelectedNode(executions, { id: 'step-a' }, nodes)).toEqual(executions);
+  });
+
+  it('should return no executions when the iteration has no MLMD id', () => {
+    const unresolvedIteration = {
+      ...iterationGroup,
+      data: {
+        pipelineTask: {
+          name: 'loop #1',
+          iterationTaskName: 'loop',
+          iterationIndex: 0,
+        },
+      },
+    };
+    expect(
+      executionsForSelectedNode(executions, train, [unresolvedIteration, dagGroup, train]),
+    ).toEqual([]);
+  });
+
+  it('should follow the ancestor chain when two branches contain a DAG of the same name', () => {
+    const branchA = execution(50, {
+      task_name: { string: 'branch-a' },
+      parent_dag_id: { int: 10 },
+    });
+    const branchB = execution(51, {
+      task_name: { string: 'branch-b' },
+      parent_dag_id: { int: 10 },
+    });
+    const dagA = execution(60, { task_name: { string: 'process' }, parent_dag_id: { int: 50 } });
+    const dagB = execution(61, { task_name: { string: 'process' }, parent_dag_id: { int: 51 } });
+    const trainA = execution(70, { task_name: { string: 'train' }, parent_dag_id: { int: 60 } });
+    const trainB = execution(71, { task_name: { string: 'train' }, parent_dag_id: { int: 61 } });
+    const branched = [iteration0, branchA, branchB, dagA, dagB, trainA, trainB];
+
+    const iteration = {
+      ...iterationGroup,
+      children: ['loop-iteration-0~branch-a', 'loop-iteration-0~branch-b'],
+    };
+    const groupA = {
+      id: 'loop-iteration-0~branch-a',
+      group: true,
+      children: ['loop-iteration-0~branch-a~process'],
+      data: { pipelineTask: { name: 'branch-a' } },
+    };
+    const processA = {
+      id: 'loop-iteration-0~branch-a~process',
+      group: true,
+      children: ['loop-iteration-0~branch-a~process~train'],
+      data: { pipelineTask: { name: 'process' } },
+    };
+    const selectedA = { id: 'loop-iteration-0~branch-a~process~train' };
+    const groupB = {
+      id: 'loop-iteration-0~branch-b',
+      group: true,
+      children: ['loop-iteration-0~branch-b~process'],
+      data: { pipelineTask: { name: 'branch-b' } },
+    };
+    const processB = {
+      id: 'loop-iteration-0~branch-b~process',
+      group: true,
+      children: ['loop-iteration-0~branch-b~process~train'],
+      data: { pipelineTask: { name: 'process' } },
+    };
+    const selectedB = { id: 'loop-iteration-0~branch-b~process~train' };
+    const graph = [iteration, groupA, processA, selectedA, groupB, processB, selectedB];
+
+    expect(
+      executionsForSelectedNode(branched, selectedA, graph).map((item) => item.getId()),
+    ).toEqual([70]);
+    expect(
+      executionsForSelectedNode(branched, selectedB, graph).map((item) => item.getId()),
+    ).toEqual([71]);
   });
 });

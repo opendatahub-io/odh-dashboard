@@ -1,15 +1,15 @@
 import * as React from 'react';
-import useFetchState, {
-  FetchState,
+import useFetch, {
   FetchStateCallbackPromise,
+  FetchStateObject,
   NotReadyError,
-} from '@odh-dashboard/ui-core/hooks/useFetchState';
+} from '@odh-dashboard/ui-core/hooks/useFetch';
 import { K8sAPIOptions } from '#~/k8sTypes';
 import { usePipelinesAPI } from '#~/concepts/pipelines/context';
 import { isPipelineRunFinished } from '#~/concepts/pipelines/apiHooks/usePipelineRunById';
 import { PipelineAPIs } from '#~/concepts/pipelines/types';
 import { PipelineRunKF, PipelineTaskKF } from '#~/concepts/pipelines/kfTypes';
-import { FAST_POLL_INTERVAL } from '#~/utilities/const';
+import { POLL_INTERVAL } from '#~/utilities/const';
 
 const LIST_TASKS_PAGE_SIZE = 100;
 /** Stop a missing or repeating page token from walking forever. 100 pages is 10k tasks. */
@@ -44,7 +44,7 @@ export const listAllTasks = async (
   throw new Error(`ListTasks for run ${runId} exceeded ${MAX_TASK_PAGES} pages`);
 };
 
-const useTasksForPipelineRun = (run: PipelineRunKF | null): FetchState<PipelineTaskKF[]> => {
+const useTasksForPipelineRun = (run: PipelineRunKF | null): FetchStateObject<PipelineTaskKF[]> => {
   const { api } = usePipelinesAPI();
   const isFinished = isPipelineRunFinished(run);
 
@@ -58,8 +58,11 @@ const useTasksForPipelineRun = (run: PipelineRunKF | null): FetchState<PipelineT
     [api, run?.run_id],
   );
 
-  return useFetchState(call, [], {
-    refreshRate: !run || isFinished ? 0 : FAST_POLL_INTERVAL,
+  // useFetch aborts the in-flight request when refreshRate elapses. listAllTasks
+  // walks pages one after another, so the 3s fast poll can cancel a large run
+  // before the last page returns. The normal 30s poll leaves that walk room to finish.
+  return useFetch(call, [], {
+    refreshRate: !run || isFinished ? 0 : POLL_INTERVAL,
     // Drop the previous run's tasks as soon as run_id changes.
     initialPromisePurity: true,
   });

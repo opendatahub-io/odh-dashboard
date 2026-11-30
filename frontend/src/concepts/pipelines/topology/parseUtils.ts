@@ -215,23 +215,58 @@ export const parseInt64Decimal = (value?: string): number | undefined => {
   return parsed;
 };
 
+/**
+ * Iteration nodes prefix the spec key (`loop-iteration-0~train`) so each copy has
+ * its own id. The runtime task keeps the unprefixed compiler key.
+ */
+const unprefixedSpecKey = (taskId: string): string => {
+  const separator = taskId.lastIndexOf('~');
+  return separator === -1 ? taskId : taskId.slice(separator + 1);
+};
+
+/**
+ * 2 when `PipelineTask.name` is the compiler task key, 1 when that field holds the
+ * taskInfo name instead. `display_name` is not an identity: the driver overwrites
+ * it to "Loop", "Condition", or "Condition Branch", and siblings can share it.
+ */
+const taskNameMatchScore = (task: PipelineTaskKF, taskName: string, taskId: string): number => {
+  if (!task.name) {
+    return 0;
+  }
+  if (taskId !== '' && task.name === unprefixedSpecKey(taskId)) {
+    return 2;
+  }
+  if (taskName !== '' && task.name === taskName) {
+    return 1;
+  }
+  return 0;
+};
+
+/** True when this task is the spec task. A compiler-key match outranks the taskInfo name. */
 export const taskMatchesSpecName = (
   task: PipelineTaskKF,
   taskName: string,
   taskId: string,
-): boolean => {
-  const label = taskName || taskId;
-  return task.display_name === label || task.name === label;
-};
+): boolean => taskNameMatchScore(task, taskName, taskId) > 0;
 
 export const findTaskForSpec = (
   taskName: string,
   taskId: string,
   tasks?: PipelineTaskKF[] | null,
 ): PipelineTaskKF | undefined =>
-  tasks?.find(
-    (task) => task.type !== TaskTypeKF.ROOT && taskMatchesSpecName(task, taskName, taskId),
-  );
+  (tasks ?? []).reduce<PipelineTaskKF | undefined>((best, task) => {
+    if (task.type === TaskTypeKF.ROOT) {
+      return best;
+    }
+    const score = taskNameMatchScore(task, taskName, taskId);
+    if (score === 0) {
+      return best;
+    }
+    if (!best || score > taskNameMatchScore(best, taskName, taskId)) {
+      return task;
+    }
+    return best;
+  }, undefined);
 
 const terminalTaskState = (state?: TaskStateKF): boolean =>
   state === TaskStateKF.SUCCEEDED ||
@@ -245,8 +280,9 @@ export const taskStateToNodeState = (
 ): ExecutionStateKF | RuntimeStateKF | undefined => {
   switch (state) {
     case TaskStateKF.SUCCEEDED:
-    case TaskStateKF.CACHED:
       return ExecutionStateKF.COMPLETE;
+    case TaskStateKF.CACHED:
+      return ExecutionStateKF.CACHED;
     case TaskStateKF.FAILED:
       return ExecutionStateKF.FAILED;
     case TaskStateKF.SKIPPED:
@@ -384,10 +420,12 @@ export const findParallelForTask = (
   taskId: string,
   tasks?: PipelineTaskKF[] | null,
 ): PipelineTaskKF | undefined => {
-  const matches =
-    tasks?.filter(
-      (task) => task.type !== TaskTypeKF.ROOT && taskMatchesSpecName(task, taskName, taskId),
-    ) ?? [];
+  const ranked = (tasks ?? [])
+    .filter((task) => task.type !== TaskTypeKF.ROOT)
+    .map((task) => ({ task, score: taskNameMatchScore(task, taskName, taskId) }))
+    .filter((item) => item.score > 0);
+  const bestScore = ranked.reduce((best, item) => Math.max(best, item.score), 0);
+  const matches = ranked.filter((item) => item.score === bestScore).map((item) => item.task);
   return (
     matches.find((task) => task.type === TaskTypeKF.LOOP) ??
     matches.find((task) => task.type_attributes?.iteration_count != null)

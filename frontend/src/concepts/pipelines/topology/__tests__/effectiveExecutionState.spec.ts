@@ -21,9 +21,9 @@ const createTask = (taskId: string, state: TaskStateKF, parentTaskId?: string): 
 });
 
 describe('taskStateToNodeState', () => {
-  it('should map SUCCEEDED and CACHED to Complete', () => {
+  it('should map SUCCEEDED to Complete and keep CACHED so the cached icon still renders', () => {
     expect(taskStateToNodeState(TaskStateKF.SUCCEEDED)).toBe(ExecutionStateKF.COMPLETE);
-    expect(taskStateToNodeState(TaskStateKF.CACHED)).toBe(ExecutionStateKF.COMPLETE);
+    expect(taskStateToNodeState(TaskStateKF.CACHED)).toBe(ExecutionStateKF.CACHED);
   });
 
   it('should map FAILED to Failed', () => {

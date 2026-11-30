@@ -1,5 +1,5 @@
 /* eslint-disable camelcase */
-import { standardUseFetchState, testHook } from '@odh-dashboard/jest-config/hooks';
+import { standardUseFetchStateObject, testHook } from '@odh-dashboard/jest-config/hooks';
 import { usePipelinesAPI } from '#~/concepts/pipelines/context';
 import useTasksForPipelineRun from '#~/concepts/pipelines/apiHooks/useTasksForPipelineRun';
 import { buildMockRunKF } from '#~/__mocks__';
@@ -32,7 +32,7 @@ describe('useTasksForPipelineRun', () => {
 
   it('should not list tasks when the run is missing', () => {
     const renderResult = testHook(useTasksForPipelineRun)(null);
-    expect(renderResult).hookToStrictEqual(standardUseFetchState([]));
+    expect(renderResult).hookToStrictEqual(standardUseFetchStateObject({ data: [] }));
     expect(mockListTasks).not.toHaveBeenCalled();
   });
 
@@ -57,7 +57,7 @@ describe('useTasksForPipelineRun', () => {
       pageSize: 100,
       pageToken: 'page-2',
     });
-    expect(renderResult.result.current[0].map((item) => item.task_id)).toEqual([
+    expect(renderResult.result.current.data.map((item) => item.task_id)).toEqual([
       'task-1',
       'task-2',
     ]);
@@ -73,8 +73,8 @@ describe('useTasksForPipelineRun', () => {
     await renderResult.waitForNextUpdate();
 
     expect(mockListTasks).toHaveBeenCalledTimes(2);
-    expect(renderResult.result.current[2]?.message).toContain('page token repeated');
-    expect(renderResult.result.current[0]).toEqual([]);
+    expect(renderResult.result.current.error?.message).toContain('page token repeated');
+    expect(renderResult.result.current.data).toEqual([]);
   });
 
   it('should surface an error when paging does not finish', async () => {
@@ -90,7 +90,7 @@ describe('useTasksForPipelineRun', () => {
     await renderResult.waitForNextUpdate();
 
     expect(mockListTasks).toHaveBeenCalledTimes(100);
-    expect(renderResult.result.current[2]?.message).toContain('exceeded 100 pages');
-    expect(renderResult.result.current[0]).toEqual([]);
+    expect(renderResult.result.current.error?.message).toContain('exceeded 100 pages');
+    expect(renderResult.result.current.data).toEqual([]);
   });
 });

@@ -59,7 +59,12 @@ const PipelineRunDetails: React.FC<
   const [selectedIds, setSelectedIds] = React.useState<string[] | undefined>();
 
   const [executions, executionsLoaded, executionsError] = useExecutionsForPipelineRun(run);
-  const [tasks, tasksLoaded, tasksError, refreshTasks] = useTasksForPipelineRun(run);
+  const {
+    data: tasks,
+    loaded: tasksLoaded,
+    error: tasksError,
+    refresh: refreshTasks,
+  } = useTasksForPipelineRun(run);
   const [artifacts] = usePipelineRunArtifacts(run);
   const executionIds = React.useMemo(
     () => executions.map((execution) => execution.getId()),

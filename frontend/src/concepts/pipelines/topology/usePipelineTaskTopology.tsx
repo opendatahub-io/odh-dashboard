@@ -25,6 +25,7 @@ import {
   filterEventWithOutputArtifact,
   findIterationTask,
   findParallelForTask,
+  findTaskForSpec,
   getExecutionLinkedArtifactMap,
   getIterationCount,
   idForTaskArtifact,
@@ -333,12 +334,7 @@ const getNodesForTasks = (
       // Group tasks often stay RUNNING after their children finish.
       const fullTasks = allTasks ?? tasks ?? [];
       const resolvedChildIndex = childIndex ?? buildTaskChildrenIndex(fullTasks);
-      const groupTask =
-        loopTask ??
-        (tasks ?? []).find(
-          (task) =>
-            task.display_name === (taskName || taskId) || task.name === (taskName || taskId),
-        );
+      const groupTask = loopTask ?? findTaskForSpec(taskName, taskId, tasks);
       if (groupTask) {
         const effectiveState = getEffectiveTaskState(groupTask, resolvedChildIndex);
         const effectiveNodeState = taskStateToNodeState(effectiveState);

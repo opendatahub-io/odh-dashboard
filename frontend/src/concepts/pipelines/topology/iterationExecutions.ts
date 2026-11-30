@@ -35,32 +35,6 @@ const scopeFromTask = (task?: IterationTaskFields): IterationScope | undefined =
   };
 };
 
-/**
- * Iteration that owns the selected node.
- * A nested group walks up to the nearest iteration, so an inner loop is not
- * confused with an outer loop of the same name.
- */
-export const iterationScopeForNode = (
-  selectedNode: IterationNode | null | undefined,
-  nodes: IterationNode[],
-  seen: Set<string> = new Set(),
-): IterationScope | undefined => {
-  if (!selectedNode || seen.has(selectedNode.id)) {
-    return undefined;
-  }
-  seen.add(selectedNode.id);
-
-  const direct = scopeFromTask(selectedNode.data?.pipelineTask);
-  if (direct) {
-    return direct;
-  }
-
-  const parent = nodes.find(
-    (node) => node.group && node.id !== selectedNode.id && node.children?.includes(selectedNode.id),
-  );
-  return parent ? iterationScopeForNode(parent, nodes, seen) : undefined;
-};
-
 const childrenOf = (executions: Execution[], parentId: number): Execution[] =>
   executions.filter(
     (execution) =>
@@ -179,72 +153,45 @@ export const executionsForIterationScope = (
   );
 };
 
-const depthUnderAncestor = (
-  executions: Execution[],
-  execution: Execution,
-  ancestorId: number,
-): number => {
-  const byId = new Map(executions.map((item) => [item.getId(), item]));
-  const seen = new Set<number>();
-  let parentId = parentIdOf(execution);
-  let depth = 0;
-  while (parentId != null && !seen.has(parentId)) {
-    depth += 1;
-    if (parentId === ancestorId) {
-      return depth;
-    }
-    seen.add(parentId);
-    const parent = byId.get(parentId);
-    if (!parent) {
-      return 0;
-    }
-    parentId = parentIdOf(parent);
-  }
-  return 0;
-};
+const parentGroupOf = (
+  nodeId: string,
+  nodes: IterationNode[],
+  seen: Set<string>,
+): IterationNode | undefined =>
+  nodes.find((node) => node.group && !seen.has(node.id) && node.children?.includes(nodeId));
 
-const isUnderAncestor = (
-  executions: Execution[],
-  execution: Execution,
-  ancestorId: number,
-): boolean => depthUnderAncestor(executions, execution, ancestorId) > 0;
-
-/** Executions that belong to one DAG inside a known iteration. Direct iteration children when there is no DAG. */
-const executionsForDagInIteration = (
+/**
+ * `ancestorNames` is nearest-first. Walk from the iteration down and resolve each
+ * name only among that parent's direct children, then return that DAG's children.
+ * Two same-named DAGs on different branches no longer share a depth tie.
+ */
+const executionsUnderAncestorPath = (
   executions: Execution[],
   iterationExecutionId: number,
-  enclosingDagName?: string,
+  ancestorNamesNearestFirst: string[],
 ): Execution[] => {
-  if (!enclosingDagName) {
+  if (ancestorNamesNearestFirst.length === 0) {
     return childrenOf(executions, iterationExecutionId);
   }
 
-  const dagExecution = executions
-    .filter(
-      (execution) =>
-        taskNameOf(execution) === enclosingDagName &&
-        isUnderAncestor(executions, execution, iterationExecutionId) &&
-        executions.some((child) => parentIdOf(child) === execution.getId()),
-    )
-    .reduce<Execution | undefined>((nearest, execution) => {
-      if (!nearest) {
-        return execution;
-      }
-      return depthUnderAncestor(executions, execution, iterationExecutionId) >
-        depthUnderAncestor(executions, nearest, iterationExecutionId)
-        ? execution
-        : nearest;
-    }, undefined);
-  if (!dagExecution) {
-    return [];
+  let parentId = iterationExecutionId;
+  for (const name of [...ancestorNamesNearestFirst].reverse()) {
+    const matches = childrenOf(executions, parentId).filter(
+      (execution) => taskNameOf(execution) === name,
+    );
+    if (matches.length !== 1) {
+      return [];
+    }
+    parentId = matches[0].getId();
   }
-  return childrenOf(executions, dagExecution.getId());
+  return childrenOf(executions, parentId);
 };
 
 /**
  * Executions the task drawer should search.
  * A task on the iteration uses that iteration's direct children.
- * A task inside a regular DAG uses that DAG's children, still limited to this iteration.
+ * A task inside a regular DAG follows the selected node's ancestor names.
+ * An iteration with no MLMD id returns none, so another iteration cannot leak in.
  * A node outside an iteration keeps the full list.
  */
 export const executionsForSelectedNode = (
@@ -257,33 +204,32 @@ export const executionsForSelectedNode = (
   }
 
   const direct = scopeFromTask(selectedNode.data?.pipelineTask);
-  if (direct?.iterationExecutionId != null) {
-    return childrenOf(executions, direct.iterationExecutionId);
+  if (direct) {
+    return direct.iterationExecutionId != null
+      ? childrenOf(executions, direct.iterationExecutionId)
+      : [];
   }
 
-  let enclosingDagName: string | undefined;
+  const ancestorNames: string[] = [];
   let currentId = selectedNode.id;
   const seen = new Set<string>([currentId]);
 
   for (let hop = 0; hop < nodes.length; hop++) {
-    const parent = nodes.find(
-      (node) => node.group && !seen.has(node.id) && node.children?.includes(currentId),
-    );
+    const parent = parentGroupOf(currentId, nodes, seen);
     if (!parent) {
       return executions;
     }
     seen.add(parent.id);
 
     const parentScope = scopeFromTask(parent.data?.pipelineTask);
-    if (parentScope?.iterationExecutionId != null) {
-      return executionsForDagInIteration(
-        executions,
-        parentScope.iterationExecutionId,
-        enclosingDagName,
-      );
+    if (parentScope) {
+      return parentScope.iterationExecutionId != null
+        ? executionsUnderAncestorPath(executions, parentScope.iterationExecutionId, ancestorNames)
+        : [];
     }
-    if (!enclosingDagName && parent.data?.pipelineTask?.name) {
-      enclosingDagName = parent.data.pipelineTask.name;
+    const parentName = parent.data?.pipelineTask?.name;
+    if (parentName) {
+      ancestorNames.push(parentName);
     }
     currentId = parent.id;
   }

@@ -211,6 +211,19 @@ describe('pipeline topology parseUtils', () => {
       ).toBeUndefined();
     });
 
+    it('matches the compiler task key when two tasks share a display name', () => {
+      const result = parseRuntimeInfoFromTasks('train-2', 'train', [
+        runtimeTask({ name: 'train', display_name: 'train', task_id: 'task-2' }),
+        runtimeTask({
+          name: 'train-2',
+          display_name: 'train',
+          pods: [{ name: 'exec-pod', uid: 'uid-1', type: TaskPodTypeKF.EXECUTOR }],
+        }),
+      ]);
+      expect(result?.podName).toBe('exec-pod');
+      expect(result?.taskId).toBe('task.train-2');
+    });
+
     it('returns runtime info when the task name matches', () => {
       const result = parseRuntimeInfoFromTasks(testTaskId, testTaskId, [
         runtimeTask({
@@ -739,9 +752,18 @@ describe('findParallelForTask', () => {
     ).toBeUndefined();
   });
 
-  it('should return the LOOP task and parse its decimal iteration_count', () => {
-    const task = loopTask({ type_attributes: { iteration_count: '3' } });
-    expect(findParallelForTask('for-loop', 'for-loop-2', [task])).toBe(task);
+  it('should return the LOOP task by its compiler key and parse its decimal iteration_count', () => {
+    const other = loopTask({
+      task_id: 'loop-2',
+      name: 'other-loop',
+      display_name: 'Loop',
+    });
+    const task = loopTask({
+      name: 'for-loop-2',
+      display_name: 'Loop',
+      type_attributes: { iteration_count: '3' },
+    });
+    expect(findParallelForTask('for-loop', 'for-loop-2', [other, task])).toBe(task);
     expect(getIterationCount(task)).toBe(3);
   });
 
