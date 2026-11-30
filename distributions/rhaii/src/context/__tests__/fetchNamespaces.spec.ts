@@ -579,6 +579,28 @@ describe('fetchNamespaceByName', () => {
   it.each([403, 404])('should reject unauthorized or missing projects (%s)', async (status) => {
     mockRoutes({ legacy: { ok: false, status } as Response });
     await expect(fetchNamespaceByName('missing')).rejects.toThrow('No access to that project');
+    await expect(fetchNamespaceByName('missing')).rejects.toBeInstanceOf(ProjectAccessDeniedError);
+  });
+
+  it.each([401, 429, 500, 503, 504])(
+    'should not classify HTTP %s as a removable recent entry',
+    async (status) => {
+      mockRoutes({ access: { ok: false, status } as Response });
+      await expect(fetchNamespaceByName('retry')).rejects.not.toBeInstanceOf(
+        ProjectAccessDeniedError,
+      );
+    },
+  );
+
+  it('should not classify malformed or non-active responses as confirmed missing namespaces', async () => {
+    mockRoutes({ access: ok({ data: { name: 'other', phase: 'Active' } }) });
+    await expect(fetchNamespaceByName('expected')).rejects.not.toBeInstanceOf(
+      ProjectAccessDeniedError,
+    );
+    mockRoutes({ legacy: ok({ data: { name: 'expected', phase: 'Terminating' } }) });
+    await expect(fetchNamespaceByName('expected')).rejects.not.toBeInstanceOf(
+      ProjectAccessDeniedError,
+    );
   });
 
   it('should reject invalid names without a request and mismatched responses', async () => {

@@ -1,7 +1,8 @@
 import * as React from 'react';
-import { Label } from '@patternfly/react-core';
 import { isAiProject } from '@odh-dashboard/k8s-core';
 import WorkingProjectSelector from '@odh-dashboard/ui-core/components/projectSelector/WorkingProjectSelector';
+import AILabel from '@odh-dashboard/ui-core/components/AILabel';
+import EmptyProjects from '@odh-dashboard/ui-core/components/EmptyProjects';
 import { isAiClassificationUnknown } from '../context/aiClassification';
 import { KnownProjectsContext } from '../context/KnownProjectsContext';
 
@@ -35,12 +36,8 @@ const RhaiiProjectSelector: React.FC = () => {
       manualProjectMode
       isAiProject={(name) => aiProjectNames.has(name)}
       isInAiFilter={(name) => aiFilterNames.has(name) || !knownNames.has(name)}
-      aiLabel={
-        <Label variant="outline" data-testid="ai-project-label" isCompact>
-          AI
-        </Label>
-      }
-      emptyListContent="There are no projects in the namespace list."
+      aiLabel={<AILabel />}
+      emptyListContent={<EmptyProjects allowCreate={false} />}
     />
   );
 };

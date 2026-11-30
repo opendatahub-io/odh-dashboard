@@ -252,7 +252,8 @@ const fetchLegacyNamespaceByName = async (
   }
   const body: NamespaceResponse = await response.json();
   if (body.data?.name !== name || body.data.phase !== NamespacePhase.Active) {
-    throw new ProjectAccessDeniedError();
+    // Malformed or not Active: not a confirmed denial, so recent entries are kept.
+    throw new Error(NO_ACCESS_MESSAGE);
   }
   return namespaceToProject(name, body.data.phase, body.data.displayName, body.data.isAiProject);
 };
@@ -278,7 +279,8 @@ export const fetchNamespaceByName = async (
   const body: NamespaceResponse = await response.json();
   const project = body.data && body.data.name === name ? accessToProject(body.data) : null;
   if (!project || project.status?.phase !== NamespacePhase.Active) {
-    throw new ProjectAccessDeniedError();
+    // Malformed or not Active: not a confirmed denial, so recent entries are kept.
+    throw new Error(NO_ACCESS_MESSAGE);
   }
   return project;
 };
