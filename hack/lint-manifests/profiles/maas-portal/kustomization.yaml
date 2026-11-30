@@ -1,0 +1,19 @@
+# Complete deployment context for the MaaS Portal bundle. maas_portal.go
+# renders manifests/distributions/maas-portal with ApplicationsNamespace and
+# then writes the runtime dashboard-namespace into the subject. Reproduce the
+# resulting subject so sa-subject-namespace checks the applied shape.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: redhat-ods-applications
+resources:
+  - ../../../../manifests/distributions/maas-portal
+patches:
+  - target:
+      group: rbac.authorization.k8s.io
+      version: v1
+      kind: ClusterRoleBinding
+      name: maas-portal
+    patch: |-
+      - op: replace
+        path: /subjects/0/namespace
+        value: redhat-ods-applications
