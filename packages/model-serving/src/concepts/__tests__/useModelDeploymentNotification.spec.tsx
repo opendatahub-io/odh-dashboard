@@ -109,7 +109,7 @@ describe('useDeploymentOutcomeRegistrar', () => {
     const { result: register } = renderHook(() => useDeploymentOutcomeRegistrar(), {
       wrapper: makeWatcherWrapper(registerNotification),
     });
-    register.current(makeDeployment(), { immediateFailure: true });
+    register.current.registerDeploymentOutcome(makeDeployment(), { immediateFailure: true });
 
     mockFetch.mockResolvedValue(statusResult(ModelDeploymentState.FAILED_TO_LOAD));
     const callbackResult = await runCallback(registerNotification);
@@ -127,7 +127,7 @@ describe('useDeploymentOutcomeRegistrar', () => {
     const { result: register } = renderHook(() => useDeploymentOutcomeRegistrar(), {
       wrapper: makeWatcherWrapper(registerNotification),
     });
-    register.current(makeDeployment());
+    register.current.registerDeploymentOutcome(makeDeployment());
 
     mockFetch.mockResolvedValue(statusResult(ModelDeploymentState.FAILED_TO_LOAD));
     const callbackResult = await runCallback(registerNotification);
@@ -141,7 +141,7 @@ describe('useDeploymentOutcomeRegistrar', () => {
     const { result } = renderHook(() => useDeploymentOutcomeRegistrar(), {
       wrapper: makeWatcherWrapper(registerNotification),
     });
-    result.current(makeDeployment());
+    result.current.registerDeploymentOutcome(makeDeployment());
 
     mockFetch.mockResolvedValueOnce(statusResult(ModelDeploymentState.LOADING));
     const first = await runCallback(registerNotification);
@@ -163,7 +163,7 @@ describe('useDeploymentOutcomeRegistrar', () => {
     const { result } = renderHook(() => useDeploymentOutcomeRegistrar(), {
       wrapper: makeWatcherWrapper(registerNotification),
     });
-    result.current(makeDeployment());
+    result.current.registerDeploymentOutcome(makeDeployment());
 
     mockFetch.mockResolvedValueOnce(statusResult(ModelDeploymentState.PENDING));
     await runCallback(registerNotification);
@@ -185,7 +185,7 @@ describe('useDeploymentOutcomeRegistrar', () => {
     const { result } = renderHook(() => useDeploymentOutcomeRegistrar(), {
       wrapper: makeWatcherWrapper(registerNotification),
     });
-    result.current(makeDeployment(), { immediateFailure: true });
+    result.current.registerDeploymentOutcome(makeDeployment(), { immediateFailure: true });
 
     mockFetch.mockResolvedValueOnce(statusResult(ModelDeploymentState.PENDING));
     await runCallback(registerNotification);
@@ -217,17 +217,19 @@ describe('useDeploymentOutcomeRegistrar — extension wait', () => {
     const { result } = renderHook(() => useDeploymentOutcomeRegistrar(), {
       wrapper: makeWatcherWrapper(registerNotification),
     });
-    result.current(makeDeployment(), { immediateFailure: true });
+    result.current.registerDeploymentOutcome(makeDeployment(), { immediateFailure: true });
 
     const item = registerNotification.mock.calls[0][0] as NotificationWatcherItem;
 
     // MAX_EXTENSION_WAIT_POLLS (30) polls of waiting for extension resolution, then stop
-    let response: { status: string } | undefined;
-    for (let i = 0; i < 31; i++) {
-      response = (await item.callback(new AbortController().signal)) as { status: string };
+    for (let i = 0; i < 30; i++) {
+      const response = (await item.callback(new AbortController().signal)) as { status: string };
+      // The watcher must stay alive for the whole wait budget, not stop early
+      expect(response.status).toBe('repoll');
     }
+    const final = (await item.callback(new AbortController().signal)) as { status: string };
 
-    expect(response?.status).toBe('stop');
+    expect(final.status).toBe('stop');
     expect(mockNotificationWarning).toHaveBeenCalledWith(
       'Deployment status unknown',
       expect.stringContaining('could not be checked'),
@@ -241,7 +243,7 @@ describe('useDeploymentOutcomeRegistrar — extension wait', () => {
     const { result, rerender } = renderHook(() => useDeploymentOutcomeRegistrar(), {
       wrapper: makeWatcherWrapper(registerNotification),
     });
-    result.current(makeDeployment(), { immediateFailure: true });
+    result.current.registerDeploymentOutcome(makeDeployment(), { immediateFailure: true });
 
     const first = await runCallback(registerNotification);
     expect(first.status).toBe('repoll');
@@ -297,7 +299,7 @@ describe('useDeploymentOutcomeRegistrar — total poll cap', () => {
     });
 
     mockFetch.mockResolvedValue(statusResult(ModelDeploymentState.PENDING));
-    result.current(makeDeployment(), { immediateFailure: true });
+    result.current.registerDeploymentOutcome(makeDeployment(), { immediateFailure: true });
 
     expect(registerNotification).toHaveBeenCalledTimes(1);
     const item = registerNotification.mock.calls[0][0] as NotificationWatcherItem;
@@ -305,7 +307,10 @@ describe('useDeploymentOutcomeRegistrar — total poll cap', () => {
     // 251 polls: MAX_TOTAL_POLLS (250) exceeded on the 251st — warn once and slow down
     let lastResponse: { status: string; callbackDelay?: number } | undefined;
     for (let i = 0; i < 251; i++) {
-      lastResponse = (await item.callback(new AbortController().signal)) as typeof lastResponse;
+      const response = (await item.callback(new AbortController().signal)) as typeof lastResponse;
+      // Every poll of the wait budget must keep the watcher alive
+      expect(response?.status).toBe('repoll');
+      lastResponse = response;
     }
 
     expect(lastResponse?.status).toBe('repoll');
@@ -319,9 +324,11 @@ describe('useDeploymentOutcomeRegistrar — total poll cap', () => {
 
     // MAX_SLOW_POLLS (120) more slow polls, then the watcher stops — a never-admitted
     // deployment reaches no terminal state, so the watcher must stay bounded
-    for (let i = 0; i < 120; i++) {
-      lastResponse = (await item.callback(new AbortController().signal)) as typeof lastResponse;
+    for (let i = 0; i < 119; i++) {
+      const response = (await item.callback(new AbortController().signal)) as typeof lastResponse;
+      expect(response?.status).toBe('repoll');
     }
+    lastResponse = (await item.callback(new AbortController().signal)) as typeof lastResponse;
     expect(lastResponse?.status).toBe('stop');
     expect(mockNotificationWarning).toHaveBeenCalledTimes(1);
   });
@@ -352,13 +359,15 @@ describe('useDeploymentOutcomeRegistrar — total poll cap', () => {
     }
     mockFetch.mockResolvedValue(failed);
 
-    result.current(makeDeployment(), { immediateFailure: true });
+    result.current.registerDeploymentOutcome(makeDeployment(), { immediateFailure: true });
     const item = registerNotification.mock.calls[0][0] as NotificationWatcherItem;
 
     let response: { status: string } | undefined;
-    for (let i = 0; i < 261; i++) {
+    for (let i = 0; i < 260; i++) {
       response = (await item.callback(new AbortController().signal)) as { status: string };
+      expect(response.status).toBe('repoll');
     }
+    response = (await item.callback(new AbortController().signal)) as { status: string };
 
     expect(mockNotificationError).toHaveBeenCalledWith(
       'Model deployment failed',
@@ -366,7 +375,7 @@ describe('useDeploymentOutcomeRegistrar — total poll cap', () => {
       expect.anything(),
     );
     expect(mockNotificationWarning).toHaveBeenCalledTimes(1);
-    expect(response?.status).toBe('stop');
+    expect(response.status).toBe('stop');
   });
 
   it('should still fire the failure toast for a slow failure that lands after 5 min but before the cap', async () => {
@@ -395,13 +404,15 @@ describe('useDeploymentOutcomeRegistrar — total poll cap', () => {
     }
     mockFetch.mockResolvedValue(failed);
 
-    result.current(makeDeployment(), { immediateFailure: true });
+    result.current.registerDeploymentOutcome(makeDeployment(), { immediateFailure: true });
     const item = registerNotification.mock.calls[0][0] as NotificationWatcherItem;
 
     let response: { status: string } | undefined;
-    for (let i = 0; i < 202; i++) {
+    for (let i = 0; i < 200; i++) {
       response = (await item.callback(new AbortController().signal)) as { status: string };
+      expect(response.status).toBe('repoll');
     }
+    response = (await item.callback(new AbortController().signal)) as { status: string };
 
     expect(mockNotificationError).toHaveBeenCalledWith(
       'Model deployment failed',
@@ -409,7 +420,7 @@ describe('useDeploymentOutcomeRegistrar — total poll cap', () => {
       expect.anything(),
     );
     expect(mockNotificationWarning).not.toHaveBeenCalled();
-    expect(response?.status).toBe('stop');
+    expect(response.status).toBe('stop');
   });
 
   it('should keep polling past the cap for a deployment observed making progress, without a timeout warning', async () => {
@@ -435,17 +446,23 @@ describe('useDeploymentOutcomeRegistrar — total poll cap', () => {
       status: { state: ModelDeploymentState.LOADED, stoppedStates: { isRunning: true } },
     });
 
-    result.current(makeDeployment(), { immediateFailure: true });
+    result.current.registerDeploymentOutcome(makeDeployment(), { immediateFailure: true });
     const item = registerNotification.mock.calls[0][0] as NotificationWatcherItem;
 
     let response: { status: string } | undefined;
-    for (let i = 0; i < 263; i++) {
+    for (let i = 0; i < 260; i++) {
       response = (await item.callback(new AbortController().signal)) as { status: string };
+      expect(response.status).toBe('repoll');
     }
+    // First LOADED observation is recorded; the watcher stays alive to confirm it
+    response = (await item.callback(new AbortController().signal)) as { status: string };
+    expect(response.status).toBe('repoll');
+    // Second consecutive LOADED confirms the deployment is running — stop
+    response = (await item.callback(new AbortController().signal)) as { status: string };
 
     // Polls 251–260 (past the cap) still REPOLLed, and the LOADED observation stopped
     // the watcher normally — no false 'status unknown' warning.
-    expect(response?.status).toBe('stop');
+    expect(response.status).toBe('stop');
     expect(mockNotificationWarning).not.toHaveBeenCalled();
     expect(mockNotificationError).not.toHaveBeenCalled();
   });
@@ -468,7 +485,7 @@ describe('useDeploymentOutcomeRegistrar — total poll cap', () => {
         status: { state: ModelDeploymentState.LOADED, stoppedStates: { isRunning: true } },
       });
 
-    result.current(makeDeployment(), { immediateFailure: true });
+    result.current.registerDeploymentOutcome(makeDeployment(), { immediateFailure: true });
     const item = registerNotification.mock.calls[0][0] as NotificationWatcherItem;
 
     const first = await item.callback(new AbortController().signal);

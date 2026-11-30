@@ -63,13 +63,14 @@ export const useModelDeploymentSubmit = (
   );
   const { runPreDeploy, preDeployExtensionsLoaded } = useWizardFieldPreDeploy(formState);
   const { runPostDeploy, postDeployExtensionsLoaded } = useWizardFieldPostDeploy(formState);
-  const registerDeploymentOutcome = useDeploymentOutcomeRegistrar();
+  const { registerDeploymentOutcome, outcomeExtensionsLoaded } = useDeploymentOutcomeRegistrar();
 
   const isReadinessLoading =
     !deployMethodLoaded ||
     !applyExtensionsLoaded ||
     !preDeployExtensionsLoaded ||
-    !postDeployExtensionsLoaded;
+    !postDeployExtensionsLoaded ||
+    !outcomeExtensionsLoaded;
   const isReady = !isReadinessLoading && !!deployMethod;
 
   const [submitError, setSubmitError] = React.useState<Error | null>(null);

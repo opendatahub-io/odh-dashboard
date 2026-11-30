@@ -67,11 +67,20 @@ export type DeploymentOutcomeWatchOptions = {
  * Registers a notification watcher for a deployment's outcome. Resolves the platform's
  * status-fetch extension at call time, so the registrar can be invoked with a deployment
  * that only becomes known then (e.g. the wizard's created deployment).
+ *
+ * Also exposes whether those extensions have resolved: the wizard must not submit
+ * (and unmount) before they have, or the ref backing the registered callback would
+ * freeze at its unmounted value and the watcher could never fetch status.
  */
-export const useDeploymentOutcomeRegistrar = (): ((
-  deployment: Deployment,
-  options?: DeploymentOutcomeWatchOptions,
-) => void) => {
+export type DeploymentOutcomeRegistrar = {
+  registerDeploymentOutcome: (
+    deployment: Deployment,
+    options?: DeploymentOutcomeWatchOptions,
+  ) => void;
+  outcomeExtensionsLoaded: boolean;
+};
+
+export const useDeploymentOutcomeRegistrar = (): DeploymentOutcomeRegistrar => {
   const navigate = useNavigate();
   const notification = useNotification();
   const { registerNotification } = React.useContext(NotificationWatcherContext);
@@ -91,7 +100,7 @@ export const useDeploymentOutcomeRegistrar = (): ((
     };
   });
 
-  return React.useCallback(
+  const registerDeploymentOutcome = React.useCallback(
     (deployment: Deployment, options?: DeploymentOutcomeWatchOptions) => {
       const { immediateFailure = false } = options ?? {};
       const { namespace } = deployment.model.metadata;
@@ -255,6 +264,8 @@ export const useDeploymentOutcomeRegistrar = (): ((
     },
     [registerNotification, navigate, notification],
   );
+
+  return { registerDeploymentOutcome, outcomeExtensionsLoaded: fetchDeploymentExtensionsLoaded };
 };
 
 // Last-seen state keyed weakly by the exact object passed to registerOutcomeWatch,
@@ -273,7 +284,7 @@ const setLastSeenState = (deployment: Deployment, state: ModelDeploymentState | 
 export const useModelDeploymentNotification = (
   deployment: Deployment,
 ): ModelDeploymentNotification => {
-  const registerOutcomeWatch = useDeploymentOutcomeRegistrar();
+  const { registerDeploymentOutcome: registerOutcomeWatch } = useDeploymentOutcomeRegistrar();
 
   const watchDeployment = React.useCallback(() => {
     registerOutcomeWatch(deployment);

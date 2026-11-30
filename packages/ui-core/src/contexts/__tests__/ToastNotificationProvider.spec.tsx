@@ -196,5 +196,31 @@ describe('ToastNotificationProvider', () => {
 
       expect(screen.queryByTestId('toast-notification-alert')).not.toBeInTheDocument();
     });
+
+    it('should keep a focused toast while focus moves between its controls', () => {
+      render(
+        <ToastNotificationProvider>
+          <Emitter />
+        </ToastNotificationProvider>,
+      );
+
+      fireEvent.click(screen.getByTestId('emit-error'));
+      const actionLink = screen.getByRole('button', { name: 'View deployment' });
+      const closeButton = screen.getByRole('button', { name: /^Close/ });
+      fireEvent.focus(actionLink);
+      act(() => {
+        jest.advanceTimersByTime(8_000);
+      });
+      expect(screen.getByTestId('toast-notification-alert')).toBeInTheDocument();
+
+      // Tab from the action link to the close button: blur fires before focus, but
+      // the target stays inside the toast, so dismissal must not resume.
+      fireEvent.blur(actionLink, { relatedTarget: closeButton });
+      expect(screen.getByTestId('toast-notification-alert')).toBeInTheDocument();
+
+      // Leaving the toast entirely resumes dismissal
+      fireEvent.blur(closeButton, { relatedTarget: document.body });
+      expect(screen.queryByTestId('toast-notification-alert')).not.toBeInTheDocument();
+    });
   });
 });

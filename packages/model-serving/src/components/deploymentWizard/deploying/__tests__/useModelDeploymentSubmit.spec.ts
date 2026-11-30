@@ -5,15 +5,14 @@ import { useWizardFieldApply } from '../../useWizardFieldApply';
 import { useWizardFieldPreDeploy } from '../useWizardFieldPreDeploy';
 import { useWizardFieldPostDeploy } from '../useWizardFieldPostDeploy';
 import { useModelDeploymentSubmit } from '../useModelDeploymentSubmit';
+import { useDeploymentOutcomeRegistrar } from '../../../../concepts/useModelDeploymentNotification';
 
 jest.mock('@odh-dashboard/plugin-core');
 jest.mock('../useDeployMethod');
 jest.mock('../../useWizardFieldApply');
 jest.mock('../useWizardFieldPreDeploy');
 jest.mock('../useWizardFieldPostDeploy');
-jest.mock('../../../../concepts/useModelDeploymentNotification', () => ({
-  useDeploymentOutcomeRegistrar: () => jest.fn(),
-}));
+jest.mock('../../../../concepts/useModelDeploymentNotification');
 jest.mock('../../../../shared/tracking/useModelDeployedTracking', () => ({
   useModelDeployedTracking: () => ({ fireModelDeployedTracking: jest.fn() }),
 }));
@@ -39,6 +38,10 @@ const configureReadiness = (pending?: string) => {
     runPostDeploy: jest.fn(),
     postDeployExtensionsLoaded: pending !== 'postDeploy',
     postDeployExtensionErrors: [],
+  });
+  jest.mocked(useDeploymentOutcomeRegistrar).mockReturnValue({
+    registerDeploymentOutcome: jest.fn(),
+    outcomeExtensionsLoaded: pending !== 'outcome',
   });
 };
 
@@ -100,7 +103,7 @@ describe('useModelDeploymentSubmit readiness', () => {
     expect(result.current.isReady).toBe(true);
   });
 
-  it.each(['method', 'apply', 'preDeploy', 'postDeploy'])(
+  it.each(['method', 'apply', 'preDeploy', 'postDeploy', 'outcome'])(
     'should become ready only after %s finishes loading',
     (pending) => {
       configureReadiness(pending);

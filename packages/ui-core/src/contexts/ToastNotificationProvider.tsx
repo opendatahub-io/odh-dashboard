@@ -84,7 +84,14 @@ const Toast: FC<ToastProps> = ({ notification, onDismiss }) => {
       onMouseEnter={() => setMouseOver(true)}
       onMouseLeave={() => setMouseOver(false)}
       onFocus={() => setFocused(true)}
-      onBlur={() => setFocused(false)}
+      onBlur={(e) => {
+        // Tabbing between the toast's own controls (close button → action link) fires
+        // blur before focus; only leaving the toast entirely ends the focus pause.
+        const next = e.relatedTarget;
+        if (!(next instanceof Node) || !e.currentTarget.contains(next)) {
+          setFocused(false);
+        }
+      }}
     >
       {notification.message}
     </Alert>
