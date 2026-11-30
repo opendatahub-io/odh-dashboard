@@ -516,16 +516,24 @@ func (r *GuardrailsRepository) ApplyServer(
 
 // buildApplyNemoConfigs builds the desired nemoConfigs list for an apply
 // request against the given current entries snapshot. Entries are matched
-// by their ConfigMap references first (older deployment-era servers use
-// entry IDs that differ from their ConfigMap names), with entry name as
-// fallback. Matched entries are carried over in place to preserve their
-// ID and any fields hand-authored CRs carry; new entries are built from
-// scratch. Unmanageable entries — whose ConfigMaps exist but are not in
-// the dashboard's configurations catalog — are preserved, since the user
-// cannot see or edit them and dropping them would silently remove working
-// guardrails. Entries referencing labeled ConfigMaps absent from the
-// request were intentionally deselected by the user; entries referencing
-// non-existent ConfigMaps are stale and dropped.
+// ONLY by the ConfigMaps they reference — an entry whose name happens to
+// equal a requested configuration name but references different ConfigMaps
+// must not be silently substituted for the requested configuration. Each
+// matched entry is carried over in place (at most once, even when the
+// request selects several ConfigMaps the same entry references) to
+// preserve its ID and any fields hand-authored CRs carry; new entries are
+// built from scratch. Unmanageable entries — referencing at least one
+// ConfigMap that exists but is not in the dashboard's configurations
+// catalog — are preserved with their default flag cleared (the request
+// always designates exactly one default among its own entries), since the
+// user cannot see or edit them and dropping them would silently remove
+// working guardrails. This includes mixed entries that reference both
+// labeled and unlabeled ConfigMaps: the uncatalogued source cannot be
+// dropped, so the whole entry is kept. Entries whose ConfigMaps all exist
+// and are all labeled, but are absent from the request, were intentionally
+// deselected by the user; entries whose ConfigMaps are all gone are stale.
+// A ConfigMap lookup that fails with anything other than NotFound is an
+// error: treating it as missing could silently drop a live entry.
 func (r *GuardrailsRepository) buildApplyNemoConfigs(
 	client k8s.KubernetesClientInterface,
 	ctx context.Context,
@@ -540,9 +548,8 @@ func (r *GuardrailsRepository) buildApplyNemoConfigs(
 		}
 	}
 
-	// Index entries by the ConfigMaps they reference and by entry name.
+	// Index entries by the ConfigMaps they reference.
 	entryIndexByConfigMap := map[string]int{}
-	entryIndexByName := map[string]int{}
 	for i, e := range rawEntries {
 		raw, ok := e.(map[string]interface{})
 		if !ok {
@@ -555,9 +562,6 @@ func (r *GuardrailsRepository) buildApplyNemoConfigs(
 				}
 			}
 		}
-		if nameVal, ok := raw["name"].(string); ok {
-			entryIndexByName[nameVal] = i
-		}
 	}
 
 	matchedIndices := map[int]bool{}
@@ -565,16 +569,17 @@ func (r *GuardrailsRepository) buildApplyNemoConfigs(
 	for i, config := range request.Configurations {
 		isDefault := config.Default || (defaultCount == 0 && i == 0)
 		entryIdx, ok := entryIndexByConfigMap[config.ConfigurationName]
-		if !ok {
-			entryIdx, ok = entryIndexByName[config.ConfigurationName]
-		}
 		if ok {
 			// Preserve the matched entry (its ID, configMaps, and any
-			// custom fields); update only the default flag.
+			// custom fields); update only the default flag. An entry
+			// referencing several ConfigMaps can be selected through
+			// any of them — it is emitted once.
 			raw := rawEntries[entryIdx].(map[string]interface{})
 			raw["default"] = isDefault
-			nemoConfigs = append(nemoConfigs, raw)
-			matchedIndices[entryIdx] = true
+			if !matchedIndices[entryIdx] {
+				nemoConfigs = append(nemoConfigs, raw)
+				matchedIndices[entryIdx] = true
+			}
 		} else {
 			nemoConfigs = append(nemoConfigs, map[string]interface{}{
 				"name":       config.ConfigurationName,
@@ -596,8 +601,10 @@ func (r *GuardrailsRepository) buildApplyNemoConfigs(
 		if !ok || len(configMaps) == 0 {
 			continue
 		}
-		// Preserve only entries whose ConfigMaps exist but are not in
-		// the configurations catalog (unlabeled).
+		// Inspect every reference: the entry is preserved when any
+		// referenced ConfigMap exists but is not in the configurations
+		// catalog (unlabeled) — including mixed labeled/unlabeled
+		// entries, whose uncatalogued source cannot be dropped.
 		allMissing := true
 		anyUnlabeled := false
 		for _, cm := range configMaps {
@@ -607,20 +614,23 @@ func (r *GuardrailsRepository) buildApplyNemoConfigs(
 			}
 			cmObj, err := client.GetConfigMap(ctx, namespace, cmName)
 			if err != nil {
-				continue
+				if apierrors.IsNotFound(err) {
+					continue
+				}
+				// Forbidden or transient failures must not look like a
+				// missing ConfigMap — the entry could be silently
+				// dropped. Fail closed instead.
+				return nil, fmt.Errorf("error checking configuration reference %s on server entries: %w", cmName, err)
 			}
 			allMissing = false
 			if cmObj.Labels["nemo-guardrails-config"] != "true" {
 				anyUnlabeled = true
-			} else {
-				// A labeled ConfigMap exists — the entry is manageable
-				// and was intentionally deselected.
-				allMissing = false
-				anyUnlabeled = false
-				break
 			}
 		}
 		if anyUnlabeled && !allMissing {
+			// The request designates the default among its own entries;
+			// a preserved entry must not keep a second default flag.
+			raw["default"] = false
 			nemoConfigs = append(nemoConfigs, raw)
 		}
 	}

@@ -281,9 +281,26 @@ func (app *App) GetServingModelsHandler(w http.ResponseWriter, r *http.Request, 
 
 // GetGuardrailTemplatesHandler lists the platform catalog: guardrail
 // templates shipped in the shared namespace. Read-only; the BFF's
-// credentials are used.
+// credentials are used, so the requester's own credentials are verified
+// first — the catalog is readable to all authenticated users, but not to
+// anonymous ones.
 func (app *App) GetGuardrailTemplatesHandler(w http.ResponseWriter, r *http.Request, _ httprouter.Params) {
 	ctx := r.Context()
+
+	identity, ok := ctx.Value(constants.RequestIdentityKey).(*kubernetes.RequestIdentity)
+	if !ok || identity == nil {
+		app.badRequestResponse(w, r, fmt.Errorf("missing RequestIdentity in context"))
+		return
+	}
+	userClient, err := app.kubernetesClientFactory.GetClient(ctx)
+	if err != nil {
+		app.serverErrorResponse(w, r, fmt.Errorf("failed to get Kubernetes client: %w", err))
+		return
+	}
+	if err := userClient.ValidateRequesterToken(ctx, identity); err != nil {
+		app.unauthorizedResponse(w, r, "requester credentials rejected")
+		return
+	}
 
 	internalClient, err := app.kubernetesClientFactory.GetInternalClient()
 	if err != nil {
@@ -405,16 +422,34 @@ func (app *App) GetGuardrailTemplateHandler(w http.ResponseWriter, r *http.Reque
 	name := ps.ByName("name")
 	namespace := r.URL.Query().Get(string(constants.NamespaceHeaderParameterKey))
 
+	identity, ok := ctx.Value(constants.RequestIdentityKey).(*kubernetes.RequestIdentity)
+	if !ok || identity == nil {
+		app.badRequestResponse(w, r, fmt.Errorf("missing RequestIdentity in context"))
+		return
+	}
+	// The requester's credentials are verified before any BFF-credential
+	// read: the platform catalog is readable to all authenticated users,
+	// but not to anonymous ones. User-namespace reads go through the
+	// requester's own client, where Kubernetes enforces authorization.
+	userClient, err := app.kubernetesClientFactory.GetClient(ctx)
+	if err != nil {
+		app.serverErrorResponse(w, r, fmt.Errorf("failed to get Kubernetes client: %w", err))
+		return
+	}
+	if err := userClient.ValidateRequesterToken(ctx, identity); err != nil {
+		app.unauthorizedResponse(w, r, "requester credentials rejected")
+		return
+	}
+
 	var client kubernetes.KubernetesClientInterface
-	var err error
 	if namespace != "" && namespace != app.config.GuardrailsTemplateNamespace {
-		client, err = app.kubernetesClientFactory.GetClient(ctx)
+		client = userClient
 	} else {
 		namespace = app.config.GuardrailsTemplateNamespace
 		client, err = app.kubernetesClientFactory.GetInternalClient()
 	}
 	if err != nil {
-		app.serverErrorResponse(w, r, fmt.Errorf("failed to get Kubernetes client: %w", err))
+		app.serverErrorResponse(w, r, fmt.Errorf("failed to get internal Kubernetes client: %w", err))
 		return
 	}
 

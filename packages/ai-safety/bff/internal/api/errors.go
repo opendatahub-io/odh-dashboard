@@ -39,6 +39,13 @@ func (app *App) forbiddenResponse(w http.ResponseWriter, r *http.Request, messag
 	app.errorResponse(w, r, httpError)
 }
 
+func (app *App) unauthorizedResponse(w http.ResponseWriter, r *http.Request, message string) {
+	app.logger.Warn("Unauthorized", "message", message, "method", r.Method, "uri", r.URL.RequestURI())
+
+	httpError := &HTTPError{StatusCode: http.StatusUnauthorized, Error: ErrorPayload{Code: strconv.Itoa(http.StatusUnauthorized), Message: "Unauthorized"}}
+	app.errorResponse(w, r, httpError)
+}
+
 func (app *App) errorResponse(w http.ResponseWriter, r *http.Request, httpErr *HTTPError) {
 	err := app.WriteJSON(w, httpErr.StatusCode, httpErr, nil)
 	if err != nil {

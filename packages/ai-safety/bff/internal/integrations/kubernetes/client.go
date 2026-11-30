@@ -71,4 +71,13 @@ type KubernetesClientInterface interface {
 	// CanUpdateNemoGuardrails reports whether the request identity may update
 	// NemoGuardrails custom resources in the namespace.
 	CanUpdateNemoGuardrails(ctx context.Context, identity *RequestIdentity, namespace string) (bool, error)
+	// ValidateRequesterToken verifies the requesting user's credentials are
+	// authentic. It is required before serving reads that use the BFF's own
+	// credentials (the platform catalog), where Kubernetes cannot enforce
+	// the caller's identity: a SelfSubjectAccessReview with the caller's
+	// token authenticates it (the allow decision is irrelevant). It returns
+	// nil when the identity is authentic, an error otherwise. Clients that
+	// already act as the requester (or cannot verify, in internal
+	// authentication mode) return nil.
+	ValidateRequesterToken(ctx context.Context, identity *RequestIdentity) error
 }

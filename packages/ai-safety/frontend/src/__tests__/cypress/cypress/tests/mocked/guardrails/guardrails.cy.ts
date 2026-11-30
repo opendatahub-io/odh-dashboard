@@ -839,6 +839,13 @@ describe('Guardrails', () => {
     });
     cy.url().should('include', '/guardrails/servers/my-guardrails');
     guardrailsPage.findServerDetailBreadcrumb().should('contain', 'my-guardrails');
+
+    // The mutation happened off this page: its state carries through the
+    // navigation, so the page shows the rollout even though the mocked
+    // detail response still claims ready.
+    guardrailsPage
+      .findServerDetailStatus()
+      .should('contain', 'Updating — rolling out configuration changes');
   });
 
   it('should create a configuration from a template', () => {

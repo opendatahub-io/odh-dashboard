@@ -85,6 +85,14 @@ func (kc *InternalKubernetesClient) CanListNemoGuardrails(ctx context.Context, i
 	return kc.subjectAccessReview(ctx, identity, "list", constants.NemoGuardrailsAPIGroup, constants.NemoGuardrailsPlural, namespace)
 }
 
+// ValidateRequesterToken is a no-op in internal authentication mode: the
+// identity comes from the kubeflow-userid header and carries no token to
+// verify. Internal mode is a development configuration; the deployed
+// user_token mode verifies the caller's token before BFF-credential reads.
+func (kc *InternalKubernetesClient) ValidateRequesterToken(_ context.Context, _ *RequestIdentity) error {
+	return nil
+}
+
 // CanListConfigMaps performs a SubjectAccessReview for the request identity
 // against ConfigMaps in the namespace.
 func (kc *InternalKubernetesClient) CanListConfigMaps(ctx context.Context, identity *RequestIdentity, namespace string) (bool, error) {

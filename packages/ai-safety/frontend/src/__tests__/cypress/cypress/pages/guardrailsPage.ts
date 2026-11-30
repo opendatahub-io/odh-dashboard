@@ -229,6 +229,10 @@ class GuardrailsPage {
     return cy.findByTestId('guardrails-server-detail-breadcrumb');
   }
 
+  findServerDetailStatus() {
+    return cy.findByTestId('guardrails-server-detail-status');
+  }
+
   findServerDetailConfigurationTab() {
     return cy.findByTestId('guardrails-server-detail-configuration-tab');
   }

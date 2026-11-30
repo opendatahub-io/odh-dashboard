@@ -27,7 +27,7 @@ import {
   Title,
   Tooltip,
 } from '@patternfly/react-core';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import type { MenuToggleElement } from '@patternfly/react-core';
 import { Table, Tbody, Td, Th, Thead, Tr } from '@patternfly/react-table';
 import { useNamespaceSelector } from 'mod-arch-core';
@@ -89,8 +89,19 @@ const ServerDetailPage: React.FC = () => {
   // deployment before the server is ready again, and the CR status lags
   // the mutation — poll until it reports ready. The timestamp keeps the
   // polling alive through the lag window where the stale status still
-  // claims ready.
-  const [updatingSince, setUpdatingSince] = React.useState<number | null>(null);
+  // claims ready. Mutations made on the list pages carry the flag
+  // through router state, so navigating here after an attach polls too
+  // instead of trusting the lagged first response.
+  const location = useLocation();
+  const routerState: unknown = location.state;
+  const [updatingSince, setUpdatingSince] = React.useState<number | null>(() =>
+    typeof routerState === 'object' &&
+    routerState !== null &&
+    'justMutated' in routerState &&
+    routerState.justMutated === true
+      ? Date.now()
+      : null,
+  );
   const isUpdating = updatingSince !== null;
   const beginUpdating = React.useCallback(() => {
     setUpdatingSince(Date.now());

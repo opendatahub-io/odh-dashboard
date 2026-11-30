@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -35,6 +36,9 @@ type guardrailsFakeClient struct {
 	allowList            bool
 	allowCreate          bool
 	allowDelete          bool
+	// rejectToken makes ValidateRequesterToken fail, simulating an
+	// unauthenticated caller.
+	rejectToken bool
 }
 
 func (f *guardrailsFakeClient) ListConfigMapsByLabel(_ context.Context, namespace string, labelSelector string) ([]corev1.ConfigMap, error) {
@@ -77,6 +81,13 @@ func (f *guardrailsFakeClient) GetNemoGuardrails(_ context.Context, namespace st
 		}
 	}
 	return nil, apierrors.NewNotFound(schema.GroupResource{Group: "trustyai.opendatahub.io", Resource: "nemoguardrails"}, name)
+}
+
+func (f *guardrailsFakeClient) ValidateRequesterToken(_ context.Context, _ *kubernetes.RequestIdentity) error {
+	if f.rejectToken {
+		return errors.New("invalid credentials")
+	}
+	return nil
 }
 
 func (f *guardrailsFakeClient) CanListNemoGuardrails(_ context.Context, _ *kubernetes.RequestIdentity, _ string) (bool, error) {
@@ -330,6 +341,70 @@ func TestGetGuardrailTemplateHandler(t *testing.T) {
 func TestGetGuardrailTemplateHandlerNotFound(t *testing.T) {
 	recorder, _ := setupGuardrailsRequest(t, http.MethodGet, "/api/v1/guardrails/templates/missing", true)
 	assert.Equal(t, http.StatusNotFound, recorder.Code)
+}
+
+func TestGetGuardrailTemplatesHandlerRejectsUnauthenticatedCaller(t *testing.T) {
+	// Catalog reads use the BFF's own credentials; the requester's token
+	// must be verified first, or any Authorization header value would
+	// fetch catalog data.
+	client := &guardrailsFakeClient{
+		configMaps:  guardrailsTestConfigMaps(),
+		allowList:   true,
+		rejectToken: true,
+	}
+	app := &App{
+		config: config.EnvConfig{
+			AllowedOrigins:              []string{"*"},
+			AuthMethod:                  config.AuthMethodInternal,
+			GuardrailsTemplateNamespace: "redhat-ods-applications",
+		},
+		logger:                  slog.New(slog.NewTextHandler(io.Discard, nil)),
+		kubernetesClientFactory: &guardrailsFakeFactory{client: client},
+		repositories:            repositories.NewRepositories(nil),
+	}
+	req, err := http.NewRequest(http.MethodGet, "/api/v1/guardrails/templates", nil)
+	require.NoError(t, err)
+	req.Header.Set(constants.KubeflowUserIDHeader, "test-user")
+	ctx := context.WithValue(req.Context(), constants.RequestIdentityKey,
+		&kubernetes.RequestIdentity{UserID: "test-user", Groups: []string{}})
+	req = req.WithContext(ctx)
+	recorder := httptest.NewRecorder()
+	app.Routes().ServeHTTP(recorder, req)
+
+	require.Equal(t, http.StatusUnauthorized, recorder.Code)
+	assert.NotContains(t, recorder.Body.String(), "trustyai-service-operator",
+		"catalog contents must not be served to an unauthenticated caller")
+}
+
+func TestGetGuardrailTemplateHandlerRejectsUnauthenticatedCaller(t *testing.T) {
+	client := &guardrailsFakeClient{
+		configMaps:  guardrailsTestConfigMaps(),
+		allowList:   true,
+		rejectToken: true,
+	}
+	app := &App{
+		config: config.EnvConfig{
+			AllowedOrigins:              []string{"*"},
+			AuthMethod:                  config.AuthMethodInternal,
+			GuardrailsTemplateNamespace: "redhat-ods-applications",
+		},
+		logger:                  slog.New(slog.NewTextHandler(io.Discard, nil)),
+		kubernetesClientFactory: &guardrailsFakeFactory{client: client},
+		repositories:            repositories.NewRepositories(nil),
+	}
+	req, err := http.NewRequest(http.MethodGet,
+		"/api/v1/guardrails/templates/trustyai-service-operator-nemo-guardrails-default-pii", nil)
+	require.NoError(t, err)
+	req.Header.Set(constants.KubeflowUserIDHeader, "test-user")
+	ctx := context.WithValue(req.Context(), constants.RequestIdentityKey,
+		&kubernetes.RequestIdentity{UserID: "test-user", Groups: []string{}})
+	req = req.WithContext(ctx)
+	recorder := httptest.NewRecorder()
+	app.Routes().ServeHTTP(recorder, req)
+
+	require.Equal(t, http.StatusUnauthorized, recorder.Code)
+	assert.NotContains(t, recorder.Body.String(), "config.yaml",
+		"platform template contents must not be served to an unauthenticated caller")
 }
 
 func TestGetGuardrailServersHandler(t *testing.T) {

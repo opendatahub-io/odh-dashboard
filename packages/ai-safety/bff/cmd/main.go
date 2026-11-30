@@ -111,11 +111,17 @@ func main() {
 	}
 
 	srv := &http.Server{
-		Addr:         fmt.Sprintf(":%d", cfg.Port),
-		Handler:      app.Routes(),
-		IdleTimeout:  time.Minute,
-		ReadTimeout:  30 * time.Second,
-		WriteTimeout: 60 * time.Second,
+		Addr:        fmt.Sprintf(":%d", cfg.Port),
+		Handler:     app.Routes(),
+		IdleTimeout: time.Minute,
+		ReadTimeout: 30 * time.Second,
+		// The guardrail test path runs up to three sequential upstream
+		// calls (model discovery, checks, chat), each bounded by a 120s
+		// client timeout — a cold model can take over a minute on a
+		// single call. The write deadline must cover that path or the
+		// BFF abandons responses the repository is still computing.
+		// Other endpoints complete in seconds and are unaffected.
+		WriteTimeout: 6 * time.Minute,
 		ErrorLog:     slog.NewLogLogger(logger.Handler(), slog.LevelError),
 	}
 

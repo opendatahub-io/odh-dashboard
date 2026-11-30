@@ -132,6 +132,23 @@ func (kc *TokenKubernetesClient) CanListNemoGuardrails(ctx context.Context, _ *R
 	return kc.selfSubjectAccessReview(ctx, "list", constants.NemoGuardrailsAPIGroup, constants.NemoGuardrailsPlural, namespace)
 }
 
+// ValidateRequesterToken authenticates the caller's token by creating a
+// SelfSubjectAccessReview with it: the apiserver rejects invalid
+// credentials before evaluating the review, so any completed review
+// (allowed or not) proves the token is authentic. The allow decision is
+// irrelevant here — permission for the catalog is deliberately not
+// required, only authentic identity.
+func (kc *TokenKubernetesClient) ValidateRequesterToken(ctx context.Context, _ *RequestIdentity) error {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+
+	_, err := kc.selfSubjectAccessReview(ctx, "list", "", "configmaps", "")
+	if err != nil {
+		return fmt.Errorf("requester token rejected: %w", err)
+	}
+	return nil
+}
+
 // CanListConfigMaps performs a SelfSubjectAccessReview for the token user
 // against ConfigMaps in the namespace.
 // RequestIdentity is unused because the token already represents the user identity.

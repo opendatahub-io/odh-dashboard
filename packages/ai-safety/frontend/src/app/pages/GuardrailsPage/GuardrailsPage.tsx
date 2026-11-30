@@ -123,8 +123,12 @@ const GuardrailsPage: React.FC = () => {
       setAttachTarget(null);
       refreshServers();
       refreshConfigurations();
-      // Land on the server's detail page.
-      navigate(guardrailsServerDetailRoute(serverName, namespace));
+      // Land on the server's detail page. Carry the fact that a mutation
+      // just happened: the CR status lags the write, so the detail page
+      // must poll even if its first response still claims ready.
+      navigate(guardrailsServerDetailRoute(serverName, namespace), {
+        state: { justMutated: true },
+      });
     },
     [refreshServers, refreshConfigurations, navigate, namespace],
   );
