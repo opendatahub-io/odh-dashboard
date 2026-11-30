@@ -6,6 +6,7 @@ import {
   TOPOLOGY_CONFIG_REF_ANNOTATION,
   ROUTING_CONFIG_REF_ANNOTATION,
   ConfigType,
+  RoutingType,
   TopologyType,
   type LLMdDeployment,
   type LLMInferenceServiceKind,
@@ -517,6 +518,26 @@ describe('preDeployRoutingConfig', () => {
 
     expect(mockCreateConfig.mock.calls[0][0].metadata.labels?.['opendatahub.io/dashboard']).toBe(
       undefined,
+    );
+  });
+
+  it('carries routing compatibility annotations onto the local copy', async () => {
+    const routerConfig = mockLLMInferenceServiceConfigK8sResource({
+      name: 'router-1',
+      displayName: 'Router router-1',
+      configType: ConfigType.ROUTER,
+      routingType: RoutingType.SCHEDULER,
+      supportedTopologies: [TopologyType.MULTI_NODE],
+    });
+
+    let deployment = makeDeployment();
+    deployment = applyRoutingConfig(deployment, { selectedConfig: routerConfig });
+    await preDeployRoutingConfig({ selectedConfig: routerConfig }, wizardState, deployment);
+
+    const { annotations } = mockCreateConfig.mock.calls[0][0].metadata;
+    expect(annotations?.['opendatahub.io/routing-type']).toBe(RoutingType.SCHEDULER);
+    expect(annotations?.['opendatahub.io/supported-topologies']).toBe(
+      JSON.stringify([TopologyType.MULTI_NODE]),
     );
   });
 
