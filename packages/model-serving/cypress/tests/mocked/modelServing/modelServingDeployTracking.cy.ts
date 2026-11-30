@@ -48,8 +48,10 @@ import {
   ModelLocationSelectOption,
   ModelTypeLabel,
 } from '@odh-dashboard/cypress/cypress/utils/modelServingConstants';
+import { initAllowedAccessReviewIntercepts } from '@odh-dashboard/cypress/cypress/utils/modelServingUtils';
 
 const initIntercepts = () => {
+  initAllowedAccessReviewIntercepts();
   cy.interceptOdh(
     'GET /api/dsc/status',
     mockDscStatus({
@@ -253,7 +255,10 @@ describe('Model Deployment Tracking Events', () => {
     );
 
     modelServingGlobal.visit('test-project');
-    modelServingGlobal.findDeployModelButton().click();
+    modelServingGlobal
+      .findDeployModelButton()
+      .should('not.have.attr', 'aria-disabled', 'true')
+      .click();
 
     // Step 1: Model source — select generative model with existing connection
     modelServingWizard.findModelTypeSelectOption(ModelTypeLabel.GENERATIVE).should('exist').click();
@@ -321,7 +326,10 @@ describe('Model Deployment Tracking Events', () => {
     );
 
     modelServingGlobal.visit('test-project');
-    modelServingGlobal.findDeployModelButton().click();
+    modelServingGlobal
+      .findDeployModelButton()
+      .should('not.have.attr', 'aria-disabled', 'true')
+      .click();
 
     // Start filling out the form so it's dirty
     modelServingWizard.findModelTypeSelectOption(ModelTypeLabel.GENERATIVE).click();
@@ -375,7 +383,10 @@ describe('Model Deployment Tracking Events', () => {
     ).as('createInferenceServiceFail');
 
     modelServingGlobal.visit('test-project');
-    modelServingGlobal.findDeployModelButton().click();
+    modelServingGlobal
+      .findDeployModelButton()
+      .should('not.have.attr', 'aria-disabled', 'true')
+      .click();
 
     // Step 1: Model source — select generative model with existing connection
     modelServingWizard.findModelTypeSelectOption(ModelTypeLabel.GENERATIVE).should('exist').click();

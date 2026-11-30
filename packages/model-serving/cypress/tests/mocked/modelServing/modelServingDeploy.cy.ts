@@ -36,6 +36,7 @@ import { mockResourceClaimTemplate } from '@odh-dashboard/k8s-core/__mocks__/moc
 import { mockSelfSubjectAccessReview } from '@odh-dashboard/internal/__mocks__/mockSelfSubjectAccessReview';
 import { mockLLMInferenceServiceK8sResource } from '@odh-dashboard/llmd-serving/__mocks__/mockLLMInferenceServiceK8sResource';
 import {
+  initAllowedAccessReviewIntercepts,
   initMockConnectionSecretIntercepts,
   initMockModelAuthIntercepts,
 } from '@odh-dashboard/cypress/cypress/utils/modelServingUtils';
@@ -79,6 +80,7 @@ const initIntercepts = ({
   vLLMDeploymentOnMaaS?: boolean;
   hardwareProfileDRA?: boolean;
 }) => {
+  initAllowedAccessReviewIntercepts();
   cy.interceptOdh(
     'GET /api/dsc/status',
     mockDscStatus({
@@ -338,7 +340,10 @@ describe('Model Serving Deploy Wizard', () => {
     );
 
     modelServingGlobal.visit('test-project');
-    modelServingGlobal.findDeployModelButton().click();
+    modelServingGlobal
+      .findDeployModelButton()
+      .should('not.have.attr', 'aria-disabled', 'true')
+      .click();
     cy.url().should('include', 'ai-hub/models/deployments/deploy');
     cy.findByRole('heading', { name: 'Deploy a model' }).should('exist');
     cy.findByRole('button', { name: 'Cancel' }).click();
@@ -352,7 +357,10 @@ describe('Model Serving Deploy Wizard', () => {
     );
 
     modelServingSection.visit('test-project');
-    modelServingSection.findDeployModelButton().click();
+    modelServingSection
+      .findDeployModelButton()
+      .should('not.have.attr', 'aria-disabled', 'true')
+      .click();
     cy.findByRole('heading', { name: 'Deploy a model' }).should('exist');
     cy.findByRole('button', { name: 'Cancel' }).click();
     modelServingWizard.findCancelButton().click();
@@ -374,7 +382,10 @@ describe('Model Serving Deploy Wizard', () => {
     );
 
     modelServingGlobal.visit('test-project');
-    modelServingGlobal.findDeployModelButton().click();
+    modelServingGlobal
+      .findDeployModelButton()
+      .should('not.have.attr', 'aria-disabled', 'true')
+      .click();
     // Step 1: Model source
     modelServingWizard.findModelSourceStep().should('be.enabled');
     modelServingWizard.findModelDeploymentStep().should('be.disabled');
@@ -681,7 +692,10 @@ describe('Model Serving Deploy Wizard', () => {
     );
 
     modelServingGlobal.visit('test-project');
-    modelServingGlobal.findDeployModelButton().click();
+    modelServingGlobal
+      .findDeployModelButton()
+      .should('not.have.attr', 'aria-disabled', 'true')
+      .click();
     // Step 1: Model source
     modelServingWizard.findModelSourceStep().should('be.enabled');
     modelServingWizard.findModelDeploymentStep().should('be.disabled');
@@ -875,7 +889,10 @@ describe('Model Serving Deploy Wizard', () => {
     ).as('resourceClaimTemplates');
 
     modelServingGlobal.visit('test-project');
-    modelServingGlobal.findDeployModelButton().click();
+    modelServingGlobal
+      .findDeployModelButton()
+      .should('not.have.attr', 'aria-disabled', 'true')
+      .click();
     modelServingWizard.findModelTypeSelectOption(ModelTypeLabel.PREDICTIVE).click();
     modelServingWizard.findModelLocationSelectOption(ModelLocationSelectOption.EXISTING).click();
     modelServingWizard.findExistingConnectionSelect().click();
@@ -924,7 +941,10 @@ describe('Model Serving Deploy Wizard', () => {
     );
 
     modelServingGlobal.visit('test-project');
-    modelServingGlobal.findDeployModelButton().click();
+    modelServingGlobal
+      .findDeployModelButton()
+      .should('not.have.attr', 'aria-disabled', 'true')
+      .click();
     // test filling in minimum required fields
     modelServingWizard
       .findModelLocationSelectOption(ModelLocationSelectOption.URI)
@@ -993,7 +1013,10 @@ describe('Model Serving Deploy Wizard', () => {
     );
 
     modelServingGlobal.visit('test-project');
-    modelServingGlobal.findDeployModelButton().click();
+    modelServingGlobal
+      .findDeployModelButton()
+      .should('not.have.attr', 'aria-disabled', 'true')
+      .click();
 
     modelServingWizard.findModelSourceStep().should('be.enabled');
     modelServingWizard.findModelTypeSelectOption(ModelTypeLabel.PREDICTIVE).should('exist').click();
@@ -1041,7 +1064,10 @@ describe('Model Serving Deploy Wizard', () => {
     );
 
     modelServingGlobal.visit('test-project');
-    modelServingGlobal.findDeployModelButton().click();
+    modelServingGlobal
+      .findDeployModelButton()
+      .should('not.have.attr', 'aria-disabled', 'true')
+      .click();
     // Step 1: Model Source
     modelServingWizard.findModelSourceStep().should('be.enabled');
     modelServingWizard.findModelDeploymentStep().should('be.disabled');
@@ -1086,7 +1112,10 @@ describe('Model Serving Deploy Wizard', () => {
     );
 
     modelServingGlobal.visit('test-project');
-    modelServingGlobal.findDeployModelButton().click();
+    modelServingGlobal
+      .findDeployModelButton()
+      .should('not.have.attr', 'aria-disabled', 'true')
+      .click();
     // Step 1: Model Source
     modelServingWizard.findModelSourceStep().should('be.enabled');
     modelServingWizard.findModelDeploymentStep().should('be.disabled');
@@ -1158,7 +1187,10 @@ describe('Model Serving Deploy Wizard', () => {
     );
 
     modelServingGlobal.visit('test-project');
-    modelServingGlobal.findDeployModelButton().click();
+    modelServingGlobal
+      .findDeployModelButton()
+      .should('not.have.attr', 'aria-disabled', 'true')
+      .click();
     // Step 1: Model Source
     modelServingWizard.findModelSourceStep().should('be.enabled');
     modelServingWizard.findModelDeploymentStep().should('be.disabled');
@@ -1242,7 +1274,10 @@ describe('Model Serving Deploy Wizard', () => {
     );
 
     modelServingGlobal.visit('test-project');
-    modelServingGlobal.findDeployModelButton().click();
+    modelServingGlobal
+      .findDeployModelButton()
+      .should('not.have.attr', 'aria-disabled', 'true')
+      .click();
     // Step 1: Model Source
     modelServingWizard.findModelSourceStep().should('be.enabled');
     modelServingWizard.findModelDeploymentStep().should('be.disabled');
@@ -1390,7 +1425,10 @@ describe('Model Serving Deploy Wizard', () => {
     );
 
     modelServingGlobal.visit('test-project');
-    modelServingGlobal.findDeployModelButton().click();
+    modelServingGlobal
+      .findDeployModelButton()
+      .should('not.have.attr', 'aria-disabled', 'true')
+      .click();
     // Step 1: Model Source
     modelServingWizard.findModelSourceStep().should('be.enabled');
     modelServingWizard.findModelDeploymentStep().should('be.disabled');
@@ -1936,7 +1974,10 @@ describe('Model Serving Deploy Wizard', () => {
       );
 
       modelServingGlobal.visit('test-project');
-      modelServingGlobal.findDeployModelButton().click();
+      modelServingGlobal
+        .findDeployModelButton()
+        .should('not.have.attr', 'aria-disabled', 'true')
+        .click();
 
       // YAML Viewer
       modelServingWizard.yaml.findYAMLViewerToggle('YAML').should('exist').click();
@@ -1983,7 +2024,10 @@ describe('Model Serving Deploy Wizard', () => {
       ).as('createLLMInferenceService');
 
       modelServingGlobal.visit('test-project');
-      modelServingGlobal.findDeployModelButton().click();
+      modelServingGlobal
+        .findDeployModelButton()
+        .should('not.have.attr', 'aria-disabled', 'true')
+        .click();
 
       // Step 1: Model source - create a new URI connection (saved as 'test-uri-connection-secret').
       // The POST and subsequent GET for the connection secret are intercepted above.
@@ -2089,7 +2133,10 @@ describe('Model Serving Deploy Wizard', () => {
       ).as('createLLMInferenceService');
 
       modelServingGlobal.visit('test-project');
-      modelServingGlobal.findDeployModelButton().click();
+      modelServingGlobal
+        .findDeployModelButton()
+        .should('not.have.attr', 'aria-disabled', 'true')
+        .click();
 
       // Immediately switch to YAML mode without touching the wizard form
       modelServingWizard.yaml.findYAMLViewerToggle('YAML').should('exist').click();
@@ -2170,7 +2217,10 @@ describe('Model Serving Deploy Wizard', () => {
       initMockModelAuthIntercepts({});
 
       modelServingGlobal.visit('test-project');
-      modelServingGlobal.findDeployModelButton().click();
+      modelServingGlobal
+        .findDeployModelButton()
+        .should('not.have.attr', 'aria-disabled', 'true')
+        .click();
 
       modelServingWizard.yaml.findYAMLViewerToggle('YAML').should('exist').click();
       modelServingWizard.yaml.findManualEditModeButton().click();
@@ -2341,7 +2391,10 @@ describe('Model Serving Deploy Wizard', () => {
       );
 
       modelServingGlobal.visit('test-project');
-      modelServingGlobal.findDeployModelButton().click();
+      modelServingGlobal
+        .findDeployModelButton()
+        .should('not.have.attr', 'aria-disabled', 'true')
+        .click();
 
       // Step 1: Select Predictive model type
       modelServingWizard
@@ -3145,7 +3198,10 @@ describe('Model Serving Deploy Wizard', () => {
       );
 
       modelServingGlobal.visit('test-project');
-      modelServingGlobal.findDeployModelButton().click();
+      modelServingGlobal
+        .findDeployModelButton()
+        .should('not.have.attr', 'aria-disabled', 'true')
+        .click();
 
       // Step 1: Model source
       modelServingWizard.findModelTypeSelectOption(ModelTypeLabel.PREDICTIVE).click();

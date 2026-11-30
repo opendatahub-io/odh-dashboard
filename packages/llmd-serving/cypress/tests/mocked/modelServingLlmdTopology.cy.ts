@@ -40,6 +40,7 @@ import {
   modelServingWizardEdit,
 } from '@odh-dashboard/cypress/cypress/pages/modelServing';
 import { deleteModal } from '@odh-dashboard/cypress/cypress/pages/components/DeleteModal';
+import { initAllowedAccessReviewIntercepts } from '@odh-dashboard/cypress/cypress/utils/modelServingUtils';
 
 const buildTopologyConfig = (
   name: string,
@@ -98,6 +99,7 @@ const initIntercepts = ({
   acceleratorConfigs?: ReturnType<typeof mockLLMInferenceServiceConfigK8sResource>[];
   llmGatewayField?: boolean;
 } = {}) => {
+  initAllowedAccessReviewIntercepts();
   cy.interceptOdh(
     'GET /api/dsc/status',
     mockDscStatus({
@@ -184,7 +186,10 @@ describe('Model Serving LLMD Topology & Routing', () => {
     it('should show topology type dropdown when flag enabled and llm-d active', () => {
       initIntercepts();
       modelServingGlobal.visit('test-project');
-      modelServingGlobal.findDeployModelButton().click();
+      modelServingGlobal
+        .findDeployModelButton()
+        .should('not.have.attr', 'aria-disabled', 'true')
+        .click();
       navigateToModelDeploymentStep();
 
       modelServingWizard.selectDeploymentMethodByKey('llm-inference-service-llmd');
@@ -194,7 +199,10 @@ describe('Model Serving LLMD Topology & Routing', () => {
     it('should disable topology types without configs via aria-disabled', () => {
       initIntercepts();
       modelServingGlobal.visit('test-project');
-      modelServingGlobal.findDeployModelButton().click();
+      modelServingGlobal
+        .findDeployModelButton()
+        .should('not.have.attr', 'aria-disabled', 'true')
+        .click();
       navigateToModelDeploymentStep();
 
       modelServingWizard.selectDeploymentMethodByKey('llm-inference-service-llmd');
@@ -221,7 +229,10 @@ describe('Model Serving LLMD Topology & Routing', () => {
     it('should always enable Single node even without configs', () => {
       initIntercepts({ topologyConfigs: [] });
       modelServingGlobal.visit('test-project');
-      modelServingGlobal.findDeployModelButton().click();
+      modelServingGlobal
+        .findDeployModelButton()
+        .should('not.have.attr', 'aria-disabled', 'true')
+        .click();
       navigateToModelDeploymentStep();
 
       modelServingWizard.selectDeploymentMethodByKey('llm-inference-service-llmd');
@@ -238,7 +249,10 @@ describe('Model Serving LLMD Topology & Routing', () => {
     it('hardware profile visibility', () => {
       initIntercepts();
       modelServingGlobal.visit('test-project');
-      modelServingGlobal.findDeployModelButton().click();
+      modelServingGlobal
+        .findDeployModelButton()
+        .should('not.have.attr', 'aria-disabled', 'true')
+        .click();
       navigateToModelDeploymentStep();
 
       cy.step('should show hardware profile for single node topology');
@@ -277,7 +291,10 @@ describe('Model Serving LLMD Topology & Routing', () => {
     it('should show configs matching the selected topology type', () => {
       initIntercepts();
       modelServingGlobal.visit('test-project');
-      modelServingGlobal.findDeployModelButton().click();
+      modelServingGlobal
+        .findDeployModelButton()
+        .should('not.have.attr', 'aria-disabled', 'true')
+        .click();
       navigateToModelDeploymentStep();
 
       modelServingWizard.selectDeploymentMethodByKey('llm-inference-service-llmd');
@@ -294,7 +311,10 @@ describe('Model Serving LLMD Topology & Routing', () => {
     it('should reset custom config when topology type changes', () => {
       initIntercepts();
       modelServingGlobal.visit('test-project');
-      modelServingGlobal.findDeployModelButton().click();
+      modelServingGlobal
+        .findDeployModelButton()
+        .should('not.have.attr', 'aria-disabled', 'true')
+        .click();
       navigateToModelDeploymentStep();
 
       modelServingWizard.selectDeploymentMethodByKey('llm-inference-service-llmd');
@@ -325,7 +345,10 @@ describe('Model Serving LLMD Topology & Routing', () => {
     it('should show routing dropdown with default selected when llm-d active', () => {
       initIntercepts();
       modelServingGlobal.visit('test-project');
-      modelServingGlobal.findDeployModelButton().click();
+      modelServingGlobal
+        .findDeployModelButton()
+        .should('not.have.attr', 'aria-disabled', 'true')
+        .click();
       navigateToModelDeploymentStep();
 
       modelServingWizard.selectDeploymentMethodByKey('llm-inference-service-llmd');
@@ -338,7 +361,10 @@ describe('Model Serving LLMD Topology & Routing', () => {
       // configs either so the router-only list request really receives an empty response.
       initIntercepts({ topologyConfigs: [], routerConfigs: [], acceleratorConfigs: [] });
       modelServingGlobal.visit('test-project');
-      modelServingGlobal.findDeployModelButton().click();
+      modelServingGlobal
+        .findDeployModelButton()
+        .should('not.have.attr', 'aria-disabled', 'true')
+        .click();
       navigateToModelDeploymentStep();
 
       modelServingWizard.selectDeploymentMethodByKey('llm-inference-service-llmd');
@@ -350,7 +376,10 @@ describe('Model Serving LLMD Topology & Routing', () => {
     it('should show router configs alongside default option in dropdown', () => {
       initIntercepts();
       modelServingGlobal.visit('test-project');
-      modelServingGlobal.findDeployModelButton().click();
+      modelServingGlobal
+        .findDeployModelButton()
+        .should('not.have.attr', 'aria-disabled', 'true')
+        .click();
       navigateToModelDeploymentStep();
 
       modelServingWizard.selectDeploymentMethodByKey('llm-inference-service-llmd');
@@ -363,7 +392,10 @@ describe('Model Serving LLMD Topology & Routing', () => {
     it('should allow selecting a custom routing config', () => {
       initIntercepts();
       modelServingGlobal.visit('test-project');
-      modelServingGlobal.findDeployModelButton().click();
+      modelServingGlobal
+        .findDeployModelButton()
+        .should('not.have.attr', 'aria-disabled', 'true')
+        .click();
       navigateToModelDeploymentStep();
 
       modelServingWizard.selectDeploymentMethodByKey('llm-inference-service-llmd');
@@ -378,7 +410,10 @@ describe('Model Serving LLMD Topology & Routing', () => {
     it('should revert to default when default option is re-selected', () => {
       initIntercepts();
       modelServingGlobal.visit('test-project');
-      modelServingGlobal.findDeployModelButton().click();
+      modelServingGlobal
+        .findDeployModelButton()
+        .should('not.have.attr', 'aria-disabled', 'true')
+        .click();
       navigateToModelDeploymentStep();
 
       modelServingWizard.selectDeploymentMethodByKey('llm-inference-service-llmd');
@@ -601,7 +636,10 @@ describe('Model Serving LLMD Topology & Routing', () => {
         initDeployIntercepts(deploymentName);
 
         modelServingGlobal.visit('test-project');
-        modelServingGlobal.findDeployModelButton().click();
+        modelServingGlobal
+          .findDeployModelButton()
+          .should('not.have.attr', 'aria-disabled', 'true')
+          .click();
         navigateToModelDeploymentStep();
 
         modelServingWizard.selectDeploymentMethodByKey('llm-inference-service-llmd');
@@ -688,7 +726,10 @@ describe('Model Serving LLMD Topology & Routing', () => {
       initIntercepts();
       initDeployIntercepts('tracked-disaggregated');
       modelServingGlobal.visit('test-project');
-      modelServingGlobal.findDeployModelButton().click();
+      modelServingGlobal
+        .findDeployModelButton()
+        .should('not.have.attr', 'aria-disabled', 'true')
+        .click();
       navigateToModelDeploymentStep();
       modelServingWizard.selectDeploymentMethodByKey('llm-inference-service-llmd');
       modelServingWizard.findModelDeploymentNameInput().type('tracked-disaggregated');
@@ -730,7 +771,10 @@ describe('Model Serving LLMD Topology & Routing', () => {
       initDeployIntercepts(deploymentName);
 
       modelServingGlobal.visit('test-project');
-      modelServingGlobal.findDeployModelButton().click();
+      modelServingGlobal
+        .findDeployModelButton()
+        .should('not.have.attr', 'aria-disabled', 'true')
+        .click();
       navigateToModelDeploymentStep();
 
       modelServingWizard.selectDeploymentMethodByKey('llm-inference-service-llmd');
@@ -824,7 +868,10 @@ describe('Model Serving LLMD Topology & Routing', () => {
       initDeployIntercepts(deploymentName);
 
       modelServingGlobal.visit('test-project');
-      modelServingGlobal.findDeployModelButton().click();
+      modelServingGlobal
+        .findDeployModelButton()
+        .should('not.have.attr', 'aria-disabled', 'true')
+        .click();
       navigateToModelDeploymentStep();
 
       modelServingWizard.selectDeploymentMethodByKey('llm-inference-service-llmd');
@@ -895,7 +942,10 @@ describe('Model Serving LLMD Topology & Routing', () => {
       initDeployIntercepts(deploymentName);
 
       modelServingGlobal.visit('test-project');
-      modelServingGlobal.findDeployModelButton().click();
+      modelServingGlobal
+        .findDeployModelButton()
+        .should('not.have.attr', 'aria-disabled', 'true')
+        .click();
       navigateToModelDeploymentStep();
 
       modelServingWizard.selectDeploymentMethodByKey('llm-inference-service-llmd');
