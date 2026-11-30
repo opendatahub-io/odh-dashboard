@@ -106,6 +106,41 @@ describe('useAppBootstrap', () => {
     expect(result.current.error).toEqual(new Error('The server did not respond in time.'));
   });
 
+  it('should map a timeout during the body read to a timeout message', async () => {
+    // Headers arrive, but the body read is still pending when the timeout aborts —
+    // the abort must not be misreported as a missing namespace.
+    jest.useFakeTimers();
+    try {
+      fetchMock.mockImplementation((_input, options) =>
+        Promise.resolve({
+          ok: true,
+          json: () =>
+            new Promise((_resolve, reject) => {
+              const signal = options?.signal;
+              if (signal?.aborted) {
+                reject(new DOMException('The operation was aborted', 'AbortError'));
+                return;
+              }
+              signal?.addEventListener('abort', () =>
+                reject(new DOMException('The operation was aborted', 'AbortError')),
+              );
+            }),
+        } as unknown as Response),
+      );
+
+      const { result } = renderHook(useAppBootstrap);
+
+      act(() => {
+        jest.advanceTimersByTime(DASHBOARD_NAMESPACE_TIMEOUT_MS);
+      });
+
+      await waitFor(() => expect(result.current.error).not.toBeNull());
+      expect(result.current.error).toEqual(new Error('The server did not respond in time.'));
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('should wrap a non-Error rejection', async () => {
     fetchMock.mockImplementation(() => Promise.reject('gateway closed'));
 

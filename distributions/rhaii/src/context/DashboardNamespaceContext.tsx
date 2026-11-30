@@ -23,7 +23,14 @@ export const fetchBootstrapStatus = async (signal?: AbortSignal): Promise<Bootst
   if (!response.ok) {
     throw new Error(`Unable to load the server status (HTTP ${response.status}).`);
   }
-  const body: unknown = await response.json().catch(() => undefined);
+  // Rethrow aborts: a timeout during the body read must surface as the timeout
+  // error, not a misleading missing-namespace error.
+  const body: unknown = await response.json().catch((e: unknown) => {
+    if (signal?.aborted) {
+      throw e;
+    }
+    return undefined;
+  });
   const kube = isRecord(body) && isRecord(body.kube) ? body.kube : undefined;
   const namespace = readString(kube?.namespace);
   if (namespace === undefined) {

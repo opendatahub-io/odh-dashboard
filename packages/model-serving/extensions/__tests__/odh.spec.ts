@@ -32,7 +32,7 @@ describe('Model serving shared platform extensions', () => {
       }),
     );
     expect(platform.flags).toEqual({
-      required: [SupportedArea.MODEL_SERVING, SupportedArea.K_SERVE],
+      required: [SupportedArea.MODEL_SERVING],
     });
   });
 });
