@@ -14,13 +14,20 @@ const createProjectResource: AccessReviewResourceAttributes = {
 type NewProjectButtonProps = {
   closeOnCreate?: boolean;
   onProjectCreated?: (projectName: string) => void;
+  allowCreate?: boolean;
 };
 
-const NewProjectButton: React.FC<NewProjectButtonProps> = ({ closeOnCreate, onProjectCreated }) => {
+const NewProjectButton: React.FC<NewProjectButtonProps> = ({
+  closeOnCreate,
+  onProjectCreated,
+  allowCreate: allowCreateProp,
+}) => {
   const [open, setOpen] = React.useState(false);
-  const [allowCreate, rbacLoaded] = useAccessReview(createProjectResource);
+  const shouldRunCheck = allowCreateProp === undefined;
+  const [reviewedAllowCreate, rbacLoaded] = useAccessReview(createProjectResource, shouldRunCheck);
+  const allowCreate = allowCreateProp ?? reviewedAllowCreate;
 
-  if (!rbacLoaded) {
+  if (shouldRunCheck && !rbacLoaded) {
     return null;
   }
 

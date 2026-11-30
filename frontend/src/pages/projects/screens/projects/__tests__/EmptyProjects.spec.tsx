@@ -1,6 +1,7 @@
 import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
+import { useAccessReview } from '@odh-dashboard/plugin-core/host-api';
 import EmptyProjects from '#~/pages/projects/screens/projects/EmptyProjects';
 import { useUser } from '#~/redux/selectors';
 
@@ -23,6 +24,8 @@ jest.mock('react-router-dom', () => ({
   useNavigate: jest.fn(),
 }));
 
+const mockUseAccessReview = jest.mocked(useAccessReview);
+
 const useUserMock = jest.mocked(useUser);
 useUserMock.mockReturnValue({
   username: 'test-user',
@@ -34,11 +37,24 @@ useUserMock.mockReturnValue({
 });
 
 describe('EmptyProjects', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockUseAccessReview.mockReturnValue([true, true]);
+  });
+
   it('should show the create project button when allowed to create projects', async () => {
     render(<EmptyProjects allowCreate />);
     const createProject = await screen.findByTestId('create-project');
     expect(createProject).toBeEnabled();
     expect(createProject).not.toHaveAttribute('href');
+    expect(mockUseAccessReview).toHaveBeenCalledWith(
+      expect.objectContaining({
+        group: 'project.openshift.io',
+        resource: 'projectrequests',
+        verb: 'create',
+      }),
+      false,
+    );
     const bodyText = await screen.findByTestId('projects-empty-body-text');
     expect(bodyText).toHaveTextContent(
       'Projects allow you and your team to organize and collaborate on resources within separate namespaces.',
