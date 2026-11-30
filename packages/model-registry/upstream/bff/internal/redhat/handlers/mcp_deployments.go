@@ -36,6 +36,8 @@ type mcpDeploymentRepository interface {
 	Update(ctx context.Context, client k8s.KubernetesClientInterface, namespace string, name string, req models.McpDeploymentUpdateRequest) (models.McpDeployment, error)
 	Delete(ctx context.Context, client k8s.KubernetesClientInterface, namespace string, name string) error
 	CanCreateConfigMaps(ctx context.Context, client k8s.KubernetesClientInterface, identity *k8s.RequestIdentity, namespace string) (bool, error)
+	PrerequisitesStatus(ctx context.Context, client k8s.KubernetesClientInterface, namespace string, serviceAccounts []string, configMaps []string) (models.McpDeployPrerequisitesStatus, error)
+	Progress(ctx context.Context, client k8s.KubernetesClientInterface, namespace string, name string) (models.McpDeploymentProgress, error)
 }
 
 var newMcpDeploymentRepository = func(app *api.App) mcpDeploymentRepository {
@@ -177,7 +179,11 @@ func overrideMcpDeploymentCreate(app *api.App, buildDefault func() httprouter.Ha
 			return
 		}
 
-		if !checkMcpCreateGateway(app, w, r, repo, gatewayReader, client, namespace, envelope.Data) {
+		if !checkMcpCreateGateway(app, w, r, gatewayReader, namespace, envelope.Data) {
+			return
+		}
+		createsConfigMaps := envelope.Data.GatewayRef != nil || len(envelope.Data.ConfigMaps) > 0
+		if createsConfigMaps && !requireConfigMapsCreateAccess(app, w, r, repo, client, namespace) {
 			return
 		}
 
@@ -202,9 +208,7 @@ func checkMcpCreateGateway(
 	app *api.App,
 	w http.ResponseWriter,
 	r *http.Request,
-	repo mcpDeploymentRepository,
 	gatewayReader redhatrepos.MCPLifecycleOperatorReader,
-	client k8s.KubernetesClientInterface,
 	namespace string,
 	req models.McpDeploymentCreateRequest,
 ) bool {
@@ -235,7 +239,7 @@ func checkMcpCreateGateway(
 		app.Conflict(w, r, "The selected MCP gateway or listener is no longer available.")
 		return false
 	}
-	return requireConfigMapsCreateAccess(app, w, r, repo, client, namespace)
+	return true
 }
 
 func gatewayRefAvailable(gateways []models.McpAvailableGateway, ref models.McpDeploymentGatewayRef) bool {

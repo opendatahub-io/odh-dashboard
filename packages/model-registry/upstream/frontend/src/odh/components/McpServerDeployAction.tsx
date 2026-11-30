@@ -28,9 +28,10 @@ const McpServerDeployAction: React.FC<{
             serverName: getDisplayNameFromK8sResource(crData),
             image: crData.spec.source.containerImage?.ref ?? '',
             yaml: mcpServerCRToYaml(crData),
+            catalogVersion: server.data?.version,
           }
         : undefined,
-    [crData],
+    [crData, server.data?.version],
   );
 
   const buttonState = React.useMemo<DeployButtonState>(() => {
@@ -65,6 +66,7 @@ const McpServerDeployAction: React.FC<{
       {openModal && (
         <McpDeployModal
           data={prefillData}
+          prerequisites={server.data?.runtimeMetadata?.prerequisites}
           isLoading={!crLoaded && !crError}
           loadError={crError}
           onClose={() => setOpenModal(false)}

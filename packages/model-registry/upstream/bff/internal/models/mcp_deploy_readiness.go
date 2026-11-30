@@ -50,3 +50,24 @@ type McpServerDeployReadiness struct {
 	// Gateways lists the usable MCP gateways when GatewayRequired is true.
 	Gateways []McpAvailableGateway `json:"gateways,omitempty"`
 }
+
+// McpPrerequisiteState says whether a prerequisite exists in the namespace.
+type McpPrerequisiteState string
+
+const (
+	McpPrerequisiteFound   McpPrerequisiteState = "found"
+	McpPrerequisiteMissing McpPrerequisiteState = "missing"
+	// McpPrerequisiteUnknown is reported when the object could not be read.
+	McpPrerequisiteUnknown McpPrerequisiteState = "unknown"
+)
+
+type McpPrerequisiteStatus struct {
+	Name  string               `json:"name"`
+	State McpPrerequisiteState `json:"state"`
+}
+
+// McpDeployPrerequisitesStatus says which of an MCP server's prerequisites exist in a namespace.
+type McpDeployPrerequisitesStatus struct {
+	ServiceAccounts []McpPrerequisiteStatus `json:"serviceAccounts"`
+	ConfigMaps      []McpPrerequisiteStatus `json:"configMaps"`
+}

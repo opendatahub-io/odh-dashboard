@@ -24,8 +24,43 @@ export const getCondition = (
 export const isConditionTrue = (condition: McpDeploymentCondition | undefined): boolean =>
   condition?.status === McpConditionStatus.TRUE;
 
+/**
+ * The server's overall readiness as a v1alpha1 Ready condition. v1beta1 MCPServers report
+ * Available and Verified instead, so Ready is rebuilt from them the way the MCP lifecycle
+ * operator converts v1beta1 status to v1alpha1.
+ */
+export const getReadyCondition = (
+  conditions: McpDeploymentCondition[],
+): McpDeploymentCondition | undefined => {
+  const ready = getCondition(conditions, McpConditionType.READY);
+  if (ready) {
+    return ready;
+  }
+  const available = getCondition(conditions, McpConditionType.AVAILABLE);
+  const verified = getCondition(conditions, McpConditionType.VERIFIED);
+  if (available && !isConditionTrue(available)) {
+    return { ...available, type: McpConditionType.READY };
+  }
+  if (verified?.status === McpConditionStatus.FALSE) {
+    return {
+      ...verified,
+      type: McpConditionType.READY,
+      reason: McpReadyReason.MCP_ENDPOINT_UNAVAILABLE,
+    };
+  }
+  if (isConditionTrue(verified)) {
+    return {
+      ...(available ?? verified),
+      type: McpConditionType.READY,
+      status: McpConditionStatus.TRUE,
+      reason: McpReadyReason.AVAILABLE,
+    };
+  }
+  return available ? { ...available, type: McpConditionType.READY } : undefined;
+};
+
 export const getConnectionUrl = (deployment: McpDeployment): string | undefined => {
-  const ready = getCondition(deployment.conditions, McpConditionType.READY);
+  const ready = getReadyCondition(deployment.conditions);
   if (!isConditionTrue(ready)) {
     return undefined;
   }
@@ -51,7 +86,7 @@ export type McpDeploymentStatusInfo = {
 
 export const getStatusInfo = (conditions: McpDeploymentCondition[]): McpDeploymentStatusInfo => {
   const accepted = getCondition(conditions, McpConditionType.ACCEPTED);
-  const ready = getCondition(conditions, McpConditionType.READY);
+  const ready = getReadyCondition(conditions);
 
   if (accepted && !isConditionTrue(accepted)) {
     return {
@@ -93,6 +128,8 @@ export const getStatusInfo = (conditions: McpDeploymentCondition[]): McpDeployme
           popoverBody: ready.message || 'The server configuration is invalid.',
         };
       case McpReadyReason.DEPLOYMENT_UNAVAILABLE:
+      case McpReadyReason.WORKLOAD_UNAVAILABLE:
+      case McpReadyReason.SERVICE_UNAVAILABLE:
         return {
           label: 'Unavailable',
           status: 'danger',

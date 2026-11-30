@@ -198,7 +198,7 @@ func TestMcpDeployReadiness(t *testing.T) {
 				require.Len(t, envelope.Data.Gateways, 1)
 				assert.Equal(t, "mcp-gateway-extension", envelope.Data.Gateways[0].Name)
 				assert.Equal(t, "mcp-system", envelope.Data.Gateways[0].Namespace)
-				assert.Len(t, envelope.Data.Gateways[0].Gateway.Listeners, 2)
+				assert.Equal(t, []models.McpGatewayListener{{Name: "mcps", Hostname: "*.mcp.example.com"}}, envelope.Data.Gateways[0].Gateway.Listeners)
 			} else {
 				assert.Empty(t, envelope.Data.Gateways)
 			}
@@ -302,6 +302,12 @@ func TestMcpDeploymentCreateGatewayGate(t *testing.T) {
 		{
 			name:   "a listener the gateway does not have is rejected",
 			body:   `{"data":{"image":"` + openShiftMcpServerTestImage + `","gatewayRef":{"extensionName":"mcp-gateway-extension","extensionNamespace":"mcp-system","listener":"gone"}}}`,
+			reader: &countingOperatorReader{obj: redhatrepos.NewMockMCPLifecycleOperator()},
+			allow:  true, status: http.StatusConflict, wantMessage: gatewayUnavailableMessage, wantReads: 1, wantChecks: []string{"create team-ns"},
+		},
+		{
+			name:   "the extension's direct listener is rejected",
+			body:   `{"data":{"image":"` + openShiftMcpServerTestImage + `","gatewayRef":{"extensionName":"mcp-gateway-extension","extensionNamespace":"mcp-system","listener":"mcp"}}}`,
 			reader: &countingOperatorReader{obj: redhatrepos.NewMockMCPLifecycleOperator()},
 			allow:  true, status: http.StatusConflict, wantMessage: gatewayUnavailableMessage, wantReads: 1, wantChecks: []string{"create team-ns"},
 		},
@@ -447,6 +453,72 @@ func TestMcpDeploymentCreateChecksConfigMapAccessForInternalAuth(t *testing.T) {
 			assert.Equal(t, tt.status, rr.Code, rr.Body.String())
 			assert.Equal(t, tt.wantCreate, creates.Load() == 1)
 			assert.Equal(t, "team-ns", checkedNamespace)
+		})
+	}
+}
+
+// A server that needs no gateway still has its ConfigMaps created by the BFF, so the
+// ConfigMap permission check runs for it too, and only when it asks for ConfigMaps.
+func TestMcpDeploymentCreateChecksConfigMapAccessForConfigMapsWithoutGateway(t *testing.T) {
+	const otherImage = "quay.io/example/other:1.0"
+	tests := []struct {
+		name       string
+		body       string
+		allowed    bool
+		status     int
+		wantCreate bool
+		wantChecks int32
+	}{
+		{
+			name:       "configMaps allowed",
+			body:       `{"data":{"image":"` + otherImage + `","configMaps":[{"name":"server-config","data":{"config.toml":"x"}}]}}`,
+			allowed:    true,
+			status:     http.StatusCreated,
+			wantCreate: true,
+			wantChecks: 1,
+		},
+		{
+			name:       "configMaps denied",
+			body:       `{"data":{"image":"` + otherImage + `","configMaps":[{"name":"server-config","data":{"config.toml":"x"}}]}}`,
+			status:     http.StatusForbidden,
+			wantChecks: 1,
+		},
+		{
+			name:       "no configMaps",
+			body:       `{"data":{"image":"` + otherImage + `"}}`,
+			status:     http.StatusCreated,
+			wantCreate: true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var creates, checks atomic.Int32
+			withMcpDeploymentRepo(t, &mockMcpDeploymentRepo{
+				createFn: func(_ context.Context, _ k8s.KubernetesClientInterface, namespace string, req models.McpDeploymentCreateRequest) (models.McpDeployment, error) {
+					creates.Add(1)
+					return models.McpDeployment{Name: "mcp-test", Namespace: namespace, Image: req.Image}, nil
+				},
+				canCreateConfigMapsFn: func(_ context.Context, _ *k8s.RequestIdentity, _ string) (bool, error) {
+					checks.Add(1)
+					return tt.allowed, nil
+				},
+			})
+			app := api.NewTestApp(
+				config.EnvConfig{AuthMethod: config.AuthMethodInternal, DeploymentMode: config.DeploymentModeFederated},
+				noopLogger(),
+				&mcpServersAccessKubeFactory{client: &mcpServersAccessKubeClient{allow: true}},
+				nil,
+			)
+
+			req := httptest.NewRequest(http.MethodPost, api.McpDeploymentListPath+"?namespace=team-ns", strings.NewReader(tt.body))
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("kubeflow-userid", "test-user")
+			rr := httptest.NewRecorder()
+			app.Routes().ServeHTTP(rr, req)
+
+			assert.Equal(t, tt.status, rr.Code, rr.Body.String())
+			assert.Equal(t, tt.wantCreate, creates.Load() == 1)
+			assert.Equal(t, tt.wantChecks, checks.Load())
 		})
 	}
 }

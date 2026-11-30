@@ -4,10 +4,11 @@ import {
   FormHelperText,
   HelperText,
   HelperTextItem,
+  Icon,
   Stack,
   StackItem,
-  TextInput,
 } from '@patternfly/react-core';
+import { CheckCircleIcon, ExclamationCircleIcon } from '@patternfly/react-icons';
 import { FieldGroupHelpLabelIcon, SimpleSelect } from 'mod-arch-shared';
 import { LazyCodeRefComponent, useExtensions } from '@odh-dashboard/plugin-core';
 import McpGatewayDocsLink from '~/odh/components/McpGatewayDocsLink';
@@ -15,11 +16,10 @@ import { isMcpDeployGatewayUnavailableActionExtension } from '~/odh/extension-po
 import type { McpServerDeployReadiness } from '~/odh/types/mcpDeploymentTypes';
 import {
   findGateway,
-  getGatewayDisplayName,
   getGatewayKey,
   getGatewayOptionDescription,
-  getListenerOptionDescription,
   getSelectableListeners,
+  getUsableGateways,
   getUnavailableGatewayText,
   MCP_GATEWAY_CHECK_ERROR_HELPER_TEXT,
   MCP_GATEWAY_CHECK_ERROR_TEXT,
@@ -37,12 +37,23 @@ type McpGatewayFieldProps = {
 };
 
 const GATEWAY_FIELD_ID = 'mcp-deploy-gateway';
+
+// A disabled toggle greys its status icon; a colored Icon keeps the status visible.
+const SUCCESS_STATUS_ICON = (
+  <Icon status="success">
+    <CheckCircleIcon />
+  </Icon>
+);
+const DANGER_STATUS_ICON = (
+  <Icon status="danger">
+    <ExclamationCircleIcon />
+  </Icon>
+);
 const LISTENER_FIELD_ID = 'mcp-deploy-gateway-listener';
 
 /**
- * The MCP gateway field of the deploy modal, shown for images that require a gateway: the
- * only gateway read-only, a gateway select when there are several, and a listener select
- * only when the chosen gateway leaves a real choice of listener.
+ * The MCP gateway and listener fields of the deploy modal, shown for images that require a
+ * gateway. Both are selects; one with a single option shows it preselected and disabled.
  */
 const McpGatewayField: React.FC<McpGatewayFieldProps> = ({
   state,
@@ -58,30 +69,24 @@ const McpGatewayField: React.FC<McpGatewayFieldProps> = ({
     return null;
   }
 
-  const gateways = readiness?.gateways ?? [];
+  const gateways = getUsableGateways(readiness);
   const selectedGateway = findGateway(gateways, selection);
   const selectableListeners = selectedGateway ? getSelectableListeners(selectedGateway) : [];
 
   const renderGatewayControl = () => {
     switch (state) {
       case McpGatewayFieldState.SINGLE:
-        return (
-          <TextInput
-            id={GATEWAY_FIELD_ID}
-            aria-label="MCP gateway"
-            value={getGatewayDisplayName(gateways[0])}
-            readOnlyVariant="default"
-            validated="success"
-            data-testid="mcp-deploy-gateway-readonly"
-          />
-        );
       case McpGatewayFieldState.MULTIPLE:
         return (
           <SimpleSelect
             isFullWidth
             dataTestId="mcp-deploy-gateway-select"
             placeholder="Select a gateway"
-            toggleProps={{ id: GATEWAY_FIELD_ID }}
+            toggleProps={
+              state === McpGatewayFieldState.SINGLE
+                ? { id: GATEWAY_FIELD_ID, status: 'success', statusIcon: SUCCESS_STATUS_ICON }
+                : { id: GATEWAY_FIELD_ID }
+            }
             value={selectedGateway ? getGatewayKey(selectedGateway) : undefined}
             toggleLabel={selectedGateway?.gateway.name}
             options={gateways.map((gateway) => ({
@@ -106,13 +111,18 @@ const McpGatewayField: React.FC<McpGatewayFieldProps> = ({
             : getUnavailableGatewayText(readiness?.reason);
         return (
           <>
-            <TextInput
-              id={GATEWAY_FIELD_ID}
-              aria-label="MCP gateway"
-              value={text.value}
-              readOnlyVariant="default"
-              validated="error"
-              data-testid="mcp-deploy-gateway-unavailable"
+            <SimpleSelect
+              isFullWidth
+              isDisabled
+              dataTestId="mcp-deploy-gateway-unavailable"
+              placeholder={text.value}
+              toggleProps={{
+                id: GATEWAY_FIELD_ID,
+                status: 'danger',
+                statusIcon: DANGER_STATUS_ICON,
+              }}
+              options={[]}
+              onChange={() => undefined}
             />
             <FormHelperText>
               <HelperText>
@@ -154,40 +164,47 @@ const McpGatewayField: React.FC<McpGatewayFieldProps> = ({
       >
         {renderGatewayControl()}
       </FormGroup>
-      {selectedGateway && selectableListeners.length > 1 && (
-        <FormGroup label="Listener" isRequired fieldId={LISTENER_FIELD_ID}>
-          <SimpleSelect
-            isFullWidth
-            dataTestId="mcp-deploy-listener-select"
-            placeholder="Select a listener"
-            toggleProps={{ id: LISTENER_FIELD_ID }}
-            value={selection?.listener}
-            toggleLabel={selection?.listener}
-            options={selectableListeners.map((listener) => ({
-              key: listener.name,
-              label: listener.name,
-              description: getListenerOptionDescription(listener),
-              dataTestId: `mcp-deploy-listener-option-${listener.name}`,
-            }))}
-            onChange={(key) =>
+      <FormGroup
+        label="Listener"
+        isRequired
+        fieldId={LISTENER_FIELD_ID}
+        labelHelp={
+          <FieldGroupHelpLabelIcon content="The listener on this gateway that the MCP server's route attaches to. The server gets its own hostname under the listener's domain." />
+        }
+        data-testid="mcp-deploy-listener-group"
+      >
+        <SimpleSelect
+          isFullWidth
+          isDisabled={!selectedGateway}
+          dataTestId="mcp-deploy-listener-select"
+          placeholder={
+            selectedGateway
+              ? 'Select a listener'
+              : state === McpGatewayFieldState.MULTIPLE
+                ? 'Select a gateway first'
+                : 'No listener available'
+          }
+          toggleProps={{ id: LISTENER_FIELD_ID }}
+          value={selection?.listener}
+          toggleLabel={selection?.listener}
+          options={selectableListeners.map((listener) => ({
+            key: listener.name,
+            label: listener.name,
+            description: listener.hostname,
+            dataTestId: `mcp-deploy-listener-option-${listener.name}`,
+          }))}
+          onChange={(key) => {
+            if (selectedGateway) {
               onSelect({
                 extensionName: selectedGateway.name,
                 extensionNamespace: selectedGateway.namespace,
                 listener: key,
-              })
+              });
             }
-            popperProps={{ direction: 'down' }}
-          />
-          <FormHelperText>
-            <HelperText>
-              <HelperTextItem data-testid="mcp-deploy-listener-helper-text">
-                The listener on this gateway that the MCP server&apos;s route attaches to. The
-                server gets its own hostname under the listener&apos;s domain.
-              </HelperTextItem>
-            </HelperText>
-          </FormHelperText>
-        </FormGroup>
-      )}
+          }}
+          popperProps={{ direction: 'down' }}
+        />
+      </FormGroup>
     </>
   );
 };

@@ -10,6 +10,7 @@ import {
   isConditionTrue,
   getConnectionUrl,
   getDeploymentDisplayName,
+  getReadyCondition,
   getMcpServerSortKey,
   getRegisteredVersionSortKey,
   getStatusInfo,
@@ -275,5 +276,117 @@ describe('getStatusSortWeight', () => {
 
   it('should place info statuses in the middle', () => {
     expect(getStatusSortWeight(createInitializingConditions())).toBe(2);
+  });
+});
+
+describe('v1beta1 Available and Verified conditions', () => {
+  const accepted: McpDeploymentCondition = {
+    type: McpConditionType.ACCEPTED,
+    status: McpConditionStatus.TRUE,
+    reason: McpAcceptedReason.VALID,
+  };
+  const available = (
+    status: McpConditionStatus,
+    reason: string,
+    message?: string,
+  ): McpDeploymentCondition => ({ type: McpConditionType.AVAILABLE, status, reason, message });
+  const verified = (status: string, reason: string, message?: string): McpDeploymentCondition => ({
+    type: McpConditionType.VERIFIED,
+    status,
+    reason,
+    message,
+  });
+
+  it('should report Available with a connection URL when the server is available and verified', () => {
+    const conditions = [
+      accepted,
+      available(
+        McpConditionStatus.TRUE,
+        'Available',
+        'MCP server is ready (1 of 1 instances healthy)',
+      ),
+      verified('True', 'Verified'),
+    ];
+    expect(getStatusInfo(conditions)).toEqual({
+      label: 'Available',
+      status: 'success',
+      popoverBody: 'MCP server is ready (1 of 1 instances healthy)',
+    });
+    expect(
+      getConnectionUrl(
+        createMockDeployment({ conditions, address: { url: 'http://ocp.example.svc:8080/mcp' } }),
+      ),
+    ).toBe('http://ocp.example.svc:8080/mcp');
+  });
+
+  it('should report Unavailable without a connection URL when the workload is unavailable', () => {
+    const conditions = [
+      accepted,
+      available(
+        McpConditionStatus.FALSE,
+        McpReadyReason.WORKLOAD_UNAVAILABLE,
+        'No healthy instances',
+      ),
+      verified('Unknown', 'NotVerified'),
+    ];
+    expect(getStatusInfo(conditions)).toEqual({
+      label: 'Unavailable',
+      status: 'danger',
+      popoverBody: 'No healthy instances',
+    });
+    expect(
+      getConnectionUrl(
+        createMockDeployment({ conditions, address: { url: 'http://ocp.example.svc:8080/mcp' } }),
+      ),
+    ).toBeUndefined();
+  });
+
+  it('should report Configuration invalid from the Available condition', () => {
+    expect(
+      getStatusInfo([
+        accepted,
+        available(McpConditionStatus.FALSE, McpReadyReason.CONFIGURATION_INVALID),
+      ]).label,
+    ).toBe('Configuration invalid');
+  });
+
+  it('should report Not ready when the MCP handshake fails', () => {
+    const ready = getReadyCondition([
+      accepted,
+      available(McpConditionStatus.TRUE, 'Available'),
+      verified('False', 'EndpointUnavailable', 'Handshake failed'),
+    ]);
+    expect(ready).toEqual(
+      expect.objectContaining({
+        type: McpConditionType.READY,
+        status: McpConditionStatus.FALSE,
+        reason: McpReadyReason.MCP_ENDPOINT_UNAVAILABLE,
+        message: 'Handshake failed',
+      }),
+    );
+    expect(getStatusInfo([accepted, ready as McpDeploymentCondition]).label).toBe('Not ready');
+  });
+
+  it('should keep the workload reason while the handshake has not been attempted', () => {
+    const conditions = [
+      accepted,
+      available(McpConditionStatus.TRUE, McpReadyReason.SCALED_TO_ZERO, 'Scaled to zero'),
+      verified('Unknown', 'NotVerified'),
+    ];
+    expect(getStatusInfo(conditions).label).toBe('Scaled to zero');
+  });
+
+  it('should prefer a v1alpha1 Ready condition when one is present', () => {
+    const conditions = [
+      ...createReadyConditions(),
+      available(McpConditionStatus.FALSE, McpReadyReason.WORKLOAD_UNAVAILABLE),
+    ];
+    expect(getReadyCondition(conditions)).toBe(
+      conditions.find((c) => c.type === McpConditionType.READY),
+    );
+  });
+
+  it('should return no Ready condition when neither Available nor Verified is reported', () => {
+    expect(getReadyCondition([accepted])).toBeUndefined();
   });
 });

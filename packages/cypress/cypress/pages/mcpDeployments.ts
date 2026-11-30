@@ -221,11 +221,57 @@ class McpDeployModal {
     return this.findModal().find('[role="progressbar"]');
   }
 
-  findGatewayReadonlyInput(): Cypress.Chainable<JQuery<HTMLElement>> {
-    return this.findModal().findByTestId('mcp-deploy-gateway-readonly');
+  /** A step of the deploy progress: create, accepted, gateway or ready. */
+  findProgressStep(key: string): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findModal().findByTestId(`mcp-deploy-step-${key}`);
   }
 
-  findGatewayUnavailableInput(): Cypress.Chainable<JQuery<HTMLElement>> {
+  /** A line under a progress step, such as server, operator, route or pod-assigned. */
+  findProgressSubStep(key: string): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findModal().findByTestId(`mcp-deploy-substep-${key}`);
+  }
+
+  findProgressNote(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findModal().findByTestId('mcp-deploy-progress-note');
+  }
+
+  findPendingAlert(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findModal().findByTestId('mcp-deploy-pending-alert');
+  }
+
+  findWorkingButton(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findModal().findByTestId('mcp-deploy-working-button');
+  }
+
+  findCompleteAlert(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findModal().findByTestId('mcp-deploy-complete-alert');
+  }
+
+  findCompleteVersion(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findModal().findByTestId('mcp-deploy-complete-version');
+  }
+
+  findViewDeploymentsButton(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findModal().findByTestId('mcp-deploy-view-deployments-button');
+  }
+
+  findCompleteCloseButton(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findModal().findByTestId('mcp-deploy-close-button');
+  }
+
+  findPrerequisites(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findModal().findByTestId('mcp-deploy-prerequisites');
+  }
+
+  findPrerequisite(key: string): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findPrerequisites().findByTestId(`mcp-deploy-prerequisite-${key}`);
+  }
+
+  findPrerequisiteState(key: string): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findPrerequisites().findByTestId(`mcp-deploy-prerequisite-${key}-state`);
+  }
+
+  findGatewayUnavailableSelect(): Cypress.Chainable<JQuery<HTMLElement>> {
     return this.findModal().findByTestId('mcp-deploy-gateway-unavailable');
   }
 
@@ -258,8 +304,14 @@ class McpDeployModal {
     return cy.findByTestId(`mcp-deploy-listener-option-${name}`);
   }
 
-  findListenerHelperText(): Cypress.Chainable<JQuery<HTMLElement>> {
-    return cy.findByTestId('mcp-deploy-listener-helper-text');
+  findListenerHelpButton(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findModal()
+      .findByTestId('mcp-deploy-listener-group')
+      .findByRole('button', { name: 'More info' });
+  }
+
+  findHelpPopover(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.findAllByRole('dialog').filter('.pf-v6-c-popover');
   }
 
   selectListener(name: string): void {
@@ -270,9 +322,8 @@ class McpDeployModal {
   /** The MCP gateway field is only shown for images that require a gateway. */
   shouldNotHaveGatewayField(): void {
     this.findModal().findByText('MCP gateway').should('not.exist');
-    this.findGatewayReadonlyInput().should('not.exist');
     this.findGatewaySelect().should('not.exist');
-    this.findGatewayUnavailableInput().should('not.exist');
+    this.findGatewayUnavailableSelect().should('not.exist');
   }
 }
 

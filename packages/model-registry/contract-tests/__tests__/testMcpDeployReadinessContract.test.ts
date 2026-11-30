@@ -43,10 +43,7 @@ describe('MCP Deploy Readiness BFF Contract', () => {
             gateway: {
               name: 'mcp-gateway',
               namespace: 'gateway-system',
-              listeners: [
-                { name: 'mcp', hostname: 'mcp.example.com' },
-                { name: 'mcps', hostname: '*.mcp.example.com' },
-              ],
+              listeners: [{ name: 'mcps', hostname: '*.mcp.example.com' }],
             },
           },
         ],

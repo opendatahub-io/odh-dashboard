@@ -4,7 +4,9 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import type { McpServer } from '~/app/mcpServerCatalogTypes';
+import type { MCPServerCR } from '~/odh/types/mcpDeploymentTypes';
 import McpServerDeployAction from '~/odh/components/McpServerDeployAction';
+import McpDeployModal from '~/odh/components/McpDeployModal';
 import useMcpServerDeployAvailable from '~/odh/hooks/useMcpServerDeployAvailable';
 import useMcpServerConverter from '~/odh/hooks/useMcpServerConverter';
 
@@ -20,11 +22,12 @@ jest.mock('~/odh/hooks/useMcpServerConverter', () => ({
 
 jest.mock('~/odh/components/McpDeployModal', () => ({
   __esModule: true,
-  default: () => <div data-testid="mcp-deploy-modal-stub" />,
+  default: jest.fn(() => <div data-testid="mcp-deploy-modal-stub" />),
 }));
 
 const mockUseMcpServerDeployAvailable = jest.mocked(useMcpServerDeployAvailable);
 const mockUseMcpServerConverter = jest.mocked(useMcpServerConverter);
+const mockMcpDeployModal = jest.mocked(McpDeployModal);
 
 const server = {
   id: '4',
@@ -69,6 +72,33 @@ describe('McpServerDeployAction', () => {
     expect(getButton()).not.toHaveAttribute('aria-disabled', 'true');
     await userEvent.click(getButton());
     expect(screen.getByTestId('mcp-deploy-modal-stub')).toBeInTheDocument();
+  });
+
+  it('should pass the catalog prerequisites and version to the deploy modal', async () => {
+    const prerequisites = {
+      serviceAccount: { required: true, suggestedName: 'mcp-viewer' },
+    };
+    mockUseMcpServerConverter.mockReturnValue([
+      {
+        apiVersion: 'mcp.x-k8s.io/v1beta1',
+        kind: 'MCPServer',
+        metadata: { name: 'openshift-mcp-server' },
+        spec: {
+          source: { type: 'ContainerImage', containerImage: { ref: 'quay.io/mcp/openshift:1.0' } },
+          config: { port: 8080 },
+        },
+      } as unknown as MCPServerCR,
+      true,
+      undefined,
+    ]);
+    renderAction({ ...server, version: '0.4.0', runtimeMetadata: { prerequisites } });
+
+    await userEvent.click(getButton());
+    const props = mockMcpDeployModal.mock.calls[mockMcpDeployModal.mock.calls.length - 1][0];
+    expect(props.data).toEqual(
+      expect.objectContaining({ image: 'quay.io/mcp/openshift:1.0', catalogVersion: '0.4.0' }),
+    );
+    expect(props.prerequisites).toBe(prerequisites);
   });
 
   it('should block Deploy with a tooltip when MCP Lifecycle is not available', async () => {

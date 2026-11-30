@@ -66,7 +66,7 @@ export const getGatewayFieldState = (
   if (!readiness.gatewayRequired) {
     return McpGatewayFieldState.NOT_REQUIRED;
   }
-  const gateways = readiness.gateways ?? [];
+  const gateways = getUsableGateways(readiness);
   if (!readiness.deployable || gateways.length === 0) {
     return McpGatewayFieldState.UNAVAILABLE;
   }
@@ -76,14 +76,15 @@ export const getGatewayFieldState = (
 export const isWildcardListener = (listener: McpGatewayListener): boolean =>
   listener.hostname.startsWith('*.');
 
-/**
- * Listeners a server's route can use. Wildcard listeners give each server its own hostname;
- * a direct listener carries only one server, so it is offered only when there is no wildcard.
- */
-export const getSelectableListeners = (gateway: McpAvailableGateway): McpGatewayListener[] => {
-  const wildcard = gateway.gateway.listeners.filter(isWildcardListener);
-  return wildcard.length > 0 ? wildcard : gateway.gateway.listeners;
-};
+/** Listeners a server's route can use: only wildcard ones give each server its own hostname. */
+export const getSelectableListeners = (gateway: McpAvailableGateway): McpGatewayListener[] =>
+  gateway.gateway.listeners.filter(isWildcardListener);
+
+/** Gateways with a listener a server can use. The BFF already leaves out the others. */
+export const getUsableGateways = (
+  readiness: McpServerDeployReadiness | null | undefined,
+): McpAvailableGateway[] =>
+  (readiness?.gateways ?? []).filter((gateway) => getSelectableListeners(gateway).length > 0);
 
 /** The listener to use without asking, when there is only one to choose from. */
 export const getDefaultListener = (
@@ -139,10 +140,6 @@ export const toGatewayRef = (
 export const getGatewayKey = (gateway: McpAvailableGateway): string =>
   `${gateway.namespace}/${gateway.name}`;
 
-/** The Gateway's own name; the extension that registers servers with it is not shown. */
-export const getGatewayDisplayName = (gateway: McpAvailableGateway): string =>
-  `${gateway.gateway.name} (${gateway.gateway.namespace})`;
-
 /** Second line of a gateway option: its namespace, and its listener when there is only one. */
 export const getGatewayOptionDescription = (gateway: McpAvailableGateway): string => {
   const listeners = getSelectableListeners(gateway);
@@ -151,6 +148,3 @@ export const getGatewayOptionDescription = (gateway: McpAvailableGateway): strin
     ? `${namespace} · Listener: ${listeners[0].name} (${listeners[0].hostname})`
     : `${namespace} · ${listeners.length} listeners`;
 };
-
-export const getListenerOptionDescription = (listener: McpGatewayListener): string =>
-  isWildcardListener(listener) ? listener.hostname : `${listener.hostname} · one server only`;

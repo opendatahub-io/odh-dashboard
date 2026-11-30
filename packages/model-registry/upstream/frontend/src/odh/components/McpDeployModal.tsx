@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router';
 import {
   Alert,
   Bullseye,
+  Button,
   Content,
   Form,
   FormGroup,
@@ -30,19 +31,42 @@ import { createMcpDeployment, updateMcpDeployment } from '~/odh/api/mcpCatalogDe
 import { mcpDeploymentsUrl } from '~/app/routes/mcpCatalog/mcpCatalog';
 import { useUserInteraction } from '~/concepts/userInteraction';
 import { McpDeployment, McpDeployModalData } from '~/odh/types/mcpDeploymentTypes';
+import type { McpPrerequisites } from '~/app/mcpServerCatalogTypes';
 import useMcpImageDeployReadiness from '~/odh/hooks/useMcpImageDeployReadiness';
 import McpGatewayField from '~/odh/components/McpGatewayField';
+import McpDeployPrerequisites from '~/odh/components/McpDeployPrerequisites';
+import useMcpDeployPrerequisitesStatus from '~/odh/hooks/useMcpDeployPrerequisitesStatus';
+import McpDeployProgress from '~/odh/components/McpDeployProgress';
+import useMcpDeploymentProgress from '~/odh/hooks/useMcpDeploymentProgress';
+import {
+  getMcpDeploySteps,
+  isMcpDeploymentRunning,
+  McpDeployProgressPhase,
+} from '~/odh/utils/mcpDeployProgress';
 import {
   getGatewayFieldState,
+  getUsableGateways,
   McpGatewayFieldState,
   McpGatewaySelection,
   reconcileGatewaySelection,
   toGatewayRef,
 } from '~/odh/utils/mcpGatewaySelection';
 import {
+  getDefaultConfigMaps,
+  getPrerequisiteNames,
+  isOpenShiftMcpServerImage,
+} from '~/odh/utils/mcpDeployPrerequisites';
+import {
   GatewayStateViewedProperties,
   McpDeployTrackingEvent,
 } from '~/odh/tracking/mcpDeployTracking';
+
+const PROGRESS_TITLES: Record<McpDeployProgressPhase, string> = {
+  [McpDeployProgressPhase.CREATING]: 'Deploying MCP server',
+  [McpDeployProgressPhase.STARTING]: 'Deploying MCP server',
+  [McpDeployProgressPhase.COMPLETE]: 'Deployment complete',
+  [McpDeployProgressPhase.TIMED_OUT]: 'Deployment created',
+};
 
 const TRACKED_GATEWAY_STATES: ReadonlySet<McpGatewayFieldState> = new Set([
   McpGatewayFieldState.SINGLE,
@@ -55,6 +79,8 @@ type McpDeployModalProps = {
   isOpen?: boolean;
   onClose: (saved?: boolean) => void;
   data?: McpDeployModalData;
+  /** The catalog entry's prerequisites, listed above the fields when deploying the OpenShift MCP server. */
+  prerequisites?: McpPrerequisites;
   isLoading?: boolean;
   loadError?: Error;
   /**
@@ -68,6 +94,7 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
   isOpen = true,
   onClose,
   data,
+  prerequisites,
   isLoading,
   loadError,
   onDeployed,
@@ -133,6 +160,8 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
   const setReadinessImageDebounced = useDebounceCallback(setReadinessImage, 500);
   const [gatewaySelection, setGatewaySelection] = React.useState<McpGatewaySelection>();
   const [isSubmitting, setIsSubmitting] = React.useState(false);
+  const [isCreating, setIsCreating] = React.useState(false);
+  const [createdDeployment, setCreatedDeployment] = React.useState<McpDeployment>();
   const [submitError, setSubmitError] = React.useState<Error>();
   const abortControllerRef = React.useRef<AbortController>();
 
@@ -176,13 +205,26 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
       ? getGatewayFieldState(readiness, readinessLoaded, readinessError)
       : McpGatewayFieldState.LOADING;
   const effectiveGatewaySelection = React.useMemo(
-    () => reconcileGatewaySelection(gatewaySelection, readiness?.gateways ?? []),
-    [gatewaySelection, readiness?.gateways],
+    () => reconcileGatewaySelection(gatewaySelection, getUsableGateways(readiness)),
+    [gatewaySelection, readiness],
   );
   const gatewayRef =
     gatewayState === McpGatewayFieldState.SINGLE || gatewayState === McpGatewayFieldState.MULTIPLE
       ? toGatewayRef(effectiveGatewaySelection)
       : undefined;
+  const isOpenShiftMcpServer = isOpenShiftMcpServerImage(ociImageValue);
+  const prerequisiteNames = React.useMemo(
+    () => getPrerequisiteNames(prerequisites),
+    [prerequisites],
+  );
+  const prerequisitesStatus = useMcpDeployPrerequisitesStatus(
+    !isEdit && isOpenShiftMcpServer && selectedNamespace ? selectedNamespace : undefined,
+    prerequisiteNames,
+  );
+  const defaultConfigMaps = React.useMemo(
+    () => (isOpenShiftMcpServer ? getDefaultConfigMaps(prerequisites) : []),
+    [isOpenShiftMcpServer, prerequisites],
+  );
   const isGatewayBlocking =
     !isEdit &&
     (readinessImage !== ociImageValue ||
@@ -197,7 +239,7 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
 
   const { trackSimpleEvent } = useUserInteraction();
   const trackedGatewayStatesRef = React.useRef(new Set<string>());
-  const gatewayCount = readiness?.gateways?.length ?? 0;
+  const gatewayCount = getUsableGateways(readiness).length;
   const unavailableReason =
     gatewayState === McpGatewayFieldState.UNAVAILABLE ? readiness?.reason : undefined;
   React.useEffect(() => {
@@ -244,6 +286,7 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
         );
         onClose(true);
       } else {
+        setIsCreating(true);
         const created = await createMcpDeployment('', {
           ...queryParams,
           namespace: selectedNamespace,
@@ -256,6 +299,7 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
           image: ociImageValue,
           yaml: yamlContent,
           gatewayRef,
+          configMaps: defaultConfigMaps.length > 0 ? defaultConfigMaps : undefined,
         });
         // The CR is already created at this point. `onDeployed`'s contract requires
         // implementations to handle their own errors, but don't let a caller that breaks that
@@ -265,8 +309,7 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
         } catch {
           // Intentionally swallowed — see comment above.
         }
-        onClose(true);
-        navigate(mcpDeploymentsUrl(selectedNamespace));
+        setCreatedDeployment(created);
       }
     } catch (e) {
       setSubmitError(
@@ -274,6 +317,7 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
       );
     } finally {
       setIsSubmitting(false);
+      setIsCreating(false);
     }
   }, [
     ociImageValue,
@@ -282,13 +326,45 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
     displayNameValue,
     yamlContent,
     gatewayRef,
+    defaultConfigMaps,
     data,
     isEdit,
     queryParams,
     onClose,
     onDeployed,
-    navigate,
   ]);
+
+  // After the create, follow the server until it runs.
+  const progressHasGateway = createdDeployment ? !!createdDeployment.gateway : !!gatewayRef;
+  const {
+    deployment: progressDeployment,
+    details: progressDetails,
+    timedOut: progressTimedOut,
+  } = useMcpDeploymentProgress(createdDeployment, progressHasGateway);
+  const progressPhase = createdDeployment
+    ? isMcpDeploymentRunning(progressDeployment, progressHasGateway)
+      ? McpDeployProgressPhase.COMPLETE
+      : progressTimedOut
+        ? McpDeployProgressPhase.TIMED_OUT
+        : McpDeployProgressPhase.STARTING
+    : isCreating
+      ? McpDeployProgressPhase.CREATING
+      : undefined;
+  const progressSteps = React.useMemo(
+    () =>
+      getMcpDeploySteps({
+        deployment: progressDeployment,
+        hasGateway: progressHasGateway,
+        created: createdDeployment,
+        details: progressDetails,
+      }),
+    [progressDeployment, progressHasGateway, createdDeployment, progressDetails],
+  );
+
+  const handleViewDeployments = React.useCallback(() => {
+    onClose(true);
+    navigate(mcpDeploymentsUrl(selectedNamespace));
+  }, [onClose, navigate, selectedNamespace]);
 
   const hasValidName =
     !!displayNameValue &&
@@ -305,18 +381,33 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
     isGatewayBlocking ||
     isSubmitting;
 
-  const modalTitle = isEdit ? 'Edit MCP server deployment' : 'Deploy MCP server';
+  const modalTitle = progressPhase
+    ? PROGRESS_TITLES[progressPhase]
+    : isEdit
+      ? 'Edit MCP server deployment'
+      : 'Deploy MCP server';
 
   return (
     <Modal
       isOpen={isOpen}
       variant="medium"
-      onClose={() => onClose()}
+      onClose={() => onClose(!!createdDeployment || undefined)}
       data-testid="mcp-deploy-modal"
     >
       <ModalHeader title={modalTitle} data-testid="mcp-deploy-modal-title" />
       <ModalBody>
-        {isLoading ? (
+        {progressPhase ? (
+          <McpDeployProgress
+            phase={progressPhase}
+            steps={progressSteps}
+            description={
+              isRegistryPrefill
+                ? 'Your MCP server was deployed.'
+                : 'Your MCP server was deployed with the default catalog version.'
+            }
+            version={isRegistryPrefill ? data.registryVersion : data?.catalogVersion}
+          />
+        ) : isLoading ? (
           <Bullseye>
             <Spinner />
           </Bullseye>
@@ -331,6 +422,9 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
           </Alert>
         ) : (
           <Form>
+            {!isEdit && isOpenShiftMcpServer ? (
+              <McpDeployPrerequisites prerequisites={prerequisites} status={prerequisitesStatus} />
+            ) : null}
             <FormGroup
               label="Project"
               isRequired
@@ -419,15 +513,38 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
         )}
       </ModalBody>
       <ModalFooter>
-        <DashboardModalFooter
-          submitLabel={isEdit ? 'Save' : 'Deploy'}
-          onSubmit={handleDeploy}
-          onCancel={() => onClose()}
-          isSubmitDisabled={isDeployDisabled}
-          isSubmitLoading={isSubmitting}
-          error={submitError}
-          alertTitle="Deployment failed"
-        />
+        {progressPhase === McpDeployProgressPhase.CREATING ? (
+          <Button variant="primary" isDisabled data-testid="mcp-deploy-working-button">
+            Working...
+          </Button>
+        ) : progressPhase ? (
+          <>
+            <Button
+              variant="primary"
+              onClick={handleViewDeployments}
+              data-testid="mcp-deploy-view-deployments-button"
+            >
+              View deployments
+            </Button>
+            <Button
+              variant="link"
+              onClick={() => onClose(true)}
+              data-testid="mcp-deploy-close-button"
+            >
+              Close
+            </Button>
+          </>
+        ) : (
+          <DashboardModalFooter
+            submitLabel={isEdit ? 'Save' : 'Deploy'}
+            onSubmit={handleDeploy}
+            onCancel={() => onClose()}
+            isSubmitDisabled={isDeployDisabled}
+            isSubmitLoading={isSubmitting}
+            error={submitError}
+            alertTitle="Deployment failed"
+          />
+        )}
       </ModalFooter>
     </Modal>
   );

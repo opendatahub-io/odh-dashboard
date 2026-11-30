@@ -9,6 +9,7 @@ import {
   type McpDeployment,
   type McpServerDeployReadiness,
   McpDeployReadinessReason,
+  McpPrerequisiteState,
 } from '@odh-dashboard/model-registry/types/mcpDeploymentTypes';
 import { SecretModel } from '@odh-dashboard/k8s-core/api/models';
 import {
@@ -21,6 +22,8 @@ import { tabRoutePage } from '../../../pages/tabRoutePage';
 import { asProductAdminUser } from '../../../utils/mockUsers';
 import {
   mockRunningDeployment,
+  mockInitializingDeployment,
+  mockMcpDeploymentProgress,
   mockAllDeployments,
   mockDeploymentListResponse,
   mockMcpAvailableGateway,
@@ -28,6 +31,7 @@ import {
   mockMcpDeployReadiness,
   mockMcpGatewayListener,
   mockMcpServerCR,
+  mockMcpDeployPrerequisitesStatus,
 } from '../../../utils/mcpDeploymentUtils';
 import {
   ProjectModel,
@@ -39,6 +43,7 @@ import {
 const BFF_PREFIX = '/model-registry/api/v1';
 const MCP_DEPLOYMENTS_API = `${BFF_PREFIX}/mcp_deployments`;
 const MCP_DEPLOY_READINESS_API = `${BFF_PREFIX}/mcp_deploy_readiness`;
+const MCP_DEPLOY_PREREQUISITES_API = `${BFF_PREFIX}/mcp_deploy_prerequisites`;
 const MCP_DEPLOYMENTS_URL = '/ai-hub/mcp-servers/deployments';
 const MODEL_REGISTRY_API_VERSION = 'v1';
 
@@ -433,10 +438,14 @@ const initDeployIntercepts = ({
   mcpLifecycleManagementState = 'Managed',
   artifacts = [{ uri: TEST_SERVER_IMAGE }],
   readiness = mockMcpDeployReadiness(),
+  runtimeMetadata,
+  image = TEST_SERVER_IMAGE,
 }: {
   mcpLifecycleManagementState?: 'Managed' | 'Unmanaged' | 'Removed';
   artifacts?: { uri: string }[];
   readiness?: McpServerDeployReadiness;
+  runtimeMetadata?: Record<string, unknown>;
+  image?: string;
 } = {}) => {
   const defaultDscStatus = mockDscStatus({});
   initBaseIntercepts(
@@ -505,6 +514,7 @@ const initDeployIntercepts = ({
         artifacts,
         transports: ['http'],
         version: '1.0.0',
+        runtimeMetadata,
       },
     },
   });
@@ -536,7 +546,7 @@ const initDeployIntercepts = ({
     body: {
       data: mockMcpServerCR({
         spec: {
-          source: { type: 'containerImage', containerImage: { ref: TEST_SERVER_IMAGE } },
+          source: { type: 'containerImage', containerImage: { ref: image } },
           config: { port: 8080, path: '/sse' },
         },
       }),
@@ -642,6 +652,104 @@ describe('MCP Deploy from Catalog', () => {
       message: 'No MCP gateway is available on this cluster.',
     });
 
+    const openShiftPrerequisites = {
+      prerequisites: {
+        serviceAccount: {
+          required: true,
+          suggestedName: 'mcp-viewer',
+          hint: "Needs 'view' ClusterRole for read-only cluster access",
+        },
+        configMaps: [
+          {
+            name: 'openshift-mcp-server-config',
+            description: 'Optional configuration for MCP server settings',
+            keys: [
+              {
+                key: 'config.toml',
+                description: 'Server config',
+                defaultContent: 'port = "8080"\nread_only = true\n',
+                required: false,
+              },
+            ],
+          },
+        ],
+      },
+    };
+
+    it('should list the prerequisites above the fields for the OpenShift MCP server', () => {
+      initDeployIntercepts({
+        readiness: singleGatewayReadiness,
+        image: 'registry.redhat.io/openshift-mcp-tech-preview/openshift-mcp-server-rhel9:0.4',
+        runtimeMetadata: openShiftPrerequisites,
+      });
+
+      cy.visitWithLogin(`/ai-hub/mcp-servers/catalog/${TEST_SERVER_ID}`);
+      mcpServerDetailsPage.clickDeployButton();
+      cy.wait('@getConverter');
+      mcpDeployModal.shouldBeOpen();
+
+      mcpDeployModal.findPrerequisites().should('be.visible').and('contain.text', 'Prerequisite');
+      mcpDeployModal
+        .findPrerequisite('service-account')
+        .should('contain.text', 'Service account')
+        .and('contain.text', 'mcp-viewer')
+        .and('contain.text', 'Required');
+      mcpDeployModal
+        .findPrerequisite('configmap-openshift-mcp-server-config')
+        .should('contain.text', 'ConfigMap')
+        .and('contain.text', 'openshift-mcp-server-config')
+        .and('contain.text', 'Created if missing');
+      cy.testA11y();
+
+      cy.intercept('GET', `${MCP_DEPLOY_PREREQUISITES_API}*`, {
+        body: {
+          data: mockMcpDeployPrerequisitesStatus({
+            configMaps: [
+              { name: 'openshift-mcp-server-config', state: McpPrerequisiteState.FOUND },
+            ],
+          }),
+        },
+      }).as('getPrerequisitesStatus');
+      cy.intercept('POST', `${MCP_DEPLOYMENTS_API}*`, {
+        body: { data: mockRunningDeployment() },
+      }).as('createDeployment');
+      mcpDeployModal.findNameInput().type('OpenShift MCP');
+      mcpDeployModal.selectProject('Test Project');
+      cy.wait('@getDeployReadiness');
+      cy.wait('@getPrerequisitesStatus').then((interception) => {
+        expect(interception.request.query).to.deep.equal({
+          namespace: 'test-project',
+          serviceAccount: 'mcp-viewer',
+          configMap: 'openshift-mcp-server-config',
+        });
+      });
+      mcpDeployModal.findPrerequisiteState('service-account').should('have.text', 'Missing');
+      mcpDeployModal
+        .findPrerequisiteState('configmap-openshift-mcp-server-config')
+        .should('have.text', 'Found');
+      mcpDeployModal
+        .findPrerequisite('configmap-openshift-mcp-server-config')
+        .should('contain.text', 'The project already has it, so deploying uses it as is.');
+      cy.testA11y();
+      mcpDeployModal.findSubmitButton().click();
+      cy.wait('@createDeployment').then((interception) => {
+        expect(interception.request.body.data.configMaps).to.deep.equal([
+          {
+            name: 'openshift-mcp-server-config',
+            data: { 'config.toml': 'port = "8080"\nread_only = true\n' },
+          },
+        ]);
+      });
+    });
+
+    it('should not list prerequisites for other MCP servers', () => {
+      initDeployIntercepts({ runtimeMetadata: openShiftPrerequisites });
+
+      openDeployModal();
+      mcpDeployModal.findNameInput().should('be.visible');
+      mcpDeployModal.findPrerequisites().should('not.exist');
+    });
+
     it('should keep the page Deploy button enabled and check gateways for the selected project', () => {
       initDeployIntercepts({ readiness: noGatewayReadiness });
 
@@ -663,8 +771,9 @@ describe('MCP Deploy from Catalog', () => {
         .should('deep.include', { namespace: 'test-project', image: TEST_SERVER_IMAGE });
 
       mcpDeployModal
-        .findGatewayUnavailableInput()
-        .should('have.value', 'No MCP gateway available on this cluster');
+        .findGatewayUnavailableSelect()
+        .should('be.disabled')
+        .and('contain.text', 'No MCP gateway available on this cluster');
       mcpDeployModal
         .findGatewayHelperText()
         .should(
@@ -712,7 +821,10 @@ describe('MCP Deploy from Catalog', () => {
         mcpDeployModal.selectProject('Test Project');
 
         cy.wait('@getDeployReadinessBlocked');
-        mcpDeployModal.findGatewayUnavailableInput().should('have.value', value);
+        mcpDeployModal
+          .findGatewayUnavailableSelect()
+          .should('be.disabled')
+          .and('contain.text', value);
         mcpDeployModal.findGatewayHelperText().should('contain.text', helper);
         mcpDeployModal.findSubmitButton().should('be.disabled');
       });
@@ -729,10 +841,8 @@ describe('MCP Deploy from Catalog', () => {
       mcpDeployModal.selectProject('Test Project');
 
       cy.wait('@getDeployReadiness');
-      mcpDeployModal
-        .findGatewayReadonlyInput()
-        .should('have.value', 'mcp-gateway (gateway-system)');
-      mcpDeployModal.findListenerSelect().should('not.exist');
+      mcpDeployModal.findGatewaySelect().should('be.disabled').and('contain.text', 'mcp-gateway');
+      mcpDeployModal.findListenerSelect().should('be.disabled').and('contain.text', 'mcps');
       mcpDeployModal.findSubmitButton().should('not.be.disabled').click();
 
       cy.wait('@createDeployment').then((interception) => {
@@ -780,7 +890,10 @@ describe('MCP Deploy from Catalog', () => {
 
       cy.wait('@getDeployReadiness');
       mcpDeployModal.findGatewaySelect().should('contain.text', 'Select a gateway');
-      mcpDeployModal.findListenerSelect().should('not.exist');
+      mcpDeployModal
+        .findListenerSelect()
+        .should('be.disabled')
+        .and('contain.text', 'Select a gateway first');
       mcpDeployModal.findSubmitButton().should('be.disabled');
 
       // Options show the Gateway, not the extension; direct listeners are not counted when a
@@ -795,20 +908,22 @@ describe('MCP Deploy from Catalog', () => {
         .should('contain.text', 'team-gateway')
         .and('contain.text', 'Namespace: team-gateways · 2 listeners');
 
-      // One wildcard listener: it is used without asking.
+      // One wildcard listener: it is preselected.
       mcpDeployModal.findGatewayOption('mcp-gateway-extension').click();
-      mcpDeployModal.findListenerSelect().should('not.exist');
+      mcpDeployModal.findListenerSelect().should('be.disabled').and('contain.text', 'mcps');
       mcpDeployModal.findSubmitButton().should('not.be.disabled');
 
       // Two wildcard listeners: the user picks one.
       mcpDeployModal.selectGateway('team-gateway-extension');
       mcpDeployModal.findListenerSelect().should('contain.text', 'Select a listener');
+      mcpDeployModal.findListenerHelpButton().click();
       mcpDeployModal
-        .findListenerHelperText()
+        .findHelpPopover()
         .should(
           'contain.text',
           "The listener on this gateway that the MCP server's route attaches to.",
         );
+      mcpDeployModal.findListenerHelpButton().click();
       mcpDeployModal.findSubmitButton().should('be.disabled');
       mcpDeployModal.selectListener('team-b');
 
@@ -833,7 +948,7 @@ describe('MCP Deploy from Catalog', () => {
 
       // The first check, then the immediate re-check when polling switches on.
       cy.wait(['@getDeployReadiness', '@getDeployReadiness']);
-      mcpDeployModal.findGatewayUnavailableInput().should('be.visible');
+      mcpDeployModal.findGatewayUnavailableSelect().should('be.visible');
       mcpDeployModal.findSubmitButton().should('be.disabled');
 
       cy.intercept('GET', `${MCP_DEPLOY_READINESS_API}*`, {
@@ -843,9 +958,7 @@ describe('MCP Deploy from Catalog', () => {
       cy.tick(30000);
 
       cy.wait('@getDeployReadinessReady');
-      mcpDeployModal
-        .findGatewayReadonlyInput()
-        .should('have.value', 'mcp-gateway (gateway-system)');
+      mcpDeployModal.findGatewaySelect().should('be.disabled').and('contain.text', 'mcp-gateway');
       mcpDeployModal.findSubmitButton().should('not.be.disabled');
     });
 
@@ -966,6 +1079,76 @@ describe('MCP Deploy from Catalog', () => {
       expect(body).to.have.property('displayName', 'My Server');
       expect(body).to.not.have.property('gatewayRef');
     });
+  });
+
+  it('should follow the server until it runs, then open the deployments page', () => {
+    initDeployIntercepts();
+
+    const created = { name: 'my-server', namespace: 'test-project' };
+    cy.intercept('POST', `${MCP_DEPLOYMENTS_API}*`, {
+      delay: 1500,
+      body: { data: mockInitializingDeployment(created) },
+    }).as('createDeployment');
+    // Hold the first re-read back so the sub-steps from the pod's events can be seen.
+    cy.intercept('GET', `${MCP_DEPLOYMENTS_API}/my-server?*`, {
+      delay: 1500,
+      body: { data: mockRunningDeployment(created) },
+    }).as('getDeployment');
+    cy.intercept('GET', `${MCP_DEPLOYMENTS_API}/my-server/progress*`, {
+      body: { data: mockMcpDeploymentProgress() },
+    }).as('getProgress');
+
+    cy.visitWithLogin(`/ai-hub/mcp-servers/catalog/${TEST_SERVER_ID}`);
+    mcpServerDetailsPage.clickDeployButton();
+    cy.wait('@getConverter');
+    mcpDeployModal.shouldBeOpen();
+
+    mcpDeployModal.findNameInput().type('My Server');
+    mcpDeployModal.selectProject('Test Project');
+    cy.wait('@getDeployReadiness');
+    mcpDeployModal.findSubmitButton().click();
+
+    mcpDeployModal.findTitle().should('have.text', 'Deploying MCP server');
+    mcpDeployModal
+      .findProgressStep('create')
+      .should('contain.text', 'Create the MCP server')
+      .and('have.attr', 'data-status', 'inProgress');
+    mcpDeployModal.findProgressStep('ready').should('have.attr', 'data-status', 'pending');
+    mcpDeployModal.findWorkingButton().should('be.disabled');
+
+    // The deployment exists but the server is still starting: the user can already leave.
+    cy.wait('@createDeployment');
+    mcpDeployModal.findProgressStep('create').should('have.attr', 'data-status', 'done');
+    mcpDeployModal.findProgressStep('accepted').should('have.attr', 'data-status', 'done');
+    mcpDeployModal.findProgressStep('ready').should('have.attr', 'data-status', 'inProgress');
+    mcpDeployModal.findProgressSubStep('server').should('contain.text', 'MCP server: my-server');
+    mcpDeployModal
+      .findProgressSubStep('operator')
+      .should('contain.text', 'MCP lifecycle operator status: Accepted');
+    mcpDeployModal.findProgressNote().should('be.visible');
+    mcpDeployModal.findViewDeploymentsButton().should('be.visible');
+    cy.testA11y();
+
+    cy.wait('@getProgress').then((interception) => {
+      expect(interception.request.query).to.deep.equal({ namespace: 'test-project' });
+    });
+    cy.wait('@getDeployment').then((interception) => {
+      expect(interception.request.query).to.deep.equal({ namespace: 'test-project' });
+    });
+    mcpDeployModal.findTitle().should('have.text', 'Deployment complete');
+    mcpDeployModal.findProgressStep('ready').should('have.attr', 'data-status', 'done');
+    mcpDeployModal.findProgressSubStep('pod-assigned').should('have.attr', 'data-status', 'done');
+    mcpDeployModal.findProgressSubStep('handshake').should('have.attr', 'data-status', 'done');
+    mcpDeployModal
+      .findCompleteAlert()
+      .should('contain.text', 'MCP server is running')
+      .and('contain.text', 'Your MCP server was deployed with the default catalog version.');
+    mcpDeployModal.findCompleteVersion().should('contain.text', 'Version: 1.0.0');
+    cy.testA11y();
+
+    mcpDeployModal.findViewDeploymentsButton().click();
+    mcpDeployModal.shouldNotExist();
+    cy.location('pathname').should('eq', '/ai-hub/mcp-servers/deployments/test-project');
   });
 
   it('should auto-generate a valid K8s name for dash-only display name input', () => {

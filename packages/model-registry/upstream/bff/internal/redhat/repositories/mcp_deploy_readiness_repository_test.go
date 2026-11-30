@@ -70,6 +70,9 @@ func TestEvaluateMcpGatewayReadiness(t *testing.T) {
 		{name: "Ready but empty gateway list", obj: mcpLifecycleOperator("True", []interface{}{}), reason: models.McpDeployReadinessNoGatewayAvailable},
 		{name: "all gateways not ready", obj: mcpLifecycleOperator("True", []interface{}{discoveredGateway("a", false, "mcps"), discoveredGateway("b", false, "mcp")}), reason: models.McpDeployReadinessNoGatewayAvailable},
 		{name: "ready gateway without listeners", obj: mcpLifecycleOperator("True", []interface{}{discoveredGateway("a", true)}), reason: models.McpDeployReadinessNoGatewayAvailable},
+		{name: "ready gateway with only a direct listener", obj: mcpLifecycleOperator("True", []interface{}{
+			map[string]interface{}{"name": "a", "namespace": "a-ns", "ready": true, "gateway": map[string]interface{}{"name": "gw", "namespace": "gw-ns", "listeners": []interface{}{map[string]interface{}{"name": "mcp", "hostname": "mcp.example.com"}}}},
+		}), reason: models.McpDeployReadinessNoGatewayAvailable},
 		{name: "one usable gateway", obj: mcpLifecycleOperator("True", []interface{}{discoveredGateway("a", true, "mcps")}), deployable: true, wantGateways: []string{"a"}},
 		{name: "mixed list with one usable gateway", obj: mcpLifecycleOperator("True", []interface{}{discoveredGateway("a", false, "mcps"), discoveredGateway("b", true), discoveredGateway("c", true, "mcp-direct", "mcp-wild")}), deployable: true, wantGateways: []string{"c"}},
 		{name: "several usable gateways", obj: mcpLifecycleOperator("True", []interface{}{discoveredGateway("a", true, "mcps"), discoveredGateway("b", true, "mcp", "mcps")}), deployable: true, wantGateways: []string{"a", "b"}},
@@ -119,7 +122,7 @@ func nilIfEmpty(s []string) []string {
 }
 
 // The gateway list keeps the extension's own namespace apart from its Gateway's, and keeps
-// every listener the operator lists, direct or wildcard.
+// only wildcard listeners: the extension's direct listener can't take per-server routes.
 func TestEvaluateMcpGatewayReadinessGateways(t *testing.T) {
 	got, err := EvaluateMcpGatewayReadiness(NewMockMCPLifecycleOperator(), nil)
 	require.NoError(t, err)
@@ -130,7 +133,6 @@ func TestEvaluateMcpGatewayReadinessGateways(t *testing.T) {
 			Name:      "mcp-gateway",
 			Namespace: "gateway-system",
 			Listeners: []models.McpGatewayListener{
-				{Name: "mcp", Hostname: "mcp.example.com"},
 				{Name: "mcps", Hostname: "*.mcp.example.com"},
 			},
 		},

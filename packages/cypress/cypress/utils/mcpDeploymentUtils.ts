@@ -4,11 +4,14 @@ import {
   type McpDeploymentCondition,
   type McpGatewayListener,
   type McpServerDeployReadiness,
+  type McpDeployPrerequisitesStatus,
+  type McpDeploymentProgress,
   type MCPServerCR,
   McpConditionType,
   McpConditionStatus,
   McpAcceptedReason,
   McpReadyReason,
+  McpPrerequisiteState,
 } from '@odh-dashboard/model-registry/types/mcpDeploymentTypes';
 
 const acceptedValid = (): McpDeploymentCondition => ({
@@ -195,5 +198,27 @@ export const mockMcpDeployReadiness = (
 ): McpServerDeployReadiness => ({
   gatewayRequired: false,
   deployable: true,
+  ...overrides,
+});
+
+/** Which prerequisites a project has; defaults to none of the OpenShift MCP server's. */
+export const mockMcpDeployPrerequisitesStatus = (
+  overrides?: Partial<McpDeployPrerequisitesStatus>,
+): McpDeployPrerequisitesStatus => ({
+  serviceAccounts: [{ name: 'mcp-viewer', state: McpPrerequisiteState.MISSING }],
+  configMaps: [{ name: 'openshift-mcp-server-config', state: McpPrerequisiteState.MISSING }],
+  ...overrides,
+});
+
+/** Startup details of a deployment; defaults to a pod that is pulling its image. */
+export const mockMcpDeploymentProgress = (
+  overrides?: Partial<McpDeploymentProgress>,
+): McpDeploymentProgress => ({
+  eventsReadable: true,
+  events: [
+    { type: 'Normal', reason: 'SuccessfulCreate', kind: 'ReplicaSet', name: 'my-server-6f4c' },
+    { type: 'Normal', reason: 'Scheduled', kind: 'Pod', name: 'my-server-6f4c-lslnw' },
+    { type: 'Normal', reason: 'Pulling', kind: 'Pod', name: 'my-server-6f4c-lslnw' },
+  ],
   ...overrides,
 });

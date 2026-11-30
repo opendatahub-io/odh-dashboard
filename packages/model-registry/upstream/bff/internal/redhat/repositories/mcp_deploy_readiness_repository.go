@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -209,9 +210,10 @@ type availableMCPGateway struct {
 	Gateway   models.McpGatewayTarget `json:"gateway"`
 }
 
-// usableGateways returns the ready gateways that have at least one listener. Malformed
-// entries are skipped. The operator already lists only listeners a server can use, so
-// listeners are not filtered again here.
+// usableGateways returns the ready gateways with at least one wildcard listener, listing only
+// those listeners. A wildcard listener gives each server its own hostname; the operator also
+// lists the extension's own direct listener, which can't take per-server routes. Malformed
+// entries are skipped.
 func usableGateways(entries []interface{}) []models.McpAvailableGateway {
 	gateways := make([]models.McpAvailableGateway, 0, len(entries))
 	for _, entry := range entries {
@@ -225,7 +227,7 @@ func usableGateways(entries []interface{}) []models.McpAvailableGateway {
 		}
 		listeners := make([]models.McpGatewayListener, 0, len(g.Gateway.Listeners))
 		for _, l := range g.Gateway.Listeners {
-			if l.Name != "" {
+			if l.Name != "" && isWildcardHostname(l.Hostname) {
 				listeners = append(listeners, l)
 			}
 		}
@@ -236,6 +238,10 @@ func usableGateways(entries []interface{}) []models.McpAvailableGateway {
 		gateways = append(gateways, models.McpAvailableGateway{Name: g.Name, Namespace: g.Namespace, Gateway: g.Gateway})
 	}
 	return gateways
+}
+
+func isWildcardHostname(hostname string) bool {
+	return strings.HasPrefix(hostname, "*.")
 }
 
 func isConditionTrue(obj *unstructured.Unstructured, conditionType string) (bool, error) {
