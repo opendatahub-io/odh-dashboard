@@ -16,6 +16,7 @@ type QueueNameTextProps = {
 type QueueSubtitleTextProps = QueueNameTextProps & {
   color: string;
   textDecoration?: string;
+  tooltipTriggerRef?: React.RefObject<HTMLElement>;
 };
 
 const escapeRegExp = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -48,10 +49,12 @@ export const QueueSubtitleText: React.FC<QueueSubtitleTextProps> = ({
   queue,
   color,
   textDecoration = 'underline dashed',
+  tooltipTriggerRef,
 }) => (
   <TruncatedText
     maxLines={1}
     content={<QueueNameText text={text} queue={queue} />}
+    tooltipTriggerRef={tooltipTriggerRef}
     style={{
       color,
       textDecoration,

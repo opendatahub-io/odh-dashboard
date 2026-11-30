@@ -60,6 +60,7 @@ import {
 } from '@odh-dashboard/k8s-core/kueue/messageUtils';
 import {
   ModelStatusIcon,
+  getDeploymentStatusSubtitleBoldText,
   getDeploymentStatusSubtitleColor,
 } from '@odh-dashboard/model-serving/shared/components';
 import { ModelDeploymentState } from '@odh-dashboard/model-serving/shared';
@@ -126,12 +127,14 @@ const getMessageColor = (status: DeploymentConditionStatus | undefined): string 
   }
 };
 
+const CREATE_POD_CONDITION = 'CreatePod';
+
 const getConditionMessageColor = (
   condition: DeploymentCondition,
   deploymentStatus?: DeploymentStatus | null,
 ): string | undefined => {
   if (
-    condition.type === 'CreatePod' &&
+    condition.type === CREATE_POD_CONDITION &&
     deploymentStatus?.kueueStatus?.status &&
     KUEUE_STATUSES_OVERRIDE_MODEL_DEPLOYMENT.includes(deploymentStatus.kueueStatus.status)
   ) {
@@ -168,10 +171,10 @@ const ConditionDescription: React.FC<{
           component={ContentVariants.small}
           style={messageColor ? { color: messageColor } : undefined}
         >
-          {condition.message && condition.type === 'CreatePod' ? (
+          {condition.message && condition.type === CREATE_POD_CONDITION ? (
             <QueueNameText
               text={condition.message}
-              queue={deploymentStatus?.kueueStatus?.queueName}
+              queue={getDeploymentStatusSubtitleBoldText(deploymentStatus)}
             />
           ) : (
             condition.message
