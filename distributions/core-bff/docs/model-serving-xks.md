@@ -157,5 +157,3 @@ before the platform is resolved, but a confirmed xKS platform does not use it.
   names a service xKS does not have; on xKS the usual cause is a missing
   `rhaii-dashboard-gateway-reader` binding. The copy is UX-owned (RHOAIENG-96902), so changing it
   needs UX sign-off.
-- `distributions/core-bff/manifests/base` (the Tilt and CI bundle) does not ship the reader role. Its
-  callers are cluster admins in those environments, and RHAI-50761 replaces that bundle.
