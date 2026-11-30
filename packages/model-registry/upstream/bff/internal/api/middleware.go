@@ -128,8 +128,9 @@ func (app *App) AttachModelCatalogRESTClient(next func(http.ResponseWriter, *htt
 
 		// If we are in dev mode, we need to resolve the server address to the local host
 		// to allow the client to connect to the model registry via port forwarded from the cluster to the local machine.
-		// Federated mode keeps the in-cluster service address.
-		if app.config.DevMode && !app.config.DeploymentMode.IsFederatedMode() {
+		// This applies in federated mode too: the catalog address is the in-cluster service
+		// DNS name, which a locally running BFF cannot resolve (RHOAIENG-101859).
+		if app.config.DevMode {
 			modelCatalogBaseURL = app.repositories.ModelCatalog.ResolveServerAddress("localhost", int32(app.config.DevModeCatalogPort), modelCatalog.IsHTTPS, apiPath)
 		}
 
