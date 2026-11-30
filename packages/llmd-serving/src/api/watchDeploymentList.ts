@@ -25,6 +25,7 @@ type ListPage<T> = {
 const readEvents = async <T>(
   response: Response,
   onEvent: (event: WatchEvent<T>) => void,
+  publishBatch: () => void,
 ): Promise<void> => {
   if (!response.body) {
     throw new Error('Kubernetes returned an empty watch stream.');
@@ -34,7 +35,15 @@ const readEvents = async <T>(
   let pending = '';
   const emit = (line: string) => {
     if (line.trim()) {
+      // A corrupt event can carry a mutation. Reconnect from the last good version.
       onEvent(JSON.parse(line));
+    }
+  };
+  const emitBatch = (lines: string[]) => {
+    try {
+      lines.forEach(emit);
+    } finally {
+      publishBatch();
     }
   };
   try {
@@ -43,12 +52,12 @@ const readEvents = async <T>(
       // eslint-disable-next-line no-await-in-loop
       const { done, value } = await reader.read();
       if (done) {
-        emit(pending + decoder.decode());
+        emitBatch([pending + decoder.decode()]);
         return;
       }
       const lines = (pending + decoder.decode(value, { stream: true })).split('\n');
       pending = lines.pop() ?? '';
-      lines.forEach(emit);
+      emitBatch(lines);
     }
   } finally {
     await reader.cancel().catch(() => undefined);
@@ -145,25 +154,35 @@ export const watchDeploymentList = async <T extends K8sResourceCommon>(
         timeoutSeconds: String(watchTimeoutSeconds),
       });
       publish();
+      let changed = false;
       // eslint-disable-next-line no-await-in-loop
-      await readEvents<T>(response, ({ type, object }) => {
-        if (type === 'ERROR') {
-          throw isK8sStatus(object)
-            ? new K8sStatusError(object)
-            : new Error('Kubernetes returned an invalid watch error.');
-        }
-        const { name, resourceVersion: nextVersion } = object.metadata ?? {};
-        resourceVersion = nextVersion || resourceVersion;
-        if (name && (type === 'ADDED' || type === 'MODIFIED' || type === 'DELETED')) {
-          if (type === 'DELETED') {
-            byName.delete(name);
-          } else {
-            byName.set(name, object);
+      await readEvents<T>(
+        response,
+        ({ type, object }) => {
+          if (type === 'ERROR') {
+            throw isK8sStatus(object)
+              ? new K8sStatusError(object)
+              : new Error('Kubernetes returned an invalid watch error.');
           }
-          items = [...byName.values()];
-          publish();
-        }
-      });
+          const { name, resourceVersion: nextVersion } = object.metadata ?? {};
+          resourceVersion = nextVersion || resourceVersion;
+          if (name && (type === 'ADDED' || type === 'MODIFIED' || type === 'DELETED')) {
+            if (type === 'DELETED') {
+              byName.delete(name);
+            } else {
+              byName.set(name, object);
+            }
+            changed = true;
+          }
+        },
+        () => {
+          if (changed) {
+            changed = false;
+            items = [...byName.values()];
+            publish();
+          }
+        },
+      );
     } catch (cause) {
       // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- the signal can abort during an await
       if (signal.aborted) {

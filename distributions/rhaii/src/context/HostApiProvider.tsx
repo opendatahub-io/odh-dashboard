@@ -27,6 +27,7 @@ import {
 import { DashboardNamespaceContext } from './DashboardNamespaceContext';
 import { checkAccess } from './checkAccess';
 import { k8sFetch } from './k8sFetch';
+import type { LLMdDiscovery } from './useLLMdDiscovery';
 
 const ProjectDetailsContext = React.createContext(null);
 const MODEL_SERVING_CONTEXT_VALUE = {
@@ -110,7 +111,7 @@ const patchSecretWithProtocolAnnotation = (
 
 const createCoreApi = (
   dashboardNamespace: string,
-  servingResources?: Record<string, string[]>,
+  discovery?: LLMdDiscovery,
   discoveryAttempt?: number,
   retryDiscovery?: () => void,
 ): HostApiCoreServices => ({
@@ -119,7 +120,8 @@ const createCoreApi = (
   deploymentApi: {
     group: LLMInferenceServiceModel.apiGroup,
     resource: LLMInferenceServiceModel.plural,
-    resources: servingResources ?? {},
+    resources: discovery?.status === 'available' ? discovery.resources : {},
+    discovery: discovery?.status === 'available' ? undefined : discovery,
     watchFetch: k8sFetch,
     discoveryAttempt,
     retryDiscovery,
@@ -131,7 +133,7 @@ const createCoreApi = (
       userTrackingEnabled: false,
       pvcSize: 0,
       cullerTimeout: 0,
-      modelServingPlatformEnabled: { kServe: false, LLMd: !!servingResources },
+      modelServingPlatformEnabled: { kServe: false, LLMd: discovery?.status === 'available' },
     }),
   updateClusterSettings: () =>
     Promise.reject(new Error('Cluster settings are not configurable in the RHAII host.')),
@@ -172,7 +174,7 @@ const servingDataServices: ModelServingDataServices = { getGatewayOptions };
 
 type HostApiProviderProps = {
   children: React.ReactNode;
-  servingResources?: Record<string, string[]>;
+  discovery?: LLMdDiscovery;
   discoveryAttempt?: number;
   retryDiscovery?: () => void;
 };
@@ -182,14 +184,14 @@ type HostApiProviderProps = {
 // Consumers still need a mounted provider.
 const HostApiProvider: React.FC<HostApiProviderProps> = ({
   children,
-  servingResources,
+  discovery,
   discoveryAttempt,
   retryDiscovery,
 }) => {
   const dashboardNamespace = React.useContext(DashboardNamespaceContext);
   const coreApi = React.useMemo(
-    () => createCoreApi(dashboardNamespace, servingResources, discoveryAttempt, retryDiscovery),
-    [dashboardNamespace, servingResources, discoveryAttempt, retryDiscovery],
+    () => createCoreApi(dashboardNamespace, discovery, discoveryAttempt, retryDiscovery),
+    [dashboardNamespace, discovery, discoveryAttempt, retryDiscovery],
   );
 
   return (

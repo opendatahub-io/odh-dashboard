@@ -78,11 +78,9 @@ const RhaiiAppProvider: React.FC<RhaiiAppProviderProps> = ({ children }) => {
           <HardwareProfilesContextProvider>
             <ProjectsContextProvider>
               <HostApiProvider
+                discovery={discovery}
                 discoveryAttempt={attempt}
                 retryDiscovery={refresh}
-                servingResources={
-                  discovery.status === 'available' ? discovery.resources : undefined
-                }
               >
                 {discovery.status === 'pending' && (
                   <Alert isInline variant="info" title="Checking LLM deployment API availability" />

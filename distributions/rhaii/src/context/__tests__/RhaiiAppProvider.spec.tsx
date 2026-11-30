@@ -6,7 +6,7 @@ import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-li
 import { useK8sWatchResource } from '@openshift/dynamic-plugin-sdk-utils';
 import { type Extension, PluginStoreProvider } from '@openshift/dynamic-plugin-sdk';
 import { PluginStore } from '@odh-dashboard/plugin-core';
-import { useWatchConnectionTypes } from '@odh-dashboard/plugin-core/host-api';
+import { useHostApiCore, useWatchConnectionTypes } from '@odh-dashboard/plugin-core/host-api';
 import { useTrackEvent, useTrackPageEvent } from '@odh-dashboard/analytics/react';
 import { HardwareProfilesContext } from '@odh-dashboard/ui-core/context/HardwareProfilesContext';
 import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
@@ -148,6 +148,7 @@ describe('RHAII LLMD activation', () => {
       () => ({
         llmd: useIsAreaAvailable(SupportedArea.LLMD_SERVING).status,
         kserve: useIsAreaAvailable(SupportedArea.K_SERVE).status,
+        apiDiscovery: useHostApiCore().deploymentApi?.discovery,
       }),
       { wrapper: RhaiiAppProvider },
     );
@@ -183,13 +184,19 @@ describe('RHAII LLMD activation', () => {
         .mockResolvedValueOnce(response(200, { groupVersion, resources }));
       const { result, rerender } = setup(lookup);
       expect(result.current.llmd).toBe(false);
+      expect(result.current.apiDiscovery).toEqual({ status: 'pending' });
       expect(methods()).toHaveLength(0);
       expect(await screen.findByText(new RegExp(String(message)))).toBeVisible();
+      expect(result.current.apiDiscovery).toEqual(
+        expect.objectContaining({ message: expect.stringContaining(String(message)) }),
+      );
       rerender();
       expect(lookup).toHaveBeenCalledTimes(1);
       expect(methods()).toHaveLength(0);
       fireEvent.click(screen.getByRole('button', { name: 'Retry discovery' }));
-      await waitFor(() => expect(result.current).toEqual({ llmd: true, kserve: false }));
+      await waitFor(() =>
+        expect(result.current).toEqual({ llmd: true, kserve: false, apiDiscovery: undefined }),
+      );
       expect(methods().map((extension) => extension.properties.platform)).toEqual(['llmd-serving']);
       expect(
         pluginStore
