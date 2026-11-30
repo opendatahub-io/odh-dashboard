@@ -8,9 +8,10 @@ import {
   Spinner,
 } from '@patternfly/react-core';
 import { ExclamationCircleIcon } from '@patternfly/react-icons';
-import { fireFormTrackingEvent } from '@odh-dashboard/internal/concepts/analyticsTracking/segmentIOUtils';
+import { useTrackEvent } from '@odh-dashboard/analytics/react';
 import { TrackingOutcome } from '@odh-dashboard/analytics/types';
 import { useMaaSGovernanceContext } from '~/app/context/MaaSGovernanceContext';
+import { CallerOrganizationContext, groupLabel } from '~/app/shared/GroupName';
 import { MaaSSubscription } from '~/app/types/subscriptions';
 import { SubscriptionsTable } from '~/app/pages/subscriptions/allSubscriptions/SubscriptionsTable';
 import SubscriptionsToolbar from '~/app/pages/subscriptions/allSubscriptions/SubscriptionsToolbar';
@@ -52,12 +53,14 @@ const SubscriptionsTab: React.FC<SubscriptionsTabProps> = ({
   readOnly = false,
   getSubscriptionDetailUrl,
 }) => {
+  const trackEvent = useTrackEvent();
   const {
     subscriptions,
     subscriptionsLoaded: loaded,
     subscriptionsError: error,
     refresh,
   } = useMaaSGovernanceContext();
+  const organization = React.useContext(CallerOrganizationContext);
   const [filterData, setFilterData] = React.useState<SubscriptionsFilterDataType>(
     initialSubscriptionsFilterData,
   );
@@ -91,7 +94,11 @@ const SubscriptionsTab: React.FC<SubscriptionsTabProps> = ({
           subscription.name,
           subscription.displayName,
           subscription.description,
-          ...subscription.owner.groups.map((group) => group.name),
+          // The group's name, and on Model access also as it is shown: "<org-name>/<group>".
+          ...subscription.owner.groups.flatMap((group) => [
+            group.name,
+            groupLabel(group.name, organization),
+          ]),
           ...subscription.modelRefs.flatMap((ref) => [ref.name, ref.displayName]),
         ].some((text) => text?.toLowerCase().includes(subscriptionText))
       ) {
@@ -116,7 +123,7 @@ const SubscriptionsTab: React.FC<SubscriptionsTabProps> = ({
       }
       return true;
     });
-  }, [subscriptions, filterData]);
+  }, [subscriptions, filterData, organization]);
 
   const [deleteSubscription, setDeleteSubscription] = React.useState<MaaSSubscription | undefined>(
     undefined,
@@ -191,7 +198,7 @@ const SubscriptionsTab: React.FC<SubscriptionsTabProps> = ({
           onClose={(deleted?: boolean) => {
             setDeleteSubscription(undefined);
             if (deleted) {
-              fireFormTrackingEvent(MaaSEvents.MAAS_RESOURCE_DELETED, {
+              trackEvent(MaaSEvents.MAAS_RESOURCE_DELETED, {
                 resourceType: EventTrackingResourceType.SUBSCRIPTION,
                 source: EventTrackingSource.LIST_KEBAB,
                 resourceStatus: deleteSubscription.phase ?? '',
@@ -199,7 +206,7 @@ const SubscriptionsTab: React.FC<SubscriptionsTabProps> = ({
               } satisfies MaaSResourceDeletedProperties);
               refresh();
             } else {
-              fireFormTrackingEvent(MaaSEvents.MAAS_RESOURCE_DELETED, {
+              trackEvent(MaaSEvents.MAAS_RESOURCE_DELETED, {
                 resourceType: EventTrackingResourceType.SUBSCRIPTION,
                 source: EventTrackingSource.LIST_KEBAB,
                 resourceStatus: deleteSubscription.phase ?? '',

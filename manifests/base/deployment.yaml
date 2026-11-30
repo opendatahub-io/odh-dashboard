@@ -12,6 +12,10 @@ spec:
       labels:
         deployment: odh-dashboard
     spec:
+      securityContext:
+        runAsNonRoot: true
+        fsGroup: 1001
+        fsGroupChangePolicy: OnRootMismatch
       affinity:
         podAntiAffinity:
           preferredDuringSchedulingIgnoredDuringExecution:
@@ -47,6 +51,13 @@ spec:
               ephemeral-storage: 50Mi
             limits:
               memory: 1Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
           # The dashboard app binds to 127.0.0.1 (loopback) only and is reached
           # in-pod via the kube-rbac-proxy sidecar, so probes MUST use `exec: curl`
           # against loopback — a tcpSocket/httpGet probe on the pod IP is refused.
@@ -90,6 +101,10 @@ spec:
             successThreshold: 1
             failureThreshold: 3
           volumeMounts:
+            - mountPath: /usr/src/app/logs
+              name: dashboard-logs
+            - mountPath: /tmp
+              name: dashboard-tmp
             - mountPath: /etc/pki/tls/certs/odh-trusted-ca-bundle.crt
               name: odh-trusted-ca-cert
               subPath: odh-trusted-ca-bundle.crt
@@ -155,7 +170,16 @@ spec:
               ephemeral-storage: 10Mi
             limits:
               memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
           volumeMounts:
+            - mountPath: /tmp
+              name: dashboard-tmp
             - mountPath: /etc/tls/private
               name: proxy-tls
             - mountPath: /etc/kube-rbac-proxy
@@ -251,6 +275,12 @@ spec:
               drop:
                 - ALL
       volumes:
+        - name: dashboard-logs
+          emptyDir:
+            sizeLimit: 100Mi
+        - name: dashboard-tmp
+          emptyDir:
+            sizeLimit: 100Mi
         - name: core-bff-tmp
           emptyDir:
             sizeLimit: 100Mi

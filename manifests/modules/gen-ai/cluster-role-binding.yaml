@@ -2,6 +2,19 @@ kind: ClusterRoleBinding
 apiVersion: rbac.authorization.k8s.io/v1
 metadata:
   name: odh-dashboard-gen-ai
+  annotations:
+    # The module reads router-ca and provisions the deterministic pgvector
+    # credential Secret. get/update/delete are resourceNames-scoped; create
+    # cannot be name-scoped in Kubernetes RBAC (RHOAIENG-68914). Remove these
+    # exceptions when pgvector provisioning stops owning that Secret.
+    ignore-check.kube-linter.io/access-to-secrets: >-
+      Read-only router-ca access plus deterministic pgvector credential lifecycle;
+      get/update/delete are resource-name scoped (RHOAIENG-68914).
+    # pgvector auto-provisioning creates its Deployment; update/delete are
+    # restricted to genai-pgvector. Remove when provisioning moves elsewhere.
+    ignore-check.kube-linter.io/access-to-create-pods: >-
+      Creates the genai-pgvector Deployment for module provisioning
+      (RHOAIENG-68914).
 subjects:
   - kind: ServiceAccount
     name: odh-dashboard-gen-ai

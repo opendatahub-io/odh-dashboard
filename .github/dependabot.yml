@@ -110,6 +110,7 @@ updates:
       - /packages/ai-safety/bff
       - /packages/automl/bff
       - /packages/autorag/bff
+      - /packages/data-registry/bff
       - /packages/eval-hub/bff
       - /packages/gen-ai/bff
       - /packages/maas/bff

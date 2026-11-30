@@ -708,6 +708,16 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
   name: {{ include "dashboard.clusterRoleBindingName" . }}
+  annotations:
+    # Keep aligned with config/rbac/role_binding.yaml. The operator deploys and
+    # reconciles operand Secrets and Deployments; remove these exceptions if
+    # operand ownership moves to a narrower, namespace-scoped controller.
+    ignore-check.kube-linter.io/access-to-secrets: >-
+      Operator-owned operand Secret lifecycle across Dashboard application
+      namespaces (RHAI-60105).
+    ignore-check.kube-linter.io/access-to-create-pods: >-
+      Operator deploys Dashboard core and module Deployments/ReplicaSets
+      (RHAI-60105).
   labels:
     {{- include "dashboard.labels" . | nindent 4 }}
 roleRef:

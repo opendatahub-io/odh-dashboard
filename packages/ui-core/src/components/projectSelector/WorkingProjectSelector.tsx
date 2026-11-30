@@ -1,6 +1,8 @@
 import * as React from 'react';
 import {
   Alert,
+  AlertActionCloseButton,
+  AlertGroup,
   Badge,
   Button,
   Bullseye,
@@ -14,15 +16,18 @@ import {
   EmptyStateBody,
   Flex,
   FlexItem,
+  FormGroup,
+  TextInput,
   // ContentModal does not support the split create/select footer required here.
   // eslint-disable-next-line @odh-dashboard/no-restricted-imports
   Modal,
   // eslint-disable-next-line @odh-dashboard/no-restricted-imports
   ModalBody,
   // eslint-disable-next-line @odh-dashboard/no-restricted-imports
-  ModalFooter,
-  // eslint-disable-next-line @odh-dashboard/no-restricted-imports
   ModalHeader,
+  // eslint-disable-next-line @odh-dashboard/no-restricted-imports
+  ModalFooter,
+  Popover,
   SearchInput,
   Stack,
   StackItem,
@@ -31,68 +36,321 @@ import {
 } from '@patternfly/react-core';
 import {
   CheckIcon,
-  ExclamationCircleIcon,
   OutlinedFolderIcon,
   SearchIcon,
+  OutlinedQuestionCircleIcon,
 } from '@patternfly/react-icons';
 import { Link } from 'react-router-dom';
+import { isValidK8sName } from '@odh-dashboard/k8s-core';
+import ProjectSelectorEmptyState from './ProjectSelectorEmptyState';
+import WorkingProjectSelectorFooter from './WorkingProjectSelectorFooter';
 import {
   type ProjectIdentity,
   type WorkingProjectStatus,
   useWorkingProject,
-  WorkingProjectSelectorLabelValue,
   WorkingProjectStatusLabelValue,
   WorkingProjectStatusValue,
 } from '../../context/WorkingProjectContext';
-import DashboardModalFooter from '../DashboardModalFooter';
 import SimpleSelect from '../SimpleSelect';
+import FieldGroupHelpLabelIcon from '../FieldGroupHelpLabelIcon';
+import DashboardModalFooter from '../DashboardModalFooter';
 import './WorkingProjectSelector.scss';
 
 type Props = {
+  /** Opt into the xKS manual namespace UX when project listing is unavailable. */
+  manualProjectMode?: boolean;
   getProjectDescription?: (name: string) => string;
   isAiProject?: (name: string) => boolean;
   aiLabel?: React.ReactNode;
   getProjectHref?: (name: string) => string;
-  onCreateProject?: (isEmpty: boolean) => void;
+  onCreateProject?: () => void;
   onProjectSelected?: (project: ProjectIdentity) => void;
-  emptyListContent: React.ReactNode;
+  onProjectReviewClosed?: () => void;
+  projectToReview?: string;
+  emptyListContent: React.ReactNode | ((onClose: () => void) => React.ReactNode);
 };
+
+const selectorHelp = {
+  working:
+    'The project you are currently working in. Actions such as deployments and configurations will apply to this project.',
+  available:
+    'Projects you have access to in this cluster. Use the filter to narrow the list or add an existing project.',
+} as const;
+
+const SelectorHelp: React.FC<{ title: string; content: string; testId: string }> = ({
+  title,
+  content,
+  testId,
+}) => (
+  <Popover showClose headerContent={title} bodyContent={content}>
+    <Button
+      variant="plain"
+      className="odh-working-project-selector__help pf-v6-u-p-0"
+      data-testid={testId}
+      aria-label={`${title} information`}
+    >
+      <OutlinedQuestionCircleIcon />
+    </Button>
+  </Popover>
+);
 
 const getWorkingProjectLabel = (status: WorkingProjectStatus): string =>
   WorkingProjectStatusLabelValue[status];
 
+const AddProjectModal: React.FC<{
+  manualProjectMode?: boolean;
+  onClose: () => void;
+  onAdded: (project: ProjectIdentity, isFirstProject: boolean) => void;
+}> = ({ manualProjectMode = false, onClose, onAdded }) => {
+  const headingId = React.useId();
+  const errorId = React.useId();
+  const [name, setName] = React.useState('');
+  const [result, setResult] = React.useState<ProjectIdentity | null>(null);
+  const [error, setError] = React.useState('');
+  const [searching, setSearching] = React.useState(false);
+  const request = React.useRef<AbortController | null>(null);
+  const { projects, discoverProject, rememberProject } = useWorkingProject();
+  const [isAddingProject, setIsAddingProject] = React.useState(false);
+  const valid = name.length <= 63 && isValidK8sName(name);
+  const cancel = () => {
+    request.current?.abort();
+    onClose();
+  };
+  React.useEffect(() => () => request.current?.abort(), []);
+
+  const search = () => {
+    if (!valid || searching || isAddingProject || !discoverProject) {
+      return;
+    }
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    setSearching(true);
+    setError('');
+    setResult(null);
+    void discoverProject(name, controller.signal)
+      .then((project) => {
+        if (!controller.signal.aborted && project.name === name) {
+          setResult(project);
+        } else if (!controller.signal.aborted) {
+          setError('No access to that project, or it does not exist.');
+        }
+      })
+      .catch((reason: unknown) => {
+        if (!controller.signal.aborted) {
+          setError(reason instanceof Error ? reason.message : 'Unable to search for projects.');
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setSearching(false);
+        }
+      });
+  };
+
+  return (
+    <Modal variant="medium" isOpen onClose={cancel} aria-labelledby={headingId}>
+      <ModalHeader title="Add project" labelId={headingId} />
+      <ModalBody>
+        <Stack hasGutter>
+          <Content component={manualProjectMode ? 'small' : undefined}>
+            {manualProjectMode
+              ? 'Search for an existing project by its resource name to add it to the project selector. Added projects remain visible in this browser until its data is cleared. This does not create a project or grant access.'
+              : 'Find an existing project by its resource name and add it to your available projects. This does not create a project.'}
+          </Content>
+          <FormGroup
+            label="Resource name"
+            fieldId="manual-project-name"
+            labelHelp={
+              manualProjectMode ? (
+                <FieldGroupHelpLabelIcon
+                  title="Resource name"
+                  content="Enter the exact Kubernetes namespace resource name, not its display name. You must have access to the project to add it."
+                  buttonTestId="manual-project-name-help"
+                  popoverBodyTestId="manual-project-name-help-content"
+                />
+              ) : undefined
+            }
+          >
+            <Flex spaceItems={manualProjectMode ? { default: 'spaceItemsXs' } : undefined}>
+              <FlexItem flex={{ default: 'flex_1' }}>
+                <TextInput
+                  id="manual-project-name"
+                  data-testid="manual-project-name"
+                  value={name}
+                  isDisabled={isAddingProject}
+                  placeholder="Enter resource name"
+                  validated={manualProjectMode && error ? 'error' : undefined}
+                  aria-invalid={manualProjectMode && error ? true : undefined}
+                  aria-describedby={manualProjectMode && error ? errorId : undefined}
+                  onChange={(_event, value) => {
+                    if (isAddingProject) {
+                      return;
+                    }
+                    request.current?.abort();
+                    setName(value);
+                    setResult(null);
+                    setError('');
+                    setSearching(false);
+                  }}
+                />
+              </FlexItem>
+              <FlexItem>
+                <Button
+                  className={manualProjectMode ? 'pf-v6-u-px-lg' : undefined}
+                  variant="secondary"
+                  isDisabled={!valid || searching || isAddingProject}
+                  isLoading={searching}
+                  onClick={search}
+                >
+                  Search
+                </Button>
+              </FlexItem>
+            </Flex>
+            {manualProjectMode && result && (
+              <Alert
+                data-testid="manual-project-lookup-success"
+                className="pf-v6-u-mt-sm"
+                isInline
+                isPlain
+                isLiveRegion
+                variant="success"
+                title={`Found project "${name}". Select Add project to make it available.`}
+              />
+            )}
+            {manualProjectMode && error && (
+              <Alert
+                id={errorId}
+                data-testid="manual-project-lookup-error"
+                className="pf-v6-u-mt-sm"
+                isInline
+                isPlain
+                isLiveRegion
+                variant="danger"
+                title={error}
+              />
+            )}
+          </FormGroup>
+          {name && !valid && (
+            <Alert
+              isInline
+              variant="danger"
+              title="Enter a valid resource name (lowercase letters, numbers, and hyphens; maximum 63 characters)."
+            />
+          )}
+          {!manualProjectMode && result && (
+            <Alert
+              isInline
+              variant="success"
+              title={`Found project "${name}". Select Add project to make it available.`}
+            />
+          )}
+          {!manualProjectMode && error && <Alert isInline variant="danger" title={error} />}
+        </Stack>
+      </ModalBody>
+      <ModalFooter>
+        <DashboardModalFooter
+          submitLabel="Add project"
+          onSubmit={() => {
+            if (!result || result.name !== name || isAddingProject || !rememberProject) {
+              return;
+            }
+            if (projects.some((project) => project.name === name)) {
+              cancel();
+              return;
+            }
+            const controller = new AbortController();
+            request.current = controller;
+            setIsAddingProject(true);
+            void rememberProject(name, controller.signal)
+              .then(() => {
+                if (!controller.signal.aborted) {
+                  onAdded(result, projects.length === 0);
+                }
+              })
+              .catch((reason: unknown) => {
+                if (!controller.signal.aborted) {
+                  setResult(null);
+                  setError(reason instanceof Error ? reason.message : 'Unable to add project.');
+                }
+              })
+              .finally(() => {
+                if (!controller.signal.aborted) {
+                  setIsAddingProject(false);
+                }
+              });
+          }}
+          isSubmitDisabled={!result || searching || isAddingProject}
+          isSubmitLoading={isAddingProject}
+          onCancel={cancel}
+        />
+      </ModalFooter>
+    </Modal>
+  );
+};
+
 const WorkingProjectSelector: React.FC<Props> = (props) => {
-  const { status, activeProject } = useWorkingProject();
+  const { status, projects, activeProject, discoverProject, rememberProject } = useWorkingProject();
+  const isEmptyProjectList = status === WorkingProjectStatusValue.EmptyList;
+  const isListingUnavailable = status === WorkingProjectStatusValue.ListingUnavailable;
+  const manualFallback = props.manualProjectMode && isListingUnavailable;
+  const notificationSequence = React.useRef(0);
+  const [addedProject, setAddedProject] = React.useState<
+    (ProjectIdentity & { notificationId: number }) | null
+  >(null);
+  const [updatedProject, setUpdatedProject] = React.useState<
+    (ProjectIdentity & { notificationId: number }) | null
+  >(null);
   const [open, setOpen] = React.useState(false);
+  React.useEffect(() => {
+    if (props.projectToReview) {
+      setOpen(true);
+    }
+  }, [props.projectToReview]);
+  const [adding, setAdding] = React.useState(false);
+  const [addedProjectToReview, setAddedProjectToReview] = React.useState<string>();
+  const triggerRef = React.useRef<HTMLButtonElement>(null);
+  const close = () => {
+    setOpen(false);
+    setAdding(false);
+    setAddedProjectToReview(undefined);
+    if (props.projectToReview) {
+      props.onProjectReviewClosed?.();
+    }
+    triggerRef.current?.focus();
+  };
   const label = activeProject
     ? `Project: ${activeProject.displayName || activeProject.name}`
+    : status === 'loading'
+    ? 'Loading projects'
+    : status === 'empty-list'
+    ? 'No projects'
+    : status === 'listing-unavailable'
+    ? manualFallback && projects.length === 0
+      ? 'No projects'
+      : 'No project selected'
     : getWorkingProjectLabel(status);
 
   return (
     <>
       <Button
-        variant="tertiary"
+        ref={triggerRef}
+        variant="control"
         className="odh-working-project-selector"
         data-testid="working-project-selector"
         aria-haspopup="dialog"
         isDisabled={status === WorkingProjectStatusValue.Loading}
         isLoading={status === WorkingProjectStatusValue.Loading}
-        icon={
-          status === WorkingProjectStatusValue.EmptyList ? (
-            <ExclamationCircleIcon color="var(--pf-t--global--icon--color--status--danger--default)" />
-          ) : (
-            <OutlinedFolderIcon />
-          )
-        }
+        icon={isEmptyProjectList ? undefined : <OutlinedFolderIcon />}
         onClick={() => {
-          if (status === WorkingProjectStatusValue.EmptyList && props.onCreateProject) {
-            props.onCreateProject(true);
-          } else {
-            setOpen(true);
-          }
+          setOpen(true);
         }}
       >
-        <Flex alignItems={{ default: 'alignItemsCenter' }} spaceItems={{ default: 'spaceItemsSm' }}>
+        <Flex
+          alignItems={{ default: 'alignItemsCenter' }}
+          flexWrap={{ default: 'nowrap' }}
+          spaceItems={{ default: 'spaceItemsSm' }}
+        >
           <FlexItem className="odh-working-project-selector__name">
             <Truncate content={label} tooltipPosition="bottom" />
           </FlexItem>
@@ -101,41 +359,168 @@ const WorkingProjectSelector: React.FC<Props> = (props) => {
           )}
         </Flex>
       </Button>
-      {open && <WorkingProjectModal {...props} onClose={() => setOpen(false)} />}
+      {open &&
+        (adding && discoverProject && rememberProject ? (
+          <AddProjectModal
+            manualProjectMode={manualFallback}
+            onClose={manualFallback ? close : () => setAdding(false)}
+            onAdded={(project, isFirstProject) => {
+              if (manualFallback) {
+                setAddedProject({ ...project, notificationId: ++notificationSequence.current });
+              }
+              if (manualFallback && isFirstProject) {
+                setUpdatedProject({ ...project, notificationId: ++notificationSequence.current });
+                props.onProjectSelected?.(project);
+                close();
+              } else {
+                if (manualFallback) {
+                  setAddedProjectToReview(project.name);
+                }
+                setAdding(false);
+              }
+            }}
+          />
+        ) : (
+          <WorkingProjectModal
+            {...props}
+            projectToReview={addedProjectToReview ?? props.projectToReview}
+            onProjectSelected={(project) => {
+              if (manualFallback && project.name !== activeProject?.name) {
+                setUpdatedProject({ ...project, notificationId: ++notificationSequence.current });
+              }
+              props.onProjectSelected?.(project);
+            }}
+            onClose={close}
+            onAddProject={discoverProject && rememberProject ? () => setAdding(true) : undefined}
+          />
+        ))}
+      {(addedProject || updatedProject) && (
+        <AlertGroup isToast aria-live="polite">
+          {updatedProject && (
+            <Alert
+              key={`updated-${updatedProject.notificationId}`}
+              data-testid="working-project-updated-notification"
+              variant="info"
+              title="Working project updated"
+              timeout={8000}
+              onTimeout={() => setUpdatedProject(null)}
+              actionClose={<AlertActionCloseButton onClose={() => setUpdatedProject(null)} />}
+            >
+              You&apos;re now working in{' '}
+              <strong>{updatedProject.displayName || updatedProject.name}</strong>.
+            </Alert>
+          )}
+          {addedProject && (
+            <Alert
+              key={`added-${addedProject.notificationId}`}
+              data-testid="project-added-notification"
+              variant="success"
+              title="Project added"
+              timeout={8000}
+              onTimeout={() => setAddedProject(null)}
+              actionClose={<AlertActionCloseButton onClose={() => setAddedProject(null)} />}
+            >
+              “{addedProject.displayName || addedProject.name}” is now available in the project
+              selector.
+            </Alert>
+          )}
+        </AlertGroup>
+      )}
     </>
   );
 };
 
-const WorkingProjectModal: React.FC<Props & { onClose: () => void }> = ({
+const WorkingProjectModal: React.FC<
+  Omit<Props, 'onProjectReviewClosed'> & { onClose: () => void; onAddProject?: () => void }
+> = ({
+  manualProjectMode = false,
   getProjectDescription,
   isAiProject,
   aiLabel,
   getProjectHref,
   onCreateProject,
   onProjectSelected,
+  projectToReview,
   emptyListContent,
   onClose,
+  onAddProject,
 }) => {
   const headingId = React.useId();
-  const descriptionId = React.useId();
   const { status, projects, activeProject, selectProject } = useWorkingProject();
-  const [selectedName, setSelectedName] = React.useState(activeProject?.name ?? '');
+  const isEmptyProjectList = status === WorkingProjectStatusValue.EmptyList;
+  const isListingUnavailable = status === WorkingProjectStatusValue.ListingUnavailable;
+  const manualFallback = manualProjectMode && isListingUnavailable;
+  const showManualEmptyContent = isListingUnavailable && projects.length === 0;
+  const [selecting, setSelecting] = React.useState(false);
+  const [hasUserSelectedProject, setHasUserSelectedProject] = React.useState(false);
+  const [selectionError, setSelectionError] = React.useState<Error>();
+  const close = () => {
+    if (!selecting) {
+      onClose();
+    }
+  };
+  const [selectedName, setSelectedName] = React.useState(
+    projectToReview ?? activeProject?.name ?? '',
+  );
+  React.useEffect(() => {
+    if (projectToReview) {
+      setSelectedName(projectToReview);
+      setHasUserSelectedProject(true);
+    }
+  }, [projectToReview]);
   const [search, setSearch] = React.useState('');
-  const [filter, setFilter] = React.useState(isAiProject ? 'ai' : 'all');
+  const [selectedFilter, setFilter] = React.useState<string>();
+  const scrolledRowRef = React.useRef<HTMLElement | null>(null);
+  const scrollFrameRef = React.useRef<number>();
+  const reviewProjectMatchesAiFilter = !projectToReview || Boolean(isAiProject?.(projectToReview));
+  const activeProjectMatchesAiFilter = !activeProject || Boolean(isAiProject?.(activeProject.name));
+  const filter =
+    selectedFilter ??
+    (isAiProject && reviewProjectMatchesAiFilter && activeProjectMatchesAiFilter ? 'ai' : 'all');
+  const changeSelectedProject = (_event: React.SyntheticEvent, name: string) => {
+    if (selecting) {
+      return;
+    }
+    setSelectedName(name);
+    setHasUserSelectedProject(true);
+    setSelectionError(undefined);
+  };
   const aiProjectCount = isAiProject ? projects.filter(({ name }) => isAiProject(name)).length : 0;
+  const projectCount = filter === 'ai' ? aiProjectCount : projects.length;
+  const filterLabel = filter === 'ai' ? 'AI projects only' : 'All projects';
   const filterToggleLabel = (
     <Flex alignItems={{ default: 'alignItemsCenter' }} spaceItems={{ default: 'spaceItemsSm' }}>
-      <FlexItem>AI projects only</FlexItem>
+      <FlexItem>{filterLabel}</FlexItem>
       <FlexItem>
         <Badge
           isRead
           className="odh-working-project-selector__count"
-          screenReaderText="AI projects"
+          screenReaderText={`${filterLabel}: ${projectCount} projects`}
         >
-          {aiProjectCount}
+          {projectCount}
         </Badge>
       </FlexItem>
-      {aiLabel && <FlexItem>{aiLabel}</FlexItem>}
+      {filter === 'ai' && aiLabel && <FlexItem>{aiLabel}</FlexItem>}
+    </Flex>
+  );
+  const filterOptionLabel = (label: string, count: number, showAiLabel = false) => (
+    <Flex
+      alignItems={{ default: 'alignItemsCenter' }}
+      flexWrap={{ default: 'nowrap' }}
+      spaceItems={{ default: 'spaceItemsSm' }}
+      className="odh-working-project-selector__filter-option"
+    >
+      <FlexItem>{label}</FlexItem>
+      <FlexItem>
+        <Badge
+          isRead
+          className="odh-working-project-selector__count"
+          screenReaderText={`${label}: ${count} projects`}
+        >
+          {count}
+        </Badge>
+      </FlexItem>
+      {showAiLabel && aiLabel && <FlexItem>{aiLabel}</FlexItem>}
     </Flex>
   );
   const selectedProject = projects.find(({ name }) => name === selectedName);
@@ -149,6 +534,35 @@ const WorkingProjectModal: React.FC<Props & { onClose: () => void }> = ({
         ))
     );
   });
+  const reviewedProjectVisible = visibleProjects.some(({ name }) => name === projectToReview);
+  React.useEffect(() => {
+    if (!projectToReview) {
+      scrolledRowRef.current = null;
+      if (scrollFrameRef.current !== undefined) {
+        cancelAnimationFrame(scrollFrameRef.current);
+        scrollFrameRef.current = undefined;
+      }
+      return;
+    }
+
+    scrollFrameRef.current = requestAnimationFrame(() => {
+      const row = document.querySelector<HTMLElement>(
+        `[data-testid="working-project-option-${projectToReview}"]`,
+      );
+      if (row && row !== scrolledRowRef.current) {
+        row.scrollIntoView({ block: 'nearest' });
+        scrolledRowRef.current = row;
+      }
+      scrollFrameRef.current = undefined;
+    });
+
+    return () => {
+      if (scrollFrameRef.current !== undefined) {
+        cancelAnimationFrame(scrollFrameRef.current);
+        scrollFrameRef.current = undefined;
+      }
+    };
+  }, [projectToReview, reviewedProjectVisible]);
   const canSelectProject =
     status === WorkingProjectStatusValue.Listed ||
     status === WorkingProjectStatusValue.ListingUnavailable ||
@@ -156,54 +570,91 @@ const WorkingProjectModal: React.FC<Props & { onClose: () => void }> = ({
     status === WorkingProjectStatusValue.RouteInvalid;
   const activeLabel = activeProject?.displayName || activeProject?.name;
   const projectHref = activeProject ? getProjectHref?.(activeProject.name) : undefined;
+  const emptyProjectContent =
+    typeof emptyListContent === 'function' ? emptyListContent(onClose) : emptyListContent;
+
+  const submitSelection = async () => {
+    if (!selectedProject || (manualFallback && selectedName === activeProject?.name) || selecting) {
+      return;
+    }
+    setSelecting(true);
+    setSelectionError(undefined);
+    try {
+      await selectProject(selectedProject);
+      onProjectSelected?.(selectedProject);
+      onClose();
+    } catch (error) {
+      setSelectionError(
+        error instanceof Error ? error : new Error('Unable to change project. Try again.'),
+      );
+    } finally {
+      setSelecting(false);
+    }
+  };
 
   return (
     <Modal
-      variant={status === WorkingProjectStatusValue.EmptyList ? 'medium' : 'large'}
+      variant={isEmptyProjectList || manualFallback ? 'medium' : 'large'}
       isOpen
-      onClose={onClose}
+      onClose={close}
       aria-labelledby={headingId}
-      aria-describedby={
-        status === WorkingProjectStatusValue.Listed ||
-        status === WorkingProjectStatusValue.ListingUnavailable
-          ? descriptionId
-          : undefined
-      }
     >
-      <ModalHeader
-        title={
-          status === WorkingProjectStatusValue.EmptyList
-            ? WorkingProjectStatusLabelValue[WorkingProjectStatusValue.EmptyList]
-            : WorkingProjectSelectorLabelValue.ModalTitle
-        }
-        labelId={headingId}
-        descriptorId={descriptionId}
-        description={
-          status === WorkingProjectStatusValue.Listed ||
-          status === WorkingProjectStatusValue.NoProjectSelected ||
-          status === WorkingProjectStatusValue.ListingUnavailable
-            ? 'Choose the project you want to work in.'
-            : undefined
-        }
-      />
+      <ModalHeader title="Project selector" labelId={headingId} />
       <ModalBody>
         <Stack hasGutter>
           {status === WorkingProjectStatusValue.Loading ? (
             <Content>Loading projects…</Content>
-          ) : status === WorkingProjectStatusValue.EmptyList ? (
-            emptyListContent
           ) : status === WorkingProjectStatusValue.ProjectSourceError ||
             status === WorkingProjectStatusValue.ProviderAbsent ? (
             <Alert isInline variant="danger" title="Projects unavailable">
               Unable to load projects. Try again later.
             </Alert>
+          ) : isEmptyProjectList || showManualEmptyContent ? (
+            <ProjectSelectorEmptyState
+              content={emptyProjectContent}
+              showManualEmptyContent={showManualEmptyContent}
+              manualProjectMode={manualProjectMode}
+              onAddProject={onAddProject}
+              onClose={onClose}
+            />
           ) : (
             <>
               {activeProject && (
                 <StackItem>
-                  <Flex alignItems={{ default: 'alignItemsCenter' }}>
+                  {!manualFallback && (
+                    <Flex
+                      className="pf-v6-u-mb-sm"
+                      alignItems={{ default: 'alignItemsCenter' }}
+                      spaceItems={{ default: 'spaceItemsSm' }}
+                    >
+                      <Title headingLevel="h2" size="md">
+                        Working project
+                      </Title>
+                      <SelectorHelp
+                        title="Working project"
+                        content={selectorHelp.working}
+                        testId="working-project-help"
+                      />
+                    </Flex>
+                  )}
+                  {manualFallback && (
+                    <Flex
+                      alignItems={{ default: 'alignItemsCenter' }}
+                      spaceItems={{ default: 'spaceItemsSm' }}
+                    >
+                      <Title headingLevel="h2" size="md">
+                        Working project
+                      </Title>
+                      <FieldGroupHelpLabelIcon
+                        title="Working project"
+                        content="The project used by project-scoped pages. Select another available project to change your working project."
+                        buttonTestId="working-project-help"
+                      />
+                    </Flex>
+                  )}
+                  <Flex>
                     <FlexItem>
-                      Current working project: <strong>{activeLabel}</strong>
+                      {manualFallback ? activeLabel : <strong>{activeLabel}</strong>}
                     </FlexItem>
                     {projectHref && (
                       <FlexItem>
@@ -215,49 +666,97 @@ const WorkingProjectModal: React.FC<Props & { onClose: () => void }> = ({
                   </Flex>
                 </StackItem>
               )}
-              {status === 'listing-unavailable' && (
+              {status === 'listing-unavailable' && !manualFallback && (
                 <Alert isInline variant="info" title="Project listing unavailable">
                   Only individually validated projects are shown.
                 </Alert>
               )}
-              <StackItem>
-                <Title headingLevel="h2" size="lg">
-                  Available projects
-                </Title>
-              </StackItem>
-              <StackItem>
-                <Flex alignItems={{ default: 'alignItemsCenter' }} flexWrap={{ default: 'wrap' }}>
-                  {isAiProject && (
-                    <FlexItem>
-                      <SimpleSelect
-                        ariaLabel="Project type"
-                        value={filter}
-                        toggleLabel={filter === 'ai' ? filterToggleLabel : undefined}
-                        onChange={setFilter}
-                        options={[
-                          { key: 'ai', label: 'AI projects only' },
-                          { key: 'all', label: 'All projects' },
-                        ]}
-                      />
-                    </FlexItem>
-                  )}
-                  <FlexItem flex={{ default: 'flex_1' }}>
-                    <SearchInput
-                      aria-label="Filter projects by name or description"
-                      placeholder="Filter by name or description"
-                      value={search}
-                      onChange={(_event, value) => setSearch(value)}
-                      onClear={() => setSearch('')}
-                    />
-                  </FlexItem>
-                </Flex>
+              <StackItem className="odh-working-project-selector__available-header pf-v6-u-mt-md">
+                <Stack hasGutter={false}>
+                  <StackItem className="pf-v6-u-mb-sm">
+                    <Flex
+                      alignItems={{ default: 'alignItemsCenter' }}
+                      spaceItems={{ default: 'spaceItemsSm' }}
+                    >
+                      <Title headingLevel="h2" size="md">
+                        Available projects
+                      </Title>
+                      {!manualFallback && (
+                        <SelectorHelp
+                          title="Available projects"
+                          content={selectorHelp.available}
+                          testId="available-projects-help"
+                        />
+                      )}
+                      {manualFallback && (
+                        <FieldGroupHelpLabelIcon
+                          title="Available projects"
+                          content="Only projects you have added and that the provider has validated are shown. Use Add project to search for another project by its resource name."
+                          buttonTestId="available-projects-help"
+                        />
+                      )}
+                    </Flex>
+                  </StackItem>
+                  <StackItem>
+                    <Flex
+                      alignItems={{ default: 'alignItemsCenter' }}
+                      flexWrap={{ default: 'wrap' }}
+                    >
+                      {(isAiProject || manualFallback) && (
+                        <FlexItem>
+                          <SimpleSelect
+                            ariaLabel="Project type"
+                            dataTestId="working-project-filter"
+                            value={filter}
+                            toggleLabel={filterToggleLabel}
+                            toggleProps={{
+                              className: 'odh-working-project-selector__filter-toggle',
+                            }}
+                            onChange={setFilter}
+                            options={[
+                              {
+                                key: 'all',
+                                label: 'All projects',
+                                dropdownLabel: filterOptionLabel('All projects', projects.length),
+                                dataTestId: 'working-project-filter-all',
+                              },
+                              ...(isAiProject
+                                ? [
+                                    {
+                                      key: 'ai',
+                                      label: 'AI projects only',
+                                      dropdownLabel: filterOptionLabel(
+                                        'AI projects only',
+                                        aiProjectCount,
+                                        true,
+                                      ),
+                                      dataTestId: 'working-project-filter-ai',
+                                    },
+                                  ]
+                                : []),
+                            ]}
+                          />
+                        </FlexItem>
+                      )}
+                      <FlexItem flex={{ default: 'flex_1' }}>
+                        <SearchInput
+                          aria-label="Filter projects by name or description"
+                          placeholder="Filter by name or description"
+                          value={search}
+                          onChange={(_event, value) => setSearch(value)}
+                          onClear={() => setSearch('')}
+                        />
+                      </FlexItem>
+                    </Flex>
+                  </StackItem>
+                </Stack>
               </StackItem>
               {selectedName && !selectedProject && (
                 <Alert isInline variant="warning" title="Selected project is no longer available">
                   Choose another project.
                 </Alert>
               )}
-              <StackItem>
+              <StackItem className="odh-working-project-selector__project-list-wrap">
                 {visibleProjects.length === 0 ? (
                   <Bullseye className="odh-working-project-selector__no-results">
                     <EmptyState
@@ -276,8 +775,8 @@ const WorkingProjectModal: React.FC<Props & { onClose: () => void }> = ({
                     className="odh-working-project-selector__project-list"
                     gridBreakpoint="none"
                     selectedDataListItemId={selectedName}
-                    onSelectDataListItem={(_event, name) => setSelectedName(name)}
-                    onSelectableRowChange={(_event, name) => setSelectedName(name)}
+                    onSelectDataListItem={changeSelectedProject}
+                    onSelectableRowChange={changeSelectedProject}
                   >
                     {visibleProjects.map(({ name, displayName }) => (
                       <DataListItem
@@ -293,18 +792,34 @@ const WorkingProjectModal: React.FC<Props & { onClose: () => void }> = ({
                                 <Stack>
                                   <Flex alignItems={{ default: 'alignItemsCenter' }}>
                                     <FlexItem>
-                                      <strong id={`working-project-${name}`}>
-                                        {displayName || name}
-                                      </strong>
+                                      {manualFallback ? (
+                                        <>
+                                          <Content component="p" id={`working-project-${name}`}>
+                                            {displayName || name}
+                                          </Content>
+                                          {displayName && displayName !== name && (
+                                            <Content
+                                              component="small"
+                                              className="pf-v6-u-text-color-subtle"
+                                            >
+                                              {name}
+                                            </Content>
+                                          )}
+                                        </>
+                                      ) : (
+                                        <strong id={`working-project-${name}`}>
+                                          {displayName || name}
+                                        </strong>
+                                      )}
                                     </FlexItem>
                                     {isAiProject?.(name) && <FlexItem>{aiLabel}</FlexItem>}
                                   </Flex>
-                                  {getProjectDescription?.(name) && (
+                                  {(manualFallback || getProjectDescription?.(name)) && (
                                     <Content
                                       component="small"
                                       className="pf-v6-u-text-color-subtle"
                                     >
-                                      {getProjectDescription(name)}
+                                      {getProjectDescription?.(name) || 'No description'}
                                     </Content>
                                   )}
                                 </Stack>
@@ -338,43 +853,25 @@ const WorkingProjectModal: React.FC<Props & { onClose: () => void }> = ({
           )}
         </Stack>
       </ModalBody>
-      <ModalFooter>
-        <Flex className="pf-v6-u-w-100" justifyContent={{ default: 'justifyContentSpaceBetween' }}>
-          {onCreateProject && status === WorkingProjectStatusValue.Listed && (
-            <FlexItem>
-              <Button
-                variant="secondary"
-                onClick={() => {
-                  onClose();
-                  onCreateProject(false);
-                }}
-              >
-                Create project
-              </Button>
-            </FlexItem>
-          )}
-          <FlexItem align={{ default: 'alignRight' }}>
-            {canSelectProject ? (
-              <DashboardModalFooter
-                submitLabel="Select"
-                onSubmit={() => {
-                  if (selectedProject) {
-                    selectProject(selectedProject);
-                    onProjectSelected?.(selectedProject);
-                    onClose();
-                  }
-                }}
-                isSubmitDisabled={!selectedProject}
-                onCancel={onClose}
-              />
-            ) : (
-              <Button variant="link" onClick={onClose}>
-                Close
-              </Button>
-            )}
-          </FlexItem>
-        </Flex>
-      </ModalFooter>
+      <WorkingProjectSelectorFooter
+        isEmptyProjectList={isEmptyProjectList}
+        showEmptyListClose={typeof emptyListContent === 'string'}
+        manualFallback={manualFallback}
+        showManualEmptyContent={showManualEmptyContent}
+        canSelectProject={canSelectProject}
+        status={status}
+        projects={projects}
+        selectedProject={selectedProject}
+        selectedName={selectedName}
+        activeProject={activeProject}
+        selecting={selecting}
+        hasUserSelectedProject={hasUserSelectedProject}
+        selectionError={selectionError}
+        onSubmit={submitSelection}
+        onClose={close}
+        onCreateProject={onCreateProject}
+        onAddProject={onAddProject}
+      />
     </Modal>
   );
 };
