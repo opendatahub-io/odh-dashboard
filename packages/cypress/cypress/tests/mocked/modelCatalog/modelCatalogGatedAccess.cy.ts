@@ -123,7 +123,7 @@ describe('Model Catalog Details Page - Gated models', () => {
 
     modelDetailsPage.findGatedAccessRequiredState().should('not.exist');
     modelDetailsPage.findAccessLabelGated().should('be.visible').and('contain.text', 'Gated');
-    modelDetailsPage.findOverviewTab().should('be.visible');
+    // Single-tab details pages omit the tab bar (ExtensibleDetailTabs); assert content instead.
     modelDetailsPage.findLongDescription().should('contain.text', 'Gated model details');
   });
 
@@ -135,7 +135,6 @@ describe('Model Catalog Details Page - Gated models', () => {
     modelDetailsPage.findGatedAccessRequiredState().should('not.exist');
     modelDetailsPage.findGatedAccessRequestLink().should('not.exist');
     modelDetailsPage.findAccessLabelGated().should('be.visible').and('contain.text', 'Gated');
-    modelDetailsPage.findOverviewTab().should('be.visible');
     modelDetailsPage.findLongDescription().should('contain.text', 'Gated model details');
   });
 });
