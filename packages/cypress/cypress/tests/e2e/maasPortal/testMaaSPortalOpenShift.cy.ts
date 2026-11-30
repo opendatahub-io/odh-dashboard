@@ -1,4 +1,5 @@
 // Uses TEST_USER_3 and discovers the Portal URL from Dashboard.status.maasPortalUrl.
+// By default the Portal must already be enabled; this spec does not mutate the DataScienceCluster.
 // When ENABLE_MAAS_PORTAL_ONLY_E2E is enabled, this spec temporarily configures the DSC
 // for portal-only operation and restores the captured state during cleanup.
 // The cluster needs MaaS, model serving, TEST_USER_3 in rhods-users, Dashboard.spec.gateway.domain,
@@ -30,6 +31,7 @@ import {
   waitForMaaSPortalOnlyInstall,
   type MaaSPortalDscSnapshot,
 } from '../../../utils/oc_commands/dsc';
+import { getEnabledOpenShiftMaaSPortalUrl } from '../../../utils/oc_commands/maasPortal';
 import {
   addUserToProject,
   deleteOpenShiftProjectBestEffort,
@@ -56,23 +58,27 @@ const runPortalOnlyE2E =
 describe('MaaS Portal API keys with OpenShift authentication', () => {
   let dscSnapshot: MaaSPortalDscSnapshot | undefined;
   let portalUrl: string;
-  before(function setupPortalTest() {
-    if (!runPortalOnlyE2E) {
-      this.skip();
-    }
+  before(() => {
+    if (runPortalOnlyE2E) {
+      const applicationsNamespace = getRequiredApplicationsNamespace();
 
-    const applicationsNamespace = getRequiredApplicationsNamespace();
-
-    cy.step('Configure and verify the RHOAI portal-only DSC install');
-    ensureAdminOcSession();
-    configureMaaSPortalOnly()
-      .then((snapshot) => {
-        dscSnapshot ??= snapshot;
-        return waitForMaaSPortalOnlyInstall(applicationsNamespace, snapshot);
-      })
-      .then((url) => {
+      cy.step('Configure and verify the RHOAI portal-only DSC install');
+      ensureAdminOcSession();
+      configureMaaSPortalOnly()
+        .then((snapshot) => {
+          dscSnapshot ??= snapshot;
+          return waitForMaaSPortalOnlyInstall(applicationsNamespace, snapshot);
+        })
+        .then((url) => {
+          portalUrl = url;
+        });
+    } else {
+      cy.step('Verify the gateway MaaS Portal is already enabled and available');
+      ensureAdminOcSession();
+      getEnabledOpenShiftMaaSPortalUrl().then((url) => {
         portalUrl = url;
       });
+    }
 
     cy.step('Create a temporary LLMInferenceService for the Portal test');
     createAndVerifyProject(projectName);
@@ -100,10 +106,6 @@ describe('MaaS Portal API keys with OpenShift authentication', () => {
   });
 
   after(() => {
-    if (!runPortalOnlyE2E) {
-      return;
-    }
-
     ensureAdminOcSession();
     if (dscSnapshot) {
       restoreDsc(dscSnapshot, Cypress.env('APPLICATIONS_NAMESPACE') as string);
