@@ -26,7 +26,7 @@ describe('useConnections', () => {
   });
 
   it.each([undefined, { resolveConnectionTypes: false }, { resolveConnectionTypes: true }])(
-    'should fetch connections with resolution options %j',
+    'should normalize embedded types with resolution options %j',
     async (options) => {
       const connectionType = mockConnectionType().original;
       const connections: Connection[] = [
@@ -41,6 +41,16 @@ describe('useConnections', () => {
           },
           status: { state: 'ready' },
         },
+        {
+          metadata: { id: 'unresolved-connection-id' },
+          resource: {
+            name: 'object-store',
+            data_connection_type_id: 'unavailable-type-id',
+            format: 'binary',
+            credentials_ref: { secret: 'object-store' },
+          },
+          status: { state: 'not_ready' },
+        },
       ];
       fetchConnections.mockResolvedValue(connections);
       const opts = { signal: new AbortController().signal };
@@ -48,19 +58,18 @@ describe('useConnections', () => {
 
       const result = await mockUseFetchState.mock.calls[0][0](opts);
 
-      if (options?.resolveConnectionTypes) {
-        expect(result).toEqual([
-          {
-            ...connections[0],
-            resource: {
-              ...connections[0].resource,
-              data_connection_type: expect.any(ConnectionTypeInstance),
-            },
+      expect(result).toEqual([
+        {
+          ...connections[0],
+          resource: {
+            ...connections[0].resource,
+            data_connection_type: expect.any(ConnectionTypeInstance),
           },
-        ]);
-      } else {
-        expect(result).toBe(connections);
-      }
+        },
+        connections[1],
+      ]);
+      expect(result).toHaveProperty('0.resource.data_connection_type.original', connectionType);
+      expect(result).toHaveProperty('1.resource.data_connection_type', undefined);
 
       expect(fetchConnections).toHaveBeenCalledWith(opts, 'test-project', {
         resolveConnectionTypes: options?.resolveConnectionTypes ?? false,

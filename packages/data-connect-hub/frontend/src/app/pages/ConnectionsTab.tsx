@@ -80,9 +80,14 @@ const ConnectionsTab: React.FC<ConnectionsTabProps> = ({ namespace, isActive = t
     namespace,
     'delete',
   );
+  const { isAllowed: canReadTypes, loaded: typesAccessLoaded } = useConnectionAccess(
+    namespace,
+    'get',
+    'data-connection-types',
+  );
   const isVerifyAccessDisabled = !canVerifyConnection || !verifyAccessLoaded;
   const [connections, loaded, error, refresh] = useConnections(namespace, isActive, {
-    resolveConnectionTypes: true,
+    resolveConnectionTypes: typesAccessLoaded && canReadTypes,
   });
   const [nameFilter, setNameFilter] = React.useState('');
   const [selectedTypes, setSelectedTypes] = React.useState<string[] | null>(null);

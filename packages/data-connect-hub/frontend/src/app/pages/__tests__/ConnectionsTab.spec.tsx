@@ -238,6 +238,93 @@ describe('ConnectionsTab', () => {
     expect(screen.getByText('warehouse')).toBeTruthy();
   });
 
+  it.each([
+    { name: 'loading', isAllowed: false, loaded: false },
+    { name: 'loading with a previous allowance', isAllowed: true, loaded: false },
+    { name: 'denied', isAllowed: false, loaded: true },
+  ])(
+    'should load connections without resolving types when type access is $name',
+    async (access) => {
+      const user = userEvent.setup();
+      mockUseConnectionAccess.mockImplementation((_namespace, _verb, resource) =>
+        resource === 'data-connection-types' ? access : { isAllowed: true, loaded: true },
+      );
+      mockUseConnections.mockReturnValue([baseConnections, true, undefined, jest.fn()]);
+
+      renderConnectionsTab({ namespace: 'test-project' });
+
+      expect(mockUseConnectionAccess).toHaveBeenCalledWith(
+        'test-project',
+        'get',
+        'data-connection-types',
+      );
+      expect(mockUseConnections).toHaveBeenCalledWith('test-project', true, {
+        resolveConnectionTypes: false,
+      });
+      expect(screen.getByText('warehouse')).toBeTruthy();
+      expect(screen.getByText('object-store')).toBeTruthy();
+      expect(screen.getByText(baseConnections[0].resource.data_connection_type_id)).toBeTruthy();
+      expect(screen.queryByTestId('unauthorized-error')).toBeNull();
+
+      await user.click(screen.getByRole('button', { name: 'Actions for warehouse' }));
+      expect(
+        screen.getByRole('menuitem', { name: 'Delete' }).getAttribute('aria-disabled'),
+      ).not.toBe('true');
+      expect(
+        screen.getByRole('menuitem', { name: 'Verify connection' }).getAttribute('aria-disabled'),
+      ).not.toBe('true');
+
+      await user.click(screen.getByRole('button', { name: 'Actions for warehouse' }));
+      await user.click(screen.getAllByRole('button', { name: 'Type' })[0]);
+      fireEvent.click(
+        within(
+          screen.getByRole('menuitem', {
+            name: baseConnections[1].resource.data_connection_type_id,
+          }),
+        ).getByRole('checkbox'),
+      );
+      expect(screen.getByText('object-store')).toBeTruthy();
+      expect(screen.queryByText('warehouse')).toBeNull();
+    },
+  );
+
+  it('should enable resolution once type access loads and disable it when access is revoked', () => {
+    mockUseConnectionAccess.mockReturnValue({ isAllowed: false, loaded: false });
+    mockUseConnections.mockReturnValue([baseConnections, true, undefined, jest.fn()]);
+    const { rerender } = renderConnectionsTab({ namespace: 'test-project' });
+
+    expect(mockUseConnections).toHaveBeenLastCalledWith('test-project', true, {
+      resolveConnectionTypes: false,
+    });
+
+    mockUseConnectionAccess.mockReturnValue({ isAllowed: true, loaded: true });
+    mockUseConnections.mockReturnValue([connections, true, undefined, jest.fn()]);
+    rerender(
+      <MemoryRouter>
+        <ConnectionsTab namespace="test-project" />
+      </MemoryRouter>,
+    );
+
+    expect(mockUseConnections).toHaveBeenLastCalledWith('test-project', true, {
+      resolveConnectionTypes: true,
+    });
+    expect(screen.getByText('PostgreSQL')).toBeTruthy();
+
+    mockUseConnectionAccess.mockReturnValue({ isAllowed: false, loaded: true });
+    mockUseConnections.mockReturnValue([baseConnections, true, undefined, jest.fn()]);
+    rerender(
+      <MemoryRouter>
+        <ConnectionsTab namespace="test-project" />
+      </MemoryRouter>,
+    );
+
+    expect(mockUseConnections).toHaveBeenLastCalledWith('test-project', true, {
+      resolveConnectionTypes: false,
+    });
+    expect(screen.getByText(baseConnections[0].resource.data_connection_type_id)).toBeTruthy();
+    expect(screen.queryByText('PostgreSQL')).toBeNull();
+  });
+
   it('shows the loading state while fetching resolved connections', () => {
     mockUseConnections.mockReturnValue([[], false, undefined, jest.fn()]);
 

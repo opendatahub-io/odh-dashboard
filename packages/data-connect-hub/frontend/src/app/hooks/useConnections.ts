@@ -7,48 +7,36 @@ import { Connection } from '~/app/types';
 
 type ResolvedConnection = Connection<ConnectionTypeInstance>;
 
-type ConnectionsState<T extends Connection> = [T[], boolean, Error | undefined, () => void];
+type ConnectionsState = [ResolvedConnection[], boolean, Error | undefined, () => void];
 
-export function useConnections(
-  namespace: string,
-  pollingEnabled: boolean | undefined,
-  options: { resolveConnectionTypes: true },
-): ConnectionsState<ResolvedConnection>;
-export function useConnections(
-  namespace: string,
-  pollingEnabled?: boolean,
-  options?: { resolveConnectionTypes: boolean },
-): ConnectionsState<Connection>;
 export function useConnections(
   namespace: string,
   pollingEnabled = true,
   options?: { resolveConnectionTypes: boolean },
-): ConnectionsState<Connection> {
+): ConnectionsState {
   const resolveConnectionTypes = options?.resolveConnectionTypes ?? false;
-  const callback = React.useCallback<FetchStateCallbackPromise<Connection[]>>(
+  const callback = React.useCallback<FetchStateCallbackPromise<ResolvedConnection[]>>(
     async (opts: APIOptions) => {
       if (!namespace || !pollingEnabled) {
         return [];
       }
       const connections = await getConnections('')(opts, namespace, { resolveConnectionTypes });
-      return resolveConnectionTypes
-        ? connections.map((connection) => ({
-            ...connection,
-            resource: {
-              ...connection.resource,
-              data_connection_type: connection.resource.data_connection_type
-                ? new ConnectionTypeInstance(connection.resource.data_connection_type)
-                : undefined,
-            },
-          }))
-        : connections;
+      return connections.map((connection) => ({
+        ...connection,
+        resource: {
+          ...connection.resource,
+          data_connection_type: connection.resource.data_connection_type
+            ? new ConnectionTypeInstance(connection.resource.data_connection_type)
+            : undefined,
+        },
+      }));
     },
     [namespace, pollingEnabled, resolveConnectionTypes],
   );
 
   // Resolving types adds an upstream lookup on each poll.
   const refreshRate = resolveConnectionTypes ? Math.max(POLL_INTERVAL, 60000) : POLL_INTERVAL;
-  const [connections, loaded, error, refresh] = useFetchState<Connection[]>(callback, [], {
+  const [connections, loaded, error, refresh] = useFetchState<ResolvedConnection[]>(callback, [], {
     refreshRate: pollingEnabled ? refreshRate : 0,
     initialPromisePurity: true,
   });
