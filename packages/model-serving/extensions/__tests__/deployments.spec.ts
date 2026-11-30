@@ -13,15 +13,7 @@ describe('deployment extension entry point', () => {
     expect(routes[0].properties).toMatchObject({ pageId: 'models-tab-page', id: 'deployments' });
     expect(routes[1].properties).toMatchObject({ path: '/ai-hub/models/deployments/deploy/*' });
     routes.forEach((extension) => {
-      if (extension.type === 'model-serving.platform') {
-        // The KServe platform card additionally requires K_SERVE so it doesn't render
-        // on clusters where KServe discovery is disabled.
-        expect(extension.flags).toEqual({
-          required: ['model-serving-shell', 'kserve'],
-        });
-      } else {
-        expect(extension.flags).toEqual({ required: ['model-serving-shell'] });
-      }
+      expect(extension.flags).toEqual({ required: ['model-serving-shell'] });
     });
   });
 

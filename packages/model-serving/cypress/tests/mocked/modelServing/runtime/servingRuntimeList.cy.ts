@@ -41,6 +41,7 @@ import {
 } from '@odh-dashboard/cypress/cypress/pages/modelServing';
 import { projectDetails } from '@odh-dashboard/cypress/cypress/pages/projects';
 import { be } from '@odh-dashboard/cypress/cypress/utils/should';
+import { initAllowedAccessReviewIntercepts } from '@odh-dashboard/cypress/cypress/utils/modelServingUtils';
 import { SecretModel, PodModel } from '@odh-dashboard/k8s-core/api/models';
 
 import {
@@ -124,6 +125,7 @@ const initIntercepts = ({
   DscComponents,
   nimWizard = false,
 }: HandlersProps) => {
+  initAllowedAccessReviewIntercepts();
   cy.interceptOdh(
     'GET /api/dsc/status',
     mockDscStatus({
@@ -667,7 +669,11 @@ describe('Serving Runtime List', () => {
         'getStoppedModel',
       );
 
-      kserveRow.findStateActionToggle().should('have.text', ModelStateToggleLabel.STOP).click();
+      kserveRow
+        .findStateActionToggle()
+        .should('have.text', ModelStateToggleLabel.STOP)
+        .should('not.be.disabled')
+        .click();
       kserveRow.findConfirmStopModal().should('exist');
       kserveRow.findConfirmStopModalCheckbox().should('exist');
       kserveRow.findConfirmStopModalCheckbox().should('not.be.checked');
@@ -717,7 +723,11 @@ describe('Serving Runtime List', () => {
         'getStartedModel',
       );
 
-      kserveRow.findStateActionToggle().should('have.text', ModelStateToggleLabel.START).click();
+      kserveRow
+        .findStateActionToggle()
+        .should('have.text', ModelStateToggleLabel.START)
+        .should('not.be.disabled')
+        .click();
       cy.reload();
       cy.wait(['@startModelPatch', '@getStartedModel']);
       kserveRow.findStatusLabel(ModelStateLabel.READY);

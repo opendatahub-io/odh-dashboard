@@ -22,13 +22,20 @@ import { ConnectionTypeFieldType } from '@odh-dashboard/k8s-core';
 import { ServingRuntimePlatform } from '@odh-dashboard/model-serving/shared/types';
 import { DataScienceStackComponent } from '@odh-dashboard/plugin-core/areas';
 import { mockServiceAccountK8sResource } from '@odh-dashboard/internal/__mocks__/mockServiceAccountK8sResource';
+import { mockSelfSubjectAccessReview } from '@odh-dashboard/internal/__mocks__/mockSelfSubjectAccessReview';
 import {
   RoleBindingModel,
   RoleModel,
   SecretModel,
   ServiceAccountModel,
 } from '@odh-dashboard/k8s-core/api/models';
-import { HardwareProfileModel, NIMAccountModel, ProjectModel, TemplateModel } from './models';
+import {
+  HardwareProfileModel,
+  NIMAccountModel,
+  ProjectModel,
+  SelfSubjectAccessReviewModel,
+  TemplateModel,
+} from './models';
 
 export const initDeployPrefilledModelIntercepts = ({
   disableKServe = false,
@@ -209,6 +216,20 @@ export const initDeployPrefilledModelIntercepts = ({
   ]);
 
   cy.interceptK8sList(NIMAccountModel, mockK8sResourceList([mockNimAccount({})]));
+};
+
+/**
+ * Intercept SelfSubjectAccessReview POSTs to settle every review as allowed — for
+ * specs that exercise permission-gated actions (deploy, start/stop) without modeling
+ * RBAC. Gated actions render aria-disabled while their review is pending, so clicks
+ * must wait for the attribute to clear (the review settles asynchronously even with
+ * this intercept).
+ */
+export const initAllowedAccessReviewIntercepts = (): void => {
+  cy.interceptK8s('POST', SelfSubjectAccessReviewModel, (req) => {
+    const { resourceAttributes } = req.body.spec;
+    req.reply(mockSelfSubjectAccessReview({ ...resourceAttributes, allowed: true }));
+  }).as('createSelfSubjectAccessReview');
 };
 
 /**

@@ -34,6 +34,7 @@ import { DataScienceStackComponent } from '@odh-dashboard/plugin-core/areas';
 import { deleteModal } from '@odh-dashboard/cypress/cypress/pages/components/DeleteModal';
 import { hardwareProfileSection } from '@odh-dashboard/cypress/cypress/pages/components/HardwareProfileSection';
 import {
+  initAllowedAccessReviewIntercepts,
   initMockGatewayIntercepts,
   initMockModelAuthIntercepts,
 } from '@odh-dashboard/cypress/cypress/utils/modelServingUtils';
@@ -70,6 +71,7 @@ const initIntercepts = ({
   servingRuntimes?: ServingRuntimeKind[];
   hardwareProfileDRA?: boolean;
 }) => {
+  initAllowedAccessReviewIntercepts();
   cy.interceptOdh(
     'GET /api/dsc/status',
     mockDscStatus({
@@ -503,7 +505,10 @@ describe('Model Serving LLMD', () => {
       cy.step('Verify LLMD deployment is not displayed');
       modelServingSection.findKServeTable().should('have.length', 0);
       modelServingSection.findDeployModelButton().should('exist');
-      modelServingSection.findDeployModelButton().click();
+      modelServingSection
+        .findDeployModelButton()
+        .should('not.have.attr', 'aria-disabled', 'true')
+        .click();
 
       modelServingWizard.findModelLocationSelectOption('URI').click();
       modelServingWizard.findUrilocationInput().type('hf://coolmodel/coolmodel');
@@ -530,7 +535,10 @@ describe('Model Serving LLMD', () => {
       cy.step('Verify LLMD deployment is displayed when LLMD is enabled');
       modelServingSection.findKServeTable().should('have.length', 1);
       modelServingSection.findDeployModelButton().should('exist');
-      modelServingSection.findDeployModelButton().click();
+      modelServingSection
+        .findDeployModelButton()
+        .should('not.have.attr', 'aria-disabled', 'true')
+        .click();
 
       modelServingWizard.findModelLocationSelectOption('URI').click();
       modelServingWizard.findUrilocationInput().type('hf://coolmodel/coolmodel');
@@ -604,7 +612,10 @@ describe('Model Serving LLMD', () => {
 
       // Visit the model serving page
       modelServingGlobal.visit('test-project');
-      modelServingGlobal.findDeployModelButton().click();
+      modelServingGlobal
+        .findDeployModelButton()
+        .should('not.have.attr', 'aria-disabled', 'true')
+        .click();
 
       // Step 1: Model source
       modelServingWizard
@@ -873,13 +884,13 @@ describe('Model Serving LLMD', () => {
       const row1 = modelServingSection.getKServeRow('Test LLM Inference Service');
       const row2 = modelServingSection.getKServeRow('Test LLM Inference Service 2');
       const startButton = row1.findStateActionToggle();
-      startButton.should('have.text', 'Start').click();
+      startButton.should('have.text', 'Start').should('not.be.disabled').click();
 
       cy.wait('@startLLMInferenceService1');
       cy.get('@startLLMInferenceService1.all').should('have.length', 1);
 
       const stopButton = row2.findStateActionToggle();
-      stopButton.should('have.text', 'Stop').click();
+      stopButton.should('have.text', 'Stop').should('not.be.disabled').click();
       row2.findConfirmStopModalButton().should('exist');
       row2.findConfirmStopModalCheckbox().click();
       row2.findConfirmStopModalCheckbox().should('be.checked');
@@ -912,7 +923,10 @@ describe('Model Serving LLMD', () => {
       });
 
       modelServingGlobal.visit('test-project');
-      modelServingGlobal.findDeployModelButton().click();
+      modelServingGlobal
+        .findDeployModelButton()
+        .should('not.have.attr', 'aria-disabled', 'true')
+        .click();
 
       // Step 1: Model source
       modelServingWizard
@@ -983,7 +997,10 @@ describe('Model Serving LLMD', () => {
       });
 
       modelServingGlobal.visit('test-project');
-      modelServingGlobal.findDeployModelButton().click();
+      modelServingGlobal
+        .findDeployModelButton()
+        .should('not.have.attr', 'aria-disabled', 'true')
+        .click();
 
       modelServingWizard
         .findModelLocationSelectOption(ModelLocationSelectOption.EXISTING)
@@ -1340,7 +1357,10 @@ describe('Model Serving LLMD', () => {
       initMockModelAuthIntercepts({ modelName: deploymentName, getResponse: 404 });
 
       modelServingGlobal.visit('test-project');
-      modelServingGlobal.findDeployModelButton().click();
+      modelServingGlobal
+        .findDeployModelButton()
+        .should('not.have.attr', 'aria-disabled', 'true')
+        .click();
 
       // Step 1: Model source - select URI, enter URI, uncheck save connection, select Generative
       modelServingWizard.findModelLocationSelectOption(ModelLocationSelectOption.URI).click();
@@ -1454,7 +1474,10 @@ describe('Model Serving LLMD', () => {
       );
 
       modelServingGlobal.visit('test-project');
-      modelServingGlobal.findDeployModelButton().click();
+      modelServingGlobal
+        .findDeployModelButton()
+        .should('not.have.attr', 'aria-disabled', 'true')
+        .click();
 
       // Step 1: Model source
       modelServingWizard.findModelLocationSelectOption(ModelLocationSelectOption.URI).click();
@@ -1504,7 +1527,10 @@ describe('Model Serving LLMD', () => {
       );
 
       modelServingGlobal.visit('test-project');
-      modelServingGlobal.findDeployModelButton().click();
+      modelServingGlobal
+        .findDeployModelButton()
+        .should('not.have.attr', 'aria-disabled', 'true')
+        .click();
 
       modelServingWizard.findModelLocationSelectOption(ModelLocationSelectOption.URI).click();
       modelServingWizard.findUrilocationInput().type('hf://test/model');

@@ -39,6 +39,7 @@ import {
   modelServingWizard,
   modelServingWizardEdit,
 } from '@odh-dashboard/cypress/cypress/pages/modelServing';
+import { initAllowedAccessReviewIntercepts } from '@odh-dashboard/cypress/cypress/utils/modelServingUtils';
 
 const MODEL_CAPABILITIES_ANNOTATION = 'opendatahub.io/model-capabilities';
 
@@ -49,6 +50,7 @@ const initIntercepts = ({
   modelCapabilitiesEnabled?: boolean;
   vLLMDeploymentOnMaaS?: boolean;
 } = {}) => {
+  initAllowedAccessReviewIntercepts();
   cy.interceptOdh(
     'GET /api/dsc/status',
     mockDscStatus({
@@ -290,7 +292,10 @@ describe('Model capabilities in deployment wizard', () => {
     setupDeploymentLists();
 
     modelServingGlobal.visit('test-project');
-    modelServingGlobal.findDeployModelButton().click();
+    modelServingGlobal
+      .findDeployModelButton()
+      .should('not.have.attr', 'aria-disabled', 'true')
+      .click();
     modelServingWizard.navigateGenerativeLegacyToAdvancedOptions();
 
     modelServingWizard.findModelCapabilitiesField().should('not.exist');
@@ -301,7 +306,10 @@ describe('Model capabilities in deployment wizard', () => {
     setupDeploymentLists();
 
     modelServingGlobal.visit('test-project');
-    modelServingGlobal.findDeployModelButton().click();
+    modelServingGlobal
+      .findDeployModelButton()
+      .should('not.have.attr', 'aria-disabled', 'true')
+      .click();
     modelServingWizard.navigateGenerativeLegacyToAdvancedOptions();
     modelServingWizard.selectWellKnownCapability('Vision');
     modelServingWizard.selectWellKnownCapability('Transcription');
@@ -335,7 +343,10 @@ describe('Model capabilities in deployment wizard', () => {
     setupDeploymentLists();
 
     modelServingGlobal.visit('test-project');
-    modelServingGlobal.findDeployModelButton().click();
+    modelServingGlobal
+      .findDeployModelButton()
+      .should('not.have.attr', 'aria-disabled', 'true')
+      .click();
     modelServingWizard.navigateGenerativeLegacyToAdvancedOptions();
     modelServingWizard.addCustomCapability('MyCustomCap');
     modelServingWizard.findCapabilityLabel('MyCustomCap').should('exist');
@@ -354,7 +365,10 @@ describe('Model capabilities in deployment wizard', () => {
     setupDeploymentLists();
 
     modelServingGlobal.visit('test-project');
-    modelServingGlobal.findDeployModelButton().click();
+    modelServingGlobal
+      .findDeployModelButton()
+      .should('not.have.attr', 'aria-disabled', 'true')
+      .click();
     modelServingWizard.navigateGenerativeLegacyToAdvancedOptions();
     modelServingWizard.selectWellKnownCapability('Vision');
     modelServingWizard.addCustomCapability('ToRemove');

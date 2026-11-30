@@ -104,10 +104,7 @@ export const singleModelPlatformExtension: ModelServingPlatformExtension = {
     },
   },
   flags: {
-    // KServe platform-specific: the card must not render when KServe discovery is
-    // disabled (e.g. RHAII on a cluster with only llminferenceservices) — otherwise
-    // the user sees a platform with no deploy method behind it.
-    required: [SupportedArea.MODEL_SERVING, SupportedArea.K_SERVE],
+    required: [SupportedArea.MODEL_SERVING],
   },
 };
 
