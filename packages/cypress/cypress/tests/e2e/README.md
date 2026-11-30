@@ -97,6 +97,13 @@ By default the OpenShift-authenticated MaaS Portal spec
 (`maasPortal/testMaaSPortalOpenShift.cy.ts`) is read-only: the Portal must
 already be enabled, and the spec changes no cluster-wide state.
 
+In both modes the spec deploys its model in a new project, so the MaaS gateway
+must admit HTTPRoutes from that project. If the gateway listeners allow routes
+only from namespaces listed by name, the model never becomes Ready and its route
+reports `NotAllowedByListeners`. A lane needs gateway `allowedRoutes` that admit
+the test projects, for example all namespaces or a selector on the label
+`opendatahub.io/dashboard=true`, which the spec sets on its project.
+
 Its portal-only mode requires a dedicated RHOAI 3.6/3.7
 portal-only cluster lane. Set `ENABLE_MAAS_PORTAL_ONLY_E2E: true` only for that
 lane. The test temporarily patches the DSC v3 Dashboard component to
