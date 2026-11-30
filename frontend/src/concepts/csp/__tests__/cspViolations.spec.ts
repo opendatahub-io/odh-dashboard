@@ -1,3 +1,4 @@
+import { notifySegmentReady } from '@odh-dashboard/analytics';
 import {
   CSP_VIOLATION_SEGMENT_EVENT,
   CSP_VIOLATION_STORAGE_KEY,
@@ -275,7 +276,9 @@ describe('installCspViolationReporter', () => {
     );
   });
 
-  it('delivers violations held while the Segment SDK was unavailable', () => {
+  it('delivers a startup-only violation when Segment initializes, without another violation', () => {
+    // Initialization alone must release the queue: a one-off violation during startup would
+    // otherwise be stranded forever on a page that stays clean after the SDK comes up.
     delete window.analytics;
     const storage = memoryStorage();
     cleanup = installCspViolationReporter({ storage });
@@ -289,17 +292,40 @@ describe('installCspViolationReporter', () => {
     expect(track).not.toHaveBeenCalled();
 
     window.analytics = { track };
-    document.dispatchEvent(
-      makeViolation({
-        effectiveDirective: 'img-src',
-        blockedURI: 'https://evil.example/later.png',
-      }),
-    );
+    notifySegmentReady();
 
-    expect(track).toHaveBeenCalledTimes(2);
-    expect(Object.keys(JSON.parse(storage.data[CSP_VIOLATION_STORAGE_KEY]))).toEqual(
-      expect.arrayContaining(['enforce|script-src|evil.example', 'enforce|img-src|evil.example']),
+    expect(track).toHaveBeenCalledTimes(1);
+    expect(track).toHaveBeenCalledWith(
+      CSP_VIOLATION_SEGMENT_EVENT,
+      expect.objectContaining({ effectiveDirective: 'script-src', blockedHost: 'evil.example' }),
+      expect.anything(),
     );
+    expect(Object.keys(JSON.parse(storage.data[CSP_VIOLATION_STORAGE_KEY]))).toEqual([
+      'enforce|script-src|evil.example',
+    ]);
+  });
+
+  it('does not re-send a violation that was already delivered before initialization', () => {
+    // The queue only holds undelivered violations, so readiness must not reopen a throttle
+    // window that a prior page load already closed.
+    const storage = memoryStorage();
+    const violation = makeViolation({
+      effectiveDirective: 'script-src',
+      blockedURI: 'https://evil.example/a.js',
+    });
+
+    const first = installCspViolationReporter({ storage });
+    document.dispatchEvent(violation);
+    first();
+    expect(track).toHaveBeenCalledTimes(1);
+
+    delete window.analytics;
+    cleanup = installCspViolationReporter({ storage });
+    document.dispatchEvent(violation);
+    window.analytics = { track };
+    notifySegmentReady();
+
+    expect(track).toHaveBeenCalledTimes(1);
   });
 
   it('does not send or throttle in development mode', () => {

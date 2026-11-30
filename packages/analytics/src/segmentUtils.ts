@@ -44,6 +44,38 @@ const isCompletePageContext = (
  */
 export const isSegmentReady = (): boolean => Boolean(window.analytics);
 
+type SegmentReadyListener = () => void;
+
+/** Listeners waiting for the SDK to become available; released once it initializes. */
+const segmentReadyListeners = new Set<SegmentReadyListener>();
+
+/**
+ * Runs `listener` when the Segment SDK can accept events: immediately if it is already
+ * initialized, otherwise once when it initializes. Callers that buffer work until delivery is
+ * possible use this instead of polling {@link isSegmentReady}. Returns an unsubscribe function.
+ */
+export const subscribeToSegmentReady = (listener: SegmentReadyListener): (() => void) => {
+  if (isSegmentReady()) {
+    listener();
+    return () => undefined;
+  }
+  segmentReadyListeners.add(listener);
+  return () => {
+    segmentReadyListeners.delete(listener);
+  };
+};
+
+/**
+ * Signals that the SDK is initialized and releases work buffered while it was unavailable.
+ * Called by `initSegment` once the client is installed; a host that assigns `window.analytics`
+ * itself must call this too, or buffers that wait on readiness will not drain.
+ */
+export const notifySegmentReady = (): void => {
+  const listeners = [...segmentReadyListeners];
+  segmentReadyListeners.clear();
+  listeners.forEach((listener) => listener());
+};
+
 export const fireTrackingEvent = (
   eventName: string,
   properties: BaseTrackingEventProperties,

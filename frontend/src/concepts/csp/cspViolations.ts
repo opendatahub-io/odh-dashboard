@@ -10,13 +10,14 @@
  *
  * Outside development a violation is forwarded once per unique violation (disposition +
  * effective directive + blocked host) per browser per 24 hours, and only once the Segment
- * SDK is available: a violation raised before the SDK initializes is forwarded by a later
- * occurrence instead of being throttled away. In development every violation is logged.
+ * SDK is available: a violation raised before the SDK initializes is held and forwarded when
+ * the SDK signals readiness, so a startup-only violation is not stranded. In development
+ * every violation is logged.
  * URLs are stripped of query strings, fragments and credentials before transmission.
  * See docs/content-security-policy.md.
  */
 
-import { isSegmentReady } from '@odh-dashboard/analytics';
+import { isSegmentReady, subscribeToSegmentReady } from '@odh-dashboard/analytics';
 import { fireMiscTrackingEvent } from '#~/concepts/analyticsTracking/segmentIOUtils';
 
 export const CSP_VIOLATION_SEGMENT_EVENT = 'CSP Violation';
@@ -268,35 +269,62 @@ export const installCspViolationReporter = ({
   // Development logs instead of sending, so there is nothing to throttle: the per-violation
   // warning above is the development signal. Outside development the same violation is
   // forwarded at most once per browser per 24 hours.
-  const sendTelemetry = (report: CspViolationReport, key: string): void => {
-    if (process.env.APP_ENV === 'development') {
+  const deliver = (reports: CspViolationReport[]): void => {
+    if (process.env.APP_ENV === 'development' || !isSegmentReady() || reports.length === 0) {
       return;
     }
     const timestamp = now();
     const throttle = readThrottle(storage, timestamp);
-    if (key in throttle) {
+    let changed = false;
+    reports.forEach((report) => {
+      const key = violationKey(report);
+      if (key in throttle) {
+        return;
+      }
+      reportViolation(report);
+      // The window opens only when the report actually reaches the adapter, so nothing is
+      // suppressed for 24 hours without being sent.
+      throttle[key] = timestamp;
+      changed = true;
+    });
+    if (changed) {
+      writeThrottle(storage, throttle);
+    }
+  };
+
+  // The SDK can initialize between violations. Draining from its readiness notification, not
+  // only from the next violation, keeps a startup-only violation from being stranded on a
+  // page that stays clean after the SDK comes up.
+  const drainPendingDelivery = (): void => {
+    if (pendingDelivery.size === 0 || !isSegmentReady()) {
+      return;
+    }
+    const held = [...pendingDelivery.values()];
+    pendingDelivery.clear();
+    deliver(held);
+  };
+
+  const sendTelemetry = (report: CspViolationReport, key: string): void => {
+    if (process.env.APP_ENV === 'development') {
       return;
     }
 
     if (!isSegmentReady()) {
-      pendingDelivery.set(key, report);
+      // Deduplicate against the throttle: a violation already delivered in this browser
+      // must not be queued again, or it would be re-sent when the SDK reports readiness.
+      if (!(key in readThrottle(storage, now()))) {
+        pendingDelivery.set(key, report);
+      }
       return;
     }
 
     // Delivery is possible now. Hand over what was held while the SDK initialized, then
-    // this violation; each opens its throttle window only when it actually reaches the
-    // adapter, so nothing is suppressed for 24 hours without being sent. Dropping the held
-    // copy of this key first keeps this violation from being delivered twice.
+    // this violation; dropping the held copy of this key first keeps this violation from
+    // being delivered twice.
     pendingDelivery.delete(key);
-    const held = [...pendingDelivery.entries()];
+    const held = [...pendingDelivery.values()];
     pendingDelivery.clear();
-    held.forEach(([heldKey, heldReport]) => {
-      reportViolation(heldReport);
-      throttle[heldKey] = timestamp;
-    });
-    reportViolation(report);
-    throttle[key] = timestamp;
-    writeThrottle(storage, throttle);
+    deliver([...held, report]);
   };
 
   const handleReport = (report: CspViolationReport): void => {
@@ -324,6 +352,10 @@ export const installCspViolationReporter = ({
   buffered.forEach(handleReport);
 
   documentRef.addEventListener('securitypolicyviolation', handler);
+  const unsubscribeSegmentReady = subscribeToSegmentReady(drainPendingDelivery);
 
-  return () => documentRef.removeEventListener('securitypolicyviolation', handler);
+  return () => {
+    unsubscribeSegmentReady();
+    documentRef.removeEventListener('securitypolicyviolation', handler);
+  };
 };

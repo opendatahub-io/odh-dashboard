@@ -1,4 +1,5 @@
 import { AnalyticsBrowser } from '@segment/analytics-next';
+import { notifySegmentReady } from './segmentUtils';
 
 export type SegmentConnectionOptions = {
   /** Full base URL of the Segment CDN serving source settings and integrations. */
@@ -36,4 +37,7 @@ export const initSegment = async (props: InitSegmentOptions): Promise<void> => {
       },
     },
   );
+  // The client can accept events now. Buffers waiting on readiness (for example CSP
+  // violations captured before startup) drain here rather than waiting for another event.
+  notifySegmentReady();
 };
