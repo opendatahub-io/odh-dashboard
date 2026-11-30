@@ -30,6 +30,7 @@ import {
   isMastheadBrandExtension,
   isMastheadToolbarItemExtension,
 } from '@odh-dashboard/plugin-core/extension-points';
+import { useAppearanceSwitcherFocus } from '@odh-dashboard/ui-core/hooks';
 import { useThemeContext } from './ThemeContext';
 import logoLight from './images/red-hat-ai-light.svg';
 import logoDark from './images/red-hat-ai-dark.svg';
@@ -105,6 +106,8 @@ const ShellHeader: React.FC = () => {
   const { colorScheme, setColorScheme, contrastMode, setContrastMode } = useThemeContext();
   const { leading, trailing } = useToolbarExtensions();
   const [themeSwitcherOpen, setThemeSwitcherOpen] = React.useState(false);
+  const { themeSwitcherId, focusFirstSetting, handleThemeSwitcherKeyDown } =
+    useAppearanceSwitcherFocus();
 
   return (
     <Masthead role="banner" aria-label="page masthead">
@@ -132,14 +135,18 @@ const ShellHeader: React.FC = () => {
             >
               <ToolbarItem>
                 <Select
+                  id={themeSwitcherId}
+                  aria-label="Appearance settings"
+                  onKeyDown={handleThemeSwitcherKeyDown}
                   isOpen={themeSwitcherOpen}
                   onOpenChange={(isOpen) => setThemeSwitcherOpen(isOpen)}
                   toggle={(toggleRef) => (
                     <MenuToggle
                       variant="plain"
                       ref={toggleRef}
-                      onClick={() => setThemeSwitcherOpen(!themeSwitcherOpen)}
+                      onClick={() => setThemeSwitcherOpen((open) => !open)}
                       isExpanded={themeSwitcherOpen}
+                      aria-controls={themeSwitcherOpen ? themeSwitcherId : undefined}
                       aria-label={`Theme selection, current: ${colorScheme}`}
                       data-testid="appearance-settings-button"
                     >
@@ -152,7 +159,6 @@ const ShellHeader: React.FC = () => {
                       )}
                     </MenuToggle>
                   )}
-                  shouldFocusToggleOnSelect
                   onOpenChangeKeys={['Escape']}
                   popperProps={{ position: 'right', enableFlip: true, preventOverflow: true }}
                 >
@@ -166,7 +172,7 @@ const ShellHeader: React.FC = () => {
                       </div>
                     }
                   >
-                    <MenuSearch>
+                    <MenuSearch ref={focusFirstSetting}>
                       <MenuSearchInput>
                         <ToggleGroup aria-labelledby="theme-selector-color-scheme-title">
                           <ToggleGroupItem

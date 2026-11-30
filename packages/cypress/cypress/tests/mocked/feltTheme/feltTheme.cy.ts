@@ -118,6 +118,27 @@ describe('Felt theme (RHAI-19115)', () => {
     cy.screenshot('felt-theme-glass-off');
   });
 
+  it('keeps keyboard focus in the appearance switcher until Escape', () => {
+    initIntercepts();
+    cy.visitWithLogin('/projects');
+
+    cy.findByTestId('appearance-settings-button').focus();
+    cy.press(Cypress.Keyboard.Keys.ENTER);
+    cy.findByTestId('appearance-settings-button').should('have.attr', 'aria-expanded', 'true');
+    appChrome.findColorSchemeToggle('System').should('be.focused');
+
+    cy.press(Cypress.Keyboard.Keys.TAB);
+    appChrome.findColorSchemeToggle('Light').should('be.focused');
+    appChrome.findContrastModeToggle('Glass').focus();
+    cy.press(Cypress.Keyboard.Keys.TAB);
+    appChrome.findColorSchemeToggle('System').should('be.focused');
+
+    cy.press(Cypress.Keyboard.Keys.ESC);
+    cy.findByTestId('appearance-settings-button')
+      .should('be.focused')
+      .and('have.attr', 'aria-expanded', 'false');
+  });
+
   it('persists color scheme and contrast mode preferences across reload', () => {
     initIntercepts();
     cy.visitWithLogin('/projects');

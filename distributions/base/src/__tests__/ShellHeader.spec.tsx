@@ -1,6 +1,7 @@
 import * as React from 'react';
 import '@testing-library/jest-dom';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { useExtensions } from '@odh-dashboard/plugin-core';
 import ShellHeader from '../ShellHeader';
@@ -59,6 +60,38 @@ describe('ShellHeader', () => {
     expect(screen.getByTestId('masthead-logo')).toContainElement(
       screen.getByRole('img', { name: 'Custom brand' }),
     );
+  });
+
+  it('should cycle keyboard focus through appearance settings and restore it on Escape', async () => {
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <ShellHeader />
+      </MemoryRouter>,
+    );
+
+    const trigger = screen.getByRole('button', { name: /theme selection/i });
+    trigger.focus();
+    await user.keyboard('{Enter}');
+
+    const colorScheme = screen.getByRole('group', { name: 'Color scheme' });
+    const contrastMode = screen.getByRole('group', { name: 'Contrast mode' });
+    const firstSetting = within(colorScheme).getByRole('button', { name: 'System' });
+    const lastSetting = within(contrastMode).getByRole('button', { name: 'Glass' });
+    expect(firstSetting).toHaveFocus();
+
+    await user.tab();
+    expect(within(colorScheme).getByRole('button', { name: 'Light' })).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(firstSetting).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(lastSetting).toHaveFocus();
+    await user.tab();
+    expect(firstSetting).toHaveFocus();
+
+    await user.keyboard('{Escape}');
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    expect(trigger).toHaveFocus();
   });
 
   it('should keep leading extensions separate from the right-aligned utility group', () => {
