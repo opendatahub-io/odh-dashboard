@@ -126,6 +126,5 @@ overrides:
   monaco-types: 0.1.2
   monaco-worker-manager: 2.0.1
 patchedDependencies:
-  '@monaco-editor/loader@1.7.0': patches/@monaco-editor__loader@1.7.0.patch
   monaco-types@0.1.2: patches/monaco-types@0.1.2.patch
   monaco-worker-manager@2.0.1: patches/monaco-worker-manager@2.0.1.patch
