@@ -529,6 +529,7 @@ describe('WorkingProjectSelector', () => {
           }),
       );
       const onProjectSelected = jest.fn();
+      const onConfirm = jest.fn();
       const Handler: React.FC = () => {
         const context = React.useContext(WorkingProjectContext);
         const register = context.registerProjectChangeHandler;
@@ -536,7 +537,7 @@ describe('WorkingProjectSelector', () => {
           () =>
             register?.(() => ({
               description: 'Switching projects will discard your progress.',
-              onConfirm: jest.fn(),
+              onConfirm,
             })),
           [register],
         );
@@ -565,6 +566,7 @@ describe('WorkingProjectSelector', () => {
       });
 
       expect(onProjectChange).toHaveBeenCalledWith(project);
+      expect(onConfirm).not.toHaveBeenCalled();
       expect(screen.getByTestId('modal-submit-button')).toBeDisabled();
       expect(onProjectSelected).not.toHaveBeenCalled();
       expect(screen.queryByTestId('switch-project-modal')).not.toBeInTheDocument();
