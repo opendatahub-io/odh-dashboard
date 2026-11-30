@@ -1,5 +1,5 @@
 import type { K8sVerb } from '@odh-dashboard/k8s-core';
-import { useAccessReviewResult, useHostApiCore } from '@odh-dashboard/plugin-core/host-api';
+import { useAccessReviewResult, useDeploymentApi } from '@odh-dashboard/plugin-core/host-api';
 
 /** Review the actual deployment target on hosts that supply a discovered Kubernetes resource. */
 export const useDeploymentAccess = (
@@ -8,7 +8,7 @@ export const useDeploymentAccess = (
   name?: string,
   enabled = true,
 ): { allowed: boolean; loaded: boolean; denied?: boolean; reason?: string } => {
-  const { deploymentApi } = useHostApiCore();
+  const deploymentApi = useDeploymentApi();
   const supported = deploymentApi?.resources[deploymentApi.resource]?.includes(verb) === true;
   const review = useAccessReviewResult(
     {

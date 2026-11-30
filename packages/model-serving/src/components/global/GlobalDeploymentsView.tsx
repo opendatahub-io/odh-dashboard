@@ -4,7 +4,7 @@ import TitleWithIcon from '@odh-dashboard/ui-core/design/TitleWithIcon';
 import { byName, type ProjectKind } from '@odh-dashboard/k8s-core';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Alert, AlertActionLink, List, ListItem } from '@patternfly/react-core';
-import { useHostApiCore } from '@odh-dashboard/plugin-core/host-api';
+import { useDeploymentApi } from '@odh-dashboard/plugin-core/host-api';
 import { K8sStatusError } from '@openshift/dynamic-plugin-sdk-utils';
 import { GlobalNoModelsView } from './GlobalNoModelsView';
 import GlobalDeploymentsTable from './GlobalDeploymentsTable';
@@ -31,7 +31,7 @@ const GlobalDeploymentsView: React.FC<GlobalDeploymentsViewProps> = ({
   useSubTabPaths = false,
 }) => {
   const { preferredProject } = React.useContext(ProjectsContext);
-  const retryDiscovery = useHostApiCore().deploymentApi?.retryDiscovery;
+  const retryDiscovery = useDeploymentApi()?.retryDiscovery;
   const navigate = useNavigate();
 
   const { hasDeployMethods } = useModelServingDeployMethods();

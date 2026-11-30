@@ -6,7 +6,7 @@ import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-li
 import { useK8sWatchResource } from '@openshift/dynamic-plugin-sdk-utils';
 import { type Extension, PluginStoreProvider } from '@openshift/dynamic-plugin-sdk';
 import { PluginStore } from '@odh-dashboard/plugin-core';
-import { useHostApiCore, useWatchConnectionTypes } from '@odh-dashboard/plugin-core/host-api';
+import { useDeploymentApi, useWatchConnectionTypes } from '@odh-dashboard/plugin-core/host-api';
 import { useTrackEvent, useTrackPageEvent } from '@odh-dashboard/analytics/react';
 import { HardwareProfilesContext } from '@odh-dashboard/ui-core/context/HardwareProfilesContext';
 import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
@@ -148,7 +148,7 @@ describe('RHAII LLMD activation', () => {
       () => ({
         llmd: useIsAreaAvailable(SupportedArea.LLMD_SERVING).status,
         kserve: useIsAreaAvailable(SupportedArea.K_SERVE).status,
-        apiDiscovery: useHostApiCore().deploymentApi?.discovery,
+        apiDiscovery: useDeploymentApi()?.discovery,
       }),
       { wrapper: RhaiiAppProvider },
     );

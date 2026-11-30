@@ -2,7 +2,7 @@ import * as React from 'react';
 import type { K8sResourceCommon, K8sAPIOptions, K8sWatchResult } from '@odh-dashboard/k8s-core';
 import { groupVersionKind } from '@odh-dashboard/k8s-core/api/k8sUtils';
 import type { K8sModelCommon } from '@openshift/dynamic-plugin-sdk-utils';
-import { useHostApiCore } from '@odh-dashboard/plugin-core/host-api';
+import { useDeploymentApi } from '@odh-dashboard/plugin-core/host-api';
 import { useDeepCompareMemoize } from '@odh-dashboard/ui-core/hooks';
 import useK8sWatchResourceList from '@odh-dashboard/ui-core/hooks/useK8sWatchResourceList';
 import { watchDeploymentList } from './watchDeploymentList';
@@ -19,7 +19,7 @@ export const useDeploymentWatch = <T extends K8sResourceCommon>(
   opts?: K8sAPIOptions,
   labelSelectors?: Record<string, string>,
 ): K8sWatchResult<T[]> => {
-  const { watchFetch, discoveryAttempt } = useHostApiCore().deploymentApi ?? {};
+  const { watchFetch, discoveryAttempt } = useDeploymentApi() ?? {};
   const target = useDeepCompareMemoize({ model, namespace, labelSelectors });
   const sdkResource = React.useMemo(
     () =>
