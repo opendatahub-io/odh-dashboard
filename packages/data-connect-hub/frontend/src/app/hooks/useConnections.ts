@@ -5,6 +5,11 @@ import { ConnectionTypeInstance } from '~/app/components/ConnectionType';
 import { POLL_INTERVAL } from '~/app/utilities/const';
 import { Connection } from '~/app/types';
 
+// Type resolution adds one upstream batch lookup per poll, even when types have not changed.
+// Use at least 60 seconds between resolved polls to reduce repeated upstream requests.
+// Connection and verification status share this cadence, trading refresh speed for lower traffic.
+const RESOLVED_CONNECTIONS_POLL_INTERVAL = 60_000;
+
 type ResolvedConnection = Connection<ConnectionTypeInstance>;
 
 type ConnectionsState = [ResolvedConnection[], boolean, Error | undefined, () => void];
@@ -34,8 +39,9 @@ export function useConnections(
     [namespace, pollingEnabled, resolveConnectionTypes],
   );
 
-  // Resolving types adds an upstream lookup on each poll.
-  const refreshRate = resolveConnectionTypes ? Math.max(POLL_INTERVAL, 60000) : POLL_INTERVAL;
+  const refreshRate = resolveConnectionTypes
+    ? Math.max(POLL_INTERVAL, RESOLVED_CONNECTIONS_POLL_INTERVAL)
+    : POLL_INTERVAL;
   const [connections, loaded, error, refresh] = useFetchState<ResolvedConnection[]>(callback, [], {
     refreshRate: pollingEnabled ? refreshRate : 0,
     initialPromisePurity: true,
