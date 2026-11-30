@@ -491,7 +491,9 @@ func (app *App) ApplyGuardrailServerHandler(w http.ResponseWriter, r *http.Reque
 		case errors.As(err, &gatewayManaged):
 			app.conflictResponse(w, r, err)
 		default:
-			app.serverErrorResponse(w, r, err)
+			// Validation errors from the repository (name, configuration
+			// list, model wiring) are client errors, not server faults.
+			app.badRequestResponse(w, r, err)
 		}
 		return
 	}

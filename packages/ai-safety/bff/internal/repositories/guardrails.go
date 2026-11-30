@@ -319,13 +319,21 @@ func (r *GuardrailsRepository) ApplyServer(
 		return nil, fmt.Errorf("only one configuration may be the default")
 	}
 
-	// Validate all configurations exist before touching anything.
+	// Validate the configuration list structurally before making API
+	// calls: duplicates and empty names fail fast.
 	seen := map[string]bool{}
 	for _, config := range request.Configurations {
+		if config.ConfigurationName == "" {
+			return nil, fmt.Errorf("configuration name is required")
+		}
 		if seen[config.ConfigurationName] {
 			return nil, fmt.Errorf("configuration %s is listed more than once", config.ConfigurationName)
 		}
 		seen[config.ConfigurationName] = true
+	}
+
+	// Validate all configurations exist before touching anything.
+	for _, config := range request.Configurations {
 		if _, err := client.GetConfigMap(ctx, namespace, config.ConfigurationName); err != nil {
 			if apierrors.IsNotFound(err) {
 				return nil, fmt.Errorf("configuration %s does not exist in namespace %s", config.ConfigurationName, namespace)
@@ -344,21 +352,44 @@ func (r *GuardrailsRepository) ApplyServer(
 		wiring = validated
 	}
 
-	// Build the complete nemoConfigs list.
-	nemoConfigs := make([]interface{}, 0, len(request.Configurations))
-	for i, config := range request.Configurations {
-		nemoConfigs = append(nemoConfigs, map[string]interface{}{
-			"name":       config.ConfigurationName,
-			"configMaps": []interface{}{config.ConfigurationName},
-			"default":    config.Default || (defaultCount == 0 && i == 0),
-		})
-	}
-
 	// Fetch the existing CR.
 	item, err := client.GetNemoGuardrails(ctx, namespace, name)
 	serverExists := err == nil
 	if err != nil && !apierrors.IsNotFound(err) {
 		return nil, fmt.Errorf("error fetching guardrails server %s: %w", name, err)
+	}
+
+	// Build the desired nemoConfigs list. For entries already on the
+	// server, mutate the raw entry in place to preserve any fields
+	// hand-authored CRs carry beyond name/configMaps/default (the same
+	// invariant RemoveConfigFromServer and SetDefaultConfig maintain).
+	// New entries are built from scratch.
+	rawEntries := []interface{}{}
+	if serverExists {
+		rawEntries, _, _ = unstructured.NestedSlice(item.Object, "spec", "nemoConfigs")
+	}
+	existingEntries := map[string]map[string]interface{}{}
+	for _, e := range rawEntries {
+		if raw, ok := e.(map[string]interface{}); ok {
+			if nameVal, ok := raw["name"].(string); ok {
+				existingEntries[nameVal] = raw
+			}
+		}
+	}
+	nemoConfigs := make([]interface{}, 0, len(request.Configurations))
+	for i, config := range request.Configurations {
+		isDefault := config.Default || (defaultCount == 0 && i == 0)
+		if raw, ok := existingEntries[config.ConfigurationName]; ok {
+			// Preserve the entry; update the default flag.
+			raw["default"] = isDefault
+			nemoConfigs = append(nemoConfigs, raw)
+		} else {
+			nemoConfigs = append(nemoConfigs, map[string]interface{}{
+				"name":       config.ConfigurationName,
+				"configMaps": []interface{}{config.ConfigurationName},
+				"default":    isDefault,
+			})
+		}
 	}
 
 	var updatedCR *unstructured.Unstructured

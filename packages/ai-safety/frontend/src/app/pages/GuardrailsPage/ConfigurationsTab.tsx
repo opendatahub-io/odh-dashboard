@@ -218,7 +218,7 @@ const ConfigurationsTab: React.FC<ConfigurationsTabProps> = ({
           ))}
           {filteredConfigurations.length === 0 && (
             <Tr>
-              <Td colSpan={5}>
+              <Td colSpan={7}>
                 <EmptyState
                   variant={EmptyStateVariant.sm}
                   icon={SearchIcon}

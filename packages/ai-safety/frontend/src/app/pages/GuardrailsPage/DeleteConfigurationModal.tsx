@@ -76,7 +76,7 @@ const DeleteTemplateModal: React.FC<DeleteTemplateModalProps> = ({
       <ModalBody>
         <p>
           The configuration <strong>{configuration.name}</strong> will be permanently deleted from
-          namespace <strong>{configuration.namespace}</strong> and is not attached to any server.
+          namespace <strong>{configuration.namespace}</strong>.
         </p>
         {configuration.attachedServers && configuration.attachedServers.length > 0 && (
           <Alert
@@ -94,6 +94,7 @@ const DeleteTemplateModal: React.FC<DeleteTemplateModalProps> = ({
         )}
         {!(configuration.attachedServers && configuration.attachedServers.length > 0) && (
           <>
+            <p>It is not attached to any server.</p>
             <br />
             <p>
               Type <strong>{configuration.name}</strong> to confirm deletion:

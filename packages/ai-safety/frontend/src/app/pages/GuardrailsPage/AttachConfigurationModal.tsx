@@ -108,6 +108,13 @@ const AttachConfigurationModal: React.FC<AttachConfigurationModalProps> = ({
   const baseIsNewServer = isChooseMode ? serverKey === NEW_SERVER_KEY : !fixedServerName;
   const isNewServer = baseIsNewServer;
   const serverName = fixedServerName || (baseIsNewServer ? newServerName.trim() : serverKey);
+  // In create mode, warn when the typed name matches an existing
+  // server — the atomic apply is an upsert, so submitting would
+  // silently replace that server's configuration list.
+  const nameCollides =
+    isNewServer &&
+    newServerName.trim() !== '' &&
+    servers.some((s) => s.name === newServerName.trim());
   const targetServer = servers.find((s) => s.name === serverName);
   // The hosted configurations that can be pre-checked, by ConfigMap
   // name (the configurations list is keyed by ConfigMap name — older
@@ -195,6 +202,7 @@ const AttachConfigurationModal: React.FC<AttachConfigurationModalProps> = ({
     selectedConfigNames.length === 0 ||
     modellessNames.length > 0 ||
     wouldDeleteServer ||
+    nameCollides ||
     (isNewServer && (newServerName.trim() === '' || !serverNameValid)) ||
     (!isNewServer && !targetServer) ||
     isSubmitting;
@@ -357,6 +365,16 @@ const AttachConfigurationModal: React.FC<AttachConfigurationModalProps> = ({
                     <HelperTextItem variant="error">
                       Must be lowercase alphanumeric with hyphens, start and end with alphanumeric,
                       and be at most 63 characters.
+                    </HelperTextItem>
+                  </HelperText>
+                </FormHelperText>
+              )}
+              {nameCollides && (
+                <FormHelperText>
+                  <HelperText>
+                    <HelperTextItem variant="error">
+                      A server named {newServerName.trim()} already exists in this project. Saving
+                      would replace its hosted configurations.
                     </HelperTextItem>
                   </HelperText>
                 </FormHelperText>

@@ -233,6 +233,53 @@ paths:
         namespace with their hosted guardrail configurations.
   /api/v1/guardrails/servers/{name}:
     summary: Path used to manage a single guardrails server.
+    put:
+      tags:
+        - Guardrails
+      parameters:
+        - name: name
+          description: Name of the NemoGuardrails custom resource.
+          schema:
+            type: string
+          in: path
+          required: true
+        - $ref: '#/components/parameters/namespace'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GuardrailServerApplyRequest'
+      responses:
+        '200':
+          description: 'Ok'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/GuardrailServerDetail'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/ConflictResponse'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+      operationId: applyGuardrailServer
+      summary: Create or Update a Guardrails Server
+      description: >-
+        Creates or updates a guardrails server to match the requested
+        state in one atomic operation: the nemoConfigs list is set to
+        exactly the requested configurations (with the designated
+        default). The integration mode and server-wide model apply to
+        creation only.
     get:
       tags:
         - Guardrails
@@ -985,6 +1032,39 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/GuardrailRailFlow'
+    GuardrailServerApplyRequest:
+      description: >-
+        Request to create or update a guardrails server in one atomic
+        operation. The configurations list is the complete desired state
+        of the server's hosted entries.
+      type: object
+      required:
+        - configurations
+      properties:
+        integrationMode:
+          description: Only used when the request creates the server.
+          type: string
+          enum:
+            - gateway
+            - direct
+        configurations:
+          description: The complete desired state of the hosted configurations.
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required:
+              - configurationName
+            properties:
+              configurationName:
+                description: Name of the configuration ConfigMap.
+                type: string
+              default:
+                description: Whether this configuration is the server default.
+                type: boolean
+        model:
+          description: Only used when the request creates the server.
+          $ref: '#/components/schemas/GuardrailModelWiring'
     GuardrailServer:
       description: A guardrails server (NemoGuardrails resource) hosting one or more guardrail configurations.
       type: object

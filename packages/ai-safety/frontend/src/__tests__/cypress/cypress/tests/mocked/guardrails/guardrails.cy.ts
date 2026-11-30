@@ -341,6 +341,7 @@ describe('Guardrails', () => {
       [],
     );
 
+    cy.findByTestId('delete-configuration-confirm-input').type('guardrail-placeholder');
     cy.findByTestId('delete-configuration-submit-button').click();
     cy.wait('@deleteConfiguration');
     guardrailsPage.findConfigurationRow('guardrail-placeholder').should('not.exist');
@@ -901,14 +902,14 @@ describe('Guardrails', () => {
     guardrailsPage.findTemplateSubmitButton().click();
 
     cy.wait('@createConfig').then((interception) => {
-      // The whole template file set is cloned server-side; the edited
-      // config.yaml rides along as the override.
+      // The whole template file set is cloned server-side; the YAML is
+      // not sent (unchanged from the template — only an edited YAML
+      // rides along as the override).
       expect(interception.request.body).to.eql({
         name: 'my-new-config',
         namespace: TEST_NAMESPACE,
         templateName: 'trustyai-service-operator-nemo-guardrails-default-pii',
         templateNamespace: 'redhat-ods-applications',
-        configYAML: 'passthrough: true\nrails:\n  input:\n    flows:\n      - mask pii on input\n',
         description: 'A guardrail that masks personally identifiable information.',
       });
     });
@@ -953,6 +954,7 @@ describe('Guardrails', () => {
       [],
     );
 
+    cy.findByTestId('delete-server-confirm-input').type('my-guardrails');
     cy.findByTestId('delete-server-submit-button').click();
     cy.wait('@deleteServer');
     guardrailsPage.findServerRow('my-guardrails').should('not.exist');

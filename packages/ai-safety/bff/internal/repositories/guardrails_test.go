@@ -682,6 +682,186 @@ func TestAttachConfigurationToGatewayManagedServer(t *testing.T) {
 	assert.Len(t, server.Configs, 2, "the configuration was attached")
 }
 
+func TestApplyServerCreate(t *testing.T) {
+	configA := testConfigMap("test-ns", "config-a",
+		map[string]string{"nemo-guardrails-config": "true"},
+		map[string]string{"config.yaml": passthroughConfigYAML})
+	configB := testConfigMap("test-ns", "config-b",
+		map[string]string{"nemo-guardrails-config": "true"},
+		map[string]string{"config.yaml": passthroughConfigYAML})
+	client := &fakeGuardrailsClient{configMaps: []corev1.ConfigMap{configA, configB}}
+
+	repo := NewGuardrailsRepository(nil)
+	detail, err := repo.ApplyServer(client, context.Background(), "test-ns", "my-server",
+		models.GuardrailServerApplyRequest{
+			IntegrationMode: constants.IntegrationModeGateway,
+			Configurations: []models.GuardrailConfigSpec{
+				{ConfigurationName: "config-a", Default: true},
+				{ConfigurationName: "config-b"},
+			},
+		})
+	require.NoError(t, err)
+	assert.Equal(t, "my-server", detail.Name)
+
+	require.Len(t, client.createdNemoGuardrails, 1)
+	cr := client.createdNemoGuardrails[0]
+
+	// aiGatewayMode set for gateway integration.
+	isGateway, found, err := unstructured.NestedBool(cr.Object, "spec", "aiGatewayMode")
+	require.NoError(t, err)
+	require.True(t, found)
+	assert.True(t, isGateway)
+
+	// Both configurations hosted, config-a is the default.
+	entries, _, err := unstructured.NestedSlice(cr.Object, "spec", "nemoConfigs")
+	require.NoError(t, err)
+	require.Len(t, entries, 2)
+	entryA := entries[0].(map[string]interface{})
+	assert.Equal(t, "config-a", entryA["name"])
+	isDefault, _, _ := unstructured.NestedBool(entryA, "default")
+	assert.True(t, isDefault)
+	entryB := entries[1].(map[string]interface{})
+	assert.Equal(t, "config-b", entryB["name"])
+	isDefaultB, _, _ := unstructured.NestedBool(entryB, "default")
+	assert.False(t, isDefaultB)
+}
+
+func TestApplyServerUpdate(t *testing.T) {
+	configA := testConfigMap("test-ns", "config-a",
+		map[string]string{"nemo-guardrails-config": "true"},
+		map[string]string{"config.yaml": passthroughConfigYAML})
+	configB := testConfigMap("test-ns", "config-b",
+		map[string]string{"nemo-guardrails-config": "true"},
+		map[string]string{"config.yaml": passthroughConfigYAML})
+	cr := deploymentCR()
+	client := &fakeGuardrailsClient{
+		configMaps:     []corev1.ConfigMap{configA, configB},
+		nemoGuardrails: []unstructured.Unstructured{cr},
+	}
+
+	repo := NewGuardrailsRepository(nil)
+	detail, err := repo.ApplyServer(client, context.Background(), "test-ns", "my-guardrails",
+		models.GuardrailServerApplyRequest{
+			Configurations: []models.GuardrailConfigSpec{
+				{ConfigurationName: "config-a", Default: true},
+				{ConfigurationName: "config-b"},
+			},
+		})
+	require.NoError(t, err)
+	assert.Equal(t, "my-guardrails", detail.Name)
+
+	// The existing CR was updated, not recreated.
+	require.Empty(t, client.createdNemoGuardrails)
+	require.Len(t, client.nemoGuardrails, 1)
+	entries, _, err := unstructured.NestedSlice(client.nemoGuardrails[0].Object, "spec", "nemoConfigs")
+	require.NoError(t, err)
+	require.Len(t, entries, 2)
+}
+
+func TestApplyServerUpdatePreservesUnknownFields(t *testing.T) {
+	// The deployment CR hosts "main-config" referencing ConfigMap
+	// "guardrail-my-guardrails".
+	cr := deploymentCR()
+	entries, _, _ := unstructured.NestedSlice(cr.Object, "spec", "nemoConfigs")
+	entry := entries[0].(map[string]interface{})
+	entry["customOption"] = "preserve-me"
+	require.NoError(t, unstructured.SetNestedSlice(cr.Object, entries, "spec", "nemoConfigs"))
+
+	configCM := testConfigMap("test-ns", "main-config",
+		map[string]string{"nemo-guardrails-config": "true"},
+		map[string]string{"config.yaml": passthroughConfigYAML})
+	client := &fakeGuardrailsClient{
+		configMaps:     []corev1.ConfigMap{configCM},
+		nemoGuardrails: []unstructured.Unstructured{cr},
+	}
+
+	repo := NewGuardrailsRepository(nil)
+	// Apply with the existing entry's name — the raw entry is mutated
+	// in place, preserving the custom field.
+	_, err := repo.ApplyServer(client, context.Background(), "test-ns", "my-guardrails",
+		models.GuardrailServerApplyRequest{
+			Configurations: []models.GuardrailConfigSpec{
+				{ConfigurationName: "main-config", Default: true},
+			},
+		})
+	require.NoError(t, err)
+
+	// The custom field survives the update.
+	updatedEntries, _, _ := unstructured.NestedSlice(client.nemoGuardrails[0].Object, "spec", "nemoConfigs")
+	require.Len(t, updatedEntries, 1)
+	updatedEntry := updatedEntries[0].(map[string]interface{})
+	assert.Equal(t, "preserve-me", updatedEntry["customOption"])
+}
+
+func TestApplyServerGatewayManagedRejected(t *testing.T) {
+	cr := deploymentCR()
+	require.NoError(t, unstructured.SetNestedField(cr.Object, true, "spec", "aiGatewayMode"))
+	configCM := testConfigMap("test-ns", "main-config",
+		map[string]string{"nemo-guardrails-config": "true"},
+		map[string]string{"config.yaml": passthroughConfigYAML})
+	client := &fakeGuardrailsClient{
+		configMaps:     []corev1.ConfigMap{configCM},
+		nemoGuardrails: []unstructured.Unstructured{cr},
+	}
+
+	repo := NewGuardrailsRepository(nil)
+	_, err := repo.ApplyServer(client, context.Background(), "test-ns", "my-guardrails",
+		models.GuardrailServerApplyRequest{
+			Configurations: []models.GuardrailConfigSpec{{ConfigurationName: "main-config"}},
+		})
+	var gatewayManaged *GatewayManagedError
+	require.ErrorAs(t, err, &gatewayManaged)
+}
+
+func TestApplyServerValidations(t *testing.T) {
+	repo := NewGuardrailsRepository(nil)
+	client := &fakeGuardrailsClient{}
+
+	// Empty configurations.
+	_, err := repo.ApplyServer(client, context.Background(), "test-ns", "my-server",
+		models.GuardrailServerApplyRequest{})
+	require.ErrorContains(t, err, "at least one configuration")
+
+	// Two defaults.
+	_, err = repo.ApplyServer(client, context.Background(), "test-ns", "my-server",
+		models.GuardrailServerApplyRequest{
+			Configurations: []models.GuardrailConfigSpec{
+				{ConfigurationName: "a", Default: true},
+				{ConfigurationName: "b", Default: true},
+			},
+		})
+	require.ErrorContains(t, err, "only one configuration may be the default")
+
+	// Duplicate configuration.
+	_, err = repo.ApplyServer(client, context.Background(), "test-ns", "my-server",
+		models.GuardrailServerApplyRequest{
+			Configurations: []models.GuardrailConfigSpec{
+				{ConfigurationName: "a"},
+				{ConfigurationName: "a"},
+			},
+		})
+	require.ErrorContains(t, err, "listed more than once")
+
+	// Nonexistent configuration.
+	_, err = repo.ApplyServer(client, context.Background(), "test-ns", "my-server",
+		models.GuardrailServerApplyRequest{
+			Configurations: []models.GuardrailConfigSpec{{ConfigurationName: "missing"}},
+		})
+	require.ErrorContains(t, err, "does not exist")
+
+	// Invalid integration mode.
+	configA := testConfigMap("test-ns", "config-a",
+		map[string]string{"nemo-guardrails-config": "true"},
+		map[string]string{"config.yaml": passthroughConfigYAML})
+	client.configMaps = []corev1.ConfigMap{configA}
+	_, err = repo.ApplyServer(client, context.Background(), "test-ns", "my-server",
+		models.GuardrailServerApplyRequest{
+			IntegrationMode: "bogus",
+			Configurations:  []models.GuardrailConfigSpec{{ConfigurationName: "config-a"}},
+		})
+	require.ErrorContains(t, err, "invalid integration mode")
+}
+
 func TestSetDefaultConfig(t *testing.T) {
 	// A server hosting two configurations; main-config is the default.
 	configA := testConfigMap("test-ns", "config-a",

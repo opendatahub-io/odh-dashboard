@@ -48,9 +48,6 @@ const GuardrailsPage: React.FC = () => {
         : CATALOG_TAB;
 
   const [deleteServer, setDeleteServer] = React.useState<GuardrailServer | null>(null);
-  // Incremented after mutations that must be reflected in the list; the
-  // hook's callback depends on it, forcing a fresh fetch through the
-  // well-tested callback-change path rather than refresh().
 
   // Optimistically hide servers deleted in this session until the
   // refreshed list confirms they're gone.
