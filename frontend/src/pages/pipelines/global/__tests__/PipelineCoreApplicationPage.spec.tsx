@@ -3,12 +3,13 @@ import { render, screen, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { MemoryRouter } from 'react-router-dom';
 import { K8sStatusError } from '@odh-dashboard/k8s-core';
-import { useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
+import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
+import { ProjectObjectType } from '#~/concepts/design/utils';
 import { usePipelinesAPI } from '#~/concepts/pipelines/context';
 import PipelineCoreApplicationPage from '#~/pages/pipelines/global/PipelineCoreApplicationPage';
 
 jest.mock('@odh-dashboard/plugin-core/areas', () => ({
-  SupportedArea: { UNIFIED_PROJECT_SELECTOR: 'unified-project-selector' },
+  SupportedArea: { UNIFIED_PROJECT_SELECTOR: 'unified-project-selector', MLFLOW: 'mlflow' },
   useIsAreaAvailable: jest.fn(),
 }));
 
@@ -25,18 +26,29 @@ jest.mock('#~/concepts/pipelines/NoPipelineServer', () => {
   return MockNoPipelineServer;
 });
 
-jest.mock('../PipelineCoreProjectSelector', () => ({
-  __esModule: true,
-  default: function PipelineCoreProjectSelectorMock({
-    getRedirectPath,
-  }: {
-    getRedirectPath: (namespace: string) => string;
-  }) {
-    return (
-      <div data-testid="pipeline-project-selector" data-redirect-path={getRedirectPath('probe')} />
-    );
-  },
-}));
+jest.mock('../PipelineCoreProjectSelector', () => {
+  const { default: PipelineExperimentDeprecationAlert } = jest.requireActual(
+    '../PipelineExperimentDeprecationAlert',
+  );
+
+  return {
+    __esModule: true,
+    // Mirrors the real selector's composition: off the gate the selector is the alert's host.
+    default: function PipelineCoreProjectSelectorMock({
+      getRedirectPath,
+      objectType,
+    }: {
+      getRedirectPath: (namespace: string) => string;
+      objectType?: ProjectObjectType;
+    }) {
+      return (
+        <div data-testid="pipeline-project-selector" data-redirect-path={getRedirectPath('probe')}>
+          <PipelineExperimentDeprecationAlert objectType={objectType} />
+        </div>
+      );
+    },
+  };
+});
 
 const mockUseIsAreaAvailable = jest.mocked(useIsAreaAvailable);
 const mockUsePipelinesAPI = jest.mocked(usePipelinesAPI);
@@ -57,6 +69,8 @@ type MockPipelinesServer = Partial<ReturnType<typeof usePipelinesAPI>['pipelines
 
 type RenderPageOptions = {
   upsEnabled?: boolean;
+  mlflowEnabled?: boolean;
+  objectType?: ProjectObjectType;
   pipelinesServer?: MockPipelinesServer;
   pipelineLoadError?: Error;
   accessDomain?: string;
@@ -84,14 +98,20 @@ const mockPipelinesAPI = ({
 
 const renderPage = ({
   upsEnabled = false,
+  mlflowEnabled = false,
+  objectType,
   pipelinesServer,
   pipelineLoadError,
   accessDomain,
   overrideTimeout,
 }: RenderPageOptions = {}) => {
-  mockUseIsAreaAvailable.mockReturnValue({ status: upsEnabled } as ReturnType<
-    typeof useIsAreaAvailable
-  >);
+  // The page reads the gate, the deprecation alert reads MLflow.
+  mockUseIsAreaAvailable.mockImplementation(
+    (area) =>
+      ({
+        status: area === SupportedArea.MLFLOW ? mlflowEnabled : upsEnabled,
+      } as ReturnType<typeof useIsAreaAvailable>),
+  );
   mockPipelinesAPI({ pipelinesServer, pipelineLoadError });
 
   return render(
@@ -101,6 +121,7 @@ const renderPage = ({
         getRedirectPath={getInvalidRedirectPath}
         accessDomain={accessDomain}
         overrideTimeout={overrideTimeout}
+        objectType={objectType}
       >
         <div data-testid="page-children" />
       </PipelineCoreApplicationPage>
@@ -108,15 +129,11 @@ const renderPage = ({
   );
 };
 
-const getPageHeader = (): HTMLElement => {
-  const header = screen
-    .getByTestId('app-page-title')
-    .closest('.odh-dashboard-applications-page-header');
-  if (!header) {
-    throw new Error('ApplicationsPage header was not rendered');
-  }
-  return header as HTMLElement;
-};
+const getPageHeader = (): HTMLElement => screen.getByTestId('app-page-header');
+
+/** Header stack slots: one for the title, plus one when a header content is rendered. */
+const getHeaderSlotCount = (): number =>
+  getPageHeader().querySelectorAll('.pf-v6-l-stack__item').length;
 
 /**
  * The gate only moves the project selector into the masthead, so every state below must keep
@@ -140,7 +157,7 @@ describe('PipelineCoreApplicationPage', () => {
     { label: 'enabled', upsEnabled: true, selectorVisible: false },
   ])('with the unified project selector $label', ({ upsEnabled, selectorVisible }) => {
     it(`renders the project selector in the page header: ${selectorVisible}`, () => {
-      const { container } = renderPage({ upsEnabled });
+      renderPage({ upsEnabled });
 
       if (selectorVisible) {
         expect(within(getPageHeader()).getByTestId('pipeline-project-selector')).toHaveAttribute(
@@ -148,7 +165,7 @@ describe('PipelineCoreApplicationPage', () => {
           '/pipelines/probe',
         );
       } else {
-        expect(container.querySelector('[data-testid="pipeline-project-selector"]')).toBeNull();
+        expect(screen.queryByTestId('pipeline-project-selector')).not.toBeInTheDocument();
       }
     });
   });
@@ -162,9 +179,9 @@ describe('PipelineCoreApplicationPage', () => {
       renderPage({ ...options, upsEnabled });
 
     it('renders the loading state and not the children while the server is initializing', () => {
-      const { container } = renderState({ pipelinesServer: { initializing: true } });
+      renderState({ pipelinesServer: { initializing: true } });
 
-      expect(container.querySelector('[data-id="loading-empty-state"]')).toBeInTheDocument();
+      expect(screen.getByTestId('loading-empty-state')).toBeInTheDocument();
       expect(screen.queryByTestId('page-children')).not.toBeInTheDocument();
     });
 
@@ -238,15 +255,86 @@ describe('PipelineCoreApplicationPage', () => {
     });
 
     it('renders the generic error state for a non-403 error', () => {
-      const { container } = renderState({
+      renderState({
         pipelineLoadError: buildK8sError(500, 'Internal server error'),
       });
 
       expect(screen.queryByTestId('unauthorized-error')).not.toBeInTheDocument();
-      expect(container.querySelector('[data-id="error-empty-state"]')).toBeInTheDocument();
+      expect(screen.getByTestId('error-empty-state')).toBeInTheDocument();
       expect(screen.getByText('Internal server error')).toBeInTheDocument();
       expect(screen.queryByTestId('page-children')).not.toBeInTheDocument();
       expectProjectSelector(upsEnabled);
+    });
+  });
+
+  describe.each([
+    { label: 'disabled', upsEnabled: false },
+    { label: 'enabled', upsEnabled: true },
+  ])(
+    'experiment deprecation warning with the unified project selector $label',
+    ({ upsEnabled }) => {
+      it('renders the MLflow deprecation alert in the page header once', () => {
+        renderPage({
+          upsEnabled,
+          mlflowEnabled: true,
+          objectType: ProjectObjectType.pipelineExperiment,
+        });
+
+        const alerts = screen.getAllByTestId('pipeline-experiment-deprecated-alert');
+        expect(alerts).toHaveLength(1);
+        expect(within(getPageHeader()).getByTestId('pipeline-experiment-deprecated-alert')).toBe(
+          alerts[0],
+        );
+        expect(screen.getByTestId('embedded-mlflow-experiments-link')).toBeInTheDocument();
+      });
+
+      it('omits the MLflow deprecation alert when MLflow is unavailable', () => {
+        renderPage({
+          upsEnabled,
+          mlflowEnabled: false,
+          objectType: ProjectObjectType.pipelineExperiment,
+        });
+
+        expect(
+          screen.queryByTestId('pipeline-experiment-deprecated-alert'),
+        ).not.toBeInTheDocument();
+      });
+    },
+  );
+
+  describe('header content with the unified project selector enabled', () => {
+    it('adds no header slot for a page the alert does not apply to', () => {
+      renderPage({
+        upsEnabled: true,
+        mlflowEnabled: true,
+        objectType: ProjectObjectType.pipelineRun,
+      });
+
+      expect(screen.queryByTestId('pipeline-experiment-deprecated-alert')).not.toBeInTheDocument();
+      // A header slot holding an alert that renders nothing would still add a gutter.
+      expect(getHeaderSlotCount()).toBe(1);
+    });
+
+    it('adds no header slot when MLflow is unavailable on the experiments page', () => {
+      renderPage({
+        upsEnabled: true,
+        mlflowEnabled: false,
+        objectType: ProjectObjectType.pipelineExperiment,
+      });
+
+      expect(screen.queryByTestId('pipeline-experiment-deprecated-alert')).not.toBeInTheDocument();
+      expect(getHeaderSlotCount()).toBe(1);
+    });
+
+    it('adds the header slot the alert fills when it applies', () => {
+      renderPage({
+        upsEnabled: true,
+        mlflowEnabled: true,
+        objectType: ProjectObjectType.pipelineExperiment,
+      });
+
+      expect(getHeaderSlotCount()).toBe(2);
+      expect(screen.getByTestId('pipeline-experiment-deprecated-alert')).toBeInTheDocument();
     });
   });
 });

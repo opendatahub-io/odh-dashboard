@@ -9,8 +9,9 @@ import { useWorkingProjectRouteSync } from '@odh-dashboard/plugin-core/routing';
 import {
   requiresWorkingProjectSelection,
   useWorkingProject,
+  WorkingProjectStatusValue,
 } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
-import { byName, ProjectsContext } from '#~/concepts/projects/ProjectsContext';
+import { ProjectsContext } from '#~/concepts/projects/ProjectsContext';
 import PipelineCoreNoProjects from '#~/pages/pipelines/global/PipelineCoreNoProjects';
 import { PipelineContextProvider } from '#~/concepts/pipelines/context';
 import { ProjectObjectType } from '#~/concepts/design/utils';
@@ -49,6 +50,10 @@ const GlobalPipelineCoreLoader: React.FC<GlobalPipelineCoreLoaderProps> = ({
     registerProjectRouteSync,
     status: workingProjectStatus,
   } = useWorkingProject();
+  // The header switches the working project, so a route may only name a project from that list.
+  const routeProjects = isUnifiedProjectSelectorEnabled
+    ? workingProjects
+    : projects.map(({ metadata }) => ({ name: metadata.name }));
   useWorkingProjectRouteSync({
     activeProjectName: activeProject?.name,
     routeProjectName: namespace,
@@ -56,7 +61,9 @@ const GlobalPipelineCoreLoader: React.FC<GlobalPipelineCoreLoaderProps> = ({
     selectProject,
     enabled: isUnifiedProjectSelectorEnabled,
     getProjectPath: getInvalidRedirectPath,
-    registerProjectRouteSync,
+    registerProjectRouteSync: isUnifiedProjectSelectorEnabled
+      ? registerProjectRouteSync
+      : undefined,
     // Pipeline route suffixes carry resource ids (runs, artifacts, executions, definitions), so a
     // project switch must land on the section base route instead of another project's resource.
     preserveRouteState: false,
@@ -65,13 +72,31 @@ const GlobalPipelineCoreLoader: React.FC<GlobalPipelineCoreLoaderProps> = ({
   let renderStateProps: ApplicationPageRenderState & { children?: React.ReactNode };
   const requiresProjectSelection =
     isUnifiedProjectSelectorEnabled && requiresWorkingProjectSelection(workingProjectStatus);
-  if (projects.length === 0 && !requiresProjectSelection) {
+  // The working project source is judged before the route namespace: a deep link cannot name a
+  // project the source has not reported yet.
+  const isLoadingWorkingProjects =
+    isUnifiedProjectSelectorEnabled && workingProjectStatus === WorkingProjectStatusValue.Loading;
+  const isWorkingProjectSourceUnavailable =
+    isUnifiedProjectSelectorEnabled &&
+    workingProjectStatus === WorkingProjectStatusValue.ProjectSourceError;
+
+  if (isWorkingProjectSourceUnavailable) {
+    renderStateProps = {
+      empty: true,
+      emptyStatePage: (
+        <EmptyStateErrorMessage
+          title="Projects unavailable"
+          bodyText="Your projects could not be loaded. Try again later."
+        />
+      ),
+    };
+  } else if (routeProjects.length === 0 && !requiresProjectSelection) {
     renderStateProps = {
       empty: true,
       emptyStatePage: <PipelineCoreNoProjects />,
     };
   } else if (namespace) {
-    const foundProject = projects.find(byName(namespace));
+    const foundProject = routeProjects.find(({ name }) => name === namespace);
     if (foundProject) {
       // Render the content
       return (
@@ -91,11 +116,7 @@ const GlobalPipelineCoreLoader: React.FC<GlobalPipelineCoreLoaderProps> = ({
     renderStateProps = {
       empty: true,
       emptyStatePage: (
-        <InvalidProject
-          namespace={namespace}
-          getRedirectPath={getInvalidRedirectPath}
-          hideProjectSelector={isUnifiedProjectSelectorEnabled}
-        />
+        <InvalidProject namespace={namespace} getRedirectPath={getInvalidRedirectPath} />
       ),
     };
   } else if (requiresProjectSelection) {
@@ -114,7 +135,7 @@ const GlobalPipelineCoreLoader: React.FC<GlobalPipelineCoreLoaderProps> = ({
       ? activeProject?.name
       : (storedProject ?? preferredProject ?? projects[0]).metadata.name;
 
-    if ((!strict || isUnifiedProjectSelectorEnabled) && redirectProjectName) {
+    if (!strict && redirectProjectName) {
       // Redirect the namespace suffix into the URL
       return <Navigate to={getInvalidRedirectPath(redirectProjectName)} replace />;
     }
@@ -122,11 +143,7 @@ const GlobalPipelineCoreLoader: React.FC<GlobalPipelineCoreLoaderProps> = ({
     renderStateProps = {
       empty: true,
       emptyStatePage: (
-        <InvalidProject
-          namespace={namespace}
-          getRedirectPath={getInvalidRedirectPath}
-          hideProjectSelector={isUnifiedProjectSelectorEnabled}
-        />
+        <InvalidProject namespace={namespace} getRedirectPath={getInvalidRedirectPath} />
       ),
     };
   }
@@ -135,7 +152,7 @@ const GlobalPipelineCoreLoader: React.FC<GlobalPipelineCoreLoaderProps> = ({
     <ApplicationsPage
       {...applicationPageProps}
       {...renderStateProps}
-      loaded
+      loaded={!isLoadingWorkingProjects}
       headerContent={
         !strict &&
         !isUnifiedProjectSelectorEnabled && (

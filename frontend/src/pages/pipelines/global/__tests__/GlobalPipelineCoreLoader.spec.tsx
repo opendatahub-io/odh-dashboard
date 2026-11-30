@@ -184,15 +184,7 @@ const NavigationControl: React.FC = () => {
 const expectPath = (pathname: string) =>
   expect(screen.getByTestId('location')).toHaveAttribute('data-pathname', pathname);
 
-const getPageHeader = (): HTMLElement => {
-  const header = screen
-    .getByTestId('app-page-title')
-    .closest('.odh-dashboard-applications-page-header');
-  if (!header) {
-    throw new Error('ApplicationsPage header was not rendered');
-  }
-  return header as HTMLElement;
-};
+const getPageHeader = (): HTMLElement => screen.getByTestId('app-page-header');
 
 type RenderLoaderOptions = {
   /** The single route entry the test starts on; use `history` for history navigation tests. */
@@ -382,7 +374,11 @@ describe('GlobalPipelineCoreLoader', () => {
           ),
         );
       } else {
-        expect(registerProjectRouteSync).toHaveBeenCalledWith(undefined);
+        // Nothing is forwarded when the gate is off: no route drives the working project.
+        expect(registerProjectRouteSync).not.toHaveBeenCalled();
+        expect(mockUseWorkingProjectRouteSync).toHaveBeenCalledWith(
+          expect.objectContaining({ registerProjectRouteSync: undefined }),
+        );
       }
     });
 
@@ -400,18 +396,14 @@ describe('GlobalPipelineCoreLoader', () => {
       }
     });
 
-    it(`renders the empty-state project selector: ${selectorVisible}`, async () => {
+    it('keeps the empty-state project selector so the invalid route stays recoverable', async () => {
       renderLoader({ entry: '/pipelines/unknown-project', upsEnabled });
 
       await screen.findByText('Project unknown-project was not found.');
 
-      if (selectorVisible) {
-        // The old selector is the only way out of the empty state when the masthead has none.
-        expect(screen.getByTestId('project-selector-toggle')).toBeInTheDocument();
-      } else {
-        // A second selector next to the masthead one duplicates the same control.
-        expect(screen.queryByTestId('project-selector-toggle')).not.toBeInTheDocument();
-      }
+      // The empty state always owns a selector: with the unified selector enabled the masthead has
+      // none on this page, so hiding this one would leave the route without a way out.
+      expect(screen.getByTestId('project-selector-toggle')).toBeInTheDocument();
     });
   });
 
@@ -498,55 +490,43 @@ describe('GlobalPipelineCoreLoader', () => {
       expect(screen.getByTestId('pipeline-context')).toHaveAttribute('data-namespace', 'project-c');
     });
 
-    it('redirects to the active project in strict mode instead of showing an unrecoverable page', async () => {
+    it('does not redirect in strict mode when the unified project selector is enabled', async () => {
       renderLoader({
         entry: '/pipelines',
         upsEnabled: true,
         strict: true,
-        // Stored and preferred name another project, so landing on project-b proves the redirect
-        // comes from the active project rather than a fallback.
+        // Stored and preferred name another project, so a redirect here would come from the active
+        // project: strict mode owns its namespace and never adopts one behind the caller's back.
         storedProject: buildProject('project-a'),
         preferredProject: buildProject('project-a'),
         activeProject: { name: 'project-b' },
       });
 
-      await waitFor(() => expectPath('/pipelines/project-b'));
-      expect(screen.getByTestId('pipeline-context')).toHaveAttribute('data-namespace', 'project-b');
-      // The invalid project page would be a dead end here: it hides the selector and the route
-      // registers no recovery destination without a namespace.
-      expect(screen.queryByText(/was not found/)).not.toBeInTheDocument();
+      expect(await screen.findByText('The project was not found.')).toBeInTheDocument();
+      expect(screen.getByTestId('project-selector-toggle')).toBeInTheDocument();
+      expectPath('/pipelines');
     });
 
-    it.each([
-      { status: 'loading' as WorkingProjectStatus, projects: buildProjects(['project-a']) },
-      { status: 'project-source-error' as WorkingProjectStatus, projects: [] },
-      {
-        status: 'no-project-selected' as WorkingProjectStatus,
+    it('asks for a project selection instead of reporting no projects when no project is selected', async () => {
+      renderLoader({
+        entry: '/pipelines',
+        upsEnabled: true,
         projects: buildProjects(['project-a']),
-      },
-    ])(
-      'asks for a project selection instead of reporting no projects when the status is $status',
-      async ({ status, projects }) => {
-        renderLoader({
-          entry: '/pipelines',
-          upsEnabled: true,
-          projects,
-          storedProject: buildProject('project-b'),
-          preferredProject: buildProject('project-a'),
-          activeProject: null,
-          workingProjects: projects.map(({ metadata }) => ({ name: metadata.name })),
-          workingProjectStatus: status,
-        });
+        storedProject: buildProject('project-b'),
+        preferredProject: buildProject('project-a'),
+        activeProject: null,
+        workingProjects: [{ name: 'project-a' }],
+        workingProjectStatus: 'no-project-selected',
+      });
 
-        expect(await screen.findByText('Select a project to begin')).toBeInTheDocument();
-        expect(
-          screen.getByText('Choose a project from the project selector to continue.'),
-        ).toBeInTheDocument();
-        expect(screen.queryByTestId('pipeline-core-no-projects')).not.toBeInTheDocument();
-        // Stored and preferred projects exist, so an unchanged path proves no fallback redirect.
-        expectPath('/pipelines');
-      },
-    );
+      expect(await screen.findByText('Select a project to begin')).toBeInTheDocument();
+      expect(
+        screen.getByText('Choose a project from the project selector to continue.'),
+      ).toBeInTheDocument();
+      expect(screen.queryByTestId('pipeline-core-no-projects')).not.toBeInTheDocument();
+      // Stored and preferred projects exist, so an unchanged path proves no fallback redirect.
+      expectPath('/pipelines');
+    });
 
     it('reports no projects when the project list is genuinely empty', async () => {
       renderLoader({
@@ -560,6 +540,68 @@ describe('GlobalPipelineCoreLoader', () => {
 
       expect(await screen.findByTestId('pipeline-core-no-projects')).toBeInTheDocument();
       expect(screen.queryByText('Select a project to begin')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('working project status on a project route with the unified project selector enabled', () => {
+    it('renders the loading state instead of an invalid project while the projects load', () => {
+      renderLoader({
+        entry: '/pipelines/project-a',
+        upsEnabled: true,
+        projects: [],
+        workingProjects: [],
+        workingProjectStatus: 'loading',
+      });
+
+      expect(screen.getByTestId('loading-empty-state')).toBeInTheDocument();
+      expect(screen.queryByText(/was not found/)).not.toBeInTheDocument();
+    });
+
+    it('reports the project source as unavailable instead of an invalid project', async () => {
+      renderLoader({
+        entry: '/pipelines/project-a',
+        upsEnabled: true,
+        projects: [],
+        workingProjects: [],
+        workingProjectStatus: 'project-source-error',
+      });
+
+      expect(await screen.findByText('Projects unavailable')).toBeInTheDocument();
+      expect(screen.queryByText(/was not found/)).not.toBeInTheDocument();
+    });
+
+    it('renders the route project from the working project list when the project list is empty', async () => {
+      renderLoader({
+        entry: '/pipelines/project-a',
+        upsEnabled: true,
+        projects: [],
+        workingProjects: [{ name: 'project-a' }],
+        activeProject: { name: 'project-a' },
+      });
+
+      expect(await screen.findByTestId('pipeline-context')).toHaveAttribute(
+        'data-namespace',
+        'project-a',
+      );
+      expect(screen.queryByTestId('pipeline-core-no-projects')).not.toBeInTheDocument();
+      expect(screen.queryByText(/was not found/)).not.toBeInTheDocument();
+    });
+
+    it('does not render a route project the working project list does not contain', async () => {
+      renderLoader({
+        entry: '/pipelines/project-a',
+        upsEnabled: true,
+        // The legacy project list still has the namespace; the empty list that routes this render
+        // to "no projects" is the working project list the header switches.
+        projects: buildProjects(['project-a']),
+        workingProjects: [],
+        activeProject: null,
+        workingProjectStatus: 'listed',
+      });
+
+      expect(await screen.findByTestId('pipeline-core-no-projects')).toBeInTheDocument();
+      expect(screen.queryByTestId('pipeline-context')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('pipelines-content')).not.toBeInTheDocument();
     });
   });
 
