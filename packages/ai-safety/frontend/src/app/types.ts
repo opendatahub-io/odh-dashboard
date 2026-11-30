@@ -67,6 +67,10 @@ export type GuardrailConfiguration = {
   templateName?: string;
   templateNamespace?: string;
   attachedServers?: string[];
+  // The server-reference lookup was denied (the user may not list
+  // guardrails servers); the empty attachedServers must not be read as
+  // "not attached".
+  attachmentsUnavailable?: boolean;
 };
 
 export type GuardrailConfigurationDetail = GuardrailConfiguration & {

@@ -922,6 +922,9 @@ components:
           type: array
           items:
             type: string
+        source:
+          description: Where the template comes from; platform for the operator-shipped catalog.
+          type: string
     GuardrailConfiguration:
       description: A guardrail configuration in a user namespace — any ConfigMap with the guardrails label.
       type: object
@@ -975,6 +978,13 @@ components:
           type: array
           items:
             type: string
+        attachmentsUnavailable:
+          description: >-
+            The server-reference lookup was denied (the user may not list
+            guardrails servers); the empty attachedServers list must not be
+            read as "not attached".
+          type: boolean
+          default: false
     GuardrailConfigurationDetail:
       description: A guardrail configuration with its full file contents.
       allOf:
@@ -1007,10 +1017,13 @@ components:
           description: Optional description.
           type: string
         configYAML:
-          description: The config.yaml content. Mutually exclusive with templateName.
+          description: >-
+            The config.yaml content. With templateName, the template is cloned
+            and this content replaces its config.yaml; without templateName, it
+            is the full hand-authored configuration.
           type: string
         templateName:
-          description: Name of the catalog template to clone. Mutually exclusive with configYAML.
+          description: Name of the catalog template to clone. When set, configYAML optionally overrides the cloned config.yaml.
           type: string
         templateNamespace:
           description: Optional namespace of the template when it is not the platform template namespace.

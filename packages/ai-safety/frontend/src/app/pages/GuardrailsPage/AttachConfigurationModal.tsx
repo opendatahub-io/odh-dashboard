@@ -143,17 +143,25 @@ const AttachConfigurationModal: React.FC<AttachConfigurationModalProps> = ({
   // When an existing server is selected, reflect its current state: the
   // configurations it already hosts are pre-checked, the default
   // designation starts at the server's current default, and unchecking a
-  // hosted configuration removes it on save.
+  // hosted configuration removes it on save. The selection is rebuilt
+  // from that server's hosted set plus the configuration the modal was
+  // opened for — selections pre-checked for a previously chosen
+  // destination must not carry across the switch, or saving would attach
+  // configurations the user never picked for this server. The hosted set
+  // depends on the configurations list, which can resolve after the
+  // server list — depend on its size so the pre-check re-runs when it
+  // populates.
   const targetServerName = targetServer?.name ?? null;
   React.useEffect(() => {
     if (target && targetServerName) {
       setDefaultConfigName(currentDefaultConfigMap ?? '');
-      setSelectedConfigNames((previous) =>
-        Array.from(new Set([...previous, ...hostedConfigNames])),
+      const origin = target.configurationName;
+      setSelectedConfigNames(
+        Array.from(new Set([...(origin ? [origin] : []), ...hostedConfigNames])),
       );
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [target, targetServerName]);
+  }, [target, targetServerName, hostedConfigNames.size]);
 
   // The effective integration mode: chosen when creating a server, read
   // from the target server when attaching to an existing one. A server
@@ -301,6 +309,19 @@ const AttachConfigurationModal: React.FC<AttachConfigurationModalProps> = ({
                   if (typeof value === 'string') {
                     setServerKey(value);
                     setIsServerOpen(false);
+                    if (value === NEW_SERVER_KEY) {
+                      // Switching back to a new server: configurations
+                      // pre-checked for a previously chosen server must
+                      // not carry into the new server's list. Reset to
+                      // the configuration the modal was opened for.
+                      const origin =
+                        target.configurationName &&
+                        configurations.some((c) => c.name === target.configurationName)
+                          ? [target.configurationName]
+                          : [];
+                      setSelectedConfigNames(origin);
+                      setDefaultConfigName(origin[0] ?? '');
+                    }
                   }
                 }}
                 maxMenuHeight="300px"
@@ -380,7 +401,13 @@ const AttachConfigurationModal: React.FC<AttachConfigurationModalProps> = ({
                 id="attach-configuration-integration-gateway"
                 name="attach-configuration-integration"
                 isChecked={integrationMode === 'gateway'}
-                onChange={() => setIntegrationMode('gateway')}
+                onChange={() => {
+                  setIntegrationMode('gateway');
+                  // The model picker unmounts in gateway mode and remounts
+                  // showing None; reset the state so the submitted model
+                  // always matches what the (re)mounted picker displays.
+                  setModel(null);
+                }}
                 label="AI Gateway"
                 description="An AI Gateway calls this server to screen messages; configurations run checks only and need no model."
                 data-testid="attach-configuration-integration-gateway"
@@ -389,7 +416,10 @@ const AttachConfigurationModal: React.FC<AttachConfigurationModalProps> = ({
                 id="attach-configuration-integration-direct"
                 name="attach-configuration-integration"
                 isChecked={integrationMode === 'direct'}
-                onChange={() => setIntegrationMode('direct')}
+                onChange={() => {
+                  setIntegrationMode('direct');
+                  setModel(null);
+                }}
                 label="Direct"
                 description="Clients call this server directly and messages are forwarded to a model; configurations need their own model or the server-wide model below."
                 data-testid="attach-configuration-integration-direct"

@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -183,23 +184,41 @@ func TestValidateGuardrailEndpoint(t *testing.T) {
 }
 
 // newGuardrailTestServer builds an httptest server emulating the guardrail
-// service's /v1/checks and /v1/chat/completions endpoints.
-func newGuardrailTestServer(t *testing.T, checkStatus int, checkBody string, chatStatus int, chatBody string) *httptest.Server {
+// service's /v1/checks and /v1/chat/completions endpoints. The handler runs
+// on the server's goroutine, where require's FailNow is invalid — only
+// assert/t.Errorf (Fail) is used inside it. The returned chatCalled closure
+// reports whether the chat endpoint was invoked.
+func newGuardrailTestServer(t *testing.T, checkStatus int, checkBody string, chatStatus int, chatBody string) (server *httptest.Server, chatCalled func() bool) {
 	t.Helper()
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	var chatMutex sync.Mutex
+	var chatHits int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var request map[string]interface{}
-		require.NoError(t, json.NewDecoder(r.Body).Decode(&request))
-		assert.Equal(t, "test-token", r.Header.Get("Authorization")[len("Bearer "):])
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			t.Errorf("invalid request body: %v", err)
+		}
+		authorization := r.Header.Get("Authorization")
+		if !strings.HasPrefix(authorization, "Bearer ") {
+			t.Errorf("expected Bearer authorization, got %q", authorization)
+		} else {
+			assert.Equal(t, "test-token", strings.TrimPrefix(authorization, "Bearer "))
+		}
 		assert.NotEmpty(t, request["model"])
 		messages, ok := request["messages"].([]interface{})
-		require.True(t, ok)
-		require.Len(t, messages, 1)
+		if !ok {
+			t.Errorf("request messages is not a list")
+		} else if len(messages) != 1 {
+			t.Errorf("expected one message, got %d", len(messages))
+		}
 
 		switch r.URL.Path {
 		case "/v1/checks":
 			w.WriteHeader(checkStatus)
 			_, _ = w.Write([]byte(checkBody))
 		case "/v1/chat/completions":
+			chatMutex.Lock()
+			chatHits++
+			chatMutex.Unlock()
 			w.WriteHeader(chatStatus)
 			_, _ = w.Write([]byte(chatBody))
 		default:
@@ -207,7 +226,11 @@ func newGuardrailTestServer(t *testing.T, checkStatus int, checkBody string, cha
 			w.WriteHeader(http.StatusNotFound)
 		}
 	}))
-	return server
+	return srv, func() bool {
+		chatMutex.Lock()
+		defer chatMutex.Unlock()
+		return chatHits > 0
+	}
 }
 
 func TestGuardrailTransportDialMapWildcard(t *testing.T) {
@@ -332,7 +355,7 @@ func TestFetchGuardrailModelName(t *testing.T) {
 }
 
 func TestRunGuardrailTestBlocked(t *testing.T) {
-	server := newGuardrailTestServer(t, http.StatusOK,
+	server, chatCalled := newGuardrailTestServer(t, http.StatusOK,
 		`{"status":"blocked","content":"I'm sorry, I can't respond to that.","rail":"hf classifier"}`,
 		http.StatusOK, `{"unused":"chat not called"}`)
 	defer server.Close()
@@ -343,10 +366,14 @@ func TestRunGuardrailTestBlocked(t *testing.T) {
 	assert.Equal(t, "I'm sorry, I can't respond to that.", result.Content)
 	assert.Equal(t, "hf classifier", result.Rail)
 	assert.Empty(t, result.ModelResponse, "model is not called for blocked messages")
+	// The chat endpoint answers 200 in this fixture on purpose: a
+	// regression that calls chat after a block must fail this assertion,
+	// not slip through as a parsed response.
+	assert.False(t, chatCalled(), "chat must not be called after a blocked check")
 }
 
 func TestRunGuardrailTestPassed(t *testing.T) {
-	server := newGuardrailTestServer(t, http.StatusOK,
+	server, chatCalled := newGuardrailTestServer(t, http.StatusOK,
 		`{"status":"passed","content":"What is the capital of France?"}`,
 		http.StatusOK, `{"choices":[{"message":{"content":"Paris"}}],"guardrails":{"config_id":"my-config"}}`)
 	defer server.Close()
@@ -356,10 +383,11 @@ func TestRunGuardrailTestPassed(t *testing.T) {
 	assert.Equal(t, "passed", result.Status)
 	assert.Equal(t, "Paris", result.ModelResponse)
 	assert.Equal(t, "my-config", result.ConfigID)
+	assert.True(t, chatCalled())
 }
 
 func TestRunGuardrailTestChecksUnsupported(t *testing.T) {
-	server := newGuardrailTestServer(t, http.StatusUnprocessableEntity,
+	server, chatCalled := newGuardrailTestServer(t, http.StatusUnprocessableEntity,
 		`{"detail":"check_async does not support Colang 2.0 configurations."}`,
 		http.StatusOK, `{"choices":[{"message":{"content":"Paris"}}],"guardrails":{"config_id":"my-config"}}`)
 	defer server.Close()
@@ -368,20 +396,22 @@ func TestRunGuardrailTestChecksUnsupported(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "unknown", result.Status)
 	assert.Equal(t, "Paris", result.ModelResponse)
+	assert.True(t, chatCalled(), "an unknown verdict still proceeds to the model answer")
 }
 
 func TestRunGuardrailTestChecksError(t *testing.T) {
-	server := newGuardrailTestServer(t, http.StatusInternalServerError,
+	server, chatCalled := newGuardrailTestServer(t, http.StatusInternalServerError,
 		`{"error":"boom"}`, http.StatusOK, `{}`)
 	defer server.Close()
 
 	_, err := runGuardrailTest(context.Background(), server.Client(), server.URL, "test-token", "my-model", "hello", true, "")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "status 500")
+	assert.False(t, chatCalled(), "chat is not reached when the check request fails")
 }
 
 func TestRunGuardrailTestChatError(t *testing.T) {
-	server := newGuardrailTestServer(t, http.StatusOK,
+	server, chatCalled := newGuardrailTestServer(t, http.StatusOK,
 		`{"status":"passed","content":"hello"}`,
 		http.StatusBadGateway, `{"error":"upstream"}`)
 	defer server.Close()
@@ -389,6 +419,7 @@ func TestRunGuardrailTestChatError(t *testing.T) {
 	_, err := runGuardrailTest(context.Background(), server.Client(), server.URL, "test-token", "my-model", "hello", true, "")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "chat completion")
+	assert.True(t, chatCalled())
 }
 
 func TestMainModelNameFromConfig(t *testing.T) {

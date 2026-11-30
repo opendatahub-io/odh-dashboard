@@ -48,6 +48,11 @@ const DETAILS_TAB = 0;
 const CONFIGURATION_TAB = 1;
 const EVALUATIONS_TAB = 2;
 
+// How long after a mutation the CR status is trusted when it claims
+// ready: the status lags the write while the operator starts the
+// roll-out.
+const ROLLOUT_LAG_MS = 8000;
+
 const TAB_PARAM_NAMES: Record<string | number, string> = {
   [DETAILS_TAB]: 'details',
   [CONFIGURATION_TAB]: 'configuration',
@@ -110,16 +115,18 @@ const ServerDetailPage: React.FC = () => {
 
   // Stop polling once the server reports ready again — but only after
   // the lag window: the CR status briefly still claims ready right after
-  // the mutation, before the operator starts the roll-out.
+  // the mutation, before the operator starts the roll-out. A timer
+  // covers the rest of the window: without it, a server that stays ready
+  // (a no-op save) or returns to ready within the window never re-renders
+  // past the deadline, and the updating flag — and the polling — stick
+  // until the page is reloaded.
   React.useEffect(() => {
-    if (
-      updatingSince !== null &&
-      detailLoaded &&
-      detail?.ready &&
-      Date.now() - updatingSince > 8000
-    ) {
-      setUpdatingSince(null);
+    if (updatingSince === null || !detailLoaded || !detail?.ready) {
+      return undefined;
     }
+    const remaining = Math.max(0, updatingSince + ROLLOUT_LAG_MS - Date.now());
+    const timer = window.setTimeout(() => setUpdatingSince(null), remaining);
+    return () => window.clearTimeout(timer);
   }, [updatingSince, detailLoaded, detail?.ready]);
 
   const onTabSelect = React.useCallback(
@@ -146,12 +153,17 @@ const ServerDetailPage: React.FC = () => {
   );
 
   if (detailError) {
+    // ApplicationsPage renders its own error state from loadError; with
+    // loaded={false} the children (and this alert) never render.
     return (
-      <ApplicationsPage title={name ?? ''} breadcrumb={breadcrumb} loaded={false} empty={false}>
-        <Alert variant="danger" title="Failed to load server" isInline>
-          {detailError.message}
-        </Alert>
-      </ApplicationsPage>
+      <ApplicationsPage
+        title={name ?? ''}
+        breadcrumb={breadcrumb}
+        loaded={false}
+        empty={false}
+        loadError={detailError}
+        errorMessage="Failed to load server"
+      />
     );
   }
 

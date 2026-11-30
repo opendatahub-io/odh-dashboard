@@ -114,14 +114,26 @@ func (r *GuardrailsRepository) TestServerConfig(
 		return nil, fmt.Errorf("error resolving user token: %w", err)
 	}
 
+	// In route-override mode the dial map must not apply: a wildcard
+	// entry would also redirect the route-host connections.
 	var dialMap map[string]string
-	if r.local != nil {
+	if r.local != nil && r.local.RouteSuffix == "" {
 		dialMap = r.local.DialMap
 	}
 	httpClient := &http.Client{
 		Timeout:   guardrailTestTimeout,
 		Transport: guardrailTransport(tlsConfig, dialMap),
+		// The endpoint is validated to be an in-cluster service URL; a
+		// redirect answer could otherwise send the request (with its
+		// Authorization header) anywhere. Refuse to follow and fail the
+		// request instead of surfacing the redirect response.
+		CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
+			return fmt.Errorf("guardrail endpoint returned an unexpected redirect")
+		},
 	}
+	// A custom Transport keeps idle keep-alive connections with no default
+	// timeout; release them once the test round-trips are done.
+	defer httpClient.CloseIdleConnections()
 
 	// Model name resolution: an explicit request override wins, then the
 	// configuration's own main model, then the guardrail service itself,
@@ -425,13 +437,24 @@ func runGuardrailTest(
 		if err := json.Unmarshal(checkBody, &check); err != nil {
 			return nil, fmt.Errorf("guardrail check response is not valid JSON: %w", err)
 		}
+		// A missing or unrecognized status must not pass through as a
+		// verdict: treating it as not-blocked would continue to the chat
+		// call and report a malformed upstream response as a pass. The
+		// checks endpoint reports "passed" or "blocked".
+		if check.Status != "passed" && check.Status != "blocked" {
+			return nil, fmt.Errorf(
+				"guardrail check response has unrecognized status %q", check.Status)
+		}
 		result.Status = check.Status
 		result.Content = check.Content
 		result.Rail = check.Rail
 	case http.StatusUnprocessableEntity:
+		// Configurations that do not support check requests (Colang 2.0)
+		// answer 422; the verdict is then unknown.
 		result.Status = "unknown"
 	default:
-		return nil, fmt.Errorf("guardrail check request failed with status %d: %s", checkStatus, truncateForError(checkBody))
+		return nil, fmt.Errorf("guardrail check request failed with status %d%s",
+			checkStatus, upstreamDetail(checkBody))
 	}
 
 	// 2. The model's answer. Skipped when the rails already blocked the
@@ -446,7 +469,8 @@ func runGuardrailTest(
 		return nil, fmt.Errorf("guardrail chat completion request failed: %w", err)
 	}
 	if chatStatus != http.StatusOK {
-		return nil, fmt.Errorf("guardrail chat completion request failed with status %d: %s", chatStatus, truncateForError(chatBody))
+		return nil, fmt.Errorf("guardrail chat completion request failed with status %d%s",
+			chatStatus, upstreamDetail(chatBody))
 	}
 	var chat guardrailChatResponse
 	if err := json.Unmarshal(chatBody, &chat); err != nil {
@@ -485,11 +509,32 @@ func postGuardrailJSON(ctx context.Context, httpClient *http.Client, endpoint, t
 	return respBody, resp.StatusCode, nil
 }
 
-// truncateForError reduces an upstream error body to a message-safe snippet.
-func truncateForError(body []byte) string {
-	message := strings.TrimSpace(string(body))
-	if len(message) > 200 {
-		message = message[:200]
+// upstreamDetail extracts a message-safe detail from an upstream error
+// body: only allowlisted JSON fields (error.message, detail, message) are
+// surfaced, never the raw response, so upstream internals cannot leak into
+// user-facing errors or logs. Returns an empty string (or a ": " prefix is
+// omitted by the caller) when nothing safe is available.
+func upstreamDetail(body []byte) string {
+	var parsed struct {
+		Error   struct{ Message string `json:"message"` } `json:"error"`
+		Detail  string `json:"detail"`
+		Message string `json:"message"`
 	}
-	return message
+	if err := json.Unmarshal(body, &parsed); err != nil {
+		return ""
+	}
+	detail := strings.TrimSpace(parsed.Error.Message)
+	if detail == "" {
+		detail = strings.TrimSpace(parsed.Detail)
+	}
+	if detail == "" {
+		detail = strings.TrimSpace(parsed.Message)
+	}
+	if detail == "" {
+		return ""
+	}
+	if len(detail) > 200 {
+		detail = detail[:200]
+	}
+	return ": " + detail
 }

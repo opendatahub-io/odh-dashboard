@@ -156,7 +156,14 @@ const ConfigurationsTab: React.FC<ConfigurationsTabProps> = ({
                 </span>
               </Td>
               <Td dataLabel="Attached to">
-                {config.attachedServers && config.attachedServers.length > 0 ? (
+                {config.attachmentsUnavailable ? (
+                  <span
+                    className="pf-v6-u-color-200"
+                    title="You do not have permission to list guardrails servers in this project."
+                  >
+                    Unknown
+                  </span>
+                ) : config.attachedServers && config.attachedServers.length > 0 ? (
                   config.attachedServers.map((server, index) => (
                     <React.Fragment key={server}>
                       {index > 0 && ', '}

@@ -828,9 +828,11 @@ describe('Guardrails', () => {
 
     // One atomic request: the configuration joins the hosted set.
     cy.wait('@applyServer').then((interception) => {
-      // The mock's hosted ConfigMap (guardrail-my-guardrails) is not in
-      // the configurations list, so only the user-checked config rides
-      // the request.
+      // The request carries only catalog configurations the user can see
+      // and check. The mock's hosted ConfigMap (guardrail-my-guardrails)
+      // is unlabeled, so it is not in the configurations list and cannot
+      // ride the request — the BFF preserves such unmanageable hosted
+      // entries server-side instead of dropping them.
       expect(interception.request.body.configurations).to.eql([
         { configurationName: 'guardrail-placeholder', default: true },
       ]);

@@ -125,12 +125,17 @@ const GuardrailDetailPage: React.FC<GuardrailDetailPageProps> = ({ source }) => 
   );
 
   if (error) {
+    // ApplicationsPage renders its own error state from loadError; with
+    // loaded={false} the children (and this alert) never render.
     return (
-      <ApplicationsPage title={displayName} breadcrumb={breadcrumb} loaded={false} empty={false}>
-        <Alert variant="danger" title="Failed to load guardrail" isInline>
-          {error.message}
-        </Alert>
-      </ApplicationsPage>
+      <ApplicationsPage
+        title={displayName}
+        breadcrumb={breadcrumb}
+        loaded={false}
+        empty={false}
+        loadError={error}
+        errorMessage="Failed to load guardrail"
+      />
     );
   }
 

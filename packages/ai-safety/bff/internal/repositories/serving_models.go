@@ -1,9 +1,9 @@
 package repositories
 
 import (
-	"github.com/opendatahub-io/ai-safety/bff/internal/constants"
 	"context"
 	"fmt"
+	"github.com/opendatahub-io/ai-safety/bff/internal/constants"
 	"net/url"
 	"sort"
 	"strings"
@@ -17,24 +17,30 @@ import (
 
 // GetServingModels lists the models served in the namespace by KServe
 // InferenceServices and LLMInferenceServices, with the in-cluster
-// OpenAI-compatible endpoint each one can be reached at. Resource types the
-// user may not list are skipped: the endpoint returns whatever the user is
-// allowed to see.
+// OpenAI-compatible endpoint each one can be reached at. Each resource type
+// is listed only when the requesting user passed the corresponding
+// permission check: in internal authentication mode both lists run with the
+// BFF's credentials, so Kubernetes cannot filter the unauthorized type
+// itself. A missing CRD (NotFound) contributes no models.
 func (r *GuardrailsRepository) GetServingModels(
 	client k8s.KubernetesClientInterface,
 	ctx context.Context,
 	namespace string,
+	canListInferenceServices bool,
+	canListLLMInferenceServices bool,
 ) ([]models.ServingModel, error) {
 	result := make([]models.ServingModel, 0)
 
-	inferenceServices, err := client.ListInferenceServices(ctx, namespace)
-	if err != nil {
-		// A missing CRD (NotFound) or a resource the user may not list
-		// (Forbidden) means the resource type contributes no models.
-		if !apierrors.IsForbidden(err) && !apierrors.IsNotFound(err) {
-			return nil, fmt.Errorf("error fetching InferenceServices: %w", err)
+	var inferenceServices []unstructured.Unstructured
+	if canListInferenceServices {
+		var err error
+		inferenceServices, err = client.ListInferenceServices(ctx, namespace)
+		if err != nil {
+			if !apierrors.IsNotFound(err) {
+				return nil, fmt.Errorf("error fetching InferenceServices: %w", err)
+			}
+			inferenceServices = nil
 		}
-		inferenceServices = nil
 	}
 	for i := range inferenceServices {
 		if model, ok := newServingModelFromInferenceService(&inferenceServices[i]); ok {
@@ -42,14 +48,16 @@ func (r *GuardrailsRepository) GetServingModels(
 		}
 	}
 
-	llmInferenceServices, err := client.ListLLMInferenceServices(ctx, namespace)
-	if err != nil {
-		// A missing CRD (NotFound) or a resource the user may not list
-		// (Forbidden) means the resource type contributes no models.
-		if !apierrors.IsForbidden(err) && !apierrors.IsNotFound(err) {
-			return nil, fmt.Errorf("error fetching LLMInferenceServices: %w", err)
+	var llmInferenceServices []unstructured.Unstructured
+	if canListLLMInferenceServices {
+		var err error
+		llmInferenceServices, err = client.ListLLMInferenceServices(ctx, namespace)
+		if err != nil {
+			if !apierrors.IsNotFound(err) {
+				return nil, fmt.Errorf("error fetching LLMInferenceServices: %w", err)
+			}
+			llmInferenceServices = nil
 		}
-		llmInferenceServices = nil
 	}
 	for i := range llmInferenceServices {
 		if model, ok := newServingModelFromLLMInferenceService(&llmInferenceServices[i]); ok {
@@ -129,13 +137,23 @@ func servingEndpoint(item *unstructured.Unstructured) (string, bool) {
 }
 
 // ensureV1Suffix returns the URL with a /v1 path suffix, stripping trailing
-// slashes first to avoid double slashes.
+// slashes first to avoid double slashes. The suffix goes on the path —
+// appending to the serialized string would land after a query or fragment.
 func ensureV1Suffix(endpoint string) string {
-	endpoint = strings.TrimRight(endpoint, "/")
-	if strings.HasSuffix(endpoint, "/v1") {
-		return endpoint
+	parsed, err := url.Parse(endpoint)
+	if err != nil || parsed.Host == "" {
+		// Not parseable as a URL; fall back to plain string handling.
+		endpoint = strings.TrimRight(endpoint, "/")
+		if strings.HasSuffix(endpoint, "/v1") {
+			return endpoint
+		}
+		return endpoint + "/v1"
 	}
-	return endpoint + "/v1"
+	parsed.Path = strings.TrimRight(parsed.Path, "/")
+	if !strings.HasSuffix(parsed.Path, "/v1") {
+		parsed.Path += "/v1"
+	}
+	return parsed.String()
 }
 
 // hasReadyCondition reports whether the resource reports a Ready condition

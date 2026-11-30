@@ -17,6 +17,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/yaml"
 )
 
@@ -89,8 +90,11 @@ func (r *GuardrailsRepository) GetConfigurations(
 		return nil, fmt.Errorf("error fetching guardrail configurations in namespace %s: %w", namespace, err)
 	}
 
-	// Map each ConfigMap name to the servers whose nemoConfigs reference it.
-	serverRefs, err := r.configMapServerReferences(client, ctx, namespace)
+	// Map each ConfigMap name to the servers whose nemoConfigs reference
+	// it. A user who can read ConfigMaps but not list NemoGuardrails still
+	// gets their configurations — the attachment column is reported as
+	// unavailable instead of failing the whole response.
+	serverRefs, attachmentsUnavailable, err := r.configMapServerReferencesBestEffort(client, ctx, namespace)
 	if err != nil {
 		return nil, err
 	}
@@ -100,6 +104,7 @@ func (r *GuardrailsRepository) GetConfigurations(
 		configMap := &configMaps[i]
 		config := newConfigurationModel(configMap)
 		config.AttachedServers = serverRefs[configMap.Name]
+		config.AttachmentsUnavailable = attachmentsUnavailable
 		configurations = append(configurations, config)
 	}
 
@@ -123,12 +128,15 @@ func (r *GuardrailsRepository) GetConfiguration(
 		return nil, fmt.Errorf("error fetching guardrail configuration %s: %w", name, err)
 	}
 
-	serverRefs, err := r.configMapServerReferences(client, ctx, namespace)
+	// Same best-effort attachment lookup as the list endpoint: an
+	// unreadable server list must not hide a readable configuration.
+	serverRefs, attachmentsUnavailable, err := r.configMapServerReferencesBestEffort(client, ctx, namespace)
 	if err != nil {
 		return nil, err
 	}
 	config := newConfigurationModel(configMap)
 	config.AttachedServers = serverRefs[configMap.Name]
+	config.AttachmentsUnavailable = attachmentsUnavailable
 
 	detail := &models.GuardrailConfigurationDetail{
 		GuardrailConfiguration: config,
@@ -168,6 +176,26 @@ func (r *GuardrailsRepository) configMapServerReferences(
 		}
 	}
 	return refs, nil
+}
+
+// configMapServerReferencesBestEffort is the read-path variant of
+// configMapServerReferences: a user who can read ConfigMaps but cannot
+// list NemoGuardrails (Forbidden) still gets their configurations, with
+// attachment information reported as unavailable rather than failing the
+// whole response. Any other error still propagates.
+func (r *GuardrailsRepository) configMapServerReferencesBestEffort(
+	client k8s.KubernetesClientInterface,
+	ctx context.Context,
+	namespace string,
+) (map[string][]string, bool, error) {
+	refs, err := r.configMapServerReferences(client, ctx, namespace)
+	if err == nil {
+		return refs, false, nil
+	}
+	if apierrors.IsForbidden(err) || apierrors.IsNotFound(err) {
+		return map[string][]string{}, true, nil
+	}
+	return nil, false, err
 }
 
 // newConfigurationModel builds a configuration model from a ConfigMap.
@@ -212,7 +240,21 @@ func (r *GuardrailsRepository) GetTemplate(client k8s.KubernetesClientInterface,
 		return nil, fmt.Errorf("error fetching guardrail template %s: %w", name, err)
 	}
 
+	// The catalog only lists ConfigMaps carrying the guardrails label; the
+	// by-name fetch must apply the same filter, or any ConfigMap in the
+	// namespace could be read through the template detail endpoint. Report
+	// NotFound rather than Forbidden so the response does not confirm that
+	// an unlabeled ConfigMap exists.
+	if configMap.Labels["nemo-guardrails-config"] != "true" {
+		return nil, apierrors.NewNotFound(
+			schema.GroupResource{Group: "", Resource: "configmaps"}, name)
+	}
+
 	template := newTemplateModel(configMap)
+	// Match the list endpoint, which marks every catalog template as
+	// platform-sourced — without this, the detail page labels Red Hat
+	// templates as "Custom".
+	template.Source = "platform"
 	detail := &models.GuardrailTemplateDetail{
 		GuardrailTemplate: template,
 		Files:             make([]models.GuardrailConfigFile, 0, len(configMap.Data)),
@@ -226,10 +268,6 @@ func (r *GuardrailsRepository) GetTemplate(client k8s.KubernetesClientInterface,
 	return detail, nil
 }
 
-// DeleteTemplate deletes a user-created guardrail template. Operator-managed
-// templates and hand-written ConfigMaps are rejected, and so are the
-// per-deployment configuration copies (deleting one would break its
-// deployment).
 // GatewayManagedError reports a mutation attempt against a server running
 // in AI Gateway mode: the operator manages its workloads and configuration
 // copies in the AI Gateway infra namespace, so configurations can only be
@@ -366,41 +404,15 @@ func (r *GuardrailsRepository) ApplyServer(
 		return nil, fmt.Errorf("error fetching guardrails server %s: %w", name, err)
 	}
 
-	// Build the desired nemoConfigs list. For entries already on the
-	// server, mutate the raw entry in place to preserve any fields
-	// hand-authored CRs carry beyond name/configMaps/default (the same
-	// invariant RemoveConfigFromServer and SetDefaultConfig maintain).
-	// New entries are built from scratch.
-	rawEntries := []interface{}{}
-	if serverExists {
-		rawEntries, _, _ = unstructured.NestedSlice(item.Object, "spec", "nemoConfigs")
-	}
-	existingEntries := map[string]map[string]interface{}{}
-	for _, e := range rawEntries {
-		if raw, ok := e.(map[string]interface{}); ok {
-			if nameVal, ok := raw["name"].(string); ok {
-				existingEntries[nameVal] = raw
-			}
-		}
-	}
-	nemoConfigs := make([]interface{}, 0, len(request.Configurations))
-	for i, config := range request.Configurations {
-		isDefault := config.Default || (defaultCount == 0 && i == 0)
-		if raw, ok := existingEntries[config.ConfigurationName]; ok {
-			// Preserve the entry; update the default flag.
-			raw["default"] = isDefault
-			nemoConfigs = append(nemoConfigs, raw)
-		} else {
-			nemoConfigs = append(nemoConfigs, map[string]interface{}{
-				"name":       config.ConfigurationName,
-				"configMaps": []interface{}{config.ConfigurationName},
-				"default":    isDefault,
-			})
-		}
-	}
-
 	var updatedCR *unstructured.Unstructured
 	if !serverExists {
+		// Build the desired nemoConfigs list: a new server starts from
+		// scratch, so every entry is built from the request.
+		nemoConfigs, err := r.buildApplyNemoConfigs(client, ctx, namespace, nil, request)
+		if err != nil {
+			return nil, err
+		}
+
 		// Validate and default the integration mode.
 		integrationMode := request.IntegrationMode
 		if integrationMode == "" {
@@ -449,15 +461,25 @@ func (r *GuardrailsRepository) ApplyServer(
 			return nil, err
 		}
 	} else {
-		// Gateway-managed servers cannot be edited.
-		if nestedBool(item, "spec", "aiGatewayMode") {
-			return nil, &GatewayManagedError{Server: name}
-		}
-
 		// Update: replace the nemoConfigs list in one operation. Retry
 		// on conflict — the operator may be reconciling concurrently.
+		// Every attempt rebuilds the desired list from the freshly read
+		// CR and re-checks the gateway lock, so a concurrent writer's
+		// changes to retained entries are never overwritten with values
+		// from a stale snapshot.
 		for attempt := 0; attempt < 3; attempt++ {
-			if err := unstructured.SetNestedSlice(item.Object, nemoConfigs, "spec", "nemoConfigs"); err != nil {
+			// Gateway-managed servers cannot be edited — re-checked on
+			// every attempt against the current snapshot.
+			if nestedBool(item, "spec", "aiGatewayMode") {
+				return nil, &GatewayManagedError{Server: name}
+			}
+
+			attemptEntries, _, _ := unstructured.NestedSlice(item.Object, "spec", "nemoConfigs")
+			attemptConfigs, err := r.buildApplyNemoConfigs(client, ctx, namespace, attemptEntries, request)
+			if err != nil {
+				return nil, err
+			}
+			if err := unstructured.SetNestedSlice(item.Object, attemptConfigs, "spec", "nemoConfigs"); err != nil {
 				return nil, fmt.Errorf("error setting configurations on server %s: %w", name, err)
 			}
 			updatedCR, err = client.UpdateNemoGuardrails(ctx, namespace, item)
@@ -467,7 +489,7 @@ func (r *GuardrailsRepository) ApplyServer(
 			if !apierrors.IsConflict(err) {
 				return nil, err
 			}
-			// Conflict: re-fetch and retry.
+			// Conflict: re-fetch and retry against the fresh resource.
 			item, err = client.GetNemoGuardrails(ctx, namespace, name)
 			if err != nil {
 				return nil, fmt.Errorf("error re-fetching guardrails server %s: %w", name, err)
@@ -492,10 +514,122 @@ func (r *GuardrailsRepository) ApplyServer(
 	return detail, nil
 }
 
-// DeleteDeployment deletes a NemoGuardrails deployment and the ConfigMap
-// copies the dashboard created for it. ConfigMaps that are not
-// dashboard-managed (for example user-created templates referenced by a
-// hand-written CR) are left in place.
+// buildApplyNemoConfigs builds the desired nemoConfigs list for an apply
+// request against the given current entries snapshot. Entries are matched
+// by their ConfigMap references first (older deployment-era servers use
+// entry IDs that differ from their ConfigMap names), with entry name as
+// fallback. Matched entries are carried over in place to preserve their
+// ID and any fields hand-authored CRs carry; new entries are built from
+// scratch. Unmanageable entries — whose ConfigMaps exist but are not in
+// the dashboard's configurations catalog — are preserved, since the user
+// cannot see or edit them and dropping them would silently remove working
+// guardrails. Entries referencing labeled ConfigMaps absent from the
+// request were intentionally deselected by the user; entries referencing
+// non-existent ConfigMaps are stale and dropped.
+func (r *GuardrailsRepository) buildApplyNemoConfigs(
+	client k8s.KubernetesClientInterface,
+	ctx context.Context,
+	namespace string,
+	rawEntries []interface{},
+	request models.GuardrailServerApplyRequest,
+) ([]interface{}, error) {
+	defaultCount := 0
+	for _, config := range request.Configurations {
+		if config.Default {
+			defaultCount++
+		}
+	}
+
+	// Index entries by the ConfigMaps they reference and by entry name.
+	entryIndexByConfigMap := map[string]int{}
+	entryIndexByName := map[string]int{}
+	for i, e := range rawEntries {
+		raw, ok := e.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		if configMaps, ok := raw["configMaps"].([]interface{}); ok {
+			for _, cm := range configMaps {
+				if cmName, ok := cm.(string); ok {
+					entryIndexByConfigMap[cmName] = i
+				}
+			}
+		}
+		if nameVal, ok := raw["name"].(string); ok {
+			entryIndexByName[nameVal] = i
+		}
+	}
+
+	matchedIndices := map[int]bool{}
+	nemoConfigs := make([]interface{}, 0, len(request.Configurations))
+	for i, config := range request.Configurations {
+		isDefault := config.Default || (defaultCount == 0 && i == 0)
+		entryIdx, ok := entryIndexByConfigMap[config.ConfigurationName]
+		if !ok {
+			entryIdx, ok = entryIndexByName[config.ConfigurationName]
+		}
+		if ok {
+			// Preserve the matched entry (its ID, configMaps, and any
+			// custom fields); update only the default flag.
+			raw := rawEntries[entryIdx].(map[string]interface{})
+			raw["default"] = isDefault
+			nemoConfigs = append(nemoConfigs, raw)
+			matchedIndices[entryIdx] = true
+		} else {
+			nemoConfigs = append(nemoConfigs, map[string]interface{}{
+				"name":       config.ConfigurationName,
+				"configMaps": []interface{}{config.ConfigurationName},
+				"default":    isDefault,
+			})
+		}
+	}
+
+	for i, e := range rawEntries {
+		if matchedIndices[i] {
+			continue
+		}
+		raw, ok := e.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		configMaps, ok := raw["configMaps"].([]interface{})
+		if !ok || len(configMaps) == 0 {
+			continue
+		}
+		// Preserve only entries whose ConfigMaps exist but are not in
+		// the configurations catalog (unlabeled).
+		allMissing := true
+		anyUnlabeled := false
+		for _, cm := range configMaps {
+			cmName, ok := cm.(string)
+			if !ok {
+				continue
+			}
+			cmObj, err := client.GetConfigMap(ctx, namespace, cmName)
+			if err != nil {
+				continue
+			}
+			allMissing = false
+			if cmObj.Labels["nemo-guardrails-config"] != "true" {
+				anyUnlabeled = true
+			} else {
+				// A labeled ConfigMap exists — the entry is manageable
+				// and was intentionally deselected.
+				allMissing = false
+				anyUnlabeled = false
+				break
+			}
+		}
+		if anyUnlabeled && !allMissing {
+			nemoConfigs = append(nemoConfigs, raw)
+		}
+	}
+	return nemoConfigs, nil
+}
+
+// DeleteServer deletes a NemoGuardrails deployment. Its configuration
+// ConfigMaps are kept as detached configurations the user manages from the
+// configurations tab.
 func (r *GuardrailsRepository) DeleteServer(
 	client k8s.KubernetesClientInterface,
 	ctx context.Context,
@@ -694,7 +828,6 @@ func validateTemplateRails(configYAML string) error {
 	if len(rails) == 0 {
 		return nil
 	}
-
 
 	promptTasks := map[string]bool{}
 	if prompts, ok := parsed["prompts"].([]interface{}); ok {
@@ -901,6 +1034,15 @@ func (r *GuardrailsRepository) CreateConfigurationFromTemplate(
 		return nil, fmt.Errorf("error fetching guardrail template %s: %w", request.TemplateName, err)
 	}
 
+	// Same label gate as the template detail endpoint: the clone copies the
+	// ConfigMap's full data into the user's namespace, so an unlabeled
+	// ConfigMap must not be clonable through this path. NotFound avoids
+	// confirming its existence.
+	if template.Labels["nemo-guardrails-config"] != "true" {
+		return nil, apierrors.NewNotFound(
+			schema.GroupResource{Group: "", Resource: "configmaps"}, request.TemplateName)
+	}
+
 	// Clone the template ConfigMap into the user's namespace as a
 	// configuration: the whole file set (config.yaml, rails.co,
 	// actions.py, ...) is copied — nothing references the original.
@@ -1080,8 +1222,8 @@ func (r *GuardrailsRepository) AttachConfigurationToServer(
 						constants.DashboardManagedLabel: "true",
 					},
 					"annotations": map[string]interface{}{
-						constants.EnableAuthAnnotation: "true",
-						constants.IntegrationModeAnnotation:   integrationMode,
+						constants.EnableAuthAnnotation:      "true",
+						constants.IntegrationModeAnnotation: integrationMode,
 					},
 				},
 				"spec": spec,
@@ -1198,11 +1340,28 @@ func (r *GuardrailsRepository) RemoveConfigFromServer(
 		return false, fmt.Errorf("error reading configurations of server %s", serverName)
 	}
 	remaining := make([]interface{}, 0, len(rawEntries)-1)
+	detachedIsDefault := false
+	hasDefault := false
 	for _, e := range rawEntries {
-		if entry, ok := e.(map[string]interface{}); ok && entry["name"] == configID {
+		entry, ok := e.(map[string]interface{})
+		if ok && entry["name"] == configID {
+			if isDefault, ok := entry["default"].(bool); ok && isDefault {
+				detachedIsDefault = true
+			}
 			continue
 		}
+		if isDefault, ok := entry["default"].(bool); ok && isDefault {
+			hasDefault = true
+		}
 		remaining = append(remaining, e)
+	}
+	// Detaching the default would leave a multi-config server with no
+	// default — ApplyServer always designates one. Promote the first
+	// remaining entry, mirroring ApplyServer's first-entry fallback.
+	if detachedIsDefault && !hasDefault && len(remaining) > 0 {
+		if first, ok := remaining[0].(map[string]interface{}); ok {
+			first["default"] = true
+		}
 	}
 	if err := unstructured.SetNestedSlice(item.Object, remaining, "spec", "nemoConfigs"); err != nil {
 		return false, fmt.Errorf("error removing configuration from server %s: %w", serverName, err)

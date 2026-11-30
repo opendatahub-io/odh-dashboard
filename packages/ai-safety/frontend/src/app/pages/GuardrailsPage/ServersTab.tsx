@@ -50,19 +50,22 @@ const ServersTab: React.FC<ServersTabProps> = ({
   serversLoaded,
   serversError,
 }) => {
-  if (!serversLoaded) {
-    return (
-      <Bullseye data-testid="guardrails-servers-loading">
-        <Spinner />
-      </Bullseye>
-    );
-  }
-
+  // An initial request failure leaves loaded false; check the error first
+  // so the user sees the failure (including permission denials) instead
+  // of a spinner that never ends.
   if (serversError) {
     return (
       <Alert variant="danger" title="Failed to load guardrails servers" isInline>
         {serversError.message}
       </Alert>
+    );
+  }
+
+  if (!serversLoaded) {
+    return (
+      <Bullseye data-testid="guardrails-servers-loading">
+        <Spinner />
+      </Bullseye>
     );
   }
 

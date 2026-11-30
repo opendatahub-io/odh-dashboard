@@ -195,6 +195,7 @@ cd frontend && pnpm run test:cypress-ci -- --spec "**/testfile.cy.ts"
 | DELETE | `/api/v1/guardrails/configurations/{name}`                  | Delete a configuration (blocked while attached, 409)          |
 | GET    | `/api/v1/guardrails/servers`                                | List NemoGuardrails servers in a namespace                    |
 | GET    | `/api/v1/guardrails/servers/{name}`                         | Get a server with its full specification                      |
+| PUT    | `/api/v1/guardrails/servers/{name}`                         | Atomic apply: create/update a server's complete desired state |
 | DELETE | `/api/v1/guardrails/servers/{name}`                         | Delete a server CR (configurations remain, detached)          |
 | POST   | `/api/v1/guardrails/servers/{name}/configs`                 | Attach configurations, creating the server when absent        |
 | DELETE | `/api/v1/guardrails/servers/{name}/configs/{configId}`      | Detach a configuration (last one deletes the server)          |

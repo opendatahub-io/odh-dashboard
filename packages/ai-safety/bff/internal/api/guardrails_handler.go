@@ -131,7 +131,13 @@ func (app *App) CreateGuardrailConfigurationHandler(w http.ResponseWriter, r *ht
 		switch {
 		case apierrors.IsAlreadyExists(err):
 			app.conflictResponse(w, r, err)
+		case apierrors.IsForbidden(err):
+			app.forbiddenResponse(w, r, err.Error())
+		case apierrors.IsNotFound(err):
+			app.notFoundResponse(w, r)
 		default:
+			// Validation errors from the repository (name, model
+			// wiring, YAML) are client errors, not server faults.
 			app.badRequestResponse(w, r, err)
 		}
 		return
@@ -143,10 +149,10 @@ func (app *App) CreateGuardrailConfigurationHandler(w http.ResponseWriter, r *ht
 	}
 }
 
-// UpdateGuardrailTemplateHandler updates a dashboard-created user template's
-// config.yaml and description. Access is gated by a SelfSubjectAccessReview
-// for ConfigMap updates in the namespace; the platform template namespace is
-// always rejected.
+// UpdateGuardrailConfigurationHandler updates a dashboard-managed
+// configuration's files (config.yaml and description). Access is gated by a
+// SelfSubjectAccessReview for ConfigMap updates in the namespace;
+// hand-authored ConfigMaps are rejected.
 func (app *App) UpdateGuardrailConfigurationHandler(w http.ResponseWriter, r *http.Request, ps httprouter.Params) {
 	ctx := r.Context()
 	name := ps.ByName("name")
@@ -203,7 +209,13 @@ func (app *App) UpdateGuardrailConfigurationHandler(w http.ResponseWriter, r *ht
 			app.notFoundResponse(w, r)
 		case errors.As(err, &notManaged):
 			app.forbiddenResponse(w, r, err.Error())
+		case apierrors.IsForbidden(err):
+			app.forbiddenResponse(w, r, err.Error())
+		case apierrors.IsConflict(err):
+			app.conflictResponse(w, r, err)
 		default:
+			// Validation errors from the repository (name, model
+			// wiring, YAML) are client errors, not server faults.
 			app.badRequestResponse(w, r, err)
 		}
 		return
@@ -254,7 +266,8 @@ func (app *App) GetServingModelsHandler(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 
-	servingModels, err := app.repositories.Guardrails.GetServingModels(client, ctx, namespace)
+	servingModels, err := app.repositories.Guardrails.GetServingModels(
+		client, ctx, namespace, canListIS, canListLLM)
 	if err != nil {
 		app.serverErrorResponse(w, r, err)
 		return
@@ -905,10 +918,10 @@ func (app *App) DeleteGuardrailServerHandler(w http.ResponseWriter, r *http.Requ
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// DeleteGuardrailTemplateHandler deletes a user-created guardrail template.
-// Access is gated by a SelfSubjectAccessReview for deleting ConfigMaps in the
-// namespace; operator-managed templates and deployment configuration copies
-// are rejected.
+// DeleteGuardrailConfigurationHandler deletes a dashboard-managed guardrail
+// configuration. Access is gated by a SelfSubjectAccessReview for deleting
+// ConfigMaps in the namespace; configurations referenced by a server and
+// hand-authored ConfigMaps are rejected.
 func (app *App) DeleteGuardrailConfigurationHandler(w http.ResponseWriter, r *http.Request, ps httprouter.Params) {
 	ctx := r.Context()
 	name := ps.ByName("name")

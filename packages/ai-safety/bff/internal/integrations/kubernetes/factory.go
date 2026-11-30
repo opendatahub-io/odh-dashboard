@@ -123,8 +123,6 @@ type TokenClientFactory struct {
 	// internalClient is a lazily-created client using the BFF's own credentials,
 	// used for platform-level reads (guardrail template catalog).
 	internalClient      KubernetesClientInterface
-	internalClientErr   error
-	internalClientOnce  bool
 	internalClientMutex sync.Mutex
 }
 
@@ -138,20 +136,20 @@ func NewTokenClientFactory(logger *slog.Logger, cfg config.EnvConfig) Kubernetes
 }
 
 // GetInternalClient lazily creates and caches a client using the BFF's own
-// credentials for platform-level reads.
+// credentials for platform-level reads. Construction failures are not
+// cached: a transient failure (for example a briefly unreadable kubeconfig)
+// must not disable catalog reads until restart.
 func (f *TokenClientFactory) GetInternalClient() (KubernetesClientInterface, error) {
 	f.internalClientMutex.Lock()
 	defer f.internalClientMutex.Unlock()
 
-	if f.internalClientOnce {
-		return f.internalClient, f.internalClientErr
+	if f.internalClient != nil {
+		return f.internalClient, nil
 	}
-	f.internalClientOnce = true
 
 	client, err := newInternalKubernetesClient(f.Logger)
 	if err != nil {
-		f.internalClientErr = fmt.Errorf("failed to create internal Kubernetes client: %w", err)
-		return nil, f.internalClientErr
+		return nil, fmt.Errorf("failed to create internal Kubernetes client: %w", err)
 	}
 	f.internalClient = client
 	return f.internalClient, nil

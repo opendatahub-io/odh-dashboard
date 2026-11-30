@@ -53,6 +53,10 @@ type GuardrailConfiguration struct {
 	// AttachedServers lists the names of guardrails servers whose
 	// nemoConfigs reference this configuration's ConfigMaps.
 	AttachedServers []string `json:"attachedServers,omitempty"`
+	// AttachmentsUnavailable reports that the server-reference lookup was
+	// denied: the user may not list guardrails servers, so the (empty)
+	// attachedServers must not be read as "not attached".
+	AttachmentsUnavailable bool `json:"attachmentsUnavailable,omitempty"`
 }
 
 // GuardrailConfigurationDetail is a configuration with full file contents.

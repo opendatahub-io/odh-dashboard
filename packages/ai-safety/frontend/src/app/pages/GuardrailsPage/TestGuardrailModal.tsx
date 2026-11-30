@@ -51,7 +51,10 @@ const TestGuardrailModal: React.FC<TestGuardrailModalProps> = ({
       return;
     }
     setIsRunning(true);
+    // Clear the previous run's outcome together — a stale verdict next to
+    // a new error reads as the result of the new message.
     setError(null);
+    setResult(null);
     try {
       // The BFF resolves the wired model name (configuration or the guardrail
       // service itself); the test only needs the message.

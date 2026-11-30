@@ -63,6 +63,7 @@ make run LOG_LEVEL=DEBUG
 | `-mock-bff-clients` | `MOCK_BFF_CLIENTS` | Use mock BFF clients (no real HTTP calls to other BFFs) |
 | `-guardrails-template-namespace` | `GUARDRAILS_TEMPLATE_NAMESPACE` | Namespace holding the guardrail template ConfigMaps (default `redhat-ods-applications`) |
 | `-guardrails-dial-map` | `GUARDRAILS_DIAL_MAP` | Local dev only: map guardrail service hostnames to alternate dial addresses (see below) |
+| `-guardrails-route-suffix` | `GUARDRAILS_ROUTE_SUFFIX` | Local dev only: reach guardrails through routes (`<name>-<namespace>.<suffix>`) with `GUARDRAILS_ROUTE_CAS` PEM bundle instead of service URLs (see below) |
 
 TLS: If both `cert-file` and `key-file` are provided the server starts with HTTPS.
 

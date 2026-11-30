@@ -92,22 +92,36 @@ const DeleteTemplateModal: React.FC<DeleteTemplateModalProps> = ({
             deleting it.
           </Alert>
         )}
-        {!(configuration.attachedServers && configuration.attachedServers.length > 0) && (
-          <>
-            <p>It is not attached to any server.</p>
-            <br />
-            <p>
-              Type <strong>{configuration.name}</strong> to confirm deletion:
-            </p>
-            <TextInput
-              id="delete-configuration-confirm"
-              aria-label="Type the configuration name to confirm deletion"
-              value={confirmValue}
-              onChange={(_event, value) => setConfirmValue(value)}
-              data-testid="delete-configuration-confirm-input"
-            />
-          </>
+        {configuration.attachmentsUnavailable && (
+          <Alert
+            variant="info"
+            title="Attachments unknown"
+            isInline
+            className="pf-v6-u-mt-md"
+            data-testid="delete-configuration-attachments-unknown"
+          >
+            You do not have permission to list guardrails servers in this project, so attachment
+            information is unavailable. Deletion is refused while any server references this
+            configuration.
+          </Alert>
         )}
+        {!configuration.attachmentsUnavailable &&
+          !(configuration.attachedServers && configuration.attachedServers.length > 0) && (
+            <>
+              <p>It is not attached to any server.</p>
+              <br />
+              <p>
+                Type <strong>{configuration.name}</strong> to confirm deletion:
+              </p>
+              <TextInput
+                id="delete-configuration-confirm"
+                aria-label="Type the configuration name to confirm deletion"
+                value={confirmValue}
+                onChange={(_event, value) => setConfirmValue(value)}
+                data-testid="delete-configuration-confirm-input"
+              />
+            </>
+          )}
         {error && (
           <Alert
             variant="danger"

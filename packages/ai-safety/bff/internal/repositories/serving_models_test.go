@@ -151,7 +151,7 @@ func TestGetServingModels(t *testing.T) {
 	}
 
 	repo := NewGuardrailsRepository(nil)
-	models, err := repo.GetServingModels(client, context.Background(), "my-ns")
+	models, err := repo.GetServingModels(client, context.Background(), "my-ns", true, true)
 	require.NoError(t, err)
 	require.Len(t, models, 1)
 	assert.Equal(t, "frauddetection", models[0].Name)
@@ -159,15 +159,45 @@ func TestGetServingModels(t *testing.T) {
 	assert.True(t, models[0].Ready)
 }
 
-func TestGetServingModelsSkipsForbiddenResources(t *testing.T) {
+func TestGetServingModelsPermissionGatesResourceTypes(t *testing.T) {
+	// Internal authentication mode: both lists run with the BFF's
+	// credentials and would succeed; the permission flags must gate which
+	// resource type is listed at all. A user allowed to list only
+	// InferenceServices must not receive LLMInferenceServices.
+	isvc := testInferenceService("my-ns", "frauddetection", nil, map[string]interface{}{
+		"address": map[string]interface{}{"url": "http://frauddetection-predictor.my-ns.svc.cluster.local:8080"},
+	})
+	llm := unstructured.Unstructured{Object: map[string]interface{}{
+		"apiVersion": "serving.kserve.io/v1alpha1",
+		"kind":       "LLMInferenceService",
+		"metadata": map[string]interface{}{
+			"namespace": "my-ns",
+			"name":      "my-llm",
+		},
+		"spec": map[string]interface{}{
+			"model": map[string]interface{}{"name": "my-llm"},
+		},
+		"status": map[string]interface{}{
+			"address": map[string]interface{}{"url": "http://my-llm.my-ns.svc.cluster.local:8080"},
+		},
+	}}
 	client := &fakeGuardrailsClient{
-		forbidInferenceList: true,
+		inferenceServices:    []unstructured.Unstructured{isvc},
+		llmInferenceServices: []unstructured.Unstructured{llm},
 	}
 
 	repo := NewGuardrailsRepository(nil)
-	models, err := repo.GetServingModels(client, context.Background(), "my-ns")
+	models, err := repo.GetServingModels(client, context.Background(), "my-ns", true, false)
 	require.NoError(t, err)
-	assert.Empty(t, models)
+	require.Len(t, models, 1)
+	assert.Equal(t, "frauddetection", models[0].Name,
+		"a user without LLMInferenceService list permission must not receive them")
+
+	models, err = repo.GetServingModels(client, context.Background(), "my-ns", false, true)
+	require.NoError(t, err)
+	require.Len(t, models, 1)
+	assert.Equal(t, "my-llm", models[0].Name,
+		"a user without InferenceService list permission must not receive them")
 }
 
 func TestGetServingModelsSkipsResourcesWithoutEndpoint(t *testing.T) {
@@ -177,7 +207,7 @@ func TestGetServingModelsSkipsResourcesWithoutEndpoint(t *testing.T) {
 	}
 
 	repo := NewGuardrailsRepository(nil)
-	models, err := repo.GetServingModels(client, context.Background(), "my-ns")
+	models, err := repo.GetServingModels(client, context.Background(), "my-ns", true, true)
 	require.NoError(t, err)
 	assert.Empty(t, models)
 }
