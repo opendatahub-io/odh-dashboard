@@ -220,7 +220,11 @@ func (r *NamespaceAccessRepository) Discover(ctx context.Context, client k8s.Kub
 	// decided counts candidates with a reliable answer, denials included: one
 	// reliable denial makes an empty result partial, not unavailable.
 	decided := 0
+	undecided := false
 	for _, res := range results {
+		if res.outcome == outcomeReviewFailed || res.failed > 0 || res.readFailed {
+			undecided = true
+		}
 		switch res.outcome {
 		case outcomeAuthorized:
 			namespaces = append(namespaces, res.access)
@@ -246,7 +250,9 @@ func (r *NamespaceAccessRepository) Discover(ctx context.Context, client k8s.Kub
 
 	sharedPerms, sharedFailed := r.runMatrix(ctx, lim, client, identity, r.sharedNamespace, sharedNamespacePermissionMatrix)
 	issues.add(models.IssueSharedAccessReviewFailed, sharedFailed)
-	if ctx.Err() != nil {
+	// The deadline matters only when it left something undecided: a review
+	// that completed just before it is a reliable answer.
+	if ctx.Err() != nil && (undecided || sharedFailed > 0) {
 		issues.add(models.IssueDiscoveryDeadlineExceeded, 1)
 	}
 	shared := models.SharedNamespaceAccess{Namespace: r.sharedNamespace, Permissions: sharedPerms}
@@ -275,9 +281,10 @@ func (r *NamespaceAccessRepository) Get(ctx context.Context, client k8s.Kubernet
 	defer cancel()
 	lim := r.newLimiter()
 	res := r.evaluate(ctx, lim, client, identity, name, knownNamespaces{})
-	if ctx.Err() != nil {
+	if ctx.Err() != nil && (res.failed > 0 || res.readFailed) {
 		// Reviews left pending at the deadline were not decided; a lookup
-		// does not report a half-evaluated namespace as a success.
+		// does not report a half-evaluated namespace as a success. One whose
+		// reviews all completed before the deadline keeps its answer.
 		return models.NamespaceAccess{}, ErrNamespaceAccessReviewFailed
 	}
 	switch res.outcome {

@@ -342,6 +342,8 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
               const incoming = [...listed, found];
               setProjectData((previous) => mergeProjects(previous, incoming));
             } else {
+              // A complete listing is the caller's cluster list, which already
+              // holds every project a by-name lookup could have verified.
               setProjectData(listed);
             }
             setListingUnavailable(partial);
