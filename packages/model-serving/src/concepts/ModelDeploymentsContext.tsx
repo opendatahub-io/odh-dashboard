@@ -177,19 +177,22 @@ export const ModelDeploymentsProvider: React.FC<ModelDeploymentsProviderProps> =
           return null;
         }
 
-        return projects.map((project) => (
-          <PlatformDeploymentWatcher
-            key={`${platformId}-${project.metadata.name}`}
-            platformId={`${platformId}/${project.metadata.name}`}
-            watcher={watcher}
-            project={project}
-            labelSelectors={labelSelectors}
-            onStateChange={updatePlatformDeployments}
-            unloadPlatformDeployments={unloadPlatformDeployments}
-            filterFn={filterFn}
-            skipInaccessibleProjects={skipInaccessibleProjects}
-          />
-        ));
+        return projects.map((project) => {
+          const watcherKey = `${platformId}/${project.metadata.name}`;
+          return (
+            <PlatformDeploymentWatcher
+              key={watcherKey}
+              platformId={watcherKey}
+              watcher={watcher}
+              project={project}
+              labelSelectors={labelSelectors}
+              onStateChange={updatePlatformDeployments}
+              unloadPlatformDeployments={unloadPlatformDeployments}
+              filterFn={filterFn}
+              skipInaccessibleProjects={skipInaccessibleProjects}
+            />
+          );
+        });
       })}
       {children}
     </ModelDeploymentsContext.Provider>

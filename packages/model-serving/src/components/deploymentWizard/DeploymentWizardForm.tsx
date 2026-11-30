@@ -158,6 +158,7 @@ const DeploymentWizardForm: React.FC<DeploymentWizardFormProps> = ({
     isLoading,
     isReadinessLoading,
     accessReason,
+    accessLoading,
     submitError,
     clearSubmitError,
   } = useModelDeploymentSubmit(
@@ -252,7 +253,7 @@ const DeploymentWizardForm: React.FC<DeploymentWizardFormProps> = ({
           dispatch={wizardFormData.dispatch}
         />
         {accessReason && currentProjectName && (
-          <Alert isInline variant="info" title={accessReason} />
+          <Alert isInline variant={accessLoading ? 'info' : 'warning'} title={accessReason} />
         )}
         {isExitModalOpen && (
           <ExitDeploymentModal onClose={closeExitModal} onConfirm={handleExitConfirm} />
