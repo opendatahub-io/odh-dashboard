@@ -175,6 +175,58 @@ describe('pipeline topology parseUtils', () => {
         taskId: 'task.test-task-id',
       });
     });
+
+    it('should prefer task detail over driver entry when driver appears first', () => {
+      const testRunDetails: RunDetailsKF = {
+        pipeline_context_id: 'pipeline-context-id',
+        pipeline_run_context_id: 'pipeline-run-context-id',
+        task_details: [
+          // Driver entry appears first
+          {
+            run_id: 'test-run-id',
+            task_id: testTaskId,
+            create_time: '2024-01-01T00:00:00Z',
+            start_time: '2024-01-02T00:00:00Z',
+            end_time: '2024-01-03T00:00:00Z',
+            display_name: `${testTaskId}-driver`,
+            state: RuntimeStateKF.RUNNING,
+            child_tasks: [
+              {
+                task_id: `${testTaskId}-driver`,
+                pod_name: 'driver-pod-name', // Wrong pod name
+              },
+            ],
+          },
+          // Actual task entry appears second
+          {
+            run_id: 'test-run-id',
+            task_id: testTaskId,
+            create_time: '2024-01-01T00:00:00Z',
+            start_time: '2024-01-04T00:00:00Z',
+            end_time: '2024-01-05T00:00:00Z',
+            display_name: testTaskId,
+            state: RuntimeStateKF.SUCCEEDED,
+            child_tasks: [
+              {
+                task_id: testTaskId,
+                pod_name: 'actual-task-pod-name', // Correct pod name
+              },
+            ],
+          },
+        ],
+      };
+
+      const result = parseRuntimeInfoFromRunDetails(testTaskId, testRunDetails);
+
+      // Should use times and pod name from actual task, not driver
+      expect(result).toEqual({
+        completeTime: '2024-01-05T00:00:00Z',
+        podName: 'actual-task-pod-name', // NOT 'driver-pod-name'
+        startTime: '2024-01-04T00:00:00Z',
+        state: 'SUCCEEDED',
+        taskId: 'task.test-task-id',
+      });
+    });
   });
 
   describe('parseRuntimeInfoFromTasks', () => {

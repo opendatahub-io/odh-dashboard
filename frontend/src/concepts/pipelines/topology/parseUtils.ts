@@ -194,12 +194,18 @@ export const parseRuntimeInfoFromRunDetails = (
     return undefined;
   }
 
+  // Prefer the task's own detail over its driver entry ("<taskId>-driver"); the
+  // driver entry can appear first in task_details and points at a driver pod
+  const [taskDetail = thisTaskDetail[0]] = thisTaskDetail.filter(
+    ({ display_name: name }) => name === taskId,
+  );
+
   return {
-    startTime: thisTaskDetail[0].start_time,
-    completeTime: thisTaskDetail[0].end_time,
+    startTime: taskDetail.start_time,
+    completeTime: taskDetail.end_time,
     state: lowestProgress(thisTaskDetail),
     taskId: `task.${taskId}`,
-    podName: thisTaskDetail[0].child_tasks?.find((o) => o.pod_name)?.pod_name,
+    podName: taskDetail.child_tasks?.find((o) => o.pod_name)?.pod_name,
   };
 };
 
