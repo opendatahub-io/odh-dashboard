@@ -4,7 +4,11 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom';
 import { mockUseAssignHardwareProfileResult } from '@odh-dashboard/hardware-profiles/__mocks__/mockUseAssignHardwareProfileResult';
 import { useAssignHardwareProfile } from '@odh-dashboard/hardware-profiles/shared/useAssignHardwareProfile';
-import { HostApiCoreContext, type HostApiCoreServices } from '@odh-dashboard/plugin-core/host-api';
+import {
+  DeploymentApiContext,
+  HostApiCoreContext,
+  type HostApiCoreServices,
+} from '@odh-dashboard/plugin-core/host-api';
 import { ModelDeploymentState } from '@odh-dashboard/model-serving/shared';
 import { Deployment, isModelServingStartStopAction } from '../../../../extension-points';
 import { mockExtensions } from '../../../__tests__/mockUtils';
@@ -93,23 +97,24 @@ const renderWithRouter = (component: React.ReactElement) => {
   return render(<MemoryRouter>{component}</MemoryRouter>);
 };
 
+const deploymentApi = {
+  group: 'serving.kserve.io',
+  resource: 'llminferenceservices',
+  resources: { llminferenceservices: ['update', 'delete', 'patch'] },
+};
+
 const DeploymentAccessHost: React.FC<
   React.PropsWithChildren<{ checkAccess: HostApiCoreServices['checkAccess'] }>
 > = ({ checkAccess, children }) => {
   const core = React.useContext(HostApiCoreContext);
-  const value = React.useMemo(
-    () => ({
-      ...core,
-      checkAccess,
-      deploymentApi: {
-        group: 'serving.kserve.io',
-        resource: 'llminferenceservices',
-        resources: { llminferenceservices: ['update', 'delete', 'patch'] },
-      },
-    }),
-    [core, checkAccess],
+  const value = React.useMemo(() => ({ ...core, checkAccess }), [core, checkAccess]);
+  return (
+    <HostApiCoreContext.Provider value={value}>
+      <DeploymentApiContext.Provider value={deploymentApi}>
+        {children}
+      </DeploymentApiContext.Provider>
+    </HostApiCoreContext.Provider>
   );
-  return <HostApiCoreContext.Provider value={value}>{children}</HostApiCoreContext.Provider>;
 };
 
 describe('DeploymentsTableRow', () => {

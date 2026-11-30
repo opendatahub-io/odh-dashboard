@@ -1,12 +1,12 @@
 import * as React from 'react';
+import type { DeploymentApi } from '@odh-dashboard/plugin-core/host-api';
 import { LLMInferenceServiceModel } from '@odh-dashboard/llmd-serving/types';
 
 const { apiGroup, apiVersion, plural } = LLMInferenceServiceModel;
 const groupVersion = `${apiGroup}/${apiVersion}`;
 
 export type LLMdDiscovery =
-  | { status: 'disabled' | 'pending' }
-  | { status: 'missing' | 'denied' | 'failed'; message: string }
+  | NonNullable<DeploymentApi['discovery']>
   | { status: 'available'; resources: Record<string, string[]> };
 
 const pendingDiscovery: LLMdDiscovery = { status: 'pending' };

@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { renderHook, waitFor } from '@testing-library/react';
-import { HostApiCoreContext } from '@odh-dashboard/plugin-core/host-api';
+import { DeploymentApiContext } from '@odh-dashboard/plugin-core/host-api';
 import { K8sStatusError, useK8sWatchResource } from '@openshift/dynamic-plugin-sdk-utils';
 import { LLMInferenceServiceModel } from '../../types';
 import { useDeploymentWatch } from '../useDeploymentWatch';
@@ -36,22 +36,20 @@ describe('useDeploymentWatch', () => {
       } as Response;
     });
     const Wrapper: React.FC<React.PropsWithChildren> = ({ children }) => {
-      const core = React.useContext(HostApiCoreContext);
       const attempt = discoveryAttempt;
       const value = React.useMemo(
         () => ({
-          ...core,
-          deploymentApi: {
-            group: LLMInferenceServiceModel.apiGroup,
-            resource: LLMInferenceServiceModel.plural,
-            resources: {},
-            watchFetch,
-            discoveryAttempt: attempt,
-          },
+          group: LLMInferenceServiceModel.apiGroup,
+          resource: LLMInferenceServiceModel.plural,
+          resources: {},
+          watchFetch,
+          discoveryAttempt: attempt,
         }),
-        [core, attempt],
+        [attempt],
       );
-      return <HostApiCoreContext.Provider value={value}>{children}</HostApiCoreContext.Provider>;
+      return (
+        <DeploymentApiContext.Provider value={value}>{children}</DeploymentApiContext.Provider>
+      );
     };
 
     const { result, rerender } = renderHook(
@@ -88,22 +86,17 @@ describe('useDeploymentWatch', () => {
         }),
       } as Response;
     };
-    const Wrapper: React.FC<React.PropsWithChildren> = ({ children }) => {
-      const core = React.useContext(HostApiCoreContext);
-      const value = React.useMemo(
-        () => ({
-          ...core,
-          deploymentApi: {
-            group: LLMInferenceServiceModel.apiGroup,
-            resource: LLMInferenceServiceModel.plural,
-            resources: {},
-            watchFetch,
-          },
-        }),
-        [core],
-      );
-      return <HostApiCoreContext.Provider value={value}>{children}</HostApiCoreContext.Provider>;
+    const deploymentApi = {
+      group: LLMInferenceServiceModel.apiGroup,
+      resource: LLMInferenceServiceModel.plural,
+      resources: {},
+      watchFetch,
     };
+    const Wrapper: React.FC<React.PropsWithChildren> = ({ children }) => (
+      <DeploymentApiContext.Provider value={deploymentApi}>
+        {children}
+      </DeploymentApiContext.Provider>
+    );
 
     const { result, rerender, unmount } = renderHook(
       (namespace) => useDeploymentWatch(LLMInferenceServiceModel, namespace),

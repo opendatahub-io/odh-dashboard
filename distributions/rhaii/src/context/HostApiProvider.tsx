@@ -2,6 +2,7 @@ import { NoopAnalyticsTrackingProvider } from '@odh-dashboard/analytics/react';
 import * as React from 'react';
 import { k8sPatchResource } from '@openshift/dynamic-plugin-sdk-utils';
 import {
+  DeploymentApiContext,
   HostApiContext,
   HostApiCoreContext,
   HostApiInfraContext,
@@ -9,6 +10,7 @@ import {
   type HostApiInfraServices,
   type HostApiServices,
   type ClusterSettingsType,
+  type DeploymentApi,
 } from '@odh-dashboard/plugin-core/host-api';
 import {
   createSecret,
@@ -106,21 +108,10 @@ const patchSecretWithProtocolAnnotation = (
 
 const createCoreApi = (
   dashboardNamespace: string,
-  discovery?: LLMdDiscovery,
-  discoveryAttempt?: number,
-  retryDiscovery?: () => void,
+  llmdAvailable: boolean,
 ): HostApiCoreServices => ({
   dashboardNamespace,
   checkAccess,
-  deploymentApi: {
-    group: LLMInferenceServiceModel.apiGroup,
-    resource: LLMInferenceServiceModel.plural,
-    resources: discovery?.status === 'available' ? discovery.resources : {},
-    discovery: discovery?.status === 'available' ? undefined : discovery,
-    watchFetch: k8sFetch,
-    discoveryAttempt,
-    retryDiscovery,
-  },
   fetchDashboardConfig: () =>
     Promise.reject(new Error('DashboardConfig is not available in the RHAII host.')),
   fetchClusterSettings: () =>
@@ -128,7 +119,7 @@ const createCoreApi = (
       userTrackingEnabled: false,
       pvcSize: 0,
       cullerTimeout: 0,
-      modelServingPlatformEnabled: { kServe: false, LLMd: discovery?.status === 'available' },
+      modelServingPlatformEnabled: { kServe: false, LLMd: llmdAvailable },
     }),
   updateClusterSettings: () =>
     Promise.reject(new Error('Cluster settings are not configurable in the RHAII host.')),
@@ -180,16 +171,33 @@ const HostApiProvider: React.FC<HostApiProviderProps> = ({
   retryDiscovery,
 }) => {
   const dashboardNamespace = React.useContext(DashboardNamespaceContext);
+  const llmdAvailable = discovery?.status === 'available';
   const coreApi = React.useMemo(
-    () => createCoreApi(dashboardNamespace, discovery, discoveryAttempt, retryDiscovery),
-    [dashboardNamespace, discovery, discoveryAttempt, retryDiscovery],
+    () => createCoreApi(dashboardNamespace, llmdAvailable),
+    [dashboardNamespace, llmdAvailable],
+  );
+  const deploymentApi = React.useMemo<DeploymentApi>(
+    () => ({
+      group: LLMInferenceServiceModel.apiGroup,
+      resource: LLMInferenceServiceModel.plural,
+      resources: discovery?.status === 'available' ? discovery.resources : {},
+      discovery: discovery?.status === 'available' ? undefined : discovery,
+      watchFetch: k8sFetch,
+      discoveryAttempt,
+      retryDiscovery,
+    }),
+    [discovery, discoveryAttempt, retryDiscovery],
   );
 
   return (
     <NoopAnalyticsTrackingProvider>
       <HostApiCoreContext.Provider value={coreApi}>
         <HostApiInfraContext.Provider value={infraApi}>
-          <HostApiContext.Provider value={hostApi}>{children}</HostApiContext.Provider>
+          <HostApiContext.Provider value={hostApi}>
+            <DeploymentApiContext.Provider value={deploymentApi}>
+              {children}
+            </DeploymentApiContext.Provider>
+          </HostApiContext.Provider>
         </HostApiInfraContext.Provider>
       </HostApiCoreContext.Provider>
     </NoopAnalyticsTrackingProvider>

@@ -2,7 +2,11 @@ import * as React from 'react';
 import { act, render, screen } from '@testing-library/react';
 import { PluginStoreProvider } from '@openshift/dynamic-plugin-sdk';
 import { PluginStore } from '@odh-dashboard/plugin-core';
-import { HostApiCoreContext, type HostApiCoreServices } from '@odh-dashboard/plugin-core/host-api';
+import {
+  DeploymentApiContext,
+  HostApiCoreContext,
+  type HostApiCoreServices,
+} from '@odh-dashboard/plugin-core/host-api';
 import { mockProjectK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockProjectK8sResource';
 import type {
   Deployment,
@@ -11,7 +15,7 @@ import type {
 import { ModelDeploymentsContext, ModelDeploymentsProvider } from '../ModelDeploymentsContext';
 import { useDeploymentAccess } from '../useDeploymentAccess';
 
-const projects = ['readable', 'restricted', 'review-error'].map((name) =>
+const projects = ['readable', 'restricted', 'list-denied', 'watch-denied'].map((name) =>
   mockProjectK8sResource({ k8sName: name }),
 );
 const deploymentApi = {
@@ -49,12 +53,15 @@ describe('deployment watches on a host with a discovered resource', () => {
             grantWatch = resolve;
           });
         }
-        if (verb === 'watch' && namespace === 'review-error') {
+        if (
+          (verb === 'watch' && namespace === 'list-denied') ||
+          (verb === 'list' && namespace === 'watch-denied')
+        ) {
           throw new Error('review unavailable');
         }
         return (
-          (verb === 'list' && namespace !== 'restricted') ||
           (verb === 'watch' && namespace === 'restricted') ||
+          (verb === 'list' && namespace === 'readable') ||
           (verb === 'delete' && name === 'test-model')
         );
       });
@@ -70,31 +77,35 @@ describe('deployment watches on a host with a discovered resource', () => {
       });
       const Host: React.FC = () => {
         const core = React.useContext(HostApiCoreContext);
-        const value = React.useMemo(() => ({ ...core, checkAccess, deploymentApi }), [core]);
+        const value = React.useMemo(() => ({ ...core, checkAccess }), [core]);
         return (
           <PluginStoreProvider store={store}>
             <HostApiCoreContext.Provider value={value}>
-              <ModelDeploymentsProvider
-                projects={projects}
-                skipInaccessibleProjects={skipInaccessibleProjects}
-              >
-                <Summary />
-              </ModelDeploymentsProvider>
+              <DeploymentApiContext.Provider value={deploymentApi}>
+                <ModelDeploymentsProvider
+                  projects={projects}
+                  skipInaccessibleProjects={skipInaccessibleProjects}
+                >
+                  <Summary />
+                </ModelDeploymentsProvider>
+              </DeploymentApiContext.Provider>
             </HostApiCoreContext.Provider>
           </PluginStoreProvider>
         );
       };
       const view = render(<Host />);
       expect(
-        await screen.findByText(
-          /Could not check access to watch.*review-error.*review unavailable/,
-        ),
+        await screen.findByText(/Could not check access to list.*watch-denied.*review unavailable/),
       ).toBeVisible();
       const denied = screen.queryByText(/Access denied to list.*restricted/);
       if (skipInaccessibleProjects) {
         expect(denied).not.toBeInTheDocument();
+        expect(
+          screen.getByText(/Could not check access to watch.*list-denied.*review unavailable/),
+        ).toBeVisible();
       } else {
         expect(denied).toBeVisible();
+        expect(screen.getByText(/Access denied to list.*list-denied/)).toBeVisible();
       }
       expect(watch).not.toHaveBeenCalled();
       expect(screen.getByText('Delete allowed')).toBeVisible();
@@ -102,7 +113,9 @@ describe('deployment watches on a host with a discovered resource', () => {
       await act(async () => grantWatch(true));
       expect(await screen.findByText('Readable project loaded')).toBeVisible();
       expect(watch).toHaveBeenCalledWith(projects[0], undefined, undefined);
-      expect(watch).not.toHaveBeenCalledWith(projects[1], undefined, undefined);
+      projects.slice(1).forEach((project) => {
+        expect(watch).not.toHaveBeenCalledWith(project, undefined, undefined);
+      });
       const reviews = checkAccess.mock.calls.length;
       view.rerender(<Host />);
       expect(checkAccess).toHaveBeenCalledTimes(reviews);

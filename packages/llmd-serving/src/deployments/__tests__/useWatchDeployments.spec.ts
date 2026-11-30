@@ -1,7 +1,7 @@
 import { testHook } from '@odh-dashboard/jest-config/hooks';
 import * as React from 'react';
 import { renderHook, waitFor } from '@testing-library/react';
-import { HostApiCoreContext } from '@odh-dashboard/plugin-core/host-api';
+import { DeploymentApiContext, HostApiCoreContext } from '@odh-dashboard/plugin-core/host-api';
 import type { ProjectKind, PodKind } from '@odh-dashboard/k8s-core';
 import { mockPodK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockPodK8sResource';
 import { mockProjectK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockProjectK8sResource';
@@ -29,8 +29,12 @@ const withDeploymentApi = (checkAccess: jest.Mock, hasConfigApi: boolean) => {
   };
   const Wrapper: React.FC<React.PropsWithChildren> = ({ children }) => {
     const core = React.useContext(HostApiCoreContext);
-    const value = React.useMemo(() => ({ ...core, checkAccess, deploymentApi }), [core]);
-    return React.createElement(HostApiCoreContext.Provider, { value }, children);
+    const value = React.useMemo(() => ({ ...core, checkAccess }), [core]);
+    return React.createElement(
+      HostApiCoreContext.Provider,
+      { value },
+      React.createElement(DeploymentApiContext.Provider, { value: deploymentApi }, children),
+    );
   };
   return Wrapper;
 };

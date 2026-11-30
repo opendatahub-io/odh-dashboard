@@ -2,7 +2,7 @@ import { testHook } from '@odh-dashboard/jest-config/hooks';
 import * as React from 'react';
 import { renderHook, waitFor } from '@testing-library/react';
 import { k8sListResourceItems } from '@openshift/dynamic-plugin-sdk-utils';
-import { HostApiCoreContext } from '@odh-dashboard/plugin-core/host-api';
+import { DeploymentApiContext, HostApiCoreContext } from '@odh-dashboard/plugin-core/host-api';
 import type { K8sAPIOptions } from '@odh-dashboard/k8s-core';
 import useK8sWatchResourceList from '@odh-dashboard/ui-core/hooks/useK8sWatchResourceList';
 import { LLMInferenceServiceConfigModel, type LLMInferenceServiceConfigKind } from '../../types';
@@ -46,21 +46,19 @@ describe('dashboard config list for deployment details', () => {
         checkAccess.mockRejectedValue(accessError);
       }
       const list = jest.mocked(k8sListResourceItems).mockClear().mockResolvedValue([mockConfig]);
+      const deploymentApi = {
+        group: 'serving.kserve.io',
+        resource: 'llminferenceservices',
+        resources: { llminferenceserviceconfigs: served ? ['list'] : [] },
+      };
       const Wrapper: React.FC<React.PropsWithChildren> = ({ children }) => {
         const core = React.useContext(HostApiCoreContext);
-        const value = React.useMemo(
-          () => ({
-            ...core,
-            checkAccess,
-            deploymentApi: {
-              group: 'serving.kserve.io',
-              resource: 'llminferenceservices',
-              resources: { llminferenceserviceconfigs: served ? ['list'] : [] },
-            },
-          }),
-          [core],
+        const value = React.useMemo(() => ({ ...core, checkAccess }), [core]);
+        return React.createElement(
+          HostApiCoreContext.Provider,
+          { value },
+          React.createElement(DeploymentApiContext.Provider, { value: deploymentApi }, children),
         );
-        return React.createElement(HostApiCoreContext.Provider, { value }, children);
       };
       const { result } = renderHook(() => useFetchLLMInferenceServiceConfigs('dashboard-ns'), {
         wrapper: Wrapper,

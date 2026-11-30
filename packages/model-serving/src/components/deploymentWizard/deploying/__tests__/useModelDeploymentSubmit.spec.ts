@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { HostApiCoreContext } from '@odh-dashboard/plugin-core/host-api';
+import { DeploymentApiContext, HostApiCoreContext } from '@odh-dashboard/plugin-core/host-api';
 import * as access from '../../../../concepts/useDeploymentAccess';
 import * as modelOperations from '../../utils';
 import type { Deployment } from '../../../../../extension-points';
@@ -135,8 +135,12 @@ describe('useModelDeploymentSubmit readiness', () => {
     };
     const Wrapper: React.FC<React.PropsWithChildren> = ({ children }) => {
       const core = React.useContext(HostApiCoreContext);
-      const value = React.useMemo(() => ({ ...core, checkAccess, deploymentApi }), [core]);
-      return React.createElement(HostApiCoreContext.Provider, { value }, children);
+      const value = React.useMemo(() => ({ ...core, checkAccess }), [core]);
+      return React.createElement(
+        HostApiCoreContext.Provider,
+        { value },
+        React.createElement(DeploymentApiContext.Provider, { value: deploymentApi }, children),
+      );
     };
 
     const deploy = jest.spyOn(modelOperations, 'deployModel');

@@ -1,5 +1,5 @@
 import React from 'react';
-import { useAccessReviewResult, useHostApiCore } from '@odh-dashboard/plugin-core/host-api';
+import { useAccessReviewResult, useDeploymentApi } from '@odh-dashboard/plugin-core/host-api';
 import useFetch, { FetchStateObject, NotReadyError } from '@odh-dashboard/ui-core/hooks/useFetch';
 import useK8sWatchResourceList from '@odh-dashboard/ui-core/hooks/useK8sWatchResourceList';
 import {
@@ -231,7 +231,7 @@ export const listLLMInferenceServiceConfigs = async (
 export const useFetchLLMInferenceServiceConfigs = (
   namespace: string,
 ): FetchStateObject<LLMInferenceServiceConfigKind[]> => {
-  const { deploymentApi } = useHostApiCore();
+  const deploymentApi = useDeploymentApi();
   const { apiGroup: group, plural: resource } = LLMInferenceServiceConfigModel;
   const served = !deploymentApi || deploymentApi.resources[resource]?.includes('list') === true;
   const review = useAccessReviewResult(

@@ -1,9 +1,11 @@
 import * as React from 'react';
 import { renderHook } from '@testing-library/react';
-import { HostApiCoreContext, type HostApiCoreServices } from '@odh-dashboard/plugin-core/host-api';
+import {
+  DeploymentApiContext,
+  HostApiCoreContext,
+  type DeploymentApi,
+} from '@odh-dashboard/plugin-core/host-api';
 import { useDeploymentAccess } from '../useDeploymentAccess';
-
-type DeploymentApi = NonNullable<HostApiCoreServices['deploymentApi']>;
 
 describe('useDeploymentAccess discovery', () => {
   it.each<[DeploymentApi['discovery'], boolean, string]>([
@@ -22,8 +24,14 @@ describe('useDeploymentAccess discovery', () => {
       };
       const Host: React.FC<React.PropsWithChildren> = ({ children }) => {
         const core = React.useContext(HostApiCoreContext);
-        const value = React.useMemo(() => ({ ...core, checkAccess, deploymentApi }), [core]);
-        return <HostApiCoreContext.Provider value={value}>{children}</HostApiCoreContext.Provider>;
+        const value = React.useMemo(() => ({ ...core, checkAccess }), [core]);
+        return (
+          <HostApiCoreContext.Provider value={value}>
+            <DeploymentApiContext.Provider value={deploymentApi}>
+              {children}
+            </DeploymentApiContext.Provider>
+          </HostApiCoreContext.Provider>
+        );
       };
       const { result } = renderHook(() => useDeploymentAccess('create', 'test-project'), {
         wrapper: Host,
