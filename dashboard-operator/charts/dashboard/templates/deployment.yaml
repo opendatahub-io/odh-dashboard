@@ -38,6 +38,12 @@ spec:
       automountServiceAccountToken: false
       terminationGracePeriodSeconds: 10
       volumes:
+        - name: manifests
+          emptyDir:
+            sizeLimit: 64Mi
+        - name: tmp
+          emptyDir:
+            sizeLimit: 16Mi
         - name: dashboard-operator-sa-token
           projected:
             defaultMode: 420
@@ -60,11 +66,42 @@ spec:
           secret:
             secretName: {{ include "dashboard.webhookCertSecretName" . }}
         {{- end }}
+      initContainers:
+        # The manager rewrites params.env before rendering each operand. Stage
+        # the image-shipped tree on a writable emptyDir so the manager's root
+        # filesystem can remain read-only.
+        - name: stage-manifests
+          image: {{ include "dashboard.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command:
+            - /bin/sh
+            - -c
+            - cp -R /opt/manifests/dashboard/. /var/lib/odh-dashboard/manifests/
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+          volumeMounts:
+            - name: manifests
+              mountPath: /var/lib/odh-dashboard/manifests
       containers:
         - name: manager
           image: {{ include "dashboard.image" . }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           volumeMounts:
+            - name: manifests
+              mountPath: /var/lib/odh-dashboard/manifests
+            - name: tmp
+              mountPath: /tmp
             - name: dashboard-operator-sa-token
               mountPath: /var/run/secrets/kubernetes.io/serviceaccount
               readOnly: true

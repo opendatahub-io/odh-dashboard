@@ -26,7 +26,9 @@ image:
 manager:
   replicas: 1
   leaderElection: true
-  manifestsBasePath: /opt/manifests/dashboard
+  # Writable staging path populated from the image's read-only manifest tree by
+  # the stage-manifests init container.
+  manifestsBasePath: /var/lib/odh-dashboard/manifests
   resources:
     limits:
       cpu: 500m
@@ -41,11 +43,14 @@ manager:
   podLabels: {}
   securityContext:
     allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
     capabilities:
       drop:
         - ALL
   podSecurityContext:
     runAsNonRoot: true
+    fsGroup: 65532
+    fsGroupChangePolicy: OnRootMismatch
 
 serviceAccount:
   create: true
