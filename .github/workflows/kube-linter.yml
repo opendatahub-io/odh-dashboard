@@ -35,9 +35,9 @@ jobs:
     name: Lint manifests
     runs-on: ubuntu-latest
     env:
-      # Report-only rollout (RHAI-60105): findings are warnings and the SARIF
-      # upload below retains the evidence. Set to 'true' to enforce.
-      KUBE_LINTER_FAIL_ON_FINDINGS: 'false'
+      # Enforcing: findings fail the lane; the SARIF upload below retains the
+      # evidence. Set to 'false' to downgrade findings to warnings.
+      KUBE_LINTER_FAIL_ON_FINDINGS: 'true'
     steps:
       - name: Checkout repository
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
