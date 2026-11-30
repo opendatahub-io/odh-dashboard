@@ -62,9 +62,10 @@ type KubernetesClientInterface interface {
 	// CanDeleteConfigMaps reports whether the request identity may delete
 	// ConfigMaps in the namespace.
 	CanDeleteConfigMaps(ctx context.Context, identity *RequestIdentity, namespace string) (bool, error)
-	// CanCreateGuardrailDeployment reports whether the request identity may
-	// create both ConfigMaps and NemoGuardrails custom resources in the namespace.
-	CanCreateGuardrailDeployment(ctx context.Context, identity *RequestIdentity, namespace string) (bool, error)
+	// CanCreateNemoGuardrails reports whether the request identity may
+	// create NemoGuardrails custom resources in the namespace. Server
+	// creation attaches existing configurations and creates no ConfigMaps.
+	CanCreateNemoGuardrails(ctx context.Context, identity *RequestIdentity, namespace string) (bool, error)
 	// CanDeleteNemoGuardrails reports whether the request identity may delete
 	// NemoGuardrails custom resources in the namespace.
 	CanDeleteNemoGuardrails(ctx context.Context, identity *RequestIdentity, namespace string) (bool, error)

@@ -2,7 +2,9 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strconv"
 )
@@ -37,6 +39,32 @@ func (app *App) forbiddenResponse(w http.ResponseWriter, r *http.Request, messag
 
 	httpError := &HTTPError{StatusCode: http.StatusForbidden, Error: ErrorPayload{Code: strconv.Itoa(http.StatusForbidden), Message: "Access forbidden"}}
 	app.errorResponse(w, r, httpError)
+}
+
+// maxRequestBodyBytes caps request bodies before any buffering happens;
+// the largest supported payload is a configuration upload (config.yaml is
+// validated at 512 KiB), so 1 MiB leaves headroom.
+const maxRequestBodyBytes = 1 << 20
+
+// readRequestBody reads the request body with a size cap. Oversized bodies
+// fail with 413 (the read happens before any Kubernetes authorization, so
+// the cap also bounds what an unauthenticated caller can make the BFF
+// buffer); other read failures are 400.
+func (app *App) readRequestBody(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxRequestBodyBytes)
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		var maxBytesErr *http.MaxBytesError
+		if errors.As(err, &maxBytesErr) {
+			app.logger.Warn("Request body too large", "method", r.Method, "uri", r.URL.RequestURI())
+			httpError := &HTTPError{StatusCode: http.StatusRequestEntityTooLarge, Error: ErrorPayload{Code: strconv.Itoa(http.StatusRequestEntityTooLarge), Message: "Request body too large"}}
+			app.errorResponse(w, r, httpError)
+			return nil, false
+		}
+		app.badRequestResponse(w, r, fmt.Errorf("failed to read request body: %w", err))
+		return nil, false
+	}
+	return body, true
 }
 
 func (app *App) unauthorizedResponse(w http.ResponseWriter, r *http.Request, message string) {

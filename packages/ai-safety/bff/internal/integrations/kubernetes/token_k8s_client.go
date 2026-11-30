@@ -229,34 +229,16 @@ func (kc *TokenKubernetesClient) CanDeleteNemoGuardrails(ctx context.Context, _ 
 	return kc.selfSubjectAccessReview(ctx, "delete", constants.NemoGuardrailsAPIGroup, constants.NemoGuardrailsPlural, namespace)
 }
 
-// CanCreateGuardrailDeployment performs SelfSubjectAccessReviews covering both
-// resources created when deploying a guardrail template (ConfigMap and
-// NemoGuardrails CR) in the namespace.
+// CanCreateNemoGuardrails performs a SelfSubjectAccessReview for the token
+// user against NemoGuardrails creation in the namespace. Server creation
+// attaches existing configurations and creates no ConfigMaps, so this is
+// the only verb the creation path performs.
 // RequestIdentity is unused because the token already represents the user identity.
-func (kc *TokenKubernetesClient) CanCreateGuardrailDeployment(ctx context.Context, _ *RequestIdentity, namespace string) (bool, error) {
+func (kc *TokenKubernetesClient) CanCreateNemoGuardrails(ctx context.Context, _ *RequestIdentity, namespace string) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 
-	review := func(verb, group, resource string) (bool, error) {
-		sar := &authv1.SelfSubjectAccessReview{
-			Spec: authv1.SelfSubjectAccessReviewSpec{
-				ResourceAttributes: &authv1.ResourceAttributes{
-					Verb:      verb,
-					Group:     group,
-					Resource:  resource,
-					Namespace: namespace,
-				},
-			},
-		}
-		resp, err := kc.Client.AuthorizationV1().SelfSubjectAccessReviews().Create(ctx, sar, metav1.CreateOptions{})
-		if err != nil {
-			kc.Logger.Error("self-SAR failed", "namespace", namespace, "resource", resource, "error", err)
-			return false, fmt.Errorf("failed to create SelfSubjectAccessReview: %w", err)
-		}
-		return resp.Status.Allowed, nil
-	}
-
-	return kc.canCreateResources(ctx, namespace, review)
+	return kc.selfSubjectAccessReview(ctx, "create", constants.NemoGuardrailsAPIGroup, constants.NemoGuardrailsPlural, namespace)
 }
 
 // RESTConfig returns the rest.Config used to create this client.

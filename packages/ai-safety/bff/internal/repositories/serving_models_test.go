@@ -159,6 +159,32 @@ func TestGetServingModels(t *testing.T) {
 	assert.True(t, models[0].Ready)
 }
 
+func TestServingEndpointAddressesFallback(t *testing.T) {
+	// An LLMInferenceService publishing its internal endpoint only
+	// through status.addresses (no status.address.url) still surfaces an
+	// endpoint; external route URLs in the list are never used.
+	llm := unstructured.Unstructured{Object: map[string]interface{}{
+		"apiVersion": "serving.kserve.io/v1alpha1",
+		"kind":       "LLMInferenceService",
+		"metadata": map[string]interface{}{
+			"namespace": "my-ns",
+			"name":      "my-llm",
+		},
+		"spec": map[string]interface{}{
+			"model": map[string]interface{}{"name": "my-llm"},
+		},
+		"status": map[string]interface{}{
+			"addresses": []interface{}{
+				map[string]interface{}{"url": "https://my-llm-my-ns.apps.example.com"},
+				map[string]interface{}{"url": "http://my-llm.my-ns.svc.cluster.local:8080"},
+			},
+		},
+	}}
+	model, ok := newServingModelFromLLMInferenceService(&llm)
+	require.True(t, ok)
+	assert.Equal(t, "http://my-llm.my-ns.svc.cluster.local:8080/v1", model.Endpoint)
+}
+
 func TestGetServingModelsPermissionGatesResourceTypes(t *testing.T) {
 	// Internal authentication mode: both lists run with the BFF's
 	// credentials and would succeed; the permission flags must gate which

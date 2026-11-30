@@ -126,8 +126,11 @@ func (f *fakeGuardrailsClient) ListNemoGuardrails(_ context.Context, namespace s
 func (f *fakeGuardrailsClient) GetNemoGuardrails(_ context.Context, namespace string, name string) (*unstructured.Unstructured, error) {
 	for i := range f.nemoGuardrails {
 		if f.nemoGuardrails[i].GetNamespace() == namespace && f.nemoGuardrails[i].GetName() == name {
-			clone := f.nemoGuardrails[i]
-			return &clone, nil
+			// Deep copy: the Kubernetes API returns an independent
+			// object, and callers mutate it in place before updating —
+			// a shared Object map would let rejected writes reach the
+			// stored fixture.
+			return f.nemoGuardrails[i].DeepCopy(), nil
 		}
 	}
 	return nil, apierrors.NewNotFound(schema.GroupResource{Group: "trustyai.opendatahub.io", Resource: "nemoguardrails"}, name)
@@ -137,7 +140,7 @@ func (f *fakeGuardrailsClient) CanListNemoGuardrails(_ context.Context, _ *kuber
 	return f.allowList, nil
 }
 
-func (f *fakeGuardrailsClient) CanCreateGuardrailDeployment(_ context.Context, _ *kubernetes.RequestIdentity, _ string) (bool, error) {
+func (f *fakeGuardrailsClient) CanCreateNemoGuardrails(_ context.Context, _ *kubernetes.RequestIdentity, _ string) (bool, error) {
 	return f.allowCreate, nil
 }
 
@@ -259,6 +262,23 @@ func TestParseConfigSummaryInvalidYAML(t *testing.T) {
 	assert.Empty(t, summary.Models)
 	assert.Empty(t, summary.RailFlows)
 	assert.Equal(t, 0, summary.PromptCount)
+}
+
+func TestGetTemplatesEmptyNamespaceRejected(t *testing.T) {
+	// An empty template namespace must not reach the label list: with
+	// the BFF's credentials that would read labeled configurations from
+	// every namespace in the cluster.
+	fake := &fakeGuardrailsClient{
+		configMaps: []corev1.ConfigMap{
+			testConfigMap("other-ns", "leaked-template",
+				map[string]string{"nemo-guardrails-config": "true"},
+				map[string]string{"config.yaml": passthroughConfigYAML}),
+		},
+	}
+	repo := NewGuardrailsRepository(nil)
+	_, err := repo.GetTemplates(fake, context.Background(), "")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "template namespace must not be empty")
 }
 
 func TestGetTemplates(t *testing.T) {
@@ -938,13 +958,21 @@ func (f *conflictOnceClient) UpdateNemoGuardrails(
 func TestApplyServerConflictRetryUsesFreshEntries(t *testing.T) {
 	// A concurrent writer adds a custom field to a retained entry between
 	// the initial read and the update; the retry must rebuild from the
-	// fresh CR so the concurrent change survives the apply.
+	// fresh CR so the concurrent change survives the apply. The fake's
+	// GET returns a deep copy, so the priority field can only reach the
+	// final write through a genuine re-fetch.
 	configCM := testConfigMap("test-ns", "main-config",
 		map[string]string{"nemo-guardrails-config": "true", "opendatahub.io/dashboard": "true"},
 		map[string]string{"config.yaml": passthroughConfigYAML})
+	cr := deploymentCR()
+	fixtureEntries, _, _ := unstructured.NestedSlice(cr.Object, "spec", "nemoConfigs")
+	// The entry references the requested configuration's ConfigMap, so
+	// the apply retains it.
+	fixtureEntries[0].(map[string]interface{})["configMaps"] = []interface{}{"main-config"}
+	require.NoError(t, unstructured.SetNestedSlice(cr.Object, fixtureEntries, "spec", "nemoConfigs"))
 	base := &fakeGuardrailsClient{
 		configMaps:     []corev1.ConfigMap{configCM},
-		nemoGuardrails: []unstructured.Unstructured{deploymentCR()},
+		nemoGuardrails: []unstructured.Unstructured{cr},
 	}
 	client := &conflictOnceClient{fakeGuardrailsClient: base}
 	client.onConflict = func() {
@@ -966,8 +994,12 @@ func TestApplyServerConflictRetryUsesFreshEntries(t *testing.T) {
 	entries, _, _ := unstructured.NestedSlice(base.nemoGuardrails[0].Object, "spec", "nemoConfigs")
 	require.Len(t, entries, 1)
 	entry := entries[0].(map[string]interface{})
+	// Both the requested change and the concurrent writer's change are
+	// present: the retry rebuilt from the freshly fetched CR.
 	assert.Equal(t, int64(5), entry["priority"],
 		"the concurrent writer's change to the retained entry must survive the conflict retry")
+	assert.Equal(t, true, entry["default"],
+		"the requested default designation must survive the conflict retry")
 }
 
 func TestApplyServerConflictRetryRechecksGatewayLock(t *testing.T) {
@@ -1034,6 +1066,111 @@ func TestApplyServerMultiConfigMapEntryEmittedOnce(t *testing.T) {
 	updatedEntry := updatedEntries[0].(map[string]interface{})
 	assert.Equal(t, "shared-entry", updatedEntry["name"])
 	assert.Equal(t, true, updatedEntry["default"], "the designated default wins")
+}
+
+func applyMultiConfigMapServer(t *testing.T, configurations []models.GuardrailConfigSpec) []interface{} {
+	t.Helper()
+	cmA := testConfigMap("test-ns", "config-a",
+		map[string]string{"nemo-guardrails-config": "true", "opendatahub.io/dashboard": "true"},
+		map[string]string{"config.yaml": passthroughConfigYAML})
+	cmB := testConfigMap("test-ns", "config-b",
+		map[string]string{"nemo-guardrails-config": "true", "opendatahub.io/dashboard": "true"},
+		map[string]string{"config.yaml": passthroughConfigYAML})
+	cr := deploymentCR()
+	entries, _, _ := unstructured.NestedSlice(cr.Object, "spec", "nemoConfigs")
+	entry := entries[0].(map[string]interface{})
+	entry["name"] = "shared-entry"
+	entry["configMaps"] = []interface{}{"config-a", "config-b"}
+	require.NoError(t, unstructured.SetNestedSlice(cr.Object, entries, "spec", "nemoConfigs"))
+
+	client := &fakeGuardrailsClient{
+		configMaps:     []corev1.ConfigMap{cmA, cmB},
+		nemoGuardrails: []unstructured.Unstructured{cr},
+	}
+	repo := NewGuardrailsRepository(nil)
+	_, err := repo.ApplyServer(client, context.Background(), "test-ns", "my-guardrails",
+		models.GuardrailServerApplyRequest{Configurations: configurations})
+	require.NoError(t, err)
+	updatedEntries, _, err := unstructured.NestedSlice(client.nemoGuardrails[0].Object, "spec", "nemoConfigs")
+	require.NoError(t, err)
+	return updatedEntries
+}
+
+func TestApplyServerMultiConfigMapDefaultFirstOrdering(t *testing.T) {
+	// The default-designated selection comes first: the later selection
+	// of the same entry (without the flag) must not clear it.
+	entries := applyMultiConfigMapServer(t, []models.GuardrailConfigSpec{
+		{ConfigurationName: "config-a", Default: true},
+		{ConfigurationName: "config-b"},
+	})
+	require.Len(t, entries, 1)
+	entry := entries[0].(map[string]interface{})
+	assert.Equal(t, "shared-entry", entry["name"])
+	assert.Equal(t, true, entry["default"])
+}
+
+func TestApplyServerMultiConfigMapImplicitDefault(t *testing.T) {
+	// No explicit default: the first requested configuration is the
+	// default, even when several selections resolve to one entry.
+	entries := applyMultiConfigMapServer(t, []models.GuardrailConfigSpec{
+		{ConfigurationName: "config-a"},
+		{ConfigurationName: "config-b"},
+	})
+	require.Len(t, entries, 1)
+	entry := entries[0].(map[string]interface{})
+	assert.Equal(t, true, entry["default"])
+}
+
+func TestApplyServerNewEntryIDAvoidsRetainedCollision(t *testing.T) {
+	// A retained entry named config-a referencing config-b: selecting
+	// both configurations must not produce two entries with the config-a
+	// ID — the new entry gets a distinct one.
+	cmB := testConfigMap("test-ns", "config-b",
+		map[string]string{"nemo-guardrails-config": "true", "opendatahub.io/dashboard": "true"},
+		map[string]string{"config.yaml": passthroughConfigYAML})
+	cmNew := testConfigMap("test-ns", "config-a",
+		map[string]string{"nemo-guardrails-config": "true", "opendatahub.io/dashboard": "true"},
+		map[string]string{"config.yaml": passthroughConfigYAML})
+	cr := deploymentCR()
+	entries, _, _ := unstructured.NestedSlice(cr.Object, "spec", "nemoConfigs")
+	entry := entries[0].(map[string]interface{})
+	entry["name"] = "config-a"
+	entry["configMaps"] = []interface{}{"config-b"}
+	require.NoError(t, unstructured.SetNestedSlice(cr.Object, entries, "spec", "nemoConfigs"))
+
+	client := &fakeGuardrailsClient{
+		configMaps:     []corev1.ConfigMap{cmB, cmNew},
+		nemoGuardrails: []unstructured.Unstructured{cr},
+	}
+	repo := NewGuardrailsRepository(nil)
+	detail, err := repo.ApplyServer(client, context.Background(), "test-ns", "my-guardrails",
+		models.GuardrailServerApplyRequest{
+			Configurations: []models.GuardrailConfigSpec{
+				{ConfigurationName: "config-b"},
+				{ConfigurationName: "config-a", Default: true},
+			},
+		})
+	require.NoError(t, err)
+
+	updatedEntries, _, _ := unstructured.NestedSlice(client.nemoGuardrails[0].Object, "spec", "nemoConfigs")
+	require.Len(t, updatedEntries, 2)
+	ids := map[string]bool{}
+	for _, e := range updatedEntries {
+		entry := e.(map[string]interface{})
+		ids[entry["name"].(string)] = true
+	}
+	assert.True(t, ids["config-a"], "the retained legacy entry keeps its ID")
+	assert.True(t, ids["config-a-2"], "the new entry gets a distinct ID")
+	assert.Len(t, ids, 2, "no duplicate config IDs")
+
+	// Both configurations are addressable through distinct config IDs.
+	require.Len(t, detail.Configs, 2)
+	detailIDs := map[string]bool{}
+	for _, c := range detail.Configs {
+		detailIDs[c.ConfigID] = true
+	}
+	assert.True(t, detailIDs["config-a"])
+	assert.True(t, detailIDs["config-a-2"])
 }
 
 func TestApplyServerEntryNameFallbackDoesNotSubstitute(t *testing.T) {
@@ -1186,7 +1323,7 @@ func TestApplyServerReferenceLookupErrorFailsClosed(t *testing.T) {
 	}, "spec", "nemoConfigs"))
 
 	client := &fakeGuardrailsClient{
-		configMaps: []corev1.ConfigMap{labeled},
+		configMaps:     []corev1.ConfigMap{labeled},
 		nemoGuardrails: []unstructured.Unstructured{cr},
 		forbidGetConfigMap: map[string]error{
 			"unlabeled-config": apierrors.NewForbidden(

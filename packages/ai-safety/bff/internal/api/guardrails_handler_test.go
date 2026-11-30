@@ -39,6 +39,9 @@ type guardrailsFakeClient struct {
 	// rejectToken makes ValidateRequesterToken fail, simulating an
 	// unauthenticated caller.
 	rejectToken bool
+	// denyCreateConfigMaps denies only ConfigMap creation, simulating a
+	// least-privilege caller who can create servers but not ConfigMaps.
+	denyCreateConfigMaps bool
 }
 
 func (f *guardrailsFakeClient) ListConfigMapsByLabel(_ context.Context, namespace string, labelSelector string) ([]corev1.ConfigMap, error) {
@@ -127,7 +130,7 @@ func (f *guardrailsFakeClient) UpdateConfigMap(_ context.Context, namespace stri
 }
 
 func (f *guardrailsFakeClient) CanCreateConfigMaps(_ context.Context, _ *kubernetes.RequestIdentity, _ string) (bool, error) {
-	return f.allowCreate, nil
+	return f.allowCreate && !f.denyCreateConfigMaps, nil
 }
 
 func (f *guardrailsFakeClient) CanUpdateConfigMaps(_ context.Context, _ *kubernetes.RequestIdentity, _ string) (bool, error) {
@@ -142,7 +145,7 @@ func (f *guardrailsFakeClient) CanListConfigMaps(_ context.Context, _ *kubernete
 	return f.allowList, nil
 }
 
-func (f *guardrailsFakeClient) CanCreateGuardrailDeployment(_ context.Context, _ *kubernetes.RequestIdentity, _ string) (bool, error) {
+func (f *guardrailsFakeClient) CanCreateNemoGuardrails(_ context.Context, _ *kubernetes.RequestIdentity, _ string) (bool, error) {
 	return f.allowCreate, nil
 }
 
@@ -341,6 +344,197 @@ func TestGetGuardrailTemplateHandler(t *testing.T) {
 func TestGetGuardrailTemplateHandlerNotFound(t *testing.T) {
 	recorder, _ := setupGuardrailsRequest(t, http.MethodGet, "/api/v1/guardrails/templates/missing", true)
 	assert.Equal(t, http.StatusNotFound, recorder.Code)
+}
+
+// newGuardrailsTestApp builds an App around the given fake client.
+func newGuardrailsTestApp(client *guardrailsFakeClient) *App {
+	return &App{
+		config: config.EnvConfig{
+			AllowedOrigins:              []string{"*"},
+			AuthMethod:                  config.AuthMethodInternal,
+			GuardrailsTemplateNamespace: "redhat-ods-applications",
+		},
+		logger:                  slog.New(slog.NewTextHandler(io.Discard, nil)),
+		kubernetesClientFactory: &guardrailsFakeFactory{client: client},
+		repositories:            repositories.NewRepositories(nil),
+	}
+}
+
+// guardrailsRawRequest issues a request with a raw body against the app.
+func guardrailsRawRequest(t *testing.T, app *App, method, url string, body []byte) *httptest.ResponseRecorder {
+	t.Helper()
+	var reqBody io.Reader
+	if body != nil {
+		reqBody = bytes.NewReader(body)
+	}
+	req, err := http.NewRequest(method, url, reqBody)
+	require.NoError(t, err)
+	req.Header.Set(constants.KubeflowUserIDHeader, "test-user")
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	ctx := context.WithValue(req.Context(), constants.RequestIdentityKey,
+		&kubernetes.RequestIdentity{UserID: "test-user", Groups: []string{}})
+	req = req.WithContext(ctx)
+	recorder := httptest.NewRecorder()
+	app.Routes().ServeHTTP(recorder, req)
+	return recorder
+}
+
+func TestGetGuardrailConfigurationHandler(t *testing.T) {
+	// Success: the configuration with its files.
+	recorder, body := setupGuardrailsRequest(t, http.MethodGet,
+		"/api/v1/guardrails/configurations/my-custom-guardrail?namespace=test-ns", true)
+	require.Equal(t, http.StatusOK, recorder.Code)
+	data, ok := body["data"].(map[string]interface{})
+	require.True(t, ok, "expected data object in response")
+	assert.Equal(t, "my-custom-guardrail", data["name"])
+	files, ok := data["files"].([]interface{})
+	require.True(t, ok)
+	require.Len(t, files, 1)
+	assert.Equal(t, "config.yaml", files[0].(map[string]interface{})["key"])
+
+	// Not found.
+	recorder, _ = setupGuardrailsRequest(t, http.MethodGet,
+		"/api/v1/guardrails/configurations/missing?namespace=test-ns", true)
+	assert.Equal(t, http.StatusNotFound, recorder.Code)
+
+	// Permission denied: a caller who cannot list ConfigMaps gets 403,
+	// not a server error.
+	recorder, _ = setupGuardrailsRequest(t, http.MethodGet,
+		"/api/v1/guardrails/configurations/my-custom-guardrail?namespace=test-ns", false)
+	assert.Equal(t, http.StatusForbidden, recorder.Code)
+}
+
+func TestApplyGuardrailServerHandler(t *testing.T) {
+	// Create: one atomic request carries the complete desired state.
+	recorder, body := setupGuardrailsRequestWithBody(t, http.MethodPut,
+		"/api/v1/guardrails/servers/my-new-server?namespace=test-ns", true, true,
+		map[string]interface{}{
+			"integrationMode": "gateway",
+			"configurations": []map[string]interface{}{
+				{"configurationName": "my-custom-guardrail", "default": true},
+			},
+		})
+	require.Equal(t, http.StatusOK, recorder.Code)
+	data, ok := body["data"].(map[string]interface{})
+	require.True(t, ok, "expected data object in response")
+	assert.Equal(t, "my-new-server", data["name"])
+
+	// Validation failure: an empty configuration list is a client error.
+	recorder, _ = setupGuardrailsRequestWithBody(t, http.MethodPut,
+		"/api/v1/guardrails/servers/my-new-server?namespace=test-ns", true, true,
+		map[string]interface{}{"configurations": []map[string]interface{}{}})
+	assert.Equal(t, http.StatusBadRequest, recorder.Code)
+
+	// Permission denied: neither create nor update permission.
+	recorder, _ = setupGuardrailsRequestWithBody(t, http.MethodPut,
+		"/api/v1/guardrails/servers/my-new-server?namespace=test-ns", true, false,
+		map[string]interface{}{
+			"configurations": []map[string]interface{}{
+				{"configurationName": "my-custom-guardrail", "default": true},
+			},
+		})
+	assert.Equal(t, http.StatusForbidden, recorder.Code)
+}
+
+func TestApplyGuardrailServerHandlerLeastPrivilege(t *testing.T) {
+	// Server creation attaches existing configurations and creates no
+	// ConfigMaps: a caller allowed to create servers but denied ConfigMap
+	// creation must still pass the gate.
+	client := &guardrailsFakeClient{
+		configMaps:           guardrailsTestConfigMaps(),
+		allowList:            true,
+		allowCreate:          true,
+		denyCreateConfigMaps: true,
+	}
+	app := newGuardrailsTestApp(client)
+	requestBody := []byte(`{"integrationMode":"gateway","configurations":[{"configurationName":"my-custom-guardrail","default":true}]}`)
+	recorder := guardrailsRawRequest(t, app, http.MethodPut,
+		"/api/v1/guardrails/servers/least-privilege-server?namespace=test-ns", requestBody)
+	require.Equal(t, http.StatusOK, recorder.Code,
+		"a caller without ConfigMap creation may create a server from existing configurations")
+}
+
+func TestSetDefaultGuardrailConfigHandler(t *testing.T) {
+	// Success: the default designation moves to the named configuration.
+	recorder, body := setupGuardrailsRequestWithBody(t, http.MethodPut,
+		"/api/v1/guardrails/servers/my-guardrails/default?namespace=test-ns", true, true,
+		map[string]interface{}{"configId": "main-config"})
+	require.Equal(t, http.StatusOK, recorder.Code)
+	data, ok := body["data"].(map[string]interface{})
+	require.True(t, ok, "expected data object in response")
+	assert.Equal(t, "my-guardrails", data["name"])
+
+	// Unknown configuration on the server.
+	recorder, _ = setupGuardrailsRequestWithBody(t, http.MethodPut,
+		"/api/v1/guardrails/servers/my-guardrails/default?namespace=test-ns", true, true,
+		map[string]interface{}{"configId": "missing-config"})
+	assert.Equal(t, http.StatusNotFound, recorder.Code)
+
+	// Permission denied.
+	recorder, _ = setupGuardrailsRequestWithBody(t, http.MethodPut,
+		"/api/v1/guardrails/servers/my-guardrails/default?namespace=test-ns", true, false,
+		map[string]interface{}{"configId": "main-config"})
+	assert.Equal(t, http.StatusForbidden, recorder.Code)
+}
+
+func TestRemoveGuardrailServerConfigHandler(t *testing.T) {
+	// Removing the last configuration deletes the server: 204. (The
+	// remove gate needs both update and delete permission.)
+	recorder, _ := setupGuardrailsRequestWithBody(t, http.MethodDelete,
+		"/api/v1/guardrails/servers/my-guardrails/configs/main-config?namespace=test-ns", true, true, nil)
+	assert.Equal(t, http.StatusNoContent, recorder.Code)
+
+	// Permission denied.
+	recorder, _ = setupGuardrailsRequestWithBody(t, http.MethodDelete,
+		"/api/v1/guardrails/servers/my-guardrails/configs/main-config?namespace=test-ns", true, false, nil)
+	assert.Equal(t, http.StatusForbidden, recorder.Code)
+
+	// Detach on a multi-config server: 200 with the updated server.
+	cr := guardrailsTestDeploymentCR()
+	require.NoError(t, unstructured.SetNestedSlice(cr.Object, []interface{}{
+		map[string]interface{}{
+			"name":       "main-config",
+			"configMaps": []interface{}{"guardrail-placeholder"},
+			"default":    true,
+		},
+		map[string]interface{}{
+			"name":       "other-config",
+			"configMaps": []interface{}{"my-custom-guardrail"},
+			"default":    false,
+		},
+	}, "spec", "nemoConfigs"))
+	client := &guardrailsFakeClient{
+		configMaps:     guardrailsTestConfigMaps(),
+		nemoGuardrails: []unstructured.Unstructured{cr},
+		allowList:      true,
+		allowCreate:    true,
+		allowDelete:    true,
+	}
+	app := newGuardrailsTestApp(client)
+	recorder = guardrailsRawRequest(t, app, http.MethodDelete,
+		"/api/v1/guardrails/servers/my-guardrails/configs/main-config?namespace=test-ns", nil)
+	require.Equal(t, http.StatusOK, recorder.Code)
+	remaining, _, err := unstructured.NestedSlice(client.nemoGuardrails[0].Object, "spec", "nemoConfigs")
+	require.NoError(t, err)
+	require.Len(t, remaining, 1)
+	assert.Equal(t, "other-config", remaining[0].(map[string]interface{})["name"])
+}
+
+func TestGuardrailHandlersRejectOversizedBody(t *testing.T) {
+	// Request bodies are capped before any buffering or authorization:
+	// an oversized body is a 413, not memory pressure.
+	client := &guardrailsFakeClient{
+		configMaps:  guardrailsTestConfigMaps(),
+		allowList:   true,
+		allowCreate: true,
+	}
+	app := newGuardrailsTestApp(client)
+	big := bytes.Repeat([]byte("a"), 2<<20) // 2 MiB, over the 1 MiB cap
+	recorder := guardrailsRawRequest(t, app, http.MethodPut,
+		"/api/v1/guardrails/servers/my-new-server?namespace=test-ns", big)
+	assert.Equal(t, http.StatusRequestEntityTooLarge, recorder.Code)
 }
 
 func TestGetGuardrailTemplatesHandlerRejectsUnauthenticatedCaller(t *testing.T) {

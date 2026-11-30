@@ -109,6 +109,16 @@ func (r *GuardrailsRepository) TestServerConfig(
 		tlsConfig = &tls.Config{RootCAs: r.local.RouteCAs}
 	}
 
+	// The effective endpoint must be HTTPS before the requester's bearer
+	// token is attached: an http service endpoint would send it in
+	// plaintext over the cluster network. (Route rewriting forces https;
+	// a plain-http service URL is only acceptable as input when a route
+	// rewrite follows, which the check above already covered.)
+	if effective, err := url.Parse(endpoint); err != nil || effective.Scheme != "https" {
+		return nil, fmt.Errorf(
+			"deployment endpoint %q is not HTTPS; refusing to send the requester credential over plaintext", endpoint)
+	}
+
 	token, err := client.BearerToken()
 	if err != nil {
 		return nil, fmt.Errorf("error resolving user token: %w", err)
@@ -516,7 +526,9 @@ func postGuardrailJSON(ctx context.Context, httpClient *http.Client, endpoint, t
 // omitted by the caller) when nothing safe is available.
 func upstreamDetail(body []byte) string {
 	var parsed struct {
-		Error   struct{ Message string `json:"message"` } `json:"error"`
+		Error struct {
+			Message string `json:"message"`
+		} `json:"error"`
 		Detail  string `json:"detail"`
 		Message string `json:"message"`
 	}

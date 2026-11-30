@@ -121,7 +121,14 @@ func newServingModelFromLLMInferenceService(item *unstructured.Unstructured) (mo
 func servingEndpoint(item *unstructured.Unstructured) (string, bool) {
 	address, found, _ := unstructured.NestedString(item.Object, "status", "address", "url")
 	if !found || strings.TrimSpace(address) == "" {
-		return "", false
+		// Some LLMInferenceServices publish their internal endpoint only
+		// through status.addresses — consult it as a fallback and use an
+		// in-cluster service URL, never an external route (matching the
+		// gen-ai BFF's lookup).
+		address = internalAddressFromList(item)
+		if address == "" {
+			return "", false
+		}
 	}
 
 	parsed, err := url.Parse(address)
@@ -134,6 +141,26 @@ func servingEndpoint(item *unstructured.Unstructured) (string, bool) {
 	}
 
 	return ensureV1Suffix(parsed.String()), true
+}
+
+// internalAddressFromList returns the first in-cluster service URL from
+// status.addresses, or an empty string when none is present.
+func internalAddressFromList(item *unstructured.Unstructured) string {
+	addresses, found, _ := unstructured.NestedSlice(item.Object, "status", "addresses")
+	if !found {
+		return ""
+	}
+	for _, raw := range addresses {
+		entry, ok := raw.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		addressURL, _ := entry["url"].(string)
+		if strings.Contains(addressURL, ".svc.cluster.local") {
+			return addressURL
+		}
+	}
+	return ""
 }
 
 // ensureV1Suffix returns the URL with a /v1 path suffix, stripping trailing

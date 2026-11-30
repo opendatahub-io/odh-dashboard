@@ -501,6 +501,46 @@ func newGuardrailTLSServer(t *testing.T, hostname string, handler http.HandlerFu
 	return server, string(certPEM)
 }
 
+func TestTestServerConfigRejectsPlainHTTPServiceEndpoint(t *testing.T) {
+	// The effective guardrail endpoint must be HTTPS: an http service
+	// endpoint would carry the requester's bearer token in plaintext
+	// over the cluster network.
+	cr := unstructured.Unstructured{Object: map[string]interface{}{
+		"apiVersion": "trustyai.opendatahub.io/v1alpha1",
+		"kind":       "NemoGuardrails",
+		"metadata":   map[string]interface{}{"namespace": "test-ns", "name": "my-http-guardrail"},
+		"spec": map[string]interface{}{
+			"nemoConfigs": []interface{}{map[string]interface{}{
+				"name":       "my-http-guardrail",
+				"configMaps": []interface{}{"guardrail-my-http-guardrail"},
+			}},
+		},
+		"status": map[string]interface{}{
+			"phase":    "Ready",
+			"endpoint": "http://my-http-guardrail.test-ns.svc.cluster.local",
+			"conditions": []interface{}{
+				map[string]interface{}{"type": "DeploymentReady", "status": "True"},
+			},
+		},
+	}}
+	client := &fakeGuardrailsClient{
+		nemoGuardrails: []unstructured.Unstructured{cr},
+		configMaps: []corev1.ConfigMap{
+			{
+				ObjectMeta: metav1.ObjectMeta{Namespace: "test-ns", Name: "guardrail-my-http-guardrail"},
+				Data: map[string]string{
+					"config.yaml": "passthrough: true\nrails:\n  input:\n    flows:\n      - hf classifier check input\n",
+				},
+			},
+		},
+	}
+	repo := NewGuardrailsRepository(nil)
+	_, err := repo.TestServerConfig(client, context.Background(), "test-ns", "my-http-guardrail", "my-http-guardrail",
+		models.GuardrailTestRequest{Message: "hello"})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "not HTTPS")
+}
+
 func TestTestServerConfigChecksOnlyWithoutModel(t *testing.T) {
 	// A guardrail whose rails never call the main LLM is testable without
 	// any model wiring: the check verdict is the whole result and the chat

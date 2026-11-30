@@ -206,14 +206,3 @@ func (kc *SharedClientLogic) ListInferenceServices(ctx context.Context, namespac
 func (kc *SharedClientLogic) ListLLMInferenceServices(ctx context.Context, namespace string) ([]unstructured.Unstructured, error) {
 	return kc.listDynamic(ctx, llmInferenceServiceGVR, namespace)
 }
-
-// canCreateGuardrailDeployment performs the authorization reviews shared by
-// both client flavors; the review itself is supplied by the concrete client
-// (SubjectAccessReview for internal, SelfSubjectAccessReview for token).
-func (kc *SharedClientLogic) canCreateResources(ctx context.Context, namespace string, review func(verb, group, resource string) (bool, error)) (bool, error) {
-	allowed, err := review("create", "", "configmaps")
-	if err != nil || !allowed {
-		return false, err
-	}
-	return review("create", constants.NemoGuardrailsAPIGroup, constants.NemoGuardrailsPlural)
-}

@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"os/signal"
+	"strings"
 	"syscall"
 
 	"github.com/opendatahub-io/ai-safety/bff/internal/api"
@@ -98,6 +99,15 @@ func main() {
 	//validate auth method
 	if cfg.AuthMethod != config.AuthMethodInternal && cfg.AuthMethod != config.AuthMethodUser {
 		logger.Error("invalid auth method: (must be internal or user_token)", "authMethod", cfg.AuthMethod)
+		os.Exit(1)
+	}
+
+	// An empty template namespace would broaden the BFF-credential catalog
+	// read from one namespace to every namespace in the cluster — reject
+	// it at startup rather than trusting callers to configure it.
+	if strings.TrimSpace(cfg.GuardrailsTemplateNamespace) == "" {
+		logger.Error("guardrails template namespace must not be empty",
+			"hint", "set GUARDRAILS_TEMPLATE_NAMESPACE or --guardrails-template-namespace")
 		os.Exit(1)
 	}
 

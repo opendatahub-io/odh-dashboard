@@ -193,6 +193,8 @@ paths:
                     $ref: '#/components/schemas/GuardrailConfiguration'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '413':
+          $ref: '#/components/responses/RequestEntityTooLarge'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -269,6 +271,8 @@ paths:
                     $ref: '#/components/schemas/GuardrailConfiguration'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '413':
+          $ref: '#/components/responses/RequestEntityTooLarge'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -377,6 +381,8 @@ paths:
                     $ref: '#/components/schemas/GuardrailServerDetail'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '413':
+          $ref: '#/components/responses/RequestEntityTooLarge'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -486,6 +492,8 @@ paths:
                     $ref: '#/components/schemas/GuardrailServerDetail'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '413':
+          $ref: '#/components/responses/RequestEntityTooLarge'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -541,6 +549,8 @@ paths:
                     $ref: '#/components/schemas/GuardrailServerDetail'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '413':
+          $ref: '#/components/responses/RequestEntityTooLarge'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -639,6 +649,8 @@ paths:
                     $ref: '#/components/schemas/GuardrailTestResult'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '413':
+          $ref: '#/components/responses/RequestEntityTooLarge'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -1470,6 +1482,12 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
       description: Bad Request parameters
+    RequestEntityTooLarge:
+      description: Request body exceeds the 1 MiB cap.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
     Unauthorized:
       content:
         application/json:

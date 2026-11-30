@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 
@@ -41,9 +40,8 @@ func (app *App) CreateGuardrailConfigurationHandler(w http.ResponseWriter, r *ht
 		return
 	}
 
-	body, err := io.ReadAll(r.Body)
-	if err != nil {
-		app.badRequestResponse(w, r, fmt.Errorf("failed to read request body: %w", err))
+	body, ok := app.readRequestBody(w, r)
+	if !ok {
 		return
 	}
 	var request models.GuardrailConfigurationUpsertRequest
@@ -173,9 +171,8 @@ func (app *App) UpdateGuardrailConfigurationHandler(w http.ResponseWriter, r *ht
 		return
 	}
 
-	body, err := io.ReadAll(r.Body)
-	if err != nil {
-		app.badRequestResponse(w, r, fmt.Errorf("failed to read request body: %w", err))
+	body, ok := app.readRequestBody(w, r)
+	if !ok {
 		return
 	}
 	var request models.GuardrailConfigurationUpsertRequest
@@ -492,9 +489,8 @@ func (app *App) ApplyGuardrailServerHandler(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	body, err := io.ReadAll(r.Body)
-	if err != nil {
-		app.badRequestResponse(w, r, fmt.Errorf("failed to read request body: %w", err))
+	body, ok := app.readRequestBody(w, r)
+	if !ok {
 		return
 	}
 	var request models.GuardrailServerApplyRequest
@@ -512,7 +508,7 @@ func (app *App) ApplyGuardrailServerHandler(w http.ResponseWriter, r *http.Reque
 	// Gate on either permission — the apply performs whichever the
 	// server's existence requires, and the K8s API enforces the actual
 	// verb. This matches the legacy attach endpoint's gate.
-	canCreate, err := client.CanCreateGuardrailDeployment(ctx, identity, namespace)
+	canCreate, err := client.CanCreateNemoGuardrails(ctx, identity, namespace)
 	if err != nil {
 		app.serverErrorResponse(w, r, err)
 		return
@@ -665,9 +661,8 @@ func (app *App) SetDefaultGuardrailConfigHandler(w http.ResponseWriter, r *http.
 		return
 	}
 
-	body, err := io.ReadAll(r.Body)
-	if err != nil {
-		app.badRequestResponse(w, r, fmt.Errorf("failed to read request body: %w", err))
+	body, ok := app.readRequestBody(w, r)
+	if !ok {
 		return
 	}
 	var request models.GuardrailSetDefaultRequest
@@ -741,9 +736,8 @@ func (app *App) AttachGuardrailServerConfigHandler(w http.ResponseWriter, r *htt
 		return
 	}
 
-	body, err := io.ReadAll(r.Body)
-	if err != nil {
-		app.badRequestResponse(w, r, fmt.Errorf("failed to read request body: %w", err))
+	body, ok := app.readRequestBody(w, r)
+	if !ok {
 		return
 	}
 	var request models.GuardrailConfigAttachRequest
@@ -770,7 +764,7 @@ func (app *App) AttachGuardrailServerConfigHandler(w http.ResponseWriter, r *htt
 		return
 	}
 
-	canCreate, err := client.CanCreateGuardrailDeployment(ctx, identity, namespace)
+	canCreate, err := client.CanCreateNemoGuardrails(ctx, identity, namespace)
 	if err != nil {
 		app.serverErrorResponse(w, r, err)
 		return
@@ -1034,9 +1028,8 @@ func (app *App) TestGuardrailServerConfigHandler(w http.ResponseWriter, r *http.
 		return
 	}
 
-	body, err := io.ReadAll(r.Body)
-	if err != nil {
-		app.badRequestResponse(w, r, fmt.Errorf("failed to read request body: %w", err))
+	body, ok := app.readRequestBody(w, r)
+	if !ok {
 		return
 	}
 	var request models.GuardrailTestRequest

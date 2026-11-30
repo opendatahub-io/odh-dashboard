@@ -55,6 +55,12 @@ func (r *GuardrailsRepository) GetTemplates(
 	ctx context.Context,
 	templateNamespace string,
 ) ([]models.GuardrailTemplate, error) {
+	// The read runs with the BFF's credentials; an empty namespace would
+	// list ConfigMaps across every namespace in the cluster. Startup
+	// validates this, but the privileged read fails closed regardless.
+	if strings.TrimSpace(templateNamespace) == "" {
+		return nil, fmt.Errorf("guardrails template namespace must not be empty")
+	}
 	platformConfigMaps, err := internalClient.ListConfigMapsByLabel(ctx, templateNamespace, constants.GuardrailsTemplateLabel)
 	if err != nil {
 		return nil, fmt.Errorf("error fetching platform guardrail templates: %w", err)
@@ -564,33 +570,27 @@ func (r *GuardrailsRepository) buildApplyNemoConfigs(
 		}
 	}
 
-	matchedIndices := map[int]bool{}
-	nemoConfigs := make([]interface{}, 0, len(request.Configurations))
-	for i, config := range request.Configurations {
-		isDefault := config.Default || (defaultCount == 0 && i == 0)
-		entryIdx, ok := entryIndexByConfigMap[config.ConfigurationName]
-		if ok {
-			// Preserve the matched entry (its ID, configMaps, and any
-			// custom fields); update only the default flag. An entry
-			// referencing several ConfigMaps can be selected through
-			// any of them — it is emitted once.
-			raw := rawEntries[entryIdx].(map[string]interface{})
-			raw["default"] = isDefault
-			if !matchedIndices[entryIdx] {
-				nemoConfigs = append(nemoConfigs, raw)
-				matchedIndices[entryIdx] = true
-			}
-		} else {
-			nemoConfigs = append(nemoConfigs, map[string]interface{}{
-				"name":       config.ConfigurationName,
-				"configMaps": []interface{}{config.ConfigurationName},
-				"default":    isDefault,
-			})
+	// Entries matched by the request — any entry referencing a requested
+	// configuration's ConfigMap is retained through that selection.
+	matchedEntryIdx := map[int]bool{}
+	for _, config := range request.Configurations {
+		if idx, ok := entryIndexByConfigMap[config.ConfigurationName]; ok {
+			matchedEntryIdx[idx] = true
 		}
 	}
 
+	// Preservation pass first: unmatched entries hosting at least one
+	// ConfigMap that exists outside the configurations catalog cannot be
+	// dropped. Inspect every reference — mixed labeled/unlabeled entries
+	// are preserved whole, since their uncatalogued source cannot be
+	// dropped. Entries whose ConfigMaps all exist and are all labeled were
+	// intentionally deselected; entries whose ConfigMaps are all gone are
+	// stale. A ConfigMap lookup failing with anything other than NotFound
+	// is an error: treating it as missing could silently drop a live
+	// entry.
+	preservedEntries := make([]interface{}, 0)
 	for i, e := range rawEntries {
-		if matchedIndices[i] {
+		if matchedEntryIdx[i] {
 			continue
 		}
 		raw, ok := e.(map[string]interface{})
@@ -601,10 +601,6 @@ func (r *GuardrailsRepository) buildApplyNemoConfigs(
 		if !ok || len(configMaps) == 0 {
 			continue
 		}
-		// Inspect every reference: the entry is preserved when any
-		// referenced ConfigMap exists but is not in the configurations
-		// catalog (unlabeled) — including mixed labeled/unlabeled
-		// entries, whose uncatalogued source cannot be dropped.
 		allMissing := true
 		anyUnlabeled := false
 		for _, cm := range configMaps {
@@ -631,10 +627,65 @@ func (r *GuardrailsRepository) buildApplyNemoConfigs(
 			// The request designates the default among its own entries;
 			// a preserved entry must not keep a second default flag.
 			raw["default"] = false
-			nemoConfigs = append(nemoConfigs, raw)
+			preservedEntries = append(preservedEntries, raw)
+			matchedEntryIdx[i] = true
 		}
 	}
-	return nemoConfigs, nil
+
+	// IDs of every retained entry — a new entry must not reuse one
+	// (duplicate config_ids make request routing ambiguous on the
+	// server). IDs of dropped entries are free again.
+	existingIDs := map[string]bool{}
+	for i, e := range rawEntries {
+		if !matchedEntryIdx[i] {
+			continue
+		}
+		if raw, ok := e.(map[string]interface{}); ok {
+			if nameVal, ok := raw["name"].(string); ok {
+				existingIDs[nameVal] = true
+			}
+		}
+	}
+
+	nemoConfigs := make([]interface{}, 0, len(request.Configurations)+len(preservedEntries))
+	emittedIdx := map[int]bool{}
+	for i, config := range request.Configurations {
+		isDefault := config.Default || (defaultCount == 0 && i == 0)
+		entryIdx, ok := entryIndexByConfigMap[config.ConfigurationName]
+		if ok {
+			// Preserve the matched entry (its ID, configMaps, and any
+			// custom fields); update only the default flag. An entry
+			// referencing several ConfigMaps can be selected through
+			// any of them — it is emitted once, and the default
+			// designation aggregates across those selections: a later
+			// selection without the default flag must not clear one
+			// set by an earlier selection of the same entry.
+			raw := rawEntries[entryIdx].(map[string]interface{})
+			if !emittedIdx[entryIdx] {
+				raw["default"] = isDefault
+				nemoConfigs = append(nemoConfigs, raw)
+				emittedIdx[entryIdx] = true
+			} else if isDefault {
+				raw["default"] = true
+			}
+		} else {
+			// A retained entry may already use the requested
+			// configuration's name as its ID (a legacy entry named
+			// config-a referencing config-b): allocate a distinct ID so
+			// both configurations remain separately addressable.
+			entryID := config.ConfigurationName
+			for suffix := 2; existingIDs[entryID]; suffix++ {
+				entryID = fmt.Sprintf("%s-%d", config.ConfigurationName, suffix)
+			}
+			existingIDs[entryID] = true
+			nemoConfigs = append(nemoConfigs, map[string]interface{}{
+				"name":       entryID,
+				"configMaps": []interface{}{config.ConfigurationName},
+				"default":    isDefault,
+			})
+		}
+	}
+	return append(nemoConfigs, preservedEntries...), nil
 }
 
 // DeleteServer deletes a NemoGuardrails deployment. Its configuration

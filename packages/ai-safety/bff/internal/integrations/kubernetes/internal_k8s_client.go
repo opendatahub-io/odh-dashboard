@@ -165,34 +165,15 @@ func (kc *InternalKubernetesClient) CanDeleteNemoGuardrails(ctx context.Context,
 	return kc.subjectAccessReview(ctx, identity, "delete", constants.NemoGuardrailsAPIGroup, constants.NemoGuardrailsPlural, namespace)
 }
 
-// CanCreateGuardrailDeployment performs SubjectAccessReviews for the request
-// identity covering both resources created when deploying a guardrail template
-// (ConfigMap and NemoGuardrails CR) in the namespace.
-func (kc *InternalKubernetesClient) CanCreateGuardrailDeployment(ctx context.Context, identity *RequestIdentity, namespace string) (bool, error) {
+// CanCreateNemoGuardrails performs a SubjectAccessReview for the request
+// identity against NemoGuardrails creation in the namespace. Server
+// creation attaches existing configurations and creates no ConfigMaps, so
+// this is the only verb the creation path performs.
+func (kc *InternalKubernetesClient) CanCreateNemoGuardrails(ctx context.Context, identity *RequestIdentity, namespace string) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 
-	review := func(verb, group, resource string) (bool, error) {
-		sar := &authv1.SubjectAccessReview{
-			Spec: authv1.SubjectAccessReviewSpec{
-				User:   identity.UserID,
-				Groups: identity.Groups,
-				ResourceAttributes: &authv1.ResourceAttributes{
-					Verb:      verb,
-					Group:     group,
-					Resource:  resource,
-					Namespace: namespace,
-				},
-			},
-		}
-		response, err := kc.Client.AuthorizationV1().SubjectAccessReviews().Create(ctx, sar, metav1.CreateOptions{})
-		if err != nil {
-			return false, fmt.Errorf("failed to create SubjectAccessReview: %w", err)
-		}
-		return response.Status.Allowed, nil
-	}
-
-	return kc.canCreateResources(ctx, namespace, review)
+	return kc.subjectAccessReview(ctx, identity, "create", constants.NemoGuardrailsAPIGroup, constants.NemoGuardrailsPlural, namespace)
 }
 
 // Removed service discovery and service-level access checks for starter template.
