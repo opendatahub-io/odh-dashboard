@@ -59,40 +59,118 @@ export const getRequiredApplicationsNamespace = (): string => {
   return applicationsNamespace;
 };
 
+/** A cluster step that resolves to an error message, or null when it succeeded. */
+type ClusterStep = () => Cypress.Chainable<string | null>;
+
+/** Run steps in order and stop at the first one that reports an error. */
+const runUntilFirstError = (steps: ClusterStep[]): Cypress.Chainable<string | null> =>
+  steps.reduce<Cypress.Chainable<string | null>>(
+    (chain, step) => chain.then((error) => (error ? cy.wrap<string | null>(error) : step())),
+    cy.wrap<string | null>(null),
+  );
+
+const failOnStepError = (error: string | null): Cypress.Chainable<null> => {
+  if (error) {
+    throw new Error(error);
+  }
+  return cy.wrap(null);
+};
+
+const ocWaitStep = (command: string, description: string): Cypress.Chainable<string | null> =>
+  execWithOutput(command, 610).then((result) =>
+    cy.wrap<string | null>(
+      result.exitCode === 0 ? null : `${description}: ${result.stderr || result.stdout}`,
+    ),
+  );
+
+const jsonPathWaitStep = (
+  resource: string,
+  jsonPath: string,
+  expectedValue: string,
+  description: string,
+): Cypress.Chainable<string | null> =>
+  ocWaitStep(
+    `oc wait ${resource} --for=${shellQuote(
+      `jsonpath=${jsonPath}=${expectedValue}`,
+    )} --timeout=600s --output=name`,
+    description,
+  );
+
 const waitForJsonPath = (
   resource: string,
   jsonPath: string,
   expectedValue: string,
   description: string,
 ): Cypress.Chainable<null> =>
-  execWithOutput(
-    `oc wait ${resource} --for=jsonpath='${jsonPath}'=${expectedValue} --timeout=600s --output=name`,
-    610,
-  ).then((result) => {
-    if (result.exitCode !== 0) {
-      throw new Error(`${description}: ${result.stderr || result.stdout}`);
-    }
-    return cy.wrap(null);
-  });
+  jsonPathWaitStep(resource, jsonPath, expectedValue, description).then(failOnStepError);
 
-const getDeploymentNames = (applicationsNamespace: string): Cypress.Chainable<string[]> =>
+/**
+ * Wait until the Dashboard operator has reconciled the current Dashboard spec.
+ * Conditions such as Ready can still be True from before a spec change; the operator
+ * writes status.observedGeneration together with the conditions of the same reconcile.
+ */
+const dashboardObservedGenerationStep = (): Cypress.Chainable<string | null> =>
+  cy
+    .exec(`oc get ${dashboardResource} -o jsonpath='{.metadata.generation}'`, {
+      failOnNonZeroExit: false,
+    })
+    .then((result) => {
+      const generation = result.stdout.trim();
+      if (result.exitCode !== 0 || !/^\d+$/.test(generation)) {
+        return cy.wrap<string | null>(
+          `Unable to read the Dashboard generation: ${result.stderr || result.stdout}`,
+        );
+      }
+      return jsonPathWaitStep(
+        dashboardResource,
+        '{.status.observedGeneration}',
+        generation,
+        `Dashboard operator did not reconcile generation ${generation}`,
+      );
+    });
+
+type DeploymentNamesResult = { names: string[]; error?: string };
+
+const listDeploymentNames = (
+  applicationsNamespace: string,
+): Cypress.Chainable<DeploymentNamesResult> =>
   cy
     .exec(`oc get deployment -n ${shellQuote(applicationsNamespace)} -o json`, {
       failOnNonZeroExit: false,
     })
     .then((result) => {
       if (result.exitCode !== 0) {
-        throw new Error(`Unable to list deployments: ${result.stderr || result.stdout}`);
+        return cy.wrap<DeploymentNamesResult>({
+          names: [],
+          error: `Unable to list deployments: ${result.stderr || result.stdout}`,
+        });
       }
-      const deployments = JSON.parse(result.stdout) as {
-        items?: Array<{ metadata?: { name?: string } }>;
-      };
-      return cy.wrap(
-        (deployments.items ?? [])
-          .map((deployment) => deployment.metadata?.name)
-          .filter((name): name is string => Boolean(name)),
-      );
+      try {
+        const deployments = JSON.parse(result.stdout) as {
+          items?: Array<{ metadata?: { name?: string } }>;
+        };
+        return cy.wrap<DeploymentNamesResult>({
+          names: (deployments.items ?? [])
+            .map((deployment) => deployment.metadata?.name)
+            .filter((name): name is string => Boolean(name)),
+        });
+      } catch (error) {
+        return cy.wrap<DeploymentNamesResult>({
+          names: [],
+          error: `Unable to parse deployments: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        });
+      }
     });
+
+const getDeploymentNames = (applicationsNamespace: string): Cypress.Chainable<string[]> =>
+  listDeploymentNames(applicationsNamespace).then(({ names, error }) => {
+    if (error) {
+      throw new Error(error);
+    }
+    return cy.wrap(names);
+  });
 
 const coreDashboardNames = (deploymentNames: string[]): string[] =>
   deploymentNames.filter((name) => name === 'odh-dashboard' || name === 'rhods-dashboard');
@@ -123,36 +201,29 @@ const waitForCoreDashboardDeploymentsRemoved = (
     ),
   );
 
-const waitForCoreDashboardDeploymentAvailable = (
+const coreDashboardDeploymentAvailableStep = (
   applicationsNamespace: string,
-): Cypress.Chainable<null> =>
-  getDeploymentNames(applicationsNamespace).then((deploymentNames) => {
-    const coreDeployments = coreDashboardNames(deploymentNames);
+): Cypress.Chainable<string | null> =>
+  listDeploymentNames(applicationsNamespace).then(({ names, error }) => {
+    if (error) {
+      return cy.wrap<string | null>(error);
+    }
+    const coreDeployments = coreDashboardNames(names);
     if (!coreDeployments.length) {
-      throw new Error(
+      return cy.wrap<string | null>(
         `Core Dashboard Deployment was not recreated in ${applicationsNamespace} during DSC restore`,
       );
     }
-    return coreDeployments.reduce(
-      (chain, deploymentName) =>
-        chain.then(() =>
-          execWithOutput(
+    return runUntilFirstError(
+      coreDeployments.map(
+        (deploymentName) => () =>
+          ocWaitStep(
             `oc wait deployment/${shellQuote(deploymentName)} -n ${shellQuote(
               applicationsNamespace,
             )} --for=condition=Available --timeout=600s --output=name`,
-            610,
-          ).then((result) => {
-            if (result.exitCode !== 0) {
-              throw new Error(
-                `Core Dashboard Deployment ${deploymentName} did not become Available: ${
-                  result.stderr || result.stdout
-                }`,
-              );
-            }
-            return cy.wrap(null);
-          }),
-        ),
-      cy.wrap(null),
+            `Core Dashboard Deployment ${deploymentName} did not become Available`,
+          ),
+      ),
     );
   });
 
@@ -238,10 +309,42 @@ export const isTrainerManaged = (): Cypress.Chainable<boolean> =>
   });
 
 /**
- * Configure the real RHOAI DSC for the portal-only browser journey.
- * The caller must restore the returned snapshot in its cleanup hook.
+ * Name of the ConfigMap, in the applications namespace, that marks a cluster as a
+ * dedicated portal-only E2E lane. Only the lane setup or a person creates it on purpose.
  */
-export const configureMaaSPortalOnly = (): Cypress.Chainable<MaaSPortalDscSnapshot> =>
+export const MAAS_PORTAL_ONLY_LANE_MARKER = 'maas-portal-only-e2e-lane';
+
+/**
+ * Refuse to switch the DSC unless the cluster carries the portal-only lane marker,
+ * so the cluster-wide change cannot run on a shared cluster by a flag alone.
+ */
+export const verifyMaaSPortalOnlyLaneMarker = (
+  applicationsNamespace: string,
+): Cypress.Chainable<null> =>
+  cy
+    .exec(
+      `oc get configmap ${shellQuote(MAAS_PORTAL_ONLY_LANE_MARKER)} -n ${shellQuote(
+        applicationsNamespace,
+      )} -o name`,
+      { failOnNonZeroExit: false },
+    )
+    .then((result) => {
+      if (result.exitCode !== 0) {
+        throw new Error(
+          `ENABLE_MAAS_PORTAL_ONLY_E2E is set, but ConfigMap ${MAAS_PORTAL_ONLY_LANE_MARKER} was not found in ${applicationsNamespace} (${(
+            result.stderr || result.stdout
+          ).trim()}). This spec switches the whole cluster to portal-only, so it runs only on a cluster marked as a dedicated portal-only lane; see "MaaS Portal portal-only E2E prerequisites" in packages/cypress/cypress/tests/e2e/README.md.`,
+        );
+      }
+      cy.log(`Found portal-only lane marker ConfigMap ${MAAS_PORTAL_ONLY_LANE_MARKER}`);
+      return cy.wrap(null);
+    });
+
+/**
+ * Capture the DSC dashboard state before the portal-only switch.
+ * Capture before patching so a patch whose result is lost can still be restored.
+ */
+export const captureMaaSPortalDscSnapshot = (): Cypress.Chainable<MaaSPortalDscSnapshot> =>
   getDSC().then((rawDsc) => {
     const dsc = rawDsc as DscResource | null;
     const dashboard = dsc?.spec?.components?.dashboard;
@@ -259,32 +362,47 @@ export const configureMaaSPortalOnly = (): Cypress.Chainable<MaaSPortalDscSnapsh
       standardManagementState: dashboard.standard.managementState,
       maasPortal: dashboard.maasPortal,
     };
-    const patch = {
-      spec: {
-        components: {
-          dashboard: {
-            standard: { managementState: 'Removed' },
-            maasPortal: { managementState: 'Managed' },
-          },
+    cy.log(
+      `Captured DSC ${name}: dashboard.standard.managementState=${
+        snapshot.standardManagementState ?? 'unset'
+      }, dashboard.maasPortal=${JSON.stringify(snapshot.maasPortal ?? null)}`,
+    );
+    return cy.wrap(snapshot);
+  });
+
+/**
+ * Configure the real RHOAI DSC for the portal-only browser journey.
+ * The caller must restore the returned snapshot in its cleanup hook.
+ */
+export const configureMaaSPortalOnly = (
+  snapshot: MaaSPortalDscSnapshot,
+): Cypress.Chainable<MaaSPortalDscSnapshot> => {
+  const patch = {
+    spec: {
+      components: {
+        dashboard: {
+          standard: { managementState: 'Removed' },
+          maasPortal: { managementState: 'Managed' },
         },
       },
-    };
+    },
+  };
 
-    return cy
-      .exec(
-        `oc patch datasciencecluster ${dscResourceArgs(snapshot)} --type=merge -p ${shellQuote(
-          JSON.stringify(patch),
-        )}`,
-        { failOnNonZeroExit: false },
-      )
-      .then((result) => {
-        if (result.exitCode !== 0) {
-          throw new Error(`Failed to configure portal-only DSC: ${result.stderr || result.stdout}`);
-        }
-        cy.log('Configured DSC with dashboard.standard=Removed and maasPortal=Managed');
-        return cy.wrap(snapshot);
-      });
-  });
+  return cy
+    .exec(
+      `oc patch datasciencecluster ${dscResourceArgs(snapshot)} --type=merge -p ${shellQuote(
+        JSON.stringify(patch),
+      )}`,
+      { failOnNonZeroExit: false },
+    )
+    .then((result) => {
+      if (result.exitCode !== 0) {
+        throw new Error(`Failed to configure portal-only DSC: ${result.stderr || result.stdout}`);
+      }
+      cy.log('Configured DSC with dashboard.standard=Removed and maasPortal=Managed');
+      return cy.wrap(snapshot);
+    });
+};
 
 /** Wait for the Dashboard operator to expose the portal-only state on a real cluster. */
 export const waitForMaaSPortalOnlyInstall = (
@@ -321,6 +439,7 @@ export const waitForMaaSPortalOnlyInstall = (
         'Dashboard MaaS Portal managementState did not become Managed',
       ),
     )
+    .then(() => dashboardObservedGenerationStep().then(failOnStepError))
     .then(() => waitForCoreDashboardDeploymentsRemoved(applicationsNamespace))
     .then(() =>
       execWithOutput(
@@ -378,78 +497,83 @@ export const waitForMaaSPortalOnlyInstall = (
         }),
     );
 
-/** Restore the DSC state captured by configureMaaSPortalOnly. */
+/**
+ * Restore the DSC state captured by captureMaaSPortalDscSnapshot.
+ * Cluster failures do not throw: the chain resolves to an error message (or null), so the
+ * caller can run its other cleanups first and fail afterwards.
+ */
 export const restoreDsc = (
   snapshot: MaaSPortalDscSnapshot,
   applicationsNamespace: string,
-): Cypress.Chainable<null> => {
+): Cypress.Chainable<string | null> => {
+  const standardState = snapshot.standardManagementState;
+  const portalManagementState = snapshot.maasPortal?.managementState;
   const patch = {
     spec: {
       components: {
         dashboard: {
-          standard: { managementState: snapshot.standardManagementState ?? null },
-          maasPortal: snapshot.maasPortal ?? null,
+          standard: { managementState: standardState ?? null },
+          // A merge patch keeps fields it does not name, so clear a managementState the
+          // captured maasPortal did not have instead of leaving the switch's Managed.
+          maasPortal: snapshot.maasPortal
+            ? { managementState: null, ...snapshot.maasPortal }
+            : null,
         },
       },
     },
   };
 
-  return cy
-    .exec(
-      `oc patch datasciencecluster ${dscResourceArgs(snapshot)} --type=merge -p ${shellQuote(
-        JSON.stringify(patch),
-      )}`,
-      { failOnNonZeroExit: false },
-    )
-    .then((result) => {
-      if (result.exitCode !== 0) {
-        throw new Error(
-          `Failed to restore DSC after MaaS Portal E2E: ${result.stderr || result.stdout}`,
-        );
-      }
-      const standardState = snapshot.standardManagementState;
-      const portalManagementState = snapshot.maasPortal?.managementState;
-      const restoredDashboard = standardState
-        ? waitForJsonPath(
-            dashboardResource,
-            '{.spec.managementState}',
-            standardState,
-            'Dashboard standard managementState was not restored',
-          )
-        : cy.wrap(null);
-      return restoredDashboard
-        .then(() => {
-          if (standardState !== 'Managed') {
-            return cy.wrap(null);
-          }
-          return execWithOutput(
-            `oc wait ${dashboardResource} --for=condition=Ready=true --timeout=600s --output=name`,
-            610,
-          ).then((dashboardResult) => {
-            if (dashboardResult.exitCode !== 0) {
-              throw new Error(
-                `Dashboard did not become Ready after DSC restore: ${
-                  dashboardResult.stderr || dashboardResult.stdout
-                }`,
-              );
-            }
-            return waitForCoreDashboardDeploymentAvailable(applicationsNamespace);
-          });
-        })
-        .then(() => {
-          if (typeof portalManagementState !== 'string') {
-            return cy.wrap(null);
-          }
-          return waitForJsonPath(
-            dashboardResource,
-            '{.spec.maasPortal.managementState}',
-            portalManagementState,
-            'Dashboard MaaS Portal managementState was not restored',
-          );
-        })
-        .then(() => {
-          cy.log('Restored and reconciled the original DSC dashboard states');
-          return cy.wrap(null);
-        });
-    });
+  const steps: ClusterStep[] = [
+    () =>
+      execWithOutput(
+        `oc patch datasciencecluster ${dscResourceArgs(snapshot)} --type=merge -p ${shellQuote(
+          JSON.stringify(patch),
+        )}`,
+      ).then((result) =>
+        cy.wrap<string | null>(
+          result.exitCode === 0
+            ? null
+            : `Failed to restore DSC after MaaS Portal E2E: ${result.stderr || result.stdout}`,
+        ),
+      ),
+  ];
+  if (standardState) {
+    steps.push(() =>
+      jsonPathWaitStep(
+        dashboardResource,
+        '{.spec.managementState}',
+        standardState,
+        'Dashboard standard managementState was not restored',
+      ),
+    );
+  }
+  if (typeof portalManagementState === 'string') {
+    steps.push(() =>
+      jsonPathWaitStep(
+        dashboardResource,
+        '{.spec.maasPortal.managementState}',
+        portalManagementState,
+        'Dashboard MaaS Portal managementState was not restored',
+      ),
+    );
+  }
+  // In portal-only mode Ready is already True, so first wait for the reconcile of the restored spec.
+  steps.push(dashboardObservedGenerationStep);
+  if (standardState === 'Managed') {
+    steps.push(
+      () =>
+        ocWaitStep(
+          `oc wait ${dashboardResource} --for=condition=Ready=true --timeout=600s --output=name`,
+          'Dashboard did not become Ready after DSC restore',
+        ),
+      () => coreDashboardDeploymentAvailableStep(applicationsNamespace),
+    );
+  }
+
+  return runUntilFirstError(steps).then((error) => {
+    if (!error) {
+      cy.log('Restored and reconciled the original DSC dashboard states');
+    }
+    return cy.wrap<string | null>(error);
+  });
 };

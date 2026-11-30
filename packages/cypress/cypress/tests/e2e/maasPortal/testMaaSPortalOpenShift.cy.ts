@@ -25,9 +25,11 @@ import {
   waitForMaaSModelReady,
 } from '../../../utils/oc_commands/maas';
 import {
+  captureMaaSPortalDscSnapshot,
   configureMaaSPortalOnly,
   getRequiredApplicationsNamespace,
   restoreDsc,
+  verifyMaaSPortalOnlyLaneMarker,
   waitForMaaSPortalOnlyInstall,
   type MaaSPortalDscSnapshot,
 } from '../../../utils/oc_commands/dsc';
@@ -62,13 +64,17 @@ describe('MaaS Portal API keys with OpenShift authentication', () => {
     if (runPortalOnlyE2E) {
       const applicationsNamespace = getRequiredApplicationsNamespace();
 
-      cy.step('Configure and verify the RHOAI portal-only DSC install');
+      cy.step('Check that this cluster is marked as a dedicated portal-only lane');
       ensureAdminOcSession();
-      configureMaaSPortalOnly()
+      verifyMaaSPortalOnlyLaneMarker(applicationsNamespace);
+
+      cy.step('Configure and verify the RHOAI portal-only DSC install');
+      captureMaaSPortalDscSnapshot()
         .then((snapshot) => {
-          dscSnapshot ??= snapshot;
-          return waitForMaaSPortalOnlyInstall(applicationsNamespace, snapshot);
+          dscSnapshot = snapshot;
+          return configureMaaSPortalOnly(snapshot);
         })
+        .then((snapshot) => waitForMaaSPortalOnlyInstall(applicationsNamespace, snapshot))
         .then((url) => {
           portalUrl = url;
         });
@@ -106,9 +112,13 @@ describe('MaaS Portal API keys with OpenShift authentication', () => {
   });
 
   after(() => {
+    let restoreError: string | null = null;
     ensureAdminOcSession();
     if (dscSnapshot) {
-      restoreDsc(dscSnapshot, Cypress.env('APPLICATIONS_NAMESPACE') as string);
+      cy.step('Restore the DSC dashboard state captured before the portal-only switch');
+      restoreDsc(dscSnapshot, getRequiredApplicationsNamespace()).then((error) => {
+        restoreError = error;
+      });
     }
 
     cy.step('Remove only the MaaS resources created by this test');
@@ -118,6 +128,13 @@ describe('MaaS Portal API keys with OpenShift authentication', () => {
     cleanupLLMInferenceService(modelName, projectName);
     deleteOpenShiftProjectBestEffort(projectName);
     cleanupApiKeys(apiKeyName);
+
+    // Fail only after the other cleanups ran, so a failed restore leaves no test resources behind.
+    cy.then(() => {
+      if (restoreError) {
+        throw new Error(restoreError);
+      }
+    });
   });
 
   it(
