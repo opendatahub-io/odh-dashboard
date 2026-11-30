@@ -102,6 +102,8 @@ describe('MaaS Governance Page / Overview Tab', () => {
     maasGovernancePage.visit('overview');
     overviewTabPage.findGroupsViewButton().click();
     cy.url().should('include', 'view=groups');
+    // The groups table paginates; narrow to the group so its row is on the first page
+    overviewTabPage.filterByTypeahead('group', 'premium-users', 'premium-users');
     overviewTabPage.findGroupRow('premium-users').should('exist');
 
     overviewTabPage.expandGroupRow('premium-users');

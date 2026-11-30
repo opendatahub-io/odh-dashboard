@@ -159,7 +159,9 @@ describe('Subscriptions Page', () => {
     const pendingRow = subscriptionsPage.getRow('pending-sub');
     pendingRow.findPhase().should('contain.text', 'Pending');
 
-    subscriptionsPage.filterByTypeahead('subscription', 'premium');
+    // Group names are matched too, so a bare "premium" fragment would also match
+    // deleting-sub through its premium-users group
+    subscriptionsPage.filterByTypeahead('subscription', 'Premium Team');
     subscriptionsPage.findRows().should('have.length', 1);
     subscriptionsPage.findFilterResetButton().should('exist').click();
     subscriptionsPage.findRows().should('have.length', 8);
@@ -219,8 +221,8 @@ describe('Subscriptions Page', () => {
     // The fragment matches the Enterprise subscription's display name and the
     // Premium subscription's description
     subscriptionsPage.findRows().should('have.length', 2);
-    subscriptionsPage.getRow('Premium Team Subscription').should('exist');
-    subscriptionsPage.getRow('Enterprise Multi-Group Llama Access').should('exist');
+    subscriptionsPage.getRow('Premium Team Subscription').find().should('exist');
+    subscriptionsPage.getRow('Enterprise Multi-Group Llama Access').find().should('exist');
     subscriptionsPage.findFilterResetButton().click();
     subscriptionsPage.findRows().should('have.length', 8);
 
@@ -360,7 +362,7 @@ describe('View Subscription Page', () => {
     subscriptionsPage.findRows().should('have.length', 8);
     subscriptionsPage.findCreateSubscriptionButton().should('exist');
 
-    subscriptionsPage.filterByTypeahead('subscription', 'premium');
+    subscriptionsPage.filterByTypeahead('subscription', 'Premium Team');
     subscriptionsPage.findRows().should('have.length', 1);
     subscriptionsPage.findFilterResetButton().click();
     subscriptionsPage.findRows().should('have.length', 8);
