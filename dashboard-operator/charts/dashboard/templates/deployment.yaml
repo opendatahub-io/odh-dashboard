@@ -76,7 +76,7 @@ spec:
           command:
             - /bin/sh
             - -c
-            - cp -R /opt/manifests/dashboard/. /var/lib/odh-dashboard/manifests/
+            - {{ printf "cp -R /opt/manifests/dashboard/. %s/" .Values.manager.manifestsBasePath | quote }}
           securityContext:
             allowPrivilegeEscalation: false
             runAsNonRoot: true
@@ -92,14 +92,14 @@ spec:
               memory: 64Mi
           volumeMounts:
             - name: manifests
-              mountPath: /var/lib/odh-dashboard/manifests
+              mountPath: {{ .Values.manager.manifestsBasePath | quote }}
       containers:
         - name: manager
           image: {{ include "dashboard.image" . }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           volumeMounts:
             - name: manifests
-              mountPath: /var/lib/odh-dashboard/manifests
+              mountPath: {{ .Values.manager.manifestsBasePath | quote }}
             - name: tmp
               mountPath: /tmp
             - name: dashboard-operator-sa-token
