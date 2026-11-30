@@ -34,6 +34,7 @@ import {
   ModelLocationSelectOption,
   ModelTypeLabel,
 } from '@odh-dashboard/cypress/cypress/utils/modelServingConstants';
+import { initAllowedAccessReviewIntercepts } from '@odh-dashboard/cypress/cypress/utils/modelServingUtils';
 
 // Structural type + factory inlined here rather than importing ClusterSettingsType /
 // mockClusterSettings from @odh-dashboard/internal (frontend/src). Those live outside this
@@ -65,6 +66,7 @@ const mockClusterSettings = (
 const initIntercepts = () => {
   asProductAdminUser();
 
+  initAllowedAccessReviewIntercepts();
   cy.interceptOdh(
     'GET /api/dsc/status',
     mockDscStatus({
@@ -172,7 +174,10 @@ const initWizardIntercepts = ({ isLLMdDefault }: { isLLMdDefault?: boolean } = {
 };
 
 const openWizardToDeploymentMethodStep = () => {
-  modelServingGlobal.findDeployModelButton().click();
+  modelServingGlobal
+    .findDeployModelButton()
+    .should('not.have.attr', 'aria-disabled', 'true')
+    .click();
 
   modelServingWizard.findModelTypeSelectOption(ModelTypeLabel.GENERATIVE).should('exist').click();
   modelServingWizard

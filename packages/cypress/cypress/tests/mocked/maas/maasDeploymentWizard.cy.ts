@@ -19,7 +19,10 @@ import {
   modelServingWizard,
   modelServingWizardEdit,
 } from '../../../pages/modelServing';
-import { initMockGatewayIntercepts } from '../../../utils/modelServingUtils';
+import {
+  initAllowedAccessReviewIntercepts,
+  initMockGatewayIntercepts,
+} from '../../../utils/modelServingUtils';
 import {
   HardwareProfileModel,
   InferenceServiceModel,
@@ -65,6 +68,7 @@ describe('MaaS Deployment Wizard', () => {
         { name: 'other-gateway', namespace: 'other-ns', listener: 'http', status: 'Ready' },
       ],
     });
+    initAllowedAccessReviewIntercepts();
     cy.interceptOdh('GET /api/components', null, []);
     cy.interceptK8sList(
       { model: HardwareProfileModel, ns: 'opendatahub' },
@@ -155,7 +159,10 @@ describe('MaaS Deployment Wizard', () => {
 
     // Navigate to wizard and set up basic deployment
     modelServingGlobal.visit('test-project');
-    modelServingGlobal.findDeployModelButton().click();
+    modelServingGlobal
+      .findDeployModelButton()
+      .should('not.have.attr', 'aria-disabled', 'true')
+      .click();
 
     // Quick setup: Model source and deployment
     modelServingWizard.findModelLocationSelectOption(ModelLocationSelectOption.EXISTING).click();
@@ -430,7 +437,10 @@ describe('MaaS Deployment Wizard', () => {
 
     // Navigate to wizard and set up basic deployment
     modelServingGlobal.visit('test-project');
-    modelServingGlobal.findDeployModelButton().click();
+    modelServingGlobal
+      .findDeployModelButton()
+      .should('not.have.attr', 'aria-disabled', 'true')
+      .click();
 
     // Quick setup: Model source and deployment
     modelServingWizard.findModelLocationSelectOption(ModelLocationSelectOption.EXISTING).click();
