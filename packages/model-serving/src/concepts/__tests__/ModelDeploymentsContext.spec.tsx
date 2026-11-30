@@ -25,8 +25,8 @@ const deploymentApi = {
 };
 const Summary: React.FC = () => {
   const { loaded, errors } = React.useContext(ModelDeploymentsContext);
-  const create = useDeploymentAccess('create', 'readable');
-  const remove = useDeploymentAccess('delete', 'readable', 'test-model');
+  const create = useDeploymentAccess({ verb: 'create', namespace: 'readable' });
+  const remove = useDeploymentAccess({ verb: 'delete', namespace: 'readable', name: 'test-model' });
   return (
     <>
       {loaded && <p>Readable project loaded</p>}

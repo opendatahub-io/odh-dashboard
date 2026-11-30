@@ -33,9 +33,12 @@ describe('useDeploymentAccess discovery', () => {
           </HostApiCoreContext.Provider>
         );
       };
-      const { result } = renderHook(() => useDeploymentAccess('create', 'test-project'), {
-        wrapper: Host,
-      });
+      const { result } = renderHook(
+        () => useDeploymentAccess({ verb: 'create', namespace: 'test-project' }),
+        {
+          wrapper: Host,
+        },
+      );
       expect(result.current).toEqual({ allowed: false, loaded, reason });
       expect(checkAccess).not.toHaveBeenCalled();
     },

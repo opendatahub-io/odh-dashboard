@@ -48,8 +48,9 @@ export const useWatchDeployments = (
   opts?: K8sAPIOptions,
 ): [LLMdDeployment[] | undefined, boolean, Error[] | undefined] => {
   const deploymentApi = useDeploymentApi();
+  const namespace = project.metadata.name;
   const [llmInferenceServices, llmInferenceServiceLoaded, llmInferenceServiceError] =
-    useWatchLLMInferenceService(project.metadata.name, opts, labelSelectors);
+    useWatchLLMInferenceService(namespace, opts, labelSelectors);
 
   const filteredLLMInferenceServices = React.useMemo(
     () => (filterFn ? llmInferenceServices.filter(filterFn) : llmInferenceServices),
@@ -59,24 +60,39 @@ export const useWatchDeployments = (
   const hasLLMInferenceServices = filteredLLMInferenceServices.length > 0;
   const configs = useRelatedWatch(
     LLMInferenceServiceConfigModel,
-    project.metadata.name,
+    namespace,
     hasLLMInferenceServices,
   );
-  const pods = useRelatedWatch(PodModel, project.metadata.name, hasLLMInferenceServices);
+  const pods = useRelatedWatch(PodModel, namespace, hasLLMInferenceServices);
 
   const [
     llmInferenceServiceConfigs,
     llmInferenceServiceConfigsLoaded,
     llmInferenceServiceConfigsError,
-  ] = useWatchLLMInferenceServiceConfigs(project.metadata.name, undefined, opts, configs.enabled);
+  ] = useWatchLLMInferenceServiceConfigs(namespace, undefined, opts, configs.enabled);
 
   const [deploymentPods, podWatchLoaded, podWatchError] = useLLMInferenceServicePods(
-    project.metadata.name,
+    namespace,
     opts,
     pods.enabled,
   );
   const deploymentPodsLoaded = pods.loaded && podWatchLoaded && !pods.error;
   const deploymentPodsError = pods.error ?? podWatchError;
+
+  React.useEffect(() => {
+    if (deploymentApi && llmInferenceServiceConfigsError) {
+      console.warn(
+        `Could not watch LLMInferenceServiceConfigs in project ${namespace}.`,
+        llmInferenceServiceConfigsError,
+      );
+    }
+  }, [deploymentApi, llmInferenceServiceConfigsError, namespace]);
+
+  React.useEffect(() => {
+    if (deploymentApi && podWatchError) {
+      console.warn(`Could not watch LLMD Pods in project ${namespace}.`, podWatchError);
+    }
+  }, [deploymentApi, namespace, podWatchError]);
 
   const { kueueStatusByDeploymentKey, isLoading: kueueLoading } = useKueueStatusWithQueuePositions(
     [],

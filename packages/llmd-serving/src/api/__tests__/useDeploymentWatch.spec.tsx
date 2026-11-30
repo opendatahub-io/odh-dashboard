@@ -67,7 +67,8 @@ describe('useDeploymentWatch', () => {
     expect(result.current).toEqual([[], true, undefined]);
   });
 
-  it('should abort the old HTTP watch when the namespace changes and the active watch on unmount', async () => {
+  it.each(['unmount', 'abort'])('should stop stale watches and handle %s', async (stop) => {
+    const parent = new AbortController();
     const sdkWatch = jest.mocked(useK8sWatchResource).mockReturnValue([[], false, undefined]);
     const watchSignals = new Map<string, AbortSignal>();
     const watchFetch = async (path: string, { signal }: RequestInit): Promise<Response> => {
@@ -99,7 +100,8 @@ describe('useDeploymentWatch', () => {
     );
 
     const { result, rerender, unmount } = renderHook(
-      (namespace) => useDeploymentWatch(LLMInferenceServiceModel, namespace),
+      (namespace) =>
+        useDeploymentWatch(LLMInferenceServiceModel, namespace, { signal: parent.signal }),
       { initialProps: 'first-project', wrapper: Wrapper },
     );
     await waitFor(() => {
@@ -112,6 +114,7 @@ describe('useDeploymentWatch', () => {
     });
 
     rerender('second-project');
+    expect(parent.signal.aborted).toBe(false);
     expect(watchSignals.get('first-project')?.aborted).toBe(true);
     expect(result.current).toEqual([[], false, undefined]);
     await waitFor(() => {
@@ -122,9 +125,16 @@ describe('useDeploymentWatch', () => {
         undefined,
       ]);
     });
-    expect(sdkWatch).toHaveBeenLastCalledWith(null, LLMInferenceServiceModel, undefined);
+    expect(sdkWatch).toHaveBeenLastCalledWith(null, LLMInferenceServiceModel, {
+      signal: parent.signal,
+    });
 
-    unmount();
+    if (stop === 'unmount') {
+      unmount();
+    } else {
+      parent.abort(new Error('Parent cancelled the watch.'));
+      expect(watchSignals.get('second-project')?.reason).toBe(parent.signal.reason);
+    }
     expect(watchSignals.get('second-project')?.aborted).toBe(true);
   });
 });

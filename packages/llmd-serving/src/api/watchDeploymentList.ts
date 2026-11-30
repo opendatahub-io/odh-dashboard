@@ -12,6 +12,7 @@ const watchTimeoutSeconds = 30;
 const requestTimeoutMs = 45_000;
 const reconnectDelayMs = 1_000;
 const retryDelayMs = 5_000;
+const maxRetryDelayMs = 30_000;
 
 type WatchEvent<T> =
   | { type: 'ADDED' | 'MODIFIED' | 'DELETED' | 'BOOKMARK'; object: T }
@@ -22,7 +23,38 @@ type ListPage<T> = {
   metadata: { resourceVersion: string; continue?: string };
 };
 
-const readEvents = async <T>(
+const isWatchEvent = <T extends K8sResourceCommon>(event: unknown): event is WatchEvent<T> => {
+  if (typeof event !== 'object' || event === null || !('type' in event) || !('object' in event)) {
+    return false;
+  }
+  if (event.type === 'ERROR') {
+    return true;
+  }
+  if (
+    event.type !== 'ADDED' &&
+    event.type !== 'MODIFIED' &&
+    event.type !== 'DELETED' &&
+    event.type !== 'BOOKMARK'
+  ) {
+    return false;
+  }
+  const { object } = event;
+  return (
+    typeof object === 'object' &&
+    object !== null &&
+    'metadata' in object &&
+    typeof object.metadata === 'object' &&
+    object.metadata !== null &&
+    'resourceVersion' in object.metadata &&
+    typeof object.metadata.resourceVersion === 'string' &&
+    (event.type === 'BOOKMARK' ||
+      ('name' in object.metadata &&
+        typeof object.metadata.name === 'string' &&
+        !!object.metadata.name))
+  );
+};
+
+const readEvents = async <T extends K8sResourceCommon>(
   response: Response,
   onEvent: (event: WatchEvent<T>) => void,
   publishBatch: () => void,
@@ -36,7 +68,11 @@ const readEvents = async <T>(
   const emit = (line: string) => {
     if (line.trim()) {
       // A corrupt event can carry a mutation. Reconnect from the last good version.
-      onEvent(JSON.parse(line));
+      const event: unknown = JSON.parse(line);
+      if (!isWatchEvent<T>(event)) {
+        throw new Error('Kubernetes returned an invalid watch event.');
+      }
+      onEvent(event);
     }
   };
   const emitBatch = (lines: string[]) => {
@@ -91,27 +127,57 @@ export const watchDeploymentList = async <T extends K8sResourceCommon>(
   const labelSelector = Object.entries(labelSelectors ?? {})
     .map(([key, value]) => `${key}=${value}`)
     .join(',');
-  const request = (queryParams: QueryParams) =>
-    fetchK8s(
-      getK8sResourceURL(model, undefined, {
-        ns: namespace,
-        queryParams: { ...queryParams, ...(labelSelector && { labelSelector }) },
-      }),
-      {
-        headers: { Accept: 'application/json' },
-        signal: AbortSignal.any([signal, AbortSignal.timeout(requestTimeoutMs)]),
-      },
+  const request = async <R>(
+    queryParams: QueryParams,
+    read: (response: Response) => Promise<R>,
+  ): Promise<R> => {
+    const controller = new AbortController();
+    const abort = () => controller.abort(signal.reason);
+    signal.addEventListener('abort', abort, { once: true });
+    const timer = setTimeout(
+      () =>
+        controller.abort(new DOMException('Kubernetes watch request timed out.', 'TimeoutError')),
+      requestTimeoutMs,
     );
+    try {
+      if (signal.aborted) {
+        throw signal.reason;
+      }
+      const response = await fetchK8s(
+        getK8sResourceURL(model, undefined, {
+          ns: namespace,
+          queryParams: { ...queryParams, ...(labelSelector && { labelSelector }) },
+        }),
+        { headers: { Accept: 'application/json' }, signal: controller.signal },
+      );
+      return await read(response);
+    } finally {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', abort);
+    }
+  };
   let resourceVersion: string | undefined;
   let items: T[] = [];
   let loaded = false;
   const byName = new Map<string, T>();
+  let lastPublished: K8sWatchResult<T[]> | undefined;
   const publish = (error?: Error) => {
-    if (!signal.aborted) {
-      onChange([items, loaded, error]);
+    const lastError = lastPublished?.[2];
+    const sameError =
+      lastError?.message === error?.message &&
+      lastError?.name === error?.name &&
+      (lastError instanceof K8sStatusError ? lastError.status.code : undefined) ===
+        (error instanceof K8sStatusError ? error.status.code : undefined);
+    if (
+      !signal.aborted &&
+      (lastPublished?.[0] !== items || lastPublished[1] !== loaded || !sameError)
+    ) {
+      lastPublished = [items, loaded, error];
+      onChange(lastPublished);
     }
   };
 
+  let failureDelay = retryDelayMs;
   while (!signal.aborted) {
     let delay = reconnectDelayMs;
     try {
@@ -121,12 +187,10 @@ export const watchDeploymentList = async <T extends K8sResourceCommon>(
         let listVersion: string | undefined;
         do {
           // eslint-disable-next-line no-await-in-loop
-          const response = await request({
-            limit: '250',
-            ...(continuation && { continue: continuation }),
-          });
-          // eslint-disable-next-line no-await-in-loop
-          const page: ListPage<T> = await response.json();
+          const page = await request<ListPage<T>>(
+            { limit: '250', ...(continuation && { continue: continuation }) },
+            (response) => response.json(),
+          );
           for (const item of page.items) {
             if (item.metadata?.name) {
               snapshot.set(item.metadata.name, item);
@@ -146,43 +210,52 @@ export const watchDeploymentList = async <T extends K8sResourceCommon>(
         publish();
       }
 
-      // eslint-disable-next-line no-await-in-loop
-      const response = await request({
-        watch: 'true',
-        resourceVersion,
-        allowWatchBookmarks: 'true',
-        timeoutSeconds: String(watchTimeoutSeconds),
-      });
-      publish();
       let changed = false;
+      let receivedEvent = false;
       // eslint-disable-next-line no-await-in-loop
-      await readEvents<T>(
-        response,
-        ({ type, object }) => {
-          if (type === 'ERROR') {
-            throw isK8sStatus(object)
-              ? new K8sStatusError(object)
-              : new Error('Kubernetes returned an invalid watch error.');
-          }
-          const { name, resourceVersion: nextVersion } = object.metadata ?? {};
-          resourceVersion = nextVersion || resourceVersion;
-          if (name && (type === 'ADDED' || type === 'MODIFIED' || type === 'DELETED')) {
-            if (type === 'DELETED') {
-              byName.delete(name);
-            } else {
-              byName.set(name, object);
-            }
-            changed = true;
-          }
+      await request(
+        {
+          watch: 'true',
+          resourceVersion,
+          allowWatchBookmarks: 'true',
+          timeoutSeconds: String(watchTimeoutSeconds),
         },
-        () => {
-          if (changed) {
-            changed = false;
-            items = [...byName.values()];
-            publish();
-          }
-        },
+        (response) =>
+          readEvents<T>(
+            response,
+            ({ type, object }) => {
+              if (type === 'ERROR') {
+                throw isK8sStatus(object)
+                  ? new K8sStatusError(object)
+                  : new Error('Kubernetes returned an invalid watch error.');
+              }
+              receivedEvent = true;
+              const { name, resourceVersion: nextVersion } = object.metadata ?? {};
+              resourceVersion = nextVersion || resourceVersion;
+              if (name && (type === 'ADDED' || type === 'MODIFIED' || type === 'DELETED')) {
+                if (type === 'DELETED') {
+                  byName.delete(name);
+                } else {
+                  byName.set(name, object);
+                }
+                changed = true;
+              }
+            },
+            () => {
+              if (changed) {
+                changed = false;
+                items = [...byName.values()];
+              }
+              if (receivedEvent) {
+                receivedEvent = false;
+                publish();
+              }
+            },
+          ),
       );
+      // A quiet watch can close normally without emitting any events.
+      publish();
+      failureDelay = retryDelayMs;
     } catch (cause) {
       // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- the signal can abort during an await
       if (signal.aborted) {
@@ -199,10 +272,11 @@ export const watchDeploymentList = async <T extends K8sResourceCommon>(
         resourceVersion = undefined;
       } else {
         publish(cause instanceof Error ? cause : new Error(String(cause)));
-        delay = retryDelayMs;
+        delay = failureDelay;
+        failureDelay = Math.min(failureDelay * 2, maxRetryDelayMs);
       }
     }
     // eslint-disable-next-line no-await-in-loop
-    await wait(delay, signal);
+    await wait(delay * (0.75 + Math.random() / 4), signal);
   }
 };
