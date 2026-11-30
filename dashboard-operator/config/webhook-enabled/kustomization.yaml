@@ -16,3 +16,35 @@ components:
 transformers:
   - ../certmanager/wiring
   - ../webhook/wiring
+
+replacements:
+  - source:
+      kind: ServiceAccount
+      name: odh-dashboard-operator
+      fieldPath: metadata.annotations.[dashboard.opendatahub.io/notebooks-namespace]
+    targets:
+      - select:
+          kind: Role
+          name: odh-dashboard-operator-notebooks-secret-role
+        fieldPaths:
+          - metadata.namespace
+      - select:
+          kind: RoleBinding
+          name: odh-dashboard-operator-notebooks-secret-rolebinding
+        fieldPaths:
+          - metadata.namespace
+  - source:
+      kind: ServiceAccount
+      name: odh-dashboard-operator
+      fieldPath: metadata.annotations.[dashboard.opendatahub.io/model-registry-namespace]
+    targets:
+      - select:
+          kind: Role
+          name: odh-dashboard-operator-model-registry-secret-role
+        fieldPaths:
+          - metadata.namespace
+      - select:
+          kind: RoleBinding
+          name: odh-dashboard-operator-model-registry-secret-rolebinding
+        fieldPaths:
+          - metadata.namespace

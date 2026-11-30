@@ -65,6 +65,85 @@ func TestXKSAccessClusterRoleRequiresOnlyItsSyntheticPermission(t *testing.T) {
 		"XKS synthetic permission must cover the unbound RHAII access ClusterRole")
 }
 
+func TestModuleSecretRBACIsInstallerOwned(t *testing.T) {
+	path := filepath.Join("..", "..", "config", "rbac", "module-secret-rbac.yaml")
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+
+	expectedRoles := map[string]bool{
+		"dashboard-notebooks-secrets": false,
+		"dashboard-gen-ai-secrets":    false,
+		"dashboard-autorag-secrets":   false,
+	}
+	expectedBindings := map[string]bool{
+		"dashboard-notebooks-secrets": false,
+		"dashboard-gen-ai-secrets":    false,
+		"dashboard-autorag-secrets":   false,
+	}
+
+	reader := utilyaml.NewYAMLReader(bufio.NewReader(bytes.NewReader(data)))
+	for {
+		doc, err := reader.Read()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		require.NoError(t, err)
+
+		var parsed any
+		require.NoError(t, yaml.Unmarshal(doc, &parsed))
+		object, ok := parsed.(map[string]any)
+		require.True(t, ok)
+		kind, _ := object["kind"].(string)
+		metadata, _ := object["metadata"].(map[string]any)
+		name, _ := metadata["name"].(string)
+
+		switch kind {
+		case "ClusterRole":
+			if _, wanted := expectedRoles[name]; !wanted {
+				continue
+			}
+			var role rbacv1.ClusterRole
+			require.NoError(t, yaml.Unmarshal(doc, &role))
+			hasSecretRule := false
+			for _, rule := range role.Rules {
+				if slices.Contains(rule.Resources, "secrets") {
+					hasSecretRule = true
+					break
+				}
+			}
+			assert.True(t, hasSecretRule, "installer-owned ClusterRole %s must grant Secret access", name)
+			if name == "dashboard-notebooks-secrets" {
+				for _, rule := range role.Rules {
+					if slices.Contains(rule.Resources, "secrets") {
+						assert.False(t, slices.Contains(rule.Verbs, "watch"),
+							"notebooks does not watch Secrets and must not receive watch")
+					}
+				}
+			}
+			expectedRoles[name] = true
+		case "ClusterRoleBinding":
+			if _, wanted := expectedBindings[name]; !wanted {
+				continue
+			}
+			expectedBindings[name] = true
+		}
+	}
+
+	for name, found := range expectedRoles {
+		assert.True(t, found, "expected installer-owned module Secret ClusterRole %s", name)
+	}
+	for name, found := range expectedBindings {
+		assert.True(t, found, "expected installer-owned module Secret ClusterRoleBinding %s", name)
+	}
+
+	runtimeClusterRoles := readManifestClusterRoles(t, filepath.Join("..", "..", "..", "manifests"))
+	for _, role := range runtimeClusterRoles {
+		for _, rule := range role.Rules {
+			assert.False(t, slices.Contains(rule.Resources, "secrets"),
+				"runtime-applied module ClusterRole %s must not grant Secret access; installer-owned Secret RBAC must be used instead", role.Name)
+		}
+	}
+}
 func TestOperatorRoleDoesNotAllowImpersonation(t *testing.T) {
 	operatorRole := readClusterRole(t, filepath.Join("..", "..", "config", "rbac", "role.yaml"))
 

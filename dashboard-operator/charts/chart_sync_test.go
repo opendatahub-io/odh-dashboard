@@ -8,6 +8,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	appsv1 "k8s.io/api/apps/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	"k8s.io/apimachinery/pkg/util/sets"
@@ -315,6 +318,12 @@ func TestDashboardChartRBACInSync(t *testing.T) {
 			if !rulesEqual(sourceRole, chartRole) {
 				t.Fatalf("chart ClusterRole rules differ from %s; update charts/dashboard/templates/rbac.yaml", tt.input.rolePath)
 			}
+
+			for _, rule := range chartRole {
+				if stringSliceContains(rule.Resources, "secrets") {
+					t.Fatal("chart ClusterRole must not grant Secret access; keep Secret access in the namespaced operator Roles")
+				}
+			}
 		})
 	}
 }
@@ -334,6 +343,243 @@ func TestDashboardOperatorRBACAllowsWarningEvents(t *testing.T) {
 		}
 		if !allowed {
 			t.Errorf("operator needs %s on events.events.k8s.io for ConfigMap warnings", verb)
+		}
+	}
+}
+
+func TestDashboardChartOperatorSecretRoles(t *testing.T) {
+	if _, err := exec.LookPath("helm"); err != nil {
+		t.Skip("helm not installed")
+	}
+
+	chartDir := filepath.Join("..", "charts", "dashboard")
+	output, err := renderChartTemplate(
+		chartDir,
+		"--namespace", "opendatahub",
+		"--set", "notebooksNamespace=notebooks",
+		"--set", "modelRegistryNamespace=model-registry",
+	)
+	if err != nil {
+		t.Fatalf("render chart: %v", err)
+	}
+
+	wantedRoleNamespaces := map[string]bool{
+		"opendatahub":    false,
+		"notebooks":      false,
+		"model-registry": false,
+	}
+	wantedBindingNamespaces := map[string]bool{
+		"opendatahub":    false,
+		"notebooks":      false,
+		"model-registry": false,
+	}
+	roleNameByNamespace := map[string]string{
+		"opendatahub":    "odh-dashboard-operator-applications-secret-role",
+		"notebooks":      "odh-dashboard-operator-notebooks-secret-role",
+		"model-registry": "odh-dashboard-operator-model-registry-secret-role",
+	}
+	bindingNameByNamespace := map[string]string{
+		"opendatahub":    "odh-dashboard-operator-applications-secret-rolebinding",
+		"notebooks":      "odh-dashboard-operator-notebooks-secret-rolebinding",
+		"model-registry": "odh-dashboard-operator-model-registry-secret-rolebinding",
+	}
+	for _, doc := range strings.Split(output, "---") {
+		doc = strings.TrimSpace(doc)
+		if doc == "" {
+			continue
+		}
+
+		if strings.Contains(doc, "\nkind: Role\n") {
+			var role rbacv1.Role
+			if err := yaml.Unmarshal([]byte(doc), &role); err != nil {
+				t.Fatalf("parse chart Role: %v", err)
+			}
+			if role.Name != roleNameByNamespace[role.Namespace] {
+				continue
+			}
+			if _, ok := wantedRoleNamespaces[role.Namespace]; !ok {
+				continue
+			}
+			if len(role.Rules) != 1 ||
+				!stringSliceEqual(role.Rules[0].APIGroups, []string{""}) ||
+				!stringSliceEqual(role.Rules[0].Resources, []string{"secrets"}) ||
+				!stringSliceEqual(role.Rules[0].Verbs, []string{"get", "list", "create", "update", "patch", "delete"}) {
+				t.Fatalf("unexpected operator Secret Role rules in %s: %+v", role.Namespace, role.Rules)
+			}
+			wantedRoleNamespaces[role.Namespace] = true
+			continue
+		}
+
+		if strings.Contains(doc, "\nkind: RoleBinding\n") {
+			var binding rbacv1.RoleBinding
+			if err := yaml.Unmarshal([]byte(doc), &binding); err != nil {
+				t.Fatalf("parse chart RoleBinding: %v", err)
+			}
+			if binding.Name != bindingNameByNamespace[binding.Namespace] {
+				continue
+			}
+			if _, ok := wantedBindingNamespaces[binding.Namespace]; !ok {
+				continue
+			}
+			if binding.RoleRef.Kind != "Role" || binding.RoleRef.Name != roleNameByNamespace[binding.Namespace] {
+				t.Fatalf("unexpected operator Secret RoleBinding roleRef: %+v", binding.RoleRef)
+			}
+			if len(binding.Subjects) != 1 ||
+				binding.Subjects[0].Kind != "ServiceAccount" ||
+				binding.Subjects[0].Name != "odh-dashboard-operator" ||
+				binding.Subjects[0].Namespace != "opendatahub" {
+				t.Fatalf("unexpected operator Secret RoleBinding subject: %+v", binding.Subjects)
+			}
+			wantedBindingNamespaces[binding.Namespace] = true
+		}
+	}
+
+	for namespace, found := range wantedRoleNamespaces {
+		if !found {
+			t.Fatalf("expected chart to install operator Secret Role in namespace %q", namespace)
+		}
+	}
+	for namespace, found := range wantedBindingNamespaces {
+		if !found {
+			t.Fatalf("expected chart to install operator Secret RoleBinding in namespace %q", namespace)
+		}
+	}
+}
+
+func TestDashboardChartModuleSecretRBAC(t *testing.T) {
+	if _, err := exec.LookPath("helm"); err != nil {
+		t.Skip("helm not installed")
+	}
+
+	output, err := renderChartTemplate(filepath.Join("..", "charts", "dashboard"), "--namespace", "opendatahub")
+	if err != nil {
+		t.Fatalf("render chart: %v", err)
+	}
+
+	wantedRoles := map[string]bool{
+		"odh-dashboard-notebooks-secrets": false,
+		"odh-dashboard-gen-ai-secrets":    false,
+		"odh-dashboard-autorag-secrets":   false,
+	}
+	wantedBindings := map[string]bool{
+		"odh-dashboard-notebooks-secrets": false,
+		"odh-dashboard-gen-ai-secrets":    false,
+		"odh-dashboard-autorag-secrets":   false,
+	}
+	for _, doc := range strings.Split(output, "---") {
+		doc = strings.TrimSpace(doc)
+		if doc == "" {
+			continue
+		}
+
+		if strings.Contains(doc, "\nkind: ClusterRole\n") {
+			var role rbacv1.ClusterRole
+			if err := yaml.Unmarshal([]byte(doc), &role); err != nil {
+				t.Fatalf("parse chart ClusterRole: %v", err)
+			}
+			if _, wanted := wantedRoles[role.Name]; !wanted {
+				continue
+			}
+			if role.Name == "odh-dashboard-notebooks-secrets" {
+				require.Len(t, role.Rules, 1)
+				assert.False(t, stringSliceContains(role.Rules[0].Verbs, "watch"),
+					"notebooks does not watch Secrets and must not receive watch")
+				assert.True(t, stringSliceContains(role.Rules[0].Resources, "secrets"))
+			}
+			wantedRoles[role.Name] = true
+			continue
+		}
+
+		if strings.Contains(doc, "\nkind: ClusterRoleBinding\n") {
+			var binding rbacv1.ClusterRoleBinding
+			if err := yaml.Unmarshal([]byte(doc), &binding); err != nil {
+				t.Fatalf("parse chart ClusterRoleBinding: %v", err)
+			}
+			if _, wanted := wantedBindings[binding.Name]; !wanted {
+				continue
+			}
+			if binding.RoleRef.Kind != "ClusterRole" || binding.RoleRef.Name != binding.Name {
+				t.Fatalf("unexpected module Secret ClusterRoleBinding roleRef: %+v", binding.RoleRef)
+			}
+			if len(binding.Subjects) != 1 ||
+				binding.Subjects[0].Kind != "ServiceAccount" ||
+				binding.Subjects[0].Namespace != "opendatahub" {
+				t.Fatalf("unexpected module Secret ClusterRoleBinding subject: %+v", binding.Subjects)
+			}
+			wantedBindings[binding.Name] = true
+		}
+	}
+
+	for name, found := range wantedRoles {
+		if !found {
+			t.Fatalf("expected chart to install module Secret ClusterRole %q", name)
+		}
+	}
+	for name, found := range wantedBindings {
+		if !found {
+			t.Fatalf("expected chart to install module Secret ClusterRoleBinding %q", name)
+		}
+	}
+}
+
+func TestKustomizeSecretRBAC(t *testing.T) {
+	if _, err := exec.LookPath("kustomize"); err != nil {
+		t.Skip("kustomize not installed")
+	}
+
+	cmd := exec.Command("kustomize", "build", filepath.Join("..", "config", "default"))
+	output, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("build Kustomize install: %v", err)
+	}
+
+	wantedOperatorRoles := map[string]string{
+		"odh-dashboard-operator-applications-secret-role":   "opendatahub",
+		"odh-dashboard-operator-notebooks-secret-role":      "notebooks",
+		"odh-dashboard-operator-model-registry-secret-role": "model-registry",
+	}
+	wantedModuleRoles := map[string]bool{
+		"odh-dashboard-notebooks-secrets": false,
+		"odh-dashboard-gen-ai-secrets":    false,
+		"odh-dashboard-autorag-secrets":   false,
+	}
+	for _, doc := range strings.Split(string(output), "---") {
+		doc = strings.TrimSpace(doc)
+		if doc == "" {
+			continue
+		}
+
+		if strings.Contains(doc, "\nkind: Role\n") {
+			var role rbacv1.Role
+			if err := yaml.Unmarshal([]byte(doc), &role); err != nil {
+				t.Fatalf("parse Kustomize Role: %v", err)
+			}
+			if namespace, wanted := wantedOperatorRoles[role.Name]; wanted {
+				if role.Namespace != namespace {
+					t.Fatalf("expected %s in namespace %s, got %s", role.Name, namespace, role.Namespace)
+				}
+				delete(wantedOperatorRoles, role.Name)
+			}
+			continue
+		}
+
+		if strings.Contains(doc, "\nkind: ClusterRole\n") {
+			var role rbacv1.ClusterRole
+			if err := yaml.Unmarshal([]byte(doc), &role); err != nil {
+				t.Fatalf("parse Kustomize ClusterRole: %v", err)
+			}
+			if _, wanted := wantedModuleRoles[role.Name]; wanted {
+				wantedModuleRoles[role.Name] = true
+			}
+		}
+	}
+
+	for name := range wantedOperatorRoles {
+		t.Fatalf("expected Kustomize install to contain operator Secret Role %q", name)
+	}
+	for name, found := range wantedModuleRoles {
+		if !found {
+			t.Fatalf("expected Kustomize install to contain module Secret ClusterRole %q", name)
 		}
 	}
 }
@@ -601,7 +847,7 @@ func findChartClusterRoleRules(output string) ([]rbacv1.PolicyRule, error) {
 		if err := yaml.Unmarshal([]byte(doc), &role); err != nil {
 			return nil, err
 		}
-		if role.Kind == "ClusterRole" {
+		if role.Kind == "ClusterRole" && role.Name == "odh-dashboard-operator-role" {
 			return role.Rules, nil
 		}
 	}
