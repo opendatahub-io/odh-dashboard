@@ -1174,6 +1174,13 @@ export const submitSingleBenchmarkEvaluation = (opts: SingleBenchmarkEvaluationO
   cy.url(navigationTimeout).should('include', 'tab=individual-benchmarks');
 
   cy.step(`Select benchmark: ${benchmarkCardTitle}`);
+  // Filter first: the catalog paginates at 24 per page, so the target card is not
+  // guaranteed to be on the first page without searching.
+  evaluationsPage
+    .findBenchmarkCatalogSearch(navigationTimeout)
+    .should('be.visible')
+    .clear()
+    .type(benchmarkId);
   evaluationsPage
     .findIndividualBenchmarkCardTitleRegion(benchmarkProviderId, benchmarkId, navigationTimeout)
     .scrollIntoView()

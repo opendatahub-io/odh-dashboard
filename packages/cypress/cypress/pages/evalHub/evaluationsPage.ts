@@ -7,10 +7,6 @@ class EvaluationsPage {
     return cy.findByTestId('app-page-title', options);
   }
 
-  findCreateEvaluationButton(options?: Partial<Cypress.Timeoutable>) {
-    return cy.findByTestId('create-evaluation-button', options);
-  }
-
   findEvaluateTab(options?: Partial<Cypress.Timeoutable>) {
     return cy.findByTestId('evaluate-tab', options);
   }
@@ -33,6 +29,10 @@ class EvaluationsPage {
 
   findIndividualBenchmarksTabContent(options?: Partial<Cypress.Timeoutable>) {
     return cy.findByTestId('individual-benchmarks-tab-content', options);
+  }
+
+  findBenchmarkCatalogSearch(options?: Partial<Cypress.Timeoutable>) {
+    return cy.findByTestId('benchmarks-name-filter', options).find('input').first();
   }
 
   findIndividualBenchmarkCardTitleRegion(
