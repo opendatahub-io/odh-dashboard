@@ -1,6 +1,7 @@
 package charts_test
 
 import (
+	"fmt"
 	"os/exec"
 	"strings"
 	"testing"
@@ -15,25 +16,7 @@ func TestDeploymentSupportsReadOnlyRootFilesystem(t *testing.T) {
 		t.Skip("helm not installed")
 	}
 
-	output, err := renderChartTemplate("../charts/dashboard", "--namespace", "opendatahub")
-	if err != nil {
-		t.Fatalf("render chart: %v", err)
-	}
-
-	var deployment appsv1.Deployment
-	for _, doc := range strings.Split(output, "---") {
-		doc = strings.TrimSpace(doc)
-		if doc == "" || !strings.Contains(doc, "kind: Deployment") {
-			continue
-		}
-		if err := yaml.Unmarshal([]byte(doc), &deployment); err != nil {
-			t.Fatalf("parse Deployment: %v", err)
-		}
-		break
-	}
-	if deployment.Name == "" {
-		t.Fatal("expected a Deployment in rendered chart output")
-	}
+	deployment := renderDeployment(t)
 
 	podSpec := deployment.Spec.Template.Spec
 	if podSpec.SecurityContext == nil || podSpec.SecurityContext.FSGroup == nil || *podSpec.SecurityContext.FSGroup != 65532 {
@@ -71,6 +54,64 @@ func TestDeploymentSupportsReadOnlyRootFilesystem(t *testing.T) {
 	if !hasEmptyDir(podSpec.Volumes, "manifests") || !hasEmptyDir(podSpec.Volumes, "tmp") {
 		t.Fatal("manifests and tmp must be emptyDir volumes")
 	}
+}
+
+func TestDeploymentHonorsManifestsBasePathOverride(t *testing.T) {
+	if _, err := exec.LookPath("helm"); err != nil {
+		t.Skip("helm not installed")
+	}
+
+	const customPath = "/var/lib/custom-manifests"
+	deployment := renderDeployment(t, "--set", "manager.manifestsBasePath="+customPath)
+	podSpec := deployment.Spec.Template.Spec
+
+	manager := findContainer(podSpec.Containers, "manager")
+	if manager == nil {
+		t.Fatal("expected a manager container")
+	}
+	if !hasArg(manager.Args, "--manifests-base-path="+customPath) {
+		t.Fatalf("manager must render from the configured manifests path, got args %v", manager.Args)
+	}
+	if !hasVolumeMount(manager.VolumeMounts, "manifests", customPath) {
+		t.Fatal("manager must mount the manifests volume at the configured path")
+	}
+
+	stageManifests := findContainer(podSpec.InitContainers, "stage-manifests")
+	if stageManifests == nil {
+		t.Fatal("expected a stage-manifests init container")
+	}
+	if !hasVolumeMount(stageManifests.VolumeMounts, "manifests", customPath) {
+		t.Fatal("stage-manifests must populate the manifests volume at the configured path")
+	}
+	wantCommand := fmt.Sprintf("cp -R /opt/manifests/dashboard/. %s/", customPath)
+	if len(stageManifests.Command) != 3 || stageManifests.Command[2] != wantCommand {
+		t.Fatalf("stage-manifests command = %v, want %q", stageManifests.Command, wantCommand)
+	}
+}
+
+func renderDeployment(t *testing.T, extraArgs ...string) appsv1.Deployment {
+	t.Helper()
+
+	args := append([]string{"--namespace", "opendatahub"}, extraArgs...)
+	output, err := renderChartTemplate("../charts/dashboard", args...)
+	if err != nil {
+		t.Fatalf("render chart: %v", err)
+	}
+
+	for _, doc := range strings.Split(output, "---") {
+		doc = strings.TrimSpace(doc)
+		if doc == "" || !strings.Contains(doc, "kind: Deployment") {
+			continue
+		}
+		var deployment appsv1.Deployment
+		if err := yaml.Unmarshal([]byte(doc), &deployment); err != nil {
+			t.Fatalf("parse Deployment: %v", err)
+		}
+		return deployment
+	}
+
+	t.Fatal("expected a Deployment in rendered chart output")
+	return appsv1.Deployment{}
 }
 
 func findContainer(containers []corev1.Container, name string) *corev1.Container {
