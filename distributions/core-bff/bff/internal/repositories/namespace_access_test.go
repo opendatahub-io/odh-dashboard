@@ -848,6 +848,55 @@ func TestDiscover_DeadlineFailsClosedAndIsReported(t *testing.T) {
 	assert.ErrorIs(t, err, ErrNamespaceAccessReviewFailed)
 }
 
+// lateAnswerClient answers its slowest review only once the deadline has
+// passed, but still with a decision: every review completes.
+type lateAnswerClient struct {
+	rbacClient
+	late func(k8s.AccessReviewAttributes) bool
+}
+
+func (c *lateAnswerClient) ReviewAccess(ctx context.Context, id *k8s.RequestIdentity, a k8s.AccessReviewAttributes) (k8s.AccessReviewResult, error) {
+	if c.late(a) {
+		<-ctx.Done()
+		return c.rbacClient.ReviewAccess(context.Background(), id, a)
+	}
+	return c.rbacClient.ReviewAccess(ctx, id, a)
+}
+
+func TestGet_DecidedBeforeTheDeadlineKeepsItsAnswer(t *testing.T) {
+	allow := map[string]bool{}
+	viewer(allow, "team-a")
+	client := &lateAnswerClient{
+		rbacClient: rbacClient{allow: allow, namespaces: map[string]*corev1.Namespace{"team-a": activeNS("team-a", "")}},
+		// The named namespace get is the lookup's last review.
+		late: func(a k8s.AccessReviewAttributes) bool { return a.Resource == "namespaces" && a.Name == "team-a" },
+	}
+	repo := NewNamespaceAccessRepository(nil, "opendatahub")
+	repo.timeout = 50 * time.Millisecond
+
+	access, err := repo.Get(context.Background(), client, identity(), "team-a")
+	require.NoError(t, err)
+	assert.True(t, access.Actions.View)
+}
+
+func TestDiscover_DeadlineAfterEveryReviewCompletedIsNotReported(t *testing.T) {
+	allow := map[string]bool{}
+	viewer(allow, "team-a")
+	client := &lateAnswerClient{
+		rbacClient: rbacClient{allow: allow, namespaces: map[string]*corev1.Namespace{"team-a": activeNS("team-a", "")}},
+		// The shared-namespace reviews run last.
+		late: func(a k8s.AccessReviewAttributes) bool { return a.Namespace == "opendatahub" },
+	}
+	repo := NewNamespaceAccessRepository([]string{"team-a"}, "opendatahub")
+	repo.timeout = 50 * time.Millisecond
+
+	list, err := repo.Discover(context.Background(), client, identity(), nil)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"team-a"}, names(list))
+	assert.True(t, list.Complete)
+	assert.Empty(t, list.Issues)
+}
+
 func TestDiscover_ClusterListDropsRequestedNamesItDoesNotList(t *testing.T) {
 	allow := map[string]bool{}
 	// Cluster-wide grants allow every action review, even for a name that does
