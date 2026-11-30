@@ -127,6 +127,20 @@ export type GuardrailServerConfig = {
   railFlows?: GuardrailRailFlow[];
 };
 
+export type GuardrailConfigSpec = {
+  configurationName: string;
+  default?: boolean;
+};
+
+export type GuardrailServerApplyRequest = {
+  /** Only used when the request creates the server. */
+  integrationMode?: 'gateway' | 'direct';
+  /** The complete desired state of the server's hosted configurations. */
+  configurations: GuardrailConfigSpec[];
+  /** Only used when the request creates the server. */
+  model?: GuardrailModelWiring;
+};
+
 export type GuardrailServer = {
   name: string;
   namespace: string;

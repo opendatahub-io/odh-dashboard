@@ -25,14 +25,11 @@ import {
   Tabs,
   TabTitleText,
   Title,
-  Toolbar,
-  ToolbarContent,
-  ToolbarItem,
+  Tooltip,
 } from '@patternfly/react-core';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import type { MenuToggleElement } from '@patternfly/react-core';
-import { PlusCircleIcon, RhUiEllipsisVerticalFillIcon } from '@patternfly/react-icons';
-import { ActionsColumn, Table, Tbody, Td, Th, Thead, Tr } from '@patternfly/react-table';
+import { Table, Tbody, Td, Th, Thead, Tr } from '@patternfly/react-table';
 import { useNamespaceSelector } from 'mod-arch-core';
 import ApplicationsPage from '~/app/components/ApplicationsPage';
 import {
@@ -40,8 +37,6 @@ import {
   useGuardrailServer,
   useGuardrailServers,
 } from '~/app/hooks/useGuardrails';
-import { removeGuardrailServerConfig, setGuardrailServerDefaultConfig } from '~/app/api/guardrails';
-import { useNotification } from '~/app/hooks/useNotification';
 import { formatDate, getTemplateDisplayName } from '~/app/utilities/guardrailsUtils';
 import { guardrailsTabRoute } from '~/app/utilities/routes';
 import { GuardrailServer, GuardrailServerConfig } from '~/app/types';
@@ -85,10 +80,47 @@ const ServerDetailPage: React.FC = () => {
         ? EVALUATIONS_TAB
         : DETAILS_TAB;
 
-  const notification = useNotification();
+  // Set after any configuration mutation: the operator must roll the
+  // deployment before the server is ready again, and the CR status lags
+  // the mutation — poll until it reports ready. The timestamp keeps the
+  // polling alive through the lag window where the stale status still
+  // claims ready.
+  const [updatingSince, setUpdatingSince] = React.useState<number | null>(null);
+  const isUpdating = updatingSince !== null;
+  const beginUpdating = React.useCallback(() => {
+    setUpdatingSince(Date.now());
+  }, []);
   const [testConfig, setTestConfig] = React.useState<GuardrailServerConfig | null>(null);
   const [deleteServer, setDeleteServer] = React.useState<GuardrailServer | null>(null);
   const [isActionsOpen, setIsActionsOpen] = React.useState(false);
+
+  // Poll while the server is rolling out a change — either one this
+  // page started (the updating flag) or one already in flight when the
+  // page loaded (the CR reports not ready).
+  const shouldPoll = isUpdating || (detailLoaded && !detailError && !!detail && !detail.ready);
+  React.useEffect(() => {
+    if (!shouldPoll) {
+      return undefined;
+    }
+    const timer = window.setInterval(() => {
+      refreshServer();
+    }, 2000);
+    return () => window.clearInterval(timer);
+  }, [shouldPoll, refreshServer]);
+
+  // Stop polling once the server reports ready again — but only after
+  // the lag window: the CR status briefly still claims ready right after
+  // the mutation, before the operator starts the roll-out.
+  React.useEffect(() => {
+    if (
+      updatingSince !== null &&
+      detailLoaded &&
+      detail?.ready &&
+      Date.now() - updatingSince > 8000
+    ) {
+      setUpdatingSince(null);
+    }
+  }, [updatingSince, detailLoaded, detail?.ready]);
 
   const onTabSelect = React.useCallback(
     (_event: React.MouseEvent, tabKey: string | number) => {
@@ -102,60 +134,6 @@ const ServerDetailPage: React.FC = () => {
       );
     },
     [setSearchParams],
-  );
-
-  const onSetDefault = React.useCallback(
-    async (config: GuardrailServerConfig) => {
-      try {
-        await setGuardrailServerDefaultConfig('', namespace, name ?? '', config.configId);
-        notification.success(
-          'Default configuration updated',
-          `${config.configId} now handles requests that do not name a configuration.`,
-        );
-        refreshServer();
-      } catch (e) {
-        notification.error(
-          'Failed to update default configuration',
-          e instanceof Error ? e.message : String(e),
-        );
-      }
-    },
-    [namespace, name, notification, refreshServer],
-  );
-
-  const onConfigRemoved = React.useCallback(
-    async (config: GuardrailServerConfig) => {
-      try {
-        const { serverDeleted } = await removeGuardrailServerConfig(
-          '',
-          namespace,
-          name ?? '',
-          config.configId,
-        );
-        if (serverDeleted) {
-          // The last configuration took the server with it; there is
-          // nothing left to show on this page.
-          notification.success(
-            'Server deleted',
-            `The last configuration was removed and server ${name} was deleted.`,
-          );
-          navigate(guardrailsTabRoute('servers'));
-          return;
-        }
-        notification.success(
-          'Configuration removed',
-          `${config.configId} was detached from server ${name}; the configuration remains on the Configurations tab.`,
-        );
-        refreshServer();
-        refreshConfigurations();
-      } catch (e) {
-        notification.error(
-          'Failed to remove configuration',
-          e instanceof Error ? e.message : String(e),
-        );
-      }
-    },
-    [namespace, name, notification, navigate, refreshServer, refreshConfigurations],
   );
 
   const breadcrumb = (
@@ -190,7 +168,7 @@ const ServerDetailPage: React.FC = () => {
   const configurationReferences = detail.configs.map((config) => (
     <span key={config.configId} className="pf-v6-u-display-block">
       {config.configId}
-      {config.configMaps.length > 0 && (
+      {config.configMaps.length > 0 && config.configMaps.join(', ') !== config.configId && (
         <span className="pf-v6-u-color-200"> ({config.configMaps.join(', ')})</span>
       )}
       {config.default && (
@@ -210,16 +188,29 @@ const ServerDetailPage: React.FC = () => {
         toggle={(toggleRef: React.Ref<MenuToggleElement>) => (
           <MenuToggle
             ref={toggleRef}
-            aria-label={`${detail.name} actions`}
-            variant="plain"
-            icon={<RhUiEllipsisVerticalFillIcon />}
+            variant="primary"
+            aria-label="Actions"
+            className="pf-v6-u-flex-shrink-0"
             onClick={() => setIsActionsOpen(!isActionsOpen)}
             isExpanded={isActionsOpen}
             data-testid="guardrails-server-detail-actions-toggle"
-          />
+          >
+            Actions
+          </MenuToggle>
         )}
       >
         <DropdownList>
+          {!detail.aiGatewayMode && (
+            <DropdownItem
+              key="edit"
+              onClick={() => {
+                setIsActionsOpen(false);
+                setAttachTarget({ serverName: detail.name });
+              }}
+            >
+              <span data-testid="guardrails-server-detail-edit-action">Edit configurations</span>
+            </DropdownItem>
+          )}
           <DropdownItem
             key="delete"
             onClick={() => {
@@ -259,6 +250,16 @@ const ServerDetailPage: React.FC = () => {
               <CardBody>
                 <DescriptionList columnModifier={{ default: '2Col' }}>
                   <DescriptionListGroup>
+                    <DescriptionListTerm>Status</DescriptionListTerm>
+                    <DescriptionListDescription data-testid="guardrails-server-detail-status">
+                      {isUpdating
+                        ? 'Updating — rolling out configuration changes'
+                        : detail.ready
+                          ? detail.phase || 'Ready'
+                          : detail.phase || 'Pending'}
+                    </DescriptionListDescription>
+                  </DescriptionListGroup>
+                  <DescriptionListGroup>
                     <DescriptionListTerm>Project</DescriptionListTerm>
                     <DescriptionListDescription data-testid="guardrails-server-detail-project">
                       {detail.namespace}
@@ -269,7 +270,11 @@ const ServerDetailPage: React.FC = () => {
                     <DescriptionListDescription data-testid="guardrails-server-detail-configurations">
                       {detail.configs.length === 0
                         ? 'No configurations hosted'
-                        : `${detail.configs.length} hosted`}
+                        : `${detail.configs.filter((config) => config.found).length} hosted${
+                            detail.configs.some((config) => !config.found)
+                              ? `, ${detail.configs.filter((config) => !config.found).length} missing`
+                              : ''
+                          }`}
                     </DescriptionListDescription>
                   </DescriptionListGroup>
                   <DescriptionListGroup>
@@ -313,6 +318,23 @@ const ServerDetailPage: React.FC = () => {
             title={<TabTitleText>Configurations</TabTitleText>}
             data-testid="guardrails-server-detail-configuration-tab"
           >
+            {detail.configs.some((config) => !config.found) && (
+              <Alert
+                variant="warning"
+                isInline
+                className="pf-v6-u-mb-md"
+                title="Missing configuration references"
+                data-testid="guardrails-server-missing-configs"
+              >
+                This server references{' '}
+                {detail.configs
+                  .filter((config) => !config.found)
+                  .map((config) => config.configId)
+                  .join(', ')}
+                . Their ConfigMaps no longer exist in the project, so those guardrails cannot load.
+                Remove the stale references or re-create the configurations.
+              </Alert>
+            )}
             {detail.aiGatewayMode && (
               <Alert
                 variant="info"
@@ -327,33 +349,17 @@ const ServerDetailPage: React.FC = () => {
                 change them.
               </Alert>
             )}
-            {!detail.aiGatewayMode && (
-              <Toolbar data-testid="guardrails-server-configs-toolbar">
-                <ToolbarContent>
-                  <ToolbarItem>
-                    <Button
-                      variant="secondary"
-                      icon={<PlusCircleIcon />}
-                      onClick={() => setAttachTarget({ serverName: detail.name })}
-                      data-testid="guardrails-server-detail-add-config-button"
-                    >
-                      Add configuration
-                    </Button>
-                  </ToolbarItem>
-                </ToolbarContent>
-              </Toolbar>
-            )}
             <Table
               aria-label="Server guardrail configurations"
               data-testid="guardrails-server-configs-table"
             >
               <Thead>
                 <Tr>
-                  <Th>Configuration</Th>
-                  <Th>Template</Th>
-                  <Th>Model</Th>
-                  <Th>Status</Th>
-                  <Th>Actions</Th>
+                  <Th width={30}>Configuration</Th>
+                  <Th width={20}>Template</Th>
+                  <Th width={20}>Model</Th>
+                  <Th width={15}>Status</Th>
+                  <Th width={15}>Actions</Th>
                 </Tr>
               </Thead>
               <Tbody>
@@ -386,65 +392,37 @@ const ServerDetailPage: React.FC = () => {
                             ? 'Server-wide model'
                             : 'None')}
                     </Td>
-                    <Td dataLabel="Status">{config.found ? 'Ready' : 'Missing configuration'}</Td>
+                    <Td dataLabel="Status">
+                      {!config.found
+                        ? 'Missing configuration'
+                        : isUpdating || !detail.ready
+                          ? 'Rolling out'
+                          : 'Ready'}
+                    </Td>
                     <Td isActionCell>
-                      <ActionsColumn
-                        items={[
-                          ...(config.found
-                            ? [
-                                {
-                                  title: (
-                                    <span data-testid={`guardrails-config-test-${config.configId}`}>
-                                      Test
-                                    </span>
-                                  ),
-                                  onClick: () => setTestConfig(config),
-                                },
-                              ]
-                            : []),
-                          // AI Gateway deployments are managed by the
-                          // gateway; configurations cannot be changed.
-                          ...(detail.dashboardManaged && !detail.aiGatewayMode
-                            ? [
-                                ...(config.default
-                                  ? []
-                                  : [
-                                      {
-                                        title: (
-                                          <span
-                                            data-testid={`guardrails-config-set-default-${config.configId}`}
-                                          >
-                                            Set as default
-                                          </span>
-                                        ),
-                                        onClick: () => void onSetDefault(config),
-                                      },
-                                    ]),
-                                {
-                                  title: (
-                                    <span
-                                      data-testid={`guardrails-config-remove-${config.configId}`}
-                                    >
-                                      Remove
-                                    </span>
-                                  ),
-                                  onClick: () => void onConfigRemoved(config),
-                                },
-                              ]
-                            : []),
-                        ]}
-                        actionsToggle={({ toggleRef, onToggle, isOpen }) => (
-                          <MenuToggle
-                            ref={toggleRef}
-                            aria-label={`${config.configId} actions`}
-                            onClick={(event) => onToggle(event)}
-                            isExpanded={isOpen}
-                            variant="plain"
-                            icon={<RhUiEllipsisVerticalFillIcon />}
-                            data-testid={`guardrails-config-actions-${config.configId}`}
-                          />
-                        )}
-                      />
+                      {config.found && (
+                        <Tooltip
+                          content={
+                            isUpdating || !detail.ready
+                              ? 'The server is rolling out configuration changes; testing is available once it is ready.'
+                              : 'Send a test message through this configuration.'
+                          }
+                        >
+                          {/* Disabled buttons receive no pointer events, so
+                              the tooltip needs a wrapper that does. */}
+                          <span>
+                            <Button
+                              variant="link"
+                              isInline
+                              isDisabled={isUpdating || !detail.ready}
+                              onClick={() => setTestConfig(config)}
+                              data-testid={`guardrails-config-test-${config.configId}`}
+                            >
+                              Test
+                            </Button>
+                          </span>
+                        </Tooltip>
+                      )}
                     </Td>
                   </Tr>
                 ))}
@@ -489,6 +467,7 @@ const ServerDetailPage: React.FC = () => {
         onClose={() => setAttachTarget(null)}
         onAttached={() => {
           setAttachTarget(null);
+          beginUpdating();
           refreshServer();
           refreshServers();
           refreshConfigurations();

@@ -88,10 +88,10 @@ const ServersTab: React.FC<ServersTabProps> = ({
             <Th width={15}>Name</Th>
             <Th width={10}>Usage</Th>
             <Th width={10}>Status</Th>
-            <Th width={25}>Configurations</Th>
+            <Th width={20}>Configurations</Th>
             <Th width={15}>Inference model</Th>
             <Th width={15}>AI asset endpoint</Th>
-            <Th width={10}>Actions</Th>
+            <Th width={15}>Actions</Th>
           </Tr>
         </Thead>
         <Tbody>
@@ -171,7 +171,7 @@ const ServersTab: React.FC<ServersTabProps> = ({
                           {
                             title: (
                               <span data-testid={`guardrails-server-add-config-${server.name}`}>
-                                Add configuration
+                                Edit configurations
                               </span>
                             ),
                             onClick: () => onAddConfiguration(server.name),

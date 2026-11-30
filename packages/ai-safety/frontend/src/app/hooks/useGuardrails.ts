@@ -60,7 +60,9 @@ export const useGuardrailConfigurations = (
     },
     [namespace],
   );
-  return useFetchState<GuardrailConfiguration[]>(callback, []);
+  return useFetchState<GuardrailConfiguration[]>(callback, [], {
+    initialPromisePurity: true,
+  });
 };
 
 export const useGuardrailConfiguration = (
@@ -93,7 +95,10 @@ export const useGuardrailServers = (
     },
     [namespace],
   );
-  return useFetchState<GuardrailServer[]>(callback, []);
+  // initialPromisePurity resets to the loading state when the namespace
+  // changes (from empty to resolved), preventing a flash of the empty
+  // list before the real data arrives.
+  return useFetchState<GuardrailServer[]>(callback, [], { initialPromisePurity: true });
 };
 
 export const useGuardrailServer = (

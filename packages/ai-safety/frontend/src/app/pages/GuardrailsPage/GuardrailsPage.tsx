@@ -20,6 +20,7 @@ import ServersTab from './ServersTab';
 import AttachConfigurationModal, { AttachConfigurationTarget } from './AttachConfigurationModal';
 import DeleteServerModal from './DeleteServerModal';
 import ManageTemplateModal, { ManageTemplateTarget } from './ManageTemplateModal';
+import DeleteConfigurationModal from './DeleteConfigurationModal';
 import NamespaceSelector from './NamespaceSelector';
 
 const CATALOG_TAB = 0;
@@ -47,8 +48,16 @@ const GuardrailsPage: React.FC = () => {
         : CATALOG_TAB;
 
   const [deleteServer, setDeleteServer] = React.useState<GuardrailServer | null>(null);
+  // Incremented after mutations that must be reflected in the list; the
+  // hook's callback depends on it, forcing a fresh fetch through the
+  // well-tested callback-change path rather than refresh().
+
+  // Optimistically hide servers deleted in this session until the
+  // refreshed list confirms they're gone.
   const [manageTemplate, setManageTemplate] = React.useState<ManageTemplateTarget | null>(null);
   const [attachTarget, setAttachTarget] = React.useState<AttachConfigurationTarget | null>(null);
+  const [deleteConfiguration, setDeleteConfiguration] =
+    React.useState<GuardrailConfiguration | null>(null);
 
   // The selected namespace is persisted (last used) and restored on load,
   // falling back to the first accessible namespace — the same pattern the
@@ -63,6 +72,21 @@ const GuardrailsPage: React.FC = () => {
   const namespace = preferredNamespace?.name ?? '';
 
   const [servers, serversLoaded, serversError, refreshServers] = useGuardrailServers(namespace);
+
+  // Poll while any server is rolling out a change: the operator flips the
+  // CR status away from Ready during reconciliation, and the list should
+  // settle back on its own.
+  const anyServerNotReady =
+    serversLoaded && !serversError && servers.length > 0 && servers.some((server) => !server.ready);
+  React.useEffect(() => {
+    if (!anyServerNotReady) {
+      return undefined;
+    }
+    const timer = window.setInterval(() => {
+      refreshServers();
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [anyServerNotReady, refreshServers]);
   const [configurations, configurationsLoaded, configurationsError, refreshConfigurations] =
     useGuardrailConfigurations(namespace);
   const [templates, templatesLoaded, templatesError] = useGuardrailTemplates();
@@ -92,7 +116,10 @@ const GuardrailsPage: React.FC = () => {
   const onServerDeleted = React.useCallback(() => {
     setDeleteServer(null);
     refreshServers();
-  }, [refreshServers]);
+    // The deleted server's configurations become detached — their
+    // attachment status must refresh too.
+    refreshConfigurations();
+  }, [refreshServers, refreshConfigurations]);
 
   const onConfigurationAttached = React.useCallback(
     (serverName: string) => {
@@ -170,6 +197,13 @@ const GuardrailsPage: React.FC = () => {
                 configuration &&
                 navigate(guardrailsConfigurationDetailRoute(configuration.name, namespace))
               }
+              onEdit={(configuration) =>
+                setManageTemplate({ mode: 'edit', template: configuration })
+              }
+              onAttach={(configuration) =>
+                setAttachTarget({ configurationName: configuration.name })
+              }
+              onDelete={setDeleteConfiguration}
             />
           </Tab>
           <Tab
@@ -203,6 +237,14 @@ const GuardrailsPage: React.FC = () => {
         servers={servers}
         onClose={() => setAttachTarget(null)}
         onAttached={onConfigurationAttached}
+      />
+      <DeleteConfigurationModal
+        configuration={deleteConfiguration}
+        onClose={() => setDeleteConfiguration(null)}
+        onDeleted={() => {
+          setDeleteConfiguration(null);
+          refreshConfigurations();
+        }}
       />
       <ManageTemplateModal
         target={manageTemplate}

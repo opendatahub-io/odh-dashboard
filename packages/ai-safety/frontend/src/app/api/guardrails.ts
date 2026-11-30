@@ -15,6 +15,7 @@ import {
   GuardrailConfigurationDetail,
   GuardrailConfigurationUpsertRequest,
   GuardrailServer,
+  GuardrailServerApplyRequest,
   GuardrailServerDetail,
   GuardrailTemplate,
   GuardrailTemplateDetail,
@@ -123,6 +124,30 @@ const throwOnTextErrorEnvelope = (body: unknown): unknown => {
   }
   return body;
 };
+
+export const applyGuardrailServer = (
+  hostPath: string,
+  namespace: string,
+  serverName: string,
+  request: GuardrailServerApplyRequest,
+): Promise<GuardrailServerDetail> =>
+  handleRestFailures(
+    restUPDATE(
+      hostPath,
+      `${URL_PREFIX}/api/${BFF_API_VERSION}/guardrails/servers/${serverName}`,
+      {
+        ...(request.integrationMode ? { integrationMode: request.integrationMode } : {}),
+        configurations: request.configurations,
+        ...(request.model ? { model: request.model } : {}),
+      },
+      { namespace },
+    ),
+  ).then((response) => {
+    if (isModArchResponse<GuardrailServerDetail>(response)) {
+      return response.data;
+    }
+    throw new Error('Invalid response format');
+  });
 
 export const setGuardrailServerDefaultConfig = (
   hostPath: string,
