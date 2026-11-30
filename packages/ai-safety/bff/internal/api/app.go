@@ -44,6 +44,7 @@ const (
 	GuardrailsServerConfigDetailPath  = ApiPathPrefix + "/guardrails/servers/:name/configs/:configId"
 	GuardrailsServerConfigTestPath    = ApiPathPrefix + "/guardrails/servers/:name/configs/:configId/test"
 	GuardrailsServerDefaultPath       = ApiPathPrefix + "/guardrails/servers/:name/default"
+	GuardrailsServerApplyPath         = ApiPathPrefix + "/guardrails/servers/:name"
 	ModelsPath                        = ApiPathPrefix + "/models"
 )
 
@@ -204,6 +205,7 @@ func (app *App) Routes() http.Handler {
 	apiRouter.GET(GuardrailsServerDetailPath, app.AttachNamespace(app.GetGuardrailServerHandler))
 	apiRouter.POST(GuardrailsServerConfigsPath, app.AttachNamespace(app.AttachGuardrailServerConfigHandler))
 	apiRouter.PUT(GuardrailsServerDefaultPath, app.AttachNamespace(app.SetDefaultGuardrailConfigHandler))
+	apiRouter.PUT(GuardrailsServerApplyPath, app.AttachNamespace(app.ApplyGuardrailServerHandler))
 	apiRouter.DELETE(GuardrailsServerConfigDetailPath, app.AttachNamespace(app.RemoveGuardrailServerConfigHandler))
 	apiRouter.DELETE(GuardrailsServerDetailPath, app.AttachNamespace(app.DeleteGuardrailServerHandler))
 	apiRouter.POST(GuardrailsServerConfigTestPath, app.AttachNamespace(app.TestGuardrailServerConfigHandler))

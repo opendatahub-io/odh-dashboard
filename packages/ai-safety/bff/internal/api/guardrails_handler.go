@@ -107,8 +107,12 @@ func (app *App) CreateGuardrailConfigurationHandler(w http.ResponseWriter, r *ht
 				app.notFoundResponse(w, r)
 			case apierrors.IsAlreadyExists(err):
 				app.conflictResponse(w, r, err)
+			case apierrors.IsForbidden(err):
+				app.forbiddenResponse(w, r, err.Error())
 			default:
-				app.serverErrorResponse(w, r, err)
+				// Validation errors from the repository (name, model
+				// wiring, YAML) are client errors, not server faults.
+				app.badRequestResponse(w, r, err)
 			}
 			return
 		}
@@ -173,11 +177,8 @@ func (app *App) UpdateGuardrailConfigurationHandler(w http.ResponseWriter, r *ht
 		app.badRequestResponse(w, r, fmt.Errorf("invalid request body: %w", err))
 		return
 	}
-	if request.ConfigYAML == "" {
-		app.badRequestResponse(w, r, fmt.Errorf("configYAML is required"))
-		return
-	}
-
+	// configYAML is optional on update: omitting it performs a
+	// description-only edit without re-validating the existing YAML.
 	client, err := app.kubernetesClientFactory.GetClient(ctx)
 	if err != nil {
 		app.serverErrorResponse(w, r, fmt.Errorf("failed to get Kubernetes client: %w", err))
@@ -419,6 +420,83 @@ func (app *App) GetGuardrailTemplateHandler(w http.ResponseWriter, r *http.Reque
 	}
 
 	envelope := GuardrailTemplateEnvelope{Data: *template}
+	if err := app.WriteJSON(w, http.StatusOK, envelope, nil); err != nil {
+		app.serverErrorResponse(w, r, err)
+	}
+}
+
+// ApplyGuardrailServerHandler creates or updates a guardrails server to
+// match the requested state in one atomic operation. Access is gated by
+// SelfSubjectAccessReviews covering ConfigMap reads and NemoGuardrails
+// create or update (matching the operation performed).
+func (app *App) ApplyGuardrailServerHandler(w http.ResponseWriter, r *http.Request, ps httprouter.Params) {
+	ctx := r.Context()
+	serverName := ps.ByName("name")
+	namespace, ok := ctx.Value(constants.NamespaceHeaderParameterKey).(string)
+	if !ok || namespace == "" {
+		app.badRequestResponse(w, r, fmt.Errorf("missing namespace in request context"))
+		return
+	}
+
+	identity, ok := ctx.Value(constants.RequestIdentityKey).(*kubernetes.RequestIdentity)
+	if !ok || identity == nil {
+		app.badRequestResponse(w, r, fmt.Errorf("missing RequestIdentity in context"))
+		return
+	}
+
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		app.badRequestResponse(w, r, fmt.Errorf("failed to read request body: %w", err))
+		return
+	}
+	var request models.GuardrailServerApplyRequest
+	if err := json.Unmarshal(body, &request); err != nil {
+		app.badRequestResponse(w, r, fmt.Errorf("invalid request body: %w", err))
+		return
+	}
+
+	client, err := app.kubernetesClientFactory.GetClient(ctx)
+	if err != nil {
+		app.serverErrorResponse(w, r, fmt.Errorf("failed to get Kubernetes client: %w", err))
+		return
+	}
+
+	// Gate on both create and update permissions up front (the apply
+	// performs whichever the server's existence requires).
+	canCreate, err := client.CanCreateGuardrailDeployment(ctx, identity, namespace)
+	if err != nil {
+		app.serverErrorResponse(w, r, err)
+		return
+	}
+	canUpdate, err := client.CanUpdateNemoGuardrails(ctx, identity, namespace)
+	if err != nil {
+		app.serverErrorResponse(w, r, err)
+		return
+	}
+	if !canCreate || !canUpdate {
+		app.forbiddenResponse(w, r, fmt.Sprintf("user is not allowed to create and update guardrails servers in namespace %s", namespace))
+		return
+	}
+
+	detail, err := app.repositories.Guardrails.ApplyServer(client, ctx, namespace, serverName, request)
+	if err != nil {
+		var gatewayManaged *repositories.GatewayManagedError
+		switch {
+		case apierrors.IsNotFound(err):
+			app.notFoundResponse(w, r)
+		case apierrors.IsAlreadyExists(err):
+			app.conflictResponse(w, r, err)
+		case apierrors.IsForbidden(err):
+			app.forbiddenResponse(w, r, err.Error())
+		case errors.As(err, &gatewayManaged):
+			app.conflictResponse(w, r, err)
+		default:
+			app.serverErrorResponse(w, r, err)
+		}
+		return
+	}
+
+	envelope := GuardrailServerEnvelope{Data: *detail}
 	if err := app.WriteJSON(w, http.StatusOK, envelope, nil); err != nil {
 		app.serverErrorResponse(w, r, err)
 	}

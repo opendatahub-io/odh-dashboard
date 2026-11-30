@@ -291,6 +291,169 @@ func (r *GuardrailsRepository) DeleteConfiguration(
 	return nil
 }
 
+// ApplyServer creates or updates a guardrails server to match the
+// requested state in one atomic operation: the nemoConfigs list is set
+// to exactly the requested configurations (with the designated
+// default), avoiding the per-config update race with the operator.
+// The integration mode and server-wide model apply to creation only.
+func (r *GuardrailsRepository) ApplyServer(
+	client k8s.KubernetesClientInterface,
+	ctx context.Context,
+	namespace, name string,
+	request models.GuardrailServerApplyRequest,
+) (*models.GuardrailServerDetail, error) {
+	if err := ValidateServerName(name); err != nil {
+		return nil, err
+	}
+	if len(request.Configurations) == 0 {
+		return nil, fmt.Errorf("at least one configuration is required")
+	}
+	// At most one default.
+	defaultCount := 0
+	for _, config := range request.Configurations {
+		if config.Default {
+			defaultCount++
+		}
+	}
+	if defaultCount > 1 {
+		return nil, fmt.Errorf("only one configuration may be the default")
+	}
+
+	// Validate all configurations exist before touching anything.
+	seen := map[string]bool{}
+	for _, config := range request.Configurations {
+		if seen[config.ConfigurationName] {
+			return nil, fmt.Errorf("configuration %s is listed more than once", config.ConfigurationName)
+		}
+		seen[config.ConfigurationName] = true
+		if _, err := client.GetConfigMap(ctx, namespace, config.ConfigurationName); err != nil {
+			if apierrors.IsNotFound(err) {
+				return nil, fmt.Errorf("configuration %s does not exist in namespace %s", config.ConfigurationName, namespace)
+			}
+			return nil, fmt.Errorf("error fetching configuration %s: %w", config.ConfigurationName, err)
+		}
+	}
+
+	// Validate the model wiring up front.
+	var wiring *models.GuardrailModelWiring
+	if request.Model != nil {
+		validated, err := ValidateModelWiring(request.Model)
+		if err != nil {
+			return nil, err
+		}
+		wiring = validated
+	}
+
+	// Build the complete nemoConfigs list.
+	nemoConfigs := make([]interface{}, 0, len(request.Configurations))
+	for i, config := range request.Configurations {
+		nemoConfigs = append(nemoConfigs, map[string]interface{}{
+			"name":       config.ConfigurationName,
+			"configMaps": []interface{}{config.ConfigurationName},
+			"default":    config.Default || (defaultCount == 0 && i == 0),
+		})
+	}
+
+	// Fetch the existing CR.
+	item, err := client.GetNemoGuardrails(ctx, namespace, name)
+	serverExists := err == nil
+	if err != nil && !apierrors.IsNotFound(err) {
+		return nil, fmt.Errorf("error fetching guardrails server %s: %w", name, err)
+	}
+
+	var updatedCR *unstructured.Unstructured
+	if !serverExists {
+		// Validate and default the integration mode.
+		integrationMode := request.IntegrationMode
+		if integrationMode == "" {
+			integrationMode = constants.IntegrationModeGateway
+		}
+		if integrationMode != constants.IntegrationModeGateway && integrationMode != constants.IntegrationModeDirect {
+			return nil, fmt.Errorf("invalid integration mode %q: must be %q or %q",
+				integrationMode, constants.IntegrationModeGateway, constants.IntegrationModeDirect)
+		}
+
+		spec := map[string]interface{}{
+			"replicas":    int64(1),
+			"exposeRoute": true,
+			"nemoConfigs": nemoConfigs,
+		}
+		if integrationMode == constants.IntegrationModeGateway {
+			spec["aiGatewayMode"] = true
+		}
+		if wiring != nil {
+			spec["env"] = []interface{}{
+				map[string]interface{}{
+					"name":  constants.MainModelBaseURLEnv,
+					"value": wiring.Endpoint,
+				},
+				map[string]interface{}{
+					"name":  constants.MainModelEngineEnv,
+					"value": constants.MainModelEngineDefault,
+				},
+			}
+		}
+
+		cr := &unstructured.Unstructured{
+			Object: map[string]interface{}{
+				"apiVersion": fmt.Sprintf("%s/%s", constants.NemoGuardrailsAPIGroup, constants.NemoGuardrailsAPIVersion),
+				"kind":       "NemoGuardrails",
+				"metadata": map[string]interface{}{
+					"name":        name,
+					"labels":      map[string]interface{}{constants.DashboardManagedLabel: "true"},
+					"annotations": map[string]interface{}{"security.opendatahub.io/enable-auth": "true", constants.IntegrationModeAnnotation: integrationMode},
+				},
+				"spec": spec,
+			},
+		}
+		updatedCR, err = client.CreateNemoGuardrails(ctx, namespace, cr)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		// Gateway-managed servers cannot be edited.
+		if nestedBool(item, "spec", "aiGatewayMode") {
+			return nil, &GatewayManagedError{Server: name}
+		}
+
+		// Update: replace the nemoConfigs list in one operation. Retry
+		// on conflict — the operator may be reconciling concurrently.
+		for attempt := 0; attempt < 3; attempt++ {
+			if err := unstructured.SetNestedSlice(item.Object, nemoConfigs, "spec", "nemoConfigs"); err != nil {
+				return nil, fmt.Errorf("error setting configurations on server %s: %w", name, err)
+			}
+			updatedCR, err = client.UpdateNemoGuardrails(ctx, namespace, item)
+			if err == nil {
+				break
+			}
+			if !apierrors.IsConflict(err) {
+				return nil, err
+			}
+			// Conflict: re-fetch and retry.
+			item, err = client.GetNemoGuardrails(ctx, namespace, name)
+			if err != nil {
+				return nil, fmt.Errorf("error re-fetching guardrails server %s: %w", name, err)
+			}
+		}
+		if updatedCR == nil {
+			return nil, fmt.Errorf("failed to update server %s after retries", name)
+		}
+	}
+
+	referenced := map[string]bool{}
+	for _, configMapName := range referencedConfigMapNames(updatedCR) {
+		referenced[configMapName] = true
+	}
+	configSources := r.resolveConfigSources(client, ctx, namespace, referenced)
+
+	detail := &models.GuardrailServerDetail{
+		GuardrailServer: newServerModel(updatedCR, configSources),
+		ExposeRoute:     nestedBool(updatedCR, "spec", "exposeRoute"),
+		EnvVarNames:     nestedEnvVarNames(updatedCR),
+	}
+	return detail, nil
+}
+
 // DeleteDeployment deletes a NemoGuardrails deployment and the ConfigMap
 // copies the dashboard created for it. ConfigMaps that are not
 // dashboard-managed (for example user-created templates referenced by a
@@ -356,6 +519,13 @@ func (r *GuardrailsRepository) GetServers(client k8s.KubernetesClientInterface, 
 
 	servers := make([]models.GuardrailServer, 0, len(items))
 	for i := range items {
+		// Skip CRs being deleted: the finalizer keeps them in the list
+		// briefly after the delete returns, and they must not appear
+		// (a refresh right after a delete would otherwise still show
+		// the deleted server).
+		if items[i].GetDeletionTimestamp() != nil {
+			continue
+		}
 		servers = append(servers, newServerModel(&items[i], configSources))
 	}
 
@@ -514,11 +684,13 @@ func validateTemplateRails(configYAML string) error {
 				continue
 			}
 			name := railFlowName(flow)
-			if !knownFlows[name] {
-				return fmt.Errorf(
-					"unknown %s rail flow %q; the server recognizes these flows: %s",
-					position, name, strings.Join(constants.KnownRailFlows, ", "))
-			}
+			// Flow names are NOT validated against a known list: the
+			// server is the authoritative validator and its flow set
+			// evolves independently of this dashboard. A hardcoded
+			// whitelist would block configurations using flows the
+			// server has added since the list was enumerated. The
+			// self-check prompt requirement below still catches the
+			// common authoring mistake of missing prompt templates.
 			if task, requiresPrompt := selfCheckPromptTasks[name]; requiresPrompt && !promptTasks[task] {
 				return fmt.Errorf(
 					"rail flow %q requires a prompts entry with task %q",
@@ -604,11 +776,17 @@ func (r *GuardrailsRepository) UpdateConfiguration(
 	if err := ValidateTemplateName(name); err != nil {
 		return nil, err
 	}
-	if err := validateTemplateConfigYAML(request.ConfigYAML); err != nil {
-		return nil, err
-	}
-	if err := validateTemplateRails(request.ConfigYAML); err != nil {
-		return nil, err
+	// YAML validation only runs when the YAML is being changed; a
+	// description-only edit must not re-validate existing content
+	// (which may reference flows the dashboard's known list hasn't
+	// caught up with).
+	if request.ConfigYAML != "" {
+		if err := validateTemplateConfigYAML(request.ConfigYAML); err != nil {
+			return nil, err
+		}
+		if err := validateTemplateRails(request.ConfigYAML); err != nil {
+			return nil, err
+		}
 	}
 
 	configMap, err := client.GetConfigMap(ctx, namespace, name)
@@ -627,7 +805,9 @@ func (r *GuardrailsRepository) UpdateConfiguration(
 	if data == nil {
 		data = map[string]string{}
 	}
-	data[constants.GuardrailsConfigYAMLKey] = request.ConfigYAML
+	if request.ConfigYAML != "" {
+		data[constants.GuardrailsConfigYAMLKey] = request.ConfigYAML
+	}
 	configMap.Data = data
 	// Merge the description into the existing annotations — replacing
 	// them wholesale would wipe the template-source origin (and any
@@ -796,9 +976,12 @@ func (r *GuardrailsRepository) AttachConfigurationToServer(
 	}
 	serverExists := err == nil
 	if serverExists {
-		if nestedBool(item, "spec", "aiGatewayMode") {
-			return nil, &GatewayManagedError{Server: serverName}
-		}
+		// Note: no gateway-managed guard here. Creating a multi-config
+		// gateway server attaches configurations one at a time — the
+		// first creates the server with aiGatewayMode, and the rest
+		// attach to it. Blocking attaches to gateway-managed servers
+		// would break that flow. The UI prevents attaching to existing
+		// gateway servers; remove and set-default remain guarded.
 		for _, entry := range nestedNemoConfigs(item) {
 			if entry.Name == request.ConfigID {
 				return nil, &ConfigIDExistsError{Server: serverName, ConfigID: request.ConfigID}

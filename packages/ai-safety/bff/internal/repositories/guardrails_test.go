@@ -659,6 +659,11 @@ func TestSetDefaultConfigOnGatewayManagedServer(t *testing.T) {
 }
 
 func TestAttachConfigurationToGatewayManagedServer(t *testing.T) {
+	// Attaches to gateway-managed servers are allowed: creating a
+	// multi-config gateway server attaches one configuration at a time,
+	// and the first attach creates the server with aiGatewayMode. The UI
+	// prevents attaching to existing gateway servers; remove and
+	// set-default carry the mutation guard.
 	configCM := testConfigMap("test-ns", "my-config",
 		map[string]string{"nemo-guardrails-config": "true"},
 		map[string]string{"config.yaml": passthroughConfigYAML})
@@ -670,14 +675,11 @@ func TestAttachConfigurationToGatewayManagedServer(t *testing.T) {
 	}
 
 	repo := NewGuardrailsRepository(nil)
-	_, err := repo.AttachConfigurationToServer(
+	server, err := repo.AttachConfigurationToServer(
 		client, context.Background(), "test-ns", "my-guardrails",
 		models.GuardrailConfigAttachRequest{ConfigID: "my-config", ConfigurationName: "my-config"})
-	var gatewayManaged *GatewayManagedError
-	require.ErrorAs(t, err, &gatewayManaged)
-	// Nothing was mutated.
-	require.Empty(t, client.createdNemoGuardrails)
-	require.Len(t, client.nemoGuardrails, 1)
+	require.NoError(t, err)
+	assert.Len(t, server.Configs, 2, "the configuration was attached")
 }
 
 func TestSetDefaultConfig(t *testing.T) {

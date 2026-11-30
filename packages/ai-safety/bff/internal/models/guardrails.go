@@ -210,6 +210,29 @@ type GuardrailConfigAttachRequest struct {
 	Model *GuardrailModelWiring `json:"model,omitempty"`
 }
 
+// GuardrailServerApplyRequest is the request body for creating or updating
+// a guardrails server in one atomic operation: the complete desired state
+// of its hosted configurations, the integration mode (creation only), and
+// the optional server-wide model (creation only).
+type GuardrailServerApplyRequest struct {
+	// IntegrationMode is only used when the request creates the server:
+	// "gateway" (default) or "direct".
+	IntegrationMode string `json:"integrationMode,omitempty"`
+	// Configurations is the complete desired state of the server's
+	// nemoConfigs list — the server hosts exactly these configurations,
+	// with the designated default, after the request.
+	Configurations []GuardrailConfigSpec `json:"configurations"`
+	// Model is only used when the request creates the server.
+	Model *GuardrailModelWiring `json:"model,omitempty"`
+}
+
+// GuardrailConfigSpec names one configuration to host, with its default
+// designation.
+type GuardrailConfigSpec struct {
+	ConfigurationName string `json:"configurationName"`
+	Default           bool   `json:"default,omitempty"`
+}
+
 // GuardrailSetDefaultRequest is the request body for changing a guardrails
 // server's default configuration.
 type GuardrailSetDefaultRequest struct {

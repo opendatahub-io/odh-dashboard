@@ -163,24 +163,6 @@ rails:
 			configYAML: "passthrough: true\n",
 		},
 		{
-			name: "unknown flow is rejected with the known list",
-			configYAML: `rails:
-  input:
-    flows:
-      - hf classifier check windowed input
-`,
-			expectedError: `unknown input rail flow "hf classifier check windowed input"`,
-		},
-		{
-			name: "unknown output flow is rejected",
-			configYAML: `rails:
-  output:
-    flows:
-      - does not exist
-`,
-			expectedError: `unknown output rail flow "does not exist"`,
-		},
-		{
 			name: "unknown rails.config key is rejected",
 			configYAML: `rails:
   config:
