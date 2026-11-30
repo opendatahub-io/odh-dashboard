@@ -454,8 +454,12 @@ describe('usePipelineTaskTopology', () => {
 
     expect(nodes.find((n) => n.id === 'branch')?.data?.pipelineTask.status?.state).toBe('Complete');
     expect(nodes.find((n) => n.id === 'outer')?.data?.pipelineTask.status?.state).toBe('Complete');
-    expect(nodes.find((n) => n.id === 'mid')?.data?.pipelineTask.status?.state).toBe('Complete');
-    expect(nodes.find((n) => n.id === 'leaf')?.data?.pipelineTask.status?.state).toBe('Complete');
+    expect(nodes.find((n) => n.id === 'outer~mid')?.data?.pipelineTask.status?.state).toBe(
+      'Complete',
+    );
+    expect(nodes.find((n) => n.id === 'outer~mid~leaf')?.data?.pipelineTask.status?.state).toBe(
+      'Complete',
+    );
   });
 
   it('should match a repeated task name to the direct child', () => {
@@ -509,10 +513,12 @@ describe('usePipelineTaskTopology', () => {
     ]);
     const nodes = renderResult.result.current as PipelineNodeModelExpanded[];
 
-    expect(nodes.find((n) => n.id === 'train-a')?.data?.pipelineTask.status?.state).toBe(
+    expect(nodes.find((n) => n.id === 'outer~train-a')?.data?.pipelineTask.status?.state).toBe(
       'Complete',
     );
-    expect(nodes.find((n) => n.id === 'train-b')?.data?.pipelineTask.status?.state).toBe('Failed');
+    expect(
+      nodes.find((n) => n.id === 'outer~inner~train-b')?.data?.pipelineTask.status?.state,
+    ).toBe('Failed');
   });
 
   it('should keep run details status when a group task state is unspecified', () => {
@@ -863,12 +869,124 @@ describe('usePipelineTaskTopology', () => {
     const nodes = renderResult.result.current as PipelineNodeModelExpanded[];
 
     expect(
-      nodes.find((node) => node.id === 'loop-a-iteration-0')?.data?.pipelineTask
+      nodes.find((node) => node.id === 'dag-a~loop-a-iteration-0')?.data?.pipelineTask
         .iterationExecutionId,
     ).toBe(40);
     expect(
-      nodes.find((node) => node.id === 'loop-b-iteration-0')?.data?.pipelineTask
+      nodes.find((node) => node.id === 'dag-b~loop-b-iteration-0')?.data?.pipelineTask
         .iterationExecutionId,
     ).toBe(50);
+  });
+
+  it('should keep identical task keys inside sibling DAGs on separate nodes', () => {
+    const loopBody = {
+      dag: {
+        tasks: {
+          'write-dataset': {
+            componentRef: { name: 'comp-write' },
+            taskInfo: { name: 'write-dataset' },
+          },
+        },
+      },
+    };
+    const dagTasks = {
+      'make-items': {
+        componentRef: { name: 'comp-make' },
+        taskInfo: { name: 'make-items' },
+      },
+      'for-loop-1': {
+        componentRef: { name: 'comp-loop' },
+        taskInfo: { name: 'for-loop-1' },
+        dependentTasks: ['make-items'],
+      },
+    };
+    const spec = {
+      components: {
+        'comp-dag-a': { dag: { tasks: dagTasks } },
+        'comp-dag-b': { dag: { tasks: dagTasks } },
+        'comp-loop': loopBody,
+        'comp-make': { executorLabel: 'exec-make' },
+        'comp-write': { executorLabel: 'exec-write' },
+      },
+      deploymentSpec: {
+        executors: {
+          'exec-make': { container: { image: 'make' } },
+          'exec-write': { container: { image: 'write' } },
+        },
+      },
+      pipelineInfo: { name: 'shared-keys' },
+      schemaVersion: '2.1.0',
+      sdkVersion: 'kfp-2.15.2',
+      root: {
+        dag: {
+          tasks: {
+            'dag-a': { componentRef: { name: 'comp-dag-a' }, taskInfo: { name: 'dag-a' } },
+            'dag-b': { componentRef: { name: 'comp-dag-b' }, taskInfo: { name: 'dag-b' } },
+          },
+        },
+      },
+    } as PipelineSpecVariable;
+
+    const renderResult = testHook(usePipelineTaskTopology)(spec, undefined, [
+      createMockTask('dag-a-rt', TaskStateKF.SUCCEEDED, 'dag-a', {
+        type: TaskTypeKF.DAG,
+        childTasks: [
+          { task_id: 'make-a', name: 'make-items' },
+          { task_id: 'loop-a', name: 'for-loop-1' },
+        ],
+      }),
+      createMockTask('make-a', TaskStateKF.SUCCEEDED, 'make-items', { parentTaskId: 'dag-a-rt' }),
+      createMockTask('loop-a', TaskStateKF.SUCCEEDED, 'for-loop-1', {
+        type: TaskTypeKF.LOOP,
+        parentTaskId: 'dag-a-rt',
+        iterationCount: '2',
+        childTasks: [{ task_id: 'iter-a', name: 'for-loop-1' }],
+      }),
+      createMockTask('iter-a', TaskStateKF.SUCCEEDED, 'for-loop-1', {
+        parentTaskId: 'loop-a',
+        iterationIndex: '0',
+      }),
+      createMockTask('dag-b-rt', TaskStateKF.SUCCEEDED, 'dag-b', {
+        type: TaskTypeKF.DAG,
+        childTasks: [
+          { task_id: 'make-b', name: 'make-items' },
+          { task_id: 'loop-b', name: 'for-loop-1' },
+        ],
+      }),
+      createMockTask('make-b', TaskStateKF.SUCCEEDED, 'make-items', { parentTaskId: 'dag-b-rt' }),
+      createMockTask('loop-b', TaskStateKF.SUCCEEDED, 'for-loop-1', {
+        type: TaskTypeKF.LOOP,
+        parentTaskId: 'dag-b-rt',
+        iterationCount: '1',
+        childTasks: [{ task_id: 'iter-b', name: 'for-loop-1' }],
+      }),
+      createMockTask('iter-b', TaskStateKF.SUCCEEDED, 'for-loop-1', {
+        parentTaskId: 'loop-b',
+        iterationIndex: '0',
+      }),
+    ]);
+    const nodes = renderResult.result.current as PipelineNodeModelExpanded[];
+
+    expect(nodes.find((node) => node.id === 'dag-a')?.children).toEqual([
+      'dag-a~make-items',
+      'dag-a~for-loop-1',
+    ]);
+    expect(nodes.find((node) => node.id === 'dag-b')?.children).toEqual([
+      'dag-b~make-items',
+      'dag-b~for-loop-1',
+    ]);
+    expect(nodes.find((node) => node.id === 'dag-a~for-loop-1')?.runAfterTasks).toEqual([
+      'dag-a~make-items',
+    ]);
+    expect(nodes.find((node) => node.id === 'dag-b~for-loop-1')?.runAfterTasks).toEqual([
+      'dag-b~make-items',
+    ]);
+    expect(
+      nodes.find((node) => node.id === 'dag-a~for-loop-1')?.data?.pipelineTask.iterationCount,
+    ).toBe(2);
+    expect(
+      nodes.find((node) => node.id === 'dag-b~for-loop-1')?.data?.pipelineTask.iterationCount,
+    ).toBe(1);
+    expect(nodes.some((node) => node.id === 'for-loop-1' || node.id === 'make-items')).toBe(false);
   });
 });

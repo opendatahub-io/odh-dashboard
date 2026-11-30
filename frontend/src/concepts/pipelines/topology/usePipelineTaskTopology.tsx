@@ -231,6 +231,54 @@ const getTaskArtifacts = (
   });
 };
 
+/**
+ * Nested DAGs repeat compiler keys (`make-items`, `for-loop-1` inside both dag-a and dag-b).
+ * PatternFly keeps one element per id and parents it to the last group that lists it, so the
+ * other group expands empty and edges are drawn to the surviving node. Scope the key the same
+ * way iteration copies do. Status lookup still uses the segment after the last `~`.
+ */
+const prefixTasksForScope = (
+  scopeId: string,
+  tasks: Record<string, TaskKF>,
+): Record<string, TaskKF> =>
+  Object.fromEntries(
+    Object.entries(tasks).map(([taskId, task]) => {
+      const artifacts = task.inputs?.artifacts;
+      const inputs = artifacts
+        ? {
+            ...task.inputs,
+            artifacts: Object.fromEntries(
+              Object.entries(artifacts).map(([artifactKey, artifactValue]) => {
+                const producerTask = artifactValue.taskOutputArtifact?.producerTask;
+                if (!producerTask || !artifactValue.taskOutputArtifact) {
+                  return [artifactKey, artifactValue];
+                }
+                return [
+                  artifactKey,
+                  {
+                    ...artifactValue,
+                    taskOutputArtifact: {
+                      ...artifactValue.taskOutputArtifact,
+                      producerTask: `${scopeId}~${producerTask}`,
+                    },
+                  },
+                ];
+              }),
+            ),
+          }
+        : task.inputs;
+
+      return [
+        `${scopeId}~${taskId}`,
+        {
+          ...task,
+          inputs,
+          dependentTasks: task.dependentTasks?.map((dependency) => `${scopeId}~${dependency}`),
+        },
+      ];
+    }),
+  );
+
 const getNodesForTasks = (
   groupId: string | undefined,
   spec: PipelineSpecVariable,
@@ -435,41 +483,9 @@ const getNodesForTasks = (
             iterationExecutionId,
           };
 
-          // Create prefixed task entries so child node IDs are unique per iteration.
-          // Without this, all iterations share the same child ID (e.g. "first-pipeline")
-          // and PatternFly assigns the child to only the last parent.
-          const prefixedSubTasks: Record<string, TaskKF> = {};
-          for (const [subTaskId, subTaskDetails] of Object.entries(subTasks)) {
-            // Prefix producerTask references inside artifact inputs so edges
-            // resolve to the correct prefixed artifact node IDs.
-            let prefixedInputs = subTaskDetails.inputs;
-            if (subTaskDetails.inputs?.artifacts) {
-              const prefixedArtifacts: Record<
-                string,
-                (typeof subTaskDetails.inputs.artifacts)[string]
-              > = {};
-              for (const [artKey, artValue] of Object.entries(subTaskDetails.inputs.artifacts)) {
-                if (artValue.taskOutputArtifact) {
-                  prefixedArtifacts[artKey] = {
-                    ...artValue,
-                    taskOutputArtifact: {
-                      ...artValue.taskOutputArtifact,
-                      producerTask: `${iterNodeId}~${artValue.taskOutputArtifact.producerTask}`,
-                    },
-                  };
-                } else {
-                  prefixedArtifacts[artKey] = artValue;
-                }
-              }
-              prefixedInputs = { ...subTaskDetails.inputs, artifacts: prefixedArtifacts };
-            }
-
-            prefixedSubTasks[`${iterNodeId}~${subTaskId}`] = {
-              ...subTaskDetails,
-              inputs: prefixedInputs,
-              dependentTasks: subTaskDetails.dependentTasks?.map((dep) => `${iterNodeId}~${dep}`),
-            };
-          }
+          // Prefix child ids so each iteration owns its copy. An unprefixed id is parented
+          // to whichever group lists it last.
+          const prefixedSubTasks = prefixTasksForScope(iterNodeId, subTasks);
 
           const subTasksArtifactMap = parseTasksForArtifactRelationship(
             iterNodeId,
@@ -516,9 +532,10 @@ const getNodesForTasks = (
         );
         nodes.push(itemNode, ...iterationNodes);
       } else {
-        // Regular sub-DAG without ParallelFor iterations:
-        // recurse into template tasks directly
-        const subTasksArtifactMap = parseTasksForArtifactRelationship(taskId, subTasks);
+        // Regular sub-DAG without ParallelFor iterations. Prefix keys so a sibling DAG
+        // with the same compiler task names gets its own nodes.
+        const scopedSubTasks = prefixTasksForScope(taskId, subTasks);
+        const subTasksArtifactMap = parseTasksForArtifactRelationship(taskId, scopedSubTasks);
 
         const nestedTasks = groupTask ? tasksInScope(fullTasks, groupTask.task_id) : [];
         const nestedMlmd = mlmd
@@ -535,7 +552,7 @@ const getNodesForTasks = (
         const [nestedNodes, taskChildren] = getNodesForTasks(
           taskId,
           spec,
-          subTasks,
+          scopedSubTasks,
           components,
           executors,
           componentArtifactMap,
