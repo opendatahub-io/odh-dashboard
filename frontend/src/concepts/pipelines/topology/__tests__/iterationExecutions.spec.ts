@@ -239,4 +239,109 @@ describe('executionsForSelectedNode', () => {
       executionsForSelectedNode(branched, selectedB, graph).map((item) => item.getId()),
     ).toEqual([71]);
   });
+
+  it('should return only the selected sibling DAG when the task is not in an iteration', () => {
+    const root = execution(1, { task_name: { string: 'root' } });
+    const dagA = execution(2, { task_name: { string: 'dag-a' }, parent_dag_id: { int: 1 } });
+    const dagB = execution(3, { task_name: { string: 'dag-b' }, parent_dag_id: { int: 1 } });
+    const makeA = execution(4, { task_name: { string: 'make-items' }, parent_dag_id: { int: 2 } });
+    const makeB = execution(5, { task_name: { string: 'make-items' }, parent_dag_id: { int: 3 } });
+    const loopA = execution(6, { task_name: { string: 'for-loop-1' }, parent_dag_id: { int: 2 } });
+    const loopB = execution(7, { task_name: { string: 'for-loop-1' }, parent_dag_id: { int: 3 } });
+    const all = [root, dagA, dagB, makeA, makeB, loopA, loopB];
+
+    const groupA = {
+      id: 'dag-a',
+      group: true,
+      children: ['dag-a~make-items', 'dag-a~for-loop-1'],
+      data: { pipelineTask: { name: 'dag-a' } },
+    };
+    const groupB = {
+      id: 'dag-b',
+      group: true,
+      children: ['dag-b~make-items', 'dag-b~for-loop-1'],
+      data: { pipelineTask: { name: 'dag-b' } },
+    };
+    const makeItemsA = { id: 'dag-a~make-items' };
+    const makeItemsB = { id: 'dag-b~make-items' };
+    const loopANode = { id: 'dag-a~for-loop-1' };
+    const graph = [groupA, groupB, makeItemsA, makeItemsB, loopANode];
+
+    expect(executionsForSelectedNode(all, makeItemsA, graph).map((item) => item.getId())).toEqual([
+      4, 6,
+    ]);
+    expect(executionsForSelectedNode(all, makeItemsB, graph).map((item) => item.getId())).toEqual([
+      5, 7,
+    ]);
+    expect(executionsForSelectedNode(all, loopANode, graph).map((item) => item.getId())).toEqual([
+      4, 6,
+    ]);
+  });
+
+  it('should follow nested regular DAGs from the pipeline root', () => {
+    const root = execution(1, { task_name: { string: 'root' } });
+    const outerA = execution(10, { task_name: { string: 'outer-a' }, parent_dag_id: { int: 1 } });
+    const outerB = execution(11, { task_name: { string: 'outer-b' }, parent_dag_id: { int: 1 } });
+    const innerA = execution(20, { task_name: { string: 'inner' }, parent_dag_id: { int: 10 } });
+    const innerB = execution(21, { task_name: { string: 'inner' }, parent_dag_id: { int: 11 } });
+    const trainA = execution(30, { task_name: { string: 'train' }, parent_dag_id: { int: 20 } });
+    const trainB = execution(31, { task_name: { string: 'train' }, parent_dag_id: { int: 21 } });
+    const all = [root, outerA, outerB, innerA, innerB, trainA, trainB];
+
+    const groupA = {
+      id: 'outer-a',
+      group: true,
+      children: ['outer-a~inner'],
+      data: { pipelineTask: { name: 'outer-a' } },
+    };
+    const innerGroupA = {
+      id: 'outer-a~inner',
+      group: true,
+      children: ['outer-a~inner~train'],
+      data: { pipelineTask: { name: 'inner' } },
+    };
+    const selectedA = { id: 'outer-a~inner~train' };
+    const groupB = {
+      id: 'outer-b',
+      group: true,
+      children: ['outer-b~inner'],
+      data: { pipelineTask: { name: 'outer-b' } },
+    };
+    const innerGroupB = {
+      id: 'outer-b~inner',
+      group: true,
+      children: ['outer-b~inner~train'],
+      data: { pipelineTask: { name: 'inner' } },
+    };
+    const selectedB = { id: 'outer-b~inner~train' };
+    const graph = [groupA, innerGroupA, selectedA, groupB, innerGroupB, selectedB];
+
+    expect(executionsForSelectedNode(all, selectedA, graph).map((item) => item.getId())).toEqual([
+      30,
+    ]);
+    expect(executionsForSelectedNode(all, selectedB, graph).map((item) => item.getId())).toEqual([
+      31,
+    ]);
+  });
+
+  it('should return no executions when a sibling DAG name is ambiguous', () => {
+    const root = execution(1, { task_name: { string: 'root' } });
+    const dagA = execution(2, { task_name: { string: 'dag-a' }, parent_dag_id: { int: 1 } });
+    const dagAAgain = execution(3, { task_name: { string: 'dag-a' }, parent_dag_id: { int: 1 } });
+    const makeA = execution(4, { task_name: { string: 'make-items' }, parent_dag_id: { int: 2 } });
+    const all = [root, dagA, dagAAgain, makeA];
+    const groupA = {
+      id: 'dag-a',
+      group: true,
+      children: ['dag-a~make-items'],
+      data: { pipelineTask: { name: 'dag-a' } },
+    };
+
+    expect(
+      executionsForSelectedNode(all, { id: 'dag-a~make-items' }, [
+        groupA,
+        { id: 'dag-a~make-items' },
+      ]),
+    ).toEqual([]);
+  });
 });

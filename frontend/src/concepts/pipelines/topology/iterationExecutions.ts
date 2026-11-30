@@ -188,11 +188,41 @@ const executionsUnderAncestorPath = (
 };
 
 /**
+ * Direct children of the DAG named by `ancestorNamesNearestFirst`.
+ * Names are resolved from the pipeline root inward. Zero or several matches
+ * at a step return none, so a sibling DAG with the same task name cannot leak in.
+ */
+const executionsUnderDagPath = (
+  executions: Execution[],
+  ancestorNamesNearestFirst: string[],
+): Execution[] => {
+  let scope = executionsInContainingDag(executions);
+  for (const name of [...ancestorNamesNearestFirst].reverse()) {
+    const matches = scope.filter((execution) => taskNameOf(execution) === name);
+    if (matches.length !== 1) {
+      return [];
+    }
+    scope = childrenOf(executions, matches[0].getId());
+  }
+  return scope;
+};
+
+/** Root tasks keep the full list. A task inside a regular DAG searches that DAG only. */
+const executionsForRegularDag = (
+  executions: Execution[],
+  ancestorNamesNearestFirst: string[],
+): Execution[] =>
+  ancestorNamesNearestFirst.length === 0
+    ? executions
+    : executionsUnderDagPath(executions, ancestorNamesNearestFirst);
+
+/**
  * Executions the task drawer should search.
  * A task on the iteration uses that iteration's direct children.
- * A task inside a regular DAG follows the selected node's ancestor names.
+ * A task inside a regular DAG follows the selected node's ancestor names
+ * from the pipeline root, so sibling DAGs do not share an execution.
  * An iteration with no MLMD id returns none, so another iteration cannot leak in.
- * A node outside an iteration keeps the full list.
+ * A task with no DAG ancestor keeps the full list.
  */
 export const executionsForSelectedNode = (
   executions: Execution[],
@@ -217,7 +247,7 @@ export const executionsForSelectedNode = (
   for (let hop = 0; hop < nodes.length; hop++) {
     const parent = parentGroupOf(currentId, nodes, seen);
     if (!parent) {
-      return executions;
+      return executionsForRegularDag(executions, ancestorNames);
     }
     seen.add(parent.id);
 
@@ -234,5 +264,5 @@ export const executionsForSelectedNode = (
     currentId = parent.id;
   }
 
-  return executions;
+  return executionsForRegularDag(executions, ancestorNames);
 };
