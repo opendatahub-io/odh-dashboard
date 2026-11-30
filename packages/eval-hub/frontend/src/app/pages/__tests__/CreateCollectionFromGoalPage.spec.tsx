@@ -1176,8 +1176,10 @@ describe('CreateCollectionFromGoalPage', () => {
       '"Updated answer quality suite" has been added to your collections.',
     );
     expect(refreshCollections).toHaveBeenCalledTimes(1);
-    expect(screen.getByTestId('location-pathname')).toHaveTextContent(
-      '/evaluation/test-project/collections',
+    await waitFor(() =>
+      expect(screen.getByTestId('location-pathname')).toHaveTextContent(
+        '/evaluation/test-project/collections',
+      ),
     );
   });
 
