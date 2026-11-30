@@ -135,6 +135,18 @@ describe('getMcpDeploySteps', () => {
       ).toBe(true);
     });
 
+    it('should be false while the pod is up but the handshake has not run yet', () => {
+      expect(
+        isMcpDeploymentRunning(deployment([ACCEPTED_TRUE, condition(AVAILABLE, TRUE)]), false),
+      ).toBe(false);
+      expect(
+        isMcpDeploymentRunning(
+          deployment([ACCEPTED_TRUE, condition(AVAILABLE, TRUE), condition(VERIFIED, UNKNOWN)]),
+          false,
+        ),
+      ).toBe(false);
+    });
+
     it('should be false while the handshake has failed', () => {
       expect(
         isMcpDeploymentRunning(
@@ -425,6 +437,73 @@ describe('getMcpDeploySteps', () => {
         status: FAILED,
         message: 'handshake timed out',
       });
+    });
+
+    it('should keep the handshake in progress while the pod is up but not yet verified', () => {
+      const step = readyStep({
+        deployment: deployment([
+          ACCEPTED_TRUE,
+          condition(AVAILABLE, TRUE),
+          condition(VERIFIED, UNKNOWN, 'Waiting for the MCP handshake'),
+        ]),
+        details: details([event('Started')]),
+      });
+      expect(step.status).toBe(IN_PROGRESS);
+      expect(step.message).toBe('Waiting for the MCP handshake');
+      expect(step.children.map((child) => child.status)).toEqual([
+        DONE,
+        DONE,
+        DONE,
+        DONE,
+        IN_PROGRESS,
+      ]);
+    });
+
+    it('should explain a volume that cannot be mounted, where the pod is stuck', () => {
+      const step = readyStep({
+        details: details([
+          event('SuccessfulCreate', 'ReplicaSet'),
+          event('Scheduled'),
+          event(
+            'FailedMount',
+            'Pod',
+            'Warning',
+            'configmap "openshift-mcp-server-config" not found',
+          ),
+        ]),
+      });
+      expect(step.children.map((child) => child.status)).toEqual([
+        DONE,
+        DONE,
+        FAILED,
+        PENDING,
+        PENDING,
+      ]);
+      expect(step.children[2].message).toBe('configmap "openshift-mcp-server-config" not found');
+    });
+
+    it('should explain a container that starts and then keeps crashing', () => {
+      const step = readyStep({
+        details: details([
+          event('Scheduled'),
+          event('Pulled'),
+          event('Started'),
+          event('BackOff', 'Pod', 'Warning', 'Back-off restarting failed container'),
+        ]),
+      });
+      expect(step.children.map((child) => child.status)).toEqual([DONE, DONE, DONE, DONE, FAILED]);
+      expect(step.children[4].message).toBe('Back-off restarting failed container');
+    });
+
+    it('should not treat a failing probe during startup as a failure', () => {
+      const step = readyStep({
+        details: details([
+          event('Started'),
+          event('Unhealthy', 'Pod', 'Warning', 'Readiness probe failed'),
+        ]),
+      });
+      expect(step.children[4].status).toBe(IN_PROGRESS);
+      expect(step.children[4].message).toBeUndefined();
     });
 
     it('should not start the sub-steps before the configuration is accepted', () => {

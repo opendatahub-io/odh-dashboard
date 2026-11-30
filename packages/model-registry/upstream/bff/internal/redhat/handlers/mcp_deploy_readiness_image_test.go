@@ -282,6 +282,18 @@ func TestMcpDeploymentCreateGatewayGate(t *testing.T) {
 			allow:  true, status: http.StatusBadRequest, wantMessage: "gatewayRef is required",
 		},
 		{
+			name:   "a gateway selection with an empty field is a bad request, whatever the gateways are",
+			body:   `{"data":{"image":"` + openShiftMcpServerTestImage + `","gatewayRef":{"extensionName":"","extensionNamespace":"mcp-system","listener":"mcps"}}}`,
+			reader: &countingOperatorReader{err: errors.New("must not be called")},
+			allow:  true, status: http.StatusBadRequest, wantMessage: "gatewayRef needs extensionName, extensionNamespace and listener",
+		},
+		{
+			name:   "a missing image is reported before the gateway selection",
+			body:   `{"data":{` + mockGatewayRef + `}}`,
+			reader: &countingOperatorReader{err: errors.New("must not be called")},
+			allow:  true, status: http.StatusBadRequest, wantMessage: "image is required",
+		},
+		{
 			name:   "OpenShift image without a gateway is rejected",
 			body:   `{"data":{"image":"` + openShiftMcpServerTestImage + `",` + mockGatewayRef + `}}`,
 			reader: &countingOperatorReader{obj: operatorWithoutGateways(t)},

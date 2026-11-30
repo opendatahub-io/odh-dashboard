@@ -5,12 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"time"
 
 	k8s "github.com/kubeflow/hub/ui/bff/internal/integrations/kubernetes"
 	"github.com/kubeflow/hub/ui/bff/internal/models"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/fields"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
@@ -188,40 +190,55 @@ func listWorkloadEvents(ctx context.Context, dyn dynamic.Interface, namespace, n
 		return nil, err
 	}
 	// Other workloads can carry the same labels, so follow the owner references.
-	uids := map[types.UID]bool{deployment.GetUID(): true}
-	for _, rs := range replicaSets.Items {
-		if ownedByAny(rs, uids) {
-			uids[rs.GetUID()] = true
-		}
-	}
-	for _, pod := range pods.Items {
-		if ownedByAny(pod, uids) {
-			uids[pod.GetUID()] = true
+	uids := []types.UID{deployment.GetUID()}
+	owned := map[types.UID]bool{deployment.GetUID(): true}
+	for _, items := range [][]unstructured.Unstructured{replicaSets.Items, pods.Items} {
+		for _, item := range items {
+			if ownedByAny(item, owned) {
+				owned[item.GetUID()] = true
+				uids = append(uids, item.GetUID())
+			}
 		}
 	}
 
-	list, err := dyn.Resource(eventGVR).Namespace(namespace).List(ctx, metav1.ListOptions{})
-	if err != nil {
-		return nil, err
+	// Ask for each object's events, so a busy namespace's whole event list isn't downloaded.
+	type timedEvent struct {
+		at    time.Time
+		event models.McpDeploymentEvent
 	}
-	events := make([]models.McpDeploymentEvent, 0)
-	for _, item := range list.Items {
-		involved, _, _ := unstructured.NestedMap(item.Object, "involvedObject")
-		if !uids[types.UID(getString(involved, "uid"))] {
-			continue
-		}
-		events = append(events, models.McpDeploymentEvent{
-			Type:      getString(item.Object, "type"),
-			Reason:    getString(item.Object, "reason"),
-			Message:   getString(item.Object, "message"),
-			Timestamp: eventTimestamp(item),
-			Kind:      getString(involved, "kind"),
-			Name:      getString(involved, "name"),
+	var timed []timedEvent
+	seen := map[string]bool{}
+	for _, uid := range uids {
+		list, err := dyn.Resource(eventGVR).Namespace(namespace).List(ctx, metav1.ListOptions{
+			FieldSelector: fields.OneTermEqualSelector("involvedObject.uid", string(uid)).String(),
 		})
+		if err != nil {
+			return nil, err
+		}
+		for _, item := range list.Items {
+			involved, _, _ := unstructured.NestedMap(item.Object, "involvedObject")
+			if types.UID(getString(involved, "uid")) != uid || seen[item.GetName()] {
+				continue
+			}
+			seen[item.GetName()] = true
+			at, text := eventTimestamp(item)
+			timed = append(timed, timedEvent{at: at, event: models.McpDeploymentEvent{
+				Type:      getString(item.Object, "type"),
+				Reason:    getString(item.Object, "reason"),
+				Message:   getString(item.Object, "message"),
+				Timestamp: text,
+				Kind:      getString(involved, "kind"),
+				Name:      getString(involved, "name"),
+			}})
+		}
 	}
-	sort.SliceStable(events, func(i, j int) bool { return events[i].Timestamp < events[j].Timestamp })
-	if len(events) > maxMcpDeploymentEvents {
-		events = events[len(events)-maxMcpDeploymentEvents:]
+	sort.SliceStable(timed, func(i, j int) bool { return timed[i].at.Before(timed[j].at) })
+	if len(timed) > maxMcpDeploymentEvents {
+		timed = timed[len(timed)-maxMcpDeploymentEvents:]
+	}
+	events := make([]models.McpDeploymentEvent, 0, len(timed))
+	for _, t := range timed {
+		events = append(events, t.event)
 	}
 	return events, nil
 }
@@ -235,13 +252,19 @@ func ownedByAny(obj unstructured.Unstructured, uids map[types.UID]bool) bool {
 	return false
 }
 
-// eventTimestamp picks the event's most recent time. Events written with the newer API
-// carry eventTime and leave lastTimestamp empty.
-func eventTimestamp(event unstructured.Unstructured) string {
+// eventTimestamp returns the event's most recent time, parsed for ordering and as written.
+// Events written with the newer API carry eventTime, with microseconds, and leave
+// lastTimestamp empty, so the two can't be compared as text.
+func eventTimestamp(event unstructured.Unstructured) (time.Time, string) {
 	for _, field := range []string{"lastTimestamp", "eventTime"} {
-		if ts := getString(event.Object, field); ts != "" {
-			return ts
+		text := getString(event.Object, field)
+		if text == "" {
+			continue
+		}
+		if at, err := time.Parse(time.RFC3339Nano, text); err == nil {
+			return at, text
 		}
 	}
-	return event.GetCreationTimestamp().UTC().Format("2006-01-02T15:04:05Z")
+	created := event.GetCreationTimestamp().Time
+	return created, created.UTC().Format(time.RFC3339)
 }

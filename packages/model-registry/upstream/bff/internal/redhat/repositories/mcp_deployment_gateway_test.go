@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	k8s "github.com/kubeflow/hub/ui/bff/internal/integrations/kubernetes"
 	"github.com/kubeflow/hub/ui/bff/internal/models"
@@ -64,7 +65,7 @@ func newFakeMcpDeploymentRepo(t *testing.T) (*McpDeploymentRepository, *dynamicf
 func createActions(dyn *dynamicfake.FakeDynamicClient) []string {
 	var out []string
 	for _, a := range dyn.Actions() {
-		if a.GetVerb() != "create" && a.GetVerb() != "delete" {
+		if a.GetVerb() != "create" && a.GetVerb() != "delete" && a.GetVerb() != "patch" {
 			continue
 		}
 		entry := a.GetVerb() + " " + a.GetResource().Resource
@@ -87,7 +88,14 @@ func TestMcpDeploymentCreateWithGateway(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	assert.Equal(t, []string{"create configmaps (dry run)", "create mcpservers", "create configmaps"}, createActions(dyn))
+	// The ConfigMap exists before the MCPServer, so the operator never sees a dangling configRef.
+	assert.Equal(t, []string{
+		"create configmaps (dry run)",
+		"create mcpservers (dry run)",
+		"create configmaps",
+		"create mcpservers",
+		"patch configmaps",
+	}, createActions(dyn))
 	assert.Equal(t, &models.McpDeploymentGateway{Provider: "kuadrant", ConfigRef: "ocp-mcp-server-gateway-1a2b"}, got.Gateway)
 
 	server, err := dyn.Resource(mcpServerGVR).Namespace("team-ns").Get(context.Background(), "ocp-mcp-server", metav1.GetOptions{})
@@ -127,7 +135,7 @@ func TestMcpDeploymentCreateWithoutGatewayCreatesNoConfigMap(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.Nil(t, got.Gateway)
-	assert.Equal(t, []string{"create mcpservers"}, createActions(dyn))
+	assert.Equal(t, []string{"create mcpservers (dry run)", "create mcpservers"}, createActions(dyn))
 
 	server, err := dyn.Resource(mcpServerGVR).Namespace("team-ns").Get(context.Background(), "weather", metav1.GetOptions{})
 	require.NoError(t, err)
@@ -140,12 +148,13 @@ func TestMcpDeploymentCreateWithGatewayFailures(t *testing.T) {
 	forbidden := apierrors.NewForbidden(schema.GroupResource{Resource: "configmaps"}, "", errors.New("denied"))
 
 	tests := []struct {
-		name        string
-		setup       func(dyn *dynamicfake.FakeDynamicClient)
-		wantActions []string
-		wantErr     string
-		wantForbid  bool
-		wantServer  bool
+		name         string
+		setup        func(dyn *dynamicfake.FakeDynamicClient)
+		wantActions  []string
+		wantErr      string
+		wantForbid   bool
+		wantConflict bool
+		wantServer   bool
 	}{
 		{
 			name: "dry run refused: nothing is created",
@@ -158,7 +167,17 @@ func TestMcpDeploymentCreateWithGatewayFailures(t *testing.T) {
 			wantForbid:  true,
 		},
 		{
-			name: "ConfigMap create fails: the MCPServer is rolled back",
+			name: "name taken: nothing is created",
+			setup: func(dyn *dynamicfake.FakeDynamicClient) {
+				dyn.PrependReactor("create", "mcpservers", func(k8stesting.Action) (bool, runtime.Object, error) {
+					return true, nil, apierrors.NewAlreadyExists(schema.GroupResource{Resource: "mcpservers"}, "ocp-mcp-server")
+				})
+			},
+			wantActions:  []string{"create configmaps (dry run)", "create mcpservers (dry run)"},
+			wantConflict: true,
+		},
+		{
+			name: "ConfigMap create fails: no MCPServer is created",
 			setup: func(dyn *dynamicfake.FakeDynamicClient) {
 				dyn.PrependReactor("create", "configmaps", func(action k8stesting.Action) (bool, runtime.Object, error) {
 					if len(action.(k8stesting.CreateActionImpl).CreateOptions.DryRun) > 0 {
@@ -167,25 +186,67 @@ func TestMcpDeploymentCreateWithGatewayFailures(t *testing.T) {
 					return true, nil, errors.New("quota exceeded")
 				})
 			},
-			wantActions: []string{"create configmaps (dry run)", "create mcpservers", "create configmaps", "delete mcpservers"},
+			wantActions: []string{"create configmaps (dry run)", "create mcpservers (dry run)", "create configmaps"},
 			wantErr:     `failed to create gateway ConfigMap "ocp-mcp-server-gateway-1a2b": quota exceeded`,
+		},
+		{
+			name: "MCPServer create fails: the gateway ConfigMap is removed",
+			setup: func(dyn *dynamicfake.FakeDynamicClient) {
+				dyn.PrependReactor("create", "mcpservers", func(action k8stesting.Action) (bool, runtime.Object, error) {
+					if len(action.(k8stesting.CreateActionImpl).CreateOptions.DryRun) > 0 {
+						return false, nil, nil
+					}
+					return true, nil, errors.New("webhook timeout")
+				})
+			},
+			wantActions: []string{
+				"create configmaps (dry run)",
+				"create mcpservers (dry run)",
+				"create configmaps",
+				"create mcpservers",
+				"delete configmaps",
+			},
+			wantErr: "failed to create MCPServer: webhook timeout",
+		},
+		{
+			name: "owner can't be set: everything is rolled back",
+			setup: func(dyn *dynamicfake.FakeDynamicClient) {
+				dyn.PrependReactor("patch", "configmaps", func(k8stesting.Action) (bool, runtime.Object, error) {
+					return true, nil, errors.New("conflict")
+				})
+			},
+			wantActions: []string{
+				"create configmaps (dry run)",
+				"create mcpservers (dry run)",
+				"create configmaps",
+				"create mcpservers",
+				"patch configmaps",
+				"delete configmaps",
+				"delete mcpservers",
+			},
+			wantErr: `failed to set the owner of gateway ConfigMap "ocp-mcp-server-gateway-1a2b": conflict`,
 		},
 		{
 			name: "rollback fails: the error names the MCPServer left behind",
 			setup: func(dyn *dynamicfake.FakeDynamicClient) {
-				dyn.PrependReactor("create", "configmaps", func(action k8stesting.Action) (bool, runtime.Object, error) {
-					if len(action.(k8stesting.CreateActionImpl).CreateOptions.DryRun) > 0 {
-						return true, action.(k8stesting.CreateActionImpl).GetObject(), nil
-					}
-					return true, nil, errors.New("quota exceeded")
+				dyn.PrependReactor("patch", "configmaps", func(k8stesting.Action) (bool, runtime.Object, error) {
+					return true, nil, errors.New("conflict")
 				})
 				dyn.PrependReactor("delete", "mcpservers", func(k8stesting.Action) (bool, runtime.Object, error) {
 					return true, nil, errors.New("connection reset")
 				})
 			},
-			wantActions: []string{"create configmaps (dry run)", "create mcpservers", "create configmaps", "delete mcpservers"},
-			wantErr:     `MCPServer "ocp-mcp-server" was created and could not be removed: connection reset`,
-			wantServer:  true,
+			wantActions: []string{
+				"create configmaps (dry run)",
+				"create mcpservers (dry run)",
+				"create configmaps",
+				"create mcpservers",
+				"patch configmaps",
+				"delete configmaps",
+				"delete mcpservers",
+			},
+			wantErr:    `MCPServer "ocp-mcp-server" was created and could not be removed: connection reset`,
+			wantServer: true,
 		},
 	}
 
@@ -203,10 +264,16 @@ func TestMcpDeploymentCreateWithGatewayFailures(t *testing.T) {
 			if tt.wantForbid {
 				assert.True(t, apierrors.IsForbidden(err), "a refused dry run keeps the Kubernetes status: %v", err)
 			}
+			if tt.wantConflict {
+				assert.ErrorIs(t, err, ErrMcpDeploymentConflict)
+			}
 			if tt.wantErr != "" {
 				assert.Contains(t, err.Error(), tt.wantErr)
 			}
 			assert.Equal(t, tt.wantActions, createActions(dyn))
+
+			_, cmErr := dyn.Resource(configMapGVR).Namespace("team-ns").Get(context.Background(), "ocp-mcp-server-gateway-1a2b", metav1.GetOptions{})
+			assert.True(t, apierrors.IsNotFound(cmErr), "no gateway ConfigMap is left behind")
 
 			_, getErr := dyn.Resource(mcpServerGVR).Namespace("team-ns").Get(context.Background(), "ocp-mcp-server", metav1.GetOptions{})
 			assert.Equal(t, tt.wantServer, getErr == nil)
@@ -249,4 +316,18 @@ func TestConvertUnstructuredToMcpDeploymentGateway(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, &models.McpDeploymentGateway{Provider: "kuadrant", ConfigRef: "ocp-mcp-server-gateway-1a2b"}, got.Gateway)
 	assert.NotContains(t, got.YAML, "gateway", "the gateway is not part of the editable YAML")
+}
+
+func TestCreateWorkContextSurvivesRequestCancellation(t *testing.T) {
+	request, cancelRequest := context.WithCancel(context.Background())
+	work, cancel := createWorkContext(request)
+	defer cancel()
+
+	cancelRequest()
+	require.Error(t, request.Err())
+	assert.NoError(t, work.Err(), "finishing or undoing a create must outlive the request")
+
+	deadline, ok := work.Deadline()
+	require.True(t, ok, "the work still has its own time limit")
+	assert.LessOrEqual(t, time.Until(deadline), mcpCreateTimeout)
 }

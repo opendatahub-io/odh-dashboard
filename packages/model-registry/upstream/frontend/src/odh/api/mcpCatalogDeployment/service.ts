@@ -8,6 +8,7 @@ import {
   restPATCH,
 } from 'mod-arch-core';
 import { URL_PREFIX, BFF_API_VERSION } from '~/app/utilities/const';
+import { McpDeployForbiddenError, rejectForbidden } from '~/odh/utils/mcpDeployErrors';
 import {
   MCPServerCR,
   McpDeployment,
@@ -23,19 +24,29 @@ import {
 export const getMcpDeployReadiness =
   (hostPath: string, queryParams: Record<string, unknown> = {}) =>
   (opts: APIOptions, image: string): Promise<McpServerDeployReadiness> =>
-    handleRestFailures(
+    // A 403 is kept apart from other failures: it means the user can't deploy to this
+    // project, which retrying won't change.
+    rejectForbidden(
       restGET(
         hostPath,
         `${URL_PREFIX}/api/${BFF_API_VERSION}/mcp_deploy_readiness`,
         { ...queryParams, image },
         opts,
       ),
-    ).then((response) => {
-      if (isModArchResponse<McpServerDeployReadiness>(response)) {
-        return response.data;
-      }
-      throw new Error('Invalid response format');
-    });
+    )
+      .then(
+        (response) => handleRestFailures(Promise.resolve(response)),
+        (error: unknown) =>
+          error instanceof McpDeployForbiddenError
+            ? Promise.reject(error)
+            : handleRestFailures(Promise.reject(error)),
+      )
+      .then((response) => {
+        if (isModArchResponse<McpServerDeployReadiness>(response)) {
+          return response.data;
+        }
+        throw new Error('Invalid response format');
+      });
 
 /** Which of the named ServiceAccounts and ConfigMaps exist in a namespace. */
 export const getMcpDeployPrerequisites =

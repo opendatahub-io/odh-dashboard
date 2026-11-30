@@ -56,12 +56,15 @@ func TestMcpDeploymentCreateCreatesMissingConfigMap(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []models.McpDeploymentConfigMapResult{{Name: testServerConfigMapName, Created: true}}, created.ConfigMaps)
 
+	// Both ConfigMaps exist before the MCPServer that refers to them.
 	assert.Equal(t, []string{
 		"create configmaps (dry run)",
 		"create configmaps (dry run)",
+		"create mcpservers (dry run)",
+		"create configmaps",
+		"create configmaps",
 		"create mcpservers",
-		"create configmaps",
-		"create configmaps",
+		"patch configmaps",
 	}, createActions(dyn))
 
 	configMap, err := dyn.Resource(configMapGVR).Namespace("team-ns").Get(context.Background(), testServerConfigMapName, metav1.GetOptions{})
@@ -87,7 +90,13 @@ func TestMcpDeploymentCreateLeavesExistingConfigMapAlone(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []models.McpDeploymentConfigMapResult{{Name: testServerConfigMapName, Created: false}}, created.ConfigMaps)
 
-	assert.Equal(t, []string{"create configmaps (dry run)", "create mcpservers", "create configmaps"}, createActions(dyn))
+	assert.Equal(t, []string{
+		"create configmaps (dry run)",
+		"create mcpservers (dry run)",
+		"create configmaps",
+		"create mcpservers",
+		"patch configmaps",
+	}, createActions(dyn))
 	configMap, err := dyn.Resource(configMapGVR).Namespace("team-ns").Get(context.Background(), testServerConfigMapName, metav1.GetOptions{})
 	require.NoError(t, err)
 	data, _, err := unstructured.NestedStringMap(configMap.Object, "data")
@@ -117,22 +126,21 @@ func TestMcpDeploymentCreateRollsBackWhenConfigMapCreationFails(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), `failed to create ConfigMap "second-config": etcd unavailable`)
 
+	// It fails before the MCPServer is created, so only the first ConfigMap has to go.
 	assert.Equal(t, []string{
 		"create configmaps (dry run)",
 		"create configmaps (dry run)",
 		"create configmaps (dry run)",
-		"create mcpservers",
-		"create configmaps",
+		"create mcpservers (dry run)",
 		"create configmaps",
 		"create configmaps",
 		"delete configmaps",
-		"delete mcpservers",
 	}, createActions(dyn))
 
 	_, err = dyn.Resource(configMapGVR).Namespace("team-ns").Get(context.Background(), testServerConfigMapName, metav1.GetOptions{})
 	assert.True(t, apierrors.IsNotFound(err), "the ConfigMap this create made is removed")
 	_, err = dyn.Resource(mcpServerGVR).Namespace("team-ns").Get(context.Background(), "ocp-mcp-server", metav1.GetOptions{})
-	assert.True(t, apierrors.IsNotFound(err), "the MCPServer is removed")
+	assert.True(t, apierrors.IsNotFound(err), "no MCPServer is created")
 }
 
 func TestMcpDeploymentCreateFailsBeforeAnythingExistsWhenConfigMapDryRunFails(t *testing.T) {
@@ -165,6 +173,10 @@ func TestValidateCreateConfigMaps(t *testing.T) {
 		{name: "none", configMaps: nil},
 		{name: "valid", configMaps: []models.McpDeploymentConfigMap{testServerConfigMap}},
 		{
+			name:       "name with dots, as Kubernetes allows",
+			configMaps: []models.McpDeploymentConfigMap{{Name: "mcp.server-config", Data: map[string]string{"config.toml": "v"}}},
+		},
+		{
 			name:       "invalid name",
 			configMaps: []models.McpDeploymentConfigMap{{Name: "Bad_Name", Data: map[string]string{"k": "v"}}},
 			wantErr:    `invalid configMaps name "Bad_Name"`,
@@ -183,6 +195,11 @@ func TestValidateCreateConfigMaps(t *testing.T) {
 			name:       "invalid key",
 			configMaps: []models.McpDeploymentConfigMap{{Name: "bad-key", Data: map[string]string{"../etc/passwd": "x"}}},
 			wantErr:    `configMaps "bad-key" has an invalid key "../etc/passwd"`,
+		},
+		{
+			name:       "key that is a path component",
+			configMaps: []models.McpDeploymentConfigMap{{Name: "bad-key", Data: map[string]string{"..": "x"}}},
+			wantErr:    `configMaps "bad-key" has an invalid key ".."`,
 		},
 		{name: "too many", configMaps: tooMany, wantErr: "at most 10 configMaps are allowed"},
 	}

@@ -5,7 +5,6 @@ import {
   getPrerequisiteNames,
   getPrerequisiteRows,
   getPrerequisiteState,
-  isOpenShiftMcpServerImage,
   McpPrerequisiteResourceType,
 } from '~/odh/utils/mcpDeployPrerequisites';
 
@@ -125,28 +124,6 @@ describe('getPrerequisiteRows', () => {
         required: true,
       },
     ]);
-  });
-});
-
-describe('isOpenShiftMcpServerImage', () => {
-  it.each([
-    'registry.redhat.io/openshift-mcp-tech-preview/openshift-mcp-server-rhel9:0.4',
-    'oci://registry.redhat.io/openshift-mcp/openshift-mcp-server-rhel9:1.0',
-    'mirror.example.com:5000/redhat/openshift-mcp-server@sha256:abc123',
-    'quay.io/openshift/openshift-mcp-server',
-    '  DOCKER://Quay.io/OpenShift/OpenShift-MCP-Server-RHEL10:latest  ',
-  ])('should match %s', (ref) => {
-    expect(isOpenShiftMcpServerImage(ref)).toBe(true);
-  });
-
-  it.each([
-    '',
-    'ghcr.io/kubernetes/mcp-server:latest',
-    'quay.io/mcp/mariadb:1.0',
-    'quay.io/example/openshift-mcp-server-extras:1.0',
-    'quay.io/openshift-mcp-server/other-server:1.0',
-  ])('should not match %s', (ref) => {
-    expect(isOpenShiftMcpServerImage(ref)).toBe(false);
   });
 });
 

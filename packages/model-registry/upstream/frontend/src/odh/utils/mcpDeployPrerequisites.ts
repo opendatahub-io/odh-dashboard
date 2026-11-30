@@ -35,22 +35,6 @@ const CREATED_IF_MISSING_DESCRIPTION =
 const hasRequiredKey = (keys?: (McpSecretKey | McpConfigMapKey)[]): boolean =>
   !keys?.length || keys.some((key) => key.required);
 
-const OPENSHIFT_MCP_SERVER_REPOSITORY = /^openshift-mcp-server(-rhel[0-9]+)?$/;
-
-/**
- * Whether the image is the MCP server for Red Hat OpenShift, on any registry, tag, or digest.
- * Mirrors the BFF's isOpenShiftMcpServerImage, which decides whether a gateway is required.
- */
-export const isOpenShiftMcpServerImage = (ref: string): boolean => {
-  const [withoutDigest] = ref
-    .trim()
-    .toLowerCase()
-    .replace(/^(oci|docker):\/\//, '')
-    .split('@');
-  const [repository] = withoutDigest.slice(withoutDigest.lastIndexOf('/') + 1).split(':');
-  return OPENSHIFT_MCP_SERVER_REPOSITORY.test(repository);
-};
-
 /** The ConfigMap's data from the catalog's default content, when every key has some. */
 const getDefaultConfigMapData = (
   configMap: McpConfigMapRequirement,

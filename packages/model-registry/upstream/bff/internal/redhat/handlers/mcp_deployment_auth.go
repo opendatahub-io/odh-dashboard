@@ -24,6 +24,14 @@ func requireMcpDeploymentAccess(app *api.App, w http.ResponseWriter, r *http.Req
 	return requireMcpServersAccess(app, w, r, namespace, verb)
 }
 
+// readsAsCaller reports whether Kubernetes reads run with the requesting user's own token,
+// so the API server enforces that user's permissions. With the "internal" auth method reads
+// run as the BFF service account, and a handler must not read anything beyond what it has
+// checked the user's access to.
+func readsAsCaller(app *api.App) bool {
+	return app.Config().AuthMethod != config.AuthMethodInternal
+}
+
 // requireMcpServersAccess checks that the requesting user has the given verb on
 // mcpservers in the namespace, for every auth method. Use it when the handler reads
 // data with the BFF service account instead of the user's token, so the K8s API

@@ -1,9 +1,11 @@
 import { act } from '@testing-library/react';
+import type { APIOptions } from 'mod-arch-core';
 import { testHook } from '~/__tests__/unit/testUtils/hooks';
 import { mockMcpDeployment } from '~/__mocks__/mockMcpDeployment';
 import { getMcpDeployment, getMcpDeploymentProgress } from '~/odh/api/mcpCatalogDeployment/service';
 import useMcpDeploymentProgress, {
   MCP_DEPLOY_PROGRESS_POLL_INTERVAL,
+  MCP_DEPLOY_PROGRESS_REQUEST_TIMEOUT,
   MCP_DEPLOY_PROGRESS_TIMEOUT,
 } from '~/odh/hooks/useMcpDeploymentProgress';
 import {
@@ -186,6 +188,32 @@ describe('useMcpDeploymentProgress', () => {
     await tick();
     expect(renderResult.result.current.deployment?.conditions).toEqual(RUNNING);
     expect(renderResult.result.current.details).toEqual(DETAILS);
+  });
+
+  it('should drop a read that stalls and still give up after the timeout', async () => {
+    const stalled = jest.fn(
+      ({ signal }: APIOptions) =>
+        new Promise<McpDeployment>((_resolve, reject) => {
+          signal?.addEventListener('abort', () => reject(new Error('aborted')));
+        }),
+    );
+    mockGetMcpDeployment.mockReturnValue(stalled);
+    const created = deployment([]);
+    const renderResult = testHook(useMcpDeploymentProgress)(created, false);
+
+    await tick(MCP_DEPLOY_PROGRESS_POLL_INTERVAL + MCP_DEPLOY_PROGRESS_REQUEST_TIMEOUT);
+    expect(stalled).toHaveBeenCalledTimes(1);
+    expect(renderResult.result.current.timedOut).toBe(false);
+
+    await tick(MCP_DEPLOY_PROGRESS_POLL_INTERVAL);
+    expect(stalled).toHaveBeenCalledTimes(2);
+
+    await tick(MCP_DEPLOY_PROGRESS_TIMEOUT);
+    expect(renderResult.result.current).toEqual({
+      deployment: created,
+      details: DETAILS,
+      timedOut: true,
+    });
   });
 
   it('should stop polling when unmounted', async () => {

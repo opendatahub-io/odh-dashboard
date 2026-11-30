@@ -253,7 +253,9 @@ func TestMcpDeploymentProgressEvents(t *testing.T) {
 		reasons = append(reasons, e.Reason)
 	}
 	assert.True(t, got.EventsReadable)
-	assert.Equal(t, []string{"ScalingReplicaSet", "Scheduled", "SuccessfulCreate", "Started"}, reasons)
+	// Oldest first, although one timestamp has microseconds and the others don't:
+	// 14:48:04.890445Z comes after 14:48:04Z.
+	assert.Equal(t, []string{"ScalingReplicaSet", "SuccessfulCreate", "Scheduled", "Started"}, reasons)
 	assert.Equal(t, models.McpDeploymentEvent{
 		Type:      "Normal",
 		Reason:    "Scheduled",
@@ -261,7 +263,29 @@ func TestMcpDeploymentProgressEvents(t *testing.T) {
 		Timestamp: "2026-11-30T14:48:04.890445Z",
 		Kind:      "Pod",
 		Name:      "my-server-6f4c-lslnw",
-	}, got.Events[1])
+	}, got.Events[2])
+}
+
+// Events are requested per object, so a busy namespace's whole event list isn't downloaded.
+func TestMcpDeploymentProgressListsEventsPerObject(t *testing.T) {
+	repo, dyn := newFakeMcpDeploymentRepo(t)
+	seedWorkload(t, dyn)
+	dyn.ClearActions()
+
+	_, err := repo.Progress(context.Background(), nil, progressNS, "my-server")
+	require.NoError(t, err)
+
+	var selectors []string
+	for _, action := range dyn.Actions() {
+		if list, ok := action.(k8stesting.ListAction); ok && action.GetResource() == eventGVR {
+			selectors = append(selectors, list.GetListRestrictions().Fields.String())
+		}
+	}
+	assert.Equal(t, []string{
+		"involvedObject.uid=deploy-uid",
+		"involvedObject.uid=rs-uid",
+		"involvedObject.uid=pod-uid",
+	}, selectors)
 }
 
 func TestMcpDeploymentProgressEventsUnreadable(t *testing.T) {

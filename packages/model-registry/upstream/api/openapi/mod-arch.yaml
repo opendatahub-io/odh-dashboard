@@ -1209,7 +1209,9 @@ paths:
         Reports, for each named ServiceAccount and ConfigMap, whether it exists in the namespace.
         Names must be valid Kubernetes object names; repeated names are reported once. The caller
         must be allowed to create `mcpservers` in the namespace. A name that can't be read is
-        reported as `unknown` rather than failing the request.
+        reported as `unknown` rather than failing the request. When the BFF runs with the
+        `internal` auth method, lookups would use its own service account, so nothing is looked
+        up and every name is reported as `unknown`.
 
   /api/v1/mcp_deployments:
     description: >-
@@ -1307,7 +1309,9 @@ paths:
         (only for a server deployed with an MCP gateway), and the Kubernetes events of its
         Deployment, ReplicaSets and Pods. Only a missing `MCPServer` fails the request. An
         object the caller cannot read is reported as `unknown`, and events that cannot be
-        read are reported with `eventsReadable: false`.
+        read are reported with `eventsReadable: false`. When the BFF runs with the `internal`
+        auth method, reads would use its own service account, so only the `MCPServer` is read:
+        the gateway objects are `unknown` and `eventsReadable` is false.
 
   # Agent catalog endpoints
   /api/v1/agent_catalog/agents:

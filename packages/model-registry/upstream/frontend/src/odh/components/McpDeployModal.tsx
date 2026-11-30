@@ -46,16 +46,13 @@ import {
 import {
   getGatewayFieldState,
   getUsableGateways,
+  isGatewaySelectionLost,
   McpGatewayFieldState,
   McpGatewaySelection,
   reconcileGatewaySelection,
   toGatewayRef,
 } from '~/odh/utils/mcpGatewaySelection';
-import {
-  getDefaultConfigMaps,
-  getPrerequisiteNames,
-  isOpenShiftMcpServerImage,
-} from '~/odh/utils/mcpDeployPrerequisites';
+import { getDefaultConfigMaps, getPrerequisiteNames } from '~/odh/utils/mcpDeployPrerequisites';
 import {
   GatewayStateViewedProperties,
   McpDeployTrackingEvent,
@@ -73,6 +70,7 @@ const TRACKED_GATEWAY_STATES: ReadonlySet<McpGatewayFieldState> = new Set([
   McpGatewayFieldState.MULTIPLE,
   McpGatewayFieldState.UNAVAILABLE,
   McpGatewayFieldState.ERROR,
+  McpGatewayFieldState.FORBIDDEN,
 ]);
 
 type McpDeployModalProps = {
@@ -194,7 +192,9 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
     setSelectedNamespace(projectName);
   }, []);
 
-  const readinessNamespace = !isEdit && selectedNamespace ? selectedNamespace : undefined;
+  // Once the deployment exists the form is gone for good, so the gateway check can stop.
+  const readinessNamespace =
+    !isEdit && selectedNamespace && !createdDeployment ? selectedNamespace : undefined;
   const readinessImageValue = !isEdit ? readinessImage.trim() || undefined : undefined;
   const [readiness, readinessLoaded, readinessError] = useMcpImageDeployReadiness(
     readinessNamespace,
@@ -212,7 +212,11 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
     gatewayState === McpGatewayFieldState.SINGLE || gatewayState === McpGatewayFieldState.MULTIPLE
       ? toGatewayRef(effectiveGatewaySelection)
       : undefined;
-  const isOpenShiftMcpServer = isOpenShiftMcpServerImage(ociImageValue);
+  // The BFF alone decides which image is the OpenShift MCP server: it is the one that needs
+  // an MCP gateway (RHAI-23039 replaces that rule with catalog metadata). Its answer is for
+  // the image last checked, so it is ignored while a newly typed image is being checked.
+  const isOpenShiftMcpServer =
+    !isEdit && readinessLoaded && !!readiness?.gatewayRequired && readinessImage === ociImageValue;
   const prerequisiteNames = React.useMemo(
     () => getPrerequisiteNames(prerequisites),
     [prerequisites],
@@ -232,6 +236,7 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
         !!readinessNamespace &&
         !!readinessImageValue) ||
       gatewayState === McpGatewayFieldState.ERROR ||
+      gatewayState === McpGatewayFieldState.FORBIDDEN ||
       gatewayState === McpGatewayFieldState.UNAVAILABLE ||
       ((gatewayState === McpGatewayFieldState.SINGLE ||
         gatewayState === McpGatewayFieldState.MULTIPLE) &&
@@ -423,7 +428,12 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
         ) : (
           <Form>
             {!isEdit && isOpenShiftMcpServer ? (
-              <McpDeployPrerequisites prerequisites={prerequisites} status={prerequisitesStatus} />
+              <McpDeployPrerequisites
+                prerequisites={prerequisites}
+                status={prerequisitesStatus}
+                namespace={selectedNamespace}
+                image={ociImageValue}
+              />
             ) : null}
             <FormGroup
               label="Project"
@@ -482,6 +492,10 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
                 state={gatewayState}
                 readiness={readiness}
                 selection={effectiveGatewaySelection}
+                isSelectionLost={isGatewaySelectionLost(
+                  gatewaySelection,
+                  getUsableGateways(readiness),
+                )}
                 onSelect={setGatewaySelection}
                 namespace={selectedNamespace}
                 image={readinessImage}

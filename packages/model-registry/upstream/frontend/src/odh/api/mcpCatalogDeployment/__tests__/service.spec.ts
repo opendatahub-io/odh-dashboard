@@ -7,6 +7,7 @@ import {
 } from 'mod-arch-core';
 import { createMcpDeployment, getMcpDeployReadiness } from '~/odh/api/mcpCatalogDeployment/service';
 import { McpDeployReadinessReason } from '~/odh/types/mcpDeploymentTypes';
+import { McpDeployForbiddenError } from '~/odh/utils/mcpDeployErrors';
 
 jest.mock('~/app/utilities/const', () => ({
   BFF_API_VERSION: 'v1',
@@ -73,8 +74,33 @@ describe('getMcpDeployReadiness', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    handleRestFailuresMock.mockResolvedValue({ data: readiness });
+    restGETMock.mockResolvedValue({ data: readiness });
+    handleRestFailuresMock.mockImplementation((promise) => promise);
     isModArchResponseMock.mockReturnValue(true);
+  });
+
+  describe('when the BFF answers 403', () => {
+    const forbiddenBody = { error: { code: '403', message: 'Access forbidden' } };
+    const check = () => getMcpDeployReadiness('', { namespace: 'team-ns' })(opts, 'quay.io/x/y:1');
+
+    it('should reject with a forbidden error when the body is returned', async () => {
+      restGETMock.mockResolvedValue(forbiddenBody);
+      await expect(check()).rejects.toBeInstanceOf(McpDeployForbiddenError);
+      await expect(check()).rejects.toThrow('Access forbidden');
+    });
+
+    it('should reject with a forbidden error when the body is thrown', async () => {
+      restGETMock.mockRejectedValue(forbiddenBody);
+      await expect(check()).rejects.toBeInstanceOf(McpDeployForbiddenError);
+      expect(handleRestFailuresMock).not.toHaveBeenCalled();
+    });
+
+    it('should leave other failures to the shared error handling', async () => {
+      const serverError = { error: { code: '500', message: 'boom' } };
+      restGETMock.mockRejectedValue(serverError);
+      await expect(check()).rejects.toBe(serverError);
+      expect(handleRestFailuresMock).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('should send the namespace and image as query parameters', async () => {

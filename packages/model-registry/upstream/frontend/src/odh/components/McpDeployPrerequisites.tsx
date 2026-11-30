@@ -10,7 +10,9 @@ import {
   FlexItem,
   Label,
 } from '@patternfly/react-core';
+import { LazyCodeRefComponent, useExtensions } from '@odh-dashboard/plugin-core';
 import type { McpPrerequisites } from '~/app/mcpServerCatalogTypes';
+import { isMcpDeployPrerequisiteRowExtension } from '~/odh/extension-points';
 import {
   McpPrerequisiteState,
   type McpDeployPrerequisitesStatus,
@@ -26,6 +28,9 @@ type McpDeployPrerequisitesProps = {
   prerequisites?: McpPrerequisites;
   /** Which prerequisites the selected project already has, once known. */
   status?: McpDeployPrerequisitesStatus;
+  /** Passed to rows that other packages add. */
+  namespace: string;
+  image: string;
 };
 
 type RowLabelsProps = {
@@ -78,8 +83,11 @@ const RowLabels: React.FC<RowLabelsProps> = ({ row, state }) => {
 const McpDeployPrerequisites: React.FC<McpDeployPrerequisitesProps> = ({
   prerequisites,
   status,
+  namespace,
+  image,
 }) => {
   const rows = React.useMemo(() => getPrerequisiteRows(prerequisites), [prerequisites]);
+  const extraRows = useExtensions(isMcpDeployPrerequisiteRowExtension);
 
   if (rows.length === 0) {
     return null;
@@ -112,6 +120,13 @@ const McpDeployPrerequisites: React.FC<McpDeployPrerequisitesProps> = ({
             </DescriptionListGroup>
           );
         })}
+        {extraRows.map((extension) => (
+          <LazyCodeRefComponent
+            key={extension.properties.id}
+            component={extension.properties.component}
+            props={{ namespace, image }}
+          />
+        ))}
       </DescriptionList>
     </Alert>
   );

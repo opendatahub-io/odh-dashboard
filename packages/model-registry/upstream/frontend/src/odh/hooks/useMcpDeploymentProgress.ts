@@ -5,6 +5,8 @@ import { isMcpDeploymentRunning } from '~/odh/utils/mcpDeployProgress';
 
 export const MCP_DEPLOY_PROGRESS_POLL_INTERVAL = 2000;
 export const MCP_DEPLOY_PROGRESS_TIMEOUT = 120000;
+/** How long one read may take before it is dropped, so a stalled request can't stop the polling. */
+export const MCP_DEPLOY_PROGRESS_REQUEST_TIMEOUT = 10000;
 
 type Progress = {
   uid: string;
@@ -41,12 +43,18 @@ const useMcpDeploymentProgress = (
     let timer: ReturnType<typeof setTimeout>;
 
     const poll = async () => {
-      const opts = { signal: controller.signal };
-      // A failed read keeps the last known value and is retried on the next tick.
+      const request = new AbortController();
+      const abortRequest = () => request.abort();
+      controller.signal.addEventListener('abort', abortRequest);
+      const requestTimer = setTimeout(abortRequest, MCP_DEPLOY_PROGRESS_REQUEST_TIMEOUT);
+      const opts = { signal: request.signal };
+      // A failed or timed-out read keeps the last known value and is retried on the next tick.
       const [latest, details] = await Promise.all([
         getMcpDeployment('', queryParams)(opts, created.name).catch(() => undefined),
         getMcpDeploymentProgress('', queryParams)(opts, created.name).catch(() => undefined),
       ]);
+      clearTimeout(requestTimer);
+      controller.signal.removeEventListener('abort', abortRequest);
       if (controller.signal.aborted) {
         return;
       }

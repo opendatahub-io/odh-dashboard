@@ -179,6 +179,11 @@ func overrideMcpDeploymentCreate(app *api.App, buildDefault func() httprouter.Ha
 			return
 		}
 
+		// A malformed request is a 400 whatever the gateways are, so check its shape first.
+		if err := redhatrepos.ValidateMcpDeploymentCreateRequest(envelope.Data); err != nil {
+			handleMcpDeploymentError(app, w, r, err)
+			return
+		}
 		if !checkMcpCreateGateway(app, w, r, gatewayReader, namespace, envelope.Data) {
 			return
 		}

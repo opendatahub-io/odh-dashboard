@@ -53,15 +53,24 @@ func overrideMcpDeployPrerequisites(app *api.App, buildDefault func() httprouter
 		if !requireMcpDeploymentAccess(app, w, r, namespace, "create") {
 			return
 		}
-		client, ok := getKubernetesClient(app, w, r)
-		if !ok {
-			return
-		}
 
-		status, err := repo.PrerequisitesStatus(r.Context(), client, namespace, serviceAccounts, configMaps)
-		if err != nil {
-			handleMcpDeploymentError(app, w, r, err)
-			return
+		var status models.McpDeployPrerequisitesStatus
+		if readsAsCaller(app) {
+			client, ok := getKubernetesClient(app, w, r)
+			if !ok {
+				return
+			}
+			status, err = repo.PrerequisitesStatus(r.Context(), client, namespace, serviceAccounts, configMaps)
+			if err != nil {
+				handleMcpDeploymentError(app, w, r, err)
+				return
+			}
+		} else {
+			// The user's access to these objects isn't checked, so don't say whether they exist.
+			status = models.McpDeployPrerequisitesStatus{
+				ServiceAccounts: unknownPrerequisites(serviceAccounts),
+				ConfigMaps:      unknownPrerequisites(configMaps),
+			}
 		}
 		if err := app.WriteJSON(w, http.StatusOK, McpDeployPrerequisitesStatusEnvelope{Data: status}, nil); err != nil {
 			app.ServerError(w, r, err)
@@ -71,6 +80,14 @@ func overrideMcpDeployPrerequisites(app *api.App, buildDefault func() httprouter
 
 // prerequisiteNames reads a repeated or comma-separated query parameter. Object names can't
 // contain commas, so both forms are unambiguous.
+func unknownPrerequisites(names []string) []models.McpPrerequisiteStatus {
+	statuses := make([]models.McpPrerequisiteStatus, 0, len(names))
+	for _, name := range names {
+		statuses = append(statuses, models.McpPrerequisiteStatus{Name: name, State: models.McpPrerequisiteUnknown})
+	}
+	return statuses
+}
+
 func prerequisiteNames(values []string, param string) ([]string, error) {
 	var parts []string
 	for _, v := range values {

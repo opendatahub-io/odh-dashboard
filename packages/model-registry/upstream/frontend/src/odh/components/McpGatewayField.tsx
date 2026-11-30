@@ -23,6 +23,9 @@ import {
   getUnavailableGatewayText,
   MCP_GATEWAY_CHECK_ERROR_HELPER_TEXT,
   MCP_GATEWAY_CHECK_ERROR_TEXT,
+  MCP_GATEWAY_FORBIDDEN_HELPER_TEXT,
+  MCP_GATEWAY_FORBIDDEN_TEXT,
+  MCP_GATEWAY_SELECTION_LOST_TEXT,
   McpGatewayFieldState,
   McpGatewaySelection,
 } from '~/odh/utils/mcpGatewaySelection';
@@ -31,6 +34,8 @@ type McpGatewayFieldProps = {
   state: McpGatewayFieldState;
   readiness: McpServerDeployReadiness | null;
   selection: McpGatewaySelection | undefined;
+  /** The gateway the user chose is no longer available, so the selection was changed. */
+  isSelectionLost?: boolean;
   onSelect: (selection: McpGatewaySelection) => void;
   namespace: string;
   image: string;
@@ -59,6 +64,7 @@ const McpGatewayField: React.FC<McpGatewayFieldProps> = ({
   state,
   readiness,
   selection,
+  isSelectionLost,
   onSelect,
   namespace,
   image,
@@ -96,6 +102,11 @@ const McpGatewayField: React.FC<McpGatewayFieldProps> = ({
               dataTestId: `mcp-deploy-gateway-option-${gateway.name}`,
             }))}
             onChange={(key) => {
+              // The select reports its only option again every time it mounts. Only a
+              // different gateway is a new choice, which resets the listener.
+              if (selectedGateway && getGatewayKey(selectedGateway) === key) {
+                return;
+              }
               const gateway = gateways.find((g) => getGatewayKey(g) === key);
               if (gateway) {
                 onSelect({ extensionName: gateway.name, extensionNamespace: gateway.namespace });
@@ -106,9 +117,11 @@ const McpGatewayField: React.FC<McpGatewayFieldProps> = ({
         );
       default: {
         const text =
-          state === McpGatewayFieldState.ERROR
-            ? { value: MCP_GATEWAY_CHECK_ERROR_TEXT, helper: MCP_GATEWAY_CHECK_ERROR_HELPER_TEXT }
-            : getUnavailableGatewayText(readiness?.reason);
+          state === McpGatewayFieldState.FORBIDDEN
+            ? { value: MCP_GATEWAY_FORBIDDEN_TEXT, helper: MCP_GATEWAY_FORBIDDEN_HELPER_TEXT }
+            : state === McpGatewayFieldState.ERROR
+              ? { value: MCP_GATEWAY_CHECK_ERROR_TEXT, helper: MCP_GATEWAY_CHECK_ERROR_HELPER_TEXT }
+              : getUnavailableGatewayText(readiness?.reason);
         return (
           <>
             <SimpleSelect
@@ -163,13 +176,30 @@ const McpGatewayField: React.FC<McpGatewayFieldProps> = ({
         }
       >
         {renderGatewayControl()}
+        {isSelectionLost &&
+        (state === McpGatewayFieldState.SINGLE || state === McpGatewayFieldState.MULTIPLE) ? (
+          <FormHelperText>
+            <HelperText>
+              <HelperTextItem variant="warning" data-testid="mcp-deploy-gateway-lost">
+                {MCP_GATEWAY_SELECTION_LOST_TEXT}
+              </HelperTextItem>
+            </HelperText>
+          </FormHelperText>
+        ) : null}
       </FormGroup>
       <FormGroup
         label="Listener"
         isRequired
         fieldId={LISTENER_FIELD_ID}
         labelHelp={
-          <FieldGroupHelpLabelIcon content="The listener on this gateway that the MCP server's route attaches to. The server gets its own hostname under the listener's domain." />
+          <FieldGroupHelpLabelIcon
+            content={
+              <span data-testid="mcp-deploy-listener-help">
+                The listener on this gateway that the MCP server&apos;s route attaches to. The
+                server gets its own hostname under the listener&apos;s domain.
+              </span>
+            }
+          />
         }
         data-testid="mcp-deploy-listener-group"
       >
@@ -194,7 +224,9 @@ const McpGatewayField: React.FC<McpGatewayFieldProps> = ({
             dataTestId: `mcp-deploy-listener-option-${listener.name}`,
           }))}
           onChange={(key) => {
-            if (selectedGateway) {
+            // Like the gateway select, this one reports its only option when it mounts.
+            // That is the listener already in use, not a choice the user made.
+            if (selectedGateway && key !== selection?.listener) {
               onSelect({
                 extensionName: selectedGateway.name,
                 extensionNamespace: selectedGateway.namespace,

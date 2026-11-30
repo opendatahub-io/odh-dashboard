@@ -5,6 +5,7 @@ import {
   McpGatewayListener,
   McpServerDeployReadiness,
 } from '~/odh/types/mcpDeploymentTypes';
+import { McpDeployForbiddenError } from '~/odh/utils/mcpDeployErrors';
 
 /** The MCP gateway and listener picked in the deploy modal. */
 export type McpGatewaySelection = {
@@ -18,11 +19,18 @@ export enum McpGatewayFieldState {
   NOT_REQUIRED = 'not-required',
   LOADING = 'loading',
   ERROR = 'error',
+  /** The user may not create MCP servers in the selected project. */
+  FORBIDDEN = 'forbidden',
   UNAVAILABLE = 'unavailable',
   SINGLE = 'single',
   MULTIPLE = 'multiple',
 }
 
+export const MCP_GATEWAY_FORBIDDEN_TEXT = 'No permission to deploy in this project';
+export const MCP_GATEWAY_FORBIDDEN_HELPER_TEXT =
+  "You don't have permission to create MCP servers in this project. Select another project or contact your administrator.";
+export const MCP_GATEWAY_SELECTION_LOST_TEXT =
+  'The gateway you selected is no longer available. Check the selection before deploying.';
 export const MCP_GATEWAY_CHECK_ERROR_TEXT = 'Unable to check MCP gateway availability';
 export const MCP_GATEWAY_CHECK_ERROR_HELPER_TEXT =
   'Unable to check the deployment prerequisites for this MCP server. Try again later.';
@@ -58,7 +66,9 @@ export const getGatewayFieldState = (
   error: Error | undefined,
 ): McpGatewayFieldState => {
   if (error) {
-    return McpGatewayFieldState.ERROR;
+    return error instanceof McpDeployForbiddenError
+      ? McpGatewayFieldState.FORBIDDEN
+      : McpGatewayFieldState.ERROR;
   }
   if (!loaded || !readiness) {
     return McpGatewayFieldState.LOADING;
@@ -125,6 +135,16 @@ export const reconcileGatewaySelection = (
     listener: keepListener ? selection?.listener : getDefaultListener(gateway)?.name,
   };
 };
+
+/**
+ * Whether the gateway the user chose has gone from the available ones. The reconciled
+ * selection then falls back to a lone remaining gateway or to none, which the user should
+ * be told about before deploying to a gateway they didn't pick.
+ */
+export const isGatewaySelectionLost = (
+  selection: McpGatewaySelection | undefined,
+  gateways: McpAvailableGateway[],
+): boolean => !!selection && !findGateway(gateways, selection);
 
 export const toGatewayRef = (
   selection: McpGatewaySelection | undefined,

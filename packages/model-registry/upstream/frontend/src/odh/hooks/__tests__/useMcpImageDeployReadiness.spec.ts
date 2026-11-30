@@ -4,6 +4,7 @@ import { testHook } from '~/__tests__/unit/testUtils/hooks';
 import { getMcpDeployReadiness } from '~/odh/api/mcpCatalogDeployment/service';
 import useMcpImageDeployReadiness from '~/odh/hooks/useMcpImageDeployReadiness';
 import { McpDeployReadinessReason, McpServerDeployReadiness } from '~/odh/types/mcpDeploymentTypes';
+import { McpDeployForbiddenError } from '~/odh/utils/mcpDeployErrors';
 
 jest.mock('~/odh/api/mcpCatalogDeployment/service', () => ({
   getMcpDeployReadiness: jest.fn(),
@@ -118,6 +119,19 @@ describe('useMcpImageDeployReadiness', () => {
     await advance(POLL_INTERVAL);
     expect(renderResult.result.current[0]).toEqual(twoGateways);
     expect(fetchFn.mock.calls.length).toBeGreaterThanOrEqual(5);
+  });
+
+  it('should not keep asking after the check is refused for lack of permission', async () => {
+    const fetchFn = jest.fn().mockRejectedValue(new McpDeployForbiddenError());
+    mockGetMcpDeployReadiness.mockReturnValue(fetchFn);
+
+    const renderResult = testHook(useMcpImageDeployReadiness)('team-ns', IMAGE);
+    await flushPromises();
+    expect(renderResult.result.current[2]).toBeInstanceOf(McpDeployForbiddenError);
+    const calls = fetchFn.mock.calls.length;
+
+    await advance(POLL_INTERVAL * 3);
+    expect(fetchFn.mock.calls.length).toBe(calls);
   });
 
   it('should stop polling for an image that needs no gateway', async () => {

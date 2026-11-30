@@ -688,18 +688,8 @@ describe('MCP Deploy from Catalog', () => {
       cy.wait('@getConverter');
       mcpDeployModal.shouldBeOpen();
 
-      mcpDeployModal.findPrerequisites().should('be.visible').and('contain.text', 'Prerequisite');
-      mcpDeployModal
-        .findPrerequisite('service-account')
-        .should('contain.text', 'Service account')
-        .and('contain.text', 'mcp-viewer')
-        .and('contain.text', 'Required');
-      mcpDeployModal
-        .findPrerequisite('configmap-openshift-mcp-server-config')
-        .should('contain.text', 'ConfigMap')
-        .and('contain.text', 'openshift-mcp-server-config')
-        .and('contain.text', 'Created if missing');
-      cy.testA11y();
+      // The BFF recognises the image once a project is chosen; until then there is no panel.
+      mcpDeployModal.findPrerequisites().should('not.exist');
 
       cy.intercept('GET', `${MCP_DEPLOY_PREREQUISITES_API}*`, {
         body: {
@@ -723,6 +713,16 @@ describe('MCP Deploy from Catalog', () => {
           configMap: 'openshift-mcp-server-config',
         });
       });
+      mcpDeployModal.findPrerequisites().should('be.visible').and('contain.text', 'Prerequisite');
+      mcpDeployModal
+        .findPrerequisite('service-account')
+        .should('contain.text', 'Service account')
+        .and('contain.text', 'mcp-viewer')
+        .and('contain.text', 'Required');
+      mcpDeployModal
+        .findPrerequisite('configmap-openshift-mcp-server-config')
+        .should('contain.text', 'ConfigMap')
+        .and('contain.text', 'openshift-mcp-server-config');
       mcpDeployModal.findPrerequisiteState('service-account').should('have.text', 'Missing');
       mcpDeployModal
         .findPrerequisiteState('configmap-openshift-mcp-server-config')
@@ -810,6 +810,13 @@ describe('MCP Deploy from Catalog', () => {
         value: 'Unable to check MCP gateway availability',
         helper:
           'Unable to check the deployment prerequisites for this MCP server. Try again later.',
+      },
+      {
+        name: 'the user may not deploy to the project',
+        reply: { statusCode: 403, body: { error: { code: '403', message: 'Access forbidden' } } },
+        value: 'No permission to deploy in this project',
+        helper:
+          "You don't have permission to create MCP servers in this project. Select another project or contact your administrator.",
       },
     ].forEach(({ name, reply, value, helper }) => {
       it(`should block deploy and explain why when ${name}`, () => {
@@ -918,7 +925,7 @@ describe('MCP Deploy from Catalog', () => {
       mcpDeployModal.findListenerSelect().should('contain.text', 'Select a listener');
       mcpDeployModal.findListenerHelpButton().click();
       mcpDeployModal
-        .findHelpPopover()
+        .findListenerHelp()
         .should(
           'contain.text',
           "The listener on this gateway that the MCP server's route attaches to.",

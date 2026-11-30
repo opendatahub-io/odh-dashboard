@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"strings"
@@ -8,6 +9,7 @@ import (
 	"github.com/julienschmidt/httprouter"
 
 	"github.com/kubeflow/hub/ui/bff/internal/api"
+	k8s "github.com/kubeflow/hub/ui/bff/internal/integrations/kubernetes"
 	"github.com/kubeflow/hub/ui/bff/internal/models"
 )
 
@@ -50,7 +52,14 @@ func overrideMcpDeploymentProgress(app *api.App, buildDefault func() httprouter.
 			return
 		}
 
-		progress, err := repo.Progress(r.Context(), client, namespace, name)
+		var err error
+		var progress models.McpDeploymentProgress
+		if readsAsCaller(app) {
+			progress, err = repo.Progress(r.Context(), client, namespace, name)
+		} else {
+			// Only the user's access to the MCPServer is checked, so read nothing else.
+			progress, err = unreadProgress(r.Context(), repo, client, namespace, name)
+		}
 		if err != nil {
 			handleMcpDeploymentError(app, w, r, err)
 			return
@@ -59,4 +68,24 @@ func overrideMcpDeploymentProgress(app *api.App, buildDefault func() httprouter.
 			app.ServerError(w, r, err)
 		}
 	})
+}
+
+// unreadProgress is the progress of an existing deployment with every detail marked as not
+// read: the gateway objects are unknown and the events are not readable.
+func unreadProgress(
+	ctx context.Context,
+	repo mcpDeploymentRepository,
+	client k8s.KubernetesClientInterface,
+	namespace, name string,
+) (models.McpDeploymentProgress, error) {
+	deployment, err := repo.Get(ctx, client, namespace, name)
+	if err != nil {
+		return models.McpDeploymentProgress{}, err
+	}
+	progress := models.McpDeploymentProgress{Events: []models.McpDeploymentEvent{}}
+	if deployment.Gateway != nil {
+		unknown := models.McpProgressItem{State: models.McpProgressUnknown}
+		progress.Gateway = &models.McpDeploymentGatewayProgress{Route: unknown, Registration: unknown}
+	}
+	return progress, nil
 }

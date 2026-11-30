@@ -6,6 +6,7 @@ import {
 import {
   getDefaultListener,
   getSelectableListeners,
+  isGatewaySelectionLost,
   getUsableGateways,
   getGatewayFieldState,
   getGatewayOptionDescription,
@@ -14,6 +15,7 @@ import {
   reconcileGatewaySelection,
   toGatewayRef,
 } from '~/odh/utils/mcpGatewaySelection';
+import { McpDeployForbiddenError } from '~/odh/utils/mcpDeployErrors';
 
 const listener = (name: string, hostname: string): McpGatewayListener => ({ name, hostname });
 const publicListener = listener('mcp', 'mcp.apps.example.com');
@@ -27,6 +29,16 @@ const gateway = (gatewayName: string, listeners: McpGatewayListener[]): McpAvail
 });
 
 describe('getGatewayFieldState', () => {
+  it('should report a refused check as forbidden, not as a failed check', () => {
+    expect(
+      getGatewayFieldState(
+        { gatewayRequired: true, deployable: true },
+        true,
+        new McpDeployForbiddenError(),
+      ),
+    ).toBe(McpGatewayFieldState.FORBIDDEN);
+  });
+
   it('should report an error before anything else', () => {
     expect(
       getGatewayFieldState({ gatewayRequired: true, deployable: true }, true, new Error('x')),
@@ -135,6 +147,32 @@ describe('getDefaultListener', () => {
     expect(
       getDefaultListener(gateway('a', [publicListener, listener('other', 'other.example.com')])),
     ).toBeUndefined();
+  });
+});
+
+describe('isGatewaySelectionLost', () => {
+  const gateways = [gateway('a', [wildcardListener]), gateway('b', [wildcardListener])];
+
+  it('should be false when nothing was chosen', () => {
+    expect(isGatewaySelectionLost(undefined, gateways)).toBe(false);
+  });
+
+  it('should be false while the chosen gateway is still available', () => {
+    expect(
+      isGatewaySelectionLost(
+        { extensionName: 'a-extension', extensionNamespace: 'gateway-system' },
+        gateways,
+      ),
+    ).toBe(false);
+  });
+
+  it('should be true once the chosen gateway is gone', () => {
+    expect(
+      isGatewaySelectionLost(
+        { extensionName: 'gone', extensionNamespace: 'gateway-system' },
+        gateways,
+      ),
+    ).toBe(true);
   });
 });
 

@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/julienschmidt/httprouter"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -16,73 +17,59 @@ import (
 	"github.com/kubeflow/hub/ui/bff/internal/models"
 )
 
+// With user tokens the lookups run as the user, so the handler passes the names on.
 func TestMcpDeployPrerequisites(t *testing.T) {
 	found := models.McpDeployPrerequisitesStatus{
 		ServiceAccounts: []models.McpPrerequisiteStatus{{Name: "mcp-viewer", State: models.McpPrerequisiteMissing}},
 		ConfigMaps:      []models.McpPrerequisiteStatus{{Name: "openshift-mcp-server-config", State: models.McpPrerequisiteFound}},
 	}
 	tests := []struct {
-		name       string
-		query      string
-		allow      bool
-		repoErr    error
-		status     int
-		wantCall   bool
-		wantSAs    []string
-		wantCMs    []string
-		wantChecks []string
+		name     string
+		query    string
+		repoErr  error
+		status   int
+		wantCall bool
+		wantSAs  []string
+		wantCMs  []string
 	}{
 		{
-			name:  "reports each name",
-			query: "namespace=team-ns&serviceAccount=mcp-viewer&configMap=openshift-mcp-server-config",
-			allow: true, status: http.StatusOK, wantCall: true,
+			name:   "reports each name",
+			query:  "namespace=team-ns&serviceAccount=mcp-viewer&configMap=openshift-mcp-server-config",
+			status: http.StatusOK, wantCall: true,
 			wantSAs: []string{"mcp-viewer"}, wantCMs: []string{"openshift-mcp-server-config"},
-			wantChecks: []string{"create team-ns"},
 		},
 		{
-			name:  "repeated names are checked once",
-			query: "namespace=team-ns&serviceAccount=mcp-viewer&serviceAccount=mcp-viewer",
-			allow: true, status: http.StatusOK, wantCall: true,
+			name:   "repeated names are checked once",
+			query:  "namespace=team-ns&serviceAccount=mcp-viewer&serviceAccount=mcp-viewer",
+			status: http.StatusOK, wantCall: true,
 			wantSAs: []string{"mcp-viewer"}, wantCMs: []string{},
-			wantChecks: []string{"create team-ns"},
 		},
 		{
-			name:  "comma-separated names are split",
-			query: "namespace=team-ns&configMap=a,b&configMap=c",
-			allow: true, status: http.StatusOK, wantCall: true,
+			name:   "comma-separated names are split",
+			query:  "namespace=team-ns&configMap=a,b&configMap=c",
+			status: http.StatusOK, wantCall: true,
 			wantSAs: []string{}, wantCMs: []string{"a", "b", "c"},
-			wantChecks: []string{"create team-ns"},
-		},
-		{
-			name:   "caller without create access is rejected",
-			query:  "namespace=team-ns&serviceAccount=mcp-viewer",
-			status: http.StatusForbidden, wantChecks: []string{"create team-ns"},
 		},
 		{
 			name:    "an invalid token is rejected",
 			query:   "namespace=team-ns&serviceAccount=mcp-viewer",
-			allow:   true,
 			repoErr: apierrors.NewUnauthorized("invalid token"),
 			status:  http.StatusForbidden, wantCall: true,
 			wantSAs: []string{"mcp-viewer"}, wantCMs: []string{},
-			wantChecks: []string{"create team-ns"},
 		},
 		{
-			name:   "invalid name is rejected before any check",
+			name:   "invalid name is rejected before any lookup",
 			query:  "namespace=team-ns&configMap=Not_Valid",
-			allow:  true,
 			status: http.StatusBadRequest,
 		},
 		{
 			name:   "too many names are rejected",
 			query:  "namespace=team-ns&configMap=a&configMap=b&configMap=c&configMap=d&configMap=e&configMap=f&configMap=g&configMap=h&configMap=i&configMap=j&configMap=k",
-			allow:  true,
 			status: http.StatusBadRequest,
 		},
 		{
 			name:   "namespace is required",
 			query:  "serviceAccount=mcp-viewer",
-			allow:  true,
 			status: http.StatusBadRequest,
 		},
 	}
@@ -101,22 +88,14 @@ func TestMcpDeployPrerequisites(t *testing.T) {
 					return found, nil
 				},
 			})
-			client := &mcpServersAccessKubeClient{allow: tt.allow}
-			app := api.NewTestApp(
-				config.EnvConfig{AuthMethod: config.AuthMethodInternal, DeploymentMode: config.DeploymentModeFederated},
-				noopLogger(),
-				&mcpServersAccessKubeFactory{client: client},
-				nil,
-			)
+			handler := overrideMcpDeployPrerequisites(newRedHatTestApp(&fakeKubeFactory{}), failDefault(t))
 
 			req := httptest.NewRequest(http.MethodGet, api.McpDeployPrerequisitesPath+"?"+tt.query, nil)
-			req.Header.Set("kubeflow-userid", "test-user")
 			rr := httptest.NewRecorder()
-			app.Routes().ServeHTTP(rr, req)
+			handler(rr, req, httprouter.Params{})
 
 			require.Equal(t, tt.status, rr.Code, rr.Body.String())
 			assert.Equal(t, tt.wantCall, called)
-			assert.Equal(t, tt.wantChecks, client.recordedChecks())
 			if tt.wantCall {
 				assert.Equal(t, tt.wantSAs, gotSAs)
 				assert.Equal(t, tt.wantCMs, gotCMs)
@@ -125,6 +104,56 @@ func TestMcpDeployPrerequisites(t *testing.T) {
 				var envelope McpDeployPrerequisitesStatusEnvelope
 				require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &envelope))
 				assert.Equal(t, found, envelope.Data)
+			}
+		})
+	}
+}
+
+// With the internal auth method the lookups would run as the BFF service account, and only
+// the user's access to MCPServers is checked, so nothing is looked up.
+func TestMcpDeployPrerequisitesInternalAuthReadsNothing(t *testing.T) {
+	tests := []struct {
+		name   string
+		allow  bool
+		status int
+	}{
+		{name: "caller who can create MCPServers gets unknown for every name", allow: true, status: http.StatusOK},
+		{name: "caller without create access is rejected", status: http.StatusForbidden},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			withMcpDeploymentRepo(t, &mockMcpDeploymentRepo{
+				prerequisitesStatusFn: func(context.Context, string, []string, []string) (models.McpDeployPrerequisitesStatus, error) {
+					t.Fatal("prerequisites must not be looked up with the BFF's credentials")
+					return models.McpDeployPrerequisitesStatus{}, nil
+				},
+			})
+			client := &mcpServersAccessKubeClient{allow: tt.allow}
+			app := api.NewTestApp(
+				config.EnvConfig{AuthMethod: config.AuthMethodInternal, DeploymentMode: config.DeploymentModeFederated},
+				noopLogger(),
+				&mcpServersAccessKubeFactory{client: client},
+				nil,
+			)
+
+			req := httptest.NewRequest(http.MethodGet,
+				api.McpDeployPrerequisitesPath+"?namespace=team-ns&serviceAccount=mcp-viewer&configMap=a,b", nil)
+			req.Header.Set("kubeflow-userid", "test-user")
+			rr := httptest.NewRecorder()
+			app.Routes().ServeHTTP(rr, req)
+
+			require.Equal(t, tt.status, rr.Code, rr.Body.String())
+			assert.Equal(t, []string{"create team-ns"}, client.recordedChecks())
+			if tt.status == http.StatusOK {
+				var envelope McpDeployPrerequisitesStatusEnvelope
+				require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &envelope))
+				assert.Equal(t, models.McpDeployPrerequisitesStatus{
+					ServiceAccounts: []models.McpPrerequisiteStatus{{Name: "mcp-viewer", State: models.McpPrerequisiteUnknown}},
+					ConfigMaps: []models.McpPrerequisiteStatus{
+						{Name: "a", State: models.McpPrerequisiteUnknown},
+						{Name: "b", State: models.McpPrerequisiteUnknown},
+					},
+				}, envelope.Data)
 			}
 		})
 	}

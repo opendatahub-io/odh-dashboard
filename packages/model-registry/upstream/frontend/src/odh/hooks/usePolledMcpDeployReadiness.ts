@@ -8,6 +8,7 @@ import {
   POLL_INTERVAL,
 } from 'mod-arch-core';
 import { McpServerDeployReadiness } from '~/odh/types/mcpDeploymentTypes';
+import { McpDeployForbiddenError } from '~/odh/utils/mcpDeployErrors';
 
 /**
  * Fetches MCP deploy readiness and re-checks it on an interval while the answer can change
@@ -37,7 +38,8 @@ const usePolledMcpDeployReadiness = (
         },
         (error) => {
           if (!opts.signal?.aborted) {
-            setShouldPoll(true);
+            // A refusal for lack of permission won't change by asking again.
+            setShouldPoll(!(error instanceof McpDeployForbiddenError));
           }
           throw error;
         },

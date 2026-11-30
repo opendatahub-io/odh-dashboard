@@ -310,8 +310,9 @@ class McpDeployModal {
       .findByRole('button', { name: 'More info' });
   }
 
-  findHelpPopover(): Cypress.Chainable<JQuery<HTMLElement>> {
-    return cy.findAllByRole('dialog').filter('.pf-v6-c-popover');
+  // The popover is rendered outside the modal.
+  findListenerHelp(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.findByTestId('mcp-deploy-listener-help');
   }
 
   selectListener(name: string): void {
