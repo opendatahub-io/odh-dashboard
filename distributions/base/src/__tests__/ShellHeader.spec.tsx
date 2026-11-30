@@ -86,6 +86,8 @@ describe('ShellHeader', () => {
     expect(firstSetting).toHaveFocus();
     await user.tab({ shift: true });
     expect(lastSetting).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(lastSetting).toHaveFocus();
     await user.tab();
     expect(firstSetting).toHaveFocus();
 

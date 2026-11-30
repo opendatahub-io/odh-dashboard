@@ -106,8 +106,7 @@ const ShellHeader: React.FC = () => {
   const { colorScheme, setColorScheme, contrastMode, setContrastMode } = useThemeContext();
   const { leading, trailing } = useToolbarExtensions();
   const [themeSwitcherOpen, setThemeSwitcherOpen] = React.useState(false);
-  const { themeSwitcherId, focusFirstSetting, handleThemeSwitcherKeyDown } =
-    useAppearanceSwitcherFocus();
+  const { themeSwitcherId, focusFirstSetting, selectKeyboardProps } = useAppearanceSwitcherFocus();
 
   return (
     <Masthead role="banner" aria-label="page masthead">
@@ -137,7 +136,7 @@ const ShellHeader: React.FC = () => {
                 <Select
                   id={themeSwitcherId}
                   aria-label="Appearance settings"
-                  onKeyDown={handleThemeSwitcherKeyDown}
+                  {...selectKeyboardProps}
                   isOpen={themeSwitcherOpen}
                   onOpenChange={(isOpen) => setThemeSwitcherOpen(isOpen)}
                   toggle={(toggleRef) => (
@@ -159,7 +158,6 @@ const ShellHeader: React.FC = () => {
                       )}
                     </MenuToggle>
                   )}
-                  onOpenChangeKeys={['Escape']}
                   popperProps={{ position: 'right', enableFlip: true, preventOverflow: true }}
                 >
                   <SelectGroup

@@ -64,8 +64,7 @@ const HeaderTools: React.FC<Props> = ({ onNotificationsClick, ...devFeatureFlags
   const [helpMenuOpen, setHelpMenuOpen] = React.useState(false);
   const [aboutShown, setAboutShown] = React.useState(false);
   const [themeSwitcherOpen, setThemeSwitcherOpen] = React.useState(false);
-  const { themeSwitcherId, focusFirstSetting, handleThemeSwitcherKeyDown } =
-    useAppearanceSwitcherFocus();
+  const { themeSwitcherId, focusFirstSetting, selectKeyboardProps } = useAppearanceSwitcherFocus();
   const notifications: AppNotification[] = useAppSelector((state) => state.notifications);
   const userName: string = useAppSelector((state) => state.user || '');
   const isImpersonating: boolean = useAppSelector((state) => state.isImpersonating || false);
@@ -226,7 +225,7 @@ const HeaderTools: React.FC<Props> = ({ onNotificationsClick, ...devFeatureFlags
                     aria-label="Help items"
                     id="help-icon-toggle"
                     ref={toggleRef}
-                    onClick={() => setHelpMenuOpen(!helpMenuOpen)}
+                    onClick={() => setHelpMenuOpen((open) => !open)}
                     isExpanded={helpMenuOpen}
                   >
                     <QuestionCircleIcon />
@@ -242,7 +241,7 @@ const HeaderTools: React.FC<Props> = ({ onNotificationsClick, ...devFeatureFlags
             <Select
               id={themeSwitcherId}
               aria-label="Appearance settings"
-              onKeyDown={handleThemeSwitcherKeyDown}
+              {...selectKeyboardProps}
               isOpen={themeSwitcherOpen}
               onOpenChange={(isOpen) => setThemeSwitcherOpen(isOpen)}
               toggle={(toggleRef) => (
@@ -266,7 +265,6 @@ const HeaderTools: React.FC<Props> = ({ onNotificationsClick, ...devFeatureFlags
                   </MenuToggle>
                 </Tooltip>
               )}
-              onOpenChangeKeys={['Escape']}
               popperProps={{ position: 'right', enableFlip: true, preventOverflow: true }}
             >
               <SelectGroup

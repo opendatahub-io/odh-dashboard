@@ -128,7 +128,19 @@ describe('Felt theme (RHAI-19115)', () => {
 
     cy.press(Cypress.Keyboard.Keys.TAB);
     appChrome.findColorSchemeToggle('Light').should('be.focused');
-    appChrome.findContrastModeToggle('Glass').focus();
+    cy.press(Cypress.Keyboard.Keys.TAB);
+    appChrome.findColorSchemeToggle('Dark').should('be.focused');
+    cy.press(Cypress.Keyboard.Keys.TAB);
+    appChrome.findContrastModeToggle('System').should('be.focused');
+    cy.press(Cypress.Keyboard.Keys.TAB);
+    appChrome.findContrastModeToggle('Default').should('be.focused');
+    cy.press(Cypress.Keyboard.Keys.TAB);
+    appChrome.findContrastModeToggle('High contrast').should('be.focused');
+    cy.press(Cypress.Keyboard.Keys.TAB);
+    appChrome.findContrastModeToggle('Glass').should('be.focused');
+    cy.press(Cypress.Keyboard.Keys.ENTER);
+    appChrome.findContrastModeToggle('Glass').should('be.focused');
+    cy.get('html').should('have.class', 'pf-v6-theme-glass');
     cy.press(Cypress.Keyboard.Keys.TAB);
     appChrome.findColorSchemeToggle('System').should('be.focused');
 
