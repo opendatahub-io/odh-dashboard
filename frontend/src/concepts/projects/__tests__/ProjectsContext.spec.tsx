@@ -7,11 +7,11 @@ import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/ar
 import { ProjectsContext } from '@odh-dashboard/ui-core/context/ProjectsContext';
 import { PREFERRED_NAMESPACE_STORAGE_KEY } from '@odh-dashboard/ui-core/context/getStoredPreferredProject';
 import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
-import { useProjects } from '#~/api';
+import { getProjects, useProjects } from '#~/api';
 import { useDashboardNamespace } from '#~/redux/selectors';
 import ProjectsContextProvider from '#~/concepts/projects/ProjectsContext';
 
-jest.mock('#~/api', () => ({ useProjects: jest.fn() }));
+jest.mock('#~/api', () => ({ useProjects: jest.fn(), getProjects: jest.fn() }));
 jest.mock('#~/redux/selectors', () => ({ useDashboardNamespace: jest.fn() }));
 jest.mock('@odh-dashboard/plugin-core/areas', () => ({
   ...jest.requireActual('@odh-dashboard/plugin-core/areas'),
@@ -19,6 +19,7 @@ jest.mock('@odh-dashboard/plugin-core/areas', () => ({
 }));
 
 const mockUseProjects = jest.mocked(useProjects);
+const mockGetProjects = jest.mocked(getProjects);
 const mockUseDashboardNamespace = jest.mocked(useDashboardNamespace);
 const mockUseIsAreaAvailable = jest.mocked(useIsAreaAvailable);
 let context: React.ContextType<typeof ProjectsContext>;
@@ -57,6 +58,43 @@ describe('RHOAI ProjectsContextProvider working-project flag', () => {
   const watch = (data: ProjectKind[], loaded = true, error?: Error) => {
     mockUseProjects.mockReturnValue([data, loaded, error]);
   };
+
+  it('should fall back to a direct list request when the watch misses a new project', async () => {
+    jest.useFakeTimers();
+    try {
+      watch([]);
+      const created = project('created-project');
+      mockGetProjects.mockResolvedValue([created]);
+      render(
+        <RouterProjectsContextProvider>
+          <Consumer />
+        </RouterProjectsContextProvider>,
+      );
+
+      let resolved = false;
+      act(() => {
+        context.waitForProject('created-project').then(() => {
+          resolved = true;
+        });
+      });
+
+      // The poll only starts a direct request once the watch has had a couple of seconds.
+      await act(async () => {
+        jest.advanceTimersByTime(2200);
+        await Promise.resolve();
+      });
+      await act(async () => {
+        jest.advanceTimersByTime(400);
+        await Promise.resolve();
+      });
+
+      expect(mockGetProjects).toHaveBeenCalled();
+      expect(resolved).toBe(true);
+      expect(context.projects.map(({ metadata }) => metadata.name)).toContain('created-project');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 
   const enableUnifiedProjectSelector = () => {
     mockUseIsAreaAvailable.mockReturnValue({ status: true } as ReturnType<

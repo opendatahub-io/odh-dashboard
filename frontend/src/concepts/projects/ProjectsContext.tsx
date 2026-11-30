@@ -11,7 +11,7 @@ import {
   PREFERRED_NAMESPACE_STORAGE_KEY,
 } from '@odh-dashboard/ui-core/context/getStoredPreferredProject';
 import { persistWorkingProject } from '@odh-dashboard/ui-core/context/workingProjectStorage';
-import { useProjects } from '#~/api';
+import { getProjects, useProjects } from '#~/api';
 import { useDashboardNamespace } from '#~/redux/selectors';
 import RhoaiWorkingProjectAdapter from './RhoaiWorkingProjectAdapter';
 import { isAvailableProject } from './utils';
@@ -39,9 +39,35 @@ const ProjectsContextProvider: React.FC<ProjectsProviderProps> = ({ children }) 
   const [projectData, loaded, loadError] = useProjects();
   const { dashboardNamespace } = useDashboardNamespace();
 
+  // The projects list is watch-backed. If a watch update is delayed or missed, callers relying on
+  // `waitForProject` would otherwise hang indefinitely after creating a project, so keep a direct
+  // list response around until the watch produces a fresh list.
+  const [refetchedProjects, setRefetchedProjects] = React.useState<ProjectKind[]>([]);
+  const watchedProjectsRef = React.useRef(projectData);
+
+  React.useEffect(() => {
+    if (projectData === watchedProjectsRef.current) {
+      return;
+    }
+    watchedProjectsRef.current = projectData;
+    // Drop refetched entries once the watch delivers a fresh list; it is authoritative again.
+    setRefetchedProjects((current) => (current.length > 0 ? [] : current));
+  }, [projectData]);
+
+  const projectList = React.useMemo(() => {
+    if (refetchedProjects.length === 0) {
+      return projectData;
+    }
+    const watchedNames = new Set(projectData.map(({ metadata }) => metadata.name));
+    const missingProjects = refetchedProjects.filter(
+      ({ metadata }) => !watchedNames.has(metadata.name),
+    );
+    return missingProjects.length > 0 ? [...projectData, ...missingProjects] : projectData;
+  }, [projectData, refetchedProjects]);
+
   const { projects, modelServingProjects, nonActiveProjects } = React.useMemo(
     () =>
-      projectData.reduce<{
+      projectList.reduce<{
         projects: ProjectKind[];
         modelServingProjects: ProjectKind[];
         nonActiveProjects: ProjectKind[];
@@ -62,7 +88,7 @@ const ProjectsContextProvider: React.FC<ProjectsProviderProps> = ({ children }) 
         },
         { projects: [], modelServingProjects: [], nonActiveProjects: [] },
       ),
-    [projectData, dashboardNamespace],
+    [projectList, dashboardNamespace],
   );
 
   const projectsRef = React.useRef(projects);
@@ -143,12 +169,30 @@ const ProjectsContextProvider: React.FC<ProjectsProviderProps> = ({ children }) 
   const waitForProject = React.useCallback<ProjectsContextType['waitForProject']>(
     (projectName) =>
       new Promise((resolve) => {
+        const startedAt = Date.now();
+        let refetchRequested = false;
         // Projects take a moment to appear in K8s due to their shell version of Namespaces
         const doCheckAgain = () => {
           setTimeout(() => {
             if (projectsRef.current.find(byName(projectName))) {
               resolve();
               return;
+            }
+            if (!refetchRequested && Date.now() - startedAt >= 2000) {
+              // Fall back to a direct list request so a stale/missed watch cannot block the
+              // caller (e.g. the "Create project" modal) forever.
+              refetchRequested = true;
+              getProjects()
+                .then((refetched) => {
+                  if (!isMounted.current) {
+                    return;
+                  }
+                  setRefetchedProjects(refetched);
+                  if (refetched.find(byName(projectName))) {
+                    resolve();
+                  }
+                })
+                .catch(() => undefined);
             }
             if (isMounted.current) {
               doCheckAgain();
