@@ -5,9 +5,7 @@ import { ConnectionTypeInstance } from '~/app/components/ConnectionType';
 import { POLL_INTERVAL } from '~/app/utilities/const';
 import { Connection } from '~/app/types';
 
-type ResolvedConnection = Connection & {
-  resource: { data_connection_type?: ConnectionTypeInstance };
-};
+type ResolvedConnection = Connection<ConnectionTypeInstance>;
 
 type ConnectionsState<T extends Connection> = [T[], boolean, Error | undefined, () => void];
 

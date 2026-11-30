@@ -1,6 +1,6 @@
 import type { ConnectionType } from '~/types/connection-type';
 
-export type Connection = {
+export type Connection<CT extends ConnectionType = ConnectionType> = {
   metadata: {
     id: string;
     tenant_id?: string;
@@ -11,7 +11,7 @@ export type Connection = {
     name: string;
     description?: string | null;
     data_connection_type_id: string;
-    data_connection_type?: ConnectionType;
+    data_connection_type?: CT;
     format: 'tabular' | 'binary';
     credentials_ref: { secret: string };
     properties?: Record<string, string>;
