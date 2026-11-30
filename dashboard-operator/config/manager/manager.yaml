@@ -23,8 +23,7 @@ spec:
     spec:
       securityContext:
         runAsNonRoot: true
-        fsGroup: 65532
-        fsGroupChangePolicy: OnRootMismatch
+        # Let OpenShift assign fsGroup from the namespace's SCC group range.
       initContainers:
         - name: stage-manifests
           image: controller:latest

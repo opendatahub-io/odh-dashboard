@@ -750,6 +750,8 @@ kustomize build config/default | oc apply -f -
 kustomize build config/webhook-enabled | oc apply -f -
 ```
 
+Both overlays include the `<namePrefix>dashboard-operator-metrics` ingress NetworkPolicy for the controller pod. It permits TCP 8081 for health/readiness probes and restricts TCP 8443 metrics scraping to `openshift-monitoring`, `openshift-user-workload-monitoring`, `redhat-ods-monitoring`, and `opendatahub-monitoring`. `config/webhook-enabled` adds TCP 9443 for API-server webhook calls.
+
 **Turning the webhook off, or upgrading an install made before the webhook was gated.** `oc apply` does not delete objects that a new render no longer contains. Delete the registration *before* applying `config/default`, or every Dashboard `CREATE` is rejected while no server answers. A parent overlay with its own `namePrefix` renames the registration too: delete `<namePrefix>odh-dashboard-validating-webhook` instead (for example `custom-odh-dashboard-validating-webhook`). `oc get validatingwebhookconfiguration | grep dashboard-validating-webhook` shows the name in use:
 
 ```bash
