@@ -1,5 +1,6 @@
 import React from 'react';
 import { ProjectsContext } from '@odh-dashboard/ui-core';
+import InvalidProject from '@odh-dashboard/ui-core/components/InvalidProject';
 import { byName } from '@odh-dashboard/k8s-core';
 import { LazyCodeRefComponent, useExtensions } from '@odh-dashboard/plugin-core';
 import { isDetailTabExtension } from '@odh-dashboard/plugin-core/extension-points';
@@ -48,6 +49,8 @@ const GlobalModelsPageContent: React.FC<GlobalModelsPageContentProps> = ({
     loaded: projectsLoaded,
     preferredProject,
     updatePreferredProject,
+    loadError,
+    listingUnavailable,
   } = React.useContext(ProjectsContext);
   const { namespace } = useParams();
   const navigate = useNavigate();
@@ -113,6 +116,26 @@ const GlobalModelsPageContent: React.FC<GlobalModelsPageContentProps> = ({
           <Bullseye>
             <Spinner />
           </Bullseye>
+        }
+      />
+    );
+  }
+
+  // A route namespace that matches no discoverable project is invalid (stale bookmark,
+  // deleted project) — not an empty project list. Distinguish it from a denied or failed
+  // listing, which GlobalDeploymentsView reports through ProjectsUnavailablePage.
+  const invalidNamespace =
+    !!namespace &&
+    projectsLoaded &&
+    !loadError &&
+    !listingUnavailable &&
+    !projects.some(byName(namespace));
+  if (invalidNamespace) {
+    return (
+      <InvalidProject
+        namespace={namespace}
+        getRedirectPath={(ns) =>
+          hasDeploymentSubTabs ? deploymentsInternalPath(ns) : deploymentsLegacyPath(ns)
         }
       />
     );

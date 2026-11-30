@@ -21,6 +21,24 @@ describe('deploymentAccess', () => {
     });
   });
 
+  it('includes the resource name for named reviews so resourceNames-scoped grants match', () => {
+    expect(
+      getDeploymentResourceAttributes(SupportedArea.K_SERVE, 'patch', 'test-project', 'model-a'),
+    ).toEqual({
+      group: 'serving.kserve.io',
+      resource: 'inferenceservices',
+      verb: 'patch',
+      namespace: 'test-project',
+      name: 'model-a',
+    });
+  });
+
+  it('omits the name for create reviews', () => {
+    expect(
+      getDeploymentResourceAttributes(SupportedArea.K_SERVE, 'create', 'test-project'),
+    ).not.toHaveProperty('name');
+  });
+
   it('gates exactly the platforms with a model resource', () => {
     expect(GATED_DEPLOYMENT_PLATFORMS).toEqual(
       new Set([SupportedArea.K_SERVE, SupportedArea.LLMD_SERVING]),

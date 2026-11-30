@@ -108,11 +108,13 @@ export const DeploymentRow: React.FC<{
     deployment.status?.stoppedStates?.isStopped || deployment.status?.stoppedStates?.isStopping,
   );
 
-  // Start/Stop patch the model resource; gate them on the caller's patch permission.
+  // Start/Stop patch the model resource; gate them on the caller's patch permission
+  // for this specific deployment, so resourceNames-scoped grants match.
   const [canPatchDeployment, patchReviewLoaded, patchReviewErrored] = useDeploymentModelAccess(
     deployment.modelServingPlatformId,
     'patch',
     deployment.model.metadata.namespace,
+    deployment.model.metadata.name,
   );
   const startStopDisabledReason = !canPatchDeployment
     ? patchReviewLoaded

@@ -2,9 +2,6 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { DASHBOARD_NAMESPACE_TIMEOUT_MS } from '../DashboardNamespaceContext';
 import { useAppBootstrap, type AppBootstrap } from '../useAppBootstrap';
 
-const SERVING_GROUP_URL = '/api/k8s/apis/serving.kserve.io';
-const SERVING_RESOURCES_URL = '/api/k8s/apis/serving.kserve.io/v1alpha2';
-
 const jsonResponse = (body: unknown): Response =>
   ({ ok: true, status: 200, json: async () => body } as Response);
 
@@ -21,14 +18,15 @@ const toUrl = (input: RequestInfo | URL): string => {
   return input.url;
 };
 
+const SERVING_LLMD_URL = '/api/k8s/apis/serving.kserve.io/v1alpha2';
+const SERVING_KSERVE_URL = '/api/k8s/apis/serving.kserve.io/v1beta1';
+
 const routes: Record<string, Response> = {
   '/api/status': jsonResponse({
     kube: { namespace: 'rhaii-operator', userName: 'dev@redhat.com' },
   }),
-  [SERVING_GROUP_URL]: jsonResponse({ versions: [{ groupVersion: 'serving.kserve.io/v1alpha2' }] }),
-  [SERVING_RESOURCES_URL]: jsonResponse({
-    resources: [{ name: 'llminferenceservices' }, { name: 'inferenceservices' }],
-  }),
+  [SERVING_LLMD_URL]: jsonResponse({ resources: [{ name: 'llminferenceservices' }] }),
+  [SERVING_KSERVE_URL]: jsonResponse({ resources: [{ name: 'inferenceservices' }] }),
 };
 
 const fetchMock = jest.fn<Promise<Response>, Parameters<typeof fetch>>();
@@ -117,12 +115,13 @@ describe('useAppBootstrap', () => {
     expect(result.current.error).toEqual(new Error('Bootstrap failed.'));
   });
 
-  it('should share one abort signal between both fetches', () => {
+  it('should share one abort signal across all bootstrap fetches', () => {
     renderHook(useAppBootstrap);
 
     const signals = fetchMock.mock.calls.map(([, options]) => options?.signal);
-    expect(signals).toHaveLength(2);
+    expect(signals).toHaveLength(3);
     expect(signals[0]).toBe(signals[1]);
+    expect(signals[0]).toBe(signals[2]);
   });
 
   it('should reload and clear the error', async () => {

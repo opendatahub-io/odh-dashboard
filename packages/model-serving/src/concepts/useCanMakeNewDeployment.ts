@@ -33,12 +33,14 @@ export const useCanMakeNewDeployment = (
     SupportedArea.K_SERVE,
     'create',
     namespace,
+    undefined,
     platforms.includes(SupportedArea.K_SERVE) && !!namespace,
   );
   const [canCreateLlmd, llmdReviewLoaded, llmdReviewErrored] = useDeploymentModelAccess(
     SupportedArea.LLMD_SERVING,
     'create',
     namespace,
+    undefined,
     platforms.includes(SupportedArea.LLMD_SERVING) && !!namespace,
   );
   const activeReviews: [boolean, boolean, boolean][] = [];

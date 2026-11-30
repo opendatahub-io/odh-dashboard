@@ -91,8 +91,10 @@ export const applyModelLocation = (
       ModelServingCompatibleTypes.URI,
     )
   ) {
+    // The form's live URI wins; additionalFields.modelUri is the edit-time extraction
+    // and can be stale after the user edits the field.
     const uriValue =
-      modelLocationData.additionalFields.modelUri || modelLocationData.fieldValues.URI;
+      modelLocationData.fieldValues.URI || modelLocationData.additionalFields.modelUri;
     const uri = uriValue ? String(uriValue) : '';
     if (uri) {
       result.spec.model = {

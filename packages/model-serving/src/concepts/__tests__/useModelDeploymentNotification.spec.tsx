@@ -136,6 +136,28 @@ describe('useDeploymentOutcomeRegistrar', () => {
     expect(callbackResult.status).toBe('stop');
   });
 
+  it('notifies on a LOADING to FAILED_TO_LOAD transition (weights download fails)', async () => {
+    const registerNotification = jest.fn();
+    const { result } = renderHook(() => useDeploymentOutcomeRegistrar(), {
+      wrapper: makeWatcherWrapper(registerNotification),
+    });
+    result.current(makeDeployment());
+
+    mockFetch.mockResolvedValueOnce(statusResult(ModelDeploymentState.LOADING));
+    const first = await runCallback(registerNotification);
+    expect(first.status).toBe('repoll');
+
+    mockFetch.mockResolvedValueOnce(statusResult(ModelDeploymentState.FAILED_TO_LOAD));
+    const second = await runCallback(registerNotification);
+
+    expect(mockNotificationError).toHaveBeenCalledWith(
+      'Model deployment failed',
+      'status: FailedToLoad',
+      expect.anything(),
+    );
+    expect(second.status).toBe('stop');
+  });
+
   it('notifies on a PENDING to FAILED_TO_LOAD transition (both modes)', async () => {
     const registerNotification = jest.fn();
     const { result } = renderHook(() => useDeploymentOutcomeRegistrar(), {
@@ -211,6 +233,32 @@ describe('useDeploymentOutcomeRegistrar — extension wait', () => {
       expect.stringContaining('could not be checked'),
     );
     expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it('picks up extensions that resolve after registration', async () => {
+    mockPluginState.extensionsLoaded = false;
+    const registerNotification = jest.fn();
+    const { result, rerender } = renderHook(() => useDeploymentOutcomeRegistrar(), {
+      wrapper: makeWatcherWrapper(registerNotification),
+    });
+    result.current(makeDeployment(), { immediateFailure: true });
+
+    const first = await runCallback(registerNotification);
+    expect(first.status).toBe('repoll');
+    expect(mockFetch).not.toHaveBeenCalled();
+
+    mockPluginState.extensionsLoaded = true;
+    rerender();
+
+    mockFetch.mockResolvedValue(statusResult(ModelDeploymentState.FAILED_TO_LOAD));
+    const second = await runCallback(registerNotification);
+
+    expect(mockNotificationError).toHaveBeenCalledWith(
+      'Model deployment failed',
+      'status: FailedToLoad',
+      expect.anything(),
+    );
+    expect(second.status).toBe('stop');
   });
 });
 

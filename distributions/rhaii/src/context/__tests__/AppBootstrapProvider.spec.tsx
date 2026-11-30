@@ -3,12 +3,8 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import AppBootstrapProvider, { useBootstrapState } from '../AppBootstrapProvider';
 
 const DEFAULT_STATUS = { kube: { namespace: 'opendatahub' } };
-const SERVING_GROUP_URL = '/api/k8s/apis/serving.kserve.io';
-const SERVING_GROUP = { versions: [{ groupVersion: 'serving.kserve.io/v1alpha2' }] };
-const SERVING_RESOURCES_URL = '/api/k8s/apis/serving.kserve.io/v1alpha2';
-const SERVING_RESOURCES = {
-  resources: [{ name: 'llminferenceservices' }, { name: 'inferenceservices' }],
-};
+const SERVING_LLMD_URL = '/api/k8s/apis/serving.kserve.io/v1alpha2';
+const SERVING_KSERVE_URL = '/api/k8s/apis/serving.kserve.io/v1beta1';
 
 const jsonResponse = (body: unknown): Response =>
   ({ ok: true, status: 200, json: async () => body } as Response);
@@ -29,8 +25,8 @@ const toUrl = (input: RequestInfo | URL): string => {
 const createBootstrapFetch = (routeOverrides: Record<string, Response> = {}) => {
   const routes: Record<string, Response> = {
     '/api/status': jsonResponse(DEFAULT_STATUS),
-    [SERVING_GROUP_URL]: jsonResponse(SERVING_GROUP),
-    [SERVING_RESOURCES_URL]: jsonResponse(SERVING_RESOURCES),
+    [SERVING_LLMD_URL]: jsonResponse({ resources: [{ name: 'llminferenceservices' }] }),
+    [SERVING_KSERVE_URL]: jsonResponse({ resources: [{ name: 'inferenceservices' }] }),
     ...routeOverrides,
   };
   return jest.fn<Promise<Response>, Parameters<typeof fetch>>((input) => {

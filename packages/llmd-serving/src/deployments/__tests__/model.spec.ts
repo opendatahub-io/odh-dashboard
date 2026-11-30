@@ -57,6 +57,25 @@ describe('applyModelLocation', () => {
     expect(result.spec.model.uri).toBe('hf://facebook/opt-125m');
   });
 
+  it('should prefer the entered URI field over the extracted model URI', () => {
+    const service = mockLLMInferenceServiceK8sResource({ isExistingResource: false, modelUri: '' });
+
+    const result = applyModelLocation(
+      service,
+      {
+        type: ModelLocationType.NEW,
+        connectionTypeObject: uriConnectionType,
+        fieldValues: { URI: 'hf://facebook/new-model' },
+        additionalFields: { modelUri: 'hf://facebook/old-model' },
+      },
+      undefined,
+      undefined,
+      true,
+    );
+
+    expect(result.spec.model.uri).toBe('hf://facebook/new-model');
+  });
+
   it('should leave spec.model.uri empty when no URI is available', () => {
     const service = mockLLMInferenceServiceK8sResource({ isExistingResource: false, modelUri: '' });
 

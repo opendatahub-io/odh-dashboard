@@ -9,12 +9,8 @@ import RhaiiAreaProvider from '../RhaiiAreaProvider';
 let pluginStore: PluginStore;
 
 const DEFAULT_STATUS = { kube: { namespace: 'opendatahub' } };
-const SERVING_GROUP_URL = '/api/k8s/apis/serving.kserve.io';
-const SERVING_GROUP = { versions: [{ groupVersion: 'serving.kserve.io/v1alpha2' }] };
-const SERVING_RESOURCES_URL = '/api/k8s/apis/serving.kserve.io/v1alpha2';
-const SERVING_RESOURCES = {
-  resources: [{ name: 'llminferenceservices' }, { name: 'inferenceservices' }],
-};
+const SERVING_LLMD_URL = '/api/k8s/apis/serving.kserve.io/v1alpha2';
+const SERVING_KSERVE_URL = '/api/k8s/apis/serving.kserve.io/v1beta1';
 
 const jsonResponse = (body: unknown): Response =>
   ({ ok: true, status: 200, json: async () => body } as Response);
@@ -35,8 +31,8 @@ const toUrl = (input: RequestInfo | URL): string => {
 const createBootstrapFetch = (routeOverrides: Record<string, Response> = {}) => {
   const routes: Record<string, Response> = {
     '/api/status': jsonResponse(DEFAULT_STATUS),
-    [SERVING_GROUP_URL]: jsonResponse(SERVING_GROUP),
-    [SERVING_RESOURCES_URL]: jsonResponse(SERVING_RESOURCES),
+    [SERVING_LLMD_URL]: jsonResponse({ resources: [{ name: 'llminferenceservices' }] }),
+    [SERVING_KSERVE_URL]: jsonResponse({ resources: [{ name: 'inferenceservices' }] }),
     ...routeOverrides,
   };
   return jest.fn<Promise<Response>, Parameters<typeof fetch>>((input) => {
@@ -100,8 +96,11 @@ describe('RhaiiAreaProvider serving capability discovery', () => {
     );
   });
 
-  it('should gate the serving areas when the API group is not served', async () => {
-    globalThis.fetch = createBootstrapFetch({ [SERVING_GROUP_URL]: errorResponse(404) });
+  it('should gate the serving areas when neither pinned version is served', async () => {
+    globalThis.fetch = createBootstrapFetch({
+      [SERVING_LLMD_URL]: errorResponse(404),
+      [SERVING_KSERVE_URL]: errorResponse(404),
+    });
 
     render(
       <AreaProviders>
@@ -118,9 +117,7 @@ describe('RhaiiAreaProvider serving capability discovery', () => {
 
   it('should gate only the missing capability when one serving resource is absent', async () => {
     globalThis.fetch = createBootstrapFetch({
-      [SERVING_RESOURCES_URL]: jsonResponse({
-        resources: [{ name: 'inferenceservices' }],
-      }),
+      [SERVING_LLMD_URL]: jsonResponse({ resources: [] }),
     });
 
     render(
@@ -137,7 +134,7 @@ describe('RhaiiAreaProvider serving capability discovery', () => {
   });
 
   it('should degrade to capabilities-disabled on a discovery error and surface a retry notice', async () => {
-    globalThis.fetch = createBootstrapFetch({ [SERVING_GROUP_URL]: errorResponse(500) });
+    globalThis.fetch = createBootstrapFetch({ [SERVING_LLMD_URL]: errorResponse(500) });
 
     render(
       <AreaProviders>

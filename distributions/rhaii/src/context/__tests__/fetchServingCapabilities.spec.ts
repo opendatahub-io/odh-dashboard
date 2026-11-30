@@ -4,9 +4,6 @@ import { fetchServingCapabilities } from '../fetchServingCapabilities';
 const response = (body: unknown, status = 200): Response =>
   ({ ok: status >= 200 && status < 300, status, json: async () => body } as Response);
 
-const groupUrl = '/api/k8s/apis/serving.kserve.io';
-const resourcesUrl = '/api/k8s/apis/serving.kserve.io/v1alpha2';
-
 const fetchMock = jest.fn<Promise<Response>, [string, (RequestInit | undefined)?]>();
 
 beforeEach(() => {
@@ -107,107 +104,86 @@ describe('fetchBootstrapStatus', () => {
 });
 
 describe('fetchServingCapabilities', () => {
-  const bothResources = {
-    resources: [{ name: 'llminferenceservices' }, { name: 'inferenceservices' }],
-  };
+  const llmdUrl = '/api/k8s/apis/serving.kserve.io/v1alpha2';
+  const kserveUrl = '/api/k8s/apis/serving.kserve.io/v1beta1';
+  const llmdResources = { resources: [{ name: 'llminferenceservices' }] };
+  const kserveResources = { resources: [{ name: 'inferenceservices' }] };
 
-  const mockServedGroup = () => {
-    fetchMock.mockResolvedValueOnce(
-      response({ versions: [{ groupVersion: 'serving.kserve.io/v1alpha2' }] }),
-    );
-  };
-
-  it('should discover both serving capabilities from served resources', async () => {
-    mockServedGroup();
-    fetchMock.mockResolvedValueOnce(response(bothResources));
+  it('should discover both capabilities at their pinned versions', async () => {
+    fetchMock.mockResolvedValueOnce(response(llmdResources));
+    fetchMock.mockResolvedValueOnce(response(kserveResources));
 
     await expect(fetchServingCapabilities()).resolves.toEqual({
       llmdServing: true,
       kServe: true,
     });
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(fetchMock.mock.calls[0][0]).toBe(groupUrl);
-    expect(fetchMock.mock.calls[1][0]).toBe(resourcesUrl);
+    expect(fetchMock.mock.calls[0][0]).toBe(llmdUrl);
+    expect(fetchMock.mock.calls[1][0]).toBe(kserveUrl);
   });
 
-  it('should gate both capabilities when the API group is not served', async () => {
+  it('should gate a capability whose pinned version is not served', async () => {
+    fetchMock.mockResolvedValueOnce(response({}, 404));
+    fetchMock.mockResolvedValueOnce(response(kserveResources));
+
+    await expect(fetchServingCapabilities()).resolves.toEqual({
+      llmdServing: false,
+      kServe: true,
+    });
+  });
+
+  it('should gate a capability whose resource is absent at its pinned version', async () => {
+    fetchMock.mockResolvedValueOnce(response({ resources: [{ name: 'llminferenceservices' }] }));
+    fetchMock.mockResolvedValueOnce(response({ resources: [{ name: 'workloads' }] }));
+
+    await expect(fetchServingCapabilities()).resolves.toEqual({
+      llmdServing: true,
+      kServe: false,
+    });
+  });
+
+  it('should gate a capability whose resource is served only at a different version', async () => {
+    // llminferenceservices exists on the cluster, but only at v1alpha1 — the pinned
+    // v1alpha2 clients would 404, so the capability must stay off.
+    fetchMock.mockResolvedValueOnce(response({ resources: [{ name: 'something-else' }] }));
+    fetchMock.mockResolvedValueOnce(response(kserveResources));
+
+    await expect(fetchServingCapabilities()).resolves.toEqual({
+      llmdServing: false,
+      kServe: true,
+    });
+    expect(fetchMock.mock.calls.map(([url]) => url)).not.toContain(
+      '/api/k8s/apis/serving.kserve.io/v1alpha1',
+    );
+  });
+
+  it('should gate both capabilities when neither pinned version is served', async () => {
+    fetchMock.mockResolvedValueOnce(response({}, 404));
     fetchMock.mockResolvedValueOnce(response({}, 404));
 
     await expect(fetchServingCapabilities()).resolves.toEqual({
       llmdServing: false,
       kServe: false,
     });
-    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it('should gate a capability whose resource is not served', async () => {
-    mockServedGroup();
-    fetchMock.mockResolvedValueOnce(response({ resources: [{ name: 'inferenceservices' }] }));
-
-    await expect(fetchServingCapabilities()).resolves.toEqual({
-      llmdServing: false,
-      kServe: true,
-    });
-  });
-
-  it('should union resources across served versions', async () => {
-    fetchMock.mockResolvedValueOnce(
-      response({
-        versions: [
-          { groupVersion: 'serving.kserve.io/v1beta1' },
-          { groupVersion: 'serving.kserve.io/v1alpha2' },
-        ],
-      }),
-    );
-    fetchMock.mockResolvedValueOnce(response({ resources: [{ name: 'inferenceservices' }] }));
-    fetchMock.mockResolvedValueOnce(response({ resources: [{ name: 'llminferenceservices' }] }));
-
-    await expect(fetchServingCapabilities()).resolves.toEqual({
-      llmdServing: true,
-      kServe: true,
-    });
-  });
-
-  it('should tolerate a version that disappears between discovery calls', async () => {
-    fetchMock.mockResolvedValueOnce(
-      response({
-        versions: [
-          { groupVersion: 'serving.kserve.io/v1alpha1' },
-          { groupVersion: 'serving.kserve.io/v1alpha2' },
-        ],
-      }),
-    );
-    fetchMock.mockResolvedValueOnce(response({}, 404));
-    fetchMock.mockResolvedValueOnce(response(bothResources));
-
-    await expect(fetchServingCapabilities()).resolves.toEqual({
-      llmdServing: true,
-      kServe: true,
-    });
-  });
-
-  it.each([500, 403])('should reject a failing group discovery (HTTP %s)', async (status) => {
+  it.each([500, 403])('should reject a failing discovery (HTTP %s)', async (status) => {
     fetchMock.mockResolvedValueOnce(response({}, status));
-
-    await expect(fetchServingCapabilities()).rejects.toThrow('Unable to discover the serving APIs');
-  });
-
-  it('should reject a failing resource discovery', async () => {
-    mockServedGroup();
-    fetchMock.mockResolvedValueOnce(response({}, 500));
+    fetchMock.mockResolvedValueOnce(response(kserveResources));
 
     await expect(fetchServingCapabilities()).rejects.toThrow(
       'Unable to discover the serving.kserve.io/v1alpha2 resources',
     );
   });
 
-  it.each([{}, { versions: 'nope' }, null])(
-    'should reject a malformed group response: %j',
+  it.each([{}, { resources: 'nope' }, null])(
+    'should reject a malformed resource response: %j',
     async (body) => {
       fetchMock.mockResolvedValueOnce(response(body));
+      fetchMock.mockResolvedValueOnce(response(kserveResources));
 
       await expect(fetchServingCapabilities()).rejects.toThrow(
-        'Invalid serving API discovery response',
+        'Invalid serving resource discovery response',
       );
     },
   );

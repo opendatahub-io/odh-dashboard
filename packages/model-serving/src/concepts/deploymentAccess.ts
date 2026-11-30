@@ -20,12 +20,15 @@ export const getDeploymentResourceAttributes = (
   platform: string,
   verb: K8sVerb,
   namespace?: string,
+  name?: string,
 ): AccessReviewResourceAttributes | undefined => {
   const resource = DEPLOYMENT_MODEL_RESOURCES[platform];
   if (!resource) {
     return undefined;
   }
-  return { ...resource, verb, namespace };
+  // A name scopes the review to that resource, so resourceNames-scoped grants match;
+  // create reviews must stay unnamed (the resource does not exist yet).
+  return name ? { ...resource, verb, namespace, name } : { ...resource, verb, namespace };
 };
 
 /** Placeholder attributes for disabled reviews; never sent while `enabled` is false. */
@@ -33,8 +36,9 @@ const DISABLED_ATTRIBUTES: AccessReviewResourceAttributes = { verb: 'get' };
 
 /**
  * Access review for acting on a platform's model deployment resource. Keyed on the
- * namespace so reviews re-run whenever the effective project changes. Unknown platforms
- * (no registered model resource) are not gated: `[true, true, false]`.
+ * namespace and resource name so reviews re-run whenever the effective project or
+ * target resource changes. Unknown platforms (no registered model resource) are not
+ * gated: `[true, true, false]`.
  *
  * Returns `[allowed, loaded, errored]`; pending reviews report `allowed=false,
  * loaded=false`. `errored` distinguishes an unverifiable review (checkAccess failure
@@ -45,11 +49,12 @@ export const useDeploymentModelAccess = (
   platform: string,
   verb: K8sVerb,
   namespace?: string,
+  name?: string,
   enabled = true,
 ): [allowed: boolean, loaded: boolean, errored: boolean] => {
   const attributes = React.useMemo(
-    () => getDeploymentResourceAttributes(platform, verb, namespace),
-    [platform, verb, namespace],
+    () => getDeploymentResourceAttributes(platform, verb, namespace, name),
+    [platform, verb, namespace, name],
   );
   const shouldRun = enabled && attributes != null;
   const { allowed, loaded, errored } = useAccessReviewStatus(

@@ -372,3 +372,53 @@ describe('DeploymentsTableRow', () => {
     });
   });
 });
+
+describe('Start/Stop permission gating', () => {
+  const onDelete = jest.fn();
+  const gatedDeployment = (name: string): Deployment =>
+    ({
+      modelServingPlatformId: 'kserve',
+      model: {
+        apiVersion: 'serving.kserve.io/v1beta1',
+        kind: 'InferenceService',
+        metadata: { name, namespace: 'test-project' },
+      },
+      status: { state: ModelDeploymentState.LOADED, stoppedStates: { isRunning: true } },
+    } as unknown as Deployment);
+
+  const renderRow = (deployment: Deployment) =>
+    renderWithRouter(
+      <table>
+        <tbody>
+          <DeploymentRow
+            deployment={deployment}
+            platformColumns={[]}
+            onDelete={onDelete}
+            rowIndex={0}
+          />
+        </tbody>
+      </table>,
+    );
+
+  beforeEach(() => {
+    mockUseDeploymentExtension.mockReturnValue({
+      properties: { platform: 'kserve', patchDeploymentStoppedStatus: jest.fn() },
+    });
+  });
+
+  it('should scope the patch review to each deployment so resourceNames-scoped grants match', () => {
+    const reviewedNames: (string | undefined)[] = [];
+    (useAccessReviewStatus as jest.Mock).mockImplementation((attributes) => {
+      reviewedNames.push(attributes?.name);
+      return { allowed: attributes?.name === 'model-a', loaded: true, errored: false };
+    });
+
+    const { unmount: unmountA } = renderRow(gatedDeployment('model-a'));
+    expect(screen.getByTestId('state-action-toggle')).toBeEnabled();
+    unmountA();
+
+    renderRow(gatedDeployment('model-b'));
+    expect(screen.getByTestId('state-action-toggle')).toBeDisabled();
+    expect(reviewedNames).toEqual(['model-a', 'model-b']);
+  });
+});

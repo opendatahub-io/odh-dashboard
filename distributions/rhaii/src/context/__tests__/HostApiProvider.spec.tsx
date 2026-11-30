@@ -99,12 +99,26 @@ describe('RHAII host access reviews through the Kubernetes transport', () => {
     });
   });
 
+  // Flush the fetch → transport → review chain far enough for the hook to settle or
+  // schedule its retry before the fake clock is advanced.
+  const flushReview = async () => {
+    await act(async () => {
+      for (let i = 0; i < 10; i++) {
+        await Promise.resolve();
+      }
+    });
+  };
+
   it('should preserve an explicit denial', async () => {
     fetchMock.mockResolvedValue(response({ status: { allowed: false } }));
     const { result } = renderHook(() => useAccessReview(llmAttributes), {
       wrapper: HostApiProvider,
     });
-    await waitFor(() => expect(result.current).toEqual([false, false]));
+
+    await flushReview();
+
+    expect(result.current).toEqual([false, true]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it.each([401, 403, 404, 500])(
@@ -114,36 +128,62 @@ describe('RHAII host access reviews through the Kubernetes transport', () => {
       const { result } = renderHook(() => useAccessReview(llmAttributes), {
         wrapper: HostApiProvider,
       });
-      await waitFor(() => expect(result.current).toEqual([false, false]));
+
+      await flushReview();
+      await act(async () => {
+        jest.advanceTimersByTime(30_000);
+      });
+
+      // The errored review retried (a grant would have settled and stopped) and never allowed.
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(result.current).toEqual([false, false]);
     },
   );
 
-  it.each([null, {}, { status: {} }, { status: { allowed: 'true' } }])(
-    'should deny an inconclusive or malformed review: %j',
+  it.each([{}, { status: {} }, { status: { allowed: 'true' } }])(
+    'should settle an inconclusive or malformed review as a denial: %j',
     async (body) => {
       fetchMock.mockResolvedValue(response(body));
       const { result } = renderHook(() => useAccessReview(llmAttributes), {
         wrapper: HostApiProvider,
       });
-      await waitFor(() => expect(result.current).toEqual([false, false]));
+
+      await flushReview();
+
+      expect(result.current).toEqual([false, true]);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
     },
   );
 
-  it('should deny invalid JSON instead of leaving the check pending', async () => {
+  it('should keep retrying invalid JSON without granting', async () => {
     const invalid = response(undefined);
     fetchMock.mockResolvedValue({ ...invalid, text: async () => '<html>Sign in</html>' });
     const { result } = renderHook(() => useAccessReview(llmAttributes), {
       wrapper: HostApiProvider,
     });
-    await waitFor(() => expect(result.current).toEqual([false, false]));
+
+    await flushReview();
+    await act(async () => {
+      jest.advanceTimersByTime(30_000);
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(result.current).toEqual([false, false]);
   });
 
-  it('should deny a network failure', async () => {
+  it('should keep retrying a network failure without granting', async () => {
     fetchMock.mockRejectedValue(new Error('Connection unavailable'));
     const { result } = renderHook(() => useAccessReview(llmAttributes), {
       wrapper: HostApiProvider,
     });
-    await waitFor(() => expect(result.current).toEqual([false, false]));
+
+    await flushReview();
+    await act(async () => {
+      jest.advanceTimersByTime(30_000);
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(result.current).toEqual([false, false]);
   });
 
   it('should expose transport rejection to direct host API callers', async () => {

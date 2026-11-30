@@ -78,6 +78,18 @@ export const useDeploymentOutcomeRegistrar = (): ((
   const [fetchDeploymentExtensions, fetchDeploymentExtensionsLoaded] = useResolvedExtensions(
     isModelServingPlatformFetchDeploymentStatus,
   );
+  // The registered callback outlives this component (the wizard unmounts after
+  // submit), so it must read the extensions through a ref updated each render.
+  const extensionsRef = React.useRef({
+    extensions: fetchDeploymentExtensions,
+    loaded: fetchDeploymentExtensionsLoaded,
+  });
+  React.useEffect(() => {
+    extensionsRef.current = {
+      extensions: fetchDeploymentExtensions,
+      loaded: fetchDeploymentExtensionsLoaded,
+    };
+  });
 
   return React.useCallback(
     (deployment: Deployment, options?: DeploymentOutcomeWatchOptions) => {
@@ -116,7 +128,8 @@ export const useDeploymentOutcomeRegistrar = (): ((
                 ? { status: NotificationResponseStatus.REPOLL, callbackDelay: SLOW_POLL_INTERVAL }
                 : { status: NotificationResponseStatus.REPOLL };
 
-            if (!fetchDeploymentExtensionsLoaded) {
+            const { extensions, loaded } = extensionsRef.current;
+            if (!loaded) {
               if (extensionWaitPolls >= MAX_EXTENSION_WAIT_POLLS) {
                 notification.warning(
                   'Deployment status unknown',
@@ -129,7 +142,7 @@ export const useDeploymentOutcomeRegistrar = (): ((
             }
 
             const fetchDeploymentExtension =
-              fetchDeploymentExtensions.find(
+              extensions.find(
                 (ext) => ext.properties.platform === deployment.modelServingPlatformId,
               ) ?? null;
             if (!fetchDeploymentExtension) {
@@ -174,11 +187,12 @@ export const useDeploymentOutcomeRegistrar = (): ((
             }
 
             // Only consider it failed if the state is FAILED_TO_LOAD and the last state was
-            // PENDING — or, for freshly created deployments, that nothing was observed yet
-            // (fast failures can settle before a PENDING poll ever runs).
+            // PENDING or LOADING — or, for freshly created deployments, that nothing was
+            // observed yet (fast failures can settle before a PENDING poll ever runs).
             const isFailed =
               isFailedState &&
               (lastState === ModelDeploymentState.PENDING ||
+                lastState === ModelDeploymentState.LOADING ||
                 (immediateFailure &&
                   (lastState === null || lastState === ModelDeploymentState.UNKNOWN)));
 
@@ -239,13 +253,7 @@ export const useDeploymentOutcomeRegistrar = (): ((
         },
       });
     },
-    [
-      registerNotification,
-      navigate,
-      notification,
-      fetchDeploymentExtensions,
-      fetchDeploymentExtensionsLoaded,
-    ],
+    [registerNotification, navigate, notification],
   );
 };
 
