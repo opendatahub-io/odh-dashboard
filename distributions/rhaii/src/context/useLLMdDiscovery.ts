@@ -4,15 +4,18 @@ import { LLMInferenceServiceModel } from '@odh-dashboard/llmd-serving/types';
 const { apiGroup, apiVersion, plural } = LLMInferenceServiceModel;
 const groupVersion = `${apiGroup}/${apiVersion}`;
 
-type Discovery =
+export type LLMdDiscovery =
   | { status: 'disabled' | 'pending' }
   | { status: 'missing' | 'denied' | 'failed'; message: string }
   | { status: 'available'; resources: Record<string, string[]> };
 
+const pendingDiscovery: LLMdDiscovery = { status: 'pending' };
+const disabledDiscovery: LLMdDiscovery = { status: 'disabled' };
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null;
 
-const discover = async (signal: AbortSignal): Promise<Discovery> => {
+const discover = async (signal: AbortSignal): Promise<LLMdDiscovery> => {
   const response = await fetch(`/api/k8s/apis/${groupVersion}`, { signal });
   if (response.status === 401 || response.status === 403) {
     return { status: 'denied', message: `Access to discovery for ${groupVersion} was denied.` };
@@ -51,10 +54,14 @@ const discover = async (signal: AbortSignal): Promise<Discovery> => {
 
 export const useLLMdDiscovery = (
   enabled: boolean,
-): { discovery: Discovery; attempt: number; refresh: () => void } => {
+): { discovery: LLMdDiscovery; attempt: number; refresh: () => void } => {
   const [attempt, refresh] = React.useReducer((value: number) => value + 1, 0);
+  // A new request immediately hides the previous result, even before its effect starts.
   const request = React.useMemo(() => ({ enabled, attempt }), [enabled, attempt]);
-  const [result, setResult] = React.useState<{ request: typeof request; discovery: Discovery }>();
+  const [result, setResult] = React.useState<{
+    request: typeof request;
+    discovery: LLMdDiscovery;
+  }>();
 
   React.useEffect(() => {
     if (!request.enabled) {
@@ -64,7 +71,7 @@ export const useLLMdDiscovery = (
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 30_000);
     const load = async () => {
-      let discovery: Discovery;
+      let discovery: LLMdDiscovery;
       try {
         discovery = await discover(controller.signal);
       } catch (error) {
@@ -91,10 +98,10 @@ export const useLLMdDiscovery = (
     };
   }, [request]);
 
-  const discovery: Discovery = !enabled
-    ? { status: 'disabled' }
+  const discovery: LLMdDiscovery = !enabled
+    ? disabledDiscovery
     : result?.request === request
     ? result.discovery
-    : { status: 'pending' };
+    : pendingDiscovery;
   return { discovery, attempt, refresh };
 };

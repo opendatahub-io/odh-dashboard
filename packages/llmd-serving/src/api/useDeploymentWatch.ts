@@ -9,6 +9,10 @@ import { watchDeploymentList } from './watchDeploymentList';
 
 const empty: never[] = [];
 
+/**
+ * Use the SDK watch when the host supplies no HTTP transport. An HTTP watch becomes loaded
+ * after its first complete list and clears that snapshot on terminal Kubernetes errors.
+ */
 export const useDeploymentWatch = <T extends K8sResourceCommon>(
   model: K8sModelCommon,
   namespace: string | undefined,

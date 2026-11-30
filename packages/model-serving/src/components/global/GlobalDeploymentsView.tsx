@@ -5,6 +5,7 @@ import { byName, type ProjectKind } from '@odh-dashboard/k8s-core';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Alert, AlertActionLink, List, ListItem } from '@patternfly/react-core';
 import { useHostApiCore } from '@odh-dashboard/plugin-core/host-api';
+import { K8sStatusError } from '@openshift/dynamic-plugin-sdk-utils';
 import { GlobalNoModelsView } from './GlobalNoModelsView';
 import GlobalDeploymentsTable from './GlobalDeploymentsTable';
 import ModelServingProjectSelection from './ModelServingProjectSelection';
@@ -61,7 +62,8 @@ const GlobalDeploymentsView: React.FC<GlobalDeploymentsViewProps> = ({
         isExpandable
         data-testid="error-loading-deployments"
         actionLinks={
-          retryDiscovery && (
+          retryDiscovery &&
+          deploymentsErrors.some((error) => error instanceof K8sStatusError) && (
             <AlertActionLink onClick={retryDiscovery}>Retry discovery</AlertActionLink>
           )
         }

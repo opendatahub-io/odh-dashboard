@@ -18,7 +18,7 @@ export const useDeploymentAccess = (
       namespace,
       name,
     },
-    enabled && supported && !!namespace,
+    enabled && !deploymentApi?.discovery && supported && !!namespace,
   );
   if (!deploymentApi) {
     return { allowed: true, loaded: true };
@@ -28,6 +28,16 @@ export const useDeploymentAccess = (
   }
   if (!namespace) {
     return { allowed: false, loaded: true, reason: 'Select a project to check deployment access.' };
+  }
+  if (deploymentApi.discovery?.status === 'pending') {
+    return { allowed: false, loaded: false, reason: 'Checking deployment API availability.' };
+  }
+  if (deploymentApi.discovery) {
+    const reason =
+      'message' in deploymentApi.discovery
+        ? deploymentApi.discovery.message
+        : 'Deployment API discovery is disabled.';
+    return { allowed: false, loaded: true, reason };
   }
   if (!supported) {
     return { allowed: false, loaded: true, reason: `The deployment API does not support ${verb}.` };

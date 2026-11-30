@@ -52,7 +52,9 @@
 
 ## Known Issues / Gotchas
 
-- RHAII checks discovery before enabling LLMD. Retry discovery after installing the CRD or restoring access.
+- RHAII uses `enable-llmd-serving` in the bundled package's feature flags to opt in to discovery. Use this flag when overriding the distribution configuration. The dashboard sets the runtime `llmd-serving` flag after successful discovery. The RHAII bundle loads llm-d without registering the KServe frontend.
+- RHAII sets `vllm-on-maas` to `false` to keep the standard llm-d model-server field and deployment-method extractor available. The RHAII deployments profile excludes the MaaS-specific contributions from the full profile.
+- Retry discovery after installing the CRD or restoring access.
 - RHAII reviews `list` and `watch` for each project before starting its deployment watcher.
   Creating, editing, starting or stopping, and deleting a deployment use separate verb checks.
   If a watch stops after a permission error, restore access and select **Retry discovery** on the deployments page to start a fresh list and watch.
