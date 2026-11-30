@@ -22,6 +22,9 @@ export const ModelDeploymentsContext = React.createContext<ModelDeploymentsConte
   projects: undefined,
 });
 
+const deploymentWatcherKey = (platform: string, namespace: string): string =>
+  `${platform}/${namespace}`;
+
 type ProjectDeploymentWatcherProps = {
   platformId: string;
   watcher: ModelServingPlatformWatchDeployments;
@@ -69,12 +72,14 @@ const PlatformDeploymentWatcher: React.FC<
     unloadPlatformDeployments,
     skipInaccessibleProjects,
   } = props;
-  const list = useDeploymentAccess('list', project.metadata.name);
-  const watch = useDeploymentAccess('watch', project.metadata.name);
-  const allowed = list.allowed && watch.allowed;
-  const loaded = list.loaded && watch.loaded;
-  const listReason = skipInaccessibleProjects && list.denied ? undefined : list.reason;
-  const watchReason = skipInaccessibleProjects && watch.denied ? undefined : watch.reason;
+  const namespace = project.metadata.name;
+  const listAccess = useDeploymentAccess({ verb: 'list', namespace });
+  const watchAccess = useDeploymentAccess({ verb: 'watch', namespace });
+  const allowed = listAccess.allowed && watchAccess.allowed;
+  const loaded = listAccess.loaded && watchAccess.loaded;
+  const listReason = skipInaccessibleProjects && listAccess.denied ? undefined : listAccess.reason;
+  const watchReason =
+    skipInaccessibleProjects && watchAccess.denied ? undefined : watchAccess.reason;
   const reason = listReason ?? watchReason;
   React.useEffect(() => {
     if (allowed) {
@@ -145,7 +150,7 @@ export const ModelDeploymentsProvider: React.FC<ModelDeploymentsProviderProps> =
     let allLoaded = deploymentWatchersLoaded;
     for (const platform of availablePlatforms) {
       for (const project of projects) {
-        const state = platformDeployments[`${platform}/${project.metadata.name}`];
+        const state = platformDeployments[deploymentWatcherKey(platform, project.metadata.name)];
         if (!state?.loaded) {
           allLoaded = false;
         }
@@ -177,7 +182,7 @@ export const ModelDeploymentsProvider: React.FC<ModelDeploymentsProviderProps> =
         }
 
         return projects.map((project) => {
-          const watcherKey = `${platformId}/${project.metadata.name}`;
+          const watcherKey = deploymentWatcherKey(platformId, project.metadata.name);
           return (
             <PlatformDeploymentWatcher
               key={watcherKey}

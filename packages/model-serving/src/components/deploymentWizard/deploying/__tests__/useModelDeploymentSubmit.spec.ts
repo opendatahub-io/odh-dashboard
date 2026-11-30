@@ -87,7 +87,7 @@ describe('useModelDeploymentSubmit readiness', () => {
     async (verb) => {
       const review = jest
         .spyOn(access, 'useDeploymentAccess')
-        .mockImplementation((requested) =>
+        .mockImplementation(({ verb: requested }) =>
           requested === verb
             ? { allowed: false, loaded: true, reason: `Access denied to ${verb}.` }
             : { allowed: true, loaded: true },
@@ -106,7 +106,13 @@ describe('useModelDeploymentSubmit readiness', () => {
                 },
               };
         const { result } = renderSubmit(existing);
-        expect(review).toHaveBeenCalledWith(verb, 'test-project', existing?.model.metadata.name);
+        expect(review).toHaveBeenCalledWith(
+          expect.objectContaining({
+            verb,
+            namespace: 'test-project',
+            name: existing?.model.metadata.name,
+          }),
+        );
         if (verb === 'patch') {
           expect(result.current.onOverwrite).toBeUndefined();
         } else {

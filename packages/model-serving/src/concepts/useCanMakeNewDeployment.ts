@@ -15,7 +15,7 @@ export const useCanMakeNewDeployment = (
 } => {
   const { deployMethods, hasDeployMethods } = useModelServingDeployMethods();
   const isMissingDeployMethods = !hasDeployMethods;
-  const create = useDeploymentAccess('create', project?.metadata.name);
+  const createAccess = useDeploymentAccess({ verb: 'create', namespace: project?.metadata.name });
 
   const { isKueueDisabled } = useKueueConfiguration(project ?? undefined);
 
@@ -27,7 +27,7 @@ export const useCanMakeNewDeployment = (
     needsServingRuntimeTemplates && globalTemplates.length === 0 && globalTemplatesLoaded;
 
   // The all-projects action opens the project chooser. The wizard reviews the selected target.
-  const accessReason = project && !create.allowed ? create.reason : undefined;
+  const accessReason = project && !createAccess.allowed ? createAccess.reason : undefined;
   const disabled =
     isMissingTemplates || isKueueDisabled || isMissingDeployMethods || !!accessReason;
   const disabledReason = isMissingTemplates

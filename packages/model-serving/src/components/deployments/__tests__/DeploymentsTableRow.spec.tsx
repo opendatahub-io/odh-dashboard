@@ -217,6 +217,45 @@ describe('DeploymentsTableRow', () => {
     expect(onDelete).not.toHaveBeenCalled();
   });
 
+  it('should show progress until start and stop access is reviewed', async () => {
+    const deployment = mockDeployment({
+      status: {
+        state: ModelDeploymentState.LOADED,
+        stoppedStates: { isRunning: true, isStopped: false },
+      },
+    });
+    mockUseDeploymentExtension.mockImplementation((predicate) =>
+      predicate === isModelServingStartStopAction ? { properties: {} } : null,
+    );
+    let resolveReview!: (allowed: boolean) => void;
+    const checkAccess = jest.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolveReview = resolve;
+        }),
+    );
+    renderWithRouter(
+      <DeploymentAccessHost checkAccess={checkAccess}>
+        <table>
+          <tbody>
+            <DeploymentRow
+              deployment={deployment}
+              platformColumns={[]}
+              onDelete={onDelete}
+              rowIndex={0}
+            />
+          </tbody>
+        </table>
+      </DeploymentAccessHost>,
+    );
+
+    expect(screen.getByLabelText('Checking access to start or stop deployment')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
+    await act(async () => resolveReview(true));
+    expect(screen.queryByLabelText('Checking access to start or stop deployment')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Stop' })).toBeVisible();
+  });
+
   it('should stop a deployment without stopped states after confirming from the status dialog', async () => {
     const deployment = mockDeployment({ status: { state: ModelDeploymentState.LOADED } });
     const patchDeployment = jest.fn().mockResolvedValue(deployment.model);
