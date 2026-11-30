@@ -125,6 +125,23 @@ const Consumer: React.FC = () => {
 };
 
 describe('RHAII working project provider integration', () => {
+  const scrollIntoViewDescriptor = Object.getOwnPropertyDescriptor(
+    HTMLElement.prototype,
+    'scrollIntoView',
+  );
+  beforeAll(() => {
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      value: jest.fn(),
+    });
+  });
+  afterAll(() => {
+    if (scrollIntoViewDescriptor) {
+      Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', scrollIntoViewDescriptor);
+    } else {
+      delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    }
+  });
   beforeEach(() => jest.useRealTimers());
 
   it('should expose listed projects to both masthead and route consumers', async () => {
@@ -134,10 +151,7 @@ describe('RHAII working project provider integration', () => {
         <Consumer />
       </ProjectsContextProvider>,
     );
-    // Listing succeeded; nothing is selected until the user chooses.
-    await waitFor(() =>
-      expect(screen.getByTestId('source-status')).toHaveTextContent('no-project-selected'),
-    );
+    await waitFor(() => expect(screen.getByTestId('known-projects')).toHaveTextContent('allowed'));
     fireEvent.click(screen.getByText('Select allowed'));
     expect(screen.getByTestId('working-project')).toHaveTextContent('allowed');
     expect(screen.getByTestId('route-project')).toHaveTextContent('allowed');
@@ -152,10 +166,7 @@ describe('RHAII working project provider integration', () => {
         <Consumer />
       </ProjectsContextProvider>,
     );
-    // Listing succeeded; nothing is selected until the user chooses.
-    await waitFor(() =>
-      expect(screen.getByTestId('source-status')).toHaveTextContent('no-project-selected'),
-    );
+    await waitFor(() => expect(screen.getByTestId('known-projects')).toHaveTextContent('another'));
     fireEvent.click(screen.getByTestId('working-project-selector'));
     expect(screen.getByRole('dialog', { name: 'Project selector' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Add project' })).not.toBeInTheDocument();
@@ -205,6 +216,13 @@ describe('RHAII working project provider integration', () => {
         'ai-project-label',
       ),
     ).toHaveTextContent('AI');
+    expect(
+      within(
+        within(screen.getByTestId('working-project-option-ai-project')).getByTestId(
+          'ai-project-label',
+        ),
+      ).getByRole('img', { hidden: true }),
+    ).toHaveAttribute('aria-hidden', 'true');
     expect(screen.queryByTestId('working-project-option-standard-project')).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Project type' }));
@@ -224,32 +242,6 @@ describe('RHAII working project provider integration', () => {
     expect(
       within(screen.getByTestId('working-project-selector')).getByTestId('ai-project-label'),
     ).toBeInTheDocument();
-  });
-
-  it('should allow selecting non-AI projects when the AI filter has no matches', async () => {
-    const user = userEvent.setup();
-    mockFetchNamespaces.mockResolvedValue([project('standard-project')]);
-    render(
-      <ProjectsContextProvider>
-        <RhaiiProjectSelector />
-        <Consumer />
-      </ProjectsContextProvider>,
-    );
-    await waitFor(() =>
-      expect(screen.getByTestId('known-projects')).toHaveTextContent('standard-project'),
-    );
-    fireEvent.click(screen.getByTestId('working-project-selector'));
-    expect(screen.getByTestId('working-project-no-results')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Project type' }));
-    await user.click(await screen.findByRole('option', { name: /All projects/ }));
-    await waitFor(() =>
-      expect(screen.getByTestId('working-project-option-standard-project')).toBeInTheDocument(),
-    );
-    await user.click(screen.getByTestId('working-project-option-standard-project'));
-    await user.click(screen.getByRole('button', { name: 'Select' }));
-    await waitFor(() =>
-      expect(screen.getByTestId('working-project-selector')).toHaveTextContent('standard-project'),
-    );
   });
 
   it('should distinguish forbidden listing from empty listing and allow only validated additions', async () => {
@@ -1196,18 +1188,182 @@ describe('RHAII working project provider integration', () => {
     await waitFor(() => expect(screen.getByTestId('find-offered')).toHaveTextContent('false'));
   });
 
-  it('should preserve the legacy project context when UPS is disabled', async () => {
-    mockUseIsAreaAvailable.mockReturnValue({
-      status: false,
-    } as ReturnType<typeof useIsAreaAvailable>);
-    mockFetchNamespaces.mockResolvedValue([project('allowed')]);
+  it('should retain a missing explicit preference across reloads until the user selects a project', async () => {
+    const storedPreference = JSON.stringify('temporarily-unavailable');
+    localStorage.setItem(PREFERRED_NAMESPACE_STORAGE_KEY, storedPreference);
+    const aiProject = project('ai-project');
+    aiProject.metadata.labels = { [KnownLabels.DASHBOARD_RESOURCE]: 'true' };
+    mockFetchNamespaces.mockResolvedValue([aiProject, project('allowed')]);
+    const tree = (
+      <ProjectsContextProvider>
+        <Consumer />
+      </ProjectsContextProvider>
+    );
+    const firstVisit = render(tree);
+    await waitFor(() =>
+      expect(screen.getByTestId('working-project')).toHaveTextContent('ai-project'),
+    );
+    expect(localStorage.getItem(PREFERRED_NAMESPACE_STORAGE_KEY)).toBe(storedPreference);
+    firstVisit.unmount();
+    mockFetchNamespaces.mockResolvedValue([
+      project('temporarily-unavailable'),
+      aiProject,
+      project('allowed'),
+    ]);
+    render(tree);
+    await waitFor(() =>
+      expect(screen.getByTestId('working-project')).toHaveTextContent('temporarily-unavailable'),
+    );
+    fireEvent.click(screen.getByText('Select allowed'));
+    expect(screen.getByTestId('working-project')).toHaveTextContent('allowed');
+    expect(localStorage.getItem(PREFERRED_NAMESPACE_STORAGE_KEY)).toBe(JSON.stringify('allowed'));
+  });
+
+  it('should default to All projects when the listed fallback is non-AI', async () => {
+    const user = userEvent.setup();
+    mockFetchNamespaces.mockResolvedValue([project('standard-project')]);
     render(
+      <ProjectsContextProvider>
+        <RhaiiProjectSelector />
+        <Consumer />
+      </ProjectsContextProvider>,
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId('known-projects')).toHaveTextContent('standard-project'),
+    );
+    fireEvent.click(screen.getByTestId('working-project-selector'));
+    expect(screen.getByRole('button', { name: 'Project type' })).toHaveTextContent('All projects');
+    await waitFor(() =>
+      expect(screen.getByTestId('working-project-option-standard-project')).toBeInTheDocument(),
+    );
+    await user.click(screen.getByTestId('working-project-option-standard-project'));
+    await user.click(screen.getByRole('button', { name: 'Select' }));
+    await waitFor(() =>
+      expect(screen.getByTestId('working-project-selector')).toHaveTextContent('standard-project'),
+    );
+  });
+
+  it('should wait for listed data and preserve a later explicit selection through rerenders', async () => {
+    let resolve: (value: ProjectKind[]) => void = () => undefined;
+    mockFetchNamespaces.mockReturnValue(
+      new Promise((complete) => {
+        resolve = complete;
+      }),
+    );
+    const tree = () => (
+      <ProjectsContextProvider>
+        <Consumer />
+      </ProjectsContextProvider>
+    );
+    const { rerender } = render(tree());
+    expect(screen.getByTestId('source-status')).toHaveTextContent('loading');
+    expect(screen.getByTestId('working-project')).toHaveTextContent('none');
+    const ai = project('ai-project');
+    ai.metadata.labels = { [KnownLabels.DASHBOARD_RESOURCE]: 'true' };
+    await act(async () => resolve([ai, project('allowed')]));
+    expect(screen.getByTestId('working-project')).toHaveTextContent('ai-project');
+    fireEvent.click(screen.getByText('Select allowed'));
+    rerender(tree());
+    expect(screen.getByTestId('working-project')).toHaveTextContent('allowed');
+    expect(screen.getByTestId('route-project')).toHaveTextContent('allowed');
+  });
+
+  it('should restore recent namespaces and prune confirmed revoked entries without selecting them or repeating lookups', async () => {
+    const recent = JSON.stringify(['allowed', 'another', 'revoked']);
+    localStorage.setItem('rhaii-recent-namespaces', recent);
+    mockFetchNamespaces.mockRejectedValue(new MockNamespaceListUnavailableError());
+    mockFetchNamespaceByName.mockImplementation(async (name) => {
+      if (name === 'revoked') {
+        throw new MockProjectAccessDeniedError();
+      }
+      return project(name);
+    });
+    const view = render(
       <ProjectsContextProvider>
         <Consumer />
       </ProjectsContextProvider>,
     );
-    await waitFor(() => expect(screen.getByTestId('known-projects')).toHaveTextContent('allowed'));
-    expect(screen.getByTestId('source-status')).toHaveTextContent('provider-absent');
+    await waitFor(() =>
+      expect(screen.getByTestId('known-projects')).toHaveTextContent('allowed,another'),
+    );
+    expect(screen.getByTestId('working-project')).toHaveTextContent('none');
+    expect(screen.getByTestId('route-project')).toHaveTextContent('none');
+    expect(localStorage.getItem(PREFERRED_NAMESPACE_STORAGE_KEY)).toBeNull();
+    await waitFor(() =>
+      expect(localStorage.getItem('rhaii-recent-namespaces')).toBe(
+        JSON.stringify(['allowed', 'another']),
+      ),
+    );
+    expect(mockFetchNamespaceByName).toHaveBeenCalledTimes(3);
+
+    view.rerender(
+      <ProjectsContextProvider>
+        <Consumer />
+      </ProjectsContextProvider>,
+    );
+    fireEvent.click(screen.getByText('Select allowed'));
+    await waitFor(() => expect(screen.getByTestId('working-project')).toHaveTextContent('allowed'));
+    // Switching still revalidates access, but does not repeat recent-entry restoration.
+    expect(mockFetchNamespaceByName).toHaveBeenCalledTimes(4);
+    expect(localStorage.getItem('rhaii-recent-namespaces')).toBe(
+      JSON.stringify(['allowed', 'another']),
+    );
+  });
+
+  it('should reuse the request-project empty state when listing succeeds without available projects', async () => {
+    const user = userEvent.setup();
+    render(
+      <ProjectsContextProvider>
+        <RhaiiProjectSelector />
+        <Consumer />
+      </ProjectsContextProvider>,
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId('source-status')).toHaveTextContent('empty-list'),
+    );
+    const trigger = screen.getByTestId('working-project-selector');
+    await user.click(trigger);
+    const dialog = screen.getByRole('dialog', { name: 'Project selector' });
+    expect(
+      within(dialog).getByRole('heading', { name: 'Start by requesting a project' }),
+    ).toBeVisible();
+    expect(within(dialog).getByRole('img', { name: 'no projects' })).toBeVisible();
+    expect(within(dialog).getByTestId('projects-empty-body-text')).toHaveTextContent(
+      'To request a project, contact your administrator.',
+    );
+    expect(
+      within(dialog).queryByRole('button', { name: 'Create project' }),
+    ).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: 'Add project' })).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+    await user.click(trigger);
+    await user.click(screen.getByTestId('projects-empty-admin-help'));
+    expect(await screen.findByTestId('projects-empty-admin-help-content')).toHaveTextContent(
+      'Someone in your IT department or help desk',
+    );
+    expect(mockFetchNamespaceByName).not.toHaveBeenCalled();
+    expect(screen.getByTestId('working-project')).toHaveTextContent('none');
+  });
+
+  it('should keep the manual-entry empty state when namespace listing is unavailable', async () => {
+    mockFetchNamespaces.mockRejectedValue(new MockNamespaceListUnavailableError());
+    render(
+      <ProjectsContextProvider>
+        <RhaiiProjectSelector />
+        <Consumer />
+      </ProjectsContextProvider>,
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId('source-status')).toHaveTextContent('listing-unavailable'),
+    );
+    fireEvent.click(screen.getByTestId('working-project-selector'));
+    expect(screen.getByRole('heading', { name: 'Start by adding a project' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Add project' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeVisible();
+    expect(screen.queryByTestId('projects-empty-admin-help')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Create project' })).not.toBeInTheDocument();
   });
 });
 

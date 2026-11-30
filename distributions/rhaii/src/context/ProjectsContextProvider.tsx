@@ -6,16 +6,21 @@ import {
   byName,
   getDisplayNameFromK8sResource,
   isAvailableProject,
+  isAiProject,
   NamespacePhase,
 } from '@odh-dashboard/k8s-core';
 import { FindProjectNotice } from '@odh-dashboard/ui-core/context/ProjectsContext';
 import { useBrowserStorage } from '@odh-dashboard/ui-core/hooks/useBrowserStorage';
 import { PREFERRED_NAMESPACE_STORAGE_KEY } from '@odh-dashboard/ui-core/context/getStoredPreferredProject';
+import { useRecentProjects } from '@odh-dashboard/ui-core/hooks/useRecentProjects';
 import {
   parseStoredWorkingProjectName,
   readStoredWorkingProjectName,
 } from '@odh-dashboard/ui-core/context/workingProjectStorage';
-import { WorkingProjectProvider } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
+import {
+  WorkingProjectProvider,
+  type ProjectIdentity,
+} from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import { useWorkingProjectSynchronization } from '@odh-dashboard/ui-core/hooks/useWorkingProjectSynchronization';
 import fetchNamespaces, {
   FETCH_TIMEOUT_MS,
@@ -242,11 +247,12 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
       return;
     }
     initializedFromStorage.current = true;
-    if (storedPreferredName) {
-      const match = projects.find(byName(storedPreferredName));
-      if (match) {
-        setPreferredProject(match);
-      }
+    const storedProject = projects.find(byName(storedPreferredName));
+    if (storedProject) {
+      setPreferredProject(storedProject);
+    } else if (unifiedProjectSelectorEnabled) {
+      // A fallback is not an explicit choice; retain the saved preference for a later load.
+      setPreferredProject(projects.find(isAiProject) ?? projects[0]);
     }
   }, [
     loaded,
@@ -355,7 +361,7 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
   );
 
   const addProject = React.useCallback(
-    (project: RhaiiProject, remember = true) => {
+    (project: RhaiiProject) => {
       const { name } = project.metadata;
       if (
         !isAvailableProject(name, dashboardNamespace) ||
@@ -364,21 +370,6 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
         return;
       }
       setProjectData((previous) => [...previous.filter((p) => p.metadata.name !== name), project]);
-      if (remember) {
-        try {
-          localStorage.setItem(
-            RECENT_NAMESPACES_KEY,
-            JSON.stringify(
-              [name, ...readRecentNames().filter((item) => item !== name)].slice(
-                0,
-                MAX_RECENT_NAMES,
-              ),
-            ),
-          );
-        } catch {
-          // Browser storage is optional; keep the in-memory entry.
-        }
-      }
     },
     [dashboardNamespace],
   );
@@ -465,10 +456,31 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
     [validateProject],
   );
 
+  const restoreRecentProject = React.useCallback(
+    async (name: string, signal: AbortSignal) => {
+      try {
+        return await validateProject(name, signal);
+      } catch (error) {
+        if (error instanceof ProjectAccessDeniedError) {
+          return null;
+        }
+        throw error;
+      }
+    },
+    [validateProject],
+  );
+  const rememberRecentProject = useRecentProjects({
+    storageKey: RECENT_NAMESPACES_KEY,
+    enabled: unifiedProjectSelectorEnabled && loaded && !loadError && listingUnavailable,
+    validateProject: restoreRecentProject,
+    onProjectRestored: addProject,
+  });
+
   const rememberProject = React.useCallback(
     async (name: string, signal: AbortSignal) => {
       const project = await validateProject(name, signal);
       addProject(project);
+      rememberRecentProject(name);
       if (listingUnavailable && projects.length === 0 && !preferredProject) {
         updatePreferredProject(project);
       }
@@ -476,6 +488,7 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
     [
       addProject,
       validateProject,
+      rememberRecentProject,
       listingUnavailable,
       projects.length,
       preferredProject,
@@ -510,14 +523,16 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
     [projects, loaded, loadError, updatePreferredProject],
   );
 
-  const validatedProjects = React.useRef(new WeakMap<object, ProjectKind>());
+  // The sync hook passes the exact validated identity to onProjectValidated.
+  // Keep each request's resource separate, even for concurrent lookups of the same name.
+  const validatedProjects = React.useRef(new WeakMap<ProjectIdentity, ProjectKind>());
   const onProjectValidated = React.useCallback(
-    (identity: { name: string; displayName?: string }) => {
+    (identity: ProjectIdentity) => {
       // Only a project this provider just validated is added, with what the BFF
       // reported for it (deploy access included); persisted data grants nothing.
       const project = validatedProjects.current.get(identity);
       if (project) {
-        addProject(project, false);
+        addProject(project);
         validatedProjects.current.delete(identity);
       }
     },
@@ -548,31 +563,12 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
         return;
       }
       return validateProject(identity.name).then((project) => {
-        addProject(project, false);
+        addProject(project);
         updatePreferredProject(project);
       });
     },
     [status, selectProject, validateProject, addProject, updatePreferredProject],
   );
-
-  React.useEffect(() => {
-    if (!unifiedProjectSelectorEnabled || status !== 'listing-unavailable') {
-      return;
-    }
-    const controller = new AbortController();
-    // Through validateProject, so a newer lookup's decision wins over an
-    // older restoration.
-    readRecentNames().forEach((name) => {
-      void validateProject(name, controller.signal)
-        .then((project) => {
-          if (!controller.signal.aborted) {
-            addProject(project, false);
-          }
-        })
-        .catch(() => undefined);
-    });
-    return () => controller.abort();
-  }, [status, unifiedProjectSelectorEnabled, addProject, validateProject]);
 
   // Without the unified selector the page's own selector offers only verified
   // projects and has no manual entry, so after a discovery failure it would
@@ -659,7 +655,7 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
           // rejects once the lookups are cancelled.
           // eslint-disable-next-line no-await-in-loop
           const project = await validateProjectRef.current(name, controller.signal);
-          listedInputsRef.current.addProject(project, false);
+          listedInputsRef.current.addProject(project);
         } catch {
           // A denial forgets the name; a lookup that failed leaves it unverified.
         }
@@ -692,6 +688,7 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
       // the project or changes the working project.
       const project = await validateProject(name, signal);
       addProject(project);
+      rememberRecentProject(name);
       if (project.canView === false) {
         // Kept as a deployment target, but the deployments page cannot list
         // it, so opening it would show it as not found.
@@ -702,7 +699,7 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
       updatePreferredProject(project);
       return project;
     },
-    [validateProject, addProject, updatePreferredProject],
+    [validateProject, addProject, rememberRecentProject, updatePreferredProject],
   );
   const offerFindProject = !unifiedProjectSelectorEnabled && status === 'listing-unavailable';
 
