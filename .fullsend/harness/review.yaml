@@ -26,6 +26,9 @@ skills:
       sub-agents/product-ask-review.md: personas/product-ask-review.md
       sub-agents/test-impact-review.md: personas/test-impact-review.md
       sub-agents/pr-description-review.md: personas/pr-description-review.md
+      # Relays the host adapters' findings so the challenger also runs when
+      # the reviewers raise nothing. The host discards the copies.
+      sub-agents/host-findings.md: personas/host-findings.md
 
 host_files:
   # Trusted Jira snapshot for product-ask-review, written by the host

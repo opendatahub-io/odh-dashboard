@@ -15,6 +15,7 @@ copied or changed.
 | `product-ask-review.md` | added, always | Runs `.claude/skills/product-ask-review` against the Jira snapshot |
 | `test-impact-review.md` | added, always | Runs `.claude/skills/test-impact-review` |
 | `pr-description-review.md` | added, always | Runs `.claude/skills/pr-description-review` |
+| `host-findings.md` | added, always | Copies the staged CodeRabbit findings into its answer so the challenger runs when the reviewers raise nothing. The host discards the copies |
 
 A persona's `name:` must equal its file name, and each one needs a model in
 `../config.yaml` under `agents[].subagents`.
@@ -103,4 +104,11 @@ file, and `post-review.sh` applies it:
   finding as CodeRabbit reported it.
 
 The stock orchestrator skips the challenger when the reviewers raise
-nothing, so on such a run CodeRabbit findings are not challenged.
+nothing. The `host-findings` persona closes that gap: it returns one copy
+of each staged finding, under a category no reviewer owns and with the ref
+at the start of the description, so the finding set is never empty when
+CodeRabbit reported something. The challenger returns each copy as `kept`
+without judging it and puts its real decision under `host_adjudicated`.
+`post-review.sh` discards every copy (findings, challenger audit, Producers
+table and the prior-findings marker), so the host's own list is the only
+one shown and a copy the relay drops or garbles loses nothing.

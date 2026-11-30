@@ -146,6 +146,10 @@ CONFIDENCE_LEVELS = ("low", "medium", "high")
 CHALLENGER_ACTIONS = ("kept", "downgraded", "merged", "removed", "justified")
 HOST_CHALLENGER_ACTIONS = ("kept", "downgraded", "removed", "justified")
 HOST_REF_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,63}-[0-9]{1,4}")
+# Persona that copies host adapter findings into the stock result so that the
+# challenger runs when the reviewers raise nothing. Its copies are discarded:
+# the host's own list, from collected.json, is what the sticky shows.
+RELAY_PERSONA = "host-findings"
 # Categories the stock orchestrator raises itself and never hands the challenger.
 UNCHALLENGED_CATEGORIES = frozenset({
     "sub-agent-failure", "protected-path", "provenance-warning", "scope-authorization-implicit",
@@ -232,6 +236,21 @@ def finding_dimensions(finding):
         if DIMENSION_RE.fullmatch(part) and part != "orchestrator" and part not in ids:
             ids.append(part)
     return ids
+
+
+def without_relay(finding):
+    """The finding without the relay persona's share, or None when it is only a relayed copy."""
+    if not finding:
+        return finding
+    dims = [d.strip() for d in (finding.get("dimension") or "").split(",") if d.strip()]
+    if RELAY_PERSONA not in dims:
+        return finding
+    rest = [d for d in dims if d != RELAY_PERSONA]
+    if not rest:
+        return None
+    kept = dict(finding)
+    kept["dimension"] = ", ".join(rest)
+    return kept
 
 
 def is_challenger_failure(finding):
@@ -550,6 +569,9 @@ def normalize(result_path, side_dir, manifest_path, transcripts_dir):
     agent_findings = [f for f in (clean_finding(raw, strict=False)
                                   for raw in (result.get("findings") if isinstance(result.get("findings"), list) else []))
                       if f]
+    relay_ran = any(f.get("dimension") == RELAY_PERSONA and f["category"] != "sub-agent-failure" for f in agent_findings)
+    relay_failed = any(f["category"] == "sub-agent-failure" and RELAY_PERSONA in finding_dimensions(f) for f in agent_findings)
+    agent_findings = [f for f in (without_relay(f) for f in agent_findings) if f]
     challenger_failed = any(is_challenger_failure(f) for f in agent_findings)
 
     # Host adapters: status for every registry row, findings from the ones
@@ -601,10 +623,10 @@ def normalize(result_path, side_dir, manifest_path, transcripts_dir):
     as_raised = None
     adjudicated = None
     if audit and isinstance(audit.get("as_raised"), list) and isinstance(audit.get("adjudicated"), list):
-        as_raised = [f for f in (clean_finding(raw, strict=True) for raw in audit["as_raised"]) if f]
+        as_raised = [f for f in (without_relay(clean_finding(raw, strict=True)) for raw in audit["as_raised"]) if f]
         adjudicated = []
         for raw in audit["adjudicated"]:
-            finding = clean_finding(raw, strict=True)
+            finding = without_relay(clean_finding(raw, strict=True))
             action = raw.get("challenger_action") if isinstance(raw, dict) else None
             if finding and action in CHALLENGER_ACTIONS:
                 # A merged entry with merged_into was absorbed into another
@@ -771,8 +793,13 @@ def normalize(result_path, side_dir, manifest_path, transcripts_dir):
         # the findings shown; say what was left out when the set was not empty.
         if agent_findings:
             reason = "the only reviewer findings are ones the orchestrator raises itself, which are not challenged"
+        elif host_findings and relay_ran:
+            reason = "no challenger audit was recorded for the host adapter findings"
+            notes.append("No challenger audit was recorded, so the host adapter findings are shown as reported.")
         elif host_findings:
-            reason = "no reviewer findings to adjudicate (host adapter findings are challenged only alongside them)"
+            reason = "no reviewer findings to adjudicate (the host adapter findings were not relayed to the challenger)"
+            if relay_failed:
+                notes.append("The relay that hands host adapter findings to the challenger did not return, so they are shown as reported.")
         else:
             reason = "no findings to adjudicate"
         challenger = {"status": "skipped", "reason": reason}
@@ -786,7 +813,7 @@ def normalize(result_path, side_dir, manifest_path, transcripts_dir):
     skipped = []
     known = [row["id"] for row in reviewer_rows]
     extra = [name for name, persona in (staged or {}).items()
-             if persona.get("role") == "dimension" and name not in known]
+             if persona.get("role") == "dimension" and name not in known and name != RELAY_PERSONA]
     extra += [dim for dim in reviewer_raised if dim not in known and dim not in extra
               and dim not in raised]
     for row in reviewer_rows + [{"id": name} for name in extra]:
@@ -4516,7 +4543,7 @@ Draft202012Validator(json.load(open(sys.argv[1], encoding='utf-8'))).validate(js
   norm_run
   norm_expect "CodeRabbit finding alone counts toward the verdict without a challenger contradiction" \
     '.action == "request-changes" and .confidence.level == "high"' \
-    '^Skipped — no reviewer findings to adjudicate \(host adapter findings are challenged only alongside them\)\.$'
+    '^Skipped — no reviewer findings to adjudicate \(the host adapter findings were not relayed to the challenger\)\.$'
 
   # A side-file persona reported as failed although its side file is valid ran;
   # without the side file the failure stands.
@@ -4671,6 +4698,40 @@ Draft202012Validator(json.load(open(sys.argv[1], encoding='utf-8'))).validate(js
     echo "FAIL normalize host-adjudicated: sticky input is not schema-valid" >&2
     fail=1
   fi
+
+  # Relay: when the reviewers raise nothing, the host-findings persona's
+  # copies make the challenger run. The copies are discarded everywhere; the
+  # challenger's decisions apply to the host's own list.
+  norm_setup relay
+  jq -n --argjson f "[$(cr high a.ts "A real problem in the handler."),$(cr medium b.ts "This one is a false positive.")]" \
+    '[{id:"coderabbit",dimension:"coderabbit",kind:"cli-adapter",output:"findings",status:"ok",findings:$f}]' > "${case_dir}/config/.run/collected.json"
+  copy1='{"severity":"high","category":"uxd-evaluate-code-heuristics","file":"a.ts","line":3,"description":"[coderabbit-1] A real problem in the handler.","actionable":false,"dimension":"host-findings"}'
+  copy2='{"severity":"medium","category":"uxd-evaluate-code-heuristics","file":"b.ts","line":3,"description":"[coderabbit-2] This one is a false positive.","actionable":false,"dimension":"host-findings"}'
+  jq --argjson a "${copy1}" --argjson b "${copy2}" '.findings = [$a, $b]' "${case_dir}/output/agent-result.json" > "${case_dir}/r.json" && mv "${case_dir}/r.json" "${case_dir}/output/agent-result.json"
+  jq -n --argjson a "${copy1}" --argjson b "${copy2}" '{as_raised: [$a, $b],
+    adjudicated: [($a, $b) + {challenger_action: "kept", challenger_reason: "Relayed copy; decided under host_adjudicated."}],
+    host_adjudicated: [
+      {ref: "coderabbit-1", challenger_action: "kept", challenger_reason: "Confirmed at a.ts:3."},
+      {ref: "coderabbit-2", challenger_action: "removed", challenger_reason: "b.ts:3 already guards the null case."}]}' > "${case_dir}/output/odh/challenger.json"
+  norm_run
+  norm_expect "relayed copies trigger the challenger and are discarded" \
+    '([.findings[] | [.dimension, .file, .category]] == [["coderabbit","a.ts","coderabbit"]])
+     and (.producers.challenger | .status == "ran" and .input == 2 and .kept == 1 and .removed == 1)
+     and ([.producers.challenger.removed_findings[] | .file] == ["b.ts"])
+     and ((.producers.raised | has("host-findings")) | not) and (.producers.raised.coderabbit | length == 2)
+     and ([.producers.dispatched[], .producers.skipped[].id] | index("host-findings") | not)
+     and (.body | contains("host-findings") | not) and (.body | contains("uxd-evaluate") | not)' \
+    '^Adjudicated 2 findings; kept 1 \(removed 1\)\.$'
+  if grep -q 'host-findings\|uxd-evaluate' <<<"$(sed -n '1p' <<<"${body}" | sed 's/.*v2://; s/ -->.*//' | base64 -d 2>/dev/null)"; then
+    echo "FAIL normalize relay: a relayed copy reached the prior-findings marker" >&2
+    fail=1
+  fi
+  # The copies came back but the challenger left no audit: say so.
+  rm -f "${case_dir}/output/odh/challenger.json"
+  norm_run
+  norm_expect "relayed copies without a challenger audit are explained" \
+    '(.findings | length == 2) and .producers.challenger.status == "skipped"
+     and (.inspected.could_not_verify | index("No challenger audit was recorded, so the host adapter findings are shown as reported."))'
 
   # Findings the stock orchestrator never hands the challenger do not make an
   # empty-set skip look contradictory.

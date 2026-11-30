@@ -454,10 +454,12 @@ its own orchestrator.
 - Rating runs in parallel with the other reviewers and does not see findings,
   checks, product ask or the challenger's output. The host applies the caps
   and floors afterwards.
-- CodeRabbit findings are merged on the host. The challenger weighs them
-  when it runs, but the stock orchestrator skips the challenger when the
-  reviewers raise nothing, so a PR with only CodeRabbit findings gets them
-  unchallenged. They are not deduplicated against each other.
+- CodeRabbit findings are merged on the host and weighed by the challenger
+  through a staged file, not as part of the stock finding set. A relay
+  persona (`host-findings`) copies them into the set so the challenger runs
+  even when the reviewers raise nothing; the host discards the copies. They
+  are not deduplicated against each other, and if the relay or the
+  challenger fails they are shown as CodeRabbit reported them.
 - Checks and product ask come from side files. When a reviewer does not
   write one, a check shows `could-not-verify`, and product ask is omitted with
   a note under Evidence inspected.

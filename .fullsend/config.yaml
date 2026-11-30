@@ -61,6 +61,8 @@ agents:
           product-ask-review: openai/gpt-6.1-sol
           test-impact-review: openai/gpt-6.1-sol
           pr-description-review: openai/gpt-6.1-sol
+          # Copies a staged file into its answer; no judgement.
+          host-findings: openai/gpt-6-luna
     # Pin the built-in fix agent to the agents v0.57.1 release (ea29de9b),
     # matching the Fullsend version in .github/workflows/fullsend.yaml. Without
     # this entry fix tracks fullsend-ai/agents@main. fix.yaml's relative
