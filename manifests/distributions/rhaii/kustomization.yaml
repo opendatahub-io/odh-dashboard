@@ -6,6 +6,7 @@ resources:
   - service-account.yaml
   - role.yaml
   - role-binding.yaml
+  - cluster-role-gateway-reader.yaml
   - deployment.yaml
   - pdb.yaml
   - service.yaml
