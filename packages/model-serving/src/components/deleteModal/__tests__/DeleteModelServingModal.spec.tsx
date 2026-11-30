@@ -2,7 +2,11 @@ import * as React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { PluginStoreProvider } from '@openshift/dynamic-plugin-sdk';
 import { PluginStore } from '@odh-dashboard/plugin-core';
-import { HostApiCoreContext, type HostApiCoreServices } from '@odh-dashboard/plugin-core/host-api';
+import {
+  DeploymentApiContext,
+  HostApiCoreContext,
+  type HostApiCoreServices,
+} from '@odh-dashboard/plugin-core/host-api';
 import type { Deployment, ModelServingDeleteModal } from '../../../../extension-points';
 import DeleteModelServingModal from '../DeleteModelServingModal';
 
@@ -23,21 +27,21 @@ describe('DeleteModelServingModal', () => {
     const checkAccess = jest.fn<Promise<boolean>, Parameters<HostApiCoreServices['checkAccess']>>(
       async () => false,
     );
+    const deploymentApi = {
+      group: 'serving.kserve.io',
+      resource: 'llminferenceservices',
+      resources: { llminferenceservices: ['delete'] },
+    };
     const Host: React.FC<React.PropsWithChildren> = ({ children }) => {
       const core = React.useContext(HostApiCoreContext);
-      const value = React.useMemo(
-        () => ({
-          ...core,
-          checkAccess,
-          deploymentApi: {
-            group: 'serving.kserve.io',
-            resource: 'llminferenceservices',
-            resources: { llminferenceservices: ['delete'] },
-          },
-        }),
-        [core],
+      const value = React.useMemo(() => ({ ...core, checkAccess }), [core]);
+      return (
+        <HostApiCoreContext.Provider value={value}>
+          <DeploymentApiContext.Provider value={deploymentApi}>
+            {children}
+          </DeploymentApiContext.Provider>
+        </HostApiCoreContext.Provider>
       );
-      return <HostApiCoreContext.Provider value={value}>{children}</HostApiCoreContext.Provider>;
     };
 
     render(

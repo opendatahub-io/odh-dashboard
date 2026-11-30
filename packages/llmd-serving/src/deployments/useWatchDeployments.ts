@@ -2,7 +2,7 @@ import React from 'react';
 import type { K8sAPIOptions, ProjectKind } from '@odh-dashboard/k8s-core';
 import type { K8sModelCommon } from '@openshift/dynamic-plugin-sdk-utils';
 import { PodModel } from '@odh-dashboard/k8s-core/api/models';
-import { useAccessReviewResult, useHostApiCore } from '@odh-dashboard/plugin-core/host-api';
+import { useAccessReviewResult, useDeploymentApi } from '@odh-dashboard/plugin-core/host-api';
 import { useKueueStatusWithQueuePositions } from '@odh-dashboard/model-serving/shared/kueue/useKueueStatusWithQueuePositions';
 // eslint-disable-next-line @odh-dashboard/no-restricted-imports
 import { buildModelDeploymentKey } from '@odh-dashboard/model-serving/shared/utils/deploymentKey';
@@ -19,7 +19,7 @@ import {
 
 // Related resources enrich a deployment. A user may be able to read the model without them.
 const useRelatedWatch = (model: K8sModelCommon, namespace: string, needed: boolean) => {
-  const { deploymentApi } = useHostApiCore();
+  const deploymentApi = useDeploymentApi();
   const resource = model.plural;
   const verbs = deploymentApi?.resources[resource];
   const served =
@@ -47,7 +47,7 @@ export const useWatchDeployments = (
   filterFn?: (llmInferenceService: LLMInferenceServiceKind) => boolean,
   opts?: K8sAPIOptions,
 ): [LLMdDeployment[] | undefined, boolean, Error[] | undefined] => {
-  const { deploymentApi } = useHostApiCore();
+  const deploymentApi = useDeploymentApi();
   const [llmInferenceServices, llmInferenceServiceLoaded, llmInferenceServiceError] =
     useWatchLLMInferenceService(project.metadata.name, opts, labelSelectors);
 

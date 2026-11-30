@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { getDisplayNameFromK8sResource } from '@odh-dashboard/k8s-core';
-import { useHostApiCore } from '@odh-dashboard/plugin-core/host-api';
+import { useDeploymentApi, useHostApiCore } from '@odh-dashboard/plugin-core/host-api';
 import { DeleteModal } from '@odh-dashboard/ui-core';
 import {
   isModelServingDeleteModal,
@@ -34,7 +34,8 @@ const DeleteModelServingModal: React.FC<DeleteModelServingModalProps> = ({
   const [error, setError] = React.useState<Error | undefined>();
   const { namespace, name } = deployment.model.metadata;
   const { allowed, reason } = useDeploymentAccess('delete', namespace, name);
-  const { deploymentApi, checkAccess } = useHostApiCore();
+  const deploymentApi = useDeploymentApi();
+  const { checkAccess } = useHostApiCore();
 
   const [deleteModal, deleteModalLoaded] = useResolvedDeploymentExtension(
     isModelServingDeleteModal,

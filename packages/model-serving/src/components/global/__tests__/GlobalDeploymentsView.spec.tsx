@@ -3,7 +3,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { PluginStoreProvider } from '@openshift/dynamic-plugin-sdk';
 import { PluginStore } from '@odh-dashboard/plugin-core';
-import { HostApiCoreContext } from '@odh-dashboard/plugin-core/host-api';
+import { DeploymentApiContext } from '@odh-dashboard/plugin-core/host-api';
 import { K8sStatusError } from '@openshift/dynamic-plugin-sdk-utils';
 import { mock403Error } from '@odh-dashboard/k8s-core/__mocks__/mockK8sStatus';
 import { ModelDeploymentsContext } from '../../../concepts/ModelDeploymentsContext';
@@ -14,21 +14,11 @@ jest.mock('../ModelServingProjectSelection', () => () => null);
 
 const retryDiscovery = jest.fn();
 const store = new PluginStore({});
-const Host: React.FC<React.PropsWithChildren> = ({ children }) => {
-  const core = React.useContext(HostApiCoreContext);
-  const value = React.useMemo(
-    () => ({
-      ...core,
-      deploymentApi: {
-        group: 'serving.kserve.io',
-        resource: 'llminferenceservices',
-        resources: {},
-        retryDiscovery,
-      },
-    }),
-    [core],
-  );
-  return <HostApiCoreContext.Provider value={value}>{children}</HostApiCoreContext.Provider>;
+const deploymentApi = {
+  group: 'serving.kserve.io',
+  resource: 'llminferenceservices',
+  resources: {},
+  retryDiscovery,
 };
 
 describe('GlobalDeploymentsView discovery retry', () => {
@@ -36,11 +26,11 @@ describe('GlobalDeploymentsView discovery retry', () => {
     render(
       <MemoryRouter>
         <PluginStoreProvider store={store}>
-          <Host>
+          <DeploymentApiContext.Provider value={deploymentApi}>
             <ModelDeploymentsContext.Provider value={{ loaded: true, errors: [error] }}>
               <GlobalDeploymentsView projects={[]} projectsLoaded />
             </ModelDeploymentsContext.Provider>
-          </Host>
+          </DeploymentApiContext.Provider>
         </PluginStoreProvider>
       </MemoryRouter>,
     );

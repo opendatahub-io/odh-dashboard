@@ -73,10 +73,9 @@ const PlatformDeploymentWatcher: React.FC<
   const watch = useDeploymentAccess('watch', project.metadata.name);
   const allowed = list.allowed && watch.allowed;
   const loaded = list.loaded && watch.loaded;
-  const reason =
-    skipInaccessibleProjects && (list.denied || watch.denied)
-      ? undefined
-      : list.reason ?? watch.reason;
+  const listReason = skipInaccessibleProjects && list.denied ? undefined : list.reason;
+  const watchReason = skipInaccessibleProjects && watch.denied ? undefined : watch.reason;
+  const reason = listReason ?? watchReason;
   React.useEffect(() => {
     if (allowed) {
       return undefined;
