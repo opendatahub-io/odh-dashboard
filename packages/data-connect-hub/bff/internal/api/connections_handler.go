@@ -130,10 +130,3 @@ func (app *App) GetConnectionHandler(w http.ResponseWriter, r *http.Request, par
 		app.serverErrorResponse(w, r, err)
 	}
 }
-
-func normalizeConnectionProperties(connection *Connection) {
-	if connection.Resource.Properties == nil {
-		connection.Resource.Properties = map[string]string{}
-	}
-	connection.Resource.DataConnectionType = nil
-}

@@ -104,7 +104,8 @@ paths:
         resolve_connection_types=true to include each associated type and read its
         provider at resource.data_connection_type.resource.provider in one request.
         Types are resolved with one batch lookup, not one request per connection.
-        An invalid upstream connection fails the request with 500; no partial data is returned.
+        An invalid upstream connection or resolved type fails the request with 500;
+        no partial data is returned.
     post:
       tags:
         - DataOperation
@@ -281,6 +282,8 @@ paths:
         Returns a data connection belonging to the selected project. Set
         resolve_connection_types=true to include its associated type and read its
         provider at resource.data_connection_type.resource.provider.
+        An invalid upstream connection or resolved type fails the request with 500;
+        no partial data is returned.
     delete:
       tags:
         - DataOperation
@@ -961,8 +964,8 @@ components:
               data:
                 $ref: '#/components/schemas/Connection'
           examples:
-            resolvedConnectionTypes:
-              summary: GET with resolve_connection_types=true
+            connectionWithoutResolvedType:
+              summary: POST response or GET with type resolution disabled
               value:
                 data:
                   metadata:
@@ -973,18 +976,6 @@ components:
                   resource:
                     name: warehouse
                     data_connection_type_id: 550e8400-e29b-41d4-a716-446655440003
-                    data_connection_type:
-                      metadata:
-                        id: 550e8400-e29b-41d4-a716-446655440003
-                        tenant_id: example-project
-                        created_at: '2026-09-07T16:00:00Z'
-                        updated_at: '2026-09-08T16:00:00Z'
-                      resource:
-                        name: PostgreSQL
-                        provider: postgres
-                        credentials_fields: []
-                      status:
-                        flight_ready: true
                     format: tabular
                     credentials_ref:
                       secret: warehouse
@@ -1126,6 +1117,9 @@ components:
       required: false
       description: >-
         Include the referenced connection type in each connection's resource.data_connection_type.
+        When present, this parameter must occur exactly once with the literal lowercase value
+        true or false. Bare or empty values, numeric values such as 0 or 1, mixed-case values,
+        and repeated parameters return 400. Omitting the parameter disables resolution.
         Requires get access to data-connection-types in the selected namespace.
         Resolved types must include a non-null credentials_fields array, which may be empty.
         When listing connections, types absent from the available types list are omitted;

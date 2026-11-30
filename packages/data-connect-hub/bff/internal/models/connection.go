@@ -27,6 +27,15 @@ type Connection struct {
 	} `json:"status"`
 }
 
+// NormalizeConnection prepares a connection response without resolved types.
+func NormalizeConnection(connection *Connection) {
+	if connection.Resource.Properties == nil {
+		connection.Resource.Properties = map[string]string{}
+	}
+	// Only BFF resolution may populate this field.
+	connection.Resource.DataConnectionType = nil
+}
+
 type ConnectionTypeCredentialField struct {
 	Name        string `json:"name"`
 	Label       string `json:"label"`

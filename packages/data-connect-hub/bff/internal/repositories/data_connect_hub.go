@@ -43,7 +43,7 @@ func (r *DataConnectHubRepository) ListConnections(ctx context.Context) ([]model
 		if err := models.ValidateConnection(response.Items[i]); err != nil {
 			return nil, fmt.Errorf("invalid data connection at index %d: %w", i, err)
 		}
-		normalizeConnection(&response.Items[i])
+		models.NormalizeConnection(&response.Items[i])
 	}
 	return response.Items, nil
 }
@@ -59,7 +59,7 @@ func (r *DataConnectHubRepository) GetConnection(ctx context.Context, id string)
 	if !strings.EqualFold(connection.Metadata.ID, id) {
 		return connection, fmt.Errorf("data connection response ID does not match the requested ID")
 	}
-	normalizeConnection(&connection)
+	models.NormalizeConnection(&connection)
 	return connection, nil
 }
 
@@ -105,12 +105,4 @@ func (r *DataConnectHubRepository) get(ctx context.Context, path string, result 
 		return fmt.Errorf("failed to decode DCH response: %w", err)
 	}
 	return nil
-}
-
-func normalizeConnection(connection *models.Connection) {
-	if connection.Resource.Properties == nil {
-		connection.Resource.Properties = map[string]string{}
-	}
-	// Only BFF resolution may populate this field.
-	connection.Resource.DataConnectionType = nil
 }

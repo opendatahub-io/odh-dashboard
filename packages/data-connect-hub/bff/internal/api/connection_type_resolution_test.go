@@ -217,11 +217,21 @@ func (c *resolutionAuthorizationClient) CanAccessResource(_ context.Context, _ *
 
 func TestConnectionTypeResolutionAuthorizationAndValidation(t *testing.T) {
 	for _, single := range []bool{false, true} {
-		for _, query := range []string{"true", "false", "", "yes", "true&resolve_connection_types=false"} {
+		for _, query := range []string{
+			"resolve_connection_types=true",
+			"resolve_connection_types=false",
+			"resolve_connection_types",
+			"resolve_connection_types=",
+			"resolve_connection_types=yes",
+			"resolve_connection_types=0",
+			"resolve_connection_types=1",
+			"resolve_connection_types=TRUE",
+			"resolve_connection_types=true&resolve_connection_types=false",
+		} {
 			t.Run(map[bool]string{false: "list/", true: "single/"}[single]+query, func(t *testing.T) {
 				client := &resolutionAuthorizationClient{}
 				app := &App{config: config.EnvConfig{MockHTTPClient: true}, logger: slog.Default(), kubernetesClientFactory: &authorizationTestFactory{client: client}}
-				response, request := requestWithIdentity(t, http.MethodGet, "/api/v1/connections?namespace=test-project&resolve_connection_types="+query)
+				response, request := requestWithIdentity(t, http.MethodGet, "/api/v1/connections?namespace=test-project&"+query)
 				if single {
 					app.GetConnectionHandler(response, request, httprouter.Params{{Key: "id", Value: mockConnections("test-project")[0].Metadata.ID}})
 				} else {
@@ -229,10 +239,10 @@ func TestConnectionTypeResolutionAuthorizationAndValidation(t *testing.T) {
 				}
 				want := 400
 				switch query {
-				case "true":
+				case "resolve_connection_types=true":
 					want = 403
 					require.Equal(t, []string{"data-connections", "data-connection-types"}, client.resources)
-				case "false":
+				case "resolve_connection_types=false":
 					want = 200
 					require.Equal(t, []string{"data-connections"}, client.resources)
 				}

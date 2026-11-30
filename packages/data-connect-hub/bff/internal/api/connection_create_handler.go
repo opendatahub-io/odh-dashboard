@@ -104,7 +104,7 @@ func (app *App) CreateConnectionHandler(w http.ResponseWriter, r *http.Request, 
 		app.serverErrorResponse(w, r, fmt.Errorf("failed to decode created data connection: %w", err))
 		return
 	}
-	normalizeConnectionProperties(&created)
+	models.NormalizeConnection(&created)
 	if err := validateConnection(created); err != nil {
 		app.serverErrorResponse(w, r, err)
 		return
