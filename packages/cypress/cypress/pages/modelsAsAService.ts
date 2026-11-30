@@ -8,9 +8,7 @@ import type { UserAuthConfig } from '../types';
 /**
  * Types a partial text fragment into a typeahead filter and commits it. By
  * default the typed text is committed as a fragment via the "Filter by"
- * create option; pass optionName to select a specific menu option instead
- * (required when the text exactly matches an existing option, which hides
- * the create option).
+ * option; pass optionName to select a specific menu option instead.
  */
 const filterByTypeahead = (toggleTestId: string, text: string, optionName?: string): void => {
   cy.findByTestId(toggleTestId).click();
@@ -700,13 +698,6 @@ class SubscriptionsPage {
 
   findDescription(): Cypress.Chainable<JQuery<HTMLElement>> {
     return cy.findByTestId('app-page-description');
-  }
-
-  findFilterToggle(
-    category: 'model' | 'group' | 'subscription',
-    testIdPrefix = 'subscriptions',
-  ): Cypress.Chainable<JQuery<HTMLElement>> {
-    return cy.findByTestId(`${testIdPrefix}-${category}-filter-toggle`);
   }
 
   /** Model is the default filter category; select it explicitly for clarity after filtering others. */
@@ -1456,10 +1447,6 @@ class AuthPoliciesPage {
     return cy.findByTestId('empty-auth-policies-page');
   }
 
-  findFilterToggle(category: 'model' | 'group' | 'policy'): Cypress.Chainable<JQuery<HTMLElement>> {
-    return cy.findByTestId(`auth-policies-${category}-filter-toggle`);
-  }
-
   /** Model is the default filter category; select it explicitly for clarity after filtering others. */
   selectFilterCategory(category: 'model' | 'group' | 'policy'): void {
     cy.findByTestId('auth-policies-table-toolbar-dropdown').click();
@@ -1998,12 +1985,6 @@ class OverviewTabPage {
 
   findKebabAction(name: string): Cypress.Chainable<JQuery<HTMLElement>> {
     return cy.findByRole('menuitem', { name });
-  }
-
-  findFilterToggle(
-    name: 'model' | 'project' | 'group' | 'subscription' | 'policy',
-  ): Cypress.Chainable<JQuery<HTMLElement>> {
-    return cy.findByTestId(`overview-${name}-name-filter-toggle`);
   }
 
   /** Commits a partial text fragment (or a specific option) in a typeahead filter. */

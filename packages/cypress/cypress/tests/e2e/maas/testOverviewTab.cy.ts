@@ -121,8 +121,6 @@ describe('MaaS Governance Overview tab', () => {
       overviewTabPage.findTable().should('exist');
 
       cy.step('Filter to the test model and validate the overview row');
-      overviewTabPage.findFilterDropdownButton().click();
-      overviewTabPage.findFilterDropdownItem('modelName').click();
       overviewTabPage.filterByTypeahead('model', modelName, modelName);
 
       const overviewRow = overviewTabPage.getRow(modelName, projectName);
@@ -275,17 +273,9 @@ describe('MaaS Governance Overview tab', () => {
       overviewTabPage.findTable().should('exist');
 
       cy.step('Verify the filter dropdown is displayed');
-      overviewTabPage.findFilterDropdownButton().click();
-      overviewTabPage.findFilterDropdownItem('project').click();
       overviewTabPage.filterByTypeahead('project', projectName, projectName);
-      overviewTabPage.findFilterDropdownButton().click();
-      overviewTabPage.findFilterDropdownItem('groupName').click();
       overviewTabPage.filterByTypeahead('group', subscriptionGroups[0], subscriptionGroups[0]);
-      overviewTabPage.findFilterDropdownButton().click();
-      overviewTabPage.findFilterDropdownItem('subscriptionName').click();
       overviewTabPage.filterByTypeahead('subscription', subscriptionName, subscriptionName);
-      overviewTabPage.findFilterDropdownButton().click();
-      overviewTabPage.findFilterDropdownItem('authPolicyName').click();
       overviewTabPage.filterByTypeahead('policy', policyName, policyName);
       overviewTabPage.findModelRows().should('have.length', 1);
 
