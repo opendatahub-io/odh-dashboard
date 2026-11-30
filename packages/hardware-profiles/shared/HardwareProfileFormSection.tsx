@@ -46,6 +46,7 @@ type HardwareProfileFormSectionProps<T extends HardwarePodSpecOptions> = {
   isHardwareProfileSupported?: (profile: HardwareProfileKind) => boolean;
   isHardwareProfilePreferred?: (profile: HardwareProfileKind) => boolean;
   isLocalQueueMissing?: boolean;
+  localQueueMissingMessage?: string;
 };
 
 const HardwareProfileFormSection: React.FC<HardwareProfileFormSectionProps<PodSpecOptions>> = ({
@@ -56,6 +57,7 @@ const HardwareProfileFormSection: React.FC<HardwareProfileFormSectionProps<PodSp
   isHardwareProfileSupported = () => false,
   isHardwareProfilePreferred,
   isLocalQueueMissing = false,
+  localQueueMissingMessage = LOCAL_QUEUE_MISSING_BODY,
 }) => {
   const {
     hardwareProfile: {
@@ -177,7 +179,7 @@ const HardwareProfileFormSection: React.FC<HardwareProfileFormSectionProps<PodSp
                   <Popover
                     alertSeverityVariant="warning"
                     headerContent="Invalid hardware profile"
-                    bodyContent={LOCAL_QUEUE_MISSING_BODY}
+                    bodyContent={localQueueMissingMessage}
                   >
                     <Button
                       variant="plain"

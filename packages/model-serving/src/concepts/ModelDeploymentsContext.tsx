@@ -1,6 +1,9 @@
 import React from 'react';
 import type { ProjectKind } from '@odh-dashboard/k8s-core';
+import { useKueueConfiguration } from '@odh-dashboard/hardware-profiles/shared/kueueUtils';
 import { useResolvedExtensions } from '@odh-dashboard/plugin-core';
+import { useKueueDeploymentAlerts } from '../hooks/useKueueDeploymentAlerts';
+import ModelDeploymentNotificationAction from '../components/deployments/ModelDeploymentNotificationAction';
 import {
   Deployment,
   isModelServingPlatformWatchDeployments,
@@ -44,9 +47,14 @@ const PlatformDeploymentWatcher: React.FC<PlatformDeploymentWatcherProps> = ({
   filterFn,
 }) => {
   const useWatchDeployments = watcher.properties.watch;
-
   // Scope the call to the single project
   const [deployments, loaded, errors] = useWatchDeployments(project, labelSelectors, filterFn);
+  const { isKueueFeatureEnabled, isProjectKueueEnabled } = useKueueConfiguration(project);
+  useKueueDeploymentAlerts(
+    deployments,
+    loaded && !errors?.length,
+    isKueueFeatureEnabled && isProjectKueueEnabled,
+  );
 
   React.useEffect(() => {
     onStateChange(platformId, { deployments, loaded, errors });
@@ -161,6 +169,10 @@ export const ModelDeploymentsProvider: React.FC<ModelDeploymentsProviderProps> =
           />
         ));
       })}
+      <ModelDeploymentNotificationAction
+        deployments={contextValue.deployments}
+        loaded={contextValue.loaded && !contextValue.errors?.length}
+      />
       {children}
     </ModelDeploymentsContext.Provider>
   );

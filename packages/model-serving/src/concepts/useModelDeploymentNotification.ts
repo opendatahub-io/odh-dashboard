@@ -6,6 +6,7 @@ import {
   NotificationWatcherContext,
 } from '@odh-dashboard/ui-core';
 import { FAST_POLL_INTERVAL } from '@odh-dashboard/ui-core/utilities';
+import { KueueWorkloadStatus } from '@odh-dashboard/k8s-core/kueue/types';
 import { ModelDeploymentState } from '@odh-dashboard/model-serving/shared';
 import { useResolvedDeploymentExtension } from '../concepts/extensionUtils';
 import {
@@ -86,6 +87,10 @@ export const useModelDeploymentNotification = (
           const isFailed = isFailedState && lastState === ModelDeploymentState.PENDING;
 
           if (isFailed) {
+            // The deployment list owns Kueue failure toasts; avoid announcing it twice.
+            if (currentStatus.kueueStatus?.status === KueueWorkloadStatus.Failed) {
+              return { status: NotificationResponseStatus.STOP };
+            }
             notification.error(
               'Model deployment failed',
               currentStatus.message ||
