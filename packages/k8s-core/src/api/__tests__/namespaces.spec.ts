@@ -69,6 +69,13 @@ describe('buildNamespaceMetadataPatches', () => {
     expect(buildNamespaceMetadataPatches(namespace({ other: 'value' }), change)).toEqual([]);
   });
 
+  it('should not treat prototype-named keys as present', () => {
+    const change: NamespaceMetadataChange = { labels: { toString: null, constructor: 'value' } };
+    expect(buildNamespaceMetadataPatches(namespace({ other: 'value' }), change)).toEqual([
+      { op: 'add', path: '/metadata/labels/constructor', value: 'value' },
+    ]);
+  });
+
   it('should escape JSON Patch path segments in annotation keys', () => {
     const change: NamespaceMetadataChange = { annotations: { 'a/b~c': null } };
     expect(

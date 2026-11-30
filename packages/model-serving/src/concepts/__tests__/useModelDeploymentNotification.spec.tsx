@@ -64,7 +64,20 @@ const makeDeployment = (): Deployment =>
   } as unknown as Deployment);
 
 const statusResult = (state: ModelDeploymentState) => ({
-  status: { state, message: `status: ${state}` },
+  status: {
+    state,
+    message: `status: ${state}`,
+    // Mirror getModelDeploymentStoppedStates so polls follow reachable sequences.
+    stoppedStates: {
+      isStarting: [
+        ModelDeploymentState.PENDING,
+        ModelDeploymentState.LOADING,
+        ModelDeploymentState.STANDBY,
+        ModelDeploymentState.UNKNOWN,
+      ].includes(state),
+      isRunning: [ModelDeploymentState.LOADED, ModelDeploymentState.FAILED_TO_LOAD].includes(state),
+    },
+  },
 });
 
 const makeWatcherWrapper = (registerNotification: jest.Mock) => {

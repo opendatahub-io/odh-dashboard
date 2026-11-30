@@ -141,19 +141,44 @@ describe('AccessReviewCacheProvider', () => {
       .fn<Promise<boolean>, []>()
       .mockRejectedValueOnce(new Error('SSAR failed'))
       .mockResolvedValueOnce(true);
+    // Hosts memoize the core services value; recreate it only when the identity changes.
+    const core = createCore(checkAccess);
 
-    const wrapper = ({ children }: { children?: React.ReactNode }) => (
-      <HostApiCoreContext.Provider value={createCore(checkAccess)}>
-        <AccessReviewCacheProvider>{children}</AccessReviewCacheProvider>
-      </HostApiCoreContext.Provider>
-    );
+    const ReviewConsumer: React.FC<{ onSettled: (allowed: boolean) => void }> = ({ onSettled }) => {
+      const [allowed, loaded] = useAccessReview(attributes);
+      React.useEffect(() => {
+        if (loaded) {
+          onSettled(allowed);
+        }
+      }, [allowed, loaded, onSettled]);
+      return null;
+    };
 
-    const first = renderHook(() => useAccessReview(attributes), { wrapper });
-    await waitFor(() => expect(first.result.current).toEqual([false, false]));
-    first.unmount();
+    // One persistent provider; only the consumer remounts, the way rows do.
+    let showConsumer = true;
+    const Harness: React.FC = () => {
+      const [reviewsAllowed, setReviewsAllowed] = React.useState<boolean | null>(null);
+      return (
+        <HostApiCoreContext.Provider value={core}>
+          <AccessReviewCacheProvider>
+            {showConsumer ? <ReviewConsumer onSettled={setReviewsAllowed} /> : null}
+            <span>{String(reviewsAllowed)}</span>
+          </AccessReviewCacheProvider>
+        </HostApiCoreContext.Provider>
+      );
+    };
 
-    const second = renderHook(() => useAccessReview(attributes), { wrapper });
-    await waitFor(() => expect(second.result.current).toEqual([true, true]));
+    const { getByText, rerender } = render(<Harness />);
+    // The rejected review settles as denied (base contract), not as a cached verdict.
+    await waitFor(() => expect(getByText('false')).toBeInTheDocument());
+    expect(checkAccess).toHaveBeenCalledTimes(1);
+
+    // Remount within the TTL: the failure is not cached, so the review re-runs.
+    showConsumer = false;
+    rerender(<Harness />);
+    showConsumer = true;
+    rerender(<Harness />);
+    await waitFor(() => expect(getByText('true')).toBeInTheDocument());
     expect(checkAccess).toHaveBeenCalledTimes(2);
   });
 

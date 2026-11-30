@@ -62,13 +62,18 @@ export const useCanMakeNewDeployment = (
   const hasGenuineDenial = activeReviews.some(
     ([allowed, loaded, errored]) => loaded && !allowed && !errored,
   );
+  const hasUnverifiableReview = activeReviews.some(
+    ([allowed, loaded, errored]) => loaded && !allowed && errored,
+  );
 
   const disabled =
     isMissingTemplates || isKueueDisabled || isMissingDeployMethods || isCreateBlocked;
   const disabledReason = isCreateBlocked
     ? reviewsSettled
       ? hasGenuineDenial
-        ? 'Deploying models is not available in this project. Contact your administrator if you believe you should have access.'
+        ? hasUnverifiableReview
+          ? 'Deploying models is not available in this project and your permission for some platforms could not be verified. Contact your administrator if you believe you should have access.'
+          : 'Deploying models is not available in this project. Contact your administrator if you believe you should have access.'
         : 'Unable to verify your permission to deploy models in this project. Try again later.'
       : 'Checking your permission to deploy models in this project…'
     : isMissingTemplates

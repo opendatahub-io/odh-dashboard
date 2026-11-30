@@ -1,4 +1,5 @@
 import type { TemplateKind } from '@odh-dashboard/k8s-core';
+import { SupportedArea } from '@odh-dashboard/plugin-core/areas';
 import {
   KueueFilteringState,
   useKueueConfiguration,
@@ -193,6 +194,23 @@ describe('useCanMakeNewDeployment', () => {
         disabled: true,
         disabledReason:
           'Deploying models is not available in this project. Contact your administrator if you believe you should have access.',
+      });
+    });
+
+    it('should blend the copy when one platform is denied and another is unverifiable', () => {
+      const project = mockProjectK8sResource({ k8sName: 'test-project' });
+      setDeployMethods(SupportedArea.K_SERVE, SupportedArea.LLMD_SERVING);
+      mockUseDeploymentModelAccess.mockImplementation(
+        (platform: string): [boolean, boolean, boolean] =>
+          platform === SupportedArea.K_SERVE ? [false, true, false] : [false, true, true],
+      );
+
+      const renderResult = testHook(useCanMakeNewDeployment)(project);
+
+      expect(renderResult).hookToStrictEqual({
+        disabled: true,
+        disabledReason:
+          'Deploying models is not available in this project and your permission for some platforms could not be verified. Contact your administrator if you believe you should have access.',
       });
     });
 

@@ -177,5 +177,24 @@ describe('ToastNotificationProvider', () => {
 
       expect(screen.queryByTestId('toast-notification-alert')).not.toBeInTheDocument();
     });
+
+    it('should keep a focused toast until focus leaves', () => {
+      render(
+        <ToastNotificationProvider>
+          <Emitter />
+        </ToastNotificationProvider>,
+      );
+
+      fireEvent.click(screen.getByTestId('emit-error'));
+      fireEvent.focus(screen.getByRole('button', { name: 'View deployment' }));
+      act(() => {
+        jest.advanceTimersByTime(8_000);
+      });
+      expect(screen.getByTestId('toast-notification-alert')).toBeInTheDocument();
+
+      fireEvent.blur(screen.getByRole('button', { name: 'View deployment' }));
+
+      expect(screen.queryByTestId('toast-notification-alert')).not.toBeInTheDocument();
+    });
   });
 });

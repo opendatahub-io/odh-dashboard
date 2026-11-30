@@ -47,11 +47,11 @@ const buildEntryPatch = (
   existing: ExistingMetadata,
 ): Patch | undefined => {
   const path = `/metadata/${map}/${escapeJsonPatchSegment(key)}`;
+  // Object.hasOwn: plain `in` would count prototype keys ('toString', …) as present.
   if (value === null) {
-    // JSON Patch "remove" fails on a missing key, so only remove what exists.
-    return key in existing.values ? { op: 'remove', path } : undefined;
+    return Object.hasOwn(existing.values, key) ? { op: 'remove', path } : undefined;
   }
-  if (key in existing.values) {
+  if (Object.hasOwn(existing.values, key)) {
     return existing.values[key] === value ? undefined : { op: 'replace', path, value };
   }
   if (!existing.present) {

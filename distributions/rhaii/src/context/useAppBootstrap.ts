@@ -54,6 +54,8 @@ export const useAppBootstrap = (): AppBootstrap => {
         }
       })
       .catch((e: unknown) => {
+        // Stop the surviving discovery requests; their results are discarded anyway.
+        controller.abort();
         if (!cancelled) {
           setError(toBootstrapError(e));
         }

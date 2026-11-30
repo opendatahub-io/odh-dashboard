@@ -410,7 +410,8 @@ describe('useAccessReview retry exhaustion', () => {
     });
     expect(result.current).toEqual([false, false]);
 
-    // Advance past each retry interval — 10 retries (ACCESS_REVIEW_MAX_RETRIES)
+    // Advance past each retry interval — ACCESS_REVIEW_MAX_RETRIES total attempts
+    // (the initial attempt plus 9 retries)
     for (let i = 0; i < 10; i++) {
       await act(async () => {
         jest.advanceTimersByTime(30_000);
@@ -418,8 +419,9 @@ describe('useAccessReview retry exhaustion', () => {
       });
     }
 
-    // After the 10th retry, the hook settles to terminal [false, true]
+    // After the 10th attempt, the hook settles to terminal [false, true]
     expect(result.current).toEqual([false, true]);
+    expect(checkAccess).toHaveBeenCalledTimes(10);
 
     // Verify the timer is disarmed — advancing more time should not re-fire
     const callCount = checkAccess.mock.calls.length;
@@ -453,6 +455,30 @@ describe('useAccessReview retry exhaustion', () => {
       await Promise.resolve();
     });
     expect(checkAccess).toHaveBeenCalledTimes(1);
+
+    jest.useRealTimers();
+  });
+
+  it('should NOT retry a genuine denial on a retry-enabled host', async () => {
+    jest.useFakeTimers();
+    const checkAccess = jest.fn().mockResolvedValue(false);
+    const { result } = renderHook(() => useAccessReview(attributes), {
+      wrapper: createWrapper(checkAccess, true),
+    });
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(result.current).toEqual([false, true]);
+    expect(checkAccess).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      jest.advanceTimersByTime(120_000);
+      await Promise.resolve();
+    });
+    expect(checkAccess).toHaveBeenCalledTimes(1);
+    expect(result.current).toEqual([false, true]);
 
     jest.useRealTimers();
   });

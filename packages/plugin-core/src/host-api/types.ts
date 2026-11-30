@@ -70,9 +70,11 @@ export type HostApiCoreServices = {
    * denied. Hosts whose checkAccess transport can fail transiently (e.g. RHAII
    * behind a gateway) set this true so a transient failure keeps gated UI in its
    * pending state and retries, rather than showing a false denial. Hosts that
-   * omit it (e.g. the OpenShift frontend) keep the base contract: a failed
-   * review settles immediately as denied so data-fetch gates degrade to
-   * read-only instead of blocking pages on a spinner during an outage.
+   * omit it keep the base contract: a rejected review settles immediately as
+   * denied so data-fetch gates degrade to read-only instead of blocking pages
+   * on a spinner during an outage. A host whose checkAccess fails open —
+   * resolving transport errors as allowed, like the OpenShift frontend's legacy
+   * adapter — never rejects, so this flag does not apply to it.
    */
   retryFailedAccessReviews?: boolean;
 

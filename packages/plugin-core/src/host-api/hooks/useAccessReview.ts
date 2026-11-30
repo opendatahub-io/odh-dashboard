@@ -8,8 +8,8 @@ import type { HostApiCoreServices } from '../types';
  * applies when the host opted in via `retryFailedAccessReviews`. */
 const ACCESS_REVIEW_RETRY_MS = 30_000;
 
-/** Max retry attempts before settling to a terminal state (~5 min at the 30s
- * retry interval). */
+/** Total attempts (initial + retries) before settling to a terminal state — 9
+ * retries after the initial attempt, ~4.5 min at the 30s retry interval. */
 const ACCESS_REVIEW_MAX_RETRIES = 10;
 
 type AccessReviewRequest = {
@@ -155,16 +155,19 @@ const useAccessReviewResult = (
  * A genuine RBAC denial (the SSAR succeeded and returned `allowed: false`) is
  * never retried and reports `[false, true]` immediately.
  *
- * When the host does not opt into `retryFailedAccessReviews` (the default —
- * e.g. the OpenShift frontend), an errored review also settles immediately as
- * `[false, true]`, preserving the base contract that data-fetch gates rely on:
- * during a checkAccess outage they degrade to read-only rather than blocking
- * the page pending.
+ * When the host does not opt into `retryFailedAccessReviews` (the default), an
+ * errored review also settles immediately as `[false, true]`, preserving the
+ * base contract that data-fetch gates rely on: during a checkAccess outage they
+ * degrade to read-only rather than blocking the page pending. (A host whose
+ * checkAccess fails open — resolving transport errors as allowed, like the
+ * OpenShift frontend's legacy adapter — never rejects, so this path and the
+ * retry flag do not apply to it.)
  *
  * When the host opts in (`retryFailedAccessReviews: true`, e.g. RHAII), errored
  * reviews report `[false, false]` (pending/"checking") and are retried after
- * {@link ACCESS_REVIEW_RETRY_MS} until {@link ACCESS_REVIEW_MAX_RETRIES}
- * attempts, then settle to terminal `[false, true]`.
+ * {@link ACCESS_REVIEW_RETRY_MS} for up to {@link ACCESS_REVIEW_MAX_RETRIES}
+ * total attempts (9 retries after the initial), then settle to terminal
+ * `[false, true]`.
  *
  * Consumers that must distinguish "could not verify" from "denied" (e.g. action
  * gates whose copy asserts a permissions problem) should use

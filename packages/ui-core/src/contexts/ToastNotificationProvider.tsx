@@ -50,6 +50,8 @@ type ToastProps = {
 const Toast: FC<ToastProps> = ({ notification, onDismiss }) => {
   const [timedOut, setTimedOut] = useState(false);
   const [mouseOver, setMouseOver] = useState(false);
+  // Keyboard focus inside the toast (close button, action links) pauses dismissal too.
+  const [focused, setFocused] = useState(false);
 
   useEffect(() => {
     const handle = setTimeout(() => setTimedOut(true), TOAST_TIMEOUT_MS);
@@ -57,10 +59,10 @@ const Toast: FC<ToastProps> = ({ notification, onDismiss }) => {
   }, []);
 
   useEffect(() => {
-    if (timedOut && !mouseOver) {
+    if (timedOut && !mouseOver && !focused) {
       onDismiss(notification.id);
     }
-  }, [timedOut, mouseOver, onDismiss, notification.id]);
+  }, [timedOut, mouseOver, focused, onDismiss, notification.id]);
 
   return (
     <Alert
@@ -81,6 +83,8 @@ const Toast: FC<ToastProps> = ({ notification, onDismiss }) => {
       }
       onMouseEnter={() => setMouseOver(true)}
       onMouseLeave={() => setMouseOver(false)}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
     >
       {notification.message}
     </Alert>

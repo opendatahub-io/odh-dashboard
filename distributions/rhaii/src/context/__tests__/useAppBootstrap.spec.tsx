@@ -77,6 +77,26 @@ describe('useAppBootstrap', () => {
     expect(result.current.state).toBeNull();
   });
 
+  it('should abort the in-flight discovery fetch when the status fetch fails', async () => {
+    let discoveryAborted = false;
+    fetchMock.mockImplementation((input, options) => {
+      if (toUrl(input) === '/api/status') {
+        return Promise.resolve(errorResponse(500));
+      }
+      return new Promise((_resolve, reject) => {
+        options?.signal?.addEventListener('abort', () => {
+          discoveryAborted = true;
+          reject(new DOMException('The operation was aborted', 'AbortError'));
+        });
+      });
+    });
+
+    const { result } = renderHook(useAppBootstrap);
+
+    await waitFor(() => expect(result.current.error).not.toBeNull());
+    expect(discoveryAborted).toBe(true);
+  });
+
   it('should map an abort to a timeout message', async () => {
     fetchMock.mockImplementation(() =>
       Promise.reject(new DOMException('The operation was aborted', 'AbortError')),
