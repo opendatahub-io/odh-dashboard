@@ -40,6 +40,12 @@
 | **External route**         | Public route via LLM-d gateway; `externalRouteField`.                                       |
 | **isLLMdDeployActive**     | `deployUtils.ts`; true only when `disableLLMd` is off and `K_SERVE` area exists.            |
 
+## Model Location
+
+- **OCI connections**: `applyModelLocation` (`src/deployments/model.ts`) writes the OCI path field (`additionalFields.modelUri`) into `spec.model.uri`.
+- **URI connections**: the llm-d controller requires a non-empty `spec.model.uri` even though the value also lives in the connection Secret. The wizard's live `fieldValues.URI` is authoritative; the `additionalFields.modelUri` extracted at edit-prefill is only a fallback (it covers the EXISTING-connection state before connection data loads).
+- **Stale-URI clearing**: switching a deployment to a connection type that supplies neither a URI nor an OCI location (e.g. S3 storage) clears `spec.model.uri` to `''`, mirroring the S3 `connection-path` annotation delete.
+
 ## Interactions
 
 | Dependency                     | Type                       | Details                                                                                          |

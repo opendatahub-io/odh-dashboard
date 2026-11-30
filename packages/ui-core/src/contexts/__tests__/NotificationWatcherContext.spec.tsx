@@ -160,6 +160,66 @@ describe('NotificationWatcherContextProvider', () => {
     );
   });
 
+  it("should fall back to the item's callbackDelay for an invalid repoll override", async () => {
+    jest.useFakeTimers();
+
+    const notificationAPI = createMockNotificationAPI();
+    const callbackDelay = 1000;
+
+    const callbackMock = jest.fn();
+    callbackMock.mockResolvedValueOnce({
+      status: NotificationResponseStatus.REPOLL,
+      callbackDelay: 0,
+    });
+    callbackMock.mockResolvedValueOnce({
+      status: NotificationResponseStatus.REPOLL,
+      callbackDelay: Number.NaN,
+    });
+    callbackMock.mockResolvedValueOnce({
+      status: NotificationResponseStatus.SUCCESS,
+      title: 'Invalid Override Success Title',
+    });
+
+    renderTestComponent([callbackMock], notificationAPI, callbackDelay);
+
+    expect(callbackMock).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    // The zero override must not fire the repoll early
+    act(() => {
+      jest.advanceTimersByTime(500);
+    });
+    expect(callbackMock).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      jest.advanceTimersByTime(500);
+    });
+    expect(callbackMock).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    // The NaN override also falls back to the item's delay
+    act(() => {
+      jest.advanceTimersByTime(1000);
+    });
+    expect(callbackMock).toHaveBeenCalledTimes(3);
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(notificationAPI.success).toHaveBeenCalledWith(
+      'Invalid Override Success Title',
+      undefined,
+      undefined,
+    );
+  });
+
   it("should not do anything if the reported status is 'stop'", async () => {
     const notificationAPI = createMockNotificationAPI();
     const callbackMock = createCallbackMock({

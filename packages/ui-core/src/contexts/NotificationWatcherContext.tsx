@@ -32,7 +32,7 @@ export type FinalNotificationWatcherResponse =
 
 export type RepollNotificationWatcherResponse = {
   status: NotificationResponseStatus.REPOLL;
-  /** Overrides the item's callbackDelay for this repoll only. */
+  /** Per-repoll delay override; invalid values fall back to the item's delay. */
   callbackDelay?: number;
 };
 
@@ -57,6 +57,10 @@ export const NotificationWatcherContext = React.createContext<NotificationWatche
   registerNotification: () => undefined,
   unregisterNotification: () => undefined,
 });
+
+/** A repoll delay a broken response cannot weaponize into an immediate or never-firing schedule. */
+const toRepollDelay = (delay: number | undefined): number | undefined =>
+  delay !== undefined && Number.isFinite(delay) && delay > 0 ? delay : undefined;
 
 export const NotificationWatcherContextProvider: React.FC<
   NotificationWatcherContextProviderProps
@@ -94,7 +98,7 @@ export const NotificationWatcherContextProvider: React.FC<
               const timeoutId = setTimeout(() => {
                 timeoutIdsMapRef.current.delete(itemToInvoke);
                 invoke(itemToInvoke, signal);
-              }, response.callbackDelay ?? callbackDelay);
+              }, toRepollDelay(response.callbackDelay) ?? callbackDelay);
               timeoutIdsMapRef.current.set(itemToInvoke, timeoutId);
               break;
             }
