@@ -38,6 +38,7 @@ import {
   getSubscriptionsColumns,
   GROUP_COLUMN_FIELD,
   MODEL_COLUMN_FIELD,
+  PRIORITY_COLUMN_FIELD,
 } from './columns';
 
 type ExpandedPanel = 'groups' | 'models' | null;
@@ -70,6 +71,7 @@ const SubscriptionTableRow: React.FC<SubscriptionTableRowProps> = ({
   const columns = getSubscriptionsColumns({ showStatus, showPriority });
   const groupsColumnIndex = columns.findIndex((col) => col.field === GROUP_COLUMN_FIELD);
   const modelsColumnIndex = columns.findIndex((col) => col.field === MODEL_COLUMN_FIELD);
+  const priorityColumnIndex = columns.findIndex((col) => col.field === PRIORITY_COLUMN_FIELD);
   const columnSpan = columns.length + (showActions ? 1 : 0);
   const navigate = useNavigate();
   const navState = {
@@ -259,7 +261,11 @@ const SubscriptionTableRow: React.FC<SubscriptionTableRowProps> = ({
         >
           <CompoundExpandCountCell count={modelsCount} />
         </Td>
-        {showPriority && <Td dataLabel="Priority">{subscription.inferencePriority ?? '—'}</Td>}
+        {showPriority && (
+          <Td dataLabel={columns[priorityColumnIndex].label}>
+            {subscription.inferencePriority ?? '—'}
+          </Td>
+        )}
         {showActions && actionsCell}
       </ResourceTr>
       <Tr isExpanded={expandedPanel === 'groups'}>

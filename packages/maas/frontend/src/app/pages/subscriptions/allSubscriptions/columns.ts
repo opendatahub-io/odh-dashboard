@@ -41,6 +41,7 @@ export const subscriptionsColumns: SortableData<MaaSSubscription>[] = [
 
 export const GROUP_COLUMN_FIELD = 'owner.groups';
 export const MODEL_COLUMN_FIELD = 'modelRefs';
+export const PRIORITY_COLUMN_FIELD = 'inferencePriority';
 
 type SubscriptionsColumnsOptions = {
   /** Read-only viewers hide the Status column. Defaults to true. */
