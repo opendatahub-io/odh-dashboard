@@ -26,11 +26,8 @@ export const ArtifactsList: React.FC = () => {
   const [pageTokens, setPageTokens] = React.useState<Record<number, string>>({});
   const hasLoadedArtifacts = React.useRef(false);
   const filter = getArtifactsFilter(filterData);
-  const [artifactsResponse, isArtifactsLoaded, artifactsError] = useGetArtifactsList(
-    pageTokens[page],
-    pageSize,
-    filter,
-  );
+  const [artifactsResponse, isArtifactsLoaded, artifactsError, refreshArtifacts] =
+    useGetArtifactsList(pageTokens[page], pageSize, filter);
   const { artifacts = [], next_page_token: nextPageToken } = artifactsResponse ?? {};
   if (isArtifactsLoaded) {
     hasLoadedArtifacts.current = true;
@@ -62,15 +59,18 @@ export const ArtifactsList: React.FC = () => {
           variant={EmptyStateVariant.lg}
         >
           <EmptyStateBody>{artifactsError.message}</EmptyStateBody>
-          {filter && (
-            <EmptyStateFooter>
-              <EmptyStateActions>
-                <Button variant="primary" onClick={clearFilters}>
+          <EmptyStateFooter>
+            <EmptyStateActions>
+              <Button variant="primary" onClick={() => void refreshArtifacts()}>
+                Retry
+              </Button>
+              {filter && (
+                <Button variant="link" onClick={clearFilters}>
                   Clear filters
                 </Button>
-              </EmptyStateActions>
-            </EmptyStateFooter>
-          )}
+              )}
+            </EmptyStateActions>
+          </EmptyStateFooter>
         </EmptyState>
       </Bullseye>
     );
@@ -84,7 +84,7 @@ export const ArtifactsList: React.FC = () => {
     );
   }
 
-  if (isArtifactsLoaded && !artifacts.length && !filter) {
+  if (isArtifactsLoaded && page === 1 && !artifacts.length && !filter) {
     return (
       <EmptyState
         headingLevel="h4"

@@ -4,9 +4,10 @@ import { TableVariant } from '@patternfly/react-table';
 import { DashboardEmptyTableView, TableBase } from '@odh-dashboard/ui-core';
 import SimpleSelect, { SimpleSelectOption } from '@odh-dashboard/ui-core/components/SimpleSelect';
 import FilterToolbar from '@odh-dashboard/ui-core/components/FilterToolbar';
-import { ArtifactKF, PipelineArtifactTypeKF } from '#~/concepts/pipelines/kfTypes';
+import { ArtifactKF } from '#~/concepts/pipelines/kfTypes';
 import { FilterValue } from '#~/utilities/useFilters';
 import { FilterOptions, columns, options } from './constants';
+import { artifactTypeValues } from './artifactResourceUtils';
 import ArtifactsTableRow from './ArtifactsTableRow';
 
 interface ArtifactsTableProps {
@@ -64,14 +65,9 @@ export const ArtifactsTable: React.FC<ArtifactsTableProps> = ({
               {...props}
               value={value ?? ''}
               aria-label="Search type"
-              options={Object.values(PipelineArtifactTypeKF)
-                .filter((type) => type !== PipelineArtifactTypeKF.TYPE_UNSPECIFIED)
-                .map(
-                  (type, index): SimpleSelectOption => ({
-                    key: String(index + 1),
-                    label: type,
-                  }),
-                )}
+              options={artifactTypeValues.map(
+                (type): SimpleSelectOption => ({ key: type, label: type }),
+              )}
               onChange={(v) => onChange(v)}
               data-testid="artifact-type-filter-select"
               popperProps={{ maxWidth: undefined }}
@@ -86,6 +82,13 @@ export const ArtifactsTable: React.FC<ArtifactsTableProps> = ({
     [filterData, onFilterUpdate],
   );
 
+  // Keep the current page reachable while a request has no rows yet (or a page was emptied).
+  const knownItemCount = (page - 1) * pageSize + artifacts.length + (nextPageToken ? 1 : 0);
+  const itemCount =
+    !isLoaded || (page > 1 && artifacts.length === 0)
+      ? Math.max(knownItemCount, page * pageSize)
+      : knownItemCount;
+
   return (
     <TableBase
       loading={!isLoaded}
@@ -94,7 +97,7 @@ export const ArtifactsTable: React.FC<ArtifactsTableProps> = ({
       enablePagination="compact"
       page={page}
       perPage={pageSize}
-      itemCount={(page - 1) * pageSize + artifacts.length + (nextPageToken ? 1 : 0)}
+      itemCount={itemCount}
       onNextClick={(_, nextPage) => onNextPage(nextPage)}
       onPreviousClick={(_, prevPage) => onPreviousPage(prevPage)}
       onSetPage={(_, newPage) => {

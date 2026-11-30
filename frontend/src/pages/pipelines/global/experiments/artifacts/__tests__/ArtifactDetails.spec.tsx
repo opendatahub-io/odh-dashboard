@@ -1,7 +1,7 @@
 /* eslint-disable camelcase */
 import * as React from 'react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { useGetArtifactById } from '#~/concepts/pipelines/apiHooks/useGetArtifactById';
 import { PipelineArtifactTypeKF } from '#~/concepts/pipelines/kfTypes';
 import { ArtifactDetails } from '#~/pages/pipelines/global/experiments/artifacts/ArtifactDetails/ArtifactDetails';
@@ -67,7 +67,8 @@ describe('ArtifactDetails', () => {
   });
 
   it('should display REST detail errors', () => {
-    useGetArtifactByIdMock.mockReturnValue([undefined, false, new Error('Not found'), jest.fn()]);
+    const refresh = jest.fn();
+    useGetArtifactByIdMock.mockReturnValue([undefined, false, new Error('Not found'), refresh]);
     render(
       <MemoryRouter initialEntries={['/artifacts/missing']}>
         <Routes>
@@ -80,6 +81,8 @@ describe('ArtifactDetails', () => {
     );
     expect(screen.getByText('Error loading artifact details')).toBeInTheDocument();
     expect(screen.getByText('Not found')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(refresh).toHaveBeenCalledTimes(1);
   });
 
   it('should show unauthorized state for REST permission errors', () => {

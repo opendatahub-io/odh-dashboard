@@ -1,8 +1,16 @@
 import { getGenericErrorCode } from '@odh-dashboard/k8s-core/api/errorUtils';
 import { GrpcStatusCode } from '#~/api/pipelines/errorUtils';
-import { ArtifactKF, PipelinesFilterOp } from '#~/concepts/pipelines/kfTypes';
+import {
+  ArtifactKF,
+  PipelineArtifactTypeKF,
+  PipelinesFilterOp,
+} from '#~/concepts/pipelines/kfTypes';
 import { PipelineRunArtifactModelData } from '#~/concepts/pipelines/content/pipelinesDetails/pipelineRun/artifacts/types';
 import { FilterOptions } from './constants';
+
+export const artifactTypeValues = Object.values(PipelineArtifactTypeKF).filter(
+  (type) => type !== PipelineArtifactTypeKF.TYPE_UNSPECIFIED,
+);
 
 export const getArtifactResourceName = (artifact?: ArtifactKF): string =>
   artifact?.name || '(No name)';
@@ -59,7 +67,8 @@ export const getArtifactsFilter = (
       key: 'type',
       operation: PipelinesFilterOp.EQUALS,
       // eslint-disable-next-line camelcase
-      int_value: Number(filterData[FilterOptions.Type]),
+      int_value:
+        artifactTypeValues.findIndex((type) => type === filterData[FilterOptions.Type]) + 1,
     });
   }
   return predicates.length ? JSON.stringify({ predicates }) : undefined;

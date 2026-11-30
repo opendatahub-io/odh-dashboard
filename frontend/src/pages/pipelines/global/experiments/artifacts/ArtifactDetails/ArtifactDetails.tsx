@@ -3,9 +3,12 @@ import { useParams } from 'react-router';
 
 import {
   BreadcrumbItem,
+  Button,
   Bullseye,
   EmptyState,
   EmptyStateBody,
+  EmptyStateActions,
+  EmptyStateFooter,
   EmptyStateVariant,
   Spinner,
   Tab,
@@ -32,7 +35,8 @@ import ArtifactDetailsTitle from './ArtifactDetailsTitle';
 
 export const ArtifactDetails: PipelineCoreDetailsPageComponent = ({ breadcrumbPath }) => {
   const { artifactId } = useParams();
-  const [artifact, isArtifactLoaded, artifactError] = useGetArtifactById(artifactId);
+  const [artifact, isArtifactLoaded, artifactError, refreshArtifact] =
+    useGetArtifactById(artifactId);
   const artifactName = getArtifactResourceName(artifact);
   const { status: modelRegistryAvailable } = useIsAreaAvailable(SupportedArea.MODEL_REGISTRY);
   const isArtifactModelRegistered =
@@ -50,6 +54,13 @@ export const ArtifactDetails: PipelineCoreDetailsPageComponent = ({ breadcrumbPa
         variant={EmptyStateVariant.lg}
       >
         <EmptyStateBody>{artifactError.message}</EmptyStateBody>
+        <EmptyStateFooter>
+          <EmptyStateActions>
+            <Button variant="primary" onClick={() => void refreshArtifact()}>
+              Retry
+            </Button>
+          </EmptyStateActions>
+        </EmptyStateFooter>
       </EmptyState>
     );
   }

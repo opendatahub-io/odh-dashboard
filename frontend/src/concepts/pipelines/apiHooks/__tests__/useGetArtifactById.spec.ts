@@ -1,5 +1,6 @@
 /* eslint-disable camelcase */
 import { standardUseFetchState, testHook } from '@odh-dashboard/jest-config/hooks';
+import { NotReadyError } from '@odh-dashboard/ui-core/hooks/useFetchState';
 import { usePipelinesAPI } from '#~/concepts/pipelines/context';
 import { PipelineArtifactTypeKF } from '#~/concepts/pipelines/kfTypes';
 import { useGetArtifactById } from '#~/concepts/pipelines/apiHooks/useGetArtifactById';
@@ -37,6 +38,7 @@ describe('useGetArtifactById', () => {
     const result = testHook(useGetArtifactById)('missing');
     await result.waitForNextUpdate();
     expect(result.result.current).toStrictEqual(standardUseFetchState(undefined, false, error));
+    expect(result).hookToHaveUpdateCount(2);
   });
 
   it('should report invalid resource IDs when the API wrapper throws synchronously', async () => {
@@ -47,6 +49,20 @@ describe('useGetArtifactById', () => {
     await result.waitForNextUpdate();
     expect(result.result.current).toStrictEqual(
       standardUseFetchState(undefined, false, new Error('Invalid pipeline resource id')),
+    );
+    expect(result).hookToHaveUpdateCount(2);
+  });
+
+  it('should expose a recoverable error when the pipeline route is not ready', async () => {
+    getArtifactResource.mockRejectedValue(new NotReadyError('Pipeline server route unavailable'));
+    const result = testHook(useGetArtifactById)('artifact-uuid');
+    await result.waitForNextUpdate();
+    expect(result.result.current).toStrictEqual(
+      standardUseFetchState(
+        undefined,
+        false,
+        new Error('Pipeline server is not ready. Retry loading artifact details in a moment.'),
+      ),
     );
   });
 });

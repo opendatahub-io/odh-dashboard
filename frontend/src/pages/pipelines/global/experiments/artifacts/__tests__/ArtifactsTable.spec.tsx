@@ -79,7 +79,67 @@ describe('ArtifactsTable', () => {
     const nameFilter = screen.getByTestId('artifact-name-filter-input');
     nameFilter.focus();
     fireEvent.change(nameFilter, { target: { value: 'da' } });
+    expect(jest.mocked(useGetArtifactsList)).toHaveBeenLastCalledWith(
+      undefined,
+      10,
+      JSON.stringify({
+        predicates: [{ key: 'name', operation: 'IS_SUBSTRING', string_value: 'da' }],
+      }),
+    );
     expect(screen.getByTestId('artifact-name-filter-input')).toBe(nameFilter);
     expect(nameFilter).toHaveFocus();
+  });
+
+  it.each([
+    [2, false, 1],
+    [3, false, 2],
+    [2, true, 1],
+  ])(
+    'should allow Previous from page %i with no rows (loaded: %s)',
+    (page, isLoaded, previousPage) => {
+      const onPreviousPage = jest.fn();
+      render(
+        <BrowserRouter>
+          <ArtifactsTable
+            artifacts={[]}
+            nextPageToken={undefined}
+            isLoaded={isLoaded}
+            page={page}
+            pageSize={10}
+            filterData={{ name: '', id: '', type: undefined }}
+            onFilterUpdate={jest.fn()}
+            onClearFilters={jest.fn()}
+            onNextPage={jest.fn()}
+            onPreviousPage={onPreviousPage}
+            onPageSizeChange={jest.fn()}
+          />
+        </BrowserRouter>,
+      );
+      const previousButton = screen.getAllByRole('button', { name: 'Go to previous page' })[0];
+      expect(previousButton).toBeEnabled();
+      fireEvent.click(previousButton);
+      expect(onPreviousPage).toHaveBeenCalledWith(previousPage);
+    },
+  );
+
+  it('should label the selected type chip with the artifact type name', () => {
+    render(
+      <BrowserRouter>
+        <ArtifactsTable
+          artifacts={[]}
+          nextPageToken={undefined}
+          isLoaded
+          page={1}
+          pageSize={10}
+          filterData={{ name: '', id: '', type: PipelineArtifactTypeKF.MODEL }}
+          onFilterUpdate={jest.fn()}
+          onClearFilters={jest.fn()}
+          onNextPage={jest.fn()}
+          onPreviousPage={jest.fn()}
+          onPageSizeChange={jest.fn()}
+        />
+      </BrowserRouter>,
+    );
+    expect(screen.getByTestId('type-filter-chip')).toHaveTextContent('Model');
   });
 });

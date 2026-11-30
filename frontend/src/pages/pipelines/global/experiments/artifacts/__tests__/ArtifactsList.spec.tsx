@@ -18,14 +18,24 @@ jest.mock('@odh-dashboard/ui-core/components/UnauthorizedError', () => ({
 jest.mock('../ArtifactsTable', () => ({
   ArtifactsTable: ({
     onNextPage,
+    onPreviousPage,
+    onPageSizeChange,
     onFilterUpdate,
   }: {
     onNextPage: (page: number) => void;
+    onPreviousPage: (page: number) => void;
+    onPageSizeChange: (size: number) => void;
     onFilterUpdate: (key: string, value: string) => void;
   }) => (
     <div data-testid="artifacts-table">
       <button type="button" onClick={() => onNextPage(2)}>
         Next
+      </button>
+      <button type="button" onClick={() => onPreviousPage(1)}>
+        Previous
+      </button>
+      <button type="button" onClick={() => onPageSizeChange(20)}>
+        20 per page
       </button>
       <button type="button" onClick={() => onFilterUpdate('name', 'filtered')}>
         Filter
@@ -45,6 +55,21 @@ describe('ArtifactsList', () => {
     expect(screen.getByTestId('artifacts-list-empty-state')).toBeInTheDocument();
   });
 
+  it('should retain pagination for an empty continuation page', () => {
+    const artifact = { artifact_id: 'id', name: 'one', type: PipelineArtifactTypeKF.DATASET };
+    useGetArtifactsListMock.mockImplementation((pageToken) =>
+      pageToken
+        ? [{ artifacts: [] }, true, undefined, jest.fn()]
+        : [{ artifacts: [artifact], next_page_token: 'next-page' }, true, undefined, jest.fn()],
+    );
+    render(<ArtifactsList />);
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(screen.getByTestId('artifacts-table')).toBeInTheDocument();
+    expect(screen.queryByTestId('artifacts-list-empty-state')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Previous' }));
+    expect(useGetArtifactsListMock).toHaveBeenLastCalledWith(undefined, 10, undefined);
+  });
+
   it('should show the table when artifacts exist', () => {
     useGetArtifactsListMock.mockReturnValue([
       { artifacts: [{ artifact_id: 'id', name: 'one', type: PipelineArtifactTypeKF.DATASET }] },
@@ -57,10 +82,13 @@ describe('ArtifactsList', () => {
   });
 
   it('should display REST errors rather than treating them as an empty result', () => {
-    useGetArtifactsListMock.mockReturnValue([undefined, false, new Error('Failed'), jest.fn()]);
+    const refresh = jest.fn();
+    useGetArtifactsListMock.mockReturnValue([undefined, false, new Error('Failed'), refresh]);
     render(<ArtifactsList />);
     expect(screen.getByText('There was an issue loading artifacts')).toBeInTheDocument();
     expect(screen.getByText('Failed')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(refresh).toHaveBeenCalledTimes(1);
   });
 
   it('should use the next-page token and reset pagination when a filter changes', () => {
@@ -85,6 +113,23 @@ describe('ArtifactsList', () => {
         predicates: [{ key: 'name', operation: 'IS_SUBSTRING', string_value: 'filtered' }],
       }),
     );
+  });
+
+  it('should reset the page token when the page size changes', () => {
+    useGetArtifactsListMock.mockReturnValue([
+      {
+        artifacts: [{ artifact_id: 'id', name: 'one', type: PipelineArtifactTypeKF.DATASET }],
+        next_page_token: 'token-2',
+      },
+      true,
+      undefined,
+      jest.fn(),
+    ]);
+    render(<ArtifactsList />);
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(useGetArtifactsListMock).toHaveBeenLastCalledWith('token-2', 10, undefined);
+    fireEvent.click(screen.getByRole('button', { name: '20 per page' }));
+    expect(useGetArtifactsListMock).toHaveBeenLastCalledWith(undefined, 20, undefined);
   });
 
   it('should keep the filter toolbar mounted while a new filtered request loads', () => {

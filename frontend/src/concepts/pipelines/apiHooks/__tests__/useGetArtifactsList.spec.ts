@@ -1,5 +1,7 @@
 /* eslint-disable camelcase */
+import { act } from '@testing-library/react';
 import { standardUseFetchState, testHook } from '@odh-dashboard/jest-config/hooks';
+import { NotReadyError } from '@odh-dashboard/ui-core/hooks/useFetchState';
 import { usePipelinesAPI } from '#~/concepts/pipelines/context';
 import { PipelineArtifactTypeKF } from '#~/concepts/pipelines/kfTypes';
 import { useGetArtifactsList } from '#~/concepts/pipelines/apiHooks/useGetArtifactsList';
@@ -46,5 +48,27 @@ describe('useGetArtifactsList', () => {
     const result = testHook(useGetArtifactsList)();
     await result.waitForNextUpdate();
     expect(result.result.current).toStrictEqual(standardUseFetchState(undefined, false, error));
+    expect(result).hookToHaveUpdateCount(2);
+  });
+
+  it('should expose a recoverable error when the pipeline route is not ready', async () => {
+    const response = { artifacts: [] };
+    listArtifactResources
+      .mockRejectedValueOnce(new NotReadyError('Pipeline server route unavailable'))
+      .mockResolvedValueOnce(response);
+    const result = testHook(useGetArtifactsList)();
+    await result.waitForNextUpdate();
+    expect(result.result.current).toStrictEqual(
+      standardUseFetchState(
+        undefined,
+        false,
+        new Error('Pipeline server is not ready. Retry loading artifacts in a moment.'),
+      ),
+    );
+    await act(async () => {
+      await result.result.current[3]();
+    });
+    expect(result.result.current).toStrictEqual(standardUseFetchState(response, true));
+    expect(listArtifactResources).toHaveBeenCalledTimes(2);
   });
 });

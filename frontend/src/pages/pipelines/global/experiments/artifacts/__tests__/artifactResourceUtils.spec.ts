@@ -1,10 +1,12 @@
 /* eslint-disable camelcase */
-import { PipelinesFilterOp } from '#~/concepts/pipelines/kfTypes';
+import { PipelineArtifactTypeKF, PipelinesFilterOp } from '#~/concepts/pipelines/kfTypes';
 import { getArtifactsFilter } from '#~/pages/pipelines/global/experiments/artifacts/artifactResourceUtils';
 
 describe('getArtifactsFilter', () => {
   it('should use KFP predicates for name, string ID, and artifact type', () => {
-    expect(getArtifactsFilter({ name: "model's", id: 'uuid-1', type: '2' })).toEqual(
+    expect(
+      getArtifactsFilter({ name: "model's", id: 'uuid-1', type: PipelineArtifactTypeKF.MODEL }),
+    ).toEqual(
       JSON.stringify({
         predicates: [
           { key: 'name', operation: PipelinesFilterOp.IS_SUBSTRING, string_value: "model's" },
