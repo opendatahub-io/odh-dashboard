@@ -31,5 +31,16 @@ describe('CommunityPlugins', () => {
       'href',
       'https://quay.io/organization/rh-ai-community-plugins',
     );
+    expect(screen.getByTestId('community-plugins-quay-link')).toHaveTextContent(
+      'Container registry (quay.io)',
+    );
+  });
+
+  it('should refer to the dashboard rather than the console', () => {
+    render(<CommunityPlugins />);
+
+    expect(screen.queryByText(/\bconsole\b/)).not.toBeInTheDocument();
+    expect(screen.getByText(/without leaving the dashboard/)).toBeInTheDocument();
+    expect(screen.getByText(/redeploys, refresh the dashboard\./)).toBeInTheDocument();
   });
 });
