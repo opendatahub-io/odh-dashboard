@@ -517,6 +517,80 @@ describe('WorkingProjectSelector', () => {
   });
 
   it.each(['success', 'failure'])(
+    'should use the direct selection path for the active project when a change handler is registered (%s)',
+    async (outcome) => {
+      let resolveChange: (() => void) | undefined;
+      let rejectChange: ((error: Error) => void) | undefined;
+      const onProjectChange = jest.fn(
+        () =>
+          new Promise<void>((resolve, reject) => {
+            resolveChange = resolve;
+            rejectChange = reject;
+          }),
+      );
+      const onProjectSelected = jest.fn();
+      const Handler: React.FC = () => {
+        const context = React.useContext(WorkingProjectContext);
+        const register = context.registerProjectChangeHandler;
+        React.useLayoutEffect(
+          () =>
+            register?.(() => ({
+              description: 'Switching projects will discard your progress.',
+              onConfirm: jest.fn(),
+            })),
+          [register],
+        );
+        return null;
+      };
+
+      render(
+        <WorkingProjectProvider
+          projects={[project]}
+          activeProject={project}
+          onProjectChange={onProjectChange}
+        >
+          <Handler />
+          <WorkingProjectSelector
+            emptyListContent={<div>No projects</div>}
+            onProjectSelected={onProjectSelected}
+          />
+        </WorkingProjectProvider>,
+      );
+
+      fireEvent.click(screen.getByTestId('working-project-selector'));
+      fireEvent.click(screen.getByTestId(`working-project-option-${project.name}`));
+
+      await act(async () => {
+        fireEvent.click(screen.getByTestId('modal-submit-button'));
+      });
+
+      expect(onProjectChange).toHaveBeenCalledWith(project);
+      expect(screen.getByTestId('modal-submit-button')).toBeDisabled();
+      expect(onProjectSelected).not.toHaveBeenCalled();
+      expect(screen.queryByTestId('switch-project-modal')).not.toBeInTheDocument();
+
+      await act(async () => {
+        if (outcome === 'failure') {
+          rejectChange?.(new Error('Unable to change project.'));
+        } else {
+          resolveChange?.();
+        }
+      });
+
+      if (outcome === 'failure') {
+        expect(screen.getByTestId('error-message-alert')).toHaveTextContent(
+          'Unable to change project.',
+        );
+        expect(screen.getByTestId('modal-submit-button')).toBeEnabled();
+        expect(onProjectSelected).not.toHaveBeenCalled();
+      } else {
+        expect(onProjectSelected).toHaveBeenCalledWith(project);
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      }
+    },
+  );
+
+  it.each(['success', 'failure'])(
     'should await an immediate asynchronous project change and handle %s',
     async (outcome) => {
       let resolveChange: (() => void) | undefined;

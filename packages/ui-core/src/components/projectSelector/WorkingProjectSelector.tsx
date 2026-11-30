@@ -639,7 +639,11 @@ const WorkingProjectModal: React.FC<
     setSelecting(true);
     setSelectionError(undefined);
     try {
-      if (hasProjectChangeHandler && requestProjectChange) {
+      if (
+        hasProjectChangeHandler &&
+        requestProjectChange &&
+        selectedProject.name !== activeProject?.name
+      ) {
         await requestProjectChange(selectedProject);
         onClose();
       } else {

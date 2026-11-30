@@ -275,6 +275,7 @@ export const WorkingProjectProvider: React.FC<WorkingProjectProviderProps> = ({
       if (pendingProjectChangeRef.current === pending) {
         pendingProjectChangeRef.current = undefined;
         setPendingProjectChange(undefined);
+        setIsConfirmingProjectChange(false);
       }
     } catch (error: unknown) {
       if (pendingProjectChangeRef.current === pending) {

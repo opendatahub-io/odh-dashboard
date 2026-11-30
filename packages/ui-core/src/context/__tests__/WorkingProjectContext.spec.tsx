@@ -83,6 +83,7 @@ describe('WorkingProjectProvider', () => {
 
     expect(onConfirm).toHaveBeenCalledWith();
     expect(workingProject?.pendingProjectChange).toBeUndefined();
+    expect(workingProject?.isConfirmingProjectChange).toBe(false);
   });
 
   it('should clear a pending project change without invoking the confirmation callback', () => {
