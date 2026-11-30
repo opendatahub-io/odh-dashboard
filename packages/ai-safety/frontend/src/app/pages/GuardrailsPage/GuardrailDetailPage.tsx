@@ -26,7 +26,6 @@ import {
 } from '@patternfly/react-core';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import type { MenuToggleElement } from '@patternfly/react-core';
-import { RhUiEllipsisVerticalFillIcon } from '@patternfly/react-icons';
 import { useNamespaceSelector } from 'mod-arch-core';
 import ApplicationsPage from '~/app/components/ApplicationsPage';
 import {
@@ -145,63 +144,74 @@ const GuardrailDetailPage: React.FC<GuardrailDetailPageProps> = ({ source }) => 
     );
   }
 
-  const headerAction = (
-    <>
-      <Button
-        variant="primary"
-        onClick={() => configureTarget && setManageTarget(configureTarget)}
-        isDisabled={!configureTarget}
-        data-testid="guardrail-detail-configure-button"
-      >
-        {/* Templates are read-only: the action derives a new configuration
-            from one. Configurations are the user's own object: the action
-            edits it in place. The modal carries the "from template"
-            context, keeping the button label short. */}
-        {isCatalog ? 'Create configuration' : 'Edit'}
-      </Button>
-      {!isCatalog && (
-        <Dropdown
-          isOpen={isActionsOpen}
-          onOpenChange={setIsActionsOpen}
-          toggle={(toggleRef: React.Ref<MenuToggleElement>) => (
-            <MenuToggle
-              ref={toggleRef}
-              aria-label={`${displayName} actions`}
-              variant="plain"
-              icon={<RhUiEllipsisVerticalFillIcon />}
-              onClick={() => setIsActionsOpen(!isActionsOpen)}
-              isExpanded={isActionsOpen}
-              data-testid="guardrail-detail-actions-toggle"
-            />
-          )}
+  const headerAction = isCatalog ? (
+    // Templates are read-only: the primary action derives a new
+    // configuration from one, prefilled in the save modal.
+    <Button
+      variant="primary"
+      onClick={() => configureTarget && setManageTarget(configureTarget)}
+      isDisabled={!configureTarget}
+      data-testid="guardrail-detail-configure-button"
+    >
+      Create configuration
+    </Button>
+  ) : (
+    // Configurations are the user's own object: all management actions
+    // (edit, attach, delete) live in the kebab.
+    <Dropdown
+      isOpen={isActionsOpen}
+      onOpenChange={setIsActionsOpen}
+      popperProps={{ placement: 'bottom-end' }}
+      toggle={(toggleRef: React.Ref<MenuToggleElement>) => (
+        <MenuToggle
+          ref={toggleRef}
+          variant="primary"
+          aria-label="Actions"
+          className="pf-v6-u-flex-shrink-0"
+          onClick={() => setIsActionsOpen(!isActionsOpen)}
+          isExpanded={isActionsOpen}
+          data-testid="guardrail-detail-actions-toggle"
         >
-          <DropdownList>
-            <DropdownItem
-              key="attach"
-              onClick={() => {
-                setIsActionsOpen(false);
-                if (configurationDetail) {
-                  setAttachTarget({ configurationName: configurationDetail.name });
-                }
-              }}
-            >
-              <span data-testid="guardrail-detail-attach-action">Attach to server</span>
-            </DropdownItem>
-            <DropdownItem
-              key="delete"
-              onClick={() => {
-                setIsActionsOpen(false);
-                if (configurationDetail) {
-                  setDeleteConfiguration(configurationDetail);
-                }
-              }}
-            >
-              <span data-testid="guardrail-detail-delete-action">Delete</span>
-            </DropdownItem>
-          </DropdownList>
-        </Dropdown>
+          Actions
+        </MenuToggle>
       )}
-    </>
+    >
+      <DropdownList>
+        <DropdownItem
+          key="edit"
+          onClick={() => {
+            setIsActionsOpen(false);
+            if (configureTarget) {
+              setManageTarget(configureTarget);
+            }
+          }}
+        >
+          <span data-testid="guardrail-detail-configure-button">Edit</span>
+        </DropdownItem>
+        <DropdownItem
+          key="attach"
+          onClick={() => {
+            setIsActionsOpen(false);
+            if (configurationDetail) {
+              setAttachTarget({ configurationName: configurationDetail.name });
+            }
+          }}
+        >
+          <span data-testid="guardrail-detail-attach-action">Attach to server</span>
+        </DropdownItem>
+        <DropdownItem
+          key="delete"
+          onClick={() => {
+            setIsActionsOpen(false);
+            if (configurationDetail) {
+              setDeleteConfiguration(configurationDetail);
+            }
+          }}
+        >
+          <span data-testid="guardrail-detail-delete-action">Delete</span>
+        </DropdownItem>
+      </DropdownList>
+    </Dropdown>
   );
 
   return (

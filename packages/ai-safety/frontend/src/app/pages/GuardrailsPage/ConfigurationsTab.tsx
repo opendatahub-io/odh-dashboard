@@ -12,12 +12,13 @@ import {
   Toolbar,
   ToolbarContent,
   ToolbarItem,
+  MenuToggle,
 } from '@patternfly/react-core';
-import { SearchIcon, UploadIcon } from '@patternfly/react-icons';
-import { Table, Tbody, Td, Th, Thead, Tr } from '@patternfly/react-table';
+import { RhUiEllipsisVerticalFillIcon, SearchIcon, UploadIcon } from '@patternfly/react-icons';
+import { ActionsColumn, Table, Tbody, Td, Th, Thead, Tr } from '@patternfly/react-table';
 import { Link } from 'react-router-dom';
 import { guardrailsServerDetailRoute } from '~/app/utilities/routes';
-import { formatDate } from '~/app/utilities/guardrailsUtils';
+import { formatDate, getTemplateDisplayName } from '~/app/utilities/guardrailsUtils';
 import { GuardrailConfiguration } from '~/app/types';
 
 type ConfigurationsTabProps = {
@@ -27,6 +28,9 @@ type ConfigurationsTabProps = {
   configurationsError?: Error;
   onUpload: () => void;
   onSelect: (configuration: GuardrailConfiguration | null) => void;
+  onEdit: (configuration: GuardrailConfiguration) => void;
+  onAttach: (configuration: GuardrailConfiguration) => void;
+  onDelete: (configuration: GuardrailConfiguration) => void;
 };
 
 const ConfigurationsTab: React.FC<ConfigurationsTabProps> = ({
@@ -36,6 +40,9 @@ const ConfigurationsTab: React.FC<ConfigurationsTabProps> = ({
   configurationsError,
   onUpload,
   onSelect,
+  onEdit,
+  onAttach,
+  onDelete,
 }) => {
   const [query, setQuery] = React.useState('');
 
@@ -96,11 +103,13 @@ const ConfigurationsTab: React.FC<ConfigurationsTabProps> = ({
       <Table aria-label="Guardrail configurations" data-testid="guardrails-configurations-table">
         <Thead>
           <Tr>
-            <Th width={30}>Configuration</Th>
-            <Th width={15}>Guard actions</Th>
-            <Th width={15}>Applied to</Th>
+            <Th width={20}>Configuration</Th>
+            <Th width={10}>Template</Th>
+            <Th width={10}>Guard actions</Th>
+            <Th width={10}>Applied to</Th>
             <Th width={20}>Attached to</Th>
-            <Th width={20}>Created</Th>
+            <Th width={15}>Created</Th>
+            <Th width={15}>Actions</Th>
           </Tr>
         </Thead>
         <Tbody>
@@ -119,17 +128,20 @@ const ConfigurationsTab: React.FC<ConfigurationsTabProps> = ({
               data-testid={`guardrails-configuration-row-${config.name}`}
             >
               <Td dataLabel="Configuration">
-                <Title headingLevel="h4" size="md">
-                  {config.name}
-                </Title>
+                <div>
+                  <b>{config.name}</b>
+                </div>
                 {config.description && (
-                  <span
+                  <div
                     className="pf-v6-u-font-size-sm pf-v6-u-color-200"
                     data-testid={`guardrails-configuration-description-${config.name}`}
                   >
                     {config.description}
-                  </span>
+                  </div>
                 )}
+              </Td>
+              <Td dataLabel="Template">
+                {config.templateName ? getTemplateDisplayName(config.templateName) : '—'}
               </Td>
               <Td dataLabel="Guard actions">
                 <span data-testid={`guardrails-configuration-actions-${config.name}`}>
@@ -161,6 +173,47 @@ const ConfigurationsTab: React.FC<ConfigurationsTabProps> = ({
                 )}
               </Td>
               <Td dataLabel="Created">{formatDate(config.createdAt)}</Td>
+              <Td isActionCell>
+                <ActionsColumn
+                  items={[
+                    {
+                      title: (
+                        <span data-testid={`guardrails-configuration-edit-${config.name}`}>
+                          Edit
+                        </span>
+                      ),
+                      onClick: () => onEdit(config),
+                    },
+                    {
+                      title: (
+                        <span data-testid={`guardrails-configuration-attach-${config.name}`}>
+                          Attach to server
+                        </span>
+                      ),
+                      onClick: () => onAttach(config),
+                    },
+                    {
+                      title: (
+                        <span data-testid={`guardrails-configuration-delete-${config.name}`}>
+                          Delete
+                        </span>
+                      ),
+                      onClick: () => onDelete(config),
+                    },
+                  ]}
+                  actionsToggle={({ toggleRef, onToggle, isOpen }) => (
+                    <MenuToggle
+                      ref={toggleRef}
+                      aria-label={`${config.name} actions`}
+                      onClick={(event) => onToggle(event)}
+                      isExpanded={isOpen}
+                      variant="plain"
+                      icon={<RhUiEllipsisVerticalFillIcon />}
+                      data-testid={`guardrails-configuration-actions-${config.name}`}
+                    />
+                  )}
+                />
+              </Td>
             </Tr>
           ))}
           {filteredConfigurations.length === 0 && (

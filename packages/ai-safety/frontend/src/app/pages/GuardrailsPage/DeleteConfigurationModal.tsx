@@ -1,5 +1,13 @@
 import React from 'react';
-import { Alert, Button, Modal, ModalBody, ModalFooter, ModalHeader } from '@patternfly/react-core';
+import {
+  Alert,
+  Button,
+  Modal,
+  ModalBody,
+  ModalFooter,
+  ModalHeader,
+  TextInput,
+} from '@patternfly/react-core';
 import { useNotification } from '~/app/hooks/useNotification';
 import { deleteGuardrailConfiguration } from '~/app/api/guardrails';
 import { GuardrailConfiguration } from '~/app/types';
@@ -18,6 +26,13 @@ const DeleteTemplateModal: React.FC<DeleteTemplateModalProps> = ({
   const notification = useNotification();
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [error, setError] = React.useState<Error | null>(null);
+  const [confirmValue, setConfirmValue] = React.useState('');
+
+  React.useEffect(() => {
+    if (configuration) {
+      setConfirmValue('');
+    }
+  }, [configuration]);
 
   React.useEffect(() => {
     if (configuration) {
@@ -61,9 +76,9 @@ const DeleteTemplateModal: React.FC<DeleteTemplateModalProps> = ({
       <ModalBody>
         <p>
           The configuration <strong>{configuration.name}</strong> will be permanently deleted from
-          namespace <strong>{configuration.namespace}</strong>.
+          namespace <strong>{configuration.namespace}</strong> and is not attached to any server.
         </p>
-        {configuration.attachedServers && configuration.attachedServers.length > 0 ? (
+        {configuration.attachedServers && configuration.attachedServers.length > 0 && (
           <Alert
             variant="warning"
             title="Configuration is in use"
@@ -76,8 +91,21 @@ const DeleteTemplateModal: React.FC<DeleteTemplateModalProps> = ({
             {configuration.attachedServers.length === 1 ? 'that server' : 'those servers'} before
             deleting it.
           </Alert>
-        ) : (
-          <p>It is not attached to any server.</p>
+        )}
+        {!(configuration.attachedServers && configuration.attachedServers.length > 0) && (
+          <>
+            <br />
+            <p>
+              Type <strong>{configuration.name}</strong> to confirm deletion:
+            </p>
+            <TextInput
+              id="delete-configuration-confirm"
+              aria-label="Type the configuration name to confirm deletion"
+              value={confirmValue}
+              onChange={(_event, value) => setConfirmValue(value)}
+              data-testid="delete-configuration-confirm-input"
+            />
+          </>
         )}
         {error && (
           <Alert
@@ -97,6 +125,7 @@ const DeleteTemplateModal: React.FC<DeleteTemplateModalProps> = ({
           onClick={onSubmit}
           isDisabled={
             isSubmitting ||
+            confirmValue.trim() !== configuration.name ||
             !!(configuration.attachedServers && configuration.attachedServers.length > 0)
           }
           data-testid="delete-configuration-submit-button"

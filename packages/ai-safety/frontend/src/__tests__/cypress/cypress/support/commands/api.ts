@@ -77,6 +77,11 @@ declare global {
           response: ApiResponse<GuardrailServerDetail>,
         ) => Cypress.Chainable<null>) &
         ((
+          type: 'PUT /api/:apiVersion/guardrails/servers/:name',
+          options: { path: { apiVersion: string; name: string }; query?: { namespace: string } },
+          response: ApiResponse<GuardrailServerDetail>,
+        ) => Cypress.Chainable<null>) &
+        ((
           type: 'PUT /api/:apiVersion/guardrails/servers/:name/default',
           options: { path: { apiVersion: string; name: string }; query: { namespace: string } },
           response: ApiResponse<GuardrailServerDetail>,

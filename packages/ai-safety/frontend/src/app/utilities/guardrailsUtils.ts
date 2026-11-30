@@ -63,5 +63,11 @@ export const formatDate = (iso: string): string => {
   if (Number.isNaN(date.getTime())) {
     return iso;
   }
-  return date.toLocaleString();
+  // Date only — consistent with the platform's table timestamps (no
+  // seconds or timezone).
+  return date.toLocaleDateString(undefined, {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+  });
 };

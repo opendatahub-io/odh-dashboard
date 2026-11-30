@@ -278,7 +278,7 @@ describe('Guardrails', () => {
     guardrailsPage.findDetailConfigYaml().should('contain', 'passthrough');
     guardrailsPage.findDetailSource().should('contain', 'Template: default-pii');
     guardrailsPage.findDetailFiles().should('contain', 'config.yaml');
-    guardrailsPage.findDetailConfigureButton().should('exist');
+    guardrailsPage.findDetailActionsToggle().should('exist');
   });
 
   it('should delete an unattached configuration', () => {
@@ -479,10 +479,7 @@ describe('Guardrails', () => {
     guardrailsPage.findServerDetailConfigurationTab().click();
 
     cy.findByTestId('guardrails-server-gateway-managed').should('contain', 'AI Gateway managed');
-    cy.findByTestId('guardrails-server-detail-add-config-button').should('not.exist');
-    guardrailsPage.openServerConfigActions('main-config');
-    cy.findByTestId('guardrails-config-remove-main-config').should('not.exist');
-    cy.findByTestId('guardrails-config-set-default-main-config').should('not.exist');
+    // Test remains the only per-configuration action.
     cy.findByTestId('guardrails-config-test-main-config').should('exist');
   });
 
@@ -502,6 +499,10 @@ describe('Guardrails', () => {
           integrationMode: 'direct',
           configs: twoConfigs,
         }),
+      ],
+      configurations: [
+        mockGuardrailConfiguration({ name: 'guardrail-my-guardrails', attachedServers: [] }),
+        mockGuardrailConfiguration({ name: 'config-b', attachedServers: [] }),
       ],
     });
     cy.interceptApi(
@@ -525,34 +526,34 @@ describe('Guardrails', () => {
 
     guardrailsPage.findServersTabButton().click();
     guardrailsPage.findServerRow('my-guardrails').click();
-    guardrailsPage.findServerDetailConfigurationTab().click();
 
-    // The detach fails with an error envelope carried as raw text
-    // (parseJSON: false). The helper must throw, so the success path —
-    // which refreshes the server — must not run: the detail stays at
-    // exactly one fetch (the page load).
+    // Edit configurations from the masthead; uncheck a hosted config.
+    guardrailsPage.findServerDetailActionsToggle().click();
+    cy.findByTestId('guardrails-server-detail-edit-action').click();
+    guardrailsPage.findAttachConfigSelect().click();
+    guardrailsPage.findAttachOption('config-b').click();
+    guardrailsPage.findAttachConfigSelect().click();
+
+    // The apply fails with an error envelope; the tearsheet surfaces
+    // the failure and stays open.
     cy.intercept(
       {
-        method: 'DELETE',
-        pathname: '/ai-safety/api/v1/guardrails/servers/my-guardrails/configs/second-config',
+        method: 'PUT',
+        pathname: '/ai-safety/api/v1/guardrails/servers/my-guardrails',
         query: { namespace: TEST_NAMESPACE },
       },
       {
         statusCode: 403,
         body: { error: { code: 'RBAC', message: 'not allowed to update guardrails servers' } },
       },
-    ).as('removeConfig');
+    ).as('applyServer');
 
-    guardrailsPage.openServerConfigActions('second-config');
-    cy.findByTestId('guardrails-config-remove-second-config').click();
+    guardrailsPage.findAttachSubmitButton().click();
 
-    cy.wait('@removeConfig').then(() =>
-      cy.get('@serverDetail.all').then((calls) => {
-        // One call (the page load) — the error path does not refresh.
-        expect(calls).to.have.length(1);
-      }),
-    );
+    cy.wait('@applyServer');
+    guardrailsPage.findAttachModal().should('contain', 'not allowed to update guardrails servers');
   });
+
   it('should change the default configuration', () => {
     const twoConfigs = [
       mockGuardrailServerConfig({ default: true }),
@@ -570,8 +571,16 @@ describe('Guardrails', () => {
           configs: twoConfigs,
         }),
       ],
+      configurations: [
+        mockGuardrailConfiguration({ name: 'guardrail-my-guardrails', attachedServers: [] }),
+        mockGuardrailConfiguration({ name: 'config-b', attachedServers: [] }),
+      ],
     });
-    // The detail page must serve the same two-config direct server.
+    const detailMock = mockGuardrailServerDetail({
+      aiGatewayMode: false,
+      integrationMode: 'direct',
+      configs: twoConfigs,
+    });
     cy.interceptApi(
       'GET /api/:apiVersion/guardrails/servers/:name',
       {
@@ -583,30 +592,29 @@ describe('Guardrails', () => {
           namespace: TEST_NAMESPACE,
         },
       },
-      mockGuardrailServerDetail({
-        aiGatewayMode: false,
-        integrationMode: 'direct',
-        configs: twoConfigs,
-      }),
+      detailMock,
     );
     guardrailsPage.visit();
 
     guardrailsPage.findServersTabButton().click();
     guardrailsPage.findServerRow('my-guardrails').click();
-    guardrailsPage.findServerDetailConfigurationTab().click();
 
-    // The default configuration offers no set-default action; the other
-    // one does.
-    guardrailsPage.openServerConfigActions('main-config');
-    cy.findByTestId('guardrails-config-set-default-main-config').should('not.exist');
-    cy.findByTestId('guardrails-config-remove-main-config').should('exist');
-    guardrailsPage.closeServerConfigActions('main-config');
-    guardrailsPage.openServerConfigActions('second-config');
-    cy.findByTestId('guardrails-config-set-default-second-config').should('exist');
+    // Edit configurations from the masthead Actions.
+    guardrailsPage.findServerDetailActionsToggle().click();
+    cy.findByTestId('guardrails-server-detail-edit-action').click();
 
-    // The PUT and the refreshed detail with the swapped default.
+    // The hosted configurations are pre-checked and the default select
+    // starts at the server's current default.
+    guardrailsPage.findAttachModal().should('exist');
+    guardrailsPage.findAttachConfigSelect().should('contain', '2 selected');
+    guardrailsPage.findAttachDefaultConfigSelect().should('have.text', 'guardrail-my-guardrails');
+
+    // Change the default; only that change applies on save.
+    guardrailsPage.findAttachDefaultConfigSelect().click();
+    guardrailsPage.findAttachDefaultOption('config-b').click();
+
     cy.interceptApi(
-      'PUT /api/:apiVersion/guardrails/servers/:name/default',
+      'PUT /api/:apiVersion/guardrails/servers/:name',
       {
         path: {
           apiVersion: CLIENT_API_VERSION,
@@ -616,54 +624,19 @@ describe('Guardrails', () => {
           namespace: TEST_NAMESPACE,
         },
       },
-      mockGuardrailServerDetail({
-        aiGatewayMode: false,
-        integrationMode: 'direct',
-        configs: [
-          mockGuardrailServerConfig({ default: false }),
-          mockGuardrailServerConfig({
-            configId: 'second-config',
-            configMaps: ['config-b'],
-            default: true,
-          }),
-        ],
-      }),
-    ).as('setDefault');
-    cy.interceptApi(
-      'GET /api/:apiVersion/guardrails/servers/:name',
-      {
-        path: {
-          apiVersion: CLIENT_API_VERSION,
-          name: 'my-guardrails',
-        },
-        query: {
-          namespace: TEST_NAMESPACE,
-        },
-      },
-      mockGuardrailServerDetail({
-        aiGatewayMode: false,
-        integrationMode: 'direct',
-        configs: [
-          mockGuardrailServerConfig({ default: false }),
-          mockGuardrailServerConfig({
-            configId: 'second-config',
-            configMaps: ['config-b'],
-            default: true,
-          }),
-        ],
-      }),
-    );
+      detailMock,
+    ).as('applyServer');
 
-    // The kebab is still open from the assertion above.
-    cy.findByTestId('guardrails-config-set-default-second-config').click();
+    guardrailsPage.findAttachSubmitButton().click();
 
-    cy.wait('@setDefault').then((interception) => {
-      expect(interception.request.body).to.eql({ configId: 'second-config' });
+    // One atomic request: the default designation rides the
+    // configurations list.
+    cy.wait('@applyServer').then((interception) => {
+      expect(interception.request.body.configurations).to.eql([
+        { configurationName: 'guardrail-my-guardrails' },
+        { configurationName: 'config-b', default: true },
+      ]);
     });
-    // The refreshed table shows the new default. (Assert on the badge —
-    // row text also contains the template name 'default-pii'.)
-    cy.findByTestId('guardrails-config-default-second-config').should('exist');
-    cy.findByTestId('guardrails-config-default-main-config').should('not.exist');
   });
 
   it('should create a server by attaching configurations', () => {
@@ -730,7 +703,7 @@ describe('Guardrails', () => {
       mockGuardrailServerDetail({ name: 'my-new-server' }),
     ).as('getNewServer');
     cy.interceptApi(
-      'POST /api/:apiVersion/guardrails/servers/:name/configs',
+      'PUT /api/:apiVersion/guardrails/servers/:name',
       {
         path: {
           apiVersion: CLIENT_API_VERSION,
@@ -740,25 +713,19 @@ describe('Guardrails', () => {
           namespace: TEST_NAMESPACE,
         },
       },
-      mockGuardrailServer({ name: 'my-new-server' }),
-    ).as('attachConfig');
+      mockGuardrailServerDetail({ name: 'my-new-server' }),
+    ).as('applyServer');
 
     guardrailsPage.findAttachSubmitButton().click();
 
-    // Each selected configuration is attached under its own name; the
-    // designated default is attached first and its call creates the
-    // server, recording the integration mode.
-    cy.wait('@attachConfig').then((interception) => {
+    // One atomic request carries the complete desired state.
+    cy.wait('@applyServer').then((interception) => {
       expect(interception.request.body).to.eql({
-        configId: 'guardrail-injection',
-        configurationName: 'guardrail-injection',
         integrationMode: 'gateway',
-      });
-    });
-    cy.wait('@attachConfig').then((interception) => {
-      expect(interception.request.body).to.eql({
-        configId: 'guardrail-placeholder',
-        configurationName: 'guardrail-placeholder',
+        configurations: [
+          { configurationName: 'guardrail-placeholder' },
+          { configurationName: 'guardrail-injection', default: true },
+        ],
       });
     });
     cy.wait('@getNewServer');
@@ -843,7 +810,7 @@ describe('Guardrails', () => {
     guardrailsPage.findAttachConfigSelect().click();
 
     cy.interceptApi(
-      'POST /api/:apiVersion/guardrails/servers/:name/configs',
+      'PUT /api/:apiVersion/guardrails/servers/:name',
       {
         path: {
           apiVersion: CLIENT_API_VERSION,
@@ -853,17 +820,19 @@ describe('Guardrails', () => {
           namespace: TEST_NAMESPACE,
         },
       },
-      mockGuardrailServer({}),
-    ).as('attachConfig');
+      mockGuardrailServerDetail({}),
+    ).as('applyServer');
 
     guardrailsPage.findAttachSubmitButton().click();
 
-    // The configuration is hosted under its own name as the config ID.
-    cy.wait('@attachConfig').then((interception) => {
-      expect(interception.request.body).to.eql({
-        configId: 'guardrail-placeholder',
-        configurationName: 'guardrail-placeholder',
-      });
+    // One atomic request: the configuration joins the hosted set.
+    cy.wait('@applyServer').then((interception) => {
+      // The mock's hosted ConfigMap (guardrail-my-guardrails) is not in
+      // the configurations list, so only the user-checked config rides
+      // the request.
+      expect(interception.request.body.configurations).to.eql([
+        { configurationName: 'guardrail-placeholder', default: true },
+      ]);
     });
     cy.url().should('include', '/guardrails/servers/my-guardrails');
     guardrailsPage.findServerDetailBreadcrumb().should('contain', 'my-guardrails');
@@ -1009,6 +978,8 @@ describe('Guardrails', () => {
 
     guardrailsPage.findConfigurationsTabButton().click();
     guardrailsPage.findConfigurationRow('guardrail-placeholder').click();
+    // All configuration management actions live in the kebab.
+    guardrailsPage.findDetailActionsToggle().click();
     guardrailsPage.findDetailConfigureButton().click();
     guardrailsPage.findManageTemplateModal().should('exist');
 
@@ -1092,10 +1063,7 @@ describe('Guardrails', () => {
     // Both configurations expose their test action in the row kebab on
     // the Configurations tab.
     guardrailsPage.findServerDetailConfigurationTab().click();
-    guardrailsPage.openServerConfigActions('classifier-guard');
     cy.findByTestId('guardrails-config-test-classifier-guard').should('exist');
-    guardrailsPage.closeServerConfigActions('classifier-guard');
-    guardrailsPage.openServerConfigActions('self-check-guard');
     cy.findByTestId('guardrails-config-test-self-check-guard').should('exist');
 
     // The model column states the difference.
@@ -1113,7 +1081,6 @@ describe('Guardrails', () => {
     guardrailsPage.findServersTabButton().click();
     guardrailsPage.findServerRow('my-guardrails').click();
     guardrailsPage.findServerDetailConfigurationTab().click();
-    guardrailsPage.openServerConfigActions('main-config');
     cy.findByTestId('guardrails-config-test-main-config').click();
     guardrailsPage.findTestModal().should('exist');
     guardrailsPage.findTestModal().should('contain', 'Test main-config');
@@ -1192,7 +1159,6 @@ describe('Guardrails', () => {
     guardrailsPage.findServersTabButton().click();
     guardrailsPage.findServerRow('my-guardrails').click();
     guardrailsPage.findServerDetailConfigurationTab().click();
-    guardrailsPage.openServerConfigActions('env-wired-guard');
     cy.findByTestId('guardrails-config-test-env-wired-guard').click();
 
     guardrailsPage.findTestMessageInput().type('What is the capital of France?');

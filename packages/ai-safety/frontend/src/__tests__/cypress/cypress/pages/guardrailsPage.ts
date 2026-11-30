@@ -86,6 +86,10 @@ class GuardrailsPage {
     return cy.findByTestId('guardrail-detail-configure-button');
   }
 
+  findServerDetailActionsToggle() {
+    return cy.findByTestId('guardrails-server-detail-actions-toggle');
+  }
+
   findDetailActionsToggle() {
     return cy.findByTestId('guardrail-detail-actions-toggle');
   }

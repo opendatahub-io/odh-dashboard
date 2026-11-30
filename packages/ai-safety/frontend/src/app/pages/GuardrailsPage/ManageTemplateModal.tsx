@@ -92,11 +92,14 @@ const ManageTemplateModal: React.FC<ManageTemplateModalProps> = ({
 
   // Prefill from the template detail once it arrives (edit mode only).
   const prefillApplied = React.useRef(false);
+  const originalConfigYAML = React.useRef('');
   React.useEffect(() => {
     if (isEdit && detail && detailLoaded && !prefillApplied.current) {
       prefillApplied.current = true;
       const configFile = detail.files.find((file) => file.key === 'config.yaml');
-      setConfigYAML(configFile?.content ?? '');
+      const yaml = configFile?.content ?? '';
+      setConfigYAML(yaml);
+      originalConfigYAML.current = yaml;
       setDescription(detail.description ?? '');
     }
   }, [isEdit, detail, detailLoaded]);
@@ -115,13 +118,15 @@ const ManageTemplateModal: React.FC<ManageTemplateModalProps> = ({
       } else if (isFromTemplate && sourceTemplate) {
         setName(getTemplateDisplayName(sourceTemplate.name));
         setDescription(sourceTemplate.description ?? '');
-        setConfigYAML(
-          sourceTemplate.files.find((file) => file.key === 'config.yaml')?.content ?? '',
-        );
+        const templateYAML =
+          sourceTemplate.files.find((file) => file.key === 'config.yaml')?.content ?? '';
+        setConfigYAML(templateYAML);
+        originalConfigYAML.current = templateYAML;
       } else {
         setName('');
         setDescription('');
         setConfigYAML(STARTER_CONFIG_YAML);
+        originalConfigYAML.current = STARTER_CONFIG_YAML;
       }
       setError(null);
     }
@@ -146,7 +151,9 @@ const ManageTemplateModal: React.FC<ManageTemplateModalProps> = ({
           editTemplate.namespace,
           editTemplate.name,
           {
-            configYAML,
+            // Only send the YAML when it changed — a description-only
+            // edit skips YAML validation server-side.
+            ...(configYAML !== originalConfigYAML.current ? { configYAML } : {}),
             ...(description.trim() ? { description: description.trim() } : {}),
           },
         );
@@ -168,7 +175,10 @@ const ManageTemplateModal: React.FC<ManageTemplateModalProps> = ({
                 templateNamespace: sourceTemplate.namespace,
               }
             : {}),
-          configYAML,
+          // Only send the YAML when it changed — an unchanged YAML
+          // skips server-side validation (templates may reference flows
+          // the known list hasn't caught up with).
+          ...(configYAML !== originalConfigYAML.current ? { configYAML } : {}),
           ...(description.trim() ? { description: description.trim() } : {}),
         });
         notification.success(
