@@ -281,8 +281,12 @@ func (c *MaasClient) ListSubscriptionsForApiKeys(ctx context.Context) ([]models.
 			apiResponse[i].ModelRefs = []models.ModelRefInfo{}
 		}
 		for j := range apiResponse[i].ModelRefs {
-			if apiResponse[i].ModelRefs[j].TokenRateLimits == nil {
-				apiResponse[i].ModelRefs[j].TokenRateLimits = []models.TokenRateLimitInfo{}
+			ref := &apiResponse[i].ModelRefs[j]
+			switch {
+			case ref.Unlimited:
+				ref.TokenRateLimits = nil
+			case ref.TokenRateLimits == nil:
+				ref.TokenRateLimits = []models.TokenRateLimitInfo{}
 			}
 		}
 	}

@@ -38,9 +38,12 @@ func convertSubscriptionListItemToSubscription(
 		if refNamespace == "" {
 			refNamespace = namespace
 		}
-		tokenRateLimits := make([]models.TokenRateLimit, 0, len(ref.TokenRateLimits))
-		for _, limit := range ref.TokenRateLimits {
-			tokenRateLimits = append(tokenRateLimits, models.TokenRateLimit(limit))
+		var tokenRateLimits []models.TokenRateLimit
+		if !ref.Unlimited {
+			tokenRateLimits = make([]models.TokenRateLimit, len(ref.TokenRateLimits))
+			for i, limit := range ref.TokenRateLimits {
+				tokenRateLimits[i] = models.TokenRateLimit(limit)
+			}
 		}
 		var billingRate *models.BillingRate
 		if ref.BillingRate != nil {
@@ -52,6 +55,7 @@ func convertSubscriptionListItemToSubscription(
 			Namespace:       refNamespace,
 			DisplayName:     ref.DisplayName,
 			Description:     ref.Description,
+			Unlimited:       ref.Unlimited,
 			TokenRateLimits: tokenRateLimits,
 			BillingRate:     billingRate,
 		})
