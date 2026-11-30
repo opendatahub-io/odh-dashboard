@@ -6,10 +6,7 @@ import '@testing-library/jest-dom';
 import OverviewToolbar from '~/app/pages/maas-governance/overview/OverviewToolbar';
 import { GroupOverviewItem, ModelOverviewItem } from '~/app/types/subscriptions';
 import { initialOverviewFilterData } from '~/app/pages/maas-governance/overview/const';
-
-jest.mock('@odh-dashboard/internal/concepts/analyticsTracking/segmentIOUtils', () => ({
-  fireMiscTrackingEvent: jest.fn(),
-}));
+import { TrackingProvider } from '~/__tests__/unit/testUtils/TrackingProvider';
 
 const modelRow = (namespace: string, displayName: string): ModelOverviewItem => ({
   id: 'granite-3-8b-instruct',
@@ -40,12 +37,14 @@ const groupRow = (modelDisplayName?: string): GroupOverviewItem => ({
 const renderToolbar = (rows: ModelOverviewItem[], groupRows: GroupOverviewItem[]) =>
   render(
     <MemoryRouter>
-      <OverviewToolbar
-        filterData={initialOverviewFilterData}
-        onFilterUpdate={jest.fn()}
-        rows={rows}
-        groupRows={groupRows}
-      />
+      <TrackingProvider>
+        <OverviewToolbar
+          filterData={initialOverviewFilterData}
+          onFilterUpdate={jest.fn()}
+          rows={rows}
+          groupRows={groupRows}
+        />
+      </TrackingProvider>
     </MemoryRouter>,
   );
 
@@ -82,12 +81,14 @@ describe('OverviewToolbar', () => {
     const onFilterUpdate = jest.fn();
     render(
       <MemoryRouter>
-        <OverviewToolbar
-          filterData={initialOverviewFilterData}
-          onFilterUpdate={onFilterUpdate}
-          rows={[modelRow('project-a', 'Granite A'), modelRow('project-b', 'Granite B')]}
-          groupRows={[]}
-        />
+        <TrackingProvider>
+          <OverviewToolbar
+            filterData={initialOverviewFilterData}
+            onFilterUpdate={onFilterUpdate}
+            rows={[modelRow('project-a', 'Granite A'), modelRow('project-b', 'Granite B')]}
+            groupRows={[]}
+          />
+        </TrackingProvider>
       </MemoryRouter>,
     );
 
