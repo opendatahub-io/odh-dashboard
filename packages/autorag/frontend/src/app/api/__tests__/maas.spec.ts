@@ -6,6 +6,8 @@ jest.mock('mod-arch-core', () => ({
   handleRestFailures: jest.fn((promise) => promise),
   isModArchResponse: jest.fn(),
   restGET: jest.fn(),
+  asEnumMember: jest.fn((value: unknown) => value),
+  DeploymentMode: { Federated: 'federated', Standalone: 'standalone', Kubeflow: 'kubeflow' },
 }));
 
 const mockRestGET = jest.mocked(restGET);

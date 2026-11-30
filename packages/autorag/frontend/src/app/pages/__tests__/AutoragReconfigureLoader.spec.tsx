@@ -304,7 +304,7 @@ describe('AutoragReconfigureLoader', () => {
       generation_models: ['model-a'],
       embedding_models: ['model-b'],
     });
-    expect(capturedProps.initialMaaSSecret).toMatchObject({ name: 'maas' });
+    expect(capturedProps).not.toHaveProperty('initialMaaSSecret');
     expect(capturedProps.initialDatabaseSecret).toMatchObject({ name: 'vector-db' });
   });
 
@@ -781,7 +781,7 @@ describe('AutoragReconfigureLoader', () => {
       generation_models: ['model-a'],
       embedding_models: ['model-b'],
     });
-    expect(capturedProps.initialMaaSSecret).toMatchObject({ name: 'maas' });
+    expect(capturedProps).not.toHaveProperty('initialMaaSSecret');
     expect(capturedProps.initialDatabaseSecret).toMatchObject({ name: 'vector-db' });
   });
 

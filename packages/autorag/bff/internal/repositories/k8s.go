@@ -131,6 +131,9 @@ func (r *K8sRepository) GetFilteredSecretsByProvider(
 	result := make([]models.SecretListItem, 0, len(filtered))
 	for _, secret := range filtered {
 		responseType := detectType(secret, secretType, provider)
+		// Secret-list responses must never expose MaaS credentials, including
+		// generated subscription keys; RedactSecretData only permits the
+		// explicitly safe display keys.
 		redactedData := kubernetes.RedactSecretData(secret.Data, allowedSecretKeys)
 
 		result = append(result, models.SecretListItem{

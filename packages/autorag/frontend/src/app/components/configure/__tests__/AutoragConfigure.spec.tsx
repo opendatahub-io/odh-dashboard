@@ -1163,7 +1163,7 @@ describe('AutoragConfigure', () => {
       expect(screen.queryByText('No embedding models selected')).not.toBeInTheDocument();
 
       fireEvent.click(screen.getByTestId('select-models-button'));
-      expect(screen.getByTestId('experiment-settings-modal')).toBeInTheDocument();
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
       fireEvent.click(screen.getByTestId('experiment-settings-cancel'));
       expect(screen.getByTestId('selected-models-warning')).toBeInTheDocument();
     });

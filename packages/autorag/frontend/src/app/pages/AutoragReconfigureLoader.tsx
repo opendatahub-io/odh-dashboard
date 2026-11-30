@@ -369,14 +369,9 @@ function AutoragReconfigureLoader(): React.JSX.Element {
   }
 
   const inputSecretName = params?.input_data_secret_name;
-  const maasSecretName = params?.maas_secret_name;
   const initialInputDataSecret =
     typeof inputSecretName === 'string'
       ? storageSecrets?.find((secret) => secret.name === inputSecretName)
-      : undefined;
-  const initialMaaSSecret =
-    typeof maasSecretName === 'string'
-      ? maasSecrets?.find((secret) => secret.name === maasSecretName)
       : undefined;
   const initialDatabaseSecret =
     typeof databaseSecretName === 'string'
@@ -435,7 +430,6 @@ function AutoragReconfigureLoader(): React.JSX.Element {
     <AutoragConfigurePage
       initialValues={initialValues}
       initialInputDataSecret={resolvedInputSecret}
-      initialMaaSSecret={initialMaaSSecret ? { ...initialMaaSSecret, invalid: false } : undefined}
       initialDatabaseSecret={
         preservedDatabaseSecret
           ? { ...preservedDatabaseSecret, invalid: initialDatabaseSecret === undefined }

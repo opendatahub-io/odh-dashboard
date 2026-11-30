@@ -2,6 +2,7 @@ package kubernetes
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -15,19 +16,20 @@ import (
 )
 
 type mockClient struct {
-	listResourcesFn       func(ctx context.Context, gvr schema.GroupVersionResource, namespace string) (*unstructured.UnstructuredList, error)
-	getResourceFn         func(ctx context.Context, gvr schema.GroupVersionResource, namespace, name string) (*unstructured.Unstructured, error)
-	createResourceFn      func(ctx context.Context, gvr schema.GroupVersionResource, namespace string, obj *unstructured.Unstructured) (*unstructured.Unstructured, error)
-	getNamespacesFn       func(ctx context.Context) ([]v1.Namespace, error)
-	getPodsFn             func(ctx context.Context, namespace string) (*v1.PodList, error)
-	getSecretsFn          func(ctx context.Context, namespace string) ([]v1.Secret, error)
-	getSecretFn           func(ctx context.Context, namespace, secretName string) (*v1.Secret, error)
-	getUserFn             func(ctx context.Context) (string, error)
-	isClusterAdminFn      func(ctx context.Context) (bool, error)
-	canAccessResourceFn   func(ctx context.Context, namespace, verb, group, resource, name string) (bool, error)
-	discoverResourceGVRFn func(ctx context.Context, group, resource, namespace string, knownVersions []string) (schema.GroupVersionResource, error)
-	patchResourceFn       func(ctx context.Context, gvr schema.GroupVersionResource, namespace, name string, patchType types.PatchType, patchData []byte) (*unstructured.Unstructured, error)
-	patchDeploymentFn     func(ctx context.Context, namespace, name string, patchType types.PatchType, patchData []byte) error
+	listResourcesFn             func(ctx context.Context, gvr schema.GroupVersionResource, namespace string) (*unstructured.UnstructuredList, error)
+	getResourceFn               func(ctx context.Context, gvr schema.GroupVersionResource, namespace, name string) (*unstructured.Unstructured, error)
+	createResourceFn            func(ctx context.Context, gvr schema.GroupVersionResource, namespace string, obj *unstructured.Unstructured) (*unstructured.Unstructured, error)
+	getNamespacesFn             func(ctx context.Context) ([]v1.Namespace, error)
+	getPodsFn                   func(ctx context.Context, namespace string) (*v1.PodList, error)
+	getSecretsFn                func(ctx context.Context, namespace string) ([]v1.Secret, error)
+	getSecretFn                 func(ctx context.Context, namespace, secretName string) (*v1.Secret, error)
+	getUserFn                   func(ctx context.Context) (string, error)
+	isClusterAdminFn            func(ctx context.Context) (bool, error)
+	canAccessResourceFn         func(ctx context.Context, namespace, verb, group, resource, name string) (bool, error)
+	discoverResourceGVRFn       func(ctx context.Context, group, resource, namespace string, knownVersions []string) (schema.GroupVersionResource, error)
+	patchResourceFn             func(ctx context.Context, gvr schema.GroupVersionResource, namespace, name string, patchType types.PatchType, patchData []byte) (*unstructured.Unstructured, error)
+	deleteResourceWithVersionFn func(ctx context.Context, gvr schema.GroupVersionResource, namespace, name, resourceVersion string) error
+	patchDeploymentFn           func(ctx context.Context, namespace, name string, patchType types.PatchType, patchData []byte) error
 }
 
 func (m *mockClient) ListResources(ctx context.Context, gvr schema.GroupVersionResource, namespace string) (*unstructured.UnstructuredList, error) {
@@ -71,6 +73,12 @@ func (m *mockClient) PatchResource(ctx context.Context, gvr schema.GroupVersionR
 }
 
 func (m *mockClient) DeleteResource(context.Context, schema.GroupVersionResource, string, string) error {
+	return nil
+}
+func (m *mockClient) DeleteResourceWithResourceVersion(ctx context.Context, gvr schema.GroupVersionResource, namespace, name, resourceVersion string) error {
+	if m.deleteResourceWithVersionFn != nil {
+		return m.deleteResourceWithVersionFn(ctx, gvr, namespace, name, resourceVersion)
+	}
 	return nil
 }
 func (m *mockClient) PatchDeployment(ctx context.Context, namespace, name string, patchType types.PatchType, patchData []byte) error {
@@ -452,6 +460,164 @@ func TestService_GetSecret(t *testing.T) {
 			t.Error("expected validation error")
 		}
 	})
+}
+
+func TestUpsertSecret(t *testing.T) {
+	t.Run("creates an absent Secret", func(t *testing.T) {
+		var created *unstructured.Unstructured
+		client := &mockClient{
+			getSecretFn: func(context.Context, string, string) (*v1.Secret, error) {
+				return nil, ErrNotFound
+			},
+			createResourceFn: func(_ context.Context, _ schema.GroupVersionResource, _ string, obj *unstructured.Unstructured) (*unstructured.Unstructured, error) {
+				created = obj
+				return obj, nil
+			},
+		}
+		svc := newTestService(client)
+		expectedResourceVersion := ""
+
+		secret, err := UpsertSecret(
+			ctxWithUser("alice"),
+			svc,
+			"my-ns",
+			&v1.Secret{
+				ObjectMeta: metav1.ObjectMeta{Name: "generated-secret"},
+				StringData: map[string]string{"MAAS_API_KEY": "key"},
+			},
+			&expectedResourceVersion,
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if created == nil || secret.Name != "generated-secret" {
+			t.Fatalf("expected created Secret, got created=%v secret=%v", created, secret)
+		}
+		if created.Object["stringData"].(map[string]interface{})["MAAS_API_KEY"] != "key" {
+			t.Fatalf("created Secret did not preserve stringData: %#v", created.Object)
+		}
+	})
+
+	t.Run("patches an existing Secret with a resourceVersion precondition", func(t *testing.T) {
+		var patch []byte
+		var patchType types.PatchType
+		client := &mockClient{
+			getSecretFn: func(context.Context, string, string) (*v1.Secret, error) {
+				return &v1.Secret{ObjectMeta: metav1.ObjectMeta{
+					Name:            "generated-secret",
+					ResourceVersion: "7",
+					Labels:          map[string]string{"managed": "true"},
+				}}, nil
+			},
+			patchResourceFn: func(
+				_ context.Context,
+				_ schema.GroupVersionResource,
+				_,
+				_ string,
+				gotPatchType types.PatchType,
+				gotPatch []byte,
+			) (*unstructured.Unstructured, error) {
+				patchType = gotPatchType
+				patch = gotPatch
+				return &unstructured.Unstructured{Object: map[string]interface{}{
+					"metadata": map[string]interface{}{
+						"name":            "generated-secret",
+						"resourceVersion": "8",
+					},
+				}}, nil
+			},
+		}
+		svc := newTestService(client)
+		expectedResourceVersion := "7"
+
+		secret, err := UpsertSecret(
+			ctxWithUser("alice"),
+			svc,
+			"my-ns",
+			&v1.Secret{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:        "generated-secret",
+					Annotations: map[string]string{"owner": "autorag"},
+				},
+				Type:       v1.SecretTypeOpaque,
+				StringData: map[string]string{"MAAS_API_KEY": "new-key"},
+			},
+			&expectedResourceVersion,
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if patchType != types.MergePatchType || secret.ResourceVersion != "8" {
+			t.Fatalf("unexpected patch result: type=%q secret=%+v", patchType, secret)
+		}
+		var patchObject map[string]interface{}
+		if err := json.Unmarshal(patch, &patchObject); err != nil {
+			t.Fatal(err)
+		}
+		metadata := patchObject["metadata"].(map[string]interface{})
+		if metadata["resourceVersion"] != "7" {
+			t.Fatalf("resourceVersion precondition = %v, want 7", metadata["resourceVersion"])
+		}
+		if metadata["labels"].(map[string]interface{})["managed"] != "true" {
+			t.Fatalf("existing labels were not preserved: %v", metadata["labels"])
+		}
+		if metadata["annotations"].(map[string]interface{})["owner"] != "autorag" {
+			t.Fatalf("annotations = %v, want owner annotation", metadata["annotations"])
+		}
+		if patchObject["type"] != string(v1.SecretTypeOpaque) {
+			t.Fatalf("type = %v, want %q", patchObject["type"], v1.SecretTypeOpaque)
+		}
+	})
+
+	t.Run("rejects a stale resourceVersion", func(t *testing.T) {
+		patchCalled := false
+		client := &mockClient{
+			getSecretFn: func(context.Context, string, string) (*v1.Secret, error) {
+				return &v1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "generated-secret", ResourceVersion: "8"}}, nil
+			},
+			patchResourceFn: func(context.Context, schema.GroupVersionResource, string, string, types.PatchType, []byte) (*unstructured.Unstructured, error) {
+				patchCalled = true
+				return nil, nil
+			},
+		}
+		expectedResourceVersion := "7"
+		_, err := UpsertSecret(
+			ctxWithUser("alice"),
+			newTestService(client),
+			"my-ns",
+			&v1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "generated-secret"}},
+			&expectedResourceVersion,
+		)
+		if !errors.Is(err, ErrConflict) {
+			t.Fatalf("expected conflict, got %v", err)
+		}
+		if patchCalled {
+			t.Fatal("patch should not be attempted after a stale read")
+		}
+	})
+}
+
+func TestService_DeleteResourceWithResourceVersion(t *testing.T) {
+	var gotResourceVersion string
+	client := &mockClient{
+		deleteResourceWithVersionFn: func(_ context.Context, _ schema.GroupVersionResource, _, _, resourceVersion string) error {
+			gotResourceVersion = resourceVersion
+			return nil
+		},
+	}
+	err := newTestService(client).DeleteResourceWithResourceVersion(
+		ctxWithUser("alice"),
+		schema.GroupVersionResource{Version: "v1", Resource: "secrets"},
+		"my-ns",
+		"generated-secret",
+		"7",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotResourceVersion != "7" {
+		t.Fatalf("resourceVersion = %q, want 7", gotResourceVersion)
+	}
 }
 
 // --- User & Auth Tests ---

@@ -130,6 +130,10 @@ export type MaaSSubscriptionsResponse = {
   subscriptions: MaaSSubscription[];
 };
 
+export type MaaSModelAccessSource =
+  | { kind: 'subscription'; name: string; label: string }
+  | { kind: 'secret'; name: string; label: string };
+
 export type SecretListItem = SharedSecretListItem;
 
 export type S3ObjectInfo = SharedS3ObjectInfo;

@@ -72,6 +72,7 @@ type AutoragConfigurePageProps = {
   initialValues?: ConfigureInitialValues;
   /** Pre-resolved S3 connection secret for reconfigure flows. */
   initialInputDataSecret?: SecretSelection;
+  /** Historical MaaS source metadata; source selection now lives in the model tear sheet. */
   initialMaaSSecret?: SecretSelection;
   initialDatabaseSecret?: SecretSelection;
   preserveInitialDatabaseSecret?: boolean;
@@ -84,7 +85,6 @@ type AutoragConfigurePageProps = {
 function AutoragConfigurePage({
   initialValues,
   initialInputDataSecret,
-  initialMaaSSecret,
   initialDatabaseSecret,
   preserveInitialDatabaseSecret,
   sourceRunId,
@@ -581,7 +581,7 @@ function AutoragConfigurePage({
                 hasBodyWrapper={false}
               >
                 {step === 'create' ? (
-                  <AutoragCreate initialMaaSSecret={initialMaaSSecret} />
+                  <AutoragCreate />
                 ) : (
                   <AutoragConfigure
                     initialValues={initialValues}

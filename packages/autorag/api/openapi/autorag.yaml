@@ -646,6 +646,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
         '502':
           $ref: '#/components/responses/BadGateway'
         '503':
@@ -691,6 +693,7 @@ paths:
           schema:
             type: string
             minLength: 1
+            maxLength: 253
           example: enterprise-subscription
       responses:
         '200':
@@ -703,6 +706,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
         '502':
           $ref: '#/components/responses/BadGateway'
         '503':
@@ -1217,7 +1222,10 @@ components:
       properties:
         models:
           type: array
-          description: Complete unfiltered list of available MaaS models
+          description: >-
+            Available MaaS models for the selected source. Manual Secret requests return the
+            source's model list; subscription requests return only models associated with the
+            selected subscription.
           items:
             $ref: '#/components/schemas/MaaSModel'
 

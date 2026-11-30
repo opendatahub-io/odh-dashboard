@@ -20,7 +20,12 @@ import React from 'react';
 import { useFormContext } from 'react-hook-form';
 import { EXPERIMENT_SETTINGS_FIELDS } from '~/app/schemas/configure.schema';
 import type { ConfigureSchema } from '~/app/schemas/configure.schema';
-import type { MaaSModel, MaaSSubscription, SecretListItem } from '~/app/types';
+import type {
+  MaaSModel,
+  MaaSModelAccessSource,
+  MaaSSubscription,
+  SecretListItem,
+} from '~/app/types';
 import { useRunTriggeredTracking } from '~/app/context/RunTriggeredTrackingContext';
 import { fireAutoragModelsSelected, TrackingOutcome } from '~/app/utilities/tracking';
 import MaaSConnectionModal from '~/app/components/common/MaaSConnectionModal';
@@ -40,16 +45,13 @@ type AutoragExperimentSettingsProps = {
   subscriptionsError?: Error | null;
   manualSecrets?: SecretListItem[];
   refreshManualSecrets?: () => Promise<SecretListItem[] | undefined>;
+  onSourcePreviewChange?: (source: MaaSModelAccessSource | undefined) => void;
 };
 
 type ModelSelectionDraft = {
   generationModels: string[];
   embeddingModels: string[];
 };
-
-type ModelAccessSource =
-  | { kind: 'subscription'; name: string; label: string }
-  | { kind: 'secret'; name: string; label: string };
 
 const MODEL_SELECTION_MODAL_TITLE_ID = 'autorag-model-selection-modal-title';
 const MODEL_SELECTION_MODAL_DESCRIPTION_ID = 'autorag-model-selection-modal-description';
@@ -63,7 +65,7 @@ const resolveModelSelectionOverlap = ({
   embeddingModels: embeddingModels.filter((modelId) => !generationModels.includes(modelId)),
 });
 
-const sourceValue = (source: ModelAccessSource): string => `${source.kind}:${source.name}`;
+const sourceValue = (source: MaaSModelAccessSource): string => `${source.kind}:${source.name}`;
 
 const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
   isOpen,
@@ -78,6 +80,7 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
   subscriptionsError,
   manualSecrets = [],
   refreshManualSecrets,
+  onSourcePreviewChange,
 }) => {
   const trackEvent = useTrackEvent();
   const {
@@ -93,9 +96,11 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
       embeddingModels: values.embedding_models,
     });
   });
-  const [source, setSource] = React.useState<ModelAccessSource>();
+  const [source, setSource] = React.useState<MaaSModelAccessSource>();
   const [isSourceSelectOpen, setIsSourceSelectOpen] = React.useState(false);
   const [isConnectionModalOpen, setIsConnectionModalOpen] = React.useState(false);
+  const hasOpenedRef = React.useRef(false);
+  const sourceInitializedRef = React.useRef(false);
   const hasSourceRequirement = namespace !== undefined;
   const manualSecretsForDropdown = React.useMemo(() => {
     const generatedSubscriptionSecrets = new Set(
@@ -104,7 +109,7 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
     return manualSecrets.filter((secret) => !generatedSubscriptionSecrets.has(secret.name));
   }, [manualSecrets, subscriptions]);
 
-  const sourceOptions = React.useMemo<ModelAccessSource[]>(
+  const sourceOptions = React.useMemo<MaaSModelAccessSource[]>(
     () => [
       ...subscriptions.map((subscription) => ({
         kind: 'subscription' as const,
@@ -122,45 +127,74 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
 
   React.useEffect(() => {
     if (!isOpen) {
+      hasOpenedRef.current = false;
+      sourceInitializedRef.current = false;
+      setSource(undefined);
+      onSourcePreviewChange?.(undefined);
+      return;
+    }
+    if (!hasOpenedRef.current) {
+      hasOpenedRef.current = true;
+      const values = getValues();
+      setDraft(
+        resolveModelSelectionOverlap({
+          generationModels: values.generation_models,
+          embeddingModels: values.embedding_models,
+        }),
+      );
+    }
+  }, [getValues, isOpen, onSourcePreviewChange]);
+
+  React.useEffect(() => {
+    if (
+      !isOpen ||
+      !hasSourceRequirement ||
+      sourceInitializedRef.current ||
+      (subscriptionsLoading && !subscriptionsError)
+    ) {
       return;
     }
     const values = getValues();
-    setDraft(
-      resolveModelSelectionOverlap({
-        generationModels: values.generation_models,
-        embeddingModels: values.embedding_models,
-      }),
-    );
+    const generatedSubscription = values.maas_secret_name
+      ? subscriptions.find((subscription) => subscription.secret_name === values.maas_secret_name)
+      : undefined;
     const currentSource = values.maas_subscription
       ? sourceOptions.find(
           (option) => option.kind === 'subscription' && option.name === values.maas_subscription,
         )
-      : values.maas_secret_name
+      : generatedSubscription
         ? sourceOptions.find(
-            (option) => option.kind === 'secret' && option.name === values.maas_secret_name,
+            (option) =>
+              option.kind === 'subscription' && option.name === generatedSubscription.name,
           )
-        : undefined;
-    setSource(currentSource);
-  }, [getValues, isOpen, sourceOptions]);
-
-  React.useEffect(() => {
-    if (!isOpen || !hasSourceRequirement || source || sourceOptions.length === 0) {
+        : values.maas_secret_name
+          ? sourceOptions.find(
+              (option) => option.kind === 'secret' && option.name === values.maas_secret_name,
+            )
+          : undefined;
+    if (currentSource) {
+      sourceInitializedRef.current = true;
+      setSource(currentSource);
+      onSourcePreviewChange?.(currentSource);
       return;
     }
-    const values = getValues();
-    if (values.maas_subscription || values.maas_secret_name) {
+    if (values.maas_subscription || values.maas_secret_name || sourceOptions.length === 0) {
       return;
     }
     const defaultSource = sourceOptions[0];
+    sourceInitializedRef.current = true;
     setSource(defaultSource);
-    if (defaultSource.kind === 'subscription') {
-      setValue('maas_subscription', defaultSource.name, { shouldValidate: true });
-      setValue('maas_secret_name', '', { shouldValidate: true });
-    } else {
-      setValue('maas_subscription', '', { shouldValidate: true });
-      setValue('maas_secret_name', defaultSource.name, { shouldValidate: true });
-    }
-  }, [getValues, hasSourceRequirement, isOpen, setValue, source, sourceOptions]);
+    onSourcePreviewChange?.(defaultSource);
+  }, [
+    getValues,
+    hasSourceRequirement,
+    isOpen,
+    onSourcePreviewChange,
+    sourceOptions,
+    subscriptions,
+    subscriptionsError,
+    subscriptionsLoading,
+  ]);
 
   const hasFieldErrors = EXPERIMENT_SETTINGS_FIELDS.some((field) => errors[field]);
   const hasIncompleteModelSelection =
@@ -188,28 +222,13 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
     onClose();
   };
 
-  const commitSource = (option: ModelAccessSource) => {
+  const commitSource = (option: MaaSModelAccessSource) => {
     if (!source || sourceValue(source) !== sourceValue(option)) {
       setDraft({ generationModels: [], embeddingModels: [] });
-      setValue('generation_models', [], { shouldDirty: true, shouldValidate: true });
-      setValue('embedding_models', [], { shouldDirty: true, shouldValidate: true });
     }
     setSource(option);
-    if (option.kind === 'subscription') {
-      setValue('maas_subscription', option.name, { shouldDirty: true, shouldValidate: true });
-      setValue('maas_secret_name', '', { shouldDirty: true, shouldValidate: true });
-    } else {
-      setValue('maas_subscription', '', { shouldDirty: true, shouldValidate: true });
-      setValue('maas_secret_name', option.name, { shouldDirty: true, shouldValidate: true });
-    }
+    onSourcePreviewChange?.(option);
     setIsSourceSelectOpen(false);
-  };
-
-  const handleSourceSelect = (selectedValue: string | number) => {
-    const option = sourceOptions.find((item) => sourceValue(item) === selectedValue);
-    if (option) {
-      commitSource(option);
-    }
   };
 
   const handleSaveClick = () => {
@@ -222,6 +241,18 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
       sourceIsRequiredAndMissing
     ) {
       return;
+    }
+    if (source && hasSourceRequirement) {
+      if (source.kind === 'subscription') {
+        setValue('maas_subscription', source.name, {
+          shouldDirty: true,
+          shouldValidate: true,
+        });
+        setValue('maas_secret_name', '', { shouldDirty: true, shouldValidate: true });
+      } else {
+        setValue('maas_subscription', '', { shouldDirty: true, shouldValidate: true });
+        setValue('maas_secret_name', source.name, { shouldDirty: true, shouldValidate: true });
+      }
     }
     setValue('generation_models', generationModels, { shouldDirty: true, shouldValidate: true });
     setValue('embedding_models', embeddingModels, { shouldDirty: true, shouldValidate: true });
@@ -250,6 +281,7 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
       aria-describedby={MODEL_SELECTION_MODAL_DESCRIPTION_ID}
       data-testid="experiment-settings-modal"
     >
+      {/* Product decision: keep the title specific to model selection rather than generic experiment settings. */}
       <TearsheetHeader
         labelId={MODEL_SELECTION_MODAL_TITLE_ID}
         descriptorId={MODEL_SELECTION_MODAL_DESCRIPTION_ID}
@@ -263,11 +295,6 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
               <Select
                 isOpen={isSourceSelectOpen}
                 selected={source ? sourceValue(source) : undefined}
-                onSelect={(_event, selectedValue) => {
-                  if (typeof selectedValue === 'string' || typeof selectedValue === 'number') {
-                    handleSourceSelect(selectedValue);
-                  }
-                }}
                 onOpenChange={setIsSourceSelectOpen}
                 toggle={(toggleRef) => (
                   <MenuToggle
@@ -288,6 +315,13 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
                       <SelectOption
                         key={`subscription:${subscription.name}`}
                         value={`subscription:${subscription.name}`}
+                        onClick={() =>
+                          commitSource({
+                            kind: 'subscription',
+                            name: subscription.name,
+                            label: subscription.display_name || subscription.name,
+                          })
+                        }
                         data-testid={`autorag-subscription-option-${subscription.name}`}
                       >
                         {subscription.display_name || subscription.name}
@@ -299,6 +333,13 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
                       <SelectOption
                         key={`secret:${secret.name}`}
                         value={`secret:${secret.name}`}
+                        onClick={() =>
+                          commitSource({
+                            kind: 'secret',
+                            name: secret.name,
+                            label: secret.displayName || secret.name,
+                          })
+                        }
                         data-testid={`autorag-secret-option-${secret.name}`}
                       >
                         {secret.displayName || secret.name}

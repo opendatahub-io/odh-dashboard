@@ -186,5 +186,12 @@ func (c EnvConfig) Validate() error {
 	if c.InsecureSkipVerify && !c.DevMode {
 		return fmt.Errorf("insecure-skip-verify can only be enabled in development mode")
 	}
+	if c.AuthMethod == AuthMethodUser && !c.DevMode &&
+		c.BFFMaaSAuthTokenHeader != "" && c.BFFMaaSAuthTokenHeader != c.AuthTokenHeader {
+		// The ingress must authenticate/strip this header before the request
+		// reaches AutoRAG; production must not forward a second, independently
+		// configurable identity header to the MaaS BFF.
+		return fmt.Errorf("BFF MaaS auth header must match the authenticated request header outside development mode")
+	}
 	return nil
 }

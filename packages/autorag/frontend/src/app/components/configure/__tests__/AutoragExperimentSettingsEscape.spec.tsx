@@ -86,7 +86,7 @@ describe('AutoragExperimentSettings Escape handling', () => {
 
     expect(onClose).not.toHaveBeenCalled();
     expect(revertChanges).not.toHaveBeenCalled();
-    expect(screen.getByTestId('experiment-settings-modal')).toBeInTheDocument();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
     expect(screen.getByTestId('llm-model-checkbox-model-c')).toBeChecked();
     await waitFor(() => expect(screen.queryByRole('tooltip')).not.toBeInTheDocument());
 
@@ -95,7 +95,7 @@ describe('AutoragExperimentSettings Escape handling', () => {
     await waitFor(() => {
       expect(onClose).toHaveBeenCalledTimes(1);
       expect(revertChanges).toHaveBeenCalledTimes(1);
-      expect(screen.queryByTestId('experiment-settings-modal')).not.toBeInTheDocument();
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });
 
     await user.click(screen.getByTestId('reopen-modal'));
@@ -132,7 +132,7 @@ describe('AutoragExperimentSettings Escape handling', () => {
     await waitFor(() => {
       expect(onClose).toHaveBeenCalledTimes(1);
       expect(revertChanges).toHaveBeenCalledTimes(1);
-      expect(screen.queryByTestId('experiment-settings-modal')).not.toBeInTheDocument();
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });
 
     await user.click(screen.getByTestId('reopen-modal'));
@@ -164,7 +164,7 @@ describe('AutoragExperimentSettings Escape handling', () => {
 
     expect(onClose).not.toHaveBeenCalled();
     expect(revertChanges).not.toHaveBeenCalled();
-    expect(screen.getByTestId('experiment-settings-modal')).toBeInTheDocument();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole('tooltip')).not.toBeInTheDocument());
 
     await user.keyboard('{Escape}');
@@ -172,7 +172,7 @@ describe('AutoragExperimentSettings Escape handling', () => {
     await waitFor(() => {
       expect(onClose).toHaveBeenCalledTimes(1);
       expect(revertChanges).toHaveBeenCalledTimes(1);
-      expect(screen.queryByTestId('experiment-settings-modal')).not.toBeInTheDocument();
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });
   });
 });

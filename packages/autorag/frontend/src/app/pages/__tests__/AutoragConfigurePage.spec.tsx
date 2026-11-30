@@ -70,53 +70,6 @@ jest.mock('react-router-dom', () => ({
   ),
 }));
 
-// Navigation tests isolate the page state machine. The dedicated AutoragCreate
-// component spec verifies that the production first step has no MaaS control;
-// this lightweight harness retains a source seed for the legacy page fixtures.
-jest.mock('~/app/components/create/AutoragCreate', () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { useFormContext } = require('react-hook-form');
-
-  const MockAutoragCreate = () => {
-    const { setValue, watch } = useFormContext();
-    return (
-      <div data-testid="autorag-create-test-harness">
-        <input
-          aria-label="Name"
-          value={watch('display_name') ?? ''}
-          onChange={(event) =>
-            setValue('display_name', event.currentTarget.value, { shouldValidate: true })
-          }
-        />
-        <textarea
-          aria-label="Description"
-          value={watch('description') ?? ''}
-          onChange={(event) =>
-            setValue('description', event.currentTarget.value, { shouldValidate: true })
-          }
-        />
-        <button
-          type="button"
-          data-testid="maas-secret-selector-select-secret"
-          onClick={() => setValue('maas_secret_name', 'Test MaaS Secret', { shouldValidate: true })}
-        >
-          Select Secret
-        </button>
-        <button
-          type="button"
-          data-testid="maas-secret-selector-select-second-secret"
-          onClick={() =>
-            setValue('maas_secret_name', 'Second MaaS Secret', { shouldValidate: true })
-          }
-        >
-          Select Second Secret
-        </button>
-      </div>
-    );
-  };
-  return { __esModule: true, default: MockAutoragCreate };
-});
-
 jest.mock('mod-arch-core', () => ({
   useNamespaceSelector: jest.fn().mockReturnValue({
     namespaces: [{ name: 'test-namespace' }, { name: 'other-namespace' }],
@@ -332,7 +285,16 @@ jest.mock('~/app/hooks/queries', () => ({
     error: null,
   })),
   useMaaSSubscriptionsQuery: jest.fn(() => ({
-    data: { subscriptions: [] },
+    data: {
+      subscriptions: [
+        {
+          name: 'default-subscription',
+          display_name: 'Default subscription',
+          priority: 1,
+          secret_name: 'autorag-maas-default-subscription-a1b2c3d4',
+        },
+      ],
+    },
     isLoading: false,
     isError: false,
     error: null,
@@ -522,13 +484,35 @@ const createTestQueryClient = () =>
     },
   });
 
-const renderWithProviders = (component: React.ReactElement) => {
+const renderWithProviders = (
+  component: React.ReactElement,
+  options: { seedDefaultMaaSSource?: boolean } = {},
+) => {
   const queryClient = createTestQueryClient();
+  // Page tests exercise navigation and run submission. Seed a valid source in
+  // that harness so those tests do not bypass the production tear-sheet flow;
+  // source selection/defaulting is covered by AutoragExperimentSettings tests.
+  const pageProps =
+    component.type === AutoragConfigurePage
+      ? (component.props as React.ComponentProps<typeof AutoragConfigurePage>)
+      : undefined;
+  const pageWithTestSource =
+    options.seedDefaultMaaSSource !== false &&
+    pageProps &&
+    !pageProps.initialValues?.maas_secret_name &&
+    !pageProps.initialValues?.maas_subscription
+      ? React.cloneElement(component, {
+          initialValues: {
+            ...pageProps.initialValues,
+            maas_subscription: 'default-subscription',
+          },
+        })
+      : component;
   return renderWithTracking(
     <QueryClientProvider client={queryClient}>
       {/* UIError behavior is tested in UIErrorHandler's own spec */}
       <UIErrorHandler id="test-uierror" uiErrorMappings={{}}>
-        <BrowserRouter>{component}</BrowserRouter>
+        <BrowserRouter>{pageWithTestSource}</BrowserRouter>
       </UIErrorHandler>
     </QueryClientProvider>,
   );
@@ -570,7 +554,17 @@ describe('AutoragConfigurePage', () => {
       // Check for form fields that are rendered by AutoragCreate
       expect(await screen.findByLabelText(/Name/i)).toBeInTheDocument();
       expect(await screen.findByLabelText(/Description/i)).toBeInTheDocument();
-      expect(await screen.findByText(/MaaS connection/i)).toBeInTheDocument();
+      expect(screen.queryByText(/MaaS connection/i)).not.toBeInTheDocument();
+    });
+
+    it('should preserve an empty MaaS source until the model tear sheet is saved', async () => {
+      const user = userEvent.setup();
+      renderWithProviders(<AutoragConfigurePage />, { seedDefaultMaaSSource: false });
+
+      await user.type(await screen.findByLabelText(/Name/i), 'No source run');
+      await user.click(await screen.findByRole('button', { name: 'Next' }));
+
+      expect(mockUseMaaSModelsQuery).toHaveBeenLastCalledWith('test-namespace', {});
     });
 
     it('should not show a Name validation error on a new run', async () => {
@@ -639,8 +633,6 @@ describe('AutoragConfigurePage', () => {
       await user.type(nameInput, 'Test Experiment');
 
       // Select Open GenAI Stack secret
-      const selectSecretButton = await screen.findByTestId('maas-secret-selector-select-secret');
-      await user.click(selectSecretButton);
 
       // Find the Next button (it should be enabled after form updates)
       const nextButton = await screen.findByRole('button', { name: 'Next' });
@@ -656,8 +648,6 @@ describe('AutoragConfigurePage', () => {
       await user.type(nameInput, 'Test Experiment');
 
       // Select Open GenAI Stack secret
-      const selectSecretButton = await screen.findByTestId('maas-secret-selector-select-secret');
-      await user.click(selectSecretButton);
 
       // Click Next button
       const nextButton = await screen.findByRole('button', { name: 'Next' });
@@ -669,48 +659,19 @@ describe('AutoragConfigurePage', () => {
       expect(screen.queryByLabelText(/Name/i)).not.toBeInTheDocument();
     });
 
-    it('should not start the MaaS model lookup before Next and should start it after Next', async () => {
+    it('should not mount the MaaS model lookup before Next', async () => {
       const user = userEvent.setup();
       renderWithProviders(<AutoragConfigurePage />);
 
       expect(mockUseMaaSModelsQuery).not.toHaveBeenCalled();
 
       await user.type(await screen.findByLabelText(/Name/i), 'Test Experiment');
-      await user.click(await screen.findByTestId('maas-secret-selector-select-secret'));
       await user.click(await screen.findByRole('button', { name: 'Next' }));
 
-      expect(mockUseMaaSModelsQuery).toHaveBeenLastCalledWith(
-        'test-namespace',
-        expect.objectContaining({ secretName: 'Test MaaS Secret' }),
-      );
-    });
-
-    it('should show one global MaaS model error notification with the exact copy', async () => {
-      const user = userEvent.setup();
-      mockUseMaaSModelsQuery.mockImplementation(
-        (_namespace: string, source: string | { secretName?: string; subscription?: string }) => {
-          const sourceName = typeof source === 'string' ? source : source.secretName;
-          return {
-            data: undefined,
-            isLoading: false,
-            isError: !!sourceName,
-            error: sourceName ? new Error('MaaS request failed') : null,
-          } as ReturnType<typeof useMaaSModelsQuery>;
-        },
-      );
-
-      renderWithProviders(<AutoragConfigurePage />);
-      await user.type(await screen.findByLabelText(/Name/i), 'Test Experiment');
-      await user.click(await screen.findByTestId('maas-secret-selector-select-secret'));
-      await user.click(await screen.findByRole('button', { name: 'Next' }));
-
-      await waitFor(() => {
-        expect(mockNotificationError).toHaveBeenCalledTimes(1);
+      expect(mockUseMaaSModelsQuery).toHaveBeenLastCalledWith('test-namespace', {
+        secretName: undefined,
+        subscription: 'default-subscription',
       });
-      expect(mockNotificationError).toHaveBeenCalledWith(
-        'Failed to load MaaS models',
-        'Check that the selected MaaS connection is valid and try again.',
-      );
     });
   });
 
@@ -732,9 +693,6 @@ describe('AutoragConfigurePage', () => {
       const nameInput = await screen.findByLabelText(/Name/i);
       await user.type(nameInput, 'Test Experiment');
 
-      const selectSecretButton = await screen.findByTestId('maas-secret-selector-select-secret');
-      await user.click(selectSecretButton);
-
       const nextButton = await screen.findByRole('button', { name: 'Next' });
       await user.click(nextButton);
 
@@ -754,9 +712,6 @@ describe('AutoragConfigurePage', () => {
 
       const descriptionInput = await screen.findByLabelText(/Description/i);
       await user.type(descriptionInput, 'Some description');
-
-      const selectSecretButton = await screen.findByTestId('maas-secret-selector-select-secret');
-      await user.click(selectSecretButton);
 
       const nextButton = await screen.findByRole('button', { name: 'Next' });
       await user.click(nextButton);
@@ -789,9 +744,6 @@ describe('AutoragConfigurePage', () => {
       const nameInput = await screen.findByLabelText(/Name/i);
       await user.type(nameInput, 'Test Experiment');
 
-      const selectSecretButton = await screen.findByTestId('maas-secret-selector-select-secret');
-      await user.click(selectSecretButton);
-
       const nextButton = await screen.findByRole('button', { name: 'Next' });
       await user.click(nextButton);
 
@@ -810,8 +762,6 @@ describe('AutoragConfigurePage', () => {
       await user.type(nameInput, 'My Experiment');
 
       // Select Open GenAI Stack secret
-      const selectSecretButton = await screen.findByTestId('maas-secret-selector-select-secret');
-      await user.click(selectSecretButton);
 
       // Click Next button to go to configure step
       const nextButton = await screen.findByRole('button', { name: 'Next' });
@@ -893,7 +843,6 @@ describe('AutoragConfigurePage', () => {
 
     const nameInput = await screen.findByLabelText(/Name/i);
     await user.type(nameInput, 'My Experiment');
-    await user.click(await screen.findByTestId('maas-secret-selector-select-secret'));
     await user.click(await screen.findByRole('button', { name: 'Next' }));
 
     const runButton = await screen.findByRole('button', { name: 'Create run' });
@@ -910,8 +859,6 @@ describe('AutoragConfigurePage', () => {
       await user.type(nameInput, 'My Experiment');
 
       // Select Open GenAI Stack secret
-      const selectSecretButton = await screen.findByTestId('maas-secret-selector-select-secret');
-      await user.click(selectSecretButton);
 
       // Go to configure step
       const nextButton = await screen.findByRole('button', { name: 'Next' });
@@ -921,9 +868,9 @@ describe('AutoragConfigurePage', () => {
       const backButton = await screen.findByRole('button', { name: 'Back' });
       await user.click(backButton);
 
-      // Should show create component again (has Name, Description, Open GenAI Stack connection)
+      // Should show the details-only create component again.
       expect(await screen.findByLabelText(/Name/i)).toBeInTheDocument();
-      expect(await screen.findByText(/MaaS connection/i)).toBeInTheDocument();
+      expect(screen.queryByText(/MaaS connection/i)).not.toBeInTheDocument();
       // Should NOT show configure component (Documents, Configure Details)
       expect(screen.queryByText('Knowledge setup')).not.toBeInTheDocument();
       expect(screen.queryByText('Configure details')).not.toBeInTheDocument();
@@ -941,8 +888,6 @@ describe('AutoragConfigurePage', () => {
       await user.type(descriptionInput, 'Preserved Description');
 
       // Select Open GenAI Stack secret
-      const selectSecretButton = await screen.findByTestId('maas-secret-selector-select-secret');
-      await user.click(selectSecretButton);
 
       // Go to configure step
       const nextButton = await screen.findByRole('button', { name: 'Next' });
@@ -964,9 +909,6 @@ describe('AutoragConfigurePage', () => {
       const nameInput = await screen.findByLabelText(/Name/i);
       await user.type(nameInput, 'My Experiment');
 
-      const selectOgxSecretButton = await screen.findByTestId('maas-secret-selector-select-secret');
-      await user.click(selectOgxSecretButton);
-
       const nextButton = await screen.findByRole('button', { name: 'Next' });
       await user.click(nextButton);
 
@@ -987,62 +929,6 @@ describe('AutoragConfigurePage', () => {
       ).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Browse bucket' })).toBeInTheDocument();
     });
-
-    it('should keep Create run disabled while the changed MaaS connection models are loading', async () => {
-      const user = userEvent.setup();
-      let secondMaaSModelsReady = false;
-      const readyModels = {
-        data: {
-          models: [
-            { id: 'llama-3-8b', type: 'llm', ready: true },
-            { id: 'text-embedding-ada-002', type: 'embedding', ready: true },
-          ],
-        },
-        isLoading: false,
-        isError: false,
-        error: null,
-      } as unknown as ReturnType<typeof useMaaSModelsQuery>;
-      const loadingModels = {
-        data: undefined,
-        isLoading: true,
-        isError: false,
-        error: null,
-      } as unknown as ReturnType<typeof useMaaSModelsQuery>;
-      mockUseMaaSModelsQuery.mockImplementation((_namespace, secretName) => {
-        if (secretName === 'Second MaaS Secret' && !secondMaaSModelsReady) {
-          return loadingModels;
-        }
-        return readyModels;
-      });
-
-      renderWithProviders(<AutoragConfigurePage />);
-
-      await user.type(await screen.findByLabelText(/Name/i), 'Test Experiment');
-      await user.click(await screen.findByTestId('maas-secret-selector-select-secret'));
-      await user.click(await screen.findByRole('button', { name: 'Next' }));
-
-      await user.click(await screen.findByTestId('aws-secret-selector-select-secret'));
-      await user.click(await screen.findByRole('button', { name: 'Browse bucket' }));
-      await user.click(await screen.findByTestId('file-explorer-select-file'));
-
-      const backButton = await screen.findByRole('button', { name: 'Back' });
-      await user.click(backButton);
-      await user.click(await screen.findByTestId('maas-secret-selector-select-second-secret'));
-      await user.click(await screen.findByRole('button', { name: 'Next' }));
-
-      const createRunButton = await screen.findByRole('button', { name: 'Create run' });
-      expect(createRunButton).toBeDisabled();
-      await user.click(createRunButton);
-      expect(mockMutateAsync).not.toHaveBeenCalled();
-
-      secondMaaSModelsReady = true;
-      await user.click(await screen.findByRole('button', { name: 'Back' }));
-      await user.click(await screen.findByRole('button', { name: 'Next' }));
-      await waitFor(() => expect(screen.getByRole('button', { name: 'Create run' })).toBeEnabled());
-      await user.click(screen.getByRole('button', { name: 'Create run' }));
-
-      await waitFor(() => expect(mockMutateAsync).toHaveBeenCalled());
-    });
   });
 
   describe('Configure step - Create run', () => {
@@ -1057,8 +943,6 @@ describe('AutoragConfigurePage', () => {
       await user.type(nameInput, 'Test Experiment');
 
       // Select Open GenAI Stack secret
-      const selectOgxSecretButton = await screen.findByTestId('maas-secret-selector-select-secret');
-      await user.click(selectOgxSecretButton);
 
       // Go to configure step
       const nextButton = await screen.findByRole('button', { name: 'Next' });
@@ -1094,8 +978,10 @@ describe('AutoragConfigurePage', () => {
         expect(mockMutateAsync).toHaveBeenCalledWith(
           expect.objectContaining({
             test_data_key: 'evaluation-dataset.json',
+            maas_subscription: 'default-subscription',
           }),
         );
+        expect(mockMutateAsync.mock.calls[0][0]).not.toHaveProperty('maas_secret_name');
       });
     });
 
@@ -1110,8 +996,6 @@ describe('AutoragConfigurePage', () => {
       await user.type(nameInput, 'Test Experiment');
 
       // Select Open GenAI Stack secret
-      const selectOgxSecretButton = await screen.findByTestId('maas-secret-selector-select-secret');
-      await user.click(selectOgxSecretButton);
 
       // Go to configure step
       const nextButton = await screen.findByRole('button', { name: 'Next' });
@@ -1156,8 +1040,6 @@ describe('AutoragConfigurePage', () => {
       await user.type(nameInput, 'Test Experiment');
 
       // Select Open GenAI Stack secret
-      const selectOgxSecretButton = await screen.findByTestId('maas-secret-selector-select-secret');
-      await user.click(selectOgxSecretButton);
 
       // Go to configure step
       const nextButton = await screen.findByRole('button', { name: 'Next' });
@@ -1202,8 +1084,6 @@ describe('AutoragConfigurePage', () => {
       await user.type(nameInput, 'Test Experiment');
 
       // Select Open GenAI Stack secret
-      const selectOgxSecretButton = await screen.findByTestId('maas-secret-selector-select-secret');
-      await user.click(selectOgxSecretButton);
 
       // Go to configure step
       const nextButton = await screen.findByRole('button', { name: 'Next' });
@@ -1243,9 +1123,6 @@ describe('AutoragConfigurePage', () => {
 
       const nameInput = await screen.findByLabelText(/Name/i);
       await user.type(nameInput, 'Upload Immediate Test');
-
-      const selectOgxSecretButton = await screen.findByTestId('maas-secret-selector-select-secret');
-      await user.click(selectOgxSecretButton);
 
       const nextButton = await screen.findByRole('button', { name: 'Next' });
       await user.click(nextButton);
@@ -1303,9 +1180,6 @@ describe('AutoragConfigurePage', () => {
       const nameInput = await screen.findByLabelText(/Name/i);
       await user.type(nameInput, 'Test Experiment');
 
-      const selectOgxSecretButton = await screen.findByTestId('maas-secret-selector-select-secret');
-      await user.click(selectOgxSecretButton);
-
       const nextButton = await screen.findByRole('button', { name: 'Next' });
       await user.click(nextButton);
 
@@ -1355,9 +1229,6 @@ describe('AutoragConfigurePage', () => {
 
       const nameInput = await screen.findByLabelText(/Name/i);
       await user.type(nameInput, 'Test Experiment');
-
-      const selectOgxSecretButton = await screen.findByTestId('maas-secret-selector-select-secret');
-      await user.click(selectOgxSecretButton);
 
       const nextButton = await screen.findByRole('button', { name: 'Next' });
       await user.click(nextButton);
@@ -1504,45 +1375,6 @@ describe('AutoragConfigurePage', () => {
       });
     });
 
-    it('should synchronize the restored MaaS selection with RHF after changing it and going Back', async () => {
-      mockMutateAsync.mockResolvedValue({ run_id: 'new-run-123' });
-      renderWithProviders(
-        <AutoragConfigurePage
-          initialValues={noChangeReconfigureInitialValues}
-          initialInputDataSecret={reconfigureInitialSecret}
-          initialMaaSSecret={reconfigureInitialOgxSecret}
-          sourceRunId="prev-run-456"
-          sourceRunName="Original Run"
-        />,
-      );
-
-      const user = userEvent.setup();
-      await waitFor(() => {
-        expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled();
-      });
-      await user.click(screen.getByTestId('maas-secret-selector-select-second-secret'));
-      expect(screen.getByTestId('maas-secret-selector-value')).toHaveTextContent('maas-secret-2');
-      await user.click(screen.getByRole('button', { name: 'Next' }));
-      await user.click(await screen.findByRole('button', { name: 'Back' }));
-
-      expect(screen.getByTestId('maas-secret-selector-value')).toHaveTextContent('maas-secret-2');
-      await waitFor(() => {
-        expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled();
-      });
-      await user.click(screen.getByRole('button', { name: 'Next' }));
-      expect(mockUseMaaSModelsQuery).toHaveBeenLastCalledWith(
-        'test-namespace',
-        'Second MaaS Secret',
-      );
-      await user.click(await screen.findByRole('button', { name: 'Create new run' }));
-
-      await waitFor(() => {
-        expect(mockMutateAsync).toHaveBeenCalledWith(
-          expect.objectContaining({ maas_secret_name: 'Second MaaS Secret' }),
-        );
-      });
-    });
-
     it('should fire with success: true and an empty changedFields when nothing was changed', async () => {
       mockMutateAsync.mockResolvedValue({ run_id: 'new-run-123' });
       renderWithProviders(
@@ -1587,8 +1419,6 @@ describe('AutoragConfigurePage', () => {
 
       const nameInput = await screen.findByLabelText(/Name/i);
       await user.type(nameInput, 'Test Experiment');
-      const selectOgxSecretButton = await screen.findByTestId('maas-secret-selector-select-secret');
-      await user.click(selectOgxSecretButton);
       const nextButton = await screen.findByRole('button', { name: 'Next' });
       await user.click(nextButton);
 
@@ -1816,8 +1646,6 @@ describe('AutoragConfigurePage', () => {
 
       const nameInput = await screen.findByLabelText(/Name/i);
       await user.type(nameInput, 'Test Experiment');
-      const selectOgxSecretButton = await screen.findByTestId('maas-secret-selector-select-secret');
-      await user.click(selectOgxSecretButton);
       const nextButton = await screen.findByRole('button', { name: 'Next' });
       await user.click(nextButton);
 
@@ -1837,8 +1665,6 @@ describe('AutoragConfigurePage', () => {
 
       const nameInput = await screen.findByLabelText(/Name/i);
       await user.type(nameInput, 'Test Experiment');
-      const selectOgxSecretButton = await screen.findByTestId('maas-secret-selector-select-secret');
-      await user.click(selectOgxSecretButton);
       const nextButton = await screen.findByRole('button', { name: 'Next' });
       await user.click(nextButton);
 
@@ -1866,8 +1692,6 @@ describe('AutoragConfigurePage', () => {
 
       const nameInput = await screen.findByLabelText(/Name/i);
       await user.type(nameInput, 'Test Experiment');
-      const selectOgxSecretButton = await screen.findByTestId('maas-secret-selector-select-secret');
-      await user.click(selectOgxSecretButton);
       const nextButton = await screen.findByRole('button', { name: 'Next' });
       await user.click(nextButton);
 
@@ -1887,10 +1711,6 @@ describe('AutoragConfigurePage', () => {
       // is provided (the SecretSelector can't visually reflect a pre-existing value), so it must
       // be re-selected — via a freshly-queried button, since AutoragCreate's remount detaches the
       // one captured above — before Next is enabled again.
-      const selectOgxSecretButtonAfterBack = await screen.findByTestId(
-        'maas-secret-selector-select-secret',
-      );
-      await user.click(selectOgxSecretButtonAfterBack);
       const nextButtonAgain = await screen.findByRole('button', { name: 'Next' });
       await waitFor(() => {
         expect(nextButtonAgain).toBeEnabled();
@@ -1914,8 +1734,6 @@ describe('AutoragConfigurePage', () => {
 
       const nameInput = await screen.findByLabelText(/Name/i);
       await user.type(nameInput, 'Test Experiment');
-      const selectOgxSecretButton = await screen.findByTestId('maas-secret-selector-select-secret');
-      await user.click(selectOgxSecretButton);
       const nextButton = await screen.findByRole('button', { name: 'Next' });
       await user.click(nextButton);
 
@@ -1968,8 +1786,6 @@ describe('AutoragConfigurePage', () => {
 
       const nameInput = await screen.findByLabelText(/Name/i);
       await user.type(nameInput, 'Test Experiment');
-      const selectOgxSecretButton = await screen.findByTestId('maas-secret-selector-select-secret');
-      await user.click(selectOgxSecretButton);
       const nextButton = await screen.findByRole('button', { name: 'Next' });
       await user.click(nextButton);
 
@@ -2278,11 +2094,6 @@ describe('AutoragConfigurePage', () => {
         />,
       );
 
-      // Verify the prefilled Open GenAI Stack secret is shown
-      expect(await screen.findByTestId('maas-secret-selector-value')).toHaveTextContent(
-        'maas-secret-1',
-      );
-
       const nextButton = await screen.findByRole('button', { name: 'Next' });
       await waitFor(() => {
         expect(nextButton).toBeEnabled();
@@ -2301,8 +2112,6 @@ describe('AutoragConfigurePage', () => {
       await user.type(nameInput, 'New Run');
 
       // Select Open GenAI Stack secret
-      const selectSecretButton = await screen.findByTestId('maas-secret-selector-select-secret');
-      await user.click(selectSecretButton);
 
       const nextButton = await screen.findByRole('button', { name: 'Next' });
       await waitFor(() => {
@@ -2357,11 +2166,6 @@ describe('AutoragConfigurePage', () => {
         />,
       );
 
-      // Verify the prefilled Open GenAI Stack secret is shown
-      expect(await screen.findByTestId('maas-secret-selector-value')).toHaveTextContent(
-        'maas-secret-1',
-      );
-
       const nextButton = await screen.findByRole('button', { name: 'Next' });
       await waitFor(() => {
         expect(nextButton).toBeEnabled();
@@ -2405,11 +2209,6 @@ describe('AutoragConfigurePage', () => {
 
       const navigateToConfigure = async () => {
         const user = userEvent.setup();
-
-        // Verify the prefilled Open GenAI Stack secret is shown
-        expect(await screen.findByTestId('maas-secret-selector-value')).toHaveTextContent(
-          'maas-secret-1',
-        );
 
         const nextButton = await screen.findByRole('button', { name: 'Next' });
         await waitFor(() => {
@@ -2591,8 +2390,6 @@ describe('AutoragConfigurePage', () => {
       await user.type(descriptionInput, 'Persistent Description');
 
       // Select secret
-      const selectSecretButton = await screen.findByTestId('maas-secret-selector-select-secret');
-      await user.click(selectSecretButton);
 
       // Go to configure
       const nextButton = await screen.findByRole('button', { name: 'Next' });
@@ -2605,12 +2402,6 @@ describe('AutoragConfigurePage', () => {
       // Verify form data is preserved
       expect(nameInput).toHaveValue('Persistent Experiment');
       expect(descriptionInput).toHaveValue('Persistent Description');
-
-      // Re-select secret (it's reset on component mount as per AutoragCreate.tsx)
-      const selectSecretButtonAgain = await screen.findByTestId(
-        'maas-secret-selector-select-secret',
-      );
-      await user.click(selectSecretButtonAgain);
 
       // Go to configure again
       await user.click(await screen.findByRole('button', { name: 'Next' }));

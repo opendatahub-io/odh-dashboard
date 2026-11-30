@@ -45,9 +45,44 @@ When a pipeline is submitted with `maas_subscription`, AutoRAG creates a regular
 and stores it in the deterministic Secret. The Secret is marked with non-secret ownership,
 subscription, and key-ID annotations. Existing unmarked Secrets with the deterministic name are
 never overwritten. A failed pipeline submission restores the prior generated Secret (or deletes a
-newly-created one) and revokes the new key. After a successful submission, the previous key is
-revoked best-effort; a cleanup failure is logged without failing the run. Expiration is not exposed
-to users.
+newly-created one) and revokes the new key. Rotations are serialized within a BFF process and use
+Kubernetes resourceVersion preconditions; a concurrent rotation that has already revoked the
+previous key is never rolled back onto. After a successful submission, the previous key is revoked
+best-effort; failures are recorded in non-secret pending/revoked-key annotations and retried on the
+next rotation without failing the run. Expiration is not exposed to users.
+
+The pipeline lifecycle intentionally preserves two product decisions: an ambiguous pipeline-create
+error is treated as a failed create and triggers rollback, and the previous key is revoked after a
+successful create. A future idempotency/credential-retention design is required to distinguish a
+request accepted by KFP whose response was lost or to retain credentials for already-running
+pipelines.
+
+In `user_token` mode, generated Secret lifecycle operations use the forwarded user's Kubernetes
+token. The user therefore needs namespace-scoped `get`, `create`, `patch`, and `delete` access to
+the generated Secret. The AutoRAG service-account ClusterRole deliberately does not grant
+cluster-wide Secret access.
+
+The shipped AutoRAG deployment runs one BFF replica. In-process rotation locks serialize requests
+within that replica; Kubernetes resourceVersion preconditions and conservative rollback behavior
+protect the Secret if replicas are ever scaled. A distributed Lease should be added before scaling
+the rotation workflow horizontally.
+
+### Rotation operations and recovery
+
+The following annotations are safe to inspect because they contain no Secret data:
+
+```bash
+kubectl -n "$NAMESPACE" get secret "$SECRET_NAME" \
+  -o jsonpath='{.metadata.annotations.autorag\.opendatahub\.io/maas-key-id}{"\n"}{.metadata.annotations.autorag\.opendatahub\.io/maas-pending-revocations}{"\n"}{.metadata.annotations.autorag\.opendatahub\.io/maas-rollback-pending}{"\n"}'
+```
+
+Alert when `maas-pending-revocations` or `maas-rollback-pending` remains non-empty across a
+24-hour key lifetime or when the `failed to revoke` / `failed to persist MaaS key lifecycle state`
+log messages repeat. During recovery, retry the pipeline/rotation after verifying the generated
+Secret still points to the retained key; use the MaaS BFF API-key revoke operation for each
+pending key ID, then remove the corresponding ID from the annotation through the
+namespace-authorized Kubernetes client. Never print or copy `MAAS_API_KEY` or the Secret's `data`
+field into logs or tickets.
 
 ## Selected Secret
 
@@ -71,7 +106,7 @@ Valid base paths are preserved before `/v1/models` is appended.
 
 ## Response
 
-The response is an AutoRAG-owned envelope containing the complete unfiltered upstream model list:
+The response is an AutoRAG-owned envelope containing the model list for the selected source:
 
 ```json
 {
@@ -96,6 +131,7 @@ Only `id`, optional display metadata, optional `owned_by`, and `ready` are expos
 - `400`: missing or invalid query parameters, incomplete selected Secret, or invalid MaaS URL
 - `401`/`403`: upstream or Kubernetes authorization failure
 - `404`: selected Secret or upstream resource not found
+- `500`: unexpected internal failure
 - `502`: invalid or unreachable upstream response/connection
 - `503`: MaaS temporarily unavailable or timed out
 

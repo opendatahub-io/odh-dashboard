@@ -384,7 +384,8 @@ The request body accepts AutoRAG-specific parameters. The BFF translates these i
 | `input_data_secret_name` | string | Yes | Name of the K8s secret containing input data credentials |
 | `input_data_bucket_name` | string | Yes | S3 bucket name for input data |
 | `input_data_keys` | string[] | Yes | Ordered object keys within the input data bucket; 1 to 10 keys are supported by the public request contract |
-| `maas_secret_name` | string | Yes | Name of the K8s secret containing `MAAS_BASE_URL` and `MAAS_API_KEY` |
+| `maas_secret_name` | string | One of these | Name of a manually managed K8s secret containing `MAAS_BASE_URL` and `MAAS_API_KEY` |
+| `maas_subscription` | string | One of these | MaaS subscription identifier; AutoRAG generates the namespace-scoped credential Secret at submission time |
 | `db_secret_name` | string | Yes | Name of the K8s secret containing the selected database connection |
 | `embedding_models` | string[] | No | List of embedding model identifiers |
 | `generation_models` | string[] | No | List of generation model identifiers |
@@ -395,7 +396,7 @@ The request body accepts AutoRAG-specific parameters. The BFF translates these i
 - Unknown JSON fields are rejected (strict decoding)
 - `input_data_keys` supports one to ten input locations in the public request contract. The current UI selects one location.
 - `input_data_keys` is forwarded to KFP as the ordered list of input locations. `input_data_key` is not part of the public create request contract or new-run runtime parameters.
-- `maas_secret_name` and `db_secret_name` are required for new creation flows. Legacy provider fields remain readable for existing results and compatibility paths.
+- Exactly one of `maas_secret_name` or `maas_subscription` is required for new creation flows. Legacy provider fields remain readable for existing results and compatibility paths.
 - `pipeline_id` and `pipeline_version_id` are automatically discovered and injected by the BFF - no manual configuration needed
 - The BFF injects `plugins_input.mlflow.disabled: true` on every created run (optimization and
   indexing), disabling the platform MLflow integration (AutoRAG owns its own experiment tracking)

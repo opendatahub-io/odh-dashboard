@@ -3,10 +3,13 @@ package kubernetes
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 
 	v1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
@@ -29,7 +32,6 @@ type Client interface {
 	GetResource(ctx context.Context, gvr schema.GroupVersionResource, namespace, name string) (*unstructured.Unstructured, error)
 	CreateResource(ctx context.Context, gvr schema.GroupVersionResource, namespace string, obj *unstructured.Unstructured) (*unstructured.Unstructured, error)
 	PatchResource(ctx context.Context, gvr schema.GroupVersionResource, namespace, name string, patchType types.PatchType, patchData []byte) (*unstructured.Unstructured, error)
-	DeleteResource(ctx context.Context, gvr schema.GroupVersionResource, namespace, name string) error
 
 	// Deployment operations
 	PatchDeployment(ctx context.Context, namespace, name string, patchType types.PatchType, patchData []byte) error
@@ -70,7 +72,6 @@ type Service interface {
 	GetResource(ctx context.Context, gvr schema.GroupVersionResource, namespace, name string) (*unstructured.Unstructured, error)
 	CreateResource(ctx context.Context, gvr schema.GroupVersionResource, namespace string, obj *unstructured.Unstructured) (*unstructured.Unstructured, error)
 	PatchResource(ctx context.Context, gvr schema.GroupVersionResource, namespace, name string, patchType types.PatchType, patchData []byte) (*unstructured.Unstructured, error)
-	DeleteResource(ctx context.Context, gvr schema.GroupVersionResource, namespace, name string) error
 	PatchDeployment(ctx context.Context, namespace, name string, patchType types.PatchType, patchData []byte) error
 	DiscoverResourceGVR(ctx context.Context, group, resource, namespace string, knownVersions []string) (schema.GroupVersionResource, error)
 }
@@ -83,6 +84,8 @@ type service struct {
 	Client Client
 	Logger *slog.Logger
 }
+
+var secretResourceGVR = schema.GroupVersionResource{Version: "v1", Resource: "secrets"}
 
 // Compile-time interface check.
 var _ Service = (*service)(nil)
@@ -272,6 +275,124 @@ func (s *service) GetSecret(ctx context.Context, namespace, secretName string) (
 	return secret, nil
 }
 
+// UpsertSecret creates a Secret when it does not exist or replaces its
+// user-managed fields with a merge patch when it does. When
+// expectedResourceVersion is non-nil, the operation is guarded by that
+// resourceVersion (an empty value means the caller expects the Secret to be
+// absent). This keeps product-specific Secret rotation logic on top of a
+// reusable, namespace-scoped Kubernetes capability.
+func UpsertSecret(
+	ctx context.Context,
+	service Service,
+	namespace string,
+	secret *v1.Secret,
+	expectedResourceVersion *string,
+) (*v1.Secret, error) {
+	if secret == nil {
+		return nil, fmt.Errorf("%w: Secret must not be nil", ErrInvalid)
+	}
+	if secret.Name == "" {
+		return nil, fmt.Errorf("%w: Secret name must not be empty", ErrInvalid)
+	}
+
+	current, err := service.GetSecret(ctx, namespace, secret.Name)
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		return nil, err
+	}
+	if errors.Is(err, ErrNotFound) {
+		current = nil
+	}
+
+	if expectedResourceVersion != nil {
+		expected := *expectedResourceVersion
+		if current == nil {
+			if expected != "" {
+				return nil, fmt.Errorf("%w: expected Secret %q resourceVersion %q, but it was not found", ErrConflict, secret.Name, expected)
+			}
+		} else if current.ResourceVersion != expected {
+			return nil, fmt.Errorf("%w: Secret %q changed from resourceVersion %q to %q", ErrConflict, secret.Name, expected, current.ResourceVersion)
+		}
+	}
+
+	desired := secret.DeepCopy()
+	desired.Namespace = namespace
+	desired.TypeMeta = metav1.TypeMeta{APIVersion: "v1", Kind: "Secret"}
+	if current == nil {
+		object, err := secretToUnstructured(desired)
+		if err != nil {
+			return nil, err
+		}
+		created, err := service.CreateResource(ctx, secretResourceGVR, namespace, object)
+		if err != nil {
+			return nil, err
+		}
+		return unstructuredToSecret(created)
+	}
+
+	annotations := desired.Annotations
+	if annotations == nil {
+		annotations = current.Annotations
+	}
+	labels := desired.Labels
+	if labels == nil {
+		labels = current.Labels
+	}
+	patch := map[string]interface{}{
+		"metadata": map[string]interface{}{
+			"annotations":     annotations,
+			"labels":          labels,
+			"resourceVersion": current.ResourceVersion,
+		},
+		"data":       desired.Data,
+		"stringData": desired.StringData,
+		"type":       desired.Type,
+		"immutable":  desired.Immutable,
+	}
+	patchData, err := json.Marshal(patch)
+	if err != nil {
+		return nil, fmt.Errorf("%w: encode Secret patch: %v", ErrInvalid, err)
+	}
+	patched, err := service.PatchResource(
+		ctx,
+		secretResourceGVR,
+		namespace,
+		secret.Name,
+		types.MergePatchType,
+		patchData,
+	)
+	if err != nil {
+		return nil, err
+	}
+	return unstructuredToSecret(patched)
+}
+
+func secretToUnstructured(secret *v1.Secret) (*unstructured.Unstructured, error) {
+	payload, err := json.Marshal(secret)
+	if err != nil {
+		return nil, fmt.Errorf("%w: encode Secret: %v", ErrInvalid, err)
+	}
+	var object map[string]interface{}
+	if err := json.Unmarshal(payload, &object); err != nil {
+		return nil, fmt.Errorf("%w: decode Secret: %v", ErrInvalid, err)
+	}
+	return &unstructured.Unstructured{Object: object}, nil
+}
+
+func unstructuredToSecret(object *unstructured.Unstructured) (*v1.Secret, error) {
+	if object == nil {
+		return nil, fmt.Errorf("%w: Kubernetes returned an empty Secret", ErrInvalid)
+	}
+	payload, err := json.Marshal(object.Object)
+	if err != nil {
+		return nil, fmt.Errorf("%w: encode returned Secret: %v", ErrInvalid, err)
+	}
+	var secret v1.Secret
+	if err := json.Unmarshal(payload, &secret); err != nil {
+		return nil, fmt.Errorf("%w: decode returned Secret: %v", ErrInvalid, err)
+	}
+	return &secret, nil
+}
+
 // --- User & Auth ---
 
 func (s *service) GetUser(ctx context.Context) (string, error) {
@@ -432,6 +553,13 @@ func (s *service) PatchResource(ctx context.Context, gvr schema.GroupVersionReso
 	return resource, nil
 }
 
+// ResourceDeleter is the optional generic delete capability. It is kept
+// separate from Service/Client so adding delete support does not break
+// downstream interface implementations.
+type ResourceDeleter interface {
+	DeleteResource(context.Context, schema.GroupVersionResource, string, string) error
+}
+
 func (s *service) DeleteResource(ctx context.Context, gvr schema.GroupVersionResource, namespace, name string) error {
 	logger := s.loggerWithIdentity(ctx)
 	logger.Info("deleting resource", "gvr", gvr, "namespace", namespace, "name", name)
@@ -445,12 +573,77 @@ func (s *service) DeleteResource(ctx context.Context, gvr schema.GroupVersionRes
 		return err
 	}
 
-	if err := s.Client.DeleteResource(ctx, gvr, namespace, name); err != nil {
+	deleter, ok := s.Client.(ResourceDeleter)
+	if !ok {
+		return fmt.Errorf("%w: Kubernetes client does not support resource deletion", ErrInvalid)
+	}
+	if err := deleter.DeleteResource(ctx, gvr, namespace, name); err != nil {
 		s.Logger.Error("failed to delete resource", "gvr", gvr, "namespace", namespace, "name", name, "error", err)
 		return TranslateK8sError(err, gvr.Resource, "delete")
 	}
 
 	return nil
+}
+
+// DeleteResourceWithResourceVersion uses a Kubernetes precondition when the
+// underlying client supports it, preventing a stale rollback from deleting a
+// newer resource. Test/fake clients without the optional capability fall back
+// to the existing namespace-scoped delete operation.
+func (s *service) DeleteResourceWithResourceVersion(
+	ctx context.Context,
+	gvr schema.GroupVersionResource,
+	namespace,
+	name,
+	resourceVersion string,
+) error {
+	if err := ValidateNamespaceName(namespace); err != nil {
+		return err
+	}
+	if err := ValidateResourceName(gvr.Resource, name); err != nil {
+		return err
+	}
+	if deleter, ok := s.Client.(interface {
+		DeleteResourceWithResourceVersion(context.Context, schema.GroupVersionResource, string, string, string) error
+	}); ok {
+		return TranslateK8sError(
+			deleter.DeleteResourceWithResourceVersion(ctx, gvr, namespace, name, resourceVersion),
+			gvr.Resource,
+			"delete",
+		)
+	}
+	return s.DeleteResource(ctx, gvr, namespace, name)
+}
+
+// DeleteResourceWithResourceVersion exposes the optional precondition-aware
+// operation without expanding the shared Service interface used by consumers.
+func DeleteResourceWithResourceVersion(
+	ctx context.Context,
+	service Service,
+	gvr schema.GroupVersionResource,
+	namespace,
+	name,
+	resourceVersion string,
+) error {
+	if deleter, ok := service.(interface {
+		DeleteResourceWithResourceVersion(context.Context, schema.GroupVersionResource, string, string, string) error
+	}); ok {
+		return deleter.DeleteResourceWithResourceVersion(ctx, gvr, namespace, name, resourceVersion)
+	}
+	return DeleteResource(ctx, service, gvr, namespace, name)
+}
+
+// DeleteResource invokes the optional generic delete capability.
+func DeleteResource(
+	ctx context.Context,
+	service Service,
+	gvr schema.GroupVersionResource,
+	namespace,
+	name string,
+) error {
+	if deleter, ok := service.(ResourceDeleter); ok {
+		return deleter.DeleteResource(ctx, gvr, namespace, name)
+	}
+	return fmt.Errorf("%w: Kubernetes service does not support resource deletion", ErrInvalid)
 }
 
 func (s *service) PatchDeployment(ctx context.Context, namespace, name string, patchType types.PatchType, patchData []byte) error {

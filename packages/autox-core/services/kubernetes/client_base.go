@@ -66,6 +66,21 @@ func (c *baseClient) DeleteResource(ctx context.Context, gvr schema.GroupVersion
 	return c.DynamicClient.Resource(gvr).Namespace(namespace).Delete(timeoutCtx, name, metav1.DeleteOptions{})
 }
 
+func (c *baseClient) DeleteResourceWithResourceVersion(
+	ctx context.Context,
+	gvr schema.GroupVersionResource,
+	namespace,
+	name,
+	resourceVersion string,
+) error {
+	timeoutCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+
+	return c.DynamicClient.Resource(gvr).Namespace(namespace).Delete(timeoutCtx, name, metav1.DeleteOptions{
+		Preconditions: &metav1.Preconditions{ResourceVersion: &resourceVersion},
+	})
+}
+
 func (c *baseClient) PatchDeployment(ctx context.Context, namespace, name string, patchType types.PatchType, patchData []byte) error {
 	timeoutCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()

@@ -92,23 +92,18 @@ func (h *MaaSHandler) MaaSSubscriptionsHandler(w http.ResponseWriter, r *http.Re
 }
 
 func (h *MaaSHandler) handleMaaSError(w http.ResponseWriter, r *http.Request, err error) {
+	if mapMaaSBFFError(h.logger, w, r, err) {
+		return
+	}
 	switch {
-	case errors.Is(err, maas.ErrMaaSBFFTokenUnavailable):
-		unauthorizedResponse(h.logger, w, r, "subscription automation requires an authenticated user token")
 	case errors.Is(err, repositories.ErrMaaSSubscriptionNotFound):
-		badRequestResponse(h.logger, w, r, err.Error())
+		notFoundResponseWithMessage(h.logger, w, r, err.Error())
 	case errors.Is(err, repositories.ErrMaaSSecretCollision):
+		conflictResponse(h.logger, w, r, err.Error())
+	case errors.Is(err, kubernetes.ErrConflict):
 		conflictResponse(h.logger, w, r, err.Error())
 	case errors.Is(err, repositories.ErrMaaSSubscriptionUnavailable):
 		serviceUnavailableResponse(h.logger, w, r, err)
-	case errors.Is(err, maas.ErrMaaSBFFInvalidResponse):
-		errorResponse(h.logger, w, r, &integrations.HTTPError{
-			StatusCode: http.StatusBadGateway,
-			ErrorResponse: integrations.ErrorResponse{
-				Code:    "bad_gateway",
-				Message: "MaaS is temporarily unavailable",
-			},
-		})
 	case errors.Is(err, kubernetes.ErrNotFound):
 		notFoundResponseWithMessage(h.logger, w, r, err.Error())
 	case errors.Is(err, kubernetes.ErrForbidden):
@@ -118,28 +113,6 @@ func (h *MaaSHandler) handleMaaSError(w http.ResponseWriter, r *http.Request, er
 	case errors.Is(err, kubernetes.ErrInvalid), errors.Is(err, kubernetes.ErrBadRequest), errors.Is(err, repositories.ErrMaaSCredentialValidation):
 		badRequestResponse(h.logger, w, r, err.Error())
 	default:
-		var bffErr *maas.MaaSBFFError
-		if errors.As(err, &bffErr) {
-			switch bffErr.StatusCode {
-			case http.StatusUnauthorized:
-				unauthorizedResponse(h.logger, w, r, bffErr.Message)
-			case http.StatusForbidden:
-				forbiddenResponse(h.logger, w, r, bffErr.Message)
-			case http.StatusBadGateway:
-				errorResponse(h.logger, w, r, &integrations.HTTPError{
-					StatusCode: http.StatusBadGateway,
-					ErrorResponse: integrations.ErrorResponse{
-						Code:    "bad_gateway",
-						Message: "MaaS is temporarily unavailable",
-					},
-				})
-			case http.StatusServiceUnavailable:
-				serviceUnavailableResponse(h.logger, w, r, bffErr)
-			default:
-				badRequestResponse(h.logger, w, r, bffErr.Message)
-			}
-			return
-		}
 		var maaSErr *maas.MaaSError
 		if !errors.As(err, &maaSErr) {
 			serverErrorResponse(h.logger, w, r, err)
@@ -147,6 +120,46 @@ func (h *MaaSHandler) handleMaaSError(w http.ResponseWriter, r *http.Request, er
 		}
 		h.handleMaaSClientError(w, r, maaSErr)
 	}
+}
+
+func mapMaaSBFFError(logger *slog.Logger, w http.ResponseWriter, r *http.Request, err error) bool {
+	if errors.Is(err, maas.ErrMaaSBFFTokenUnavailable) {
+		unauthorizedResponse(logger, w, r, "subscription automation requires an authenticated user token")
+		return true
+	}
+	if errors.Is(err, maas.ErrMaaSBFFInvalidResponse) {
+		errorResponse(logger, w, r, &integrations.HTTPError{
+			StatusCode: http.StatusBadGateway,
+			ErrorResponse: integrations.ErrorResponse{
+				Code:    "bad_gateway",
+				Message: "MaaS is temporarily unavailable",
+			},
+		})
+		return true
+	}
+	var bffErr *maas.MaaSBFFError
+	if !errors.As(err, &bffErr) {
+		return false
+	}
+	switch bffErr.StatusCode {
+	case http.StatusUnauthorized:
+		unauthorizedResponse(logger, w, r, bffErr.Message)
+	case http.StatusForbidden:
+		forbiddenResponse(logger, w, r, bffErr.Message)
+	case http.StatusBadGateway, http.StatusInternalServerError:
+		errorResponse(logger, w, r, &integrations.HTTPError{
+			StatusCode: http.StatusBadGateway,
+			ErrorResponse: integrations.ErrorResponse{
+				Code:    "bad_gateway",
+				Message: "MaaS is temporarily unavailable",
+			},
+		})
+	case http.StatusServiceUnavailable:
+		serviceUnavailableResponse(logger, w, r, bffErr)
+	default:
+		badRequestResponse(logger, w, r, bffErr.Message)
+	}
+	return true
 }
 
 func (h *MaaSHandler) handleMaaSClientError(w http.ResponseWriter, r *http.Request, err *maas.MaaSError) {

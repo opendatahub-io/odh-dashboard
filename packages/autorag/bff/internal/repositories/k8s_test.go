@@ -16,11 +16,12 @@ import (
 
 // mockK8sService stubs the kubernetes.Service interface for repository tests.
 type mockK8sService struct {
-	getSecretInfosFn func(ctx context.Context, namespace string) ([]kubernetes.SecretInfo, error)
-	getSecretFn      func(ctx context.Context, namespace, name string) (*v1.Secret, error)
-	createResourceFn func(ctx context.Context, gvr schema.GroupVersionResource, namespace string, obj *unstructured.Unstructured) (*unstructured.Unstructured, error)
-	patchResourceFn  func(ctx context.Context, gvr schema.GroupVersionResource, namespace, name string, patchType types.PatchType, patchData []byte) (*unstructured.Unstructured, error)
-	deleteResourceFn func(ctx context.Context, gvr schema.GroupVersionResource, namespace, name string) error
+	getSecretInfosFn    func(ctx context.Context, namespace string) ([]kubernetes.SecretInfo, error)
+	getSecretFn         func(ctx context.Context, namespace, name string) (*v1.Secret, error)
+	canAccessResourceFn func(ctx context.Context, namespace, verb, group, resource, name string) (bool, error)
+	createResourceFn    func(ctx context.Context, gvr schema.GroupVersionResource, namespace string, obj *unstructured.Unstructured) (*unstructured.Unstructured, error)
+	patchResourceFn     func(ctx context.Context, gvr schema.GroupVersionResource, namespace, name string, patchType types.PatchType, patchData []byte) (*unstructured.Unstructured, error)
+	deleteResourceFn    func(ctx context.Context, gvr schema.GroupVersionResource, namespace, name string) error
 }
 
 func (m *mockK8sService) GetSecretInfos(ctx context.Context, namespace string) ([]kubernetes.SecretInfo, error) {
@@ -59,8 +60,18 @@ func (m *mockK8sService) IsClusterAdmin(context.Context) (bool, error) {
 func (m *mockK8sService) GetUserInfo(context.Context) (*kubernetes.UserInfo, error) {
 	return nil, nil
 }
-func (m *mockK8sService) CanAccessResource(context.Context, string, string, string, string, string) (bool, error) {
-	return false, nil
+func (m *mockK8sService) CanAccessResource(
+	ctx context.Context,
+	namespace,
+	verb,
+	group,
+	resource,
+	name string,
+) (bool, error) {
+	if m.canAccessResourceFn != nil {
+		return m.canAccessResourceFn(ctx, namespace, verb, group, resource, name)
+	}
+	return true, nil
 }
 func (m *mockK8sService) ListResources(context.Context, schema.GroupVersionResource, string) (*unstructured.UnstructuredList, error) {
 	return nil, nil

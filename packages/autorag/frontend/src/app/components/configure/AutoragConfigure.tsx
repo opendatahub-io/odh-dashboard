@@ -100,7 +100,7 @@ import {
   REQUIRED_CONNECTION_SECRET_KEYS,
 } from '~/app/utilities/const';
 import { metricDomId, parseMetricReference } from '~/app/utilities/metricUtils';
-import type { SecretListItem } from '~/app/types';
+import type { MaaSModelAccessSource, SecretListItem } from '~/app/types';
 import { autoragExperimentsPathname } from '~/app/utilities/routes';
 import { getMetricDescription } from '~/app/utilities/metricDisplay';
 import {
@@ -204,6 +204,7 @@ function AutoragConfigure({
   );
 
   const [isExperimentSettingsOpen, setIsExperimentSettingsOpen] = useState<boolean>(false);
+  const [maasPreviewSource, setMaaSPreviewSource] = useState<MaaSModelAccessSource>();
   const [isMetricSelectOpen, setIsMetricSelectOpen] = useState(false);
   const [isTemplateModalOpen, setIsTemplateModalOpen] = useState(false);
   const initialInputDataKey = initialValues?.input_data_keys?.[0];
@@ -241,12 +242,36 @@ function AutoragConfigure({
   const maasSubscription = form.watch('maas_subscription');
   const maasSubscriptionsQuery = useMaaSSubscriptionsQuery(namespace ?? '');
   const maasSecretsQuery = useSecretsQuery(namespace ?? '', 'maas');
+  const committedMaaSSource = React.useMemo<MaaSModelAccessSource | undefined>(() => {
+    if (maasSubscription) {
+      return { kind: 'subscription', name: maasSubscription, label: maasSubscription };
+    }
+    if (maasSecretName) {
+      const generatedSubscription = maasSubscriptionsQuery.data?.subscriptions.find(
+        (subscription) => subscription.secret_name === maasSecretName,
+      );
+      if (generatedSubscription) {
+        return {
+          kind: 'subscription',
+          name: generatedSubscription.name,
+          label: generatedSubscription.display_name || generatedSubscription.name,
+        };
+      }
+      return { kind: 'secret', name: maasSecretName, label: maasSecretName };
+    }
+    return undefined;
+  }, [maasSecretName, maasSubscription, maasSubscriptionsQuery.data]);
+  const sourceForModels = isExperimentSettingsOpen ? maasPreviewSource : committedMaaSSource;
   const maasSource = React.useMemo(
-    () => ({
-      secretName: maasSubscription ? undefined : maasSecretName || undefined,
-      subscription: maasSubscription || undefined,
-    }),
-    [maasSecretName, maasSubscription],
+    () =>
+      sourceForModels
+        ? {
+            secretName: sourceForModels.kind === 'secret' ? sourceForModels.name : undefined,
+            subscription:
+              sourceForModels.kind === 'subscription' ? sourceForModels.name : undefined,
+          }
+        : {},
+    [sourceForModels],
   );
   const maasModelsQuery = useMaaSModelsQuery(namespace ?? '', maasSource);
   const maasModels = React.useMemo(
@@ -256,11 +281,7 @@ function AutoragConfigure({
   const hasMaaSModelsData = !!maasModelsQuery.data;
   const maasModelsError = maasModelsQuery.isError && !hasMaaSModelsData;
   const maasModelsLoaded = hasMaaSModelsData;
-  const modelAccessNeedsSelection =
-    !maasSecretName &&
-    !maasSubscription &&
-    (maasSubscriptionsQuery.isError ||
-      (maasSubscriptionsQuery.isSuccess && maasSubscriptionsQuery.data.subscriptions.length === 0));
+  const modelAccessNeedsSelection = !sourceForModels;
   const maasModelsErrorRef = useRef<string>();
   const maasModelsSourceRef = useRef(JSON.stringify(maasSource));
   const reconciledMaaSResultRef = useRef<string>();
@@ -271,7 +292,7 @@ function AutoragConfigure({
       maasModelsSourceRef.current = sourceKey;
       maasModelsErrorRef.current = undefined;
     }
-    if (!maasModelsError || (!maasSecretName && !maasSubscription)) {
+    if (!maasModelsError || !sourceForModels) {
       return;
     }
 
@@ -286,41 +307,9 @@ function AutoragConfigure({
     maasModelsError,
     maasModelsQuery.error,
     maasModelsSourceRef,
-    maasSecretName,
     maasSource,
-    maasSubscription,
     notification,
-  ]);
-
-  useEffect(() => {
-    if (!maasSubscriptionsQuery.isSuccess) {
-      return;
-    }
-    const matchingSubscription = maasSecretName
-      ? maasSubscriptionsQuery.data.subscriptions.find(
-          (subscription) => subscription.secret_name === maasSecretName,
-        )
-      : undefined;
-    if (matchingSubscription && !maasSubscription) {
-      setValue('maas_subscription', matchingSubscription.name, { shouldValidate: true });
-      setValue('maas_secret_name', '', { shouldValidate: true });
-      return;
-    }
-    if (
-      maasSecretName ||
-      maasSubscription ||
-      maasSubscriptionsQuery.data.subscriptions.length === 0
-    ) {
-      return;
-    }
-    const defaultSubscription = maasSubscriptionsQuery.data.subscriptions[0];
-    setValue('maas_subscription', defaultSubscription.name, { shouldValidate: true });
-  }, [
-    maasSecretName,
-    maasSubscription,
-    maasSubscriptionsQuery.data,
-    maasSubscriptionsQuery.isSuccess,
-    setValue,
+    sourceForModels,
   ]);
 
   const [
@@ -471,8 +460,18 @@ function AutoragConfigure({
   const openExperimentSettings = () => {
     // Snapshot current form values as the "default" so reset() can revert to them
     reset({ ...getValues() });
+    setMaaSPreviewSource(committedMaaSSource);
     setIsExperimentSettingsOpen(true);
   };
+
+  const closeExperimentSettings = useCallback(() => {
+    setMaaSPreviewSource(undefined);
+    setIsExperimentSettingsOpen(false);
+  }, []);
+
+  const previewMaaSSource = useCallback((source: MaaSModelAccessSource | undefined) => {
+    setMaaSPreviewSource(source);
+  }, []);
 
   const clearInputDataUpload = useCallback(() => {
     setIsInputDataFileUploading(false);
@@ -1486,12 +1485,12 @@ function AutoragConfigure({
         models={maasModels}
         modelsLoaded={maasModelsLoaded && maasModels.length > 0}
         modelsLoading={maasModelsQuery.isLoading}
-        onClose={() => {
-          setIsExperimentSettingsOpen(false);
-        }}
+        onClose={closeExperimentSettings}
         revertChanges={() => {
           reset();
+          setMaaSPreviewSource(undefined);
         }}
+        onSourcePreviewChange={previewMaaSSource}
       />
     </>
   );

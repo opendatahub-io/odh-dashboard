@@ -10,6 +10,6 @@ export function useMaaSSubscriptionsQuery(
     queryKey: ['autorag', 'maasSubscriptions', namespace],
     queryFn: ({ signal }) => getMaaSSubscriptions('')(namespace)({ signal }),
     staleTime: 300_000,
-    retry: false,
+    retry: 2,
   });
 }

@@ -8,18 +8,9 @@ import {
 } from '@patternfly/react-core';
 import React from 'react';
 import { Controller, useFormContext } from 'react-hook-form';
-import type { SecretSelection } from '@odh-dashboard/autox-core/ui/components/feature';
 import { ConfigureSchema } from '~/app/schemas/configure.schema';
 
-type AutoragCreateProps = {
-  /**
-   * Retained for the reconfigure/page composition contract. MaaS access is
-   * intentionally selected in the model-access tear sheet, not this step.
-   */
-  initialMaaSSecret?: SecretSelection;
-};
-
-const AutoragCreate: React.FC<AutoragCreateProps> = () => {
+const AutoragCreate: React.FC = () => {
   const form = useFormContext<ConfigureSchema>();
 
   // Use a div instead of PF's <Form> to avoid nested <form> elements, since

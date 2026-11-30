@@ -13,6 +13,7 @@ import (
 	maas "github.com/opendatahub-io/autorag-library/bff/internal/integrations/maas"
 	"github.com/opendatahub-io/autorag-library/bff/internal/models"
 	"github.com/opendatahub-io/autorag-library/bff/internal/repositories"
+	kubernetes "github.com/opendatahub-io/odh-dashboard/packages/autox-core/services/kubernetes"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 )
@@ -152,4 +153,43 @@ func TestMaaSModelsHandlerRejectsBothSources(t *testing.T) {
 	rr := httptest.NewRecorder()
 	handler.MaaSModelsHandler(rr, req, httprouter.Params{})
 	assert.Equal(t, http.StatusBadRequest, rr.Code)
+}
+
+func TestMaaSModelsHandlerMapsSubscriptionErrors(t *testing.T) {
+	tests := []struct {
+		name       string
+		err        error
+		wantStatus int
+	}{
+		{name: "missing token", err: maas.ErrMaaSBFFTokenUnavailable, wantStatus: http.StatusUnauthorized},
+		{name: "forbidden", err: kubernetes.ErrForbidden, wantStatus: http.StatusForbidden},
+		{name: "invalid upstream response", err: maas.ErrMaaSBFFInvalidResponse, wantStatus: http.StatusBadGateway},
+		{name: "upstream internal error", err: &maas.MaaSBFFError{StatusCode: http.StatusInternalServerError}, wantStatus: http.StatusBadGateway},
+		{name: "subscription service unavailable", err: repositories.ErrMaaSSubscriptionUnavailable, wantStatus: http.StatusServiceUnavailable},
+		{name: "unknown subscription", err: repositories.ErrMaaSSubscriptionNotFound, wantStatus: http.StatusNotFound},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			repo := new(mockMaaSRepo)
+			handler := &MaaSHandler{
+				logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+				repo:   repo,
+			}
+			repo.On(
+				"GetMaaSModelsForSubscription",
+				mock.Anything,
+				"ns",
+				"subscription",
+			).Return(nil, test.err).Once()
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/maas/models?subscription=subscription", nil)
+			req = req.WithContext(context.WithValue(req.Context(), constants.NamespaceHeaderParameterKey, "ns"))
+			rr := httptest.NewRecorder()
+
+			handler.MaaSModelsHandler(rr, req, httprouter.Params{})
+
+			assert.Equal(t, test.wantStatus, rr.Code)
+			repo.AssertExpectations(t)
+		})
+	}
 }
