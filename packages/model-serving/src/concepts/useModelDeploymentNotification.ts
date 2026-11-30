@@ -4,6 +4,7 @@ import {
   useNotification,
   NotificationResponseStatus,
   NotificationWatcherContext,
+  type RepollNotificationWatcherResponse,
 } from '@odh-dashboard/ui-core';
 import { useResolvedExtensions } from '@odh-dashboard/plugin-core';
 import { FAST_POLL_INTERVAL } from '@odh-dashboard/ui-core/utilities';
@@ -11,17 +12,17 @@ import { ModelDeploymentState } from '@odh-dashboard/model-serving/shared';
 import { Deployment, isModelServingPlatformFetchDeploymentStatus } from '../../extension-points';
 
 /** Bound the wait for lazy-loaded fetch-status extensions: after this many REPOLLs
- * (~90s at the 3s fast-poll interval), stop silently instead of polling forever.
- * Extensions resolve well within this budget; exceeding it means something is
- * structurally wrong and no toast would ever fire anyway. */
+ * (~90s at the 3s fast-poll interval), stop instead of polling forever. Extensions
+ * resolve well within this budget; exceeding it means something is structurally
+ * wrong and no toast would ever fire anyway. */
 const MAX_EXTENSION_WAIT_POLLS = 30;
 
 /** Total poll cap for the outcome watcher — bounds the time the watcher can spend
  * REPOLLing on a non-terminal state (e.g. a Kueue-gated deployment that is never
- * admitted, or a pod-list 403 that suppresses the fast-failure signal). After
- * this many total polls (~12.5 min at the 3s interval), emit a timeout
- * notification and STOP, so the user always gets feedback. Distinct from
- * MAX_EXTENSION_WAIT_POLLS (which only bounds extension resolution).
+ * admitted, or a pod-list 403 that suppresses the fast-failure signal). When it
+ * fires, warn once and switch to SLOW_POLL_INTERVAL polling so a verdict landing
+ * after the cap (e.g. admission of a long-pending deployment) is still reported,
+ * up to MAX_SLOW_POLLS.
  *
  * The cap only applies to deployments that never showed progress (see
  * isProgressingState); a deployment doing real work keeps polling until its
@@ -33,6 +34,14 @@ const MAX_EXTENSION_WAIT_POLLS = 30;
  * gets its 'Model deployment failed' toast before the cap fires. The extra
  * margin covers controller latency and the extension-wait budget (30 polls). */
 const MAX_TOTAL_POLLS = 250;
+
+/** Poll interval used once the total cap fires on a never-progressed deployment. */
+const SLOW_POLL_INTERVAL = 30_000;
+
+/** Slow-phase hard stop, sized in wall-clock terms (~1 h at SLOW_POLL_INTERVAL):
+ * a never-admitted deployment reaches no terminal state, so the watcher must
+ * still be bounded. */
+const MAX_SLOW_POLLS = 120;
 
 /** States that prove the deployment got past scheduling/admission. PENDING/UNKNOWN
  * can mean a Kueue-gated deployment that will never be admitted — what the poll
@@ -76,33 +85,47 @@ export const useDeploymentOutcomeRegistrar = (): ((
       const { namespace } = deployment.model.metadata;
       let extensionWaitPolls = 0;
       let totalPolls = 0;
+      let slowPolls = 0;
       // Progress evidence exempts the deployment from the poll cap — see MAX_TOTAL_POLLS.
       let hasObservedProgress = false;
+      let hasWarnedTimeout = false;
 
       registerNotification({
         callbackDelay: FAST_POLL_INTERVAL,
         callback: async () => {
           try {
             totalPolls += 1;
-            if (
-              totalPolls > MAX_TOTAL_POLLS &&
-              // Cap applies only to never-progressed deployments (see MAX_TOTAL_POLLS);
-              // a progressing deployment's eventual outcome toast must not be lost.
-              !hasObservedProgress
-            ) {
-              notification.warning(
-                'Deployment status unknown',
-                'The deployment outcome could not be determined. Check the deployment details for more information.',
-              );
-              return { status: NotificationResponseStatus.STOP };
+            // Cap applies only to never-progressed deployments (see MAX_TOTAL_POLLS);
+            // a progressing deployment's eventual outcome toast must not be lost.
+            const pastCap = totalPolls > MAX_TOTAL_POLLS && !hasObservedProgress;
+            if (pastCap) {
+              if (!hasWarnedTimeout) {
+                hasWarnedTimeout = true;
+                notification.warning(
+                  'Deployment status unknown',
+                  'The deployment outcome could not be determined yet. It is still being monitored; check the deployment details for more information.',
+                );
+              }
+              slowPolls += 1;
+              if (slowPolls > MAX_SLOW_POLLS) {
+                return { status: NotificationResponseStatus.STOP };
+              }
             }
+            const repoll = (): RepollNotificationWatcherResponse =>
+              pastCap
+                ? { status: NotificationResponseStatus.REPOLL, callbackDelay: SLOW_POLL_INTERVAL }
+                : { status: NotificationResponseStatus.REPOLL };
 
             if (!fetchDeploymentExtensionsLoaded) {
               if (extensionWaitPolls >= MAX_EXTENSION_WAIT_POLLS) {
+                notification.warning(
+                  'Deployment status unknown',
+                  'The deployment status could not be checked. Check the deployment details for more information.',
+                );
                 return { status: NotificationResponseStatus.STOP };
               }
               extensionWaitPolls += 1;
-              return { status: NotificationResponseStatus.REPOLL };
+              return repoll();
             }
 
             const fetchDeploymentExtension =
@@ -184,7 +207,7 @@ export const useDeploymentOutcomeRegistrar = (): ((
               // Only stop if we've seen the same stopped state multiple times
               if (lastState === ModelDeploymentState.UNKNOWN || lastState === null) {
                 // First time seeing this state, continue polling
-                return { status: NotificationResponseStatus.REPOLL };
+                return repoll();
               }
               // Model is genuinely stopped, stop polling
               return { status: NotificationResponseStatus.STOP };
@@ -196,7 +219,7 @@ export const useDeploymentOutcomeRegistrar = (): ((
               lastState === ModelDeploymentState.LOADING
             ) {
               // Model is still starting/loading, continue polling
-              return { status: NotificationResponseStatus.REPOLL };
+              return repoll();
             }
 
             return { status: NotificationResponseStatus.STOP };

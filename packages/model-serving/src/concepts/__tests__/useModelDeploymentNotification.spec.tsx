@@ -10,8 +10,10 @@ import {
 
 jest.mock('@odh-dashboard/plugin-core', () => {
   const mockFetch = jest.fn();
+  const state = { extensionsLoaded: true };
   return {
     __mockFetch: mockFetch,
+    __mockState: state,
     useResolvedExtensions: () => [
       [
         {
@@ -19,7 +21,7 @@ jest.mock('@odh-dashboard/plugin-core', () => {
           properties: { platform: 'llmd-serving', fetch: mockFetch },
         },
       ],
-      true,
+      state.extensionsLoaded,
       [],
     ],
   };
@@ -42,6 +44,9 @@ jest.mock('@odh-dashboard/ui-core', () => {
 });
 
 const mockFetch = jest.requireMock('@odh-dashboard/plugin-core').__mockFetch as jest.Mock;
+const mockPluginState = jest.requireMock('@odh-dashboard/plugin-core').__mockState as {
+  extensionsLoaded: boolean;
+};
 const mockNotificationError = jest.requireMock('@odh-dashboard/ui-core')
   .__mockNotificationError as jest.Mock;
 const mockNotificationWarning = jest.requireMock('@odh-dashboard/ui-core')
@@ -161,6 +166,41 @@ describe('useDeploymentOutcomeRegistrar', () => {
   });
 });
 
+describe('useDeploymentOutcomeRegistrar — extension wait', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockPluginState.extensionsLoaded = true;
+  });
+
+  afterEach(() => {
+    mockPluginState.extensionsLoaded = true;
+  });
+
+  it('warns and stops when fetch-status extensions never resolve', async () => {
+    mockPluginState.extensionsLoaded = false;
+    const registerNotification = jest.fn();
+    const { result } = renderHook(() => useDeploymentOutcomeRegistrar(), {
+      wrapper: makeWatcherWrapper(registerNotification),
+    });
+    result.current(makeDeployment(), { immediateFailure: true });
+
+    const item = registerNotification.mock.calls[0][0] as NotificationWatcherItem;
+
+    // MAX_EXTENSION_WAIT_POLLS (30) polls of waiting for extension resolution, then stop
+    let response: { status: string } | undefined;
+    for (let i = 0; i < 31; i++) {
+      response = (await item.callback(new AbortController().signal)) as { status: string };
+    }
+
+    expect(response?.status).toBe('stop');
+    expect(mockNotificationWarning).toHaveBeenCalledWith(
+      'Deployment status unknown',
+      expect.stringContaining('could not be checked'),
+    );
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+});
+
 describe('useModelDeploymentNotification', () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -189,7 +229,7 @@ describe('useDeploymentOutcomeRegistrar — total poll cap', () => {
     jest.useRealTimers();
   });
 
-  it('should emit a timeout warning after exceeding MAX_TOTAL_POLLS and stop', async () => {
+  it('should warn once at the cap, slow the polling, and stop after the slow-phase budget', async () => {
     const registerNotification = jest.fn();
     const { result } = renderHook(() => useDeploymentOutcomeRegistrar(), {
       wrapper: makeWatcherWrapper(registerNotification),
@@ -201,20 +241,71 @@ describe('useDeploymentOutcomeRegistrar — total poll cap', () => {
     expect(registerNotification).toHaveBeenCalledTimes(1);
     const item = registerNotification.mock.calls[0][0] as NotificationWatcherItem;
 
-    // Simulate 251 polls (MAX_TOTAL_POLLS = 250, so the 251st triggers timeout)
-    let lastResponse: { status: string } | undefined;
+    // 251 polls: MAX_TOTAL_POLLS (250) exceeded on the 251st — warn once and slow down
+    let lastResponse: { status: string; callbackDelay?: number } | undefined;
     for (let i = 0; i < 251; i++) {
-      const response = await item.callback(new AbortController().signal);
-      lastResponse = response as { status: string };
+      lastResponse = (await item.callback(new AbortController().signal)) as typeof lastResponse;
     }
 
-    expect(lastResponse?.status).toBe('stop');
-
+    expect(lastResponse?.status).toBe('repoll');
+    expect(lastResponse?.callbackDelay).toBe(30000);
+    expect(mockNotificationWarning).toHaveBeenCalledTimes(1);
     expect(mockNotificationWarning).toHaveBeenCalledWith(
       'Deployment status unknown',
       expect.stringContaining('could not be determined'),
     );
     expect(mockNotificationError).not.toHaveBeenCalled();
+
+    // MAX_SLOW_POLLS (120) more slow polls, then the watcher stops — a never-admitted
+    // deployment reaches no terminal state, so the watcher must stay bounded
+    for (let i = 0; i < 120; i++) {
+      lastResponse = (await item.callback(new AbortController().signal)) as typeof lastResponse;
+    }
+    expect(lastResponse?.status).toBe('stop');
+    expect(mockNotificationWarning).toHaveBeenCalledTimes(1);
+  });
+
+  it('should fire the failure toast for a verdict that lands after the cap (slow phase)', async () => {
+    const registerNotification = jest.fn();
+    const { result } = renderHook(() => useDeploymentOutcomeRegistrar(), {
+      wrapper: makeWatcherWrapper(registerNotification),
+    });
+
+    // 260 polls of PENDING — past MAX_TOTAL_POLLS (250), the watcher warns and slows
+    // but keeps watching — then a long-pending (e.g. Kueue-gated) deployment fails.
+    // Stopping at the cap would have swallowed this verdict.
+    const pending = {
+      status: {
+        state: ModelDeploymentState.PENDING,
+        stoppedStates: { isStarting: true },
+      },
+    };
+    const failed = {
+      status: {
+        state: ModelDeploymentState.FAILED_TO_LOAD,
+        stoppedStates: { isFailed: true },
+      },
+    };
+    for (let i = 0; i < 260; i++) {
+      mockFetch.mockResolvedValueOnce(pending);
+    }
+    mockFetch.mockResolvedValue(failed);
+
+    result.current(makeDeployment(), { immediateFailure: true });
+    const item = registerNotification.mock.calls[0][0] as NotificationWatcherItem;
+
+    let response: { status: string } | undefined;
+    for (let i = 0; i < 261; i++) {
+      response = (await item.callback(new AbortController().signal)) as { status: string };
+    }
+
+    expect(mockNotificationError).toHaveBeenCalledWith(
+      'Model deployment failed',
+      expect.any(String),
+      expect.anything(),
+    );
+    expect(mockNotificationWarning).toHaveBeenCalledTimes(1);
+    expect(response?.status).toBe('stop');
   });
 
   it('should still fire the failure toast for a slow failure that lands after 5 min but before the cap', async () => {

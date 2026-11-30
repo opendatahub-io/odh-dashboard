@@ -30,7 +30,11 @@ export type FinalNotificationWatcherResponse =
     })
   | { status: NotificationResponseStatus.STOP };
 
-export type RepollNotificationWatcherResponse = { status: NotificationResponseStatus.REPOLL };
+export type RepollNotificationWatcherResponse = {
+  status: NotificationResponseStatus.REPOLL;
+  /** Overrides the item's callbackDelay for this repoll only. */
+  callbackDelay?: number;
+};
 
 export type NotificationWatcherResponse =
   | FinalNotificationWatcherResponse
@@ -90,7 +94,7 @@ export const NotificationWatcherContextProvider: React.FC<
               const timeoutId = setTimeout(() => {
                 timeoutIdsMapRef.current.delete(itemToInvoke);
                 invoke(itemToInvoke, signal);
-              }, callbackDelay);
+              }, response.callbackDelay ?? callbackDelay);
               timeoutIdsMapRef.current.set(itemToInvoke, timeoutId);
               break;
             }
