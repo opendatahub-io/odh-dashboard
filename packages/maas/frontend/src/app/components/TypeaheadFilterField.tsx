@@ -83,6 +83,15 @@ const TypeaheadFilterField: React.FC<TypeaheadFilterFieldProps> = ({
     isFragment: false,
   });
 
+  // The controlled value can change outside this field (removing a filter chip,
+  // "Clear all filters"), which does not go through onClearSelection. Resync
+  // the baseline so reapplying the same selection counts as a filter change.
+  React.useEffect(() => {
+    if (value !== lastApplied.current.value) {
+      lastApplied.current = { value, isFragment: false };
+    }
+  }, [value]);
+
   // A committed fragment (or a navigation-initialized display name) has no
   // option with a matching resource value; synthesize one so it stays visible
   // in the toggle and can be cleared like a regular selection. It is aria
@@ -102,7 +111,7 @@ const TypeaheadFilterField: React.FC<TypeaheadFilterFieldProps> = ({
     <TypeaheadSelect
       selectOptions={selectOptions}
       selected={value}
-      onSelect={(_event, selection) => {
+      onSelect={(event, selection) => {
         const selected = String(selection);
         // Resolve against the original options first: a resource value that
         // happens to begin with the fragment prefix must stay an exact
@@ -125,8 +134,15 @@ const TypeaheadFilterField: React.FC<TypeaheadFilterFieldProps> = ({
         // filter application. The fragment flag matters too: committing a
         // fragment with the same text as the current exact selection (or vice
         // versa) changes the applied filter semantics.
+        // The clear button replays the selection with no event before calling
+        // onClearSelection, which resets the value; that replay is not an
+        // application even when it resolves the fragment text to a resource.
+        const isReplay = event === undefined;
         const isFragment = !option && selected.startsWith(FRAGMENT_VALUE_PREFIX);
-        if (next !== lastApplied.current.value || isFragment !== lastApplied.current.isFragment) {
+        if (
+          !isReplay &&
+          (next !== lastApplied.current.value || isFragment !== lastApplied.current.isFragment)
+        ) {
           lastApplied.current = { value: next, isFragment };
           onFilterApplied?.();
         }

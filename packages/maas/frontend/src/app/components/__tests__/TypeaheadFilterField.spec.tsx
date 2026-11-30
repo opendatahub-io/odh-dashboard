@@ -154,6 +154,67 @@ describe('TypeaheadFilterField', () => {
     expect(onFilterApplied).toHaveBeenCalledTimes(2);
   });
 
+  it('should fire onFilterApplied when a selection is reapplied after the controlled value is cleared externally', () => {
+    const onFilterApplied = jest.fn();
+    const { rerender } = render(
+      <TypeaheadFilterField
+        options={[{ value: 'granite-8b', content: 'Granite 8B' }]}
+        placeholder="Filter"
+        testId="filter-field"
+        onChange={onChange}
+        value="granite-8b"
+        onFilterApplied={onFilterApplied}
+      />,
+    );
+
+    typeaheadProps.onSelect!(null, 'granite-8b');
+    expect(onFilterApplied).not.toHaveBeenCalled();
+
+    // A filter chip removal or "Clear all filters" updates the controlled value
+    // without going through onClearSelection.
+    rerender(
+      <TypeaheadFilterField
+        options={[{ value: 'granite-8b', content: 'Granite 8B' }]}
+        placeholder="Filter"
+        testId="filter-field"
+        onChange={onChange}
+        value=""
+        onFilterApplied={onFilterApplied}
+      />,
+    );
+    typeaheadProps.onSelect!(null, 'granite-8b');
+
+    expect(onFilterApplied).toHaveBeenCalledTimes(1);
+  });
+
+  it('should not fire onFilterApplied when the clear button replays a fragment that matches a resource value', () => {
+    const onFilterApplied = jest.fn();
+    render(
+      <TypeaheadFilterField
+        options={[{ value: '7b', content: '7B Model' }]}
+        placeholder="Filter"
+        testId="filter-field"
+        onChange={onChange}
+        value="7b"
+        onFilterApplied={onFilterApplied}
+      />,
+    );
+
+    // Commit a fragment whose text equals the resource value
+    act(() => {
+      typeaheadProps.onInputChange!('7b');
+    });
+    const fragmentOption = typeaheadProps.selectOptions.find((o) => o.isCreateOption);
+    typeaheadProps.onSelect!(null, String(fragmentOption!.value));
+    expect(onFilterApplied).toHaveBeenCalledTimes(1);
+
+    // TypeaheadSelect's clear button replays selected.value through onSelect
+    // with no event before calling onClearSelection.
+    typeaheadProps.onSelect!(undefined, '7b');
+
+    expect(onFilterApplied).toHaveBeenCalledTimes(1);
+  });
+
   it('should match typed text against search aliases', () => {
     render(
       <TypeaheadFilterField
