@@ -70,7 +70,7 @@ describe('getEdgeStyleConfig', () => {
   });
 
   it('returns empty strings when css() returns undefined', () => {
-    mockedCss.mockReturnValue(undefined);
+    mockedCss.mockReturnValue(undefined as unknown as string);
 
     const { groupClassName, linkClassName } = getEdgeStyleConfig({
       selected: true,
