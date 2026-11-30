@@ -1,6 +1,7 @@
 package repositories
 
 import (
+	"github.com/opendatahub-io/ai-safety/bff/internal/constants"
 	"context"
 	"fmt"
 	"net/url"
@@ -119,7 +120,7 @@ func servingEndpoint(item *unstructured.Unstructured) (string, bool) {
 	if err != nil || parsed.Host == "" {
 		return "", false
 	}
-	if item.GetAnnotations()["security.opendatahub.io/enable-auth"] != "true" {
+	if item.GetAnnotations()[constants.EnableAuthAnnotation] != "true" {
 		// The predictor does not terminate TLS; force plain http.
 		parsed.Scheme = "http"
 	}

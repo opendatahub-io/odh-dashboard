@@ -262,12 +262,19 @@ func (r *GuardrailsRepository) DeleteConfiguration(
 	ctx context.Context,
 	namespace, name string,
 ) error {
-	_, err := client.GetConfigMap(ctx, namespace, name)
+	configMap, err := client.GetConfigMap(ctx, namespace, name)
 	if err != nil {
 		if apierrors.IsNotFound(err) {
 			return err
 		}
 		return fmt.Errorf("error fetching guardrail configuration %s: %w", name, err)
+	}
+
+	// Configurations not created by the dashboard are rejected, matching
+	// the update path — hand-authored ConfigMaps are visible in the
+	// Configurations tab but not managed by it.
+	if configMap.Labels[constants.DashboardManagedLabel] != "true" {
+		return &NotDashboardManagedError{Name: name}
 	}
 
 	// A configuration referenced by a server's nemoConfigs cannot be
@@ -432,7 +439,7 @@ func (r *GuardrailsRepository) ApplyServer(
 				"metadata": map[string]interface{}{
 					"name":        name,
 					"labels":      map[string]interface{}{constants.DashboardManagedLabel: "true"},
-					"annotations": map[string]interface{}{"security.opendatahub.io/enable-auth": "true", constants.IntegrationModeAnnotation: integrationMode},
+					"annotations": map[string]interface{}{constants.EnableAuthAnnotation: "true", constants.IntegrationModeAnnotation: integrationMode},
 				},
 				"spec": spec,
 			},
@@ -688,10 +695,6 @@ func validateTemplateRails(configYAML string) error {
 		return nil
 	}
 
-	knownFlows := make(map[string]bool, len(constants.KnownRailFlows))
-	for _, flow := range constants.KnownRailFlows {
-		knownFlows[flow] = true
-	}
 
 	promptTasks := map[string]bool{}
 	if prompts, ok := parsed["prompts"].([]interface{}); ok {
@@ -1077,7 +1080,7 @@ func (r *GuardrailsRepository) AttachConfigurationToServer(
 						constants.DashboardManagedLabel: "true",
 					},
 					"annotations": map[string]interface{}{
-						"security.opendatahub.io/enable-auth": "true",
+						constants.EnableAuthAnnotation: "true",
 						constants.IntegrationModeAnnotation:   integrationMode,
 					},
 				},

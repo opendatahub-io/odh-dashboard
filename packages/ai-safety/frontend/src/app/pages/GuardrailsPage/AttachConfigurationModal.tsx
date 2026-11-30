@@ -131,14 +131,7 @@ const AttachConfigurationModal: React.FC<AttachConfigurationModalProps> = ({
         : [],
     );
   }, [targetServer, configurations]);
-  // The config ids by ConfigMap name, for detach and set-default calls
-  // (older servers use ids that differ from the ConfigMap names).
-  // The server's current default, as a ConfigMap name when it resolves.
 
-  // Local mirror of what the target server hosts, updated as the save
-  // progresses — the servers prop stays stale until the parent refreshes.
-
-  // The server's current default, as a ConfigMap name when it resolves.
   const currentDefaultConfigMap = React.useMemo(() => {
     if (!targetServer) {
       return undefined;

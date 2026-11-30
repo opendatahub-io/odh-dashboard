@@ -144,7 +144,7 @@ const ConfigurationsTab: React.FC<ConfigurationsTabProps> = ({
                 {config.templateName ? getTemplateDisplayName(config.templateName) : '—'}
               </Td>
               <Td dataLabel="Guard actions">
-                <span data-testid={`guardrails-configuration-actions-${config.name}`}>
+                <span data-testid={`guardrails-configuration-guard-actions-${config.name}`}>
                   {config.actions && config.actions.length > 0 ? config.actions.join(', ') : '—'}
                 </span>
               </Td>
@@ -209,7 +209,7 @@ const ConfigurationsTab: React.FC<ConfigurationsTabProps> = ({
                       isExpanded={isOpen}
                       variant="plain"
                       icon={<RhUiEllipsisVerticalFillIcon />}
-                      data-testid={`guardrails-configuration-actions-${config.name}`}
+                      data-testid={`guardrails-configuration-guard-actions-${config.name}`}
                     />
                   )}
                 />

@@ -1218,7 +1218,7 @@ func TestDeleteConfigurationInUse(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{
 			Namespace: "test-ns",
 			Name:      "guardrail-placeholder",
-			Labels:    map[string]string{"nemo-guardrails-config": "true"},
+			Labels:    map[string]string{"nemo-guardrails-config": "true", "opendatahub.io/dashboard": "true"},
 		},
 		Data: map[string]string{"config.yaml": "passthrough: true\n"},
 	}

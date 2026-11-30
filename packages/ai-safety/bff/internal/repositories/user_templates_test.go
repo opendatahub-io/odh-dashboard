@@ -250,13 +250,14 @@ func TestDeleteConfiguration(t *testing.T) {
 		assert.True(t, apierrors.IsNotFound(err))
 	})
 
-	t.Run("hand-written config maps are deletable configurations", func(t *testing.T) {
+	t.Run("hand-written config maps are not deletable", func(t *testing.T) {
 		// In the unified model, any ConfigMap with the guardrails label is
 		// a configuration; the SSAR check is the security boundary.
 		client := &fakeGuardrailsClient{configMaps: []corev1.ConfigMap{handWritten}}
 		err := repo.DeleteConfiguration(client, context.Background(), "test-ns", "hand-written")
-		require.NoError(t, err)
-		require.Len(t, client.configMaps, 0)
+		var notManaged *NotDashboardManagedError
+		require.ErrorAs(t, err, &notManaged)
+		require.Len(t, client.configMaps, 1, "the hand-written ConfigMap remains")
 	})
 
 	t.Run("detached deployment copies are deletable configurations", func(t *testing.T) {

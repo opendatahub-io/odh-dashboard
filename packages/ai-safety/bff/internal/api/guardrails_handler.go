@@ -461,8 +461,9 @@ func (app *App) ApplyGuardrailServerHandler(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	// Gate on both create and update permissions up front (the apply
-	// performs whichever the server's existence requires).
+	// Gate on either permission — the apply performs whichever the
+	// server's existence requires, and the K8s API enforces the actual
+	// verb. This matches the legacy attach endpoint's gate.
 	canCreate, err := client.CanCreateGuardrailDeployment(ctx, identity, namespace)
 	if err != nil {
 		app.serverErrorResponse(w, r, err)
@@ -473,8 +474,8 @@ func (app *App) ApplyGuardrailServerHandler(w http.ResponseWriter, r *http.Reque
 		app.serverErrorResponse(w, r, err)
 		return
 	}
-	if !canCreate || !canUpdate {
-		app.forbiddenResponse(w, r, fmt.Sprintf("user is not allowed to create and update guardrails servers in namespace %s", namespace))
+	if !canCreate && !canUpdate {
+		app.forbiddenResponse(w, r, fmt.Sprintf("user is not allowed to create or update guardrails servers in namespace %s", namespace))
 		return
 	}
 

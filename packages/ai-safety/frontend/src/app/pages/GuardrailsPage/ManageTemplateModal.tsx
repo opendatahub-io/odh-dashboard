@@ -175,10 +175,10 @@ const ManageTemplateModal: React.FC<ManageTemplateModalProps> = ({
                 templateNamespace: sourceTemplate.namespace,
               }
             : {}),
-          // Only send the YAML when it changed — an unchanged YAML
-          // skips server-side validation (templates may reference flows
-          // the known list hasn't caught up with).
-          ...(configYAML !== originalConfigYAML.current ? { configYAML } : {}),
+          // From-template: only send the YAML when it changed — an
+          // unchanged YAML skips server-side validation. Hand-authored:
+          // the YAML IS the content, always send it.
+          ...(isFromTemplate && configYAML === originalConfigYAML.current ? {} : { configYAML }),
           ...(description.trim() ? { description: description.trim() } : {}),
         });
         notification.success(
