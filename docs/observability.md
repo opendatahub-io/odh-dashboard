@@ -457,16 +457,14 @@ Add `@odh-dashboard/observability` and its peer dependencies to the `shared` sec
 
 ```js
 // packages/<your-package>/frontend/config/moduleFederation.js
-({
-  shared: {
-    // ...existing shared deps (react, react-dom, react-router, @patternfly/react-core, etc.)...
-    '@odh-dashboard/observability': {
-      singleton: true,
-      requiredVersion: '*',
-      import: false,
-    },
+shared: {
+  // ...existing shared deps (react, react-dom, react-router, @patternfly/react-core, etc.)...
+  '@odh-dashboard/observability': {
+    singleton: true,
+    requiredVersion: '*',
+    import: false,
   },
-});
+}
 ```
 
 #### CSS loader includes
@@ -477,7 +475,7 @@ In both `rspack.dev.js` and `rspack.prod.js`, add the observability path to the 
 
 ```js
 // rspack.dev.js
-({
+{
   test: /\.css$/,
   include: [
     SRC_DIR,
@@ -485,15 +483,15 @@ In both `rspack.dev.js` and `rspack.prod.js`, add the observability path to the 
     path.resolve(RELATIVE_DIRNAME, 'node_modules/@patternfly'),
     path.resolve(ROOT_NODE_MODULES, '@patternfly'),
     path.resolve(ROOT_NODE_MODULES, '@fontsource'),
-    path.resolve(ROOT_NODE_MODULES, '@odh-dashboard/observability'), // required for Perses
+    path.resolve(ROOT_NODE_MODULES, '@odh-dashboard/observability'),  // required for Perses
   ],
   use: ['style-loader', 'css-loader'],
-});
+}
 ```
 
 ```js
 // rspack.prod.js
-({
+{
   test: /\.css$/,
   include: [
     SRC_DIR,
@@ -501,10 +499,10 @@ In both `rspack.dev.js` and `rspack.prod.js`, add the observability path to the 
     path.resolve(RELATIVE_DIRNAME, 'node_modules/@patternfly'),
     path.resolve(ROOT_NODE_MODULES, '@patternfly'),
     path.resolve(ROOT_NODE_MODULES, '@fontsource'),
-    path.resolve(ROOT_NODE_MODULES, '@odh-dashboard/observability'), // required for Perses
+    path.resolve(ROOT_NODE_MODULES, '@odh-dashboard/observability'),  // required for Perses
   ],
   use: [MiniCssExtractPlugin.loader, 'css-loader'],
-});
+}
 ```
 
 Where `ROOT_NODE_MODULES` is `path.resolve(RELATIVE_DIRNAME, '../../../node_modules')` (the monorepo root `node_modules`).
