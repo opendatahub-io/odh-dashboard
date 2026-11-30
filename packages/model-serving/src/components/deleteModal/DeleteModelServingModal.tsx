@@ -33,7 +33,7 @@ const DeleteModelServingModal: React.FC<DeleteModelServingModalProps> = ({
   const [isDeleting, setIsDeleting] = React.useState(false);
   const [error, setError] = React.useState<Error | undefined>();
   const { namespace, name } = deployment.model.metadata;
-  const { allowed, reason } = useDeploymentAccess('delete', namespace, name);
+  const { allowed, reason } = useDeploymentAccess({ verb: 'delete', namespace, name });
   const deploymentApi = useDeploymentApi();
   const { checkAccess } = useHostApiCore();
 
@@ -57,6 +57,7 @@ const DeleteModelServingModal: React.FC<DeleteModelServingModalProps> = ({
         throw new Error('The delete action is not available');
       }
 
+      // Hosts that opt into deployment access reviews also preflight related-resource deletion.
       await deleteModal.properties.onDelete(
         deployment,
         deploymentApi ? { ...options, checkAccess } : options,

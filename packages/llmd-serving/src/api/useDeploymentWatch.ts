@@ -12,6 +12,7 @@ const empty: never[] = [];
 /**
  * Use the SDK watch when the host supplies no HTTP transport. An HTTP watch becomes loaded
  * after its first complete list and clears that snapshot on terminal Kubernetes errors.
+ * Retrying discovery restarts related Pod and config watches so they can recover as well.
  */
 export const useDeploymentWatch = <T extends K8sResourceCommon>(
   model: K8sModelCommon,
@@ -46,22 +47,24 @@ export const useDeploymentWatch = <T extends K8sResourceCommon>(
 
   React.useEffect(() => {
     const { target: resource, watchFetch: fetchK8s, externalSignal: parentSignal } = request;
-    if (!fetchK8s || !resource.namespace) {
+    if (!fetchK8s || !resource.namespace || parentSignal?.aborted) {
       return undefined;
     }
     const controller = new AbortController();
-    const signal = parentSignal
-      ? AbortSignal.any([controller.signal, parentSignal])
-      : controller.signal;
+    const abort = () => controller.abort(parentSignal?.reason);
+    parentSignal?.addEventListener('abort', abort, { once: true });
     void watchDeploymentList<T>(
       fetchK8s,
       resource.model,
       resource.namespace,
       resource.labelSelectors,
-      signal,
+      controller.signal,
       (result) => setHttpState({ request, result }),
     );
-    return () => controller.abort();
+    return () => {
+      parentSignal?.removeEventListener('abort', abort);
+      controller.abort();
+    };
   }, [request]);
 
   if (!watchFetch) {

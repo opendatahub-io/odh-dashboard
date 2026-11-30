@@ -1,6 +1,8 @@
 import * as React from 'react';
+import { K8sStatusError } from '@openshift/dynamic-plugin-sdk-utils';
 import type { DeploymentApi } from '@odh-dashboard/plugin-core/host-api';
 import { LLMInferenceServiceModel } from '@odh-dashboard/llmd-serving/types';
+import { k8sFetch } from './k8sFetch';
 
 const { apiGroup, apiVersion, plural } = LLMInferenceServiceModel;
 const groupVersion = `${apiGroup}/${apiVersion}`;
@@ -16,19 +18,23 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null;
 
 const discover = async (signal: AbortSignal): Promise<LLMdDiscovery> => {
-  const response = await fetch(`/api/k8s/apis/${groupVersion}`, { signal });
-  if (response.status === 401 || response.status === 403) {
-    return { status: 'denied', message: `Access to discovery for ${groupVersion} was denied.` };
-  }
   const missing = {
     status: 'missing',
     message: `Kubernetes does not serve ${groupVersion}/${plural}.`,
   } as const;
-  if (response.status === 404) {
-    return missing;
-  }
-  if (!response.ok) {
-    throw new Error(`Kubernetes discovery returned HTTP ${response.status}.`);
+  let response: Response;
+  try {
+    response = await k8sFetch(`/apis/${groupVersion}`, { signal });
+  } catch (error) {
+    if (error instanceof K8sStatusError) {
+      if (error.status.code === 404) {
+        return missing;
+      }
+      if (error.status.code === 401 || error.status.code === 403) {
+        return { status: 'denied', message: `Access to discovery for ${groupVersion} was denied.` };
+      }
+    }
+    throw error;
   }
   const list: unknown = await response.json();
   if (!isRecord(list) || list.groupVersion !== groupVersion || !Array.isArray(list.resources)) {
@@ -47,6 +53,9 @@ const discover = async (signal: AbortSignal): Promise<LLMdDiscovery> => {
       resources[item.name] = item.verbs;
     } else if (item.name === plural) {
       throw new Error(`Invalid verbs in Kubernetes discovery for ${plural}.`);
+    } else {
+      // Keep deployment discovery usable while omitting this optional resource.
+      console.warn(`Ignoring invalid Kubernetes discovery verbs for ${groupVersion}/${item.name}.`);
     }
   }
   return Object.hasOwn(resources, plural) ? { status: 'available', resources } : missing;

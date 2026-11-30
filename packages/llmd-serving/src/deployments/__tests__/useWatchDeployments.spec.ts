@@ -242,12 +242,20 @@ describe('useWatchDeployments', () => {
     expect(result.current[0]?.[0].podDiscovery?.loaded).toBe(false);
 
     const podsError = new Error('Pod access revoked');
+    const configError = new Error('Config error');
     mockUseLLMInferenceServicePods.mockReturnValue([[], false, podsError]);
-    mockUseWatchLLMInferenceServiceConfigs.mockReturnValue([[], false, new Error('Config error')]);
-    rerender();
-    expect(result.current[1]).toBe(true);
-    expect(result.current[0]?.[0].podDiscovery?.error).toBe(podsError);
-    expect(result.current[2]).toEqual([]);
+    mockUseWatchLLMInferenceServiceConfigs.mockReturnValue([[], false, configError]);
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      rerender();
+      expect(result.current[1]).toBe(true);
+      expect(result.current[0]?.[0].podDiscovery?.error).toBe(podsError);
+      expect(result.current[2]).toEqual([]);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('test-project'), configError);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('test-project'), podsError);
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it('should expose all matching Pod roles without changing the ordered status input', () => {

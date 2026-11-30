@@ -38,6 +38,7 @@ describe('watchDeploymentList', () => {
   afterEach(() => {
     controller.abort();
     jest.useRealTimers();
+    jest.restoreAllMocks();
     Object.defineProperty(globalThis, 'TextDecoder', {
       configurable: true,
       value: originalTextDecoder,
@@ -152,10 +153,86 @@ describe('watchDeploymentList', () => {
     );
     expect(onChange.mock.calls.map(([result]) => result)).toEqual([
       [[existing], true, undefined],
-      [[existing], true, undefined],
       [[added], true, undefined],
       [[], false, denied],
     ]);
+  });
+
+  it('should back off on invalid successful responses and clear the error after a quiet watch', async () => {
+    jest.spyOn(Math, 'random').mockReturnValue(1);
+    const item = model('model', '10');
+    const invalidEvent = JSON.stringify({ kind: 'Status', code: 200 });
+    const fetchK8s = jest
+      .fn()
+      .mockResolvedValueOnce(list([item], '10'))
+      .mockResolvedValueOnce(stream(invalidEvent))
+      .mockResolvedValueOnce(stream(invalidEvent))
+      .mockResolvedValueOnce(stream())
+      .mockResolvedValueOnce(stream(invalidEvent))
+      .mockRejectedValueOnce(new K8sStatusError(mock403Error({})));
+    const onChange = jest.fn();
+    const finished = watchDeploymentList(
+      fetchK8s,
+      LLMInferenceServiceModel,
+      'project',
+      undefined,
+      controller.signal,
+      onChange,
+    );
+
+    await jest.advanceTimersByTimeAsync(5_000);
+    expect(fetchK8s).toHaveBeenCalledTimes(3);
+    expect(onChange).toHaveBeenCalledTimes(2);
+    expect(onChange).toHaveBeenLastCalledWith([
+      [item],
+      true,
+      new Error('Kubernetes returned an invalid watch event.'),
+    ]);
+
+    await jest.advanceTimersByTimeAsync(9_999);
+    expect(fetchK8s).toHaveBeenCalledTimes(3);
+    await jest.advanceTimersByTimeAsync(1);
+    expect(fetchK8s).toHaveBeenCalledTimes(4);
+    expect(onChange).toHaveBeenLastCalledWith([[item], true, undefined]);
+
+    await jest.advanceTimersByTimeAsync(6_000);
+    await finished;
+    expect(fetchK8s).toHaveBeenCalledTimes(6);
+    expect(fetchK8s.mock.calls.slice(1).map(([path]) => path)).toEqual(
+      Array(5).fill(fetchK8s.mock.calls[1][0]),
+    );
+  });
+
+  it('should time out a stalled response body after receiving watch headers', async () => {
+    const fetchK8s = jest
+      .fn()
+      .mockResolvedValueOnce(list([], '10'))
+      .mockImplementationOnce((_path: string, { signal }: RequestInit) =>
+        Promise.resolve({
+          body: new ReadableStream({
+            start(body) {
+              signal?.addEventListener('abort', () => body.error(signal.reason), { once: true });
+            },
+          }),
+        }),
+      );
+    const onChange = jest.fn();
+    const finished = watchDeploymentList(
+      fetchK8s,
+      LLMInferenceServiceModel,
+      'project',
+      undefined,
+      controller.signal,
+      onChange,
+    );
+
+    await jest.advanceTimersByTimeAsync(44_999);
+    expect(onChange).toHaveBeenCalledTimes(1);
+    await jest.advanceTimersByTimeAsync(1);
+    expect(fetchK8s.mock.calls[1][1].signal.reason).toMatchObject({ name: 'TimeoutError' });
+    expect(onChange).toHaveBeenLastCalledWith([[], true, expect.any(Error)]);
+    controller.abort();
+    await finished;
   });
 
   it('should resume from the last complete event when the stream ends with truncated JSON', async () => {

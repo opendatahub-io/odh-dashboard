@@ -91,22 +91,27 @@ export const DeploymentRow: React.FC<{
 
   const { projects } = React.useContext(ProjectsContext);
   const { namespace, name } = deployment.model.metadata;
-  const edit = useDeploymentAccess(
-    'update',
+  const stoppedStates = deployment.status?.stoppedStates;
+  const editAccess = useDeploymentAccess({
+    verb: 'update',
     namespace,
     name,
-    hasOpenedActions || isStatusModalOpen,
-  );
-  const remove = useDeploymentAccess('delete', namespace, name, hasOpenedActions);
-  const patch = useDeploymentAccess(
-    'patch',
+    enabled: hasOpenedActions || isStatusModalOpen,
+  });
+  const deleteAccess = useDeploymentAccess({
+    verb: 'delete',
     namespace,
     name,
-    Boolean(
-      startStopActionExtension &&
-        (deployment.status?.stoppedStates || isStatusModalOpen || isOpenConfirm),
+    enabled: hasOpenedActions,
+  });
+  const patchAccess = useDeploymentAccess({
+    verb: 'patch',
+    namespace,
+    name,
+    enabled: Boolean(
+      startStopActionExtension && (stoppedStates || isStatusModalOpen || isOpenConfirm),
     ),
-  );
+  });
   const project = projects.find((p) => p.metadata.name === namespace);
   const { isKueueFeatureEnabled, isProjectKueueEnabled } = useKueueConfiguration(project);
   const trackEvent = useTrackEvent();
@@ -165,6 +170,22 @@ export const DeploymentRow: React.FC<{
       setOpenConfirm(true);
     }
   }, [dontShowModalValue, deployment, startStopActionExtension]);
+
+  let stateToggle: React.ReactNode = '-';
+  if (startStopActionExtension && stoppedStates) {
+    if (!patchAccess.loaded) {
+      stateToggle = <Spinner size="md" aria-label="Checking access to start or stop deployment" />;
+    } else if (patchAccess.allowed) {
+      stateToggle = (
+        <StateActionToggle
+          currentState={stoppedStates}
+          onStart={onStart}
+          onStop={onStop}
+          isDisabled={isDeleting}
+        />
+      );
+    }
+  }
 
   const row = (
     <>
@@ -282,18 +303,7 @@ export const DeploymentRow: React.FC<{
             )}
           </Flex>
         </Td>
-        <Td dataLabel="State toggle">
-          {patch.allowed && startStopActionExtension && deployment.status?.stoppedStates ? (
-            <StateActionToggle
-              currentState={deployment.status.stoppedStates}
-              onStart={onStart}
-              onStop={onStop}
-              isDisabled={isDeleting}
-            />
-          ) : (
-            '-'
-          )}
-        </Td>
+        <Td dataLabel="State toggle">{stateToggle}</Td>
         <Td isActionCell>
           <ResourceActionsColumn
             resource={deployment.model}
@@ -314,10 +324,10 @@ export const DeploymentRow: React.FC<{
             items={[
               {
                 title: <span data-testid="edit-inference-service-action">Edit</span>,
-                isAriaDisabled: !edit.allowed,
-                tooltipProps: edit.reason ? { content: edit.reason } : undefined,
+                isAriaDisabled: !editAccess.allowed,
+                tooltipProps: editAccess.reason ? { content: editAccess.reason } : undefined,
                 onClick: () => {
-                  if (edit.allowed) {
+                  if (editAccess.allowed) {
                     navigateToDeploymentWizard(namespace);
                   }
                 },
@@ -325,10 +335,10 @@ export const DeploymentRow: React.FC<{
               { isSeparator: true },
               {
                 title: <span data-testid="delete-inference-service-action">Delete</span>,
-                isAriaDisabled: !remove.allowed,
-                tooltipProps: remove.reason ? { content: remove.reason } : undefined,
+                isAriaDisabled: !deleteAccess.allowed,
+                tooltipProps: deleteAccess.reason ? { content: deleteAccess.reason } : undefined,
                 onClick: () => {
-                  if (remove.allowed) {
+                  if (deleteAccess.allowed) {
                     onDelete(deployment);
                   }
                 },
@@ -351,7 +361,7 @@ export const DeploymentRow: React.FC<{
           title="Stop model deployment?"
           onClose={(confirmStatus: boolean) => {
             setOpenConfirm(false);
-            if (confirmStatus && patch.allowed) {
+            if (confirmStatus && patchAccess.allowed) {
               startStopActionExtension.properties
                 .patchDeploymentStoppedStatus()
                 .then((resolvedFunction) => resolvedFunction(deployment, true));
@@ -368,7 +378,7 @@ export const DeploymentRow: React.FC<{
           }}
           onStopDeployment={
             !isDeleting &&
-            patch.allowed &&
+            patchAccess.allowed &&
             startStopActionExtension &&
             !deployment.status?.stoppedStates?.isStopped
               ? () => {
@@ -378,7 +388,7 @@ export const DeploymentRow: React.FC<{
               : undefined
           }
           onEditDeployment={
-            !isDeleting && edit.allowed
+            !isDeleting && editAccess.allowed
               ? () => {
                   setEditLoading(true);
                   navigateToDeploymentWizard(deployment.model.metadata.namespace);

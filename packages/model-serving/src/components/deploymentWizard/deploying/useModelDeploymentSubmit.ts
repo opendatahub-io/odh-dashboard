@@ -50,16 +50,17 @@ export const useModelDeploymentSubmit = (
   const namespace =
     resources.model?.metadata.namespace || formState.project.projectName || undefined;
   const name = resources.model?.metadata.name || existingDeployment?.model.metadata.name;
-  const saveAccess = useDeploymentAccess(
-    existingDeployment ? 'update' : 'create',
+  const saveAccess = useDeploymentAccess({
+    verb: existingDeployment ? 'update' : 'create',
     namespace,
-    existingDeployment ? name : undefined,
-  );
-  const overwriteAccess = useDeploymentAccess(
-    'patch',
-    existingDeployment ? namespace : undefined,
+    name: existingDeployment ? name : undefined,
+  });
+  const overwriteAccess = useDeploymentAccess({
+    verb: 'patch',
+    namespace,
     name,
-  );
+    enabled: !!existingDeployment,
+  });
   const { deployMethod, deployMethodLoaded } = useDeployMethod(
     deployMethodActivationInput,
     resources,

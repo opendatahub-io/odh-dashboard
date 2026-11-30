@@ -3,6 +3,7 @@ import path from 'node:path';
 import * as React from 'react';
 import { parse } from 'yaml';
 import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { useK8sWatchResource } from '@openshift/dynamic-plugin-sdk-utils';
 import { type Extension, PluginStoreProvider } from '@openshift/dynamic-plugin-sdk';
 import { PluginStore } from '@odh-dashboard/plugin-core';
@@ -29,10 +30,15 @@ jest.mock('../ProjectsContextProvider', () => ({
 const ORIGINAL_TILT_FIXTURES = process.env.RHAII_TILT_FIXTURES;
 let pluginStore: PluginStore;
 
-const RhaiiAppProvider: React.FC<React.PropsWithChildren> = ({ children }) => (
-  <PluginStoreProvider store={pluginStore}>
-    <RhaiiAppProviderComponent>{children}</RhaiiAppProviderComponent>
-  </PluginStoreProvider>
+const RhaiiAppProvider: React.FC<React.PropsWithChildren<{ route?: string }>> = ({
+  children,
+  route = '/ai-hub/models/deployments',
+}) => (
+  <MemoryRouter initialEntries={[route]}>
+    <PluginStoreProvider store={pluginStore}>
+      <RhaiiAppProviderComponent>{children}</RhaiiAppProviderComponent>
+    </PluginStoreProvider>
+  </MemoryRouter>
 );
 
 const ConnectionTypesConsumer: React.FC = () => {
@@ -122,7 +128,7 @@ describe('RHAII LLMD activation', () => {
     pluginStore
       .getExtensions()
       .filter((extension) => extension.type === 'model-serving.deployment/deploy');
-  const setup = (fetchDiscovery: jest.Mock, hub = true, configured?: boolean) => {
+  const setup = (fetchDiscovery: jest.Mock, hub = true, configured?: boolean, route?: string) => {
     pluginStore = new PluginStore({
       ...Object.fromEntries(
         manifest.packages.bundled.map((entry) => [
@@ -145,13 +151,16 @@ describe('RHAII LLMD activation', () => {
         ? fetchDiscovery()
         : Promise.resolve(response(200, { kube: { namespace: 'test' } })),
     );
+    const Wrapper: React.FC<React.PropsWithChildren> = ({ children }) => (
+      <RhaiiAppProvider route={route}>{children}</RhaiiAppProvider>
+    );
     return renderHook(
       () => ({
         llmd: useIsAreaAvailable(SupportedArea.LLMD_SERVING).status,
         kserve: useIsAreaAvailable(SupportedArea.K_SERVE).status,
         apiDiscovery: useDeploymentApi()?.discovery,
       }),
-      { wrapper: RhaiiAppProvider },
+      { wrapper: Wrapper },
     );
   };
 
@@ -207,6 +216,26 @@ describe('RHAII LLMD activation', () => {
       expect(lookup).toHaveBeenCalledTimes(2);
     },
   );
+
+  it('should keep the discovery error out of unrelated routes', async () => {
+    const lookup = jest.fn().mockResolvedValue(response(403, {}));
+    const { result } = setup(lookup, true, undefined, '/ai-hub/settings');
+    await waitFor(() => expect(result.current.apiDiscovery?.status).toBe('denied'));
+    expect(screen.queryByRole('button', { name: 'Retry discovery' })).toBeNull();
+  });
+
+  it('should activate LLMD and log a malformed optional resource', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const lookup = jest.fn().mockResolvedValue(
+      response(200, {
+        groupVersion,
+        resources: [...resources, { name: 'llminferenceserviceconfigs', namespaced: true }],
+      }),
+    );
+    const { result } = setup(lookup);
+    await waitFor(() => expect(result.current.llmd).toBe(true));
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('llminferenceserviceconfigs'));
+  });
 
   it('should ignore an obsolete success after configuration is disabled', async () => {
     let resolve!: (value: Response) => void;
