@@ -54,16 +54,18 @@ const GlobalPipelineCoreLoader: React.FC<GlobalPipelineCoreLoaderProps> = ({
   const routeProjects = isUnifiedProjectSelectorEnabled
     ? workingProjects
     : projects.map(({ metadata }) => ({ name: metadata.name }));
+  // Strict pages own their namespace, so a masthead switch must not move their route: it navigates
+  // to the section base route and remounts ModelCustomizationForm, dropping its unsaved input. That
+  // form also seeds its initial values from location.state (ModelCustomizationForm.tsx:64).
+  const routeSyncEnabled = isUnifiedProjectSelectorEnabled && !strict;
   useWorkingProjectRouteSync({
     activeProjectName: activeProject?.name,
     routeProjectName: namespace,
     projects: workingProjects,
     selectProject,
-    enabled: isUnifiedProjectSelectorEnabled,
+    enabled: routeSyncEnabled,
     getProjectPath: getInvalidRedirectPath,
-    registerProjectRouteSync: isUnifiedProjectSelectorEnabled
-      ? registerProjectRouteSync
-      : undefined,
+    registerProjectRouteSync: routeSyncEnabled ? registerProjectRouteSync : undefined,
     // Pipeline route suffixes carry resource ids (runs, artifacts, executions, definitions), so a
     // project switch must land on the section base route instead of another project's resource.
     preserveRouteState: false,
@@ -102,10 +104,13 @@ const GlobalPipelineCoreLoader: React.FC<GlobalPipelineCoreLoaderProps> = ({
       return (
         // Only the unified selector switches the project without a route remount, and pipeline
         // state (runs, artifacts, definitions) belongs to one project, so the gate off keeps the
-        // existing provider instance.
+        // existing provider instance. RhoaiWorkingProjectAdapter writes the preferred project
+        // (RhoaiWorkingProjectAdapter.tsx:139-150, :209-212) and the route sync only calls
+        // selectProject, so the provider steps aside only on non-strict pages with the gate on.
         <PipelineContextProvider
           namespace={namespace}
           key={isUnifiedProjectSelectorEnabled ? namespace : undefined}
+          syncPreferredProject={!isUnifiedProjectSelectorEnabled || strict}
         >
           <Outlet />
         </PipelineContextProvider>

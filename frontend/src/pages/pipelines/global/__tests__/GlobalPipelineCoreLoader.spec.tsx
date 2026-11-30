@@ -60,9 +60,11 @@ jest.mock('#~/concepts/pipelines/context', () => {
   return {
     PipelineContextProvider: function PipelineContextProviderMock({
       namespace,
+      syncPreferredProject,
       children,
     }: {
       namespace: string;
+      syncPreferredProject?: boolean;
       children: React.ReactNode;
     }) {
       // Counts real mounts so a project switch can be observed as unmount + mount.
@@ -76,6 +78,9 @@ jest.mock('#~/concepts/pipelines/context', () => {
           data-testid="pipeline-context"
           data-namespace={namespace}
           data-mount-count={mountCount}
+          // The real provider defaults to writing the preferred project, so an omitted prop shows
+          // up as "undefined" here instead of silently passing as true.
+          data-sync-preferred-project={String(syncPreferredProject)}
         >
           {children}
         </div>
@@ -644,6 +649,20 @@ describe('GlobalPipelineCoreLoader', () => {
       );
     });
 
+    it('keeps route synchronization off for a strict page even when the unified selector is on', async () => {
+      renderLoader({ entry: '/pipelines/project-a', upsEnabled: true, strict: true });
+
+      await screen.findByTestId('pipelines-content');
+
+      // Strict pages feed their own form state, so the masthead must not move their route.
+      expect(mockUseWorkingProjectRouteSync).toHaveBeenCalledWith(
+        expect.objectContaining({
+          enabled: false,
+          registerProjectRouteSync: undefined,
+        }),
+      );
+    });
+
     it('selects the route project when the active project differs', async () => {
       const { selectProject } = renderLoader({
         entry: '/pipelines/project-b',
@@ -680,6 +699,36 @@ describe('GlobalPipelineCoreLoader', () => {
 
       await waitFor(() => expectPath('/pipelines/project-b'));
       expect(screen.getByTestId('location')).toHaveAttribute('data-search', '');
+    });
+
+    it('keeps a strict page on its own project when the project changes from the masthead', async () => {
+      const options: RenderLoaderOptions = {
+        entry: '/pipelines/project-a/runs/run-1',
+        upsEnabled: true,
+        strict: true,
+        activeProject: { name: 'project-a' },
+      };
+      const { rerender, selectProject, registerProjectRouteSync } = renderLoader(options);
+
+      expect(await screen.findByTestId('pipelines-content')).toBeInTheDocument();
+
+      mockWorkingProject({
+        activeProject: { name: 'project-b' },
+        workingProjects: defaultWorkingProjects,
+        workingProjectStatus: 'listed',
+        selectProject,
+        registerProjectRouteSync,
+      });
+      rerender(buildTree(options));
+
+      // The rerender really carried the new active project, so the route staying put is the
+      // strict page holding its namespace and not a missed update.
+      expect(mockUseWorkingProjectRouteSync).toHaveBeenLastCalledWith(
+        expect.objectContaining({ activeProjectName: 'project-b', enabled: false }),
+      );
+      expectPath('/pipelines/project-a/runs/run-1');
+      expect(screen.getByTestId('pipeline-context')).toHaveAttribute('data-namespace', 'project-a');
+      expect(selectProject).not.toHaveBeenCalled();
     });
 
     it('restores the route project when the browser goes back to a previous project route', async () => {
@@ -757,6 +806,40 @@ describe('GlobalPipelineCoreLoader', () => {
       // The active project must not leak its content into a route for a different namespace.
       expect(screen.queryByTestId('pipelines-content')).not.toBeInTheDocument();
     });
+  });
+
+  describe('preferred project synchronization', () => {
+    it.each([
+      {
+        label: 'on',
+        route: 'non-strict pages',
+        upsEnabled: true,
+        strict: false,
+        expected: 'false',
+      },
+      { label: 'on', route: 'strict pages', upsEnabled: true, strict: true, expected: 'true' },
+      {
+        label: 'off',
+        route: 'non-strict pages',
+        upsEnabled: false,
+        strict: false,
+        expected: 'true',
+      },
+      { label: 'off', route: 'strict pages', upsEnabled: false, strict: true, expected: 'true' },
+    ])(
+      'syncs the preferred project from the route when the unified selector is $label on $route',
+      async ({ upsEnabled, strict, expected }) => {
+        renderLoader({ entry: '/pipelines/project-a', upsEnabled, strict });
+
+        // Gate on non-strict: the adapter and the route sync own the preferred project, so the
+        // provider does not follow the namespace. Strict pages stay outside the route sync, so the
+        // provider keeps writing it there. Gate off: the provider keeps its default behavior.
+        expect(await screen.findByTestId('pipeline-context')).toHaveAttribute(
+          'data-sync-preferred-project',
+          expected,
+        );
+      },
+    );
   });
 
   it('remounts the pipeline context when the route project changes', async () => {
