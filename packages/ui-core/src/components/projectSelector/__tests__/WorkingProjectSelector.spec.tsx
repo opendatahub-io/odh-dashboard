@@ -666,10 +666,7 @@ describe('WorkingProjectSelector', () => {
         () =>
           register?.(() => ({
             description: 'Switching projects will discard your progress.',
-            onConfirm: async () => {
-              await onConfirm();
-              onProjectSelected(nextProject);
-            },
+            onConfirm,
           })),
         [register],
       );
@@ -765,9 +762,7 @@ describe('WorkingProjectSelector', () => {
     const onConfirm = jest
       .fn()
       .mockRejectedValueOnce(new Error('Unable to save the current work.'))
-      .mockImplementationOnce(async () => {
-        onProjectSelected(nextProject);
-      });
+      .mockResolvedValueOnce(undefined);
     const Handler: React.FC = () => {
       const context = React.useContext(WorkingProjectContext);
       const register = context.registerProjectChangeHandler;
@@ -829,6 +824,7 @@ describe('WorkingProjectSelector', () => {
     async (cancelAction) => {
       const onProjectChange = jest.fn();
       const onProjectSelected = jest.fn();
+      const onConfirm = jest.fn();
       const Handler: React.FC = () => {
         const context = React.useContext(WorkingProjectContext);
         const register = context.registerProjectChangeHandler;
@@ -836,9 +832,7 @@ describe('WorkingProjectSelector', () => {
           () =>
             register?.(() => ({
               description: 'Switching projects will discard your progress.',
-              onConfirm: () => {
-                onProjectSelected({ name: 'project-y', displayName: 'Project Y' });
-              },
+              onConfirm,
             })),
           [register],
         );

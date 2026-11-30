@@ -7,6 +7,7 @@ import {
   type WorkingProjectProviderProps,
   WorkingProjectProvider,
   WorkingProjectStatusValue,
+  useProjectChangeHandler,
   useWorkingProject,
 } from '../WorkingProjectContext';
 
@@ -260,7 +261,7 @@ describe('WorkingProjectProvider', () => {
     );
 
     act(() => workingProject?.requestProjectChange?.(secondProject));
-    let firstConfirmation: Promise<void> | undefined;
+    let firstConfirmation: Promise<ProjectIdentity | undefined> | undefined;
     act(() => {
       firstConfirmation = Promise.resolve(workingProject?.confirmProjectChange?.());
     });
@@ -324,6 +325,103 @@ describe('WorkingProjectProvider', () => {
     expect(workingProject?.pendingProjectChange).toBeDefined();
   });
 
+  it('should use the latest handler when a pending request is confirmed', async () => {
+    const onProjectChange = jest.fn();
+    const firstOnConfirm = jest.fn();
+    const secondOnConfirm = jest.fn();
+    let workingProject: WorkingProjectContextType | undefined;
+    let handler = () => ({
+      description: 'Discard form progress',
+      onConfirm: firstOnConfirm,
+    });
+
+    const Handler: React.FC = () => {
+      useProjectChangeHandler(() => handler());
+      workingProject = useWorkingProject();
+      return null;
+    };
+
+    const { rerender } = render(
+      <WorkingProjectProvider
+        projects={[firstProject, secondProject]}
+        activeProject={firstProject}
+        onProjectChange={onProjectChange}
+      >
+        <Handler />
+      </WorkingProjectProvider>,
+    );
+
+    act(() => workingProject?.requestProjectChange?.(secondProject));
+    expect(workingProject?.pendingProjectChange?.description).toBe('Discard form progress');
+
+    handler = () => ({
+      description: 'Updated form progress',
+      onConfirm: secondOnConfirm,
+    });
+    rerender(
+      <WorkingProjectProvider
+        projects={[firstProject, secondProject]}
+        activeProject={firstProject}
+        onProjectChange={onProjectChange}
+      >
+        <Handler />
+      </WorkingProjectProvider>,
+    );
+
+    expect(workingProject?.pendingProjectChange?.description).toBe('Discard form progress');
+    expect(firstOnConfirm).not.toHaveBeenCalled();
+    expect(secondOnConfirm).not.toHaveBeenCalled();
+
+    await act(async () => {
+      await workingProject?.confirmProjectChange?.();
+    });
+
+    expect(firstOnConfirm).not.toHaveBeenCalled();
+    expect(secondOnConfirm).toHaveBeenCalledTimes(1);
+  });
+
+  it('should clear dirty state before selecting a project during confirmation', async () => {
+    let isDirty = true;
+    const resetDirtyState = jest.fn(() => {
+      isDirty = false;
+    });
+    const onProjectChange = jest.fn(() => {
+      expect(isDirty).toBe(false);
+    });
+    let workingProject: WorkingProjectContextType | undefined;
+
+    const Handler: React.FC = () => {
+      useProjectChangeHandler(() => ({
+        description: 'Discard form progress',
+        onConfirm: async () => {
+          resetDirtyState();
+          await workingProject?.selectProject(secondProject);
+        },
+      }));
+      workingProject = useWorkingProject();
+      return null;
+    };
+
+    render(
+      <WorkingProjectProvider
+        projects={[firstProject, secondProject]}
+        activeProject={firstProject}
+        onProjectChange={onProjectChange}
+      >
+        <Handler />
+      </WorkingProjectProvider>,
+    );
+
+    act(() => workingProject?.requestProjectChange?.(secondProject));
+
+    await act(async () => {
+      await workingProject?.confirmProjectChange?.();
+    });
+
+    expect(resetDirtyState).toHaveBeenCalledTimes(1);
+    expect(onProjectChange).toHaveBeenCalledWith(secondProject);
+  });
+
   it('should ignore cleanup from an older handler after a newer handler replaces it', () => {
     const onProjectChange = jest.fn();
     const firstOnConfirm = jest.fn();
@@ -361,6 +459,7 @@ describe('WorkingProjectProvider', () => {
     expect(workingProject?.pendingProjectChange?.description).toBe('First handler');
 
     act(() => {
+      firstCleanup?.();
       secondCleanup = registerHandler?.(() => ({
         description: 'Second handler',
         onConfirm: secondOnConfirm,

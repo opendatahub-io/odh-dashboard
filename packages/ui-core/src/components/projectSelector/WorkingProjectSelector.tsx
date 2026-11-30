@@ -65,7 +65,7 @@ type Props = {
   aiLabel?: React.ReactNode;
   getProjectHref?: (name: string) => string;
   onCreateProject?: () => void;
-  /** Called after immediate selection; not called automatically after handler confirmation. */
+  /** Called after a project selection completes successfully. */
   onProjectSelected?: (project: ProjectIdentity) => void;
   onProjectReviewClosed?: () => void;
   projectToReview?: string;
@@ -339,6 +339,12 @@ const WorkingProjectSelector: React.FC<Props> = (props) => {
     cancelProjectChange?.();
     setOpen(true);
   };
+  const confirmProjectChangeRequest = async () => {
+    const project = await confirmProjectChange?.();
+    if (project) {
+      props.onProjectSelected?.(project);
+    }
+  };
   const label = activeProject
     ? `Project: ${activeProject.displayName || activeProject.name}`
     : status === 'loading'
@@ -459,7 +465,7 @@ const WorkingProjectSelector: React.FC<Props> = (props) => {
           buttonActions={[
             {
               label: 'Continue',
-              onClick: () => void confirmProjectChange?.(),
+              onClick: () => void confirmProjectChangeRequest(),
               variant: 'primary',
               dataTestId: 'confirm-project-switch',
               isDisabled: isConfirmingProjectChange,

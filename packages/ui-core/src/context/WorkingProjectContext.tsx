@@ -19,7 +19,9 @@ export type WorkingProjectChangeRequest = {
   description: React.ReactNode;
   /**
    * Completes the feature-owned project change, including reset, selection, and navigation.
-   * May be synchronous or asynchronous. Failures keep the confirmation modal open for retry.
+   * Clear or reset any dirty state before selecting the project or navigating so the navigation
+   * blocker does not open a second unsaved-changes confirmation. May be synchronous or
+   * asynchronous. Failures keep the confirmation modal open for retry.
    */
   onConfirm: () => void | Promise<void>;
 };
@@ -33,6 +35,8 @@ type RegisteredWorkingProjectChangeHandler = {
 
 type PendingWorkingProjectChange = {
   owner: symbol;
+  project: ProjectIdentity;
+  handler: WorkingProjectChangeHandler;
   request: WorkingProjectChangeRequest;
 };
 
@@ -110,7 +114,7 @@ export type WorkingProjectContextType = {
   pendingProjectChange?: WorkingProjectChangeRequest;
   isConfirmingProjectChange?: boolean;
   projectChangeError?: Error;
-  confirmProjectChange?: () => void | Promise<void>;
+  confirmProjectChange?: () => ProjectIdentity | undefined | Promise<ProjectIdentity | undefined>;
   cancelProjectChange?: () => void;
   /** Optional host-owned discovery; no API or persistence behavior lives in ui-core. */
   discoverProject?: (name: string, signal: AbortSignal) => Promise<ProjectIdentity>;
@@ -204,13 +208,6 @@ export const WorkingProjectProvider: React.FC<WorkingProjectProviderProps> = ({
   const registerChangeHandler = React.useCallback((handler: WorkingProjectChangeHandler) => {
     const owner = Symbol('working-project-change-handler');
 
-    if (pendingProjectChangeRef.current) {
-      pendingProjectChangeRef.current = undefined;
-      setPendingProjectChange(undefined);
-      setIsConfirmingProjectChange(false);
-      setProjectChangeError(undefined);
-    }
-
     changeHandler.current = { owner, handler };
     setHasProjectChangeHandler(true);
 
@@ -250,7 +247,12 @@ export const WorkingProjectProvider: React.FC<WorkingProjectProviderProps> = ({
       const registration = changeHandler.current;
       if (registration) {
         const request = registration.handler(selectableProject);
-        const pending = { owner: registration.owner, request };
+        const pending = {
+          owner: registration.owner,
+          project: selectableProject,
+          handler: registration.handler,
+          request,
+        };
         pendingProjectChangeRef.current = pending;
         setPendingProjectChange(pending);
         setIsConfirmingProjectChange(false);
@@ -261,21 +263,21 @@ export const WorkingProjectProvider: React.FC<WorkingProjectProviderProps> = ({
     },
     [knownActiveProject?.name, knownProjects, onProjectChange],
   );
-  const confirmProjectChange = React.useCallback(async () => {
+  const confirmProjectChange = React.useCallback(async (): Promise<ProjectIdentity | undefined> => {
     const pending = pendingProjectChangeRef.current;
     if (!pending) {
-      return;
+      return undefined;
     }
-    const { request } = pending;
-
     setIsConfirmingProjectChange(true);
     setProjectChangeError(undefined);
     try {
+      const request = pending.handler(pending.project);
       await request.onConfirm();
       if (pendingProjectChangeRef.current === pending) {
         pendingProjectChangeRef.current = undefined;
         setPendingProjectChange(undefined);
         setIsConfirmingProjectChange(false);
+        return pending.project;
       }
     } catch (error: unknown) {
       if (pendingProjectChangeRef.current === pending) {
@@ -288,6 +290,7 @@ export const WorkingProjectProvider: React.FC<WorkingProjectProviderProps> = ({
         setIsConfirmingProjectChange(false);
       }
     }
+    return undefined;
   }, []);
   const cancelProjectChange = React.useCallback(() => {
     if (isConfirmingProjectChange) {
@@ -346,3 +349,22 @@ export const WorkingProjectProvider: React.FC<WorkingProjectProviderProps> = ({
 
 export const useWorkingProject = (): WorkingProjectContextType =>
   React.useContext(WorkingProjectContext);
+
+/**
+ * Registers a project-change handler once while keeping the latest callback available to the
+ * provider. This prevents callback dependency changes from cancelling an open confirmation.
+ */
+export const useProjectChangeHandler = (handler: WorkingProjectChangeHandler): void => {
+  const { registerProjectChangeHandler } = useWorkingProject();
+  const handlerRef = React.useRef(handler);
+  handlerRef.current = handler;
+  const stableHandler = React.useCallback<WorkingProjectChangeHandler>(
+    (project) => handlerRef.current(project),
+    [],
+  );
+
+  React.useLayoutEffect(
+    () => registerProjectChangeHandler?.(stableHandler),
+    [registerProjectChangeHandler, stableHandler],
+  );
+};
