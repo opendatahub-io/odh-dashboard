@@ -207,6 +207,8 @@ type MaaSModelRefSummary struct {
 	LastTransitionTime string         `json:"lastTransitionTime,omitempty"`
 	Reason             string         `json:"reason,omitempty"`
 	Endpoint           string         `json:"endpoint,omitempty"`
+	ResolvedModelAlias string         `json:"resolvedModelAlias,omitempty"`
+	HTTPRouteHostnames []string       `json:"httpRouteHostnames,omitempty"`
 	ModelCapabilities  []string       `json:"modelCapabilities,omitempty"`
 	GovernanceAttached bool           `json:"governanceAttached,omitempty"`
 }

@@ -105,5 +105,11 @@ func convertUnstructuredToModelRefSummary(obj *unstructured.Unstructured) *model
 	endpoint, _, _ := unstructured.NestedString(content, "status", "endpoint")
 	summary.Endpoint = endpoint
 
+	resolvedModelAlias, _, _ := unstructured.NestedString(content, "status", "resolvedModelAlias")
+	summary.ResolvedModelAlias = resolvedModelAlias
+
+	httpRouteHostnames, _, _ := unstructured.NestedStringSlice(content, "status", "httpRouteHostnames")
+	summary.HTTPRouteHostnames = httpRouteHostnames
+
 	return summary
 }
