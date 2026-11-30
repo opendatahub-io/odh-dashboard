@@ -342,6 +342,19 @@ func (app *App) CreateCollectionGenerationHandler(w http.ResponseWriter, r *http
 		return
 	}
 	if err := validateCollectionGenerationResource(generation, namespace, generationSchema); err != nil {
+		if generation != nil {
+			generationID := generation.Resource.ID
+			if validateErr := validateCollectionGenerationID(generationID); validateErr == nil {
+				if deleteErr := client.DeleteCollectionGeneration(ctx, generationID, namespace); deleteErr != nil {
+					app.logger.Warn(
+						"failed to clean up invalid collection generation",
+						"generation_id", generationID,
+						"namespace", namespace,
+						"error", deleteErr,
+					)
+				}
+			}
+		}
 		app.serverErrorResponse(w, r, err)
 		return
 	}
