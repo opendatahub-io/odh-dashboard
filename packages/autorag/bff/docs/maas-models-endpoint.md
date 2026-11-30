@@ -4,9 +4,50 @@
 
 ```text
 GET /api/v1/maas/models?namespace=<namespace>&secretName=<secret>
+GET /api/v1/maas/models?namespace=<namespace>&subscription=<subscription>
+GET /api/v1/maas/subscriptions?namespace=<namespace>
 ```
 
-The endpoint is protected by the same namespace and service-access middleware as the other service-backed endpoints. It calls the hosted MaaS API directly; it does not call the MaaS BFF.
+The endpoints are protected by the same namespace and service-access middleware as the other
+service-backed endpoints.
+
+`secretName` and `subscription` are mutually exclusive. The manual Secret path calls the hosted
+MaaS API directly. The subscription path calls the MaaS BFF with the authenticated user token,
+requests the enriched all-model response, and filters models whose returned `subscriptions`
+metadata contains the selected subscription. AutoRAG does not rely on `X-MaaS-Subscription`
+because the MaaS BFF intentionally does not forward that header.
+
+## Subscription source
+
+`GET /api/v1/maas/subscriptions` returns the user's visible subscriptions in deterministic
+priority order:
+
+```json
+{
+  "data": {
+    "subscriptions": [
+      {
+        "name": "enterprise-subscription",
+        "display_name": "Enterprise Subscription",
+        "priority": 10,
+        "secret_name": "autorag-maas-enterprise-subscription-a1b2c3d4"
+      }
+    ]
+  }
+}
+```
+
+The `secret_name` is a DNS-safe deterministic name used for namespace-scoped generated Secrets.
+It is metadata only and never exposes credentials. Subscription automation requires a forwarded
+user bearer token; manual Secret access remains available without one.
+
+When a pipeline is submitted with `maas_subscription`, AutoRAG creates a regular 24-hour MaaS key
+and stores it in the deterministic Secret. The Secret is marked with non-secret ownership,
+subscription, and key-ID annotations. Existing unmarked Secrets with the deterministic name are
+never overwritten. A failed pipeline submission restores the prior generated Secret (or deletes a
+newly-created one) and revokes the new key. After a successful submission, the previous key is
+revoked best-effort; a cleanup failure is logged without failing the run. Expiration is not exposed
+to users.
 
 ## Selected Secret
 

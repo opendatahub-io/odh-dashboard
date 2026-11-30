@@ -12,6 +12,8 @@ import (
 
 	"github.com/julienschmidt/httprouter"
 	"github.com/opendatahub-io/autorag-library/bff/internal/constants"
+	"github.com/opendatahub-io/autorag-library/bff/internal/integrations"
+	maas "github.com/opendatahub-io/autorag-library/bff/internal/integrations/maas"
 	"github.com/opendatahub-io/autorag-library/bff/internal/models"
 	"github.com/opendatahub-io/autorag-library/bff/internal/repositories"
 	kubernetes "github.com/opendatahub-io/odh-dashboard/packages/autox-core/services/kubernetes"
@@ -317,6 +319,54 @@ func (h *PipelinesHandler) mapPipelineError(w http.ResponseWriter, r *http.Reque
 	}
 	if errors.Is(err, repositories.ErrValidation) {
 		badRequestResponse(h.logger, w, r, err.Error())
+		return
+	}
+	if errors.Is(err, repositories.ErrMaaSSubscriptionNotFound) {
+		badRequestResponse(h.logger, w, r, err.Error())
+		return
+	}
+	if errors.Is(err, repositories.ErrMaaSSecretCollision) {
+		conflictResponse(h.logger, w, r, err.Error())
+		return
+	}
+	if errors.Is(err, repositories.ErrMaaSSubscriptionUnavailable) {
+		serviceUnavailableResponse(h.logger, w, r, err)
+		return
+	}
+	if errors.Is(err, maas.ErrMaaSBFFTokenUnavailable) {
+		unauthorizedResponse(h.logger, w, r, "subscription automation requires an authenticated user token")
+		return
+	}
+	if errors.Is(err, maas.ErrMaaSBFFInvalidResponse) {
+		errorResponse(h.logger, w, r, &integrations.HTTPError{
+			StatusCode: http.StatusBadGateway,
+			ErrorResponse: integrations.ErrorResponse{
+				Code:    "bad_gateway",
+				Message: "MaaS is temporarily unavailable",
+			},
+		})
+		return
+	}
+	var maaSBFFErr *maas.MaaSBFFError
+	if errors.As(err, &maaSBFFErr) {
+		switch maaSBFFErr.StatusCode {
+		case http.StatusUnauthorized:
+			unauthorizedResponse(h.logger, w, r, maaSBFFErr.Message)
+		case http.StatusForbidden:
+			forbiddenResponse(h.logger, w, r, maaSBFFErr.Message)
+		case http.StatusBadGateway:
+			errorResponse(h.logger, w, r, &integrations.HTTPError{
+				StatusCode: http.StatusBadGateway,
+				ErrorResponse: integrations.ErrorResponse{
+					Code:    "bad_gateway",
+					Message: "MaaS is temporarily unavailable",
+				},
+			})
+		case http.StatusServiceUnavailable:
+			serviceUnavailableResponse(h.logger, w, r, maaSBFFErr)
+		default:
+			badRequestResponse(h.logger, w, r, maaSBFFErr.Message)
+		}
 		return
 	}
 	if errors.Is(err, pipelines.ErrInvalidInput) || errors.Is(err, pipelines.ErrInvalidRunState) {

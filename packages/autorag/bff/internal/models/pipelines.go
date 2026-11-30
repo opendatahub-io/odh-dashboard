@@ -58,6 +58,7 @@ type CreateAutoRAGRunRequest struct {
 	InputDataBucketName        string   `json:"input_data_bucket_name"`
 	InputDataKeys              []string `json:"input_data_keys"`
 	MaaSSecretName             string   `json:"maas_secret_name"`
+	MaaSSubscription           string   `json:"maas_subscription"`
 	Preset                     *string  `json:"preset,omitempty"`
 	EmbeddingsModels           []string `json:"embedding_models"`
 	GenerationModels           []string `json:"generation_models"`

@@ -137,9 +137,16 @@ jest.mock('~/app/hooks/queries', () => ({
     isError: false,
     isSuccess: true,
   }),
+  useMaaSSubscriptionsQuery: jest.fn().mockReturnValue({
+    data: { subscriptions: [] },
+    isLoading: false,
+    isError: false,
+    isSuccess: true,
+  }),
   useSecretsQuery: jest.fn().mockReturnValue({
     data: [],
     isLoading: false,
+    refetch: jest.fn().mockResolvedValue({ data: [] }),
   }),
 }));
 

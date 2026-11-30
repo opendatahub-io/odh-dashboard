@@ -27,6 +27,22 @@ func (m *mockMaaSRepo) GetMaaSModels(ctx context.Context, namespace, secretName 
 	return args.Get(0).(*models.MaaSModelsData), args.Error(1)
 }
 
+func (m *mockMaaSRepo) ListSubscriptions(ctx context.Context, namespace string) ([]models.MaaSSubscription, error) {
+	args := m.Called(ctx, namespace)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).([]models.MaaSSubscription), args.Error(1)
+}
+
+func (m *mockMaaSRepo) GetMaaSModelsForSubscription(ctx context.Context, namespace, subscriptionName string) (*models.MaaSModelsData, error) {
+	args := m.Called(ctx, namespace, subscriptionName)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).(*models.MaaSModelsData), args.Error(1)
+}
+
 func TestMaaSModelsHandler(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	repo := new(mockMaaSRepo)
@@ -88,4 +104,52 @@ func TestMaaSModelsHandler(t *testing.T) {
 		repo.AssertExpectations(t)
 	})
 
+}
+
+func TestMaaSSubscriptionHandlers(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	repo := new(mockMaaSRepo)
+	handler := &MaaSHandler{logger: logger, repo: repo}
+
+	repo.On("ListSubscriptions", mock.Anything, "ns").Return([]models.MaaSSubscription{
+		{Name: "subscription", DisplayName: "Subscription", Priority: 10, SecretName: "generated-secret"},
+	}, nil).Once()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/maas/subscriptions", nil)
+	req = req.WithContext(context.WithValue(req.Context(), constants.NamespaceHeaderParameterKey, "ns"))
+	rr := httptest.NewRecorder()
+	handler.MaaSSubscriptionsHandler(rr, req, httprouter.Params{})
+	assert.Equal(t, http.StatusOK, rr.Code)
+	assert.Contains(t, rr.Body.String(), `"secret_name": "generated-secret"`)
+	repo.AssertExpectations(t)
+}
+
+func TestMaaSModelsHandlerSubscriptionSource(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	repo := new(mockMaaSRepo)
+	handler := &MaaSHandler{logger: logger, repo: repo}
+	repo.On("GetMaaSModelsForSubscription", mock.Anything, "ns", "subscription").Return(&models.MaaSModelsData{
+		Models: []models.MaaSModel{{ID: "model-a", Ready: false}},
+	}, nil).Once()
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/maas/models?subscription=subscription", nil)
+	req = req.WithContext(context.WithValue(req.Context(), constants.NamespaceHeaderParameterKey, "ns"))
+	rr := httptest.NewRecorder()
+	handler.MaaSModelsHandler(rr, req, httprouter.Params{})
+	assert.Equal(t, http.StatusOK, rr.Code)
+	assert.Contains(t, rr.Body.String(), `"ready": false`)
+	repo.AssertExpectations(t)
+}
+
+func TestMaaSModelsHandlerRejectsBothSources(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	handler := &MaaSHandler{logger: logger, repo: new(mockMaaSRepo)}
+	req := httptest.NewRequest(
+		http.MethodGet,
+		"/api/v1/maas/models?secretName=manual&subscription=subscription",
+		nil,
+	)
+	req = req.WithContext(context.WithValue(req.Context(), constants.NamespaceHeaderParameterKey, "ns"))
+	rr := httptest.NewRecorder()
+	handler.MaaSModelsHandler(rr, req, httprouter.Params{})
+	assert.Equal(t, http.StatusBadRequest, rr.Code)
 }

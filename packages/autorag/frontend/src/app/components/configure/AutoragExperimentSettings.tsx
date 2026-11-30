@@ -1,18 +1,29 @@
 import { useTrackEvent } from '@odh-dashboard/analytics/react';
 import {
+  Alert,
   Button,
-  Modal,
-  ModalBody,
-  ModalFooter,
-  ModalHeader,
-  ModalVariant,
+  Content,
+  FormGroup,
+  MenuToggle,
+  Select,
+  SelectGroup,
+  SelectList,
+  SelectOption,
 } from '@patternfly/react-core';
+import {
+  Tearsheet,
+  TearsheetBody,
+  TearsheetFooter,
+  TearsheetHeader,
+} from '@patternfly/react-component-groups';
 import React from 'react';
 import { useFormContext } from 'react-hook-form';
-import { ConfigureSchema, EXPERIMENT_SETTINGS_FIELDS } from '~/app/schemas/configure.schema';
-import type { MaaSModel } from '~/app/types';
+import { EXPERIMENT_SETTINGS_FIELDS } from '~/app/schemas/configure.schema';
+import type { ConfigureSchema } from '~/app/schemas/configure.schema';
+import type { MaaSModel, MaaSSubscription, SecretListItem } from '~/app/types';
 import { useRunTriggeredTracking } from '~/app/context/RunTriggeredTrackingContext';
 import { fireAutoragModelsSelected, TrackingOutcome } from '~/app/utilities/tracking';
+import MaaSConnectionModal from '~/app/components/common/MaaSConnectionModal';
 import AutoragExperimentSettingsModelSelection from './AutoragExperimentSettingsModelSelection';
 
 type AutoragExperimentSettingsProps = {
@@ -22,12 +33,23 @@ type AutoragExperimentSettingsProps = {
   models: MaaSModel[];
   modelsLoaded: boolean;
   modelsLoading: boolean;
+  /** Optional for backwards-compatible isolated component tests. */
+  namespace?: string;
+  subscriptions?: MaaSSubscription[];
+  subscriptionsLoading?: boolean;
+  subscriptionsError?: Error | null;
+  manualSecrets?: SecretListItem[];
+  refreshManualSecrets?: () => Promise<SecretListItem[] | undefined>;
 };
 
 type ModelSelectionDraft = {
   generationModels: string[];
   embeddingModels: string[];
 };
+
+type ModelAccessSource =
+  | { kind: 'subscription'; name: string; label: string }
+  | { kind: 'secret'; name: string; label: string };
 
 const MODEL_SELECTION_MODAL_TITLE_ID = 'autorag-model-selection-modal-title';
 const MODEL_SELECTION_MODAL_DESCRIPTION_ID = 'autorag-model-selection-modal-description';
@@ -41,6 +63,8 @@ const resolveModelSelectionOverlap = ({
   embeddingModels: embeddingModels.filter((modelId) => !generationModels.includes(modelId)),
 });
 
+const sourceValue = (source: ModelAccessSource): string => `${source.kind}:${source.name}`;
+
 const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
   isOpen,
   onClose,
@@ -48,6 +72,12 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
   models,
   modelsLoaded,
   modelsLoading,
+  namespace,
+  subscriptions = [],
+  subscriptionsLoading = false,
+  subscriptionsError,
+  manualSecrets = [],
+  refreshManualSecrets,
 }) => {
   const trackEvent = useTrackEvent();
   const {
@@ -63,6 +93,33 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
       embeddingModels: values.embedding_models,
     });
   });
+  const [source, setSource] = React.useState<ModelAccessSource>();
+  const [isSourceSelectOpen, setIsSourceSelectOpen] = React.useState(false);
+  const [isConnectionModalOpen, setIsConnectionModalOpen] = React.useState(false);
+  const hasSourceRequirement = namespace !== undefined;
+  const manualSecretsForDropdown = React.useMemo(() => {
+    const generatedSubscriptionSecrets = new Set(
+      subscriptions.map((subscription) => subscription.secret_name),
+    );
+    return manualSecrets.filter((secret) => !generatedSubscriptionSecrets.has(secret.name));
+  }, [manualSecrets, subscriptions]);
+
+  const sourceOptions = React.useMemo<ModelAccessSource[]>(
+    () => [
+      ...subscriptions.map((subscription) => ({
+        kind: 'subscription' as const,
+        name: subscription.name,
+        label: subscription.display_name || subscription.name,
+      })),
+      ...manualSecretsForDropdown.map((secret) => ({
+        kind: 'secret' as const,
+        name: secret.name,
+        label: secret.displayName || secret.name,
+      })),
+    ],
+    [manualSecretsForDropdown, subscriptions],
+  );
+
   React.useEffect(() => {
     if (!isOpen) {
       return;
@@ -74,11 +131,41 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
         embeddingModels: values.embedding_models,
       }),
     );
-  }, [getValues, isOpen]);
+    const currentSource = values.maas_subscription
+      ? sourceOptions.find(
+          (option) => option.kind === 'subscription' && option.name === values.maas_subscription,
+        )
+      : values.maas_secret_name
+        ? sourceOptions.find(
+            (option) => option.kind === 'secret' && option.name === values.maas_secret_name,
+          )
+        : undefined;
+    setSource(currentSource);
+  }, [getValues, isOpen, sourceOptions]);
+
+  React.useEffect(() => {
+    if (!isOpen || !hasSourceRequirement || source || sourceOptions.length === 0) {
+      return;
+    }
+    const values = getValues();
+    if (values.maas_subscription || values.maas_secret_name) {
+      return;
+    }
+    const defaultSource = sourceOptions[0];
+    setSource(defaultSource);
+    if (defaultSource.kind === 'subscription') {
+      setValue('maas_subscription', defaultSource.name, { shouldValidate: true });
+      setValue('maas_secret_name', '', { shouldValidate: true });
+    } else {
+      setValue('maas_subscription', '', { shouldValidate: true });
+      setValue('maas_secret_name', defaultSource.name, { shouldValidate: true });
+    }
+  }, [getValues, hasSourceRequirement, isOpen, setValue, source, sourceOptions]);
 
   const hasFieldErrors = EXPERIMENT_SETTINGS_FIELDS.some((field) => errors[field]);
   const hasIncompleteModelSelection =
     draft.generationModels.length === 0 || draft.embeddingModels.length === 0;
+  const sourceIsRequiredAndMissing = hasSourceRequirement && !source;
 
   const fireModelsSelected = (outcome: TrackingOutcome) => {
     const { generation_models: foundationModels, embedding_models: embeddingModels } = getValues();
@@ -89,21 +176,51 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
       success: true,
     });
     // Only a completed (submit) selection counts toward "AutoRAG Flow Exited" funnel progress —
-    // a cancelled modal reverts to the prior selection, so it isn't a real milestone.
+    // a cancelled tear sheet reverts to the prior selection, so it isn't a real milestone.
     if (outcome === TrackingOutcome.submit) {
       onModelsConfigured();
     }
   };
 
+  const closeWithoutSaving = () => {
+    fireModelsSelected(TrackingOutcome.cancel);
+    revertChanges();
+    onClose();
+  };
+
+  const commitSource = (option: ModelAccessSource) => {
+    if (!source || sourceValue(source) !== sourceValue(option)) {
+      setDraft({ generationModels: [], embeddingModels: [] });
+      setValue('generation_models', [], { shouldDirty: true, shouldValidate: true });
+      setValue('embedding_models', [], { shouldDirty: true, shouldValidate: true });
+    }
+    setSource(option);
+    if (option.kind === 'subscription') {
+      setValue('maas_subscription', option.name, { shouldDirty: true, shouldValidate: true });
+      setValue('maas_secret_name', '', { shouldDirty: true, shouldValidate: true });
+    } else {
+      setValue('maas_subscription', '', { shouldDirty: true, shouldValidate: true });
+      setValue('maas_secret_name', option.name, { shouldDirty: true, shouldValidate: true });
+    }
+    setIsSourceSelectOpen(false);
+  };
+
+  const handleSourceSelect = (selectedValue: string | number) => {
+    const option = sourceOptions.find((item) => sourceValue(item) === selectedValue);
+    if (option) {
+      commitSource(option);
+    }
+  };
+
   const handleSaveClick = () => {
     const { generationModels, embeddingModels } = draft;
-    // The Save button's `isDisabled` below is derived from formState.errors, which react-hook-form
-    // updates asynchronously (via a microtask) relative to the field values themselves, even for a
-    // synchronous zod resolver. Re-check the live values here so a click landing in that gap can't
-    // record a false "success" configuration event or close the modal with an actually-empty
-    // (invalid) model selection — Cancel remains unaffected, since discarding an invalid selection
-    // is always safe.
-    if (generationModels.length === 0 || embeddingModels.length === 0) {
+    // The Save button's disabled state is derived from RHF errors, which updates asynchronously
+    // relative to field values. Re-check the draft at click time before committing the tear sheet.
+    if (
+      generationModels.length === 0 ||
+      embeddingModels.length === 0 ||
+      sourceIsRequiredAndMissing
+    ) {
       return;
     }
     setValue('generation_models', generationModels, { shouldDirty: true, shouldValidate: true });
@@ -112,26 +229,105 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
     onClose();
   };
 
+  const handleManualConnectionSubmit = async (secretName: string) => {
+    const refreshed = refreshManualSecrets ? await refreshManualSecrets() : manualSecrets;
+    const secret = refreshed?.find((item) => item.name === secretName);
+    if (!secret) {
+      throw new Error('The new MaaS Secret was not found after refreshing the Secret list.');
+    }
+    commitSource({
+      kind: 'secret',
+      name: secret.name,
+      label: secret.displayName || secret.name,
+    });
+  };
+
   return (
-    <Modal
-      variant={ModalVariant.medium}
+    <Tearsheet
       isOpen={isOpen}
+      onClose={closeWithoutSaving}
       aria-labelledby={MODEL_SELECTION_MODAL_TITLE_ID}
       aria-describedby={MODEL_SELECTION_MODAL_DESCRIPTION_ID}
-      onClose={() => {
-        fireModelsSelected(TrackingOutcome.cancel);
-        revertChanges();
-        onClose();
-      }}
       data-testid="experiment-settings-modal"
     >
-      <ModalHeader
+      <TearsheetHeader
         labelId={MODEL_SELECTION_MODAL_TITLE_ID}
         descriptorId={MODEL_SELECTION_MODAL_DESCRIPTION_ID}
         title="Select foundation and embedding models"
         description="Choose at least 1 foundation model and 1 embedding model. A single model cannot act as both a foundation and embedding model in the same run."
       />
-      <ModalBody>
+      <TearsheetBody>
+        {hasSourceRequirement ? (
+          <>
+            <FormGroup label="Model access" fieldId="autorag-model-access-source" isRequired>
+              <Select
+                isOpen={isSourceSelectOpen}
+                selected={source ? sourceValue(source) : undefined}
+                onSelect={(_event, selectedValue) => {
+                  if (typeof selectedValue === 'string' || typeof selectedValue === 'number') {
+                    handleSourceSelect(selectedValue);
+                  }
+                }}
+                onOpenChange={setIsSourceSelectOpen}
+                toggle={(toggleRef) => (
+                  <MenuToggle
+                    ref={toggleRef}
+                    onClick={() => setIsSourceSelectOpen((open) => !open)}
+                    isExpanded={isSourceSelectOpen}
+                    isDisabled={subscriptionsLoading && manualSecretsForDropdown.length === 0}
+                    data-testid="autorag-model-access-select"
+                  >
+                    {source?.label ?? 'Select model access'}
+                  </MenuToggle>
+                )}
+                shouldFocusToggleOnSelect
+              >
+                <SelectList>
+                  <SelectGroup label="Subscriptions">
+                    {subscriptions.map((subscription) => (
+                      <SelectOption
+                        key={`subscription:${subscription.name}`}
+                        value={`subscription:${subscription.name}`}
+                        data-testid={`autorag-subscription-option-${subscription.name}`}
+                      >
+                        {subscription.display_name || subscription.name}
+                      </SelectOption>
+                    ))}
+                  </SelectGroup>
+                  <SelectGroup label="Other model access">
+                    {manualSecretsForDropdown.map((secret) => (
+                      <SelectOption
+                        key={`secret:${secret.name}`}
+                        value={`secret:${secret.name}`}
+                        data-testid={`autorag-secret-option-${secret.name}`}
+                      >
+                        {secret.displayName || secret.name}
+                      </SelectOption>
+                    ))}
+                  </SelectGroup>
+                </SelectList>
+              </Select>
+              <Content component="small">Choose one source for this run.</Content>
+            </FormGroup>
+            {subscriptionsError ? (
+              <Alert
+                variant="warning"
+                isInline
+                title="Subscriptions are unavailable"
+                data-testid="autorag-subscriptions-error"
+              >
+                Add other model access to use a manually created MaaS Secret.
+              </Alert>
+            ) : null}
+            <Button
+              variant="link"
+              onClick={() => setIsConnectionModalOpen(true)}
+              data-testid="autorag-add-other-model-access"
+            >
+              Add other model access
+            </Button>
+          </>
+        ) : null}
         <AutoragExperimentSettingsModelSelection
           models={models}
           modelsLoaded={modelsLoaded}
@@ -145,29 +341,32 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
             setDraft((current) => ({ ...current, embeddingModels }))
           }
         />
-      </ModalBody>
-      <ModalFooter>
+      </TearsheetBody>
+      <TearsheetFooter>
         <Button
           variant="primary"
           onClick={handleSaveClick}
-          isDisabled={hasFieldErrors || hasIncompleteModelSelection}
+          isDisabled={hasFieldErrors || hasIncompleteModelSelection || sourceIsRequiredAndMissing}
           data-testid="experiment-settings-save"
         >
           Save
         </Button>
         <Button
           variant="link"
-          onClick={() => {
-            fireModelsSelected(TrackingOutcome.cancel);
-            revertChanges();
-            onClose();
-          }}
+          onClick={closeWithoutSaving}
           data-testid="experiment-settings-cancel"
         >
           Cancel
         </Button>
-      </ModalFooter>
-    </Modal>
+      </TearsheetFooter>
+      {isConnectionModalOpen ? (
+        <MaaSConnectionModal
+          namespace={namespace ?? ''}
+          onClose={() => setIsConnectionModalOpen(false)}
+          onSubmit={handleManualConnectionSubmit}
+        />
+      ) : null}
+    </Tearsheet>
   );
 };
 

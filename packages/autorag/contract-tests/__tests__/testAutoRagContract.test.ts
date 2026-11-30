@@ -206,6 +206,24 @@ describe('AutoRAG API Contract Tests', () => {
   });
 
   describe('MaaS Models Endpoint', () => {
+    it('should retrieve user MaaS subscriptions', async () => {
+      const result = await apiClient.get(`/api/v1/maas/subscriptions?namespace=${NS}`);
+      expect(result).toMatchContract(apiSchema, {
+        ref: '#/components/responses/MaaSSubscriptionsResponse/content/application~1json/schema',
+        status: 200,
+      });
+    });
+
+    it('should retrieve models filtered by subscription', async () => {
+      const result = await apiClient.get(
+        `/api/v1/maas/models?namespace=${NS}&subscription=default-subscription`,
+      );
+      expect(result).toMatchContract(apiSchema, {
+        ref: '#/components/responses/MaaSModelsResponse/content/application~1json/schema',
+        status: 200,
+      });
+    });
+
     it('should retrieve the unfiltered MaaS models list', async () => {
       const result = await apiClient.get(
         `/api/v1/maas/models?namespace=${NS}&secretName=${MAAS_SECRET}`,

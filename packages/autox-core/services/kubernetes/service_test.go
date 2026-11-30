@@ -69,6 +69,10 @@ func (m *mockClient) PatchResource(ctx context.Context, gvr schema.GroupVersionR
 	}
 	return &unstructured.Unstructured{}, nil
 }
+
+func (m *mockClient) DeleteResource(context.Context, schema.GroupVersionResource, string, string) error {
+	return nil
+}
 func (m *mockClient) PatchDeployment(ctx context.Context, namespace, name string, patchType types.PatchType, patchData []byte) error {
 	if m.patchDeploymentFn != nil {
 		return m.patchDeploymentFn(ctx, namespace, name, patchType, patchData)

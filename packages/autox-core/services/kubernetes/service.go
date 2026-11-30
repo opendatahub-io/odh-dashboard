@@ -29,6 +29,7 @@ type Client interface {
 	GetResource(ctx context.Context, gvr schema.GroupVersionResource, namespace, name string) (*unstructured.Unstructured, error)
 	CreateResource(ctx context.Context, gvr schema.GroupVersionResource, namespace string, obj *unstructured.Unstructured) (*unstructured.Unstructured, error)
 	PatchResource(ctx context.Context, gvr schema.GroupVersionResource, namespace, name string, patchType types.PatchType, patchData []byte) (*unstructured.Unstructured, error)
+	DeleteResource(ctx context.Context, gvr schema.GroupVersionResource, namespace, name string) error
 
 	// Deployment operations
 	PatchDeployment(ctx context.Context, namespace, name string, patchType types.PatchType, patchData []byte) error
@@ -69,6 +70,7 @@ type Service interface {
 	GetResource(ctx context.Context, gvr schema.GroupVersionResource, namespace, name string) (*unstructured.Unstructured, error)
 	CreateResource(ctx context.Context, gvr schema.GroupVersionResource, namespace string, obj *unstructured.Unstructured) (*unstructured.Unstructured, error)
 	PatchResource(ctx context.Context, gvr schema.GroupVersionResource, namespace, name string, patchType types.PatchType, patchData []byte) (*unstructured.Unstructured, error)
+	DeleteResource(ctx context.Context, gvr schema.GroupVersionResource, namespace, name string) error
 	PatchDeployment(ctx context.Context, namespace, name string, patchType types.PatchType, patchData []byte) error
 	DiscoverResourceGVR(ctx context.Context, group, resource, namespace string, knownVersions []string) (schema.GroupVersionResource, error)
 }
@@ -428,6 +430,27 @@ func (s *service) PatchResource(ctx context.Context, gvr schema.GroupVersionReso
 	}
 
 	return resource, nil
+}
+
+func (s *service) DeleteResource(ctx context.Context, gvr schema.GroupVersionResource, namespace, name string) error {
+	logger := s.loggerWithIdentity(ctx)
+	logger.Info("deleting resource", "gvr", gvr, "namespace", namespace, "name", name)
+
+	if err := ValidateNamespaceName(namespace); err != nil {
+		s.Logger.Error("invalid namespace name", "error", err)
+		return err
+	}
+	if err := ValidateResourceName(gvr.Resource, name); err != nil {
+		s.Logger.Error("invalid resource name", "error", err)
+		return err
+	}
+
+	if err := s.Client.DeleteResource(ctx, gvr, namespace, name); err != nil {
+		s.Logger.Error("failed to delete resource", "gvr", gvr, "namespace", namespace, "name", name, "error", err)
+		return TranslateK8sError(err, gvr.Resource, "delete")
+	}
+
+	return nil
 }
 
 func (s *service) PatchDeployment(ctx context.Context, namespace, name string, patchType types.PatchType, patchData []byte) error {

@@ -1,6 +1,8 @@
 import {
   CodeBlock,
+  CodeBlockAction,
   CodeBlockCode,
+  ClipboardCopyButton,
   Checkbox,
   Content,
   Flex,
@@ -171,23 +173,49 @@ const MODEL_TOOL_CALL_PARSER_HELP =
 /** Runtime args to enable tool calling; full deploy command varies by model. */
 const MODEL_TOOL_CALL_PARSER_ARGS = '--enable-auto-tool-choice --tool-call-parser=mistral';
 
-const ModelsToTestHelpContent: React.FC = () => (
-  <Stack hasGutter>
-    <StackItem>
-      <Content component="p">{MODEL_CATALOG_HELP_INTRO}</Content>
-    </StackItem>
-    <StackItem>
-      <Content component="p">{MODEL_TOOL_CALL_PARSER_HELP}</Content>
-    </StackItem>
-    <StackItem>
-      <CodeBlock>
-        <CodeBlockCode data-testid="models-to-test-tool-call-parser-args">
-          {MODEL_TOOL_CALL_PARSER_ARGS}
-        </CodeBlockCode>
-      </CodeBlock>
-    </StackItem>
-  </Stack>
-);
+const ModelsToTestHelpContent: React.FC = () => <ModelsToTestHelpContentWithCopy />;
+
+const ModelsToTestHelpContentWithCopy: React.FC = () => {
+  const [copied, setCopied] = React.useState(false);
+  return (
+    <Stack hasGutter>
+      <StackItem>
+        <Content component="p">{MODEL_CATALOG_HELP_INTRO}</Content>
+      </StackItem>
+      <StackItem>
+        <Content component="p">{MODEL_TOOL_CALL_PARSER_HELP}</Content>
+      </StackItem>
+      <StackItem>
+        <CodeBlock
+          actions={
+            <CodeBlockAction>
+              <ClipboardCopyButton
+                id="models-to-test-tool-call-parser-copy"
+                aria-label="Copy tool-choice parser arguments"
+                variant="plain"
+                exitDelay={600}
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(MODEL_TOOL_CALL_PARSER_ARGS);
+                    setCopied(true);
+                  } catch {
+                    setCopied(false);
+                  }
+                }}
+              >
+                {copied ? 'Copied' : 'Copy'}
+              </ClipboardCopyButton>
+            </CodeBlockAction>
+          }
+        >
+          <CodeBlockCode data-testid="models-to-test-tool-call-parser-args">
+            {MODEL_TOOL_CALL_PARSER_ARGS}
+          </CodeBlockCode>
+        </CodeBlock>
+      </StackItem>
+    </Stack>
+  );
+};
 
 const DEFAULT_PER_PAGE = 5;
 
@@ -484,9 +512,25 @@ const AutoragExperimentSettingsModelSelection: React.FC<
                                     })()}
                                   </Td>
                                   <Td dataLabel="Model name">
-                                    <span title={model.description || model.owned_by || undefined}>
-                                      {model.display_name || model.id}
-                                    </span>
+                                    <Flex
+                                      alignItems={{ default: 'alignItemsCenter' }}
+                                      gap={{ default: 'gapSm' }}
+                                    >
+                                      <span
+                                        title={model.description || model.owned_by || undefined}
+                                      >
+                                        {model.display_name || model.id}
+                                      </span>
+                                      {!model.ready ? (
+                                        <Label
+                                          color="orange"
+                                          isCompact
+                                          data-testid={`${modelType}-model-unavailable-${model.id}`}
+                                        >
+                                          Unavailable
+                                        </Label>
+                                      ) : null}
+                                    </Flex>
                                     {(!model.ready || oppositeSelectedModelIds.has(model.id)) && (
                                       <span className="pf-v6-screen-reader">
                                         {model.ready

@@ -79,7 +79,11 @@ import {
 import { getMissingRequiredKeys } from '@odh-dashboard/autox-core/ui/utils';
 import useReconfigureSafeEffect from '~/app/hooks/useReconfigureSafeEffect';
 import { useRunTriggeredTracking } from '~/app/context/RunTriggeredTrackingContext';
-import { useMaaSModelsQuery } from '~/app/hooks/queries';
+import {
+  useMaaSModelsQuery,
+  useMaaSSubscriptionsQuery,
+  useSecretsQuery,
+} from '~/app/hooks/queries';
 import { useNotification } from '~/app/hooks/useNotification';
 import { ConfigureSchema } from '~/app/schemas/configure.schema';
 import {
@@ -234,7 +238,17 @@ function AutoragConfigure({
   const { getValues, reset, setValue, formState } = form;
   const { isSubmitting } = formState;
   const maasSecretName = form.watch('maas_secret_name');
-  const maasModelsQuery = useMaaSModelsQuery(namespace ?? '', maasSecretName);
+  const maasSubscription = form.watch('maas_subscription');
+  const maasSubscriptionsQuery = useMaaSSubscriptionsQuery(namespace ?? '');
+  const maasSecretsQuery = useSecretsQuery(namespace ?? '', 'maas');
+  const maasSource = React.useMemo(
+    () => ({
+      secretName: maasSubscription ? undefined : maasSecretName || undefined,
+      subscription: maasSubscription || undefined,
+    }),
+    [maasSecretName, maasSubscription],
+  );
+  const maasModelsQuery = useMaaSModelsQuery(namespace ?? '', maasSource);
   const maasModels = React.useMemo(
     () => maasModelsQuery.data?.models ?? [],
     [maasModelsQuery.data],
@@ -242,27 +256,72 @@ function AutoragConfigure({
   const hasMaaSModelsData = !!maasModelsQuery.data;
   const maasModelsError = maasModelsQuery.isError && !hasMaaSModelsData;
   const maasModelsLoaded = hasMaaSModelsData;
+  const modelAccessNeedsSelection =
+    !maasSecretName &&
+    !maasSubscription &&
+    (maasSubscriptionsQuery.isError ||
+      (maasSubscriptionsQuery.isSuccess && maasSubscriptionsQuery.data.subscriptions.length === 0));
   const maasModelsErrorRef = useRef<string>();
-  const maasModelsSecretRef = useRef(maasSecretName);
+  const maasModelsSourceRef = useRef(JSON.stringify(maasSource));
   const reconciledMaaSResultRef = useRef<string>();
 
   useEffect(() => {
-    if (maasModelsSecretRef.current !== maasSecretName) {
-      maasModelsSecretRef.current = maasSecretName;
+    const sourceKey = JSON.stringify(maasSource);
+    if (maasModelsSourceRef.current !== sourceKey) {
+      maasModelsSourceRef.current = sourceKey;
       maasModelsErrorRef.current = undefined;
     }
-    if (!maasModelsError || !maasSecretName) {
+    if (!maasModelsError || (!maasSecretName && !maasSubscription)) {
       return;
     }
 
-    const errorKey = `${maasSecretName}:${maasModelsQuery.error.message}`;
+    const errorKey = `${sourceKey}:${maasModelsQuery.error.message}`;
     if (maasModelsErrorRef.current === errorKey) {
       return;
     }
 
     maasModelsErrorRef.current = errorKey;
     notification.error(MAAS_MODELS_ERROR_TITLE, MAAS_MODELS_ERROR_MESSAGE);
-  }, [maasModelsError, maasModelsQuery.error, maasSecretName, notification]);
+  }, [
+    maasModelsError,
+    maasModelsQuery.error,
+    maasModelsSourceRef,
+    maasSecretName,
+    maasSource,
+    maasSubscription,
+    notification,
+  ]);
+
+  useEffect(() => {
+    if (!maasSubscriptionsQuery.isSuccess) {
+      return;
+    }
+    const matchingSubscription = maasSecretName
+      ? maasSubscriptionsQuery.data.subscriptions.find(
+          (subscription) => subscription.secret_name === maasSecretName,
+        )
+      : undefined;
+    if (matchingSubscription && !maasSubscription) {
+      setValue('maas_subscription', matchingSubscription.name, { shouldValidate: true });
+      setValue('maas_secret_name', '', { shouldValidate: true });
+      return;
+    }
+    if (
+      maasSecretName ||
+      maasSubscription ||
+      maasSubscriptionsQuery.data.subscriptions.length === 0
+    ) {
+      return;
+    }
+    const defaultSubscription = maasSubscriptionsQuery.data.subscriptions[0];
+    setValue('maas_subscription', defaultSubscription.name, { shouldValidate: true });
+  }, [
+    maasSecretName,
+    maasSubscription,
+    maasSubscriptionsQuery.data,
+    maasSubscriptionsQuery.isSuccess,
+    setValue,
+  ]);
 
   const [
     inputDataSecretName,
@@ -311,7 +370,7 @@ function AutoragConfigure({
         restoredEmbeddingModels.length > 0,
     );
 
-    const resultKey = `${maasSecretName}:${maasModels
+    const resultKey = `${JSON.stringify(maasSource)}:${maasModels
       .map((model) => `${model.id}:${model.ready}`)
       .toSorted()
       .join('|')}`;
@@ -337,7 +396,7 @@ function AutoragConfigure({
     isReconfigure,
     maasModels,
     maasModelsLoaded,
-    maasSecretName,
+    maasSource,
     notification,
     onMaaSModelsReady,
     setValue,
@@ -1137,18 +1196,28 @@ function AutoragConfigure({
                         description="Select models to determine how documents are retrieved and which models generate responses."
                         isRequired
                       >
-                        {maasModelsError || (maasModelsLoaded && maasModels.length === 0) ? (
+                        {maasModelsError ||
+                        (maasModelsLoaded && maasModels.length === 0) ||
+                        modelAccessNeedsSelection ? (
                           <Alert
-                            variant="danger"
+                            variant={modelAccessNeedsSelection ? 'warning' : 'danger'}
                             isInline
-                            title={MAAS_MODELS_ERROR_TITLE}
+                            title={
+                              modelAccessNeedsSelection
+                                ? 'Select model access'
+                                : MAAS_MODELS_ERROR_TITLE
+                            }
                             data-testid="maas-models-error"
                           >
-                            <Content component="p">{MAAS_MODELS_ERROR_MESSAGE}</Content>
+                            <Content component="p">
+                              {modelAccessNeedsSelection
+                                ? 'Choose a subscription or add other model access to load models.'
+                                : MAAS_MODELS_ERROR_MESSAGE}
+                            </Content>
                             <Button
                               variant="primary"
                               onClick={openExperimentSettings}
-                              isDisabled
+                              isDisabled={isSubmitting}
                               data-testid="select-models-button"
                             >
                               Select models
@@ -1408,6 +1477,12 @@ function AutoragConfigure({
       )}
       <AutoragExperimentSettings
         isOpen={isExperimentSettingsOpen}
+        namespace={namespace}
+        subscriptions={maasSubscriptionsQuery.data?.subscriptions ?? []}
+        subscriptionsLoading={maasSubscriptionsQuery.isLoading}
+        subscriptionsError={maasSubscriptionsQuery.error}
+        manualSecrets={maasSecretsQuery.data ?? []}
+        refreshManualSecrets={async () => (await maasSecretsQuery.refetch()).data}
         models={maasModels}
         modelsLoaded={maasModelsLoaded && maasModels.length > 0}
         modelsLoading={maasModelsQuery.isLoading}

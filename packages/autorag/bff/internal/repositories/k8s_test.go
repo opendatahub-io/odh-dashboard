@@ -18,6 +18,9 @@ import (
 type mockK8sService struct {
 	getSecretInfosFn func(ctx context.Context, namespace string) ([]kubernetes.SecretInfo, error)
 	getSecretFn      func(ctx context.Context, namespace, name string) (*v1.Secret, error)
+	createResourceFn func(ctx context.Context, gvr schema.GroupVersionResource, namespace string, obj *unstructured.Unstructured) (*unstructured.Unstructured, error)
+	patchResourceFn  func(ctx context.Context, gvr schema.GroupVersionResource, namespace, name string, patchType types.PatchType, patchData []byte) (*unstructured.Unstructured, error)
+	deleteResourceFn func(ctx context.Context, gvr schema.GroupVersionResource, namespace, name string) error
 }
 
 func (m *mockK8sService) GetSecretInfos(ctx context.Context, namespace string) ([]kubernetes.SecretInfo, error) {
@@ -65,11 +68,23 @@ func (m *mockK8sService) ListResources(context.Context, schema.GroupVersionResou
 func (m *mockK8sService) GetResource(context.Context, schema.GroupVersionResource, string, string) (*unstructured.Unstructured, error) {
 	return nil, nil
 }
-func (m *mockK8sService) CreateResource(context.Context, schema.GroupVersionResource, string, *unstructured.Unstructured) (*unstructured.Unstructured, error) {
+func (m *mockK8sService) CreateResource(ctx context.Context, gvr schema.GroupVersionResource, namespace string, obj *unstructured.Unstructured) (*unstructured.Unstructured, error) {
+	if m.createResourceFn != nil {
+		return m.createResourceFn(ctx, gvr, namespace, obj)
+	}
 	return nil, nil
 }
-func (m *mockK8sService) PatchResource(_ context.Context, _ schema.GroupVersionResource, _, _ string, _ types.PatchType, _ []byte) (*unstructured.Unstructured, error) {
+func (m *mockK8sService) PatchResource(ctx context.Context, gvr schema.GroupVersionResource, namespace, name string, patchType types.PatchType, patchData []byte) (*unstructured.Unstructured, error) {
+	if m.patchResourceFn != nil {
+		return m.patchResourceFn(ctx, gvr, namespace, name, patchType, patchData)
+	}
 	return nil, nil
+}
+func (m *mockK8sService) DeleteResource(ctx context.Context, gvr schema.GroupVersionResource, namespace, name string) error {
+	if m.deleteResourceFn != nil {
+		return m.deleteResourceFn(ctx, gvr, namespace, name)
+	}
+	return nil
 }
 func (m *mockK8sService) PatchDeployment(_ context.Context, _, _ string, _ types.PatchType, _ []byte) error {
 	return nil

@@ -70,6 +70,53 @@ jest.mock('react-router-dom', () => ({
   ),
 }));
 
+// Navigation tests isolate the page state machine. The dedicated AutoragCreate
+// component spec verifies that the production first step has no MaaS control;
+// this lightweight harness retains a source seed for the legacy page fixtures.
+jest.mock('~/app/components/create/AutoragCreate', () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { useFormContext } = require('react-hook-form');
+
+  const MockAutoragCreate = () => {
+    const { setValue, watch } = useFormContext();
+    return (
+      <div data-testid="autorag-create-test-harness">
+        <input
+          aria-label="Name"
+          value={watch('display_name') ?? ''}
+          onChange={(event) =>
+            setValue('display_name', event.currentTarget.value, { shouldValidate: true })
+          }
+        />
+        <textarea
+          aria-label="Description"
+          value={watch('description') ?? ''}
+          onChange={(event) =>
+            setValue('description', event.currentTarget.value, { shouldValidate: true })
+          }
+        />
+        <button
+          type="button"
+          data-testid="maas-secret-selector-select-secret"
+          onClick={() => setValue('maas_secret_name', 'Test MaaS Secret', { shouldValidate: true })}
+        >
+          Select Secret
+        </button>
+        <button
+          type="button"
+          data-testid="maas-secret-selector-select-second-secret"
+          onClick={() =>
+            setValue('maas_secret_name', 'Second MaaS Secret', { shouldValidate: true })
+          }
+        >
+          Select Second Secret
+        </button>
+      </div>
+    );
+  };
+  return { __esModule: true, default: MockAutoragCreate };
+});
+
 jest.mock('mod-arch-core', () => ({
   useNamespaceSelector: jest.fn().mockReturnValue({
     namespaces: [{ name: 'test-namespace' }, { name: 'other-namespace' }],
@@ -220,11 +267,8 @@ jest.mock('~/app/components/configure/AutoragExperimentSettingsModelSelection', 
 
   const MockModelSelection = () => {
     const { setValue, watch } = useFormContext();
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const { useMaaSModelsQuery: queryModels } = require('~/app/hooks/queries');
     const generationModels = watch('generation_models');
     const embeddingModels = watch('embedding_models');
-    const maasSecretName = watch('maas_secret_name');
     const inputDataKeys = watch('input_data_keys');
     const vectorDbSecretName = watch('db_secret_name');
     const inputDataSecretName = watch('input_data_secret_name');
@@ -232,8 +276,6 @@ jest.mock('~/app/components/configure/AutoragExperimentSettingsModelSelection', 
     const testDataSecretName = watch('test_data_secret_name');
     const testDataBucketName = watch('test_data_bucket_name');
     const testDataKey = watch('test_data_key');
-
-    queryModels('test-namespace', maasSecretName);
 
     useEffect(() => {
       if (inputDataSecretName && !testDataSecretName) {
@@ -289,9 +331,17 @@ jest.mock('~/app/hooks/queries', () => ({
     isError: false,
     error: null,
   })),
+  useMaaSSubscriptionsQuery: jest.fn(() => ({
+    data: { subscriptions: [] },
+    isLoading: false,
+    isError: false,
+    error: null,
+    isSuccess: true,
+  })),
   useSecretsQuery: jest.fn(() => ({
     data: [],
     isLoading: false,
+    refetch: jest.fn().mockResolvedValue({ data: [] }),
   })),
 }));
 
@@ -568,7 +618,7 @@ describe('AutoragConfigurePage', () => {
       expect(nextButton).toBeDisabled();
     });
 
-    it('should disable Next button when Open GenAI Stack secret is not selected', async () => {
+    it('should enable Next button when only the details fields are complete', async () => {
       const user = userEvent.setup();
       renderWithProviders(<AutoragConfigurePage />);
 
@@ -577,7 +627,7 @@ describe('AutoragConfigurePage', () => {
       await user.type(nameInput, 'Test Experiment');
 
       const nextButton = await screen.findByRole('button', { name: 'Next' });
-      expect(nextButton).toBeDisabled();
+      expect(nextButton).toBeEnabled();
     });
 
     it('should enable Next button when name and Open GenAI Stack secret are filled', async () => {
@@ -629,19 +679,24 @@ describe('AutoragConfigurePage', () => {
       await user.click(await screen.findByTestId('maas-secret-selector-select-secret'));
       await user.click(await screen.findByRole('button', { name: 'Next' }));
 
-      expect(mockUseMaaSModelsQuery).toHaveBeenLastCalledWith('test-namespace', 'Test MaaS Secret');
+      expect(mockUseMaaSModelsQuery).toHaveBeenLastCalledWith(
+        'test-namespace',
+        expect.objectContaining({ secretName: 'Test MaaS Secret' }),
+      );
     });
 
     it('should show one global MaaS model error notification with the exact copy', async () => {
       const user = userEvent.setup();
       mockUseMaaSModelsQuery.mockImplementation(
-        (_namespace: string, secretName: string) =>
-          ({
+        (_namespace: string, source: string | { secretName?: string; subscription?: string }) => {
+          const sourceName = typeof source === 'string' ? source : source.secretName;
+          return {
             data: undefined,
             isLoading: false,
-            isError: !!secretName,
-            error: secretName ? new Error('MaaS request failed') : null,
-          }) as ReturnType<typeof useMaaSModelsQuery>,
+            isError: !!sourceName,
+            error: sourceName ? new Error('MaaS request failed') : null,
+          } as ReturnType<typeof useMaaSModelsQuery>;
+        },
       );
 
       renderWithProviders(<AutoragConfigurePage />);

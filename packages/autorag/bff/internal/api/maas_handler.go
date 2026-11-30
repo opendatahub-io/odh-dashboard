@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 
 	"github.com/julienschmidt/httprouter"
 	"github.com/opendatahub-io/autorag-library/bff/internal/constants"
@@ -18,6 +19,8 @@ import (
 
 type maasRepository interface {
 	GetMaaSModels(ctx context.Context, namespace, secretName string) (*models.MaaSModelsData, error)
+	ListSubscriptions(ctx context.Context, namespace string) ([]models.MaaSSubscription, error)
+	GetMaaSModelsForSubscription(ctx context.Context, namespace, subscriptionName string) (*models.MaaSModelsData, error)
 }
 
 type MaaSHandler struct {
@@ -26,6 +29,7 @@ type MaaSHandler struct {
 }
 
 type MaaSModelsEnvelope Envelope[*models.MaaSModelsData, None]
+type MaaSSubscriptionsEnvelope Envelope[*models.MaaSSubscriptionsData, None]
 
 func (h *MaaSHandler) MaaSModelsHandler(w http.ResponseWriter, r *http.Request, _ httprouter.Params) {
 	ctx := r.Context()
@@ -36,16 +40,29 @@ func (h *MaaSHandler) MaaSModelsHandler(w http.ResponseWriter, r *http.Request, 
 	}
 
 	secretName := r.URL.Query().Get("secretName")
-	if secretName == "" {
-		badRequestResponse(h.logger, w, r, "missing required query parameter: secretName")
-		return
-	}
-	if err := kubernetes.ValidateResourceName("secretName", secretName); err != nil {
-		badRequestResponse(h.logger, w, r, "invalid secretName: must be a valid DNS-1123 subdomain (lowercase alphanumeric, '-', or '.', start/end with alphanumeric, max 253 chars)")
+	subscriptionName := strings.TrimSpace(r.URL.Query().Get("subscription"))
+	if (secretName == "") == (subscriptionName == "") {
+		badRequestResponse(h.logger, w, r, "provide exactly one of query parameters: secretName or subscription")
 		return
 	}
 
-	data, err := h.repo.GetMaaSModels(ctx, namespace, secretName)
+	var (
+		data *models.MaaSModelsData
+		err  error
+	)
+	if subscriptionName != "" {
+		if len(subscriptionName) > 253 {
+			badRequestResponse(h.logger, w, r, "subscription must be at most 253 characters")
+			return
+		}
+		data, err = h.repo.GetMaaSModelsForSubscription(ctx, namespace, subscriptionName)
+	} else {
+		if err := kubernetes.ValidateResourceName("secretName", secretName); err != nil {
+			badRequestResponse(h.logger, w, r, "invalid secretName: must be a valid DNS-1123 subdomain (lowercase alphanumeric, '-', or '.', start/end with alphanumeric, max 253 chars)")
+			return
+		}
+		data, err = h.repo.GetMaaSModels(ctx, namespace, secretName)
+	}
 	if err != nil {
 		h.handleMaaSError(w, r, err)
 		return
@@ -55,8 +72,43 @@ func (h *MaaSHandler) MaaSModelsHandler(w http.ResponseWriter, r *http.Request, 
 	}
 }
 
+func (h *MaaSHandler) MaaSSubscriptionsHandler(w http.ResponseWriter, r *http.Request, _ httprouter.Params) {
+	namespace, ok := r.Context().Value(constants.NamespaceHeaderParameterKey).(string)
+	if !ok || namespace == "" {
+		badRequestResponse(h.logger, w, r, "missing namespace in context - ensure AttachNamespace middleware is used first")
+		return
+	}
+
+	subscriptions, err := h.repo.ListSubscriptions(r.Context(), namespace)
+	if err != nil {
+		h.handleMaaSError(w, r, err)
+		return
+	}
+	if err := writeJSON(w, http.StatusOK, MaaSSubscriptionsEnvelope{
+		Data: &models.MaaSSubscriptionsData{Subscriptions: subscriptions},
+	}, nil); err != nil {
+		serverErrorResponse(h.logger, w, r, err)
+	}
+}
+
 func (h *MaaSHandler) handleMaaSError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
+	case errors.Is(err, maas.ErrMaaSBFFTokenUnavailable):
+		unauthorizedResponse(h.logger, w, r, "subscription automation requires an authenticated user token")
+	case errors.Is(err, repositories.ErrMaaSSubscriptionNotFound):
+		badRequestResponse(h.logger, w, r, err.Error())
+	case errors.Is(err, repositories.ErrMaaSSecretCollision):
+		conflictResponse(h.logger, w, r, err.Error())
+	case errors.Is(err, repositories.ErrMaaSSubscriptionUnavailable):
+		serviceUnavailableResponse(h.logger, w, r, err)
+	case errors.Is(err, maas.ErrMaaSBFFInvalidResponse):
+		errorResponse(h.logger, w, r, &integrations.HTTPError{
+			StatusCode: http.StatusBadGateway,
+			ErrorResponse: integrations.ErrorResponse{
+				Code:    "bad_gateway",
+				Message: "MaaS is temporarily unavailable",
+			},
+		})
 	case errors.Is(err, kubernetes.ErrNotFound):
 		notFoundResponseWithMessage(h.logger, w, r, err.Error())
 	case errors.Is(err, kubernetes.ErrForbidden):
@@ -66,6 +118,28 @@ func (h *MaaSHandler) handleMaaSError(w http.ResponseWriter, r *http.Request, er
 	case errors.Is(err, kubernetes.ErrInvalid), errors.Is(err, kubernetes.ErrBadRequest), errors.Is(err, repositories.ErrMaaSCredentialValidation):
 		badRequestResponse(h.logger, w, r, err.Error())
 	default:
+		var bffErr *maas.MaaSBFFError
+		if errors.As(err, &bffErr) {
+			switch bffErr.StatusCode {
+			case http.StatusUnauthorized:
+				unauthorizedResponse(h.logger, w, r, bffErr.Message)
+			case http.StatusForbidden:
+				forbiddenResponse(h.logger, w, r, bffErr.Message)
+			case http.StatusBadGateway:
+				errorResponse(h.logger, w, r, &integrations.HTTPError{
+					StatusCode: http.StatusBadGateway,
+					ErrorResponse: integrations.ErrorResponse{
+						Code:    "bad_gateway",
+						Message: "MaaS is temporarily unavailable",
+					},
+				})
+			case http.StatusServiceUnavailable:
+				serviceUnavailableResponse(h.logger, w, r, bffErr)
+			default:
+				badRequestResponse(h.logger, w, r, bffErr.Message)
+			}
+			return
+		}
 		var maaSErr *maas.MaaSError
 		if !errors.As(err, &maaSErr) {
 			serverErrorResponse(h.logger, w, r, err)

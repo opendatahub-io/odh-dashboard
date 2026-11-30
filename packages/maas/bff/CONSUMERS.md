@@ -14,6 +14,8 @@ These paths represent the **standardized inter-BFF API** for all odh-dashboard p
 | :----- | :----------------- | :-------------------------------------------------- |
 | `POST` | `/api/v1/api-keys` | Create API key (including ephemeral keys)           |
 | `GET`  | `/api/v1/models`   | List models using the authenticated request identity |
+| `GET`  | `/api/v1/subscriptions` | List subscriptions visible to the authenticated user |
+| `DELETE` | `/api/v1/api-keys/:id` | Revoke an API key |
 | `GET`  | `/api/v1/gateway-url` | Get the externally reachable MaaS API base URL   |
 
 ---
@@ -25,7 +27,7 @@ Keep this list current: **add a row in the same PR** that introduces or changes 
 | Consumer package      | Notes (public routes, client, PRs)                                                                    |
 | :-------------------- | :---------------------------------------------------------------------------------------------------- |
 | `packages/gen-ai/bff` | `POST …/bff/maas/tokens` → `POST /api/v1/api-keys` <br> `GET …/bff/maas/models` → `GET /api/v1/models`|
-| `packages/autorag/bff` | Uses `GET /api/v1/gateway-url` as the installation MaaS gateway trust source; AutoRAG keeps its Secret-based data plane. |
+| `packages/autorag/bff` | Uses `/subscriptions`, enriched `/models`, `/api-keys`, `/api-keys/:id`, and `/gateway-url` to provide subscription-aware model discovery and namespace-scoped Secret rotation. |
 
 ---
 
@@ -34,6 +36,7 @@ Keep this list current: **add a row in the same PR** that introduces or changes 
 - **Base URL:** Callers typically use a base URL ending in **`/api/v1`** and append the path (e.g. `POST …/api-keys` relative to that base).
 - **Create key:** Request body uses the mod-arch envelope; include **`ephemeral: true`** when the use case is short-lived keys (callers may hardcode this in middleware so end users do not need to).
 - **List models:** Only **`X-MaaS-Return-All-Models`** is forwarded to MaaS API, preserving enriched model results for Gen-AI consumers. Other incoming headers, including gateway-added headers and cookies, are not forwarded. As with API-key requests, the MaaS BFF sets `Content-Type` and derives `Authorization` from the authenticated request identity.
+- **Subscription filtering:** AutoRAG requests the enriched all-model response and filters by each model's returned `subscriptions` metadata. Consumers must not assume that an `X-MaaS-Subscription` header is forwarded.
 - **Auth:** Each consumer must send credentials the MaaS BFF expects (e.g. token header for `user_token` mode, or Kubeflow identity headers for `internal` mode).
 - **Availability:** Contract routes may return **`503 Service Unavailable`** while the upstream `maas-api` is not yet discoverable (for example MaaS is not installed on the cluster). The BFF process itself stays up and retries discovery in the background.
 
@@ -60,6 +63,7 @@ Returns **`503 Service Unavailable`** while MaaS gateway discovery has not compl
 The Gen-AI and AutoRAG BFFs call the contract endpoints in production. The bullets below describe the Gen-AI integration specifically.
 
 - **`ephemeral: true`** is intended to be set when creating keys through this path so keys are short-lived; callers of Gen-AI need not send it if the BFF always sets it.
+- AutoRAG creates regular keys with `expiresIn: "24h"` and revokes them through `DELETE /api/v1/api-keys/:id` after a successful pipeline submission or during rollback.
 - Inter-BFF middleware sets **`X-MaaS-Return-All-Models: true`** to request enriched model results, including aggregated subscription metadata. This header is explicitly allowlisted by the MaaS BFF; Gen-AI callers do not need to change.
 - Auth to the MaaS BFF uses the Gen-AI BFF’s configured token header (often **`x-forwarded-access-token`**).
 

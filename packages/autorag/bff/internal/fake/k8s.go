@@ -287,6 +287,10 @@ func (c *K8sClient) PatchResource(_ context.Context, _ schema.GroupVersionResour
 	return &unstructured.Unstructured{}, nil
 }
 
+func (c *K8sClient) DeleteResource(_ context.Context, _ schema.GroupVersionResource, _, _ string) error {
+	return nil
+}
+
 func (c *K8sClient) PatchDeployment(_ context.Context, _, _ string, _ types.PatchType, _ []byte) error {
 	return nil
 }

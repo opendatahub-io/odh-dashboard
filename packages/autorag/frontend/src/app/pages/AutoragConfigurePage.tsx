@@ -54,7 +54,7 @@ import {
 
 const configureSchema = createConfigureSchema();
 type ConfigureInitialValues = Partial<ConfigureSchema> & Record<string, unknown>;
-const createFields = ['display_name', 'description', 'maas_secret_name'] as const satisfies Array<
+const createFields = ['display_name', 'description'] as const satisfies Array<
   FieldPath<ConfigureSchema>
 >;
 
@@ -142,7 +142,7 @@ function AutoragConfigurePage({
     }
   }, [form, initialFormValues, initialValues, sourceRunId]);
 
-  const [displayName, description, maasSecretName] = useWatch({
+  const [displayName, description] = useWatch({
     control: form.control,
     name: createFields,
   });
@@ -349,8 +349,7 @@ function AutoragConfigurePage({
           variant="primary"
           isDisabled={
             !configureSchema.base.shape.display_name.safeParse(displayName).success ||
-            !configureSchema.base.shape.description.safeParse(description).success ||
-            !configureSchema.base.shape.maas_secret_name.safeParse(maasSecretName).success
+            !configureSchema.base.shape.description.safeParse(description).success
           }
         >
           Next

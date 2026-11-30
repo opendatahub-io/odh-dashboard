@@ -44,6 +44,7 @@ const (
 	S3FilePath               = ApiPathPrefix + "/s3/files/:key"
 	S3FilesPath              = ApiPathPrefix + "/s3/files"
 	MaaSModelsPath           = ApiPathPrefix + "/maas/models"
+	MaaSSubscriptionsPath    = ApiPathPrefix + "/maas/subscriptions"
 	PipelineRunsPath         = ApiPathPrefix + "/pipeline-runs"
 	IndexingPipelineRunsPath = ApiPathPrefix + "/indexing-pipeline-runs"
 	ManagedPipelinesListPath = ApiPathPrefix + "/managed-pipelines"
@@ -265,6 +266,28 @@ func NewApp(cfg config.EnvConfig, logger *slog.Logger) (*App, error) {
 		maasClient = maas.NewMaaSClient(maasHTTPClient)
 	}
 
+	var maasBFFClient maas.MaaSBFFClientInterface
+	if cfg.MockMaaSClient {
+		maasBFFClient = &fake.MaaSBFFClient{}
+	} else {
+		maasBFFClient = maas.NewMaaSBFFClient(maas.MaaSBFFClientConfig{
+			ServiceName:     cfg.BFFMaaSServiceName,
+			ServicePort:     cfg.BFFMaaSServicePort,
+			Namespace:       cfg.PodNamespace,
+			TLSEnabled:      cfg.BFFMaaSTLSEnabled,
+			AuthTokenHeader: cfg.BFFMaaSAuthTokenHeader,
+			AuthTokenPrefix: cfg.BFFMaaSAuthTokenPrefix,
+			RootCAs:         rootCAs,
+			RootCAPool:      rootCAPoolProvider(maasRootCAPool),
+			WrapTransport: func(transport http.RoundTripper) http.RoundTripper {
+				if pfManager == nil {
+					return transport
+				}
+				return k8s.PortForwardWrapTransport(pfManager, logger)(transport)
+			},
+		})
+	}
+
 	var gatewayResolver maas.GatewayHostResolver
 	if cfg.PodNamespace != "" && cfg.BFFMaaSServiceName != "" {
 		gatewayResolver = maas.NewCachedGatewayHostResolver(maas.NewHTTPGatewayHostResolver(maas.GatewayResolverConfig{
@@ -295,6 +318,14 @@ func NewApp(cfg config.EnvConfig, logger *slog.Logger) (*App, error) {
 	if routerCARefreshEnabled {
 		routerCACancel = startRouterCARefresh(cfg.PodNamespace, maasRootCAPool, logger)
 	}
+
+	maasRepository := repositories.NewMaaSRepositoryWithBFF(
+		logger,
+		maasClient,
+		k8sService,
+		gatewayResolver,
+		maasBFFClient,
+	)
 
 	app := &App{
 		config:             cfg,
@@ -327,11 +358,12 @@ func NewApp(cfg config.EnvConfig, logger *slog.Logger) (*App, error) {
 				AutoRAGPipelineName:    cfg.AutoRAGPipelineNamePrefix,
 				IndexingPipelineName:   cfg.IndexingPipelineNamePrefix,
 				DefaultPipelineVersion: cfg.PipelineVersionSuffix,
+				MaaSConnection:         maasRepository,
 			}),
 		},
 		maas: &MaaSHandler{
 			logger: logger,
-			repo:   repositories.NewMaaSRepository(logger, maasClient, k8sService, gatewayResolver),
+			repo:   maasRepository,
 		},
 		responses: &ResponsesHandler{
 			logger: logger,
@@ -516,6 +548,7 @@ func (app *App) Routes() http.Handler {
 	apiRouter.POST(S3FilePath, app.mw.AttachNamespace(app.s3.rejectDeclaredOversizedS3Post(app.mw.RequireAccessToService(app.s3.PostS3FileHandler))))
 
 	apiRouter.GET(MaaSModelsPath, app.mw.AttachNamespace(app.mw.RequireAccessToService(app.maas.MaaSModelsHandler)))
+	apiRouter.GET(MaaSSubscriptionsPath, app.mw.AttachNamespace(app.mw.RequireAccessToService(app.maas.MaaSSubscriptionsHandler)))
 
 	// Managed pipelines — list discovered pipelines / enable AutoRAG pipeline definitions on an existing DSPA
 	apiRouter.GET(ManagedPipelinesListPath, app.mw.AttachNamespace(app.mw.RequireAccessToService(app.pipelines.ListManagedPipelinesHandler)))

@@ -211,6 +211,7 @@ describe('AutoragExperimentSettingsModelSelection', () => {
     expect(checkbox).toBeDisabled();
     expect(checkbox).toHaveAccessibleName('Model C unavailable: model is not ready');
     expect(screen.getAllByText('Unavailable: model is not ready')).toHaveLength(2);
+    expect(screen.getAllByTestId('llm-model-unavailable-model-c')).toHaveLength(1);
   });
 
   it('should exclude unready models from select all and selected counts', async () => {

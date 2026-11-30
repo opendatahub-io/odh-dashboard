@@ -4,14 +4,18 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"strings"
 	"testing"
 
 	maas "github.com/opendatahub-io/autorag-library/bff/internal/integrations/maas"
 	"github.com/opendatahub-io/autorag-library/bff/internal/models"
+	kubernetes "github.com/opendatahub-io/odh-dashboard/packages/autox-core/services/kubernetes"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	v1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 )
 
 type mockMaaSClient struct {
@@ -23,6 +27,159 @@ func (m *mockMaaSClient) ListModels(ctx context.Context, baseURL, apiKey string)
 }
 
 var _ maas.MaaSClientInterface = (*mockMaaSClient)(nil)
+
+type mockMaaSBFFClient struct {
+	subscriptions []models.MaaSSubscription
+	models        []models.MaaSNativeModel
+	createKeyFn   func(models.MaaSAPIKeyCreateRequest) (models.MaaSAPIKeyCreateResponse, error)
+	revokeKeyFn   func(string) error
+}
+
+func (m *mockMaaSBFFClient) ListSubscriptions(context.Context) ([]models.MaaSSubscription, error) {
+	return m.subscriptions, nil
+}
+
+func (m *mockMaaSBFFClient) ListModels(context.Context) ([]models.MaaSNativeModel, error) {
+	return m.models, nil
+}
+
+func (m *mockMaaSBFFClient) CreateAPIKey(_ context.Context, request models.MaaSAPIKeyCreateRequest) (models.MaaSAPIKeyCreateResponse, error) {
+	if m.createKeyFn != nil {
+		return m.createKeyFn(request)
+	}
+	return models.MaaSAPIKeyCreateResponse{ID: "key-id", Key: "key"}, nil
+}
+
+func (m *mockMaaSBFFClient) RevokeAPIKey(_ context.Context, id string) error {
+	if m.revokeKeyFn != nil {
+		return m.revokeKeyFn(id)
+	}
+	return nil
+}
+
+var _ maas.MaaSBFFClientInterface = (*mockMaaSBFFClient)(nil)
+
+func TestSubscriptionSecretName(t *testing.T) {
+	first := SubscriptionSecretName("Enterprise/Subscription")
+	second := SubscriptionSecretName("Enterprise/Subscription")
+	other := SubscriptionSecretName("enterprise-subscription")
+
+	if first != second {
+		t.Fatal("expected deterministic Secret name")
+	}
+	if first == other {
+		t.Fatal("expected normalized identifiers to remain collision-resistant")
+	}
+	if len(first) > 63 {
+		t.Fatalf("Secret name is too long: %d", len(first))
+	}
+	if strings.Trim(first, "abcdefghijklmnopqrstuvwxyz0123456789-") != "" {
+		t.Fatalf("Secret name is not DNS-safe: %q", first)
+	}
+}
+
+func TestListSubscriptionsSortsByPriorityAndStableName(t *testing.T) {
+	repo := NewMaaSRepositoryWithBFF(
+		slog.Default(),
+		&mockMaaSClient{},
+		&mockK8sService{},
+		nil,
+		&mockMaaSBFFClient{
+			subscriptions: []models.MaaSSubscription{
+				{Name: "zulu", DisplayName: "Zulu", Priority: 10},
+				{Name: "alpha", DisplayName: "Alpha", Priority: 10},
+				{Name: "low", DisplayName: "Low", Priority: 1},
+			},
+		},
+	)
+
+	got, err := repo.ListSubscriptions(context.Background(), "ns")
+	require.NoError(t, err)
+	require.Len(t, got, 3)
+	assert.Equal(t, []string{"alpha", "zulu", "low"}, []string{got[0].Name, got[1].Name, got[2].Name})
+	assert.NotEmpty(t, got[0].SecretName)
+}
+
+func TestGetMaaSModelsForSubscriptionFiltersEnrichedModels(t *testing.T) {
+	repo := NewMaaSRepositoryWithBFF(
+		slog.Default(),
+		&mockMaaSClient{},
+		&mockK8sService{},
+		nil,
+		&mockMaaSBFFClient{
+			subscriptions: []models.MaaSSubscription{{Name: "selected", Priority: 1}},
+			models: []models.MaaSNativeModel{
+				{ID: "selected-model", Ready: true, Subscriptions: []models.MaaSSubscriptionRef{{Name: "selected"}}},
+				{ID: "other-model", Ready: true, Subscriptions: []models.MaaSSubscriptionRef{{Name: "other"}}},
+				{ID: "unready-model", Ready: false, Subscriptions: []models.MaaSSubscriptionRef{{Name: "selected"}}},
+			},
+		},
+	)
+
+	got, err := repo.GetMaaSModelsForSubscription(context.Background(), "ns", "selected")
+	require.NoError(t, err)
+	require.Len(t, got.Models, 2)
+	assert.Equal(t, "selected-model", got.Models[0].ID)
+	assert.False(t, got.Models[1].Ready)
+}
+
+func TestPrepareSubscriptionSecretCreatesRegularKeyAndSecret(t *testing.T) {
+	var created *unstructured.Unstructured
+	var keyRequest models.MaaSAPIKeyCreateRequest
+	k8s := &mockK8sService{
+		getSecretFn: func(context.Context, string, string) (*v1.Secret, error) {
+			return nil, kubernetes.ErrNotFound
+		},
+		createResourceFn: func(_ context.Context, _ schema.GroupVersionResource, _ string, obj *unstructured.Unstructured) (*unstructured.Unstructured, error) {
+			created = obj
+			return obj, nil
+		},
+	}
+	bff := &mockMaaSBFFClient{
+		subscriptions: []models.MaaSSubscription{{Name: "enterprise", Priority: 10}},
+		createKeyFn: func(request models.MaaSAPIKeyCreateRequest) (models.MaaSAPIKeyCreateResponse, error) {
+			keyRequest = request
+			return models.MaaSAPIKeyCreateResponse{ID: "new-key-id", Key: "new-key"}, nil
+		},
+	}
+	repo := NewMaaSRepositoryWithBFF(
+		slog.Default(),
+		&mockMaaSClient{},
+		k8s,
+		repositoryGatewayResolver{origin: maas.MaaSOrigin{Host: "maas.apps.example.com", Port: "443"}},
+		bff,
+	)
+
+	rotation, err := repo.PrepareSubscriptionSecret(context.Background(), "ns", "enterprise")
+	require.NoError(t, err)
+	require.NotNil(t, created)
+	assert.Equal(t, "24h", keyRequest.ExpiresIn)
+	assert.False(t, keyRequest.Ephemeral)
+	assert.Equal(t, "enterprise", keyRequest.Subscription)
+	assert.Equal(t, SubscriptionSecretName("enterprise"), rotation.SecretName)
+	assert.Equal(t, "true", created.Object["metadata"].(map[string]interface{})["annotations"].(map[string]interface{})[maasGeneratedAnnotation])
+	assert.Equal(t, "new-key-id", created.Object["metadata"].(map[string]interface{})["annotations"].(map[string]interface{})[maasKeyIDAnnotation])
+}
+
+func TestPrepareSubscriptionSecretRejectsUnmarkedCollision(t *testing.T) {
+	repo := NewMaaSRepositoryWithBFF(
+		slog.Default(),
+		&mockMaaSClient{},
+		&mockK8sService{
+			getSecretFn: func(context.Context, string, string) (*v1.Secret, error) {
+				return &v1.Secret{ObjectMeta: metav1.ObjectMeta{Annotations: map[string]string{"owner": "user"}}}, nil
+			},
+		},
+		repositoryGatewayResolver{origin: maas.MaaSOrigin{Host: "maas.apps.example.com", Port: "443"}},
+		&mockMaaSBFFClient{
+			subscriptions: []models.MaaSSubscription{{Name: "enterprise"}},
+		},
+	)
+
+	_, err := repo.PrepareSubscriptionSecret(context.Background(), "ns", "enterprise")
+	require.Error(t, err)
+	assert.ErrorIs(t, err, ErrMaaSSecretCollision)
+}
 
 func TestGetMaaSModels(t *testing.T) {
 	k8s := &mockK8sService{

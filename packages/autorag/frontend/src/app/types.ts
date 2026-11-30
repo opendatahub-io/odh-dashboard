@@ -118,6 +118,18 @@ export type MaaSModelsResponse = {
   models: MaaSModel[];
 };
 
+export type MaaSSubscription = {
+  name: string;
+  display_name: string;
+  description?: string;
+  priority: number;
+  secret_name: string;
+};
+
+export type MaaSSubscriptionsResponse = {
+  subscriptions: MaaSSubscription[];
+};
+
 export type SecretListItem = SharedSecretListItem;
 
 export type S3ObjectInfo = SharedS3ObjectInfo;

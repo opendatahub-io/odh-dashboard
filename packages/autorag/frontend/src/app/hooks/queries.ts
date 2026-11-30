@@ -7,16 +7,21 @@ import type { MaaSModelsResponse } from '~/app/types';
 export { useManagedPipelinesQuery } from './useManagedPipelinesQuery';
 export { useSecretCredentialsQuery } from './useSecretCredentialsQuery';
 export { useS3ListFilesQuery, useSecretsQuery };
+export { useMaaSSubscriptionsQuery } from './useMaaSSubscriptionsQuery';
 
 export function useMaaSModelsQuery(
   namespace: string,
-  secretName: string,
+  source: string | { secretName?: string; subscription?: string },
 ): UseQueryResult<MaaSModelsResponse, Error> {
+  const normalizedSource = typeof source === 'string' ? { secretName: source } : source;
+  const sourceKey = normalizedSource.subscription
+    ? `subscription:${normalizedSource.subscription}`
+    : `secret:${normalizedSource.secretName ?? ''}`;
   return useQuery({
-    enabled: !!namespace && !!secretName,
-    queryKey: ['autorag', 'maasModels', namespace, secretName],
+    enabled: !!namespace && (!!normalizedSource.secretName || !!normalizedSource.subscription),
+    queryKey: ['autorag', 'maasModels', namespace, sourceKey],
     queryFn: async ({ signal }) => {
-      const response = await getMaaSModels('')(namespace, secretName)({ signal });
+      const response = await getMaaSModels('')(namespace, normalizedSource)({ signal });
       try {
         return z
           .object({

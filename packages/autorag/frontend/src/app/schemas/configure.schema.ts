@@ -51,7 +51,8 @@ function createConfigureSchema() {
       test_data_key: z.string().min(1).default(''),
 
       preset: z.enum(PRESETS).default(PRESET_FASTER),
-      maas_secret_name: z.string().min(1).default(''),
+      maas_secret_name: z.string().default(''),
+      maas_subscription: z.string().default(''),
       db_secret_name: z.string().min(1).default(''),
 
       generation_models: z.array(z.string().trim().min(1)).min(1).default([]),
@@ -94,6 +95,21 @@ function createConfigureSchema() {
             : [],
         );
       },
+      (data) => {
+        const hasSecret = data.maas_secret_name.trim().length > 0;
+        const hasSubscription = data.maas_subscription.trim().length > 0;
+        if (hasSecret === hasSubscription) {
+          return [
+            {
+              code: 'custom' as const,
+              message: 'Choose exactly one MaaS model access source',
+              path: ['maas_secret_name'],
+              input: data.maas_secret_name,
+            },
+          ];
+        }
+        return [];
+      },
       (data) =>
         data.optimization_max_rag_patterns > MAX_RAG_PATTERNS
           ? [
@@ -122,6 +138,12 @@ function createConfigureSchema() {
       (data) => {
         if (data.description === '') {
           delete data.description;
+        }
+        if (data.maas_secret_name === '') {
+          Reflect.deleteProperty(data, 'maas_secret_name');
+        }
+        if (data.maas_subscription === '') {
+          Reflect.deleteProperty(data, 'maas_subscription');
         }
         delete data.detected_language;
         delete data.detected_language_confidence;
