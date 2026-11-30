@@ -13,7 +13,7 @@ export type PodLogTarget = {
 type AccessState = 'allowed' | 'denied' | 'access-error';
 type SnapshotResult =
   | { kind: 'ready'; text: string; refreshing: boolean }
-  | { kind: 'denied' | 'unavailable' | 'previous-unavailable' | 'fetch-error' };
+  | { kind: 'denied' | 'unavailable' | 'not-started' | 'previous-unavailable' | 'fetch-error' };
 type PodLogSnapshotState =
   | SnapshotResult
   | { kind: 'checking-access' | 'access-error' | 'no-target' | 'loading' };
@@ -31,11 +31,20 @@ const classifyFailure = (error: unknown, previous: boolean): SnapshotResult => {
   if (code === 404) {
     return { kind: 'unavailable' };
   }
-  if (code === 400 && error instanceof K8sStatusError) {
-    if (previous && /previous terminated container .* not found/i.test(error.message)) {
+  const message =
+    error instanceof K8sStatusError
+      ? error.message
+      : error instanceof PodLogHttpError
+      ? error.kubernetesMessage
+      : undefined;
+  if (code === 400 && message) {
+    if (previous && /previous terminated container .* not found/i.test(message)) {
       return { kind: 'previous-unavailable' };
     }
-    if (/container .* (?:is waiting to start|is not available)/i.test(error.message)) {
+    if (/container .* is waiting to start/i.test(message)) {
+      return { kind: 'not-started' };
+    }
+    if (/container .* is not available/i.test(message)) {
       return { kind: 'unavailable' };
     }
   }

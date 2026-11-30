@@ -56,8 +56,8 @@ it.each([400, 403, 404])('normalizes the SDK status error with code %s', async (
   };
   fetchMock.mockRejectedValue(new SdkK8sStatusError(status));
   const request = fetchPodLogSnapshot({ ...target, previous: false });
-  await expect(request).rejects.toBeInstanceOf(K8sStatusError);
-  await expect(request).rejects.toMatchObject({ statusObject: status });
+  await expect(request).rejects.toBeInstanceOf(PodLogHttpError);
+  await expect(request).rejects.toMatchObject({ status: code, kubernetesMessage: status.message });
 });
 
 it('rejects an unsuccessful response returned by the SDK', async () => {

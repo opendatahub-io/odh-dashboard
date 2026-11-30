@@ -74,6 +74,14 @@ const DeploymentLogsTab: React.FC<{ deployment: Deployment }> = ({ deployment })
       case 'no-target':
       case 'unavailable':
         return <Alert isInline variant="warning" title={unavailable} />;
+      case 'not-started':
+        return (
+          <Alert
+            isInline
+            variant="info"
+            title="This container has not started yet. Refresh to check for logs again."
+          />
+        );
       case 'previous-unavailable':
         return (
           <Alert

@@ -4,7 +4,6 @@ import {
   K8sStatusError as SdkK8sStatusError,
 } from '@openshift/dynamic-plugin-sdk-utils';
 import { PodModel } from './models';
-import { K8sStatusError } from '../errorUtils';
 
 type PodLogSnapshotRequest = {
   namespace: string;
@@ -15,7 +14,7 @@ type PodLogSnapshotRequest = {
 };
 
 export class PodLogHttpError extends Error {
-  constructor(public readonly status: number) {
+  constructor(public readonly status: number, public readonly kubernetesMessage?: string) {
     super(`Pod log request failed (HTTP ${status})`);
     this.name = 'PodLogHttpError';
   }
@@ -46,9 +45,10 @@ export const fetchPodLogSnapshot = async ({
     undefined,
     true,
   ).catch((error: unknown) => {
-    // Host fetch implementations may throw either the SDK or Dashboard status error.
+    // Use the log API's own error type: a relative import of the Dashboard status
+    // constructor can produce a different instance identity in a federated remote.
     if (error instanceof SdkK8sStatusError) {
-      throw new K8sStatusError(error.status);
+      throw new PodLogHttpError(error.status.code, error.status.message);
     }
     throw error;
   });

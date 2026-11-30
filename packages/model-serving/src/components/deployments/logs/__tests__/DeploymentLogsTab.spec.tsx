@@ -142,14 +142,7 @@ it('selects regular and init containers and resets Previous on container change'
     expect.objectContaining({ containerName: spec.containers[1].name }),
   );
   fetchLogs.mockRejectedValueOnce(
-    new K8sStatusError({
-      apiVersion: 'v1',
-      kind: 'Status',
-      status: 'Failure',
-      code: 400,
-      reason: 'BadRequest',
-      message: 'previous terminated container "model" in pod "predictor" not found',
-    }),
+    new PodLogHttpError(400, 'previous terminated container "model" in pod "predictor" not found'),
   );
   fireEvent.click(screen.getByRole('button', { name: 'Container instance' }));
   fireEvent.click(screen.getByText('Previous'));
@@ -188,6 +181,25 @@ it('preserves the selected Pod as another Pod is discovered', async () => {
   );
   expect(screen.getByRole('button', { name: 'Pod' })).toHaveTextContent('replica');
   expect(fetchLogs).toHaveBeenCalledTimes(2);
+});
+
+it('offers Refresh while the selected container is waiting to start', async () => {
+  fetchLogs.mockRejectedValueOnce(
+    new K8sStatusError({
+      apiVersion: 'v1',
+      kind: 'Status',
+      status: 'Failure',
+      code: 400,
+      reason: 'BadRequest',
+      message: 'container "main" in pod "predictor" is waiting to start: ContainerCreating',
+    }),
+  );
+  render(<DeploymentLogsTab deployment={deployment} />);
+  expect(
+    await screen.findByText('This container has not started yet. Refresh to check for logs again.'),
+  ).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+  expect(await screen.findByText('hello logs')).toBeVisible();
 });
 
 it('distinguishes an empty successful snapshot', async () => {
