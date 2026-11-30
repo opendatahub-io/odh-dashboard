@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { DASHBOARD_NAMESPACE_TIMEOUT_MS, fetchBootstrapStatus } from './DashboardNamespaceContext';
 import { fetchServingCapabilities, type ServingCapabilities } from './fetchServingCapabilities';
 
@@ -67,5 +67,7 @@ export const useAppBootstrap = (): AppBootstrap => {
     };
   }, [attempt]);
 
-  return { state, error, reload: () => setAttempt((a) => a + 1) };
+  const reload = useCallback(() => setAttempt((a) => a + 1), []);
+
+  return { state, error, reload };
 };

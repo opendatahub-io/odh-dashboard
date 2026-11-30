@@ -35,7 +35,7 @@ model-serving defines extension points that platform packages implement.
 
 | Type String | Purpose |
 |---|---|
-| `model-serving.platform` | Registers a serving platform with ID, project requirements, enable card text, and deployed models view |
+| `model-serving.platform` | Registers a serving platform with ID, project requirements, enable card text, and deployed models view. The shared single-model registration (KServe) additionally requires the `SupportedArea.K_SERVE` area status — a host composing model-serving must provide it (e.g. via the kserve package's `app.area` extension or a host area provider) for the single-model platform card and deploy method to render |
 | `model-serving.platform/watch-deployments` | Watch hook returning `[deployments, loaded, errors]` for a platform |
 | `model-serving.platform/fetch-deployment-status` | Fetch a single deployment by name and namespace |
 | `model-serving.platform/exclude-deployment` | Filter resources from another platform's listing to prevent duplicates |
@@ -146,16 +146,24 @@ and includes KServe extensions plus a local demo model for validation. It is loc
 demo wiring, not a production model-serving deployment.
 
 RHAII access checks use standard Kubernetes SelfSubjectAccessReview requests through the host's
-Core BFF transport. Reviews require explicit approval; pending, disabled, and failed checks deny
-access, and superseded responses are ignored. Live verification that the production authentication
-and BFF path preserves the caller's identity and namespace-scoped permissions remains pending.
+Core BFF transport, with `retryFailedAccessReviews` enabled: an errored review (transport failure,
+not a denial) is retried on a bounded budget, and once retries are exhausted the review surfaces
+an *unverifiable* state via `useAccessReviewStatus` — gate copy distinguishes this from a genuine
+RBAC denial ("unable to verify" vs "not available") instead of asserting a permissions problem
+that may not exist. Pending, disabled, and superseded reviews deny access. Hosts without
+`retryFailedAccessReviews` (the ODH frontend) keep their legacy adapter behavior, where failed
+transport calls resolve as allowed; changing that broader RHOAI policy is tracked separately from
+this contract.
 
-The Deploy/Edit wizard is not yet fully supported by that host. A follow-up must integrate the
-remaining host capabilities that the wizard depends on, including serving-runtime templates,
-serving-connection and connection-type services, project serving-platform configuration, and the
-applicable dashboard configuration, settings, and analytics services. Treat the RHAII integration as
-validation of the established federation contract; do not represent it as complete Deploy/Edit
-wizard support until those host integrations are implemented and verified.
+The RHAII host provides the host API contract the Deploy/Edit wizard depends on: serving-connection
+and connection-type services (including the built-in `uri-v1` connection type — no connection
+type ConfigMaps are read), project serving-platform configuration via namespace-metadata patch
+(KServe promotion/reset), dashboard configuration with a static cluster-settings object, and an
+intentional no-op analytics provider. Serving-runtime templates are deliberately unsupported on
+this host (`useTemplates` is a `supportsTemplates: false` stub); the wizard's template-dependent
+fields do not render and deployment methods that require templates are absent. Notifications and
+the deployment outcome watcher run against the Core BFF watch transport like the rest of the
+journey.
 
 ### Dependency Boundary Status
 

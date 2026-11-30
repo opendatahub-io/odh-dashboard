@@ -315,7 +315,9 @@ export const fetchLLMdDeploymentStatus = async (
       queryOptions: {
         ns: namespace,
         queryParams: {
-          labelSelector: `app.kubernetes.io/part-of=llminferenceservice,app.kubernetes.io/name=${name}`,
+          // getLLMdDeploymentStatus reads only the first pod; restrict to workload pods
+          // (the same restriction useWatchDeployments applies before its status call).
+          labelSelector: `app.kubernetes.io/part-of=llminferenceservice,app.kubernetes.io/name=${name},app.kubernetes.io/component=llminferenceservice-workload`,
         },
       },
     });

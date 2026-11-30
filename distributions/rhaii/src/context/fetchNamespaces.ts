@@ -1,5 +1,6 @@
 import type { ProjectKind } from '@odh-dashboard/k8s-core';
 import { isValidK8sName, KnownLabels, NamespacePhase } from '@odh-dashboard/k8s-core';
+import { isRecord } from '../utils/typeGuards';
 
 type K8sNamespaceItem = {
   name?: string;
@@ -11,9 +12,6 @@ type K8sNamespaceItem = {
 type K8sNamespaceList = {
   items?: K8sNamespaceItem[];
 };
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null;
 
 const parseNamespaceList = (value: unknown): K8sNamespaceList => {
   if (!isRecord(value)) {

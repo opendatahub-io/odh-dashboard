@@ -1,4 +1,4 @@
-import { useContext, useMemo } from 'react';
+import { useCallback, useContext, useMemo } from 'react';
 import { isModelServingCompatible, type ConnectionTypeConfigMapObj } from '@odh-dashboard/k8s-core';
 import type { HostApiFetchState, HostApiServices } from '@odh-dashboard/plugin-core/host-api';
 import { DashboardNamespaceContext } from './DashboardNamespaceContext';
@@ -20,5 +20,6 @@ export const useWatchConnectionTypes: HostApiServices['useWatchConnectionTypes']
         : connectionTypes,
     [connectionTypes, modelServingCompatible],
   );
-  return [visibleTypes, true, undefined, () => Promise.resolve(visibleTypes)];
+  const refresh = useCallback(() => Promise.resolve(visibleTypes), [visibleTypes]);
+  return [visibleTypes, true, undefined, refresh];
 };
