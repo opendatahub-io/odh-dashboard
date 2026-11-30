@@ -72,14 +72,13 @@ const ExternalDataHookNotify: React.FC<{
     [dependencies],
   );
 
-  const wasReadyRef = React.useRef(false);
+  const prevLoadedRef = React.useRef<boolean | undefined>(undefined);
 
   const onDataChange = React.useCallback(
     (data: { loaded: boolean; loadError?: Error; data: unknown } | undefined) => {
       if (data) {
-        const wasReady = wasReadyRef.current;
-        const isReady = data.loaded && !data.loadError;
-        wasReadyRef.current = isReady;
+        const wasLoaded = prevLoadedRef.current;
+        prevLoadedRef.current = data.loaded;
 
         setExternalData((prev) => {
           const existing = field.id in prev ? prev[field.id] : undefined;
@@ -94,7 +93,7 @@ const ExternalDataHookNotify: React.FC<{
           return { ...prev, [field.id]: data };
         });
 
-        if (!wasReady && isReady) {
+        if (wasLoaded === false && data.loaded === true) {
           dispatch({
             type: 'initFieldData',
             payload: { field, externalData: data },
