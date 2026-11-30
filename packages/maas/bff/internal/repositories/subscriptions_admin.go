@@ -107,7 +107,7 @@ func ConvertK8sSubscriptionToListItem(sub models.MaaSSubscription) models.Subscr
 	}
 
 	owner := sub.Owner
-	return models.SubscriptionListItem{
+	item := models.SubscriptionListItem{
 		SubscriptionIDHeader:    sub.Name,
 		SubscriptionDescription: sub.Description,
 		DisplayName:             sub.DisplayName,
@@ -115,6 +115,15 @@ func ConvertK8sSubscriptionToListItem(sub models.MaaSSubscription) models.Subscr
 		Owner:                   &owner,
 		ModelRefs:               modelRefs,
 	}
+	// Preserve token metadata so the admin K8s fallback keeps the shared
+	// subscription endpoint response consistent with the maas-api member
+	// lookup, which populates these fields
+	if sub.TokenMetadata != nil {
+		item.OrganizationID = sub.TokenMetadata.OrganizationID
+		item.CostCenter = sub.TokenMetadata.CostCenter
+		item.Labels = sub.TokenMetadata.Labels
+	}
+	return item
 }
 
 // tokenRateLimitsFromK8s maps K8s (camelCase perToken) rate limits onto the
