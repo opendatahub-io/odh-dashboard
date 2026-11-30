@@ -15,10 +15,6 @@ class SingleBenchmarkWizardPage {
     return cy.findByTestId('app-page-title');
   }
 
-  findBreadcrumb() {
-    return cy.findByTestId('single-benchmark-breadcrumb');
-  }
-
   findBenchmarkGallery() {
     return cy.findByTestId('benchmarks-gallery');
   }

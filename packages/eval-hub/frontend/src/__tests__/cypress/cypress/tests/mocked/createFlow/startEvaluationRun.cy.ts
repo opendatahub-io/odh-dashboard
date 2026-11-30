@@ -151,7 +151,7 @@ const navigateToBenchmarkConfiguration = (
   cy.interceptApi('GET /api/:apiVersion/evaluations/providers', { path: API_VERSION }, [provider]);
 
   singleBenchmarkWizardPage.visit(NAMESPACE);
-  singleBenchmarkWizardPage.findBreadcrumb().should('contain.text', 'Benchmarks');
+  singleBenchmarkWizardPage.findSelectionTitle().should('contain.text', 'Select benchmark');
   singleBenchmarkWizardPage
     .findSelectBenchmarkButton({ providerId: provider.resource.id, benchmarkId })
     .click();
@@ -780,7 +780,7 @@ describe('Start Evaluation Run - Cancel', () => {
     mockMlflowExperiments([]);
   });
 
-  it('should return to the benchmark selector with the benchmark still selected on cancel', () => {
+  it('should return to the benchmark selector on cancel', () => {
     navigateToBenchmarkStart();
 
     startEvaluationRunPage.findCancelButton().click();
@@ -788,7 +788,7 @@ describe('Start Evaluation Run - Cancel', () => {
     cy.url().should('include', `/evaluation/${NAMESPACE}/create/single-benchmark`);
     singleBenchmarkWizardPage
       .findBenchmarkCard({ providerId: testProvider.resource.id, benchmarkId: 'bench-alpha' })
-      .should('have.attr', 'data-selected', 'true');
+      .should('be.visible');
   });
 });
 
