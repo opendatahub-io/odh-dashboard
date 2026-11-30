@@ -1,5 +1,9 @@
 import { K8sStatusError } from '@odh-dashboard/k8s-core';
-import { classifyDeploymentErrors, getPlatformDisplayName } from '../GlobalDeploymentsView';
+import {
+  classifyDeploymentErrors,
+  getForbiddenPlatformErrors,
+  getPlatformDisplayName,
+} from '../GlobalDeploymentsView';
 
 const makeDeployment = (platform: string) => ({ modelServingPlatformId: platform });
 
@@ -23,6 +27,21 @@ describe('getPlatformDisplayName', () => {
 
   it('falls back to the raw id for unknown platforms', () => {
     expect(getPlatformDisplayName('nvidia-nim')).toBe('nvidia-nim');
+  });
+});
+
+describe('getForbiddenPlatformErrors', () => {
+  it('lists the underlying error messages for the forbidden platforms, prefixed by display name', () => {
+    const errors = getForbiddenPlatformErrors(
+      { kserve: [forbiddenError()], 'llmd-serving': [new Error('boom')] },
+      ['kserve'],
+    );
+    expect(errors).toEqual(['KServe: forbidden']);
+  });
+
+  it('returns nothing for forbidden platforms without errors', () => {
+    expect(getForbiddenPlatformErrors({ kserve: [] }, ['kserve'])).toEqual([]);
+    expect(getForbiddenPlatformErrors(undefined, [])).toEqual([]);
   });
 });
 

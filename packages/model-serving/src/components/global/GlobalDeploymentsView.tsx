@@ -3,7 +3,7 @@ import { ApplicationsPage, ProjectObjectType, ProjectsContext } from '@odh-dashb
 import TitleWithIcon from '@odh-dashboard/ui-core/design/TitleWithIcon';
 import { byName, K8sStatusError, type ProjectKind } from '@odh-dashboard/k8s-core';
 import { useNavigate, useParams } from 'react-router-dom';
-import { Alert, List, ListItem } from '@patternfly/react-core';
+import { Alert, ExpandableSection, List, ListItem } from '@patternfly/react-core';
 import { SupportedArea } from '@odh-dashboard/plugin-core/areas';
 import { GlobalNoModelsView } from './GlobalNoModelsView';
 import GlobalDeploymentsTable from './GlobalDeploymentsTable';
@@ -26,10 +26,24 @@ const PLATFORM_DISPLAY_NAMES: Record<string, string> = {
 export const getPlatformDisplayName = (platform: string): string =>
   PLATFORM_DISPLAY_NAMES[platform] ?? platform;
 
+/** Underlying error messages for the forbidden-platforms notice, prefixed with the
+ * platform display name — the notice itself only names the platforms. */
+export const getForbiddenPlatformErrors = (
+  errorsByPlatform: Record<string, Error[]> | undefined,
+  forbiddenPlatforms: string[],
+): string[] =>
+  forbiddenPlatforms.flatMap((platform) =>
+    (errorsByPlatform?.[platform] ?? []).map(
+      (error) => `${getPlatformDisplayName(platform)}: ${error.message}`,
+    ),
+  );
+
 // Permission denials are identified by the K8s status code, with a word-boundary
 // message fallback for errors that lost their status object (e.g. wrapped by a watch
-// bridge). The word boundary avoids downgrading a genuine non-permission error whose
-// text merely contains the substring.
+// bridge) or that carry it on the SDK's own K8sStatusError class, which fails the
+// k8s-core instanceof check — the regex is the primary classifier in practice, not
+// a redundant fallback. The word boundary avoids downgrading a genuine
+// non-permission error whose text merely contains the substring.
 const FORBIDDEN_MESSAGE_PATTERN = /\bforbidden\b/i;
 const isForbiddenError = (error: Error): boolean =>
   (error instanceof K8sStatusError && error.statusObject.code === 403) ||
@@ -114,6 +128,14 @@ const GlobalDeploymentsView: React.FC<GlobalDeploymentsViewProps> = ({
     () => classifyDeploymentErrors(errorsByPlatform, deployments, deploymentsLoaded),
     [errorsByPlatform, deployments, deploymentsLoaded],
   );
+  const forbiddenPlatformErrors = React.useMemo(
+    () => getForbiddenPlatformErrors(errorsByPlatform, forbiddenPlatforms),
+    [errorsByPlatform, forbiddenPlatforms],
+  );
+  const partialForbiddenPlatformErrors = React.useMemo(
+    () => getForbiddenPlatformErrors(errorsByPlatform, partialForbiddenPlatforms),
+    [errorsByPlatform, partialForbiddenPlatforms],
+  );
   const hasDeploymentErrors = pageErrors.length > 0;
   const hasForbiddenPlatforms = forbiddenPlatforms.length > 0;
   const hasPartialForbiddenPlatforms = partialForbiddenPlatforms.length > 0;
@@ -147,6 +169,15 @@ const GlobalDeploymentsView: React.FC<GlobalDeploymentsViewProps> = ({
       Deployments from the following platforms could not be loaded because you do not have access to
       them: {forbiddenPlatforms.map(getPlatformDisplayName).join(', ')}. Deployments from other
       platforms are shown below.
+      {forbiddenPlatformErrors.length > 0 && (
+        <ExpandableSection toggleText="View error details">
+          <List>
+            {forbiddenPlatformErrors.map((message, index) => (
+              <ListItem key={`${index}-${message}`}>{message}</ListItem>
+            ))}
+          </List>
+        </ExpandableSection>
+      )}
     </Alert>
   ) : null;
 
@@ -159,6 +190,15 @@ const GlobalDeploymentsView: React.FC<GlobalDeploymentsViewProps> = ({
     >
       Deployments from {partialForbiddenPlatforms.map(getPlatformDisplayName).join(', ')} are shown,
       but some could not be loaded because you do not have access to them in every project.
+      {partialForbiddenPlatformErrors.length > 0 && (
+        <ExpandableSection toggleText="View error details">
+          <List>
+            {partialForbiddenPlatformErrors.map((message, index) => (
+              <ListItem key={`${index}-${message}`}>{message}</ListItem>
+            ))}
+          </List>
+        </ExpandableSection>
+      )}
     </Alert>
   ) : null;
 
