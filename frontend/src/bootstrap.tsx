@@ -6,12 +6,15 @@ import { BrowserStorageContextProvider } from '@odh-dashboard/ui-core/hooks';
 import { sdkStore, store } from './redux/store/store';
 import App from './app/App';
 import { ThemeProvider } from './app/ThemeContext';
-import { AnalyticsProvider } from './concepts/analyticsTracking/AnalyticsProvider';
 import { NotificationProvider } from './utilities/NotificationProvider';
 import SDKInitialize from './SDKInitialize';
 import ErrorBoundary from './components/error/ErrorBoundary';
 import RouteErrorElement from './components/error/RouteErrorElement';
 import { ReduxContext } from './redux/context';
+import { installMonacoLoader } from './concepts/dashboard/codeEditor/monacoLoader';
+
+// Configure the one shared Monaco loader before any host or remote code editor can mount.
+installMonacoLoader();
 
 // Creates a data router using createBrowserRouter
 const router = createBrowserRouter([
@@ -22,9 +25,7 @@ const router = createBrowserRouter([
         <BrowserStorageContextProvider>
           <ThemeProvider>
             <NotificationProvider>
-              <AnalyticsProvider>
-                <App />
-              </AnalyticsProvider>
+              <App />
             </NotificationProvider>
           </ThemeProvider>
         </BrowserStorageContextProvider>

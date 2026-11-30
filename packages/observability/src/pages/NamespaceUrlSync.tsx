@@ -50,12 +50,25 @@ const NamespaceUrlSync: React.FC = () => {
     // Sentinel for "All" so init / dedupe treat clear-URL the same whether Perses
     // reports `$__all` or the expanded concrete list.
     const syncKey = clearsUrl ? '$__all' : newValue;
+    const currentUrlValue = searchParams.get(NAMESPACE_URL_PARAM);
 
-    // On first render, just record the current value without updating URL
-    // (the URL already has the correct value from the navigation)
+    // On first render, record the current value without updating URL
+    // (the URL already has the correct value from the navigation), but re-assert
+    // a pinned selection if Perses syncToUrl already dropped the param. Never
+    // delete on init: a transient All report must not clear a pinned project.
     if (!hasInitialized.current) {
       hasInitialized.current = true;
       lastSyncedValue.current = syncKey;
+      if (!clearsUrl && currentUrlValue !== newValue) {
+        setSearchParams(
+          (prev) => {
+            const newParams = new URLSearchParams(prev);
+            newParams.set(NAMESPACE_URL_PARAM, newValue);
+            return newParams;
+          },
+          { replace: true },
+        );
+      }
       return;
     }
 
@@ -65,7 +78,6 @@ const NamespaceUrlSync: React.FC = () => {
     }
 
     // Skip if URL already matches (absent param == All)
-    const currentUrlValue = searchParams.get(NAMESPACE_URL_PARAM);
     if (clearsUrl ? currentUrlValue === null : currentUrlValue === newValue) {
       lastSyncedValue.current = syncKey;
       return;

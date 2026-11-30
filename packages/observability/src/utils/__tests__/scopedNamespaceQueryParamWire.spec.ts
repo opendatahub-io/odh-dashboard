@@ -30,6 +30,22 @@ const createModelsStyleDashboard = (): DashboardResource =>
     },
   } as DashboardResource);
 
+/**
+ * Mirrors Perses ListVariable All expansion when customAllValue is omitted:
+ * `$__all` becomes the concrete option value list before queryparam interpolation.
+ * Not a full VariableProvider — documents the handoff product code relies on.
+ */
+const expandPersesAllSelection = (
+  value: string | string[],
+  optionValues: string[],
+  allowAllValue: boolean,
+): string | string[] => {
+  if (allowAllValue && value === '$__all') {
+    return [...optionValues];
+  }
+  return value;
+};
+
 describe('scoped namespace queryparam wire (All → multi namespace=)', () => {
   const projects = ['project-a', 'project-b', 'project-c'];
 
@@ -63,6 +79,72 @@ describe('scoped namespace queryparam wire (All → multi namespace=)', () => {
     expect(Array.isArray(wire.namespace) ? wire.namespace.join('|') : wire.namespace).not.toMatch(
       /\.\*/,
     );
+  });
+
+  it('Models transform default $__all → expanded wire after Perses-style All expansion', () => {
+    // Production path: transform Models TextVariable stub → ListVariable with
+    // allowAllValue and no customAllValue (defaultValue $__all). Perses then
+    // expands All to the StaticList values before ${namespace:queryparam}.
+    // interpolateQueryParams alone does not perform that expansion (see raw
+    // $__all test); this covers the transform → expand → wire handoff.
+    const transformed = transformNamespaceVariable(createModelsStyleDashboard(), projects);
+    const namespaceVar = transformed.spec.variables.find(
+      (v) => v.kind === 'ListVariable' && v.spec.name === 'namespace',
+    ) as ListVariableDefinition | undefined;
+    expect(namespaceVar?.spec.defaultValue).toBe('$__all');
+    expect(namespaceVar?.spec.customAllValue).toBeUndefined();
+    expect(namespaceVar?.spec.allowAllValue).toBe(true);
+
+    const optionValues =
+      namespaceVar?.spec.plugin.spec &&
+      typeof namespaceVar.spec.plugin.spec === 'object' &&
+      'values' in namespaceVar.spec.plugin.spec
+        ? (namespaceVar.spec.plugin.spec.values as { value: string }[]).map((v) => v.value)
+        : [];
+    expect(optionValues).toEqual(projects);
+
+    const expandedAll = expandPersesAllSelection('$__all', optionValues, true);
+    const wire = interpolateQueryParams(
+      { ...DS_NAMESPACE_QUERY_PARAMS },
+      {
+        namespace: {
+          value: expandedAll,
+          options: optionValues.map((value) => ({ label: value, value })),
+          loading: false,
+        },
+      },
+    );
+    expect(wire.namespace).toEqual(projects);
+
+    const single = expandPersesAllSelection('project-b', optionValues, true);
+    expect(
+      String(
+        interpolateQueryParams(
+          { ...DS_NAMESPACE_QUERY_PARAMS },
+          {
+            namespace: {
+              value: single,
+              options: optionValues.map((value) => ({ label: value, value })),
+              loading: false,
+            },
+          },
+        ).namespace,
+      ),
+    ).toBe('namespace=project-b');
+
+    const subset = ['project-a', 'project-c'];
+    expect(
+      interpolateQueryParams(
+        { ...DS_NAMESPACE_QUERY_PARAMS },
+        {
+          namespace: {
+            value: subset,
+            options: optionValues.map((value) => ({ label: value, value })),
+            loading: false,
+          },
+        },
+      ).namespace,
+    ).toEqual(subset);
   });
 
   it('raw $__all without customAllValue does not expand to the option list (Perses 0.54)', () => {

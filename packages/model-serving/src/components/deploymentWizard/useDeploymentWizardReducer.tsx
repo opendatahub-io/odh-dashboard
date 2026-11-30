@@ -51,6 +51,8 @@ export type WizardFormAction<Field extends WizardField<unknown> = WizardField<un
  * - `setFieldData` — sets a field's UI state (marks it dirty vs its initial value)
  * - `clearFieldData` — removes a single field's state
  * - `initFieldData` — initializes a field's state (separately from `setFieldData` to avoid dirty detection)
+ *
+ * To re-initialize the whole form (e.g. from YAML), remount it with new initial data.
  */
 export const wizardFormReducer = (
   state: WizardFieldReducerState,
@@ -67,6 +69,7 @@ export const wizardFormReducer = (
       const newInitialValues = { ...state.initialValues };
       delete newFieldValues[action.payload.id];
       delete newInitialValues[action.payload.id];
+
       return { fieldValues: newFieldValues, initialValues: newInitialValues };
     }
     case 'initFieldData': {
@@ -77,6 +80,7 @@ export const wizardFormReducer = (
         externalData?.data,
         dependencies ?? {},
       );
+
       return {
         ...state,
         initialValues: {
@@ -120,15 +124,15 @@ export type UseDeploymentWizardReducerResult = {
 export const useDeploymentWizardReducer = (
   formState: WizardFormState,
   dispatch: React.Dispatch<WizardFormAction>,
-  initialData?: InitialWizardFormData,
   externalDataMap: ExternalDataMap = {},
+  initialData?: InitialWizardFormData,
 ): UseDeploymentWizardReducerResult => {
   const mergedStateRef = React.useRef(formState);
   mergedStateRef.current = formState;
 
   const activeFields = useActiveFields(formState);
 
-  // Makes it easier for callers to use init dispatch without needing entire merged state
+  // Fill in current field context for init actions.
   const enhancedDispatch: React.Dispatch<WizardFormAction> = React.useCallback(
     (action) => {
       if (action.type === 'initFieldData') {

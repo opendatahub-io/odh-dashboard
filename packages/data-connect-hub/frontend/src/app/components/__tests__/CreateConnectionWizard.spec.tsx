@@ -1,28 +1,40 @@
 import React from 'react';
 import { MemoryRouter } from 'react-router-dom';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render as rtlRender,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import CreateConnectionWizard, { getPropertyErrors } from '~/app/components/CreateConnectionWizard';
 import { ConnectionTypeInstance } from '~/app/components/ConnectionType.tsx';
-import * as trackingUtilities from '~/app/utilities/tracking';
+import TrackingProvider from '~/__tests__/unit/testUtils/TrackingProvider';
 import { useConnectionTypes } from '~/app/hooks/useConnectionTypes';
 import { useNamespaces } from '~/app/hooks/useNamespaces';
 import { useCreateConnectionNamespaces } from '~/app/hooks/useCreateConnectionNamespaces';
+import { useConnectionAccess } from '~/app/hooks/useConnectionAccess';
+import { useConnectionNameAvailability } from '~/app/hooks/useConnectionNameAvailability';
 import { testCredentials } from '~/app/api/dch';
 import type { Connection, CreateConnectionRequest, NamespaceKind } from '~/app/types';
 
 jest.mock('~/app/hooks/useConnectionTypes');
 jest.mock('~/app/hooks/useNamespaces');
 jest.mock('~/app/hooks/useCreateConnectionNamespaces');
-jest.mock('~/app/utilities/tracking', () => ({
-  ...jest.requireActual<typeof import('~/app/utilities/tracking')>('~/app/utilities/tracking'),
-  fireDataConnectHubTrackEvent: jest.fn(),
-}));
+jest.mock('~/app/hooks/useConnectionAccess');
+jest.mock('~/app/hooks/useConnectionNameAvailability');
 const mockNotificationSuccess = jest.fn();
 const mockNotificationError = jest.fn();
+const mockNotificationWarning = jest.fn();
 jest.mock('~/app/hooks/useNotification', () => ({
-  useNotification: () => ({ success: mockNotificationSuccess, error: mockNotificationError }),
+  useNotification: () => ({
+    success: mockNotificationSuccess,
+    error: mockNotificationError,
+    warning: mockNotificationWarning,
+  }),
 }));
 jest.mock('~/app/api/dch', () => ({
   testCredentials: jest.fn(),
@@ -31,8 +43,14 @@ jest.mock('~/app/api/dch', () => ({
 const mockUseConnectionTypes = jest.mocked(useConnectionTypes);
 const mockUseNamespaces = jest.mocked(useNamespaces);
 const mockUseCreateConnectionNamespaces = jest.mocked(useCreateConnectionNamespaces);
+const mockUseConnectionAccess = jest.mocked(useConnectionAccess);
+const mockUseConnectionNameAvailability = jest.mocked(useConnectionNameAvailability);
 const mockTestCredentials = jest.mocked(testCredentials);
 const mockTrackEvent = jest.fn();
+const TrackingWrapper: React.FC<React.PropsWithChildren> = ({ children }) => (
+  <TrackingProvider trackEvent={mockTrackEvent}>{children}</TrackingProvider>
+);
+const render = (ui: React.ReactElement) => rtlRender(ui, { wrapper: TrackingWrapper });
 const postgresqlConnectionTypeId = '550e8400-e29b-41d4-a716-446655440003';
 const ociConnectionTypeId = '550e8400-e29b-41d4-a716-446655440005';
 const unknownConnectionTypeId = '550e8400-e29b-41d4-a716-446655440009';
@@ -73,7 +91,12 @@ describe('CreateConnectionWizard', () => {
       true,
       undefined,
     ]);
-    jest.mocked(trackingUtilities.fireDataConnectHubTrackEvent).mockImplementation(mockTrackEvent);
+    mockUseConnectionAccess.mockReturnValue({ isAllowed: true, loaded: true });
+    mockUseConnectionNameAvailability.mockReturnValue([
+      { available: true, conflicts_with: [] },
+      true,
+      undefined,
+    ]);
   });
 
   it('rejects duplicate normalized and whitespace-only property keys', () => {
@@ -113,19 +136,261 @@ describe('CreateConnectionWizard', () => {
     expect((screen.getByTestId('connection-name-input') as HTMLInputElement).value).toBe('');
   });
 
+  it('should hide the connection type step when only one compatible type is available', async () => {
+    mockUseConnectionTypes.mockReturnValue([[connectionTypes[0]], true, undefined]);
+
+    render(<CreateConnectionWizard isOpen namespace="test-project" onClose={jest.fn()} />);
+
+    expect(await screen.findByRole('heading', { name: 'Details' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Connection type' })).toBeNull();
+    expect(screen.queryByText('PostgreSQL')).toBeNull();
+  });
+
+  it('should not duplicate wizard steps when the connection type step becomes hidden', async () => {
+    mockUseConnectionTypes.mockReturnValue([[], false, undefined]);
+    const { rerender } = render(
+      <CreateConnectionWizard isOpen namespace="test-project" onClose={jest.fn()} />,
+    );
+
+    mockUseConnectionTypes.mockReturnValue([[connectionTypes[0]], true, undefined]);
+    rerender(<CreateConnectionWizard isOpen namespace="test-project" onClose={jest.fn()} />);
+
+    expect(await screen.findByRole('heading', { name: 'Details' })).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: /Review/ })).toHaveLength(1);
+  });
+
+  it('should disable back on the first visible step and return from configuration', async () => {
+    const user = userEvent.setup();
+    mockUseConnectionTypes.mockReturnValue([[connectionTypes[0]], true, undefined]);
+    render(<CreateConnectionWizard isOpen namespace="test-project" onClose={jest.fn()} />);
+
+    expect(await screen.findByRole('heading', { name: 'Details' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Back' })).toHaveProperty('disabled', true);
+
+    await user.type(screen.getByTestId('connection-name-input'), 'warehouse');
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    expect(screen.getByRole('heading', { name: 'Configuration' })).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    expect(screen.getByRole('heading', { name: 'Details' })).toBeTruthy();
+  });
+
+  it('should auto-select the sole compatible type when the initial type is incompatible', async () => {
+    mockUseConnectionTypes.mockReturnValue([[connectionTypes[0]], true, undefined]);
+
+    render(
+      <CreateConnectionWizard
+        isOpen
+        namespace="test-project"
+        onClose={jest.fn()}
+        initialFormData={{ data_connection_type_id: unknownConnectionTypeId }}
+      />,
+    );
+
+    expect(await screen.findByRole('heading', { name: 'Details' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Connection type' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Next' })).toHaveProperty('disabled', true);
+
+    fireEvent.change(screen.getByTestId('connection-name-input'), {
+      target: { value: 'warehouse' },
+    });
+    expect(screen.getByRole('button', { name: 'Next' })).toHaveProperty('disabled', false);
+  });
+
+  it('should capture an optional description and submit it when creating a connection', async () => {
+    const user = userEvent.setup();
+    const onCreate =
+      jest.fn<(data: CreateConnectionRequest, selectedNamespace: string) => Promise<Connection>>();
+    onCreate.mockResolvedValue({
+      metadata: { id: 'connection-id' },
+      resource: {
+        name: 'warehouse',
+        description: 'Sales data warehouse',
+        data_connection_type_id: postgresqlConnectionTypeId,
+        format: 'tabular',
+        credentials_ref: { secret: 'warehouse' },
+      },
+      status: { state: 'ready' },
+    });
+
+    render(
+      <CreateConnectionWizard
+        isOpen
+        namespace="test-project"
+        onClose={jest.fn()}
+        onCreate={onCreate}
+        initialFormData={{ data_connection_type_id: postgresqlConnectionTypeId }}
+      />,
+    );
+
+    expect(await screen.findByRole('heading', { name: 'Details' })).toBeTruthy();
+    expect(screen.getByTestId('connection-description-input').tagName).toBe('TEXTAREA');
+    await user.type(screen.getByTestId('connection-name-input'), 'warehouse');
+    await user.type(screen.getByTestId('connection-description-input'), '  Sales data warehouse  ');
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    await user.type(screen.getByTestId('credential-URI'), 'postgres://warehouse');
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    const reviewDescription = screen.getByText('Sales data warehouse');
+    const reviewDescriptionItem = reviewDescription.closest('dd') as HTMLElement;
+    expect(reviewDescriptionItem.style.whiteSpace).toBe('pre-wrap');
+    expect(reviewDescriptionItem.style.overflowWrap).toBe('anywhere');
+
+    await user.click(screen.getByRole('button', { name: 'Create connection' }));
+
+    await waitFor(() =>
+      expect(onCreate).toHaveBeenCalledWith(
+        expect.objectContaining({ description: 'Sales data warehouse' }),
+        'test-project',
+      ),
+    );
+  });
+
+  it('should omit a whitespace-only description from the create request', async () => {
+    const user = userEvent.setup();
+    const onCreate =
+      jest.fn<(data: CreateConnectionRequest, selectedNamespace: string) => Promise<Connection>>();
+    onCreate.mockResolvedValue({
+      metadata: { id: 'connection-id' },
+      resource: {
+        name: 'warehouse',
+        data_connection_type_id: postgresqlConnectionTypeId,
+        format: 'tabular',
+        credentials_ref: { secret: 'warehouse' },
+      },
+      status: { state: 'ready' },
+    });
+
+    render(
+      <CreateConnectionWizard
+        isOpen
+        namespace="test-project"
+        onClose={jest.fn()}
+        onCreate={onCreate}
+        initialFormData={{ data_connection_type_id: postgresqlConnectionTypeId }}
+      />,
+    );
+
+    expect(await screen.findByRole('heading', { name: 'Details' })).toBeTruthy();
+    await user.type(screen.getByTestId('connection-name-input'), 'warehouse');
+    await user.type(screen.getByTestId('connection-description-input'), '   ');
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    await user.type(screen.getByTestId('credential-URI'), 'postgres://warehouse');
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    await user.click(screen.getByRole('button', { name: 'Create connection' }));
+
+    await waitFor(() => expect(onCreate).toHaveBeenCalledTimes(1));
+    expect(onCreate.mock.calls[0][0].description).toBeUndefined();
+  });
+
+  it('should not close a reopened session when a previous creation completes', async () => {
+    const user = userEvent.setup();
+    const onClose = jest.fn();
+    const createdConnection: Connection = {
+      metadata: { id: 'connection-id' },
+      resource: {
+        name: 'warehouse',
+        data_connection_type_id: postgresqlConnectionTypeId,
+        format: 'tabular',
+        credentials_ref: { secret: 'warehouse' },
+      },
+      status: { state: 'ready' },
+    };
+    let resolveCreation!: (connection: Connection) => void;
+    const onCreate =
+      jest.fn<(data: CreateConnectionRequest, selectedNamespace: string) => Promise<Connection>>();
+    onCreate.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveCreation = resolve;
+        }),
+    );
+    const props = {
+      namespace: 'test-project',
+      onClose,
+      onCreate,
+      initialFormData: { data_connection_type_id: postgresqlConnectionTypeId },
+    };
+    const { rerender } = render(<CreateConnectionWizard {...props} isOpen />);
+
+    await user.type(await screen.findByTestId('connection-name-input'), 'warehouse');
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    await user.type(screen.getByTestId('credential-URI'), 'postgres://warehouse');
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    await user.click(screen.getByRole('button', { name: 'Create connection' }));
+
+    rerender(<CreateConnectionWizard {...props} isOpen={false} />);
+    rerender(<CreateConnectionWizard {...props} isOpen />);
+    await user.type(await screen.findByTestId('connection-name-input'), 'new-warehouse');
+
+    await act(async () => {
+      resolveCreation(createdConnection);
+    });
+
+    expect(onClose).not.toHaveBeenCalled();
+    expect(mockNotificationSuccess).not.toHaveBeenCalled();
+    expect((screen.getByTestId('connection-name-input') as HTMLInputElement).value).toBe(
+      'new-warehouse',
+    );
+  });
+
+  it('should not emit completion after the wizard unmounts', async () => {
+    const user = userEvent.setup();
+    const onClose = jest.fn();
+    const createdConnection: Connection = {
+      metadata: { id: 'connection-id' },
+      resource: {
+        name: 'warehouse',
+        data_connection_type_id: postgresqlConnectionTypeId,
+        format: 'tabular',
+        credentials_ref: { secret: 'warehouse' },
+      },
+      status: { state: 'ready' },
+    };
+    let resolveCreation!: (connection: Connection) => void;
+    const onCreate =
+      jest.fn<(data: CreateConnectionRequest, selectedNamespace: string) => Promise<Connection>>();
+    onCreate.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveCreation = resolve;
+        }),
+    );
+    const { unmount } = render(
+      <CreateConnectionWizard
+        isOpen
+        namespace="test-project"
+        onClose={onClose}
+        onCreate={onCreate}
+        initialFormData={{ data_connection_type_id: postgresqlConnectionTypeId }}
+      />,
+    );
+
+    await user.type(await screen.findByTestId('connection-name-input'), 'warehouse');
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    await user.type(screen.getByTestId('credential-URI'), 'postgres://warehouse');
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    await user.click(screen.getByRole('button', { name: 'Create connection' }));
+
+    unmount();
+    await act(async () => {
+      resolveCreation(createdConnection);
+    });
+
+    expect(onClose).not.toHaveBeenCalled();
+    expect(mockNotificationSuccess).not.toHaveBeenCalled();
+  });
+
   it('tracks connection type selection in the wizard', async () => {
     render(<CreateConnectionWizard isOpen namespace="test-project" onClose={jest.fn()} />);
 
     fireEvent.click(screen.getByTestId(`${postgresqlConnectionTypeId}--ConnectionTypeCard-select`));
 
-    expect(mockTrackEvent).toHaveBeenCalledWith({
-      eventName: 'Connections Type Selected',
-      properties: {
-        connectionTypeProvider: 'postgresql',
-        isGlobalType: true,
-        project: 'test-project',
-      },
+    expect(mockTrackEvent).toHaveBeenCalledWith('Connections Type Selected', {
+      connectionTypeProvider: 'postgresql',
+      isGlobalType: true,
+      project: 'test-project',
     });
+    expect(mockTrackEvent).toHaveBeenCalledTimes(1);
   });
 
   it('should remain on connection type when a prefilled connection type fails to load', async () => {
@@ -272,6 +537,61 @@ describe('CreateConnectionWizard', () => {
     expect(screen.getByRole('button', { name: 'Next' })).toHaveProperty('disabled', true);
   });
 
+  it('should reject a connection name that conflicts with an existing connection or secret', async () => {
+    const user = userEvent.setup();
+    mockUseConnectionNameAvailability.mockReturnValue([
+      { available: false, conflicts_with: ['connection', 'secret'] },
+      true,
+      undefined,
+    ]);
+
+    render(
+      <CreateConnectionWizard
+        isOpen
+        namespace="test-project"
+        onClose={jest.fn()}
+        initialFormData={{ data_connection_type_id: postgresqlConnectionTypeId }}
+      />,
+    );
+
+    expect(screen.queryByText('Checking name availability…')).toBeNull();
+    await user.type(screen.getByTestId('connection-name-input'), 'warehouse');
+    expect(screen.queryByText('Checking name availability…')).toBeNull();
+    expect(
+      screen.getByText(
+        'A connection or secret with this name already exists in this project. Choose a different name.',
+      ),
+    ).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Next' })).toHaveProperty('disabled', true);
+  });
+
+  it('should not block progression when the connection name check fails', async () => {
+    const user = userEvent.setup();
+    mockUseConnectionNameAvailability.mockReturnValue([
+      undefined,
+      false,
+      new Error('availability request failed'),
+    ]);
+
+    render(
+      <CreateConnectionWizard
+        isOpen
+        namespace="test-project"
+        onClose={jest.fn()}
+        initialFormData={{ data_connection_type_id: postgresqlConnectionTypeId }}
+      />,
+    );
+
+    await user.type(screen.getByTestId('connection-name-input'), 'warehouse');
+    expect(screen.queryByText('Unable to check connection name')).toBeNull();
+    expect(mockNotificationWarning).toHaveBeenCalledTimes(1);
+    expect(mockNotificationWarning).toHaveBeenCalledWith(
+      'Unable to check connection name',
+      'Connection creation will fail if this name is already in use. Continue with a unique name.',
+    );
+    expect(screen.getByRole('button', { name: 'Next' })).toHaveProperty('disabled', false);
+  });
+
   it('should start at review when all initial form data is valid', async () => {
     const user = userEvent.setup();
     const createdConnection: Connection = {
@@ -358,6 +678,36 @@ describe('CreateConnectionWizard', () => {
     expect(onCreate.mock.results[0]?.value).resolves.toBe(createdConnection);
   });
 
+  it('should wait for name availability before resolving the initial step', async () => {
+    const props = {
+      namespace: 'test-project',
+      onClose: jest.fn(),
+      initialFormData: {
+        name: 'new-connection',
+        data_connection_type_id: postgresqlConnectionTypeId,
+        credentials: {
+          secret: 'new-connection',
+          properties: { URI: 'postgres://example' },
+        },
+        properties: {},
+      },
+    };
+    mockUseConnectionNameAvailability.mockReturnValue([undefined, false, undefined]);
+
+    const { rerender } = render(<CreateConnectionWizard {...props} isOpen />);
+
+    expect(await screen.findByRole('heading', { name: 'Connection type' })).toBeTruthy();
+
+    mockUseConnectionNameAvailability.mockReturnValue([
+      { available: true, conflicts_with: [] },
+      true,
+      undefined,
+    ]);
+    rerender(<CreateConnectionWizard {...props} isOpen />);
+
+    expect(await screen.findByRole('heading', { name: 'Review' })).toBeTruthy();
+  });
+
   it('waits for accessible projects before resolving the initial step', async () => {
     mockUseNamespaces.mockReturnValue([
       [{ name: 'test-project', displayName: 'Test Project' }],
@@ -420,17 +770,15 @@ describe('CreateConnectionWizard', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Create connection' }));
 
-    expect(mockTrackEvent).toHaveBeenCalledWith({
-      eventName: 'Connections Connection Created',
-      properties: {
-        outcome: 'submit',
-        success: true,
-        connectionTypeProvider: 'postgresql',
-        hasTags: true,
-        tagCount: 1,
-        project: 'test-project',
-      },
+    expect(mockTrackEvent).toHaveBeenCalledWith('Connections Connection Created', {
+      outcome: 'submit',
+      success: true,
+      connectionTypeProvider: 'postgresql',
+      hasTags: true,
+      tagCount: 1,
+      project: 'test-project',
     });
+    expect(mockTrackEvent).toHaveBeenCalledTimes(1);
   });
 
   it('tracks failed connection creation without exposing the error message', async () => {
@@ -458,19 +806,17 @@ describe('CreateConnectionWizard', () => {
     await user.click(await screen.findByRole('button', { name: 'Create connection' }));
 
     await waitFor(() =>
-      expect(mockTrackEvent).toHaveBeenCalledWith({
-        eventName: 'Connections Connection Created',
-        properties: {
-          outcome: 'submit',
-          success: false,
-          error: 'http_409',
-          connectionTypeProvider: 'postgresql',
-          hasTags: false,
-          tagCount: 0,
-          project: 'test-project',
-        },
+      expect(mockTrackEvent).toHaveBeenCalledWith('Connections Connection Created', {
+        outcome: 'submit',
+        success: false,
+        error: 'http_409',
+        connectionTypeProvider: 'postgresql',
+        hasTags: false,
+        tagCount: 0,
+        project: 'test-project',
       }),
     );
+    expect(mockTrackEvent).toHaveBeenCalledTimes(1);
   });
 
   it('uses a fixed mask and password input for sensitive credential fields', async () => {
@@ -875,26 +1221,21 @@ describe('CreateConnectionWizard', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Close wizard' }));
 
-    expect(mockTrackEvent).toHaveBeenCalledWith({
-      eventName: 'Connections Create Canceled',
-      properties: {
-        cancelMethod: 'close_x',
-        abandonStep: 'connection_details',
-        project: 'test-project',
-        connectionTypeProvider: 'postgresql',
-      },
+    expect(mockTrackEvent).toHaveBeenCalledWith('Connections Create Canceled', {
+      cancelMethod: 'close_x',
+      abandonStep: 'connection_details',
+      project: 'test-project',
+      connectionTypeProvider: 'postgresql',
     });
-    expect(mockTrackEvent).toHaveBeenCalledWith({
-      eventName: 'Connections Connection Created',
-      properties: {
-        outcome: 'cancel',
-        connectionTypeProvider: 'postgresql',
-        hasTags: true,
-        tagCount: 1,
-        project: 'test-project',
-      },
+    expect(mockTrackEvent).toHaveBeenCalledWith('Connections Connection Created', {
+      outcome: 'cancel',
+      connectionTypeProvider: 'postgresql',
+      hasTags: true,
+      tagCount: 1,
+      project: 'test-project',
     });
     expect(onClose).toHaveBeenCalledTimes(1);
+    expect(mockTrackEvent).toHaveBeenCalledTimes(2);
   });
 
   it('tracks cancellation from the step the user abandons', async () => {
@@ -915,16 +1256,14 @@ describe('CreateConnectionWizard', () => {
     await user.click(screen.getByRole('button', { name: 'Close wizard' }));
     await user.click(screen.getByTestId('discard-connection-changes-button'));
 
-    expect(mockTrackEvent).toHaveBeenCalledWith({
-      eventName: 'Connections Create Canceled',
-      properties: {
-        cancelMethod: 'close_x',
-        abandonStep: 'configuration',
-        project: 'test-project',
-        connectionTypeProvider: 'postgresql',
-      },
+    expect(mockTrackEvent).toHaveBeenCalledWith('Connections Create Canceled', {
+      cancelMethod: 'close_x',
+      abandonStep: 'configuration',
+      project: 'test-project',
+      connectionTypeProvider: 'postgresql',
     });
     expect(onClose).toHaveBeenCalledTimes(1);
+    expect(mockTrackEvent).toHaveBeenCalledTimes(2);
   });
 
   it('should apply the latest initial data on open without overwriting session edits', async () => {
@@ -1011,6 +1350,65 @@ describe('CreateConnectionWizard', () => {
 
     expect(onClose).toHaveBeenCalled();
     expect(screen.queryByTestId('discard-connection-changes-modal')).toBeNull();
+  });
+
+  it('closes without a warning when a single type is automatically selected', async () => {
+    const user = userEvent.setup();
+    const onClose = jest.fn();
+    mockUseConnectionTypes.mockReturnValue([[connectionTypes[0]], true, undefined]);
+
+    render(<CreateConnectionWizard isOpen namespace="test-project" onClose={onClose} />);
+
+    expect(await screen.findByRole('heading', { name: 'Details' })).toBeTruthy();
+    await user.click(screen.getByTestId('cancel-connection-wizard-button'));
+
+    expect(onClose).toHaveBeenCalled();
+    expect(screen.queryByTestId('discard-connection-changes-modal')).toBeNull();
+  });
+
+  it('resets credentials when automatically replacing an incompatible initial type', async () => {
+    const user = userEvent.setup();
+    mockUseConnectionTypes.mockReturnValue([
+      [
+        new ConnectionTypeInstance({
+          ...connectionTypes[0].toJSON(),
+          resource: {
+            ...connectionTypes[0].resource,
+            credentials_fields: [
+              {
+                name: 'URI',
+                label: 'URI',
+                required: true,
+                type: 'string',
+                default_value: 'postgres://default',
+              },
+            ],
+          },
+        }),
+      ],
+      true,
+      undefined,
+    ]);
+
+    render(
+      <CreateConnectionWizard
+        isOpen
+        namespace="test-project"
+        onClose={jest.fn()}
+        initialFormData={{
+          data_connection_type_id: unknownConnectionTypeId,
+          credentials: { secret: 'existing-connection', properties: { OLD_CREDENTIAL: 'value' } },
+        }}
+      />,
+    );
+
+    expect(await screen.findByRole('heading', { name: 'Details' })).toBeTruthy();
+    await user.type(screen.getByTestId('connection-name-input'), 'warehouse');
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+
+    expect((screen.getByTestId('credential-URI') as HTMLInputElement).value).toBe(
+      'postgres://default',
+    );
   });
 
   it('does not treat asynchronously loaded credential defaults as user changes', async () => {
@@ -1172,7 +1570,7 @@ describe('CreateConnectionWizard', () => {
     expect(screen.queryByRole('heading', { name: 'Verify connection' })).toBeNull();
   });
 
-  it('filters projects where the user cannot create connections', async () => {
+  it('filters projects without connection creation prerequisites', async () => {
     const user = userEvent.setup();
     mockUseNamespaces.mockReturnValue([
       [
@@ -1216,7 +1614,7 @@ describe('CreateConnectionWizard', () => {
     await user.click(screen.getByTestId('connection-project-access-popover-link'));
     expect(
       await screen.findByText(
-        'This list includes only projects in which you have permission to create connections. To request changes to your permissions, contact your administrator.',
+        'This list includes only projects in which you have permission to create connections and read connection types. To request changes to your permissions, contact your administrator.',
       ),
     ).toBeTruthy();
   });

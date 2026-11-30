@@ -3,6 +3,7 @@ package controller
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -13,13 +14,10 @@ import (
 )
 
 // TestModelsPersesDashboardsScopedPins guards Models CR product pins:
-// admin + non-admin must route kserve through the DS namespace proxy,
-// OCP GPU/CPU through OCP tenancy, never unscoped cluster :9091, use a TextVariable
+// admin + non-admin must route vLLM through the DS namespace proxy,
+// GPU/CPU usage and CPU quota through DS,
+// never unscoped cluster :9091, use a TextVariable
 // namespace stub, and keep PromQL queryparam-first (no namespace=~"$namespace" dual tenancy).
-//
-// Out of scope here: tenancy GPU/CPU PromQL that still joins kserve_vllm:* (cross-stack).
-// That is a separate metric-ownership change — do not encode absence of kserve in tenancy
-// panels as a scoping pin.
 func TestModelsPersesDashboardsScopedPins(t *testing.T) {
 	t.Parallel()
 
@@ -41,15 +39,19 @@ func TestModelsPersesDashboardsScopedPins(t *testing.T) {
 			assert.NotContains(t, raw, "name: cluster-prometheus-datasource",
 				"Models must not pin unscoped OCP :9091")
 			assert.Contains(t, raw, "name: data-science-prometheus-datasource",
-				"Models must pin DS namespace proxy for kserve series")
-			assert.Contains(t, raw, "name: cluster-prometheus-tenancy-datasource",
-				"Models must pin OCP tenancy for GPU/CPU series")
-			assert.NotContains(t, raw, `namespace=~"$namespace"`,
+				"Models must pin DS namespace proxy for vLLM series")
+			assert.Contains(t, raw, "vllm:num_requests_running",
+				"Models must use the live Data Science vLLM metric family")
+			assert.NotContains(t, raw, "name: cluster-prometheus-tenancy-datasource",
+				"Models resource metrics must use the Data Science datasource")
+			assert.NotRegexp(t, regexp.MustCompile(`namespace\s*=~?\s*"\$(\{namespace\}|namespace)"`), raw,
 				"scoped DS/tenancy already inject namespace=; PromQL must not dual-filter namespace")
 
 			resource := unstructured.Unstructured{}
 			require.NoError(t, yaml.Unmarshal(data, &resource.Object))
 			require.Equal(t, "PersesDashboard", resource.GetKind())
+			require.Greater(t, assertPrometheusQueryShape(t, resource.Object["spec"]), 0,
+				"Models must contain PrometheusTimeSeriesQuery panels")
 
 			variables, found, err := unstructured.NestedSlice(resource.Object, "spec", "config", "variables")
 			require.NoError(t, err)
@@ -59,7 +61,8 @@ func TestModelsPersesDashboardsScopedPins(t *testing.T) {
 			require.NotNil(t, nsVar, "namespace variable required")
 			assert.Equal(t, "TextVariable", nsVar["kind"],
 				"namespace must be a TextVariable stub; Dashboard transform injects ProjectsContext StaticList")
-			nsSpec, _ := nsVar["spec"].(map[string]any)
+			nsSpec, ok := nsVar["spec"].(map[string]any)
+			require.True(t, ok, "namespace variable spec must be a map")
 			_, hasNSCustomAll := nsSpec["customAllValue"]
 			assert.False(t, hasNSCustomAll,
 				"namespace must not set customAllValue (scoped queryParams break on wildcards)")
@@ -88,6 +91,77 @@ func TestModelsPersesDashboardsScopedPins(t *testing.T) {
 	}
 }
 
+func assertPrometheusQueryShape(t *testing.T, value any) int {
+	t.Helper()
+
+	queryCount := 0
+	switch current := value.(type) {
+	case map[string]any:
+		if current["kind"] == "TimeSeriesQuery" {
+			spec, ok := current["spec"].(map[string]any)
+			require.True(t, ok, "TimeSeriesQuery spec must be a map")
+			plugin, ok := spec["plugin"].(map[string]any)
+			require.True(t, ok, "TimeSeriesQuery plugin must be a map")
+
+			if plugin["kind"] == "PrometheusTimeSeriesQuery" {
+				querySpec, ok := plugin["spec"].(map[string]any)
+				require.True(t, ok, "PrometheusTimeSeriesQuery spec must be a map")
+				query, ok := querySpec["query"].(string)
+				require.True(t, ok, "PrometheusTimeSeriesQuery query must be a string under spec")
+				require.NotEmpty(t, strings.TrimSpace(query),
+					"PrometheusTimeSeriesQuery query must not be empty")
+
+				datasource, ok := querySpec["datasource"].(map[string]any)
+				require.True(t, ok, "PrometheusTimeSeriesQuery datasource must be a map")
+				require.Len(t, datasource, 2,
+					"PrometheusTimeSeriesQuery datasource must contain only kind and name")
+				require.Contains(t, datasource, "kind")
+				require.Contains(t, datasource, "name")
+				require.Equal(t, "PrometheusDatasource", datasource["kind"])
+
+				datasourceName, ok := datasource["name"].(string)
+				require.True(t, ok, "PrometheusTimeSeriesQuery datasource name must be a string")
+				switch datasourceName {
+				case "data-science-prometheus-datasource":
+					assert.NotContains(t, query, "kserve_vllm:",
+						"Data Science queries must use the live vllm metric family")
+				case "cluster-prometheus-tenancy-datasource":
+					assert.NotRegexp(t, regexp.MustCompile(`(^|[^[:alnum:]_])vllm:`), query,
+						"tenancy joins must not query the Data Science-only vllm metric family")
+				}
+				if strings.Contains(query, "accelerator_gpu_utilization") {
+					assert.Equal(t, "data-science-prometheus-datasource", datasourceName)
+					assert.Contains(t, query, `odh_dcgm_source="verified"`)
+					assert.Contains(t, query, "vllm:num_requests_running")
+					assert.NotContains(t, query, "exported_namespace")
+				}
+				if strings.Contains(query, "node_namespace_pod_container:container_cpu_usage_seconds_total:sum_irate") {
+					assert.Equal(t, "data-science-prometheus-datasource", datasourceName)
+					assert.Contains(t, query, `odh_federation_source="model-resources"`)
+					assert.Contains(t, query, "vllm:num_requests_running")
+				}
+				if strings.Contains(query, "kube_resourcequota") {
+					assert.Equal(t, "data-science-prometheus-datasource", datasourceName)
+					assert.Contains(t, query, `resource="cpu"`)
+					assert.Contains(t, query, `type="hard"`)
+					assert.Contains(t, query, `odh_federation_source="model-resources"`)
+				}
+				queryCount++
+			}
+		}
+
+		for _, child := range current {
+			queryCount += assertPrometheusQueryShape(t, child)
+		}
+	case []any:
+		for _, child := range current {
+			queryCount += assertPrometheusQueryShape(t, child)
+		}
+	}
+
+	return queryCount
+}
+
 // TestModelsAdminIsTwinOfNonAdmin fails if admin/non-admin Models CRs drift in
 // anything other than metadata.name and intentional header comments.
 func TestModelsAdminIsTwinOfNonAdmin(t *testing.T) {
@@ -107,6 +181,28 @@ func TestModelsAdminIsTwinOfNonAdmin(t *testing.T) {
 				normalizeModelsTwin(string(admin)),
 				"dashboard-1-model-admin must stay a queryparam/pin twin of dashboard-1-model (only name/comments may differ)",
 			)
+		})
+	}
+}
+
+// Keep the model table, including its resource queries, in sync across products.
+func TestModelsTableMatchesAcrossDistributions(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"perses-dashboard-model.yaml", "perses-dashboard-model-admin.yaml"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var tables []map[string]any
+			for _, dist := range []string{"odh", "rhoai"} {
+				data, err := os.ReadFile(filepath.Join("..", "..", "..", "manifests", "observability", dist, name))
+				require.NoError(t, err)
+				resource := unstructured.Unstructured{}
+				require.NoError(t, yaml.Unmarshal(data, &resource.Object))
+				table, found, err := unstructured.NestedMap(resource.Object, "spec", "config", "panels", "modelDeploymentsTable")
+				require.NoError(t, err)
+				require.True(t, found)
+				tables = append(tables, table)
+			}
+			assert.Equal(t, tables[0], tables[1], "ODH and RHOAI model tables must match")
 		})
 	}
 }
