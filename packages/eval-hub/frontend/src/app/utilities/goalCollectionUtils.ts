@@ -2,20 +2,25 @@
 import { MODEL_EVALUATION_TARGETS } from '~/app/pages/const';
 import type {
   CollectionBenchmark,
+  CollectionGenerationBenchmark,
   CollectionGenerationResult,
   CreateCollectionRequest,
   Provider,
 } from '~/app/types';
 
-/** Fill omitted recommendation settings from the provider catalog before display or save. */
+/** Normalize nullable generation fields and fill omitted settings from the provider catalog. */
 export const enrichCollectionBenchmark = (
-  benchmark: CollectionBenchmark,
+  benchmark: CollectionGenerationBenchmark,
   providers: Provider[],
 ): CollectionBenchmark => {
   const provider = providers.find((item) => item.resource.id === benchmark.provider_id);
   const catalogBenchmark = provider?.benchmarks?.find((item) => item.id === benchmark.id);
+  const { provider_id: providerId, weight, parameters, ...benchmarkFields } = benchmark;
   return {
-    ...benchmark,
+    ...benchmarkFields,
+    ...(providerId !== undefined && providerId !== null ? { provider_id: providerId } : {}),
+    ...(weight !== undefined && weight !== null ? { weight } : {}),
+    ...(parameters !== undefined && parameters !== null ? { parameters } : {}),
     ...(benchmark.url || !catalogBenchmark?.url ? {} : { url: catalogBenchmark.url }),
     ...(benchmark.primary_score || !catalogBenchmark?.primary_score
       ? {}

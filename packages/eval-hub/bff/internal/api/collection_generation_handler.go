@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -161,19 +162,11 @@ func decodeOptionalGenerationString(raw json.RawMessage, field string) (string, 
 	return value, nil
 }
 
-func (app *App) requireEvalHubResourceAccess(w http.ResponseWriter, r *http.Request, verb, action string) bool {
-	ctx := r.Context()
-	identity, ok := ctx.Value(constants.RequestIdentityKey).(*kubernetes.RequestIdentity)
-	if !ok || identity == nil {
-		app.badRequestResponse(w, r, fmt.Errorf("missing RequestIdentity in context"))
-		return false
-	}
+func (app *App) checkEvalHubResourceAccess(ctx context.Context, identity *kubernetes.RequestIdentity, namespace, verb string) (bool, error) {
 	k8sClient, err := app.kubernetesClientFactory.GetClient(ctx)
 	if err != nil {
-		app.serverErrorResponse(w, r, fmt.Errorf("failed to get Kubernetes client: %w", err))
-		return false
+		return false, fmt.Errorf("failed to get Kubernetes client: %w", err)
 	}
-	namespace, _ := ctx.Value(constants.NamespaceHeaderParameterKey).(string)
 	var allowed bool
 	switch verb {
 	case "create":
@@ -181,9 +174,23 @@ func (app *App) requireEvalHubResourceAccess(w http.ResponseWriter, r *http.Requ
 	case "delete":
 		allowed, err = app.repositories.Access.CanDeleteEvalHubResources(k8sClient, ctx, identity, namespace)
 	default:
-		app.serverErrorResponse(w, r, fmt.Errorf("unsupported EvalHub resource permission verb %q", verb))
+		return false, fmt.Errorf("unsupported EvalHub resource permission verb %q", verb)
+	}
+	if err != nil {
+		return false, err
+	}
+	return allowed, nil
+}
+
+func (app *App) requireEvalHubResourceAccess(w http.ResponseWriter, r *http.Request, verb, action string) bool {
+	ctx := r.Context()
+	identity, ok := ctx.Value(constants.RequestIdentityKey).(*kubernetes.RequestIdentity)
+	if !ok || identity == nil {
+		app.badRequestResponse(w, r, fmt.Errorf("missing RequestIdentity in context"))
 		return false
 	}
+	namespace, _ := ctx.Value(constants.NamespaceHeaderParameterKey).(string)
+	allowed, err := app.checkEvalHubResourceAccess(ctx, identity, namespace, verb)
 	if err != nil {
 		app.serverErrorResponse(w, r, err)
 		return false
@@ -193,6 +200,60 @@ func (app *App) requireEvalHubResourceAccess(w http.ResponseWriter, r *http.Requ
 		return false
 	}
 	return true
+}
+
+func (app *App) cleanupInvalidCollectionGeneration(
+	ctx context.Context,
+	client evalhub.EvalHubClientInterface,
+	generation *evalhub.CollectionGenerationResource,
+	namespace string,
+) {
+	if generation == nil {
+		app.logger.Warn(
+			"skipping cleanup of invalid collection generation without resource metadata",
+			"namespace", namespace,
+		)
+		return
+	}
+	generationID := generation.Resource.ID
+	if err := validateCollectionGenerationID(generationID); err != nil || generation.Resource.Tenant != namespace {
+		app.logger.Warn(
+			"skipping cleanup of invalid collection generation because resource identity is invalid or outside the request tenant",
+			"namespace", namespace,
+		)
+		return
+	}
+	identity, ok := ctx.Value(constants.RequestIdentityKey).(*kubernetes.RequestIdentity)
+	if !ok || identity == nil {
+		app.logger.Warn("skipping cleanup of invalid collection generation without request identity", "namespace", namespace)
+		return
+	}
+	allowed, err := app.checkEvalHubResourceAccess(ctx, identity, namespace, "delete")
+	if err != nil {
+		app.logger.Warn(
+			"skipping cleanup of invalid collection generation because delete access could not be checked",
+			"generation_id", generationID,
+			"namespace", namespace,
+			"error", err,
+		)
+		return
+	}
+	if !allowed {
+		app.logger.Warn(
+			"skipping cleanup of invalid collection generation because user lacks delete access",
+			"generation_id", generationID,
+			"namespace", namespace,
+		)
+		return
+	}
+	if err := client.DeleteCollectionGeneration(ctx, generationID, namespace); err != nil {
+		app.logger.Warn(
+			"failed to clean up invalid collection generation",
+			"generation_id", generationID,
+			"namespace", namespace,
+			"error", err,
+		)
+	}
 }
 
 func validateCollectionGenerationResourceSchema(generation *evalhub.CollectionGenerationResource, schema *openapi3.Schema) error {
@@ -342,19 +403,7 @@ func (app *App) CreateCollectionGenerationHandler(w http.ResponseWriter, r *http
 		return
 	}
 	if err := validateCollectionGenerationResource(generation, namespace, generationSchema); err != nil {
-		if generation != nil {
-			generationID := generation.Resource.ID
-			if validateErr := validateCollectionGenerationID(generationID); validateErr == nil {
-				if deleteErr := client.DeleteCollectionGeneration(ctx, generationID, namespace); deleteErr != nil {
-					app.logger.Warn(
-						"failed to clean up invalid collection generation",
-						"generation_id", generationID,
-						"namespace", namespace,
-						"error", deleteErr,
-					)
-				}
-			}
-		}
+		app.cleanupInvalidCollectionGeneration(ctx, client, generation, namespace)
 		app.serverErrorResponse(w, r, err)
 		return
 	}

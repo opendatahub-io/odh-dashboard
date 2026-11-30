@@ -578,8 +578,19 @@ export type CollectionGenerationAction = {
   summary: string;
 };
 
+export type CollectionGenerationBenchmark = Omit<
+  CollectionBenchmark,
+  'provider_id' | 'weight' | 'parameters'
+> & {
+  provider_id?: string | null;
+  weight?: number | null;
+  parameters?: Record<string, unknown> | null;
+};
+
 export type CollectionGenerationResult = {
-  collection: CreateCollectionRequest;
+  collection: Omit<CreateCollectionRequest, 'benchmarks'> & {
+    benchmarks: CollectionGenerationBenchmark[];
+  };
   yaml: string;
   rationale: string;
   explanation: CollectionGenerationExplanation;

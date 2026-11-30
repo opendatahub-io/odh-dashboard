@@ -40,6 +40,7 @@ import { MAX_COLLECTION_BENCHMARKS } from '~/app/pages/const';
 import { enrichCollectionBenchmark } from '~/app/utilities/goalCollectionUtils';
 import type {
   CollectionBenchmark,
+  CollectionGenerationBenchmark,
   CollectionGenerationResource,
   FlatBenchmark,
   Provider,
@@ -69,8 +70,9 @@ type AlternativeBenchmark = {
   reasonHeading: string;
 };
 
-const benchmarkKey = (benchmark: Pick<CollectionBenchmark, 'id' | 'provider_id'>): string =>
-  `${benchmark.provider_id ?? ''}:${benchmark.id}`;
+const benchmarkKey = (
+  benchmark: Pick<CollectionGenerationBenchmark, 'id' | 'provider_id'>,
+): string => `${benchmark.provider_id ?? ''}:${benchmark.id}`;
 
 export const buildGenerationAlternatives = (
   result: NonNullable<CollectionGenerationResource['result']> | undefined,
