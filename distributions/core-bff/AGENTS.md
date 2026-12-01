@@ -28,7 +28,8 @@ shapes. Consume generated types instead of duplicating schemas.
 ### 4. Production BFF Last
 
 Replace mocks with Kubernetes-aware logic (repositories, clients, RBAC) before shipping. Verify the
-BFF against a real cluster or the manifests in `manifests/`.
+BFF against a real cluster or the RHAII bundle in `manifests/distributions/rhaii/` (the only shipped
+xKS manifest set; `internal/bundlecontract` pins its service-account RBAC to the bootstrap contract).
 
 ---
 
@@ -246,6 +247,7 @@ authoritative reference: it lists every setting, its precedence and what startup
 | `-auth-method`           | `AUTH_METHOD`                                | `disabled` (mock) or `user_token`              | user_token               |
 | `-auth-token-header`     | `AUTH_TOKEN_HEADER`                          | Header to read bearer token from               | x-forwarded-access-token |
 | `-auth-token-prefix`     | `AUTH_TOKEN_PREFIX`                          | Prefix to strip from token header value        | (none)                   |
+| `-auth-token-headers`    | `AUTH_TOKEN_HEADERS`                         | Ordered token headers; unset the prefix        | (none)                   |
 | `-cert-file`             | `CERT_FILE`                                  | TLS certificate path                           | (none)                   |
 | `-key-file`              | `KEY_FILE`                                   | TLS key path                                   | (none)                   |
 | `-insecure-skip-verify`  | `INSECURE_SKIP_VERIFY`                       | Skip upstream TLS verify (dev only)            | false                    |

@@ -49,6 +49,7 @@ make run LOG_LEVEL=DEBUG
 | `-bundle-paths` | `BUNDLE_PATHS` | Comma separated PEM CA bundles for outbound TLS. Setting it explicitly makes it required: startup fails if none load |
 | `-auth-token-header` | `AUTH_TOKEN_HEADER` | Header to read token from (default `x-forwarded-access-token`); must be a valid HTTP field name |
 | `-auth-token-prefix` | `AUTH_TOKEN_PREFIX` | Expected value prefix (default empty) |
+| `-auth-token-headers` | `AUTH_TOKEN_HEADERS` | Ordered, comma-separated headers that may carry the caller token (default empty). When set it replaces `AUTH_TOKEN_HEADER`, and `AUTH_TOKEN_PREFIX` must be unset (startup fails otherwise); a list that names no header also fails startup: `Authorization` must use the Bearer scheme, other headers carry the bare token, every header present must carry the same token (the first one in the list is reported as the source), and two different tokens are rejected. The RHAII xKS manifest sets `Authorization,x-forwarded-access-token`. Identity and session headers (cookies, impersonation, `X-Remote-*`, `X-Forwarded-User`) are rejected in either setting. See [runtime-contract.md](../docs/runtime-contract.md#caller-credentials) |
 | `-cert-file` | `CERT_FILE` | TLS serving certificate path (enables TLS; both halves required) |
 | `-key-file` | `KEY_FILE` | TLS serving key path (enables TLS; both halves required) |
 | `-insecure-skip-verify` | `INSECURE_SKIP_VERIFY` | Skip upstream TLS verify (requires `DEV_MODE=true`; rejected at startup otherwise) |
@@ -59,7 +60,7 @@ make run LOG_LEVEL=DEBUG
 | `-dashboard-config-name` | `DASHBOARD_CONFIG_NAME` | Name of the OdhDashboardConfig CR (default `odh-dashboard-config`) |
 | `-enabled-apps-cm` | `ENABLED_APPS_CM` | Name of the ConfigMap tracking enabled applications |
 | `-mf-remotes-config` | `MF_REMOTES_CONFIG` | Path to module federation remotes config file |
-| `-model-serving-host` | `MODEL_SERVING_HOST` | Override URL for model-serving proxy target (default: auto-constructed from namespace). Must be an absolute base URL without a query or fragment; `https` unless `DEV_MODE=true`. A path is kept as the prefix routes are mounted under |
+| `-model-serving-host` | `MODEL_SERVING_HOST` | Override URL for model-serving proxy target (default: auto-constructed from namespace). Not used on a confirmed xKS platform, where there is no proxy; it is still validated at startup (see `docs/model-serving-xks.md`). Must be an absolute base URL without a query or fragment; `https` unless `DEV_MODE=true`. A path is kept as the prefix routes are mounted under |
 | `-prometheus-host` | `PROMETHEUS_HOST` | Full Prometheus/Thanos host URL override. Must be an absolute base URL without a query or fragment; `https` unless `DEV_MODE=true` |
 | `-prometheus-namespace` | `PROMETHEUS_NAMESPACE` | Prometheus/Thanos namespace (default `openshift-monitoring`) |
 | `-prometheus-instance` | `PROMETHEUS_INSTANCE` | Prometheus/Thanos instance name (default `thanos-querier`) |

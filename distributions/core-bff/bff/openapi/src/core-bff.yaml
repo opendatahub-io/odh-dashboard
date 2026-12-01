@@ -883,6 +883,25 @@ paths:
         - ClusterSettings
       operationId: updateClusterSettings
       summary: Update cluster settings (admin)
+      description: >-
+        Always sends the OdhDashboardConfig patch; the culler and segment-key ConfigMap writes
+        and the notebook-controller rollout happen only when they change the stored values.
+        Every write is bound to the version the request read. A configuration or ConfigMap changed by another save after that read is a
+        conflict, returned as 200 with success false and the reason in error; reload the settings
+        and save again. Such a change is detected before the configuration patch where possible;
+        a change in the short window after that check can leave the configuration patch applied
+        while a later ConfigMap write reports the conflict. Enabling user tracking without a provisioned segment-key ConfigMap, or while the
+        OdhDashboardConfig sets disableTracking, is also 200 with success false, before anything is written. If the notebook-controller
+        rollout itself fails after the settings were stored, the response is 200 with success
+        false (or 403/401 under the caller policy when the rollout is denied) and a retry does not restart the controller (the stored settings already match);
+        restart it once it can be patched. A notebook-controller Deployment that does not exist is
+        nothing to restart, not a failure. Under the caller credential policy (xKS) every planned write is reviewed
+        first, and a write the caller may not make is 403 before anything is written (decided by the review's
+        allowed field, also when it carries an evaluationError). When a
+        conflict and an authorization failure both occur, the authorization failure decides the
+        status. Under the caller policy, when no OdhDashboardConfig instance exists GET shows
+        the defaults but PUT returns 404: it does not write against a configuration it could not
+        read.
       requestBody:
         content:
           application/json:
@@ -904,6 +923,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/BFFForbidden'
+        '404':
+          $ref: '#/components/responses/BFFNotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '500':
@@ -1103,6 +1124,11 @@ paths:
         - ConnectionTypes
       operationId: updateConnectionType
       summary: Replace connection type (admin)
+      description: >-
+        The write is bound to the connection type as validated by this request (its
+        resourceVersion): if it changed in between, or the body carries a different
+        metadata.resourceVersion, the response is 200 with success false; reload it and try
+        again.
       requestBody:
         content:
           application/json:
@@ -1136,6 +1162,10 @@ paths:
         - ConnectionTypes
       operationId: patchConnectionType
       summary: Patch connection type (admin)
+      description: >-
+        The patch is applied only if the stored resourceVersion still matches the one this
+        request validated (a JSON Patch test operation is prepended); otherwise the response
+        is 200 with success false; reload it and try again.
       requestBody:
         content:
           application/json-patch+json:
@@ -1180,6 +1210,10 @@ paths:
         - ConnectionTypes
       operationId: deleteConnectionType
       summary: Delete connection type (admin)
+      description: >-
+        The delete carries a resourceVersion precondition for the connection type this request
+        validated; if it changed in between, the response is 200 with success false and
+        nothing is deleted.
       responses:
         '200':
           description: Delete result
@@ -1291,6 +1325,58 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /api/service/model-serving/api/v1/gateways:
+    get:
+      tags:
+        - Model Serving
+      operationId: listGatewayOptions
+      summary: List the Gateway listeners a namespace's deployments may attach to
+      description: >-
+        On a confirmed xKS platform Core BFF serves this route natively (RHAI-50760,
+        docs/model-serving-xks.md). Elsewhere (OpenShift, or a platform guessed after an
+        inconclusive probe) it is not a Core BFF route: the model-serving proxy forwards it to
+        model-serving-api, which returns the same shape. Every Kubernetes call runs as the
+        caller. The caller first needs create on serving.kserve.io/llminferenceservices in the
+        namespace (SelfSubjectAccessReview); without it the response is 200 with an empty list.
+        The caller then lists gateway.networking.k8s.io/v1 Gateways in all namespaces, and gets
+        the namespace only when a listener selects namespaces by label. A denied Gateway list is
+        the API server's 403. When the namespace cannot be read, label-selector listeners that
+        need labels other than kubernetes.io/metadata.name are left out and a warning is logged. The list is paged; a continue token that expires
+        mid-list is the API server's 410. The access review and the discovery share a 10-second budget (504 on timeout). A cluster without the Gateway API returns an empty list. Each listener whose
+        allowedRoutes admits the namespace (Same, All or a matching Selector; unset means Same)
+        becomes one entry. Status is Ready when the Gateway's Accepted and Programmed conditions
+        are True, NotReady when either is False, and Unknown otherwise.
+      parameters:
+        - name: namespace
+          in: query
+          required: true
+          schema:
+            type: string
+            pattern: '^[a-z0-9]([-a-z0-9]*[a-z0-9])?$'
+            maxLength: 63
+          description: Project namespace that will hold the deployment (RFC 1123 label).
+      responses:
+        '200':
+          $ref: '#/components/responses/GatewaysResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
+        '410':
+          $ref: '#/components/responses/Gone'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/K8sUnavailable'
+        '504':
+          $ref: '#/components/responses/K8sTimeout'
+
   # =============================================================================
   # MODEL SERVING PROXY
   # =============================================================================
@@ -1298,6 +1384,8 @@ paths:
   /api/service/model-serving/{path}:
     summary: Model serving service proxy
     description: >-
+      Not on a confirmed xKS platform, where the BFF registers no proxy: the gateway discovery
+      route above is native and every other path under the prefix is a 404.
       Proxies all HTTP methods to the model-serving-api service. Strips the
       /api/service/model-serving prefix and forwards the remaining path,
       including nested segments (e.g. /api/service/model-serving/a/b/c).
@@ -1539,6 +1627,14 @@ paths:
         Context 3 (RESET) removes both.
         Context 0 (DSG_CREATION) is not supported and returns 400.
         Requires SSAR permission: create on serving.kserve.io/servingruntimes.
+        On OpenShift the dashboard service account then applies the mutation. Under the
+        caller credential policy (xKS) the caller's own credentials apply it, so the caller
+        also needs patch on the Namespace; without it the response is 200 with applied false
+        and nothing is written. Any other failure of the caller's patch (a timeout, an API
+        server error, a namespace that does not exist, an admission rejection with a status other
+        than 403) is returned as that error, not as applied false. Any 403 from the API server,
+        including an admission policy that denies with 403, is a denial (applied false). A caller identity that cannot be resolved, or a token
+        the API server rejects, is 401.
       parameters:
         - name: name
           in: path
@@ -1574,6 +1670,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/BFFForbidden'
+        '404':
+          $ref: '#/components/responses/BFFNotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '500':
@@ -2248,6 +2346,45 @@ components:
           type: string
           example: ''
 
+    GatewayOption:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+        - namespace
+        - listener
+        - status
+      properties:
+        name:
+          type: string
+          description: Gateway name
+        namespace:
+          type: string
+          description: Gateway namespace
+        listener:
+          type: string
+          description: Listener name on the Gateway
+        status:
+          type: string
+          enum: [Ready, NotReady, Unknown]
+        displayName:
+          type: string
+          description: The Gateway's openshift.io/display-name annotation, when set
+        description:
+          type: string
+          description: The Gateway's openshift.io/description annotation, when set
+
+    GatewaysResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - gateways
+      properties:
+        gateways:
+          type: array
+          items:
+            $ref: '#/components/schemas/GatewayOption'
+
     NamespaceMutationResponse:
       type: object
       required:
@@ -2368,8 +2505,9 @@ components:
     IdentityVary:
       description: >-
         The standard identity headers `Authorization`,
-        `X-Forwarded-Access-Token` and `Cookie`, plus the configured
-        `AUTH_TOKEN_HEADER` when it is a different header. Sent on every /api response alongside `Cache-Control:
+        `X-Forwarded-Access-Token` and `Cookie`, followed by every other
+        configured credential header (`AUTH_TOKEN_HEADERS`, or a custom
+        `AUTH_TOKEN_HEADER`), without duplicates. Sent on every /api response alongside `Cache-Control:
         no-cache, no-store, private, max-age=0, must-revalidate`. `no-store` is
         what forbids a compliant cache from storing the response; `Vary` keys
         any cache that honours it on these headers, and does not protect
@@ -2592,6 +2730,24 @@ components:
               data:
                 category: 'Object storage'
                 displayName: 'S3-compatible storage'
+
+    GatewaysResponse:
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestID'
+        Audit-ID:
+          $ref: '#/components/headers/AuditID'
+      description: Gateway listeners that admit routes from the namespace (possibly none)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/GatewaysResponse'
+          example:
+            gateways:
+              - name: rh-ai-gateway
+                namespace: rh-ai-gateway
+                listener: https
+                status: Ready
 
     NamespaceMutationResponse:
       headers:
