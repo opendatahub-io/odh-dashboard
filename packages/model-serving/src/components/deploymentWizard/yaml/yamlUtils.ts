@@ -14,7 +14,13 @@ export type YamlKindReference = {
 export const getKindReferenceKey = (kindReference: YamlKindReference | null): string | null =>
   kindReference ? `${kindReference.group}::${kindReference.version}::${kindReference.kind}` : null;
 
-// The wizard requires named, namespaced resources. Extensions validate kind-specific fields.
+// Validate the location fields the wizard reads before handing YAML to the deployment extension.
+const llmInferenceServiceLocationSchema = z.object({
+  model: z.object({ uri: z.string(), name: z.string().optional() }).optional(),
+  baseRefs: z.array(z.object({ name: z.string().optional() })).optional(),
+});
+
+// The wizard requires named, namespaced resources.
 const kubernetesResourceSchema = z
   .object({
     apiVersion: z.string().min(1),
@@ -30,6 +36,17 @@ const kubernetesResourceSchema = z
     spec: z.record(z.any()),
   })
   .passthrough();
+
+const deploymentResourceSchema = kubernetesResourceSchema.superRefine(({ kind, spec }, context) => {
+  if (kind === 'LLMInferenceService') {
+    const result = llmInferenceServiceLocationSchema.safeParse(spec);
+    if (!result.success) {
+      result.error.issues.forEach((issue) => {
+        context.addIssue({ ...issue, path: ['spec', ...issue.path] });
+      });
+    }
+  }
+});
 
 export type YamlParseResult = {
   yaml: string;
@@ -68,7 +85,7 @@ export const convertYamlToResources = (yaml?: string): ResourcesParseResult => {
       throw new Error('YAML cannot be empty');
     }
     const model: unknown = parse(yaml);
-    const result = kubernetesResourceSchema.safeParse(model);
+    const result = deploymentResourceSchema.safeParse(model);
     if (!result.success) {
       const details = result.error.issues
         .map((issue) => `${issue.path.join('.') || 'resource'}: ${issue.message}`)
