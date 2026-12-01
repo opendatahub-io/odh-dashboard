@@ -80,7 +80,7 @@ describe('useAutomlResults lifecycle', () => {
     });
   });
 
-  it('clears the cache when discovery settles with no models', () => {
+  it('selects an empty settled result when discovery returns no models', () => {
     const cached = {
       key: 'namespace:run-123:root:models',
       models: { oldModel: {} as never },

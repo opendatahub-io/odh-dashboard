@@ -180,12 +180,17 @@ leaderboard ordering, topology state, or comparisons. Missing, null, or
 incomplete rank metadata is recoverable; artifacts that fail schema validation
 may be skipped by the artifact loader. Skipped, duplicate, empty, or failed
 artifact discovery is surfaced as incomplete results and does not permit
-backend ranks to remain authoritative.
+backend ranks to remain authoritative once that state is settled. During a
+transient background refresh or partial refresh failure, the UI may continue
+displaying the last settled pattern set and its rank authority while the refresh
+state is reported separately.
 
 All result surfaces, including summaries, use the deterministic fallback rank
 when backend ranks are unavailable; stage-map `best_pattern` metadata never
 overrides that rank. A settled incomplete result set also produces a warning so
 users know the displayed leaderboard may not include every generated pattern.
+Cached results remain visible during transient refresh failures; terminal errors
+without cached data show the normal error state.
 `metrics_convention` is preserved for compatibility but is not interpreted by
 AutoRAG ranking logic; unsupported values produce a diagnostic warning.
 
