@@ -84,6 +84,14 @@ const AttachConfigurationModal: React.FC<AttachConfigurationModalProps> = ({
   const [model, setModel] = React.useState<GuardrailModelWiring | null>(null);
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [error, setError] = React.useState<Error | null>(null);
+  // Surface a submit failure where the user can see it: the alert sits at
+  // the top of the body and scrolls into view when it appears.
+  const errorRef = React.useRef<HTMLDivElement>(null);
+  React.useEffect(() => {
+    if (error && errorRef.current) {
+      errorRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }, [error]);
   // Set when a new server has been created by a partial attach: further
   // submits attach to the existing server instead of trying to create it
   // again.
@@ -91,7 +99,10 @@ const AttachConfigurationModal: React.FC<AttachConfigurationModalProps> = ({
   // Fixed target server when invoked from a server row; the user chooses
   // the target when invoked from a configuration drawer.
   const fixedServerName = target?.serverName ?? '';
-  const isChooseMode = !!target?.configurationName && !fixedServerName;
+  // Opened from a configuration's "Attach to server" action: the tearsheet
+  // is scoped to adding that one configuration — hosted configurations on
+  // the target cannot be removed or changed here.
+  const isAttachFlow = !!target?.configurationName && !fixedServerName;
 
   React.useEffect(() => {
     if (target) {
@@ -112,7 +123,7 @@ const AttachConfigurationModal: React.FC<AttachConfigurationModalProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [target]);
 
-  const baseIsNewServer = isChooseMode ? serverKey === NEW_SERVER_KEY : !fixedServerName;
+  const baseIsNewServer = isAttachFlow ? serverKey === NEW_SERVER_KEY : !fixedServerName;
   const isNewServer = baseIsNewServer;
   const serverName = fixedServerName || (baseIsNewServer ? newServerName.trim() : serverKey);
   // In create mode, warn when the typed name matches an existing
@@ -272,14 +283,20 @@ const AttachConfigurationModal: React.FC<AttachConfigurationModalProps> = ({
         })),
       });
       notification.success(
-        isNewServer ? 'Server created' : 'Configurations updated',
-        isNewServer
-          ? `Server ${serverName} was created hosting ${selectedConfigNames.length} configuration${
-              selectedConfigNames.length === 1 ? '' : 's'
-            }.`
-          : `Server ${serverName} now hosts ${selectedConfigNames.length} configuration${
-              selectedConfigNames.length === 1 ? '' : 's'
-            }.`,
+        isAttachFlow
+          ? 'Configuration attached'
+          : isNewServer
+            ? 'Server created'
+            : 'Configurations updated',
+        isAttachFlow
+          ? `${target.configurationName} is now hosted on server ${serverName}.`
+          : isNewServer
+            ? `Server ${serverName} was created hosting ${selectedConfigNames.length} configuration${
+                selectedConfigNames.length === 1 ? '' : 's'
+              }.`
+            : `Server ${serverName} now hosts ${selectedConfigNames.length} configuration${
+                selectedConfigNames.length === 1 ? '' : 's'
+              }.`,
       );
       onAttached(serverName);
     } catch (e) {
@@ -293,6 +310,8 @@ const AttachConfigurationModal: React.FC<AttachConfigurationModalProps> = ({
     serverName,
     selectedConfigNames,
     defaultConfigName,
+    isAttachFlow,
+    target?.configurationName,
     isNewServer,
     integrationMode,
     model,
@@ -313,16 +332,43 @@ const AttachConfigurationModal: React.FC<AttachConfigurationModalProps> = ({
       data-testid="attach-configuration-modal"
     >
       <TearsheetHeader
-        title={isNewServer ? 'Create server' : 'Edit configurations'}
+        title={
+          isAttachFlow
+            ? 'Attach configuration to server'
+            : isNewServer
+              ? 'Create server'
+              : 'Edit configurations'
+        }
         description={
-          isNewServer
-            ? 'Create a guardrails server hosting one or more configurations.'
-            : `Manage the configurations hosted on server ${serverName}: check to host, uncheck to remove, and set the default.`
+          isAttachFlow
+            ? `Attach ${target.configurationName} to an existing server or a new one. Configurations already hosted on the target are unchanged.`
+            : isNewServer
+              ? 'Create a guardrails server hosting one or more configurations.'
+              : `Manage the configurations hosted on server ${serverName}: check to host, uncheck to remove, and set the default.`
         }
       />
       <TearsheetBody>
+        {error && (
+          <div ref={errorRef}>
+            <Alert
+              variant="danger"
+              title={
+                isAttachFlow
+                  ? 'Failed to attach configuration'
+                  : isNewServer
+                    ? 'Failed to create server'
+                    : 'Failed to update configurations'
+              }
+              isInline
+              className="pf-v6-u-mb-md"
+              data-testid="attach-configuration-error"
+            >
+              {error.message}
+            </Alert>
+          </div>
+        )}
         <Form>
-          {isChooseMode && (
+          {isAttachFlow && (
             <FormGroup label="Server" isRequired fieldId="attach-configuration-server">
               <Select
                 isOpen={isServerOpen}
@@ -367,6 +413,7 @@ const AttachConfigurationModal: React.FC<AttachConfigurationModalProps> = ({
                       key={server.name}
                       value={server.name}
                       isDisabled={server.aiGatewayMode}
+                      data-testid={`attach-configuration-server-option-${server.name}`}
                       description={
                         server.aiGatewayMode
                           ? 'AI Gateway managed — configurations cannot be added; delete and recreate the server to change them'
@@ -485,103 +532,129 @@ const AttachConfigurationModal: React.FC<AttachConfigurationModalProps> = ({
               )}
             </>
           )}
-          <FormGroup
-            label="Configurations"
-            isRequired
-            fieldId="attach-configuration-configurations"
-          >
-            <Select
-              isOpen={isConfigOpen}
-              onOpenChange={(open) => setIsConfigOpen(open)}
-              onSelect={onConfigSelect}
-              maxMenuHeight="300px"
-              popperProps={{ appendTo: 'inline' }}
-              toggle={(toggleRef) => (
-                <MenuToggle
-                  ref={toggleRef}
-                  onClick={() => setIsConfigOpen(!isConfigOpen)}
-                  isExpanded={isConfigOpen}
-                  isFullWidth
-                  data-testid="attach-configuration-config-select"
-                >
-                  {selectedConfigNames.length === 0
-                    ? 'Select configurations…'
-                    : `${selectedConfigNames.length} selected`}
-                </MenuToggle>
-              )}
-              selected={selectedConfigNames}
+          {isAttachFlow ? (
+            <FormGroup
+              label="Configuration"
+              isRequired
+              fieldId="attach-configuration-configurations"
             >
-              <SelectList>
-                {configurations.length === 0 && (
-                  <SelectOption isDisabled>No configurations in this namespace</SelectOption>
+              <TextInput
+                readOnlyVariant="default"
+                value={target.configurationName ?? ''}
+                aria-label="Configuration to attach"
+                data-testid="attach-configuration-fixed-config"
+              />
+              <FormHelperText>
+                <HelperText>
+                  <HelperTextItem>
+                    {isNewServer
+                      ? `The new server hosts ${target.configurationName} as its only configuration.`
+                      : hostedConfigNames.size > 0
+                        ? `Server ${serverName} keeps hosting ${Array.from(hostedConfigNames).join(', ')} — this attach adds ${target.configurationName} without changing them.`
+                        : `Server ${serverName} hosts no configurations yet; ${target.configurationName} joins it as the only addition.`}
+                  </HelperTextItem>
+                </HelperText>
+              </FormHelperText>
+            </FormGroup>
+          ) : (
+            <FormGroup
+              label="Configurations"
+              isRequired
+              fieldId="attach-configuration-configurations"
+            >
+              <Select
+                isOpen={isConfigOpen}
+                onOpenChange={(open) => setIsConfigOpen(open)}
+                onSelect={onConfigSelect}
+                maxMenuHeight="300px"
+                popperProps={{ appendTo: 'inline' }}
+                toggle={(toggleRef) => (
+                  <MenuToggle
+                    ref={toggleRef}
+                    onClick={() => setIsConfigOpen(!isConfigOpen)}
+                    isExpanded={isConfigOpen}
+                    isFullWidth
+                    data-testid="attach-configuration-config-select"
+                  >
+                    {selectedConfigNames.length === 0
+                      ? 'Select configurations…'
+                      : `${selectedConfigNames.length} selected`}
+                  </MenuToggle>
                 )}
-                {configurations.map((configuration) => {
-                  const hosted = hostedConfigNames.has(configuration.name);
-                  return (
-                    <SelectOption
-                      key={configuration.name}
-                      value={configuration.name}
-                      hasCheckbox
-                      isSelected={selectedConfigNames.includes(configuration.name)}
-                      data-testid={`attach-configuration-option-${configuration.name}`}
-                      description={`${configuration.summary.modelCount > 0 ? `Model: ${configuration.summary.models[0] ?? 'configured'}` : 'No model'}${
-                        hosted
-                          ? ` · hosted on ${serverName}`
-                          : configuration.attachedServers &&
-                              configuration.attachedServers.length > 0
-                            ? ` · attached to ${configuration.attachedServers.join(', ')}`
-                            : ''
-                      }`}
-                    >
-                      {configuration.name}
-                    </SelectOption>
-                  );
-                })}
-              </SelectList>
-            </Select>
-            {configurations.length === 0 ? (
-              <FormHelperText>
-                <HelperText>
-                  <HelperTextItem>
-                    Create a configuration on the Configurations tab first — from a catalog template
-                    or your own YAML.
-                  </HelperTextItem>
-                </HelperText>
-              </FormHelperText>
-            ) : (
-              <FormHelperText>
-                <HelperText>
-                  <HelperTextItem>
-                    Each configuration is hosted under its name and selected at request time via
-                    guardrails.config_id.
-                  </HelperTextItem>
-                </HelperText>
-              </FormHelperText>
-            )}
-            {wouldDeleteServer && (
-              <FormHelperText>
-                <HelperText>
-                  <HelperTextItem variant="error">
-                    Deselecting every configuration would delete server {serverName}. Use Delete
-                    server on the Servers tab instead.
-                  </HelperTextItem>
-                </HelperText>
-              </FormHelperText>
-            )}
-            {modellessNames.length > 0 && (
-              <FormHelperText>
-                <HelperText>
-                  <HelperTextItem variant="error">
-                    {modellessNames.join(', ')} {modellessNames.length === 1 ? 'has' : 'have'} no
-                    model associated — direct integration forwards messages to a model. Wire a model
-                    in the configuration, associate a server-wide model, or choose AI Gateway
-                    integration.
-                  </HelperTextItem>
-                </HelperText>
-              </FormHelperText>
-            )}
-          </FormGroup>
-          {selectedConfigNames.length > 1 && (
+                selected={selectedConfigNames}
+              >
+                <SelectList>
+                  {configurations.length === 0 && (
+                    <SelectOption isDisabled>No configurations in this namespace</SelectOption>
+                  )}
+                  {configurations.map((configuration) => {
+                    const hosted = hostedConfigNames.has(configuration.name);
+                    return (
+                      <SelectOption
+                        key={configuration.name}
+                        value={configuration.name}
+                        hasCheckbox
+                        isSelected={selectedConfigNames.includes(configuration.name)}
+                        data-testid={`attach-configuration-option-${configuration.name}`}
+                        description={`${configuration.summary.modelCount > 0 ? `Model: ${configuration.summary.models[0] ?? 'configured'}` : 'No model'}${
+                          hosted
+                            ? ` · hosted on ${serverName}`
+                            : configuration.attachedServers &&
+                                configuration.attachedServers.length > 0
+                              ? ` · attached to ${configuration.attachedServers.join(', ')}`
+                              : ''
+                        }`}
+                      >
+                        {configuration.name}
+                      </SelectOption>
+                    );
+                  })}
+                </SelectList>
+              </Select>
+              {configurations.length === 0 ? (
+                <FormHelperText>
+                  <HelperText>
+                    <HelperTextItem>
+                      Create a configuration on the Configurations tab first — from a catalog
+                      template or your own YAML.
+                    </HelperTextItem>
+                  </HelperText>
+                </FormHelperText>
+              ) : (
+                <FormHelperText>
+                  <HelperText>
+                    <HelperTextItem>
+                      Each configuration is hosted under its name and selected at request time via
+                      guardrails.config_id.
+                    </HelperTextItem>
+                  </HelperText>
+                </FormHelperText>
+              )}
+              {wouldDeleteServer && (
+                <FormHelperText>
+                  <HelperText>
+                    <HelperTextItem variant="error">
+                      Deselecting every configuration would delete server {serverName}. Use Delete
+                      server on the Servers tab instead.
+                    </HelperTextItem>
+                  </HelperText>
+                </FormHelperText>
+              )}
+              {modellessNames.length > 0 && (
+                <FormHelperText>
+                  <HelperText>
+                    <HelperTextItem variant="error">
+                      {modellessNames.join(', ')} {modellessNames.length === 1 ? 'has' : 'have'} no
+                      model associated — direct integration forwards messages to a model. Wire a
+                      model in the configuration, associate a server-wide model, or choose AI
+                      Gateway integration.
+                    </HelperTextItem>
+                  </HelperText>
+                </FormHelperText>
+              )}
+            </FormGroup>
+          )}
+          {!isAttachFlow && selectedConfigNames.length > 1 && (
             <FormGroup
               label="Default configuration"
               isRequired
@@ -634,17 +707,6 @@ const AttachConfigurationModal: React.FC<AttachConfigurationModalProps> = ({
             </FormGroup>
           )}
         </Form>
-        {error && (
-          <Alert
-            variant="danger"
-            title={isNewServer ? 'Failed to create server' : 'Failed to attach configurations'}
-            isInline
-            className="pf-v6-u-mt-md"
-            data-testid="attach-configuration-error"
-          >
-            {error.message}
-          </Alert>
-        )}
       </TearsheetBody>
       <TearsheetFooter>
         <Button

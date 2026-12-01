@@ -85,13 +85,12 @@ func (f *fakeGuardrailsClient) UpdateConfigMap(_ context.Context, namespace stri
 }
 
 func (f *fakeGuardrailsClient) ListConfigMapsByLabel(_ context.Context, namespace string, labelSelector string) ([]corev1.ConfigMap, error) {
-	// The fake honors only the nemo-guardrails-config selector.
-	if labelSelector != "nemo-guardrails-config=true" {
-		return nil, nil
-	}
+	// Match the real API's label-selector semantics: parse "key=value"
+	// and filter the fixture ConfigMaps by it.
+	key, value, _ := strings.Cut(labelSelector, "=")
 	var result []corev1.ConfigMap
 	for i := range f.configMaps {
-		if f.configMaps[i].Namespace == namespace {
+		if f.configMaps[i].Namespace == namespace && f.configMaps[i].Labels[key] == value {
 			result = append(result, f.configMaps[i])
 		}
 	}
@@ -367,7 +366,7 @@ func TestGetConfigurationsServerListForbiddenDegrades(t *testing.T) {
 	// gets their configurations; the attachment info is marked
 	// unavailable instead of failing the whole response.
 	configCM := testConfigMap("test-ns", "my-config",
-		map[string]string{"nemo-guardrails-config": "true", "opendatahub.io/dashboard": "true"},
+		map[string]string{"opendatahub.io/guardrails-configuration": "true", "opendatahub.io/dashboard": "true"},
 		map[string]string{"config.yaml": passthroughConfigYAML})
 	client := &fakeGuardrailsClient{
 		configMaps:               []corev1.ConfigMap{configCM},
@@ -476,7 +475,7 @@ func TestGetServers(t *testing.T) {
 		nemoGuardrails: []unstructured.Unstructured{deploymentCR()},
 		configMaps: []corev1.ConfigMap{
 			testConfigMap("test-ns", "guardrail-placeholder",
-				map[string]string{"nemo-guardrails-config": "true", "opendatahub.io/dashboard": "true"},
+				map[string]string{"opendatahub.io/guardrails-configuration": "true", "opendatahub.io/dashboard": "true"},
 				map[string]string{"config.yaml": customConfigYAML, "prompts.yml": "..."}),
 		},
 	}
@@ -623,7 +622,7 @@ func TestCreateConfigurationFromTemplate(t *testing.T) {
 	assert.Equal(t, "my-pii-guardrail", copyCM.Name)
 	assert.Equal(t, "test-ns", copyCM.Namespace)
 	assert.Equal(t, template.Data, copyCM.Data)
-	assert.Equal(t, "true", copyCM.Labels["nemo-guardrails-config"])
+	assert.Equal(t, "true", copyCM.Labels["opendatahub.io/guardrails-configuration"])
 	assert.Equal(t, "true", copyCM.Labels["opendatahub.io/dashboard"])
 	assert.Equal(
 		t,
@@ -662,7 +661,7 @@ func TestCreateConfigurationFromTemplateMissingTemplate(t *testing.T) {
 func TestAttachConfigurationToServer(t *testing.T) {
 	// An existing configuration in the namespace.
 	configCM := testConfigMap("test-ns", "my-config",
-		map[string]string{"nemo-guardrails-config": "true", "opendatahub.io/dashboard": "true"},
+		map[string]string{"opendatahub.io/guardrails-configuration": "true", "opendatahub.io/dashboard": "true"},
 		map[string]string{"config.yaml": passthroughConfigYAML})
 	existingCR := deploymentCR() // name: my-guardrails in test-ns, entry main-config
 
@@ -705,7 +704,7 @@ func TestAttachConfigurationToServer(t *testing.T) {
 func TestAttachConfigurationToNewServer(t *testing.T) {
 	// An existing configuration in the namespace, no server yet.
 	configCM := testConfigMap("test-ns", "my-config",
-		map[string]string{"nemo-guardrails-config": "true", "opendatahub.io/dashboard": "true"},
+		map[string]string{"opendatahub.io/guardrails-configuration": "true", "opendatahub.io/dashboard": "true"},
 		map[string]string{"config.yaml": passthroughConfigYAML})
 
 	client := &fakeGuardrailsClient{
@@ -766,7 +765,7 @@ func TestAttachConfigurationToGatewayManagedServer(t *testing.T) {
 	// infra namespace. (Creating a gateway server goes through the
 	// atomic apply, which carries the complete configuration set.)
 	configCM := testConfigMap("test-ns", "my-config",
-		map[string]string{"nemo-guardrails-config": "true"},
+		map[string]string{"opendatahub.io/guardrails-configuration": "true"},
 		map[string]string{"config.yaml": passthroughConfigYAML})
 	cr := deploymentCR()
 	require.NoError(t, unstructured.SetNestedField(cr.Object, true, "spec", "aiGatewayMode"))
@@ -789,10 +788,10 @@ func TestAttachConfigurationToGatewayManagedServer(t *testing.T) {
 
 func TestApplyServerCreate(t *testing.T) {
 	configA := testConfigMap("test-ns", "config-a",
-		map[string]string{"nemo-guardrails-config": "true"},
+		map[string]string{"opendatahub.io/guardrails-configuration": "true"},
 		map[string]string{"config.yaml": passthroughConfigYAML})
 	configB := testConfigMap("test-ns", "config-b",
-		map[string]string{"nemo-guardrails-config": "true"},
+		map[string]string{"opendatahub.io/guardrails-configuration": "true"},
 		map[string]string{"config.yaml": passthroughConfigYAML})
 	client := &fakeGuardrailsClient{configMaps: []corev1.ConfigMap{configA, configB}}
 
@@ -833,10 +832,10 @@ func TestApplyServerCreate(t *testing.T) {
 
 func TestApplyServerUpdate(t *testing.T) {
 	configA := testConfigMap("test-ns", "config-a",
-		map[string]string{"nemo-guardrails-config": "true"},
+		map[string]string{"opendatahub.io/guardrails-configuration": "true"},
 		map[string]string{"config.yaml": passthroughConfigYAML})
 	configB := testConfigMap("test-ns", "config-b",
-		map[string]string{"nemo-guardrails-config": "true"},
+		map[string]string{"opendatahub.io/guardrails-configuration": "true"},
 		map[string]string{"config.yaml": passthroughConfigYAML})
 	cr := deploymentCR()
 	client := &fakeGuardrailsClient{
@@ -875,7 +874,7 @@ func TestApplyServerUpdatePreservesUnknownFields(t *testing.T) {
 	require.NoError(t, unstructured.SetNestedSlice(cr.Object, entries, "spec", "nemoConfigs"))
 
 	configCM := testConfigMap("test-ns", "main-config",
-		map[string]string{"nemo-guardrails-config": "true"},
+		map[string]string{"opendatahub.io/guardrails-configuration": "true"},
 		map[string]string{"config.yaml": passthroughConfigYAML})
 	client := &fakeGuardrailsClient{
 		configMaps:     []corev1.ConfigMap{configCM},
@@ -907,7 +906,7 @@ func TestApplyServerUpdatePreservesEntryIDWhenConfigMapDiffers(t *testing.T) {
 	// The configuration ConfigMap matches the request's name; the entry's
 	// ID differs from both.
 	configCM := testConfigMap("test-ns", "main-config",
-		map[string]string{"nemo-guardrails-config": "true", "opendatahub.io/dashboard": "true"},
+		map[string]string{"opendatahub.io/guardrails-configuration": "true", "opendatahub.io/dashboard": "true"},
 		map[string]string{"config.yaml": passthroughConfigYAML})
 	cr := deploymentCR()
 	entries, _, _ := unstructured.NestedSlice(cr.Object, "spec", "nemoConfigs")
@@ -970,7 +969,7 @@ func TestApplyServerConflictRetryUsesFreshEntries(t *testing.T) {
 	// GET returns a deep copy, so the priority field can only reach the
 	// final write through a genuine re-fetch.
 	configCM := testConfigMap("test-ns", "main-config",
-		map[string]string{"nemo-guardrails-config": "true", "opendatahub.io/dashboard": "true"},
+		map[string]string{"opendatahub.io/guardrails-configuration": "true", "opendatahub.io/dashboard": "true"},
 		map[string]string{"config.yaml": passthroughConfigYAML})
 	cr := deploymentCR()
 	fixtureEntries, _, _ := unstructured.NestedSlice(cr.Object, "spec", "nemoConfigs")
@@ -1015,7 +1014,7 @@ func TestApplyServerConflictRetryRechecksGatewayLock(t *testing.T) {
 	// the initial read and the update; the retry must notice and refuse
 	// the edit instead of writing the stale-plan configurations.
 	configCM := testConfigMap("test-ns", "main-config",
-		map[string]string{"nemo-guardrails-config": "true", "opendatahub.io/dashboard": "true"},
+		map[string]string{"opendatahub.io/guardrails-configuration": "true", "opendatahub.io/dashboard": "true"},
 		map[string]string{"config.yaml": passthroughConfigYAML})
 	base := &fakeGuardrailsClient{
 		configMaps:     []corev1.ConfigMap{configCM},
@@ -1042,10 +1041,10 @@ func TestApplyServerMultiConfigMapEntryEmittedOnce(t *testing.T) {
 	// both (the editor pre-checks every referenced ConfigMap): it must be
 	// emitted exactly once, with the requested default.
 	cmA := testConfigMap("test-ns", "config-a",
-		map[string]string{"nemo-guardrails-config": "true", "opendatahub.io/dashboard": "true"},
+		map[string]string{"opendatahub.io/guardrails-configuration": "true", "opendatahub.io/dashboard": "true"},
 		map[string]string{"config.yaml": passthroughConfigYAML})
 	cmB := testConfigMap("test-ns", "config-b",
-		map[string]string{"nemo-guardrails-config": "true", "opendatahub.io/dashboard": "true"},
+		map[string]string{"opendatahub.io/guardrails-configuration": "true", "opendatahub.io/dashboard": "true"},
 		map[string]string{"config.yaml": passthroughConfigYAML})
 	cr := deploymentCR()
 	entries, _, _ := unstructured.NestedSlice(cr.Object, "spec", "nemoConfigs")
@@ -1079,10 +1078,10 @@ func TestApplyServerMultiConfigMapEntryEmittedOnce(t *testing.T) {
 func applyMultiConfigMapServer(t *testing.T, configurations []models.GuardrailConfigSpec) []interface{} {
 	t.Helper()
 	cmA := testConfigMap("test-ns", "config-a",
-		map[string]string{"nemo-guardrails-config": "true", "opendatahub.io/dashboard": "true"},
+		map[string]string{"opendatahub.io/guardrails-configuration": "true", "opendatahub.io/dashboard": "true"},
 		map[string]string{"config.yaml": passthroughConfigYAML})
 	cmB := testConfigMap("test-ns", "config-b",
-		map[string]string{"nemo-guardrails-config": "true", "opendatahub.io/dashboard": "true"},
+		map[string]string{"opendatahub.io/guardrails-configuration": "true", "opendatahub.io/dashboard": "true"},
 		map[string]string{"config.yaml": passthroughConfigYAML})
 	cr := deploymentCR()
 	entries, _, _ := unstructured.NestedSlice(cr.Object, "spec", "nemoConfigs")
@@ -1134,7 +1133,7 @@ func TestApplyServerRejectsAmbiguousSharedConfigMap(t *testing.T) {
 	// which entry a selection of that ConfigMap means, so the apply is
 	// rejected instead of silently keeping one and dropping the other.
 	configCM := testConfigMap("test-ns", "shared-config",
-		map[string]string{"nemo-guardrails-config": "true", "opendatahub.io/dashboard": "true"},
+		map[string]string{"opendatahub.io/guardrails-configuration": "true", "opendatahub.io/dashboard": "true"},
 		map[string]string{"config.yaml": passthroughConfigYAML})
 	cr := deploymentCR()
 	require.NoError(t, unstructured.SetNestedSlice(cr.Object, []interface{}{
@@ -1177,10 +1176,10 @@ func TestApplyServerNewEntryIDAvoidsRetainedCollision(t *testing.T) {
 	// both configurations must not produce two entries with the config-a
 	// ID — the new entry gets a distinct one.
 	cmB := testConfigMap("test-ns", "config-b",
-		map[string]string{"nemo-guardrails-config": "true", "opendatahub.io/dashboard": "true"},
+		map[string]string{"opendatahub.io/guardrails-configuration": "true", "opendatahub.io/dashboard": "true"},
 		map[string]string{"config.yaml": passthroughConfigYAML})
 	cmNew := testConfigMap("test-ns", "config-a",
-		map[string]string{"nemo-guardrails-config": "true", "opendatahub.io/dashboard": "true"},
+		map[string]string{"opendatahub.io/guardrails-configuration": "true", "opendatahub.io/dashboard": "true"},
 		map[string]string{"config.yaml": passthroughConfigYAML})
 	cr := deploymentCR()
 	entries, _, _ := unstructured.NestedSlice(cr.Object, "spec", "nemoConfigs")
@@ -1229,10 +1228,10 @@ func TestApplyServerEntryNameFallbackDoesNotSubstitute(t *testing.T) {
 	// requesting configuration "config-a" must host config-a, not silently
 	// preserve the entry that serves config-b.
 	cmA := testConfigMap("test-ns", "config-a",
-		map[string]string{"nemo-guardrails-config": "true", "opendatahub.io/dashboard": "true"},
+		map[string]string{"opendatahub.io/guardrails-configuration": "true", "opendatahub.io/dashboard": "true"},
 		map[string]string{"config.yaml": passthroughConfigYAML})
 	cmB := testConfigMap("test-ns", "config-b",
-		map[string]string{"nemo-guardrails-config": "true", "opendatahub.io/dashboard": "true"},
+		map[string]string{"opendatahub.io/guardrails-configuration": "true", "opendatahub.io/dashboard": "true"},
 		map[string]string{"config.yaml": passthroughConfigYAML})
 	cr := deploymentCR()
 	entries, _, _ := unstructured.NestedSlice(cr.Object, "spec", "nemoConfigs")
@@ -1275,7 +1274,7 @@ func TestApplyServerPreservedEntryLosesDefault(t *testing.T) {
 		map[string]string{"app": "something-else"},
 		map[string]string{"config.yaml": passthroughConfigYAML})
 	labeled := testConfigMap("test-ns", "main-config",
-		map[string]string{"nemo-guardrails-config": "true", "opendatahub.io/dashboard": "true"},
+		map[string]string{"opendatahub.io/guardrails-configuration": "true", "opendatahub.io/dashboard": "true"},
 		map[string]string{"config.yaml": passthroughConfigYAML})
 	cr := deploymentCR()
 	require.NoError(t, unstructured.SetNestedSlice(cr.Object, []interface{}{
@@ -1320,10 +1319,10 @@ func TestApplyServerPreservesMixedReferenceEntries(t *testing.T) {
 		map[string]string{"app": "something-else"},
 		map[string]string{"config.yaml": passthroughConfigYAML})
 	deselected := testConfigMap("test-ns", "other-config",
-		map[string]string{"nemo-guardrails-config": "true", "opendatahub.io/dashboard": "true"},
+		map[string]string{"opendatahub.io/guardrails-configuration": "true", "opendatahub.io/dashboard": "true"},
 		map[string]string{"config.yaml": passthroughConfigYAML})
 	requested := testConfigMap("test-ns", "main-config",
-		map[string]string{"nemo-guardrails-config": "true", "opendatahub.io/dashboard": "true"},
+		map[string]string{"opendatahub.io/guardrails-configuration": "true", "opendatahub.io/dashboard": "true"},
 		map[string]string{"config.yaml": passthroughConfigYAML})
 	cr := deploymentCR()
 	require.NoError(t, unstructured.SetNestedSlice(cr.Object, []interface{}{
@@ -1362,7 +1361,7 @@ func TestApplyServerReferenceLookupErrorFailsClosed(t *testing.T) {
 	// An unmatched entry whose ConfigMap lookup fails with Forbidden: the
 	// apply must fail rather than treat the entry as stale and drop it.
 	labeled := testConfigMap("test-ns", "main-config",
-		map[string]string{"nemo-guardrails-config": "true", "opendatahub.io/dashboard": "true"},
+		map[string]string{"opendatahub.io/guardrails-configuration": "true", "opendatahub.io/dashboard": "true"},
 		map[string]string{"config.yaml": passthroughConfigYAML})
 	cr := deploymentCR()
 	require.NoError(t, unstructured.SetNestedSlice(cr.Object, []interface{}{
@@ -1401,7 +1400,7 @@ func TestApplyServerGatewayManagedRejected(t *testing.T) {
 	cr := deploymentCR()
 	require.NoError(t, unstructured.SetNestedField(cr.Object, true, "spec", "aiGatewayMode"))
 	configCM := testConfigMap("test-ns", "main-config",
-		map[string]string{"nemo-guardrails-config": "true"},
+		map[string]string{"opendatahub.io/guardrails-configuration": "true"},
 		map[string]string{"config.yaml": passthroughConfigYAML})
 	client := &fakeGuardrailsClient{
 		configMaps:     []corev1.ConfigMap{configCM},
@@ -1455,7 +1454,7 @@ func TestApplyServerValidations(t *testing.T) {
 
 	// Invalid integration mode.
 	configA := testConfigMap("test-ns", "config-a",
-		map[string]string{"nemo-guardrails-config": "true"},
+		map[string]string{"opendatahub.io/guardrails-configuration": "true"},
 		map[string]string{"config.yaml": passthroughConfigYAML})
 	client.configMaps = []corev1.ConfigMap{configA}
 	_, err = repo.ApplyServer(client, context.Background(), "test-ns", "my-server",
@@ -1469,10 +1468,10 @@ func TestApplyServerValidations(t *testing.T) {
 func TestSetDefaultConfig(t *testing.T) {
 	// A server hosting two configurations; main-config is the default.
 	configA := testConfigMap("test-ns", "config-a",
-		map[string]string{"nemo-guardrails-config": "true"},
+		map[string]string{"opendatahub.io/guardrails-configuration": "true"},
 		map[string]string{"config.yaml": passthroughConfigYAML})
 	configB := testConfigMap("test-ns", "config-b",
-		map[string]string{"nemo-guardrails-config": "true"},
+		map[string]string{"opendatahub.io/guardrails-configuration": "true"},
 		map[string]string{"config.yaml": passthroughConfigYAML})
 	cr := deploymentCR()
 	entries, found, err := unstructured.NestedSlice(cr.Object, "spec", "nemoConfigs")
@@ -1527,7 +1526,7 @@ func TestSetDefaultConfig(t *testing.T) {
 func TestAttachConfigurationToNewServerWithModel(t *testing.T) {
 	// An existing model-less configuration in the namespace, no server yet.
 	configCM := testConfigMap("test-ns", "my-config",
-		map[string]string{"nemo-guardrails-config": "true", "opendatahub.io/dashboard": "true"},
+		map[string]string{"opendatahub.io/guardrails-configuration": "true", "opendatahub.io/dashboard": "true"},
 		map[string]string{"config.yaml": passthroughConfigYAML})
 
 	client := &fakeGuardrailsClient{
@@ -1618,7 +1617,7 @@ func TestCreateConfigurationFromTemplateWithConfigOverride(t *testing.T) {
 func TestAttachConfigurationToNewGatewayServer(t *testing.T) {
 	// A configuration in the namespace, no server yet.
 	configCM := testConfigMap("test-ns", "my-config",
-		map[string]string{"nemo-guardrails-config": "true", "opendatahub.io/dashboard": "true"},
+		map[string]string{"opendatahub.io/guardrails-configuration": "true", "opendatahub.io/dashboard": "true"},
 		map[string]string{"config.yaml": passthroughConfigYAML})
 
 	client := &fakeGuardrailsClient{configMaps: []corev1.ConfigMap{configCM}}
@@ -1656,7 +1655,7 @@ func TestCreateConfigurationFromTemplateConfigMapConflict(t *testing.T) {
 		map[string]string{"nemo-guardrails-config": "true"},
 		map[string]string{"config.yaml": passthroughConfigYAML})
 	existingCopy := testConfigMap("test-ns", "my-config",
-		map[string]string{"nemo-guardrails-config": "true"},
+		map[string]string{"opendatahub.io/guardrails-configuration": "true"},
 		map[string]string{"config.yaml": "old"})
 
 	client := &fakeGuardrailsClient{configMaps: []corev1.ConfigMap{existingCopy}}
@@ -1681,6 +1680,8 @@ func nestedBoolForTest(item *unstructured.Unstructured, fields ...string) bool {
 }
 
 func TestCreateConfigurationFromUserTemplate(t *testing.T) {
+	// A user-namespace template: read through the template path, so it
+	// carries the operator's template label.
 	userTemplate := testConfigMap("test-ns", "my-custom-guardrail",
 		map[string]string{"nemo-guardrails-config": "true"},
 		map[string]string{"config.yaml": customConfigYAML})
@@ -1755,7 +1756,7 @@ func (f *fakeGuardrailsClient) CanDeleteNemoGuardrails(_ context.Context, _ *kub
 func TestDeleteServer(t *testing.T) {
 	cr := deploymentCR() // references guardrail-placeholder in test-ns
 	dashboardCopy := testConfigMap("test-ns", "guardrail-placeholder",
-		map[string]string{"nemo-guardrails-config": "true", "opendatahub.io/dashboard": "true"},
+		map[string]string{"opendatahub.io/guardrails-configuration": "true", "opendatahub.io/dashboard": "true"},
 		map[string]string{"config.yaml": customConfigYAML})
 
 	client := &fakeGuardrailsClient{
@@ -1777,7 +1778,7 @@ func TestDeleteServerKeepsUserManagedConfigMaps(t *testing.T) {
 	cr := deploymentCR() // references guardrail-placeholder
 	// A user-managed ConfigMap with the same reference: no dashboard label.
 	userConfigMap := testConfigMap("test-ns", "guardrail-placeholder",
-		map[string]string{"nemo-guardrails-config": "true"},
+		map[string]string{"opendatahub.io/guardrails-configuration": "true"},
 		map[string]string{"config.yaml": customConfigYAML})
 
 	client := &fakeGuardrailsClient{
@@ -1854,7 +1855,7 @@ func TestNewTemplateModelDerivesActionsAndLocationsWithoutAnnotations(t *testing
 	// A user-created template carries only the description annotation; the
 	// guard actions and locations come from its config.yaml.
 	configMap := testConfigMap("test-ns", "my-guardrail",
-		map[string]string{"nemo-guardrails-config": "true"},
+		map[string]string{"opendatahub.io/guardrails-configuration": "true"},
 		map[string]string{"config.yaml": "passthrough: true\nrails:\n  input:\n    flows:\n      - injection detection\n"})
 	configMap.Annotations = map[string]string{"guardrail-description": "My guardrail"}
 
@@ -1887,10 +1888,10 @@ func TestRemoveConfigFromServer(t *testing.T) {
 	require.NoError(t, unstructured.SetNestedSlice(cr.Object, entries, "spec", "nemoConfigs"))
 
 	secondCM := testConfigMap("test-ns", "guardrail-second-config",
-		map[string]string{"nemo-guardrails-config": "true", "opendatahub.io/dashboard": "true"},
+		map[string]string{"opendatahub.io/guardrails-configuration": "true", "opendatahub.io/dashboard": "true"},
 		map[string]string{"config.yaml": passthroughConfigYAML})
 	dashboardCopy := testConfigMap("test-ns", "guardrail-placeholder",
-		map[string]string{"nemo-guardrails-config": "true", "opendatahub.io/dashboard": "true"},
+		map[string]string{"opendatahub.io/guardrails-configuration": "true", "opendatahub.io/dashboard": "true"},
 		map[string]string{"config.yaml": customConfigYAML})
 
 	t.Run("removes a configuration and its ConfigMap", func(t *testing.T) {
@@ -1935,7 +1936,7 @@ func TestRemoveConfigFromServer(t *testing.T) {
 
 	t.Run("user-managed ConfigMaps are preserved", func(t *testing.T) {
 		handWritten := testConfigMap("test-ns", "guardrail-placeholder",
-			map[string]string{"nemo-guardrails-config": "true"},
+			map[string]string{"opendatahub.io/guardrails-configuration": "true"},
 			map[string]string{"config.yaml": customConfigYAML})
 		client := &fakeGuardrailsClient{
 			nemoGuardrails: []unstructured.Unstructured{deploymentCR()},

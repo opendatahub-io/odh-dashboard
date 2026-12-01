@@ -33,7 +33,7 @@ func TestCreateConfiguration(t *testing.T) {
 
 	require.Len(t, client.createdConfigMaps, 1)
 	created := client.createdConfigMaps[0]
-	assert.Equal(t, "true", created.Labels["nemo-guardrails-config"])
+	assert.Equal(t, "true", created.Labels["opendatahub.io/guardrails-configuration"])
 	assert.Equal(t, "true", created.Labels["opendatahub.io/dashboard"])
 	assert.Equal(t, "My custom guardrail", created.Annotations["guardrail-description"])
 	assert.Equal(t, validConfigYAML, created.Data["config.yaml"])
@@ -111,7 +111,7 @@ func TestUpdateConfigurationNotDashboardManaged(t *testing.T) {
 	client := &fakeGuardrailsClient{
 		configMaps: []corev1.ConfigMap{
 			testConfigMap("test-ns", "hand-made", map[string]string{
-				"nemo-guardrails-config": "true",
+				"opendatahub.io/guardrails-configuration": "true",
 			}, map[string]string{"config.yaml": validConfigYAML}),
 		},
 	}
@@ -208,16 +208,16 @@ prompts:
 
 func TestDeleteConfiguration(t *testing.T) {
 	userTemplate := testConfigMap("test-ns", "my-template",
-		map[string]string{"nemo-guardrails-config": "true", "opendatahub.io/dashboard": "true"},
+		map[string]string{"opendatahub.io/guardrails-configuration": "true", "opendatahub.io/dashboard": "true"},
 		map[string]string{"config.yaml": validConfigYAML})
 	operatorTemplate := testConfigMap("redhat-ods-applications", "operator-template",
 		map[string]string{"nemo-guardrails-config": "true", "platform.opendatahub.io/part-of": "trustyai-module-operator"},
 		map[string]string{"config.yaml": validConfigYAML})
 	handWritten := testConfigMap("test-ns", "hand-written",
-		map[string]string{"nemo-guardrails-config": "true"},
+		map[string]string{"opendatahub.io/guardrails-configuration": "true"},
 		map[string]string{"config.yaml": validConfigYAML})
 	deploymentCopy := testConfigMap("test-ns", "guardrail-my-deployment",
-		map[string]string{"nemo-guardrails-config": "true", "opendatahub.io/dashboard": "true", "opendatahub.io/deployment-config": "true"},
+		map[string]string{"opendatahub.io/guardrails-configuration": "true", "opendatahub.io/dashboard": "true", "opendatahub.io/deployment-config": "true"},
 		map[string]string{"config.yaml": validConfigYAML})
 	deploymentCopy.Annotations = map[string]string{
 		"opendatahub.io/template-source": "redhat-ods-applications/some-template",

@@ -8,14 +8,10 @@ import {
   FormHelperText,
   HelperText,
   HelperTextItem,
-  MenuToggle,
   Modal,
   ModalBody,
   ModalFooter,
   ModalHeader,
-  Select,
-  SelectOption,
-  SelectList,
   Spinner,
   TextInput,
 } from '@patternfly/react-core';
@@ -24,7 +20,7 @@ import { createGuardrailConfiguration, updateGuardrailConfiguration } from '~/ap
 import { useGuardrailConfiguration } from '~/app/hooks/useGuardrails';
 import GuardrailsCodeEditor from '~/app/components/GuardrailsCodeEditor';
 import { DNS1123_PATTERN, getTemplateDisplayName } from '~/app/utilities/guardrailsUtils';
-import { GuardrailConfiguration, GuardrailTemplateDetail, NamespaceKind } from '~/app/types';
+import { GuardrailConfiguration, GuardrailTemplateDetail } from '~/app/types';
 
 // Starter skeleton shown for new templates: a working prompt-injection
 // guardrail using a server-provided classifier rail. The model is chosen
@@ -55,8 +51,9 @@ export type ManageTemplateTarget =
 
 type ManageTemplateModalProps = {
   target: ManageTemplateTarget | null;
+  // The project selected on the parent screen; configurations are always
+  // created in it.
   defaultNamespace: string;
-  namespaces: NamespaceKind[];
   onClose: () => void;
   onSaved: (configuration: GuardrailConfiguration) => void;
 };
@@ -66,18 +63,28 @@ const hasConfigContent = (value: string): boolean => value.trim() !== '';
 const ManageTemplateModal: React.FC<ManageTemplateModalProps> = ({
   target,
   defaultNamespace,
-  namespaces,
   onClose,
   onSaved,
 }) => {
   const notification = useNotification();
-  const [namespace, setNamespace] = React.useState(defaultNamespace);
-  const [isNamespaceOpen, setIsNamespaceOpen] = React.useState(false);
+  // The configuration is created in the project selected on the parent
+  // screen — the modal offers no project field.
+  const namespace = defaultNamespace;
   const [name, setName] = React.useState('');
   const [description, setDescription] = React.useState('');
   const [configYAML, setConfigYAML] = React.useState('');
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [error, setError] = React.useState<Error | null>(null);
+  // Surface a submit failure where the user can see it: the error alert
+  // sits at the top of the body, and the modal scrolls it into view —
+  // the code editor below can be tall enough to push a bottom-placed
+  // alert off-screen.
+  const errorRef = React.useRef<HTMLDivElement>(null);
+  React.useEffect(() => {
+    if (error && errorRef.current) {
+      errorRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }, [error]);
 
   const isEdit = target?.mode === 'edit';
   const editTemplate = isEdit ? target.template : null;
@@ -110,7 +117,6 @@ const ManageTemplateModal: React.FC<ManageTemplateModalProps> = ({
   React.useEffect(() => {
     if (target) {
       prefillApplied.current = false;
-      setNamespace(defaultNamespace);
       if (isEdit) {
         setName(editTemplate?.name ?? '');
         setDescription('');
@@ -231,6 +237,19 @@ const ManageTemplateModal: React.FC<ManageTemplateModalProps> = ({
         }
       />
       <ModalBody>
+        {error && (
+          <div ref={errorRef}>
+            <Alert
+              variant="danger"
+              title={isEdit ? 'Failed to update configuration' : 'Failed to create configuration'}
+              isInline
+              className="pf-v6-u-mb-md"
+              data-testid="manage-template-error"
+            >
+              {error.message}
+            </Alert>
+          </div>
+        )}
         {isEdit && detailError && (
           <Alert variant="danger" title="Failed to load template contents" isInline>
             {detailError.message}
@@ -257,46 +276,6 @@ const ManageTemplateModal: React.FC<ManageTemplateModalProps> = ({
         )}
         {(!isEdit || detailLoaded) && (
           <Form>
-            {!isEdit && (
-              <FormGroup label="Project" isRequired fieldId="guardrail-template-namespace">
-                <Select
-                  isOpen={isNamespaceOpen}
-                  onOpenChange={(open) => setIsNamespaceOpen(open)}
-                  onSelect={(_event, value) => {
-                    if (typeof value === 'string') {
-                      setNamespace(value);
-                      setIsNamespaceOpen(false);
-                    }
-                  }}
-                  maxMenuHeight="300px"
-                  popperProps={{ appendTo: 'inline' }}
-                  toggle={(toggleRef) => (
-                    <MenuToggle
-                      ref={toggleRef}
-                      onClick={() => setIsNamespaceOpen(!isNamespaceOpen)}
-                      isExpanded={isNamespaceOpen}
-                      isFullWidth
-                      data-testid="guardrail-template-namespace-select"
-                    >
-                      {namespace || 'Select a project'}
-                    </MenuToggle>
-                  )}
-                  selected={namespace}
-                >
-                  <SelectList>
-                    {namespaces.map((ns) => (
-                      <SelectOption
-                        key={ns.name}
-                        value={ns.name}
-                        data-testid={`guardrail-template-namespace-option-${ns.name}`}
-                      >
-                        {ns.name}
-                      </SelectOption>
-                    ))}
-                  </SelectList>
-                </Select>
-              </FormGroup>
-            )}
             <FormGroup label="Name" isRequired={!isEdit} fieldId="guardrail-template-name">
               <TextInput
                 isRequired={!isEdit}
@@ -369,17 +348,6 @@ const ManageTemplateModal: React.FC<ManageTemplateModalProps> = ({
               )}
             </FormGroup>
           </Form>
-        )}
-        {error && (
-          <Alert
-            variant="danger"
-            title={isEdit ? 'Failed to update configuration' : 'Failed to create configuration'}
-            isInline
-            className="pf-v6-u-mt-md"
-            data-testid="manage-template-error"
-          >
-            {error.message}
-          </Alert>
         )}
       </ModalBody>
       <ModalFooter>

@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/julienschmidt/httprouter"
@@ -42,15 +43,18 @@ type guardrailsFakeClient struct {
 	// denyCreateConfigMaps denies only ConfigMap creation, simulating a
 	// least-privilege caller who can create servers but not ConfigMaps.
 	denyCreateConfigMaps bool
+	// allowUpdateOverride decouples update permission from allowCreate,
+	// for create-only / update-only permission combinations.
+	allowUpdateOverride *bool
 }
 
 func (f *guardrailsFakeClient) ListConfigMapsByLabel(_ context.Context, namespace string, labelSelector string) ([]corev1.ConfigMap, error) {
-	if labelSelector != "nemo-guardrails-config=true" {
-		return nil, nil
-	}
+	// Match the real API's label-selector semantics: parse "key=value"
+	// and filter the fixture ConfigMaps by it.
+	key, value, _ := strings.Cut(labelSelector, "=")
 	var result []corev1.ConfigMap
 	for i := range f.configMaps {
-		if f.configMaps[i].Namespace == namespace {
+		if f.configMaps[i].Namespace == namespace && f.configMaps[i].Labels[key] == value {
 			result = append(result, f.configMaps[i])
 		}
 	}
@@ -216,11 +220,17 @@ func guardrailsTestConfigMaps() []corev1.ConfigMap {
 			},
 		},
 		{
-			// A user-created template in the user's namespace.
+			// A dashboard-created configuration in the user's namespace.
+			// It also carries the template label: the user-template clone
+			// test reads it through the template path, and a ConfigMap
+			// may legitimately appear in both roles.
 			ObjectMeta: metav1.ObjectMeta{
-				Namespace:         "test-ns",
-				Name:              "my-custom-guardrail",
-				Labels:            map[string]string{"nemo-guardrails-config": "true"},
+				Namespace: "test-ns",
+				Name:      "my-custom-guardrail",
+				Labels: map[string]string{
+					"opendatahub.io/guardrails-configuration": "true",
+					"nemo-guardrails-config":                  "true",
+				},
 				CreationTimestamp: metav1.Now(),
 			},
 			Data: map[string]string{
@@ -287,7 +297,7 @@ func setupGuardrailsRequestWithBody(
 	app := &App{
 		config: config.EnvConfig{
 			AllowedOrigins:              []string{"*"},
-			AuthMethod:                  config.AuthMethodInternal,
+			AuthMethod:                  config.AuthMethodUser,
 			GuardrailsTemplateNamespace: "redhat-ods-applications",
 		},
 		logger:                  slog.New(slog.NewTextHandler(io.Discard, nil)),
@@ -359,7 +369,7 @@ func newGuardrailsTestApp(client *guardrailsFakeClient) *App {
 	return &App{
 		config: config.EnvConfig{
 			AllowedOrigins:              []string{"*"},
-			AuthMethod:                  config.AuthMethodInternal,
+			AuthMethod:                  config.AuthMethodUser,
 			GuardrailsTemplateNamespace: "redhat-ods-applications",
 		},
 		logger:                  slog.New(slog.NewTextHandler(io.Discard, nil)),
@@ -530,6 +540,107 @@ func TestRemoveGuardrailServerConfigHandler(t *testing.T) {
 	assert.Equal(t, "other-config", remaining[0].(map[string]interface{})["name"])
 }
 
+func TestTestGuardrailServerConfigHandlerRefusedInInternalMode(t *testing.T) {
+	// Testing forwards the requester's credential to the guardrail
+	// workload; in internal mode that credential is the backend's own,
+	// so the operation is refused outright.
+	cr := guardrailsTestDeploymentCR()
+	cr.Object["status"] = map[string]interface{}{
+		"phase":    "Ready",
+		"endpoint": "https://my-guardrails.test-ns.svc.cluster.local",
+		"conditions": []interface{}{
+			map[string]interface{}{"type": "DeploymentReady", "status": "True"},
+		},
+	}
+	client := &guardrailsFakeClient{
+		nemoGuardrails: []unstructured.Unstructured{cr},
+		allowList:      true,
+	}
+	app := newGuardrailsTestApp(client)
+	app.config.AuthMethod = config.AuthMethodInternal
+	recorder := guardrailsRawRequest(t, app, http.MethodPost,
+		"/api/v1/guardrails/servers/my-guardrails/configs/main-config/test?namespace=test-ns",
+		[]byte(`{"message":"hello"}`))
+	assert.Equal(t, http.StatusForbidden, recorder.Code)
+	assert.Contains(t, recorder.Body.String(), "Access forbidden")
+}
+
+func TestApplyGuardrailServerHandlerMatchingVerbPermission(t *testing.T) {
+	// The permission must match the operation the server's existence
+	// requires: a create-only caller cannot replace an existing server,
+	// and an update-only caller cannot create one.
+	requestBody := []byte(`{"configurations":[{"configurationName":"my-custom-guardrail","default":true}]}`)
+
+	// Existing server + create-only (update denied): 403, CR untouched.
+	updateDenied := false
+	existing := &guardrailsFakeClient{
+		configMaps:           guardrailsTestConfigMaps(),
+		nemoGuardrails:       []unstructured.Unstructured{guardrailsTestDeploymentCR()},
+		allowList:            true,
+		allowCreate:          true,
+		denyCreateConfigMaps: true,
+		allowUpdateOverride:  &updateDenied,
+	}
+	app := newGuardrailsTestApp(existing)
+	recorder := guardrailsRawRequest(t, app, http.MethodPut,
+		"/api/v1/guardrails/servers/my-guardrails?namespace=test-ns", requestBody)
+	assert.Equal(t, http.StatusForbidden, recorder.Code)
+	assert.Contains(t, recorder.Body.String(), "Access forbidden")
+	entries, _, err := unstructured.NestedSlice(existing.nemoGuardrails[0].Object, "spec", "nemoConfigs")
+	require.NoError(t, err)
+	require.Len(t, entries, 1, "the existing server was not modified")
+
+	// Absent server + update-only (create denied): 403.
+	createDenied := false
+	absent := &guardrailsFakeClient{
+		configMaps:          guardrailsTestConfigMaps(),
+		allowList:           true,
+		allowCreate:         false,
+		allowUpdateOverride: &createDenied,
+	}
+	createDenied = true
+	app = newGuardrailsTestApp(absent)
+	recorder = guardrailsRawRequest(t, app, http.MethodPut,
+		"/api/v1/guardrails/servers/my-new-server?namespace=test-ns", requestBody)
+	assert.Equal(t, http.StatusForbidden, recorder.Code)
+	assert.Contains(t, recorder.Body.String(), "Access forbidden")
+	assert.Len(t, absent.nemoGuardrails, 0, "no server was created")
+}
+
+func TestGetGuardrailTemplateHandlerUserNamespaceRequiresGet(t *testing.T) {
+	// A template read from a non-platform namespace requires get
+	// permission on that specific ConfigMap — catalog access does not
+	// authorize reading an arbitrary namespace's guardrail files.
+	client := &guardrailsFakeClient{
+		configMaps: guardrailsTestConfigMaps(),
+		allowList:  false, // CanGetConfigMap denied
+	}
+	app := newGuardrailsTestApp(client)
+	recorder := guardrailsRawRequest(t, app, http.MethodGet,
+		"/api/v1/guardrails/templates/my-custom-guardrail?namespace=test-ns", nil)
+	assert.Equal(t, http.StatusForbidden, recorder.Code)
+	assert.NotContains(t, recorder.Body.String(), "config.yaml",
+		"the template contents must not be served without get permission on the source")
+}
+
+func TestCreateConfigurationCloneRequiresGetOnSourceTemplate(t *testing.T) {
+	// Cloning from a template outside the platform catalog requires get
+	// permission on the source ConfigMap — the destination permission
+	// does not authorize reading the source.
+	client := &guardrailsFakeClient{
+		configMaps:  guardrailsTestConfigMaps(),
+		allowList:   true,
+		allowCreate: true,
+	}
+	client.allowList = false // CanGetConfigMap denied for the source
+	app := newGuardrailsTestApp(client)
+	recorder := guardrailsRawRequest(t, app, http.MethodPost,
+		"/api/v1/guardrails/configurations",
+		[]byte(`{"name":"cloned","namespace":"test-ns","templateName":"my-custom-guardrail","templateNamespace":"test-ns"}`))
+	assert.Equal(t, http.StatusForbidden, recorder.Code)
+	assert.Contains(t, recorder.Body.String(), "Access forbidden")
+}
+
 func TestGuardrailHandlersRejectOversizedBody(t *testing.T) {
 	// Request bodies are capped before any buffering or authorization:
 	// an oversized body is a 413, not memory pressure.
@@ -557,7 +668,7 @@ func TestGetGuardrailTemplatesHandlerRejectsUnauthenticatedCaller(t *testing.T) 
 	app := &App{
 		config: config.EnvConfig{
 			AllowedOrigins:              []string{"*"},
-			AuthMethod:                  config.AuthMethodInternal,
+			AuthMethod:                  config.AuthMethodUser,
 			GuardrailsTemplateNamespace: "redhat-ods-applications",
 		},
 		logger:                  slog.New(slog.NewTextHandler(io.Discard, nil)),
@@ -587,7 +698,7 @@ func TestGetGuardrailTemplateHandlerRejectsUnauthenticatedCaller(t *testing.T) {
 	app := &App{
 		config: config.EnvConfig{
 			AllowedOrigins:              []string{"*"},
-			AuthMethod:                  config.AuthMethodInternal,
+			AuthMethod:                  config.AuthMethodUser,
 			GuardrailsTemplateNamespace: "redhat-ods-applications",
 		},
 		logger:                  slog.New(slog.NewTextHandler(io.Discard, nil)),
@@ -807,6 +918,9 @@ func (f *guardrailsFakeClient) CanDeleteNemoGuardrails(_ context.Context, _ *kub
 }
 
 func (f *guardrailsFakeClient) CanUpdateNemoGuardrails(_ context.Context, _ *kubernetes.RequestIdentity, _ string) (bool, error) {
+	if f.allowUpdateOverride != nil {
+		return *f.allowUpdateOverride, nil
+	}
 	return f.allowCreate, nil
 }
 
@@ -832,7 +946,7 @@ func TestDeleteGuardrailServerHandler(t *testing.T) {
 	app := &App{
 		config: config.EnvConfig{
 			AllowedOrigins:              []string{"*"},
-			AuthMethod:                  config.AuthMethodInternal,
+			AuthMethod:                  config.AuthMethodUser,
 			GuardrailsTemplateNamespace: "redhat-ods-applications",
 		},
 		logger:                  slog.New(slog.NewTextHandler(io.Discard, nil)),
@@ -866,7 +980,7 @@ func TestDeleteGuardrailServerHandlerForbidden(t *testing.T) {
 	app := &App{
 		config: config.EnvConfig{
 			AllowedOrigins:              []string{"*"},
-			AuthMethod:                  config.AuthMethodInternal,
+			AuthMethod:                  config.AuthMethodUser,
 			GuardrailsTemplateNamespace: "redhat-ods-applications",
 		},
 		logger:                  slog.New(slog.NewTextHandler(io.Discard, nil)),
@@ -908,7 +1022,7 @@ func performGuardrailsRequest(
 	app := &App{
 		config: config.EnvConfig{
 			AllowedOrigins:              []string{"*"},
-			AuthMethod:                  config.AuthMethodInternal,
+			AuthMethod:                  config.AuthMethodUser,
 			GuardrailsTemplateNamespace: "redhat-ods-applications",
 		},
 		logger:                  slog.New(slog.NewTextHandler(io.Discard, nil)),
@@ -1226,7 +1340,7 @@ func TestCreateGuardrailConfigurationHandler(t *testing.T) {
 		}
 	}
 	require.NotNil(t, created)
-	assert.Equal(t, "true", created.Labels["nemo-guardrails-config"])
+	assert.Equal(t, "true", created.Labels["opendatahub.io/guardrails-configuration"])
 	assert.Equal(t, "true", created.Labels["opendatahub.io/dashboard"])
 }
 
@@ -1414,7 +1528,7 @@ func TestGetGuardrailConfigurationsHandler(t *testing.T) {
 				ObjectMeta: metav1.ObjectMeta{
 					Namespace: "test-ns",
 					Name:      "my-config",
-					Labels:    map[string]string{"nemo-guardrails-config": "true"},
+					Labels:    map[string]string{"opendatahub.io/guardrails-configuration": "true"},
 				},
 				Data: map[string]string{"config.yaml": "passthrough: true\n"},
 			},
@@ -1423,9 +1537,8 @@ func TestGetGuardrailConfigurationsHandler(t *testing.T) {
 					Namespace: "test-ns",
 					Name:      "guardrail-placeholder",
 					Labels: map[string]string{
-						"nemo-guardrails-config":           "true",
-						"opendatahub.io/dashboard":         "true",
-						"opendatahub.io/deployment-config": "true",
+						"opendatahub.io/guardrails-configuration": "true",
+						"opendatahub.io/dashboard":                "true",
 					},
 					Annotations: map[string]string{
 						"opendatahub.io/template-source": "redhat-ods-applications/some-template",

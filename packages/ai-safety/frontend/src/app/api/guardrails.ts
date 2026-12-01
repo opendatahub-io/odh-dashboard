@@ -149,48 +149,6 @@ export const applyGuardrailServer = (
     throw new Error('Invalid response format');
   });
 
-export const setGuardrailServerDefaultConfig = (
-  hostPath: string,
-  namespace: string,
-  serverName: string,
-  configId: string,
-): Promise<void> =>
-  handleRestFailures(
-    restUPDATE(
-      hostPath,
-      `${URL_PREFIX}/api/${BFF_API_VERSION}/guardrails/servers/${serverName}/default`,
-      { configId },
-      { namespace },
-      { parseJSON: false },
-    ),
-  )
-    .then(throwOnTextErrorEnvelope)
-    .then(() => undefined);
-
-export const removeGuardrailServerConfig = (
-  hostPath: string,
-  namespace: string,
-  serverName: string,
-  configId: string,
-): Promise<{ serverDeleted: boolean }> =>
-  handleRestFailures(
-    restDELETE(
-      hostPath,
-      `${URL_PREFIX}/api/${BFF_API_VERSION}/guardrails/servers/${serverName}/configs/${configId}`,
-      {},
-      { namespace },
-      // 200 carries the updated server, 204 means the last configuration was
-      // removed and the server with it.
-      { parseJSON: false },
-    ),
-  )
-    .then(throwOnTextErrorEnvelope)
-    .then((body) => ({
-      // The BFF replies 204 (no content) exactly when the server went with
-      // the last configuration; a 200 carries the updated server as JSON.
-      serverDeleted: body === '',
-    }));
-
 export const getGuardrailConfigurations =
   (hostPath: string, namespace: string) =>
   (opts: APIOptions): Promise<GuardrailConfiguration[]> =>

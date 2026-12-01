@@ -9,9 +9,17 @@ const (
 	// NemoGuardrailsPlural is the plural resource name of the NemoGuardrails custom resource.
 	NemoGuardrailsPlural = "nemoguardrails"
 
-	// GuardrailsTemplateLabel is the label selector matching guardrail configuration
-	// template ConfigMaps, both operator-shipped templates and user namespace copies.
+	// GuardrailsTemplateLabel is the label selector matching the
+	// operator-shipped guardrail configuration templates in the platform
+	// template namespace. It is the TrustyAI operator's vocabulary — the
+	// dashboard only reads it, never applies it.
 	GuardrailsTemplateLabel = "nemo-guardrails-config=true"
+
+	// GuardrailsConfigurationLabel is the label selector matching guardrail
+	// configurations in user namespaces. It is the dashboard's own
+	// vocabulary, deliberately distinct from the operator's template label
+	// so the two pools are differentiated by label as well as namespace.
+	GuardrailsConfigurationLabel = "opendatahub.io/guardrails-configuration=true"
 
 	// DashboardManagedLabel marks ConfigMaps created by the dashboard (for
 	// example the per-deployment template copies); the delete flow only

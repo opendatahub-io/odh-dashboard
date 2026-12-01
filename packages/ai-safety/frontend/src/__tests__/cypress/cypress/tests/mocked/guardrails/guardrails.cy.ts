@@ -640,6 +640,78 @@ describe('Guardrails', () => {
     });
   });
 
+  it('should attach a configuration from its row action without changing hosted ones', () => {
+    // The attach flow is scoped: the tearsheet titles itself as an
+    // attach, fixes the configuration being attached, and locks the
+    // target's hosted set — only the one configuration is added.
+    initIntercepts({
+      servers: [
+        mockGuardrailServer({
+          aiGatewayMode: false,
+          integrationMode: 'direct',
+          configs: [mockGuardrailServerConfig({ default: true })],
+        }),
+      ],
+      configurations: [
+        // The server's hosted ConfigMap must be in the catalog for the
+        // attach flow to show it as preserved.
+        mockGuardrailConfiguration({
+          name: 'guardrail-my-guardrails',
+          attachedServers: ['my-guardrails'],
+        }),
+        mockGuardrailConfiguration({ name: 'guardrail-placeholder', attachedServers: [] }),
+      ],
+    });
+    const detailMock = mockGuardrailServerDetail({
+      aiGatewayMode: false,
+      integrationMode: 'direct',
+      configs: [mockGuardrailServerConfig({ default: true })],
+    });
+    cy.interceptApi(
+      'PUT /api/:apiVersion/guardrails/servers/:name',
+      {
+        path: {
+          apiVersion: CLIENT_API_VERSION,
+          name: 'my-guardrails',
+        },
+        query: {
+          namespace: TEST_NAMESPACE,
+        },
+      },
+      detailMock,
+    ).as('applyServer');
+
+    guardrailsPage.visit();
+    guardrailsPage.findConfigurationsTabButton().click();
+    guardrailsPage.openConfigurationActions('guardrail-placeholder');
+    guardrailsPage.findConfigurationAttachAction('guardrail-placeholder').click();
+
+    // The tearsheet presents itself as an attach, fixes the
+    // configuration, and offers no configuration multi-select.
+    guardrailsPage.findAttachModal().should('contain', 'Attach configuration to server');
+    guardrailsPage.findAttachFixedConfig().should('have.value', 'guardrail-placeholder');
+    guardrailsPage.findAttachConfigSelect().should('not.exist');
+    guardrailsPage.findAttachDefaultConfigSelect().should('not.exist');
+
+    // Choose the existing server: its hosted configuration is named as
+    // unchanged.
+    guardrailsPage.findAttachServerSelect().click();
+    guardrailsPage.findAttachServerOption('my-guardrails').click();
+    guardrailsPage.findAttachModal().should('contain', 'keeps hosting guardrail-my-guardrails');
+
+    guardrailsPage.findAttachSubmitButton().click();
+
+    // One atomic request: the attached configuration is added, and the
+    // hosted configuration is preserved with its default designation.
+    cy.wait('@applyServer').then((interception) => {
+      expect(interception.request.body.configurations).to.eql([
+        { configurationName: 'guardrail-placeholder' },
+        { configurationName: 'guardrail-my-guardrails', default: true },
+      ]);
+    });
+    cy.url().should('include', '/guardrails/servers/my-guardrails');
+  });
+
   it('should create a server by attaching configurations', () => {
     initIntercepts({
       servers: [],

@@ -54,7 +54,7 @@ make run LOG_LEVEL=DEBUG
 | `-static-assets-dir` | `STATIC_ASSETS_DIR` | Directory to serve single‑page frontend assets |
 | `-log-level` | `LOG_LEVEL` | ERROR, WARN, INFO, DEBUG (default INFO) |
 | `-allowed-origins` | `ALLOWED_ORIGINS` | Comma separated CORS origins |
-| `-auth-method` | `AUTH_METHOD` | `user_token` (default, recommended) or `internal` (Kubeflow only) |
+| `-auth-method` | `AUTH_METHOD` | `user_token` (default and the supported deployment mode) or `internal` (local development only — some endpoints, including guardrail testing, are refused in this mode) |
 | `-auth-token-header` | `AUTH_TOKEN_HEADER` | Header to read token from (default `x-forwarded-access-token` for ODH) |
 | `-auth-token-prefix` | `AUTH_TOKEN_PREFIX` | Expected value prefix (default empty for ODH; use `Bearer` with standard `Authorization`) |
 | `-cert-file` | `CERT_FILE` | TLS certificate path (enables TLS when paired with key) |
@@ -202,7 +202,7 @@ See the `bffclient` package README and the implementation spec for detailed guid
 Two modes are supported (flag `--auth-method` / env `AUTH_METHOD`):
 
 - **user_token** (default, recommended): extracts a bearer token from the configured header (default `x-forwarded-access-token` for ODH/RHOAI) and performs SelfSubjectAccessReview. This is the standard authentication method for ODH/RHOAI deployments and is recommended for most use cases including mock/development mode.
-- **internal** (Kubeflow only): impersonates the provided `kubeflow-userid` (and optional `kubeflow-groups`) headers using a cluster or local kubeconfig credential. Only use this mode for Kubeflow Central Dashboard deployments.
+- **internal** (local development only): impersonates the provided `kubeflow-userid` (and optional `kubeflow-groups`) headers using a cluster or local kubeconfig credential. This module deploys with `user_token`; internal mode is a local-development convenience whose permission model is weaker (Kubernetes sees the backend's credential, not the requester's), and some endpoints — including guardrail testing, which forwards the requester's credential to the guardrail workload — are refused in it.
 
 > **Note:** For local development in mock mode, use `user_token` authentication (the default). The `internal` mode is only needed for Kubeflow-specific deployments.
 

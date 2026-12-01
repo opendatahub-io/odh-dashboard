@@ -9,6 +9,7 @@ import (
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 
+	"github.com/opendatahub-io/ai-safety/bff/internal/config"
 	"github.com/opendatahub-io/ai-safety/bff/internal/constants"
 	"github.com/opendatahub-io/ai-safety/bff/internal/integrations/kubernetes"
 	"github.com/opendatahub-io/ai-safety/bff/internal/models"
@@ -82,6 +83,23 @@ func (app *App) CreateGuardrailConfigurationHandler(w http.ResponseWriter, r *ht
 	}
 
 	if request.TemplateName != "" {
+		// Cloning reads the source template. Platform catalog templates
+		// are readable to authenticated users by design; a template in
+		// any other namespace additionally requires get permission on
+		// that specific ConfigMap — the destination permission does not
+		// authorize reading the source.
+		if request.TemplateNamespace != "" && request.TemplateNamespace != app.config.GuardrailsTemplateNamespace {
+			allowed, permErr := client.CanGetConfigMap(ctx, identity, request.TemplateNamespace, request.TemplateName)
+			if permErr != nil {
+				app.serverErrorResponse(w, r, permErr)
+				return
+			}
+			if !allowed {
+				app.forbiddenResponse(w, r, fmt.Sprintf("user is not allowed to get template %s in namespace %s", request.TemplateName, request.TemplateNamespace))
+				return
+			}
+		}
+
 		// Step one of the two-step flow: clone a catalog template as a
 		// configuration. No server is involved; attaching is a separate action.
 		if request.Model != nil {
@@ -443,6 +461,19 @@ func (app *App) GetGuardrailTemplateHandler(w http.ResponseWriter, r *http.Reque
 
 	var client kubernetes.KubernetesClientInterface
 	if namespace != "" && namespace != app.config.GuardrailsTemplateNamespace {
+		// Reading a user-namespace template requires get permission on
+		// that specific ConfigMap — access to the platform catalog (or
+		// to the destination of a clone) does not authorize reading an
+		// arbitrary namespace's guardrail files.
+		allowed, permErr := userClient.CanGetConfigMap(ctx, identity, namespace, name)
+		if permErr != nil {
+			app.serverErrorResponse(w, r, permErr)
+			return
+		}
+		if !allowed {
+			app.forbiddenResponse(w, r, fmt.Sprintf("user is not allowed to get configuration %s in namespace %s", name, namespace))
+			return
+		}
 		client = userClient
 	} else {
 		namespace = app.config.GuardrailsTemplateNamespace
@@ -508,21 +539,40 @@ func (app *App) ApplyGuardrailServerHandler(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	// Gate on either permission — the apply performs whichever the
-	// server's existence requires, and the K8s API enforces the actual
-	// verb. This matches the legacy attach endpoint's gate.
-	canCreate, err := client.CanCreateNemoGuardrails(ctx, identity, namespace)
-	if err != nil {
-		app.serverErrorResponse(w, r, err)
+	// Determine the operation from the server's existence, then require
+	// the permission matching it. An either-or gate would let a
+	// create-only caller replace an existing server's configuration list,
+	// or an update-only caller create one, wherever the write runs on the
+	// backend's own credentials.
+	_, getErr := client.GetNemoGuardrails(ctx, namespace, serverName)
+	switch {
+	case getErr == nil:
+		canUpdate, permErr := client.CanUpdateNemoGuardrails(ctx, identity, namespace)
+		if permErr != nil {
+			app.serverErrorResponse(w, r, permErr)
+			return
+		}
+		if !canUpdate {
+			app.forbiddenResponse(w, r, fmt.Sprintf("user is not allowed to update guardrails servers in namespace %s", namespace))
+			return
+		}
+	case apierrors.IsNotFound(getErr):
+		canCreate, permErr := client.CanCreateNemoGuardrails(ctx, identity, namespace)
+		if permErr != nil {
+			app.serverErrorResponse(w, r, permErr)
+			return
+		}
+		if !canCreate {
+			app.forbiddenResponse(w, r, fmt.Sprintf("user is not allowed to create guardrails servers in namespace %s", namespace))
+			return
+		}
+	case apierrors.IsForbidden(getErr):
+		// The server may exist but the caller cannot read it — the
+		// existence check itself is the denial.
+		app.forbiddenResponse(w, r, fmt.Sprintf("user is not allowed to access guardrails servers in namespace %s", namespace))
 		return
-	}
-	canUpdate, err := client.CanUpdateNemoGuardrails(ctx, identity, namespace)
-	if err != nil {
-		app.serverErrorResponse(w, r, err)
-		return
-	}
-	if !canCreate && !canUpdate {
-		app.forbiddenResponse(w, r, fmt.Sprintf("user is not allowed to create or update guardrails servers in namespace %s", namespace))
+	default:
+		app.serverErrorResponse(w, r, getErr)
 		return
 	}
 
@@ -771,18 +821,38 @@ func (app *App) AttachGuardrailServerConfigHandler(w http.ResponseWriter, r *htt
 		return
 	}
 
-	canCreate, err := client.CanCreateNemoGuardrails(ctx, identity, namespace)
-	if err != nil {
-		app.serverErrorResponse(w, r, err)
+	// Determine the operation from the server's existence, then require
+	// the permission matching it (same rationale as the apply handler:
+	// an either-or gate lets a create-only caller modify an existing
+	// server, or an update-only caller create one, wherever the write
+	// runs on the backend's own credentials).
+	_, getErr := client.GetNemoGuardrails(ctx, namespace, serverName)
+	switch {
+	case getErr == nil:
+		canUpdate, permErr := client.CanUpdateNemoGuardrails(ctx, identity, namespace)
+		if permErr != nil {
+			app.serverErrorResponse(w, r, permErr)
+			return
+		}
+		if !canUpdate {
+			app.forbiddenResponse(w, r, fmt.Sprintf("user is not allowed to update guardrails servers in namespace %s", namespace))
+			return
+		}
+	case apierrors.IsNotFound(getErr):
+		canCreate, permErr := client.CanCreateNemoGuardrails(ctx, identity, namespace)
+		if permErr != nil {
+			app.serverErrorResponse(w, r, permErr)
+			return
+		}
+		if !canCreate {
+			app.forbiddenResponse(w, r, fmt.Sprintf("user is not allowed to create guardrails servers in namespace %s", namespace))
+			return
+		}
+	case apierrors.IsForbidden(getErr):
+		app.forbiddenResponse(w, r, fmt.Sprintf("user is not allowed to access guardrails servers in namespace %s", namespace))
 		return
-	}
-	canUpdate, err := client.CanUpdateNemoGuardrails(ctx, identity, namespace)
-	if err != nil {
-		app.serverErrorResponse(w, r, err)
-		return
-	}
-	if !canCreate && !canUpdate {
-		app.forbiddenResponse(w, r, fmt.Sprintf("user is not allowed to create or update guardrails servers in namespace %s", namespace))
+	default:
+		app.serverErrorResponse(w, r, getErr)
 		return
 	}
 
@@ -1037,6 +1107,16 @@ func (app *App) TestGuardrailServerConfigHandler(w http.ResponseWriter, r *http.
 	identity, ok := ctx.Value(constants.RequestIdentityKey).(*kubernetes.RequestIdentity)
 	if !ok || identity == nil {
 		app.badRequestResponse(w, r, fmt.Errorf("missing RequestIdentity in context"))
+		return
+	}
+
+	// Testing forwards the requester's credential to the guardrail
+	// workload. In internal authentication mode the client's bearer token
+	// is the backend's own credential — forwarding it to a
+	// tenant-controlled workload would expose it — so the operation is
+	// unavailable in that mode until a safe mechanism exists.
+	if app.config.AuthMethod == config.AuthMethodInternal {
+		app.forbiddenResponse(w, r, "guardrail testing is not available in internal authentication mode")
 		return
 	}
 

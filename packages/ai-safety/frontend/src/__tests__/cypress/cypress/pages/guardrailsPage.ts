@@ -138,6 +138,10 @@ class GuardrailsPage {
     return cy.findByTestId('attach-configuration-server-select');
   }
 
+  findAttachServerOption(name: string) {
+    return cy.findByTestId(`attach-configuration-server-option-${name}`);
+  }
+
   findAttachServerNameInput() {
     return cy.findByTestId('attach-configuration-server-name-input');
   }
@@ -156,6 +160,21 @@ class GuardrailsPage {
 
   findAttachConfigSelect() {
     return cy.findByTestId('attach-configuration-config-select');
+  }
+
+  findAttachFixedConfig() {
+    return cy.findByTestId('attach-configuration-fixed-config');
+  }
+
+  openConfigurationActions(name: string) {
+    this.findConfigurationRow(name)
+      .findByRole('button', { name: `${name} actions` })
+      .click();
+    return this;
+  }
+
+  findConfigurationAttachAction(name: string) {
+    return cy.findByTestId(`guardrails-configuration-attach-${name}`);
   }
 
   findAttachConfigIdInput() {

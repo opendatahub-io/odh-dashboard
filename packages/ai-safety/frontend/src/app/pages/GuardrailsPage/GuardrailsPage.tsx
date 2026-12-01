@@ -133,25 +133,16 @@ const GuardrailsPage: React.FC = () => {
     [refreshServers, refreshConfigurations, navigate, namespace],
   );
 
-  const onConfigurationSaved = React.useCallback(
-    (configuration: GuardrailConfiguration) => {
-      setManageTemplate(null);
-      // Creating in another project switches the page to it so the new
-      // configuration is visible.
-      if (configuration.namespace && configuration.namespace !== namespace) {
-        const match = namespaces.find((ns) => ns.name === configuration.namespace);
-        updatePreferredNamespace(match ?? { name: configuration.namespace });
-      }
-      refreshConfigurations();
-    },
-    [refreshConfigurations, namespace, namespaces, updatePreferredNamespace],
-  );
+  const onConfigurationSaved = React.useCallback(() => {
+    setManageTemplate(null);
+    refreshConfigurations();
+  }, [refreshConfigurations]);
 
   return (
     <>
       <ApplicationsPage
         title="Guardrails"
-        description="Browse guardrail configuration templates and monitor NeMo Guardrails deployments."
+        description="Browse guardrail configuration templates and monitor NeMo Guardrails servers."
         headerAction={
           namespacesLoadError ? null : (
             <NamespaceSelector
@@ -252,7 +243,6 @@ const GuardrailsPage: React.FC = () => {
       <ManageTemplateModal
         target={manageTemplate}
         defaultNamespace={namespace}
-        namespaces={namespaces}
         onClose={() => setManageTemplate(null)}
         onSaved={onConfigurationSaved}
       />

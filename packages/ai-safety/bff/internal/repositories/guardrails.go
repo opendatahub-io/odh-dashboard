@@ -88,7 +88,7 @@ func (r *GuardrailsRepository) GetConfigurations(
 	ctx context.Context,
 	namespace string,
 ) ([]models.GuardrailConfiguration, error) {
-	configMaps, err := client.ListConfigMapsByLabel(ctx, namespace, constants.GuardrailsTemplateLabel)
+	configMaps, err := client.ListConfigMapsByLabel(ctx, namespace, constants.GuardrailsConfigurationLabel)
 	if err != nil {
 		if apierrors.IsForbidden(err) || apierrors.IsNotFound(err) {
 			return []models.GuardrailConfiguration{}, nil
@@ -651,7 +651,7 @@ func (r *GuardrailsRepository) buildApplyNemoConfigs(
 				return nil, fmt.Errorf("error checking configuration reference %s on server entries: %w", cmName, err)
 			}
 			allMissing = false
-			if cmObj.Labels["nemo-guardrails-config"] != "true" {
+			if cmObj.Labels["opendatahub.io/guardrails-configuration"] != "true" {
 				anyUnlabeled = true
 			}
 		}
@@ -1012,8 +1012,8 @@ func (r *GuardrailsRepository) CreateConfiguration(
 		ObjectMeta: metav1.ObjectMeta{
 			Name: request.Name,
 			Labels: map[string]string{
-				"nemo-guardrails-config":        "true",
-				constants.DashboardManagedLabel: "true",
+				"opendatahub.io/guardrails-configuration": "true",
+				constants.DashboardManagedLabel:           "true",
 			},
 			Annotations: templateAnnotations(request.Description),
 		},
@@ -1150,8 +1150,8 @@ func (r *GuardrailsRepository) CreateConfigurationFromTemplate(
 		ObjectMeta: metav1.ObjectMeta{
 			Name: request.Name,
 			Labels: map[string]string{
-				"nemo-guardrails-config":        "true",
-				constants.DashboardManagedLabel: "true",
+				"opendatahub.io/guardrails-configuration": "true",
+				constants.DashboardManagedLabel:           "true",
 			},
 			Annotations: map[string]string{
 				// Record where the copy came from so the configuration can
@@ -1628,7 +1628,7 @@ func (r *GuardrailsRepository) resolveConfigSources(client k8s.KubernetesClientI
 	// only referenced ConfigMaps outside that label fall back to
 	// individual gets.
 	indexed := make(map[string]*corev1.ConfigMap)
-	if listed, err := client.ListConfigMapsByLabel(ctx, namespace, constants.GuardrailsTemplateLabel); err == nil {
+	if listed, err := client.ListConfigMapsByLabel(ctx, namespace, constants.GuardrailsConfigurationLabel); err == nil {
 		for i := range listed {
 			indexed[listed[i].Name] = &listed[i]
 		}

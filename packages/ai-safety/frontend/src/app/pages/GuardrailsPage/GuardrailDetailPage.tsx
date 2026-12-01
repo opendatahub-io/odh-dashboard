@@ -60,7 +60,7 @@ const GuardrailDetailPage: React.FC<GuardrailDetailPageProps> = ({ source }) => 
 
   const isCatalog = source === 'catalog';
   const urlNamespace = searchParams.get('namespace') ?? '';
-  const { namespaces, preferredNamespace, updatePreferredNamespace } = useNamespaceSelector({
+  const { preferredNamespace } = useNamespaceSelector({
     storeLastNamespace: true,
   });
   const namespace = urlNamespace || preferredNamespace?.name || '';
@@ -336,17 +336,11 @@ const GuardrailDetailPage: React.FC<GuardrailDetailPageProps> = ({ source }) => 
         target={manageTarget}
         // Creating from a template targets the user's namespace — the URL
         // namespace on catalog pages is the template's, not the user's.
+        // The modal creates in this project; there is no project field.
         defaultNamespace={isCatalog ? (preferredNamespace?.name ?? '') : namespace}
-        namespaces={namespaces}
         onClose={() => setManageTarget(null)}
-        onSaved={(configuration) => {
+        onSaved={() => {
           setManageTarget(null);
-          // Creating in another project switches to it so the new
-          // configuration is visible on the list we navigate to.
-          if (configuration.namespace && configuration.namespace !== namespace) {
-            const match = namespaces.find((ns) => ns.name === configuration.namespace);
-            updatePreferredNamespace(match ?? { name: configuration.namespace });
-          }
           refreshConfigurations();
           // Both flows land on the configurations list: a created
           // configuration or an edited one.
