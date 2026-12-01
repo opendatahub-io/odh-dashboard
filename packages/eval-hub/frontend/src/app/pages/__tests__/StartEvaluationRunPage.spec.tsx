@@ -239,4 +239,31 @@ describe('StartEvaluationRunPage', () => {
     expect(screen.getByText('Collection threshold')).toBeInTheDocument();
     expect(screen.queryByTestId('primary-scorer-metric-toggle')).not.toBeInTheDocument();
   });
+
+  it('should show a raw numeric collection threshold for GuideLLM throughput', () => {
+    renderPage({
+      initialValues: {
+        ...reconfigureValues,
+        benchmark: undefined,
+        collection: {
+          ...collection,
+          benchmarks: [
+            {
+              id: 'throughput',
+              provider_id: 'guidellm',
+              primary_score: { metric: 'accuracy', lower_is_better: false },
+            },
+          ],
+        },
+        isCollectionFlow: true,
+        threshold: 119.5,
+        collectionThresholdMetric: 'output_tokens_per_second',
+      },
+      sourceJobId: 'job-guidellm',
+    });
+
+    expect(screen.getByRole('spinbutton', { name: 'Collection threshold' })).toHaveValue(119.5);
+    expect(screen.queryByRole('slider')).not.toBeInTheDocument();
+    expect(screen.getByText('output tokens/s')).toBeInTheDocument();
+  });
 });

@@ -22,6 +22,9 @@ import { parseS3DatasetUrl } from '~/app/utils/s3DatasetUrl';
 import { getUrlValidationError } from '~/app/utils/validationUtils';
 import getErrorTitle from '~/app/utils/getErrorTitle';
 import {
+  getCollectionThresholdInputValue,
+  getCollectionThresholdMetric,
+  getCollectionThresholdRequestValue,
   getThresholdInputValue,
   getThresholdRequestValue,
   normalizeThreshold,
@@ -183,11 +186,27 @@ export function useStartEvaluationRunForm({
 
   const availableMetrics = React.useMemo(() => benchmark?.metrics ?? [], [benchmark]);
   const defaultPrimaryMetric = benchmark?.primary_score?.metric ?? availableMetrics[0];
+  const collectionThresholdMetric =
+    isReconfigure && isCollectionFlow && 'collectionThresholdMetric' in initialValues
+      ? initialValues.collectionThresholdMetric
+      : isReconfigure && isCollectionFlow
+        ? getCollectionThresholdMetric(
+            collection?.benchmarks?.map((item) => ({
+              metric: item.primary_score?.metric,
+              lowerIsBetter: item.primary_score?.lower_is_better,
+            })),
+          )
+        : undefined;
 
   const getDefaultThresholdForMetric = React.useCallback(
     (metric?: string) => {
       if (collection?.pass_criteria) {
-        return normalizeThreshold(collection.pass_criteria.threshold);
+        return isReconfigure && isCollectionFlow
+          ? getCollectionThresholdInputValue(
+              collection.pass_criteria.threshold,
+              collectionThresholdMetric,
+            )
+          : normalizeThreshold(collection.pass_criteria.threshold);
       }
       if (collection) {
         return DEFAULT_SUITE_THRESHOLD;
@@ -197,7 +216,7 @@ export function useStartEvaluationRunForm({
       }
       return 0;
     },
-    [benchmark, collection],
+    [benchmark, collection, collectionThresholdMetric, isCollectionFlow, isReconfigure],
   );
 
   const defaultThreshold = React.useMemo(
@@ -903,10 +922,13 @@ export function useStartEvaluationRunForm({
     const shouldIncludeThreshold = thresholdTouched || defaultThreshold > 0;
     const passCriteriaOverride = shouldIncludeThreshold
       ? {
-          threshold: getThresholdRequestValue(
-            values.threshold,
-            isCollectionFlow ? undefined : values.primaryMetric,
-          ),
+          threshold:
+            isReconfigure && isCollectionFlow
+              ? getCollectionThresholdRequestValue(values.threshold, collectionThresholdMetric)
+              : getThresholdRequestValue(
+                  values.threshold,
+                  isCollectionFlow ? undefined : values.primaryMetric,
+                ),
         }
       : undefined;
 
@@ -1217,6 +1239,7 @@ export function useStartEvaluationRunForm({
     isCollectionFlow,
     threshold,
     handleThresholdChange,
+    collectionThresholdMetric,
     availableMetrics,
     primaryMetric,
     handlePrimaryMetricChange,

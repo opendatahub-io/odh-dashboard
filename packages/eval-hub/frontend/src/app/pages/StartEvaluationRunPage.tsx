@@ -548,7 +548,9 @@ const StartEvaluationRunPage: React.FC<StartEvaluationRunPageProps> = ({
       onChange={form.handleThresholdChange}
       label={isCollectionReconfigure ? 'Collection threshold' : 'Benchmark threshold'}
       fieldId="benchmark-threshold"
-      metric={isCollectionReconfigure ? undefined : form.primaryMetric}
+      metric={isCollectionReconfigure ? form.collectionThresholdMetric : form.primaryMetric}
+      allowNegative={isCollectionReconfigure}
+      allowDecimals={isCollectionReconfigure}
     />
   );
   const primaryMetricField =

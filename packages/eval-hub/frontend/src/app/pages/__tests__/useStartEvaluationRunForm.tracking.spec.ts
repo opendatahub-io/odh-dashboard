@@ -1018,6 +1018,79 @@ describe('useStartEvaluationRunForm - Tracking Events', () => {
       expect(renderResult.result.current.testDataRefErrors).toBeUndefined();
     });
 
+    it('should submit a GuideLLM collection threshold without percentage scaling', async () => {
+      const rawCollection: Collection = {
+        ...mockCollection,
+        pass_criteria: { threshold: 119.5 },
+        benchmarks: [
+          {
+            id: 'throughput',
+            provider_id: 'guidellm',
+            primary_score: { metric: 'output_tokens_per_second', lower_is_better: false },
+          },
+        ],
+      };
+      const renderResult = renderForm({
+        benchmark: undefined,
+        collection: rawCollection,
+        isCollectionFlow: true,
+        initialValues: {
+          ...collectionReconfigureValues,
+          collection: rawCollection,
+          threshold: 119.5,
+        },
+      });
+
+      await waitFor(() => expect(renderResult.result.current.isValid).toBe(true));
+      expect(renderResult.result.current.collectionThresholdMetric).toBe(
+        'output_tokens_per_second',
+      );
+
+      await act(async () => {
+        await renderResult.result.current.handleSubmit();
+      });
+
+      expect(mockCreateEvaluationJob).toHaveBeenCalledWith(
+        '',
+        'test-ns',
+        expect.objectContaining({ pass_criteria: { threshold: 119.5 } }),
+      );
+    });
+
+    it('should keep ordinary collection starts on their existing threshold scale', async () => {
+      const rawCollection: Collection = {
+        ...mockCollection,
+        benchmarks: [
+          {
+            id: 'throughput',
+            provider_id: 'guidellm',
+            primary_score: { metric: 'output_tokens_per_second', lower_is_better: false },
+          },
+        ],
+      };
+      const renderResult = renderForm({
+        benchmark: undefined,
+        collection: rawCollection,
+        isCollectionFlow: true,
+      });
+
+      expect(renderResult.result.current.threshold).toBe(80);
+      act(() => {
+        renderResult.result.current.handleModelDropdownSelect('model-a', mockInferenceServices);
+      });
+
+      await waitFor(() => expect(renderResult.result.current.isValid).toBe(true));
+      await act(async () => {
+        await renderResult.result.current.handleSubmit();
+      });
+
+      expect(mockCreateEvaluationJob).toHaveBeenCalledWith(
+        '',
+        'test-ns',
+        expect.objectContaining({ pass_criteria: { threshold: 0.8 } }),
+      );
+    });
+
     it('should stay invalid when a single-benchmark reconfigure hydrates the same failing test-data ref', async () => {
       const renderResult = renderForm({
         initialValues: {

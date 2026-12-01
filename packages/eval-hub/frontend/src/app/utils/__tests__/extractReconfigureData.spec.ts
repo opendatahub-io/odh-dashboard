@@ -313,6 +313,97 @@ describe('extractReconfigureData', () => {
     expect(result.primaryMetric).toBe('output_tokens_per_second');
   });
 
+  it('should keep a GuideLLM collection threshold in its stored raw scale', () => {
+    const job = mockEvaluationJob({ collectionId: 'guidellm-performance' });
+    job.collection = {
+      id: 'guidellm-performance',
+      benchmarks: [
+        {
+          id: 'throughput',
+          provider_id: 'guidellm',
+          primary_score: { metric: 'output_tokens_per_second', lower_is_better: false },
+        },
+      ],
+    };
+    job.benchmarks = null;
+    job.pass_criteria = { threshold: 0.7 };
+
+    const result = extractReconfigureData(job, []);
+
+    expect(result.threshold).toBe(0.7);
+    expect(result.collection?.benchmarks?.[0].primary_score?.metric).toBe(
+      'output_tokens_per_second',
+    );
+  });
+
+  it('should use the metric actually selected by EvalHub when reconfiguring a collection', () => {
+    const job = mockEvaluationJob({ collectionId: 'metric-fallback' });
+    job.collection = {
+      id: 'metric-fallback',
+      benchmarks: [
+        {
+          id: 'throughput',
+          provider_id: 'guidellm',
+          primary_score: { metric: 'accuracy', lower_is_better: false },
+        },
+      ],
+    };
+    job.benchmarks = null;
+    job.pass_criteria = { threshold: 0.7 };
+    job.results.benchmarks = [
+      {
+        id: 'throughput',
+        provider_id: 'guidellm',
+        test: {
+          primary_score: 119.5,
+          primary_score_metric: 'output_tokens_per_second',
+          lower_is_better: false,
+        },
+      },
+    ];
+
+    const result = extractReconfigureData(job, []);
+
+    expect(result.threshold).toBe(0.7);
+    expect(result.collectionThresholdMetric).toBe('output_tokens_per_second');
+  });
+
+  it('should keep a raw aggregate when only some benchmark results report their metrics', () => {
+    const job = mockEvaluationJob({ collectionId: 'partial-guidellm' });
+    job.collection = {
+      id: 'partial-guidellm',
+      benchmarks: [
+        {
+          id: 'throughput',
+          provider_id: 'guidellm',
+          primary_score: { metric: 'accuracy', lower_is_better: false },
+        },
+        {
+          id: 'latency',
+          provider_id: 'guidellm',
+          primary_score: { metric: 'accuracy', lower_is_better: false },
+        },
+      ],
+    };
+    job.pass_criteria = { threshold: 0.7 };
+    job.results.benchmarks = [
+      {
+        id: 'throughput',
+        provider_id: 'guidellm',
+        test: {
+          primary_score: 119.5,
+          primary_score_metric: 'output_tokens_per_second',
+          lower_is_better: false,
+        },
+      },
+    ];
+
+    const result = extractReconfigureData(job, []);
+
+    expect(result.collectionThresholdMetric).toBeNull();
+    expect(result.threshold).toBe(0.7);
+  });
+
   it('should default threshold to 0 when no pass_criteria', () => {
     const job = mockEvaluationJob();
 

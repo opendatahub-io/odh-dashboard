@@ -7,7 +7,12 @@ import type {
   SourceMode,
   TestDataRef,
 } from '~/app/types';
-import { getEvaluationName, getThresholdInputValue } from '~/app/utilities/evaluationUtils';
+import {
+  getCollectionThresholdInputValue,
+  getCollectionThresholdMetric,
+  getEvaluationName,
+  getThresholdInputValue,
+} from '~/app/utilities/evaluationUtils';
 import { buildS3DatasetUrl } from '~/app/utils/s3DatasetUrl';
 import {
   isPrerecordedS3TestDataRef,
@@ -32,6 +37,7 @@ export type ReconfigureFormData = {
   collection: Collection | undefined;
   isCollectionFlow: boolean;
   threshold: number;
+  collectionThresholdMetric?: string | null;
   primaryMetric: string | undefined;
   additionalArgs: string;
   experimentName: string | undefined;
@@ -94,6 +100,22 @@ const extractReconfigureData = (
       : undefined;
 
   const firstBenchmark = effectiveBenchmarks?.[0];
+  const resultBenchmarks = job.results.benchmarks;
+  const selectedPrimaryScores = effectiveBenchmarks?.map((benchmark, index) => {
+    const result = resultBenchmarks?.find(
+      (item) =>
+        item.id === benchmark.id &&
+        (item.benchmark_index === undefined ||
+          item.benchmark_index === (benchmark.benchmark_index ?? index)),
+    );
+    return {
+      metric: result?.test?.primary_score_metric ?? benchmark.primary_score?.metric,
+      lowerIsBetter: result?.test?.lower_is_better ?? benchmark.primary_score?.lower_is_better,
+    };
+  });
+  const collectionThresholdMetric = isCollectionFlow
+    ? getCollectionThresholdMetric(selectedPrimaryScores)
+    : undefined;
 
   /* eslint-disable camelcase */
   let benchmark: FlatBenchmark | undefined;
@@ -135,7 +157,9 @@ const extractReconfigureData = (
   const passCriteria = job.pass_criteria ?? firstBenchmark?.pass_criteria;
   const primaryMetric = firstBenchmark?.primary_score?.metric;
   const threshold = passCriteria
-    ? getThresholdInputValue(passCriteria.threshold, isCollectionFlow ? undefined : primaryMetric)
+    ? isCollectionFlow
+      ? getCollectionThresholdInputValue(passCriteria.threshold, collectionThresholdMetric)
+      : getThresholdInputValue(passCriteria.threshold, primaryMetric)
     : 0;
 
   let additionalArgs = '';
@@ -184,6 +208,7 @@ const extractReconfigureData = (
     collection,
     isCollectionFlow,
     threshold,
+    collectionThresholdMetric,
     primaryMetric,
     additionalArgs,
     experimentName: job.experiment?.name,
