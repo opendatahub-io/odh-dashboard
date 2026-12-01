@@ -1,5 +1,10 @@
 import { testHook } from '@odh-dashboard/jest-config/hooks';
-import { S3ConnectionTypeKeys, URIConnectionTypeKeys } from '@odh-dashboard/k8s-core';
+import {
+  KnownLabels,
+  parseConnectionSecretValues,
+  S3ConnectionTypeKeys,
+  URIConnectionTypeKeys,
+} from '@odh-dashboard/k8s-core';
 import type { ContainerResources, PodSpec } from '@odh-dashboard/k8s-core';
 import { mockConnectionTypeConfigMapObj } from '@odh-dashboard/k8s-core/__mocks__/mockConnectionType';
 import { useDashboardNamespace } from '@odh-dashboard/plugin-core';
@@ -25,6 +30,7 @@ import { resolveHfTokenSecretName } from '../../hfTokenSecret';
 import type { LLMdDeployment, LLMInferenceServiceKind } from '../../types';
 import { assembleLLMdDeployment, deployLLMdDeployment } from '../deploy';
 import { extractHardwareProfileConfig } from '../hardware';
+import { applyModelLocation } from '../model';
 
 jest.mock('@odh-dashboard/plugin-core', () => ({
   ...jest.requireActual('@odh-dashboard/plugin-core'),
@@ -134,6 +140,70 @@ describe('deployLLMdDeployment', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+  });
+
+  it.each([
+    [ModelLocationType.NEW, 'https://user:example@models.test/model'],
+    [ModelLocationType.EXISTING, 'https://models.test/model?signature=example'],
+    [ModelLocationType.EXISTING, 'https://models.test/model#token=example'],
+  ])(
+    'should reject an unsafe URI from a %s connection before writing the deployment',
+    async (type, uri) => {
+      const state = stateWithExistingConnection(URIConnectionTypeKeys);
+      const location = {
+        type,
+        connection: 'model-connection',
+        connectionTypeObject: state.modelLocationData.data?.connectionTypeObject,
+        additionalFields: {},
+        fieldValues:
+          type === ModelLocationType.NEW
+            ? { URI: uri }
+            : parseConnectionSecretValues({
+                apiVersion: 'v1',
+                kind: 'Secret',
+                metadata: {
+                  name: 'model-connection',
+                  namespace: 'test-project',
+                  annotations: {},
+                  labels: { [KnownLabels.DASHBOARD_RESOURCE]: 'true' },
+                },
+                data: { URI: btoa(uri) },
+              }),
+      };
+      state.modelLocationData.data = location;
+      const model = applyModelLocation(
+        mockLLMInferenceServiceK8sResource({ modelUri: '' }),
+        location,
+      );
+
+      await expect(
+        deployLLMdDeployment(state, {}, 'test-project', undefined, model),
+      ).rejects.toThrow('Use a model URI without credentials');
+      expect(createLLMInferenceService).not.toHaveBeenCalled();
+    },
+  );
+
+  it('should allow a credential-free Hugging Face URI from a connection', async () => {
+    const state = stateWithExistingConnection(URIConnectionTypeKeys);
+    const model = mockLLMInferenceServiceK8sResource({ modelUri: 'hf://facebook/opt-125m' });
+    jest.mocked(createLLMInferenceService).mockResolvedValue(model);
+
+    await expect(
+      deployLLMdDeployment(state, {}, 'test-project', undefined, model),
+    ).resolves.toMatchObject({ model });
+  });
+
+  it('should allow unrelated edits to a deployment with an unchanged legacy URI', async () => {
+    const state = stateWithExistingConnection(URIConnectionTypeKeys);
+    const model = mockLLMInferenceServiceK8sResource({
+      modelUri: 'https://models.test/model?legacy=example',
+    });
+    const existingDeployment = { modelServingPlatformId: 'llmd-serving', model };
+    jest.mocked(updateLLMInferenceService).mockResolvedValue(model);
+
+    await expect(
+      deployLLMdDeployment(state, {}, 'test-project', existingDeployment, model),
+    ).resolves.toMatchObject({ model });
   });
 
   it.each([

@@ -21,17 +21,27 @@ export const useCanMakeNewDeployment = (
 
   const { isKueueDisabled } = useKueueConfiguration(project ?? undefined);
 
-  const [globalTemplates, globalTemplatesLoaded] = useServingRuntimeTemplates();
+  const { deploymentPolicy } = useContext(ModelServingDataContext);
+  const supportsTemplates = deploymentPolicy?.supportsTemplates !== false;
+  const [globalTemplates, globalTemplatesLoaded] = useServingRuntimeTemplates(
+    undefined,
+    supportsTemplates,
+  );
   const needsServingRuntimeTemplates = deployMethods.some((ext) =>
     PLATFORMS_REQUIRING_SERVING_RUNTIME_TEMPLATES.has(ext.properties.platform),
   );
+  const platforms = deployMethods
+    .map((ext) => ext.properties.platform)
+    .filter(
+      (platform) =>
+        supportsTemplates || !PLATFORMS_REQUIRING_SERVING_RUNTIME_TEMPLATES.has(platform),
+    );
   const isMissingTemplates =
-    needsServingRuntimeTemplates && globalTemplates.length === 0 && globalTemplatesLoaded;
+    needsServingRuntimeTemplates &&
+    (supportsTemplates ? globalTemplates.length === 0 && globalTemplatesLoaded : !platforms.length);
 
   // Gate the deploy action on the caller's create permission in the target project.
   const namespace = project?.metadata.name;
-  const { deploymentPolicy } = useContext(ModelServingDataContext);
-  const platforms = deployMethods.map((ext) => ext.properties.platform);
   const shouldReview = deploymentPolicy?.reviewCreateAccess === true && !!namespace;
   const reviewKserve = shouldReview && platforms.includes(SupportedArea.K_SERVE);
   const reviewLlmd = shouldReview && platforms.includes(SupportedArea.LLMD_SERVING);

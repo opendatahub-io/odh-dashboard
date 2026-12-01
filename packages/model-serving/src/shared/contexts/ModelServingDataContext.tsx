@@ -14,6 +14,8 @@ export type ModelServingDataServices = {
     supportsTemplates?: boolean;
     /** Allow deployment status polling when RBAC prevents listing Pods. */
     allowForbiddenPodList?: boolean;
+    /** Confirm readiness across consecutive status polls. */
+    confirmDeploymentReadiness?: boolean;
     /** Check create permission before opening or submitting the deployment wizard. */
     reviewCreateAccess?: boolean;
   };

@@ -43,6 +43,14 @@ export const applyModelLocation = (
 ): LLMInferenceServiceKind => {
   const result = structuredClone(llmdInferenceService);
   const protocol = getConnectionProtocolType(modelLocationData.connectionTypeObject ?? []);
+  const previousConnection =
+    llmdInferenceService.metadata.annotations?.[MetadataAnnotation.ConnectionName];
+  const selectedConnection = modelLocationData.connection;
+  const isKeepingExistingConnection =
+    modelLocationData.type === ModelLocationType.EXISTING &&
+    !!previousConnection &&
+    previousConnection === selectedConnection;
+  const shouldPreserveConnectionPath = isKeepingExistingConnection && !protocol;
   result.metadata.annotations = {
     ...result.metadata.annotations,
   };
@@ -59,7 +67,7 @@ export const applyModelLocation = (
   if (modelLocationData.additionalFields.modelPath && protocol === 's3') {
     result.metadata.annotations['opendatahub.io/connection-path'] =
       modelLocationData.additionalFields.modelPath;
-  } else {
+  } else if (!shouldPreserveConnectionPath) {
     delete result.metadata.annotations['opendatahub.io/connection-path'];
   }
   // Adds uri for OCI
@@ -80,9 +88,6 @@ export const applyModelLocation = (
       };
     }
   }
-  const previousConnection =
-    llmdInferenceService.metadata.annotations?.[MetadataAnnotation.ConnectionName];
-  const selectedConnection = modelLocationData.connection;
   const switchedConnection =
     previousConnection && selectedConnection && previousConnection !== selectedConnection;
   const storedUri = result.spec.model.uri;

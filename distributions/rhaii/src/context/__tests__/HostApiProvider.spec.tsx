@@ -329,6 +329,7 @@ describe('RHAII host templates stub', () => {
     expect(result.current.deploymentPolicy).toEqual({
       supportsTemplates: false,
       allowForbiddenPodList: true,
+      confirmDeploymentReadiness: true,
       reviewCreateAccess: true,
     });
   });

@@ -27,6 +27,25 @@ const uriConnectionType = {
 } as unknown as ConnectionTypeConfigMapObj;
 
 describe('applyModelLocation', () => {
+  it.each(['my-connection', 'other-connection'])(
+    'should preserve the unresolved connection path only when keeping the same Secret (%s)',
+    (connection) => {
+      const service = mockLLMInferenceServiceK8sResource({
+        secretName: 'my-connection',
+        modelUri: 's3://bucket/model',
+        additionalAnnotations: { 'opendatahub.io/connection-path': 'model' },
+      });
+      const result = applyModelLocation(service, {
+        ...extractModelLocationData({ model: service }),
+        connection,
+      });
+
+      expect(result.metadata.annotations?.['opendatahub.io/connection-path']).toBe(
+        connection === 'my-connection' ? 'model' : undefined,
+      );
+    },
+  );
+
   it('should write the entered URI into spec.model.uri for URI connection types', () => {
     const service = mockLLMInferenceServiceK8sResource({ isExistingResource: false, modelUri: '' });
 

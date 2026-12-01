@@ -86,6 +86,7 @@ export const useDeploymentOutcomeRegistrar = (): DeploymentOutcomeRegistrar => {
   const { status: includeKueue } = useIsAreaAvailable(SupportedArea.KUEUE);
   const { deploymentPolicy } = React.useContext(ModelServingDataContext);
   const allowForbiddenPodList = deploymentPolicy?.allowForbiddenPodList;
+  const confirmDeploymentReadiness = deploymentPolicy?.confirmDeploymentReadiness;
   const [fetchDeploymentExtensions, fetchDeploymentExtensionsLoaded] = useResolvedExtensions(
     isModelServingPlatformFetchDeploymentStatus,
   );
@@ -200,6 +201,10 @@ export const useDeploymentOutcomeRegistrar = (): DeploymentOutcomeRegistrar => {
             } = currentStatus.stoppedStates || {};
             const isFailedState = deploymentState === ModelDeploymentState.FAILED_TO_LOAD;
             const isLoadedState = deploymentState === ModelDeploymentState.LOADED;
+            const wasAwaitingReadinessConfirmation = awaitingReadinessConfirmation;
+            if (confirmDeploymentReadiness) {
+              awaitingReadinessConfirmation = false;
+            }
             if (isStartingState && (isFailedState || isLoadedState)) {
               return repoll();
             }
@@ -228,7 +233,6 @@ export const useDeploymentOutcomeRegistrar = (): DeploymentOutcomeRegistrar => {
 
             // Track previous state of the deployment
             let lastState = previousState;
-            const wasAwaitingReadinessConfirmation = awaitingReadinessConfirmation;
             awaitingReadinessConfirmation = false;
 
             // Reset lastState if we're transitioning from a failed state to a starting state
@@ -271,7 +275,10 @@ export const useDeploymentOutcomeRegistrar = (): DeploymentOutcomeRegistrar => {
             if (
               isLoadedState &&
               isRunningState &&
-              (lastState === ModelDeploymentState.LOADED || observedEditGeneration)
+              (observedEditGeneration ||
+                (confirmDeploymentReadiness
+                  ? wasAwaitingReadinessConfirmation
+                  : lastState === ModelDeploymentState.LOADED))
             ) {
               // Model is running, stop polling
               return { status: NotificationResponseStatus.STOP };
@@ -289,6 +296,7 @@ export const useDeploymentOutcomeRegistrar = (): DeploymentOutcomeRegistrar => {
             }
 
             if (
+              (confirmDeploymentReadiness && isLoadedState && isRunningState) ||
               isStartingState ||
               lastState === ModelDeploymentState.PENDING ||
               lastState === ModelDeploymentState.LOADING
@@ -316,7 +324,14 @@ export const useDeploymentOutcomeRegistrar = (): DeploymentOutcomeRegistrar => {
         },
       });
     },
-    [registerNotification, navigate, notification, includeKueue, allowForbiddenPodList],
+    [
+      registerNotification,
+      navigate,
+      notification,
+      includeKueue,
+      allowForbiddenPodList,
+      confirmDeploymentReadiness,
+    ],
   );
 
   return { registerDeploymentOutcome, outcomeExtensionsLoaded: fetchDeploymentExtensionsLoaded };

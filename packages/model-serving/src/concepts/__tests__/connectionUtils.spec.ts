@@ -1,4 +1,9 @@
-import type { ConnectionTypeConfigMapObj, SecretKind } from '@odh-dashboard/k8s-core';
+import {
+  KnownLabels,
+  S3ConnectionTypeKeys,
+  type ConnectionTypeConfigMapObj,
+  type SecretKind,
+} from '@odh-dashboard/k8s-core';
 import type { SecretOps } from '@odh-dashboard/plugin-core';
 import type { CreateConnectionData } from '../../components/deploymentWizard/fields/CreateConnectionInputFields';
 import { ModelLocationType, type ModelLocationData } from '../../shared/types/form-data';
@@ -146,19 +151,36 @@ describe('handleConnectionCreation', () => {
     expect(ops.createSecret).not.toHaveBeenCalled();
   });
 
-  it('should still patch the protocol annotation on an existing connection', async () => {
-    const modelLocationData: ModelLocationData = {
-      type: ModelLocationType.EXISTING,
-      connection: 'my-connection',
-      fieldValues: {},
-      additionalFields: {},
-    };
+  it.each([
+    { keys: S3ConnectionTypeKeys, protocol: 's3' },
+    { keys: ['URI'], protocol: 'uri' },
+    { keys: [], protocol: undefined },
+  ])(
+    'should only backfill a protocol resolved from Secret keys $keys',
+    async ({ keys, protocol }) => {
+      const modelLocationData: ModelLocationData = {
+        type: ModelLocationType.EXISTING,
+        connection: 'my-connection',
+        fieldValues: {},
+        additionalFields: {},
+      };
 
-    await handleConnectionCreation(ops, createConnectionData, 'test-project', modelLocationData);
+      const secret = makeSecret('my-connection');
+      secret.metadata.annotations = { 'opendatahub.io/connection-type-ref': 'custom-connection' };
+      secret.metadata.labels = { [KnownLabels.DASHBOARD_RESOURCE]: 'true' };
+      secret.data = Object.fromEntries(keys.map((key) => [key, '']));
+      ops.getSecret.mockResolvedValue(secret);
 
-    // Fired without being awaited, so let the promise chain settle before asserting.
-    await new Promise(process.nextTick);
-    expect(ops.getSecret).toHaveBeenCalledWith('test-project', 'my-connection');
-    expect(ops.patchSecretWithProtocolAnnotation).toHaveBeenCalledWith(expect.anything(), 'uri');
-  });
+      await handleConnectionCreation(ops, createConnectionData, 'test-project', modelLocationData);
+
+      // Fired without being awaited, so let the promise chain settle before asserting.
+      await new Promise(process.nextTick);
+      expect(ops.getSecret).toHaveBeenCalledWith('test-project', 'my-connection');
+      if (protocol) {
+        expect(ops.patchSecretWithProtocolAnnotation).toHaveBeenCalledWith(secret, protocol);
+      } else {
+        expect(ops.patchSecretWithProtocolAnnotation).not.toHaveBeenCalled();
+      }
+    },
+  );
 });

@@ -297,7 +297,8 @@ export const DeploymentRow: React.FC<{
           {startStopActionExtension && deployment.status?.stoppedStates ? (
             startStopDisabledReason ? (
               <Tooltip content={startStopDisabledReason}>
-                <span>
+                {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- The disabled button cannot receive focus to show its tooltip. */}
+                <span tabIndex={0}>
                   <StateActionToggle
                     currentState={deployment.status.stoppedStates}
                     onStart={onStart}

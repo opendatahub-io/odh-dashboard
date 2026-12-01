@@ -32,10 +32,14 @@ const mockUseModelServingDeployMethods = jest.mocked(useModelServingDeployMethod
 const mockUseServingRuntimeTemplates = jest.mocked(useServingRuntimeTemplates);
 const mockUseDeploymentModelAccess = jest.mocked(useDeploymentModelAccess);
 const servingData = { deploymentPolicy: { reviewCreateAccess: true } };
-const renderCreateGate = (project: ProjectKind) =>
+const renderCreateGate = (project: ProjectKind, supportsTemplates = true) =>
   renderHook(() => useCanMakeNewDeployment(project), {
     wrapper: ({ children }) =>
-      React.createElement(ModelServingDataContext.Provider, { value: servingData }, children),
+      React.createElement(
+        ModelServingDataContext.Provider,
+        { value: { deploymentPolicy: { ...servingData.deploymentPolicy, supportsTemplates } } },
+        children,
+      ),
   });
 
 const mockTemplates = (
@@ -140,6 +144,31 @@ describe('useCanMakeNewDeployment', () => {
       disabled: false,
       disabledReason: 'Deploying a model is not possible. Contact your administrator.',
     });
+  });
+
+  it.each([true, false])(
+    'should depend on LLM-d create access (%s) when both APIs exist and templates are unsupported',
+    (canCreateLlmd) => {
+      setDeployMethods(SupportedArea.K_SERVE, SupportedArea.LLMD_SERVING);
+      mockUseServingRuntimeTemplates.mockReturnValue(mockTemplates([], true));
+      mockUseDeploymentModelAccess.mockImplementation((platform) => [
+        platform === SupportedArea.K_SERVE || canCreateLlmd,
+        true,
+        false,
+      ]);
+
+      const { result } = renderCreateGate(mockProjectK8sResource({}), false);
+
+      expect(result.current.disabled).toBe(!canCreateLlmd);
+      expect(mockUseServingRuntimeTemplates).toHaveBeenCalledWith(undefined, false);
+    },
+  );
+
+  it('should preserve the mixed-platform template gate on template-capable hosts', () => {
+    setDeployMethods(SupportedArea.K_SERVE, SupportedArea.LLMD_SERVING);
+    mockUseServingRuntimeTemplates.mockReturnValue(mockTemplates([], true));
+
+    expect(testHook(useCanMakeNewDeployment)().result.current.disabled).toBe(true);
   });
 
   it('should explain the Kueue blocker while the permission check is pending', () => {

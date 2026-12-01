@@ -83,10 +83,16 @@ const statusResult = (state: ModelDeploymentState) => ({
   },
 });
 
-const makeWatcherWrapper = (registerNotification: jest.Mock) => {
+const makeWatcherWrapper = (
+  registerNotification: jest.Mock,
+  confirmDeploymentReadiness = false,
+) => {
+  const servingData = { deploymentPolicy: { confirmDeploymentReadiness } };
   const WatcherWrapper: React.FC<{ children?: React.ReactNode }> = ({ children }) => (
     <NotificationWatcherContext.Provider value={makeWatcherValue(registerNotification)}>
-      {children}
+      <ModelServingDataContext.Provider value={servingData}>
+        {children}
+      </ModelServingDataContext.Provider>
     </NotificationWatcherContext.Provider>
   );
   return WatcherWrapper;
@@ -128,9 +134,11 @@ describe('useDeploymentOutcomeRegistrar', () => {
     const servingData = { deploymentPolicy: { allowForbiddenPodList: true } };
     const Wrapper: React.FC<React.PropsWithChildren> = ({ children }) => (
       <AreaContext.Provider value={areaValue}>
-        <ModelServingDataContext.Provider value={servingData}>
-          <WatcherWrapper>{children}</WatcherWrapper>
-        </ModelServingDataContext.Provider>
+        <WatcherWrapper>
+          <ModelServingDataContext.Provider value={servingData}>
+            {children}
+          </ModelServingDataContext.Provider>
+        </WatcherWrapper>
       </AreaContext.Provider>
     );
     const { result } = renderHook(() => useDeploymentOutcomeRegistrar(), { wrapper: Wrapper });
@@ -351,6 +359,37 @@ describe('useDeploymentOutcomeRegistrar', () => {
       expect.anything(),
     );
     expect(callbackResult.status).toBe('stop');
+  });
+
+  it.each([ModelDeploymentState.LOADED, ModelDeploymentState.FAILED_TO_LOAD])(
+    'should confirm a first ready observation on the opted-in host before settling at %s',
+    async (finalState) => {
+      const registerNotification = jest.fn();
+      const { result } = renderHook(() => useDeploymentOutcomeRegistrar(), {
+        wrapper: makeWatcherWrapper(registerNotification, true),
+      });
+      result.current.registerDeploymentOutcome(makeDeployment());
+      mockFetch
+        .mockResolvedValueOnce(statusResult(ModelDeploymentState.LOADED))
+        .mockResolvedValueOnce(statusResult(finalState));
+
+      await expect(runCallback(registerNotification)).resolves.toEqual({ status: 'repoll' });
+      await expect(runCallback(registerNotification)).resolves.toEqual({ status: 'stop' });
+      expect(mockNotificationError).toHaveBeenCalledTimes(
+        finalState === ModelDeploymentState.FAILED_TO_LOAD ? 1 : 0,
+      );
+    },
+  );
+
+  it('should preserve first-poll completion when the host does not require confirmation', async () => {
+    const registerNotification = jest.fn();
+    const { result } = renderHook(() => useDeploymentOutcomeRegistrar(), {
+      wrapper: makeWatcherWrapper(registerNotification),
+    });
+    result.current.registerDeploymentOutcome(makeDeployment());
+    mockFetch.mockResolvedValueOnce(statusResult(ModelDeploymentState.LOADED));
+
+    await expect(runCallback(registerNotification)).resolves.toEqual({ status: 'stop' });
   });
 
   it.each([ModelDeploymentState.LOADED, ModelDeploymentState.FAILED_TO_LOAD])(

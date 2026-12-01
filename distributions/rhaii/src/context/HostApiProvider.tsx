@@ -211,6 +211,7 @@ const servingDataServices: ModelServingDataServices = {
   deploymentPolicy: {
     supportsTemplates: false,
     allowForbiddenPodList: true,
+    confirmDeploymentReadiness: true,
     reviewCreateAccess: true,
   },
 };

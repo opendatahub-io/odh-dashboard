@@ -333,12 +333,25 @@ export const deployLLMdDeployment = async (
   const location = wizardData.modelLocationData.data;
   const protocol = getConnectionProtocolType(location?.connectionTypeObject ?? []);
   const modelSpec: Partial<LLMInferenceServiceKind['spec']> = modelResource.spec;
-  if (!modelSpec.model?.uri) {
+  const modelUri = modelSpec.model?.uri;
+  if (!modelUri) {
     if (protocol === 'uri' && location?.type === ModelLocationType.EXISTING) {
       throw new Error('The selected connection has no model URI. Select a connection with a URI.');
     }
     if (protocol === 's3' && existingDeployment?.model.spec.model.uri) {
       throw new Error('The selected S3 location requires a bucket and model path.');
+    }
+  } else if (protocol === 'uri' && modelUri !== existingDeployment?.model.spec.model.uri) {
+    let parsedUri: URL;
+    try {
+      parsedUri = new URL(modelUri);
+    } catch {
+      throw new Error('Enter a valid model URI with a scheme, such as hf://.');
+    }
+    if (parsedUri.username || parsedUri.password || /[?#]/.test(modelUri)) {
+      throw new Error(
+        'Use a model URI without credentials, a query string, or a fragment. Configure authentication separately using a Secret where supported.',
+      );
     }
   }
 

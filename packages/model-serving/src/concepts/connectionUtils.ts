@@ -5,6 +5,7 @@ import {
   assembleConnectionSecret,
   getConnectionProtocolType,
   hasProtocolAnnotation,
+  isConnection,
 } from '@odh-dashboard/k8s-core';
 import type { SecretKind, K8sNameDescriptionType, Connection } from '@odh-dashboard/k8s-core';
 import type { K8sResourceCommon } from '@openshift/dynamic-plugin-sdk-utils';
@@ -29,10 +30,7 @@ export const handleConnectionCreation = async (
   if (!modelLocationData) {
     return Promise.resolve(undefined);
   }
-  const protocolType =
-    (modelLocationData.connectionTypeObject
-      ? getConnectionProtocolType(modelLocationData.connectionTypeObject)
-      : undefined) ?? 'uri';
+  const protocolType = getConnectionProtocolType(modelLocationData.connectionTypeObject ?? []);
 
   // If the connection already exists, patch the protocol annotation if it needs it, but don't wait for it
   if (modelLocationData.type === ModelLocationType.EXISTING) {
@@ -40,8 +38,16 @@ export const handleConnectionCreation = async (
       ops
         .getSecret(project, modelLocationData.connection ?? '')
         .then((secret) => {
-          if (!hasProtocolAnnotation(secret)) {
-            ops.patchSecretWithProtocolAnnotation(secret, protocolType).catch((err) => {
+          if (hasProtocolAnnotation(secret)) {
+            return;
+          }
+          const protocol =
+            protocolType ??
+            (isConnection(secret)
+              ? getConnectionProtocolType(Object.keys(secret.data ?? secret.stringData ?? {}))
+              : undefined);
+          if (protocol) {
+            ops.patchSecretWithProtocolAnnotation(secret, protocol).catch((err) => {
               console.warn('Failed to patch protocol annotation:', err);
             });
           }
@@ -102,7 +108,7 @@ export const handleConnectionCreation = async (
       name: actualSecretName,
       annotations: {
         ...newConnection.metadata.annotations,
-        'opendatahub.io/connection-type-protocol': protocolType,
+        'opendatahub.io/connection-type-protocol': protocolType ?? 'uri',
         ...(!createConnectionData.saveConnection && {
           'opendatahub.io/connection-hidden': 'true',
         }),
