@@ -64,6 +64,19 @@ func (field *ConnectionTypeCredentialField) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+func (value *EnumValue) UnmarshalJSON(data []byte) error {
+	if _, err := requiredJSONProperties(data, "value", "label"); err != nil {
+		return err
+	}
+	type plainEnumValue EnumValue
+	var decoded plainEnumValue
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	*value = EnumValue(decoded)
+	return nil
+}
+
 // ValidateConnectionType enforces the ConnectionType schema's value constraints.
 // Required property presence and JSON types are checked during decoding.
 func ValidateConnectionType(connectionType ConnectionType) error {

@@ -39,16 +39,13 @@ func NormalizeConnection(connection *Connection) {
 }
 
 type ConnectionTypeCredentialField struct {
-	Name        string `json:"name"`
-	Label       string `json:"label"`
-	Description string `json:"description,omitempty"`
-	Required    bool   `json:"required"`
-	Type        string `json:"type"`
-	EnumValues  []struct {
-		Value string `json:"value"`
-		Label string `json:"label"`
-	} `json:"enum_values,omitzero"`
-	DefaultValue string `json:"default_value,omitempty"`
+	Name         string      `json:"name"`
+	Label        string      `json:"label"`
+	Description  string      `json:"description,omitempty"`
+	Required     bool        `json:"required"`
+	Type         string      `json:"type"`
+	EnumValues   []EnumValue `json:"enum_values,omitzero"`
+	DefaultValue string      `json:"default_value,omitempty"`
 }
 
 type ConnectionType struct {

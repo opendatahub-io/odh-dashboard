@@ -44,10 +44,11 @@ func TestConnectionTypeResolutionContractServer(t *testing.T) {
 			resource := object["resource"].(map[string]any)
 			metadata := object["metadata"].(map[string]any)
 			field := resource["credentials_fields"].([]any)[0].(map[string]any)
+			enumValue := field["enum_values"].([]any)[0].(map[string]any)
 			if strings.HasPrefix(namespace, "missing-") || strings.HasPrefix(namespace, "null-") {
 				parts := strings.SplitN(namespace, "-", 3)
 				if len(parts) == 3 {
-					target := map[string]map[string]any{"metadata": metadata, "resource": resource, "field": field}[parts[1]]
+					target := map[string]map[string]any{"metadata": metadata, "resource": resource, "field": field, "enum": enumValue}[parts[1]]
 					property := strings.ReplaceAll(parts[2], "-", "_")
 					if parts[0] == "missing" {
 						delete(target, property)
@@ -71,6 +72,15 @@ func TestConnectionTypeResolutionContractServer(t *testing.T) {
 				metadata["id"] = "not-a-uuid"
 			case "optional-credential":
 				field["required"] = false
+			case "invalid-enum-value":
+				enumValue["value"] = 42
+			case "invalid-enum-label":
+				enumValue["label"] = false
+			case "invalid-enum-item":
+				field["enum_values"] = []any{nil}
+			case "empty-enum-strings":
+				enumValue["value"] = ""
+				enumValue["label"] = ""
 			}
 			payload = object
 			if strings.HasSuffix(r.URL.Path, "/connection-types") {

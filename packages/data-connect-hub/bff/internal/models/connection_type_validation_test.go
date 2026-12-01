@@ -98,3 +98,53 @@ func TestValidateConnectionType(t *testing.T) {
 		})
 	}
 }
+
+func TestConnectionTypeEnumValues(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		body    string
+		want    []EnumValue
+		wantErr bool
+	}{
+		{name: "omitted"},
+		{name: "empty array", body: `[]`, want: []EnumValue{}},
+		{name: "valid items", body: `[{"value":"x","label":"X"},{"value":"y","label":"Y"}]`, want: []EnumValue{{Value: "x", Label: "X"}, {Value: "y", Label: "Y"}}},
+		{name: "empty strings", body: `[{"value":"","label":""}]`, want: []EnumValue{{}}},
+		{name: "missing value", body: `[{"label":"X"}]`, wantErr: true},
+		{name: "missing label", body: `[{"value":"x"}]`, wantErr: true},
+		{name: "null value", body: `[{"value":null,"label":"X"}]`, wantErr: true},
+		{name: "null label", body: `[{"value":"x","label":null}]`, wantErr: true},
+		{name: "number value", body: `[{"value":1,"label":"X"}]`, wantErr: true},
+		{name: "boolean label", body: `[{"value":"x","label":false}]`, wantErr: true},
+		{name: "null item", body: `[null]`, wantErr: true},
+		{name: "scalar item", body: `[42]`, wantErr: true},
+		{name: "array item", body: `[[]]`, wantErr: true},
+		{name: "object instead of array", body: `{"value":"x","label":"X"}`, wantErr: true},
+		{name: "invalid second item", body: `[{"value":"x","label":"X"},{"value":"y"}]`, wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := validConnectionTypeJSON
+			if tc.body != "" {
+				body = strings.Replace(body, `"type":"string"`, `"type":"string","enum_values":`+tc.body, 1)
+			}
+			var connectionType ConnectionType
+			err := json.Unmarshal([]byte(body), &connectionType)
+			if tc.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			require.NoError(t, ValidateConnectionType(connectionType))
+			require.Equal(t, tc.want, connectionType.Resource.CredentialsFields[0].EnumValues)
+			encoded, err := json.Marshal(connectionType)
+			require.NoError(t, err)
+			if tc.body == "" {
+				require.NotContains(t, string(encoded), `"enum_values"`)
+			} else {
+				var roundTrip ConnectionType
+				require.NoError(t, json.Unmarshal(encoded, &roundTrip))
+				require.Equal(t, connectionType, roundTrip)
+			}
+		})
+	}
+}

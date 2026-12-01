@@ -121,10 +121,7 @@ func mockConnectionTypes(namespace string) []ConnectionType {
 			Description: "The URL used to connect to the PostgreSQL database.",
 			Required:    true,
 			Type:        "string",
-			EnumValues: []struct {
-				Value string `json:"value"`
-				Label string `json:"label"`
-			}{
+			EnumValues: []EnumValue{
 				{Value: "us-east-1", Label: "US East"},
 			},
 			DefaultValue: "postgresql://localhost:5432/database",
@@ -146,10 +143,7 @@ func mockConnectionTypes(namespace string) []ConnectionType {
 			Description: "The AWS region containing the S3 bucket.",
 			Required:    true,
 			Type:        "string",
-			EnumValues: []struct {
-				Value string `json:"value"`
-				Label string `json:"label"`
-			}{
+			EnumValues: []EnumValue{
 				{Value: "us-east-1", Label: "US East"},
 			},
 			DefaultValue: "us-east-1",

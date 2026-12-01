@@ -230,6 +230,13 @@ describe('Connection list and type resolution contracts', () => {
       'missing-field-label',
       'missing-field-required',
       'missing-field-type',
+      'missing-enum-value',
+      'missing-enum-label',
+      'null-enum-value',
+      'null-enum-label',
+      'invalid-enum-value',
+      'invalid-enum-label',
+      'invalid-enum-item',
       'null-metadata-created-at',
       'null-field-required',
       'invalid-created-at',
@@ -245,6 +252,23 @@ describe('Connection list and type resolution contracts', () => {
           status: 500,
         });
         expect(result.error.data).not.toHaveProperty('data');
+      }
+    });
+
+    it('should preserve empty enum value and label strings', async () => {
+      const result = await client.get(
+        `/api/v1/connections${suffix}?namespace=empty-enum-strings&resolve_connection_types=true`,
+      );
+      expect(result).toMatchContract(schema, {
+        ref: `#/components/responses/${response}/content/application~1json/schema`,
+        status: 200,
+      });
+      expect(result.success).toBe(true);
+      if (result.success) {
+        expect(result.response.data).toHaveProperty(
+          `${dataPath}.resource.data_connection_type.resource.credentials_fields.0.enum_values`,
+          [{ value: '', label: '' }],
+        );
       }
     });
 

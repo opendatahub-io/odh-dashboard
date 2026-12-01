@@ -22,6 +22,7 @@ func TestConnectionTypeListsIsolateInvalidEntries(t *testing.T) {
 		{"invalid timestamp", `{"metadata":{"id":"TYPE_ID","created_at":"yesterday","updated_at":"2026-01-01T00:00:00Z"},"resource":{"name":"broken","provider":"postgres","credentials_fields":[]}}`, true},
 		{"wrong resource type", `{"metadata":{"id":"TYPE_ID"},"resource":false}`, true},
 		{"missing credential property", `{"metadata":{"id":"TYPE_ID","created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:00:00Z"},"resource":{"name":"broken","provider":"postgres","credentials_fields":[{"name":"url","label":"URL","type":"string"}]}}`, true},
+		{"missing enum label", `{"metadata":{"id":"TYPE_ID","created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:00:00Z"},"resource":{"name":"broken","provider":"postgres","credentials_fields":[{"name":"url","label":"URL","required":true,"type":"string","enum_values":[{"value":"x"}]}]}}`, true},
 		{"missing id", `{"metadata":{},"resource":{}}`, false},
 		{"invalid id", `{"metadata":{"id":"not-a-uuid"},"resource":{}}`, false},
 		{"wrong metadata type", `{"metadata":false}`, false},
