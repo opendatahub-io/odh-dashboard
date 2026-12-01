@@ -10,7 +10,10 @@ import type {
   Connection,
 } from '@odh-dashboard/k8s-core';
 import { mockPVCK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockPVCK8sResource';
-import { mockURISecretK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockSecretK8sResource';
+import {
+  mockSecretK8sResource,
+  mockURISecretK8sResource,
+} from '@odh-dashboard/k8s-core/__mocks__/mockSecretK8sResource';
 import { useServingConnections } from '@odh-dashboard/plugin-core';
 import { useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import type { IsAreaAvailableStatus } from '@odh-dashboard/plugin-core/areas';
@@ -448,11 +451,32 @@ describe('ModelLocationSelectField', () => {
         additionalFields: {},
       });
     });
-    it('should prefill a deployment-owned URI connection with the deployed URI', () => {
-      const connection = mockURISecretK8sResource({
-        name: 'secret-k6kilc',
-        uri: 'hf://facebook/opt-125m',
-      });
+    it.each(['hf://facebook/opt-350m', 's3://bucket/model', 'oci://registry.example.com/model:v1'])(
+      'should prefill a deployment-owned URI connection with the deployed URI %s',
+      (uri) => {
+        const connection = mockURISecretK8sResource({
+          name: 'secret-k6kilc',
+          uri: 'hf://facebook/opt-125m',
+        });
+        jest
+          .mocked(useServingConnections)
+          .mockReturnValueOnce([[connection as Connection], true, undefined, jest.fn()]);
+        const { result } = renderHook(() =>
+          useModelLocationData('test-project', {
+            type: ModelLocationType.EXISTING,
+            connection: connection.metadata.name,
+            fieldValues: { URI: uri },
+            additionalFields: {},
+          }),
+        );
+        expect(result.current.data).toMatchObject({
+          type: ModelLocationType.NEW,
+          fieldValues: { URI: uri },
+        });
+      },
+    );
+    it('should keep a deployment-owned S3 connection in its own field format', () => {
+      const connection = mockSecretK8sResource({ name: 'secret-k6kilc', connectionType: 's3' });
       jest
         .mocked(useServingConnections)
         .mockReturnValueOnce([[connection as Connection], true, undefined, jest.fn()]);
@@ -460,14 +484,17 @@ describe('ModelLocationSelectField', () => {
         useModelLocationData('test-project', {
           type: ModelLocationType.EXISTING,
           connection: connection.metadata.name,
-          fieldValues: { URI: 'hf://facebook/opt-350m' },
-          additionalFields: {},
+          fieldValues: { URI: 's3://test-bucket/model' },
+          additionalFields: { modelPath: 'model' },
         }),
       );
+
       expect(result.current.data).toMatchObject({
         type: ModelLocationType.NEW,
-        fieldValues: { URI: 'hf://facebook/opt-350m' },
+        fieldValues: { AWS_S3_BUCKET: 'test-bucket' },
+        additionalFields: { modelPath: 'model' },
       });
+      expect(result.current.data?.fieldValues.URI).toBeUndefined();
     });
     it('should update model location data', () => {
       const { result } = renderHook(() => useModelLocationData(undefined));
