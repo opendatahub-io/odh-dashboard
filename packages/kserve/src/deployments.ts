@@ -138,7 +138,7 @@ export const useWatchDeployments = (
 export const fetchDeploymentStatus = async (
   name: string,
   namespace: string,
-  { allowForbiddenPodList, ...opts }: DeploymentStatusFetchOptions = {},
+  { allowForbiddenPodList, includeKueue, ...opts }: DeploymentStatusFetchOptions = {},
 ): Promise<KServeDeployment | null> => {
   let inferenceService: InferenceServiceKind;
   try {
@@ -164,11 +164,17 @@ export const fetchDeploymentStatus = async (
   }
 
   let kueueStatus: Awaited<ReturnType<typeof resolveKueueStatusForInferenceService>> = null;
-  try {
-    kueueStatus = await resolveKueueStatusForInferenceService(inferenceService, deploymentPods);
-  } catch {
-    // Kueue resolution already degrades to null internally on RBAC/CRD absence;
-    // tolerate unexpected failures here for the same reason as the pod list.
+  if (includeKueue !== false) {
+    try {
+      kueueStatus = await resolveKueueStatusForInferenceService(
+        inferenceService,
+        deploymentPods,
+        opts,
+      );
+    } catch {
+      // Kueue resolution already degrades to null internally on RBAC/CRD absence;
+      // tolerate unexpected failures here for the same reason as the pod list.
+    }
   }
 
   return {

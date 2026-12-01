@@ -79,6 +79,34 @@ describe('resolveKueueStatusForInferenceService', () => {
     expect(k8sListResourceItems).not.toHaveBeenCalled();
   });
 
+  it('should cancel an in-flight Workload list with the caller signal', async () => {
+    const controller = new AbortController();
+    jest.mocked(k8sListResourceItems).mockImplementation(({ fetchOptions }) => {
+      const signal = fetchOptions?.requestInit?.signal;
+      expect(signal).toBe(controller.signal);
+      if (!signal) {
+        return Promise.reject(new Error('Missing cancellation signal'));
+      }
+      return new Promise((_, reject) => {
+        signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+      });
+    });
+    const service = mockInferenceServiceK8sResource({ name: 'model', namespace: 'namespace' });
+    const status = resolveKueueStatusForInferenceService(service, [], {
+      signal: controller.signal,
+    });
+
+    expect(k8sListResourceItems).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: WorkloadModel,
+        fetchOptions: { requestInit: { signal: controller.signal } },
+      }),
+    );
+    controller.abort();
+
+    await expect(status).resolves.toBeNull();
+  });
+
   it.each([403, 404, 503])('should omit optional status after HTTP %s', async (code) => {
     jest
       .mocked(k8sListResourceItems)

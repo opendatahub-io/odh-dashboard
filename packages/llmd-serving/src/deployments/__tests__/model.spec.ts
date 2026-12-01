@@ -266,6 +266,32 @@ describe('applyModelLocation — stale URI clearing', () => {
   const makeBaseService = () =>
     mockLLMInferenceServiceK8sResource({ isExistingResource: false, modelUri: 'hf://old-model' });
 
+  it.each([ModelLocationType.NEW, ModelLocationType.EXISTING])(
+    'should keep the edited OCI path over the URI prefill for a dual-protocol %s connection',
+    (type) => {
+      const connectionType: ConnectionTypeConfigMapObj = {
+        ...ociConnectionType,
+        data: {
+          fields: [
+            ...(ociConnectionType.data?.fields ?? []),
+            ...(uriConnectionType.data?.fields ?? []),
+          ],
+        },
+      };
+      const result = applyModelLocation(makeBaseService(), {
+        type,
+        connectionTypeObject: connectionType,
+        fieldValues: { URI: 'hf://secret-model' },
+        additionalFields: {
+          deployedModelUri: 'hf://old-model',
+          modelUri: 'oci://registry/edited-model:latest',
+        },
+      });
+
+      expect(result.spec.model.uri).toBe('oci://registry/edited-model:latest');
+    },
+  );
+
   it('should NOT clear spec.model.uri for OCI-compatible connection types (regression guard)', () => {
     const service = makeBaseService();
 

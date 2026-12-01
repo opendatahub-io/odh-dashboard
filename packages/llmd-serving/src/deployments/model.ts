@@ -74,9 +74,9 @@ export const applyModelLocation = (
       uri: modelLocationData.additionalFields.modelUri,
     };
   }
-  // Adds uri for URI connections: the llm-d controller requires a non-empty spec.model.uri even
-  // though the value also lives in the connection Secret
-  if (isURI) {
+  // Match the wizard's OCI precedence for dual-protocol types. URI connections still
+  // need spec.model.uri even though the value also lives in the connection Secret.
+  if (isURI && !isOCI) {
     const { modelUri, deployedModelUri } = modelLocationData.additionalFields;
     const uriValue = deployedModelUri ?? modelLocationData.fieldValues.URI ?? modelUri;
     if (uriValue != null || modelLocationData.type === ModelLocationType.EXISTING) {

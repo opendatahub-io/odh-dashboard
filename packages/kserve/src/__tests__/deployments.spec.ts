@@ -6,6 +6,7 @@ import type { InferenceServiceKind, ServingRuntimeKind } from '@odh-dashboard/mo
 import { mockInferenceServiceK8sResource } from '@odh-dashboard/model-serving/__mocks__/mockInferenceServiceK8sResource';
 import { mockServingRuntimeK8sResource } from '@odh-dashboard/model-serving/__mocks__/mockServingRuntimeK8sResource';
 import { mockProjectK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockProjectK8sResource';
+import { resolveKueueStatusForInferenceService } from '@odh-dashboard/model-serving/shared/kueue/workloads';
 import type { KServeDeployment } from '../types';
 import { fetchDeploymentStatus, useWatchDeployments } from '../deployments';
 import * as watchModule from '../api/watch';
@@ -56,9 +57,11 @@ describe('fetchDeploymentStatus', () => {
   });
 
   beforeEach(() => {
+    jest.clearAllMocks();
     jest
       .mocked(getInferenceService)
       .mockResolvedValue(mockInferenceServiceK8sResource({ name: 'model', namespace: 'project' }));
+    jest.mocked(getInferenceServicePods).mockResolvedValue([]);
   });
 
   it('should surface a Pod access error for hosts that require Pod status', async () => {
@@ -83,6 +86,29 @@ describe('fetchDeploymentStatus', () => {
       fetchDeploymentStatus('model', 'project', { allowForbiddenPodList: true }),
     ).rejects.toBe(failure);
   });
+
+  it('should skip Workload status when Kueue is disabled', async () => {
+    await expect(
+      fetchDeploymentStatus('model', 'project', { includeKueue: false }),
+    ).resolves.toMatchObject({ model: { metadata: { name: 'model' } } });
+
+    expect(resolveKueueStatusForInferenceService).not.toHaveBeenCalled();
+  });
+
+  it.each([true, undefined])(
+    'should forward cancellation to the Workload resolver with includeKueue=%s',
+    async (includeKueue) => {
+      const { signal } = new AbortController();
+
+      await fetchDeploymentStatus('model', 'project', { includeKueue, signal });
+
+      expect(resolveKueueStatusForInferenceService).toHaveBeenCalledWith(
+        expect.objectContaining({ metadata: expect.objectContaining({ name: 'model' }) }),
+        [],
+        { signal },
+      );
+    },
+  );
 });
 
 describe('useWatchDeployments', () => {

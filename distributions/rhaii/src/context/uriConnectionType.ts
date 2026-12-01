@@ -5,7 +5,7 @@ import { type ConnectionTypeConfigMapObj } from '@odh-dashboard/k8s-core';
  * (`getModelServingConnectionTypeName`) and the default connection type name
  * `handleConnectionCreation` falls back to.
  */
-const URI_CONNECTION_TYPE_NAME = 'uri-v1';
+export const URI_CONNECTION_TYPE_NAME = 'uri-v1';
 
 /** The built-in URI connection type: no ConfigMap backs it, the host provides it directly. */
 export const createUriConnectionType = (namespace: string): ConnectionTypeConfigMapObj => ({

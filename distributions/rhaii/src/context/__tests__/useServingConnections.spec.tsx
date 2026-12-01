@@ -59,6 +59,48 @@ afterEach(() => {
 });
 
 describe('useServingConnections', () => {
+  it.each([false, true])(
+    'should filter unresolved connection types unless compatibility is bypassed (%s)',
+    async (skipCompatibilityCheck) => {
+      const withType = (ref: string, protocol: string) => ({
+        ...connectionSecret,
+        metadata: {
+          ...connectionSecret.metadata,
+          name: ref,
+          annotations: {
+            'opendatahub.io/connection-type-ref': ref,
+            'opendatahub.io/connection-type-protocol': protocol,
+          },
+        },
+        stringData: protocol === 'uri' ? connectionSecret.stringData : {},
+      });
+      fetchMock.mockResolvedValueOnce(
+        response({
+          apiVersion: 'v1',
+          kind: 'SecretList',
+          items: [
+            connectionSecret,
+            withType('legacy-uri', 'uri'),
+            withType('s3-v1', 's3'),
+            withType('oci-v1', 'oci'),
+            withType('unknown', 'unknown'),
+            plainSecret,
+          ],
+        }),
+      );
+      const { result } = renderHook(() =>
+        useServingConnections('model-project', true, skipCompatibilityCheck),
+      );
+
+      await waitFor(() => expect(result.current[1]).toBe(true));
+      expect(result.current[0].map((connection) => connection.metadata.name)).toEqual(
+        skipCompatibilityCheck
+          ? ['saved-uri', 'legacy-uri', 's3-v1', 'oci-v1', 'unknown']
+          : ['saved-uri', 'legacy-uri'],
+      );
+    },
+  );
+
   it('should list only connection secrets through the transport', async () => {
     fetchMock.mockResolvedValueOnce(
       response({

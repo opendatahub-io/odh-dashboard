@@ -121,8 +121,9 @@ export const countActiveModelDeploymentPods = (deploymentKey: string, pods: PodK
 export const resolveKueueStatusForInferenceService = async (
   inferenceService: InferenceServiceKind,
   pods: PodKind[],
+  opts?: K8sAPIOptions,
 ): Promise<KueueWorkloadStatusWithMessage | null> =>
-  resolveKueueStatusForModel('InferenceService', inferenceService, pods);
+  resolveKueueStatusForModel('InferenceService', inferenceService, pods, opts);
 
 export const resolveKueueStatusForModel = async (
   kind: 'InferenceService' | 'LLMInferenceService',
