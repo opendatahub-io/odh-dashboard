@@ -55,28 +55,23 @@ export class AboutDialog {
   }
 
   getComponentReleasesText(name: string): Cypress.Chainable<string[]> {
-    return this.findTable().then(($table) => {
-      // Find all rows that match the component name
-      const $matchingRows = $table.find('tr').filter((_, row) => {
-        const rowText = Cypress.$(row).find('td').text().toLowerCase();
-        return rowText.includes(name.toLowerCase());
-      });
+    return this.findTable().then<string[]>(($table) => {
+      const rows = Array.from($table[0].querySelectorAll<HTMLTableRowElement>('tbody > tr'));
+      const componentName = name.trim().toLowerCase();
+      let rowIndex = 0;
 
-      // If no matching rows, return empty array
-      if (!$matchingRows.length) {
-        return cy.wrap([] as string[]);
+      while (rowIndex < rows.length) {
+        const componentCell = rows[rowIndex].cells.item(0);
+        const rowSpan = componentCell?.rowSpan || 1;
+        // The component name appears only on the first row of its group.
+        if (componentCell?.innerText.trim().toLowerCase() === componentName) {
+          return rows
+            .slice(rowIndex, rowIndex + rowSpan)
+            .flatMap((row) => Array.from(row.cells, (cell) => cell.innerText));
+        }
+        rowIndex += rowSpan;
       }
-
-      // Collect text from all matching rows (handles components with multiple sub-components)
-      const texts: string[] = [];
-      $matchingRows.each((_, row) => {
-        Cypress.$(row)
-          .find('td')
-          .each((__, cell) => {
-            texts.push((cell as HTMLElement).innerText);
-          });
-      });
-      return cy.wrap(texts);
+      return [];
     });
   }
 
