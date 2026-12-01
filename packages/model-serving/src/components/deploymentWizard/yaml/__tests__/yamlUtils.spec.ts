@@ -8,16 +8,21 @@ const resource = {
   spec: {},
 };
 
+const llmInferenceService = {
+  ...resource,
+  apiVersion: 'serving.kserve.io/v1alpha2',
+  kind: 'LLMInferenceService',
+};
+
 describe('convertYamlToResources', () => {
   it.each([
     resource,
     { ...resource, apiVersion: 'apps/v1', kind: 'Deployment', spec: { replicas: 2 } },
     {
-      ...resource,
-      apiVersion: 'serving.kserve.io/v1alpha2',
-      kind: 'LLMInferenceService',
+      ...llmInferenceService,
       spec: { model: { uri: 'hf://test/model' } },
     },
+    { ...llmInferenceService, spec: { baseRefs: [{ name: 'model-preset' }] } },
   ])('should accept $apiVersion/$kind resources', (model) => {
     expect(convertYamlToResources(stringify(model))).toStrictEqual({ resources: { model } });
   });
@@ -39,13 +44,26 @@ describe('convertYamlToResources', () => {
     expect(convertYamlToResources(stringify(model))).toStrictEqual({ resources: { model } });
   });
 
-  it.each([{ model: { uri: 42 } }, { replicas: 2, args: ['--foo'], extras: null }])(
-    'should leave spec contents validation to extensions: %j',
-    (spec) => {
-      const model = { ...resource, kind: 'LLMInferenceService', spec };
-      expect(convertYamlToResources(stringify(model))).toStrictEqual({ resources: { model } });
-    },
-  );
+  it('should preserve LLMInferenceService fields beyond the location schema', () => {
+    const model = {
+      ...llmInferenceService,
+      spec: { model: { uri: 'hf://test/model', lora: { adapters: [] } }, extras: null },
+    };
+    expect(convertYamlToResources(stringify(model))).toStrictEqual({ resources: { model } });
+  });
+
+  it.each([
+    ['spec.model.uri', { model: {} }],
+    ['spec.model.uri', { model: { uri: 42 } }],
+    ['spec.model', { model: null }],
+    ['spec.baseRefs', { baseRefs: { name: 'model-preset' } }],
+    ['spec.baseRefs.0', { baseRefs: [null] }],
+    ['spec.baseRefs.0.name', { baseRefs: [{ name: 42 }] }],
+  ])('should report an invalid LLMInferenceService location at %s', (path, spec) => {
+    const result = convertYamlToResources(stringify({ ...llmInferenceService, spec }));
+    expect(result.resources.model).toBeUndefined();
+    expect(result.error?.message).toContain(`Invalid Kubernetes resource YAML: ${path}:`);
+  });
 
   it.each([undefined, '', ' \n\t'])('should reject empty YAML: %j', (yaml) => {
     expect(convertYamlToResources(yaml)).toStrictEqual({

@@ -4,6 +4,7 @@
 
 - `@odh-dashboard/model-serving` is the Model Serving UI for ODH Dashboard: serving runtimes, deploy wizard, inference endpoints, and deployment status across projects.
 - Replaces deprecated `frontend/src/pages/modelServing/`.
+- The LLM-d deployment wizard includes explicit URIs and PVC paths in YAML and preserves the deployed URI during unrelated edits. When users select a saved connection as a new source, admission resolves the connection’s location.
 
 ## Design Intent
 
