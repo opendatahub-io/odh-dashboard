@@ -420,6 +420,7 @@ export function useAutoragResults(
   // Step 4: Transform data into final AutoragPattern format
   const resultCacheKey = `${namespace ?? ''}:${runId ?? ''}`;
   const settledPatternsRef = React.useRef<SettledAutoragResultSnapshot>();
+  const backgroundRefreshKeyRef = React.useRef<string>();
   const currentPatterns = React.useMemo(() => {
     if (patternQueries.isPending || patternDirectories.length === 0) {
       return {};
@@ -497,6 +498,7 @@ export function useAutoragResults(
     (!templatesOptimizationData && isTemplatesOptimizationFetching);
   const resultsRefreshing =
     isTemplatesOptimizationFetching || isRagPatternsFetching || patternQueries.isFetching;
+  const hasPartialPatternFailures = patternQueries.failedPatterns.length > 0;
   // Cached background refreshes retain the last settled result set and rank
   // authority; only terminal discovery/artifact problems invalidate authority.
   const hasSkippedPatternDirectories =
@@ -513,7 +515,7 @@ export function useAutoragResults(
     hasTemplatesOptimizationError:
       isTemplatesOptimizationError && templatesOptimizationData === undefined,
     hasRagPatternsError: isRagPatternsError && ragPatternsData === undefined,
-    hasFailedPatterns: patternQueries.failedPatterns.length > 0,
+    hasFailedPatterns: hasPartialPatternFailures,
     hasSkippedPatternDirectories,
     hasDuplicatePatternNames,
   });
@@ -541,7 +543,7 @@ export function useAutoragResults(
     (isTemplatesOptimizationFetching ||
       isRagPatternsFetching ||
       patternQueries.isFetching ||
-      patternQueries.failedPatterns.length > 0);
+      (backgroundRefreshKeyRef.current === resultCacheKey && hasPartialPatternFailures));
   const effectiveResultSettled = currentResultSettled && !shouldRetainSettledResults;
   const selectedResults = selectSettledAutoragResults(
     currentPatterns,
@@ -554,16 +556,30 @@ export function useAutoragResults(
   const patternsLoading = isInitialLoading && !selectedResults.hasSettledCache;
 
   React.useEffect(() => {
+    if (resultsRefreshing && settledPatternsRef.current?.key === resultCacheKey) {
+      backgroundRefreshKeyRef.current = resultCacheKey;
+    }
     if (effectiveResultSettled) {
       settledPatternsRef.current = {
         key: resultCacheKey,
         patterns: currentPatterns,
         resultsIncomplete: currentResultsIncomplete,
       };
+      if (!hasPartialPatternFailures) {
+        backgroundRefreshKeyRef.current = undefined;
+      }
     } else if (settledPatternsRef.current?.key !== resultCacheKey) {
       settledPatternsRef.current = undefined;
+      backgroundRefreshKeyRef.current = undefined;
     }
-  }, [currentPatterns, currentResultsIncomplete, effectiveResultSettled, resultCacheKey]);
+  }, [
+    currentPatterns,
+    currentResultsIncomplete,
+    effectiveResultSettled,
+    hasPartialPatternFailures,
+    resultCacheKey,
+    resultsRefreshing,
+  ]);
 
   // Keep cached records visible after a background error; surface the error
   // state only when no prior result set is available to render.

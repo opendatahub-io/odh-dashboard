@@ -1283,6 +1283,20 @@ describe('AutoragLeaderboard component', () => {
       expect(zRow).toBeInTheDocument();
       expect(aIndex).toBeLessThan(zIndex);
     });
+
+    it('should keep every pattern unranked when no objective score is available', () => {
+      renderWithContext({
+        patterns: {
+          z_invalid: createMockPattern('Invalid objective Z', { answer_correctness: 0.98 }),
+          a_invalid: createMockPattern('Invalid objective A', { answer_correctness: 0.99 }),
+        },
+        pipelineRun: createMockPipelineRun(RuntimeStateKF.SUCCEEDED, 'faithfulness'),
+      });
+
+      expect(screen.getByTestId('rank-unranked-a_invalid')).toHaveTextContent('Unranked');
+      expect(screen.getByTestId('rank-unranked-z_invalid')).toHaveTextContent('Unranked');
+      expect(screen.queryByTestId('top-rank-label')).not.toBeInTheDocument();
+    });
   });
 
   // ========================================================================

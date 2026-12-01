@@ -80,6 +80,20 @@ describe('useAutomlResults lifecycle', () => {
     });
   });
 
+  it('clears the cache when discovery settles with no models', () => {
+    const cached = {
+      key: 'namespace:run-123:root:models',
+      models: { oldModel: {} as never },
+      resultsIncomplete: false,
+    };
+
+    expect(selectSettledAutomlResults({}, true, true, cached.key, cached)).toEqual({
+      models: {},
+      resultsIncomplete: true,
+      hasSettledCache: true,
+    });
+  });
+
   it('does not reuse a settled result from another run or hierarchy', () => {
     const cached = {
       key: 'namespace:old-run:root:models',
