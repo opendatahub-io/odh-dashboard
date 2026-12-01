@@ -88,6 +88,28 @@ describe('Connection list and type resolution contracts', () => {
     },
   );
 
+  it('should return an existing connection without a missing referenced type on detail', async () => {
+    const result = await client.get(
+      '/api/v1/connections/550e8400-e29b-41d4-a716-446655440001?namespace=missing-types&resolve_connection_types=true',
+    );
+    expect(result).toMatchContract(schema, {
+      ref: '#/components/responses/ConnectionResponse/content/application~1json/schema',
+      status: 200,
+    });
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.response.data).toHaveProperty(
+        'data.metadata.id',
+        '550e8400-e29b-41d4-a716-446655440001',
+      );
+      expect(result.response.data).toHaveProperty(
+        'data.resource.data_connection_type_id',
+        '550e8400-e29b-41d4-a716-446655440003',
+      );
+      expect(result.response.data).not.toHaveProperty('data.resource.data_connection_type');
+    }
+  });
+
   describe.each([
     'unrelated-missing-property',
     'unrelated-invalid-value',

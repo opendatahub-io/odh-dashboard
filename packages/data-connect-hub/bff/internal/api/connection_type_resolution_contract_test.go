@@ -36,6 +36,12 @@ func TestConnectionTypeResolutionContractServer(t *testing.T) {
 		}
 		var payload any
 		if strings.Contains(r.URL.Path, "connection-types") {
+			if namespace == "missing-types" && !strings.HasSuffix(r.URL.Path, "/connection-types") {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusNotFound)
+				require.NoError(t, json.NewEncoder(w).Encode(map[string]string{"code": "404", "message": "connection type not found"}))
+				return
+			}
 			connectionType := mockConnectionTypes(namespace)[0]
 			body, err := json.Marshal(connectionType)
 			require.NoError(t, err)

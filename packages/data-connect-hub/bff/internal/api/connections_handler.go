@@ -2,12 +2,14 @@ package api
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
 
 	"github.com/julienschmidt/httprouter"
 	"github.com/opendatahub-io/data-connect-hub/bff/internal/constants"
+	httpclient "github.com/opendatahub-io/data-connect-hub/bff/internal/integrations/httpclient"
 	k8s "github.com/opendatahub-io/data-connect-hub/bff/internal/integrations/kubernetes"
 	"github.com/opendatahub-io/data-connect-hub/bff/internal/models"
 )
@@ -114,7 +116,10 @@ func (app *App) GetConnectionHandler(w http.ResponseWriter, r *http.Request, par
 	if err == nil && resolve {
 		var connectionType ConnectionType
 		connectionType, err = repository.GetConnectionType(r.Context(), connection.Resource.DataConnectionTypeID)
-		if err == nil {
+		var upstreamErr *httpclient.HTTPError
+		if errors.As(err, &upstreamErr) && upstreamErr.StatusCode == http.StatusNotFound {
+			err = nil
+		} else if err == nil {
 			err = validateResolvedConnectionType(&connectionType, connection.Resource.DataConnectionTypeID)
 			if err == nil {
 				connection.Resource.DataConnectionType = &connectionType

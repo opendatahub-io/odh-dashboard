@@ -286,6 +286,8 @@ paths:
         Returns a data connection belonging to the selected project. Set
         resolve_connection_types=true to include its associated type and read its
         provider at resource.data_connection_type.resource.provider.
+        If the referenced type is not found, returns the connection with 200 and
+        its original data_connection_type_id, omitting data_connection_type.
         An invalid upstream connection or resolved type fails the request with 500;
         no partial data is returned.
     delete:
@@ -1128,9 +1130,11 @@ components:
         Resolved types must include a non-null credentials_fields array, which may be empty.
         When listing connections, types absent from the available types list are omitted;
         their original data_connection_type_id is retained and other types are still resolved.
+        When retrieving a connection, a 404 from its type lookup also leaves the type omitted
+        and returns the existing connection with 200, retaining its data_connection_type_id.
         The batch lookup ignores malformed unrelated types and entries without usable IDs.
         An invalid resolved type or invalid upstream response fails the request with 500;
-        upstream HTTP errors are forwarded.
+        other upstream HTTP errors are forwarded.
       schema:
         type: boolean
         default: false

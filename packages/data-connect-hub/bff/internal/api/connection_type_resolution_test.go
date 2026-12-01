@@ -97,7 +97,7 @@ func TestConnectionTypeResolution(t *testing.T) {
 	}
 }
 
-func TestConnectionTypeResolutionFailures(t *testing.T) {
+func TestConnectionTypeResolutionUpstreamResponses(t *testing.T) {
 	for _, single := range []bool{false, true} {
 		for _, tc := range []struct {
 			name, body   string
@@ -143,6 +143,14 @@ func TestConnectionTypeResolutionFailures(t *testing.T) {
 					app.GetConnectionHandler(response, request, httprouter.Params{{Key: "id", Value: connections[0].Metadata.ID}})
 				} else {
 					app.GetConnectionsHandler(response, request, nil)
+				}
+				if single && tc.status == http.StatusNotFound {
+					require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+					var envelope ConnectionResponse
+					require.NoError(t, json.Unmarshal(response.Body.Bytes(), &envelope))
+					require.Equal(t, connections[0], envelope.Data)
+					require.NotContains(t, response.Body.String(), `"data_connection_type":`)
+					return
 				}
 				require.Equal(t, tc.want, response.Code, response.Body.String())
 				require.NotContains(t, response.Body.String(), `"data":`)

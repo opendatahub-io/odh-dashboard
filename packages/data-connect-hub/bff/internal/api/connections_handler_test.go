@@ -377,7 +377,7 @@ func TestGetConnectionHandlerHandlesUpstreamFailures(t *testing.T) {
 				kubernetesClientFactory: &authorizationTestFactory{client: &authorizationTestClient{allowed: true}},
 				repositories:            repositories.NewRepositories(),
 			}
-			response, request := requestWithIdentity(t, http.MethodGet, "/api/v1/connections/550e8400-e29b-41d4-a716-446655440001?namespace=test-project")
+			response, request := requestWithIdentity(t, http.MethodGet, "/api/v1/connections/550e8400-e29b-41d4-a716-446655440001?namespace=test-project&resolve_connection_types=true")
 
 			app.GetConnectionHandler(response, request, httprouter.Params{{Key: "id", Value: "550e8400-e29b-41d4-a716-446655440001"}})
 
