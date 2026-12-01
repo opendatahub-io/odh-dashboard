@@ -122,6 +122,50 @@ func (kc *TokenKubernetesClient) selfSubjectAccessReview(ctx context.Context, ve
 	return resp.Status.Allowed, nil
 }
 
+// selfSubjectAccessReviewNamed performs a name-aware
+// SelfSubjectAccessReview: the resource name makes the review match
+// resourceNames-scoped grants (a user may get a specific resource without
+// list access to the type).
+func (kc *TokenKubernetesClient) selfSubjectAccessReviewNamed(ctx context.Context, verb, group, resource, namespace, name string) (bool, error) {
+	sar := &authv1.SelfSubjectAccessReview{
+		Spec: authv1.SelfSubjectAccessReviewSpec{
+			ResourceAttributes: &authv1.ResourceAttributes{
+				Verb:      verb,
+				Group:     group,
+				Resource:  resource,
+				Namespace: namespace,
+				Name:      name,
+			},
+		},
+	}
+	resp, err := kc.Client.AuthorizationV1().SelfSubjectAccessReviews().Create(ctx, sar, metav1.CreateOptions{})
+	if err != nil {
+		kc.Logger.Error("self-SAR failed", "namespace", namespace, "resource", resource, "name", name, "error", err)
+		return false, fmt.Errorf("failed to create SelfSubjectAccessReview: %w", err)
+	}
+	return resp.Status.Allowed, nil
+}
+
+// CanGetConfigMap reports whether the token user may get the named
+// ConfigMap — name-aware, so resourceNames-scoped grants pass.
+// RequestIdentity is unused because the token already represents the user identity.
+func (kc *TokenKubernetesClient) CanGetConfigMap(ctx context.Context, _ *RequestIdentity, namespace, name string) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+
+	return kc.selfSubjectAccessReviewNamed(ctx, "get", "", "configmaps", namespace, name)
+}
+
+// CanGetNemoGuardrails reports whether the token user may get the named
+// NemoGuardrails resource — name-aware.
+// RequestIdentity is unused because the token already represents the user identity.
+func (kc *TokenKubernetesClient) CanGetNemoGuardrails(ctx context.Context, _ *RequestIdentity, namespace, name string) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+
+	return kc.selfSubjectAccessReviewNamed(ctx, "get", constants.NemoGuardrailsAPIGroup, constants.NemoGuardrailsPlural, namespace, name)
+}
+
 // CanListNemoGuardrails performs a SelfSubjectAccessReview for the token user
 // against the NemoGuardrails resource in the namespace.
 // RequestIdentity is unused because the token already represents the user identity.

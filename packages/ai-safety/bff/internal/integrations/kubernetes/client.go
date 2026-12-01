@@ -53,6 +53,12 @@ type KubernetesClientInterface interface {
 	// CanListConfigMaps reports whether the request identity may list
 	// ConfigMaps in the namespace.
 	CanListConfigMaps(ctx context.Context, identity *RequestIdentity, namespace string) (bool, error)
+	// CanGetConfigMap reports whether the request identity may get the
+	// named ConfigMap — name-aware, so resourceNames-scoped grants pass.
+	CanGetConfigMap(ctx context.Context, identity *RequestIdentity, namespace, name string) (bool, error)
+	// CanGetNemoGuardrails reports whether the request identity may get
+	// the named NemoGuardrails resource — name-aware.
+	CanGetNemoGuardrails(ctx context.Context, identity *RequestIdentity, namespace, name string) (bool, error)
 	// CanCreateConfigMaps reports whether the request identity may create
 	// ConfigMaps in the namespace.
 	CanCreateConfigMaps(ctx context.Context, identity *RequestIdentity, namespace string) (bool, error)

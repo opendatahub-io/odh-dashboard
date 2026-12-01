@@ -1740,6 +1740,14 @@ func (f *fakeGuardrailsClient) ValidateRequesterToken(_ context.Context, _ *kube
 	return nil
 }
 
+func (f *fakeGuardrailsClient) CanGetConfigMap(_ context.Context, _ *kubernetes.RequestIdentity, _, _ string) (bool, error) {
+	return f.allowList, nil
+}
+
+func (f *fakeGuardrailsClient) CanGetNemoGuardrails(_ context.Context, _ *kubernetes.RequestIdentity, _, _ string) (bool, error) {
+	return f.allowList, nil
+}
+
 func (f *fakeGuardrailsClient) CanDeleteNemoGuardrails(_ context.Context, _ *kubernetes.RequestIdentity, _ string) (bool, error) {
 	return true, nil
 }

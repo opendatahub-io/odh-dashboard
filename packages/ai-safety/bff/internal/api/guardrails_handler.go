@@ -385,13 +385,16 @@ func (app *App) GetGuardrailConfigurationHandler(w http.ResponseWriter, r *http.
 		return
 	}
 
-	allowed, err := client.CanListConfigMaps(ctx, identity, namespace)
+	// The primary operation is a named get — a name-aware review lets
+	// resourceNames-scoped grants through, where a list review would
+	// reject users authorized to read exactly this configuration.
+	allowed, err := client.CanGetConfigMap(ctx, identity, namespace, name)
 	if err != nil {
 		app.serverErrorResponse(w, r, err)
 		return
 	}
 	if !allowed {
-		app.forbiddenResponse(w, r, fmt.Sprintf("user is not allowed to list ConfigMaps in namespace %s", namespace))
+		app.forbiddenResponse(w, r, fmt.Sprintf("user is not allowed to get configuration %s in namespace %s", name, namespace))
 		return
 	}
 
@@ -617,13 +620,16 @@ func (app *App) GetGuardrailServerHandler(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	allowed, err := client.CanListNemoGuardrails(ctx, identity, namespace)
+	// The primary operation is a named get — a name-aware review lets
+	// resourceNames-scoped grants through, where a list review would
+	// reject users authorized to read exactly this server.
+	allowed, err := client.CanGetNemoGuardrails(ctx, identity, namespace, name)
 	if err != nil {
 		app.serverErrorResponse(w, r, err)
 		return
 	}
 	if !allowed {
-		app.forbiddenResponse(w, r, fmt.Sprintf("user is not allowed to list NemoGuardrails in namespace %s", namespace))
+		app.forbiddenResponse(w, r, fmt.Sprintf("user is not allowed to get server %s in namespace %s", name, namespace))
 		return
 	}
 

@@ -76,6 +76,49 @@ func (kc *InternalKubernetesClient) subjectAccessReview(ctx context.Context, ide
 	return response.Status.Allowed, nil
 }
 
+// subjectAccessReviewNamed performs a name-aware SubjectAccessReview: the
+// resource name makes the review match resourceNames-scoped grants (a user
+// may get a specific resource without list access to the type).
+func (kc *InternalKubernetesClient) subjectAccessReviewNamed(ctx context.Context, identity *RequestIdentity, verb, group, resource, namespace, name string) (bool, error) {
+	sar := &authv1.SubjectAccessReview{
+		Spec: authv1.SubjectAccessReviewSpec{
+			User:   identity.UserID,
+			Groups: identity.Groups,
+			ResourceAttributes: &authv1.ResourceAttributes{
+				Verb:      verb,
+				Group:     group,
+				Resource:  resource,
+				Namespace: namespace,
+				Name:      name,
+			},
+		},
+	}
+
+	response, err := kc.Client.AuthorizationV1().SubjectAccessReviews().Create(ctx, sar, metav1.CreateOptions{})
+	if err != nil {
+		return false, fmt.Errorf("failed to create SubjectAccessReview: %w", err)
+	}
+	return response.Status.Allowed, nil
+}
+
+// CanGetConfigMap reports whether the request identity may get the named
+// ConfigMap — name-aware, so resourceNames-scoped grants pass.
+func (kc *InternalKubernetesClient) CanGetConfigMap(ctx context.Context, identity *RequestIdentity, namespace, name string) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+
+	return kc.subjectAccessReviewNamed(ctx, identity, "get", "", "configmaps", namespace, name)
+}
+
+// CanGetNemoGuardrails reports whether the request identity may get the
+// named NemoGuardrails resource — name-aware.
+func (kc *InternalKubernetesClient) CanGetNemoGuardrails(ctx context.Context, identity *RequestIdentity, namespace, name string) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+
+	return kc.subjectAccessReviewNamed(ctx, identity, "get", constants.NemoGuardrailsAPIGroup, constants.NemoGuardrailsPlural, namespace, name)
+}
+
 // CanListNemoGuardrails performs a SubjectAccessReview for the request identity
 // against the NemoGuardrails resource in the namespace.
 func (kc *InternalKubernetesClient) CanListNemoGuardrails(ctx context.Context, identity *RequestIdentity, namespace string) (bool, error) {

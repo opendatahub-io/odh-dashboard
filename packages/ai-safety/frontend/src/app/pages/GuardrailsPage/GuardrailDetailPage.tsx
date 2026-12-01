@@ -76,7 +76,9 @@ const GuardrailDetailPage: React.FC<GuardrailDetailPageProps> = ({ source }) => 
 
   // Only the configuration detail page uses these (attach modal); on
   // catalog pages the namespace is the template's, so skip the fetches.
-  const [servers, , , refreshServers] = useGuardrailServers(isCatalog ? '' : namespace);
+  const [servers, serversLoaded, serversError, refreshServers] = useGuardrailServers(
+    isCatalog ? '' : namespace,
+  );
   const [configurations, , , refreshConfigurations] = useGuardrailConfigurations(
     isCatalog ? '' : namespace,
   );
@@ -358,6 +360,8 @@ const GuardrailDetailPage: React.FC<GuardrailDetailPageProps> = ({ source }) => 
             namespace={namespace}
             configurations={configurations}
             servers={servers}
+            serversLoaded={serversLoaded}
+            serversError={serversError}
             onClose={() => setAttachTarget(null)}
             onAttached={() => {
               setAttachTarget(null);

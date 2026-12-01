@@ -141,6 +141,14 @@ func (f *guardrailsFakeClient) CanDeleteConfigMaps(_ context.Context, _ *kuberne
 	return f.allowDelete, nil
 }
 
+func (f *guardrailsFakeClient) CanGetConfigMap(_ context.Context, _ *kubernetes.RequestIdentity, _, _ string) (bool, error) {
+	return f.allowList, nil
+}
+
+func (f *guardrailsFakeClient) CanGetNemoGuardrails(_ context.Context, _ *kubernetes.RequestIdentity, _, _ string) (bool, error) {
+	return f.allowList, nil
+}
+
 func (f *guardrailsFakeClient) CanListConfigMaps(_ context.Context, _ *kubernetes.RequestIdentity, _ string) (bool, error) {
 	return f.allowList, nil
 }

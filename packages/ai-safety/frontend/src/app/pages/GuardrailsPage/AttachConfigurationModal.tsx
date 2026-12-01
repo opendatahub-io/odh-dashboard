@@ -47,8 +47,9 @@ type AttachConfigurationModalProps = {
   configurations: GuardrailConfiguration[];
   servers: GuardrailServer[];
   // Loading/error state of the servers list: the create-mode
-  // name-collision check is only meaningful once the list has loaded.
-  serversLoaded?: boolean;
+  // name-collision check is only meaningful once the list has loaded —
+  // required so no caller can silently omit the guard.
+  serversLoaded: boolean;
   serversError?: Error;
   onClose: () => void;
   onAttached: (serverName: string) => void;

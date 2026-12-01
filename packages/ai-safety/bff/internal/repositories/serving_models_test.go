@@ -159,15 +159,26 @@ func TestGetServingModels(t *testing.T) {
 	assert.True(t, models[0].Ready)
 }
 
-func TestServingEndpointWithoutPortUnavailable(t *testing.T) {
-	// A headless predictor whose address carries no explicit port would
-	// connect to port 80, which it does not serve: the model is surfaced
+func TestServingEndpointWithoutPort(t *testing.T) {
+	// A portless https address keeps its default port 443 — the TLS port
+	// an authenticated predictor serves — so the endpoint is usable.
+	authed := testInferenceService("my-ns", "tls-model",
+		map[string]string{"security.opendatahub.io/enable-auth": "true"},
+		map[string]interface{}{
+			"address": map[string]interface{}{"url": "https://tls-model-predictor.my-ns.svc.cluster.local"},
+		})
+	model, ok := newServingModelFromInferenceService(&authed)
+	require.True(t, ok, "portless https endpoints are usable on port 443")
+	assert.Equal(t, "https://tls-model-predictor.my-ns.svc.cluster.local/v1", model.Endpoint)
+
+	// A portless http address would connect to port 80, which plain-http
+	// predictors (serving on 8080/8000) do not: the model is surfaced
 	// without an endpoint (manual entry) rather than a broken one.
-	isvc := testInferenceService("my-ns", "headless-model", nil, map[string]interface{}{
+	plain := testInferenceService("my-ns", "headless-model", nil, map[string]interface{}{
 		"address": map[string]interface{}{"url": "http://headless-model-predictor.my-ns.svc.cluster.local"},
 	})
-	_, ok := newServingModelFromInferenceService(&isvc)
-	assert.False(t, ok, "portless endpoints must not surface as usable")
+	_, ok = newServingModelFromInferenceService(&plain)
+	assert.False(t, ok, "portless http endpoints must not surface as usable")
 }
 
 func TestServingEndpointAddressesFallback(t *testing.T) {

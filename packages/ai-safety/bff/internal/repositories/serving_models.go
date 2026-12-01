@@ -115,11 +115,12 @@ func newServingModelFromLLMInferenceService(item *unstructured.Unstructured) (mo
 //     annotation), http otherwise,
 //   - a /v1 suffix, which OpenAI-compatible servers serve chat completions under.
 //
-// Note: unlike the model-serving stack's fuller derivation, headless predictor
-// services whose address URL carries no port are not special-cased here —
-// an address without an explicit port is surfaced WITHOUT an endpoint: the
-// URL would connect to port 80, which the predictor does not serve. Those
-// resources fall back to manual entry.
+// Note: unlike the model-serving stack's fuller derivation, headless
+// predictor services are not special-cased here. A portless address keeps
+// its scheme default: 443 for https (usable — an authenticated predictor
+// serves TLS there), 80 for http (unusable — plain-http predictors serve on
+// 8080/8000, and the headless-service address cannot say which). Portless
+// http addresses fall back to manual entry.
 func servingEndpoint(item *unstructured.Unstructured) (string, bool) {
 	address, found, _ := unstructured.NestedString(item.Object, "status", "address", "url")
 	if !found || strings.TrimSpace(address) == "" {
@@ -137,15 +138,20 @@ func servingEndpoint(item *unstructured.Unstructured) (string, bool) {
 	if err != nil || parsed.Host == "" {
 		return "", false
 	}
-	if parsed.Port() == "" {
-		// A URL without an explicit port connects to port 80, which
-		// headless predictors do not serve — unusable, fall back to
-		// manual entry.
-		return "", false
-	}
 	if item.GetAnnotations()[constants.EnableAuthAnnotation] != "true" {
 		// The predictor does not terminate TLS; force plain http.
 		parsed.Scheme = "http"
+	}
+	if parsed.Port() == "" {
+		// A portless URL uses the scheme's default port. For https that
+		// is 443 — the TLS port an authenticated predictor serves — so
+		// the endpoint is usable. For http it is 80, which plain-http
+		// predictors (serving on 8080/8000) do not: those are the
+		// headless-service addresses, unusable without resolving the
+		// serving port — fall back to manual entry.
+		if parsed.Scheme != "https" {
+			return "", false
+		}
 	}
 
 	return ensureV1Suffix(parsed.String()), true
