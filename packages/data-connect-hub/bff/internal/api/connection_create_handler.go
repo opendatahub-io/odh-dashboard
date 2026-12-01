@@ -99,11 +99,12 @@ func (app *App) CreateConnectionHandler(w http.ResponseWriter, r *http.Request, 
 		app.serverErrorResponse(w, r, fmt.Errorf("failed to create data connection: %w", err))
 		return
 	}
-	var created Connection
-	if err := json.Unmarshal(responseBody, &created); err != nil {
+	var upstream models.UpstreamConnection
+	if err := json.Unmarshal(responseBody, &upstream); err != nil {
 		app.serverErrorResponse(w, r, fmt.Errorf("failed to decode created data connection: %w", err))
 		return
 	}
+	created := Connection(upstream)
 	models.NormalizeConnection(&created)
 	if err := validateConnection(created); err != nil {
 		app.serverErrorResponse(w, r, err)

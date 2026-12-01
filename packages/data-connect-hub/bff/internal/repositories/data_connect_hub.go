@@ -31,28 +31,28 @@ const dataConnectionTypesPath = "/api/v1alpha1/data/connection-types"
 
 func (r *DataConnectHubRepository) ListConnections(ctx context.Context) ([]models.Connection, error) {
 	var response struct {
-		Items []models.Connection `json:"items"`
+		Items []models.UpstreamConnection `json:"items"`
 	}
 	if err := r.get(ctx, dataConnectionsPath, &response); err != nil {
 		return nil, fmt.Errorf("failed to list data connections: %w", err)
 	}
-	if response.Items == nil {
-		response.Items = []models.Connection{}
-	}
+	connections := make([]models.Connection, len(response.Items))
 	for i := range response.Items {
-		if err := models.ValidateConnection(response.Items[i]); err != nil {
+		connections[i] = models.Connection(response.Items[i])
+		if err := models.ValidateConnection(connections[i]); err != nil {
 			return nil, fmt.Errorf("invalid data connection at index %d: %w", i, err)
 		}
-		models.NormalizeConnection(&response.Items[i])
+		models.NormalizeConnection(&connections[i])
 	}
-	return response.Items, nil
+	return connections, nil
 }
 
 func (r *DataConnectHubRepository) GetConnection(ctx context.Context, id string) (models.Connection, error) {
-	var connection models.Connection
-	if err := r.get(ctx, dataConnectionsPath+"/"+url.PathEscape(id), &connection); err != nil {
-		return connection, fmt.Errorf("failed to get data connection: %w", err)
+	var response models.UpstreamConnection
+	if err := r.get(ctx, dataConnectionsPath+"/"+url.PathEscape(id), &response); err != nil {
+		return models.Connection{}, fmt.Errorf("failed to get data connection: %w", err)
 	}
+	connection := models.Connection(response)
 	if err := models.ValidateConnection(connection); err != nil {
 		return connection, err
 	}

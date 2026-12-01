@@ -9,22 +9,24 @@ type Connection struct {
 		CreatedAt string `json:"created_at"`
 		UpdatedAt string `json:"updated_at"`
 	} `json:"metadata"`
-	Resource struct {
-		Name                 string          `json:"name"`
-		Description          *string         `json:"description,omitempty"`
-		DataConnectionTypeID string          `json:"data_connection_type_id"`
-		DataConnectionType   *ConnectionType `json:"data_connection_type,omitempty"`
-		Format               string          `json:"format"`
-		CredentialsRef       struct {
-			Secret string `json:"secret"`
-		} `json:"credentials_ref"`
-		Properties map[string]string `json:"properties"`
-	} `json:"resource"`
-	Status struct {
+	Resource ConnectionResource `json:"resource"`
+	Status   struct {
 		State     string `json:"state"`
 		Message   string `json:"message,omitempty"`
 		UpdatedAt string `json:"updated_at,omitempty"`
 	} `json:"status"`
+}
+
+type ConnectionResource struct {
+	Name                 string          `json:"name"`
+	Description          *string         `json:"description,omitempty"`
+	DataConnectionTypeID string          `json:"data_connection_type_id"`
+	DataConnectionType   *ConnectionType `json:"data_connection_type,omitempty"`
+	Format               string          `json:"format"`
+	CredentialsRef       struct {
+		Secret string `json:"secret"`
+	} `json:"credentials_ref"`
+	Properties map[string]string `json:"properties"`
 }
 
 // NormalizeConnection prepares a connection response without resolved types.

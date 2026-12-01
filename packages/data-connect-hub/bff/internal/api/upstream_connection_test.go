@@ -1,0 +1,108 @@
+package api
+
+import (
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/julienschmidt/httprouter"
+	"github.com/opendatahub-io/data-connect-hub/bff/internal/config"
+	"github.com/stretchr/testify/require"
+)
+
+func TestConnectionHandlersIgnoreUpstreamEmbeddedType(t *testing.T) {
+	const connectionJSON = `{
+		"metadata":{"id":"550e8400-e29b-41d4-a716-446655440001","tenant_id":"test-project","created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-02T00:00:00Z"},
+		"resource":{"name":"warehouse","description":"Sales data warehouse","data_connection_type_id":"550e8400-e29b-41d4-a716-446655440003","format":"tabular","credentials_ref":{"secret":"warehouse"},"properties":{"database":"sales"}},
+		"status":{"state":"ready","message":"Connected","updated_at":"2026-01-02T00:00:00Z"}
+	}`
+	for _, embedded := range []struct {
+		name string
+		json string
+	}{
+		{"partial type", `{"metadata":{"id":"550e8400-e29b-41d4-a716-446655440003"},"resource":{"name":"PostgreSQL","provider":"postgres","credentials_fields":[]}}`},
+		{"invalid field types", `{"metadata":false,"resource":{"credentials_fields":"ignored"}}`},
+		{"null", `null`},
+	} {
+		for _, tc := range []struct {
+			name, query  string
+			list, create bool
+			resolve      bool
+		}{
+			{name: "list", list: true},
+			{name: "list unresolved", list: true, query: "&resolve_connection_types=false"},
+			{name: "list resolved", list: true, query: "&resolve_connection_types=true", resolve: true},
+			{name: "get"},
+			{name: "get unresolved", query: "&resolve_connection_types=false"},
+			{name: "get resolved", query: "&resolve_connection_types=true", resolve: true},
+			{name: "create", create: true},
+		} {
+			t.Run(embedded.name+"/"+tc.name, func(t *testing.T) {
+				var expected Connection
+				require.NoError(t, json.Unmarshal([]byte(connectionJSON), &expected))
+				connectionType := mockConnectionTypes("test-project")[0]
+				upstreamJSON := strings.Replace(connectionJSON, `"data_connection_type_id":`, `"data_connection_type":`+embedded.json+`,"data_connection_type_id":`, 1)
+				var calls []string
+				upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					calls = append(calls, r.URL.Path)
+					w.Header().Set("Content-Type", "application/json")
+					switch r.URL.Path {
+					case "/api/v1alpha1/data/connection-types":
+						require.NoError(t, json.NewEncoder(w).Encode(map[string]any{"items": []ConnectionType{connectionType}}))
+					case "/api/v1alpha1/data/connection-types/" + connectionType.Metadata.ID:
+						require.NoError(t, json.NewEncoder(w).Encode(connectionType))
+					default:
+						body := upstreamJSON
+						if tc.list {
+							body = `{"items":[` + body + `]}`
+						}
+						if tc.create {
+							w.WriteHeader(http.StatusCreated)
+						}
+						_, err := io.WriteString(w, body)
+						require.NoError(t, err)
+					}
+				}))
+				defer upstream.Close()
+				app := &App{config: config.EnvConfig{DataConnectHubAPIURL: upstream.URL, MockK8Client: true}, logger: slog.Default()}
+				method := http.MethodGet
+				if tc.create {
+					method = http.MethodPost
+				}
+				response, request := requestWithIdentity(t, method, "/api/v1/connections?namespace=test-project"+tc.query)
+				wantStatus := http.StatusOK
+				switch {
+				case tc.list:
+					app.GetConnectionsHandler(response, request, nil)
+				case tc.create:
+					request.Body = io.NopCloser(strings.NewReader(`{"name":"warehouse","data_connection_type_id":"550e8400-e29b-41d4-a716-446655440003","format":"tabular","credentials":{"secret":"warehouse","properties":{}},"properties":{"database":"sales"}}`))
+					app.CreateConnectionHandler(response, request, nil)
+					wantStatus = http.StatusCreated
+				default:
+					app.GetConnectionHandler(response, request, httprouter.Params{{Key: "id", Value: expected.Metadata.ID}})
+				}
+				require.Equal(t, wantStatus, response.Code, response.Body.String())
+				if tc.resolve {
+					expected.Resource.DataConnectionType = &connectionType
+					require.Len(t, calls, 2)
+				} else {
+					require.NotContains(t, response.Body.String(), `"data_connection_type":`)
+					require.Len(t, calls, 1)
+				}
+				if tc.list {
+					var envelope ConnectionsEnvelope
+					require.NoError(t, json.Unmarshal(response.Body.Bytes(), &envelope))
+					require.Equal(t, []Connection{expected}, envelope.Data)
+				} else {
+					var envelope ConnectionResponse
+					require.NoError(t, json.Unmarshal(response.Body.Bytes(), &envelope))
+					require.Equal(t, expected, envelope.Data)
+				}
+			})
+		}
+	}
+}
