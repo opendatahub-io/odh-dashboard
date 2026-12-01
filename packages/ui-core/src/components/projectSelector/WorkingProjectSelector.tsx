@@ -55,6 +55,7 @@ import {
 import SimpleSelect from '../SimpleSelect';
 import FieldGroupHelpLabelIcon from '../FieldGroupHelpLabelIcon';
 import DashboardModalFooter from '../DashboardModalFooter';
+import TruncatedText from '../TruncatedText';
 import './WorkingProjectSelector.scss';
 
 type Props = {
@@ -894,7 +895,13 @@ const WorkingProjectModal: React.FC<
                                       component="small"
                                       className="pf-v6-u-text-color-subtle"
                                     >
-                                      {getProjectDescription?.(name) || 'No description'}
+                                      <TruncatedText
+                                        maxLines={2}
+                                        tooltipMaxLines={20}
+                                        content={getProjectDescription?.(name) || 'No description'}
+                                        tabIndex={0}
+                                        data-testid={`working-project-description-${name}`}
+                                      />
                                     </Content>
                                   )}
                                 </Stack>

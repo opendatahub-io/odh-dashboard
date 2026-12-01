@@ -9,6 +9,7 @@ import {
 } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import * as ModArchCore from 'mod-arch-core';
 import EvalHubCoreLoader from '~/app/components/EvalHubCoreLoader';
+import { evalHubEvaluationsRoute } from '~/app/utilities/routes';
 
 jest.mock('@odh-dashboard/plugin-core/areas', () => ({
   ...jest.requireActual('@odh-dashboard/plugin-core/areas'),
@@ -62,12 +63,13 @@ const getRouterTree = (
   path: string | Partial<ReturnType<typeof useLocation>>,
   getInvalidRedirectPath: (ns: string) => string,
   outlet: React.ReactNode = <div data-testid="outlet-content">Outlet rendered</div>,
+  rootPath = '/',
 ) => (
   <MemoryRouter initialEntries={[path]}>
     <Observer />
     <Routes>
       <Route
-        path="/"
+        path={rootPath}
         element={<EvalHubCoreLoader getInvalidRedirectPath={getInvalidRedirectPath} />}
       >
         <Route path=":namespace/*" element={outlet} />
@@ -263,6 +265,13 @@ describe('EvalHubCoreLoader', () => {
 
     it('should recover from an invalid project using the page selector with UPS enabled', async () => {
       const user = userEvent.setup();
+      const updatePreferredNamespace = jest.fn();
+      mockUseNamespaceSelector.mockReturnValue({
+        ...mockUseNamespaceSelector(),
+        namespaces: [],
+        namespacesLoaded: false,
+        updatePreferredNamespace,
+      });
       renderWithRouter('/bad-project', mockGetRedirectPath);
 
       expect(screen.getByTestId('eval-hub-invalid-project')).toBeInTheDocument();
@@ -274,6 +283,7 @@ describe('EvalHubCoreLoader', () => {
       expect(screen.queryByTestId('eval-hub-invalid-project')).not.toBeInTheDocument();
       expect(screen.getByTestId('outlet-content')).toBeInTheDocument();
       expect(selectProject).toHaveBeenCalledWith({ name: 'project-b' });
+      expect(updatePreferredNamespace).not.toHaveBeenCalled();
     });
 
     it('should preserve child state within a project and reset it when switching projects', async () => {
@@ -322,13 +332,10 @@ describe('EvalHubCoreLoader', () => {
       expect(selectProject).not.toHaveBeenCalled();
     });
 
-    it.each([
-      WorkingProjectStatusValue.ProjectSourceError,
-      WorkingProjectStatusValue.NoProjectSelected,
-    ])('should prompt for selection on a bare route when shared status is %s', (status) => {
+    it('should prompt for selection on a bare route when no shared project is selected', () => {
       jest.mocked(useWorkingProject).mockReturnValue({
         ...jest.mocked(useWorkingProject)(),
-        status,
+        status: WorkingProjectStatusValue.NoProjectSelected,
         activeProject: null,
       });
       renderWithRouter('/', mockGetRedirectPath);
@@ -339,12 +346,126 @@ describe('EvalHubCoreLoader', () => {
       expect(screen.queryByTestId('header-content')).not.toBeInTheDocument();
     });
 
+    it.each(['/', '/project-a'])(
+      'should use shared projects when legacy namespaces are empty and not loaded at %s',
+      (path) => {
+        mockUseNamespaceSelector.mockReturnValue({
+          ...mockUseNamespaceSelector(),
+          namespaces: [],
+          namespacesLoaded: false,
+        });
+        renderWithRouter(path, mockGetRedirectPath);
+        expect(location.pathname).toBe('/project-a');
+        expect(screen.getByTestId('outlet-content')).toBeInTheDocument();
+        expect(screen.queryByTestId('eval-hub-no-projects')).not.toBeInTheDocument();
+      },
+    );
+
+    it('should show no projects when UPS is empty despite populated legacy namespaces', () => {
+      jest.mocked(useWorkingProject).mockReturnValue({
+        ...jest.mocked(useWorkingProject)(),
+        status: WorkingProjectStatusValue.EmptyList,
+        projects: [],
+        activeProject: null,
+      });
+      renderWithRouter('/project-a', mockGetRedirectPath);
+      expect(screen.getByTestId('eval-hub-no-projects')).toBeInTheDocument();
+      expect(screen.queryByTestId('outlet-content')).not.toBeInTheDocument();
+    });
+
+    it('should retain legacy project validation when UPS is disabled and shared projects are empty', () => {
+      jest
+        .mocked(useIsAreaAvailable)
+        .mockReturnValue({ status: false } as ReturnType<typeof useIsAreaAvailable>);
+      jest.mocked(useWorkingProject).mockReturnValue({
+        ...jest.mocked(useWorkingProject)(),
+        status: WorkingProjectStatusValue.EmptyList,
+        projects: [],
+        activeProject: null,
+      });
+      renderWithRouter('/project-a', mockGetRedirectPath);
+      expect(screen.getByTestId('outlet-content')).toBeInTheDocument();
+      expect(selectProject).not.toHaveBeenCalled();
+    });
+
+    it('should allow a host-validated project when UPS listing is unavailable', () => {
+      jest.mocked(useWorkingProject).mockReturnValue({
+        ...jest.mocked(useWorkingProject)(),
+        status: WorkingProjectStatusValue.ListingUnavailable,
+      });
+      mockUseNamespaceSelector.mockReturnValue({
+        ...mockUseNamespaceSelector(),
+        namespaces: [],
+        namespacesLoaded: false,
+      });
+      renderWithRouter('/project-a', mockGetRedirectPath);
+      expect(screen.getByTestId('outlet-content')).toBeInTheDocument();
+    });
+
     it.each([
-      '/project-a?tab=runs',
+      WorkingProjectStatusValue.ProjectSourceError,
+      WorkingProjectStatusValue.ProviderAbsent,
+    ])('should show unavailable rather than no projects when UPS status is %s', (status) => {
+      mockUseNamespaceSelector.mockReturnValue({
+        ...mockUseNamespaceSelector(),
+        namespaces: [],
+        namespacesLoaded: false,
+      });
+      jest.mocked(useWorkingProject).mockReturnValue({
+        ...jest.mocked(useWorkingProject)(),
+        status,
+        projects: [],
+        activeProject: null,
+      });
+      renderWithRouter('/project-a', mockGetRedirectPath);
+      expect(screen.getByRole('heading', { name: 'Projects unavailable' })).toBeInTheDocument();
+      expect(screen.queryByTestId('eval-hub-no-projects')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('eval-hub-invalid-project')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('outlet-content')).not.toBeInTheDocument();
+    });
+
+    it.each(['?tab=gallery', '?tab=evaluate', '?tab=runs', '/?tab=runs', ''])(
+      'should preserve the landing page tab and reset child state on project switch from %s',
+      async (suffix) => {
+        const path = `/evaluation/project-a${suffix}`;
+        const entry = {
+          pathname: new URL(path, 'http://localhost').pathname,
+          search: new URL(path, 'http://localhost').search,
+          state: { collection: { resource: { id: 'collection-a' } } },
+        };
+        const view = render(
+          getRouterTree(entry, evalHubEvaluationsRoute, <StatefulOutlet />, '/evaluation'),
+        );
+        fireEvent.change(screen.getByTestId('project-selection'), { target: { value: 'run-a' } });
+        expect(location.search).toBe(entry.search);
+        expect(selectProject).not.toHaveBeenCalled();
+
+        jest.mocked(useWorkingProject).mockReturnValue({
+          ...jest.mocked(useWorkingProject)(),
+          activeProject: { name: 'project-b' },
+        });
+        view.rerender(
+          getRouterTree(entry, evalHubEvaluationsRoute, <StatefulOutlet />, '/evaluation'),
+        );
+
+        await waitFor(() =>
+          expect(location.pathname).toBe(
+            `/evaluation/project-b${suffix.startsWith('/') ? '/' : ''}`,
+          ),
+        );
+        expect(location.search).toBe(entry.search);
+        expect(location.state).toBeNull();
+        expect(screen.getByTestId('project-selection')).toHaveValue('');
+      },
+    );
+
+    it.each([
       '/project-a/results/job-a?tab=runs#details',
       '/project-a/reconfigure/job-a',
       '/project-a/create/start?type=benchmark',
       '/project-a/create/start?type=collection',
+      '/project-a/create/collections/new?tab=evaluate',
+      '/project-a/create/single-benchmark?tab=gallery',
       '/project-a/create/collections/collection-a/edit',
       '/project-a/create/collections/collection-a/copy',
       '/project-a/compare?runs=run-a,run-b&experiments=experiment-a,experiment-b',
