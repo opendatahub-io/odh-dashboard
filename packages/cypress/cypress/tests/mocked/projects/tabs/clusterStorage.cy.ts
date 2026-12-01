@@ -527,7 +527,7 @@ describe('ClusterStorage', () => {
     updateClusterStorageModal.findPersistentStorageWarningCanNotEdit().should('exist');
   });
 
-  it('Delete cluster storage', () => {
+  it('should mark cluster storage for deletion while the PVC is terminating', () => {
     initInterceptors({});
     clusterStorage.visit('test-project');
     const clusterStorageRow = clusterStorage.getClusterStorageRow('Test Storage');
@@ -540,7 +540,25 @@ describe('ClusterStorage', () => {
       mock200Status({}),
     ).as('deleteClusterStorage');
 
+    const terminatingPvc = mockPVCK8sResource({ uid: 'test-id' });
+    terminatingPvc.metadata.deletionTimestamp = '2026-01-01T12:00:00Z';
+    terminatingPvc.metadata.finalizers = ['kubernetes.io/pvc-protection'];
+    cy.interceptK8sList(
+      { model: PVCModel, ns: 'test-project' },
+      mockK8sResourceList([
+        terminatingPvc,
+        mockPVCK8sResource({ name: 'active-storage', displayName: 'Active storage' }),
+      ]),
+    ).as('refreshClusterStorage');
+
     deleteModal.findSubmitButton().click();
     cy.wait('@deleteClusterStorage');
+    cy.wait('@refreshClusterStorage');
+
+    deleteModal.shouldBeOpen(false);
+    clusterStorageRow.shouldBeMarkedForDeletion();
+    clusterStorageRow.find().should('have.css', 'opacity', '0.5');
+    clusterStorageRow.findKebab().should('not.exist');
+    clusterStorage.getClusterStorageRow('Active storage').findKebab().should('be.enabled');
   });
 });
