@@ -1,6 +1,11 @@
-import { k8sGetResource, k8sListResourceItems } from '@openshift/dynamic-plugin-sdk-utils';
+import {
+  k8sGetResource,
+  k8sListResourceItems,
+  K8sStatusError,
+} from '@openshift/dynamic-plugin-sdk-utils';
 import { mockPodK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockPodK8sResource';
 import { WorkloadModel } from '@odh-dashboard/k8s-core/api/models';
+import { mock403Error, mock500Error } from '@odh-dashboard/k8s-core/__mocks__/mockK8sStatus';
 import { KUEUE_QUEUE_LABEL } from '@odh-dashboard/k8s-core/kueue/workloadStatus';
 import { mockLLMInferenceServiceK8sResource } from '@odh-dashboard/llmd-serving/__mocks__/mockLLMInferenceServiceK8sResource';
 import { fetchLLMdDeploymentStatus } from '../status';
@@ -63,6 +68,48 @@ describe('fetchLLMdDeploymentStatus', () => {
     expect(result?.status?.state).toBe('Loaded');
     expect(result?.status?.stoppedStates?.isRunning).toBe(true);
     expect(mockList).toHaveBeenCalledTimes(1);
+    expect(result?.podDiscovery).toBeUndefined();
+  });
+
+  it.each([
+    [new K8sStatusError(mock403Error({})), true, false],
+    [new K8sStatusError(mock403Error({})), false, true],
+    [new Error('Kubernetes request failed (HTTP 403)'), true, false],
+    [
+      new K8sStatusError(mock500Error({ message: 'Kubernetes request failed (HTTP 403)' })),
+      true,
+      true,
+    ],
+    [new Error('connection refused'), true, true],
+  ])(
+    'should preserve the service status on %p with allowForbiddenPodList set to %p',
+    async (error, allowForbiddenPodList, reported) => {
+      mockGet.mockResolvedValue(mockLLMInferenceServiceK8sResource({ isReady: true }) as never);
+      mockList.mockRejectedValue(error);
+
+      const result = await fetchLLMdDeploymentStatus('test-model', 'test-project', {
+        allowForbiddenPodList,
+      });
+
+      expect(result?.status?.state).toBe('Loaded');
+      expect(result?.podDiscovery?.error).toBe(reported ? error : undefined);
+    },
+  );
+
+  it('should preserve cancellation when the Pod list aborts', async () => {
+    const controller = new AbortController();
+    mockGet.mockResolvedValue(mockLLMInferenceServiceK8sResource({ isReady: true }) as never);
+    mockList.mockImplementation(() => {
+      controller.abort();
+      return Promise.reject(controller.signal.reason);
+    });
+
+    await expect(
+      fetchLLMdDeploymentStatus('test-model', 'test-project', {
+        allowForbiddenPodList: true,
+        signal: controller.signal,
+      }),
+    ).rejects.toMatchObject({ name: 'AbortError' });
   });
 
   it('keeps a queued deployment starting even when its Ready condition is stale', async () => {

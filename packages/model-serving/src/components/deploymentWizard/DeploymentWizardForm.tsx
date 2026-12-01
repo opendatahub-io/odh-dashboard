@@ -152,19 +152,26 @@ const DeploymentWizardForm: React.FC<DeploymentWizardFormProps> = ({
     switchToForm();
   };
 
-  const { onSave, onOverwrite, isLoading, isReadinessLoading, submitError, clearSubmitError } =
-    useModelDeploymentSubmit(
-      wizardFormData.state,
-      wizardFormData.deployMethodActivationInput,
-      lastUpdatedSource === 'form' ? formAsResources : yamlAsResources.resources,
-      validation,
-      externalData,
-      exitWizardOnSubmit,
-      viewMode,
-      wizardFormData.initialData,
-      existingDeployment,
-      yamlSubmitErrors,
-    );
+  const {
+    onSave,
+    onOverwrite,
+    isLoading,
+    isReadinessLoading,
+    accessError,
+    submitError,
+    clearSubmitError,
+  } = useModelDeploymentSubmit(
+    wizardFormData.state,
+    wizardFormData.deployMethodActivationInput,
+    lastUpdatedSource === 'form' ? formAsResources : yamlAsResources.resources,
+    validation,
+    externalData,
+    exitWizardOnSubmit,
+    viewMode,
+    wizardFormData.initialData,
+    existingDeployment,
+    yamlSubmitErrors,
+  );
 
   const externalDataReady = isExternalDataReady(externalData);
 
@@ -172,9 +179,10 @@ const DeploymentWizardForm: React.FC<DeploymentWizardFormProps> = ({
     () => (
       <ModelDeploymentWizardFooter
         error={submitError}
+        accessError={accessError}
         clearError={clearSubmitError}
         isLoading={isLoading}
-        isSubmitDisabled={!externalDataReady || isReadinessLoading}
+        isSubmitDisabled={!externalDataReady || isReadinessLoading || !!accessError}
         submitButtonText={primaryButtonText}
         onOverwrite={onOverwrite}
         onRefresh={onRefresh}
@@ -183,6 +191,7 @@ const DeploymentWizardForm: React.FC<DeploymentWizardFormProps> = ({
     ),
     [
       submitError,
+      accessError,
       clearSubmitError,
       isLoading,
       externalDataReady,
@@ -267,6 +276,7 @@ const DeploymentWizardForm: React.FC<DeploymentWizardFormProps> = ({
                 isSubmitDisabled={
                   !externalDataReady ||
                   isReadinessLoading ||
+                  !!accessError ||
                   (viewMode === 'yaml-edit' ? !yaml?.yaml : !validation.isAllValid)
                 }
                 onSave={onSave}
@@ -275,6 +285,7 @@ const DeploymentWizardForm: React.FC<DeploymentWizardFormProps> = ({
                 onRefresh={onRefresh}
                 isLoading={isLoading}
                 error={submitError}
+                accessError={accessError}
                 clearError={clearSubmitError}
                 deploymentName={wizardFormData.state.k8sNameDesc.data.name}
               />

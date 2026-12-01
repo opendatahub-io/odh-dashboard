@@ -1,31 +1,20 @@
 import * as React from 'react';
 import { act, render } from '@testing-library/react';
-import type { K8sModelCommon, WatchK8sResource } from '@openshift/dynamic-plugin-sdk-utils';
+import {
+  useK8sWatchResource,
+  type K8sModelCommon,
+  type WatchK8sResource,
+} from '@openshift/dynamic-plugin-sdk-utils';
+import useK8sWatchResourceList from '../../hooks/useK8sWatchResourceList';
 import { SharedWatchProvider } from '../SharedWatchProvider';
 import { WatchLeaseContext, WatchLeaseRegistry } from '../watchLeaseRegistry';
 
-// The provider's watch entries call the raw (non-leasing) watch hook; mock it with a
-// mount-tracking effect so entry mounts/unmounts are observable without a transport.
-jest.mock('../../hooks/useK8sWatchResourceList', () => {
-  const actualReact = jest.requireActual('react');
-  const mounts: number[] = [];
-  const mockUseRaw = jest.fn(() => {
-    actualReact.useEffect(() => {
-      mounts.push(1);
-      return () => {
-        mounts.pop();
-      };
-    }, []);
-    return [[], false, undefined];
-  });
-  return { __esModule: true, useK8sWatchResourceListRaw: mockUseRaw, __mounts: mounts };
-});
+jest.mock('@openshift/dynamic-plugin-sdk-utils', () => ({
+  useK8sWatchResource: jest.fn(),
+}));
 
-// eslint-disable-next-line @typescript-eslint/no-var-requires
-const mockedModule = jest.requireMock('../../hooks/useK8sWatchResourceList') as {
-  useK8sWatchResourceListRaw: jest.Mock;
-  __mounts: number[];
-};
+const mockSdkWatch = jest.mocked(useK8sWatchResource);
+const activeWatchRefs = new Set<symbol>();
 
 const model: K8sModelCommon = {
   apiGroup: 'serving.kserve.io',
@@ -43,23 +32,27 @@ const resource: WatchK8sResource = {
   namespace: 'test-project',
 };
 
-/** Simulates a watch consumer: acquires a lease while mounted. */
-const LeaseConsumer: React.FC = () => {
-  const registry = React.useContext(WatchLeaseContext);
-  React.useEffect(() => {
-    registry?.acquire('test-key', { resource, model });
-    return () => registry?.release('test-key');
-  }, [registry]);
+const LeaseConsumer: React.FC<{ watchResource?: WatchK8sResource }> = ({
+  watchResource = resource,
+}) => {
+  useK8sWatchResourceList(watchResource, model);
   return null;
 };
-
-const mountedEntryCount = (): number => mockedModule.__mounts.length;
 
 describe('SharedWatchProvider', () => {
   beforeEach(() => {
     jest.useFakeTimers();
-    mockedModule.useK8sWatchResourceListRaw.mockClear();
-    mockedModule.__mounts.length = 0;
+    mockSdkWatch.mockClear();
+    mockSdkWatch.mockImplementation(function useMockSdkWatch<T>() {
+      React.useEffect(() => {
+        const ref = Symbol('SDK watch reference');
+        activeWatchRefs.add(ref);
+        return () => {
+          activeWatchRefs.delete(ref);
+        };
+      }, []);
+      return [undefined as T, false, undefined];
+    });
   });
 
   afterEach(() => {
@@ -80,7 +73,7 @@ describe('SharedWatchProvider', () => {
     );
     expect(container.textContent).toBe('content');
     expect(seen).toBeInstanceOf(WatchLeaseRegistry);
-    expect(mountedEntryCount()).toBe(0);
+    expect(activeWatchRefs.size).toBe(0);
   });
 
   it('mounts one watch entry per lease and keeps it across consumer unmount within the grace period', () => {
@@ -89,11 +82,12 @@ describe('SharedWatchProvider', () => {
         <LeaseConsumer />
       </SharedWatchProvider>,
     );
-    expect(mountedEntryCount()).toBe(1);
+    expect(activeWatchRefs.size).toBe(2);
 
     // Consumer unmounts (navigation transition); the entry must stay mounted.
     rerender(<SharedWatchProvider gracePeriodMs={1000}>{null}</SharedWatchProvider>);
-    expect(mountedEntryCount()).toBe(1);
+    expect(activeWatchRefs.size).toBe(1);
+    const [retainedWatchRef] = activeWatchRefs;
 
     // A new consumer remounts before the grace period; still exactly one entry.
     rerender(
@@ -101,7 +95,11 @@ describe('SharedWatchProvider', () => {
         <LeaseConsumer />
       </SharedWatchProvider>,
     );
-    expect(mountedEntryCount()).toBe(1);
+    act(() => {
+      jest.advanceTimersByTime(1000);
+    });
+    expect(activeWatchRefs.size).toBe(2);
+    expect(activeWatchRefs.has(retainedWatchRef)).toBe(true);
   });
 
   it('unmounts the watch entry after the grace period once the last consumer is gone', () => {
@@ -110,7 +108,7 @@ describe('SharedWatchProvider', () => {
         <LeaseConsumer />
       </SharedWatchProvider>,
     );
-    expect(mountedEntryCount()).toBe(1);
+    expect(activeWatchRefs.size).toBe(2);
 
     rerender(<SharedWatchProvider gracePeriodMs={1000}>{null}</SharedWatchProvider>);
     act(() => {
@@ -118,7 +116,7 @@ describe('SharedWatchProvider', () => {
     });
     // The provider re-rendered without the entry.
     rerender(<SharedWatchProvider gracePeriodMs={1000}>{null}</SharedWatchProvider>);
-    expect(mountedEntryCount()).toBe(0);
+    expect(activeWatchRefs.size).toBe(0);
 
     // A late consumer mounts a fresh entry.
     rerender(
@@ -126,8 +124,26 @@ describe('SharedWatchProvider', () => {
         <LeaseConsumer />
       </SharedWatchProvider>,
     );
-    expect(mountedEntryCount()).toBe(1);
+    expect(activeWatchRefs.size).toBe(2);
 
     unmount();
+  });
+
+  it('should share one SDK watch identity across different matchLabels key orders', () => {
+    const first = { ...resource, selector: { matchLabels: { z: 'last', a: 'first' } } };
+    const second = { ...resource, selector: { matchLabels: { a: 'first', z: 'last' } } };
+
+    render(
+      <SharedWatchProvider>
+        <LeaseConsumer watchResource={first} />
+        <LeaseConsumer watchResource={second} />
+      </SharedWatchProvider>,
+    );
+
+    expect(activeWatchRefs.size).toBe(3);
+    expect(mockSdkWatch.mock.calls.length).toBeGreaterThanOrEqual(3);
+    for (const [sdkResource] of mockSdkWatch.mock.calls) {
+      expect(JSON.stringify(sdkResource?.selector?.matchLabels)).toBe('{"a":"first","z":"last"}');
+    }
   });
 });

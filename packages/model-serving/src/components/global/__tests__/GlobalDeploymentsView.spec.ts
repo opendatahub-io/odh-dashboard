@@ -1,4 +1,5 @@
 import { K8sStatusError } from '@odh-dashboard/k8s-core';
+import { K8sStatusError as SdkK8sStatusError } from '@openshift/dynamic-plugin-sdk-utils';
 import {
   classifyDeploymentErrors,
   getForbiddenPlatformErrors,
@@ -46,6 +47,33 @@ describe('getForbiddenPlatformErrors', () => {
 });
 
 describe('classifyDeploymentErrors', () => {
+  it.each([K8sStatusError, SdkK8sStatusError])(
+    'should use the structured status code from %p before the message',
+    (StatusError) => {
+      const status = { kind: 'Status', apiVersion: 'v1', status: 'Failure' } as const;
+      const failure = new StatusError({
+        ...status,
+        message: 'upstream request was forbidden',
+        reason: 'InternalError',
+        code: 500,
+      });
+      const denial = new StatusError({
+        ...status,
+        message: 'access denied',
+        reason: 'Forbidden',
+        code: 403,
+      });
+
+      expect(
+        classifyDeploymentErrors({ kserve: [failure], 'llmd-serving': [denial] }, [], true),
+      ).toEqual({
+        pageErrors: [failure],
+        forbiddenPlatforms: ['llmd-serving'],
+        partialForbiddenPlatforms: [],
+      });
+    },
+  );
+
   it('returns no forbidden platforms while deployments are loading', () => {
     const result = classifyDeploymentErrors(
       { kserve: [forbiddenError()] },

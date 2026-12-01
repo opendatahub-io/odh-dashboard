@@ -17,8 +17,9 @@ export const SHARED_WATCH_GRACE_PERIOD_MS = 5_000;
  * "Attempted to create multiple websockets" and leaking a stale socket.
  *
  * The SDK deduplicates watches by refcount, so the lease holder is just one more
- * reference: while any consumer is mounted, or within the grace period after the last
- * one leaves, exactly one WebSocket exists per resource/namespace.
+ * reference to a watch for the same SDK ID. The SDK reuses that ID across transport
+ * options. Keep options constant for a given watch across subscribers and remounts
+ * during the grace period. New options take effect after all SDK references are released.
  */
 const WatchLeaseEntry: React.FC<{ request: WatchLeaseRequest }> = ({ request }) => {
   useK8sWatchResourceListRaw(request.resource, request.model, request.options);

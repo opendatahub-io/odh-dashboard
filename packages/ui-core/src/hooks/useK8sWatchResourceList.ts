@@ -67,17 +67,27 @@ const useK8sWatchResourceList = <T extends K8sResourceCommon[]>(
   initModel?: K8sModelCommon,
   options?: K8sWatchOptions,
 ): K8sWatchResult<T> => {
-  const result = useK8sWatchResourceListRaw<T>(initResource, initModel, options);
-
   const registry = React.useContext(WatchLeaseContext);
+  const resource = React.useMemo(() => {
+    const selector = initResource?.selector;
+    if (!registry || !initResource || !selector?.matchLabels) {
+      return initResource;
+    }
+    // The SDK serializes the selector for its watch ID before encoding it for the wire.
+    const { matchLabels, ...otherFields } = selector;
+    const sortedLabels = Object.fromEntries(
+      Object.entries(matchLabels).toSorted(([a], [b]) => a.localeCompare(b)),
+    );
+    return { ...initResource, selector: { ...otherFields, matchLabels: sortedLabels } };
+  }, [registry, initResource]);
+  const result = useK8sWatchResourceListRaw<T>(resource, initModel, options);
+
   // Content-based key: remounts of the same watch produce the same key regardless of
   // object identity (inline resource/options objects churn identity per render).
   const leaseKey = React.useMemo(
     () =>
-      registry && initResource != null
-        ? getWatchLeaseKey(initResource, initModel, options)
-        : undefined,
-    [registry, initResource, initModel, options],
+      registry && resource != null ? getWatchLeaseKey(resource, initModel, options) : undefined,
+    [registry, resource, initModel, options],
   );
 
   // Full deps on purpose: identity churn re-runs this effect, but the lease absorbs it —
@@ -85,12 +95,12 @@ const useK8sWatchResourceList = <T extends K8sResourceCommon[]>(
   // tick cancels it, so the held watch and its entry are unaffected. No refs, no
   // render-phase writes.
   React.useEffect(() => {
-    if (!registry || !leaseKey || initResource == null) {
+    if (!registry || !leaseKey || resource == null) {
       return undefined;
     }
-    registry.acquire(leaseKey, { resource: initResource, model: initModel, options });
+    registry.acquire(leaseKey, { resource, model: initModel, options });
     return () => registry.release(leaseKey);
-  }, [registry, leaseKey, initResource, initModel, options]);
+  }, [registry, leaseKey, resource, initModel, options]);
 
   return result;
 };

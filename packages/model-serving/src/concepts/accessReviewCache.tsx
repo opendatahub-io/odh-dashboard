@@ -20,6 +20,7 @@ export const AccessReviewCacheProvider: React.FC<{ children: React.ReactNode }> 
 }) => {
   const core = React.useContext(HostApiCoreContext);
   const cacheRef = React.useRef(new Map<string, CacheEntry>());
+  const lastSweepRef = React.useRef(0);
   const currentCoreRef = React.useRef(core);
   const generationRef = React.useRef(0);
 
@@ -44,16 +45,27 @@ export const AccessReviewCacheProvider: React.FC<{ children: React.ReactNode }> 
       // Rechecks must use the fresh, strict host operation. An initial review may fail open.
       const key = JSON.stringify([recheck, attributes]);
       const cache = cacheRef.current;
+      const now = Date.now();
       const cached = cache.get(key);
       if (cached) {
         if ('timestamp' in cached) {
-          if (Date.now() - cached.timestamp < ACCESS_REVIEW_CACHE_TTL_MS) {
+          if (now - cached.timestamp < ACCESS_REVIEW_CACHE_TTL_MS) {
             return cached.value;
           }
           cache.delete(key);
         } else {
           // An identical review is already in flight; share it.
           return cached.promise;
+        }
+      }
+      // Prune entries for rows that will never remount. Limit sweeps to once per
+      // TTL so a burst of new row reviews does not repeatedly scan the cache.
+      if (now - lastSweepRef.current >= ACCESS_REVIEW_CACHE_TTL_MS) {
+        lastSweepRef.current = now;
+        for (const [cachedKey, entry] of cache) {
+          if ('timestamp' in entry && now - entry.timestamp >= ACCESS_REVIEW_CACHE_TTL_MS) {
+            cache.delete(cachedKey);
+          }
         }
       }
       const generation = generationRef.current;

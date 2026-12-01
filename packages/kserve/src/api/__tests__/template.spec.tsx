@@ -128,6 +128,21 @@ describe('useFetchTemplates identity churn (RHAII stub shape)', () => {
     jest.clearAllMocks();
   });
 
+  it('should preserve the bridge error and its changes without requesting OpenShift templates', () => {
+    const templates: TemplateKind[] = [];
+    const error = new Error('Template bridge unavailable');
+    mockUseTemplates.mockReturnValue([templates, true, error]);
+    const { result, rerender } = renderHook(() => useFetchTemplates('test-project'), {
+      wrapper: makeWrapper(false),
+    });
+
+    expect(result.current.error).toBe(error);
+    mockUseTemplates.mockReturnValue([templates, true, undefined]);
+    rerender();
+    expect(result.current.error).toBeUndefined();
+    expect(mockK8sListResourceItems).not.toHaveBeenCalled();
+  });
+
   it('RHAII-like stub: fresh [] per render must not loop', async () => {
     let calls = 0;
     // Mimic the RHAII host: useTemplates returns a NEW empty array every render.

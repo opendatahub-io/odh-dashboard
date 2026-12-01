@@ -13,10 +13,12 @@ import {
   k8sGetResource,
   k8sListResourceItems,
   k8sPatchResource,
+  K8sStatusError as SdkK8sStatusError,
 } from '@openshift/dynamic-plugin-sdk-utils';
 import { SupportedArea } from '@odh-dashboard/plugin-core/areas';
 import type { K8sAPIOptions, K8sWatchResult, PodKind } from '@odh-dashboard/k8s-core';
 import { applyK8sAPIOptions } from '@odh-dashboard/k8s-core';
+import { getGenericErrorCode } from '@odh-dashboard/k8s-core/api/errorUtils';
 import { PodModel } from '@odh-dashboard/k8s-core/api/models';
 import { groupVersionKind } from '@odh-dashboard/k8s-core/api/k8sUtils';
 import useK8sWatchResourceList from '@odh-dashboard/ui-core/hooks/useK8sWatchResourceList';
@@ -307,10 +309,9 @@ export const fetchLLMdDeploymentStatus = async (
     throw error;
   }
 
-  // Pod listing is auxiliary: a failure (e.g. RBAC denial on pods) must not kill
-  // the status computation — the watch path tolerates pod errors the same way.
-  // Compute status with an empty pod list if listing fails.
+  // Always compute status from the resource when auxiliary Pod diagnostics fail.
   let deploymentPods: PodKind[] = [];
+  let podListError: Error | undefined;
   try {
     deploymentPods = await k8sListResourceItems<PodKind>(
       applyK8sAPIOptions(
@@ -326,8 +327,20 @@ export const fetchLLMdDeploymentStatus = async (
         options,
       ),
     );
-  } catch {
-    // The LLMInferenceService status is authoritative for the state machine.
+  } catch (error) {
+    options?.signal?.throwIfAborted();
+    // Hosts that omit the policy keep the legacy best-effort behavior.
+    if (options?.allowForbiddenPodList !== undefined) {
+      const code =
+        error instanceof SdkK8sStatusError ? error.status.code : getGenericErrorCode(error);
+      const isForbidden =
+        code === undefined
+          ? error instanceof Error && error.message === 'Kubernetes request failed (HTTP 403)'
+          : code === 403;
+      if (!options.allowForbiddenPodList || !isForbidden) {
+        podListError = error instanceof Error ? error : new Error(String(error));
+      }
+    }
   }
 
   const kueueStatus =
@@ -347,5 +360,6 @@ export const fetchLLMdDeploymentStatus = async (
     modelServingPlatformId: SupportedArea.LLMD_SERVING,
     model: inferenceService,
     status: getLLMdDeploymentStatus(inferenceService, deploymentPods, kueueStatus),
+    ...(podListError && { podDiscovery: { pods: [], loaded: true, error: podListError } }),
   };
 };

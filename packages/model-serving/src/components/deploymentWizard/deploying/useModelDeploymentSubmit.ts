@@ -1,5 +1,5 @@
 import React from 'react';
-import { useSecretOps } from '@odh-dashboard/plugin-core';
+import { useAccessReviewStatus, useSecretOps } from '@odh-dashboard/plugin-core';
 import { SupportedArea } from '@odh-dashboard/plugin-core/areas';
 import { getServingRuntimeFromTemplate, isTemplateKind } from '@odh-dashboard/model-serving/shared';
 import { ModelServingDataContext } from '@odh-dashboard/model-serving/shared/contexts/ModelServingDataContext';
@@ -20,6 +20,7 @@ import { ModelDeploymentWizardViewMode } from '../ModelDeploymentWizard';
 import { ExternalDataMap, isExternalDataReady } from '../ExternalDataLoader';
 import { useModelDeployedTracking } from '../../../shared/tracking/useModelDeployedTracking';
 import { useDeploymentOutcomeRegistrar } from '../../../concepts/useModelDeploymentNotification';
+import { requiresNewConnectionSecret } from '../../../concepts/connectionUtils';
 import {
   GATED_DEPLOYMENT_PLATFORMS,
   useDeploymentModelAccess,
@@ -47,6 +48,7 @@ export const useModelDeploymentSubmit = (
   isLoading: boolean;
   isReady: boolean;
   isReadinessLoading: boolean;
+  accessError?: string;
   submitError: Error | null;
   clearSubmitError: () => void;
 } => {
@@ -73,10 +75,13 @@ export const useModelDeploymentSubmit = (
   const { deploymentPolicy } = React.useContext(ModelServingDataContext);
   const platform = deployMethod?.properties.platform ?? '';
   const modelNamespace = resources.model?.metadata.namespace;
+  // The connection writer uses the form project first, even when the model uses
+  // a namespace supplied in YAML.
+  const connectionNamespace = formState.project.projectName || modelNamespace;
   const targetNamespace =
     platform === SupportedArea.LLMD_SERVING && modelNamespace
       ? modelNamespace
-      : formState.project.projectName || modelNamespace;
+      : connectionNamespace;
   const shouldReviewCreate = Boolean(
     deploymentPolicy?.reviewCreateAccess &&
       !existingDeployment &&
@@ -89,18 +94,37 @@ export const useModelDeploymentSubmit = (
     undefined,
     shouldReviewCreate && !!targetNamespace,
   );
-  let createAccessError: string | undefined;
+  const shouldReviewSecretCreate =
+    shouldReviewCreate && requiresNewConnectionSecret(formState.modelLocationData.data);
+  const secretCreateReview = useAccessReviewStatus(
+    { verb: 'create', group: '', resource: 'secrets', namespace: connectionNamespace },
+    shouldReviewSecretCreate && !!connectionNamespace,
+  );
+
+  let accessError: string | undefined;
   if (shouldReviewCreate && !canCreate) {
     if (!targetNamespace) {
-      createAccessError = 'Select a project before deploying.';
+      accessError = 'Select a project before deploying.';
     } else if (!createReviewLoaded) {
-      createAccessError = 'Checking your permission to deploy with this platform…';
+      accessError = 'Checking your permission to deploy with this platform…';
     } else if (createReviewErrored) {
-      createAccessError =
+      accessError =
         'Unable to verify your permission to deploy with this platform. Try again later.';
     } else {
-      createAccessError =
+      accessError =
         'You do not have permission to deploy with this platform in the selected project.';
+    }
+  } else if (shouldReviewSecretCreate && !secretCreateReview.allowed) {
+    if (!connectionNamespace) {
+      accessError = 'Select a project before deploying.';
+    } else if (!secretCreateReview.loaded) {
+      accessError = 'Checking your permission to create a connection Secret…';
+    } else if (secretCreateReview.errored) {
+      accessError =
+        'Unable to verify your permission to create a connection Secret. Try again later.';
+    } else {
+      accessError =
+        'You do not have permission to create a connection Secret in the selected project.';
     }
   }
 
@@ -110,8 +134,9 @@ export const useModelDeploymentSubmit = (
     !preDeployExtensionsLoaded ||
     !postDeployExtensionsLoaded ||
     !outcomeExtensionsLoaded ||
-    (shouldReviewCreate && !!targetNamespace && !createReviewLoaded);
-  const isReady = !isReadinessLoading && !!deployMethod && !createAccessError;
+    (shouldReviewCreate && !!targetNamespace && !createReviewLoaded) ||
+    (shouldReviewSecretCreate && !!connectionNamespace && !secretCreateReview.loaded);
+  const isReady = !isReadinessLoading && !!deployMethod && !accessError;
 
   const [submitError, setSubmitError] = React.useState<Error | null>(null);
   const [isLoading, setIsLoading] = React.useState(false);
@@ -143,7 +168,7 @@ export const useModelDeploymentSubmit = (
         }
         if (!isReady) {
           throw new Error(
-            createAccessError ??
+            accessError ??
               'Deploy method or extensions not loaded or could not be inferred from resources',
           );
         }
@@ -215,7 +240,7 @@ export const useModelDeploymentSubmit = (
       resources.model,
       resources.server,
       isReady,
-      createAccessError,
+      accessError,
       deployMethod,
       formState,
       secretOps,
@@ -237,6 +262,7 @@ export const useModelDeploymentSubmit = (
       isLoading,
       isReady,
       isReadinessLoading,
+      accessError: isReadinessLoading ? undefined : accessError,
       submitError,
       clearSubmitError: () => setSubmitError(null),
     }),
@@ -246,6 +272,7 @@ export const useModelDeploymentSubmit = (
       isLoading,
       isReady,
       isReadinessLoading,
+      accessError,
       submitError,
     ],
   );

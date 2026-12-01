@@ -152,6 +152,32 @@ describe('AccessReviewCacheProvider', () => {
     expect(checkAccess).toHaveBeenCalledTimes(2);
   });
 
+  it('should evict expired row reviews when a different review is inserted', async () => {
+    const core = createCore(jest.fn().mockResolvedValue(true));
+    const { rerender, result } = renderHook(
+      ({ name }) => useAccessReview({ ...attributes, name }),
+      {
+        initialProps: { name: 'retired-model' },
+        wrapper: ({ children }: React.PropsWithChildren) => (
+          <HostApiCoreContext.Provider value={core}>
+            <AccessReviewCacheProvider>{children}</AccessReviewCacheProvider>
+          </HostApiCoreContext.Provider>
+        ),
+      },
+    );
+
+    await waitFor(() => expect(result.current).toEqual([true, true]));
+    act(() => jest.advanceTimersByTime(31_000));
+    const deleteEntry = jest.spyOn(Map.prototype, 'delete');
+    try {
+      rerender({ name: 'replacement-model' });
+      await waitFor(() => expect(result.current).toEqual([true, true]));
+      expect(deleteEntry).toHaveBeenCalledWith(expect.stringContaining('"name":"retired-model"'));
+    } finally {
+      deleteEntry.mockRestore();
+    }
+  });
+
   it('does not cache failed reviews', async () => {
     const checkAccess = jest
       .fn<Promise<boolean>, []>()

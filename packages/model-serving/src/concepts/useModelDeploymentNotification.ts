@@ -20,16 +20,9 @@ import { Deployment, isModelServingPlatformFetchDeploymentStatus } from '../../e
 const MAX_EXTENSION_WAIT_POLLS = 30;
 const MAX_EDIT_RECONCILIATION_POLLS = 10;
 
-/** Total poll cap for the outcome watcher — bounds the time the watcher can spend
- * REPOLLing on a non-terminal state (e.g. a Kueue-gated deployment that is never
- * admitted, or a pod-list 403 that suppresses the fast-failure signal). When it
- * fires, warn once and switch to SLOW_POLL_INTERVAL polling so a verdict landing
- * after the cap (e.g. admission of a long-pending deployment) is still reported,
- * up to MAX_SLOW_POLLS.
- *
- * The cap only applies to deployments that never showed progress (see
- * isProgressingState); a deployment doing real work keeps polling until its
- * outcome arrives.
+/** Fast-poll budget for the outcome watcher. All continued polling slows down
+ * after this point. Warn and stop after MAX_SLOW_POLLS only if the deployment
+ * has never shown progress, such as a Kueue-gated deployment awaiting admission.
  *
  * The cap must exceed the worst-case time for a legitimate failure verdict to
  * surface: k8s's default ProgressDeadlineSeconds is 600s (200 polls at 3s), so
@@ -38,7 +31,7 @@ const MAX_EDIT_RECONCILIATION_POLLS = 10;
  * margin covers controller latency and the extension-wait budget (30 polls). */
 const MAX_TOTAL_POLLS = 250;
 
-/** Poll interval used once the total cap fires on a never-progressed deployment. */
+/** Poll interval after the fast-poll budget. */
 const SLOW_POLL_INTERVAL = 30_000;
 
 /** Slow-phase hard stop, sized in wall-clock terms (~1 h at SLOW_POLL_INTERVAL):
@@ -124,19 +117,19 @@ export const useDeploymentOutcomeRegistrar = (): DeploymentOutcomeRegistrar => {
       let extensionWaitPolls = 0;
       let totalPolls = 0;
       let slowPolls = 0;
-      // Progress evidence exempts the deployment from the poll cap — see MAX_TOTAL_POLLS.
+      // Progress exempts the deployment from the timeout warning and hard stop.
       let hasObservedProgress = false;
       let hasWarnedTimeout = false;
+      let hasWarnedPodList = false;
 
       registerNotification({
         callbackDelay: FAST_POLL_INTERVAL,
         callback: async (signal) => {
           try {
+            signal.throwIfAborted();
             totalPolls += 1;
-            // Cap applies only to never-progressed deployments (see MAX_TOTAL_POLLS);
-            // a progressing deployment's eventual outcome toast must not be lost.
-            const pastCap = totalPolls > MAX_TOTAL_POLLS && !hasObservedProgress;
-            if (pastCap) {
+            const shouldPollSlowly = totalPolls > MAX_TOTAL_POLLS;
+            if (shouldPollSlowly && !hasObservedProgress) {
               if (!hasWarnedTimeout) {
                 hasWarnedTimeout = true;
                 notification.warning(
@@ -150,7 +143,7 @@ export const useDeploymentOutcomeRegistrar = (): DeploymentOutcomeRegistrar => {
               }
             }
             const repoll = (): RepollNotificationWatcherResponse =>
-              pastCap
+              shouldPollSlowly
                 ? { status: NotificationResponseStatus.REPOLL, callbackDelay: SLOW_POLL_INTERVAL }
                 : { status: NotificationResponseStatus.REPOLL };
 
@@ -183,11 +176,17 @@ export const useDeploymentOutcomeRegistrar = (): DeploymentOutcomeRegistrar => {
             if (signal.aborted) {
               return { status: NotificationResponseStatus.STOP };
             }
-            const deploymentStatus = fetchedDeployment?.status;
-
-            const currentStatus = deploymentStatus;
+            const currentStatus = fetchedDeployment?.status;
             if (!currentStatus) {
               return { status: NotificationResponseStatus.STOP };
+            }
+            const podListError = fetchedDeployment.podDiscovery?.error;
+            if (podListError && !hasWarnedPodList) {
+              hasWarnedPodList = true;
+              notification.warning(
+                'Deployment pod diagnostics unavailable',
+                `Unable to list deployment pods. Monitoring will continue using the deployment status. ${podListError.message}`,
+              );
             }
 
             const deploymentState = currentStatus.state;

@@ -315,6 +315,7 @@ export type ModelServingPlatformFetchDeploymentStatus<D extends Deployment = Dep
   >;
 
 export type DeploymentStatusFetchOptions = K8sAPIOptions & {
+  /** Pass the host's Kueue capability explicitly. If omitted, KServe enables lookup and llm-d skips it. */
   includeKueue?: boolean;
   allowForbiddenPodList?: boolean;
 };

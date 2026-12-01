@@ -4,6 +4,7 @@ import { PluginStoreProvider } from '@openshift/dynamic-plugin-sdk';
 import { PluginStore } from '@odh-dashboard/plugin-core';
 import { HostApiCoreContext, type HostApiCoreServices } from '@odh-dashboard/plugin-core/host-api';
 import { ModelServingDataContext } from '../../../../shared/contexts/ModelServingDataContext';
+import { ModelLocationType } from '../../../../shared/types/form-data';
 import { mockDeploymentWizardState } from '../../../../__tests__/mockUtils';
 import { useDeployMethod } from '../useDeployMethod';
 import { useWizardFieldApply } from '../../useWizardFieldApply';
@@ -62,7 +63,17 @@ const configureReadiness = (pending?: string, platform = 'llmd-serving') => {
 
 const renderSubmit = (
   core?: HostApiCoreServices,
-  { initialNamespace = 'test-project', reviewCreateAccess = false } = {},
+  {
+    initialNamespace = 'test-project',
+    reviewCreateAccess = false,
+    locationType,
+    modelNamespace,
+  }: {
+    initialNamespace?: string;
+    reviewCreateAccess?: boolean;
+    locationType?: ModelLocationType;
+    modelNamespace?: string;
+  } = {},
 ) => {
   const store = new PluginStore({});
   const servingData = { deploymentPolicy: { reviewCreateAccess } };
@@ -70,13 +81,23 @@ const renderSubmit = (
   return renderHook(
     ({ namespace }: { namespace: string } = { namespace: 'test-project' }) =>
       useModelDeploymentSubmit(
-        mockDeploymentWizardState({ state: { project: { projectName: namespace } } }).state,
+        mockDeploymentWizardState({
+          state: {
+            project: { projectName: namespace },
+            createConnectionData: { data: { saveConnection: false } },
+            modelLocationData: {
+              data: locationType
+                ? { type: locationType, fieldValues: { URI: 'hf://test/model' } }
+                : undefined,
+            },
+          },
+        }).state,
         { modelLocationData: { data: undefined } },
         {
           model: {
             kind: 'LLMInferenceService',
             apiVersion: 'serving.kserve.io/v1alpha2',
-            metadata: { name: 'test-model', namespace },
+            metadata: { name: 'test-model', namespace: modelNamespace ?? namespace },
           },
         },
         { isAllValid: true } as Parameters<typeof useModelDeploymentSubmit>[3],
@@ -114,16 +135,89 @@ describe('useModelDeploymentSubmit readiness', () => {
 
   it('does not add a create review on a host that has not opted in', () => {
     const checkAccess = jest.fn().mockResolvedValue(false);
-    const { result } = renderSubmit({
-      dashboardNamespace: 'application-namespace',
-      checkAccess,
-      fetchDashboardConfig: jest.fn(),
-      fetchClusterSettings: jest.fn(),
-      updateClusterSettings: jest.fn(),
-    });
+    const { result } = renderSubmit(
+      {
+        dashboardNamespace: 'application-namespace',
+        checkAccess,
+        fetchDashboardConfig: jest.fn(),
+        fetchClusterSettings: jest.fn(),
+        updateClusterSettings: jest.fn(),
+      },
+      { locationType: ModelLocationType.NEW },
+    );
 
     expect(result.current.isReady).toBe(true);
     expect(checkAccess).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['allowed', true, undefined],
+    ['denied', false, 'You do not have permission to create a connection Secret'],
+    ['failed', false, 'Unable to verify your permission to create a connection Secret'],
+  ])(
+    'should gate an unsaved connection when the Secret review is %s',
+    async (verdict, allowed, error) => {
+      const checkAccess = jest.fn().mockResolvedValueOnce(true);
+      if (verdict === 'failed') {
+        checkAccess.mockRejectedValueOnce(new Error('request failed'));
+      } else {
+        checkAccess.mockResolvedValueOnce(allowed);
+      }
+      const { result } = renderSubmit(
+        {
+          dashboardNamespace: 'application-namespace',
+          checkAccess,
+          fetchDashboardConfig: jest.fn(),
+          fetchClusterSettings: jest.fn(),
+          updateClusterSettings: jest.fn(),
+        },
+        {
+          reviewCreateAccess: true,
+          locationType: ModelLocationType.NEW,
+          modelNamespace: 'yaml-project',
+        },
+      );
+
+      expect(result.current.isReady).toBe(false);
+      await waitFor(() => expect(result.current.isReadinessLoading).toBe(false));
+      expect(checkAccess).toHaveBeenCalledWith(
+        expect.objectContaining({ resource: 'llminferenceservices', namespace: 'yaml-project' }),
+      );
+      expect(checkAccess).toHaveBeenCalledWith(
+        expect.objectContaining({
+          group: '',
+          resource: 'secrets',
+          verb: 'create',
+          namespace: 'test-project',
+        }),
+      );
+      expect(result.current.isReady).toBe(allowed);
+      if (error) {
+        expect(result.current.accessError).toContain(error);
+        await act(async () => result.current.onSave());
+        expect(result.current.submitError?.message).toContain(error);
+      }
+    },
+  );
+
+  it('should allow an existing connection without a Secret create review', async () => {
+    const checkAccess = jest.fn().mockResolvedValueOnce(true);
+    const { result } = renderSubmit(
+      {
+        dashboardNamespace: 'application-namespace',
+        checkAccess,
+        fetchDashboardConfig: jest.fn(),
+        fetchClusterSettings: jest.fn(),
+        updateClusterSettings: jest.fn(),
+      },
+      { reviewCreateAccess: true, locationType: ModelLocationType.EXISTING },
+    );
+
+    await waitFor(() => expect(result.current.isReady).toBe(true));
+    expect(checkAccess).toHaveBeenCalledTimes(1);
+    expect(checkAccess).toHaveBeenCalledWith(
+      expect.objectContaining({ resource: 'llminferenceservices' }),
+    );
   });
 
   it('reviews the selected resource in the actual namespace and clears the verdict on change', async () => {

@@ -91,9 +91,9 @@ const getGroupVersionKindRef = (
  * a duplicate socket.
  *
  * Options are part of the key so a lease's captured request always matches what its
- * consumers asked for. The SDK's own socket dedupe is options-blind (first writer wins
- * at the socket level), so divergent options still share one socket — this keeps the
- * lease bookkeeping honest and future-proof.
+ * consumers asked for. Options for a given SDK watch must remain constant while it
+ * has subscribers or is retained by a lease. The SDK opens the socket using the
+ * first subscriber's options and reuses it until all references are released.
  */
 export const getWatchLeaseKey = (
   resource: WatchK8sResource,

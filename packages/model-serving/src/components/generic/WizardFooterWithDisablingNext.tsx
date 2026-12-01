@@ -24,6 +24,7 @@ type DeploymentFooterProps = {
   onCancel: () => void;
   isLoading?: boolean;
   error?: Error | null;
+  accessError?: string;
   clearError?: () => void;
   deploymentName?: string;
 };
@@ -41,6 +42,7 @@ export const ModelDeploymentWizardFooter: React.FC<
   onRefresh,
   isLoading,
   error,
+  accessError,
   clearError,
   deploymentName,
 }) => {
@@ -51,7 +53,9 @@ export const ModelDeploymentWizardFooter: React.FC<
   return (
     <WizardFooterWrapper>
       <Stack hasGutter style={{ flex: 'auto' }}>
-        {error && (
+        {isFinalStep && accessError ? (
+          <Alert isInline variant="danger" title={accessError} />
+        ) : error ? (
           <DeployErrorAlert
             error={error}
             clearError={clearError}
@@ -59,7 +63,7 @@ export const ModelDeploymentWizardFooter: React.FC<
             onRefresh={onRefresh}
             deploymentName={deploymentName}
           />
-        )}
+        ) : null}
         <StackItem>
           <ActionList>
             <ActionListGroup>
@@ -113,6 +117,7 @@ export const ModelDeploymentFooter: React.FC<DeploymentFooterProps> = ({
   onCancel,
   isLoading,
   error,
+  accessError,
   clearError,
   deploymentName,
 }) => {
@@ -120,7 +125,9 @@ export const ModelDeploymentFooter: React.FC<DeploymentFooterProps> = ({
     // The WizardFooterWrapper basically just adds a <footer> tag to the DOM.
     <WizardFooterWrapper>
       <Stack hasGutter>
-        {error && (
+        {accessError ? (
+          <Alert isInline variant="danger" title={accessError} />
+        ) : error ? (
           <DeployErrorAlert
             error={error}
             clearError={clearError}
@@ -128,7 +135,7 @@ export const ModelDeploymentFooter: React.FC<DeploymentFooterProps> = ({
             onRefresh={onRefresh}
             deploymentName={deploymentName}
           />
-        )}
+        ) : null}
         <StackItem>
           <ActionList>
             <ActionListGroup>

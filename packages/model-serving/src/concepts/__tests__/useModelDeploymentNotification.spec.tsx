@@ -1,7 +1,9 @@
 import * as React from 'react';
 import { renderHook } from '@odh-dashboard/jest-config/hooks';
 import { NotificationWatcherContext, type NotificationWatcherItem } from '@odh-dashboard/ui-core';
+import { AreaContext, SupportedArea } from '@odh-dashboard/plugin-core/areas';
 import { ModelDeploymentState } from '@odh-dashboard/model-serving/shared';
+import { ModelServingDataContext } from '../../shared/contexts/ModelServingDataContext';
 import type { Deployment } from '../../../extension-points';
 import {
   useDeploymentOutcomeRegistrar,
@@ -103,6 +105,100 @@ const runCallback = async (registerNotification: jest.Mock): Promise<{ status: s
 describe('useDeploymentOutcomeRegistrar', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+  });
+
+  it('should pass the fetch options and stop silently when the in-flight request is cancelled', async () => {
+    const controller = new AbortController();
+    const registerNotification = jest.fn();
+    const WatcherWrapper = makeWatcherWrapper(registerNotification);
+    const areaValue: React.ContextType<typeof AreaContext> = {
+      dscStatus: null,
+      dsciStatus: null,
+      areasStatus: {
+        [SupportedArea.KUEUE]: {
+          status: true,
+          devFlags: null,
+          featureFlags: null,
+          reliantAreas: null,
+          requiredCapabilities: null,
+          requiredComponents: null,
+        },
+      },
+    };
+    const servingData = { deploymentPolicy: { allowForbiddenPodList: true } };
+    const Wrapper: React.FC<React.PropsWithChildren> = ({ children }) => (
+      <AreaContext.Provider value={areaValue}>
+        <ModelServingDataContext.Provider value={servingData}>
+          <WatcherWrapper>{children}</WatcherWrapper>
+        </ModelServingDataContext.Provider>
+      </AreaContext.Provider>
+    );
+    const { result } = renderHook(() => useDeploymentOutcomeRegistrar(), { wrapper: Wrapper });
+    result.current.registerDeploymentOutcome(makeDeployment(), { immediateFailure: true });
+    mockFetch.mockImplementationOnce(async () => {
+      controller.abort();
+      return statusResult(ModelDeploymentState.FAILED_TO_LOAD);
+    });
+
+    const item = registerNotification.mock.calls[0][0] as NotificationWatcherItem;
+    await expect(item.callback(controller.signal)).resolves.toEqual({ status: 'stop' });
+    expect(mockFetch).toHaveBeenCalledWith('test-deployment', 'test-project', {
+      signal: controller.signal,
+      includeKueue: true,
+      allowForbiddenPodList: true,
+    });
+    expect(mockNotificationError).not.toHaveBeenCalled();
+    expect(mockNotificationWarning).not.toHaveBeenCalled();
+  });
+
+  it.each([null, new Error('HTTP 404')])(
+    'should stop silently when fetching a deleted deployment yields %p',
+    async (outcome) => {
+      const registerNotification = jest.fn();
+      const { result } = renderHook(() => useDeploymentOutcomeRegistrar(), {
+        wrapper: makeWatcherWrapper(registerNotification),
+      });
+      result.current.registerDeploymentOutcome(makeDeployment());
+      if (outcome) {
+        mockFetch.mockRejectedValueOnce(outcome);
+      } else {
+        mockFetch.mockResolvedValueOnce(null);
+      }
+
+      await expect(runCallback(registerNotification)).resolves.toEqual({ status: 'stop' });
+      expect(mockNotificationError).not.toHaveBeenCalled();
+      expect(mockNotificationWarning).not.toHaveBeenCalled();
+    },
+  );
+
+  it('should report failed Pod diagnostics once and still report the eventual deployment failure', async () => {
+    const registerNotification = jest.fn();
+    const { result } = renderHook(() => useDeploymentOutcomeRegistrar(), {
+      wrapper: makeWatcherWrapper(registerNotification),
+    });
+    result.current.registerDeploymentOutcome(makeDeployment(), { immediateFailure: true });
+    const pending = {
+      ...statusResult(ModelDeploymentState.PENDING),
+      podDiscovery: { error: new Error('upstream timed out') },
+    };
+    mockFetch
+      .mockResolvedValueOnce(pending)
+      .mockResolvedValueOnce(pending)
+      .mockResolvedValueOnce(statusResult(ModelDeploymentState.FAILED_TO_LOAD));
+
+    await expect(runCallback(registerNotification)).resolves.toEqual({ status: 'repoll' });
+    await expect(runCallback(registerNotification)).resolves.toEqual({ status: 'repoll' });
+    expect(mockNotificationWarning).toHaveBeenCalledTimes(1);
+    expect(mockNotificationWarning).toHaveBeenCalledWith(
+      'Deployment pod diagnostics unavailable',
+      expect.stringContaining('upstream timed out'),
+    );
+    await expect(runCallback(registerNotification)).resolves.toEqual({ status: 'stop' });
+    expect(mockNotificationError).toHaveBeenCalledWith(
+      'Model deployment failed',
+      expect.any(String),
+      expect.anything(),
+    );
   });
 
   it('notifies on a first-poll failure when immediateFailure is set (wizard-created deployments)', async () => {
@@ -485,15 +581,15 @@ describe('useDeploymentOutcomeRegistrar — total poll cap', () => {
     expect(response.status).toBe('stop');
   });
 
-  it('should keep polling past the cap for a deployment observed making progress, without a timeout warning', async () => {
+  it('should keep polling slowly past both budgets for a progressing deployment without a timeout warning', async () => {
     const registerNotification = jest.fn();
     const { result } = renderHook(() => useDeploymentOutcomeRegistrar(), {
       wrapper: makeWatcherWrapper(registerNotification),
     });
 
     // A large model legitimately spends an unbounded time in LOADING (weights
-    // download has no k8s deadline). 260 LOADING polls — past MAX_TOTAL_POLLS (250)
-    // — then LOADED. The never-progressed timeout must not fire; the watcher must
+    // download has no k8s deadline). 380 LOADING polls go past both budgets
+    // before LOADED. The never-progressed timeout must not fire and the watcher must
     // still be alive to observe the terminal state.
     const loading = {
       status: {
@@ -501,7 +597,7 @@ describe('useDeploymentOutcomeRegistrar — total poll cap', () => {
         stoppedStates: { isStarting: true },
       },
     };
-    for (let i = 0; i < 260; i++) {
+    for (let i = 0; i < 380; i++) {
       mockFetch.mockResolvedValueOnce(loading);
     }
     mockFetch.mockResolvedValue({
@@ -511,20 +607,18 @@ describe('useDeploymentOutcomeRegistrar — total poll cap', () => {
     result.current.registerDeploymentOutcome(makeDeployment(), { immediateFailure: true });
     const item = registerNotification.mock.calls[0][0] as NotificationWatcherItem;
 
-    let response: { status: string } | undefined;
-    for (let i = 0; i < 260; i++) {
-      response = (await item.callback(new AbortController().signal)) as { status: string };
-      expect(response.status).toBe('repoll');
+    for (let i = 0; i < 380; i++) {
+      await expect(item.callback(new AbortController().signal)).resolves.toEqual(
+        i < 250 ? { status: 'repoll' } : { status: 'repoll', callbackDelay: 30_000 },
+      );
     }
     // First LOADED observation is recorded; the watcher stays alive to confirm it
-    response = (await item.callback(new AbortController().signal)) as { status: string };
-    expect(response.status).toBe('repoll');
+    await expect(item.callback(new AbortController().signal)).resolves.toEqual({
+      status: 'repoll',
+      callbackDelay: 30_000,
+    });
     // Second consecutive LOADED confirms the deployment is running — stop
-    response = (await item.callback(new AbortController().signal)) as { status: string };
-
-    // Polls 251–260 (past the cap) still REPOLLed, and the LOADED observation stopped
-    // the watcher normally — no false 'status unknown' warning.
-    expect(response.status).toBe('stop');
+    await expect(item.callback(new AbortController().signal)).resolves.toEqual({ status: 'stop' });
     expect(mockNotificationWarning).not.toHaveBeenCalled();
     expect(mockNotificationError).not.toHaveBeenCalled();
   });

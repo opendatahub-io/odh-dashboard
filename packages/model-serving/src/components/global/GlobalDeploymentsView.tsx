@@ -2,6 +2,7 @@ import React from 'react';
 import { ApplicationsPage, ProjectObjectType, ProjectsContext } from '@odh-dashboard/ui-core';
 import TitleWithIcon from '@odh-dashboard/ui-core/design/TitleWithIcon';
 import { byName, K8sStatusError, type ProjectKind } from '@odh-dashboard/k8s-core';
+import { K8sStatusError as SdkK8sStatusError } from '@openshift/dynamic-plugin-sdk-utils';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Alert, ExpandableSection, List, ListItem } from '@patternfly/react-core';
 import { SupportedArea } from '@odh-dashboard/plugin-core/areas';
@@ -38,16 +39,17 @@ export const getForbiddenPlatformErrors = (
     ),
   );
 
-// Permission denials are identified by the K8s status code, with a word-boundary
-// message fallback for errors that lost their status object (e.g. wrapped by a watch
-// bridge) or that carry it on the SDK's own K8sStatusError class, which fails the
-// k8s-core instanceof check — the regex is the primary classifier in practice, not
-// a redundant fallback. The word boundary avoids downgrading a genuine
-// non-permission error whose text merely contains the substring.
+// Watch bridges can wrap errors and drop the original status code.
 const FORBIDDEN_MESSAGE_PATTERN = /\bforbidden\b/i;
-const isForbiddenError = (error: Error): boolean =>
-  (error instanceof K8sStatusError && error.statusObject.code === 403) ||
-  FORBIDDEN_MESSAGE_PATTERN.test(error.message);
+const isForbiddenError = (error: Error): boolean => {
+  let code: number | undefined;
+  if (error instanceof K8sStatusError) {
+    code = error.statusObject.code;
+  } else if (error instanceof SdkK8sStatusError) {
+    code = error.status.code;
+  }
+  return code === undefined ? FORBIDDEN_MESSAGE_PATTERN.test(error.message) : code === 403;
+};
 
 /**
  * Classify per-platform watch errors for the degradation alerts: a platform whose

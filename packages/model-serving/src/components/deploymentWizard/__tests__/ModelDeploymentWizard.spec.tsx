@@ -70,12 +70,13 @@ const MockViewModeToggle: React.FC<ToggleProps> = (props) => {
   return null;
 };
 
-const mockSubmit = (loading: boolean, methodAvailable = true) => {
+const mockSubmit = (loading: boolean, methodAvailable = true, accessError?: string) => {
   jest.mocked(useModelDeploymentSubmit).mockReturnValue({
     onSave: jest.fn(),
     isLoading: false,
-    isReady: !loading && methodAvailable,
+    isReady: !loading && methodAvailable && !accessError,
     isReadinessLoading: loading,
+    accessError,
     submitError: null,
     clearSubmitError: jest.fn(),
   });
@@ -153,6 +154,27 @@ describe('ModelDeploymentWizard submit readiness', () => {
           jest.mocked(useModelDeploymentSubmit).mock.results.at(-1)?.value.onSave,
         ).toHaveBeenCalled();
       }
+    },
+  );
+
+  it.each<ModelDeploymentWizardViewMode>(['form', 'yaml-edit'])(
+    'should disable %s submit and explain a settled access denial',
+    (viewMode) => {
+      jest.mocked(useYamlViewSession).mockReturnValue({
+        viewMode,
+        isYAMLViewerEnabled: true,
+        isAutoFallback: false,
+        lastUpdatedSource: 'form',
+        setLastUpdatedSource: jest.fn(),
+        switchToForm: jest.fn(),
+        switchToYaml: jest.fn(),
+      });
+      const accessError = 'You do not have permission to create a connection Secret.';
+      mockSubmit(false, true, accessError);
+      render(<ModelDeploymentWizard title="Deploy" primaryButtonText="Deploy model" />);
+
+      expect(screen.getByTestId('wizard-submit-button')).toBeDisabled();
+      expect(screen.getByText(accessError)).toBeVisible();
     },
   );
 

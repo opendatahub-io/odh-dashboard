@@ -2,6 +2,8 @@ import * as React from 'react';
 import { type NotificationAction, useNotification } from './NotificationContext';
 
 const DEFAULT_POLL_INTERVAL = 30000;
+// Browser timers use a signed 32-bit delay in milliseconds. Larger values can overflow.
+const MAX_TIMER_DELAY_MS = 2 ** 31 - 1;
 
 export type NotificationWatcherContextType = {
   registerNotification: (item: NotificationWatcherItem) => void;
@@ -58,9 +60,11 @@ export const NotificationWatcherContext = React.createContext<NotificationWatche
   unregisterNotification: () => undefined,
 });
 
-/** A repoll delay a broken response cannot weaponize into an immediate or never-firing schedule. */
+/** Keep overrides within the timer's signed 32-bit delay range. */
 const toRepollDelay = (delay: number | undefined): number | undefined =>
-  delay !== undefined && Number.isFinite(delay) && delay > 0 ? delay : undefined;
+  delay !== undefined && Number.isFinite(delay) && delay > 0 && delay <= MAX_TIMER_DELAY_MS
+    ? delay
+    : undefined;
 
 export const NotificationWatcherContextProvider: React.FC<
   NotificationWatcherContextProviderProps

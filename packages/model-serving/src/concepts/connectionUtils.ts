@@ -12,7 +12,9 @@ import type { SecretOps } from '@odh-dashboard/plugin-core';
 import type { CreateConnectionData } from '../components/deploymentWizard/fields/CreateConnectionInputFields';
 import { ModelLocationData, ModelLocationType } from '../shared/types/form-data';
 
-const hasConnectionFieldValues = (modelLocationData: ModelLocationData): boolean =>
+export const requiresNewConnectionSecret = (modelLocationData?: ModelLocationData): boolean =>
+  !!modelLocationData &&
+  modelLocationData.type !== ModelLocationType.EXISTING &&
   Object.keys(modelLocationData.fieldValues).length > 0;
 
 export const handleConnectionCreation = async (
@@ -51,7 +53,7 @@ export const handleConnectionCreation = async (
     return Promise.resolve(undefined);
   }
 
-  if (!hasConnectionFieldValues(modelLocationData)) {
+  if (!requiresNewConnectionSecret(modelLocationData)) {
     return Promise.resolve(undefined);
   }
 

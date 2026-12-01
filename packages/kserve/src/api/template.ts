@@ -14,16 +14,18 @@ export const useFetchTemplates = (namespace?: string): FetchStateObject<Template
   const { deploymentPolicy } = React.useContext(ModelServingDataContext);
   const supportsTemplates = deploymentPolicy?.supportsTemplates ?? true;
   // Passing no namespace keeps the bridge from starting a watch.
-  const [bridgedTemplates, bridgedLoaded] = useTemplates(supportsTemplates ? undefined : namespace);
+  const [bridgedTemplates, bridgedLoaded, bridgedError] = useTemplates(
+    supportsTemplates ? undefined : namespace,
+  );
 
   const stubResult = React.useMemo(
     () => ({
       data: bridgedTemplates,
       loaded: bridgedLoaded,
-      error: undefined,
+      error: bridgedError,
       refresh: () => Promise.resolve(bridgedTemplates),
     }),
-    [bridgedTemplates, bridgedLoaded],
+    [bridgedTemplates, bridgedLoaded, bridgedError],
   );
 
   const fetchCallbackPromise = React.useCallback(async (): Promise<TemplateKind[]> => {
