@@ -1,8 +1,8 @@
 /**
- * Runs the create-connection page-object helper against rendered wizard cards in JSDOM.
- * The fake Cypress chain implements only the methods the helper uses, so the test covers the real
- * selector composition (card test ID, exact-title filter, card-scoped radio, click, assertions)
- * without a browser or cluster.
+ * Covers the Data Connect Hub page-object helpers in JSDOM: wizard card selection, navigation
+ * arguments (URL, feature flag, optional credentials), and the create-button lookup used by
+ * multi-case suites. The fake Cypress chain implements only the methods under test, so no browser
+ * or cluster is required.
  */
 import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
 import { dataConnectHubConnectionsPage } from '../connectionsPage';
@@ -133,5 +133,110 @@ describe('dataConnectHubConnectionsPage.selectConnectionType', () => {
     );
     expect(postgresRadio.checked).toBe(false);
     expect(uriRadio.checked).toBe(false);
+  });
+});
+
+const renderPageTitle = (): void => {
+  const title = document.createElement('h1');
+  title.dataset.testid = 'app-page-title';
+  document.body.append(title);
+};
+
+describe('dataConnectHubConnectionsPage navigation', () => {
+  const captureVisits = (): Array<[string, unknown]> => {
+    const visits: Array<[string, unknown]> = [];
+    Object.assign(globalThis, {
+      cy: {
+        visitWithLogin: (url: string, credentials?: unknown) => {
+          visits.push([url, credentials]);
+        },
+        findByTestId: (testId: string) =>
+          createChain(document.querySelector(`[data-testid="${testId}"]`) ?? document.body, []),
+      },
+    });
+    return visits;
+  };
+
+  beforeEach(() => {
+    document.body.innerHTML = '';
+    renderPageTitle();
+  });
+
+  it('opens the connections page with the project, dev flag, and credentials', () => {
+    const visits = captureVisits();
+    const credentials = { AUTH_TYPE: 'LDAP', USERNAME: 'tenant-user', PASSWORD: 'secret' };
+
+    dataConnectHubConnectionsPage.visitConnections('reg-dch', credentials);
+
+    expect(visits).toEqual([
+      [
+        '/ai-hub/connections/connections?project=reg-dch&devFeatureFlags=dataConnectHub=true',
+        credentials,
+      ],
+    ]);
+  });
+
+  it('opens the connection types page and omits credentials when not supplied', () => {
+    const visits = captureVisits();
+
+    dataConnectHubConnectionsPage.visitConnectionTypes('reg-dch');
+
+    expect(visits).toEqual([
+      [
+        '/ai-hub/connections/connection-types?project=reg-dch&devFeatureFlags=dataConnectHub=true',
+        undefined,
+      ],
+    ]);
+  });
+});
+
+describe('dataConnectHubConnectionsPage.findCreateConnectionButton', () => {
+  const installGet = (clicked: HTMLElement[]): void => {
+    Object.assign(globalThis, {
+      cy: {
+        get: (selector: string) =>
+          createChain(Array.from(document.body.querySelectorAll(selector)), clicked),
+      },
+    });
+  };
+
+  const renderButton = (testId: string): HTMLElement => {
+    const button = document.createElement('button');
+    button.dataset.testid = testId;
+    document.body.append(button);
+    return button;
+  };
+
+  beforeEach(() => {
+    document.body.innerHTML = '';
+  });
+
+  it('resolves the empty-state button when the project has no connections', () => {
+    const button = renderButton('connections-empty-state-create-button');
+    const clicked: HTMLElement[] = [];
+    installGet(clicked);
+
+    dataConnectHubConnectionsPage.findCreateConnectionButton().click();
+
+    expect(clicked).toEqual([button]);
+  });
+
+  it('resolves the toolbar button once the project has connections', () => {
+    const button = renderButton('connections-toolbar-create-button');
+    const clicked: HTMLElement[] = [];
+    installGet(clicked);
+
+    dataConnectHubConnectionsPage.findCreateConnectionButton().click();
+
+    expect(clicked).toEqual([button]);
+  });
+
+  it('resolves nothing when neither create button is rendered', () => {
+    const clicked: HTMLElement[] = [];
+    installGet(clicked);
+
+    dataConnectHubConnectionsPage.findCreateConnectionButton().click();
+
+    expect(clicked).toEqual([]);
   });
 });
