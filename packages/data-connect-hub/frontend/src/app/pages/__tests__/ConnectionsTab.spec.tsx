@@ -3,6 +3,7 @@ import { fireEvent, render as rtlRender, screen, waitFor, within } from '@testin
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { HostApiCoreContext, type HostApiCoreServices } from '@odh-dashboard/plugin-core/host-api';
 import ConnectionsTab, { synchronizeTypeSelection } from '~/app/pages/ConnectionsTab';
 import TrackingProvider from '~/__tests__/unit/testUtils/TrackingProvider';
 import { useConnections } from '~/app/hooks/useConnections';
@@ -210,6 +211,7 @@ describe('ConnectionsTab', () => {
 
     expect(mockUseConnections).toHaveBeenCalledWith('test-project', true, {
       resolveConnectionTypes: true,
+      enabled: true,
     });
     expect(screen.getByText('warehouse')).toBeTruthy();
     expect(screen.getByText('Sales data warehouse')).toBeTruthy();
@@ -238,11 +240,67 @@ describe('ConnectionsTab', () => {
     expect(screen.getByText('warehouse')).toBeTruthy();
   });
 
+  it.each([false, true])(
+    'should share access checks with the create button (empty=%s)',
+    async (empty) => {
+      const checkAccess = jest.fn<HostApiCoreServices['checkAccess']>().mockResolvedValue(true);
+      const services: HostApiCoreServices = {
+        dashboardNamespace: '',
+        checkAccess,
+        fetchDashboardConfig: jest.fn<HostApiCoreServices['fetchDashboardConfig']>(),
+        fetchClusterSettings: jest.fn<HostApiCoreServices['fetchClusterSettings']>(),
+        updateClusterSettings: jest.fn<HostApiCoreServices['updateClusterSettings']>(),
+      };
+      mockUseConnectionAccess.mockImplementation(
+        jest.requireActual<typeof import('~/app/hooks/useConnectionAccess')>(
+          '~/app/hooks/useConnectionAccess',
+        ).useConnectionAccess,
+      );
+      mockUseConnections.mockReturnValue([empty ? [] : connections, true, undefined, jest.fn()]);
+
+      render(
+        <HostApiCoreContext.Provider value={services}>
+          <MemoryRouter>
+            <ConnectionsTab namespace="test-project" />
+          </MemoryRouter>
+        </HostApiCoreContext.Provider>,
+      );
+
+      await waitFor(() =>
+        expect(
+          screen.getByRole('button', { name: 'Create connection' }).getAttribute('aria-disabled'),
+        ).not.toBe('true'),
+      );
+      expect(checkAccess.mock.calls.map(([attrs]) => `${attrs.verb}:${attrs.resource}`)).toEqual([
+        'create:data-connections',
+        'delete:data-connections',
+        'get:data-connection-types',
+      ]);
+    },
+  );
+
   it.each([
     { name: 'loading', isAllowed: false, loaded: false },
     { name: 'loading with a previous allowance', isAllowed: true, loaded: false },
-    { name: 'denied', isAllowed: false, loaded: true },
-  ])(
+  ])('should wait to fetch connections when type access is $name', (access) => {
+    mockUseConnectionAccess.mockImplementation((_namespace, _verb, resource) =>
+      resource === 'data-connection-types' ? access : { isAllowed: true, loaded: true },
+    );
+    mockUseConnections.mockReturnValue([baseConnections, true, undefined, jest.fn()]);
+
+    renderConnectionsTab({ namespace: 'test-project' });
+
+    expect(mockUseConnections).toHaveBeenCalledWith('test-project', true, {
+      resolveConnectionTypes: false,
+      enabled: false,
+    });
+    expect(screen.getByText('Loading data connections')).toBeTruthy();
+    expect(screen.queryByText('warehouse')).toBeNull();
+    expect(screen.queryByText(baseConnections[0].resource.data_connection_type_id)).toBeNull();
+    expect(screen.queryByTestId('connections-empty-state')).toBeNull();
+  });
+
+  it.each([{ name: 'denied', isAllowed: false, loaded: true }])(
     'should load connections without resolving types when type access is $name',
     async (access) => {
       const user = userEvent.setup();
@@ -260,6 +318,7 @@ describe('ConnectionsTab', () => {
       );
       expect(mockUseConnections).toHaveBeenCalledWith('test-project', true, {
         resolveConnectionTypes: false,
+        enabled: true,
       });
       expect(screen.getByText('warehouse')).toBeTruthy();
       expect(screen.getByText('object-store')).toBeTruthy();
@@ -295,6 +354,7 @@ describe('ConnectionsTab', () => {
 
     expect(mockUseConnections).toHaveBeenLastCalledWith('test-project', true, {
       resolveConnectionTypes: false,
+      enabled: false,
     });
 
     mockUseConnectionAccess.mockReturnValue({ isAllowed: true, loaded: true });
@@ -307,6 +367,7 @@ describe('ConnectionsTab', () => {
 
     expect(mockUseConnections).toHaveBeenLastCalledWith('test-project', true, {
       resolveConnectionTypes: true,
+      enabled: true,
     });
     expect(screen.getByText('PostgreSQL')).toBeTruthy();
 
@@ -320,6 +381,7 @@ describe('ConnectionsTab', () => {
 
     expect(mockUseConnections).toHaveBeenLastCalledWith('test-project', true, {
       resolveConnectionTypes: false,
+      enabled: true,
     });
     expect(screen.getByText(baseConnections[0].resource.data_connection_type_id)).toBeTruthy();
     expect(screen.queryByText('PostgreSQL')).toBeNull();
@@ -560,11 +622,16 @@ describe('ConnectionsTab', () => {
   });
 
   it('disables creating a connection while access is loading', () => {
-    mockUseConnectionAccess.mockReturnValue({ isAllowed: false, loaded: false });
+    mockUseConnectionAccess.mockImplementation((_namespace, _verb, resource) =>
+      resource === 'data-connection-types'
+        ? { isAllowed: true, loaded: true }
+        : { isAllowed: false, loaded: false },
+    );
     renderConnectionsTab({ namespace: 'test-project' });
 
     const button = screen.getByRole('button', { name: 'Create connection' });
     expect(button.getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByText('warehouse')).toBeTruthy();
   });
 
   it('disables connection polling while the Connections tab is inactive', () => {
@@ -572,6 +639,7 @@ describe('ConnectionsTab', () => {
 
     expect(mockUseConnections).toHaveBeenCalledWith('test-project', false, {
       resolveConnectionTypes: true,
+      enabled: true,
     });
   });
 

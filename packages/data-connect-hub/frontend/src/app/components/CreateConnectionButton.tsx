@@ -7,19 +7,33 @@ type CreateConnectionButtonProps = {
   namespace: string;
   onCreate: () => void;
   testId?: string;
+  createAccess?: ReturnType<typeof useConnectionAccess>;
+  connectionTypesAccess?: ReturnType<typeof useConnectionAccess>;
 };
 
 const CreateConnectionButton: React.FC<CreateConnectionButtonProps> = ({
   namespace,
   onCreate,
   testId,
+  createAccess,
+  connectionTypesAccess,
 }) => {
-  const { isAllowed: canCreateConnection, loaded: createAccessLoaded } = useConnectionAccess(
+  const checkedCreateAccess = useConnectionAccess(
     namespace,
     'create',
+    'data-connections',
+    createAccess === undefined,
   );
+  const checkedConnectionTypesAccess = useConnectionAccess(
+    namespace,
+    'get',
+    'data-connection-types',
+    connectionTypesAccess === undefined,
+  );
+  const { isAllowed: canCreateConnection, loaded: createAccessLoaded } =
+    createAccess ?? checkedCreateAccess;
   const { isAllowed: canGetConnectionTypes, loaded: connectionTypesAccessLoaded } =
-    useConnectionAccess(namespace, 'get', 'data-connection-types');
+    connectionTypesAccess ?? checkedConnectionTypesAccess;
   const loaded = createAccessLoaded && connectionTypesAccessLoaded;
   const isDisabled = !canCreateConnection || !canGetConnectionTypes || !loaded;
 

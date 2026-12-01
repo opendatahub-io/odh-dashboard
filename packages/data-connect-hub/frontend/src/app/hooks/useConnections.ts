@@ -1,4 +1,4 @@
-import { APIOptions, FetchStateCallbackPromise, useFetchState } from 'mod-arch-core';
+import { APIOptions, FetchStateCallbackPromise, NotReadyError, useFetchState } from 'mod-arch-core';
 import React from 'react';
 import { getConnections } from '~/app/api/dch';
 import { ConnectionTypeInstance } from '~/app/components/ConnectionType';
@@ -17,11 +17,15 @@ type ConnectionsState = [ResolvedConnection[], boolean, Error | undefined, () =>
 export function useConnections(
   namespace: string,
   pollingEnabled = true,
-  options?: { resolveConnectionTypes: boolean },
+  options?: { resolveConnectionTypes: boolean; enabled?: boolean },
 ): ConnectionsState {
   const resolveConnectionTypes = options?.resolveConnectionTypes ?? false;
+  const enabled = options?.enabled ?? true;
   const callback = React.useCallback<FetchStateCallbackPromise<ResolvedConnection[]>>(
     async (opts: APIOptions) => {
+      if (!enabled) {
+        throw new NotReadyError('Connections are not ready to be fetched');
+      }
       if (!namespace || !pollingEnabled) {
         return [];
       }
@@ -36,14 +40,14 @@ export function useConnections(
         },
       }));
     },
-    [namespace, pollingEnabled, resolveConnectionTypes],
+    [namespace, pollingEnabled, resolveConnectionTypes, enabled],
   );
 
   const refreshRate = resolveConnectionTypes
     ? Math.max(POLL_INTERVAL, RESOLVED_CONNECTIONS_POLL_INTERVAL)
     : POLL_INTERVAL;
   const [connections, loaded, error, refresh] = useFetchState<ResolvedConnection[]>(callback, [], {
-    refreshRate: pollingEnabled ? refreshRate : 0,
+    refreshRate: pollingEnabled && enabled ? refreshRate : 0,
     initialPromisePurity: true,
   });
   return [connections, loaded, error, refresh];

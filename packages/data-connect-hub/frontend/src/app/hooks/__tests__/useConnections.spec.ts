@@ -1,4 +1,4 @@
-import { useFetchState } from 'mod-arch-core';
+import { NotReadyError, useFetchState } from 'mod-arch-core';
 import { getConnections } from '~/app/api/dch';
 import { ConnectionTypeInstance } from '~/app/components/ConnectionType';
 import { useConnections } from '~/app/hooks/useConnections';
@@ -107,6 +107,33 @@ describe('useConnections', () => {
 
     expect(mockUseFetchState.mock.lastCall?.[0]).toBe(callback);
   });
+
+  it.each([false, true])(
+    'should wait for access before its first request with resolution %s',
+    async (resolveConnectionTypes) => {
+      const result = testHook(useConnections)('test-project', true, {
+        resolveConnectionTypes: false,
+        enabled: false,
+      });
+
+      await expect(mockUseFetchState.mock.lastCall?.[0]({})).rejects.toBeInstanceOf(NotReadyError);
+      expect(mockGetConnections).not.toHaveBeenCalled();
+      expect(result).hookToHaveUpdateCount(1);
+      expect(mockUseFetchState).toHaveBeenLastCalledWith(expect.any(Function), [], {
+        refreshRate: 0,
+        initialPromisePurity: true,
+      });
+
+      result.rerender('test-project', true, { resolveConnectionTypes, enabled: true });
+      await mockUseFetchState.mock.lastCall?.[0]({});
+
+      expect(fetchConnections).toHaveBeenCalledTimes(1);
+      expect(result).hookToHaveUpdateCount(2);
+      expect(fetchConnections).toHaveBeenCalledWith({}, 'test-project', {
+        resolveConnectionTypes,
+      });
+    },
+  );
 
   it('should fetch with updated resolution options after rerendering', async () => {
     const result = testHook(useConnections)('test-project', true);

@@ -8,6 +8,7 @@ export const useConnectionAccess = (
   namespace: string,
   verb: ConnectionAccessVerb,
   resource: ConnectionAccessResource = 'data-connections',
+  enabled = true,
 ): { isAllowed: boolean; loaded: boolean } => {
   const [isAllowed, loaded] = useAccessReview(
     {
@@ -16,7 +17,7 @@ export const useConnectionAccess = (
       verb,
       namespace,
     },
-    !!namespace,
+    !!namespace && enabled,
   );
 
   return { isAllowed, loaded };

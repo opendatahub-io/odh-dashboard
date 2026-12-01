@@ -72,22 +72,18 @@ export const synchronizeTypeSelection = (
 const ConnectionsTab: React.FC<ConnectionsTabProps> = ({ namespace, isActive = true }) => {
   const trackEvent = useTrackEvent();
   const { search } = useLocation();
-  const { isAllowed: canVerifyConnection, loaded: verifyAccessLoaded } = useConnectionAccess(
-    namespace,
-    'create',
-  );
+  const createAccess = useConnectionAccess(namespace, 'create');
+  const { isAllowed: canVerifyConnection, loaded: verifyAccessLoaded } = createAccess;
   const { isAllowed: canDeleteConnection, loaded: deleteAccessLoaded } = useConnectionAccess(
     namespace,
     'delete',
   );
-  const { isAllowed: canReadTypes, loaded: typesAccessLoaded } = useConnectionAccess(
-    namespace,
-    'get',
-    'data-connection-types',
-  );
+  const connectionTypesAccess = useConnectionAccess(namespace, 'get', 'data-connection-types');
+  const { isAllowed: canReadTypes, loaded: typesAccessLoaded } = connectionTypesAccess;
   const isVerifyAccessDisabled = !canVerifyConnection || !verifyAccessLoaded;
   const [connections, loaded, error, refresh] = useConnections(namespace, isActive, {
     resolveConnectionTypes: typesAccessLoaded && canReadTypes,
+    enabled: typesAccessLoaded,
   });
   const [nameFilter, setNameFilter] = React.useState('');
   const [selectedTypes, setSelectedTypes] = React.useState<string[] | null>(null);
@@ -187,7 +183,7 @@ const ConnectionsTab: React.FC<ConnectionsTabProps> = ({ namespace, isActive = t
       </PageSection>
     );
   }
-  if (!loaded) {
+  if (!typesAccessLoaded || !loaded) {
     return (
       <PageSection isFilled hasBodyWrapper={false}>
         <EmptyState
@@ -406,6 +402,8 @@ const ConnectionsTab: React.FC<ConnectionsTabProps> = ({ namespace, isActive = t
                 namespace={namespace}
                 onCreate={() => handleCreateConnection('connections_tab')}
                 testId="connections-toolbar-create-button"
+                createAccess={createAccess}
+                connectionTypesAccess={connectionTypesAccess}
               />
             </ToolbarItem>
           ) : null}
@@ -441,6 +439,8 @@ const ConnectionsTab: React.FC<ConnectionsTabProps> = ({ namespace, isActive = t
                 namespace={namespace}
                 onCreate={() => handleCreateConnection('empty_state')}
                 testId="connections-empty-state-create-button"
+                createAccess={createAccess}
+                connectionTypesAccess={connectionTypesAccess}
               />
             </EmptyStateActions>
           </EmptyStateFooter>
