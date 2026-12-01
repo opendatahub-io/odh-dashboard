@@ -159,6 +159,28 @@ describe('useAppBootstrap', () => {
     expect(signals[0]).toBe(signals[2]);
   });
 
+  it('should abort a pending discovery sibling when the aggregate settles', async () => {
+    let siblingSignal: AbortSignal | undefined;
+    fetchMock.mockImplementation((input, options) => {
+      const url = toUrl(input);
+      if (url === '/api/status') {
+        return Promise.resolve(routes[url]);
+      }
+      if (url === SERVING_LLMD_URL) {
+        return Promise.reject(new Error('discovery unavailable'));
+      }
+      return new Promise<Response>(() => {
+        siblingSignal = options?.signal ?? undefined;
+      });
+    });
+
+    const { result } = renderHook(useAppBootstrap);
+
+    await waitFor(() => expect(result.current.state).not.toBeNull());
+    expect(result.current.state?.capabilitiesDegraded).toBe(true);
+    await waitFor(() => expect(siblingSignal?.aborted).toBe(true));
+  });
+
   it('should reload and clear the error', async () => {
     let status = errorResponse(503);
     fetchMock.mockImplementation((input) =>

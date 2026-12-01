@@ -40,5 +40,5 @@ export const useServingConnections: HostApiServices['useServingConnections'] = (
     [namespace, includeDashboardFalse, skipCompatibilityCheck],
   );
 
-  return useFetchState(fetchConnections, []);
+  return useFetchState(fetchConnections, [], { initialPromisePurity: true });
 };

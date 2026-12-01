@@ -1,5 +1,5 @@
 import React, { act } from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { z } from 'zod';
 import { useWizardContext, useWizardFooter } from '@patternfly/react-core';
 import { renderHook } from '@odh-dashboard/jest-config/hooks';
@@ -11,6 +11,7 @@ import type {
 } from '@odh-dashboard/k8s-core';
 import { mockPVCK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockPVCK8sResource';
 import { useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
+import { useServingConnections } from '@odh-dashboard/plugin-core';
 import type { IsAreaAvailableStatus } from '@odh-dashboard/plugin-core/areas';
 import type { ModelLocationFieldOverride } from '../../../../shared/types/form-data';
 import { ModelLocationData, ModelLocationType } from '../../../../shared/types/form-data';
@@ -445,6 +446,29 @@ describe('ModelLocationSelectField', () => {
         fieldValues: { URI: 'uri://test' },
         additionalFields: {},
       });
+    });
+    it('should treat a failed connections load as settled when editing an existing connection', async () => {
+      const mockConnectionsFetch = jest.mocked(useServingConnections);
+      mockConnectionsFetch.mockReturnValue([
+        [],
+        false,
+        new Error('secrets is forbidden'),
+        jest.fn(),
+      ]);
+      try {
+        const { result } = renderHook(() =>
+          useModelLocationData('project-name', {
+            type: ModelLocationType.EXISTING,
+            connection: 'saved-uri',
+            fieldValues: {},
+            additionalFields: {},
+          }),
+        );
+        await waitFor(() => expect(result.current.isLoadingSecretData).toBe(false));
+        expect(result.current.connectionsError).toEqual(new Error('secrets is forbidden'));
+      } finally {
+        mockConnectionsFetch.mockReturnValue([mockConnections, true, undefined, jest.fn()]);
+      }
     });
     it('should update model location data', () => {
       const { result } = renderHook(() => useModelLocationData(undefined));

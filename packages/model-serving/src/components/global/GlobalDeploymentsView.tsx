@@ -185,11 +185,11 @@ const GlobalDeploymentsView: React.FC<GlobalDeploymentsViewProps> = ({
     <Alert
       variant="info"
       isInline
-      title="Some deployments may be missing"
+      title="Some platform data is unavailable"
       data-testid="partial-forbidden-platforms-notice"
     >
       Deployments from {partialForbiddenPlatforms.map(getPlatformDisplayName).join(', ')} are shown,
-      but some could not be loaded because you do not have access to them in every project.
+      but some of their data could not be loaded because you do not have access to it.
       {partialForbiddenPlatformErrors.length > 0 && (
         <ExpandableSection toggleText="View error details">
           <List>

@@ -113,4 +113,33 @@ describe('useServingConnections', () => {
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
   });
+
+  it("should not serve the previous namespace's connections after a denied switch", async () => {
+    fetchMock.mockImplementation((input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      return url.includes('namespaces/model-project')
+        ? Promise.resolve(
+            response({
+              apiVersion: 'v1',
+              kind: 'SecretList',
+              items: [connectionSecret],
+            }),
+          )
+        : Promise.resolve(response({ message: 'secrets is forbidden' }, 403));
+    });
+
+    const { result, rerender } = renderHook(
+      ({ namespace }: { namespace: string }) => useServingConnections(namespace, true, false),
+      { initialProps: { namespace: 'model-project' } },
+    );
+
+    await waitFor(() => expect(result.current[1]).toBe(true));
+    expect(result.current[0]).toHaveLength(1);
+
+    rerender({ namespace: 'other-project' });
+
+    await waitFor(() => expect(result.current[2]).toBeDefined());
+    expect(result.current[0]).toEqual([]);
+    expect(result.current[1]).toBe(false);
+  });
 });

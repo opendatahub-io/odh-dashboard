@@ -146,7 +146,7 @@ export const useModelLocationData = (
     (existingData.type === ModelLocationType.EXISTING ||
       existingData.type === ModelLocationType.PVC) &&
     !draftModelLocationData &&
-    (!connectionsLoaded || !connectionTypesLoaded || !pvcsLoaded);
+    ((!connectionsLoaded && !connectionsError) || !connectionTypesLoaded || !pvcsLoaded);
 
   return {
     data: effectiveModelLocationData,
