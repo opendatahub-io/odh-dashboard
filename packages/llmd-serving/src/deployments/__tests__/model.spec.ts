@@ -38,6 +38,22 @@ describe('extractModelLocationData', () => {
     });
   });
 
+  it.each(['hf://org/model', 's3://bucket/model', 'oci://registry.example.com/model:v1'])(
+    'should extract the deployed URI for a connection regardless of the URI scheme: %s',
+    (uri) => {
+      const model = mockLLMInferenceServiceK8sResource({
+        modelUri: uri,
+        secretName: 'secret-k6kilc',
+      });
+
+      expect(extractModelLocationData({ model })).toMatchObject({
+        type: ModelLocationType.EXISTING,
+        connection: 'secret-k6kilc',
+        fieldValues: { URI: uri },
+      });
+    },
+  );
+
   it('should extract the annotated S3 path before the controller resolves the URI', () => {
     const model = mockLLMInferenceServiceK8sResource({
       modelUri: '',
