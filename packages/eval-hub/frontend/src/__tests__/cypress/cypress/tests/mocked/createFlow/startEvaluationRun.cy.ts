@@ -787,7 +787,7 @@ describe('Start Evaluation Run - Cancel', () => {
     mockMlflowExperiments([]);
   });
 
-  it('should return to the benchmark selector on cancel', () => {
+  it('should return to the benchmark selector with the benchmark still selected on cancel', () => {
     navigateToBenchmarkStart();
 
     startEvaluationRunPage.findCancelButton().click();
@@ -795,7 +795,18 @@ describe('Start Evaluation Run - Cancel', () => {
     cy.url().should('include', `/evaluation/${NAMESPACE}?tab=individual-benchmarks`);
     singleBenchmarkWizardPage
       .findBenchmarkCard({ providerId: testProvider.resource.id, benchmarkId: 'bench-alpha' })
-      .should('be.visible');
+      .should('have.attr', 'data-selected', 'true');
+  });
+
+  it('should return to the benchmark selector with the benchmark still selected via breadcrumb', () => {
+    navigateToBenchmarkStart();
+
+    startEvaluationRunPage.findBreadcrumbLink().click();
+
+    cy.url().should('include', `/evaluation/${NAMESPACE}?tab=individual-benchmarks`);
+    singleBenchmarkWizardPage
+      .findBenchmarkCard({ providerId: testProvider.resource.id, benchmarkId: 'bench-alpha' })
+      .should('have.attr', 'data-selected', 'true');
   });
 });
 

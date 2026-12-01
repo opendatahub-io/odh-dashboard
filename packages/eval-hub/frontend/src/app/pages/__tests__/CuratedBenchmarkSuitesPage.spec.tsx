@@ -109,7 +109,7 @@ describe('CuratedBenchmarkSuitesPage', () => {
     expect(mockUseCollectionsQuery).toHaveBeenCalledWith(
       'test-project',
       'system',
-      200,
+      undefined,
       'curation_order',
       { evaluationTargets: ['agent'] },
       undefined,
@@ -348,7 +348,7 @@ describe('CuratedBenchmarkSuitesPage', () => {
     expect(mockUseCollectionsQuery).toHaveBeenLastCalledWith(
       'test-project',
       'system',
-      200,
+      undefined,
       'curation_order',
       { evaluationTargets: ['agent'] },
       undefined,

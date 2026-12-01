@@ -81,6 +81,16 @@ func (m *MockEvalHubClient) ListCollections(_ context.Context, params evalhub.Li
 
 	total := len(filtered)
 
+	// No limit/offset means fetch-all mode: the real client aggregates every upstream page,
+	// so the mock returns the full filtered set.
+	if params.Limit == 0 && params.Offset == 0 {
+		return evalhub.CollectionsResponse{
+			TotalCount: total,
+			Limit:      total,
+			Items:      filtered,
+		}, nil
+	}
+
 	// Apply pagination
 	offset := params.Offset
 	if offset > total {

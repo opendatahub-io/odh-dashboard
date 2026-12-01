@@ -57,6 +57,29 @@ func TestCollectionsHandlerForwardsScopeAndSort(t *testing.T) {
 	assert.NotNil(t, result.Data.Items)
 }
 
+func TestCollectionsHandlerFetchAllWithoutPagination(t *testing.T) {
+	identity := &kubernetes.RequestIdentity{UserID: "user@example.com"}
+	mockClient := ehmocks.NewMockEvalHubClient()
+
+	result, response, err := setupApiTestWithEvalHub[CollectionsEnvelope](
+		http.MethodGet,
+		ApiPathPrefix+"/evaluations/collections?namespace=test-ns&scope=tenant",
+		nil, nil, identity, mockClient,
+	)
+
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusOK, response.StatusCode)
+	// Absent limit/offset reach the client as zero values, which trigger fetch-all mode.
+	assert.NotNil(t, mockClient.LastListCollectionsParams)
+	assert.Equal(t, 0, mockClient.LastListCollectionsParams.Limit)
+	assert.Equal(t, 0, mockClient.LastListCollectionsParams.Offset)
+	assert.Equal(t, "tenant", mockClient.LastListCollectionsParams.Scope)
+	// The mock returns the full filtered set in fetch-all mode.
+	assert.NotEmpty(t, result.Data.Items)
+	assert.Equal(t, len(result.Data.Items), result.Data.TotalCount)
+	assert.False(t, result.Data.Truncated)
+}
+
 func TestCollectionsHandlerRejectsInvalidSort(t *testing.T) {
 	identity := &kubernetes.RequestIdentity{UserID: "user@example.com"}
 	mockClient := ehmocks.NewMockEvalHubClient()

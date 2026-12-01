@@ -48,7 +48,6 @@ import {
   getMetricDisplayName,
 } from '~/app/components/benchmarkUtils';
 import type { BenchmarkNameMap } from '~/app/components/benchmarkUtils';
-import { COLLECTION_FETCH_LIMIT } from '~/app/utilities/const';
 import { CollectionSortOption, collectionSortLabels } from '~/app/pages/const';
 import { isCollectionSortOption, sortCollections } from '~/app/utilities/collectionListFilters';
 import { useEvalHubTracking } from '~/app/tracking/useEvalHubTracking';
@@ -374,11 +373,14 @@ const BenchmarkSuitesGallery: React.FC<BenchmarkSuitesGalleryProps> = ({
       metricFilter.length > 0 ||
       benchmarkFilter.length > 0,
     );
-  const queryLimit = showPagination
-    ? requireCuratedIndex || isClientSideFiltering || showSort || !showPaginationControls
-      ? COLLECTION_FETCH_LIMIT
-      : pageSize
-    : undefined;
+  const queryLimit =
+    showPagination &&
+    showPaginationControls &&
+    !requireCuratedIndex &&
+    !isClientSideFiltering &&
+    !showSort
+      ? pageSize
+      : undefined;
   const queryOffset =
     showPaginationControls &&
     showPagination &&
@@ -389,10 +391,10 @@ const BenchmarkSuitesGallery: React.FC<BenchmarkSuitesGalleryProps> = ({
       : undefined;
   // Keep route-level filters such as the curated agent/model selection on the API request.
   // User-selected gallery filters and sorting are applied locally against the fetched collection
-  // set. When a filter or sort is active, that set is intentionally capped at
-  // COLLECTION_FETCH_LIMIT until filtering and ordering move fully to the API.
-  // TODO: Use API-side filtering and created_at ordering here; fetching 200 and sorting client-side
-  // is only a temporary approximation and may miss newer collections beyond this limit.
+  // set. When a filter or sort is active, that set is the BFF fetch-all aggregate (no
+  // limit/offset) rather than an API page, until filtering and ordering move fully to the API.
+  // TODO: Use API-side filtering and ordering here; the fetch-all aggregate is only a temporary
+  // approximation and can miss collections beyond the BFF item cap.
   const { data, isLoading, isFetching, error, refetch } = useCollectionsQuery(
     namespace,
     scope,
@@ -689,8 +691,8 @@ const BenchmarkSuitesGallery: React.FC<BenchmarkSuitesGalleryProps> = ({
     benchmarkFilter,
   ]);
 
-  // Sorting is applied locally, so the whole capped result set is ordered before it is sliced
-  // into pages. The fetched set is limited to COLLECTION_FETCH_LIMIT by queryLimit above.
+  // Sorting is applied locally, so the whole fetched result set is ordered before it is sliced
+  // into pages. The fetched set is the BFF fetch-all aggregate (no limit/offset).
   const sortedCollections = React.useMemo(
     () => (showSort ? sortCollections(filteredCollections, sortOption) : filteredCollections),
     [filteredCollections, showSort, sortOption],

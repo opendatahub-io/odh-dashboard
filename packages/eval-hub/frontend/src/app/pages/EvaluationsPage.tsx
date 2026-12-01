@@ -23,7 +23,7 @@ import {
   Tooltip,
 } from '@patternfly/react-core';
 import { CogIcon } from '@patternfly/react-icons';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 
 import { ProjectIconWithSize } from '@odh-dashboard/internal/concepts/projects/ProjectIconWithSize';
 import { IconSize } from '@odh-dashboard/internal/types';
@@ -96,6 +96,7 @@ const EvaluationsPage: React.FC = () => {
 
   const { namespace } = useParams<{ namespace: string }>();
   const { clusterAdmin } = useUser();
+  const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const tabParam = searchParams.get(TAB_QUERY_PARAM);
   const activeTab = TAB_KEYS.includes(tabParam ?? '') ? tabParam! : GALLERY_TAB;
@@ -164,6 +165,16 @@ const EvaluationsPage: React.FC = () => {
   >();
   const [selectedCollectionIsSystem, setSelectedCollectionIsSystem] = React.useState(false);
   const [selectedBenchmark, setSelectedBenchmark] = React.useState<FlatBenchmark | undefined>();
+  // The start-evaluation-run page passes the previously selected benchmark key through
+  // router state on Cancel and breadcrumb navigation so the catalog can restore the
+  // selection highlight after the page remounts.
+  const initialSelectedBenchmarkKey =
+    location.state &&
+    typeof location.state === 'object' &&
+    'selectedBenchmarkKey' in location.state &&
+    typeof location.state.selectedBenchmarkKey === 'string'
+      ? location.state.selectedBenchmarkKey
+      : undefined;
   const [drawerKind, setDrawerKind] = React.useState<'collection' | 'benchmark'>('collection');
   const handleRunBenchmark = useRunBenchmark(namespace ?? '');
   const handleCloseDrawer = React.useCallback(() => {
@@ -622,6 +633,7 @@ const EvaluationsPage: React.FC = () => {
                       namespace={namespace ?? ''}
                       selectedBenchmark={selectedBenchmark}
                       onSelectBenchmark={handleSelectBenchmark}
+                      initialSelectedBenchmarkKey={initialSelectedBenchmarkKey}
                     />
                   </Tab>
                   <Tab

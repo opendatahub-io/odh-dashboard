@@ -205,7 +205,11 @@ const StartEvaluationRunPage: React.FC<StartEvaluationRunPageProps> = ({
         <BreadcrumbItem
           key="suite"
           render={() => (
-            <Link to={previousRoute} state={selectionReturnState}>
+            <Link
+              to={previousRoute}
+              state={selectionReturnState}
+              data-testid="start-evaluation-breadcrumb-link"
+            >
               {breadcrumbFlowLabel}
             </Link>
           )}

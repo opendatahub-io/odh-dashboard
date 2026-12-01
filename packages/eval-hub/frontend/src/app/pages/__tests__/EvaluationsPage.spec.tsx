@@ -907,7 +907,7 @@ describe('EvaluationsPage', () => {
     expect(mockUseCollectionsQuery).toHaveBeenCalledWith(
       'test-project',
       'tenant',
-      200,
+      undefined,
       undefined,
       undefined,
       undefined,

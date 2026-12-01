@@ -103,7 +103,7 @@ describe('CustomCollectionsTab', () => {
     expect(mockUseCollectionsQuery).toHaveBeenCalledWith(
       'test-project',
       'tenant',
-      200,
+      undefined,
       undefined,
       undefined,
       undefined,
@@ -230,13 +230,15 @@ describe('CustomCollectionsTab', () => {
     expect(screen.queryByTestId('benchmark-suite-card-model-suite-2')).not.toBeInTheDocument();
   });
 
-  it('should search the capped fetched collection set when the name filter is used', () => {
+  it('should search the full fetched collection set when the name filter is used', () => {
     const collections = mockBenchmarkSuiteCollections();
     const firstPageCollections = collections.slice(0, 8);
 
     mockUseCollectionsQuery.mockImplementation((...args: unknown[]) => {
+      // Fetch-all (no limit) returns the aggregate set; an explicit page-size limit
+      // would return only that page.
       const limit = args[2];
-      const items = limit === 200 ? collections : firstPageCollections;
+      const items = limit === undefined ? collections : firstPageCollections;
 
       return {
         // eslint-disable-next-line camelcase
@@ -257,7 +259,49 @@ describe('CustomCollectionsTab', () => {
     expect(mockUseCollectionsQuery).toHaveBeenLastCalledWith(
       'test-project',
       'tenant',
-      200,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    );
+  });
+
+  it('should reach every collection when the fetch-all aggregate exceeds the old 200 cap', () => {
+    // Regression test for the sorted gallery capping its fetch: collections past the
+    // first batch used to be unreachable from this tab.
+    const extras = Array.from({ length: 250 }, (_, index) => ({
+      ...mockBenchmarkSuiteCollections()[0],
+      name: `Zzz extra suite ${index}`,
+      resource: {
+        ...mockBenchmarkSuiteCollections()[0].resource,
+        id: `zzz-extra-suite-${index}`,
+      },
+    }));
+    const collections = [...mockBenchmarkSuiteCollections(), ...extras];
+
+    mockUseCollectionsQuery.mockReturnValue({
+      // eslint-disable-next-line camelcase
+      data: { items: collections, total_count: collections.length },
+      isLoading: false,
+      error: null,
+    });
+
+    renderTab();
+
+    // The pagination count reflects all 258 collections, not just the first batch.
+    expect(screen.getByTestId('benchmark-suites-pagination-top')).toHaveTextContent('258');
+
+    // A collection past the old 200-item fetch cap is part of the fetched set and can
+    // be found through the gallery's client-side search.
+    fireEvent.change(screen.getByTestId('benchmark-suites-name-filter').querySelector('input')!, {
+      target: { value: 'Zzz extra suite 249' },
+    });
+
+    expect(screen.getByTestId('benchmark-suite-card-zzz-extra-suite-249')).toBeInTheDocument();
+    expect(mockUseCollectionsQuery).toHaveBeenLastCalledWith(
+      'test-project',
+      'tenant',
+      undefined,
       undefined,
       undefined,
       undefined,
@@ -455,7 +499,7 @@ describe('CustomCollectionsTab', () => {
     expect(mockUseCollectionsQuery).toHaveBeenLastCalledWith(
       'test-project',
       'tenant',
-      200,
+      undefined,
       undefined,
       undefined,
       undefined,
@@ -472,7 +516,7 @@ describe('CustomCollectionsTab', () => {
     expect(mockUseCollectionsQuery).toHaveBeenLastCalledWith(
       'test-project',
       'tenant',
-      200,
+      undefined,
       undefined,
       undefined,
       undefined,
@@ -488,7 +532,7 @@ describe('CustomCollectionsTab', () => {
     expect(mockUseCollectionsQuery).toHaveBeenCalledWith(
       'test-project',
       'tenant',
-      200,
+      undefined,
       undefined,
       undefined,
       undefined,

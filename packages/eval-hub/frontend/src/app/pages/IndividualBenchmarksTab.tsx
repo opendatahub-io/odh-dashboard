@@ -9,12 +9,14 @@ type IndividualBenchmarksTabProps = {
   namespace: string;
   selectedBenchmark: FlatBenchmark | undefined;
   onSelectBenchmark: (benchmark: FlatBenchmark | undefined) => void;
+  initialSelectedBenchmarkKey?: string;
 };
 
 const IndividualBenchmarksTab: React.FC<IndividualBenchmarksTabProps> = ({
   namespace,
   selectedBenchmark,
   onSelectBenchmark,
+  initialSelectedBenchmarkKey,
 }) => (
   <Stack
     className="evalhub-evaluations-tab-content evalhub-individual-benchmarks-tab"
@@ -30,7 +32,11 @@ const IndividualBenchmarksTab: React.FC<IndividualBenchmarksTabProps> = ({
       </Content>
     </StackItem>
     <StackItem className="evalhub-individual-benchmarks-tab__catalog" isFilled>
-      <BenchmarkCatalog namespace={namespace} drawer={{ selectedBenchmark, onSelectBenchmark }} />
+      <BenchmarkCatalog
+        namespace={namespace}
+        initialSelectedBenchmarkKey={initialSelectedBenchmarkKey}
+        drawer={{ selectedBenchmark, onSelectBenchmark }}
+      />
     </StackItem>
   </Stack>
 );

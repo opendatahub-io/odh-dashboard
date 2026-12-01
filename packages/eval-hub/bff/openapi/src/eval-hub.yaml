@@ -127,7 +127,10 @@ paths:
             type: string
         - name: limit
           in: query
-          description: Maximum number of collections to return (1-100, default 50)
+          description: >-
+            Maximum number of collections to return (1-100, default 50). Omitting both
+            limit and offset returns an aggregated list of every upstream page, capped
+            at 1000 items.
           required: false
           schema:
             type: integer
@@ -2147,6 +2150,11 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Collection'
+        truncated:
+          type: boolean
+          description: >-
+            Present and true only in fetch-all mode (no limit/offset), when the
+            aggregated list hit the 1000-item cap
 
     CollectionImportRequest:
       type: object
