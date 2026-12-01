@@ -1,5 +1,14 @@
 import { execWithOutput } from './baseCommands';
 import type { CommandLineResult } from '../../types';
+import {
+  MAAS_PORTAL_ONLY_LANE_MARKER,
+  buildMaaSPortalRestorePatch,
+  getLaneMarkerError,
+  parseApplicationsNamespace,
+  type MaaSPortalDscSnapshot,
+} from '../maasPortalOnlyDsc';
+
+export type { MaaSPortalDscSnapshot };
 
 type DSC = Record<string, unknown>;
 
@@ -26,13 +35,6 @@ type DashboardResource = {
   status?: { maasPortalUrl?: string };
 };
 
-export type MaaSPortalDscSnapshot = {
-  name: string;
-  namespace?: string;
-  standardManagementState?: string;
-  maasPortal?: Record<string, unknown>;
-};
-
 const shellQuote = (value: string): string => `'${value.replace(/'/g, `'\\''`)}'`;
 
 const dscResourceArgs = (dsc: MaaSPortalDscSnapshot): string =>
@@ -49,20 +51,8 @@ const ocCommandTimeoutMs = 120_000;
  */
 const ocRequestTimeoutFlag = '--request-timeout=100s';
 
-export const getRequiredApplicationsNamespace = (): string => {
-  const applicationsNamespace = Cypress.env('APPLICATIONS_NAMESPACE');
-  if (
-    typeof applicationsNamespace !== 'string' ||
-    applicationsNamespace !== applicationsNamespace.trim() ||
-    applicationsNamespace.length > 63 ||
-    !/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(applicationsNamespace)
-  ) {
-    throw new Error(
-      'APPLICATIONS_NAMESPACE must be a valid Kubernetes namespace without surrounding whitespace',
-    );
-  }
-  return applicationsNamespace;
-};
+export const getRequiredApplicationsNamespace = (): string =>
+  parseApplicationsNamespace(Cypress.env('APPLICATIONS_NAMESPACE'));
 
 /** A cluster step that resolves to an error message, or null when it succeeded. */
 type ClusterStep = () => Cypress.Chainable<string | null>;
@@ -144,10 +134,13 @@ const listDeploymentNames = (
   applicationsNamespace: string,
 ): Cypress.Chainable<DeploymentNamesResult> =>
   cy
-    .exec(`oc get deployment -n ${shellQuote(applicationsNamespace)} -o json`, {
-      failOnNonZeroExit: false,
-      timeout: ocCommandTimeoutMs,
-    })
+    .exec(
+      `oc get deployment -n ${shellQuote(applicationsNamespace)} ${ocRequestTimeoutFlag} -o json`,
+      {
+        failOnNonZeroExit: false,
+        timeout: ocCommandTimeoutMs,
+      },
+    )
     .then((result) => {
       if (result.exitCode !== 0) {
         return cy.wrap<DeploymentNamesResult>({
@@ -321,12 +314,6 @@ export const isTrainerManaged = (): Cypress.Chainable<boolean> =>
   });
 
 /**
- * Name of the ConfigMap, in the applications namespace, that marks a cluster as a
- * dedicated portal-only E2E lane. Only the lane setup or a person creates it on purpose.
- */
-export const MAAS_PORTAL_ONLY_LANE_MARKER = 'maas-portal-only-e2e-lane';
-
-/**
  * Refuse to switch the DSC unless the cluster carries the portal-only lane marker,
  * so the cluster-wide change cannot run on a shared cluster by a flag alone.
  */
@@ -337,16 +324,13 @@ export const verifyMaaSPortalOnlyLaneMarker = (
     .exec(
       `oc get configmap ${shellQuote(MAAS_PORTAL_ONLY_LANE_MARKER)} -n ${shellQuote(
         applicationsNamespace,
-      )} -o name`,
+      )} ${ocRequestTimeoutFlag} -o name`,
       { failOnNonZeroExit: false, timeout: ocCommandTimeoutMs },
     )
     .then((result) => {
-      if (result.exitCode !== 0) {
-        throw new Error(
-          `ENABLE_MAAS_PORTAL_ONLY_E2E is set, but ConfigMap ${MAAS_PORTAL_ONLY_LANE_MARKER} was not found in ${applicationsNamespace} (${(
-            result.stderr || result.stdout
-          ).trim()}). This spec switches the whole cluster to portal-only, so it runs only on a cluster marked as a dedicated portal-only lane; see "MaaS Portal portal-only E2E prerequisites" in packages/cypress/cypress/tests/e2e/README.md.`,
-        );
+      const markerError = getLaneMarkerError(result, applicationsNamespace);
+      if (markerError) {
+        throw new Error(markerError);
       }
       cy.log(`Found portal-only lane marker ConfigMap ${MAAS_PORTAL_ONLY_LANE_MARKER}`);
       return cy.wrap(null);
@@ -402,10 +386,10 @@ export const configureMaaSPortalOnly = (
 
   return cy
     .exec(
-      `oc patch datasciencecluster ${dscResourceArgs(snapshot)} --type=merge -p ${shellQuote(
-        JSON.stringify(patch),
-      )}`,
-      { failOnNonZeroExit: false },
+      `oc patch datasciencecluster ${dscResourceArgs(
+        snapshot,
+      )} ${ocRequestTimeoutFlag} --type=merge -p ${shellQuote(JSON.stringify(patch))}`,
+      { failOnNonZeroExit: false, timeout: ocCommandTimeoutMs },
     )
     .then((result) => {
       if (result.exitCode !== 0) {
@@ -468,7 +452,7 @@ export const waitForMaaSPortalOnlyInstall = (
     )
     .then(() =>
       cy
-        .exec(`oc get ${dashboardResource} -o json`, {
+        .exec(`oc get ${dashboardResource} ${ocRequestTimeoutFlag} -o json`, {
           failOnNonZeroExit: true,
           timeout: ocCommandTimeoutMs,
         })
@@ -479,10 +463,15 @@ export const waitForMaaSPortalOnlyInstall = (
             throw new Error('Dashboard status.maasPortalUrl is empty');
           }
           return cy
-            .exec(`oc get datasciencecluster ${dscResourceArgs(snapshot)} -o json`, {
-              failOnNonZeroExit: true,
-              timeout: ocCommandTimeoutMs,
-            })
+            .exec(
+              `oc get datasciencecluster ${dscResourceArgs(
+                snapshot,
+              )} ${ocRequestTimeoutFlag} -o json`,
+              {
+                failOnNonZeroExit: true,
+                timeout: ocCommandTimeoutMs,
+              },
+            )
             .then((dscResult) => {
               const dsc = JSON.parse(dscResult.stdout) as DscResource;
               const dashboardSpec = dsc.spec?.components?.dashboard;
@@ -524,20 +513,7 @@ export const restoreDsc = (
 ): Cypress.Chainable<string | null> => {
   const standardState = snapshot.standardManagementState;
   const portalManagementState = snapshot.maasPortal?.managementState;
-  const patch = {
-    spec: {
-      components: {
-        dashboard: {
-          standard: { managementState: standardState ?? null },
-          // A merge patch keeps fields it does not name, so clear a managementState the
-          // captured maasPortal did not have instead of leaving the switch's Managed.
-          maasPortal: snapshot.maasPortal
-            ? { managementState: null, ...snapshot.maasPortal }
-            : null,
-        },
-      },
-    },
-  };
+  const patch = buildMaaSPortalRestorePatch(snapshot);
 
   const steps: ClusterStep[] = [
     () =>
