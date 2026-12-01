@@ -442,6 +442,7 @@ const applyExternalModelsFixture = (
   projectName: string,
   resourceName: string,
   fixturePath: string,
+  replacements: Record<string, string> = {},
   failOnNonZeroExit = true,
 ): Cypress.Chainable<CommandLineResult> => {
   const project = assertValidK8sNamespace(projectName);
@@ -451,6 +452,7 @@ const applyExternalModelsFixture = (
     const processedYaml = replacePlaceholdersInYaml(yamlContent, {
       PROJECT_NAME: project,
       RESOURCE_NAME: name,
+      ...replacements,
     });
     const ocCommand = `cat <<'EOF' | oc apply -f -
 ${processedYaml}
@@ -494,6 +496,45 @@ export const createExternalProviderSecret = (
       );
     });
   });
+};
+
+export const createPortalInferenceSimulator = (
+  projectName: string,
+  resourceName: string,
+): Cypress.Chainable<CommandLineResult> => {
+  const project = assertValidK8sNamespace(projectName);
+  const name = assertValidK8sLabel(resourceName, 'resource name');
+  return applyExternalModelsFixture(
+    'portal inference simulator',
+    projectName,
+    resourceName,
+    'resources/maas/PortalInferenceSimulator.yaml',
+  ).then(() =>
+    cy.exec(`oc rollout status deployment/${name} -n ${project} --timeout=180s`, {
+      timeout: 210000,
+    }),
+  );
+};
+
+export const createPortalProviderCASecret = (
+  gatewayNamespace: string,
+  secretName: string,
+): Cypress.Chainable<CommandLineResult> => {
+  const namespace = assertValidK8sNamespace(gatewayNamespace);
+  const name = assertValidK8sLabel(secretName, 'provider CA Secret name');
+  const ocCommand = `set -e
+set -o pipefail
+umask 077
+ca_file="$(mktemp)"
+trap 'rm -f "$ca_file"' EXIT
+oc get configmap openshift-service-ca.crt -n ${quoteShellArg(
+    namespace,
+  )} -o jsonpath='{.data.service-ca\\.crt}' > "$ca_file"
+test -s "$ca_file"
+oc create secret generic ${quoteShellArg(name)} -n ${quoteShellArg(
+    namespace,
+  )} --from-file=cacert="$ca_file" --dry-run=client -o yaml | oc apply -f -`;
+  return cy.exec(ocCommand, { failOnNonZeroExit: true, log: false });
 };
 
 export function checkSecretExists(
@@ -868,22 +909,30 @@ export const createExternalProvider = (
   projectName: string,
   resourceName: string,
   fixturePath = 'resources/maas/ExternalProvider.yaml',
+  replacements: Record<string, string> = {},
 ): Cypress.Chainable<CommandLineResult> =>
-  applyExternalModelsFixture('ExternalProvider', projectName, resourceName, fixturePath);
+  applyExternalModelsFixture(
+    'ExternalProvider',
+    projectName,
+    resourceName,
+    fixturePath,
+    replacements,
+  );
 
 export const createExternalModel = (
   projectName: string,
   resourceName: string,
   fixturePath = 'resources/maas/ExternalModel.yaml',
+  replacements: Record<string, string> = {},
 ): Cypress.Chainable<CommandLineResult> =>
-  applyExternalModelsFixture('ExternalModel', projectName, resourceName, fixturePath);
+  applyExternalModelsFixture('ExternalModel', projectName, resourceName, fixturePath, replacements);
 
 export const createMaaSModelRefForExternalModel = (
   projectName: string,
   resourceName: string,
   fixturePath = 'resources/maas/MaaSModelRefExternalModel.yaml',
 ): Cypress.Chainable<CommandLineResult> =>
-  applyExternalModelsFixture('MaaSModelRef', projectName, resourceName, fixturePath, false);
+  applyExternalModelsFixture('MaaSModelRef', projectName, resourceName, fixturePath, {}, false);
 
 export const cleanupMaaSModelRef = (
   resourceName: string,
