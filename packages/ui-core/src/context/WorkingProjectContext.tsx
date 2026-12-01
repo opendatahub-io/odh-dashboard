@@ -26,6 +26,13 @@ export type WorkingProjectChangeRequest = {
   onConfirm: () => void | Promise<void>;
 };
 
+/**
+ * Builds the confirmation request for a project change.
+ *
+ * The handler may be called more than once for the same pending change so the latest callback
+ * and state can be used when confirmation is submitted. Keep it pure; perform side effects such
+ * as resetting state, selecting the project, navigation, or tracking inside `onConfirm`.
+ */
 export type WorkingProjectChangeHandler = (project: ProjectIdentity) => WorkingProjectChangeRequest;
 
 type RegisteredWorkingProjectChangeHandler = {
