@@ -114,6 +114,30 @@ make test-e2e E2E_TEST_ARGS='-run ^TestE2E_MaaSPortalRoutingConformance$'
 TEST_PLATFORM=rhoai make test-e2e E2E_TEST_ARGS='-run ^TestE2E_MaaSPortalObservabilitySurvivesCoreRemoval$'
 ```
 
+### Verify an installed scoped Secret RBAC rollout
+
+After deploying the scoped Dashboard Operator RBAC, run the opt-in authorization
+check against the installed Dashboard in `existing` mode. Set
+`TEST_SECRET_RBAC_UNRELATED_NAMESPACE` to an existing namespace outside its
+configured targets. Set `TEST_NAMESPACE` to the applications namespace and
+`TEST_OPERATOR_NAMESPACE` to the namespace of the operator Deployment. If the
+Deployment has a custom name, set `TEST_OPERATOR_DEPLOYMENT` as well.
+
+```bash
+TEST_SECRET_RBAC_UNRELATED_NAMESPACE=default \
+  TEST_OPERATOR_NAMESPACE=redhat-ods-applications \
+  TEST_NAMESPACE=redhat-ods-applications \
+  E2E_FIXTURE_MODE=existing \
+  make test-e2e E2E_TEST_ARGS='-run ^TestE2E_DashboardOperatorSecretRBAC$'
+```
+
+The test identity needs permission to create SubjectAccessReviews. The check
+reads the service account from the installed Deployment and verifies the
+intended Secret verbs in the applications namespace and any configured
+notebooks and model-registry namespaces. It checks for denied Secret access
+in the unrelated namespace and at cluster scope. It uses authorization
+reviews without reading Secret data or modifying cluster workloads.
+
 Run the RHOAIENG-83658 cases, or one ticket story, with:
 
 ```bash
