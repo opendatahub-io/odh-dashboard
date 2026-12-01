@@ -88,6 +88,11 @@ describe('AccessReviewCacheProvider', () => {
     ).resolves.toEqual([false, false, false]);
     expect(recheckAccess.mock.calls).toEqual([[deployment], [otherDeployment]]);
     expect(checkAccess).toHaveBeenCalledTimes(1);
+
+    recheckAccess.mockResolvedValue(true);
+    await expect(result.current.recheckAccess?.(deployment)).resolves.toBe(true);
+    expect(recheckAccess).toHaveBeenCalledTimes(3);
+    expect(checkAccess).toHaveBeenCalledTimes(1);
   });
 
   it('issues separate reviews for different attributes', async () => {

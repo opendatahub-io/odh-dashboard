@@ -72,6 +72,7 @@ const renderSubmit = (
     modelNamespace,
     editUri,
     existingDeployment,
+    servingData = { deploymentPolicy: { reviewCreateAccess } },
   }: {
     initialNamespace?: string;
     reviewCreateAccess?: boolean;
@@ -79,10 +80,10 @@ const renderSubmit = (
     modelNamespace?: string;
     editUri?: string;
     existingDeployment?: Deployment;
+    servingData?: React.ContextType<typeof ModelServingDataContext>;
   } = {},
 ) => {
   const store = new PluginStore({});
-  const servingData = { deploymentPolicy: { reviewCreateAccess } };
 
   return renderHook(
     ({ namespace }: { namespace: string } = { namespace: 'test-project' }) =>
@@ -147,11 +148,15 @@ describe('useModelDeploymentSubmit readiness', () => {
     configureReadiness();
   });
 
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
   it('should be ready when the method and all extensions are resolved', () => {
     expect(renderSubmit().result.current.isReady).toBe(true);
   });
 
-  it('does not add a create review on a host that has not opted in', () => {
+  it('does not add a create review on a host that explicitly opts out', () => {
     const checkAccess = jest.fn().mockResolvedValue(false);
     const { result } = renderSubmit(
       {
@@ -166,6 +171,64 @@ describe('useModelDeploymentSubmit readiness', () => {
 
     expect(result.current.isReady).toBe(true);
     expect(checkAccess).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['missing policy', {}],
+    ['missing property', { deploymentPolicy: {} }],
+    ['malformed property', { deploymentPolicy: { reviewCreateAccess: 'false' } }],
+  ])('should require create reviews with a %s', async (_scenario, servingData) => {
+    const checkAccess = jest.fn().mockResolvedValue(false);
+    const { result } = renderSubmit(
+      {
+        dashboardNamespace: 'application-namespace',
+        checkAccess,
+        fetchDashboardConfig: jest.fn(),
+        fetchClusterSettings: jest.fn(),
+        updateClusterSettings: jest.fn(),
+      },
+      {
+        servingData: servingData as React.ContextType<typeof ModelServingDataContext>,
+        locationType: ModelLocationType.NEW,
+      },
+    );
+
+    await waitFor(() => expect(result.current.isReadinessLoading).toBe(false));
+    expect(result.current.isReady).toBe(false);
+    expect(checkAccess).toHaveBeenCalledWith(
+      expect.objectContaining({ resource: 'llminferenceservices' }),
+    );
+    expect(checkAccess).toHaveBeenCalledWith(expect.objectContaining({ resource: 'secrets' }));
+  });
+
+  it('should enable submission after a denied connection Secret review is granted', async () => {
+    jest.useFakeTimers();
+    const checkAccess = jest.fn().mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    const recheckAccess = jest.fn().mockResolvedValue(true);
+    const { result } = renderSubmit(
+      {
+        dashboardNamespace: 'application-namespace',
+        checkAccess,
+        recheckAccess,
+        fetchDashboardConfig: jest.fn(),
+        fetchClusterSettings: jest.fn(),
+        updateClusterSettings: jest.fn(),
+      },
+      { reviewCreateAccess: true, locationType: ModelLocationType.NEW },
+    );
+
+    await act(() => Promise.resolve());
+    expect(result.current.accessError).toContain(
+      'You do not have permission to create a connection Secret',
+    );
+    await act(async () => {
+      jest.advanceTimersByTime(30_000);
+    });
+    expect(recheckAccess).toHaveBeenCalledTimes(1);
+    expect(recheckAccess).toHaveBeenCalledWith(
+      expect.objectContaining({ resource: 'secrets', verb: 'create', namespace: 'test-project' }),
+    );
+    expect(result.current.isReady).toBe(true);
   });
 
   it.each([

@@ -16,7 +16,7 @@ export type ModelServingDataServices = {
     allowForbiddenPodList?: boolean;
     /** Confirm readiness across consecutive status polls. */
     confirmDeploymentReadiness?: boolean;
-    /** Check create permission before opening or submitting the deployment wizard. */
+    /** Check create permission before opening or submitting the deployment wizard. Defaults to true. */
     reviewCreateAccess?: boolean;
   };
   getGatewayOptions?: (namespace: string, opts?: K8sAPIOptions) => Promise<GatewayOption[]>;

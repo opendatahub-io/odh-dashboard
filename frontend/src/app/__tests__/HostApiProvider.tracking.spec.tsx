@@ -1,5 +1,7 @@
+import { useContext } from 'react';
 import { renderHook } from '@odh-dashboard/jest-config/hooks';
 import { useTrackEvent, useTrackPageEvent } from '@odh-dashboard/analytics/react';
+import { ModelServingDataContext } from '@odh-dashboard/model-serving/shared/contexts/ModelServingDataContext';
 import HostApiProvider from '#~/app/HostApiProvider';
 
 let mockDevMode = false;
@@ -21,6 +23,14 @@ jest.mock('#~/redux/selectors', () => ({
   ...jest.requireActual('#~/redux/selectors'),
   useUser: jest.fn(() => ({ username: 'private-user', userID: 'private-user-id' })),
 }));
+
+it('should preserve the RHOAI deployment wizard create preflight policy', () => {
+  const { result } = renderHook(() => useContext(ModelServingDataContext), {
+    wrapper: HostApiProvider,
+  });
+
+  expect(result.current.deploymentPolicy?.reviewCreateAccess).toBe(false);
+});
 
 describe('HostApiProvider custom-event forwarding', () => {
   const originalAnalytics = Object.getOwnPropertyDescriptor(window, 'analytics');

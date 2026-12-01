@@ -42,7 +42,7 @@ export const useCanMakeNewDeployment = (
 
   // Gate the deploy action on the caller's create permission in the target project.
   const namespace = project?.metadata.name;
-  const shouldReview = deploymentPolicy?.reviewCreateAccess === true && !!namespace;
+  const shouldReview = deploymentPolicy?.reviewCreateAccess !== false && !!namespace;
   const reviewKserve = shouldReview && platforms.includes(SupportedArea.K_SERVE);
   const reviewLlmd = shouldReview && platforms.includes(SupportedArea.LLMD_SERVING);
   const [canCreateKserve, kserveReviewLoaded, kserveReviewErrored] = useDeploymentModelAccess(

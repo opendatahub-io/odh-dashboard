@@ -110,12 +110,13 @@ export const useDeploymentOutcomeRegistrar = (): DeploymentOutcomeRegistrar => {
         waitForEditReconciliation = false,
         previousGeneration,
       } = options ?? {};
-      const { namespace, generation } = deployment.model.metadata;
+      const { namespace, generation, uid } = deployment.model.metadata;
       const expectedGeneration =
         previousGeneration != null && generation != null && generation > previousGeneration
           ? generation
           : undefined;
       let awaitingEdit = waitForEditReconciliation;
+      let editGenerationConfirmed = false;
       let extensionWaitPolls = 0;
       let totalPolls = 0;
       let slowPolls = 0;
@@ -125,6 +126,7 @@ export const useDeploymentOutcomeRegistrar = (): DeploymentOutcomeRegistrar => {
       let hasWarnedPodList = false;
       let previousState: ModelDeploymentState | null = null;
       let awaitingReadinessConfirmation = false;
+      let requiresReadinessConfirmation = confirmDeploymentReadiness === true;
 
       registerNotification({
         callbackDelay: FAST_POLL_INTERVAL,
@@ -184,6 +186,12 @@ export const useDeploymentOutcomeRegistrar = (): DeploymentOutcomeRegistrar => {
             if (!currentStatus) {
               return { status: NotificationResponseStatus.STOP };
             }
+            const fetchedUid = fetchedDeployment.model.metadata.uid;
+            const isReplacementDeployment =
+              uid !== undefined && fetchedUid !== undefined && fetchedUid !== uid;
+            if (isReplacementDeployment) {
+              return { status: NotificationResponseStatus.STOP };
+            }
             const podListError = fetchedDeployment.podDiscovery?.error;
             if (podListError && !hasWarnedPodList) {
               hasWarnedPodList = true;
@@ -202,30 +210,44 @@ export const useDeploymentOutcomeRegistrar = (): DeploymentOutcomeRegistrar => {
             const isFailedState = deploymentState === ModelDeploymentState.FAILED_TO_LOAD;
             const isLoadedState = deploymentState === ModelDeploymentState.LOADED;
             const wasAwaitingReadinessConfirmation = awaitingReadinessConfirmation;
-            if (confirmDeploymentReadiness) {
+            const isQueuedWithStaleStatus = isStartingState && (isFailedState || isLoadedState);
+            if (isQueuedWithStaleStatus && wasAwaitingReadinessConfirmation) {
+              requiresReadinessConfirmation = true;
+            }
+            if (requiresReadinessConfirmation) {
               awaitingReadinessConfirmation = false;
             }
-            if (isStartingState && (isFailedState || isLoadedState)) {
+            if (isQueuedWithStaleStatus) {
               return repoll();
             }
 
             let observedEditGeneration = false;
-            if (awaitingEdit && !isStoppedState) {
+            const shouldCheckEditGeneration =
+              (awaitingEdit || editGenerationConfirmed) && !isStoppedState;
+            if (shouldCheckEditGeneration) {
               const observedGeneration = fetchedDeployment.model.status?.observedGeneration;
-              if (expectedGeneration != null && typeof observedGeneration === 'number') {
-                if (observedGeneration < expectedGeneration) {
+              const canCheckGeneration =
+                expectedGeneration != null && typeof observedGeneration === 'number';
+              if (canCheckGeneration) {
+                const isStaleGeneration = observedGeneration < expectedGeneration;
+                if (isStaleGeneration) {
                   return repoll();
                 }
-                observedEditGeneration = true;
-              } else if (isFailedState || isLoadedState) {
-                if (totalPolls <= MAX_EDIT_RECONCILIATION_POLLS) {
-                  return repoll();
-                }
+                observedEditGeneration = awaitingEdit;
+                editGenerationConfirmed = true;
               }
-              awaitingEdit =
-                !observedEditGeneration &&
-                deploymentState !== ModelDeploymentState.PENDING &&
-                deploymentState !== ModelDeploymentState.LOADING;
+              const isAwaitingTerminalEditReconciliation =
+                awaitingEdit &&
+                !canCheckGeneration &&
+                (isFailedState || isLoadedState) &&
+                totalPolls <= MAX_EDIT_RECONCILIATION_POLLS;
+              if (isAwaitingTerminalEditReconciliation) {
+                return repoll();
+              }
+              const isEditInProgress =
+                deploymentState === ModelDeploymentState.PENDING ||
+                deploymentState === ModelDeploymentState.LOADING;
+              awaitingEdit = awaitingEdit && !observedEditGeneration && !isEditInProgress;
             }
             if (isProgressingState(deploymentState)) {
               hasObservedProgress = true;
@@ -248,12 +270,14 @@ export const useDeploymentOutcomeRegistrar = (): DeploymentOutcomeRegistrar => {
             }
 
             // An unconfirmed ready poll can still be followed by a failure.
+            const isStatusFromConfirmedEdit = editGenerationConfirmed && !isStoppedState;
             const isFailed =
               isFailedState &&
               (lastState === ModelDeploymentState.PENDING ||
                 lastState === ModelDeploymentState.LOADING ||
                 wasAwaitingReadinessConfirmation ||
                 observedEditGeneration ||
+                isStatusFromConfirmedEdit ||
                 (immediateFailure &&
                   (lastState === null || lastState === ModelDeploymentState.UNKNOWN)));
 
@@ -272,13 +296,25 @@ export const useDeploymentOutcomeRegistrar = (): DeploymentOutcomeRegistrar => {
               return { status: NotificationResponseStatus.STOP };
             }
 
+            const isUnattributedEditFailure =
+              confirmDeploymentReadiness === true &&
+              awaitingEdit &&
+              isFailedState &&
+              !isStoppedState;
+            if (isUnattributedEditFailure) {
+              notification.warning(
+                'Deployment update status unknown',
+                'The outcome of your deployment changes could not be verified. Check the deployment details before retrying.',
+              );
+              return { status: NotificationResponseStatus.STOP };
+            }
+
             if (
               isLoadedState &&
               isRunningState &&
-              (observedEditGeneration ||
-                (confirmDeploymentReadiness
-                  ? wasAwaitingReadinessConfirmation
-                  : lastState === ModelDeploymentState.LOADED))
+              (requiresReadinessConfirmation
+                ? wasAwaitingReadinessConfirmation
+                : observedEditGeneration || lastState === ModelDeploymentState.LOADED)
             ) {
               // Model is running, stop polling
               return { status: NotificationResponseStatus.STOP };
@@ -295,8 +331,11 @@ export const useDeploymentOutcomeRegistrar = (): DeploymentOutcomeRegistrar => {
               return { status: NotificationResponseStatus.STOP };
             }
 
+            const isConfirmedEditStillUnknown =
+              isStatusFromConfirmedEdit && deploymentState === ModelDeploymentState.UNKNOWN;
             if (
-              (confirmDeploymentReadiness && isLoadedState && isRunningState) ||
+              (requiresReadinessConfirmation && isLoadedState && isRunningState) ||
+              isConfirmedEditStillUnknown ||
               isStartingState ||
               lastState === ModelDeploymentState.PENDING ||
               lastState === ModelDeploymentState.LOADING

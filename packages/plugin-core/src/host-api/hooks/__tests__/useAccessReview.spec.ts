@@ -23,6 +23,10 @@ function createWrapper(
   return Wrapper;
 }
 
+afterEach(() => {
+  jest.useRealTimers();
+});
+
 describe('useAccessReview', () => {
   it('should return [false, false] initially', () => {
     // eslint-disable-next-line @typescript-eslint/no-empty-function
@@ -136,6 +140,34 @@ describe('useAccessReviewStatus', () => {
     expect(result.current).toEqual({ allowed: false, loaded: true, errored: false });
   });
 
+  it('should reschedule a denied recheck when the interval changes without rerunning the initial review', async () => {
+    jest.useFakeTimers();
+    const checkAccess = jest.fn().mockResolvedValue(false);
+    const recheckAccess = jest.fn().mockResolvedValue(true);
+    const { result, rerender } = renderHook(
+      ({ interval }) =>
+        useAccessReviewStatus({ verb: 'patch', resource: 'deployments' }, true, interval),
+      {
+        initialProps: { interval: 30_000 },
+        wrapper: createWrapper(checkAccess, true, recheckAccess),
+      },
+    );
+    await act(() => Promise.resolve());
+
+    rerender({ interval: 60_000 });
+    expect(result.current).toEqual({ allowed: false, loaded: true, errored: false });
+    await act(async () => {
+      jest.advanceTimersByTime(30_000);
+    });
+    expect(recheckAccess).not.toHaveBeenCalled();
+    await act(async () => {
+      jest.advanceTimersByTime(30_000);
+    });
+    expect(recheckAccess).toHaveBeenCalledTimes(1);
+    expect(checkAccess).toHaveBeenCalledTimes(1);
+    expect(result.current).toEqual({ allowed: true, loaded: true, errored: false });
+  });
+
   it('should stop rechecking a persistent denial after three attempts even when a recheck fails', async () => {
     jest.useFakeTimers();
     try {
@@ -242,7 +274,6 @@ describe('useAccessReviewStatus', () => {
       });
     }
     expect(result.current).toEqual({ allowed: false, loaded: true, errored: true });
-    jest.useRealTimers();
   });
 
   it('does not call checkAccess when shouldRunCheck is false', () => {
@@ -532,8 +563,6 @@ describe('useAccessReview retry exhaustion', () => {
     });
     expect(checkAccess.mock.calls.length).toBe(callCount);
     expect(result.current).toEqual([false, true]);
-
-    jest.useRealTimers();
   });
 
   it('should NOT retry a genuine denial (SSAR returned allowed: false)', async () => {
@@ -556,8 +585,6 @@ describe('useAccessReview retry exhaustion', () => {
       await Promise.resolve();
     });
     expect(checkAccess).toHaveBeenCalledTimes(1);
-
-    jest.useRealTimers();
   });
 
   it('should NOT retry a genuine denial on a retry-enabled host', async () => {
@@ -580,8 +607,6 @@ describe('useAccessReview retry exhaustion', () => {
     });
     expect(checkAccess).toHaveBeenCalledTimes(1);
     expect(result.current).toEqual([false, true]);
-
-    jest.useRealTimers();
   });
 });
 
@@ -622,6 +647,5 @@ describe('useAccessReview base behavior (host did not opt into retries)', () => 
     });
     expect(checkAccess).toHaveBeenCalledTimes(1);
     expect(result.current).toEqual([false, true]);
-    jest.useRealTimers();
   });
 });

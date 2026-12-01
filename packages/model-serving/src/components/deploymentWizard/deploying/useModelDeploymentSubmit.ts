@@ -23,6 +23,7 @@ import { useDeploymentOutcomeRegistrar } from '../../../concepts/useModelDeploym
 import { requiresNewConnectionSecret } from '../../../concepts/connectionUtils';
 import {
   GATED_DEPLOYMENT_PLATFORMS,
+  DENIED_ACCESS_REFRESH_MS,
   useDeploymentModelAccess,
 } from '../../../concepts/deploymentAccess';
 
@@ -83,7 +84,7 @@ export const useModelDeploymentSubmit = (
       ? modelNamespace
       : connectionNamespace;
   const shouldReviewAccess =
-    deploymentPolicy?.reviewCreateAccess === true && GATED_DEPLOYMENT_PLATFORMS.has(platform);
+    deploymentPolicy?.reviewCreateAccess !== false && GATED_DEPLOYMENT_PLATFORMS.has(platform);
   const shouldReviewCreate = shouldReviewAccess && !existingDeployment;
   const [canCreate, createReviewLoaded, createReviewErrored] = useDeploymentModelAccess(
     platform,
@@ -105,6 +106,7 @@ export const useModelDeploymentSubmit = (
   const secretCreateReview = useAccessReviewStatus(
     { verb: 'create', group: '', resource: 'secrets', namespace: connectionNamespace },
     shouldReviewSecretCreate && !!connectionNamespace,
+    DENIED_ACCESS_REFRESH_MS,
   );
 
   let accessError: string | undefined;

@@ -33,7 +33,7 @@ export const getDeploymentResourceAttributes = (
 
 /** Placeholder attributes for disabled reviews; never sent while `enabled` is false. */
 const DISABLED_ATTRIBUTES: AccessReviewResourceAttributes = { verb: 'get' };
-const DENIED_ACCESS_REFRESH_MS = 30_000;
+export const DENIED_ACCESS_REFRESH_MS = 30_000;
 
 /**
  * Access review for acting on a platform's model deployment resource. Keyed on the

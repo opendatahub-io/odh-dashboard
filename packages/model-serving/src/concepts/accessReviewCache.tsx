@@ -12,8 +12,8 @@ type CacheEntry = { timestamp: number; value: boolean } | { promise: Promise<boo
  * Deduplicates SelfSubjectAccessReview traffic for the subtree it wraps. Hooks based on
  * `useAccessReview` fire one review per component instance (e.g. one per table row), all
  * with identical attributes; this provider makes concurrent identical reviews share one
- * request and reuses settled results for a short window. It does not change review
- * semantics: attribute or identity changes produce different requests and re-run.
+ * request. Settled initial reviews are reused for a short window. Strict rechecks
+ * share only in-flight requests, and attribute or identity changes start a new review.
  */
 export const AccessReviewCacheProvider: React.FC<{ children: React.ReactNode }> = ({
   children,
@@ -75,7 +75,11 @@ export const AccessReviewCacheProvider: React.FC<{ children: React.ReactNode }> 
           // An identity change invalidates in-flight results: writing back would
           // seed the cleared cache with the previous identity's grant.
           if (generationRef.current === generation) {
-            cache.set(key, { timestamp: Date.now(), value });
+            if (recheck) {
+              cache.delete(key);
+            } else {
+              cache.set(key, { timestamp: Date.now(), value });
+            }
           }
           return value;
         })

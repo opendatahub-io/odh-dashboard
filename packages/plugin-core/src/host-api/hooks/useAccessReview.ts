@@ -75,45 +75,16 @@ const useAccessReviewResult = (
     ],
   );
   const [result, setResult] = React.useState<AccessReviewResult>();
+  const deniedRechecks = React.useRef(0);
 
   React.useEffect(() => {
+    deniedRechecks.current = 0;
     if (!request.shouldRunCheck) {
       return undefined;
     }
     let active = true;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
     let retryCount = 0;
-    let deniedRechecks = 0;
-
-    const scheduleDeniedRecheck = () => {
-      const { recheckAccess } = request;
-      const canRecheck = recheckAccess !== undefined && refreshDeniedAfterMs !== undefined;
-      const hasRechecksLeft = deniedRechecks < ACCESS_REVIEW_MAX_DENIED_RECHECKS;
-      if (!active || !canRecheck || !hasRechecksLeft) {
-        return;
-      }
-      const recheck = async () => {
-        deniedRechecks += 1;
-        try {
-          if ((await recheckAccess(request.attributes)) === true) {
-            if (active) {
-              setResult({
-                request,
-                allowed: true,
-                errored: false,
-                retryExhausted: false,
-                failed: false,
-              });
-            }
-            return;
-          }
-        } catch {
-          // Keep the last verified denial when rechecking fails.
-        }
-        scheduleDeniedRecheck();
-      };
-      retryTimer = setTimeout(() => void recheck(), refreshDeniedAfterMs);
-    };
 
     const review = async () => {
       let allowed = false;
@@ -150,9 +121,6 @@ const useAccessReviewResult = (
             retryExhausted: false,
             failed: errored,
           });
-          if (!allowed && !errored) {
-            scheduleDeniedRecheck();
-          }
         }
       }
     };
@@ -163,9 +131,50 @@ const useAccessReviewResult = (
         clearTimeout(retryTimer);
       }
     };
-  }, [request, refreshDeniedAfterMs]);
+  }, [request]);
 
-  return result?.request === request ? result : undefined;
+  const currentResult = result?.request === request ? result : undefined;
+  const hasVerifiedDenial =
+    currentResult !== undefined && !currentResult.allowed && !currentResult.failed;
+
+  React.useEffect(() => {
+    const { recheckAccess } = request;
+    if (!hasVerifiedDenial || recheckAccess === undefined || refreshDeniedAfterMs === undefined) {
+      return undefined;
+    }
+
+    let active = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const scheduleRecheck = () => {
+      if (active && deniedRechecks.current < ACCESS_REVIEW_MAX_DENIED_RECHECKS) {
+        timer = setTimeout(() => void recheck(), refreshDeniedAfterMs);
+      }
+    };
+    const recheck = async () => {
+      let allowed = false;
+      try {
+        allowed = (await recheckAccess(request.attributes)) === true;
+      } catch {
+        // Keep the last verified denial when rechecking fails.
+      }
+      if (!active) {
+        return;
+      }
+      deniedRechecks.current += 1;
+      if (allowed) {
+        setResult({ request, allowed, errored: false, retryExhausted: false, failed: false });
+      } else {
+        scheduleRecheck();
+      }
+    };
+    scheduleRecheck();
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [request, hasVerifiedDenial, refreshDeniedAfterMs]);
+
+  return currentResult;
 };
 
 /**

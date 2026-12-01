@@ -108,11 +108,12 @@ const runCallback = async (registerNotification: jest.Mock): Promise<{ status: s
   return item.callback(new AbortController().signal);
 };
 
-describe('useDeploymentOutcomeRegistrar', () => {
-  beforeEach(() => {
-    jest.clearAllMocks();
-  });
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockFetch.mockReset();
+});
 
+describe('useDeploymentOutcomeRegistrar', () => {
   it('should pass the fetch options and stop silently when the in-flight request is cancelled', async () => {
     const controller = new AbortController();
     const registerNotification = jest.fn();
@@ -317,6 +318,122 @@ describe('useDeploymentOutcomeRegistrar', () => {
     },
   );
 
+  it.each([
+    [true, true],
+    [true, false],
+    [false, true],
+    [false, false],
+  ])(
+    'should report an edit failure after the edited generation reports unknown (confirmation: %s, starting: %s)',
+    async (confirmReadiness, isStarting) => {
+      const registerNotification = jest.fn();
+      const { result } = renderHook(() => useDeploymentOutcomeRegistrar(), {
+        wrapper: makeWatcherWrapper(registerNotification, confirmReadiness),
+      });
+      const deployment = makeDeployment();
+      deployment.model.metadata.generation = 2;
+      result.current.registerDeploymentOutcome(deployment, {
+        waitForEditReconciliation: true,
+        previousGeneration: 1,
+      });
+
+      const unknown = statusResult(ModelDeploymentState.UNKNOWN);
+      const staleFailure = {
+        ...statusResult(ModelDeploymentState.FAILED_TO_LOAD),
+        model: { ...deployment.model, status: { observedGeneration: 1 } },
+      };
+      mockFetch
+        .mockResolvedValueOnce(staleFailure)
+        .mockResolvedValueOnce({
+          ...unknown,
+          status: {
+            ...unknown.status,
+            stoppedStates: { ...unknown.status.stoppedStates, isStarting },
+          },
+          model: { ...deployment.model, status: { observedGeneration: 2 } },
+        })
+        .mockResolvedValueOnce(staleFailure)
+        .mockResolvedValueOnce({
+          ...statusResult(ModelDeploymentState.FAILED_TO_LOAD),
+          model: { ...deployment.model, status: { observedGeneration: 2 } },
+        });
+
+      for (let poll = 0; poll < 3; poll += 1) {
+        await expect(runCallback(registerNotification)).resolves.toEqual({ status: 'repoll' });
+      }
+      expect(mockNotificationError).not.toHaveBeenCalled();
+      await expect(runCallback(registerNotification)).resolves.toEqual({ status: 'stop' });
+      expect(mockNotificationError).toHaveBeenCalledWith(
+        'Model deployment failed',
+        'status: FailedToLoad',
+        expect.anything(),
+      );
+    },
+  );
+
+  it.each([true, false])(
+    'should stop watching if a different resource replaces the deployment (confirmation: %s)',
+    async (confirmReadiness) => {
+      const registerNotification = jest.fn();
+      const { result } = renderHook(() => useDeploymentOutcomeRegistrar(), {
+        wrapper: makeWatcherWrapper(registerNotification, confirmReadiness),
+      });
+      const deployment = makeDeployment();
+      deployment.model.metadata.generation = 2;
+      result.current.registerDeploymentOutcome(deployment, {
+        waitForEditReconciliation: true,
+        previousGeneration: 1,
+      });
+
+      mockFetch
+        .mockResolvedValueOnce({
+          ...statusResult(ModelDeploymentState.UNKNOWN),
+          model: { ...deployment.model, status: { observedGeneration: 2 } },
+        })
+        .mockResolvedValueOnce({
+          ...statusResult(ModelDeploymentState.FAILED_TO_LOAD),
+          model: {
+            ...deployment.model,
+            metadata: { ...deployment.model.metadata, uid: 'replacement-uid' },
+            status: { observedGeneration: 2 },
+          },
+        });
+
+      await expect(runCallback(registerNotification)).resolves.toEqual({ status: 'repoll' });
+      await expect(runCallback(registerNotification)).resolves.toEqual({ status: 'stop' });
+      expect(mockNotificationError).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([true, false])(
+    'should handle an unattributed edit failure after the reconciliation budget (confirmation: %s)',
+    async (confirmReadiness) => {
+      const registerNotification = jest.fn();
+      const { result } = renderHook(() => useDeploymentOutcomeRegistrar(), {
+        wrapper: makeWatcherWrapper(registerNotification, confirmReadiness),
+      });
+      result.current.registerDeploymentOutcome(makeDeployment(), {
+        waitForEditReconciliation: true,
+      });
+      mockFetch.mockResolvedValue(statusResult(ModelDeploymentState.FAILED_TO_LOAD));
+
+      for (let poll = 0; poll < 10; poll += 1) {
+        await expect(runCallback(registerNotification)).resolves.toEqual({ status: 'repoll' });
+      }
+      expect(mockNotificationWarning).not.toHaveBeenCalled();
+      await expect(runCallback(registerNotification)).resolves.toEqual({ status: 'stop' });
+      expect(mockNotificationError).not.toHaveBeenCalled();
+      if (confirmReadiness) {
+        expect(mockNotificationWarning).toHaveBeenCalledWith(
+          'Deployment update status unknown',
+          expect.stringContaining('Check the deployment details'),
+        );
+      } else {
+        expect(mockNotificationWarning).not.toHaveBeenCalled();
+      }
+    },
+  );
+
   it('notifies on a LOADING to FAILED_TO_LOAD transition (weights download fails)', async () => {
     const registerNotification = jest.fn();
     const { result } = renderHook(() => useDeploymentOutcomeRegistrar(), {
@@ -392,6 +509,38 @@ describe('useDeploymentOutcomeRegistrar', () => {
     await expect(runCallback(registerNotification)).resolves.toEqual({ status: 'stop' });
   });
 
+  it.each([true, false])(
+    'should require fresh readiness confirmation after a queue wait (confirmation: %s)',
+    async (confirmReadiness) => {
+      const registerNotification = jest.fn();
+      const { result } = renderHook(() => useDeploymentOutcomeRegistrar(), {
+        wrapper: makeWatcherWrapper(registerNotification, confirmReadiness),
+      });
+      result.current.registerDeploymentOutcome(makeDeployment(), { immediateFailure: true });
+      const ready = statusResult(ModelDeploymentState.LOADED);
+      mockFetch
+        .mockResolvedValueOnce(statusResult(ModelDeploymentState.PENDING))
+        .mockResolvedValueOnce(ready)
+        .mockResolvedValueOnce({
+          ...ready,
+          status: { ...ready.status, stoppedStates: { isStarting: true, isRunning: false } },
+        })
+        .mockResolvedValueOnce(ready)
+        .mockResolvedValueOnce(statusResult(ModelDeploymentState.FAILED_TO_LOAD));
+
+      for (let poll = 0; poll < 4; poll += 1) {
+        await expect(runCallback(registerNotification)).resolves.toEqual({ status: 'repoll' });
+      }
+      expect(mockNotificationError).not.toHaveBeenCalled();
+      await expect(runCallback(registerNotification)).resolves.toEqual({ status: 'stop' });
+      expect(mockNotificationError).toHaveBeenCalledWith(
+        'Model deployment failed',
+        'status: FailedToLoad',
+        expect.anything(),
+      );
+    },
+  );
+
   it.each([ModelDeploymentState.LOADED, ModelDeploymentState.FAILED_TO_LOAD])(
     'should report the correct outcome when unconfirmed readiness is followed by %s',
     async (finalState) => {
@@ -423,11 +572,6 @@ describe('useDeploymentOutcomeRegistrar', () => {
 });
 
 describe('useDeploymentOutcomeRegistrar — extension wait', () => {
-  beforeEach(() => {
-    jest.clearAllMocks();
-    mockPluginState.extensionsLoaded = true;
-  });
-
   afterEach(() => {
     mockPluginState.extensionsLoaded = true;
   });
@@ -486,10 +630,6 @@ describe('useDeploymentOutcomeRegistrar — extension wait', () => {
 });
 
 describe('useModelDeploymentNotification', () => {
-  beforeEach(() => {
-    jest.clearAllMocks();
-  });
-
   it('registers a watch for the given deployment on demand', () => {
     const registerNotification = jest.fn();
     const deployment = makeDeployment();
@@ -505,7 +645,6 @@ describe('useModelDeploymentNotification', () => {
 
 describe('useDeploymentOutcomeRegistrar — total poll cap', () => {
   beforeEach(() => {
-    jest.clearAllMocks();
     jest.useFakeTimers();
   });
 
@@ -563,18 +702,8 @@ describe('useDeploymentOutcomeRegistrar — total poll cap', () => {
     // 260 polls of PENDING — past MAX_TOTAL_POLLS (250), the watcher warns and slows
     // but keeps watching — then a long-pending (e.g. Kueue-gated) deployment fails.
     // Stopping at the cap would have swallowed this verdict.
-    const pending = {
-      status: {
-        state: ModelDeploymentState.PENDING,
-        stoppedStates: { isStarting: true },
-      },
-    };
-    const failed = {
-      status: {
-        state: ModelDeploymentState.FAILED_TO_LOAD,
-        stoppedStates: { isFailed: true },
-      },
-    };
+    const pending = statusResult(ModelDeploymentState.PENDING);
+    const failed = statusResult(ModelDeploymentState.FAILED_TO_LOAD);
     for (let i = 0; i < 260; i++) {
       mockFetch.mockResolvedValueOnce(pending);
     }
@@ -608,18 +737,8 @@ describe('useDeploymentOutcomeRegistrar — total poll cap', () => {
     // 200 polls of PENDING (~10 min — the k8s default ProgressDeadlineSeconds),
     // then the CR reports FAILED_TO_LOAD. The old 100-poll cap would have
     // stopped the watcher at ~5 min and swallowed this verdict.
-    const pending = {
-      status: {
-        state: ModelDeploymentState.PENDING,
-        stoppedStates: { isStarting: true },
-      },
-    };
-    const failed = {
-      status: {
-        state: ModelDeploymentState.FAILED_TO_LOAD,
-        stoppedStates: { isFailed: true },
-      },
-    };
+    const pending = statusResult(ModelDeploymentState.PENDING);
+    const failed = statusResult(ModelDeploymentState.FAILED_TO_LOAD);
     for (let i = 0; i < 200; i++) {
       mockFetch.mockResolvedValueOnce(pending);
     }
@@ -654,18 +773,11 @@ describe('useDeploymentOutcomeRegistrar — total poll cap', () => {
     // download has no k8s deadline). 380 LOADING polls go past both budgets
     // before LOADED. The never-progressed timeout must not fire and the watcher must
     // still be alive to observe the terminal state.
-    const loading = {
-      status: {
-        state: ModelDeploymentState.LOADING,
-        stoppedStates: { isStarting: true },
-      },
-    };
+    const loading = statusResult(ModelDeploymentState.LOADING);
     for (let i = 0; i < 380; i++) {
       mockFetch.mockResolvedValueOnce(loading);
     }
-    mockFetch.mockResolvedValue({
-      status: { state: ModelDeploymentState.LOADED, stoppedStates: { isRunning: true } },
-    });
+    mockFetch.mockResolvedValue(statusResult(ModelDeploymentState.LOADED));
 
     result.current.registerDeploymentOutcome(makeDeployment(), { immediateFailure: true });
     const item = registerNotification.mock.calls[0][0] as NotificationWatcherItem;
@@ -694,15 +806,8 @@ describe('useDeploymentOutcomeRegistrar — total poll cap', () => {
 
     // PENDING then LOADED (terminal)
     mockFetch
-      .mockResolvedValueOnce({
-        status: {
-          state: ModelDeploymentState.PENDING,
-          stoppedStates: { isStarting: true },
-        },
-      })
-      .mockResolvedValue({
-        status: { state: ModelDeploymentState.LOADED, stoppedStates: { isRunning: true } },
-      });
+      .mockResolvedValueOnce(statusResult(ModelDeploymentState.PENDING))
+      .mockResolvedValue(statusResult(ModelDeploymentState.LOADED));
 
     result.current.registerDeploymentOutcome(makeDeployment(), { immediateFailure: true });
     const item = registerNotification.mock.calls[0][0] as NotificationWatcherItem;

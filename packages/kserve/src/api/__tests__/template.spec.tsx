@@ -128,7 +128,7 @@ describe('useFetchTemplates identity churn (RHAII stub shape)', () => {
     jest.clearAllMocks();
   });
 
-  it('should preserve the bridge error and its changes without requesting OpenShift templates', () => {
+  it('should return bridge data on refresh only after a successful load', async () => {
     const templates: TemplateKind[] = [];
     const error = new Error('Template bridge unavailable');
     mockUseTemplates.mockReturnValue([templates, true, error]);
@@ -137,9 +137,14 @@ describe('useFetchTemplates identity churn (RHAII stub shape)', () => {
     });
 
     expect(result.current.error).toBe(error);
+    await expect(result.current.refresh()).resolves.toBeUndefined();
+    mockUseTemplates.mockReturnValue([templates, false, undefined]);
+    rerender();
+    await expect(result.current.refresh()).resolves.toBeUndefined();
     mockUseTemplates.mockReturnValue([templates, true, undefined]);
     rerender();
     expect(result.current.error).toBeUndefined();
+    await expect(result.current.refresh()).resolves.toBe(templates);
     expect(mockK8sListResourceItems).not.toHaveBeenCalled();
   });
 

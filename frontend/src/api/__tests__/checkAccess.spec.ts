@@ -1,4 +1,12 @@
+import React from 'react';
+import { act } from '@testing-library/react';
 import { k8sCreateResource } from '@openshift/dynamic-plugin-sdk-utils';
+import { renderHook } from '@odh-dashboard/jest-config/hooks';
+import {
+  HostApiCoreContext,
+  useAccessReview,
+  useAccessReviewStatus,
+} from '@odh-dashboard/plugin-core/host-api';
 import { checkAccess, recheckAccess } from '#~/api/checkAccess';
 
 jest.mock('@openshift/dynamic-plugin-sdk-utils', () => ({
@@ -6,6 +14,69 @@ jest.mock('@openshift/dynamic-plugin-sdk-utils', () => ({
 }));
 
 const k8sCreateResourceMock = jest.mocked(k8sCreateResource);
+
+describe('RHOAI access-review hooks', () => {
+  const attributes = {
+    group: 'serving.kserve.io',
+    resource: 'inferenceservices',
+    verb: 'patch',
+    name: 'model',
+    namespace: 'test-ns',
+  } as const;
+  const Wrapper: React.FC<React.PropsWithChildren> = ({ children }) => {
+    const core = React.useContext(HostApiCoreContext);
+    return React.createElement(
+      HostApiCoreContext.Provider,
+      { value: { ...core, checkAccess, recheckAccess } },
+      children,
+    );
+  };
+
+  beforeEach(() => {
+    k8sCreateResourceMock.mockReset();
+    jest.useFakeTimers();
+    jest.spyOn(console, 'warn').mockImplementation();
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+    jest.useRealTimers();
+  });
+
+  it('should preserve the initial transport-error fallback without scheduling a retry', async () => {
+    k8sCreateResourceMock.mockRejectedValueOnce(new Error('network error'));
+    const { result } = renderHook(() => useAccessReview(attributes), { wrapper: Wrapper });
+
+    await act(() => Promise.resolve());
+    expect(result.current).toEqual([true, true]);
+    await act(async () => {
+      jest.advanceTimersByTime(30_000);
+    });
+    expect(k8sCreateResourceMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('should keep a denial after strict recheck failure and recover on a later explicit grant', async () => {
+    k8sCreateResourceMock
+      .mockResolvedValueOnce({ status: { allowed: false } })
+      .mockRejectedValueOnce(new Error('network error'))
+      .mockResolvedValueOnce({ status: { allowed: true } });
+    const { result } = renderHook(() => useAccessReviewStatus(attributes, true, 30_000), {
+      wrapper: Wrapper,
+    });
+
+    await act(() => Promise.resolve());
+    expect(result.current).toEqual({ allowed: false, loaded: true, errored: false });
+    await act(async () => {
+      jest.advanceTimersByTime(30_000);
+    });
+    expect(result.current).toEqual({ allowed: false, loaded: true, errored: false });
+    await act(async () => {
+      jest.advanceTimersByTime(30_000);
+    });
+    expect(result.current).toEqual({ allowed: true, loaded: true, errored: false });
+    expect(k8sCreateResourceMock).toHaveBeenCalledTimes(3);
+  });
+});
 
 describe('recheckAccess', () => {
   const attributes = {

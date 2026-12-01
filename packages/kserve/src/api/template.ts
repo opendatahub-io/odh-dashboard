@@ -23,7 +23,7 @@ export const useFetchTemplates = (namespace?: string): FetchStateObject<Template
       data: bridgedTemplates,
       loaded: bridgedLoaded,
       error: bridgedError,
-      refresh: () => Promise.resolve(bridgedTemplates),
+      refresh: () => Promise.resolve(bridgedLoaded && !bridgedError ? bridgedTemplates : undefined),
     }),
     [bridgedTemplates, bridgedLoaded, bridgedError],
   );

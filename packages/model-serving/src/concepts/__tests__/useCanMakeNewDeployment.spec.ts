@@ -31,13 +31,16 @@ const mockUseKueueConfiguration = jest.mocked(useKueueConfiguration);
 const mockUseModelServingDeployMethods = jest.mocked(useModelServingDeployMethods);
 const mockUseServingRuntimeTemplates = jest.mocked(useServingRuntimeTemplates);
 const mockUseDeploymentModelAccess = jest.mocked(useDeploymentModelAccess);
-const servingData = { deploymentPolicy: { reviewCreateAccess: true } };
-const renderCreateGate = (project: ProjectKind, supportsTemplates = true) =>
+const renderCreateGate = (
+  project: ProjectKind,
+  supportsTemplates = true,
+  reviewCreateAccess = true,
+) =>
   renderHook(() => useCanMakeNewDeployment(project), {
     wrapper: ({ children }) =>
       React.createElement(
         ModelServingDataContext.Provider,
-        { value: { deploymentPolicy: { ...servingData.deploymentPolicy, supportsTemplates } } },
+        { value: { deploymentPolicy: { reviewCreateAccess, supportsTemplates } } },
         children,
       ),
   });
@@ -229,11 +232,11 @@ describe('useCanMakeNewDeployment', () => {
   });
 
   describe('create-permission gate copy', () => {
-    it('should preserve the deploy button when the host has not opted into create reviews', () => {
+    it('should preserve the deploy button when the host explicitly opts out of create reviews', () => {
       const project = mockProjectK8sResource({ k8sName: 'test-project' });
       mockUseDeploymentModelAccess.mockReturnValue([false, true, false]);
 
-      const { result } = testHook(useCanMakeNewDeployment)(project);
+      const { result } = renderCreateGate(project, true, false);
 
       expect(result.current.disabled).toBe(false);
       expect(mockUseDeploymentModelAccess).toHaveBeenCalledWith(
@@ -243,6 +246,14 @@ describe('useCanMakeNewDeployment', () => {
         undefined,
         false,
       );
+    });
+
+    it('should gate the deploy button when the host omits the create review policy', () => {
+      mockUseDeploymentModelAccess.mockReturnValue([false, true, false]);
+
+      const { result } = testHook(useCanMakeNewDeployment)(mockProjectK8sResource({}));
+
+      expect(result.current.disabled).toBe(true);
     });
 
     it('should show the administrator copy when the create review is genuinely denied', () => {

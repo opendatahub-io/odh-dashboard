@@ -47,7 +47,11 @@ type HostApiProviderProps = {
   children: React.ReactNode;
 };
 
-const servingDataServices = { getGatewayOptions, getPendingWorkloads };
+const servingDataServices = {
+  getGatewayOptions,
+  getPendingWorkloads,
+  deploymentPolicy: { reviewCreateAccess: false },
+};
 
 const HostApiProvider: React.FC<HostApiProviderProps> = ({ children }) => {
   const { dashboardNamespace } = useDashboardNamespace();
