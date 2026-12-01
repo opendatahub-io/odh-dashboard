@@ -3,6 +3,7 @@ import { useNavigate, useParams, type NavigateFunction } from 'react-router-dom'
 import {
   KnownLabels,
   getDisplayNameFromK8sResource,
+  isK8sDSGResource,
   type K8sResourceCommon,
 } from '@odh-dashboard/k8s-core';
 import {
@@ -90,7 +91,7 @@ export const notifyKueueDeploymentStatus = (
   notification: ReturnType<typeof useNotification>,
   navigate: NavigateFunction,
 ): void => {
-  if (!info) return;
+  if (!info || !isK8sDSGResource(model)) return;
 
   const eventKey =
     info.timestamp || info.status === KueueWorkloadStatus.Failed
@@ -98,7 +99,7 @@ export const notifyKueueDeploymentStatus = (
       : undefined;
   if (eventKey && alertedKueueEvents.has(eventKey)) return;
 
-  const { namespace = '', uid = '' } = model.metadata ?? {};
+  const { namespace = '', uid = '' } = model.metadata;
   const displayName = getDisplayNameFromK8sResource(model);
   const open = (action: ModelNotificationAction) =>
     navigate(getModelDeploymentNotificationRoute(namespace, uid, action));
