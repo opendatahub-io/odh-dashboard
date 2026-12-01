@@ -259,10 +259,7 @@ export const extractModelLocationData = (deployment: {
     return {
       type: ModelLocationType.EXISTING,
       connection: connectionName,
-      fieldValues:
-        uri && getConnectionTypeFromUri(uri) === ModelServingCompatibleTypes.URI
-          ? { URI: uri }
-          : {},
+      fieldValues: uri ? { URI: uri } : {},
       additionalFields,
     };
   }
