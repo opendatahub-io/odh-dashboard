@@ -75,3 +75,57 @@ patches:
       kind: PodDisruptionBudget
       metadata:
         name: rhaii-dashboard
+  # Tilt reaches the BFF directly. Remove the production TLS/auth boundary so
+  # --dev-mode can supply its fallback identity and local remotes can use HTTP.
+  - target:
+      group: cert-manager.io
+      kind: Certificate
+      name: rhaii-dashboard-tls
+    patch: |
+      $patch: delete
+      apiVersion: cert-manager.io/v1
+      kind: Certificate
+      metadata:
+        name: rhaii-dashboard-tls
+  - target:
+      kind: ConfigMap
+      name: rhaii-dashboard-kube-rbac-proxy-config
+    patch: |
+      $patch: delete
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: rhaii-dashboard-kube-rbac-proxy-config
+  - target:
+      group: apps
+      kind: Deployment
+      name: rhaii-dashboard
+    patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: rhaii-dashboard
+      spec:
+        template:
+          spec:
+            containers:
+              - name: kube-rbac-proxy
+                $patch: delete
+            volumes:
+              - name: proxy-tls
+                $patch: delete
+              - name: kube-rbac-proxy-config
+                $patch: delete
+  - target:
+      kind: Service
+      name: rhaii-dashboard
+    patch: |-
+      - op: replace
+        path: /spec/ports/0/port
+        value: 8080
+      - op: replace
+        path: /spec/ports/0/appProtocol
+        value: http
+      - op: replace
+        path: /spec/ports/0/targetPort
+        value: dashboard

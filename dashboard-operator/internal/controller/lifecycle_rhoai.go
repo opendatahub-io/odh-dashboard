@@ -124,7 +124,7 @@ func (l rhoaiDashboardLifecycle) Remove(ctx context.Context, dashboard *v1alpha1
 	return dashboardRemovalResult{
 		Result:   ctrl.Result{RequeueAfter: portalRetryAfter},
 		Complete: portalErr == nil,
-	}, portalErr
+	}, nil
 }
 
 func (l rhoaiDashboardLifecycle) Finalize(ctx context.Context, dashboard *v1alpha1.Dashboard) (ctrl.Result, error) {

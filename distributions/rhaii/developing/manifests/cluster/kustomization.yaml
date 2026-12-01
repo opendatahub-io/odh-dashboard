@@ -4,4 +4,3 @@ kind: Kustomization
 # Cluster-scoped prerequisites must not pass through a namespace transformer.
 resources:
   - namespace.yaml
-  - issuer.yaml

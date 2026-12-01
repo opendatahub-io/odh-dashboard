@@ -84,6 +84,12 @@ func (r *DashboardReconciler) reconcileOpenShiftCore(ctx context.Context, dashbo
 		cm.MarkFalse(string(common.ConditionTypeProvisioningSucceeded), conditions.WithReason("DeployFailed"), conditions.WithError(err))
 		return nil, fmt.Errorf("failed to deploy resources: %w", err)
 	}
+	// The replacement Role and RoleBinding must exist before retiring the
+	// legacy cluster-scoped grant.
+	if err := r.cleanupLegacyBuildsAndImagesRBAC(ctx); err != nil {
+		cm.MarkFalse(string(common.ConditionTypeProvisioningSucceeded), conditions.WithReason("LegacyCleanupFailed"), conditions.WithError(err))
+		return nil, fmt.Errorf("failed to clean up legacy builds-and-images RBAC: %w", err)
+	}
 	return &deferredCoreApplyResources{modelRegistryUploadConfigResources: uploadConfigResources}, nil
 }
 
