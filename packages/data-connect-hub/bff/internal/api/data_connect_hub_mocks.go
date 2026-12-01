@@ -24,6 +24,18 @@ func (m mockDataConnectHubRepository) GetConnection(_ context.Context, id string
 func (m mockDataConnectHubRepository) ListConnectionTypes(context.Context) ([]ConnectionType, error) {
 	return mockConnectionTypes(m.namespace), nil
 }
+func (m mockDataConnectHubRepository) ListConnectionTypesByIDs(_ context.Context, ids []string) ([]ConnectionType, error) {
+	types := []ConnectionType{}
+	for _, connectionType := range mockConnectionTypes(m.namespace) {
+		for _, id := range ids {
+			if strings.EqualFold(connectionType.Metadata.ID, id) {
+				types = append(types, connectionType)
+				break
+			}
+		}
+	}
+	return types, nil
+}
 func (m mockDataConnectHubRepository) GetConnectionType(_ context.Context, id string) (ConnectionType, error) {
 	connectionType, found := mockConnectionType(m.namespace, strings.ToLower(id))
 	if !found {

@@ -89,6 +89,67 @@ describe('Connection list and type resolution contracts', () => {
   );
 
   describe.each([
+    'unrelated-missing-property',
+    'unrelated-invalid-value',
+    'unrelated-invalid-shape',
+  ])('Malformed unrelated type in %s', (namespace) => {
+    it('should resolve referenced types without discarding connections', async () => {
+      const result = await client.get(
+        `/api/v1/connections?namespace=${namespace}&resolve_connection_types=true`,
+      );
+      expect(result).toMatchContract(schema, {
+        ref: '#/components/responses/ConnectionsResponse/content/application~1json/schema',
+        status: 200,
+      });
+      expect(result.success).toBe(true);
+      if (result.success) {
+        expect(result.response.data).toHaveProperty('data.length', 1);
+        expect(result.response.data).toHaveProperty(
+          'data.0.resource.data_connection_type.metadata.id',
+          '550e8400-e29b-41d4-a716-446655440003',
+        );
+      }
+    });
+
+    it('should omit the malformed type from the available types', async () => {
+      const result = await client.get(`/api/v1/connection-types?namespace=${namespace}`);
+      expect(result).toMatchContract(schema, {
+        ref: '#/components/responses/ConnectionTypesResponse/content/application~1json/schema',
+        status: 200,
+      });
+      expect(result.success).toBe(true);
+      if (result.success) {
+        expect(result.response.data).toHaveProperty('data.length', 1);
+        expect(result.response.data).toHaveProperty(
+          'data.0.metadata.id',
+          '550e8400-e29b-41d4-a716-446655440003',
+        );
+      }
+    });
+  });
+
+  it.each(['missing-metadata-id', 'invalid-type-id'])(
+    'should preserve connections when a type has an unusable ID (%s)',
+    async (namespace) => {
+      const result = await client.get(
+        `/api/v1/connections?namespace=${namespace}&resolve_connection_types=true`,
+      );
+      expect(result).toMatchContract(schema, {
+        ref: '#/components/responses/ConnectionsResponse/content/application~1json/schema',
+        status: 200,
+      });
+      expect(result.success).toBe(true);
+      if (result.success) {
+        expect(result.response.data).toHaveProperty(
+          'data.0.resource.data_connection_type_id',
+          '550e8400-e29b-41d4-a716-446655440003',
+        );
+        expect(result.response.data).not.toHaveProperty('data.0.resource.data_connection_type');
+      }
+    },
+  );
+
+  describe.each([
     { name: 'list', suffix: '', response: 'ConnectionsResponse', dataPath: 'data.0' },
     {
       name: 'detail',
@@ -160,7 +221,7 @@ describe('Connection list and type resolution contracts', () => {
     });
 
     it.each([
-      'missing-metadata-id',
+      ...(suffix ? ['missing-metadata-id', 'invalid-type-id'] : []),
       'missing-metadata-created-at',
       'missing-metadata-updated-at',
       'missing-resource-name',
@@ -171,7 +232,6 @@ describe('Connection list and type resolution contracts', () => {
       'missing-field-type',
       'null-metadata-created-at',
       'null-field-required',
-      'invalid-type-id',
       'invalid-created-at',
       'invalid-updated-at',
     ])('should reject an invalid resolved type (%s) without returning data', async (namespace) => {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/url"
 	"strings"
 
@@ -63,22 +64,58 @@ func (r *DataConnectHubRepository) GetConnection(ctx context.Context, id string)
 	return connection, nil
 }
 
+// ListConnectionTypes omits malformed entries so valid types remain available.
 func (r *DataConnectHubRepository) ListConnectionTypes(ctx context.Context) ([]models.ConnectionType, error) {
+	return r.listConnectionTypes(ctx, nil)
+}
+
+// ListConnectionTypesByIDs validates only referenced types while retaining a
+// single upstream list request. An invalid referenced type fails resolution.
+func (r *DataConnectHubRepository) ListConnectionTypesByIDs(ctx context.Context, ids []string) ([]models.ConnectionType, error) {
+	referenced := make(map[string]struct{}, len(ids))
+	for _, id := range ids {
+		referenced[strings.ToLower(id)] = struct{}{}
+	}
+	return r.listConnectionTypes(ctx, referenced)
+}
+
+func (r *DataConnectHubRepository) listConnectionTypes(ctx context.Context, referenced map[string]struct{}) ([]models.ConnectionType, error) {
 	var response struct {
-		Items []models.ConnectionType `json:"items"`
+		Items []json.RawMessage `json:"items"`
 	}
 	if err := r.get(ctx, dataConnectionTypesPath, &response); err != nil {
 		return nil, fmt.Errorf("failed to list connection types: %w", err)
 	}
-	if response.Items == nil {
-		response.Items = []models.ConnectionType{}
-	}
-	for i := range response.Items {
-		if err := models.ValidateConnectionType(response.Items[i]); err != nil {
-			return nil, fmt.Errorf("invalid connection type at index %d: %w", i, err)
+	types := make([]models.ConnectionType, 0, len(response.Items))
+	for i, item := range response.Items {
+		if referenced != nil {
+			var identity struct {
+				Metadata struct {
+					ID string `json:"id"`
+				} `json:"metadata"`
+			}
+			if err := json.Unmarshal(item, &identity); err != nil {
+				continue
+			}
+			if _, needed := referenced[strings.ToLower(identity.Metadata.ID)]; !needed {
+				continue
+			}
 		}
+		var connectionType models.ConnectionType
+		err := json.Unmarshal(item, &connectionType)
+		if err == nil {
+			err = models.ValidateConnectionType(connectionType)
+		}
+		if err != nil {
+			if referenced != nil {
+				return nil, fmt.Errorf("invalid connection type at index %d: %w", i, err)
+			}
+			slog.WarnContext(ctx, "Ignoring invalid upstream connection type", "index", i, "error", err)
+			continue
+		}
+		types = append(types, connectionType)
 	}
-	return response.Items, nil
+	return types, nil
 }
 
 func (r *DataConnectHubRepository) GetConnectionType(ctx context.Context, id string) (models.ConnectionType, error) {

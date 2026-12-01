@@ -32,6 +32,7 @@ type dataConnectHubReader interface {
 	ListConnections(context.Context) ([]models.Connection, error)
 	GetConnection(context.Context, string) (models.Connection, error)
 	ListConnectionTypes(context.Context) ([]models.ConnectionType, error)
+	ListConnectionTypesByIDs(context.Context, []string) ([]models.ConnectionType, error)
 	GetConnectionType(context.Context, string) (models.ConnectionType, error)
 }
 

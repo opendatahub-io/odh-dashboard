@@ -30,7 +30,11 @@ func (app *App) resolveConnectionTypesParameter(w http.ResponseWriter, r *http.R
 // multiple connections reference the same type. Leave unavailable types unresolved
 // so a dangling reference does not prevent returning the connections list.
 func resolveConnectionTypes(ctx context.Context, repository dataConnectHubReader, connections []Connection) error {
-	types, err := repository.ListConnectionTypes(ctx)
+	ids := make([]string, len(connections))
+	for i := range connections {
+		ids[i] = connections[i].Resource.DataConnectionTypeID
+	}
+	types, err := repository.ListConnectionTypesByIDs(ctx, ids)
 	if err != nil {
 		return err
 	}

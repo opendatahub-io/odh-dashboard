@@ -104,6 +104,7 @@ paths:
         resolve_connection_types=true to include each associated type and read its
         provider at resource.data_connection_type.resource.provider in one request.
         Types are resolved with one batch lookup, not one request per connection.
+        Malformed unrelated types and entries without usable IDs are ignored.
         An invalid upstream connection or resolved type fails the request with 500;
         no partial data is returned.
     post:
@@ -197,7 +198,10 @@ paths:
           $ref: '#/components/responses/UpstreamErrorResponse'
       operationId: getConnectionTypes
       summary: Get connection types
-      description: Returns the connection types available to the selected project.
+      description: >-
+        Returns valid connection types available to the selected project.
+        Malformed entries are omitted without discarding other types. An invalid
+        upstream list response or upstream HTTP error still fails the request.
   /api/v1/connection-types/{id}:
     summary: Path used to retrieve a connection type for a project.
     get:
@@ -1124,6 +1128,7 @@ components:
         Resolved types must include a non-null credentials_fields array, which may be empty.
         When listing connections, types absent from the available types list are omitted;
         their original data_connection_type_id is retained and other types are still resolved.
+        The batch lookup ignores malformed unrelated types and entries without usable IDs.
         An invalid resolved type or invalid upstream response fails the request with 500;
         upstream HTTP errors are forwarded.
       schema:

@@ -78,6 +78,21 @@ func TestConnectionTypeResolutionContractServer(t *testing.T) {
 				if namespace == "missing-types" {
 					payload = map[string]any{"items": []any{}}
 				}
+				if strings.HasPrefix(namespace, "unrelated-") {
+					var invalid map[string]any
+					require.NoError(t, json.Unmarshal(body, &invalid))
+					invalidMetadata := invalid["metadata"].(map[string]any)
+					invalidMetadata["id"] = "550e8400-e29b-41d4-a716-446655440099"
+					switch namespace {
+					case "unrelated-missing-property":
+						delete(invalidMetadata, "created_at")
+					case "unrelated-invalid-value":
+						invalidMetadata["created_at"] = "yesterday"
+					case "unrelated-invalid-shape":
+						invalid["resource"] = false
+					}
+					payload = map[string]any{"items": []any{object, invalid}}
+				}
 			}
 		} else if strings.HasSuffix(r.URL.Path, "/connections") {
 			switch namespace {
@@ -106,6 +121,7 @@ func TestConnectionTypeResolutionContractServer(t *testing.T) {
 	})
 	router.GET(ConnectionsPath, app.GetConnectionsHandler)
 	router.GET(ConnectionPath, app.GetConnectionHandler)
+	router.GET(ConnectionTypesPath, app.GetConnectionTypesHandler)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		identity := &k8s.RequestIdentity{UserID: "test-user", Token: "test-token"}
 		ctx := context.WithValue(r.Context(), constants.RequestIdentityKey, identity)
