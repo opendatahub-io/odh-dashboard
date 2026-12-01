@@ -40,6 +40,11 @@ const createChain = (subject: Element | Element[], clicked: HTMLElement[]): Fake
       );
     },
     click() {
+      // Real Cypress fails the click when the selector matched nothing; mirror that so a missing
+      // element cannot be asserted as a successful no-op.
+      if (elements.length === 0) {
+        throw new Error('cy.click() failed because no element matched the selector');
+      }
       elements.forEach((element) => {
         if (element instanceof HTMLInputElement) {
           const radio = element;
@@ -129,7 +134,7 @@ describe('dataConnectHubConnectionsPage.selectConnectionType', () => {
     installFakeCypress([]);
 
     expect(() => dataConnectHubConnectionsPage.selectConnectionType('Postgres')).toThrow(
-      /No element found to satisfy "be.checked"/,
+      /cy\.click\(\) failed because no element matched the selector/,
     );
     expect(postgresRadio.checked).toBe(false);
     expect(uriRadio.checked).toBe(false);
@@ -231,12 +236,13 @@ describe('dataConnectHubConnectionsPage.findCreateConnectionButton', () => {
     expect(clicked).toEqual([button]);
   });
 
-  it('resolves nothing when neither create button is rendered', () => {
+  it('fails like Cypress when neither create button is rendered', () => {
     const clicked: HTMLElement[] = [];
     installGet(clicked);
 
-    dataConnectHubConnectionsPage.findCreateConnectionButton().click();
-
+    expect(() => dataConnectHubConnectionsPage.findCreateConnectionButton().click()).toThrow(
+      /no element matched/,
+    );
     expect(clicked).toEqual([]);
   });
 });
