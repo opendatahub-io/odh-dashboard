@@ -447,12 +447,66 @@ describe('AutoragExperimentSettings', () => {
       expect(screen.getByTestId('experiment-settings-save')).toBeDisabled();
     });
 
+    it('should disable Save while required source models are loading', () => {
+      renderComponent(
+        {
+          namespace: 'test-namespace',
+          models: [
+            { id: 'gpt-4', ready: true },
+            { id: 'minilm-v2', ready: true },
+          ],
+          modelsLoaded: false,
+          modelsLoading: true,
+          source: { kind: 'subscription', name: 'enterprise', label: 'Enterprise' },
+        },
+        {
+          defaultValues: {
+            generation_models: ['gpt-4'],
+            embedding_models: ['minilm-v2'],
+          },
+        },
+      );
+
+      expect(screen.getByTestId('experiment-settings-save')).toBeDisabled();
+    });
+
+    it('should disable Save while required source models are refreshing', () => {
+      renderComponent(
+        {
+          namespace: 'test-namespace',
+          models: [
+            { id: 'gpt-4', ready: true },
+            { id: 'minilm-v2', ready: true },
+          ],
+          modelsLoaded: true,
+          modelsLoading: false,
+          modelsFetching: true,
+          source: { kind: 'subscription', name: 'enterprise', label: 'Enterprise' },
+        },
+        {
+          defaultValues: {
+            generation_models: ['gpt-4'],
+            embedding_models: ['minilm-v2'],
+          },
+        },
+      );
+
+      expect(screen.getByTestId('experiment-settings-save')).toBeDisabled();
+    });
+
     it('should keep an explicitly selected subscription out of the form until Save', async () => {
       const user = userEvent.setup();
       const onSourceChange = jest.fn();
       renderComponent(
         {
           namespace: 'test-namespace',
+          models: [
+            { id: 'gpt-4', ready: true },
+            { id: 'minilm-v2', ready: true },
+            { id: 'draft-generation', ready: true },
+            { id: 'draft-embedding', ready: true },
+          ],
+          modelsLoaded: true,
           subscriptions: [
             {
               name: 'enterprise',
@@ -531,6 +585,13 @@ describe('AutoragExperimentSettings', () => {
       renderComponent(
         {
           namespace: 'test-namespace',
+          models: [
+            { id: 'gpt-4', ready: true },
+            { id: 'minilm-v2', ready: true },
+            { id: 'draft-generation', ready: true },
+            { id: 'draft-embedding', ready: true },
+          ],
+          modelsLoaded: true,
           subscriptions: [
             {
               name: 'enterprise',
@@ -579,6 +640,13 @@ describe('AutoragExperimentSettings', () => {
       renderComponent(
         {
           namespace: 'test-namespace',
+          models: [
+            { id: 'saved-generation', ready: true },
+            { id: 'saved-embedding', ready: true },
+            { id: 'draft-generation', ready: true },
+            { id: 'draft-embedding', ready: true },
+          ],
+          modelsLoaded: true,
           refreshManualSecrets,
         },
         {
@@ -613,6 +681,12 @@ describe('AutoragExperimentSettings', () => {
       const user = userEvent.setup();
       const accessProps = {
         namespace: 'test-namespace',
+        models: [
+          { id: 'saved-generation', ready: true },
+          { id: 'saved-embedding', ready: true },
+          { id: 'draft-generation', ready: true },
+          { id: 'draft-embedding', ready: true },
+        ],
         modelsError: new Error('model request failed'),
         source: { kind: 'subscription' as const, name: 'enterprise', label: 'Enterprise' },
         subscriptions: [
@@ -639,7 +713,12 @@ describe('AutoragExperimentSettings', () => {
 
       result.rerender(
         <FormWrapper>
-          <ControlledExperimentSettings {...defaultProps} {...accessProps} modelsError={null} />
+          <ControlledExperimentSettings
+            {...defaultProps}
+            {...accessProps}
+            modelsLoaded
+            modelsError={null}
+          />
         </FormWrapper>,
       );
 
@@ -691,6 +770,66 @@ describe('AutoragExperimentSettings', () => {
       });
     });
 
+    it('should preserve a manual source selected while subscriptions are loading', async () => {
+      const user = userEvent.setup();
+      const generatedSecretName = 'autorag-maas-enterprise-a1b2c3d4';
+      const manualSecrets = [
+        {
+          uuid: 'generated-1',
+          name: generatedSecretName,
+          type: 'maas' as const,
+          generatedBy: 'autorag' as const,
+          maasSubscription: 'enterprise',
+        },
+        { uuid: 'manual-1', name: 'manual-maas', type: 'maas' as const },
+      ];
+      const { rerender } = renderComponent(
+        {
+          namespace: 'test-namespace',
+          subscriptionsLoading: true,
+          manualSecrets,
+        },
+        {
+          defaultValues: {
+            maas_secret_name: generatedSecretName,
+            generation_models: ['gpt-4'],
+            embedding_models: ['minilm-v2'],
+          },
+        },
+      );
+
+      await user.click(screen.getByTestId('autorag-model-access-select'));
+      const manualOption = screen.getByTestId('autorag-secret-option-manual-maas');
+      await user.click(manualOption.querySelector('button') ?? manualOption);
+
+      await waitFor(() => {
+        expect(screen.getByTestId('autorag-model-access-select')).toHaveTextContent('manual-maas');
+      });
+
+      rerender(
+        <FormWrapper>
+          <ControlledExperimentSettings
+            {...defaultProps}
+            namespace="test-namespace"
+            subscriptionsLoading={false}
+            subscriptions={[
+              {
+                name: 'enterprise',
+                displayName: 'Enterprise subscription',
+                priority: 10,
+                secretName: generatedSecretName,
+              },
+            ]}
+            manualSecrets={manualSecrets}
+          />
+        </FormWrapper>,
+      );
+
+      await waitFor(() => {
+        expect(screen.getByTestId('autorag-model-access-select')).toHaveTextContent('manual-maas');
+      });
+    });
+
     it('should show disabled empty entries without unavailable warning alerts', async () => {
       const user = userEvent.setup();
       renderComponent({ namespace: 'test-namespace' });
@@ -703,6 +842,7 @@ describe('AutoragExperimentSettings', () => {
       expect(screen.getByTestId('autorag-no-connections-option')).toHaveTextContent(
         'No connections added',
       );
+      expect(screen.getByText('Other model access')).toBeInTheDocument();
       expect(
         screen.getByTestId('autorag-no-subscriptions-option').querySelector('button'),
       ).toBeDisabled();

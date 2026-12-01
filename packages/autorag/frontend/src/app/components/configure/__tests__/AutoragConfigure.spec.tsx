@@ -1704,6 +1704,21 @@ describe('AutoragConfigure', () => {
         'Couldn’t load models',
       );
       expect(screen.getByTestId('experiment-settings-save')).toBeDisabled();
+
+      mockUseMaaSModelsQuery.mockReturnValue({
+        data: models,
+        isLoading: false,
+        isFetching: false,
+        isError: false,
+        isSuccess: true,
+      } as unknown as ReturnType<typeof useMaaSModelsQuery>);
+      fireEvent.click(screen.getByTestId('preset-radio-speed'));
+
+      await waitFor(() => {
+        expect(onMaaSModelsReady).toHaveBeenLastCalledWith(true);
+        expect(screen.queryByTestId('maas-models-load-error')).not.toBeInTheDocument();
+        expect(screen.getByTestId('experiment-settings-save')).toBeEnabled();
+      });
     });
 
     it('should reconcile an open settings sheet when the current model result changes', async () => {

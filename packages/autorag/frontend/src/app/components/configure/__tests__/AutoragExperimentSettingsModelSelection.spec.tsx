@@ -276,6 +276,7 @@ describe('AutoragExperimentSettingsModelSelection', () => {
     const checkbox = screen.getAllByTestId('model-row-model-c')[0].querySelector('input');
     expect(checkbox).toBeDisabled();
     expect(checkbox).toHaveAccessibleName('Model C not ready');
+    expect(screen.getAllByText('Unavailable')).toHaveLength(2);
     expect(screen.getAllByText('Not ready: model is not available for selection.')).toHaveLength(2);
     expect(screen.getAllByTestId('llm-model-unavailable-model-c')).toHaveLength(1);
   });

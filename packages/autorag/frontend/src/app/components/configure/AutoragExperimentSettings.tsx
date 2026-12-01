@@ -42,6 +42,8 @@ type AutoragExperimentSettingsProps = {
   models: MaaSModel[];
   modelsLoaded: boolean;
   modelsLoading: boolean;
+  /** True while the active source's model result is being refreshed. */
+  modelsFetching?: boolean;
   modelsError?: Error | null;
   /** Optional for backwards-compatible isolated component tests. */
   namespace?: string;
@@ -103,6 +105,7 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
   models,
   modelsLoaded,
   modelsLoading,
+  modelsFetching = false,
   modelsError,
   namespace,
   subscriptions = [],
@@ -314,6 +317,7 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
     hasIncompleteModelSelection ||
     sourceIsRequiredAndMissing ||
     sourceIsUnavailable ||
+    (hasSourceRequirement && (!modelsLoaded || modelsFetching)) ||
     Boolean(modelsError);
 
   const fireModelsSelected = (outcome: TrackingOutcome) => {
@@ -338,6 +342,9 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
   };
 
   const commitSource = (option: MaaSModelAccessSource) => {
+    // Product decision: an explicit source choice takes precedence over any persisted-source
+    // restoration that may finish asynchronously after the user makes the choice.
+    sourceInitializedRef.current = true;
     if (!activeSource || sourceValue(activeSource) !== sourceValue(option)) {
       setDraft({ generationModels: [], embeddingModels: [] });
     }
@@ -465,7 +472,9 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
                           ))
                         )}
                       </SelectGroup>
-                      <SelectGroup label="Connections">
+                      {/* Product decision: manual Kubernetes Secrets are grouped as future-safe
+                          model access rather than being presented as a connection-only type. */}
+                      <SelectGroup label="Other model access">
                         {manualSecretsForDropdown.length === 0 ? (
                           <SelectOption
                             value="no-connections"

@@ -1443,6 +1443,7 @@ function AutoragConfigure({
         models={maasModels}
         modelsLoaded={maasModelsLoaded}
         modelsLoading={maasModelsQuery.isLoading}
+        modelsFetching={maasModelsQuery.isFetching}
         modelsError={maasModelsError ? maasModelsQuery.error : null}
         onClose={closeExperimentSettings}
         revertChanges={() => {

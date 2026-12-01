@@ -89,7 +89,7 @@ const MaaSConnectionModal: React.FC<Props> = ({ namespace, onClose, onSubmit }) 
       setSubmitError(
         createdSecretRef.current
           ? new Error(
-              'The connection was added, but AutoRAG could not select it. Choose it from Connections.',
+              'The connection was added, but AutoRAG could not select it. Choose it from Other model access.',
             )
           : e instanceof Error
             ? e
