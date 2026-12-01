@@ -32,7 +32,9 @@ const AboutBenchmarkResultPopover: React.FC<AboutBenchmarkResultPopoverProps> = 
 
   const metricKeys = result?.metrics ? Object.keys(result.metrics).toSorted() : [];
   const primaryMetricName =
-    benchmarkConfig?.primary_score?.metric ?? (metricKeys.length > 0 ? metricKeys[0] : undefined);
+    result?.test?.primary_score_metric ??
+    benchmarkConfig?.primary_score?.metric ??
+    (metricKeys.length > 0 ? metricKeys[0] : undefined);
 
   const providerBenchmark = provider?.benchmarks?.find((b) => b.id === benchmarkId);
 
@@ -40,14 +42,17 @@ const AboutBenchmarkResultPopover: React.FC<AboutBenchmarkResultPopoverProps> = 
     return null;
   }
 
-  // Use the provider's direction only when its primary metric matches the displayed metric,
-  // otherwise fall back to the job configuration direction.
+  // The test records the metric and direction actually used by EvalHub. Legacy results
+  // may omit these fields, so fall back to provider and job metadata.
   const providerDirection =
     providerBenchmark?.primary_score?.metric === primaryMetricName
       ? providerBenchmark.primary_score.lower_is_better
       : undefined;
   const lowerIsBetter =
-    providerDirection ?? benchmarkConfig?.primary_score?.lower_is_better ?? false;
+    result?.test?.lower_is_better ??
+    providerDirection ??
+    benchmarkConfig?.primary_score?.lower_is_better ??
+    false;
   const directionLabel = lowerIsBetter ? 'Lower is better' : 'Higher is better';
   const benchmarkInterpretation = providerBenchmark?.agent?.result_interpretation;
   const providerInterpretation = provider?.agent?.result_interpretation;

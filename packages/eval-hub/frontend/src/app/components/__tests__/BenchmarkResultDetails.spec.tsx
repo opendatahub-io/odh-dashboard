@@ -50,6 +50,24 @@ describe('BenchmarkResultDetails', () => {
     expect(screen.getByTestId('benchmark-details-info')).toBeInTheDocument();
   });
 
+  it('should show the primary metric selected for the result', () => {
+    renderDetails({
+      resultBenchmarks: [
+        {
+          id: 'default-benchmark',
+          test: {
+            primary_score: 42,
+            primary_score_metric: 'requests_per_second',
+            lower_is_better: false,
+            pass: true,
+          },
+        },
+      ],
+    });
+
+    expect(screen.getByTestId('benchmark-details-info')).toHaveTextContent('Requests per second');
+  });
+
   it('should render nothing when no result exists for the benchmark', () => {
     mockUseProvider.mockReturnValue({ provider: undefined, loaded: true, loadError: undefined });
     const job = mockEvaluationJob({ benchmarkId: 'other-benchmark' });

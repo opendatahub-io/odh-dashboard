@@ -322,6 +322,62 @@ export const formatBenchmarkScore = (
   return null;
 };
 
+// A collection aggregate has a benchmark unit only when every scored benchmark uses the
+// same higher-is-better metric. EvalHub inverts lower-is-better scores before averaging.
+const getSuiteAggregateMetric = (job: EvaluationJob): string | null | undefined => {
+  const benchmarks = job.benchmarks?.length ? job.benchmarks : job.collection?.benchmarks;
+  // EvalHub may select a status-event or provider metric when the configured metric
+  // is absent from the emitted results. Prefer the metric and direction it actually used.
+  const resultScores = (job.results.benchmarks ?? []).flatMap((result, index) => {
+    const { test } = result;
+    if (test?.primary_score == null || !Number.isFinite(test.primary_score)) {
+      return [];
+    }
+    const configured = getBenchmarkConfig(
+      job,
+      result.id,
+      result.benchmark_index ?? index,
+    )?.primary_score;
+    return [
+      {
+        metric: test.primary_score_metric ?? configured?.metric,
+        lowerIsBetter: test.lower_is_better ?? configured?.lower_is_better,
+      },
+    ];
+  });
+  const scores = resultScores.length
+    ? resultScores
+    : (benchmarks?.map((benchmark) => ({
+        metric: benchmark.primary_score?.metric,
+        lowerIsBetter: benchmark.primary_score?.lower_is_better,
+      })) ?? []);
+
+  // EvalHub transforms lower-is-better values to 1 - primary_score before averaging.
+  if (scores.some((primaryScore) => primaryScore.lowerIsBetter === true)) {
+    return null;
+  }
+  if (
+    scores.length &&
+    scores.every((primaryScore) => primaryScore.metric && isPercentageMetric(primaryScore.metric))
+  ) {
+    return scores[0]?.metric;
+  }
+  if (
+    scores.every((primaryScore) => !primaryScore.metric || isPercentageMetric(primaryScore.metric))
+  ) {
+    return undefined;
+  }
+
+  const firstScore = scores[0];
+  return !isPercentageMetric(firstScore.metric) &&
+    scores.every(
+      (primaryScore) =>
+        primaryScore.metric === firstScore.metric && primaryScore.lowerIsBetter === false,
+    )
+    ? firstScore.metric
+    : null;
+};
+
 export const getResultScore = (job: EvaluationJob, includeMetricUnit = true): string => {
   const jobBenchmarks = getJobBenchmarks(job);
   const isBenchmarkSuite = Boolean(job.collection) || jobBenchmarks.length > 1;
@@ -330,7 +386,8 @@ export const getResultScore = (job: EvaluationJob, includeMetricUnit = true): st
   const configBenchmark = resultBenchmark
     ? getBenchmarkConfig(job, resultBenchmark.id, resolvedIndex)
     : jobBenchmarks[0];
-  const primaryMetric = configBenchmark?.primary_score?.metric;
+  const primaryMetric =
+    resultBenchmark?.test?.primary_score_metric ?? configBenchmark?.primary_score?.metric;
   const score = job.results.test?.score;
 
   if (!isBenchmarkSuite && resultBenchmark) {
@@ -341,9 +398,17 @@ export const getResultScore = (job: EvaluationJob, includeMetricUnit = true): st
   }
 
   if (score != null && Number.isFinite(score)) {
-    return isBenchmarkSuite
-      ? formatAsPercentage(score)
-      : formatMetricValue(score, primaryMetric, includeMetricUnit);
+    if (!isBenchmarkSuite) {
+      return formatMetricValue(score, primaryMetric, includeMetricUnit);
+    }
+    const aggregateMetric = getSuiteAggregateMetric(job);
+    return aggregateMetric === null
+      ? '-'
+      : aggregateMetric
+        ? formatMetricValue(score, aggregateMetric, includeMetricUnit)
+        : score >= 0 && score <= 1
+          ? formatAsPercentage(score)
+          : '-';
   }
   if (job.collection) {
     return '-';
@@ -424,7 +489,8 @@ export const getBenchmarkResultScore = (
     return '-';
   }
   const configBenchmark = getBenchmarkConfig(job, benchmarkId, benchmarkIndex);
-  return formatBenchmarkScore(benchmark, configBenchmark?.primary_score?.metric) ?? '-';
+  const metric = benchmark.test?.primary_score_metric ?? configBenchmark?.primary_score?.metric;
+  return formatBenchmarkScore(benchmark, metric) ?? '-';
 };
 
 export const getResultPass = (job: EvaluationJob): boolean | null => {

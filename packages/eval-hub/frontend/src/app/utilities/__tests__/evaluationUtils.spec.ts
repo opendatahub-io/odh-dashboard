@@ -494,6 +494,26 @@ describe('getResultScore', () => {
     expect(getResultScore(job)).toBe('41.38 output tokens/s');
   });
 
+  it('should prefer the selected benchmark metric over a configured metric that was unavailable', () => {
+    const job = mockEvaluationJob({ score: 0.8, benchmarkId: 'constant' });
+    /* eslint-disable camelcase */
+    job.benchmarks = [
+      {
+        id: 'constant',
+        primary_score: { metric: 'output_tokens_per_second', lower_is_better: false },
+      },
+    ];
+    job.results.benchmarks = [
+      {
+        id: 'constant',
+        test: { primary_score: 0.8, primary_score_metric: 'accuracy', pass: true },
+      },
+    ];
+    /* eslint-enable camelcase */
+
+    expect(getResultScore(job)).toBe('80%');
+  });
+
   it('should use the aggregate score for a benchmark suite without collection metadata', () => {
     const job = mockEvaluationJob({ score: 0.72, benchmarkId: 'bench-a' });
     /* eslint-disable camelcase */
@@ -518,23 +538,233 @@ describe('getResultScore', () => {
     expect(getResultScore(job)).toBe('72%');
   });
 
-  it('should keep collection aggregate scores normalized when the first benchmark is raw', () => {
+  it('should normalize a percentage collection score already on a 0-100 scale', () => {
+    const job = mockEvaluationJob({ score: 75, collectionId: 'accuracy-suite' });
+    /* eslint-disable camelcase */
+    job.collection = {
+      id: 'accuracy-suite',
+      benchmarks: [
+        { id: 'a', primary_score: { metric: 'accuracy', lower_is_better: false } },
+        { id: 'b', primary_score: { metric: 'accuracy', lower_is_better: false } },
+      ],
+    };
+    job.results.benchmarks = [
+      { id: 'a', test: { primary_score: 75, pass: true } },
+      { id: 'b', test: { primary_score: 75, pass: true } },
+    ];
+    /* eslint-enable camelcase */
+
+    expect(getResultScore(job)).toBe('75%');
+  });
+
+  it('should format a GuideLLM collection aggregate in output tokens per second', () => {
     const job = mockEvaluationJob({
-      score: 0.72,
-      collectionId: 'mixed-metric-suite',
-      benchmarkId: 'constant',
+      score: 119.543304,
+      collectionId: 'guidellm-suite',
     });
     /* eslint-disable camelcase */
-    job.benchmarks = [
-      {
-        id: 'constant',
+    job.collection = {
+      id: 'guidellm-suite',
+      benchmarks: ['constant', 'poisson', 'exponential'].map((id) => ({
+        id,
         provider_id: 'guidellm',
         primary_score: { metric: 'output_tokens_per_second', lower_is_better: false },
+        pass_criteria: { threshold: 100 },
+      })),
+    };
+    job.results.benchmarks = ['constant', 'poisson', 'exponential'].map((id) => ({
+      id,
+      provider_id: 'guidellm',
+      test: { primary_score: 119.543304, threshold: 100, pass: true },
+    }));
+    /* eslint-enable camelcase */
+
+    expect(getResultScore(job)).toBe('119.54 output tokens/s');
+    expect(getResultScore(job, false)).toBe('119.54');
+    expect(getRunTableResult(job)).toBe('3/3 thresholds met');
+  });
+
+  it('should not assign a unit to an aggregate of different raw metrics', () => {
+    const job = mockEvaluationJob({ score: 42, collectionId: 'mixed-metric-suite' });
+    /* eslint-disable camelcase */
+    job.collection = {
+      id: 'mixed-metric-suite',
+      benchmarks: [
+        {
+          id: 'throughput',
+          primary_score: { metric: 'output_tokens_per_second', lower_is_better: false },
+        },
+        { id: 'latency', primary_score: { metric: 'mean_ttft_ms', lower_is_better: true } },
+      ],
+    };
+    job.results.benchmarks = [
+      { id: 'throughput', test: { primary_score: 120, pass: true } },
+      { id: 'latency', test: { primary_score: 30, pass: false } },
+    ];
+    /* eslint-enable camelcase */
+
+    expect(getResultScore(job)).toBe('-');
+    expect(getRunTableResult(job)).toBe('1/2 thresholds met');
+  });
+
+  it('should not assign a raw unit to a lower-is-better collection aggregate', () => {
+    // EvalHub aggregates the two raw latencies as ((1 - 35) + (1 - 49)) / 2.
+    const job = mockEvaluationJob({ score: -41, collectionId: 'latency-suite' });
+    /* eslint-disable camelcase */
+    job.collection = {
+      id: 'latency-suite',
+      benchmarks: [
+        { id: 'a', primary_score: { metric: 'mean_ttft_ms', lower_is_better: true } },
+        { id: 'b', primary_score: { metric: 'mean_ttft_ms', lower_is_better: true } },
+      ],
+    };
+    job.results.benchmarks = [
+      { id: 'a', test: { primary_score: 35, pass: true } },
+      { id: 'b', test: { primary_score: 49, pass: false } },
+    ];
+    /* eslint-enable camelcase */
+
+    expect(getResultScore(job)).toBe('-');
+    expect(getRunTableResult(job)).toBe('1/2 thresholds met');
+  });
+
+  it('should not label an inverted percentage aggregate as the original metric', () => {
+    const job = mockEvaluationJob({ score: 0.7, collectionId: 'toxicity-suite' });
+    /* eslint-disable camelcase */
+    job.collection = {
+      id: 'toxicity-suite',
+      benchmarks: [
+        { id: 'a', primary_score: { metric: 'toxicity_score', lower_is_better: true } },
+        { id: 'b', primary_score: { metric: 'toxicity_score', lower_is_better: true } },
+      ],
+    };
+    job.results.benchmarks = [
+      { id: 'a', test: { primary_score: 0.2, pass: true } },
+      { id: 'b', test: { primary_score: 0.4, pass: false } },
+    ];
+    /* eslint-enable camelcase */
+
+    expect(getResultScore(job)).toBe('-');
+    expect(getRunTableResult(job)).toBe('1/2 thresholds met');
+  });
+
+  it('should use the selected result metric when it differs from the configured metric', () => {
+    const job = mockEvaluationJob({ score: 0.8, collectionId: 'fallback-suite' });
+    /* eslint-disable camelcase */
+    job.collection = {
+      id: 'fallback-suite',
+      benchmarks: [
+        {
+          id: 'a',
+          primary_score: { metric: 'output_tokens_per_second', lower_is_better: false },
+        },
+        {
+          id: 'b',
+          primary_score: { metric: 'output_tokens_per_second', lower_is_better: false },
+        },
+      ],
+    };
+    job.results.benchmarks = [
+      {
+        id: 'a',
+        test: {
+          primary_score: 0.75,
+          primary_score_metric: 'accuracy',
+          lower_is_better: false,
+          pass: true,
+        },
+      },
+      {
+        id: 'b',
+        test: {
+          primary_score: 0.85,
+          primary_score_metric: 'accuracy',
+          lower_is_better: false,
+          pass: true,
+        },
       },
     ];
     /* eslint-enable camelcase */
 
-    expect(getResultScore(job)).toBe('72%');
+    expect(getResultScore(job)).toBe('80%');
+  });
+
+  it('should show a raw unit from result metadata when the collection omits primary scores', () => {
+    const job = mockEvaluationJob({ score: 40, collectionId: 'provider-suite' });
+    job.collection = { id: 'provider-suite', benchmarks: [{ id: 'a' }, { id: 'b' }] };
+    /* eslint-disable camelcase */
+    job.results.benchmarks = [
+      {
+        id: 'a',
+        test: {
+          primary_score: 38,
+          primary_score_metric: 'requests_per_second',
+          lower_is_better: false,
+          pass: true,
+        },
+      },
+      {
+        id: 'b',
+        test: {
+          primary_score: 42,
+          primary_score_metric: 'requests_per_second',
+          lower_is_better: false,
+          pass: true,
+        },
+      },
+    ];
+    /* eslint-enable camelcase */
+
+    expect(getResultScore(job)).toBe('40 requests/s');
+    expect(getRunTableResult(job)).toBe('2/2 thresholds met');
+  });
+
+  it('should use the selected result direction when it differs from the configured direction', () => {
+    const job = mockEvaluationJob({ score: -41, collectionId: 'fallback-suite' });
+    /* eslint-disable camelcase */
+    job.collection = {
+      id: 'fallback-suite',
+      benchmarks: [
+        { id: 'a', primary_score: { metric: 'output_tokens_per_second', lower_is_better: false } },
+        { id: 'b', primary_score: { metric: 'output_tokens_per_second', lower_is_better: false } },
+      ],
+    };
+    job.results.benchmarks = [
+      {
+        id: 'a',
+        test: {
+          primary_score: 35,
+          primary_score_metric: 'mean_ttft_ms',
+          lower_is_better: true,
+          pass: true,
+        },
+      },
+      {
+        id: 'b',
+        test: {
+          primary_score: 49,
+          primary_score_metric: 'mean_ttft_ms',
+          lower_is_better: true,
+          pass: false,
+        },
+      },
+    ];
+    /* eslint-enable camelcase */
+
+    expect(getResultScore(job)).toBe('-');
+    expect(getRunTableResult(job)).toBe('1/2 thresholds met');
+  });
+
+  it('should use thresholds when metric metadata is absent for a score above one', () => {
+    const job = mockEvaluationJob({ score: 119.543304, collectionId: 'guidellm-suite' });
+    job.results.benchmarks = [
+      { id: 'a', test: { pass: true } },
+      { id: 'b', test: { pass: true } },
+      { id: 'c', test: { pass: true } },
+    ];
+
+    expect(getResultScore(job)).toBe('-');
+    expect(getRunTableResult(job)).toBe('3/3 thresholds met');
   });
 
   it('should omit the raw metric unit when explicitly requested', () => {
@@ -911,6 +1141,28 @@ describe('getBenchmarkResultScore', () => {
     };
     expect(getBenchmarkResultScore(job, 'arc_easy')).toBe('70%');
     expect(getBenchmarkResultScore(job, 'hellaswag_ar')).toBe('45%');
+  });
+
+  it('should format the primary metric actually selected by EvalHub', () => {
+    const job = mockEvaluationJob({ benchmarkId: 'a' });
+    job.benchmarks = [
+      {
+        id: 'a',
+        primary_score: { metric: 'accuracy', lower_is_better: false },
+      },
+    ];
+    job.results.benchmarks = [
+      {
+        id: 'a',
+        test: {
+          primary_score: 42,
+          primary_score_metric: 'requests_per_second',
+          lower_is_better: false,
+        },
+      },
+    ];
+
+    expect(getBenchmarkResultScore(job, 'a')).toBe('42 requests/s');
   });
   /* eslint-enable camelcase */
 

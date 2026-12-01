@@ -37,6 +37,7 @@ import {
   getEvaluationName,
   getJobBenchmarks,
   getResultScore,
+  getRunTableResult,
 } from '~/app/utilities/evaluationUtils';
 import BenchmarkResultCard from '~/app/components/BenchmarkResultCard';
 import BenchmarkResultDetails from '~/app/components/BenchmarkResultDetails';
@@ -114,7 +115,8 @@ const EvaluationResultsPage: React.FC = () => {
     if (!job) {
       return '-';
     }
-    return getResultScore(job);
+    const score = getResultScore(job);
+    return score === '-' ? getRunTableResult(job) : score;
   }, [job]);
 
   const mlflowExperimentId = job?.resource.mlflow_experiment_id;
@@ -246,7 +248,7 @@ const EvaluationResultsPage: React.FC = () => {
                     title="Result"
                     content={
                       job.collection
-                        ? 'Weighted average based on the primary metric score of the benchmark runs and the benchmark weights.'
+                        ? 'Weighted average of benchmark primary metric scores when they share a displayable unit. Otherwise, the number of benchmark thresholds met.'
                         : "Value of the benchmark run's primary metric."
                     }
                   />

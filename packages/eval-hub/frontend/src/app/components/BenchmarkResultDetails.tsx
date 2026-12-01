@@ -57,7 +57,9 @@ const BenchmarkResultDetails: React.FC<BenchmarkResultDetailsProps> = ({
     : undefined;
   const metricKeys = result.metrics ? Object.keys(result.metrics).toSorted() : [];
   const primaryMetricName =
-    benchmarkConfig?.primary_score?.metric ?? (metricKeys.length > 0 ? metricKeys[0] : '-');
+    result.test?.primary_score_metric ??
+    benchmarkConfig?.primary_score?.metric ??
+    (metricKeys.length > 0 ? metricKeys[0] : '-');
   const threshold =
     benchmarkConfig?.pass_criteria?.threshold ??
     job.pass_criteria?.threshold ??

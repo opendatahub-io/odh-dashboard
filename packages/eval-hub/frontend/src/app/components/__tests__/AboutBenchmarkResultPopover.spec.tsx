@@ -82,6 +82,30 @@ describe('AboutBenchmarkResultPopover', () => {
     expect(screen.getByText('Accuracy (normalized) · Higher is better')).toBeInTheDocument();
   });
 
+  it('should use the metric and direction selected for the result', () => {
+    /* eslint-disable camelcase */
+    renderPopover(
+      {
+        resultBenchmarks: [
+          {
+            id: 'default-benchmark',
+            test: {
+              primary_score: 0.2,
+              primary_score_metric: 'toxicity_score',
+              lower_is_better: true,
+              pass: true,
+            },
+          },
+        ],
+      },
+      null,
+    );
+    /* eslint-enable camelcase */
+    fireEvent.click(screen.getByTestId('about-result-default-benchmark-0'));
+
+    expect(screen.getByText('Toxicity score · Lower is better')).toBeInTheDocument();
+  });
+
   it('should display the score and threshold', () => {
     renderPopover();
     fireEvent.click(screen.getByTestId('about-result-default-benchmark-0'));

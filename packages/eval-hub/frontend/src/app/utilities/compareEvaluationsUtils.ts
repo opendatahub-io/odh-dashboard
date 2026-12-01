@@ -7,6 +7,7 @@ import {
   getEvaluationName,
   getJobBenchmarks,
   getResultScore,
+  getRunTableResult,
 } from '~/app/utilities/evaluationUtils';
 
 export type BenchmarkSelection = {
@@ -138,7 +139,10 @@ export const getCompareRunType = (job: EvaluationJob): CompareRunType =>
 export const getCompareParentEvaluationRunLabel = (job: EvaluationJob): string =>
   getEvaluationName(job);
 
-export const getCompareParentResultScore = (job: EvaluationJob): string => getResultScore(job);
+export const getCompareParentResultScore = (job: EvaluationJob): string => {
+  const score = getResultScore(job);
+  return score === '-' ? getRunTableResult(job) : score;
+};
 
 export const getCompareBenchmarkResultScore = (
   job: EvaluationJob,
