@@ -1150,22 +1150,15 @@ describe('AutoragConfigure', () => {
             .querySelector('.pf-v6-c-form__label-required'),
         ).toBeInTheDocument();
       }
-      expect(screen.getByTestId('selected-models-warning')).toBeInTheDocument();
-      expect(screen.getByTestId('selected-models-warning')).toHaveClass('pf-v6-c-alert');
-      expect(screen.queryByRole('heading', { name: 'Selected models' })).not.toBeInTheDocument();
-      expect(screen.getByText('No models selected')).toHaveClass('pf-v6-c-alert__title');
-      expect(
-        screen.getByText(
-          'To run the experiment, select a foundation model and an embedding model.',
-        ),
-      ).toBeInTheDocument();
-      expect(screen.queryByText('No foundation models selected')).not.toBeInTheDocument();
-      expect(screen.queryByText('No embedding models selected')).not.toBeInTheDocument();
+      expect(screen.getByText('Selected models')).toBeInTheDocument();
+      expect(screen.getByText('No foundation models selected')).toBeInTheDocument();
+      expect(screen.getByText('No embedding models selected')).toBeInTheDocument();
+      expect(screen.queryByTestId('selected-models-warning')).not.toBeInTheDocument();
 
       fireEvent.click(screen.getByTestId('select-models-button'));
       expect(screen.getByRole('dialog')).toBeInTheDocument();
       fireEvent.click(screen.getByTestId('experiment-settings-cancel'));
-      expect(screen.getByTestId('selected-models-warning')).toBeInTheDocument();
+      expect(screen.getByText('Selected models')).toBeInTheDocument();
     });
   });
 
@@ -1589,7 +1582,7 @@ describe('AutoragConfigure', () => {
   });
 
   describe('Model error handling', () => {
-    it('should show error notification when model loading fails', async () => {
+    it('should show an inline model-load error instead of an error notification', async () => {
       mockUseMaaSModelsQuery.mockReturnValue({
         data: undefined,
         isLoading: false,
@@ -1614,16 +1607,12 @@ describe('AutoragConfigure', () => {
         test_data_key: 'eval.json',
       });
 
-      await waitFor(() => {
-        expect(screen.getByTestId('maas-models-error')).toHaveTextContent(
-          'Failed to load MaaS models',
-        );
-      });
-      expect(mockNotificationError).toHaveBeenCalledWith(
-        'Failed to load MaaS models',
-        'Check that the selected MaaS connection is valid and try again.',
+      expect(screen.queryByTestId('maas-models-error')).not.toBeInTheDocument();
+      fireEvent.click(screen.getByTestId('select-models-button'));
+      expect(screen.getByTestId('maas-models-load-error')).toHaveTextContent(
+        'Couldn’t load models',
       );
-      expect(mockNotificationError).toHaveBeenCalledTimes(1);
+      expect(mockNotificationError).not.toHaveBeenCalled();
     });
 
     it('should keep retained model data usable during a background refetch error', async () => {
@@ -1693,7 +1682,7 @@ describe('AutoragConfigure', () => {
       expect(generationRows[0].querySelector('input')).toBeEnabled();
     });
 
-    it('should show the page-level error and disable model selection when no models are returned', () => {
+    it('should show the neutral selected-models card when no models are returned', () => {
       mockUseMaaSModelsQuery.mockReturnValue({
         data: { models: [] },
         isLoading: false,
@@ -1711,13 +1700,8 @@ describe('AutoragConfigure', () => {
         test_data_key: 'eval.json',
       });
 
-      expect(screen.getByTestId('maas-models-error')).toHaveTextContent(
-        'Failed to load MaaS models',
-      );
-      expect(screen.getByTestId('maas-models-error')).toHaveTextContent(
-        'Check that the selected MaaS connection is valid and try again.',
-      );
-      expect(screen.getByTestId('select-models-button')).toBeDisabled();
+      expect(screen.getByText('Selected models')).toBeInTheDocument();
+      expect(screen.getByTestId('select-models-button')).toBeEnabled();
     });
   });
 
@@ -2258,7 +2242,7 @@ describe('AutoragConfigure', () => {
       expect(browseButton).toBeEnabled();
     });
 
-    it('should disable the model selection action when model loading fails', async () => {
+    it('should allow opening the model selection error state when model loading fails', async () => {
       mockUseMaaSModelsQuery.mockReturnValue({
         data: undefined,
         isLoading: false,
@@ -2283,10 +2267,10 @@ describe('AutoragConfigure', () => {
         test_data_key: 'eval.json',
       });
 
-      await waitFor(() => {
-        expect(screen.getByTestId('maas-models-error')).toBeInTheDocument();
-        expect(screen.getByTestId('select-models-button')).toBeDisabled();
-      });
+      expect(screen.getByTestId('select-models-button')).toBeEnabled();
+      fireEvent.click(screen.getByTestId('select-models-button'));
+      expect(screen.getByTestId('maas-models-load-error')).toBeInTheDocument();
+      expect(screen.getByTestId('experiment-settings-save')).toBeDisabled();
     });
 
     it('should keep the model selection CTA visible when a file/folder is selected', () => {

@@ -74,12 +74,12 @@ describe('AutoragExperimentSettings Escape handling', () => {
     renderWithTracking(<EscapeHarness onClose={onClose} revertChanges={revertChanges} />);
 
     await user.click(screen.getByTestId('llm-model-checkbox-model-c'));
-    await user.click(screen.getByTestId('embedding-models-tab'));
+    await user.click(screen.getByTestId('embedding-models'));
 
     const tooltipTrigger = screen.getByTestId('embedding-disabled-model-tooltip-model-a');
     tooltipTrigger.focus();
     expect(await screen.findByRole('tooltip')).toHaveTextContent(
-      'This model is already selected as a foundation model.',
+      'This model is already selected as a foundation model. A model can be selected in only one category.',
     );
 
     await user.keyboard('{Escape}');
@@ -111,14 +111,14 @@ describe('AutoragExperimentSettings Escape handling', () => {
 
     renderWithTracking(<EscapeHarness onClose={onClose} revertChanges={revertChanges} />);
 
-    await user.click(screen.getByTestId('embedding-models-tab'));
+    await user.click(screen.getByTestId('embedding-models'));
     await user.click(screen.getByTestId('embedding-model-checkbox-model-c'));
-    await user.click(screen.getByTestId('foundation-models-tab'));
+    await user.click(screen.getByTestId('foundation-models'));
 
     const tooltipTrigger = screen.getByTestId('llm-disabled-model-tooltip-model-c');
     tooltipTrigger.focus();
     expect(await screen.findByRole('tooltip')).toHaveTextContent(
-      'This model is already selected as an embedding model.',
+      'This model is already selected as an embedding model. A model can be selected in only one category.',
     );
 
     await user.keyboard('{Escape}');
@@ -149,12 +149,14 @@ describe('AutoragExperimentSettings Escape handling', () => {
     renderWithTracking(<EscapeHarness onClose={onClose} revertChanges={revertChanges} />);
 
     await user.click(screen.getByTestId('llm-model-checkbox-model-c'));
-    await user.click(screen.getByTestId('embedding-models-tab'));
+    await user.click(screen.getByTestId('embedding-models'));
 
     const tooltipTrigger = screen.getByTestId('embedding-disabled-model-tooltip-model-a');
     await user.hover(tooltipTrigger);
     const tooltip = await screen.findByRole('tooltip');
-    expect(tooltip).toHaveTextContent('This model is already selected as a foundation model.');
+    expect(tooltip).toHaveTextContent(
+      'This model is already selected as a foundation model. A model can be selected in only one category.',
+    );
     expect(tooltipTrigger).toHaveAttribute('aria-describedby');
     await user.hover(screen.getByTestId('embedding-disabled-model-tooltip-model-a-content'));
     expect(screen.getByRole('tooltip')).toBeInTheDocument();

@@ -7,7 +7,6 @@ import {
 import type { Connection } from '@odh-dashboard/k8s-core';
 import { useWatchConnectionTypes } from '@odh-dashboard/internal/utilities/useWatchConnectionTypes';
 import {
-  Alert,
   Button,
   Card,
   CardBody,
@@ -175,8 +174,6 @@ type AutoragConfigureProps = {
   onMaaSModelsReady?: (ready: boolean) => void;
 };
 
-const MAAS_MODELS_ERROR_TITLE = 'Failed to load MaaS models';
-const MAAS_MODELS_ERROR_MESSAGE = 'Check that the selected MaaS connection is valid and try again.';
 const MODEL_RESTORE_WARNING_TITLE = 'Some previously selected models are unavailable';
 const MODEL_RESTORE_WARNING_MESSAGE =
   'One or more previously selected foundation or embedding models are no longer available and have been removed from your selection.';
@@ -279,7 +276,7 @@ function AutoragConfigure({
         return {
           kind: 'subscription',
           name: generatedSecret.maasSubscription,
-          label: `${generatedSecret.maasSubscription} (unavailable — retry)`,
+          label: `${generatedSecret.maasSubscription} (temporarily unavailable)`,
           unavailable: true,
         };
       }
@@ -317,36 +314,7 @@ function AutoragConfigure({
   const hasMaaSModelsData = !!maasModelsQuery.data;
   const maasModelsError = maasModelsQuery.isError && !hasMaaSModelsData;
   const maasModelsLoaded = hasMaaSModelsData;
-  const modelAccessNeedsSelection = !sourceForModels;
-  const maasModelsErrorRef = useRef<string>();
-  const maasModelsSourceRef = useRef(JSON.stringify(maasSource));
   const reconciledMaaSResultRef = useRef<string>();
-
-  useEffect(() => {
-    const sourceKey = JSON.stringify(maasSource);
-    if (maasModelsSourceRef.current !== sourceKey) {
-      maasModelsSourceRef.current = sourceKey;
-      maasModelsErrorRef.current = undefined;
-    }
-    if (!maasModelsError || !sourceForModels) {
-      return;
-    }
-
-    const errorKey = `${sourceKey}:${maasModelsQuery.error.message}`;
-    if (maasModelsErrorRef.current === errorKey) {
-      return;
-    }
-
-    maasModelsErrorRef.current = errorKey;
-    notification.error(MAAS_MODELS_ERROR_TITLE, MAAS_MODELS_ERROR_MESSAGE);
-  }, [
-    maasModelsError,
-    maasModelsQuery.error,
-    maasModelsSourceRef,
-    maasSource,
-    notification,
-    sourceForModels,
-  ]);
 
   const [
     inputDataSecretName,
@@ -1228,62 +1196,17 @@ function AutoragConfigure({
                     <FlexItem>
                       <ConfigureFormGroup
                         label="Model configuration"
-                        description="Select models to determine how documents are retrieved and which models generate responses."
+                        description="Choose models for document retrieval and response generation."
                         isRequired
                       >
-                        {maasModelsError ||
-                        (maasModelsLoaded && maasModels.length === 0) ||
-                        modelAccessNeedsSelection ? (
-                          <Alert
-                            variant={modelAccessNeedsSelection ? 'warning' : 'danger'}
-                            isInline
-                            title={
-                              modelAccessNeedsSelection
-                                ? 'Select model access'
-                                : MAAS_MODELS_ERROR_TITLE
-                            }
-                            data-testid="maas-models-error"
-                          >
-                            <Content component="p">
-                              {modelAccessNeedsSelection
-                                ? 'Choose a subscription or add other model access to load models.'
-                                : MAAS_MODELS_ERROR_MESSAGE}
-                            </Content>
-                            <Button
-                              variant="primary"
-                              onClick={openExperimentSettings}
-                              isDisabled={isSubmitting}
-                              data-testid="select-models-button"
-                            >
-                              Select models
-                            </Button>
-                          </Alert>
-                        ) : !maasModelsLoaded ? (
+                        {/* Product decision: an unselected new-run source is a neutral empty state,
+                            not a warning or load failure. */}
+                        {!maasModelsLoaded && !maasModelsError && sourceForModels ? (
                           <Skeleton
                             data-testid="maas-models-loading"
                             width="100%"
-                            screenreaderText="Loading MaaS models"
+                            screenreaderText="Loading available models"
                           />
-                        ) : generationModels.length === 0 && embeddingModels.length === 0 ? (
-                          <Alert
-                            variant="warning"
-                            isInline
-                            title="No models selected"
-                            data-testid="selected-models-warning"
-                          >
-                            <Content component="p">
-                              To run the experiment, select a foundation model and an embedding
-                              model.
-                            </Content>
-                            <Button
-                              variant="primary"
-                              onClick={openExperimentSettings}
-                              isDisabled={isSubmitting || !maasModelsLoaded}
-                              data-testid="select-models-button"
-                            >
-                              Select models
-                            </Button>
-                          </Alert>
                         ) : (
                           <Card>
                             <CardHeader>
@@ -1300,13 +1223,16 @@ function AutoragConfigure({
                                       <Button
                                         variant="secondary"
                                         onClick={openExperimentSettings}
+                                        data-testid="select-models-button"
                                         isDisabled={
                                           !inputDataBucketName ||
                                           inputDataKeyValue.length === 0 ||
                                           form.formState.isSubmitting
                                         }
                                       >
-                                        Edit
+                                        {generationModels.length || embeddingModels.length
+                                          ? 'Edit'
+                                          : 'Select models'}
                                       </Button>
                                     )}
                                   />
@@ -1521,6 +1447,7 @@ function AutoragConfigure({
         models={maasModels}
         modelsLoaded={maasModelsLoaded}
         modelsLoading={maasModelsQuery.isLoading}
+        modelsError={maasModelsError ? maasModelsQuery.error : null}
         onClose={closeExperimentSettings}
         revertChanges={() => {
           reset();

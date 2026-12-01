@@ -1,6 +1,5 @@
 import { useTrackEvent } from '@odh-dashboard/analytics/react';
 import {
-  Alert,
   Button,
   Content,
   FormGroup,
@@ -9,6 +8,8 @@ import {
   SelectGroup,
   SelectList,
   SelectOption,
+  Split,
+  SplitItem,
 } from '@patternfly/react-core';
 import {
   Tearsheet,
@@ -38,6 +39,7 @@ type AutoragExperimentSettingsProps = {
   models: MaaSModel[];
   modelsLoaded: boolean;
   modelsLoading: boolean;
+  modelsError?: Error | null;
   /** Optional for backwards-compatible isolated component tests. */
   namespace?: string;
   subscriptions?: MaaSSubscription[];
@@ -77,6 +79,7 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
   models,
   modelsLoaded,
   modelsLoading,
+  modelsError,
   namespace,
   subscriptions = [],
   subscriptionsLoading = false,
@@ -134,7 +137,7 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
         sources.set(secret.maasSubscription, {
           kind: 'subscription',
           name: secret.maasSubscription,
-          label: `${secret.maasSubscription} (unavailable — retry)`,
+          label: `${secret.maasSubscription} (temporarily unavailable)`,
           unavailable: true,
         });
       }
@@ -148,7 +151,7 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
       sources.set(currentSubscription, {
         kind: 'subscription',
         name: currentSubscription,
-        label: `${currentSubscription} (unavailable — retry)`,
+        label: `${currentSubscription} (temporarily unavailable)`,
         unavailable: true,
       });
     }
@@ -231,14 +234,10 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
     if (currentSource) {
       sourceInitializedRef.current = true;
       updateSource(currentSource);
-      return;
     }
-    if (values.maas_subscription || values.maas_secret_name || sourceOptions.length === 0) {
-      return;
-    }
-    const defaultSource = sourceOptions[0];
-    sourceInitializedRef.current = true;
-    updateSource(defaultSource);
+    // Product decision: new runs require an explicit model-access choice. Only a source already
+    // persisted in the form may be restored automatically during reconfigure. Reaching the end
+    // without a current source intentionally leaves the draft unselected.
   }, [
     getValues,
     hasSourceRequirement,
@@ -295,7 +294,8 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
       generationModels.length === 0 ||
       embeddingModels.length === 0 ||
       sourceIsRequiredAndMissing ||
-      sourceIsUnavailable
+      sourceIsUnavailable ||
+      modelsError
     ) {
       return;
     }
@@ -326,7 +326,7 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
     const refreshed = refreshManualSecrets ? await refreshManualSecrets() : manualSecrets;
     const secret = refreshed?.find((item) => item.name === secretName);
     if (!secret) {
-      throw new Error('The new MaaS Secret was not found after refreshing the Secret list.');
+      throw new Error('The new connection was not found after refreshing the connection list.');
     }
     commitSource({
       kind: 'secret',
@@ -348,112 +348,124 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
         labelId={MODEL_SELECTION_MODAL_TITLE_ID}
         descriptorId={MODEL_SELECTION_MODAL_DESCRIPTION_ID}
         title="Select foundation and embedding models."
-        description="Choose at least 1 foundation model and 1 embedding model. A single model cannot act as both a foundation and embedding model in the same run."
+        description="Choose at least one foundation model and one embedding model. Each model can be selected in only one category."
       />
       <TearsheetBody>
         {hasSourceRequirement ? (
           <>
             <FormGroup label="Model access" fieldId="autorag-model-access-source" isRequired>
-              <Select
-                isOpen={isSourceSelectOpen}
-                selected={activeSource ? sourceValue(activeSource) : undefined}
-                onOpenChange={setIsSourceSelectOpen}
-                toggle={(toggleRef) => (
-                  <MenuToggle
-                    ref={toggleRef}
-                    onClick={() => setIsSourceSelectOpen((open) => !open)}
-                    isExpanded={isSourceSelectOpen}
-                    data-testid="autorag-model-access-select"
+              <Split hasGutter className="pf-v6-u-w-100">
+                <SplitItem isFilled>
+                  <Select
+                    isOpen={isSourceSelectOpen}
+                    selected={activeSource ? sourceValue(activeSource) : undefined}
+                    onOpenChange={setIsSourceSelectOpen}
+                    toggle={(toggleRef) => (
+                      <MenuToggle
+                        ref={toggleRef}
+                        onClick={() => setIsSourceSelectOpen((open) => !open)}
+                        isExpanded={isSourceSelectOpen}
+                        data-testid="autorag-model-access-select"
+                      >
+                        {activeSource?.label ?? 'Select a subscription or connection'}
+                      </MenuToggle>
+                    )}
+                    shouldFocusToggleOnSelect
                   >
-                    {activeSource?.label ?? 'Select model access'}
-                  </MenuToggle>
-                )}
-                shouldFocusToggleOnSelect
-              >
-                <SelectList>
-                  <SelectGroup label="Subscriptions">
-                    {[
-                      ...subscriptions.map((subscription) => ({
-                        name: subscription.name,
-                        label: subscription.displayName || subscription.name,
-                        unavailable: false,
-                      })),
-                      ...unavailableGeneratedSources,
-                    ].map((subscription) => (
-                      <SelectOption
-                        key={`subscription:${subscription.name}`}
-                        value={`subscription:${subscription.name}`}
-                        isDisabled={subscription.unavailable}
-                        onClick={() => {
-                          if (!subscription.unavailable) {
-                            commitSource({
-                              kind: 'subscription',
+                    <SelectList>
+                      <SelectGroup label="Subscriptions">
+                        {subscriptions.length === 0 && unavailableGeneratedSources.length === 0 ? (
+                          <SelectOption
+                            value="no-subscriptions"
+                            isDisabled
+                            aria-disabled="true"
+                            data-testid="autorag-no-subscriptions-option"
+                          >
+                            No subscriptions available
+                          </SelectOption>
+                        ) : (
+                          [
+                            ...subscriptions.map((subscription) => ({
                               name: subscription.name,
-                              label: subscription.label,
-                            });
-                          }
-                        }}
-                        data-testid={`autorag-subscription-option-${subscription.name}`}
-                      >
-                        {subscription.label}
-                      </SelectOption>
-                    ))}
-                  </SelectGroup>
-                  <SelectGroup label="Other model access">
-                    {manualSecretsForDropdown.map((secret) => (
-                      <SelectOption
-                        key={`secret:${secret.name}`}
-                        value={`secret:${secret.name}`}
-                        onClick={() =>
-                          commitSource({
-                            kind: 'secret',
-                            name: secret.name,
-                            label: secret.displayName || secret.name,
-                          })
-                        }
-                        data-testid={`autorag-secret-option-${secret.name}`}
-                      >
-                        {secret.displayName || secret.name}
-                      </SelectOption>
-                    ))}
-                  </SelectGroup>
-                </SelectList>
-              </Select>
-              <Content component="small">Choose one source for this run.</Content>
+                              label: subscription.displayName || subscription.name,
+                              unavailable: false,
+                            })),
+                            ...unavailableGeneratedSources,
+                          ].map((subscription) => (
+                            <SelectOption
+                              key={`subscription:${subscription.name}`}
+                              value={`subscription:${subscription.name}`}
+                              isDisabled={subscription.unavailable}
+                              onClick={() => {
+                                if (!subscription.unavailable) {
+                                  commitSource({
+                                    kind: 'subscription',
+                                    name: subscription.name,
+                                    label: subscription.label,
+                                  });
+                                }
+                              }}
+                              data-testid={`autorag-subscription-option-${subscription.name}`}
+                            >
+                              {subscription.label}
+                            </SelectOption>
+                          ))
+                        )}
+                      </SelectGroup>
+                      <SelectGroup label="Connections">
+                        {manualSecretsForDropdown.length === 0 ? (
+                          <SelectOption
+                            value="no-connections"
+                            isDisabled
+                            aria-disabled="true"
+                            data-testid="autorag-no-connections-option"
+                          >
+                            No connections added
+                          </SelectOption>
+                        ) : (
+                          manualSecretsForDropdown.map((secret) => (
+                            <SelectOption
+                              key={`secret:${secret.name}`}
+                              value={`secret:${secret.name}`}
+                              onClick={() =>
+                                commitSource({
+                                  kind: 'secret',
+                                  name: secret.name,
+                                  label: secret.displayName || secret.name,
+                                })
+                              }
+                              data-testid={`autorag-secret-option-${secret.name}`}
+                            >
+                              {secret.displayName || secret.name}
+                            </SelectOption>
+                          ))
+                        )}
+                      </SelectGroup>
+                    </SelectList>
+                  </Select>
+                </SplitItem>
+                <SplitItem>
+                  <Button
+                    variant="link"
+                    onClick={() => setIsConnectionModalOpen(true)}
+                    data-testid="autorag-add-connection"
+                  >
+                    Add connection
+                  </Button>
+                </SplitItem>
+              </Split>
+              <Content component="small">
+                Choose the subscription or connection to use for this run.
+              </Content>
             </FormGroup>
-            {subscriptionsError ? (
-              <Alert
-                variant="warning"
-                isInline
-                title="Subscriptions are unavailable"
-                data-testid="autorag-subscriptions-error"
-              >
-                Add other model access to use a manually created MaaS Secret.
-              </Alert>
-            ) : null}
-            {sourceIsUnavailable ? (
-              <Alert
-                variant="warning"
-                isInline
-                title="This subscription is unavailable"
-                data-testid="autorag-generated-source-unavailable"
-              >
-                Retry loading subscriptions before using this generated MaaS connection.
-              </Alert>
-            ) : null}
-            <Button
-              variant="link"
-              onClick={() => setIsConnectionModalOpen(true)}
-              data-testid="autorag-add-other-model-access"
-            >
-              Add other model access
-            </Button>
           </>
         ) : null}
         <AutoragExperimentSettingsModelSelection
           models={models}
           modelsLoaded={modelsLoaded}
           modelsLoading={modelsLoading}
+          modelsError={modelsError}
+          hasModelAccess={!hasSourceRequirement || Boolean(activeSource)}
           generationModels={draft.generationModels}
           embeddingModels={draft.embeddingModels}
           onGenerationModelsChange={(generationModels) =>

@@ -35,17 +35,17 @@ describe('MaaSConnectionModal', () => {
   it('should render MaaS fields', () => {
     renderModal();
 
-    expect(screen.getByRole('heading', { name: 'Add MaaS connection' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Add a MaaS connection' })).toBeInTheDocument();
     expect(
       screen.getByText(
-        'Provide credentials for accessing an external Models as a Service (MaaS) server. The generation and embedding models registered in the MaaS server will be considered when generating RAG patterns.',
+        'Connect to a Model-as-a-Service endpoint. Models available through this connection will appear in the model list.',
       ),
     ).toBeInTheDocument();
     expect(screen.getByTestId('maas-connection-name')).toBeInTheDocument();
     expect(screen.getByTestId('maas-connection-base-url')).toBeInTheDocument();
     expect(screen.getByTestId('maas-connection-api-key')).toBeInTheDocument();
     expect(screen.getByText('Connection name')).toBeInTheDocument();
-    expect(screen.getByText('Base URL')).toBeInTheDocument();
+    expect(screen.getByText('Endpoint URL')).toBeInTheDocument();
     expect(screen.getByText('API key')).toBeInTheDocument();
   });
 
@@ -70,7 +70,11 @@ describe('MaaSConnectionModal', () => {
       });
     });
     expect(addButton).toBeEnabled();
-    expect(screen.getByText('The base URL of the MaaS connection.')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'The HTTPS endpoint URL for the MaaS service. HTTP is supported only for local development.',
+      ),
+    ).toBeInTheDocument();
   });
 
   it('should create a MaaS Secret and submit its name', async () => {
@@ -140,9 +144,7 @@ describe('MaaSConnectionModal', () => {
 
       expect(screen.getByRole('button', { name: 'Add connection' })).toBeDisabled();
       expect(
-        screen.getByText(
-          'Enter a valid HTTPS URL or a local HTTP URL (for example, https://example.com or http://localhost:8080).',
-        ),
+        screen.getByText('Enter a valid HTTPS URL, or an HTTP URL for localhost.'),
       ).toBeInTheDocument();
     },
   );

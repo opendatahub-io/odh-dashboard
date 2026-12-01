@@ -218,7 +218,13 @@ jest.mock('~/app/components/configure/AutoragExperimentSettingsModelSelection', 
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { useFormContext } = require('react-hook-form');
 
-  const MockModelSelection = () => {
+  const MockModelSelection = ({
+    onGenerationModelsChange,
+    onEmbeddingModelsChange,
+  }: {
+    onGenerationModelsChange?: (models: string[]) => void;
+    onEmbeddingModelsChange?: (models: string[]) => void;
+  }) => {
     const { setValue, watch } = useFormContext();
     const generationModels = watch('generation_models');
     const embeddingModels = watch('embedding_models');
@@ -247,10 +253,14 @@ jest.mock('~/app/components/configure/AutoragExperimentSettingsModelSelection', 
         setValue('db_secret_name', 'vector-db-secret', { shouldValidate: true });
       }
       if (!generationModels?.length) {
-        setValue('generation_models', ['llama-3-8b'], { shouldValidate: true });
+        const selectedModels = ['llama-3-8b'];
+        setValue('generation_models', selectedModels, { shouldValidate: true });
+        onGenerationModelsChange?.(selectedModels);
       }
       if (!embeddingModels?.length) {
-        setValue('embedding_models', ['text-embedding-ada-002'], { shouldValidate: true });
+        const selectedModels = ['text-embedding-ada-002'];
+        setValue('embedding_models', selectedModels, { shouldValidate: true });
+        onEmbeddingModelsChange?.(selectedModels);
       }
     }, [
       embeddingModels,
@@ -262,10 +272,23 @@ jest.mock('~/app/components/configure/AutoragExperimentSettingsModelSelection', 
       testDataKey,
       testDataSecretName,
       inputDataKeys,
+      onEmbeddingModelsChange,
+      onGenerationModelsChange,
       vectorDbSecretName,
     ]);
 
-    return <div data-testid="mock-model-selection" />;
+    return (
+      <div data-testid="mock-model-selection">
+        <button
+          type="button"
+          data-testid="mock-select-both-models"
+          onClick={() => {
+            onGenerationModelsChange?.(['llama-3-8b']);
+            onEmbeddingModelsChange?.(['text-embedding-ada-002']);
+          }}
+        />
+      </div>
+    );
   };
 
   return { __esModule: true, default: MockModelSelection };
@@ -590,7 +613,7 @@ describe('AutoragConfigurePage', () => {
       await user.type(await screen.findByLabelText(/Name/i), 'Source flow run');
       await user.click(await screen.findByRole('button', { name: 'Next' }));
 
-      await user.click(await screen.findByRole('button', { name: 'Select models' }));
+      await user.click(await screen.findByTestId('select-models-button'));
       expect(await screen.findByTestId('experiment-settings-modal')).toBeInTheDocument();
       await user.click(screen.getByTestId('autorag-model-access-select'));
       const subscriptionOption = screen.getByTestId(
@@ -603,6 +626,7 @@ describe('AutoragConfigurePage', () => {
         });
       });
 
+      await user.click(screen.getByTestId('mock-select-both-models'));
       await user.click(screen.getByTestId('experiment-settings-save'));
       await waitFor(() => {
         expect(screen.queryByTestId('experiment-settings-modal')).not.toBeInTheDocument();
@@ -650,7 +674,12 @@ describe('AutoragConfigurePage', () => {
 
       await user.type(await screen.findByLabelText(/Name/i), 'Loading source run');
       await user.click(await screen.findByRole('button', { name: 'Next' }));
-      await user.click(await screen.findByRole('button', { name: 'Select models' }));
+      await user.click(await screen.findByTestId('select-models-button'));
+      await user.click(screen.getByTestId('autorag-model-access-select'));
+      const subscriptionOption = screen.getByTestId(
+        'autorag-subscription-option-default-subscription',
+      );
+      await user.click(subscriptionOption.querySelector('button') ?? subscriptionOption);
       await waitFor(() => {
         expect(mockUseMaaSModelsQuery).toHaveBeenLastCalledWith('test-namespace', {
           subscription: 'default-subscription',

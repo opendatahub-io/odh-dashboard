@@ -146,7 +146,7 @@ describe('AutoragExperimentSettings', () => {
       expect(screen.getByText('Select foundation and embedding models.')).toBeInTheDocument();
       expect(
         screen.getByText(
-          'Choose at least 1 foundation model and 1 embedding model. A single model cannot act as both a foundation and embedding model in the same run.',
+          'Choose at least one foundation model and one embedding model. Each model can be selected in only one category.',
         ),
       ).toBeInTheDocument();
       expect(screen.getByRole('dialog')).toHaveAttribute(
@@ -162,7 +162,7 @@ describe('AutoragExperimentSettings', () => {
       ).toHaveAttribute('id', 'autorag-model-selection-modal-title');
       expect(
         screen.getByText(
-          'Choose at least 1 foundation model and 1 embedding model. A single model cannot act as both a foundation and embedding model in the same run.',
+          'Choose at least one foundation model and one embedding model. Each model can be selected in only one category.',
         ),
       ).toHaveAttribute('id', 'autorag-model-selection-modal-description');
     });
@@ -356,7 +356,19 @@ describe('AutoragExperimentSettings', () => {
       });
     });
 
-    it('should keep a selected MaaS source out of the form until Save', async () => {
+    it('should disable Save when model loading fails', () => {
+      renderComponent({
+        namespace: 'test-namespace',
+        modelsLoaded: false,
+        modelsLoading: false,
+        modelsError: new Error('model request failed'),
+        source: { kind: 'subscription', name: 'enterprise', label: 'Enterprise' },
+      });
+
+      expect(screen.getByTestId('experiment-settings-save')).toBeDisabled();
+    });
+
+    it('should keep an explicitly selected subscription out of the form until Save', async () => {
       const user = userEvent.setup();
       const onSourceChange = jest.fn();
       renderComponent(
@@ -380,6 +392,9 @@ describe('AutoragExperimentSettings', () => {
         },
       );
 
+      await user.click(screen.getByTestId('autorag-model-access-select'));
+      const subscriptionOption = screen.getByTestId('autorag-subscription-option-enterprise');
+      await user.click(subscriptionOption.querySelector('button') ?? subscriptionOption);
       await waitFor(() => {
         expect(screen.getByTestId('autorag-model-access-select')).toHaveTextContent(
           'Enterprise subscription',
@@ -391,13 +406,14 @@ describe('AutoragExperimentSettings', () => {
         expect.objectContaining({ kind: 'subscription', name: 'enterprise' }),
       );
 
+      await user.click(screen.getByTestId('draft-both-models'));
       await user.click(screen.getByTestId('experiment-settings-save'));
 
       expect(latestForm.getValues('maas_subscription')).toBe('enterprise');
       expect(latestForm.getValues('maas_secret_name')).toBe('');
     });
 
-    it('should not commit a default source when the tear sheet is cancelled', async () => {
+    it('should not select a source before the user chooses one', async () => {
       const user = userEvent.setup();
       renderComponent(
         {
@@ -419,11 +435,11 @@ describe('AutoragExperimentSettings', () => {
         },
       );
 
-      await waitFor(() => {
-        expect(screen.getByTestId('autorag-model-access-select')).toHaveTextContent(
-          'Enterprise subscription',
-        );
-      });
+      expect(screen.getByTestId('autorag-model-access-select')).toHaveTextContent(
+        'Select a subscription or connection',
+      );
+      expect(latestForm.getValues('maas_subscription')).toBe('');
+      expect(latestForm.getValues('maas_secret_name')).toBe('');
       await user.click(screen.getByTestId('experiment-settings-cancel'));
 
       expect(latestForm.getValues('maas_subscription')).toBe('');
@@ -455,11 +471,6 @@ describe('AutoragExperimentSettings', () => {
         },
       );
 
-      await waitFor(() => {
-        expect(screen.getByTestId('autorag-model-access-select')).toHaveTextContent(
-          'Enterprise subscription',
-        );
-      });
       await user.click(screen.getByTestId('autorag-model-access-select'));
       const manualOption = screen.getByTestId('autorag-secret-option-manual-maas');
       await user.click(manualOption.querySelector('button') ?? manualOption);
@@ -479,7 +490,7 @@ describe('AutoragExperimentSettings', () => {
       expect(latestForm.getValues('maas_secret_name')).toBe('manual-maas');
     });
 
-    it('should wait for subscription discovery before defaulting to a manual Secret', async () => {
+    it('should not default to a manual connection after subscription discovery completes', async () => {
       const { rerender } = renderComponent({
         namespace: 'test-namespace',
         subscriptionsLoading: true,
@@ -487,7 +498,7 @@ describe('AutoragExperimentSettings', () => {
       });
 
       expect(screen.getByTestId('autorag-model-access-select')).toHaveTextContent(
-        'Select model access',
+        'Select a subscription or connection',
       );
 
       rerender(
@@ -511,9 +522,31 @@ describe('AutoragExperimentSettings', () => {
 
       await waitFor(() => {
         expect(screen.getByTestId('autorag-model-access-select')).toHaveTextContent(
-          'Enterprise subscription',
+          'Select a subscription or connection',
         );
       });
+    });
+
+    it('should show disabled empty entries without unavailable warning alerts', async () => {
+      const user = userEvent.setup();
+      renderComponent({ namespace: 'test-namespace' });
+
+      await user.click(screen.getByTestId('autorag-model-access-select'));
+
+      expect(screen.getByTestId('autorag-no-subscriptions-option')).toHaveTextContent(
+        'No subscriptions available',
+      );
+      expect(screen.getByTestId('autorag-no-connections-option')).toHaveTextContent(
+        'No connections added',
+      );
+      expect(
+        screen.getByTestId('autorag-no-subscriptions-option').querySelector('button'),
+      ).toBeDisabled();
+      expect(
+        screen.getByTestId('autorag-no-connections-option').querySelector('button'),
+      ).toBeDisabled();
+      expect(screen.queryByTestId('autorag-subscriptions-error')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('autorag-generated-source-unavailable')).not.toBeInTheDocument();
     });
 
     it('should keep generated Secrets out of manual access when subscription discovery fails', async () => {
@@ -541,7 +574,7 @@ describe('AutoragExperimentSettings', () => {
 
       await waitFor(() => {
         expect(screen.getByTestId('autorag-model-access-select')).toHaveTextContent(
-          'enterprise (unavailable — retry)',
+          'Select a subscription or connection',
         );
       });
       await userEvent.setup().click(screen.getByTestId('autorag-model-access-select'));
@@ -578,7 +611,7 @@ describe('AutoragExperimentSettings', () => {
 
       await waitFor(() => {
         expect(screen.getByTestId('autorag-model-access-select')).toHaveTextContent(
-          'enterprise (unavailable — retry)',
+          'enterprise (temporarily unavailable)',
         );
       });
       expect(latestForm.getValues('maas_subscription')).toBe('');

@@ -89,7 +89,7 @@ const MaaSConnectionModal: React.FC<Props> = ({ namespace, onClose, onSubmit }) 
       setSubmitError(
         createdSecretRef.current
           ? new Error(
-              'The connection was created, but AutoRAG could not select it. Retry saving it.',
+              'The connection was added, but AutoRAG could not select it. Choose it from Connections.',
             )
           : e instanceof Error
             ? e
@@ -103,8 +103,8 @@ const MaaSConnectionModal: React.FC<Props> = ({ namespace, onClose, onSubmit }) 
   return (
     <Modal isOpen onClose={isSaving ? undefined : onClose} variant="medium">
       <ModalHeader
-        title="Add MaaS connection"
-        description="Provide credentials for accessing an external Models as a Service (MaaS) server. The generation and embedding models registered in the MaaS server will be considered when generating RAG patterns."
+        title="Add a MaaS connection"
+        description="Connect to a Model-as-a-Service endpoint. Models available through this connection will appear in the model list."
       />
       <ModalBody>
         <Form>
@@ -113,9 +113,10 @@ const MaaSConnectionModal: React.FC<Props> = ({ namespace, onClose, onSubmit }) 
             data={nameDescData}
             onDataChange={setNameDescData}
             nameLabel="Connection name"
+            nameHelperText="Use a name you will recognize when selecting model access."
             hideDescription
           />
-          <FormGroup fieldId="maas-connection-base-url" label="Base URL" isRequired>
+          <FormGroup fieldId="maas-connection-base-url" label="Endpoint URL" isRequired>
             <TextInput
               id="maas-connection-base-url"
               data-testid="maas-connection-base-url"
@@ -133,8 +134,8 @@ const MaaSConnectionModal: React.FC<Props> = ({ namespace, onClose, onSubmit }) 
               <HelperText>
                 <HelperTextItem variant={showBaseUrlError ? 'error' : 'default'}>
                   {showBaseUrlError
-                    ? 'Enter a valid HTTPS URL or a local HTTP URL (for example, https://example.com or http://localhost:8080).'
-                    : 'The base URL of the MaaS connection.'}
+                    ? 'Enter a valid HTTPS URL, or an HTTP URL for localhost.'
+                    : 'The HTTPS endpoint URL for the MaaS service. HTTP is supported only for local development.'}
                 </HelperTextItem>
               </HelperText>
             </FormHelperText>
@@ -148,6 +149,11 @@ const MaaSConnectionModal: React.FC<Props> = ({ namespace, onClose, onSubmit }) 
               ariaLabelShow="Show API key"
               ariaLabelHide="Hide API key"
             />
+            <FormHelperText>
+              <HelperText>
+                <HelperTextItem>API key used to access this endpoint.</HelperTextItem>
+              </HelperText>
+            </FormHelperText>
           </FormGroup>
         </Form>
       </ModalBody>
@@ -160,7 +166,7 @@ const MaaSConnectionModal: React.FC<Props> = ({ namespace, onClose, onSubmit }) 
           isSubmitDisabled={!isFormValid || isSaving}
           isCancelDisabled={isSaving}
           isSubmitLoading={isSaving}
-          alertTitle="Failed to create connection"
+          alertTitle="Couldn’t add connection"
         />
       </ModalFooter>
     </Modal>

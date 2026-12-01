@@ -25,12 +25,6 @@ const FormWrapper: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   return <FormProvider {...form}>{children}</FormProvider>;
 };
 
-const tabTo = async (user: ReturnType<typeof userEvent.setup>, target: HTMLElement) => {
-  for (let attempt = 0; attempt < 20 && document.activeElement !== target; attempt += 1) {
-    await user.tab();
-  }
-};
-
 const ModelSelectionForm: React.FC = () => {
   const { control, setValue } = useFormContext<ConfigureSchema>();
   const [generationModels, embeddingModels] = useWatch({
@@ -52,7 +46,7 @@ const ModelSelectionForm: React.FC = () => {
 };
 
 describe('AutoragExperimentSettingsModelSelection', () => {
-  it('should show a skeleton until the parent confirms MaaS models are loaded', () => {
+  it('should show a skeleton until available models are loaded', () => {
     render(
       <FormWrapper>
         <AutoragExperimentSettingsModelSelection
@@ -71,8 +65,53 @@ describe('AutoragExperimentSettingsModelSelection', () => {
     expect(screen.queryByTestId('llm-selected-count')).not.toBeInTheDocument();
   });
 
-  it('should show the same MaaS model list in both tabs', async () => {
-    const user = userEvent.setup();
+  it('should ask the user to select model access before loading models', () => {
+    render(
+      <FormWrapper>
+        <AutoragExperimentSettingsModelSelection
+          generationModels={[]}
+          embeddingModels={[]}
+          models={[]}
+          modelsLoaded={false}
+          modelsLoading={false}
+          hasModelAccess={false}
+          onGenerationModelsChange={jest.fn()}
+          onEmbeddingModelsChange={jest.fn()}
+        />
+      </FormWrapper>,
+    );
+
+    expect(screen.getByTestId('model-access-required')).toHaveTextContent(
+      'Select a subscription or connection to load models.',
+    );
+    expect(screen.queryByTestId('modal-maas-models-loading')).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('should show an inline model-load error instead of the loading skeleton', () => {
+    render(
+      <FormWrapper>
+        <AutoragExperimentSettingsModelSelection
+          generationModels={[]}
+          embeddingModels={[]}
+          models={[]}
+          modelsLoaded={false}
+          modelsLoading={false}
+          modelsError={new Error('model request failed')}
+          onGenerationModelsChange={jest.fn()}
+          onEmbeddingModelsChange={jest.fn()}
+        />
+      </FormWrapper>,
+    );
+
+    expect(screen.getByTestId('maas-models-load-error')).toHaveTextContent('Couldn’t load models');
+    expect(screen.getByTestId('maas-models-load-error')).toHaveTextContent(
+      'We couldn’t load models from this subscription or connection.',
+    );
+    expect(screen.queryByTestId('modal-maas-models-loading')).not.toBeInTheDocument();
+  });
+
+  it('should show the same model list in both panels with independent selection badges', () => {
     render(
       <FormWrapper>
         <ModelSelectionForm />
@@ -81,10 +120,9 @@ describe('AutoragExperimentSettingsModelSelection', () => {
 
     expect(screen.getAllByTestId('model-row-model-a')).toHaveLength(2);
     expect(screen.getAllByText('Model A')).toHaveLength(2);
-    expect(screen.getByTestId('llm-selected-count')).toHaveTextContent(/0.2/);
-    expect(screen.getByTestId('embedding-selected-count')).toHaveTextContent(/0.2/);
-    await user.click(screen.getByTestId('embedding-models-tab'));
-    expect(screen.getAllByTestId('model-row-model-a')).toHaveLength(2);
+    expect(screen.getByTestId('llm-selected-count')).toHaveTextContent('Selected: 0 / 2');
+    expect(screen.getByTestId('embedding-selected-count')).toHaveTextContent('Selected: 0 / 2');
+    expect(screen.getByTestId('embedding-models-table')).toBeInTheDocument();
     expect(screen.getAllByTestId('model-row-model-b')[0].querySelector('span')).toHaveAttribute(
       'title',
       'Model B description',
@@ -99,46 +137,30 @@ describe('AutoragExperimentSettingsModelSelection', () => {
       </FormWrapper>,
     );
 
-    await user.click(screen.getAllByTestId('model-row-model-a')[0].querySelector('input')!);
-    await user.click(screen.getByTestId('embedding-models-tab'));
+    await user.click(screen.getByTestId('llm-model-checkbox-model-a'));
 
-    expect(screen.getByTestId('llm-selected-count')).toHaveTextContent(/1.2/);
-    expect(screen.getByTestId('embedding-selected-count')).toHaveTextContent(/0.2/);
+    expect(screen.getByTestId('llm-selected-count')).toHaveTextContent('Selected: 1 / 2');
+    expect(screen.getByTestId('embedding-selected-count')).toHaveTextContent('Selected: 0 / 2');
     expect(
-      screen.getByRole('checkbox', {
-        name: 'Model A unavailable: already selected in Foundation models',
-      }),
+      screen.getByRole('checkbox', { name: 'Model A already selected in Foundation models' }),
     ).toBeDisabled();
-    expect(
-      screen.getAllByTestId('model-row-model-a')[1].querySelector('input'),
-    ).toHaveAccessibleName('Model A unavailable: already selected in Foundation models');
-    expect(screen.getAllByText('Unavailable: already selected in Foundation models')).toHaveLength(
-      1,
-    );
+    expect(screen.getAllByText('Already selected in Foundation models.')).toHaveLength(1);
 
     const disabledModelTooltipTrigger = screen.getByTestId(
       'embedding-disabled-model-tooltip-model-a',
     );
     expect(disabledModelTooltipTrigger).toHaveAccessibleName(
-      'Model A unavailable: already selected in Foundation models',
+      'Model A already selected in Foundation models',
     );
     await user.hover(disabledModelTooltipTrigger);
     expect(await screen.findByRole('tooltip')).toHaveTextContent(
-      /^This model is already selected as a foundation model\.$/,
+      /^This model is already selected as a foundation model\./,
     );
     await user.unhover(disabledModelTooltipTrigger);
     await waitFor(() => expect(screen.queryByRole('tooltip')).not.toBeInTheDocument());
-
-    const embeddingTable = within(screen.getByTestId('embedding-models-table'));
-    embeddingTable.getAllByRole('checkbox')[0].focus();
-    await tabTo(user, disabledModelTooltipTrigger);
-    expect(disabledModelTooltipTrigger).toHaveFocus();
-    expect(await screen.findByRole('tooltip')).toHaveTextContent(
-      /^This model is already selected as a foundation model\.$/,
-    );
   });
 
-  it('should explain why a foundation model checkbox is disabled when it is selected as an embedding model', async () => {
+  it('should explain why a foundation model is disabled when selected as an embedding model', async () => {
     const user = userEvent.setup();
     render(
       <FormWrapper>
@@ -146,32 +168,18 @@ describe('AutoragExperimentSettingsModelSelection', () => {
       </FormWrapper>,
     );
 
-    await user.click(screen.getByTestId('embedding-models-tab'));
     await user.click(screen.getByTestId('embedding-model-checkbox-model-a'));
-    await user.click(screen.getByTestId('foundation-models-tab'));
 
     const disabledModelTooltipTrigger = screen.getByTestId('llm-disabled-model-tooltip-model-a');
     expect(disabledModelTooltipTrigger).toHaveAccessibleName(
-      'Model A unavailable: already selected in Embedding models',
+      'Model A already selected in Embedding models',
     );
     await user.hover(disabledModelTooltipTrigger);
     expect(await screen.findByRole('tooltip')).toHaveTextContent(
-      /^This model is already selected as an embedding model\.$/,
-    );
-    await user.unhover(disabledModelTooltipTrigger);
-    await waitFor(() => expect(screen.queryByRole('tooltip')).not.toBeInTheDocument());
-
-    const foundationTable = within(screen.getByTestId('llm-models-table'));
-    foundationTable.getAllByRole('checkbox')[0].focus();
-    await tabTo(user, disabledModelTooltipTrigger);
-    expect(disabledModelTooltipTrigger).toHaveFocus();
-    expect(await screen.findByRole('tooltip')).toHaveTextContent(
-      /^This model is already selected as an embedding model\.$/,
+      /^This model is already selected as an embedding model\./,
     );
     expect(
-      screen.getByRole('checkbox', {
-        name: 'Model A unavailable: already selected in Embedding models',
-      }),
+      screen.getByRole('checkbox', { name: 'Model A already selected in Embedding models' }),
     ).toBeDisabled();
   });
 
@@ -183,20 +191,21 @@ describe('AutoragExperimentSettingsModelSelection', () => {
       </FormWrapper>,
     );
 
-    await user.click(screen.getAllByTestId('model-row-model-a')[0].querySelector('input')!);
-    await user.click(screen.getByTestId('embedding-models-tab'));
-    const selectAll = screen.getByTestId('embedding-models-table').querySelector('thead input')!;
+    await user.click(screen.getByTestId('llm-model-checkbox-model-a'));
+    const selectAll = within(screen.getByTestId('embedding-models-table')).getAllByRole(
+      'checkbox',
+    )[0];
     await user.click(selectAll);
 
-    expect(screen.getByTestId('llm-selected-count')).toHaveTextContent(/1.2/);
-    expect(screen.getByTestId('embedding-selected-count')).toHaveTextContent(/1.2/);
+    expect(screen.getByTestId('llm-selected-count')).toHaveTextContent('Selected: 1 / 2');
+    expect(screen.getByTestId('embedding-selected-count')).toHaveTextContent('Selected: 1 / 2');
     expect(selectAll).toBeChecked();
-    expect(screen.getAllByTestId('model-row-model-a')[1].querySelector('input')).toBeDisabled();
-    expect(screen.getAllByTestId('model-row-model-b')[1].querySelector('input')).toBeChecked();
+    expect(screen.getByTestId('embedding-model-checkbox-model-a')).toBeDisabled();
+    expect(screen.getByTestId('embedding-model-checkbox-model-b')).toBeChecked();
 
     await user.click(selectAll);
 
-    expect(screen.getByTestId('embedding-selected-count')).toHaveTextContent(/0.2/);
+    expect(screen.getByTestId('embedding-selected-count')).toHaveTextContent('Selected: 0 / 2');
     expect(selectAll).not.toBeChecked();
   });
 
@@ -209,8 +218,8 @@ describe('AutoragExperimentSettingsModelSelection', () => {
 
     const checkbox = screen.getAllByTestId('model-row-model-c')[0].querySelector('input');
     expect(checkbox).toBeDisabled();
-    expect(checkbox).toHaveAccessibleName('Model C unavailable: model is not ready');
-    expect(screen.getAllByText('Unavailable: model is not ready')).toHaveLength(2);
+    expect(checkbox).toHaveAccessibleName('Model C not ready');
+    expect(screen.getAllByText('Not ready: model is not available for selection.')).toHaveLength(2);
     expect(screen.getAllByTestId('llm-model-unavailable-model-c')).toHaveLength(1);
   });
 
@@ -222,9 +231,27 @@ describe('AutoragExperimentSettingsModelSelection', () => {
       </FormWrapper>,
     );
 
-    await user.click(screen.getByTestId('llm-models-table').querySelector('thead input')!);
+    await user.click(within(screen.getByTestId('llm-models-table')).getAllByRole('checkbox')[0]);
 
-    expect(screen.getByTestId('llm-selected-count')).toHaveTextContent('2∕2');
+    expect(screen.getByTestId('llm-selected-count')).toHaveTextContent('Selected: 2 / 2');
     expect(screen.getAllByTestId('model-row-model-c')[0].querySelector('input')).not.toBeChecked();
+  });
+
+  it('should show the access-specific empty state in both panels', () => {
+    render(
+      <FormWrapper>
+        <AutoragExperimentSettingsModelSelection
+          generationModels={[]}
+          embeddingModels={[]}
+          models={[]}
+          modelsLoaded
+          modelsLoading={false}
+          onGenerationModelsChange={jest.fn()}
+          onEmbeddingModelsChange={jest.fn()}
+        />
+      </FormWrapper>,
+    );
+
+    expect(screen.getAllByText('No models are available from this access option.')).toHaveLength(2);
   });
 });
