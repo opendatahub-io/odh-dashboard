@@ -602,6 +602,28 @@ func (r *DashboardReconciler) cleanupLegacyResources(ctx context.Context) error 
 	return errors.Join(errs...)
 }
 
+// cleanupLegacyBuildsAndImagesRBAC retires the old cluster-scoped role after
+// the replacement Role and RoleBinding have been applied. The replacement
+// has its own name because a RoleBinding's roleRef is immutable.
+func (r *DashboardReconciler) cleanupLegacyBuildsAndImagesRBAC(ctx context.Context) error {
+	const roleName = "dsg-cluster-roles"
+	binding := &rbacv1.RoleBinding{}
+	key := client.ObjectKey{Namespace: r.ApplicationsNamespace, Name: "builds-and-images"}
+	if err := r.apiReader().Get(ctx, key, binding); client.IgnoreNotFound(err) != nil {
+		return fmt.Errorf("getting legacy builds-and-images RoleBinding: %w", err)
+	} else if err == nil && binding.RoleRef == (rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: roleName}) {
+		if err := r.Delete(ctx, binding, client.Preconditions{UID: &binding.UID}); client.IgnoreNotFound(err) != nil {
+			return fmt.Errorf("deleting legacy builds-and-images RoleBinding: %w", err)
+		}
+	}
+
+	role := &rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: roleName}}
+	if err := r.Delete(ctx, role); client.IgnoreNotFound(err) != nil {
+		return fmt.Errorf("deleting legacy builds-and-images ClusterRole: %w", err)
+	}
+	return nil
+}
+
 func (r *DashboardReconciler) reconcileDeployment(
 	ctx context.Context,
 	dashboard *v1alpha1.Dashboard,
@@ -711,6 +733,12 @@ func (r *DashboardReconciler) reconcileDeployment(
 			conditions.WithReason("DeployFailed"),
 			conditions.WithError(err))
 		return ctrl.Result{}, fmt.Errorf("failed to deploy resources: %w", err)
+	}
+	if err := r.cleanupLegacyBuildsAndImagesRBAC(ctx); err != nil {
+		cm.MarkFalse(string(common.ConditionTypeProvisioningSucceeded),
+			conditions.WithReason("LegacyCleanupFailed"),
+			conditions.WithError(err))
+		return ctrl.Result{}, err
 	}
 	uploadConfigErr = r.reconcileModelRegistryUploadConfig(ctx, dashboard, uploadConfigResources, cm)
 
@@ -1139,6 +1167,26 @@ func (r *DashboardReconciler) cleanupObservabilityResources(ctx context.Context,
 	return nil
 }
 
+// dashboardClusterRBACName matches the exact names rendered by the core and
+// module bundles. Bootstrap RBAC and independently managed operands have
+// different names and lifecycles.
+func dashboardClusterRBACName(kind, name string) bool {
+	switch name {
+	case "odh-dashboard", "rhods-dashboard", "fetch-ray-dashboard-gatewayconfig":
+		return true // Both kinds.
+	case "aggregate-agent-sandbox-permissions", "aggregate-hardware-profiles-permissions":
+		return kind == "ClusterRole"
+	case "odh-dashboard-auth-delegator", "rhods-dashboard-auth-delegator":
+		return kind == "ClusterRoleBinding"
+	}
+	for _, mod := range moduleRegistry {
+		if name == mod.clusterRBACName() {
+			return true
+		}
+	}
+	return false
+}
+
 // teardownManagedResources deletes all resources labeled with
 // platform.opendatahub.io/part-of=dashboard in the applications namespace,
 // and cleans up cross-namespace resources.
@@ -1247,7 +1295,7 @@ func (r *DashboardReconciler) teardownManagedResources(ctx context.Context, dash
 	}
 	for i := range clusterRoles.Items {
 		cr := &clusterRoles.Items[i]
-		if isOperatorOwned(operatorResources, "ClusterRole", cr.Name) || shouldPreserve(cr) {
+		if !dashboardClusterRBACName("ClusterRole", cr.Name) || shouldPreserve(cr) {
 			continue
 		}
 		logger.Info("Deleting managed resource", "kind", "ClusterRole", "name", cr.Name)
@@ -1262,13 +1310,17 @@ func (r *DashboardReconciler) teardownManagedResources(ctx context.Context, dash
 	}
 	for i := range clusterRoleBindings.Items {
 		crb := &clusterRoleBindings.Items[i]
-		if isOperatorOwned(operatorResources, "ClusterRoleBinding", crb.Name) || shouldPreserve(crb) {
+		if !dashboardClusterRBACName("ClusterRoleBinding", crb.Name) || shouldPreserve(crb) {
 			continue
 		}
 		logger.Info("Deleting managed resource", "kind", "ClusterRoleBinding", "name", crb.Name)
 		if err := r.Delete(ctx, crb); client.IgnoreNotFound(err) != nil {
 			return fmt.Errorf("deleting ClusterRoleBinding %s: %w", crb.Name, err)
 		}
+	}
+
+	if err := r.cleanupLegacyBuildsAndImagesRBAC(ctx); err != nil {
+		return err
 	}
 
 	// ConsoleLinks are cluster-scoped and have no Go type, so they are listed
