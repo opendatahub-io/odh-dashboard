@@ -80,7 +80,7 @@ describe('useAutomlResults lifecycle', () => {
     });
   });
 
-  it('selects an empty settled result when discovery returns no models', () => {
+  it('should select an empty settled result when discovery returns no models', () => {
     const cached = {
       key: 'namespace:run-123:root:models',
       models: { oldModel: {} as never },
