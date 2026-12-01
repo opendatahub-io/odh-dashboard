@@ -5,6 +5,7 @@ import reduxThunk from 'redux-thunk';
 import type { PluginStore } from '@odh-dashboard/plugin-core';
 import { SDKReducers } from '@openshift/dynamic-plugin-sdk-utils';
 import { K8sSdkProvider as BaseK8sSdkProvider } from '@odh-dashboard/base-distribution';
+import { SharedWatchProvider } from '@odh-dashboard/ui-core/watch';
 import { k8sFetch } from './k8sFetch';
 
 type K8sSdkProviderProps = {
@@ -22,7 +23,7 @@ const K8sSdkProvider: React.FC<K8sSdkProviderProps> = ({ store, children }) => {
   return (
     <Provider store={sdkStore}>
       <BaseK8sSdkProvider store={store} appFetch={k8sFetch}>
-        {children}
+        <SharedWatchProvider>{children}</SharedWatchProvider>
       </BaseK8sSdkProvider>
     </Provider>
   );

@@ -7,7 +7,6 @@ import type { Extension } from '@openshift/dynamic-plugin-sdk';
 import { PluginStoreProvider } from '@openshift/dynamic-plugin-sdk';
 import { PluginStore } from '@odh-dashboard/plugin-core';
 import { BrowserStorageContextProvider } from '@odh-dashboard/ui-core/hooks/useBrowserStorage';
-import { SharedWatchProvider } from '@odh-dashboard/ui-core/watch';
 import Shell from './Shell';
 import ShellHeader from './ShellHeader';
 import ShellNav from './ShellNav';
@@ -62,14 +61,10 @@ const DistributionApp: React.FC<{ config: DistributionConfig }> = ({ config }) =
   );
 
   const appContent = AppWrapper ? <AppWrapper>{shellContent}</AppWrapper> : shellContent;
-  // Keep Kubernetes watches alive across route changes. WatchLeaseEntry needs the SDK
-  // store above it and renders outside AppWrapper, so consumers must pass any watch
-  // inputs from AppWrapper context in the lease request.
-  const watchedContent = <SharedWatchProvider>{appContent}</SharedWatchProvider>;
   const storeContent = PluginStoreWrapper ? (
-    <PluginStoreWrapper store={store}>{watchedContent}</PluginStoreWrapper>
+    <PluginStoreWrapper store={store}>{appContent}</PluginStoreWrapper>
   ) : (
-    <PluginStoreProvider store={store}>{watchedContent}</PluginStoreProvider>
+    <PluginStoreProvider store={store}>{appContent}</PluginStoreProvider>
   );
 
   return (
