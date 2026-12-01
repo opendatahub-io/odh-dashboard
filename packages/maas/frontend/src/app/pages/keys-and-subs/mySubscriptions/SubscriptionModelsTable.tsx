@@ -21,7 +21,10 @@ import {
 } from '~/app/types/event-tracking';
 import { formatTokenRateLimitLine } from '~/app/utilities/rateLimits';
 
-export const formatTokenLimit = (limits?: TokenRateLimitInfo[]): string => {
+export const formatTokenLimit = (limits?: TokenRateLimitInfo[], unlimited?: boolean): string => {
+  if (unlimited === true) {
+    return 'Unlimited';
+  }
   if (!limits || limits.length === 0) {
     return '—';
   }
@@ -116,7 +119,7 @@ export const ModelRow: React.FC<{ model: ModelRefInfo; context: ModelInfoContext
         <Content component={ContentVariants.small}>{model.name}</Content>
       )}
     </Td>
-    <Td dataLabel="Token limits">{formatTokenLimit(model.token_rate_limits)}</Td>
+    <Td dataLabel="Token limits">{formatTokenLimit(model.token_rate_limits, model.unlimited)}</Td>
   </Tr>
 );
 

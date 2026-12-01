@@ -250,6 +250,10 @@ describe('MaaS Governance Page / Overview Tab', () => {
       .findModelsTable()
       .should('contain.text', 'Same model ID in a different namespace');
     createSubscriptionPage.findModelsTable().should('contain.text', 'team-sandbox');
+    createSubscriptionPage
+      .findModelsTable()
+      .findByRole('button', { name: 'Unlimited' })
+      .should('be.visible');
     createSubscriptionPage.findCancelButton().click();
     cy.url().should('include', '/maas-governance/overview');
     overviewTabPage.findFilterInput('model').type('Granite');

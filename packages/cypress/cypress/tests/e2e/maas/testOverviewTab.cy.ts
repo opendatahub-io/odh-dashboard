@@ -162,6 +162,12 @@ describe('MaaS Governance Overview tab', () => {
       addModelsToSubscriptionModal.findToggleModelButton(modelName, projectName).click();
       addModelsToSubscriptionModal.findConfirmButton().click();
       createSubscriptionPage.addTokenRateLimit(0);
+      editRateLimitsModal
+        .findCountInput(0)
+        .clear()
+        .type(testData.tokenRateLimit.limit.replace(/,/g, ''));
+      editRateLimitsModal.findTimeInput(0).clear().type(testData.tokenRateLimit.window);
+      editRateLimitsModal.selectUnit(0, testData.tokenRateLimit.unit);
       editRateLimitsModal.findSaveButton().click();
       // uncheck create auth policy checkbox
       createSubscriptionPage.findAuthPolicyCheckbox().click();
