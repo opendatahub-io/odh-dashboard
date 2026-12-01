@@ -14,7 +14,13 @@ import {
 } from '@patternfly/react-core';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import { useNamespaceSelector, type UseNamespaceSelectorArgs } from 'mod-arch-core';
+import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
+import {
+  requiresWorkingProjectSelection,
+  useWorkingProject,
+} from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import ProjectSelector from '@odh-dashboard/ui-core/components/projectSelector/ProjectSelector';
+import InvalidDataRegistryProject from '~/app/pages/InvalidDataRegistryProject';
 import { useNamespaces } from '~/app/hooks/useNamespaces';
 import NewProjectButton from '~/app/components/NewProjectButton';
 import './DataRegistryPage.scss';
@@ -105,6 +111,15 @@ const ProjectCreationErrorPage: React.FC<ProjectCreationErrorPageProps> = ({
 const DataRegistryPage: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
+  const isUnifiedProjectSelectorEnabled = useIsAreaAvailable(
+    SupportedArea.UNIFIED_PROJECT_SELECTOR,
+  ).status;
+  const {
+    activeProject,
+    projects: workingProjects,
+    selectProject,
+    status: workingProjectStatus,
+  } = useWorkingProject();
   const trackEvent = useDataRegistryTrackEvent();
   const requestedProject = searchParams.get('project') || '';
   const [isCollectionsModalOpen, setIsCollectionsModalOpen] = React.useState(false);
@@ -141,7 +156,9 @@ const DataRegistryPage: React.FC = () => {
   );
   const requestedNamespace = projectNamespaces.find((project) => project.name === requestedProject);
   let selectedProject = '';
-  if (requestedNamespace) {
+  if (isUnifiedProjectSelectorEnabled) {
+    selectedProject = activeProject?.name ?? '';
+  } else if (requestedNamespace) {
     selectedProject = requestedNamespace.name;
   } else if (validPreferredNamespace) {
     selectedProject = validPreferredNamespace.name;
@@ -150,7 +167,7 @@ const DataRegistryPage: React.FC = () => {
   }
 
   React.useEffect(() => {
-    if (!selectedProject) {
+    if (isUnifiedProjectSelectorEnabled || !selectedProject) {
       return;
     }
 
@@ -170,6 +187,7 @@ const DataRegistryPage: React.FC = () => {
       );
     }
   }, [
+    isUnifiedProjectSelectorEnabled,
     preferredNamespace,
     projectNamespaces,
     requestedProject,
@@ -248,8 +266,14 @@ const DataRegistryPage: React.FC = () => {
         });
       }
       returnToEditRef.current = undefined;
-      if (namespace) {
+      if (namespace && !isUnifiedProjectSelectorEnabled) {
         updatePreferredNamespace(namespace);
+      }
+      if (namespace && isUnifiedProjectSelectorEnabled) {
+        const workingProject = workingProjects.find(({ name }) => name === projectName);
+        if (workingProject) {
+          selectProject(workingProject);
+        }
       }
       setSearchParams(
         (previous) => {
@@ -260,7 +284,16 @@ const DataRegistryPage: React.FC = () => {
         { replace: true },
       );
     },
-    [projectNamespaces, selectedProject, setSearchParams, trackEvent, updatePreferredNamespace],
+    [
+      isUnifiedProjectSelectorEnabled,
+      projectNamespaces,
+      selectedProject,
+      setSearchParams,
+      selectProject,
+      trackEvent,
+      updatePreferredNamespace,
+      workingProjects,
+    ],
   );
 
   const handleProjectCreated = React.useCallback(
@@ -272,7 +305,8 @@ const DataRegistryPage: React.FC = () => {
       }
 
       setProjectCreationFailure(undefined);
-      navigate(`/ai-hub/data/browse?project=${encodeURIComponent(projectName)}`);
+      const nextSearch = `?project=${encodeURIComponent(projectName)}`;
+      navigate({ pathname: '/ai-hub/data/browse', search: nextSearch }, { replace: true });
     },
     [namespacesRefresh, navigate],
   );
@@ -342,20 +376,60 @@ const DataRegistryPage: React.FC = () => {
     return <NoProjectsPage onProjectCreated={handleProjectCreated} />;
   }
 
+  const isInvalidRequestedProject =
+    isUnifiedProjectSelectorEnabled &&
+    !requiresWorkingProjectSelection(workingProjectStatus) &&
+    requestedProject &&
+    !workingProjects.some(({ name }) => name === requestedProject);
+
+  if (isInvalidRequestedProject) {
+    return (
+      <PageSection hasBodyWrapper={false} isFilled>
+        <InvalidDataRegistryProject projectName={requestedProject} />
+      </PageSection>
+    );
+  }
+
+  const requiresProjectSelection =
+    isUnifiedProjectSelectorEnabled &&
+    requiresWorkingProjectSelection(workingProjectStatus) &&
+    !isInvalidRequestedProject;
+
+  if (requiresProjectSelection) {
+    return (
+      <PageSection hasBodyWrapper={false} isFilled>
+        <EmptyState
+          headingLevel="h2"
+          titleText="Select a project to begin"
+          variant={EmptyStateVariant.lg}
+          data-testid="select-project-empty-state"
+        >
+          <EmptyStateBody>Choose a project from the project selector to continue.</EmptyStateBody>
+        </EmptyState>
+      </PageSection>
+    );
+  }
+
   return (
     <>
-      <PageSection hasBodyWrapper={false}>
-        <Flex alignItems={{ default: 'alignItemsCenter' }} spaceItems={{ default: 'spaceItemsMd' }}>
-          <FlexItem>
-            <ProjectSelector
-              namespace={selectedProject}
-              onSelection={handleProjectSelect}
-              namespacesOverride={projectNamespaces}
-              showTitle
-            />
-          </FlexItem>
-        </Flex>
-      </PageSection>
+      {!isUnifiedProjectSelectorEnabled ? (
+        <PageSection hasBodyWrapper={false}>
+          <Flex
+            alignItems={{ default: 'alignItemsCenter' }}
+            spaceItems={{ default: 'spaceItemsMd' }}
+          >
+            <FlexItem>
+              <ProjectSelector
+                namespace={selectedProject}
+                onSelection={handleProjectSelect}
+                namespacesOverride={projectNamespaces}
+                isLoading={!namespacesLoaded}
+                showTitle
+              />
+            </FlexItem>
+          </Flex>
+        </PageSection>
+      ) : null}
 
       {!selectedProject ? (
         <PageSection hasBodyWrapper={false} isFilled>

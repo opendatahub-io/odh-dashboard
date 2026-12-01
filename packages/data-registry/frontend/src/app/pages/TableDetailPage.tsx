@@ -53,7 +53,6 @@ const TableDetailPage: React.FC = () => {
   const trackEvent = useDataRegistryTrackEvent();
 
   const isVolume = assetType === 'volume';
-
   const [genericTable, genericLoaded, genericError, refreshGenericTable] = useGenericTable(
     isVolume ? undefined : project,
     isVolume ? undefined : collection,

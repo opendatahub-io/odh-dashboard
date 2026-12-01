@@ -3576,6 +3576,12 @@ importers:
       '@odh-dashboard/analytics':
         specifier: workspace:*
         version: link:../../analytics
+      '@odh-dashboard/plugin-core':
+        specifier: workspace:*
+        version: link:../../plugin-core
+      '@odh-dashboard/ui-core':
+        specifier: workspace:*
+        version: link:../../ui-core
       '@patternfly/patternfly':
         specifier: 6.7.0
         version: 6.7.0
