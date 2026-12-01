@@ -3,12 +3,14 @@ import fp from 'fastify-plugin';
 import { FastifyInstance } from 'fastify';
 import * as jsYaml from 'js-yaml';
 import * as k8s from '@kubernetes/client-node';
-import { errorHandler, isKubeFastifyInstance } from '../utils';
+import { errorHandler, isHttpError, isKubeFastifyInstance } from '../utils';
 import { DEV_MODE } from '../utils/constants';
 import { cleanupKserveRoleBindings, initializeWatchedResources } from '../utils/resourceUtils';
 import { applyIpv6AwareIdentityCheck } from '../utils/networkUtils';
 
 const CONSOLE_CONFIG_YAML_FIELD = 'console-config.yaml';
+const CONSOLE_CONFIG_RETRY_DELAY_MS = 30_000;
+const CONSOLE_CONFIG_MAX_RETRY_DELAY_MS = 300_000;
 
 const kc = new k8s.KubeConfig();
 kc.loadFromDefault();
@@ -52,25 +54,11 @@ export default fp(async (fastify: FastifyInstance) => {
   } catch (e) {
     fastify.log.error(e, `Failed to retrieve cluster id: ${errorHandler(e)}.`);
   }
-  let clusterBranding = 'okd';
-  try {
-    const consoleConfig = await coreV1Api
-      .readNamespacedConfigMap('console-config', 'openshift-console')
-      .then((result) => result.body);
-    if (consoleConfig.data?.[CONSOLE_CONFIG_YAML_FIELD]) {
-      const consoleConfigData = jsYaml.load(consoleConfig.data[CONSOLE_CONFIG_YAML_FIELD]) as any;
-      clusterBranding = consoleConfigData.customization?.branding || 'okd';
-      fastify.log.info(`Cluster Branding: ${clusterBranding}`);
-    }
-  } catch (e) {
-    fastify.log.error(`Failed to retrieve console cluster info: ${errorHandler(e)}`);
-  }
-
   if (DEV_MODE && !namespace) {
     fastify.log.error('Make sure you set the OC_PROJECT env var.');
   }
 
-  fastify.decorate('kube', {
+  const kube = {
     config: kc,
     currentContext,
     namespace,
@@ -81,9 +69,44 @@ export default fp(async (fastify: FastifyInstance) => {
     currentUser,
     currentToken,
     clusterID,
-    clusterBranding,
+    clusterBranding: 'okd',
     rbac,
+  };
+  let brandingRetry: ReturnType<typeof setTimeout> | undefined;
+  let brandingRetryDelay = CONSOLE_CONFIG_RETRY_DELAY_MS;
+  let closing = false;
+  const refreshClusterBranding = async (): Promise<void> => {
+    try {
+      const { body: consoleConfig } = await coreV1Api.readNamespacedConfigMap(
+        'console-config',
+        'openshift-console',
+      );
+      const brandingYaml = consoleConfig.data?.[CONSOLE_CONFIG_YAML_FIELD];
+      if (brandingYaml) {
+        const consoleConfigData = jsYaml.load(brandingYaml) as {
+          customization?: { branding?: string };
+        } | null;
+        kube.clusterBranding = consoleConfigData?.customization?.branding || 'okd';
+        fastify.log.info(`Cluster Branding: ${kube.clusterBranding}`);
+      }
+    } catch (e) {
+      if (!brandingRetry) {
+        fastify.log.error(`Failed to retrieve console cluster info: ${errorHandler(e)}`);
+      }
+      if (!closing && !(isHttpError(e) && e.statusCode === 404)) {
+        brandingRetry = setTimeout(() => {
+          void refreshClusterBranding();
+        }, brandingRetryDelay);
+        brandingRetryDelay = Math.min(brandingRetryDelay * 2, CONSOLE_CONFIG_MAX_RETRY_DELAY_MS);
+      }
+    }
+  };
+  fastify.addHook('onClose', async () => {
+    closing = true;
+    clearTimeout(brandingRetry);
   });
+  await refreshClusterBranding();
+  fastify.decorate('kube', kube);
 
   // Initialize the watching of resources
   if (isKubeFastifyInstance(fastify)) {

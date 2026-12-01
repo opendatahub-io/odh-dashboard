@@ -270,6 +270,37 @@ func TestReconcileNamespacedRBAC_XKSSkipsConsoleConfig(t *testing.T) {
 	assert.Len(t, listRoleBindings(t, cli), 1)
 }
 
+func TestReconcileNamespacedRBAC_ConsoleNameConflict(t *testing.T) {
+	ctx := context.Background()
+	dashboard := newRBACDashboard(testNotebooksNS, "")
+	t.Run("unmanaged role", func(t *testing.T) {
+		role := &rbacv1.Role{
+			ObjectMeta: metav1.ObjectMeta{Namespace: "openshift-console", Name: "dashboard-console-config-role"},
+			Rules:      []rbacv1.PolicyRule{{APIGroups: []string{""}, Resources: []string{"services"}, Verbs: []string{"get"}}},
+		}
+		r, cli := newReconciler(t, cluster.OpenDataHub, consoleNamespace(), role)
+		require.ErrorContains(t, r.ReconcileNamespacedRBAC(ctx, dashboard.DeepCopy()), "Role openshift-console/dashboard-console-config-role is not managed")
+		got := getRole(t, cli, role.Namespace, role.Name)
+		assert.Equal(t, role.Rules, got.Rules)
+		assert.Empty(t, got.Labels)
+		getRoleBinding(t, cli, testNotebooksNS, "dashboard-notebooks-rolebinding")
+	})
+	t.Run("unmanaged binding", func(t *testing.T) {
+		binding := &rbacv1.RoleBinding{
+			ObjectMeta: metav1.ObjectMeta{Namespace: "openshift-console", Name: "dashboard-console-config-rolebinding"},
+			RoleRef:    rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "Role", Name: "dashboard-console-config-role"},
+			Subjects:   []rbacv1.Subject{{Kind: rbacv1.UserKind, Name: "existing-user"}},
+		}
+		r, cli := newReconciler(t, cluster.OpenDataHub, consoleNamespace(), binding)
+		require.ErrorContains(t, r.ReconcileNamespacedRBAC(ctx, dashboard.DeepCopy()), "RoleBinding openshift-console/dashboard-console-config-rolebinding is not managed")
+		got := getRoleBinding(t, cli, binding.Namespace, binding.Name)
+		assert.Equal(t, binding.Subjects, got.Subjects)
+		assert.Empty(t, got.Labels)
+		getRoleBinding(t, cli, testNotebooksNS, "dashboard-notebooks-rolebinding")
+		assert.Len(t, listRoles(t, cli), 1)
+	})
+}
+
 func TestReconcileNamespacedRBAC_ConsoleUnavailable(t *testing.T) {
 	ctx := context.Background()
 	t.Run("missing namespace", func(t *testing.T) {
@@ -978,6 +1009,21 @@ func TestCleanupNamespacedRBAC_RemovesConsoleConfig(t *testing.T) {
 
 	assert.Empty(t, listRoles(t, cli))
 	assert.Empty(t, listRoleBindings(t, cli))
+}
+
+func TestCleanupNamespacedRBAC_PreservesUnmanagedConsoleObjects(t *testing.T) {
+	for _, platform := range []cluster.Platform{cluster.OpenDataHub, cluster.XKS} {
+		t.Run(string(platform), func(t *testing.T) {
+			role := &rbacv1.Role{ObjectMeta: metav1.ObjectMeta{Namespace: "openshift-console", Name: "dashboard-console-config-role"}}
+			binding := &rbacv1.RoleBinding{ObjectMeta: metav1.ObjectMeta{Namespace: role.Namespace, Name: "dashboard-console-config-rolebinding"}}
+			r, cli := newReconciler(t, platform, consoleNamespace(), role, binding)
+
+			require.NoError(t, r.CleanupNamespacedRBAC(context.Background()))
+
+			getRole(t, cli, role.Namespace, role.Name)
+			getRoleBinding(t, cli, binding.Namespace, binding.Name)
+		})
+	}
 }
 
 // TestCleanupNamespacedRBAC_AlreadyGone verifies that cleanup is idempotent when

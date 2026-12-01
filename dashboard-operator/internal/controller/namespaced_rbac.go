@@ -60,19 +60,32 @@ func (r *DashboardReconciler) reconcileConsoleConfigRBAC(ctx context.Context) er
 	if err != nil {
 		return fmt.Errorf("checking console namespace %s: %w", consoleNamespace, err)
 	}
-	if err := r.applyNamespacedRBAC(ctx, dashboardSAName(r.Platform), r.ApplicationsNamespace, consoleNamespace, consoleConfigSuffix, consoleConfigRBACRules()); err != nil {
+	if err := r.applyNamespacedRBAC(ctx, dashboardSAName(r.Platform), r.ApplicationsNamespace, consoleNamespace, consoleConfigSuffix, consoleConfigRBACRules(), true); err != nil {
 		return fmt.Errorf("console config RBAC in %s: %w", consoleNamespace, err)
 	}
 	return nil
 }
 
 func (r *DashboardReconciler) cleanupConsoleConfigRBAC(ctx context.Context) error {
+	if r.Platform == cluster.XKS {
+		return nil
+	}
 	var errs []error
 	for _, obj := range []client.Object{
 		&rbacv1.RoleBinding{ObjectMeta: metav1.ObjectMeta{Namespace: consoleNamespace, Name: fmt.Sprintf("dashboard-%s-rolebinding", consoleConfigSuffix)}},
 		&rbacv1.Role{ObjectMeta: metav1.ObjectMeta{Namespace: consoleNamespace, Name: fmt.Sprintf("dashboard-%s-role", consoleConfigSuffix)}},
 	} {
-		if err := r.Delete(ctx, obj); client.IgnoreNotFound(err) != nil {
+		if err := r.apiReader().Get(ctx, client.ObjectKeyFromObject(obj), obj); err != nil {
+			if client.IgnoreNotFound(err) != nil {
+				errs = append(errs, fmt.Errorf("reading %s/%s for cleanup: %w", consoleNamespace, obj.GetName(), err))
+			}
+			continue
+		}
+		if !isManagedNamespacedRBAC(obj) {
+			continue
+		}
+		uid := obj.GetUID()
+		if err := r.Delete(ctx, obj, client.Preconditions{UID: &uid}); client.IgnoreNotFound(err) != nil {
 			errs = append(errs, fmt.Errorf("deleting %s/%s: %w", consoleNamespace, obj.GetName(), err))
 		}
 	}
@@ -151,7 +164,7 @@ func (r *DashboardReconciler) reconcileNamespacedRBACGrant(
 	if err := r.recordNamespacedRBACGrant(ctx, dashboard, key); err != nil {
 		return fmt.Errorf("recording grant: %w", err)
 	}
-	return r.applyNamespacedRBAC(ctx, saName, saNamespace, namespace, suffix, rules)
+	return r.applyNamespacedRBAC(ctx, saName, saNamespace, namespace, suffix, rules, false)
 }
 
 // validateNamespacedRBACTarget requires explicit consent from the target
@@ -495,13 +508,17 @@ func (r *DashboardReconciler) currentNamespacedRBACTargetIsOwned(
 			}
 			return false, fmt.Errorf("checking namespaced RBAC ownership for %s/%s: %w", namespace, object.GetName(), err)
 		}
-		objectLabels := object.GetLabels()
-		if objectLabels[namespacedRBACManagedLabel] == "true" &&
-			objectLabels[labels.PlatformPartOf] == strings.ToLower(v1alpha1.DashboardKind) {
+		if isManagedNamespacedRBAC(object) {
 			return true, nil
 		}
 	}
 	return false, nil
+}
+
+func isManagedNamespacedRBAC(obj client.Object) bool {
+	objectLabels := obj.GetLabels()
+	return objectLabels[namespacedRBACManagedLabel] == "true" &&
+		objectLabels[labels.PlatformPartOf] == strings.ToLower(v1alpha1.DashboardKind)
 }
 
 func (r *DashboardReconciler) recordNamespacedRBACGrant(ctx context.Context, dashboard *v1alpha1.Dashboard, key string) error {
@@ -687,6 +704,7 @@ func (r *DashboardReconciler) applyNamespacedRBAC(
 	ctx context.Context,
 	saName, saNamespace, targetNamespace, suffix string,
 	rules []rbacv1.PolicyRule,
+	requireOwnership bool,
 ) error {
 	roleName := fmt.Sprintf("dashboard-%s-role", suffix)
 	rbName := fmt.Sprintf("dashboard-%s-rolebinding", suffix)
@@ -727,24 +745,35 @@ func (r *DashboardReconciler) applyNamespacedRBAC(
 		}},
 	}
 
-	if err := r.applyRole(ctx, role); err != nil {
+	if requireOwnership {
+		existingBinding := &rbacv1.RoleBinding{}
+		if err := r.apiReader().Get(ctx, client.ObjectKeyFromObject(rb), existingBinding); client.IgnoreNotFound(err) != nil {
+			return fmt.Errorf("getting RoleBinding %s/%s: %w", rb.Namespace, rb.Name, err)
+		} else if err == nil && !isManagedNamespacedRBAC(existingBinding) {
+			return fmt.Errorf("RoleBinding %s/%s is not managed by Dashboard", rb.Namespace, rb.Name)
+		}
+	}
+	if err := r.applyRole(ctx, role, requireOwnership); err != nil {
 		return err
 	}
-	return r.applyRoleBinding(ctx, rb)
+	return r.applyRoleBinding(ctx, rb, requireOwnership)
 }
 
-func (r *DashboardReconciler) applyRole(ctx context.Context, role *rbacv1.Role) error {
+func (r *DashboardReconciler) applyRole(ctx context.Context, role *rbacv1.Role, requireOwnership bool) error {
 	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
 		existing := &rbacv1.Role{}
 		err := r.apiReader().Get(ctx, client.ObjectKeyFromObject(role), existing)
 		if k8serrors.IsNotFound(err) {
-			if createErr := r.Create(ctx, role); createErr != nil && !k8serrors.IsAlreadyExists(createErr) {
+			if createErr := r.Create(ctx, role); createErr != nil && (requireOwnership || !k8serrors.IsAlreadyExists(createErr)) {
 				return fmt.Errorf("creating Role %s/%s: %w", role.Namespace, role.Name, createErr)
 			}
 			return nil
 		}
 		if err != nil {
 			return fmt.Errorf("getting Role %s/%s: %w", role.Namespace, role.Name, err)
+		}
+		if requireOwnership && !isManagedNamespacedRBAC(existing) {
+			return fmt.Errorf("Role %s/%s is not managed by Dashboard", role.Namespace, role.Name)
 		}
 		mergedLabels := mergeLabels(existing.Labels, role.Labels)
 		if reflect.DeepEqual(existing.Rules, role.Rules) && reflect.DeepEqual(existing.Labels, mergedLabels) {
@@ -756,12 +785,12 @@ func (r *DashboardReconciler) applyRole(ctx context.Context, role *rbacv1.Role) 
 	})
 }
 
-func (r *DashboardReconciler) applyRoleBinding(ctx context.Context, rb *rbacv1.RoleBinding) error {
+func (r *DashboardReconciler) applyRoleBinding(ctx context.Context, rb *rbacv1.RoleBinding, requireOwnership bool) error {
 	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
 		existing := &rbacv1.RoleBinding{}
 		err := r.apiReader().Get(ctx, client.ObjectKeyFromObject(rb), existing)
 		if k8serrors.IsNotFound(err) {
-			if createErr := r.Create(ctx, rb); createErr != nil && !k8serrors.IsAlreadyExists(createErr) {
+			if createErr := r.Create(ctx, rb); createErr != nil && (requireOwnership || !k8serrors.IsAlreadyExists(createErr)) {
 				return fmt.Errorf("creating RoleBinding %s/%s: %w", rb.Namespace, rb.Name, createErr)
 			}
 			return nil
@@ -769,13 +798,21 @@ func (r *DashboardReconciler) applyRoleBinding(ctx context.Context, rb *rbacv1.R
 		if err != nil {
 			return fmt.Errorf("getting RoleBinding %s/%s: %w", rb.Namespace, rb.Name, err)
 		}
+		if requireOwnership && !isManagedNamespacedRBAC(existing) {
+			return fmt.Errorf("RoleBinding %s/%s is not managed by Dashboard", rb.Namespace, rb.Name)
+		}
 		// RoleRef is immutable — delete and recreate if it drifted.
 		if existing.RoleRef != rb.RoleRef {
-			if err := r.Delete(ctx, existing); client.IgnoreNotFound(err) != nil {
+			var options []client.DeleteOption
+			if requireOwnership {
+				uid := existing.GetUID()
+				options = append(options, client.Preconditions{UID: &uid})
+			}
+			if err := r.Delete(ctx, existing, options...); client.IgnoreNotFound(err) != nil {
 				return fmt.Errorf("deleting drifted RoleBinding %s/%s: %w", rb.Namespace, rb.Name, err)
 			}
 			fresh := rb.DeepCopy()
-			if createErr := r.Create(ctx, fresh); createErr != nil && !k8serrors.IsAlreadyExists(createErr) {
+			if createErr := r.Create(ctx, fresh); createErr != nil && (requireOwnership || !k8serrors.IsAlreadyExists(createErr)) {
 				return fmt.Errorf("recreating RoleBinding %s/%s: %w", rb.Namespace, rb.Name, createErr)
 			}
 			return nil
