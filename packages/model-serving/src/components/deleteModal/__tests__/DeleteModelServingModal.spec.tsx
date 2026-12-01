@@ -2,11 +2,8 @@ import * as React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { PluginStoreProvider } from '@openshift/dynamic-plugin-sdk';
 import { PluginStore } from '@odh-dashboard/plugin-core';
-import {
-  DeploymentApiContext,
-  HostApiCoreContext,
-  type HostApiCoreServices,
-} from '@odh-dashboard/plugin-core/host-api';
+import { HostApiCoreContext, type HostApiCoreServices } from '@odh-dashboard/plugin-core/host-api';
+import { ModelServingDataContext } from '@odh-dashboard/model-serving/shared/contexts/ModelServingDataContext';
 import type { Deployment, ModelServingDeleteModal } from '../../../../extension-points';
 import DeleteModelServingModal from '../DeleteModelServingModal';
 
@@ -32,14 +29,15 @@ describe('DeleteModelServingModal', () => {
       resource: 'llminferenceservices',
       resources: { llminferenceservices: ['delete'] },
     };
+    const dataServices = { modelResourceApi: deploymentApi };
     const Host: React.FC<React.PropsWithChildren> = ({ children }) => {
       const core = React.useContext(HostApiCoreContext);
       const value = React.useMemo(() => ({ ...core, checkAccess }), [core]);
       return (
         <HostApiCoreContext.Provider value={value}>
-          <DeploymentApiContext.Provider value={deploymentApi}>
+          <ModelServingDataContext.Provider value={dataServices}>
             {children}
-          </DeploymentApiContext.Provider>
+          </ModelServingDataContext.Provider>
         </HostApiCoreContext.Provider>
       );
     };

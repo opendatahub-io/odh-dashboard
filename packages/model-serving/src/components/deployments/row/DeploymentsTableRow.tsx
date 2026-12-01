@@ -46,7 +46,7 @@ import {
 } from '../../../../extension-points';
 import { isModelServingDeploymentFormDataExtension } from '../../../../extension-points/deployment-wizard';
 import { useModelDeploymentNotification } from '../../../concepts/useModelDeploymentNotification';
-import { useDeploymentAccess } from '../../../concepts/useDeploymentAccess';
+import { useModelResourceAccess } from '../../../concepts/useModelResourceAccess';
 import { DeploymentMetricsLink } from '../../metrics/DeploymentMetricsLink';
 import { shouldShowDeploymentMetricsLink } from '../../../concepts/deploymentUtils';
 import useStopModalPreference from '../../../concepts/useStopModalPreference';
@@ -91,23 +91,21 @@ export const DeploymentRow: React.FC<{
 
   const { projects } = React.useContext(ProjectsContext);
   const { namespace, name } = deployment.model.metadata;
+  const resource = { platformId: deployment.modelServingPlatformId, namespace, name };
   const stoppedStates = deployment.status?.stoppedStates;
-  const editAccess = useDeploymentAccess({
+  const editAccess = useModelResourceAccess({
+    ...resource,
     verb: 'update',
-    namespace,
-    name,
     enabled: hasOpenedActions || isStatusModalOpen,
   });
-  const deleteAccess = useDeploymentAccess({
+  const deleteAccess = useModelResourceAccess({
+    ...resource,
     verb: 'delete',
-    namespace,
-    name,
     enabled: hasOpenedActions,
   });
-  const patchAccess = useDeploymentAccess({
+  const patchAccess = useModelResourceAccess({
+    ...resource,
     verb: 'patch',
-    namespace,
-    name,
     enabled: Boolean(
       startStopActionExtension && (stoppedStates || isStatusModalOpen || isOpenConfirm),
     ),

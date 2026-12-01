@@ -2,7 +2,7 @@ import type { ProjectKind } from '@odh-dashboard/k8s-core';
 import { useKueueConfiguration } from '@odh-dashboard/hardware-profiles/shared';
 import { useServingRuntimeTemplates } from './servingRuntimeTemplates/useServingRuntimeTemplates';
 import { useModelServingDeployMethods } from './useModelServingDeployMethods';
-import { useDeploymentAccess } from './useDeploymentAccess';
+import { useModelResourceAccess } from './useModelResourceAccess';
 
 /** Platforms whose deploy path still depends on serving-runtime templates. */
 const PLATFORMS_REQUIRING_SERVING_RUNTIME_TEMPLATES = new Set(['kserve']);
@@ -15,7 +15,13 @@ export const useCanMakeNewDeployment = (
 } => {
   const { deployMethods, hasDeployMethods } = useModelServingDeployMethods();
   const isMissingDeployMethods = !hasDeployMethods;
-  const createAccess = useDeploymentAccess({ verb: 'create', namespace: project?.metadata.name });
+  const singleMethod = deployMethods.length === 1 ? deployMethods[0] : undefined;
+  const createAccess = useModelResourceAccess({
+    verb: 'create',
+    platformId: singleMethod?.properties.platform,
+    namespace: project?.metadata.name,
+    enabled: !!singleMethod,
+  });
 
   const { isKueueDisabled } = useKueueConfiguration(project ?? undefined);
 
@@ -27,7 +33,8 @@ export const useCanMakeNewDeployment = (
     needsServingRuntimeTemplates && globalTemplates.length === 0 && globalTemplatesLoaded;
 
   // The all-projects action opens the project chooser. The wizard reviews the selected target.
-  const accessReason = project && !createAccess.allowed ? createAccess.reason : undefined;
+  const accessReason =
+    project && singleMethod && !createAccess.allowed ? createAccess.reason : undefined;
   const disabled =
     isMissingTemplates || isKueueDisabled || isMissingDeployMethods || !!accessReason;
   const disabledReason = isMissingTemplates

@@ -17,7 +17,7 @@ import { WizardFormState } from '../useDeploymentWizardReducer';
 import { ModelDeploymentWizardViewMode } from '../ModelDeploymentWizard';
 import { ExternalDataMap, isExternalDataReady } from '../ExternalDataLoader';
 import { useModelDeployedTracking } from '../../../shared/tracking/useModelDeployedTracking';
-import { useDeploymentAccess } from '../../../concepts/useDeploymentAccess';
+import { useModelResourceAccess } from '../../../concepts/useModelResourceAccess';
 
 /**
  * Get the onSubmit function to create / update the deployment.
@@ -50,21 +50,25 @@ export const useModelDeploymentSubmit = (
   const namespace =
     resources.model?.metadata.namespace || formState.project.projectName || undefined;
   const name = resources.model?.metadata.name || existingDeployment?.model.metadata.name;
-  const saveAccess = useDeploymentAccess({
-    verb: existingDeployment ? 'update' : 'create',
-    namespace,
-    name: existingDeployment ? name : undefined,
-  });
-  const overwriteAccess = useDeploymentAccess({
-    verb: 'patch',
-    namespace,
-    name,
-    enabled: !!existingDeployment,
-  });
   const { deployMethod, deployMethodLoaded } = useDeployMethod(
     deployMethodActivationInput,
     resources,
   );
+  const platformId =
+    existingDeployment?.modelServingPlatformId ?? deployMethod?.properties.platform;
+  const saveAccess = useModelResourceAccess({
+    verb: existingDeployment ? 'update' : 'create',
+    platformId,
+    namespace,
+    name: existingDeployment ? name : undefined,
+  });
+  const overwriteAccess = useModelResourceAccess({
+    verb: 'patch',
+    platformId,
+    namespace,
+    name,
+    enabled: !!existingDeployment,
+  });
   const { fireModelDeployedTracking } = useModelDeployedTracking(
     formState,
     initialWizardData,

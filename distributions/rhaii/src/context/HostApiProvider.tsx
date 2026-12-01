@@ -1,8 +1,8 @@
 import { NoopAnalyticsTrackingProvider } from '@odh-dashboard/analytics/react';
 import * as React from 'react';
 import { k8sPatchResource } from '@openshift/dynamic-plugin-sdk-utils';
+import { SupportedArea } from '@odh-dashboard/plugin-core/areas';
 import {
-  DeploymentApiContext,
   HostApiContext,
   HostApiCoreContext,
   HostApiInfraContext,
@@ -10,7 +10,6 @@ import {
   type HostApiInfraServices,
   type HostApiServices,
   type ClusterSettingsType,
-  type DeploymentApi,
 } from '@odh-dashboard/plugin-core/host-api';
 import {
   createSecret,
@@ -18,13 +17,26 @@ import {
   getSecret,
   getSecretsByLabel,
 } from '@odh-dashboard/k8s-core/api/secrets';
-import { SecretModel } from '@odh-dashboard/k8s-core/api/models';
-import { LLMInferenceServiceModel } from '@odh-dashboard/llmd-serving/types';
+import { PodModel, SecretModel } from '@odh-dashboard/k8s-core/api/models';
+import {
+  LLMInferenceServiceConfigModel,
+  LLMInferenceServiceModel,
+} from '@odh-dashboard/llmd-serving/types';
 import type { K8sResourceCommon, SecretKind } from '@odh-dashboard/k8s-core';
+import {
+  ModelServingDataContext,
+  type ModelResourceApi,
+  type ModelServingDataServices,
+} from '@odh-dashboard/model-serving/shared/contexts/ModelServingDataContext';
+import {
+  K8sListWatchContext,
+  type K8sListWatchAdapter,
+} from '@odh-dashboard/ui-core/hooks/useK8sWatchResourceList';
 import { DashboardNamespaceContext } from './DashboardNamespaceContext';
 import { checkAccess } from './checkAccess';
 import { k8sFetch } from './k8sFetch';
 import type { LLMdDiscovery } from './useLLMdDiscovery';
+import { watchK8sResourceList } from './watchK8sResourceList';
 
 const ProjectDetailsContext = React.createContext(null);
 const MODEL_SERVING_CONTEXT_VALUE = {
@@ -154,6 +166,46 @@ const hostApi: HostApiServices = {
   },
 };
 
+const isLLMInferenceService = (model: { apiGroup?: string; plural: string }) =>
+  model.apiGroup === LLMInferenceServiceModel.apiGroup &&
+  model.plural === LLMInferenceServiceModel.plural;
+
+const servingWatchAdapter: K8sListWatchAdapter = {
+  supports: (model, resource) =>
+    !!resource.namespace &&
+    !resource.name &&
+    !resource.fieldSelector &&
+    !resource.selector?.matchExpressions?.length &&
+    !resource.limit &&
+    !resource.partialMetadata &&
+    (isLLMInferenceService(model) ||
+      (model.apiGroup === LLMInferenceServiceConfigModel.apiGroup &&
+        model.plural === LLMInferenceServiceConfigModel.plural) ||
+      (model.apiGroup === PodModel.apiGroup &&
+        model.plural === PodModel.plural &&
+        resource.selector?.matchLabels?.['app.kubernetes.io/part-of'] === 'llminferenceservice')),
+  watch: (model, resource, signal, onChange) => {
+    const { namespace } = resource;
+    if (!namespace) {
+      return Promise.resolve();
+    }
+    return watchK8sResourceList(
+      k8sFetch,
+      model,
+      namespace,
+      resource.selector?.matchLabels,
+      signal,
+      (result) => {
+        const error = result[2];
+        if (error && !isLLMInferenceService(model)) {
+          console.warn(`Could not watch ${model.plural} in project ${namespace}.`, error);
+        }
+        onChange(result);
+      },
+    );
+  },
+};
+
 type HostApiProviderProps = {
   children: React.ReactNode;
   discovery?: LLMdDiscovery;
@@ -176,17 +228,20 @@ const HostApiProvider: React.FC<HostApiProviderProps> = ({
     () => createCoreApi(dashboardNamespace, llmdAvailable),
     [dashboardNamespace, llmdAvailable],
   );
-  const deploymentApi = React.useMemo<DeploymentApi>(
-    () => ({
+  const servingDataServices = React.useMemo<ModelServingDataServices>(() => {
+    const modelResourceApi: ModelResourceApi = {
+      platformId: SupportedArea.LLMD_SERVING,
       group: LLMInferenceServiceModel.apiGroup,
       resource: LLMInferenceServiceModel.plural,
       resources: discovery?.status === 'available' ? discovery.resources : {},
       discovery: discovery?.status === 'available' ? undefined : discovery,
-      watchFetch: k8sFetch,
-      discoveryAttempt,
       retryDiscovery,
-    }),
-    [discovery, discoveryAttempt, retryDiscovery],
+    };
+    return { modelResourceApi };
+  }, [discovery, retryDiscovery]);
+  const watchAdapter = React.useMemo(
+    () => ({ ...servingWatchAdapter, generation: discoveryAttempt }),
+    [discoveryAttempt],
   );
 
   return (
@@ -194,9 +249,11 @@ const HostApiProvider: React.FC<HostApiProviderProps> = ({
       <HostApiCoreContext.Provider value={coreApi}>
         <HostApiInfraContext.Provider value={infraApi}>
           <HostApiContext.Provider value={hostApi}>
-            <DeploymentApiContext.Provider value={deploymentApi}>
-              {children}
-            </DeploymentApiContext.Provider>
+            <K8sListWatchContext.Provider value={watchAdapter}>
+              <ModelServingDataContext.Provider value={servingDataServices}>
+                {children}
+              </ModelServingDataContext.Provider>
+            </K8sListWatchContext.Provider>
           </HostApiContext.Provider>
         </HostApiInfraContext.Provider>
       </HostApiCoreContext.Provider>

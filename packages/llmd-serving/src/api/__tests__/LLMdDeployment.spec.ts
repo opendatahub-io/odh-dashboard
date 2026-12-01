@@ -163,12 +163,8 @@ describe('deleteDeployment', () => {
   });
 
   it('should delete the accelerator config that shares the deployment name', async () => {
-    const checkAccess = jest.fn().mockResolvedValue(true);
-    await deleteDeployment(makeDeployment({ baseRefs: [{ name: DEPLOYMENT_NAME }] }), {
-      checkAccess,
-    });
+    await deleteDeployment(makeDeployment({ baseRefs: [{ name: DEPLOYMENT_NAME }] }));
 
-    expect(checkAccess).toHaveBeenCalledTimes(1);
     expect(deletedNames(LLMInferenceServiceModel)).toEqual([DEPLOYMENT_NAME]);
     expect(deletedNames(LLMInferenceServiceConfigModel)).toEqual([DEPLOYMENT_NAME]);
   });
@@ -218,26 +214,42 @@ describe('deleteDeployment', () => {
     expect(deletedNames(LLMInferenceServiceConfigModel)).toEqual([DEPLOYMENT_NAME]);
   });
 
-  it('should check each configuration before starting the model deletion', async () => {
+  it('should dry-run all copied configurations and avoid deleting the model if one is denied', async () => {
     const deployment = makeDeployment({
       baseRefs: [{ name: DEPLOYMENT_NAME }],
       annotations: { [TOPOLOGY_CONFIG_REF_ANNOTATION]: 'topology-config' },
     });
-    const checkAccess = jest.fn().mockResolvedValueOnce(true).mockResolvedValueOnce(false);
-    await expect(deleteDeployment(deployment, { checkAccess })).rejects.toThrow(
-      'Access denied to delete configuration "topology-config"',
+    mockK8sDeleteResource
+      .mockResolvedValueOnce({ kind: 'Status', status: 'Success' })
+      .mockRejectedValueOnce(k8sStatusError(403));
+
+    await expect(deleteDeployment(deployment, { preflightRelatedResources: true })).rejects.toThrow(
+      'Configuration deletion dry run failed.',
     );
-    expect(checkAccess).toHaveBeenNthCalledWith(
-      1,
-      expect.objectContaining({
-        resource: 'llminferenceserviceconfigs',
-        verb: 'delete',
-        name: DEPLOYMENT_NAME,
-        namespace: NAMESPACE,
-      }),
-    );
-    expect(checkAccess).toHaveBeenCalledTimes(2);
-    expect(mockK8sDeleteResource).not.toHaveBeenCalled();
+    expect(deletedNames(LLMInferenceServiceConfigModel)).toEqual([
+      DEPLOYMENT_NAME,
+      'topology-config',
+    ]);
+    for (const [options] of mockK8sDeleteResource.mock.calls) {
+      expect(options.queryOptions?.queryParams).toEqual(expect.objectContaining({ dryRun: 'All' }));
+    }
+    expect(deletedNames(LLMInferenceServiceModel)).toEqual([]);
+  });
+
+  it('should preflight the config once before deleting the model and the config', async () => {
+    await deleteDeployment(makeDeployment({ baseRefs: [{ name: DEPLOYMENT_NAME }] }), {
+      preflightRelatedResources: true,
+    });
+    expect(
+      mockK8sDeleteResource.mock.calls.map(([options]) => [
+        options.model.plural,
+        options.queryOptions?.queryParams?.dryRun,
+      ]),
+    ).toEqual([
+      [LLMInferenceServiceConfigModel.plural, 'All'],
+      [LLMInferenceServiceModel.plural, undefined],
+      [LLMInferenceServiceConfigModel.plural, undefined],
+    ]);
   });
 
   it('should leave the configurations in place if Kubernetes rejects the model deletion', async () => {

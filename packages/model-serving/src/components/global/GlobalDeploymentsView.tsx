@@ -4,8 +4,9 @@ import TitleWithIcon from '@odh-dashboard/ui-core/design/TitleWithIcon';
 import { byName, type ProjectKind } from '@odh-dashboard/k8s-core';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Alert, AlertActionLink, List, ListItem } from '@patternfly/react-core';
-import { useDeploymentApi } from '@odh-dashboard/plugin-core/host-api';
+
 import { K8sStatusError } from '@openshift/dynamic-plugin-sdk-utils';
+import { useModelResourceApi } from '@odh-dashboard/model-serving/shared/contexts/ModelServingDataContext';
 import { GlobalNoModelsView } from './GlobalNoModelsView';
 import GlobalDeploymentsTable from './GlobalDeploymentsTable';
 import ModelServingProjectSelection from './ModelServingProjectSelection';
@@ -31,7 +32,9 @@ const GlobalDeploymentsView: React.FC<GlobalDeploymentsViewProps> = ({
   useSubTabPaths = false,
 }) => {
   const { preferredProject } = React.useContext(ProjectsContext);
-  const retryDiscovery = useDeploymentApi()?.retryDiscovery;
+  const { discovery, retryDiscovery } = useModelResourceApi() ?? {};
+  const discoveryPending = discovery?.status === 'pending';
+  const discoveryMessage = discovery && 'message' in discovery ? discovery.message : undefined;
   const navigate = useNavigate();
 
   const { hasDeployMethods } = useModelServingDeployMethods();
@@ -41,7 +44,7 @@ const GlobalDeploymentsView: React.FC<GlobalDeploymentsViewProps> = ({
     errors: deploymentsErrors,
   } = React.useContext(ModelDeploymentsContext);
   const hasDeployments = deployments && deployments.length > 0;
-  const isLoading = !deploymentsLoaded || !projectsLoaded;
+  const isLoading = discoveryPending || !deploymentsLoaded || !projectsLoaded;
   const isEmpty = projects.length === 0 || (!isLoading && !hasDeployments) || !hasDeployMethods;
 
   const { projects: modelProjects } = React.useContext(ModelDeploymentsContext);
@@ -84,13 +87,32 @@ const GlobalDeploymentsView: React.FC<GlobalDeploymentsViewProps> = ({
   return (
     <>
       {useSubTabPaths && <ModelServingProjectSelection getRedirectPath={getDeploymentsPath} />}
-      {deploymentErrorsAlert}
+      {discoveryMessage ? (
+        <Alert
+          variant="warning"
+          isInline
+          title="LLM deployments unavailable"
+          actionLinks={
+            retryDiscovery && (
+              <AlertActionLink onClick={retryDiscovery}>Retry discovery</AlertActionLink>
+            )
+          }
+        >
+          {discoveryMessage}
+        </Alert>
+      ) : (
+        deploymentErrorsAlert
+      )}
       <ApplicationsPage
         loaded={!isLoading}
         loadingContent={
           <GlobalModelsLoading
             title="Loading"
-            description="Retrieving model data from all projects in the cluster. This can take a few minutes."
+            description={
+              discoveryPending
+                ? 'Checking LLM deployment API availability.'
+                : 'Retrieving model data from all projects in the cluster. This can take a few minutes.'
+            }
             onCancel={() => {
               const redirectProject =
                 preferredProject ?? (projects.length > 0 ? projects[0] : undefined);
@@ -102,7 +124,9 @@ const GlobalDeploymentsView: React.FC<GlobalDeploymentsViewProps> = ({
         }
         empty={isEmpty}
         emptyStatePage={
-          projects.length === 0 ? (
+          discoveryMessage && !hasDeployMethods ? (
+            <></>
+          ) : projects.length === 0 ? (
             <NoProjectsPage />
           ) : !hasDeployMethods ? (
             <EmptyModelServingPlatform />

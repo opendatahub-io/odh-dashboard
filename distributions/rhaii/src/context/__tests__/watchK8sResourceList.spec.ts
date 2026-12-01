@@ -2,8 +2,8 @@ import { ReadableStream } from 'node:stream/web';
 import { TextDecoder, TextEncoder } from 'node:util';
 import { K8sStatusError } from '@openshift/dynamic-plugin-sdk-utils';
 import { mock403Error } from '@odh-dashboard/k8s-core/__mocks__/mockK8sStatus';
-import { LLMInferenceServiceModel } from '../../types';
-import { watchDeploymentList } from '../watchDeploymentList';
+import { LLMInferenceServiceModel } from '@odh-dashboard/llmd-serving/types';
+import { watchK8sResourceList } from '../watchK8sResourceList';
 
 const model = (name: string, resourceVersion: string) => ({
   metadata: { name, resourceVersion },
@@ -25,7 +25,7 @@ const stream = (...chunks: string[]) =>
     }),
   } as unknown as Response);
 
-describe('watchDeploymentList', () => {
+describe('watchK8sResourceList', () => {
   const originalTextDecoder = globalThis.TextDecoder;
   let controller: AbortController;
 
@@ -54,7 +54,7 @@ describe('watchDeploymentList', () => {
       .mockRejectedValueOnce(denied);
     const onChange = jest.fn();
 
-    await watchDeploymentList(
+    await watchK8sResourceList(
       fetchK8s,
       LLMInferenceServiceModel,
       'project',
@@ -91,7 +91,7 @@ describe('watchDeploymentList', () => {
         ),
       );
     const onChange = jest.fn();
-    const finished = watchDeploymentList(
+    const finished = watchK8sResourceList(
       fetchK8s,
       LLMInferenceServiceModel,
       'project',
@@ -134,7 +134,7 @@ describe('watchDeploymentList', () => {
       )
       .mockRejectedValueOnce(denied);
     const onChange = jest.fn();
-    const finished = watchDeploymentList(
+    const finished = watchK8sResourceList(
       fetchK8s,
       LLMInferenceServiceModel,
       'project',
@@ -171,7 +171,7 @@ describe('watchDeploymentList', () => {
       .mockResolvedValueOnce(stream(invalidEvent))
       .mockRejectedValueOnce(new K8sStatusError(mock403Error({})));
     const onChange = jest.fn();
-    const finished = watchDeploymentList(
+    const finished = watchK8sResourceList(
       fetchK8s,
       LLMInferenceServiceModel,
       'project',
@@ -217,7 +217,7 @@ describe('watchDeploymentList', () => {
         }),
       );
     const onChange = jest.fn();
-    const finished = watchDeploymentList(
+    const finished = watchK8sResourceList(
       fetchK8s,
       LLMInferenceServiceModel,
       'project',
@@ -247,7 +247,7 @@ describe('watchDeploymentList', () => {
       )
       .mockRejectedValueOnce(denied);
     const onChange = jest.fn();
-    const finished = watchDeploymentList(
+    const finished = watchK8sResourceList(
       fetchK8s,
       LLMInferenceServiceModel,
       'project',
@@ -282,7 +282,7 @@ describe('watchDeploymentList', () => {
         return Promise.reject(new Error('Watch cancelled.'));
       });
     const onChange = jest.fn();
-    const finished = watchDeploymentList(
+    const finished = watchK8sResourceList(
       fetchK8s,
       LLMInferenceServiceModel,
       'project',

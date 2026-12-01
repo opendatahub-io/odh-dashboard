@@ -4,12 +4,9 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom';
 import { mockUseAssignHardwareProfileResult } from '@odh-dashboard/hardware-profiles/__mocks__/mockUseAssignHardwareProfileResult';
 import { useAssignHardwareProfile } from '@odh-dashboard/hardware-profiles/shared/useAssignHardwareProfile';
-import {
-  DeploymentApiContext,
-  HostApiCoreContext,
-  type HostApiCoreServices,
-} from '@odh-dashboard/plugin-core/host-api';
+import { HostApiCoreContext, type HostApiCoreServices } from '@odh-dashboard/plugin-core/host-api';
 import { ModelDeploymentState } from '@odh-dashboard/model-serving/shared';
+import { ModelServingDataContext } from '@odh-dashboard/model-serving/shared/contexts/ModelServingDataContext';
 import { Deployment, isModelServingStartStopAction } from '../../../../extension-points';
 import { mockExtensions } from '../../../__tests__/mockUtils';
 import { DeploymentRow } from '../row/DeploymentsTableRow';
@@ -102,6 +99,7 @@ const deploymentApi = {
   resource: 'llminferenceservices',
   resources: { llminferenceservices: ['update', 'delete', 'patch'] },
 };
+const dataServices = { modelResourceApi: deploymentApi };
 
 const DeploymentAccessHost: React.FC<
   React.PropsWithChildren<{ checkAccess: HostApiCoreServices['checkAccess'] }>
@@ -110,9 +108,9 @@ const DeploymentAccessHost: React.FC<
   const value = React.useMemo(() => ({ ...core, checkAccess }), [core, checkAccess]);
   return (
     <HostApiCoreContext.Provider value={value}>
-      <DeploymentApiContext.Provider value={deploymentApi}>
+      <ModelServingDataContext.Provider value={dataServices}>
         {children}
-      </DeploymentApiContext.Provider>
+      </ModelServingDataContext.Provider>
     </HostApiCoreContext.Provider>
   );
 };

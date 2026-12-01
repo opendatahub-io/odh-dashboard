@@ -1,7 +1,8 @@
 import * as React from 'react';
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { DeploymentApiContext, HostApiCoreContext } from '@odh-dashboard/plugin-core/host-api';
-import * as access from '../../../../concepts/useDeploymentAccess';
+import { HostApiCoreContext } from '@odh-dashboard/plugin-core/host-api';
+import { ModelServingDataContext } from '@odh-dashboard/model-serving/shared/contexts/ModelServingDataContext';
+import * as access from '../../../../concepts/useModelResourceAccess';
 import * as modelOperations from '../../utils';
 import type { Deployment } from '../../../../../extension-points';
 import { mockDeploymentWizardState } from '../../../../__tests__/mockUtils';
@@ -86,7 +87,7 @@ describe('useModelDeploymentSubmit readiness', () => {
     'should stop a denied %s before any deployment side effects',
     async (verb) => {
       const review = jest
-        .spyOn(access, 'useDeploymentAccess')
+        .spyOn(access, 'useModelResourceAccess')
         .mockImplementation(({ verb: requested }) =>
           requested === verb
             ? { allowed: false, loaded: true, reason: `Access denied to ${verb}.` }
@@ -145,7 +146,11 @@ describe('useModelDeploymentSubmit readiness', () => {
       return React.createElement(
         HostApiCoreContext.Provider,
         { value },
-        React.createElement(DeploymentApiContext.Provider, { value: deploymentApi }, children),
+        React.createElement(
+          ModelServingDataContext.Provider,
+          { value: { modelResourceApi: deploymentApi } },
+          children,
+        ),
       );
     };
 
