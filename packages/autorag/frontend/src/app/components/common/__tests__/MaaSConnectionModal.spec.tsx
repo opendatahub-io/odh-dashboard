@@ -47,6 +47,10 @@ describe('MaaSConnectionModal', () => {
     expect(screen.getByText('Connection name')).toBeInTheDocument();
     expect(screen.getByText('Endpoint URL')).toBeInTheDocument();
     expect(screen.getByText('API key')).toBeInTheDocument();
+    expect(
+      screen.getByText('Use a name you will recognize when selecting model access.'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('API key used to access this endpoint.')).toBeInTheDocument();
   });
 
   it('should require the base URL and API key', async () => {

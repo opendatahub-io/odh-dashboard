@@ -113,6 +113,28 @@ describe('AutoragExperimentSettingsModelSelection', () => {
     expect(screen.queryByTestId('modal-maas-models-loading')).not.toBeInTheDocument();
   });
 
+  it('should prioritize model-load errors over access and loading states', () => {
+    render(
+      <FormWrapper>
+        <AutoragExperimentSettingsModelSelection
+          generationModels={[]}
+          embeddingModels={[]}
+          models={[]}
+          modelsLoaded={false}
+          modelsLoading
+          modelsError={new Error('model request failed')}
+          hasModelAccess={false}
+          onGenerationModelsChange={jest.fn()}
+          onEmbeddingModelsChange={jest.fn()}
+        />
+      </FormWrapper>,
+    );
+
+    expect(screen.getByTestId('maas-models-load-error')).toBeInTheDocument();
+    expect(screen.queryByTestId('model-access-required')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('modal-maas-models-loading')).not.toBeInTheDocument();
+  });
+
   it('should show the same model list in both panels with independent selection badges', () => {
     render(
       <FormWrapper>

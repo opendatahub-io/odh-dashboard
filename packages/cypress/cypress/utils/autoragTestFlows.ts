@@ -510,7 +510,8 @@ export const configureAutoragRun = (
   cy.step('Select the configured hosted generation and embedding models');
   autoragConfigurePage.findSelectModelsButton().click();
   autoragConfigurePage.findExperimentSettingsModal().should('be.visible');
-  autoragConfigurePage.findFoundationModelsTab().click();
+  autoragConfigurePage.findFoundationModelsPanel().should('be.visible');
+  autoragConfigurePage.findEmbeddingModelsPanel().should('be.visible');
   const selectModel = (
     modelType: 'llm' | 'embedding',
     modelId: string,
@@ -533,7 +534,6 @@ export const configureAutoragRun = (
     });
 
   selectModel('llm', maasFixture.generationModelId).then(() => {
-    autoragConfigurePage.findEmbeddingModelsTab().click();
     return selectModel('embedding', maasFixture.embeddingModelId);
   });
   autoragConfigurePage.findExperimentSettingsSaveButton().click();

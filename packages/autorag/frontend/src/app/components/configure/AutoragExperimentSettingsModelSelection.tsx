@@ -228,11 +228,15 @@ const ModelSelectionPanel: React.FC<ModelSelectionPanelProps> = ({
     selectableModelsNotInOppositeCategory.every((model) =>
       selectedModels.some((selectedModel) => selectedModel === model.id),
     );
-  const sortedAndPaginatedModels = models
-    .toSorted((a, b) =>
-      tableState.sortDirection === 'asc' ? a.id.localeCompare(b.id) : b.id.localeCompare(a.id),
-    )
-    .slice((tableState.page - 1) * tableState.perPage, tableState.page * tableState.perPage);
+  const sortedAndPaginatedModels = React.useMemo(
+    () =>
+      models
+        .toSorted((a, b) =>
+          tableState.sortDirection === 'asc' ? a.id.localeCompare(b.id) : b.id.localeCompare(a.id),
+        )
+        .slice((tableState.page - 1) * tableState.perPage, tableState.page * tableState.perPage),
+    [models, tableState.page, tableState.perPage, tableState.sortDirection],
+  );
 
   const getSortParams = (): ThProps['sort'] => ({
     sortBy: { index: 0, direction: tableState.sortDirection },

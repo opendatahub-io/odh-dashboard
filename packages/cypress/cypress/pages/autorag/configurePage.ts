@@ -161,12 +161,12 @@ class AutoragConfigurePage {
     return cy.findByTestId('select-models-button');
   }
 
-  findFoundationModelsTab() {
-    return cy.findByTestId('foundation-models-tab');
+  findFoundationModelsPanel() {
+    return cy.findByTestId('foundation-models-panel');
   }
 
-  findEmbeddingModelsTab() {
-    return cy.findByTestId('embedding-models-tab');
+  findEmbeddingModelsPanel() {
+    return cy.findByTestId('embedding-models-panel');
   }
 
   findModelCheckbox(modelId: string) {
