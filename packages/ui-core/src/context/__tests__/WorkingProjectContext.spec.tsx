@@ -380,6 +380,64 @@ describe('WorkingProjectProvider', () => {
     expect(secondOnConfirm).toHaveBeenCalledTimes(1);
   });
 
+  it('should keep a pending change when another handler registers until the original owner cleans up', () => {
+    const onProjectChange = jest.fn();
+    let firstCleanup: (() => void) | undefined;
+    let workingProject: WorkingProjectContextType | undefined;
+
+    const FirstHandler: React.FC = () => {
+      const { registerProjectChangeHandler } = useWorkingProject();
+
+      React.useLayoutEffect(() => {
+        firstCleanup = registerProjectChangeHandler?.(() => ({
+          description: 'First handler',
+          onConfirm: jest.fn(),
+        }));
+      }, [registerProjectChangeHandler]);
+
+      workingProject = useWorkingProject();
+      return null;
+    };
+
+    const SecondHandler: React.FC = () => {
+      useProjectChangeHandler(() => ({
+        description: 'Second handler',
+        onConfirm: jest.fn(),
+      }));
+      return null;
+    };
+
+    const { rerender } = render(
+      <WorkingProjectProvider
+        projects={[firstProject, secondProject]}
+        activeProject={firstProject}
+        onProjectChange={onProjectChange}
+      >
+        <FirstHandler />
+      </WorkingProjectProvider>,
+    );
+
+    act(() => workingProject?.requestProjectChange?.(secondProject));
+    expect(workingProject?.pendingProjectChange).toBeDefined();
+
+    rerender(
+      <WorkingProjectProvider
+        projects={[firstProject, secondProject]}
+        activeProject={firstProject}
+        onProjectChange={onProjectChange}
+      >
+        <FirstHandler />
+        <SecondHandler />
+      </WorkingProjectProvider>,
+    );
+
+    expect(workingProject?.pendingProjectChange).toBeDefined();
+
+    act(() => firstCleanup?.());
+
+    expect(workingProject?.pendingProjectChange).toBeUndefined();
+  });
+
   it('should clear dirty state before selecting a project during confirmation', async () => {
     let isDirty = true;
     const resetDirtyState = jest.fn(() => {
