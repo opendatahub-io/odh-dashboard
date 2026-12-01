@@ -9,14 +9,21 @@ import {
   List,
   ListItem,
 } from '@patternfly/react-core';
-import { deleteCollection, isConflictError } from '~/app/api/dataRegistry';
+import { deleteCollection, is403Error, isConflictError } from '~/app/api/dataRegistry';
 import { CollectionInfo } from '~/app/hooks/useCollections';
+import {
+  registryAccessBlockReason,
+  registryPermissionDeniedMessage,
+  registryPermissionTooltip,
+  type RegistryAccess,
+} from '~/app/utilities/access';
 
 type DeleteCollectionModalProps = {
   isOpen: boolean;
   onClose: () => void;
   project: string;
   collection: CollectionInfo | null;
+  access: RegistryAccess;
   onDeleted: () => void;
 };
 
@@ -25,15 +32,21 @@ const DeleteCollectionModal: React.FC<DeleteCollectionModalProps> = ({
   onClose,
   project,
   collection,
+  access,
   onDeleted,
 }) => {
+  const deleteReason = registryAccessBlockReason(
+    access,
+    access.delete,
+    registryPermissionTooltip('delete', 'this collection'),
+  );
   const [isDeleting, setIsDeleting] = React.useState(false);
   const [error, setError] = React.useState('');
 
   const hasAssets = collection ? collection.tableCount + collection.volumeCount > 0 : false;
 
   const handleDelete = React.useCallback(async () => {
-    if (!collection) {
+    if (!collection || deleteReason) {
       return;
     }
     setIsDeleting(true);
@@ -45,13 +58,16 @@ const DeleteCollectionModal: React.FC<DeleteCollectionModalProps> = ({
     } catch (err) {
       if (isConflictError(err)) {
         setError('Collection is not empty. Remove all assets before deleting.');
+      } else if (is403Error(err)) {
+        setError(registryPermissionDeniedMessage('delete', 'this collection'));
+        access.refresh();
       } else {
         setError(err instanceof Error ? err.message : 'Failed to delete collection');
       }
     } finally {
       setIsDeleting(false);
     }
-  }, [collection, project, onDeleted, onClose]);
+  }, [access, collection, deleteReason, project, onDeleted, onClose]);
 
   const handleClose = React.useCallback(() => {
     setError('');
@@ -101,7 +117,8 @@ const DeleteCollectionModal: React.FC<DeleteCollectionModalProps> = ({
           submitButtonVariant="danger"
           onSubmit={handleDelete}
           onCancel={handleClose}
-          isSubmitDisabled={hasAssets || isDeleting}
+          isSubmitDisabled={hasAssets || isDeleting || Boolean(deleteReason)}
+          submitDisabledReason={deleteReason}
           isSubmitLoading={isDeleting}
           submitButtonTestId="confirm-delete-button"
         />

@@ -22,7 +22,14 @@ import { CheckIcon, TimesIcon, TrashIcon } from '@patternfly/react-icons';
 import { Table, Thead, Tr, Th, Tbody, Td } from '@patternfly/react-table';
 import { Link } from 'react-router-dom';
 import { useSettings } from 'mod-arch-core';
-import { createCollection, isConflictError } from '~/app/api/dataRegistry';
+import { createCollection, is403Error, isConflictError } from '~/app/api/dataRegistry';
+import { GuardedButton } from '~/app/components/AccessAction';
+import {
+  registryAccessBlockReason,
+  registryPermissionDeniedMessage,
+  registryPermissionTooltip,
+  type RegistryAccess,
+} from '~/app/utilities/access';
 import { useAssets } from '~/app/hooks/useAssets';
 import { useCollections, type CollectionInfo } from '~/app/hooks/useCollections';
 import { collectionDetailUrl } from '~/app/utilities/routes';
@@ -40,6 +47,7 @@ type ManageCollectionsModalProps = {
   isOpen: boolean;
   onClose: () => void;
   project: string;
+  access: RegistryAccess;
   onRefresh: () => void | Promise<void>;
 };
 
@@ -47,8 +55,19 @@ const ManageCollectionsModal: React.FC<ManageCollectionsModalProps> = ({
   isOpen,
   onClose,
   project,
+  access,
   onRefresh,
 }) => {
+  const createReason = registryAccessBlockReason(
+    access,
+    access.create,
+    registryPermissionTooltip('create', 'a collection'),
+  );
+  const deleteReason = registryAccessBlockReason(
+    access,
+    access.delete,
+    registryPermissionTooltip('delete', 'this collection'),
+  );
   const { userSettings } = useSettings();
   const userId = typeof userSettings?.userId === 'string' ? userSettings.userId : '';
   const isUserIdentityUnavailable = !userId.trim();
@@ -109,7 +128,7 @@ const ManageCollectionsModal: React.FC<ManageCollectionsModalProps> = ({
 
   const handleCreateCollection = async () => {
     const trimmedName = newCollectionName.trim();
-    if (!trimmedName || !userId.trim() || nameValidationError) {
+    if (!trimmedName || !userId.trim() || nameValidationError || createReason) {
       return;
     }
     setIsSubmitting(true);
@@ -131,6 +150,9 @@ const ManageCollectionsModal: React.FC<ManageCollectionsModalProps> = ({
     } catch (err) {
       if (isConflictError(err)) {
         setActionError(`Collection "${trimmedName}" already exists.`);
+      } else if (is403Error(err)) {
+        setActionError(registryPermissionDeniedMessage('create', 'a collection'));
+        access.refresh();
       } else {
         setActionError(err instanceof Error ? err.message : 'Failed to create collection');
       }
@@ -220,17 +242,21 @@ const ManageCollectionsModal: React.FC<ManageCollectionsModalProps> = ({
                     </Tooltip>
                   </ToolbarItem>
                   <ToolbarItem>
-                    <Button
+                    <GuardedButton
                       variant="primary"
                       onClick={() => {
+                        if (createReason) {
+                          return;
+                        }
                         setIsCreating(true);
                         setActionError(null);
                       }}
+                      reason={createReason}
                       isDisabled={isCreating}
                       data-testid="create-collection-button"
                     >
                       Create collection
-                    </Button>
+                    </GuardedButton>
                   </ToolbarItem>
                 </ToolbarContent>
               </Toolbar>
@@ -269,8 +295,8 @@ const ManageCollectionsModal: React.FC<ManageCollectionsModalProps> = ({
                       validated={nameValidationError ? 'error' : 'default'}
                       isDisabled={isSubmitting}
                       onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          handleCreateCollection();
+                        if (e.key === 'Enter' && !createReason) {
+                          void handleCreateCollection();
                         }
                       }}
                       data-testid="new-collection-name-input"
@@ -292,8 +318,8 @@ const ManageCollectionsModal: React.FC<ManageCollectionsModalProps> = ({
                       aria-label="New collection description"
                       isDisabled={isSubmitting}
                       onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          handleCreateCollection();
+                        if (e.key === 'Enter' && !createReason) {
+                          void handleCreateCollection();
                         }
                       }}
                       data-testid="new-collection-description-input"
@@ -301,10 +327,13 @@ const ManageCollectionsModal: React.FC<ManageCollectionsModalProps> = ({
                   </Td>
                   <Td dataLabel="Assets">–</Td>
                   <Td isActionCell modifier="nowrap">
-                    <Button
+                    <GuardedButton
                       variant="plain"
                       aria-label="Confirm create collection"
-                      onClick={handleCreateCollection}
+                      onClick={() => {
+                        void handleCreateCollection();
+                      }}
+                      reason={createReason}
                       isDisabled={
                         isSubmitting ||
                         !newCollectionName.trim() ||
@@ -314,7 +343,7 @@ const ManageCollectionsModal: React.FC<ManageCollectionsModalProps> = ({
                       data-testid="confirm-create-collection"
                     >
                       <CheckIcon />
-                    </Button>
+                    </GuardedButton>
                     <Button
                       variant="plain"
                       aria-label="Cancel create collection"
@@ -345,36 +374,31 @@ const ManageCollectionsModal: React.FC<ManageCollectionsModalProps> = ({
                     {collection.assetNames.length > 0 ? collection.assetNames.join(', ') : '–'}
                   </Td>
                   <Td isActionCell>
-                    {collection.name === DEFAULT_COLLECTION_NAME ||
-                    collection.assetNames.length > 0 ? (
-                      <Tooltip
-                        content={
-                          collection.name === DEFAULT_COLLECTION_NAME
-                            ? DEFAULT_COLLECTION_DELETE_MESSAGE
-                            : NON_EMPTY_COLLECTION_DELETE_MESSAGE
+                    <GuardedButton
+                      variant="plain"
+                      aria-label={`Delete ${collection.name}`}
+                      reason={
+                        deleteReason ??
+                        (collection.name === DEFAULT_COLLECTION_NAME
+                          ? DEFAULT_COLLECTION_DELETE_MESSAGE
+                          : collection.assetNames.length > 0
+                            ? NON_EMPTY_COLLECTION_DELETE_MESSAGE
+                            : undefined)
+                      }
+                      onClick={() => {
+                        if (
+                          deleteReason ||
+                          collection.name === DEFAULT_COLLECTION_NAME ||
+                          collection.assetNames.length > 0
+                        ) {
+                          return;
                         }
-                      >
-                        <span>
-                          <Button
-                            variant="plain"
-                            isDisabled
-                            aria-label={`Delete ${collection.name}`}
-                            data-testid={`collection-delete-${collection.name}`}
-                          >
-                            <TrashIcon />
-                          </Button>
-                        </span>
-                      </Tooltip>
-                    ) : (
-                      <Button
-                        variant="plain"
-                        aria-label={`Delete ${collection.name}`}
-                        onClick={() => setDeleteTarget(collection)}
-                        data-testid={`collection-delete-${collection.name}`}
-                      >
-                        <TrashIcon />
-                      </Button>
-                    )}
+                        setDeleteTarget(collection);
+                      }}
+                      data-testid={`collection-delete-${collection.name}`}
+                    >
+                      <TrashIcon />
+                    </GuardedButton>
                   </Td>
                 </Tr>
               ))}
@@ -397,6 +421,7 @@ const ManageCollectionsModal: React.FC<ManageCollectionsModalProps> = ({
         onClose={() => setDeleteTarget(null)}
         project={project}
         collection={deleteTarget}
+        access={access}
         onDeleted={handleRefresh}
       />
     </>

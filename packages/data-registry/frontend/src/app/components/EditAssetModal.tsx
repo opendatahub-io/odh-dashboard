@@ -6,6 +6,7 @@ import { useForm, FormProvider } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { AssetResponse, LICENSE_VALUES, MATURITY_VALUES, PII_STATUS_VALUES } from '~/app/types';
 import {
+  is403Error,
   isConflictError,
   createLabel,
   updateGenericTable,
@@ -15,6 +16,12 @@ import { useConnections } from '~/app/hooks/useConnections';
 import { confirmConnection, getConnectionKey } from '~/app/utilities/connectionUtils';
 import { editAssetSchema, EditAssetFormData } from '~/app/schemas/editAsset.schema';
 import { isStructuredFormat, isUnstructuredFormat } from '~/app/utilities/formatUtils';
+import {
+  registryAccessBlockReason,
+  registryPermissionDeniedMessage,
+  registryPermissionTooltip,
+  type RegistryAccess,
+} from '~/app/utilities/access';
 import DataLocationSection from './register-data/DataLocationSection';
 import PropertiesSection from './register-data/PropertiesSection';
 import SchemaSection from './register-data/SchemaSection';
@@ -32,6 +39,7 @@ type EditAssetModalProps = {
   project: string;
   collection: string;
   name: string;
+  access: RegistryAccess;
   onClose: () => void;
   onSaved: () => void;
   onManageCollections?: () => void;
@@ -50,7 +58,10 @@ const getValidLabels = (labels: string[]): string[] => [
   ...new Set(labels.map((label) => label.trim()).filter(Boolean)),
 ];
 
-const buildFormDefaults = (props: EditAssetModalProps, idStart: number): EditAssetFormData => {
+const buildFormDefaults = (
+  props: Pick<EditAssetModalProps, 'asset' | 'assetKind' | 'collection'>,
+  idStart: number,
+): EditAssetFormData => {
   const { asset, assetKind, collection } = props;
   const properties = asset.properties ?? {};
   const customProperties = Object.entries(properties)
@@ -92,6 +103,7 @@ const EditAssetModal: React.FC<EditAssetModalProps> = ({
   project,
   collection,
   name,
+  access,
   onClose,
   onSaved,
   onManageCollections,
@@ -111,17 +123,20 @@ const EditAssetModal: React.FC<EditAssetModalProps> = ({
   const originalConnectionKey = asset.connection_ref ? getConnectionKey(asset.connection_ref) : '';
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [error, setError] = React.useState('');
+  const [createdLabelNames, setCreatedLabelNames] = React.useState<string[]>([]);
+  const saveReason = registryAccessBlockReason(
+    access,
+    access.patch,
+    registryPermissionTooltip('edit', 'this data asset'),
+  );
   const idRef = React.useRef(0);
   const assetKey = `${project}:${collection}:${name}:${assetKind}`;
 
   const defaults = React.useMemo(() => {
-    const result = buildFormDefaults(
-      { asset, assetKind, project, collection, name, onClose, onSaved },
-      idRef.current,
-    );
+    const result = buildFormDefaults({ asset, assetKind, collection }, idRef.current);
     idRef.current += result.customProperties.length + result.schemaFields.length;
     return result;
-  }, [asset, assetKind, collection, name, onClose, onSaved, project]);
+  }, [asset, assetKind, collection]);
 
   const assetLabels = React.useMemo(() => getValidLabels(asset.labels ?? []), [asset.labels]);
   const originalLabels = assetLabels;
@@ -148,10 +163,20 @@ const EditAssetModal: React.FC<EditAssetModalProps> = ({
 
   const handleSubmit = React.useCallback(
     async (data: EditAssetFormData) => {
+      if (saveReason) {
+        return;
+      }
       setIsSubmitting(true);
       setError('');
 
       const labels = getValidLabels(data.labels);
+      const labelsToCreate = [
+        ...new Set(
+          createdLabelNames
+            .map((label) => label.trim())
+            .filter((label) => labels.includes(label) && !originalLabels.includes(label)),
+        ),
+      ];
       const addLabels = labels.filter((label) => !originalLabels.includes(label));
       const removeLabels = originalLabels.filter((label) => !labels.includes(label));
       const customProperties: Record<string, string> = {};
@@ -174,6 +199,7 @@ const EditAssetModal: React.FC<EditAssetModalProps> = ({
           !incompleteCustomPropertyKeys.has(key),
       );
 
+      let failedStep: 'connection' | 'label' | 'asset' = 'connection';
       try {
         const connectionUpdate =
           data.connection !== originalConnectionKey
@@ -199,9 +225,10 @@ const EditAssetModal: React.FC<EditAssetModalProps> = ({
           properties: customProperties,
         };
 
-        if (addLabels.length > 0) {
+        failedStep = 'label';
+        if (labelsToCreate.length > 0) {
           await Promise.all(
-            addLabels.map((label) =>
+            labelsToCreate.map((label) =>
               createLabel(project, { name: label }).catch((err) => {
                 if (isConflictError(err)) {
                   return;
@@ -212,6 +239,7 @@ const EditAssetModal: React.FC<EditAssetModalProps> = ({
           );
         }
 
+        failedStep = 'asset';
         if (isTable) {
           await updateGenericTable(project, collection, name, {
             ...commonUpdate,
@@ -231,13 +259,23 @@ const EditAssetModal: React.FC<EditAssetModalProps> = ({
         }
         onSaved();
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Failed to save changes');
+        if (is403Error(err) && failedStep === 'label') {
+          setError(registryPermissionDeniedMessage('create', 'a label'));
+          access.refresh();
+        } else if (is403Error(err) && failedStep === 'asset') {
+          setError(registryPermissionDeniedMessage('edit', 'this data asset'));
+          access.refresh();
+        } else {
+          setError(err instanceof Error ? err.message : 'Failed to save changes');
+        }
       } finally {
         setIsSubmitting(false);
       }
     },
     [
+      access,
       collection,
+      createdLabelNames,
       defaults,
       isTable,
       name,
@@ -247,6 +285,7 @@ const EditAssetModal: React.FC<EditAssetModalProps> = ({
       project,
       asset.properties,
       refreshConnections,
+      saveReason,
     ],
   );
 
@@ -289,7 +328,9 @@ const EditAssetModal: React.FC<EditAssetModalProps> = ({
             {isTable ? <SchemaSection /> : null}
             <RegistrationOrganizationSection
               project={project}
+              access={access}
               isEditMode
+              onCreatedLabelsChange={setCreatedLabelNames}
               onManageCollections={onManageCollections}
               onManageLabels={onManageLabels}
             />
@@ -302,7 +343,8 @@ const EditAssetModal: React.FC<EditAssetModalProps> = ({
           submitLabel="Save"
           onSubmit={form.handleSubmit(handleSubmit)}
           onCancel={onClose}
-          isSubmitDisabled={isSubmitting}
+          isSubmitDisabled={isSubmitting || Boolean(saveReason)}
+          submitDisabledReason={isSubmitting ? undefined : saveReason}
           isSubmitLoading={isSubmitting}
           isCancelDisabled={isSubmitting}
           submitButtonTestId="edit-asset-save"

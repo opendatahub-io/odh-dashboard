@@ -16,6 +16,7 @@ import {
   createVolume,
   createGenericTable,
   createLabel,
+  is403Error,
   isConflictError,
 } from '~/app/api/dataRegistry';
 import { CreateVolumeRequest, CreateGenericTableRequest, ConnectionRef } from '~/app/types';
@@ -29,6 +30,12 @@ import {
   registerDataDefaults,
   RegisterDataFormData,
 } from '~/app/schemas/registerData.schema';
+import {
+  registryAccessBlockReason,
+  registryPermissionDeniedMessage,
+  registryPermissionTooltip,
+  type RegistryAccess,
+} from '~/app/utilities/access';
 import DataLocationSection from './register-data/DataLocationSection';
 import PropertiesSection from './register-data/PropertiesSection';
 import SchemaSection from './register-data/SchemaSection';
@@ -44,6 +51,7 @@ type RegisterDataModalProps = {
   onClose: () => void;
   project: string;
   collections: string[];
+  access: RegistryAccess;
   onCreated: () => void;
   onManageCollections: () => void;
   onManageLabels?: () => void;
@@ -141,6 +149,7 @@ const RegisterDataModal: React.FC<RegisterDataModalProps> = ({
   onClose,
   project,
   collections,
+  access,
   onCreated,
   onManageCollections,
   onManageLabels,
@@ -158,7 +167,13 @@ const RegisterDataModal: React.FC<RegisterDataModalProps> = ({
   const connectionDisplayData = fetchedConnectionDisplayData ?? connections;
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [error, setError] = React.useState('');
+  const [createdLabelNames, setCreatedLabelNames] = React.useState<string[]>([]);
   const trackEvent = useDataRegistryTrackEvent();
+  const registerReason = registryAccessBlockReason(
+    access,
+    access.create,
+    registryPermissionTooltip('register', 'this data asset'),
+  );
 
   const form = useForm<RegisterDataFormData>({
     resolver: zodResolver(registerDataSchema),
@@ -197,16 +212,26 @@ const RegisterDataModal: React.FC<RegisterDataModalProps> = ({
 
   const handleSubmit = React.useCallback(
     async (data: RegisterDataFormData) => {
+      if (registerReason) {
+        return;
+      }
       setIsSubmitting(true);
       setError('');
       const labels = getValidLabels(data.labels);
+      const labelsToCreate = [
+        ...new Set(
+          createdLabelNames.map((label) => label.trim()).filter((label) => labels.includes(label)),
+        ),
+      ];
+      let failedStep: 'connection' | 'label' | 'asset' = 'connection';
       try {
         const connectionRef = data.connection
           ? await confirmConnection(data.connection, refreshConnections)
           : undefined;
-        if (labels.length > 0) {
+        failedStep = 'label';
+        if (labelsToCreate.length > 0) {
           await Promise.all(
-            labels.map((label) =>
+            labelsToCreate.map((label) =>
               createLabel(project, { name: label }).catch((err) => {
                 if (isConflictError(err)) {
                   return;
@@ -216,6 +241,7 @@ const RegisterDataModal: React.FC<RegisterDataModalProps> = ({
             ),
           );
         }
+        failedStep = 'asset';
         if (data.assetType === 'unstructured') {
           await createVolume(project, data.collection, buildVolumeRequest(data, connectionRef));
         } else {
@@ -239,7 +265,15 @@ const RegisterDataModal: React.FC<RegisterDataModalProps> = ({
             error: getRegistrationErrorCategory(err),
           },
         });
-        setError(err instanceof Error ? err.message : 'Failed to register data asset');
+        if (is403Error(err) && failedStep === 'label') {
+          setError(registryPermissionDeniedMessage('create', 'a label'));
+          access.refresh();
+        } else if (is403Error(err) && failedStep === 'asset') {
+          setError(registryPermissionDeniedMessage('register', 'this data asset'));
+          access.refresh();
+        } else {
+          setError(err instanceof Error ? err.message : 'Failed to register data asset');
+        }
         setIsSubmitting(false);
         return;
       }
@@ -264,7 +298,17 @@ const RegisterDataModal: React.FC<RegisterDataModalProps> = ({
         setIsSubmitting(false);
       }
     },
-    [project, form, onCreated, onClose, refreshConnections, trackEvent],
+    [
+      access,
+      createdLabelNames,
+      project,
+      form,
+      onCreated,
+      onClose,
+      refreshConnections,
+      registerReason,
+      trackEvent,
+    ],
   );
 
   const assetType = form.watch('assetType');
@@ -306,6 +350,8 @@ const RegisterDataModal: React.FC<RegisterDataModalProps> = ({
             <RegistrationOrganizationSection
               project={project}
               collections={collections}
+              access={access}
+              onCreatedLabelsChange={setCreatedLabelNames}
               onManageCollections={onManageCollections}
               onManageLabels={onManageLabels}
             />
@@ -318,7 +364,8 @@ const RegisterDataModal: React.FC<RegisterDataModalProps> = ({
           submitLabel="Register"
           onSubmit={form.handleSubmit(handleSubmit)}
           onCancel={handleCancel}
-          isSubmitDisabled={isSubmitting}
+          isSubmitDisabled={isSubmitting || Boolean(registerReason)}
+          submitDisabledReason={isSubmitting ? undefined : registerReason}
           isSubmitLoading={isSubmitting}
           isCancelDisabled={isSubmitting}
           submitButtonTestId="register-data-submit"

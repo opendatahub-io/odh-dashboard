@@ -7,7 +7,6 @@ import {
   Button,
   Dropdown,
   DropdownList,
-  DropdownItem,
   EmptyState,
   EmptyStateBody,
   EmptyStateFooter,
@@ -24,10 +23,15 @@ import { useGenericTable } from '~/app/hooks/useGenericTable';
 import { useVolume } from '~/app/hooks/useVolume';
 import { useConnections } from '~/app/hooks/useConnections';
 import { useAssets } from '~/app/hooks/useAssets';
-import { useCollections } from '~/app/hooks/useCollections';
 import { useLabels } from '~/app/hooks/useLabels';
 import { deleteGenericTable, deleteVolume } from '~/app/api/dataRegistry';
-import { hasDataRegistryWriteAccess } from '~/app/utilities/access';
+import {
+  registryAccessBlockReason,
+  registryPermissionTooltip,
+  useDataRegistryAccess,
+} from '~/app/utilities/access';
+import { GuardedDropdownItem } from '~/app/components/AccessAction';
+import RegistryAccessAlert from '~/app/components/RegistryAccessAlert';
 import { browseUrl } from '~/app/utilities/routes';
 import { getAssetDetailConnectionWarnings } from '~/app/utilities/connectionUtils';
 import { useNotification } from '~/app/hooks/useNotification';
@@ -63,14 +67,21 @@ const TableDetailPage: React.FC = () => {
     isVolume ? collection : undefined,
     isVolume ? name : undefined,
   );
-  const [assets, assetsLoaded, assetsError, assetsRefresh, collectionNames] = useAssets(
-    project || '',
-  );
+  const [assets, assetsLoaded, , assetsRefresh] = useAssets(project || '');
   const hasExistingDchConnectionReferences =
     assetsLoaded && assets.some((assetItem) => assetItem.rawAsset?.connection_ref?.type === 'dch');
-  const [, , collectionsError] = useCollections(project || '', assets, collectionNames);
   const [labels, , , labelsRefresh] = useLabels(project || '');
-  const hasWriteAccess = hasDataRegistryWriteAccess(assetsError, collectionsError);
+  const access = useDataRegistryAccess(project);
+  const editReason = registryAccessBlockReason(
+    access,
+    access.patch,
+    registryPermissionTooltip('edit', 'this data asset'),
+  );
+  const deleteReason = registryAccessBlockReason(
+    access,
+    access.delete,
+    registryPermissionTooltip('delete', 'this data asset'),
+  );
 
   const asset = React.useMemo(
     () => (isVolume ? volume : genericTable),
@@ -96,10 +107,28 @@ const TableDetailPage: React.FC = () => {
 
   const [isActionsOpen, setIsActionsOpen] = React.useState(false);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = React.useState(false);
-  const [isEditModalOpen, setIsEditModalOpen] = React.useState(searchParams.get('edit') === 'true');
+  const [isEditModalOpen, setIsEditModalOpen] = React.useState(false);
   const [returnToEditModal, setReturnToEditModal] = React.useState(false);
   const [isManageCollectionsOpen, setIsManageCollectionsOpen] = React.useState(false);
   const [isManageLabelsOpen, setIsManageLabelsOpen] = React.useState(false);
+  const editFromQuery = searchParams.get('edit') === 'true';
+
+  React.useEffect(() => {
+    if (!editFromQuery || isEditModalOpen || returnToEditModal) {
+      return;
+    }
+    if (!access.loaded || access.error || !access.patch) {
+      return;
+    }
+    setIsEditModalOpen(true);
+  }, [
+    access.error,
+    access.loaded,
+    access.patch,
+    editFromQuery,
+    isEditModalOpen,
+    returnToEditModal,
+  ]);
 
   const closeEditModal = React.useCallback(() => {
     setIsEditModalOpen(false);
@@ -186,7 +215,7 @@ const TableDetailPage: React.FC = () => {
   );
 
   let editAssetModal: React.ReactNode = null;
-  if ((isEditModalOpen || returnToEditModal) && hasWriteAccess && project && collection && name) {
+  if ((isEditModalOpen || returnToEditModal) && project && collection && name) {
     if (isVolume && volume) {
       editAssetModal = (
         <EditAssetModal
@@ -196,6 +225,7 @@ const TableDetailPage: React.FC = () => {
           project={project}
           collection={collection}
           name={name}
+          access={access}
           hasExistingDchConnectionReferences={hasExistingDchConnectionReferences}
           onClose={closeEditModal}
           onSaved={handleSaved}
@@ -212,6 +242,7 @@ const TableDetailPage: React.FC = () => {
           project={project}
           collection={collection}
           name={name}
+          access={access}
           hasExistingDchConnectionReferences={hasExistingDchConnectionReferences}
           onClose={closeEditModal}
           onSaved={handleSaved}
@@ -244,9 +275,11 @@ const TableDetailPage: React.FC = () => {
         popperProps={{ position: 'right' }}
       >
         <DropdownList>
-          <DropdownItem
-            key="edit"
-            onClick={() => {
+          <GuardedDropdownItem
+            onSelect={() => {
+              if (editReason) {
+                return;
+              }
               if (project) {
                 trackEvent({
                   eventName: DATA_REGISTRY_EVENT_NAMES.assetEditInitiated,
@@ -255,15 +288,17 @@ const TableDetailPage: React.FC = () => {
               }
               setIsEditModalOpen(true);
             }}
-            isDisabled={!hasWriteAccess}
-            data-testid="asset-action-edit"
+            reason={editReason}
+            testId="asset-action-edit"
           >
             Edit
-          </DropdownItem>
+          </GuardedDropdownItem>
           <Divider component="li" />
-          <DropdownItem
-            key="delete"
-            onClick={() => {
+          <GuardedDropdownItem
+            onSelect={() => {
+              if (deleteReason) {
+                return;
+              }
               if (project) {
                 trackEvent({
                   eventName: DATA_REGISTRY_EVENT_NAMES.assetDeleteInitiated,
@@ -272,17 +307,18 @@ const TableDetailPage: React.FC = () => {
               }
               setIsDeleteModalOpen(true);
             }}
-            isDisabled={!hasWriteAccess}
+            reason={deleteReason}
             isDanger
-            data-testid="asset-action-delete"
+            testId="asset-action-delete"
           >
             Delete
-          </DropdownItem>
+          </GuardedDropdownItem>
         </DropdownList>
       </Dropdown>
       {isDeleteModalOpen && name ? (
         <DeleteAssetModal
           assetName={displayName}
+          access={access}
           onDelete={handleDelete}
           onClose={() => setIsDeleteModalOpen(false)}
         />
@@ -292,6 +328,7 @@ const TableDetailPage: React.FC = () => {
         <ManageCollectionsModal
           isOpen={isManageCollectionsOpen}
           project={project}
+          access={access}
           onRefresh={refresh}
           onClose={handleCollectionsModalClose}
         />
@@ -302,6 +339,7 @@ const TableDetailPage: React.FC = () => {
           project={project}
           labels={labels}
           assets={assets}
+          access={access}
           onRefresh={refresh}
           onClose={handleLabelsModalClose}
         />
@@ -360,14 +398,17 @@ const TableDetailPage: React.FC = () => {
       removeChildrenTopPadding
     >
       {asset ? (
-        <TableDetailView
-          asset={asset}
-          project={project}
-          connections={connectionDisplayData}
-          connectionsLoaded={connectionsLoaded}
-          connectionsError={connectionsError}
-          connectionWarnings={visibleConnectionWarnings}
-        />
+        <>
+          <RegistryAccessAlert access={access} />
+          <TableDetailView
+            asset={asset}
+            project={project}
+            connections={connectionDisplayData}
+            connectionsLoaded={connectionsLoaded}
+            connectionsError={connectionsError}
+            connectionWarnings={visibleConnectionWarnings}
+          />
+        </>
       ) : null}
     </ApplicationsPage>
   );

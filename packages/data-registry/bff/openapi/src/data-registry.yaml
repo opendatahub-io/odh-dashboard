@@ -7,7 +7,7 @@ info:
 
     This is the BFF's own contract, covering:
 
-    - **BFF-native endpoints** (`/healthcheck`, `/api/v1/user`, `/api/v1/namespaces`, `/api/v1/connections/{namespace}`) — served
+    - **BFF-native endpoints** (`/healthcheck`, `/api/v1/user`, `/api/v1/namespaces`, `/api/v1/connections/{namespace}`, `/api/v1/registry-access`) — served
       directly by the BFF from Kubernetes.
     - **Data Registry proxy routes** (everything else under `/api/v1/*`) — the BFF is a pure
       pass-through ("dumb") reverse proxy to the upstream Data Registry API. It performs no
@@ -112,6 +112,38 @@ paths:
       operationId: getNamespaces
       summary: Get Available Namespaces
       description: Returns available Kubernetes namespaces (dev/mock mode only).
+  /api/v1/registry-access:
+    get:
+      tags:
+        - K8SOperation
+      operationId: getRegistryAccess
+      summary: Check Data Registry write permissions for a project
+      description: |
+        Runs three SelfSubjectAccessReview requests with the caller's token for API group
+        `dataregistry.opendatahub.io`, resource `registries`, and the selected project
+        namespace. Resource name and subresource are empty. `create`, `patch`, and `delete`
+        match registering an asset, editing an asset, and deleting an asset. A denied verb
+        is `false`. A failed lookup returns an error so the client can retry. This response
+        is advisory: the Data Registry service still enforces each write.
+      parameters:
+        - name: namespace
+          in: query
+          required: true
+          description: Selected RHOAI project namespace.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 63
+            pattern: '^[a-z0-9]([-a-z0-9]*[a-z0-9])?$'
+      responses:
+        "200":
+          $ref: "#/components/responses/RegistryAccessResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
 
   # ===========================================================================
   # Data Registry proxy routes — discovery
@@ -1422,6 +1454,26 @@ components:
       properties:
         error:
           $ref: "#/components/schemas/BffError"
+    RegistryAccess:
+      type: object
+      required:
+        - create
+        - patch
+        - delete
+      properties:
+        create:
+          type: boolean
+          description: Caller can create Data Registry resources in the project.
+        patch:
+          type: boolean
+          description: Caller can patch Data Registry resources in the project.
+        delete:
+          type: boolean
+          description: Caller can delete Data Registry resources in the project.
+      example:
+        create: true
+        patch: false
+        delete: false
   responses:
     ConnectionsResponse:
       description: Connections from the active source, with optional partial-result warnings.
@@ -1461,6 +1513,22 @@ components:
                 items:
                   $ref: "#/components/schemas/NamespaceModel"
       description: A response containing the list of available namespaces.
+    RegistryAccessResponse:
+      description: The caller's create, patch, and delete decisions for the selected project.
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+              - data
+            properties:
+              data:
+                $ref: "#/components/schemas/RegistryAccess"
+          example:
+            data:
+              create: true
+              patch: false
+              delete: false
     BadRequest:
       description: Bad request (e.g. missing request identity)
       content:

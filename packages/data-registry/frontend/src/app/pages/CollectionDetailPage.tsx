@@ -7,7 +7,6 @@ import {
   Content,
   Dropdown,
   DropdownList,
-  DropdownItem,
   Divider,
   EmptyState,
   EmptyStateBody,
@@ -17,16 +16,21 @@ import {
   FlexItem,
   Label,
   MenuToggle,
-  Tooltip,
 } from '@patternfly/react-core';
 import { EllipsisVIcon, SearchIcon } from '@patternfly/react-icons';
 import ApplicationsPage from '~/app/components/ApplicationsPage';
 import { useCollectionDetail } from '~/app/hooks/useCollectionDetail';
 import { useAssets } from '~/app/hooks/useAssets';
-import { useCollections } from '~/app/hooks/useCollections';
 import { useLabels } from '~/app/hooks/useLabels';
 import { browseUrl } from '~/app/utilities/routes';
-import { hasDataRegistryWriteAccess } from '~/app/utilities/access';
+import {
+  canManageRegistryResources,
+  registryAccessBlockReason,
+  registryPermissionTooltip,
+  useDataRegistryAccess,
+} from '~/app/utilities/access';
+import { GuardedDropdownItem } from '~/app/components/AccessAction';
+import RegistryAccessAlert from '~/app/components/RegistryAccessAlert';
 import DeleteCollectionModal from '~/app/components/DeleteCollectionModal';
 import ManageCollectionsModal from '~/app/components/ManageCollectionsModal';
 import ManageLabelsModal from '~/app/components/ManageLabelsModal';
@@ -50,10 +54,7 @@ const CollectionDetailPage: React.FC = () => {
   const trackEvent = useDataRegistryTrackEvent();
 
   const [collectionDetail, loaded, loadError, refresh] = useCollectionDetail(project, collection);
-  const [assets, assetsLoaded, assetsError, assetsRefresh, collectionNames] = useAssets(
-    project || '',
-  );
-  const [, , collectionsError] = useCollections(project || '', assets, collectionNames);
+  const [assets, assetsLoaded, , assetsRefresh, collectionNames] = useAssets(project || '');
   const [labels, , , labelsRefresh] = useLabels(project || '');
   const [isActionsOpen, setIsActionsOpen] = React.useState(false);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = React.useState(false);
@@ -62,7 +63,22 @@ const CollectionDetailPage: React.FC = () => {
   const [isRegisterDataOpen, setIsRegisterDataOpen] = React.useState(false);
   const [returnToRegisterData, setReturnToRegisterData] = React.useState(false);
 
-  const hasWriteAccess = hasDataRegistryWriteAccess(assetsError, loadError, collectionsError);
+  const access = useDataRegistryAccess(project);
+  const registerReason = registryAccessBlockReason(
+    access,
+    access.create,
+    registryPermissionTooltip('register', 'this data asset'),
+  );
+  const manageCollectionsReason = registryAccessBlockReason(
+    access,
+    canManageRegistryResources(access),
+    registryPermissionTooltip('manage', 'collections'),
+  );
+  const deleteAccessReason = registryAccessBlockReason(
+    access,
+    access.delete,
+    registryPermissionTooltip('delete', 'this collection'),
+  );
 
   const handleRefresh = React.useCallback(async () => {
     await Promise.all([refresh(), assetsRefresh(), labelsRefresh()]);
@@ -139,9 +155,11 @@ const CollectionDetailPage: React.FC = () => {
         popperProps={{ position: 'right' }}
       >
         <DropdownList>
-          <DropdownItem
-            key="register-data"
-            onClick={() => {
+          <GuardedDropdownItem
+            onSelect={() => {
+              if (registerReason) {
+                return;
+              }
               if (project) {
                 trackEvent({
                   eventName: DATA_REGISTRY_EVENT_NAMES.registrationStarted,
@@ -151,49 +169,45 @@ const CollectionDetailPage: React.FC = () => {
               setReturnToRegisterData(false);
               setIsRegisterDataOpen(true);
             }}
-            isDisabled={!hasWriteAccess}
-            data-testid="collection-action-register-data"
+            reason={registerReason}
+            testId="collection-action-register-data"
           >
             Register data
-          </DropdownItem>
-          <DropdownItem
-            key="manage-collections"
-            onClick={() => {
+          </GuardedDropdownItem>
+          <GuardedDropdownItem
+            onSelect={() => {
+              if (manageCollectionsReason) {
+                return;
+              }
               setReturnToRegisterData(false);
               setIsManageCollectionsOpen(true);
             }}
-            isDisabled={!hasWriteAccess}
-            data-testid="collection-action-manage-collections"
+            reason={manageCollectionsReason}
+            testId="collection-action-manage-collections"
           >
             Manage collections
-          </DropdownItem>
+          </GuardedDropdownItem>
           <Divider component="li" />
-          <Tooltip
-            content={
-              !hasWriteAccess
-                ? 'You do not have permission to modify data registry resources'
-                : isDefaultCollection
-                  ? DEFAULT_COLLECTION_DELETE_MESSAGE
-                  : hasAssets
-                    ? NON_EMPTY_COLLECTION_DELETE_MESSAGE
-                    : 'Delete this collection'
+          <GuardedDropdownItem
+            onSelect={() => {
+              if (deleteAccessReason || isDeleteDisabled) {
+                return;
+              }
+              setIsDeleteModalOpen(true);
+            }}
+            reason={
+              deleteAccessReason ??
+              (isDefaultCollection
+                ? DEFAULT_COLLECTION_DELETE_MESSAGE
+                : hasAssets
+                  ? NON_EMPTY_COLLECTION_DELETE_MESSAGE
+                  : undefined)
             }
+            isDanger
+            testId="collection-action-delete"
           >
-            <DropdownItem
-              key="delete"
-              onClick={() => {
-                if (!isDeleteDisabled && hasWriteAccess) {
-                  setIsDeleteModalOpen(true);
-                }
-              }}
-              isAriaDisabled={isDeleteDisabled}
-              isDisabled={!hasWriteAccess}
-              isDanger
-              data-testid="collection-action-delete"
-            >
-              Delete collection
-            </DropdownItem>
-          </Tooltip>
+            Delete collection
+          </GuardedDropdownItem>
         </DropdownList>
       </Dropdown>
       {isDeleteModalOpen && project && collectionInfo ? (
@@ -201,6 +215,7 @@ const CollectionDetailPage: React.FC = () => {
           isOpen={isDeleteModalOpen}
           project={project}
           collection={collectionInfo}
+          access={access}
           onDeleted={handleDeleted}
           onClose={() => setIsDeleteModalOpen(false)}
         />
@@ -209,6 +224,7 @@ const CollectionDetailPage: React.FC = () => {
         <ManageCollectionsModal
           isOpen={isManageCollectionsOpen}
           project={project}
+          access={access}
           onRefresh={handleRefresh}
           onClose={handleCollectionsModalClose}
         />
@@ -218,6 +234,7 @@ const CollectionDetailPage: React.FC = () => {
           key={project}
           isOpen={isRegisterDataOpen}
           project={project}
+          access={access}
           collections={collectionNames}
           hasExistingDchConnectionReferences={
             assetsLoaded && assets.some((asset) => asset.rawAsset?.connection_ref?.type === 'dch')
@@ -250,6 +267,7 @@ const CollectionDetailPage: React.FC = () => {
           project={project}
           labels={labels}
           assets={assets}
+          access={access}
           onRefresh={handleRefresh}
         />
       ) : null}
@@ -308,21 +326,27 @@ const CollectionDetailPage: React.FC = () => {
       provideChildrenPadding
     >
       {collectionDetail ? (
-        <CollectionDetailView
-          collection={collectionDetail}
-          project={project}
-          onRegisterData={() => {
-            if (project) {
-              trackEvent({
-                eventName: DATA_REGISTRY_EVENT_NAMES.registrationStarted,
-                properties: { project },
-              });
-            }
-            setReturnToRegisterData(false);
-            setIsRegisterDataOpen(true);
-          }}
-          isRegisterDataDisabled={!hasWriteAccess}
-        />
+        <>
+          <RegistryAccessAlert access={access} />
+          <CollectionDetailView
+            collection={collectionDetail}
+            project={project}
+            onRegisterData={() => {
+              if (registerReason) {
+                return;
+              }
+              if (project) {
+                trackEvent({
+                  eventName: DATA_REGISTRY_EVENT_NAMES.registrationStarted,
+                  properties: { project },
+                });
+              }
+              setReturnToRegisterData(false);
+              setIsRegisterDataOpen(true);
+            }}
+            registerDataReason={registerReason}
+          />
+        </>
       ) : null}
     </ApplicationsPage>
   );

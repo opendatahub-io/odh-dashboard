@@ -8,6 +8,7 @@ import * as connectionsHook from '~/app/hooks/useConnections';
 import * as labelsHook from '~/app/hooks/useLabels';
 import * as trackingHook from '~/app/hooks/useDataRegistryTrackEvent';
 import { mockDchConnection, mockRhaiConnection } from '~/__mocks__/mockConnection';
+import { grantedRegistryAccess, registryPermissionDeniedMessage } from '~/app/utilities/access';
 import { mockAssetResponse } from '~/__mocks__/mockAssetResponse';
 import { mockVolumeInfo } from '~/__mocks__/mockVolumeInfo';
 
@@ -41,6 +42,7 @@ describe('RegisterDataModal', () => {
     onCreated: jest.fn(),
     onManageCollections: jest.fn(),
     onManageLabels: jest.fn(),
+    access: grantedRegistryAccess(),
   };
 
   beforeEach(() => {
@@ -55,6 +57,9 @@ describe('RegisterDataModal', () => {
       [],
     ]);
     mockUseLabels.mockReturnValue([['gold', 'team a', 'production'], true, undefined, jest.fn()]);
+    const actualApi = jest.requireActual<typeof dataRegistryApi>('~/app/api/dataRegistry');
+    jest.mocked(dataRegistryApi.is403Error).mockImplementation(actualApi.is403Error);
+    jest.mocked(dataRegistryApi.isConflictError).mockImplementation(actualApi.isConflictError);
   });
 
   it('should render modal with all form fields', () => {
@@ -646,5 +651,67 @@ describe('RegisterDataModal', () => {
         format: 'other',
       });
     });
+  });
+
+  it('posts only a newly created label and stops before the asset when that post is forbidden', async () => {
+    const user = userEvent.setup();
+    const refresh = jest.fn();
+    const { DataRegistryApiError } =
+      jest.requireActual<typeof dataRegistryApi>('~/app/api/dataRegistry');
+    jest
+      .mocked(dataRegistryApi.createLabel)
+      .mockRejectedValue(new DataRegistryApiError('Forbidden', 403));
+
+    render(
+      <RegisterDataModal {...defaultProps} access={{ ...grantedRegistryAccess(), refresh }} />,
+    );
+    await user.type(screen.getByTestId('data-name-input'), 'labeled-table');
+    await user.click(screen.getByTestId('data-collection-toggle'));
+    await user.click(screen.getByText('collection-1'));
+    await user.click(screen.getByTestId('data-add-label-button'));
+    await user.type(
+      within(screen.getByTestId('data-labels-input-0')).getByRole('combobox'),
+      'Finance',
+    );
+    await user.click(await screen.findByText('Create "Finance"'));
+    await user.click(screen.getByTestId('data-add-label-button'));
+    await user.click(within(screen.getByTestId('data-labels-input-1')).getByRole('combobox'));
+    await user.click(await screen.findByRole('option', { name: 'gold' }));
+    await user.click(screen.getByTestId('register-data-submit'));
+
+    await waitFor(() => {
+      expect(dataRegistryApi.createLabel).toHaveBeenCalledTimes(1);
+    });
+    expect(dataRegistryApi.createLabel).toHaveBeenCalledWith('test-project', { name: 'Finance' });
+    expect(mockCreateGenericTable).not.toHaveBeenCalled();
+    expect(defaultProps.onCreated).not.toHaveBeenCalled();
+    expect(
+      screen.getByText(registryPermissionDeniedMessage('create', 'a label')),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId('data-name-input')).toHaveValue('labeled-table');
+    expect(refresh).toHaveBeenCalled();
+  });
+
+  it('does not register when create permission is missing', async () => {
+    const user = userEvent.setup();
+    render(
+      <RegisterDataModal
+        {...defaultProps}
+        access={{
+          create: false,
+          patch: true,
+          delete: true,
+          loaded: true,
+          refresh: jest.fn(),
+        }}
+      />,
+    );
+    await user.type(screen.getByTestId('data-name-input'), 'blocked-table');
+    await user.click(screen.getByTestId('data-collection-toggle'));
+    await user.click(screen.getByText('collection-1'));
+    await user.click(screen.getByTestId('register-data-submit'));
+
+    expect(mockCreateGenericTable).not.toHaveBeenCalled();
+    expect(screen.getByTestId('data-name-input')).toHaveValue('blocked-table');
   });
 });

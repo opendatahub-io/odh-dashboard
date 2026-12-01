@@ -3,7 +3,6 @@ import {
   Card,
   CardBody,
   CardTitle,
-  Button,
   DescriptionList,
   DescriptionListGroup,
   DescriptionListTerm,
@@ -23,6 +22,7 @@ import {
 import { EllipsisVIcon, PlusCircleIcon } from '@patternfly/react-icons';
 import { Table, Thead, Tr, Th, Tbody, Td } from '@patternfly/react-table';
 import { Link, useNavigate } from 'react-router-dom';
+import { GuardedButton } from '~/app/components/AccessAction';
 import type { CollectionDetail, CollectionAsset } from '~/app/hooks/useCollectionDetail';
 import { useDataRegistryTrackEvent } from '~/app/hooks/useDataRegistryTrackEvent';
 import { assetDetailUrl } from '~/app/utilities/routes';
@@ -33,7 +33,7 @@ type CollectionDetailViewProps = {
   collection: CollectionDetail;
   project?: string;
   onRegisterData?: () => void;
-  isRegisterDataDisabled?: boolean;
+  registerDataReason?: string;
 };
 
 type AssetRowProps = {
@@ -134,7 +134,7 @@ const CollectionDetailView: React.FC<CollectionDetailViewProps> = ({
   collection,
   project,
   onRegisterData,
-  isRegisterDataDisabled = false,
+  registerDataReason,
 }) => (
   <Grid hasGutter>
     <GridItem md={7}>
@@ -156,14 +156,14 @@ const CollectionDetailView: React.FC<CollectionDetailViewProps> = ({
               </EmptyStateBody>
               {onRegisterData ? (
                 <EmptyStateFooter>
-                  <Button
+                  <GuardedButton
                     variant="primary"
-                    onClick={onRegisterData}
-                    isDisabled={isRegisterDataDisabled}
+                    onClick={() => onRegisterData()}
+                    reason={registerDataReason}
                     data-testid="collection-empty-register-data-button"
                   >
                     Register data
-                  </Button>
+                  </GuardedButton>
                 </EmptyStateFooter>
               ) : null}
             </EmptyState>
