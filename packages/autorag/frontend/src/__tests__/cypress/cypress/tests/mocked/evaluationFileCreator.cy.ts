@@ -97,7 +97,7 @@ describe('EvaluationFileCreator', () => {
     autoragConfigurePage.findSelectModelsButton().click();
     autoragConfigurePage.findModelSelectionModal().should('be.visible');
     autoragConfigurePage.findModelCheckbox('llm', FOUNDATION_MODEL_ID).check();
-    autoragConfigurePage.findModelTab('embedding').click();
+    autoragConfigurePage.findModelPanel('embedding').should('be.visible');
 
     autoragConfigurePage
       .findDisabledModelTooltip('embedding', FOUNDATION_MODEL_ID)

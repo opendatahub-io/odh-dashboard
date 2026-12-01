@@ -590,8 +590,9 @@ describe('AutoragConfigurePage', () => {
       expect(mockUseMaaSModelsQuery).toHaveBeenLastCalledWith('test-namespace', {});
     });
 
-    it('should select a MaaS source from the model tear sheet on the configure page', async () => {
+    it('should select a MaaS source from the model tear sheet and submit it', async () => {
       const user = userEvent.setup();
+      mockMutateAsync.mockResolvedValue({ run_id: 'selected-source-run' });
       renderWithProviders(
         <AutoragConfigurePage
           initialValues={{
@@ -634,6 +635,18 @@ describe('AutoragConfigurePage', () => {
       expect(mockUseMaaSModelsQuery).toHaveBeenLastCalledWith('test-namespace', {
         subscription: 'default-subscription',
       });
+
+      const runButton = await screen.findByRole('button', { name: 'Create run' });
+      await waitFor(() => expect(runButton).toBeEnabled());
+      await user.click(runButton);
+      await waitFor(() => {
+        expect(mockMutateAsync).toHaveBeenCalledWith(
+          expect.objectContaining({
+            maas_subscription: 'default-subscription',
+          }),
+        );
+      });
+      expect(mockMutateAsync.mock.calls[0][0]).not.toHaveProperty('maas_secret_name');
     });
 
     it('should keep Create disabled while a selected source is loading models', async () => {
