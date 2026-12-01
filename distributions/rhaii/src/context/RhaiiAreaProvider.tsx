@@ -1,13 +1,12 @@
 import React, { useLayoutEffect, useMemo, useState, type FC, type PropsWithChildren } from 'react';
 import { useFeatureFlag, usePluginStore } from '@openshift/dynamic-plugin-sdk';
 import { Alert, AlertActionLink } from '@patternfly/react-core';
-import { MODEL_SERVING_CREATE_ACCESS_REVIEW_FLAG } from '@odh-dashboard/model-serving/extension-points/deployment-wizard';
 import {
   AreaContext,
   SupportedArea,
   type IsAreaAvailableStatus,
 } from '@odh-dashboard/plugin-core/areas';
-import { useBootstrapState, useBootstrapReload } from './AppBootstrapProvider';
+import { useBootstrapState, useDiscoveryRetry } from './AppBootstrapProvider';
 
 const servingPlatformNames = { llmdServing: 'LLM-d', kServe: 'KServe' };
 
@@ -45,7 +44,7 @@ const getAreasStatus = (
 const RhaiiAreaProvider: FC<PropsWithChildren> = ({ children }) => {
   const [unifiedProjectSelectorEnabled] = useFeatureFlag('unified-project-selector');
   const { capabilities, unverifiedPlatforms } = useBootstrapState();
-  const reload = useBootstrapReload();
+  const { retryDiscovery, retryingDiscovery } = useDiscoveryRetry();
   const pluginStore = usePluginStore();
 
   const areasStatus = useMemo(
@@ -72,7 +71,7 @@ const RhaiiAreaProvider: FC<PropsWithChildren> = ({ children }) => {
 
   const [areaFlagsApplied, setAreaFlagsApplied] = useState(false);
   useLayoutEffect(() => {
-    pluginStore.setFeatureFlags({ ...areaFlags, [MODEL_SERVING_CREATE_ACCESS_REVIEW_FLAG]: true });
+    pluginStore.setFeatureFlags(areaFlags);
     setAreaFlagsApplied(true);
   }, [pluginStore, areaFlags]);
 
@@ -89,7 +88,11 @@ const RhaiiAreaProvider: FC<PropsWithChildren> = ({ children }) => {
           isInline
           title="Model serving availability could not be verified"
           data-testid="capabilities-degraded-notice"
-          actionLinks={<AlertActionLink onClick={reload}>Retry</AlertActionLink>}
+          actionLinks={
+            <AlertActionLink onClick={retryDiscovery} isDisabled={retryingDiscovery}>
+              {retryingDiscovery ? 'Retrying…' : 'Retry'}
+            </AlertActionLink>
+          }
         >
           Serving API discovery failed for{' '}
           {unverifiedPlatforms.map((platform) => servingPlatformNames[platform]).join(', ')}. Click

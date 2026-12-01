@@ -32,12 +32,17 @@ export const AccessReviewCacheProvider: React.FC<{ children: React.ReactNode }> 
     cacheRef.current.clear();
   }, [core]);
 
-  const checkAccess = React.useCallback<HostApiCoreServices['checkAccess']>(
-    async (attributes: Required<AccessReviewResourceAttributes>) => {
+  const reviewAccess = React.useCallback(
+    async (
+      attributes: Required<AccessReviewResourceAttributes>,
+      review: HostApiCoreServices['checkAccess'],
+      recheck: boolean,
+    ) => {
       if (currentCoreRef.current !== core) {
         throw new Error('Access review host has changed');
       }
-      const key = JSON.stringify(attributes);
+      // Rechecks must use the fresh, strict host operation. An initial review may fail open.
+      const key = JSON.stringify([recheck, attributes]);
       const cache = cacheRef.current;
       const cached = cache.get(key);
       if (cached) {
@@ -52,8 +57,8 @@ export const AccessReviewCacheProvider: React.FC<{ children: React.ReactNode }> 
         }
       }
       const generation = generationRef.current;
-      const promise = core
-        .checkAccess(attributes)
+      const promise = review
+        .call(core, attributes)
         .then((value) => {
           // An identity change invalidates in-flight results: writing back would
           // seed the cleared cache with the previous identity's grant.
@@ -76,7 +81,16 @@ export const AccessReviewCacheProvider: React.FC<{ children: React.ReactNode }> 
     [core],
   );
 
-  const value = React.useMemo(() => ({ ...core, checkAccess }), [core, checkAccess]);
+  const value = React.useMemo<HostApiCoreServices>(() => {
+    const { checkAccess, recheckAccess } = core;
+    return {
+      ...core,
+      checkAccess: (attributes) => reviewAccess(attributes, checkAccess, false),
+      recheckAccess: recheckAccess
+        ? (attributes) => reviewAccess(attributes, recheckAccess, true)
+        : undefined,
+    };
+  }, [core, reviewAccess]);
 
   return <HostApiCoreContext.Provider value={value}>{children}</HostApiCoreContext.Provider>;
 };

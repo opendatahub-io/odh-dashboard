@@ -50,24 +50,27 @@ const hasResourceAtVersion = async (
 
 export const fetchServingCapabilities = async (
   signal?: AbortSignal,
+  previousDiscovery?: ServingDiscoveryResult,
 ): Promise<ServingDiscoveryResult> => {
-  const [, , results] = await allSettledPromises([
-    hasResourceAtVersion(LLMD_GROUP_VERSION, LLMD_RESOURCE, signal),
-    hasResourceAtVersion(KSERVE_GROUP_VERSION, KSERVE_RESOURCE, signal),
-  ]);
-  const [llmdServing, kServe] = results;
-  const unverifiedPlatforms: ServingDiscoveryResult['unverifiedPlatforms'] = [];
-  if (llmdServing.status === 'rejected') {
-    unverifiedPlatforms.push('llmdServing');
-  }
-  if (kServe.status === 'rejected') {
-    unverifiedPlatforms.push('kServe');
-  }
-  return {
-    capabilities: {
-      llmdServing: llmdServing.status === 'fulfilled' && llmdServing.value,
-      kServe: kServe.status === 'fulfilled' && kServe.value,
-    },
-    unverifiedPlatforms,
+  const discoveryTargets = {
+    llmdServing: { version: LLMD_GROUP_VERSION, resource: LLMD_RESOURCE },
+    kServe: { version: KSERVE_GROUP_VERSION, resource: KSERVE_RESOURCE },
   };
+  const platforms = previousDiscovery?.unverifiedPlatforms ?? (['llmdServing', 'kServe'] as const);
+  const [, , results] = await allSettledPromises(
+    platforms.map((platform) => {
+      const { version, resource } = discoveryTargets[platform];
+      return hasResourceAtVersion(version, resource, signal);
+    }),
+  );
+  const capabilities = { llmdServing: false, kServe: false, ...previousDiscovery?.capabilities };
+  const unverifiedPlatforms: ServingDiscoveryResult['unverifiedPlatforms'] = [];
+  platforms.forEach((platform, index) => {
+    const result = results[index];
+    capabilities[platform] = result.status === 'fulfilled' && result.value;
+    if (result.status === 'rejected') {
+      unverifiedPlatforms.push(platform);
+    }
+  });
+  return { capabilities, unverifiedPlatforms };
 };

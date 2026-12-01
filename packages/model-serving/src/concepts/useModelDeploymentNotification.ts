@@ -8,9 +8,9 @@ import {
 } from '@odh-dashboard/ui-core';
 import { useResolvedExtensions } from '@odh-dashboard/plugin-core';
 import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
-import { useHostApi } from '@odh-dashboard/plugin-core/host-api';
 import { FAST_POLL_INTERVAL } from '@odh-dashboard/ui-core/utilities';
 import { ModelDeploymentState } from '@odh-dashboard/model-serving/shared';
+import { ModelServingDataContext } from '@odh-dashboard/model-serving/shared/contexts/ModelServingDataContext';
 import { Deployment, isModelServingPlatformFetchDeploymentStatus } from '../../extension-points';
 
 /** Bound the wait for lazy-loaded fetch-status extensions: after this many REPOLLs
@@ -90,7 +90,8 @@ export const useDeploymentOutcomeRegistrar = (): DeploymentOutcomeRegistrar => {
   const notification = useNotification();
   const { registerNotification } = React.useContext(NotificationWatcherContext);
   const { status: includeKueue } = useIsAreaAvailable(SupportedArea.KUEUE);
-  const { allowForbiddenPodList } = useHostApi();
+  const { deploymentPolicy } = React.useContext(ModelServingDataContext);
+  const allowForbiddenPodList = deploymentPolicy?.allowForbiddenPodList;
   const [fetchDeploymentExtensions, fetchDeploymentExtensionsLoaded] = useResolvedExtensions(
     isModelServingPlatformFetchDeploymentStatus,
   );

@@ -153,17 +153,19 @@ RBAC denial ("unable to verify" vs "not available") instead of asserting a permi
 that may not exist. Pending, disabled, and superseded reviews deny access. Hosts without
 `retryFailedAccessReviews` (the ODH frontend) keep their legacy adapter behavior, where failed
 transport calls resolve as allowed; changing that broader RHOAI policy is tracked separately from
-this contract.
+this contract. Deployment gates can recheck a verified denial up to three times. The deployments
+table shares concurrent identical rechecks while retaining resource-name scope.
 
 The RHAII host provides the host API contract the Deploy/Edit wizard depends on: serving-connection
 and connection-type services (including the built-in `uri-v1` connection type — no connection
 type ConfigMaps are read), project serving-platform configuration via namespace-metadata patch
 (KServe promotion/reset), dashboard configuration with a static cluster-settings object, and an
-intentional no-op analytics provider. Serving-runtime templates are deliberately unsupported on
-this host (`useTemplates` is a `supportsTemplates: false` stub); the wizard's template-dependent
-fields do not render and deployment methods that require templates are absent. Notifications and
-the deployment outcome watcher run against the Core BFF watch transport like the rest of the
-journey.
+intentional no-op analytics provider. RHAII supplies a deployment policy through
+`ModelServingDataContext` that enables create reviews for the Deploy button and wizard submit,
+disables OpenShift serving-runtime templates, and allows status polling when Pod listing is
+forbidden. The OpenShift host uses the default policy and preserves the existing Deploy entry
+points. If serving discovery fails on RHAII, the banner retries the unverified platforms in
+place so users can keep working with the available platforms and retain unsaved wizard input.
 
 ### Dependency Boundary Status
 

@@ -1,9 +1,8 @@
 import React, { type FC, type PropsWithChildren } from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { PluginStoreProvider, useFeatureFlag } from '@openshift/dynamic-plugin-sdk';
 import { PluginStore } from '@odh-dashboard/plugin-core';
 import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
-import { MODEL_SERVING_CREATE_ACCESS_REVIEW_FLAG } from '@odh-dashboard/model-serving/extension-points/deployment-wizard';
 import AppBootstrapProvider from '../AppBootstrapProvider';
 import RhaiiAreaProvider from '../RhaiiAreaProvider';
 
@@ -57,10 +56,9 @@ const AreaProviders: FC<PropsWithChildren> = ({ children }) => (
 const AreaFlagProbe: FC = () => {
   const [llmdFlag] = useFeatureFlag('llmd-serving');
   const [kserveFlag] = useFeatureFlag('kserve');
-  const [createAccessReviewFlag] = useFeatureFlag(MODEL_SERVING_CREATE_ACCESS_REVIEW_FLAG);
   const modelServingArea = useIsAreaAvailable(SupportedArea.MODEL_SERVING).status;
   return (
-    <span data-testid="area-flags" data-create-access-review={String(createAccessReviewFlag)}>
+    <span data-testid="area-flags">
       {[
         `llmd:${String(llmdFlag)}`,
         `kserve:${String(kserveFlag)}`,
@@ -96,7 +94,6 @@ describe('RhaiiAreaProvider serving capability discovery', () => {
         'llmd:true kserve:true model-serving:true',
       ),
     );
-    expect(screen.getByTestId('area-flags')).toHaveAttribute('data-create-access-review', 'true');
   });
 
   it('should gate the serving areas when neither pinned version is served', async () => {
@@ -153,6 +150,58 @@ describe('RhaiiAreaProvider serving capability discovery', () => {
     expect(screen.getByTestId('capabilities-degraded-notice')).toHaveTextContent('LLM-d');
     expect(screen.getByText('Retry')).toBeInTheDocument();
   });
+
+  it.each([true, false])(
+    'should preserve the mounted form during discovery retry (recovers: %s)',
+    async (recovers) => {
+      const fetchMock = createBootstrapFetch({ [SERVING_LLMD_URL]: errorResponse(500) });
+      globalThis.fetch = fetchMock;
+      render(
+        <AreaProviders>
+          <AreaFlagProbe />
+          <input aria-label="Model name" />
+        </AreaProviders>,
+      );
+
+      const input = await screen.findByRole('textbox', { name: 'Model name' });
+      fireEvent.change(input, { target: { value: 'unsaved-model' } });
+      let resolveRetry: (response: Response) => void = () => undefined;
+      fetchMock.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveRetry = resolve;
+          }),
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+
+      expect(screen.getByRole('button', { name: 'Retrying…' })).toBeDisabled();
+      expect(screen.getByTestId('area-flags')).toHaveTextContent('llmd:false kserve:true');
+      expect(input).toHaveValue('unsaved-model');
+
+      resolveRetry(
+        recovers
+          ? jsonResponse({ resources: [{ name: 'llminferenceservices' }] })
+          : errorResponse(503),
+      );
+      if (recovers) {
+        await waitFor(() =>
+          expect(screen.queryByTestId('capabilities-degraded-notice')).toBeNull(),
+        );
+        expect(screen.getByTestId('area-flags')).toHaveTextContent('llmd:true kserve:true');
+      } else {
+        expect(await screen.findByRole('button', { name: 'Retry' })).toBeEnabled();
+        expect(screen.getByTestId('area-flags')).toHaveTextContent('llmd:false kserve:true');
+      }
+      expect(screen.getByRole('textbox', { name: 'Model name' })).toBe(input);
+      expect(input).toHaveValue('unsaved-model');
+      expect(fetchMock.mock.calls.map(([request]) => toUrl(request))).toEqual([
+        '/api/status',
+        SERVING_LLMD_URL,
+        SERVING_KSERVE_URL,
+        SERVING_LLMD_URL,
+      ]);
+    },
+  );
 });
 
 describe('RhaiiAreaProvider unified selector gate', () => {

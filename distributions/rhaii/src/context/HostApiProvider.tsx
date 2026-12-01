@@ -188,8 +188,6 @@ const setProjectServingPlatform: HostApiServices['setProjectServingPlatform'] = 
 const EMPTY_TEMPLATES_RESULT: K8sWatchResult<TemplateKind[]> = [[], true, undefined];
 
 const hostApi: HostApiServices = {
-  supportsTemplates: false,
-  allowForbiddenPodList: true,
   useTemplates: () => EMPTY_TEMPLATES_RESULT,
   setProjectServingPlatform,
   useWatchConnectionTypes,
@@ -208,7 +206,14 @@ const hostApi: HostApiServices = {
 
 // Core BFF serves gateway discovery natively on xKS (RHAI-50760). Kueue queue
 // positions are not available in RHAII, so getPendingWorkloads stays unset.
-const servingDataServices: ModelServingDataServices = { getGatewayOptions };
+const servingDataServices: ModelServingDataServices = {
+  getGatewayOptions,
+  deploymentPolicy: {
+    supportsTemplates: false,
+    allowForbiddenPodList: true,
+    reviewCreateAccess: true,
+  },
+};
 
 /** Minimal xKS host services needed by the federated model-serving UI. */
 // Tracking is intentionally disabled in RHAII until its Segment delivery integration is implemented.

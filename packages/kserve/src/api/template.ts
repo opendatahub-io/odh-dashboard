@@ -1,7 +1,8 @@
 import React from 'react';
 import { TemplateModel } from '@odh-dashboard/k8s-core/api/models';
 import type { TemplateKind } from '@odh-dashboard/k8s-core';
-import { useHostApi, useTemplates } from '@odh-dashboard/plugin-core/host-api';
+import { useTemplates } from '@odh-dashboard/plugin-core/host-api';
+import { ModelServingDataContext } from '@odh-dashboard/model-serving/shared/contexts/ModelServingDataContext';
 import useFetch, { FetchStateObject, NotReadyError } from '@odh-dashboard/ui-core/hooks/useFetch';
 import { k8sGetResource, k8sListResourceItems } from '@openshift/dynamic-plugin-sdk-utils';
 
@@ -10,7 +11,8 @@ import { k8sGetResource, k8sListResourceItems } from '@openshift/dynamic-plugin-
  * Hosts without Template support return the bridge result directly to avoid a fetch loop.
  */
 export const useFetchTemplates = (namespace?: string): FetchStateObject<TemplateKind[]> => {
-  const { supportsTemplates = true } = useHostApi();
+  const { deploymentPolicy } = React.useContext(ModelServingDataContext);
+  const supportsTemplates = deploymentPolicy?.supportsTemplates ?? true;
   // Passing no namespace keeps the bridge from starting a watch.
   const [bridgedTemplates, bridgedLoaded] = useTemplates(supportsTemplates ? undefined : namespace);
 
@@ -48,7 +50,8 @@ export const useFetchTemplate = (
   namespace?: string,
   shouldFetch?: boolean,
 ): FetchStateObject<TemplateKind | undefined> => {
-  const { supportsTemplates = true } = useHostApi();
+  const { deploymentPolicy } = React.useContext(ModelServingDataContext);
+  const supportsTemplates = deploymentPolicy?.supportsTemplates ?? true;
 
   const fetchCallbackPromise = React.useCallback(async (): Promise<TemplateKind | undefined> => {
     if (!shouldFetch || !supportsTemplates || !name || !namespace) {

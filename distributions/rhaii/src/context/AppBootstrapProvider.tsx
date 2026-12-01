@@ -1,4 +1,4 @@
-import React, { createContext, useContext, type FC, type PropsWithChildren } from 'react';
+import React, { createContext, useContext, useMemo, type FC, type PropsWithChildren } from 'react';
 import {
   Bullseye,
   Button,
@@ -9,10 +9,14 @@ import {
 } from '@patternfly/react-core';
 import { ExclamationCircleIcon } from '@patternfly/react-icons/dist/esm/icons/exclamation-circle-icon';
 import { DashboardNamespaceContext } from './DashboardNamespaceContext';
-import { useAppBootstrap, type BootstrapState } from './useAppBootstrap';
+import { useAppBootstrap, type AppBootstrap, type BootstrapState } from './useAppBootstrap';
 
 export const BootstrapStateContext = createContext<BootstrapState | null>(null);
-export const BootstrapReloadContext = createContext<() => void>(() => undefined);
+type DiscoveryRetry = Pick<AppBootstrap, 'retryDiscovery' | 'retryingDiscovery'>;
+const DiscoveryRetryContext = createContext<DiscoveryRetry>({
+  retryDiscovery: () => undefined,
+  retryingDiscovery: false,
+});
 
 export const useBootstrapState = (): BootstrapState => {
   const state = useContext(BootstrapStateContext);
@@ -22,14 +26,18 @@ export const useBootstrapState = (): BootstrapState => {
   return state;
 };
 
-export const useBootstrapReload = (): (() => void) => useContext(BootstrapReloadContext);
+export const useDiscoveryRetry = (): DiscoveryRetry => useContext(DiscoveryRetryContext);
 
 /**
  * Withhold children until the namespace and capabilities resolve, so no request
  * or watch runs against a fallback namespace or an ungated capability.
  */
 const AppBootstrapProvider: FC<PropsWithChildren> = ({ children }) => {
-  const { state, error, reload } = useAppBootstrap();
+  const { state, error, reload, retryDiscovery, retryingDiscovery } = useAppBootstrap();
+  const discoveryRetry = useMemo(
+    () => ({ retryDiscovery, retryingDiscovery }),
+    [retryDiscovery, retryingDiscovery],
+  );
 
   if (error) {
     return (
@@ -63,13 +71,13 @@ const AppBootstrapProvider: FC<PropsWithChildren> = ({ children }) => {
   }
 
   return (
-    <BootstrapReloadContext.Provider value={reload}>
+    <DiscoveryRetryContext.Provider value={discoveryRetry}>
       <BootstrapStateContext.Provider value={state}>
         <DashboardNamespaceContext.Provider value={state.namespace}>
           {children}
         </DashboardNamespaceContext.Provider>
       </BootstrapStateContext.Provider>
-    </BootstrapReloadContext.Provider>
+    </DiscoveryRetryContext.Provider>
   );
 };
 

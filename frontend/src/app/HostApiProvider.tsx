@@ -82,7 +82,6 @@ const HostApiProvider: React.FC<HostApiProviderProps> = ({ children }) => {
 
   const domain = React.useMemo<HostApiServices>(
     () => ({
-      supportsTemplates: true,
       useTemplates,
       setProjectServingPlatform: addSupportServingPlatformProject,
       useWatchConnectionTypes,

@@ -126,12 +126,6 @@ export type HostApiInfraServices = {
  * Provided via HostApiContext (the domain bridge).
  */
 export type HostApiServices = {
-  /** Whether the host supports OpenShift serving runtime templates. Defaults to true. */
-  supportsTemplates?: boolean;
-
-  /** Allow deployment status polling when RBAC prevents listing Pods. */
-  allowForbiddenPodList?: boolean;
-
   /** Watch serving runtime templates in a namespace. Returns a K8s watch-style tuple. */
   useTemplates: (namespace?: string) => K8sWatchResult<TemplateKind[]>;
 

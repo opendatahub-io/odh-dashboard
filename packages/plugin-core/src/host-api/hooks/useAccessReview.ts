@@ -11,6 +11,7 @@ const ACCESS_REVIEW_RETRY_MS = 30_000;
 /** Total attempts (initial + retries) before settling to a terminal state — 9
  * retries after the initial attempt, ~4.5 min at the 30s retry interval. */
 const ACCESS_REVIEW_MAX_RETRIES = 10;
+const ACCESS_REVIEW_MAX_DENIED_RECHECKS = 3;
 
 type AccessReviewRequest = {
   checkAccess: HostApiCoreServices['checkAccess'];
@@ -94,13 +95,17 @@ const useAccessReviewResult = (
     let active = true;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
     let retryCount = 0;
+    let deniedRechecks = 0;
 
     const scheduleDeniedRecheck = () => {
       const { recheckAccess } = request;
-      if (!active || !recheckAccess || refreshDeniedAfterMs === undefined) {
+      const canRecheck = recheckAccess !== undefined && refreshDeniedAfterMs !== undefined;
+      const hasRechecksLeft = deniedRechecks < ACCESS_REVIEW_MAX_DENIED_RECHECKS;
+      if (!active || !canRecheck || !hasRechecksLeft) {
         return;
       }
       const recheck = async () => {
+        deniedRechecks += 1;
         try {
           if ((await recheckAccess(request.attributes)) === true) {
             if (active) {
@@ -221,7 +226,7 @@ export const useAccessReview = (
 /**
  * Check `loaded` first. Once settled, `allowed` means access was granted and
  * `errored` means access could not be verified. Both false means access was denied.
- * `refreshDeniedAfterMs` rechecks a denial while keeping it in effect.
+ * `refreshDeniedAfterMs` rechecks a denial up to three times while keeping it in effect.
  * Use the returned booleans as effect dependencies because the object is recreated each render.
  */
 export const useAccessReviewStatus = (

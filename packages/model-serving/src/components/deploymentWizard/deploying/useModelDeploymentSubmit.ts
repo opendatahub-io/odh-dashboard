@@ -1,8 +1,8 @@
 import React from 'react';
-import { useFeatureFlag } from '@openshift/dynamic-plugin-sdk';
 import { useSecretOps } from '@odh-dashboard/plugin-core';
 import { SupportedArea } from '@odh-dashboard/plugin-core/areas';
 import { getServingRuntimeFromTemplate, isTemplateKind } from '@odh-dashboard/model-serving/shared';
+import { ModelServingDataContext } from '@odh-dashboard/model-serving/shared/contexts/ModelServingDataContext';
 import { useDeployMethod } from './useDeployMethod';
 import { useWizardFieldPreDeploy } from './useWizardFieldPreDeploy';
 import { useWizardFieldPostDeploy } from './useWizardFieldPostDeploy';
@@ -11,7 +11,6 @@ import { useWizardFieldApply } from '../useWizardFieldApply';
 import { deployModel, getConnectionSecret } from '../utils';
 import { Deployment } from '../../../../extension-points';
 import {
-  MODEL_SERVING_CREATE_ACCESS_REVIEW_FLAG,
   DeploymentAssemblyResources,
   DeployMethodActivationInput,
 } from '../../../../extension-points/deployment-wizard';
@@ -71,7 +70,7 @@ export const useModelDeploymentSubmit = (
   const { runPreDeploy, preDeployExtensionsLoaded } = useWizardFieldPreDeploy(formState);
   const { runPostDeploy, postDeployExtensionsLoaded } = useWizardFieldPostDeploy(formState);
   const { registerDeploymentOutcome, outcomeExtensionsLoaded } = useDeploymentOutcomeRegistrar();
-  const [reviewDeploymentCreateAccess] = useFeatureFlag(MODEL_SERVING_CREATE_ACCESS_REVIEW_FLAG);
+  const { deploymentPolicy } = React.useContext(ModelServingDataContext);
   const platform = deployMethod?.properties.platform ?? '';
   const modelNamespace = resources.model?.metadata.namespace;
   const targetNamespace =
@@ -79,7 +78,9 @@ export const useModelDeploymentSubmit = (
       ? modelNamespace
       : formState.project.projectName || modelNamespace;
   const shouldReviewCreate = Boolean(
-    reviewDeploymentCreateAccess && !existingDeployment && GATED_DEPLOYMENT_PLATFORMS.has(platform),
+    deploymentPolicy?.reviewCreateAccess &&
+      !existingDeployment &&
+      GATED_DEPLOYMENT_PLATFORMS.has(platform),
   );
   const [canCreate, createReviewLoaded, createReviewErrored] = useDeploymentModelAccess(
     platform,

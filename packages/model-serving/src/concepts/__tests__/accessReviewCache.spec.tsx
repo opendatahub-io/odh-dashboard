@@ -64,6 +64,32 @@ describe('AccessReviewCacheProvider', () => {
     expect(result.current.every(([allowed, loaded]) => allowed && loaded)).toBe(true);
   });
 
+  it('should deduplicate rechecks for the same resource and use the strict host review', async () => {
+    const checkAccess = jest.fn().mockResolvedValue(true);
+    const recheckAccess = jest.fn().mockResolvedValue(false);
+    const core = { ...createCore(checkAccess), recheckAccess };
+    const deployment = { ...attributes, name: 'deployment' };
+    const otherDeployment = { ...attributes, name: 'other-deployment' };
+    const { result } = renderHook(() => React.useContext(HostApiCoreContext), {
+      wrapper: ({ children }) => (
+        <HostApiCoreContext.Provider value={core}>
+          <AccessReviewCacheProvider>{children}</AccessReviewCacheProvider>
+        </HostApiCoreContext.Provider>
+      ),
+    });
+
+    await expect(result.current.checkAccess(deployment)).resolves.toBe(true);
+    await expect(
+      Promise.all([
+        result.current.recheckAccess?.(deployment),
+        result.current.recheckAccess?.(deployment),
+        result.current.recheckAccess?.(otherDeployment),
+      ]),
+    ).resolves.toEqual([false, false, false]);
+    expect(recheckAccess.mock.calls).toEqual([[deployment], [otherDeployment]]);
+    expect(checkAccess).toHaveBeenCalledTimes(1);
+  });
+
   it('issues separate reviews for different attributes', async () => {
     const checkAccess = jest.fn(() => Promise.resolve(true));
     const { result } = renderHook(

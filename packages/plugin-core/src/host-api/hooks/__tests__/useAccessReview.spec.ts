@@ -136,6 +136,30 @@ describe('useAccessReviewStatus', () => {
     expect(result.current).toEqual({ allowed: false, loaded: true, errored: false });
   });
 
+  it('should stop rechecking a persistent denial after three attempts even when a recheck fails', async () => {
+    jest.useFakeTimers();
+    try {
+      const checkAccess = jest.fn().mockResolvedValue(false);
+      const recheckAccess = jest.fn().mockResolvedValue(false).mockRejectedValueOnce(new Error());
+      const { result } = renderHook(
+        () => useAccessReviewStatus({ verb: 'patch', resource: 'deployments' }, true, 30_000),
+        { wrapper: createWrapper(checkAccess, true, recheckAccess) },
+      );
+      await act(() => Promise.resolve());
+
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        await act(async () => {
+          jest.advanceTimersByTime(30_000);
+        });
+      }
+
+      expect(result.current).toEqual({ allowed: false, loaded: true, errored: false });
+      expect(recheckAccess).toHaveBeenCalledTimes(3);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it.each([false, true])(
     'should keep a verified denial through a failed recheck and recover on a grant (retry host: %s)',
     async (retryFailedAccessReviews) => {

@@ -1,6 +1,8 @@
+import { useContext } from 'react';
 import type { ProjectKind } from '@odh-dashboard/k8s-core';
 import { SupportedArea } from '@odh-dashboard/plugin-core/areas';
 import { useKueueConfiguration } from '@odh-dashboard/hardware-profiles/shared';
+import { ModelServingDataContext } from '@odh-dashboard/model-serving/shared/contexts/ModelServingDataContext';
 import { useServingRuntimeTemplates } from './servingRuntimeTemplates/useServingRuntimeTemplates';
 import { useModelServingDeployMethods } from './useModelServingDeployMethods';
 import { useDeploymentModelAccess, GATED_DEPLOYMENT_PLATFORMS } from './deploymentAccess';
@@ -28,26 +30,30 @@ export const useCanMakeNewDeployment = (
 
   // Gate the deploy action on the caller's create permission in the target project.
   const namespace = project?.metadata.name;
+  const { deploymentPolicy } = useContext(ModelServingDataContext);
   const platforms = deployMethods.map((ext) => ext.properties.platform);
+  const shouldReview = deploymentPolicy?.reviewCreateAccess === true && !!namespace;
+  const reviewKserve = shouldReview && platforms.includes(SupportedArea.K_SERVE);
+  const reviewLlmd = shouldReview && platforms.includes(SupportedArea.LLMD_SERVING);
   const [canCreateKserve, kserveReviewLoaded, kserveReviewErrored] = useDeploymentModelAccess(
     SupportedArea.K_SERVE,
     'create',
     namespace,
     undefined,
-    platforms.includes(SupportedArea.K_SERVE) && !!namespace,
+    reviewKserve,
   );
   const [canCreateLlmd, llmdReviewLoaded, llmdReviewErrored] = useDeploymentModelAccess(
     SupportedArea.LLMD_SERVING,
     'create',
     namespace,
     undefined,
-    platforms.includes(SupportedArea.LLMD_SERVING) && !!namespace,
+    reviewLlmd,
   );
   const activeReviews: [boolean, boolean, boolean][] = [];
-  if (platforms.includes(SupportedArea.K_SERVE) && namespace) {
+  if (reviewKserve) {
     activeReviews.push([canCreateKserve, kserveReviewLoaded, kserveReviewErrored]);
   }
-  if (platforms.includes(SupportedArea.LLMD_SERVING) && namespace) {
+  if (reviewLlmd) {
     activeReviews.push([canCreateLlmd, llmdReviewLoaded, llmdReviewErrored]);
   }
   // A platform we don't gate (e.g. NIM, which has no SSAR check because it's not in

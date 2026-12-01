@@ -1,10 +1,11 @@
-import type { TemplateKind } from '@odh-dashboard/k8s-core';
+import React from 'react';
+import type { ProjectKind, TemplateKind } from '@odh-dashboard/k8s-core';
 import { SupportedArea } from '@odh-dashboard/plugin-core/areas';
 import {
   KueueFilteringState,
   useKueueConfiguration,
 } from '@odh-dashboard/hardware-profiles/shared';
-import { testHook } from '@odh-dashboard/jest-config/hooks';
+import { renderHook, testHook } from '@odh-dashboard/jest-config/hooks';
 import { mockProjectK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockProjectK8sResource';
 import { mockServingRuntimeTemplateK8sResource } from '../../__mocks__/mockServingRuntimeTemplateK8sResource';
 import type { Deployment } from '../../../extension-points';
@@ -13,6 +14,7 @@ import { useCanMakeNewDeployment } from '../useCanMakeNewDeployment';
 import { useModelServingDeployMethods } from '../useModelServingDeployMethods';
 import { useServingRuntimeTemplates } from '../servingRuntimeTemplates/useServingRuntimeTemplates';
 import { useDeploymentModelAccess } from '../deploymentAccess';
+import { ModelServingDataContext } from '../../shared/contexts/ModelServingDataContext';
 
 jest.mock('@odh-dashboard/hardware-profiles/shared', () => ({
   ...jest.requireActual('@odh-dashboard/hardware-profiles/shared'),
@@ -29,6 +31,12 @@ const mockUseKueueConfiguration = jest.mocked(useKueueConfiguration);
 const mockUseModelServingDeployMethods = jest.mocked(useModelServingDeployMethods);
 const mockUseServingRuntimeTemplates = jest.mocked(useServingRuntimeTemplates);
 const mockUseDeploymentModelAccess = jest.mocked(useDeploymentModelAccess);
+const servingData = { deploymentPolicy: { reviewCreateAccess: true } };
+const renderCreateGate = (project: ProjectKind) =>
+  renderHook(() => useCanMakeNewDeployment(project), {
+    wrapper: ({ children }) =>
+      React.createElement(ModelServingDataContext.Provider, { value: servingData }, children),
+  });
 
 const mockTemplates = (
   templates: TemplateKind[] = [mockServingRuntimeTemplateK8sResource({})],
@@ -185,11 +193,27 @@ describe('useCanMakeNewDeployment', () => {
   });
 
   describe('create-permission gate copy', () => {
+    it('should preserve the deploy button when the host has not opted into create reviews', () => {
+      const project = mockProjectK8sResource({ k8sName: 'test-project' });
+      mockUseDeploymentModelAccess.mockReturnValue([false, true, false]);
+
+      const { result } = testHook(useCanMakeNewDeployment)(project);
+
+      expect(result.current.disabled).toBe(false);
+      expect(mockUseDeploymentModelAccess).toHaveBeenCalledWith(
+        SupportedArea.K_SERVE,
+        'create',
+        'test-project',
+        undefined,
+        false,
+      );
+    });
+
     it('should show the administrator copy when the create review is genuinely denied', () => {
       const project = mockProjectK8sResource({ k8sName: 'test-project' });
       mockUseDeploymentModelAccess.mockReturnValue([false, true, false]);
 
-      const renderResult = testHook(useCanMakeNewDeployment)(project);
+      const renderResult = renderCreateGate(project);
 
       expect(renderResult).hookToStrictEqual({
         disabled: true,
@@ -206,7 +230,7 @@ describe('useCanMakeNewDeployment', () => {
           platform === SupportedArea.K_SERVE ? [false, true, false] : [false, true, true],
       );
 
-      const renderResult = testHook(useCanMakeNewDeployment)(project);
+      const renderResult = renderCreateGate(project);
 
       expect(renderResult).hookToStrictEqual({
         disabled: true,
@@ -219,7 +243,7 @@ describe('useCanMakeNewDeployment', () => {
       const project = mockProjectK8sResource({ k8sName: 'test-project' });
       mockUseDeploymentModelAccess.mockReturnValue([false, true, true]);
 
-      const renderResult = testHook(useCanMakeNewDeployment)(project);
+      const renderResult = renderCreateGate(project);
 
       expect(renderResult).hookToStrictEqual({
         disabled: true,
@@ -232,7 +256,7 @@ describe('useCanMakeNewDeployment', () => {
       const project = mockProjectK8sResource({ k8sName: 'test-project' });
       mockUseDeploymentModelAccess.mockReturnValue([false, false, false]);
 
-      const renderResult = testHook(useCanMakeNewDeployment)(project);
+      const renderResult = renderCreateGate(project);
 
       expect(renderResult).hookToStrictEqual({
         disabled: true,

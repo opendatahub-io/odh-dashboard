@@ -3,6 +3,7 @@ import { renderHook } from '@odh-dashboard/jest-config/hooks';
 import { act, waitFor } from '@testing-library/react';
 import type { TemplateKind } from '@odh-dashboard/k8s-core';
 import { HostApiContext, useTemplates } from '@odh-dashboard/plugin-core/host-api';
+import { ModelServingDataContext } from '@odh-dashboard/model-serving/shared/contexts/ModelServingDataContext';
 import { k8sGetResource, k8sListResourceItems } from '@openshift/dynamic-plugin-sdk-utils';
 import { useFetchTemplate, useFetchTemplates } from '../template';
 
@@ -28,13 +29,17 @@ const makeTemplate = (name: string): TemplateKind =>
   } as unknown as TemplateKind);
 
 const makeWrapper = (supportsTemplates?: boolean) => {
+  const servingData = { deploymentPolicy: { supportsTemplates } };
   const TestWrapper: React.FC<React.PropsWithChildren> = ({ children }) => {
     const hostApi = React.useContext(HostApiContext);
-    const value = React.useMemo(
-      () => ({ ...hostApi, supportsTemplates, useTemplates: mockUseTemplates }),
-      [hostApi],
+    const value = React.useMemo(() => ({ ...hostApi, useTemplates: mockUseTemplates }), [hostApi]);
+    return (
+      <HostApiContext.Provider value={value}>
+        <ModelServingDataContext.Provider value={servingData}>
+          {children}
+        </ModelServingDataContext.Provider>
+      </HostApiContext.Provider>
     );
-    return <HostApiContext.Provider value={value}>{children}</HostApiContext.Provider>;
   };
   return TestWrapper;
 };

@@ -3,7 +3,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { PluginStoreProvider } from '@openshift/dynamic-plugin-sdk';
 import { PluginStore } from '@odh-dashboard/plugin-core';
 import { HostApiCoreContext, type HostApiCoreServices } from '@odh-dashboard/plugin-core/host-api';
-import { MODEL_SERVING_CREATE_ACCESS_REVIEW_FLAG } from '../../../../../extension-points/deployment-wizard';
+import { ModelServingDataContext } from '../../../../shared/contexts/ModelServingDataContext';
 import { mockDeploymentWizardState } from '../../../../__tests__/mockUtils';
 import { useDeployMethod } from '../useDeployMethod';
 import { useWizardFieldApply } from '../../useWizardFieldApply';
@@ -65,9 +65,7 @@ const renderSubmit = (
   { initialNamespace = 'test-project', reviewCreateAccess = false } = {},
 ) => {
   const store = new PluginStore({});
-  if (reviewCreateAccess) {
-    store.setFeatureFlags({ [MODEL_SERVING_CREATE_ACCESS_REVIEW_FLAG]: true });
-  }
+  const servingData = { deploymentPolicy: { reviewCreateAccess } };
 
   return renderHook(
     ({ namespace }: { namespace: string } = { namespace: 'test-project' }) =>
@@ -92,9 +90,13 @@ const renderSubmit = (
         React.createElement(
           PluginStoreProvider,
           { store },
-          core
-            ? React.createElement(HostApiCoreContext.Provider, { value: core }, children)
-            : children,
+          React.createElement(
+            ModelServingDataContext.Provider,
+            { value: servingData },
+            core
+              ? React.createElement(HostApiCoreContext.Provider, { value: core }, children)
+              : children,
+          ),
         ),
     },
   );

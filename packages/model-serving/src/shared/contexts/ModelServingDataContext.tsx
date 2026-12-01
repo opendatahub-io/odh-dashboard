@@ -9,6 +9,14 @@ export type PendingDeploymentWorkloads = {
 
 /** Optional serving services supplied by the host, never by a serving spoke. */
 export type ModelServingDataServices = {
+  deploymentPolicy?: {
+    /** Whether the host supports OpenShift serving runtime templates. Defaults to true. */
+    supportsTemplates?: boolean;
+    /** Allow deployment status polling when RBAC prevents listing Pods. */
+    allowForbiddenPodList?: boolean;
+    /** Check create permission before opening or submitting the deployment wizard. */
+    reviewCreateAccess?: boolean;
+  };
   getGatewayOptions?: (namespace: string, opts?: K8sAPIOptions) => Promise<GatewayOption[]>;
   getPendingWorkloads?: (
     namespace: string,

@@ -11,6 +11,8 @@ export type AppBootstrap = {
   state: BootstrapState | null;
   error: Error | null;
   reload: () => void;
+  retryDiscovery: () => void;
+  retryingDiscovery: boolean;
 };
 
 const toBootstrapError = (error: unknown): Error => {
@@ -25,6 +27,7 @@ export const useAppBootstrap = (): AppBootstrap => {
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<BootstrapState | null>(null);
   const [error, setError] = useState<Error | null>(null);
+  const [discoveryToRetry, setDiscoveryToRetry] = useState<ServingDiscoveryResult | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -61,5 +64,34 @@ export const useAppBootstrap = (): AppBootstrap => {
 
   const reload = useCallback(() => setAttempt((a) => a + 1), []);
 
-  return { state, error, reload };
+  const retryDiscovery = useCallback(() => {
+    if (state && state.unverifiedPlatforms.length > 0) {
+      setDiscoveryToRetry((pending) => pending ?? state);
+    }
+  }, [state]);
+
+  useEffect(() => {
+    if (!discoveryToRetry) {
+      return undefined;
+    }
+    let cancelled = false;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), DASHBOARD_NAMESPACE_TIMEOUT_MS);
+    void fetchServingCapabilities(controller.signal, discoveryToRetry)
+      .then((discovery) => {
+        if (!cancelled) {
+          setState((current) => (current ? { ...current, ...discovery } : current));
+          setDiscoveryToRetry(null);
+        }
+      })
+      .finally(() => clearTimeout(timer));
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [discoveryToRetry]);
+
+  return { state, error, reload, retryDiscovery, retryingDiscovery: discoveryToRetry !== null };
 };

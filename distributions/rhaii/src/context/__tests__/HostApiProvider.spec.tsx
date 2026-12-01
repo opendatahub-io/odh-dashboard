@@ -2,6 +2,7 @@ import React, { type PropsWithChildren } from 'react';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { setUtilsConfig } from '@openshift/dynamic-plugin-sdk-utils';
 import { useGetGatewayOptions } from '@odh-dashboard/model-serving/shared/hooks/useGatewayOptions';
+import { ModelServingDataContext } from '@odh-dashboard/model-serving/shared/contexts/ModelServingDataContext';
 import { useAccessReview, useHostApi, useHostApiCore } from '@odh-dashboard/plugin-core/host-api';
 import { useTrackEvent, useTrackPageEvent } from '@odh-dashboard/analytics/react';
 import type { AccessReviewResourceAttributes, ProjectKind } from '@odh-dashboard/k8s-core';
@@ -321,9 +322,15 @@ const namespaceBody = (
 });
 
 describe('RHAII host templates stub', () => {
-  it('reports templates as unsupported through the domain bridge', () => {
-    const { result } = renderHook(useHostApi, { wrapper: HostApiProvider });
-    expect(result.current.supportsTemplates).toBe(false);
+  it('provides the RHAII deployment policy through the serving context', () => {
+    const { result } = renderHook(() => React.useContext(ModelServingDataContext), {
+      wrapper: HostApiProvider,
+    });
+    expect(result.current.deploymentPolicy).toEqual({
+      supportsTemplates: false,
+      allowForbiddenPodList: true,
+      reviewCreateAccess: true,
+    });
   });
 
   it('returns a referentially stable result', () => {
