@@ -582,23 +582,27 @@ func (r *DashboardReconciler) cleanupLegacyResources(ctx context.Context) error 
 		}
 	}
 
-	clusterResources := []namedResource{
-		{&rbacv1.ClusterRole{}, "odh-dashboard-modules"},
-		{&rbacv1.ClusterRoleBinding{}, "odh-dashboard-modules"},
-		{&rbacv1.ClusterRoleBinding{}, "odh-dashboard-monitoring"},
-		{&rbacv1.ClusterRoleBinding{}, "rhods-dashboard-monitoring"},
-	}
-	for _, nr := range clusterResources {
-		nr.obj.SetName(nr.name)
-		if err := r.Delete(ctx, nr.obj); client.IgnoreNotFound(err) != nil {
-			errs = append(errs, fmt.Errorf("deleting %T %s: %w", nr.obj, nr.name, err))
-		}
-	}
-
-	if len(errs) == 0 {
+	err := errors.Join(append(errs, r.cleanupLegacyDashboardClusterRBAC(ctx))...)
+	if err == nil {
 		logger.Info("Cleaned up legacy resources")
 	}
+	return err
+}
 
+// cleanupLegacyDashboardClusterRBAC runs during both deployment and teardown,
+// including when an upgraded Dashboard starts in Removed state.
+func (r *DashboardReconciler) cleanupLegacyDashboardClusterRBAC(ctx context.Context) error {
+	var errs []error
+	for _, obj := range []client.Object{
+		&rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{Name: "odh-dashboard-modules"}},
+		&rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{Name: "odh-dashboard-monitoring"}},
+		&rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{Name: "rhods-dashboard-monitoring"}},
+		&rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: "odh-dashboard-modules"}},
+	} {
+		if err := r.Delete(ctx, obj); client.IgnoreNotFound(err) != nil {
+			errs = append(errs, fmt.Errorf("deleting %T %s: %w", obj, obj.GetName(), err))
+		}
+	}
 	return errors.Join(errs...)
 }
 
@@ -1317,6 +1321,10 @@ func (r *DashboardReconciler) teardownManagedResources(ctx context.Context, dash
 		if err := r.Delete(ctx, crb); client.IgnoreNotFound(err) != nil {
 			return fmt.Errorf("deleting ClusterRoleBinding %s: %w", crb.Name, err)
 		}
+	}
+
+	if err := r.cleanupLegacyDashboardClusterRBAC(ctx); err != nil {
+		return err
 	}
 
 	if err := r.cleanupLegacyBuildsAndImagesRBAC(ctx); err != nil {

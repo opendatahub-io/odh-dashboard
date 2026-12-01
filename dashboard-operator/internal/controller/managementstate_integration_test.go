@@ -101,6 +101,47 @@ func TestIntegration_ManagementStateRemoved_TeardownResources(t *testing.T) {
 	assert.Equal(t, "Removed", cond.Reason)
 }
 
+func TestIntegration_ManagementStateRemoved_CleansRetiredClusterRBAC(t *testing.T) {
+	ctx := context.Background()
+	operator := clusterRBACOperatorClient(t)
+	legacy := []client.Object{
+		&rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: "odh-dashboard-modules"}},
+	}
+	for name, role := range map[string]string{
+		"odh-dashboard-modules":      "odh-dashboard-modules",
+		"odh-dashboard-monitoring":   "cluster-monitoring-view",
+		"rhods-dashboard-monitoring": "cluster-monitoring-view",
+	} {
+		legacy = append(legacy, &rbacv1.ClusterRoleBinding{
+			ObjectMeta: metav1.ObjectMeta{Name: name},
+			RoleRef:    rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: role},
+		})
+	}
+
+	// Keep one unlabeled binding to model installations with incomplete legacy metadata.
+	for _, obj := range legacy {
+		if obj.GetName() != "rhods-dashboard-monitoring" {
+			obj.SetLabels(map[string]string{labels.PlatformPartOf: "dashboard"})
+		}
+		require.NoError(t, k8sClient.Create(ctx, obj))
+		t.Cleanup(func() { deleteIgnoreNotFound(t, obj) })
+	}
+
+	dashboard := newDashboard(v1alpha1.DashboardSpec{
+		ManagementSpec: common.ManagementSpec{ManagementState: "Removed"},
+		Modules:        disableAllModulesExcept(),
+	})
+	require.NoError(t, k8sClient.Create(ctx, dashboard))
+	t.Cleanup(func() { deleteDashboard(t) })
+
+	r := newReconcilerWithClient(operator, t.TempDir())
+	reconcile(t, r)
+	reconcile(t, r)
+	for _, obj := range legacy {
+		assertGone(t, obj, client.ObjectKeyFromObject(obj))
+	}
+}
+
 // TestIntegration_ManagementStateRemoved_IdempotentRereconcile verifies that repeated
 // reconciles of a Removed Dashboard are stable — no errors, no resource recreation, and
 // unchanged status. (RHOAIENG-83646)
