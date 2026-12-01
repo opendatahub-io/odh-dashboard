@@ -19,7 +19,7 @@ const ScoreMetricSchema = z
 const PatternBaseSchema = z
   .object({
     name: z.string(),
-    rank: FiniteNumberSchema.int().nullable().optional(),
+    rank: z.unknown().optional(),
     metrics_convention: z.string().optional(),
     iteration: FiniteNumberSchema,
     max_combinations: FiniteNumberSchema,

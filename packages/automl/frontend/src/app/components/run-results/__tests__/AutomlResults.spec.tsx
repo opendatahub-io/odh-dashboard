@@ -107,7 +107,7 @@ const createMockModel = (modelName: string): AutomlModel => ({
     notebook: `/models/${modelName}/notebook.ipynb`,
   },
   metrics: {
-    test_data: { accuracy: 0.95 },
+    test_data: { accuracy: 0.95, mean_absolute_scaled_error: 0.95 },
   },
 });
 

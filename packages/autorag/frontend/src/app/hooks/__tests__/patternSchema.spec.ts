@@ -94,6 +94,11 @@ describe('CanonicalPatternSchema', () => {
     expect(LegacyPatternSchema.safeParse({ ...legacyPattern, rank: null }).success).toBe(true);
   });
 
+  it('should preserve malformed numeric ranks for metric fallback handling', () => {
+    expect(CanonicalPatternSchema.safeParse({ ...canonicalPattern, rank: 1.5 }).success).toBe(true);
+    expect(LegacyPatternSchema.safeParse({ ...legacyPattern, rank: 1.5 }).success).toBe(true);
+  });
+
   it('should parse the delivered canonical binding shape', () => {
     const result = CanonicalPatternSchema.safeParse({
       ...canonicalPattern,

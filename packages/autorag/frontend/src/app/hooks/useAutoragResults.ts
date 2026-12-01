@@ -80,7 +80,9 @@ export function normalizePattern(
 
   return {
     name: raw.name,
-    ...(raw.rank !== undefined && { rank: raw.rank }),
+    ...((typeof raw.rank === 'number' || raw.rank === null) && {
+      rank: raw.rank,
+    }),
     ...(raw.metrics_convention !== undefined && {
       metrics_convention: raw.metrics_convention,
     }),
@@ -533,9 +535,17 @@ export function useAutoragResults(
       (isRagPatternsError && ragPatternsData === undefined) ||
       (patternQueries.isError && patternQueries.data.length === 0)
     );
+  const hasSettledCacheForCurrentKey = settledPatternsRef.current?.key === resultCacheKey;
+  const shouldRetainSettledResults =
+    hasSettledCacheForCurrentKey &&
+    (isTemplatesOptimizationFetching ||
+      isRagPatternsFetching ||
+      patternQueries.isFetching ||
+      patternQueries.failedPatterns.length > 0);
+  const effectiveResultSettled = currentResultSettled && !shouldRetainSettledResults;
   const selectedResults = selectSettledAutoragResults(
     currentPatterns,
-    currentResultSettled,
+    effectiveResultSettled,
     currentResultsIncomplete,
     resultCacheKey,
     settledPatternsRef.current,
@@ -544,7 +554,7 @@ export function useAutoragResults(
   const patternsLoading = isInitialLoading && !selectedResults.hasSettledCache;
 
   React.useEffect(() => {
-    if (currentResultSettled) {
+    if (effectiveResultSettled) {
       settledPatternsRef.current = {
         key: resultCacheKey,
         patterns: currentPatterns,
@@ -553,7 +563,7 @@ export function useAutoragResults(
     } else if (settledPatternsRef.current?.key !== resultCacheKey) {
       settledPatternsRef.current = undefined;
     }
-  }, [currentPatterns, currentResultSettled, currentResultsIncomplete, resultCacheKey]);
+  }, [currentPatterns, currentResultsIncomplete, effectiveResultSettled, resultCacheKey]);
 
   // Keep cached records visible after a background error; surface the error
   // state only when no prior result set is available to render.

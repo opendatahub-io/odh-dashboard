@@ -76,7 +76,7 @@ const LegacySettingsSchema = z
 export const LegacyPatternSchema = z
   .object({
     name: z.string(),
-    rank: z.number().int().nullable().optional(),
+    rank: z.unknown().optional(),
     metrics_convention: z.string().optional(),
     iteration: z.number(),
     max_combinations: z.number(),
@@ -166,7 +166,9 @@ export function normalizeLegacyPattern(
 
   return {
     name: raw.name,
-    ...(raw.rank !== undefined && { rank: raw.rank }),
+    ...((typeof raw.rank === 'number' || raw.rank === null) && {
+      rank: raw.rank,
+    }),
     ...(raw.metrics_convention !== undefined && {
       metrics_convention: raw.metrics_convention,
     }),

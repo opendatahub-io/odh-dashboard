@@ -565,9 +565,22 @@ export function useAutomlResults(
     (modelArtifactQueries.isError && modelArtifactQueries.data.length === 0) ||
     (modelQueries.isError && modelQueries.data.length === 0)
   );
+  const hasFailedArtifactQuery = modelArtifactQueryResults.some(
+    (result) => result.isError && result.data === undefined,
+  );
+  const hasSettledCacheForCurrentKey = settledModelsRef.current?.key === resultCacheKey;
+  const shouldRetainSettledResults =
+    hasSettledCacheForCurrentKey &&
+    (isRunLevelFetching ||
+      isS3Fetching ||
+      modelArtifactQueries.isFetching ||
+      modelQueries.isFetching ||
+      hasFailedArtifactQuery ||
+      modelQueries.failedModels.length > 0);
+  const effectiveResultSettled = currentResultSettled && !shouldRetainSettledResults;
   const selectedResults = selectSettledAutomlResults(
     currentModels,
-    currentResultSettled,
+    effectiveResultSettled,
     currentResultsIncomplete,
     resultCacheKey,
     settledModelsRef.current,
@@ -576,7 +589,7 @@ export function useAutomlResults(
   const modelsLoading = isInitialLoading && !selectedResults.hasSettledCache;
 
   React.useEffect(() => {
-    if (currentResultSettled) {
+    if (effectiveResultSettled) {
       settledModelsRef.current = {
         key: resultCacheKey,
         models: currentModels,
@@ -585,7 +598,7 @@ export function useAutomlResults(
     } else if (settledModelsRef.current?.key !== resultCacheKey) {
       settledModelsRef.current = undefined;
     }
-  }, [currentModels, currentResultSettled, currentResultsIncomplete, resultCacheKey]);
+  }, [currentModels, currentResultsIncomplete, effectiveResultSettled, resultCacheKey]);
 
   // Determine the first error encountered
   const error = hasError
