@@ -71,6 +71,7 @@ type BenchmarkCatalogDrawerProps = {
 
 type BenchmarkCatalogProps = {
   namespace: string;
+  initialSelectedBenchmarkKey?: string;
   /**
    * When provided, selection is controlled by the parent and the details
    * drawer is hosted by the parent page instead of inside the catalog.
@@ -82,7 +83,11 @@ type BenchmarkCatalogProps = {
  * Searchable catalog of individual benchmarks. Shared by the Select benchmark page and the
  * Individual benchmarks tab on the Evaluations page.
  */
-const BenchmarkCatalog: React.FC<BenchmarkCatalogProps> = ({ namespace, drawer }) => {
+const BenchmarkCatalog: React.FC<BenchmarkCatalogProps> = ({
+  namespace,
+  initialSelectedBenchmarkKey,
+  drawer,
+}) => {
   const { trackEvalHubEvent } = useEvalHubTracking();
 
   const { providers, loaded, loadError } = useProviders(namespace);
@@ -456,8 +461,10 @@ const BenchmarkCatalog: React.FC<BenchmarkCatalogProps> = ({ namespace, drawer }
                   key={`${benchmark.providerId}-${benchmark.id}`}
                   benchmark={benchmark}
                   isSelected={
-                    selectedBenchmark?.id === benchmark.id &&
-                    selectedBenchmark.providerId === benchmark.providerId
+                    selectedBenchmark
+                      ? selectedBenchmark.id === benchmark.id &&
+                        selectedBenchmark.providerId === benchmark.providerId
+                      : initialSelectedBenchmarkKey === `${benchmark.providerId}:${benchmark.id}`
                   }
                   onSelect={() => handleSelectBenchmark(benchmark)}
                   onRunBenchmark={() => handleRunBenchmark(benchmark)}

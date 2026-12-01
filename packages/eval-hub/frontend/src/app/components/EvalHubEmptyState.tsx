@@ -15,6 +15,8 @@ type EmptyStateActionsProps = {
   onImportCollection: () => void;
   isImportDisabled?: boolean;
   importDisabledTooltip?: string;
+  isCreateDisabled?: boolean;
+  createDisabledTooltip?: string;
 };
 
 type EvaluationsEmptyStateProps = EmptyStateActionsProps & {
@@ -40,8 +42,21 @@ const EvaluationsEmptyState: React.FC<EvaluationsEmptyStateProps> = ({
   onImportCollection,
   isImportDisabled = false,
   importDisabledTooltip,
+  isCreateDisabled = false,
+  createDisabledTooltip,
   testIds,
 }) => {
+  const createButton = (
+    <Button
+      variant="link"
+      isDisabled={isCreateDisabled}
+      onClick={onCreateCollection}
+      data-testid={testIds.createCollection}
+    >
+      Create collection
+    </Button>
+  );
+
   const importButton = (
     <Button
       variant="link"
@@ -69,13 +84,14 @@ const EvaluationsEmptyState: React.FC<EvaluationsEmptyStateProps> = ({
           </Button>
         </EmptyStateActions>
         <EmptyStateActions>
-          <Button
-            variant="link"
-            onClick={onCreateCollection}
-            data-testid={testIds.createCollection}
-          >
-            Create collection
-          </Button>
+          {isCreateDisabled ? (
+            <Tooltip content={createDisabledTooltip}>
+              {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- focus proxy for the disabled button so keyboard users can reach the tooltip */}
+              <span tabIndex={0}>{createButton}</span>
+            </Tooltip>
+          ) : (
+            createButton
+          )}
           {isImportDisabled ? (
             <Tooltip content={importDisabledTooltip}>
               {/* Span wrapper: hover events do not fire on a disabled button;
@@ -102,6 +118,8 @@ export const EvalHubEmptyState: React.FC<EvalHubEmptyStateProps> = ({
   onImportCollection,
   isImportDisabled,
   importDisabledTooltip,
+  isCreateDisabled,
+  createDisabledTooltip,
 }) => (
   <EvaluationsEmptyState
     title="No evaluation runs"
@@ -112,6 +130,8 @@ export const EvalHubEmptyState: React.FC<EvalHubEmptyStateProps> = ({
     onImportCollection={onImportCollection}
     isImportDisabled={isImportDisabled}
     importDisabledTooltip={importDisabledTooltip}
+    isCreateDisabled={isCreateDisabled}
+    createDisabledTooltip={createDisabledTooltip}
     testIds={{
       root: 'eval-hub-empty-state',
       body: 'eval-hub-empty-state-body',
@@ -132,6 +152,8 @@ export const EvalHubCollectionsEmptyState: React.FC<EvalHubCollectionsEmptyState
   onImportCollection,
   isImportDisabled,
   importDisabledTooltip,
+  isCreateDisabled,
+  createDisabledTooltip,
 }) => (
   <EvaluationsEmptyState
     title="No benchmark collections"
@@ -142,6 +164,8 @@ export const EvalHubCollectionsEmptyState: React.FC<EvalHubCollectionsEmptyState
     onImportCollection={onImportCollection}
     isImportDisabled={isImportDisabled}
     importDisabledTooltip={importDisabledTooltip}
+    isCreateDisabled={isCreateDisabled}
+    createDisabledTooltip={createDisabledTooltip}
     testIds={{
       root: 'eval-hub-collections-empty-state',
       body: 'eval-hub-collections-empty-state-body',

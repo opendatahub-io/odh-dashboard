@@ -296,6 +296,15 @@ const EvaluationsPage: React.FC = () => {
     }
   }, [activeTab, trackEvalHubEvent]);
 
+  // Clear a stale benchmark selection when navigating away from the Individual
+  // benchmarks tab — covers programmatic tab changes, browser back/forward,
+  // and any path that updates the ?tab= param without going through onSelectTab.
+  React.useEffect(() => {
+    if (activeTab !== INDIVIDUAL_BENCHMARKS_TAB) {
+      setSelectedBenchmark(undefined);
+    }
+  }, [activeTab]);
+
   const handleViewGallery = React.useCallback(() => {
     const nextSearchParams = new URLSearchParams(searchParams);
     nextSearchParams.set(TAB_QUERY_PARAM, GALLERY_TAB);
@@ -443,13 +452,24 @@ const EvaluationsPage: React.FC = () => {
                           </span>
                         </Tooltip>
                       )}
-                      <Button
-                        variant="primary"
-                        onClick={handleCreateCollection}
-                        data-testid="create-suite-button"
-                      >
-                        Create collection
-                      </Button>
+                      {canImport ? (
+                        <Button
+                          variant="primary"
+                          onClick={handleCreateCollection}
+                          data-testid="create-suite-button"
+                        >
+                          Create collection
+                        </Button>
+                      ) : (
+                        <Tooltip content={importDisabledTooltip}>
+                          {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- focus proxy for the disabled button so keyboard users can reach the tooltip */}
+                          <span tabIndex={0}>
+                            <Button variant="primary" isDisabled data-testid="create-suite-button">
+                              Create collection
+                            </Button>
+                          </span>
+                        </Tooltip>
+                      )}
                     </Flex>
                   ) : undefined
                 }
@@ -582,6 +602,8 @@ const EvaluationsPage: React.FC = () => {
                           onImportCollection={() => setIsImportOpen(true)}
                           isImportDisabled={!canImport}
                           importDisabledTooltip={importDisabledTooltip}
+                          isCreateDisabled={!canImport}
+                          createDisabledTooltip={importDisabledTooltip}
                         />
                       }
                       onSelectCollection={handleSelectCollection}
@@ -649,6 +671,8 @@ const EvaluationsPage: React.FC = () => {
                             onImportCollection={() => setIsImportOpen(true)}
                             isImportDisabled={!canImport}
                             importDisabledTooltip={importDisabledTooltip}
+                            isCreateDisabled={!canImport}
+                            createDisabledTooltip={importDisabledTooltip}
                           />
                         ) : (
                           <EvaluationsTable

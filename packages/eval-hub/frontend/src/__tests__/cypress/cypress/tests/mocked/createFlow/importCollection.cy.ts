@@ -325,10 +325,11 @@ describe('Import collection', () => {
     importCollectionModal.shouldBeOpen();
   });
 
-  it('should disable the import button with a tooltip when the user cannot create collections', () => {
+  it('should disable the import and create buttons when the user cannot create collections', () => {
     initIntercepts({ allowed: false });
     evaluationsPage.visitBenchmarkSuites(NAMESPACE);
     cy.wait('@importAccess');
     evaluationsPage.findImportCollectionButton().should('be.disabled');
+    evaluationsPage.findCreateSuiteButton().should('be.disabled');
   });
 });

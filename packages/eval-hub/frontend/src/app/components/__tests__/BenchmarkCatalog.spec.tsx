@@ -20,10 +20,10 @@ jest.mock('~/app/tracking/useEvalHubTracking', () => ({
   useEvalHubTracking: () => ({ trackEvalHubEvent: jest.fn() }),
 }));
 
-const renderCatalog = () =>
+const renderCatalog = (props?: { initialSelectedBenchmarkKey?: string }) =>
   render(
     <MemoryRouter>
-      <BenchmarkCatalog namespace="test-ns" />
+      <BenchmarkCatalog namespace="test-ns" {...props} />
     </MemoryRouter>,
   );
 
@@ -132,5 +132,18 @@ describe('BenchmarkCatalog toolbar', () => {
 
     expect(screen.getByTestId('benchmarks-load-error')).toBeInTheDocument();
     expect(screen.queryByTestId('benchmarks-gallery')).not.toBeInTheDocument();
+  });
+
+  it('should mark the benchmark selected when initialSelectedBenchmarkKey matches', () => {
+    renderCatalog({ initialSelectedBenchmarkKey: 'test-provider:bench-alpha' });
+
+    expect(screen.getByTestId('benchmark-card-test-provider-bench-alpha')).toHaveAttribute(
+      'data-selected',
+      'true',
+    );
+    expect(screen.getByTestId('benchmark-card-test-provider-bench-beta')).toHaveAttribute(
+      'data-selected',
+      'false',
+    );
   });
 });

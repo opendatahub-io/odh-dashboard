@@ -7,7 +7,6 @@ import EvalHubCoreLoader from './components/EvalHubCoreLoader';
 import ToastNotifications from './components/ToastNotifications';
 import EvaluationsPage from './pages/EvaluationsPage';
 import CuratedBenchmarkSuitesPage from './pages/CuratedBenchmarkSuitesPage';
-import SingleBenchmarkWizardPage from './pages/SingleBenchmarkWizardPage';
 import StartEvaluationRunPage from './pages/StartEvaluationRunPage';
 import EvaluationResultsPage from './pages/EvaluationResultsPage';
 import CompareEvaluationsPage from './pages/CompareEvaluationsPage';
@@ -63,7 +62,6 @@ const AppRoutes: React.FC = () => (
           path=":namespace/create/collections/:collectionId/copy"
           element={<CopySuitePage />}
         />
-        <Route path=":namespace/create/single-benchmark" element={<SingleBenchmarkWizardPage />} />
         <Route path=":namespace/create/start" element={<StartEvaluationRunPage />} />
         <Route path=":namespace/reconfigure/:jobId" element={<EvaluationReconfigureLoader />} />
       </Route>

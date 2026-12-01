@@ -1194,8 +1194,6 @@ export const submitSingleBenchmarkEvaluation = (opts: SingleBenchmarkEvaluationO
   cy.url(navigationTimeout).should('include', `benchmarkId=${benchmarkId}`);
   createEvaluationPage.findStartEvaluationForm({ timeout: 120000 }).should('exist');
 
-  selectNewMlflowExperiment(mlflowExperimentName);
-
   cy.step('Enter evaluation name');
   createEvaluationPage
     .findStartEvaluationRunBenchmarkName()

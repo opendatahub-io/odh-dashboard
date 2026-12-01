@@ -13,7 +13,7 @@ import './BenchmarkCard.scss';
 
 const BenchmarkCardSkeleton: React.FC = () => (
   <Card
-    className="evalhub-benchmark-card evalhub-benchmark-card--loading"
+    className="evalhub-benchmark-card m-loading"
     isFullHeight
     data-testid="benchmark-card-loading"
     aria-busy="true"
@@ -23,17 +23,17 @@ const BenchmarkCardSkeleton: React.FC = () => (
     </CardHeader>
     <CardTitle>
       <Skeleton width="85%" height="1.5rem" aria-hidden="true" />
-      <div className="evalhub-benchmark-card__loading-subtitle" aria-hidden="true">
+      <div className="pf-v6-u-mt-xs" aria-hidden="true">
         <Skeleton width="45%" />
       </div>
     </CardTitle>
     <CardBody>
-      <div className="evalhub-benchmark-card__loading-description" aria-hidden="true">
+      <Flex direction={{ default: 'column' }} gap={{ default: 'gapSm' }} aria-hidden="true">
         <Skeleton width="100%" />
         <Skeleton width="95%" />
         <Skeleton width="88%" />
         <Skeleton width="72%" />
-      </div>
+      </Flex>
       <Flex gap={{ default: 'gapSm' }} className="pf-v6-u-mt-md" aria-hidden="true">
         <FlexItem>
           <Skeleton width="4.5rem" height="1.5rem" />
