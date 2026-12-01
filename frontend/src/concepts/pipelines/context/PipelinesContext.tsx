@@ -367,10 +367,10 @@ export const PipelineServerTimedOut: React.FC = () => {
               <EmptyStateBody>
                 <Stack hasGutter>
                   <StackItem>
-                    The <b>{getPipelineServerName(project)}</b> either could not start or be
-                    contacted. You must delete this server to fix the issue, but this will also
-                    permanently delete all associated resources. You will need to configure a new
-                    server afterward.
+                    The <b>{getPipelineServerName(project)}</b> is not fully ready. Review the error
+                    below, or ask your administrator to check its component status and event logs.
+                    If the issue cannot be resolved, you can delete the server and configure a new
+                    one. Deleting it permanently removes its associated resources
                   </StackItem>
 
                   {errorMessage && (
