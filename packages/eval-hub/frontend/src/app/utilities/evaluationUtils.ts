@@ -354,6 +354,62 @@ export const getResultScore = (job: EvaluationJob, includeMetricUnit = true): st
   return '-';
 };
 
+/** Summary shown in the Runs table; raw metric values remain available on the results page. */
+export const getRunTableResult = (job: EvaluationJob): string => {
+  if (
+    job.status.state === 'pending' ||
+    job.status.state === 'running' ||
+    job.status.state === 'stopping'
+  ) {
+    return '-';
+  }
+
+  const results = job.results.benchmarks ?? [];
+  const hasEvaluatedBenchmark =
+    results.some(
+      (benchmark) =>
+        benchmark.test?.pass != null ||
+        benchmark.test?.primary_score != null ||
+        (benchmark.metrics &&
+          Object.values(benchmark.metrics).some(
+            (value) => typeof value === 'number' && Number.isFinite(value),
+          )),
+    ) || (job.status.benchmarks ?? []).some((benchmark) => benchmark.status === 'completed');
+  const score = getResultScore(job);
+  // A failed run may have started a runner without evaluating a benchmark. Its job-level
+  // score alone must not make that attempt look like it produced a result.
+  const hasCompletedJobResult =
+    job.status.state === 'completed' && (score !== '-' || job.results.test?.pass != null);
+  if (!hasEvaluatedBenchmark && !hasCompletedJobResult) {
+    return '-';
+  }
+  if (score.endsWith('%')) {
+    return score;
+  }
+
+  // Failed suites can have fewer result entries than configured benchmarks.
+  const total = Math.max(
+    job.benchmarks?.length ?? 0,
+    job.collection?.benchmarks?.length ?? 0,
+    job.status.benchmarks?.length ?? 0,
+    results.length,
+  );
+  if (!total) {
+    return '-';
+  }
+
+  const hasBenchmarkPassOutcome = results.some((benchmark) => benchmark.test?.pass != null);
+  if (total > 1 && !hasBenchmarkPassOutcome && job.results.test?.pass === true) {
+    return '-';
+  }
+
+  // Failed result entries may omit test.pass; only an explicit true counts as passing.
+  const passed = results.filter((benchmark) => benchmark.test?.pass === true).length;
+  const singleBenchmarkPass =
+    total === 1 && !hasBenchmarkPassOutcome && job.results.test?.pass === true ? 1 : 0;
+  return `${passed + singleBenchmarkPass}/${total} thresholds met`;
+};
+
 export const getBenchmarkResultScore = (
   job: EvaluationJob,
   benchmarkId: string,

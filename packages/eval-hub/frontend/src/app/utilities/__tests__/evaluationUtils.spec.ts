@@ -10,6 +10,7 @@ import {
   getFailedBenchmarkCount,
   getJobBenchmarks,
   getResultScore,
+  getRunTableResult,
   formatAsPercentage,
   formatBenchmarkScore,
   formatMetricValue,
@@ -749,6 +750,152 @@ describe('getResultScore', () => {
     // eslint-disable-next-line camelcase
     job.results = { benchmarks: [{ id: 'b1', test: { primary_score: 0.9 } }] };
     expect(getResultScore(job)).toBe('-');
+  });
+});
+
+describe('getRunTableResult', () => {
+  it('should retain a percentage result', () => {
+    expect(getRunTableResult(mockEvaluationJob({ score: 0.78 }))).toBe('78%');
+  });
+
+  it('should count benchmark thresholds for a raw metric result', () => {
+    const job = mockEvaluationJob();
+    /* eslint-disable camelcase */
+    job.benchmarks = [
+      {
+        id: 'throughput',
+        primary_score: { metric: 'output_tokens_per_second', lower_is_better: false },
+      },
+      { id: 'latency' },
+      { id: 'quality' },
+    ];
+    job.results.benchmarks = [
+      { id: 'throughput', test: { primary_score: 86, pass: true } },
+      { id: 'latency', test: { primary_score: 20, pass: false } },
+      { id: 'quality', test: { primary_score: 0.9, pass: true } },
+    ];
+    /* eslint-enable camelcase */
+
+    expect(getRunTableResult(job)).toBe('2/3 thresholds met');
+  });
+
+  it('should not show a partial result while a suite is running', () => {
+    const job = mockEvaluationJob({ collectionId: 'suite', state: 'running' });
+    job.collection = { id: 'suite', benchmarks: [{ id: 'a' }, { id: 'b' }] };
+    job.results.benchmarks = [{ id: 'a', test: { pass: true } }];
+
+    expect(getRunTableResult(job)).toBe('-');
+  });
+
+  it('should use the configured benchmark count for a partially failed suite', () => {
+    const job = mockEvaluationJob({ collectionId: 'suite', state: 'partially_failed' });
+    job.collection = { id: 'suite', benchmarks: [{ id: 'a' }, { id: 'b' }, { id: 'c' }] };
+    job.results.benchmarks = [{ id: 'a', test: { pass: true } }];
+
+    expect(getRunTableResult(job)).toBe('1/3 thresholds met');
+  });
+
+  it('should count all benchmarks when the configured and status arrays differ', () => {
+    const job = mockEvaluationJob({ state: 'partially_failed' });
+    job.status.benchmarks = [
+      { id: 'a', status: 'completed' },
+      { id: 'b', status: 'failed' },
+    ];
+    job.results.benchmarks = [{ id: 'a', test: { pass: true } }];
+
+    expect(getRunTableResult(job)).toBe('1/2 thresholds met');
+  });
+
+  it('should show zero passes when a failed suite has evaluated benchmarks without pass flags', () => {
+    const job = mockEvaluationJob({ collectionId: 'suite', state: 'partially_failed' });
+    job.collection = { id: 'suite', benchmarks: [{ id: 'a' }, { id: 'b' }, { id: 'c' }] };
+    job.status.benchmarks = [
+      { id: 'a', status: 'completed' },
+      { id: 'b', status: 'failed' },
+      { id: 'c', status: 'failed' },
+    ];
+    job.results.benchmarks = [{ id: 'a', metrics: { 'all.em': 0.4 } }, { id: 'b' }, { id: 'c' }];
+
+    expect(getRunTableResult(job)).toBe('0/3 thresholds met');
+  });
+
+  it('should not show a result for a failure before any benchmark was evaluated', () => {
+    const job = mockEvaluationJob({ collectionId: 'suite', state: 'failed' });
+    job.collection = { id: 'suite', benchmarks: [{ id: 'a' }, { id: 'b' }] };
+    job.status.benchmarks = [
+      { id: 'a', status: 'pending' },
+      { id: 'b', status: 'pending' },
+    ];
+    job.results.benchmarks = [{ id: 'a' }];
+
+    expect(getRunTableResult(job)).toBe('-');
+  });
+
+  it('should not show a stale score when a run failed before evaluating a benchmark', () => {
+    const job = mockEvaluationJob({ collectionId: 'suite', state: 'failed', score: 0.8 });
+    job.collection = { id: 'suite', benchmarks: [{ id: 'a' }, { id: 'b' }] };
+    job.status.benchmarks = [
+      // eslint-disable-next-line camelcase -- API field name
+      { id: 'a', status: 'failed', started_at: '2026-03-10T14:30:01Z' },
+      { id: 'b', status: 'pending' },
+    ];
+    job.results.benchmarks = [{ id: 'a', metrics: { accuracy: null } }];
+
+    expect(getRunTableResult(job)).toBe('-');
+  });
+
+  it('should show zero thresholds met when a failed run completed benchmark work', () => {
+    const job = mockEvaluationJob({ collectionId: 'suite', state: 'failed' });
+    job.collection = { id: 'suite', benchmarks: [{ id: 'a' }, { id: 'b' }] };
+    job.status.benchmarks = [
+      { id: 'a', status: 'completed' },
+      { id: 'b', status: 'failed' },
+    ];
+
+    expect(getRunTableResult(job)).toBe('0/2 thresholds met');
+  });
+
+  it('should use a job-level pass outcome for a single benchmark without a result entry', () => {
+    const job = mockEvaluationJob();
+    job.results.test = { pass: true };
+
+    expect(getRunTableResult(job)).toBe('1/1 thresholds met');
+  });
+
+  it('should not count a suite-level pass as one passed benchmark', () => {
+    const job = mockEvaluationJob({ collectionId: 'suite' });
+    job.collection = { id: 'suite', benchmarks: [{ id: 'a' }, { id: 'b' }] };
+    job.status.benchmarks = [
+      { id: 'a', status: 'completed' },
+      { id: 'b', status: 'completed' },
+    ];
+    job.results.test = { pass: true };
+
+    expect(getRunTableResult(job)).toBe('-');
+  });
+
+  it('should count benchmark results when a collection has no aggregate score', () => {
+    const job = mockEvaluationJob({ collectionId: 'suite' });
+    job.results.benchmarks = [
+      { id: 'a', test: { pass: false } },
+      { id: 'b', test: { pass: false } },
+    ];
+
+    expect(getRunTableResult(job)).toBe('0/2 thresholds met');
+  });
+
+  it('should include an evaluated benchmark without a pass flag in the total', () => {
+    const job = mockEvaluationJob({ collectionId: 'suite' });
+    job.results.benchmarks = [{ id: 'a', test: { pass: true } }, { id: 'b' }];
+
+    expect(getRunTableResult(job)).toBe('1/2 thresholds met');
+  });
+
+  it('should show no result when no benchmark was evaluated', () => {
+    const job = mockEvaluationJob({ collectionId: 'suite' });
+    job.results.benchmarks = [{ id: 'a' }];
+
+    expect(getRunTableResult(job)).toBe('-');
   });
 });
 
