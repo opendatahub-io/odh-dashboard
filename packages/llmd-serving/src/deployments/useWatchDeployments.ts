@@ -81,8 +81,9 @@ export const useWatchDeployments = (
     opts,
     pods.enabled,
   );
-  const deploymentPodsLoaded = pods.loaded && podWatchLoaded && !pods.error;
   const deploymentPodsError = pods.error ?? podWatchError;
+  const deploymentPodsLoaded = pods.loaded && podWatchLoaded && !deploymentPodsError;
+  const canDetermineStoppedState = !deploymentApi || deploymentPodsLoaded;
 
   const { kueueStatusByDeploymentKey, isLoading: kueueLoading } = useKueueStatusWithQueuePositions(
     [],
@@ -123,7 +124,11 @@ export const useWatchDeployments = (
         endpoints: getLLMdDeploymentEndpoints(llmInferenceService),
         // getLLMdDeploymentStatus uses the first matching Pod, so pass it only llminferenceservice-workload pods
         // so that leader, worker, prefill, and scheduler Pods are available for diagnostics but not used for status.
-        status: getLLMdDeploymentStatus(llmInferenceService, statusPods, kueueStatus),
+        status: getLLMdDeploymentStatus(
+          llmInferenceService,
+          canDetermineStoppedState ? statusPods : undefined,
+          kueueStatus,
+        ),
         podDiscovery: { pods: modelPods, loaded: deploymentPodsLoaded, error: deploymentPodsError },
       };
     });
@@ -132,6 +137,7 @@ export const useWatchDeployments = (
     deploymentPods,
     deploymentPodsLoaded,
     deploymentPodsError,
+    canDetermineStoppedState,
     llmInferenceServiceConfigs,
     kueueStatusByDeploymentKey,
   ]);
