@@ -127,7 +127,9 @@ export type WorkingProjectContextType = {
   registerProjectNavigationBlocker?: (reset: () => void) => () => void;
   /**
    * Registers the active feature's project-change behavior.
-   * Return the cleanup function from the owning effect. Only one handler is active.
+   * Prefer useProjectChangeHandler for feature components so callback updates do not replace the
+   * registration while a confirmation is pending. Return the cleanup function from the owning
+   * effect. Only one handler is active.
    * The shared selector owns confirmation, loading, errors, retry, and cancellation.
    */
   registerProjectChangeHandler?: (handler: WorkingProjectChangeHandler) => () => void;
@@ -210,6 +212,7 @@ export const WorkingProjectProvider: React.FC<WorkingProjectProviderProps> = ({
 
     changeHandler.current = { owner, handler };
     setHasProjectChangeHandler(true);
+    setProjectChangeError(undefined);
 
     return () => {
       if (changeHandler.current?.owner === owner) {
@@ -273,10 +276,13 @@ export const WorkingProjectProvider: React.FC<WorkingProjectProviderProps> = ({
     try {
       const request = pending.handler(pending.project);
       await request.onConfirm();
-      if (pendingProjectChangeRef.current === pending) {
-        pendingProjectChangeRef.current = undefined;
-        setPendingProjectChange(undefined);
-        setIsConfirmingProjectChange(false);
+      const currentPending = pendingProjectChangeRef.current;
+      if (!currentPending || currentPending === pending) {
+        if (currentPending === pending) {
+          pendingProjectChangeRef.current = undefined;
+          setPendingProjectChange(undefined);
+          setIsConfirmingProjectChange(false);
+        }
         return pending.project;
       }
     } catch (error: unknown) {

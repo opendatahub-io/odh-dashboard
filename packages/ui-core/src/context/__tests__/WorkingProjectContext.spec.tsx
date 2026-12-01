@@ -438,6 +438,48 @@ describe('WorkingProjectProvider', () => {
     expect(workingProject?.pendingProjectChange).toBeUndefined();
   });
 
+  it('should return the confirmed project when the owner cleans up during confirmation', async () => {
+    const onProjectChange = jest.fn();
+    let cleanup: (() => void) | undefined;
+    let workingProject: WorkingProjectContextType | undefined;
+
+    const Handler: React.FC = () => {
+      const { registerProjectChangeHandler } = useWorkingProject();
+
+      React.useLayoutEffect(() => {
+        cleanup = registerProjectChangeHandler?.(() => ({
+          description: 'First handler',
+          onConfirm: async () => {
+            cleanup?.();
+          },
+        }));
+      }, [registerProjectChangeHandler]);
+
+      workingProject = useWorkingProject();
+      return null;
+    };
+
+    render(
+      <WorkingProjectProvider
+        projects={[firstProject, secondProject]}
+        activeProject={firstProject}
+        onProjectChange={onProjectChange}
+      >
+        <Handler />
+      </WorkingProjectProvider>,
+    );
+
+    act(() => workingProject?.requestProjectChange?.(secondProject));
+
+    let confirmedProject: ProjectIdentity | undefined;
+    await act(async () => {
+      confirmedProject = await workingProject?.confirmProjectChange?.();
+    });
+
+    expect(confirmedProject).toEqual(secondProject);
+    expect(workingProject?.pendingProjectChange).toBeUndefined();
+  });
+
   it('should clear dirty state before selecting a project during confirmation', async () => {
     let isDirty = true;
     const resetDirtyState = jest.fn(() => {
