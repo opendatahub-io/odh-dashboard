@@ -41,6 +41,7 @@ const externalModelFixture = 'resources/maas/ExternalModelPortal.yaml';
 const providerFixture = 'resources/maas/ExternalProviderPortal.yaml';
 const subscriptionFixture = 'resources/maas/MaaSSubscriptionPortal.yaml';
 const authPolicyFixture = 'resources/maas/MaaSAuthPolicyPortal.yaml';
+const configuredClusterAuth = Cypress.env('CLUSTER_AUTH') as string | undefined;
 type PortalSetupDetails = {
   portalUrl: string;
   tenantName: string;
@@ -58,12 +59,12 @@ describe('MaaS Portal role access and API-key lifecycle', () => {
   let keyCreationAttempted = false;
 
   before(() => {
+    Cypress.env('CLUSTER_AUTH', 'oidc');
     cy.step('Prepare MaaS Portal OIDC and cluster access');
     cy.task<PortalSetupDetails>('maasPortalSetup', null, { timeout: 1200000, log: false }).then(
       (details) => {
         portalDetails = details;
         projectName = details.tenantNamespace;
-        Cypress.env('CLUSTER_AUTH', 'oidc');
         const accessReplacements = {
           MAAS_NAMESPACE: projectName,
           ORGANIZATION_ID: details.organizationId,
@@ -114,6 +115,7 @@ describe('MaaS Portal role access and API-key lifecycle', () => {
   });
 
   after(() => {
+    Cypress.env('CLUSTER_AUTH', configuredClusterAuth ?? '');
     if (!portalDetails) {
       return;
     }

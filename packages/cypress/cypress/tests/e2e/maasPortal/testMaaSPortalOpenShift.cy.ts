@@ -56,6 +56,7 @@ const apiKeyName = `portal-oc-key-${suffix}`;
 const runPortalOnlyE2E =
   Cypress.env('ENABLE_MAAS_PORTAL_ONLY_E2E') === true ||
   Cypress.env('ENABLE_MAAS_PORTAL_ONLY_E2E') === 'true';
+const configuredClusterAuth = Cypress.env('CLUSTER_AUTH') as string | undefined;
 
 describe('MaaS Portal API keys with OpenShift authentication', () => {
   let dscSnapshot: MaaSPortalDscSnapshot | undefined;
@@ -79,7 +80,8 @@ describe('MaaS Portal API keys with OpenShift authentication', () => {
           portalUrl = url;
         });
     } else {
-      cy.step('Verify the gateway MaaS Portal is already enabled and available');
+      Cypress.env('CLUSTER_AUTH', 'openshift');
+    cy.step('Verify the gateway MaaS Portal is already enabled and available');
       ensureAdminOcSession();
       getEnabledOpenShiftMaaSPortalUrl().then((url) => {
         portalUrl = url;
@@ -113,6 +115,7 @@ describe('MaaS Portal API keys with OpenShift authentication', () => {
 
   after(() => {
     let restoreError: string | null = null;
+    Cypress.env('CLUSTER_AUTH', configuredClusterAuth ?? '');
     ensureAdminOcSession();
     if (dscSnapshot) {
       cy.step('Restore the DSC dashboard state captured before the portal-only switch');
