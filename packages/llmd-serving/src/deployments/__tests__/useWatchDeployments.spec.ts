@@ -180,6 +180,8 @@ describe('useWatchDeployments', () => {
   });
 
   it('should keep read-only models visible when config discovery is missing and pod access is denied', async () => {
+    const model = mockLLMInferenceServiceK8sResource({ name: 'model-1', isStopped: true });
+    mockUseWatchLLMInferenceService.mockReturnValue([[model], true, undefined]);
     const checkAccess = jest.fn().mockResolvedValue(false);
     const { result, rerender } = renderHook(() => useWatchDeployments(mockProject), {
       wrapper: withDeploymentApi(checkAccess, false),
@@ -188,6 +190,8 @@ describe('useWatchDeployments', () => {
       expect(result.current[0]?.[0].podDiscovery?.error?.message).toContain('Cannot watch pods'),
     );
     expect(result.current[1]).toBe(true);
+    expect(result.current[0]?.[0].model).toBe(model);
+    expect(result.current[0]?.[0].status?.stoppedStates).toBeUndefined();
     expect(mockUseWatchLLMInferenceServiceConfigs).toHaveBeenLastCalledWith(
       'test-project',
       undefined,
@@ -208,6 +212,8 @@ describe('useWatchDeployments', () => {
   });
 
   it('should keep models loaded when optional watches start or fail after access is granted', async () => {
+    const model = mockLLMInferenceServiceK8sResource({ name: 'model-1', isStopped: true });
+    mockUseWatchLLMInferenceService.mockReturnValue([[model], true, undefined]);
     const checkAccess = jest.fn().mockResolvedValue(true);
     mockUseWatchLLMInferenceServiceConfigs.mockImplementation((_ns, _labels, _options, enabled) => [
       [],
@@ -224,6 +230,7 @@ describe('useWatchDeployments', () => {
     });
 
     expect(result.current[1]).toBe(true);
+    expect(result.current[0]?.[0].status?.stoppedStates).toBeUndefined();
     await waitFor(() =>
       expect(mockUseLLMInferenceServicePods).toHaveBeenLastCalledWith(
         'test-project',
@@ -233,14 +240,36 @@ describe('useWatchDeployments', () => {
     );
     expect(result.current[1]).toBe(true);
     expect(result.current[0]?.[0].podDiscovery?.loaded).toBe(false);
+    expect(result.current[0]?.[0].status?.stoppedStates).toBeUndefined();
+
+    mockUseLLMInferenceServicePods.mockReturnValue([
+      [servingPod('workload', 'llminferenceservice-workload')],
+      true,
+      undefined,
+    ]);
+    rerender();
+    expect(result.current[0]?.[0].status?.stoppedStates).toMatchObject({
+      isStopped: false,
+      isStopping: true,
+    });
+
+    mockUseLLMInferenceServicePods.mockReturnValue([[], true, undefined]);
+    rerender();
+    expect(result.current[0]?.[0].status?.stoppedStates).toMatchObject({
+      isStopped: true,
+      isStopping: false,
+    });
 
     const podsError = new Error('Pod access revoked');
     const configError = new Error('Config error');
-    mockUseLLMInferenceServicePods.mockReturnValue([[], false, podsError]);
+    mockUseLLMInferenceServicePods.mockReturnValue([[], true, podsError]);
     mockUseWatchLLMInferenceServiceConfigs.mockReturnValue([[], false, configError]);
     rerender();
     expect(result.current[1]).toBe(true);
+    expect(result.current[0]?.[0].model).toBe(model);
+    expect(result.current[0]?.[0].podDiscovery?.loaded).toBe(false);
     expect(result.current[0]?.[0].podDiscovery?.error).toBe(podsError);
+    expect(result.current[0]?.[0].status?.stoppedStates).toBeUndefined();
     expect(result.current[2]).toEqual([]);
   });
 
