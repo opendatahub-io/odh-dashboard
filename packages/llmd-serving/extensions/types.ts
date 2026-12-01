@@ -1,5 +1,6 @@
 import type {
   DeployedModelServingDetails,
+  ModelServingEventsDiscovery,
   ModelServingPlatformWatchDeploymentsExtension,
   ModelServingDeleteModal,
   ModelServingStartStopAction,
@@ -75,6 +76,7 @@ export type TopologyConfigsExtensionsType =
 
 export type LLMDServingExtension =
   | AreaExtension
+  | ModelServingEventsDiscovery
   | ModelServingPlatformWatchDeploymentsExtension<LLMdDeployment>
   | DeployedModelServingDetails<LLMdDeployment, FetchStateObject<LLMInferenceServiceConfigKind[]>>
   | ModelServingDeploymentFormDataExtension<LLMdDeployment>
