@@ -46,6 +46,10 @@ type AttachConfigurationModalProps = {
   namespace: string;
   configurations: GuardrailConfiguration[];
   servers: GuardrailServer[];
+  // Loading/error state of the servers list: the create-mode
+  // name-collision check is only meaningful once the list has loaded.
+  serversLoaded?: boolean;
+  serversError?: Error;
   onClose: () => void;
   onAttached: (serverName: string) => void;
 };
@@ -55,6 +59,8 @@ const AttachConfigurationModal: React.FC<AttachConfigurationModalProps> = ({
   namespace,
   configurations,
   servers,
+  serversLoaded,
+  serversError,
   onClose,
   onAttached,
 }) => {
@@ -111,8 +117,15 @@ const AttachConfigurationModal: React.FC<AttachConfigurationModalProps> = ({
   // In create mode, warn when the typed name matches an existing
   // server — the atomic apply is an upsert, so submitting would
   // silently replace that server's configuration list.
+  // The collision check is only meaningful against a fully loaded list.
+  // While loading (or after a load failure) the name cannot be verified,
+  // and the apply is an upsert that would silently replace an existing
+  // server's configuration list — so creation is blocked until the list
+  // is available.
+  const serversUnavailable = isNewServer && (serversLoaded === false || !!serversError);
   const nameCollides =
     isNewServer &&
+    !serversUnavailable &&
     newServerName.trim() !== '' &&
     servers.some((s) => s.name === newServerName.trim());
   const targetServer = servers.find((s) => s.name === serverName);
@@ -181,6 +194,12 @@ const AttachConfigurationModal: React.FC<AttachConfigurationModalProps> = ({
     ? model !== null && model.name.trim() !== '' && isValidModelEndpoint(model.endpoint.trim())
     : !!targetServer?.modelEnvWired;
 
+  // A partially entered or invalid server-wide model must not be silently
+  // dropped from the request: the user clearly intends one, so the
+  // submission is blocked until it is completed or cleared.
+  const modelEntryInvalid =
+    isNewServer && integrationMode === 'direct' && model !== null && !serverModelValid;
+
   // Model requirements only apply to configurations being newly attached.
   const modellessNames =
     effectiveMode === 'direct' && !serverModelValid
@@ -202,8 +221,10 @@ const AttachConfigurationModal: React.FC<AttachConfigurationModalProps> = ({
   const isSubmitDisabled =
     selectedConfigNames.length === 0 ||
     modellessNames.length > 0 ||
+    modelEntryInvalid ||
     wouldDeleteServer ||
     nameCollides ||
+    serversUnavailable ||
     (isNewServer && (newServerName.trim() === '' || !serverNameValid)) ||
     (!isNewServer && !targetServer) ||
     isSubmitting;
@@ -393,6 +414,19 @@ const AttachConfigurationModal: React.FC<AttachConfigurationModalProps> = ({
                   </HelperText>
                 </FormHelperText>
               )}
+              {serversUnavailable && (
+                <FormHelperText>
+                  <HelperText>
+                    <HelperTextItem
+                      variant="error"
+                      data-testid="attach-configuration-servers-unavailable"
+                    >
+                      The servers list is unavailable, so the name cannot be checked. Try again once
+                      it loads.
+                    </HelperTextItem>
+                  </HelperText>
+                </FormHelperText>
+              )}
             </FormGroup>
           )}
           {isNewServer && (
@@ -427,13 +461,28 @@ const AttachConfigurationModal: React.FC<AttachConfigurationModalProps> = ({
             </FormGroup>
           )}
           {isNewServer && integrationMode === 'direct' && (
-            <GuardrailModelPicker
-              namespace={namespace}
-              noneLabel="None — configurations must carry their own model"
-              helperText="Server-wide model: configurations without their own model resolve through it (MAIN_MODEL_BASE_URL on the server)."
-              testIdPrefix="attach-configuration-model"
-              onChange={setModel}
-            />
+            <>
+              <GuardrailModelPicker
+                namespace={namespace}
+                noneLabel="None — configurations must carry their own model"
+                helperText="Server-wide model: configurations without their own model resolve through it (MAIN_MODEL_BASE_URL on the server)."
+                testIdPrefix="attach-configuration-model"
+                onChange={setModel}
+              />
+              {modelEntryInvalid && (
+                <FormHelperText>
+                  <HelperText>
+                    <HelperTextItem
+                      variant="error"
+                      data-testid="attach-configuration-model-invalid"
+                    >
+                      The server-wide model is incomplete — finish entering it or clear it to save
+                      without one.
+                    </HelperTextItem>
+                  </HelperText>
+                </FormHelperText>
+              )}
+            </>
           )}
           <FormGroup
             label="Configurations"

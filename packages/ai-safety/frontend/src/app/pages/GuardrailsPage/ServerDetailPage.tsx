@@ -72,7 +72,7 @@ const ServerDetailPage: React.FC = () => {
     namespace,
     name ?? null,
   );
-  const [servers, , , refreshServers] = useGuardrailServers(namespace);
+  const [servers, serversLoaded, serversError, refreshServers] = useGuardrailServers(namespace);
   const [configurations, , , refreshConfigurations] = useGuardrailConfigurations(namespace);
 
   const [attachTarget, setAttachTarget] = React.useState<AttachConfigurationTarget | null>(null);
@@ -487,6 +487,8 @@ const ServerDetailPage: React.FC = () => {
         namespace={namespace}
         configurations={configurations}
         servers={servers}
+        serversLoaded={serversLoaded}
+        serversError={serversError}
         onClose={() => setAttachTarget(null)}
         onAttached={() => {
           setAttachTarget(null);

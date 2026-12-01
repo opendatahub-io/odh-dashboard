@@ -105,7 +105,9 @@ func main() {
 	// An empty template namespace would broaden the BFF-credential catalog
 	// read from one namespace to every namespace in the cluster — reject
 	// it at startup rather than trusting callers to configure it.
-	if strings.TrimSpace(cfg.GuardrailsTemplateNamespace) == "" {
+	// Trim once here so the stored value and the emptiness check agree.
+	cfg.GuardrailsTemplateNamespace = strings.TrimSpace(cfg.GuardrailsTemplateNamespace)
+	if cfg.GuardrailsTemplateNamespace == "" {
 		logger.Error("guardrails template namespace must not be empty",
 			"hint", "set GUARDRAILS_TEMPLATE_NAMESPACE or --guardrails-template-namespace")
 		os.Exit(1)
@@ -128,10 +130,11 @@ func main() {
 		// The guardrail test path runs up to three sequential upstream
 		// calls (model discovery, checks, chat), each bounded by a 120s
 		// client timeout — a cold model can take over a minute on a
-		// single call. The write deadline must cover that path or the
-		// BFF abandons responses the repository is still computing.
-		// Other endpoints complete in seconds and are unaffected.
-		WriteTimeout: 6 * time.Minute,
+		// single call. The write deadline must cover that worst case
+		// (360s) plus time to write the response, or the BFF abandons
+		// responses the repository is still computing. Other endpoints
+		// complete in seconds and are unaffected.
+		WriteTimeout: 7 * time.Minute,
 		ErrorLog:     slog.NewLogLogger(logger.Handler(), slog.LevelError),
 	}
 

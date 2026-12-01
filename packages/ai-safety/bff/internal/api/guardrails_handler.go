@@ -526,6 +526,7 @@ func (app *App) ApplyGuardrailServerHandler(w http.ResponseWriter, r *http.Reque
 	detail, err := app.repositories.Guardrails.ApplyServer(client, ctx, namespace, serverName, request)
 	if err != nil {
 		var gatewayManaged *repositories.GatewayManagedError
+		var conflict *repositories.ServerConflictError
 		switch {
 		case apierrors.IsNotFound(err):
 			app.notFoundResponse(w, r)
@@ -533,7 +534,7 @@ func (app *App) ApplyGuardrailServerHandler(w http.ResponseWriter, r *http.Reque
 			app.conflictResponse(w, r, err)
 		case apierrors.IsForbidden(err):
 			app.forbiddenResponse(w, r, err.Error())
-		case errors.As(err, &gatewayManaged):
+		case errors.As(err, &gatewayManaged), errors.As(err, &conflict):
 			app.conflictResponse(w, r, err)
 		default:
 			// Validation errors from the repository (name, configuration
@@ -991,11 +992,16 @@ func (app *App) DeleteGuardrailConfigurationHandler(w http.ResponseWriter, r *ht
 
 	if err := app.repositories.Guardrails.DeleteConfiguration(client, ctx, namespace, name); err != nil {
 		var inUse *repositories.ConfigurationInUseError
+		var notManaged *repositories.NotDashboardManagedError
 		switch {
 		case apierrors.IsNotFound(err):
 			app.notFoundResponse(w, r)
 		case errors.As(err, &inUse):
 			app.conflictResponse(w, r, err)
+		case errors.As(err, &notManaged):
+			// Matching the update handler: hand-authored ConfigMaps are
+			// visible but not managed by the dashboard.
+			app.forbiddenResponse(w, r, err.Error())
 		default:
 			app.serverErrorResponse(w, r, err)
 		}

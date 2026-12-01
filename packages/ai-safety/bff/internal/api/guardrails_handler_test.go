@@ -670,7 +670,7 @@ func TestGetGuardrailServerHandler(t *testing.T) {
 }
 
 func TestGetGuardrailServerHandlerNotFound(t *testing.T) {
-	recorder, _ := setupGuardrailsRequest(t, http.MethodGet, "/api/v1/guardrails/deployments/missing?namespace=test-ns", true)
+	recorder, _ := setupGuardrailsRequest(t, http.MethodGet, "/api/v1/guardrails/servers/missing?namespace=test-ns", true)
 	assert.Equal(t, http.StatusNotFound, recorder.Code)
 }
 
@@ -883,7 +883,7 @@ func TestDeleteGuardrailServerHandlerForbidden(t *testing.T) {
 
 func TestDeleteGuardrailServerHandlerNotFound(t *testing.T) {
 	recorder, _ := setupGuardrailsRequest(
-		t, http.MethodDelete, "/api/v1/guardrails/deployments/missing?namespace=test-ns", true)
+		t, http.MethodDelete, "/api/v1/guardrails/servers/missing?namespace=test-ns", true)
 	assert.Equal(t, http.StatusNotFound, recorder.Code)
 }
 
@@ -1105,7 +1105,12 @@ func TestTestGuardrailServerConfigHandlerNotReady(t *testing.T) {
 	assert.Equal(t, http.StatusConflict, recorder.Code)
 }
 
-func TestTestGuardrailServerConfigHandlerNotWired(t *testing.T) {
+func TestTestGuardrailServerConfigHandlerModelDiscoveryFailure(t *testing.T) {
+	// The guardrail endpoint does not resolve (the status endpoint points
+	// at an in-cluster service): model discovery fails upstream, which
+	// must surface as an upstream error (502), not as a misleading
+	// not-wired or name-required 400. The genuine 400 wiring states are
+	// covered at the repository level with working discovery fixtures.
 	cr := guardrailsTestDeploymentCR()
 	cr.Object["status"] = map[string]interface{}{
 		"phase":    "Ready",
@@ -1114,8 +1119,8 @@ func TestTestGuardrailServerConfigHandlerNotWired(t *testing.T) {
 			map[string]interface{}{"type": "DeploymentReady", "status": "True"},
 		},
 	}
-	// Self-check rails need the main LLM, so a deployment without any model
-	// wiring is not testable.
+	// Self-check rails need the main LLM, so the discovery failure cannot
+	// fall back to the checks-only path.
 	client := &guardrailsFakeClient{
 		nemoGuardrails: []unstructured.Unstructured{cr},
 		configMaps: []corev1.ConfigMap{{
@@ -1130,36 +1135,12 @@ func TestTestGuardrailServerConfigHandlerNotWired(t *testing.T) {
 	recorder, _ := performGuardrailsRequest(t, client, http.MethodPost, "/api/v1/guardrails/servers/my-guardrails/configs/main-config/test?namespace=test-ns", map[string]interface{}{
 		"message": "hello",
 	})
-	assert.Equal(t, http.StatusBadRequest, recorder.Code)
-}
-
-func TestTestGuardrailServerConfigHandlerModelNameRequired(t *testing.T) {
-	// The deployment is wired only through the MAIN_MODEL_BASE_URL
-	// environment variable, its config carries no main model entry, and the
-	// guardrail endpoint does not resolve (the status endpoint points at an
-	// in-cluster service), so the model name cannot be determined. The
-	// self-check rails need the model, making the deployment untestable.
-	client := &guardrailsFakeClient{
-		nemoGuardrails: []unstructured.Unstructured{guardrailsTestReadyWiredDeploymentCR()},
-		configMaps: []corev1.ConfigMap{{
-			ObjectMeta: metav1.ObjectMeta{Namespace: "test-ns", Name: "guardrail-placeholder"},
-			Data: map[string]string{
-				"config.yaml": "rails:\n  input:\n    flows:\n      - self check input\n",
-			},
-		}},
-		allowList: true,
-	}
-
-	recorder, _ := performGuardrailsRequest(t, client, http.MethodPost, "/api/v1/guardrails/servers/my-guardrails/configs/main-config/test?namespace=test-ns", map[string]interface{}{
-		"message": "hello",
-	})
-	assert.Equal(t, http.StatusBadRequest, recorder.Code)
-
+	assert.Equal(t, http.StatusBadGateway, recorder.Code)
 	var body map[string]interface{}
 	require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &body))
 	errObj, ok := body["error"].(map[string]interface{})
 	require.True(t, ok, "expected error envelope")
-	assert.Contains(t, errObj["message"], "model name could not be determined")
+	assert.Contains(t, errObj["message"], "model discovery")
 }
 
 func TestTestGuardrailServerConfigHandlerUpstreamError(t *testing.T) {

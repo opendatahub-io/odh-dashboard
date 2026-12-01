@@ -45,7 +45,11 @@ export const useGuardrailTemplate = (
     },
     [name, namespace],
   );
-  return useFetchState<GuardrailTemplateDetail | null>(callback, null);
+  return useFetchState<GuardrailTemplateDetail | null>(callback, null, {
+    // A stale detail must not flash when the identity (name/namespace)
+    // changes before the new fetch resolves.
+    initialPromisePurity: true,
+  });
 };
 
 export const useGuardrailConfigurations = (
@@ -80,7 +84,11 @@ export const useGuardrailConfiguration = (
     },
     [namespace, name],
   );
-  return useFetchState<GuardrailConfigurationDetail | null>(callback, null);
+  return useFetchState<GuardrailConfigurationDetail | null>(callback, null, {
+    // A stale detail must not flash when the identity (name/namespace)
+    // changes before the new fetch resolves.
+    initialPromisePurity: true,
+  });
 };
 
 export const useGuardrailServers = (
@@ -114,7 +122,11 @@ export const useGuardrailServer = (
     },
     [namespace, name],
   );
-  return useFetchState<GuardrailServerDetail | null>(callback, null);
+  return useFetchState<GuardrailServerDetail | null>(callback, null, {
+    // A stale detail must not flash when the identity (name/namespace)
+    // changes before the new fetch resolves.
+    initialPromisePurity: true,
+  });
 };
 
 export const useServingModels = (

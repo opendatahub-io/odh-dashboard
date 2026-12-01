@@ -63,7 +63,7 @@ make run LOG_LEVEL=DEBUG
 | `-mock-bff-clients` | `MOCK_BFF_CLIENTS` | Use mock BFF clients (no real HTTP calls to other BFFs) |
 | `-guardrails-template-namespace` | `GUARDRAILS_TEMPLATE_NAMESPACE` | Namespace holding the guardrail template ConfigMaps (default `redhat-ods-applications`) |
 | `-guardrails-dial-map` | `GUARDRAILS_DIAL_MAP` | Local dev only: map guardrail service hostnames to alternate dial addresses (see below) |
-| `-guardrails-route-suffix` | `GUARDRAILS_ROUTE_SUFFIX` | Local dev only: reach guardrails through routes (`<name>-<namespace>.<suffix>`) with `GUARDRAILS_ROUTE_CAS` PEM bundle instead of service URLs (see below) |
+| `-guardrails-route-suffix` | `GUARDRAILS_ROUTE_SUFFIX` | Local dev only: reach guardrails through routes (`<name>-<namespace>.<suffix>`) instead of service URLs; trust the ingress CA via `BUNDLE_PATHS` (see below) |
 
 TLS: If both `cert-file` and `key-file` are provided the server starts with HTTPS.
 
@@ -96,10 +96,14 @@ wildcards. Unset (the default, and in-cluster deployments) the map changes
 nothing.
 
 Alternatively, skip port-forwards entirely by reaching the guardrails through
-their OpenShift routes (every deployment exposes one at
-`<name>-<namespace>.<apps-domain>`, reachable from outside the cluster). Route
-certificates are signed by the ingress operator CA, so extract it once and
-trust it through `BUNDLE_PATHS`:
+their OpenShift routes (deployments created with `exposeRoute: true` expose
+one at `<name>-<namespace>.<apps-domain>`, reachable from outside the
+cluster; a deployment with `exposeRoute` disabled has no route — use the
+port-forward procedure above for those). Route certificates are signed by
+the ingress operator CA. The extracted bundle below is a convenience for
+local development; on a managed cluster, prefer obtaining the ingress CA
+bundle from your cluster administrator or the cluster's documentation
+rather than trusting the chain observed on the wire:
 
 ```shell
 # One time: extract the router CA from the served certificate chain

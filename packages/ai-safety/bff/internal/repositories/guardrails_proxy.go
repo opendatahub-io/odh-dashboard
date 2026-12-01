@@ -153,8 +153,9 @@ func (r *GuardrailsRepository) TestServerConfig(
 	if modelName == "" {
 		modelName = resolveConfigMainModel(client, ctx, namespace, entry)
 	}
+	var modelDiscoveryErr error
 	if modelName == "" {
-		modelName = fetchGuardrailModelName(ctx, httpClient, endpoint, token)
+		modelName, modelDiscoveryErr = fetchGuardrailModelName(ctx, httpClient, endpoint, token)
 	}
 	includeChat := true
 	if modelName == "" {
@@ -162,11 +163,19 @@ func (r *GuardrailsRepository) TestServerConfig(
 		// detection, masking) is fully testable without a model: the check
 		// verdict is the result. Only the self-check family needs a model.
 		if configRailsRequireModel(client, ctx, namespace, entry) {
+			if modelDiscoveryErr != nil {
+				// The service could not be asked which model it serves —
+				// an upstream failure, not an unwired model.
+				return nil, &GuardrailUpstreamError{Detail: modelDiscoveryErr.Error()}
+			}
 			if hasMainModelBaseURL(item) {
 				return nil, &ModelNameRequiredError{Name: serverName}
 			}
 			return nil, &ModelNotWiredError{Name: serverName}
 		}
+		// Checks-only configurations proceed even when discovery failed:
+		// their rails never call the model, so the outage does not affect
+		// the verdict.
 		includeChat = false
 	}
 
@@ -315,36 +324,42 @@ type guardrailModelsResponse struct {
 // only through the MAIN_MODEL_BASE_URL environment variable carry no model
 // name of their own; the guardrail still knows and reports it. Failures and
 // empty responses yield an empty string.
-func fetchGuardrailModelName(ctx context.Context, httpClient *http.Client, endpoint, token string) string {
+// fetchGuardrailModelName asks the guardrail service which model it is
+// wired to through its OpenAI-compatible /v1/models endpoint. A successful
+// response with no models returns ("", nil) — a legitimate no-model
+// service. Transport failures, non-200 responses, and unparseable bodies
+// return an error: the caller must not mistake an upstream outage for an
+// unwired model.
+func fetchGuardrailModelName(ctx context.Context, httpClient *http.Client, endpoint, token string) (string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(endpoint, "/")+"/v1/models", nil)
 	if err != nil {
-		return ""
+		return "", fmt.Errorf("building model discovery request: %w", err)
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 
 	resp, err := httpClient.Do(req)
 	if err != nil {
-		return ""
+		return "", fmt.Errorf("guardrail model discovery request failed: %w", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return ""
+		return "", fmt.Errorf("guardrail model discovery failed with status %d", resp.StatusCode)
 	}
 
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
-		return ""
+		return "", fmt.Errorf("reading guardrail model discovery response: %w", err)
 	}
 	var models guardrailModelsResponse
 	if err := json.Unmarshal(body, &models); err != nil {
-		return ""
+		return "", fmt.Errorf("guardrail model discovery response is not valid JSON: %w", err)
 	}
 	for _, model := range models.Data {
 		if name := strings.TrimSpace(model.ID); name != "" {
-			return name
+			return name, nil
 		}
 	}
-	return ""
+	return "", nil
 }
 
 // guardrailChatResponse is the subset of the OpenAI-compatible chat completion

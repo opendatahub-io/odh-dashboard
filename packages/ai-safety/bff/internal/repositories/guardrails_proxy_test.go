@@ -308,6 +308,7 @@ func TestFetchGuardrailModelName(t *testing.T) {
 		name          string
 		handler       http.HandlerFunc
 		expectedModel string
+		expectError   bool
 	}{
 		{
 			name: "returns the first reported model id",
@@ -320,7 +321,7 @@ func TestFetchGuardrailModelName(t *testing.T) {
 			expectedModel: "Qwen/Qwen3-VL-30B-A3B-Instruct",
 		},
 		{
-			name: "empty data yields empty string",
+			name: "empty data yields empty string without error",
 			handler: func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
 				_, _ = w.Write([]byte(`{"data":[]}`))
@@ -328,18 +329,18 @@ func TestFetchGuardrailModelName(t *testing.T) {
 			expectedModel: "",
 		},
 		{
-			name: "unsupported endpoint yields empty string",
+			name: "non-200 is an upstream failure, not a missing model",
 			handler: func(w http.ResponseWriter, r *http.Request) {
 				w.WriteHeader(http.StatusNotFound)
 			},
-			expectedModel: "",
+			expectError: true,
 		},
 		{
-			name: "invalid JSON yields empty string",
+			name: "invalid JSON is an upstream failure, not a missing model",
 			handler: func(w http.ResponseWriter, r *http.Request) {
 				_, _ = w.Write([]byte(`not-json`))
 			},
-			expectedModel: "",
+			expectError: true,
 		},
 	}
 
@@ -348,7 +349,12 @@ func TestFetchGuardrailModelName(t *testing.T) {
 			server := httptest.NewServer(tt.handler)
 			defer server.Close()
 
-			model := fetchGuardrailModelName(context.Background(), server.Client(), server.URL, "test-token")
+			model, err := fetchGuardrailModelName(context.Background(), server.Client(), server.URL, "test-token")
+			if tt.expectError {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
 			assert.Equal(t, tt.expectedModel, model)
 		})
 	}
@@ -622,6 +628,69 @@ func TestTestServerConfigChecksOnlyWithoutModel(t *testing.T) {
 	assert.Equal(t, "I'm sorry, I can't respond to that.", result.Content)
 	assert.Empty(t, result.ModelResponse, "checks-only guardrails have no model response")
 	assert.False(t, chatCalled, "the chat endpoint must not be called without a model")
+}
+
+func TestTestServerConfigModelNameRequiredWhenEnvWired(t *testing.T) {
+	// The deployment is wired only through MAIN_MODEL_BASE_URL (the
+	// request's model name would override it), and discovery succeeds but
+	// reports no models: the model name cannot be determined. With
+	// self-check rails present the test is refused with the dedicated
+	// error, not an upstream failure.
+	const serviceHost = "my-envwired-guardrail.test-ns.svc.cluster.local"
+	server, caPEM := newGuardrailTLSServer(t, serviceHost, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/models" {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"data":[]}`))
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer server.Close()
+
+	cr := unstructured.Unstructured{Object: map[string]interface{}{
+		"apiVersion": "trustyai.opendatahub.io/v1alpha1",
+		"kind":       "NemoGuardrails",
+		"metadata":   map[string]interface{}{"namespace": "test-ns", "name": "my-envwired-guardrail"},
+		"spec": map[string]interface{}{
+			"nemoConfigs": []interface{}{map[string]interface{}{
+				"name":       "my-envwired-guardrail",
+				"configMaps": []interface{}{"guardrail-my-envwired-guardrail"},
+			}},
+			"env": []interface{}{map[string]interface{}{
+				"name": "MAIN_MODEL_BASE_URL", "value": "https://my-model.llm.svc.cluster.local:8000/v1",
+			}},
+		},
+		"status": map[string]interface{}{
+			"phase":    "Ready",
+			"endpoint": "https://" + serviceHost,
+			"conditions": []interface{}{
+				map[string]interface{}{"type": "DeploymentReady", "status": "True"},
+			},
+		},
+	}}
+	client := &fakeGuardrailsClient{
+		nemoGuardrails: []unstructured.Unstructured{cr},
+		configMaps: []corev1.ConfigMap{
+			{
+				ObjectMeta: metav1.ObjectMeta{Namespace: "test-ns", Name: "guardrail-my-envwired-guardrail"},
+				Data: map[string]string{
+					"config.yaml": "rails:\n  input:\n    flows:\n      - self check input\n",
+				},
+			},
+			{
+				ObjectMeta: metav1.ObjectMeta{Namespace: "test-ns", Name: "my-envwired-guardrail-ca-bundle"},
+				Data:       map[string]string{"service-ca.crt": caPEM},
+			},
+		},
+	}
+
+	repo := NewGuardrailsRepository(&GuardrailsLocalConfig{
+		DialMap: map[string]string{serviceHost: server.Listener.Addr().String()},
+	})
+	_, err := repo.TestServerConfig(client, context.Background(), "test-ns", "my-envwired-guardrail", "my-envwired-guardrail",
+		models.GuardrailTestRequest{Message: "hello"})
+	var nameRequired *ModelNameRequiredError
+	require.ErrorAs(t, err, &nameRequired)
 }
 
 func TestTestServerConfigSelfCheckRailsRequireModel(t *testing.T) {

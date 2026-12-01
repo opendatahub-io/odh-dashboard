@@ -159,6 +159,17 @@ func TestGetServingModels(t *testing.T) {
 	assert.True(t, models[0].Ready)
 }
 
+func TestServingEndpointWithoutPortUnavailable(t *testing.T) {
+	// A headless predictor whose address carries no explicit port would
+	// connect to port 80, which it does not serve: the model is surfaced
+	// without an endpoint (manual entry) rather than a broken one.
+	isvc := testInferenceService("my-ns", "headless-model", nil, map[string]interface{}{
+		"address": map[string]interface{}{"url": "http://headless-model-predictor.my-ns.svc.cluster.local"},
+	})
+	_, ok := newServingModelFromInferenceService(&isvc)
+	assert.False(t, ok, "portless endpoints must not surface as usable")
+}
+
 func TestServingEndpointAddressesFallback(t *testing.T) {
 	// An LLMInferenceService publishing its internal endpoint only
 	// through status.addresses (no status.address.url) still surfaces an

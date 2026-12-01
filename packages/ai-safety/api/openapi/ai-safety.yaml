@@ -161,6 +161,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '500':
           $ref: '#/components/responses/InternalServerError'
       operationId: listGuardrailConfigurations
@@ -458,9 +460,9 @@ paths:
       operationId: deleteGuardrailServer
       summary: Delete Guardrails Server
       description: >-
-        Deletes a guardrails server and the dashboard-created ConfigMap
-        copies for its configurations. User-managed ConfigMaps are never
-        deleted.
+        Deletes a guardrails server. Its configuration ConfigMaps are kept
+        as detached configurations the user manages from the
+        configurations tab.
   /api/v1/guardrails/servers/{name}/configs:
     summary: Path used to add a guardrail configuration to a server.
     post:
@@ -609,8 +611,8 @@ paths:
       operationId: removeGuardrailServerConfig
       summary: Remove a Guardrail Configuration from a Server
       description: >-
-        Removes a configuration from a guardrails server and deletes the
-        dashboard-created ConfigMaps for it. When the last configuration is
+        Detaches a configuration from a guardrails server; the ConfigMap
+        remains as a detached configuration. When the last configuration is
         removed, the server itself is deleted.
   /api/v1/guardrails/servers/{name}/configs/{configId}/test:
     summary: Path used to run a test message through a configuration.
@@ -1529,7 +1531,7 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/Error'
-      description: Conflict - Role Binding with the same name already exists
+      description: Conflict - the request conflicts with the current state of the resource (for example, the name is already in use or the operation is not valid for the resource's current state)
 
   parameters:
     id:

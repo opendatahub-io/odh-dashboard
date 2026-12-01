@@ -236,6 +236,8 @@ const GuardrailsPage: React.FC = () => {
         namespace={namespace}
         configurations={configurations}
         servers={servers}
+        serversLoaded={serversLoaded}
+        serversError={serversError}
         onClose={() => setAttachTarget(null)}
         onAttached={onConfigurationAttached}
       />

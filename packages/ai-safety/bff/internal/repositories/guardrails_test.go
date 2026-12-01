@@ -104,7 +104,11 @@ func (f *fakeGuardrailsClient) GetConfigMap(_ context.Context, namespace string,
 	}
 	for i := range f.configMaps {
 		if f.configMaps[i].Namespace == namespace && f.configMaps[i].Name == name {
-			return &f.configMaps[i], nil
+			// Return a copy: callers may mutate the returned ConfigMap,
+			// and the Kubernetes API never reflects that back into the
+			// stored object without an explicit update.
+			clone := f.configMaps[i]
+			return &clone, nil
 		}
 	}
 	return nil, apierrors.NewNotFound(schema.GroupResource{Group: "", Resource: "configmaps"}, name)
@@ -756,11 +760,11 @@ func TestSetDefaultConfigOnGatewayManagedServer(t *testing.T) {
 }
 
 func TestAttachConfigurationToGatewayManagedServer(t *testing.T) {
-	// Attaches to gateway-managed servers are allowed: creating a
-	// multi-config gateway server attaches one configuration at a time,
-	// and the first attach creates the server with aiGatewayMode. The UI
-	// prevents attaching to existing gateway servers; remove and
-	// set-default carry the mutation guard.
+	// Gateway-managed servers cannot gain configurations, matching
+	// ApplyServer, RemoveConfigFromServer, and SetDefaultConfig: the
+	// operator manages their configuration copies in the AI Gateway
+	// infra namespace. (Creating a gateway server goes through the
+	// atomic apply, which carries the complete configuration set.)
 	configCM := testConfigMap("test-ns", "my-config",
 		map[string]string{"nemo-guardrails-config": "true"},
 		map[string]string{"config.yaml": passthroughConfigYAML})
@@ -772,11 +776,15 @@ func TestAttachConfigurationToGatewayManagedServer(t *testing.T) {
 	}
 
 	repo := NewGuardrailsRepository(nil)
-	server, err := repo.AttachConfigurationToServer(
+	_, err := repo.AttachConfigurationToServer(
 		client, context.Background(), "test-ns", "my-guardrails",
 		models.GuardrailConfigAttachRequest{ConfigID: "my-config", ConfigurationName: "my-config"})
-	require.NoError(t, err)
-	assert.Len(t, server.Configs, 2, "the configuration was attached")
+	var gatewayManaged *GatewayManagedError
+	require.ErrorAs(t, err, &gatewayManaged)
+
+	// The CR was not modified.
+	entries, _, _ := unstructured.NestedSlice(client.nemoGuardrails[0].Object, "spec", "nemoConfigs")
+	require.Len(t, entries, 1)
 }
 
 func TestApplyServerCreate(t *testing.T) {
@@ -1119,6 +1127,49 @@ func TestApplyServerMultiConfigMapImplicitDefault(t *testing.T) {
 	require.Len(t, entries, 1)
 	entry := entries[0].(map[string]interface{})
 	assert.Equal(t, true, entry["default"])
+}
+
+func TestApplyServerRejectsAmbiguousSharedConfigMap(t *testing.T) {
+	// Two entries referencing the same ConfigMap: the request cannot say
+	// which entry a selection of that ConfigMap means, so the apply is
+	// rejected instead of silently keeping one and dropping the other.
+	configCM := testConfigMap("test-ns", "shared-config",
+		map[string]string{"nemo-guardrails-config": "true", "opendatahub.io/dashboard": "true"},
+		map[string]string{"config.yaml": passthroughConfigYAML})
+	cr := deploymentCR()
+	require.NoError(t, unstructured.SetNestedSlice(cr.Object, []interface{}{
+		map[string]interface{}{
+			"name":       "entry-one",
+			"configMaps": []interface{}{"shared-config"},
+			"default":    true,
+		},
+		map[string]interface{}{
+			"name":       "entry-two",
+			"configMaps": []interface{}{"shared-config"},
+			"default":    false,
+		},
+	}, "spec", "nemoConfigs"))
+
+	client := &fakeGuardrailsClient{
+		configMaps:     []corev1.ConfigMap{configCM},
+		nemoGuardrails: []unstructured.Unstructured{cr},
+	}
+
+	repo := NewGuardrailsRepository(nil)
+	_, err := repo.ApplyServer(client, context.Background(), "test-ns", "my-guardrails",
+		models.GuardrailServerApplyRequest{
+			Configurations: []models.GuardrailConfigSpec{
+				{ConfigurationName: "shared-config", Default: true},
+			},
+		})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "entry-one")
+	assert.Contains(t, err.Error(), "entry-two")
+	assert.Contains(t, err.Error(), "shared-config")
+
+	// The CR was not modified.
+	entries, _, _ := unstructured.NestedSlice(client.nemoGuardrails[0].Object, "spec", "nemoConfigs")
+	require.Len(t, entries, 2)
 }
 
 func TestApplyServerNewEntryIDAvoidsRetainedCollision(t *testing.T) {

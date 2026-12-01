@@ -3,11 +3,11 @@ package repositories
 import (
 	"context"
 	"fmt"
-	"github.com/opendatahub-io/ai-safety/bff/internal/constants"
 	"net/url"
 	"sort"
 	"strings"
 
+	"github.com/opendatahub-io/ai-safety/bff/internal/constants"
 	k8s "github.com/opendatahub-io/ai-safety/bff/internal/integrations/kubernetes"
 	"github.com/opendatahub-io/ai-safety/bff/internal/models"
 
@@ -116,8 +116,10 @@ func newServingModelFromLLMInferenceService(item *unstructured.Unstructured) (mo
 //   - a /v1 suffix, which OpenAI-compatible servers serve chat completions under.
 //
 // Note: unlike the model-serving stack's fuller derivation, headless predictor
-// services whose address URL carries no port are not special-cased here; those
-// resources are surfaced without an endpoint and fall back to manual entry.
+// services whose address URL carries no port are not special-cased here —
+// an address without an explicit port is surfaced WITHOUT an endpoint: the
+// URL would connect to port 80, which the predictor does not serve. Those
+// resources fall back to manual entry.
 func servingEndpoint(item *unstructured.Unstructured) (string, bool) {
 	address, found, _ := unstructured.NestedString(item.Object, "status", "address", "url")
 	if !found || strings.TrimSpace(address) == "" {
@@ -133,6 +135,12 @@ func servingEndpoint(item *unstructured.Unstructured) (string, bool) {
 
 	parsed, err := url.Parse(address)
 	if err != nil || parsed.Host == "" {
+		return "", false
+	}
+	if parsed.Port() == "" {
+		// A URL without an explicit port connects to port 80, which
+		// headless predictors do not serve — unusable, fall back to
+		// manual entry.
 		return "", false
 	}
 	if item.GetAnnotations()[constants.EnableAuthAnnotation] != "true" {
@@ -156,8 +164,13 @@ func internalAddressFromList(item *unstructured.Unstructured) string {
 			continue
 		}
 		addressURL, _ := entry["url"].(string)
-		if strings.Contains(addressURL, ".svc.cluster.local") {
-			return addressURL
+		// Match the parsed hostname suffix, not a substring anywhere in
+		// the URL (a path or query could otherwise match).
+		if parsed, err := url.Parse(addressURL); err == nil {
+			hostname := parsed.Hostname()
+			if strings.HasSuffix(hostname, ".svc") || strings.HasSuffix(hostname, ".svc.cluster.local") {
+				return addressURL
+			}
 		}
 	}
 	return ""

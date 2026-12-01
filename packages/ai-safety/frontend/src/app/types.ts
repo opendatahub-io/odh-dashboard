@@ -86,6 +86,8 @@ export type GuardrailConfigurationUpsertRequest = {
   /** Clone this template's full file set into the namespace. */
   templateName?: string;
   templateNamespace?: string;
+  /** Optional model wiring recorded in the cloned config.yaml. */
+  model?: GuardrailModelWiring;
 };
 
 export type GuardrailConfigFile = {

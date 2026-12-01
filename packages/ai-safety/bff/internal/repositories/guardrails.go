@@ -288,6 +288,18 @@ func (e *GatewayManagedError) Error() string {
 		e.Server)
 }
 
+// ServerConflictError reports that a server update kept conflicting with
+// a concurrent writer and ran out of retries.
+type ServerConflictError struct {
+	Server string
+}
+
+func (e *ServerConflictError) Error() string {
+	return fmt.Sprintf(
+		"guardrails server %s could not be updated after repeated conflicts with a concurrent writer; retry the change",
+		e.Server)
+}
+
 // ConfigurationInUseError reports a delete attempt against a configuration
 // referenced by a guardrails server. Detach it from the server first.
 type ConfigurationInUseError struct {
@@ -502,7 +514,7 @@ func (r *GuardrailsRepository) ApplyServer(
 			}
 		}
 		if updatedCR == nil {
-			return nil, fmt.Errorf("failed to update server %s after retries", name)
+			return nil, &ServerConflictError{Server: name}
 		}
 	}
 
@@ -554,8 +566,10 @@ func (r *GuardrailsRepository) buildApplyNemoConfigs(
 		}
 	}
 
-	// Index entries by the ConfigMaps they reference.
-	entryIndexByConfigMap := map[string]int{}
+	// Index entries by the ConfigMaps they reference — all of them: a
+	// ConfigMap referenced by several entries is ambiguous, and the
+	// request cannot say which entry the selection means.
+	entriesByConfigMap := map[string][]int{}
 	for i, e := range rawEntries {
 		raw, ok := e.(map[string]interface{})
 		if !ok {
@@ -564,19 +578,37 @@ func (r *GuardrailsRepository) buildApplyNemoConfigs(
 		if configMaps, ok := raw["configMaps"].([]interface{}); ok {
 			for _, cm := range configMaps {
 				if cmName, ok := cm.(string); ok {
-					entryIndexByConfigMap[cmName] = i
+					entriesByConfigMap[cmName] = append(entriesByConfigMap[cmName], i)
 				}
 			}
 		}
 	}
 
 	// Entries matched by the request — any entry referencing a requested
-	// configuration's ConfigMap is retained through that selection.
+	// configuration's ConfigMap is retained through that selection. A
+	// ConfigMap referenced by more than one entry is rejected: silently
+	// picking one (or dropping the others as deselected) would change
+	// which guardrails the server hosts.
 	matchedEntryIdx := map[int]bool{}
 	for _, config := range request.Configurations {
-		if idx, ok := entryIndexByConfigMap[config.ConfigurationName]; ok {
-			matchedEntryIdx[idx] = true
+		candidates, ok := entriesByConfigMap[config.ConfigurationName]
+		if !ok {
+			continue
 		}
+		if len(candidates) > 1 {
+			entryNames := make([]string, 0, len(candidates))
+			for _, idx := range candidates {
+				if raw, ok := rawEntries[idx].(map[string]interface{}); ok {
+					if nameVal, ok := raw["name"].(string); ok {
+						entryNames = append(entryNames, nameVal)
+					}
+				}
+			}
+			return nil, fmt.Errorf(
+				"configuration %s is referenced by several server entries (%s); the dashboard cannot determine which entry to keep — remove the duplicate references from the server first",
+				config.ConfigurationName, strings.Join(entryNames, ", "))
+		}
+		matchedEntryIdx[candidates[0]] = true
 	}
 
 	// Preservation pass first: unmatched entries hosting at least one
@@ -651,8 +683,15 @@ func (r *GuardrailsRepository) buildApplyNemoConfigs(
 	emittedIdx := map[int]bool{}
 	for i, config := range request.Configurations {
 		isDefault := config.Default || (defaultCount == 0 && i == 0)
-		entryIdx, ok := entryIndexByConfigMap[config.ConfigurationName]
-		if ok {
+		// Ambiguity (several entries referencing this ConfigMap) was
+		// already rejected above; at most one candidate remains.
+		var entryIdx int
+		hasMatch := false
+		if candidates, ok := entriesByConfigMap[config.ConfigurationName]; ok && len(candidates) == 1 {
+			entryIdx = candidates[0]
+			hasMatch = true
+		}
+		if hasMatch {
 			// Preserve the matched entry (its ID, configMaps, and any
 			// custom fields); update only the default flag. An entry
 			// referencing several ConfigMaps can be selected through
@@ -1213,12 +1252,14 @@ func (r *GuardrailsRepository) AttachConfigurationToServer(
 	}
 	serverExists := err == nil
 	if serverExists {
-		// Note: no gateway-managed guard here. Creating a multi-config
-		// gateway server attaches configurations one at a time — the
-		// first creates the server with aiGatewayMode, and the rest
-		// attach to it. Blocking attaches to gateway-managed servers
-		// would break that flow. The UI prevents attaching to existing
-		// gateway servers; remove and set-default remain guarded.
+		// Gateway-managed servers cannot gain configurations, matching
+		// ApplyServer, RemoveConfigFromServer, and SetDefaultConfig. (A
+		// gateway server is created with its complete configuration set
+		// through the atomic apply; the sequential attach flow this
+		// endpoint once served no longer exists.)
+		if nestedBool(item, "spec", "aiGatewayMode") {
+			return nil, &GatewayManagedError{Server: serverName}
+		}
 		for _, entry := range nestedNemoConfigs(item) {
 			if entry.Name == request.ConfigID {
 				return nil, &ConfigIDExistsError{Server: serverName, ConfigID: request.ConfigID}
