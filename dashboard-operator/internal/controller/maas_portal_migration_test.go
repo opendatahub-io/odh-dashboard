@@ -62,6 +62,8 @@ func TestLegacyMaaSPortalCleanupIsScopedAndIdempotent(t *testing.T) {
 	ctx := context.Background()
 	legacy := legacyPortalTestObjects()
 	preserved := []client.Object{
+		&rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: "unrelated-portal-role", Labels: map[string]string{labels.PlatformPartOf: legacyMaaSPortalName}}},
+		&rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{Name: "unrelated-portal-binding", Labels: map[string]string{labels.PlatformPartOf: legacyMaaSPortalName}}},
 		&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: maasPortalFederationConfigMapName, Namespace: maasPortalTestNamespace, Labels: map[string]string{labels.PlatformPartOf: maasPortalPartOf}}},
 		&corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: maasPortalDeploymentName, Namespace: maasPortalTestNamespace, Labels: map[string]string{"app.kubernetes.io/part-of": legacyMaaSPortalName}}},
 		&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "core-config", Namespace: maasPortalTestNamespace, Labels: map[string]string{labels.PlatformPartOf: "dashboard", "app.kubernetes.io/part-of": legacyMaaSPortalName}}},
