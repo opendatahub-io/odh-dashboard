@@ -1,5 +1,6 @@
 import { MetadataAnnotation, type SecretKind } from '@odh-dashboard/k8s-core';
 import { mockConnectionTypeConfigMapObj } from '@odh-dashboard/k8s-core/__mocks__/mockConnectionType';
+import { mockCustomSecretK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockSecretK8sResource';
 import type { SecretOps } from '@odh-dashboard/plugin-core';
 import { ModelLocationType, type WizardFormData } from '../../../shared/types/form-data';
 import type { DeployExtension } from '../deploying/useDeployMethod';
@@ -163,4 +164,60 @@ describe('deployModel', () => {
       expect(secretOps.getSecret).not.toHaveBeenCalled();
     },
   );
+
+  it('should submit an LLMD PVC URI without creating or reattaching a connection', async () => {
+    const uri = 'pvc://models/weights';
+    const wizardState = {
+      project: { projectName: 'test-project' },
+      modelLocationData: {
+        data: {
+          type: ModelLocationType.PVC,
+          fieldValues: { URI: uri },
+          additionalFields: { pvcConnection: 'models' },
+        },
+      },
+      createConnectionData: { data: {} },
+      huggingFaceApiKey: { data: { token: '' } },
+    } as unknown as WizardFormData['state'];
+    const resource = {
+      apiVersion: 'serving.kserve.io/v1alpha2',
+      kind: 'LLMInferenceService',
+      metadata: { name: 'pvc-model', namespace: 'test-project', annotations: {} },
+      spec: { model: { uri } },
+    };
+    const secretOps: jest.Mocked<SecretOps> = {
+      createSecret: jest.fn(async (secret) => secret),
+      getSecret: jest.fn(async (namespace, name) =>
+        mockCustomSecretK8sResource({ name, namespace, data: {} }),
+      ),
+      deleteSecret: jest.fn(),
+      patchSecretWithOwnerReference: jest.fn(),
+      patchSecretWithProtocolAnnotation: jest.fn(),
+    };
+    const deploy = jest.fn(async (...args: Parameters<DeployExtension['deploy']>) => ({
+      modelServingPlatformId: 'llmd-serving',
+      model: args[4] ?? resource,
+    }));
+
+    await deployModel(
+      wizardState,
+      {},
+      secretOps,
+      'previous-connection',
+      { platform: 'llmd-serving', isActive: true, priority: 0, deploy },
+      undefined,
+      resource,
+    );
+
+    expect(secretOps.createSecret).not.toHaveBeenCalled();
+    expect(secretOps.getSecret).not.toHaveBeenCalled();
+    expect(deploy).toHaveBeenCalledTimes(2);
+    const [dryRun, submission] = deploy.mock.calls;
+    expect(dryRun[4]).toEqual(resource);
+    expect(dryRun[7]).toBe(true);
+    expect(dryRun[8]).toBeUndefined();
+    expect(submission[4]).toEqual(resource);
+    expect(submission[7]).toBe(false);
+    expect(submission[8]).toBeUndefined();
+  });
 });
