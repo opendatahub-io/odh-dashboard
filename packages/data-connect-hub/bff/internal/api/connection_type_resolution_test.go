@@ -100,22 +100,18 @@ func TestConnectionTypeResolution(t *testing.T) {
 func TestConnectionTypeResolutionUpstreamResponses(t *testing.T) {
 	for _, single := range []bool{false, true} {
 		for _, tc := range []struct {
-			name, body   string
-			status, want int
+			name, body                   string
+			status, listWant, singleWant int
 		}{
-			{"forbidden", `{"code":"403","message":"denied"}`, 403, 403},
-			{"unavailable", `{"code":"503","message":"unavailable"}`, 503, 503},
-			{"not found", `{"code":"404","message":"missing"}`, 404, 404},
-			{"invalid json", `{`, 200, 500},
-			{"missing provider", `{"metadata":{"id":"550e8400-e29b-41d4-a716-446655440003"},"resource":{}}`, 200, 500},
-			{"mismatched type", `{"metadata":{"id":"550e8400-e29b-41d4-a716-446655440099"},"resource":{"provider":"s3"}}`, 200, 500},
-			{"missing credentials fields", `{"metadata":{"id":"550e8400-e29b-41d4-a716-446655440003","created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:00:00Z"},"resource":{"name":"PostgreSQL","provider":"postgres"}}`, 200, 500},
-			{"null credentials fields", `{"metadata":{"id":"550e8400-e29b-41d4-a716-446655440003","created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:00:00Z"},"resource":{"name":"PostgreSQL","provider":"postgres","credentials_fields":null}}`, 200, 500},
+			{"forbidden", `{"code":"403","message":"denied"}`, 403, 403, 403},
+			{"unavailable", `{"code":"503","message":"unavailable"}`, 503, 503, 503},
+			{"not found", `{"code":"404","message":"missing"}`, 404, 404, 200},
+			{"invalid json", `{`, 200, 500, 500},
+			{"missing provider", `{"metadata":{"id":"550e8400-e29b-41d4-a716-446655440003"},"resource":{}}`, 200, 500, 500},
+			{"mismatched type", `{"metadata":{"id":"550e8400-e29b-41d4-a716-446655440099","created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:00:00Z"},"resource":{"name":"S3","provider":"s3","credentials_fields":[]}}`, 200, 200, 500},
+			{"missing credentials fields", `{"metadata":{"id":"550e8400-e29b-41d4-a716-446655440003","created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:00:00Z"},"resource":{"name":"PostgreSQL","provider":"postgres"}}`, 200, 500, 500},
+			{"null credentials fields", `{"metadata":{"id":"550e8400-e29b-41d4-a716-446655440003","created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:00:00Z"},"resource":{"name":"PostgreSQL","provider":"postgres","credentials_fields":null}}`, 200, 500, 500},
 		} {
-			if !single && tc.name == "mismatched type" {
-				// Unrelated types in a list are allowed; only single-type lookups must match.
-				continue
-			}
 			t.Run(map[bool]string{false: "list/", true: "single/"}[single]+tc.name, func(t *testing.T) {
 				connections := mockConnections("test-project")[:1]
 				upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -139,20 +135,27 @@ func TestConnectionTypeResolutionUpstreamResponses(t *testing.T) {
 				defer upstream.Close()
 				app := &App{config: config.EnvConfig{DataConnectHubAPIURL: upstream.URL, MockK8Client: true}, logger: slog.Default()}
 				response, request := requestWithIdentity(t, http.MethodGet, "/api/v1/connections?namespace=test-project&resolve_connection_types=true")
+				want := tc.listWant
 				if single {
+					want = tc.singleWant
 					app.GetConnectionHandler(response, request, httprouter.Params{{Key: "id", Value: connections[0].Metadata.ID}})
 				} else {
 					app.GetConnectionsHandler(response, request, nil)
 				}
-				if single && tc.status == http.StatusNotFound {
-					require.Equal(t, http.StatusOK, response.Code, response.Body.String())
-					var envelope ConnectionResponse
-					require.NoError(t, json.Unmarshal(response.Body.Bytes(), &envelope))
-					require.Equal(t, connections[0], envelope.Data)
+				require.Equal(t, want, response.Code, response.Body.String())
+				if want == http.StatusOK {
+					if single {
+						var envelope ConnectionResponse
+						require.NoError(t, json.Unmarshal(response.Body.Bytes(), &envelope))
+						require.Equal(t, connections[0], envelope.Data)
+					} else {
+						var envelope ConnectionsEnvelope
+						require.NoError(t, json.Unmarshal(response.Body.Bytes(), &envelope))
+						require.Equal(t, connections, envelope.Data)
+					}
 					require.NotContains(t, response.Body.String(), `"data_connection_type":`)
 					return
 				}
-				require.Equal(t, tc.want, response.Code, response.Body.String())
 				require.NotContains(t, response.Body.String(), `"data":`)
 			})
 		}

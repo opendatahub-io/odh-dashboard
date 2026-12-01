@@ -12,7 +12,6 @@ import (
 
 type ConnectionType = models.ConnectionType
 type ConnectionTypeCredentialField = models.ConnectionTypeCredentialField
-type ConnectionTypeField = models.ConnectionTypeField
 type EnumValue = models.EnumValue
 
 type ConnectionTypesEnvelope Envelope[[]ConnectionType, None]
