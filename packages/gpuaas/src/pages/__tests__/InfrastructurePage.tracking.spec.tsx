@@ -235,17 +235,22 @@ describe('InfrastructurePage - Tracking Events', () => {
       expect(mockUseQuotaHierarchy).toHaveBeenCalledWith(false, false);
     });
 
-    it('keeps admin content disabled when access is denied', () => {
-      mockUseAccessAllowed.mockReturnValue([false, true]);
+    it.each(['utilization', 'quota-usage'])(
+      'renders Workloads directly when access to the requested %s tab is denied',
+      (tab) => {
+        mockUseLocation.mockReturnValue({ state: { tab } });
+        mockUseAccessAllowed.mockReturnValue([false, true]);
 
-      renderTracked(<InfrastructurePage />);
+        renderTracked(<InfrastructurePage />);
 
-      expect(screen.getByTestId('infrastructure-tab-workloads')).toBeInTheDocument();
-      expect(screen.queryByTestId('infrastructure-tab-utilization')).not.toBeInTheDocument();
-      expect(screen.queryByTestId('infrastructure-tab-quota-usage')).not.toBeInTheDocument();
-      expect(mockUseInfrastructureMetrics).toHaveBeenCalledWith(false);
-      expect(mockUseQuotaHierarchy).toHaveBeenCalledWith(false, true);
-    });
+        expect(screen.getByTestId('infrastructure-workloads')).toBeVisible();
+        expect(screen.queryByTestId('infrastructure-tabs')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('cluster-summary')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('quota-usage')).not.toBeInTheDocument();
+        expect(mockUseInfrastructureMetrics).toHaveBeenCalledWith(false);
+        expect(mockUseQuotaHierarchy).toHaveBeenCalledWith(false, true);
+      },
+    );
   });
 
   it('selects the Workloads tab from location state after access loads', async () => {
@@ -253,12 +258,16 @@ describe('InfrastructurePage - Tracking Events', () => {
 
     renderTracked(<InfrastructurePage />);
 
-    await waitFor(() => {
-      expect(screen.getByTestId('infrastructure-tab-workloads')).toHaveAttribute(
+    const tabs = within(screen.getByTestId('infrastructure-tabs'));
+    expect(tabs.getByTestId('infrastructure-tab-utilization')).toBeVisible();
+    expect(tabs.getByTestId('infrastructure-tab-quota-usage')).toBeVisible();
+    await waitFor(() =>
+      expect(tabs.getByTestId('infrastructure-tab-workloads')).toHaveAttribute(
         'aria-selected',
         'true',
-      );
-    });
+      ),
+    );
+    expect(screen.getByTestId('infrastructure-workloads')).toBeVisible();
   });
 
   describe('Infrastructure Data Refresh', () => {
