@@ -2,13 +2,16 @@ import * as React from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   useNotification,
+  ProjectsContext,
   NotificationResponseStatus,
   NotificationWatcherContext,
 } from '@odh-dashboard/ui-core';
+import { useKueueConfiguration } from '@odh-dashboard/hardware-profiles/shared/kueueUtils';
 import { FAST_POLL_INTERVAL } from '@odh-dashboard/ui-core/utilities';
 import { KueueWorkloadStatus } from '@odh-dashboard/k8s-core/kueue/types';
 import { ModelDeploymentState } from '@odh-dashboard/model-serving/shared';
 import { useResolvedDeploymentExtension } from '../concepts/extensionUtils';
+import { notifyKueueDeploymentStatus } from '../hooks/useKueueDeploymentAlerts';
 import {
   Deployment,
   isModelServingPlatformFetchDeploymentStatus,
@@ -23,6 +26,11 @@ export const useModelDeploymentNotification = (
   deployment: Deployment,
 ): ModelDeploymentNotification => {
   const { namespace } = deployment.model.metadata;
+  const { projects } = React.useContext(ProjectsContext);
+  const { isKueueFeatureEnabled, isProjectKueueEnabled } = useKueueConfiguration(
+    projects.find((project) => project.metadata.name === namespace),
+  );
+  const kueueAlertsEnabled = isKueueFeatureEnabled && isProjectKueueEnabled;
 
   const [fetchDeploymentExtension, fetchDeploymentExtensionLoaded] =
     useResolvedDeploymentExtension<ModelServingPlatformFetchDeploymentStatus>(
@@ -87,8 +95,16 @@ export const useModelDeploymentNotification = (
           const isFailed = isFailedState && lastState === ModelDeploymentState.PENDING;
 
           if (isFailed) {
-            // The deployment list owns Kueue failure toasts; avoid announcing it twice.
-            if (currentStatus.kueueStatus?.status === KueueWorkloadStatus.Failed) {
+            if (
+              kueueAlertsEnabled &&
+              currentStatus.kueueStatus?.status === KueueWorkloadStatus.Failed
+            ) {
+              notifyKueueDeploymentStatus(
+                deployment.model,
+                currentStatus.kueueStatus,
+                notification,
+                navigate,
+              );
               return { status: NotificationResponseStatus.STOP };
             }
             notification.error(
@@ -148,10 +164,10 @@ export const useModelDeploymentNotification = (
     });
   }, [
     registerNotification,
+    deployment.model,
+    kueueAlertsEnabled,
     navigate,
     namespace,
-    deployment.model.metadata.name,
-    deployment.model.metadata.namespace,
     notification,
     fetchDeploymentExtension,
     fetchDeploymentExtensionLoaded,

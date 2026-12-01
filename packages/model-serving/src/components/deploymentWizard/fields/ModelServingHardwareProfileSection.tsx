@@ -1,5 +1,4 @@
 import React from 'react';
-import { Alert, Stack, StackItem } from '@patternfly/react-core';
 import { ProjectsContext } from '@odh-dashboard/ui-core/context/ProjectsContext';
 import { useKueueConfiguration } from '@odh-dashboard/hardware-profiles/shared/kueueUtils';
 import {
@@ -45,9 +44,6 @@ export const ModelServingHardwareProfileSection: React.FC<
       : undefined;
   const { clusterQueueName, loaded, error } = useClusterQueueFromLocalQueue(queueName, project);
   const isLocalQueueMissing = Boolean(queueName && loaded && !error && !clusterQueueName);
-  const localQueueMissingMessage = `The selected hardware profile references a local queue (${
-    queueName ?? ''
-  }) that does not exist in this project and might prevent the model deployment from starting. Select a different hardware profile.`;
   const podSpecOptionsState: HardwarePodSpecOptionsState<PodSpecOptions> = React.useMemo(
     () => ({
       hardwareProfile: hardwareProfileConfig,
@@ -61,31 +57,14 @@ export const ModelServingHardwareProfileSection: React.FC<
   );
 
   return (
-    <Stack hasGutter>
-      <StackItem>
-        <HardwareProfileFormSection
-          project={project}
-          podSpecOptionsState={podSpecOptionsState}
-          isEditing={isEditing}
-          isHardwareProfileSupported={isHardwareProfileSupported}
-          isHardwareProfilePreferred={isHardwareProfilePreferred}
-          visibleIn={MODEL_SERVING_VISIBILITY}
-          isLocalQueueMissing={isLocalQueueMissing}
-          localQueueMissingMessage={localQueueMissingMessage}
-        />
-      </StackItem>
-      {isLocalQueueMissing && (
-        <StackItem>
-          <Alert
-            isInline
-            variant="warning"
-            title="Invalid hardware profile"
-            data-testid="model-local-queue-missing"
-          >
-            {localQueueMissingMessage}
-          </Alert>
-        </StackItem>
-      )}
-    </Stack>
+    <HardwareProfileFormSection
+      project={project}
+      podSpecOptionsState={podSpecOptionsState}
+      isEditing={isEditing}
+      isHardwareProfileSupported={isHardwareProfileSupported}
+      isHardwareProfilePreferred={isHardwareProfilePreferred}
+      visibleIn={MODEL_SERVING_VISIBILITY}
+      isLocalQueueMissing={isLocalQueueMissing}
+    />
   );
 };

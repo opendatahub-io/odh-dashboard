@@ -1,16 +1,27 @@
 import React from 'react';
-import { Alert, AlertActionCloseButton } from '@patternfly/react-core';
+import { Alert, AlertActionCloseButton, Flex } from '@patternfly/react-core';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import DeploymentStatusModal from './DeploymentStatusModal';
 import type { Deployment } from '../../../extension-points';
 import { useNavigateToDeploymentWizard } from '../deploymentWizard/useNavigateToDeploymentWizard';
+import {
+  MODEL_NOTIFICATION_ACTION_PARAM,
+  MODEL_NOTIFICATION_UID_PARAM,
+  useKueueDeploymentAlerts,
+} from '../../hooks/useKueueDeploymentAlerts';
 
 const RedeployFromNotification: React.FC<{ deployment: Deployment }> = ({ deployment }) => {
-  const navigateToWizard = useNavigateToDeploymentWizard(deployment);
+  const navigateToWizard = useNavigateToDeploymentWizard(
+    deployment,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    { replace: true },
+  );
   const started = React.useRef(false);
 
   React.useEffect(() => {
-    // The existing wizard hook queues navigation until form data has loaded.
     if (!started.current) {
       started.current = true;
       navigateToWizard(deployment.model.metadata.namespace);
@@ -20,35 +31,42 @@ const RedeployFromNotification: React.FC<{ deployment: Deployment }> = ({ deploy
   return null;
 };
 
-/** Resolve notification links against live data, including clicks from the drawer on another page. */
 const ModelDeploymentNotificationAction: React.FC<{
   deployments?: Deployment[];
   loaded: boolean;
-}> = ({ deployments, loaded }) => {
+  hasErrors?: boolean;
+}> = ({ deployments, loaded, hasErrors = false }) => {
+  useKueueDeploymentAlerts(deployments, loaded);
+
   const [params, setParams] = useSearchParams();
   const location = useLocation();
-  const action = params.get('modelAction');
-  const uid = params.get('modelUID');
-  if (!loaded || !uid || (action !== 'details' && action !== 'redeploy')) return null;
+  const action = params.get(MODEL_NOTIFICATION_ACTION_PARAM);
+  const uid = params.get(MODEL_NOTIFICATION_UID_PARAM);
+  if (!uid || (action !== 'details' && action !== 'redeploy')) return null;
 
   const deployment = deployments?.find(({ model }) => model.metadata.uid === uid);
+  if (!deployment && (!loaded || hasErrors)) return null;
+
   const close = () => {
     const next = new URLSearchParams(params);
-    next.delete('modelAction');
-    next.delete('modelUID');
+    next.delete(MODEL_NOTIFICATION_ACTION_PARAM);
+    next.delete(MODEL_NOTIFICATION_UID_PARAM);
     setParams(next, { replace: true });
   };
 
   if (!deployment) {
     return (
-      <Alert
-        isInline
-        variant="warning"
-        title="Model deployment is no longer available"
-        actionClose={<AlertActionCloseButton onClose={close} />}
-      >
-        The deployment referenced by this notification could not be found in this project.
-      </Alert>
+      <Flex direction={{ default: 'column' }} className="pf-v6-u-px-lg">
+        <Alert
+          isInline
+          variant="warning"
+          title="Model deployment not found"
+          actionClose={<AlertActionCloseButton onClose={close} />}
+        >
+          The model deployment associated with this notification could not be found in this project.
+          Check the current deployments in this project.
+        </Alert>
+      </Flex>
     );
   }
   return action === 'details' ? (

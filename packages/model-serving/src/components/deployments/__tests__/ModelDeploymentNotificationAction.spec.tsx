@@ -7,6 +7,10 @@ import { ModelDeploymentState } from '../../../shared/types';
 import ModelDeploymentNotificationAction from '../ModelDeploymentNotificationAction';
 import { useNavigateToDeploymentWizard } from '../../deploymentWizard/useNavigateToDeploymentWizard';
 
+jest.mock('../../../hooks/useKueueDeploymentAlerts', () => ({
+  ...jest.requireActual('../../../hooks/useKueueDeploymentAlerts'),
+  useKueueDeploymentAlerts: jest.fn(),
+}));
 jest.mock('../../deploymentWizard/useNavigateToDeploymentWizard', () => ({
   useNavigateToDeploymentWizard: jest.fn(),
 }));
@@ -27,6 +31,20 @@ const model = (): Deployment => ({
   status: { state: ModelDeploymentState.PENDING, message: 'Waiting for quota' },
 });
 
+const wrapperFor = (action: string, uid = ''): React.FC<React.PropsWithChildren> => {
+  const Wrapper: React.FC<React.PropsWithChildren> = ({ children }) => (
+    <MemoryRouter
+      initialEntries={[
+        `/projects/project?section=model-server&modelAction=${action}&modelUID=${uid}`,
+      ]}
+    >
+      {children}
+      <Location />
+    </MemoryRouter>
+  );
+  return Wrapper;
+};
+
 describe('ModelDeploymentNotificationAction', () => {
   const navigateToWizard = jest.fn();
   beforeEach(() => {
@@ -36,20 +54,11 @@ describe('ModelDeploymentNotificationAction', () => {
 
   it('should wait for live data, open the requested model, and clear the action on close', () => {
     const deployment = model();
-    const wrapper: React.FC<React.PropsWithChildren> = ({ children }) => (
-      <MemoryRouter
-        initialEntries={[
-          `/projects/project?section=model-server&modelAction=details&modelUID=${
-            deployment.model.metadata.uid ?? ''
-          }`,
-        ]}
-      >
-        {children}
-        <Location />
-      </MemoryRouter>
-    );
-    const { rerender } = render(<ModelDeploymentNotificationAction loaded={false} />, { wrapper });
+    const { rerender } = render(<ModelDeploymentNotificationAction loaded={false} />, {
+      wrapper: wrapperFor('details', deployment.model.metadata.uid),
+    });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     rerender(<ModelDeploymentNotificationAction loaded deployments={[deployment]} />);
     expect(screen.getByRole('dialog')).toHaveTextContent('model: Waiting for quota');
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
@@ -58,20 +67,19 @@ describe('ModelDeploymentNotificationAction', () => {
     expect(screen.getByTestId('location')).not.toHaveTextContent('modelAction');
   });
 
-  it('should open the existing deployment in the redeploy wizard once', () => {
+  it('should open an available deployment in the redeploy wizard even if another watcher is unloaded', () => {
     const deployment = model();
-    render(
-      <MemoryRouter
-        initialEntries={[
-          `/projects/project?section=model-server&modelAction=redeploy&modelUID=${
-            deployment.model.metadata.uid ?? ''
-          }`,
-        ]}
-      >
-        <ModelDeploymentNotificationAction loaded deployments={[deployment]} />
-      </MemoryRouter>,
+    render(<ModelDeploymentNotificationAction loaded={false} deployments={[deployment]} />, {
+      wrapper: wrapperFor('redeploy', deployment.model.metadata.uid),
+    });
+    expect(useNavigateToDeploymentWizard).toHaveBeenCalledWith(
+      deployment,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      { replace: true },
     );
-    expect(useNavigateToDeploymentWizard).toHaveBeenCalledWith(deployment);
     expect(navigateToWizard).toHaveBeenCalledTimes(1);
     expect(navigateToWizard).toHaveBeenCalledWith('project');
   });
@@ -79,18 +87,10 @@ describe('ModelDeploymentNotificationAction', () => {
   it('should not open a recreated deployment from an old notification', () => {
     const deployment = model();
     const recreated = model();
-    render(
-      <MemoryRouter
-        initialEntries={[
-          `/projects/project?section=model-server&modelAction=details&modelUID=${
-            deployment.model.metadata.uid ?? ''
-          }`,
-        ]}
-      >
-        <ModelDeploymentNotificationAction loaded deployments={[recreated]} />
-      </MemoryRouter>,
-    );
+    render(<ModelDeploymentNotificationAction loaded deployments={[recreated]} />, {
+      wrapper: wrapperFor('details', deployment.model.metadata.uid),
+    });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(screen.getByText('Model deployment is no longer available')).toBeInTheDocument();
+    expect(screen.getByText('Model deployment not found')).toBeInTheDocument();
   });
 });
