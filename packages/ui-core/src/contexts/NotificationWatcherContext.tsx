@@ -34,7 +34,10 @@ export type FinalNotificationWatcherResponse =
 
 export type RepollNotificationWatcherResponse = {
   status: NotificationResponseStatus.REPOLL;
-  /** Per-repoll delay override; invalid values fall back to the item's delay. */
+  /**
+   * Delay before the next poll in milliseconds.
+   * Missing or invalid values use the item's delay, then the provider default.
+   */
   callbackDelay?: number;
 };
 
