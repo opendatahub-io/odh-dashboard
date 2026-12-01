@@ -302,6 +302,9 @@ describe('RHAII host gateway discovery', () => {
 
     await waitFor(() => expect(result.current.error).toBeDefined());
     expect(result.current.data).toEqual([]);
+  });
+});
+
 const namespaceUrl = '/api/k8s/api/v1/namespaces/model-project';
 
 const namespaceBody = (
