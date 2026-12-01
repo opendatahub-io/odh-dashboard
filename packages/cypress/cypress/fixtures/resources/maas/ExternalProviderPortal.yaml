@@ -1,0 +1,16 @@
+apiVersion: inference.opendatahub.io/v1alpha1
+kind: ExternalProvider
+metadata:
+  name: '{{RESOURCE_NAME}}'
+  namespace: '{{PROJECT_NAME}}'
+  annotations:
+    inference.opendatahub.io/port: '8443'
+spec:
+  provider: openai
+  endpoint: '{{PROVIDER_ENDPOINT}}'
+  config:
+    tls.credentialName: '{{PROVIDER_CA_SECRET_NAME}}'
+  auth:
+    type: apikey
+    secretRef:
+      name: '{{RESOURCE_NAME}}'

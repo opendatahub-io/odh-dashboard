@@ -264,7 +264,7 @@ Cypress.Commands.addQuery(
 /**
  * Helper function to handle Keycloak/OIDC login
  */
-const handleKeycloakLogin = (credentials: UserAuthConfig): void => {
+const handleKeycloakLogin = (credentials: UserAuthConfig, destinationUrl: string): void => {
   cy.log('Keycloak login flow detected - completing authentication');
 
   const usernameSelector = '#username, input[name="username"]';
@@ -311,9 +311,17 @@ const handleKeycloakLogin = (credentials: UserAuthConfig): void => {
   // Click the Sign In button
   cy.get(submitSelector).should('be.enabled').click();
 
-  // Wait for redirect back to dashboard
-  cy.url({ timeout: 30000 }).should('not.include', 'keycloak');
-  cy.url().should('not.include', '/protocol/openid-connect');
+  // The OAuth callback can include the Keycloak issuer in its `iss` query
+  // parameter. Wait for the actual destination path, not text in the URL.
+  const destination = new URL(destinationUrl);
+  cy.url({ timeout: 30000 }).should((currentUrl) => {
+    const current = new URL(currentUrl);
+    expect(current.origin).to.equal(destination.origin);
+    expect(current.pathname).to.include(destination.pathname.replace(/\/$/, '') || '/');
+    expect(current.pathname).to.not.match(/^\/oauth2(?:\/|$)/);
+    expect(current.pathname).to.not.include('/oauth2/callback');
+    expect(current.pathname).to.not.include('/protocol/openid-connect');
+  });
 };
 
 /**
@@ -363,12 +371,9 @@ const handleOAuthLogin = (credentials: UserAuthConfig, targetUrl: string): void 
 };
 
 Cypress.Commands.add('visitWithLogin', (relativeUrl, credentials = HTPASSWD_CLUSTER_ADMIN_USER) => {
-  const baseUrl = Cypress.config('baseUrl') || '';
-  const isLocalProxyVisit =
-    Cypress.env('E2E_PROXY') && new URL(relativeUrl, baseUrl).origin === new URL(baseUrl).origin;
   if (Cypress.env('MOCK')) {
     cy.visit(relativeUrl);
-  } else if (isLocalProxyVisit) {
+  } else if (Cypress.env('E2E_PROXY') && !/^https?:\/\//.test(relativeUrl)) {
     cy.request('POST', '/e2e-login', {
       username: credentials.USERNAME,
       password: credentials.PASSWORD,
@@ -399,7 +404,7 @@ Cypress.Commands.add('visitWithLogin', (relativeUrl, credentials = HTPASSWD_CLUS
         cy.get('form[action="/oauth/start"]').submit();
 
         if (isBYOIDCCluster) {
-          handleKeycloakLogin(credentials);
+          handleKeycloakLogin(credentials, fullUrl);
         } else {
           cy.findAllByRole('link', credentials.AUTH_TYPE ? { name: credentials.AUTH_TYPE } : {})
             .last()
@@ -416,11 +421,24 @@ Cypress.Commands.add('visitWithLogin', (relativeUrl, credentials = HTPASSWD_CLUS
       ) {
         throw new Error(`Failed to visit '${fullUrl}'. Status code: ${statusCode || 'unknown'}`);
       }
+
+      // The Portal's initial 302 may arrive before the browser reaches
+      // Keycloak. Wait for that page before deciding whether to log in.
+      if (
+        isBYOIDCCluster &&
+        (statusCode === 301 || statusCode === 302) &&
+        new URL(fullUrl).pathname.startsWith('/maas-portal')
+      ) {
+        cy.location('pathname', { timeout: 30000 }).should(
+          'include',
+          '/protocol/openid-connect/auth',
+        );
+      }
     });
 
     cy.url().then((currentUrl) => {
       if (currentUrl.includes('keycloak') || currentUrl.includes('/protocol/openid-connect/auth')) {
-        handleKeycloakLogin(credentials);
+        handleKeycloakLogin(credentials, fullUrl);
       } else if (
         currentUrl.includes('/oauth/authorize') ||
         currentUrl.includes('oauth-openshift')

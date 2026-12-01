@@ -1,0 +1,451 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Configure the existing default MaaS Gateway and consumer-Portal proxy for a
+# temporary Keycloak realm. This mode intentionally shares the default tenant
+# and must not run concurrently with other MaaS/Portal E2E specs.
+
+MODE="${1:-setup}"
+APPLICATIONS_NAMESPACE="${MAAS_PORTAL_E2E_APPLICATIONS_NAMESPACE:-}"
+TENANT_NAMESPACE="${MAAS_PORTAL_E2E_TENANT_NAMESPACE:-ai-tenants}"
+GATEWAY_NAMESPACE="${MAAS_PORTAL_E2E_GATEWAY_NAMESPACE:-openshift-ingress}"
+GATEWAY_NAME="${MAAS_PORTAL_E2E_API_GATEWAY_NAME:-maas-default-gateway}"
+GATEWAY_ROUTE_NAME="${MAAS_PORTAL_E2E_GATEWAY_ROUTE_NAME:-maas-gateway-route}"
+TENANT_NAME="${MAAS_PORTAL_E2E_TENANT_NAME:-models-as-a-service}"
+NAMESPACE="${MAAS_PORTAL_E2E_NAMESPACE:?MAAS_PORTAL_E2E_NAMESPACE is required}"
+KEYCLOAK_NAME="${MAAS_PORTAL_E2E_KEYCLOAK_NAME:?MAAS_PORTAL_E2E_KEYCLOAK_NAME is required}"
+CLIENT_SECRET_NAME="${MAAS_PORTAL_E2E_OIDC_CLIENT_SECRET_NAME:?MAAS_PORTAL_E2E_OIDC_CLIENT_SECRET_NAME is required}"
+REALM="${MAAS_PORTAL_E2E_KEYCLOAK_REALM:-tenant-a}"
+CLIENT_ID="${MAAS_PORTAL_E2E_OIDC_CLIENT_ID:-portal-e2e-client}"
+AUTH_PROXY_NAME="maas-consumer-portal-auth-proxy"
+STATE_FILE="${MAAS_PORTAL_E2E_STATE_FILE:?MAAS_PORTAL_E2E_STATE_FILE is required}"
+REALMS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/realms" && pwd)"
+NAMESPACE_CREATED=false
+
+require_command() {
+  command -v "$1" >/dev/null 2>&1 || {
+    echo "Required command is missing: $1" >&2
+    exit 1
+  }
+}
+
+require_command oc
+require_command jq
+require_command curl
+require_command openssl
+
+fail() {
+  echo "[MaaS Portal shared environment] $*" >&2
+  exit 1
+}
+
+cluster_domain() {
+  oc get ingresses.config.openshift.io cluster -o jsonpath='{.spec.domain}'
+}
+
+applications_namespace() {
+  if [[ -n "$APPLICATIONS_NAMESPACE" ]]; then
+    printf '%s\n' "$APPLICATIONS_NAMESPACE"
+    return 0
+  fi
+  printf '%s\n' "$(oc get dscinitializations.dscinitialization.opendatahub.io \
+    -A -o jsonpath='{.items[*].spec.applicationsNamespace}' | awk '{print $1}')"
+}
+
+gateway_route_host() {
+  local host
+  host="$(oc get route "$GATEWAY_ROUTE_NAME" -n "$GATEWAY_NAMESPACE" \
+    -o jsonpath='{.spec.host}' 2>/dev/null || true)"
+  if [[ -z "$host" ]]; then
+    host="$(oc get route "$GATEWAY_NAME" -n "$GATEWAY_NAMESPACE" \
+      -o jsonpath='{.spec.host}' 2>/dev/null || true)"
+  fi
+  printf '%s\n' "$host"
+}
+
+portal_origin() {
+  printf 'https://%s\n' "$(gateway_route_host)"
+}
+
+tenant_workload_namespace() {
+  oc get aitenant "$TENANT_NAME" -n "$TENANT_NAMESPACE" \
+    -o jsonpath='{.status.tenantNamespace}'
+}
+
+save_state() {
+  local original_oidc workload_namespace
+  original_oidc="$(oc get aitenant "$TENANT_NAME" -n "$TENANT_NAMESPACE" -o json |
+    jq -c '.spec.oidc // empty')"
+  workload_namespace="$(tenant_workload_namespace)"
+  [[ -n "$workload_namespace" ]] || fail 'The default MaaS AITenant has no tenant namespace'
+  mkdir -p "$(dirname "$STATE_FILE")"
+  jq -n \
+    --arg namespace "$NAMESPACE" \
+    --arg tenantName "$TENANT_NAME" \
+    --arg tenantNamespace "$TENANT_NAMESPACE" \
+    --arg workloadNamespace "$workload_namespace" \
+    --arg keycloakName "$KEYCLOAK_NAME" \
+    --arg clientSecretName "$CLIENT_SECRET_NAME" \
+    --arg originalOidc "$original_oidc" \
+    '{namespace:$namespace,tenantName:$tenantName,tenantNamespace:$tenantNamespace,
+      workloadNamespace:$workloadNamespace,
+      keycloakName:$keycloakName,clientSecretName:$clientSecretName,
+      originalOidc:$originalOidc}' >"$STATE_FILE"
+  chmod 600 "$STATE_FILE"
+}
+
+restore_tenant() {
+  local original_oidc current_oidc
+  original_oidc="$(jq -r '.originalOidc // empty' "$STATE_FILE")"
+  current_oidc="$(oc get aitenant "$TENANT_NAME" -n "$TENANT_NAMESPACE" -o json |
+    jq -r '.spec.oidc // empty')"
+  if [[ -n "$original_oidc" ]]; then
+    if [[ "$original_oidc" != "$current_oidc" ]]; then
+      oc patch aitenant "$TENANT_NAME" -n "$TENANT_NAMESPACE" --type=json \
+        -p "$(jq -n --argjson oidc "$original_oidc" '[{op:"replace",path:"/spec/oidc",value:$oidc}]')" >/dev/null
+    fi
+  elif [[ -n "$current_oidc" ]]; then
+    oc patch aitenant "$TENANT_NAME" -n "$TENANT_NAMESPACE" --type=json \
+      -p '[{"op":"remove","path":"/spec/oidc"}]' >/dev/null
+  fi
+}
+
+create_keycloak() {
+  local domain hostname keycloak_api_version db_name db_password
+  domain="$(cluster_domain)"
+  hostname="${KEYCLOAK_NAME}.${domain}"
+  keycloak_api_version="$(oc get crd keycloaks.k8s.keycloak.org -o json |
+    jq -r '[.spec.versions[] | select(.served) | .name] |
+      if index("v2beta1") then "v2beta1" elif index("v2alpha1") then "v2alpha1" else empty end')"
+  [[ -n "$keycloak_api_version" ]] ||
+    fail 'The installed Keycloak CRD does not serve v2beta1 or v2alpha1'
+  db_name="${KEYCLOAK_NAME}-postgres"
+  if oc get secret "${db_name}-credentials" -n "$NAMESPACE" >/dev/null 2>&1; then
+    db_password="$(oc get secret "${db_name}-credentials" -n "$NAMESPACE" \
+      -o jsonpath='{.data.password}' | base64 -d)"
+  else
+    db_password="$(openssl rand -hex 24)"
+  fi
+
+  oc create secret generic "${db_name}-credentials" -n "$NAMESPACE" \
+    --from-literal=username=keycloak \
+    --from-literal=password="$db_password" \
+    --dry-run=client -o yaml | oc apply -f - >/dev/null
+
+  oc apply -f - >/dev/null <<EOF
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ${db_name}
+  namespace: ${NAMESPACE}
+  labels:
+    app.kubernetes.io/managed-by: maas-portal-e2e
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: ${db_name}
+  template:
+    metadata:
+      labels:
+        app: ${db_name}
+    spec:
+      containers:
+        - name: postgres
+          image: ${MAAS_PORTAL_E2E_POSTGRES_IMAGE:-quay.io/sclorg/postgresql-15-c9s}
+          ports:
+            - containerPort: 5432
+          env:
+            - name: POSTGRESQL_USER
+              valueFrom:
+                secretKeyRef:
+                  name: ${db_name}-credentials
+                  key: username
+            - name: POSTGRESQL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: ${db_name}-credentials
+                  key: password
+            - name: POSTGRESQL_DATABASE
+              value: keycloak
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/pgsql/data
+      volumes:
+        - name: data
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ${db_name}
+  namespace: ${NAMESPACE}
+spec:
+  selector:
+    app: ${db_name}
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: 5432
+EOF
+
+  oc rollout status "deployment/${db_name}" -n "$NAMESPACE" --timeout=5m >/dev/null
+
+  oc apply -f - >/dev/null <<EOF
+apiVersion: k8s.keycloak.org/${keycloak_api_version}
+kind: Keycloak
+metadata:
+  name: ${KEYCLOAK_NAME}
+  namespace: ${NAMESPACE}
+  labels:
+    app.kubernetes.io/managed-by: maas-portal-e2e
+spec:
+  instances: 1
+  db:
+    vendor: postgres
+    host: ${db_name}
+    usernameSecret:
+      name: ${db_name}-credentials
+      key: username
+    passwordSecret:
+      name: ${db_name}-credentials
+      key: password
+  ingress:
+    enabled: false
+  hostname:
+    hostname: ${hostname}
+    strict: false
+  proxy:
+    headers: xforwarded
+  http:
+    httpEnabled: true
+EOF
+
+  oc apply -f - >/dev/null <<EOF
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: ${KEYCLOAK_NAME}
+  namespace: ${NAMESPACE}
+  labels:
+    app.kubernetes.io/managed-by: maas-portal-e2e
+spec:
+  host: ${hostname}
+  port:
+    targetPort: 8080
+  to:
+    kind: Service
+    name: ${KEYCLOAK_NAME}-service
+  tls:
+    termination: edge
+    insecureEdgeTerminationPolicy: Redirect
+EOF
+
+  oc wait --for=condition=Ready "keycloak/${KEYCLOAK_NAME}" \
+    -n "$NAMESPACE" --timeout=10m >/dev/null
+  printf 'https://%s\n' "$hostname"
+}
+
+keycloak_admin_token() {
+  local base_url="$1" username password
+  username="$(oc get secret "${KEYCLOAK_NAME}-initial-admin" -n "$NAMESPACE" \
+    -o jsonpath='{.data.username}' | base64 -d)"
+  password="$(oc get secret "${KEYCLOAK_NAME}-initial-admin" -n "$NAMESPACE" \
+    -o jsonpath='{.data.password}' | base64 -d)"
+  curl --fail --silent --show-error --insecure \
+    -X POST "${base_url}/realms/master/protocol/openid-connect/token" \
+    -H 'Content-Type: application/x-www-form-urlencoded' \
+    --data-urlencode grant_type=password \
+    --data-urlencode client_id=admin-cli \
+    --data-urlencode "username=${username}" \
+    --data-urlencode "password=${password}" | jq -r '.access_token'
+}
+
+configure_realm() {
+  local base_url="$1" token portal admin_password user_password client_secret realm_file
+  token="$(keycloak_admin_token "$base_url")"
+  [[ -n "$token" && "$token" != null ]] ||
+    fail 'Could not obtain the local Keycloak admin token'
+  portal="$(portal_origin)"
+  admin_password="${MAAS_PORTAL_ADMIN_USER_PASSWORD:?MAAS_PORTAL_ADMIN_USER_PASSWORD is required}"
+  user_password="${MAAS_PORTAL_USER_PASSWORD:?MAAS_PORTAL_USER_PASSWORD is required}"
+  client_secret="$(openssl rand -hex 24)"
+  realm_file="${REALMS_DIR}/tenant-a-realm.json"
+
+  jq -e \
+    --arg adminPass "$admin_password" \
+    --arg userPass "$user_password" \
+    --arg client "$CLIENT_ID" \
+    --arg clientSecret "$client_secret" \
+    --arg redirect "${portal}/oauth2/callback" \
+    --arg origin "$portal" \
+    --arg organization "${MAAS_PORTAL_ORGANIZATION_ID:?MAAS_PORTAL_ORGANIZATION_ID is required}" \
+    --arg extraGroup "portal-e2e-users" '
+      .users |= map(
+        . as $user |
+        .email = (.username + "@portal-e2e.test") | .emailVerified = true |
+        .credentials |= map(
+          if .type == "password" then
+            .value = (if $user.username == "grid_admin" then $adminPass else $userPass end)
+          else . end
+        )
+      ) |
+      .clients |= map(if .clientId == "test-client" then
+        .redirectUris = [$redirect] | .webOrigins = [$origin]
+      else . end) |
+      if .realm == "tenant-a" then
+        .groups += [
+          {name:"ai-grid-users"},
+          {name:($organization + ":ai-grid-users")},
+          {name:($organization + ":ai-grid-admins")},
+          {name:($organization + ":portal-e2e-users")}
+        ] |
+        .users |= map(
+          if .username == "grid_admin" then
+            .groups += ["ai-grid-users", ($organization + ":ai-grid-users"),
+                        ($organization + ":ai-grid-admins"), ($organization + ":portal-e2e-users")]
+          elif .username == "grid_non_admin" then
+            .groups = ["ai-grid-users", ($organization + ":ai-grid-users"),
+                       ($organization + ":portal-e2e-users")]
+          else . end
+        ) |
+        .clients += [(.clients[] | select(.clientId == "test-client") |
+          del(.id) | .clientId = $client | .publicClient = false |
+          .secret = $clientSecret | .redirectUris = [$redirect] |
+          .webOrigins = [$origin])]
+      else . end
+    ' "$realm_file" |
+    curl --fail --silent --show-error --insecure -X POST \
+      "${base_url}/admin/realms" \
+      -H "Authorization: Bearer ${token}" \
+      -H 'Content-Type: application/json' --data-binary @- >/dev/null
+
+  oc create secret generic "$CLIENT_SECRET_NAME" -n "$(tenant_workload_namespace)" \
+    --from-literal=clientSecret="$client_secret" \
+    --dry-run=client -o yaml | oc apply -f - >/dev/null
+}
+
+configure_default_tenant() {
+  local issuer_url="$1" client_id="$2"
+  oc patch aitenant "$TENANT_NAME" -n "$TENANT_NAMESPACE" --type=merge \
+    -p "$(jq -n \
+      --arg issuer "$issuer_url" \
+      --arg client "$client_id" \
+      --arg secret "$CLIENT_SECRET_NAME" \
+      '{spec:{oidc:{
+        issuerUrl:$issuer,
+        clientId:$client,
+        audience:"maas-api",
+        accessTokenPurposeClaim:"token_use",
+        accessTokenPurpose:"access",
+        clientSecretRef:{name:$secret,key:"clientSecret"}
+      }}}')" >/dev/null
+}
+
+wait_for_portal() {
+  local url route_json redirect_url effective_url response_code proxy_json proxy_namespace proxy_issuer route_found
+  url="$(portal_origin)/maas-portal/"
+  route_json=''
+  route_found=false
+  proxy_namespace=''
+  for _ in {1..60}; do
+    if [[ -z "$proxy_namespace" ]]; then
+      proxy_namespace="$(oc get deployments -A -o json | jq -r \
+        --arg name "$AUTH_PROXY_NAME" \
+        '[.items[] | select(.metadata.name == $name) | .metadata.namespace] | first // empty')"
+    fi
+    if [[ -n "$proxy_namespace" ]]; then
+      oc rollout status "deployment/${AUTH_PROXY_NAME}" -n "$proxy_namespace" \
+        --timeout=5m >/dev/null
+    fi
+    route_json="$(oc get httproutes -A -o json)"
+    if jq -e \
+      --arg gateway "$GATEWAY_NAME" \
+      --arg namespace "$GATEWAY_NAMESPACE" \
+      '[.items[] |
+        . as $route |
+        select(.metadata.name == "maas-consumer-portal" and
+          any(.spec.parentRefs[]?;
+            .name == $gateway and
+            ((.namespace // $route.metadata.namespace) == $namespace))) |
+        .spec.rules[]?.matches[]?.path.value |
+        select(startswith("/maas-portal"))] | length > 0' \
+      <<<"$route_json" >/dev/null; then
+      route_found=true
+      response_code="$(curl --silent --insecure --location --max-redirs 5 \
+        --connect-timeout 5 --max-time 10 \
+        -o /dev/null -w '%{http_code} %{redirect_url} %{url_effective}' "$url" || true)"
+      redirect_url="$(awk '{print $2}' <<<"$response_code")"
+      effective_url="$(awk '{print $3}' <<<"$response_code")"
+      if [[ "$redirect_url" == "${1}/realms/${REALM}/"* ]] ||
+        [[ "$effective_url" == "${1}/realms/${REALM}/"* ]]; then
+        return 0
+      fi
+    fi
+    sleep 2
+  done
+  [[ "$route_found" == true ]] ||
+    fail "HTTPRoute/maas-consumer-portal does not attach /maas-portal to Gateway ${GATEWAY_NAMESPACE}/${GATEWAY_NAME}"
+  [[ -n "$proxy_namespace" ]] ||
+    fail "The shared Portal auth proxy deployment/$AUTH_PROXY_NAME was not created"
+  proxy_json="$(oc get deployment "$AUTH_PROXY_NAME" -n "$proxy_namespace" -o json)"
+  proxy_issuer="$(jq -r '
+    [.spec.template.spec.containers[]?.args[]? |
+      select(startswith("--oidc-issuer-url=")) |
+      sub("^--oidc-issuer-url="; "")] | first // empty
+  ' <<<"$proxy_json")"
+  fail "The Portal did not redirect to the temporary Keycloak at $url (HTTP response: '${response_code:-none}'). Auth proxy ${proxy_namespace}/${AUTH_PROXY_NAME} reports issuer '${proxy_issuer:-<unset>}', expected '${1}/realms/${REALM}'. Check ai-gateway-controller reconciliation and the proxy rollout."
+}
+
+cleanup() {
+  local cleanup_failed=0
+  if [[ -f "$STATE_FILE" ]]; then
+    # If restoring OIDC fails, retain the issuer, Secret, and state for retry.
+    restore_tenant || fail "Could not restore AITenant OIDC; recovery state remains in $STATE_FILE"
+    oc delete secret "$(jq -r '.clientSecretName' "$STATE_FILE")" \
+      -n "$(jq -r '.workloadNamespace' "$STATE_FILE")" \
+      --ignore-not-found >/dev/null || cleanup_failed=1
+    oc delete namespace "$(jq -r '.namespace' "$STATE_FILE")" \
+      --ignore-not-found --wait=true >/dev/null || cleanup_failed=1
+    if (( ! cleanup_failed )); then
+      rm -f "$STATE_FILE"
+    fi
+  elif [[ "$NAMESPACE_CREATED" == true ]]; then
+    oc delete namespace "$NAMESPACE" --ignore-not-found --wait=true >/dev/null || cleanup_failed=1
+  fi
+  if (( cleanup_failed )); then
+    fail 'One or more shared-environment resources failed to restore or delete'
+  fi
+}
+
+if [[ "$MODE" == cleanup ]]; then
+  [[ -f "$STATE_FILE" ]] || fail "Cleanup state does not exist: $STATE_FILE"
+  cleanup
+  exit 0
+fi
+
+[[ "$MODE" == setup ]] || fail "Usage: $0 [setup|cleanup]"
+
+trap 'status=$?; trap - EXIT; if (( status != 0 )); then cleanup; fi' EXIT
+
+oc wait --for=condition=Programmed "gateway/${GATEWAY_NAME}" \
+  -n "$GATEWAY_NAMESPACE" --timeout=5m >/dev/null
+[[ -n "$(gateway_route_host)" ]] || fail "Route ${GATEWAY_NAMESPACE}/${GATEWAY_ROUTE_NAME} has no hostname"
+oc wait --for=condition=Ready "aitenant/${TENANT_NAME}" \
+  -n "$TENANT_NAMESPACE" --timeout=5m >/dev/null
+APPLICATIONS_NAMESPACE="$(applications_namespace)"
+[[ -n "$APPLICATIONS_NAMESPACE" ]] ||
+  fail 'Could not resolve the dashboard applications namespace'
+oc get service maas-portal -n "$APPLICATIONS_NAMESPACE" >/dev/null
+
+oc create namespace "$NAMESPACE" >/dev/null
+NAMESPACE_CREATED=true
+oc label namespace "$NAMESPACE" app.kubernetes.io/managed-by=maas-portal-e2e --overwrite >/dev/null
+save_state
+keycloak_base_url="$(create_keycloak)"
+configure_realm "$keycloak_base_url"
+oc get secret "$CLIENT_SECRET_NAME" -n "$(tenant_workload_namespace)" >/dev/null
+configure_default_tenant "${keycloak_base_url}/realms/${REALM}" "$CLIENT_ID"
+wait_for_portal "$keycloak_base_url"
+trap - EXIT
+printf '%s\n' "$(portal_origin)/maas-portal/"
