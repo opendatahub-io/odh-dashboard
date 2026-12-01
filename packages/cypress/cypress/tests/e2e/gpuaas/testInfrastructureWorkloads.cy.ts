@@ -175,11 +175,10 @@ describeAdminOnly('Infrastructure Workloads visibility', () => {
       const testContext = context;
       const { config, testData } = testContext;
 
-      cy.step('Open Workloads as a project user and verify admin tabs stay hidden');
+      cy.step('Open Infrastructure as a project user and verify Workloads is displayed directly');
       cy.visitWithLogin('/observe-and-monitor/infrastructure', LDAP_CONTRIBUTOR_USER);
-      infrastructurePage.findWorkloadsTab().should('be.visible');
-      infrastructurePage.findUtilizationTab().should('not.exist');
-      infrastructurePage.findQuotaUsageTab().should('not.exist');
+      infrastructurePage.findWorkloadsSection().should('be.visible');
+      infrastructurePage.findTabs().should('not.exist');
 
       cy.step('Select the Kueue-managed project and verify both workload types');
       infrastructurePage.selectProjectByName(testContext.managedProjectName);
