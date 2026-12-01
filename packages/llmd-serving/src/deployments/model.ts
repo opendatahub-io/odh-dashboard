@@ -2,7 +2,7 @@ import {
   KnownLabels,
   MetadataAnnotation,
   SupportedModelFormats,
-  getModelServingCompatibility,
+  getConnectionProtocolType,
   ModelServingCompatibleTypes,
 } from '@odh-dashboard/k8s-core';
 import {
@@ -42,12 +42,7 @@ export const applyModelLocation = (
   dryRun?: boolean,
 ): LLMInferenceServiceKind => {
   const result = structuredClone(llmdInferenceService);
-  const compatibleTypes = getModelServingCompatibility(
-    modelLocationData.connectionTypeObject ?? [],
-  );
-  const isS3 = compatibleTypes.includes(ModelServingCompatibleTypes.S3ObjectStorage);
-  const isOCI = compatibleTypes.includes(ModelServingCompatibleTypes.OCI);
-  const isURI = compatibleTypes.includes(ModelServingCompatibleTypes.URI);
+  const protocol = getConnectionProtocolType(modelLocationData.connectionTypeObject ?? []);
   result.metadata.annotations = {
     ...result.metadata.annotations,
   };
@@ -61,22 +56,21 @@ export const applyModelLocation = (
     delete result.metadata.annotations[MetadataAnnotation.ConnectionName];
   }
   // Adds path annotation for S3
-  if (modelLocationData.additionalFields.modelPath && isS3) {
+  if (modelLocationData.additionalFields.modelPath && protocol === 's3') {
     result.metadata.annotations['opendatahub.io/connection-path'] =
       modelLocationData.additionalFields.modelPath;
   } else {
     delete result.metadata.annotations['opendatahub.io/connection-path'];
   }
   // Adds uri for OCI
-  if (modelLocationData.additionalFields.modelUri && isOCI) {
+  if (modelLocationData.additionalFields.modelUri && protocol === 'oci') {
     result.spec.model = {
       ...result.spec.model,
       uri: modelLocationData.additionalFields.modelUri,
     };
   }
-  // Match the wizard's OCI precedence for dual-protocol types. URI connections still
-  // need spec.model.uri even though the value also lives in the connection Secret.
-  if (isURI && !isOCI) {
+  // URI connections need spec.model.uri even though the value also lives in the Secret.
+  if (protocol === 'uri') {
     const { modelUri, deployedModelUri } = modelLocationData.additionalFields;
     const uriValue = deployedModelUri ?? modelLocationData.fieldValues.URI ?? modelUri;
     if (uriValue != null || modelLocationData.type === ModelLocationType.EXISTING) {
@@ -92,7 +86,7 @@ export const applyModelLocation = (
   const switchedConnection =
     previousConnection && selectedConnection && previousConnection !== selectedConnection;
   const storedUri = result.spec.model.uri;
-  if (isS3 && !isOCI && !isURI && (storedUri || switchedConnection)) {
+  if (protocol === 's3' && (storedUri || switchedConnection)) {
     const storedLocation = !switchedConnection
       ? /^s3:\/\/([^/]+)(?:\/(.*))?$/.exec(storedUri)
       : null;

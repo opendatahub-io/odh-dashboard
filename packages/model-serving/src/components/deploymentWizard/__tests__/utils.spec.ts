@@ -3,7 +3,7 @@ import { SupportedArea } from '@odh-dashboard/plugin-core/areas';
 import type { SecretOps } from '@odh-dashboard/plugin-core/host-api';
 import type { Deployment } from '../../../../extension-points';
 import { mockDeploymentWizardState } from '../../../__tests__/mockUtils';
-import { ModelLocationType } from '../../../shared/types/form-data';
+import { ModelLocationType, type ModelLocationData } from '../../../shared/types/form-data';
 import type { DeployExtension } from '../deploying/useDeployMethod';
 import { deployModel } from '../utils';
 
@@ -30,16 +30,30 @@ describe('deployModel', () => {
       metadata: {
         name: 'model',
         namespace,
+        uid: 'model-uid',
         annotations: { [MetadataAnnotation.ConnectionName]: secretName },
       },
       spec: { model: { uri: deployedModelUri } },
     },
   };
 
-  it('should reuse the original generated Secret when editing unrelated deployment settings', async () => {
+  const deployWithGeneratedConnection = async ({
+    additionalFields = { deployedModelUri },
+    saveConnection = false,
+    selectedConnection = connection,
+    modelResource = deployment.model,
+  }: {
+    additionalFields?: ModelLocationData['additionalFields'];
+    saveConnection?: boolean;
+    selectedConnection?: Connection;
+    modelResource?: Deployment['model'];
+  } = {}) => {
     const secretOps: jest.Mocked<SecretOps> = {
-      createSecret: jest.fn(),
-      getSecret: jest.fn(),
+      createSecret: jest.fn(async (secret) => secret),
+      getSecret: jest.fn(async (project, name) => ({
+        ...connection,
+        metadata: { ...connection.metadata, name, namespace: project },
+      })),
       deleteSecret: jest.fn(),
       patchSecretWithOwnerReference: jest.fn(),
       patchSecretWithProtocolAnnotation: jest.fn(),
@@ -50,15 +64,15 @@ describe('deployModel', () => {
     const { state } = mockDeploymentWizardState({
       state: {
         modelLocationData: {
-          selectedConnection: connection,
+          selectedConnection,
           data: {
             type: ModelLocationType.NEW,
             connection: secretName,
             fieldValues: { URI: deployedModelUri },
-            additionalFields: { deployedModelUri },
+            additionalFields,
           },
         },
-        createConnectionData: { data: { saveConnection: false } },
+        createConnectionData: { data: { saveConnection } },
       },
     });
 
@@ -69,8 +83,14 @@ describe('deployModel', () => {
       secretName,
       { platform: SupportedArea.LLMD_SERVING, isActive: true, priority: 0, deploy },
       deployment,
-      deployment.model,
+      modelResource,
     );
+
+    return { deploy, secretOps };
+  };
+
+  it('should reuse the original generated Secret when editing unrelated deployment settings', async () => {
+    const { deploy, secretOps } = await deployWithGeneratedConnection();
 
     expect(secretOps.createSecret).not.toHaveBeenCalled();
     expect(secretOps.deleteSecret).not.toHaveBeenCalled();
@@ -78,6 +98,36 @@ describe('deployModel', () => {
     expect(deploy).toHaveBeenCalledTimes(2);
     expect(deploy.mock.calls[1][4]?.metadata.annotations?.[MetadataAnnotation.ConnectionName]).toBe(
       secretName,
+    );
+  });
+
+  it.each<[string, NonNullable<Parameters<typeof deployWithGeneratedConnection>[0]>]>([
+    ['the deployed URI prefill is cleared', { additionalFields: {} }],
+    ['the connection is saved', { saveConnection: true }],
+    [
+      'the selected connection has a different name',
+      {
+        selectedConnection: { ...connection, metadata: { ...connection.metadata, name: 'other' } },
+      },
+    ],
+    [
+      'the model resource URI changes',
+      {
+        modelResource: { ...deployment.model, spec: { model: { uri: 'hf://owner/edited-model' } } },
+      },
+    ],
+  ])('should dry-run and create a new Secret when %s', async (_reason, options) => {
+    const { secretOps } = await deployWithGeneratedConnection(options);
+
+    expect(secretOps.createSecret).toHaveBeenCalledTimes(2);
+    expect(secretOps.createSecret).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ kind: 'Secret' }),
+      { dryRun: true },
+    );
+    expect(secretOps.createSecret).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ kind: 'Secret' }),
     );
   });
 });

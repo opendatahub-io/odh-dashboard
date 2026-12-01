@@ -17,7 +17,10 @@ import {
   type WizardFormData,
 } from '@odh-dashboard/model-serving/shared/types/form-data';
 import { mockLLMInferenceServiceK8sResource } from '../../__mocks__/mockLLMInferenceServiceK8sResource';
-import { updateLLMInferenceService } from '../../api/LLMInferenceService';
+import {
+  createLLMInferenceService,
+  updateLLMInferenceService,
+} from '../../api/LLMInferenceService';
 import { resolveHfTokenSecretName } from '../../hfTokenSecret';
 import type { LLMdDeployment, LLMInferenceServiceKind } from '../../types';
 import { assembleLLMdDeployment, deployLLMdDeployment } from '../deploy';
@@ -136,6 +139,10 @@ describe('deployLLMdDeployment', () => {
   it.each([
     [URIConnectionTypeKeys, 'The selected connection has no model URI'],
     [S3ConnectionTypeKeys, 'The selected S3 location requires a bucket and model path'],
+    [
+      [...S3ConnectionTypeKeys, ...URIConnectionTypeKeys],
+      'The selected S3 location requires a bucket and model path',
+    ],
   ])(
     'rejects a missing model URI for %j before accessing credentials or updating',
     async (fields, message) => {
@@ -153,6 +160,21 @@ describe('deployLLMdDeployment', () => {
       expect(updateLLMInferenceService).not.toHaveBeenCalled();
     },
   );
+
+  it('allows annotation-based S3 creation from an existing connection that also supports URI', async () => {
+    const state = stateWithExistingConnection([...S3ConnectionTypeKeys, ...URIConnectionTypeKeys]);
+    const model = mockLLMInferenceServiceK8sResource({
+      isExistingResource: false,
+      modelUri: '',
+      additionalAnnotations: { 'opendatahub.io/connection-path': 'model' },
+    });
+    jest.mocked(createLLMInferenceService).mockResolvedValue(model);
+
+    await expect(
+      deployLLMdDeployment(state, {}, 'test-project', undefined, model, undefined, undefined, true),
+    ).resolves.toMatchObject({ model });
+    expect(createLLMInferenceService).toHaveBeenCalledWith(model, { dryRun: true });
+  });
 
   it('passes an existing S3 model URI through to the dry-run update', async () => {
     const state = stateWithExistingConnection(S3ConnectionTypeKeys);

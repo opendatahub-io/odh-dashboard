@@ -151,8 +151,15 @@ describe('useCanMakeNewDeployment', () => {
     });
 
     const project = mockProjectK8sResource({ k8sName: 'test-project' });
-    const renderResult = testHook(useCanMakeNewDeployment)(project);
+    const renderResult = renderCreateGate(project);
 
+    expect(mockUseDeploymentModelAccess).toHaveBeenCalledWith(
+      SupportedArea.K_SERVE,
+      'create',
+      'test-project',
+      undefined,
+      true,
+    );
     expect(renderResult).hookToStrictEqual({
       disabled: true,
       disabledReason: 'Kueue is not enabled. Contact your administrator.',

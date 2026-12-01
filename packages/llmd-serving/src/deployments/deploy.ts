@@ -19,7 +19,7 @@ import type {
 import { applyHardwareProfileConfig } from '@odh-dashboard/hardware-profiles/shared';
 import { setUpTokenAuth } from '@odh-dashboard/model-serving/concepts/auth';
 import { SupportedArea } from '@odh-dashboard/plugin-core/areas';
-import { isModelServingCompatible, ModelServingCompatibleTypes } from '@odh-dashboard/k8s-core';
+import { getConnectionProtocolType } from '@odh-dashboard/k8s-core';
 import { applyReplicas, LLMD_INFERENCE_SERVICE_HARDWARE_PROFILE_PATHS } from './hardware';
 import {
   applyModelEnvVarsAndArgs,
@@ -331,19 +331,13 @@ export const deployLLMdDeployment = async (
   }
 
   const location = wizardData.modelLocationData.data;
-  const connectionType = location?.connectionTypeObject;
+  const protocol = getConnectionProtocolType(location?.connectionTypeObject ?? []);
   const modelSpec: Partial<LLMInferenceServiceKind['spec']> = modelResource.spec;
-  if (connectionType && !modelSpec.model?.uri) {
-    if (
-      location.type === ModelLocationType.EXISTING &&
-      isModelServingCompatible(connectionType, ModelServingCompatibleTypes.URI)
-    ) {
+  if (!modelSpec.model?.uri) {
+    if (protocol === 'uri' && location?.type === ModelLocationType.EXISTING) {
       throw new Error('The selected connection has no model URI. Select a connection with a URI.');
     }
-    if (
-      existingDeployment?.model.spec.model.uri &&
-      isModelServingCompatible(connectionType, ModelServingCompatibleTypes.S3ObjectStorage)
-    ) {
+    if (protocol === 's3' && existingDeployment?.model.spec.model.uri) {
       throw new Error('The selected S3 location requires a bucket and model path.');
     }
   }

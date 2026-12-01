@@ -1,4 +1,8 @@
-import { S3ConnectionTypeKeys, type ConnectionTypeConfigMapObj } from '@odh-dashboard/k8s-core';
+import {
+  MetadataAnnotation,
+  S3ConnectionTypeKeys,
+  type ConnectionTypeConfigMapObj,
+} from '@odh-dashboard/k8s-core';
 import { ModelLocationType } from '@odh-dashboard/model-serving/shared/types/form-data';
 import { mockLLMInferenceServiceK8sResource } from '../../__mocks__/mockLLMInferenceServiceK8sResource';
 import {
@@ -355,7 +359,7 @@ describe('applyModelLocation — stale URI clearing', () => {
     const service = makeBaseService();
     service.spec.model.uri = 's3://bucket/old/model';
     service.metadata.annotations = {
-      'opendatahub.io/connection-name': 's3-connection',
+      [MetadataAnnotation.ConnectionName]: 's3-connection',
       'opendatahub.io/connection-path': 'old/model',
     };
     const result = applyModelLocation(
@@ -375,6 +379,63 @@ describe('applyModelLocation — stale URI clearing', () => {
     expect(result.spec.model.uri).toBe(uri);
     expect(result.metadata.annotations?.['opendatahub.io/connection-path']).toBe(modelPath);
   });
+
+  it.each([
+    ['new-bucket', 'new/model', 's3://new-bucket/new/model'],
+    [undefined, 'new/model', ''],
+    ['new-bucket', undefined, ''],
+  ])('should use only the newly selected S3 bucket %p and path %p', (bucket, modelPath, uri) => {
+    const service = makeBaseService();
+    service.spec.model.uri = 's3://bucket/old/model';
+    service.metadata.annotations = {
+      [MetadataAnnotation.ConnectionName]: 'previous-connection',
+    };
+
+    const result = applyModelLocation(
+      service,
+      {
+        type: ModelLocationType.EXISTING,
+        connection: 'new-connection',
+        connectionTypeObject: s3ConnectionType,
+        fieldValues: bucket ? { AWS_S3_BUCKET: bucket } : {},
+        additionalFields: { modelPath },
+      },
+      'new-connection',
+    );
+
+    expect(result.spec.model.uri).toBe(uri);
+    expect(result.metadata.annotations?.[MetadataAnnotation.ConnectionName]).toBe('new-connection');
+  });
+
+  it.each([
+    [ModelLocationType.NEW, '', ''],
+    [ModelLocationType.EXISTING, 's3://bucket/old/model', 's3://bucket/new/model'],
+  ])(
+    'should apply the S3 path for a %s connection that also supports URI',
+    (type, modelUri, uri) => {
+      const connectionType: ConnectionTypeConfigMapObj = {
+        ...s3ConnectionType,
+        data: {
+          fields: [
+            ...(s3ConnectionType.data?.fields ?? []),
+            ...(uriConnectionType.data?.fields ?? []),
+          ],
+        },
+      };
+      const service = makeBaseService();
+      service.spec.model.uri = modelUri;
+
+      const result = applyModelLocation(service, {
+        type,
+        connectionTypeObject: connectionType,
+        fieldValues: { AWS_S3_BUCKET: 'bucket', URI: 'hf://secret-model' },
+        additionalFields: { modelPath: 'new/model' },
+      });
+
+      expect(result.spec.model.uri).toBe(uri);
+      expect(result.metadata.annotations?.['opendatahub.io/connection-path']).toBe('new/model');
+    },
+  );
 
   it('should replace a stale model URI with the selected S3 location', () => {
     const service = makeBaseService();

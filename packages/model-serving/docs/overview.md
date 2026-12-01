@@ -37,11 +37,19 @@ model-serving defines extension points that platform packages implement.
 |---|---|
 | `model-serving.platform` | Registers a serving platform with ID, project requirements, enable card text, and deployed models view. The shared single-model registration (KServe) additionally requires the `SupportedArea.K_SERVE` area status — a host composing model-serving must provide it (e.g. via the kserve package's `app.area` extension or a host area provider) for the single-model platform card and deploy method to render |
 | `model-serving.platform/watch-deployments` | Watch hook returning `[deployments, loaded, errors]` for a platform |
-| `model-serving.platform/fetch-deployment-status` | Fetch a single deployment by name and namespace |
+| `model-serving.platform/fetch-deployment-status` | Fetch status for one deployment by name and namespace, with optional `DeploymentStatusFetchOptions` |
 | `model-serving.platform/exclude-deployment` | Filter resources from another platform's listing to prevent duplicates |
 | `model-serving.platform/delete-deployment` | Delete deployment action and modal per platform |
 | `model-serving.auth` | Platform-specific authentication check |
 | `model-serving.metrics` | Declares that a platform supports metrics |
+
+Hosts can pass `DeploymentStatusFetchOptions` when polling status. Pass `includeKueue` according
+to the host's Kueue capability. If omitted, KServe attempts Kueue lookup and llm-d skips it.
+Set `allowForbiddenPodList: true` when polling should continue on a 403 from Pod listing.
+Deployment notifications derive `includeKueue` from the Kueue area status and read
+`allowForbiddenPodList` from the host's model-serving deployment policy. The shared extension type
+documents how each platform handles other errors and omitted options.
+[DeploymentStatusFetchOptions](../extension-points/index.ts)
 
 ### UI Customization
 

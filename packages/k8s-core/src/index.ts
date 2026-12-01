@@ -240,3 +240,5 @@ export {
   convertObjectStorageSecretData,
   getConnectionProtocolType,
 } from './connectionTypeUtils';
+
+export type { ConnectionProtocolType } from './connectionTypeUtils';

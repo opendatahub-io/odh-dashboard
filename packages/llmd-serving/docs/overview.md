@@ -44,7 +44,10 @@
 
 - **OCI connections**: `applyModelLocation` (`src/deployments/model.ts`) writes the OCI path field (`additionalFields.modelUri`) into `spec.model.uri`.
 - The llm-d controller reads the model location from `spec.model.uri`. For URI connections, the wizard writes the entered URI or the URI from a newly selected Secret. When editing other deployment settings, it shows and preserves the deployed URI and reuses the generated Secret.
-- **Stale-URI clearing**: switching a deployment to a connection type that supplies neither a URI nor an OCI location (e.g. S3 storage) clears `spec.model.uri` to `''`, mirroring the S3 `connection-path` annotation delete.
+- Connection types that support multiple protocols use the wizard's precedence of S3, OCI, then URI.
+  S3 deployments use the connection and path annotations. When an edit updates a stored S3
+  location, the wizard also updates `spec.model.uri`. Switching connections uses the new bucket
+  and path to rebuild the URI, or clears it if either is missing.
 
 ## Interactions
 

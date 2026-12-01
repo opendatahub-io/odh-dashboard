@@ -317,6 +317,13 @@ export type ModelServingPlatformFetchDeploymentStatus<D extends Deployment = Dep
 export type DeploymentStatusFetchOptions = K8sAPIOptions & {
   /** Pass the host's Kueue capability explicitly. If omitted, KServe enables lookup and llm-d skips it. */
   includeKueue?: boolean;
+  /**
+   * Set to true to continue without Pod diagnostics on a forbidden (403) response.
+   * KServe rejects all Pod-list errors when this is false or omitted, and rejects non-403
+   * errors when true. llm-d returns service status and reports Pod-list errors in
+   * `podDiscovery.error` when false, or reports only non-403 errors when true. If omitted,
+   * llm-d keeps its legacy best-effort status and suppresses Pod-list errors.
+   */
   allowForbiddenPodList?: boolean;
 };
 

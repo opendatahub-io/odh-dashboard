@@ -148,6 +148,8 @@ export enum ModelServingCompatibleTypes {
   OCI = 'OCI compliant registry',
 }
 
+export type ConnectionProtocolType = 's3' | 'oci' | 'uri';
+
 export const URIConnectionTypeKeys = ['URI'];
 export const OCIConnectionTypeKeys = ['.dockerconfigjson', 'OCI_HOST'];
 export const OCIAccessTypeKey = ['ACCESS_TYPE'];
@@ -174,7 +176,7 @@ const modelServingCompatibleTypesMetadata: Record<
     resource: string;
     envVars: string[];
     managedType?: string;
-    protocol: string;
+    protocol: ConnectionProtocolType;
   }
 > = {
   [ModelServingCompatibleTypes.S3ObjectStorage]: {
@@ -482,7 +484,7 @@ export const convertObjectStorageSecretData = (dataConnection: Connection): AWSD
 
 export const getConnectionProtocolType = (
   connectionType: ConnectionTypeConfigMapObj | string[] | Connection,
-): string | undefined =>
+): ConnectionProtocolType | undefined =>
   isModelServingCompatible(connectionType, ModelServingCompatibleTypes.S3ObjectStorage)
     ? 's3'
     : isModelServingCompatible(connectionType, ModelServingCompatibleTypes.OCI)

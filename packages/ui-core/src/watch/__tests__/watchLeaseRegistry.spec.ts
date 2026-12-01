@@ -26,13 +26,14 @@ describe('stableStringify', () => {
     expect(stableStringify({ a: 1, b: undefined })).toBe(stableStringify({ a: 1 }));
   });
 
-  it('serializes objects with a toJSON method (Headers, Date) by their JSON representation', () => {
-    // A Headers instance has no enumerable own keys — without toJSON handling it would
-    // stringify as "{}", collapsing watches that differ only in header content.
+  it('serializes the entries of a Headers collection', () => {
     const headersA = new Headers({ authorization: 'Bearer a' });
     const headersB = new Headers({ authorization: 'Bearer b' });
     expect(stableStringify({ headers: headersA })).not.toBe(stableStringify({ headers: headersB }));
     expect(stableStringify(headersA)).toContain('Bearer a');
+  });
+
+  it('serializes Date using its toJSON result', () => {
     expect(stableStringify(new Date(0))).toBe(JSON.stringify(new Date(0)));
   });
 });
