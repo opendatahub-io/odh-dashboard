@@ -1,8 +1,14 @@
+import { allSettledPromises } from '@odh-dashboard/plugin-core';
 import { isRecord } from '../utils/typeGuards';
 
 export type ServingCapabilities = {
   llmdServing: boolean;
   kServe: boolean;
+};
+
+export type ServingDiscoveryResult = {
+  capabilities: ServingCapabilities;
+  unverifiedPlatforms: (keyof ServingCapabilities)[];
 };
 
 const SERVING_API_GROUP = 'serving.kserve.io';
@@ -44,10 +50,24 @@ const hasResourceAtVersion = async (
 
 export const fetchServingCapabilities = async (
   signal?: AbortSignal,
-): Promise<ServingCapabilities> => {
-  const [llmdServing, kServe] = await Promise.all([
+): Promise<ServingDiscoveryResult> => {
+  const [, , results] = await allSettledPromises([
     hasResourceAtVersion(LLMD_GROUP_VERSION, LLMD_RESOURCE, signal),
     hasResourceAtVersion(KSERVE_GROUP_VERSION, KSERVE_RESOURCE, signal),
   ]);
-  return { llmdServing, kServe };
+  const [llmdServing, kServe] = results;
+  const unverifiedPlatforms: ServingDiscoveryResult['unverifiedPlatforms'] = [];
+  if (llmdServing.status === 'rejected') {
+    unverifiedPlatforms.push('llmdServing');
+  }
+  if (kServe.status === 'rejected') {
+    unverifiedPlatforms.push('kServe');
+  }
+  return {
+    capabilities: {
+      llmdServing: llmdServing.status === 'fulfilled' && llmdServing.value,
+      kServe: kServe.status === 'fulfilled' && kServe.value,
+    },
+    unverifiedPlatforms,
+  };
 };

@@ -44,6 +44,11 @@ const NewConnectionField: React.FC<Props> = ({
         ...modelLocationData.fieldValues,
         [field.envVar]: value,
       },
+      additionalFields:
+        modelLocationData.additionalFields.deployedModelUri &&
+        value !== modelLocationData.fieldValues[field.envVar]
+          ? { ...modelLocationData.additionalFields, deployedModelUri: undefined }
+          : modelLocationData.additionalFields,
     });
   };
   const renderAdditionalFields = () => {

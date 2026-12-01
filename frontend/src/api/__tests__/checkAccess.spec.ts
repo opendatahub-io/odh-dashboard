@@ -1,11 +1,44 @@
 import { k8sCreateResource } from '@openshift/dynamic-plugin-sdk-utils';
-import { checkAccess } from '#~/api/checkAccess';
+import { checkAccess, recheckAccess } from '#~/api/checkAccess';
 
 jest.mock('@openshift/dynamic-plugin-sdk-utils', () => ({
   k8sCreateResource: jest.fn(),
 }));
 
 const k8sCreateResourceMock = jest.mocked(k8sCreateResource);
+
+describe('recheckAccess', () => {
+  const attributes = {
+    group: 'serving.kserve.io',
+    resource: 'inferenceservices',
+    subresource: '',
+    verb: 'patch',
+    name: 'model',
+    namespace: 'test-ns',
+  } as const;
+
+  it('should only allow access when the API explicitly grants it', async () => {
+    k8sCreateResourceMock
+      .mockResolvedValueOnce({ status: {} })
+      .mockResolvedValueOnce({ status: { allowed: true } });
+
+    await expect(recheckAccess(attributes)).resolves.toBe(false);
+    await expect(recheckAccess(attributes)).resolves.toBe(true);
+  });
+
+  it('should reject on transport failure while the legacy check still allows access', async () => {
+    const warning = jest.spyOn(console, 'warn').mockImplementation();
+    const error = new Error('network error');
+    try {
+      k8sCreateResourceMock.mockRejectedValueOnce(error).mockRejectedValueOnce(error);
+
+      await expect(recheckAccess(attributes)).rejects.toThrow(error.message);
+      await expect(checkAccess(attributes)).resolves.toBe(true);
+    } finally {
+      warning.mockRestore();
+    }
+  });
+});
 
 describe('checkAccess', () => {
   beforeEach(() => {

@@ -136,7 +136,7 @@ describe('RhaiiAreaProvider serving capability discovery', () => {
     );
   });
 
-  it('should degrade to capabilities-disabled on a discovery error and surface a retry notice', async () => {
+  it('should keep the other serving area enabled when discovery fails', async () => {
     globalThis.fetch = createBootstrapFetch({ [SERVING_LLMD_URL]: errorResponse(500) });
 
     render(
@@ -145,15 +145,12 @@ describe('RhaiiAreaProvider serving capability discovery', () => {
       </AreaProviders>,
     );
 
-    // The shell must render (no bootstrap-error); capabilities degrade to disabled.
     await waitFor(() =>
       expect(screen.getByTestId('area-flags')).toHaveTextContent(
-        'llmd:false kserve:false model-serving:true',
+        'llmd:false kserve:true model-serving:true',
       ),
     );
-    expect(screen.queryByTestId('bootstrap-error')).not.toBeInTheDocument();
-    // The degraded-discovery notice is visible with a Retry action.
-    expect(screen.getByTestId('capabilities-degraded-notice')).toBeInTheDocument();
+    expect(screen.getByTestId('capabilities-degraded-notice')).toHaveTextContent('LLM-d');
     expect(screen.getByText('Retry')).toBeInTheDocument();
   });
 });

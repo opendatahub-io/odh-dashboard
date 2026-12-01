@@ -14,6 +14,7 @@ const ACCESS_REVIEW_MAX_RETRIES = 10;
 
 type AccessReviewRequest = {
   checkAccess: HostApiCoreServices['checkAccess'];
+  recheckAccess: HostApiCoreServices['recheckAccess'];
   shouldRunCheck: boolean;
   attributes: Required<AccessReviewResourceAttributes>;
   // Key on the host-reported identity so reviews re-run when the caller changes
@@ -50,6 +51,7 @@ const buildRequest = (
   } = resourceAttributes;
   return {
     checkAccess: hostServices.checkAccess,
+    recheckAccess: hostServices.recheckAccess,
     shouldRunCheck,
     attributes: { group, resource, subresource, verb, name, namespace },
     userName: hostServices.userName,
@@ -63,6 +65,7 @@ const buildRequest = (
 const useAccessReviewResult = (
   resourceAttributes: AccessReviewResourceAttributes,
   shouldRunCheck: boolean,
+  refreshDeniedAfterMs?: number,
 ): AccessReviewResult | undefined => {
   const hostServices = React.useContext(HostApiCoreContext);
   const request = React.useMemo(
@@ -70,6 +73,7 @@ const useAccessReviewResult = (
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the memo dep array mirrors the request's own fields; hostServices identity churn re-runs only via its captured members
     [
       hostServices.checkAccess,
+      hostServices.recheckAccess,
       hostServices.userName,
       hostServices.retryFailedAccessReviews,
       shouldRunCheck,
@@ -90,6 +94,33 @@ const useAccessReviewResult = (
     let active = true;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
     let retryCount = 0;
+
+    const scheduleDeniedRecheck = () => {
+      const { recheckAccess } = request;
+      if (!active || !recheckAccess || refreshDeniedAfterMs === undefined) {
+        return;
+      }
+      const recheck = async () => {
+        try {
+          if ((await recheckAccess(request.attributes)) === true) {
+            if (active) {
+              setResult({
+                request,
+                allowed: true,
+                errored: false,
+                retryExhausted: false,
+                failed: false,
+              });
+            }
+            return;
+          }
+        } catch {
+          // Keep the last verified denial when rechecking fails.
+        }
+        scheduleDeniedRecheck();
+      };
+      retryTimer = setTimeout(() => void recheck(), refreshDeniedAfterMs);
+    };
 
     const review = async () => {
       let allowed = false;
@@ -132,6 +163,9 @@ const useAccessReviewResult = (
             retryExhausted: false,
             failed: errored,
           });
+          if (!allowed && !errored) {
+            scheduleDeniedRecheck();
+          }
         }
       }
     };
@@ -142,7 +176,7 @@ const useAccessReviewResult = (
         clearTimeout(retryTimer);
       }
     };
-  }, [request]);
+  }, [request, refreshDeniedAfterMs]);
 
   return result?.request === request ? result : undefined;
 };
@@ -184,28 +218,18 @@ export const useAccessReview = (
   return [result.allowed, !result.errored];
 };
 
-/** Detailed outcome for consumers that must distinguish an unverifiable review
- * from a genuine denial — e.g. action gates whose disabled copy would otherwise
- * assert a permissions problem during a checkAccess outage.
- *
- * - `allowed`: the verdict allows the action (false while pending/errored/denied).
- * - `loaded`: a terminal state was reached — a real SSAR verdict, an errored
- *   review settled on a non-retry host, or the retry budget exhausted on a
- *   retry host. While retries are in flight (retry hosts), `loaded` is false.
- * - `errored`: the settled state is not a real SSAR verdict — the check failed
- *   (non-retry host) or retries were exhausted (retry host). On retry hosts it
- *   is also true while retries are in flight, so it is only meaningful once
- *   `loaded` is true; check `loaded` first.
- *
- * Returns a fresh object each render — destructure immediately, and do not put
- * the result itself in a dependency array (it would re-run the effect every
- * render); depend on the destructured booleans instead.
+/**
+ * Check `loaded` first. Once settled, `allowed` means access was granted and
+ * `errored` means access could not be verified. Both false means access was denied.
+ * `refreshDeniedAfterMs` rechecks a denial while keeping it in effect.
+ * Use the returned booleans as effect dependencies because the object is recreated each render.
  */
 export const useAccessReviewStatus = (
   resourceAttributes: AccessReviewResourceAttributes,
   shouldRunCheck = true,
+  refreshDeniedAfterMs?: number,
 ): { allowed: boolean; loaded: boolean; errored: boolean } => {
-  const result = useAccessReviewResult(resourceAttributes, shouldRunCheck);
+  const result = useAccessReviewResult(resourceAttributes, shouldRunCheck, refreshDeniedAfterMs);
   if (!shouldRunCheck || result === undefined) {
     return { allowed: false, loaded: false, errored: false };
   }

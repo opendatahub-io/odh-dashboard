@@ -123,12 +123,12 @@ describe('AppBootstrapProvider', () => {
     statusResponse = {
       ok: true,
       status: 200,
-      json: async () => DEFAULT_STATUS,
+      json: async () => ({ kube: { namespace: 'rhaii-operator' } }),
     } as Response;
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
 
     await waitFor(() =>
-      expect(screen.getByTestId('resolved-namespace').textContent).toBe('opendatahub'),
+      expect(screen.getByTestId('resolved-namespace')).toHaveTextContent('rhaii-operator'),
     );
   });
 });

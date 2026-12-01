@@ -1,3 +1,4 @@
+import type { TemplateKind } from '@odh-dashboard/k8s-core';
 import type { ServingRuntimeKind } from '@odh-dashboard/model-serving/shared';
 import {
   getDisplayNameFromServingRuntimeTemplate,
@@ -177,5 +178,23 @@ describe('findTemplateByName', () => {
     const templates = [template];
     expect(findTemplateByName(templates, 'kserve-vllm')).toBe(template);
     expect(findTemplateByName(templates, 'vllm-runtime')).toBe(template);
+  });
+
+  it.each([
+    { label: 'null objects', objects: null },
+    { label: 'undefined objects', objects: undefined },
+    { label: 'an empty objects array', objects: [] },
+    { label: 'an object without metadata', objects: [{ kind: 'ConfigMap', apiVersion: 'v1' }] },
+  ])('should still resolve names when a template has $label', ({ objects }) => {
+    const otherTemplate = {
+      ...mockServingRuntimeTemplateK8sResource({ name: 'other-template' }),
+      objects,
+    } as unknown as TemplateKind;
+    const runtimeTemplate = mockServingRuntimeTemplateK8sResource({ name: 'kserve-vllm' });
+    runtimeTemplate.objects[0].metadata.name = 'vllm-runtime';
+    const templates = [otherTemplate, runtimeTemplate];
+
+    expect(findTemplateByName(templates, 'vllm-runtime')).toBe(runtimeTemplate);
+    expect(findTemplateByName(templates, 'other-template')).toBe(otherTemplate);
   });
 });

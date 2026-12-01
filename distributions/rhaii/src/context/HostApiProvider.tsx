@@ -128,6 +128,7 @@ const createCoreApi = (dashboardNamespace: string, userName?: string): HostApiCo
   // HostApiCoreServices.retryFailedAccessReviews.
   retryFailedAccessReviews: true,
   checkAccess,
+  recheckAccess: checkAccess,
   fetchDashboardConfig: () =>
     Promise.reject(new Error('DashboardConfig is not available in the RHAII host.')),
   fetchClusterSettings: () =>
@@ -188,6 +189,7 @@ const EMPTY_TEMPLATES_RESULT: K8sWatchResult<TemplateKind[]> = [[], true, undefi
 
 const hostApi: HostApiServices = {
   supportsTemplates: false,
+  allowForbiddenPodList: true,
   useTemplates: () => EMPTY_TEMPLATES_RESULT,
   setProjectServingPlatform,
   useWatchConnectionTypes,

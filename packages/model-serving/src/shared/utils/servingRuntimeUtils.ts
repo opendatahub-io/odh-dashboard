@@ -66,7 +66,8 @@ export const getServingRuntimeNameFromTemplate = (template: TemplateKind): strin
   template.objects[0].metadata.name;
 
 const findServingRuntimeNameInTemplate = (template: TemplateKind): string | undefined =>
-  template.objects.at(0)?.metadata.name;
+  // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- OpenShift templates can have null objects or embedded objects without metadata.
+  template.objects?.[0]?.metadata?.name;
 
 const createServingRuntimeCustomError = (name: string, message: string): Error => {
   const error = new Error(message);

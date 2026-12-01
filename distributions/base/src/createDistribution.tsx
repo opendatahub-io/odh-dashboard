@@ -62,17 +62,9 @@ const DistributionApp: React.FC<{ config: DistributionConfig }> = ({ config }) =
   );
 
   const appContent = AppWrapper ? <AppWrapper>{shellContent}</AppWrapper> : shellContent;
-  // Hold Kubernetes watches across route transitions (page ↔ wizard) so the SDK does not
-  // tear down and recreate sockets mid-flight. Must sit inside the SDK store providers.
-  //
-  // TREE-ORDER INVARIANT: the provider's lease-entry components render as siblings AFTER
-  // appContent, i.e. structurally outside the distribution's AppWrapper (host API,
-  // bootstrap, projects providers). This is safe because an entry replays request inputs
-  // (resource/model/options) that were captured from the first consumer at acquire time —
-  // it derives nothing from providers below AppWrapper — and the raw SDK watch only needs
-  // the store, which PluginStoreWrapper supplies above this point. If a future consumer
-  // ever derives watch inputs from a provider below AppWrapper, capture those inputs at
-  // the consumer (in the request) rather than reading them inside WatchLeaseEntry.
+  // Keep Kubernetes watches alive across route changes. WatchLeaseEntry needs the SDK
+  // store above it and renders outside AppWrapper, so consumers must pass any watch
+  // inputs from AppWrapper context in the lease request.
   const watchedContent = <SharedWatchProvider>{appContent}</SharedWatchProvider>;
   const storeContent = PluginStoreWrapper ? (
     <PluginStoreWrapper store={store}>{watchedContent}</PluginStoreWrapper>

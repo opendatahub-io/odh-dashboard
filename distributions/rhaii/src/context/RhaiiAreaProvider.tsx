@@ -9,6 +9,8 @@ import {
 } from '@odh-dashboard/plugin-core/areas';
 import { useBootstrapState, useBootstrapReload } from './AppBootstrapProvider';
 
+const servingPlatformNames = { llmdServing: 'LLM-d', kServe: 'KServe' };
+
 const availableAreaStatus: IsAreaAvailableStatus = {
   status: true,
   devFlags: null,
@@ -42,7 +44,7 @@ const getAreasStatus = (
  */
 const RhaiiAreaProvider: FC<PropsWithChildren> = ({ children }) => {
   const [unifiedProjectSelectorEnabled] = useFeatureFlag('unified-project-selector');
-  const { capabilities, capabilitiesDegraded } = useBootstrapState();
+  const { capabilities, unverifiedPlatforms } = useBootstrapState();
   const reload = useBootstrapReload();
   const pluginStore = usePluginStore();
 
@@ -81,7 +83,7 @@ const RhaiiAreaProvider: FC<PropsWithChildren> = ({ children }) => {
 
   return (
     <AreaContext.Provider value={areaContextValue}>
-      {capabilitiesDegraded && (
+      {unverifiedPlatforms.length > 0 && (
         <Alert
           variant="warning"
           isInline
@@ -89,8 +91,9 @@ const RhaiiAreaProvider: FC<PropsWithChildren> = ({ children }) => {
           data-testid="capabilities-degraded-notice"
           actionLinks={<AlertActionLink onClick={reload}>Retry</AlertActionLink>}
         >
-          The model serving platforms could not be checked because the serving API discovery failed.
-          Both platforms are currently disabled. Click Retry to check again.
+          Serving API discovery failed for{' '}
+          {unverifiedPlatforms.map((platform) => servingPlatformNames[platform]).join(', ')}. Click
+          Retry to check again.
         </Alert>
       )}
       {children}

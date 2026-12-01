@@ -57,7 +57,7 @@ describe('useAppBootstrap', () => {
       namespace: 'rhaii-operator',
       userName: 'dev@redhat.com',
       capabilities: { llmdServing: true, kServe: true },
-      capabilitiesDegraded: false,
+      unverifiedPlatforms: [],
     });
   });
 
@@ -159,26 +159,29 @@ describe('useAppBootstrap', () => {
     expect(signals[0]).toBe(signals[2]);
   });
 
-  it('should abort a pending discovery sibling when the aggregate settles', async () => {
-    let siblingSignal: AbortSignal | undefined;
-    fetchMock.mockImplementation((input, options) => {
+  it('should keep the healthy discovery request running when its sibling fails', async () => {
+    let resolveKServe: (response: Response) => void = () => undefined;
+    fetchMock.mockImplementation((input) => {
       const url = toUrl(input);
-      if (url === '/api/status') {
-        return Promise.resolve(routes[url]);
-      }
       if (url === SERVING_LLMD_URL) {
         return Promise.reject(new Error('discovery unavailable'));
       }
-      return new Promise<Response>(() => {
-        siblingSignal = options?.signal ?? undefined;
-      });
+      if (url === SERVING_KSERVE_URL) {
+        return new Promise((resolve) => {
+          resolveKServe = resolve;
+        });
+      }
+      return Promise.resolve(routes[url]);
     });
 
     const { result } = renderHook(useAppBootstrap);
 
-    await waitFor(() => expect(result.current.state).not.toBeNull());
-    expect(result.current.state?.capabilitiesDegraded).toBe(true);
-    await waitFor(() => expect(siblingSignal?.aborted).toBe(true));
+    await act(async () => {
+      resolveKServe(routes[SERVING_KSERVE_URL]);
+    });
+
+    expect(result.current.state?.capabilities).toEqual({ llmdServing: false, kServe: true });
+    expect(result.current.state?.unverifiedPlatforms).toEqual(['llmdServing']);
   });
 
   it('should reload and clear the error', async () => {

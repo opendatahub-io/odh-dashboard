@@ -18,7 +18,7 @@ import {
 } from '@odh-dashboard/k8s-core/api/secrets';
 import { useDashboardNamespace } from '#~/redux/selectors/project';
 import { useUser } from '#~/redux/selectors';
-import { checkAccess } from '#~/api/checkAccess';
+import { checkAccess, recheckAccess } from '#~/api/checkAccess';
 import { getPendingWorkloads } from '#~/api/k8s/pendingWorkloads';
 import {
   patchSecretWithOwnerReference,
@@ -58,6 +58,7 @@ const HostApiProvider: React.FC<HostApiProviderProps> = ({ children }) => {
       dashboardNamespace,
       userName: username,
       checkAccess,
+      recheckAccess,
       fetchDashboardConfig,
       fetchClusterSettings,
       updateClusterSettings,

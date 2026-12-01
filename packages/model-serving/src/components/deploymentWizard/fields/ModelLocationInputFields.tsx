@@ -86,14 +86,23 @@ export const useModelLocationData = (
 
     const connectionType = resolveConnectionType(secret, connectionTypes);
     const values = parseConnectionSecretValues(secret, connectionType);
+    const { deployedModelUri, ...additionalFields } = existingData.additionalFields;
+    const uriPrefill =
+      deployedModelUri &&
+      connectionType &&
+      isModelServingCompatible(connectionType, ModelServingCompatibleTypes.URI)
+        ? deployedModelUri
+        : undefined;
     const isGeneratedSecret = isGeneratedSecretName(secret.metadata.name);
     const hasOwnerRef = !!secret.metadata.ownerReferences?.length || isGeneratedSecret;
 
     return {
       type: hasOwnerRef ? ModelLocationType.NEW : ModelLocationType.EXISTING,
-      fieldValues: values,
+      fieldValues: uriPrefill ? { ...values, URI: uriPrefill } : values,
       connectionTypeObject: connectionType,
-      additionalFields: existingData.additionalFields,
+      additionalFields: uriPrefill
+        ? { ...additionalFields, deployedModelUri: uriPrefill }
+        : additionalFields,
       connection: String(connectionName),
     };
   }, [

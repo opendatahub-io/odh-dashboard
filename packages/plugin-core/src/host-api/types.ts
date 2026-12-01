@@ -73,6 +73,9 @@ export type HostApiCoreServices = {
   /** Perform a SelfSubjectAccessReview to check whether the current user has a specific permission. */
   checkAccess: (attrs: Required<AccessReviewResourceAttributes>) => Promise<boolean>;
 
+  /** Recheck access without compatibility fallbacks. Only an explicit grant returns true. */
+  recheckAccess?: HostApiCoreServices['checkAccess'];
+
   /** Fetch (or refresh) the DashboardConfig CR that controls feature flags and platform settings. */
   fetchDashboardConfig: (forceRefresh?: boolean) => Promise<DashboardConfigKind>;
 
@@ -125,6 +128,9 @@ export type HostApiInfraServices = {
 export type HostApiServices = {
   /** Whether the host supports OpenShift serving runtime templates. Defaults to true. */
   supportsTemplates?: boolean;
+
+  /** Allow deployment status polling when RBAC prevents listing Pods. */
+  allowForbiddenPodList?: boolean;
 
   /** Watch serving runtime templates in a namespace. Returns a K8s watch-style tuple. */
   useTemplates: (namespace?: string) => K8sWatchResult<TemplateKind[]>;

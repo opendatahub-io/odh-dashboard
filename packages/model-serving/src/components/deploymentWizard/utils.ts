@@ -5,6 +5,7 @@ import {
   getConnectionTypeRef,
   getModelServingCompatibility,
   getModelServingConnectionTypeName,
+  isGeneratedSecretName,
   ModelServingCompatibleTypes,
 } from '@odh-dashboard/k8s-core';
 import type {
@@ -101,6 +102,19 @@ const toDeploymentHookPayload = (
   server?: Deployment['server'],
 ): DeploymentHookPayload => ({ modelServingPlatformId: platform, model, server });
 
+const getDeploymentModelUri = (resource?: Deployment['model']): string | undefined => {
+  const model = resource?.spec?.model;
+  if (
+    typeof model === 'object' &&
+    model !== null &&
+    'uri' in model &&
+    typeof model.uri === 'string'
+  ) {
+    return model.uri;
+  }
+  return undefined;
+};
+
 export const deployModel = async (
   wizardState: WizardFormData['state'],
   externalData: ExternalDataMap,
@@ -132,6 +146,31 @@ export const deployModel = async (
     throw new Error('Deploy method is required. Model serving platform could be missing.');
   }
 
+  const { data: location, selectedConnection } = wizardState.modelLocationData;
+  const { data: connectionData } = wizardState.createConnectionData;
+  const existingModel = existingDeployment?.model;
+  const originalSecretName =
+    existingModel?.metadata.annotations?.[MetadataAnnotation.ConnectionName];
+  const isOriginalGeneratedSecret =
+    !!originalSecretName &&
+    isGeneratedSecretName(originalSecretName) &&
+    secretName === originalSecretName &&
+    selectedConnection?.metadata.name === originalSecretName;
+  const isSameProject =
+    existingModel?.metadata.namespace === projectName &&
+    selectedConnection?.metadata.namespace === projectName;
+  const deployedUri = getDeploymentModelUri(existingModel);
+  const isModelUriUnchanged =
+    !!deployedUri &&
+    location?.additionalFields.deployedModelUri === deployedUri &&
+    getDeploymentModelUri(modelResource) === deployedUri;
+  const reuseGeneratedConnection =
+    isOriginalGeneratedSecret &&
+    isSameProject &&
+    isModelUriUnchanged &&
+    location.type === ModelLocationType.NEW &&
+    !connectionData.saveConnection;
+
   // ----- Dry Runs -----
 
   // If connection name doesn't exist yet, it will fail the dry run
@@ -140,17 +179,19 @@ export const deployModel = async (
 
   // Dry run order doesn't matter since they don't change cluster state
   const dryRuns: Promise<unknown>[] = [];
-  dryRuns.push(
-    handleConnectionCreation(
-      secretOps,
-      wizardState.createConnectionData.data,
-      projectName,
-      wizardState.modelLocationData.data,
-      secretName,
-      true,
-      wizardState.modelLocationData.selectedConnection,
-    ),
-  );
+  if (!reuseGeneratedConnection) {
+    dryRuns.push(
+      handleConnectionCreation(
+        secretOps,
+        connectionData,
+        projectName,
+        location,
+        secretName,
+        true,
+        selectedConnection,
+      ),
+    );
+  }
   if (runPreDeploy) {
     dryRuns.push(
       runPreDeploy(
@@ -193,15 +234,17 @@ export const deployModel = async (
   // ----- Real Runs -----
 
   // Create secret
-  const newSecret = await handleConnectionCreation(
-    secretOps,
-    wizardState.createConnectionData.data,
-    projectName,
-    wizardState.modelLocationData.data,
-    secretName,
-    false,
-    wizardState.modelLocationData.selectedConnection,
-  );
+  const newSecret = reuseGeneratedConnection
+    ? undefined
+    : await handleConnectionCreation(
+        secretOps,
+        connectionData,
+        projectName,
+        location,
+        secretName,
+        false,
+        selectedConnection,
+      );
 
   // newSecret.metadata.name is the name of the secret created during secret creation,
   const createdSecretName = newSecret?.metadata.name ?? secretName;

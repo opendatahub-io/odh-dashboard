@@ -104,6 +104,24 @@ afterEach(() => {
 });
 
 describe('RhaiiAppProvider composition', () => {
+  it.each([{ ok: false, status: 500 } as Response, jsonResponse({ kube: {} })])(
+    'should block namespace-dependent watches if status cannot resolve the namespace',
+    async (status) => {
+      globalThis.fetch = createBootstrapFetch({ '/api/status': status });
+
+      render(
+        <RhaiiAppProvider>
+          <ConnectionTypesConsumer />
+        </RhaiiAppProvider>,
+      );
+
+      expect(await screen.findByTestId('bootstrap-error')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+      expect(mockUseK8sWatchResource).not.toHaveBeenCalled();
+      expect(screen.queryByTestId('connection-type-names')).not.toBeInTheDocument();
+    },
+  );
+
   it('should provide the built-in URI connection type through the composition', async () => {
     render(
       <RhaiiAppProvider>

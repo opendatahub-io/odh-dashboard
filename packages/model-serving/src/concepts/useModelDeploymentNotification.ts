@@ -8,6 +8,7 @@ import {
 } from '@odh-dashboard/ui-core';
 import { useResolvedExtensions } from '@odh-dashboard/plugin-core';
 import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
+import { useHostApi } from '@odh-dashboard/plugin-core/host-api';
 import { FAST_POLL_INTERVAL } from '@odh-dashboard/ui-core/utilities';
 import { ModelDeploymentState } from '@odh-dashboard/model-serving/shared';
 import { Deployment, isModelServingPlatformFetchDeploymentStatus } from '../../extension-points';
@@ -89,6 +90,7 @@ export const useDeploymentOutcomeRegistrar = (): DeploymentOutcomeRegistrar => {
   const notification = useNotification();
   const { registerNotification } = React.useContext(NotificationWatcherContext);
   const { status: includeKueue } = useIsAreaAvailable(SupportedArea.KUEUE);
+  const { allowForbiddenPodList } = useHostApi();
   const [fetchDeploymentExtensions, fetchDeploymentExtensionsLoaded] = useResolvedExtensions(
     isModelServingPlatformFetchDeploymentStatus,
   );
@@ -175,7 +177,7 @@ export const useDeploymentOutcomeRegistrar = (): DeploymentOutcomeRegistrar => {
             const fetchedDeployment = await fetchDeploymentExtension.properties.fetch(
               deployment.model.metadata.name,
               deployment.model.metadata.namespace,
-              { signal, includeKueue },
+              { signal, includeKueue, allowForbiddenPodList },
             );
             if (signal.aborted) {
               return { status: NotificationResponseStatus.STOP };
@@ -310,7 +312,7 @@ export const useDeploymentOutcomeRegistrar = (): DeploymentOutcomeRegistrar => {
         },
       });
     },
-    [registerNotification, navigate, notification, includeKueue],
+    [registerNotification, navigate, notification, includeKueue, allowForbiddenPodList],
   );
 
   return { registerDeploymentOutcome, outcomeExtensionsLoaded: fetchDeploymentExtensionsLoaded };

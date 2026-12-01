@@ -447,6 +447,41 @@ describe('ModelLocationSelectField', () => {
         additionalFields: {},
       });
     });
+    it.each(['', 'hf://owner/secret-model'])(
+      'should prefill the deployed URI when the generated connection contains %j',
+      (secretUri) => {
+        const deployedModelUri = 's3://models/deployed-model';
+        const mockConnectionsFetch = jest.mocked(useServingConnections);
+        const generatedConnection: Connection = {
+          apiVersion: 'v1',
+          kind: 'Secret',
+          metadata: {
+            name: 'secret-k6kilc',
+            namespace: 'test-project',
+            labels: { [KnownLabels.DASHBOARD_RESOURCE]: 'true' },
+            annotations: { 'opendatahub.io/connection-type': 'uri-v1' },
+          },
+          data: { URI: btoa(secretUri) },
+        };
+        mockConnectionsFetch.mockReturnValue([[generatedConnection], true, undefined, jest.fn()]);
+        try {
+          const { result } = renderHook(() =>
+            useModelLocationData('test-project', {
+              type: ModelLocationType.EXISTING,
+              connection: generatedConnection.metadata.name,
+              fieldValues: {},
+              additionalFields: { deployedModelUri },
+            }),
+          );
+          expect(result.current.data).toMatchObject({
+            type: ModelLocationType.NEW,
+            fieldValues: { URI: deployedModelUri },
+          });
+        } finally {
+          mockConnectionsFetch.mockReturnValue([mockConnections, true, undefined, jest.fn()]);
+        }
+      },
+    );
     it('should treat a failed connections load as settled when editing an existing connection', async () => {
       const mockConnectionsFetch = jest.mocked(useServingConnections);
       mockConnectionsFetch.mockReturnValue([

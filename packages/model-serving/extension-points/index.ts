@@ -314,7 +314,10 @@ export type ModelServingPlatformFetchDeploymentStatus<D extends Deployment = Dep
     }
   >;
 
-export type DeploymentStatusFetchOptions = K8sAPIOptions & { includeKueue?: boolean };
+export type DeploymentStatusFetchOptions = K8sAPIOptions & {
+  includeKueue?: boolean;
+  allowForbiddenPodList?: boolean;
+};
 
 export const isModelServingPlatformFetchDeploymentStatus = <D extends Deployment = Deployment>(
   extension: Extension,

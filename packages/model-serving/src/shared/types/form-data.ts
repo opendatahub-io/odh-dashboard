@@ -125,6 +125,8 @@ export type ModelLocationData = {
     // For S3 and OCI additional fields
     modelPath?: string;
     modelUri?: string;
+    /** URI of the deployed model, retained until the connection form changes. */
+    deployedModelUri?: string;
     pvcConnection?: string;
   };
 };

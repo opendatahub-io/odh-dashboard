@@ -1,12 +1,15 @@
 import React from 'react';
 import type { ProjectKind, PodKind } from '@odh-dashboard/k8s-core';
 import { K8sAPIOptions } from '@odh-dashboard/k8s-core';
+import { getGenericErrorCode } from '@odh-dashboard/k8s-core/api/errorUtils';
+import { K8sStatusError as SdkK8sStatusError } from '@openshift/dynamic-plugin-sdk-utils';
 import {
   type InferenceServiceKind,
   getAPIProtocolFromServingRuntime,
 } from '@odh-dashboard/model-serving/shared';
 import {
   Deployment,
+  type DeploymentStatusFetchOptions,
   isModelServingExcludeDeployment,
 } from '@odh-dashboard/model-serving/extension-points';
 import { useResolvedExtensions } from '@odh-dashboard/plugin-core';
@@ -135,7 +138,7 @@ export const useWatchDeployments = (
 export const fetchDeploymentStatus = async (
   name: string,
   namespace: string,
-  opts?: K8sAPIOptions,
+  { allowForbiddenPodList, ...opts }: DeploymentStatusFetchOptions = {},
 ): Promise<KServeDeployment | null> => {
   let inferenceService: InferenceServiceKind;
   try {
@@ -147,14 +150,17 @@ export const fetchDeploymentStatus = async (
     throw error;
   }
 
-  // Pod listing and Kueue resolution are auxiliary: a failure (e.g. RBAC denial on
-  // pods) must not kill the status computation — the watch path tolerates pod
-  // errors the same way. Compute status with an empty pod list if listing fails.
   let deploymentPods: PodKind[] = [];
   try {
-    deploymentPods = await getInferenceServicePods(name, namespace);
-  } catch {
-    // The InferenceService status is authoritative for the state machine.
+    deploymentPods = await getInferenceServicePods(name, namespace, opts);
+  } catch (error) {
+    const isForbidden =
+      getGenericErrorCode(error) === 403 ||
+      (error instanceof SdkK8sStatusError && error.status.code === 403) ||
+      (error instanceof Error && error.message === 'Kubernetes request failed (HTTP 403)');
+    if (!allowForbiddenPodList || !isForbidden) {
+      throw error;
+    }
   }
 
   let kueueStatus: Awaited<ReturnType<typeof resolveKueueStatusForInferenceService>> = null;

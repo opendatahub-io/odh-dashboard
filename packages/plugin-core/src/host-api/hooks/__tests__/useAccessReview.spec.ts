@@ -9,12 +9,13 @@ import { useAccessReview, useAccessReviewStatus } from '../useAccessReview';
 function createWrapper(
   checkAccess: HostApiCoreServices['checkAccess'],
   retryFailedAccessReviews = false,
+  recheckAccess?: HostApiCoreServices['recheckAccess'],
 ): React.FC<{ children: React.ReactNode }> {
   const Wrapper: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     const core = React.useContext(HostApiCoreContext);
     return React.createElement(
       HostApiCoreContext.Provider,
-      { value: { ...core, checkAccess, retryFailedAccessReviews } },
+      { value: { ...core, checkAccess, retryFailedAccessReviews, recheckAccess } },
       children,
     );
   };
@@ -135,6 +136,51 @@ describe('useAccessReviewStatus', () => {
     expect(result.current).toEqual({ allowed: false, loaded: true, errored: false });
   });
 
+  it.each([false, true])(
+    'should keep a verified denial through a failed recheck and recover on a grant (retry host: %s)',
+    async (retryFailedAccessReviews) => {
+      jest.useFakeTimers();
+      try {
+        const checkAccess = jest.fn().mockResolvedValueOnce(false).mockResolvedValue(true);
+        const recheckAccess = jest
+          .fn()
+          .mockRejectedValueOnce(new Error('SSAR unavailable'))
+          .mockResolvedValueOnce(false)
+          .mockResolvedValueOnce(true);
+        const { result } = renderHook(
+          () =>
+            useAccessReviewStatus(
+              { verb: 'patch', group: 'apps', resource: 'deployments' },
+              true,
+              30_000,
+            ),
+          { wrapper: createWrapper(checkAccess, retryFailedAccessReviews, recheckAccess) },
+        );
+        await act(() => Promise.resolve());
+        expect(result.current).toEqual({ allowed: false, loaded: true, errored: false });
+
+        for (let attempt = 0; attempt < 2; attempt++) {
+          await act(async () => {
+            jest.advanceTimersByTime(30_000);
+          });
+          expect(result.current).toEqual({ allowed: false, loaded: true, errored: false });
+        }
+        await act(async () => {
+          jest.advanceTimersByTime(30_000);
+        });
+        expect(result.current).toEqual({ allowed: true, loaded: true, errored: false });
+
+        await act(async () => {
+          jest.advanceTimersByTime(30_000);
+        });
+        expect(checkAccess).toHaveBeenCalledTimes(1);
+        expect(recheckAccess).toHaveBeenCalledTimes(3);
+      } finally {
+        jest.useRealTimers();
+      }
+    },
+  );
+
   it('distinguishes a settled error from a denial on a non-retry host', async () => {
     // The base-contract host (no retryFailedAccessReviews): an errored review settles
     // [false, true] through useAccessReview, but useAccessReviewStatus keeps
@@ -206,6 +252,33 @@ const attributes: Required<AccessReviewResourceAttributes> = {
 };
 
 describe('useAccessReview request isolation', () => {
+  it('should discard a grant from a recheck of the previous project', async () => {
+    jest.useFakeTimers();
+    try {
+      const previousReview = pendingReview();
+      const checkAccess = jest.fn().mockResolvedValue(false);
+      const recheckAccess = jest.fn().mockReturnValue(previousReview.promise);
+      const { result, rerender } = renderHook(
+        (attrs) => useAccessReviewStatus(attrs, true, 30_000),
+        {
+          initialProps: attributes,
+          wrapper: createWrapper(checkAccess, false, recheckAccess),
+        },
+      );
+      await act(() => Promise.resolve());
+      await act(async () => {
+        jest.advanceTimersByTime(30_000);
+      });
+      expect(recheckAccess).toHaveBeenCalledWith(attributes);
+
+      rerender({ ...attributes, namespace: 'second-project' });
+      await act(async () => previousReview.resolve(true));
+      expect(result.current).toEqual({ allowed: false, loaded: true, errored: false });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it.each<Partial<AccessReviewResourceAttributes>>([
     { group: 'example.io' },
     { resource: 'inferenceservices' },

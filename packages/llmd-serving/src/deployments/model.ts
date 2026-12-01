@@ -77,12 +77,12 @@ export const applyModelLocation = (
   // Adds uri for URI connections: the llm-d controller requires a non-empty spec.model.uri even
   // though the value also lives in the connection Secret
   if (isURI) {
-    const uriValue =
-      modelLocationData.fieldValues.URI ?? modelLocationData.additionalFields.modelUri;
+    const { modelUri, deployedModelUri } = modelLocationData.additionalFields;
+    const uriValue = deployedModelUri ?? modelLocationData.fieldValues.URI ?? modelUri;
     if (uriValue != null || modelLocationData.type === ModelLocationType.EXISTING) {
       result.spec.model = {
         ...result.spec.model,
-        uri: String(uriValue ?? '').trim(),
+        uri: deployedModelUri ?? String(uriValue ?? '').trim(),
       };
     }
   }
@@ -197,8 +197,10 @@ export const getModelLocationUri = (deployment: LLMInferenceServiceKind): string
   return deployment.spec.model.uri;
 };
 
-const extractAdditionalFields = (deployment: LLMInferenceServiceKind): Record<string, string> => {
-  const additionalFields: Record<string, string> = {};
+const extractAdditionalFields = (
+  deployment: LLMInferenceServiceKind,
+): ModelLocationData['additionalFields'] => {
+  const additionalFields: ModelLocationData['additionalFields'] = {};
   const { model } = deployment.spec;
 
   const connectionType = getConnectionTypeFromUri(model.uri);
@@ -248,7 +250,10 @@ export const extractModelLocationData = (deployment: {
       type: ModelLocationType.EXISTING,
       connection: connectionName,
       fieldValues: {},
-      additionalFields,
+      additionalFields: {
+        ...additionalFields,
+        ...(uri && { deployedModelUri: uri }),
+      },
     };
   }
 

@@ -1,7 +1,12 @@
 import { S3ConnectionTypeKeys, type ConnectionTypeConfigMapObj } from '@odh-dashboard/k8s-core';
 import { ModelLocationType } from '@odh-dashboard/model-serving/shared/types/form-data';
 import { mockLLMInferenceServiceK8sResource } from '../../__mocks__/mockLLMInferenceServiceK8sResource';
-import { applyDefaultScheduler, applyK8sNameAndNamespace, applyModelLocation } from '../model';
+import {
+  applyDefaultScheduler,
+  applyK8sNameAndNamespace,
+  applyModelLocation,
+  extractModelLocationData,
+} from '../model';
 
 const uriConnectionType = {
   apiVersion: 'v1',
@@ -75,6 +80,29 @@ describe('applyModelLocation', () => {
 
     expect(result.spec.model.uri).toBe('hf://facebook/new-model');
   });
+
+  it.each([
+    [ModelLocationType.EXISTING, 'hf://facebook/deployed-model', 'hf://facebook/changed-model'],
+    [ModelLocationType.EXISTING, 's3://models/deployed-model', ''],
+    [ModelLocationType.NEW, 'oci://models/deployed-model', 'hf://facebook/changed-model'],
+  ])(
+    'should preserve the %s connection model URI %j when the Secret contains %j',
+    (type, modelUri, uri) => {
+      const service = mockLLMInferenceServiceK8sResource({
+        secretName: 'my-connection',
+        modelUri,
+      });
+      const prefill = extractModelLocationData({ model: service });
+      const result = applyModelLocation(service, {
+        ...prefill,
+        type,
+        connectionTypeObject: uriConnectionType,
+        fieldValues: { URI: uri },
+      });
+
+      expect(result.spec.model.uri).toBe(modelUri);
+    },
+  );
 
   it('should leave spec.model.uri empty when no URI is available', () => {
     const service = mockLLMInferenceServiceK8sResource({ isExistingResource: false, modelUri: '' });

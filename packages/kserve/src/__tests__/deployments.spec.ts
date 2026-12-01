@@ -1,15 +1,26 @@
 import { testHook } from '@odh-dashboard/jest-config/hooks';
 import type { ProjectKind, PodKind } from '@odh-dashboard/k8s-core';
+import { K8sStatusError } from '@openshift/dynamic-plugin-sdk-utils';
+import { getInferenceService, getInferenceServicePods } from '@odh-dashboard/internal/api/index';
 import type { InferenceServiceKind, ServingRuntimeKind } from '@odh-dashboard/model-serving/shared';
 import { mockInferenceServiceK8sResource } from '@odh-dashboard/model-serving/__mocks__/mockInferenceServiceK8sResource';
 import { mockServingRuntimeK8sResource } from '@odh-dashboard/model-serving/__mocks__/mockServingRuntimeK8sResource';
 import { mockProjectK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockProjectK8sResource';
 import type { KServeDeployment } from '../types';
-import { useWatchDeployments } from '../deployments';
+import { fetchDeploymentStatus, useWatchDeployments } from '../deployments';
 import * as watchModule from '../api/watch';
 
 // Mock the watch module
 jest.mock('../api/watch');
+
+jest.mock('@odh-dashboard/internal/api/index', () => ({
+  getInferenceService: jest.fn(),
+  getInferenceServicePods: jest.fn(),
+}));
+
+jest.mock('@odh-dashboard/model-serving/shared/kueue/workloads', () => ({
+  resolveKueueStatusForInferenceService: jest.fn().mockResolvedValue(null),
+}));
 
 // Mock plugin-core - [resolvedExtensions, resolved, errors]
 jest.mock('@odh-dashboard/plugin-core', () => ({
@@ -33,6 +44,46 @@ const mockUseKueueStatusWithQueuePositions = jest.requireMock(
 
 // Type helper for hook return value
 type DeploymentHookResult = [KServeDeployment[] | undefined, boolean, Error[] | undefined];
+
+describe('fetchDeploymentStatus', () => {
+  const forbidden = new K8sStatusError({
+    apiVersion: 'v1',
+    kind: 'Status',
+    code: 403,
+    reason: 'Forbidden',
+    status: 'Failure',
+    message: 'pods is forbidden',
+  });
+
+  beforeEach(() => {
+    jest
+      .mocked(getInferenceService)
+      .mockResolvedValue(mockInferenceServiceK8sResource({ name: 'model', namespace: 'project' }));
+  });
+
+  it('should surface a Pod access error for hosts that require Pod status', async () => {
+    jest.mocked(getInferenceServicePods).mockRejectedValueOnce(forbidden);
+
+    await expect(fetchDeploymentStatus('model', 'project')).rejects.toBe(forbidden);
+  });
+
+  it('should use the model status when the host allows Pod access errors', async () => {
+    jest.mocked(getInferenceServicePods).mockRejectedValueOnce(forbidden);
+
+    await expect(
+      fetchDeploymentStatus('model', 'project', { allowForbiddenPodList: true }),
+    ).resolves.toMatchObject({ model: { metadata: { name: 'model' } } });
+  });
+
+  it('should surface transient Pod failures even when access errors are allowed', async () => {
+    const failure = new Error('Pod list unavailable');
+    jest.mocked(getInferenceServicePods).mockRejectedValueOnce(failure);
+
+    await expect(
+      fetchDeploymentStatus('model', 'project', { allowForbiddenPodList: true }),
+    ).rejects.toBe(failure);
+  });
+});
 
 describe('useWatchDeployments', () => {
   let mockProject: ProjectKind;

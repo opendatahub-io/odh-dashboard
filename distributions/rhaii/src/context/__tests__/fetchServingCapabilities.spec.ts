@@ -114,8 +114,8 @@ describe('fetchServingCapabilities', () => {
     fetchMock.mockResolvedValueOnce(response(kserveResources));
 
     await expect(fetchServingCapabilities()).resolves.toEqual({
-      llmdServing: true,
-      kServe: true,
+      capabilities: { llmdServing: true, kServe: true },
+      unverifiedPlatforms: [],
     });
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(fetchMock.mock.calls[0][0]).toBe(llmdUrl);
@@ -127,8 +127,8 @@ describe('fetchServingCapabilities', () => {
     fetchMock.mockResolvedValueOnce(response(kserveResources));
 
     await expect(fetchServingCapabilities()).resolves.toEqual({
-      llmdServing: false,
-      kServe: true,
+      capabilities: { llmdServing: false, kServe: true },
+      unverifiedPlatforms: [],
     });
   });
 
@@ -137,8 +137,8 @@ describe('fetchServingCapabilities', () => {
     fetchMock.mockResolvedValueOnce(response({ resources: [{ name: 'workloads' }] }));
 
     await expect(fetchServingCapabilities()).resolves.toEqual({
-      llmdServing: true,
-      kServe: false,
+      capabilities: { llmdServing: true, kServe: false },
+      unverifiedPlatforms: [],
     });
   });
 
@@ -149,8 +149,8 @@ describe('fetchServingCapabilities', () => {
     fetchMock.mockResolvedValueOnce(response(kserveResources));
 
     await expect(fetchServingCapabilities()).resolves.toEqual({
-      llmdServing: false,
-      kServe: true,
+      capabilities: { llmdServing: false, kServe: true },
+      unverifiedPlatforms: [],
     });
     expect(fetchMock.mock.calls.map(([url]) => url)).not.toContain(
       '/api/k8s/apis/serving.kserve.io/v1alpha1',
@@ -162,29 +162,34 @@ describe('fetchServingCapabilities', () => {
     fetchMock.mockResolvedValueOnce(response({}, 404));
 
     await expect(fetchServingCapabilities()).resolves.toEqual({
-      llmdServing: false,
-      kServe: false,
+      capabilities: { llmdServing: false, kServe: false },
+      unverifiedPlatforms: [],
     });
   });
 
-  it.each([500, 403])('should reject a failing discovery (HTTP %s)', async (status) => {
-    fetchMock.mockResolvedValueOnce(response({}, status));
-    fetchMock.mockResolvedValueOnce(response(kserveResources));
+  it.each([500, 403])(
+    'should mark only the failed discovery as unverified (HTTP %s)',
+    async (status) => {
+      fetchMock.mockResolvedValueOnce(response({}, status));
+      fetchMock.mockResolvedValueOnce(response(kserveResources));
 
-    await expect(fetchServingCapabilities()).rejects.toThrow(
-      'Unable to discover the serving.kserve.io/v1alpha2 resources',
-    );
-  });
+      await expect(fetchServingCapabilities()).resolves.toEqual({
+        capabilities: { llmdServing: false, kServe: true },
+        unverifiedPlatforms: ['llmdServing'],
+      });
+    },
+  );
 
   it.each([{}, { resources: 'nope' }, null])(
-    'should reject a malformed resource response: %j',
+    'should preserve the healthy platform when discovery is malformed: %j',
     async (body) => {
       fetchMock.mockResolvedValueOnce(response(body));
       fetchMock.mockResolvedValueOnce(response(kserveResources));
 
-      await expect(fetchServingCapabilities()).rejects.toThrow(
-        'Invalid serving resource discovery response',
-      );
+      await expect(fetchServingCapabilities()).resolves.toEqual({
+        capabilities: { llmdServing: false, kServe: true },
+        unverifiedPlatforms: ['llmdServing'],
+      });
     },
   );
 });

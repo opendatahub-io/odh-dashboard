@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { renderHook } from '@odh-dashboard/jest-config/hooks';
-import { waitFor } from '@testing-library/react';
+import { act, waitFor } from '@testing-library/react';
 import type { TemplateKind } from '@odh-dashboard/k8s-core';
 import { HostApiContext, useTemplates } from '@odh-dashboard/plugin-core/host-api';
 import { k8sGetResource, k8sListResourceItems } from '@openshift/dynamic-plugin-sdk-utils';
@@ -44,41 +44,35 @@ describe('useFetchTemplate', () => {
     jest.clearAllMocks();
   });
 
-  it('returns the bridged template without issuing a direct k8sGetResource', async () => {
+  it('should fetch the exact object name even when another template embeds a runtime with that name', async () => {
     const template = makeTemplate('my-template');
-    mockUseTemplates.mockReturnValue([[template], true, undefined]);
+    const other = { ...makeTemplate('other-template'), objects: template.objects };
+    mockUseTemplates.mockReturnValue([[other, template], true, undefined]);
+    mockK8sGetResource.mockResolvedValue(template);
 
     const { result } = renderHook(() => useFetchTemplate('my-template', 'test-project', true), {
       wrapper: makeWrapper(true),
     });
 
-    await waitFor(() => expect(result.current.loaded).toBe(true));
-    expect(result.current.data).toEqual(template);
-    expect(mockK8sGetResource).not.toHaveBeenCalled();
+    await waitFor(() => expect(result.current.data).toEqual(template));
+    expect(mockK8sGetResource).toHaveBeenCalledWith(
+      expect.objectContaining({ queryOptions: { ns: 'test-project', name: 'my-template' } }),
+    );
+    expect(mockUseTemplates).not.toHaveBeenCalled();
   });
 
-  it.each([undefined, new Error('Template watch failed')])(
-    'falls back to a direct lookup when the bridge misses the template (%s)',
-    async (error) => {
-      const otherTemplate = { ...makeTemplate('other-template'), objects: [] };
-      const directTemplate = makeTemplate('my-template');
-      mockUseTemplates.mockReturnValue([[otherTemplate], !error, error]);
-      mockK8sGetResource.mockResolvedValue(directTemplate);
+  it('should fetch a project template even while the host watch is unloaded', async () => {
+    const template = makeTemplate('my-template');
+    mockUseTemplates.mockReturnValue([[], false, undefined]);
+    mockK8sGetResource.mockResolvedValue(template);
 
-      const { result } = renderHook(() => useFetchTemplate('my-template', 'test-project', true), {
-        wrapper: makeWrapper(true),
-      });
+    const { result } = renderHook(() => useFetchTemplate('my-template', 'test-project', true), {
+      wrapper: makeWrapper(true),
+    });
 
-      await waitFor(() => expect(result.current.loaded).toBe(true));
-      expect(result.current.data).toEqual(directTemplate);
-      expect(mockK8sGetResource).toHaveBeenCalledTimes(1);
-      expect(mockK8sGetResource).toHaveBeenCalledWith(
-        expect.objectContaining({
-          queryOptions: { ns: 'test-project', name: 'my-template' },
-        }),
-      );
-    },
-  );
+    await waitFor(() => expect(result.current.data).toEqual(template));
+    expect(mockUseTemplates).not.toHaveBeenCalled();
+  });
 
   it('issues no direct request and stays unloaded when the host does not support templates', async () => {
     mockUseTemplates.mockReturnValue([[], true, undefined]);
@@ -88,7 +82,8 @@ describe('useFetchTemplate', () => {
     });
 
     // Give the hook time to settle — it must NOT transition to loaded.
-    await waitFor(() => expect(mockUseTemplates).toHaveBeenCalled());
+    await act(() => Promise.resolve());
+    expect(mockUseTemplates).not.toHaveBeenCalled();
     expect(result.current.loaded).toBe(false);
     expect(result.current.data).toBeUndefined();
     expect(mockK8sGetResource).not.toHaveBeenCalled();
@@ -116,7 +111,8 @@ describe('useFetchTemplate', () => {
       wrapper: makeWrapper(true),
     });
 
-    await waitFor(() => expect(mockUseTemplates).toHaveBeenCalled());
+    await act(() => Promise.resolve());
+    expect(mockUseTemplates).not.toHaveBeenCalled();
     expect(mockK8sGetResource).not.toHaveBeenCalled();
     expect(result.current.loaded).toBe(false);
   });
