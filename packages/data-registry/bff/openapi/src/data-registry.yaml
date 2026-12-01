@@ -17,12 +17,13 @@ info:
       [RHAI-366](https://redhat.atlassian.net/browse/RHAI-366).
 
     The proxy paths below mirror the vendored upstream contract,
-    [`data-registry-api.yaml`](./data-registry-api.yaml) (fetched from the
-    [data-registry-production](https://gitlab.cee.redhat.com/data-strategy/data-registry-production/-/blob/main/api-contract/data-registry-api.yaml)
-    repo), 1:1 under the `/api/v1` prefix instead of the upstream's `/v1` root — only the
-    literal `/api` segment is stripped before forwarding. Because responses are relayed
-    verbatim, request/response schemas for these routes are referenced directly from
-    `data-registry-api.yaml` rather than redefined here. See
+    [`data-registry-api.yaml`](./data-registry-api.yaml) (from
+    [opendatahub-io/data-registry](https://github.com/opendatahub-io/data-registry)
+    `api-contract/data-registry-api.yaml`, version 0.9.1), 1:1 under the `/api/v1` prefix
+    instead of the upstream's `/v1` root — only the literal `/api` segment is stripped
+    before forwarding. Because responses are relayed verbatim, request/response schemas
+    for these routes are referenced directly from `data-registry-api.yaml` rather than
+    redefined here. See
     [bff/README.md#data-registry-api-proxy](../../README.md#data-registry-api-proxy) for the
     full routing/auth/error-relay behavior.
   license:
@@ -189,9 +190,9 @@ paths:
               schema:
                 $ref: "data-registry-api.yaml#/components/schemas/DataRegistryConfig"
               example:
-                defaults:
-                  warehouse: my-project
-                overrides: {}
+                defaults: {}
+                overrides:
+                  prefix: my-project
                 endpoints:
                   - "GET /v1/{prefix}/namespaces"
                   - "GET /v1/{prefix}/namespaces/{namespace}"
@@ -441,31 +442,34 @@ paths:
       summary: Register Iceberg table (proxied)
       description: |
         Pass-through proxy for `POST /v1/{project}/namespaces/{collection}/tables` on the
-        upstream Data Registry API.
+        upstream Data Registry API. Upstream returns `501 Not Implemented`. Catalog
+        registration of iceberg-format rows uses `POST …/generic-tables`.
+
+        The request body is optional and ignored. Feast always returns 501,
+        including when the body is omitted.
       parameters:
         - $ref: "data-registry-api.yaml#/components/parameters/project"
         - $ref: "data-registry-api.yaml#/components/parameters/collection"
       requestBody:
-        required: true
+        required: false
+        description: Ignored. This operation always returns 501.
         content:
           application/json:
             schema:
               $ref: "data-registry-api.yaml#/components/schemas/CreateTableRequest"
       responses:
-        "200":
-          description: Table registered
-          content:
-            application/json:
-              schema:
-                $ref: "data-registry-api.yaml#/components/schemas/LoadTableResponse"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
-        "409":
-          $ref: "data-registry-api.yaml#/components/responses/Conflict"
+        "501":
+          description: Iceberg warehouse create is not implemented
+          content:
+            application/json:
+              schema:
+                $ref: "data-registry-api.yaml#/components/schemas/ErrorResponse"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
   /api/v1/{project}/namespaces/{collection}/tables/{table}:
@@ -475,8 +479,10 @@ paths:
       summary: Load table (Iceberg metadata, proxied)
       description: |
         Pass-through proxy for `GET /v1/{project}/namespaces/{collection}/tables/{table}` on
-        the upstream Data Registry API. Only returns tables with format "iceberg";
-        non-iceberg tables return 404 (use the generic-tables proxy routes instead).
+        the upstream Data Registry API. Upstream returns synthetic catalog metadata
+        (`config` is always `{}`); it does not read `metadata.json` from object storage.
+        Only tables with format "iceberg" succeed; non-iceberg tables return 404 (use the
+        generic-tables proxy routes instead).
       parameters:
         - $ref: "data-registry-api.yaml#/components/parameters/project"
         - $ref: "data-registry-api.yaml#/components/parameters/collection"
@@ -528,35 +534,31 @@ paths:
       summary: Update table properties (proxied)
       description: |
         Pass-through proxy for `POST /v1/{project}/namespaces/{collection}/tables/{table}` on
-        the upstream Data Registry API. Supports `set-properties` and `remove-properties`
-        actions only; other Iceberg update actions return `501 Not Implemented`.
+        the upstream Data Registry API. Upstream returns `501 Not Implemented` for every
+        request body, including `set-properties` and `remove-properties`.
+
+        The request body is optional and ignored. Feast always returns 501,
+        including when the body is omitted.
       parameters:
         - $ref: "data-registry-api.yaml#/components/parameters/project"
         - $ref: "data-registry-api.yaml#/components/parameters/collection"
         - $ref: "data-registry-api.yaml#/components/parameters/table"
       requestBody:
-        required: true
+        required: false
+        description: Ignored. This operation always returns 501.
         content:
           application/json:
             schema:
               $ref: "data-registry-api.yaml#/components/schemas/UpdateTableRequest"
       responses:
-        "200":
-          description: Table updated
-          content:
-            application/json:
-              schema:
-                $ref: "data-registry-api.yaml#/components/schemas/LoadTableResponse"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "data-registry-api.yaml#/components/responses/NotFound"
         "501":
-          description: Unsupported update action
+          description: Iceberg warehouse update is not implemented
           content:
             application/json:
               schema:
@@ -569,22 +571,26 @@ paths:
       summary: Drop table (proxied)
       description: |
         Pass-through proxy for `DELETE /v1/{project}/namespaces/{collection}/tables/{table}`
-        on the upstream Data Registry API.
+        on the upstream Data Registry API. Upstream returns `501 Not Implemented`.
+        Deleting a catalog row uses `DELETE …/generic-tables/{table}` or
+        `DELETE …/volumes/{volume}`.
       parameters:
         - $ref: "data-registry-api.yaml#/components/parameters/project"
         - $ref: "data-registry-api.yaml#/components/parameters/collection"
         - $ref: "data-registry-api.yaml#/components/parameters/table"
       responses:
-        "204":
-          description: Table deleted
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "data-registry-api.yaml#/components/responses/NotFound"
+        "501":
+          description: Iceberg warehouse drop is not implemented
+          content:
+            application/json:
+              schema:
+                $ref: "data-registry-api.yaml#/components/schemas/ErrorResponse"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
   /api/v1/{project}/tables/rename:
@@ -594,28 +600,32 @@ paths:
       summary: Rename / move table across collections (proxied)
       description: |
         Pass-through proxy for `POST /v1/{project}/tables/rename` on the upstream Data
-        Registry API.
+        Registry API. Upstream returns `501 Not Implemented`.
+
+        The request body is optional and ignored. Feast always returns 501,
+        including when the body is omitted.
       parameters:
         - $ref: "data-registry-api.yaml#/components/parameters/project"
       requestBody:
-        required: true
+        required: false
+        description: Ignored. This operation always returns 501.
         content:
           application/json:
             schema:
               $ref: "data-registry-api.yaml#/components/schemas/RenameTableRequest"
       responses:
-        "204":
-          description: Table renamed
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "data-registry-api.yaml#/components/responses/NotFound"
-        "409":
-          $ref: "data-registry-api.yaml#/components/responses/Conflict"
+        "501":
+          description: Iceberg warehouse rename is not implemented
+          content:
+            application/json:
+              schema:
+                $ref: "data-registry-api.yaml#/components/schemas/ErrorResponse"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
 
@@ -820,7 +830,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "data-registry-api.yaml#/components/schemas/ListGenericTablesResponse"
+                $ref: "data-registry-api.yaml#/components/schemas/AssetListResponse"
               example:
                 assets:
                   - name: sales_2024
