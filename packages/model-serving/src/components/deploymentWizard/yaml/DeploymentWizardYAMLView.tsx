@@ -70,7 +70,7 @@ export const DeploymentWizardYAMLView: React.FC<DeploymentWizardYAMLViewProps> =
   const schemaKind = kindReference?.kind ?? null;
   const schemaKindReference = React.useMemo(
     () =>
-      schemaKindGroup && schemaKindVersion && schemaKind
+      schemaKindGroup !== null && schemaKindVersion && schemaKind
         ? {
             group: schemaKindGroup,
             version: schemaKindVersion,
@@ -81,19 +81,30 @@ export const DeploymentWizardYAMLView: React.FC<DeploymentWizardYAMLViewProps> =
   );
   const schemaKindReferenceKey = getKindReferenceKey(kindReference);
 
-  const lastValidSchemaRef = React.useRef<ReturnType<typeof useKindSchema>['schema']>(null);
+  const lastValidSchemaRef = React.useRef<{
+    key: string | null;
+    schema: ReturnType<typeof useKindSchema>['schema'];
+  }>({ key: null, schema: null });
 
   const { schema, isLoaded } = useKindSchema(schemaKindReference, schemaKindReferenceKey);
 
   React.useEffect(() => {
     if (schema) {
-      lastValidSchemaRef.current = schema;
+      lastValidSchemaRef.current = {
+        key: schemaKindReferenceKey,
+        schema,
+      };
     }
-  }, [schema]);
+  }, [schema, schemaKindReferenceKey]);
+
+  const fallbackSchema =
+    lastValidSchemaRef.current.key === schemaKindReferenceKey
+      ? lastValidSchemaRef.current.schema
+      : null;
 
   const schemas = React.useMemo(
-    () => buildDeploymentWizardYamlSchemas(schema ?? lastValidSchemaRef.current),
-    [schema],
+    () => buildDeploymentWizardYamlSchemas(schema ?? fallbackSchema),
+    [fallbackSchema, schema],
   );
 
   schemasRef.current = schemas;

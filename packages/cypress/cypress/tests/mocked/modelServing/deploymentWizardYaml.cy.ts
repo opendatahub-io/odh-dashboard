@@ -18,6 +18,7 @@ import { SecretModel } from '@odh-dashboard/k8s-core/api/models';
 import { mockSelfSubjectAccessReview } from '@odh-dashboard/internal/__mocks__/mockSelfSubjectAccessReview';
 import { asProductAdminUser } from '../../../utils/mockUsers';
 import { ModelLocationSelectOption, ModelTypeLabel } from '../../../utils/modelServingConstants';
+import { shouldRunMonacoLanguageWorker, shouldUseBundledMonaco } from '../../../utils/monacoUtils';
 import {
   modelServingGlobal,
   modelServingWizard,
@@ -533,6 +534,48 @@ describe('Deployment wizard YAML view', () => {
     modelServingWizard.yaml.findYAMLViewerToggle('Form').click();
     modelServingWizard.findNumReplicasInput().should('exist');
     modelServingWizard.findNextButton().should('be.disabled');
+  });
+
+  it('shows schema-based diagnostics and hover text in the YAML editor', () => {
+    setupWizardWithFormData();
+    modelServingWizard.yaml.findYAMLViewerToggle('YAML').click();
+
+    shouldUseBundledMonaco();
+    shouldRunMonacoLanguageWorker('yaml');
+
+    const editor = modelServingWizard.yaml.findYAMLCodeEditor();
+    editor.waitForReady();
+    editor.shouldContainTextInModel('apiVersion: serving.kserve.io/v1alpha1');
+    editor.expectHoverText(1, 2, /A sequence number representing a specific generation/i);
+
+    editYamlResource((resource) => withSpec(resource, { replicas: 'abc' }), 'replicas: abc');
+
+    editor.expectErrorMarkers();
+    editor.expectErrorMarkerMessage(/Incorrect type\. Expected "integer"/i);
+  });
+
+  it('updates diagnostics when switching between deployment kinds', () => {
+    setupWizardWithFormData();
+    modelServingWizard.yaml.findYAMLViewerToggle('YAML').click();
+
+    const editor = modelServingWizard.yaml.findYAMLCodeEditor();
+    editor.waitForReady();
+
+    editYaml(
+      (yaml) =>
+        yaml
+          .replace(
+            'apiVersion: serving.kserve.io/v1alpha1',
+            'apiVersion: serving.kserve.io/v1beta1',
+          )
+          .replace('kind: LLMInferenceService', 'kind: InferenceService')
+          .replace(/^spec:[\s\S]*$/m, 'spec:\n  predictor: {}\n  replicas: invalid'),
+      'kind: InferenceService',
+    );
+
+    editor.expectErrorMarkers();
+    editor.expectErrorMarkerMessage(/Incorrect type\. Expected "integer"/i);
+    editor.expectHoverText(1, 2, /The versioned schema of this representation/i);
   });
 
   it('preserves annotations added in YAML through form edits and submit', () => {
