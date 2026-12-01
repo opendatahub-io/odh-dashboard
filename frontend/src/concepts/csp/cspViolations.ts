@@ -276,17 +276,17 @@ export const installCspViolationReporter = ({
     const timestamp = now();
     const throttle = readThrottle(storage, timestamp);
     let changed = false;
-    reports.forEach((report) => {
+    for (const report of reports) {
       const key = violationKey(report);
       if (key in throttle) {
-        return;
+        continue;
       }
       reportViolation(report);
       // The window opens only when the report actually reaches the adapter, so nothing is
       // suppressed for 24 hours without being sent.
       throttle[key] = timestamp;
       changed = true;
-    });
+    }
     if (changed) {
       writeThrottle(storage, throttle);
     }
