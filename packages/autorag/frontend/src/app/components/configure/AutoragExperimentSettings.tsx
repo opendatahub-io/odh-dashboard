@@ -256,6 +256,12 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
   const sourceIsRequiredAndMissing = hasSourceRequirement && !activeSource;
   const sourceIsUnavailable =
     activeSource?.kind === 'subscription' && activeSource.unavailable === true;
+  const isSaveDisabled =
+    hasFieldErrors ||
+    hasIncompleteModelSelection ||
+    sourceIsRequiredAndMissing ||
+    sourceIsUnavailable ||
+    Boolean(modelsError);
 
   const fireModelsSelected = (outcome: TrackingOutcome) => {
     const { generation_models: foundationModels, embedding_models: embeddingModels } = getValues();
@@ -290,13 +296,7 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
     const { generationModels, embeddingModels } = draft;
     // The Save button's disabled state is derived from RHF errors, which updates asynchronously
     // relative to field values. Re-check the draft at click time before committing the tear sheet.
-    if (
-      generationModels.length === 0 ||
-      embeddingModels.length === 0 ||
-      sourceIsRequiredAndMissing ||
-      sourceIsUnavailable ||
-      modelsError
-    ) {
+    if (isSaveDisabled) {
       return;
     }
     if (hasSourceRequirement) {
@@ -480,12 +480,7 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
         <Button
           variant="primary"
           onClick={handleSaveClick}
-          isDisabled={
-            hasFieldErrors ||
-            hasIncompleteModelSelection ||
-            sourceIsRequiredAndMissing ||
-            sourceIsUnavailable
-          }
+          isDisabled={isSaveDisabled}
           data-testid="experiment-settings-save"
         >
           Save

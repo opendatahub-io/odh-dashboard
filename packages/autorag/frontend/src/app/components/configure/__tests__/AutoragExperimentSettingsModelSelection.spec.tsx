@@ -25,7 +25,9 @@ const FormWrapper: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   return <FormProvider {...form}>{children}</FormProvider>;
 };
 
-const ModelSelectionForm: React.FC = () => {
+const ModelSelectionForm: React.FC<{ availableModels?: typeof models }> = ({
+  availableModels = models,
+}) => {
   const { control, setValue } = useFormContext<ConfigureSchema>();
   const [generationModels, embeddingModels] = useWatch({
     control,
@@ -36,7 +38,7 @@ const ModelSelectionForm: React.FC = () => {
     <AutoragExperimentSettingsModelSelection
       generationModels={generationModels}
       embeddingModels={embeddingModels}
-      models={models}
+      models={availableModels}
       modelsLoaded
       modelsLoading={false}
       onGenerationModelsChange={(selectedModels) => setValue('generation_models', selectedModels)}
@@ -127,6 +129,39 @@ describe('AutoragExperimentSettingsModelSelection', () => {
       'title',
       'Model B description',
     );
+  });
+
+  it('should keep pagination and sorting independent between model panels', async () => {
+    const user = userEvent.setup();
+    const availableModels = ['a', 'b', 'c', 'd', 'e', 'f'].map((id) => ({
+      id: `model-${id}`,
+      display_name: `Model ${id.toUpperCase()}`,
+      ready: true,
+    }));
+    render(
+      <FormWrapper>
+        <ModelSelectionForm availableModels={availableModels} />
+      </FormWrapper>,
+    );
+
+    const foundationTable = screen.getByTestId('llm-models-table');
+    const embeddingTable = screen.getByTestId('embedding-models-table');
+    expect(within(foundationTable).queryByTestId('model-row-model-f')).not.toBeInTheDocument();
+    expect(within(embeddingTable).queryByTestId('model-row-model-f')).not.toBeInTheDocument();
+
+    await user.click(
+      within(screen.getByTestId('llm-pagination')).getByRole('button', {
+        name: 'Go to next page',
+      }),
+    );
+
+    expect(within(foundationTable).getByTestId('model-row-model-f')).toBeInTheDocument();
+    expect(within(embeddingTable).queryByTestId('model-row-model-f')).not.toBeInTheDocument();
+
+    await user.click(within(embeddingTable).getByRole('button', { name: /Model name/i }));
+
+    expect(within(embeddingTable).getByTestId('model-row-model-f')).toBeInTheDocument();
+    expect(within(foundationTable).getByTestId('model-row-model-f')).toBeInTheDocument();
   });
 
   it('should disable a model in the opposite category after it is selected', async () => {

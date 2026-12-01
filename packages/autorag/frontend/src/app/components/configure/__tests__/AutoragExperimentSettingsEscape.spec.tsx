@@ -77,6 +77,7 @@ describe('AutoragExperimentSettings Escape handling', () => {
     await user.click(screen.getByTestId('embedding-models'));
 
     const tooltipTrigger = screen.getByTestId('embedding-disabled-model-tooltip-model-a');
+    expect(tooltipTrigger).toHaveAttribute('tabindex', '0');
     tooltipTrigger.focus();
     expect(await screen.findByRole('tooltip')).toHaveTextContent(
       'This model is already selected as a foundation model. A model can be selected in only one category.',
@@ -116,6 +117,7 @@ describe('AutoragExperimentSettings Escape handling', () => {
     await user.click(screen.getByTestId('foundation-models'));
 
     const tooltipTrigger = screen.getByTestId('llm-disabled-model-tooltip-model-c');
+    expect(tooltipTrigger).toHaveAttribute('tabindex', '0');
     tooltipTrigger.focus();
     expect(await screen.findByRole('tooltip')).toHaveTextContent(
       'This model is already selected as an embedding model. A model can be selected in only one category.',

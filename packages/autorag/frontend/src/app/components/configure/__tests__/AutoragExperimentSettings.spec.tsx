@@ -24,15 +24,18 @@ jest.mock('~/app/components/configure/AutoragExperimentSettingsModelSelection', 
     embeddingModels,
     onGenerationModelsChange,
     onEmbeddingModelsChange,
+    modelsError,
   }: {
     generationModels: string[];
     embeddingModels: string[];
     onGenerationModelsChange: (models: string[]) => void;
     onEmbeddingModelsChange: (models: string[]) => void;
+    modelsError?: Error | null;
   }) => (
     <div data-testid="mock-model-selection">
       <span data-testid="draft-generation-values">{generationModels.join(',')}</span>
       <span data-testid="draft-embedding-values">{embeddingModels.join(',')}</span>
+      {modelsError ? <div data-testid="mock-model-load-error">Couldn’t load models</div> : null}
       <button
         data-testid="draft-generation-model"
         onClick={() => onGenerationModelsChange(['draft-generation'])}
@@ -54,6 +57,29 @@ jest.mock('~/app/components/configure/AutoragExperimentSettingsModelSelection', 
     </div>
   );
   return { __esModule: true, default: MockModelSelection };
+});
+
+jest.mock('~/app/components/common/MaaSConnectionModal', () => {
+  const MockMaaSConnectionModal = ({
+    onClose,
+    onSubmit,
+  }: {
+    onClose: () => void;
+    onSubmit: (secretName: string) => void | Promise<void>;
+  }) => (
+    <div data-testid="mock-maas-connection-modal">
+      <button
+        type="button"
+        data-testid="mock-submit-maas-connection"
+        onClick={async () => {
+          await onSubmit('new-connection');
+          onClose();
+        }}
+      />
+    </div>
+  );
+
+  return { __esModule: true, default: MockMaaSConnectionModal };
 });
 
 const configureSchema = createConfigureSchema();
@@ -357,13 +383,21 @@ describe('AutoragExperimentSettings', () => {
     });
 
     it('should disable Save when model loading fails', () => {
-      renderComponent({
-        namespace: 'test-namespace',
-        modelsLoaded: false,
-        modelsLoading: false,
-        modelsError: new Error('model request failed'),
-        source: { kind: 'subscription', name: 'enterprise', label: 'Enterprise' },
-      });
+      renderComponent(
+        {
+          namespace: 'test-namespace',
+          modelsLoaded: false,
+          modelsLoading: false,
+          modelsError: new Error('model request failed'),
+          source: { kind: 'subscription', name: 'enterprise', label: 'Enterprise' },
+        },
+        {
+          defaultValues: {
+            generation_models: ['gpt-4'],
+            embedding_models: ['minilm-v2'],
+          },
+        },
+      );
 
       expect(screen.getByTestId('experiment-settings-save')).toBeDisabled();
     });
@@ -483,6 +517,91 @@ describe('AutoragExperimentSettings', () => {
         );
       });
 
+      await user.click(screen.getByTestId('draft-both-models'));
+      await user.click(screen.getByTestId('experiment-settings-save'));
+
+      expect(latestForm.getValues('maas_subscription')).toBe('');
+      expect(latestForm.getValues('maas_secret_name')).toBe('manual-maas');
+    });
+
+    it('should select a newly added connection and clear draft models before Save', async () => {
+      const user = userEvent.setup();
+      const refreshManualSecrets = jest
+        .fn()
+        .mockResolvedValue([
+          { uuid: 'new-1', name: 'new-connection', displayName: 'New connection', type: 'maas' },
+        ]);
+      renderComponent(
+        {
+          namespace: 'test-namespace',
+          refreshManualSecrets,
+        },
+        {
+          defaultValues: {
+            generation_models: ['saved-generation'],
+            embedding_models: ['saved-embedding'],
+          },
+        },
+      );
+
+      await user.click(screen.getByTestId('autorag-add-connection'));
+      await user.click(screen.getByTestId('mock-submit-maas-connection'));
+
+      await waitFor(() => {
+        expect(refreshManualSecrets).toHaveBeenCalledTimes(1);
+        expect(screen.getByTestId('autorag-model-access-select')).toHaveTextContent(
+          'New connection',
+        );
+        expect(screen.getByTestId('draft-generation-values')).toBeEmptyDOMElement();
+        expect(screen.getByTestId('draft-embedding-values')).toBeEmptyDOMElement();
+      });
+      expect(latestForm.getValues('maas_secret_name')).toBe('');
+
+      await user.click(screen.getByTestId('draft-both-models'));
+      await user.click(screen.getByTestId('experiment-settings-save'));
+
+      expect(latestForm.getValues('maas_subscription')).toBe('');
+      expect(latestForm.getValues('maas_secret_name')).toBe('new-connection');
+    });
+
+    it('should clear a model-load error after another access option is selected', async () => {
+      const user = userEvent.setup();
+      const accessProps = {
+        namespace: 'test-namespace',
+        modelsError: new Error('model request failed'),
+        source: { kind: 'subscription' as const, name: 'enterprise', label: 'Enterprise' },
+        subscriptions: [
+          {
+            name: 'enterprise',
+            displayName: 'Enterprise subscription',
+            priority: 10,
+            secretName: 'autorag-maas-enterprise-a1b2c3d4',
+          },
+        ],
+        manualSecrets: [{ uuid: 'manual-1', name: 'manual-maas', type: 'maas' as const }],
+      };
+      const result = renderComponent(accessProps, {
+        defaultValues: {
+          generation_models: ['saved-generation'],
+          embedding_models: ['saved-embedding'],
+        },
+      });
+
+      expect(screen.getByTestId('mock-model-load-error')).toBeInTheDocument();
+      await user.click(screen.getByTestId('autorag-model-access-select'));
+      const manualOption = screen.getByTestId('autorag-secret-option-manual-maas');
+      await user.click(manualOption.querySelector('button') ?? manualOption);
+
+      result.rerender(
+        <FormWrapper>
+          <ControlledExperimentSettings {...defaultProps} {...accessProps} modelsError={null} />
+        </FormWrapper>,
+      );
+
+      await waitFor(() => {
+        expect(screen.queryByTestId('mock-model-load-error')).not.toBeInTheDocument();
+        expect(screen.getByTestId('autorag-model-access-select')).toHaveTextContent('manual-maas');
+      });
       await user.click(screen.getByTestId('draft-both-models'));
       await user.click(screen.getByTestId('experiment-settings-save'));
 
