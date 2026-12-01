@@ -14,6 +14,7 @@ import type {
   ProjectKind,
 } from '@odh-dashboard/k8s-core';
 import type { SecretOps } from '@odh-dashboard/plugin-core';
+import { SupportedArea } from '@odh-dashboard/plugin-core/areas';
 import { type TokenAuthenticationFieldData } from './fields/TokenAuthenticationField';
 import { DeployExtension } from './deploying/useDeployMethod';
 import { ExternalDataMap } from './ExternalDataLoader';
@@ -132,6 +133,13 @@ export const deployModel = async (
     throw new Error('Deploy method is required. Model serving platform could be missing.');
   }
 
+  const modelLocation = wizardState.modelLocationData.data;
+  const usesDirectPVC =
+    deployMethod.platform === SupportedArea.LLMD_SERVING &&
+    modelLocation?.type === ModelLocationType.PVC;
+  const connectionLocation = usesDirectPVC ? undefined : modelLocation;
+  const requestedConnectionName = usesDirectPVC ? undefined : secretName;
+
   // ----- Dry Runs -----
 
   // Preserve resolver context separately while the annotation is omitted for webhook validation.
@@ -147,8 +155,8 @@ export const deployModel = async (
     secretOps,
     wizardState.createConnectionData.data,
     projectName,
-    wizardState.modelLocationData.data,
-    secretName,
+    connectionLocation,
+    requestedConnectionName,
     true,
     wizardState.modelLocationData.selectedConnection,
   );
@@ -175,7 +183,7 @@ export const deployModel = async (
           serverResource,
           serverResourceTemplateName,
           true,
-          connection?.metadata.name ?? secretName ?? submittedConnectionName,
+          connection?.metadata.name ?? requestedConnectionName ?? submittedConnectionName,
           undefined,
           initialWizardData,
           applyAllFieldDataFn,
@@ -201,14 +209,14 @@ export const deployModel = async (
     secretOps,
     wizardState.createConnectionData.data,
     projectName,
-    wizardState.modelLocationData.data,
-    secretName,
+    connectionLocation,
+    requestedConnectionName,
     false,
     wizardState.modelLocationData.selectedConnection,
   );
 
   // newSecret.metadata.name is the name of the secret created during secret creation,
-  const createdSecretName = newSecret?.metadata.name ?? secretName;
+  const createdSecretName = newSecret?.metadata.name ?? requestedConnectionName;
 
   // Create deployment
   const modelResourceWithConnection = structuredClone(modelResourceWithNamespace);
@@ -238,12 +246,12 @@ export const deployModel = async (
   );
 
   // Potentially skip this if YAML is used and model location is set directly in the YAML
-  if (newSecret && createdSecretName && wizardState.modelLocationData.data) {
+  if (newSecret && createdSecretName && connectionLocation) {
     await handleSecretOwnerReferencePatch(
       secretOps,
       wizardState.createConnectionData.data,
       deploymentResult.model,
-      wizardState.modelLocationData.data,
+      connectionLocation,
       createdSecretName,
       deploymentResult.model.metadata.uid ?? '',
       false,
