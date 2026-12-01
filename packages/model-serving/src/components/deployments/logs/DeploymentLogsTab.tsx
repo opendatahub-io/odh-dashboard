@@ -2,7 +2,7 @@ import React from 'react';
 import { Alert, Button, Flex, FlexItem, Spinner, Stack, StackItem } from '@patternfly/react-core';
 import { SimpleSelect } from '@odh-dashboard/ui-core';
 import DeploymentLogViewer from './DeploymentLogViewer';
-import { useDeploymentLogSnapshot } from './useDeploymentLogSnapshot';
+import { PodLogSnapshotStatus, useDeploymentLogSnapshot } from './useDeploymentLogSnapshot';
 import type { Deployment } from '../../../../extension-points';
 
 const unavailable = 'The selected Pod or container is no longer available.';
@@ -41,18 +41,26 @@ const DeploymentLogsTab: React.FC<{ deployment: Deployment }> = ({ deployment })
       : undefined;
   const { state, refresh } = useDeploymentLogSnapshot(deployment.model.metadata.namespace, target);
 
-  if (state.kind === 'denied' || state.kind === 'access-error') {
+  if (
+    state.status === PodLogSnapshotStatus.DENIED ||
+    state.status === PodLogSnapshotStatus.ACCESS_ERROR
+  ) {
     return (
       <Alert
         isInline
         variant="danger"
         title={
-          state.kind === 'denied' ? denied : 'Could not check permission to view container logs.'
+          state.status === PodLogSnapshotStatus.DENIED
+            ? denied
+            : 'Could not check permission to view container logs.'
         }
       />
     );
   }
-  if (state.kind === 'checking-access' || (!discovery?.loaded && !discovery?.error && !target)) {
+  if (
+    state.status === PodLogSnapshotStatus.CHECKING_ACCESS ||
+    (!discovery?.loaded && !discovery?.error && !target)
+  ) {
     return <Spinner aria-label="Loading container logs" />;
   }
   if (discovery?.error) {
@@ -70,11 +78,11 @@ const DeploymentLogsTab: React.FC<{ deployment: Deployment }> = ({ deployment })
   ].filter((group) => group.options.length > 0);
 
   const renderSnapshot = () => {
-    switch (state.kind) {
-      case 'no-target':
-      case 'unavailable':
+    switch (state.status) {
+      case PodLogSnapshotStatus.NO_TARGET:
+      case PodLogSnapshotStatus.UNAVAILABLE:
         return <Alert isInline variant="warning" title={unavailable} />;
-      case 'not-started':
+      case PodLogSnapshotStatus.NOT_STARTED:
         return (
           <Alert
             isInline
@@ -82,7 +90,7 @@ const DeploymentLogsTab: React.FC<{ deployment: Deployment }> = ({ deployment })
             title="This container has not started yet. Refresh to check for logs again."
           />
         );
-      case 'previous-unavailable':
+      case PodLogSnapshotStatus.PREVIOUS_UNAVAILABLE:
         return (
           <Alert
             isInline
@@ -90,11 +98,11 @@ const DeploymentLogsTab: React.FC<{ deployment: Deployment }> = ({ deployment })
             title="No previous container instance logs are available."
           />
         );
-      case 'fetch-error':
+      case PodLogSnapshotStatus.FETCH_ERROR:
         return <Alert isInline variant="danger" title="Could not fetch container logs." />;
-      case 'loading':
+      case PodLogSnapshotStatus.LOADING:
         return <Spinner aria-label="Loading container logs" />;
-      case 'ready':
+      case PodLogSnapshotStatus.READY:
         return state.text ? (
           <DeploymentLogViewer text={state.text} />
         ) : (
@@ -105,7 +113,7 @@ const DeploymentLogsTab: React.FC<{ deployment: Deployment }> = ({ deployment })
     }
   };
 
-  const refreshing = state.kind === 'ready' && state.refreshing;
+  const refreshing = state.status === PodLogSnapshotStatus.READY && state.refreshing;
   return (
     <Stack hasGutter>
       <StackItem>
@@ -160,7 +168,7 @@ const DeploymentLogsTab: React.FC<{ deployment: Deployment }> = ({ deployment })
               variant="secondary"
               onClick={refresh}
               isLoading={refreshing}
-              isDisabled={!target || state.kind === 'loading' || refreshing}
+              isDisabled={!target || state.status === PodLogSnapshotStatus.LOADING || refreshing}
             >
               Refresh
             </Button>

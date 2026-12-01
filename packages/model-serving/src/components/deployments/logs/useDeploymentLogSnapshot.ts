@@ -10,13 +10,39 @@ export type PodLogTarget = {
   previous: boolean;
 };
 
-type AccessState = 'allowed' | 'denied' | 'access-error';
+export enum PodLogSnapshotStatus {
+  CHECKING_ACCESS = 'checking-access',
+  ACCESS_ERROR = 'access-error',
+  DENIED = 'denied',
+  NO_TARGET = 'no-target',
+  LOADING = 'loading',
+  READY = 'ready',
+  UNAVAILABLE = 'unavailable',
+  NOT_STARTED = 'not-started',
+  PREVIOUS_UNAVAILABLE = 'previous-unavailable',
+  FETCH_ERROR = 'fetch-error',
+}
+
+type AccessState = 'allowed' | PodLogSnapshotStatus.DENIED | PodLogSnapshotStatus.ACCESS_ERROR;
 type SnapshotResult =
-  | { kind: 'ready'; text: string; refreshing: boolean }
-  | { kind: 'denied' | 'unavailable' | 'not-started' | 'previous-unavailable' | 'fetch-error' };
+  | { status: PodLogSnapshotStatus.READY; text: string; refreshing: boolean }
+  | {
+      status:
+        | PodLogSnapshotStatus.DENIED
+        | PodLogSnapshotStatus.UNAVAILABLE
+        | PodLogSnapshotStatus.NOT_STARTED
+        | PodLogSnapshotStatus.PREVIOUS_UNAVAILABLE
+        | PodLogSnapshotStatus.FETCH_ERROR;
+    };
 type PodLogSnapshotState =
   | SnapshotResult
-  | { kind: 'checking-access' | 'access-error' | 'no-target' | 'loading' };
+  | {
+      status:
+        | PodLogSnapshotStatus.CHECKING_ACCESS
+        | PodLogSnapshotStatus.ACCESS_ERROR
+        | PodLogSnapshotStatus.NO_TARGET
+        | PodLogSnapshotStatus.LOADING;
+    };
 
 const classifyFailure = (error: unknown, previous: boolean): SnapshotResult => {
   const code =
@@ -26,10 +52,10 @@ const classifyFailure = (error: unknown, previous: boolean): SnapshotResult => {
       ? error.status
       : undefined;
   if (code === 403) {
-    return { kind: 'denied' };
+    return { status: PodLogSnapshotStatus.DENIED };
   }
   if (code === 404) {
-    return { kind: 'unavailable' };
+    return { status: PodLogSnapshotStatus.UNAVAILABLE };
   }
   const message =
     error instanceof K8sStatusError
@@ -39,16 +65,16 @@ const classifyFailure = (error: unknown, previous: boolean): SnapshotResult => {
       : undefined;
   if (code === 400 && message) {
     if (previous && /previous terminated container .* not found/i.test(message)) {
-      return { kind: 'previous-unavailable' };
+      return { status: PodLogSnapshotStatus.PREVIOUS_UNAVAILABLE };
     }
     if (/container .* is waiting to start/i.test(message)) {
-      return { kind: 'not-started' };
+      return { status: PodLogSnapshotStatus.NOT_STARTED };
     }
     if (/container .* is not available/i.test(message)) {
-      return { kind: 'unavailable' };
+      return { status: PodLogSnapshotStatus.UNAVAILABLE };
     }
   }
-  return { kind: 'fetch-error' };
+  return { status: PodLogSnapshotStatus.FETCH_ERROR };
 };
 
 export const useDeploymentLogSnapshot = (
@@ -91,8 +117,8 @@ export const useDeploymentLogSnapshot = (
       { group: '', resource: 'pods', subresource: 'log', verb: 'get', namespace },
       { failureMode: 'reject' },
     ).then(
-      (allowed) => update(allowed ? 'allowed' : 'denied'),
-      () => update('access-error'),
+      (allowed) => update(allowed ? 'allowed' : PodLogSnapshotStatus.DENIED),
+      () => update(PodLogSnapshotStatus.ACCESS_ERROR),
     );
     return () => {
       active = false;
@@ -123,7 +149,7 @@ export const useDeploymentLogSnapshot = (
       previous,
       signal: controller.signal,
     }).then(
-      (text) => update({ kind: 'ready', text, refreshing: false }),
+      (text) => update({ status: PodLogSnapshotStatus.READY, text, refreshing: false }),
       (error: unknown) => update(classifyFailure(error, previous)),
     );
     return () => controller.abort();
@@ -131,23 +157,23 @@ export const useDeploymentLogSnapshot = (
 
   let state: PodLogSnapshotState;
   if (!namespace) {
-    state = { kind: 'access-error' };
+    state = { status: PodLogSnapshotStatus.ACCESS_ERROR };
   } else if (permission !== 'allowed') {
-    state = { kind: permission ?? 'checking-access' };
+    state = { status: permission ?? PodLogSnapshotStatus.CHECKING_ACCESS };
   } else if (!target) {
-    state = { kind: 'no-target' };
+    state = { status: PodLogSnapshotStatus.NO_TARGET };
   } else if (latest?.revision === revision) {
     state = latest.result;
-  } else if (latest?.result.kind === 'ready') {
+  } else if (latest?.result.status === PodLogSnapshotStatus.READY) {
     state = { ...latest.result, refreshing: true };
   } else {
-    state = { kind: 'loading' };
+    state = { status: PodLogSnapshotStatus.LOADING };
   }
 
   return {
     state,
     refresh: () => {
-      if (latest?.revision === revision && latest.result.kind !== 'denied') {
+      if (latest?.revision === revision && latest.result.status !== PodLogSnapshotStatus.DENIED) {
         setRevision((value) => (value === revision ? value + 1 : value));
       }
     },
