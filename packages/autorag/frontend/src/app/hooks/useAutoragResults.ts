@@ -125,6 +125,34 @@ export type AutoragResultsCompletenessFlags = {
 export const isAutoragResultsIncomplete = (flags: AutoragResultsCompletenessFlags): boolean =>
   Object.values(flags).some(Boolean);
 
+export type SettledAutoragResultSnapshot = {
+  key: string;
+  patterns: Record<string, AutoragPattern>;
+  resultsIncomplete: boolean;
+};
+
+export function selectSettledAutoragResults(
+  currentPatterns: Record<string, AutoragPattern>,
+  currentResultSettled: boolean,
+  currentResultsIncomplete: boolean,
+  resultCacheKey: string,
+  cached?: SettledAutoragResultSnapshot,
+): {
+  patterns: Record<string, AutoragPattern>;
+  resultsIncomplete: boolean;
+  hasSettledCache: boolean;
+} {
+  const settledCache = cached?.key === resultCacheKey ? cached : undefined;
+  return {
+    patterns: currentResultSettled || !settledCache ? currentPatterns : settledCache.patterns,
+    resultsIncomplete:
+      currentResultSettled || !settledCache
+        ? currentResultsIncomplete
+        : settledCache.resultsIncomplete,
+    hasSettledCache: settledCache !== undefined,
+  };
+}
+
 const UUID_DIRECTORY_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export type ArtifactDirectoryResolution = {
@@ -389,33 +417,9 @@ export function useAutoragResults(
 
   // Step 4: Transform data into final AutoragPattern format
   const resultCacheKey = `${namespace ?? ''}:${runId ?? ''}`;
-  const settledPatternsKeyRef = React.useRef<string>();
-  const settledPatternsRef = React.useRef<Record<string, AutoragPattern>>({});
-  const patterns = React.useMemo(() => {
-    if (settledPatternsKeyRef.current !== resultCacheKey) {
-      settledPatternsKeyRef.current = resultCacheKey;
-      settledPatternsRef.current = {};
-    }
-    const retainCachedPatterns =
-      isTemplatesOptimizationLoading ||
-      isTemplatesOptimizationFetching ||
-      isRagPatternsLoading ||
-      isRagPatternsFetching ||
-      patternQueries.isPending ||
-      patternQueries.isFetching ||
-      Boolean(structureError) ||
-      isTemplatesOptimizationError ||
-      isRagPatternsError ||
-      patternQueries.isError ||
-      patternQueries.failedPatterns.length > 0;
-
-    if (retainCachedPatterns && Object.keys(settledPatternsRef.current).length > 0) {
-      return settledPatternsRef.current;
-    }
+  const settledPatternsRef = React.useRef<SettledAutoragResultSnapshot>();
+  const currentPatterns = React.useMemo(() => {
     if (patternQueries.isPending || patternDirectories.length === 0) {
-      if (!retainCachedPatterns) {
-        settledPatternsRef.current = {};
-      }
       return {};
     }
 
@@ -458,24 +462,8 @@ export function useAutoragResults(
       results[patternName] = patternData;
     });
 
-    settledPatternsRef.current = results;
     return results;
-  }, [
-    isRagPatternsError,
-    isRagPatternsFetching,
-    isRagPatternsLoading,
-    isTemplatesOptimizationError,
-    isTemplatesOptimizationFetching,
-    isTemplatesOptimizationLoading,
-    patternDirectories,
-    patternQueries.data,
-    patternQueries.failedPatterns,
-    patternQueries.isError,
-    patternQueries.isFetching,
-    patternQueries.isPending,
-    resultCacheKey,
-    structureError,
-  ]);
+  }, [patternDirectories, patternQueries.data, patternQueries.isPending]);
 
   // Determine overall error state
   const hasError =
@@ -517,7 +505,7 @@ export function useAutoragResults(
     .map((entry) => entry.patternName)
     .filter((name): name is string => Boolean(name));
   const hasDuplicatePatternNames = hasDuplicateArtifactNames(loadedPatternNames);
-  const resultsIncomplete = isAutoragResultsIncomplete({
+  const currentResultsIncomplete = isAutoragResultsIncomplete({
     isInitialLoading,
     hasStructureError: Boolean(structureError),
     hasTemplatesOptimizationError:
@@ -527,6 +515,46 @@ export function useAutoragResults(
     hasSkippedPatternDirectories,
     hasDuplicatePatternNames,
   });
+  const settledEmptyDiscovery =
+    !isTemplatesOptimizationLoading &&
+    !isRagPatternsLoading &&
+    !isTemplatesOptimizationError &&
+    !isRagPatternsError &&
+    templatesOptimizationData !== undefined &&
+    (Boolean(artifactDirectoryResolution.error) ||
+      (ragPatternsData !== undefined && patternDirectories.length === 0));
+  const currentResultSettled =
+    settledEmptyDiscovery ||
+    !(
+      isTemplatesOptimizationLoading ||
+      isRagPatternsLoading ||
+      patternQueries.isPending ||
+      (isTemplatesOptimizationError && templatesOptimizationData === undefined) ||
+      (isRagPatternsError && ragPatternsData === undefined) ||
+      (patternQueries.isError && patternQueries.data.length === 0)
+    );
+  const selectedResults = selectSettledAutoragResults(
+    currentPatterns,
+    currentResultSettled,
+    currentResultsIncomplete,
+    resultCacheKey,
+    settledPatternsRef.current,
+  );
+  const { patterns, resultsIncomplete } = selectedResults;
+  const patternsLoading = isInitialLoading && !selectedResults.hasSettledCache;
+
+  React.useEffect(() => {
+    if (currentResultSettled) {
+      settledPatternsRef.current = {
+        key: resultCacheKey,
+        patterns: currentPatterns,
+        resultsIncomplete: currentResultsIncomplete,
+      };
+    } else if (settledPatternsRef.current?.key !== resultCacheKey) {
+      settledPatternsRef.current = undefined;
+    }
+  }, [currentPatterns, currentResultSettled, currentResultsIncomplete, resultCacheKey]);
+
   // Keep cached records visible after a background error; surface the error
   // state only when no prior result set is available to render.
   const isError = hasError && Object.keys(patterns).length === 0;
@@ -541,7 +569,7 @@ export function useAutoragResults(
     failedPatterns: patternQueries.failedPatterns,
     resultsIncomplete,
     resultsRefreshing,
-    isLoading: isInitialLoading,
+    isLoading: patternsLoading,
     isError,
     error: isError ? error : undefined,
     refetch,

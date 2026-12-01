@@ -5,7 +5,11 @@ import { dedupePreservingOrder } from '~/app/topology/stageMapConstants';
 import type { StepDetail } from '~/app/topology/tree-view/stepMetadata';
 import { formatDurationBetween, formatPatternName } from '~/app/utilities/utils';
 import { DEFAULT_OPTIMIZATION_METRIC } from '~/app/utilities/const';
-import { computePatternRankMap, metricLabel } from '~/app/utilities/metricUtils';
+import {
+  computePatternRankMap,
+  metricLabel,
+  parseMetricReference,
+} from '~/app/utilities/metricUtils';
 
 /**
  * Matches `BRANCHING_STAGE_ID` in `~/app/topology/stageMapStatus`. Duplicated as a local
@@ -91,7 +95,7 @@ function resolveTotalRunTime(pipelineRun?: PipelineRun): string | undefined {
 function resolveWinningPatternDisplay(
   patterns: Record<string, AutoragPattern>,
   rankOnePatternKey?: string,
-  optimizationMetric: MetricReference = { name: DEFAULT_OPTIMIZATION_METRIC },
+  optimizationMetric: MetricReference = parseMetricReference(DEFAULT_OPTIMIZATION_METRIC),
   patternRankMap?: Record<string, number>,
 ): string | undefined {
   // Summaries use the same rank map as every other result surface; stage-map winner
@@ -115,7 +119,7 @@ export function getPipelineSummaryDetails(
   componentStageMap: ComponentStageMap | undefined,
   patterns: Record<string, AutoragPattern>,
   rankOnePatternKey?: string,
-  optimizationMetric: MetricReference = { name: DEFAULT_OPTIMIZATION_METRIC },
+  optimizationMetric: MetricReference = parseMetricReference(DEFAULT_OPTIMIZATION_METRIC),
   patternRankMap?: Record<string, number>,
 ): StepDetail[] {
   return [

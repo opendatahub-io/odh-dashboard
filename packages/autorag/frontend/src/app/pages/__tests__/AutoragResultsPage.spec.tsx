@@ -1903,6 +1903,81 @@ describe('AutoragResultsPage', () => {
       );
     });
 
+    it('should warn once for a settled incomplete result set', () => {
+      mockUsePipelineRunQuery.mockReturnValue({
+        data: createMockPipelineRun(),
+        isPending: false,
+        isFetching: false,
+        isError: false,
+        error: null,
+      });
+      mockUseAutoragResults.mockReturnValue({
+        patterns: mockPatterns,
+        failedPatterns: [],
+        resultsIncomplete: true,
+        resultsRefreshing: false,
+        isLoading: false,
+        isError: false,
+        error: undefined,
+        refetch: jest.fn(),
+      });
+
+      const queryClient = createTestQueryClient();
+      const { rerender } = renderWithTracking(
+        <MemoryRouter>
+          <QueryClientProvider client={queryClient}>
+            <AutoragResultsPage />
+          </QueryClientProvider>
+        </MemoryRouter>,
+      );
+
+      expect(mockNotification.warning).toHaveBeenCalledWith(
+        'AutoRAG results may be incomplete',
+        'Some pattern artifacts were skipped or unavailable. The displayed ordering uses metric fallback and may not include every generated pattern.',
+      );
+
+      rerender(
+        <MemoryRouter>
+          <QueryClientProvider client={queryClient}>
+            <AutoragResultsPage />
+          </QueryClientProvider>
+        </MemoryRouter>,
+      );
+      expect(
+        mockNotification.warning.mock.calls.filter(
+          ([title]) => title === 'AutoRAG results may be incomplete',
+        ),
+      ).toHaveLength(1);
+    });
+
+    it('should suppress the incomplete-result warning during refresh', () => {
+      mockUsePipelineRunQuery.mockReturnValue({
+        data: createMockPipelineRun(),
+        isPending: false,
+        isFetching: false,
+        isError: false,
+        error: null,
+      });
+      mockUseAutoragResults.mockReturnValue({
+        patterns: mockPatterns,
+        failedPatterns: [],
+        resultsIncomplete: true,
+        resultsRefreshing: true,
+        isLoading: false,
+        isError: false,
+        error: undefined,
+        refetch: jest.fn(),
+      });
+
+      renderPage();
+
+      expect(
+        mockNotification.warning.mock.calls.some(
+          ([title]) => title === 'AutoRAG results may be incomplete',
+        ),
+      ).toBe(false);
+    });
+
     it('should only trigger failed patterns notification once across re-renders', () => {
       const mockPipelineRun = createMockPipelineRun();
 

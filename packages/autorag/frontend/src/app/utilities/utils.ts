@@ -262,11 +262,11 @@ export function isComponentTaskDirName(dirName: string, pattern: string): boolea
  * branches and is unrelated to retries or recency; at most one match is expected.
  * Returns the prefix without a trailing slash, or `undefined` when none match.
  */
-export function findComponentTaskPrefix(
+const getComponentTaskPrefixMatches = (
   commonPrefixes: { prefix: string }[],
   pattern: string,
   parentPrefix?: string,
-): string | undefined {
+): string[] => {
   const normalizedParent = parentPrefix ? `${parentPrefix.replace(/\/+$/, '')}/` : undefined;
   const matches = commonPrefixes.filter((p) => {
     if (
@@ -285,6 +285,20 @@ export function findComponentTaskPrefix(
     const dirName = segments[segments.length - 1] ?? '';
     return isComponentTaskDirName(dirName, pattern);
   });
-  const uniqueMatches = [...new Set(matches.map(({ prefix }) => prefix.replace(/\/$/, '')))];
+  return [...new Set(matches.map(({ prefix }) => prefix.replace(/\/$/, '')))];
+};
+
+export function findComponentTaskPrefix(
+  commonPrefixes: { prefix: string }[],
+  pattern: string,
+  parentPrefix?: string,
+): string | undefined {
+  const uniqueMatches = getComponentTaskPrefixMatches(commonPrefixes, pattern, parentPrefix);
   return uniqueMatches.length === 1 ? uniqueMatches[0] : undefined;
 }
+
+export const hasAmbiguousComponentTaskPrefix = (
+  commonPrefixes: { prefix: string }[],
+  pattern: string,
+  parentPrefix?: string,
+): boolean => getComponentTaskPrefixMatches(commonPrefixes, pattern, parentPrefix).length > 1;

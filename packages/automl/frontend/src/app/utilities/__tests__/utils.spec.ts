@@ -651,6 +651,14 @@ describe('computeRankMap', () => {
     expect(computeRankMap(models, 'binary')).toEqual({});
   });
 
+  it('should treat positive and negative zero as equal metrics', () => {
+    expect(compareOptimizedMetricValues(0, -0)).toBe(0);
+    expect(orderModelsByLeaderboardRank(['z', 'a'], (key) => (key === 'z' ? -0 : 0))).toEqual([
+      'a',
+      'z',
+    ]);
+  });
+
   it('should rank models with missing metrics last for negated error metrics', () => {
     const models = {
       ModelA: buildModel(-0.15, 'mean_absolute_scaled_error'),

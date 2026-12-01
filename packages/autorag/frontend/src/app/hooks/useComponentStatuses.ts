@@ -24,6 +24,7 @@ import {
 } from '~/app/topology/stageMapConstants';
 import {
   findComponentTaskPrefix,
+  hasAmbiguousComponentTaskPrefix,
   isRunCompleted,
   isSafeS3PathSegment,
   normalizePipelineRunState,
@@ -186,9 +187,14 @@ export function resolveComponentTaskS3Prefix(
   if (runLevelPrefixes.length === 0) {
     return undefined;
   }
-  return (
-    findComponentTaskPrefix(runLevelPrefixes, baseTaskId, `${rootDir}/${runId}`) ?? defaultPrefix
-  );
+  const parentPrefix = `${rootDir}/${runId}`;
+  const resolvedPrefix = findComponentTaskPrefix(runLevelPrefixes, baseTaskId, parentPrefix);
+  if (resolvedPrefix) {
+    return resolvedPrefix;
+  }
+  return hasAmbiguousComponentTaskPrefix(runLevelPrefixes, baseTaskId, parentPrefix)
+    ? undefined
+    : defaultPrefix;
 }
 
 export function getComponentsToFetch(

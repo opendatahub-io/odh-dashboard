@@ -103,6 +103,34 @@ export const getDuplicateArtifactNames = (names: readonly string[]): Set<string>
 export const hasDuplicateArtifactNames = (names: string[]): boolean =>
   getDuplicateArtifactNames(names).size > 0;
 
+export type SettledAutomlResultSnapshot = {
+  key: string;
+  models: Record<string, AutomlModel>;
+  resultsIncomplete: boolean;
+};
+
+export function selectSettledAutomlResults(
+  currentModels: Record<string, AutomlModel>,
+  currentResultSettled: boolean,
+  currentResultsIncomplete: boolean,
+  resultCacheKey: string,
+  cached?: SettledAutomlResultSnapshot,
+): {
+  models: Record<string, AutomlModel>;
+  resultsIncomplete: boolean;
+  hasSettledCache: boolean;
+} {
+  const settledCache = cached?.key === resultCacheKey ? cached : undefined;
+  return {
+    models: currentResultSettled || !settledCache ? currentModels : settledCache.models,
+    resultsIncomplete:
+      currentResultSettled || !settledCache
+        ? currentResultsIncomplete
+        : settledCache.resultsIncomplete,
+    hasSettledCache: settledCache !== undefined,
+  };
+}
+
 // Timeseries runs return acronym metric keys (e.g. "MAE") while tabular runs
 // return snake_case keys (e.g. "mean_absolute_error"). normalizeMetricsToSnakeCase
 // is used to normalize keys so downstream code only handles one form. See RHOAIENG-59989.
@@ -361,7 +389,9 @@ export function useAutomlResults(
           const metricsConvention = validated.metrics_convention; // eslint-disable-line camelcase
           const model: AutomlModel = {
             name: validated.name,
-            ...(validated.rank !== undefined && { rank: validated.rank }),
+            ...((typeof validated.rank === 'number' || validated.rank === null) && {
+              rank: validated.rank,
+            }),
             ...(metricsConvention !== undefined && {
               // eslint-disable-next-line camelcase
               metrics_convention: metricsConvention,
@@ -427,36 +457,9 @@ export function useAutomlResults(
 
   // Step 5: Collect models into a Record keyed by model name
   const resultCacheKey = `${namespace ?? ''}:${runId ?? ''}:${rootDir}:${modelGenerationDir}`;
-  const settledModelsKeyRef = React.useRef<string>();
-  const settledModelsRef = React.useRef<Record<string, AutomlModel>>({});
-  const models = React.useMemo(() => {
-    if (settledModelsKeyRef.current !== resultCacheKey) {
-      settledModelsKeyRef.current = resultCacheKey;
-      settledModelsRef.current = {};
-    }
-    const retainCachedModels =
-      isRunLevelLoading ||
-      isRunLevelFetching ||
-      isS3Loading ||
-      isS3Fetching ||
-      modelArtifactQueries.isPending ||
-      modelArtifactQueries.isFetching ||
-      modelQueries.isPending ||
-      modelQueries.isFetching ||
-      isRunLevelError ||
-      isS3Error ||
-      modelArtifactQueries.isError ||
-      modelQueries.isError ||
-      modelArtifactQueryResults.some((result) => result.isError && result.data === undefined) ||
-      modelQueries.failedModels.length > 0;
-
-    if (retainCachedModels && Object.keys(settledModelsRef.current).length > 0) {
-      return settledModelsRef.current;
-    }
+  const settledModelsRef = React.useRef<SettledAutomlResultSnapshot>();
+  const currentModels = React.useMemo(() => {
     if (modelQueries.isPending || modelDirectories.length === 0) {
-      if (!retainCachedModels) {
-        settledModelsRef.current = {};
-      }
       return {};
     }
 
@@ -496,27 +499,8 @@ export function useAutomlResults(
       results[modelName] = model;
     });
 
-    settledModelsRef.current = results;
     return results;
-  }, [
-    isRunLevelError,
-    isRunLevelFetching,
-    isRunLevelLoading,
-    isS3Error,
-    isS3Fetching,
-    isS3Loading,
-    modelArtifactQueries.isError,
-    modelArtifactQueries.isFetching,
-    modelArtifactQueries.isPending,
-    modelArtifactQueryResults,
-    modelDirectories,
-    modelQueries.data,
-    modelQueries.failedModels,
-    modelQueries.isError,
-    modelQueries.isFetching,
-    modelQueries.isPending,
-    resultCacheKey,
-  ]);
+  }, [modelDirectories, modelQueries.data, modelQueries.isPending]);
 
   // Determine overall error state
   const hasError =
@@ -557,7 +541,7 @@ export function useAutomlResults(
     modelQueries.isFetching;
   // Cached background refreshes retain the last settled result set and rank
   // authority; only terminal discovery/artifact problems invalidate authority.
-  const resultsIncomplete = isAutomlResultsIncomplete({
+  const currentResultsIncomplete = isAutomlResultsIncomplete({
     isInitialLoading,
     hasError,
     hasSkippedModelDirectories,
@@ -571,6 +555,37 @@ export function useAutomlResults(
     ),
     hasFailedModels: modelQueries.failedModels.length > 0,
   });
+  const currentResultSettled = !(
+    isRunLevelLoading ||
+    isS3Loading ||
+    modelArtifactQueries.isPending ||
+    modelQueries.isPending ||
+    (isRunLevelError && runLevelFiles === undefined) ||
+    (isS3Error && s3Files === undefined) ||
+    (modelArtifactQueries.isError && modelArtifactQueries.data.length === 0) ||
+    (modelQueries.isError && modelQueries.data.length === 0)
+  );
+  const selectedResults = selectSettledAutomlResults(
+    currentModels,
+    currentResultSettled,
+    currentResultsIncomplete,
+    resultCacheKey,
+    settledModelsRef.current,
+  );
+  const { models, resultsIncomplete } = selectedResults;
+  const modelsLoading = isInitialLoading && !selectedResults.hasSettledCache;
+
+  React.useEffect(() => {
+    if (currentResultSettled) {
+      settledModelsRef.current = {
+        key: resultCacheKey,
+        models: currentModels,
+        resultsIncomplete: currentResultsIncomplete,
+      };
+    } else if (settledModelsRef.current?.key !== resultCacheKey) {
+      settledModelsRef.current = undefined;
+    }
+  }, [currentModels, currentResultSettled, currentResultsIncomplete, resultCacheKey]);
 
   // Determine the first error encountered
   const error = hasError
@@ -593,7 +608,7 @@ export function useAutomlResults(
     failedModels: modelQueries.failedModels,
     resultsIncomplete,
     resultsRefreshing,
-    isLoading: isInitialLoading,
+    isLoading: modelsLoading,
     isError,
     error: isError ? error : undefined,
     modelsBasePath,

@@ -46,7 +46,7 @@ type AutomlModelDetailsModalHeaderProps = {
   models: AutomlModel[];
   modelKeys?: string[];
   currentModelName: string;
-  rank: number;
+  rank?: number;
   rankMap: Record<string, number>;
   evalMetric: string;
   onSelectModel?: (modelName: string) => void;

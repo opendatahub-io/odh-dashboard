@@ -586,10 +586,13 @@ export function compareOptimizedMetricValues(aVal: number | string, bVal: number
   }
   const aNum = typeof aVal === 'number' ? aVal : 0;
   const bNum = typeof bVal === 'number' ? bVal : 0;
-  if (Object.is(aNum, bNum)) {
+  if (aNum === bNum) {
     return 0;
   }
   // NaN is not ordered by >/<; keep it consistently below every finite/infinite metric.
+  if (Number.isNaN(aNum) && Number.isNaN(bNum)) {
+    return 0;
+  }
   if (Number.isNaN(aNum)) {
     return 1;
   }
@@ -729,11 +732,11 @@ export function isTrainingTaskDirName(dirName: string, pattern: string): boolean
  * branches and is unrelated to retries or recency; at most one match is expected.
  * Returns the prefix without a trailing slash, or `undefined` when none match.
  */
-export function findTrainingTaskPrefix(
+const getTrainingTaskPrefixMatches = (
   commonPrefixes: { prefix: string }[],
   pattern: string,
   parentPrefix?: string,
-): string | undefined {
+): string[] => {
   const normalizedParent = parentPrefix ? `${parentPrefix.replace(/\/+$/, '')}/` : undefined;
   const matches = commonPrefixes.filter((p) => {
     if (p.prefix.split('/').some((segment) => segment === '.' || segment === '..')) {
@@ -752,9 +755,23 @@ export function findTrainingTaskPrefix(
     const dirName = segments[segments.length - 1] ?? '';
     return isTrainingTaskDirName(dirName, pattern);
   });
-  const uniqueMatches = [...new Set(matches.map(({ prefix }) => prefix.replace(/\/$/, '')))];
+  return [...new Set(matches.map(({ prefix }) => prefix.replace(/\/$/, '')))];
+};
+
+export function findTrainingTaskPrefix(
+  commonPrefixes: { prefix: string }[],
+  pattern: string,
+  parentPrefix?: string,
+): string | undefined {
+  const uniqueMatches = getTrainingTaskPrefixMatches(commonPrefixes, pattern, parentPrefix);
   return uniqueMatches.length === 1 ? uniqueMatches[0] : undefined;
 }
+
+export const hasAmbiguousTrainingTaskPrefix = (
+  commonPrefixes: { prefix: string }[],
+  pattern: string,
+  parentPrefix?: string,
+): boolean => getTrainingTaskPrefixMatches(commonPrefixes, pattern, parentPrefix).length > 1;
 
 /** Accepts a run identifier only when it is a single safe S3 path segment. */
 export const isSafeS3PathSegment = (value: unknown): value is string =>

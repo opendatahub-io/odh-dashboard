@@ -246,7 +246,7 @@ interface RenderWithContextOptions {
   onRetryModels?: () => Promise<void>;
   taskType?: string;
   namespace?: string;
-  onViewDetails?: (modelName: string, rank: number) => void;
+  onViewDetails?: (modelName: string, rank?: number) => void;
   onClickSaveNotebook?: (modelName: string) => void;
   componentStageMap?: ComponentStageMap;
 }
@@ -254,7 +254,7 @@ interface RenderWithContextOptions {
 type LeaderboardTestWrapperProps = {
   contextValue: AutomlResultsContextProps;
   namespace?: string;
-  onViewDetails?: (modelName: string, rank: number) => void;
+  onViewDetails?: (modelName: string, rank?: number) => void;
   onClickSaveNotebook?: (modelName: string) => void;
 };
 
@@ -893,6 +893,22 @@ describe('AutomlLeaderboard component', () => {
       ).toBeInTheDocument();
     });
 
+    it('should keep models unranked when the shared rank map is empty', () => {
+      renderWithContext({
+        models: {
+          'model-1': {
+            ...mockBinaryModels['model-1'],
+            metrics: { test_data: {} },
+          },
+        },
+        pipelineRun: createMockPipelineRun(RuntimeStateKF.SUCCEEDED, 'binary'),
+        onViewDetails: jest.fn(),
+      });
+
+      expect(screen.getByTestId('leaderboard-row-unranked-model-1')).toBeInTheDocument();
+      expect(screen.queryByTestId('top-rank-label')).not.toBeInTheDocument();
+    });
+
     it('should highlight top-ranked model with star icon for binary classification', () => {
       renderWithContext({
         models: mockBinaryModels,
@@ -1170,7 +1186,7 @@ describe('AutomlLeaderboard component', () => {
 
   describe('user interactions', () => {
     it('should call handler when model name is clicked', () => {
-      const mockOnViewDetails = jest.fn<void, [string, number]>();
+      const mockOnViewDetails = jest.fn<void, [string, number?]>();
 
       renderWithContext({
         models: mockBinaryModels,
@@ -1187,7 +1203,7 @@ describe('AutomlLeaderboard component', () => {
     });
 
     it('should call handler when "View details" action is clicked from kebab menu', () => {
-      const mockOnViewDetails = jest.fn<void, [string, number]>();
+      const mockOnViewDetails = jest.fn<void, [string, number?]>();
 
       renderWithContext({
         models: mockBinaryModels,

@@ -487,6 +487,14 @@ describe('AutomlModelSchema', () => {
     expect(AutomlModelSchema.safeParse({ ...validUnifiedModel, rank: null }).success).toBe(true);
   });
 
+  it('should preserve malformed numeric rank metadata for metric fallback handling', () => {
+    const result = AutomlModelSchema.safeParse({ ...validUnifiedModel, rank: 1.5 });
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.rank).toBe(1.5);
+    }
+  });
+
   it('should validate a legacy tabular 3.4 model', () => {
     const result = AutomlModelSchema.safeParse(validTabularModelV34);
     expect(result.success).toBe(true);

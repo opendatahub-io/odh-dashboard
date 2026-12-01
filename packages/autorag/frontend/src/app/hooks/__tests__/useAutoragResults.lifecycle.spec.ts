@@ -26,7 +26,7 @@ jest.mock('~/app/hooks/useAutoragOutputDir', () => ({
 }));
 
 import { useS3CacheActions } from '@odh-dashboard/autox-core/ui/hooks';
-import { useAutoragResults } from '~/app/hooks/useAutoragResults';
+import { selectSettledAutoragResults, useAutoragResults } from '~/app/hooks/useAutoragResults';
 
 describe('useAutoragResults lifecycle', () => {
   it('delegates refetch to the namespace-scoped S3 cache invalidation', async () => {
@@ -48,5 +48,62 @@ describe('useAutoragResults lifecycle', () => {
     });
 
     expect(invalidateS3Results).toHaveBeenCalledWith('namespace');
+  });
+
+  it('keeps the committed result and authority during a pending refresh', () => {
+    const cached = {
+      key: 'namespace:run-123',
+      patterns: { patternA: {} as never },
+      resultsIncomplete: false,
+    };
+
+    expect(selectSettledAutoragResults({}, false, true, cached.key, cached)).toEqual({
+      patterns: cached.patterns,
+      resultsIncomplete: false,
+      hasSettledCache: true,
+    });
+  });
+
+  it('publishes a settled partial result instead of retaining stale records', () => {
+    const cached = {
+      key: 'namespace:run-123',
+      patterns: { oldPattern: {} as never },
+      resultsIncomplete: false,
+    };
+    const currentPatterns = { newPattern: {} as never };
+
+    expect(selectSettledAutoragResults(currentPatterns, true, true, cached.key, cached)).toEqual({
+      patterns: currentPatterns,
+      resultsIncomplete: true,
+      hasSettledCache: true,
+    });
+  });
+
+  it('clears the cache when discovery settles with no patterns', () => {
+    const cached = {
+      key: 'namespace:run-123',
+      patterns: { oldPattern: {} as never },
+      resultsIncomplete: false,
+    };
+
+    expect(selectSettledAutoragResults({}, true, true, cached.key, cached)).toEqual({
+      patterns: {},
+      resultsIncomplete: true,
+      hasSettledCache: true,
+    });
+  });
+
+  it('does not reuse a settled result from another run', () => {
+    const cached = {
+      key: 'namespace:old-run',
+      patterns: { oldPattern: {} as never },
+      resultsIncomplete: false,
+    };
+
+    expect(selectSettledAutoragResults({}, false, true, 'namespace:new-run', cached)).toEqual({
+      patterns: {},
+      resultsIncomplete: true,
+      hasSettledCache: false,
+    });
   });
 });

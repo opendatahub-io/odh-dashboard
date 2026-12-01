@@ -33,7 +33,7 @@ type AutomlModelDetailsModalProps = {
   isOpen: boolean;
   onClose: () => void;
   modelName: string;
-  rank: number;
+  rank?: number;
   onClickSaveNotebook?: (modelName: string, source: ModelActionSource) => void;
   onRegisterModel?: (modelName: string, source: ModelActionSource) => void;
 };

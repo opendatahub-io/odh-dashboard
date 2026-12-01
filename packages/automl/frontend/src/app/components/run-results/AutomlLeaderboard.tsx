@@ -87,7 +87,7 @@ const DEFAULT_VISIBLE_METRIC_KEYS_BY_TASK_TYPE: Record<string, readonly string[]
 const EMPTY_METRIC_KEYS: readonly string[] = [];
 
 type LeaderboardEntry = {
-  rank: number;
+  rank?: number;
   modelKey: string;
   displayName: string;
   metrics: Record<string, number | string>;
@@ -419,7 +419,7 @@ const MetricCell: React.FC<{ value: number | string }> = ({ value }) => (
 );
 
 type AutomlLeaderboardProps = {
-  onViewDetails?: (modelName: string, rank: number) => void;
+  onViewDetails?: (modelName: string, rank?: number) => void;
   onClickSaveNotebook?: (modelName: string, source: ModelActionSource) => void;
   onRegisterModel?: (modelName: string, source: ModelActionSource) => void;
 };
@@ -665,7 +665,7 @@ function AutomlLeaderboard({
       return {
         rank: Object.hasOwn(effectiveModelRankMap, modelName)
           ? effectiveModelRankMap[modelName]
-          : 0,
+          : undefined,
         modelKey: modelName,
         displayName: model.name || modelName,
         metrics,
@@ -679,23 +679,26 @@ function AutomlLeaderboard({
     const orderedModelKeys = entries
       .map((entry) => entry.modelKey)
       .toSorted((a, b) => {
-        const rankComparison = (entryByKey.get(a)?.rank || 0) - (entryByKey.get(b)?.rank || 0);
+        const rankComparison =
+          (entryByKey.get(a)?.rank ?? Number.MAX_SAFE_INTEGER) -
+          (entryByKey.get(b)?.rank ?? Number.MAX_SAFE_INTEGER);
         return rankComparison !== 0 ? rankComparison : a < b ? -1 : a > b ? 1 : 0;
       });
 
-    const rankedEntries = orderedModelKeys.map((modelKey, index) => {
+    const rankedEntries = orderedModelKeys.map((modelKey) => {
       const entry = entryByKey.get(modelKey)!;
       return {
         ...entry,
-        rank: entry.rank || index + 1,
       };
     });
 
     // Apply user-selected sorting
     if (activeSort.id === 'rank') {
-      return rankedEntries.toSorted((a, b) =>
-        activeSort.direction === 'asc' ? a.rank - b.rank : b.rank - a.rank,
-      );
+      return rankedEntries.toSorted((a, b) => {
+        const aRank = a.rank ?? Number.MAX_SAFE_INTEGER;
+        const bRank = b.rank ?? Number.MAX_SAFE_INTEGER;
+        return activeSort.direction === 'asc' ? aRank - bRank : bRank - aRank;
+      });
     }
     if (activeSort.id === 'model') {
       return rankedEntries.toSorted((a, b) => {
@@ -776,7 +779,7 @@ function AutomlLeaderboard({
   // }, [nonOptimizedMetricKeys]);
 
   // Handler for viewing model details
-  const handleViewDetails = (modelName: string, rank: number) => {
+  const handleViewDetails = (modelName: string, rank?: number) => {
     if (onViewDetails) {
       onViewDetails(modelName, rank);
     }
@@ -800,18 +803,19 @@ function AutomlLeaderboard({
     return undefined;
   };
 
-  const getCellTestId = (colId: string, rank: number): string | undefined => {
+  const getCellTestId = (colId: string, rank?: number): string | undefined => {
+    const rankId = rank ?? 'unranked';
     if (colId === 'rank') {
-      return `rank-${rank}`;
+      return `rank-${rankId}`;
     }
     if (colId === 'model') {
-      return `model-name-${rank}`;
+      return `model-name-${rankId}`;
     }
     if (colId === 'optimized-metric') {
-      return `metric-${optimizedMetric}-${rank}`;
+      return `metric-${optimizedMetric}-${rankId}`;
     }
     if (colId.startsWith('metric:')) {
-      return `metric-${colId.slice('metric:'.length)}-${rank}`;
+      return `metric-${colId.slice('metric:'.length)}-${rankId}`;
     }
     return undefined;
   };
@@ -863,7 +867,7 @@ function AutomlLeaderboard({
           variant="link"
           isInline
           onClick={() => handleViewDetails(entry.modelKey, entry.rank)}
-          data-testid={`model-link-${entry.rank}`}
+          data-testid={`model-link-${entry.rank ?? `unranked-${entry.modelKey}`}`}
         >
           {entry.displayName}
         </Button>
@@ -1124,48 +1128,51 @@ function AutomlLeaderboard({
               </Tr>
             </Thead>
             <Tbody>
-              {data.map((entry) => (
-                <Tr key={entry.rank} data-testid={`leaderboard-row-${entry.rank}`}>
-                  {visibleColumns.map((col) => (
+              {data.map((entry) => {
+                const entryId = entry.rank ?? `unranked-${entry.modelKey}`;
+                return (
+                  <Tr key={entryId} data-testid={`leaderboard-row-${entryId}`}>
+                    {visibleColumns.map((col) => (
+                      <Td
+                        key={col.id}
+                        dataLabel={col.label}
+                        data-testid={getCellTestId(col.id, entry.rank)}
+                        className={col.id === 'rank' ? 'automl-leaderboard__rank-cell' : undefined}
+                      >
+                        {renderCellContent(col, entry)}
+                      </Td>
+                    ))}
                     <Td
-                      key={col.id}
-                      dataLabel={col.label}
-                      data-testid={getCellTestId(col.id, entry.rank)}
-                      className={col.id === 'rank' ? 'automl-leaderboard__rank-cell' : undefined}
+                      isActionCell
+                      isStickyColumn
+                      hasLeftBorder
+                      stickyMinWidth="50px"
+                      stickyRightOffset="0"
                     >
-                      {renderCellContent(col, entry)}
+                      <ActionsColumn
+                        items={[
+                          {
+                            title: 'View details',
+                            onClick: () => handleViewDetails(entry.modelKey, entry.rank),
+                          },
+                          {
+                            title: 'Register model',
+                            onClick: () => {
+                              onRegisterModel?.(entry.modelKey, 'leaderboard');
+                            },
+                          },
+                          {
+                            title: 'Save notebook',
+                            onClick: () => {
+                              onClickSaveNotebook?.(entry.modelKey, 'leaderboard');
+                            },
+                          },
+                        ]}
+                      />
                     </Td>
-                  ))}
-                  <Td
-                    isActionCell
-                    isStickyColumn
-                    hasLeftBorder
-                    stickyMinWidth="50px"
-                    stickyRightOffset="0"
-                  >
-                    <ActionsColumn
-                      items={[
-                        {
-                          title: 'View details',
-                          onClick: () => handleViewDetails(entry.modelKey, entry.rank),
-                        },
-                        {
-                          title: 'Register model',
-                          onClick: () => {
-                            onRegisterModel?.(entry.modelKey, 'leaderboard');
-                          },
-                        },
-                        {
-                          title: 'Save notebook',
-                          onClick: () => {
-                            onClickSaveNotebook?.(entry.modelKey, 'leaderboard');
-                          },
-                        },
-                      ]}
-                    />
-                  </Td>
-                </Tr>
-              ))}
+                  </Tr>
+                );
+              })}
             </Tbody>
           </Table>
         </InnerScrollContainer>

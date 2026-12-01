@@ -13,7 +13,7 @@ import * as z from 'zod';
 
 const AutomlModelBaseSchema = z.object({
   name: z.string(),
-  rank: z.number().int().nullable().optional(),
+  rank: z.unknown().optional(),
   metrics_convention: z.string().optional(),
   location: z.object({
     model_directory: z.string().optional(),

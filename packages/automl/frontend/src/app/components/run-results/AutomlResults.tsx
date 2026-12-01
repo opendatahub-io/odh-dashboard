@@ -35,7 +35,7 @@ import './AutomlResults.scss';
 
 type ModalState = {
   modelName: string;
-  rank: number;
+  rank?: number;
 };
 
 type RegisterModelState = {
@@ -206,7 +206,7 @@ function AutomlResults(): React.JSX.Element {
   const [downloadError, setDownloadError] = React.useState<NotebookDownloadError | null>(null);
 
   const handleViewDetails = React.useCallback(
-    (modelName: string, rank: number, entrySource: ModelDetailsEntrySource = 'resultsTable') => {
+    (modelName: string, rank?: number, entrySource: ModelDetailsEntrySource = 'resultsTable') => {
       setModalState({ modelName, rank });
       fireAutomlModelDetailsViewed(trackEvent, entrySource);
     },

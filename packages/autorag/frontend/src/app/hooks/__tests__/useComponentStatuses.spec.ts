@@ -414,6 +414,22 @@ describe('resolveComponentTaskS3Prefix', () => {
     ).toBe('documents-rag-optimization-pipeline/run-123/rag-optimization-2');
   });
 
+  it('should not fall back to an unsuffixed directory when task prefixes are ambiguous', () => {
+    const prefixes = [
+      { prefix: 'documents-rag-optimization-pipeline/run-123/rag-optimization/' },
+      { prefix: 'documents-rag-optimization-pipeline/run-123/rag-optimization-2/' },
+    ];
+
+    expect(
+      resolveComponentTaskS3Prefix(
+        'documents-rag-optimization-pipeline',
+        'run-123',
+        'rag_optimization',
+        prefixes,
+      ),
+    ).toBeUndefined();
+  });
+
   it('should fall back to the base task path when no run-level prefix matches', () => {
     expect(
       resolveComponentTaskS3Prefix(

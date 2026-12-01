@@ -426,6 +426,22 @@ describe('resolveComponentTaskS3Prefix', () => {
     ).toBe('autogluon-tabular-training-pipeline/run-123/autogluon-models-training-2');
   });
 
+  it('should not fall back to an unsuffixed directory when task prefixes are ambiguous', () => {
+    const prefixes = [
+      { prefix: 'autogluon-tabular-training-pipeline/run-123/autogluon-models-training/' },
+      { prefix: 'autogluon-tabular-training-pipeline/run-123/autogluon-models-training-2/' },
+    ];
+
+    expect(
+      resolveComponentTaskS3Prefix(
+        'autogluon-tabular-training-pipeline',
+        'run-123',
+        'autogluon_models_training',
+        prefixes,
+      ),
+    ).toBeUndefined();
+  });
+
   it('should fall back to the base task path when no run-level prefix matches', () => {
     expect(
       resolveComponentTaskS3Prefix(

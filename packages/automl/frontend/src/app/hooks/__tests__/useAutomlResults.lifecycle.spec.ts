@@ -27,7 +27,7 @@ jest.mock('~/app/hooks/useAutomlOutputDir', () => ({
 }));
 
 import { useS3CacheActions } from '@odh-dashboard/autox-core/ui/hooks';
-import { useAutomlResults } from '~/app/hooks/useAutomlResults';
+import { selectSettledAutomlResults, useAutomlResults } from '~/app/hooks/useAutomlResults';
 
 describe('useAutomlResults lifecycle', () => {
   it('delegates refetch to the namespace-scoped S3 cache invalidation', async () => {
@@ -49,5 +49,50 @@ describe('useAutomlResults lifecycle', () => {
     });
 
     expect(invalidateS3Results).toHaveBeenCalledWith('namespace');
+  });
+
+  it('keeps the committed result and authority during a pending refresh', () => {
+    const cached = {
+      key: 'namespace:run-123:root:models',
+      models: { modelA: {} as never },
+      resultsIncomplete: false,
+    };
+
+    expect(selectSettledAutomlResults({}, false, true, cached.key, cached)).toEqual({
+      models: cached.models,
+      resultsIncomplete: false,
+      hasSettledCache: true,
+    });
+  });
+
+  it('publishes a settled partial result instead of retaining stale records', () => {
+    const cached = {
+      key: 'namespace:run-123:root:models',
+      models: { oldModel: {} as never },
+      resultsIncomplete: false,
+    };
+    const currentModels = { newModel: {} as never };
+
+    expect(selectSettledAutomlResults(currentModels, true, true, cached.key, cached)).toEqual({
+      models: currentModels,
+      resultsIncomplete: true,
+      hasSettledCache: true,
+    });
+  });
+
+  it('does not reuse a settled result from another run or hierarchy', () => {
+    const cached = {
+      key: 'namespace:old-run:root:models',
+      models: { oldModel: {} as never },
+      resultsIncomplete: false,
+    };
+
+    expect(
+      selectSettledAutomlResults({}, false, true, 'namespace:new-run:root:models', cached),
+    ).toEqual({
+      models: {},
+      resultsIncomplete: true,
+      hasSettledCache: false,
+    });
   });
 });
