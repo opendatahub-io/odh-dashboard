@@ -23,6 +23,14 @@ describe('getConnectedLLMdResourceLabels', () => {
         [MetadataAnnotation.ConnectionName]: 'test-connection',
       },
     });
+    const connectedServiceWithoutModel = mockLLMInferenceServiceK8sResource({
+      name: 'llmd-without-model',
+      displayName: 'LLM-D service without a model spec',
+      additionalAnnotations: {
+        [MetadataAnnotation.ConnectionName]: 'test-connection',
+      },
+    });
+    delete connectedServiceWithoutModel.spec.model;
     const unconnectedService = mockLLMInferenceServiceK8sResource({
       name: 'other-llmd-model',
       displayName: 'Other LLM-D model',
@@ -33,9 +41,16 @@ describe('getConnectedLLMdResourceLabels', () => {
 
     expect(
       getConnectedLLMdResourceLabels(connection, {
-        llmInferenceServices: [connectedService, unconnectedService],
+        llmInferenceServices: [connectedService, connectedServiceWithoutModel, unconnectedService],
       }),
-    ).toEqual([{ key: 'llmd:llmd-model', title: 'LLM-D model', kind: 'connected-models' }]);
+    ).toEqual([
+      { key: 'llmd:llmd-model', title: 'LLM-D model', kind: 'connected-models' },
+      {
+        key: 'llmd:llmd-without-model',
+        title: 'LLM-D service without a model spec',
+        kind: 'connected-models',
+      },
+    ]);
   });
 
   it('should return labels for LLMInferenceServices connected to the PVC', () => {

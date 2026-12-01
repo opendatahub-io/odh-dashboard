@@ -34,6 +34,8 @@ import {
 } from '../wizardFields/deploymentMethodField';
 import { isLLMd } from '../formUtils';
 
+const CONNECTION_PATH_ANNOTATION = 'opendatahub.io/connection-path';
+
 export const applyModelLocation = (
   llmdInferenceService: LLMInferenceServiceKind,
   modelLocationData: ModelLocationData,
@@ -42,45 +44,63 @@ export const applyModelLocation = (
   dryRun?: boolean,
 ): LLMInferenceServiceKind => {
   const result = structuredClone(llmdInferenceService);
-  result.metadata.annotations = {
-    ...result.metadata.annotations,
-  };
+  const annotations = { ...result.metadata.annotations };
+  result.metadata.annotations = annotations;
+  const { type, connection, connectionTypeObject, fieldValues, additionalFields } =
+    modelLocationData;
+  const isPVC = type === ModelLocationType.PVC;
+  const previousConnection =
+    annotations[MetadataAnnotation.ConnectionName] ||
+    llmdInferenceService.spec.template?.imagePullSecrets?.[0]?.name;
+  const connectionName =
+    connectionSecretName ?? connection ?? createConnectionData?.nameDesc?.k8sName.value;
+  const sameConnection = !!previousConnection && previousConnection === connectionName;
 
-  if (!dryRun) {
-    // Only add the connection name in the actual request (dry run will fail if the connection doesn't exist yet)
-    result.metadata.annotations[MetadataAnnotation.ConnectionName] =
-      connectionSecretName ?? createConnectionData?.nameDesc?.k8sName.value ?? '';
+  if (!dryRun && !isPVC && connectionName) {
+    annotations[MetadataAnnotation.ConnectionName] = connectionName;
   } else {
-    // Remove the connection name in the dry run or it will conflict during updates
-    delete result.metadata.annotations[MetadataAnnotation.ConnectionName];
+    delete annotations[MetadataAnnotation.ConnectionName];
   }
-  // Adds path annotation for S3
-  if (
-    modelLocationData.additionalFields.modelPath &&
-    modelLocationData.connectionTypeObject &&
-    isModelServingCompatible(
-      modelLocationData.connectionTypeObject ?? [],
-      ModelServingCompatibleTypes.S3ObjectStorage,
-    )
-  ) {
-    result.metadata.annotations['opendatahub.io/connection-path'] =
-      modelLocationData.additionalFields.modelPath;
-  } else {
-    delete result.metadata.annotations['opendatahub.io/connection-path'];
+
+  const { modelPath } = additionalFields;
+  const previousModelPath = annotations[CONNECTION_PATH_ANNOTATION] ?? '';
+  const isS3Connection =
+    !isPVC &&
+    connectionTypeObject &&
+    isModelServingCompatible(connectionTypeObject, ModelServingCompatibleTypes.S3ObjectStorage);
+  const preserveExistingModelPath =
+    !isPVC &&
+    sameConnection &&
+    (!connectionTypeObject || (isS3Connection && modelPath === undefined));
+  if (isS3Connection && modelPath) {
+    annotations[CONNECTION_PATH_ANNOTATION] = modelPath;
+  } else if (!preserveExistingModelPath) {
+    delete annotations[CONNECTION_PATH_ANNOTATION];
   }
-  // Adds uri for OCI
-  if (
-    modelLocationData.additionalFields.modelUri &&
-    modelLocationData.connectionTypeObject &&
-    isModelServingCompatible(
-      modelLocationData.connectionTypeObject ?? [],
-      ModelServingCompatibleTypes.OCI,
-    )
-  ) {
-    result.spec.model = {
-      ...result.spec.model,
-      uri: modelLocationData.additionalFields.modelUri,
-    };
+
+  // Direct inputs supply a location. Saved connections use the deployed URI or admission.
+  const usesDirectUri =
+    isPVC ||
+    (type === ModelLocationType.NEW &&
+      (!connectionTypeObject ||
+        isModelServingCompatible(connectionTypeObject, ModelServingCompatibleTypes.URI)));
+  const isOCIConnection =
+    !isPVC &&
+    connectionTypeObject &&
+    isModelServingCompatible(connectionTypeObject, ModelServingCompatibleTypes.OCI);
+  const directUri = usesDirectUri ? fieldValues.URI : undefined;
+  const explicitUri = isOCIConnection ? additionalFields.modelUri : directUri;
+  if (typeof explicitUri === 'string') {
+    result.spec.model = { ...result.spec.model, uri: explicitUri.trim() };
+  } else if (result.spec.model && !isPVC) {
+    const changedConnection =
+      (type === ModelLocationType.EXISTING || isS3Connection) && !sameConnection;
+    const changedPath =
+      isS3Connection && modelPath !== undefined && modelPath !== previousModelPath;
+    if (changedConnection || changedPath) {
+      // Clear the previous location so admission can resolve the new one.
+      result.spec.model.uri = '';
+    }
   }
   return result;
 };
@@ -174,21 +194,28 @@ export const extractEnvironmentVariables = (
 };
 
 export const getModelLocationUri = (deployment: LLMInferenceServiceKind): string | undefined => {
-  return deployment.spec.model.uri;
+  return deployment.spec.model?.uri;
 };
+
+export const hasNamedModelConfigReference = (
+  baseRefs: LLMInferenceServiceKind['spec']['baseRefs'],
+): boolean => baseRefs?.some((ref) => !!ref.name?.trim()) ?? false;
 
 const extractAdditionalFields = (deployment: LLMInferenceServiceKind): Record<string, string> => {
   const additionalFields: Record<string, string> = {};
-  const { model } = deployment.spec;
+  const uri = getModelLocationUri(deployment) ?? '';
 
-  const connectionType = getConnectionTypeFromUri(model.uri);
-  if (connectionType === ModelServingCompatibleTypes.S3ObjectStorage) {
-    additionalFields.modelPath =
-      deployment.metadata.annotations?.['opendatahub.io/connection-path'] || '';
+  const connectionType = getConnectionTypeFromUri(uri);
+  const annotatedModelPath = deployment.metadata.annotations?.[CONNECTION_PATH_ANNOTATION];
+  if (
+    connectionType === ModelServingCompatibleTypes.S3ObjectStorage ||
+    (!uri && annotatedModelPath)
+  ) {
+    additionalFields.modelPath = annotatedModelPath ?? '';
   }
 
   if (connectionType === ModelServingCompatibleTypes.OCI) {
-    additionalFields.modelUri = model.uri || '';
+    additionalFields.modelUri = uri;
   }
 
   return additionalFields;
@@ -218,13 +245,24 @@ export const extractModelLocationData = (deployment: {
     deployment.model.metadata.annotations?.[MetadataAnnotation.ConnectionName] ||
     imagePullSecrets?.name;
 
+  if (
+    !deployment.model.spec.model &&
+    !connectionName?.trim() &&
+    !hasNamedModelConfigReference(deployment.model.spec.baseRefs)
+  ) {
+    throw new Error('No model location could be read from this deployment.');
+  }
+
   const additionalFields = extractAdditionalFields(deployment.model);
 
   if (connectionName) {
     return {
       type: ModelLocationType.EXISTING,
       connection: connectionName,
-      fieldValues: {},
+      fieldValues:
+        uri && getConnectionTypeFromUri(uri) === ModelServingCompatibleTypes.URI
+          ? { URI: uri }
+          : {},
       additionalFields,
     };
   }
@@ -261,8 +299,9 @@ export const applyK8sNameAndNamespace = (
   result.metadata.name = k8sName ?? llmInferenceService.metadata.name;
   result.metadata.namespace = namespace ?? llmInferenceService.metadata.namespace;
   // The served model name defaults to the resource name; follow a rename unless it was set apart (e.g. in YAML)
-  if (result.spec.model.name === llmInferenceService.metadata.name) {
-    result.spec.model.name = result.metadata.name;
+  const { model } = result.spec;
+  if (model && model.name === llmInferenceService.metadata.name) {
+    model.name = result.metadata.name;
   }
   return result;
 };

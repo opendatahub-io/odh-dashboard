@@ -10,6 +10,8 @@ import type {
   Connection,
 } from '@odh-dashboard/k8s-core';
 import { mockPVCK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockPVCK8sResource';
+import { mockURISecretK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockSecretK8sResource';
+import { useServingConnections } from '@odh-dashboard/plugin-core';
 import { useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import type { IsAreaAvailableStatus } from '@odh-dashboard/plugin-core/areas';
 import type { ModelLocationFieldOverride } from '../../../../shared/types/form-data';
@@ -444,6 +446,27 @@ describe('ModelLocationSelectField', () => {
         type: ModelLocationType.NEW,
         fieldValues: { URI: 'uri://test' },
         additionalFields: {},
+      });
+    });
+    it('should prefill a deployment-owned URI connection with the deployed URI', () => {
+      const connection = mockURISecretK8sResource({
+        name: 'secret-k6kilc',
+        uri: 'hf://facebook/opt-125m',
+      });
+      jest
+        .mocked(useServingConnections)
+        .mockReturnValueOnce([[connection as Connection], true, undefined, jest.fn()]);
+      const { result } = renderHook(() =>
+        useModelLocationData('test-project', {
+          type: ModelLocationType.EXISTING,
+          connection: connection.metadata.name,
+          fieldValues: { URI: 'hf://facebook/opt-350m' },
+          additionalFields: {},
+        }),
+      );
+      expect(result.current.data).toMatchObject({
+        type: ModelLocationType.NEW,
+        fieldValues: { URI: 'hf://facebook/opt-350m' },
       });
     });
     it('should update model location data', () => {

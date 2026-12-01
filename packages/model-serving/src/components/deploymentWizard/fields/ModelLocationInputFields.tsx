@@ -86,7 +86,7 @@ export const useModelLocationData = (
 
     return {
       type: hasOwnerRef ? ModelLocationType.NEW : ModelLocationType.EXISTING,
-      fieldValues: values,
+      fieldValues: hasOwnerRef ? { ...values, ...existingData.fieldValues } : values,
       connectionTypeObject: connectionType,
       additionalFields: existingData.additionalFields,
       connection: String(connectionName),

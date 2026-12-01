@@ -7,6 +7,13 @@ describe('validateResources', () => {
     expect(validateResources({ model })).toStrictEqual({ success: true, resources: { model } });
   });
 
+  it('should accept an LLMInferenceService inheriting its model location from a named config', () => {
+    const model = mockLLMInferenceServiceK8sResource({});
+    model.spec = { baseRefs: [{ name: 'shared-model-config' }] };
+
+    expect(validateResources({ model })).toStrictEqual({ success: true, resources: { model } });
+  });
+
   it('should return an LLMInferenceService using every modeled property unchanged', () => {
     const model = mockLLMInferenceServiceK8sResource({
       isMaaS: true,
@@ -295,12 +302,18 @@ describe('validateResources', () => {
     });
   });
 
-  it('should report a missing model URI', () => {
+  it.each([
+    [{}, 'Required'],
+    [{ uri: 42 }, 'Expected string, received number'],
+  ])('should report an invalid URI in a supplied model section %j', (modelSpec, error) => {
     const model = mockLLMInferenceServiceK8sResource({});
-    const invalid = { ...model, spec: { ...model.spec, model: {} } };
+    delete model.spec.model;
+    const invalid = { ...model, spec: { ...model.spec, model: modelSpec } };
     expect(validateResources({ model: invalid })).toStrictEqual({
-      success: false,
-      errors: ['spec.model.uri: Required'],
+      success: true,
+      resources: { model },
+      dropped: [`spec.model will be dropped: uri: ${error}`],
+      errors: [`spec.model.uri: ${error}`],
     });
   });
 
