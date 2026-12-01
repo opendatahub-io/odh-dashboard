@@ -232,6 +232,11 @@ const ModelServerTemplateSelectField: React.FC<ModelServerTemplateSelectFieldPro
     ],
   );
 
+  // A failed request can leave isLoading true because it never returned data.
+  const showSkeleton = isLoading && !loadError;
+  // On error, keep the read-only edit selector only if we know the saved selection.
+  const showSelector = loadError ? isEditing && !!selectedTemplate : !showSkeleton;
+
   return (
     <FormGroup
       label={label}
@@ -252,15 +257,16 @@ const ModelServerTemplateSelectField: React.FC<ModelServerTemplateSelectFieldPro
           </HelperText>
         </FormHelperText>
       )}
-      {loadError ? (
+      {loadError && (
         <Alert isInline variant="danger" title={`Unable to load ${label.toLowerCase()}s`} />
-      ) : isLoading ? (
-        <Skeleton screenreaderText={`Loading ${label.toLowerCase()}s`} />
-      ) : isEditing ? (
+      )}
+      {showSkeleton && <Skeleton screenreaderText={`Loading ${label.toLowerCase()}s`} />}
+      {showSelector && isEditing && (
         <Flex gap={{ default: 'gapSm' }} alignItems={{ default: 'alignItemsCenter' }}>
           {templateDropdown(isEditing)}
         </Flex>
-      ) : (
+      )}
+      {showSelector && !isEditing && (
         <>
           <Radio
             data-testid="model-server-auto-select-radio"

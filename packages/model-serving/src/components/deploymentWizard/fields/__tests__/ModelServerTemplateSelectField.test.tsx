@@ -70,6 +70,24 @@ describe('ModelServerTemplateSelectField', () => {
     },
   );
 
+  it('should show a saved selection alongside a discovery error on edit', () => {
+    render(
+      <ModelServerTemplateSelectField
+        modelServerState={makeModelServerState({ data: { selection: mockOption } })}
+        label="Accelerator configuration"
+        isEditing
+        isLoading
+        loadError={new Error('Forbidden')}
+      />,
+    );
+    const toggle = screen.getByTestId('serving-runtime-template-selection-toggle');
+    expect(toggle).toBeVisible();
+    expect(toggle).toBeDisabled();
+    expect(toggle).toHaveTextContent('Custom Runtime');
+    expect(screen.getByText('Unable to load accelerator configurations')).toBeVisible();
+    expect(screen.queryByText('Loading accelerator configurations')).not.toBeInTheDocument();
+  });
+
   describe('radio state (non-editing mode)', () => {
     it('should disable radio 1 and show the dropdown when there is no suggestion', () => {
       render(

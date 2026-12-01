@@ -266,10 +266,17 @@ export const AcceleratorConfigFieldComponent: AcceleratorConfigFieldType['compon
   );
 
   const autoSelect = value?.autoSelect ?? false;
-  const selection: ModelServerOption =
-    existingSelection && existingSelection !== ACCELERATOR_CONFIG_DEFAULT
-      ? toModelServerOption(existingSelection, hardwareProfile, projectName)
-      : BUILT_IN_IMAGE_OPTION;
+  // A failed list request does not make an unresolved saved reference a built-in image choice.
+  const hasUnresolvedReferenceOnError =
+    !!externalData?.loadError && !!configRef && !existingSelection;
+  let selection: ModelServerOption | undefined;
+  if (hasUnresolvedReferenceOnError) {
+    selection = undefined;
+  } else if (existingSelection && existingSelection !== ACCELERATOR_CONFIG_DEFAULT) {
+    selection = toModelServerOption(existingSelection, hardwareProfile, projectName);
+  } else {
+    selection = BUILT_IN_IMAGE_OPTION;
+  }
 
   const modelServerData: ModelServerSelectFieldData = {
     selection,
