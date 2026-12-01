@@ -192,22 +192,25 @@ export const getLLMdDeploymentConditions = (
 
 export const getLLMdDeploymentStatus = (
   inferenceService: LLMInferenceServiceKind,
-  deploymentPods: PodKind[],
+  deploymentPods: PodKind[] | undefined,
   kueueStatus?: KueueWorkloadStatusWithMessage | null,
 ): DeploymentStatus => {
-  const deploymentPod = deploymentPods.length > 0 ? deploymentPods[0] : undefined;
+  const deploymentPod = deploymentPods?.[0];
 
   const modelPodStatus = deploymentPod ? checkModelPodStatus(deploymentPod) : undefined;
 
   const state = getLLMInferenceServiceModelState(inferenceService, modelPodStatus);
   const message = getLLMInferenceServiceStatusMessage(inferenceService, modelPodStatus);
 
-  const stoppedStates = getModelDeploymentStoppedStates(
-    state,
-    inferenceService.metadata.annotations,
-    deploymentPod,
-    kueueStatus,
-  );
+  // Only a successful Pod list can confirm that the workload is gone.
+  const stoppedStates =
+    deploymentPods &&
+    getModelDeploymentStoppedStates(
+      state,
+      inferenceService.metadata.annotations,
+      deploymentPod,
+      kueueStatus,
+    );
 
   const conditions = getLLMdDeploymentConditions(inferenceService, kueueStatus);
 

@@ -87,6 +87,7 @@ const mockDeployment = (partial: Partial<Deployment> = {}) => ({
   status: partial.status,
   endpoints: partial.endpoints,
   apiProtocol: partial.apiProtocol,
+  podDiscovery: partial.podDiscovery,
 });
 
 // Helper function to wrap components with Router for testing
@@ -253,6 +254,39 @@ describe('DeploymentsTableRow', () => {
     expect(screen.queryByLabelText('Checking access to start or stop deployment')).toBeNull();
     expect(screen.getByRole('button', { name: 'Stop' })).toBeVisible();
   });
+
+  it.each([undefined, new Error('Pod watch failed')])(
+    'should withhold row and status dialog controls while Pod state is unavailable (%s)',
+    async (error) => {
+      const deployment = mockDeployment({
+        status: { state: ModelDeploymentState.LOADED },
+        podDiscovery: { pods: [], loaded: false, error },
+      });
+      mockUseDeploymentExtension.mockImplementation((predicate) =>
+        predicate === isModelServingStartStopAction ? { properties: {} } : null,
+      );
+      const checkAccess = jest.fn(async () => true);
+      renderWithRouter(
+        <DeploymentAccessHost checkAccess={checkAccess}>
+          <table>
+            <tbody>
+              <DeploymentRow
+                deployment={deployment}
+                platformColumns={[]}
+                onDelete={onDelete}
+                rowIndex={0}
+              />
+            </tbody>
+          </table>
+        </DeploymentAccessHost>,
+      );
+      expect(screen.queryByRole('button', { name: /^(Start|Stop)$/ })).toBeNull();
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Ready' })));
+      expect(screen.getByTestId('deployment-status-modal')).toBeVisible();
+      expect(screen.queryByTestId('deployment-status-stop-button')).toBeNull();
+      expect(checkAccess).not.toHaveBeenCalledWith(expect.objectContaining({ verb: 'patch' }));
+    },
+  );
 
   it('should stop a deployment without stopped states after confirming from the status dialog', async () => {
     const deployment = mockDeployment({ status: { state: ModelDeploymentState.LOADED } });

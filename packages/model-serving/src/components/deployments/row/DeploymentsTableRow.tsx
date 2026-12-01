@@ -92,6 +92,9 @@ export const DeploymentRow: React.FC<{
   const { namespace, name } = deployment.model.metadata;
   const resource = { platformId: deployment.modelServingPlatformId, namespace, name };
   const stoppedStates = deployment.status?.stoppedStates;
+  const { podDiscovery } = deployment;
+  const runtimeStateUnknown =
+    !stoppedStates && podDiscovery !== undefined && (!podDiscovery.loaded || !!podDiscovery.error);
   const editAccess = useModelResourceAccess({
     ...resource,
     verb: 'update',
@@ -106,7 +109,9 @@ export const DeploymentRow: React.FC<{
     ...resource,
     verb: 'patch',
     enabled: Boolean(
-      startStopActionExtension && (stoppedStates || isStatusModalOpen || isOpenConfirm),
+      startStopActionExtension &&
+        !runtimeStateUnknown &&
+        (stoppedStates || isStatusModalOpen || isOpenConfirm),
     ),
   });
   const project = projects.find((p) => p.metadata.name === namespace);
@@ -352,7 +357,12 @@ export const DeploymentRow: React.FC<{
           title="Stop model deployment?"
           onClose={(confirmStatus: boolean) => {
             setOpenConfirm(false);
-            if (confirmStatus && patchAccess.allowed) {
+            if (
+              confirmStatus &&
+              patchAccess.allowed &&
+              !runtimeStateUnknown &&
+              !stoppedStates?.isStopped
+            ) {
               startStopActionExtension.properties
                 .patchDeploymentStoppedStatus()
                 .then((resolvedFunction) => resolvedFunction(deployment, true));
@@ -370,7 +380,8 @@ export const DeploymentRow: React.FC<{
           onStopDeployment={
             patchAccess.allowed &&
             startStopActionExtension &&
-            !deployment.status?.stoppedStates?.isStopped
+            !runtimeStateUnknown &&
+            !stoppedStates?.isStopped
               ? () => {
                   setStatusModalOpen(false);
                   onStop();
