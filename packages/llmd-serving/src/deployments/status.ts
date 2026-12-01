@@ -1,3 +1,4 @@
+import { groupVersionKind } from '@odh-dashboard/k8s-core/api/k8sUtils';
 import type {
   DeploymentCondition,
   DeploymentStatus,
@@ -15,7 +16,7 @@ import { getModelDeploymentStoppedStates } from '@odh-dashboard/model-serving/ut
 import { getKueueSchedulingSubStep } from '@odh-dashboard/ui-core/kueue/statusInfo';
 import { KUEUE_STATUSES_PAST_ADMISSION } from '@odh-dashboard/k8s-core/kueue/types';
 import type { KueueWorkloadStatusWithMessage } from '@odh-dashboard/k8s-core/kueue/types';
-import { useDeploymentWatch } from '../api/useDeploymentWatch';
+import useK8sWatchResourceList from '@odh-dashboard/ui-core/hooks/useK8sWatchResourceList';
 import {
   LLMdDeployment,
   LLMInferenceServiceKind,
@@ -30,9 +31,17 @@ export const useLLMInferenceServicePods = (
   opts?: K8sAPIOptions,
   enabled = true,
 ): K8sWatchResult<PodKind[]> => {
-  const result = useDeploymentWatch<PodKind>(PodModel, enabled ? namespace : undefined, opts, {
-    'app.kubernetes.io/part-of': 'llminferenceservice',
-  });
+  const result = useK8sWatchResourceList<PodKind[]>(
+    enabled
+      ? {
+          groupVersionKind: groupVersionKind(PodModel),
+          namespace,
+          selector: { matchLabels: { 'app.kubernetes.io/part-of': 'llminferenceservice' } },
+        }
+      : null,
+    PodModel,
+    opts,
+  );
 
   return enabled ? result : EMPTY_LLM_INFERENCE_SERVICE_PODS_RESULT;
 };

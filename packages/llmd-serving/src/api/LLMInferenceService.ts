@@ -3,13 +3,13 @@ import {
   type K8sAPIOptions,
   type K8sWatchResult,
 } from '@odh-dashboard/k8s-core';
-import { createPatchesFromDiff } from '@odh-dashboard/k8s-core/api/k8sUtils';
+import { createPatchesFromDiff, groupVersionKind } from '@odh-dashboard/k8s-core/api/k8sUtils';
 import {
   k8sCreateResource,
   k8sPatchResource,
   k8sUpdateResource,
 } from '@openshift/dynamic-plugin-sdk-utils';
-import { useDeploymentWatch } from './useDeploymentWatch';
+import useK8sWatchResourceList from '@odh-dashboard/ui-core/hooks/useK8sWatchResourceList';
 import { LLMInferenceServiceKind, LLMInferenceServiceModel } from '../types';
 
 export const createLLMInferenceService = (
@@ -85,10 +85,13 @@ export const useWatchLLMInferenceService = (
   opts?: K8sAPIOptions,
   labelSelectors?: { [key: string]: string },
 ): K8sWatchResult<LLMInferenceServiceKind[]> => {
-  return useDeploymentWatch<LLMInferenceServiceKind>(
+  return useK8sWatchResourceList<LLMInferenceServiceKind[]>(
+    {
+      groupVersionKind: groupVersionKind(LLMInferenceServiceModel),
+      namespace,
+      ...(labelSelectors && { selector: { matchLabels: labelSelectors } }),
+    },
     LLMInferenceServiceModel,
-    namespace,
     opts,
-    labelSelectors,
   );
 };

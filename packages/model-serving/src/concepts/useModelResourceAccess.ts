@@ -1,8 +1,10 @@
 import type { K8sVerb } from '@odh-dashboard/k8s-core';
-import { useAccessReviewResult, useDeploymentApi } from '@odh-dashboard/plugin-core/host-api';
+import { useAccessReviewResult } from '@odh-dashboard/plugin-core/host-api';
+import { useModelResourceApi } from '@odh-dashboard/model-serving/shared/contexts/ModelServingDataContext';
 
-type DeploymentAccessOptions = {
+type ModelResourceAccessOptions = {
   verb: K8sVerb;
+  platformId?: string;
   namespace?: string;
   name?: string;
   /** Defer a review until the action is needed. An enabled action still needs a project. */
@@ -13,18 +15,21 @@ type DeploymentAccessOptions = {
  * Gate the UI for hosts with a discovered deployment API. Other hosts use their existing action
  * flow. Kubernetes authorizes the request in either case.
  */
-export const useDeploymentAccess = ({
+export const useModelResourceAccess = ({
   verb,
+  platformId,
   namespace,
   name,
   enabled = true,
-}: DeploymentAccessOptions): {
+}: ModelResourceAccessOptions): {
   allowed: boolean;
   loaded: boolean;
   denied?: boolean;
   reason?: string;
 } => {
-  const deploymentApi = useDeploymentApi();
+  const api = useModelResourceApi();
+  const deploymentApi =
+    api?.platformId && platformId && api.platformId !== platformId ? undefined : api;
   const supported = deploymentApi?.resources[deploymentApi.resource]?.includes(verb) === true;
   const review = useAccessReviewResult(
     {

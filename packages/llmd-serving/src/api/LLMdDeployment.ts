@@ -8,7 +8,6 @@ import { getGenericErrorCode } from '@odh-dashboard/k8s-core/api/errorUtils';
 import type { ModelServingDeleteOptions } from '@odh-dashboard/model-serving/extension-points';
 import { deleteLLMInferenceServiceConfig } from './LLMInferenceServiceConfigs';
 import {
-  LLMInferenceServiceConfigModel,
   LLMInferenceServiceModel,
   TOPOLOGY_CONFIG_REF_ANNOTATION,
   ACCELERATOR_CONFIG_REF_ANNOTATION,
@@ -25,7 +24,7 @@ const ignoreMissingResource = (error: unknown): void => {
 
 export const deleteDeployment = async (
   deployment: LLMdDeployment,
-  { checkAccess, dryRun }: ModelServingDeleteOptions = {},
+  { preflightRelatedResources, dryRun }: ModelServingDeleteOptions = {},
 ): Promise<void> => {
   const { name, namespace } = deployment.model.metadata;
   const configNames = new Set<string>();
@@ -49,24 +48,19 @@ export const deleteDeployment = async (
     }
   }
 
-  if (checkAccess) {
-    await Promise.all(
-      [...configNames].map(async (configName) => {
-        const allowed = await checkAccess({
-          group: LLMInferenceServiceConfigModel.apiGroup,
-          resource: LLMInferenceServiceConfigModel.plural,
-          verb: 'delete',
-          namespace,
-          name: configName,
-          subresource: '',
-        });
-        if (!allowed) {
-          throw new Error(
-            `Access denied to delete configuration "${configName}" in project "${namespace}".`,
-          );
-        }
-      }),
+  const deleteConfigs = (dryRunConfigs?: boolean) =>
+    Promise.all(
+      [...configNames].map((configName) =>
+        deleteLLMInferenceServiceConfig(configName, namespace, { dryRun: dryRunConfigs }).catch(
+          ignoreMissingResource,
+        ),
+      ),
     );
+  if (preflightRelatedResources && !dryRun) {
+    await deleteConfigs(true).catch((error: unknown) => {
+      const message = error instanceof Error ? error.message : String(error);
+      throw new Error(`Configuration deletion dry run failed. ${message}`);
+    });
   }
 
   await k8sDeleteResource<typeof LLMInferenceServiceModel, K8sStatus>(
@@ -76,13 +70,7 @@ export const deleteDeployment = async (
     ),
   ).catch(ignoreMissingResource);
   try {
-    await Promise.all(
-      [...configNames].map((configName) =>
-        deleteLLMInferenceServiceConfig(configName, namespace, { dryRun }).catch(
-          ignoreMissingResource,
-        ),
-      ),
-    );
+    await deleteConfigs(dryRun);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     throw new Error(

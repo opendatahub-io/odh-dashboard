@@ -5,7 +5,6 @@
 export { HostApiContext } from './HostApiContext';
 export { HostApiCoreContext } from './HostApiCoreContext';
 export { HostApiInfraContext } from './HostApiInfraContext';
-export { DeploymentApiContext, useDeploymentApi, type DeploymentApi } from './DeploymentApiContext';
 export { useHostApi } from './hooks/useHostApi';
 export { useHostApiCore } from './hooks/useHostApiCore';
 export { useHostApiInfra } from './hooks/useHostApiInfra';

@@ -1,5 +1,6 @@
+import { useModelResourceApi } from '@odh-dashboard/model-serving/shared/contexts/ModelServingDataContext';
 import React from 'react';
-import { useAccessReviewResult, useDeploymentApi } from '@odh-dashboard/plugin-core/host-api';
+import { useAccessReviewResult } from '@odh-dashboard/plugin-core/host-api';
 import useFetch, { FetchStateObject, NotReadyError } from '@odh-dashboard/ui-core/hooks/useFetch';
 import useK8sWatchResourceList from '@odh-dashboard/ui-core/hooks/useK8sWatchResourceList';
 import {
@@ -18,7 +19,6 @@ import {
 } from '@odh-dashboard/k8s-core';
 import { createPatchesFromDiff, groupVersionKind } from '@odh-dashboard/k8s-core/api/k8sUtils';
 import { getGenericErrorCode } from '@odh-dashboard/k8s-core/api/errorUtils';
-import { useDeploymentWatch } from './useDeploymentWatch';
 import { CONFIG_TYPE_LABEL } from '../const';
 import {
   LLMInferenceServiceConfigModel,
@@ -231,7 +231,7 @@ export const listLLMInferenceServiceConfigs = async (
 export const useFetchLLMInferenceServiceConfigs = (
   namespace: string,
 ): FetchStateObject<LLMInferenceServiceConfigKind[]> => {
-  const deploymentApi = useDeploymentApi();
+  const deploymentApi = useModelResourceApi();
   const { apiGroup: group, plural: resource } = LLMInferenceServiceConfigModel;
   const served = !deploymentApi || deploymentApi.resources[resource]?.includes('list') === true;
   const review = useAccessReviewResult(
@@ -260,11 +260,16 @@ export const useWatchLLMInferenceServiceConfigs = (
   opts?: K8sAPIOptions,
   enabled = true,
 ): K8sWatchResult<LLMInferenceServiceConfigKind[]> => {
-  const result = useDeploymentWatch<LLMInferenceServiceConfigKind>(
+  const result = useK8sWatchResourceList<LLMInferenceServiceConfigKind[]>(
+    enabled
+      ? {
+          groupVersionKind: groupVersionKind(LLMInferenceServiceConfigModel),
+          namespace,
+          ...(matchLabels && { selector: { matchLabels } }),
+        }
+      : null,
     LLMInferenceServiceConfigModel,
-    enabled ? namespace : undefined,
     opts,
-    matchLabels,
   );
 
   return enabled ? result : EMPTY_LLM_INFERENCE_SERVICE_CONFIGS_RESULT;

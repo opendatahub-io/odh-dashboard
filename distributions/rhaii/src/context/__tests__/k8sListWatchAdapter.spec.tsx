@@ -1,16 +1,31 @@
 import * as React from 'react';
 import { renderHook, waitFor } from '@testing-library/react';
-import { DeploymentApiContext } from '@odh-dashboard/plugin-core/host-api';
 import { K8sStatusError, useK8sWatchResource } from '@openshift/dynamic-plugin-sdk-utils';
-import { LLMInferenceServiceModel } from '../../types';
-import { useDeploymentWatch } from '../useDeploymentWatch';
+import { LLMInferenceServiceModel } from '@odh-dashboard/llmd-serving/types';
+import useK8sWatchResourceList from '@odh-dashboard/ui-core/hooks/useK8sWatchResourceList';
+import { groupVersionKind } from '@odh-dashboard/k8s-core/api/k8sUtils';
+import type { K8sAPIOptions } from '@odh-dashboard/k8s-core';
+import HostApiProvider from '../HostApiProvider';
 
 jest.mock('@openshift/dynamic-plugin-sdk-utils', () => ({
   ...jest.requireActual('@openshift/dynamic-plugin-sdk-utils'),
+  useK8sModel: () => [undefined, false],
   useK8sWatchResource: jest.fn(),
 }));
 
-describe('useDeploymentWatch', () => {
+const useServingResourceList = (namespace: string, options?: K8sAPIOptions) =>
+  useK8sWatchResourceList(
+    { groupVersionKind: groupVersionKind(LLMInferenceServiceModel), namespace },
+    LLMInferenceServiceModel,
+    options,
+  );
+
+describe('RHAII Kubernetes list watch adapter', () => {
+  const originalFetch = globalThis.fetch;
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+    jest.restoreAllMocks();
+  });
   it('should relist and start a fresh watch after discovery is retried following a 403', async () => {
     jest.mocked(useK8sWatchResource).mockReturnValue([[], false, undefined]);
     const denied = new K8sStatusError({
@@ -22,48 +37,35 @@ describe('useDeploymentWatch', () => {
       message: 'Watch denied',
     });
     let discoveryAttempt = 0;
-    const watchFetch = jest.fn(async (path: string, { signal }: RequestInit) => {
-      if (new URL(path, 'https://kubernetes.test').searchParams.has('watch')) {
+    const watchFetch = jest.fn(async (path: RequestInfo | URL, { signal }: RequestInit = {}) => {
+      if (new URL(String(path), 'https://kubernetes.test').searchParams.has('watch')) {
         if (discoveryAttempt === 0) {
-          throw denied;
+          return { ok: false, status: 403, json: async () => denied.status } as Response;
         }
         return new Promise<Response>((_resolve, reject) => {
           signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
         });
       }
       return {
+        ok: true,
         json: async () => ({ items: [], metadata: { resourceVersion: '10' } }),
       } as Response;
     });
-    const Wrapper: React.FC<React.PropsWithChildren> = ({ children }) => {
-      const attempt = discoveryAttempt;
-      const value = React.useMemo(
-        () => ({
-          group: LLMInferenceServiceModel.apiGroup,
-          resource: LLMInferenceServiceModel.plural,
-          resources: {},
-          watchFetch,
-          discoveryAttempt: attempt,
-        }),
-        [attempt],
-      );
-      return (
-        <DeploymentApiContext.Provider value={value}>{children}</DeploymentApiContext.Provider>
-      );
-    };
-
-    const { result, rerender } = renderHook(
-      () => useDeploymentWatch(LLMInferenceServiceModel, 'test-project'),
-      { wrapper: Wrapper },
+    globalThis.fetch = watchFetch;
+    const Wrapper: React.FC<React.PropsWithChildren> = ({ children }) => (
+      <HostApiProvider discoveryAttempt={discoveryAttempt}>{children}</HostApiProvider>
     );
+    const { result, rerender } = renderHook(() => useServingResourceList('test-project'), {
+      wrapper: Wrapper,
+    });
     await waitFor(() => expect(result.current).toEqual([[], false, denied]));
     expect(watchFetch).toHaveBeenCalledTimes(2);
 
     discoveryAttempt += 1;
     rerender();
     await waitFor(() => expect(watchFetch).toHaveBeenCalledTimes(4));
-    expect(watchFetch.mock.calls[2][0]).toContain('limit=250');
-    expect(watchFetch.mock.calls[3][0]).toContain('watch=true');
+    expect(String(watchFetch.mock.calls[2][0])).toContain('limit=250');
+    expect(String(watchFetch.mock.calls[3][0])).toContain('watch=true');
     expect(result.current).toEqual([[], true, undefined]);
   });
 
@@ -71,8 +73,11 @@ describe('useDeploymentWatch', () => {
     const parent = new AbortController();
     const sdkWatch = jest.mocked(useK8sWatchResource).mockReturnValue([[], false, undefined]);
     const watchSignals = new Map<string, AbortSignal>();
-    const watchFetch = async (path: string, { signal }: RequestInit): Promise<Response> => {
-      const url = new URL(path, 'https://kubernetes.test');
+    const watchFetch = async (
+      path: RequestInfo | URL,
+      { signal }: RequestInit = {},
+    ): Promise<Response> => {
+      const url = new URL(String(path), 'https://kubernetes.test');
       const namespace = url.pathname.split('/').at(-2) ?? '';
       if (url.searchParams.has('watch') && signal) {
         watchSignals.set(namespace, signal);
@@ -81,28 +86,17 @@ describe('useDeploymentWatch', () => {
         });
       }
       return {
+        ok: true,
         json: async () => ({
           items: [{ metadata: { name: namespace, namespace } }],
           metadata: { resourceVersion: '10' },
         }),
       } as Response;
     };
-    const deploymentApi = {
-      group: LLMInferenceServiceModel.apiGroup,
-      resource: LLMInferenceServiceModel.plural,
-      resources: {},
-      watchFetch,
-    };
-    const Wrapper: React.FC<React.PropsWithChildren> = ({ children }) => (
-      <DeploymentApiContext.Provider value={deploymentApi}>
-        {children}
-      </DeploymentApiContext.Provider>
-    );
-
+    globalThis.fetch = watchFetch;
     const { result, rerender, unmount } = renderHook(
-      (namespace) =>
-        useDeploymentWatch(LLMInferenceServiceModel, namespace, { signal: parent.signal }),
-      { initialProps: 'first-project', wrapper: Wrapper },
+      (namespace) => useServingResourceList(namespace, { signal: parent.signal }),
+      { initialProps: 'first-project', wrapper: HostApiProvider },
     );
     await waitFor(() => {
       expect(watchSignals.get('first-project')?.aborted).toBe(false);

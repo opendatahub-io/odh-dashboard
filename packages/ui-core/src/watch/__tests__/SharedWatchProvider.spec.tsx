@@ -5,7 +5,11 @@ import {
   type K8sModelCommon,
   type WatchK8sResource,
 } from '@openshift/dynamic-plugin-sdk-utils';
-import useK8sWatchResourceList, { type K8sWatchOptions } from '../../hooks/useK8sWatchResourceList';
+import useK8sWatchResourceList, {
+  K8sListWatchContext,
+  type K8sListWatchAdapter,
+  type K8sWatchOptions,
+} from '../../hooks/useK8sWatchResourceList';
 import { SharedWatchProvider as PublicSharedWatchProvider } from '..';
 import { RetainedWatchProvider as SharedWatchProvider } from '../SharedWatchProvider';
 import { WatchLeaseContext, WatchLeaseRegistry } from '../watchLeaseRegistry';
@@ -124,6 +128,35 @@ describe('SharedWatchProvider', () => {
 
     expect(activeWatchRefs.size).toBe(0);
     expect(sdkWatches.size).toBe(0);
+  });
+
+  it('should keep SDK leases active alongside a host watch with transport options', () => {
+    const hostResource = { ...resource, namespace: 'host-project' };
+    const { signal } = new AbortController();
+    const watch = jest.fn().mockResolvedValue(undefined);
+    const adapter: K8sListWatchAdapter = {
+      supports: (_model, watchResource) => watchResource.namespace === hostResource.namespace,
+      watch,
+    };
+
+    render(
+      <K8sListWatchContext.Provider value={adapter}>
+        <SharedWatchProvider>
+          <LeaseConsumer />
+          <LeaseConsumer watchResource={hostResource} options={{ signal }} />
+        </SharedWatchProvider>
+      </K8sListWatchContext.Provider>,
+    );
+
+    expect(watch).toHaveBeenCalledTimes(1);
+    expect(watch).toHaveBeenCalledWith(
+      model,
+      hostResource,
+      expect.any(AbortSignal),
+      expect.any(Function),
+    );
+    expect(sdkWatches.size).toBe(1);
+    expect(activeWatchRefs.size).toBe(2);
   });
 
   it('renders no watch entries initially and exposes the registry', () => {

@@ -1,8 +1,9 @@
+import { useModelResourceApi } from '@odh-dashboard/model-serving/shared/contexts/ModelServingDataContext';
 import React from 'react';
 import type { K8sAPIOptions, ProjectKind } from '@odh-dashboard/k8s-core';
 import type { K8sModelCommon } from '@openshift/dynamic-plugin-sdk-utils';
 import { PodModel } from '@odh-dashboard/k8s-core/api/models';
-import { useAccessReviewResult, useDeploymentApi } from '@odh-dashboard/plugin-core/host-api';
+import { useAccessReviewResult } from '@odh-dashboard/plugin-core/host-api';
 import { useKueueStatusWithQueuePositions } from '@odh-dashboard/model-serving/shared/kueue/useKueueStatusWithQueuePositions';
 // eslint-disable-next-line @odh-dashboard/no-restricted-imports
 import { buildModelDeploymentKey } from '@odh-dashboard/model-serving/shared/utils/deploymentKey';
@@ -18,8 +19,12 @@ import {
 } from '../types';
 
 // Related resources enrich a deployment. A user may be able to read the model without them.
-const useRelatedWatch = (model: K8sModelCommon, namespace: string, needed: boolean) => {
-  const deploymentApi = useDeploymentApi();
+const useRelatedResourceWatchAccess = (
+  model: K8sModelCommon,
+  namespace: string,
+  needed: boolean,
+) => {
+  const deploymentApi = useModelResourceApi();
   const resource = model.plural;
   const verbs = deploymentApi?.resources[resource];
   const served =
@@ -47,7 +52,7 @@ export const useWatchDeployments = (
   filterFn?: (llmInferenceService: LLMInferenceServiceKind) => boolean,
   opts?: K8sAPIOptions,
 ): [LLMdDeployment[] | undefined, boolean, Error[] | undefined] => {
-  const deploymentApi = useDeploymentApi();
+  const deploymentApi = useModelResourceApi();
   const namespace = project.metadata.name;
   const [llmInferenceServices, llmInferenceServiceLoaded, llmInferenceServiceError] =
     useWatchLLMInferenceService(namespace, opts, labelSelectors);
@@ -58,12 +63,12 @@ export const useWatchDeployments = (
   );
 
   const hasLLMInferenceServices = filteredLLMInferenceServices.length > 0;
-  const configs = useRelatedWatch(
+  const configs = useRelatedResourceWatchAccess(
     LLMInferenceServiceConfigModel,
     namespace,
     hasLLMInferenceServices,
   );
-  const pods = useRelatedWatch(PodModel, namespace, hasLLMInferenceServices);
+  const pods = useRelatedResourceWatchAccess(PodModel, namespace, hasLLMInferenceServices);
 
   const [
     llmInferenceServiceConfigs,
@@ -78,21 +83,6 @@ export const useWatchDeployments = (
   );
   const deploymentPodsLoaded = pods.loaded && podWatchLoaded && !pods.error;
   const deploymentPodsError = pods.error ?? podWatchError;
-
-  React.useEffect(() => {
-    if (deploymentApi && llmInferenceServiceConfigsError) {
-      console.warn(
-        `Could not watch LLMInferenceServiceConfigs in project ${namespace}.`,
-        llmInferenceServiceConfigsError,
-      );
-    }
-  }, [deploymentApi, llmInferenceServiceConfigsError, namespace]);
-
-  React.useEffect(() => {
-    if (deploymentApi && podWatchError) {
-      console.warn(`Could not watch LLMD Pods in project ${namespace}.`, podWatchError);
-    }
-  }, [deploymentApi, namespace, podWatchError]);
 
   const { kueueStatusByDeploymentKey, isLoading: kueueLoading } = useKueueStatusWithQueuePositions(
     [],
