@@ -65,10 +65,31 @@ const MODEL_SELECTION_MODAL_DESCRIPTION_ID = 'autorag-model-selection-modal-desc
 const resolveModelSelectionOverlap = ({
   generationModels,
   embeddingModels,
-}: ModelSelectionDraft): ModelSelectionDraft => ({
-  generationModels,
-  embeddingModels: embeddingModels.filter((modelId) => !generationModels.includes(modelId)),
-});
+}: ModelSelectionDraft): ModelSelectionDraft => {
+  const generationModelIds = new Set(generationModels);
+  return {
+    generationModels,
+    embeddingModels: embeddingModels.filter((modelId) => !generationModelIds.has(modelId)),
+  };
+};
+
+const filterModelSelectionToAvailableModels = (
+  draft: ModelSelectionDraft,
+  availableModelIds: Set<string>,
+): ModelSelectionDraft =>
+  resolveModelSelectionOverlap({
+    generationModels: draft.generationModels.filter((modelId) => availableModelIds.has(modelId)),
+    embeddingModels: draft.embeddingModels.filter((modelId) => availableModelIds.has(modelId)),
+  });
+
+const areModelSelectionsEqual = (
+  first: ModelSelectionDraft,
+  second: ModelSelectionDraft,
+): boolean =>
+  first.generationModels.length === second.generationModels.length &&
+  first.embeddingModels.length === second.embeddingModels.length &&
+  first.generationModels.every((modelId, index) => modelId === second.generationModels[index]) &&
+  first.embeddingModels.every((modelId, index) => modelId === second.embeddingModels[index]);
 
 const sourceValue = (source: MaaSModelAccessSource): string => `${source.kind}:${source.name}`;
 
@@ -115,6 +136,19 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
   const hasOpenedRef = React.useRef(false);
   const sourceInitializedRef = React.useRef(false);
   const hasSourceRequirement = namespace !== undefined;
+  const availableModelIds = React.useMemo(
+    () => new Set(models.filter((model) => model.ready).map((model) => model.id)),
+    [models],
+  );
+  const shouldReconcileDraftAgainstModels =
+    modelsLoaded && (models.length > 0 || hasSourceRequirement);
+  const draftForSave = React.useMemo(
+    () =>
+      shouldReconcileDraftAgainstModels
+        ? filterModelSelectionToAvailableModels(draft, availableModelIds)
+        : draft,
+    [availableModelIds, draft, shouldReconcileDraftAgainstModels],
+  );
   const manualSecretsForDropdown = React.useMemo(() => {
     const generatedSubscriptionSecrets = new Set(
       subscriptions.map((subscription) => subscription.secretName),
@@ -197,6 +231,22 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
   }, [getValues, isOpen, updateSource]);
 
   React.useEffect(() => {
+    if (!isOpen || !shouldReconcileDraftAgainstModels) {
+      return;
+    }
+
+    setDraft((currentDraft) => {
+      const reconciledDraft = filterModelSelectionToAvailableModels(
+        currentDraft,
+        availableModelIds,
+      );
+      return areModelSelectionsEqual(currentDraft, reconciledDraft)
+        ? currentDraft
+        : reconciledDraft;
+    });
+  }, [availableModelIds, isOpen, shouldReconcileDraftAgainstModels]);
+
+  React.useEffect(() => {
     if (
       !isOpen ||
       !hasSourceRequirement ||
@@ -252,7 +302,7 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
 
   const hasFieldErrors = EXPERIMENT_SETTINGS_FIELDS.some((field) => errors[field]);
   const hasIncompleteModelSelection =
-    draft.generationModels.length === 0 || draft.embeddingModels.length === 0;
+    draftForSave.generationModels.length === 0 || draftForSave.embeddingModels.length === 0;
   const sourceIsRequiredAndMissing = hasSourceRequirement && !activeSource;
   const sourceIsUnavailable =
     activeSource?.kind === 'subscription' && activeSource.unavailable === true;
@@ -293,7 +343,7 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
   };
 
   const handleSaveClick = () => {
-    const { generationModels, embeddingModels } = draft;
+    const { generationModels, embeddingModels } = draftForSave;
     // The Save button's disabled state is derived from RHF errors, which updates asynchronously
     // relative to field values. Re-check the draft at click time before committing the tear sheet.
     if (isSaveDisabled) {

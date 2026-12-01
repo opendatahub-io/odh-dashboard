@@ -106,7 +106,7 @@ const defaultProps: React.ComponentProps<typeof AutoragExperimentSettings> = {
   onClose: jest.fn(),
   revertChanges: jest.fn(),
   models: [],
-  modelsLoaded: true,
+  modelsLoaded: false,
   modelsLoading: false,
   namespace: undefined,
   subscriptions: [],
@@ -322,6 +322,51 @@ describe('AutoragExperimentSettings', () => {
         }),
       );
       expect(defaultProps.onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it('should remove model selections that become unavailable while the tear sheet is open', async () => {
+      const result = renderComponent(
+        {
+          namespace: 'test-namespace',
+          modelsLoaded: true,
+          models: [
+            { id: 'gpt-4', ready: true },
+            { id: 'minilm-v2', ready: true },
+          ],
+          source: { kind: 'subscription', name: 'enterprise', label: 'Enterprise' },
+        },
+        {
+          defaultValues: {
+            generation_models: ['gpt-4'],
+            embedding_models: ['minilm-v2'],
+          },
+        },
+      );
+
+      await waitFor(() => {
+        expect(screen.getByTestId('experiment-settings-save')).toBeEnabled();
+      });
+
+      result.rerender(
+        <FormWrapper>
+          <ControlledExperimentSettings
+            {...defaultProps}
+            namespace="test-namespace"
+            modelsLoaded
+            models={[
+              { id: 'gpt-4', ready: false },
+              { id: 'minilm-v2', ready: true },
+            ]}
+            source={{ kind: 'subscription', name: 'enterprise', label: 'Enterprise' }}
+          />
+        </FormWrapper>,
+      );
+
+      await waitFor(() => {
+        expect(screen.getByTestId('draft-generation-values')).toBeEmptyDOMElement();
+      });
+      expect(screen.getByTestId('draft-embedding-values')).toHaveTextContent('minilm-v2');
+      expect(screen.getByTestId('experiment-settings-save')).toBeDisabled();
     });
 
     it('should keep draft selections out of the parent form until Save', async () => {

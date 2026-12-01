@@ -216,18 +216,24 @@ const ModelSelectionPanel: React.FC<ModelSelectionPanelProps> = ({
   onSelectAll,
   onToggleModel,
 }) => {
-  const oppositeSelectedModelIds = new Set(oppositeSelectedModels);
-  const selectableModels = models.filter((model) => model.ready);
-  const selectableModelsNotInOppositeCategory = selectableModels.filter(
-    (model) => !oppositeSelectedModelIds.has(model.id),
+  const oppositeSelectedModelIds = React.useMemo(
+    () => new Set(oppositeSelectedModels),
+    [oppositeSelectedModels],
   );
-  const selectableModelIds = new Set(selectableModels.map((model) => model.id));
+  const selectedModelIds = React.useMemo(() => new Set(selectedModels), [selectedModels]);
+  const selectableModels = React.useMemo(() => models.filter((model) => model.ready), [models]);
+  const selectableModelsNotInOppositeCategory = React.useMemo(
+    () => selectableModels.filter((model) => !oppositeSelectedModelIds.has(model.id)),
+    [oppositeSelectedModelIds, selectableModels],
+  );
+  const selectableModelIds = React.useMemo(
+    () => new Set(selectableModels.map((model) => model.id)),
+    [selectableModels],
+  );
   const selectedCount = selectedModels.filter((id) => selectableModelIds.has(id)).length;
   const allSelected =
     selectableModelsNotInOppositeCategory.length > 0 &&
-    selectableModelsNotInOppositeCategory.every((model) =>
-      selectedModels.some((selectedModel) => selectedModel === model.id),
-    );
+    selectableModelsNotInOppositeCategory.every((model) => selectedModelIds.has(model.id));
   const sortedAndPaginatedModels = React.useMemo(
     () =>
       models
@@ -320,9 +326,7 @@ const ModelSelectionPanel: React.FC<ModelSelectionPanelProps> = ({
                     const checkbox = (
                       <Checkbox
                         id={`select-${modelType}-${model.id}`}
-                        isChecked={selectedModels.some(
-                          (selectedModel) => selectedModel === model.id,
-                        )}
+                        isChecked={selectedModelIds.has(model.id)}
                         isDisabled={checkboxDisabled}
                         data-testid={`${modelType}-model-checkbox-${model.id}`}
                         aria-label={
@@ -509,12 +513,14 @@ const AutoragExperimentSettingsModelSelection: React.FC<
                       return;
                     }
 
+                    const oppositeSelectedModelIds = new Set(oppositeSelectedModels);
                     const selectedIds = models
-                      .filter((model) => model.ready && !oppositeSelectedModels.includes(model.id))
+                      .filter((model) => model.ready && !oppositeSelectedModelIds.has(model.id))
                       .map((model) => model.id)
                       .toSorted((a, b) => a.localeCompare(b));
+                    const selectedIdSet = new Set(selectedIds);
                     const updatedOppositeModels = oppositeSelectedModels.filter(
-                      (id) => !selectedIds.includes(id),
+                      (id) => !selectedIdSet.has(id),
                     );
 
                     onChange(selectedIds);
