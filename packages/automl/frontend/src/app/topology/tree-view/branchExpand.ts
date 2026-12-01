@@ -18,6 +18,8 @@ export type BranchExpandOptions = {
   winnerModelKey?: string;
   /** Leaderboard ranks keyed by model name/key — badges 1–3 on expanded model results. */
   modelRanks?: ModelRankMap;
+  /** Prevent synthetic display ranks from being interpreted as a winner. */
+  modelRanksAreSynthetic?: boolean;
 };
 
 const BRANCH_STARTED_STATUSES = new Set(['InProgress', 'Succeeded', 'Failed', 'Cancelled']);

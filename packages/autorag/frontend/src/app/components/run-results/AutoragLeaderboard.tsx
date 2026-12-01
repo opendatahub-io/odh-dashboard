@@ -726,17 +726,18 @@ function AutoragLeaderboard({
 
     // Use the shared rank map. It contains backend ranks when complete and the
     // deterministic metric fallback for legacy artifacts.
-    const entryByKey = Object.fromEntries(entries.map((entry) => [entry.patternKey, entry]));
+    const entryByKey = new Map(entries.map((entry) => [entry.patternKey, entry]));
     const orderedPatternKeys = entries
       .map((entry) => entry.patternKey)
-      .toSorted(
-        (a, b) =>
-          (entryByKey[a].rank ?? Number.MAX_SAFE_INTEGER) -
-          (entryByKey[b].rank ?? Number.MAX_SAFE_INTEGER),
-      );
+      .toSorted((a, b) => {
+        const rankComparison =
+          (entryByKey.get(a)?.rank ?? Number.MAX_SAFE_INTEGER) -
+          (entryByKey.get(b)?.rank ?? Number.MAX_SAFE_INTEGER);
+        return rankComparison !== 0 ? rankComparison : a < b ? -1 : a > b ? 1 : 0;
+      });
 
     const rankedEntries = orderedPatternKeys.map((patternKey) => {
-      const entry = entryByKey[patternKey];
+      const entry = entryByKey.get(patternKey)!;
       return {
         ...entry,
         rank: entry.rank,

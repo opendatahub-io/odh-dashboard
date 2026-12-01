@@ -3,6 +3,7 @@ import type { AutoragPattern, MetricReference } from '~/app/types/autoragPattern
 import {
   compareOptimizedMetricValues,
   computePatternRankMap,
+  getCompletePatternRankMap,
   getPatternRankFallbackReason,
   findMetric,
   formatMetricValue,
@@ -280,6 +281,15 @@ describe('metricUtils', () => {
       ).toEqual({ high: 1, mid: 2, low: 3 });
     });
 
+    it('should use the record key when objective scores tie', () => {
+      expect(
+        computePatternRankMap({
+          second: makeRankPattern('second', 0.9),
+          first: makeRankPattern('first', 0.9),
+        }),
+      ).toEqual({ first: 1, second: 2 });
+    });
+
     it('should assign contiguous ranks only to valid objective patterns', () => {
       expect(
         computePatternRankMap({
@@ -321,6 +331,53 @@ describe('metricUtils', () => {
           second: makeRankPattern('second', 0.1),
         }),
       ).toBe('invalid');
+    });
+
+    it('should reject inherited backend rank properties', () => {
+      const inherited = Object.create({ rank: 1 }) as AutoragPattern;
+      Object.assign(inherited, makeRankPattern('inherited', 0.9));
+      expect(
+        getCompletePatternRankMap({
+          inherited,
+          second: { ...makeRankPattern('second', 0.8), rank: 2 },
+        }),
+      ).toBeUndefined();
+    });
+
+    it.each([
+      ['duplicate', { first: 1, second: 1 }],
+      ['gapped', { first: 1, second: 3 }],
+      ['zero', { first: 0, second: 1 }],
+      ['negative', { first: -1, second: 1 }],
+    ])('should use objective order for %s backend ranks', (_reason, ranks) => {
+      const patterns = {
+        first: { ...makeRankPattern('first', 0.9), rank: ranks.first },
+        second: { ...makeRankPattern('second', 0.1), rank: ranks.second },
+      };
+
+      expect(computePatternRankMap(patterns)).toEqual({ first: 1, second: 2 });
+      expect(getPatternRankFallbackReason(patterns)).toBe('invalid');
+    });
+
+    it('should reject fractional, non-finite, unsafe-integer, and null ranks', () => {
+      const invalidRankSets: Array<[string, number | null]> = [
+        ['fractional', 1.5],
+        ['non-finite', Number.NaN],
+        ['infinite', Number.POSITIVE_INFINITY],
+        ['unsafe-integer', Number.MAX_SAFE_INTEGER + 1],
+        ['null', null],
+      ];
+
+      invalidRankSets.forEach(([, invalidRank]) => {
+        const typedPatterns: Record<string, AutoragPattern> = {
+          first: { ...makeRankPattern('first', 0.1), rank: invalidRank },
+          second: { ...makeRankPattern('second', 0.9), rank: 1 },
+        };
+
+        expect(getCompletePatternRankMap(typedPatterns)).toBeUndefined();
+        expect(getPatternRankFallbackReason(typedPatterns)).toBe('invalid');
+        expect(computePatternRankMap(typedPatterns)).toEqual({ second: 1, first: 2 });
+      });
     });
   });
 

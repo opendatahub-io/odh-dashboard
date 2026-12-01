@@ -873,6 +873,26 @@ describe('AutomlLeaderboard component', () => {
   // ========================================================================
 
   describe('ranking and top model highlighting', () => {
+    it('should use complete backend ranks when metric order differs', () => {
+      const modelsWithBackendRanks = {
+        'model-1': { ...mockBinaryModels['model-1'], rank: 2 },
+        'model-2': { ...mockBinaryModels['model-2'], rank: 1 },
+        'model-3': { ...mockBinaryModels['model-3'], rank: 3 },
+      };
+
+      renderWithContext({
+        models: modelsWithBackendRanks,
+        pipelineRun: createMockPipelineRun(RuntimeStateKF.SUCCEEDED, 'binary'),
+      });
+
+      expect(
+        within(screen.getByTestId('leaderboard-row-1')).getByText('Random Forest'),
+      ).toBeInTheDocument();
+      expect(
+        within(screen.getByTestId('leaderboard-row-2')).getByText('Logistic Regression'),
+      ).toBeInTheDocument();
+    });
+
     it('should highlight top-ranked model with star icon for binary classification', () => {
       renderWithContext({
         models: mockBinaryModels,

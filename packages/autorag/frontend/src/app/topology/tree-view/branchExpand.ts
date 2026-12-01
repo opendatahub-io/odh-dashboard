@@ -106,6 +106,9 @@ export const resolvePatternRank = (
   if (!patternRanks || typeof patternKey !== 'string' || patternKey.length === 0) {
     return undefined;
   }
+  if (!Object.hasOwn(patternRanks, patternKey)) {
+    return undefined;
+  }
   const rank = patternRanks[patternKey];
   return rank === 1 || rank === 2 || rank === 3 ? rank : undefined;
 };

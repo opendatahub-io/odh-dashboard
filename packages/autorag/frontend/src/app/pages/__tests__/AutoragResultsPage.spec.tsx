@@ -1970,6 +1970,7 @@ describe('AutoragResultsPage', () => {
       mockUseAutoragResults.mockReturnValue({
         patterns: {},
         failedPatterns: [],
+        resultsIncomplete: true,
         isLoading: false,
         isError: true,
         error: new Error('Failed to list RAG patterns directory'),

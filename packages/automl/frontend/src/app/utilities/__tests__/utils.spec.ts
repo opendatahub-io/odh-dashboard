@@ -14,6 +14,7 @@ import {
   resolveEvalMetric,
   compareOptimizedMetricValues,
   computeRankMap,
+  getCompleteRankMap,
   getRankFallbackReason,
   findEquivalentMetric,
   findTrainingTaskPrefix,
@@ -21,16 +22,15 @@ import {
   resolveUniqueTrainingTaskPrefix,
   resolveUniqueUuidPrefix,
   generateReconfigureName,
-  getBestModelFromStageMap,
   orderModelsByLeaderboardRank,
   resolveBestModelKey,
   resolveModelDisplayName,
+  resolveModelRecordDisplayName,
   truncateLabel,
   getMetricDescription,
   findMetricValue,
   normalizePipelineRunState,
 } from '~/app/utilities/utils';
-import type { ComponentStageMap } from '~/app/hooks/useComponentStageMap';
 
 describe('normalizePipelineRunState', () => {
   it('returns canonical runtime state for valid strings', () => {
@@ -443,6 +443,19 @@ describe('computeRankMap', () => {
     expect(computeRankMap(models, 'binary')).toEqual({ ModelA: 2, ModelB: 1 });
   });
 
+  it('should reject inherited backend rank properties', () => {
+    const inherited = Object.create({ rank: 1 }) as ReturnType<typeof buildModel> & {
+      rank?: number;
+    };
+    inherited.metrics = { test_data: { accuracy: 0.9 } };
+    expect(
+      getCompleteRankMap({
+        inherited,
+        second: { ...buildModel(0.8), rank: 2 },
+      }),
+    ).toBeUndefined();
+  });
+
   it('should fall back to metric order when backend ranks are incomplete', () => {
     const models = {
       ModelA: { ...buildModel(0.9), rank: 2 },
@@ -451,6 +464,42 @@ describe('computeRankMap', () => {
 
     expect(computeRankMap(models, 'binary')).toEqual({ ModelB: 1, ModelA: 2 });
     expect(getRankFallbackReason(models)).toBe('invalid');
+  });
+
+  it.each([
+    ['duplicate', { ModelA: 1, ModelB: 1 }],
+    ['gapped', { ModelA: 1, ModelB: 3 }],
+    ['zero', { ModelA: 0, ModelB: 1 }],
+    ['negative', { ModelA: -1, ModelB: 1 }],
+  ])('should use metric order for %s backend ranks', (_reason, ranks) => {
+    const models = {
+      ModelA: { ...buildModel(0.9), rank: ranks.ModelA },
+      ModelB: { ...buildModel(0.95), rank: ranks.ModelB },
+    };
+
+    expect(computeRankMap(models, 'binary')).toEqual({ ModelB: 1, ModelA: 2 });
+    expect(getRankFallbackReason(models)).toBe('invalid');
+  });
+
+  it('should reject fractional, non-finite, unsafe-integer, and null ranks', () => {
+    const invalidRankSets = [
+      ['fractional', 1.5],
+      ['non-finite', Number.NaN],
+      ['infinite', Number.POSITIVE_INFINITY],
+      ['unsafe-integer', Number.MAX_SAFE_INTEGER + 1],
+      ['null', null],
+    ];
+
+    invalidRankSets.forEach(([, invalidRank]) => {
+      const models = {
+        first: { ...buildModel(0.9), rank: invalidRank },
+        second: { ...buildModel(0.95), rank: 1 },
+      };
+
+      expect(getCompleteRankMap(models)).toBeUndefined();
+      expect(getRankFallbackReason(models)).toBe('invalid');
+      expect(computeRankMap(models, 'binary')).toEqual({ second: 1, first: 2 });
+    });
   });
 
   it('should identify rankless legacy artifacts separately from invalid rank metadata', () => {
@@ -585,7 +634,7 @@ describe('computeRankMap', () => {
     });
   });
 
-  it('should order tied invalid metric values deterministically', () => {
+  it('should leave models unranked when every metric value is invalid', () => {
     const tiedInvalid = Number.NEGATIVE_INFINITY;
     expect(compareOptimizedMetricValues(tiedInvalid, tiedInvalid)).toBe(0);
     expect(compareOptimizedMetricValues(Number.NaN, Number.NaN)).toBe(0);
@@ -599,7 +648,7 @@ describe('computeRankMap', () => {
       ModelB: { metrics: { test_data: { accuracy: 'bad' } } },
     };
 
-    expect(computeRankMap(models, 'binary')).toEqual({ ModelA: 1, ModelB: 2 });
+    expect(computeRankMap(models, 'binary')).toEqual({});
   });
 
   it('should rank models with missing metrics last for negated error metrics', () => {
@@ -702,262 +751,16 @@ describe('computeRankMap', () => {
     });
   });
 
-  it('should assign insertion-order ranking for unknown task types', () => {
+  it('should leave models unranked for unknown task types without a metric', () => {
     const models = {
       ModelA: buildModel(0.7),
       ModelB: buildModel(0.85),
     };
 
-    // Unknown task types map to 'Unknown metric', which no model has,
-    // so all models tie and receive insertion-order ranking.
+    // Unknown task types map to 'Unknown metric', which no model has.
     const rankMap = computeRankMap(models, 'unknown');
 
-    expect(rankMap).toEqual({
-      ModelA: 1,
-      ModelB: 2,
-    });
-  });
-});
-
-describe('getBestModelFromStageMap', () => {
-  const stageMapWithBestModel: ComponentStageMap = {
-    pipeline_id: 'pipeline',
-    description: '',
-    kfp_run_id: 'run-1',
-    published_at: '2026-01-01T00:00:00Z',
-    components: [
-      {
-        id: 'leaderboard_evaluation',
-        description: '',
-        stages: [
-          {
-            id: 'build_leaderboard',
-            description: 'Build leaderboard',
-            status: 'completed',
-            timestamp: '2026-01-01T00:00:00Z',
-            best_model: 'LightGBM_BAG_L2',
-          },
-        ],
-      },
-    ],
-  };
-
-  it('returns best_model from the build_leaderboard stage', () => {
-    expect(getBestModelFromStageMap(stageMapWithBestModel)).toBe('LightGBM_BAG_L2');
-  });
-
-  it('returns undefined when stage map is missing', () => {
-    expect(getBestModelFromStageMap(undefined)).toBeUndefined();
-  });
-
-  it('returns undefined when build_leaderboard stage has no best_model', () => {
-    const stageMap: ComponentStageMap = {
-      ...stageMapWithBestModel,
-      components: [
-        {
-          id: 'leaderboard_evaluation',
-          description: '',
-          stages: [
-            {
-              id: 'build_leaderboard',
-              description: 'Build leaderboard',
-              status: 'completed',
-              timestamp: '2026-01-01T00:00:00Z',
-            },
-          ],
-        },
-      ],
-    };
-    expect(getBestModelFromStageMap(stageMap)).toBeUndefined();
-  });
-
-  it('returns best_model nested in stage metadata', () => {
-    const stageMap: ComponentStageMap = {
-      ...stageMapWithBestModel,
-      components: [
-        {
-          id: 'leaderboard_evaluation',
-          description: '',
-          stages: [
-            {
-              id: 'build_leaderboard',
-              description: 'Build leaderboard',
-              status: 'completed',
-              metadata: { best_model: 'LightGBM_BAG_L2' },
-            },
-          ],
-        },
-      ],
-    };
-    expect(getBestModelFromStageMap(stageMap)).toBe('LightGBM_BAG_L2');
-  });
-
-  it('returns best_model nested in component metadata', () => {
-    const stageMap: ComponentStageMap = {
-      ...stageMapWithBestModel,
-      components: [
-        {
-          id: 'leaderboard_evaluation',
-          description: '',
-          stages: [
-            { id: 'build_leaderboard', description: 'Build leaderboard', status: 'completed' },
-          ],
-          metadata: { best_model: 'LightGBM_BAG_L2' },
-        },
-      ],
-    };
-    expect(getBestModelFromStageMap(stageMap)).toBe('LightGBM_BAG_L2');
-  });
-
-  it('returns undefined for whitespace-only best_model values', () => {
-    const stageMap: ComponentStageMap = {
-      ...stageMapWithBestModel,
-      components: [
-        {
-          id: 'leaderboard_evaluation',
-          description: '',
-          stages: [
-            {
-              id: 'build_leaderboard',
-              description: 'Build leaderboard',
-              status: 'completed',
-              timestamp: '2026-01-01T00:00:00Z',
-              best_model: '   ',
-            },
-          ],
-        },
-      ],
-    };
-    expect(getBestModelFromStageMap(stageMap)).toBeUndefined();
-  });
-
-  it('falls back to nested metadata when top-level best_model is invalid', () => {
-    const stageMap: ComponentStageMap = {
-      ...stageMapWithBestModel,
-      components: [
-        {
-          id: 'leaderboard_evaluation',
-          description: '',
-          stages: [
-            {
-              id: 'build_leaderboard',
-              description: 'Build leaderboard',
-              status: 'completed',
-              timestamp: '2026-01-01T00:00:00Z',
-              best_model: 0,
-              metadata: { best_model: 'LightGBM_BAG_L2' },
-            },
-          ],
-        },
-      ],
-    };
-    expect(getBestModelFromStageMap(stageMap)).toBe('LightGBM_BAG_L2');
-  });
-
-  it('trims surrounding whitespace from best_model values', () => {
-    const stageMap: ComponentStageMap = {
-      ...stageMapWithBestModel,
-      components: [
-        {
-          id: 'leaderboard_evaluation',
-          description: '',
-          stages: [
-            {
-              id: 'build_leaderboard',
-              description: 'Build leaderboard',
-              status: 'completed',
-              timestamp: '2026-01-01T00:00:00Z',
-              best_model: ' LightGBM_BAG_L2 ',
-            },
-          ],
-        },
-      ],
-    };
-    expect(getBestModelFromStageMap(stageMap)).toBe('LightGBM_BAG_L2');
-  });
-
-  it('returns undefined when components is not an array', () => {
-    const stageMap = {
-      ...stageMapWithBestModel,
-      components: null,
-    } as unknown as ComponentStageMap;
-
-    expect(getBestModelFromStageMap(stageMap)).toBeUndefined();
-  });
-
-  it('skips malformed stages while preserving component and root fallback order', () => {
-    const stageMap = {
-      pipeline_id: 'pipeline',
-      description: '',
-      kfp_run_id: 'run-1',
-      published_at: '2026-01-01T00:00:00Z',
-      components: [
-        {
-          id: 'leaderboard_evaluation',
-          description: '',
-          stages: null,
-          best_model: 'ShouldNotWin',
-        },
-        {
-          id: 'autogluon_models_training',
-          description: '',
-          stages: [
-            {
-              id: 'build_leaderboard',
-              description: 'Build leaderboard',
-              status: 'completed',
-              best_model: 'LightGBM_BAG_L2',
-            },
-          ],
-        },
-      ],
-    } as unknown as ComponentStageMap;
-
-    expect(getBestModelFromStageMap(stageMap)).toBe('LightGBM_BAG_L2');
-  });
-
-  it('falls back to root best_model when components and stages are malformed', () => {
-    const stageMap = {
-      ...stageMapWithBestModel,
-      best_model: 'RootModel_BAG_L1',
-      components: undefined,
-    } as unknown as ComponentStageMap;
-
-    expect(getBestModelFromStageMap(stageMap)).toBe('RootModel_BAG_L1');
-  });
-
-  it('skips null and invalid component or stage entries while finding best_model', () => {
-    const stageMap = {
-      pipeline_id: 'pipeline',
-      description: '',
-      kfp_run_id: 'run-1',
-      published_at: '2026-01-01T00:00:00Z',
-      components: [
-        null,
-        undefined,
-        'not-a-component',
-        {
-          id: 'leaderboard_evaluation',
-          description: '',
-          stages: [null, undefined, 42, { id: 'other_stage' }],
-        },
-        {
-          id: 'autogluon_models_training',
-          description: '',
-          stages: [
-            null,
-            {
-              id: 'build_leaderboard',
-              description: 'Build leaderboard',
-              status: 'completed',
-              best_model: 'LightGBM_BAG_L2',
-            },
-          ],
-        },
-      ],
-    } as unknown as ComponentStageMap;
-
-    expect(getBestModelFromStageMap(stageMap)).toBe('LightGBM_BAG_L2');
+    expect(rankMap).toEqual({});
   });
 });
 
@@ -1136,6 +939,18 @@ describe('resolveModelDisplayName', () => {
 
     expect(resolveModelDisplayName(inheritedModels, 'inherited_key')).toBe('inherited_key');
   });
+
+  it('resolves an exact record key without applying legacy FULL normalization', () => {
+    expect(
+      resolveModelRecordDisplayName(
+        {
+          foo: { name: 'Base model' },
+          foo_FULL: { name: 'Base model FULL' },
+        },
+        'foo',
+      ),
+    ).toBe('Base model');
+  });
 });
 
 describe('orderModelsByLeaderboardRank', () => {
@@ -1146,24 +961,30 @@ describe('orderModelsByLeaderboardRank', () => {
     expect(orderModelsByLeaderboardRank(keys, getValue)).toEqual(['ModelA', 'ModelB']);
     expect(orderModelsByLeaderboardRank(keys, getValue)).toEqual(['ModelA', 'ModelB']);
   });
+
+  it('uses the record key as the tie-breaker regardless of input order', () => {
+    expect(orderModelsByLeaderboardRank(['ModelB', 'ModelA'], () => 0.9)).toEqual([
+      'ModelA',
+      'ModelB',
+    ]);
+  });
 });
 
-describe('computeRankMap with legacy winner metadata', () => {
+describe('computeRankMap deterministic metric fallback', () => {
   const buildModel = (metricValue: number, metricName = 'accuracy') => ({
     metrics: { test_data: { [metricName]: metricValue } },
   });
 
-  it('does not let best_model override deterministic metric order', () => {
+  it('uses the record key when metric values tie', () => {
     const models = {
-      ModelA: buildModel(0.9),
       ModelB: buildModel(0.9),
+      ModelA: buildModel(0.9),
     };
 
     expect(computeRankMap(models, 'binary')).toEqual({ ModelA: 1, ModelB: 2 });
-    expect(computeRankMap(models, 'binary')).toEqual({ ModelA: 1, ModelB: 2 });
   });
 
-  it('keeps the higher metric first when best_model disagrees', () => {
+  it('keeps the higher metric first', () => {
     const models = {
       ModelA: buildModel(0.95),
       ModelB: buildModel(0.9),
@@ -1383,19 +1204,27 @@ describe('findTrainingTaskPrefix', () => {
     );
   });
 
-  it('should return the first match when multiple directories match', () => {
+  it('should reject ambiguous base and branch task directories', () => {
     const prefixes = [
       { prefix: 'pipeline/run-id/autogluon-models-training/' },
       { prefix: 'pipeline/run-id/autogluon-models-training-2/' },
     ];
-    expect(findTrainingTaskPrefix(prefixes, 'autogluon-models-training')).toBe(
-      'pipeline/run-id/autogluon-models-training',
-    );
+    expect(findTrainingTaskPrefix(prefixes, 'autogluon-models-training')).toBeUndefined();
   });
 
   it('should reject non-numeric sibling directory names', () => {
     const prefixes = [{ prefix: 'pipeline/run-id/autogluon-models-training-backup/' }];
     expect(findTrainingTaskPrefix(prefixes, 'autogluon-models-training')).toBeUndefined();
+  });
+
+  it('should bind matches to the requested parent prefix', () => {
+    const prefixes = [
+      { prefix: 'other-run/autogluon-models-training/' },
+      { prefix: 'pipeline/run-id/autogluon-models-training/' },
+    ];
+    expect(findTrainingTaskPrefix(prefixes, 'autogluon-models-training', 'pipeline/run-id')).toBe(
+      'pipeline/run-id/autogluon-models-training',
+    );
   });
 });
 
@@ -1478,6 +1307,19 @@ describe('resolveTrainingTaskPrefix', () => {
 });
 
 describe('resolveUniqueTrainingTaskPrefix', () => {
+  it('should bind the task match to the requested parent prefix', () => {
+    expect(
+      resolveUniqueTrainingTaskPrefix(
+        [
+          { prefix: 'other-run/autogluon-models-training/' },
+          { prefix: 'pipeline/run-1/autogluon-models-training/' },
+        ],
+        'autogluon-models-training',
+        'pipeline/run-1',
+      ),
+    ).toBe('pipeline/run-1/autogluon-models-training');
+  });
+
   it('should resolve a single numeric task suffix', () => {
     expect(
       resolveUniqueTrainingTaskPrefix(
@@ -1503,7 +1345,7 @@ describe('resolveUniqueTrainingTaskPrefix', () => {
 describe('resolveUniqueUuidPrefix', () => {
   const basePath = 'pipeline/run-1/autogluon-models-training-2';
 
-  it('should resolve the only UUID child directory', () => {
+  it('should reject an unexpected sibling prefix alongside a UUID child', () => {
     expect(
       resolveUniqueUuidPrefix(
         [
@@ -1512,7 +1354,7 @@ describe('resolveUniqueUuidPrefix', () => {
         ],
         basePath,
       ),
-    ).toBe(`${basePath}/11111111-1111-1111-1111-111111111111`);
+    ).toBeUndefined();
   });
 
   it('should return undefined when the UUID child directory is missing or ambiguous', () => {

@@ -663,7 +663,9 @@ function AutomlLeaderboard({
       const optimizedMetricValue = getMetricValue(optimizedMetric);
 
       return {
-        rank: effectiveModelRankMap[modelName] ?? 0,
+        rank: Object.hasOwn(effectiveModelRankMap, modelName)
+          ? effectiveModelRankMap[modelName]
+          : 0,
         modelKey: modelName,
         displayName: model.name || modelName,
         metrics,
@@ -673,15 +675,21 @@ function AutomlLeaderboard({
 
     // Rank by the shared rank map. The map is backend-authoritative when complete
     // and otherwise comes from the documented deterministic legacy fallback.
-    const entryByKey = Object.fromEntries(entries.map((entry) => [entry.modelKey, entry]));
+    const entryByKey = new Map(entries.map((entry) => [entry.modelKey, entry]));
     const orderedModelKeys = entries
       .map((entry) => entry.modelKey)
-      .toSorted((a, b) => (entryByKey[a].rank || 0) - (entryByKey[b].rank || 0));
+      .toSorted((a, b) => {
+        const rankComparison = (entryByKey.get(a)?.rank || 0) - (entryByKey.get(b)?.rank || 0);
+        return rankComparison !== 0 ? rankComparison : a < b ? -1 : a > b ? 1 : 0;
+      });
 
-    const rankedEntries = orderedModelKeys.map((modelKey, index) => ({
-      ...entryByKey[modelKey],
-      rank: entryByKey[modelKey].rank || index + 1,
-    }));
+    const rankedEntries = orderedModelKeys.map((modelKey, index) => {
+      const entry = entryByKey.get(modelKey)!;
+      return {
+        ...entry,
+        rank: entry.rank || index + 1,
+      };
+    });
 
     // Apply user-selected sorting
     if (activeSort.id === 'rank') {

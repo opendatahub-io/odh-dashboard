@@ -4,7 +4,6 @@ import type {
   MetricReference,
   NormalizedMetricReference,
 } from '~/app/types/autoragPattern';
-import type { ComponentStageMap } from '~/app/hooks/useComponentStageMap';
 import { DEFAULT_OPTIMIZATION_METRIC, QUALIFIED_METRIC_LABELS } from './const';
 
 /** Opaque key for UI maps, React keys, and table column keys. Never parse this outside this file. */
@@ -235,7 +234,7 @@ export function isPatternRankable(
   return typeof mean === 'number' && Number.isFinite(mean);
 }
 
-/** Returns the complete backend rank map, or undefined when legacy ranking is required. */
+/** Returns the complete backend rank map, or undefined when metric fallback is required. */
 export function getCompletePatternRankMap(
   patterns: Record<string, AutoragPattern>,
 ): Record<string, number> | undefined {
@@ -247,7 +246,7 @@ export function getCompletePatternRankMap(
   const rankMap: Record<string, number> = {};
   const uniqueRanks = new Set<number>();
   for (const [key, pattern] of entries) {
-    const { rank } = pattern;
+    const rank = Object.hasOwn(pattern, 'rank') ? pattern.rank : undefined;
     if (typeof rank !== 'number' || !Number.isSafeInteger(rank) || rank <= 0) {
       return undefined;
     }
@@ -269,10 +268,17 @@ export function getCompletePatternRankMap(
 
 export type PatternRankFallbackReason = 'legacy' | 'invalid';
 
+export type PatternRankMapOptions = {
+  /** Disable backend ranks when the artifact loader reports an incomplete result set. */
+  allowBackendRanks?: boolean;
+};
+
 export function getPatternRankFallbackReason(
   patterns: Record<string, AutoragPattern>,
 ): PatternRankFallbackReason {
-  const hasRankMetadata = Object.values(patterns).some((pattern) => pattern.rank !== undefined);
+  const hasRankMetadata = Object.values(patterns).some(
+    (pattern) => Object.hasOwn(pattern, 'rank') && pattern.rank !== undefined,
+  );
   return hasRankMetadata && getCompletePatternRankMap(patterns) === undefined
     ? 'invalid'
     : 'legacy';
@@ -287,19 +293,22 @@ export function getOptimizedScore(pattern: AutoragPattern): number {
 export function computePatternRankMap(
   patterns: Record<string, AutoragPattern>,
   objectiveReference: ObjectiveReference = parseMetricReference(DEFAULT_OPTIMIZATION_METRIC),
+  options: PatternRankMapOptions = {},
 ): Record<string, number> {
-  const backendRankMap = getCompletePatternRankMap(patterns);
+  const backendRankMap =
+    options.allowBackendRanks === false ? undefined : getCompletePatternRankMap(patterns);
   if (backendRankMap !== undefined) {
     return backendRankMap;
   }
 
   const sorted = Object.entries(patterns)
     .filter(([, pattern]) => isPatternRankable(pattern, objectiveReference))
-    .toSorted(
-      ([, a], [, b]) =>
+    .toSorted(([keyA, a], [keyB, b]) => {
+      const metricComparison =
         getObjectiveMetric(b, objectiveReference)!.scores.mean! -
-        getObjectiveMetric(a, objectiveReference)!.scores.mean!,
-    );
+        getObjectiveMetric(a, objectiveReference)!.scores.mean!;
+      return metricComparison !== 0 ? metricComparison : keyA < keyB ? -1 : keyA > keyB ? 1 : 0;
+    });
   const map: Record<string, number> = {};
   sorted.forEach(([key], index) => {
     map[key] = index + 1;
@@ -346,42 +355,4 @@ export function orderPatternsByLeaderboardRank(
   return patternKeys.toSorted((a, b) =>
     compareOptimizedMetricValues(getOptimizedValue(a), getOptimizedValue(b)),
   );
-}
-
-/** Reads the pipeline-selected fallback winner from AutoRAG stage-map metadata. */
-export function getBestPatternFromStageMap(
-  componentStageMap?: ComponentStageMap,
-): string | undefined {
-  if (!componentStageMap) {
-    return undefined;
-  }
-
-  const parseValue = (value: unknown): string | undefined =>
-    typeof value === 'string' && value.trim().length > 0 ? value.trim() : undefined;
-  const isRecord = (value: unknown): value is Record<string, unknown> =>
-    typeof value === 'object' && value !== null && !Array.isArray(value);
-  const getRecordValue = (record: Record<string, unknown>): string | undefined =>
-    parseValue(record.best_pattern) ||
-    (isRecord(record.metadata) ? parseValue(record.metadata.best_pattern) : undefined);
-
-  const components = Array.isArray(componentStageMap.components)
-    ? componentStageMap.components.filter(isRecord)
-    : [];
-  for (const component of components) {
-    const stages = Array.isArray(component.stages) ? component.stages.filter(isRecord) : [];
-    const stage = stages.find((entry) => entry.id === 'build_leaderboard');
-    const stageWinner = stage ? getRecordValue(stage) : undefined;
-    if (stageWinner) {
-      return stageWinner;
-    }
-  }
-
-  for (const component of components) {
-    const componentWinner = getRecordValue(component);
-    if (componentWinner) {
-      return componentWinner;
-    }
-  }
-
-  return getRecordValue(componentStageMap);
 }

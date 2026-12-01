@@ -1257,6 +1257,7 @@ describe('AutomlResultsPage', () => {
       mockUseAutomlResults.mockReturnValue({
         models: {},
         failedModels: [],
+        resultsIncomplete: true,
         isLoading: false,
         isError: true,
         error: new Error('Failed to list model directories'),

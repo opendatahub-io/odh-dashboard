@@ -39,7 +39,7 @@ import {
   type ParsedStageMapNode,
 } from '~/app/topology/tree-view/stageMapStepMetadata';
 import type { TreeNodeData } from '~/app/topology/tree-view/TreeNode';
-import { resolveBestModelKey, resolveModelDisplayName } from '~/app/utilities/utils';
+import { resolveBestModelKey, resolveModelRecordDisplayName } from '~/app/utilities/utils';
 import {
   getPipelineDetailsEmptyContent,
   getPipelineStatusFilterLabel,
@@ -198,8 +198,7 @@ const StepDetailsPanel: React.FC<StepDetailsPanelProps> = ({
   namespace,
   onClose,
 }) => {
-  const { models, parameters, modelRankMap, rankOneModelKey, modelRanksAuthoritative } =
-    useAutomlResultsContext();
+  const { models, parameters, modelRankMap, rankOneModelKey } = useAutomlResultsContext();
   const pipelineSummaryDetails = React.useMemo(
     () =>
       getPipelineSummaryDetails(pipelineRun, componentStageMap, models, parameters, modelRankMap),
@@ -289,21 +288,30 @@ const StepDetailsPanel: React.FC<StepDetailsPanelProps> = ({
     componentStageMap,
     pipelineRun,
   });
-  const displayDetails = metadata.details.map((detail) => {
-    if (
-      modelRanksAuthoritative &&
-      rankOneModelKey &&
-      parsedNodeId?.type === 'stage' &&
-      parsedNodeId.stageId === 'build_leaderboard' &&
-      detail.label === 'Best model'
-    ) {
-      return {
-        ...detail,
-        value: resolveModelDisplayName(models, rankOneModelKey) ?? detail.value,
-      };
-    }
-    return detail;
-  });
+  const isLeaderboardStage =
+    parsedNodeId?.type === 'stage' && parsedNodeId.stageId === 'build_leaderboard';
+  const hasBestModelDetail = metadata.details.some((detail) => detail.label === 'Best model');
+  // Stage-map best_model is intentionally never displayed or used as a winner.
+  // Only a rank-derived record key may populate this detail.
+  const displayDetails = metadata.details
+    .filter(
+      (detail) => !isLeaderboardStage || detail.label !== 'Best model' || rankOneModelKey != null,
+    )
+    .map((detail) => {
+      if (isLeaderboardStage && rankOneModelKey && detail.label === 'Best model') {
+        return {
+          ...detail,
+          value: resolveModelRecordDisplayName(models, rankOneModelKey) ?? rankOneModelKey,
+        };
+      }
+      return detail;
+    });
+  if (isLeaderboardStage && rankOneModelKey && !hasBestModelDetail) {
+    displayDetails.push({
+      label: 'Best model',
+      value: resolveModelRecordDisplayName(models, rankOneModelKey) ?? rankOneModelKey,
+    });
+  }
   const branchModelKey = resolveBranchModelKey(
     parsedNodeId,
     componentStageMap,

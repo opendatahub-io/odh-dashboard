@@ -11,7 +11,7 @@ const configureSchema = createConfigureSchema();
 /* eslint-disable camelcase */
 export type AutomlModel = {
   name: string;
-  rank?: number;
+  rank?: number | null;
   metrics_convention?: string;
   location: {
     model_directory: string;
@@ -67,6 +67,7 @@ export function getAutomlContext({
   modelsError,
   modelsLoadError,
   onRetryModels,
+  resultsIncomplete = false,
   componentStageMap,
   componentStageMapLoading,
   componentStageMapError,
@@ -79,6 +80,7 @@ export function getAutomlContext({
   modelsError?: boolean;
   modelsLoadError?: Error;
   onRetryModels?: () => Promise<void>;
+  resultsIncomplete?: boolean;
   componentStageMap?: ComponentStageMap;
   componentStageMapLoading?: boolean;
   componentStageMapError?: boolean;
@@ -109,9 +111,12 @@ export function getAutomlContext({
     parameters.eval_metric = DEFAULT_EVAL_METRIC_BY_TASK[parameters.task_type];
   }
 
-  const modelRankMap = computeRankMap(models, parameters.task_type ?? '', parameters.eval_metric);
+  const modelRankMap = computeRankMap(models, parameters.task_type ?? '', parameters.eval_metric, {
+    allowBackendRanks: !resultsIncomplete,
+  });
   const rankOneModelKey = Object.keys(modelRankMap).find((key) => modelRankMap[key] === 1);
-  const modelRanksAuthoritative = getCompleteRankMap(models) !== undefined;
+  // A contiguous subset is not authoritative when artifact discovery or loading failed.
+  const modelRanksAuthoritative = !resultsIncomplete && getCompleteRankMap(models) !== undefined;
 
   return {
     pipelineRun,

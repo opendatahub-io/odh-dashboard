@@ -9,10 +9,8 @@ import {
   formatMetricName,
   computeRankMap,
   getCompleteRankMap,
-  getBestModelFromStageMap,
-  resolveBestModelKey,
   resolveEvalMetric,
-  resolveModelDisplayName,
+  resolveModelRecordDisplayName,
 } from '~/app/utilities/utils';
 
 const MODEL_SELECTION_STAGE_ID = 'model_selection';
@@ -118,6 +116,7 @@ function resolveWinningModelFromModels(
 
   const rankMap =
     modelRankMap ??
+    getCompleteRankMap(models) ??
     (parameters?.task_type
       ? computeRankMap(models, parameters.task_type, parameters.eval_metric)
       : undefined);
@@ -126,28 +125,17 @@ function resolveWinningModelFromModels(
   }
   const modelKeys = Object.keys(models);
   const rankOneKey = modelKeys.find((key) => rankMap[key] === 1);
-  return resolveModelDisplayName(models, rankOneKey);
+  return resolveModelRecordDisplayName(models, rankOneKey);
 }
 
 function resolveWinningModelDisplay(
   models: Record<string, AutomlModel>,
-  componentStageMap: ComponentStageMap | undefined,
   parameters?: Partial<ConfigureSchema>,
   modelRankMap?: Record<string, number>,
 ): string | undefined {
-  const bestModel = getBestModelFromStageMap(componentStageMap);
-  const backendRanks = getCompleteRankMap(models);
-  if (backendRanks === undefined && bestModel) {
-    // Legacy summaries are winner-only surfaces, so preserve a resolvable
-    // pipeline-selected winner without changing contextual rank ordering.
-    const bestModelKey = resolveBestModelKey(models, bestModel);
-    const resolvedBestModel = resolveModelDisplayName(models, bestModelKey);
-    if (resolvedBestModel) {
-      return resolvedBestModel;
-    }
-  }
-
-  return resolveWinningModelFromModels(models, parameters, modelRankMap ?? backendRanks);
+  // Summaries use the same rank map as every other result surface; stage-map winner
+  // fields are metadata and never override backend or metric-derived ordering.
+  return resolveWinningModelFromModels(models, parameters, modelRankMap);
 }
 
 /** Pipeline-level summary shown in the step drawer when no node is selected. */
@@ -166,7 +154,7 @@ export function getPipelineSummaryDetails(
     },
     {
       label: 'Winning model',
-      value: resolveWinningModelDisplay(models, componentStageMap, parameters, modelRankMap) ?? '—',
+      value: resolveWinningModelDisplay(models, parameters, modelRankMap) ?? '—',
       help: {
         header: 'Winning model',
         body: 'The model that achieved the highest evaluation score during training.',

@@ -396,7 +396,20 @@ describe('getAutoragContext', () => {
 
       expect(context.rankOnePatternKey).toBe('pattern-b');
       expect(context.patternRankMap).toEqual({ 'pattern-a': 2, 'pattern-b': 1 });
-      expect(context.patternRanksAuthoritative).toBe(true);
+    });
+
+    it('should fall back to objective order when artifact loading is incomplete', () => {
+      const context = getAutoragContext({
+        pipelineRun: createMockPipelineRun(),
+        patterns: {
+          'pattern-a': { ...createMockPattern('Pattern A', { faithfulness: 0.99 }), rank: 2 },
+          'pattern-b': { ...createMockPattern('Pattern B', { faithfulness: 0.1 }), rank: 1 },
+        },
+        resultsIncomplete: true,
+      });
+
+      expect(context.rankOnePatternKey).toBe('pattern-a');
+      expect(context.patternRankMap).toEqual({ 'pattern-a': 1, 'pattern-b': 2 });
     });
 
     it('should leave rankOnePatternKey undefined when patterns is empty', () => {

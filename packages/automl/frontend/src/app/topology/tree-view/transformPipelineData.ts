@@ -24,6 +24,7 @@ export const buildBranchExpandOptions = (
   winnerModelLabel: data.winnerModelLabel,
   winnerModelKey: data.selectedModel,
   modelRanks: data.modelRanks,
+  modelRanksAreSynthetic: data.modelRanksAreSynthetic,
 });
 
 export const transformPipelineData = (

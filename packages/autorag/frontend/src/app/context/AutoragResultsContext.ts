@@ -3,11 +3,7 @@ import type { AutoragRuntimeParameters, LegacyRunCredentials, PipelineRun } from
 import { DEFAULT_OPTIMIZATION_METRIC } from '~/app/utilities/const';
 import type { ComponentStageMap } from '~/app/hooks/useComponentStageMap';
 import type { AutoragPattern, MetricReference } from '~/app/types/autoragPattern';
-import {
-  computePatternRankMap,
-  getCompletePatternRankMap,
-  resolveObjectiveReference,
-} from '~/app/utilities/metricUtils';
+import { computePatternRankMap, resolveObjectiveReference } from '~/app/utilities/metricUtils';
 
 export type AutoragResultsContextProps = {
   pipelineRun?: PipelineRun;
@@ -28,8 +24,6 @@ export type AutoragResultsContextProps = {
   patternRankMap?: Record<string, number>;
   /** Record key with rank 1, when a rank exists. */
   rankOnePatternKey?: string;
-  /** Whether the rank map came from a complete backend artifact rank set. */
-  patternRanksAuthoritative?: boolean;
 };
 
 export const AutoragResultsContext = React.createContext<AutoragResultsContextProps | undefined>(
@@ -52,6 +46,7 @@ export function getAutoragContext({
   patternsError,
   patternsLoadError,
   onRetryPatterns,
+  resultsIncomplete = false,
   ragPatternsBasePath,
   ogxCredentials,
   componentStageMap,
@@ -65,6 +60,7 @@ export function getAutoragContext({
   patternsError?: boolean;
   patternsLoadError?: Error;
   onRetryPatterns?: () => Promise<void>;
+  resultsIncomplete?: boolean;
   ragPatternsBasePath?: string;
   ogxCredentials?: LegacyRunCredentials;
   componentStageMap?: ComponentStageMap;
@@ -79,9 +75,10 @@ export function getAutoragContext({
     typeof runtimeObjective === 'string' ? runtimeObjective : DEFAULT_OPTIMIZATION_METRIC;
   const optimizationMetric = resolveObjectiveReference(patterns, objectiveName);
 
-  const patternRankMap = computePatternRankMap(patterns, optimizationMetric);
+  const patternRankMap = computePatternRankMap(patterns, optimizationMetric, {
+    allowBackendRanks: !resultsIncomplete,
+  });
   const rankOnePatternKey = Object.keys(patternRankMap).find((key) => patternRankMap[key] === 1);
-  const patternRanksAuthoritative = getCompletePatternRankMap(patterns) !== undefined;
 
   return {
     pipelineRun,
@@ -99,7 +96,6 @@ export function getAutoragContext({
     componentStageMapError,
     patternRankMap,
     rankOnePatternKey,
-    patternRanksAuthoritative,
     optimizationMetric,
   };
 }

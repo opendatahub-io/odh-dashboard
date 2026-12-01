@@ -14,6 +14,60 @@ import { normalizeLegacyPattern } from '~/app/hooks/legacyPattern';
 import { useAutoragOutputDir } from '~/app/hooks/useAutoragOutputDir';
 import type { AutoragPattern } from '~/app/types/autoragPattern';
 import type { PipelineRun, S3CommonPrefix } from '~/app/types';
+import { isSafeS3PathSegment } from '~/app/utilities/utils';
+
+const DANGEROUS_ARTIFACT_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const RAG_PATTERNS_DIRECTORY = 'rag_patterns';
+
+// Keep the AutoRAG parent marker local: AutoML has a different artifact hierarchy.
+const isDirectChildPrefix = (prefix: unknown, parentPrefix: string): boolean => {
+  if (typeof prefix !== 'string' || prefix.length === 0) {
+    return false;
+  }
+  const expectedPrefix = `${parentPrefix.replace(/\/+$/, '')}/`;
+  if (!prefix.startsWith(expectedPrefix) || !prefix.endsWith('/')) {
+    return false;
+  }
+  const relativeParts = prefix.slice(expectedPrefix.length).split('/').filter(Boolean);
+  return (
+    relativeParts.length === 1 &&
+    relativeParts.every((part) => part !== '.' && part !== '..') &&
+    !DANGEROUS_ARTIFACT_KEYS.has(relativeParts[0] ?? '')
+  );
+};
+
+export const isSkippedArtifactPrefix = (
+  prefixObj: { prefix?: unknown },
+  parentPrefix?: string,
+): boolean => {
+  if (typeof prefixObj.prefix !== 'string' || prefixObj.prefix.length === 0) {
+    return true;
+  }
+  if (parentPrefix !== undefined && !isDirectChildPrefix(prefixObj.prefix, parentPrefix)) {
+    return true;
+  }
+  const parts = prefixObj.prefix.split('/').filter(Boolean);
+  if (parts.length === 0) {
+    return true;
+  }
+  if (
+    parts.some((part) => part === '.' || part === '..') ||
+    parts[parts.length - 2] !== RAG_PATTERNS_DIRECTORY
+  ) {
+    return true;
+  }
+  const name = parts.pop();
+  return name === undefined || DANGEROUS_ARTIFACT_KEYS.has(name);
+};
+
+export const getDuplicateArtifactNames = (names: readonly string[]): Set<string> => {
+  const counts = new Map<string, number>();
+  names.forEach((name) => counts.set(name, (counts.get(name) ?? 0) + 1));
+  return new Set([...counts].filter(([, count]) => count > 1).map(([name]) => name));
+};
+
+export const hasDuplicateArtifactNames = (names: string[]): boolean =>
+  getDuplicateArtifactNames(names).size > 0;
 
 /* eslint-disable camelcase */
 export function normalizePattern(
@@ -26,7 +80,7 @@ export function normalizePattern(
 
   return {
     name: raw.name,
-    ...(raw.rank != null && { rank: raw.rank }),
+    ...(raw.rank !== undefined && { rank: raw.rank }),
     ...(raw.metrics_convention !== undefined && {
       metrics_convention: raw.metrics_convention,
     }),
@@ -47,12 +101,29 @@ export function normalizePattern(
 type UseAutoragResultsReturn = {
   patterns: Record<string, AutoragPattern>;
   failedPatterns: string[];
+  /** True when discovery or artifact loading did not produce the complete result set. */
+  resultsIncomplete: boolean;
+  /** True while any discovered result query is refreshing cached data. */
+  resultsRefreshing: boolean;
   isLoading: boolean;
   isError: boolean;
   error: Error | undefined;
   refetch: () => Promise<void>;
   ragPatternsBasePath?: string;
 };
+
+export type AutoragResultsCompletenessFlags = {
+  isInitialLoading: boolean;
+  hasStructureError: boolean;
+  hasTemplatesOptimizationError: boolean;
+  hasRagPatternsError: boolean;
+  hasFailedPatterns: boolean;
+  hasSkippedPatternDirectories: boolean;
+  hasDuplicatePatternNames: boolean;
+};
+
+export const isAutoragResultsIncomplete = (flags: AutoragResultsCompletenessFlags): boolean =>
+  Object.values(flags).some(Boolean);
 
 const UUID_DIRECTORY_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -71,16 +142,22 @@ export function resolveArtifactDirectory(
 ): ArtifactDirectoryResolution {
   const normalizedBasePath = basePath.replace(/\/+$/, '');
   const expectedPrefix = `${normalizedBasePath}/`;
-  const ids = prefixes
-    .map(({ prefix }) => {
-      if (!prefix.startsWith(expectedPrefix)) {
-        return undefined;
-      }
-      const remainder = prefix.slice(expectedPrefix.length).split('/').filter(Boolean);
-      const id = remainder.length === 1 ? remainder[0] : undefined;
-      return id && UUID_DIRECTORY_PATTERN.test(id) ? id : undefined;
-    })
-    .filter((id): id is string => Boolean(id));
+  const ids: string[] = [];
+  for (const { prefix } of prefixes) {
+    if (!prefix.startsWith(expectedPrefix) || !prefix.endsWith('/')) {
+      return {
+        error: `Malformed artifact directory prefix in ${basePath}`,
+      };
+    }
+    const remainder = prefix.slice(expectedPrefix.length).split('/').filter(Boolean);
+    const id = remainder.length === 1 ? remainder[0] : undefined;
+    if (!id || !UUID_DIRECTORY_PATTERN.test(id)) {
+      return {
+        error: `Unexpected artifact directory prefix in ${basePath}; expected UUID child directories`,
+      };
+    }
+    ids.push(id);
+  }
   const uniqueIds = [...new Set(ids)];
 
   if (uniqueIds.length === 1) {
@@ -109,7 +186,7 @@ export function resolveArtifactDirectory(
  *
  * ## Testing Strategy
  *
- * **DO NOT unit test this hook directly.**
+ * **DO NOT exhaustively unit test this hook directly.**
  *
  * This hook has cascading async query stages with conditional dependencies that make it
  * extremely difficult to unit test with mocks. The pattern queries only start after the
@@ -119,6 +196,9 @@ export function resolveArtifactDirectory(
  * - `AutoragResultsContext.spec.tsx` - Tests the context that orchestrates this hook
  * - `AutoragResultsPage.spec.tsx` - Tests the page-level integration
  * - Cypress tests - End-to-end testing with real async flows
+ *
+ * Narrow lifecycle tests for cache invalidation and pure integrity/completeness
+ * helpers are intentional; avoid mocking the entire cascade for every artifact case.
  *
  * See `__tests__/TESTING.md` for details.
  *
@@ -134,7 +214,10 @@ export function useAutoragResults(
 ): UseAutoragResultsReturn {
   const { fetchS3Json } = useS3FileFetchers();
   // Step 1: Fetch S3 files to discover the non-deterministic UUID directory
-  const shouldFetchS3Files = pipelineRun?.state === 'SUCCEEDED' && Boolean(runId);
+  const shouldFetchS3Files =
+    pipelineRun?.state === 'SUCCEEDED' &&
+    isSafeS3PathSegment(runId) &&
+    pipelineRun.run_id === runId;
   const { rootDir, patternGenerationDir } = useAutoragOutputDir(pipelineRun);
   const templatesOptimizationPath = shouldFetchS3Files
     ? `${rootDir}/${runId}/${patternGenerationDir}`
@@ -149,7 +232,7 @@ export function useAutoragResults(
   // Step 1b: Extract the non-deterministic UUID directory. The listing exposes no recency
   // metadata for common prefixes, so multiple UUID directories must be treated as ambiguous.
   const artifactDirectoryResolution = React.useMemo(() => {
-    if (!templatesOptimizationData?.common_prefixes || !templatesOptimizationPath) {
+    if (!templatesOptimizationData || !templatesOptimizationPath) {
       return {};
     }
 
@@ -167,6 +250,7 @@ export function useAutoragResults(
   const {
     data: ragPatternsData,
     isLoading: isRagPatternsLoading,
+    isFetching: isRagPatternsFetching,
     isError: isRagPatternsError,
   } = useS3ListFilesQuery(namespace, candidateRagPatternsPrefix);
 
@@ -187,6 +271,7 @@ export function useAutoragResults(
         (prefixObj: S3CommonPrefix) =>
           typeof prefixObj.prefix === 'string' && prefixObj.prefix.length > 0,
       )
+      .filter((prefixObj) => !isSkippedArtifactPrefix(prefixObj, candidateRagPatternsPrefix))
       .map((prefixObj: S3CommonPrefix) => {
         // Extract pattern name from prefix like "...rag_patterns/Pattern1/"
         const { prefix } = prefixObj;
@@ -199,8 +284,7 @@ export function useAutoragResults(
         const name = parts[parts.length - 1]; // Last segment is the pattern name (Pattern1, Pattern2, etc.)
 
         // Security: Validate name to prevent prototype pollution
-        const dangerousKeys = ['__proto__', 'constructor', 'prototype'];
-        if (dangerousKeys.includes(name)) {
+        if (DANGEROUS_ARTIFACT_KEYS.has(name)) {
           // eslint-disable-next-line no-console
           console.warn(`Skipping pattern with dangerous name: ${name} in directory ${prefix}`);
           return null;
@@ -212,7 +296,7 @@ export function useAutoragResults(
         };
       })
       .filter((item): item is { name: string; directory: string } => item !== null);
-  }, [ragPatternsData]);
+  }, [candidateRagPatternsPrefix, ragPatternsData]);
 
   // Validate file structure and create error messages for missing/unexpected directories
   const structureError = React.useMemo(() => {
@@ -291,29 +375,60 @@ export function useAutoragResults(
       };
     }),
     combine: (results) => ({
-      data: results.filter((r) => !r.isError).map((r) => r.data),
+      // React Query retains cached data when a background refetch fails.
+      // Keep that data visible while the error flags force a safe fallback.
+      data: results.filter((r) => r.data != null).map((r) => r.data),
       isPending: results.some((r) => r.isPending),
-      isError: results.length > 0 && results.every((r) => r.isError),
+      isFetching: results.some((r) => r.isFetching),
+      isError: results.length > 0 && results.every((r) => r.isError && r.data == null),
       failedPatterns: results
-        .map((r, i) => (r.isError ? patternDirectories[i]?.name : null))
+        .map((r, i) => (r.isError && r.data == null ? patternDirectories[i]?.name : null))
         .filter((name): name is string => Boolean(name)),
     }),
   });
 
   // Step 4: Transform data into final AutoragPattern format
+  const resultCacheKey = `${namespace ?? ''}:${runId ?? ''}`;
+  const settledPatternsKeyRef = React.useRef<string>();
+  const settledPatternsRef = React.useRef<Record<string, AutoragPattern>>({});
   const patterns = React.useMemo(() => {
+    if (settledPatternsKeyRef.current !== resultCacheKey) {
+      settledPatternsKeyRef.current = resultCacheKey;
+      settledPatternsRef.current = {};
+    }
+    const retainCachedPatterns =
+      isTemplatesOptimizationLoading ||
+      isTemplatesOptimizationFetching ||
+      isRagPatternsLoading ||
+      isRagPatternsFetching ||
+      patternQueries.isPending ||
+      patternQueries.isFetching ||
+      Boolean(structureError) ||
+      isTemplatesOptimizationError ||
+      isRagPatternsError ||
+      patternQueries.isError ||
+      patternQueries.failedPatterns.length > 0;
+
+    if (retainCachedPatterns && Object.keys(settledPatternsRef.current).length > 0) {
+      return settledPatternsRef.current;
+    }
     if (patternQueries.isPending || patternDirectories.length === 0) {
+      if (!retainCachedPatterns) {
+        settledPatternsRef.current = {};
+      }
       return {};
     }
 
     // Security: Create results with null prototype to prevent prototype pollution
     const results: Record<string, AutoragPattern> = Object.create(null);
+    const duplicateNames = getDuplicateArtifactNames(
+      patternQueries.data
+        .map((entry) => entry.patternName)
+        .filter((name): name is string => Boolean(name)),
+    );
 
     patternQueries.data.forEach((entry) => {
       // Skip entries that failed to load or are missing
-      if (!entry) {
-        return;
-      }
       if (!entry.patternName) {
         // eslint-disable-next-line no-console
         console.warn('Skipping pattern: missing pattern name');
@@ -329,24 +444,44 @@ export function useAutoragResults(
       const { patternName, data: patternData } = entry;
 
       // Security: Additional validation to reject dangerous keys
-      const dangerousKeys = ['__proto__', 'constructor', 'prototype'];
-      if (dangerousKeys.includes(patternName)) {
+      if (DANGEROUS_ARTIFACT_KEYS.has(patternName)) {
         // eslint-disable-next-line no-console
         console.warn(`Skipping pattern with dangerous name: ${patternName}`);
+        return;
+      }
+      if (duplicateNames.has(patternName)) {
+        // eslint-disable-next-line no-console
+        console.warn(`Skipping duplicate AutoRAG pattern identity: ${patternName}`);
         return;
       }
 
       results[patternName] = patternData;
     });
 
+    settledPatternsRef.current = results;
     return results;
-  }, [patternQueries.data, patternQueries.isPending, patternDirectories]);
+  }, [
+    isRagPatternsError,
+    isRagPatternsFetching,
+    isRagPatternsLoading,
+    isTemplatesOptimizationError,
+    isTemplatesOptimizationFetching,
+    isTemplatesOptimizationLoading,
+    patternDirectories,
+    patternQueries.data,
+    patternQueries.failedPatterns,
+    patternQueries.isError,
+    patternQueries.isFetching,
+    patternQueries.isPending,
+    resultCacheKey,
+    structureError,
+  ]);
 
   // Determine overall error state
   const hasError =
     Boolean(structureError) ||
-    isTemplatesOptimizationError ||
-    isRagPatternsError ||
+    (isTemplatesOptimizationError && templatesOptimizationData === undefined) ||
+    (isRagPatternsError && ragPatternsData === undefined) ||
     patternQueries.isError;
 
   // If there's a structure error, log it for debugging
@@ -365,6 +500,36 @@ export function useAutoragResults(
       : undefined) ||
     (isRagPatternsError ? new Error('Failed to list RAG patterns directory') : undefined) ||
     (patternQueries.isError ? new Error('Failed to fetch pattern data') : undefined);
+  const isInitialLoading =
+    isTemplatesOptimizationLoading ||
+    isRagPatternsLoading ||
+    patternQueries.isPending ||
+    (!templatesOptimizationData && isTemplatesOptimizationFetching);
+  const resultsRefreshing =
+    isTemplatesOptimizationFetching || isRagPatternsFetching || patternQueries.isFetching;
+  // Cached background refreshes retain the last settled result set and rank
+  // authority; only terminal discovery/artifact problems invalidate authority.
+  const hasSkippedPatternDirectories =
+    ragPatternsData?.common_prefixes.some((prefix) =>
+      isSkippedArtifactPrefix(prefix, candidateRagPatternsPrefix),
+    ) ?? false;
+  const loadedPatternNames = patternQueries.data
+    .map((entry) => entry.patternName)
+    .filter((name): name is string => Boolean(name));
+  const hasDuplicatePatternNames = hasDuplicateArtifactNames(loadedPatternNames);
+  const resultsIncomplete = isAutoragResultsIncomplete({
+    isInitialLoading,
+    hasStructureError: Boolean(structureError),
+    hasTemplatesOptimizationError:
+      isTemplatesOptimizationError && templatesOptimizationData === undefined,
+    hasRagPatternsError: isRagPatternsError && ragPatternsData === undefined,
+    hasFailedPatterns: patternQueries.failedPatterns.length > 0,
+    hasSkippedPatternDirectories,
+    hasDuplicatePatternNames,
+  });
+  // Keep cached records visible after a background error; surface the error
+  // state only when no prior result set is available to render.
+  const isError = hasError && Object.keys(patterns).length === 0;
 
   const { invalidateS3Results } = useS3CacheActions();
   const refetch = React.useCallback(async () => {
@@ -374,13 +539,11 @@ export function useAutoragResults(
   return {
     patterns,
     failedPatterns: patternQueries.failedPatterns,
-    isLoading:
-      isTemplatesOptimizationLoading ||
-      (!templatesOptimizationData && isTemplatesOptimizationFetching) ||
-      isRagPatternsLoading ||
-      patternQueries.isPending,
-    isError: hasError,
-    error,
+    resultsIncomplete,
+    resultsRefreshing,
+    isLoading: isInitialLoading,
+    isError,
+    error: isError ? error : undefined,
     refetch,
     ragPatternsBasePath,
   };

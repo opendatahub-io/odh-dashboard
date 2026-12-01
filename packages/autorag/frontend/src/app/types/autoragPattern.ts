@@ -192,7 +192,7 @@ export type AutoragPatternSettings = {
 
 export type AutoragPattern = {
   name: string;
-  rank?: number;
+  rank?: number | null;
   metrics_convention?: string;
   iteration: number;
   max_combinations: number;

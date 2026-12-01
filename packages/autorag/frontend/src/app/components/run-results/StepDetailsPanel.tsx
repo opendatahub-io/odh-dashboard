@@ -174,13 +174,8 @@ const StepDetailsPanel: React.FC<StepDetailsPanelProps> = ({
   namespace,
   onClose,
 }) => {
-  const {
-    patterns,
-    rankOnePatternKey,
-    patternRankMap,
-    patternRanksAuthoritative,
-    optimizationMetric,
-  } = useAutoragResultsContext();
+  const { patterns, rankOnePatternKey, patternRankMap, optimizationMetric } =
+    useAutoragResultsContext();
   const pipelineSummaryDetails = React.useMemo(
     () =>
       getPipelineSummaryDetails(
@@ -287,22 +282,32 @@ const StepDetailsPanel: React.FC<StepDetailsPanelProps> = ({
     componentStageMap,
     pipelineRun,
   });
-  const displayDetails = metadata.details.map((detail) => {
-    if (
-      patternRanksAuthoritative &&
-      rankOnePatternKey &&
-      parsedNodeId?.type === 'stage' &&
-      parsedNodeId.stageId === 'build_leaderboard' &&
-      detail.label === 'Best pattern'
-    ) {
-      const rankOnePattern = patterns[rankOnePatternKey];
-      return {
-        ...detail,
-        value: formatPatternName(rankOnePattern.name),
-      };
-    }
-    return detail;
-  });
+  const isLeaderboardStage =
+    parsedNodeId?.type === 'stage' && parsedNodeId.stageId === 'build_leaderboard';
+  const hasBestPatternDetail = metadata.details.some((detail) => detail.label === 'Best pattern');
+  // Stage-map best_pattern is intentionally never displayed or used as a winner.
+  // Only a rank-derived record key may populate this detail.
+  const rankOnePattern = rankOnePatternKey ? patterns[rankOnePatternKey] : undefined;
+  const displayDetails = metadata.details
+    .filter(
+      (detail) =>
+        !isLeaderboardStage || detail.label !== 'Best pattern' || rankOnePatternKey != null,
+    )
+    .map((detail) => {
+      if (isLeaderboardStage && rankOnePatternKey && detail.label === 'Best pattern') {
+        return {
+          ...detail,
+          value: rankOnePattern ? formatPatternName(rankOnePattern.name) : rankOnePatternKey,
+        };
+      }
+      return detail;
+    });
+  if (isLeaderboardStage && rankOnePatternKey && !hasBestPatternDetail) {
+    displayDetails.push({
+      label: 'Best pattern',
+      value: rankOnePattern ? formatPatternName(rankOnePattern.name) : rankOnePatternKey,
+    });
+  }
   const isBestPattern =
     statusFilter === 'completed' &&
     selectedPattern != null &&

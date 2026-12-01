@@ -82,7 +82,7 @@ describe('getPipelineSummaryDetails', () => {
       { label: 'Models evaluated', value: '3' },
       {
         label: 'Winning model',
-        value: 'LightGBM_BAG_L2',
+        value: 'ExtraTreesGini_BAG_L2',
         help: {
           header: 'Winning model',
           body: 'The model that achieved the highest evaluation score during training.',
@@ -247,7 +247,7 @@ describe('getPipelineSummaryDetails', () => {
     expect(details.find((detail) => detail.label === 'Models evaluated')?.value).toBe('—');
   });
 
-  it('shows best_model from nested stage metadata when models are not loaded', () => {
+  it('does not use nested stage best_model metadata when models are not loaded', () => {
     const stageMap: ComponentStageMap = {
       ...mockStageMap,
       components: mockStageMap.components.map((component) =>
@@ -276,8 +276,67 @@ describe('getPipelineSummaryDetails', () => {
       },
     );
 
+    expect(details.find((detail) => detail.label === 'Winning model')?.value).toBe('—');
+  });
+
+  it('uses backend rank one without task parameters when stage-map best_model disagrees', () => {
+    const stageMap: ComponentStageMap = {
+      ...mockStageMap,
+      components: mockStageMap.components.map((component) =>
+        component.id === 'leaderboard_evaluation'
+          ? {
+              ...component,
+              stages: [
+                {
+                  id: 'build_leaderboard',
+                  description: 'Build leaderboard',
+                  status: 'completed',
+                  metadata: { best_model: 'ExtraTreesGini_BAG_L2' },
+                },
+              ],
+            }
+          : component,
+      ),
+    };
+    const rankedModels = {
+      LightGBM_BAG_L2: {
+        ...mockModel('LightGBM_BAG_L2'),
+        metrics: { test_data: { accuracy: 0.95 } },
+        rank: 2,
+      },
+      ExtraTreesGini_BAG_L2: {
+        ...mockModel('ExtraTreesGini_BAG_L2'),
+        metrics: { test_data: { accuracy: 0.75 } },
+        rank: 1,
+      },
+    };
+
+    const details = getPipelineSummaryDetails(mockPipelineRun, stageMap, rankedModels);
+
     expect(details.find((detail) => detail.label === 'Winning model')?.value).toBe(
-      'LightGBM_BAG_L2',
+      'ExtraTreesGini_BAG_L2',
+    );
+  });
+
+  it('uses metric fallback rank one when stage-map best_model disagrees', () => {
+    const ranklessModels = {
+      LightGBM_BAG_L2: {
+        ...mockModel('LightGBM_BAG_L2'),
+        metrics: { test_data: { accuracy: 0.1 } },
+      },
+      ExtraTreesGini_BAG_L2: {
+        ...mockModel('ExtraTreesGini_BAG_L2'),
+        metrics: { test_data: { accuracy: 0.95 } },
+      },
+    };
+
+    const details = getPipelineSummaryDetails(mockPipelineRun, mockStageMap, ranklessModels, {
+      task_type: 'binary',
+      eval_metric: 'accuracy',
+    });
+
+    expect(details.find((detail) => detail.label === 'Winning model')?.value).toBe(
+      'ExtraTreesGini_BAG_L2',
     );
   });
 

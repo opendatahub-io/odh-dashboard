@@ -2,6 +2,7 @@
 import { renderHook } from '@testing-library/react';
 import { useTreeViewData } from '~/app/topology/tree-view/useTreeViewData';
 import type { AutoragPattern } from '~/app/types/autoragPattern';
+import type { PipelineNodeModelExpanded } from '~/app/types/topology';
 
 const createPattern = (name: string): AutoragPattern => ({
   name,
@@ -23,6 +24,18 @@ const createPattern = (name: string): AutoragPattern => ({
   },
   evaluation: { metrics: [] },
 });
+
+const createStageMapNodes = (patternKey: string): PipelineNodeModelExpanded[] =>
+  [
+    {
+      id: 'rag_optimization__pattern__branch-0',
+      data: { patternKey },
+      // Legacy winner fields are intentionally present to prove they cannot
+      // override the explicit rank-one key.
+      best_pattern: patternKey,
+      metadata: { best_pattern: patternKey },
+    },
+  ] as unknown as PipelineNodeModelExpanded[];
 
 describe('useTreeViewData', () => {
   it('should select the rank-one pattern key when provided', () => {
@@ -62,35 +75,41 @@ describe('useTreeViewData', () => {
     expect(result.current.selectedPattern).toBeUndefined();
   });
 
-  it('should not use stage-map best pattern metadata to resolve the topology winner', () => {
+  it('should not use topology node pattern metadata to resolve the winner', () => {
     const patterns = {
       pattern_a: createPattern('Pattern A'),
       pattern_b: createPattern('Pattern B'),
     };
 
-    const { result } = renderHook(() => useTreeViewData(patterns, [], undefined));
+    const { result } = renderHook(() =>
+      useTreeViewData(patterns, createStageMapNodes('pattern_b'), undefined),
+    );
 
     expect(result.current.selectedPattern).toBeUndefined();
   });
 
-  it('should ignore normalized stage-map winner identifiers', () => {
+  it('should ignore normalized topology node winner identifiers', () => {
     const patterns = {
       pattern_one: createPattern('Pattern One'),
     };
 
-    const { result } = renderHook(() => useTreeViewData(patterns, [], undefined));
+    const { result } = renderHook(() =>
+      useTreeViewData(patterns, createStageMapNodes('PatternOne'), undefined),
+    );
 
     expect(result.current.selectedPattern).toBeUndefined();
     expect(result.current.winnerPatternLabel).toBeUndefined();
   });
 
-  it('should not select an invalid stage map best pattern when it is not a patterns key', () => {
+  it('should not select an invalid topology node pattern key', () => {
     const patterns = {
       pattern_a: createPattern('Pattern A'),
       pattern_b: createPattern('Pattern B'),
     };
 
-    const { result } = renderHook(() => useTreeViewData(patterns, [], undefined));
+    const { result } = renderHook(() =>
+      useTreeViewData(patterns, createStageMapNodes('missing_best_pattern'), undefined),
+    );
 
     expect(result.current.selectedPattern).toBeUndefined();
   });
@@ -103,6 +122,23 @@ describe('useTreeViewData', () => {
 
     const { result } = renderHook(() => useTreeViewData(patterns, [], 'stale_best_pattern'));
 
+    expect(result.current.selectedPattern).toBeUndefined();
+  });
+
+  it('should preserve provided backend ranks independently of topology nodes', () => {
+    const patterns = {
+      pattern_a: createPattern('Pattern A'),
+      pattern_b: createPattern('Pattern B'),
+    };
+
+    const { result } = renderHook(() =>
+      useTreeViewData(patterns, createStageMapNodes('pattern_a'), undefined, undefined, {
+        pattern_a: 2,
+        pattern_b: 1,
+      }),
+    );
+
+    expect(result.current.patternRanks).toEqual({ pattern_a: 2, pattern_b: 1 });
     expect(result.current.selectedPattern).toBeUndefined();
   });
 

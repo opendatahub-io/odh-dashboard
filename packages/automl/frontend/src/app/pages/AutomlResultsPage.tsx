@@ -48,6 +48,7 @@ import {
   isRunCompleted,
   isRunRetryable,
   isRunTerminatable,
+  isSafeS3PathSegment,
   resolveUniqueTrainingTaskPrefix,
   resolveUniqueUuidPrefix,
 } from '~/app/utilities/utils';
@@ -124,7 +125,11 @@ function AutomlResultsPage(): React.JSX.Element {
 
   const { rootDir, modelGenerationDir } = useAutomlOutputDir(pipelineRun);
   const runArtifactRoot =
-    isRunCompleted(pipelineRun?.state) && runId ? `${rootDir}/${runId}` : undefined;
+    isRunCompleted(pipelineRun?.state) &&
+    isSafeS3PathSegment(runId) &&
+    pipelineRun?.run_id === runId
+      ? `${rootDir}/${runId}`
+      : undefined;
   const {
     data: runLevelFiles,
     isLoading: runLevelLoading,
@@ -133,9 +138,13 @@ function AutomlResultsPage(): React.JSX.Element {
   const trainingTaskPrefix = React.useMemo(
     () =>
       runLevelFiles
-        ? resolveUniqueTrainingTaskPrefix(runLevelFiles.common_prefixes, modelGenerationDir)
+        ? resolveUniqueTrainingTaskPrefix(
+            runLevelFiles.common_prefixes,
+            modelGenerationDir,
+            runArtifactRoot,
+          )
         : undefined,
-    [modelGenerationDir, runLevelFiles],
+    [modelGenerationDir, runArtifactRoot, runLevelFiles],
   );
   const {
     data: trainingTaskFiles,
@@ -258,6 +267,8 @@ function AutomlResultsPage(): React.JSX.Element {
   const {
     models,
     failedModels,
+    resultsIncomplete,
+    resultsRefreshing,
     isLoading: modelsLoading,
     isError: modelsError,
     error: modelsLoadError,
@@ -286,6 +297,43 @@ function AutomlResultsPage(): React.JSX.Element {
       );
     }
   }, [failedModels, models, notification]);
+
+  const incompleteResultsNotifiedKey = React.useRef('');
+  React.useEffect(() => {
+    // Do not warn for initial loading or a normal background refresh; warn only
+    // when a settled result set is known to be incomplete.
+    if (
+      modelsLoading ||
+      resultsRefreshing ||
+      !resultsIncomplete ||
+      modelsError ||
+      failedModels.length > 0
+    ) {
+      if (!resultsIncomplete) {
+        incompleteResultsNotifiedKey.current = '';
+      }
+      return;
+    }
+
+    const key = runId ?? pipelineRun?.run_id ?? 'unknown-run';
+    if (incompleteResultsNotifiedKey.current === key) {
+      return;
+    }
+    incompleteResultsNotifiedKey.current = key;
+    notification.warning(
+      'AutoML results may be incomplete',
+      'Some model artifacts were skipped or unavailable. The displayed ordering uses metric fallback and may not include every trained model.',
+    );
+  }, [
+    failedModels.length,
+    modelsError,
+    modelsLoading,
+    notification,
+    pipelineRun?.run_id,
+    resultsIncomplete,
+    resultsRefreshing,
+    runId,
+  ]);
 
   const runTerminatable = isRunTerminatable(pipelineRun?.state);
   const runRetryable = isRunRetryable(pipelineRun?.state);
@@ -414,6 +462,7 @@ function AutomlResultsPage(): React.JSX.Element {
       getAutomlContext({
         pipelineRun,
         models,
+        resultsIncomplete,
         pipelineRunLoading: pipelineRunPending || pipelineRunFetching,
         modelsLoading,
         modelsBasePath,
@@ -427,6 +476,7 @@ function AutomlResultsPage(): React.JSX.Element {
     [
       pipelineRun,
       models,
+      resultsIncomplete,
       pipelineRunPending,
       pipelineRunFetching,
       modelsLoading,

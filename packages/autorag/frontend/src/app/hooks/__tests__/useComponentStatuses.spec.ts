@@ -13,6 +13,7 @@ import {
   isComponentFullyComplete,
   matchesComponentTaskName,
   resolveActiveRunLevelPrefix,
+  resolveComponentStatusJsonPath,
   resolveComponentTaskS3Prefix,
   parseComponentStatusArtifact,
   fetchComponentStatusForComponent,
@@ -141,7 +142,7 @@ const createMockPipelineRun = (
         state: td.state,
       })),
     },
-  } as PipelineRun);
+  }) as PipelineRun;
 /* eslint-enable prettier/prettier */
 
 // -- Tests --
@@ -339,6 +340,15 @@ describe('buildRunLevelPrefixesFromTaskDetails', () => {
       { prefix: 'documents-rag-optimization-pipeline/run-123/data-ingestion/' },
     ]);
   });
+
+  it('should reject task names that are not safe path segments', () => {
+    expect(
+      buildRunLevelPrefixesFromTaskDetails('root', 'run-123', [
+        { task_id: '../other-run', state: 'RUNNING' },
+        { task_id: 'safe-task', state: 'RUNNING' },
+      ]),
+    ).toEqual([{ prefix: 'root/run-123/safe-task/' }]);
+  });
 });
 
 describe('resolveActiveRunLevelPrefix', () => {
@@ -372,6 +382,18 @@ describe('resolveActiveRunLevelPrefix', () => {
         prefixes,
       ),
     ).toBe('documents-rag-optimization-pipeline/run-123/rag-optimization-2');
+  });
+});
+
+describe('resolveComponentStatusJsonPath', () => {
+  it('requires one safe child prefix under the requested component task', () => {
+    const parent = 'root/run-123/component-task';
+    expect(resolveComponentStatusJsonPath([{ prefix: `${parent}/uuid-1/` }], parent)).toBe(
+      `${parent}/uuid-1/component_status/component_status.json`,
+    );
+    expect(
+      resolveComponentStatusJsonPath([{ prefix: `other-run/component-task/uuid-1/` }], parent),
+    ).toBeUndefined();
   });
 });
 
@@ -1101,6 +1123,15 @@ describe('useComponentStatuses', () => {
     const pipelineRun = createMockPipelineRun('RUNNING', [
       { task_id: 'rag-optimization-2', state: 'RUNNING' },
     ]);
+    getFilesMock.mockResolvedValue({
+      contents: [],
+      common_prefixes: [
+        { prefix: 'documents-rag-optimization-pipeline/run-123/rag-optimization-2/' },
+      ],
+      is_truncated: false,
+      key_count: 1,
+      max_keys: 1000,
+    });
     mockS3FileFetchers.fetchS3Json
       .mockResolvedValueOnce({
         component_id: 'rag_optimization',

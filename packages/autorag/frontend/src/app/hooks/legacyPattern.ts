@@ -166,7 +166,7 @@ export function normalizeLegacyPattern(
 
   return {
     name: raw.name,
-    ...(raw.rank != null && { rank: raw.rank }),
+    ...(raw.rank !== undefined && { rank: raw.rank }),
     ...(raw.metrics_convention !== undefined && {
       metrics_convention: raw.metrics_convention,
     }),

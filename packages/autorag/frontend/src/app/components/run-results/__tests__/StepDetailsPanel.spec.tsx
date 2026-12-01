@@ -76,7 +76,6 @@ const renderBranchPanel = (): void => {
         optimizationMetric: { name: 'faithfulness', evaluator: 'unitxt' },
         patternRankMap: { generatedKey: 1 },
         rankOnePatternKey: 'generatedKey',
-        patternRanksAuthoritative: false,
       }}
     >
       <StepDetailsPanel
@@ -142,7 +141,6 @@ describe('StepDetailsPanel', () => {
           optimizationMetric: { name: 'faithfulness', evaluator: 'unitxt' },
           patternRankMap: { 'record-key': 1 },
           rankOnePatternKey: 'record-key',
-          patternRanksAuthoritative: true,
         }}
       >
         <StepDetailsPanel
@@ -156,6 +154,75 @@ describe('StepDetailsPanel', () => {
 
     expect(screen.getByText('Display Pattern')).toBeInTheDocument();
     expect(screen.queryByText('Legacy winner')).not.toBeInTheDocument();
+  });
+
+  it('should not display stage-map best_pattern when no rank-one pattern exists', () => {
+    jest.mocked(getStepMetadata).mockReturnValue({
+      description: 'Leaderboard details',
+      details: [{ label: 'Best pattern', value: 'Legacy winner' }],
+    });
+    mockParseStageMapNodeId.mockReturnValue({
+      type: 'stage',
+      componentId: 'leaderboard',
+      stageId: 'build_leaderboard',
+    });
+
+    render(
+      <AutoragResultsContext.Provider
+        value={{
+          patterns: {},
+          patternRankMap: {},
+          optimizationMetric: { name: 'faithfulness', evaluator: 'unitxt' },
+        }}
+      >
+        <StepDetailsPanel
+          selectedNodeId="leaderboard__build_leaderboard"
+          nodeData={{ label: 'Build leaderboard', stepState: 'completed' }}
+          statusFilter="completed"
+          componentStageMap={{ components: [] } as never}
+        />
+      </AutoragResultsContext.Provider>,
+    );
+
+    expect(screen.queryByText('Legacy winner')).not.toBeInTheDocument();
+  });
+
+  it('should add the rank-one pattern when the leaderboard omits a Best pattern detail', () => {
+    jest.mocked(getStepMetadata).mockReturnValue({
+      description: 'Leaderboard details',
+      details: [{ label: 'Duration', value: '1 s' }],
+    });
+    mockParseStageMapNodeId.mockReturnValue({
+      type: 'stage',
+      componentId: 'leaderboard',
+      stageId: 'build_leaderboard',
+    });
+
+    render(
+      <AutoragResultsContext.Provider
+        value={{
+          patterns: {
+            'record-key': {
+              name: 'Display Pattern',
+              evaluation: { metrics: [] },
+            },
+          } as never,
+          optimizationMetric: { name: 'faithfulness', evaluator: 'unitxt' },
+          patternRankMap: { 'record-key': 1 },
+          rankOnePatternKey: 'record-key',
+        }}
+      >
+        <StepDetailsPanel
+          selectedNodeId="leaderboard__build_leaderboard"
+          nodeData={{ label: 'Build leaderboard', stepState: 'completed' }}
+          statusFilter="completed"
+          componentStageMap={{ components: [] } as never}
+        />
+      </AutoragResultsContext.Provider>,
+    );
+
+    expect(screen.getByText('Display Pattern')).toBeInTheDocument();
+    expect(screen.getAllByText('Display Pattern')).toHaveLength(1);
   });
 
   it('should not show a stage map unavailable notice when the flag is false', () => {

@@ -69,6 +69,9 @@ const EXPECTED_STAGE_DETAIL_FIELDS: Partial<Record<string, readonly string[]>> =
 };
 /* eslint-enable camelcase */
 
+// Stage-map winner fields are metadata only and must never appear in displayed details.
+const STAGE_WINNER_FIELD_KEYS = new Set(['best_model']);
+
 export type ParsedStageMapNode =
   | { type: 'stage'; componentId: string; stageId: string }
   | { type: 'branch_step'; componentId: string; stepId: string; branchIndex: number }
@@ -270,20 +273,20 @@ const resolveDetailFieldKeys = (
       : [];
   const populatedKeys = Object.keys(flattened);
 
-  if (!shouldShowPlaceholderFields(stepState)) {
-    return uniqueFieldKeys([
-      ...STAGE_FIELD_ORDER.filter((key) => flattened[key] != null),
-      ...populatedKeys.filter((key) => !STAGE_FIELD_ORDER.includes(key)).toSorted(),
-    ]);
-  }
+  const fieldKeys = !shouldShowPlaceholderFields(stepState)
+    ? [
+        ...STAGE_FIELD_ORDER.filter((key) => flattened[key] != null),
+        ...populatedKeys.filter((key) => !STAGE_FIELD_ORDER.includes(key)).toSorted(),
+      ]
+    : [
+        ...STAGE_FIELD_ORDER.filter((key) => expectedKeys.includes(key) || flattened[key] != null),
+        ...expectedKeys.filter((key) => !STAGE_FIELD_ORDER.includes(key)),
+        ...populatedKeys
+          .filter((key) => !STAGE_FIELD_ORDER.includes(key) && !expectedKeys.includes(key))
+          .toSorted(),
+      ];
 
-  return uniqueFieldKeys([
-    ...STAGE_FIELD_ORDER.filter((key) => expectedKeys.includes(key) || flattened[key] != null),
-    ...expectedKeys.filter((key) => !STAGE_FIELD_ORDER.includes(key)),
-    ...populatedKeys
-      .filter((key) => !STAGE_FIELD_ORDER.includes(key) && !expectedKeys.includes(key))
-      .toSorted(),
-  ]);
+  return uniqueFieldKeys(fieldKeys).filter((key) => !STAGE_WINNER_FIELD_KEYS.has(key));
 };
 
 const hasStageExecutionEvidence = (

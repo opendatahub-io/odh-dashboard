@@ -1,5 +1,9 @@
 import type { PipelineRun } from '~/app/types';
-import { ComponentStageMapSchema, isTaskSucceeded } from '~/app/hooks/useComponentStageMap';
+import {
+  ComponentStageMapSchema,
+  isTaskSucceeded,
+  resolveComponentStageMapJsonPath,
+} from '~/app/hooks/useComponentStageMap';
 
 /* eslint-disable camelcase */
 const TASK_ID = 'publish-component-stage-map';
@@ -109,6 +113,24 @@ describe('ComponentStageMapSchema', () => {
         ],
       }).success,
     ).toBe(false);
+  });
+});
+
+describe('resolveComponentStageMapJsonPath', () => {
+  it('requires exactly one safe child prefix under the requested task path', () => {
+    const parent = 'root/run-123/publish-component-stage-map';
+    expect(resolveComponentStageMapJsonPath([{ prefix: `${parent}/uuid-1/` }], parent)).toBe(
+      `${parent}/uuid-1/component_stage_map/component_stage_map.json`,
+    );
+    expect(
+      resolveComponentStageMapJsonPath(
+        [{ prefix: `other-run/publish-component-stage-map/uuid-1/` }],
+        parent,
+      ),
+    ).toBeUndefined();
+    expect(
+      resolveComponentStageMapJsonPath([{ prefix: `${parent}/../other-run/` }], parent),
+    ).toBeUndefined();
   });
 });
 

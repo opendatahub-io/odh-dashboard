@@ -5,12 +5,7 @@ import { dedupePreservingOrder } from '~/app/topology/stageMapConstants';
 import type { StepDetail } from '~/app/topology/tree-view/stepMetadata';
 import { formatDurationBetween, formatPatternName } from '~/app/utilities/utils';
 import { DEFAULT_OPTIMIZATION_METRIC } from '~/app/utilities/const';
-import {
-  computePatternRankMap,
-  getBestPatternFromStageMap,
-  getCompletePatternRankMap,
-  metricLabel,
-} from '~/app/utilities/metricUtils';
+import { computePatternRankMap, metricLabel } from '~/app/utilities/metricUtils';
 
 /**
  * Matches `BRANCHING_STAGE_ID` in `~/app/topology/stageMapStatus`. Duplicated as a local
@@ -93,40 +88,21 @@ function resolveTotalRunTime(pipelineRun?: PipelineRun): string | undefined {
   return formatDurationBetween(pipelineRun.created_at, pipelineRun.finished_at);
 }
 
-const resolvePatternKey = (
-  patterns: Record<string, AutoragPattern>,
-  identifier?: string,
-): string | undefined => {
-  if (!identifier) {
-    return undefined;
-  }
-  if (Object.hasOwn(patterns, identifier)) {
-    return identifier;
-  }
-  const matches = Object.entries(patterns)
-    .filter(([, pattern]) => pattern.name === identifier)
-    .map(([key]) => key);
-  return matches.length === 1 ? matches[0] : undefined;
-};
-
 function resolveWinningPatternDisplay(
   patterns: Record<string, AutoragPattern>,
-  componentStageMap?: ComponentStageMap,
   rankOnePatternKey?: string,
   optimizationMetric: MetricReference = { name: DEFAULT_OPTIMIZATION_METRIC },
   patternRankMap?: Record<string, number>,
 ): string | undefined {
-  const backendRanks = getCompletePatternRankMap(patterns);
-  const fallbackWinner =
-    backendRanks === undefined
-      ? // Legacy summaries are winner-only surfaces; contextual surfaces use the
-        // deterministic rank map below.
-        resolvePatternKey(patterns, getBestPatternFromStageMap(componentStageMap))
-      : undefined;
-  const rankMap =
-    patternRankMap ?? backendRanks ?? computePatternRankMap(patterns, optimizationMetric);
+  // Summaries use the same rank map as every other result surface; stage-map winner
+  // fields are metadata and never override backend or metric-derived ordering.
+  const rankMap = patternRankMap ?? computePatternRankMap(patterns, optimizationMetric);
   const selectedKey =
-    fallbackWinner ?? rankOnePatternKey ?? Object.keys(rankMap).find((key) => rankMap[key] === 1);
+    rankOnePatternKey &&
+    Object.hasOwn(patterns, rankOnePatternKey) &&
+    (patternRankMap === undefined || rankMap[rankOnePatternKey] === 1)
+      ? rankOnePatternKey
+      : Object.keys(rankMap).find((key) => rankMap[key] === 1);
   if (!selectedKey || !Object.hasOwn(patterns, selectedKey)) {
     return undefined;
   }
@@ -157,7 +133,6 @@ export function getPipelineSummaryDetails(
       value:
         resolveWinningPatternDisplay(
           patterns,
-          componentStageMap,
           rankOnePatternKey,
           optimizationMetric,
           patternRankMap,

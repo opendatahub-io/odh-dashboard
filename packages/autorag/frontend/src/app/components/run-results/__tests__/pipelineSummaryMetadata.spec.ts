@@ -244,6 +244,140 @@ describe('getPipelineSummaryDetails', () => {
     );
   });
 
+  it('does not use stage-map best_pattern metadata when rank one is provided', () => {
+    const stageMap: ComponentStageMap = {
+      ...mockStageMap,
+      components: [
+        ...mockStageMap.components,
+        {
+          id: 'leaderboard_evaluation',
+          description: 'Leaderboard',
+          stages: [
+            {
+              id: 'build_leaderboard',
+              description: 'Build leaderboard',
+              status: 'completed',
+              metadata: { best_pattern: 'Pattern2' },
+            },
+          ],
+        },
+      ],
+    };
+
+    const details = getPipelineSummaryDetails(mockPipelineRun, stageMap, patterns, 'Pattern1');
+
+    expect(details.find((detail) => detail.label === 'Winning pattern')?.value).toBe(
+      'Pattern\u00a0A',
+    );
+  });
+
+  it('uses objective fallback rank one when stage-map best_pattern disagrees', () => {
+    const ranklessPatterns = {
+      Pattern1: {
+        ...mockPattern('Pattern1'),
+        evaluation: {
+          metrics: [
+            {
+              name: 'faithfulness',
+              evaluator: 'unitxt',
+              optimization_metric: true,
+              scores: { mean: 0.95, ci_low: 0.9, ci_high: 0.99 },
+            },
+          ],
+        },
+      },
+      Pattern2: {
+        ...mockPattern('Pattern2'),
+        evaluation: {
+          metrics: [
+            {
+              name: 'faithfulness',
+              evaluator: 'unitxt',
+              optimization_metric: true,
+              scores: { mean: 0.1, ci_low: 0.05, ci_high: 0.2 },
+            },
+          ],
+        },
+      },
+    };
+
+    const stageMap: ComponentStageMap = {
+      ...mockStageMap,
+      components: [
+        ...mockStageMap.components,
+        {
+          id: 'leaderboard_evaluation',
+          description: 'Leaderboard',
+          stages: [
+            {
+              id: 'build_leaderboard',
+              description: 'Build leaderboard',
+              status: 'completed',
+              metadata: { best_pattern: 'Pattern2' },
+            },
+          ],
+        },
+      ],
+    };
+
+    const details = getPipelineSummaryDetails(
+      mockPipelineRun,
+      stageMap,
+      ranklessPatterns,
+      undefined,
+      { name: 'faithfulness', evaluator: 'unitxt' },
+    );
+
+    expect(details.find((detail) => detail.label === 'Winning pattern')?.value).toBe(
+      'Pattern\u00a0A',
+    );
+  });
+
+  it('uses backend rank one when objective scores disagree', () => {
+    const rankedPatterns: Record<string, AutoragPattern> = {
+      Pattern1: {
+        ...mockPattern('Pattern1'),
+        rank: 2,
+        evaluation: {
+          metrics: [
+            {
+              name: 'faithfulness',
+              evaluator: 'unitxt',
+              optimization_metric: true,
+              scores: { mean: 0.95, ci_low: 0.9, ci_high: 0.99 },
+            },
+          ],
+        },
+      },
+      Pattern2: {
+        ...mockPattern('Pattern2'),
+        rank: 1,
+        evaluation: {
+          metrics: [
+            {
+              name: 'faithfulness',
+              evaluator: 'unitxt',
+              optimization_metric: true,
+              scores: { mean: 0.1, ci_low: 0.05, ci_high: 0.2 },
+            },
+          ],
+        },
+      },
+    };
+
+    const details = getPipelineSummaryDetails(
+      mockPipelineRun,
+      mockStageMap,
+      rankedPatterns,
+      undefined,
+      { name: 'faithfulness', evaluator: 'unitxt' },
+    );
+
+    expect(details.find((detail) => detail.label === 'Winning pattern')?.value).toBe(
+      'Pattern\u00a0B',
+    );
+  });
+
   it('shows em dash when bestPatternKey is missing from patterns', () => {
     const details = getPipelineSummaryDetails(
       mockPipelineRun,

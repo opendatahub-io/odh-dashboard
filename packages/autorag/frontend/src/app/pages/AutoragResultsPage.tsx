@@ -52,6 +52,7 @@ import {
   isRunCompleted,
   isRunRetryable,
   isRunTerminatable,
+  isSafeS3PathSegment,
 } from '~/app/utilities/utils';
 import { getObjectiveMetric, metricLabel } from '~/app/utilities/metricUtils';
 import ViewCodeModal from '~/app/components/run-results/ViewCodeModal';
@@ -402,7 +403,11 @@ function AutoragResultsPage(): React.JSX.Element {
 
   const { rootDir, patternGenerationDir } = useAutoragOutputDir(pipelineRun);
   const templatesOptimizationPath =
-    isRunCompleted(pipelineRun?.state) && runId ? `${rootDir}/${runId}` : undefined;
+    isRunCompleted(pipelineRun?.state) &&
+    isSafeS3PathSegment(runId) &&
+    pipelineRun?.run_id === runId
+      ? `${rootDir}/${runId}`
+      : undefined;
   const artifactDiscoveryPath = templatesOptimizationPath
     ? `${templatesOptimizationPath}/${patternGenerationDir}`
     : undefined;
@@ -534,6 +539,8 @@ function AutoragResultsPage(): React.JSX.Element {
   const {
     patterns,
     failedPatterns,
+    resultsIncomplete,
+    resultsRefreshing,
     isLoading: patternsLoading,
     isError: patternsError,
     error: patternsLoadError,
@@ -567,10 +574,49 @@ function AutoragResultsPage(): React.JSX.Element {
       const total = failedPatterns.length + Object.keys(patterns).length;
       notification.warning(
         `${failedPatterns.length} of ${total} patterns could not be loaded`,
-        `The following patterns failed to load: ${failedPatterns.map(formatPatternName).join(', ')}`,
+        `The following patterns failed to load: ${failedPatterns
+          .map(formatPatternName)
+          .join(', ')}`,
       );
     }
   }, [failedPatterns, patterns, notification, patternsLoading]);
+
+  const incompleteResultsNotifiedKey = React.useRef('');
+  React.useEffect(() => {
+    // Do not warn for initial loading or a normal background refresh; warn only
+    // when a settled result set is known to be incomplete.
+    if (
+      patternsLoading ||
+      resultsRefreshing ||
+      !resultsIncomplete ||
+      patternsError ||
+      failedPatterns.length > 0
+    ) {
+      if (!resultsIncomplete) {
+        incompleteResultsNotifiedKey.current = '';
+      }
+      return;
+    }
+
+    const key = runId ?? pipelineRun?.run_id ?? 'unknown-run';
+    if (incompleteResultsNotifiedKey.current === key) {
+      return;
+    }
+    incompleteResultsNotifiedKey.current = key;
+    notification.warning(
+      'AutoRAG results may be incomplete',
+      'Some pattern artifacts were skipped or unavailable. The displayed ordering uses metric fallback and may not include every generated pattern.',
+    );
+  }, [
+    failedPatterns.length,
+    notification,
+    patternsError,
+    patternsLoading,
+    pipelineRun?.run_id,
+    resultsIncomplete,
+    resultsRefreshing,
+    runId,
+  ]);
 
   const runTerminatable = isRunTerminatable(pipelineRun?.state);
   const runRetryable = isRunRetryable(pipelineRun?.state);
@@ -720,6 +766,7 @@ function AutoragResultsPage(): React.JSX.Element {
       getAutoragContext({
         pipelineRun,
         patterns,
+        resultsIncomplete,
         pipelineRunLoading: pipelineRunPending || pipelineRunFetching,
         patternsLoading,
         patternsError,
@@ -734,6 +781,7 @@ function AutoragResultsPage(): React.JSX.Element {
     [
       pipelineRun,
       patterns,
+      resultsIncomplete,
       pipelineRunPending,
       pipelineRunFetching,
       patternsLoading,

@@ -112,7 +112,6 @@ describe('StepDetailsPanel', () => {
           },
           modelRankMap: { 'record-key': 1 },
           rankOneModelKey: 'record-key',
-          modelRanksAuthoritative: true,
         }}
       >
         <StepDetailsPanel
@@ -126,6 +125,78 @@ describe('StepDetailsPanel', () => {
 
     expect(screen.getByText('Display Model')).toBeInTheDocument();
     expect(screen.queryByText('Legacy winner')).not.toBeInTheDocument();
+  });
+
+  it('should not display stage-map best_model when no rank-one model exists', () => {
+    jest.mocked(getStepMetadata).mockReturnValue({
+      description: 'Leaderboard details',
+      details: [{ label: 'Best model', value: 'Legacy winner' }],
+    });
+    mockParseStageMapNodeId.mockReturnValue({
+      type: 'stage',
+      componentId: 'leaderboard',
+      stageId: 'build_leaderboard',
+    });
+
+    render(
+      <AutomlResultsContext.Provider
+        value={{
+          models: {},
+          modelRankMap: {},
+        }}
+      >
+        <StepDetailsPanel
+          selectedNodeId="leaderboard__build_leaderboard"
+          nodeData={{ label: 'Build leaderboard', stepState: 'completed' }}
+          statusFilter="completed"
+          componentStageMap={{ components: [] } as never}
+        />
+      </AutomlResultsContext.Provider>,
+    );
+
+    expect(screen.queryByText('Legacy winner')).not.toBeInTheDocument();
+  });
+
+  it('should add the rank-one model when the leaderboard omits a Best model detail', () => {
+    jest.mocked(getStepMetadata).mockReturnValue({
+      description: 'Leaderboard details',
+      details: [{ label: 'Duration', value: '1 s' }],
+    });
+    mockParseStageMapNodeId.mockReturnValue({
+      type: 'stage',
+      componentId: 'leaderboard',
+      stageId: 'build_leaderboard',
+    });
+
+    render(
+      <AutomlResultsContext.Provider
+        value={{
+          models: {
+            'record-key': {
+              name: 'Display Model',
+              location: {
+                model_directory: '/models',
+                predictor: '/models/predictor',
+                notebook: '/models/notebook',
+              },
+              metrics: { test_data: { accuracy: 0.9 } },
+            },
+          },
+          modelRankMap: { 'record-key': 1 },
+          rankOneModelKey: 'record-key',
+        }}
+      >
+        <StepDetailsPanel
+          selectedNodeId="leaderboard__build_leaderboard"
+          nodeData={{ label: 'Build leaderboard', stepState: 'completed' }}
+          statusFilter="completed"
+          componentStageMap={{ components: [] } as never}
+        />
+      </AutomlResultsContext.Provider>,
+    );
+
+    expect(screen.getByText('Display Model')).toBeInTheDocument();
+    expect(screen.getAllByText('Display Model')).toHaveLength(1);
   });
 
   it('should keep the generic failure sentence when no executor error is available', () => {
