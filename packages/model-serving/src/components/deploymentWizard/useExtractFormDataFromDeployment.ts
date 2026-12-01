@@ -85,7 +85,7 @@ export const useExtractFormDataFromDeployment = (
   } = useDeploymentAuthTokens(deployment);
 
   // Extract dynamic field data from packages for the deployment
-  const { extractedFieldData, extractorsLoaded, extractorErrors } =
+  const { extractedFieldData, fieldExtractionErrors, extractorsLoaded, extractorErrors } =
     useWizardFieldExtractors(deployment);
 
   const extractHuggingFaceApiKeyFn = formDataExtension?.properties.extractHuggingFaceApiKey;
@@ -241,7 +241,10 @@ export const useExtractFormDataFromDeployment = (
       return {
         formData,
         // Field-level extraction failures are reported, the rest of the form data is still usable
-        fieldErrors: collectExtractionErrors(hardwareProfileResult, replicasResult),
+        fieldErrors: [
+          ...collectExtractionErrors(hardwareProfileResult, replicasResult),
+          ...fieldExtractionErrors,
+        ],
         error: undefined,
       };
     } catch (error) {
@@ -255,6 +258,7 @@ export const useExtractFormDataFromDeployment = (
     loaded,
     loadingError,
     extractedFieldData,
+    fieldExtractionErrors,
     platformAuthCheck,
     huggingFaceApiKey,
   ]);
