@@ -1,5 +1,7 @@
 import React from 'react';
+import { useFeatureFlag } from '@openshift/dynamic-plugin-sdk';
 import { useSecretOps } from '@odh-dashboard/plugin-core';
+import { SupportedArea } from '@odh-dashboard/plugin-core/areas';
 import { getServingRuntimeFromTemplate, isTemplateKind } from '@odh-dashboard/model-serving/shared';
 import { useDeployMethod } from './useDeployMethod';
 import { useWizardFieldPreDeploy } from './useWizardFieldPreDeploy';
@@ -9,6 +11,7 @@ import { useWizardFieldApply } from '../useWizardFieldApply';
 import { deployModel, getConnectionSecret } from '../utils';
 import { Deployment } from '../../../../extension-points';
 import {
+  MODEL_SERVING_CREATE_ACCESS_REVIEW_FLAG,
   DeploymentAssemblyResources,
   DeployMethodActivationInput,
 } from '../../../../extension-points/deployment-wizard';
@@ -18,6 +21,10 @@ import { ModelDeploymentWizardViewMode } from '../ModelDeploymentWizard';
 import { ExternalDataMap, isExternalDataReady } from '../ExternalDataLoader';
 import { useModelDeployedTracking } from '../../../shared/tracking/useModelDeployedTracking';
 import { useDeploymentOutcomeRegistrar } from '../../../concepts/useModelDeploymentNotification';
+import {
+  GATED_DEPLOYMENT_PLATFORMS,
+  useDeploymentModelAccess,
+} from '../../../concepts/deploymentAccess';
 
 /**
  * Get the onSubmit function to create / update the deployment.
@@ -64,14 +71,46 @@ export const useModelDeploymentSubmit = (
   const { runPreDeploy, preDeployExtensionsLoaded } = useWizardFieldPreDeploy(formState);
   const { runPostDeploy, postDeployExtensionsLoaded } = useWizardFieldPostDeploy(formState);
   const { registerDeploymentOutcome, outcomeExtensionsLoaded } = useDeploymentOutcomeRegistrar();
+  const [reviewDeploymentCreateAccess] = useFeatureFlag(MODEL_SERVING_CREATE_ACCESS_REVIEW_FLAG);
+  const platform = deployMethod?.properties.platform ?? '';
+  const modelNamespace = resources.model?.metadata.namespace;
+  const targetNamespace =
+    platform === SupportedArea.LLMD_SERVING && modelNamespace
+      ? modelNamespace
+      : formState.project.projectName || modelNamespace;
+  const shouldReviewCreate = Boolean(
+    reviewDeploymentCreateAccess && !existingDeployment && GATED_DEPLOYMENT_PLATFORMS.has(platform),
+  );
+  const [canCreate, createReviewLoaded, createReviewErrored] = useDeploymentModelAccess(
+    platform,
+    'create',
+    targetNamespace,
+    undefined,
+    shouldReviewCreate && !!targetNamespace,
+  );
+  let createAccessError: string | undefined;
+  if (shouldReviewCreate && !canCreate) {
+    if (!targetNamespace) {
+      createAccessError = 'Select a project before deploying.';
+    } else if (!createReviewLoaded) {
+      createAccessError = 'Checking your permission to deploy with this platform…';
+    } else if (createReviewErrored) {
+      createAccessError =
+        'Unable to verify your permission to deploy with this platform. Try again later.';
+    } else {
+      createAccessError =
+        'You do not have permission to deploy with this platform in the selected project.';
+    }
+  }
 
   const isReadinessLoading =
     !deployMethodLoaded ||
     !applyExtensionsLoaded ||
     !preDeployExtensionsLoaded ||
     !postDeployExtensionsLoaded ||
-    !outcomeExtensionsLoaded;
-  const isReady = !isReadinessLoading && !!deployMethod;
+    !outcomeExtensionsLoaded ||
+    (shouldReviewCreate && !!targetNamespace && !createReviewLoaded);
+  const isReady = !isReadinessLoading && !!deployMethod && !createAccessError;
 
   const [submitError, setSubmitError] = React.useState<Error | null>(null);
   const [isLoading, setIsLoading] = React.useState(false);
@@ -103,7 +142,8 @@ export const useModelDeploymentSubmit = (
         }
         if (!isReady) {
           throw new Error(
-            'Deploy method or extensions not loaded or could not be inferred from resources',
+            createAccessError ??
+              'Deploy method or extensions not loaded or could not be inferred from resources',
           );
         }
 
@@ -143,6 +183,8 @@ export const useModelDeploymentSubmit = (
         // spurious "Model deployment failed" toast before the update reconciles.
         registerDeploymentOutcome(deploymentResult, {
           immediateFailure: !existingDeployment,
+          waitForEditReconciliation: !!existingDeployment,
+          previousGeneration: existingDeployment?.model.metadata.generation,
         });
 
         try {
@@ -172,6 +214,7 @@ export const useModelDeploymentSubmit = (
       resources.model,
       resources.server,
       isReady,
+      createAccessError,
       deployMethod,
       formState,
       secretOps,

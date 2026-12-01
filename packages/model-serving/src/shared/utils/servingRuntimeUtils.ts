@@ -65,6 +65,9 @@ export const getServingRuntimeDisplayNameFromTemplate = (template: TemplateKind)
 export const getServingRuntimeNameFromTemplate = (template: TemplateKind): string =>
   template.objects[0].metadata.name;
 
+const findServingRuntimeNameInTemplate = (template: TemplateKind): string | undefined =>
+  template.objects.at(0)?.metadata.name;
+
 const createServingRuntimeCustomError = (name: string, message: string): Error => {
   const error = new Error(message);
   error.name = name;
@@ -143,8 +146,7 @@ export const findTemplateByName = (
   templateName: string,
 ): TemplateKind | undefined =>
   templates.find(
-    (t) =>
-      getServingRuntimeNameFromTemplate(t) === templateName || t.metadata.name === templateName,
+    (t) => findServingRuntimeNameInTemplate(t) === templateName || t.metadata.name === templateName,
   );
 
 export const isTemplateKind = (resource: K8sResourceCommon): resource is TemplateKind =>

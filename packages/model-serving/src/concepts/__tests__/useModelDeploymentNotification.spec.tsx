@@ -64,6 +64,7 @@ const makeDeployment = (): Deployment =>
   } as unknown as Deployment);
 
 const statusResult = (state: ModelDeploymentState) => ({
+  model: makeDeployment().model,
   status: {
     state,
     message: `status: ${state}`,
@@ -135,6 +136,67 @@ describe('useDeploymentOutcomeRegistrar', () => {
     expect(mockNotificationError).not.toHaveBeenCalled();
     expect(callbackResult.status).toBe('stop');
   });
+
+  it.each([ModelDeploymentState.LOADED, ModelDeploymentState.FAILED_TO_LOAD])(
+    'waits through repeated stale %s before reporting an edit failure',
+    async (staleState) => {
+      const registerNotification = jest.fn();
+      const { result } = renderHook(() => useDeploymentOutcomeRegistrar(), {
+        wrapper: makeWatcherWrapper(registerNotification),
+      });
+      result.current.registerDeploymentOutcome(makeDeployment(), {
+        waitForEditReconciliation: true,
+      });
+
+      mockFetch
+        .mockResolvedValueOnce(statusResult(staleState))
+        .mockResolvedValueOnce(statusResult(staleState))
+        .mockResolvedValueOnce(statusResult(ModelDeploymentState.PENDING))
+        .mockResolvedValueOnce(statusResult(ModelDeploymentState.FAILED_TO_LOAD));
+
+      for (let poll = 0; poll < 3; poll += 1) {
+        await expect(runCallback(registerNotification)).resolves.toMatchObject({
+          status: 'repoll',
+        });
+      }
+      expect(mockNotificationError).not.toHaveBeenCalled();
+      await expect(runCallback(registerNotification)).resolves.toMatchObject({ status: 'stop' });
+      expect(mockNotificationError).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each([ModelDeploymentState.LOADED, ModelDeploymentState.FAILED_TO_LOAD])(
+    'uses the observed generation to settle an edit at %s',
+    async (finalState) => {
+      const registerNotification = jest.fn();
+      const { result } = renderHook(() => useDeploymentOutcomeRegistrar(), {
+        wrapper: makeWatcherWrapper(registerNotification),
+      });
+      const deployment = makeDeployment();
+      deployment.model.metadata.generation = 2;
+      result.current.registerDeploymentOutcome(deployment, {
+        waitForEditReconciliation: true,
+        previousGeneration: 1,
+      });
+
+      mockFetch
+        .mockResolvedValueOnce({
+          ...statusResult(ModelDeploymentState.FAILED_TO_LOAD),
+          model: { ...deployment.model, status: { observedGeneration: 1 } },
+        })
+        .mockResolvedValueOnce({
+          ...statusResult(finalState),
+          model: { ...deployment.model, status: { observedGeneration: 2 } },
+        });
+
+      await expect(runCallback(registerNotification)).resolves.toMatchObject({ status: 'repoll' });
+      expect(mockNotificationError).not.toHaveBeenCalled();
+      await expect(runCallback(registerNotification)).resolves.toMatchObject({ status: 'stop' });
+      expect(mockNotificationError).toHaveBeenCalledTimes(
+        finalState === ModelDeploymentState.FAILED_TO_LOAD ? 1 : 0,
+      );
+    },
+  );
 
   it('notifies on a LOADING to FAILED_TO_LOAD transition (weights download fails)', async () => {
     const registerNotification = jest.fn();

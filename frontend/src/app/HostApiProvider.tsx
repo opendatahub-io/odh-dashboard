@@ -57,8 +57,6 @@ const HostApiProvider: React.FC<HostApiProviderProps> = ({ children }) => {
     () => ({
       dashboardNamespace,
       userName: username,
-      // The ODH frontend runs on OpenShift: Template CRDs are available.
-      supportsTemplates: true,
       checkAccess,
       fetchDashboardConfig,
       fetchClusterSettings,
@@ -83,6 +81,7 @@ const HostApiProvider: React.FC<HostApiProviderProps> = ({ children }) => {
 
   const domain = React.useMemo<HostApiServices>(
     () => ({
+      supportsTemplates: true,
       useTemplates,
       setProjectServingPlatform: addSupportServingPlatformProject,
       useWatchConnectionTypes,

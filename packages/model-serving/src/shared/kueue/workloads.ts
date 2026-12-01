@@ -1,5 +1,6 @@
 import { k8sListResourceItems } from '@openshift/dynamic-plugin-sdk-utils';
 import type { K8sAPIOptions, K8sWatchResult, PodKind, WorkloadKind } from '@odh-dashboard/k8s-core';
+import { applyK8sAPIOptions } from '@odh-dashboard/k8s-core';
 import { WorkloadModel, PodModel } from '@odh-dashboard/k8s-core/api/models';
 import { groupVersionKind } from '@odh-dashboard/k8s-core/api/k8sUtils';
 import {
@@ -120,21 +121,33 @@ export const countActiveModelDeploymentPods = (deploymentKey: string, pods: PodK
 export const resolveKueueStatusForInferenceService = async (
   inferenceService: InferenceServiceKind,
   pods: PodKind[],
+): Promise<KueueWorkloadStatusWithMessage | null> =>
+  resolveKueueStatusForModel('InferenceService', inferenceService, pods);
+
+export const resolveKueueStatusForModel = async (
+  kind: 'InferenceService' | 'LLMInferenceService',
+  model: NamedModelResource & { metadata: { namespace?: string; labels?: Record<string, string> } },
+  pods: PodKind[],
+  opts?: K8sAPIOptions,
 ): Promise<KueueWorkloadStatusWithMessage | null> => {
-  const { namespace, name } = inferenceService.metadata;
+  const { namespace, name } = model.metadata;
   if (!namespace || !name) {
     return null;
   }
 
   try {
-    const workloads = await k8sListResourceItems<WorkloadKind>({
-      model: WorkloadModel,
-      queryOptions: { ns: namespace },
-    });
-    const deploymentKey = buildModelDeploymentKey('InferenceService', name);
-    const workloadMap = buildWorkloadMapForDeployments(workloads, pods, [inferenceService]);
-    const isWorkloads = workloadMap[deploymentKey] ?? [];
-    const aggregated = aggregateKueueStatusForModel(isWorkloads, {
+    const request = { model: WorkloadModel, queryOptions: { ns: namespace } };
+    const workloads = await k8sListResourceItems<WorkloadKind>(
+      opts ? applyK8sAPIOptions(request, opts) : request,
+    );
+    const deploymentKey = buildModelDeploymentKey(kind, name);
+    const workloadMap = buildWorkloadMapForDeployments(
+      workloads,
+      pods,
+      kind === 'InferenceService' ? [model] : [],
+      kind === 'LLMInferenceService' ? [model] : [],
+    );
+    const aggregated = aggregateKueueStatusForModel(workloadMap[deploymentKey] ?? [], {
       activePodCount: countActiveModelDeploymentPods(deploymentKey, pods),
     });
     if (!aggregated) {
@@ -142,10 +155,9 @@ export const resolveKueueStatusForInferenceService = async (
     }
     return {
       ...aggregated,
-      queueName: inferenceService.metadata.labels?.[KUEUE_QUEUE_LABEL],
+      queueName: model.metadata.labels?.[KUEUE_QUEUE_LABEL],
     };
   } catch {
-    // RBAC denial or missing CRD — fall back to KServe-only status on the poll path.
     return null;
   }
 };

@@ -1,5 +1,7 @@
 import { k8sGetResource, k8sListResourceItems } from '@openshift/dynamic-plugin-sdk-utils';
 import { mockPodK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockPodK8sResource';
+import { WorkloadModel } from '@odh-dashboard/k8s-core/api/models';
+import { KUEUE_QUEUE_LABEL } from '@odh-dashboard/k8s-core/kueue/workloadStatus';
 import { mockLLMInferenceServiceK8sResource } from '@odh-dashboard/llmd-serving/__mocks__/mockLLMInferenceServiceK8sResource';
 import { fetchLLMdDeploymentStatus } from '../status';
 
@@ -59,6 +61,58 @@ describe('fetchLLMdDeploymentStatus', () => {
     const result = await fetchLLMdDeploymentStatus('test-llm-inference-service', 'test-project');
 
     expect(result?.status?.state).toBe('Loaded');
+    expect(result?.status?.stoppedStates?.isRunning).toBe(true);
+    expect(mockList).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a queued deployment starting even when its Ready condition is stale', async () => {
+    const service = mockLLMInferenceServiceK8sResource({ isReady: true });
+    service.metadata.labels = { ...service.metadata.labels, [KUEUE_QUEUE_LABEL]: 'queue' };
+    const pod = unschedulableWorkloadPod();
+    pod.metadata.uid = 'workload-pod';
+    pod.status = { phase: 'Pending' };
+    mockGet.mockResolvedValue(service as never);
+    mockList.mockResolvedValueOnce([pod] as never).mockResolvedValueOnce([
+      {
+        metadata: {
+          name: 'queued-workload',
+          ownerReferences: [{ kind: 'Pod', uid: pod.metadata.uid }],
+        },
+        spec: { queueName: 'queue' },
+        status: { conditions: [{ type: 'QuotaReserved', status: 'False', reason: 'Pending' }] },
+      },
+    ] as never);
+
+    const { signal } = new AbortController();
+    const result = await fetchLLMdDeploymentStatus('test-llm-inference-service', 'test-project', {
+      includeKueue: true,
+      signal,
+    });
+
+    expect(mockList).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        model: WorkloadModel,
+        queryOptions: expect.objectContaining({ ns: 'test-project' }),
+        fetchOptions: { requestInit: { signal } },
+      }),
+    );
+    expect(result?.status).toMatchObject({
+      state: 'Loaded',
+      kueueStatus: { status: 'Queued' },
+      stoppedStates: { isStarting: true, isRunning: false },
+    });
+  });
+
+  it('skips the Workload API when the Kueue capability is unavailable', async () => {
+    const service = mockLLMInferenceServiceK8sResource({ isReady: true });
+    service.metadata.labels = { ...service.metadata.labels, [KUEUE_QUEUE_LABEL]: 'queue' };
+    mockGet.mockResolvedValue(service as never);
+    mockList.mockResolvedValue([unschedulableWorkloadPod()] as never);
+
+    await fetchLLMdDeploymentStatus('test-llm-inference-service', 'test-project');
+
+    expect(mockList).toHaveBeenCalledTimes(1);
   });
 
   it('returns null when the InferenceService is gone', async () => {

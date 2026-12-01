@@ -376,7 +376,9 @@ describe('useAccessReview failure handling', () => {
     });
     // Errored reviews report loaded: false so consumers show their pending/
     // “checking” state — the 30s retry will settle it to a real verdict.
-    await waitFor(() => expect(result.current).toEqual([false, false]));
+    await act(async () => Promise.resolve());
+    expect(checkAccess).toHaveBeenCalledTimes(1);
+    expect(result.current).toEqual([false, false]);
   });
 
   it('should deny a synchronously throwing host service and stay pending (opt-in host)', async () => {
@@ -386,7 +388,9 @@ describe('useAccessReview failure handling', () => {
     const { result } = renderHook(() => useAccessReview(attributes), {
       wrapper: createWrapper(checkAccess, true),
     });
-    await waitFor(() => expect(result.current).toEqual([false, false]));
+    await act(async () => Promise.resolve());
+    expect(checkAccess).toHaveBeenCalledTimes(1);
+    expect(result.current).toEqual([false, false]);
   });
 
   it('should deny when no host provider is mounted', async () => {

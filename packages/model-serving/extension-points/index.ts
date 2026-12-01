@@ -304,9 +304,17 @@ export type ModelServingPlatformFetchDeploymentStatus<D extends Deployment = Dep
     'model-serving.platform/fetch-deployment-status',
     {
       platform: D['modelServingPlatformId'];
-      fetch: CodeRef<(name: string, namespace: string) => Promise<D | null>>;
+      fetch: CodeRef<
+        (
+          name: string,
+          namespace: string,
+          options?: DeploymentStatusFetchOptions,
+        ) => Promise<D | null>
+      >;
     }
   >;
+
+export type DeploymentStatusFetchOptions = K8sAPIOptions & { includeKueue?: boolean };
 
 export const isModelServingPlatformFetchDeploymentStatus = <D extends Deployment = Deployment>(
   extension: Extension,

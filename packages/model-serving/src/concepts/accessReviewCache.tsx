@@ -20,18 +20,23 @@ export const AccessReviewCacheProvider: React.FC<{ children: React.ReactNode }> 
 }) => {
   const core = React.useContext(HostApiCoreContext);
   const cacheRef = React.useRef(new Map<string, CacheEntry>());
+  const currentCoreRef = React.useRef(core);
   const generationRef = React.useRef(0);
 
   // A new host core value (different identity or transport) invalidates cached grants.
   // Layout effect: it must run before the children's review effects (passive) re-run on the
   // same commit, otherwise a row could be served a settled grant from the previous identity.
   React.useLayoutEffect(() => {
+    currentCoreRef.current = core;
     generationRef.current += 1;
     cacheRef.current.clear();
   }, [core]);
 
   const checkAccess = React.useCallback<HostApiCoreServices['checkAccess']>(
     async (attributes: Required<AccessReviewResourceAttributes>) => {
+      if (currentCoreRef.current !== core) {
+        throw new Error('Access review host has changed');
+      }
       const key = JSON.stringify(attributes);
       const cache = cacheRef.current;
       const cached = cache.get(key);

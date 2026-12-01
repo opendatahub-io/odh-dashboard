@@ -134,7 +134,7 @@ describe('useCanMakeNewDeployment', () => {
     });
   });
 
-  it('should disable deployment when Kueue is disabled for a Kueue-managed project', () => {
+  it('should explain the Kueue blocker while the permission check is pending', () => {
     mockUseKueueConfiguration.mockReturnValue({
       isKueueDisabled: true,
       isKueueFeatureEnabled: false,
@@ -142,7 +142,8 @@ describe('useCanMakeNewDeployment', () => {
       kueueFilteringState: KueueFilteringState.NO_PROFILES,
     });
 
-    const renderResult = testHook(useCanMakeNewDeployment)();
+    const project = mockProjectK8sResource({ k8sName: 'test-project' });
+    const renderResult = testHook(useCanMakeNewDeployment)(project);
 
     expect(renderResult).hookToStrictEqual({
       disabled: true,

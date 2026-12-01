@@ -1,6 +1,7 @@
 import type {
   DeploymentCondition,
   DeploymentStatus,
+  DeploymentStatusFetchOptions,
 } from '@odh-dashboard/model-serving/extension-points';
 import { toConditionStatus } from '@odh-dashboard/model-serving/extension-points';
 import {
@@ -15,6 +16,7 @@ import {
 } from '@openshift/dynamic-plugin-sdk-utils';
 import { SupportedArea } from '@odh-dashboard/plugin-core/areas';
 import type { K8sAPIOptions, K8sWatchResult, PodKind } from '@odh-dashboard/k8s-core';
+import { applyK8sAPIOptions } from '@odh-dashboard/k8s-core';
 import { PodModel } from '@odh-dashboard/k8s-core/api/models';
 import { groupVersionKind } from '@odh-dashboard/k8s-core/api/k8sUtils';
 import useK8sWatchResourceList from '@odh-dashboard/ui-core/hooks/useK8sWatchResourceList';
@@ -22,6 +24,8 @@ import { getModelDeploymentStoppedStates } from '@odh-dashboard/model-serving/ut
 import { getKueueSchedulingSubStep } from '@odh-dashboard/ui-core/kueue/statusInfo';
 import { KUEUE_STATUSES_PAST_ADMISSION } from '@odh-dashboard/k8s-core/kueue/types';
 import type { KueueWorkloadStatusWithMessage } from '@odh-dashboard/k8s-core/kueue/types';
+import { KUEUE_QUEUE_LABEL } from '@odh-dashboard/k8s-core/kueue/workloadStatus';
+import { resolveKueueStatusForModel } from '@odh-dashboard/model-serving/shared/kueue/workloads';
 import {
   LLMdDeployment,
   LLMInferenceServiceKind,
@@ -283,21 +287,19 @@ export const getLLMInferenceServiceStatusMessage = (
   return stateMessage;
 };
 
-/**
- * Fetch a single LLMd deployment's status by name (used by the deployment outcome
- * watcher). Kueue status is not resolved on this path: it is optional for the state
- * computation and unavailable on clusters without Kueue.
- */
 export const fetchLLMdDeploymentStatus = async (
   name: string,
   namespace: string,
+  options?: DeploymentStatusFetchOptions,
 ): Promise<LLMdDeployment | null> => {
   let inferenceService: LLMInferenceServiceKind;
   try {
-    inferenceService = await k8sGetResource<LLMInferenceServiceKind>({
-      model: LLMInferenceServiceModel,
-      queryOptions: { name, ns: namespace },
-    });
+    inferenceService = await k8sGetResource<LLMInferenceServiceKind>(
+      applyK8sAPIOptions(
+        { model: LLMInferenceServiceModel, queryOptions: { name, ns: namespace } },
+        options,
+      ),
+    );
   } catch (error) {
     if (error instanceof Error && error.message.includes('404')) {
       return null;
@@ -310,24 +312,40 @@ export const fetchLLMdDeploymentStatus = async (
   // Compute status with an empty pod list if listing fails.
   let deploymentPods: PodKind[] = [];
   try {
-    deploymentPods = await k8sListResourceItems<PodKind>({
-      model: PodModel,
-      queryOptions: {
-        ns: namespace,
-        queryParams: {
-          // getLLMdDeploymentStatus reads only the first pod; restrict to workload pods
-          // (the same restriction useWatchDeployments applies before its status call).
-          labelSelector: `app.kubernetes.io/part-of=llminferenceservice,app.kubernetes.io/name=${name},app.kubernetes.io/component=llminferenceservice-workload`,
+    deploymentPods = await k8sListResourceItems<PodKind>(
+      applyK8sAPIOptions(
+        {
+          model: PodModel,
+          queryOptions: {
+            ns: namespace,
+            queryParams: {
+              labelSelector: `app.kubernetes.io/part-of=llminferenceservice,app.kubernetes.io/name=${name},app.kubernetes.io/component=llminferenceservice-workload`,
+            },
+          },
         },
-      },
-    });
+        options,
+      ),
+    );
   } catch {
     // The LLMInferenceService status is authoritative for the state machine.
   }
 
+  const kueueStatus =
+    options?.includeKueue &&
+    deploymentPods.length > 0 &&
+    (inferenceService.metadata.labels?.[KUEUE_QUEUE_LABEL] ||
+      deploymentPods.some((pod) => pod.metadata.labels?.[KUEUE_QUEUE_LABEL]))
+      ? await resolveKueueStatusForModel(
+          'LLMInferenceService',
+          inferenceService,
+          deploymentPods,
+          options,
+        )
+      : null;
+
   return {
     modelServingPlatformId: SupportedArea.LLMD_SERVING,
     model: inferenceService,
-    status: getLLMdDeploymentStatus(inferenceService, deploymentPods),
+    status: getLLMdDeploymentStatus(inferenceService, deploymentPods, kueueStatus),
   };
 };

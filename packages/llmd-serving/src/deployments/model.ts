@@ -2,7 +2,7 @@ import {
   KnownLabels,
   MetadataAnnotation,
   SupportedModelFormats,
-  isModelServingCompatible,
+  getModelServingCompatibility,
   ModelServingCompatibleTypes,
 } from '@odh-dashboard/k8s-core';
 import {
@@ -42,6 +42,12 @@ export const applyModelLocation = (
   dryRun?: boolean,
 ): LLMInferenceServiceKind => {
   const result = structuredClone(llmdInferenceService);
+  const compatibleTypes = getModelServingCompatibility(
+    modelLocationData.connectionTypeObject ?? [],
+  );
+  const isS3 = compatibleTypes.includes(ModelServingCompatibleTypes.S3ObjectStorage);
+  const isOCI = compatibleTypes.includes(ModelServingCompatibleTypes.OCI);
+  const isURI = compatibleTypes.includes(ModelServingCompatibleTypes.URI);
   result.metadata.annotations = {
     ...result.metadata.annotations,
   };
@@ -55,28 +61,14 @@ export const applyModelLocation = (
     delete result.metadata.annotations[MetadataAnnotation.ConnectionName];
   }
   // Adds path annotation for S3
-  if (
-    modelLocationData.additionalFields.modelPath &&
-    modelLocationData.connectionTypeObject &&
-    isModelServingCompatible(
-      modelLocationData.connectionTypeObject ?? [],
-      ModelServingCompatibleTypes.S3ObjectStorage,
-    )
-  ) {
+  if (modelLocationData.additionalFields.modelPath && isS3) {
     result.metadata.annotations['opendatahub.io/connection-path'] =
       modelLocationData.additionalFields.modelPath;
   } else {
     delete result.metadata.annotations['opendatahub.io/connection-path'];
   }
   // Adds uri for OCI
-  if (
-    modelLocationData.additionalFields.modelUri &&
-    modelLocationData.connectionTypeObject &&
-    isModelServingCompatible(
-      modelLocationData.connectionTypeObject ?? [],
-      ModelServingCompatibleTypes.OCI,
-    )
-  ) {
+  if (modelLocationData.additionalFields.modelUri && isOCI) {
     result.spec.model = {
       ...result.spec.model,
       uri: modelLocationData.additionalFields.modelUri,
@@ -84,44 +76,31 @@ export const applyModelLocation = (
   }
   // Adds uri for URI connections: the llm-d controller requires a non-empty spec.model.uri even
   // though the value also lives in the connection Secret
-  if (
-    modelLocationData.connectionTypeObject &&
-    isModelServingCompatible(
-      modelLocationData.connectionTypeObject ?? [],
-      ModelServingCompatibleTypes.URI,
-    )
-  ) {
-    // The form's live URI wins; additionalFields.modelUri is the edit-time extraction
-    // and can be stale after the user edits the field.
+  if (isURI) {
     const uriValue =
-      modelLocationData.fieldValues.URI || modelLocationData.additionalFields.modelUri;
-    const uri = uriValue ? String(uriValue) : '';
-    if (uri) {
+      modelLocationData.fieldValues.URI ?? modelLocationData.additionalFields.modelUri;
+    if (uriValue != null || modelLocationData.type === ModelLocationType.EXISTING) {
       result.spec.model = {
         ...result.spec.model,
-        uri,
+        uri: String(uriValue ?? '').trim(),
       };
     }
   }
-  // Clear a stale spec.model.uri when the connection type is neither URI- nor
-  // OCI-compatible — both of those branches write a URI, so only clear when
-  // the location was switched to a type that doesn't produce one (matching
-  // the S3 annotation-delete pattern). Guarding on the OCI check prevents
-  // wiping the URI the OCI branch above just wrote for OCI-compatible types
-  // (which are URI-incompatible, so the URI branch's else would otherwise fire).
-  if (
+  const previousConnection =
+    llmdInferenceService.metadata.annotations?.[MetadataAnnotation.ConnectionName];
+  const selectedConnection = modelLocationData.connection;
+  const switchedConnection =
+    previousConnection && selectedConnection && previousConnection !== selectedConnection;
+  const switchedToS3 =
     result.spec.model.uri &&
-    modelLocationData.connectionTypeObject &&
-    !isModelServingCompatible(
-      modelLocationData.connectionTypeObject ?? [],
-      ModelServingCompatibleTypes.URI,
-    ) &&
-    !isModelServingCompatible(
-      modelLocationData.connectionTypeObject ?? [],
-      ModelServingCompatibleTypes.OCI,
-    )
-  ) {
-    result.spec.model = { ...result.spec.model, uri: '' };
+    getConnectionTypeFromUri(result.spec.model.uri) !== ModelServingCompatibleTypes.S3ObjectStorage;
+  if (isS3 && !isOCI && !isURI && (switchedToS3 || switchedConnection)) {
+    const bucket = modelLocationData.fieldValues.AWS_S3_BUCKET;
+    const path = modelLocationData.additionalFields.modelPath?.replace(/^\/+/, '');
+    result.spec.model = {
+      ...result.spec.model,
+      uri: typeof bucket === 'string' && bucket && path ? `s3://${bucket}/${path}` : '',
+    };
   }
   return result;
 };

@@ -1,4 +1,4 @@
-import type { ConnectionTypeConfigMapObj } from '@odh-dashboard/k8s-core';
+import { S3ConnectionTypeKeys, type ConnectionTypeConfigMapObj } from '@odh-dashboard/k8s-core';
 import { ModelLocationType } from '@odh-dashboard/model-serving/shared/types/form-data';
 import { mockLLMInferenceServiceK8sResource } from '../../__mocks__/mockLLMInferenceServiceK8sResource';
 import { applyDefaultScheduler, applyK8sNameAndNamespace, applyModelLocation } from '../model';
@@ -225,15 +225,13 @@ describe('applyModelLocation — stale URI clearing', () => {
       annotations: {},
     },
     data: {
-      fields: [
-        {
-          envVar: 'AWS_ACCESS_KEY_ID',
-          name: 'AWS Access Key ID',
-          type: 'text',
-          required: true,
-          properties: {},
-        },
-      ],
+      fields: S3ConnectionTypeKeys.map((envVar) => ({
+        envVar,
+        name: envVar,
+        type: 'text',
+        required: true,
+        properties: {},
+      })),
     },
   } as unknown as ConnectionTypeConfigMapObj;
 
@@ -261,24 +259,51 @@ describe('applyModelLocation — stale URI clearing', () => {
     expect(result.spec.model.uri).toBe('oci://registry/model:latest');
   });
 
-  it('should clear a stale spec.model.uri when switching to a non-URI, non-OCI type', () => {
+  it.each([false, true])('should preserve an existing S3 model URI (dry-run: %s)', (dryRun) => {
     const service = makeBaseService();
+    service.spec.model.uri = 's3://bucket/model';
 
     const result = applyModelLocation(
       service,
       {
-        type: ModelLocationType.NEW,
+        type: ModelLocationType.EXISTING,
         connectionTypeObject: s3ConnectionType,
+        connection: 's3-connection',
         fieldValues: {},
-        additionalFields: {},
+        additionalFields: { modelPath: 'model' },
       },
+      's3-connection',
       undefined,
-      undefined,
-      true,
+      dryRun,
     );
 
-    // S3 is neither URI- nor OCI-compatible — the stale URI should be cleared.
+    expect(result.spec.model.uri).toBe('s3://bucket/model');
+  });
+
+  it('should clear a previous model URI when the selected URI connection has no URI', () => {
+    const result = applyModelLocation(makeBaseService(), {
+      type: ModelLocationType.EXISTING,
+      connectionTypeObject: uriConnectionType,
+      connection: 'new-connection',
+      fieldValues: {},
+      additionalFields: {},
+    });
+
     expect(result.spec.model.uri).toBe('');
+  });
+
+  it('should replace a stale model URI with the selected S3 location', () => {
+    const service = makeBaseService();
+
+    const result = applyModelLocation(service, {
+      type: ModelLocationType.EXISTING,
+      connection: 's3-connection',
+      connectionTypeObject: s3ConnectionType,
+      fieldValues: { AWS_S3_BUCKET: 'bucket' },
+      additionalFields: { modelPath: '/path/to/model' },
+    });
+
+    expect(result.spec.model.uri).toBe('s3://bucket/path/to/model');
   });
 
   it('should NOT clear spec.model.uri for URI-compatible connection types', () => {

@@ -90,27 +90,17 @@ describe('AccessReviewCacheProvider', () => {
     // One persistent provider (as in the deployments table); only the consumer remounts,
     // the way rows do across pagination and filtering.
     let showConsumer = true;
-    const Harness: React.FC = () => {
-      const [reviewsAllowed, setReviewsAllowed] = React.useState(false);
-      return (
-        <HostApiCoreContext.Provider value={core}>
-          <AccessReviewCacheProvider>
-            {showConsumer ? <ReviewConsumer onSettled={setReviewsAllowed} /> : null}
-            <span>{String(reviewsAllowed)}</span>
-          </AccessReviewCacheProvider>
-        </HostApiCoreContext.Provider>
-      );
-    };
-
-    const ReviewConsumer: React.FC<{ onSettled: (allowed: boolean) => void }> = ({ onSettled }) => {
+    const ReviewConsumer: React.FC = () => {
       const [allowed, loaded] = useAccessReview(attributes);
-      React.useEffect(() => {
-        if (loaded) {
-          onSettled(allowed);
-        }
-      }, [allowed, loaded, onSettled]);
-      return null;
+      return loaded ? <span>{String(allowed)}</span> : null;
     };
+    const Harness: React.FC = () => (
+      <HostApiCoreContext.Provider value={core}>
+        <AccessReviewCacheProvider>
+          {showConsumer ? <ReviewConsumer /> : null}
+        </AccessReviewCacheProvider>
+      </HostApiCoreContext.Provider>
+    );
 
     const { rerender, getByText } = render(<Harness />);
     await waitFor(() => expect(getByText('true')).toBeInTheDocument());
@@ -221,6 +211,31 @@ describe('AccessReviewCacheProvider', () => {
 
     await waitFor(() => expect(getByText('false')).toBeInTheDocument());
     expect(coreB.checkAccess).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects a superseded callback before it can share a review with the current host', async () => {
+    const oldCheck = jest.fn().mockResolvedValue(true);
+    const newCheck = jest.fn().mockResolvedValue(false);
+    let core = createCore(oldCheck);
+    const wrapper: React.FC<React.PropsWithChildren> = ({ children }) => (
+      <HostApiCoreContext.Provider value={core}>
+        <AccessReviewCacheProvider>{children}</AccessReviewCacheProvider>
+      </HostApiCoreContext.Provider>
+    );
+    const { result, rerender } = renderHook(() => React.useContext(HostApiCoreContext), {
+      wrapper,
+    });
+    const staleCheckAccess = result.current.checkAccess;
+
+    core = createCore(newCheck);
+    rerender();
+
+    await Promise.all([
+      expect(staleCheckAccess(attributes)).rejects.toThrow('Access review host has changed'),
+      expect(result.current.checkAccess(attributes)).resolves.toBe(false),
+    ]);
+    expect(oldCheck).not.toHaveBeenCalled();
+    expect(newCheck).toHaveBeenCalledTimes(1);
   });
 
   it('does not let an in-flight review settle into the cache after the identity changed', async () => {

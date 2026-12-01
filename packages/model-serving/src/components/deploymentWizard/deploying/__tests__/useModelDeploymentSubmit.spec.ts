@@ -1,4 +1,9 @@
-import { act, renderHook } from '@testing-library/react';
+import * as React from 'react';
+import { act, renderHook, waitFor } from '@testing-library/react';
+import { PluginStoreProvider } from '@openshift/dynamic-plugin-sdk';
+import { PluginStore } from '@odh-dashboard/plugin-core';
+import { HostApiCoreContext, type HostApiCoreServices } from '@odh-dashboard/plugin-core/host-api';
+import { MODEL_SERVING_CREATE_ACCESS_REVIEW_FLAG } from '../../../../../extension-points/deployment-wizard';
 import { mockDeploymentWizardState } from '../../../../__tests__/mockUtils';
 import { useDeployMethod } from '../useDeployMethod';
 import { useWizardFieldApply } from '../../useWizardFieldApply';
@@ -7,7 +12,10 @@ import { useWizardFieldPostDeploy } from '../useWizardFieldPostDeploy';
 import { useModelDeploymentSubmit } from '../useModelDeploymentSubmit';
 import { useDeploymentOutcomeRegistrar } from '../../../../concepts/useModelDeploymentNotification';
 
-jest.mock('@odh-dashboard/plugin-core');
+jest.mock('@odh-dashboard/plugin-core', () => ({
+  ...jest.requireActual('@odh-dashboard/plugin-core'),
+  useSecretOps: jest.fn(),
+}));
 jest.mock('../useDeployMethod');
 jest.mock('../../useWizardFieldApply');
 jest.mock('../useWizardFieldPreDeploy');
@@ -17,13 +25,20 @@ jest.mock('../../../../shared/tracking/useModelDeployedTracking', () => ({
   useModelDeployedTracking: () => ({ fireModelDeployedTracking: jest.fn() }),
 }));
 
-const configureReadiness = (pending?: string) => {
+const configureReadiness = (pending?: string, platform = 'llmd-serving') => {
   jest.mocked(useDeployMethod).mockReturnValue({
     deployMethodLoaded: pending !== 'method',
     deployMethodErrors: [],
     deployMethod: {
-      properties: { platform: 'llmd-serving', supportsOverwrite: true },
-    } as NonNullable<ReturnType<typeof useDeployMethod>['deployMethod']>,
+      type: 'model-serving.deployment/deploy',
+      properties: {
+        platform,
+        isActive: true,
+        priority: 0,
+        supportsOverwrite: true,
+        deploy: jest.fn(),
+      },
+    },
   });
   jest.mocked(useWizardFieldApply).mockReturnValue({
     applyAllFieldDataFn: jest.fn(),
@@ -45,24 +60,45 @@ const configureReadiness = (pending?: string) => {
   });
 };
 
-const renderSubmit = () =>
-  renderHook(() =>
-    useModelDeploymentSubmit(
-      mockDeploymentWizardState().state,
-      { modelLocationData: { data: undefined } },
-      {
-        model: {
-          kind: 'LLMInferenceService',
-          apiVersion: 'serving.kserve.io/v1alpha2',
-          metadata: { name: 'test-model', namespace: 'test-project' },
+const renderSubmit = (
+  core?: HostApiCoreServices,
+  { initialNamespace = 'test-project', reviewCreateAccess = false } = {},
+) => {
+  const store = new PluginStore({});
+  if (reviewCreateAccess) {
+    store.setFeatureFlags({ [MODEL_SERVING_CREATE_ACCESS_REVIEW_FLAG]: true });
+  }
+
+  return renderHook(
+    ({ namespace }: { namespace: string } = { namespace: 'test-project' }) =>
+      useModelDeploymentSubmit(
+        mockDeploymentWizardState({ state: { project: { projectName: namespace } } }).state,
+        { modelLocationData: { data: undefined } },
+        {
+          model: {
+            kind: 'LLMInferenceService',
+            apiVersion: 'serving.kserve.io/v1alpha2',
+            metadata: { name: 'test-model', namespace },
+          },
         },
-      },
-      { isAllValid: true } as Parameters<typeof useModelDeploymentSubmit>[3],
-      {},
-      jest.fn(),
-      'yaml-edit',
-    ),
+        { isAllValid: true } as Parameters<typeof useModelDeploymentSubmit>[3],
+        {},
+        jest.fn(),
+        'yaml-edit',
+      ),
+    {
+      initialProps: { namespace: initialNamespace },
+      wrapper: ({ children }) =>
+        React.createElement(
+          PluginStoreProvider,
+          { store },
+          core
+            ? React.createElement(HostApiCoreContext.Provider, { value: core }, children)
+            : children,
+        ),
+    },
   );
+};
 
 describe('useModelDeploymentSubmit readiness', () => {
   beforeEach(() => {
@@ -72,6 +108,91 @@ describe('useModelDeploymentSubmit readiness', () => {
 
   it('should be ready when the method and all extensions are resolved', () => {
     expect(renderSubmit().result.current.isReady).toBe(true);
+  });
+
+  it('does not add a create review on a host that has not opted in', () => {
+    const checkAccess = jest.fn().mockResolvedValue(false);
+    const { result } = renderSubmit({
+      dashboardNamespace: 'application-namespace',
+      checkAccess,
+      fetchDashboardConfig: jest.fn(),
+      fetchClusterSettings: jest.fn(),
+      updateClusterSettings: jest.fn(),
+    });
+
+    expect(result.current.isReady).toBe(true);
+    expect(checkAccess).not.toHaveBeenCalled();
+  });
+
+  it('reviews the selected resource in the actual namespace and clears the verdict on change', async () => {
+    const checkAccess = jest.fn().mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    const { result, rerender } = renderSubmit(
+      {
+        dashboardNamespace: 'application-namespace',
+        checkAccess,
+        fetchDashboardConfig: jest.fn(),
+        fetchClusterSettings: jest.fn(),
+        updateClusterSettings: jest.fn(),
+      },
+      { initialNamespace: '', reviewCreateAccess: true },
+    );
+
+    expect(result.current.isReady).toBe(false);
+    expect(checkAccess).not.toHaveBeenCalled();
+    rerender({ namespace: 'test-project' });
+    await waitFor(() => expect(result.current.isReady).toBe(true));
+    expect(checkAccess).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        group: 'serving.kserve.io',
+        resource: 'llminferenceservices',
+        verb: 'create',
+        name: '',
+        namespace: 'test-project',
+      }),
+    );
+
+    rerender({ namespace: 'other-project' });
+    expect(result.current.isReady).toBe(false);
+    await waitFor(() =>
+      expect(checkAccess).toHaveBeenNthCalledWith(
+        2,
+        expect.objectContaining({
+          resource: 'llminferenceservices',
+          namespace: 'other-project',
+        }),
+      ),
+    );
+    await act(async () => result.current.onSave());
+    expect(result.current.submitError?.message).toContain('You do not have permission');
+  });
+
+  it('does not reuse permission for another platform when the deployment method changes', async () => {
+    const checkAccess = jest.fn().mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    const { result, rerender } = renderSubmit(
+      {
+        dashboardNamespace: 'application-namespace',
+        checkAccess,
+        fetchDashboardConfig: jest.fn(),
+        fetchClusterSettings: jest.fn(),
+        updateClusterSettings: jest.fn(),
+      },
+      { reviewCreateAccess: true },
+    );
+
+    await waitFor(() => expect(result.current.isReady).toBe(true));
+    configureReadiness(undefined, 'kserve');
+    rerender({ namespace: 'test-project' });
+
+    expect(result.current.isReady).toBe(false);
+    await waitFor(() =>
+      expect(checkAccess).toHaveBeenNthCalledWith(
+        2,
+        expect.objectContaining({ resource: 'inferenceservices', namespace: 'test-project' }),
+      ),
+    );
+    await act(async () => result.current.onSave());
+    expect(result.current.submitError?.message).toContain('You do not have permission');
   });
 
   it('should resolve readiness but remain not ready when no deployment method can be inferred', async () => {

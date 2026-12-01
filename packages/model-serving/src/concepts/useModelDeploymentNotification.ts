@@ -7,6 +7,7 @@ import {
   type RepollNotificationWatcherResponse,
 } from '@odh-dashboard/ui-core';
 import { useResolvedExtensions } from '@odh-dashboard/plugin-core';
+import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { FAST_POLL_INTERVAL } from '@odh-dashboard/ui-core/utilities';
 import { ModelDeploymentState } from '@odh-dashboard/model-serving/shared';
 import { Deployment, isModelServingPlatformFetchDeploymentStatus } from '../../extension-points';
@@ -16,6 +17,7 @@ import { Deployment, isModelServingPlatformFetchDeploymentStatus } from '../../e
  * resolve well within this budget; exceeding it means something is structurally
  * wrong and no toast would ever fire anyway. */
 const MAX_EXTENSION_WAIT_POLLS = 30;
+const MAX_EDIT_RECONCILIATION_POLLS = 10;
 
 /** Total poll cap for the outcome watcher — bounds the time the watcher can spend
  * REPOLLing on a non-terminal state (e.g. a Kueue-gated deployment that is never
@@ -61,6 +63,8 @@ export type DeploymentOutcomeWatchOptions = {
    * observed. Leave off for restart flows, where the pre-existing status may be stale.
    */
   immediateFailure?: boolean;
+  waitForEditReconciliation?: boolean;
+  previousGeneration?: number;
 };
 
 /**
@@ -84,6 +88,7 @@ export const useDeploymentOutcomeRegistrar = (): DeploymentOutcomeRegistrar => {
   const navigate = useNavigate();
   const notification = useNotification();
   const { registerNotification } = React.useContext(NotificationWatcherContext);
+  const { status: includeKueue } = useIsAreaAvailable(SupportedArea.KUEUE);
   const [fetchDeploymentExtensions, fetchDeploymentExtensionsLoaded] = useResolvedExtensions(
     isModelServingPlatformFetchDeploymentStatus,
   );
@@ -102,8 +107,17 @@ export const useDeploymentOutcomeRegistrar = (): DeploymentOutcomeRegistrar => {
 
   const registerDeploymentOutcome = React.useCallback(
     (deployment: Deployment, options?: DeploymentOutcomeWatchOptions) => {
-      const { immediateFailure = false } = options ?? {};
-      const { namespace } = deployment.model.metadata;
+      const {
+        immediateFailure = false,
+        waitForEditReconciliation = false,
+        previousGeneration,
+      } = options ?? {};
+      const { namespace, generation } = deployment.model.metadata;
+      const expectedGeneration =
+        previousGeneration != null && generation != null && generation > previousGeneration
+          ? generation
+          : undefined;
+      let awaitingEdit = waitForEditReconciliation;
       let extensionWaitPolls = 0;
       let totalPolls = 0;
       let slowPolls = 0;
@@ -113,7 +127,7 @@ export const useDeploymentOutcomeRegistrar = (): DeploymentOutcomeRegistrar => {
 
       registerNotification({
         callbackDelay: FAST_POLL_INTERVAL,
-        callback: async () => {
+        callback: async (signal) => {
           try {
             totalPolls += 1;
             // Cap applies only to never-progressed deployments (see MAX_TOTAL_POLLS);
@@ -161,7 +175,11 @@ export const useDeploymentOutcomeRegistrar = (): DeploymentOutcomeRegistrar => {
             const fetchedDeployment = await fetchDeploymentExtension.properties.fetch(
               deployment.model.metadata.name,
               deployment.model.metadata.namespace,
+              { signal, includeKueue },
             );
+            if (signal.aborted) {
+              return { status: NotificationResponseStatus.STOP };
+            }
             const deploymentStatus = fetchedDeployment?.status;
 
             const currentStatus = deploymentStatus;
@@ -170,15 +188,38 @@ export const useDeploymentOutcomeRegistrar = (): DeploymentOutcomeRegistrar => {
             }
 
             const deploymentState = currentStatus.state;
-            if (isProgressingState(deploymentState)) {
-              hasObservedProgress = true;
-            }
             const {
               isStarting: isStartingState,
               isRunning: isRunningState,
               isStopped: isStoppedState,
             } = currentStatus.stoppedStates || {};
             const isFailedState = deploymentState === ModelDeploymentState.FAILED_TO_LOAD;
+            const isLoadedState = deploymentState === ModelDeploymentState.LOADED;
+            if (isStartingState && (isFailedState || isLoadedState)) {
+              return repoll();
+            }
+
+            let observedEditGeneration = false;
+            if (awaitingEdit && !isStoppedState) {
+              const observedGeneration = fetchedDeployment.model.status?.observedGeneration;
+              if (expectedGeneration != null && typeof observedGeneration === 'number') {
+                if (observedGeneration < expectedGeneration) {
+                  return repoll();
+                }
+                observedEditGeneration = true;
+              } else if (isFailedState || isLoadedState) {
+                if (totalPolls <= MAX_EDIT_RECONCILIATION_POLLS) {
+                  return repoll();
+                }
+              }
+              awaitingEdit =
+                !observedEditGeneration &&
+                deploymentState !== ModelDeploymentState.PENDING &&
+                deploymentState !== ModelDeploymentState.LOADING;
+            }
+            if (isProgressingState(deploymentState)) {
+              hasObservedProgress = true;
+            }
 
             // Track previous state of the deployment
             let lastState = lastSeenState(deployment);
@@ -202,6 +243,7 @@ export const useDeploymentOutcomeRegistrar = (): DeploymentOutcomeRegistrar => {
               isFailedState &&
               (lastState === ModelDeploymentState.PENDING ||
                 lastState === ModelDeploymentState.LOADING ||
+                observedEditGeneration ||
                 (immediateFailure &&
                   (lastState === null || lastState === ModelDeploymentState.UNKNOWN)));
 
@@ -220,7 +262,10 @@ export const useDeploymentOutcomeRegistrar = (): DeploymentOutcomeRegistrar => {
               return { status: NotificationResponseStatus.STOP };
             }
 
-            if (isRunningState && lastState === ModelDeploymentState.LOADED) {
+            if (
+              isRunningState &&
+              (lastState === ModelDeploymentState.LOADED || observedEditGeneration)
+            ) {
               // Model is running, stop polling
               return { status: NotificationResponseStatus.STOP };
             }
@@ -247,6 +292,9 @@ export const useDeploymentOutcomeRegistrar = (): DeploymentOutcomeRegistrar => {
 
             return { status: NotificationResponseStatus.STOP };
           } catch (error: unknown) {
+            if (signal.aborted) {
+              return { status: NotificationResponseStatus.STOP };
+            }
             // If we can't fetch the inference service, it was probably deleted
             const errorMessage = error instanceof Error ? error.message : String(error);
             if (errorMessage.includes('404') || errorMessage.includes('not found')) {
@@ -262,7 +310,7 @@ export const useDeploymentOutcomeRegistrar = (): DeploymentOutcomeRegistrar => {
         },
       });
     },
-    [registerNotification, navigate, notification],
+    [registerNotification, navigate, notification, includeKueue],
   );
 
   return { registerDeploymentOutcome, outcomeExtensionsLoaded: fetchDeploymentExtensionsLoaded };

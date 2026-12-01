@@ -70,7 +70,13 @@ export const useCanMakeNewDeployment = (
 
   const disabled =
     isMissingTemplates || isKueueDisabled || isMissingDeployMethods || isCreateBlocked;
-  const disabledReason = isCreateBlocked
+  const disabledReason = isMissingTemplates
+    ? 'At least one serving runtime must be enabled to deploy a model. Contact your administrator.'
+    : isKueueDisabled
+    ? 'Kueue is not enabled. Contact your administrator.'
+    : isMissingDeployMethods
+    ? 'At least one model serving platform must be enabled to deploy a model. Contact your administrator.'
+    : isCreateBlocked
     ? reviewsSettled
       ? hasGenuineDenial
         ? hasUnverifiableReview
@@ -78,12 +84,6 @@ export const useCanMakeNewDeployment = (
           : 'Deploying models is not available in this project. Contact your administrator if you believe you should have access.'
         : 'Unable to verify your permission to deploy models in this project. Try again later.'
       : 'Checking your permission to deploy models in this project…'
-    : isMissingTemplates
-    ? 'At least one serving runtime must be enabled to deploy a model. Contact your administrator.'
-    : isKueueDisabled
-    ? 'Kueue is not enabled. Contact your administrator.'
-    : isMissingDeployMethods
-    ? 'At least one model serving platform must be enabled to deploy a model. Contact your administrator.'
     : 'Deploying a model is not possible. Contact your administrator.';
 
   return { disabled, disabledReason };

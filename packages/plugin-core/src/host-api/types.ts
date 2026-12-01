@@ -58,14 +58,6 @@ export type HostApiCoreServices = {
   userName?: string;
 
   /**
-   * Whether the host supports OpenShift serving-runtime Templates
-   * (template.openshift.io). Hosts that do not (e.g. RHAII on xKS) set this false;
-   * consumers must not issue direct template API requests when it is false. Optional:
-   * defaults to true for backward compatibility with hosts that don't set it.
-   */
-  supportsTemplates?: boolean;
-
-  /**
    * Opt-in: retry errored SelfSubjectAccessReviews instead of settling them as
    * denied. Hosts whose checkAccess transport can fail transiently (e.g. RHAII
    * behind a gateway) set this true so a transient failure keeps gated UI in its
@@ -131,6 +123,9 @@ export type HostApiInfraServices = {
  * Provided via HostApiContext (the domain bridge).
  */
 export type HostApiServices = {
+  /** Whether the host supports OpenShift serving runtime templates. Defaults to true. */
+  supportsTemplates?: boolean;
+
   /** Watch serving runtime templates in a namespace. Returns a K8s watch-style tuple. */
   useTemplates: (namespace?: string) => K8sWatchResult<TemplateKind[]>;
 

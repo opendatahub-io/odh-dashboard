@@ -20,6 +20,8 @@ import type {
 } from '../src/shared/wizard-fields';
 import type { ExternalDataMap } from '../src/components/deploymentWizard/ExternalDataLoader';
 
+export const MODEL_SERVING_CREATE_ACCESS_REVIEW_FLAG = 'model-serving-create-access-review';
+
 export type ModelServingDeploymentFormDataExtension<D extends Deployment = Deployment> = Extension<
   'model-serving.deployment/form-data',
   {

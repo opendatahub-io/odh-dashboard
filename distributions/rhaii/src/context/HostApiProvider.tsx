@@ -124,8 +124,6 @@ const patchSecretWithProtocolAnnotation = (
 const createCoreApi = (dashboardNamespace: string, userName?: string): HostApiCoreServices => ({
   dashboardNamespace,
   userName,
-  // RHAII runs on xKS: no OpenShift Template CRDs, no template.openshift.io traffic.
-  supportsTemplates: false,
   // Transient gateway failures must not settle as false denials — see
   // HostApiCoreServices.retryFailedAccessReviews.
   retryFailedAccessReviews: true,
@@ -189,6 +187,7 @@ const setProjectServingPlatform: HostApiServices['setProjectServingPlatform'] = 
 const EMPTY_TEMPLATES_RESULT: K8sWatchResult<TemplateKind[]> = [[], true, undefined];
 
 const hostApi: HostApiServices = {
+  supportsTemplates: false,
   useTemplates: () => EMPTY_TEMPLATES_RESULT,
   setProjectServingPlatform,
   useWatchConnectionTypes,

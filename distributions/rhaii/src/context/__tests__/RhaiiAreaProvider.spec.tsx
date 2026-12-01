@@ -3,6 +3,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import { PluginStoreProvider, useFeatureFlag } from '@openshift/dynamic-plugin-sdk';
 import { PluginStore } from '@odh-dashboard/plugin-core';
 import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
+import { MODEL_SERVING_CREATE_ACCESS_REVIEW_FLAG } from '@odh-dashboard/model-serving/extension-points/deployment-wizard';
 import AppBootstrapProvider from '../AppBootstrapProvider';
 import RhaiiAreaProvider from '../RhaiiAreaProvider';
 
@@ -56,9 +57,10 @@ const AreaProviders: FC<PropsWithChildren> = ({ children }) => (
 const AreaFlagProbe: FC = () => {
   const [llmdFlag] = useFeatureFlag('llmd-serving');
   const [kserveFlag] = useFeatureFlag('kserve');
+  const [createAccessReviewFlag] = useFeatureFlag(MODEL_SERVING_CREATE_ACCESS_REVIEW_FLAG);
   const modelServingArea = useIsAreaAvailable(SupportedArea.MODEL_SERVING).status;
   return (
-    <span data-testid="area-flags">
+    <span data-testid="area-flags" data-create-access-review={String(createAccessReviewFlag)}>
       {[
         `llmd:${String(llmdFlag)}`,
         `kserve:${String(kserveFlag)}`,
@@ -94,6 +96,7 @@ describe('RhaiiAreaProvider serving capability discovery', () => {
         'llmd:true kserve:true model-serving:true',
       ),
     );
+    expect(screen.getByTestId('area-flags')).toHaveAttribute('data-create-access-review', 'true');
   });
 
   it('should gate the serving areas when neither pinned version is served', async () => {

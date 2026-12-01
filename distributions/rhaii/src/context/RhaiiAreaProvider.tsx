@@ -1,6 +1,7 @@
 import React, { useLayoutEffect, useMemo, useState, type FC, type PropsWithChildren } from 'react';
 import { useFeatureFlag, usePluginStore } from '@openshift/dynamic-plugin-sdk';
 import { Alert, AlertActionLink } from '@patternfly/react-core';
+import { MODEL_SERVING_CREATE_ACCESS_REVIEW_FLAG } from '@odh-dashboard/model-serving/extension-points/deployment-wizard';
 import {
   AreaContext,
   SupportedArea,
@@ -69,7 +70,7 @@ const RhaiiAreaProvider: FC<PropsWithChildren> = ({ children }) => {
 
   const [areaFlagsApplied, setAreaFlagsApplied] = useState(false);
   useLayoutEffect(() => {
-    pluginStore.setFeatureFlags(areaFlags);
+    pluginStore.setFeatureFlags({ ...areaFlags, [MODEL_SERVING_CREATE_ACCESS_REVIEW_FLAG]: true });
     setAreaFlagsApplied(true);
   }, [pluginStore, areaFlags]);
 

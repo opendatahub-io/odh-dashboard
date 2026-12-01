@@ -2,15 +2,9 @@ import * as React from 'react';
 import { renderHook } from '@odh-dashboard/jest-config/hooks';
 import { waitFor } from '@testing-library/react';
 import type { TemplateKind } from '@odh-dashboard/k8s-core';
-import { HostApiCoreContext, type HostApiCoreServices } from '@odh-dashboard/plugin-core/host-api';
-import { useTemplates } from '@odh-dashboard/plugin-core/host-api';
+import { HostApiContext, useTemplates } from '@odh-dashboard/plugin-core/host-api';
 import { k8sGetResource, k8sListResourceItems } from '@openshift/dynamic-plugin-sdk-utils';
 import { useFetchTemplate, useFetchTemplates } from '../template';
-
-jest.mock('@odh-dashboard/plugin-core/host-api', () => ({
-  ...jest.requireActual('@odh-dashboard/plugin-core/host-api'),
-  useTemplates: jest.fn(),
-}));
 
 jest.mock('@openshift/dynamic-plugin-sdk-utils', () => ({
   k8sGetResource: jest.fn(),
@@ -19,7 +13,10 @@ jest.mock('@openshift/dynamic-plugin-sdk-utils', () => ({
 
 const mockK8sListResourceItems = jest.mocked(k8sListResourceItems);
 
-const mockUseTemplates = jest.mocked(useTemplates);
+const mockUseTemplates = jest.fn<
+  ReturnType<typeof useTemplates>,
+  Parameters<typeof useTemplates>
+>();
 const mockK8sGetResource = jest.mocked(k8sGetResource);
 
 const makeTemplate = (name: string): TemplateKind =>
@@ -30,20 +27,15 @@ const makeTemplate = (name: string): TemplateKind =>
     objects: [{ metadata: { name } }],
   } as unknown as TemplateKind);
 
-const makeCoreServices = (supportsTemplates?: boolean): HostApiCoreServices =>
-  ({
-    dashboardNamespace: 'opendatahub',
-    supportsTemplates,
-    checkAccess: jest.fn(),
-    fetchDashboardConfig: jest.fn(),
-    fetchClusterSettings: jest.fn(),
-    updateClusterSettings: jest.fn(),
-  } as unknown as HostApiCoreServices);
-
-const makeWrapper = (core: HostApiCoreServices) => {
-  const TestWrapper: React.FC<{ children?: React.ReactNode }> = ({ children }) => (
-    <HostApiCoreContext.Provider value={core}>{children}</HostApiCoreContext.Provider>
-  );
+const makeWrapper = (supportsTemplates?: boolean) => {
+  const TestWrapper: React.FC<React.PropsWithChildren> = ({ children }) => {
+    const hostApi = React.useContext(HostApiContext);
+    const value = React.useMemo(
+      () => ({ ...hostApi, supportsTemplates, useTemplates: mockUseTemplates }),
+      [hostApi],
+    );
+    return <HostApiContext.Provider value={value}>{children}</HostApiContext.Provider>;
+  };
   return TestWrapper;
 };
 
@@ -57,7 +49,7 @@ describe('useFetchTemplate', () => {
     mockUseTemplates.mockReturnValue([[template], true, undefined]);
 
     const { result } = renderHook(() => useFetchTemplate('my-template', 'test-project', true), {
-      wrapper: makeWrapper(makeCoreServices(true)),
+      wrapper: makeWrapper(true),
     });
 
     await waitFor(() => expect(result.current.loaded).toBe(true));
@@ -65,31 +57,34 @@ describe('useFetchTemplate', () => {
     expect(mockK8sGetResource).not.toHaveBeenCalled();
   });
 
-  it('falls back to a direct k8sGetResource when the bridged list misses and the host supports templates', async () => {
-    const otherTemplate = makeTemplate('other-template');
-    const directTemplate = makeTemplate('my-template');
-    mockUseTemplates.mockReturnValue([[otherTemplate], true, undefined]);
-    mockK8sGetResource.mockResolvedValue(directTemplate);
+  it.each([undefined, new Error('Template watch failed')])(
+    'falls back to a direct lookup when the bridge misses the template (%s)',
+    async (error) => {
+      const otherTemplate = { ...makeTemplate('other-template'), objects: [] };
+      const directTemplate = makeTemplate('my-template');
+      mockUseTemplates.mockReturnValue([[otherTemplate], !error, error]);
+      mockK8sGetResource.mockResolvedValue(directTemplate);
 
-    const { result } = renderHook(() => useFetchTemplate('my-template', 'test-project', true), {
-      wrapper: makeWrapper(makeCoreServices(true)),
-    });
+      const { result } = renderHook(() => useFetchTemplate('my-template', 'test-project', true), {
+        wrapper: makeWrapper(true),
+      });
 
-    await waitFor(() => expect(result.current.loaded).toBe(true));
-    expect(result.current.data).toEqual(directTemplate);
-    expect(mockK8sGetResource).toHaveBeenCalledTimes(1);
-    expect(mockK8sGetResource).toHaveBeenCalledWith(
-      expect.objectContaining({
-        queryOptions: { ns: 'test-project', name: 'my-template' },
-      }),
-    );
-  });
+      await waitFor(() => expect(result.current.loaded).toBe(true));
+      expect(result.current.data).toEqual(directTemplate);
+      expect(mockK8sGetResource).toHaveBeenCalledTimes(1);
+      expect(mockK8sGetResource).toHaveBeenCalledWith(
+        expect.objectContaining({
+          queryOptions: { ns: 'test-project', name: 'my-template' },
+        }),
+      );
+    },
+  );
 
   it('issues no direct request and stays unloaded when the host does not support templates', async () => {
     mockUseTemplates.mockReturnValue([[], true, undefined]);
 
     const { result } = renderHook(() => useFetchTemplate('my-template', 'test-project', true), {
-      wrapper: makeWrapper(makeCoreServices(false)),
+      wrapper: makeWrapper(false),
     });
 
     // Give the hook time to settle — it must NOT transition to loaded.
@@ -106,7 +101,7 @@ describe('useFetchTemplate', () => {
     mockK8sGetResource.mockResolvedValue(directTemplate);
 
     const { result } = renderHook(() => useFetchTemplate('my-template', 'test-project', true), {
-      wrapper: makeWrapper(makeCoreServices(undefined)),
+      wrapper: makeWrapper(undefined),
     });
 
     await waitFor(() => expect(result.current.loaded).toBe(true));
@@ -118,7 +113,7 @@ describe('useFetchTemplate', () => {
     mockUseTemplates.mockReturnValue([[], true, undefined]);
 
     const { result } = renderHook(() => useFetchTemplate('my-template', 'test-project', false), {
-      wrapper: makeWrapper(makeCoreServices(true)),
+      wrapper: makeWrapper(true),
     });
 
     await waitFor(() => expect(mockUseTemplates).toHaveBeenCalled());
@@ -142,7 +137,7 @@ describe('useFetchTemplates identity churn (RHAII stub shape)', () => {
     });
 
     const { result } = renderHook(() => useFetchTemplates('opendatahub'), {
-      wrapper: makeWrapper(makeCoreServices(false)),
+      wrapper: makeWrapper(false),
     });
 
     // Let any pending microtasks/effect loops run
@@ -155,6 +150,7 @@ describe('useFetchTemplates identity churn (RHAII stub shape)', () => {
     // If a re-render loop exists, calls grows unboundedly during the wait window.
     // A healthy mount settles at a handful of renders.
     expect(calls).toBeLessThan(50);
+    expect(mockK8sListResourceItems).not.toHaveBeenCalled();
   });
 
   it('ODH-like host: direct list is the authoritative source when supportsTemplates is true', async () => {
@@ -164,7 +160,7 @@ describe('useFetchTemplates identity churn (RHAII stub shape)', () => {
     mockK8sListResourceItems.mockResolvedValue([makeTemplate('direct-template')]);
 
     const { result } = renderHook(() => useFetchTemplates('test-project'), {
-      wrapper: makeWrapper(makeCoreServices(true)),
+      wrapper: makeWrapper(true),
     });
 
     await waitFor(() => expect(result.current.loaded).toBe(true));

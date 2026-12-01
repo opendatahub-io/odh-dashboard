@@ -321,6 +321,11 @@ const namespaceBody = (
 });
 
 describe('RHAII host templates stub', () => {
+  it('reports templates as unsupported through the domain bridge', () => {
+    const { result } = renderHook(useHostApi, { wrapper: HostApiProvider });
+    expect(result.current.supportsTemplates).toBe(false);
+  });
+
   it('returns a referentially stable result', () => {
     // Consumers memoize and compare by identity (e.g. useFetchTemplates' stub memo,
     // HookNotify's effect deps); a per-call fresh array would retrigger their effects

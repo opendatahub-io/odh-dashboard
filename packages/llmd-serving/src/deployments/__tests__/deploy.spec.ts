@@ -1,5 +1,7 @@
 import { testHook } from '@odh-dashboard/jest-config/hooks';
+import { S3ConnectionTypeKeys, URIConnectionTypeKeys } from '@odh-dashboard/k8s-core';
 import type { ContainerResources, PodSpec } from '@odh-dashboard/k8s-core';
+import { mockConnectionTypeConfigMapObj } from '@odh-dashboard/k8s-core/__mocks__/mockConnectionType';
 import { useDashboardNamespace } from '@odh-dashboard/plugin-core';
 import { useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import type {
@@ -15,8 +17,10 @@ import {
   type WizardFormData,
 } from '@odh-dashboard/model-serving/shared/types/form-data';
 import { mockLLMInferenceServiceK8sResource } from '../../__mocks__/mockLLMInferenceServiceK8sResource';
+import { updateLLMInferenceService } from '../../api/LLMInferenceService';
+import { resolveHfTokenSecretName } from '../../hfTokenSecret';
 import type { LLMdDeployment, LLMInferenceServiceKind } from '../../types';
-import { assembleLLMdDeployment } from '../deploy';
+import { assembleLLMdDeployment, deployLLMdDeployment } from '../deploy';
 import { extractHardwareProfileConfig } from '../hardware';
 
 jest.mock('@odh-dashboard/plugin-core', () => ({
@@ -30,6 +34,11 @@ jest.mock('@odh-dashboard/plugin-core/areas', () => ({
 jest.mock('@odh-dashboard/hardware-profiles/pages/useHardwareProfilesByFeatureVisibility');
 jest.mock('@odh-dashboard/hardware-profiles/shared/useResourceClaimTemplateNames', () => ({
   useResourceClaimTemplateNames: jest.fn(),
+}));
+jest.mock('../../api/LLMInferenceService');
+jest.mock('../../hfTokenSecret', () => ({
+  ...jest.requireActual('../../hfTokenSecret'),
+  resolveHfTokenSecretName: jest.fn(),
 }));
 
 const mockUseDashboardNamespace = jest.mocked(useDashboardNamespace);
@@ -82,6 +91,7 @@ const wizardData = (
       environmentVariables: { data: undefined },
       modelAvailability: { data: undefined },
       tokenAuthentication: { data: [] },
+      huggingFaceApiKey: { data: undefined },
       modelServer: { data: undefined },
       deploymentMethod: undefined,
     },
@@ -97,6 +107,74 @@ const existingDRADeployment = (annotations: Record<string, string>): LLMdDeploym
   }
   return { modelServingPlatformId: 'llmd-serving', model };
 };
+
+describe('deployLLMdDeployment', () => {
+  const stateWithExistingConnection = (fields: string[]) => {
+    const { state } = wizardData(draHardwareProfileConfig());
+    state.modelLocationData.data = {
+      type: ModelLocationType.EXISTING,
+      connection: 'model-connection',
+      connectionTypeObject: mockConnectionTypeConfigMapObj({
+        fields: fields.map((envVar) => ({
+          type: 'short-text',
+          name: envVar,
+          envVar,
+          required: true,
+          properties: {},
+        })),
+      }),
+      fieldValues: {},
+      additionalFields: {},
+    };
+    return state;
+  };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it.each([
+    [URIConnectionTypeKeys, 'The selected connection has no model URI'],
+    [S3ConnectionTypeKeys, 'The selected S3 location requires a bucket and model path'],
+  ])(
+    'rejects a missing model URI for %j before accessing credentials or updating',
+    async (fields, message) => {
+      const state = stateWithExistingConnection(fields);
+      const existingDeployment = {
+        modelServingPlatformId: 'llmd-serving',
+        model: mockLLMInferenceServiceK8sResource({ modelUri: 'hf://original/model' }),
+      };
+      const model = mockLLMInferenceServiceK8sResource({ modelUri: '' });
+
+      await expect(
+        deployLLMdDeployment(state, {}, 'test-project', existingDeployment, model),
+      ).rejects.toThrow(message);
+      expect(resolveHfTokenSecretName).not.toHaveBeenCalled();
+      expect(updateLLMInferenceService).not.toHaveBeenCalled();
+    },
+  );
+
+  it('passes an existing S3 model URI through to the dry-run update', async () => {
+    const state = stateWithExistingConnection(S3ConnectionTypeKeys);
+    const model = mockLLMInferenceServiceK8sResource({ modelUri: 's3://bucket/model' });
+    const existingDeployment = { modelServingPlatformId: 'llmd-serving', model };
+    jest.mocked(updateLLMInferenceService).mockResolvedValue(model);
+
+    await expect(
+      deployLLMdDeployment(
+        state,
+        {},
+        'test-project',
+        existingDeployment,
+        model,
+        undefined,
+        undefined,
+        true,
+      ),
+    ).resolves.toEqual(existingDeployment);
+    expect(updateLLMInferenceService).toHaveBeenCalledWith(model, { dryRun: true });
+  });
+});
 
 describe('assembleLLMdDeployment', () => {
   it('should keep the resource claims and the resource version when the same DRA hardware profile stays selected', () => {
