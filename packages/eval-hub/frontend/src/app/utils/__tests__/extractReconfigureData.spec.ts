@@ -368,6 +368,44 @@ describe('extractReconfigureData', () => {
     expect(result.collectionThresholdMetric).toBe('output_tokens_per_second');
   });
 
+  it('should match index-less results by occurrence when collection benchmark IDs repeat', () => {
+    const job = mockEvaluationJob({ collectionId: 'repeated-benchmark' });
+    job.collection = {
+      id: 'repeated-benchmark',
+      benchmarks: [
+        {
+          id: 'load_test',
+          primary_score: { metric: 'accuracy', lower_is_better: false },
+        },
+        {
+          id: 'load_test',
+          primary_score: { metric: 'output_tokens_per_second', lower_is_better: false },
+        },
+      ],
+    };
+    job.benchmarks = null;
+    job.pass_criteria = { threshold: 42.5 };
+    job.results.benchmarks = [
+      {
+        id: 'load_test',
+        test: { primary_score: 0.8, primary_score_metric: 'accuracy', lower_is_better: false },
+      },
+      {
+        id: 'load_test',
+        test: {
+          primary_score: 84.2,
+          primary_score_metric: 'output_tokens_per_second',
+          lower_is_better: false,
+        },
+      },
+    ];
+
+    const result = extractReconfigureData(job, []);
+
+    expect(result.collectionThresholdMetric).toBeNull();
+    expect(result.threshold).toBe(42.5);
+  });
+
   it('should keep a raw aggregate when only some benchmark results report their metrics', () => {
     const job = mockEvaluationJob({ collectionId: 'partial-guidellm' });
     job.collection = {

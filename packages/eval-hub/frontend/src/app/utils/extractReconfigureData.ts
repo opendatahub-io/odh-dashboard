@@ -103,10 +103,9 @@ const extractReconfigureData = (
   const resultBenchmarks = job.results.benchmarks;
   const selectedPrimaryScores = effectiveBenchmarks?.map((benchmark, index) => {
     const result = resultBenchmarks?.find(
-      (item) =>
+      (item, resultIndex) =>
         item.id === benchmark.id &&
-        (item.benchmark_index === undefined ||
-          item.benchmark_index === (benchmark.benchmark_index ?? index)),
+        (item.benchmark_index ?? resultIndex) === (benchmark.benchmark_index ?? index),
     );
     return {
       metric: result?.test?.primary_score_metric ?? benchmark.primary_score?.metric,
