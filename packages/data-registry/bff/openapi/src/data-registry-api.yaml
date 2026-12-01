@@ -308,13 +308,17 @@ paths:
         Not implemented. This Data Registry deployment supports Iceberg list,
         exists, and load only. Catalog registration of iceberg-format rows uses
         `POST …/generic-tables` with `format: iceberg`.
+
+        The request body is optional and ignored. Feast always returns 501,
+        including when the body is omitted.
       tags:
         - tables
       parameters:
         - $ref: '#/components/parameters/project'
         - $ref: '#/components/parameters/collection'
       requestBody:
-        required: true
+        required: false
+        description: Ignored. This operation always returns 501.
         content:
           application/json:
             schema:
@@ -383,6 +387,9 @@ paths:
       description: |
         Not implemented for every request body, including `set-properties` and
         `remove-properties`. Returns `501 Not Implemented`.
+
+        The request body is optional and ignored. Feast always returns 501,
+        including when the body is omitted.
       tags:
         - tables
       parameters:
@@ -390,7 +397,8 @@ paths:
         - $ref: '#/components/parameters/collection'
         - $ref: '#/components/parameters/table'
       requestBody:
-        required: true
+        required: false
+        description: Ignored. This operation always returns 501.
         content:
           application/json:
             schema:
@@ -435,12 +443,16 @@ paths:
       summary: Rename / move table across collections
       description: |
         Not implemented. Returns `501 Not Implemented`.
+
+        The request body is optional and ignored. Feast always returns 501,
+        including when the body is omitted.
       tags:
         - tables
       parameters:
         - $ref: '#/components/parameters/project'
       requestBody:
-        required: true
+        required: false
+        description: Ignored. This operation always returns 501.
         content:
           application/json:
             schema:

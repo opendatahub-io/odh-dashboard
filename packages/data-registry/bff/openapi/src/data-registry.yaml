@@ -444,11 +444,15 @@ paths:
         Pass-through proxy for `POST /v1/{project}/namespaces/{collection}/tables` on the
         upstream Data Registry API. Upstream returns `501 Not Implemented`. Catalog
         registration of iceberg-format rows uses `POST …/generic-tables`.
+
+        The request body is optional and ignored. Feast always returns 501,
+        including when the body is omitted.
       parameters:
         - $ref: "data-registry-api.yaml#/components/parameters/project"
         - $ref: "data-registry-api.yaml#/components/parameters/collection"
       requestBody:
-        required: true
+        required: false
+        description: Ignored. This operation always returns 501.
         content:
           application/json:
             schema:
@@ -532,12 +536,16 @@ paths:
         Pass-through proxy for `POST /v1/{project}/namespaces/{collection}/tables/{table}` on
         the upstream Data Registry API. Upstream returns `501 Not Implemented` for every
         request body, including `set-properties` and `remove-properties`.
+
+        The request body is optional and ignored. Feast always returns 501,
+        including when the body is omitted.
       parameters:
         - $ref: "data-registry-api.yaml#/components/parameters/project"
         - $ref: "data-registry-api.yaml#/components/parameters/collection"
         - $ref: "data-registry-api.yaml#/components/parameters/table"
       requestBody:
-        required: true
+        required: false
+        description: Ignored. This operation always returns 501.
         content:
           application/json:
             schema:
@@ -593,10 +601,14 @@ paths:
       description: |
         Pass-through proxy for `POST /v1/{project}/tables/rename` on the upstream Data
         Registry API. Upstream returns `501 Not Implemented`.
+
+        The request body is optional and ignored. Feast always returns 501,
+        including when the body is omitted.
       parameters:
         - $ref: "data-registry-api.yaml#/components/parameters/project"
       requestBody:
-        required: true
+        required: false
+        description: Ignored. This operation always returns 501.
         content:
           application/json:
             schema:
