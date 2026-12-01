@@ -9,8 +9,10 @@ when: >-
   Every PR.
 role: dimension
 always: true
-# Placeholder: no other staged persona owns this category, so a relayed copy
-# is never merged into a reviewer's finding.
+# Placeholder: stock requires a category on every finding and merges findings
+# that share one at the same location. No staged reviewer emits this category,
+# so a relayed copy is never merged into a real finding. The name means nothing
+# here; the host drops the copies.
 categories:
   - uxd-evaluate-code-heuristics
 failure_severity: info

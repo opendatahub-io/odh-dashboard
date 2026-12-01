@@ -9,9 +9,7 @@ when: >-
   Every PR.
 role: dimension
 always: true
-# Placeholder: this persona emits no findings, and no staged persona owns this category.
-categories:
-  - uxd-evaluate-code-heuristics
+# No `categories`: this persona emits no findings, so it has nothing to label.
 failure_severity: info
 tools: Read, Grep, Glob, Bash, Write
 permissionMode: dontAsk

@@ -354,7 +354,8 @@ GitHub.
 6. **Categories.** A findings reviewer may use only values from the stock
    enum in [`scripts/stock/review-categories.json`](scripts/stock/review-categories.json).
    List them in both the persona frontmatter and the registry row, and map the
-   skill's own names inside the persona file.
+   skill's own names inside the persona file. A reviewer that only writes a
+   side file and returns no findings declares no `categories`.
 
 A host adapter is a `cli-adapter` row with a `runner` script, a
 `producer_file` under `.run/` and `host.credentials`; its categories are
