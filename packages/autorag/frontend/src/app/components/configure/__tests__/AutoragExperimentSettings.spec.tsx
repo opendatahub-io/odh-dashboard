@@ -746,6 +746,9 @@ describe('AutoragExperimentSettings', () => {
         screen.queryByTestId('autorag-secret-option-autorag-maas-enterprise-a1b2c3d4'),
       ).toBeNull();
       expect(screen.getByTestId('autorag-subscription-option-enterprise')).toBeInTheDocument();
+      expect(screen.getByTestId('autorag-subscriptions-error')).toHaveTextContent(
+        'Couldn’t load subscriptions. Select or add a connection instead.',
+      );
       expect(screen.getByTestId('experiment-settings-save')).toBeDisabled();
     });
 

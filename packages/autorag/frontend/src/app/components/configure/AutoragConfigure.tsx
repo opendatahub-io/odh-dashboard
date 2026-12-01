@@ -312,9 +312,9 @@ function AutoragConfigure({
     [maasModelsQuery.data],
   );
   const hasMaaSModelsData = !!maasModelsQuery.data;
-  const maasModelsError = maasModelsQuery.isError && !hasMaaSModelsData;
-  const maasModelsLoaded = hasMaaSModelsData;
-  const reconciledMaaSResultRef = useRef<string>();
+  const maasModelsError = maasModelsQuery.isError;
+  const maasModelsLoaded = hasMaaSModelsData && !maasModelsQuery.isError;
+  const warnedMaaSResultRef = useRef<string>();
 
   const [
     inputDataSecretName,
@@ -367,11 +367,6 @@ function AutoragConfigure({
       .map((model) => `${model.id}:${model.ready}`)
       .toSorted()
       .join('|')}`;
-    if (reconciledMaaSResultRef.current === resultKey) {
-      return;
-    }
-    reconciledMaaSResultRef.current = resultKey;
-
     const modelsWereRemoved =
       restoredGenerationModels.length !== generationModels.length ||
       restoredEmbeddingModels.length !== embeddingModels.length;
@@ -379,7 +374,8 @@ function AutoragConfigure({
     if (modelsWereRemoved) {
       setValue('generation_models', restoredGenerationModels, { shouldValidate: true });
       setValue('embedding_models', restoredEmbeddingModels, { shouldValidate: true });
-      if (isReconfigure) {
+      if (isReconfigure && warnedMaaSResultRef.current !== resultKey) {
+        warnedMaaSResultRef.current = resultKey;
         notification.warning(MODEL_RESTORE_WARNING_TITLE, MODEL_RESTORE_WARNING_MESSAGE);
       }
     }

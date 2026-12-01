@@ -135,8 +135,8 @@ class AutoragConfigurePage {
     return cy.findByTestId(`${modelType}-models-table`);
   }
 
-  findModelRow(modelId: string) {
-    return cy.findByTestId(`model-row-${modelId}`);
+  findModelRow(modelType: 'llm' | 'embedding', modelId: string) {
+    return this.findModelTable(modelType).findByTestId(`model-row-${modelId}`);
   }
 
   findModelRowOnCurrentPage(modelType: 'llm' | 'embedding', modelId: string) {
@@ -169,8 +169,8 @@ class AutoragConfigurePage {
     return cy.findByTestId('embedding-models-panel');
   }
 
-  findModelCheckbox(modelId: string) {
-    return this.findModelRow(modelId).findByRole('checkbox');
+  findModelCheckbox(modelType: 'llm' | 'embedding', modelId: string) {
+    return this.findModelRow(modelType, modelId).findByRole('checkbox');
   }
 
   findExperimentSettingsSaveButton() {

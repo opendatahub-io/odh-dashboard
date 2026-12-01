@@ -3,6 +3,9 @@ import {
   Button,
   Content,
   FormGroup,
+  FormHelperText,
+  HelperText,
+  HelperTextItem,
   MenuToggle,
   Select,
   SelectGroup,
@@ -504,6 +507,18 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
                   </Button>
                 </SplitItem>
               </Split>
+              {/* Product decision: subscription failures keep manual fallback available without
+                  exposing a retry control; explain the failure inline instead of using a warning
+                  Alert. */}
+              {subscriptionsError ? (
+                <FormHelperText>
+                  <HelperText>
+                    <HelperTextItem variant="error" data-testid="autorag-subscriptions-error">
+                      Couldn’t load subscriptions. Select or add a connection instead.
+                    </HelperTextItem>
+                  </HelperText>
+                </FormHelperText>
+              ) : null}
               <Content component="small">
                 Choose the subscription or connection to use for this run.
               </Content>

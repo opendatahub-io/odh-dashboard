@@ -609,6 +609,31 @@ describe('AutoragConfigure', () => {
       expect(mockNotificationWarning).not.toHaveBeenCalled();
     });
 
+    it('should reconcile later form changes against the same loaded MaaS result', async () => {
+      renderWithInitialValues(
+        {
+          maas_secret_name: 'maas-secret',
+          generation_models: ['available-generation'],
+          embedding_models: ['available-embedding'],
+        },
+        undefined,
+        true,
+      );
+
+      await waitFor(() =>
+        expect(getLatestFormValues().generation_models).toEqual(['available-generation']),
+      );
+
+      if (!latestForm) {
+        throw new Error('Form has not been rendered yet');
+      }
+      latestForm.setValue('generation_models', ['removed-generation'], {
+        shouldValidate: true,
+      });
+
+      await waitFor(() => expect(getLatestFormValues().generation_models).toEqual([]));
+    });
+
     it('should warn only once when reconciliation causes rerenders for the same MaaS result', async () => {
       renderWithInitialValues(restoredValues, undefined, true);
 
@@ -1615,7 +1640,7 @@ describe('AutoragConfigure', () => {
       expect(mockNotificationError).not.toHaveBeenCalled();
     });
 
-    it('should keep retained model data usable during a background refetch error', async () => {
+    it('should show the inline model error after a background refetch error', async () => {
       const onMaaSModelsReady = jest.fn();
       const models = {
         models: [
@@ -1671,15 +1696,69 @@ describe('AutoragConfigure', () => {
       await waitFor(() => {
         expect(screen.getByText('1 foundation models')).toBeInTheDocument();
       });
-      expect(screen.queryByTestId('maas-models-error')).not.toBeInTheDocument();
-      expect(screen.queryByTestId('selected-models-warning')).not.toBeInTheDocument();
+      expect(onMaaSModelsReady).toHaveBeenLastCalledWith(false);
       expect(mockNotificationError).not.toHaveBeenCalled();
-      expect(onMaaSModelsReady).toHaveBeenLastCalledWith(true);
 
       fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
-      const generationRows = screen.getAllByTestId('model-row-generation-model');
-      expect(generationRows).toHaveLength(2);
-      expect(generationRows[0].querySelector('input')).toBeEnabled();
+      expect(screen.getByTestId('maas-models-load-error')).toHaveTextContent(
+        'Couldn’t load models',
+      );
+      expect(screen.getByTestId('experiment-settings-save')).toBeDisabled();
+    });
+
+    it('should reconcile an open settings sheet when the current model result changes', async () => {
+      mockUseMaaSModelsQuery.mockReturnValue({
+        data: {
+          models: [
+            { id: 'generation-model', ready: true },
+            { id: 'embedding-model', ready: true },
+          ],
+        },
+        isLoading: false,
+        isError: false,
+        isSuccess: true,
+      } as unknown as ReturnType<typeof useMaaSModelsQuery>);
+
+      renderWithInitialValues({
+        initialInputDataSecret: {
+          uuid: 'secret-1',
+          name: 'Test Secret 1',
+          data: { AWS_S3_BUCKET: 'test-bucket-1', AWS_DEFAULT_REGION: 'us-east-1' },
+          type: 's3',
+          invalid: false,
+        },
+        maas_secret_name: 'maas-secret',
+        input_data_secret_name: 'Test Secret 1',
+        input_data_bucket_name: 'test-bucket-1',
+        input_data_keys: ['input.txt'],
+        test_data_secret_name: 'Test Secret 1',
+        test_data_bucket_name: 'test-bucket-1',
+        test_data_key: 'eval.json',
+        generation_models: ['generation-model'],
+        embedding_models: ['embedding-model'],
+      });
+
+      fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+      expect(screen.getByTestId('experiment-settings-save')).toBeEnabled();
+
+      mockUseMaaSModelsQuery.mockReturnValue({
+        data: {
+          models: [
+            { id: 'generation-model', ready: false },
+            { id: 'embedding-model', ready: true },
+          ],
+        },
+        isLoading: false,
+        isError: false,
+        isSuccess: true,
+      } as unknown as ReturnType<typeof useMaaSModelsQuery>);
+      fireEvent.click(screen.getByTestId('preset-radio-balanced'));
+
+      await waitFor(() => {
+        expect(screen.getByTestId('experiment-settings-save')).toBeDisabled();
+      });
+      expect(getLatestFormValues().generation_models).toEqual([]);
+      expect(getLatestFormValues().embedding_models).toEqual(['embedding-model']);
     });
 
     it('should show the neutral selected-models card when no models are returned', () => {
