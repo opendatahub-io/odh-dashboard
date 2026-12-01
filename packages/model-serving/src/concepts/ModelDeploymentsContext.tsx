@@ -1,7 +1,7 @@
 import React from 'react';
 import type { ProjectKind } from '@odh-dashboard/k8s-core';
 import { useResolvedExtensions } from '@odh-dashboard/plugin-core';
-import { useDeploymentAccess } from './useDeploymentAccess';
+import { useModelResourceAccess } from './useModelResourceAccess';
 import {
   Deployment,
   isModelServingPlatformWatchDeployments,
@@ -25,14 +25,14 @@ export const ModelDeploymentsContext = React.createContext<ModelDeploymentsConte
 const deploymentWatcherKey = (platform: string, namespace: string): string =>
   `${platform}/${namespace}`;
 
+type DeploymentWatcherState = { deployments?: Deployment[]; loaded: boolean; errors?: Error[] };
+const loadingWatcher: DeploymentWatcherState = { loaded: false };
+
 type ProjectDeploymentWatcherProps = {
   platformId: string;
   watcher: ModelServingPlatformWatchDeployments;
   project: ProjectKind;
-  onStateChange: (
-    platformId: string,
-    state: { deployments?: Deployment[]; loaded: boolean; errors?: Error[] },
-  ) => void;
+  onStateChange: (platformId: string, state: DeploymentWatcherState) => void;
   unloadPlatformDeployments: (platformId: string) => void;
   labelSelectors?: { [key: string]: string };
   filterFn?: (model: Deployment['model']) => boolean;
@@ -73,8 +73,9 @@ const PlatformDeploymentWatcher: React.FC<
     skipInaccessibleProjects,
   } = props;
   const namespace = project.metadata.name;
-  const listAccess = useDeploymentAccess({ verb: 'list', namespace });
-  const watchAccess = useDeploymentAccess({ verb: 'watch', namespace });
+  const resource = { platformId: props.watcher.properties.platform, namespace };
+  const listAccess = useModelResourceAccess({ ...resource, verb: 'list' });
+  const watchAccess = useModelResourceAccess({ ...resource, verb: 'watch' });
   const allowed = listAccess.allowed && watchAccess.allowed;
   const loaded = listAccess.loaded && watchAccess.loaded;
   const listReason = skipInaccessibleProjects && listAccess.denied ? undefined : listAccess.reason;
@@ -119,27 +120,22 @@ export const ModelDeploymentsProvider: React.FC<ModelDeploymentsProviderProps> =
     [deploymentWatchers],
   );
 
-  const [platformDeployments, setPlatformDeployments] = React.useState<{
-    [platformId: string]:
-      | { deployments?: Deployment[]; loaded: boolean; errors?: Error[] }
-      | undefined;
-  }>({});
+  const [platformDeployments, setPlatformDeployments] = React.useState(
+    () => new Map<string, DeploymentWatcherState>(),
+  );
 
   const updatePlatformDeployments = React.useCallback(
-    (
-      platformId: string,
-      data: { deployments?: Deployment[]; loaded: boolean; errors?: Error[] },
-    ) => {
-      setPlatformDeployments((oldDeployments) => ({ ...oldDeployments, [platformId]: data }));
+    (platformId: string, data: DeploymentWatcherState) => {
+      setPlatformDeployments((oldDeployments) => new Map(oldDeployments).set(platformId, data));
     },
     [],
   );
 
   const unloadPlatformDeployments = React.useCallback((platformId: string) => {
     setPlatformDeployments((oldDeployments) => {
-      // eslint-disable-next-line @typescript-eslint/naming-convention, @typescript-eslint/no-unused-vars
-      const { [platformId]: _, ...rest } = oldDeployments;
-      return rest;
+      const remaining = new Map(oldDeployments);
+      remaining.delete(platformId);
+      return remaining;
     });
   }, []);
 
@@ -150,14 +146,16 @@ export const ModelDeploymentsProvider: React.FC<ModelDeploymentsProviderProps> =
     let allLoaded = deploymentWatchersLoaded;
     for (const platform of availablePlatforms) {
       for (const project of projects) {
-        const state = platformDeployments[deploymentWatcherKey(platform, project.metadata.name)];
-        if (!state?.loaded) {
+        const state =
+          platformDeployments.get(deploymentWatcherKey(platform, project.metadata.name)) ??
+          loadingWatcher;
+        if (!state.loaded) {
           allLoaded = false;
         }
-        if (state?.deployments) {
+        if (state.deployments) {
           allDeployments.push(...state.deployments);
         }
-        if (state?.errors) {
+        if (state.errors) {
           errors.push(...state.errors);
         }
       }

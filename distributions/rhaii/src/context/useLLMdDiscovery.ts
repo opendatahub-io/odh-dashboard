@@ -1,6 +1,7 @@
+import { type ModelResourceApi } from '@odh-dashboard/model-serving/shared/contexts/ModelServingDataContext';
 import * as React from 'react';
 import { K8sStatusError } from '@openshift/dynamic-plugin-sdk-utils';
-import type { DeploymentApi } from '@odh-dashboard/plugin-core/host-api';
+
 import { LLMInferenceServiceModel } from '@odh-dashboard/llmd-serving/types';
 import { k8sFetch } from './k8sFetch';
 
@@ -8,7 +9,7 @@ const { apiGroup, apiVersion, plural } = LLMInferenceServiceModel;
 const groupVersion = `${apiGroup}/${apiVersion}`;
 
 export type LLMdDiscovery =
-  | NonNullable<DeploymentApi['discovery']>
+  | NonNullable<ModelResourceApi['discovery']>
   | { status: 'available'; resources: Record<string, string[]> };
 
 const pendingDiscovery: LLMdDiscovery = { status: 'pending' };

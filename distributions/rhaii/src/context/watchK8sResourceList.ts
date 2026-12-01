@@ -116,7 +116,7 @@ const wait = (delay: number, signal: AbortSignal): Promise<void> =>
   });
 
 /** The HTTP stream exposes the result of the watch itself, including in-stream Status errors. */
-export const watchDeploymentList = async <T extends K8sResourceCommon>(
+export const watchK8sResourceList = async <T extends K8sResourceCommon>(
   fetchK8s: (path: string, options: RequestInit) => Promise<Response>,
   model: K8sModelCommon,
   namespace: string,

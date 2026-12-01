@@ -2,18 +2,15 @@ import * as React from 'react';
 import { act, render, screen } from '@testing-library/react';
 import { PluginStoreProvider } from '@openshift/dynamic-plugin-sdk';
 import { PluginStore } from '@odh-dashboard/plugin-core';
-import {
-  DeploymentApiContext,
-  HostApiCoreContext,
-  type HostApiCoreServices,
-} from '@odh-dashboard/plugin-core/host-api';
+import { HostApiCoreContext, type HostApiCoreServices } from '@odh-dashboard/plugin-core/host-api';
 import { mockProjectK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockProjectK8sResource';
+import { ModelServingDataContext } from '@odh-dashboard/model-serving/shared/contexts/ModelServingDataContext';
 import type {
   Deployment,
   ModelServingPlatformWatchDeploymentsExtension,
 } from '../../../extension-points';
 import { ModelDeploymentsContext, ModelDeploymentsProvider } from '../ModelDeploymentsContext';
-import { useDeploymentAccess } from '../useDeploymentAccess';
+import { useModelResourceAccess } from '../useModelResourceAccess';
 
 const projects = ['readable', 'restricted', 'list-denied', 'watch-denied'].map((name) =>
   mockProjectK8sResource({ k8sName: name }),
@@ -23,10 +20,15 @@ const deploymentApi = {
   resource: 'llminferenceservices',
   resources: { llminferenceservices: ['list', 'watch', 'create', 'delete'] },
 };
+const dataServices = { modelResourceApi: deploymentApi };
 const Summary: React.FC = () => {
   const { loaded, errors } = React.useContext(ModelDeploymentsContext);
-  const create = useDeploymentAccess({ verb: 'create', namespace: 'readable' });
-  const remove = useDeploymentAccess({ verb: 'delete', namespace: 'readable', name: 'test-model' });
+  const create = useModelResourceAccess({ verb: 'create', namespace: 'readable' });
+  const remove = useModelResourceAccess({
+    verb: 'delete',
+    namespace: 'readable',
+    name: 'test-model',
+  });
   return (
     <>
       {loaded && <p>Readable project loaded</p>}
@@ -81,14 +83,14 @@ describe('deployment watches on a host with a discovered resource', () => {
         return (
           <PluginStoreProvider store={store}>
             <HostApiCoreContext.Provider value={value}>
-              <DeploymentApiContext.Provider value={deploymentApi}>
+              <ModelServingDataContext.Provider value={dataServices}>
                 <ModelDeploymentsProvider
                   projects={projects}
                   skipInaccessibleProjects={skipInaccessibleProjects}
                 >
                   <Summary />
                 </ModelDeploymentsProvider>
-              </DeploymentApiContext.Provider>
+              </ModelServingDataContext.Provider>
             </HostApiCoreContext.Provider>
           </PluginStoreProvider>
         );

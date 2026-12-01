@@ -1,7 +1,5 @@
 import * as React from 'react';
 import { useFeatureFlag, usePluginStore } from '@openshift/dynamic-plugin-sdk';
-import { Alert, AlertActionLink } from '@patternfly/react-core';
-import { useMatch } from 'react-router-dom';
 import {
   IntegrationsContext,
   type IntegrationsStatusContextType,
@@ -42,7 +40,6 @@ const RhaiiAppProvider: React.FC<RhaiiAppProviderProps> = ({ children }) => {
   const store = usePluginStore();
   const [hubEnabled] = useFeatureFlag(SupportedArea.MODEL_SERVING);
   const [llmdConfigured] = useFeatureFlag('enable-llmd-serving');
-  const showDiscoveryStatus = !!useMatch('/ai-hub/models/*');
   const { discovery, attempt, refresh } = useLLMdDiscovery(
     hubEnabled === true && llmdConfigured === true,
   );
@@ -84,21 +81,6 @@ const RhaiiAppProvider: React.FC<RhaiiAppProviderProps> = ({ children }) => {
                 discoveryAttempt={attempt}
                 retryDiscovery={refresh}
               >
-                {showDiscoveryStatus && discovery.status === 'pending' && (
-                  <Alert isInline variant="info" title="Checking LLM deployment API availability" />
-                )}
-                {showDiscoveryStatus && 'message' in discovery && (
-                  <Alert
-                    isInline
-                    variant="warning"
-                    title="LLM deployments unavailable"
-                    actionLinks={
-                      <AlertActionLink onClick={refresh}>Retry discovery</AlertActionLink>
-                    }
-                  >
-                    {discovery.message}
-                  </Alert>
-                )}
                 {appContent}
               </HostApiProvider>
             </ProjectsContextProvider>

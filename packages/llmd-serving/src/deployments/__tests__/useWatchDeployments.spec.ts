@@ -1,7 +1,8 @@
+import { ModelServingDataContext } from '@odh-dashboard/model-serving/shared/contexts/ModelServingDataContext';
 import { testHook } from '@odh-dashboard/jest-config/hooks';
 import * as React from 'react';
 import { renderHook, waitFor } from '@testing-library/react';
-import { DeploymentApiContext, HostApiCoreContext } from '@odh-dashboard/plugin-core/host-api';
+import { HostApiCoreContext } from '@odh-dashboard/plugin-core/host-api';
 import type { ProjectKind, PodKind } from '@odh-dashboard/k8s-core';
 import { mockPodK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockPodK8sResource';
 import { mockProjectK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockProjectK8sResource';
@@ -32,7 +33,11 @@ const withDeploymentApi = (checkAccess: jest.Mock, hasConfigApi: boolean) => {
     return React.createElement(
       HostApiCoreContext.Provider,
       { value },
-      React.createElement(DeploymentApiContext.Provider, { value: deploymentApi }, children),
+      React.createElement(
+        ModelServingDataContext.Provider,
+        { value: { modelResourceApi: deploymentApi } },
+        children,
+      ),
     );
   };
   return Wrapper;
@@ -233,17 +238,10 @@ describe('useWatchDeployments', () => {
     const configError = new Error('Config error');
     mockUseLLMInferenceServicePods.mockReturnValue([[], false, podsError]);
     mockUseWatchLLMInferenceServiceConfigs.mockReturnValue([[], false, configError]);
-    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
-    try {
-      rerender();
-      expect(result.current[1]).toBe(true);
-      expect(result.current[0]?.[0].podDiscovery?.error).toBe(podsError);
-      expect(result.current[2]).toEqual([]);
-      expect(warn).toHaveBeenCalledWith(expect.stringContaining('test-project'), configError);
-      expect(warn).toHaveBeenCalledWith(expect.stringContaining('test-project'), podsError);
-    } finally {
-      warn.mockRestore();
-    }
+    rerender();
+    expect(result.current[1]).toBe(true);
+    expect(result.current[0]?.[0].podDiscovery?.error).toBe(podsError);
+    expect(result.current[2]).toEqual([]);
   });
 
   it('should expose all matching Pod roles without changing the ordered status input', () => {

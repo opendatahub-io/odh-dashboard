@@ -1,14 +1,14 @@
 import * as React from 'react';
 import { renderHook } from '@testing-library/react';
+import { HostApiCoreContext } from '@odh-dashboard/plugin-core/host-api';
 import {
-  DeploymentApiContext,
-  HostApiCoreContext,
-  type DeploymentApi,
-} from '@odh-dashboard/plugin-core/host-api';
-import { useDeploymentAccess } from '../useDeploymentAccess';
+  ModelServingDataContext,
+  type ModelResourceApi,
+} from '@odh-dashboard/model-serving/shared/contexts/ModelServingDataContext';
+import { useModelResourceAccess } from '../useModelResourceAccess';
 
-describe('useDeploymentAccess discovery', () => {
-  it.each<[DeploymentApi['discovery'], boolean, string]>([
+describe('useModelResourceAccess discovery', () => {
+  it.each<[ModelResourceApi['discovery'], boolean, string]>([
     [{ status: 'pending' }, false, 'Checking deployment API availability.'],
     [{ status: 'denied', message: 'Discovery was denied.' }, true, 'Discovery was denied.'],
     [undefined, true, 'The deployment API does not support create.'],
@@ -16,25 +16,26 @@ describe('useDeploymentAccess discovery', () => {
     'should report the state of discovery %j without reviewing access',
     (discovery, loaded, reason) => {
       const checkAccess = jest.fn();
-      const deploymentApi: DeploymentApi = {
+      const deploymentApi: ModelResourceApi = {
         group: 'serving.kserve.io',
         resource: 'llminferenceservices',
         resources: {},
         discovery,
       };
+      const dataServices = { modelResourceApi: deploymentApi };
       const Host: React.FC<React.PropsWithChildren> = ({ children }) => {
         const core = React.useContext(HostApiCoreContext);
         const value = React.useMemo(() => ({ ...core, checkAccess }), [core]);
         return (
           <HostApiCoreContext.Provider value={value}>
-            <DeploymentApiContext.Provider value={deploymentApi}>
+            <ModelServingDataContext.Provider value={dataServices}>
               {children}
-            </DeploymentApiContext.Provider>
+            </ModelServingDataContext.Provider>
           </HostApiCoreContext.Provider>
         );
       };
       const { result } = renderHook(
-        () => useDeploymentAccess({ verb: 'create', namespace: 'test-project' }),
+        () => useModelResourceAccess({ verb: 'create', namespace: 'test-project' }),
         {
           wrapper: Host,
         },
