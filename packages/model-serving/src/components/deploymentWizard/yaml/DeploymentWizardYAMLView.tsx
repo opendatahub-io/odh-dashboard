@@ -65,7 +65,20 @@ export const DeploymentWizardYAMLView: React.FC<DeploymentWizardYAMLViewProps> =
     return parsedKindReference ?? lastValidKindReferenceRef.current;
   }, [code?.yaml]);
 
-  const schemaKindReference = kindReference;
+  const schemaKindGroup = kindReference?.group ?? null;
+  const schemaKindVersion = kindReference?.version ?? null;
+  const schemaKind = kindReference?.kind ?? null;
+  const schemaKindReference = React.useMemo(
+    () =>
+      schemaKindGroup && schemaKindVersion && schemaKind
+        ? {
+            group: schemaKindGroup,
+            version: schemaKindVersion,
+            kind: schemaKind,
+          }
+        : null,
+    [schemaKind, schemaKindGroup, schemaKindVersion],
+  );
   const schemaKindReferenceKey = getKindReferenceKey(kindReference);
 
   const lastValidSchemaRef = React.useRef<ReturnType<typeof useKindSchema>['schema']>(null);
