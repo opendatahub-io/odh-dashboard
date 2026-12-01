@@ -447,13 +447,21 @@ func TestReconcileDeletion_CleansMaaSPortalResources(t *testing.T) {
 		&rbacv1.RoleBinding{ObjectMeta: metav1.ObjectMeta{Name: "maas-portal-opendatahub-operator-subscription", Namespace: "opendatahub-operator", Labels: portalLabels}},
 		&gatewayv1.HTTPRoute{ObjectMeta: metav1.ObjectMeta{Name: maasPortalDeploymentName, Namespace: maasPortalTestNamespace, Labels: portalLabels}},
 	}
-	cli := fake.NewClientBuilder().WithScheme(s).WithObjects(append(objects, operatorNamespaces...)...).Build()
+	unrelated := []client.Object{
+		&rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: "unrelated-portal-role", Labels: portalLabels}},
+		&rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{Name: "unrelated-portal-binding", Labels: portalLabels}},
+	}
+	cli := fake.NewClientBuilder().WithScheme(s).WithObjects(objects...).WithObjects(operatorNamespaces...).WithObjects(unrelated...).Build()
 	r := &DashboardReconciler{Client: cli, Scheme: s, ApplicationsNamespace: maasPortalTestNamespace}
 	_, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: types.NamespacedName{Name: v1alpha1.DashboardInstanceName}})
 	require.NoError(t, err)
 	for _, object := range objects[1:] {
 		err := cli.Get(context.Background(), client.ObjectKeyFromObject(object), object.DeepCopyObject().(client.Object))
 		assert.Error(t, err, "%T should be removed by the Dashboard finalizer", object)
+	}
+	for _, object := range unrelated {
+		err := cli.Get(context.Background(), client.ObjectKeyFromObject(object), object.DeepCopyObject().(client.Object))
+		assert.NoError(t, err, "%T must survive even when it shares the portal label", object)
 	}
 }
 

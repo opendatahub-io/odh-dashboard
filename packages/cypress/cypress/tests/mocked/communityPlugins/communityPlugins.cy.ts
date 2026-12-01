@@ -27,6 +27,29 @@ describe('Community plugins settings', () => {
     communityPlugins.findNavItem().should('exist');
   });
 
+  it('should keep content cards as wide as the warning alert, with related links beside them', () => {
+    asProductAdminUser();
+    initIntercepts();
+    cy.viewport(1440, 900);
+
+    communityPlugins.visit();
+
+    communityPlugins.findRelatedLinksCard().should('be.visible');
+    communityPlugins.findUnsupportedAlert().then(($alert) => {
+      const alertRect = $alert[0].getBoundingClientRect();
+      [communityPlugins.findDescriptionCard(), communityPlugins.findSetupCard()].forEach((card) =>
+        card.should(($card) => {
+          const rect = $card[0].getBoundingClientRect();
+          expect(rect.left).to.be.closeTo(alertRect.left, 1);
+          expect(rect.width).to.be.closeTo(alertRect.width, 1);
+        }),
+      );
+      communityPlugins.findRelatedLinksCard().should(($links) => {
+        expect($links[0].getBoundingClientRect().left).to.be.greaterThan(alertRect.right);
+      });
+    });
+  });
+
   it('should be unavailable on Open Data Hub', () => {
     asProductAdminUser();
     initIntercepts(false, OdhPlatformType.OPEN_DATA_HUB);
