@@ -27,7 +27,7 @@ spec:
       initContainers:
         - name: stage-manifests
           image: controller:latest
-          imagePullPolicy: IfNotPresent
+          imagePullPolicy: Always
           # The manager rewrites params.env before rendering each operand. Stage
           # the image-shipped tree on a writable emptyDir so the manager's root
           # filesystem can remain read-only.
@@ -54,6 +54,7 @@ spec:
       containers:
         - name: manager
           image: controller:latest
+          imagePullPolicy: Always
           args:
             - --namespace=$(OPERATOR_NAMESPACE)
             - --manifests-base-path=/var/lib/odh-dashboard/manifests

@@ -82,6 +82,11 @@ spec:
             - /opt/manifests/dashboard/.
             - {{ $manifestsStagingPath }}/
           securityContext:
+            {{- with .Values.manager.securityContext }}
+            {{- with pick . "runAsUser" "runAsGroup" }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+            {{- end }}
             allowPrivilegeEscalation: false
             runAsNonRoot: true
             readOnlyRootFilesystem: true

@@ -41,6 +41,8 @@ manager:
   affinity: {}
   podAnnotations: {}
   podLabels: {}
+  # runAsUser and runAsGroup overrides are also applied to the stage-manifests
+  # init container so it can populate the manifests volume as the manager identity.
   securityContext:
     allowPrivilegeEscalation: false
     readOnlyRootFilesystem: true

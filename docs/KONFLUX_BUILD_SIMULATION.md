@@ -179,6 +179,7 @@ Runs BEFORE Docker build to catch issues in <1 minute:
 - ✅ **Deployment validation**
   - Waits: Up to 5 minutes for pod to be ready
   - Checks: Pod status, logs, health endpoints
+  - Checks: The dashboard's `/usr/src/app/logs` audit-log volume is writable
 
 - ✅ **Operator CRD + RBAC deployment**
   - Applies: The `Dashboard` CRD (`components.platform.opendatahub.io`) and waits for the `Established` condition
@@ -186,10 +187,12 @@ Runs BEFORE Docker build to catch issues in <1 minute:
   - Catches: CRD schema regressions, RBAC manifest errors that only surface on `kubectl apply`
 
 - ✅ **Operator reconciliation smoke test**
-  - Deploys: A minimal operator Deployment (no cert-manager webhook/metrics TLS — Kind-friendly)
+  - Deploys: A minimal operator Deployment with the production-style `stage-manifests` init container and a read-only manager root filesystem (no cert-manager webhook/metrics TLS — Kind-friendly)
   - Creates: A minimal `Dashboard` CR and polls for reconciliation evidence
-- Asserts: The finalizer (`components.platform.opendatahub.io/cleanup`) and a persisted `ProvisioningSucceeded` condition are set, with **0 operator restarts**
+  - Asserts: The finalizer (`components.platform.opendatahub.io/cleanup`) and a persisted `ProvisioningSucceeded` condition are set, with **0 operator restarts**
+  - Asserts: The staged `/var/lib/odh-dashboard/manifests/odh/params.env` exists and remains writable by the manager identity
   - Catches: Controller panics on startup, scheme/registration errors, reconcile crashes that unit + envtest tests can miss on a real API server
+  - Catches: Broken writable-volume mounts, read-only manifest roots, or staging regressions that prevent operand reconciliation
   - Note: The operand cannot fully provision on Kind (no OpenShift Routes/Ingress), so the test validates that the controller *starts reconciling cleanly*, not that the operand reaches Ready
 
 ### BFF Module Validation
