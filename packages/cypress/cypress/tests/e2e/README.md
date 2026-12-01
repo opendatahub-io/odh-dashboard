@@ -140,16 +140,31 @@ pnpm run cypress:run --spec "$PWD/../packages/cypress/cypress/tests/e2e/maasPort
 CYPRESS_ENABLE_MAAS_PORTAL_ONLY_E2E=true pnpm run cypress:run --spec "$PWD/../packages/cypress/cypress/tests/e2e/maasPortal/testMaaSPortalOpenShift.cy.ts"
 ```
 
-If a portal-only run is killed before its `after` hook, the DSC stays
-portal-only. The log line `Captured DSC ...` shows the state before the switch.
-To put the full Dashboard back (and turn the Portal off again only if it was off
-before):
+A normal run restores the DSC to the state it captured, so a Portal that was
+`Managed` before the run is `Managed` after it. The commands below are only for
+a run that was killed before its `after` hook, which leaves the DSC portal-only
+(`standard` `Removed`, `maasPortal` `Managed`). The log line `Captured DSC ...`
+shows the state before the switch. Put each field back to what that line shows.
+
+If it shows `dashboard.standard.managementState=Managed`, put the full Dashboard
+back:
 
 ```bash
 oc patch "$(oc get datasciencecluster -o name)" --type=merge \
   -p '{"spec":{"components":{"dashboard":{"standard":{"managementState":"Managed"}}}}}'
+```
+
+Leave `maasPortal` alone if the line shows it as `Managed`. Run one of these
+only if it shows something else:
+
+```bash
+# The line shows "managementState":"Removed": turn the Portal off again.
 oc patch "$(oc get datasciencecluster -o name)" --type=merge \
   -p '{"spec":{"components":{"dashboard":{"maasPortal":{"managementState":"Removed"}}}}}'
+
+# The line shows dashboard.maasPortal=null: the field was not set, so remove it.
+oc patch "$(oc get datasciencecluster -o name)" --type=merge \
+  -p '{"spec":{"components":{"dashboard":{"maasPortal":null}}}}'
 ```
 
 ### Data Registry E2E cluster prerequisites

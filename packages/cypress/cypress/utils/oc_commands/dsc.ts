@@ -23,10 +23,6 @@ type DscResource = {
 };
 
 type DashboardResource = {
-  spec?: {
-    managementState?: string;
-    maasPortal?: { managementState?: string };
-  };
   status?: { maasPortalUrl?: string };
 };
 
@@ -46,6 +42,12 @@ const dashboardResource = 'dashboards.components.platform.opendatahub.io/default
 
 /** Exec timeout for single oc reads and patches, longer than the 60 s Cypress default. */
 const ocCommandTimeoutMs = 120_000;
+
+/**
+ * Makes oc give up on a stalled API request before the exec timeout above, so the stall
+ * comes back as a nonzero exit with oc's message instead of a Cypress timeout.
+ */
+const ocRequestTimeoutFlag = '--request-timeout=100s';
 
 export const getRequiredApplicationsNamespace = (): string => {
   const applicationsNamespace = Cypress.env('APPLICATIONS_NAMESPACE');
@@ -114,10 +116,13 @@ const waitForJsonPath = (
  */
 const dashboardObservedGenerationStep = (): Cypress.Chainable<string | null> =>
   cy
-    .exec(`oc get ${dashboardResource} -o jsonpath='{.metadata.generation}'`, {
-      failOnNonZeroExit: false,
-      timeout: ocCommandTimeoutMs,
-    })
+    .exec(
+      `oc get ${dashboardResource} ${ocRequestTimeoutFlag} -o jsonpath='{.metadata.generation}'`,
+      {
+        failOnNonZeroExit: false,
+        timeout: ocCommandTimeoutMs,
+      },
+    )
     .then((result) => {
       const generation = result.stdout.trim();
       if (result.exitCode !== 0 || !/^\d+$/.test(generation)) {
@@ -537,9 +542,9 @@ export const restoreDsc = (
   const steps: ClusterStep[] = [
     () =>
       execWithOutput(
-        `oc patch datasciencecluster ${dscResourceArgs(snapshot)} --type=merge -p ${shellQuote(
-          JSON.stringify(patch),
-        )}`,
+        `oc patch datasciencecluster ${dscResourceArgs(
+          snapshot,
+        )} ${ocRequestTimeoutFlag} --type=merge -p ${shellQuote(JSON.stringify(patch))}`,
         ocCommandTimeoutMs / 1000,
       ).then((result) =>
         cy.wrap<string | null>(
