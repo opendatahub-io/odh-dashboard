@@ -1,4 +1,5 @@
 import type { LLMdDeployment } from '@odh-dashboard/llmd-serving/types';
+import { isGatewayOption } from '@odh-dashboard/model-serving/shared/api/gatewayDiscovery';
 import type { MaaSFieldValue } from './MaaSEndpointCheckbox';
 
 export const MAAS_DEFAULT_GATEWAY = {
@@ -6,8 +7,10 @@ export const MAAS_DEFAULT_GATEWAY = {
   namespace: 'openshift-ingress',
 };
 
-const isMaaSGateway = (ref: { name?: string; namespace?: string }): boolean =>
-  ref.name === MAAS_DEFAULT_GATEWAY.name && ref.namespace === MAAS_DEFAULT_GATEWAY.namespace;
+const isMaaSGateway = (ref: unknown): boolean =>
+  isGatewayOption(ref) &&
+  ref.name === MAAS_DEFAULT_GATEWAY.name &&
+  ref.namespace === MAAS_DEFAULT_GATEWAY.namespace;
 
 /**
  * Applies MaaS endpoint configuration to an LLMInferenceService deployment.

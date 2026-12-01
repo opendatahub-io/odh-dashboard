@@ -143,6 +143,17 @@ describe('maasDeploymentTransformer', () => {
 
       expect(result.model.spec.router?.gateway?.refs).toEqual([MAAS_DEFAULT_GATEWAY]);
     });
+
+    it('should not throw on a null gateway ref from in-progress YAML', () => {
+      const deployment = createMockDeployment();
+      deployment.model.spec.router = {
+        gateway: { refs: [null] as unknown as { name: string; namespace: string }[] },
+      };
+
+      const result = applyMaaSEndpointData(deployment, { isChecked: true });
+
+      expect(result.model.spec.router?.gateway?.refs).toEqual([null, MAAS_DEFAULT_GATEWAY]);
+    });
   });
 
   describe('extractMaaSEndpointData', () => {
@@ -191,6 +202,15 @@ describe('maasDeploymentTransformer', () => {
       const result = extractMaaSEndpointData(deployment);
 
       expect(result).toEqual({ isChecked: true });
+    });
+
+    it('should return undefined for a null gateway ref from in-progress YAML', () => {
+      const deployment = createMockDeployment();
+      deployment.model.spec.router = {
+        gateway: { refs: [null] as unknown as { name: string; namespace: string }[] },
+      };
+
+      expect(extractMaaSEndpointData(deployment)).toBeUndefined();
     });
   });
 });
