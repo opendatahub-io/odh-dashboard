@@ -372,10 +372,11 @@ aggregate_cli_adapters() {
 }
 
 # .run/host-findings.json: the findings of every findings adapter that ran,
-# each with a ref ("<adapter id>-<position>"), for the challenger to weigh
-# next to the reviewers' findings. The harness stages it into the sandbox.
-# post-review.sh derives the same refs from collected.json and applies the
-# challenger's decisions; the file is absent when there is nothing to weigh.
+# each with a ref ("<adapter id>-<position>"). The harness stages it into the
+# sandbox, where the host-findings persona hands each one to the review as a
+# finding. post-review.sh derives the same refs from collected.json and turns
+# those findings back into the adapter's own; the file is absent when there
+# is nothing to hand over.
 write_host_findings() {
   local run_dir="$1"
   rm -f "${run_dir}/host-findings.json"
@@ -385,7 +386,7 @@ write_host_findings() {
         | .findings | to_entries[]
         | select(.value | type == "object")
         | {ref: "\($id)-\(.key + 1)", source: $id}
-          + (.value | {severity, category, file, line, description, remediation}
+          + (.value | {severity, category, file, line, description, remediation, actionable}
              | with_entries(select(.value != null)))]}' \
     "${run_dir}/collected.json" > "${run_dir}/host-findings.json.tmp"
   if jq -e '.findings | length > 0' "${run_dir}/host-findings.json.tmp" >/dev/null; then
@@ -770,7 +771,7 @@ run_self_test() {
   mkdir -p "${hf}"
   printf '%s' '[{"id":"x","kind":"cli-adapter","output":"context","status":"ok"},{"id":"cr","kind":"cli-adapter","output":"findings","status":"ok","findings":[{"severity":"high","category":"cr","file":"a.ts","line":"3","description":"One.","actionable":true},"junk",{"severity":"low","category":"cr","file":"b.ts","description":"Two."}]},{"id":"err","kind":"cli-adapter","output":"findings","status":"error","findings":[{"severity":"high","category":"e","file":"c.ts","description":"No."}]}]' > "${hf}/collected.json"
   write_host_findings "${hf}"
-  if jq -e '.findings == [{ref:"cr-1",source:"cr",severity:"high",category:"cr",file:"a.ts",line:"3",description:"One."},{ref:"cr-3",source:"cr",severity:"low",category:"cr",file:"b.ts",description:"Two."}]' \
+  if jq -e '.findings == [{ref:"cr-1",source:"cr",severity:"high",category:"cr",file:"a.ts",line:"3",description:"One.",actionable:true},{ref:"cr-3",source:"cr",severity:"low",category:"cr",file:"b.ts",description:"Two."}]' \
       "${hf}/host-findings.json" >/dev/null 2>&1; then
     pass "host-findings.json carries ok findings with refs"
   else

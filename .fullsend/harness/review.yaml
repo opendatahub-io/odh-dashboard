@@ -26,8 +26,8 @@ skills:
       sub-agents/product-ask-review.md: personas/product-ask-review.md
       sub-agents/test-impact-review.md: personas/test-impact-review.md
       sub-agents/pr-description-review.md: personas/pr-description-review.md
-      # Relays the host adapters' findings so the challenger also runs when
-      # the reviewers raise nothing. The host discards the copies.
+      # Hands the host adapters' findings to the review as findings, so the
+      # challenger adjudicates them with the reviewers'.
       sub-agents/host-findings.md: personas/host-findings.md
 
 host_files:
@@ -37,8 +37,8 @@ host_files:
     dest: /sandbox/workspace/odh-review/jira.json
     optional: true
   # Findings from the host adapters (CodeRabbit), each with a ref, for the
-  # challenger to weigh next to the reviewers' findings. Absent when no
-  # adapter returned a finding.
+  # host-findings persona to hand to the review. Absent when no adapter
+  # returned a finding.
   - src: .run/host-findings.json
     dest: /sandbox/workspace/odh-review/host-findings.json
     optional: true

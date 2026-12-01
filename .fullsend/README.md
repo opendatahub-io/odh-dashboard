@@ -311,13 +311,14 @@ GitHub.
   under Product ask.
 - **CodeRabbit.** [`fetch-coderabbit-context.sh`](scripts/fetch-coderabbit-context.sh)
   runs `coderabbit review --agent --deep --remote` and writes at most 50
-  normalized findings. `post-review.sh` merges them into the findings under
-  the `coderabbit` category; they count toward the action by severity like
-  any other finding. The challenger weighs them too: they are staged for it
-  as `host-findings.json`, and it can remove a duplicate or false positive,
-  mark one justified, or lower a severity. The host applies those decisions
-  and keeps any finding the challenger did not explicitly decide (contract
-  in [`personas/README.md`](personas/README.md)).
+  normalized findings. They are staged as `host-findings.json`, and the
+  `host-findings` persona hands each one to the review as a finding under
+  the reviewer category that fits it, so the challenger adjudicates them
+  with the reviewers' findings. `post-review.sh` restores CodeRabbit's exact
+  text by each finding's ref and shows any finding the review did not
+  account for as CodeRabbit reported it. They count toward the action by
+  severity like any other finding (contract in
+  [`personas/README.md`](personas/README.md)).
 - **PR images.** [`fetch-pr-images.sh`](scripts/fetch-pr-images.sh) captures
   GitHub-hosted images referenced by the PR body and issue comments and
   stages `pr-images.json` and `pr-images.tar.gz` for `test-impact-review`.
@@ -455,12 +456,10 @@ its own orchestrator.
 - Rating runs in parallel with the other reviewers and does not see findings,
   checks, product ask or the challenger's output. The host applies the caps
   and floors afterwards.
-- CodeRabbit findings are merged on the host and weighed by the challenger
-  through a staged file, not as part of the stock finding set. A relay
-  persona (`host-findings`) copies them into the set so the challenger runs
-  even when the reviewers raise nothing; the host discards the copies. They
-  are not deduplicated against each other, and if the relay or the
-  challenger fails they are shown as CodeRabbit reported them.
+- CodeRabbit still runs on the host. A relay persona (`host-findings`)
+  hands its findings to the stock finding set, where a small model chooses
+  each one's category. If the relay or the challenger fails they are shown
+  as CodeRabbit reported them, unadjudicated.
 - Checks and product ask come from side files. When a reviewer does not
   write one, a check shows `could-not-verify`, and product ask is omitted with
   a note under Evidence inspected.

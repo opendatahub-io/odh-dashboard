@@ -15,7 +15,7 @@ copied or changed.
 | `product-ask-review.md` | added, always | Runs `.claude/skills/product-ask-review` against the Jira snapshot |
 | `test-impact-review.md` | added, always | Runs `.claude/skills/test-impact-review` |
 | `pr-description-review.md` | added, always | Runs `.claude/skills/pr-description-review` |
-| `host-findings.md` | added, always | Copies the staged CodeRabbit findings into its answer so the challenger runs when the reviewers raise nothing. The host discards the copies |
+| `host-findings.md` | added, always | Hands the staged CodeRabbit findings to the review as findings, each under the reviewer category that fits it, so the challenger adjudicates them with the rest |
 
 A persona's `name:` must equal its file name, and each one needs a model in
 `../config.yaml` under `agents[].subagents`.
@@ -53,7 +53,7 @@ Rules for every side file:
 
 | File | Shape | Host use |
 | --- | --- | --- |
-| `challenger.json` | `{"as_raised": [finding], "adjudicated": [finding + "challenger_action" + "challenger_reason" + optional "merged_into"], "host_adjudicated": [{"ref", "challenger_action", "challenger_reason", optional "severity"}]}` | Producers table, challenger audit, Justified section, decisions on CodeRabbit findings |
+| `challenger.json` | `{"as_raised": [finding], "adjudicated": [finding + "challenger_action" + "challenger_reason" + optional "merged_into"]}` | Producers table, challenger audit, Justified section |
 | `rating.json` | `{"risk": {"level", "why"}, "confidence": {"level", "why"}, "change_summary": string}` | Signal table, verdict policy, change summary |
 | `product-ask-review.json` | `{"product_ask": {...}}` | Product ask section |
 | `test-impact-review.json` | `{"check": {"id": "test-impact", "status", "summary", "details"}}` | Checks table and verdict policy |
@@ -87,28 +87,34 @@ Field details:
 
 ## Host-side findings
 
-CodeRabbit findings are fetched on the host by `pre-review.sh` and merged
-into the sticky by `post-review.sh`. They never enter the stock result,
-because their category is not a stock one.
+CodeRabbit runs on the host, in `pre-review.sh`, because its credential must
+stay out of the sandbox. Its findings still go through the review like any
+reviewer's:
 
-The challenger still weighs them. `pre-review.sh` writes them, each with a
-`ref` (`coderabbit-<position>`), to `.run/host-findings.json`, which the
-harness stages at `/sandbox/workspace/odh-review/host-findings.json`. The
-challenger records a decision per ref under `host_adjudicated` in its side
-file, and `post-review.sh` applies it:
+1. `pre-review.sh` writes them, each with a `ref` (`coderabbit-<position>`),
+   to `.run/host-findings.json`, which the harness stages at
+   `/sandbox/workspace/odh-review/host-findings.json`.
+2. The `host-findings` persona returns one finding per entry: the entry's
+   text with the ref at the start of the description, its severity and
+   `actionable`, and the reviewer category that best fits it. It judges
+   nothing else.
+3. The orchestrator and the challenger treat them as findings. One that
+   repeats a reviewer's finding is merged into it, a false positive is
+   removed, a `## Justifications` claim can justify one, and a severity can
+   be lowered.
+4. `post-review.sh` turns each surviving one back into CodeRabbit's own
+   finding by its ref: the adapter's exact text, file, line and severity,
+   under the `CodeRabbit` label. It keeps the relay's category when that is a
+   reviewer category, and takes a lower severity only when the challenger
+   recorded a downgrade. A finding merged with a reviewer's keeps the
+   reviewer's text and names both producers.
 
-- `removed` or `justified` with a reason takes the finding out of the
-  findings and into the challenger audit (or the Justified section).
-- `downgraded` with a reason and a lower severity lowers it.
-- `kept`, a missing entry, an unknown ref or a malformed entry leaves the
-  finding as CodeRabbit reported it.
+Nothing is lost when a step fails. An adapter finding that no finding and no
+challenger decision stands for is shown as CodeRabbit reported it, under
+the `coderabbit` category. That covers a relay that did not run, an entry it
+dropped or garbled, and a finding the agent filtered out. The one exception
+is a reviewer finding at the same file and line, which is taken to be the
+orchestrator's merge of the two.
 
-The stock orchestrator skips the challenger when the reviewers raise
-nothing. The `host-findings` persona closes that gap: it returns one copy
-of each staged finding, under a category no reviewer owns and with the ref
-at the start of the description, so the finding set is never empty when
-CodeRabbit reported something. The challenger returns each copy as `kept`
-without judging it and puts its real decision under `host_adjudicated`.
-`post-review.sh` discards every copy (findings, challenger audit, Producers
-table and the prior-findings marker), so the host's own list is the only
-one shown and a copy the relay drops or garbles loses nothing.
+Findings only CodeRabbit produced are left out of the prior-findings marker,
+so each run reports and adjudicates them afresh.
