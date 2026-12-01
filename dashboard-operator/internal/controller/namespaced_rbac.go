@@ -750,7 +750,7 @@ func (r *DashboardReconciler) applyNamespacedRBAC(
 		if err := r.apiReader().Get(ctx, client.ObjectKeyFromObject(rb), existingBinding); client.IgnoreNotFound(err) != nil {
 			return fmt.Errorf("getting RoleBinding %s/%s: %w", rb.Namespace, rb.Name, err)
 		} else if err == nil && !isManagedNamespacedRBAC(existingBinding) {
-			return fmt.Errorf("RoleBinding %s/%s is not managed by Dashboard", rb.Namespace, rb.Name)
+			return fmt.Errorf("existing RoleBinding %s/%s is not managed by Dashboard", rb.Namespace, rb.Name)
 		}
 	}
 	if err := r.applyRole(ctx, role, requireOwnership); err != nil {
@@ -773,7 +773,7 @@ func (r *DashboardReconciler) applyRole(ctx context.Context, role *rbacv1.Role, 
 			return fmt.Errorf("getting Role %s/%s: %w", role.Namespace, role.Name, err)
 		}
 		if requireOwnership && !isManagedNamespacedRBAC(existing) {
-			return fmt.Errorf("Role %s/%s is not managed by Dashboard", role.Namespace, role.Name)
+			return fmt.Errorf("existing Role %s/%s is not managed by Dashboard", role.Namespace, role.Name)
 		}
 		mergedLabels := mergeLabels(existing.Labels, role.Labels)
 		if reflect.DeepEqual(existing.Rules, role.Rules) && reflect.DeepEqual(existing.Labels, mergedLabels) {
@@ -799,7 +799,7 @@ func (r *DashboardReconciler) applyRoleBinding(ctx context.Context, rb *rbacv1.R
 			return fmt.Errorf("getting RoleBinding %s/%s: %w", rb.Namespace, rb.Name, err)
 		}
 		if requireOwnership && !isManagedNamespacedRBAC(existing) {
-			return fmt.Errorf("RoleBinding %s/%s is not managed by Dashboard", rb.Namespace, rb.Name)
+			return fmt.Errorf("existing RoleBinding %s/%s is not managed by Dashboard", rb.Namespace, rb.Name)
 		}
 		// RoleRef is immutable — delete and recreate if it drifted.
 		if existing.RoleRef != rb.RoleRef {
