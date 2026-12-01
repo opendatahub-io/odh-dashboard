@@ -31,6 +31,11 @@ import (
 
 var scheme = runtime.NewScheme()
 
+const (
+	platformTypeEnv       = "ODH_PLATFORM_TYPE"
+	modulePlatformTypeEnv = "ODH_MODULE_OPERATOR_PLATFORM_TYPE"
+)
+
 func init() {
 	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
 	utilruntime.Must(v1alpha1.AddToScheme(scheme))
@@ -134,7 +139,12 @@ func main() {
 		os.Exit(1)
 	}
 
-	platform, err := cluster.DetectPlatform(context.Background(), mgr.GetAPIReader(), os.Getenv("ODH_PLATFORM_TYPE"), operatorNamespace)
+	platform, err := cluster.DetectPlatform(
+		context.Background(),
+		mgr.GetAPIReader(),
+		platformTypeOverride(os.Getenv(platformTypeEnv), os.Getenv(modulePlatformTypeEnv)),
+		operatorNamespace,
+	)
 	if err != nil {
 		setupLog.Error(err, "unable to detect platform")
 		os.Exit(1)
@@ -203,4 +213,20 @@ func main() {
 		os.Exit(1)
 	}
 	cancel()
+}
+
+// platformTypeOverride preserves the explicit dashboard-operator override and
+// accepts the platform orchestrator's XKS signal when that override is absent.
+//
+// TODO: ODH_MODULE_OPERATOR_PLATFORM_TYPE currently uses display-name values for
+// ODH and RHOAI that do not match DetectPlatform's override vocabulary. Align
+// the cross-operator platform contract before accepting non-XKS values here.
+func platformTypeOverride(explicitPlatformType, modulePlatformType string) string {
+	if explicitPlatformType != "" {
+		return explicitPlatformType
+	}
+	if modulePlatformType == string(cluster.XKS) {
+		return modulePlatformType
+	}
+	return ""
 }

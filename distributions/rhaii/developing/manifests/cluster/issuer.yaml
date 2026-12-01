@@ -1,0 +1,8 @@
+# KServe's development bootstrap installs cert-manager. This issuer supplies
+# the RHAII bundle's default XKS serving-certificate contract for Tilt.
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: rhai-ca-issuer
+spec:
+  selfSigned: {}
