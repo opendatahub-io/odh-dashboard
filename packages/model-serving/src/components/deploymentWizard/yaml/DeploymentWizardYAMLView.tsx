@@ -16,7 +16,7 @@ import {
 import { CodeIcon } from '@patternfly/react-icons';
 import { useThemeContext } from '@odh-dashboard/ui-core';
 import { EnterYAMLEditModal } from './EnterYAMLEditModal';
-import { getKindReferenceFromYaml, YamlParseResult } from './yamlUtils';
+import { getKindReferenceFromYaml, getKindReferenceKey, YamlParseResult } from './yamlUtils';
 import {
   buildDeploymentWizardYamlSchemas,
   configureDeploymentWizardMonacoYaml,
@@ -65,25 +65,18 @@ export const DeploymentWizardYAMLView: React.FC<DeploymentWizardYAMLViewProps> =
     return parsedKindReference ?? lastValidKindReferenceRef.current;
   }, [code?.yaml]);
 
-  const schemaKindReference = React.useMemo(
-    () =>
-      kindReference
-        ? {
-            group: kindReference.group,
-            version: kindReference.version,
-            kind: kindReference.kind,
-          }
-        : null,
-    [kindReference],
-  );
+  const schemaKindReference = kindReference;
+  const schemaKindReferenceKey = getKindReferenceKey(kindReference);
 
   const lastValidSchemaRef = React.useRef<ReturnType<typeof useKindSchema>['schema']>(null);
 
-  const { schema, isLoaded } = useKindSchema(schemaKindReference);
+  const { schema, isLoaded } = useKindSchema(schemaKindReference, schemaKindReferenceKey);
 
-  if (schema) {
-    lastValidSchemaRef.current = schema;
-  }
+  React.useEffect(() => {
+    if (schema) {
+      lastValidSchemaRef.current = schema;
+    }
+  }, [schema]);
 
   const schemas = React.useMemo(
     () => buildDeploymentWizardYamlSchemas(schema ?? lastValidSchemaRef.current),

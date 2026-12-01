@@ -1,5 +1,10 @@
 import { stringify } from 'yaml';
-import { convertYamlToResources, isYamlDirty, getKindReferenceFromYaml } from '../yamlUtils';
+import {
+  convertYamlToResources,
+  isYamlDirty,
+  getKindReferenceFromYaml,
+  getKindReferenceKey,
+} from '../yamlUtils';
 
 const resource = {
   apiVersion: 'v1',
@@ -180,4 +185,32 @@ describe('getKindReferenceFromYaml', () => {
       expect(getKindReferenceFromYaml(yaml)).toBeNull();
     },
   );
+});
+
+describe('getKindReferenceKey', () => {
+  it('should create a stable identity key for grouped resources', () => {
+    expect(
+      getKindReferenceKey({
+        apiVersion: 'serving.kserve.io/v1beta1',
+        group: 'serving.kserve.io',
+        version: 'v1beta1',
+        kind: 'InferenceService',
+      }),
+    ).toBe('serving.kserve.io::v1beta1::InferenceService');
+  });
+
+  it('should create a stable identity key for core resources', () => {
+    expect(
+      getKindReferenceKey({
+        apiVersion: 'v1',
+        group: '',
+        version: 'v1',
+        kind: 'ConfigMap',
+      }),
+    ).toBe('::v1::ConfigMap');
+  });
+
+  it('should return null when the kind reference is absent', () => {
+    expect(getKindReferenceKey(null)).toBeNull();
+  });
 });

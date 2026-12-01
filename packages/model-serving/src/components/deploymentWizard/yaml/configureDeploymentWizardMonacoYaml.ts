@@ -33,6 +33,7 @@ export const configureDeploymentWizardMonacoYaml = (
   const monacoYaml = configureMonacoYaml(monaco, {
     enableSchemaRequest: false,
     hover: true,
+    hoverSchemaSource: false,
     completion: true,
     validate: true,
     schemas: options.schemas ?? [],

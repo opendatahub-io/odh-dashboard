@@ -153,7 +153,10 @@ export const getKindSchema = (
   };
 };
 
-export const useKindSchema = (kindReference: KindReference | null): UseKindSchemaResult => {
+export const useKindSchema = (
+  kindReference: KindReference | null,
+  kindReferenceKey?: string | null,
+): UseKindSchemaResult => {
   const [state, setState] = React.useState<UseKindSchemaResult>({
     schema: null,
     isLoaded: !kindReference,
@@ -191,7 +194,7 @@ export const useKindSchema = (kindReference: KindReference | null): UseKindSchem
     return () => {
       isCancelled = true;
     };
-  }, [kindReference]);
+  }, [kindReference, kindReferenceKey]);
 
   return state;
 };

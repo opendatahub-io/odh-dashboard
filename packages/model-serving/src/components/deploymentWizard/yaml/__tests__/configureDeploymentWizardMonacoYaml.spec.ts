@@ -45,6 +45,7 @@ describe('configureDeploymentWizardMonacoYaml', () => {
     expect(mockConfigureMonacoYaml).toHaveBeenCalledWith(monaco, {
       enableSchemaRequest: false,
       hover: true,
+      hoverSchemaSource: false,
       completion: true,
       validate: true,
       schemas: [],

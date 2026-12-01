@@ -11,6 +11,9 @@ export type YamlKindReference = {
   kind: string;
 };
 
+export const getKindReferenceKey = (kindReference: YamlKindReference | null): string | null =>
+  kindReference ? `${kindReference.group}::${kindReference.version}::${kindReference.kind}` : null;
+
 // The wizard requires named, namespaced resources. Extensions validate kind-specific fields.
 const kubernetesResourceSchema = z
   .object({
