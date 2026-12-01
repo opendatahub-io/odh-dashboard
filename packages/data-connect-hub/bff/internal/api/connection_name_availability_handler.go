@@ -32,7 +32,7 @@ func (app *App) ConnectionNameAvailabilityHandler(w http.ResponseWriter, r *http
 	}
 
 	if app.kubernetesClientFactory == nil {
-		app.serverErrorResponse(w, r, fmt.Errorf("Kubernetes client is not configured"))
+		app.serverErrorResponse(w, r, fmt.Errorf("kubernetes client is not configured"))
 		return
 	}
 
