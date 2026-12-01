@@ -18,7 +18,7 @@ import {
 import { SupportedArea } from '@odh-dashboard/plugin-core/areas';
 import type { K8sAPIOptions, K8sWatchResult, PodKind } from '@odh-dashboard/k8s-core';
 import { applyK8sAPIOptions } from '@odh-dashboard/k8s-core';
-import { getGenericErrorCode } from '@odh-dashboard/k8s-core/api/errorUtils';
+import { getGenericErrorCode, isK8sNotFoundError } from '@odh-dashboard/k8s-core/api/errorUtils';
 import { PodModel } from '@odh-dashboard/k8s-core/api/models';
 import { groupVersionKind } from '@odh-dashboard/k8s-core/api/k8sUtils';
 import useK8sWatchResourceList from '@odh-dashboard/ui-core/hooks/useK8sWatchResourceList';
@@ -303,7 +303,7 @@ export const fetchLLMdDeploymentStatus = async (
       ),
     );
   } catch (error) {
-    if (error instanceof Error && error.message.includes('404')) {
+    if (isK8sNotFoundError(error)) {
       return null;
     }
     throw error;

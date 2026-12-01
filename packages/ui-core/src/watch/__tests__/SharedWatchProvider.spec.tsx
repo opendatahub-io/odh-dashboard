@@ -146,4 +146,46 @@ describe('SharedWatchProvider', () => {
       expect(JSON.stringify(sdkResource?.selector?.matchLabels)).toBe('{"a":"first","z":"last"}');
     }
   });
+
+  it('should share one SDK watch identity across different expression key orders', () => {
+    const first = {
+      ...resource,
+      selector: {
+        matchExpressions: [
+          { values: ['z', 'a'], operator: 'In', key: 'z' },
+          { operator: 'Exists', key: 'a' },
+        ],
+      },
+    };
+    const second = {
+      ...resource,
+      selector: {
+        matchExpressions: [
+          { key: 'z', operator: 'In', values: ['z', 'a'] },
+          { key: 'a', operator: 'Exists' },
+        ],
+      },
+    };
+    render(
+      <SharedWatchProvider>
+        <LeaseConsumer watchResource={first} />
+        <LeaseConsumer watchResource={second} />
+      </SharedWatchProvider>,
+    );
+
+    expect(activeWatchRefs.size).toBe(3);
+    for (const [sdkResource] of mockSdkWatch.mock.calls) {
+      expect(JSON.stringify(sdkResource?.selector)).toBe(JSON.stringify(second.selector));
+    }
+  });
+
+  it('should preserve the selector passed to the SDK outside the provider', () => {
+    const watchResource = {
+      ...resource,
+      selector: { matchExpressions: [{ operator: 'Exists', key: 'feature' }] },
+    };
+    render(<LeaseConsumer watchResource={watchResource} />);
+
+    expect(mockSdkWatch.mock.calls[0][0]?.selector).toBe(watchResource.selector);
+  });
 });

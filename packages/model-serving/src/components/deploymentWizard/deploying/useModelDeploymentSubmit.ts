@@ -8,7 +8,7 @@ import { useWizardFieldPreDeploy } from './useWizardFieldPreDeploy';
 import { useWizardFieldPostDeploy } from './useWizardFieldPostDeploy';
 import { ModelDeploymentWizardValidation } from '../useDeploymentWizardValidation';
 import { useWizardFieldApply } from '../useWizardFieldApply';
-import { deployModel, getConnectionSecret } from '../utils';
+import { canReuseGeneratedConnection, deployModel, getConnectionSecret } from '../utils';
 import { Deployment } from '../../../../extension-points';
 import {
   DeploymentAssemblyResources,
@@ -82,11 +82,9 @@ export const useModelDeploymentSubmit = (
     platform === SupportedArea.LLMD_SERVING && modelNamespace
       ? modelNamespace
       : connectionNamespace;
-  const shouldReviewCreate = Boolean(
-    deploymentPolicy?.reviewCreateAccess &&
-      !existingDeployment &&
-      GATED_DEPLOYMENT_PLATFORMS.has(platform),
-  );
+  const shouldReviewAccess =
+    deploymentPolicy?.reviewCreateAccess === true && GATED_DEPLOYMENT_PLATFORMS.has(platform);
+  const shouldReviewCreate = shouldReviewAccess && !existingDeployment;
   const [canCreate, createReviewLoaded, createReviewErrored] = useDeploymentModelAccess(
     platform,
     'create',
@@ -95,7 +93,15 @@ export const useModelDeploymentSubmit = (
     shouldReviewCreate && !!targetNamespace,
   );
   const shouldReviewSecretCreate =
-    shouldReviewCreate && requiresNewConnectionSecret(formState.modelLocationData.data);
+    shouldReviewAccess &&
+    requiresNewConnectionSecret(formState.modelLocationData.data) &&
+    !canReuseGeneratedConnection(
+      formState,
+      connectionNamespace,
+      getConnectionSecret(formState),
+      existingDeployment,
+      resources.model,
+    );
   const secretCreateReview = useAccessReviewStatus(
     { verb: 'create', group: '', resource: 'secrets', namespace: connectionNamespace },
     shouldReviewSecretCreate && !!connectionNamespace,

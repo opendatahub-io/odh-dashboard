@@ -5,7 +5,11 @@ import {
 } from '@openshift/dynamic-plugin-sdk-utils';
 import { mockPodK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockPodK8sResource';
 import { WorkloadModel } from '@odh-dashboard/k8s-core/api/models';
-import { mock403Error, mock500Error } from '@odh-dashboard/k8s-core/__mocks__/mockK8sStatus';
+import {
+  mock403Error,
+  mock404Error,
+  mock500Error,
+} from '@odh-dashboard/k8s-core/__mocks__/mockK8sStatus';
 import { KUEUE_QUEUE_LABEL } from '@odh-dashboard/k8s-core/kueue/workloadStatus';
 import { mockLLMInferenceServiceK8sResource } from '@odh-dashboard/llmd-serving/__mocks__/mockLLMInferenceServiceK8sResource';
 import { fetchLLMdDeploymentStatus } from '../status';
@@ -34,6 +38,27 @@ describe('fetchLLMdDeploymentStatus', () => {
   beforeEach(() => {
     mockGet.mockReset();
     mockList.mockReset();
+  });
+
+  it.each([
+    new K8sStatusError(mock404Error({ message: 'model not found' })),
+    new Error('Kubernetes request failed (HTTP 404)'),
+  ])('should return null for a missing deployment (%p)', async (error) => {
+    mockGet.mockRejectedValue(error);
+
+    await expect(fetchLLMdDeploymentStatus('model', 'project')).resolves.toBeNull();
+    expect(mockList).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    new K8sStatusError(mock403Error({ message: 'model-404 is forbidden' })),
+    new K8sStatusError(mock500Error({ message: 'Kubernetes request failed (HTTP 404)' })),
+    new Error('HTTP 500 while fetching model-404'),
+  ])('should preserve non-404 fetch errors (%p)', async (error) => {
+    mockGet.mockRejectedValue(error);
+
+    await expect(fetchLLMdDeploymentStatus('model-404', 'project')).rejects.toBe(error);
+    expect(mockList).not.toHaveBeenCalled();
   });
 
   it('lists only workload pods for status, matching the watch path filter', async () => {

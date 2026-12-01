@@ -6,6 +6,7 @@ import type { InferenceServiceKind, ServingRuntimeKind } from '@odh-dashboard/mo
 import { mockInferenceServiceK8sResource } from '@odh-dashboard/model-serving/__mocks__/mockInferenceServiceK8sResource';
 import { mockServingRuntimeK8sResource } from '@odh-dashboard/model-serving/__mocks__/mockServingRuntimeK8sResource';
 import { mockProjectK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockProjectK8sResource';
+import { mock403Error, mock404Error } from '@odh-dashboard/k8s-core/__mocks__/mockK8sStatus';
 import { resolveKueueStatusForInferenceService } from '@odh-dashboard/model-serving/shared/kueue/workloads';
 import type { KServeDeployment } from '../types';
 import { fetchDeploymentStatus, useWatchDeployments } from '../deployments';
@@ -68,6 +69,16 @@ describe('fetchDeploymentStatus', () => {
     jest.mocked(getInferenceServicePods).mockRejectedValueOnce(forbidden);
 
     await expect(fetchDeploymentStatus('model', 'project')).rejects.toBe(forbidden);
+  });
+
+  it('should preserve deletion and authorization outcomes from the RHOAI SDK transport', async () => {
+    const notFound = new K8sStatusError(mock404Error({ message: 'model not found' }));
+    const denied = new K8sStatusError(mock403Error({ message: 'model-404 is forbidden' }));
+    jest.mocked(getInferenceService).mockRejectedValueOnce(notFound).mockRejectedValueOnce(denied);
+
+    await expect(fetchDeploymentStatus('model', 'project')).resolves.toBeNull();
+    await expect(fetchDeploymentStatus('model-404', 'project')).rejects.toBe(denied);
+    expect(getInferenceServicePods).not.toHaveBeenCalled();
   });
 
   it('should use the model status when the host allows Pod access errors', async () => {

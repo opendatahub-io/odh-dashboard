@@ -386,8 +386,8 @@ describe('Start/Stop permission gating', () => {
       status: { state: ModelDeploymentState.LOADED, stoppedStates: { isRunning: true } },
     } as unknown as Deployment);
 
-  const renderRow = (deployment: Deployment) =>
-    renderWithRouter(
+  const row = (deployment: Deployment) => (
+    <MemoryRouter>
       <table>
         <tbody>
           <DeploymentRow
@@ -397,10 +397,14 @@ describe('Start/Stop permission gating', () => {
             rowIndex={0}
           />
         </tbody>
-      </table>,
-    );
+      </table>
+    </MemoryRouter>
+  );
 
   beforeEach(() => {
+    jest
+      .mocked(useAccessReviewStatus)
+      .mockReturnValue({ allowed: true, loaded: true, errored: false });
     mockUseDeploymentExtension.mockReturnValue({
       properties: { platform: 'kserve', patchDeploymentStoppedStatus: jest.fn() },
     });
@@ -413,12 +417,45 @@ describe('Start/Stop permission gating', () => {
       return { allowed: attributes?.name === 'model-a', loaded: true, errored: false };
     });
 
-    const { unmount: unmountA } = renderRow(gatedDeployment('model-a'));
+    const { unmount: unmountA } = render(row(gatedDeployment('model-a')));
     expect(screen.getByTestId('state-action-toggle')).toBeEnabled();
     unmountA();
 
-    renderRow(gatedDeployment('model-b'));
+    render(row(gatedDeployment('model-b')));
     expect(screen.getByTestId('state-action-toggle')).toBeDisabled();
     expect(reviewedNames).toEqual(['model-a', 'model-b']);
+  });
+
+  it('should disable an open stop confirmation when its patch review is invalidated', async () => {
+    const patch = jest.fn().mockResolvedValue(undefined);
+    const resolvePatch = jest.fn().mockResolvedValue(patch);
+    mockUseDeploymentExtension.mockReturnValue({
+      properties: { platform: 'kserve', patchDeploymentStoppedStatus: resolvePatch },
+    });
+    const deployment = gatedDeployment('model-a');
+    const { rerender } = render(row(deployment));
+
+    fireEvent.click(screen.getByTestId('state-action-toggle'));
+    expect(screen.getByTestId('stop-model-button')).toBeEnabled();
+
+    jest
+      .mocked(useAccessReviewStatus)
+      .mockReturnValue({ allowed: false, loaded: false, errored: false });
+    rerender(row(deployment));
+    expect(screen.getByTestId('stop-model-button')).toBeDisabled();
+
+    jest
+      .mocked(useAccessReviewStatus)
+      .mockReturnValue({ allowed: false, loaded: true, errored: false });
+    rerender(row(deployment));
+    fireEvent.click(screen.getByTestId('stop-model-button'));
+    expect(resolvePatch).not.toHaveBeenCalled();
+
+    jest
+      .mocked(useAccessReviewStatus)
+      .mockReturnValue({ allowed: true, loaded: true, errored: false });
+    rerender(row(deployment));
+    await act(async () => fireEvent.click(screen.getByTestId('stop-model-button')));
+    expect(patch).toHaveBeenCalledWith(deployment, true);
   });
 });

@@ -1,5 +1,6 @@
 import * as React from 'react';
 import { useNavigate } from 'react-router-dom';
+import { isK8sNotFoundError } from '@odh-dashboard/k8s-core/api/errorUtils';
 import {
   useNotification,
   NotificationResponseStatus,
@@ -121,6 +122,8 @@ export const useDeploymentOutcomeRegistrar = (): DeploymentOutcomeRegistrar => {
       let hasObservedProgress = false;
       let hasWarnedTimeout = false;
       let hasWarnedPodList = false;
+      let previousState: ModelDeploymentState | null = null;
+      let awaitingReadinessConfirmation = false;
 
       registerNotification({
         callbackDelay: FAST_POLL_INTERVAL,
@@ -224,7 +227,9 @@ export const useDeploymentOutcomeRegistrar = (): DeploymentOutcomeRegistrar => {
             }
 
             // Track previous state of the deployment
-            let lastState = lastSeenState(deployment);
+            let lastState = previousState;
+            const wasAwaitingReadinessConfirmation = awaitingReadinessConfirmation;
+            awaitingReadinessConfirmation = false;
 
             // Reset lastState if we're transitioning from a failed state to a starting state
             if (
@@ -232,19 +237,18 @@ export const useDeploymentOutcomeRegistrar = (): DeploymentOutcomeRegistrar => {
               (deploymentState === ModelDeploymentState.UNKNOWN ||
                 deploymentState === ModelDeploymentState.PENDING)
             ) {
-              setLastSeenState(deployment, null);
+              previousState = null;
               lastState = null;
             } else {
-              setLastSeenState(deployment, deploymentState);
+              previousState = deploymentState;
             }
 
-            // Only consider it failed if the state is FAILED_TO_LOAD and the last state was
-            // PENDING or LOADING — or, for freshly created deployments, that nothing was
-            // observed yet (fast failures can settle before a PENDING poll ever runs).
+            // An unconfirmed ready poll can still be followed by a failure.
             const isFailed =
               isFailedState &&
               (lastState === ModelDeploymentState.PENDING ||
                 lastState === ModelDeploymentState.LOADING ||
+                wasAwaitingReadinessConfirmation ||
                 observedEditGeneration ||
                 (immediateFailure &&
                   (lastState === null || lastState === ModelDeploymentState.UNKNOWN)));
@@ -265,6 +269,7 @@ export const useDeploymentOutcomeRegistrar = (): DeploymentOutcomeRegistrar => {
             }
 
             if (
+              isLoadedState &&
               isRunningState &&
               (lastState === ModelDeploymentState.LOADED || observedEditGeneration)
             ) {
@@ -289,6 +294,7 @@ export const useDeploymentOutcomeRegistrar = (): DeploymentOutcomeRegistrar => {
               lastState === ModelDeploymentState.LOADING
             ) {
               // Model is still starting/loading, continue polling
+              awaitingReadinessConfirmation = isLoadedState && !!isRunningState;
               return repoll();
             }
 
@@ -297,13 +303,11 @@ export const useDeploymentOutcomeRegistrar = (): DeploymentOutcomeRegistrar => {
             if (signal.aborted) {
               return { status: NotificationResponseStatus.STOP };
             }
-            // If we can't fetch the inference service, it was probably deleted
-            const errorMessage = error instanceof Error ? error.message : String(error);
-            if (errorMessage.includes('404') || errorMessage.includes('not found')) {
-              // Model was deleted, stop polling
+            if (isK8sNotFoundError(error)) {
               return { status: NotificationResponseStatus.STOP };
             }
 
+            const errorMessage = error instanceof Error ? error.message : String(error);
             notification.error('Error checking model deployment', errorMessage);
             return {
               status: NotificationResponseStatus.STOP,
@@ -316,19 +320,6 @@ export const useDeploymentOutcomeRegistrar = (): DeploymentOutcomeRegistrar => {
   );
 
   return { registerDeploymentOutcome, outcomeExtensionsLoaded: fetchDeploymentExtensionsLoaded };
-};
-
-// Last-seen state keyed weakly by the exact object passed to registerOutcomeWatch,
-// so registrations for unmounted rows can be collected. Re-registering with a
-// recreated deployment object resets the transition tracking (WeakMap miss →
-// lastState = null); no current caller does this.
-const lastSeenStates = new WeakMap<Deployment, ModelDeploymentState | null>();
-
-const lastSeenState = (deployment: Deployment): ModelDeploymentState | null =>
-  lastSeenStates.get(deployment) ?? null;
-
-const setLastSeenState = (deployment: Deployment, state: ModelDeploymentState | null): void => {
-  lastSeenStates.set(deployment, state);
 };
 
 export const useModelDeploymentNotification = (

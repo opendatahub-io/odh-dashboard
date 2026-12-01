@@ -346,6 +346,36 @@ describe('applyModelLocation — stale URI clearing', () => {
     expect(result.spec.model.uri).toBe('');
   });
 
+  it.each([
+    [false, undefined, '/new/model', 's3://bucket/new/model'],
+    [true, undefined, '/new/model', 's3://bucket/new/model'],
+    [false, 'new-bucket', 'old/model', 's3://new-bucket/old/model'],
+    [true, 'new-bucket', 'old/model', 's3://new-bucket/old/model'],
+  ])('should use the edited S3 location (dry-run: %s)', (dryRun, bucket, modelPath, uri) => {
+    const service = makeBaseService();
+    service.spec.model.uri = 's3://bucket/old/model';
+    service.metadata.annotations = {
+      'opendatahub.io/connection-name': 's3-connection',
+      'opendatahub.io/connection-path': 'old/model',
+    };
+    const result = applyModelLocation(
+      service,
+      {
+        type: ModelLocationType.EXISTING,
+        connection: 's3-connection',
+        connectionTypeObject: s3ConnectionType,
+        fieldValues: bucket ? { AWS_S3_BUCKET: bucket } : {},
+        additionalFields: { modelPath },
+      },
+      's3-connection',
+      undefined,
+      dryRun,
+    );
+
+    expect(result.spec.model.uri).toBe(uri);
+    expect(result.metadata.annotations?.['opendatahub.io/connection-path']).toBe(modelPath);
+  });
+
   it('should replace a stale model URI with the selected S3 location', () => {
     const service = makeBaseService();
 

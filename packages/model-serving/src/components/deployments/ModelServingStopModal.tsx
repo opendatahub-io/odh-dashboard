@@ -6,12 +6,14 @@ import useStopModalPreference from '../../concepts/useStopModalPreference';
 type ModelServingStopModalProps = {
   modelName: string;
   title: string;
+  isConfirmDisabled?: boolean;
   onClose: (confirmStatus: boolean) => void;
 };
 
 const ModelServingStopModal: React.FC<ModelServingStopModalProps> = ({
   modelName,
   title,
+  isConfirmDisabled,
   onClose,
 }) => {
   const [dontShowModalValue, setDontShowModalValue] = useStopModalPreference();
@@ -29,6 +31,7 @@ const ModelServingStopModal: React.FC<ModelServingStopModalProps> = ({
       onClick: () => onBeforeClose(true),
       variant: 'primary',
       dataTestId: 'stop-model-button',
+      isDisabled: isConfirmDisabled,
     },
     {
       label: 'Cancel',

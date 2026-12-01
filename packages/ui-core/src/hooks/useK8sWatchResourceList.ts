@@ -55,6 +55,9 @@ const useK8sWatchResourceListRaw = <T extends K8sResourceCommon[]>(
   return [React.useMemo(() => data ?? [], [data]), loaded, loadError];
 };
 
+const sortKeys = (value: object) =>
+  Object.fromEntries(Object.entries(value).toSorted(([a], [b]) => a.localeCompare(b)));
+
 /**
  * Consumer-facing variant of {@link useK8sWatchResourceListRaw}. When a
  * `SharedWatchProvider` is mounted, each watch also acquires a lease so the underlying
@@ -70,15 +73,25 @@ const useK8sWatchResourceList = <T extends K8sResourceCommon[]>(
   const registry = React.useContext(WatchLeaseContext);
   const resource = React.useMemo(() => {
     const selector = initResource?.selector;
-    if (!registry || !initResource || !selector?.matchLabels) {
+    if (!registry || !initResource || !selector) {
       return initResource;
     }
     // The SDK serializes the selector for its watch ID before encoding it for the wire.
-    const { matchLabels, ...otherFields } = selector;
-    const sortedLabels = Object.fromEntries(
-      Object.entries(matchLabels).toSorted(([a], [b]) => a.localeCompare(b)),
-    );
-    return { ...initResource, selector: { ...otherFields, matchLabels: sortedLabels } };
+    return {
+      ...initResource,
+      selector: sortKeys({
+        ...selector,
+        ...(selector.matchLabels && { matchLabels: sortKeys(selector.matchLabels) }),
+        ...(selector.matchExpressions && {
+          matchExpressions: selector.matchExpressions.map(({ key, operator, value, values }) => ({
+            key,
+            operator,
+            value,
+            values,
+          })),
+        }),
+      }),
+    };
   }, [registry, initResource]);
   const result = useK8sWatchResourceListRaw<T>(resource, initModel, options);
 

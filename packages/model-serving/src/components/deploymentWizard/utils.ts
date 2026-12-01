@@ -115,6 +115,39 @@ const getDeploymentModelUri = (resource?: Deployment['model']): string | undefin
   return undefined;
 };
 
+export const canReuseGeneratedConnection = (
+  wizardState: WizardFormState,
+  projectName: string | undefined,
+  secretName: string | undefined,
+  existingDeployment?: Deployment,
+  modelResource?: Deployment['model'],
+): boolean => {
+  const { data: location, selectedConnection } = wizardState.modelLocationData;
+  const existingModel = existingDeployment?.model;
+  const originalSecretName =
+    existingModel?.metadata.annotations?.[MetadataAnnotation.ConnectionName];
+  const matchesOriginalGeneratedSecret =
+    !!originalSecretName &&
+    isGeneratedSecretName(originalSecretName) &&
+    secretName === originalSecretName &&
+    selectedConnection?.metadata.name === originalSecretName;
+  const isSameProject =
+    existingModel?.metadata.namespace === projectName &&
+    selectedConnection?.metadata.namespace === projectName;
+  const deployedUri = getDeploymentModelUri(existingModel);
+  const isModelUriUnchanged =
+    !!deployedUri &&
+    location?.additionalFields.deployedModelUri === deployedUri &&
+    getDeploymentModelUri(modelResource) === deployedUri;
+  const isUnsavedConnection =
+    location?.type === ModelLocationType.NEW &&
+    !wizardState.createConnectionData.data.saveConnection;
+
+  return (
+    matchesOriginalGeneratedSecret && isSameProject && isModelUriUnchanged && isUnsavedConnection
+  );
+};
+
 export const deployModel = async (
   wizardState: WizardFormData['state'],
   externalData: ExternalDataMap,
@@ -148,28 +181,13 @@ export const deployModel = async (
 
   const { data: location, selectedConnection } = wizardState.modelLocationData;
   const { data: connectionData } = wizardState.createConnectionData;
-  const existingModel = existingDeployment?.model;
-  const originalSecretName =
-    existingModel?.metadata.annotations?.[MetadataAnnotation.ConnectionName];
-  const isOriginalGeneratedSecret =
-    !!originalSecretName &&
-    isGeneratedSecretName(originalSecretName) &&
-    secretName === originalSecretName &&
-    selectedConnection?.metadata.name === originalSecretName;
-  const isSameProject =
-    existingModel?.metadata.namespace === projectName &&
-    selectedConnection?.metadata.namespace === projectName;
-  const deployedUri = getDeploymentModelUri(existingModel);
-  const isModelUriUnchanged =
-    !!deployedUri &&
-    location?.additionalFields.deployedModelUri === deployedUri &&
-    getDeploymentModelUri(modelResource) === deployedUri;
-  const reuseGeneratedConnection =
-    isOriginalGeneratedSecret &&
-    isSameProject &&
-    isModelUriUnchanged &&
-    location.type === ModelLocationType.NEW &&
-    !connectionData.saveConnection;
+  const reuseGeneratedConnection = canReuseGeneratedConnection(
+    wizardState,
+    projectName,
+    secretName,
+    existingDeployment,
+    modelResource,
+  );
 
   // ----- Dry Runs -----
 

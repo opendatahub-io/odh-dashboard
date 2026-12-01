@@ -91,16 +91,18 @@ export const applyModelLocation = (
   const selectedConnection = modelLocationData.connection;
   const switchedConnection =
     previousConnection && selectedConnection && previousConnection !== selectedConnection;
-  const switchedToS3 =
-    result.spec.model.uri &&
-    getConnectionTypeFromUri(result.spec.model.uri) !== ModelServingCompatibleTypes.S3ObjectStorage;
-  if (isS3 && !isOCI && !isURI && (switchedToS3 || switchedConnection)) {
-    const bucket = modelLocationData.fieldValues.AWS_S3_BUCKET;
-    const path = modelLocationData.additionalFields.modelPath?.replace(/^\/+/, '');
-    result.spec.model = {
-      ...result.spec.model,
-      uri: typeof bucket === 'string' && bucket && path ? `s3://${bucket}/${path}` : '',
-    };
+  const storedUri = result.spec.model.uri;
+  if (isS3 && !isOCI && !isURI && (storedUri || switchedConnection)) {
+    const storedLocation = !switchedConnection
+      ? /^s3:\/\/([^/]+)(?:\/(.*))?$/.exec(storedUri)
+      : null;
+    const [, storedBucket, storedPath] = storedLocation ?? [];
+    const bucket = modelLocationData.fieldValues.AWS_S3_BUCKET ?? storedBucket;
+    const path = modelLocationData.additionalFields.modelPath?.replace(/^\/+/, '') ?? storedPath;
+    const uri = typeof bucket === 'string' && bucket && path ? `s3://${bucket}/${path}` : '';
+    if ((!storedLocation || uri) && uri !== storedUri) {
+      result.spec.model = { ...result.spec.model, uri };
+    }
   }
   return result;
 };

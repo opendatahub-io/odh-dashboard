@@ -350,9 +350,10 @@ export const DeploymentRow: React.FC<{
         <ModelServingStopModal
           modelName={getDisplayNameFromK8sResource(deployment.model)}
           title="Stop model deployment?"
+          isConfirmDisabled={!canPatchDeployment}
           onClose={(confirmStatus: boolean) => {
             setOpenConfirm(false);
-            if (confirmStatus) {
+            if (confirmStatus && canPatchDeployment) {
               startStopActionExtension.properties
                 .patchDeploymentStoppedStatus()
                 .then((resolvedFunction) => resolvedFunction(deployment, true))

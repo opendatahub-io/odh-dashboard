@@ -201,6 +201,21 @@ describe('useDeploymentOutcomeRegistrar', () => {
     );
   });
 
+  it('should report a status error even when the resource name contains 404', async () => {
+    const registerNotification = jest.fn();
+    const { result } = renderHook(() => useDeploymentOutcomeRegistrar(), {
+      wrapper: makeWatcherWrapper(registerNotification),
+    });
+    result.current.registerDeploymentOutcome(makeDeployment());
+    mockFetch.mockRejectedValueOnce(new Error('HTTP 403: model-404 is forbidden'));
+
+    await expect(runCallback(registerNotification)).resolves.toEqual({ status: 'stop' });
+    expect(mockNotificationError).toHaveBeenCalledWith(
+      'Error checking model deployment',
+      'HTTP 403: model-404 is forbidden',
+    );
+  });
+
   it('notifies on a first-poll failure when immediateFailure is set (wizard-created deployments)', async () => {
     const registerNotification = jest.fn();
     const { result: register } = renderHook(() => useDeploymentOutcomeRegistrar(), {
@@ -338,25 +353,34 @@ describe('useDeploymentOutcomeRegistrar', () => {
     expect(callbackResult.status).toBe('stop');
   });
 
-  it('does not notify on a successful deployment', async () => {
-    const registerNotification = jest.fn();
-    const { result } = renderHook(() => useDeploymentOutcomeRegistrar(), {
-      wrapper: makeWatcherWrapper(registerNotification),
-    });
-    result.current.registerDeploymentOutcome(makeDeployment(), { immediateFailure: true });
+  it.each([ModelDeploymentState.LOADED, ModelDeploymentState.FAILED_TO_LOAD])(
+    'should report the correct outcome when unconfirmed readiness is followed by %s',
+    async (finalState) => {
+      const registerNotification = jest.fn();
+      const { result } = renderHook(() => useDeploymentOutcomeRegistrar(), {
+        wrapper: makeWatcherWrapper(registerNotification),
+      });
+      result.current.registerDeploymentOutcome(makeDeployment(), { immediateFailure: true });
 
-    mockFetch.mockResolvedValueOnce(statusResult(ModelDeploymentState.PENDING));
-    await runCallback(registerNotification);
-    mockFetch.mockResolvedValue({
-      status: { state: ModelDeploymentState.LOADED, stoppedStates: { isRunning: true } },
-    });
-    // The watcher confirms the running state on a consecutive observation before stopping.
-    await runCallback(registerNotification);
-    const callbackResult = await runCallback(registerNotification);
+      mockFetch
+        .mockResolvedValueOnce(statusResult(ModelDeploymentState.PENDING))
+        .mockResolvedValueOnce(statusResult(ModelDeploymentState.LOADED))
+        .mockResolvedValueOnce(statusResult(finalState));
 
-    expect(mockNotificationError).not.toHaveBeenCalled();
-    expect(callbackResult.status).toBe('stop');
-  });
+      await expect(runCallback(registerNotification)).resolves.toEqual({ status: 'repoll' });
+      await expect(runCallback(registerNotification)).resolves.toEqual({ status: 'repoll' });
+      await expect(runCallback(registerNotification)).resolves.toEqual({ status: 'stop' });
+      if (finalState === ModelDeploymentState.FAILED_TO_LOAD) {
+        expect(mockNotificationError).toHaveBeenCalledWith(
+          'Model deployment failed',
+          'status: FailedToLoad',
+          expect.anything(),
+        );
+      } else {
+        expect(mockNotificationError).not.toHaveBeenCalled();
+      }
+    },
+  );
 });
 
 describe('useDeploymentOutcomeRegistrar — extension wait', () => {

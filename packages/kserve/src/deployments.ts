@@ -1,7 +1,7 @@
 import React from 'react';
 import type { ProjectKind, PodKind } from '@odh-dashboard/k8s-core';
 import { K8sAPIOptions } from '@odh-dashboard/k8s-core';
-import { getGenericErrorCode } from '@odh-dashboard/k8s-core/api/errorUtils';
+import { getGenericErrorCode, isK8sNotFoundError } from '@odh-dashboard/k8s-core/api/errorUtils';
 import { K8sStatusError as SdkK8sStatusError } from '@openshift/dynamic-plugin-sdk-utils';
 import {
   type InferenceServiceKind,
@@ -144,7 +144,7 @@ export const fetchDeploymentStatus = async (
   try {
     inferenceService = await getInferenceService(name, namespace, opts);
   } catch (error) {
-    if (error instanceof Error && error.message.includes('404')) {
+    if (isK8sNotFoundError(error)) {
       return null;
     }
     throw error;

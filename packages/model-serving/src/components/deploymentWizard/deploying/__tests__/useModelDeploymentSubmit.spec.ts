@@ -2,6 +2,7 @@ import * as React from 'react';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { PluginStoreProvider } from '@openshift/dynamic-plugin-sdk';
 import { PluginStore } from '@odh-dashboard/plugin-core';
+import { MetadataAnnotation } from '@odh-dashboard/k8s-core';
 import { HostApiCoreContext, type HostApiCoreServices } from '@odh-dashboard/plugin-core/host-api';
 import { ModelServingDataContext } from '../../../../shared/contexts/ModelServingDataContext';
 import { ModelLocationType } from '../../../../shared/types/form-data';
@@ -12,6 +13,7 @@ import { useWizardFieldPreDeploy } from '../useWizardFieldPreDeploy';
 import { useWizardFieldPostDeploy } from '../useWizardFieldPostDeploy';
 import { useModelDeploymentSubmit } from '../useModelDeploymentSubmit';
 import { useDeploymentOutcomeRegistrar } from '../../../../concepts/useModelDeploymentNotification';
+import type { Deployment } from '../../../../../extension-points';
 
 jest.mock('@odh-dashboard/plugin-core', () => ({
   ...jest.requireActual('@odh-dashboard/plugin-core'),
@@ -68,11 +70,15 @@ const renderSubmit = (
     reviewCreateAccess = false,
     locationType,
     modelNamespace,
+    editUri,
+    existingDeployment,
   }: {
     initialNamespace?: string;
     reviewCreateAccess?: boolean;
     locationType?: ModelLocationType;
     modelNamespace?: string;
+    editUri?: string;
+    existingDeployment?: Deployment;
   } = {},
 ) => {
   const store = new PluginStore({});
@@ -87,7 +93,16 @@ const renderSubmit = (
             createConnectionData: { data: { saveConnection: false } },
             modelLocationData: {
               data: locationType
-                ? { type: locationType, fieldValues: { URI: 'hf://test/model' } }
+                ? {
+                    type: locationType,
+                    connection: existingDeployment ? 'secret-ab1234' : undefined,
+                    fieldValues: { URI: editUri ?? 'hf://test/model' },
+                    additionalFields:
+                      editUri === 'hf://test/model' ? { deployedModelUri: editUri } : {},
+                  }
+                : undefined,
+              selectedConnection: existingDeployment
+                ? { metadata: { name: 'secret-ab1234', namespace } }
                 : undefined,
             },
           },
@@ -98,12 +113,15 @@ const renderSubmit = (
             kind: 'LLMInferenceService',
             apiVersion: 'serving.kserve.io/v1alpha2',
             metadata: { name: 'test-model', namespace: modelNamespace ?? namespace },
+            ...(editUri && { spec: { model: { uri: editUri } } }),
           },
         },
         { isAllValid: true } as Parameters<typeof useModelDeploymentSubmit>[3],
         {},
         jest.fn(),
         'yaml-edit',
+        undefined,
+        existingDeployment,
       ),
     {
       initialProps: { namespace: initialNamespace },
@@ -219,6 +237,62 @@ describe('useModelDeploymentSubmit readiness', () => {
       expect.objectContaining({ resource: 'llminferenceservices' }),
     );
   });
+
+  it.each([
+    [true, ModelLocationType.NEW, 'hf://test/changed', true],
+    [true, ModelLocationType.NEW, 'hf://test/model', false],
+    [true, ModelLocationType.EXISTING, 'hf://test/changed', false],
+    [false, ModelLocationType.NEW, 'hf://test/changed', false],
+  ])(
+    'should scope Secret review to edits that create a connection (policy %s, type %s, URI %s)',
+    async (reviewCreateAccess, locationType, editUri, shouldReview) => {
+      const checkAccess = jest.fn().mockResolvedValue(false);
+      const { result } = renderSubmit(
+        {
+          dashboardNamespace: 'application-namespace',
+          checkAccess,
+          fetchDashboardConfig: jest.fn(),
+          fetchClusterSettings: jest.fn(),
+          updateClusterSettings: jest.fn(),
+        },
+        {
+          reviewCreateAccess,
+          locationType,
+          editUri,
+          existingDeployment: {
+            modelServingPlatformId: 'llmd-serving',
+            model: {
+              kind: 'LLMInferenceService',
+              apiVersion: 'serving.kserve.io/v1alpha2',
+              metadata: {
+                name: 'test-model',
+                namespace: 'test-project',
+                annotations: { [MetadataAnnotation.ConnectionName]: 'secret-ab1234' },
+              },
+              spec: { model: { uri: 'hf://test/model' } },
+            },
+          },
+        },
+      );
+
+      await waitFor(() => expect(result.current.isReadinessLoading).toBe(false));
+      expect(result.current.isReady).toBe(!shouldReview);
+      expect(checkAccess).toHaveBeenCalledTimes(shouldReview ? 1 : 0);
+      if (shouldReview) {
+        expect(checkAccess).toHaveBeenCalledWith(
+          expect.objectContaining({
+            verb: 'create',
+            resource: 'secrets',
+            namespace: 'test-project',
+          }),
+        );
+        await act(async () => result.current.onSave());
+        expect(result.current.submitError?.message).toContain(
+          'You do not have permission to create a connection Secret',
+        );
+      }
+    },
+  );
 
   it('reviews the selected resource in the actual namespace and clears the verdict on change', async () => {
     const checkAccess = jest.fn().mockResolvedValueOnce(true).mockResolvedValueOnce(false);
