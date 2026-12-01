@@ -149,6 +149,14 @@ const OPTIMIZATION_METRIC_OPTIONS: {
 
 const SYSTEM_FOLDER_DISABLED_REASON = 'This is a system folder and cannot be selected.';
 
+const isGeneratedMaaSSecret = <T extends { name: string }>(
+  secret: T,
+): secret is T & { generatedBy?: string; maasSubscription?: string } => {
+  const generatedBy = 'generatedBy' in secret ? secret.generatedBy : undefined;
+  const maasSubscription = 'maasSubscription' in secret ? secret.maasSubscription : undefined;
+  return generatedBy === 'autorag' || typeof maasSubscription === 'string';
+};
+
 const getSelectedInputDataFile = (inputDataKey: string): ExplorerFile => {
   const lastSegment = inputDataKey.split('/').pop();
   const fileName = lastSegment || inputDataKey;
@@ -248,19 +256,47 @@ function AutoragConfigure({
     }
     if (maasSecretName) {
       const generatedSubscription = maasSubscriptionsQuery.data?.subscriptions.find(
-        (subscription) => subscription.secret_name === maasSecretName,
+        (subscription) => subscription.secretName === maasSecretName,
       );
       if (generatedSubscription) {
         return {
           kind: 'subscription',
           name: generatedSubscription.name,
-          label: generatedSubscription.display_name || generatedSubscription.name,
+          label: generatedSubscription.displayName || generatedSubscription.name,
         };
+      }
+      const generatedSecret = maasSecretsQuery.data
+        ?.filter(isGeneratedMaaSSecret)
+        .find((secret) => secret.name === maasSecretName);
+      if (generatedSecret?.maasSubscription) {
+        if (
+          !maasSubscriptionsQuery.isError &&
+          !maasSubscriptionsQuery.isFetched &&
+          !maasSubscriptionsQuery.data
+        ) {
+          return undefined;
+        }
+        return {
+          kind: 'subscription',
+          name: generatedSecret.maasSubscription,
+          label: `${generatedSecret.maasSubscription} (unavailable — retry)`,
+          unavailable: true,
+        };
+      }
+      if (generatedSecret?.generatedBy === 'autorag') {
+        return undefined;
       }
       return { kind: 'secret', name: maasSecretName, label: maasSecretName };
     }
     return undefined;
-  }, [maasSecretName, maasSubscription, maasSubscriptionsQuery.data]);
+  }, [
+    maasSecretName,
+    maasSecretsQuery.data,
+    maasSubscription,
+    maasSubscriptionsQuery.data,
+    maasSubscriptionsQuery.isError,
+    maasSubscriptionsQuery.isFetched,
+  ]);
   const sourceForModels = isExperimentSettingsOpen ? maasPreviewSource : committedMaaSSource;
   const maasSource = React.useMemo(
     () =>
@@ -1267,8 +1303,7 @@ function AutoragConfigure({
                                         isDisabled={
                                           !inputDataBucketName ||
                                           inputDataKeyValue.length === 0 ||
-                                          form.formState.isSubmitting ||
-                                          !maasModelsLoaded
+                                          form.formState.isSubmitting
                                         }
                                       >
                                         Edit
@@ -1482,15 +1517,16 @@ function AutoragConfigure({
         subscriptionsError={maasSubscriptionsQuery.error}
         manualSecrets={maasSecretsQuery.data ?? []}
         refreshManualSecrets={async () => (await maasSecretsQuery.refetch()).data}
+        source={maasPreviewSource}
         models={maasModels}
-        modelsLoaded={maasModelsLoaded && maasModels.length > 0}
+        modelsLoaded={maasModelsLoaded}
         modelsLoading={maasModelsQuery.isLoading}
         onClose={closeExperimentSettings}
         revertChanges={() => {
           reset();
           setMaaSPreviewSource(undefined);
         }}
-        onSourcePreviewChange={previewMaaSSource}
+        onSourceChange={previewMaaSSource}
       />
     </>
   );

@@ -34,7 +34,16 @@ describe('getMaaSSubscriptions', () => {
     mockRestGET.mockResolvedValue(response as never);
     mockIsModArchResponse.mockReturnValue(true);
 
-    await expect(getMaaSSubscriptions('')('my-project')({})).resolves.toEqual(response.data);
+    await expect(getMaaSSubscriptions('')('my-project')({})).resolves.toEqual({
+      subscriptions: [
+        {
+          name: 'enterprise',
+          displayName: 'Enterprise',
+          priority: 10,
+          secretName: 'autorag-maas-enterprise-a1b2c3d4',
+        },
+      ],
+    });
     expect(mockRestGET).toHaveBeenCalledWith(
       '',
       '/autorag/api/v1/maas/subscriptions',

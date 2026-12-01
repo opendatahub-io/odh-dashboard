@@ -31,7 +31,16 @@ export const getMaaSSubscriptions =
     ).then((response) => {
       if (isModArchResponse<MaaSSubscriptionsResponse>(response)) {
         try {
-          return MaaSSubscriptionsResponseSchema.parse(response.data);
+          const parsed = MaaSSubscriptionsResponseSchema.parse(response.data);
+          return {
+            subscriptions: parsed.subscriptions.map((subscription) => ({
+              name: subscription.name,
+              displayName: subscription.display_name,
+              description: subscription.description,
+              priority: subscription.priority,
+              secretName: subscription.secret_name,
+            })),
+          };
         } catch {
           throw new Error('Invalid response format');
         }

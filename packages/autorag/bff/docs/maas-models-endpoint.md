@@ -48,8 +48,11 @@ never overwritten. A failed pipeline submission restores the prior generated Sec
 newly-created one) and revokes the new key. Rotations are serialized within a BFF process and use
 Kubernetes resourceVersion preconditions; a concurrent rotation that has already revoked the
 previous key is never rolled back onto. After a successful submission, the previous key is revoked
-best-effort; failures are recorded in non-secret pending/revoked-key annotations and retried on the
-next rotation without failing the run. Expiration is not exposed to users.
+best-effort; failures are recorded in non-secret pending/revoked-key annotations and in the
+namespace-scoped `autorag-maas-lifecycle` ConfigMap, then retried on the next rotation without
+failing the run. The journal stores key IDs, subscription names, Secret names, and lifecycle state
+only — never credential values or expiration data. Rollback snapshots are Kubernetes Secrets with
+explicit AutoRAG ownership markers; they remain server-side and are deleted after recovery.
 
 The pipeline lifecycle intentionally preserves two product decisions: an ambiguous pipeline-create
 error is treated as a failed create and triggers rollback, and the previous key is revoked after a
@@ -59,13 +62,21 @@ pipelines.
 
 In `user_token` mode, generated Secret lifecycle operations use the forwarded user's Kubernetes
 token. The user therefore needs namespace-scoped `get`, `create`, `patch`, and `delete` access to
-the generated Secret. The AutoRAG service-account ClusterRole deliberately does not grant
-cluster-wide Secret access.
+the generated Secret, plus `get`, `create`, `patch`, and `delete` access to the lifecycle ConfigMap
+and Lease resources. The AutoRAG service-account RoleBinding is for internal/service-account mode;
+it does not grant permissions to forwarded users. Platform administrators deploying with
+`user_token` must bind the separate, Secret-free `odh-dashboard-autorag-user-lifecycle` Role to
+the approved user or group and grant the existing namespace Secret permissions through their normal
+RBAC overlay. The service-account lifecycle Role must not be bound to end users. Custom deployments
+must apply equivalent namespace-scoped rules before enabling subscription-backed runs.
 
-The shipped AutoRAG deployment runs one BFF replica. In-process rotation locks serialize requests
-within that replica; Kubernetes resourceVersion preconditions and conservative rollback behavior
-protect the Secret if replicas are ever scaled. A distributed Lease should be added before scaling
-the rotation workflow horizontally.
+In-process rotation locks serialize requests within a BFF replica. A renewing, subscription-scoped
+Kubernetes Lease (`autorag-lease-*`) coordinates replicas, while resourceVersion preconditions and
+conservative ownership checks protect the Secret if requests overlap or a pod restarts. The
+`lifecycle-role.yaml` is namespace-scoped and is bound only to the AutoRAG service account for
+coordination in service-account mode. `user-lifecycle-role.yaml` is the Secret-free user/group
+migration Role for forwarded-token mode; both modes still require their existing namespace-scoped
+Secret permissions, which are deliberately not granted by this coordination Role.
 
 ### Rotation operations and recovery
 
@@ -76,13 +87,24 @@ kubectl -n "$NAMESPACE" get secret "$SECRET_NAME" \
   -o jsonpath='{.metadata.annotations.autorag\.opendatahub\.io/maas-key-id}{"\n"}{.metadata.annotations.autorag\.opendatahub\.io/maas-pending-revocations}{"\n"}{.metadata.annotations.autorag\.opendatahub\.io/maas-rollback-pending}{"\n"}'
 ```
 
-Alert when `maas-pending-revocations` or `maas-rollback-pending` remains non-empty across a
-24-hour key lifetime or when the `failed to revoke` / `failed to persist MaaS key lifecycle state`
-log messages repeat. During recovery, retry the pipeline/rotation after verifying the generated
-Secret still points to the retained key; use the MaaS BFF API-key revoke operation for each
-pending key ID, then remove the corresponding ID from the annotation through the
-namespace-authorized Kubernetes client. Never print or copy `MAAS_API_KEY` or the Secret's `data`
-field into logs or tickets.
+Manual monitoring recommendation: alert when `maas-pending-revocations`,
+`maas-rollback-pending`, or a journal record remains across a 24-hour key lifetime, or when the
+`failed to revoke` / `failed to persist MaaS key lifecycle state` log messages repeat. The current
+deployment does not install a Prometheus alert; operators should implement the recommendation in
+their log/ConfigMap monitoring system. Retry the pipeline/rotation first; recovery consumes the
+journal before creating another key. Never print or copy `MAAS_API_KEY`, a rollback snapshot's
+`data`, or any Secret `data` field into logs or tickets.
+
+The journal can be inspected without reading Secret data:
+
+```bash
+kubectl -n "$NAMESPACE" get configmap autorag-maas-lifecycle \
+  -o jsonpath='{.data.journal}{"\n"}'
+```
+
+If recovery remains pending, preserve the journal and retry a subscription-backed pipeline
+submission after the MaaS API and namespace RBAC are healthy. Do not manually delete a snapshot or
+journal record; the next rotation uses ownership and resource-version checks to finish cleanup.
 
 ## Selected Secret
 

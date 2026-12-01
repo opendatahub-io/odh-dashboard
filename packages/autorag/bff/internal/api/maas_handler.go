@@ -104,6 +104,14 @@ func (h *MaaSHandler) handleMaaSError(w http.ResponseWriter, r *http.Request, er
 		conflictResponse(h.logger, w, r, err.Error())
 	case errors.Is(err, repositories.ErrMaaSSubscriptionUnavailable):
 		serviceUnavailableResponse(h.logger, w, r, err)
+	case errors.Is(err, repositories.ErrMaaSLifecycleRecoveryPending):
+		serviceUnavailableResponseWithMessage(
+			h.logger,
+			w,
+			r,
+			err,
+			"MaaS subscription access is recovering; retry the request",
+		)
 	case errors.Is(err, kubernetes.ErrNotFound):
 		notFoundResponseWithMessage(h.logger, w, r, err.Error())
 	case errors.Is(err, kubernetes.ErrForbidden):

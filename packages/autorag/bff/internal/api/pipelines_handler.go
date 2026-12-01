@@ -335,6 +335,16 @@ func (h *PipelinesHandler) mapPipelineError(w http.ResponseWriter, r *http.Reque
 		serviceUnavailableResponse(h.logger, w, r, err)
 		return
 	}
+	if errors.Is(err, repositories.ErrMaaSLifecycleRecoveryPending) {
+		serviceUnavailableResponseWithMessage(
+			h.logger,
+			w,
+			r,
+			err,
+			"MaaS subscription access is recovering; retry the request",
+		)
+		return
+	}
 	if mapMaaSBFFError(h.logger, w, r, err) {
 		return
 	}

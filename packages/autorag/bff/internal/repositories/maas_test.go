@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
 	"testing"
+	"time"
 
 	maas "github.com/opendatahub-io/autorag-library/bff/internal/integrations/maas"
 	"github.com/opendatahub-io/autorag-library/bff/internal/models"
@@ -60,6 +62,27 @@ func (m *mockMaaSBFFClient) RevokeAPIKey(_ context.Context, id string) error {
 }
 
 var _ maas.MaaSBFFClientInterface = (*mockMaaSBFFClient)(nil)
+
+type leaseCoordinateMockService struct {
+	*mockK8sService
+	acquireLeaseFn func(
+		context.Context,
+		string,
+		string,
+		string,
+		time.Duration,
+	) (*kubernetes.LeaseHandle, error)
+}
+
+func (m *leaseCoordinateMockService) AcquireLease(
+	ctx context.Context,
+	namespace,
+	name,
+	holder string,
+	duration time.Duration,
+) (*kubernetes.LeaseHandle, error) {
+	return m.acquireLeaseFn(ctx, namespace, name, holder, duration)
+}
 
 func TestSubscriptionSecretName(t *testing.T) {
 	first := SubscriptionSecretName("Enterprise/Subscription")
@@ -207,6 +230,421 @@ func TestPrepareSubscriptionSecretRequiresNamespaceSecretPermissions(t *testing.
 
 	_, err := repo.PrepareSubscriptionSecret(context.Background(), "ns", "enterprise")
 	require.ErrorIs(t, err, kubernetes.ErrForbidden)
+}
+
+func TestPrepareSubscriptionSecretPropagatesLeaseContention(t *testing.T) {
+	base := &mockK8sService{}
+	k8s := &leaseCoordinateMockService{
+		mockK8sService: base,
+		acquireLeaseFn: func(context.Context, string, string, string, time.Duration) (*kubernetes.LeaseHandle, error) {
+			return nil, kubernetes.ErrLeaseHeld
+		},
+	}
+	repo := NewMaaSRepositoryWithBFF(
+		slog.Default(),
+		&mockMaaSClient{},
+		k8s,
+		repositoryGatewayResolver{origin: maas.MaaSOrigin{Host: "maas.apps.example.com", Port: "443"}},
+		&mockMaaSBFFClient{subscriptions: []models.MaaSSubscription{{Name: "enterprise"}}},
+	)
+
+	_, err := repo.PrepareSubscriptionSecret(context.Background(), "ns", "enterprise")
+	require.ErrorIs(t, err, kubernetes.ErrLeaseHeld)
+}
+
+func TestPrepareSubscriptionSecretRecoversPendingJournalBeforeRotation(t *testing.T) {
+	rawJournal, err := json.Marshal(maasLifecycleJournal{Records: []maasLifecycleRecord{{
+		Namespace:        "ns",
+		SubscriptionName: "enterprise",
+		SecretName:       SubscriptionSecretName("enterprise"),
+		NewKeyID:         "old-key",
+		State:            maasLifecycleStatePendingRevocation,
+	}}})
+	require.NoError(t, err)
+	configMap := &unstructured.Unstructured{Object: map[string]interface{}{
+		"metadata": map[string]interface{}{
+			"name":            maasLifecycleConfigMapName,
+			"namespace":       "ns",
+			"resourceVersion": "3",
+			"annotations": map[string]interface{}{
+				maasLifecycleAnnotation: maasLifecycleValue,
+			},
+		},
+		"data": map[string]interface{}{maasLifecycleConfigMapDataKey: string(rawJournal)},
+	}}
+	var revoked []string
+	k8s := &mockK8sService{
+		getSecretFn: func(context.Context, string, string) (*v1.Secret, error) {
+			return nil, kubernetes.ErrNotFound
+		},
+		getResourceFn: func(context.Context, schema.GroupVersionResource, string, string) (*unstructured.Unstructured, error) {
+			return configMap.DeepCopy(), nil
+		},
+	}
+	repo := NewMaaSRepositoryWithBFF(
+		slog.Default(),
+		&mockMaaSClient{},
+		k8s,
+		nil,
+		&mockMaaSBFFClient{
+			subscriptions: []models.MaaSSubscription{{Name: "enterprise"}},
+			revokeKeyFn: func(id string) error {
+				revoked = append(revoked, id)
+				return nil
+			},
+		},
+	)
+
+	_, err = repo.PrepareSubscriptionSecret(context.Background(), "ns", "enterprise")
+	require.ErrorIs(t, err, ErrMaaSSubscriptionUnavailable)
+	assert.Contains(t, revoked, "old-key")
+	assert.Contains(t, revoked, "key-id")
+}
+
+func TestPrepareSubscriptionSecretRecordsFailedRevocationWithoutExistingSecret(t *testing.T) {
+	var journalObject *unstructured.Unstructured
+	k8s := &mockK8sService{
+		getSecretFn: func(context.Context, string, string) (*v1.Secret, error) {
+			return nil, kubernetes.ErrNotFound
+		},
+		getResourceFn: func(context.Context, schema.GroupVersionResource, string, string) (*unstructured.Unstructured, error) {
+			return nil, nil
+		},
+		createResourceFn: func(
+			_ context.Context,
+			gvr schema.GroupVersionResource,
+			_ string,
+			obj *unstructured.Unstructured,
+		) (*unstructured.Unstructured, error) {
+			if gvr.Resource == "configmaps" {
+				journalObject = obj.DeepCopy()
+			}
+			return obj, nil
+		},
+	}
+	repo := NewMaaSRepositoryWithBFF(
+		slog.Default(),
+		&mockMaaSClient{},
+		k8s,
+		nil,
+		&mockMaaSBFFClient{
+			subscriptions: []models.MaaSSubscription{{Name: "enterprise"}},
+			revokeKeyFn:   func(string) error { return errors.New("MaaS unavailable") },
+		},
+	)
+
+	_, err := repo.PrepareSubscriptionSecret(context.Background(), "ns", "enterprise")
+	require.ErrorIs(t, err, ErrMaaSSubscriptionUnavailable)
+	require.NotNil(t, journalObject)
+
+	rawJournal, found, err := unstructured.NestedString(
+		journalObject.Object,
+		"data",
+		maasLifecycleConfigMapDataKey,
+	)
+	require.NoError(t, err)
+	require.True(t, found)
+	var journal maasLifecycleJournal
+	require.NoError(t, json.Unmarshal([]byte(rawJournal), &journal))
+	require.Len(t, journal.Records, 1)
+	assert.Equal(t, "key-id", journal.Records[0].NewKeyID)
+	assert.Equal(t, maasLifecycleStatePendingRevocation, journal.Records[0].State)
+}
+
+func TestPrepareSubscriptionSecretStopsBeforeKeyCreationWhenJournalUnavailable(t *testing.T) {
+	createCalled := false
+	k8s := &mockK8sService{
+		getResourceFn: func(context.Context, schema.GroupVersionResource, string, string) (*unstructured.Unstructured, error) {
+			return nil, nil
+		},
+		createResourceFn: func(
+			_ context.Context,
+			gvr schema.GroupVersionResource,
+			_ string,
+			_ *unstructured.Unstructured,
+		) (*unstructured.Unstructured, error) {
+			if gvr.Resource == "configmaps" {
+				return nil, errors.New("journal unavailable")
+			}
+			return nil, nil
+		},
+	}
+	repo := NewMaaSRepositoryWithBFF(
+		slog.Default(),
+		&mockMaaSClient{},
+		k8s,
+		repositoryGatewayResolver{origin: maas.MaaSOrigin{Host: "maas.apps.example.com", Port: "443"}},
+		&mockMaaSBFFClient{
+			subscriptions: []models.MaaSSubscription{{Name: "enterprise"}},
+			createKeyFn: func(models.MaaSAPIKeyCreateRequest) (models.MaaSAPIKeyCreateResponse, error) {
+				createCalled = true
+				return models.MaaSAPIKeyCreateResponse{ID: "new-key", Key: "new-key"}, nil
+			},
+		},
+	)
+
+	_, err := repo.PrepareSubscriptionSecret(context.Background(), "ns", "enterprise")
+	require.Error(t, err)
+	assert.False(t, createCalled)
+}
+
+func TestPrepareSubscriptionSecretKeepsKeyWhenSecretWriteWasAppliedBeforeError(t *testing.T) {
+	var stored *v1.Secret
+	revokeCalls := 0
+	k8s := &mockK8sService{
+		getSecretFn: func(_ context.Context, _, name string) (*v1.Secret, error) {
+			if stored != nil && name == stored.Name {
+				return stored.DeepCopy(), nil
+			}
+			return nil, kubernetes.ErrNotFound
+		},
+		createResourceFn: func(
+			_ context.Context,
+			gvr schema.GroupVersionResource,
+			_ string,
+			obj *unstructured.Unstructured,
+		) (*unstructured.Unstructured, error) {
+			if gvr.Resource != "secrets" {
+				return obj, nil
+			}
+			payload, marshalErr := json.Marshal(obj.Object)
+			require.NoError(t, marshalErr)
+			require.NoError(t, json.Unmarshal(payload, &stored))
+			return nil, errors.New("Kubernetes response lost after create")
+		},
+	}
+	repo := NewMaaSRepositoryWithBFF(
+		slog.Default(),
+		&mockMaaSClient{},
+		k8s,
+		repositoryGatewayResolver{origin: maas.MaaSOrigin{Host: "maas.apps.example.com", Port: "443"}},
+		&mockMaaSBFFClient{
+			subscriptions: []models.MaaSSubscription{{Name: "enterprise"}},
+			revokeKeyFn: func(string) error {
+				revokeCalls++
+				return nil
+			},
+		},
+	)
+
+	rotation, err := repo.PrepareSubscriptionSecret(context.Background(), "ns", "enterprise")
+	require.NoError(t, err)
+	require.NotNil(t, rotation)
+	assert.Equal(t, 0, revokeCalls)
+	require.NotNil(t, stored)
+	assert.Equal(t, rotation.NewKeyID, stored.Annotations[maasKeyIDAnnotation])
+}
+
+func TestPendingRevocationIDsAreNeverTruncated(t *testing.T) {
+	ids := make([]string, 0, maxTrackedKeyIDs+8)
+	for index := 0; index < maxTrackedKeyIDs+8; index++ {
+		ids = appendPendingKeyID(ids, fmt.Sprintf("key-%d", index))
+	}
+	encoded, err := json.Marshal(ids)
+	require.NoError(t, err)
+	decoded := keyIDsFromAnnotation(
+		map[string]string{maasPendingRevocationsAnnotation: string(encoded)},
+		maasPendingRevocationsAnnotation,
+	)
+	assert.Len(t, decoded, maxTrackedKeyIDs+8)
+	assert.Equal(t, "key-0", decoded[0])
+}
+
+func TestRollbackJournalRestoresSnapshotAndCleansUp(t *testing.T) {
+	target := &v1.Secret{ObjectMeta: metav1.ObjectMeta{
+		Name:            SubscriptionSecretName("enterprise"),
+		Namespace:       "ns",
+		ResourceVersion: "7",
+		Annotations: map[string]string{
+			maasGeneratedAnnotation:    maasGeneratedValue,
+			maasSubscriptionAnnotation: "enterprise",
+			maasKeyIDAnnotation:        "new-key",
+		},
+	}, Data: map[string][]byte{
+		"MAAS_BASE_URL": []byte("https://new.example.com/maas-api"),
+		"MAAS_API_KEY":  []byte("new-key-value"),
+	}}
+	snapshot := &v1.Secret{ObjectMeta: metav1.ObjectMeta{
+		Name:            SubscriptionRollbackSnapshotName("enterprise"),
+		Namespace:       "ns",
+		ResourceVersion: "5",
+		Annotations: map[string]string{
+			maasGeneratedAnnotation:          maasGeneratedValue,
+			maasSubscriptionAnnotation:       "enterprise",
+			maasKeyIDAnnotation:              "old-key",
+			maasRollbackSnapshotAnnotation:   maasRollbackSnapshotValue,
+			maasPendingRevocationsAnnotation: `["stale-key"]`,
+		},
+	}, Data: map[string][]byte{
+		"MAAS_BASE_URL": []byte("https://old.example.com/maas-api"),
+		"MAAS_API_KEY":  []byte("old-key-value"),
+	}}
+	restored := false
+	deletedSnapshot := false
+	var restorePatch map[string]interface{}
+	k8s := &mockK8sService{
+		getSecretFn: func(_ context.Context, _, name string) (*v1.Secret, error) {
+			switch name {
+			case target.Name:
+				return target.DeepCopy(), nil
+			case snapshot.Name:
+				return snapshot.DeepCopy(), nil
+			default:
+				return nil, kubernetes.ErrNotFound
+			}
+		},
+		getResourceFn: func(_ context.Context, gvr schema.GroupVersionResource, _, _ string) (*unstructured.Unstructured, error) {
+			if gvr.Resource == "configmaps" {
+				raw, _ := json.Marshal(maasLifecycleJournal{Records: []maasLifecycleRecord{{
+					Namespace:        "ns",
+					SubscriptionName: "enterprise",
+					SecretName:       target.Name,
+					NewKeyID:         "new-key",
+					SnapshotName:     snapshot.Name,
+					State:            maasLifecycleStateRollback,
+				}}})
+				return &unstructured.Unstructured{Object: map[string]interface{}{
+					"metadata": map[string]interface{}{
+						"name":            maasLifecycleConfigMapName,
+						"namespace":       "ns",
+						"resourceVersion": "3",
+						"annotations": map[string]interface{}{
+							maasLifecycleAnnotation: maasLifecycleValue,
+						},
+					},
+					"data": map[string]interface{}{maasLifecycleConfigMapDataKey: string(raw)},
+				}}, nil
+			}
+			return nil, nil
+		},
+		patchResourceFn: func(
+			_ context.Context,
+			gvr schema.GroupVersionResource,
+			_,
+			_ string,
+			_ types.PatchType,
+			data []byte,
+		) (*unstructured.Unstructured, error) {
+			if gvr.Resource == "secrets" {
+				restored = true
+				require.NoError(t, json.Unmarshal(data, &restorePatch))
+			}
+			return &unstructured.Unstructured{Object: map[string]interface{}{
+				"metadata": map[string]interface{}{"resourceVersion": "8"},
+			}}, nil
+		},
+		deleteResourceFn: func(
+			_ context.Context,
+			gvr schema.GroupVersionResource,
+			_,
+			name string,
+		) error {
+			if gvr.Resource == "secrets" && name == snapshot.Name {
+				deletedSnapshot = true
+			}
+			return nil
+		},
+	}
+	repo := NewMaaSRepositoryWithBFF(
+		slog.Default(),
+		&mockMaaSClient{},
+		k8s,
+		nil,
+		&mockMaaSBFFClient{
+			revokeKeyFn: func(id string) error {
+				assert.Equal(t, "new-key", id)
+				return nil
+			},
+		},
+	)
+
+	recovered, err := repo.connection.recoverRollbackRecord(context.Background(), maasLifecycleRecord{
+		Namespace:        "ns",
+		SubscriptionName: "enterprise",
+		SecretName:       target.Name,
+		NewKeyID:         "new-key",
+		SnapshotName:     snapshot.Name,
+		State:            maasLifecycleStateRollback,
+	})
+	require.NoError(t, err)
+	assert.True(t, recovered)
+	assert.True(t, restored)
+	assert.True(t, deletedSnapshot)
+	metadata := restorePatch["metadata"].(map[string]interface{})
+	assert.Equal(t, "7", metadata["resourceVersion"])
+	annotations := metadata["annotations"].(map[string]interface{})
+	assert.Equal(t, "old-key", annotations[maasKeyIDAnnotation])
+	assert.NotContains(t, annotations, maasRollbackSnapshotAnnotation)
+	dataPayload, marshalErr := json.Marshal(restorePatch["data"])
+	require.NoError(t, marshalErr)
+	assert.Contains(t, string(dataPayload), "b2xkLWtleS12YWx1ZQ==")
+}
+
+func TestRollbackJournalRestoresMissingGeneratedSecretFromSnapshot(t *testing.T) {
+	snapshot := &v1.Secret{ObjectMeta: metav1.ObjectMeta{
+		Name:            SubscriptionRollbackSnapshotName("enterprise"),
+		Namespace:       "ns",
+		ResourceVersion: "5",
+		Annotations: map[string]string{
+			maasGeneratedAnnotation:        maasGeneratedValue,
+			maasSubscriptionAnnotation:     "enterprise",
+			maasKeyIDAnnotation:            "old-key",
+			maasRollbackSnapshotAnnotation: maasRollbackSnapshotValue,
+		},
+	}, Data: map[string][]byte{
+		"MAAS_BASE_URL": []byte("https://old.example.com/maas-api"),
+		"MAAS_API_KEY":  []byte("old-key-value"),
+	}}
+	var createdName string
+	var createdObject *unstructured.Unstructured
+	k8s := &mockK8sService{
+		getSecretFn: func(_ context.Context, _, name string) (*v1.Secret, error) {
+			if name == snapshot.Name {
+				return snapshot.DeepCopy(), nil
+			}
+			return nil, kubernetes.ErrNotFound
+		},
+		createResourceFn: func(
+			_ context.Context,
+			gvr schema.GroupVersionResource,
+			_ string,
+			obj *unstructured.Unstructured,
+		) (*unstructured.Unstructured, error) {
+			if gvr.Resource == "secrets" {
+				createdName = obj.GetName()
+				createdObject = obj.DeepCopy()
+			}
+			return obj, nil
+		},
+		deleteResourceFn: func(context.Context, schema.GroupVersionResource, string, string) error {
+			return nil
+		},
+	}
+	repo := NewMaaSRepositoryWithBFF(
+		slog.Default(),
+		&mockMaaSClient{},
+		k8s,
+		nil,
+		&mockMaaSBFFClient{},
+	)
+
+	recovered, err := repo.connection.recoverRollbackRecord(context.Background(), maasLifecycleRecord{
+		Namespace:        "ns",
+		SubscriptionName: "enterprise",
+		SecretName:       SubscriptionSecretName("enterprise"),
+		NewKeyID:         "new-key",
+		SnapshotName:     snapshot.Name,
+		State:            maasLifecycleStateRollback,
+	})
+	require.NoError(t, err)
+	assert.True(t, recovered)
+	assert.Equal(t, SubscriptionSecretName("enterprise"), createdName)
+	require.NotNil(t, createdObject)
+	createdAnnotations, _, _ := unstructured.NestedMap(createdObject.Object, "metadata", "annotations")
+	assert.Equal(t, "old-key", createdAnnotations[maasKeyIDAnnotation])
+	assert.NotContains(t, createdAnnotations, maasRollbackSnapshotAnnotation)
+	createdData, _, _ := unstructured.NestedMap(createdObject.Object, "data")
+	assert.Equal(t, "b2xkLWtleS12YWx1ZQ==", createdData["MAAS_API_KEY"])
 }
 
 func TestPrepareSubscriptionSecretRejectsGeneratedSecretWithoutMatchingOwnership(t *testing.T) {

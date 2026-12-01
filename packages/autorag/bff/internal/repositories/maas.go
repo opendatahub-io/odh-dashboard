@@ -8,26 +8,30 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"regexp"
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	maas "github.com/opendatahub-io/autorag-library/bff/internal/integrations/maas"
 	"github.com/opendatahub-io/autorag-library/bff/internal/models"
 	kubernetes "github.com/opendatahub-io/odh-dashboard/packages/autox-core/services/kubernetes"
 	v1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 )
 
 var (
-	ErrMaaSCredentialValidation    = errors.New("MaaS credential validation failed")
-	ErrMaaSSubscriptionUnavailable = errors.New("MaaS subscription automation is unavailable")
-	ErrMaaSSubscriptionNotFound    = errors.New("MaaS subscription not found")
-	ErrMaaSSecretCollision         = errors.New("generated MaaS Secret name is already in use")
+	ErrMaaSCredentialValidation     = errors.New("MaaS credential validation failed")
+	ErrMaaSSubscriptionUnavailable  = errors.New("MaaS subscription automation is unavailable")
+	ErrMaaSSubscriptionNotFound     = errors.New("MaaS subscription not found")
+	ErrMaaSSecretCollision          = errors.New("generated MaaS Secret name is already in use")
+	ErrMaaSLifecycleRecoveryPending = errors.New("MaaS subscription lifecycle recovery is pending")
 )
 
 const (
@@ -40,37 +44,26 @@ const (
 	maasPendingRevocationsAnnotation = "autorag.opendatahub.io/maas-pending-revocations"
 	maasRevokedKeysAnnotation        = "autorag.opendatahub.io/maas-revoked-key-ids"
 	maasRollbackPendingAnnotation    = "autorag.opendatahub.io/maas-rollback-pending"
+	maasLeaseHolderAnnotation        = "autorag.opendatahub.io/maas-lease-holder"
+	maasLifecycleAnnotation          = "autorag.opendatahub.io/maas-lifecycle"
+	maasRollbackSnapshotAnnotation   = "autorag.opendatahub.io/maas-rollback-snapshot"
 	maasGeneratedValue               = "true"
+	maasLifecycleValue               = "true"
+	maasRollbackSnapshotValue        = "true"
 	maasSecretPrefix                 = "autorag-maas-"
 	maasKeyPrefix                    = "autorag-maas-key-"
 	maasKeyExpiration                = "24h"
-	// Bound lifecycle metadata so repeated rotations cannot grow annotations
-	// without limit; the current 24-hour key lifetime keeps this window useful.
+	maasCleanupTimeout               = 15 * time.Second
+	// Bound only the historical revoked-key annotation. Pending revocations
+	// are never truncated; they are retained in the durable journal until
+	// MaaS confirms revocation.
 	maxTrackedKeyIDs = 32
 )
 
 var nonDNSCharacters = regexp.MustCompile(`[^a-z0-9-]+`)
 
 var secretGVR = schema.GroupVersionResource{Version: "v1", Resource: "secrets"}
-
-type SubscriptionSecretRotation struct {
-	Namespace        string
-	SecretName       string
-	SubscriptionName string
-	NewKeyID         string
-	PreviousKeyID    string
-	PreviousSecret   *v1.Secret
-	CreatedSecret    bool
-	unlock           func()
-}
-
-type MaaSConnectionService interface {
-	ListSubscriptions(context.Context, string) ([]models.MaaSSubscription, error)
-	GetMaaSModelsForSubscription(context.Context, string, string) (*models.MaaSModelsData, error)
-	PrepareSubscriptionSecret(context.Context, string, string) (*SubscriptionSecretRotation, error)
-	FinalizeSubscriptionSecret(context.Context, *SubscriptionSecretRotation)
-	RollbackSubscriptionSecret(context.Context, *SubscriptionSecretRotation)
-}
+var configMapGVR = schema.GroupVersionResource{Version: "v1", Resource: "configmaps"}
 
 type MaaSRepository struct {
 	maasClient      maas.MaaSClientInterface
@@ -78,16 +71,11 @@ type MaaSRepository struct {
 	k8sService      kubernetes.Service
 	logger          *slog.Logger
 	gatewayResolver maas.GatewayHostResolver
-	rotationMu      sync.Mutex
-	rotationLocks   map[string]*rotationLock
-}
-
-type rotationLock struct {
-	mutex sync.Mutex
-	refs  int
+	connection      *SubscriptionMaaSService
 }
 
 var _ MaaSConnectionService = (*MaaSRepository)(nil)
+var _ MaaSConnectionService = (*SubscriptionMaaSService)(nil)
 
 func NewMaaSRepository(logger *slog.Logger, maasClient maas.MaaSClientInterface, k8sService kubernetes.Service, resolvers ...maas.GatewayHostResolver) *MaaSRepository {
 	return newMaaSRepository(logger, maasClient, k8sService, firstGatewayResolver(resolvers), nil)
@@ -110,14 +98,35 @@ func newMaaSRepository(
 	gatewayResolver maas.GatewayHostResolver,
 	maasBFFClient maas.MaaSBFFClientInterface,
 ) *MaaSRepository {
-	return &MaaSRepository{
+	repository := &MaaSRepository{
 		maasClient:      maasClient,
 		maasBFFClient:   maasBFFClient,
 		k8sService:      k8sService,
 		logger:          logger,
 		gatewayResolver: gatewayResolver,
-		rotationLocks:   make(map[string]*rotationLock),
 	}
+	repository.connection = &SubscriptionMaaSService{
+		maasBFFClient:   maasBFFClient,
+		k8sService:      k8sService,
+		logger:          logger,
+		gatewayResolver: gatewayResolver,
+		rotationLocks:   make(map[string]*rotationLock),
+		holderIdentity:  newMaaSLeaseHolder(),
+	}
+	repository.connection.listSubscriptions = repository.ListSubscriptions
+	return repository
+}
+
+func newMaaSLeaseHolder() string {
+	hostname, err := os.Hostname()
+	if err != nil || strings.TrimSpace(hostname) == "" {
+		hostname = "autorag"
+	}
+	return hostname + "/autorag"
+}
+
+func maasCleanupContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), maasCleanupTimeout)
 }
 
 func firstGatewayResolver(resolvers []maas.GatewayHostResolver) maas.GatewayHostResolver {
@@ -128,21 +137,35 @@ func firstGatewayResolver(resolvers []maas.GatewayHostResolver) maas.GatewayHost
 	return gatewayResolver
 }
 
-func (r *MaaSRepository) acquireRotationLock(namespace, subscriptionName string) func() {
+func (r *SubscriptionMaaSService) acquireRotationLock(
+	ctx context.Context,
+	namespace,
+	subscriptionName string,
+) (func(), func() bool, error) {
 	key := namespace + "\x00" + subscriptionName
 	r.rotationMu.Lock()
 	lock, ok := r.rotationLocks[key]
 	if !ok {
-		lock = &rotationLock{}
+		lock = &rotationLock{semaphore: make(chan struct{}, 1)}
 		r.rotationLocks[key] = lock
 	}
 	lock.refs++
 	r.rotationMu.Unlock()
-	lock.mutex.Lock()
+	select {
+	case lock.semaphore <- struct{}{}:
+	case <-ctx.Done():
+		r.rotationMu.Lock()
+		lock.refs--
+		if lock.refs == 0 && r.rotationLocks[key] == lock {
+			delete(r.rotationLocks, key)
+		}
+		r.rotationMu.Unlock()
+		return nil, nil, ctx.Err()
+	}
 	var once sync.Once
-	return func() {
+	localUnlock := func() {
 		once.Do(func() {
-			lock.mutex.Unlock()
+			<-lock.semaphore
 			r.rotationMu.Lock()
 			lock.refs--
 			if lock.refs == 0 && r.rotationLocks[key] == lock {
@@ -151,6 +174,61 @@ func (r *MaaSRepository) acquireRotationLock(namespace, subscriptionName string)
 			r.rotationMu.Unlock()
 		})
 	}
+	coordinator, ok := r.k8sService.(kubernetes.LeaseCoordinator)
+	if !ok {
+		return localUnlock, func() bool { return true }, nil
+	}
+	lease, err := coordinator.AcquireLease(
+		ctx,
+		namespace,
+		subscriptionLeaseName(subscriptionName),
+		r.holderIdentity,
+		maasLeaseDuration,
+	)
+	if err != nil {
+		localUnlock()
+		return nil, nil, err
+	}
+	return func() {
+		_ = lease.Release(ctx)
+		localUnlock()
+	}, lease.Healthy, nil
+}
+
+// These compatibility methods keep the repository's historical constructor
+// usable for focused tests and downstream package wiring. Production pipeline
+// wiring can depend directly on MaaSConnectionService.
+func (r *MaaSRepository) PrepareSubscriptionSecret(
+	ctx context.Context,
+	namespace,
+	subscriptionName string,
+) (*SubscriptionSecretRotation, error) {
+	return r.connection.PrepareSubscriptionSecret(ctx, namespace, subscriptionName)
+}
+
+func (r *MaaSRepository) FinalizeSubscriptionSecret(
+	ctx context.Context,
+	rotation *SubscriptionSecretRotation,
+) {
+	r.connection.FinalizeSubscriptionSecret(ctx, rotation)
+}
+
+func (r *MaaSRepository) RollbackSubscriptionSecret(
+	ctx context.Context,
+	rotation *SubscriptionSecretRotation,
+) {
+	r.connection.RollbackSubscriptionSecret(ctx, rotation)
+}
+
+func (r *MaaSRepository) MaaSConnectionService() MaaSConnectionService {
+	return r.connection
+}
+
+func (r *MaaSRepository) retryPendingRevocations(
+	ctx context.Context,
+	secret *v1.Secret,
+) *v1.Secret {
+	return r.connection.retryPendingRevocations(ctx, secret)
 }
 
 func releaseRotation(rotation *SubscriptionSecretRotation) {
@@ -158,6 +236,10 @@ func releaseRotation(rotation *SubscriptionSecretRotation) {
 		rotation.unlock()
 		rotation.unlock = nil
 	}
+}
+
+func rotationLeaseHealthy(rotation *SubscriptionSecretRotation) bool {
+	return rotation == nil || rotation.leaseHealthy == nil || rotation.leaseHealthy()
 }
 
 func (r *MaaSRepository) GetMaaSModels(ctx context.Context, namespace, secretName string) (*models.MaaSModelsData, error) {
@@ -304,11 +386,19 @@ func modelBelongsToSubscription(model models.MaaSNativeModel, subscriptionName s
 // a historical generated Secret back to its subscription. The hash preserves
 // uniqueness for subscription identifiers that normalize to the same slug.
 func SubscriptionSecretName(subscriptionName string) string {
-	return maasSecretPrefix + slugWithHash(subscriptionName)
+	return slugWithHash(subscriptionName)
 }
 
 func subscriptionKeyName(subscriptionName string) string {
-	return maasKeyPrefix + slugWithPrefix(subscriptionName, maasKeyPrefix)
+	return slugWithPrefix(subscriptionName, maasKeyPrefix)
+}
+
+func subscriptionLeaseName(subscriptionName string) string {
+	return slugWithPrefix(subscriptionName, "autorag-lease-")
+}
+
+func SubscriptionRollbackSnapshotName(subscriptionName string) string {
+	return slugWithPrefix(subscriptionName, "autorag-maas-rollback-")
 }
 
 func slugWithHash(value string) string {
@@ -331,10 +421,10 @@ func slugWithPrefix(value, prefix string) string {
 	if len(slug) > maxSlugLength {
 		slug = strings.TrimRight(slug[:maxSlugLength], "-")
 	}
-	return slug + "-" + suffix
+	return prefix + slug + "-" + suffix
 }
 
-func (r *MaaSRepository) PrepareSubscriptionSecret(
+func (r *SubscriptionMaaSService) PrepareSubscriptionSecret(
 	ctx context.Context,
 	namespace string,
 	subscriptionName string,
@@ -342,11 +432,14 @@ func (r *MaaSRepository) PrepareSubscriptionSecret(
 	if r.maasBFFClient == nil {
 		return nil, ErrMaaSSubscriptionUnavailable
 	}
-	if err := r.ensureSubscriptionSecretAccess(ctx, namespace); err != nil {
+	if err := r.ensureSubscriptionSecretAccess(ctx, namespace, subscriptionName); err != nil {
 		return nil, err
 	}
 	subscriptionName = strings.TrimSpace(subscriptionName)
-	unlock := r.acquireRotationLock(namespace, subscriptionName)
+	unlock, leaseHealthy, err := r.acquireRotationLock(ctx, namespace, subscriptionName)
+	if err != nil {
+		return nil, fmt.Errorf("failed to coordinate MaaS subscription rotation: %w", err)
+	}
 	handedOffLock := false
 	defer func() {
 		if !handedOffLock {
@@ -354,7 +447,14 @@ func (r *MaaSRepository) PrepareSubscriptionSecret(
 		}
 	}()
 
-	subscriptions, err := r.ListSubscriptions(ctx, namespace)
+	if err := r.recoverLifecycle(ctx, namespace, subscriptionName); err != nil {
+		return nil, err
+	}
+
+	if r.listSubscriptions == nil {
+		return nil, ErrMaaSSubscriptionUnavailable
+	}
+	subscriptions, err := r.listSubscriptions(ctx, namespace)
 	if err != nil {
 		return nil, err
 	}
@@ -368,6 +468,9 @@ func (r *MaaSRepository) PrepareSubscriptionSecret(
 	if !found {
 		return nil, fmt.Errorf("%w: %s", ErrMaaSSubscriptionNotFound, subscriptionName)
 	}
+	if err := r.ensureLifecycleJournal(ctx, namespace); err != nil {
+		return nil, fmt.Errorf("failed to prepare MaaS lifecycle journal: %w", err)
+	}
 
 	secretName := SubscriptionSecretName(subscriptionName)
 	previousSecret, getErr := r.k8sService.GetSecret(ctx, namespace, secretName)
@@ -376,13 +479,34 @@ func (r *MaaSRepository) PrepareSubscriptionSecret(
 	}
 	if previousSecret != nil {
 		annotations := previousSecret.GetAnnotations()
-		if annotations[maasGeneratedAnnotation] != maasGeneratedValue ||
-			annotations[maasSubscriptionAnnotation] != subscriptionName ||
-			strings.TrimSpace(annotations[maasKeyIDAnnotation]) == "" {
+		if !generatedSecretOwnedBy(previousSecret, subscriptionName) {
 			return nil, fmt.Errorf("%w: %s", ErrMaaSSecretCollision, secretName)
 		}
 		if annotations[maasRollbackPendingAnnotation] != "" {
-			r.logger.Info("retrying previously pending MaaS Secret rollback during rotation", "secret_name", secretName)
+			recovered, recoveryErr := r.recoverRollbackRecord(ctx, maasLifecycleRecord{
+				Namespace:        namespace,
+				SubscriptionName: subscriptionName,
+				SecretName:       secretName,
+				NewKeyID:         annotations[maasRollbackPendingAnnotation],
+				SnapshotName:     SubscriptionRollbackSnapshotName(subscriptionName),
+				State:            maasLifecycleStateRollback,
+			})
+			if recoveryErr != nil {
+				return nil, recoveryErr
+			}
+			if recovered {
+				previousSecret, getErr = r.k8sService.GetSecret(ctx, namespace, secretName)
+				if getErr != nil && !errors.Is(getErr, kubernetes.ErrNotFound) {
+					return nil, fmt.Errorf("failed to inspect restored MaaS Secret: %w", getErr)
+				}
+			} else {
+				latest, latestErr := r.k8sService.GetSecret(ctx, namespace, secretName)
+				if latestErr == nil &&
+					latest != nil &&
+					latest.Annotations[maasRollbackPendingAnnotation] == annotations[maasRollbackPendingAnnotation] {
+					return nil, fmt.Errorf("%w: generated MaaS Secret rollback is still pending", ErrMaaSLifecycleRecoveryPending)
+				}
+			}
 		}
 		previousSecret = r.retryPendingRevocations(ctx, previousSecret)
 	}
@@ -404,19 +528,30 @@ func (r *MaaSRepository) PrepareSubscriptionSecret(
 		NewKeyID:         key.ID,
 		PreviousSecret:   previousSecret,
 		CreatedSecret:    previousSecret == nil,
+		leaseHealthy:     leaseHealthy,
+		leaseHolder:      r.holderIdentity,
 		unlock:           unlock,
 	}
 	if previousSecret != nil {
 		rotation.PreviousKeyID = previousSecret.Annotations[maasKeyIDAnnotation]
+		rotation.SnapshotName = SubscriptionRollbackSnapshotName(subscriptionName)
+		if err := r.storeRollbackSnapshot(ctx, rotation, previousSecret); err != nil {
+			r.revokePreparedKeyAfterFailure(ctx, rotation, key.ID)
+			return nil, fmt.Errorf("failed to store MaaS Secret rollback snapshot: %w", err)
+		}
 	}
 
 	if r.gatewayResolver == nil {
-		_ = r.maasBFFClient.RevokeAPIKey(ctx, key.ID)
+		r.revokePreparedKeyAfterFailure(ctx, rotation, key.ID)
 		return nil, ErrMaaSSubscriptionUnavailable
+	}
+	if !rotation.leaseHealthy() {
+		r.revokePreparedKeyAfterFailure(ctx, rotation, key.ID)
+		return nil, fmt.Errorf("%w: MaaS rotation Lease was lost", ErrMaaSSubscriptionUnavailable)
 	}
 	origin, err := r.gatewayResolver.Resolve(ctx)
 	if err != nil {
-		_ = r.maasBFFClient.RevokeAPIKey(ctx, key.ID)
+		r.revokePreparedKeyAfterFailure(ctx, rotation, key.ID)
 		return nil, fmt.Errorf("failed to discover MaaS gateway for generated Secret: %w", err)
 	}
 	baseURL := "https://" + origin.String() + "/maas-api"
@@ -429,9 +564,14 @@ func (r *MaaSRepository) PrepareSubscriptionSecret(
 		key.Key,
 		previousSecret,
 	)
+	secret.Annotations[maasLeaseHolderAnnotation] = rotation.leaseHolder
 	expectedResourceVersion := ""
 	if previousSecret != nil {
 		expectedResourceVersion = previousSecret.ResourceVersion
+	}
+	if !rotation.leaseHealthy() {
+		r.revokePreparedKeyAfterFailure(ctx, rotation, key.ID)
+		return nil, fmt.Errorf("%w: MaaS rotation Lease was lost", ErrMaaSSubscriptionUnavailable)
 	}
 	_, err = kubernetes.UpsertSecret(
 		ctx,
@@ -441,14 +581,138 @@ func (r *MaaSRepository) PrepareSubscriptionSecret(
 		&expectedResourceVersion,
 	)
 	if err != nil {
-		_ = r.maasBFFClient.RevokeAPIKey(ctx, key.ID)
+		if applied, verifyErr := r.preparedSecretWriteApplied(ctx, rotation); applied {
+			// Kubernetes may have accepted the write before the response was
+			// lost. Never revoke a key that the generated Secret now references.
+			handedOffLock = true
+			return rotation, nil
+		} else if verifyErr != nil {
+			r.logger.Warn(
+				"unable to reconcile ambiguous generated MaaS Secret write",
+				"secret_name", rotation.SecretName,
+				"error", verifyErr,
+			)
+		}
+		r.revokePreparedKeyAfterFailure(ctx, rotation, key.ID)
 		return nil, fmt.Errorf("failed to store generated MaaS Secret: %w", err)
 	}
 	handedOffLock = true
 	return rotation, nil
 }
 
-func (r *MaaSRepository) ensureSubscriptionSecretAccess(ctx context.Context, namespace string) error {
+func (r *SubscriptionMaaSService) ensureLifecycleJournal(
+	ctx context.Context,
+	namespace string,
+) error {
+	current, err := r.k8sService.GetResource(
+		ctx,
+		configMapGVR,
+		namespace,
+		maasLifecycleConfigMapName,
+	)
+	if err != nil && !errors.Is(err, kubernetes.ErrNotFound) {
+		return err
+	}
+	if current != nil {
+		_, err := r.readLifecycleJournal(ctx, namespace)
+		return err
+	}
+	payload, err := json.Marshal(maasLifecycleJournal{})
+	if err != nil {
+		return err
+	}
+	_, err = r.k8sService.CreateResource(ctx, configMapGVR, namespace, &unstructured.Unstructured{
+		Object: map[string]interface{}{
+			"apiVersion": "v1",
+			"kind":       "ConfigMap",
+			"metadata": map[string]interface{}{
+				"name":      maasLifecycleConfigMapName,
+				"namespace": namespace,
+				"annotations": map[string]interface{}{
+					maasLifecycleAnnotation: maasLifecycleValue,
+				},
+			},
+			"data": map[string]interface{}{
+				maasLifecycleConfigMapDataKey: string(payload),
+			},
+		},
+	})
+	if errors.Is(err, kubernetes.ErrConflict) {
+		_, readErr := r.readLifecycleJournal(ctx, namespace)
+		return readErr
+	}
+	return err
+}
+
+func (r *SubscriptionMaaSService) preparedSecretWriteApplied(
+	ctx context.Context,
+	rotation *SubscriptionSecretRotation,
+) (bool, error) {
+	verifyCtx, cancel := maasCleanupContext(ctx)
+	defer cancel()
+	current, err := r.k8sService.GetSecret(verifyCtx, rotation.Namespace, rotation.SecretName)
+	if errors.Is(err, kubernetes.ErrNotFound) || (err == nil && current == nil) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return rotationOwnsGeneratedSecret(current, rotation) &&
+		current.Annotations[maasKeyIDAnnotation] == rotation.NewKeyID, nil
+}
+
+func (r *SubscriptionMaaSService) revokePreparedKeyAfterFailure(
+	ctx context.Context,
+	rotation *SubscriptionSecretRotation,
+	keyID string,
+) {
+	cleanupCtx, cancel := maasCleanupContext(ctx)
+	defer cancel()
+	if err := r.maasBFFClient.RevokeAPIKey(cleanupCtx, keyID); err == nil {
+		if rotation != nil && rotation.SnapshotName != "" {
+			if snapshotErr := r.deleteRollbackSnapshot(
+				cleanupCtx,
+				rotation.Namespace,
+				rotation.SubscriptionName,
+				rotation.SnapshotName,
+			); snapshotErr != nil {
+				_ = r.appendLifecycleRecord(cleanupCtx, maasLifecycleRecord{
+					Namespace:        rotation.Namespace,
+					SubscriptionName: rotation.SubscriptionName,
+					SecretName:       rotation.SecretName,
+					NewKeyID:         keyID,
+					SnapshotName:     rotation.SnapshotName,
+					State:            maasLifecycleStateSnapshotCleanup,
+				})
+			}
+		}
+		return
+	} else {
+		secretName := ""
+		if rotation != nil {
+			secretName = rotation.SecretName
+		}
+		r.logger.Warn(
+			"failed to revoke MaaS key after Secret preparation failure",
+			"secret_name", secretName,
+		)
+	}
+	// Keep a durable, credential-free record even when there is no generated
+	// Secret to carry an annotation. The journal is retried before the next
+	// rotation and is bounded by a size check rather than silently dropping IDs.
+	if rotation != nil {
+		r.appendPendingLifecycleRecord(cleanupCtx, rotation, keyID)
+		if rotation.PreviousSecret != nil {
+			r.updateKeyLifecycleAnnotation(cleanupCtx, rotation, keyID, false)
+		}
+	}
+}
+
+func (r *SubscriptionMaaSService) ensureSubscriptionSecretAccess(
+	ctx context.Context,
+	namespace,
+	subscriptionName string,
+) error {
 	for _, verb := range []string{"get", "create", "patch", "delete"} {
 		allowed, err := r.k8sService.CanAccessResource(ctx, namespace, verb, "", "secrets", "")
 		if err != nil {
@@ -458,7 +722,575 @@ func (r *MaaSRepository) ensureSubscriptionSecretAccess(ctx context.Context, nam
 			return kubernetes.ErrForbidden
 		}
 	}
+	for _, capability := range []struct {
+		group    string
+		resource string
+	}{
+		{group: "", resource: "configmaps"},
+		{group: "coordination.k8s.io", resource: "leases"},
+	} {
+		for _, verb := range []string{"get", "create", "patch", "delete"} {
+			resourceName := ""
+			if capability.resource == "configmaps" && verb != "create" {
+				resourceName = maasLifecycleConfigMapName
+			}
+			if capability.resource == "leases" {
+				resourceName = subscriptionLeaseName(subscriptionName)
+			}
+			allowed, err := r.k8sService.CanAccessResource(
+				ctx,
+				namespace,
+				verb,
+				capability.group,
+				capability.resource,
+				resourceName,
+			)
+			if err != nil {
+				return fmt.Errorf(
+					"failed to verify MaaS lifecycle %s permission: %w",
+					capability.resource,
+					err,
+				)
+			}
+			if !allowed {
+				return kubernetes.ErrForbidden
+			}
+		}
+	}
 	return nil
+}
+
+func (r *SubscriptionMaaSService) recoverLifecycle(
+	ctx context.Context,
+	namespace,
+	subscriptionName string,
+) error {
+	journal, err := r.readLifecycleJournal(ctx, namespace)
+	if err != nil {
+		return fmt.Errorf("failed to read MaaS lifecycle journal: %w", err)
+	}
+	for _, record := range journal.Records {
+		if record.SubscriptionName != subscriptionName {
+			continue
+		}
+		switch record.State {
+		case maasLifecycleStatePendingRevocation:
+			if err := r.maasBFFClient.RevokeAPIKey(ctx, record.NewKeyID); err == nil {
+				if record.SnapshotName != "" {
+					if snapshotErr := r.deleteRollbackSnapshot(
+						ctx,
+						record.Namespace,
+						record.SubscriptionName,
+						record.SnapshotName,
+					); snapshotErr != nil {
+						_ = r.appendLifecycleRecord(ctx, maasLifecycleRecord{
+							Namespace:        record.Namespace,
+							SubscriptionName: record.SubscriptionName,
+							SecretName:       record.SecretName,
+							NewKeyID:         record.NewKeyID,
+							SnapshotName:     record.SnapshotName,
+							State:            maasLifecycleStateSnapshotCleanup,
+						})
+						continue
+					}
+				}
+				_ = r.removeLifecycleRecord(ctx, namespace, record.NewKeyID)
+			}
+		case maasLifecycleStateRollback:
+			recovered, recoveryErr := r.recoverRollbackRecord(ctx, record)
+			if recoveryErr != nil {
+				return recoveryErr
+			}
+			if recovered {
+				_ = r.removeLifecycleRecord(ctx, namespace, record.NewKeyID)
+			}
+		case maasLifecycleStateSnapshotCleanup:
+			if r.deleteRollbackSnapshot(
+				ctx,
+				record.Namespace,
+				record.SubscriptionName,
+				record.SnapshotName,
+			) == nil {
+				_ = r.removeLifecycleRecord(ctx, namespace, record.NewKeyID)
+			}
+		}
+	}
+	return nil
+}
+
+func (r *SubscriptionMaaSService) readLifecycleJournal(
+	ctx context.Context,
+	namespace string,
+) (*maasLifecycleJournal, error) {
+	configMap, err := r.k8sService.GetResource(ctx, configMapGVR, namespace, maasLifecycleConfigMapName)
+	if errors.Is(err, kubernetes.ErrNotFound) || (err == nil && configMap == nil) {
+		return &maasLifecycleJournal{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if configMap.GetAnnotations()[maasLifecycleAnnotation] != maasLifecycleValue {
+		return nil, fmt.Errorf("%w: lifecycle ConfigMap %q is not owned by AutoRAG", ErrMaaSSecretCollision, maasLifecycleConfigMapName)
+	}
+	rawJournal, found, err := unstructured.NestedString(
+		configMap.Object,
+		"data",
+		maasLifecycleConfigMapDataKey,
+	)
+	if err != nil {
+		return nil, err
+	}
+	if !found || strings.TrimSpace(rawJournal) == "" {
+		return &maasLifecycleJournal{}, nil
+	}
+	if len(rawJournal) > maxLifecycleJournalBytes-lifecycleJournalReserveBytes {
+		return nil, fmt.Errorf("%w: MaaS lifecycle journal is full", ErrMaaSLifecycleRecoveryPending)
+	}
+	var journal maasLifecycleJournal
+	if err := json.Unmarshal([]byte(rawJournal), &journal); err != nil {
+		return nil, fmt.Errorf("invalid MaaS lifecycle journal: %w", err)
+	}
+	return &journal, nil
+}
+
+func (r *SubscriptionMaaSService) updateLifecycleJournal(
+	ctx context.Context,
+	namespace string,
+	mutate func(*maasLifecycleJournal),
+) error {
+	var lastErr error
+	for attempt := 0; attempt < 5; attempt++ {
+		current, err := r.k8sService.GetResource(ctx, configMapGVR, namespace, maasLifecycleConfigMapName)
+		if err != nil && !errors.Is(err, kubernetes.ErrNotFound) {
+			return err
+		}
+		if errors.Is(err, kubernetes.ErrNotFound) {
+			current = nil
+		}
+		journal := &maasLifecycleJournal{}
+		if current != nil {
+			if current.GetAnnotations()[maasLifecycleAnnotation] != maasLifecycleValue {
+				return fmt.Errorf(
+					"%w: lifecycle ConfigMap %q is not owned by AutoRAG",
+					ErrMaaSSecretCollision,
+					maasLifecycleConfigMapName,
+				)
+			}
+			if raw, found, nestedErr := unstructured.NestedString(
+				current.Object,
+				"data",
+				maasLifecycleConfigMapDataKey,
+			); nestedErr != nil {
+				return nestedErr
+			} else if found && raw != "" {
+				if unmarshalErr := json.Unmarshal([]byte(raw), journal); unmarshalErr != nil {
+					return fmt.Errorf("invalid MaaS lifecycle journal: %w", unmarshalErr)
+				}
+			}
+		}
+		mutate(journal)
+		payload, err := json.Marshal(journal)
+		if err != nil {
+			return err
+		}
+		if len(payload) > maxLifecycleJournalBytes-lifecycleJournalReserveBytes {
+			return fmt.Errorf("%w: MaaS lifecycle journal is full", ErrMaaSLifecycleRecoveryPending)
+		}
+		if len(journal.Records) == 0 {
+			if current == nil {
+				return nil
+			}
+			lastErr = kubernetes.DeleteResourceWithResourceVersion(
+				ctx,
+				r.k8sService,
+				configMapGVR,
+				namespace,
+				maasLifecycleConfigMapName,
+				current.GetResourceVersion(),
+			)
+			if lastErr == nil || errors.Is(lastErr, kubernetes.ErrNotFound) {
+				return nil
+			}
+			if !errors.Is(lastErr, kubernetes.ErrConflict) {
+				return lastErr
+			}
+			continue
+		}
+
+		if current == nil {
+			object := &unstructured.Unstructured{Object: map[string]interface{}{
+				"apiVersion": "v1",
+				"kind":       "ConfigMap",
+				"metadata": map[string]interface{}{
+					"name":      maasLifecycleConfigMapName,
+					"namespace": namespace,
+					"annotations": map[string]interface{}{
+						maasLifecycleAnnotation: maasLifecycleValue,
+					},
+				},
+				"data": map[string]interface{}{
+					maasLifecycleConfigMapDataKey: string(payload),
+				},
+			}}
+			lastErr = func() error {
+				_, createErr := r.k8sService.CreateResource(ctx, configMapGVR, namespace, object)
+				return createErr
+			}()
+		} else {
+			patch, marshalErr := json.Marshal(map[string]interface{}{
+				"metadata": map[string]interface{}{
+					"resourceVersion": current.GetResourceVersion(),
+					"annotations": map[string]string{
+						maasLifecycleAnnotation: maasLifecycleValue,
+					},
+				},
+				"data": map[string]string{
+					maasLifecycleConfigMapDataKey: string(payload),
+				},
+			})
+			if marshalErr != nil {
+				return marshalErr
+			}
+			_, lastErr = r.k8sService.PatchResource(
+				ctx,
+				configMapGVR,
+				namespace,
+				maasLifecycleConfigMapName,
+				types.MergePatchType,
+				patch,
+			)
+		}
+		if lastErr == nil {
+			return nil
+		}
+		if !errors.Is(lastErr, kubernetes.ErrConflict) {
+			return lastErr
+		}
+	}
+	return lastErr
+}
+
+func (r *SubscriptionMaaSService) appendLifecycleRecord(
+	ctx context.Context,
+	record maasLifecycleRecord,
+) error {
+	return r.updateLifecycleJournal(ctx, record.Namespace, func(journal *maasLifecycleJournal) {
+		for index := range journal.Records {
+			existing := &journal.Records[index]
+			if existing.NewKeyID == record.NewKeyID && existing.State == record.State {
+				*existing = record
+				return
+			}
+		}
+		journal.Records = append(journal.Records, record)
+	})
+}
+
+func lifecycleRecordForKey(
+	rotation *SubscriptionSecretRotation,
+	keyID,
+	state string,
+) maasLifecycleRecord {
+	if rotation == nil {
+		return maasLifecycleRecord{NewKeyID: keyID, State: state}
+	}
+	return maasLifecycleRecord{
+		Namespace:        rotation.Namespace,
+		SubscriptionName: rotation.SubscriptionName,
+		SecretName:       rotation.SecretName,
+		NewKeyID:         keyID,
+		SnapshotName:     rotation.SnapshotName,
+		State:            state,
+	}
+}
+
+func (r *SubscriptionMaaSService) appendPendingLifecycleRecord(
+	ctx context.Context,
+	rotation *SubscriptionSecretRotation,
+	keyID string,
+) {
+	if rotation == nil || keyID == "" {
+		return
+	}
+	if err := r.appendLifecycleRecord(
+		ctx,
+		lifecycleRecordForKey(rotation, keyID, maasLifecycleStatePendingRevocation),
+	); err != nil {
+		r.logger.Error(
+			"failed to persist pending MaaS key revocation",
+			"secret_name", rotation.SecretName,
+			"error", err,
+		)
+	}
+}
+
+func (r *SubscriptionMaaSService) removeLifecycleRecord(
+	ctx context.Context,
+	namespace,
+	keyID string,
+) error {
+	return r.updateLifecycleJournal(ctx, namespace, func(journal *maasLifecycleJournal) {
+		remaining := journal.Records[:0]
+		for _, record := range journal.Records {
+			if record.NewKeyID != keyID {
+				remaining = append(remaining, record)
+			}
+		}
+		journal.Records = remaining
+	})
+}
+
+func (r *SubscriptionMaaSService) storeRollbackSnapshot(
+	ctx context.Context,
+	rotation *SubscriptionSecretRotation,
+	previous *v1.Secret,
+) error {
+	if rotation == nil || previous == nil {
+		return nil
+	}
+	snapshotName := rotation.SnapshotName
+	if snapshotName == "" {
+		snapshotName = SubscriptionRollbackSnapshotName(rotation.SubscriptionName)
+		rotation.SnapshotName = snapshotName
+	}
+	current, err := r.k8sService.GetSecret(ctx, rotation.Namespace, snapshotName)
+	if err != nil && !errors.Is(err, kubernetes.ErrNotFound) {
+		return err
+	}
+	if current != nil &&
+		(current.Annotations[maasRollbackSnapshotAnnotation] != maasRollbackSnapshotValue ||
+			current.Annotations[maasSubscriptionAnnotation] != rotation.SubscriptionName) {
+		return fmt.Errorf("%w: rollback snapshot %q is not owned by AutoRAG", ErrMaaSSecretCollision, snapshotName)
+	}
+	snapshot := previous.DeepCopy()
+	snapshot.Name = snapshotName
+	snapshot.Namespace = rotation.Namespace
+	snapshot.ResourceVersion = ""
+	snapshot.UID = ""
+	snapshot.CreationTimestamp = metav1.Time{}
+	snapshot.ManagedFields = nil
+	snapshot.OwnerReferences = nil
+	snapshot.Labels = nil
+	snapshot.Annotations = map[string]string{
+		maasRollbackSnapshotAnnotation: maasRollbackSnapshotValue,
+		maasGeneratedAnnotation:        maasGeneratedValue,
+		maasSubscriptionAnnotation:     rotation.SubscriptionName,
+		maasKeyIDAnnotation:            rotation.PreviousKeyID,
+	}
+	for _, annotation := range []string{
+		maasPendingRevocationsAnnotation,
+		maasRevokedKeysAnnotation,
+	} {
+		if value := previous.Annotations[annotation]; value != "" {
+			snapshot.Annotations[annotation] = value
+		}
+	}
+	snapshot.Data = map[string][]byte{
+		"MAAS_BASE_URL": append([]byte(nil), previous.Data["MAAS_BASE_URL"]...),
+		"MAAS_API_KEY":  append([]byte(nil), previous.Data["MAAS_API_KEY"]...),
+	}
+	snapshot.StringData = nil
+	snapshot.Type = v1.SecretTypeOpaque
+	snapshot.Annotations[maasKeyIDAnnotation] = rotation.PreviousKeyID
+	expectedResourceVersion := ""
+	if current != nil {
+		expectedResourceVersion = current.ResourceVersion
+	}
+	_, err = kubernetes.UpsertSecret(ctx, r.k8sService, rotation.Namespace, snapshot, &expectedResourceVersion)
+	return err
+}
+
+func (r *SubscriptionMaaSService) deleteRollbackSnapshot(
+	ctx context.Context,
+	namespace,
+	subscriptionName,
+	snapshotName string,
+) error {
+	if snapshotName == "" {
+		return nil
+	}
+	snapshot, err := r.k8sService.GetSecret(ctx, namespace, snapshotName)
+	if errors.Is(err, kubernetes.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if snapshot == nil {
+		return nil
+	}
+	if snapshot.Annotations[maasRollbackSnapshotAnnotation] != maasRollbackSnapshotValue ||
+		snapshot.Annotations[maasSubscriptionAnnotation] != subscriptionName {
+		return fmt.Errorf("%w: rollback snapshot %q is not owned by AutoRAG", ErrMaaSSecretCollision, snapshotName)
+	}
+	return kubernetes.DeleteResourceWithResourceVersion(
+		ctx,
+		r.k8sService,
+		secretGVR,
+		snapshot.Namespace,
+		snapshot.Name,
+		snapshot.ResourceVersion,
+	)
+}
+
+func (r *SubscriptionMaaSService) recoverRollbackRecord(
+	ctx context.Context,
+	record maasLifecycleRecord,
+) (bool, error) {
+	current, err := r.k8sService.GetSecret(ctx, record.Namespace, record.SecretName)
+	if err != nil && !errors.Is(err, kubernetes.ErrNotFound) {
+		return false, fmt.Errorf("%w: unable to inspect generated MaaS Secret", ErrMaaSLifecycleRecoveryPending)
+	}
+	if errors.Is(err, kubernetes.ErrNotFound) {
+		current = nil
+	}
+	if current != nil && !generatedSecretOwnedBy(current, record.SubscriptionName) {
+		return false, fmt.Errorf(
+			"%w: generated MaaS Secret %q ownership could not be verified",
+			ErrMaaSSecretCollision,
+			record.SecretName,
+		)
+	}
+
+	if current != nil && current.Annotations[maasKeyIDAnnotation] != record.NewKeyID {
+		if revokeErr := r.maasBFFClient.RevokeAPIKey(ctx, record.NewKeyID); revokeErr != nil {
+			return false, nil
+		}
+		if snapshotErr := r.deleteRollbackSnapshot(
+			ctx,
+			record.Namespace,
+			record.SubscriptionName,
+			record.SnapshotName,
+		); snapshotErr != nil {
+			_ = r.appendLifecycleRecord(ctx, maasLifecycleRecord{
+				Namespace:        record.Namespace,
+				SubscriptionName: record.SubscriptionName,
+				SecretName:       record.SecretName,
+				NewKeyID:         record.NewKeyID,
+				SnapshotName:     record.SnapshotName,
+				State:            maasLifecycleStateSnapshotCleanup,
+			})
+			return false, nil
+		}
+		return true, nil
+	}
+
+	if record.SnapshotName == "" {
+		if current != nil {
+			if err := kubernetes.DeleteResourceWithResourceVersion(
+				ctx,
+				r.k8sService,
+				secretGVR,
+				record.Namespace,
+				record.SecretName,
+				current.GetResourceVersion(),
+			); err != nil {
+				return false, fmt.Errorf("%w: unable to delete generated MaaS Secret", ErrMaaSLifecycleRecoveryPending)
+			}
+		}
+		if err := r.maasBFFClient.RevokeAPIKey(ctx, record.NewKeyID); err != nil {
+			return false, nil
+		}
+		return true, nil
+	}
+
+	snapshot, snapshotErr := r.k8sService.GetSecret(ctx, record.Namespace, record.SnapshotName)
+	if errors.Is(snapshotErr, kubernetes.ErrNotFound) {
+		if current == nil {
+			if revokeErr := r.maasBFFClient.RevokeAPIKey(ctx, record.NewKeyID); revokeErr == nil {
+				return true, nil
+			}
+		}
+		return false, fmt.Errorf(
+			"%w: rollback snapshot %q is unavailable",
+			ErrMaaSLifecycleRecoveryPending,
+			record.SnapshotName,
+		)
+	}
+	if snapshotErr != nil {
+		return false, fmt.Errorf("%w: unable to read rollback snapshot", ErrMaaSLifecycleRecoveryPending)
+	}
+	if snapshot == nil ||
+		snapshot.Annotations[maasRollbackSnapshotAnnotation] != maasRollbackSnapshotValue ||
+		snapshot.Annotations[maasSubscriptionAnnotation] != record.SubscriptionName {
+		return false, fmt.Errorf(
+			"%w: rollback snapshot %q ownership could not be verified",
+			ErrMaaSLifecycleRecoveryPending,
+			record.SnapshotName,
+		)
+	}
+
+	if current == nil {
+		restored := snapshot.DeepCopy()
+		restored.Name = record.SecretName
+		restored.Namespace = record.Namespace
+		restored.ResourceVersion = ""
+		restored.UID = ""
+		restored.CreationTimestamp = metav1.Time{}
+		restored.ManagedFields = nil
+		restored.OwnerReferences = nil
+		restored.Annotations = cloneAnnotations(snapshot.Annotations)
+		delete(restored.Annotations, maasRollbackSnapshotAnnotation)
+		delete(restored.Annotations, maasRollbackPendingAnnotation)
+		expectedResourceVersion := ""
+		if _, err := kubernetes.UpsertSecret(
+			ctx,
+			r.k8sService,
+			record.Namespace,
+			restored,
+			&expectedResourceVersion,
+		); err != nil {
+			return false, fmt.Errorf("%w: unable to restore generated MaaS Secret", ErrMaaSLifecycleRecoveryPending)
+		}
+	} else {
+		patch, patchErr := restoreSecretPatch(
+			snapshot,
+			current.GetResourceVersion(),
+			current.Annotations,
+		)
+		if patchErr != nil {
+			return false, fmt.Errorf("%w: unable to encode generated MaaS Secret rollback", ErrMaaSLifecycleRecoveryPending)
+		}
+		if _, patchErr = r.k8sService.PatchResource(
+			ctx,
+			secretGVR,
+			record.Namespace,
+			record.SecretName,
+			types.MergePatchType,
+			patch,
+		); patchErr != nil {
+			return false, fmt.Errorf("%w: unable to restore generated MaaS Secret", ErrMaaSLifecycleRecoveryPending)
+		}
+	}
+
+	if revokeErr := r.maasBFFClient.RevokeAPIKey(ctx, record.NewKeyID); revokeErr != nil {
+		_ = r.appendLifecycleRecord(ctx, maasLifecycleRecord{
+			Namespace:        record.Namespace,
+			SubscriptionName: record.SubscriptionName,
+			SecretName:       record.SecretName,
+			NewKeyID:         record.NewKeyID,
+			SnapshotName:     record.SnapshotName,
+			State:            maasLifecycleStatePendingRevocation,
+		})
+		return false, fmt.Errorf("%w: unable to revoke rolled-back MaaS key", ErrMaaSLifecycleRecoveryPending)
+	}
+	if snapshotErr := r.deleteRollbackSnapshot(
+		ctx,
+		record.Namespace,
+		record.SubscriptionName,
+		record.SnapshotName,
+	); snapshotErr != nil {
+		_ = r.appendLifecycleRecord(ctx, maasLifecycleRecord{
+			Namespace:        record.Namespace,
+			SubscriptionName: record.SubscriptionName,
+			SecretName:       record.SecretName,
+			NewKeyID:         record.NewKeyID,
+			SnapshotName:     record.SnapshotName,
+			State:            maasLifecycleStateSnapshotCleanup,
+		})
+		return false, nil
+	}
+	return true, nil
 }
 
 func generatedSecret(
@@ -495,11 +1327,38 @@ func generatedSecret(
 	}
 }
 
-func (r *MaaSRepository) FinalizeSubscriptionSecret(ctx context.Context, rotation *SubscriptionSecretRotation) {
+func generatedSecretOwnedBy(secret *v1.Secret, subscriptionName string) bool {
+	if secret == nil {
+		return false
+	}
+	return secret.Annotations[maasGeneratedAnnotation] == maasGeneratedValue &&
+		secret.Annotations[maasSubscriptionAnnotation] == subscriptionName &&
+		strings.TrimSpace(secret.Annotations[maasKeyIDAnnotation]) != ""
+}
+
+func rotationOwnsGeneratedSecret(
+	secret *v1.Secret,
+	rotation *SubscriptionSecretRotation,
+) bool {
+	if rotation == nil || !generatedSecretOwnedBy(secret, rotation.SubscriptionName) {
+		return false
+	}
+	return rotation.leaseHolder == "" ||
+		secret.Annotations[maasLeaseHolderAnnotation] == rotation.leaseHolder
+}
+
+func (r *SubscriptionMaaSService) FinalizeSubscriptionSecret(ctx context.Context, rotation *SubscriptionSecretRotation) {
 	if rotation == nil {
 		return
 	}
+	cleanupCtx, cancel := maasCleanupContext(ctx)
+	defer cancel()
+	ctx = cleanupCtx
 	defer releaseRotation(rotation)
+	if !rotationLeaseHealthy(rotation) {
+		r.appendPendingLifecycleRecord(ctx, rotation, rotation.PreviousKeyID)
+		return
+	}
 	if rotation.PreviousKeyID == "" || r.maasBFFClient == nil {
 		return
 	}
@@ -511,129 +1370,213 @@ func (r *MaaSRepository) FinalizeSubscriptionSecret(ctx context.Context, rotatio
 		r.logger.Warn("unable to verify generated MaaS Secret before previous-key revocation", "secret_name", rotation.SecretName)
 		return
 	}
+	if current != nil && !rotationOwnsGeneratedSecret(current, rotation) {
+		r.logger.Warn(
+			"refusing to finalize a generated MaaS Secret with mismatched ownership",
+			"secret_name", rotation.SecretName,
+		)
+		return
+	}
+	if current != nil && current.Annotations[maasKeyIDAnnotation] != rotation.NewKeyID {
+		// A newer rotation owns the Secret. Its finalize/rollback path owns
+		// revoking the previous key; this request must not revoke a credential
+		// that the newer request may still need.
+		return
+	}
 	if current != nil && containsKeyID(current.Annotations, maasRevokedKeysAnnotation, rotation.PreviousKeyID) {
 		return
 	}
 	if err := r.maasBFFClient.RevokeAPIKey(ctx, rotation.PreviousKeyID); err != nil {
 		// The pipeline already references the new Secret. A cleanup failure must
 		// not turn a successful run into a user-visible failure. The pending
-		// annotation makes the failure retryable on the next rotation.
+		// annotation and credential-free journal make the failure retryable on
+		// the next rotation.
 		r.logger.Warn("failed to revoke previous MaaS subscription key", "secret_name", rotation.SecretName)
+		r.appendPendingLifecycleRecord(ctx, rotation, rotation.PreviousKeyID)
 		r.updateKeyLifecycleAnnotation(ctx, rotation, rotation.PreviousKeyID, false)
 		return
 	}
 	r.updateKeyLifecycleAnnotation(ctx, rotation, rotation.PreviousKeyID, true)
+	_ = r.removeLifecycleRecord(ctx, rotation.Namespace, rotation.PreviousKeyID)
+	if rotation.SnapshotName != "" {
+		if err := r.deleteRollbackSnapshot(
+			ctx,
+			rotation.Namespace,
+			rotation.SubscriptionName,
+			rotation.SnapshotName,
+		); err != nil {
+			_ = r.appendLifecycleRecord(ctx, maasLifecycleRecord{
+				Namespace:        rotation.Namespace,
+				SubscriptionName: rotation.SubscriptionName,
+				SecretName:       rotation.SecretName,
+				NewKeyID:         rotation.PreviousKeyID,
+				SnapshotName:     rotation.SnapshotName,
+				State:            maasLifecycleStateSnapshotCleanup,
+			})
+		}
+	}
 }
 
-func (r *MaaSRepository) RollbackSubscriptionSecret(ctx context.Context, rotation *SubscriptionSecretRotation) {
+func (r *SubscriptionMaaSService) RollbackSubscriptionSecret(ctx context.Context, rotation *SubscriptionSecretRotation) {
 	if rotation == nil {
 		return
 	}
+	cleanupCtx, cancel := maasCleanupContext(ctx)
+	defer cancel()
+	ctx = cleanupCtx
 	defer releaseRotation(rotation)
+	if !rotationLeaseHealthy(rotation) {
+		r.markRollbackPending(ctx, rotation)
+		return
+	}
 
-	shouldRevokeNewKey := false
-	var deletedSecret *v1.Secret
 	current, err := r.k8sService.GetSecret(ctx, rotation.Namespace, rotation.SecretName)
-	switch {
-	case errors.Is(err, kubernetes.ErrNotFound) || (err == nil && current == nil):
-		// The Secret no longer exists, so the new key cannot be referenced by
-		// the data-plane credential.
-		shouldRevokeNewKey = true
-	case err != nil:
+	if err != nil && !errors.Is(err, kubernetes.ErrNotFound) {
 		r.logger.Warn(
 			"unable to verify generated MaaS Secret during rollback; retaining new key",
 			"secret_name", rotation.SecretName,
 		)
-	case current != nil && current.Annotations[maasKeyIDAnnotation] != rotation.NewKeyID:
+		r.markRollbackPending(ctx, rotation)
+		return
+	}
+	if errors.Is(err, kubernetes.ErrNotFound) || current == nil {
+		// If a prior Secret existed, the durable snapshot is the only safe
+		// source for restoring it after a process or pod restart.
+		if rotation.PreviousSecret != nil {
+			r.markRollbackPending(ctx, rotation)
+			return
+		}
+		r.revokeRolledBackKey(ctx, rotation)
+		return
+	}
+	if !rotationOwnsGeneratedSecret(current, rotation) {
+		r.logger.Warn(
+			"refusing to roll back a generated MaaS Secret with mismatched ownership",
+			"secret_name", rotation.SecretName,
+		)
+		r.markRollbackPending(ctx, rotation)
+		return
+	}
+	if current.Annotations[maasKeyIDAnnotation] != rotation.NewKeyID {
 		// A newer rotation owns the Secret. Do not revoke this key here: it
 		// may be the newer rotation's previous credential. Record it for a
 		// later retry instead, preserving availability across replicas.
-		r.updateKeyLifecycleAnnotation(ctx, rotation, rotation.NewKeyID, false)
-	case current != nil:
-		// Another BFF replica may have revoked the previous key while this
-		// rotation was in flight. Restoring it would leave the shared Secret
-		// pointing at a known-invalid credential, so preserve the current key
-		// and leave it active rather than creating a worse outage.
-		if rotation.PreviousKeyID != "" &&
-			containsKeyID(current.Annotations, maasRevokedKeysAnnotation, rotation.PreviousKeyID) {
-			r.logger.Warn(
-				"skipping MaaS Secret rollback because the previous key was already revoked",
-				"secret_name", rotation.SecretName,
-			)
-			shouldRevokeNewKey = false
-		} else if rotation.PreviousSecret == nil {
-			if err := kubernetes.DeleteResourceWithResourceVersion(
-				ctx,
-				r.k8sService,
-				secretGVR,
-				rotation.Namespace,
-				rotation.SecretName,
-				current.GetResourceVersion(),
-			); err != nil {
-				r.logger.Warn("failed to delete generated MaaS Secret during rollback", "secret_name", rotation.SecretName)
-				r.markRollbackPending(ctx, rotation)
-			} else {
-				deletedSecret = current.DeepCopy()
-				shouldRevokeNewKey = true
-			}
-		} else if patch, patchErr := restoreSecretPatch(
-			rotation.PreviousSecret,
+		r.appendPendingLifecycleRecord(ctx, rotation, rotation.NewKeyID)
+		return
+	}
+
+	// Another BFF replica may have revoked the previous key while this
+	// rotation was in flight. Restoring it would leave the shared Secret
+	// pointing at a known-invalid credential, so preserve the current key.
+	if rotation.PreviousKeyID != "" &&
+		containsKeyID(current.Annotations, maasRevokedKeysAnnotation, rotation.PreviousKeyID) {
+		r.logger.Warn(
+			"skipping MaaS Secret rollback because the previous key was already revoked",
+			"secret_name", rotation.SecretName,
+		)
+		_ = r.deleteRollbackSnapshot(
+			ctx,
+			rotation.Namespace,
+			rotation.SubscriptionName,
+			rotation.SnapshotName,
+		)
+		return
+	}
+
+	if rotation.PreviousSecret == nil {
+		if err := kubernetes.DeleteResourceWithResourceVersion(
+			ctx,
+			r.k8sService,
+			secretGVR,
+			rotation.Namespace,
+			rotation.SecretName,
 			current.GetResourceVersion(),
-			current.Annotations,
-		); patchErr != nil {
-			r.logger.Warn("failed to encode generated MaaS Secret rollback", "secret_name", rotation.SecretName)
+		); err != nil {
+			r.logger.Warn("failed to delete generated MaaS Secret during rollback", "secret_name", rotation.SecretName)
 			r.markRollbackPending(ctx, rotation)
-		} else if _, patchErr := r.k8sService.PatchResource(ctx, secretGVR, rotation.Namespace, rotation.SecretName, types.MergePatchType, patch); patchErr != nil {
-			r.logger.Warn("failed to restore generated MaaS Secret during rollback", "secret_name", rotation.SecretName)
-			r.markRollbackPending(ctx, rotation)
-		} else {
-			shouldRevokeNewKey = true
+			return
 		}
+		r.revokeRolledBackKey(ctx, rotation)
+		return
 	}
 
-	if shouldRevokeNewKey && r.maasBFFClient != nil {
-		if err := r.maasBFFClient.RevokeAPIKey(ctx, rotation.NewKeyID); err != nil {
-			r.logger.Warn("failed to revoke new MaaS subscription key during rollback", "secret_name", rotation.SecretName)
-			if deletedSecret != nil {
-				r.restoreDeletedSecretForRevocationRetry(ctx, deletedSecret, rotation.NewKeyID)
-			} else {
-				r.updateKeyLifecycleAnnotation(ctx, rotation, rotation.NewKeyID, false)
-			}
-		} else {
-			r.updateKeyLifecycleAnnotation(ctx, rotation, rotation.NewKeyID, true)
-		}
-	}
-}
-
-func (r *MaaSRepository) restoreDeletedSecretForRevocationRetry(
-	ctx context.Context,
-	secret *v1.Secret,
-	keyID string,
-) {
-	restored := secret.DeepCopy()
-	restored.ResourceVersion = ""
-	restored.UID = ""
-	restored.CreationTimestamp = metav1.Time{}
-	restored.ManagedFields = nil
-	annotations := cloneAnnotations(restored.Annotations)
-	setKeyIDsAnnotation(
-		annotations,
-		maasPendingRevocationsAnnotation,
-		appendKeyID(keyIDsFromAnnotation(annotations, maasPendingRevocationsAnnotation), keyID),
+	patch, patchErr := restoreSecretPatch(
+		rotation.PreviousSecret,
+		current.GetResourceVersion(),
+		current.Annotations,
 	)
-	restored.Annotations = annotations
-	expectedResourceVersion := ""
-	if _, err := kubernetes.UpsertSecret(ctx, r.k8sService, restored.Namespace, restored, &expectedResourceVersion); err != nil {
-		r.logger.Warn("failed to restore deleted MaaS Secret for revocation retry", "secret_name", secret.Name)
+	if patchErr != nil {
+		r.logger.Warn("failed to encode generated MaaS Secret rollback", "secret_name", rotation.SecretName)
+		r.markRollbackPending(ctx, rotation)
+		return
+	}
+	if _, patchErr := r.k8sService.PatchResource(
+		ctx,
+		secretGVR,
+		rotation.Namespace,
+		rotation.SecretName,
+		types.MergePatchType,
+		patch,
+	); patchErr != nil {
+		r.logger.Warn("failed to restore generated MaaS Secret during rollback", "secret_name", rotation.SecretName)
+		r.markRollbackPending(ctx, rotation)
+		return
+	}
+	r.revokeRolledBackKey(ctx, rotation)
+}
+
+func (r *SubscriptionMaaSService) revokeRolledBackKey(
+	ctx context.Context,
+	rotation *SubscriptionSecretRotation,
+) {
+	if rotation == nil || r.maasBFFClient == nil {
+		return
+	}
+	if err := r.maasBFFClient.RevokeAPIKey(ctx, rotation.NewKeyID); err != nil {
+		r.logger.Warn("failed to revoke new MaaS subscription key during rollback", "secret_name", rotation.SecretName)
+		r.appendPendingLifecycleRecord(ctx, rotation, rotation.NewKeyID)
+		return
+	}
+	r.updateKeyLifecycleAnnotation(ctx, rotation, rotation.NewKeyID, true)
+	_ = r.removeLifecycleRecord(ctx, rotation.Namespace, rotation.NewKeyID)
+	if rotation.SnapshotName != "" {
+		if err := r.deleteRollbackSnapshot(
+			ctx,
+			rotation.Namespace,
+			rotation.SubscriptionName,
+			rotation.SnapshotName,
+		); err != nil {
+			_ = r.appendLifecycleRecord(ctx, maasLifecycleRecord{
+				Namespace:        rotation.Namespace,
+				SubscriptionName: rotation.SubscriptionName,
+				SecretName:       rotation.SecretName,
+				NewKeyID:         rotation.NewKeyID,
+				SnapshotName:     rotation.SnapshotName,
+				State:            maasLifecycleStateSnapshotCleanup,
+			})
+		}
 	}
 }
 
-func (r *MaaSRepository) markRollbackPending(ctx context.Context, rotation *SubscriptionSecretRotation) {
+func (r *SubscriptionMaaSService) markRollbackPending(ctx context.Context, rotation *SubscriptionSecretRotation) {
 	if rotation == nil {
 		return
 	}
+	if err := r.appendLifecycleRecord(
+		ctx,
+		lifecycleRecordForKey(rotation, rotation.NewKeyID, maasLifecycleStateRollback),
+	); err != nil {
+		r.logger.Error(
+			"failed to persist MaaS rollback recovery state",
+			"secret_name", rotation.SecretName,
+			"error", err,
+		)
+	}
 	current, err := r.k8sService.GetSecret(ctx, rotation.Namespace, rotation.SecretName)
-	if err != nil || current == nil || current.Annotations[maasKeyIDAnnotation] != rotation.NewKeyID {
+	if err != nil ||
+		current == nil ||
+		!rotationOwnsGeneratedSecret(current, rotation) ||
+		current.Annotations[maasKeyIDAnnotation] != rotation.NewKeyID {
 		return
 	}
 	annotations := cloneAnnotations(current.Annotations)
@@ -643,7 +1586,7 @@ func (r *MaaSRepository) markRollbackPending(ctx context.Context, rotation *Subs
 	}
 }
 
-func (r *MaaSRepository) retryPendingRevocations(ctx context.Context, secret *v1.Secret) *v1.Secret {
+func (r *SubscriptionMaaSService) retryPendingRevocations(ctx context.Context, secret *v1.Secret) *v1.Secret {
 	if secret == nil || r.maasBFFClient == nil {
 		return secret
 	}
@@ -660,6 +1603,7 @@ func (r *MaaSRepository) retryPendingRevocations(ctx context.Context, secret *v1
 			continue
 		}
 		revoked = appendKeyID(revoked, keyID)
+		_ = r.removeLifecycleRecord(ctx, secret.Namespace, keyID)
 		changed = true
 	}
 	if !changed {
@@ -676,7 +1620,7 @@ func (r *MaaSRepository) retryPendingRevocations(ctx context.Context, secret *v1
 	return updated
 }
 
-func (r *MaaSRepository) updateKeyLifecycleAnnotation(
+func (r *SubscriptionMaaSService) updateKeyLifecycleAnnotation(
 	ctx context.Context,
 	rotation *SubscriptionSecretRotation,
 	keyID string,
@@ -701,11 +1645,16 @@ func (r *MaaSRepository) updateKeyLifecycleAnnotation(
 			pending = removeKeyID(pending, keyID)
 			revokedIDs = appendKeyID(revokedIDs, keyID)
 		} else {
-			pending = appendKeyID(pending, keyID)
+			pending = appendPendingKeyID(pending, keyID)
 		}
 		setKeyIDsAnnotation(annotations, maasPendingRevocationsAnnotation, pending)
 		setKeyIDsAnnotation(annotations, maasRevokedKeysAnnotation, revokedIDs)
 		if _, err := r.patchSecretAnnotations(ctx, current, annotations); err == nil {
+			if revoked {
+				_ = r.removeLifecycleRecord(ctx, rotation.Namespace, keyID)
+			} else {
+				r.appendPendingLifecycleRecord(ctx, rotation, keyID)
+			}
 			return
 		} else if !errors.Is(err, kubernetes.ErrConflict) {
 			break
@@ -714,7 +1663,7 @@ func (r *MaaSRepository) updateKeyLifecycleAnnotation(
 	r.logger.Warn("failed to persist MaaS key lifecycle state", "secret_name", rotation.SecretName)
 }
 
-func (r *MaaSRepository) patchSecretAnnotations(
+func (r *SubscriptionMaaSService) patchSecretAnnotations(
 	ctx context.Context,
 	secret *v1.Secret,
 	annotations map[string]string,
@@ -747,7 +1696,7 @@ func (r *MaaSRepository) patchSecretAnnotations(
 	return updated, nil
 }
 
-func (r *MaaSRepository) patchSecretAnnotationsWithRetry(
+func (r *SubscriptionMaaSService) patchSecretAnnotationsWithRetry(
 	ctx context.Context,
 	secret *v1.Secret,
 	annotations map[string]string,
@@ -799,7 +1748,7 @@ func keyIDsFromAnnotation(annotations map[string]string, key string) []string {
 	}
 	result := make([]string, 0, len(ids))
 	for _, id := range ids {
-		result = appendKeyID(result, id)
+		result = appendPendingKeyID(result, id)
 	}
 	return result
 }
@@ -823,6 +1772,13 @@ func appendKeyID(ids []string, keyID string) []string {
 	}
 	if len(ids) >= maxTrackedKeyIDs {
 		ids = ids[len(ids)-maxTrackedKeyIDs+1:]
+	}
+	return append(ids, keyID)
+}
+
+func appendPendingKeyID(ids []string, keyID string) []string {
+	if keyID == "" || containsString(ids, keyID) {
+		return ids
 	}
 	return append(ids, keyID)
 }
@@ -857,6 +1813,8 @@ func restoreSecretPatch(
 	}
 	delete(converted, "metadata")
 	annotations := cloneAnnotations(secret.Annotations)
+	delete(annotations, maasRollbackSnapshotAnnotation)
+	delete(annotations, maasRollbackPendingAnnotation)
 	for _, candidate := range lifecycleAnnotations {
 		for _, key := range []string{maasPendingRevocationsAnnotation, maasRevokedKeysAnnotation} {
 			if value := candidate[key]; value != "" {

@@ -8,6 +8,7 @@ import { FormProvider, useForm, type UseFormReturn } from 'react-hook-form';
 import AutoragExperimentSettings from '~/app/components/configure/AutoragExperimentSettings';
 import { RunTriggeredTrackingContext } from '~/app/context/RunTriggeredTrackingContext';
 import { ConfigureSchema, createConfigureSchema } from '~/app/schemas/configure.schema';
+import type { MaaSModelAccessSource } from '~/app/types';
 import { AUTORAG_EVENTS, TrackingOutcome } from '~/app/utilities/tracking';
 import { TrackingProvider } from '~/__tests__/unit/testUtils/TrackingProvider';
 
@@ -87,7 +88,18 @@ const defaultProps: React.ComponentProps<typeof AutoragExperimentSettings> = {
   subscriptionsError: null,
   manualSecrets: [],
   refreshManualSecrets: jest.fn(),
-  onSourcePreviewChange: jest.fn(),
+  onSourceChange: jest.fn(),
+};
+
+const ControlledExperimentSettings: React.FC<
+  React.ComponentProps<typeof AutoragExperimentSettings>
+> = (props) => {
+  const [source, setSource] = React.useState(props.source);
+  const onSourceChange = (nextSource: MaaSModelAccessSource | undefined) => {
+    setSource(nextSource);
+    props.onSourceChange?.(nextSource);
+  };
+  return <AutoragExperimentSettings {...props} source={source} onSourceChange={onSourceChange} />;
 };
 
 const renderComponent = (
@@ -97,7 +109,7 @@ const renderComponent = (
 ) => {
   const tree = (
     <FormWrapper {...formWrapperProps}>
-      <AutoragExperimentSettings {...defaultProps} {...props} />
+      <ControlledExperimentSettings {...defaultProps} {...props} />
     </FormWrapper>
   );
   return renderWithTracking(
@@ -131,7 +143,7 @@ describe('AutoragExperimentSettings', () => {
 
     it('should render the modal header with the model selection title and description', () => {
       renderComponent();
-      expect(screen.getByText('Select foundation and embedding models')).toBeInTheDocument();
+      expect(screen.getByText('Select foundation and embedding models.')).toBeInTheDocument();
       expect(
         screen.getByText(
           'Choose at least 1 foundation model and 1 embedding model. A single model cannot act as both a foundation and embedding model in the same run.',
@@ -146,7 +158,7 @@ describe('AutoragExperimentSettings', () => {
         'autorag-model-selection-modal-description',
       );
       expect(
-        screen.getByRole('heading', { name: 'Select foundation and embedding models' }),
+        screen.getByRole('heading', { name: 'Select foundation and embedding models.' }),
       ).toHaveAttribute('id', 'autorag-model-selection-modal-title');
       expect(
         screen.getByText(
@@ -346,19 +358,19 @@ describe('AutoragExperimentSettings', () => {
 
     it('should keep a selected MaaS source out of the form until Save', async () => {
       const user = userEvent.setup();
-      const onSourcePreviewChange = jest.fn();
+      const onSourceChange = jest.fn();
       renderComponent(
         {
           namespace: 'test-namespace',
           subscriptions: [
             {
               name: 'enterprise',
-              display_name: 'Enterprise subscription',
+              displayName: 'Enterprise subscription',
               priority: 10,
-              secret_name: 'autorag-maas-enterprise-a1b2c3d4',
+              secretName: 'autorag-maas-enterprise-a1b2c3d4',
             },
           ],
-          onSourcePreviewChange,
+          onSourceChange,
         },
         {
           defaultValues: {
@@ -375,7 +387,7 @@ describe('AutoragExperimentSettings', () => {
       });
       expect(latestForm.getValues('maas_subscription')).toBe('');
       expect(latestForm.getValues('maas_secret_name')).toBe('');
-      expect(onSourcePreviewChange).toHaveBeenCalledWith(
+      expect(onSourceChange).toHaveBeenCalledWith(
         expect.objectContaining({ kind: 'subscription', name: 'enterprise' }),
       );
 
@@ -393,9 +405,9 @@ describe('AutoragExperimentSettings', () => {
           subscriptions: [
             {
               name: 'enterprise',
-              display_name: 'Enterprise subscription',
+              displayName: 'Enterprise subscription',
               priority: 10,
-              secret_name: 'autorag-maas-enterprise-a1b2c3d4',
+              secretName: 'autorag-maas-enterprise-a1b2c3d4',
             },
           ],
         },
@@ -420,20 +432,20 @@ describe('AutoragExperimentSettings', () => {
 
     it('should clear draft models and commit a manually selected source on Save', async () => {
       const user = userEvent.setup();
-      const onSourcePreviewChange = jest.fn();
+      const onSourceChange = jest.fn();
       renderComponent(
         {
           namespace: 'test-namespace',
           subscriptions: [
             {
               name: 'enterprise',
-              display_name: 'Enterprise subscription',
+              displayName: 'Enterprise subscription',
               priority: 10,
-              secret_name: 'autorag-maas-enterprise-a1b2c3d4',
+              secretName: 'autorag-maas-enterprise-a1b2c3d4',
             },
           ],
           manualSecrets: [{ uuid: 'manual-1', name: 'manual-maas', type: 'maas' }],
-          onSourcePreviewChange,
+          onSourceChange,
         },
         {
           defaultValues: {
@@ -455,7 +467,7 @@ describe('AutoragExperimentSettings', () => {
       await waitFor(() => {
         expect(screen.getByTestId('draft-generation-values')).not.toHaveTextContent('gpt-4');
         expect(screen.getByTestId('draft-embedding-values')).not.toHaveTextContent('minilm-v2');
-        expect(onSourcePreviewChange).toHaveBeenLastCalledWith(
+        expect(onSourceChange).toHaveBeenLastCalledWith(
           expect.objectContaining({ kind: 'secret', name: 'manual-maas' }),
         );
       });
@@ -480,16 +492,16 @@ describe('AutoragExperimentSettings', () => {
 
       rerender(
         <FormWrapper>
-          <AutoragExperimentSettings
+          <ControlledExperimentSettings
             {...defaultProps}
             namespace="test-namespace"
             subscriptionsLoading={false}
             subscriptions={[
               {
                 name: 'enterprise',
-                display_name: 'Enterprise subscription',
+                displayName: 'Enterprise subscription',
                 priority: 10,
-                secret_name: 'autorag-maas-enterprise-a1b2c3d4',
+                secretName: 'autorag-maas-enterprise-a1b2c3d4',
               },
             ]}
             manualSecrets={[{ uuid: 'manual-1', name: 'manual-maas', type: 'maas' }]}
@@ -502,6 +514,75 @@ describe('AutoragExperimentSettings', () => {
           'Enterprise subscription',
         );
       });
+    });
+
+    it('should keep generated Secrets out of manual access when subscription discovery fails', async () => {
+      renderComponent(
+        {
+          namespace: 'test-namespace',
+          subscriptionsError: new Error('subscriptions unavailable'),
+          manualSecrets: [
+            {
+              uuid: 'generated-1',
+              name: 'autorag-maas-enterprise-a1b2c3d4',
+              type: 'maas',
+              generatedBy: 'autorag',
+              maasSubscription: 'enterprise',
+            },
+          ],
+        },
+        {
+          defaultValues: {
+            generation_models: ['gpt-4'],
+            embedding_models: ['minilm-v2'],
+          },
+        },
+      );
+
+      await waitFor(() => {
+        expect(screen.getByTestId('autorag-model-access-select')).toHaveTextContent(
+          'enterprise (unavailable — retry)',
+        );
+      });
+      await userEvent.setup().click(screen.getByTestId('autorag-model-access-select'));
+      expect(
+        screen.queryByTestId('autorag-secret-option-autorag-maas-enterprise-a1b2c3d4'),
+      ).toBeNull();
+      expect(screen.getByTestId('autorag-subscription-option-enterprise')).toBeInTheDocument();
+      expect(screen.getByTestId('experiment-settings-save')).toBeDisabled();
+    });
+
+    it('should restore a generated Secret to its subscription source', async () => {
+      renderComponent(
+        {
+          namespace: 'test-namespace',
+          subscriptionsError: new Error('subscriptions unavailable'),
+          manualSecrets: [
+            {
+              uuid: 'generated-1',
+              name: 'autorag-maas-enterprise-a1b2c3d4',
+              type: 'maas',
+              generatedBy: 'autorag',
+              maasSubscription: 'enterprise',
+            },
+          ],
+        },
+        {
+          defaultValues: {
+            maas_secret_name: 'autorag-maas-enterprise-a1b2c3d4',
+            generation_models: ['gpt-4'],
+            embedding_models: ['minilm-v2'],
+          },
+        },
+      );
+
+      await waitFor(() => {
+        expect(screen.getByTestId('autorag-model-access-select')).toHaveTextContent(
+          'enterprise (unavailable — retry)',
+        );
+      });
+      expect(latestForm.getValues('maas_subscription')).toBe('');
+      expect(screen.getByTestId('experiment-settings-save')).toBeDisabled();
     });
 
     it('should fire with outcome: cancel when Cancel is clicked', async () => {

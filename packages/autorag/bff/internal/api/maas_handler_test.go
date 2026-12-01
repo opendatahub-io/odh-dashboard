@@ -166,6 +166,7 @@ func TestMaaSModelsHandlerMapsSubscriptionErrors(t *testing.T) {
 		{name: "invalid upstream response", err: maas.ErrMaaSBFFInvalidResponse, wantStatus: http.StatusBadGateway},
 		{name: "upstream internal error", err: &maas.MaaSBFFError{StatusCode: http.StatusInternalServerError}, wantStatus: http.StatusBadGateway},
 		{name: "subscription service unavailable", err: repositories.ErrMaaSSubscriptionUnavailable, wantStatus: http.StatusServiceUnavailable},
+		{name: "lifecycle recovery pending", err: repositories.ErrMaaSLifecycleRecoveryPending, wantStatus: http.StatusServiceUnavailable},
 		{name: "unknown subscription", err: repositories.ErrMaaSSubscriptionNotFound, wantStatus: http.StatusNotFound},
 	}
 

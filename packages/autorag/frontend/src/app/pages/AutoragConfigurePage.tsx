@@ -72,8 +72,6 @@ type AutoragConfigurePageProps = {
   initialValues?: ConfigureInitialValues;
   /** Pre-resolved S3 connection secret for reconfigure flows. */
   initialInputDataSecret?: SecretSelection;
-  /** Historical MaaS source metadata; source selection now lives in the model tear sheet. */
-  initialMaaSSecret?: SecretSelection;
   initialDatabaseSecret?: SecretSelection;
   preserveInitialDatabaseSecret?: boolean;
   /** When reconfiguring, the run ID of the source run (used for cancel navigation). */

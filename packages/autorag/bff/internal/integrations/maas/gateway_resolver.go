@@ -67,9 +67,10 @@ type GatewayResolverConfig struct {
 	RootCAs         *x509.CertPool
 	// RootCAPool provides immutable, atomically published pools for new TLS
 	// connections when the installation router CA can rotate.
-	RootCAPool  func() *x509.CertPool
-	HTTPClient  *http.Client
-	DialContext func(context.Context, string, string) (net.Conn, error)
+	RootCAPool    func() *x509.CertPool
+	HTTPClient    *http.Client
+	DialContext   func(context.Context, string, string) (net.Conn, error)
+	WrapTransport func(http.RoundTripper) http.RoundTripper
 }
 
 type HTTPGatewayHostResolver struct {
@@ -121,9 +122,13 @@ func NewHTTPGatewayHostResolver(cfg GatewayResolverConfig) *HTTPGatewayHostResol
 		if cfg.RootCAPool != nil {
 			transport.DialTLSContext = dynamicTLSDialContext(baseDialContext, tlsConfig, cfg.RootCAPool)
 		}
+		var roundTripper http.RoundTripper = transport
+		if cfg.WrapTransport != nil {
+			roundTripper = cfg.WrapTransport(roundTripper)
+		}
 		client = &http.Client{
 			Timeout:   10 * time.Second,
-			Transport: transport,
+			Transport: roundTripper,
 			CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
 				return http.ErrUseLastResponse
 			},

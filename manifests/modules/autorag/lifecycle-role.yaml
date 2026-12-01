@@ -1,0 +1,34 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: odh-dashboard-autorag-lifecycle
+rules:
+  # The lifecycle journal contains only MaaS key IDs and ownership metadata.
+  # Keep this coordination capability namespace-scoped.
+  - apiGroups:
+      - ''
+    resources:
+      - configmaps
+    verbs:
+      - create
+  - apiGroups:
+      - ''
+    resources:
+      - configmaps
+    resourceNames:
+      - autorag-maas-lifecycle
+    verbs:
+      - get
+      - patch
+      - update
+      - delete
+  - apiGroups:
+      - coordination.k8s.io
+    resources:
+      - leases
+    verbs:
+      - get
+      - create
+      - patch
+      - update
+      - delete

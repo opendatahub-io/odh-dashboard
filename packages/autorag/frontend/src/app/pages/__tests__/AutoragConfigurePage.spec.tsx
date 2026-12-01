@@ -289,9 +289,9 @@ jest.mock('~/app/hooks/queries', () => ({
       subscriptions: [
         {
           name: 'default-subscription',
-          display_name: 'Default subscription',
+          displayName: 'Default subscription',
           priority: 1,
-          secret_name: 'autorag-maas-default-subscription-a1b2c3d4',
+          secretName: 'autorag-maas-default-subscription-a1b2c3d4',
         },
       ],
     },
@@ -565,6 +565,98 @@ describe('AutoragConfigurePage', () => {
       await user.click(await screen.findByRole('button', { name: 'Next' }));
 
       expect(mockUseMaaSModelsQuery).toHaveBeenLastCalledWith('test-namespace', {});
+    });
+
+    it('should select a MaaS source from the model tear sheet on the configure page', async () => {
+      const user = userEvent.setup();
+      renderWithProviders(
+        <AutoragConfigurePage
+          initialValues={{
+            input_data_secret_name: 'Test AWS Secret',
+            input_data_bucket_name: 'test-bucket',
+            input_data_keys: ['test-file.txt'],
+          }}
+          initialInputDataSecret={{
+            uuid: 'aws-secret-1',
+            name: 'Test AWS Secret',
+            data: { AWS_S3_BUCKET: 'test-bucket' },
+            type: 's3',
+            invalid: false,
+          }}
+        />,
+        { seedDefaultMaaSSource: false },
+      );
+
+      await user.type(await screen.findByLabelText(/Name/i), 'Source flow run');
+      await user.click(await screen.findByRole('button', { name: 'Next' }));
+
+      await user.click(await screen.findByRole('button', { name: 'Select models' }));
+      expect(await screen.findByTestId('experiment-settings-modal')).toBeInTheDocument();
+      await user.click(screen.getByTestId('autorag-model-access-select'));
+      const subscriptionOption = screen.getByTestId(
+        'autorag-subscription-option-default-subscription',
+      );
+      await user.click(subscriptionOption.querySelector('button') ?? subscriptionOption);
+      await waitFor(() => {
+        expect(mockUseMaaSModelsQuery).toHaveBeenLastCalledWith('test-namespace', {
+          subscription: 'default-subscription',
+        });
+      });
+
+      await user.click(screen.getByTestId('experiment-settings-save'));
+      await waitFor(() => {
+        expect(screen.queryByTestId('experiment-settings-modal')).not.toBeInTheDocument();
+      });
+      expect(mockUseMaaSModelsQuery).toHaveBeenLastCalledWith('test-namespace', {
+        subscription: 'default-subscription',
+      });
+    });
+
+    it('should keep Create disabled while a selected source is loading models', async () => {
+      const user = userEvent.setup();
+      mockUseMaaSModelsQuery.mockImplementation((_namespace, source) => {
+        if (typeof source === 'object' && source.subscription) {
+          return {
+            data: undefined,
+            isLoading: true,
+            isError: false,
+            error: null,
+          } as unknown as ReturnType<typeof useMaaSModelsQuery>;
+        }
+        return {
+          data: undefined,
+          isLoading: false,
+          isError: false,
+          error: null,
+        } as unknown as ReturnType<typeof useMaaSModelsQuery>;
+      });
+      renderWithProviders(
+        <AutoragConfigurePage
+          initialValues={{
+            input_data_secret_name: 'Test AWS Secret',
+            input_data_bucket_name: 'test-bucket',
+            input_data_keys: ['test-file.txt'],
+          }}
+          initialInputDataSecret={{
+            uuid: 'aws-secret-1',
+            name: 'Test AWS Secret',
+            data: { AWS_S3_BUCKET: 'test-bucket' },
+            type: 's3',
+            invalid: false,
+          }}
+        />,
+        { seedDefaultMaaSSource: false },
+      );
+
+      await user.type(await screen.findByLabelText(/Name/i), 'Loading source run');
+      await user.click(await screen.findByRole('button', { name: 'Next' }));
+      await user.click(await screen.findByRole('button', { name: 'Select models' }));
+      await waitFor(() => {
+        expect(mockUseMaaSModelsQuery).toHaveBeenLastCalledWith('test-namespace', {
+          subscription: 'default-subscription',
+        });
+      });
+      expect(screen.getByTestId('autorag-create-run-button')).toBeDisabled();
     });
 
     it('should not show a Name validation error on a new run', async () => {
@@ -1279,13 +1371,6 @@ describe('AutoragConfigurePage', () => {
       generation_models: ['llama-3-8b', 'llama-3-70b'],
       embedding_models: ['text-embedding-ada-002'],
     };
-    const reconfigureInitialOgxSecret = {
-      uuid: 'maas-secret-1',
-      name: 'Test MaaS Secret',
-      data: { MAAS_BASE_URL: 'https://example.com', MAAS_API_KEY: 'test-key' },
-      type: 'maas',
-      invalid: false,
-    };
     const reconfigureInitialSecret = {
       uuid: 'aws-secret-1',
       name: 'Test AWS Secret',
@@ -1312,7 +1397,6 @@ describe('AutoragConfigurePage', () => {
         <AutoragConfigurePage
           initialValues={noChangeReconfigureInitialValues}
           initialInputDataSecret={reconfigureInitialSecret}
-          initialMaaSSecret={reconfigureInitialOgxSecret}
           sourceRunId="prev-run-456"
           sourceRunName="Original Run"
         />,
@@ -1350,7 +1434,6 @@ describe('AutoragConfigurePage', () => {
             input_data_keys: ['my-data/input.pdf'],
           }}
           initialInputDataSecret={reconfigureInitialSecret}
-          initialMaaSSecret={reconfigureInitialOgxSecret}
           sourceRunId="prev-run-456"
           sourceRunName="Original Run"
         />,
@@ -1381,7 +1464,6 @@ describe('AutoragConfigurePage', () => {
         <AutoragConfigurePage
           initialValues={noChangeReconfigureInitialValues}
           initialInputDataSecret={reconfigureInitialSecret}
-          initialMaaSSecret={reconfigureInitialOgxSecret}
           sourceRunId="prev-run-456"
           sourceRunName="Original Run"
         />,
@@ -1454,7 +1536,6 @@ describe('AutoragConfigurePage', () => {
         <AutoragConfigurePage
           initialValues={noChangeReconfigureInitialValues}
           initialInputDataSecret={reconfigureInitialSecret}
-          initialMaaSSecret={reconfigureInitialOgxSecret}
           sourceRunId="prev-run-456"
           sourceRunName="Original Run"
         />,
@@ -1494,7 +1575,6 @@ describe('AutoragConfigurePage', () => {
         <AutoragConfigurePage
           initialValues={noChangeReconfigureInitialValues}
           initialInputDataSecret={reconfigureInitialSecret}
-          initialMaaSSecret={reconfigureInitialOgxSecret}
           sourceRunId="prev-run-456"
           sourceRunName="Original Run"
         />,
@@ -1534,7 +1614,6 @@ describe('AutoragConfigurePage', () => {
         <AutoragConfigurePage
           initialValues={noChangeReconfigureInitialValues}
           initialInputDataSecret={reconfigureInitialSecret}
-          initialMaaSSecret={reconfigureInitialOgxSecret}
           sourceRunId="prev-run-456"
           sourceRunName="Original Run"
         />,
@@ -1575,7 +1654,6 @@ describe('AutoragConfigurePage', () => {
         <AutoragConfigurePage
           initialValues={noChangeReconfigureInitialValues}
           initialInputDataSecret={reconfigureInitialSecret}
-          initialMaaSSecret={reconfigureInitialOgxSecret}
           sourceRunId="prev-run-456"
           sourceRunName="Original Run"
         />,
@@ -1823,16 +1901,6 @@ describe('AutoragConfigurePage', () => {
             initialValues={{
               display_name: 'Original Run - 1',
               maas_secret_name: 'Test MaaS Secret',
-            }}
-            initialMaaSSecret={{
-              uuid: 'maas-secret-1',
-              name: 'Test MaaS Secret',
-              data: {
-                MAAS_BASE_URL: 'https://example.com',
-                MAAS_API_KEY: 'test-key',
-              },
-              type: 'maas',
-              invalid: false,
             }}
             sourceRunId="prev-run-456"
             sourceRunName="Original Run"
@@ -2082,13 +2150,6 @@ describe('AutoragConfigurePage', () => {
             display_name: 'Reconfigured Run',
             maas_secret_name: 'Test MaaS Secret',
           }}
-          initialMaaSSecret={{
-            uuid: 'maas-secret-1',
-            name: 'Test MaaS Secret',
-            data: { MAAS_BASE_URL: 'https://example.com', MAAS_API_KEY: 'test-key' },
-            type: 'maas',
-            invalid: false,
-          }}
           sourceRunId="prev-run-456"
           sourceRunName="Original Run"
         />,
@@ -2154,13 +2215,6 @@ describe('AutoragConfigurePage', () => {
             display_name: 'Pre-filled Name',
             maas_secret_name: 'Test MaaS Secret',
           }}
-          initialMaaSSecret={{
-            uuid: 'maas-secret-1',
-            name: 'Test MaaS Secret',
-            data: { MAAS_BASE_URL: 'https://example.com', MAAS_API_KEY: 'test-key' },
-            type: 'maas',
-            invalid: false,
-          }}
           sourceRunId="run-xyz"
           sourceRunName="Original Run"
         />,
@@ -2191,13 +2245,6 @@ describe('AutoragConfigurePage', () => {
         optimization_metric: 'unitxt:faithfulness' as const,
         optimization_max_rag_patterns: 10,
       };
-      const reconfigureInitialOgxSecret = {
-        uuid: 'maas-secret-1',
-        name: 'Test MaaS Secret',
-        data: { MAAS_BASE_URL: 'https://example.com', MAAS_API_KEY: 'test-key' },
-        type: 'maas',
-        invalid: false,
-      };
       const reconfigureInitialSecret = {
         uuid: 'aws-secret-1',
         name: 'Test AWS Secret',
@@ -2227,7 +2274,6 @@ describe('AutoragConfigurePage', () => {
           <AutoragConfigurePage
             initialValues={reconfigureInitialValues}
             initialInputDataSecret={reconfigureInitialSecret}
-            initialMaaSSecret={reconfigureInitialOgxSecret}
             sourceRunId="run-1"
           />,
         );
@@ -2242,7 +2288,6 @@ describe('AutoragConfigurePage', () => {
           <AutoragConfigurePage
             initialValues={reconfigureInitialValues}
             initialInputDataSecret={reconfigureInitialSecret}
-            initialMaaSSecret={reconfigureInitialOgxSecret}
             sourceRunId="run-1"
           />,
         );
@@ -2259,7 +2304,6 @@ describe('AutoragConfigurePage', () => {
           <AutoragConfigurePage
             initialValues={reconfigureInitialValues}
             initialInputDataSecret={reconfigureInitialSecret}
-            initialMaaSSecret={reconfigureInitialOgxSecret}
             sourceRunId="run-1"
           />,
         );
@@ -2274,7 +2318,6 @@ describe('AutoragConfigurePage', () => {
           <AutoragConfigurePage
             initialValues={reconfigureInitialValues}
             initialInputDataSecret={reconfigureInitialSecret}
-            initialMaaSSecret={reconfigureInitialOgxSecret}
             sourceRunId="run-1"
           />,
         );
@@ -2289,7 +2332,6 @@ describe('AutoragConfigurePage', () => {
           <AutoragConfigurePage
             initialValues={reconfigureInitialValues}
             initialInputDataSecret={reconfigureInitialSecret}
-            initialMaaSSecret={reconfigureInitialOgxSecret}
             sourceRunId="run-1"
           />,
         );
@@ -2310,7 +2352,6 @@ describe('AutoragConfigurePage', () => {
               optimization_metric: 'ragas:faithfulness',
             }}
             initialInputDataSecret={reconfigureInitialSecret}
-            initialMaaSSecret={reconfigureInitialOgxSecret}
             sourceRunId="run-1"
           />,
         );
@@ -2336,7 +2377,6 @@ describe('AutoragConfigurePage', () => {
           <AutoragConfigurePage
             initialValues={reconfigureInitialValues}
             initialInputDataSecret={reconfigureInitialSecret}
-            initialMaaSSecret={reconfigureInitialOgxSecret}
             sourceRunId="run-1"
           />,
         );
@@ -2352,7 +2392,6 @@ describe('AutoragConfigurePage', () => {
           <AutoragConfigurePage
             initialValues={reconfigureInitialValues}
             initialInputDataSecret={reconfigureInitialSecret}
-            initialMaaSSecret={reconfigureInitialOgxSecret}
             sourceRunId="run-1"
           />,
         );

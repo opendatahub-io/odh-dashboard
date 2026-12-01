@@ -109,6 +109,16 @@ func (r *K8sRepository) GetFilteredSecretsByProvider(
 	if err != nil {
 		return nil, fmt.Errorf("error fetching secrets from namespace %s: %w", namespace, err)
 	}
+	maasAnnotations := make(map[string]map[string]string)
+	if secretType == "maas" {
+		rawSecrets, rawErr := k8sService.GetSecrets(ctx, namespace)
+		if rawErr != nil {
+			return nil, fmt.Errorf("error fetching MaaS Secret metadata from namespace %s: %w", namespace, rawErr)
+		}
+		for _, secret := range rawSecrets {
+			maasAnnotations[secret.Name] = secret.Annotations
+		}
+	}
 
 	var filtered []kubernetes.SecretInfo
 	switch secretType {
@@ -136,6 +146,11 @@ func (r *K8sRepository) GetFilteredSecretsByProvider(
 		// explicitly safe display keys.
 		redactedData := kubernetes.RedactSecretData(secret.Data, allowedSecretKeys)
 
+		generatedBy := ""
+		annotations := maasAnnotations[secret.Name]
+		if annotations[maasGeneratedAnnotation] == "true" {
+			generatedBy = "autorag"
+		}
 		result = append(result, models.SecretListItem{
 			UUID:              secret.UUID,
 			Name:              secret.Name,
@@ -144,6 +159,8 @@ func (r *K8sRepository) GetFilteredSecretsByProvider(
 			DatabaseProviders: matchingDatabaseProviders(secret),
 			DisplayName:       secret.DisplayName,
 			Description:       secret.Description,
+			GeneratedBy:       generatedBy,
+			MaaSSubscription:  annotations[maasSubscriptionAnnotation],
 		})
 	}
 

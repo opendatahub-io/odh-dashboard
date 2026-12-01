@@ -249,17 +249,23 @@ func NewApp(cfg config.EnvConfig, logger *slog.Logger) (*App, error) {
 	s3Service := s3.NewService(s3.ServiceConfig{Logger: logger}, s3Client)
 
 	var maasClient maas.MaaSClientInterface
-	maasCfg := maas.MaaSClientConfig{
+	maasConnectionConfig := maas.ServiceConnectionConfig{
+		ServiceName:        cfg.BFFMaaSServiceName,
+		ServicePort:        cfg.BFFMaaSServicePort,
+		Namespace:          cfg.PodNamespace,
+		TLSEnabled:         cfg.BFFMaaSTLSEnabled,
 		InsecureSkipVerify: cfg.InsecureSkipVerify,
+		AuthTokenHeader:    cfg.BFFMaaSAuthTokenHeader,
+		AuthTokenPrefix:    cfg.BFFMaaSAuthTokenPrefix,
 		RootCAs:            rootCAs,
 	}
 	if maasRootCAPool != nil {
-		maasCfg.RootCAPool = maasRootCAPool.Current
+		maasConnectionConfig.RootCAPool = maasRootCAPool.Current
 	}
 	if pfManager != nil {
-		maasCfg.WrapTransport = k8s.PortForwardWrapTransport(pfManager, logger)
+		maasConnectionConfig.WrapTransport = k8s.PortForwardWrapTransport(pfManager, logger)
 	}
-	maasHTTPClient := maas.NewDefaultHTTPClient(maasCfg)
+	maasHTTPClient := maas.NewDefaultHTTPClient(maasConnectionConfig.ClientConfig())
 	if cfg.MockMaaSClient {
 		maasClient = &fake.MaaSClient{}
 	} else {
@@ -270,36 +276,16 @@ func NewApp(cfg config.EnvConfig, logger *slog.Logger) (*App, error) {
 	if cfg.MockMaaSClient {
 		maasBFFClient = &fake.MaaSBFFClient{}
 	} else {
-		maasBFFClient = maas.NewMaaSBFFClient(maas.MaaSBFFClientConfig{
-			ServiceName:     cfg.BFFMaaSServiceName,
-			ServicePort:     cfg.BFFMaaSServicePort,
-			Namespace:       cfg.PodNamespace,
-			TLSEnabled:      cfg.BFFMaaSTLSEnabled,
-			AuthTokenHeader: cfg.BFFMaaSAuthTokenHeader,
-			AuthTokenPrefix: cfg.BFFMaaSAuthTokenPrefix,
-			RootCAs:         rootCAs,
-			RootCAPool:      rootCAPoolProvider(maasRootCAPool),
-			WrapTransport: func(transport http.RoundTripper) http.RoundTripper {
-				if pfManager == nil {
-					return transport
-				}
-				return k8s.PortForwardWrapTransport(pfManager, logger)(transport)
-			},
-		})
+		bffConfig := maasConnectionConfig.BFFClientConfig()
+		bffConfig.RootCAPool = rootCAPoolProvider(maasRootCAPool)
+		maasBFFClient = maas.NewMaaSBFFClient(bffConfig)
 	}
 
 	var gatewayResolver maas.GatewayHostResolver
 	if cfg.PodNamespace != "" && cfg.BFFMaaSServiceName != "" {
-		gatewayResolver = maas.NewCachedGatewayHostResolver(maas.NewHTTPGatewayHostResolver(maas.GatewayResolverConfig{
-			ServiceName:     cfg.BFFMaaSServiceName,
-			ServicePort:     cfg.BFFMaaSServicePort,
-			Namespace:       cfg.PodNamespace,
-			TLSEnabled:      cfg.BFFMaaSTLSEnabled,
-			AuthTokenHeader: cfg.BFFMaaSAuthTokenHeader,
-			AuthTokenPrefix: cfg.BFFMaaSAuthTokenPrefix,
-			RootCAs:         rootCAs,
-			RootCAPool:      rootCAPoolProvider(maasRootCAPool),
-		}))
+		gatewayConfig := maasConnectionConfig.GatewayResolverConfig()
+		gatewayConfig.RootCAPool = rootCAPoolProvider(maasRootCAPool)
+		gatewayResolver = maas.NewCachedGatewayHostResolver(maas.NewHTTPGatewayHostResolver(gatewayConfig))
 	}
 
 	// The Responses repository uses the same configured MaaS transport as discovery.
@@ -326,6 +312,7 @@ func NewApp(cfg config.EnvConfig, logger *slog.Logger) (*App, error) {
 		gatewayResolver,
 		maasBFFClient,
 	)
+	maasConnection := maasRepository.MaaSConnectionService()
 
 	app := &App{
 		config:             cfg,
@@ -358,7 +345,7 @@ func NewApp(cfg config.EnvConfig, logger *slog.Logger) (*App, error) {
 				AutoRAGPipelineName:    cfg.AutoRAGPipelineNamePrefix,
 				IndexingPipelineName:   cfg.IndexingPipelineNamePrefix,
 				DefaultPipelineVersion: cfg.PipelineVersionSuffix,
-				MaaSConnection:         maasRepository,
+				MaaSConnection:         maasConnection,
 			}),
 		},
 		maas: &MaaSHandler{
