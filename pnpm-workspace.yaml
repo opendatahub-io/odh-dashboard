@@ -119,7 +119,7 @@ overrides:
   'handlebars@<4.7.10': '^4.7.10'
   'proxy-addr@<2.0.8': '^2.0.8'
   'qs@<6.16.1': '^6.16.1'
-  'undici@>=7.0.0 <7.30.1': '^7.30.1'
+  'undici@>=7.0.0 <7.30.2': '^7.30.2'
 
   # monaco-editor 0.56 breaks monaco-types and monaco-worker-manager
   # (via monaco-yaml) two ways: the package exports map mangles their
