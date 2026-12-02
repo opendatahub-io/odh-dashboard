@@ -1,10 +1,10 @@
 import * as React from 'react';
-import { Alert, Button, Content, Stack, StackItem } from '@patternfly/react-core';
-import { Link } from 'react-router-dom';
-import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
+import { Stack, StackItem } from '@patternfly/react-core';
 import ProjectSelectorNavigator from '#~/concepts/projects/ProjectSelectorNavigator';
 import { ProjectObjectType } from '#~/concepts/design/utils';
-import { mlflowExperimentsPath } from '#~/routes/pipelines/mlflow';
+import PipelineExperimentDeprecationAlert, {
+  usePipelineExperimentDeprecationAlert,
+} from './PipelineExperimentDeprecationAlert';
 
 type PipelineCoreProjectSelectorProps = {
   getRedirectPath: (namespace: string) => string;
@@ -19,34 +19,13 @@ const PipelineCoreProjectSelector: React.FC<PipelineCoreProjectSelectorProps> = 
   objectType,
   onProjectChange,
 }) => {
-  const isMLflowEnabled = useIsAreaAvailable(SupportedArea.MLFLOW).status;
+  const hasDeprecationAlert = usePipelineExperimentDeprecationAlert(objectType);
 
   return (
     <Stack hasGutter>
-      {objectType === ProjectObjectType.pipelineExperiment && isMLflowEnabled && (
+      {hasDeprecationAlert && (
         <StackItem>
-          <Alert
-            variant="warning"
-            isInline
-            title="This page is being deprecated"
-            data-testid="pipeline-experiment-deprecated-alert"
-          >
-            <Content component="p" style={{ maxWidth: '620px' }}>
-              We&#39;ve updated Experiments with MLflow integration for a better tracking
-              experience. To manage your runs, go to the new{' '}
-              <Button
-                data-testid="embedded-mlflow-experiments-link"
-                variant="link"
-                isInline
-                component={(props: React.ComponentProps<'a'>) => (
-                  <Link {...props} to={mlflowExperimentsPath} />
-                )}
-              >
-                <strong>Experiments page</strong>
-              </Button>
-              .
-            </Content>
-          </Alert>
+          <PipelineExperimentDeprecationAlert objectType={objectType} />
         </StackItem>
       )}
       <StackItem>
