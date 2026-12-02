@@ -2,6 +2,12 @@ import * as React from 'react';
 import { Navigate, useSearchParams } from 'react-router-dom';
 import { ApplicationsPage } from '@odh-dashboard/ui-core';
 import { ProjectsContext } from '@odh-dashboard/ui-core/context/ProjectsContext';
+import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
+import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
+import {
+  toProjectRouteLocation,
+  useWorkingProjectRouteSync,
+} from '@odh-dashboard/plugin-core/routing';
 import { byName } from '@odh-dashboard/k8s-core';
 import InvalidProject from '@odh-dashboard/ui-core/components/InvalidProject';
 import { getStoredPreferredProject } from '@odh-dashboard/ui-core/context/getStoredPreferredProject';
@@ -12,8 +18,10 @@ import PipelineCoreProjectSelector from '@odh-dashboard/internal/pages/pipelines
 import { WORKSPACE_QUERY_PARAM } from '@odh-dashboard/internal/routes/pipelines/mlflow';
 import NoProjectsEmptyState from './NoProjectsEmptyState';
 
-type ApplicationPageProps = React.ComponentProps<typeof ApplicationsPage>;
-type ApplicationPageRenderState = Pick<ApplicationPageProps, 'emptyStatePage' | 'empty'>;
+type ApplicationPageRenderState = Pick<
+  React.ComponentProps<typeof ApplicationsPage>,
+  'emptyStatePage' | 'empty'
+>;
 
 interface WorkspaceRouteLoaderProps {
   title: React.ReactNode;
@@ -34,40 +42,74 @@ const WorkspaceRouteLoader: React.FC<WorkspaceRouteLoaderProps> = ({
 }) => {
   const [searchParams] = useSearchParams();
   const namespace = searchParams.get(WORKSPACE_QUERY_PARAM);
+  const isUnifiedProjectSelectorEnabled = useIsAreaAvailable(
+    SupportedArea.UNIFIED_PROJECT_SELECTOR,
+  ).status;
   const { projects, preferredProject, loaded } = React.useContext(ProjectsContext);
+  const {
+    activeProject,
+    projects: workingProjects,
+    selectProject,
+    registerProjectRouteSync,
+  } = useWorkingProject();
   const { available: mlflowAvailable, loaded: mlflowLoaded } = useIsMlflowCRAvailable();
   const storedProject = getStoredPreferredProject(projects);
+  const routeProjects = isUnifiedProjectSelectorEnabled ? workingProjects : projects;
+
+  const getProjectLocation = React.useCallback(
+    (projectName: string) => toProjectRouteLocation(getRedirectPath(projectName)),
+    [getRedirectPath],
+  );
+
+  useWorkingProjectRouteSync({
+    activeProjectName: activeProject?.name,
+    routeProjectName: namespace ?? undefined,
+    projects: workingProjects,
+    selectProject,
+    enabled: isUnifiedProjectSelectorEnabled,
+    getProjectLocation: isUnifiedProjectSelectorEnabled ? getProjectLocation : undefined,
+    registerProjectRouteSync,
+  });
 
   // Show MLflow setup guidance before asking users to create a project.
-  if (loaded && projects.length === 0 && mlflowLoaded && !mlflowAvailable) {
+  if (loaded && routeProjects.length === 0 && mlflowLoaded && !mlflowAvailable) {
     return <PageComponent />;
   }
 
-  let renderStateProps: ApplicationPageRenderState & { children?: React.ReactNode };
+  let renderStateProps: ApplicationPageRenderState;
+  const noProjectsState: ApplicationPageRenderState = {
+    empty: true,
+    emptyStatePage: (
+      <NoProjectsEmptyState
+        message={noProjectsMessage}
+        testId={noProjectsTestId}
+        getRedirectPath={getNoProjectsRedirectPath}
+      />
+    ),
+  };
+  const redirectProjectName = isUnifiedProjectSelectorEnabled
+    ? activeProject?.name
+    : (storedProject ?? preferredProject ?? projects[0]).metadata.name;
 
-  if (projects.length === 0) {
-    renderStateProps = {
-      empty: true,
-      emptyStatePage: (
-        <NoProjectsEmptyState
-          message={noProjectsMessage}
-          testId={noProjectsTestId}
-          getRedirectPath={getNoProjectsRedirectPath}
-        />
-      ),
-    };
-  } else if (!namespace) {
-    const redirectProject = storedProject ?? preferredProject ?? projects[0];
-    return <Navigate to={getRedirectPath(redirectProject.metadata.name)} replace />;
-  } else {
-    const foundProject = projects.find(byName(namespace));
+  if (namespace) {
+    const foundProject = isUnifiedProjectSelectorEnabled
+      ? workingProjects.find(({ name }) => name === namespace)
+      : projects.find(byName(namespace));
+
     if (foundProject) {
       return <PageComponent />;
     }
+
     renderStateProps = {
       empty: true,
       emptyStatePage: <InvalidProject namespace={namespace} getRedirectPath={getRedirectPath} />,
     };
+  } else {
+    if (redirectProjectName) {
+      return <Navigate to={getRedirectPath(redirectProjectName)} replace />;
+    }
+
+    renderStateProps = noProjectsState;
   }
 
   return (
@@ -76,10 +118,12 @@ const WorkspaceRouteLoader: React.FC<WorkspaceRouteLoaderProps> = ({
       {...renderStateProps}
       loaded={loaded && (projects.length > 0 || mlflowLoaded)}
       headerContent={
-        <PipelineCoreProjectSelector
-          getRedirectPath={getRedirectPath}
-          queryParamNamespace={WORKSPACE_QUERY_PARAM}
-        />
+        isUnifiedProjectSelectorEnabled ? undefined : (
+          <PipelineCoreProjectSelector
+            getRedirectPath={getRedirectPath}
+            queryParamNamespace={WORKSPACE_QUERY_PARAM}
+          />
+        )
       }
       provideChildrenPadding
     />

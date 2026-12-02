@@ -95,6 +95,12 @@ describe('updateProjectQueryParam', () => {
   });
 
   it('should encode project names and replace duplicate project parameters', () => {
+    expect(updateProjectQueryParam('?workspace=old&tab=overview', 'workspace', 'team/a')).toBe(
+      '?workspace=team%2Fa&tab=overview',
+    );
+  });
+
+  it('should replace duplicate project parameters', () => {
     expect(updateProjectQueryParam('?project=old&project=stale', 'project', 'team/a')).toBe(
       '?project=team%2Fa',
     );
@@ -895,5 +901,75 @@ describe('useWorkingProjectRouteSync', () => {
       expect(registered).toStrictEqual({ kind: 'project', name: 'project-b' });
       expect(registered).not.toHaveProperty('recover');
     });
+  });
+
+  it('should navigate using a custom query-based project location', () => {
+    const { rerender } = renderHook(
+      ({ activeProjectName }: { activeProjectName: string }) =>
+        useWorkingProjectRouteSync({
+          activeProjectName,
+          routeProjectName: 'project-a',
+          projects,
+          selectProject,
+          enabled: true,
+          getProjectLocation: (projectName) => ({
+            pathname: '/mlflow-bff/main-view',
+            search: `?tab=overview&workspace=${encodeURIComponent(projectName)}`,
+            hash: '#details',
+          }),
+        }),
+      { initialProps: { activeProjectName: 'project-a' } },
+    );
+
+    rerender({ activeProjectName: 'project-b' });
+
+    expect(navigate).toHaveBeenCalledWith(
+      {
+        pathname: '/mlflow-bff/main-view',
+        search: '?tab=overview&workspace=project-b',
+        hash: '#details',
+      },
+      { replace: true },
+    );
+  });
+
+  it('should recover an invalid route using a custom query-based location', () => {
+    type RegisterProjectRouteSync = NonNullable<
+      WorkingProjectRouteSyncOptions['registerProjectRouteSync']
+    >;
+    const registerProjectRouteSync = jest.fn<
+      ReturnType<RegisterProjectRouteSync>,
+      Parameters<RegisterProjectRouteSync>
+    >(() => () => undefined);
+
+    renderHook(() =>
+      useWorkingProjectRouteSync({
+        activeProjectName: 'project-a',
+        routeProjectName: 'unknown-project',
+        projects,
+        selectProject,
+        enabled: true,
+        getProjectLocation: (projectName) => ({
+          pathname: '/mlflow-bff/main-view',
+          search: `?workspace=${encodeURIComponent(projectName)}`,
+        }),
+        registerProjectRouteSync,
+      }),
+    );
+
+    const registered = registerProjectRouteSync.mock.calls[0][0];
+    expect(registered?.kind).toBe('invalid');
+
+    if (registered?.kind === 'invalid') {
+      act(() => registered.recover?.('project-b'));
+    }
+
+    expect(navigate).toHaveBeenCalledWith(
+      {
+        pathname: '/mlflow-bff/main-view',
+        search: '?workspace=project-b',
+      },
+      { replace: true },
+    );
   });
 });

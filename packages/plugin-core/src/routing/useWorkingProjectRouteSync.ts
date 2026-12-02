@@ -31,6 +31,15 @@ export type ProjectRouteLocation = {
   hash?: string;
 };
 
+export const toProjectRouteLocation = (route: string): ProjectRouteLocation => {
+  const url = new URL(route, window.location.origin);
+  return {
+    pathname: url.pathname,
+    search: url.search,
+    hash: url.hash,
+  };
+};
+
 export const getProjectRouteWithSuffix = (
   pathname: string,
   namespace: string,

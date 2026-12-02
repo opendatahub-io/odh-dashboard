@@ -10,6 +10,8 @@ import { Bullseye, Flex, FlexItem, PageSection, Spinner } from '@patternfly/reac
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { loadRemote } from '@module-federation/runtime';
 import { LazyCodeRefComponent } from '@odh-dashboard/plugin-core';
+import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
+import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 
 // eslint-disable-next-line @odh-dashboard/no-restricted-imports
 import PipelineCoreProjectSelector from '@odh-dashboard/internal/pages/pipelines/global/PipelineCoreProjectSelector';
@@ -71,7 +73,12 @@ const MlflowExperimentsPage: React.FC<MlflowExperimentsPageProps> = ({
   const trackEvent = useTrackEvent();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const workspace = searchParams.get(WORKSPACE_QUERY_PARAM) ?? '';
+  const routeWorkspace = searchParams.get(WORKSPACE_QUERY_PARAM) ?? '';
+  const isUnifiedProjectSelectorEnabled = useIsAreaAvailable(
+    SupportedArea.UNIFIED_PROJECT_SELECTOR,
+  ).status;
+  const { activeProject } = useWorkingProject();
+  const workspace = isUnifiedProjectSelectorEnabled ? activeProject?.name ?? '' : routeWorkspace;
   const [breadcrumbs, setBreadcrumbs] = React.useState<BreadcrumbEntry[]>([]);
   const {
     available: mlflowAvailable,
@@ -145,15 +152,17 @@ const MlflowExperimentsPage: React.FC<MlflowExperimentsPageProps> = ({
           justifyContent={{ default: 'justifyContentSpaceBetween' }}
         >
           <FlexItem>
-            <PipelineCoreProjectSelector
-              getRedirectPath={getRedirectPath}
-              queryParamNamespace={WORKSPACE_QUERY_PARAM}
-              onProjectChange={(projectName) =>
-                trackEvent(MlflowTrackingEvents.PROJECT_SWITCHED, {
-                  projectName,
-                })
-              }
-            />
+            {!isUnifiedProjectSelectorEnabled ? (
+              <PipelineCoreProjectSelector
+                getRedirectPath={getRedirectPath}
+                queryParamNamespace={WORKSPACE_QUERY_PARAM}
+                onProjectChange={(projectName) =>
+                  trackEvent(MlflowTrackingEvents.PROJECT_SWITCHED, {
+                    projectName,
+                  })
+                }
+              />
+            ) : null}
           </FlexItem>
           {mlflowAvailable && (
             <FlexItem>
