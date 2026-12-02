@@ -1461,6 +1461,27 @@ func (r *GuardrailsRepository) AttachConfigurationToServer(
 				return nil, &ConfigIDExistsError{Server: serverName, ConfigID: request.ConfigID}
 			}
 		}
+		// Direct servers: the configuration being attached must resolve a
+		// model — its own, or the server's MAIN_MODEL_BASE_URL — the same
+		// requirement the apply path enforces on every mutation.
+		// Configurations already hosted (under any entry ID) are exempt:
+		// they ride the server's existing wiring.
+		if item.GetAnnotations()[constants.IntegrationModeAnnotation] == constants.IntegrationModeDirect {
+			currentlyHosted := map[string]bool{}
+			for _, entry := range nestedNemoConfigs(item) {
+				for _, configMapRef := range entry.ConfigMaps {
+					currentlyHosted[configMapRef] = true
+				}
+			}
+			attachRequest := models.GuardrailServerApplyRequest{
+				Configurations: []models.GuardrailConfigSpec{
+					{ConfigurationName: request.ConfigurationName},
+				},
+			}
+			if err := r.validateDirectServerModels(client, ctx, namespace, attachRequest, currentlyHosted, hasMainModelBaseURL(item)); err != nil {
+				return nil, err
+			}
+		}
 	}
 
 	nemoConfigEntry := map[string]interface{}{

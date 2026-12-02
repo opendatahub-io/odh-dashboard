@@ -140,12 +140,15 @@ const ServerDetailPage: React.FC = () => {
       return undefined;
     }
     if (!detail.ready) {
-      // A failed rollout is terminal: past the lag window (the status
-      // may still describe the previous deployment right after the
-      // mutation), stop waiting for readiness — the polling stops with
-      // the updating flag and the phase is displayed as-is.
-      if (detail.phase === 'Failed' && Date.now() - updatingSince > ROLLOUT_LAG_MS) {
-        setUpdatingSince(null);
+      // A failed rollout is terminal — but only past the lag window (the
+      // status may still describe the previous deployment right after
+      // the mutation). Within the window a timer covers the remainder:
+      // the effect's deps do not change while the status stays Failed,
+      // so without it the deadline would pass unobserved.
+      if (detail.phase === 'Failed') {
+        const remaining = Math.max(0, updatingSince + ROLLOUT_LAG_MS - Date.now());
+        const timer = window.setTimeout(() => setUpdatingSince(null), remaining);
+        return () => window.clearTimeout(timer);
       }
       return undefined;
     }

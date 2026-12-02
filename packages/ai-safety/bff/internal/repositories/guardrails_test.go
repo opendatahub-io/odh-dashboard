@@ -1700,6 +1700,47 @@ func TestCreateConfigurationFromTemplatePromptsInSiblingFile(t *testing.T) {
 		"the sibling prompts file rides along unchanged")
 }
 
+func TestAttachConfigurationToExistingDirectServerRequiresModel(t *testing.T) {
+	// Attaching an unwired self-check configuration to an existing
+	// direct server is refused — the same requirement the apply path
+	// enforces. A hosted configuration (under any entry ID) is exempt.
+	checksOnlyYAML := "rails:\n  input:\n    flows:\n      - hf classifier check input\n"
+	selfCheckYAML := "rails:\n  input:\n    flows:\n      - self check input\n"
+	checksOnlyCM := testConfigMap("test-ns", "checks-only",
+		map[string]string{"opendatahub.io/guardrails-configuration": "true", "opendatahub.io/dashboard": "true"},
+		map[string]string{"config.yaml": checksOnlyYAML})
+	selfCheckCM := testConfigMap("test-ns", "unwired-self-check",
+		map[string]string{"opendatahub.io/guardrails-configuration": "true", "opendatahub.io/dashboard": "true"},
+		map[string]string{"config.yaml": selfCheckYAML})
+	cr := deploymentCR()
+	require.NoError(t, unstructured.SetNestedField(cr.Object, constants.IntegrationModeDirect, "metadata", "annotations", constants.IntegrationModeAnnotation))
+	require.NoError(t, unstructured.SetNestedSlice(cr.Object, []interface{}{
+		map[string]interface{}{
+			"name":       "checks-only-entry",
+			"configMaps": []interface{}{"checks-only"},
+			"default":    true,
+		},
+	}, "spec", "nemoConfigs"))
+	client := &fakeGuardrailsClient{
+		configMaps:     []corev1.ConfigMap{checksOnlyCM, selfCheckCM},
+		nemoGuardrails: []unstructured.Unstructured{cr},
+	}
+
+	repo := NewGuardrailsRepository(nil)
+	_, err := repo.AttachConfigurationToServer(
+		client, context.Background(), "test-ns", "my-guardrails",
+		models.GuardrailConfigAttachRequest{ConfigID: "unwired-self-check", ConfigurationName: "unwired-self-check"})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "unwired-self-check")
+	assert.Contains(t, err.Error(), "requires a model")
+
+	// A hosted configuration is exempt even under a different entry ID.
+	_, err = repo.AttachConfigurationToServer(
+		client, context.Background(), "test-ns", "my-guardrails",
+		models.GuardrailConfigAttachRequest{ConfigID: "checks-only-2", ConfigurationName: "checks-only"})
+	require.NoError(t, err)
+}
+
 func TestApplyServerGatewayManagedRejected(t *testing.T) {
 	cr := deploymentCR()
 	require.NoError(t, unstructured.SetNestedField(cr.Object, true, "spec", "aiGatewayMode"))

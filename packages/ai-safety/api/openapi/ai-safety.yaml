@@ -1649,6 +1649,13 @@ components:
         type: string
       in: query
       required: false
+    namespaceRequired:
+      name: namespace
+      description: The namespace holding the guardrail configurations.
+      schema:
+        type: string
+      in: query
+      required: true
 
   securitySchemes:
     Bearer:
