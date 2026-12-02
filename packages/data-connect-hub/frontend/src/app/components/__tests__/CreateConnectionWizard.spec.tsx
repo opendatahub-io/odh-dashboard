@@ -879,7 +879,9 @@ describe('CreateConnectionWizard', () => {
     await user.type(await screen.findByTestId('connection-name-input'), 'registry');
     await user.click(screen.getByRole('button', { name: 'Next' }));
     await user.click(await screen.findByTestId('credential-ACCESS_TYPE'));
+    expect(screen.getByRole('listbox')).toBeTruthy();
     await user.click(screen.getByText('Pull secret'));
+    expect(document.activeElement).toBe(screen.getByTestId('credential-ACCESS_TYPE'));
     await user.click(screen.getByRole('button', { name: 'Next' }));
 
     expect(await screen.findByRole('heading', { name: 'Review' })).toBeTruthy();
@@ -941,10 +943,12 @@ describe('CreateConnectionWizard', () => {
     await user.type(await screen.findByTestId('connection-name-input'), 'registry');
     await user.click(screen.getByRole('button', { name: 'Next' }));
     await user.click(await screen.findByTestId('credential-ACCESS_TYPE'));
+    expect(screen.getByRole('menu')).toBeTruthy();
     await user.click(screen.getByText('Pull secret'));
     await user.click(screen.getByText('Push secret'));
 
     expect(screen.getByText('2 selected')).toBeTruthy();
+    expect(document.activeElement).not.toBe(screen.getByTestId('credential-ACCESS_TYPE'));
     expect(screen.getByText('Select access type')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Next' }));
 

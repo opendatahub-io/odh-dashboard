@@ -412,8 +412,9 @@ const CredentialField: React.FC<CredentialFieldProps> = ({ field, value, onChang
     <FormGroup label={field.label} isRequired={field.required} fieldId={`credential-${field.name}`}>
       {isEnum ? (
         <Select
+          role={isMultiEnum ? 'menu' : 'listbox'}
           isOpen={isOpen}
-          shouldFocusToggleOnSelect
+          shouldFocusToggleOnSelect={!isMultiEnum}
           onSelect={(_event, selection) => {
             const selectedValue = String(selection);
             const nextValues = selectedEnumValues.includes(selectedValue)
