@@ -974,8 +974,15 @@ class CreateSubscriptionPage {
     return cy.findByTestId('cancel-subscription-button');
   }
 
+  findModelActionsMenu(index: number): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findModelsTable().findByTestId(`model-actions-${index}`);
+  }
+
   addTokenRateLimit(index: number): void {
-    this.findModelsTable().findByTestId(`add-token-limit-${index}`).click();
+    this.findModelsTable()
+      .find(`[data-testid="edit-token-limits-${index}"], [data-testid="add-token-limit-${index}"]`)
+      .click();
+    editRateLimitsModal.findCustomModeRadio().check();
   }
 
   findTokenLimitRequiredError(index: number): Cypress.Chainable<JQuery<HTMLElement>> {
@@ -1104,6 +1111,10 @@ class EditRateLimitsModal extends Modal {
 
   find(): Cypress.Chainable<JQuery<HTMLElement>> {
     return cy.findByRole('dialog', { name: /Edit subscription token limits/ });
+  }
+
+  findCustomModeRadio(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.find().findByTestId('custom-rate-limits');
   }
 
   findCountInput(index: number): Cypress.Chainable<JQuery<HTMLElement>> {
@@ -1644,12 +1655,12 @@ class SubscriptionsTab {
     return cy.findByTestId('subscriptions-toolbar');
   }
 
-  findSearchInput(): Cypress.Chainable<JQuery<HTMLElement>> {
-    return cy.findByTestId('subscriptions-search-input');
+  findSearchInput(): Cypress.Chainable<JQuery<HTMLInputElement>> {
+    return cy.findByTestId('subscriptions-search-input').find('input');
   }
 
   clearSearch(): void {
-    this.findSearchInput().find('button[aria-label="Reset"]').click();
+    cy.findByTestId('subscriptions-search-input').find('button[aria-label="Reset"]').click();
   }
 
   findSortBySubscriptionButton(): Cypress.Chainable<JQuery<HTMLElement>> {

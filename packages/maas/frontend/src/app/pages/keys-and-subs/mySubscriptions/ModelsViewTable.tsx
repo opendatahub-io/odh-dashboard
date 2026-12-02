@@ -112,7 +112,9 @@ const ModelGroupRow: React.FC<{
                       <Td dataLabel="API keys">
                         <ApiKeyCountLabel keyCount={sub.keyCount ?? 0} />
                       </Td>
-                      <Td dataLabel="Token limits">{formatTokenLimit(sub.tokenRateLimits)}</Td>
+                      <Td dataLabel="Token limits">
+                        {formatTokenLimit(sub.tokenRateLimits, sub.unlimited)}
+                      </Td>
                     </Tr>
                   ))
                 )}
