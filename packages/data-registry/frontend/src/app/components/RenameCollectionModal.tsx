@@ -16,6 +16,7 @@ import {
   TextInput,
 } from '@patternfly/react-core';
 import { isConflictError, isMissingRouteError, renameCollection } from '~/app/api/dataRegistry';
+import { COLLECTION_RENAME_DESCRIPTION } from '~/app/utilities/collectionConstants';
 import { collectionRenameError } from '~/app/utilities/collectionUtils';
 
 type RenameCollectionModalProps = {
@@ -82,7 +83,7 @@ const RenameCollectionModal: React.FC<RenameCollectionModalProps> = ({
       variant="small"
       data-testid="rename-collection-modal"
     >
-      <ModalHeader title="Rename collection" />
+      <ModalHeader title={`Rename ${collectionName}`} description={COLLECTION_RENAME_DESCRIPTION} />
       <ModalBody>
         <Stack hasGutter>
           {error ? (
@@ -92,13 +93,6 @@ const RenameCollectionModal: React.FC<RenameCollectionModalProps> = ({
               </Alert>
             </StackItem>
           ) : null}
-          <StackItem>
-            <Alert variant="info" isInline title="What rename changes">
-              The collection name is updated everywhere it is shown. Assets, labels, connections,
-              and permissions stay with the collection. The collection address changes to the new
-              name.
-            </Alert>
-          </StackItem>
           <StackItem>
             <Form>
               <FormGroup label="Current name">

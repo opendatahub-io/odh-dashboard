@@ -37,7 +37,7 @@ describe('DeleteCollectionModal', () => {
     mockDeleteCollectionWithAssets.mockResolvedValue(undefined);
     render(<DeleteCollectionModal {...defaultProps} />);
 
-    expect(screen.getByRole('heading', { name: /Delete collection\?/ })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Delete empty-collection\?/ })).toBeInTheDocument();
     expect(
       screen.getByText(
         (_, element) =>
@@ -62,7 +62,7 @@ describe('DeleteCollectionModal', () => {
     });
   });
 
-  it('warns and deletes registry records before the collection', async () => {
+  it('requires typing DELETE before removing a collection that still has registry records', async () => {
     const user = userEvent.setup();
     mockDeleteCollectionWithAssets.mockResolvedValue(undefined);
     render(
@@ -79,10 +79,16 @@ describe('DeleteCollectionModal', () => {
     );
 
     expect(
-      screen.getByRole('heading', { name: /Delete collection and assets\?/ }),
+      screen.getByRole('heading', { name: /Delete analytics and its assets\?/ }),
     ).toBeInTheDocument();
-    expect(screen.getByText('This deletes registry records')).toBeInTheDocument();
-    expect(screen.getByText('asset-1')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'This permanently removes the collection and its registry records, though your storage files will remain. If an error occurs during deletion, any records not yet removed will remain in the registry.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId('confirm-delete-button')).toBeDisabled();
+
+    await user.type(screen.getByTestId('confirm-delete-input'), 'DELETE');
     expect(screen.getByTestId('confirm-delete-button')).toBeEnabled();
 
     await user.click(screen.getByTestId('confirm-delete-button'));
@@ -108,6 +114,7 @@ describe('DeleteCollectionModal', () => {
       />,
     );
 
+    await user.type(screen.getByTestId('confirm-delete-input'), 'DELETE');
     await user.click(screen.getByTestId('confirm-delete-button'));
 
     expect(mockDeleteCollectionWithAssets).not.toHaveBeenCalled();

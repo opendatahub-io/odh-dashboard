@@ -157,7 +157,7 @@ describe('CollectionDetailPage', () => {
     await user.hover(deleteAction);
     expect(
       await screen.findByText(
-        'Delete this collection and its registry records. Storage files are not removed. You will be asked to confirm.',
+        'Delete collection and its registry records. Storage files remain intact.',
       ),
     ).toBeInTheDocument();
   });
@@ -186,9 +186,7 @@ describe('CollectionDetailPage', () => {
     const deleteAction = screen.getByTestId('collection-action-delete');
     expect(deleteAction).toHaveClass('pf-m-aria-disabled');
     await user.hover(deleteAction);
-    expect(
-      await screen.findByText('The default collection cannot be deleted.'),
-    ).toBeInTheDocument();
+    expect(await screen.findByText("You can't delete the default collection.")).toBeInTheDocument();
   });
 
   it('should enable delete action when collection is empty', () => {

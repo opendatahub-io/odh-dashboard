@@ -116,6 +116,12 @@ const namespaceResponseSchema = z.object({
   properties: z.record(z.string(), z.string()),
 });
 
+const updateNamespacePropertiesResponseSchema = z.object({
+  updated: z.array(z.string()),
+  removed: z.array(z.string()),
+  missing: z.array(z.string()),
+});
+
 const listNamespacesResponseSchema = z.object({
   namespaces: z.array(namespaceSchema),
 });
@@ -275,6 +281,24 @@ export const renameCollection = (
     asRequestBody({ newNamespace: [newNamespace] }),
     opts,
     namespaceResponseSchema,
+  );
+
+export type UpdateCollectionPropertiesRequest = {
+  updates?: Record<string, string>;
+  removals?: string[];
+};
+
+export const updateCollectionProperties = (
+  project: string,
+  collection: string,
+  data: UpdateCollectionPropertiesRequest,
+  opts: APIOptions = {},
+): Promise<{ updated: string[]; removed: string[]; missing: string[] }> =>
+  create(
+    `/${encodedPath(project)}/namespaces/${encodedPath(collection)}/properties`,
+    asRequestBody(data),
+    opts,
+    updateNamespacePropertiesResponseSchema,
   );
 
 export const moveAsset = (

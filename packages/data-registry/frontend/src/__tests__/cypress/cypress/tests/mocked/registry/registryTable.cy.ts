@@ -318,7 +318,12 @@ describe('Registry Table', () => {
     cy.findByTestId('manage-collections-action').click();
     cy.findByTestId('collection-delete-analytics').should('be.enabled').click();
     cy.findByTestId('delete-collection-modal').should('exist');
-    cy.findByText('This deletes registry records').should('exist');
+    cy.contains('Delete analytics and its assets?').should('exist');
+    cy.contains(
+      'This permanently removes the collection and its registry records, though your storage files will remain.',
+    ).should('exist');
+    cy.findByTestId('confirm-delete-button').should('be.disabled');
+    cy.findByTestId('confirm-delete-input').type('DELETE');
     cy.findByTestId('confirm-delete-button').should('be.enabled');
   });
 

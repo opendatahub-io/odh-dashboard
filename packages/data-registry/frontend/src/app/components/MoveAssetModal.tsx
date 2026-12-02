@@ -12,6 +12,7 @@ import {
   ModalHeader,
   Stack,
   StackItem,
+  TextInput,
 } from '@patternfly/react-core';
 import { isConflictError, isMissingRouteError, moveAsset } from '~/app/api/dataRegistry';
 
@@ -82,7 +83,10 @@ const MoveAssetModal: React.FC<MoveAssetModalProps> = ({
 
   return (
     <Modal isOpen={isOpen} onClose={handleClose} variant="small" data-testid="move-asset-modal">
-      <ModalHeader title={`Move ${assetName}`} />
+      <ModalHeader
+        title={`Move ${assetName}`}
+        description={`Moving this asset removes it from ${sourceCollection} and adds it to the destination collection. Its properties, connection, schema, and history are preserved.`}
+      />
       <ModalBody>
         <Stack hasGutter>
           {error ? (
@@ -92,13 +96,6 @@ const MoveAssetModal: React.FC<MoveAssetModalProps> = ({
               </Alert>
             </StackItem>
           ) : null}
-          <StackItem>
-            <Alert variant="info" isInline title="What move keeps">
-              The asset keeps its name, description, labels, connection, schema, and history. It
-              leaves {sourceCollection} and appears in the collection you choose. If that collection
-              already has this name, nothing is changed.
-            </Alert>
-          </StackItem>
           {destinations.length === 0 ? (
             <StackItem>
               <Alert variant="warning" isInline title="No other collection">
@@ -108,6 +105,14 @@ const MoveAssetModal: React.FC<MoveAssetModalProps> = ({
           ) : (
             <StackItem>
               <Form>
+                <FormGroup label="Current collection">
+                  <TextInput
+                    value={sourceCollection}
+                    aria-label="Current collection"
+                    readOnly
+                    data-testid="move-asset-current-collection"
+                  />
+                </FormGroup>
                 <FormGroup label="Destination collection" isRequired>
                   <FormSelect
                     value={destination}
