@@ -11,5 +11,3 @@ export * from './namespace-selector';
 export * from './projects-bridge';
 export * from './user-interaction';
 export * from './runtime-image-install-action';
-export * from './mcp-deploy-gateway';
-export * from './mcp-deploy-prerequisites';
