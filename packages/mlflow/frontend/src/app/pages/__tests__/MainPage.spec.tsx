@@ -6,7 +6,7 @@ import { MemoryRouter, useLocation } from 'react-router-dom';
 import { useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import { useNamespaceSelectorWithPersistence } from '~/app/hooks/useNamespaceSelectorWithPersistence';
-import MainPage from '../MainPage';
+import MainPage from '~/app/pages/MainPage';
 
 jest.mock('@odh-dashboard/plugin-core/areas', () => ({
   SupportedArea: { UNIFIED_PROJECT_SELECTOR: 'unified-project-selector' },
