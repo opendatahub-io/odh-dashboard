@@ -1,7 +1,8 @@
 import {
-  Alert,
   Checkbox,
   Content,
+  EmptyState,
+  EmptyStateBody,
   Flex,
   Grid,
   GridItem,
@@ -413,6 +414,7 @@ const AutoragExperimentSettingsModelSelection: React.FC<
     llm: { page: 1, perPage: DEFAULT_PER_PAGE, sortDirection: 'asc' },
     embedding: { page: 1, perPage: DEFAULT_PER_PAGE, sortDirection: 'asc' },
   });
+  const hasSelectableModels = models.some((model) => model.ready);
 
   React.useEffect(() => {
     setTableStates({
@@ -464,27 +466,26 @@ const AutoragExperimentSettingsModelSelection: React.FC<
         </Flex>
       </Content>
       <div data-testid="model-selection-section">
-        {modelsError ? (
-          <Alert
-            variant="danger"
-            isInline
-            title="Couldn’t load models"
-            data-testid="maas-models-load-error"
+        {/* Product decision: source/model status is explained by the Model Access HelperText;
+            the model area stays neutral when no selectable models are available. */}
+        {!hasModelAccess ? (
+          <EmptyState
+            variant="xs"
+            titleText="Select a model access source to view available models."
+            headingLevel="h5"
+            data-testid="model-access-required"
           >
-            We couldn’t load models from this subscription or connection. Choose another option or
-            check the connection settings.
-          </Alert>
-        ) : !hasModelAccess ? (
-          <Content component="p" data-testid="model-access-required">
-            Select a subscription or connection to load models.
-          </Content>
-        ) : modelsLoading || !modelsLoaded ? (
+            <EmptyStateBody>
+              Select a subscription or connection above to view available models.
+            </EmptyStateBody>
+          </EmptyState>
+        ) : modelsError ? null : modelsLoading || !modelsLoaded ? (
           <Skeleton
             data-testid="modal-maas-models-loading"
             width="100%"
             screenreaderText="Loading available models"
           />
-        ) : (
+        ) : !hasSelectableModels ? null : (
           <Grid hasGutter data-testid="model-selection-grid">
             {MODEL_SECTIONS.map(({ modelType, label, description, testId }) => {
               const isGeneration = modelType === 'llm';

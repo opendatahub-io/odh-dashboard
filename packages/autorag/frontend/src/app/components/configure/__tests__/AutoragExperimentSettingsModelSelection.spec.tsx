@@ -84,13 +84,13 @@ describe('AutoragExperimentSettingsModelSelection', () => {
     );
 
     expect(screen.getByTestId('model-access-required')).toHaveTextContent(
-      'Select a subscription or connection to load models.',
+      'Select a model access source to view available models.',
     );
     expect(screen.queryByTestId('modal-maas-models-loading')).not.toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  it('should show an inline model-load error instead of the loading skeleton', () => {
+  it('should leave the model area empty for a model-load error so the access HelperText can explain it', () => {
     render(
       <FormWrapper>
         <AutoragExperimentSettingsModelSelection
@@ -106,14 +106,12 @@ describe('AutoragExperimentSettingsModelSelection', () => {
       </FormWrapper>,
     );
 
-    expect(screen.getByTestId('maas-models-load-error')).toHaveTextContent('Couldn’t load models');
-    expect(screen.getByTestId('maas-models-load-error')).toHaveTextContent(
-      'We couldn’t load models from this subscription or connection.',
-    );
+    expect(screen.queryByTestId('maas-models-load-error')).not.toBeInTheDocument();
     expect(screen.queryByTestId('modal-maas-models-loading')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('model-selection-grid')).not.toBeInTheDocument();
   });
 
-  it('should prioritize model-load errors over access and loading states', () => {
+  it('should show the neutral access EmptyState when no access is selected', () => {
     render(
       <FormWrapper>
         <AutoragExperimentSettingsModelSelection
@@ -130,8 +128,26 @@ describe('AutoragExperimentSettingsModelSelection', () => {
       </FormWrapper>,
     );
 
-    expect(screen.getByTestId('maas-models-load-error')).toBeInTheDocument();
-    expect(screen.queryByTestId('model-access-required')).not.toBeInTheDocument();
+    expect(screen.getByTestId('model-access-required')).toBeInTheDocument();
+    expect(screen.queryByTestId('modal-maas-models-loading')).not.toBeInTheDocument();
+  });
+
+  it('should hide the model tables when a successful result has no selectable models', () => {
+    render(
+      <FormWrapper>
+        <AutoragExperimentSettingsModelSelection
+          generationModels={[]}
+          embeddingModels={[]}
+          models={[{ id: 'unready-model', ready: false }]}
+          modelsLoaded
+          modelsLoading={false}
+          onGenerationModelsChange={jest.fn()}
+          onEmbeddingModelsChange={jest.fn()}
+        />
+      </FormWrapper>,
+    );
+
+    expect(screen.queryByTestId('model-selection-grid')).not.toBeInTheDocument();
     expect(screen.queryByTestId('modal-maas-models-loading')).not.toBeInTheDocument();
   });
 
@@ -328,7 +344,7 @@ describe('AutoragExperimentSettingsModelSelection', () => {
     expect(screen.getAllByTestId('model-row-model-c')[0].querySelector('input')).not.toBeChecked();
   });
 
-  it('should show the access-specific empty state in both panels', () => {
+  it('should leave the model area empty when the selected access has no models', () => {
     render(
       <FormWrapper>
         <AutoragExperimentSettingsModelSelection
@@ -343,6 +359,7 @@ describe('AutoragExperimentSettingsModelSelection', () => {
       </FormWrapper>,
     );
 
-    expect(screen.getAllByText('No models are available from this access option.')).toHaveLength(2);
+    expect(screen.queryByTestId('model-selection-grid')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('modal-maas-models-loading')).not.toBeInTheDocument();
   });
 });

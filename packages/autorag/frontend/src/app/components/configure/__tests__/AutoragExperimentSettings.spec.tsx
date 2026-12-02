@@ -108,11 +108,14 @@ const defaultProps: React.ComponentProps<typeof AutoragExperimentSettings> = {
   models: [],
   modelsLoaded: false,
   modelsLoading: false,
+  modelsFetching: false,
   namespace: undefined,
   subscriptions: [],
   subscriptionsLoading: false,
   subscriptionsError: null,
   manualSecrets: [],
+  connectionsLoading: false,
+  connectionsError: null,
   refreshManualSecrets: jest.fn(),
   onSourceChange: jest.fn(),
 };
@@ -834,13 +837,16 @@ describe('AutoragExperimentSettings', () => {
       const user = userEvent.setup();
       renderComponent({ namespace: 'test-namespace' });
 
+      expect(screen.getByTestId('autorag-add-connection')).toHaveTextContent(
+        'Add other model access',
+      );
       await user.click(screen.getByTestId('autorag-model-access-select'));
 
       expect(screen.getByTestId('autorag-no-subscriptions-option')).toHaveTextContent(
         'No subscriptions available',
       );
       expect(screen.getByTestId('autorag-no-connections-option')).toHaveTextContent(
-        'No connections added',
+        'No connections available',
       );
       expect(
         screen.getByTestId('autorag-no-subscriptions-option').querySelector('button'),
@@ -850,6 +856,67 @@ describe('AutoragExperimentSettings', () => {
       ).toBeDisabled();
       expect(screen.queryByTestId('autorag-subscriptions-error')).not.toBeInTheDocument();
       expect(screen.queryByTestId('autorag-generated-source-unavailable')).not.toBeInTheDocument();
+    });
+
+    it('should keep the default helper text and show independent access-list loading items', async () => {
+      const { rerender } = renderComponent({
+        namespace: 'test-namespace',
+        subscriptionsLoading: true,
+        connectionsLoading: true,
+      });
+
+      expect(screen.getByTestId('autorag-model-access-helper')).toHaveTextContent(
+        'Choose a subscription or connection to load available models.',
+      );
+      expect(screen.getByTestId('autorag-subscriptions-loading')).toHaveTextContent(
+        'Loading subscriptions…',
+      );
+      expect(screen.getByTestId('autorag-connections-loading')).toHaveTextContent(
+        'Loading connections…',
+      );
+
+      rerender(
+        <FormWrapper>
+          <ControlledExperimentSettings
+            {...defaultProps}
+            namespace="test-namespace"
+            subscriptionsLoading={false}
+            connectionsLoading
+          />
+        </FormWrapper>,
+      );
+
+      expect(screen.queryByTestId('autorag-subscriptions-loading')).not.toBeInTheDocument();
+      expect(screen.getByTestId('autorag-connections-loading')).toBeInTheDocument();
+      expect(screen.getByTestId('autorag-model-access-helper')).toBeInTheDocument();
+    });
+
+    it('should show model error and empty-result HelperTextItems without an Alert', () => {
+      renderComponent({
+        namespace: 'test-namespace',
+        source: { kind: 'subscription', name: 'enterprise', label: 'Enterprise' },
+        modelsLoaded: true,
+        modelsError: new Error('model request failed'),
+      });
+
+      expect(screen.getByTestId('autorag-models-error-helper')).toHaveTextContent(
+        'Couldn’t load models. Choose another option or check the connection settings.',
+      );
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    it('should show a warning HelperTextItem when a source has no selectable models', () => {
+      renderComponent({
+        namespace: 'test-namespace',
+        source: { kind: 'subscription', name: 'enterprise', label: 'Enterprise' },
+        modelsLoaded: true,
+        models: [{ id: 'unready-model', ready: false }],
+      });
+
+      expect(screen.getByTestId('autorag-models-empty-helper')).toHaveTextContent(
+        'No models are available from this subscription or connection.',
+      );
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
 
     it('should keep generated Secrets out of manual access when subscription discovery fails', async () => {
@@ -885,9 +952,7 @@ describe('AutoragExperimentSettings', () => {
         screen.queryByTestId('autorag-secret-option-autorag-maas-enterprise-a1b2c3d4'),
       ).toBeNull();
       expect(screen.getByTestId('autorag-subscription-option-enterprise')).toBeInTheDocument();
-      expect(screen.getByTestId('autorag-subscriptions-error')).toHaveTextContent(
-        'Couldn’t load subscriptions. Select or add a connection instead.',
-      );
+      expect(screen.queryByTestId('autorag-subscriptions-error')).not.toBeInTheDocument();
       expect(screen.getByTestId('experiment-settings-save')).toBeDisabled();
     });
 

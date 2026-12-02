@@ -12,7 +12,11 @@ import type { ExplorerFiles } from '@odh-dashboard/internal/concepts/fileExplore
 import type { ConnectionModalProps } from '@odh-dashboard/autox-core/ui/components/feature';
 import { UIErrorHandler } from '@odh-dashboard/autox-core/ui/components/primitive';
 import AutoragConfigure from '~/app/components/configure/AutoragConfigure';
-import { useMaaSModelsQuery } from '~/app/hooks/queries';
+import {
+  useMaaSModelsQuery,
+  useMaaSSubscriptionsQuery,
+  useSecretsQuery,
+} from '~/app/hooks/queries';
 import { createConfigureSchema, type ConfigureSchema } from '~/app/schemas/configure.schema';
 import {
   AUTORAG_UPLOAD_MAX_BYTES,
@@ -291,6 +295,8 @@ jest.mock('@odh-dashboard/internal/concepts/fileExplorer/S3FileExplorer/S3FileEx
 const mockUseNavigate = jest.mocked(useNavigate);
 const mockUseParams = jest.mocked(useParams);
 const mockUseMaaSModelsQuery = jest.mocked(useMaaSModelsQuery);
+const mockUseMaaSSubscriptionsQuery = jest.mocked(useMaaSSubscriptionsQuery);
+const mockUseSecretsQuery = jest.mocked(useSecretsQuery);
 
 const configureSchema = createConfigureSchema();
 type TestConfigureValues = Partial<typeof configureSchema.defaults> & Record<string, unknown>;
@@ -462,6 +468,20 @@ describe('AutoragConfigure', () => {
       isError: false,
       isSuccess: true,
     } as unknown as ReturnType<typeof useMaaSModelsQuery>);
+    mockUseMaaSSubscriptionsQuery.mockReturnValue({
+      data: { subscriptions: [] },
+      isLoading: false,
+      isFetching: false,
+      isError: false,
+      isSuccess: true,
+    } as unknown as ReturnType<typeof useMaaSSubscriptionsQuery>);
+    mockUseSecretsQuery.mockReturnValue({
+      data: [],
+      isLoading: false,
+      isFetching: false,
+      isError: false,
+      refetch: jest.fn().mockResolvedValue({ data: [] }),
+    } as unknown as ReturnType<typeof useSecretsQuery>);
     // Reset the S3 upload mock to default resolved value
     mockS3MutateAsync.mockResolvedValue({ uploaded: true, key: 'uploaded-key.txt' });
   });
@@ -1175,15 +1195,14 @@ describe('AutoragConfigure', () => {
             .querySelector('.pf-v6-c-form__label-required'),
         ).toBeInTheDocument();
       }
-      expect(screen.getByText('Selected models')).toBeInTheDocument();
-      expect(screen.getByText('No foundation models selected')).toBeInTheDocument();
-      expect(screen.getByText('No embedding models selected')).toBeInTheDocument();
+      expect(screen.getByTestId('select-models-button')).toHaveTextContent('Select models');
+      expect(screen.queryByText('Selected models')).not.toBeInTheDocument();
       expect(screen.queryByTestId('selected-models-warning')).not.toBeInTheDocument();
 
       fireEvent.click(screen.getByTestId('select-models-button'));
       expect(screen.getByRole('dialog')).toBeInTheDocument();
       fireEvent.click(screen.getByTestId('experiment-settings-cancel'));
-      expect(screen.getByText('Selected models')).toBeInTheDocument();
+      expect(screen.getByTestId('select-models-button')).toHaveTextContent('Select models');
     });
   });
 
@@ -1606,6 +1625,42 @@ describe('AutoragConfigure', () => {
     });
   });
 
+  describe('Background access-list loading', () => {
+    it('should show independent toasts when subscriptions and connection Secrets fail', async () => {
+      mockUseMaaSSubscriptionsQuery.mockReturnValue({
+        data: undefined,
+        isLoading: false,
+        isFetching: false,
+        isError: true,
+        error: new Error('subscriptions unavailable'),
+        errorUpdatedAt: 1,
+      } as unknown as ReturnType<typeof useMaaSSubscriptionsQuery>);
+      mockUseSecretsQuery.mockReturnValue({
+        data: undefined,
+        isLoading: false,
+        isFetching: false,
+        isError: true,
+        error: new Error('connections unavailable'),
+        errorUpdatedAt: 2,
+        refetch: jest.fn().mockResolvedValue({ data: undefined }),
+      } as unknown as ReturnType<typeof useSecretsQuery>);
+
+      renderComponent();
+
+      await waitFor(() => {
+        expect(mockNotificationError).toHaveBeenCalledWith(
+          'Failed to load subscriptions',
+          'subscriptions unavailable',
+        );
+        expect(mockNotificationError).toHaveBeenCalledWith(
+          'Unable to load connection secrets',
+          'connections unavailable',
+        );
+      });
+      expect(mockNotificationError).toHaveBeenCalledTimes(2);
+    });
+  });
+
   describe('Model error handling', () => {
     it('should show an inline model-load error instead of an error notification', async () => {
       mockUseMaaSModelsQuery.mockReturnValue({
@@ -1634,10 +1689,13 @@ describe('AutoragConfigure', () => {
 
       expect(screen.queryByTestId('maas-models-error')).not.toBeInTheDocument();
       fireEvent.click(screen.getByTestId('select-models-button'));
-      expect(screen.getByTestId('maas-models-load-error')).toHaveTextContent(
-        'Couldn’t load models',
+      expect(screen.getByTestId('autorag-models-error-helper')).toHaveTextContent(
+        'Couldn’t load models. Choose another option or check the connection settings.',
       );
-      expect(mockNotificationError).not.toHaveBeenCalled();
+      expect(mockNotificationError).not.toHaveBeenCalledWith(
+        'Couldn’t load models',
+        expect.anything(),
+      );
     });
 
     it('should show the inline model error after a background refetch error', async () => {
@@ -1680,8 +1738,10 @@ describe('AutoragConfigure', () => {
         { onMaaSModelsReady },
       );
 
-      expect(screen.getByText('1 foundation models')).toBeInTheDocument();
-      expect(screen.getByText('1 embedding models')).toBeInTheDocument();
+      await waitFor(() => {
+        expect(screen.getByText('1 foundation models')).toBeInTheDocument();
+        expect(screen.getByText('1 embedding models')).toBeInTheDocument();
+      });
 
       mockUseMaaSModelsQuery.mockReturnValue({
         data: models,
@@ -1700,8 +1760,8 @@ describe('AutoragConfigure', () => {
       expect(mockNotificationError).not.toHaveBeenCalled();
 
       fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
-      expect(screen.getByTestId('maas-models-load-error')).toHaveTextContent(
-        'Couldn’t load models',
+      expect(screen.getByTestId('autorag-models-error-helper')).toHaveTextContent(
+        'Couldn’t load models. Choose another option or check the connection settings.',
       );
       expect(screen.getByTestId('experiment-settings-save')).toBeDisabled();
 
@@ -1716,7 +1776,7 @@ describe('AutoragConfigure', () => {
 
       await waitFor(() => {
         expect(onMaaSModelsReady).toHaveBeenLastCalledWith(true);
-        expect(screen.queryByTestId('maas-models-load-error')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('autorag-models-error-helper')).not.toBeInTheDocument();
         expect(screen.getByTestId('experiment-settings-save')).toBeEnabled();
       });
     });
@@ -1776,7 +1836,7 @@ describe('AutoragConfigure', () => {
       expect(getLatestFormValues().embedding_models).toEqual(['embedding-model']);
     });
 
-    it('should show the neutral selected-models card when no models are returned', () => {
+    it('should show only the Select models button when no models are returned', () => {
       mockUseMaaSModelsQuery.mockReturnValue({
         data: { models: [] },
         isLoading: false,
@@ -1794,8 +1854,89 @@ describe('AutoragConfigure', () => {
         test_data_key: 'eval.json',
       });
 
-      expect(screen.getByText('Selected models')).toBeInTheDocument();
+      expect(screen.getByTestId('select-models-button')).toHaveTextContent('Select models');
       expect(screen.getByTestId('select-models-button')).toBeEnabled();
+      expect(screen.queryByText('Selected models')).not.toBeInTheDocument();
+    });
+
+    it('should show a skeleton and hide the action while reconfigure models are loading', () => {
+      mockUseMaaSModelsQuery.mockReturnValue({
+        data: undefined,
+        isLoading: true,
+        isFetching: true,
+        isError: false,
+        isSuccess: false,
+      } as unknown as ReturnType<typeof useMaaSModelsQuery>);
+      mockUseSecretsQuery.mockReturnValue({
+        data: [{ uuid: 'maas-secret', name: 'maas-secret', type: 'maas' }],
+        isLoading: false,
+        isFetching: false,
+        isError: false,
+        refetch: jest.fn().mockResolvedValue({
+          data: [{ uuid: 'maas-secret', name: 'maas-secret', type: 'maas' }],
+        }),
+      } as unknown as ReturnType<typeof useSecretsQuery>);
+
+      renderWithInitialValues(
+        {
+          maas_secret_name: 'maas-secret',
+          input_data_secret_name: 'Test Secret 1',
+          input_data_bucket_name: 'test-bucket-1',
+          input_data_keys: ['input.txt'],
+          test_data_secret_name: 'Test Secret 1',
+          test_data_bucket_name: 'test-bucket-1',
+          test_data_key: 'eval.json',
+        },
+        undefined,
+        true,
+      );
+
+      expect(screen.getByTestId('maas-models-loading')).toBeInTheDocument();
+      expect(screen.queryByTestId('select-models-button')).not.toBeInTheDocument();
+      expect(screen.queryByText('Selected models')).not.toBeInTheDocument();
+    });
+
+    it('should show a reconfigure model error toast and button-only fallback after background failure', async () => {
+      mockUseMaaSModelsQuery.mockReturnValue({
+        data: undefined,
+        isLoading: false,
+        isFetching: false,
+        isError: true,
+        isSuccess: false,
+        error: new Error('MaaS request failed'),
+      } as unknown as ReturnType<typeof useMaaSModelsQuery>);
+      mockUseSecretsQuery.mockReturnValue({
+        data: [{ uuid: 'maas-secret', name: 'maas-secret', type: 'maas' }],
+        isLoading: false,
+        isFetching: false,
+        isError: false,
+        refetch: jest.fn().mockResolvedValue({
+          data: [{ uuid: 'maas-secret', name: 'maas-secret', type: 'maas' }],
+        }),
+      } as unknown as ReturnType<typeof useSecretsQuery>);
+
+      renderWithInitialValues(
+        {
+          maas_secret_name: 'maas-secret',
+          input_data_secret_name: 'Test Secret 1',
+          input_data_bucket_name: 'test-bucket-1',
+          input_data_keys: ['input.txt'],
+          test_data_secret_name: 'Test Secret 1',
+          test_data_bucket_name: 'test-bucket-1',
+          test_data_key: 'eval.json',
+        },
+        undefined,
+        true,
+      );
+
+      await waitFor(() => {
+        expect(mockNotificationError).toHaveBeenCalledWith(
+          'Couldn’t load models',
+          'MaaS request failed',
+        );
+      });
+      expect(screen.getByTestId('select-models-button')).toHaveTextContent('Select models');
+      expect(screen.queryByText('Selected models')).not.toBeInTheDocument();
     });
   });
 
@@ -2363,7 +2504,7 @@ describe('AutoragConfigure', () => {
 
       expect(screen.getByTestId('select-models-button')).toBeEnabled();
       fireEvent.click(screen.getByTestId('select-models-button'));
-      expect(screen.getByTestId('maas-models-load-error')).toBeInTheDocument();
+      expect(screen.getByTestId('autorag-models-error-helper')).toBeInTheDocument();
       expect(screen.getByTestId('experiment-settings-save')).toBeDisabled();
     });
 

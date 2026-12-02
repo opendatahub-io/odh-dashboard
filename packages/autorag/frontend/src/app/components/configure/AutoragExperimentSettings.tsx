@@ -1,7 +1,6 @@
 import { useTrackEvent } from '@odh-dashboard/analytics/react';
 import {
   Button,
-  Content,
   FormGroup,
   FormHelperText,
   HelperText,
@@ -13,6 +12,7 @@ import {
   SelectOption,
   Split,
   SplitItem,
+  Spinner,
 } from '@patternfly/react-core';
 import {
   Tearsheet,
@@ -51,6 +51,8 @@ type AutoragExperimentSettingsProps = {
   subscriptionsLoading?: boolean;
   subscriptionsError?: Error | null;
   manualSecrets?: SecretListItem[];
+  connectionsLoading?: boolean;
+  connectionsError?: Error | null;
   refreshManualSecrets?: () => Promise<SecretListItem[] | undefined>;
   source?: MaaSModelAccessSource;
   onSourceChange?: (source: MaaSModelAccessSource | undefined) => void;
@@ -112,6 +114,8 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
   subscriptionsLoading = false,
   subscriptionsError,
   manualSecrets = [],
+  connectionsLoading = false,
+  connectionsError,
   refreshManualSecrets,
   source,
   onSourceChange,
@@ -312,6 +316,8 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
   const sourceIsRequiredAndMissing = hasSourceRequirement && !activeSource;
   const sourceIsUnavailable =
     activeSource?.kind === 'subscription' && activeSource.unavailable === true;
+  const hasNoSelectableModels =
+    Boolean(activeSource) && modelsLoaded && !modelsError && models.every((model) => !model.ready);
   const isSaveDisabled =
     hasFieldErrors ||
     hasIncompleteModelSelection ||
@@ -434,7 +440,10 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
                   >
                     <SelectList>
                       <SelectGroup label="Subscriptions">
-                        {subscriptions.length === 0 && unavailableGeneratedSources.length === 0 ? (
+                        {!subscriptionsLoading &&
+                        !subscriptionsError &&
+                        subscriptions.length === 0 &&
+                        unavailableGeneratedSources.length === 0 ? (
                           <SelectOption
                             value="no-subscriptions"
                             isDisabled
@@ -473,14 +482,16 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
                         )}
                       </SelectGroup>
                       <SelectGroup label="Connections">
-                        {manualSecretsForDropdown.length === 0 ? (
+                        {!connectionsLoading &&
+                        !connectionsError &&
+                        manualSecretsForDropdown.length === 0 ? (
                           <SelectOption
                             value="no-connections"
                             isDisabled
                             aria-disabled="true"
                             data-testid="autorag-no-connections-option"
                           >
-                            No connections added
+                            No connections available
                           </SelectOption>
                         ) : (
                           manualSecretsForDropdown.map((secret) => (
@@ -510,34 +521,59 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
                     onClick={() => setIsConnectionModalOpen(true)}
                     data-testid="autorag-add-connection"
                   >
-                    Add connection
+                    Add other model access
                   </Button>
                 </SplitItem>
               </Split>
-              {/* Product decision: subscription failures keep manual fallback available without
-                  exposing a retry control; explain the failure inline instead of using a warning
-                  Alert. */}
-              {subscriptionsError ? (
-                <FormHelperText>
-                  <HelperText>
-                    <HelperTextItem variant="error" data-testid="autorag-subscriptions-error">
-                      Couldn’t load subscriptions. Select or add a connection instead.
+              {/* Product decision: the default helper is permanent; each independent access-list
+                  request adds/removes its own loading item without replacing the default. */}
+              <FormHelperText>
+                <HelperText>
+                  <HelperTextItem data-testid="autorag-model-access-helper">
+                    Choose a subscription or connection to load available models.
+                  </HelperTextItem>
+                  {subscriptionsLoading ? (
+                    <HelperTextItem
+                      icon={<Spinner size="sm" aria-label="Loading subscriptions" />}
+                      data-testid="autorag-subscriptions-loading"
+                    >
+                      Loading subscriptions…
                     </HelperTextItem>
-                  </HelperText>
-                </FormHelperText>
-              ) : null}
-              <Content component="small">
-                Choose the subscription or connection to use for this run.
-              </Content>
+                  ) : null}
+                  {connectionsLoading ? (
+                    <HelperTextItem
+                      icon={<Spinner size="sm" aria-label="Loading connections" />}
+                      data-testid="autorag-connections-loading"
+                    >
+                      Loading connections…
+                    </HelperTextItem>
+                  ) : null}
+                  {modelsError ? (
+                    <HelperTextItem variant="error" data-testid="autorag-models-error-helper">
+                      Couldn’t load models. Choose another option or check the connection settings.
+                    </HelperTextItem>
+                  ) : null}
+                  {hasNoSelectableModels ? (
+                    <HelperTextItem variant="warning" data-testid="autorag-models-empty-helper">
+                      No models are available from this subscription or connection.
+                    </HelperTextItem>
+                  ) : null}
+                </HelperText>
+              </FormHelperText>
             </FormGroup>
           </>
         ) : null}
         <AutoragExperimentSettingsModelSelection
           models={models}
           modelsLoaded={modelsLoaded}
-          modelsLoading={modelsLoading}
+          modelsLoading={modelsLoading || modelsFetching}
           modelsError={modelsError}
-          hasModelAccess={!hasSourceRequirement || Boolean(activeSource)}
+          hasModelAccess={
+            !hasSourceRequirement ||
+            Boolean(
+              activeSource && !(activeSource.kind === 'subscription' && activeSource.unavailable),
+            )
+          }
           generationModels={draft.generationModels}
           embeddingModels={draft.embeddingModels}
           onGenerationModelsChange={(generationModels) =>
