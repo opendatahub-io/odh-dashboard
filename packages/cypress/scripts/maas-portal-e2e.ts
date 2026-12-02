@@ -180,11 +180,8 @@ export const setupMaaSPortalE2E = (): {
 } => {
   const variables = readTestVariables();
   const environment = setupClusterAccess(variables);
-  const kubeconfig = environment.KUBECONFIG;
-  if (!kubeconfig) {
-    fail('The temporary KUBECONFIG was not created.');
-  }
-  const kubeconfigDirectory = path.dirname(kubeconfig || '');
+  const kubeconfig = environment.KUBECONFIG ?? fail('The temporary KUBECONFIG was not created.');
+  const kubeconfigDirectory = path.dirname(kubeconfig);
   const setupStateFile = path.join(kubeconfigDirectory, 'keycloak-state.json');
   const suffix = randomBytes(4).toString('hex');
   environment.MAAS_PORTAL_E2E_NAMESPACE = `maas-e2e-${suffix}`;
@@ -194,9 +191,7 @@ export const setupMaaSPortalE2E = (): {
   environment.MAAS_PORTAL_E2E_OIDC_CLIENT_SECRET_NAME = `maas-e2e-oidc-${suffix}`;
 
   const cleanupKubeconfig = (): void => {
-    if (kubeconfig) {
-      fs.rmSync(kubeconfigDirectory, { recursive: true, force: true });
-    }
+    fs.rmSync(kubeconfigDirectory, { recursive: true, force: true });
   };
 
   try {
