@@ -220,6 +220,7 @@ describe('StartEvaluationRunPage', () => {
     renderPage({ initialValues: reconfigureValues, sourceJobId: 'job-123' });
 
     expect(screen.getByTestId('start-evaluation-form')).toBeInTheDocument();
+    expect(screen.getByText('Benchmark threshold')).toBeInTheDocument();
     expect(mockTrackEvent).not.toHaveBeenCalled();
   });
 
@@ -236,11 +237,12 @@ describe('StartEvaluationRunPage', () => {
 
     expect(screen.getByText('Collection')).toBeInTheDocument();
     expect(screen.getByText('My collection')).toBeInTheDocument();
-    expect(screen.getByText('Collection threshold')).toBeInTheDocument();
+    expect(screen.queryByText('Collection threshold')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('benchmark-threshold')).not.toBeInTheDocument();
     expect(screen.queryByTestId('primary-scorer-metric-toggle')).not.toBeInTheDocument();
   });
 
-  it('should show a raw numeric collection threshold for GuideLLM throughput', () => {
+  it('should not show a collection threshold for GuideLLM throughput', () => {
     renderPage({
       initialValues: {
         ...reconfigureValues,
@@ -256,14 +258,13 @@ describe('StartEvaluationRunPage', () => {
           ],
         },
         isCollectionFlow: true,
-        threshold: 119.5,
-        collectionThresholdMetric: 'output_tokens_per_second',
       },
       sourceJobId: 'job-guidellm',
     });
 
-    expect(screen.getByRole('spinbutton', { name: 'Collection threshold' })).toHaveValue(119.5);
+    expect(
+      screen.queryByRole('spinbutton', { name: 'Collection threshold' }),
+    ).not.toBeInTheDocument();
     expect(screen.queryByRole('slider')).not.toBeInTheDocument();
-    expect(screen.getByText('output tokens/s')).toBeInTheDocument();
   });
 });

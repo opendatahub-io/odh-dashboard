@@ -22,9 +22,6 @@ import { parseS3DatasetUrl } from '~/app/utils/s3DatasetUrl';
 import { getUrlValidationError } from '~/app/utils/validationUtils';
 import getErrorTitle from '~/app/utils/getErrorTitle';
 import {
-  getCollectionThresholdInputValue,
-  getCollectionThresholdMetric,
-  getCollectionThresholdRequestValue,
   getThresholdInputValue,
   getThresholdRequestValue,
   normalizeThreshold,
@@ -46,7 +43,13 @@ import {
   type TestDataRefFormField,
   type TestDataRefFormValues,
 } from '~/app/schemas/testDataRef.schema';
-import type { Collection, FlatBenchmark, InferenceServiceItem, SourceMode } from '~/app/types';
+import type {
+  Collection,
+  FlatBenchmark,
+  InferenceServiceItem,
+  JobPassCriteria,
+  SourceMode,
+} from '~/app/types';
 import { benchmarkRequiresTestData } from '~/app/utilities/testDataRefRequirements';
 
 type ExperimentMode = StartEvaluationRunFormValues['experimentMode'];
@@ -186,29 +189,11 @@ export function useStartEvaluationRunForm({
 
   const availableMetrics = React.useMemo(() => benchmark?.metrics ?? [], [benchmark]);
   const defaultPrimaryMetric = benchmark?.primary_score?.metric ?? availableMetrics[0];
-  let collectionThresholdMetric: string | null | undefined;
-  if (initialValues && isCollectionFlow) {
-    if ('collectionThresholdMetric' in initialValues) {
-      collectionThresholdMetric = initialValues.collectionThresholdMetric;
-    } else {
-      collectionThresholdMetric = getCollectionThresholdMetric(
-        collection?.benchmarks?.map((item) => ({
-          metric: item.primary_score?.metric,
-          lowerIsBetter: item.primary_score?.lower_is_better,
-        })),
-      );
-    }
-  }
 
   const getDefaultThresholdForMetric = React.useCallback(
     (metric?: string) => {
       if (collection?.pass_criteria) {
-        return isReconfigure && isCollectionFlow
-          ? getCollectionThresholdInputValue(
-              collection.pass_criteria.threshold,
-              collectionThresholdMetric,
-            )
-          : normalizeThreshold(collection.pass_criteria.threshold);
+        return normalizeThreshold(collection.pass_criteria.threshold);
       }
       if (collection) {
         return DEFAULT_SUITE_THRESHOLD;
@@ -218,7 +203,7 @@ export function useStartEvaluationRunForm({
       }
       return 0;
     },
-    [benchmark, collection, collectionThresholdMetric, isCollectionFlow, isReconfigure],
+    [benchmark, collection],
   );
 
   const defaultThreshold = React.useMemo(
@@ -922,17 +907,18 @@ export function useStartEvaluationRunForm({
       : values.selectedExperimentName;
 
     const shouldIncludeThreshold = thresholdTouched || defaultThreshold > 0;
-    const passCriteriaOverride = shouldIncludeThreshold
-      ? {
-          threshold:
-            isReconfigure && isCollectionFlow
-              ? getCollectionThresholdRequestValue(values.threshold, collectionThresholdMetric)
-              : getThresholdRequestValue(
-                  values.threshold,
-                  isCollectionFlow ? undefined : values.primaryMetric,
-                ),
-        }
-      : undefined;
+    let passCriteriaOverride: JobPassCriteria | undefined;
+    if (isCollectionFlow) {
+      // The collection threshold is not editable here; keep saved values in their API scale.
+      passCriteriaOverride = activeCollection?.pass_criteria;
+      if (!passCriteriaOverride && !isReconfigure && shouldIncludeThreshold) {
+        passCriteriaOverride = { threshold: getThresholdRequestValue(values.threshold) };
+      }
+    } else if (shouldIncludeThreshold) {
+      passCriteriaOverride = {
+        threshold: getThresholdRequestValue(values.threshold, values.primaryMetric),
+      };
+    }
 
     const primaryScoreOverride = values.primaryMetric
       ? {
@@ -1241,7 +1227,6 @@ export function useStartEvaluationRunForm({
     isCollectionFlow,
     threshold,
     handleThresholdChange,
-    collectionThresholdMetric,
     availableMetrics,
     primaryMetric,
     handlePrimaryMetricChange,

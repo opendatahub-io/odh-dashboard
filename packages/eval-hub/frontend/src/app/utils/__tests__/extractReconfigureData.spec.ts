@@ -313,7 +313,7 @@ describe('extractReconfigureData', () => {
     expect(result.primaryMetric).toBe('output_tokens_per_second');
   });
 
-  it('should keep a GuideLLM collection threshold in its stored raw scale', () => {
+  it('should retain the collection job threshold outside the reconfigure form', () => {
     const job = mockEvaluationJob({ collectionId: 'guidellm-performance' });
     job.collection = {
       id: 'guidellm-performance',
@@ -326,120 +326,15 @@ describe('extractReconfigureData', () => {
       ],
     };
     job.benchmarks = null;
-    job.pass_criteria = { threshold: 0.7 };
+    job.pass_criteria = { threshold: 119.5 };
 
     const result = extractReconfigureData(job, []);
 
-    expect(result.threshold).toBe(0.7);
+    expect(result.threshold).toBe(0);
+    expect(result.collection?.pass_criteria).toEqual({ threshold: 119.5 });
     expect(result.collection?.benchmarks?.[0].primary_score?.metric).toBe(
       'output_tokens_per_second',
     );
-  });
-
-  it('should use the metric actually selected by EvalHub when reconfiguring a collection', () => {
-    const job = mockEvaluationJob({ collectionId: 'metric-fallback' });
-    job.collection = {
-      id: 'metric-fallback',
-      benchmarks: [
-        {
-          id: 'throughput',
-          provider_id: 'guidellm',
-          primary_score: { metric: 'accuracy', lower_is_better: false },
-        },
-      ],
-    };
-    job.benchmarks = null;
-    job.pass_criteria = { threshold: 0.7 };
-    job.results.benchmarks = [
-      {
-        id: 'throughput',
-        provider_id: 'guidellm',
-        test: {
-          primary_score: 119.5,
-          primary_score_metric: 'output_tokens_per_second',
-          lower_is_better: false,
-        },
-      },
-    ];
-
-    const result = extractReconfigureData(job, []);
-
-    expect(result.threshold).toBe(0.7);
-    expect(result.collectionThresholdMetric).toBe('output_tokens_per_second');
-  });
-
-  it('should match index-less results by occurrence when collection benchmark IDs repeat', () => {
-    const job = mockEvaluationJob({ collectionId: 'repeated-benchmark' });
-    job.collection = {
-      id: 'repeated-benchmark',
-      benchmarks: [
-        {
-          id: 'load_test',
-          primary_score: { metric: 'accuracy', lower_is_better: false },
-        },
-        {
-          id: 'load_test',
-          primary_score: { metric: 'output_tokens_per_second', lower_is_better: false },
-        },
-      ],
-    };
-    job.benchmarks = null;
-    job.pass_criteria = { threshold: 42.5 };
-    job.results.benchmarks = [
-      {
-        id: 'load_test',
-        test: { primary_score: 0.8, primary_score_metric: 'accuracy', lower_is_better: false },
-      },
-      {
-        id: 'load_test',
-        test: {
-          primary_score: 84.2,
-          primary_score_metric: 'output_tokens_per_second',
-          lower_is_better: false,
-        },
-      },
-    ];
-
-    const result = extractReconfigureData(job, []);
-
-    expect(result.collectionThresholdMetric).toBeNull();
-    expect(result.threshold).toBe(42.5);
-  });
-
-  it('should keep a raw aggregate when only some benchmark results report their metrics', () => {
-    const job = mockEvaluationJob({ collectionId: 'partial-guidellm' });
-    job.collection = {
-      id: 'partial-guidellm',
-      benchmarks: [
-        {
-          id: 'throughput',
-          provider_id: 'guidellm',
-          primary_score: { metric: 'accuracy', lower_is_better: false },
-        },
-        {
-          id: 'latency',
-          provider_id: 'guidellm',
-          primary_score: { metric: 'accuracy', lower_is_better: false },
-        },
-      ],
-    };
-    job.pass_criteria = { threshold: 0.7 };
-    job.results.benchmarks = [
-      {
-        id: 'throughput',
-        provider_id: 'guidellm',
-        test: {
-          primary_score: 119.5,
-          primary_score_metric: 'output_tokens_per_second',
-          lower_is_better: false,
-        },
-      },
-    ];
-
-    const result = extractReconfigureData(job, []);
-
-    expect(result.collectionThresholdMetric).toBeNull();
-    expect(result.threshold).toBe(0.7);
   });
 
   it('should default threshold to 0 when no pass_criteria', () => {

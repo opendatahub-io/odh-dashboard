@@ -17,9 +17,6 @@ import {
   formatThresholdValue,
   getThresholdInputValue,
   getThresholdRequestValue,
-  getCollectionThresholdInputValue,
-  getCollectionThresholdMetric,
-  getCollectionThresholdRequestValue,
   formatDate,
   formatDurationCompact,
   getEvaluationDisplayState,
@@ -1701,61 +1698,6 @@ describe('normalizeThreshold', () => {
 
   it('should round fractional results', () => {
     expect(normalizeThreshold(0.333)).toBe(33);
-  });
-});
-
-describe('collection aggregate thresholds', () => {
-  it('should keep the raw scale and decimal precision for a shared GuideLLM throughput metric', () => {
-    const metric = getCollectionThresholdMetric([
-      { metric: 'output_tokens_per_second', lowerIsBetter: false },
-      { metric: 'output_tokens_per_second', lowerIsBetter: false },
-    ]);
-
-    expect(metric).toBe('output_tokens_per_second');
-    expect(getCollectionThresholdInputValue(119.5, metric)).toBe(119.5);
-    expect(getCollectionThresholdRequestValue(119.5, metric)).toBe(119.5);
-  });
-
-  it('should use a raw score without a unit for mixed or lower-is-better metrics', () => {
-    const mixedMetric = getCollectionThresholdMetric([
-      { metric: 'output_tokens_per_second', lowerIsBetter: false },
-      { metric: 'requests_per_second', lowerIsBetter: false },
-    ]);
-    const lowerMetric = getCollectionThresholdMetric([
-      { metric: 'mean_ttft_ms', lowerIsBetter: true },
-    ]);
-
-    expect(mixedMetric).toBeNull();
-    expect(lowerMetric).toBeNull();
-    expect(getCollectionThresholdRequestValue(-19.5, lowerMetric)).toBe(-19.5);
-  });
-
-  it('should keep percentage aggregates on the 0–100 input scale', () => {
-    const metric = getCollectionThresholdMetric([
-      { metric: 'accuracy', lowerIsBetter: false },
-      { metric: 'f1_score', lowerIsBetter: false },
-    ]);
-
-    expect(metric).toBeUndefined();
-    expect(getCollectionThresholdInputValue(0.7, metric)).toBe(70);
-    expect(getCollectionThresholdRequestValue(70, metric)).toBe(0.7);
-  });
-
-  it('should keep the legacy percentage scale when no primary metric metadata is available', () => {
-    expect(getCollectionThresholdMetric([{ metric: undefined }])).toBeUndefined();
-  });
-
-  it('should avoid percentage scaling when a known raw metric is mixed with unknown metadata', () => {
-    expect(
-      getCollectionThresholdMetric([
-        { metric: 'output_tokens_per_second', lowerIsBetter: false },
-        { metric: undefined },
-      ]),
-    ).toBeNull();
-  });
-
-  it('should not assign a unit when a raw metric has no confirmed direction', () => {
-    expect(getCollectionThresholdMetric([{ metric: 'mean_ttft_ms' }])).toBeNull();
   });
 });
 

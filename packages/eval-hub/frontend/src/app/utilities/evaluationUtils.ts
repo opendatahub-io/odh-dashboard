@@ -244,32 +244,6 @@ export const isPercentageMetric = (metric?: string | null): boolean =>
 export const isWholeNumberThresholdMetric = (metric?: string | null): boolean =>
   metric != null && WHOLE_NUMBER_THRESHOLD_METRICS.has(metric);
 
-/**
- * A collection threshold uses the backend's weighted aggregate score. It is a percentage
- * only when every configured primary metric is percentage-based. A shared higher-is-better
- * raw metric can carry its unit; mixed or lower-is-better raw scores have no shared unit.
- * When no metric metadata is available, retain the legacy normalized display.
- */
-export const getCollectionThresholdMetric = (
-  primaryScores: readonly { metric?: string; lowerIsBetter?: boolean }[] | undefined,
-): string | null | undefined => {
-  if (!primaryScores?.length || primaryScores.every(({ metric }) => !metric)) {
-    return undefined;
-  }
-  if (primaryScores.every(({ metric }) => metric && isPercentageMetric(metric))) {
-    return undefined;
-  }
-  const metric = primaryScores[0]?.metric;
-  if (
-    metric &&
-    !isPercentageMetric(metric) &&
-    primaryScores.every((score) => score.metric === metric && score.lowerIsBetter === false)
-  ) {
-    return metric;
-  }
-  return null;
-};
-
 const formatMetricNumber = (value: number): string =>
   Number.isFinite(value) ? Number(value.toFixed(2)).toString() : '-';
 
@@ -697,18 +671,6 @@ export const getThresholdRequestValue = (threshold: number, metric?: string | nu
     : isWholeNumberThresholdMetric(metric)
       ? Math.round(threshold)
       : threshold;
-
-// Collection aggregates can be fractional even when an individual metric uses whole-number
-// benchmark thresholds. Only percentage aggregates need scaling for the API.
-export const getCollectionThresholdInputValue = (
-  threshold: number,
-  metric: string | null | undefined,
-): number => (metric === undefined ? normalizeThreshold(threshold) : threshold);
-
-export const getCollectionThresholdRequestValue = (
-  threshold: number,
-  metric: string | null | undefined,
-): number => (metric === undefined ? threshold / 100 : threshold);
 
 export const formatThresholdValue = (value: number, metric?: string): string => {
   if (!Number.isFinite(value)) {
