@@ -74,6 +74,8 @@ export const useApiKeysTableState = (): UseApiKeysTableStateReturn => {
   const [localUsername, setLocalUsername] = React.useState('');
   const [isFetching, setIsFetching] = React.useState(false);
   const pendingUsernameSearch = React.useRef(false);
+  // Keep the latest requested statuses available to handlers before React renders.
+  const requestedStatuses = React.useRef(initialApiKeyFilterData.statuses);
   const trackEvent = useTrackEvent();
 
   // The API has no concept of "inactive" — it only knows active | revoked | expired.
@@ -173,28 +175,32 @@ export const useApiKeysTableState = (): UseApiKeysTableStateReturn => {
     setIsFetching(true);
   }, []);
 
-  const onStatusToggle = React.useCallback(
-    (status: APIKeyDisplayStatus) => {
-      const statuses = filterData.statuses.includes(status)
-        ? filterData.statuses.filter((s) => s !== status)
-        : [...filterData.statuses, status];
+  const applyStatusFilter = React.useCallback(
+    (statuses: APIKeyDisplayStatus[]) => {
+      requestedStatuses.current = statuses;
       setFilterData((prev) => ({ ...prev, statuses }));
       setPage(1);
       setIsFetching(true);
       trackStatusFilter(statuses);
     },
-    [filterData.statuses, trackStatusFilter],
+    [trackStatusFilter],
+  );
+
+  const onStatusToggle = React.useCallback(
+    (status: APIKeyDisplayStatus) => {
+      const statuses = requestedStatuses.current;
+      applyStatusFilter(
+        statuses.includes(status) ? statuses.filter((s) => s !== status) : [...statuses, status],
+      );
+    },
+    [applyStatusFilter],
   );
 
   const onStatusClear = React.useCallback(
     (status: APIKeyDisplayStatus) => {
-      const statuses = filterData.statuses.filter((s) => s !== status);
-      setFilterData((prev) => ({ ...prev, statuses }));
-      setPage(1);
-      setIsFetching(true);
-      trackStatusFilter(statuses);
+      applyStatusFilter(requestedStatuses.current.filter((s) => s !== status));
     },
-    [filterData.statuses, trackStatusFilter],
+    [applyStatusFilter],
   );
 
   const onSubscriptionChange = React.useCallback(
@@ -228,6 +234,7 @@ export const useApiKeysTableState = (): UseApiKeysTableStateReturn => {
   }, []);
 
   const onClearFilters = React.useCallback(() => {
+    requestedStatuses.current = emptyApiKeyFilterData.statuses;
     setFilterData(emptyApiKeyFilterData);
     setPage(1);
     setLocalUsername('');

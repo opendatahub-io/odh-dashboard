@@ -124,6 +124,54 @@ describe('useApiKeysTableState tracking', () => {
     });
   });
 
+  it('should apply and track each status change in a batch', () => {
+    const trackEvent = jest.fn();
+    const { result } = renderHook(useApiKeysTableState, {
+      wrapper: ({ children }) => (
+        <React.StrictMode>
+          <TrackingProvider trackEvent={trackEvent}>{children}</TrackingProvider>
+        </React.StrictMode>
+      ),
+    });
+
+    act(() => {
+      result.current.onStatusToggle('revoked');
+      result.current.onStatusClear('expired');
+    });
+
+    expect(result.current.filterData.statuses).toEqual(['active', 'inactive', 'revoked']);
+    expect(trackEvent).toHaveBeenCalledTimes(2);
+    expect(trackEvent).toHaveBeenNthCalledWith(1, 'API Keys Status Filter Applied', {
+      selectedStatuses: JSON.stringify(['active', 'inactive', 'expired', 'revoked']),
+      selectedCount: 4,
+    });
+    expect(trackEvent).toHaveBeenNthCalledWith(2, 'API Keys Status Filter Applied', {
+      selectedStatuses: JSON.stringify(['active', 'inactive', 'revoked']),
+      selectedCount: 3,
+    });
+  });
+
+  it('should toggle from empty statuses after clearing filters in the same batch', () => {
+    const trackEvent = jest.fn();
+    const { result } = renderHook(useApiKeysTableState, {
+      wrapper: ({ children }) => (
+        <TrackingProvider trackEvent={trackEvent}>{children}</TrackingProvider>
+      ),
+    });
+
+    act(() => {
+      result.current.onClearFilters();
+      result.current.onStatusToggle('active');
+    });
+
+    expect(result.current.filterData.statuses).toEqual(['active']);
+    expect(trackEvent).toHaveBeenCalledTimes(1);
+    expect(trackEvent).toHaveBeenCalledWith('API Keys Status Filter Applied', {
+      selectedStatuses: JSON.stringify(['active']),
+      selectedCount: 1,
+    });
+  });
+
   it.each(['onStatusToggle', 'onStatusClear'] as const)(
     'should update filters and pagination before a throwing tracker in %s',
     (action) => {
