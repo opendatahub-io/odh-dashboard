@@ -50,7 +50,16 @@ func TestConnectionTypeResolutionContractServer(t *testing.T) {
 			resource := object["resource"].(map[string]any)
 			metadata := object["metadata"].(map[string]any)
 			field := resource["credentials_fields"].([]any)[0].(map[string]any)
-			enumValue := field["enum_values"].([]any)[0].(map[string]any)
+			enumValues, ok := field["enum_values"].([]any)
+			if !ok || len(enumValues) == 0 {
+				http.Error(w, "contract fixture requires a non-empty enum_values array on the first credential field", http.StatusInternalServerError)
+				return
+			}
+			enumValue, ok := enumValues[0].(map[string]any)
+			if !ok || enumValue == nil {
+				http.Error(w, "contract fixture requires the first enum value to be an object", http.StatusInternalServerError)
+				return
+			}
 			if strings.HasPrefix(namespace, "missing-") || strings.HasPrefix(namespace, "null-") {
 				parts := strings.SplitN(namespace, "-", 3)
 				if len(parts) == 3 {
