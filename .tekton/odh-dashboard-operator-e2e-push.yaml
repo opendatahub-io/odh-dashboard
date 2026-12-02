@@ -1,12 +1,6 @@
-# RHOAIENG-87692: builds and publishes the containerized dashboard-operator E2E
-# test image (Dockerfile.e2e) on pushes to main, providing the stable-tagged
-# image used by the early-gate "shiftleft" runner.
-#
-# HANDOFF: requires the Konflux Component `odh-dashboard-operator-e2e-ci` (and its
-# `build-pipeline-odh-dashboard-operator-e2e-ci` ServiceAccount) to be registered
-# in the open-data-hub-tenant. Inert scaffolding until DevOps registers it.
 apiVersion: tekton.dev/v1
 kind: PipelineRun
+#
 metadata:
   annotations:
     build.appstudio.openshift.io/repo: https://github.com/opendatahub-io/odh-dashboard?rev={{revision}}
@@ -14,18 +8,8 @@ metadata:
     build.appstudio.redhat.com/target_branch: '{{target_branch}}'
     pipelinesascode.tekton.dev/cancel-in-progress: "false"
     pipelinesascode.tekton.dev/max-keep-runs: "3"
-    # RHOAIENG-96237 removes this guard after registering the dedicated Konflux
-    # Component, ServiceAccount, and image credentials in the tenant namespace.
-    pipelinesascode.tekton.dev/on-cel-expression: |
-      false && event == "push"
-      && target_branch == "main"
-      && ( "dashboard-operator/test/e2e/**".pathChanged()
-            || "dashboard-operator/api/**".pathChanged()
-            || "dashboard-operator/go.mod".pathChanged()
-            || "dashboard-operator/go.sum".pathChanged()
-            || "dashboard-operator/Dockerfile.e2e".pathChanged()
-            || "dashboard-operator/Dockerfile.e2e.dockerignore".pathChanged()
-            || ".tekton/odh-dashboard-operator-e2e-push.yaml".pathChanged() )
+    pipelinesascode.tekton.dev/on-cel-expression: event == "push" && target_branch
+      == "main"
   creationTimestamp: null
   labels:
     appstudio.openshift.io/application: opendatahub-builds
@@ -42,7 +26,7 @@ spec:
   - name: output-image
     value: quay.io/opendatahub/odh-dashboard-operator-e2e:odh-stable
   - name: dockerfile
-    value: ./dashboard-operator/Dockerfile.e2e
+    value: dashboard-operator/Dockerfile.e2e
   - name: path-context
     value: .
   pipelineRef:
