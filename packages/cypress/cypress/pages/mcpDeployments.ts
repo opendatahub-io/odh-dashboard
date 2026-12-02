@@ -220,6 +220,18 @@ class McpDeployModal {
   findLoadingSpinner(): Cypress.Chainable<JQuery<HTMLElement>> {
     return this.findModal().find('[role="progressbar"]');
   }
+
+  findPrerequisites(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findModal().findByTestId('mcp-deploy-prerequisites');
+  }
+
+  findPrerequisite(key: string): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findPrerequisites().findByTestId(`mcp-deploy-prerequisite-${key}`);
+  }
+
+  findPrerequisiteState(key: string): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findPrerequisites().findByTestId(`mcp-deploy-prerequisite-${key}-state`);
+  }
 }
 
 class McpServerDetailsPage {

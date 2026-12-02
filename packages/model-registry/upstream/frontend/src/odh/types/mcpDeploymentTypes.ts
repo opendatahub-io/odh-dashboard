@@ -1,3 +1,6 @@
+// eslint-disable-next-line no-relative-import-paths/no-relative-import-paths
+import type { McpEnvVarMetadata } from '../../app/mcpServerCatalogTypes';
+
 export type MCPEnvVarSource = {
   secretKeyRef?: {
     name: string;
@@ -59,6 +62,13 @@ export type MCPServerCR = {
   };
 };
 
+/** A catalog entry converted for deploying, with the variables the user sets in its YAML. */
+export type McpServerConversion = {
+  mcpServer: MCPServerCR;
+  /** Left out when the BFF did not say, so callers keep the catalog entry's own list. */
+  environmentVariables?: McpEnvVarMetadata[];
+};
+
 export enum McpConditionType {
   ACCEPTED = 'Accepted',
   READY = 'Ready',
@@ -114,6 +124,14 @@ export type McpDeployment = {
   yaml?: string;
   conditions: McpDeploymentCondition[];
   address?: McpDeploymentAddress;
+  /** Set only in the create response: what became of each ConfigMap the request asked for. */
+  configMaps?: McpDeploymentConfigMapResult[];
+};
+
+export type McpDeploymentConfigMapResult = {
+  name: string;
+  /** False when the project already had the ConfigMap. */
+  created: boolean;
 };
 
 export type McpDeploymentList = {
@@ -129,6 +147,13 @@ export type McpDeploymentCreateRequest = {
   registryVersion?: string;
   image: string;
   yaml?: string;
+  configMaps?: McpDeploymentConfigMap[];
+};
+
+/** A ConfigMap the BFF creates for the MCP server when the namespace doesn't have it. */
+export type McpDeploymentConfigMap = {
+  name: string;
+  data: Record<string, string>;
 };
 
 export type McpDeploymentUpdateRequest = {
@@ -175,4 +200,29 @@ export type McpServerDeployReadiness = {
   /** Set only when `deployable` is false. */
   reason?: McpDeployReadinessReason;
   message?: string;
+};
+
+export enum McpPrerequisiteState {
+  FOUND = 'found',
+  MISSING = 'missing',
+  /** The object could not be read, for example for lack of access. */
+  UNKNOWN = 'unknown',
+}
+
+export type McpPrerequisiteStatus = {
+  name: string;
+  state: McpPrerequisiteState;
+};
+
+export type McpPrerequisiteNames = {
+  serviceAccounts: string[];
+  configMaps: string[];
+  secrets: string[];
+};
+
+/** Which of an MCP server's prerequisite objects exist in a project. */
+export type McpDeployPrerequisitesStatus = {
+  serviceAccounts: McpPrerequisiteStatus[];
+  configMaps: McpPrerequisiteStatus[];
+  secrets: McpPrerequisiteStatus[];
 };

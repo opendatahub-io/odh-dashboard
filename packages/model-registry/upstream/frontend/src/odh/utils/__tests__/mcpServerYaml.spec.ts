@@ -1,6 +1,6 @@
 import yaml from 'js-yaml';
 import type { MCPServerCR } from '~/odh/types/mcpDeploymentTypes';
-import { mcpServerCRToYaml } from '~/odh/utils/mcpServerYaml';
+import { getYamlEnvVars, mcpServerCRToYaml } from '~/odh/utils/mcpServerYaml';
 
 const makeCR = (specOverrides: Partial<MCPServerCR['spec']> = {}): MCPServerCR => ({
   apiVersion: 'mcp.x-k8s.io/v1alpha1',
@@ -223,5 +223,69 @@ describe('mcpServerCRToYaml', () => {
     expect(yamlStr).not.toContain('spec:');
     expect(yamlStr).toContain('config:');
     expect(yamlStr).toContain('runtime:');
+  });
+});
+
+describe('getYamlEnvVars', () => {
+  it('should tell variables with a value or a reference from ones still holding a placeholder', () => {
+    const cr = makeCR({
+      config: {
+        port: 8080,
+        env: [
+          { name: 'HOST', value: '<HOST>' },
+          { name: 'MODE', value: 'http' },
+          { name: 'TOKEN', valueFrom: { secretKeyRef: { name: 'creds', key: 'token' } } },
+          { name: 'TENANT', value: '<TENANT>' },
+        ],
+      },
+    });
+
+    expect(getYamlEnvVars(mcpServerCRToYaml(cr))).toEqual({
+      set: ['MODE', 'TOKEN'],
+      placeholders: ['HOST', 'TENANT'],
+    });
+  });
+
+  it('should count a value that only contains angle brackets or another name as set', () => {
+    const yamlStr = [
+      'config:',
+      '  env:',
+      '    - name: FILTER',
+      "      value: 'a < b > c'",
+      '    - name: HOST',
+      '      value: <OTHER>',
+    ].join('\n');
+
+    expect(getYamlEnvVars(yamlStr)).toEqual({ set: ['FILTER', 'HOST'], placeholders: [] });
+  });
+
+  it('should not count a variable without a value as set', () => {
+    const yamlStr = [
+      'config:',
+      '  env:',
+      '    - name: BARE',
+      '    - name: EMPTY',
+      "      value: ''",
+      '    - name: NULLED',
+      '      value:',
+      '    - name: PORT',
+      '      value: 8080',
+      '    - name: FLAG',
+      '      value: false',
+    ].join('\n');
+
+    expect(getYamlEnvVars(yamlStr)).toEqual({ set: ['PORT', 'FLAG'], placeholders: [] });
+  });
+
+  it('should find no variables when there are none or the YAML is not an object', () => {
+    const none = { set: [], placeholders: [] };
+    expect(getYamlEnvVars('')).toEqual(none);
+    expect(getYamlEnvVars('config:\n  port: 8080\n')).toEqual(none);
+    expect(getYamlEnvVars('just a string')).toEqual(none);
+    expect(getYamlEnvVars('config:\n  env: nope\n')).toEqual(none);
+  });
+
+  it('should return undefined when the YAML cannot be parsed', () => {
+    expect(getYamlEnvVars('config:\n  env: [\n')).toBeUndefined();
   });
 });
