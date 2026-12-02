@@ -41,6 +41,8 @@ func SetupWithManager(mgr ctrl.Manager, opts Options) error {
 		ApplicationsNamespace:          opts.ApplicationsNamespace,
 		NamespacedRBACAdmissionEnabled: opts.NamespacedRBACAdmissionEnabled,
 		NamespacedRBACWebhookEnabled:   opts.NamespacedRBACWebhookEnabled,
+		reconcileObserver:              opts.reconcileObserver,
+		reconcileObserverOnly:          opts.reconcileObserverOnly,
 	}
 
 	// The Dashboard controller does not currently need to watch Secrets:
