@@ -1,5 +1,5 @@
-import { TopologyEdgeModel } from '#~/components/lineage/types';
-import { findConnectedElements } from '#~/components/lineage/graphUtils';
+import { TopologyEdgeModel } from '../types';
+import { findConnectedElements } from '../graphUtils';
 
 const edge = (
   id: string,
