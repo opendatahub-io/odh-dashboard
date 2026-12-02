@@ -690,11 +690,15 @@ def normalize(result_path, side_dir, manifest_path, transcripts_dir):
                 target = raw_out.get("merged_into") if action == "merged" else None
                 pairs.append((before, after, action, target if isinstance(target, dict) else None))
         # A finding counts as absorbed by a merge only when its merged_into
-        # names a finding the audit keeps. Anything else (an empty target, one
-        # that points nowhere, or at a finding that was itself removed) leaves
-        # the finding standing.
-        survivors = {place(after) for _, after, action, target in pairs
-                     if action not in ("removed", "justified") and target is None}
+        # names a finding the audit keeps and that finding is in the result.
+        # Anything else (an empty target, one that points nowhere or at a
+        # removed finding, or a survivor the agent left out of the result
+        # because it was below the posting threshold) leaves the finding
+        # standing.
+        in_result = {identity(f) for f in agent_findings}
+        survivors = {place(after) for before, after, action, target in pairs
+                     if action not in ("removed", "justified") and target is None
+                     and identity(before) in in_result}
         decisions = {}
         by_place = {}
         for before, after, action, target in pairs:
@@ -4939,6 +4943,16 @@ Draft202012Validator(json.load(open(sys.argv[1], encoding='utf-8'))).validate(js
           == [["a.ts","The guard looks loose."],["a.ts","The guard lets an empty id through."],["b.ts","An empty list is not handled."]])
        and .action == "request-changes"'
   done
+
+  # The survivor was below the posting threshold, so the agent left it out
+  # of the result: the finding merged into it stands.
+  cm_audit '{"category":"logic-error","file":"a.ts","line":3}' null
+  jq --argjson f "[${cm_high},${cm_other},${ct_fail}]" '.findings = $f' "${case_dir}/output/agent-result.json" > "${case_dir}/r.json" && mv "${case_dir}/r.json" "${case_dir}/output/agent-result.json"
+  norm_run
+  norm_expect "a finding merged into a survivor that is not in the result stands" \
+    '([.findings[] | select(.category != "sub-agent-failure") | [.file, .severity, .description]]
+        == [["a.ts","high","The guard lets an empty id through."],["b.ts","high","An empty list is not handled."]])
+     and .action == "request-changes"'
 
   # Run facts that are not gaps: CodeRabbit findings left out by the cap, and
   # findings the challenger kept that are below the posting threshold.
