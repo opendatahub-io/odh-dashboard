@@ -187,16 +187,22 @@ describe('SharedWatchProvider', () => {
     },
   );
 
-  it.each([false, true])(
-    'should preserve first-subscriber transport (unrelated lease: %s)',
-    (hasOtherLease) => {
+  it.each(['none', 'unrelated', 'matching'])(
+    'should preserve first-subscriber transport with a %s retained lease',
+    (retainedLease) => {
       const options = { headers: { 'X-Watch': 'explicit' } };
       const otherResource = { ...resource, namespace: 'other-project' };
       const { rerender } = render(
         <SharedWatchProvider>
-          {hasOtherLease && <LeaseConsumer watchResource={otherResource} />}
+          {retainedLease !== 'none' && (
+            <LeaseConsumer
+              watchResource={retainedLease === 'matching' ? resource : otherResource}
+            />
+          )}
         </SharedWatchProvider>,
       );
+      rerender(<SharedWatchProvider>{null}</SharedWatchProvider>);
+      expect(activeWatchRefs.size).toBe(retainedLease === 'none' ? 0 : 1);
       rerender(
         <SharedWatchProvider>
           <LeaseConsumer options={options} />

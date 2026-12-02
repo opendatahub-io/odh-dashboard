@@ -9,8 +9,8 @@ describe('UserMenu', () => {
     expect(screen.getByTestId('user-menu-toggle')).toHaveAccessibleName('dev@redhat.com');
   });
 
-  it('should fall back to a generic label when no user name is provided', () => {
-    render(<UserMenu onSignOut={jest.fn()} />);
+  it.each([undefined, ''])('should show the fallback for userName %p', (userName) => {
+    render(<UserMenu userName={userName} onSignOut={jest.fn()} />);
 
     expect(screen.getByTestId('user-menu-toggle')).toHaveAccessibleName('User');
   });

@@ -12,16 +12,6 @@ import {
   type K8sWatchOptions,
 } from '../watch/watchLeaseRegistry';
 
-/**
- * Watches a Kubernetes resource list while normalizing list and error semantics for consumers.
- * The hook always sets `isList: true`, preserves native errors, converts Kubernetes status
- * responses to `K8sStatusError`, and returns a memoized empty list while the SDK has no data.
- *
- * @param initResource - Resource watch configuration, or `null` to disable the watch.
- * @param initModel - Optional Kubernetes model used by the SDK watch.
- * @param options - Optional WebSocket and request options passed to the SDK watch.
- * @returns Watched list data, its loaded state, and any normalized load error.
- */
 const useK8sWatchResourceListRaw = <T extends K8sResourceCommon[]>(
   initResource: WatchK8sResource | null,
   initModel?: K8sModelCommon,
@@ -58,7 +48,15 @@ const useK8sWatchResourceListRaw = <T extends K8sResourceCommon[]>(
 const sortKeys = (value: object) =>
   Object.fromEntries(Object.entries(value).toSorted(([a], [b]) => a.localeCompare(b)));
 
-/** Retains watches across remounts when a SharedWatchProvider is mounted. */
+/**
+ * Watches a Kubernetes resource list and normalizes Kubernetes status responses to errors.
+ * Reuses watches across remounts when a SharedWatchProvider retains them.
+ *
+ * @param initResource - Resource watch configuration, or `null` to disable the watch.
+ * @param initModel - Optional Kubernetes model used by the SDK watch.
+ * @param options - Optional WebSocket and request options passed to the SDK watch.
+ * @returns Watched list data (empty before data arrives), its loaded state, and any load error.
+ */
 const useK8sWatchResourceList = <T extends K8sResourceCommon[]>(
   initResource: WatchK8sResource | null,
   initModel?: K8sModelCommon,
@@ -104,16 +102,6 @@ const useK8sWatchResourceList = <T extends K8sResourceCommon[]>(
       }),
     };
   }, [registry, initResource]);
-  const waitingForDrain =
-    requiresUnretainedWatch &&
-    resource != null &&
-    registry?.hasMatchingWatch({ resource, model: initModel }) === true;
-  const [data, loaded, error] = useK8sWatchResourceListRaw<T>(
-    waitingForDrain ? null : resource,
-    initModel,
-    options,
-  );
-
   const leaseKey = React.useMemo(
     () =>
       retentionStatus === 'enabled' && !requiresUnretainedWatch && resource != null
@@ -121,8 +109,20 @@ const useK8sWatchResourceList = <T extends K8sResourceCommon[]>(
         : undefined,
     [retentionStatus, requiresUnretainedWatch, resource, initModel],
   );
+  const [committedLeaseKey, setCommittedLeaseKey] = React.useState<string>();
+  // Give a sibling's layout effect a chance to request a handoff before joining a retained watch.
+  const waitingForHandoff =
+    (requiresUnretainedWatch || retentionStatus === 'draining' || leaseKey !== committedLeaseKey) &&
+    resource != null &&
+    registry?.hasMatchingWatch({ resource, model: initModel }) === true;
+  const [data, loaded, error] = useK8sWatchResourceListRaw<T>(
+    waitingForHandoff ? null : resource,
+    initModel,
+    options,
+  );
 
   React.useEffect(() => {
+    setCommittedLeaseKey(leaseKey);
     if (!registry || !leaseKey || resource == null) {
       return undefined;
     }
@@ -130,7 +130,7 @@ const useK8sWatchResourceList = <T extends K8sResourceCommon[]>(
     return () => registry.release(leaseKey);
   }, [registry, leaseKey, resource, initModel]);
 
-  return [data, !waitingForDrain && loaded, error];
+  return [data, !waitingForHandoff && loaded, error];
 };
 
 export { useK8sWatchResourceListRaw };

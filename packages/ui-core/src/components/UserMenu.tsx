@@ -23,7 +23,7 @@ const UserMenu: FC<UserMenuProps> = ({ userName, onSignOut }) => {
           onClick={() => setIsOpen((prev) => !prev)}
           isExpanded={isOpen}
         >
-          {userName ?? FALLBACK_USER_NAME}
+          {userName || FALLBACK_USER_NAME}
         </MenuToggle>
       )}
     >
