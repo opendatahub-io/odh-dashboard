@@ -73,6 +73,7 @@ export const DeploymentRow: React.FC<{
   showCapabilities,
   servingDetailsEntry,
 }) => {
+  const isDeleting = Boolean(deployment.model.metadata.deletionTimestamp);
   const metricsExtension = useDeploymentExtension(isModelServingMetricsExtension, deployment);
 
   const startStopActionExtension = useDeploymentExtension(
@@ -129,6 +130,7 @@ export const DeploymentRow: React.FC<{
       Boolean(hardwareProfile.spec.scheduling.kueue?.localQueueName)
     : Boolean(directQueueName);
   const showKueueAnomalyIndicator =
+    !isDeleting &&
     isKueueFeatureEnabled &&
     isProjectKueueEnabled &&
     !isStoppedOrStopping &&
@@ -178,7 +180,12 @@ export const DeploymentRow: React.FC<{
       stateToggle = <Spinner size="md" aria-label="Checking access to start or stop deployment" />;
     } else if (patchAccess.allowed) {
       stateToggle = (
-        <StateActionToggle currentState={stoppedStates} onStart={onStart} onStop={onStop} />
+        <StateActionToggle
+          currentState={stoppedStates}
+          onStart={onStart}
+          onStop={onStop}
+          isDisabled={isDeleting}
+        />
       );
     }
   }
@@ -206,7 +213,7 @@ export const DeploymentRow: React.FC<{
           <Flex alignItems={{ default: 'alignItemsCenter' }} gap={{ default: 'gapSm' }}>
             <FlexItem>
               <ResourceNameTooltip resource={deployment.model}>
-                {shouldShowDeploymentMetricsLink(deployment, metricsExtension) ? (
+                {!isDeleting && shouldShowDeploymentMetricsLink(deployment, metricsExtension) ? (
                   <DeploymentMetricsLink deployment={deployment} />
                 ) : (
                   <span data-testid="deployed-model-name">
@@ -359,6 +366,7 @@ export const DeploymentRow: React.FC<{
             setOpenConfirm(false);
             if (
               confirmStatus &&
+              !isDeleting &&
               patchAccess.allowed &&
               !runtimeStateUnknown &&
               !stoppedStates?.isStopped
@@ -378,6 +386,7 @@ export const DeploymentRow: React.FC<{
             setEditLoading(false);
           }}
           onStopDeployment={
+            !isDeleting &&
             patchAccess.allowed &&
             startStopActionExtension &&
             !runtimeStateUnknown &&
@@ -389,7 +398,7 @@ export const DeploymentRow: React.FC<{
               : undefined
           }
           onEditDeployment={
-            editAccess.allowed
+            !isDeleting && editAccess.allowed
               ? () => {
                   setEditLoading(true);
                   navigateToDeploymentWizard(deployment.model.metadata.namespace);

@@ -4,6 +4,7 @@
 
 - `@odh-dashboard/model-serving` is the Model Serving UI for ODH Dashboard: serving runtimes, deploy wizard, inference endpoints, and deployment status across projects.
 - Replaces deprecated `frontend/src/pages/modelServing/`.
+- While Kubernetes is deleting a deployment, the status modal shows deletion progress and the deployment row hides endpoints and disables lifecycle actions.
 
 ## Design Intent
 

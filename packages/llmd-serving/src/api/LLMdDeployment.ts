@@ -1,8 +1,4 @@
-import {
-  k8sDeleteResource,
-  K8sStatusError,
-  type K8sStatus,
-} from '@openshift/dynamic-plugin-sdk-utils';
+import { k8sDeleteResource, type K8sStatus } from '@openshift/dynamic-plugin-sdk-utils';
 import { applyK8sAPIOptions } from '@odh-dashboard/k8s-core';
 import { getGenericErrorCode } from '@odh-dashboard/k8s-core/api/errorUtils';
 import type { ModelServingDeleteOptions } from '@odh-dashboard/model-serving/extension-points';
@@ -16,8 +12,7 @@ import {
 } from '../types';
 
 const ignoreMissingResource = (error: unknown): void => {
-  const code = error instanceof K8sStatusError ? error.status.code : getGenericErrorCode(error);
-  if (code !== 404) {
+  if (getGenericErrorCode(error) !== 404) {
     throw error;
   }
 };
@@ -63,6 +58,8 @@ export const deleteDeployment = async (
     });
   }
 
+  // An absent model permits retrying configuration cleanup. Other primary errors stop cleanup.
+  // Kubernetes and the serving controllers own workload garbage collection.
   await k8sDeleteResource<typeof LLMInferenceServiceModel, K8sStatus>(
     applyK8sAPIOptions(
       { model: LLMInferenceServiceModel, queryOptions: { name, ns: namespace } },
@@ -77,6 +74,7 @@ export const deleteDeployment = async (
       dryRun
         ? `Configuration deletion dry run failed. ${message}`
         : `Model deletion was accepted, but configuration cleanup failed. ${message}`,
+      { cause: error },
     );
   }
 };
