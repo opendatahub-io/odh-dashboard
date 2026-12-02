@@ -4,6 +4,7 @@ import useMcpServerDeployAvailable from '~/odh/hooks/useMcpServerDeployAvailable
 import type { McpDeployModalData, McpDeployment } from '~/odh/types/mcpDeploymentTypes';
 import McpDeployModal from '~/odh/components/McpDeployModal';
 import McpDeployButton, { DeployButtonState } from '~/odh/components/McpDeployButton';
+import UserInteractionProviderWrapper from '~/odh/components/UserInteractionProviderWrapper';
 
 type McpRegistryServerDeployActionProps = {
   deployData?: McpDeployModalData;
@@ -85,7 +86,12 @@ const McpRegistryServerDeployActionExtension: React.ComponentType<Record<string,
   if (!isMcpRegistryServerDeployActionProps(props)) {
     return null;
   }
-  return <McpRegistryServerDeployAction {...props} />;
+  // The host page that renders this action has no tracking provider of its own.
+  return (
+    <UserInteractionProviderWrapper>
+      <McpRegistryServerDeployAction {...props} />
+    </UserInteractionProviderWrapper>
+  );
 };
 
 export default McpRegistryServerDeployActionExtension;
