@@ -687,6 +687,72 @@ describe('AutomlConfigurePage', () => {
   });
 
   describe('Configure step - Create run', () => {
+    it('should ignore a late successful response after the page unmounts', async () => {
+      const user = userEvent.setup();
+      let resolveMutation: (value: { run_id: string }) => void = () => undefined;
+      mockMutateAsync.mockReturnValue(
+        new Promise<{ run_id: string }>((resolve) => {
+          resolveMutation = resolve;
+        }),
+      );
+
+      const { unmount } = renderWithProviders(<AutomlConfigurePage />);
+      await user.type(await screen.findByLabelText(/Name/i), 'Test Experiment');
+      await user.click(await screen.findByRole('button', { name: 'Next' }));
+      await user.click(await screen.findByTestId('aws-secret-selector-select-secret'));
+      await user.click(await screen.findByRole('button', { name: 'Browse bucket' }));
+      await user.click(await screen.findByTestId('file-explorer-select-file'));
+      await user.click(await screen.findByTestId('target_column-select'));
+      await user.click(await screen.findByRole('option', { name: /column1/i }));
+      await user.click(screen.getByTestId('task-type-card-binary'));
+      const runButton = await screen.findByRole('button', { name: 'Create run' });
+      await waitFor(() => expect(runButton).toBeEnabled());
+      await user.click(runButton);
+      await waitFor(() => expect(mockMutateAsync).toHaveBeenCalled());
+
+      unmount();
+      resolveMutation({ run_id: 'late-run' });
+
+      expect(mockNavigate).not.toHaveBeenCalled();
+      expect(mockNotificationError).not.toHaveBeenCalledWith(
+        'Failed to create pipeline run',
+        expect.anything(),
+      );
+    });
+
+    it('should ignore a late failed response after the page unmounts', async () => {
+      const user = userEvent.setup();
+      let rejectMutation: (error: Error) => void = () => undefined;
+      mockMutateAsync.mockReturnValue(
+        new Promise<{ run_id: string }>((_resolve, reject) => {
+          rejectMutation = reject;
+        }),
+      );
+
+      const { unmount } = renderWithProviders(<AutomlConfigurePage />);
+      await user.type(await screen.findByLabelText(/Name/i), 'Test Experiment');
+      await user.click(await screen.findByRole('button', { name: 'Next' }));
+      await user.click(await screen.findByTestId('aws-secret-selector-select-secret'));
+      await user.click(await screen.findByRole('button', { name: 'Browse bucket' }));
+      await user.click(await screen.findByTestId('file-explorer-select-file'));
+      await user.click(await screen.findByTestId('target_column-select'));
+      await user.click(await screen.findByRole('option', { name: /column1/i }));
+      await user.click(screen.getByTestId('task-type-card-binary'));
+      const runButton = await screen.findByRole('button', { name: 'Create run' });
+      await waitFor(() => expect(runButton).toBeEnabled());
+      await user.click(runButton);
+      await waitFor(() => expect(mockMutateAsync).toHaveBeenCalled());
+
+      unmount();
+      rejectMutation(new Error('late failure'));
+
+      expect(mockNavigate).not.toHaveBeenCalled();
+      expect(mockNotificationError).not.toHaveBeenCalledWith(
+        'Failed to create pipeline run',
+        expect.anything(),
+      );
+    });
+
     it('should call mutateAsync when Create run button is clicked with valid form', async () => {
       const user = userEvent.setup();
       mockMutateAsync.mockResolvedValue({ run_id: 'new-run-123' });
