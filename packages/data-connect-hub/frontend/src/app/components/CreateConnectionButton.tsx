@@ -1,14 +1,17 @@
 import React from 'react';
 import { Button, Tooltip } from '@patternfly/react-core';
 import { useConnectionAccess } from '~/app/hooks/useConnectionAccess';
-import { getConnectionAccessTooltip } from '~/app/utilities/connectionAccess';
+import {
+  type ConnectionAccessResult,
+  getConnectionAccessTooltip,
+} from '~/app/utilities/connectionAccess';
 
 type CreateConnectionButtonProps = {
   namespace: string;
   onCreate: () => void;
   testId?: string;
-  createAccess?: ReturnType<typeof useConnectionAccess>;
-  connectionTypesAccess?: ReturnType<typeof useConnectionAccess>;
+  createAccess?: ConnectionAccessResult;
+  connectionTypesAccess?: ConnectionAccessResult;
 };
 
 const CreateConnectionButton: React.FC<CreateConnectionButtonProps> = ({
