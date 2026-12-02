@@ -75,6 +75,14 @@ agents:
 allowed_remote_resources:
     - https://raw.githubusercontent.com/fullsend-ai/fullsend/
     - https://raw.githubusercontent.com/fullsend-ai/agents/
+# Status notifications. This object replaces the defaults wholesale, so keys
+# left unset fall back to Fullsend's defaults (start/completion comments on,
+# reactions off). Keep the default comments and add silent emoji reactions so
+# a run's progress is visible without extra GitHub notifications (RHAI-137636).
+status_notifications:
+    reaction:
+        start: enabled
+        completion: enabled
 # Who may start the code agent from Jira, by /fs-code or by adding
 # ready-to-code (labels: allowlist). Jira account IDs, from the profile URL.
 # Needs Fullsend v0.54.0 or later, which both the review shim and the Jira
