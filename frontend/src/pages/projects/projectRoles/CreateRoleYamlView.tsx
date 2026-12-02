@@ -156,11 +156,14 @@ const CreateRoleYamlView: React.FC<CreateRoleYamlViewProps> = ({
   return (
     <Stack hasGutter data-testid="create-role-yaml-view">
       <StackItem isFilled>
-        {/* PF gap: no pf-v6-u-background-color-100 equivalent in v6 — remove when added */}
         <div
           ref={editorContainerRef}
           data-testid="yaml-editor-container"
-          style={{ background: 'var(--pf-t--global--background--color--primary--default)' }}
+          style={
+            isFullScreen
+              ? { backgroundColor: 'var(--pf-t--global--background--color--primary--default)' }
+              : undefined
+          }
         >
           <DashboardCodeEditor
             code={yamlContent}

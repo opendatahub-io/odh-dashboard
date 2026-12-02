@@ -12,6 +12,7 @@ import {
   Stack,
   Flex,
   FlexItem,
+  WizardFooterWrapper,
 } from '@patternfly/react-core';
 import './ApplicationsPage.scss';
 
@@ -36,6 +37,8 @@ export type ApplicationsPageProps = {
   noHeader?: boolean;
   noTitle?: boolean;
   keepBodyWrapper?: boolean;
+  footer?: React.ReactNode;
+  scrollableContentId?: string;
 };
 
 const ApplicationsPage: React.FC<ApplicationsPageProps> = ({
@@ -59,6 +62,8 @@ const ApplicationsPage: React.FC<ApplicationsPageProps> = ({
   loadingContent,
   noHeader,
   noTitle,
+  footer,
+  scrollableContentId,
 }) => {
   const renderHeader = () => (
     <PageSection
@@ -179,7 +184,11 @@ const ApplicationsPage: React.FC<ApplicationsPageProps> = ({
         {breadcrumb && <PageBreadcrumb hasBodyWrapper={false}>{breadcrumb}</PageBreadcrumb>}
       </FlexItem>
       <FlexItem>{!noHeader && renderHeader()}</FlexItem>
-      <FlexItem flex={{ default: 'flex_1' }}>
+      <FlexItem
+        flex={{ default: 'flex_1' }}
+        className={footer ? 'odh-dashboard-applications-page-scroll' : undefined}
+        id={scrollableContentId}
+      >
         <Flex
           direction={{ default: 'column' }}
           style={{ height: '100%' }}
@@ -188,6 +197,11 @@ const ApplicationsPage: React.FC<ApplicationsPageProps> = ({
           {renderContents()}
         </Flex>
       </FlexItem>
+      {footer && (
+        <WizardFooterWrapper className="odh-dashboard-applications-page-footer">
+          {footer}
+        </WizardFooterWrapper>
+      )}
     </Flex>
   );
 };

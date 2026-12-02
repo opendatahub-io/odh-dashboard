@@ -7,3 +7,21 @@
     --pf-v6-l-stack--m-gutter--Gap: var(--pf-t--global--spacer--sm);
   }
 }
+
+.odh-dashboard-applications-page-scroll {
+  min-height: 0;
+  overflow: auto;
+}
+
+// WizardFooterWrapper sits outside a Wizard, which normally supplies these tokens.
+.odh-dashboard-applications-page-footer {
+  flex-shrink: 0;
+  padding: var(--pf-t--global--spacer--lg);
+  border-block-start: var(--pf-t--global--border--width--divider--default) solid
+    var(--pf-t--global--border--color--default);
+  background-color: var(--pf-t--global--background--color--primary--default);
+}
+
+:where(.pf-v6-theme-glass) .odh-dashboard-applications-page-footer {
+  background-color: transparent;
+}

@@ -5,6 +5,10 @@
   background-color: var(--pf-t--global--background--color--secondary--default);
 }
 
+:where(.pf-v6-theme-glass) .odh-home-page {
+  background-color: transparent;
+}
+
 // Removes the default PF Card border so section cards
 // (Task Assistant, Enable your team) appear as borderless
 // white containers on the grey page background.

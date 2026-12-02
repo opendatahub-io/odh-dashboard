@@ -343,14 +343,69 @@ const SpawnerPage: React.FC<SpawnerPageProps> = ({ existingNotebook }) => {
       }
       loaded
       empty={false}
+      scrollableContentId={ScrollableSelectorID}
+      footer={
+        <Stack hasGutter>
+          {isLocalQueueMissing && !isLocalQueueWarningDismissed && (
+            <StackItem>
+              <Alert
+                data-testid="local-queue-missing-warning"
+                variant="warning"
+                isInline
+                title="Invalid hardware profile"
+                actionClose={
+                  <AlertActionCloseButton
+                    data-testid="local-queue-missing-warning-close"
+                    onClose={() => setIsLocalQueueWarningDismissed(true)}
+                  />
+                }
+              >
+                <Content component="p">{LOCAL_QUEUE_MISSING_BODY}</Content>
+              </Alert>
+            </StackItem>
+          )}
+          {restartNotebooks.length !== 0 && (
+            <StackItem>
+              <NotebookRestartAlert notebooks={restartNotebooks} isCurrent={!!existingNotebook} />
+            </StackItem>
+          )}
+          <StackItem>
+            <CanEnableElyraPipelinesCheck namespace={currentProject.metadata.name}>
+              {(canEnablePipelines) => (
+                <SpawnerFooter
+                  startNotebookData={{
+                    notebookData: k8sNameDescriptionData.data,
+                    projectName: currentProject.metadata.name,
+                    image: selectedImage,
+                    volumes: [],
+                    volumeMounts: [],
+                    dashboardNamespace,
+                    hardwareProfileOptions,
+                    mlflowEnabled: isMlflowAvailable,
+                  }}
+                  storageData={storageData}
+                  envVariables={envVariables}
+                  connections={notebookConnections}
+                  canEnablePipelines={canEnablePipelines}
+                  selectedFeatureStores={selectedFeatureStores}
+                  featureStoreApiAvailable={featureStoreApiAvailable}
+                  featureStoresLoading={featureStoresLoading}
+                  existingNotebook={existingNotebook}
+                  existingSecretsData={existingSecretsData}
+                  defaultStorageClassLoaded={defaultStorageClassLoaded}
+                />
+              )}
+            </CanEnableElyraPipelinesCheck>
+          </StackItem>
+        </Stack>
+      }
     >
-      <PageSection
-        hasBodyWrapper={false}
-        isFilled
-        id={ScrollableSelectorID}
-        aria-label="spawner-page-spawner-section"
-      >
-        <GenericSidebar sections={sectionIDs} titles={SpawnerPageSectionTitles}>
+      <PageSection hasBodyWrapper={false} isFilled aria-label="spawner-page-spawner-section">
+        <GenericSidebar
+          sections={sectionIDs}
+          titles={SpawnerPageSectionTitles}
+          scrollableSelector={`#${ScrollableSelectorID}`}
+        >
           <Form style={{ maxWidth: 750 }}>
             <FormSection
               id={SpawnerPageSectionID.NAME_DESCRIPTION}
@@ -480,61 +535,6 @@ const SpawnerPage: React.FC<SpawnerPageProps> = ({ existingNotebook }) => {
             />
           </Form>
         </GenericSidebar>
-      </PageSection>
-      <PageSection hasBodyWrapper={false} stickyOnBreakpoint={{ default: 'bottom' }}>
-        <Stack hasGutter>
-          {isLocalQueueMissing && !isLocalQueueWarningDismissed && (
-            <StackItem>
-              <Alert
-                data-testid="local-queue-missing-warning"
-                variant="warning"
-                isInline
-                title="Invalid hardware profile"
-                actionClose={
-                  <AlertActionCloseButton
-                    data-testid="local-queue-missing-warning-close"
-                    onClose={() => setIsLocalQueueWarningDismissed(true)}
-                  />
-                }
-              >
-                <Content component="p">{LOCAL_QUEUE_MISSING_BODY}</Content>
-              </Alert>
-            </StackItem>
-          )}
-          {restartNotebooks.length !== 0 && (
-            <StackItem>
-              <NotebookRestartAlert notebooks={restartNotebooks} isCurrent={!!existingNotebook} />
-            </StackItem>
-          )}
-          <StackItem>
-            <CanEnableElyraPipelinesCheck namespace={currentProject.metadata.name}>
-              {(canEnablePipelines) => (
-                <SpawnerFooter
-                  startNotebookData={{
-                    notebookData: k8sNameDescriptionData.data,
-                    projectName: currentProject.metadata.name,
-                    image: selectedImage,
-                    volumes: [],
-                    volumeMounts: [],
-                    dashboardNamespace,
-                    hardwareProfileOptions,
-                    mlflowEnabled: isMlflowAvailable,
-                  }}
-                  storageData={storageData}
-                  envVariables={envVariables}
-                  connections={notebookConnections}
-                  canEnablePipelines={canEnablePipelines}
-                  selectedFeatureStores={selectedFeatureStores}
-                  featureStoreApiAvailable={featureStoreApiAvailable}
-                  featureStoresLoading={featureStoresLoading}
-                  existingNotebook={existingNotebook}
-                  existingSecretsData={existingSecretsData}
-                  defaultStorageClassLoaded={defaultStorageClassLoaded}
-                />
-              )}
-            </CanEnableElyraPipelinesCheck>
-          </StackItem>
-        </Stack>
       </PageSection>
 
       {isAttachStorageModalOpen && (
