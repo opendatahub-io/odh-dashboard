@@ -484,6 +484,43 @@ func TestSetDefaultGuardrailConfigHandler(t *testing.T) {
 	require.True(t, ok, "expected data object in response")
 	assert.Equal(t, "my-guardrails", data["name"])
 
+	// Move the default between two configurations: start with two,
+	// main-config default; select the other and assert the stored
+	// server marks it default and clears main-config — returning the
+	// unchanged server cannot pass.
+	twoConfigs := []unstructured.Unstructured{guardrailsTestDeploymentCR()}
+	twoEntries, _, err := unstructured.NestedSlice(twoConfigs[0].Object, "spec", "nemoConfigs")
+	require.NoError(t, err)
+	twoEntries = append(twoEntries, map[string]interface{}{
+		"name":       "second-config",
+		"configMaps": []interface{}{"config-b"},
+		"default":    false,
+	})
+	require.NoError(t, unstructured.SetNestedSlice(twoConfigs[0].Object, twoEntries, "spec", "nemoConfigs"))
+	twoClient := &guardrailsFakeClient{
+		configMaps:     guardrailsTestConfigMaps(),
+		nemoGuardrails: twoConfigs,
+		allowList:      true,
+		allowCreate:    true,
+	}
+	twoApp := newGuardrailsTestApp(twoClient)
+	recorder = guardrailsRawRequest(t, twoApp, http.MethodPut,
+		"/api/v1/guardrails/servers/my-guardrails/default?namespace=test-ns",
+		[]byte(`{"configId":"second-config"}`))
+	require.Equal(t, http.StatusOK, recorder.Code)
+	updatedEntries, _, err := unstructured.NestedSlice(twoClient.nemoGuardrails[0].Object, "spec", "nemoConfigs")
+	require.NoError(t, err)
+	require.Len(t, updatedEntries, 2)
+	for _, e := range updatedEntries {
+		entry := e.(map[string]interface{})
+		if entry["name"] == "second-config" {
+			assert.Equal(t, true, entry["default"], "the selected configuration is the default")
+		} else {
+			isDefault, _ := entry["default"].(bool)
+			assert.False(t, isDefault, "main-config's default flag is cleared")
+		}
+	}
+
 	// Unknown configuration on the server.
 	recorder, _ = setupGuardrailsRequestWithBody(t, http.MethodPut,
 		"/api/v1/guardrails/servers/my-guardrails/default?namespace=test-ns", true, true,
@@ -581,6 +618,12 @@ func TestApplyGuardrailServerHandlerMatchingVerbPermission(t *testing.T) {
 		denyCreateConfigMaps: true,
 		allowUpdateOverride:  &updateDenied,
 	}
+	// Snapshot the original spec so the comparison after the denied
+	// request proves the handler did not replace it — the entry count
+	// alone would not catch a same-count replacement. JSON round-trip
+	// gives an independent copy (NestedSlice returns a live view).
+	originalSpecJSON, err := json.Marshal(existing.nemoGuardrails[0].Object["spec"])
+	require.NoError(t, err)
 	app := newGuardrailsTestApp(existing)
 	recorder := guardrailsRawRequest(t, app, http.MethodPut,
 		"/api/v1/guardrails/servers/my-guardrails?namespace=test-ns", requestBody)
@@ -589,6 +632,10 @@ func TestApplyGuardrailServerHandlerMatchingVerbPermission(t *testing.T) {
 	entries, _, err := unstructured.NestedSlice(existing.nemoGuardrails[0].Object, "spec", "nemoConfigs")
 	require.NoError(t, err)
 	require.Len(t, entries, 1, "the existing server was not modified")
+	updatedSpecJSON, err := json.Marshal(existing.nemoGuardrails[0].Object["spec"])
+	require.NoError(t, err)
+	assert.JSONEq(t, string(originalSpecJSON), string(updatedSpecJSON),
+		"the stored spec is identical to the pre-request snapshot")
 
 	// Absent server + update-only (create denied): 403.
 	createDenied := false
@@ -771,7 +818,13 @@ func TestGetGuardrailServersHandlerForbidden(t *testing.T) {
 }
 
 func TestGetGuardrailServersHandlerMissingNamespace(t *testing.T) {
-	recorder, _ := setupGuardrailsRequest(t, http.MethodGet, "/api/v1/guardrails/servers/my-guardrails", true)
+	// The list route (no name segment) — exercises the missing-namespace
+	// branch on the collection handler itself.
+	recorder, _ := setupGuardrailsRequest(t, http.MethodGet, "/api/v1/guardrails/servers", true)
+	assert.Equal(t, http.StatusBadRequest, recorder.Code)
+
+	// The detail route rejects the missing namespace too.
+	recorder, _ = setupGuardrailsRequest(t, http.MethodGet, "/api/v1/guardrails/servers/my-guardrails", true)
 	assert.Equal(t, http.StatusBadRequest, recorder.Code)
 }
 
@@ -835,6 +888,21 @@ func TestCreateConfigurationFromTemplateHandlerInvalidName(t *testing.T) {
 	recorder, _ := setupGuardrailsRequestWithBody(
 		t, http.MethodPost, "/api/v1/guardrails/servers/Invalid Name/configs?namespace=test-ns", true, true, body)
 	assert.Equal(t, http.StatusBadRequest, recorder.Code)
+}
+
+func TestCreateConfigurationHandlerInvalidName(t *testing.T) {
+	// Clone-name validation on the configuration create route: an
+	// invalid body name is rejected with an error identifying it.
+	body := map[string]interface{}{
+		"name":              "Invalid Name",
+		"namespace":         "test-ns",
+		"templateName":      "trustyai-service-operator-nemo-guardrails-default-pii",
+		"templateNamespace": "redhat-ods-applications",
+	}
+	recorder, _ := setupGuardrailsRequestWithBody(
+		t, http.MethodPost, "/api/v1/guardrails/configurations", true, true, body)
+	assert.Equal(t, http.StatusBadRequest, recorder.Code)
+	assert.Contains(t, recorder.Body.String(), "Invalid Name")
 }
 
 func TestCreateConfigurationFromTemplateHandlerMissingFields(t *testing.T) {
@@ -1011,6 +1079,50 @@ func TestDeleteGuardrailServerHandlerNotFound(t *testing.T) {
 
 // performGuardrailsRequest runs a request against an App wired to the given
 // fake client and returns the recorder, the decoded body, and the client.
+// performGuardrailsRequestWithLocal runs a request against an App whose
+// repository carries local-development overrides — used to make upstream
+// guardrail failures deterministic (a dial map pointing at a closed local
+// port fails instantly instead of depending on DNS behavior).
+func performGuardrailsRequestWithLocal(
+	t *testing.T,
+	client *guardrailsFakeClient,
+	method, url string,
+	requestBody map[string]interface{},
+	local *repositories.GuardrailsLocalConfig,
+) *httptest.ResponseRecorder {
+	t.Helper()
+
+	app := &App{
+		config: config.EnvConfig{
+			AllowedOrigins:              []string{"*"},
+			AuthMethod:                  config.AuthMethodUser,
+			GuardrailsTemplateNamespace: "redhat-ods-applications",
+		},
+		logger:                  slog.New(slog.NewTextHandler(io.Discard, nil)),
+		kubernetesClientFactory: &guardrailsFakeFactory{client: client},
+		repositories:            repositories.NewRepositories(local),
+	}
+
+	var reqBody io.Reader
+	if requestBody != nil {
+		encoded, err := json.Marshal(requestBody)
+		require.NoError(t, err)
+		reqBody = bytes.NewReader(encoded)
+	}
+	req, err := http.NewRequest(method, url, reqBody)
+	require.NoError(t, err)
+	req.Header.Set(constants.KubeflowUserIDHeader, "test-user")
+	if requestBody != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	ctx := context.WithValue(req.Context(), constants.RequestIdentityKey,
+		&kubernetes.RequestIdentity{UserID: "test-user", Groups: []string{}})
+	req = req.WithContext(ctx)
+	recorder := httptest.NewRecorder()
+	app.Routes().ServeHTTP(recorder, req)
+	return recorder
+}
+
 func performGuardrailsRequest(
 	t *testing.T,
 	client *guardrailsFakeClient,
@@ -1254,9 +1366,17 @@ func TestTestGuardrailServerConfigHandlerModelDiscoveryFailure(t *testing.T) {
 		allowList: true,
 	}
 
-	recorder, _ := performGuardrailsRequest(t, client, http.MethodPost, "/api/v1/guardrails/servers/my-guardrails/configs/main-config/test?namespace=test-ns", map[string]interface{}{
-		"message": "hello",
-	})
+	// Deterministic upstream failure: dial the guardrail host to a
+	// closed local port (connection refused instantly — no DNS or
+	// proxy dependence).
+	unreachable := &repositories.GuardrailsLocalConfig{
+		DialMap: map[string]string{
+			"my-guardrails.test-ns.svc.cluster.local": "127.0.0.1:1",
+		},
+	}
+	recorder := performGuardrailsRequestWithLocal(t, client, http.MethodPost,
+		"/api/v1/guardrails/servers/my-guardrails/configs/main-config/test?namespace=test-ns",
+		map[string]interface{}{"message": "hello"}, unreachable)
 	assert.Equal(t, http.StatusBadGateway, recorder.Code)
 	var body map[string]interface{}
 	require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &body))
@@ -1291,9 +1411,16 @@ func TestTestGuardrailServerConfigHandlerUpstreamError(t *testing.T) {
 		allowList:      true,
 	}
 
-	recorder, _ := performGuardrailsRequest(t, client, http.MethodPost, "/api/v1/guardrails/servers/my-guardrails/configs/main-config/test?namespace=test-ns", map[string]interface{}{
-		"message": "hello",
-	})
+	// Deterministic upstream failure: dial the guardrail host to a
+	// closed local port.
+	unreachable := &repositories.GuardrailsLocalConfig{
+		DialMap: map[string]string{
+			"my-guardrails.test-ns.svc.cluster.local": "127.0.0.1:1",
+		},
+	}
+	recorder := performGuardrailsRequestWithLocal(t, client, http.MethodPost,
+		"/api/v1/guardrails/servers/my-guardrails/configs/main-config/test?namespace=test-ns",
+		map[string]interface{}{"message": "hello"}, unreachable)
 	assert.Equal(t, http.StatusBadGateway, recorder.Code)
 
 	var body map[string]interface{}

@@ -341,8 +341,8 @@ describe('Guardrails', () => {
       [],
     );
 
-    cy.findByTestId('delete-configuration-confirm-input').type('guardrail-placeholder');
-    cy.findByTestId('delete-configuration-submit-button').click();
+    cy.findByTestId('delete-modal-input').type('guardrail-placeholder');
+    cy.findByTestId('delete-button').click();
     cy.wait('@deleteConfiguration');
     guardrailsPage.findConfigurationRow('guardrail-placeholder').should('not.exist');
   });
@@ -1037,8 +1037,8 @@ describe('Guardrails', () => {
       [],
     );
 
-    cy.findByTestId('delete-server-confirm-input').type('my-guardrails');
-    cy.findByTestId('delete-server-submit-button').click();
+    cy.findByTestId('delete-modal-input').type('my-guardrails');
+    cy.findByTestId('delete-button').click();
     cy.wait('@deleteServer');
     guardrailsPage.findServerRow('my-guardrails').should('not.exist');
     guardrailsPage.findServersEmpty().should('exist');

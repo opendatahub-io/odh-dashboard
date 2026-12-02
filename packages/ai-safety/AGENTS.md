@@ -207,7 +207,9 @@ Guardrails notes:
 
 - Templates are ConfigMaps labeled `nemo-guardrails-config=true` in the namespace configured by
   `-guardrails-template-namespace` / `GUARDRAILS_TEMPLATE_NAMESPACE` (default `redhat-ods-applications`).
-  They are read with the BFF's own credentials (platform-level config, like the MLflow DashboardConfig pattern).
+  Platform catalog reads use the BFF's own credentials (after verifying the requester's token), like
+  the MLflow DashboardConfig pattern. Detail requests for a user namespace instead check the
+  requester's access to the named ConfigMap and read it with the requester's credentials.
 - Deployments are `NemoGuardrails` CRs (`trustyai.opendatahub.io/v1alpha1`) read with the requesting
   user's token and gated by a SelfSubjectAccessReview for `list nemoguardrails` in the namespace.
 - Each deployment reports its configuration sources: ConfigMaps referenced by `spec.nemoConfigs`,

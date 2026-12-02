@@ -84,6 +84,28 @@ func (f *fakeGuardrailsClient) UpdateConfigMap(_ context.Context, namespace stri
 	return nil, apierrors.NewNotFound(schema.GroupResource{Group: "", Resource: "configmaps"}, configMap.Name)
 }
 
+func copyLabels(in map[string]string) map[string]string {
+	if in == nil {
+		return nil
+	}
+	out := make(map[string]string, len(in))
+	for k, v := range in {
+		out[k] = v
+	}
+	return out
+}
+
+func copyData(in map[string]string) map[string]string {
+	if in == nil {
+		return nil
+	}
+	out := make(map[string]string, len(in))
+	for k, v := range in {
+		out[k] = v
+	}
+	return out
+}
+
 func (f *fakeGuardrailsClient) ListConfigMapsByLabel(_ context.Context, namespace string, labelSelector string) ([]corev1.ConfigMap, error) {
 	// Match the real API's label-selector semantics: parse "key=value"
 	// and filter the fixture ConfigMaps by it.
@@ -103,10 +125,14 @@ func (f *fakeGuardrailsClient) GetConfigMap(_ context.Context, namespace string,
 	}
 	for i := range f.configMaps {
 		if f.configMaps[i].Namespace == namespace && f.configMaps[i].Name == name {
-			// Return a copy: callers may mutate the returned ConfigMap,
-			// and the Kubernetes API never reflects that back into the
-			// stored object without an explicit update.
+			// Return a deep copy: callers may mutate the returned
+			// ConfigMap's maps, and the Kubernetes API never reflects
+			// that back into the stored object without an explicit
+			// update.
 			clone := f.configMaps[i]
+			clone.Labels = copyLabels(f.configMaps[i].Labels)
+			clone.Annotations = copyLabels(f.configMaps[i].Annotations)
+			clone.Data = copyData(f.configMaps[i].Data)
 			return &clone, nil
 		}
 	}
@@ -974,8 +1000,11 @@ func TestApplyServerConflictRetryUsesFreshEntries(t *testing.T) {
 	cr := deploymentCR()
 	fixtureEntries, _, _ := unstructured.NestedSlice(cr.Object, "spec", "nemoConfigs")
 	// The entry references the requested configuration's ConfigMap, so
-	// the apply retains it.
+	// the apply retains it. Start without a default so the assertions
+	// prove the retry applied the request's — a fixture that already
+	// carries it would pass unchanged.
 	fixtureEntries[0].(map[string]interface{})["configMaps"] = []interface{}{"main-config"}
+	fixtureEntries[0].(map[string]interface{})["default"] = false
 	require.NoError(t, unstructured.SetNestedSlice(cr.Object, fixtureEntries, "spec", "nemoConfigs"))
 	base := &fakeGuardrailsClient{
 		configMaps:     []corev1.ConfigMap{configCM},
@@ -1739,6 +1768,26 @@ func TestAttachConfigurationToExistingDirectServerRequiresModel(t *testing.T) {
 		client, context.Background(), "test-ns", "my-guardrails",
 		models.GuardrailConfigAttachRequest{ConfigID: "checks-only-2", ConfigurationName: "checks-only"})
 	require.NoError(t, err)
+
+	// The sharper positive case: a hosted UNWIRED SELF-CHECK
+	// configuration (one that predates the validation) is also exempt —
+	// it already rides the server's wiring, and re-attaching it under a
+	// different entry ID must not re-validate it.
+	require.NoError(t, unstructured.SetNestedSlice(client.nemoGuardrails[0].Object, []interface{}{
+		map[string]interface{}{
+			"name":       "checks-only-entry",
+			"configMaps": []interface{}{"checks-only"},
+			"default":    true,
+		},
+		map[string]interface{}{
+			"name":       "legacy-self-check-entry",
+			"configMaps": []interface{}{"unwired-self-check"},
+		},
+	}, "spec", "nemoConfigs"))
+	_, err = repo.AttachConfigurationToServer(
+		client, context.Background(), "test-ns", "my-guardrails",
+		models.GuardrailConfigAttachRequest{ConfigID: "legacy-self-check-2", ConfigurationName: "unwired-self-check"})
+	require.NoError(t, err, "a hosted self-check configuration is exempt from re-validation")
 }
 
 func TestApplyServerGatewayManagedRejected(t *testing.T) {

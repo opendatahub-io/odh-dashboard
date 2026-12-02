@@ -3,20 +3,17 @@ import {
   Alert,
   Bullseye,
   Button,
-  EmptyState,
-  EmptyStateBody,
-  EmptyStateVariant,
   SearchInput,
   Spinner,
-  Title,
   Toolbar,
   ToolbarContent,
   ToolbarItem,
   MenuToggle,
 } from '@patternfly/react-core';
-import { RhUiEllipsisVerticalFillIcon, SearchIcon, UploadIcon } from '@patternfly/react-icons';
+import { RhUiEllipsisVerticalFillIcon, UploadIcon } from '@patternfly/react-icons';
 import { ActionsColumn, Table, Tbody, Td, Th, Thead, Tr } from '@patternfly/react-table';
 import { Link } from 'react-router-dom';
+import { DashboardEmptyTableView } from '@odh-dashboard/ui-core';
 import { guardrailsServerDetailRoute } from '~/app/utilities/routes';
 import { formatDate, getTemplateDisplayName } from '~/app/utilities/guardrailsUtils';
 import { GuardrailConfiguration } from '~/app/types';
@@ -232,22 +229,23 @@ const ConfigurationsTab: React.FC<ConfigurationsTabProps> = ({
           {filteredConfigurations.length === 0 && (
             <Tr>
               <Td colSpan={7}>
-                <EmptyState
-                  variant={EmptyStateVariant.sm}
-                  icon={SearchIcon}
-                  data-testid="guardrails-configurations-empty"
-                >
-                  <Title headingLevel="h3" size="lg">
-                    {configurations.length === 0
-                      ? 'No guardrail configurations'
-                      : 'No configurations match the search query.'}
-                  </Title>
-                  <EmptyStateBody>
-                    {configurations.length === 0
-                      ? 'Create a configuration from YAML, or add one from the catalog.'
-                      : 'Adjust the search to find your configurations.'}
-                  </EmptyStateBody>
-                </EmptyState>
+                <div data-testid="guardrails-configurations-empty">
+                  <DashboardEmptyTableView
+                    onClearFilters={() => setQuery('')}
+                    titleText={
+                      configurations.length === 0
+                        ? 'No guardrail configurations'
+                        : 'No configurations match the search query.'
+                    }
+                    bodyText={
+                      configurations.length === 0
+                        ? 'Create a configuration from YAML, or add one from the catalog.'
+                        : 'Adjust the search to find your configurations.'
+                    }
+                    showClearFilters={configurations.length > 0}
+                    clearFiltersText="Clear search"
+                  />
+                </div>
               </Td>
             </Tr>
           )}

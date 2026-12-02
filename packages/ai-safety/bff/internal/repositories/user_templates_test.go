@@ -239,15 +239,18 @@ func TestDeleteConfiguration(t *testing.T) {
 	})
 
 	t.Run("operator templates are not configurations", func(t *testing.T) {
-		// The configurations API operates on the user's namespace; platform
-		// templates are managed by the operator and are not deletable here.
-		// The handler rejects the platform namespace before reaching the
-		// repository, so this test verifies the ConfigMap is not consumed
-		// by a same-namespace call.
-		client := &fakeGuardrailsClient{configMaps: []corev1.ConfigMap{operatorTemplate}}
+		// The configurations API operates on the user's namespace; an
+		// operator-labeled ConfigMap appearing there is not a
+		// configuration (no configuration label) and is rejected — with
+		// the fixture in the same namespace, the rejection exercises the
+		// label check rather than a namespace miss.
+		inNamespace := testConfigMap("test-ns", "operator-template",
+			operatorTemplate.Labels, operatorTemplate.Data)
+		client := &fakeGuardrailsClient{configMaps: []corev1.ConfigMap{inNamespace}}
 		err := repo.DeleteConfiguration(client, context.Background(), "test-ns", "operator-template")
 		require.Error(t, err)
 		assert.True(t, apierrors.IsNotFound(err))
+		require.Len(t, client.configMaps, 1, "the operator template remains stored")
 	})
 
 	t.Run("hand-written config maps are not deletable", func(t *testing.T) {

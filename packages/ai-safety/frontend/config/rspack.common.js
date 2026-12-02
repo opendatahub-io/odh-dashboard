@@ -205,13 +205,16 @@ module.exports = (env) => ({
         ],
       },
       {
-        // The monaco ESM build ships CSS imports alongside its modules. The
-        // include covers both the symlinked path (resolve.symlinks is false)
-        // and the pnpm store realpath.
+        // The monaco ESM build ships CSS imports alongside its modules, and
+        // @odh-dashboard/ui-core pulls CSS from its nested
+        // @patternfly/react-styles. The includes cover both the symlinked
+        // paths (resolve.symlinks is false) and the pnpm store realpaths.
         test: /\.css$/,
         include: [
           path.resolve(RELATIVE_DIRNAME, 'node_modules/monaco-editor'),
           monacoEditorRealDir,
+          path.resolve(RELATIVE_DIRNAME, 'node_modules/@odh-dashboard/ui-core'),
+          fs.realpathSync(path.resolve(RELATIVE_DIRNAME, 'node_modules/@odh-dashboard/ui-core')),
         ],
         use: [
           env === 'production' ? rspack.CssExtractRspackPlugin.loader : 'style-loader',

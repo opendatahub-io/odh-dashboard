@@ -84,6 +84,7 @@
   "dependencies": {
     "@monaco-editor/react": "^4.7.0",
     "@odh-dashboard/plugin-core": "workspace:*",
+    "@odh-dashboard/ui-core": "workspace:*",
     "@patternfly/patternfly": "~6.7.0",
     "@patternfly/react-code-editor": "~6.7.0",
     "@patternfly/react-component-groups": "~6.7.0",

@@ -172,12 +172,21 @@ func internalAddressFromList(item *unstructured.Unstructured) string {
 		addressURL, _ := entry["url"].(string)
 		// Match the parsed hostname suffix, not a substring anywhere in
 		// the URL (a path or query could otherwise match).
-		if parsed, err := url.Parse(addressURL); err == nil {
-			hostname := parsed.Hostname()
-			if strings.HasSuffix(hostname, ".svc") || strings.HasSuffix(hostname, ".svc.cluster.local") {
-				return addressURL
-			}
+		parsed, err := url.Parse(addressURL)
+		if err != nil {
+			continue
 		}
+		hostname := parsed.Hostname()
+		if !strings.HasSuffix(hostname, ".svc") && !strings.HasSuffix(hostname, ".svc.cluster.local") {
+			continue
+		}
+		// Check eligibility before returning: an unusable portless
+		// plain-HTTP address must not prevent selecting a later usable
+		// candidate (for example one carrying an explicit port).
+		if parsed.Port() == "" && parsed.Scheme != "https" {
+			continue
+		}
+		return addressURL
 	}
 	return ""
 }

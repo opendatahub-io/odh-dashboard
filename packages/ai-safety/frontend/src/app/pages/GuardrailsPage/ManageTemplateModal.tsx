@@ -1,7 +1,6 @@
 import React from 'react';
 import {
   Alert,
-  Button,
   Bullseye,
   Form,
   FormGroup,
@@ -15,6 +14,7 @@ import {
   Spinner,
   TextInput,
 } from '@patternfly/react-core';
+import { DashboardModalFooter } from '@odh-dashboard/ui-core';
 import { useNotification } from '~/app/hooks/useNotification';
 import { createGuardrailConfiguration, updateGuardrailConfiguration } from '~/app/api/guardrails';
 import { useGuardrailConfiguration } from '~/app/hooks/useGuardrails';
@@ -351,18 +351,15 @@ const ManageTemplateModal: React.FC<ManageTemplateModalProps> = ({
         )}
       </ModalBody>
       <ModalFooter>
-        <Button
-          variant="primary"
-          onClick={onSubmit}
-          isDisabled={isSubmitDisabled}
-          isLoading={isSubmitting}
-          data-testid="guardrail-template-submit-button"
-        >
-          {isEdit ? 'Save' : 'Save guardrail'}
-        </Button>
-        <Button variant="link" onClick={onClose} data-testid="guardrail-template-cancel-button">
-          Cancel
-        </Button>
+        <DashboardModalFooter
+          submitLabel={isEdit ? 'Save' : 'Save guardrail'}
+          onSubmit={onSubmit}
+          onCancel={onClose}
+          isSubmitDisabled={isSubmitDisabled}
+          isSubmitLoading={isSubmitting}
+          submitButtonTestId="guardrail-template-submit-button"
+          cancelButtonTestId="guardrail-template-cancel-button"
+        />
       </ModalFooter>
     </Modal>
   );

@@ -1,13 +1,6 @@
 import React from 'react';
-import {
-  Alert,
-  Button,
-  Modal,
-  ModalBody,
-  ModalFooter,
-  ModalHeader,
-  TextInput,
-} from '@patternfly/react-core';
+import { Alert } from '@patternfly/react-core';
+import { DeleteModal } from '@odh-dashboard/ui-core';
 import { useNotification } from '~/app/hooks/useNotification';
 import { deleteGuardrailConfiguration } from '~/app/api/guardrails';
 import { GuardrailConfiguration } from '~/app/types';
@@ -26,13 +19,6 @@ const DeleteTemplateModal: React.FC<DeleteTemplateModalProps> = ({
   const notification = useNotification();
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [error, setError] = React.useState<Error | null>(null);
-  const [confirmValue, setConfirmValue] = React.useState('');
-
-  React.useEffect(() => {
-    if (configuration) {
-      setConfirmValue('');
-    }
-  }, [configuration]);
 
   React.useEffect(() => {
     if (configuration) {
@@ -64,94 +50,62 @@ const DeleteTemplateModal: React.FC<DeleteTemplateModalProps> = ({
     return null;
   }
 
+  const inUse =
+    !configuration.attachmentsUnavailable &&
+    !!(configuration.attachedServers && configuration.attachedServers.length > 0);
+
+  const blocked = inUse || !!configuration.attachmentsUnavailable;
+
   return (
-    <Modal
-      isOpen
+    <DeleteModal
+      title="Delete guardrail configuration?"
       onClose={onClose}
-      variant="small"
-      aria-label="Delete guardrail configuration"
-      data-testid="delete-configuration-modal"
+      deleting={isSubmitting}
+      onDelete={onSubmit}
+      deleteName={configuration.name}
+      error={error ?? undefined}
+      testId="delete-configuration-modal"
+      typeConfirmationLabel="deletion"
+      // Hide the type-to-confirm prompt when deletion is blocked — the
+      // warning alert explains why; asking for confirmation of an
+      // impossible action is noise. The button stays disabled for both
+      // blocked cases, matching the pre-wrapper behavior.
+      removeConfirmation={blocked}
+      isSubmitDisabled={blocked}
     >
-      <ModalHeader title="Delete guardrail configuration?" />
-      <ModalBody>
-        <p>
-          The configuration <strong>{configuration.name}</strong> will be permanently deleted from
-          namespace <strong>{configuration.namespace}</strong>.
-        </p>
-        {configuration.attachedServers && configuration.attachedServers.length > 0 && (
-          <Alert
-            variant="warning"
-            title="Configuration is in use"
-            isInline
-            className="pf-v6-u-mt-md"
-            data-testid="delete-configuration-in-use"
-          >
-            This configuration is attached to {configuration.attachedServers.join(', ')}.
-            Deployments reference it directly — remove it from{' '}
-            {configuration.attachedServers.length === 1 ? 'that server' : 'those servers'} before
-            deleting it.
-          </Alert>
-        )}
-        {configuration.attachmentsUnavailable && (
-          <Alert
-            variant="info"
-            title="Attachments unknown"
-            isInline
-            className="pf-v6-u-mt-md"
-            data-testid="delete-configuration-attachments-unknown"
-          >
-            You do not have permission to list guardrails servers in this project, so attachment
-            information is unavailable. Deletion is refused while any server references this
-            configuration.
-          </Alert>
-        )}
-        {!configuration.attachmentsUnavailable &&
-          !(configuration.attachedServers && configuration.attachedServers.length > 0) && (
-            <>
-              <p>It is not attached to any server.</p>
-              <br />
-              <p>
-                Type <strong>{configuration.name}</strong> to confirm deletion:
-              </p>
-              <TextInput
-                id="delete-configuration-confirm"
-                aria-label="Type the configuration name to confirm deletion"
-                value={confirmValue}
-                onChange={(_event, value) => setConfirmValue(value)}
-                data-testid="delete-configuration-confirm-input"
-              />
-            </>
-          )}
-        {error && (
-          <Alert
-            variant="danger"
-            title="Failed to delete configuration"
-            isInline
-            className="pf-v6-u-mt-md"
-            data-testid="delete-configuration-error"
-          >
-            {error.message}
-          </Alert>
-        )}
-      </ModalBody>
-      <ModalFooter>
-        <Button
-          variant="danger"
-          onClick={onSubmit}
-          isDisabled={
-            isSubmitting ||
-            confirmValue.trim() !== configuration.name ||
-            !!(configuration.attachedServers && configuration.attachedServers.length > 0)
-          }
-          data-testid="delete-configuration-submit-button"
+      <p>
+        The configuration <strong>{configuration.name}</strong> will be permanently deleted from
+        namespace <strong>{configuration.namespace}</strong>.
+      </p>
+      {inUse && (
+        <Alert
+          variant="warning"
+          title="Configuration is in use"
+          isInline
+          className="pf-v6-u-mt-md"
+          data-testid="delete-configuration-in-use"
         >
-          Delete
-        </Button>
-        <Button variant="link" onClick={onClose} data-testid="delete-configuration-cancel-button">
-          Cancel
-        </Button>
-      </ModalFooter>
-    </Modal>
+          This configuration is attached to {configuration.attachedServers?.join(', ')}. Deployments
+          reference it directly — remove it from{' '}
+          {configuration.attachedServers?.length === 1 ? 'that server' : 'those servers'} before
+          deleting it.
+        </Alert>
+      )}
+      {configuration.attachmentsUnavailable && (
+        <Alert
+          variant="info"
+          title="Attachments unknown"
+          isInline
+          className="pf-v6-u-mt-md"
+          data-testid="delete-configuration-attachments-unknown"
+        >
+          You do not have permission to list guardrails servers in this project, so attachment
+          information is unavailable. Deletion is refused while any server references this
+          configuration.
+        </Alert>
+      )}
+      {!inUse && !configuration.attachmentsUnavailable && <p>It is not attached to any server.</p>}
+    </DeleteModal>
   );
 };
 

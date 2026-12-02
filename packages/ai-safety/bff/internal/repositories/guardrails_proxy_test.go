@@ -236,9 +236,12 @@ func newGuardrailTestServer(t *testing.T, checkStatus int, checkBody string, cha
 func TestGuardrailTransportDialMapWildcard(t *testing.T) {
 	// A wildcard pattern redirects every matching hostname, so a single
 	// port-forward can serve whichever guardrail is being tested.
+	var hostMutex sync.Mutex
 	var requestHost string
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hostMutex.Lock()
 		requestHost = r.Host
+		hostMutex.Unlock()
 		w.Header().Set("Content-Type", "application/json")
 		if strings.HasSuffix(r.URL.Path, "/chat/completions") {
 			w.WriteHeader(http.StatusOK)
@@ -263,6 +266,8 @@ func TestGuardrailTransportDialMapWildcard(t *testing.T) {
 	)
 	require.NoError(t, err)
 	assert.Equal(t, "passed", result.Status)
+	hostMutex.Lock()
+	defer hostMutex.Unlock()
 	assert.Equal(t, serviceHost, requestHost, "request URL host is preserved")
 }
 
@@ -270,9 +275,12 @@ func TestGuardrailTransportDialMap(t *testing.T) {
 	// A local-development dial map redirects connections for a service
 	// hostname to an alternate address (an `oc port-forward` listener) while
 	// the request URL keeps the service hostname.
+	var hostMutex sync.Mutex
 	var requestHost string
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hostMutex.Lock()
 		requestHost = r.Host
+		hostMutex.Unlock()
 		w.Header().Set("Content-Type", "application/json")
 		if strings.HasSuffix(r.URL.Path, "/chat/completions") {
 			w.WriteHeader(http.StatusOK)
@@ -300,6 +308,8 @@ func TestGuardrailTransportDialMap(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "passed", result.Status)
 	assert.Equal(t, "Paris", result.ModelResponse)
+	hostMutex.Lock()
+	defer hostMutex.Unlock()
 	assert.Equal(t, serviceHost, requestHost, "request URL host is preserved")
 }
 
@@ -313,8 +323,19 @@ func TestFetchGuardrailModelName(t *testing.T) {
 		{
 			name: "returns the first reported model id",
 			handler: func(w http.ResponseWriter, r *http.Request) {
-				require.Equal(t, "/v1/models", r.URL.Path)
-				require.Equal(t, "Bearer test-token", r.Header.Get("Authorization"))
+				// Handler goroutines must not call require (FailNow is
+				// invalid off the test goroutine): record failures and
+				// stop processing instead.
+				if r.URL.Path != "/v1/models" {
+					t.Errorf("expected /v1/models, got %s", r.URL.Path)
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
+				if auth := r.Header.Get("Authorization"); auth != "Bearer test-token" {
+					t.Errorf("expected Bearer test-token, got %q", auth)
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
 				w.Header().Set("Content-Type", "application/json")
 				_, _ = w.Write([]byte(`{"data":[{"id":"Qwen/Qwen3-VL-30B-A3B-Instruct"},{"id":"publishers/llm/models/Qwen/Qwen3-VL-30B-A3B-Instruct"}]}`))
 			},
@@ -560,13 +581,21 @@ func TestTestServerConfigChecksOnlyWithoutModel(t *testing.T) {
 			_, _ = w.Write([]byte(`{"data":[]}`))
 		case "/v1/checks":
 			var request map[string]interface{}
-			require.NoError(t, json.NewDecoder(r.Body).Decode(&request))
+			if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+				t.Errorf("invalid checks request body: %v", err)
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
 			// The checks endpoint requires a model field even when the
 			// rails never call one; the BFF sends an inert placeholder.
 			assert.Equal(t, "guardrails-checks", request["model"])
 			// The request selects the configuration under test.
 			guardrails, ok := request["guardrails"].(map[string]interface{})
-			require.True(t, ok)
+			if !ok {
+				t.Errorf("checks request guardrails is not an object")
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
 			assert.Equal(t, "my-checks-guardrail", guardrails["config_id"])
 			w.Header().Set("Content-Type", "application/json")
 			// A passed verdict: chat would run after a passed check, so

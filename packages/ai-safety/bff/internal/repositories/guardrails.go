@@ -133,6 +133,14 @@ func (r *GuardrailsRepository) GetConfiguration(
 		}
 		return nil, fmt.Errorf("error fetching guardrail configuration %s: %w", name, err)
 	}
+	// The list only includes labeled ConfigMaps; the by-name detail read
+	// applies the same filter, so an arbitrary ConfigMap cannot be
+	// fetched through the configuration detail endpoint. Report NotFound
+	// rather than Forbidden so the response does not confirm it exists.
+	if configMap.Labels["opendatahub.io/guardrails-configuration"] != "true" {
+		return nil, apierrors.NewNotFound(
+			schema.GroupResource{Group: "", Resource: "configmaps"}, name)
+	}
 
 	// Same best-effort attachment lookup as the list endpoint: an
 	// unreadable server list must not hide a readable configuration.
@@ -207,11 +215,16 @@ func (r *GuardrailsRepository) configMapServerReferencesBestEffort(
 // newConfigurationModel builds a configuration model from a ConfigMap.
 func newConfigurationModel(configMap *corev1.ConfigMap) models.GuardrailConfiguration {
 	config := models.GuardrailConfiguration{
-		Name:        configMap.Name,
-		Namespace:   configMap.Namespace,
-		Keys:        sortedKeys(configMap.Data),
-		CreatedAt:   configMap.CreationTimestamp.UTC().Format(time.RFC3339),
-		Summary:     models.GuardrailConfigSummary{},
+		Name:      configMap.Name,
+		Namespace: configMap.Namespace,
+		Keys:      sortedKeys(configMap.Data),
+		CreatedAt: configMap.CreationTimestamp.UTC().Format(time.RFC3339),
+		// Zero-value slices so both fields serialize as arrays, not
+		// null, for ConfigMaps without a config.yaml.
+		Summary: models.GuardrailConfigSummary{
+			Models:    []string{},
+			RailFlows: []models.GuardrailRailFlow{},
+		},
 		Description: strings.TrimSpace(configMap.Annotations[descriptionAnnotation]),
 		Actions:     parseAnnotationList(configMap.Annotations[actionsAnnotation]),
 		Locations:   parseAnnotationList(configMap.Annotations[locationsAnnotation]),
@@ -1052,6 +1065,32 @@ func railFlowName(flow string) string {
 // The server ignores unknown rails.config keys (a typo silently disables a
 // rail's configuration) and rejects unknown flows and missing self-check
 // prompts at config load.
+// cloneConfigMapData deep-copies a ConfigMap's string data.
+func cloneConfigMapData(data map[string]string) map[string]string {
+	if data == nil {
+		return nil
+	}
+	out := make(map[string]string, len(data))
+	for key, value := range data {
+		out[key] = value
+	}
+	return out
+}
+
+// cloneBinaryData deep-copies a ConfigMap's binary data.
+func cloneBinaryData(data map[string][]byte) map[string][]byte {
+	if data == nil {
+		return nil
+	}
+	out := make(map[string][]byte, len(data))
+	for key, value := range data {
+		copied := make([]byte, len(value))
+		copy(copied, value)
+		out[key] = copied
+	}
+	return out
+}
+
 // promptTasksFromFiles collects prompt task names declared in any YAML
 // file of a configuration's file set: prompts can live in config.yaml or
 // a separate prompts.yml, and the server satisfies a self-check flow's
@@ -1352,7 +1391,10 @@ func (r *GuardrailsRepository) CreateConfigurationFromTemplate(
 				constants.TemplateSourceAnnotation: fmt.Sprintf("%s/%s", templateNamespace, request.TemplateName),
 			},
 		},
-		Data: template.Data,
+		// Deep-copy the source data (and any binary assets) so the
+		// clone's config.yaml replacement never mutates the template.
+		Data:       cloneConfigMapData(template.Data),
+		BinaryData: cloneBinaryData(template.BinaryData),
 	}
 
 	// The provided config.yaml (when the user edited the template's in the
@@ -1935,11 +1977,16 @@ func mainModelNameFromConfig(configYAML string) string {
 
 func newTemplateModel(configMap *corev1.ConfigMap) models.GuardrailTemplate {
 	template := models.GuardrailTemplate{
-		Name:        configMap.Name,
-		Namespace:   configMap.Namespace,
-		Keys:        sortedKeys(configMap.Data),
-		CreatedAt:   configMap.CreationTimestamp.UTC().Format(time.RFC3339),
-		Summary:     models.GuardrailConfigSummary{},
+		Name:      configMap.Name,
+		Namespace: configMap.Namespace,
+		Keys:      sortedKeys(configMap.Data),
+		CreatedAt: configMap.CreationTimestamp.UTC().Format(time.RFC3339),
+		// Zero-value slices so both fields serialize as arrays, not
+		// null, for ConfigMaps without a config.yaml.
+		Summary: models.GuardrailConfigSummary{
+			Models:    []string{},
+			RailFlows: []models.GuardrailRailFlow{},
+		},
 		Description: strings.TrimSpace(configMap.Annotations[descriptionAnnotation]),
 		Actions:     parseAnnotationList(configMap.Annotations[actionsAnnotation]),
 		Locations:   parseAnnotationList(configMap.Annotations[locationsAnnotation]),

@@ -121,9 +121,10 @@ type EnvConfig struct {
 
 	// GuardrailsRouteSuffix is a local-development override for reaching
 	// guardrail services through their OpenShift routes instead of the
-	// cluster-internal service URLs: every deployment exposes a route at
-	// "<name>-<namespace>.<suffix>", reachable from outside the cluster. The
-	// BFF rewrites the validated service endpoint to the route URL. Route
+	// cluster-internal service URLs. The deployment must already expose a
+	// route (spec.exposeRoute: true) — setting the suffix rewrites the
+	// endpoint but does not create one. The BFF rewrites the validated
+	// service endpoint to the route URL. Route
 	// certificates are signed by the ingress operator CA, not the service
 	// CA — trust it by passing its certificate through BundlePaths. Example:
 	//   GUARDRAILS_ROUTE_SUFFIX="apps.example.com" BUNDLE_PATHS=~/router-ca.pem

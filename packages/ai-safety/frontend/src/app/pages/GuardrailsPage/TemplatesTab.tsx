@@ -68,6 +68,7 @@ const TemplateCard: React.FC<TemplateCardProps> = ({ template, onSelect }) => {
           onSelect(template);
         }
       }}
+      isFullHeight
       className="guardrails-template-card"
       data-testid={`guardrails-template-card-${displayName}`}
     >

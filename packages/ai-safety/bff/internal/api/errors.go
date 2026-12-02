@@ -70,6 +70,9 @@ func (app *App) readRequestBody(w http.ResponseWriter, r *http.Request) ([]byte,
 func (app *App) unauthorizedResponse(w http.ResponseWriter, r *http.Request, message string) {
 	app.logger.Warn("Unauthorized", "message", message, "method", r.Method, "uri", r.URL.RequestURI())
 
+	// RFC 9110: a 401 carries a WWW-Authenticate challenge for the
+	// route's authentication scheme; the BFF authenticates bearers.
+	w.Header().Set("WWW-Authenticate", `Bearer realm="dashboard"`)
 	httpError := &HTTPError{StatusCode: http.StatusUnauthorized, Error: ErrorPayload{Code: strconv.Itoa(http.StatusUnauthorized), Message: "Unauthorized"}}
 	app.errorResponse(w, r, httpError)
 }

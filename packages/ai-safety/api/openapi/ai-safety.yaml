@@ -171,12 +171,14 @@ paths:
         Lists every guardrail configuration in the namespace: any ConfigMap
         with the guardrails label, whether authored as YAML, copied from a
         catalog template, or left behind by a detached server. Each
-        configuration records which servers reference it.
+        configuration records which servers reference it; when the
+        requester cannot list guardrails servers, attachment information
+        is reported as unavailable and an omitted attachment list must not
+        be read as proof that a configuration is detached.
     post:
       tags:
         - Guardrails
       parameters:
-        - $ref: '#/components/parameters/namespaceRequired'
       requestBody:
         required: true
         content:
@@ -403,10 +405,12 @@ paths:
       summary: Create or Update a Guardrails Server
       description: >-
         Creates or updates a guardrails server to match the requested
-        state in one atomic operation: the nemoConfigs list is set to
-        exactly the requested configurations (with the designated
-        default). The integration mode and server-wide model apply to
-        creation only.
+        state in one atomic operation. With attachOnly false or omitted,
+        nemoConfigs is set to exactly the requested configurations (with
+        the designated default); with attachOnly true, the requested
+        configurations are merged into the server's current hosted set.
+        The integration mode and server-wide model apply to creation
+        only.
     get:
       tags:
         - Guardrails
@@ -902,6 +906,15 @@ components:
         - railFlows
         - promptCount
         - passthrough
+      example:
+        modelCount: 1
+        models:
+          - openai/my-model (main)
+        railFlows:
+          - category: input
+            flow: hf classifier check input
+        promptCount: 0
+        passthrough: false
       properties:
         modelCount:
           description: Number of model entries declared in the config.
@@ -1044,6 +1057,22 @@ components:
           default: false
     GuardrailConfigurationDetail:
       description: A guardrail configuration with its full file contents.
+      example:
+        name: my-pii-guardrail
+        namespace: my-project
+        createdAt: '2026-11-30T10:30:00Z'
+        summary:
+          modelCount: 0
+          models: []
+          railFlows: []
+          promptCount: 0
+          passthrough: true
+        attachedServers: []
+        files:
+          - key: config.yaml
+            content: 'passthrough: true'
+        templateName: default-pii
+        templateNamespace: redhat-ods-applications
       allOf:
         - $ref: '#/components/schemas/GuardrailConfiguration'
         - type: object
@@ -1063,6 +1092,9 @@ components:
       required:
         - name
         - namespace
+      anyOf:
+        - required: [configYAML]
+        - required: [templateName]
       properties:
         name:
           description: Name of the configuration ConfigMap.
@@ -1520,6 +1552,10 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/Error'
+          example:
+            error:
+              code: '413'
+              message: Request body too large
     Unauthorized:
       content:
         application/json:

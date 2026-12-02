@@ -1,7 +1,6 @@
 import React from 'react';
 import {
   Alert,
-  Button,
   Form,
   FormGroup,
   Label,
@@ -11,6 +10,7 @@ import {
   ModalHeader,
   TextArea,
 } from '@patternfly/react-core';
+import { DashboardModalFooter } from '@odh-dashboard/ui-core';
 import { testGuardrailServerConfig } from '~/app/api/guardrails';
 import { GuardrailServerConfig, GuardrailTestResult } from '~/app/types';
 
@@ -146,18 +146,15 @@ const TestGuardrailModal: React.FC<TestGuardrailModalProps> = ({
         )}
       </ModalBody>
       <ModalFooter>
-        <Button
-          variant="primary"
-          onClick={onRunTest}
-          isDisabled={message.trim() === '' || isRunning}
-          isLoading={isRunning}
-          data-testid="guardrail-test-run-button"
-        >
-          Run test
-        </Button>
-        <Button variant="link" onClick={onClose} data-testid="guardrail-test-cancel-button">
-          Close
-        </Button>
+        <DashboardModalFooter
+          submitLabel="Run test"
+          onSubmit={onRunTest}
+          onCancel={onClose}
+          isSubmitDisabled={message.trim() === '' || isRunning}
+          isSubmitLoading={isRunning}
+          submitButtonTestId="guardrail-test-run-button"
+          cancelButtonTestId="guardrail-test-cancel-button"
+        />
       </ModalFooter>
     </Modal>
   );

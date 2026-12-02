@@ -198,6 +198,12 @@ func (app *App) UpdateGuardrailConfigurationHandler(w http.ResponseWriter, r *ht
 		app.badRequestResponse(w, r, fmt.Errorf("invalid request body: %w", err))
 		return
 	}
+	// A JSON null body decodes to a zero request without error; it is
+	// not a valid update.
+	if strings.TrimSpace(string(body)) == "null" {
+		app.badRequestResponse(w, r, fmt.Errorf("request body must be an object"))
+		return
+	}
 	// configYAML is optional on update: omitting it performs a
 	// description-only edit without re-validating the existing YAML.
 	client, err := app.kubernetesClientFactory.GetClient(ctx)

@@ -45,25 +45,25 @@ make run LOG_LEVEL=DEBUG
 
 ## Flags / Environment Variables
 
-| Flag | Env Var | Description |
-|------|---------|-------------|
-| `-port` | `PORT` | Listen port (default 4000) |
-| `-deployment-mode` | `DEPLOYMENT_MODE` | `standalone` or `integrated` (default `standalone`) |
-| `-dev-mode` | `DEV_MODE` | Enables relaxed behaviors (namespaces listing, etc.) |
-| `-mock-k8s-client` | `MOCK_K8S_CLIENT` | Use in‑memory stub for namespace/user resolution |
-| `-static-assets-dir` | `STATIC_ASSETS_DIR` | Directory to serve single‑page frontend assets |
-| `-log-level` | `LOG_LEVEL` | ERROR, WARN, INFO, DEBUG (default INFO) |
-| `-allowed-origins` | `ALLOWED_ORIGINS` | Comma separated CORS origins |
-| `-auth-method` | `AUTH_METHOD` | `user_token` (default and the supported deployment mode) or `internal` (local development only — some endpoints, including guardrail testing, are refused in this mode) |
-| `-auth-token-header` | `AUTH_TOKEN_HEADER` | Header to read token from (default `x-forwarded-access-token` for ODH) |
-| `-auth-token-prefix` | `AUTH_TOKEN_PREFIX` | Expected value prefix (default empty for ODH; use `Bearer` with standard `Authorization`) |
-| `-cert-file` | `CERT_FILE` | TLS certificate path (enables TLS when paired with key) |
-| `-key-file` | `KEY_FILE` | TLS key path |
-| `-insecure-skip-verify` | `INSECURE_SKIP_VERIFY` | Skip upstream TLS verify (dev only) |
-| `-mock-bff-clients` | `MOCK_BFF_CLIENTS` | Use mock BFF clients (no real HTTP calls to other BFFs) |
-| `-guardrails-template-namespace` | `GUARDRAILS_TEMPLATE_NAMESPACE` | Namespace holding the guardrail template ConfigMaps (default `redhat-ods-applications`) |
-| `-guardrails-dial-map` | `GUARDRAILS_DIAL_MAP` | Local dev only: map guardrail service hostnames to alternate dial addresses (see below) |
-| `-guardrails-route-suffix` | `GUARDRAILS_ROUTE_SUFFIX` | Local dev only: reach guardrails through routes (`<name>-<namespace>.<suffix>`) instead of service URLs; trust the ingress CA via `BUNDLE_PATHS` (see below) |
+| Flag                             | Env Var                         | Description                                                                                                                                                             |
+| -------------------------------- | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `-port`                          | `PORT`                          | Listen port (default 4000)                                                                                                                                              |
+| `-deployment-mode`               | `DEPLOYMENT_MODE`               | `standalone` or `integrated` (default `standalone`)                                                                                                                     |
+| `-dev-mode`                      | `DEV_MODE`                      | Enables relaxed behaviors (namespaces listing, etc.)                                                                                                                    |
+| `-mock-k8s-client`               | `MOCK_K8S_CLIENT`               | Use in‑memory stub for namespace/user resolution                                                                                                                        |
+| `-static-assets-dir`             | `STATIC_ASSETS_DIR`             | Directory to serve single‑page frontend assets                                                                                                                          |
+| `-log-level`                     | `LOG_LEVEL`                     | ERROR, WARN, INFO, DEBUG (default INFO)                                                                                                                                 |
+| `-allowed-origins`               | `ALLOWED_ORIGINS`               | Comma separated CORS origins                                                                                                                                            |
+| `-auth-method`                   | `AUTH_METHOD`                   | `user_token` (default and the supported deployment mode) or `internal` (local development only — some endpoints, including guardrail testing, are refused in this mode) |
+| `-auth-token-header`             | `AUTH_TOKEN_HEADER`             | Header to read token from (default `x-forwarded-access-token` for ODH)                                                                                                  |
+| `-auth-token-prefix`             | `AUTH_TOKEN_PREFIX`             | Expected value prefix (default empty for ODH; use `Bearer` with standard `Authorization`)                                                                               |
+| `-cert-file`                     | `CERT_FILE`                     | TLS certificate path (enables TLS when paired with key)                                                                                                                 |
+| `-key-file`                      | `KEY_FILE`                      | TLS key path                                                                                                                                                            |
+| `-insecure-skip-verify`          | `INSECURE_SKIP_VERIFY`          | Skip upstream TLS verify (dev only)                                                                                                                                     |
+| `-mock-bff-clients`              | `MOCK_BFF_CLIENTS`              | Use mock BFF clients (no real HTTP calls to other BFFs)                                                                                                                 |
+| `-guardrails-template-namespace` | `GUARDRAILS_TEMPLATE_NAMESPACE` | Namespace holding the guardrail template ConfigMaps (default `redhat-ods-applications`)                                                                                 |
+| `-guardrails-dial-map`           | `GUARDRAILS_DIAL_MAP`           | Local dev only: map guardrail service hostnames to alternate dial addresses (see below)                                                                                 |
+| `-guardrails-route-suffix`       | `GUARDRAILS_ROUTE_SUFFIX`       | Local dev only: reach guardrails through routes (`<name>-<namespace>.<suffix>`) instead of service URLs; trust the ingress CA via `BUNDLE_PATHS` (see below)            |
 
 TLS: If both `cert-file` and `key-file` are provided the server starts with HTTPS.
 
@@ -103,15 +103,12 @@ port-forward procedure above for those). Route certificates are signed by
 the ingress operator CA. The extracted bundle below is a convenience for
 local development; on a managed cluster, prefer obtaining the ingress CA
 bundle from your cluster administrator or the cluster's documentation
-rather than trusting the chain observed on the wire:
+rather than trusting the chain observed on the wire.
 
 ```shell
-# One time: extract the router CA from the served certificate chain
-openssl s_client -connect <any-route-host>:443 -servername <any-route-host> -showcerts </dev/null 2>/dev/null \
-  | awk '/BEGIN CERTIFICATE/,/END CERTIFICATE/{print}' > ~/guardrails-router-ca.pem
-
-# Every session — no port-forwards, no dial map
-GUARDRAILS_ROUTE_SUFFIX="<apps-domain>" BUNDLE_PATHS=~/guardrails-router-ca.pem make run
+# Every session — no port-forwards, no dial map. Omit BUNDLE_PATHS when
+# the system trust store already trusts the route certificate.
+GUARDRAILS_ROUTE_SUFFIX="<apps-domain>" BUNDLE_PATHS=<path/to/router-ca.pem> make run
 ```
 
 Route mode takes precedence over the dial map. Unset (the default, and
@@ -204,7 +201,7 @@ Two modes are supported (flag `--auth-method` / env `AUTH_METHOD`):
 - **user_token** (default, recommended): extracts a bearer token from the configured header (default `x-forwarded-access-token` for ODH/RHOAI) and performs SelfSubjectAccessReview. This is the standard authentication method for ODH/RHOAI deployments and is recommended for most use cases including mock/development mode.
 - **internal** (local development only): impersonates the provided `kubeflow-userid` (and optional `kubeflow-groups`) headers using a cluster or local kubeconfig credential. This module deploys with `user_token`; internal mode is a local-development convenience whose permission model is weaker (Kubernetes sees the backend's credential, not the requester's), and some endpoints — including guardrail testing, which forwards the requester's credential to the guardrail workload — are refused in it.
 
-> **Note:** For local development in mock mode, use `user_token` authentication (the default). The `internal` mode is only needed for Kubeflow-specific deployments.
+> **Note:** For local development in mock mode, use `user_token` authentication (the default).
 
 ### Overriding token header / prefix
 
@@ -271,7 +268,7 @@ For local Kubeflow installations with self-signed certificates, you may need to 
 ```yaml
 env:
   - name: INSECURE_SKIP_VERIFY
-    value: "true"
+    value: 'true'
 ```
 
 **Local development:**

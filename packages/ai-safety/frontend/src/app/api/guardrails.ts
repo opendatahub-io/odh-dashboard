@@ -196,6 +196,7 @@ export const createGuardrailConfiguration = (
       ...(request.configYAML ? { configYAML: request.configYAML } : {}),
       ...(request.templateName ? { templateName: request.templateName } : {}),
       ...(request.templateNamespace ? { templateNamespace: request.templateNamespace } : {}),
+      ...(request.model ? { model: request.model } : {}),
     }),
   ).then((response) => {
     if (isModArchResponse<GuardrailConfiguration>(response)) {
