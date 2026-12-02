@@ -16,6 +16,7 @@ const UserMenu: FC<UserMenuProps> = ({ userName, onSignOut }) => {
       popperProps={{ position: 'right' }}
       isOpen={isOpen}
       onOpenChange={setIsOpen}
+      shouldFocusToggleOnSelect
       toggle={(toggleRef) => (
         <MenuToggle
           ref={toggleRef}

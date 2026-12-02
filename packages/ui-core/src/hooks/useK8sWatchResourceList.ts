@@ -9,9 +9,11 @@ import {
 import { isK8sStatus, K8sStatusError, type K8sWatchResult } from '@odh-dashboard/k8s-core';
 import {
   getWatchLeaseKey,
+  supportsWatch,
   WatchLeaseContext,
   WatchRetentionStatusValue,
   type K8sWatchOptions,
+  type WatchLeaseRequest,
 } from '../watch/watchLeaseRegistry';
 
 // The SDK can return undefined while discovery is pending or when no model matches.
@@ -85,21 +87,28 @@ const useK8sWatchResourceList = <T extends K8sResourceCommon[]>(
     registry && !initModel ? resource?.groupVersionKind || resource?.kind : undefined;
   const [discoveredModel] = useOptionalK8sModel(modelReference ?? '');
   const resolvedModel = initModel ?? discoveredModel;
-  // The SDK watch ID omits transport options, metadata mode, and the model's plural.
+  // The SDK watch ID omits transport options, metadata mode, and the model's plural and verbs.
   const request = resource == null ? undefined : { resource, model: resolvedModel };
   const hasWatchRequest = request !== undefined;
   const hasExplicitTransportOptions = options !== undefined;
   const requestsPartialMetadata = resource?.partialMetadata === true;
-  const hasConflictingWatchPlural =
+  const hasResolvedModel = resolvedModel !== undefined;
+  const conflictsWithResolvedModel = ({ model: retainedModel }: WatchLeaseRequest): boolean => {
+    if (!hasResolvedModel || retainedModel === undefined) {
+      return false;
+    }
+
+    const hasDifferentPlural = retainedModel.plural !== resolvedModel.plural;
+    const hasDifferentWatchSupport = supportsWatch(retainedModel) !== supportsWatch(resolvedModel);
+    return hasDifferentPlural || hasDifferentWatchSupport;
+  };
+  const hasConflictingWatchModel =
     hasWatchRequest &&
-    resolvedModel !== undefined &&
-    registry?.hasMatchingWatch(
-      request,
-      (entry) => entry.model !== undefined && entry.model.plural !== resolvedModel.plural,
-    ) === true;
+    hasResolvedModel &&
+    registry?.hasMatchingWatch(request, conflictsWithResolvedModel) === true;
   const requiresUnretainedWatch =
     hasWatchRequest &&
-    (hasExplicitTransportOptions || requestsPartialMetadata || hasConflictingWatchPlural);
+    (hasExplicitTransportOptions || requestsPartialMetadata || hasConflictingWatchModel);
   useWatchHandoffEffect(() => {
     // Disable retention before sibling consumers can acquire leases in their effects.
     if (requiresUnretainedWatch) {

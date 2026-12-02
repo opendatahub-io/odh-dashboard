@@ -21,7 +21,13 @@ const mockSdkWatch = jest.mocked(useK8sWatchResource);
 const activeWatchRefs = new Set<symbol>();
 const sdkWatches = new Map<
   string,
-  { refs: number; options?: K8sWatchOptions; partialMetadata?: boolean; plural?: string }
+  {
+    refs: number;
+    options?: K8sWatchOptions;
+    partialMetadata?: boolean;
+    plural?: string;
+    verbs?: K8sModelCommon['verbs'];
+  }
 >();
 
 const model: K8sModelCommon = {
@@ -85,6 +91,7 @@ describe('SharedWatchProvider', () => {
           options,
           partialMetadata,
           plural: resolvedModel?.plural,
+          verbs: resolvedModel?.verbs,
         };
         watch.refs += 1;
         sdkWatches.set(key, watch);
@@ -336,6 +343,33 @@ describe('SharedWatchProvider', () => {
         </SharedWatchProvider>,
       );
       expect([...sdkWatches.values()]).toMatchObject([{ refs: 1, plural: nextModel.plural }]);
+    },
+  );
+
+  it.each([false, true])(
+    'should restart when the model changes watch support (previously supported: %s)',
+    (previouslySupported) => {
+      const previousModel: K8sModelCommon = {
+        ...model,
+        verbs: previouslySupported ? ['watch'] : ['list'],
+      };
+      const nextModel: K8sModelCommon = {
+        ...model,
+        verbs: previouslySupported ? ['list'] : ['watch'],
+      };
+      const { rerender } = render(
+        <SharedWatchProvider>
+          <LeaseConsumer watchModel={previousModel} />
+        </SharedWatchProvider>,
+      );
+
+      rerender(
+        <SharedWatchProvider>
+          <LeaseConsumer watchModel={nextModel} />
+        </SharedWatchProvider>,
+      );
+
+      expect([...sdkWatches.values()]).toMatchObject([{ refs: 1, verbs: nextModel.verbs }]);
     },
   );
 

@@ -4,8 +4,9 @@
  * of issuing another list request and opening a new connection.
  *
  * The provider releases its leases for explicit transport options, metadata-only
- * requests, or a plural change on the same SDK watch ID. Existing subscriptions
- * can continue while the leases drain. Retention resumes when the provider remounts.
+ * requests, or changes to the model's endpoint or watch support. Existing
+ * subscriptions can continue while the leases drain. Retention resumes when the
+ * provider remounts.
  */
 import * as React from 'react';
 import {

@@ -1,5 +1,6 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import UserMenu from '../UserMenu';
 
 describe('UserMenu', () => {
@@ -15,17 +16,23 @@ describe('UserMenu', () => {
     expect(screen.getByTestId('user-menu-toggle')).toHaveAccessibleName('User');
   });
 
-  it('should close the menu and call onSignOut when the sign-out action is selected', async () => {
+  it('should close the menu, call onSignOut, and restore focus after keyboard selection', async () => {
+    const user = userEvent.setup();
     const onSignOut = jest.fn();
     render(<UserMenu userName="dev@redhat.com" onSignOut={onSignOut} />);
 
-    fireEvent.click(screen.getByTestId('user-menu-toggle'));
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'Log out' }));
+    const toggle = screen.getByTestId('user-menu-toggle');
+    await user.tab();
+    expect(toggle).toHaveFocus();
+    await user.keyboard('[Enter][ArrowDown]');
+    expect(await screen.findByRole('menuitem', { name: 'Log out' })).toHaveFocus();
+    await user.keyboard('[Enter]');
 
     expect(onSignOut).toHaveBeenCalledTimes(1);
-    expect(screen.getByTestId('user-menu-toggle')).toHaveAttribute('aria-expanded', 'false');
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
     await waitFor(() => {
       expect(screen.queryByRole('menuitem', { name: 'Log out' })).not.toBeInTheDocument();
     });
+    expect(toggle).toHaveFocus();
   });
 });

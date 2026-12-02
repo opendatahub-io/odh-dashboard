@@ -82,7 +82,11 @@ const getGroupVersionKindRef = (
   return gvk ? [gvk.group || CORE_API_GROUP, gvk.version, gvk.kind] : [];
 };
 
-/** Keys leases by resource, model endpoint, and transport options. */
+// The SDK tries WebSocket watching when a model does not specify verbs.
+export const supportsWatch = (model: K8sModelCommon): boolean =>
+  model.verbs?.includes('watch') ?? true;
+
+/** Keys leases by resource, model endpoint, watch support, and transport options. */
 export const getWatchLeaseKey = (
   resource: WatchK8sResource,
   model?: K8sModelCommon,
@@ -91,6 +95,7 @@ export const getWatchLeaseKey = (
   stableStringify({
     gvk: getGroupVersionKindRef(resource, model),
     plural: model?.plural,
+    supportsWatch: model && supportsWatch(model),
     // The SDK serializes selectors in insertion order when building its watch ID.
     resource: { ...resource, selector: JSON.stringify(resource.selector) },
     options,
