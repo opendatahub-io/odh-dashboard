@@ -1,6 +1,7 @@
 import { McpPrerequisiteState } from '~/odh/types/mcpDeploymentTypes';
 import {
   getDefaultConfigMaps,
+  getDeployPrerequisites,
   getPrerequisiteDescription,
   getPrerequisiteNames,
   getPrerequisiteRows,
@@ -11,6 +12,76 @@ import {
 } from '~/odh/utils/mcpDeployPrerequisites';
 
 const { PROJECT, ENVIRONMENT } = McpPrerequisiteGroup;
+
+describe('getDeployPrerequisites', () => {
+  const envVar = (name: string, required?: boolean) => ({
+    name,
+    description: `About ${name}`,
+    required,
+  });
+
+  it('should return nothing when the entry describes nothing', () => {
+    expect(getDeployPrerequisites()).toBeUndefined();
+    expect(getDeployPrerequisites({ defaultPort: 8080 })).toBeUndefined();
+  });
+
+  it('should leave the prerequisites as they are when they list every variable', () => {
+    const prerequisites = {
+      serviceAccount: { required: true, suggestedName: 'mcp-viewer' },
+      environmentVariables: [envVar('DB_HOST', true), envVar('DB_PORT', false)],
+    };
+    expect(
+      getDeployPrerequisites({
+        prerequisites,
+        requiredEnvironmentVariables: [envVar('DB_HOST', false)],
+        optionalEnvironmentVariables: [envVar('DB_PORT', true)],
+      }),
+    ).toBe(prerequisites);
+  });
+
+  it('should list the variables of a server that has no prerequisites', () => {
+    expect(
+      getDeployPrerequisites({
+        requiredEnvironmentVariables: [envVar('FEAST_URL')],
+        optionalEnvironmentVariables: [envVar('FEAST_TIMEOUT'), envVar('FEAST_LOG_LEVEL')],
+      })?.environmentVariables,
+    ).toEqual([
+      envVar('FEAST_URL', true),
+      envVar('FEAST_TIMEOUT', false),
+      envVar('FEAST_LOG_LEVEL', false),
+    ]);
+  });
+
+  it('should add the variables only the other lists have, after the ones already listed', () => {
+    const prerequisites = {
+      secrets: [{ name: 'azure-credentials', description: 'Credentials' }],
+      environmentVariables: [envVar('AZURE_TENANT_ID', true)],
+    };
+    expect(
+      getDeployPrerequisites({
+        prerequisites,
+        requiredEnvironmentVariables: [envVar('HOME', true), envVar('AZURE_TENANT_ID', true)],
+        optionalEnvironmentVariables: [envVar('LOG_LEVEL', false)],
+      }),
+    ).toEqual({
+      secrets: prerequisites.secrets,
+      environmentVariables: [
+        envVar('AZURE_TENANT_ID', true),
+        envVar('HOME', true),
+        envVar('LOG_LEVEL', false),
+      ],
+    });
+  });
+
+  it("should take a variable's own flag over the list it is in", () => {
+    expect(
+      getDeployPrerequisites({
+        requiredEnvironmentVariables: [envVar('DB_NAME', false), envVar('DB_USER')],
+        optionalEnvironmentVariables: [envVar('TRANSPORT', true), envVar('DB_USER', false)],
+      })?.environmentVariables,
+    ).toEqual([envVar('DB_NAME', false), envVar('DB_USER', false), envVar('TRANSPORT', true)]);
+  });
+});
 
 describe('getPrerequisiteRows', () => {
   it('should return no rows when there are no prerequisites', () => {

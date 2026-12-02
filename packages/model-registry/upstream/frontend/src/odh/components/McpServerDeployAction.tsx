@@ -6,6 +6,7 @@ import type { McpServer } from '~/app/mcpServerCatalogTypes';
 import useMcpServerDeployAvailable from '~/odh/hooks/useMcpServerDeployAvailable';
 import useMcpServerConverter from '~/odh/hooks/useMcpServerConverter';
 import { mcpServerCRToYaml } from '~/odh/utils/mcpServerYaml';
+import { getDeployPrerequisites } from '~/odh/utils/mcpDeployPrerequisites';
 import { McpDeployModalData } from '~/odh/types/mcpDeploymentTypes';
 import McpDeployModal from '~/odh/components/McpDeployModal';
 import McpDeployButton, { DeployButtonState } from '~/odh/components/McpDeployButton';
@@ -32,6 +33,11 @@ const McpServerDeployAction: React.FC<{
           }
         : undefined,
     [crData, server.data?.version],
+  );
+
+  const prerequisites = React.useMemo(
+    () => getDeployPrerequisites(server.data?.runtimeMetadata),
+    [server.data?.runtimeMetadata],
   );
 
   const buttonState = React.useMemo<DeployButtonState>(() => {
@@ -66,7 +72,7 @@ const McpServerDeployAction: React.FC<{
       {openModal && (
         <McpDeployModal
           data={prefillData}
-          prerequisites={server.data?.runtimeMetadata?.prerequisites}
+          prerequisites={prerequisites}
           isLoading={!crLoaded && !crError}
           loadError={crError}
           onClose={() => setOpenModal(false)}

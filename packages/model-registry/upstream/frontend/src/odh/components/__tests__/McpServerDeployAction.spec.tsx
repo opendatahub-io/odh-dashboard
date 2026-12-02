@@ -101,6 +101,23 @@ describe('McpServerDeployAction', () => {
     expect(props.prerequisites).toBe(prerequisites);
   });
 
+  it('should pass the variables the entry lists outside its prerequisites to the deploy modal', async () => {
+    renderAction({
+      ...server,
+      runtimeMetadata: {
+        optionalEnvironmentVariables: [{ name: 'FEAST_MCP_TIMEOUT', description: 'Timeout' }],
+      },
+    });
+
+    await userEvent.click(getButton());
+    const props = mockMcpDeployModal.mock.calls[mockMcpDeployModal.mock.calls.length - 1][0];
+    expect(props.prerequisites).toEqual({
+      environmentVariables: [
+        { name: 'FEAST_MCP_TIMEOUT', description: 'Timeout', required: false },
+      ],
+    });
+  });
+
   it('should block Deploy with a tooltip when MCP Lifecycle is not available', async () => {
     mockUseMcpServerDeployAvailable.mockReturnValue({ available: false, loaded: true });
     renderAction();

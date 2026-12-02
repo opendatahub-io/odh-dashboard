@@ -2,6 +2,7 @@ import type {
   McpConfigMapKey,
   McpConfigMapRequirement,
   McpPrerequisites,
+  McpRuntimeMetadata,
   McpSecretKey,
 } from '~/app/mcpServerCatalogTypes';
 import {
@@ -67,6 +68,39 @@ export const getDefaultConfigMaps = (prerequisites?: McpPrerequisites): McpDeplo
     const data = getDefaultConfigMapData(configMap);
     return data ? [{ name: configMap.name, data }] : [];
   });
+
+/**
+ * The catalog entry's prerequisites, with every environment variable the entry describes.
+ * Its three variable lists are written by hand and can disagree, so the ones only the other
+ * two lists have are added, by the rules the BFF's mergeEnvVars writes the YAML with.
+ */
+export const getDeployPrerequisites = (
+  runtimeMetadata?: McpRuntimeMetadata,
+): McpPrerequisites | undefined => {
+  const prerequisites = runtimeMetadata?.prerequisites;
+  const listed = prerequisites?.environmentVariables ?? [];
+  const required = runtimeMetadata?.requiredEnvironmentVariables ?? [];
+  const described = [...required, ...(runtimeMetadata?.optionalEnvironmentVariables ?? [])];
+  // A variable's own flag wins over the list it is in.
+  const isRequired = (name: string): boolean =>
+    described.find((envVar) => envVar.name === name && typeof envVar.required === 'boolean')
+      ?.required ?? required.some((envVar) => envVar.name === name);
+  const added = described.filter(
+    (envVar, index) =>
+      !listed.some((other) => other.name === envVar.name) &&
+      described.findIndex((other) => other.name === envVar.name) === index,
+  );
+  if (added.length === 0) {
+    return prerequisites;
+  }
+  return {
+    ...prerequisites,
+    environmentVariables: [
+      ...listed,
+      ...added.map((envVar) => ({ ...envVar, required: isRequired(envVar.name) })),
+    ],
+  };
+};
 
 /** Rows for the deploy modal's prerequisites panel, from the catalog entry's prerequisites. */
 export const getPrerequisiteRows = (prerequisites?: McpPrerequisites): McpPrerequisiteRow[] => {
