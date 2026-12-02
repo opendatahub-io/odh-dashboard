@@ -681,16 +681,29 @@ def normalize(result_path, side_dir, manifest_path, transcripts_dir):
     if challenger_failed and adjudicated is not None and len(audit["as_raised"]) == len(audit["adjudicated"]):
         identity = lambda f: (f["category"], f["file"], f.get("line"), f["description"])
         place = lambda f: (f["category"], f["file"], f.get("line"))
-        decisions = {}
-        by_place = {}
+        pairs = []
         for raw_in, raw_out in zip(audit["as_raised"], audit["adjudicated"]):
             before = clean_finding(raw_in, strict=True)
             after = clean_finding(raw_out, strict=True)
             action = raw_out.get("challenger_action") if isinstance(raw_out, dict) else None
             if before and after and action in CHALLENGER_ACTIONS:
-                decision = (action, after["severity"], isinstance(raw_out.get("merged_into"), dict))
-                decisions.setdefault(identity(before), decision)
-                by_place.setdefault(place(before), []).append(decision)
+                target = raw_out.get("merged_into") if action == "merged" else None
+                pairs.append((before, after, action, target if isinstance(target, dict) else None))
+        # A finding counts as absorbed by a merge only when its merged_into
+        # names a finding the audit keeps. Anything else (an empty target, one
+        # that points nowhere, or at a finding that was itself removed) leaves
+        # the finding standing.
+        survivors = {place(after) for _, after, action, target in pairs
+                     if action not in ("removed", "justified") and target is None}
+        decisions = {}
+        by_place = {}
+        for before, after, action, target in pairs:
+            absorbed = bool(target) and (
+                text(target.get("category")), text(target.get("file")) or "N/A",
+                positive_int(target.get("line")) or None) in survivors
+            decision = (action, after["severity"], absorbed)
+            decisions.setdefault(identity(before), decision)
+            by_place.setdefault(place(before), []).append(decision)
 
         def decision_for(finding):
             """The audit's decision on a result finding. The orchestrator can
@@ -711,7 +724,12 @@ def normalize(result_path, side_dir, manifest_path, transcripts_dir):
                 action, severity, absorbed = decision_for(finding) or ("kept", finding["severity"], False)
                 if action in ("removed", "justified") or absorbed:
                     continue
-                if action == "downgraded" and SEVERITIES.index(severity) > SEVERITIES.index(finding["severity"]):
+                lower = SEVERITIES.index(severity) > SEVERITIES.index(finding["severity"])
+                higher = SEVERITIES.index(severity) < SEVERITIES.index(finding["severity"])
+                # A merge keeps the higher severity of its inputs, so the
+                # survivor takes the audit's severity when the absorbed
+                # finding was the more severe one.
+                if (action == "downgraded" and lower) or (action == "merged" and higher):
                     finding = dict(finding, severity=severity)
                 decided.append(finding)
             agent_findings = decided
@@ -4887,6 +4905,40 @@ Draft202012Validator(json.load(open(sys.argv[1], encoding='utf-8'))).validate(js
     '([.findings[] | select(.category != "sub-agent-failure") | .file] == ["a.ts","b.ts","c.ts","d.ts"])
      and .producers.challenger.status == "failed"
      and ((.inspected.could_not_verify // []) | index("The challenger did not return in time, so its decisions were taken from the audit it had already written.") | not)'
+
+  # A merge in the audit: the absorbed finding goes and the survivor takes
+  # the higher severity, so a blocking finding merged into a minor one still
+  # blocks.
+  norm_setup challenger-timeout-merge
+  cm_low='{"severity":"low","category":"logic-error","file":"a.ts","line":3,"description":"The guard looks loose.","actionable":true,"dimension":"correctness"}'
+  cm_high='{"severity":"high","category":"logic-error","file":"a.ts","line":3,"description":"The guard lets an empty id through.","actionable":true,"dimension":"security"}'
+  cm_other='{"severity":"high","category":"edge-case","file":"b.ts","line":4,"description":"An empty list is not handled.","actionable":true,"dimension":"correctness"}'
+  jq --argjson f "[${cm_low},${cm_high},${cm_other},${ct_fail}]" '.findings = $f' "${case_dir}/output/agent-result.json" > "${case_dir}/r.json" && mv "${case_dir}/r.json" "${case_dir}/output/agent-result.json"
+  cm_audit() { # cm_audit <merged_into for the high finding> <merged_into for the other finding>
+    jq -n --argjson low "${cm_low}" --argjson high "${cm_high}" --argjson other "${cm_other}" --argjson t1 "$1" --argjson t2 "$2" \
+      '{as_raised: [$low, $high, $other],
+        adjudicated: [
+          ($low | .severity = "high") + {challenger_action: "merged", challenger_reason: "Same defect reported twice."},
+          $high + {challenger_action: "merged", challenger_reason: "Same defect reported twice.", merged_into: $t1},
+          $other + {challenger_action: "kept", challenger_reason: "Confirmed."} + (if $t2 then {merged_into: $t2} else {} end)]}' \
+      > "${case_dir}/output/odh/challenger.json"
+  }
+  cm_audit '{"category":"logic-error","file":"a.ts","line":3}' null
+  norm_run
+  norm_expect "a merge applied from the audit keeps the higher severity on the survivor" \
+    '([.findings[] | [.file, .severity, .description]] == [["a.ts","high","The guard looks loose."],["b.ts","high","An empty list is not handled."]])
+     and .action == "request-changes"
+     and .producers.challenger.status == "ran"'
+  # A merge target that is empty or names no kept finding absorbs nothing, and
+  # merged_into on an entry that is not a merge is ignored.
+  for cm_target in '{}' '{"category":"logic-error","file":"z.ts","line":9}'; do
+    cm_audit "${cm_target}" '{}'
+    norm_run
+    norm_expect "a merge with no real survivor (${cm_target}) leaves the finding standing" \
+      '([.findings[] | select(.category != "sub-agent-failure") | [.file, .description]]
+          == [["a.ts","The guard looks loose."],["a.ts","The guard lets an empty id through."],["b.ts","An empty list is not handled."]])
+       and .action == "request-changes"'
+  done
 
   # Run facts that are not gaps: CodeRabbit findings left out by the cap, and
   # findings the challenger kept that are below the posting threshold.
