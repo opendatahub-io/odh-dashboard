@@ -2,7 +2,7 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
   name: dashboard-operator-applications-secret-role
-  namespace: opendatahub
+  namespace: system
   labels:
     dashboard.opendatahub.io/secret-rbac-scope: applications
 rules:
@@ -22,7 +22,7 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
   name: dashboard-operator-applications-secret-rolebinding
-  namespace: opendatahub
+  namespace: system
   labels:
     dashboard.opendatahub.io/secret-rbac-scope: applications
 roleRef:
@@ -32,4 +32,4 @@ roleRef:
 subjects:
   - kind: ServiceAccount
     name: dashboard-operator
-    namespace: opendatahub
+    namespace: system

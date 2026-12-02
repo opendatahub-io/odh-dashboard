@@ -17,7 +17,7 @@ rules:
       - create
     resources:
       - subjectaccessreviews
-  # The router CA Secret is granted by the module's namespaced Secret Role,
+  # The router CA Secret is granted by the installer-owned module Secret ClusterRole,
   # so this ClusterRole intentionally contains no Secret access.
   - apiGroups:
       - ""

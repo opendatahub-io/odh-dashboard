@@ -3,225 +3,191 @@
 package controller_test
 
 import (
-	"context"
+	"bytes"
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 
-	"slices"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	authorizationv1 "k8s.io/api/authorization/v1"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
+	utilyaml "k8s.io/apimachinery/pkg/util/yaml"
 	"k8s.io/client-go/rest"
+	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/kustomize/api/krusty"
+	"sigs.k8s.io/kustomize/kyaml/filesys"
 	"sigs.k8s.io/yaml"
 
 	"github.com/opendatahub-io/odh-platform-utilities/api/common"
+	"github.com/opendatahub-io/odh-platform-utilities/pkg/controller/conditions"
 
 	v1alpha1 "github.com/opendatahub-io/odh-dashboard/dashboard-operator/api/v1alpha1"
 )
 
-func TestIntegration_NamespacedRBACUnderOperatorPermissions(t *testing.T) {
-	ctx := context.Background()
-	admin := newIsolatedClient(t)
+const (
+	realRBACNotebooksNS   = "real-rbac-notebooks"
+	realRBACRegistryNS    = "real-rbac-model-registry"
+	realRBACOperatorNS    = "real-rbac-operator"
+	realRBACUserProjectNS = "real-rbac-unrelated"
+	realRBACIngressNS     = "openshift-ingress-operator"
+)
 
-	notebooksNS := "real-rbac-notebooks"
-	modelRegistryNS := "real-rbac-model-registry"
-	unrelatedNS := "real-rbac-unrelated"
-	for _, namespace := range []string{notebooksNS, modelRegistryNS, unrelatedNS} {
+func TestIntegration_NamespacedRBACUnderOperatorPermissions(t *testing.T) {
+	ctx := t.Context()
+	admin := newIsolatedClient(t)
+	for _, namespace := range []string{realRBACNotebooksNS, realRBACRegistryNS, realRBACOperatorNS, realRBACUserProjectNS, realRBACIngressNS} {
 		ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: namespace}}
+		if namespace == realRBACNotebooksNS || namespace == realRBACRegistryNS {
+			ns.Labels = map[string]string{v1alpha1.NamespacedRBACOptInLabel: "true"}
+		}
 		require.NoError(t, admin.Create(ctx, ns))
 		t.Cleanup(func() { deleteIgnoreNotFound(t, ns) })
 	}
-	// Only the two target namespaces opt in to namespaced RBAC.
-	for _, namespace := range []string{notebooksNS, modelRegistryNS} {
-		target := &corev1.Namespace{}
-		require.NoError(t, admin.Get(ctx, types.NamespacedName{Name: namespace}, target))
-		if target.Labels == nil {
-			target.Labels = map[string]string{}
+
+	t.Run("Helm upgrade", func(t *testing.T) {
+		if _, err := exec.LookPath("helm"); err != nil {
+			t.Skip("helm not installed")
 		}
-		target.Labels[v1alpha1.NamespacedRBACOptInLabel] = "true"
-		require.NoError(t, admin.Update(ctx, target))
+
+		defaultRBAC := renderedInstallerRBAC(t, renderIntegrationHelm(t), integrationNamespace)
+		configuredRBAC := renderedInstallerRBAC(t, renderIntegrationHelm(t,
+			"--set", "notebooksNamespace="+realRBACNotebooksNS,
+			"--set", "modelRegistryNamespace="+realRBACRegistryNS), integrationNamespace)
+		require.Empty(t, defaultRBAC.targetGrants)
+		testRenderedSecretPermissions(t, admin, defaultRBAC, configuredRBAC.targetGrants)
+	})
+
+	t.Run("Kustomize split namespace overlay", func(t *testing.T) {
+		engine := krusty.MakeKustomizer(krusty.MakeDefaultOptions())
+		rendered, err := engine.Run(filesys.MakeFsOnDisk(),
+			filepath.Join("..", "..", "config", "secret-rbac", "testdata", "split"))
+		require.NoError(t, err)
+		data, err := rendered.AsYaml()
+		require.NoError(t, err)
+		installerRBAC := renderedInstallerRBAC(t, data, realRBACOperatorNS)
+		testRenderedSecretPermissions(t, admin, installerRBAC, installerRBAC.targetGrants)
+	})
+}
+
+func renderIntegrationHelm(t *testing.T, extraArgs ...string) []byte {
+	t.Helper()
+	args := []string{
+		"template", "dashboard", filepath.Join("..", "..", "charts", "dashboard"),
+		"--namespace", integrationNamespace, "--set", "namespace=" + integrationNamespace,
 	}
-
-	operatorSA := &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{
-		Name:      "real-rbac-operator",
-		Namespace: integrationNamespace,
-	}}
-	require.NoError(t, admin.Create(ctx, operatorSA))
-	t.Cleanup(func() { deleteIgnoreNotFound(t, operatorSA) })
-
-	// Load the real operator ClusterRole and remove only its Secret grant. This
-	// mirrors the chart after RHOAIENG-98916 without granting test-only access.
-	roleData, err := os.ReadFile(filepath.Join("..", "..", "config", "rbac", "role.yaml"))
+	output, err := exec.Command("helm", append(args, extraArgs...)...).Output()
 	require.NoError(t, err)
-	clusterRole := &rbacv1.ClusterRole{}
-	require.NoError(t, yaml.Unmarshal(roleData, clusterRole))
-	clusterRole.Name = "real-rbac-operator-role"
-	for i := range clusterRole.Rules {
-		resources := make([]string, 0, len(clusterRole.Rules[i].Resources))
-		for _, resource := range clusterRole.Rules[i].Resources {
-			if resource != "secrets" {
-				resources = append(resources, resource)
+	return output
+}
+
+type renderedSecretRBAC struct {
+	operator     types.NamespacedName
+	base         []client.Object
+	targetGrants []client.Object
+}
+
+func renderedInstallerRBAC(t *testing.T, data []byte, operatorNamespace string) renderedSecretRBAC {
+	t.Helper()
+	var result renderedSecretRBAC
+	decoder := utilyaml.NewYAMLOrJSONDecoder(bytes.NewReader(data), 4096)
+	for {
+		object := &unstructured.Unstructured{}
+		if err := decoder.Decode(object); err == io.EOF {
+			break
+		} else {
+			require.NoError(t, err)
+		}
+		switch object.GetKind() {
+		case "Deployment":
+			name, found, err := unstructured.NestedString(object.Object, "spec", "template", "spec", "serviceAccountName")
+			require.NoError(t, err)
+			require.True(t, found)
+			result.operator = types.NamespacedName{Namespace: operatorNamespace, Name: name}
+		case "Role", "RoleBinding", "ClusterRole", "ClusterRoleBinding", "ServiceAccount":
+			switch object.GetNamespace() {
+			case realRBACNotebooksNS, realRBACRegistryNS:
+				result.targetGrants = append(result.targetGrants, object)
+			default:
+				result.base = append(result.base, object)
 			}
 		}
-		clusterRole.Rules[i].Resources = resources
 	}
-	require.NoError(t, admin.Create(ctx, clusterRole))
-	t.Cleanup(func() { deleteIgnoreNotFound(t, clusterRole) })
+	require.NotEmpty(t, result.operator.Name)
+	return result
+}
 
-	clusterBinding := &rbacv1.ClusterRoleBinding{
-		ObjectMeta: metav1.ObjectMeta{Name: "real-rbac-operator-rolebinding"},
-		RoleRef:    rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: clusterRole.Name},
-		Subjects: []rbacv1.Subject{{
-			Kind:      "ServiceAccount",
-			Name:      operatorSA.Name,
-			Namespace: operatorSA.Namespace,
-		}},
+func testRenderedSecretPermissions(t *testing.T, admin client.Client, installer renderedSecretRBAC, targetGrants []client.Object) {
+	t.Helper()
+	ctx := t.Context()
+	for _, object := range installer.base {
+		require.NoError(t, admin.Create(ctx, object))
+		t.Cleanup(func() { deleteIgnoreNotFound(t, object) })
 	}
-	require.NoError(t, admin.Create(ctx, clusterBinding))
-	t.Cleanup(func() { deleteIgnoreNotFound(t, clusterBinding) })
-
-	// Pre-provision the operator's Secret Role in the applications namespace and
-	// both target namespaces, exactly as the installer does in production.
-	for _, namespace := range []string{integrationNamespace, notebooksNS, modelRegistryNS} {
-		role := &rbacv1.Role{
-			ObjectMeta: metav1.ObjectMeta{Name: "real-rbac-operator-secrets", Namespace: namespace},
-			Rules: []rbacv1.PolicyRule{{
-				APIGroups: []string{""},
-				Resources: []string{"secrets"},
-				Verbs:     []string{"get", "list", "create", "update", "patch", "delete"},
-			}},
-		}
-		binding := &rbacv1.RoleBinding{
-			ObjectMeta: metav1.ObjectMeta{Name: "real-rbac-operator-secrets", Namespace: namespace},
-			RoleRef:    rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "Role", Name: role.Name},
-			Subjects: []rbacv1.Subject{{
-				Kind:      "ServiceAccount",
-				Name:      operatorSA.Name,
-				Namespace: operatorSA.Namespace,
-			}},
-		}
-		require.NoError(t, admin.Create(ctx, role))
-		require.NoError(t, admin.Create(ctx, binding))
-		t.Cleanup(func() {
-			deleteIgnoreNotFound(t, role)
-			deleteIgnoreNotFound(t, binding)
-		})
-	}
-
-	// Install the module service accounts and installer-owned Secret RBAC that
-	// the Helm chart/Kustomize path provides in production.
-	moduleSecretRBAC := []struct {
-		name        string
-		serviceName string
-		rules       []rbacv1.PolicyRule
-	}{
-		{
-			name:        "real-rbac-notebooks-secrets",
-			serviceName: "real-rbac-notebooks",
-			rules: []rbacv1.PolicyRule{{
-				APIGroups: []string{""},
-				Resources: []string{"secrets"},
-				Verbs:     []string{"get", "list", "create", "update", "patch", "delete"},
-			}},
-		},
-		{
-			name:        "real-rbac-gen-ai-secrets",
-			serviceName: "real-rbac-gen-ai",
-			rules: []rbacv1.PolicyRule{
-				{APIGroups: []string{""}, Resources: []string{"secrets"}, ResourceNames: []string{"router-ca"}, Verbs: []string{"get"}},
-				{APIGroups: []string{""}, Resources: []string{"secrets"}, Verbs: []string{"create"}},
-				{APIGroups: []string{""}, Resources: []string{"secrets"}, ResourceNames: []string{"genai-pgvector-credentials", "genai-pgvector-init", "genai-pgvector-storage", "genai-pgvector"}, Verbs: []string{"get", "update", "delete"}},
-			},
-		},
-		{
-			name:        "real-rbac-autorag-secrets",
-			serviceName: "real-rbac-autorag",
-			rules: []rbacv1.PolicyRule{{
-				APIGroups:     []string{""},
-				Resources:     []string{"secrets"},
-				ResourceNames: []string{"router-ca"},
-				Verbs:         []string{"get"},
-			}},
-		},
-	}
-	for _, module := range moduleSecretRBAC {
-		serviceAccount := &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{
-			Name:      module.serviceName,
-			Namespace: integrationNamespace,
-		}}
-		role := &rbacv1.ClusterRole{
-			ObjectMeta: metav1.ObjectMeta{Name: module.name},
-			Rules:      module.rules,
-		}
-		binding := &rbacv1.ClusterRoleBinding{
-			ObjectMeta: metav1.ObjectMeta{Name: module.name},
-			RoleRef:    rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: module.name},
-			Subjects: []rbacv1.Subject{{
-				Kind:      "ServiceAccount",
-				Name:      module.serviceName,
-				Namespace: integrationNamespace,
-			}},
-		}
-		require.NoError(t, admin.Create(ctx, serviceAccount))
-		require.NoError(t, admin.Create(ctx, role))
-		require.NoError(t, admin.Create(ctx, binding))
-		t.Cleanup(func() {
-			deleteIgnoreNotFound(t, serviceAccount)
-			deleteIgnoreNotFound(t, role)
-			deleteIgnoreNotFound(t, binding)
-		})
-	}
-
-	cfg := rest.CopyConfig(restCfg)
-	cfg.Impersonate = rest.ImpersonationConfig{
-		UserName: "system:serviceaccount:" + integrationNamespace + ":" + operatorSA.Name,
-		Groups:   []string{"system:serviceaccounts", "system:serviceaccounts:" + integrationNamespace, "system:authenticated"},
-	}
-	restricted, err := client.New(cfg, client.Options{Scheme: admin.Scheme()})
-	require.NoError(t, err)
-
-	// The restricted operator can manage Secrets only in its intended namespaces.
-	for _, namespace := range []string{integrationNamespace, notebooksNS, modelRegistryNS} {
-		secret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "dry-run", Namespace: namespace}}
-		require.NoError(t, restricted.Create(ctx, secret, client.DryRunAll), "namespace: %s", namespace)
-	}
-	unrelatedSecret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "denied", Namespace: unrelatedNS}}
-	err = restricted.Create(ctx, unrelatedSecret, client.DryRunAll)
-	assert.True(t, apierrors.IsForbidden(err), "expected unrelated namespace Secret creation to be forbidden, got %v", err)
-
+	var operatorSA corev1.ServiceAccount
+	require.NoError(t, admin.Get(ctx, installer.operator, &operatorSA))
+	restricted := clientForServiceAccount(t, installer.operator)
 	dashboard := newDashboard(v1alpha1.DashboardSpec{
 		ManagementSpec:         common.ManagementSpec{ManagementState: "Managed"},
-		NotebooksNamespace:     notebooksNS,
-		ModelRegistryNamespace: modelRegistryNS,
+		NotebooksNamespace:     realRBACNotebooksNS,
+		ModelRegistryNamespace: realRBACRegistryNS,
 		Modules:                disableAllModulesExcept("notebooks", "genAi", "autorag"),
 	})
-	require.NoError(t, restricted.Create(ctx, dashboard))
-	t.Cleanup(func() { deleteDashboard(t) })
-
-	// Namespaced-RBAC consent state is shared across integration suites. Delete
-	// it after this test so later reconcilers do not observe enforced consent
-	// without this test's webhook-enabled reconciler.
-	state := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{
-		Name:      v1alpha1.NamespacedRBACStateConfigMapName,
-		Namespace: integrationNamespace,
-	}}
-	t.Cleanup(func() { deleteIgnoreNotFound(t, state) })
+	require.NoError(t, admin.Create(ctx, dashboard))
+	t.Cleanup(func() {
+		deleteDashboard(t)
+		cleanupModuleResources(t)
+		for namespace, scope := range map[string]string{realRBACNotebooksNS: "notebooks", realRBACRegistryNS: "model-registry"} {
+			role := &rbacv1.Role{ObjectMeta: metav1.ObjectMeta{Name: "dashboard-" + scope + "-role", Namespace: namespace}}
+			binding := &rbacv1.RoleBinding{ObjectMeta: metav1.ObjectMeta{Name: "dashboard-" + scope + "-rolebinding", Namespace: namespace}}
+			deleteIgnoreNotFound(t, binding, role)
+		}
+		deleteIgnoreNotFound(t, &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{
+			Name:      v1alpha1.NamespacedRBACStateConfigMapName,
+			Namespace: installer.operator.Namespace,
+		}})
+	})
 
 	r := newReconcilerWithClient(restricted, createIntegrationManifests(t, []string{"notebooks", "gen-ai", "autorag"}))
+	r.Namespace = installer.operator.Namespace
 	r.NamespacedRBACAdmissionEnabled = true
 	r.NamespacedRBACWebhookEnabled = true
 
-	// First reconcile adds the finalizer; the second performs the RBAC work.
+	// Exercise an existing Dashboard whose targets have not yet been passed to
+	// the installer. The controller reports the missing grant and recovers once
+	// the installer applies the configured RBAC.
 	reconcile(t, r)
-	reconcile(t, r)
+	_, err := r.Reconcile(ctx, ctrl.Request{NamespacedName: client.ObjectKeyFromObject(dashboard)})
+	require.ErrorContains(t, err, "check the installer-owned operator Secret Role and RoleBinding")
+	ready := assertConditionStatus(t, getDashboard(t), common.ConditionTypeReady, metav1.ConditionFalse)
+	assert.Equal(t, "NamespacedRBACFailed", ready.Reason)
+	assert.Contains(t, ready.Message, realRBACNotebooksNS)
+	assert.Contains(t, ready.Message, realRBACRegistryNS)
 
+	for _, object := range targetGrants {
+		require.NoError(t, admin.Create(ctx, object))
+		t.Cleanup(func() { deleteIgnoreNotFound(t, object) })
+	}
+	reconcile(t, r)
+	ready = conditions.FindStatusCondition(getDashboard(t), string(common.ConditionTypeReady))
+	require.NotNil(t, ready)
+	assert.NotEqual(t, "NamespacedRBACFailed", ready.Reason)
+
+	for _, namespace := range []string{integrationNamespace, realRBACNotebooksNS, realRBACRegistryNS} {
+		secret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "dry-run", Namespace: namespace}}
+		require.NoError(t, restricted.Create(ctx, secret, client.DryRunAll), "namespace: %s", namespace)
+	}
+	denied := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "denied", Namespace: realRBACUserProjectNS}}
+	assert.True(t, apierrors.IsForbidden(restricted.Create(ctx, denied, client.DryRunAll)))
+	assertModuleSecretPermissions(t, admin)
 	for _, tt := range []struct {
 		namespace string
 		role      string
@@ -229,7 +195,7 @@ func TestIntegration_NamespacedRBACUnderOperatorPermissions(t *testing.T) {
 		rule      rbacv1.PolicyRule
 	}{
 		{
-			namespace: notebooksNS,
+			namespace: realRBACNotebooksNS,
 			role:      "dashboard-notebooks-role",
 			binding:   "dashboard-notebooks-rolebinding",
 			rule: rbacv1.PolicyRule{
@@ -239,7 +205,7 @@ func TestIntegration_NamespacedRBACUnderOperatorPermissions(t *testing.T) {
 			},
 		},
 		{
-			namespace: modelRegistryNS,
+			namespace: realRBACRegistryNS,
 			role:      "dashboard-model-registry-role",
 			binding:   "dashboard-model-registry-rolebinding",
 			rule: rbacv1.PolicyRule{
@@ -259,19 +225,61 @@ func TestIntegration_NamespacedRBACUnderOperatorPermissions(t *testing.T) {
 		assert.Equal(t, tt.role, binding.RoleRef.Name)
 	}
 
-	for _, module := range moduleSecretRBAC {
-		role := &rbacv1.ClusterRole{}
-		require.NoError(t, admin.Get(ctx, types.NamespacedName{Name: module.name}, role))
-		if module.name == "real-rbac-notebooks-secrets" {
-			for _, rule := range role.Rules {
-				if slices.Contains(rule.Resources, "secrets") {
-					assert.False(t, slices.Contains(rule.Verbs, "watch"), "notebooks does not watch Secrets")
-				}
-			}
-		}
+}
 
-		binding := &rbacv1.ClusterRoleBinding{}
-		require.NoError(t, admin.Get(ctx, types.NamespacedName{Name: module.name}, binding))
-		assert.Equal(t, module.name, binding.RoleRef.Name)
+func clientForServiceAccount(t *testing.T, account types.NamespacedName) client.Client {
+	t.Helper()
+	cfg := rest.CopyConfig(restCfg)
+	cfg.Impersonate = rest.ImpersonationConfig{
+		UserName: "system:serviceaccount:" + account.Namespace + ":" + account.Name,
+		Groups:   []string{"system:serviceaccounts", "system:serviceaccounts:" + account.Namespace, "system:authenticated"},
+	}
+	result, err := client.New(cfg, client.Options{Scheme: k8sClient.Scheme()})
+	require.NoError(t, err)
+	return result
+}
+
+func assertModuleSecretPermissions(t *testing.T, admin client.Client) {
+	t.Helper()
+	policies := []struct {
+		module, verb, namespace, secret string
+		allowed                         bool
+	}{
+		{"notebooks", "create", realRBACUserProjectNS, "", true},
+		{"notebooks", "list", realRBACUserProjectNS, "", true},
+		{"notebooks", "watch", realRBACUserProjectNS, "", false},
+		{"gen-ai", "create", realRBACUserProjectNS, "", true},
+		{"gen-ai", "update", realRBACUserProjectNS, "genai-pgvector-credentials", true},
+		{"gen-ai", "get", realRBACIngressNS, "router-ca", true},
+		{"gen-ai", "get", realRBACUserProjectNS, "unrelated-secret", false},
+		{"autorag", "get", realRBACIngressNS, "router-ca", true},
+		{"autorag", "get", realRBACIngressNS, "unrelated-secret", false},
+		{"autorag", "create", realRBACUserProjectNS, "", false},
+	}
+	clients := map[string]client.Client{}
+	for _, policy := range policies {
+		moduleClient, found := clients[policy.module]
+		if !found {
+			path := filepath.Join("..", "..", "..", "manifests", "modules", policy.module, "service-account.yaml")
+			data, err := os.ReadFile(path)
+			require.NoError(t, err)
+			account := &corev1.ServiceAccount{}
+			require.NoError(t, yaml.Unmarshal(data, account))
+			account.Namespace = integrationNamespace
+			require.NoError(t, admin.Create(t.Context(), account))
+			t.Cleanup(func() { deleteIgnoreNotFound(t, account) })
+			moduleClient = clientForServiceAccount(t, client.ObjectKeyFromObject(account))
+			clients[policy.module] = moduleClient
+		}
+		review := &authorizationv1.SelfSubjectAccessReview{
+			Spec: authorizationv1.SelfSubjectAccessReviewSpec{
+				ResourceAttributes: &authorizationv1.ResourceAttributes{
+					Verb: policy.verb, Namespace: policy.namespace, Resource: "secrets", Name: policy.secret,
+				},
+			},
+		}
+		require.NoError(t, moduleClient.Create(t.Context(), review))
+		assert.Equal(t, policy.allowed, review.Status.Allowed, "%s %s secrets %s/%s",
+			policy.module, policy.verb, policy.namespace, policy.secret)
 	}
 }

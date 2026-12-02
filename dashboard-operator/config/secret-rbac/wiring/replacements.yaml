@@ -1,0 +1,35 @@
+apiVersion: builtin
+kind: ReplacementTransformer
+metadata:
+  name: dashboard-secret-rbac-wiring
+replacements:
+  - source:
+      kind: ServiceAccount
+      name: dashboard-operator
+      fieldPath: metadata.namespace
+    targets:
+      - select:
+          kind: ClusterRoleBinding
+          labelSelector: dashboard.opendatahub.io/module-secret-rbac=true
+        fieldPaths:
+          - subjects.0.namespace
+  - source:
+      kind: ServiceAccount
+      name: dashboard-operator
+      fieldPath: metadata.namespace
+    targets:
+      - select:
+          kind: RoleBinding
+          labelSelector: dashboard.opendatahub.io/secret-rbac-scope
+        fieldPaths:
+          - subjects.0.namespace
+  - source:
+      kind: ServiceAccount
+      name: dashboard-operator
+      fieldPath: metadata.name
+    targets:
+      - select:
+          kind: RoleBinding
+          labelSelector: dashboard.opendatahub.io/secret-rbac-scope
+        fieldPaths:
+          - subjects.0.name
