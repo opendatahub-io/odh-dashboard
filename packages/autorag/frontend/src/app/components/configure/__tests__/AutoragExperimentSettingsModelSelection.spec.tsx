@@ -186,6 +186,40 @@ describe('AutoragExperimentSettingsModelSelection', () => {
     expect(within(foundationTable).getByTestId('model-row-model-f')).toBeInTheDocument();
   });
 
+  it.each([
+    ['llm', 'llm-selected-count'],
+    ['embedding', 'embedding-selected-count'],
+  ] as const)(
+    'should select all models across pages in the %s panel',
+    async (modelType, countTestId) => {
+      const user = userEvent.setup();
+      const availableModels = ['a', 'b', 'c', 'd', 'e', 'f'].map((id) => ({
+        id: `model-${id}`,
+        display_name: `Model ${id.toUpperCase()}`,
+        ready: true,
+      }));
+      render(
+        <FormWrapper>
+          <ModelSelectionForm availableModels={availableModels} />
+        </FormWrapper>,
+      );
+
+      await user.click(
+        within(screen.getByTestId(`${modelType}-models-table`)).getAllByRole('checkbox')[0],
+      );
+
+      expect(screen.getByTestId(countTestId)).toHaveTextContent('Selected: 6 / 6');
+
+      await user.click(
+        within(screen.getByTestId(`${modelType}-pagination`)).getByRole('button', {
+          name: 'Go to next page',
+        }),
+      );
+
+      expect(screen.getByTestId(`${modelType}-model-checkbox-model-f`)).toBeChecked();
+    },
+  );
+
   it('should disable a model in the opposite category after it is selected', async () => {
     const user = userEvent.setup();
     render(

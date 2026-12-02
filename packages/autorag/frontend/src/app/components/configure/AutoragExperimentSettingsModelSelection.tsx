@@ -159,8 +159,10 @@ const DisabledModelTooltip: React.FC<DisabledModelTooltipProps> = ({
 const MODEL_CATALOG_HELP =
   'For details such as supported languages, open the model in the Model Catalog.';
 
+// Product decision: keep tool-calling guidance model-agnostic because parser settings vary by
+// model server; do not prescribe a universal vLLM command or parser value.
 const MODEL_TOOL_CALLING_HELP =
-  'Some models require tool-calling support for multilingual AutoRAG runs. If you manage the model server, follow the model deployment documentation to configure it. For organization-managed models, contact your administrator.';
+  'Some models require tool-calling support for multilingual AutoRAG runs. If you manage the model server, enable tool calling and configure a parser supported by the selected model; exact settings vary by model, so follow its deployment documentation. For organization-managed models, contact your administrator.';
 
 const ModelsToTestHelpContent: React.FC = () => (
   <>

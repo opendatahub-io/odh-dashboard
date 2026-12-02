@@ -7,7 +7,7 @@ import React from 'react';
 import { BrowserRouter } from 'react-router';
 
 import { UIErrorHandler } from '@odh-dashboard/autox-core/ui/components/primitive';
-import { useMaaSModelsQuery } from '~/app/hooks/queries';
+import { useMaaSModelsQuery, useSecretsQuery } from '~/app/hooks/queries';
 import AutoragConfigurePage from '~/app/pages/AutoragConfigurePage';
 import { AUTORAG_EVENTS, TrackingOutcome } from '~/app/utilities/tracking';
 import { TrackingProvider } from '~/__tests__/unit/testUtils/TrackingProvider';
@@ -331,6 +331,14 @@ jest.mock('~/app/hooks/queries', () => ({
 }));
 
 const mockUseMaaSModelsQuery = jest.mocked(useMaaSModelsQuery);
+const mockUseSecretsQuery = jest.mocked(useSecretsQuery);
+
+const createSecretsQueryResult = (data: unknown[]) =>
+  ({
+    data,
+    isLoading: false,
+    refetch: jest.fn().mockResolvedValue({ data }),
+  }) as unknown as ReturnType<typeof useSecretsQuery>;
 
 const mockNotificationError = jest.fn();
 jest.mock('~/app/hooks/useNotification', () => ({
@@ -549,6 +557,7 @@ describe('AutoragConfigurePage', () => {
     mockLocationState = undefined;
     mockAutoSelectInputDataKey = true;
     mockUseMaaSModelsQuery.mockClear();
+    mockUseSecretsQuery.mockReturnValue(createSecretsQueryResult([]));
     mockUseMaaSModelsQuery.mockImplementation(
       () =>
         ({
@@ -647,6 +656,70 @@ describe('AutoragConfigurePage', () => {
         );
       });
       expect(mockMutateAsync.mock.calls[0][0]).not.toHaveProperty('maas_secret_name');
+    });
+
+    it('should query models through a selected manual connection', async () => {
+      const user = userEvent.setup();
+      mockUseSecretsQuery.mockReturnValue(
+        createSecretsQueryResult([
+          {
+            uuid: 'manual-maas-1',
+            name: 'manual-maas',
+            displayName: 'Manual connection',
+            type: 'maas',
+            invalid: false,
+          },
+        ]),
+      );
+      mockMutateAsync.mockResolvedValue({ run_id: 'manual-source-run' });
+      renderWithProviders(
+        <AutoragConfigurePage
+          initialValues={{
+            input_data_secret_name: 'Test AWS Secret',
+            input_data_bucket_name: 'test-bucket',
+            input_data_keys: ['test-file.txt'],
+          }}
+          initialInputDataSecret={{
+            uuid: 'aws-secret-1',
+            name: 'Test AWS Secret',
+            data: { AWS_S3_BUCKET: 'test-bucket' },
+            type: 's3',
+            invalid: false,
+          }}
+        />,
+        { seedDefaultMaaSSource: false },
+      );
+
+      await user.type(await screen.findByLabelText(/Name/i), 'Manual source run');
+      await user.click(await screen.findByRole('button', { name: 'Next' }));
+      await user.click(await screen.findByTestId('select-models-button'));
+      await user.click(screen.getByTestId('autorag-model-access-select'));
+      const manualOption = screen.getByTestId('autorag-secret-option-manual-maas');
+      await user.click(manualOption.querySelector('button') ?? manualOption);
+
+      await waitFor(() => {
+        expect(mockUseMaaSModelsQuery).toHaveBeenLastCalledWith('test-namespace', {
+          secretName: 'manual-maas',
+        });
+      });
+
+      await user.click(screen.getByTestId('mock-select-both-models'));
+      await user.click(screen.getByTestId('experiment-settings-save'));
+      await waitFor(() => {
+        expect(screen.queryByTestId('experiment-settings-modal')).not.toBeInTheDocument();
+      });
+
+      const runButton = await screen.findByRole('button', { name: 'Create run' });
+      await waitFor(() => expect(runButton).toBeEnabled());
+      await user.click(runButton);
+      await waitFor(() => {
+        expect(mockMutateAsync).toHaveBeenCalledWith(
+          expect.objectContaining({
+            maas_secret_name: 'manual-maas',
+          }),
+        );
+      });
+      expect(mockMutateAsync.mock.calls[0][0]).not.toHaveProperty('maas_subscription');
     });
 
     it('should keep Create disabled while a selected source is loading models', async () => {
