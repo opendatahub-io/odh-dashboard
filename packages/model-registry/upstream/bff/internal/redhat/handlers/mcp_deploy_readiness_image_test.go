@@ -94,6 +94,19 @@ func operatorWithoutGateways(t *testing.T) *unstructured.Unstructured {
 	return obj
 }
 
+func operatorWithoutWildcardListener(t *testing.T) *unstructured.Unstructured {
+	t.Helper()
+	obj := redhatrepos.NewMockMCPLifecycleOperator()
+	require.NoError(t, unstructured.SetNestedSlice(obj.Object, []interface{}{map[string]interface{}{
+		"name": "mcp-gateway-extension", "namespace": "mcp-system", "ready": true,
+		"gateway": map[string]interface{}{
+			"name": "mcp-gateway", "namespace": "gateway-system",
+			"listeners": []interface{}{map[string]interface{}{"name": "mcp", "hostname": "mcp.example.com"}},
+		},
+	}}, "status", "availableMCPGateways"))
+	return obj
+}
+
 func operatorNotReady(t *testing.T) *unstructured.Unstructured {
 	t.Helper()
 	obj := redhatrepos.NewMockMCPLifecycleOperator()
@@ -158,6 +171,12 @@ func TestMcpDeployReadiness(t *testing.T) {
 			query:           url.Values{"image": {"mirror.example.com:5000/ocp/openshift-mcp-server-rhel9@sha256:0123abcd"}, "registryServer": {"io.example/renamed-copy"}},
 			reader:          &countingOperatorReader{obj: operatorWithoutGateways(t)},
 			gatewayRequired: true, reason: models.McpDeployReadinessNoGatewayAvailable, wantReads: 1, wantChecks: []string{"create team-ns"},
+		},
+		{
+			name:            "OpenShift image with a gateway that has no wildcard listener",
+			query:           url.Values{"image": {openShiftMcpServerTestImage}},
+			reader:          &countingOperatorReader{obj: operatorWithoutWildcardListener(t)},
+			gatewayRequired: true, reason: models.McpDeployReadinessNoWildcardListener, wantReads: 1, wantChecks: []string{"create team-ns"},
 		},
 		{
 			name:            "OpenShift image with the operator not ready",

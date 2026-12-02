@@ -11,9 +11,12 @@ const (
 	// McpDeployReadinessGatewayStatusUnavailable means gateway availability could not be
 	// determined (for example the MCPLifecycleOperator CR could not be read).
 	McpDeployReadinessGatewayStatusUnavailable McpDeployReadinessReason = "GATEWAY_STATUS_UNAVAILABLE"
-	// McpDeployReadinessNoGatewayAvailable means no ready MCP gateway with a usable
-	// listener is available on the cluster.
+	// McpDeployReadinessNoGatewayAvailable means no ready MCP gateway is available on the
+	// cluster.
 	McpDeployReadinessNoGatewayAvailable McpDeployReadinessReason = "NO_GATEWAY_AVAILABLE"
+	// McpDeployReadinessNoWildcardListener means there are ready MCP gateways on the
+	// cluster, but none of them has a wildcard listener for a server's route to use.
+	McpDeployReadinessNoWildcardListener McpDeployReadinessReason = "NO_WILDCARD_LISTENER"
 )
 
 // McpGatewayListener is a listener of a Gateway that an MCP server's route can attach to.

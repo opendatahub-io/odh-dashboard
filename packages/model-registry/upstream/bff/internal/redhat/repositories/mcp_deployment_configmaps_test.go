@@ -117,6 +117,28 @@ func TestMcpDeploymentCreateConfigMapCreatedConcurrently(t *testing.T) {
 	require.NoError(t, err, "the MCPServer is kept when someone else created the ConfigMap first")
 }
 
+// Another deploy can create the ConfigMap between this one's check and its dry run.
+func TestMcpDeploymentCreateConfigMapCreatedBeforeTheDryRun(t *testing.T) {
+	repo, dyn := newFakeMcpDeploymentRepo(t)
+	dyn.PrependReactor("create", "configmaps", func(action k8stesting.Action) (bool, runtime.Object, error) {
+		create, ok := action.(k8stesting.CreateActionImpl)
+		if !ok || len(create.CreateOptions.DryRun) == 0 {
+			return false, nil, nil
+		}
+		if create.GetObject().(*unstructured.Unstructured).GetName() != testServerConfigMapName {
+			return false, nil, nil
+		}
+		return true, nil, apierrors.NewAlreadyExists(schema.GroupResource{Resource: "configmaps"}, testServerConfigMapName)
+	})
+
+	created, err := repo.Create(context.Background(), nil, "team-ns", ocpCreateRequest(testServerConfigMap))
+	require.NoError(t, err)
+	assert.Equal(t, []models.McpDeploymentConfigMapResult{{Name: testServerConfigMapName, Created: false}}, created.ConfigMaps)
+
+	_, err = dyn.Resource(mcpServerGVR).Namespace("team-ns").Get(context.Background(), "ocp-mcp-server", metav1.GetOptions{})
+	require.NoError(t, err)
+}
+
 // A default ConfigMap is shared with other servers in the namespace, and a deploy running at
 // the same time may already count on it, so a failed create leaves it in place.
 func TestMcpDeploymentCreateLeavesSharedConfigMapsWhenItFails(t *testing.T) {

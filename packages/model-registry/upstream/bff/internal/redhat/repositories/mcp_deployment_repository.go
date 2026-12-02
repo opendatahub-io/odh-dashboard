@@ -333,6 +333,10 @@ func missingMcpConfigMaps(
 		if _, err := dyn.Resource(configMapGVR).Namespace(namespace).Create(
 			ctx, obj, metav1.CreateOptions{DryRun: []string{metav1.DryRunAll}},
 		); err != nil {
+			// Another deploy created it since the check above, so it is there after all.
+			if apierrors.IsAlreadyExists(err) {
+				continue
+			}
 			return nil, fmt.Errorf("failed to create ConfigMap %q: %w", cm.Name, err)
 		}
 		missing = append(missing, obj)

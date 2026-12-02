@@ -34,6 +34,7 @@ const (
 	mcpDeployReadinessOperatorNotReadyMessage         = "The MCP lifecycle operator is not ready."
 	mcpDeployReadinessGatewayStatusUnavailableMessage = "MCP gateway availability could not be determined."
 	mcpDeployReadinessNoGatewayAvailableMessage       = "No MCP gateway is available on this cluster."
+	mcpDeployReadinessNoWildcardListenerMessage       = "No MCP gateway on this cluster has a listener with a wildcard hostname."
 )
 
 // MCPLifecycleOperatorReader reads the MCPLifecycleOperator singleton.
@@ -186,8 +187,11 @@ func EvaluateMcpGatewayReadiness(obj *unstructured.Unstructured, getErr error) (
 		return notDeployable(models.McpDeployReadinessGatewayStatusUnavailable, mcpDeployReadinessGatewayStatusUnavailableMessage),
 			fmt.Errorf("unexpected status.availableMCPGateways: %w", err)
 	}
-	usable := usableGateways(gateways)
+	usable, withoutWildcard := usableGateways(gateways)
 	if len(usable) == 0 {
+		if withoutWildcard > 0 {
+			return notDeployable(models.McpDeployReadinessNoWildcardListener, mcpDeployReadinessNoWildcardListenerMessage), nil
+		}
 		return notDeployable(models.McpDeployReadinessNoGatewayAvailable, mcpDeployReadinessNoGatewayAvailableMessage), nil
 	}
 	return models.McpServerDeployReadiness{GatewayRequired: true, Deployable: true, Gateways: usable}, nil
@@ -211,11 +215,11 @@ type availableMCPGateway struct {
 }
 
 // usableGateways returns the ready gateways with at least one wildcard listener, listing only
-// those listeners. A wildcard listener gives each server its own hostname; the operator also
-// lists the extension's own direct listener, which can't take per-server routes. Malformed
-// entries are skipped.
-func usableGateways(entries []interface{}) []models.McpAvailableGateway {
-	gateways := make([]models.McpAvailableGateway, 0, len(entries))
+// those listeners, and how many ready gateways it left out for having none. A wildcard listener
+// gives each server its own hostname; the operator also lists the extension's own direct
+// listener, which can't take per-server routes. Malformed entries are skipped.
+func usableGateways(entries []interface{}) (gateways []models.McpAvailableGateway, withoutWildcard int) {
+	gateways = make([]models.McpAvailableGateway, 0, len(entries))
 	for _, entry := range entries {
 		raw, err := json.Marshal(entry)
 		if err != nil {
@@ -232,12 +236,13 @@ func usableGateways(entries []interface{}) []models.McpAvailableGateway {
 			}
 		}
 		if len(listeners) == 0 {
+			withoutWildcard++
 			continue
 		}
 		g.Gateway.Listeners = listeners
 		gateways = append(gateways, models.McpAvailableGateway{Name: g.Name, Namespace: g.Namespace, Gateway: g.Gateway})
 	}
-	return gateways
+	return gateways, withoutWildcard
 }
 
 func isWildcardHostname(hostname string) bool {

@@ -69,10 +69,11 @@ func TestEvaluateMcpGatewayReadiness(t *testing.T) {
 		{name: "Ready but no availableMCPGateways field", obj: mcpLifecycleOperator("True", nil), reason: models.McpDeployReadinessNoGatewayAvailable},
 		{name: "Ready but empty gateway list", obj: mcpLifecycleOperator("True", []interface{}{}), reason: models.McpDeployReadinessNoGatewayAvailable},
 		{name: "all gateways not ready", obj: mcpLifecycleOperator("True", []interface{}{discoveredGateway("a", false, "mcps"), discoveredGateway("b", false, "mcp")}), reason: models.McpDeployReadinessNoGatewayAvailable},
-		{name: "ready gateway without listeners", obj: mcpLifecycleOperator("True", []interface{}{discoveredGateway("a", true)}), reason: models.McpDeployReadinessNoGatewayAvailable},
+		{name: "ready gateway without listeners", obj: mcpLifecycleOperator("True", []interface{}{discoveredGateway("a", true)}), reason: models.McpDeployReadinessNoWildcardListener},
+		{name: "wildcard listener only on a gateway that is not ready", obj: mcpLifecycleOperator("True", []interface{}{discoveredGateway("a", false, "mcps"), discoveredGateway("b", true)}), reason: models.McpDeployReadinessNoWildcardListener},
 		{name: "ready gateway with only a direct listener", obj: mcpLifecycleOperator("True", []interface{}{
 			map[string]interface{}{"name": "a", "namespace": "a-ns", "ready": true, "gateway": map[string]interface{}{"name": "gw", "namespace": "gw-ns", "listeners": []interface{}{map[string]interface{}{"name": "mcp", "hostname": "mcp.example.com"}}}},
-		}), reason: models.McpDeployReadinessNoGatewayAvailable},
+		}), reason: models.McpDeployReadinessNoWildcardListener},
 		{name: "one usable gateway", obj: mcpLifecycleOperator("True", []interface{}{discoveredGateway("a", true, "mcps")}), deployable: true, wantGateways: []string{"a"}},
 		{name: "mixed list with one usable gateway", obj: mcpLifecycleOperator("True", []interface{}{discoveredGateway("a", false, "mcps"), discoveredGateway("b", true), discoveredGateway("c", true, "mcp-direct", "mcp-wild")}), deployable: true, wantGateways: []string{"c"}},
 		{name: "several usable gateways", obj: mcpLifecycleOperator("True", []interface{}{discoveredGateway("a", true, "mcps"), discoveredGateway("b", true, "mcp", "mcps")}), deployable: true, wantGateways: []string{"a", "b"}},
