@@ -367,7 +367,7 @@ const ModelSelectionPanel: React.FC<ModelSelectionPanelProps> = ({
                                 isCompact
                                 data-testid={`${modelType}-model-unavailable-${model.id}`}
                               >
-                                Unavailable
+                                Not ready
                               </Label>
                             ) : null}
                           </Flex>

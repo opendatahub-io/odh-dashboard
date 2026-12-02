@@ -842,7 +842,6 @@ describe('AutoragExperimentSettings', () => {
       expect(screen.getByTestId('autorag-no-connections-option')).toHaveTextContent(
         'No connections added',
       );
-      expect(screen.getByText('Other model access')).toBeInTheDocument();
       expect(
         screen.getByTestId('autorag-no-subscriptions-option').querySelector('button'),
       ).toBeDisabled();

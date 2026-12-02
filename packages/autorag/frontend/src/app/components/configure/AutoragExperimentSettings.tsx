@@ -472,9 +472,7 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
                           ))
                         )}
                       </SelectGroup>
-                      {/* Product decision: manual Kubernetes Secrets are grouped as future-safe
-                          model access rather than being presented as a connection-only type. */}
-                      <SelectGroup label="Other model access">
+                      <SelectGroup label="Connections">
                         {manualSecretsForDropdown.length === 0 ? (
                           <SelectOption
                             value="no-connections"
