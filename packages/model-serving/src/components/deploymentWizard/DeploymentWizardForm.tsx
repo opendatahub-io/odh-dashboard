@@ -130,6 +130,7 @@ const DeploymentWizardForm: React.FC<DeploymentWizardFormProps> = ({
     setYaml,
     reinitYamlFromResources,
     resources: yamlAsResources,
+    yamlValidationPending,
     initialData: initialDataFromYaml,
     yamlSubmitErrors,
     yamlToFormErrors,
@@ -215,7 +216,7 @@ const DeploymentWizardForm: React.FC<DeploymentWizardFormProps> = ({
               viewMode={viewMode}
               yamlErrors={yamlToFormErrors}
               canUpdateFormFromYaml={!!initialDataFromYaml?.formData}
-              isSwitchToFormLoading={!initialDataFromYaml?.loaded}
+              isSwitchToFormLoading={yamlValidationPending || !initialDataFromYaml?.loaded}
               // Fields re-initialize as their data loads (external data, hardware profiles,
               // connections); switching earlier snapshots stale YAML
               isSwitchToYamlLoading={
@@ -267,7 +268,9 @@ const DeploymentWizardForm: React.FC<DeploymentWizardFormProps> = ({
                 isSubmitDisabled={
                   !externalDataReady ||
                   isReadinessLoading ||
-                  (viewMode === 'yaml-edit' ? !yaml?.yaml : !validation.isAllValid)
+                  (viewMode === 'yaml-edit'
+                    ? yamlValidationPending || !yaml?.yaml
+                    : !validation.isAllValid)
                 }
                 onSave={onSave}
                 onCancel={openExitModal}

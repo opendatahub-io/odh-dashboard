@@ -29,6 +29,7 @@ import {
   WizardStepTitle,
 } from '../../shared/types/form-data';
 import { shouldAttachHfTokenOwnerRefs } from '../../shared/wizard-fields';
+import { isPVCUri } from '../../shared/utils/pvcUtils';
 import {
   handleConnectionCreation,
   handleSecretOwnerReferencePatch,
@@ -133,18 +134,23 @@ export const deployModel = async (
     throw new Error('Deploy method is required. Model serving platform could be missing.');
   }
 
-  const modelLocation = wizardState.modelLocationData.data;
+  const submittedModel: unknown = modelResourceWithNamespace?.spec?.model;
   const usesDirectPVC =
     deployMethod.platform === SupportedArea.LLMD_SERVING &&
-    modelLocation?.type === ModelLocationType.PVC;
-  const connectionLocation = usesDirectPVC ? undefined : modelLocation;
+    typeof submittedModel === 'object' &&
+    submittedModel !== null &&
+    'uri' in submittedModel &&
+    typeof submittedModel.uri === 'string' &&
+    isPVCUri(submittedModel.uri);
+  const connectionLocation = usesDirectPVC ? undefined : wizardState.modelLocationData.data;
   const requestedConnectionName = usesDirectPVC ? undefined : secretName;
 
   // ----- Dry Runs -----
 
   // Preserve resolver context separately while the annotation is omitted for webhook validation.
-  const submittedConnectionName =
-    modelResourceWithNamespace?.metadata.annotations?.[MetadataAnnotation.ConnectionName];
+  const submittedConnectionName = usesDirectPVC
+    ? undefined
+    : modelResourceWithNamespace?.metadata.annotations?.[MetadataAnnotation.ConnectionName];
   // If connection name doesn't exist yet, it will fail the dry run
   const dryRunModelResource = structuredClone(modelResourceWithNamespace);
   delete dryRunModelResource?.metadata.annotations?.[MetadataAnnotation.ConnectionName];
@@ -220,7 +226,9 @@ export const deployModel = async (
 
   // Create deployment
   const modelResourceWithConnection = structuredClone(modelResourceWithNamespace);
-  if (createdSecretName && modelResourceWithConnection?.metadata.annotations) {
+  if (usesDirectPVC) {
+    delete modelResourceWithConnection?.metadata.annotations?.[MetadataAnnotation.ConnectionName];
+  } else if (createdSecretName && modelResourceWithConnection?.metadata.annotations) {
     modelResourceWithConnection.metadata.annotations[MetadataAnnotation.ConnectionName] =
       createdSecretName;
   }

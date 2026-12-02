@@ -14,7 +14,7 @@ import {
   mockSecretK8sResource,
   mockURISecretK8sResource,
 } from '@odh-dashboard/k8s-core/__mocks__/mockSecretK8sResource';
-import { useServingConnections } from '@odh-dashboard/plugin-core';
+import { useServingConnections, useWatchConnectionTypes } from '@odh-dashboard/plugin-core';
 import { useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import type { IsAreaAvailableStatus } from '@odh-dashboard/plugin-core/areas';
 import type { ModelLocationFieldOverride } from '../../../../shared/types/form-data';
@@ -243,7 +243,7 @@ const StubConnectionTypeFormFields: React.FC<{
   </>
 );
 jest.mock('@odh-dashboard/plugin-core', () => ({
-  useWatchConnectionTypes: () => [mockConnectionTypes, true],
+  useWatchConnectionTypes: jest.fn(() => [mockConnectionTypes, true]),
   useServingConnections: jest.fn(() => [mockConnections, true]),
   useHostApi: jest.fn(() => ({
     ConnectionTypeFormFields: StubConnectionTypeFormFields,
@@ -495,6 +495,50 @@ describe('ModelLocationSelectField', () => {
         additionalFields: { modelPath: 'model' },
       });
       expect(result.current.data?.fieldValues.URI).toBeUndefined();
+    });
+    it('should keep the Secret URI field for a deployment-owned connection classified as S3', () => {
+      const connection = mockSecretK8sResource({
+        name: 'secret-k6kilc',
+        annotations: { 'opendatahub.io/connection-type-ref': 'mixed' },
+      });
+      const storedUri = 'hf://facebook/opt-125m';
+      connection.data = { ...connection.data, URI: window.btoa(storedUri) };
+      jest.mocked(useWatchConnectionTypes).mockReturnValueOnce([
+        [
+          {
+            ...mockConnectionTypes[1],
+            metadata: { ...mockConnectionTypes[1].metadata, name: 'mixed' },
+            data: {
+              fields: [
+                ...(mockConnectionTypes[1].data?.fields ?? []),
+                ...(mockConnectionTypes[0].data?.fields ?? []),
+              ],
+            },
+          },
+        ],
+        true,
+        undefined,
+        jest.fn(),
+      ]);
+      jest
+        .mocked(useServingConnections)
+        .mockReturnValueOnce([[connection as Connection], true, undefined, jest.fn()]);
+
+      const { result } = renderHook(() =>
+        useModelLocationData('test-project', {
+          type: ModelLocationType.EXISTING,
+          connection: connection.metadata.name,
+          fieldValues: { URI: 's3://test-bucket/model' },
+          additionalFields: { modelPath: 'model' },
+        }),
+      );
+
+      expect(result.current.data).toMatchObject({
+        type: ModelLocationType.NEW,
+        connectionTypeObject: { metadata: { name: 'mixed' } },
+        fieldValues: { URI: storedUri, AWS_S3_BUCKET: 'test-bucket' },
+        additionalFields: { modelPath: 'model' },
+      });
     });
     it('should update model location data', () => {
       const { result } = renderHook(() => useModelLocationData(undefined));

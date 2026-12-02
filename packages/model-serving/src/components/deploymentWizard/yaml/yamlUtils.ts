@@ -4,12 +4,6 @@ import { z } from 'zod';
 import { removeManagedFields } from './removeManagedFields';
 import { DeploymentAssemblyResources } from '../../../../extension-points/deployment-wizard';
 
-// Validate the location fields the wizard reads before handing YAML to the deployment extension.
-const llmInferenceServiceLocationSchema = z.object({
-  model: z.object({ uri: z.string(), name: z.string().optional() }).optional(),
-  baseRefs: z.array(z.object({ name: z.string().optional() })).optional(),
-});
-
 const kubernetesResourceSchema = z
   .object({
     apiVersion: z.string().min(1),
@@ -24,17 +18,7 @@ const kubernetesResourceSchema = z
       .passthrough(),
     spec: z.record(z.any()),
   })
-  .passthrough()
-  .superRefine(({ kind, spec }, context) => {
-    if (kind === 'LLMInferenceService') {
-      const result = llmInferenceServiceLocationSchema.safeParse(spec);
-      if (!result.success) {
-        result.error.issues.forEach((issue) => {
-          context.addIssue({ ...issue, path: ['spec', ...issue.path] });
-        });
-      }
-    }
-  });
+  .passthrough();
 
 export type YamlParseResult = {
   yaml: string;
