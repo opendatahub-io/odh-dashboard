@@ -1,6 +1,6 @@
 ---
 name: fullsend-findings
-description: "Author helper for Fullsend PR review findings. Reads the latest Fullsend review comment on the PR (Fullsend 0.58+ posts a new comment per run). Interactive modes (one-by-one, number, accept-all) or yolo (sequential validate/fix, commit, push, description sync). Use when working Fullsend review findings on the current PR."
+description: "Author helper for Fullsend PR review findings. Reads the latest Fullsend review comment on the PR. Interactive modes (one-by-one, number, accept-all) or yolo (sequential validate/fix, commit, push, description sync). Use when working Fullsend review findings on the current PR."
 argument-hint: "[yolo]"
 ---
 
@@ -73,16 +73,16 @@ and scope awareness.
 
 ## Step 2: Locate the latest Fullsend review comment
 
-### Discovery behaviour (Fullsend 0.58+)
+### Discovery behaviour
 
-Fullsend v0.58.0 posts **every review as a new issue comment** and no longer edits the previous one (`keep_history` is gone and no longer does anything). A PR therefore holds **one review comment per run**, and **the newest one is the current review**. The old "sticky" name is historical — there is no single edited-in-place comment to look for.
+Each Fullsend review run posts its own issue comment. A PR holds **one review comment per run**, and **the newest one is the current review**.
 
 Selection rules this skill follows:
 
-- Find review comments by the first-line marker `<!-- fullsend:review-agent -->` (added by `fullsend post-review`), not by "the only sticky". The bot's run-status comments start with `<!-- fullsend:agent-status:` instead and carry no findings — skip them.
+- Find review comments by the first-line marker `<!-- fullsend:review-agent -->` (added by `fullsend post-review`). The bot's run-status comments start with `<!-- fullsend:agent-status:` instead and carry no findings — skip them.
 - Keep only comments authored by the Fullsend review App bot (authorship gate below).
-- **Choose the newest authentic review comment by `updated_at`.** This is correct in both modes: on 0.58 each run posts a fresh comment (never edited), so `updated_at` equals `created_at` and the newest run wins; on 0.57 and earlier the single sticky is edited in place, so `updated_at` is how the current sticky is found. There is exactly one marker-bearing comment on 0.57, so both fields agree there too.
-- **Never fall back to an older review comment.** A newer run supersedes older ones; if the newest run posted a failure/fallback comment with no `## Findings`, treat it as "no findings" for this session rather than reading an older review.
+- **Choose the newest authentic review comment by `updated_at`.** A review comment edited in place keeps its original `created_at`, so `updated_at` is what identifies the current review.
+- **Never fall back to an older review comment.** A newer run supersedes older ones; if the newest review comment is a failure/fallback comment with no `## Findings`, treat it as "no findings" for this session rather than reading an older review.
 
 Fetch issue comments for the PR (PRs share the issues comments API), including author identity:
 
@@ -305,7 +305,7 @@ fix: address Fullsend review findings
 
 1. No authentic (marker + App-authored) review comment → explain and stop
 2. Newest review comment present, no `## Findings` (e.g. failure/fallback comment) → say none and stop; never fall back to an older review comment
-3. Several authentic review comments (e.g. one per run on 0.58) → the newest by `updated_at` is used; older ones and `agent-status` comments are ignored
+3. Several authentic review comments (one per run) → the newest by `updated_at` is used; older ones and `agent-status` comments are ignored
 4. Justified present → mentioned upfront as not handled; actionable listed; mode prompt includes one-by-one / number / accept-all / yolo
 5. Accept path → fix + description preview/confirm (actionable only)
 6. Reject path → Justifications workshop + preview/confirm (actionable only; never for `### Justified`)
