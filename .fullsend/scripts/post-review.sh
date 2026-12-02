@@ -794,6 +794,22 @@ def normalize(result_path, side_dir, manifest_path, transcripts_dir):
                    else f"{label} did not report a result for this run.")
         if kind == "check":
             returned = clean_checks(loaded, row)
+            # A producer may only report the checks it declares. Reject a
+            # foreign id here, before the rows are flattened, so it can never
+            # sit in place of the owner's row when reconcile deduplicates by
+            # id. The declared set comes from the registry, never the model.
+            declared = {c["id"] for c in (row.get("checks") or [])
+                        if isinstance(c, dict) and text(c.get("id"))}
+            declared = declared or {row["id"]}
+            owned = []
+            for check in returned:
+                if check["id"] in declared:
+                    owned.append(check)
+                else:
+                    notes.append(
+                        f"{label} returned check id '{check['id']}', which is not one of "
+                        "its declared checks; the row was dropped.")
+            returned = owned
             if returned:
                 reported.add(row["id"])
                 for check in returned:
@@ -1374,18 +1390,33 @@ def reconcile_readiness_checks(result, producers, ran_ids, inspected):
                 reject_self_id.add(name)
 
     kept = []
-    seen = set()
+    positions = {}
     for row in rows:
         check_id = row.get("id")
         if not isinstance(check_id, str) or not check_id:
             continue
-        if check_id in seen:
+        if check_id in positions:
+            first = kept[positions[check_id]]
+            if first.get("status") == row.get("status"):
+                add_limit(
+                    inspected,
+                    f"Dropped a duplicate readiness check row for '{label_text(check_id)}'.",
+                )
+                continue
+            # Two rows for one check disagree. Neither order can be trusted,
+            # so the check is floored to could-not-verify. A lone failing row
+            # is not a duplicate and still gates as fail.
+            first["status"] = "could-not-verify"
+            first["summary"] = (
+                f"Conflicting duplicate readiness check rows for '{label_text(check_id)}'; "
+                "the check could not be verified."
+            )
             add_limit(
                 inspected,
-                f"Dropped a duplicate readiness check row for '{label_text(check_id)}'.",
+                f"Conflicting duplicate statuses for '{label_text(check_id)}' were "
+                "floored to could-not-verify.",
             )
             continue
-        seen.add(check_id)
         if check_id in reject_self_id:
             add_limit(
                 inspected,
@@ -1399,6 +1430,7 @@ def reconcile_readiness_checks(result, producers, ran_ids, inspected):
                 f"Dropped a readiness row with undeclared check id '{label_text(check_id)}'.",
             )
             continue
+        positions[check_id] = len(kept)
         kept.append(row)
 
     for name in producers_order:
@@ -4033,17 +4065,43 @@ COUNTS
     echo "PASS an unrun producer cannot keep passing sub-checks"
   fi
 
-  # A duplicate id is a schema failure too: one row survives.
-  printf '%s' "{${common},\"findings\":[],\"checks\":[{\"id\":\"test-impact-automation\",\"status\":\"pass\",\"summary\":\"Units cover the new helper.\"},{\"id\":\"test-impact-efficiency\",\"status\":\"pass\",\"summary\":\"Efficient tier.\"},{\"id\":\"test-impact-visual\",\"status\":\"pass\",\"summary\":\"Screenshot shows the changed surface.\"},{\"id\":\"test-impact-evidence\",\"status\":\"pass\",\"summary\":\"Evidence covers the change.\"},{\"id\":\"test-impact-automation\",\"status\":\"fail\",\"summary\":\"Contradictory duplicate.\"}],\"producers\":{\"dispatched\":[\"test-impact-review\"],\"adapters\":[],\"skipped\":[],\"returned\":[\"test-impact-review\"],\"raised\":{},\"check_ids\":{\"test-impact-review\":[\"test-impact-automation\",\"test-impact-efficiency\",\"test-impact-evidence\",\"test-impact-visual\"]},\"challenger\":{\"status\":\"skipped\",\"reason\":\"no findings to adjudicate\"}}}" > "${tmp}/multi-check-dupe.json"
-  transform_review_result "${tmp}/multi-check-dupe.json" > "${tmp}/multi-check-dupe-out.json"
-  if ! jq -e '.action == "approve" and ([.checks[] | select(.id == "test-impact-automation") | .status] == ["pass"]) and (.checks | length) == 4' "${tmp}/multi-check-dupe-out.json" >/dev/null; then
-    echo "FAIL multi-check-dupe: duplicate id must collapse to the first row" >&2
-    fail=1
-  elif ! jq -e '.inspected.could_not_verify | any(.[]; contains("duplicate"))' "${tmp}/multi-check-dupe-out.json" >/dev/null; then
-    echo "FAIL multi-check-dupe: the duplicate was not recorded as a limit" >&2
+  # A duplicate id for one check: identical rows collapse, but two rows that
+  # disagree cannot approve in either order. One failing row is not a duplicate
+  # and still gates as fail.
+  for dup_order in pass-fail fail-pass pass-pass; do
+    case "${dup_order}" in
+      pass-fail) first_status="pass"; second_status="fail" ;;
+      fail-pass) first_status="fail"; second_status="pass" ;;
+      pass-pass) first_status="pass"; second_status="pass" ;;
+    esac
+    printf '%s' "{${common},\"findings\":[],\"checks\":[{\"id\":\"test-impact-efficiency\",\"status\":\"pass\",\"summary\":\"Efficient tier.\"},{\"id\":\"test-impact-visual\",\"status\":\"pass\",\"summary\":\"Screenshot shows the changed surface.\"},{\"id\":\"test-impact-evidence\",\"status\":\"pass\",\"summary\":\"Evidence covers the change.\"},{\"id\":\"test-impact-automation\",\"status\":\"${first_status}\",\"summary\":\"First automation row.\"},{\"id\":\"test-impact-automation\",\"status\":\"${second_status}\",\"summary\":\"Second automation row.\"}],\"producers\":{\"dispatched\":[\"test-impact-review\"],\"adapters\":[],\"skipped\":[],\"returned\":[\"test-impact-review\"],\"raised\":{},\"check_ids\":{\"test-impact-review\":[\"test-impact-automation\",\"test-impact-efficiency\",\"test-impact-evidence\",\"test-impact-visual\"]},\"challenger\":{\"status\":\"skipped\",\"reason\":\"no findings to adjudicate\"}}}" > "${tmp}/multi-check-dupe-${dup_order}.json"
+    transform_review_result "${tmp}/multi-check-dupe-${dup_order}.json" > "${tmp}/multi-check-dupe-${dup_order}-out.json"
+    if [[ "${dup_order}" == "pass-pass" ]]; then
+      if ! jq -e '.action == "approve" and ([.checks[] | select(.id == "test-impact-automation") | .status] == ["pass"]) and (.checks | length) == 4' "${tmp}/multi-check-dupe-${dup_order}-out.json" >/dev/null; then
+        echo "FAIL multi-check-dupe-${dup_order}: identical duplicate rows must collapse" >&2
+        fail=1
+      else
+        echo "PASS identical duplicate rows (${dup_order}) collapse"
+      fi
+    elif ! jq -e '.action == "comment" and ([.checks[] | select(.id == "test-impact-automation") | .status] == ["could-not-verify"]) and (.checks | length) == 4' "${tmp}/multi-check-dupe-${dup_order}-out.json" >/dev/null; then
+      echo "FAIL multi-check-dupe-${dup_order}: conflicting duplicate rows must not approve" >&2
+      fail=1
+    elif ! jq -e '.inspected.could_not_verify | any(.[]; contains("test-impact-automation"))' "${tmp}/multi-check-dupe-${dup_order}-out.json" >/dev/null; then
+      echo "FAIL multi-check-dupe-${dup_order}: the conflicting duplicate was not recorded" >&2
+      fail=1
+    else
+      echo "PASS conflicting duplicate rows (${dup_order}) are could-not-verify"
+    fi
+  done
+
+  # A single valid failing row is not a duplicate and must still gate.
+  printf '%s' "{${common},\"findings\":[],\"checks\":[{\"id\":\"test-impact-efficiency\",\"status\":\"pass\",\"summary\":\"Efficient tier.\"},{\"id\":\"test-impact-visual\",\"status\":\"pass\",\"summary\":\"Screenshot shows the changed surface.\"},{\"id\":\"test-impact-evidence\",\"status\":\"pass\",\"summary\":\"Evidence covers the change.\"},{\"id\":\"test-impact-automation\",\"status\":\"fail\",\"summary\":\"No automated coverage.\"}],\"producers\":{\"dispatched\":[\"test-impact-review\"],\"adapters\":[],\"skipped\":[],\"returned\":[\"test-impact-review\"],\"raised\":{},\"check_ids\":{\"test-impact-review\":[\"test-impact-automation\",\"test-impact-efficiency\",\"test-impact-evidence\",\"test-impact-visual\"]},\"challenger\":{\"status\":\"skipped\",\"reason\":\"no findings to adjudicate\"}}}" > "${tmp}/multi-check-single-fail.json"
+  transform_review_result "${tmp}/multi-check-single-fail.json" > "${tmp}/multi-check-single-fail-out.json"
+  if ! jq -e '.action == "request-changes" and ([.checks[] | select(.id == "test-impact-automation") | .status] == ["fail"])' "${tmp}/multi-check-single-fail-out.json" >/dev/null; then
+    echo "FAIL multi-check-single-fail: a lone failing row must request changes" >&2
     fail=1
   else
-    echo "PASS a duplicate sub-check id collapses to one row with a recorded limit"
+    echo "PASS a lone failing row still requests changes"
   fi
 
   # A row that declares exactly one check keeps today's single-row behaviour.
@@ -5287,6 +5345,23 @@ Draft202012Validator(json.load(open(sys.argv[1], encoding='utf-8'))).validate(js
       '^\| Jira \| context \| ⚪ \| no issue key \|' \
       '^\| CodeRabbit \| findings \| ✅ \| No findings\. \|'
   fi
+
+  # A producer that returns another producer's check id must not occupy that
+  # row: the foreign row is rejected before flattening, so the owner's failing
+  # row survives and gates instead of being deduplicated away.
+  norm_setup foreign-check-id
+  jq '.checks += [{"id":"pr-description-problem","status":"pass","summary":"Looks fine to me."}]' \
+    "${case_dir}/output/odh/test-impact-review.json" > "${case_dir}/r.json" && mv "${case_dir}/r.json" "${case_dir}/output/odh/test-impact-review.json"
+  jq '.checks = [.checks[] | if .id == "pr-description-problem" then .status = "fail" | .summary = "Problem section is empty." else . end]' \
+    "${case_dir}/output/odh/pr-description-review.json" > "${case_dir}/r.json" && mv "${case_dir}/r.json" "${case_dir}/output/odh/pr-description-review.json"
+  norm_run
+  if ! sticky_input_valid "${norm}"; then
+    echo "FAIL normalize foreign-check-id: sticky input is not schema-valid" >&2
+    fail=1
+  fi
+  norm_expect "a foreign check id cannot stand in for the owner's failing row" \
+    '.action == "request-changes" and ([.checks[] | select(.id == "pr-description-problem") | .status] == ["fail"]) and (.producers.check_ids."test-impact-review" | index("pr-description-problem") == null) and (.inspected.could_not_verify | any(.[]; contains("pr-description-problem")))' \
+    '^\| PR description: Problem \| ❌ fail \|'
 
   # Full run: findings with ids, challenger audit, CodeRabbit finding.
   norm_setup full
