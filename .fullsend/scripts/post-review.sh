@@ -1262,7 +1262,9 @@ def infer_todo_category(text, result):
     """Best-effort category for legacy plain-string todo bullets.
 
     The renderer keeps only judgement, so a string that restates a finding or
-    a check is classified here and then dropped with the rest of its bucket."""
+    a check is classified here and then dropped with the rest of its bucket.
+    Text that matches neither is kept as Judgement so a human action is not
+    lost."""
     if "protected-path" in text.lower():
         return "judgement"
     for check in failed_checks(result):
@@ -1282,9 +1284,10 @@ def infer_todo_category(text, result):
             nit_match = True
     if nit_match:
         return "nits"
-    if needs_human(result) or approve_refuse_reason(result):
-        return "judgement"
-    return "findings"
+    # Anything that restates neither a finding nor a check is a human action.
+    # It must stay Judgement: classifying it as Findings would silently drop
+    # the instruction from the rendered TODO.
+    return "judgement"
 
 def normalize_todo_item(item, result):
     if isinstance(item, str):
@@ -2172,11 +2175,38 @@ def todo_bucket_line(label, findings):
 def _todo_compare(text):
     return " ".join(clean(text).split()).casefold()
 
+def _protected_path_paths(text):
+    """Paths listed after the protected-path prefix, split on the join comma."""
+    if not text.startswith(PROTECTED_PATH_TODO_PREFIX):
+        return set()
+    listed = text[len(PROTECTED_PATH_TODO_PREFIX):]
+    return {part.strip() for part in listed.split(",") if part.strip()}
+
+def _strip_repeated(text, repeated):
+    """Remove restated finding/check text but keep the human instruction.
+
+    A Judgement bullet often wraps a repeated explanation ("... risk is high.
+    <why>"). Dropping the whole bullet would hide the human decision, so remove
+    only the repeated span. A bullet that is nothing but repetition becomes
+    empty and is dropped by the caller."""
+    residual = text
+    for value in sorted(repeated, key=len, reverse=True):
+        if not value:
+            continue
+        residual = re.sub(re.escape(value), " ", residual, flags=re.IGNORECASE)
+    residual = " ".join(residual.split()).strip(" ,;:\u2014-")
+    if not any(ch.isalnum() for ch in residual):
+        return ""
+    return residual
+
 def todo_judgement_texts(result):
     """Judgement bullets the reader cannot get from the sections above.
 
-    Deduped, and dropped when they repeat a finding description/remediation
-    or a check summary. The host's protected-path approval appears once."""
+    A bullet that repeats a finding description/remediation or a check summary
+    keeps only its remaining human instruction; pure repetition is dropped.
+    Protected-path approvals are host-owned and never deduped away, so they are
+    collected before prose trimming. Notices are merged by path so an earlier
+    partial notice cannot hide a later, more complete one."""
     repeated = set()
     for finding in result.get("findings") or []:
         if not isinstance(finding, dict):
@@ -2192,24 +2222,25 @@ def todo_judgement_texts(result):
 
     texts = []
     seen = set()
-    protected_key = ""
+    protected_paths = set()
+    has_protected = False
     for item in todo_items(result):
         if item["category"] != "judgement":
             continue
         text = item["text"]
-        key = _todo_compare(text)
+        if text.startswith(PROTECTED_PATH_TODO_PREFIX):
+            has_protected = True
+            protected_paths.update(_protected_path_paths(text))
+            continue
+        residual = _strip_repeated(text, repeated)
+        key = _todo_compare(residual)
         if not key or key in seen:
             continue
-        if any(value in key for value in repeated):
-            continue
-        if text.startswith(PROTECTED_PATH_TODO_PREFIX):
-            if protected_key:
-                continue
-            protected_key = key
-        elif protected_key and protected_key in key:
-            continue
         seen.add(key)
-        texts.append(text)
+        texts.append(residual)
+    if has_protected:
+        listed = ", ".join(sorted(protected_paths))
+        texts.insert(0, protected_path_todo(listed) if listed else PROTECTED_PATH_TODO_PREFIX)
     return texts
 
 def render_todo_section(result):
@@ -3622,6 +3653,59 @@ COUNTS
     fail=1
   else
     echo "PASS judgement bullets are deduped against findings, checks and the protected-path notice"
+  fi
+
+  # A finding remediation that repeats the host protected-path notice must not
+  # suppress the canonical host-owned approval.
+  printf '%s' "{${common},\"findings\":[{\"severity\":\"medium\",\"category\":\"correctness\",\"file\":\"a.ts\",\"description\":\"Governance file touched.\",\"remediation\":\"A human must approve this protected-path change: .github/workflows/ci.yaml\"}],\"product_ask\":{\"status\":\"none\"}}" > "${tmp}/todo-pp-remediation.json"
+  (
+    export REVIEW_FORCE_PROTECTED_PATH=".github/workflows/ci.yaml"
+    transform_review_result "${tmp}/todo-pp-remediation.json"
+  ) > "${tmp}/todo-pp-remediation-out.json"
+  todo_block=$(todo_of "$(jq -r .body "${tmp}/todo-pp-remediation-out.json")")
+  if [[ "$(grep -Fc 'A human must approve this protected-path change: .github/workflows/ci.yaml' <<<"${todo_block}")" -ne 1 ]]; then
+    echo "FAIL todo-pp-remediation: repeated remediation suppressed the protected-path approval" >&2
+    fail=1
+  else
+    echo "PASS protected-path approval survives a finding remediation that repeats it"
+  fi
+
+  # A human-decision bullet that embeds a finding description keeps the decision
+  # and trims only the repeated explanation.
+  printf '%s' "{${common},\"findings\":[{\"severity\":\"medium\",\"category\":\"logic-error\",\"file\":\"a.ts\",\"description\":\"Crash on empty input.\",\"remediation\":\"Guard the list.\"}],\"todo\":[{\"category\":\"judgement\",\"text\":\"A human must decide whether to approve: risk is high. Crash on empty input.\"}],\"product_ask\":{\"status\":\"none\"}}" > "${tmp}/todo-embedded.json"
+  transform_review_result "${tmp}/todo-embedded.json" > "${tmp}/todo-embedded-out.json"
+  todo_block=$(todo_of "$(jq -r .body "${tmp}/todo-embedded-out.json")")
+  if ! grep -Fq -- '- A human must decide whether to approve: risk is high.' <<<"${todo_block}" ||
+     grep -Fq -- '- Crash on empty input.' <<<"${todo_block}"; then
+    echo "FAIL todo-embedded: repeated explanation dropped the human decision instead of trimming it" >&2
+    fail=1
+  else
+    echo "PASS judgement bullet keeps the human decision and trims the repeated explanation"
+  fi
+
+  # A legacy plain-string TODO that matches no finding or check is a human
+  # action and must be preserved as Judgement.
+  printf '%s' "{${common},\"findings\":[],\"todo\":[\"Do the human thing.\"],\"product_ask\":{\"status\":\"none\"}}" > "${tmp}/todo-legacy-human.json"
+  transform_review_result "${tmp}/todo-legacy-human.json" > "${tmp}/todo-legacy-human-out.json"
+  todo_block=$(todo_of "$(jq -r .body "${tmp}/todo-legacy-human-out.json")")
+  if ! grep -Fq -- '- Do the human thing.' <<<"${todo_block}"; then
+    echo "FAIL todo-legacy-human: unmatched legacy todo was dropped instead of kept as Judgement" >&2
+    fail=1
+  else
+    echo "PASS unmatched legacy todo is preserved as a human action"
+  fi
+
+  # Two protected-path notices merge; a partial earlier notice must not hide a
+  # later notice carrying additional paths.
+  printf '%s' "{${common},\"findings\":[],\"todo\":[{\"category\":\"judgement\",\"text\":\"A human must approve this protected-path change: a.yaml\"},{\"category\":\"judgement\",\"text\":\"A human must approve this protected-path change: a.yaml, b.yaml\"}],\"product_ask\":{\"status\":\"none\"}}" > "${tmp}/todo-pp-merge.json"
+  transform_review_result "${tmp}/todo-pp-merge.json" > "${tmp}/todo-pp-merge-out.json"
+  todo_block=$(todo_of "$(jq -r .body "${tmp}/todo-pp-merge-out.json")")
+  if [[ "$(grep -Fc 'must approve this protected-path change' <<<"${todo_block}")" -ne 1 ]] ||
+     ! grep -Fq 'a.yaml, b.yaml' <<<"${todo_block}"; then
+    echo "FAIL todo-pp-merge: protected-path notices did not consolidate their paths" >&2
+    fail=1
+  else
+    echo "PASS protected-path notices consolidate paths into one approval"
   fi
 
   # result.producers is authoritative; legacy inspected.producers is dropped.
