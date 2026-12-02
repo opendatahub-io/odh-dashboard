@@ -1792,7 +1792,7 @@ func TestReconcile_Removed_PreservesOperatorResources(t *testing.T) {
 			operatorDep: "dashboard-operator", operatorSA: "dashboard-operator",
 			operatorCR: "dashboard-operator-role", operatorCRB: "dashboard-operator-rolebinding",
 			deletedDep: "odh-dashboard", deletedSA: "odh-dashboard-sa",
-			deletedCR: "odh-dashboard-role", deletedCRB: "odh-dashboard-rolebinding",
+			deletedCR: "odh-dashboard", deletedCRB: "odh-dashboard",
 		},
 		{
 			name:        "helm prefix (production)",
@@ -1800,7 +1800,7 @@ func TestReconcile_Removed_PreservesOperatorResources(t *testing.T) {
 			operatorDep: "odh-dashboard-operator", operatorSA: "odh-dashboard-operator",
 			operatorCR: "odh-dashboard-operator-role", operatorCRB: "odh-dashboard-operator-rolebinding",
 			deletedDep: "odh-dashboard", deletedSA: "odh-dashboard-sa",
-			deletedCR: "odh-dashboard-role", deletedCRB: "odh-dashboard-rolebinding",
+			deletedCR: "odh-dashboard", deletedCRB: "odh-dashboard",
 		},
 	}
 
