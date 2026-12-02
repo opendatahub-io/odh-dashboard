@@ -178,7 +178,7 @@ const ApplicationsPage: React.FC<ApplicationsPageProps> = ({
     <Flex
       direction={{ default: 'column' }}
       flexWrap={{ default: 'nowrap' }}
-      style={{ height: '100%' }}
+      className="pf-v6-u-h-100"
     >
       <FlexItem>
         {breadcrumb && <PageBreadcrumb hasBodyWrapper={false}>{breadcrumb}</PageBreadcrumb>}
@@ -205,7 +205,7 @@ const ApplicationsPage: React.FC<ApplicationsPageProps> = ({
         <FlexItem flex={{ default: 'flex_1' }}>
           <Flex
             direction={{ default: 'column' }}
-            style={{ height: '100%' }}
+            className="pf-v6-u-h-100"
             flexWrap={{ default: 'nowrap' }}
           >
             {renderContents()}

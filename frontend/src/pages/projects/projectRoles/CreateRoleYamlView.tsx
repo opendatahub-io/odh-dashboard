@@ -13,6 +13,7 @@ import { fireMiscTrackingEvent } from '#~/concepts/analyticsTracking/segmentIOUt
 import { CUSTOM_ROLE_TRACKING_EVENTS } from './trackingUtils';
 import assembleRole from './assembleRole';
 import type { LabelEntry, RuleEntry } from './types';
+import './CreateRoleYamlView.scss';
 
 type YamlExportAction = 'copy' | 'download';
 
@@ -159,11 +160,7 @@ const CreateRoleYamlView: React.FC<CreateRoleYamlViewProps> = ({
         <div
           ref={editorContainerRef}
           data-testid="yaml-editor-container"
-          style={
-            isFullScreen
-              ? { backgroundColor: 'var(--pf-t--global--background--color--primary--default)' }
-              : undefined
-          }
+          className="odh-create-role-yaml-view__editor"
         >
           <DashboardCodeEditor
             code={yamlContent}
