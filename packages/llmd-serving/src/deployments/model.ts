@@ -2,7 +2,7 @@ import {
   KnownLabels,
   MetadataAnnotation,
   SupportedModelFormats,
-  isModelServingCompatible,
+  getConnectionProtocolType,
   ModelServingCompatibleTypes,
 } from '@odh-dashboard/k8s-core';
 import {
@@ -36,6 +36,22 @@ import { isLLMd } from '../formUtils';
 
 const CONNECTION_PATH_ANNOTATION = 'opendatahub.io/connection-path';
 
+export const getModelLocationConnectionName = (
+  service: LLMInferenceServiceKind,
+  connectionSecretName?: string,
+): string | undefined => {
+  const configuredConnection =
+    service.metadata.annotations?.[MetadataAnnotation.ConnectionName]?.trim() ||
+    connectionSecretName?.trim();
+  if (configuredConnection) {
+    return configuredConnection;
+  }
+  const imagePullSecretName = service.spec.template?.imagePullSecrets?.[0]?.name;
+  return typeof imagePullSecretName === 'string'
+    ? imagePullSecretName.trim() || undefined
+    : undefined;
+};
+
 export const applyModelLocation = (
   llmdInferenceService: LLMInferenceServiceKind,
   modelLocationData: ModelLocationData,
@@ -49,9 +65,7 @@ export const applyModelLocation = (
   const { type, connection, connectionTypeObject, fieldValues, additionalFields } =
     modelLocationData;
   const isPVC = type === ModelLocationType.PVC;
-  const previousConnection =
-    annotations[MetadataAnnotation.ConnectionName] ||
-    llmdInferenceService.spec.template?.imagePullSecrets?.[0]?.name;
+  const previousConnection = getModelLocationConnectionName(llmdInferenceService);
   const connectionName =
     connectionSecretName ?? connection ?? createConnectionData?.nameDesc?.k8sName.value;
   const sameConnection = !!previousConnection && previousConnection === connectionName;
@@ -64,10 +78,9 @@ export const applyModelLocation = (
 
   const { modelPath } = additionalFields;
   const previousModelPath = annotations[CONNECTION_PATH_ANNOTATION] ?? '';
-  const isS3Connection =
-    !isPVC &&
-    connectionTypeObject &&
-    isModelServingCompatible(connectionTypeObject, ModelServingCompatibleTypes.S3ObjectStorage);
+  const protocol =
+    isPVC || !connectionTypeObject ? undefined : getConnectionProtocolType(connectionTypeObject);
+  const isS3Connection = protocol === 's3';
   const preserveExistingModelPath =
     !isPVC &&
     sameConnection &&
@@ -80,16 +93,9 @@ export const applyModelLocation = (
 
   // Direct inputs supply a location. Saved connections use the deployed URI or admission.
   const usesDirectUri =
-    isPVC ||
-    (type === ModelLocationType.NEW &&
-      (!connectionTypeObject ||
-        isModelServingCompatible(connectionTypeObject, ModelServingCompatibleTypes.URI)));
-  const isOCIConnection =
-    !isPVC &&
-    connectionTypeObject &&
-    isModelServingCompatible(connectionTypeObject, ModelServingCompatibleTypes.OCI);
+    isPVC || (type === ModelLocationType.NEW && (!connectionTypeObject || protocol === 'uri'));
   const directUri = usesDirectUri ? fieldValues.URI : undefined;
-  const explicitUri = isOCIConnection ? additionalFields.modelUri : directUri;
+  const explicitUri = protocol === 'oci' ? additionalFields.modelUri : directUri;
   if (typeof explicitUri === 'string') {
     result.spec.model = { ...result.spec.model, uri: explicitUri.trim() };
   } else if (result.spec.model && !isPVC) {
@@ -235,19 +241,11 @@ export const extractModelLocationData = (deployment: {
     };
   }
 
-  const imagePullSecrets =
-    deployment.model.spec.template?.imagePullSecrets?.length &&
-    deployment.model.spec.template.imagePullSecrets.length > 0
-      ? deployment.model.spec.template.imagePullSecrets[0]
-      : undefined;
-
-  const connectionName =
-    deployment.model.metadata.annotations?.[MetadataAnnotation.ConnectionName] ||
-    imagePullSecrets?.name;
+  const connectionName = getModelLocationConnectionName(deployment.model);
 
   if (
     !deployment.model.spec.model &&
-    !connectionName?.trim() &&
+    !connectionName &&
     !hasNamedModelConfigReference(deployment.model.spec.baseRefs)
   ) {
     throw new Error('No model location could be read from this deployment.');

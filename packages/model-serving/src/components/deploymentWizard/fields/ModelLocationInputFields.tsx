@@ -1,6 +1,7 @@
 import React from 'react';
 import { Alert } from '@patternfly/react-core';
 import {
+  getConnectionProtocolType,
   getModelServingCompatibility,
   isModelServingCompatible,
   ModelServingCompatibleTypes,
@@ -87,7 +88,7 @@ export const useModelLocationData = (
     if (
       hasOwnerRef &&
       typeof deployedUri === 'string' &&
-      isModelServingCompatible(connectionType ?? secret, ModelServingCompatibleTypes.URI)
+      getConnectionProtocolType(connectionType ?? secret) === 'uri'
     ) {
       values.URI = deployedUri;
     }

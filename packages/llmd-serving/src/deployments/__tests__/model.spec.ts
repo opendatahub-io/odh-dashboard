@@ -12,8 +12,24 @@ import {
   applyK8sNameAndNamespace,
   applyModelLocation,
   extractModelLocationData,
+  getModelLocationConnectionName,
 } from '../model';
 import { validateExtraction } from '../validateExtraction';
+
+describe('getModelLocationConnectionName', () => {
+  it.each([
+    [' annotated ', ' selected ', 'annotated'],
+    [' ', ' selected ', 'selected'],
+    [undefined, ' ', 'image-pull-secret'],
+  ])(
+    'should resolve the connection for annotation %j and submission name %j',
+    (annotation, selected, expected) => {
+      const service = mockLLMInferenceServiceK8sResource({ secretName: annotation });
+      service.spec.template = { imagePullSecrets: [{ name: 'image-pull-secret' }] };
+      expect(getModelLocationConnectionName(service, selected)).toBe(expected);
+    },
+  );
+});
 
 describe('extractModelLocationData', () => {
   it.each([undefined, [], [{ name: ' ' }]])(
@@ -307,6 +323,27 @@ describe('applyModelLocation', () => {
         'opendatahub.io/connection-path': 'models/weights',
       }),
     );
+  });
+
+  it('should let S3 admission resolve a mixed connection instead of using its URI field', () => {
+    const service = mockLLMInferenceServiceK8sResource({
+      modelUri: 'hf://org/old-model',
+      secretName: 'old-connection',
+    });
+    const result = applyModelLocation(service, {
+      type: ModelLocationType.NEW,
+      connection: 'new-connection',
+      connectionTypeObject: mockConnectionTypeConfigMapObj({
+        fields: [
+          ...mockModelServingFields,
+          { type: 'uri', name: 'URI', envVar: 'URI', required: true, properties: {} },
+        ],
+      }),
+      fieldValues: { URI: 'hf://org/other-model' },
+      additionalFields: { modelPath: 'weights' },
+    });
+    expect(result.spec.model?.uri).toBe('');
+    expect(result.metadata.annotations?.['opendatahub.io/connection-path']).toBe('weights');
   });
 
   it.each(['models/old', 'models/new', ''])(

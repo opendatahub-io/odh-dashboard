@@ -166,6 +166,49 @@ describe('LLM inference service preview and submission', () => {
   });
 
   it.each([true, false])(
+    'should submit a model with a location connection in imagePullSecrets (dryRun=%s)',
+    async (dryRun) => {
+      const resource = mockLLMInferenceServiceK8sResource({ modelUri: '' });
+      delete resource.metadata.annotations?.[MetadataAnnotation.ConnectionName];
+      resource.spec.template = { imagePullSecrets: [{ name: 'registry-connection' }] };
+      await expect(
+        deployLLMdDeployment(
+          form('').state,
+          {},
+          'test-project',
+          undefined,
+          resource,
+          undefined,
+          undefined,
+          dryRun,
+        ),
+      ).resolves.toMatchObject({ model: resource });
+      expect(createResource).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each([
+    ['spec.model.uri', { model: {} }],
+    ['spec.model.uri', { model: { uri: 42 } }],
+    ['spec.model', { model: null }],
+    ['spec.baseRefs', { baseRefs: { name: 'model-preset' } }],
+    ['spec.baseRefs.0', { baseRefs: [null] }],
+    ['spec.baseRefs.0.name', { baseRefs: [{ name: 42 }] }],
+  ])(
+    'should reject malformed YAML location at %s before creating resources',
+    async (path, spec) => {
+      const resource = {
+        ...mockLLMInferenceServiceK8sResource({}),
+        spec,
+      } as LLMInferenceServiceKind;
+      await expect(
+        deployLLMdDeployment(form('').state, {}, 'test-project', undefined, resource),
+      ).rejects.toThrow(`Invalid Kubernetes resource YAML: ${path}:`);
+      expect(createResource).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([true, false])(
     'should submit an inherited model location without rewriting the YAML (dryRun=%s)',
     async (dryRun) => {
       const wizard = form('');
