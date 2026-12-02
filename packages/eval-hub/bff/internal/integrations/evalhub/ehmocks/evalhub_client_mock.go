@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -83,7 +84,7 @@ func (m *MockEvalHubClient) ListCollections(_ context.Context, params evalhub.Li
 
 	// No limit/offset means fetch-all mode: the real client aggregates every upstream page,
 	// so the mock returns the full filtered set.
-	if params.Limit == 0 && params.Offset == 0 {
+	if params.Limit == "" && params.Offset == "" {
 		return evalhub.CollectionsResponse{
 			TotalCount: total,
 			Limit:      total,
@@ -92,13 +93,18 @@ func (m *MockEvalHubClient) ListCollections(_ context.Context, params evalhub.Li
 	}
 
 	// Apply pagination
-	offset := params.Offset
+	offset := 0
+	if params.Offset != "" {
+		offset, _ = strconv.Atoi(params.Offset)
+	}
 	if offset > total {
 		offset = total
 	}
-	limit := params.Limit
-	if limit <= 0 {
-		limit = 50
+	limit := 50
+	if params.Limit != "" {
+		if parsed, err := strconv.Atoi(params.Limit); err == nil {
+			limit = parsed
+		}
 	}
 	end := offset + limit
 	if end > total {

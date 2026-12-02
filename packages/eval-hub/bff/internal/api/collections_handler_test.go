@@ -52,8 +52,8 @@ func TestCollectionsHandlerForwardsScopeAndSort(t *testing.T) {
 	assert.Equal(t, "agent_tools", mockClient.LastListCollectionsParams.Domains)
 	assert.Equal(t, "healthcare", mockClient.LastListCollectionsParams.Industries)
 	assert.Equal(t, "agent", mockClient.LastListCollectionsParams.EvaluationTargets)
-	assert.Equal(t, 4, mockClient.LastListCollectionsParams.Limit)
-	assert.Equal(t, 2, mockClient.LastListCollectionsParams.Offset)
+	assert.Equal(t, "4", mockClient.LastListCollectionsParams.Limit)
+	assert.Equal(t, "2", mockClient.LastListCollectionsParams.Offset)
 	assert.NotNil(t, result.Data.Items)
 }
 
@@ -69,15 +69,34 @@ func TestCollectionsHandlerFetchAllWithoutPagination(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, http.StatusOK, response.StatusCode)
-	// Absent limit/offset reach the client as zero values, which trigger fetch-all mode.
+	// Absent limit/offset reach the client as empty strings, which trigger fetch-all mode.
 	assert.NotNil(t, mockClient.LastListCollectionsParams)
-	assert.Equal(t, 0, mockClient.LastListCollectionsParams.Limit)
-	assert.Equal(t, 0, mockClient.LastListCollectionsParams.Offset)
+	assert.Equal(t, "", mockClient.LastListCollectionsParams.Limit)
+	assert.Equal(t, "", mockClient.LastListCollectionsParams.Offset)
 	assert.Equal(t, "tenant", mockClient.LastListCollectionsParams.Scope)
 	// The mock returns the full filtered set in fetch-all mode.
 	assert.NotEmpty(t, result.Data.Items)
 	assert.Equal(t, len(result.Data.Items), result.Data.TotalCount)
 	assert.False(t, result.Data.Truncated)
+}
+
+// An explicitly supplied offset=0 (with no limit) must reach the client as a
+// present value selecting single-page mode, not as an omitted parameter.
+func TestCollectionsHandlerExplicitZeroOffsetIsNotFetchAll(t *testing.T) {
+	identity := &kubernetes.RequestIdentity{UserID: "user@example.com"}
+	mockClient := ehmocks.NewMockEvalHubClient()
+
+	_, response, err := setupApiTestWithEvalHub[CollectionsEnvelope](
+		http.MethodGet,
+		ApiPathPrefix+"/evaluations/collections?namespace=test-ns&offset=0",
+		nil, nil, identity, mockClient,
+	)
+
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusOK, response.StatusCode)
+	assert.NotNil(t, mockClient.LastListCollectionsParams)
+	assert.Equal(t, "", mockClient.LastListCollectionsParams.Limit)
+	assert.Equal(t, "0", mockClient.LastListCollectionsParams.Offset)
 }
 
 func TestCollectionsHandlerRejectsInvalidSort(t *testing.T) {

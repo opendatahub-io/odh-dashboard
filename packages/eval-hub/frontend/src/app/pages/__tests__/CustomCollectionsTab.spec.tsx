@@ -308,6 +308,34 @@ describe('CustomCollectionsTab', () => {
     );
   });
 
+  it('should warn when the fetched collection list is truncated', () => {
+    // Regression test: the fetch-all aggregate hit the BFF item cap, so the gallery must
+    // not present the loaded collections as the complete list.
+    const collections = mockBenchmarkSuiteCollections();
+    mockUseCollectionsQuery.mockReturnValue({
+      data: {
+        items: collections,
+        // eslint-disable-next-line camelcase
+        total_count: 1200,
+        truncated: true,
+      },
+      isLoading: false,
+      error: null,
+    });
+
+    renderTab();
+
+    const alert = screen.getByTestId('benchmark-suites-truncated-alert');
+    expect(alert).toHaveTextContent('Showing 8 of 1200 collections');
+    expect(alert).toHaveTextContent('Search, filters, and sorting only cover the loaded');
+  });
+
+  it('should not warn when the fetched collection list is complete', () => {
+    renderTab();
+
+    expect(screen.queryByTestId('benchmark-suites-truncated-alert')).not.toBeInTheDocument();
+  });
+
   it('should render the provided empty state when there are no collections', () => {
     mockUseCollectionsQuery.mockReturnValue({
       data: {

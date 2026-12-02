@@ -1,6 +1,7 @@
 /* eslint-disable camelcase */
 import * as React from 'react';
 import {
+  Alert,
   Bullseye,
   Button,
   Content,
@@ -490,6 +491,9 @@ const BenchmarkSuitesGallery: React.FC<BenchmarkSuitesGalleryProps> = ({
   const totalCount = hasApiCollections
     ? (data?.total_count ?? collections.length)
     : collections.length;
+  // Fetch-all mode only: the BFF aggregate hit its item cap, so the fetched set is not the
+  // complete list and client-side search, filters, and sorting only cover the loaded part.
+  const isListTruncated = data?.truncated === true;
 
   // All filter dropdowns use the same helper so their options stay in sync with the collection
   // fields returned by the API or the temporary mock fallback.
@@ -1303,6 +1307,19 @@ const BenchmarkSuitesGallery: React.FC<BenchmarkSuitesGalleryProps> = ({
             </ToolbarContent>
           )}
         </Toolbar>
+      )}
+      {!shouldShowLoadError && !isLoading && isListTruncated && (
+        <Alert
+          variant="warning"
+          isInline
+          title="Collection list is incomplete"
+          className="pf-v6-u-mb-md"
+          data-testid="benchmark-suites-truncated-alert"
+        >
+          Showing {collections.length}
+          {data.total_count != null ? ` of ${data.total_count}` : ''} collections. Search, filters,
+          and sorting only cover the loaded collections.
+        </Alert>
       )}
       {shouldShowLoadError ? (
         <Bullseye

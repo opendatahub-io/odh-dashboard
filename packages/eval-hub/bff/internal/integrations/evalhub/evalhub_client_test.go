@@ -687,8 +687,8 @@ func TestEvalHubClient_ListCollections_WithParams(t *testing.T) {
 	client := NewEvalHubClient(server.URL, "test-token", false, nil, "/api/v1")
 	result, err := client.ListCollections(context.Background(), ListCollectionsParams{
 		Namespace: "my-ns",
-		Limit:     10,
-		Offset:    5,
+		Limit:     "10",
+		Offset:    "5",
 		Scope:     "tenant",
 		SortBy:    "curation_order",
 	})
@@ -697,6 +697,34 @@ func TestEvalHubClient_ListCollections_WithParams(t *testing.T) {
 	assert.Len(t, result.Items, 1)
 	assert.Equal(t, "col-1", result.Items[0].Resource.ID)
 	assert.False(t, result.Truncated)
+}
+
+// An explicitly supplied offset=0 (with no limit) must select single-page mode and
+// be forwarded to the upstream as-is, not trigger fetch-all aggregation.
+func TestEvalHubClient_ListCollections_ExplicitZeroOffsetIsSinglePage(t *testing.T) {
+	var requestCount atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requestCount.Add(1)
+		assert.Equal(t, "0", r.URL.Query().Get("offset"))
+		assert.Empty(t, r.URL.Query().Get("limit"))
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(CollectionsResponse{
+			TotalCount: 5,
+			Items:      []Collection{{Resource: CollectionResource{ID: "col-1"}}},
+		})
+	}))
+	defer server.Close()
+
+	client := NewEvalHubClient(server.URL, "test-token", false, nil, "/api/v1")
+	result, err := client.ListCollections(context.Background(), ListCollectionsParams{
+		Namespace: "my-ns",
+		Offset:    "0",
+	})
+
+	require.NoError(t, err)
+	assert.Len(t, result.Items, 1)
+	assert.False(t, result.Truncated)
+	assert.Equal(t, int32(1), requestCount.Load())
 }
 
 func TestEvalHubClient_DeleteCollection(t *testing.T) {

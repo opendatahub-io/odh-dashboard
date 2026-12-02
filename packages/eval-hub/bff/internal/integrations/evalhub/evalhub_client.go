@@ -28,10 +28,12 @@ type ListEvaluationJobsParams struct {
 }
 
 // ListCollectionsParams holds optional query parameters for the list collections endpoint.
+// Limit and Offset are kept as raw strings so an explicitly supplied value (even "0")
+// stays distinguishable from an omitted one, which selects fetch-all mode.
 type ListCollectionsParams struct {
 	Namespace         string
-	Limit             int
-	Offset            int
+	Limit             string
+	Offset            string
 	Name              string
 	Category          string
 	Tags              string
@@ -915,10 +917,11 @@ func (c *EvalHubClient) ListCollections(ctx context.Context, params ListCollecti
 		return CollectionsResponse{Items: []Collection{}}, err
 	}
 
-	fetchAllPages := params.Limit == 0 && params.Offset == 0
+	fetchAllPages := params.Limit == "" && params.Offset == ""
 	pageParams := params
 	if fetchAllPages {
-		pageParams.Limit = collectionsPageSize
+		pageParams.Limit = strconv.Itoa(collectionsPageSize)
+		pageParams.Offset = "0"
 	}
 
 	collections := []Collection{}
@@ -965,7 +968,11 @@ func (c *EvalHubClient) ListCollections(ctx context.Context, params ListCollecti
 			resp.Truncated = true
 			return *resp, nil
 		}
-		nextOffset := pageParams.Offset + pageSize
+		offset, err := strconv.Atoi(pageParams.Offset)
+		if err != nil {
+			return CollectionsResponse{Items: []Collection{}}, fmt.Errorf("invalid collections offset %q: %w", pageParams.Offset, err)
+		}
+		nextOffset := offset + pageSize
 		// In a well-behaved flow the item cap above returns before the offset reaches the cap;
 		// paging past it means the upstream is re-serving duplicates or short pages, so stop
 		// and flag the result truncated.
@@ -978,7 +985,7 @@ func (c *EvalHubClient) ListCollections(ctx context.Context, params ListCollecti
 			resp.Truncated = true
 			return *resp, nil
 		}
-		pageParams.Offset = nextOffset
+		pageParams.Offset = strconv.Itoa(nextOffset)
 	}
 }
 
@@ -988,11 +995,11 @@ func (c *EvalHubClient) listCollectionsPage(
 	headers map[string]string,
 ) (*CollectionsResponse, error) {
 	query := url.Values{}
-	if params.Limit > 0 {
-		query.Set("limit", strconv.Itoa(params.Limit))
+	if params.Limit != "" {
+		query.Set("limit", params.Limit)
 	}
-	if params.Offset > 0 {
-		query.Set("offset", strconv.Itoa(params.Offset))
+	if params.Offset != "" {
+		query.Set("offset", params.Offset)
 	}
 	if params.Name != "" {
 		query.Set("name", params.Name)
