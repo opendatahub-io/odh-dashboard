@@ -2,8 +2,10 @@ package repositories
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -28,10 +30,6 @@ var mcpLifecycleOperatorGVR = schema.GroupVersionResource{
 const (
 	mcpLifecycleOperatorName       = "default"
 	mcpLifecycleOperatorGetTimeout = 10 * time.Second
-
-	mcpDeployReadinessOperatorNotReadyMessage         = "The MCP lifecycle operator is not ready."
-	mcpDeployReadinessGatewayStatusUnavailableMessage = "MCP gateway availability could not be determined."
-	mcpDeployReadinessNoGatewayAvailableMessage       = "No MCP gateway is available on this cluster."
 )
 
 // MCPLifecycleOperatorReader reads the MCPLifecycleOperator singleton.
@@ -122,7 +120,7 @@ func (r StaticMCPLifecycleOperatorReader) Get(_ context.Context) (*unstructured.
 }
 
 // NewMockMCPLifecycleOperator returns a ready MCPLifecycleOperator with one ready
-// gateway, for mock mode.
+// gateway that has a public and a wildcard listener, for mock mode.
 func NewMockMCPLifecycleOperator() *unstructured.Unstructured {
 	return &unstructured.Unstructured{Object: map[string]interface{}{
 		"apiVersion": mcpLifecycleOperatorGVR.GroupVersion().String(),
@@ -141,6 +139,7 @@ func NewMockMCPLifecycleOperator() *unstructured.Unstructured {
 						"name":      "mcp-gateway",
 						"namespace": "gateway-system",
 						"listeners": []interface{}{
+							map[string]interface{}{"name": "mcp", "hostname": "mcp.example.com"},
 							map[string]interface{}{"name": "mcps", "hostname": "*.mcp.example.com"},
 						},
 					},
@@ -157,13 +156,13 @@ func NewMockMCPLifecycleOperator() *unstructured.Unstructured {
 func EvaluateMcpGatewayReadiness(obj *unstructured.Unstructured, getErr error) (models.McpServerDeployReadiness, error) {
 	if getErr != nil {
 		if apierrors.IsNotFound(getErr) {
-			return notDeployable(models.McpDeployReadinessOperatorNotReady, mcpDeployReadinessOperatorNotReadyMessage), nil
+			return notDeployable(models.McpDeployReadinessOperatorNotReady), nil
 		}
-		return notDeployable(models.McpDeployReadinessGatewayStatusUnavailable, mcpDeployReadinessGatewayStatusUnavailableMessage),
+		return notDeployable(models.McpDeployReadinessGatewayStatusUnavailable),
 			fmt.Errorf("failed to read MCPLifecycleOperator %q: %w", mcpLifecycleOperatorName, getErr)
 	}
 	if obj == nil {
-		return notDeployable(models.McpDeployReadinessOperatorNotReady, mcpDeployReadinessOperatorNotReadyMessage), nil
+		return notDeployable(models.McpDeployReadinessOperatorNotReady), nil
 	}
 
 	// The operator publishes the gateway list before it deploys the MCPServer operator
@@ -171,49 +170,80 @@ func EvaluateMcpGatewayReadiness(obj *unstructured.Unstructured, getErr error) (
 	// deploy can work.
 	ready, err := isConditionTrue(obj, "Ready")
 	if err != nil {
-		return notDeployable(models.McpDeployReadinessGatewayStatusUnavailable, mcpDeployReadinessGatewayStatusUnavailableMessage), err
+		return notDeployable(models.McpDeployReadinessGatewayStatusUnavailable), err
 	}
 	if !ready {
-		return notDeployable(models.McpDeployReadinessOperatorNotReady, mcpDeployReadinessOperatorNotReadyMessage), nil
+		return notDeployable(models.McpDeployReadinessOperatorNotReady), nil
 	}
 
 	// availableMCPGateways is omitted when no gateways are discovered.
 	gateways, _, err := unstructured.NestedSlice(obj.Object, "status", "availableMCPGateways")
 	if err != nil {
-		return notDeployable(models.McpDeployReadinessGatewayStatusUnavailable, mcpDeployReadinessGatewayStatusUnavailableMessage),
+		return notDeployable(models.McpDeployReadinessGatewayStatusUnavailable),
 			fmt.Errorf("unexpected status.availableMCPGateways: %w", err)
 	}
-	for _, g := range gateways {
-		if isUsableGateway(g) {
-			return models.McpServerDeployReadiness{GatewayRequired: true, Deployable: true}, nil
+	usable, withoutWildcard := usableGateways(gateways)
+	if len(usable) == 0 {
+		if withoutWildcard > 0 {
+			return notDeployable(models.McpDeployReadinessNoWildcardListener), nil
 		}
+		return notDeployable(models.McpDeployReadinessNoGatewayAvailable), nil
 	}
-	return notDeployable(models.McpDeployReadinessNoGatewayAvailable, mcpDeployReadinessNoGatewayAvailableMessage), nil
+	return models.McpServerDeployReadiness{GatewayRequired: true, Deployable: true, Gateways: usable}, nil
 }
 
-func notDeployable(reason models.McpDeployReadinessReason, message string) models.McpServerDeployReadiness {
+func notDeployable(reason models.McpDeployReadinessReason) models.McpServerDeployReadiness {
 	return models.McpServerDeployReadiness{
 		GatewayRequired: true,
 		Deployable:      false,
 		Reason:          reason,
-		Message:         message,
 	}
 }
 
-// isUsableGateway reports whether a discovered gateway is ready and has at least one
-// listener. The operator already lists only listeners a server can use, so hostnames are
-// not filtered again here.
-func isUsableGateway(entry interface{}) bool {
-	gateway, ok := entry.(map[string]interface{})
-	if !ok {
-		return false
+// availableMCPGateway is an entry of status.availableMCPGateways.
+type availableMCPGateway struct {
+	Name      string                  `json:"name"`
+	Namespace string                  `json:"namespace"`
+	Ready     bool                    `json:"ready"`
+	Gateway   models.McpGatewayTarget `json:"gateway"`
+}
+
+// usableGateways returns the ready gateways with at least one wildcard listener, listing only
+// those listeners, and how many ready gateways it left out for having listeners but no wildcard
+// one. A wildcard listener gives each server its own hostname; the operator also lists the
+// extension's own direct listener, which can't take per-server routes. Malformed entries are
+// skipped.
+func usableGateways(entries []interface{}) (gateways []models.McpAvailableGateway, withoutWildcard int) {
+	gateways = make([]models.McpAvailableGateway, 0, len(entries))
+	for _, entry := range entries {
+		raw, err := json.Marshal(entry)
+		if err != nil {
+			continue
+		}
+		var g availableMCPGateway
+		if err := json.Unmarshal(raw, &g); err != nil || !g.Ready || g.Name == "" || g.Namespace == "" {
+			continue
+		}
+		listeners := make([]models.McpGatewayListener, 0, len(g.Gateway.Listeners))
+		for _, l := range g.Gateway.Listeners {
+			if l.Name != "" && isWildcardHostname(l.Hostname) {
+				listeners = append(listeners, l)
+			}
+		}
+		if len(listeners) == 0 {
+			if len(g.Gateway.Listeners) > 0 {
+				withoutWildcard++
+			}
+			continue
+		}
+		g.Gateway.Listeners = listeners
+		gateways = append(gateways, models.McpAvailableGateway{ExtensionName: g.Name, ExtensionNamespace: g.Namespace, Gateway: g.Gateway})
 	}
-	ready, found, err := unstructured.NestedBool(gateway, "ready")
-	if err != nil || !found || !ready {
-		return false
-	}
-	listeners, _, err := unstructured.NestedSlice(gateway, "gateway", "listeners")
-	return err == nil && len(listeners) > 0
+	return gateways, withoutWildcard
+}
+
+func isWildcardHostname(hostname string) bool {
+	return strings.HasPrefix(hostname, "*.")
 }
 
 func isConditionTrue(obj *unstructured.Unstructured, conditionType string) (bool, error) {

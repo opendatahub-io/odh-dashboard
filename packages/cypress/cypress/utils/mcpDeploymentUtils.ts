@@ -1,3 +1,9 @@
+import { mockDashboardConfig } from '@odh-dashboard/k8s-core/__mocks__/mockDashboardConfig';
+import { mockAIHubNamespaceResponse } from '@odh-dashboard/k8s-core/__mocks__/mockAIHub';
+import { mockK8sResourceList } from '@odh-dashboard/k8s-core/__mocks__/mockK8sResourceList';
+import { mockDscStatus } from '@odh-dashboard/plugin-core/__mocks__/mockDscStatus';
+import { mockProjectK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockProjectK8sResource';
+import { mockDsciStatus } from '@odh-dashboard/plugin-core/__mocks__/mockDsciStatus';
 import {
   type McpDeployment,
   type McpDeploymentCondition,
@@ -15,6 +21,52 @@ import {
   mockMcpVerifiedCondition,
   mockStartingConditions,
 } from '@odh-dashboard/model-registry/mocks/mockMcpDeployment';
+import { asProductAdminUser } from './mockUsers';
+import { ProjectModel } from './models';
+
+export const BFF_PREFIX = '/model-registry/api/v1';
+export const MCP_DEPLOYMENTS_API = `${BFF_PREFIX}/mcp_deployments`;
+const MODEL_REGISTRY_API_VERSION = 'v1';
+
+export const initBaseIntercepts = (
+  dscStatus: ReturnType<typeof mockDscStatus> = mockDscStatus({}),
+): void => {
+  asProductAdminUser();
+
+  cy.interceptOdh(
+    'GET /api/config',
+    // mcpRegistry: gates the "Registered version" column (SupportedArea.MCP_REGISTRY).
+    mockDashboardConfig({ mcpCatalog: true, mcpRegistry: true, disableModelRegistry: false }),
+  );
+
+  cy.interceptOdh('GET /api/dsc/status', dscStatus);
+  cy.interceptOdh(
+    'GET /api/aihub',
+    mockAIHubNamespaceResponse({ instancesNamespace: 'odh-model-registries' }),
+  );
+
+  cy.interceptOdh('GET /api/dsci/status', mockDsciStatus({}));
+
+  cy.interceptOdh(
+    `GET /model-registry/api/:apiVersion/user`,
+    { path: { apiVersion: MODEL_REGISTRY_API_VERSION } },
+    { data: { userId: 'user@example.com', clusterAdmin: true } },
+  );
+
+  cy.intercept('GET', `${BFF_PREFIX}/namespaces*`, {
+    body: { data: [{ name: 'test-project' }] },
+  });
+
+  cy.interceptK8sList(
+    ProjectModel,
+    mockK8sResourceList([
+      mockProjectK8sResource({ k8sName: 'test-project', displayName: 'Test Project' }),
+    ]),
+  );
+
+  // Catalog intercept is no longer needed for deployments since serverName
+  // now stores the display name directly (no async catalog lookup).
+};
 
 const acceptedValid = (): McpDeploymentCondition => ({
   type: McpConditionType.ACCEPTED,

@@ -20,6 +20,14 @@ type MCPServerSpec struct {
 	Source  MCPSourceSpec   `json:"source"`
 	Config  MCPConfigSpec   `json:"config"`
 	Runtime *MCPRuntimeSpec `json:"runtime,omitempty"`
+	Gateway *MCPGatewaySpec `json:"gateway,omitempty"`
+}
+
+// MCPGatewaySpec names the gateway integration that registers the server and the
+// ConfigMap in the server's namespace that holds its provider-specific settings.
+type MCPGatewaySpec struct {
+	Provider  string `json:"provider"`
+	ConfigRef string `json:"configRef,omitempty"`
 }
 
 type MCPSourceSpec struct {

@@ -5,12 +5,10 @@ import usePolledMcpDeployReadiness from '~/odh/hooks/usePolledMcpDeployReadiness
 import { McpServerDeployReadiness } from '~/odh/types/mcpDeploymentTypes';
 
 /**
- * Fetches the deploy prerequisites for deploying an image to a namespace, for deploy entry
- * points without a catalog server ID (the MCP registry). Only the image decides, because
- * registry names are user-editable. Re-checks while not deployable.
- *
- * @deprecated RHOAI 3.6 stopgap: the BFF hardcodes which server needs an MCP gateway.
- * Replace with catalog metadata that declares deploy prerequisites.
+ * Fetches the deploy prerequisites for deploying an image to a namespace, including the
+ * usable MCP gateways when the image requires one. The BFF decides by image only, because
+ * catalog and registry names can be reused for other images (RHAI-23039 replaces this with
+ * catalog metadata).
  */
 const useMcpImageDeployReadiness = (
   namespace: string | undefined,

@@ -8,6 +8,9 @@ import {
   McpAcceptedReason,
   McpReadyReason,
   MCPServerCR,
+  McpAvailableGateway,
+  McpGatewayListener,
+  McpServerDeployReadiness,
 } from '../odh/types/mcpDeploymentTypes';
 
 export const mockMcpCondition = (
@@ -124,4 +127,47 @@ export const mockMcpDeploymentList = (partial?: Partial<McpDeploymentList>): Mcp
   items: [mockMcpDeployment()],
   size: 1,
   ...partial,
+});
+
+export const mockMcpGatewayListener = (
+  overrides?: Partial<McpGatewayListener>,
+): McpGatewayListener => ({
+  name: 'mcps',
+  hostname: '*.mcp.example.com',
+  ...overrides,
+});
+
+export const mockMcpAvailableGateway = ({
+  extensionName = 'mcp-gateway-extension',
+  extensionNamespace = 'gateway-system',
+  gatewayName = 'mcp-gateway',
+  gatewayNamespace = 'gateway-system',
+  listeners = [mockMcpGatewayListener()],
+}: {
+  extensionName?: string;
+  extensionNamespace?: string;
+  gatewayName?: string;
+  gatewayNamespace?: string;
+  listeners?: McpGatewayListener[];
+} = {}): McpAvailableGateway => ({
+  extensionName,
+  extensionNamespace,
+  gateway: { name: gatewayName, namespace: gatewayNamespace, listeners },
+});
+
+// Defaults to an image that needs no MCP gateway.
+export const mockMcpDeployReadiness = (
+  overrides?: Partial<McpServerDeployReadiness>,
+): McpServerDeployReadiness => ({
+  gatewayRequired: false,
+  deployable: true,
+  ...overrides,
+});
+
+export const mockMcpGatedDeployReadiness = (
+  gateways: McpAvailableGateway[] = [mockMcpAvailableGateway()],
+): McpServerDeployReadiness => ({
+  gatewayRequired: true,
+  deployable: true,
+  gateways,
 });

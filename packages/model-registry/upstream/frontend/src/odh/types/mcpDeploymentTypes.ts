@@ -106,6 +106,11 @@ export type McpDeploymentAddress = {
   url: string;
 };
 
+export type McpDeploymentGateway = {
+  provider: string;
+  configRef?: string;
+};
+
 export type McpDeployment = {
   name: string;
   displayName?: string;
@@ -126,11 +131,19 @@ export type McpDeployment = {
   yaml?: string;
   conditions: McpDeploymentCondition[];
   address?: McpDeploymentAddress;
+  gateway?: McpDeploymentGateway;
 };
 
 export type McpDeploymentList = {
   items: McpDeployment[];
   size: number;
+};
+
+/** The MCP gateway and listener chosen for a new deployment. */
+export type McpDeploymentGatewayRef = {
+  extensionName: string;
+  extensionNamespace: string;
+  listener: string;
 };
 
 export type McpDeploymentCreateRequest = {
@@ -141,6 +154,7 @@ export type McpDeploymentCreateRequest = {
   registryVersion?: string;
   image: string;
   yaml?: string;
+  gatewayRef?: McpDeploymentGatewayRef;
 };
 
 export type McpDeploymentUpdateRequest = {
@@ -172,12 +186,38 @@ export type McpDeployModalData = {
   yaml?: string;
 };
 
-/** Why a catalog MCP server cannot be deployed (from the BFF deploy readiness endpoint). */
+/** Why an MCP server cannot be deployed (from the BFF deploy readiness endpoint). */
 export enum McpDeployReadinessReason {
   OPERATOR_NOT_READY = 'OPERATOR_NOT_READY',
   GATEWAY_STATUS_UNAVAILABLE = 'GATEWAY_STATUS_UNAVAILABLE',
   NO_GATEWAY_AVAILABLE = 'NO_GATEWAY_AVAILABLE',
+  /** There are ready gateways, but none has a wildcard listener. */
+  NO_WILDCARD_LISTENER = 'NO_WILDCARD_LISTENER',
 }
+
+export type McpMissingPermission = {
+  verb: string;
+  resource: string;
+};
+
+export type McpGatewayListener = {
+  name: string;
+  hostname: string;
+};
+
+/**
+ * A ready MCPGatewayExtension from the MCPLifecycleOperator status, with its Gateway and that
+ * Gateway's wildcard listeners.
+ */
+export type McpAvailableGateway = {
+  extensionName: string;
+  extensionNamespace: string;
+  gateway: {
+    name: string;
+    namespace: string;
+    listeners: McpGatewayListener[];
+  };
+};
 
 export type McpServerDeployReadiness = {
   /** True when the server can only be deployed with an MCP gateway. */
@@ -186,5 +226,6 @@ export type McpServerDeployReadiness = {
   deployable: boolean;
   /** Set only when `deployable` is false. */
   reason?: McpDeployReadinessReason;
-  message?: string;
+  /** Usable gateways, set only when a gateway is required and at least one is usable. */
+  gateways?: McpAvailableGateway[];
 };

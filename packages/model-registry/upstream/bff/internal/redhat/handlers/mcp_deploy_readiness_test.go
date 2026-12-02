@@ -1,116 +1,111 @@
 package handlers
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"sync/atomic"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/kubeflow/hub/ui/bff/internal/api"
 	"github.com/kubeflow/hub/ui/bff/internal/config"
-	"github.com/kubeflow/hub/ui/bff/internal/integrations/httpclient"
-	"github.com/kubeflow/hub/ui/bff/internal/mocks"
 	"github.com/kubeflow/hub/ui/bff/internal/models"
 	redhatrepos "github.com/kubeflow/hub/ui/bff/internal/redhat/repositories"
-	"github.com/kubeflow/hub/ui/bff/internal/repositories"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
 
-// readinessCatalogMock serves a fixed set of catalog MCP servers for readiness tests.
-type readinessCatalogMock struct {
-	*mocks.ModelCatalogClientMock
-	lookups *atomic.Int32
+func deployReadinessPath(query url.Values) string {
+	return api.McpDeployReadinessPath + "?" + query.Encode()
 }
 
-func (m readinessCatalogMock) GetMcpServer(_ httpclient.HTTPClientInterface, serverId string, _ url.Values) (*models.McpServer, error) {
-	if m.lookups != nil {
-		m.lookups.Add(1)
+func TestIsOpenShiftMcpServerImage(t *testing.T) {
+	tests := []struct {
+		ref  string
+		want bool
+	}{
+		{openShiftMcpServerTestImage, true},
+		{"oci://registry.redhat.io/openshift-mcp-tech-preview/openshift-mcp-server-rhel9:0.4", true},
+		{"mirror.example.com:5000/ocp/openshift-mcp-server-rhel9@sha256:0123abcd", true},
+		{"localhost:5000/openshift-mcp-server-rhel9", true},
+		{"openshift-mcp-server-rhel9:1.0", true},
+		{"quay.io/example/openshift-mcp-server:latest", true},
+		{"  REGISTRY.REDHAT.IO/OPENSHIFT-MCP/OPENSHIFT-MCP-SERVER-RHEL9:1.0  ", true},
+		{"quay.io/containers/kubernetes_mcp_server:latest", false},
+		{"quay.io/example/openshift-mcp-server-proxy:1.0", false},
+		{"quay.io/openshift-mcp-server-rhel9/other-server:1.0", false},
+		{"", false},
 	}
-	switch serverId {
-	case "4":
-		return &models.McpServer{ID: "4", Name: openShiftMcpServerCatalogName}, nil
-	case "1":
-		return &models.McpServer{ID: "1", Name: "io.github.example/other-mcp-server"}, nil
-	case "noname":
-		return &models.McpServer{ID: "noname"}, nil
-	case "null":
-		return nil, nil
-	case "missing":
-		return nil, &httpclient.HTTPError{StatusCode: http.StatusNotFound, ErrorResponse: httpclient.ErrorResponse{Code: "404", Message: "not found"}}
-	default:
-		return nil, errors.New("catalog unavailable")
+	for _, tt := range tests {
+		t.Run(tt.ref, func(t *testing.T) {
+			assert.Equal(t, tt.want, isOpenShiftMcpServerImage(tt.ref))
+		})
 	}
 }
 
-type countingOperatorReader struct {
-	obj   *unstructured.Unstructured
-	err   error
-	calls atomic.Int32
+func TestMcpImageRequiresGateway(t *testing.T) {
+	assert.True(t, mcpImageRequiresGateway(openShiftMcpServerTestImage), "OpenShift image") //nolint:staticcheck
+	assert.False(t, mcpImageRequiresGateway("quay.io/example/other:1.0"), "other image")    //nolint:staticcheck
+	assert.False(t, mcpImageRequiresGateway(""), "no image")                                //nolint:staticcheck
 }
 
-func (r *countingOperatorReader) Get(context.Context) (*unstructured.Unstructured, error) {
-	r.calls.Add(1)
-	if r.err != nil {
-		return nil, r.err
-	}
-	return r.obj.DeepCopy(), nil
-}
-
-func newReadinessTestApp(t *testing.T, reader redhatrepos.MCPLifecycleOperatorReader) http.Handler {
-	t.Helper()
-	return newReadinessTestAppWithAccess(t, reader, true, nil)
-}
-
-func newReadinessTestAppWithAccess(t *testing.T, reader redhatrepos.MCPLifecycleOperatorReader, allow bool, lookups *atomic.Int32) http.Handler {
-	t.Helper()
-	original := newMcpLifecycleOperatorReader
-	newMcpLifecycleOperatorReader = func(*api.App) redhatrepos.MCPLifecycleOperatorReader { return reader }
-	t.Cleanup(func() { newMcpLifecycleOperatorReader = original })
-
-	app := api.NewTestApp(
-		config.EnvConfig{MockMRCatalogClient: true, DeploymentMode: config.DeploymentModeFederated},
-		noopLogger(),
-		&runtimeCatalogKubeFactory{client: &runtimeCatalogKubeClient{address: "catalog.invalid:8080", allow: allow}},
-		repositories.NewRepositories(nil, readinessCatalogMock{ModelCatalogClientMock: &mocks.ModelCatalogClientMock{}, lookups: lookups}),
-	)
-	return app.Routes()
-}
-
-func readinessPath(serverID string) string {
-	return api.McpServerListPath + "/" + serverID + "/deploy_readiness?namespace=catalog-ns"
-}
-
-func TestMcpServerDeployReadiness(t *testing.T) {
-	notReadyOperator := redhatrepos.NewMockMCPLifecycleOperator()
-	require.NoError(t, unstructured.SetNestedSlice(notReadyOperator.Object,
-		[]interface{}{map[string]interface{}{"type": "Ready", "status": "False"}}, "status", "conditions"))
-
+func TestMcpDeployReadiness(t *testing.T) {
 	tests := []struct {
 		name            string
-		serverID        string
+		query           url.Values
 		reader          *countingOperatorReader
 		gatewayRequired bool
 		deployable      bool
 		reason          models.McpDeployReadinessReason
 		wantReads       int32
+		wantChecks      []string
 	}{
-		{name: "OpenShift server with a usable gateway", serverID: "4", reader: &countingOperatorReader{obj: redhatrepos.NewMockMCPLifecycleOperator()}, gatewayRequired: true, deployable: true, wantReads: 1},
-		{name: "OpenShift server with operator not ready", serverID: "4", reader: &countingOperatorReader{obj: notReadyOperator}, gatewayRequired: true, reason: models.McpDeployReadinessOperatorNotReady, wantReads: 1},
-		{name: "OpenShift server when the CR cannot be read", serverID: "4", reader: &countingOperatorReader{err: errors.New("forbidden")}, gatewayRequired: true, reason: models.McpDeployReadinessGatewayStatusUnavailable, wantReads: 1},
-		{name: "other server does not read the CR", serverID: "1", reader: &countingOperatorReader{err: errors.New("must not be called")}, deployable: true, wantReads: 0},
+		{
+			name:            "OpenShift image with a usable gateway",
+			query:           url.Values{"image": {openShiftMcpServerTestImage}},
+			reader:          &countingOperatorReader{obj: redhatrepos.NewMockMCPLifecycleOperator()},
+			gatewayRequired: true, deployable: true, wantReads: 1, wantChecks: []string{"create team-ns"},
+		},
+		{
+			name:            "mirrored OpenShift image without a gateway",
+			query:           url.Values{"image": {"mirror.example.com:5000/ocp/openshift-mcp-server-rhel9@sha256:0123abcd"}, "registryServer": {"io.example/renamed-copy"}},
+			reader:          &countingOperatorReader{obj: operatorWithoutGateways(t)},
+			gatewayRequired: true, reason: models.McpDeployReadinessNoGatewayAvailable, wantReads: 1, wantChecks: []string{"create team-ns"},
+		},
+		{
+			name:            "OpenShift image with a gateway that has no wildcard listener",
+			query:           url.Values{"image": {openShiftMcpServerTestImage}},
+			reader:          &countingOperatorReader{obj: operatorWithoutWildcardListener(t)},
+			gatewayRequired: true, reason: models.McpDeployReadinessNoWildcardListener, wantReads: 1, wantChecks: []string{"create team-ns"},
+		},
+		{
+			name:            "OpenShift image with the operator not ready",
+			query:           url.Values{"image": {openShiftMcpServerTestImage}},
+			reader:          &countingOperatorReader{obj: operatorNotReady(t)},
+			gatewayRequired: true, reason: models.McpDeployReadinessOperatorNotReady, wantReads: 1, wantChecks: []string{"create team-ns"},
+		},
+		{
+			name:            "OpenShift image when the CR cannot be read",
+			query:           url.Values{"image": {openShiftMcpServerTestImage}},
+			reader:          &countingOperatorReader{err: errors.New("forbidden")},
+			gatewayRequired: true, reason: models.McpDeployReadinessGatewayStatusUnavailable, wantReads: 1, wantChecks: []string{"create team-ns"},
+		},
+		{
+			name:       "other image registered under the OpenShift server name is not gated",
+			query:      url.Values{"image": {"quay.io/example/other:1.0"}, "registryServer": {openShiftMcpServerCatalogName}},
+			reader:     &countingOperatorReader{err: errors.New("must not be called")},
+			deployable: true, wantReads: 0,
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			handler := newReadinessTestApp(t, tt.reader)
+			handler, client := newMcpDeployGateTestApp(t, tt.reader, true)
+			tt.query.Set("namespace", "team-ns")
 			rr := httptest.NewRecorder()
-			handler.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, readinessPath(tt.serverID), nil))
+			handler.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, deployReadinessPath(tt.query), nil))
 
 			require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 			var envelope McpServerDeployReadinessEnvelope
@@ -119,57 +114,151 @@ func TestMcpServerDeployReadiness(t *testing.T) {
 			assert.Equal(t, tt.deployable, envelope.Data.Deployable)
 			assert.Equal(t, tt.reason, envelope.Data.Reason)
 			assert.Equal(t, tt.wantReads, tt.reader.calls.Load())
+			assert.Equal(t, tt.wantChecks, client.recordedChecks())
+			assert.NotContains(t, rr.Body.String(), `"message"`, "the deploy modal owns the text for each reason")
+			if tt.deployable && tt.gatewayRequired {
+				require.Len(t, envelope.Data.Gateways, 1)
+				assert.Equal(t, "mcp-gateway-extension", envelope.Data.Gateways[0].ExtensionName)
+				assert.Equal(t, "mcp-system", envelope.Data.Gateways[0].ExtensionNamespace)
+				assert.Contains(t, rr.Body.String(), `"extensionName": "mcp-gateway-extension"`)
+				assert.Contains(t, rr.Body.String(), `"extensionNamespace": "mcp-system"`)
+				assert.Equal(t, []models.McpGatewayListener{{Name: "mcps", Hostname: "*.mcp.example.com"}}, envelope.Data.Gateways[0].Gateway.Listeners)
+			} else {
+				assert.Empty(t, envelope.Data.Gateways)
+			}
 		})
 	}
 }
 
-func TestMcpServerDeployReadinessErrors(t *testing.T) {
-	tests := []struct {
-		name   string
-		path   string
-		status int
-	}{
-		{name: "unknown server forwards catalog 404", path: readinessPath("missing"), status: http.StatusNotFound},
-		{name: "catalog failure", path: readinessPath("boom"), status: http.StatusInternalServerError},
-		{name: "catalog returns a server without a name", path: readinessPath("noname"), status: http.StatusInternalServerError},
-		{name: "catalog returns null", path: readinessPath("null"), status: http.StatusInternalServerError},
-		{name: "missing namespace", path: api.McpServerListPath + "/4/deploy_readiness", status: http.StatusBadRequest},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			reader := &countingOperatorReader{obj: redhatrepos.NewMockMCPLifecycleOperator()}
-			handler := newReadinessTestApp(t, reader)
+// Other images need no gateway, so a caller who cannot create MCP servers (or whose
+// access check fails) still gets a normal answer instead of an error on every server.
+func TestMcpDeployReadinessOtherImageSkipsAccessCheck(t *testing.T) {
+	for name, client := range map[string]*mcpServersAccessKubeClient{
+		"caller cannot create": {allow: false},
+		"access check fails":   {checkErr: errors.New("SSAR failed")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			reader := &countingOperatorReader{err: errors.New("must not be called")}
+			handler, client := newMcpDeployGateTestAppWithClient(t, reader, client)
 			rr := httptest.NewRecorder()
-			handler.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, tt.path, nil))
+			handler.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, deployReadinessPath(url.Values{
+				"namespace": {"team-ns"}, "image": {"quay.io/example/other:1.0"},
+			}), nil))
 
-			require.Equal(t, tt.status, rr.Code, rr.Body.String())
-			var body map[string]json.RawMessage
-			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
-			assert.Contains(t, body, "error")
+			require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+			var envelope McpServerDeployReadinessEnvelope
+			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &envelope))
+			assert.Equal(t, models.McpServerDeployReadiness{Deployable: true}, envelope.Data)
+			assert.Empty(t, client.recordedChecks())
 			assert.Zero(t, reader.calls.Load())
 		})
 	}
 }
 
-func TestMcpServerDeployReadinessRequiresServiceAccess(t *testing.T) {
-	reader := &countingOperatorReader{obj: redhatrepos.NewMockMCPLifecycleOperator()}
-	var lookups atomic.Int32
-	handler := newReadinessTestAppWithAccess(t, reader, false, &lookups)
+func TestMcpDeployReadinessErrors(t *testing.T) {
+	tests := []struct {
+		name   string
+		query  url.Values
+		status int
+	}{
+		{name: "missing image", query: url.Values{"namespace": {"team-ns"}, "registryServer": {openShiftMcpServerCatalogName}}, status: http.StatusBadRequest},
+		{name: "missing namespace", query: url.Values{"image": {openShiftMcpServerTestImage}}, status: http.StatusBadRequest},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			reader := &countingOperatorReader{obj: redhatrepos.NewMockMCPLifecycleOperator()}
+			handler, _ := newMcpDeployGateTestApp(t, reader, true)
+			rr := httptest.NewRecorder()
+			handler.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, deployReadinessPath(tt.query), nil))
 
-	rr := httptest.NewRecorder()
-	handler.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, readinessPath("4"), nil))
-
-	require.Equal(t, http.StatusForbidden, rr.Code, rr.Body.String())
-	assert.Zero(t, lookups.Load(), "catalog must not be queried for a caller without access")
-	assert.Zero(t, reader.calls.Load(), "MCPLifecycleOperator must not be read for a caller without access")
+			assert.Equal(t, tt.status, rr.Code, rr.Body.String())
+			assert.Zero(t, reader.calls.Load(), "the gateway status must not be read")
+		})
+	}
 }
 
-func TestMcpServerRequiresGateway(t *testing.T) {
-	assert.True(t, mcpServerRequiresGateway(&models.McpServer{Name: openShiftMcpServerCatalogName}))       //nolint:staticcheck // testing the deprecated helper
-	assert.False(t, mcpServerRequiresGateway(&models.McpServer{Name: "com.redhat/other-server"}))          //nolint:staticcheck // testing the deprecated helper
-	assert.False(t, mcpServerRequiresGateway(&models.McpServer{DisplayName: ptr("openshift-mcp-server")})) //nolint:staticcheck // testing the deprecated helper
-	assert.False(t, mcpServerRequiresGateway(nil))                                                         //nolint:staticcheck // testing the deprecated helper
-}
+// Deploying with a gateway creates an MCPServer and a ConfigMap, so readiness answers for
+// both permissions and says which one is missing.
+func TestMcpDeployReadinessChecksBothCreatePermissions(t *testing.T) {
+	tests := []struct {
+		name              string
+		authMethod        string
+		mcpServers        *mcpServersAccessKubeClient
+		configMaps        *fakeConfigMapsAccessChecker
+		status            int
+		wantMissing       *models.McpMissingPermission
+		wantMessage       string
+		wantConfigMapAsks []string
+	}{
+		{
+			name:              "both allowed with a user token: the review is about the token's owner",
+			authMethod:        config.AuthMethodUser,
+			mcpServers:        &mcpServersAccessKubeClient{allow: true},
+			configMaps:        &fakeConfigMapsAccessChecker{allowed: true},
+			status:            http.StatusOK,
+			wantConfigMapAsks: []string{"caller team-ns"},
+		},
+		{
+			name:              "both allowed with internal auth: the review is about the named user",
+			authMethod:        config.AuthMethodInternal,
+			mcpServers:        &mcpServersAccessKubeClient{allow: true},
+			configMaps:        &fakeConfigMapsAccessChecker{allowed: true},
+			status:            http.StatusOK,
+			wantConfigMapAsks: []string{"user test-user team-ns"},
+		},
+		{
+			name:        "cannot create MCP servers: ConfigMaps are not asked about",
+			authMethod:  config.AuthMethodUser,
+			mcpServers:  &mcpServersAccessKubeClient{allow: false},
+			configMaps:  &fakeConfigMapsAccessChecker{allowed: true},
+			status:      http.StatusForbidden,
+			wantMissing: &models.McpMissingPermission{Verb: "create", Resource: "mcpservers"},
+			wantMessage: "You don't have permission to create MCP servers in this project.",
+		},
+		{
+			name:              "cannot create ConfigMaps",
+			authMethod:        config.AuthMethodUser,
+			mcpServers:        &mcpServersAccessKubeClient{allow: true},
+			configMaps:        &fakeConfigMapsAccessChecker{allowed: false},
+			status:            http.StatusForbidden,
+			wantMissing:       &models.McpMissingPermission{Verb: "create", Resource: "configmaps"},
+			wantMessage:       "You don't have permission to create ConfigMaps in this project. Deploying this MCP server creates a ConfigMap for its MCP gateway.",
+			wantConfigMapAsks: []string{"caller team-ns"},
+		},
+		{
+			name:              "the ConfigMap check fails: not a denial",
+			authMethod:        config.AuthMethodInternal,
+			mcpServers:        &mcpServersAccessKubeClient{allow: true},
+			configMaps:        &fakeConfigMapsAccessChecker{checkErr: errors.New("SAR failed")},
+			status:            http.StatusInternalServerError,
+			wantConfigMapAsks: []string{"user test-user team-ns"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			reader := &countingOperatorReader{obj: redhatrepos.NewMockMCPLifecycleOperator()}
+			handler := newMcpDeployGateTestAppWithAccess(t, tt.authMethod, reader, tt.mcpServers, tt.configMaps)
+			req := httptest.NewRequest(http.MethodGet, deployReadinessPath(url.Values{
+				"namespace": {"team-ns"}, "image": {openShiftMcpServerTestImage},
+			}), nil)
+			req.Header.Set("kubeflow-userid", "test-user")
+			rr := httptest.NewRecorder()
+			handler.ServeHTTP(rr, req)
 
-func ptr(s string) *string { return &s }
+			require.Equal(t, tt.status, rr.Code, rr.Body.String())
+			assert.Equal(t, []string{"create team-ns"}, tt.mcpServers.recordedChecks())
+			assert.Equal(t, tt.wantConfigMapAsks, tt.configMaps.recordedChecks())
+			if tt.status == http.StatusOK {
+				assert.EqualValues(t, 1, reader.calls.Load())
+				return
+			}
+			assert.Zero(t, reader.calls.Load(), "the gateway status must not be read")
+			if tt.status == http.StatusForbidden {
+				forbidden := decodeMcpForbidden(t, rr.Body.Bytes())
+				assert.Equal(t, "403", forbidden.Code)
+				assert.Equal(t, tt.wantMessage, forbidden.Message)
+				assert.Equal(t, tt.wantMissing, forbidden.MissingPermission)
+			}
+		})
+	}
+}
