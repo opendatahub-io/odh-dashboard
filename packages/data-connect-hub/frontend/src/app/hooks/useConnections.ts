@@ -23,6 +23,7 @@ export function useConnections(
   const enabled = options?.enabled ?? true;
   const callback = React.useCallback<FetchStateCallbackPromise<ResolvedConnection[]>>(
     async (opts: APIOptions) => {
+      // Pending access keeps loaded=false; an inactive tab otherwise resolves to an empty list.
       if (!enabled) {
         throw new NotReadyError('Connections are not ready to be fetched');
       }
