@@ -28,7 +28,7 @@ describe('useWizardFieldExtractors', () => {
     jest.mocked(useResolvedExtensions).mockReturnValue([
       [
         extractorExtension('broken/field', () => {
-          // e.g. an extractor reading `ref.name` from in-progress YAML `refs: [null]`
+          // e.g. an extractor reading a field the platform's YAML schema doesn't model
           throw new TypeError("Cannot read properties of null (reading 'name')");
         }),
         extractorExtension('working/field', () => 'value'),
@@ -48,5 +48,36 @@ describe('useWizardFieldExtractors', () => {
       extractorErrors: [],
     });
     expect(renderResult).hookToHaveUpdateCount(1);
+  });
+
+  it('should keep a field the deployment does not have as undefined, so re-seeding clears it', () => {
+    jest
+      .mocked(useResolvedExtensions)
+      .mockReturnValue([[extractorExtension('maas/field', () => undefined)], true, []]);
+
+    const renderResult = testHook(useWizardFieldExtractors)(deployment);
+
+    expect(renderResult.result.current.extractedFieldData).toStrictEqual({
+      'maas/field': undefined,
+    });
+  });
+
+  it('should not let an undefined value overwrite another extractor for the same field', () => {
+    jest
+      .mocked(useResolvedExtensions)
+      .mockReturnValue([
+        [
+          extractorExtension('shared/field', () => 'value'),
+          extractorExtension('shared/field', () => undefined),
+        ],
+        true,
+        [],
+      ]);
+
+    const renderResult = testHook(useWizardFieldExtractors)(deployment);
+
+    expect(renderResult.result.current.extractedFieldData).toStrictEqual({
+      'shared/field': 'value',
+    });
   });
 });

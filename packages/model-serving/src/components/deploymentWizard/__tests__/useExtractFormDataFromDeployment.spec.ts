@@ -120,7 +120,7 @@ describe('useExtractFormDataFromDeployment', () => {
     expect(renderResult.result.current.formData).toBeDefined();
   });
 
-  it('should report a failed wizard field extractor as an error while keeping the form data', () => {
+  it('should report a failed wizard field extractor without form data, so it cannot be applied', () => {
     mockUseWizardFieldExtractors.mockReturnValue({
       extractedFieldData: { 'other/field': 'value' },
       fieldExtractionErrors: ['Could not read the "maas/field" field'],
@@ -129,13 +129,11 @@ describe('useExtractFormDataFromDeployment', () => {
     });
 
     const renderResult = testHook(useExtractFormDataFromDeployment)(mockDeployment);
-    expect(renderResult.result.current.loaded).toBe(true);
-    expect(renderResult.result.current.formData).toEqual(
-      expect.objectContaining({ 'other/field': 'value' }),
-    );
-    expect(renderResult.result.current.errors).toStrictEqual([
-      new Error('Could not read the "maas/field" field'),
-    ]);
+    expect(renderResult).hookToStrictEqual({
+      formData: undefined,
+      loaded: true,
+      errors: [new Error('Could not read the "maas/field" field')],
+    } satisfies UseExtractFormDataFromDeploymentReturn);
   });
 
   it('should leave the Hugging Face key requirement unset when the deployment has no key', () => {

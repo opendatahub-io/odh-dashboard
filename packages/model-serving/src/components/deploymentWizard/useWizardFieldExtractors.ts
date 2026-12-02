@@ -13,9 +13,9 @@ export type ExtractedFieldData = Record<string, unknown>;
  * This is used when editing an existing deployment to populate the wizard fields
  * with their current values.
  *
- * Extractors assume a well-formed spec, but the deployment may come from in-progress YAML
- * (e.g. `refs: [null]` mid-edit). A throwing extractor is reported in `fieldExtractionErrors`
- * instead of crashing render, and the other fields are still extracted.
+ * Extractors assume a well-formed spec. YAML deployments pass the platform's `validateResources`
+ * first, but its schema doesn't model every field an extractor may read, so a throwing extractor
+ * is reported in `fieldExtractionErrors` instead of crashing render.
  *
  * @param deployment - The deployment to extract data from, or undefined if creating new
  * @returns Object containing extracted field data, loading state, and errors
@@ -46,7 +46,10 @@ export const useWizardFieldExtractors = (
       if (platform === 'all' || platform === deployment.modelServingPlatformId) {
         try {
           const extractedValue = extract(deployment);
-          if (extractedValue !== undefined) {
+          // Keep `undefined` too: re-seeding the form from YAML merges this over the previous
+          // data, so a field that's gone from the YAML (e.g. MaaS turned off) must not keep its
+          // old value. It never overwrites another extractor's value for the same field.
+          if (extractedValue !== undefined || !(fieldId in result)) {
             result[fieldId] = extractedValue;
           }
         } catch {

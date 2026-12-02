@@ -61,8 +61,23 @@ export type ModelServingDeploymentFormDataExtension<D extends Deployment = Deplo
       ) => HuggingFaceApiKeyFieldData | null | Promise<HuggingFaceApiKeyFieldData | null>
     >;
     validateExtraction?: CodeRef<(deployment: D) => string[]>;
+    /**
+     * Parses resources from unchecked input (the YAML editor) into the types the extract functions
+     * and form assembly rely on. It's the only way YAML becomes a typed deployment: when it fails,
+     * the YAML can't be used in the form or submitted. Check every resource you're given: one
+     * missing from the result is dropped.
+     */
+    validateResources?: CodeRef<
+      (resources: UncheckedAssemblyResources) => ResourcesValidationResult<D>
+    >;
   }
 >;
+/** Resources parsed from YAML that a platform's `validateResources` hasn't checked yet */
+export type UncheckedAssemblyResources = { [K in keyof DeploymentAssemblyResources]: unknown };
+/** Either the resources, now typed, or why they don't match. A deployment always has a model. */
+export type ResourcesValidationResult<D extends Deployment = Deployment> =
+  | { success: true; resources: DeploymentAssemblyResources<D> & { model: D['model'] } }
+  | { success: false; errors: string[] };
 export const isModelServingDeploymentFormDataExtension = <D extends Deployment = Deployment>(
   extension: Extension,
 ): extension is ModelServingDeploymentFormDataExtension<D> =>
@@ -237,7 +252,9 @@ export type WizardFieldExtractorExtension<
     /**
      * Extract function that retrieves the field's initial data from a deployment.
      * @param deployment - The deployment resource to extract data from
-     * @returns The extracted field data, or undefined if not present
+     * @returns The field's value from the deployment, or undefined if the deployment doesn't set it
+     * (the field then starts from its default, also when re-seeded from YAML). Throw if it can't
+     * be read.
      */
     extract: CodeRef<(deployment: D) => T | undefined>;
   }
