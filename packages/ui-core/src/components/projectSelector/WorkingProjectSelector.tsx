@@ -339,10 +339,16 @@ const WorkingProjectSelector: React.FC<Props> = (props) => {
     cancelProjectChange?.();
     setOpen(true);
   };
+  const handleProjectSelected = (project: ProjectIdentity) => {
+    if (manualFallback && project.name !== activeProject?.name) {
+      setUpdatedProject({ ...project, notificationId: ++notificationSequence.current });
+    }
+    props.onProjectSelected?.(project);
+  };
   const confirmProjectChangeRequest = async () => {
     const project = await confirmProjectChange?.();
     if (project) {
-      props.onProjectSelected?.(project);
+      handleProjectSelected(project);
     }
   };
   const label = activeProject
@@ -410,12 +416,7 @@ const WorkingProjectSelector: React.FC<Props> = (props) => {
           <WorkingProjectModal
             {...props}
             projectToReview={addedProjectToReview ?? props.projectToReview}
-            onProjectSelected={(project) => {
-              if (manualFallback && project.name !== activeProject?.name) {
-                setUpdatedProject({ ...project, notificationId: ++notificationSequence.current });
-              }
-              props.onProjectSelected?.(project);
-            }}
+            onProjectSelected={handleProjectSelected}
             onClose={close}
             onAddProject={discoverProject && rememberProject ? () => setAdding(true) : undefined}
           />

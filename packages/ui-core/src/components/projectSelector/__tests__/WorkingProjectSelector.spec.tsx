@@ -705,6 +705,121 @@ describe('WorkingProjectSelector', () => {
     expect(onProjectSelected).toHaveBeenCalledWith(nextProject);
   });
 
+  it('should show the manual-fallback update notification after a confirmed project change', async () => {
+    const nextProject = { name: 'project-y', displayName: 'Project Y' };
+    const onProjectSelected = jest.fn();
+    const Handler: React.FC = () => {
+      const context = React.useContext(WorkingProjectContext);
+      const register = context.registerProjectChangeHandler;
+      React.useLayoutEffect(
+        () =>
+          register?.(() => ({
+            description: 'Switching projects will discard your progress.',
+            onConfirm: jest.fn(),
+          })),
+        [register],
+      );
+      return null;
+    };
+
+    render(
+      <WorkingProjectProvider
+        status={WorkingProjectStatusValue.ListingUnavailable}
+        projects={[project, nextProject]}
+        activeProject={project}
+        onProjectChange={jest.fn()}
+      >
+        <Handler />
+        <WorkingProjectSelector
+          manualProjectMode
+          emptyListContent="No projects"
+          onProjectSelected={onProjectSelected}
+        />
+      </WorkingProjectProvider>,
+    );
+
+    fireEvent.click(screen.getByTestId('working-project-selector'));
+    fireEvent.click(screen.getByTestId(`working-project-option-${nextProject.name}`));
+    fireEvent.click(screen.getByRole('button', { name: 'Select' }));
+
+    await waitFor(() => expect(screen.getByTestId('switch-project-modal')).toBeInTheDocument());
+    fireEvent.click(screen.getByTestId('confirm-project-switch'));
+
+    await waitFor(() =>
+      expect(screen.getByTestId('working-project-updated-notification')).toBeInTheDocument(),
+    );
+    expect(onProjectSelected).toHaveBeenCalledWith(nextProject);
+  });
+
+  it('should not show the manual-fallback update notification when confirmation fails', async () => {
+    const nextProject = { name: 'project-y', displayName: 'Project Y' };
+    const Handler: React.FC = () => {
+      const context = React.useContext(WorkingProjectContext);
+      const register = context.registerProjectChangeHandler;
+      React.useLayoutEffect(
+        () =>
+          register?.(() => ({
+            description: 'Switching projects will discard your progress.',
+            onConfirm: jest.fn().mockRejectedValue(new Error('Unable to switch projects.')),
+          })),
+        [register],
+      );
+      return null;
+    };
+
+    render(
+      <WorkingProjectProvider
+        status={WorkingProjectStatusValue.ListingUnavailable}
+        projects={[project, nextProject]}
+        activeProject={project}
+        onProjectChange={jest.fn()}
+      >
+        <Handler />
+        <WorkingProjectSelector manualProjectMode emptyListContent="No projects" />
+      </WorkingProjectProvider>,
+    );
+
+    fireEvent.click(screen.getByTestId('working-project-selector'));
+    fireEvent.click(screen.getByTestId(`working-project-option-${nextProject.name}`));
+    fireEvent.click(screen.getByRole('button', { name: 'Select' }));
+    await waitFor(() => expect(screen.getByTestId('switch-project-modal')).toBeInTheDocument());
+
+    fireEvent.click(screen.getByTestId('confirm-project-switch'));
+
+    await waitFor(() =>
+      expect(screen.getByTestId('error-message-alert')).toHaveTextContent(
+        'Unable to switch projects.',
+      ),
+    );
+    expect(screen.queryByTestId('working-project-updated-notification')).not.toBeInTheDocument();
+  });
+
+  it('should not show the manual-fallback update notification when selecting the active project', async () => {
+    const onProjectSelected = jest.fn();
+
+    render(
+      <WorkingProjectProvider
+        status={WorkingProjectStatusValue.ListingUnavailable}
+        projects={[project]}
+        activeProject={project}
+        onProjectChange={jest.fn()}
+      >
+        <WorkingProjectSelector
+          manualProjectMode
+          emptyListContent="No projects"
+          onProjectSelected={onProjectSelected}
+        />
+      </WorkingProjectProvider>,
+    );
+
+    fireEvent.click(screen.getByTestId('working-project-selector'));
+    fireEvent.click(screen.getByTestId(`working-project-option-${project.name}`));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Select' })));
+
+    expect(onProjectSelected).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('working-project-updated-notification')).not.toBeInTheDocument();
+  });
+
   it('should prevent cancelling the project-change confirmation while it is processing', async () => {
     let complete: () => void = () => undefined;
     const onConfirm = jest.fn(

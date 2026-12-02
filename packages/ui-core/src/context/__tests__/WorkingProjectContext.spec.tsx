@@ -276,11 +276,13 @@ describe('WorkingProjectProvider', () => {
 
     expect(workingProject?.pendingProjectChange?.description).toBe('Second request');
 
+    let firstResult: ProjectIdentity | undefined;
     await act(async () => {
       resolveFirst?.();
-      await firstConfirmation;
+      firstResult = await firstConfirmation;
     });
 
+    expect(firstResult).toBeUndefined();
     expect(workingProject?.pendingProjectChange?.description).toBe('Second request');
     expect(workingProject?.projectChangeError).toBeUndefined();
     expect(workingProject?.isConfirmingProjectChange).toBe(false);
