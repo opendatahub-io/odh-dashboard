@@ -1,8 +1,9 @@
 import * as React from 'react';
 import '@testing-library/jest-dom';
-import { screen, fireEvent, type RenderOptions } from '@testing-library/react';
+import { screen, fireEvent, within, type RenderOptions } from '@testing-library/react';
 import { PluginStoreProvider } from '@openshift/dynamic-plugin-sdk';
 import { PluginStore } from '@odh-dashboard/plugin-core';
+import { KueueWorkloadStatus } from '@odh-dashboard/k8s-core/kueue/types';
 import type { Deployment, DeploymentCondition } from '../../../../extension-points';
 import { ModelDeploymentState } from '../../../shared/types';
 import DeploymentStatusModal from '../DeploymentStatusModal';
@@ -144,6 +145,27 @@ describe('DeploymentStatusModal', () => {
     render(<DeploymentStatusModal deployment={deployment} onClose={jest.fn()} />);
 
     expect(screen.getByText('ReplicaSet has timed out progressing.')).toBeInTheDocument();
+  });
+
+  it('should bold the queue name in a queued Create pod message', () => {
+    const deployment = createMockDeployment(
+      [
+        {
+          type: 'CreatePod',
+          label: 'Create pod',
+          status: 'False',
+          message: 'Waiting for quota in my-queue',
+          lastTransitionTime: '2026-05-25T02:23:56Z',
+        },
+      ],
+      { kueueStatus: { status: KueueWorkloadStatus.Queued, queueName: 'my-queue' } },
+    );
+
+    render(<DeploymentStatusModal deployment={deployment} onClose={jest.fn()} />);
+
+    const createPodStep = screen.getByTestId('deployment-condition-CreatePod');
+    expect(createPodStep).toHaveTextContent('Waiting for quota in my-queue');
+    expect(within(createPodStep).getByText('my-queue').tagName).toBe('STRONG');
   });
 
   it('should render nested children conditions', () => {
