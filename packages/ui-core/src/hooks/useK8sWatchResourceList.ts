@@ -3,10 +3,14 @@ import {
   type K8sModelCommon,
   type K8sResourceCommon,
   type WatchK8sResource,
-  type WebSocketOptions,
   useK8sWatchResource,
 } from '@openshift/dynamic-plugin-sdk-utils';
 import { isK8sStatus, K8sStatusError, type K8sWatchResult } from '@odh-dashboard/k8s-core';
+import {
+  getWatchLeaseKey,
+  WatchLeaseContext,
+  type K8sWatchOptions,
+} from '../watch/watchLeaseRegistry';
 
 /**
  * Watches a Kubernetes resource list while normalizing list and error semantics for consumers.
@@ -18,10 +22,10 @@ import { isK8sStatus, K8sStatusError, type K8sWatchResult } from '@odh-dashboard
  * @param options - Optional WebSocket and request options passed to the SDK watch.
  * @returns Watched list data, its loaded state, and any normalized load error.
  */
-const useK8sWatchResourceList = <T extends K8sResourceCommon[]>(
+const useK8sWatchResourceListRaw = <T extends K8sResourceCommon[]>(
   initResource: WatchK8sResource | null,
   initModel?: K8sModelCommon,
-  options?: Partial<WebSocketOptions & RequestInit & { wsPrefix?: string; pathPrefix?: string }>,
+  options?: K8sWatchOptions,
 ): K8sWatchResult<T> => {
   const initListResource = React.useMemo(
     () => (initResource != null ? { ...initResource, isList: true } : null),
@@ -51,4 +55,79 @@ const useK8sWatchResourceList = <T extends K8sResourceCommon[]>(
   return [React.useMemo(() => data ?? [], [data]), loaded, loadError];
 };
 
+const sortKeys = (value: object) =>
+  Object.fromEntries(Object.entries(value).toSorted(([a], [b]) => a.localeCompare(b)));
+
+/** Retains watches across remounts when a SharedWatchProvider is mounted. */
+const useK8sWatchResourceList = <T extends K8sResourceCommon[]>(
+  initResource: WatchK8sResource | null,
+  initModel?: K8sModelCommon,
+  options?: K8sWatchOptions,
+): K8sWatchResult<T> => {
+  const registry = React.useContext(WatchLeaseContext);
+  const retentionStatus = React.useSyncExternalStore(
+    React.useCallback(
+      (listener: () => void) => registry?.subscribe(listener) ?? (() => undefined),
+      [registry],
+    ),
+    React.useCallback(() => registry?.getRetentionStatus() ?? 'disabled', [registry]),
+  );
+  const hasTransportOverrides = initResource != null && options !== undefined;
+  const waitingForDrain = hasTransportOverrides && retentionStatus !== 'disabled';
+
+  React.useEffect(() => {
+    if (waitingForDrain) {
+      registry?.stopRetaining();
+    }
+  }, [registry, waitingForDrain]);
+
+  const resource = React.useMemo(() => {
+    const selector = initResource?.selector;
+    if (!registry || !initResource || !selector) {
+      return initResource;
+    }
+    // Selector key order affects the SDK watch ID.
+    return {
+      ...initResource,
+      selector: sortKeys({
+        ...selector,
+        ...(selector.matchLabels && { matchLabels: sortKeys(selector.matchLabels) }),
+        ...(selector.matchExpressions && {
+          matchExpressions: selector.matchExpressions.map(({ key, operator, value, values }) => ({
+            key,
+            operator,
+            value,
+            values,
+          })),
+        }),
+      }),
+    };
+  }, [registry, initResource]);
+  const [data, loaded, error] = useK8sWatchResourceListRaw<T>(
+    waitingForDrain ? null : resource,
+    initModel,
+    options,
+  );
+
+  const leaseKey = React.useMemo(
+    () =>
+      retentionStatus === 'enabled' && !hasTransportOverrides && resource != null
+        ? getWatchLeaseKey(resource, initModel)
+        : undefined,
+    [retentionStatus, hasTransportOverrides, resource, initModel],
+  );
+
+  React.useEffect(() => {
+    if (!registry || !leaseKey || resource == null) {
+      return undefined;
+    }
+    registry.acquire(leaseKey, { resource, model: initModel });
+    return () => registry.release(leaseKey);
+  }, [registry, leaseKey, resource, initModel]);
+
+  return [data, !waitingForDrain && loaded, error];
+};
+
+export { useK8sWatchResourceListRaw };
+export type { K8sWatchOptions };
 export default useK8sWatchResourceList;

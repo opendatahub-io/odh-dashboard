@@ -2,6 +2,8 @@ import * as React from 'react';
 import { type NotificationAction, useNotification } from './NotificationContext';
 
 const DEFAULT_POLL_INTERVAL = 30000;
+// Delays above the signed 32-bit limit can overflow browser timers.
+const MAX_TIMER_DELAY_MS = 2 ** 31 - 1;
 
 export type NotificationWatcherContextType = {
   registerNotification: (item: NotificationWatcherItem) => void;
@@ -30,7 +32,14 @@ export type FinalNotificationWatcherResponse =
     })
   | { status: NotificationResponseStatus.STOP };
 
-export type RepollNotificationWatcherResponse = { status: NotificationResponseStatus.REPOLL };
+export type RepollNotificationWatcherResponse = {
+  status: NotificationResponseStatus.REPOLL;
+  /**
+   * Positive delay in milliseconds. Invalid or missing delays fall back through the registration
+   * delay, provider interval, and built-in default.
+   */
+  callbackDelay?: number;
+};
 
 export type NotificationWatcherResponse =
   | FinalNotificationWatcherResponse
@@ -54,6 +63,11 @@ export const NotificationWatcherContext = React.createContext<NotificationWatche
   unregisterNotification: () => undefined,
 });
 
+const toTimerDelay = (delay: number | undefined): number | undefined =>
+  delay !== undefined && Number.isFinite(delay) && delay >= 0 && delay <= MAX_TIMER_DELAY_MS
+    ? delay
+    : undefined;
+
 export const NotificationWatcherContextProvider: React.FC<
   NotificationWatcherContextProviderProps
 > = ({ children, pollInterval = DEFAULT_POLL_INTERVAL }) => {
@@ -65,7 +79,10 @@ export const NotificationWatcherContextProvider: React.FC<
 
   const invoke = React.useCallback(
     (itemToInvoke: NotificationWatcherItem, signal: AbortSignal) => {
-      const callbackDelay = itemToInvoke.callbackDelay ?? pollInterval;
+      const callbackDelay =
+        toTimerDelay(itemToInvoke.callbackDelay) ??
+        toTimerDelay(pollInterval) ??
+        DEFAULT_POLL_INTERVAL;
 
       itemToInvoke
         .callback(signal)
@@ -87,10 +104,11 @@ export const NotificationWatcherContextProvider: React.FC<
               notification.error(response.title, response.message, response.actions);
               break;
             case NotificationResponseStatus.REPOLL: {
+              const delay = toTimerDelay(response.callbackDelay) || callbackDelay;
               const timeoutId = setTimeout(() => {
                 timeoutIdsMapRef.current.delete(itemToInvoke);
                 invoke(itemToInvoke, signal);
-              }, callbackDelay);
+              }, delay);
               timeoutIdsMapRef.current.set(itemToInvoke, timeoutId);
               break;
             }
