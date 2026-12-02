@@ -296,7 +296,9 @@ const SubscriptionsSection: React.FC<SubscriptionsSectionProps> = ({
             >
               <Content className="pf-v6-u-mb-sm" data-testid="expandable-item-token-limits">
                 <strong className="pf-v6-u-mr-md">Token limits</strong>
-                {formatTokenLimits(sub.tokenRateLimits ?? [])}
+                {sub.unlimited === true
+                  ? 'Unlimited'
+                  : formatTokenLimits(sub.tokenRateLimits ?? [])}
               </Content>
               <GroupChips
                 groups={sub.groups ?? []}
