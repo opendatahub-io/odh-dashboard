@@ -131,10 +131,6 @@ const renderPage = ({
 
 const getPageHeader = (): HTMLElement => screen.getByTestId('app-page-header');
 
-/** Header stack slots: one for the title, plus one when a header content is rendered. */
-const getHeaderSlotCount = (): number =>
-  getPageHeader().querySelectorAll('.pf-v6-l-stack__item').length;
-
 /**
  * The gate only moves the project selector into the masthead, so every state below must keep
  * rendering its own warning with the selector present off the gate and absent on it.
@@ -167,6 +163,9 @@ describe('PipelineCoreApplicationPage', () => {
       } else {
         expect(screen.queryByTestId('pipeline-project-selector')).not.toBeInTheDocument();
       }
+      // The project selector wrapper only exists off the gate; on it the header stays empty here.
+      expect(screen.queryByTestId('pipelines-page-header-content')).not.toBeInTheDocument();
+      expect(within(getPageHeader()).getByTestId('app-page-title')).toHaveTextContent('Pipelines');
     });
   });
 
@@ -303,7 +302,7 @@ describe('PipelineCoreApplicationPage', () => {
   );
 
   describe('header content with the unified project selector enabled', () => {
-    it('adds no header slot for a page the alert does not apply to', () => {
+    it('renders no page header content for a page the alert does not apply to', () => {
       renderPage({
         upsEnabled: true,
         mlflowEnabled: true,
@@ -311,11 +310,11 @@ describe('PipelineCoreApplicationPage', () => {
       });
 
       expect(screen.queryByTestId('pipeline-experiment-deprecated-alert')).not.toBeInTheDocument();
-      // A header slot holding an alert that renders nothing would still add a gutter.
-      expect(getHeaderSlotCount()).toBe(1);
+      expect(screen.queryByTestId('pipelines-page-header-content')).not.toBeInTheDocument();
+      expect(within(getPageHeader()).getByTestId('app-page-title')).toHaveTextContent('Pipelines');
     });
 
-    it('adds no header slot when MLflow is unavailable on the experiments page', () => {
+    it('renders no page header content when MLflow is unavailable on the experiments page', () => {
       renderPage({
         upsEnabled: true,
         mlflowEnabled: false,
@@ -323,18 +322,22 @@ describe('PipelineCoreApplicationPage', () => {
       });
 
       expect(screen.queryByTestId('pipeline-experiment-deprecated-alert')).not.toBeInTheDocument();
-      expect(getHeaderSlotCount()).toBe(1);
+      expect(screen.queryByTestId('pipelines-page-header-content')).not.toBeInTheDocument();
+      expect(within(getPageHeader()).getByTestId('app-page-title')).toHaveTextContent('Pipelines');
     });
 
-    it('adds the header slot the alert fills when it applies', () => {
+    it('renders the alert inside the page header content when it applies', () => {
       renderPage({
         upsEnabled: true,
         mlflowEnabled: true,
         objectType: ProjectObjectType.pipelineExperiment,
       });
 
-      expect(getHeaderSlotCount()).toBe(2);
-      expect(screen.getByTestId('pipeline-experiment-deprecated-alert')).toBeInTheDocument();
+      const headerContent = within(getPageHeader()).getByTestId('pipelines-page-header-content');
+      expect(headerContent).toBeInTheDocument();
+      expect(
+        within(headerContent).getByTestId('pipeline-experiment-deprecated-alert'),
+      ).toBeInTheDocument();
     });
   });
 });

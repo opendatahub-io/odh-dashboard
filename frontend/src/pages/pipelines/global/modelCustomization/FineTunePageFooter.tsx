@@ -16,6 +16,8 @@ import {
   type NotificationWatcherResponse,
 } from '@odh-dashboard/ui-core/contexts/NotificationWatcherContext';
 import { deleteSecret } from '@odh-dashboard/k8s-core/api/secrets';
+import type { SecretKind } from '@odh-dashboard/k8s-core';
+import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { usePipelinesAPI } from '#~/concepts/pipelines/context';
 import { ModelCustomizationFormData } from '#~/concepts/pipelines/content/modelCustomizationForm/modelCustomizationFormSchema/validationUtils';
 import useRunFormData from '#~/concepts/pipelines/content/createRun/useRunFormData';
@@ -66,6 +68,13 @@ type FineTunePageFooterSubmitPresetValues = {
   connectionSecretName?: string;
 };
 
+type CreatedFineTuneSecrets = {
+  teacherSecret: SecretKind;
+  judgeSecret: SecretKind;
+  taxonomySecret: SecretKind;
+  connectionSecretName?: string;
+};
+
 const FineTunePageFooter: React.FC<FineTunePageFooterProps> = ({
   canSubmit,
   onSuccess,
@@ -82,6 +91,30 @@ const FineTunePageFooter: React.FC<FineTunePageFooterProps> = ({
   const navigate = useNavigate();
   const { state }: { state?: ModelCustomizationRouterState } = useLocation();
   const contextPath = globalPipelineRunsRoute(namespace);
+  const unifiedProjectSelectorEnabled = useIsAreaAvailable(
+    SupportedArea.UNIFIED_PROJECT_SELECTOR,
+  ).status;
+  // A project change unmounts the form; work that resolves afterwards belongs to a stale page.
+  const isMountedRef = React.useRef(true);
+  React.useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+  const isStaleResult = () => unifiedProjectSelectorEnabled && !isMountedRef.current;
+  // Only for a submit that produced no run: the run reads these secrets once it starts.
+  const deleteCreatedSecrets = async (createdSecrets: CreatedFineTuneSecrets): Promise<void> => {
+    await deleteSecret(namespace, createdSecrets.teacherSecret.metadata.name);
+    await deleteSecret(namespace, createdSecrets.judgeSecret.metadata.name);
+    await deleteSecret(namespace, createdSecrets.taxonomySecret.metadata.name);
+    if (
+      data.outputModel.connectionData.type === InferenceServiceStorageType.NEW_STORAGE &&
+      createdSecrets.connectionSecretName
+    ) {
+      await deleteSecret(namespace, createdSecrets.connectionSecretName);
+    }
+  };
   const {
     isValid: isNewConnectionFieldValid,
     nameDescData,
@@ -243,6 +276,10 @@ const FineTunePageFooter: React.FC<FineTunePageFooterProps> = ({
   };
 
   const handleError = (e: Error) => {
+    if (isStaleResult()) {
+      return;
+    }
+
     setIsSubmitting(false);
     setError(e);
   };
@@ -268,32 +305,48 @@ const FineTunePageFooter: React.FC<FineTunePageFooterProps> = ({
                 setIsSubmitting(true);
                 // dry-run network calls first
                 onSubmit(true)
-                  .then(({ teacherSecret, judgeSecret, taxonomySecret, connectionSecretName }) =>
+                  .then(({ teacherSecret, judgeSecret, taxonomySecret }) => {
+                    // The project changed while the dry run was in flight: nothing was written yet.
+                    if (isStaleResult()) {
+                      return undefined;
+                    }
                     // get the dry-run values and do the real network calls
-                    onSubmit(false, {
+                    return onSubmit(false, {
                       teacherSecretName: teacherSecret.metadata.name,
                       judgeSecretName: judgeSecret.metadata.name,
                       taxonomySecretName: taxonomySecret.metadata.name,
                     })
-                      .then(async () => {
+                      .then(async (createdSecrets) => {
                         const runFormDataWithParams = {
                           ...runFormData,
                           params: {
                             ...runFormData.params,
                             ...translateIlabForm(
                               data,
-                              teacherSecret.metadata.name,
-                              judgeSecret.metadata.name,
-                              taxonomySecret.metadata.name,
-                              connectionSecretName,
+                              createdSecrets.teacherSecret.metadata.name,
+                              createdSecrets.judgeSecret.metadata.name,
+                              createdSecrets.taxonomySecret.metadata.name,
+                              createdSecrets.connectionSecretName,
                             ),
                           },
                         };
                         if (!isFilledRunFormData(runFormDataWithParams, false)) {
+                          // The run cannot start, so the secrets written for it would be orphaned.
+                          await deleteCreatedSecrets(createdSecrets);
                           throw new Error('Form data was incomplete.');
+                        }
+                        // The project changed while the secrets were being created; drop them
+                        // instead of leaving them orphaned without a run.
+                        if (isStaleResult()) {
+                          await deleteCreatedSecrets(createdSecrets);
+                          return;
                         }
                         await handleSubmit(runFormDataWithParams, api, false)
                           .then((run) => {
+                            if (isStaleResult()) {
+                              return;
+                            }
+
                             afterSubmit(run);
                             setIsSubmitting(false);
                             if (isRunSchedule(run)) {
@@ -306,21 +359,11 @@ const FineTunePageFooter: React.FC<FineTunePageFooterProps> = ({
                             handleError(e);
 
                             // delete created secrets
-                            await deleteSecret(namespace, teacherSecret.metadata.name);
-                            await deleteSecret(namespace, judgeSecret.metadata.name);
-                            await deleteSecret(namespace, taxonomySecret.metadata.name);
-
-                            if (
-                              data.outputModel.connectionData.type ===
-                                InferenceServiceStorageType.NEW_STORAGE &&
-                              connectionSecretName
-                            ) {
-                              await deleteSecret(namespace, connectionSecretName);
-                            }
+                            await deleteCreatedSecrets(createdSecrets);
                           });
                       })
-                      .catch(handleError),
-                  )
+                      .catch(handleError);
+                  })
                   .catch(handleError);
               }}
               isLoading={isSubmitting}
