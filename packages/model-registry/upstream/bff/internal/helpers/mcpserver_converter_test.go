@@ -2,6 +2,7 @@ package helper
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/kubeflow/hub/ui/bff/internal/models"
@@ -520,4 +521,132 @@ func TestConvertToMCPServer_StorageJSONRoundTrip(t *testing.T) {
 	var original map[string]json.RawMessage
 	require.NoError(t, json.Unmarshal([]byte(catalogJSON), &original))
 	assert.JSONEq(t, string(original["storage"]), string(data))
+}
+
+func TestConvertToMCPServer_OptionalSecretKeyIsAnOptionalReference(t *testing.T) {
+	metadata := &models.McpRuntimeMetadata{
+		Prerequisites: &models.McpPrerequisites{
+			Secrets: []models.McpSecretRequirement{
+				{
+					Name: "credentials",
+					Keys: []models.McpSecretKey{
+						{Key: "token", EnvVarName: ptr("TOKEN"), Required: ptr(true)},
+						{Key: "client-id", EnvVarName: ptr("CLIENT_ID"), Required: ptr(false)},
+						{Key: "client-secret", EnvVarName: ptr("CLIENT_SECRET")},
+					},
+				},
+			},
+		},
+	}
+
+	result := ConvertToMCPServer(metadata, ConversionOptions{Name: "optional-key", ContainerImage: "img:v1"})
+
+	optional := map[string]*bool{}
+	for _, env := range result.MCPServer.Spec.Config.Env {
+		require.NotNil(t, env.ValueFrom)
+		require.NotNil(t, env.ValueFrom.SecretKeyRef)
+		optional[env.Name] = env.ValueFrom.SecretKeyRef.Optional
+	}
+	// A required key stays a hard reference, so a missing one is reported before the pod starts.
+	assert.Nil(t, optional["TOKEN"])
+	assert.Equal(t, ptr(true), optional["CLIENT_ID"])
+	assert.Equal(t, ptr(true), optional["CLIENT_SECRET"])
+
+	raw, err := json.Marshal(result.MCPServer.Spec.Config.Env)
+	require.NoError(t, err)
+	assert.Equal(t, 2, strings.Count(string(raw), `"optional":true`))
+}
+
+func TestServerJSONEnvDefaults(t *testing.T) {
+	tests := []struct {
+		name       string
+		serverJSON map[string]interface{}
+		want       map[string]string
+	}{
+		{name: "no server.json", serverJSON: nil, want: map[string]string{}},
+		{name: "no packages", serverJSON: map[string]interface{}{"name": "x"}, want: map[string]string{}},
+		{
+			name: "defaults of the variables that have one",
+			serverJSON: map[string]interface{}{
+				"packages": []interface{}{
+					map[string]interface{}{
+						"environmentVariables": []interface{}{
+							map[string]interface{}{"name": "HOST", "default": "0.0.0.0"},
+							map[string]interface{}{"name": "PORT", "default": float64(3306)},
+							map[string]interface{}{"name": "READ_ONLY", "default": true},
+							map[string]interface{}{"name": "NO_DEFAULT"},
+							map[string]interface{}{"name": "NULL_DEFAULT", "default": nil},
+							map[string]interface{}{"default": "nameless"},
+						},
+					},
+				},
+			},
+			want: map[string]string{"HOST": "0.0.0.0", "PORT": "3306", "READ_ONLY": "true"},
+		},
+		{
+			name: "the first package to give a default wins",
+			serverJSON: map[string]interface{}{
+				"packages": []interface{}{
+					map[string]interface{}{
+						"environmentVariables": []interface{}{map[string]interface{}{"name": "MODE", "default": "http"}},
+					},
+					map[string]interface{}{
+						"environmentVariables": []interface{}{map[string]interface{}{"name": "MODE", "default": "stdio"}},
+					},
+				},
+			},
+			want: map[string]string{"MODE": "http"},
+		},
+		{
+			name: "unexpected shapes are skipped",
+			serverJSON: map[string]interface{}{
+				"packages": []interface{}{
+					"not a package",
+					map[string]interface{}{"environmentVariables": "not a list"},
+					map[string]interface{}{"environmentVariables": []interface{}{"not a variable"}},
+				},
+			},
+			want: map[string]string{},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, ServerJSONEnvDefaults(tt.serverJSON))
+		})
+	}
+}
+
+func TestConvertToMCPServer_FallsBackToServerJSONDefaults(t *testing.T) {
+	metadata := &models.McpRuntimeMetadata{
+		RequiredEnvironmentVariables: []models.McpEnvVarMetadata{
+			{Name: "TRANSPORT"},
+			{Name: "ENDPOINT"},
+			{Name: "LEVEL", DefaultValue: ptr("info")},
+		},
+		OptionalEnvironmentVariables: []models.McpEnvVarMetadata{
+			{Name: "PORT"},
+			{Name: "TIMEOUT"},
+		},
+	}
+
+	result := ConvertToMCPServer(metadata, ConversionOptions{
+		Name:           "defaults",
+		ContainerImage: "img:v1",
+		EnvDefaults: map[string]string{
+			"TRANSPORT": "http",
+			"LEVEL":     "debug",
+			"PORT":      "3306",
+			"UNLISTED":  "ignored",
+		},
+	})
+
+	assert.Equal(t, []models.MCPEnvVar{
+		{Name: "TRANSPORT", Value: "http"},
+		// No default anywhere, so the user still has to fill it in.
+		{Name: "ENDPOINT", Value: "<ENDPOINT>"},
+		// The runtime metadata's own default wins.
+		{Name: "LEVEL", Value: "info"},
+		{Name: "PORT", Value: "3306"},
+	}, result.MCPServer.Spec.Config.Env)
+	assert.Equal(t, []models.MCPEnvVar{{Name: "TIMEOUT", Value: "<TIMEOUT>"}}, result.OptionalEnvVars)
 }

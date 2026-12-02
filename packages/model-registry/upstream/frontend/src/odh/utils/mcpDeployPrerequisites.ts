@@ -197,6 +197,17 @@ export const getPrerequisiteState = (
     : undefined;
 };
 
+/** Whether the YAML sets the row's variable; undefined when the YAML cannot be read. */
+export const getEnvironmentVariableState = (
+  row: McpPrerequisiteRow,
+  setEnvVars?: string[],
+): McpPrerequisiteState.FOUND | McpPrerequisiteState.MISSING | undefined => {
+  if (!setEnvVars || !row.name) {
+    return undefined;
+  }
+  return setEnvVars.includes(row.name) ? McpPrerequisiteState.FOUND : McpPrerequisiteState.MISSING;
+};
+
 /** The row's description, saying what deploying does with a ConfigMap it can create. */
 export const getPrerequisiteDescription = (
   row: McpPrerequisiteRow,

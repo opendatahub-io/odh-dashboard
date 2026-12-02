@@ -24,6 +24,7 @@ import {
   type McpDeployPrerequisitesStatus,
 } from '~/odh/types/mcpDeploymentTypes';
 import {
+  getEnvironmentVariableState,
   getPrerequisiteDescription,
   getPrerequisiteRows,
   getPrerequisiteState,
@@ -39,6 +40,8 @@ type McpDeployPrerequisitesProps = {
   status?: McpDeployPrerequisitesStatus;
   /** The selected project is being checked, so the rows it will answer for say so. */
   isCheckingStatus?: boolean;
+  /** The variables the YAML configuration sets; left out when the YAML cannot be read. */
+  setEnvVars?: string[];
   /** Passed to rows that other packages add. */
   namespace: string;
   image: string;
@@ -55,7 +58,7 @@ const RowLabels: React.FC<RowLabelsProps> = ({ row, state, isChecking }) => {
   const stateTestId = `mcp-deploy-prerequisite-${row.key}-state`;
   const foundLabel = (
     <Label isCompact status="success" data-testid={stateTestId}>
-      Found
+      {row.group === McpPrerequisiteGroup.ENVIRONMENT ? 'Set' : 'Found'}
     </Label>
   );
   const checkingLabel = (
@@ -85,7 +88,7 @@ const RowLabels: React.FC<RowLabelsProps> = ({ row, state, isChecking }) => {
   return (
     <Flex spaceItems={{ default: 'spaceItemsSm' }}>
       <FlexItem>
-        <Label isCompact variant={row.required ? 'filled' : 'outline'}>
+        <Label isCompact color={row.required ? 'red' : 'grey'}>
           {row.required ? 'Required' : 'Optional'}
         </Label>
       </FlexItem>
@@ -117,11 +120,20 @@ type PrerequisiteRowProps = {
   row: McpPrerequisiteRow;
   status?: McpDeployPrerequisitesStatus;
   isCheckingStatus?: boolean;
+  setEnvVars?: string[];
 };
 
 /** A prerequisite's name, whether it is required and there, and what it is for. */
-const PrerequisiteDetail: React.FC<PrerequisiteRowProps> = ({ row, status, isCheckingStatus }) => {
-  const state = getPrerequisiteState(row, status);
+const PrerequisiteDetail: React.FC<PrerequisiteRowProps> = ({
+  row,
+  status,
+  isCheckingStatus,
+  setEnvVars,
+}) => {
+  const state =
+    row.group === McpPrerequisiteGroup.ENVIRONMENT
+      ? getEnvironmentVariableState(row, setEnvVars)
+      : getPrerequisiteState(row, status);
   // Only rows that name an object the project can be asked about.
   const isChecking = !!isCheckingStatus && !state && !!row.resourceType && !!row.name;
   const description = getPrerequisiteDescription(row, state);
@@ -174,6 +186,7 @@ type PrerequisiteKindGroupProps = {
   rows: McpPrerequisiteRow[];
   status?: McpDeployPrerequisitesStatus;
   isCheckingStatus?: boolean;
+  setEnvVars?: string[];
 };
 
 /** The prerequisites of one kind, with the kind said once for all of them. */
@@ -182,6 +195,7 @@ const PrerequisiteKindGroup: React.FC<PrerequisiteKindGroupProps> = ({
   rows,
   status,
   isCheckingStatus,
+  setEnvVars,
 }) => (
   <DescriptionListGroup>
     <DescriptionListTerm>{kind}</DescriptionListTerm>
@@ -189,7 +203,12 @@ const PrerequisiteKindGroup: React.FC<PrerequisiteKindGroupProps> = ({
       <Stack hasGutter>
         {rows.map((row) => (
           <StackItem key={row.key} data-testid={`mcp-deploy-prerequisite-${row.key}`}>
-            <PrerequisiteDetail row={row} status={status} isCheckingStatus={isCheckingStatus} />
+            <PrerequisiteDetail
+              row={row}
+              status={status}
+              isCheckingStatus={isCheckingStatus}
+              setEnvVars={setEnvVars}
+            />
           </StackItem>
         ))}
       </Stack>
@@ -201,6 +220,7 @@ const McpDeployPrerequisites: React.FC<McpDeployPrerequisitesProps> = ({
   prerequisites,
   status,
   isCheckingStatus,
+  setEnvVars,
   namespace,
   image,
 }) => {
@@ -263,7 +283,7 @@ const McpDeployPrerequisites: React.FC<McpDeployPrerequisitesProps> = ({
               <PrerequisiteKindGroup
                 kind={environmentRows[0].kind}
                 rows={visibleEnvironmentRows}
-                status={status}
+                setEnvVars={setEnvVars}
               />
             </DescriptionList>
             {hiddenVariableCount > 0 ? (

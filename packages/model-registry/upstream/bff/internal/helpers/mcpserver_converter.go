@@ -14,6 +14,32 @@ type ConversionOptions struct {
 	Name            string
 	ContainerImage  string
 	IncludeComments bool
+	// EnvDefaults gives a variable's default when the runtime metadata has none for it.
+	EnvDefaults map[string]string
+}
+
+// ServerJSONEnvDefaults returns the default of each environment variable in the server.json
+// packages. Catalog entries spell the field `default`, which the catalog service keeps there
+// and drops from the runtime metadata.
+func ServerJSONEnvDefaults(serverJSON map[string]interface{}) map[string]string {
+	defaults := map[string]string{}
+	packages, _ := serverJSON["packages"].([]interface{})
+	for _, pkg := range packages {
+		pkgMap, _ := pkg.(map[string]interface{})
+		envVars, _ := pkgMap["environmentVariables"].([]interface{})
+		for _, envVar := range envVars {
+			envVarMap, _ := envVar.(map[string]interface{})
+			name, _ := envVarMap["name"].(string)
+			value, hasDefault := envVarMap["default"]
+			if name == "" || !hasDefault || value == nil {
+				continue
+			}
+			if _, seen := defaults[name]; !seen {
+				defaults[name] = fmt.Sprint(value)
+			}
+		}
+	}
+	return defaults
 }
 
 // ConvertToMCPServer converts runtime metadata to an MCPServer CR
@@ -93,7 +119,7 @@ func ConvertToMCPServer(metadata *models.McpRuntimeMetadata, opts ConversionOpti
 	// Write the variables the catalog describes. Its three lists are merged first, so the
 	// result agrees with the prerequisites shown to the user whichever list a variable is in.
 	var optionalEnvVars []models.MCPEnvVar
-	for _, envVar := range mergeEnvVars(metadata) {
+	for _, envVar := range mergeEnvVars(metadata, opts.EnvDefaults) {
 		switch {
 		case envVar.defaultValue != nil:
 			cr.Spec.Config.Env = append(cr.Spec.Config.Env, models.MCPEnvVar{Name: envVar.name, Value: *envVar.defaultValue})
@@ -174,11 +200,11 @@ type mergedEnvVar struct {
 //   - whether a variable is required comes from the prerequisites list when it is there,
 //     because that is what the user is shown; otherwise from the entry's own flag, and
 //     failing that from the list it is in;
-//   - the default is the first one any list gives.
+//   - the default is the first one any list gives, and failing that the one in defaults.
 //
 // A variable that a Secret or ConfigMap key supplies is left out: processPrerequisites adds
 // it as a reference, and listing it here too would put it in the CR twice.
-func mergeEnvVars(metadata *models.McpRuntimeMetadata) []mergedEnvVar {
+func mergeEnvVars(metadata *models.McpRuntimeMetadata, defaults map[string]string) []mergedEnvVar {
 	if metadata == nil {
 		return nil
 	}
@@ -253,7 +279,11 @@ func mergeEnvVars(metadata *models.McpRuntimeMetadata) []mergedEnvVar {
 		case e.ownFlag != nil:
 			required = *e.ownFlag
 		}
-		merged = append(merged, mergedEnvVar{name: name, required: required, defaultValue: e.defaultValue})
+		defaultValue := e.defaultValue
+		if fallback, ok := defaults[name]; ok && defaultValue == nil {
+			defaultValue = &fallback
+		}
+		merged = append(merged, mergedEnvVar{name: name, required: required, defaultValue: defaultValue})
 	}
 	return merged
 }
@@ -366,16 +396,20 @@ func processPrerequisites(cr *models.MCPServer, prereqs *models.McpPrerequisites
 				if envName == "" {
 					envName = key.Key
 				}
-				env := models.MCPEnvVar{
-					Name: envName,
-					ValueFrom: &corev1.EnvVarSource{
-						SecretKeyRef: &corev1.SecretKeySelector{
-							LocalObjectReference: corev1.LocalObjectReference{
-								Name: secret.Name,
-							},
-							Key: key.Key,
-						},
+				ref := &corev1.SecretKeySelector{
+					LocalObjectReference: corev1.LocalObjectReference{
+						Name: secret.Name,
 					},
+					Key: key.Key,
+				}
+				// Without this the operator rejects the server while an optional key is missing.
+				if key.Required == nil || !*key.Required {
+					optional := true
+					ref.Optional = &optional
+				}
+				env := models.MCPEnvVar{
+					Name:      envName,
+					ValueFrom: &corev1.EnvVarSource{SecretKeyRef: ref},
 				}
 				cr.Spec.Config.Env = append(cr.Spec.Config.Env, env)
 			}

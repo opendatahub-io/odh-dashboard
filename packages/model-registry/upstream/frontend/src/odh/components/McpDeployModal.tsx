@@ -7,6 +7,7 @@ import {
   Content,
   Form,
   FormGroup,
+  FormHelperText,
   Modal,
   ModalBody,
   ModalFooter,
@@ -54,6 +55,7 @@ import {
   toGatewayRef,
 } from '~/odh/utils/mcpGatewaySelection';
 import { getDefaultConfigMaps, getPrerequisiteNames } from '~/odh/utils/mcpDeployPrerequisites';
+import { getYamlEnvVars } from '~/odh/utils/mcpServerYaml';
 import {
   GatewayStateViewedProperties,
   McpDeployTrackingEvent,
@@ -152,6 +154,9 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
   const [selectedNamespace, setSelectedNamespace] = React.useState(data?.namespace ?? '');
   const queryParams = React.useMemo(() => ({ namespace: selectedNamespace }), [selectedNamespace]);
   const [yamlContent, setYamlContent] = React.useState(data?.yaml ?? '');
+  // The YAML is read for its variables once typing stops, so the labels don't flicker mid-edit.
+  const [checkedYaml, setCheckedYaml] = React.useState(data?.yaml ?? '');
+  const setCheckedYamlDebounced = useDebounceCallback(setCheckedYaml, 300);
   const [ociImageValue, setOciImageValue] = React.useState(data?.image ?? '');
   // The registry flow lets the user type the image; check its prerequisites once typing stops.
   const [readinessImage, setReadinessImage] = React.useState(data?.image ?? '');
@@ -178,6 +183,7 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
   React.useEffect(() => {
     if (data?.yaml !== undefined) {
       setYamlContent(data.yaml);
+      setCheckedYaml(data.yaml);
     }
   }, [data?.yaml]);
 
@@ -269,6 +275,11 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
 
   const handleDeploy = React.useCallback(async () => {
     if (!ociImageValue || !selectedNamespace || !effectiveK8sName) {
+      return;
+    }
+    // A placeholder typed just before the click, which the debounced check has not seen yet.
+    if (getYamlEnvVars(yamlContent)?.placeholders.length) {
+      setCheckedYaml(yamlContent);
       return;
     }
 
@@ -376,6 +387,10 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
     isValidK8sName(effectiveK8sName) &&
     effectiveK8sName.length <= MAX_K8S_NAME_LENGTH;
 
+  const yamlEnvVars = React.useMemo(() => getYamlEnvVars(checkedYaml), [checkedYaml]);
+  const placeholderEnvVars = yamlEnvVars?.placeholders ?? [];
+  const submitVerb = isEdit ? 'save' : 'deploy';
+
   const isDeployDisabled =
     isLoading ||
     !!loadError ||
@@ -383,6 +398,7 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
     !ociImageValue ||
     !selectedNamespace ||
     isGatewayBlocking ||
+    placeholderEnvVars.length > 0 ||
     isSubmitting;
 
   const modalTitle = progressPhase
@@ -431,6 +447,7 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
                 prerequisites={prerequisites}
                 status={prerequisitesStatus}
                 isCheckingStatus={isCheckingPrerequisites}
+                setEnvVars={yamlEnvVars?.set}
                 namespace={selectedNamespace}
                 image={ociImageValue}
               />
@@ -520,13 +537,28 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
               </Content>
               <CodeEditor
                 code={yamlContent}
-                onCodeChange={setYamlContent}
+                onCodeChange={(value) => {
+                  setYamlContent(value);
+                  setCheckedYamlDebounced(value);
+                }}
                 language={Language.yaml}
                 isDarkTheme={theme === 'dark'}
                 height="300px"
                 isLanguageLabelVisible
                 data-testid="mcp-deploy-yaml-editor"
               />
+              {placeholderEnvVars.length > 0 ? (
+                <FormHelperText>
+                  <Alert
+                    variant="warning"
+                    isInline
+                    title={`Replace the placeholder values to ${submitVerb}`}
+                    data-testid="mcp-deploy-yaml-placeholders"
+                  >
+                    {`These variables still have a placeholder in the YAML: ${placeholderEnvVars.join(', ')}.`}
+                  </Alert>
+                </FormHelperText>
+              ) : null}
             </FormGroup>
           </Form>
         )}

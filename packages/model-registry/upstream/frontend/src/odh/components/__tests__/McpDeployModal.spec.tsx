@@ -1,6 +1,6 @@
 import * as React from 'react';
 import '@testing-library/jest-dom';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { useExtensions } from '@odh-dashboard/plugin-core';
@@ -245,6 +245,70 @@ describe('McpDeployModal', () => {
     await userEvent.clear(imageInput);
     await userEvent.type(imageInput, 'quay.io/mcp/weather:2.0.0');
     expect(imageInput).toHaveValue('quay.io/mcp/weather:2.0.0');
+  });
+
+  describe('placeholder values left in the YAML', () => {
+    const withPlaceholders = (yaml: string): McpDeployModalData => ({
+      image: 'quay.io/mcp/weather:1.2.0',
+      displayName: 'Weather MCP',
+      registryServer: 'io.github.example/weather-server',
+      namespace: 'test-project',
+      yaml,
+    });
+
+    it('should block Deploy and name the variables that still hold a placeholder', () => {
+      renderModal(
+        withPlaceholders(
+          'config:\n  port: 8080\n  env:\n    - name: HOST\n      value: <HOST>\n    - name: MODE\n      value: <MODE>\n    - name: LEVEL\n      value: info\n',
+        ),
+      );
+
+      expect(screen.getByTestId('modal-submit-button')).toBeDisabled();
+      expect(screen.getByTestId('mcp-deploy-yaml-placeholders')).toHaveTextContent(
+        'These variables still have a placeholder in the YAML: HOST, MODE.',
+      );
+    });
+
+    it('should allow Deploy once the placeholder is replaced and typing has stopped', async () => {
+      renderModal(
+        withPlaceholders('config:\n  port: 8080\n  env:\n    - name: HOST\n      value: <HOST>\n'),
+      );
+
+      expect(screen.getByTestId('mcp-deploy-yaml-placeholders')).toHaveTextContent(
+        'Replace the placeholder values to deploy',
+      );
+
+      fireEvent.change(screen.getByTestId('mcp-deploy-yaml-editor'), {
+        target: {
+          value: 'config:\n  port: 8080\n  env:\n    - name: HOST\n      value: 0.0.0.0\n',
+        },
+      });
+
+      await waitFor(() =>
+        expect(screen.queryByTestId('mcp-deploy-yaml-placeholders')).not.toBeInTheDocument(),
+      );
+      expect(screen.getByTestId('modal-submit-button')).toBeEnabled();
+    });
+
+    it('should not deploy a placeholder typed just before the click', async () => {
+      renderModal(withPlaceholders('config:\n  port: 8080\n'));
+      expect(screen.getByTestId('modal-submit-button')).toBeEnabled();
+
+      fireEvent.change(screen.getByTestId('mcp-deploy-yaml-editor'), {
+        target: { value: 'config:\n  env:\n    - name: HOST\n      value: <HOST>\n' },
+      });
+      fireEvent.click(screen.getByTestId('modal-submit-button'));
+
+      expect(mockCreateMcpDeployment).not.toHaveBeenCalled();
+      expect(screen.getByTestId('mcp-deploy-yaml-placeholders')).toHaveTextContent('HOST');
+    });
+
+    it('should not block Deploy while the YAML cannot be read', () => {
+      renderModal(withPlaceholders('config:\n  env: [\n'));
+
+      expect(screen.queryByTestId('mcp-deploy-yaml-placeholders')).not.toBeInTheDocument();
+      expect(screen.getByTestId('modal-submit-button')).toBeEnabled();
+    });
   });
 
   it('should render a normal, editable YAML editor whether or not configuration was prefilled', async () => {
@@ -1027,7 +1091,47 @@ describe('McpDeployModal', () => {
       expect(within(environment).getAllByText('Environment variable')).toHaveLength(1);
       expect(
         within(environment).getByTestId('mcp-deploy-prerequisite-env-DB_HOST'),
-      ).toHaveTextContent(/^DB_HOSTRequiredAbout DB_HOST$/);
+      ).toHaveTextContent(/^DB_HOSTRequiredMissingAbout DB_HOST$/);
+    });
+
+    it('should say which variables the YAML sets, and follow the YAML as it is edited', async () => {
+      renderModalWithPrerequisites(
+        {
+          ...data,
+          yaml: 'config:\n  env:\n    - name: DB_HOST\n      value: <DB_HOST>\n    - name: DB_PORT\n      value: "3306"\n',
+        },
+        mariadb,
+      );
+      const state = (name: string) =>
+        screen.getByTestId(`mcp-deploy-prerequisite-env-${name}-state`);
+
+      // A placeholder and a variable left out both count as missing.
+      expect(state('DB_HOST')).toHaveTextContent('Missing');
+      expect(state('DB_HOST')).toHaveClass('pf-m-warning');
+      expect(state('ALLOWED_HOSTS')).toHaveTextContent('Missing');
+      expect(state('DB_NAME')).toHaveTextContent('Missing');
+      expect(state('DB_NAME')).toHaveClass('pf-m-outline');
+      expect(state('DB_PORT')).toHaveTextContent('Set');
+
+      fireEvent.change(screen.getByTestId('mcp-deploy-yaml-editor'), {
+        target: {
+          value: 'config:\n  env:\n    - name: DB_HOST\n      value: db.example.com\n',
+        },
+      });
+
+      await waitFor(() => expect(state('DB_HOST')).toHaveTextContent('Set'));
+      expect(state('DB_PORT')).toHaveTextContent('Missing');
+    });
+
+    it('should show no state for the variables while the YAML cannot be read', () => {
+      renderModalWithPrerequisites({ ...data, yaml: 'config:\n  env: [\n' }, mariadb);
+
+      expect(
+        screen.queryByTestId('mcp-deploy-prerequisite-env-DB_HOST-state'),
+      ).not.toBeInTheDocument();
+      expect(screen.getByTestId('mcp-deploy-prerequisite-env-DB_HOST')).toHaveTextContent(
+        /^DB_HOSTRequiredAbout DB_HOST$/,
+      );
     });
 
     it('should list required variables before optional ones', () => {

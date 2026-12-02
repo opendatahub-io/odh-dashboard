@@ -51,6 +51,7 @@ func overrideMcpServerConverter(app *api.App, _ func() httprouter.Handle) httpro
 		result := helper.ConvertToMCPServer(server.RuntimeMetadata, helper.ConversionOptions{
 			Name:           server.Name,
 			ContainerImage: containerImage,
+			EnvDefaults:    helper.ServerJSONEnvDefaults(server.ServerJson),
 		})
 
 		if server.DisplayName != nil && *server.DisplayName != "" {
