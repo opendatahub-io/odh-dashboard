@@ -8,16 +8,20 @@ import {
 import { MaxHeightCodeEditor } from '#~/components/MaxHeightCodeEditor';
 
 type ArtifactMetadataDescriptionListProps = {
-  metadata: Record<string, unknown>;
+  entries: [string, unknown][];
 };
 
 export const ArtifactMetadataDescriptionList: React.FC<ArtifactMetadataDescriptionListProps> = ({
-  metadata,
+  entries,
 }) => (
-  <DescriptionList isHorizontal data-testid="artifact-metadata-list">
-    {Object.entries(metadata).map(([name, value]) => (
+  <DescriptionList
+    isHorizontal
+    horizontalTermWidthModifier={{ default: '20ch' }}
+    data-testid="artifact-metadata-list"
+  >
+    {entries.map(([name, value]) => (
       <DescriptionListGroup key={name}>
-        <DescriptionListTerm>{name}</DescriptionListTerm>
+        <DescriptionListTerm className="pf-v6-u-text-nowrap">{name}</DescriptionListTerm>
         <DescriptionListDescription>
           {value != null && typeof value === 'object' ? (
             <MaxHeightCodeEditor isReadOnly code={JSON.stringify(value, null, 2)} maxHeight={300} />

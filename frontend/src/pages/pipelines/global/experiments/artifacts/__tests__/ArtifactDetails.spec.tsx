@@ -140,4 +140,42 @@ describe('ArtifactOverviewDetails', () => {
       within(screen.getByTestId('dataset-description-list')).getByText('—'),
     ).toBeInTheDocument();
   });
+
+  it('should show metric values and hide launcher bookkeeping metadata', () => {
+    render(
+      <ArtifactOverviewDetails
+        artifact={{
+          artifact_id: 'metric-uuid',
+          name: 'loss',
+          type: PipelineArtifactTypeKF.METRIC,
+          number_value: 0,
+          metadata: {
+            _kfp_schema_version: '0.0.1',
+            confidenceMetrics: { auc: 0.87 },
+          },
+        }}
+      />,
+    );
+    expect(within(screen.getByTestId('artifact-value-section')).getByText('0')).toBeInTheDocument();
+    const metadataList = screen.getByTestId('artifact-metadata-list');
+    expect(within(metadataList).queryByText('_kfp_schema_version')).not.toBeInTheDocument();
+    expect(within(metadataList).getByText('confidenceMetrics')).toBeInTheDocument();
+    expect(within(metadataList).getAllByRole('term')).toHaveLength(1);
+    expect(within(metadataList).getAllByRole('term')[0]).toHaveClass('pf-v6-u-text-nowrap');
+    expect(within(metadataList).getByText(/"auc": 0.87/)).toBeInTheDocument();
+  });
+
+  it('should show an empty metadata state if only launcher keys are present', () => {
+    render(
+      <ArtifactOverviewDetails
+        artifact={{
+          artifact_id: 'artifact-uuid',
+          name: 'output',
+          type: PipelineArtifactTypeKF.ARTIFACT,
+          metadata: { _kfp_schema_version: '0.0.1' },
+        }}
+      />,
+    );
+    expect(screen.getByText('No metadata')).toBeInTheDocument();
+  });
 });

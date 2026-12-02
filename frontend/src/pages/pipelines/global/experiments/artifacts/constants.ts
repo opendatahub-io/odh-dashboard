@@ -29,7 +29,7 @@ export const columns: SortableData<ArtifactKF>[] = [
     label: 'ID',
     field: 'artifact_id',
     sortable: false,
-    width: 10,
+    width: 20,
   },
   {
     label: 'Type',
@@ -41,6 +41,7 @@ export const columns: SortableData<ArtifactKF>[] = [
     label: 'URI',
     field: 'uri',
     sortable: false,
+    width: 25,
   },
   {
     label: 'Created',

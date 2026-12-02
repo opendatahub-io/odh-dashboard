@@ -64,4 +64,31 @@ describe('ArtifactsTableRow', () => {
     );
     expect(screen.queryByTestId('model-registered-label')).not.toBeInTheDocument();
   });
+
+  it('should keep long REST IDs and URIs in single-line middle-truncated cells', () => {
+    const id = '2f9d7e94-85d2-4704-8c01-6d80c36123e0';
+    const uri = 's3://artifacts-bucket/a/very/long/path/to/an/executor-logs/output';
+    render(
+      <BrowserRouter>
+        <table>
+          <tbody>
+            <ArtifactsTableRow
+              artifact={{
+                artifact_id: id,
+                name: 'executor-logs',
+                type: PipelineArtifactTypeKF.ARTIFACT,
+                uri,
+              }}
+            />
+          </tbody>
+        </table>
+      </BrowserRouter>,
+    );
+    expect(screen.getByTestId('artifact-id-truncate')).toHaveClass('pf-v6-c-truncate');
+    expect(screen.getByTestId('artifact-id-truncate')).toHaveTextContent(id.slice(0, 9));
+    expect(screen.getByTestId('artifact-id-truncate')).toHaveTextContent(id.slice(-9));
+    expect(screen.getByTestId('artifact-uri-truncate')).toHaveClass('pf-v6-c-truncate');
+    expect(screen.getByTestId('artifact-uri-truncate')).toHaveTextContent(uri.slice(0, 15));
+    expect(screen.getByTestId('artifact-uri-truncate')).toHaveTextContent(uri.slice(-15));
+  });
 });

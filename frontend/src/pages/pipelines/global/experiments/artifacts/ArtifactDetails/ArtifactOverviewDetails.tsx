@@ -26,7 +26,9 @@ type ArtifactOverviewDetailsProps = {
 export const ArtifactOverviewDetails: React.FC<ArtifactOverviewDetailsProps> = ({ artifact }) => {
   const { status: modelRegistryAvailable } = useIsAreaAvailable(SupportedArea.MODEL_REGISTRY);
   const artifactModelData = getRegisteredModelData(artifact);
-  const metadata = artifact?.metadata;
+  const visibleMetadata = Object.entries(artifact?.metadata ?? {}).filter(
+    ([name]) => !name.startsWith('_kfp_'),
+  );
 
   return (
     <Flex
@@ -47,11 +49,19 @@ export const ArtifactOverviewDetails: React.FC<ArtifactOverviewDetailsProps> = (
           </DescriptionList>
         </Stack>
       </FlexItem>
+      {typeof artifact?.number_value === 'number' && (
+        <FlexItem data-testid="artifact-value-section">
+          <Stack hasGutter>
+            <Title headingLevel="h3">Value</Title>
+            <Content>{artifact.number_value}</Content>
+          </Stack>
+        </FlexItem>
+      )}
       <FlexItem data-testid="artifact-metadata-section">
         <Stack hasGutter>
           <Title headingLevel="h3">Metadata</Title>
-          {metadata && Object.keys(metadata).length > 0 ? (
-            <ArtifactMetadataDescriptionList metadata={metadata} />
+          {visibleMetadata.length > 0 ? (
+            <ArtifactMetadataDescriptionList entries={visibleMetadata} />
           ) : (
             <Content component="small">No metadata</Content>
           )}

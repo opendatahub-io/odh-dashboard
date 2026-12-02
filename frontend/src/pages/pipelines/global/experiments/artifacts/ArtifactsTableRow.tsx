@@ -1,4 +1,4 @@
-import { Label } from '@patternfly/react-core';
+import { Label, Truncate } from '@patternfly/react-core';
 import { Td, Tr } from '@patternfly/react-table';
 import React from 'react';
 import { Link } from 'react-router';
@@ -34,9 +34,27 @@ const ArtifactsTableRow: React.FC<ArtifactsTableRowProps> = ({ artifact }) => {
           </>
         )}
       </Td>
-      <Td dataLabel="ID">{artifact.artifact_id}</Td>
+      <Td dataLabel="ID">
+        <Truncate
+          content={artifact.artifact_id}
+          position="middle"
+          maxCharsDisplayed={18}
+          data-testid="artifact-id-truncate"
+        />
+      </Td>
       <Td dataLabel="Type">{artifact.type}</Td>
-      <Td dataLabel="URI">{artifact.uri || '-'}</Td>
+      <Td dataLabel="URI">
+        {artifact.uri ? (
+          <Truncate
+            content={artifact.uri}
+            position="middle"
+            maxCharsDisplayed={30}
+            data-testid="artifact-uri-truncate"
+          />
+        ) : (
+          '-'
+        )}
+      </Td>
       <Td dataLabel="Created">
         {artifact.created_at ? <PipelinesTableRowTime date={new Date(artifact.created_at)} /> : '-'}
       </Td>
