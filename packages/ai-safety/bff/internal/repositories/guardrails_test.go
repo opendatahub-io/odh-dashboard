@@ -1793,6 +1793,33 @@ func TestAttachConfigurationToExistingDirectServerRequiresModel(t *testing.T) {
 	require.NoError(t, err, "a hosted self-check configuration is exempt from re-validation")
 }
 
+func TestApplyServerDirectCreateModelCheckFailsClosed(t *testing.T) {
+	// An unreadable configuration ConfigMap during the direct-server
+	// model validation must fail the request — not be treated as
+	// confirmation that no model is needed.
+	selfCheckCM := testConfigMap("test-ns", "self-check-config",
+		map[string]string{"opendatahub.io/guardrails-configuration": "true", "opendatahub.io/dashboard": "true"},
+		map[string]string{"config.yaml": "rails:\n  input:\n    flows:\n      - self check input\n"})
+	client := &fakeGuardrailsClient{configMaps: []corev1.ConfigMap{selfCheckCM}}
+	client.forbidGetConfigMap = map[string]error{
+		"self-check-config": apierrors.NewForbidden(
+			schema.GroupResource{Group: "", Resource: "configmaps"}, "self-check-config", errors.New("forbidden")),
+	}
+
+	repo := NewGuardrailsRepository(nil)
+	_, err := repo.ApplyServer(client, context.Background(), "test-ns", "my-direct-server",
+		models.GuardrailServerApplyRequest{
+			IntegrationMode: constants.IntegrationModeDirect,
+			Configurations: []models.GuardrailConfigSpec{
+				{ConfigurationName: "self-check-config", Default: true},
+			},
+		})
+	require.Error(t, err, "an unreadable configuration must not pass the model validation")
+	assert.Contains(t, err.Error(), "self-check-config")
+	assert.Contains(t, err.Error(), "error fetching configuration")
+	assert.Empty(t, client.createdNemoGuardrails, "no server was created")
+}
+
 func TestApplyServerGatewayManagedRejected(t *testing.T) {
 	cr := deploymentCR()
 	require.NoError(t, unstructured.SetNestedField(cr.Object, true, "spec", "aiGatewayMode"))

@@ -81,14 +81,14 @@ certificate validation against the service serving CA keep working:
 oc port-forward -n <namespace> svc/<deployment-name> 9443:443
 
 # Terminal 2: run the BFF with the dial map
-GUARDRAILS_DIAL_MAP="<deployment-name>.<namespace>.svc.cluster.local=127.0.0.1:9443" make run
+GUARDRAILS_DIAL_MAP="<deployment-name>.<namespace>.svc.cluster.local=127.0.0.1:9443" DEPLOYMENT_MODE=standalone make run
 ```
 
 A wildcard pattern covers every guardrail in a namespace, so a single
 port-forward suffices — re-point it at whichever deployment you are testing:
 
 ```shell
-GUARDRAILS_DIAL_MAP="*.<namespace>.svc.cluster.local=127.0.0.1:9443" make run
+GUARDRAILS_DIAL_MAP="*.<namespace>.svc.cluster.local=127.0.0.1:9443" DEPLOYMENT_MODE=standalone make run
 ```
 
 Multiple entries are comma-separated; exact hostnames take precedence over
@@ -108,7 +108,7 @@ rather than trusting the chain observed on the wire.
 ```shell
 # Every session — no port-forwards, no dial map. Omit BUNDLE_PATHS when
 # the system trust store already trusts the route certificate.
-GUARDRAILS_ROUTE_SUFFIX="<apps-domain>" BUNDLE_PATHS=<path/to/router-ca.pem> make run
+GUARDRAILS_ROUTE_SUFFIX="<apps-domain>" BUNDLE_PATHS=<path/to/router-ca.pem> DEPLOYMENT_MODE=standalone make run
 ```
 
 Route mode takes precedence over the dial map. Unset (the default, and

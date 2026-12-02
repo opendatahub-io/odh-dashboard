@@ -87,6 +87,10 @@ module.exports = (env) => ({
         // only process modules with this loader
         // if they live under a 'fonts' or 'pficon' directory
         include: [
+          // Both the symlink path (resolve.symlinks is false) and the
+          // pnpm store realpath — codicon.ttf requests can arrive
+          // through either.
+          monacoEditorDir,
           monacoEditorRealDir,
           path.resolve(RELATIVE_DIRNAME, 'node_modules/patternfly/dist/fonts'),
           path.resolve(

@@ -379,6 +379,37 @@ func (r *GuardrailsRepository) DeleteConfiguration(
 	return nil
 }
 
+// configModelStatus reports, for one configuration ConfigMap fetched a
+// single time, whether its rails require the main LLM and whether it
+// declares a main model of its own. A failed fetch is an error, not
+// "no model needed": the two-check sequence (rails then model) must not
+// treat an unreadable config.yaml as confirmation that a model is
+// unnecessary.
+func configModelStatus(
+	client k8s.KubernetesClientInterface,
+	ctx context.Context,
+	namespace, configMapName string,
+) (requiresModel bool, hasOwnModel bool, err error) {
+	configMap, err := client.GetConfigMap(ctx, namespace, configMapName)
+	if err != nil {
+		return false, false, fmt.Errorf("error fetching configuration %s: %w", configMapName, err)
+	}
+	configYAML, ok := configMap.Data[constants.GuardrailsConfigYAMLKey]
+	if !ok {
+		// No config.yaml at all — nothing to inspect.
+		return false, false, nil
+	}
+	summary := parseConfigSummary(configYAML)
+	for _, railFlow := range summary.RailFlows {
+		if railFlowRequiresModel(railFlow.Flow) {
+			requiresModel = true
+			break
+		}
+	}
+	hasOwnModel = mainModelNameFromConfig(configYAML) != ""
+	return requiresModel, hasOwnModel, nil
+}
+
 // validateDirectServerModels rejects requests that would newly host a
 // model-requiring configuration on a direct server with no model: the
 // rails call the main LLM, and neither the configuration's own main
@@ -397,9 +428,11 @@ func (r *GuardrailsRepository) validateDirectServerModels(
 		if alreadyHosted[config.ConfigurationName] {
 			continue
 		}
-		entry := models.GuardrailNemoConfig{ConfigMaps: []string{config.ConfigurationName}}
-		if configRailsRequireModel(client, ctx, namespace, entry) &&
-			resolveConfigMainModel(client, ctx, namespace, entry) == "" {
+		requiresModel, hasOwnModel, err := configModelStatus(client, ctx, namespace, config.ConfigurationName)
+		if err != nil {
+			return err
+		}
+		if requiresModel && !hasOwnModel {
 			modelless = append(modelless, config.ConfigurationName)
 		}
 	}
