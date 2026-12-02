@@ -8,6 +8,9 @@ type UpstreamConnection Connection
 
 func (connection *UpstreamConnection) UnmarshalJSON(data []byte) error {
 	var decoded Connection
+	// The outer Resource and DataConnectionType fields shadow their embedded
+	// counterparts during JSON decoding. This captures and discards the upstream
+	// embedded type as raw JSON while decoding the remaining fields into decoded.
 	upstream := struct {
 		*Connection
 		Resource struct {
