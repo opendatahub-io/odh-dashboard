@@ -14,6 +14,7 @@ import {
   setMaaSPortalE2EKubeconfig,
 } from '../../../utils/oc_commands/maas';
 import { generateTestUUID } from '../../../utils/uuidGenerator';
+import { getBooleanEnv } from '../../../utils/cypressEnvHelpers';
 import {
   apiKeysPage,
   copyApiKeyModal,
@@ -60,7 +61,7 @@ describe('MaaS Portal role access and API-key lifecycle', () => {
   let keyCreationAttempted = false;
 
   before(function enableMaaSPortalE2E() {
-    if (Cypress.env('ENABLE_MAAS_PORTAL_E2E') !== true) {
+    if (!getBooleanEnv('ENABLE_MAAS_PORTAL_E2E', false)) {
       Cypress.log({
         name: 'skip',
         message:

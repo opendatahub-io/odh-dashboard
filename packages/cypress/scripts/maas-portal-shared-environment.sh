@@ -73,10 +73,14 @@ tenant_workload_namespace() {
 }
 
 save_state() {
-  local original_oidc workload_namespace
-  original_oidc="$(oc get aitenant "$TENANT_NAME" -n "$TENANT_NAMESPACE" -o json |
-    jq -c '.spec.oidc // empty')"
-  workload_namespace="$(tenant_workload_namespace)"
+  local original_oidc original_issuer workload_namespace tenant_json
+  tenant_json="$(oc get aitenant "$TENANT_NAME" -n "$TENANT_NAMESPACE" -o json)"
+  original_oidc="$(jq -c '.spec.oidc // empty' <<<"$tenant_json")"
+  original_issuer="$(jq -r '.spec.oidc.issuerUrl // empty' <<<"$tenant_json")"
+  if [[ "$original_issuer" == https://maas-e2e-kc-* ]]; then
+    fail "AITenant ${TENANT_NAMESPACE}/${TENANT_NAME} already uses a temporary MaaS Portal E2E issuer (${original_issuer}); another run may be active or need recovery"
+  fi
+  workload_namespace="$(jq -r '.status.tenantNamespace // empty' <<<"$tenant_json")"
   [[ -n "$workload_namespace" ]] || fail 'The default MaaS AITenant has no tenant namespace'
   mkdir -p "$(dirname "$STATE_FILE")"
   jq -n \
@@ -101,7 +105,7 @@ restore_tenant() {
     else error("state file has no string originalOidc") end
   ' "$STATE_FILE")" || return 1
   if [[ -n "$original_oidc" ]]; then
-    jq -e --argjson oidc "$original_oidc" '($oidc | type) == "object"' \
+    jq -ne --argjson oidc "$original_oidc" '($oidc | type) == "object"' \
       >/dev/null || return 1
   fi
   tenant_json="$(oc get aitenant "$TENANT_NAME" -n "$TENANT_NAMESPACE" -o json)" || return 1
