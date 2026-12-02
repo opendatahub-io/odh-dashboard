@@ -93,7 +93,7 @@ Before you begin, ensure you have the following installed:
 
 ### MaaS Portal portal-only E2E prerequisites
 
-By default the OpenShift-authenticated MaaS Portal spec
+By default the OpenShift-authenticated MaaS Portal LDAP-contributor spec
 (`maasPortal/testMaaSPortalApiKeysLDAPUser.cy.ts`) is read-only: the Portal must
 already be enabled, and the spec changes no cluster-wide state.
 
