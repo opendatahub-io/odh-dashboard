@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -26,6 +27,56 @@ func connectionTypeTestApp(cfg config.EnvConfig) *App {
 
 func TestMockConnectionTypesAreDeterministic(t *testing.T) {
 	require.Equal(t, mockConnectionTypes("test-project"), mockConnectionTypes("test-project"))
+}
+
+func TestGetConnectionTypesHandlerLogsDroppedCount(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, err := w.Write([]byte(`{"items":[
+			{"metadata":{"id":"550e8400-e29b-41d4-a716-446655440003","created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:00:00Z"},
+			 "resource":{"name":"PostgreSQL","provider":"postgres","credentials_fields":[]}},
+			{"resource":{"name":"Missing metadata"}},
+			{"metadata":42}
+		]}`))
+		require.NoError(t, err)
+	}))
+	t.Cleanup(server.Close)
+
+	for _, level := range []slog.Level{slog.LevelInfo, slog.LevelDebug} {
+		t.Run(level.String(), func(t *testing.T) {
+			var logs bytes.Buffer
+			app := connectionTypeTestApp(config.EnvConfig{MockK8Client: true, DataConnectHubAPIURL: server.URL})
+			app.logger = slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: level}))
+			response, request := requestWithIdentity(t, http.MethodGet, "/api/v1/connection-types?namespace=test-project")
+
+			app.GetConnectionTypesHandler(response, request, httprouter.Params{})
+
+			require.Equal(t, http.StatusOK, response.Code)
+			var envelope ConnectionTypesEnvelope
+			require.NoError(t, json.NewDecoder(response.Body).Decode(&envelope))
+			require.Len(t, envelope.Data, 1)
+			require.Equal(t, "PostgreSQL", envelope.Data[0].Resource.Name)
+			if level == slog.LevelInfo {
+				require.Empty(t, logs.String())
+				return
+			}
+			decoder := json.NewDecoder(&logs)
+			droppedLogs := 0
+			for {
+				var entry map[string]any
+				err := decoder.Decode(&entry)
+				if err == io.EOF {
+					break
+				}
+				require.NoError(t, err)
+				require.Equal(t, "DEBUG", entry["level"])
+				if entry["msg"] == "Ignoring invalid upstream connection types" {
+					droppedLogs++
+					require.Equal(t, float64(2), entry["dropped_count"])
+				}
+			}
+			require.Equal(t, 1, droppedLogs)
+		})
+	}
 }
 
 func TestGetConnectionTypesHandlerReturnsMockTypes(t *testing.T) {

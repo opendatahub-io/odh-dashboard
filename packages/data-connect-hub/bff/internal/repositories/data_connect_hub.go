@@ -21,10 +21,11 @@ type DataConnectHubHTTPClient interface {
 // request with the caller's identity and tenant headers on its HTTP client.
 type DataConnectHubRepository struct {
 	client DataConnectHubHTTPClient
+	logger *slog.Logger
 }
 
-func NewDataConnectHubRepository(client DataConnectHubHTTPClient) *DataConnectHubRepository {
-	return &DataConnectHubRepository{client: client}
+func NewDataConnectHubRepository(client DataConnectHubHTTPClient, logger *slog.Logger) *DataConnectHubRepository {
+	return &DataConnectHubRepository{client: client, logger: logger}
 }
 
 const dataConnectionsPath = "/api/v1alpha1/data/connections"
@@ -87,6 +88,7 @@ func (r *DataConnectHubRepository) listConnectionTypes(ctx context.Context, refe
 		return nil, fmt.Errorf("failed to list connection types: %w", err)
 	}
 	types := make([]models.ConnectionType, 0, len(response.Items))
+	dropped := 0
 	for i, item := range response.Items {
 		if referenced != nil {
 			var identity struct {
@@ -110,10 +112,13 @@ func (r *DataConnectHubRepository) listConnectionTypes(ctx context.Context, refe
 			if referenced != nil {
 				return nil, fmt.Errorf("invalid connection type at index %d: %w", i, err)
 			}
-			slog.WarnContext(ctx, "Ignoring invalid upstream connection type", "index", i, "error", err)
+			dropped++
 			continue
 		}
 		types = append(types, connectionType)
+	}
+	if dropped > 0 {
+		r.logger.DebugContext(ctx, "Ignoring invalid upstream connection types", "dropped_count", dropped)
 	}
 	return types, nil
 }
