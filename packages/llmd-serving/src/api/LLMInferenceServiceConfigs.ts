@@ -1,4 +1,6 @@
+import { useModelResourceApi } from '@odh-dashboard/model-serving/shared/contexts/ModelServingDataContext';
 import React from 'react';
+import { useAccessReviewResult } from '@odh-dashboard/plugin-core/host-api';
 import useFetch, { FetchStateObject, NotReadyError } from '@odh-dashboard/ui-core/hooks/useFetch';
 import useK8sWatchResourceList from '@odh-dashboard/ui-core/hooks/useK8sWatchResourceList';
 import {
@@ -229,11 +231,27 @@ export const listLLMInferenceServiceConfigs = async (
 export const useFetchLLMInferenceServiceConfigs = (
   namespace: string,
 ): FetchStateObject<LLMInferenceServiceConfigKind[]> => {
+  const deploymentApi = useModelResourceApi();
+  const { apiGroup: group, plural: resource } = LLMInferenceServiceConfigModel;
+  const served = !deploymentApi || deploymentApi.resources[resource]?.includes('list') === true;
+  const review = useAccessReviewResult(
+    { group, resource, verb: 'list', namespace },
+    !!deploymentApi && served && !!namespace,
+  );
   const fetchCallbackPromise = React.useCallback(async () => {
+    if (!served) {
+      throw new Error(`Kubernetes does not serve list for ${resource}.`);
+    }
+    if (deploymentApi && (!namespace || !review.loaded)) {
+      throw new NotReadyError('Waiting for config list access.');
+    }
+    if (deploymentApi && !review.allowed) {
+      throw review.error ?? new Error(`Access denied to list ${resource} in ${namespace}.`);
+    }
     return listLLMInferenceServiceConfigs(namespace);
-  }, [namespace]);
+  }, [deploymentApi, namespace, resource, review.allowed, review.error, review.loaded, served]);
 
-  return useFetch(fetchCallbackPromise, []);
+  return useFetch(fetchCallbackPromise, [], { initialPromisePurity: true });
 };
 
 export const useWatchLLMInferenceServiceConfigs = (
@@ -245,14 +263,9 @@ export const useWatchLLMInferenceServiceConfigs = (
   const result = useK8sWatchResourceList<LLMInferenceServiceConfigKind[]>(
     enabled
       ? {
-          isList: true,
           groupVersionKind: groupVersionKind(LLMInferenceServiceConfigModel),
           namespace,
-          ...(matchLabels && {
-            selector: {
-              matchLabels,
-            },
-          }),
+          ...(matchLabels && { selector: { matchLabels } }),
         }
       : null,
     LLMInferenceServiceConfigModel,

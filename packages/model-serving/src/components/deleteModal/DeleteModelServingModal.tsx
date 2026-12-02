@@ -1,12 +1,15 @@
 import * as React from 'react';
 import { getDisplayNameFromK8sResource } from '@odh-dashboard/k8s-core';
 import { DeleteModal } from '@odh-dashboard/ui-core';
+import { useModelResourceApi } from '@odh-dashboard/model-serving/shared/contexts/ModelServingDataContext';
 import {
   isModelServingDeleteModal,
   Deployment,
   type ModelServingDeleteModalComponentProps,
+  type ModelServingDeleteOptions,
 } from '@odh-dashboard/model-serving/extension-points';
 import { useResolvedDeploymentExtension } from '../../concepts/extensionUtils';
+import { useModelResourceAccess } from '../../concepts/useModelResourceAccess';
 
 type DeleteModelServingModalProps = {
   onClose: (deleted: boolean) => void;
@@ -29,6 +32,17 @@ const DeleteModelServingModal: React.FC<DeleteModelServingModalProps> = ({
 }) => {
   const [isDeleting, setIsDeleting] = React.useState(false);
   const [error, setError] = React.useState<Error | undefined>();
+  const { namespace, name } = deployment.model.metadata;
+  const platformId = deployment.modelServingPlatformId;
+  const { allowed, reason } = useModelResourceAccess({
+    verb: 'delete',
+    platformId,
+    namespace,
+    name,
+  });
+  const deploymentApi = useModelResourceApi();
+  const preflightRelatedResources =
+    !!deploymentApi && (!deploymentApi.platformId || deploymentApi.platformId === platformId);
 
   const [deleteModal, deleteModalLoaded] = useResolvedDeploymentExtension(
     isModelServingDeleteModal,
@@ -42,14 +56,21 @@ const DeleteModelServingModal: React.FC<DeleteModelServingModalProps> = ({
   };
 
   const deletePrimaryResource = React.useCallback(
-    async (options?: { dryRun?: boolean }) => {
+    async (options?: ModelServingDeleteOptions) => {
+      if (!allowed) {
+        throw new Error(reason);
+      }
       if (!deleteModal) {
         throw new Error('The delete action is not available');
       }
 
-      await deleteModal.properties.onDelete(deployment, options);
+      // Hosts that opt into deployment access reviews also preflight related-resource deletion.
+      await deleteModal.properties.onDelete(
+        deployment,
+        preflightRelatedResources ? { ...options, preflightRelatedResources } : options,
+      );
     },
-    [deleteModal, deployment],
+    [allowed, reason, deleteModal, deployment, preflightRelatedResources],
   );
 
   const onDelete = async () => {

@@ -5,7 +5,10 @@ const optionalMissingResources = [
   '/apis/infrastructure.opendatahub.io/v1/namespaces/',
 ];
 
-/** Same-origin Kubernetes transport. The SDK requires non-successful requests to reject. */
+/**
+ * Same-origin Kubernetes transport. HTTP failures carry a Kubernetes status so watches can
+ * act on the response code. Network failures and aborts preserve the fetch rejection.
+ */
 export const k8sFetch = async (url: string, options?: RequestInit): Promise<Response> => {
   const response = await fetch(`/api/k8s${url}`, options);
   if (
@@ -21,9 +24,16 @@ export const k8sFetch = async (url: string, options?: RequestInit): Promise<Resp
   if (!response.ok) {
     const body: unknown = await response.json().catch(() => undefined);
     if (isK8sStatus(body)) {
-      throw new K8sStatusError(body);
+      throw new K8sStatusError({ ...body, code: response.status });
     }
-    throw new Error(`Kubernetes request failed (HTTP ${response.status})`);
+    throw new K8sStatusError({
+      apiVersion: 'v1',
+      kind: 'Status',
+      status: 'Failure',
+      code: response.status,
+      reason: response.statusText,
+      message: `Kubernetes request failed (HTTP ${response.status})`,
+    });
   }
   return response;
 };

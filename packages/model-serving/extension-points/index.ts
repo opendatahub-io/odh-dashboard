@@ -247,6 +247,8 @@ export const isModelServingDeploymentsTableExtension = <D extends Deployment = D
 
 export type ModelServingDeleteOptions = {
   dryRun?: boolean;
+  /** Dry-run deletion of related resources before the first mutation. */
+  preflightRelatedResources?: boolean;
 };
 
 export type ModelServingDeleteModalComponentProps<D extends Deployment = Deployment> = {

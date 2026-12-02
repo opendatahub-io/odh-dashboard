@@ -7,6 +7,24 @@ import {
   useK8sWatchResource,
 } from '@openshift/dynamic-plugin-sdk-utils';
 import { isK8sStatus, K8sStatusError, type K8sWatchResult } from '@odh-dashboard/k8s-core';
+import { useDeepCompareMemoize } from './useDeepCompareMemoize';
+
+export type K8sListWatchAdapter = {
+  supports: (model: K8sModelCommon, resource: WatchK8sResource) => boolean;
+  watch: (
+    model: K8sModelCommon,
+    resource: WatchK8sResource,
+    signal: AbortSignal,
+    onChange: (result: K8sWatchResult<K8sResourceCommon[]>) => void,
+  ) => Promise<void>;
+  generation?: number;
+};
+
+export const K8sListWatchContext = React.createContext<K8sListWatchAdapter | undefined>(undefined);
+const empty: K8sResourceCommon[] = [];
+type WatchOptions = Partial<
+  WebSocketOptions & RequestInit & { wsPrefix?: string; pathPrefix?: string }
+>;
 
 /**
  * Watches a Kubernetes resource list while normalizing list and error semantics for consumers.
@@ -18,17 +36,60 @@ import { isK8sStatus, K8sStatusError, type K8sWatchResult } from '@odh-dashboard
  * @param options - Optional WebSocket and request options passed to the SDK watch.
  * @returns Watched list data, its loaded state, and any normalized load error.
  */
-const useK8sWatchResourceList = <T extends K8sResourceCommon[]>(
+function useK8sWatchResourceList<T extends K8sResourceCommon[]>(
   initResource: WatchK8sResource | null,
   initModel?: K8sModelCommon,
-  options?: Partial<WebSocketOptions & RequestInit & { wsPrefix?: string; pathPrefix?: string }>,
-): K8sWatchResult<T> => {
+  options?: WatchOptions,
+): K8sWatchResult<T>;
+function useK8sWatchResourceList(
+  initResource: WatchK8sResource | null,
+  initModel?: K8sModelCommon,
+  options?: WatchOptions,
+): K8sWatchResult<K8sResourceCommon[]> {
+  const adapter = React.useContext(K8sListWatchContext);
+  const hostWatch =
+    adapter && initResource && initModel && adapter.supports(initModel, initResource)
+      ? adapter
+      : undefined;
+  const target = useDeepCompareMemoize({ resource: initResource, model: initModel });
+  const signal = options?.signal;
+  const request = React.useMemo(() => ({ target, hostWatch, signal }), [target, hostWatch, signal]);
+  const [hostState, setHostState] = React.useState<{
+    request: typeof request;
+    result: K8sWatchResult<K8sResourceCommon[]>;
+  }>();
+
+  React.useEffect(() => {
+    const {
+      target: { resource, model },
+      hostWatch: transport,
+      signal: parent,
+    } = request;
+    if (!transport || !resource || !model || parent?.aborted) {
+      return undefined;
+    }
+    const controller = new AbortController();
+    const abort = () => controller.abort(parent?.reason);
+    parent?.addEventListener('abort', abort, { once: true });
+    void transport.watch(model, resource, controller.signal, (result) => {
+      setHostState({ request, result });
+    });
+    return () => {
+      parent?.removeEventListener('abort', abort);
+      controller.abort();
+    };
+  }, [request]);
+
   const initListResource = React.useMemo(
-    () => (initResource != null ? { ...initResource, isList: true } : null),
-    [initResource],
+    () => (initResource != null && !hostWatch ? { ...initResource, isList: true } : null),
+    [initResource, hostWatch],
   );
 
-  const [data, loaded, error] = useK8sWatchResource<T>(initListResource, initModel, options);
+  const [data, loaded, error] = useK8sWatchResource<K8sResourceCommon[]>(
+    initListResource,
+    initModel,
+    options,
+  );
 
   const loadError = React.useMemo(() => {
     if (error instanceof Error) {
@@ -48,7 +109,11 @@ const useK8sWatchResourceList = <T extends K8sResourceCommon[]>(
 
   // disable as data can be `undefined` by the type in the SDK is incorrect
   // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-  return [React.useMemo(() => data ?? [], [data]), loaded, loadError];
-};
+  const sdkData = React.useMemo(() => data ?? [], [data]);
+  if (hostWatch) {
+    return hostState?.request === request ? hostState.result : [empty, false, undefined];
+  }
+  return [sdkData, loaded, loadError];
+}
 
 export default useK8sWatchResourceList;
