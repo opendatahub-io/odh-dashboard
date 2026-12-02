@@ -32,6 +32,18 @@ describe('MCP Deployments BFF Contract', () => {
     return result.response.data;
   };
 
+  // The contract check has already found the body to be the documented list.
+  const getDeploymentList = (result: ApiResult): { items: unknown[]; size: unknown } => {
+    const body = getResponseData(result);
+    if (typeof body === 'object' && body !== null && 'data' in body) {
+      const { data } = body;
+      if (typeof data === 'object' && data !== null && 'items' in data && 'size' in data) {
+        return { items: Array.isArray(data.items) ? data.items : [], size: data.size };
+      }
+    }
+    throw new Error('The response body is not a list of deployments');
+  };
+
   const expectDocumentedError = (result: ApiResult, status: number, ref: string) => {
     expect(result.success).toBe(false);
     if (result.success) {
@@ -127,9 +139,9 @@ describe('MCP Deployments BFF Contract', () => {
         status: 200,
       });
       // Other tests deploy servers, so only the one the mock starts with is certain.
-      const { data } = getResponseData(result);
-      expect(data.items).toContainEqual(mockServer);
-      expect(data.size).toBe(data.items.length);
+      const list = getDeploymentList(result);
+      expect(list.items).toContainEqual(mockServer);
+      expect(list.size).toBe(list.items.length);
     });
 
     it('should return a documented error when the namespace is missing', async () => {
