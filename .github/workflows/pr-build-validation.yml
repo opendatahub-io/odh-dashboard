@@ -285,16 +285,23 @@ jobs:
       - name: Free disk space
         uses: ./.github/actions/free-disk-space
 
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # Persistent layer cache: later pushes to the same PR reuse the pnpm fetch and
+      # install layers instead of downloading every dependency again.
+      # TODO: Pin BASE_IMAGE to specific digest for hermetic builds
+      # Example: BASE_IMAGE=registry.access.redhat.com/ubi9/nodejs-22@sha256:...
       - name: Build ODH image
-        run: |
-          set -euo pipefail
-          # TODO: Pin BASE_IMAGE to specific digest for hermetic builds
-          # Example: --build-arg BASE_IMAGE=registry.access.redhat.com/ubi9/nodejs-22@sha256:...
-          docker build \
-            --build-arg BUILD_MODE=ODH \
-            --tag odh-dashboard:odh-test \
-            --file Dockerfile \
-            .
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: Dockerfile
+          build-args: BUILD_MODE=ODH
+          tags: odh-dashboard:odh-test
+          load: true
+          cache-from: type=gha,scope=odh-dashboard-odh
+          cache-to: type=gha,scope=odh-dashboard-odh,mode=max
 
       - name: Save ODH image
         run: docker save odh-dashboard:odh-test | gzip > /tmp/odh-dashboard-odh.tar.gz
@@ -324,16 +331,23 @@ jobs:
       - name: Free disk space
         uses: ./.github/actions/free-disk-space
 
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # Persistent layer cache: later pushes to the same PR reuse the pnpm fetch and
+      # install layers instead of downloading every dependency again.
+      # TODO: Pin BASE_IMAGE to specific digest for hermetic builds
+      # Example: BASE_IMAGE=registry.access.redhat.com/ubi9/nodejs-22@sha256:...
       - name: Build RHOAI image
-        run: |
-          set -euo pipefail
-          # TODO: Pin BASE_IMAGE to specific digest for hermetic builds
-          # Example: --build-arg BASE_IMAGE=registry.access.redhat.com/ubi9/nodejs-22@sha256:...
-          docker build \
-            --build-arg BUILD_MODE=RHOAI \
-            --tag odh-dashboard:rhoai-test \
-            --file Dockerfile \
-            .
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: Dockerfile
+          build-args: BUILD_MODE=RHOAI
+          tags: odh-dashboard:rhoai-test
+          load: true
+          cache-from: type=gha,scope=odh-dashboard-rhoai
+          cache-to: type=gha,scope=odh-dashboard-rhoai,mode=max
 
       - name: Save RHOAI image
         run: docker save odh-dashboard:rhoai-test | gzip > /tmp/odh-dashboard-rhoai.tar.gz
@@ -364,13 +378,19 @@ jobs:
       - name: Free disk space
         uses: ./.github/actions/free-disk-space
 
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # Persistent layer cache, see the ODH image build above.
       - name: Build Core BFF image
-        run: |
-          set -euo pipefail
-          docker build \
-            --tag odh-core-bff:odh-test \
-            --file distributions/core-bff/Dockerfile.workspace \
-            .
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: distributions/core-bff/Dockerfile.workspace
+          tags: odh-core-bff:odh-test
+          load: true
+          cache-from: type=gha,scope=odh-core-bff
+          cache-to: type=gha,scope=odh-core-bff,mode=max
 
       - name: Save Core BFF image
         run: docker save odh-core-bff:odh-test | gzip > /tmp/odh-core-bff.tar.gz
@@ -402,13 +422,19 @@ jobs:
       - name: Free disk space
         uses: ./.github/actions/free-disk-space
 
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # Persistent layer cache, see the ODH image build above.
       - name: Build RHAII image
-        run: |
-          set -euo pipefail
-          docker build \
-            --tag rhaii-dashboard:rhaii-test \
-            --file distributions/rhaii/Dockerfile \
-            .
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: distributions/rhaii/Dockerfile
+          tags: rhaii-dashboard:rhaii-test
+          load: true
+          cache-from: type=gha,scope=rhaii-dashboard
+          cache-to: type=gha,scope=rhaii-dashboard,mode=max
 
       - name: Save RHAII image
         run: docker save rhaii-dashboard:rhaii-test | gzip > /tmp/rhaii-dashboard.tar.gz
@@ -440,14 +466,20 @@ jobs:
       - name: Free disk space
         uses: ./.github/actions/free-disk-space
 
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # Persistent layer cache, see the ODH image build above.
       - name: Build operator image
-        run: |
-          set -euo pipefail
-          docker build \
-            --build-arg OPERATOR_VERSION=ci-test \
-            --tag dashboard-operator:sim-test \
-            --file dashboard-operator/Dockerfile \
-            .
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: dashboard-operator/Dockerfile
+          build-args: OPERATOR_VERSION=ci-test
+          tags: dashboard-operator:sim-test
+          load: true
+          cache-from: type=gha,scope=dashboard-operator
+          cache-to: type=gha,scope=dashboard-operator,mode=max
 
       - name: Save operator image
         run: |
