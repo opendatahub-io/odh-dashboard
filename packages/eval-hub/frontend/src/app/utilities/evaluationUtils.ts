@@ -395,13 +395,16 @@ const getSuiteAggregateMetric = (job: EvaluationJob): string | null | undefined 
   }
 
   const firstScore = scores[0];
-  return !isPercentageMetric(firstScore.metric) &&
+  if (
+    !isPercentageMetric(firstScore.metric) &&
     scores.every(
       (primaryScore) =>
         primaryScore.metric === firstScore.metric && primaryScore.lowerIsBetter === false,
     )
-    ? firstScore.metric
-    : null;
+  ) {
+    return firstScore.metric;
+  }
+  return null;
 };
 
 export const getResultScore = (job: EvaluationJob, includeMetricUnit = true): string => {
@@ -428,13 +431,13 @@ export const getResultScore = (job: EvaluationJob, includeMetricUnit = true): st
       return formatMetricValue(score, primaryMetric, includeMetricUnit);
     }
     const aggregateMetric = getSuiteAggregateMetric(job);
-    return aggregateMetric === null
-      ? '-'
-      : aggregateMetric
-        ? formatMetricValue(score, aggregateMetric, includeMetricUnit)
-        : score >= 0 && score <= 1
-          ? formatAsPercentage(score)
-          : '-';
+    if (aggregateMetric === null) {
+      return '-';
+    }
+    if (aggregateMetric) {
+      return formatMetricValue(score, aggregateMetric, includeMetricUnit);
+    }
+    return score >= 0 && score <= 1 ? formatAsPercentage(score) : '-';
   }
   if (job.collection) {
     return '-';

@@ -34,7 +34,7 @@ const AboutBenchmarkResultPopover: React.FC<AboutBenchmarkResultPopoverProps> = 
   const primaryMetricName =
     result?.test?.primary_score_metric ??
     benchmarkConfig?.primary_score?.metric ??
-    (metricKeys.length > 0 ? metricKeys[0] : undefined);
+    metricKeys.at(0);
 
   const providerBenchmark = provider?.benchmarks?.find((b) => b.id === benchmarkId);
 

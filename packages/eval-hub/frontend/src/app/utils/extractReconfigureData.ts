@@ -155,11 +155,12 @@ const extractReconfigureData = (
   // individual benchmark entry. Fall back to the first benchmark to cover the latter case.
   const passCriteria = job.pass_criteria ?? firstBenchmark?.pass_criteria;
   const primaryMetric = firstBenchmark?.primary_score?.metric;
-  const threshold = passCriteria
-    ? isCollectionFlow
+  let threshold = 0;
+  if (passCriteria) {
+    threshold = isCollectionFlow
       ? getCollectionThresholdInputValue(passCriteria.threshold, collectionThresholdMetric)
-      : getThresholdInputValue(passCriteria.threshold, primaryMetric)
-    : 0;
+      : getThresholdInputValue(passCriteria.threshold, primaryMetric);
+  }
 
   let additionalArgs = '';
   if (firstBenchmark?.parameters && Object.keys(firstBenchmark.parameters).length > 0) {

@@ -186,17 +186,19 @@ export function useStartEvaluationRunForm({
 
   const availableMetrics = React.useMemo(() => benchmark?.metrics ?? [], [benchmark]);
   const defaultPrimaryMetric = benchmark?.primary_score?.metric ?? availableMetrics[0];
-  const collectionThresholdMetric =
-    isReconfigure && isCollectionFlow && 'collectionThresholdMetric' in initialValues
-      ? initialValues.collectionThresholdMetric
-      : isReconfigure && isCollectionFlow
-        ? getCollectionThresholdMetric(
-            collection?.benchmarks?.map((item) => ({
-              metric: item.primary_score?.metric,
-              lowerIsBetter: item.primary_score?.lower_is_better,
-            })),
-          )
-        : undefined;
+  let collectionThresholdMetric: string | null | undefined;
+  if (initialValues && isCollectionFlow) {
+    if ('collectionThresholdMetric' in initialValues) {
+      collectionThresholdMetric = initialValues.collectionThresholdMetric;
+    } else {
+      collectionThresholdMetric = getCollectionThresholdMetric(
+        collection?.benchmarks?.map((item) => ({
+          metric: item.primary_score?.metric,
+          lowerIsBetter: item.primary_score?.lower_is_better,
+        })),
+      );
+    }
+  }
 
   const getDefaultThresholdForMetric = React.useCallback(
     (metric?: string) => {
