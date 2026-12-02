@@ -191,13 +191,6 @@ describe('ModelAccessPage', () => {
     expect(await screen.findAllByTestId('group-name')).toHaveLength(3);
     expect(screen.queryByText(/42c3e46f-2477-44d7-a85b-d3b43f6b31fa/)).not.toBeInTheDocument();
 
-    // The search finds a group as it is shown.
-    await filterBySubscriptionText(user, 'Grid Tenant 1/ai-grid');
-    expect(screen.getAllByTestId('subscription-row')).toHaveLength(1);
-    expect(screen.getByRole('link', { name: 'Premium Team' })).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Clear all filters' }));
-    expect(screen.getAllByTestId('subscription-row')).toHaveLength(2);
-
     // A group fragment matches the group as it is shown, with the organization name.
     await selectFilterType(user, 'model-access-table-toolbar-option-group');
     const groupInput = await openTypeahead(user);
@@ -273,7 +266,7 @@ describe('ModelAccessPage', () => {
     expect(screen.getByTestId('create-subscription-button')).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: 'Status' })).toBeInTheDocument();
 
-    await filterBySubscriptionText(user, 'ANITE 3', 'subscriptions-table-toolbar');
+    await filterBySubscriptionText(user, 'Premium', 'subscriptions-table-toolbar');
     expect(screen.getAllByTestId('subscription-row')).toHaveLength(1);
     await user.click(screen.getByRole('button', { name: 'Clear all filters' }));
 
@@ -364,7 +357,7 @@ describe('ModelAccessPage', () => {
     },
   );
 
-  it.each(['MIUM-T', 'mium Te', 'exclusive description', 'AI-GRID', 'ANITE-3', 'ANITE 3'])(
+  it.each(['MIUM-T', 'mium Te', 'exclusive description'])(
     'should search subscription details by partial text: %s',
     async (text) => {
       const user = userEvent.setup();
@@ -380,6 +373,19 @@ describe('ModelAccessPage', () => {
       expect(screen.getAllByTestId('subscription-row')).toHaveLength(1);
       expect(screen.getByRole('link', { name: 'Premium Team' })).toBeInTheDocument();
       expect(screen.queryByRole('link', { name: 'Basic Team' })).not.toBeInTheDocument();
+    },
+  );
+
+  it.each(['ANITE 3', 'Grid Tenant 1/ai-grid'])(
+    'should not match group or model text in the subscription filter: %s',
+    async (text) => {
+      const user = userEvent.setup();
+      renderTwoSubscriptions();
+      await screen.findByRole('link', { name: 'Premium Team' });
+
+      await filterBySubscriptionText(user, text);
+
+      expect(screen.queryByTestId('subscription-row')).not.toBeInTheDocument();
     },
   );
 

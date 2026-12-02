@@ -112,17 +112,9 @@ const SubscriptionsTab: React.FC<SubscriptionsTabProps> = ({
       if (
         (subscriptionFilter && subscription.name !== subscriptionFilter.value) ||
         (subscriptionFragment &&
-          ![
-            subscription.name,
-            subscription.displayName,
-            subscription.description,
-            // The group's name, and on Model access also as it is shown: "<org-name>/<group>".
-            ...subscription.owner.groups.flatMap((group) => [
-              group.name,
-              groupLabel(group.name, organization),
-            ]),
-            ...subscription.modelRefs.flatMap((ref) => [ref.name, ref.displayName]),
-          ].some((text) => text?.toLowerCase().includes(subscriptionFragment)))
+          ![subscription.name, subscription.displayName, subscription.description].some((text) =>
+            text?.toLowerCase().includes(subscriptionFragment),
+          ))
       ) {
         return false;
       }
