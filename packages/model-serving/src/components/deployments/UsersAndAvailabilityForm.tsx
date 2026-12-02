@@ -54,7 +54,7 @@ const UsersAndAvailabilityForm: React.FC<UsersAndAvailabilityFormProps> = ({
     externalRoute.setData(checked);
 
     // When external route is enabled, automatically enable token authentication for security.
-    if (checked && !tokenAuthentication.data?.length) {
+    if (checked && !tokenAuthentication.isDisabled && !tokenAuthentication.data?.length) {
       tokenAuthentication.setData([
         { uuid: `ml-${Date.now()}`, displayName: 'default-token', error: '' },
       ]);
@@ -132,12 +132,15 @@ const UsersAndAvailabilityForm: React.FC<UsersAndAvailabilityFormProps> = ({
         >
           <TokenAuthenticationField
             tokens={tokenAuthentication.data}
-            allowCreate={allowCreate && !tokenAuthentication.isDisabled}
+            // Not `allowCreate`: no permission changes whether a new
+            // deployment requires authentication (see applyTokenAuthOverrides).
+            allowCreate={!tokenAuthentication.isDisabled}
             onChange={tokenAuthentication.setData}
             shouldAutoCheck={shouldAutoCheckTokens}
             isExternalRouteVisible={isExternalRouteVisible}
             externalRouteData={externalRoute.data}
             disabledHelperText={tokenAuthentication.disabledHelperText}
+            permissionWarning={tokenAuthentication.permissionWarning}
           />
         </FormGroup>
       </StackItem>
