@@ -602,7 +602,7 @@ describe('MCP Deploy from Catalog', () => {
 
       cy.findByRole('tooltip').should(
         'contain.text',
-        'MCP Lifecycle is not available in this cluster.',
+        'The MCP lifecycle operator is not available on this cluster.',
       );
     });
 
@@ -791,10 +791,7 @@ describe('MCP Deploy from Catalog', () => {
         .and('contain.text', 'No MCP gateway available on this cluster');
       mcpDeployModal
         .findGatewayHelperText()
-        .should(
-          'contain.text',
-          'Contact a cluster administrator to make an MCP gateway available.',
-        );
+        .should('contain.text', 'Contact your administrator to make an MCP gateway available.');
       mcpDeployModal
         .findGatewayDocsLink()
         .should('be.visible')
@@ -817,14 +814,29 @@ describe('MCP Deploy from Catalog', () => {
           },
         },
         value: 'MCP lifecycle operator is not ready',
-        helper: 'Try again later or contact your cluster administrator.',
+        helper: 'Try again later or contact your administrator.',
+      },
+      {
+        name: 'no MCP gateway has a wildcard listener',
+        reply: {
+          body: {
+            data: mockMcpDeployReadiness({
+              gatewayRequired: true,
+              deployable: false,
+              reason: McpDeployReadinessReason.NO_WILDCARD_LISTENER,
+              message: 'No MCP gateway on this cluster has a listener with a wildcard hostname.',
+            }),
+          },
+        },
+        value: 'No MCP gateway with a wildcard listener on this cluster',
+        helper:
+          'An MCP gateway is available, but none of its listeners has a wildcard hostname. Contact your administrator.',
       },
       {
         name: 'the gateway check fails',
         reply: { statusCode: 500, body: { error: { code: '500', message: 'internal error' } } },
         value: 'Unable to check MCP gateway availability',
-        helper:
-          'Unable to check the deployment prerequisites for this MCP server. Try again later.',
+        helper: 'Try again later.',
       },
       {
         name: 'the user may not deploy to the project',
