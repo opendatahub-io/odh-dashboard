@@ -45,6 +45,11 @@ export const getReadyCondition = (
   if (available && !isConditionTrue(available)) {
     return { ...available, type: McpConditionType.READY };
   }
+  // A server scaled to zero has no pods and is never handshaken, so its Available condition
+  // stands as it is, whatever a handshake from before the scale-down left in Verified.
+  if (available?.reason === McpReadyReason.SCALED_TO_ZERO) {
+    return { ...available, type: McpConditionType.READY };
+  }
   if (verified?.status === McpConditionStatus.FALSE) {
     return {
       ...verified,
@@ -60,9 +65,8 @@ export const getReadyCondition = (
       reason: McpReadyReason.AVAILABLE,
     };
   }
-  // Available, with the handshake's result still to come. A server scaled to zero is never
-  // handshaken, so its Available condition stands as it is.
-  if (isConditionTrue(available) && available?.reason !== McpReadyReason.SCALED_TO_ZERO) {
+  // Available, with the handshake's result still to come.
+  if (isConditionTrue(available)) {
     return {
       ...available,
       type: McpConditionType.READY,
@@ -71,7 +75,7 @@ export const getReadyCondition = (
       message: 'The server is available. Waiting for the MCP handshake.',
     };
   }
-  return available ? { ...available, type: McpConditionType.READY } : undefined;
+  return undefined;
 };
 
 /**
@@ -93,13 +97,8 @@ export const isMcpServerRunning = (conditions: McpDeploymentCondition[]): boolea
   return isConditionTrue(ready) && ready?.reason !== McpReadyReason.SCALED_TO_ZERO;
 };
 
-export const getConnectionUrl = (deployment: McpDeployment): string | undefined => {
-  const ready = getReadyCondition(deployment.conditions);
-  if (!isConditionTrue(ready)) {
-    return undefined;
-  }
-  return deployment.address?.url;
-};
+export const getConnectionUrl = (deployment: McpDeployment): string | undefined =>
+  isMcpServerRunning(deployment.conditions) ? deployment.address?.url : undefined;
 
 export const getDeploymentDisplayName = (deployment: McpDeployment): string =>
   deployment.displayName || deployment.name;
@@ -119,9 +118,55 @@ export type McpDeploymentStatusInfo = {
   popoverBody: string;
 };
 
-export const getStatusInfo = (conditions: McpDeploymentCondition[]): McpDeploymentStatusInfo => {
+/**
+ * How long a server may be unavailable before the table says so. The operator reports a pod
+ * that is still starting the same way as one that has failed.
+ */
+export const MCP_UNAVAILABLE_GRACE = 15000;
+
+const UNAVAILABLE_REASONS: string[] = [
+  McpReadyReason.DEPLOYMENT_UNAVAILABLE,
+  McpReadyReason.WORKLOAD_UNAVAILABLE,
+  McpReadyReason.SERVICE_UNAVAILABLE,
+];
+
+export type McpStatusTiming = {
+  /** Measured from when the condition's own transition time is missing. */
+  creationTimestamp?: string;
+  /** The current time in milliseconds. */
+  now?: number;
+};
+
+/**
+ * When an unavailable server stops being shown as starting, in milliseconds. Undefined when
+ * the server is not unavailable, or when there is no time to measure from.
+ */
+export const getUnavailableGraceEnd = (
+  conditions: McpDeploymentCondition[],
+  creationTimestamp?: string,
+): number | undefined => {
   const accepted = getCondition(conditions, McpConditionType.ACCEPTED);
   const ready = getReadyCondition(conditions);
+  if (
+    (accepted && !isConditionTrue(accepted)) ||
+    !ready ||
+    isConditionTrue(ready) ||
+    !UNAVAILABLE_REASONS.includes(ready.reason ?? '')
+  ) {
+    return undefined;
+  }
+  // A server restarted by an edit becomes unavailable again long after it was created.
+  const since = Date.parse(ready.lastTransitionTime ?? '') || Date.parse(creationTimestamp ?? '');
+  return Number.isNaN(since) ? undefined : since + MCP_UNAVAILABLE_GRACE;
+};
+
+export const getStatusInfo = (
+  conditions: McpDeploymentCondition[],
+  { creationTimestamp, now = Date.now() }: McpStatusTiming = {},
+): McpDeploymentStatusInfo => {
+  const accepted = getCondition(conditions, McpConditionType.ACCEPTED);
+  const ready = getReadyCondition(conditions);
+  const graceEnd = getUnavailableGraceEnd(conditions, creationTimestamp);
 
   if (accepted && !isConditionTrue(accepted)) {
     return {
@@ -146,7 +191,7 @@ export const getStatusInfo = (conditions: McpDeploymentCondition[]): McpDeployme
       status: 'neutral',
       popoverBody:
         skippedHandshake.message ||
-        'The server is running and asks for authentication, so the MCP handshake was not checked.',
+        'The server is running and asks for authentication, so the MCP handshake was skipped.',
     };
   }
 
@@ -155,6 +200,14 @@ export const getStatusInfo = (conditions: McpDeploymentCondition[]): McpDeployme
       label: 'Available',
       status: 'success',
       popoverBody: ready.message || 'The MCP server is ready and serving requests.',
+    };
+  }
+
+  if (ready && graceEnd !== undefined && now < graceEnd) {
+    return {
+      label: 'Initializing',
+      status: 'info',
+      popoverBody: ready.message || 'This MCP server is starting up and will be available shortly.',
     };
   }
 
@@ -213,5 +266,8 @@ const STATUS_SORT_WEIGHTS: Record<McpDeploymentStatusInfo['status'], number> = {
   success: 3,
 };
 
-export const getStatusSortWeight = (conditions: McpDeploymentCondition[]): number =>
-  STATUS_SORT_WEIGHTS[getStatusInfo(conditions).status];
+/** Takes the same timing as the label, so a row sorts by the status it shows. */
+export const getStatusSortWeight = (
+  conditions: McpDeploymentCondition[],
+  timing?: McpStatusTiming,
+): number => STATUS_SORT_WEIGHTS[getStatusInfo(conditions, timing).status];
