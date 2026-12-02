@@ -148,12 +148,8 @@ type Options struct {
 	ApplicationsNamespace          string
 	NamespacedRBACAdmissionEnabled bool
 	NamespacedRBACWebhookEnabled   bool
-	// ReconcileObserver is an optional test hook for observing requests
-	// delivered through the production controller wiring.
-	ReconcileObserver func(ctrl.Request)
-	// ReconcileObserverOnly skips business reconciliation after notifying the
-	// observer. It is used only by event-routing integration tests.
-	ReconcileObserverOnly bool
+	reconcileObserver              func(ctrl.Request)
+	reconcileObserverOnly          bool
 }
 
 // DashboardReconciler reconciles a Dashboard object.
@@ -168,8 +164,8 @@ type DashboardReconciler struct {
 	NamespacedRBACAdmissionEnabled bool
 	NamespacedRBACWebhookEnabled   bool
 	RouteAPIAvailable              bool
-	ReconcileObserver              func(ctrl.Request)
-	ReconcileObserverOnly          bool
+	reconcileObserver              func(ctrl.Request)
+	reconcileObserverOnly          bool
 }
 
 // apiReader makes direct-read semantics explicit while retaining a fake-client
@@ -183,10 +179,10 @@ func (r *DashboardReconciler) apiReader() client.Reader {
 }
 
 func (r *DashboardReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
-	if r.ReconcileObserver != nil {
-		r.ReconcileObserver(req)
+	if r.reconcileObserver != nil {
+		r.reconcileObserver(req)
 	}
-	if r.ReconcileObserverOnly {
+	if r.reconcileObserverOnly {
 		return ctrl.Result{}, nil
 	}
 	logger := log.FromContext(ctx)

@@ -49,18 +49,18 @@ func TestIntegration_ProductionWatchEventsEnqueue(t *testing.T) {
 		_, err = mgr.GetCache().GetInformer(ctx, object)
 		require.NoErrorf(t, err, "registering informer for %T", object)
 	}
-	require.NoError(t, ctrlpkg.SetupWithManager(mgr, ctrlpkg.Options{
+	options := ctrlpkg.Options{
 		Platform:              cluster.OpenDataHub,
 		Namespace:             integrationNamespace,
 		ApplicationsNamespace: integrationNamespace,
-		ReconcileObserver: func(req ctrl.Request) {
-			select {
-			case requests <- req:
-			default:
-			}
-		},
-		ReconcileObserverOnly: true,
-	}))
+	}
+	ctrlpkg.SetReconcileObserver(&options, func(req ctrl.Request) {
+		select {
+		case requests <- req:
+		default:
+		}
+	}, true)
+	require.NoError(t, ctrlpkg.SetupWithManager(mgr, options))
 
 	managerErr := make(chan error, 1)
 	go func() { managerErr <- mgr.Start(ctx) }()
@@ -95,7 +95,6 @@ func TestIntegration_ProductionWatchEventsEnqueue(t *testing.T) {
 	filtered := deployment.DeepCopy()
 	filtered.Name = "production-event-filtered"
 	filtered.Labels = map[string]string{"platform.opendatahub.io/part-of": "other"}
-	filtered.OwnerReferences = nil
 	filtered.ResourceVersion = ""
 	filtered.UID = ""
 	filtered.CreationTimestamp = metav1.Time{}
@@ -156,7 +155,7 @@ func TestIntegration_ProductionWatchEventsEnqueue(t *testing.T) {
 	waitForDashboardRequest(t, requests)
 	settleDashboardRequests(requests)
 
-	config := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "odh-dashboard-config", Namespace: integrationNamespace}, Data: map[string]string{"platformVersion": "1"}}
+	config := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: ctrlpkg.DistributionConfigMapName(), Namespace: integrationNamespace}, Data: map[string]string{"platformVersion": "1"}}
 	require.NoError(t, k8sClient.Create(ctx, config))
 	t.Cleanup(func() { deleteIgnoreNotFound(t, config) })
 	waitForDashboardRequest(t, requests)
