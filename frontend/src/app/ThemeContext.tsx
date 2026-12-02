@@ -45,6 +45,7 @@ type ThemeContextProps = {
   colorScheme: ColorScheme;
   setColorScheme: (scheme: ColorScheme) => void;
   contrastMode: ContrastMode;
+  effectiveContrast: Exclude<ContrastMode, 'system'>;
   setContrastMode: (mode: ContrastMode) => void;
 };
 
@@ -134,7 +135,7 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({ children }) => {
   // Priority per the Glass Mode Handbook: high contrast > glass (never combined).
   // System mode: prefers-contrast: more → high contrast; otherwise
   // prefers-reduced-transparency: reduce → default (solid); otherwise → glass.
-  const effectiveContrast: 'default' | 'glass' | 'high-contrast' =
+  const effectiveContrast: ThemeContextProps['effectiveContrast'] =
     contrastMode === 'high-contrast' || (contrastMode === 'system' && prefersHighContrast)
       ? 'high-contrast'
       : contrastMode === 'default' || (contrastMode === 'system' && prefersReducedTransparency)
@@ -193,9 +194,18 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({ children }) => {
       colorScheme,
       setColorScheme: handleSetColorScheme,
       contrastMode,
+      effectiveContrast,
       setContrastMode: handleSetContrastMode,
     }),
-    [theme, setAllThemes, colorScheme, handleSetColorScheme, contrastMode, handleSetContrastMode],
+    [
+      theme,
+      setAllThemes,
+      colorScheme,
+      handleSetColorScheme,
+      contrastMode,
+      effectiveContrast,
+      handleSetContrastMode,
+    ],
   );
 
   const sharedContextValue = React.useMemo<SharedThemeContextProps>(

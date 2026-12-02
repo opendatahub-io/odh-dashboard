@@ -2,11 +2,6 @@
 // when homepage sections are collapsed and content is short.
 .odh-home-page {
   min-height: 100%;
-  background-color: var(--pf-t--global--background--color--secondary--default);
-}
-
-:where(.pf-v6-theme-glass) .odh-home-page {
-  background-color: transparent;
 }
 
 // Removes the default PF Card border so section cards
