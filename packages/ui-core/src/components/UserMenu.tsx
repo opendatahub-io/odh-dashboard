@@ -19,7 +19,6 @@ const UserMenu: FC<UserMenuProps> = ({ userName, onSignOut }) => {
       toggle={(toggleRef) => (
         <MenuToggle
           ref={toggleRef}
-          aria-label="User menu"
           data-testid="user-menu-toggle"
           onClick={() => setIsOpen((prev) => !prev)}
           isExpanded={isOpen}
@@ -29,7 +28,14 @@ const UserMenu: FC<UserMenuProps> = ({ userName, onSignOut }) => {
       )}
     >
       <DropdownList>
-        <DropdownItem key="logout" data-testid="user-menu-logout" onClick={onSignOut}>
+        <DropdownItem
+          key="logout"
+          data-testid="user-menu-logout"
+          onClick={() => {
+            setIsOpen(false);
+            onSignOut();
+          }}
+        >
           Log out
         </DropdownItem>
       </DropdownList>

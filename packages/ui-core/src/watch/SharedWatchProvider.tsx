@@ -3,10 +3,10 @@
  * remounts within the grace period, it can reuse the existing WebSocket instead
  * of issuing another list request and opening a new connection.
  *
- * When a consumer supplies explicit transport options, the provider releases
- * its retained references before that consumer subscribes. This prevents a
- * retained watch from carrying its previous transport options into the new
- * subscription. Retention stays disabled until the provider remounts.
+ * When a consumer supplies explicit transport options or requests metadata only,
+ * the provider releases existing leases before the consumer subscribes. The SDK
+ * shares a watch ID across these requests. Retention stays disabled until the
+ * provider remounts.
  */
 import * as React from 'react';
 import {
@@ -24,7 +24,6 @@ const WatchLeaseEntry: React.FC<{ request: WatchLeaseRequest }> = ({ request }) 
   return null;
 };
 
-/** Retains default watches until a consumer supplies its own transport options. */
 export const SharedWatchProvider: React.FC<{
   children: React.ReactNode;
   gracePeriodMs?: number;

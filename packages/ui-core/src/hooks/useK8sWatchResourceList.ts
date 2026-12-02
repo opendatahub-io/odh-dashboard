@@ -72,14 +72,15 @@ const useK8sWatchResourceList = <T extends K8sResourceCommon[]>(
     ),
     React.useCallback(() => registry?.getRetentionStatus() ?? 'disabled', [registry]),
   );
-  const hasTransportOverrides = initResource != null && options !== undefined;
-  const waitingForDrain = hasTransportOverrides && retentionStatus !== 'disabled';
-
-  React.useEffect(() => {
-    if (waitingForDrain) {
+  // The SDK shares a watch ID across transport options and metadata modes.
+  const requiresUnretainedWatch =
+    initResource != null && (options !== undefined || initResource.partialMetadata === true);
+  React.useLayoutEffect(() => {
+    // Disable retention before sibling consumers can acquire leases in their effects.
+    if (requiresUnretainedWatch) {
       registry?.stopRetaining();
     }
-  }, [registry, waitingForDrain]);
+  }, [registry, requiresUnretainedWatch]);
 
   const resource = React.useMemo(() => {
     const selector = initResource?.selector;
@@ -103,6 +104,10 @@ const useK8sWatchResourceList = <T extends K8sResourceCommon[]>(
       }),
     };
   }, [registry, initResource]);
+  const waitingForDrain =
+    requiresUnretainedWatch &&
+    resource != null &&
+    registry?.hasMatchingWatch({ resource, model: initModel }) === true;
   const [data, loaded, error] = useK8sWatchResourceListRaw<T>(
     waitingForDrain ? null : resource,
     initModel,
@@ -111,10 +116,10 @@ const useK8sWatchResourceList = <T extends K8sResourceCommon[]>(
 
   const leaseKey = React.useMemo(
     () =>
-      retentionStatus === 'enabled' && !hasTransportOverrides && resource != null
+      retentionStatus === 'enabled' && !requiresUnretainedWatch && resource != null
         ? getWatchLeaseKey(resource, initModel)
         : undefined,
-    [retentionStatus, hasTransportOverrides, resource, initModel],
+    [retentionStatus, requiresUnretainedWatch, resource, initModel],
   );
 
   React.useEffect(() => {

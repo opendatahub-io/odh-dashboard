@@ -15,7 +15,10 @@ jest.mock('@openshift/dynamic-plugin-sdk-utils', () => ({
 
 const mockSdkWatch = jest.mocked(useK8sWatchResource);
 const activeWatchRefs = new Set<symbol>();
-const sdkWatches = new Map<string, { refs: number; options?: K8sWatchOptions }>();
+const sdkWatches = new Map<
+  string,
+  { refs: number; options?: K8sWatchOptions; partialMetadata?: boolean }
+>();
 
 const model: K8sModelCommon = {
   apiGroup: 'serving.kserve.io',
@@ -50,15 +53,18 @@ describe('SharedWatchProvider', () => {
       watchModel?: K8sModelCommon,
       options?: K8sWatchOptions,
     ) {
-      const key = watchResource && JSON.stringify([watchModel, watchResource]);
+      const partialMetadata = watchResource?.partialMetadata;
+      const key =
+        watchResource &&
+        JSON.stringify([watchModel, { ...watchResource, partialMetadata: undefined }]);
       React.useEffect(() => {
         if (!key) {
           return undefined;
         }
         const ref = Symbol('SDK watch reference');
         activeWatchRefs.add(ref);
-        // Like the SDK, a watch keeps the first subscriber's options while it has references.
-        const watch = sdkWatches.get(key) ?? { refs: 0, options };
+        // The SDK keeps the first subscriber's options and metadata mode.
+        const watch = sdkWatches.get(key) ?? { refs: 0, options, partialMetadata };
         watch.refs += 1;
         sdkWatches.set(key, watch);
         return () => {
@@ -68,7 +74,7 @@ describe('SharedWatchProvider', () => {
             sdkWatches.delete(key);
           }
         };
-      }, [key, options]);
+      }, [key, options, partialMetadata]);
       return [undefined as T, false, undefined];
     });
   });
@@ -178,6 +184,47 @@ describe('SharedWatchProvider', () => {
 
       rerender(<SharedWatchProvider>{null}</SharedWatchProvider>);
       expect(sdkWatches.size).toBe(0);
+    },
+  );
+
+  it.each([false, true])(
+    'should preserve first-subscriber transport (unrelated lease: %s)',
+    (hasOtherLease) => {
+      const options = { headers: { 'X-Watch': 'explicit' } };
+      const otherResource = { ...resource, namespace: 'other-project' };
+      const { rerender } = render(
+        <SharedWatchProvider>
+          {hasOtherLease && <LeaseConsumer watchResource={otherResource} />}
+        </SharedWatchProvider>,
+      );
+      rerender(
+        <SharedWatchProvider>
+          <LeaseConsumer options={options} />
+          <LeaseConsumer />
+        </SharedWatchProvider>,
+      );
+
+      expect([...sdkWatches.values()]).toEqual([{ refs: 2, options }]);
+    },
+  );
+
+  it.each([true, false])(
+    'should restart the SDK watch when partialMetadata changes from %s',
+    (partialMetadata) => {
+      const { rerender } = render(
+        <SharedWatchProvider>
+          <LeaseConsumer watchResource={{ ...resource, partialMetadata }} />
+        </SharedWatchProvider>,
+      );
+      expect([...sdkWatches.values()][0].partialMetadata).toBe(partialMetadata);
+
+      rerender(
+        <SharedWatchProvider>
+          <LeaseConsumer watchResource={{ ...resource, partialMetadata: !partialMetadata }} />
+        </SharedWatchProvider>,
+      );
+
+      expect([...sdkWatches.values()]).toEqual([{ refs: 1, partialMetadata: !partialMetadata }]);
     },
   );
 
