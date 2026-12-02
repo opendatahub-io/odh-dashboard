@@ -205,7 +205,9 @@ describe('MaaS Governance Overview tab', () => {
         phase: PhaseStatus.ACTIVE,
       });
 
-      cy.step('Verify the Model is Ready Status after creating the subscription and policy');
+      cy.step('Reopen Overview and verify the model is Ready after reconciliation');
+      maasGovernancePage.visit('overview');
+      overviewTabPage.findFilterInput('model').type(modelName);
       overviewRow.findModelPhase().should('contain.text', PhaseStatus.READY);
 
       cy.step('Expand the model row and verify the subscription details');
