@@ -117,7 +117,8 @@
   },
   "module-federation-shared": [
     "./context/HardwareProfilesContext",
-    "./context/WorkingProjectContext"
+    "./context/WorkingProjectContext",
+    "./hooks/useK8sWatchResourceList"
   ],
   "scripts": {
     "lint": "eslint .",

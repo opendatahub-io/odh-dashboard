@@ -1,3 +1,4 @@
+import { groupVersionKind } from '@odh-dashboard/k8s-core/api/k8sUtils';
 import type {
   DeploymentCondition,
   DeploymentStatus,
@@ -11,12 +12,11 @@ import {
 import { k8sPatchResource } from '@openshift/dynamic-plugin-sdk-utils';
 import type { K8sAPIOptions, K8sWatchResult, PodKind } from '@odh-dashboard/k8s-core';
 import { PodModel } from '@odh-dashboard/k8s-core/api/models';
-import { groupVersionKind } from '@odh-dashboard/k8s-core/api/k8sUtils';
-import useK8sWatchResourceList from '@odh-dashboard/ui-core/hooks/useK8sWatchResourceList';
 import { getModelDeploymentStoppedStates } from '@odh-dashboard/model-serving/utils';
 import { getKueueSchedulingSubStep } from '@odh-dashboard/ui-core/kueue/statusInfo';
 import { KUEUE_STATUSES_PAST_ADMISSION } from '@odh-dashboard/k8s-core/kueue/types';
 import type { KueueWorkloadStatusWithMessage } from '@odh-dashboard/k8s-core/kueue/types';
+import useK8sWatchResourceList from '@odh-dashboard/ui-core/hooks/useK8sWatchResourceList';
 import {
   LLMdDeployment,
   LLMInferenceServiceKind,
@@ -34,14 +34,9 @@ export const useLLMInferenceServicePods = (
   const result = useK8sWatchResourceList<PodKind[]>(
     enabled
       ? {
-          isList: true,
           groupVersionKind: groupVersionKind(PodModel),
           namespace,
-          selector: {
-            matchLabels: {
-              'app.kubernetes.io/part-of': 'llminferenceservice',
-            },
-          },
+          selector: { matchLabels: { 'app.kubernetes.io/part-of': 'llminferenceservice' } },
         }
       : null,
     PodModel,
@@ -197,22 +192,25 @@ export const getLLMdDeploymentConditions = (
 
 export const getLLMdDeploymentStatus = (
   inferenceService: LLMInferenceServiceKind,
-  deploymentPods: PodKind[],
+  deploymentPods: PodKind[] | undefined,
   kueueStatus?: KueueWorkloadStatusWithMessage | null,
 ): DeploymentStatus => {
-  const deploymentPod = deploymentPods.length > 0 ? deploymentPods[0] : undefined;
+  const deploymentPod = deploymentPods?.[0];
 
   const modelPodStatus = deploymentPod ? checkModelPodStatus(deploymentPod) : undefined;
 
   const state = getLLMInferenceServiceModelState(inferenceService, modelPodStatus);
   const message = getLLMInferenceServiceStatusMessage(inferenceService, modelPodStatus);
 
-  const stoppedStates = getModelDeploymentStoppedStates(
-    state,
-    inferenceService.metadata.annotations,
-    deploymentPod,
-    kueueStatus,
-  );
+  // Only a successful Pod list can confirm that the workload is gone.
+  const stoppedStates =
+    deploymentPods &&
+    getModelDeploymentStoppedStates(
+      state,
+      inferenceService.metadata.annotations,
+      deploymentPod,
+      kueueStatus,
+    );
 
   const conditions = getLLMdDeploymentConditions(inferenceService, kueueStatus);
 
@@ -238,25 +236,66 @@ export const patchDeploymentStoppedStatus = (
     ],
   });
 
+// Controllers also report ordinary workload and gateway readiness waits as False/Error.
+const PENDING_CONDITION_REASONS = new Set<string>([
+  LLMInferenceServiceReadyConditionReason.PROGRESSING,
+  LLMInferenceServiceReadyConditionReason.MINIMUM_REPLICAS_UNAVAILABLE,
+  LLMInferenceServiceReadyConditionReason.STOPPED,
+  'GatewaysNotReady',
+  'HTTPRouteNotObserved',
+  'HTTPRoutesNotReady',
+  'WaitingForGateway',
+  'InferencePoolNotReady',
+]);
+
+// Knative omits the default error severity when serializing these conditions.
+const HARD_FAILURE_CONDITION_REASONS = new Set<string>([
+  LLMInferenceServiceReadyConditionReason.PROGRESS_DEADLINE_EXCEEDED,
+  'ConfigNotFound',
+  'ScalingCRDNotFound',
+]);
+
+const getFailedCondition = (service: LLMInferenceServiceKind) => {
+  const conditions = service.status?.conditions ?? [];
+  const ready = conditions.find((condition) => condition.type === 'Ready');
+  // Child conditions can retain errors from a previous rollout while Ready reports progress.
+  if (
+    ready?.status === 'True' ||
+    ready?.reason === LLMInferenceServiceReadyConditionReason.STOPPED ||
+    (ready?.status === 'False' && PENDING_CONDITION_REASONS.has(ready.reason ?? ''))
+  ) {
+    return undefined;
+  }
+  return conditions.find(
+    (condition) =>
+      (condition.type === 'Ready' ||
+        LLMD_CONDITION_SPECS.some(
+          (spec) =>
+            spec.type === condition.type ||
+            spec.children?.some((child) => child.type === condition.type),
+        )) &&
+      condition.status === 'False' &&
+      (HARD_FAILURE_CONDITION_REASONS.has(condition.reason ?? '') ||
+        (condition.severity === 'Error' && !PENDING_CONDITION_REASONS.has(condition.reason ?? ''))),
+  );
+};
+
 export const getLLMInferenceServiceModelState = (
   is: LLMInferenceServiceKind,
   modelPodStatus?: ModelStatus | null,
 ): ModelDeploymentState => {
+  if (is.metadata.deletionTimestamp) {
+    return ModelDeploymentState.DELETING;
+  }
   const readyCondition = is.status?.conditions?.find((condition) => condition.type === 'Ready');
   if (modelPodStatus?.failedToSchedule) {
     return ModelDeploymentState.FAILED_TO_LOAD;
   }
+  if (getFailedCondition(is)) {
+    return ModelDeploymentState.FAILED_TO_LOAD;
+  }
   switch (readyCondition?.status) {
     case 'False':
-      if (
-        readyCondition.reason === LLMInferenceServiceReadyConditionReason.PROGRESS_DEADLINE_EXCEEDED
-      ) {
-        return ModelDeploymentState.FAILED_TO_LOAD;
-      }
-      if (readyCondition.reason === LLMInferenceServiceReadyConditionReason.STOPPED) {
-        // if the service is actually stopped it overrides this, checking for stopped here prevents a false failure while the status is updating after hitting start
-        return ModelDeploymentState.PENDING;
-      }
       return ModelDeploymentState.PENDING;
     case 'True':
       return ModelDeploymentState.LOADED;
@@ -269,8 +308,15 @@ export const getLLMInferenceServiceStatusMessage = (
   is: LLMInferenceServiceKind,
   modelPodStatus?: ModelStatus | null,
 ): string => {
+  if (is.metadata.deletionTimestamp) {
+    return 'Waiting for Kubernetes and serving controllers to finish deleting this deployment.';
+  }
   if (modelPodStatus?.failedToSchedule) {
     return modelPodStatus.failureMessage || 'Insufficient resources';
+  }
+  const failure = getFailedCondition(is);
+  if (failure) {
+    return failure.message || failure.reason || 'Deployment failed';
   }
   const stateMessage =
     is.status?.conditions?.find((condition) => condition.type === 'Ready')?.message ?? 'Unknown';

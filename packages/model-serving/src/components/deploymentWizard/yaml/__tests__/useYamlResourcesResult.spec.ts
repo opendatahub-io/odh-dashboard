@@ -37,11 +37,38 @@ const mockFormData: WizardFormData = mockDeploymentWizardState();
 describe('useFormYamlResources', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockExtensions();
     mockUseExtractFormDataFromDeployment.mockReturnValue({
       formData: undefined,
       loaded: true,
       errors: [],
     });
+  });
+
+  it('should wait for the platform validator and expose its error to both YAML actions', () => {
+    const error = new Error('Invalid Kubernetes resource YAML: spec.model.uri: Expected string');
+    const validateYamlModel = jest.fn().mockReturnValue(error);
+    const { mockUseResolvedExtensions } = mockExtensions();
+    mockUseResolvedExtensions.mockReturnValue([[], false, []]);
+    const renderResult = testHook(useFormYamlResources)(mockDeployment);
+    expect(renderResult.result.current.yamlValidationPending).toBe(true);
+    expect(mockUseExtractFormDataFromDeployment).toHaveBeenLastCalledWith(null);
+
+    mockExtensions([
+      {
+        type: 'model-serving.deployment/form-data',
+        pluginName: 'test',
+        uid: 'test-yaml-validator',
+        properties: { platform: 'llmd-serving', validateYamlModel },
+      },
+    ]);
+    renderResult.rerender(mockDeployment);
+    expect(validateYamlModel).toHaveBeenCalledWith(mockModel);
+    expect(renderResult.result.current.yamlValidationPending).toBe(false);
+    expect(renderResult.result.current.resources.resources.model).toBeUndefined();
+    expect(renderResult.result.current.yamlSubmitErrors).toEqual([error]);
+    expect(renderResult.result.current.yamlToFormErrors).toEqual([error]);
+    expect(mockUseExtractFormDataFromDeployment).toHaveBeenLastCalledWith(null);
   });
 
   it('should initialize yaml and resources from the existing deployment', () => {

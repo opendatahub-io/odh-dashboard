@@ -70,12 +70,19 @@ const MockViewModeToggle: React.FC<ToggleProps> = (props) => {
   return null;
 };
 
-const mockSubmit = (loading: boolean, methodAvailable = true) => {
+const mockSubmit = (
+  loading: boolean,
+  methodAvailable = true,
+  accessReason?: string,
+  accessLoading = false,
+) => {
   jest.mocked(useModelDeploymentSubmit).mockReturnValue({
     onSave: jest.fn(),
     isLoading: false,
-    isReady: !loading && methodAvailable,
+    isReady: !loading && methodAvailable && !accessReason,
     isReadinessLoading: loading,
+    accessReason,
+    accessLoading,
     submitError: null,
     clearSubmitError: jest.fn(),
   });
@@ -105,6 +112,7 @@ describe('ModelDeploymentWizard submit readiness', () => {
       setYaml: jest.fn(),
       reinitYamlFromResources: jest.fn(),
       resources: { resources: {} },
+      yamlValidationPending: false,
       yamlSubmitErrors: [],
       yamlToFormErrors: [],
     });
@@ -129,7 +137,7 @@ describe('ModelDeploymentWizard submit readiness', () => {
   );
 
   it.each<ModelDeploymentWizardViewMode>(['form', 'yaml-preview', 'yaml-edit'])(
-    'should disable actual %s submit until extensions finish loading',
+    'should disable %s submission until extensions load and project access allows it',
     (viewMode) => {
       jest.mocked(useYamlViewSession).mockReturnValue({
         viewMode,
@@ -144,8 +152,22 @@ describe('ModelDeploymentWizard submit readiness', () => {
       const view = <ModelDeploymentWizard title="Deploy" primaryButtonText="Deploy model" />;
       const { rerender } = render(view);
       expect(screen.getByTestId('wizard-submit-button')).toBeDisabled();
+      const checkingAccess =
+        'Checking access to create llminferenceservices in project test-project.';
+      mockSubmit(false, true, checkingAccess, true);
+      rerender(<ModelDeploymentWizard title="Deploy" primaryButtonText="Deploy model" />);
+      expect(screen.getByText(checkingAccess)).toBeVisible();
+      expect(screen.getByText('Info alert:')).toBeInTheDocument();
+      expect(screen.getByTestId('wizard-submit-button')).toBeDisabled();
+      const accessReason = 'Access denied to create llminferenceservices in project test-project.';
+      mockSubmit(false, true, accessReason);
+      rerender(<ModelDeploymentWizard title="Deploy" primaryButtonText="Deploy model" />);
+      expect(screen.getByText(accessReason)).toBeVisible();
+      expect(screen.getByText('Warning alert:')).toBeInTheDocument();
+      expect(screen.getByTestId('wizard-submit-button')).toBeDisabled();
       mockSubmit(false);
       rerender(<ModelDeploymentWizard title="Deploy" primaryButtonText="Deploy model" />);
+      expect(screen.queryByText(accessReason)).not.toBeInTheDocument();
       expect(screen.getByTestId('wizard-submit-button')).toBeEnabled();
       if (viewMode !== 'form') {
         fireEvent.click(screen.getByTestId('wizard-submit-button'));
@@ -180,6 +202,7 @@ describe('ModelDeploymentWizard submit readiness', () => {
       setYaml: jest.fn(),
       reinitYamlFromResources: jest.fn(),
       resources: { resources: {} },
+      yamlValidationPending: false,
       yamlSubmitErrors: [],
       yamlToFormErrors: [new Error('failed to load deployment secrets')],
       initialData: {
@@ -227,6 +250,7 @@ describe('ModelDeploymentWizard re-init from YAML', () => {
       reinitYamlFromResources: jest.fn(),
       resources: { resources: { model: yamlModel, server } },
       initialData: { formData: formDataFromYaml, loaded: true, errors: [] },
+      yamlValidationPending: false,
       yamlSubmitErrors: [],
       yamlToFormErrors: [],
       ...overrides,
@@ -391,6 +415,7 @@ describe('ModelDeploymentWizard re-init from YAML', () => {
       isLoading: true,
       isReady: true,
       isReadinessLoading: false,
+      accessLoading: false,
       submitError: null,
       clearSubmitError: jest.fn(),
     });

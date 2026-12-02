@@ -1,6 +1,6 @@
 import React from 'react';
-import { Flex, FlexItem, Icon, Popover, Spinner } from '@patternfly/react-core';
-import { ExclamationTriangleIcon } from '@patternfly/react-icons';
+import { Flex, FlexItem, Icon, MenuToggle, Popover, Spinner } from '@patternfly/react-core';
+import { ExclamationTriangleIcon, RhUiEllipsisVerticalFillIcon } from '@patternfly/react-icons';
 import { Td, Tbody } from '@patternfly/react-table';
 import {
   ResourceActionsColumn,
@@ -46,6 +46,7 @@ import {
 } from '../../../../extension-points';
 import { isModelServingDeploymentFormDataExtension } from '../../../../extension-points/deployment-wizard';
 import { useModelDeploymentNotification } from '../../../concepts/useModelDeploymentNotification';
+import { useModelResourceAccess } from '../../../concepts/useModelResourceAccess';
 import { DeploymentMetricsLink } from '../../metrics/DeploymentMetricsLink';
 import { shouldShowDeploymentMetricsLink } from '../../../concepts/deploymentUtils';
 import useStopModalPreference from '../../../concepts/useStopModalPreference';
@@ -72,6 +73,7 @@ export const DeploymentRow: React.FC<{
   showCapabilities,
   servingDetailsEntry,
 }) => {
+  const isDeleting = Boolean(deployment.model.metadata.deletionTimestamp);
   const metricsExtension = useDeploymentExtension(isModelServingMetricsExtension, deployment);
 
   const startStopActionExtension = useDeploymentExtension(
@@ -83,11 +85,36 @@ export const DeploymentRow: React.FC<{
   const [isOpenConfirm, setOpenConfirm] = React.useState(false);
   const [isStatusModalOpen, setStatusModalOpen] = React.useState(false);
   const [isEditLoading, setEditLoading] = React.useState(false);
+  const [hasOpenedActions, setHasOpenedActions] = React.useState(false);
 
   const { watchDeployment } = useModelDeploymentNotification(deployment);
 
   const { projects } = React.useContext(ProjectsContext);
-  const { namespace } = deployment.model.metadata;
+  const { namespace, name } = deployment.model.metadata;
+  const resource = { platformId: deployment.modelServingPlatformId, namespace, name };
+  const stoppedStates = deployment.status?.stoppedStates;
+  const { podDiscovery } = deployment;
+  const runtimeStateUnknown =
+    !stoppedStates && podDiscovery !== undefined && (!podDiscovery.loaded || !!podDiscovery.error);
+  const editAccess = useModelResourceAccess({
+    ...resource,
+    verb: 'update',
+    enabled: hasOpenedActions || isStatusModalOpen,
+  });
+  const deleteAccess = useModelResourceAccess({
+    ...resource,
+    verb: 'delete',
+    enabled: hasOpenedActions,
+  });
+  const patchAccess = useModelResourceAccess({
+    ...resource,
+    verb: 'patch',
+    enabled: Boolean(
+      startStopActionExtension &&
+        !runtimeStateUnknown &&
+        (stoppedStates || isStatusModalOpen || isOpenConfirm),
+    ),
+  });
   const project = projects.find((p) => p.metadata.name === namespace);
   const { isKueueFeatureEnabled, isProjectKueueEnabled } = useKueueConfiguration(project);
   const trackEvent = useTrackEvent();
@@ -103,6 +130,7 @@ export const DeploymentRow: React.FC<{
       Boolean(hardwareProfile.spec.scheduling.kueue?.localQueueName)
     : Boolean(directQueueName);
   const showKueueAnomalyIndicator =
+    !isDeleting &&
     isKueueFeatureEnabled &&
     isProjectKueueEnabled &&
     !isStoppedOrStopping &&
@@ -146,6 +174,22 @@ export const DeploymentRow: React.FC<{
     }
   }, [dontShowModalValue, deployment, startStopActionExtension]);
 
+  let stateToggle: React.ReactNode = '-';
+  if (startStopActionExtension && stoppedStates) {
+    if (!patchAccess.loaded) {
+      stateToggle = <Spinner size="md" aria-label="Checking access to start or stop deployment" />;
+    } else if (patchAccess.allowed) {
+      stateToggle = (
+        <StateActionToggle
+          currentState={stoppedStates}
+          onStart={onStart}
+          onStop={onStop}
+          isDisabled={isDeleting}
+        />
+      );
+    }
+  }
+
   const row = (
     <>
       <ResourceTr resource={deployment.model}>
@@ -169,7 +213,7 @@ export const DeploymentRow: React.FC<{
           <Flex alignItems={{ default: 'alignItemsCenter' }} gap={{ default: 'gapSm' }}>
             <FlexItem>
               <ResourceNameTooltip resource={deployment.model}>
-                {shouldShowDeploymentMetricsLink(deployment, metricsExtension) ? (
+                {!isDeleting && shouldShowDeploymentMetricsLink(deployment, metricsExtension) ? (
                   <DeploymentMetricsLink deployment={deployment} />
                 ) : (
                   <span data-testid="deployed-model-name">
@@ -262,32 +306,44 @@ export const DeploymentRow: React.FC<{
             )}
           </Flex>
         </Td>
-        <Td dataLabel="State toggle">
-          {startStopActionExtension && deployment.status?.stoppedStates ? (
-            <StateActionToggle
-              currentState={deployment.status.stoppedStates}
-              onStart={onStart}
-              onStop={onStop}
-            />
-          ) : (
-            '-'
-          )}
-        </Td>
+        <Td dataLabel="State toggle">{stateToggle}</Td>
         <Td isActionCell>
           <ResourceActionsColumn
             resource={deployment.model}
+            actionsToggle={({ onToggle, isOpen, isDisabled, toggleRef }) => (
+              <MenuToggle
+                aria-label="Kebab toggle"
+                ref={toggleRef}
+                isExpanded={isOpen}
+                isDisabled={isDisabled}
+                variant="plain"
+                icon={<RhUiEllipsisVerticalFillIcon />}
+                onClick={(event) => {
+                  setHasOpenedActions(true);
+                  onToggle(event);
+                }}
+              />
+            )}
             items={[
               {
                 title: <span data-testid="edit-inference-service-action">Edit</span>,
+                isAriaDisabled: !editAccess.allowed,
+                tooltipProps: editAccess.reason ? { content: editAccess.reason } : undefined,
                 onClick: () => {
-                  navigateToDeploymentWizard(deployment.model.metadata.namespace);
+                  if (editAccess.allowed) {
+                    navigateToDeploymentWizard(namespace);
+                  }
                 },
               },
               { isSeparator: true },
               {
                 title: <span data-testid="delete-inference-service-action">Delete</span>,
+                isAriaDisabled: !deleteAccess.allowed,
+                tooltipProps: deleteAccess.reason ? { content: deleteAccess.reason } : undefined,
                 onClick: () => {
-                  onDelete(deployment);
+                  if (deleteAccess.allowed) {
+                    onDelete(deployment);
+                  }
                 },
               },
             ]}
@@ -308,7 +364,13 @@ export const DeploymentRow: React.FC<{
           title="Stop model deployment?"
           onClose={(confirmStatus: boolean) => {
             setOpenConfirm(false);
-            if (confirmStatus) {
+            if (
+              confirmStatus &&
+              !isDeleting &&
+              patchAccess.allowed &&
+              !runtimeStateUnknown &&
+              !stoppedStates?.isStopped
+            ) {
               startStopActionExtension.properties
                 .patchDeploymentStoppedStatus()
                 .then((resolvedFunction) => resolvedFunction(deployment, true));
@@ -324,17 +386,25 @@ export const DeploymentRow: React.FC<{
             setEditLoading(false);
           }}
           onStopDeployment={
-            startStopActionExtension && !deployment.status?.stoppedStates?.isStopped
+            !isDeleting &&
+            patchAccess.allowed &&
+            startStopActionExtension &&
+            !runtimeStateUnknown &&
+            !stoppedStates?.isStopped
               ? () => {
                   setStatusModalOpen(false);
                   onStop();
                 }
               : undefined
           }
-          onEditDeployment={() => {
-            setEditLoading(true);
-            navigateToDeploymentWizard(deployment.model.metadata.namespace);
-          }}
+          onEditDeployment={
+            !isDeleting && editAccess.allowed
+              ? () => {
+                  setEditLoading(true);
+                  navigateToDeploymentWizard(deployment.model.metadata.namespace);
+                }
+              : undefined
+          }
           isEditLoading={isEditLoading}
         />
       )}

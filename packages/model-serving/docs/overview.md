@@ -4,6 +4,8 @@
 
 - `@odh-dashboard/model-serving` is the Model Serving UI for ODH Dashboard: serving runtimes, deploy wizard, inference endpoints, and deployment status across projects.
 - Replaces deprecated `frontend/src/pages/modelServing/`.
+- While Kubernetes is deleting a deployment, the status modal shows deletion progress and the deployment row hides endpoints and disables lifecycle actions.
+- The LLM-d deployment wizard includes explicit URIs and PVC paths in YAML and preserves the deployed URI during unrelated edits. When users select a saved connection as a new source, admission resolves the connection’s location.
 
 ## Design Intent
 
@@ -141,10 +143,10 @@ The `package.json` `exports` field defines the public API. Key categories:
 
 ### RHAII host integration scope
 
-The RHAII Tilt integration establishes the federation foundation: the host loads the
-`modelServing` remote, supplies project context and the required host/Kubernetes SDK providers,
-and includes KServe extensions plus a local demo model for validation. It is local development and
-demo wiring, not a production model-serving deployment.
+In the RHAII Tilt setup, the host loads the `modelServing` remote with the deployments profile,
+registers the llm-d deployment extensions, and supplies project context and the Kubernetes SDK
+providers. Tilt applies a demo `LLMInferenceService` in the `model-serving-demo` namespace so
+developers can validate the integration with the cluster-side KServe controllers.
 
 RHAII access checks use standard Kubernetes SelfSubjectAccessReview requests through the host's
 Core BFF transport. Reviews require explicit approval; pending, disabled, and failed checks deny

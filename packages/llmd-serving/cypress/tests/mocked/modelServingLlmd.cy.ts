@@ -29,6 +29,7 @@ import {
 import {
   mockCustomSecretK8sResource,
   mockSecretK8sResource,
+  mockURISecretK8sResource,
 } from '@odh-dashboard/k8s-core/__mocks__/mockSecretK8sResource';
 import { DataScienceStackComponent } from '@odh-dashboard/plugin-core/areas';
 import { deleteModal } from '@odh-dashboard/cypress/cypress/pages/components/DeleteModal';
@@ -163,6 +164,59 @@ const initIntercepts = ({
 
 describe('Model Serving LLMD', () => {
   describe('showing existing LLMD deployments', () => {
+    it('should distinguish startup, controller failure, and deletion progress', () => {
+      initIntercepts({
+        llmInferenceServices: [
+          mockLLMInferenceServiceK8sResource({
+            name: 'starting-model',
+            displayName: 'Starting model',
+            conditions: [
+              { type: 'Ready', status: 'False', severity: 'Error', reason: 'Progressing' },
+            ],
+          }),
+          mockLLMInferenceServiceK8sResource({
+            name: 'invalid-config-model',
+            displayName: 'Invalid configuration',
+            conditions: [
+              {
+                type: 'Ready',
+                status: 'False',
+                severity: 'Error',
+                reason: 'ConfigNotFound',
+                message: 'The referenced model configuration does not exist.',
+              },
+            ],
+          }),
+          mockLLMInferenceServiceK8sResource({
+            name: 'deleting-model',
+            displayName: 'Deleting model',
+            deleted: true,
+            isReady: true,
+          }),
+        ],
+      });
+      modelServingSection.visit('test-project');
+
+      modelServingSection.getKServeRow('Starting model').findStatusLabel('Starting');
+      const failedRow = modelServingSection.getKServeRow('Invalid configuration');
+      failedRow.findStatusLabel('Failed');
+      failedRow.findStatusSubtitle().should('contain.text', 'configuration does not exist');
+
+      const deletingRow = modelServingSection.getKServeRow('Deleting model');
+      deletingRow.findStatusLabel('Deleting');
+      deletingRow.findStateActionToggle().should('be.disabled');
+      deletingRow.find().findByRole('button', { name: 'Kebab toggle' }).should('not.exist');
+      deletingRow.find().findByText('Not available').should('be.visible');
+      cy.screenshot('llmd-lifecycle-states', { scale: true });
+
+      deletingRow.findStatusLabel('Deleting').click();
+      cy.findByTestId('deployment-status-modal').should('be.visible');
+      cy.findByTestId('deployment-deletion-progress').should('contain.text', 'finish deleting');
+      cy.findByTestId('deployment-status-edit-button').should('not.exist');
+      cy.findByTestId('deployment-status-stop-button').should('not.exist');
+      cy.screenshot('llmd-deletion-progress', { scale: true });
+    });
+
     it('should display LLMD deployment in deployments table (projects)', () => {
       initIntercepts({
         llmInferenceServices: [
@@ -829,6 +883,52 @@ describe('Model Serving LLMD', () => {
         expect(interceptions).to.have.length(2);
       });
     });
+    it('should preserve the deployed URI when editing with the same saved connection', () => {
+      const connection = mockURISecretK8sResource({
+        name: 'saved-uri',
+        displayName: 'Saved URI',
+        uri: 'hf://facebook/opt-125m',
+      });
+      const deployment = mockLLMInferenceServiceK8sResource({
+        name: 'test-llmd-model',
+        displayName: 'Test LLM Inference Service',
+        isStopped: true,
+        modelUri: 'hf://facebook/opt-350m',
+        secretName: 'saved-uri',
+        additionalAnnotations: { 'security.opendatahub.io/enable-auth': 'false' },
+      });
+      initIntercepts({ llmInferenceServices: [deployment] });
+      cy.interceptK8sList(
+        { model: SecretModel, ns: 'test-project' },
+        mockK8sResourceList([connection]),
+      );
+      cy.intercept('PUT', '**/llminferenceservices/test-llmd-model*', (request) => {
+        request.reply({ statusCode: 200, body: request.body });
+      }).as('updateSavedUriDeployment');
+
+      modelServingGlobal.visit('test-project');
+      modelServingGlobal.getModelRow('Test LLM Inference Service').findKebabAction('Edit').click();
+      modelServingWizardEdit.findExistingConnectionValue().should('have.value', 'Saved URI');
+      modelServingWizardEdit.findNextButton().should('be.enabled').click();
+      modelServingWizardEdit.findModelDeploymentDescriptionInput().type('An unrelated edit');
+      modelServingWizardEdit.findNextButton().should('be.enabled').click();
+      modelServingWizardEdit.findNextButton().should('be.enabled').click();
+      modelServingWizardEdit.findSubmitButton().should('be.enabled').click();
+
+      cy.wait('@updateSavedUriDeployment').then(({ request }) => {
+        expect(request.url).to.include('dryRun=All');
+        expect(request.body.spec.model.uri).to.equal('hf://facebook/opt-350m');
+      });
+      cy.wait('@updateSavedUriDeployment').then(({ request }) => {
+        expect(request.url).not.to.include('dryRun=All');
+        expect(request.body.spec.model.uri).to.equal('hf://facebook/opt-350m');
+        expect(request.body.metadata.annotations).to.containSubset({
+          'opendatahub.io/connections': 'saved-uri',
+          'openshift.io/description': 'An unrelated edit',
+        });
+      });
+    });
+
     it('should stop/start an LLMD deployment', () => {
       initIntercepts({
         llmInferenceServices: [
