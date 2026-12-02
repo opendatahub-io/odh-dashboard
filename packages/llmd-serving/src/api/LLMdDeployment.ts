@@ -70,11 +70,11 @@ export const deleteDeployment = async (
     await deleteConfigs(dryRun);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    throw new Error(
+    const cleanupError = new Error(
       dryRun
         ? `Configuration deletion dry run failed. ${message}`
         : `Model deletion was accepted, but configuration cleanup failed. ${message}`,
-      { cause: error },
     );
+    throw Object.assign(cleanupError, { cause: error });
   }
 };
