@@ -37,6 +37,7 @@ import (
 
 const dashboardFinalizer = "components.platform.opendatahub.io/cleanup"
 const conditionObservabilityAvailable = "ObservabilityAvailable"
+const conditionNamespacedRBACConsent = "NamespacedRBACConsentEnforced"
 
 var operatorDeploymentName = getOperatorDeploymentName()
 
@@ -141,22 +142,26 @@ var Version = "unknown"
 
 // Options configures the dashboard controller.
 type Options struct {
-	ManifestsBasePath     string
-	Platform              cluster.Platform
-	Namespace             string
-	ApplicationsNamespace string
+	ManifestsBasePath              string
+	Platform                       cluster.Platform
+	Namespace                      string
+	ApplicationsNamespace          string
+	NamespacedRBACAdmissionEnabled bool
+	NamespacedRBACWebhookEnabled   bool
 }
 
 // DashboardReconciler reconciles a Dashboard object.
 type DashboardReconciler struct {
 	client.Client
-	APIReader             client.Reader
-	Scheme                *runtime.Scheme
-	ManifestsBasePath     string
-	Platform              cluster.Platform
-	Namespace             string
-	ApplicationsNamespace string
-	RouteAPIAvailable     bool
+	APIReader                      client.Reader
+	Scheme                         *runtime.Scheme
+	ManifestsBasePath              string
+	Platform                       cluster.Platform
+	Namespace                      string
+	ApplicationsNamespace          string
+	NamespacedRBACAdmissionEnabled bool
+	NamespacedRBACWebhookEnabled   bool
+	RouteAPIAvailable              bool
 }
 
 // apiReader makes direct-read semantics explicit while retaining a fake-client
@@ -183,8 +188,20 @@ func (r *DashboardReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 
 	logger.Info("Reconciling Dashboard", "name", dashboard.Name)
 
+	// Persist the monotonic consent-enforcement latch before branching into
+	// managed, Removed, or deletion handling. A rollout must remain fail-closed
+	// even when enforcement is enabled while the Dashboard is not Managed.
+	if _, err := r.ensureNamespacedRBACConsentEnforced(ctx, dashboard); err != nil {
+		return ctrl.Result{}, fmt.Errorf("failed to persist namespaced RBAC consent state: %w", err)
+	}
+
 	if !dashboard.DeletionTimestamp.IsZero() {
 		if controllerutil.ContainsFinalizer(dashboard, dashboardFinalizer) {
+			// Revoke cross-namespace grants before any unrelated cleanup can fail or
+			// wait. The finalizer must not retain access after namespace consent ends.
+			if err := r.cleanupNamespacedRBAC(ctx, dashboard); err != nil {
+				return ctrl.Result{}, fmt.Errorf("failed to cleanup namespaced RBAC: %w", err)
+			}
 			if dashboard.Spec.LegacyRedirects != nil {
 				if err := r.cleanupLegacyRedirects(ctx); err != nil {
 					return ctrl.Result{}, fmt.Errorf("failed to cleanup legacy dashboard redirects: %w", err)
@@ -262,6 +279,12 @@ func (r *DashboardReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 	if dashboard.Spec.ManagementState == "Removed" {
 		cm.ClearCondition(conditionModelRegistryConfigValid)
 		logger.Info("ManagementState is Removed, tearing down resources")
+		// Revoke grants before module, portal, redirect, or core teardown. Those
+		// independent operations may fail and must not delay authorization cleanup.
+		if err := r.cleanupNamespacedRBAC(ctx, dashboard); err != nil {
+			r.persistRemovedFailureStatus(ctx, dashboard, previousStatus, cm, "NamespacedRBACFailed", err)
+			return ctrl.Result{}, fmt.Errorf("failed to cleanup namespaced RBAC: %w", err)
+		}
 		var legacyRedirectErr error
 		if err := r.reconcileLegacyRedirects(ctx, dashboard); err != nil {
 			legacyRedirectErr = fmt.Errorf("failed to clean up legacy dashboard redirects: %w", err)
@@ -284,7 +307,7 @@ func (r *DashboardReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 		} else if maasPortalManaged {
 			observabilityRetryAfter = r.reconcileObservability(ctx, dashboard, cm)
 		}
-		portalRetryAfter := r.reconcileMaaSPortalOperand(ctx, dashboard, cm, nextStatuses, observabilityDetectionErr == nil)
+		portalRetryAfter, portalErr := r.reconcileMaaSPortalOperandWithError(ctx, dashboard, cm, nextStatuses, observabilityDetectionErr == nil)
 		portalRetryAfter = minNonZeroDuration(portalRetryAfter, observabilityRetryAfter)
 
 		preserveObservability := maasPortalManaged && (observabilityDetectionErr != nil ||
@@ -294,7 +317,6 @@ func (r *DashboardReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 			return ctrl.Result{}, fmt.Errorf("failed to tear down resources: %w", err)
 		}
 
-		dashboard.Status.ObservedGeneration = dashboard.Generation
 		dashboard.Status.URL = ""
 		dashboard.Status.Distribution = nil
 
@@ -342,6 +364,9 @@ func (r *DashboardReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 		if maasPortalManaged && dashboard.Spec.Observability == nil && portalRetryAfter == 0 {
 			portalRetryAfter = observabilityRetryInterval
 		}
+		if legacyRedirectErr == nil && portalErr == nil {
+			dashboard.Status.ObservedGeneration = dashboard.Generation
+		}
 		if statusErr := r.updateStatusIfChanged(ctx, dashboard, previousStatus); statusErr != nil {
 			logger.Error(statusErr, "Failed to update status after removal")
 
@@ -351,8 +376,13 @@ func (r *DashboardReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 		return ctrl.Result{RequeueAfter: portalRetryAfter}, legacyRedirectErr
 	}
 
-	dashboard.Status.ObservedGeneration = dashboard.Generation
-
+	// Revoke stale cross-namespace grants before any fallible configuration,
+	// rendering, deployment, or module reconciliation. This keeps namespace
+	// consent revocation independent of the health of unrelated resources.
+	rbacErr := r.reconcileNamespacedRBAC(ctx, dashboard)
+	if rbacErr != nil {
+		logger.Error(rbacErr, "Failed to reconcile namespaced RBAC")
+	}
 	cfg := readOperatorConfig(ctx, r.apiReader(), r.Namespace)
 
 	distributionConfig, distErr := readDistributionConfig(ctx, r.apiReader(), r.Namespace)
@@ -369,6 +399,8 @@ func (r *DashboardReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 	}
 
 	result, err := r.reconcile(ctx, dashboard, cm, cfg, observabilityDetectionErr == nil)
+	var portalErr error
+	err, portalErr = splitMaaSPortalOperationError(err)
 	if legacyRedirectErr != nil {
 		legacyRedirectErr = fmt.Errorf("failed to reconcile legacy dashboard redirects: %w", legacyRedirectErr)
 		cm.MarkFalse(string(common.ConditionTypeProvisioningSucceeded),
@@ -378,6 +410,25 @@ func (r *DashboardReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 			conditions.WithError(legacyRedirectErr),
 			conditions.WithReason("LegacyRedirectReconcileFailed"))
 		err = errors.Join(err, legacyRedirectErr)
+	}
+	if rbacErr != nil {
+		// Restore RBAC health after deployment helpers that may have recomputed
+		// aggregate conditions, then return the error so controller-runtime retries.
+		cm.MarkTrue(string(common.ConditionTypeDegraded),
+			conditions.WithError(rbacErr),
+			conditions.WithReason("NamespacedRBACFailed"))
+		// Set the rollup directly after all dependent-condition updates so a
+		// concurrent deployment failure cannot hide the authorization failure.
+		conditions.SetStatusCondition(dashboard, common.Condition{
+			Type:     string(common.ConditionTypeReady),
+			Status:   metav1.ConditionFalse,
+			Severity: common.ConditionSeverityError,
+			Reason:   "NamespacedRBACFailed",
+			Message:  rbacErr.Error(),
+		})
+		err = errors.Join(err, rbacErr)
+	} else {
+		r.setNamespacedRBACTransitionCondition(dashboard)
 	}
 
 	releases := []common.ComponentRelease{{
@@ -403,11 +454,33 @@ func (r *DashboardReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 
 	cm.Sort()
 
+	if err == nil && portalErr == nil {
+		dashboard.Status.ObservedGeneration = dashboard.Generation
+	}
 	if statusErr := r.updateStatusIfChanged(ctx, dashboard, previousStatus); statusErr != nil {
 		logger.Error(statusErr, "Failed to update status")
 	}
 
 	return result, err
+}
+
+func (r *DashboardReconciler) setNamespacedRBACTransitionCondition(dashboard *v1alpha1.Dashboard) {
+	if r.namespacedRBACConsentEnforced(dashboard) ||
+		(dashboard.Spec.NotebooksNamespace == "" && dashboard.Spec.ModelRegistryNamespace == "") {
+		conditions.RemoveStatusCondition(dashboard, conditionNamespacedRBACConsent)
+		return
+	}
+
+	// Transition state is orthogonal to workload health. Keep it in its own
+	// informational condition so it cannot overwrite Degraded or recompute
+	// an explicit Ready=False from modules or routing.
+	conditions.SetStatusCondition(dashboard, common.Condition{
+		Type:     conditionNamespacedRBACConsent,
+		Status:   metav1.ConditionFalse,
+		Severity: common.ConditionSeverityInfo,
+		Reason:   "NamespacedRBACConsentNotEnforced",
+		Message:  "Namespaced RBAC uses legacy grants until the platform enables consent enforcement",
+	})
 }
 
 // updateStatusIfChanged compares the final conditions with persisted state so
@@ -509,24 +582,50 @@ func (r *DashboardReconciler) cleanupLegacyResources(ctx context.Context) error 
 		}
 	}
 
-	clusterResources := []namedResource{
-		{&rbacv1.ClusterRole{}, "odh-dashboard-modules"},
-		{&rbacv1.ClusterRoleBinding{}, "odh-dashboard-modules"},
-		{&rbacv1.ClusterRoleBinding{}, "odh-dashboard-monitoring"},
-		{&rbacv1.ClusterRoleBinding{}, "rhods-dashboard-monitoring"},
+	err := errors.Join(append(errs, r.cleanupLegacyDashboardClusterRBAC(ctx))...)
+	if err == nil {
+		logger.Info("Cleaned up legacy resources")
 	}
-	for _, nr := range clusterResources {
-		nr.obj.SetName(nr.name)
-		if err := r.Delete(ctx, nr.obj); client.IgnoreNotFound(err) != nil {
-			errs = append(errs, fmt.Errorf("deleting %T %s: %w", nr.obj, nr.name, err))
+	return err
+}
+
+// cleanupLegacyDashboardClusterRBAC runs during both deployment and teardown,
+// including when an upgraded Dashboard starts in Removed state.
+func (r *DashboardReconciler) cleanupLegacyDashboardClusterRBAC(ctx context.Context) error {
+	var errs []error
+	for _, obj := range []client.Object{
+		&rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{Name: "odh-dashboard-modules"}},
+		&rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{Name: "odh-dashboard-monitoring"}},
+		&rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{Name: "rhods-dashboard-monitoring"}},
+		&rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: "odh-dashboard-modules"}},
+	} {
+		if err := r.Delete(ctx, obj); client.IgnoreNotFound(err) != nil {
+			errs = append(errs, fmt.Errorf("deleting %T %s: %w", obj, obj.GetName(), err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// cleanupLegacyBuildsAndImagesRBAC retires the old cluster-scoped role after
+// the replacement Role and RoleBinding have been applied. The replacement
+// has its own name because a RoleBinding's roleRef is immutable.
+func (r *DashboardReconciler) cleanupLegacyBuildsAndImagesRBAC(ctx context.Context) error {
+	const roleName = "dsg-cluster-roles"
+	binding := &rbacv1.RoleBinding{}
+	key := client.ObjectKey{Namespace: r.ApplicationsNamespace, Name: "builds-and-images"}
+	if err := r.apiReader().Get(ctx, key, binding); client.IgnoreNotFound(err) != nil {
+		return fmt.Errorf("getting legacy builds-and-images RoleBinding: %w", err)
+	} else if err == nil && binding.RoleRef == (rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: roleName}) {
+		if err := r.Delete(ctx, binding, client.Preconditions{UID: &binding.UID}); client.IgnoreNotFound(err) != nil {
+			return fmt.Errorf("deleting legacy builds-and-images RoleBinding: %w", err)
 		}
 	}
 
-	if len(errs) == 0 {
-		logger.Info("Cleaned up legacy resources")
+	role := &rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: roleName}}
+	if err := r.Delete(ctx, role); client.IgnoreNotFound(err) != nil {
+		return fmt.Errorf("deleting legacy builds-and-images ClusterRole: %w", err)
 	}
-
-	return errors.Join(errs...)
+	return nil
 }
 
 func (r *DashboardReconciler) reconcileDeployment(
@@ -639,6 +738,12 @@ func (r *DashboardReconciler) reconcileDeployment(
 			conditions.WithError(err))
 		return ctrl.Result{}, fmt.Errorf("failed to deploy resources: %w", err)
 	}
+	if err := r.cleanupLegacyBuildsAndImagesRBAC(ctx); err != nil {
+		cm.MarkFalse(string(common.ConditionTypeProvisioningSucceeded),
+			conditions.WithReason("LegacyCleanupFailed"),
+			conditions.WithError(err))
+		return ctrl.Result{}, err
+	}
 	uploadConfigErr = r.reconcileModelRegistryUploadConfig(ctx, dashboard, uploadConfigResources, cm)
 
 	if err := r.reconcileRHOAIDashboardConfigDefaults(ctx); err != nil {
@@ -666,15 +771,6 @@ func (r *DashboardReconciler) reconcileDeployment(
 	dashboard.Status.ModuleStatuses = nextStatuses
 	r.setMaaSPortalModuleCondition(cm, dashboard, nextStatuses)
 
-	// Reconcile cross-namespace RBAC (notebooks, model-registry)
-	rbacErr := r.reconcileNamespacedRBAC(ctx, dashboard)
-	if rbacErr != nil {
-		logger.Error(rbacErr, "Failed to reconcile namespaced RBAC")
-		cm.MarkTrue(string(common.ConditionTypeDegraded),
-			conditions.WithReason("NamespacedRBACFailed"),
-			conditions.WithError(rbacErr))
-	}
-
 	// A failed lookup leaves observability unknown, not disabled. Preserve its
 	// resources and Perses entry while reconciling the remaining federation entries.
 	observabilityRetryAfter := observabilityRetryInterval
@@ -692,7 +788,7 @@ func (r *DashboardReconciler) reconcileDeployment(
 		logger.Error(err, "Failed to deploy federation ConfigMap")
 		return ctrl.Result{}, fmt.Errorf("federation ConfigMap: %w", err)
 	}
-	portalRetryAfter := r.reconcileMaaSPortalOperand(ctx, dashboard, cm, nextStatuses, observabilityKnown)
+	portalRetryAfter, portalErr := r.reconcileMaaSPortalOperandWithError(ctx, dashboard, cm, nextStatuses, observabilityKnown)
 
 	if err := r.patchDeploymentFederationHash(ctx, fedData); err != nil {
 		cm.MarkFalse(string(common.ConditionTypeProvisioningSucceeded),
@@ -710,20 +806,14 @@ func (r *DashboardReconciler) reconcileDeployment(
 	if requeueAfter == 0 {
 		r.reconcileDegradedCondition(cm, nextStatuses)
 	}
-	// reconcileURL and reconcileDegradedCondition overwrite Degraded on success;
-	// restore the RBAC failure so it is not silently cleared while cross-namespace
-	// grants are still broken.
-	if rbacErr != nil {
-		cm.MarkTrue(string(common.ConditionTypeDegraded),
-			conditions.WithReason("NamespacedRBACFailed"),
-			conditions.WithError(rbacErr))
-	}
-
 	if requeueAfter == 0 && cfg.ReconcileInterval > 0 {
 		requeueAfter = cfg.ReconcileInterval
 	}
 
 	requeueAfter = minNonZeroDuration(requeueAfter, portalRetryAfter, observabilityRetryAfter)
+	if portalErr != nil {
+		return ctrl.Result{RequeueAfter: requeueAfter}, wrapMaaSPortalOperationError(portalErr)
+	}
 	return ctrl.Result{RequeueAfter: requeueAfter}, nil
 }
 
@@ -883,7 +973,7 @@ func (r *DashboardReconciler) cleanupRayDashboardGatewayRBAC(ctx context.Context
 // cleanupCrossNamespaceResources explicitly removes resources on soft removal
 // as well as CR deletion. Observability remains shared while the portal needs it.
 func (r *DashboardReconciler) cleanupCrossNamespaceResources(ctx context.Context, dashboard *v1alpha1.Dashboard, preserveObservability bool) error {
-	if err := r.cleanupNamespacedRBAC(ctx); err != nil {
+	if err := r.cleanupNamespacedRBAC(ctx, dashboard); err != nil {
 		return fmt.Errorf("namespaced RBAC cleanup: %w", err)
 	}
 
@@ -1081,6 +1171,26 @@ func (r *DashboardReconciler) cleanupObservabilityResources(ctx context.Context,
 	return nil
 }
 
+// dashboardClusterRBACName matches the exact names rendered by the core and
+// module bundles. Bootstrap RBAC and independently managed operands have
+// different names and lifecycles.
+func dashboardClusterRBACName(kind, name string) bool {
+	switch name {
+	case "odh-dashboard", "rhods-dashboard", "fetch-ray-dashboard-gatewayconfig":
+		return true // Both kinds.
+	case "aggregate-agent-sandbox-permissions", "aggregate-hardware-profiles-permissions":
+		return kind == "ClusterRole"
+	case "odh-dashboard-auth-delegator", "rhods-dashboard-auth-delegator":
+		return kind == "ClusterRoleBinding"
+	}
+	for _, mod := range moduleRegistry {
+		if name == mod.clusterRBACName() {
+			return true
+		}
+	}
+	return false
+}
+
 // teardownManagedResources deletes all resources labeled with
 // platform.opendatahub.io/part-of=dashboard in the applications namespace,
 // and cleans up cross-namespace resources.
@@ -1189,7 +1299,7 @@ func (r *DashboardReconciler) teardownManagedResources(ctx context.Context, dash
 	}
 	for i := range clusterRoles.Items {
 		cr := &clusterRoles.Items[i]
-		if isOperatorOwned(operatorResources, "ClusterRole", cr.Name) || shouldPreserve(cr) {
+		if !dashboardClusterRBACName("ClusterRole", cr.Name) || shouldPreserve(cr) {
 			continue
 		}
 		logger.Info("Deleting managed resource", "kind", "ClusterRole", "name", cr.Name)
@@ -1204,13 +1314,21 @@ func (r *DashboardReconciler) teardownManagedResources(ctx context.Context, dash
 	}
 	for i := range clusterRoleBindings.Items {
 		crb := &clusterRoleBindings.Items[i]
-		if isOperatorOwned(operatorResources, "ClusterRoleBinding", crb.Name) || shouldPreserve(crb) {
+		if !dashboardClusterRBACName("ClusterRoleBinding", crb.Name) || shouldPreserve(crb) {
 			continue
 		}
 		logger.Info("Deleting managed resource", "kind", "ClusterRoleBinding", "name", crb.Name)
 		if err := r.Delete(ctx, crb); client.IgnoreNotFound(err) != nil {
 			return fmt.Errorf("deleting ClusterRoleBinding %s: %w", crb.Name, err)
 		}
+	}
+
+	if err := r.cleanupLegacyDashboardClusterRBAC(ctx); err != nil {
+		return err
+	}
+
+	if err := r.cleanupLegacyBuildsAndImagesRBAC(ctx); err != nil {
+		return err
 	}
 
 	// ConsoleLinks are cluster-scoped and have no Go type, so they are listed

@@ -1,4 +1,5 @@
 import React from 'react';
+import { useTrackEvent } from '@odh-dashboard/analytics/react';
 import {
   Badge,
   Button,
@@ -30,6 +31,7 @@ import { EllipsisVIcon, FilterIcon, InProgressIcon, SearchIcon } from '@patternf
 import { t_global_icon_color_status_info_default as InfoIconColor } from '@patternfly/react-tokens';
 import { Table, Tbody, Td, Th, Thead, Tr } from '@patternfly/react-table';
 import { Link, useLocation } from 'react-router-dom';
+import TruncatedText from '@odh-dashboard/ui-core/components/TruncatedText';
 import UnauthorizedError from '@odh-dashboard/ui-core/components/UnauthorizedError';
 import { createConnection, isConnectionAccessForbidden, verifyConnection } from '~/app/api/dch';
 import ConnectionDeleteModal from '~/app/components/ConnectionDeleteModal';
@@ -69,6 +71,7 @@ export const synchronizeTypeSelection = (
 };
 
 const ConnectionsTab: React.FC<ConnectionsTabProps> = ({ namespace, isActive = true }) => {
+  const trackEvent = useTrackEvent();
   const { search } = useLocation();
   const { isAllowed: canVerifyConnection, loaded: verifyAccessLoaded } = useConnectionAccess(
     namespace,
@@ -99,12 +102,12 @@ const ConnectionsTab: React.FC<ConnectionsTabProps> = ({ namespace, isActive = t
   const [sortDirection, setSortDirection] = React.useState<'asc' | 'desc'>('asc');
   const trackListFilterApplied = React.useCallback(
     (filterType: 'type' | 'name') => {
-      fireDataConnectHubTrackEvent({
+      fireDataConnectHubTrackEvent(trackEvent, {
         eventName: DATA_CONNECT_HUB_EVENT_NAMES.listFilterApplied,
         properties: { filterType, project: namespace },
       });
     },
-    [namespace],
+    [namespace, trackEvent],
   );
   React.useEffect(
     () => () => {
@@ -230,7 +233,7 @@ const ConnectionsTab: React.FC<ConnectionsTabProps> = ({ namespace, isActive = t
     });
   };
   const handleCreateConnection = (source: 'connections_tab' | 'empty_state') => {
-    fireDataConnectHubTrackEvent({
+    fireDataConnectHubTrackEvent(trackEvent, {
       eventName: DATA_CONNECT_HUB_EVENT_NAMES.addStarted,
       properties: { project: namespace, source },
     });
@@ -390,6 +393,7 @@ const ConnectionsTab: React.FC<ConnectionsTabProps> = ({ namespace, isActive = t
               <CreateConnectionButton
                 namespace={namespace}
                 onCreate={() => handleCreateConnection('connections_tab')}
+                testId="connections-toolbar-create-button"
               />
             </ToolbarItem>
           ) : null}
@@ -413,6 +417,7 @@ const ConnectionsTab: React.FC<ConnectionsTabProps> = ({ namespace, isActive = t
           headingLevel="h3"
           icon={() => <img src={emptyStateImage} alt="" width={320} height={320} />}
           titleText="Get started with data connections"
+          data-testid="connections-empty-state"
         >
           <EmptyStateBody>
             Create a connection in this project to link storage credentials to catalog assets and
@@ -423,6 +428,7 @@ const ConnectionsTab: React.FC<ConnectionsTabProps> = ({ namespace, isActive = t
               <CreateConnectionButton
                 namespace={namespace}
                 onCreate={() => handleCreateConnection('empty_state')}
+                testId="connections-empty-state-create-button"
               />
             </EmptyStateActions>
           </EmptyStateFooter>
@@ -485,6 +491,29 @@ const ConnectionsTab: React.FC<ConnectionsTabProps> = ({ namespace, isActive = t
                       >
                         {connection.resource.name}
                       </Link>
+                      {connection.resource.description ? (
+                        <div
+                          className="pf-v6-u-font-size-sm pf-v6-u-text-color-subtle"
+                          data-testid="connection-name-description"
+                        >
+                          <TruncatedText
+                            maxLines={2}
+                            content={
+                              <span
+                                style={{
+                                  whiteSpace: 'pre-wrap',
+                                  overflowWrap: 'anywhere',
+                                }}
+                              >
+                                {connection.resource.description}
+                              </span>
+                            }
+                            style={{ whiteSpace: 'pre-wrap' }}
+                            tabIndex={0}
+                            data-testid="connection-name-description-text"
+                          />
+                        </div>
+                      ) : null}
                     </Td>
                     <Td dataLabel="Type">
                       {connectionType?.resource.name ?? connectionTypeId}
@@ -588,7 +617,7 @@ const ConnectionsTab: React.FC<ConnectionsTabProps> = ({ namespace, isActive = t
                                 return;
                               }
                               setActionsFor(undefined);
-                              fireDataConnectHubTrackEvent({
+                              fireDataConnectHubTrackEvent(trackEvent, {
                                 eventName: DATA_CONNECT_HUB_EVENT_NAMES.deleteInitiated,
                                 properties: {
                                   project: namespace,

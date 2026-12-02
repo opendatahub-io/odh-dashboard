@@ -78,9 +78,7 @@ describe('API Keys Page', () => {
 
   it('should display the API keys table page with active and expired keys on initial load', () => {
     apiKeysPage.findTitle().should('contain.text', 'API keys');
-    cy.contains('Manage API keys that can be used to authenticate with model endpoints.').should(
-      'exist',
-    );
+    cy.contains('Manage API keys used to authenticate with model endpoints.').should('exist');
 
     apiKeysPage.findTable().should('exist');
     apiKeysPage.findRows().should('have.length', 3);
@@ -435,7 +433,7 @@ describe('API Keys Page', () => {
       'searchByUsername',
     );
 
-    apiKeysPage.findFilterInput().find('input').type('alice');
+    apiKeysPage.findUsernameInput().type('alice');
     apiKeysPage.findUsernameFilterTooltip().should('be.visible');
     apiKeysPage.findFilterSearchButton().click();
 
@@ -456,7 +454,7 @@ describe('API Keys Page', () => {
     cy.interceptOdh('GET /maas/api/v1/is-maas-admin', { data: { allowed: false } });
     apiKeysPage.visit();
     cy.wait('@initialSearch');
-    apiKeysPage.findFilterInput().should('not.exist');
+    apiKeysPage.findOptionalFilterInput().should('not.exist');
     apiKeysPage.findUsernameFilterTooltip().should('not.exist');
   });
 

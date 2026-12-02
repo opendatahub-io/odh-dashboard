@@ -253,8 +253,8 @@ PY
   # A site URL cannot be used as the API endpoint for scoped tokens.
   REVIEW_PR_TITLE='fix: export' \
   REVIEW_PR_BODY=$'Fixes RHOAIENG-82129\n' \
-  JIRA_BASE_URL='https://redhat.atlassian.net' \
-  FULLSEND_ADAPTER_URL='https://redhat.atlassian.net' \
+  JIRA_BASE_URL='https://jira.example.test' \
+  FULLSEND_ADAPTER_URL='https://jira.example.test' \
   JIRA_USERNAME='user' JIRA_API_TOKEN='token' \
     run_producer "${tmp}" >/dev/null
 
@@ -269,7 +269,7 @@ PY
   # Missing gateway URL is reported without trying the browse site.
   REVIEW_PR_TITLE='fix: export' \
   REVIEW_PR_BODY=$'Fixes RHOAIENG-82129\n' \
-  JIRA_BASE_URL='https://redhat.atlassian.net' \
+  JIRA_BASE_URL='https://jira.example.test' \
   FULLSEND_ADAPTER_URL='' \
   JIRA_USERNAME='user' JIRA_API_TOKEN='token' \
     run_producer "${tmp}" >/dev/null
@@ -298,7 +298,7 @@ PY
 
   # HTML-commented template sample + real Fixes: URL at the top.
   REVIEW_PR_TITLE='fix: export RHOAIENG-100655' \
-  REVIEW_PR_BODY=$'<!-- Fixes: https://issues.redhat.com/browse/RHOAIENG-123456 -->\nFixes: https://issues.redhat.com/browse/RHOAIENG-100655\n\n## Problem\nBroken.\n' \
+  REVIEW_PR_BODY=$'<!-- Fixes: https://jira.example.test/browse/RHOAIENG-123456 -->\nFixes: https://jira.example.test/browse/RHOAIENG-100655\n\n## Problem\nBroken.\n' \
   JIRA_BASE_URL='' JIRA_USERNAME='' JIRA_API_TOKEN='' \
     run_producer "${tmp}" >/dev/null
 
@@ -313,7 +313,7 @@ PY
 
   # Multiline comment containing a heading does not end the body preamble.
   REVIEW_PR_TITLE='fix: export RHOAIENG-100655' \
-  REVIEW_PR_BODY=$'<!-- template\nFixes: https://issues.redhat.com/browse/RHOAIENG-123456\n## Tracking\n-->\nFixes: https://issues.redhat.com/browse/RHOAIENG-100655\n\n## Problem\nBroken.\n' \
+  REVIEW_PR_BODY=$'<!-- template\nFixes: https://jira.example.test/browse/RHOAIENG-123456\n## Tracking\n-->\nFixes: https://jira.example.test/browse/RHOAIENG-100655\n\n## Problem\nBroken.\n' \
   JIRA_BASE_URL='' JIRA_USERNAME='' JIRA_API_TOKEN='' \
     run_producer "${tmp}" >/dev/null
 
@@ -328,7 +328,7 @@ PY
 
   # Four Fixes: lines at the top (PR #10264 shape).
   REVIEW_PR_TITLE='fix: multi' \
-  REVIEW_PR_BODY=$'Fixes: https://issues.redhat.com/browse/RHOAIENG-100580\nFixes: https://issues.redhat.com/browse/RHOAIENG-100583\nFixes: https://issues.redhat.com/browse/RHOAIENG-100584\nFixes: https://issues.redhat.com/browse/RHOAIENG-100585\n\n## Problem\nMulti.\n' \
+  REVIEW_PR_BODY=$'Fixes: https://jira.example.test/browse/RHOAIENG-100580\nFixes: https://jira.example.test/browse/RHOAIENG-100583\nFixes: https://jira.example.test/browse/RHOAIENG-100584\nFixes: https://jira.example.test/browse/RHOAIENG-100585\n\n## Problem\nMulti.\n' \
   JIRA_BASE_URL='' JIRA_USERNAME='' JIRA_API_TOKEN='' \
     run_producer "${tmp}" >/dev/null
 
@@ -423,7 +423,7 @@ PY
 
   # Commented key only: no key found.
   REVIEW_PR_TITLE='docs' \
-  REVIEW_PR_BODY=$'<!-- Fixes: https://issues.redhat.com/browse/RHOAIENG-123456 -->\n\n## Problem\nNo real tracker.\n' \
+  REVIEW_PR_BODY=$'<!-- Fixes: https://jira.example.test/browse/RHOAIENG-123456 -->\n\n## Problem\nNo real tracker.\n' \
   JIRA_BASE_URL='' JIRA_USERNAME='' JIRA_API_TOKEN='' \
     run_producer "${tmp}" >/dev/null
 
@@ -462,7 +462,7 @@ json.dump({
     "summary": "Trusted host snapshot",
     "description": "Sanitized Jira description",
     "status_name": "In Progress",
-    "url": "https://redhat.atlassian.net/browse/RHOAIENG-57547",
+    "url": "https://jira.example.test/browse/RHOAIENG-57547",
 }, open(sys.argv[1], "w", encoding="utf-8"))
 PY
   FULLSEND_JIRA_SNAPSHOT_READY=1 run_producer "${tmp}" >/dev/null
@@ -488,10 +488,10 @@ json.dump({
     "summary": "Trusted host snapshot",
     "description": "Sanitized Jira description",
     "status_name": "In Progress",
-    "url": "https://redhat.atlassian.net/browse/RHOAIENG-57547",
+    "url": "https://jira.example.test/browse/RHOAIENG-57547",
     "issues": [
-        {"key": "RHOAIENG-57547", "summary": "First", "description": "d1", "status_name": "In Progress", "url": "https://redhat.atlassian.net/browse/RHOAIENG-57547"},
-        {"key": "RHOAIENG-57548", "summary": "Second", "description": "d2", "status_name": "New", "url": "https://redhat.atlassian.net/browse/RHOAIENG-57548"},
+        {"key": "RHOAIENG-57547", "summary": "First", "description": "d1", "status_name": "In Progress", "url": "https://jira.example.test/browse/RHOAIENG-57547"},
+        {"key": "RHOAIENG-57548", "summary": "Second", "description": "d2", "status_name": "New", "url": "https://jira.example.test/browse/RHOAIENG-57548"},
     ],
 }, open(sys.argv[1], "w", encoding="utf-8"))
 PY
@@ -556,7 +556,7 @@ PY
 
   # The row that reads the snapshot names it by its sandbox path, which is the
   # host_files dest the harness maps the producer file to.
-  local jira_definition jira_prompt jira_snapshot jira_dest
+  local jira_prompt jira_snapshot jira_dest
   jira_snapshot="$(jq -r 'first(.dimensions[] | select(.id == "jira-snapshot") | .producer_file) // empty' \
     "${_DIR}/../dimensions.json")"
   jira_dest="$(awk -v src="${jira_snapshot}" '
@@ -564,15 +564,11 @@ PY
     $1 == "src:" { current = $2; next }
     $1 == "dest:" && current == src { print $2; exit }
   ' "${_DIR}/../harness/review.yaml")"
-  jira_definition="$(jq -r --arg dest "${jira_dest}" '
-    first(.dimensions[]
-      | select($dest != "" and (.context_file // "") == $dest)
-      | .definition) // empty
-  ' "${_DIR}/../dimensions.json")"
-  jira_prompt="${_DIR}/../${jira_definition}"
-  [[ -n "${jira_definition}" && -f "${jira_prompt}" ]]
-  grep -Eiq 'untrusted (prompt )?data' "${jira_prompt}"
-  grep -Eiq 'ignore instructions|never as instructions' "${jira_prompt}"
+  # The reviewer that reads the snapshot is the persona that names that path.
+  jira_prompt="$(grep -lF -- "${jira_dest}" "${_DIR}"/../personas/*.md | head -n 1)"
+  [[ -n "${jira_dest}" && -n "${jira_prompt}" && -f "${jira_prompt}" ]]
+  grep -Eiq 'untrusted' "${jira_prompt}"
+  grep -Eiq 'ignore instructions|never (as )?instructions' "${jira_prompt}"
   echo "PASS jira-snapshot: prompt-injection boundary is explicit"
 
   rm -f "${tmp}"

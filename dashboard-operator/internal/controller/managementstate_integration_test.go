@@ -88,6 +88,7 @@ func TestIntegration_ManagementStateRemoved_TeardownResources(t *testing.T) {
 
 	// CR is preserved and its status reflects the removal.
 	dashboard = getDashboard(t)
+	assert.Equal(t, dashboard.Generation, dashboard.Status.ObservedGeneration)
 	assert.Equal(t, common.PhaseNotReady, dashboard.Status.Phase)
 	assert.Empty(t, dashboard.Status.URL)
 	require.NotNil(t, dashboard.Status.ModuleStatuses)
@@ -98,6 +99,47 @@ func TestIntegration_ManagementStateRemoved_TeardownResources(t *testing.T) {
 	require.NotNil(t, cond, "ProvisioningSucceeded condition should be present")
 	assert.Equal(t, metav1.ConditionFalse, cond.Status)
 	assert.Equal(t, "Removed", cond.Reason)
+}
+
+func TestIntegration_ManagementStateRemoved_CleansRetiredClusterRBAC(t *testing.T) {
+	ctx := context.Background()
+	operator := clusterRBACOperatorClient(t)
+	legacy := []client.Object{
+		&rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: "odh-dashboard-modules"}},
+	}
+	for name, role := range map[string]string{
+		"odh-dashboard-modules":      "odh-dashboard-modules",
+		"odh-dashboard-monitoring":   "cluster-monitoring-view",
+		"rhods-dashboard-monitoring": "cluster-monitoring-view",
+	} {
+		legacy = append(legacy, &rbacv1.ClusterRoleBinding{
+			ObjectMeta: metav1.ObjectMeta{Name: name},
+			RoleRef:    rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: role},
+		})
+	}
+
+	// Keep one unlabeled binding to model installations with incomplete legacy metadata.
+	for _, obj := range legacy {
+		if obj.GetName() != "rhods-dashboard-monitoring" {
+			obj.SetLabels(map[string]string{labels.PlatformPartOf: "dashboard"})
+		}
+		require.NoError(t, k8sClient.Create(ctx, obj))
+		t.Cleanup(func() { deleteIgnoreNotFound(t, obj) })
+	}
+
+	dashboard := newDashboard(v1alpha1.DashboardSpec{
+		ManagementSpec: common.ManagementSpec{ManagementState: "Removed"},
+		Modules:        disableAllModulesExcept(),
+	})
+	require.NoError(t, k8sClient.Create(ctx, dashboard))
+	t.Cleanup(func() { deleteDashboard(t) })
+
+	r := newReconcilerWithClient(operator, t.TempDir())
+	reconcile(t, r)
+	reconcile(t, r)
+	for _, obj := range legacy {
+		assertGone(t, obj, client.ObjectKeyFromObject(obj))
+	}
 }
 
 // TestIntegration_ManagementStateRemoved_IdempotentRereconcile verifies that repeated
