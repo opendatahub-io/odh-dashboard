@@ -14,7 +14,7 @@ import (
 	"github.com/kubeflow/hub/ui/bff/internal/models"
 )
 
-type MCPServerEnvelope api.Envelope[*models.MCPServer, api.None]
+type MCPServerEnvelope api.Envelope[*models.MCPServer, *models.MCPServerConversionMetadata]
 
 const mcpServerConverterGetHandlerID = api.HandlerID("mcpServer:converter:get")
 
@@ -63,6 +63,9 @@ func overrideMcpServerConverter(app *api.App, _ func() httprouter.Handle) httpro
 
 		envelope := MCPServerEnvelope{
 			Data: result.MCPServer,
+			Metadata: &models.MCPServerConversionMetadata{
+				EnvironmentVariables: result.EnvironmentVariables,
+			},
 		}
 
 		if err := app.WriteJSON(w, http.StatusOK, envelope, nil); err != nil {
