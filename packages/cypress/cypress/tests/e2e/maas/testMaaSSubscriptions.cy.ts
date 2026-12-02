@@ -458,13 +458,10 @@ describe('A model can be deployed and accessed with a MaaS subscription and API 
         cy.step('Verify the model is accessible to the user');
         verifyMaasModelExistsForUser(modelName, apiKeys[0], true);
 
-        cy.step('Revoke the API key');
+        cy.step('Revoke the API key for the test subscription');
         apiKeysPage.visit();
-        apiKeysPage.findColumnSortButton('Name').click();
-
-        // Filter by the admin username to find the API key, there could be a lot of keys
-        apiKeysPage.findFilterInput().find('input').type(LDAP_ADMIN_USER.USERNAME);
-        apiKeysPage.findFilterSearchButton().click();
+        apiKeysPage.findSubscriptionFilterToggle().click();
+        apiKeysPage.findSubscriptionFilterOption(subscriptionName).click();
         apiKeysPage.findRevokeActionsButton(apiKeyName).click();
 
         revokeAPIKeyModal.shouldBeOpen();
@@ -472,8 +469,9 @@ describe('A model can be deployed and accessed with a MaaS subscription and API 
         revokeAPIKeyModal.findRevokeConfirmationInput().clear().type(apiKeyName);
         revokeAPIKeyModal.findRevokeButton().should('be.enabled');
         revokeAPIKeyModal.findRevokeButton().click();
+        revokeAPIKeyModal.shouldBeOpen(false);
 
-        cy.step('Try and inference with the model using the revoked API key');
+        cy.step('Verify inference is denied with the revoked API key');
         cy.then(() => {
           verifyMaaSModelInferenceUsingRevokedApiKey(projectName, () => resourceName, apiKeys[0]);
         });
