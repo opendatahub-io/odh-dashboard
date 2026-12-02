@@ -3,9 +3,8 @@
  * releases a lease, the registry keeps it available for the grace period.
  * Reacquiring the lease before it expires cancels the pending release.
  *
- * A caller using explicit transport options or requesting metadata only disables
- * retention. If a matching lease exists, the caller waits for SharedWatchProvider
- * to release the SDK reference before subscribing.
+ * A caller that needs a different transport, metadata mode, or endpoint can
+ * wait for SharedWatchProvider to release the existing SDK reference.
  */
 import * as React from 'react';
 import type {
@@ -13,6 +12,8 @@ import type {
   WatchK8sResource,
   WebSocketOptions,
 } from '@openshift/dynamic-plugin-sdk-utils';
+
+const CORE_API_GROUP = 'core';
 
 export type K8sWatchOptions = Partial<
   WebSocketOptions & RequestInit & { wsPrefix?: string; pathPrefix?: string }
@@ -75,13 +76,13 @@ const getGroupVersionKindRef = (
   model?: K8sModelCommon,
 ): (string | undefined)[] => {
   if (model) {
-    return [model.apiGroup, model.apiVersion, model.kind];
+    return [model.apiGroup || CORE_API_GROUP, model.apiVersion, model.kind];
   }
   const gvk = resource.groupVersionKind;
-  return gvk ? [gvk.group, gvk.version, gvk.kind] : [];
+  return gvk ? [gvk.group || CORE_API_GROUP, gvk.version, gvk.kind] : [];
 };
 
-/** Keys leases by resource, group/version/kind, and transport options. */
+/** Keys leases by resource, model endpoint, and transport options. */
 export const getWatchLeaseKey = (
   resource: WatchK8sResource,
   model?: K8sModelCommon,
@@ -89,11 +90,20 @@ export const getWatchLeaseKey = (
 ): string =>
   stableStringify({
     gvk: getGroupVersionKindRef(resource, model),
-    resource,
+    plural: model?.plural,
+    // The SDK serializes selectors in insertion order when building its watch ID.
+    resource: { ...resource, selector: JSON.stringify(resource.selector) },
     options,
   });
 
-type WatchRetentionStatus = 'enabled' | 'draining' | 'disabled';
+export const WatchRetentionStatusValue = {
+  Enabled: 'enabled',
+  Draining: 'draining',
+  Disabled: 'disabled',
+} as const;
+
+type WatchRetentionStatus =
+  (typeof WatchRetentionStatusValue)[keyof typeof WatchRetentionStatusValue];
 
 const getWatchQueryKey = ({ namespace, name, fieldSelector, limit, selector }: WatchK8sResource) =>
   stableStringify({
@@ -101,7 +111,7 @@ const getWatchQueryKey = ({ namespace, name, fieldSelector, limit, selector }: W
     name: name || undefined,
     fieldSelector: fieldSelector || undefined,
     limit: limit || undefined,
-    selector: selector && Object.keys(selector).length > 0 ? selector : undefined,
+    selector: selector && Object.keys(selector).length > 0 ? JSON.stringify(selector) : undefined,
   });
 
 const getWatchKind = ({ model, resource }: WatchLeaseRequest) =>
@@ -112,7 +122,7 @@ export class WatchLeaseRegistry {
 
   private readonly listeners = new Set<() => void>();
 
-  private retentionStatus: WatchRetentionStatus = 'enabled';
+  private retentionStatus: WatchRetentionStatus = WatchRetentionStatusValue.Enabled;
 
   private drainingRequests: WatchLeaseRequest[] = [];
 
@@ -122,7 +132,7 @@ export class WatchLeaseRegistry {
   constructor(private readonly gracePeriodMs: number) {}
 
   acquire(key: string, request: WatchLeaseRequest): void {
-    if (this.retentionStatus !== 'enabled') {
+    if (this.retentionStatus !== WatchRetentionStatusValue.Enabled) {
       return;
     }
     const existing = this.leases.get(key);
@@ -173,29 +183,42 @@ export class WatchLeaseRegistry {
     return this.retentionStatus;
   }
 
-  hasMatchingWatch(request: WatchLeaseRequest): boolean {
+  hasMatchingWatch(
+    request: WatchLeaseRequest,
+    matches: (entry: WatchLeaseRequest) => boolean = () => true,
+  ): boolean {
     const queryKey = getWatchQueryKey(request.resource);
     const kind = getWatchKind(request);
     const entries =
-      this.retentionStatus === 'draining'
+      this.retentionStatus === WatchRetentionStatusValue.Draining
         ? this.drainingRequests
         : this.getEntries().map((entry) => entry.request);
 
-    // Kind aliases may resolve to the same SDK model. Match conservatively by query when
-    // the model is unknown, and ignore transport and metadata mode as the SDK does.
+    // Discovery can fall back to a model by kind even when the requested group or version differs.
     return entries.some((entry) => {
       const entryKind = getWatchKind(entry);
+      const modelsMayMatch =
+        !request.model ||
+        !entry.model ||
+        (request.model.apiVersion === entry.model.apiVersion &&
+          (request.model.apiGroup || CORE_API_GROUP) === (entry.model.apiGroup || CORE_API_GROUP));
       return (
-        (!kind || !entryKind || kind === entryKind) && getWatchQueryKey(entry.resource) === queryKey
+        (!kind || !entryKind || kind === entryKind) &&
+        modelsMayMatch &&
+        getWatchQueryKey(entry.resource) === queryKey &&
+        matches(entry)
       );
     });
   }
 
   stopRetaining(): void {
-    if (this.retentionStatus !== 'enabled') {
+    if (this.retentionStatus !== WatchRetentionStatusValue.Enabled) {
       return;
     }
-    this.retentionStatus = this.leases.size === 0 ? 'disabled' : 'draining';
+    this.retentionStatus =
+      this.leases.size === 0
+        ? WatchRetentionStatusValue.Disabled
+        : WatchRetentionStatusValue.Draining;
     this.drainingRequests = this.getEntries().map((entry) => entry.request);
     this.leases.forEach(({ releaseTimer }) => window.clearTimeout(releaseTimer));
     this.leases.clear();
@@ -204,8 +227,8 @@ export class WatchLeaseRegistry {
   }
 
   finishDraining(): void {
-    if (this.retentionStatus === 'draining') {
-      this.retentionStatus = 'disabled';
+    if (this.retentionStatus === WatchRetentionStatusValue.Draining) {
+      this.retentionStatus = WatchRetentionStatusValue.Disabled;
       this.drainingRequests = [];
       this.emit();
     }

@@ -10,6 +10,10 @@ import { SharedWatchProvider } from '../SharedWatchProvider';
 import { WatchLeaseContext, WatchLeaseRegistry } from '../watchLeaseRegistry';
 
 jest.mock('@openshift/dynamic-plugin-sdk-utils', () => ({
+  useK8sModel: (reference: WatchK8sResource['groupVersionKind'] | string) => [
+    typeof reference === 'object' && reference.kind === model.kind ? model : undefined,
+    false,
+  ],
   useK8sWatchResource: jest.fn(),
 }));
 
@@ -17,7 +21,7 @@ const mockSdkWatch = jest.mocked(useK8sWatchResource);
 const activeWatchRefs = new Set<symbol>();
 const sdkWatches = new Map<
   string,
-  { refs: number; options?: K8sWatchOptions; partialMetadata?: boolean }
+  { refs: number; options?: K8sWatchOptions; partialMetadata?: boolean; plural?: string }
 >();
 
 const model: K8sModelCommon = {
@@ -38,9 +42,10 @@ const resource: WatchK8sResource = {
 
 const LeaseConsumer: React.FC<{
   watchResource?: WatchK8sResource;
+  watchModel?: K8sModelCommon | null;
   options?: K8sWatchOptions;
-}> = ({ watchResource = resource, options }) => {
-  useK8sWatchResourceList(watchResource, model, options);
+}> = ({ watchResource = resource, watchModel = model, options }) => {
+  useK8sWatchResourceList(watchResource, watchModel ?? undefined, options);
   return null;
 };
 
@@ -54,9 +59,20 @@ describe('SharedWatchProvider', () => {
       options?: K8sWatchOptions,
     ) {
       const partialMetadata = watchResource?.partialMetadata;
+      const resolvedModel =
+        watchModel ?? (watchResource?.groupVersionKind?.kind === model.kind ? model : undefined);
       const key =
         watchResource &&
-        JSON.stringify([watchModel, { ...watchResource, partialMetadata: undefined }]);
+        JSON.stringify([
+          resolvedModel?.apiGroup,
+          resolvedModel?.apiVersion,
+          resolvedModel?.kind,
+          watchResource.namespace,
+          watchResource.name,
+          watchResource.fieldSelector,
+          watchResource.limit,
+          watchResource.selector,
+        ]);
       React.useEffect(() => {
         if (!key) {
           return undefined;
@@ -64,7 +80,12 @@ describe('SharedWatchProvider', () => {
         const ref = Symbol('SDK watch reference');
         activeWatchRefs.add(ref);
         // The SDK keeps the first subscriber's options and metadata mode.
-        const watch = sdkWatches.get(key) ?? { refs: 0, options, partialMetadata };
+        const watch = sdkWatches.get(key) ?? {
+          refs: 0,
+          options,
+          partialMetadata,
+          plural: resolvedModel?.plural,
+        };
         watch.refs += 1;
         sdkWatches.set(key, watch);
         return () => {
@@ -74,7 +95,7 @@ describe('SharedWatchProvider', () => {
             sdkWatches.delete(key);
           }
         };
-      }, [key, options, partialMetadata]);
+      }, [key, resolvedModel, options, partialMetadata]);
       return [undefined as T, false, undefined];
     });
   });
@@ -169,7 +190,7 @@ describe('SharedWatchProvider', () => {
           <LeaseConsumer options={options} />
         </SharedWatchProvider>,
       );
-      expect([...sdkWatches.values()]).toEqual([{ refs: 1, options }]);
+      expect([...sdkWatches.values()]).toEqual([{ refs: 1, options, plural: model.plural }]);
 
       controller.abort();
       const nextController = new AbortController();
@@ -179,7 +200,9 @@ describe('SharedWatchProvider', () => {
           <LeaseConsumer options={nextOptions} />
         </SharedWatchProvider>,
       );
-      expect([...sdkWatches.values()]).toEqual([{ refs: 1, options: nextOptions }]);
+      expect([...sdkWatches.values()]).toEqual([
+        { refs: 1, options: nextOptions, plural: model.plural },
+      ]);
       expect([...sdkWatches.values()][0].options?.signal).toBe(nextController.signal);
 
       rerender(<SharedWatchProvider>{null}</SharedWatchProvider>);
@@ -210,7 +233,7 @@ describe('SharedWatchProvider', () => {
         </SharedWatchProvider>,
       );
 
-      expect([...sdkWatches.values()]).toEqual([{ refs: 2, options }]);
+      expect([...sdkWatches.values()]).toMatchObject([{ refs: 2, options }]);
     },
   );
 
@@ -230,29 +253,136 @@ describe('SharedWatchProvider', () => {
         </SharedWatchProvider>,
       );
 
-      expect([...sdkWatches.values()]).toEqual([{ refs: 1, partialMetadata: !partialMetadata }]);
+      expect([...sdkWatches.values()]).toMatchObject([
+        { refs: 1, partialMetadata: !partialMetadata },
+      ]);
     },
   );
 
-  it('should share one SDK watch identity across different matchLabels key orders', () => {
-    const first = { ...resource, selector: { matchLabels: { z: 'last', a: 'first' } } };
-    const second = { ...resource, selector: { matchLabels: { a: 'first', z: 'last' } } };
+  it.each([false, true])(
+    'should honor an override after a model discovery fallback (retained watch used discovery: %s)',
+    (retainedWatchUsedDiscovery) => {
+      const fallbackResource = {
+        ...resource,
+        groupVersionKind: { group: 'other.example.com', version: 'v1', kind: model.kind },
+      };
+      const { rerender } = render(
+        <SharedWatchProvider>
+          <LeaseConsumer
+            watchResource={retainedWatchUsedDiscovery ? fallbackResource : resource}
+            watchModel={retainedWatchUsedDiscovery ? null : model}
+          />
+        </SharedWatchProvider>,
+      );
+      rerender(<SharedWatchProvider>{null}</SharedWatchProvider>);
+      expect(activeWatchRefs.size).toBe(1);
 
-    render(
+      const options = { headers: { 'X-Watch': 'override' } };
+      rerender(
+        <SharedWatchProvider>
+          <LeaseConsumer
+            watchResource={retainedWatchUsedDiscovery ? resource : fallbackResource}
+            watchModel={retainedWatchUsedDiscovery ? model : null}
+            options={options}
+          />
+        </SharedWatchProvider>,
+      );
+      expect([...sdkWatches.values()]).toMatchObject([{ refs: 1, options }]);
+    },
+  );
+
+  it('should keep active watches and their transport when a sibling requests an override', () => {
+    const otherResource = { ...resource, namespace: 'other-project' };
+    const { rerender } = render(
       <SharedWatchProvider>
-        <LeaseConsumer watchResource={first} />
-        <LeaseConsumer watchResource={second} />
+        <LeaseConsumer key="first" />
+        <LeaseConsumer key="unrelated" watchResource={otherResource} />
+      </SharedWatchProvider>,
+    );
+    const [firstWatch, unrelatedWatch] = [...sdkWatches.values()];
+    const options = { headers: { 'X-Watch': 'later' } };
+
+    rerender(
+      <SharedWatchProvider>
+        <LeaseConsumer key="override" options={options} />
+        <LeaseConsumer key="first" />
+        <LeaseConsumer key="unrelated" watchResource={otherResource} />
       </SharedWatchProvider>,
     );
 
-    expect(activeWatchRefs.size).toBe(3);
-    expect(mockSdkWatch.mock.calls.length).toBeGreaterThanOrEqual(3);
-    for (const [sdkResource] of mockSdkWatch.mock.calls) {
-      expect(JSON.stringify(sdkResource?.selector?.matchLabels)).toBe('{"a":"first","z":"last"}');
-    }
+    const [currentFirstWatch, currentUnrelatedWatch] = [...sdkWatches.values()];
+    expect(currentFirstWatch).toBe(firstWatch);
+    expect(currentFirstWatch.refs).toBe(2);
+    expect(currentFirstWatch.options).toBeUndefined();
+    expect(currentUnrelatedWatch).toBe(unrelatedWatch);
+    expect(currentUnrelatedWatch.refs).toBe(1);
   });
 
-  it('should share one SDK watch identity across different expression key orders', () => {
+  it.each([false, true])(
+    'should use the new plural after a model change (remount: %s)',
+    (remount) => {
+      const { rerender } = render(
+        <SharedWatchProvider>
+          <LeaseConsumer />
+        </SharedWatchProvider>,
+      );
+      if (remount) {
+        rerender(<SharedWatchProvider>{null}</SharedWatchProvider>);
+      }
+      const nextModel = { ...model, plural: 'newllminferenceservices' };
+      rerender(
+        <SharedWatchProvider>
+          <LeaseConsumer watchModel={nextModel} />
+        </SharedWatchProvider>,
+      );
+      expect([...sdkWatches.values()]).toMatchObject([{ refs: 1, plural: nextModel.plural }]);
+    },
+  );
+
+  it.each([false, true])(
+    'should use the new plural after switching model sources (retained watch used discovery: %s)',
+    (retainedWatchUsedDiscovery) => {
+      const explicitModel = { ...model, plural: 'explicitllminferenceservices' };
+      const { rerender } = render(
+        <SharedWatchProvider>
+          <LeaseConsumer watchModel={retainedWatchUsedDiscovery ? null : explicitModel} />
+        </SharedWatchProvider>,
+      );
+      rerender(<SharedWatchProvider>{null}</SharedWatchProvider>);
+      expect(activeWatchRefs.size).toBe(1);
+
+      rerender(
+        <SharedWatchProvider>
+          <LeaseConsumer watchModel={retainedWatchUsedDiscovery ? explicitModel : null} />
+        </SharedWatchProvider>,
+      );
+
+      const expectedModel = retainedWatchUsedDiscovery ? explicitModel : model;
+      expect([...sdkWatches.values()]).toMatchObject([{ refs: 1, plural: expectedModel.plural }]);
+    },
+  );
+
+  it.each([false, true])('should preserve selector order (explicit options: %s)', (withOptions) => {
+    const first = { ...resource, selector: { matchLabels: { z: 'last', a: 'first' } } };
+    const second = { ...resource, selector: { matchLabels: { a: 'first', z: 'last' } } };
+    const firstOptions = withOptions ? { headers: { 'X-Watch': 'first' } } : undefined;
+    const secondOptions = withOptions ? { headers: { 'X-Watch': 'second' } } : undefined;
+
+    render(
+      <SharedWatchProvider>
+        <LeaseConsumer watchResource={first} options={firstOptions} />
+        <LeaseConsumer watchResource={second} options={secondOptions} />
+      </SharedWatchProvider>,
+    );
+
+    expect([...sdkWatches.values()].map((watch) => watch.options)).toEqual([
+      firstOptions,
+      secondOptions,
+    ]);
+    expect(activeWatchRefs.size).toBe(withOptions ? 2 : 4);
+  });
+
+  it('should preserve distinct SDK watch identities for different expression key orders', () => {
     const first = {
       ...resource,
       selector: {
@@ -278,10 +408,8 @@ describe('SharedWatchProvider', () => {
       </SharedWatchProvider>,
     );
 
-    expect(activeWatchRefs.size).toBe(3);
-    for (const [sdkResource] of mockSdkWatch.mock.calls) {
-      expect(JSON.stringify(sdkResource?.selector)).toBe(JSON.stringify(second.selector));
-    }
+    expect(sdkWatches.size).toBe(2);
+    expect(activeWatchRefs.size).toBe(4);
   });
 
   it('should preserve the selector passed to the SDK outside the provider', () => {

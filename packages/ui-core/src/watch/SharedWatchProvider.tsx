@@ -3,10 +3,9 @@
  * remounts within the grace period, it can reuse the existing WebSocket instead
  * of issuing another list request and opening a new connection.
  *
- * When a consumer supplies explicit transport options or requests metadata only,
- * the provider releases existing leases before the consumer subscribes. The SDK
- * shares a watch ID across these requests. Retention stays disabled until the
- * provider remounts.
+ * The provider releases its leases for explicit transport options, metadata-only
+ * requests, or a plural change on the same SDK watch ID. Existing subscriptions
+ * can continue while the leases drain. Retention resumes when the provider remounts.
  */
 import * as React from 'react';
 import {
@@ -17,6 +16,8 @@ import {
 import { useK8sWatchResourceListRaw } from '../hooks/useK8sWatchResourceList';
 
 export const SHARED_WATCH_GRACE_PERIOD_MS = 5_000;
+
+const EMPTY_WATCH_ENTRIES: ReturnType<WatchLeaseRegistry['getEntries']> = [];
 
 /** Retains an SDK watch, which uses the first subscriber’s transport options. */
 const WatchLeaseEntry: React.FC<{ request: WatchLeaseRequest }> = ({ request }) => {
@@ -33,6 +34,7 @@ export const SharedWatchProvider: React.FC<{
   const entries = React.useSyncExternalStore(
     React.useCallback((onStoreChange: () => void) => registry.subscribe(onStoreChange), [registry]),
     React.useCallback(() => registry.getEntries(), [registry]),
+    () => EMPTY_WATCH_ENTRIES,
   );
   React.useEffect(() => {
     if (entries.length === 0) {

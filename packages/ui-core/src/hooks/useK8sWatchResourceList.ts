@@ -3,14 +3,24 @@ import {
   type K8sModelCommon,
   type K8sResourceCommon,
   type WatchK8sResource,
+  useK8sModel,
   useK8sWatchResource,
 } from '@openshift/dynamic-plugin-sdk-utils';
 import { isK8sStatus, K8sStatusError, type K8sWatchResult } from '@odh-dashboard/k8s-core';
 import {
   getWatchLeaseKey,
   WatchLeaseContext,
+  WatchRetentionStatusValue,
   type K8sWatchOptions,
 } from '../watch/watchLeaseRegistry';
+
+// The SDK can return undefined while discovery is pending or when no model matches.
+const useOptionalK8sModel: (
+  reference: Parameters<typeof useK8sModel>[0],
+) => [K8sModelCommon | undefined, boolean] = useK8sModel;
+
+const useWatchHandoffEffect =
+  typeof window === 'undefined' ? React.useEffect : React.useLayoutEffect;
 
 const useK8sWatchResourceListRaw = <T extends K8sResourceCommon[]>(
   initResource: WatchK8sResource | null,
@@ -45,20 +55,17 @@ const useK8sWatchResourceListRaw = <T extends K8sResourceCommon[]>(
   return [React.useMemo(() => data ?? [], [data]), loaded, loadError];
 };
 
-const sortKeys = (value: object) =>
-  Object.fromEntries(Object.entries(value).toSorted(([a], [b]) => a.localeCompare(b)));
-
 /**
  * Watches a Kubernetes resource list and normalizes Kubernetes status responses to errors.
  * Reuses watches across remounts when a SharedWatchProvider retains them.
  *
- * @param initResource - Resource watch configuration, or `null` to disable the watch.
+ * @param resource - Resource watch configuration, or `null` to disable the watch.
  * @param initModel - Optional Kubernetes model used by the SDK watch.
  * @param options - Optional WebSocket and request options passed to the SDK watch.
  * @returns Watched list data (empty before data arrives), its loaded state, and any load error.
  */
 const useK8sWatchResourceList = <T extends K8sResourceCommon[]>(
-  initResource: WatchK8sResource | null,
+  resource: WatchK8sResource | null,
   initModel?: K8sModelCommon,
   options?: K8sWatchOptions,
 ): K8sWatchResult<T> => {
@@ -68,53 +75,62 @@ const useK8sWatchResourceList = <T extends K8sResourceCommon[]>(
       (listener: () => void) => registry?.subscribe(listener) ?? (() => undefined),
       [registry],
     ),
-    React.useCallback(() => registry?.getRetentionStatus() ?? 'disabled', [registry]),
+    React.useCallback(
+      () => registry?.getRetentionStatus() ?? WatchRetentionStatusValue.Disabled,
+      [registry],
+    ),
+    () => WatchRetentionStatusValue.Disabled,
   );
-  // The SDK shares a watch ID across transport options and metadata modes.
+  const modelReference =
+    registry && !initModel ? resource?.groupVersionKind || resource?.kind : undefined;
+  const [discoveredModel] = useOptionalK8sModel(modelReference ?? '');
+  const resolvedModel = initModel ?? discoveredModel;
+  // The SDK watch ID omits transport options, metadata mode, and the model's plural.
+  const request = resource == null ? undefined : { resource, model: resolvedModel };
+  const hasWatchRequest = request !== undefined;
+  const hasExplicitTransportOptions = options !== undefined;
+  const requestsPartialMetadata = resource?.partialMetadata === true;
+  const hasConflictingWatchPlural =
+    hasWatchRequest &&
+    resolvedModel !== undefined &&
+    registry?.hasMatchingWatch(
+      request,
+      (entry) => entry.model !== undefined && entry.model.plural !== resolvedModel.plural,
+    ) === true;
   const requiresUnretainedWatch =
-    initResource != null && (options !== undefined || initResource.partialMetadata === true);
-  React.useLayoutEffect(() => {
+    hasWatchRequest &&
+    (hasExplicitTransportOptions || requestsPartialMetadata || hasConflictingWatchPlural);
+  useWatchHandoffEffect(() => {
     // Disable retention before sibling consumers can acquire leases in their effects.
     if (requiresUnretainedWatch) {
       registry?.stopRetaining();
     }
   }, [registry, requiresUnretainedWatch]);
 
-  const resource = React.useMemo(() => {
-    const selector = initResource?.selector;
-    if (!registry || !initResource || !selector) {
-      return initResource;
-    }
-    // Selector key order affects the SDK watch ID.
-    return {
-      ...initResource,
-      selector: sortKeys({
-        ...selector,
-        ...(selector.matchLabels && { matchLabels: sortKeys(selector.matchLabels) }),
-        ...(selector.matchExpressions && {
-          matchExpressions: selector.matchExpressions.map(({ key, operator, value, values }) => ({
-            key,
-            operator,
-            value,
-            values,
-          })),
-        }),
-      }),
-    };
-  }, [registry, initResource]);
-  const leaseKey = React.useMemo(
-    () =>
-      retentionStatus === 'enabled' && !requiresUnretainedWatch && resource != null
-        ? getWatchLeaseKey(resource, initModel)
-        : undefined,
-    [retentionStatus, requiresUnretainedWatch, resource, initModel],
+  const requestKey = React.useMemo(
+    () => (registry && resource != null ? getWatchLeaseKey(resource, resolvedModel) : undefined),
+    [registry, resource, resolvedModel],
   );
+  const leaseKey =
+    retentionStatus === WatchRetentionStatusValue.Enabled &&
+    resolvedModel &&
+    !requiresUnretainedWatch
+      ? requestKey
+      : undefined;
   const [committedLeaseKey, setCommittedLeaseKey] = React.useState<string>();
+  const subscribed = React.useRef<{ key: string; options?: K8sWatchOptions }>();
+  const alreadySubscribed =
+    subscribed.current !== undefined &&
+    subscribed.current.key === requestKey &&
+    subscribed.current.options === options;
   // Give a sibling's layout effect a chance to request a handoff before joining a retained watch.
   const waitingForHandoff =
-    (requiresUnretainedWatch || retentionStatus === 'draining' || leaseKey !== committedLeaseKey) &&
-    resource != null &&
-    registry?.hasMatchingWatch({ resource, model: initModel }) === true;
+    !alreadySubscribed &&
+    (requiresUnretainedWatch ||
+      retentionStatus === WatchRetentionStatusValue.Draining ||
+      leaseKey !== committedLeaseKey) &&
+    request !== undefined &&
+    registry?.hasMatchingWatch(request) === true;
   const [data, loaded, error] = useK8sWatchResourceListRaw<T>(
     waitingForHandoff ? null : resource,
     initModel,
@@ -122,13 +138,18 @@ const useK8sWatchResourceList = <T extends K8sResourceCommon[]>(
   );
 
   React.useEffect(() => {
+    subscribed.current =
+      !waitingForHandoff && requestKey ? { key: requestKey, options } : undefined;
+  }, [waitingForHandoff, requestKey, options]);
+
+  React.useEffect(() => {
     setCommittedLeaseKey(leaseKey);
     if (!registry || !leaseKey || resource == null) {
       return undefined;
     }
-    registry.acquire(leaseKey, { resource, model: initModel });
+    registry.acquire(leaseKey, { resource, model: resolvedModel });
     return () => registry.release(leaseKey);
-  }, [registry, leaseKey, resource, initModel]);
+  }, [registry, leaseKey, resource, resolvedModel]);
 
   return [data, !waitingForHandoff && loaded, error];
 };
