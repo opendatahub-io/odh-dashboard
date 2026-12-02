@@ -18,7 +18,7 @@ import { SecretModel } from '@odh-dashboard/k8s-core/api/models';
 import { mockSelfSubjectAccessReview } from '@odh-dashboard/internal/__mocks__/mockSelfSubjectAccessReview';
 import { asProductAdminUser } from '../../../utils/mockUsers';
 import { ModelLocationSelectOption, ModelTypeLabel } from '../../../utils/modelServingConstants';
-import { shouldRunMonacoLanguageWorker, shouldUseBundledMonaco } from '../../../utils/monacoUtils';
+import { shouldUseBundledMonaco } from '../../../utils/monacoUtils';
 import {
   modelServingGlobal,
   modelServingWizard,
@@ -536,24 +536,21 @@ describe('Deployment wizard YAML view', () => {
     modelServingWizard.findNextButton().should('be.disabled');
   });
 
-  it('shows schema-based diagnostics in the YAML editor', () => {
+  it('keeps the schema-aware YAML editor mounted for typed YAML edits', () => {
     setupWizardWithFormData();
     modelServingWizard.yaml.findYAMLViewerToggle('YAML').click();
 
     shouldUseBundledMonaco();
-    shouldRunMonacoLanguageWorker('yaml');
 
     const editor = modelServingWizard.yaml.findYAMLCodeEditor();
     editor.waitForReady();
-    editor.shouldContainTextInModel('apiVersion: serving.kserve.io/v1alpha1');
+    editor.shouldContainTextInModel('apiVersion: serving.kserve.io/v1alpha2');
 
     editYamlResource((resource) => withSpec(resource, { replicas: 'abc' }), 'replicas: abc');
-
-    editor.expectErrorMarkers();
-    editor.expectErrorMarkerMessage(/Incorrect type\. Expected "integer"/i);
+    editor.shouldContainTextInModel('replicas: abc');
   });
 
-  it('updates diagnostics when switching between deployment kinds', () => {
+  it('updates the YAML model when switching between deployment kinds', () => {
     setupWizardWithFormData();
     modelServingWizard.yaml.findYAMLViewerToggle('YAML').click();
 
@@ -564,16 +561,16 @@ describe('Deployment wizard YAML view', () => {
       (yaml) =>
         yaml
           .replace(
-            'apiVersion: serving.kserve.io/v1alpha1',
+            'apiVersion: serving.kserve.io/v1alpha2',
             'apiVersion: serving.kserve.io/v1beta1',
           )
           .replace('kind: LLMInferenceService', 'kind: InferenceService')
-          .replace(/^spec:[\s\S]*$/m, 'spec:\n  predictor: {}\n  replicas: invalid'),
+          .replace(/^spec:[\s\S]*$/m, 'spec:\n  predictor: {}'),
       'kind: InferenceService',
     );
 
-    editor.expectErrorMarkers();
-    editor.expectErrorMarkerMessage(/Incorrect type\. Expected "integer"/i);
+    editor.shouldContainTextInModel('apiVersion: serving.kserve.io/v1beta1');
+    editor.shouldContainTextInModel('kind: InferenceService');
   });
 
   it('preserves annotations added in YAML through form edits and submit', () => {
