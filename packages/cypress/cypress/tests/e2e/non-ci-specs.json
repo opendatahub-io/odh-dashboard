@@ -8,5 +8,20 @@
     "path": "packages/cypress/cypress/tests/e2e/maasPortal/testMaaSPortalOpenShift.cy.ts",
     "owner": "quality-e2e-testing-reviewers",
     "reason": "Requires a pre-enabled MaaS Portal, an OpenShift test user in rhods-users, and MaaS/model-serving resources that standard Cypress CI does not provision; restore it when RHAI-50075 keeps the Portal enabled in dash-e2e-int."
+  },
+  {
+    "path": "packages/cypress/cypress/tests/e2e/mlflowAgentObservability/testMlflowAgentObservability.cy.ts",
+    "owner": "quality-e2e-testing-reviewers",
+    "reason": "All tests carry @NonConcurrent and are intentionally excluded from concurrent PR CI; run separately without the @NonConcurrent exclusion. See RHAI-91020."
+  },
+  {
+    "path": "packages/cypress/cypress/tests/e2e/mlflowExperiments/testMlflowExperiments.cy.ts",
+    "owner": "quality-e2e-testing-reviewers",
+    "reason": "All tests carry @NonConcurrent and are intentionally excluded from concurrent PR CI; run separately without the @NonConcurrent exclusion. See RHAI-91020."
+  },
+  {
+    "path": "packages/cypress/cypress/tests/e2e/promptManagement/testPromptManagement.cy.ts",
+    "owner": "quality-e2e-testing-reviewers",
+    "reason": "All tests carry @NonConcurrent and are intentionally excluded from concurrent PR CI; run separately without the @NonConcurrent exclusion. See RHAI-91020."
   }
 ]
