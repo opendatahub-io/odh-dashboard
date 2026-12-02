@@ -512,7 +512,8 @@ components:
           description: |
             Whether the field value is sensitive (e.g. password, token) and should be masked in the UI.
             When omitted, the UI conservatively treats the field as sensitive; clients must send
-            `false` explicitly to mark a field as non-sensitive.
+            `false` explicitly to mark a field as non-sensitive. This is ignored for `type: enum`
+            fields because enum option values are fixed, known values that must remain visible.
         multiple:
           type: boolean
           default: false

@@ -1256,6 +1256,73 @@ describe('CreateConnectionWizard', () => {
     expect((screen.getByTestId('credential-PASSWORD') as HTMLInputElement).type).toBe('password');
   });
 
+  it('ignores sensitivity metadata for single and multi enum fields', async () => {
+    mockUseConnectionTypes.mockReturnValue([
+      [
+        new ConnectionTypeInstance({
+          ...connectionTypes[0],
+          resource: {
+            ...connectionTypes[0].resource,
+            credentials_fields: [
+              {
+                name: 'ACCESS_TYPE',
+                label: 'Access type',
+                required: false,
+                type: 'enum',
+                sensitive: true,
+                enum_values: [
+                  { value: 'Pull', label: 'Pull secret' },
+                  { value: 'Push', label: 'Push secret' },
+                ],
+              },
+              {
+                name: 'PERMISSIONS',
+                label: 'Permissions',
+                required: false,
+                type: 'enum',
+                multiple: true,
+                sensitive: true,
+                enum_values: [
+                  { value: 'Read', label: 'Read access' },
+                  { value: 'Write', label: 'Write access' },
+                ],
+              },
+            ],
+          },
+        }),
+      ],
+      true,
+      undefined,
+    ]);
+
+    render(
+      <CreateConnectionWizard
+        isOpen
+        namespace="test-project"
+        onClose={jest.fn()}
+        initialFormData={{
+          name: 'registry',
+          data_connection_type_id: postgresqlConnectionTypeId,
+          credentials: {
+            secret: 'registry',
+            properties: {
+              ACCESS_TYPE: '["Pull"]',
+              PERMISSIONS: '["Read","Write"]',
+            },
+          },
+        }}
+      />,
+    );
+
+    expect(await screen.findByRole('heading', { name: 'Review' })).toBeTruthy();
+    expect(screen.getByText('Pull secret')).toBeTruthy();
+    expect(screen.getByText('Read access, Write access')).toBeTruthy();
+    expect(screen.queryByText('Access type value hidden')).toBeNull();
+    expect(screen.queryByText('Permissions value hidden')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Show Access type' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Show Permissions' })).toBeNull();
+  });
+
   it('uses a fixed mask and password input for backend-flagged sensitive credential fields', async () => {
     const user = userEvent.setup();
     mockUseConnectionTypes.mockReturnValue([

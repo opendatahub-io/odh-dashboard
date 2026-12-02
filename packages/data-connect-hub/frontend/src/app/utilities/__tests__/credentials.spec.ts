@@ -19,12 +19,19 @@ const stringFieldWithEnumValues = { type: 'string', enum_values: enumValues };
 
 describe('isSensitiveCredentialField', () => {
   it.each([true, undefined])('treats %s sensitivity metadata as sensitive', (sensitive) => {
-    expect(isSensitiveCredentialField({ sensitive })).toBe(true);
+    expect(isSensitiveCredentialField({ type: 'string', sensitive })).toBe(true);
   });
 
   it('treats an explicit false as non-sensitive', () => {
-    expect(isSensitiveCredentialField({ sensitive: false })).toBe(false);
+    expect(isSensitiveCredentialField({ type: 'string', sensitive: false })).toBe(false);
   });
+
+  it.each([true, false, undefined])(
+    'ignores sensitivity metadata on enum fields when sensitive is %s',
+    (sensitive) => {
+      expect(isSensitiveCredentialField({ type: 'enum', sensitive })).toBe(false);
+    },
+  );
 });
 
 describe('parseCredentialEnumValues', () => {

@@ -155,6 +155,34 @@ describe('getConnections', () => {
     },
   );
 
+  it.each([
+    ['single-select', false],
+    ['multi-select', true],
+  ])('accepts sensitive %s enum metadata from the API', async (_name, multiple) => {
+    const connectionType = mockConnectionType({
+      resource: {
+        credentials_fields: [
+          {
+            name: 'ACCESS_TYPE',
+            label: 'Access type',
+            required: false,
+            type: 'enum',
+            multiple,
+            sensitive: true,
+            enum_values: [{ value: 'Pull', label: 'Pull secret' }],
+          },
+        ],
+      },
+    }).toJSON();
+    const fetchMock = jest
+      .fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>()
+      .mockResolvedValue(response(200, JSON.stringify({ data: [connectionType] })));
+    Object.defineProperty(globalThis, 'fetch', { configurable: true, value: fetchMock });
+
+    await expect(getConnectionTypes('')({}, 'test-project')).resolves.toHaveLength(1);
+    delete (globalThis as { fetch?: typeof fetch }).fetch;
+  });
+
   it('preserves HTTP 403 failures', async () => {
     const fetchMock = jest
       .fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>()

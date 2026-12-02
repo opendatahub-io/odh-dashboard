@@ -5,10 +5,11 @@ export const SENSITIVE_CREDENTIAL_MASK = '••••••••';
 /**
  * Missing sensitivity metadata is treated as sensitive so malformed or older payloads cannot
  * expose credential values. Only an explicit `false` marks a field as safe to display.
+ * Enum values are always visible because they are a fixed, known set.
  */
 export const isSensitiveCredentialField = (
-  field: Pick<ConnectionTypeCredentialField, 'sensitive'>,
-): boolean => field.sensitive !== false;
+  field: Pick<ConnectionTypeCredentialField, 'type' | 'sensitive'>,
+): boolean => field.type !== 'enum' && field.sensitive !== false;
 
 export const hasCredentialValue = (value?: string | null): boolean => Boolean(value?.trim());
 
