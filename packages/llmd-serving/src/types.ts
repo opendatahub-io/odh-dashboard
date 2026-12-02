@@ -91,7 +91,7 @@ type LLMInferenceServiceSpec = {
   baseRefs?: {
     name?: string;
   }[];
-  model: {
+  model?: {
     uri: string;
     name?: string;
   };

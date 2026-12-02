@@ -28,7 +28,10 @@ import {
   applyTokenAuthentication,
   applyDefaultScheduler,
   applyK8sNameAndNamespace,
+  getModelLocationConnectionName,
+  hasNamedModelConfigReference,
 } from './model';
+import { validateLLMdModelLocation } from './validateModelLocation';
 import { applyConfigBaseRef } from './server';
 import { applyModelAvailabilityData } from '../wizardFields/modelAvailability';
 import { LLMD_DEPLOYMENT_METHOD_KEY } from '../wizardFields/deploymentMethodField';
@@ -327,6 +330,19 @@ export const deployLLMdDeployment = async (
 ): Promise<LLMdDeployment> => {
   if (!modelResource || !isLLMInferenceService(modelResource)) {
     throw new Error('LLMInferenceService is required');
+  }
+
+  const locationError = validateLLMdModelLocation(modelResource);
+  if (locationError) {
+    throw locationError;
+  }
+  const { model, baseRefs } = modelResource.spec;
+  // Dry runs carry the connection separately while the Secret may not exist yet.
+  const connectionName = getModelLocationConnectionName(modelResource, connectionSecretName);
+  if (!model?.uri.trim() && !connectionName && !hasNamedModelConfigReference(baseRefs)) {
+    throw new Error(
+      'Provide a model URI, a connection, or a configuration reference that supplies the model location.',
+    );
   }
 
   const deploymentK8sName =

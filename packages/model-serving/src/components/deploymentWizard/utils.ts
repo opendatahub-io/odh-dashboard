@@ -14,6 +14,7 @@ import type {
   ProjectKind,
 } from '@odh-dashboard/k8s-core';
 import type { SecretOps } from '@odh-dashboard/plugin-core';
+import { SupportedArea } from '@odh-dashboard/plugin-core/areas';
 import { type TokenAuthenticationFieldData } from './fields/TokenAuthenticationField';
 import { DeployExtension } from './deploying/useDeployMethod';
 import { ExternalDataMap } from './ExternalDataLoader';
@@ -28,6 +29,7 @@ import {
   WizardStepTitle,
 } from '../../shared/types/form-data';
 import { shouldAttachHfTokenOwnerRefs } from '../../shared/wizard-fields';
+import { isPVCUri } from '../../shared/utils/pvcUtils';
 import {
   handleConnectionCreation,
   handleSecretOwnerReferencePatch,
@@ -132,25 +134,39 @@ export const deployModel = async (
     throw new Error('Deploy method is required. Model serving platform could be missing.');
   }
 
+  const submittedModel: unknown = modelResourceWithNamespace?.spec?.model;
+  const usesDirectPVC =
+    deployMethod.platform === SupportedArea.LLMD_SERVING &&
+    typeof submittedModel === 'object' &&
+    submittedModel !== null &&
+    'uri' in submittedModel &&
+    typeof submittedModel.uri === 'string' &&
+    isPVCUri(submittedModel.uri);
+  const connectionLocation = usesDirectPVC ? undefined : wizardState.modelLocationData.data;
+  const requestedConnectionName = usesDirectPVC ? undefined : secretName;
+
   // ----- Dry Runs -----
 
+  // Preserve resolver context separately while the annotation is omitted for webhook validation.
+  const submittedConnectionName = usesDirectPVC
+    ? undefined
+    : modelResourceWithNamespace?.metadata.annotations?.[MetadataAnnotation.ConnectionName];
   // If connection name doesn't exist yet, it will fail the dry run
   const dryRunModelResource = structuredClone(modelResourceWithNamespace);
   delete dryRunModelResource?.metadata.annotations?.[MetadataAnnotation.ConnectionName];
 
-  // Dry run order doesn't matter since they don't change cluster state
+  // Validate the connection first so generated names are available to the deployment dry run.
   const dryRuns: Promise<unknown>[] = [];
-  dryRuns.push(
-    handleConnectionCreation(
-      secretOps,
-      wizardState.createConnectionData.data,
-      projectName,
-      wizardState.modelLocationData.data,
-      secretName,
-      true,
-      wizardState.modelLocationData.selectedConnection,
-    ),
+  const connectionDryRun = handleConnectionCreation(
+    secretOps,
+    wizardState.createConnectionData.data,
+    projectName,
+    connectionLocation,
+    requestedConnectionName,
+    true,
+    wizardState.modelLocationData.selectedConnection,
   );
+  dryRuns.push(connectionDryRun);
   if (runPreDeploy) {
     dryRuns.push(
       runPreDeploy(
@@ -163,19 +179,21 @@ export const deployModel = async (
 
   if (!overwrite) {
     dryRuns.push(
-      deployMethod.deploy(
-        wizardState,
-        externalData,
-        projectName,
-        existingDeployment,
-        dryRunModelResource,
-        serverResource,
-        serverResourceTemplateName,
-        true,
-        undefined,
-        undefined,
-        initialWizardData,
-        applyAllFieldDataFn,
+      connectionDryRun.then((connection) =>
+        deployMethod.deploy(
+          wizardState,
+          externalData,
+          projectName,
+          existingDeployment,
+          dryRunModelResource,
+          serverResource,
+          serverResourceTemplateName,
+          true,
+          connection?.metadata.name ?? requestedConnectionName ?? submittedConnectionName,
+          undefined,
+          initialWizardData,
+          applyAllFieldDataFn,
+        ),
       ),
     );
   }
@@ -197,18 +215,20 @@ export const deployModel = async (
     secretOps,
     wizardState.createConnectionData.data,
     projectName,
-    wizardState.modelLocationData.data,
-    secretName,
+    connectionLocation,
+    requestedConnectionName,
     false,
     wizardState.modelLocationData.selectedConnection,
   );
 
   // newSecret.metadata.name is the name of the secret created during secret creation,
-  const createdSecretName = newSecret?.metadata.name ?? secretName;
+  const createdSecretName = newSecret?.metadata.name ?? requestedConnectionName;
 
   // Create deployment
   const modelResourceWithConnection = structuredClone(modelResourceWithNamespace);
-  if (createdSecretName && modelResourceWithConnection?.metadata.annotations) {
+  if (usesDirectPVC) {
+    delete modelResourceWithConnection?.metadata.annotations?.[MetadataAnnotation.ConnectionName];
+  } else if (createdSecretName && modelResourceWithConnection?.metadata.annotations) {
     modelResourceWithConnection.metadata.annotations[MetadataAnnotation.ConnectionName] =
       createdSecretName;
   }
@@ -234,12 +254,12 @@ export const deployModel = async (
   );
 
   // Potentially skip this if YAML is used and model location is set directly in the YAML
-  if (newSecret && createdSecretName && wizardState.modelLocationData.data) {
+  if (newSecret && createdSecretName && connectionLocation) {
     await handleSecretOwnerReferencePatch(
       secretOps,
       wizardState.createConnectionData.data,
       deploymentResult.model,
-      wizardState.modelLocationData.data,
+      connectionLocation,
       createdSecretName,
       deploymentResult.model.metadata.uid ?? '',
       false,

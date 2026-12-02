@@ -4,7 +4,12 @@ import type {
   useHardwareProfileConfig,
 } from '@odh-dashboard/hardware-profiles/shared';
 import type { SupportedModelFormats } from '@odh-dashboard/k8s-core';
-import type { Deployment, DeploymentHookPayloadFor, ExtractionResult } from './index';
+import type {
+  Deployment,
+  DeploymentHookPayloadFor,
+  ExtractionResult,
+  ModelResourceType,
+} from './index';
 import type {
   InitialWizardFormData,
   WizardFormData,
@@ -61,6 +66,8 @@ export type ModelServingDeploymentFormDataExtension<D extends Deployment = Deplo
       ) => HuggingFaceApiKeyFieldData | null | Promise<HuggingFaceApiKeyFieldData | null>
     >;
     validateExtraction?: CodeRef<(deployment: D) => string[]>;
+    /** Validate an editable model resource before submit or extraction. */
+    validateYamlModel?: CodeRef<(model: ModelResourceType) => Error | undefined>;
   }
 >;
 export const isModelServingDeploymentFormDataExtension = <D extends Deployment = Deployment>(

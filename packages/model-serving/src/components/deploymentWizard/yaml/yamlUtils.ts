@@ -4,7 +4,6 @@ import { z } from 'zod';
 import { removeManagedFields } from './removeManagedFields';
 import { DeploymentAssemblyResources } from '../../../../extension-points/deployment-wizard';
 
-// The wizard requires named, namespaced resources. Extensions validate kind-specific fields.
 const kubernetesResourceSchema = z
   .object({
     apiVersion: z.string().min(1),

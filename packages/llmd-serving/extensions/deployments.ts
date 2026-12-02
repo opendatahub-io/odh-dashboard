@@ -202,6 +202,8 @@ export const lifecycleExtensions: LLMDServingExtension[] = [
         ),
       validateExtraction: () =>
         import('../src/deployments/validateExtraction').then((m) => m.validateExtraction),
+      validateYamlModel: () =>
+        import('../src/deployments/validateModelLocation').then((m) => m.validateLLMdModelLocation),
     },
     flags: {
       required: [SupportedArea.LLMD_SERVING],

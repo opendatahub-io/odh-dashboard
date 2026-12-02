@@ -112,6 +112,7 @@ describe('ModelDeploymentWizard submit readiness', () => {
       setYaml: jest.fn(),
       reinitYamlFromResources: jest.fn(),
       resources: { resources: {} },
+      yamlValidationPending: false,
       yamlSubmitErrors: [],
       yamlToFormErrors: [],
     });
@@ -201,6 +202,7 @@ describe('ModelDeploymentWizard submit readiness', () => {
       setYaml: jest.fn(),
       reinitYamlFromResources: jest.fn(),
       resources: { resources: {} },
+      yamlValidationPending: false,
       yamlSubmitErrors: [],
       yamlToFormErrors: [new Error('failed to load deployment secrets')],
       initialData: {
@@ -248,6 +250,7 @@ describe('ModelDeploymentWizard re-init from YAML', () => {
       reinitYamlFromResources: jest.fn(),
       resources: { resources: { model: yamlModel, server } },
       initialData: { formData: formDataFromYaml, loaded: true, errors: [] },
+      yamlValidationPending: false,
       yamlSubmitErrors: [],
       yamlToFormErrors: [],
       ...overrides,
