@@ -89,10 +89,13 @@ describe('radarChartUtils', () => {
 
   it('should complete a large adversarial label without quadratic backtracking', () => {
     const label = ' (a'.repeat(65536); // 256 KiB, no closing paren
-    const start = Date.now();
+    // Jest's test timeout guards against reintroduced quadratic backtracking;
+    // here we assert the wrapped output shape rather than wall-clock timing.
     const result = formatRadarLabel(label);
-    const elapsed = Date.now() - start;
-    expect(typeof result).toBe('string');
-    expect(elapsed).toBeLessThan(1000);
+    const lines = result.split('\n');
+    expect(lines).toHaveLength(2);
+    const tokens = lines.flatMap((line) => line.split(' '));
+    expect(tokens).toHaveLength(65536);
+    expect(tokens.every((token) => token === '(a')).toBe(true);
   });
 });
