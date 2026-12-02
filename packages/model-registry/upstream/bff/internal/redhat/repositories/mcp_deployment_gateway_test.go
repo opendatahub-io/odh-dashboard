@@ -117,6 +117,43 @@ func TestMcpDeploymentCreateWithGateway(t *testing.T) {
 	}}, configMap.GetOwnerReferences())
 }
 
+// spec.gateway exists from v1beta1 of the MCPServer API. An API server drops the field from an
+// object sent at v1alpha1 and still answers with success, so the gateway would be lost silently.
+func TestMcpDeploymentCreateSendsGatewayAtAVersionThatKeepsIt(t *testing.T) {
+	repo, dyn := newFakeMcpDeploymentRepo(t)
+	dyn.PrependReactor("create", "mcpservers", func(action k8stesting.Action) (bool, runtime.Object, error) {
+		if action.GetResource().Version == "v1alpha1" {
+			unstructured.RemoveNestedField(action.(k8stesting.CreateActionImpl).GetObject().(*unstructured.Unstructured).Object, "spec", "gateway")
+		}
+		return false, nil, nil
+	})
+
+	got, err := repo.Create(context.Background(), nil, "team-ns", models.McpDeploymentCreateRequest{
+		Name:       "ocp-mcp-server",
+		Image:      "registry.redhat.io/openshift-mcp/openshift-mcp-server-rhel9:1.1",
+		GatewayRef: testGatewayRef,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, &models.McpDeploymentGateway{Provider: "kuadrant", ConfigRef: "ocp-mcp-server-gateway-1a2b"}, got.Gateway)
+
+	sent := 0
+	for _, action := range dyn.Actions() {
+		create, ok := action.(k8stesting.CreateActionImpl)
+		if !ok || action.GetResource().Resource != "mcpservers" {
+			continue
+		}
+		sent++
+		assert.Equal(t, schema.GroupVersionResource{Group: "mcp.x-k8s.io", Version: "v1beta1", Resource: "mcpservers"}, action.GetResource())
+		server := create.GetObject().(*unstructured.Unstructured)
+		assert.Equal(t, "mcp.x-k8s.io/v1beta1", server.GetAPIVersion())
+		configRef, _, err := unstructured.NestedString(server.Object, "spec", "gateway", "configRef")
+		require.NoError(t, err)
+		assert.Equal(t, "ocp-mcp-server-gateway-1a2b", configRef)
+	}
+	// The dry run and the create.
+	assert.Equal(t, 2, sent)
+}
+
 func TestMcpDeploymentCreateWithoutGatewayCreatesNoConfigMap(t *testing.T) {
 	repo, dyn := newFakeMcpDeploymentRepo(t)
 
