@@ -174,6 +174,18 @@ describe('AutomlReconfigureLoader', () => {
     capturedProps = {};
     mockUseParams.mockReturnValue({ namespace: 'test-ns', runId: 'run-123' });
 
+    const { useIsAreaAvailable } = jest.requireMock('@odh-dashboard/plugin-core/areas');
+    const { useWorkingProject } = jest.requireMock(
+      '@odh-dashboard/ui-core/context/WorkingProjectContext',
+    );
+    useIsAreaAvailable.mockReturnValue({ status: false });
+    useWorkingProject.mockReturnValue({
+      projects: [],
+      activeProject: null,
+      selectProject: jest.fn(),
+      status: 'listed',
+    });
+
     const { useNamespaceSelector } = jest.requireMock('mod-arch-core');
     useNamespaceSelector.mockReturnValue({
       namespaces: [{ name: 'test-ns' }],
