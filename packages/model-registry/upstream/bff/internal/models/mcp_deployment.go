@@ -27,7 +27,7 @@ type McpDeploymentGatewayRef struct {
 }
 
 // McpDeployment represents a deployed MCPServer instance, flattened from the
-// mcp.x-k8s.io/v1alpha1 MCPServer CRD for API consumption.
+// mcp.x-k8s.io/v1beta1 MCPServer CRD for API consumption.
 type McpDeployment struct {
 	Name        string `json:"name"`
 	DisplayName string `json:"displayName,omitempty"`

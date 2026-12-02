@@ -93,7 +93,7 @@ func TestMcpDeploymentCreateWithGateway(t *testing.T) {
 
 	server, err := dyn.Resource(mcpServerGVR).Namespace("team-ns").Get(context.Background(), "ocp-mcp-server", metav1.GetOptions{})
 	require.NoError(t, err)
-	assert.Equal(t, "mcp.x-k8s.io/v1alpha1", server.GetAPIVersion())
+	assert.Equal(t, "mcp.x-k8s.io/v1beta1", server.GetAPIVersion())
 	gateway, found, err := unstructured.NestedStringMap(server.Object, "spec", "gateway")
 	require.NoError(t, err)
 	require.True(t, found)
@@ -110,7 +110,7 @@ func TestMcpDeploymentCreateWithGateway(t *testing.T) {
 	}, data)
 	assert.Equal(t, map[string]string{"opendatahub.io/dashboard": "true"}, configMap.GetLabels())
 	assert.Equal(t, []metav1.OwnerReference{{
-		APIVersion: "mcp.x-k8s.io/v1alpha1",
+		APIVersion: "mcp.x-k8s.io/v1beta1",
 		Kind:       "MCPServer",
 		Name:       "ocp-mcp-server",
 		UID:        testMcpServerUID,
@@ -477,7 +477,7 @@ func TestMcpGatewayConfigMapName(t *testing.T) {
 
 func TestConvertUnstructuredToMcpDeploymentGateway(t *testing.T) {
 	obj := unstructured.Unstructured{Object: map[string]interface{}{
-		"apiVersion": "mcp.x-k8s.io/v1alpha1",
+		"apiVersion": "mcp.x-k8s.io/v1beta1",
 		"kind":       "MCPServer",
 		"metadata":   map[string]interface{}{"name": "ocp-mcp-server", "namespace": "team-ns"},
 		"spec": map[string]interface{}{

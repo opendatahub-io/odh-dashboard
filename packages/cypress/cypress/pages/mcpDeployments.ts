@@ -33,6 +33,10 @@ class McpDeploymentTableRow extends TableRow {
     return this.find().findByTestId('mcp-deployment-status-label');
   }
 
+  findStatusPopover(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.findByTestId('mcp-deployment-status-popover');
+  }
+
   findServiceViewButton(): Cypress.Chainable<JQuery<HTMLElement>> {
     return this.find().findByTestId('mcp-deployment-service-view');
   }
