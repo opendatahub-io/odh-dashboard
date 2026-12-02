@@ -1,25 +1,20 @@
 # OWNERS
 
-approvers:
-  - agagancarczyk
-  - ikeola13
-  - danpierce1
-  - jharan1
-  - NickGagan
-  - emilys314
-  - andrewballantyne
+filters:
+  '.*':
+    approvers:
+      - maas-approvers
+    reviewers:
+      - maas-reviewers
+    labels:
+      - area/maas
+      - area/components
 
-reviewers:
-  - agagancarczyk
-  - ikeola13
-  - danpierce1
-  - jharan1
-  - NickGagan
-  - emilys314
-  - andrewballantyne
-  - ashley-o0o
-  - katieperry4
-  - sridarna
+  # Dependency manifests: CVE and dependency-bump PRs. See
+  # docs/adding-owners-and-reviewers.md#dependency-approvers
+  '^((bff|cypress|frontend|services)/)?(package\.json|go\.(mod|sum))$':
+    approvers:
+      - dependency-approvers
 
-labels:
-  - area/maas
+options:
+  no_parent_owners: true

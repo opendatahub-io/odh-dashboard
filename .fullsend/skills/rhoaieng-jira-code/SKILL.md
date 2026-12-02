@@ -13,7 +13,7 @@ Before implementing, read the live Jira issue through the inherited read-only
 Jira provider. Confirm all of these, and stop without changing code if any no
 longer holds:
 
-- It is in RHAI or RHOAIENG and its type is Story, Task or Bug.
+- It is in RHAI or RHOAIENG and its type is Story, Task, Bug or Epic.
 - Its components include `AI Core Dashboard`.
 - It is not in the Done status category.
 - It has none of `opt-in-autofix`, `jira-autofix`, `jira-autofix-pending` or

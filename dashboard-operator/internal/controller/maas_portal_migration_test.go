@@ -62,6 +62,8 @@ func TestLegacyMaaSPortalCleanupIsScopedAndIdempotent(t *testing.T) {
 	ctx := context.Background()
 	legacy := legacyPortalTestObjects()
 	preserved := []client.Object{
+		&rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: "unrelated-portal-role", Labels: map[string]string{labels.PlatformPartOf: legacyMaaSPortalName}}},
+		&rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{Name: "unrelated-portal-binding", Labels: map[string]string{labels.PlatformPartOf: legacyMaaSPortalName}}},
 		&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: maasPortalFederationConfigMapName, Namespace: maasPortalTestNamespace, Labels: map[string]string{labels.PlatformPartOf: maasPortalPartOf}}},
 		&corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: maasPortalDeploymentName, Namespace: maasPortalTestNamespace, Labels: map[string]string{"app.kubernetes.io/part-of": legacyMaaSPortalName}}},
 		&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "core-config", Namespace: maasPortalTestNamespace, Labels: map[string]string{labels.PlatformPartOf: "dashboard", "app.kubernetes.io/part-of": legacyMaaSPortalName}}},
@@ -326,7 +328,7 @@ func TestMaaSPortalTeardownRetriesServiceAccountDeletion(t *testing.T) {
 					return delegate.Delete(ctx, obj, opts...)
 				},
 			}).Build()
-			r := &DashboardReconciler{Client: cli, ApplicationsNamespace: maasPortalTestNamespace}
+			r := &DashboardReconciler{Client: cli, ApplicationsNamespace: maasPortalTestNamespace, Platform: cluster.SelfManagedRhoai}
 			cm := maasPortalTestManager(t, dashboard)
 			cleanup := func() (time.Duration, error) {
 				switch lifecycle {
@@ -423,7 +425,7 @@ func TestMaaSPortalTeardownHandlesBothResourceIdentities(t *testing.T) {
 				shared := &corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: "maas-ui", Namespace: maasPortalTestNamespace}}
 				objects := append([]client.Object{dashboard, shared}, operands...)
 				cli := fake.NewClientBuilder().WithScheme(maasPortalScheme(t)).WithObjects(objects...).Build()
-				r := &DashboardReconciler{Client: cli, Namespace: "configured-operator", ApplicationsNamespace: maasPortalTestNamespace}
+				r := &DashboardReconciler{Client: cli, Namespace: "configured-operator", ApplicationsNamespace: maasPortalTestNamespace, Platform: cluster.SelfManagedRhoai}
 				if lifecycle == "finalizer" {
 					_, err := r.Reconcile(ctx, ctrl.Request{NamespacedName: client.ObjectKeyFromObject(dashboard)})
 					require.NoError(t, err)

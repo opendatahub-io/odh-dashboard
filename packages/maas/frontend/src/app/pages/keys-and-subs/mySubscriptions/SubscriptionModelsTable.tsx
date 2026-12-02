@@ -11,7 +11,7 @@ import {
 import { OutlinedQuestionCircleIcon } from '@patternfly/react-icons';
 import { Table, Thead, Tbody, Tr, Th, Td } from '@patternfly/react-table';
 import React from 'react';
-import { fireMiscTrackingEvent } from '@odh-dashboard/internal/concepts/analyticsTracking/segmentIOUtils';
+import { useTrackEvent } from '@odh-dashboard/analytics/react';
 import { ModelRefInfo, TokenRateLimitInfo } from '~/app/types/subscriptions';
 import {
   MaaSEvents,
@@ -33,68 +33,72 @@ export const ModelInfoPopover: React.FC<{
   modelId: string;
   description?: string;
   context: ModelInfoContext;
-}> = ({ displayName, modelId, description, context }) => (
-  <Popover
-    headerContent={displayName}
-    bodyContent={
-      <div data-testid="model-info-popover-body">
-        <Content
-          component={ContentVariants.small}
-          className="pf-v6-u-mb-0 pf-v6-u-font-weight-bold"
-        >
-          Model ID
-        </Content>
-        <ClipboardCopy
-          isReadOnly
-          hoverTip="Copy"
-          clickTip="Copied"
-          data-testid="model-id-copy"
-          onCopy={(event, text) => {
-            clipboardCopyFunc(event, text);
-            fireMiscTrackingEvent(MaaSEvents.MY_SUBSCRIPTION_MODEL_ID_COPIED, {
-              modelIdFrom: context,
-            } satisfies ModelIdCopiedProperties);
-          }}
-        >
-          {modelId}
-        </ClipboardCopy>
-        {description && (
-          <>
-            <Content
-              component={ContentVariants.small}
-              className="pf-v6-u-mt-sm pf-v6-u-mb-0 pf-v6-u-font-weight-bold"
-            >
-              Description
-            </Content>
-            <Content component={ContentVariants.p} className="pf-v6-u-mt-0">
-              {description}
-            </Content>
-          </>
-        )}
-      </div>
-    }
-  >
-    <Button
-      variant="plain"
-      aria-label={`More info about ${displayName}`}
-      className="pf-v6-u-p-0"
-      data-testid={`model-info-button-${modelId}`}
-      onClick={() => {
-        fireMiscTrackingEvent(MaaSEvents.MY_SUBSCRIPTION_MODEL_INFO_VIEWED, {
-          context,
-        } satisfies ModelInfoViewedProperties);
-      }}
+}> = ({ displayName, modelId, description, context }) => {
+  const trackEvent = useTrackEvent();
+  return (
+    <Popover
+      headerContent={displayName}
+      bodyContent={
+        <div data-testid="model-info-popover-body">
+          <Content
+            component={ContentVariants.small}
+            className="pf-v6-u-mb-0 pf-v6-u-font-weight-bold"
+          >
+            Model ID
+          </Content>
+          <ClipboardCopy
+            isReadOnly
+            hoverTip="Copy"
+            clickTip="Copied"
+            data-testid="model-id-copy"
+            onCopy={(event, text) => {
+              clipboardCopyFunc(event, text);
+              trackEvent(MaaSEvents.MY_SUBSCRIPTION_MODEL_ID_COPIED, {
+                modelIdFrom: context,
+              } satisfies ModelIdCopiedProperties);
+            }}
+          >
+            {modelId}
+          </ClipboardCopy>
+          {description && (
+            <>
+              <Content
+                component={ContentVariants.small}
+                className="pf-v6-u-mt-sm pf-v6-u-mb-0 pf-v6-u-font-weight-bold"
+              >
+                Description
+              </Content>
+              <Content component={ContentVariants.p} className="pf-v6-u-mt-0">
+                {description}
+              </Content>
+            </>
+          )}
+        </div>
+      }
     >
-      <OutlinedQuestionCircleIcon />
-    </Button>
-  </Popover>
-);
+      <Button
+        variant="plain"
+        aria-label={`More info about ${displayName}`}
+        className="pf-v6-u-p-0"
+        data-testid={`model-info-button-${modelId}`}
+        onClick={() => {
+          trackEvent(MaaSEvents.MY_SUBSCRIPTION_MODEL_INFO_VIEWED, {
+            context,
+          } satisfies ModelInfoViewedProperties);
+        }}
+      >
+        <OutlinedQuestionCircleIcon />
+      </Button>
+    </Popover>
+  );
+};
 
-export const ModelRow: React.FC<{ model: ModelRefInfo; context: ModelInfoContext }> = ({
-  model,
-  context,
-}) => (
-  <Tr data-testid="subscription-model-row">
+export const ModelRow: React.FC<{
+  model: ModelRefInfo;
+  context: ModelInfoContext;
+  resetOffset?: boolean;
+}> = ({ model, context, resetOffset }) => (
+  <Tr data-testid="subscription-model-row" resetOffset={resetOffset}>
     <Td dataLabel="Model">
       <Flex gap={{ default: 'gapSm' }} alignItems={{ default: 'alignItemsCenter' }}>
         <FlexItem>
@@ -122,6 +126,8 @@ type SubscriptionModelsTableProps = {
   ariaLabel?: string;
   tableTestId?: string;
   context: ModelInfoContext;
+  /** Render as a nested table inside an expanded row (aligns with the parent table). */
+  isNested?: boolean;
 };
 
 const SubscriptionModelsTable: React.FC<SubscriptionModelsTableProps> = ({
@@ -129,22 +135,31 @@ const SubscriptionModelsTable: React.FC<SubscriptionModelsTableProps> = ({
   ariaLabel = 'Subscription models table',
   tableTestId = 'subscription-models-table',
   context,
+  isNested = false,
 }) => (
-  <Table aria-label={ariaLabel} data-testid={tableTestId} variant="compact" borders={false}>
+  <Table
+    aria-label={ariaLabel}
+    data-testid={tableTestId}
+    variant="compact"
+    borders={false}
+    isNested={isNested}
+  >
     <Thead>
-      <Tr>
-        <Th width={60}>Name</Th>
+      <Tr resetOffset={isNested}>
+        <Th width={60}>Model</Th>
         <Th width={40}>Token limits</Th>
       </Tr>
     </Thead>
     <Tbody>
       {models.length === 0 ? (
-        <Tr>
+        <Tr resetOffset={isNested}>
           <Td dataLabel="Model">No models in this subscription.</Td>
           <Td dataLabel="Token limits">—</Td>
         </Tr>
       ) : (
-        models.map((model) => <ModelRow key={model.name} model={model} context={context} />)
+        models.map((model) => (
+          <ModelRow key={model.name} model={model} context={context} resetOffset={isNested} />
+        ))
       )}
     </Tbody>
   </Table>

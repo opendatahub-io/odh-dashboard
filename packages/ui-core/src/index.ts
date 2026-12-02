@@ -125,6 +125,7 @@ export type { ProjectsContextType } from './context/ProjectsContext';
 export {
   WorkingProjectContext,
   WorkingProjectProvider,
+  useProjectChangeHandler,
   useWorkingProject,
 } from './context/WorkingProjectContext';
 export type {
@@ -133,11 +134,14 @@ export type {
   WorkingProjectProviderProps,
   WorkingProjectNavigation,
   WorkingProjectNavigationTransaction,
+  WorkingProjectChangeHandler,
+  WorkingProjectChangeRequest,
 } from './context/WorkingProjectContext';
 export {
   WorkingProjectSelectorLabelValue,
   WorkingProjectStatusLabelValue,
   WorkingProjectStatusValue,
+  requiresWorkingProjectSelection,
 } from './context/WorkingProjectContext';
 export type { WorkingProjectStatus } from './context/WorkingProjectContext';
 

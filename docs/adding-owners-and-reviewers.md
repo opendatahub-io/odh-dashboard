@@ -4,27 +4,84 @@ This guide explains how to add a new team's approvers and reviewers to the ODH D
 
 ## Overview
 
-The repository uses two files to manage code ownership:
+The repository uses `OWNERS` files plus one root `OWNERS_ALIASES`:
 
-- **`OWNERS`** — Defines which files/directories each team owns and which alias groups can approve/review them
-- **`OWNERS_ALIASES`** — Defines the actual GitHub usernames for each approver/reviewer group
+- **`OWNERS` files** — Define which files/directories each team owns and which alias groups can approve/review them. Packages, manifest modules, and `distributions/` each have their own.
+- **`OWNERS_ALIASES`** — Defines the actual GitHub usernames for each approver/reviewer group. It lives at the repo root and can be used from any `OWNERS` file.
+
+## Package ownership
+
+Every directory under `packages/` must have its own `OWNERS` file:
+
+```yaml
+filters:
+  '.*':
+    approvers:
+      - your-team-approvers
+    reviewers:
+      - your-team-reviewers
+    labels:
+      - area/your-team
+      - area/components
+
+  # Dependency manifests: CVE and dependency-bump PRs. See
+  # docs/adding-owners-and-reviewers.md#dependency-approvers
+  '^((bff|cypress|frontend|services)/)?(package\.json|go\.(mod|sum))$':
+    approvers:
+      - dependency-approvers
+
+options:
+  no_parent_owners: true
+```
+
+Use the `filters:` form, not top-level `approvers:`. Prow treats a file with any top-level `approvers`/`reviewers`/`labels` as a simple config and **silently ignores** its `filters:`, which would drop the `dependency-approvers` grant. `distributions/<name>/OWNERS` and `dashboard-operator/OWNERS` use the same template.
+
+`options.no_parent_owners: true` is required. Without it, Prow inherits the root `OWNERS` catch-all, which makes `general-approvers` valid approvers for every package and defeats per-package ownership. It also stops inheritance of root labels and reviewers, so copy any labels the package needs (including `area/components`) into this file.
+
+Aliases are defined once in the repository-root `OWNERS_ALIASES` and can be referenced from any nested `OWNERS` file. Alias-to-alias references are not supported.
+
+Root `OWNERS` filters are only for paths that no scoped `OWNERS` file covers (for example `frontend/src/...` areas). Several scopes set `options.no_parent_owners: true` — `packages/<name>/`, `manifests/` (including `manifests/modules/<module>/`), `distributions/`, and `dashboard-operator/`. Those scopes disable root ownership for every path beneath them, so a root filter there would be ignored and the two lists would drift. Add ownership to the scoped `OWNERS` file instead.
+
+Manifest modules follow the same pattern: create `manifests/modules/<module>/OWNERS` with the owning team's approvers/reviewers, the module's `area/*` label(s), `area/manifests`, and `options.no_parent_owners: true`. `manifests/OWNERS` covers the remaining manifests directories with `area/manifests` and `platform-reviewers`. `distributions/` also has its own `OWNERS` with `no_parent_owners: true`.
+
+Do not add `OWNERS` files under `packages/*/upstream/`: synced upstream copies interfere with package ownership and should be excluded from the subtree sync instead.
+
+## Dependency approvers
+
+CVE fixes and dependency bumps often touch `package.json` or `go.mod`/`go.sum` in many packages at once. With per-package ownership, that would need one approver per package. The `dependency-approvers` alias in `OWNERS_ALIASES` is a small, named group that can approve **only dependency manifests**, in every package:
+
+| Path | Who can approve |
+| --- | --- |
+| `pnpm-lock.yaml`, `pnpm-workspace.yaml`, root/`frontend`/`backend` `package.json`, `pkg/*/go.mod` | root `OWNERS` approvers **or** `dependency-approvers` |
+| `packages/<pkg>/{,bff/,cypress/,frontend/,services/}{package.json,go.mod,go.sum}` (same for `distributions/<name>/`, `dashboard-operator/`) | the package team **or** `dependency-approvers` |
+| Everything else (code, `Dockerfile*`, workflows, manifests, `upstream/` trees) | the owning team only |
+
+A multi-package CVE PR that only changes manifests and lockfiles therefore needs a single `/approve` from a dependency approver. If it also contains code changes (for example an API migration), the owning teams still approve those files; Prow lists exactly which `OWNERS` files are outstanding.
+
+`Dockerfile*` is deliberately excluded. Base-image and Go-toolchain bumps are rare upstream (MintMaker pins digests downstream), and Dockerfiles carry arbitrary build steps.
+
+When adding a new package, distribution or Go module, copy the template above so its manifests stay approvable by `dependency-approvers`. A missing filter is not a security risk; the package team's approval is simply required again. Keep the regex anchored (`^...$`) so it never reaches code or `upstream/` trees.
+
+`dependency-approvers` is intentionally **not** in the `OWNERS_ALIASES` approvers filter, so its members cannot approve alias changes. Membership changes follow the same review as any other alias edit; reviewers should treat additions to this group like granting approval rights across every package.
 
 ## Authorization Model
 
 There are two different workflows depending on your situation:
 
-| Scenario                  | Who Can Approve                                    | What You Can Change                                 |
-| ------------------------- | -------------------------------------------------- | --------------------------------------------------- |
-| **New team onboarding**   | `general-approvers` or `managers-backup-approvers` | Add your team to both `OWNERS` and `OWNERS_ALIASES` |
-| **Existing team updates** | Your own team's approvers                          | Modify only your team's section in `OWNERS_ALIASES` |
+| Scenario                  | Who Can Approve                                                                                         | What You Can Change                                                                                          |
+| ------------------------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| **New team onboarding**   | `general-approvers` or `managers-backup-approvers` (plus `platform-approvers` for new manifest modules) | Add your team to `OWNERS_ALIASES` plus the relevant `OWNERS` file (package, manifest module, or root filter) |
+| **Existing team updates** | Your own team's approvers                                                                               | Modify only your team's section in `OWNERS_ALIASES`                                                          |
 
 ### New Team Onboarding (Bootstrap)
 
-If your team is **not yet listed** in the `OWNERS` file, you'll need approval from `general-approvers` or `managers-backup-approvers` to be added. This is a one-time bootstrap process.
+If your team is **not yet listed** in `OWNERS_ALIASES` and the relevant `OWNERS` file, you'll need approval from `general-approvers` or `managers-backup-approvers` to be added. This is a one-time bootstrap process.
 
-1. Create a PR adding your team to `OWNERS_ALIASES` and `OWNERS`
+1. Create a PR adding your team to `OWNERS_ALIASES` and the relevant `OWNERS` file(s)
 2. Request a review from someone in `general-approvers` (see list in `OWNERS_ALIASES`)
 3. Once approved and merged, your team can self-manage future changes
+
+> **Manifest modules:** before its own `OWNERS` file merges, a new `manifests/modules/<module>/` directory is covered by `manifests/OWNERS`, which sets `options.no_parent_owners: true` and lists `platform-approvers` as approvers. The manifest portion of a module onboarding PR therefore also needs approval from `platform-approvers`; `general-approvers` membership alone does not cover it. Request both reviews in the same PR.
 
 ### Existing Team Self-Management
 
@@ -69,37 +126,37 @@ aliases:
 - Approvers should be a smaller, senior subset of reviewers
 - Add a comment above your aliases describing the team/area
 
-### 2. Add File Path Rules to `OWNERS`
+### 2. Add Ownership
 
-Open `OWNERS` and add a filter block that maps your code paths to your team:
+**Packages:** create `packages/<your-package>/OWNERS` using the template in [Package ownership](#package-ownership). Do not add a package path filter to the root `OWNERS`.
+
+**Manifests modules:** create `manifests/modules/<your-module>/OWNERS` with the same approvers/reviewers as the package, plus `area/manifests`, the module's area label, and `options.no_parent_owners: true`.
+
+**Other areas:** add a filter block to the root `OWNERS` only for paths where no scoped `OWNERS` file applies. Only scopes that leave parent ownership enabled can pick up a root filter; `packages/<name>/`, `manifests/` (including `manifests/modules/<module>/`), `distributions/`, and `dashboard-operator/` all set `options.no_parent_owners: true`, so extend their `OWNERS` file instead of adding a root filter beneath them:
 
 ```yaml
 filters:
   # ... existing filters ...
 
   # Your Team Name
-  'path/to/your/code/.*':
+  'frontend/src/pages/yourFeature/.*':
     approvers:
       - your-team-approvers
     reviewers:
       - your-team-reviewers
     labels:
-      - 'area/your-team'
+      - area/your-team
 ```
 
-**Path pattern examples:**
+**Path pattern examples** (root filters, paths with no scoped owners only):
 
-- Single directory: `'packages/your-package/.*'`
-- Multiple paths: `'(frontend/src/pages/yourFeature|packages/your-package)/.*'`
+- Single directory: `'frontend/src/pages/yourFeature/.*'`
+- Multiple paths: `'(frontend/src/pages/yourFeature|frontend/src/plugins/yourPlugin)/.*'`
 - Specific file types: `'frontend/src/.*\.test\.ts'`
 
 **About labels:**
 
-The `labels` field automatically applies GitHub labels to PRs that touch matching files. Before using a label in your OWNERS filter:
-
-1. Check if the label already exists in the [repository's labels](https://github.com/opendatahub-io/odh-dashboard/labels)
-2. If it doesn't exist, request a repository admin to create it before merging your PR
-3. Use the naming convention `area/your-team` for team-specific labels
+The `labels` field applies GitHub labels to PRs that touch matching files. Labels must already exist in the [repository's labels](https://github.com/opendatahub-io/odh-dashboard/labels); if not, create it before merging (repo maintainers can use `gh label create`). Use the naming convention `area/your-team`; package OWNERS should also include `area/components`, and manifest module OWNERS must include `area/manifests`.
 
 ### 3. Request Addition to OWNERS_ALIASES Approvers (New Teams Only)
 
@@ -125,7 +182,7 @@ filters:
 
 ### 4. Create a PR and Verify
 
-1. Commit your changes to both `OWNERS` and `OWNERS_ALIASES`
+1. Commit your changes to `OWNERS_ALIASES` and the relevant `OWNERS` file(s)
 2. Open a PR
 3. If the CI fails with "invalid-owners-file", check that all usernames are org members
 4. Once users are added to the org, comment `/verify-owners` to re-run the check
@@ -156,7 +213,7 @@ all-approvers:
   - user2
 ```
 
-However, the `OWNERS` file **can** reference aliases defined in `OWNERS_ALIASES`.
+However, any `OWNERS` file (including nested ones) can reference aliases defined in the root `OWNERS_ALIASES`.
 
 ## Example: Adding a New "Feature Store" Team
 
@@ -174,17 +231,29 @@ feature-store-reviewers:
   - dana
 ```
 
-### Step 2: Add file path filter to OWNERS
+### Step 2: Add a package OWNERS file
+
+Create `packages/feature-store/OWNERS` (see [Package ownership](#package-ownership)):
 
 ```yaml
-# Feature Store
-'packages/feature-store/.*':
-  approvers:
-    - feature-store-approvers
-  reviewers:
-    - feature-store-reviewers
-  labels:
-    - 'area/feature-store'
+filters:
+  '.*':
+    approvers:
+      - feature-store-approvers
+    reviewers:
+      - feature-store-reviewers
+    labels:
+      - area/feature-store
+      - area/components
+
+  # Dependency manifests: CVE and dependency-bump PRs. See
+  # docs/adding-owners-and-reviewers.md#dependency-approvers
+  '^((bff|cypress|frontend|services)/)?(package\.json|go\.(mod|sum))$':
+    approvers:
+      - dependency-approvers
+
+options:
+  no_parent_owners: true
 ```
 
 ### Step 3: Add to OWNERS_ALIASES approvers filter in OWNERS

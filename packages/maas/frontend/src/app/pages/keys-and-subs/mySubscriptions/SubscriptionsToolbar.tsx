@@ -8,7 +8,7 @@ import {
   ToolbarGroup,
   ToolbarItem,
 } from '@patternfly/react-core';
-import { fireMiscTrackingEvent } from '@odh-dashboard/internal/concepts/analyticsTracking/segmentIOUtils';
+import { useTrackEvent } from '@odh-dashboard/analytics/react';
 import {
   MaaSEvents,
   MySubscriptionsGroupByChangedProperties,
@@ -29,11 +29,12 @@ const SubscriptionsToolbar: React.FC<SubscriptionsToolbarProps> = ({
   sortField,
   onSortFieldChange,
 }) => {
+  const trackEvent = useTrackEvent();
   const handleGroupingChange = (field: SubscriptionSortField) => {
     if (field === sortField) {
       return;
     }
-    fireMiscTrackingEvent(MaaSEvents.MY_SUBSCRIPTIONS_GROUPBY_CHANGED, {
+    trackEvent(MaaSEvents.MY_SUBSCRIPTIONS_GROUPBY_CHANGED, {
       selectedGrouping:
         field === 'model' ? MySubscriptionsGrouping.MODEL : MySubscriptionsGrouping.SUBSCRIPTION,
     } satisfies MySubscriptionsGroupByChangedProperties);
@@ -43,19 +44,6 @@ const SubscriptionsToolbar: React.FC<SubscriptionsToolbarProps> = ({
   return (
     <Toolbar data-testid="subscriptions-toolbar">
       <ToolbarContent>
-        <ToolbarGroup>
-          <ToolbarItem>
-            <SearchInput
-              aria-label="Filter by subscription or model name"
-              placeholder="Filter by subscription or model name"
-              style={{ minWidth: '350px' }}
-              data-testid="subscriptions-search-input"
-              value={searchValue}
-              onChange={(_event, value) => onSearchChange(value)}
-              onClear={() => onSearchChange('')}
-            />
-          </ToolbarItem>
-        </ToolbarGroup>
         <ToolbarGroup>
           <ToolbarItem>
             <ToggleGroup aria-label="Sort by field" data-testid="subscriptions-sort-toggle">
@@ -74,6 +62,19 @@ const SubscriptionsToolbar: React.FC<SubscriptionsToolbarProps> = ({
                 data-testid="sort-by-model"
               />
             </ToggleGroup>
+          </ToolbarItem>
+        </ToolbarGroup>
+        <ToolbarGroup>
+          <ToolbarItem>
+            <SearchInput
+              aria-label="Filter by subscription or model name"
+              placeholder="Filter by subscription or model name"
+              style={{ minWidth: '350px' }}
+              data-testid="subscriptions-search-input"
+              value={searchValue}
+              onChange={(_event, value) => onSearchChange(value)}
+              onClear={() => onSearchChange('')}
+            />
           </ToolbarItem>
         </ToolbarGroup>
       </ToolbarContent>
