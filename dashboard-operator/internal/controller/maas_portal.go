@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"path/filepath"
+	"slices"
 	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -547,7 +548,16 @@ func (r *DashboardReconciler) deleteLabeledMaaSPortalResourceList(ctx context.Co
 	if err := reader.List(ctx, list, append(options, client.MatchingLabels{labels.PlatformPartOf: maasPortalPartOf})...); err != nil {
 		return err
 	}
-	return r.deleteMaaSPortalObjects(ctx, extractItems(list)...)
+	objects := extractItems(list)
+	// Portal cluster RBAC has a single reserved name for each kind. The
+	// part-of label alone is insufficient to select these cluster objects.
+	switch list.(type) {
+	case *rbacv1.ClusterRoleList, *rbacv1.ClusterRoleBindingList:
+		objects = slices.DeleteFunc(objects, func(obj client.Object) bool {
+			return obj.GetName() != maasPortalDeploymentName
+		})
+	}
+	return r.deleteMaaSPortalObjects(ctx, objects...)
 }
 
 func (r *DashboardReconciler) deleteMaaSPortalUnstructuredItems(ctx context.Context, items []unstructured.Unstructured) error {
