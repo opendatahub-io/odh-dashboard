@@ -5,7 +5,11 @@ import { dedupePreservingOrder } from '~/app/topology/stageMapConstants';
 import type { StepDetail } from '~/app/topology/tree-view/stepMetadata';
 import { formatDurationBetween, formatPatternName } from '~/app/utilities/utils';
 import { DEFAULT_OPTIMIZATION_METRIC } from '~/app/utilities/const';
-import { metricLabel } from '~/app/utilities/metricUtils';
+import {
+  computePatternRankMap,
+  metricLabel,
+  parseMetricReference,
+} from '~/app/utilities/metricUtils';
 
 /**
  * Matches `BRANCHING_STAGE_ID` in `~/app/topology/stageMapStatus`. Duplicated as a local
@@ -88,19 +92,25 @@ function resolveTotalRunTime(pipelineRun?: PipelineRun): string | undefined {
   return formatDurationBetween(pipelineRun.created_at, pipelineRun.finished_at);
 }
 
-/**
- * Resolves the display name for the winning pattern. Per decision 1A, the winner is always
- * the client-side rank-1 pattern (`bestPatternKey`, derived from `computePatternRankMap`) —
- * there is no backend `best_model`-equivalent field for AutoRAG patterns.
- */
 function resolveWinningPatternDisplay(
   patterns: Record<string, AutoragPattern>,
-  bestPatternKey?: string,
+  rankOnePatternKey?: string,
+  optimizationMetric: MetricReference = parseMetricReference(DEFAULT_OPTIMIZATION_METRIC),
+  patternRankMap?: Record<string, number>,
 ): string | undefined {
-  if (!bestPatternKey || !Object.hasOwn(patterns, bestPatternKey)) {
+  // Summaries use the same rank map as every other result surface; stage-map winner
+  // fields are metadata and never override backend or metric-derived ordering.
+  const rankMap = patternRankMap ?? computePatternRankMap(patterns, optimizationMetric);
+  const selectedKey =
+    rankOnePatternKey &&
+    Object.hasOwn(patterns, rankOnePatternKey) &&
+    (patternRankMap === undefined || rankMap[rankOnePatternKey] === 1)
+      ? rankOnePatternKey
+      : Object.keys(rankMap).find((key) => rankMap[key] === 1);
+  if (!selectedKey || !Object.hasOwn(patterns, selectedKey)) {
     return undefined;
   }
-  return formatPatternName(patterns[bestPatternKey].name || bestPatternKey);
+  return formatPatternName(patterns[selectedKey].name || selectedKey);
 }
 
 /** Pipeline-level summary shown in the step drawer when no node is selected. */
@@ -108,8 +118,9 @@ export function getPipelineSummaryDetails(
   pipelineRun: PipelineRun | undefined,
   componentStageMap: ComponentStageMap | undefined,
   patterns: Record<string, AutoragPattern>,
-  bestPatternKey?: string,
-  optimizationMetric: MetricReference = { name: DEFAULT_OPTIMIZATION_METRIC },
+  rankOnePatternKey?: string,
+  optimizationMetric: MetricReference = parseMetricReference(DEFAULT_OPTIMIZATION_METRIC),
+  patternRankMap?: Record<string, number>,
 ): StepDetail[] {
   return [
     { label: 'Total run time', value: resolveTotalRunTime(pipelineRun) ?? '—' },
@@ -123,7 +134,13 @@ export function getPipelineSummaryDetails(
     },
     {
       label: 'Winning pattern',
-      value: resolveWinningPatternDisplay(patterns, bestPatternKey) ?? '—',
+      value:
+        resolveWinningPatternDisplay(
+          patterns,
+          rankOnePatternKey,
+          optimizationMetric,
+          patternRankMap,
+        ) ?? '—',
       help: {
         header: 'Winning pattern',
         body: 'The configuration that achieved the highest evaluation score during optimization.',

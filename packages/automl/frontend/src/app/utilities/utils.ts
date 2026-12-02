@@ -1,5 +1,3 @@
-import type { ComponentStageMap } from '~/app/hooks/useComponentStageMap';
-import { NESTED_STAGE_RECORD_KEYS } from '~/app/topology/stageMapConstants';
 import type { PipelineRun, TaskType } from '~/app/types';
 import { RuntimeStateKF } from '~/app/types/pipeline';
 import {
@@ -376,74 +374,6 @@ export function resolveEvalMetric(evalMetric: string | undefined, taskType: stri
   return evalMetric ? normalizeMetricKey(evalMetric) : getOptimizedMetricForTask(taskType);
 }
 
-const BUILD_LEADERBOARD_STAGE_ID = 'build_leaderboard';
-
-function isStageNestedRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function parseBestModelValue(value: unknown): string | undefined {
-  if (typeof value !== 'string' || value.trim().length === 0) {
-    return undefined;
-  }
-  return value.trim();
-}
-
-function getRecordField(record: Record<string, unknown>, field: string): string | undefined {
-  const topLevel = parseBestModelValue(record[field]);
-  if (topLevel) {
-    return topLevel;
-  }
-
-  for (const nestedKey of NESTED_STAGE_RECORD_KEYS) {
-    const nested = record[nestedKey];
-    if (isStageNestedRecord(nested)) {
-      const value = parseBestModelValue(nested[field]);
-      if (value) {
-        return value;
-      }
-    }
-  }
-
-  return undefined;
-}
-
-/** Reads the pipeline-selected winner from the build_leaderboard stage status. */
-export function getBestModelFromStageMap(
-  componentStageMap?: ComponentStageMap,
-): string | undefined {
-  if (!componentStageMap) {
-    return undefined;
-  }
-
-  const components = Array.isArray(componentStageMap.components)
-    ? componentStageMap.components.filter(isStageNestedRecord)
-    : [];
-
-  for (const component of components) {
-    const stages = Array.isArray(component.stages)
-      ? component.stages.filter(isStageNestedRecord)
-      : [];
-    const stage = stages.find((entry) => entry.id === BUILD_LEADERBOARD_STAGE_ID);
-    if (!stage) {
-      continue;
-    }
-    const bestModel = getRecordField(stage, 'best_model');
-    if (bestModel) {
-      return bestModel;
-    }
-  }
-
-  for (const component of components) {
-    const bestModel = getRecordField(component, 'best_model');
-    if (bestModel) {
-      return bestModel;
-    }
-  }
-
-  return getRecordField(componentStageMap, 'best_model');
-}
-
 const normalizeModelIdentifier = (value: string): string =>
   value.replace(/[\s_-]+/g, '').toLowerCase();
 
@@ -510,12 +440,112 @@ export function resolveModelRecordKey(
   return undefined;
 }
 
-/** Maps a stage-map best_model value to a key in the loaded models record. */
+/** Maps a model identifier to a key in the loaded models record. */
 export function resolveBestModelKey(
   models: Record<string, { name?: string } | null | undefined>,
   bestModel?: string,
 ): string | undefined {
   return resolveModelRecordKey(models, bestModel);
+}
+
+type RankedAutomlRecord = {
+  rank?: unknown;
+  metrics_convention?: unknown;
+};
+
+const NATURAL_LOWER_IS_BETTER_METRICS = new Set([
+  'mean_absolute_error',
+  'mean_absolute_percentage_error',
+  'mean_absolute_scaled_error',
+  'mean_squared_error',
+  'median_absolute_error',
+  'root_mean_squared_error',
+  'root_mean_squared_logarithmic_error',
+  'root_mean_squared_scaled_error',
+  'scaled_quantile_loss',
+  'symmetric_mean_absolute_percentage_error',
+  'weighted_absolute_percentage_error',
+  'weighted_quantile_loss',
+]);
+
+const resolveMetricDirection = (
+  models: Record<string, RankedAutomlRecord | null | undefined>,
+  metric: string,
+): 'lower_is_better' | undefined => {
+  const records = Object.values(models);
+  const conventions = new Set(
+    records.map((model) =>
+      model?.metrics_convention === undefined ? 'legacy' : model.metrics_convention,
+    ),
+  );
+  if (conventions.size !== 1) {
+    return undefined;
+  }
+  const convention = conventions.values().next().value;
+  if (convention !== 'legacy' && convention !== 'natural_v1') {
+    return undefined;
+  }
+
+  const naturalMetric = normalizeMetricKey(metric).toLowerCase();
+  return convention === 'natural_v1' && NATURAL_LOWER_IS_BETTER_METRICS.has(naturalMetric)
+    ? 'lower_is_better'
+    : undefined;
+};
+
+const hasOwnArtifactRank = (record: object): record is { rank?: unknown } =>
+  Object.hasOwn(record, 'rank');
+
+const readArtifactRank = (record: unknown): unknown => {
+  if (typeof record !== 'object' || record === null || !hasOwnArtifactRank(record)) {
+    return undefined;
+  }
+  return record.rank;
+};
+
+/** Returns the complete backend rank map, or undefined when metric fallback is required. */
+export function getCompleteRankMap<T extends object>(
+  records: T,
+): Record<string, number> | undefined {
+  const entries = Object.entries(records);
+  if (entries.length === 0) {
+    return undefined;
+  }
+
+  const rankMap: Record<string, number> = {};
+  const uniqueRanks = new Set<number>();
+  for (const [key, record] of entries) {
+    const rank = readArtifactRank(record);
+    if (typeof rank !== 'number' || !Number.isSafeInteger(rank) || rank <= 0) {
+      return undefined;
+    }
+    if (uniqueRanks.has(rank)) {
+      return undefined;
+    }
+    uniqueRanks.add(rank);
+    rankMap[key] = rank;
+  }
+
+  for (let expectedRank = 1; expectedRank <= entries.length; expectedRank++) {
+    if (!uniqueRanks.has(expectedRank)) {
+      return undefined;
+    }
+  }
+
+  return rankMap;
+}
+
+export type RankFallbackReason = 'legacy' | 'invalid';
+
+export type RankMapOptions = {
+  /** Disable backend ranks when the artifact loader reports an incomplete result set. */
+  allowBackendRanks?: boolean;
+};
+
+export function getRankFallbackReason<T extends object>(records: T): RankFallbackReason {
+  const hasRankMetadata = Object.values(records).some(
+    (record) => readArtifactRank(record) !== undefined,
+  );
+  return hasRankMetadata && getCompleteRankMap(records) === undefined ? 'invalid' : 'legacy';
 }
 
 /** Resolves a models-record key to the display name shown on pipeline tree nodes. */
@@ -533,6 +563,17 @@ export function resolveModelDisplayName(
   return models[resolvedKey]?.name ?? modelKey;
 }
 
+/** Resolves an already-known model record key without applying legacy identifier normalization. */
+export function resolveModelRecordDisplayName(
+  models: Record<string, { name?: string } | null | undefined>,
+  modelKey?: string,
+): string | undefined {
+  if (!modelKey || !Object.hasOwn(models, modelKey)) {
+    return undefined;
+  }
+  return models[modelKey]?.name ?? modelKey;
+}
+
 export function compareOptimizedMetricValues(aVal: number | string, bVal: number | string): number {
   if (aVal === 'N/A' && bVal === 'N/A') {
     return 0;
@@ -545,10 +586,13 @@ export function compareOptimizedMetricValues(aVal: number | string, bVal: number
   }
   const aNum = typeof aVal === 'number' ? aVal : 0;
   const bNum = typeof bVal === 'number' ? bVal : 0;
-  if (Object.is(aNum, bNum)) {
+  if (aNum === bNum) {
     return 0;
   }
   // NaN is not ordered by >/<; keep it consistently below every finite/infinite metric.
+  if (Number.isNaN(aNum) && Number.isNaN(bNum)) {
+    return 0;
+  }
   if (Number.isNaN(aNum)) {
     return 1;
   }
@@ -558,52 +602,70 @@ export function compareOptimizedMetricValues(aVal: number | string, bVal: number
   return bNum > aNum ? 1 : -1;
 }
 
-/** Orders model keys by optimized metric, pinning best_model first when provided. */
+/** Orders model keys by the legacy optimized-metric fallback. */
 export function orderModelsByLeaderboardRank(
   modelKeys: string[],
   getOptimizedValue: (modelKey: string) => number | string,
-  bestModelKey?: string,
 ): string[] {
-  const sorted = modelKeys.toSorted((a, b) =>
-    compareOptimizedMetricValues(getOptimizedValue(a), getOptimizedValue(b)),
-  );
-
-  if (!bestModelKey || !modelKeys.includes(bestModelKey)) {
-    return sorted;
-  }
-
-  return [bestModelKey, ...sorted.filter((key) => key !== bestModelKey)];
+  return modelKeys.toSorted((a, b) => {
+    const metricComparison = compareOptimizedMetricValues(
+      getOptimizedValue(a),
+      getOptimizedValue(b),
+    );
+    // Backend ranks are unavailable on this path, so use the record key as a
+    // deterministic tie-break instead of relying on S3 enumeration order.
+    return metricComparison !== 0 ? metricComparison : a < b ? -1 : a > b ? 1 : 0;
+  });
 }
 
 /**
- * Build a mapping from model name → leaderboard rank (1-based).
- * Ranks by optimized metric descending, with rank 1 reserved for best_model
- * from the build_leaderboard stage when available.
+ * Build a mapping from model record key → leaderboard rank (1-based).
+ *
+ * Complete backend artifact ranks are authoritative. Artifacts without a complete
+ * rank set use one stable optimized-metric ordering and never pin stage-map winners.
  */
 export function computeRankMap(
   models: Record<
     string,
-    { metrics?: { test_data?: Record<string, unknown> } | null; name?: string } | null | undefined
+    | {
+        metrics?: { test_data?: Record<string, unknown> } | null;
+        name?: string;
+        rank?: unknown;
+        metrics_convention?: unknown;
+      }
+    | null
+    | undefined
   >,
   taskType: string,
   evalMetric?: string,
-  bestModel?: string,
+  options: RankMapOptions = {},
 ): Record<string, number> {
   const optimizedMetric = resolveEvalMetric(evalMetric, taskType);
-  const bestModelKey = resolveBestModelKey(models, bestModel);
-
-  const ordered = orderModelsByLeaderboardRank(
-    Object.keys(models),
-    (modelKey) => {
-      const model = models[modelKey];
-      if (model == null || model.metrics == null) {
-        return Number.NEGATIVE_INFINITY;
-      }
-      const metric = findTestDataMetric(model.metrics.test_data, optimizedMetric);
-      return metric != null ? toRankableMetric(metric) : Number.NEGATIVE_INFINITY;
-    },
-    bestModelKey,
+  const backendRankMap =
+    options.allowBackendRanks === false ? undefined : getCompleteRankMap(models);
+  if (backendRankMap !== undefined) {
+    return backendRankMap;
+  }
+  const direction = resolveMetricDirection(models, optimizedMetric);
+  const modelKeys = Object.keys(models);
+  const getOptimizedMetricValue = (modelKey: string): number => {
+    const model = models[modelKey];
+    if (model == null || model.metrics == null) {
+      return Number.NEGATIVE_INFINITY;
+    }
+    const metric = findTestDataMetric(model.metrics.test_data, optimizedMetric);
+    return metric != null ? toRankableMetric(metric) : Number.NEGATIVE_INFINITY;
+  };
+  const hasRankableMetric = modelKeys.some((modelKey) =>
+    Number.isFinite(getOptimizedMetricValue(modelKey)),
   );
+
+  const ordered = orderModelsByLeaderboardRank(hasRankableMetric ? modelKeys : [], (modelKey) => {
+    const rankableMetric = getOptimizedMetricValue(modelKey);
+    return direction === 'lower_is_better' && rankableMetric !== Number.NEGATIVE_INFINITY
+      ? -rankableMetric
+      : rankableMetric;
+  });
 
   return Object.fromEntries(ordered.map((name, index) => [name, index + 1]));
 }
@@ -670,17 +732,54 @@ export function isTrainingTaskDirName(dirName: string, pattern: string): boolean
  * branches and is unrelated to retries or recency; at most one match is expected.
  * Returns the prefix without a trailing slash, or `undefined` when none match.
  */
-export function findTrainingTaskPrefix(
+const getTrainingTaskPrefixMatches = (
   commonPrefixes: { prefix: string }[],
   pattern: string,
-): string | undefined {
-  const match = commonPrefixes.find((p) => {
+  parentPrefix?: string,
+): string[] => {
+  const normalizedParent = parentPrefix ? `${parentPrefix.replace(/\/+$/, '')}/` : undefined;
+  const matches = commonPrefixes.filter((p) => {
+    if (p.prefix.split('/').some((segment) => segment === '.' || segment === '..')) {
+      return false;
+    }
+    if (normalizedParent && !p.prefix.startsWith(normalizedParent)) {
+      return false;
+    }
+    if (normalizedParent) {
+      const relativeSegments = p.prefix.slice(normalizedParent.length).split('/').filter(Boolean);
+      if (relativeSegments.length !== 1) {
+        return false;
+      }
+    }
     const segments = p.prefix.split('/').filter(Boolean);
     const dirName = segments[segments.length - 1] ?? '';
     return isTrainingTaskDirName(dirName, pattern);
   });
-  return match ? match.prefix.replace(/\/$/, '') : undefined;
+  return [...new Set(matches.map(({ prefix }) => prefix.replace(/\/$/, '')))];
+};
+
+export function findTrainingTaskPrefix(
+  commonPrefixes: { prefix: string }[],
+  pattern: string,
+  parentPrefix?: string,
+): string | undefined {
+  const uniqueMatches = getTrainingTaskPrefixMatches(commonPrefixes, pattern, parentPrefix);
+  return uniqueMatches.length === 1 ? uniqueMatches[0] : undefined;
 }
+
+export const hasAmbiguousTrainingTaskPrefix = (
+  commonPrefixes: { prefix: string }[],
+  pattern: string,
+  parentPrefix?: string,
+): boolean => getTrainingTaskPrefixMatches(commonPrefixes, pattern, parentPrefix).length > 1;
+
+/** Accepts a run identifier only when it is a single safe S3 path segment. */
+export const isSafeS3PathSegment = (value: unknown): value is string =>
+  typeof value === 'string' &&
+  value.length > 0 &&
+  value !== '.' &&
+  value !== '..' &&
+  !/[\\/]/.test(value);
 
 const UUID_DIRECTORY_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -705,9 +804,26 @@ export function resolveTrainingTaskPrefix(
 export function resolveUniqueTrainingTaskPrefix(
   commonPrefixes: { prefix: string }[],
   baseTaskName: string,
+  parentPrefix?: string,
 ): string | undefined {
+  const normalizedParent = parentPrefix ? `${parentPrefix.replace(/\/+$/, '')}/` : undefined;
   const matches = commonPrefixes
     .filter((prefix) => {
+      if (
+        prefix.prefix.split('/').some((segment) => segment === '.' || segment === '..') ||
+        (normalizedParent && !prefix.prefix.startsWith(normalizedParent))
+      ) {
+        return false;
+      }
+      if (normalizedParent) {
+        const relativeSegments = prefix.prefix
+          .slice(normalizedParent.length)
+          .split('/')
+          .filter(Boolean);
+        if (relativeSegments.length !== 1) {
+          return false;
+        }
+      }
       const segments = prefix.prefix.split('/').filter(Boolean);
       const directoryName = segments[segments.length - 1] ?? '';
       return isTrainingTaskDirName(directoryName, baseTaskName);
@@ -725,16 +841,18 @@ export function resolveUniqueUuidPrefix(
 ): string | undefined {
   const normalizedBasePath = basePath.replace(/\/+$/, '');
   const expectedPrefix = `${normalizedBasePath}/`;
-  const ids = commonPrefixes
-    .map(({ prefix }) => {
-      if (!prefix.startsWith(expectedPrefix)) {
-        return undefined;
-      }
-      const remainder = prefix.slice(expectedPrefix.length).split('/').filter(Boolean);
-      const id = remainder.length === 1 ? remainder[0] : undefined;
-      return id && UUID_DIRECTORY_PATTERN.test(id) ? id : undefined;
-    })
-    .filter((id): id is string => Boolean(id));
+  const ids: string[] = [];
+  for (const { prefix } of commonPrefixes) {
+    if (!prefix.startsWith(expectedPrefix) || !prefix.endsWith('/')) {
+      return undefined;
+    }
+    const remainder = prefix.slice(expectedPrefix.length).split('/').filter(Boolean);
+    const id = remainder.length === 1 ? remainder[0] : undefined;
+    if (!id || !UUID_DIRECTORY_PATTERN.test(id)) {
+      return undefined;
+    }
+    ids.push(id);
+  }
   const uniqueIds = [...new Set(ids)];
 
   return uniqueIds.length === 1 ? `${normalizedBasePath}/${uniqueIds[0]}` : undefined;

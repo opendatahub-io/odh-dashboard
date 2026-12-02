@@ -10,7 +10,126 @@ import { AutomlModelSchema, isRawTimeseriesModelV34 } from '~/app/hooks/modelSch
 import type { AutomlModel } from '~/app/context/AutomlResultsContext';
 import type { PipelineRun, S3ListObjectsResponse } from '~/app/types';
 import { useAutomlOutputDir } from '~/app/hooks/useAutomlOutputDir';
-import { findTrainingTaskPrefix, normalizeMetricKey } from '~/app/utilities/utils';
+import {
+  findTrainingTaskPrefix,
+  isSafeS3PathSegment,
+  normalizeMetricKey,
+} from '~/app/utilities/utils';
+
+const DANGEROUS_ARTIFACT_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const MODEL_ARTIFACTS_DIRECTORY = 'models_artifact';
+
+// Keep the AutoML parent marker local: AutoRAG has a different artifact hierarchy.
+const isDirectChildPrefix = (prefix: unknown, parentPrefix: string): boolean => {
+  if (typeof prefix !== 'string' || prefix.length === 0) {
+    return false;
+  }
+  const expectedPrefix = `${parentPrefix.replace(/\/+$/, '')}/`;
+  if (!prefix.startsWith(expectedPrefix) || !prefix.endsWith('/')) {
+    return false;
+  }
+  const relativeParts = prefix.slice(expectedPrefix.length).split('/').filter(Boolean);
+  return (
+    relativeParts.length === 1 &&
+    relativeParts.every((part) => part !== '.' && part !== '..') &&
+    !DANGEROUS_ARTIFACT_KEYS.has(relativeParts[0] ?? '')
+  );
+};
+
+export const isSkippedArtifactPrefix = (
+  prefixObj: { prefix?: unknown },
+  parentPrefix?: string,
+): boolean => {
+  if (typeof prefixObj.prefix !== 'string' || prefixObj.prefix.length === 0) {
+    return true;
+  }
+  if (parentPrefix !== undefined && !isDirectChildPrefix(prefixObj.prefix, parentPrefix)) {
+    return true;
+  }
+  const parts = prefixObj.prefix.split('/').filter(Boolean);
+  if (parts.length === 0) {
+    return true;
+  }
+  if (
+    parts.some((part) => part === '.' || part === '..') ||
+    parts[parts.length - 2] !== MODEL_ARTIFACTS_DIRECTORY
+  ) {
+    return true;
+  }
+  const name = parts.pop();
+  return name === undefined || DANGEROUS_ARTIFACT_KEYS.has(name);
+};
+
+const isSkippedChildPrefix = (prefixObj: { prefix?: unknown }, parentPrefix?: string): boolean => {
+  if (
+    typeof prefixObj.prefix !== 'string' ||
+    prefixObj.prefix.length === 0 ||
+    parentPrefix === undefined
+  ) {
+    return true;
+  }
+  const normalizedParent = `${parentPrefix.replace(/\/+$/, '')}/`;
+  if (!prefixObj.prefix.startsWith(normalizedParent) || !prefixObj.prefix.endsWith('/')) {
+    return true;
+  }
+  const childParts = prefixObj.prefix.slice(normalizedParent.length).split('/').filter(Boolean);
+  return (
+    childParts.length !== 1 ||
+    childParts.some((part) => part === '.' || part === '..') ||
+    DANGEROUS_ARTIFACT_KEYS.has(childParts[0] ?? '')
+  );
+};
+
+export const isSafeArtifactRelativePath = (value: unknown): value is string => {
+  if (typeof value !== 'string' || value.length === 0 || value.startsWith('/')) {
+    return false;
+  }
+  const segments = value.split(/[\\/]/);
+  return segments.every((segment) => segment !== '' && segment !== '.' && segment !== '..');
+};
+
+export const isArtifactPathForModel = (value: unknown, modelName: string): value is string =>
+  isSafeArtifactRelativePath(value) && value.startsWith(`${modelName}/`);
+
+export const isExpectedArtifactIdentity = (expected: string, actual: string): boolean =>
+  expected === actual;
+
+export const getDuplicateArtifactNames = (names: readonly string[]): Set<string> => {
+  const counts = new Map<string, number>();
+  names.forEach((name) => counts.set(name, (counts.get(name) ?? 0) + 1));
+  return new Set([...counts].filter(([, count]) => count > 1).map(([name]) => name));
+};
+
+export const hasDuplicateArtifactNames = (names: string[]): boolean =>
+  getDuplicateArtifactNames(names).size > 0;
+
+export type SettledAutomlResultSnapshot = {
+  key: string;
+  models: Record<string, AutomlModel>;
+  resultsIncomplete: boolean;
+};
+
+export function selectSettledAutomlResults(
+  currentModels: Record<string, AutomlModel>,
+  currentResultSettled: boolean,
+  currentResultsIncomplete: boolean,
+  resultCacheKey: string,
+  cached?: SettledAutomlResultSnapshot,
+): {
+  models: Record<string, AutomlModel>;
+  resultsIncomplete: boolean;
+  hasSettledCache: boolean;
+} {
+  const settledCache = cached?.key === resultCacheKey ? cached : undefined;
+  return {
+    models: currentResultSettled || !settledCache ? currentModels : settledCache.models,
+    resultsIncomplete:
+      currentResultSettled || !settledCache
+        ? currentResultsIncomplete
+        : settledCache.resultsIncomplete,
+    hasSettledCache: settledCache !== undefined,
+  };
+}
 
 // Timeseries runs return acronym metric keys (e.g. "MAE") while tabular runs
 // return snake_case keys (e.g. "mean_absolute_error"). normalizeMetricsToSnakeCase
@@ -26,12 +145,32 @@ function normalizeMetricsToSnakeCase(testData: Record<string, number>): Record<s
 type UseAutomlResultsReturn = {
   models: Record<string, AutomlModel>;
   failedModels: string[];
+  /** True when discovery or artifact loading did not produce the complete result set. */
+  resultsIncomplete: boolean;
+  /** True while any discovered result query is refreshing cached data. */
+  resultsRefreshing: boolean;
   isLoading: boolean;
   isError: boolean;
   error: Error | undefined;
   modelsBasePath?: string;
   refetch: () => Promise<void>;
 };
+
+export type AutomlResultsCompletenessFlags = {
+  isInitialLoading: boolean;
+  hasError: boolean;
+  hasSkippedModelDirectories: boolean;
+  hasEmptyModelArtifactListing: boolean;
+  hasDuplicateModelNames: boolean;
+  hasSkippedExecutionDirectories: boolean;
+  hasMissingTrainingTaskDirectory: boolean;
+  hasEmptyExecutionDirectoryListing: boolean;
+  hasFailedArtifactQuery: boolean;
+  hasFailedModels: boolean;
+};
+
+export const isAutomlResultsIncomplete = (flags: AutomlResultsCompletenessFlags): boolean =>
+  Object.values(flags).some(Boolean);
 
 /**
  * Custom hook to fetch and process AutoML model results from S3.
@@ -44,7 +183,7 @@ type UseAutomlResultsReturn = {
  *
  * ## Testing Strategy
  *
- * **DO NOT unit test this hook directly.**
+ * **DO NOT exhaustively unit test this hook directly.**
  *
  * This hook has cascading async query stages that make it extremely difficult to unit test:
  * 1. S3 list query → model directories
@@ -59,6 +198,8 @@ type UseAutomlResultsReturn = {
  * - `AutomlResultsPage.spec.tsx` - Tests the page-level integration
  * - Cypress tests - End-to-end testing with real async flows
  *
+ * Narrow lifecycle tests for cache invalidation and pure integrity/completeness
+ * helpers are intentional; avoid mocking the entire cascade for every artifact case.
  * This provides better coverage of real-world usage and is more maintainable.
  *
  * This hook handles the cascade of queries needed to fetch AutoML results:
@@ -84,7 +225,10 @@ export function useAutomlResults(
   // names (e.g. "autogluon-models-training" for balanced, "autogluon-models-training-2"
   // for speed). Instead of hardcoding the exact name, we list all directories at
   // {rootDir}/{runId}/ and pattern-match for the training task.
-  const shouldFetchS3Files = pipelineRun?.state === 'SUCCEEDED' && Boolean(runId);
+  const shouldFetchS3Files =
+    pipelineRun?.state === 'SUCCEEDED' &&
+    isSafeS3PathSegment(runId) &&
+    pipelineRun.run_id === runId;
   const { rootDir, modelGenerationDir } = useAutomlOutputDir(pipelineRun);
   const runLevelPrefix = shouldFetchS3Files ? `${rootDir}/${runId}` : undefined;
 
@@ -95,6 +239,7 @@ export function useAutomlResults(
   const {
     data: runLevelFiles,
     isLoading: isRunLevelLoading,
+    isFetching: isRunLevelFetching,
     isError: isRunLevelError,
   } = useS3ListFilesQuery(namespace, runLevelPrefix);
 
@@ -102,9 +247,9 @@ export function useAutomlResults(
   const candidateModelsPrefix = React.useMemo(
     () =>
       runLevelFiles?.common_prefixes.length
-        ? findTrainingTaskPrefix(runLevelFiles.common_prefixes, modelGenerationDir)
+        ? findTrainingTaskPrefix(runLevelFiles.common_prefixes, modelGenerationDir, runLevelPrefix)
         : undefined,
-    [runLevelFiles, modelGenerationDir],
+    [runLevelFiles, modelGenerationDir, runLevelPrefix],
   );
 
   // Step 1: Fetch execution-ID directories under the discovered training task directory
@@ -122,30 +267,44 @@ export function useAutomlResults(
       : candidateModelsPrefix;
 
   // Step 2: Fetch model artifact directories from each common prefix
-  const modelArtifactsDirectory = 'models_artifact';
   const modelArtifactPaths = (s3Files?.common_prefixes ?? [])
     .filter((prefixObj) => typeof prefixObj.prefix === 'string' && prefixObj.prefix.length > 0)
-    .map((prefixObj) => `${prefixObj.prefix}${modelArtifactsDirectory}`);
+    .filter((prefixObj) => !isSkippedChildPrefix(prefixObj, candidateModelsPrefix))
+    .map((prefixObj) => `${prefixObj.prefix}${MODEL_ARTIFACTS_DIRECTORY}`);
   const modelArtifactQueryResults = useS3ListFilesQueries(namespace, modelArtifactPaths);
   const modelArtifactQueries = {
     data: modelArtifactQueryResults
-      .filter((r) => !r.isError)
-      .map((r) => r.data)
-      .filter((d): d is S3ListObjectsResponse => d !== undefined),
+      .map((result, index) => ({
+        data: result.data,
+        parentPath: modelArtifactPaths[index],
+        result,
+      }))
+      .filter(
+        (
+          listing,
+        ): listing is {
+          data: S3ListObjectsResponse;
+          parentPath: string;
+          result: (typeof modelArtifactQueryResults)[number];
+        } => listing.data !== undefined,
+      ),
     isPending: modelArtifactQueryResults.some((r) => r.isPending),
+    isFetching: modelArtifactQueryResults.some((r) => r.isFetching),
     isError:
-      modelArtifactQueryResults.length > 0 && modelArtifactQueryResults.every((r) => r.isError),
+      modelArtifactQueryResults.length > 0 &&
+      modelArtifactQueryResults.every((r) => r.isError && r.data === undefined),
   };
 
   // Step 3: Extract all model paths from the artifact directories
   const modelDirectories = React.useMemo(
     () =>
-      modelArtifactQueries.data.flatMap((artifactResult) => {
+      modelArtifactQueries.data.flatMap(({ data: artifactResult, parentPath }) => {
         const prefixes = artifactResult.common_prefixes;
         return prefixes
           .filter(
             (prefixObj) => typeof prefixObj.prefix === 'string' && prefixObj.prefix.length > 0,
           )
+          .filter((prefixObj) => !isSkippedArtifactPrefix(prefixObj, parentPath))
           .map((prefixObj) => {
             // Extract model name from prefix like ".../${modelArtifactsDirectory}/WeightedEnsemble_L5_FULL/"
             const { prefix } = prefixObj;
@@ -158,8 +317,7 @@ export function useAutomlResults(
             const name = parts[parts.length - 1]; // Last segment is the model name
 
             // Security: Validate name to prevent prototype pollution
-            const dangerousKeys = ['__proto__', 'constructor', 'prototype'];
-            if (dangerousKeys.includes(name)) {
+            if (DANGEROUS_ARTIFACT_KEYS.has(name)) {
               // eslint-disable-next-line no-console
               console.warn(`Skipping model with dangerous name: ${name} in directory ${prefix}`);
               return null;
@@ -198,24 +356,50 @@ export function useAutomlResults(
             schema: AutomlModelSchema,
           });
 
+          if (!isExpectedArtifactIdentity(name, validated.name)) {
+            throw new Error(
+              `Model identity mismatch: directory "${name}" contains model named "${validated.name}"`,
+            );
+          }
+
+          const resolveArtifactPath = (relativePath: unknown, fieldName: string): string => {
+            if (!isArtifactPathForModel(relativePath, name)) {
+              throw new Error(
+                `Model "${name}" contains an unsafe or foreign ${fieldName} artifact path`,
+              );
+            }
+            return `${artifactDirectory}${relativePath}`;
+          };
+
           // Rewrite relative location paths to absolute S3 paths.
           // Timeseries (3.4) uses `notebooks` (plural, directory); all others use `notebook` (file).
           // V35 and timeseries have `location.metrics`; legacy tabular does not.
           const notebook = isRawTimeseriesModelV34(validated)
-            ? `${artifactDirectory}${validated.location.notebooks}/automl_predictor_notebook.ipynb`
-            : `${artifactDirectory}${validated.location.notebook}`;
+            ? resolveArtifactPath(
+                `${validated.location.notebooks}/automl_predictor_notebook.ipynb`,
+                'notebook',
+              )
+            : resolveArtifactPath(validated.location.notebook, 'notebook');
 
           const locationMetrics =
             'metrics' in validated.location
-              ? `${artifactDirectory}${validated.location.metrics}`
+              ? resolveArtifactPath(validated.location.metrics, 'metrics')
               : undefined;
 
+          const metricsConvention = validated.metrics_convention; // eslint-disable-line camelcase
           const model: AutomlModel = {
             name: validated.name,
+            ...((typeof validated.rank === 'number' || validated.rank === null) && {
+              rank: validated.rank,
+            }),
+            ...(metricsConvention !== undefined && {
+              // eslint-disable-next-line camelcase
+              metrics_convention: metricsConvention,
+            }),
             location: {
               // eslint-disable-next-line camelcase
               model_directory: directory,
-              predictor: `${artifactDirectory}${validated.location.predictor}`,
+              predictor: resolveArtifactPath(validated.location.predictor, 'predictor'),
               notebook,
               ...(locationMetrics != null && { metrics: locationMetrics }),
             },
@@ -258,24 +442,33 @@ export function useAutomlResults(
         );
       }
       return {
-        data: results.filter((r) => !r.isError && r.data != null).map((r) => r.data!),
+        // React Query retains cached data when a background refetch fails.
+        // Keep that data visible while the error flags force a safe fallback.
+        data: results.filter((r) => r.data != null).map((r) => r.data!),
         isPending: results.some((r) => r.isPending),
-        isError: results.length > 0 && results.every((r) => r.isError),
+        isFetching: results.some((r) => r.isFetching),
+        isError: results.length > 0 && results.every((r) => r.isError && r.data == null),
         failedModels: results
-          .map((r, i) => (r.isError ? modelDirectories[i]?.name : null))
+          .map((r, i) => (r.isError && r.data == null ? modelDirectories[i]?.name : null))
           .filter((name): name is string => Boolean(name)),
       };
     },
   });
 
   // Step 5: Collect models into a Record keyed by model name
-  const models = React.useMemo(() => {
+  const resultCacheKey = `${namespace ?? ''}:${runId ?? ''}:${rootDir}:${modelGenerationDir}`;
+  const settledModelsRef = React.useRef<SettledAutomlResultSnapshot>();
+  const backgroundRefreshKeyRef = React.useRef<string>();
+  const currentModels = React.useMemo(() => {
     if (modelQueries.isPending || modelDirectories.length === 0) {
       return {};
     }
 
     // Security: Create results with null prototype to prevent prototype pollution
     const results: Record<string, AutomlModel> = Object.create(null);
+    const duplicateNames = getDuplicateArtifactNames(
+      modelQueries.data.map((entry) => entry.name).filter((name): name is string => Boolean(name)),
+    );
 
     modelQueries.data.forEach((entry) => {
       // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- defensive: queryFn guarantees these but runtime data may diverge
@@ -293,10 +486,14 @@ export function useAutomlResults(
       const { name: modelName, model } = entry;
 
       // Security: Additional validation to reject dangerous keys
-      const dangerousKeys = ['__proto__', 'constructor', 'prototype'];
-      if (dangerousKeys.includes(modelName)) {
+      if (DANGEROUS_ARTIFACT_KEYS.has(modelName)) {
         // eslint-disable-next-line no-console
         console.warn(`Skipping model with dangerous name: ${modelName}`);
+        return;
+      }
+      if (duplicateNames.has(modelName)) {
+        // eslint-disable-next-line no-console
+        console.warn(`Skipping duplicate AutoML model identity: ${modelName}`);
         return;
       }
 
@@ -304,11 +501,119 @@ export function useAutomlResults(
     });
 
     return results;
-  }, [modelQueries.data, modelQueries.isPending, modelDirectories]);
+  }, [modelDirectories, modelQueries.data, modelQueries.isPending]);
 
   // Determine overall error state
   const hasError =
-    isRunLevelError || isS3Error || modelArtifactQueries.isError || modelQueries.isError;
+    (isRunLevelError && runLevelFiles === undefined) ||
+    (isS3Error && s3Files === undefined) ||
+    modelArtifactQueries.isError ||
+    modelQueries.isError;
+  const hasSkippedModelDirectories = modelArtifactQueries.data.some((artifactResult) =>
+    artifactResult.data.common_prefixes.some((prefix) =>
+      isSkippedArtifactPrefix(prefix, artifactResult.parentPath),
+    ),
+  );
+  const hasEmptyModelArtifactListing = modelArtifactQueries.data.some(
+    (artifactResult) => artifactResult.data.common_prefixes.length === 0,
+  );
+  const loadedModelNames = modelQueries.data
+    .map((entry) => entry.name)
+    .filter((name): name is string => Boolean(name));
+  const hasDuplicateModelNames = hasDuplicateArtifactNames(loadedModelNames);
+  const hasSkippedExecutionDirectories =
+    s3Files?.common_prefixes.some((prefixObj) =>
+      isSkippedChildPrefix(prefixObj, candidateModelsPrefix),
+    ) ?? false;
+  const hasMissingTrainingTaskDirectory =
+    runLevelFiles !== undefined && candidateModelsPrefix === undefined;
+  const hasEmptyExecutionDirectoryListing =
+    s3Files !== undefined && s3Files.common_prefixes.length === 0;
+  const isInitialLoading =
+    isRunLevelLoading ||
+    isS3Loading ||
+    modelArtifactQueries.isPending ||
+    modelQueries.isPending ||
+    (!s3Files && isS3Fetching);
+  const resultsRefreshing =
+    isRunLevelFetching ||
+    isS3Fetching ||
+    modelArtifactQueries.isFetching ||
+    modelQueries.isFetching;
+  const hasFailedArtifactQuery = modelArtifactQueryResults.some(
+    (result) => result.isError && result.data === undefined,
+  );
+  const hasPartialModelFailures = modelQueries.failedModels.length > 0;
+  // Cached background refreshes retain the last settled result set and rank
+  // authority; only terminal discovery/artifact problems invalidate authority.
+  const currentResultsIncomplete = isAutomlResultsIncomplete({
+    isInitialLoading,
+    hasError,
+    hasSkippedModelDirectories,
+    hasEmptyModelArtifactListing,
+    hasDuplicateModelNames,
+    hasSkippedExecutionDirectories,
+    hasMissingTrainingTaskDirectory,
+    hasEmptyExecutionDirectoryListing,
+    hasFailedArtifactQuery,
+    hasFailedModels: hasPartialModelFailures,
+  });
+  const currentResultSettled = !(
+    isRunLevelLoading ||
+    isS3Loading ||
+    modelArtifactQueries.isPending ||
+    modelQueries.isPending ||
+    (isRunLevelError && runLevelFiles === undefined) ||
+    (isS3Error && s3Files === undefined) ||
+    (modelArtifactQueries.isError && modelArtifactQueries.data.length === 0) ||
+    (modelQueries.isError && modelQueries.data.length === 0)
+  );
+  const hasSettledCacheForCurrentKey = settledModelsRef.current?.key === resultCacheKey;
+  const shouldRetainSettledResults =
+    hasSettledCacheForCurrentKey &&
+    (isRunLevelFetching ||
+      isS3Fetching ||
+      modelArtifactQueries.isFetching ||
+      modelQueries.isFetching ||
+      (backgroundRefreshKeyRef.current === resultCacheKey &&
+        (hasFailedArtifactQuery || hasPartialModelFailures)));
+  const effectiveResultSettled = currentResultSettled && !shouldRetainSettledResults;
+  const selectedResults = selectSettledAutomlResults(
+    currentModels,
+    effectiveResultSettled,
+    currentResultsIncomplete,
+    resultCacheKey,
+    settledModelsRef.current,
+  );
+  const { models, resultsIncomplete } = selectedResults;
+  const modelsLoading = isInitialLoading && !selectedResults.hasSettledCache;
+
+  React.useEffect(() => {
+    if (resultsRefreshing && settledModelsRef.current?.key === resultCacheKey) {
+      backgroundRefreshKeyRef.current = resultCacheKey;
+    }
+    if (effectiveResultSettled) {
+      settledModelsRef.current = {
+        key: resultCacheKey,
+        models: currentModels,
+        resultsIncomplete: currentResultsIncomplete,
+      };
+      if (!hasFailedArtifactQuery && !hasPartialModelFailures) {
+        backgroundRefreshKeyRef.current = undefined;
+      }
+    } else if (settledModelsRef.current?.key !== resultCacheKey) {
+      settledModelsRef.current = undefined;
+      backgroundRefreshKeyRef.current = undefined;
+    }
+  }, [
+    currentModels,
+    currentResultsIncomplete,
+    effectiveResultSettled,
+    hasFailedArtifactQuery,
+    hasPartialModelFailures,
+    resultCacheKey,
+    resultsRefreshing,
+  ]);
 
   // Determine the first error encountered
   const error = hasError
@@ -317,6 +622,9 @@ export function useAutomlResults(
       (modelArtifactQueries.isError ? new Error('Failed to list model artifacts') : undefined) ||
       (modelQueries.isError ? new Error('Failed to fetch model data') : undefined)
     : undefined;
+  // Keep cached records visible after a background error; surface the error
+  // state only when no prior result set is available to render.
+  const isError = hasError && Object.keys(models).length === 0;
 
   const refetch = React.useCallback(
     () => invalidateS3Results(namespace),
@@ -326,14 +634,11 @@ export function useAutomlResults(
   return {
     models,
     failedModels: modelQueries.failedModels,
-    isLoading:
-      isRunLevelLoading ||
-      isS3Loading ||
-      (!s3Files && isS3Fetching) ||
-      modelArtifactQueries.isPending ||
-      modelQueries.isPending,
-    isError: hasError,
-    error,
+    resultsIncomplete,
+    resultsRefreshing,
+    isLoading: modelsLoading,
+    isError,
+    error: isError ? error : undefined,
     modelsBasePath,
     refetch,
   };

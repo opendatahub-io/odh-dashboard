@@ -169,6 +169,35 @@ This application uses Module Federation for:
 
 ---
 
+## Results Artifact Compatibility
+
+AutoML `model.json` artifacts may include an integer `rank`, where `1` is the
+backend-selected top model. The UI uses artifact ranks only when artifact
+discovery/loading completes and every loaded model has a unique, contiguous rank
+set. Older or malformed artifacts use a
+stable optimized-metric fallback without applying `best_model` to leaderboard
+ordering. Missing, null, or incomplete rank metadata is recoverable; artifacts
+that fail schema validation may be skipped by the artifact loader. Skipped,
+duplicate, empty, or failed artifact discovery is surfaced as incomplete results
+and does not permit backend ranks to remain authoritative once that state is
+settled. During a transient background refresh or partial refresh failure, the UI
+may continue displaying the last settled model set and its rank authority while
+the refresh state is reported separately.
+
+Time-series artifacts may include `metrics_convention: natural_v1`. Natural-sign
+metrics are displayed as exported; unsupported convention strings are preserved
+but do not alter fallback direction. Invalid, mixed, or unsupported metadata may
+produce a diagnostic warning when fallback ranking is used.
+Older artifacts retain their legacy backtest display behavior. All result surfaces,
+including summaries, use the deterministic fallback rank when backend ranks are
+unavailable; stage-map `best_model` metadata never overrides that rank. A
+settled incomplete result set also produces a warning so users know the
+displayed leaderboard may not include every trained model. Cached results remain
+visible during transient refresh failures; terminal errors without cached data
+show the normal error state.
+
+---
+
 ## License
 
 Apache-2.0 - See the [LICENSE](../../../LICENSE) file for details.

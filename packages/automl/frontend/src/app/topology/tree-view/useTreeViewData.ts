@@ -10,23 +10,47 @@ import type { PipelineVisualizationData } from './types';
 export const useTreeViewData = (
   models?: Record<string, AutomlModel> | null,
   stageMapNodes?: PipelineNodeModelExpanded[],
-  bestModelKey?: string,
-  stageMapBestModel?: string,
+  rankOneModelKey?: string,
   taskType?: string,
   evalMetric?: string,
+  providedModelRanks?: Record<string, number>,
 ): PipelineVisualizationData =>
   React.useMemo(() => {
     const safeModels: Record<string, AutomlModel | null | undefined> = models ?? {};
     const selectedModel =
-      (bestModelKey && resolveModelRecordKey(safeModels, bestModelKey)) ||
-      (stageMapBestModel && resolveModelRecordKey(safeModels, stageMapBestModel));
+      rankOneModelKey &&
+      (Object.hasOwn(safeModels, rankOneModelKey) && safeModels[rankOneModelKey] != null
+        ? rankOneModelKey
+        : resolveModelRecordKey(safeModels, rankOneModelKey));
 
     const selectedRecord = selectedModel ? safeModels[selectedModel] : undefined;
     const winnerModelLabel =
       selectedRecord != null && typeof selectedRecord.name === 'string'
         ? selectedRecord.name
         : undefined;
-    const modelRanks = computeRankMap(safeModels, taskType ?? '', evalMetric, selectedModel);
+    const computedModelRanks =
+      providedModelRanks ?? computeRankMap(safeModels, taskType ?? '', evalMetric);
+    // Keep topology aliases deterministic even when every fallback metric is
+    // unrankable; this is display metadata only and does not create a winner.
+    const modelRanks =
+      Object.keys(computedModelRanks).length > 0
+        ? { ...computedModelRanks }
+        : Object.fromEntries(
+            Object.entries(safeModels)
+              .toSorted(([keyA, modelA], [keyB, modelB]) => {
+                if (modelA == null && modelB != null) {
+                  return 1;
+                }
+                if (modelA != null && modelB == null) {
+                  return -1;
+                }
+                return keyA < keyB ? -1 : keyA > keyB ? 1 : 0;
+              })
+              .map(([key]) => key)
+              .map((key, index) => [key, index + 1]),
+          );
+    const modelRanksAreSynthetic =
+      Object.keys(computedModelRanks).length === 0 && Object.keys(safeModels).length > 0;
     const modelKeysByName = new Map<string, string[]>();
     for (const [modelKey, model] of Object.entries(safeModels)) {
       if (model == null) {
@@ -48,5 +72,6 @@ export const useTreeViewData = (
       winnerModelLabel,
       stageMapNodes,
       modelRanks,
+      modelRanksAreSynthetic,
     };
-  }, [models, stageMapNodes, bestModelKey, stageMapBestModel, taskType, evalMetric]);
+  }, [models, stageMapNodes, rankOneModelKey, taskType, evalMetric, providedModelRanks]);

@@ -14,7 +14,7 @@ const createModel = (name: string): AutomlModel => ({
 });
 
 describe('useTreeViewData', () => {
-  it('should select the best model key when models are available', () => {
+  it('should select the rank-one model key when provided', () => {
     const models = {
       model_a: createModel('Model A'),
       model_b: createModel('Model B'),
@@ -27,7 +27,19 @@ describe('useTreeViewData', () => {
     expect(result.current.stageMapNodes).toEqual([]);
   });
 
-  it('should leave selectedModel undefined when best-model metadata is unavailable', () => {
+  it('should preserve an exact rank-one record key when a FULL variant also exists', () => {
+    const models = {
+      foo: createModel('Base Model'),
+      foo_FULL: createModel('Full Model'),
+    };
+
+    const { result } = renderHook(() => useTreeViewData(models, [], 'foo'));
+
+    expect(result.current.selectedModel).toBe('foo');
+    expect(result.current.winnerModelLabel).toBe('Base Model');
+  });
+
+  it('should leave selectedModel undefined when rank-one metadata is unavailable', () => {
     const models = {
       model_a: createModel('Model A'),
       model_b: createModel('Model B'),
@@ -51,39 +63,37 @@ describe('useTreeViewData', () => {
     expect(result.current.selectedModel).toBeUndefined();
   });
 
-  it('should prefer stage map best model over the first loaded model while resolving keys', () => {
+  it('should not use stage-map best model metadata to resolve the topology winner', () => {
     const models = {
       model_a: createModel('Model A'),
       model_b: createModel('Model B'),
     };
 
-    const { result } = renderHook(() => useTreeViewData(models, [], undefined, 'model_b'));
-
-    expect(result.current.selectedModel).toBe('model_b');
-  });
-
-  it('should not select an invalid stage map best model when it is not a models key', () => {
-    const models = {
-      model_a: createModel('Model A'),
-      model_b: createModel('Model B'),
-    };
-
-    const { result } = renderHook(() =>
-      useTreeViewData(models, [], undefined, 'missing_best_model'),
-    );
+    const { result } = renderHook(() => useTreeViewData(models, [], undefined));
 
     expect(result.current.selectedModel).toBeUndefined();
   });
 
-  it('should ignore a stale bestModelKey and fall back to a valid stage map best model', () => {
+  it('should not select an invalid stage-map best model', () => {
     const models = {
       model_a: createModel('Model A'),
       model_b: createModel('Model B'),
     };
 
-    const { result } = renderHook(() => useTreeViewData(models, [], 'stale_best_model', 'model_b'));
+    const { result } = renderHook(() => useTreeViewData(models, [], undefined));
 
-    expect(result.current.selectedModel).toBe('model_b');
+    expect(result.current.selectedModel).toBeUndefined();
+  });
+
+  it('should not fall back to stage-map metadata when rank-one metadata is stale', () => {
+    const models = {
+      model_a: createModel('Model A'),
+      model_b: createModel('Model B'),
+    };
+
+    const { result } = renderHook(() => useTreeViewData(models, [], 'stale_best_model'));
+
+    expect(result.current.selectedModel).toBeUndefined();
   });
 
   it('should preserve the models-record key when display names collide', () => {
@@ -99,9 +109,9 @@ describe('useTreeViewData', () => {
 
   it('should alias ranks by display name without replacing existing model-key ranks', () => {
     const models = {
-      model_a: createModel('model_b'),
-      model_b: createModel('Display Name B'),
-      model_c: createModel('   '),
+      model_a: { ...createModel('model_b'), metrics: { test_data: { accuracy: 0.9 } } },
+      model_b: { ...createModel('Display Name B'), metrics: { test_data: { accuracy: 0.8 } } },
+      model_c: { ...createModel('   '), metrics: { test_data: { accuracy: 0.7 } } },
     };
 
     const { result } = renderHook(() => useTreeViewData(models));
@@ -116,8 +126,16 @@ describe('useTreeViewData', () => {
 
   it('should preserve model-key ranks when display names are missing or non-string', () => {
     const models = {
-      model_a: { ...createModel('Model A'), name: 42 },
-      model_b: { ...createModel('Model B'), name: undefined },
+      model_a: {
+        ...createModel('Model A'),
+        name: 42,
+        metrics: { test_data: { accuracy: 0.9 } },
+      },
+      model_b: {
+        ...createModel('Model B'),
+        name: undefined,
+        metrics: { test_data: { accuracy: 0.8 } },
+      },
     } as unknown as Record<string, AutomlModel>;
 
     const { result } = renderHook(() => useTreeViewData(models));
@@ -125,14 +143,36 @@ describe('useTreeViewData', () => {
     expect(result.current.modelRanks).toEqual({ model_a: 1, model_b: 2 });
   });
 
+  it('should preserve provided backend ranks independently of topology nodes', () => {
+    const models = {
+      model_a: createModel('Model A'),
+      model_b: createModel('Model B'),
+    };
+
+    const { result } = renderHook(() =>
+      useTreeViewData(models, [], undefined, 'binary', undefined, {
+        model_a: 2,
+        model_b: 1,
+      }),
+    );
+
+    expect(result.current.modelRanks).toEqual({
+      model_a: 2,
+      model_b: 1,
+      'Model A': 2,
+      'Model B': 1,
+    });
+    expect(result.current.selectedModel).toBeUndefined();
+  });
+
   it('should skip null models when adding name aliases and preserve their key ranks', () => {
     const models = {
       model_a: null,
-      model_b: createModel('Model B'),
+      model_b: { ...createModel('Model B'), metrics: { test_data: { accuracy: 0.9 } } },
     } as unknown as Record<string, AutomlModel>;
 
     const { result } = renderHook(() => useTreeViewData(models));
 
-    expect(result.current.modelRanks).toEqual({ model_a: 1, model_b: 2, 'Model B': 2 });
+    expect(result.current.modelRanks).toEqual({ model_b: 1, model_a: 2, 'Model B': 1 });
   });
 });

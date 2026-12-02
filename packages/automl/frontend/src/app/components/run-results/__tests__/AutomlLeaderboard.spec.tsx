@@ -246,7 +246,7 @@ interface RenderWithContextOptions {
   onRetryModels?: () => Promise<void>;
   taskType?: string;
   namespace?: string;
-  onViewDetails?: (modelName: string, rank: number) => void;
+  onViewDetails?: (modelName: string, rank?: number) => void;
   onClickSaveNotebook?: (modelName: string) => void;
   componentStageMap?: ComponentStageMap;
 }
@@ -254,7 +254,7 @@ interface RenderWithContextOptions {
 type LeaderboardTestWrapperProps = {
   contextValue: AutomlResultsContextProps;
   namespace?: string;
-  onViewDetails?: (modelName: string, rank: number) => void;
+  onViewDetails?: (modelName: string, rank?: number) => void;
   onClickSaveNotebook?: (modelName: string) => void;
 };
 
@@ -876,6 +876,42 @@ describe('AutomlLeaderboard component', () => {
   // ========================================================================
 
   describe('ranking and top model highlighting', () => {
+    it('should use complete backend ranks when metric order differs', () => {
+      const modelsWithBackendRanks = {
+        'model-1': { ...mockBinaryModels['model-1'], rank: 2 },
+        'model-2': { ...mockBinaryModels['model-2'], rank: 1 },
+        'model-3': { ...mockBinaryModels['model-3'], rank: 3 },
+      };
+
+      renderWithContext({
+        models: modelsWithBackendRanks,
+        pipelineRun: createMockPipelineRun(RuntimeStateKF.SUCCEEDED, 'binary'),
+      });
+
+      expect(
+        within(screen.getByTestId('leaderboard-row-1')).getByText('Random Forest'),
+      ).toBeInTheDocument();
+      expect(
+        within(screen.getByTestId('leaderboard-row-2')).getByText('Logistic Regression'),
+      ).toBeInTheDocument();
+    });
+
+    it('should keep models unranked when the shared rank map is empty', () => {
+      renderWithContext({
+        models: {
+          'model-1': {
+            ...mockBinaryModels['model-1'],
+            metrics: { test_data: {} },
+          },
+        },
+        pipelineRun: createMockPipelineRun(RuntimeStateKF.SUCCEEDED, 'binary'),
+        onViewDetails: jest.fn(),
+      });
+
+      expect(screen.getByTestId('leaderboard-row-unranked-model-1')).toBeInTheDocument();
+      expect(screen.queryByTestId('top-rank-label')).not.toBeInTheDocument();
+    });
+
     it('should highlight top-ranked model with star icon for binary classification', () => {
       renderWithContext({
         models: mockBinaryModels,
@@ -1153,7 +1189,7 @@ describe('AutomlLeaderboard component', () => {
 
   describe('user interactions', () => {
     it('should call handler when model name is clicked', () => {
-      const mockOnViewDetails = jest.fn<void, [string, number]>();
+      const mockOnViewDetails = jest.fn<void, [string, number?]>();
 
       renderWithContext({
         models: mockBinaryModels,
@@ -1170,7 +1206,7 @@ describe('AutomlLeaderboard component', () => {
     });
 
     it('should call handler when "View details" action is clicked from kebab menu', () => {
-      const mockOnViewDetails = jest.fn<void, [string, number]>();
+      const mockOnViewDetails = jest.fn<void, [string, number?]>();
 
       renderWithContext({
         models: mockBinaryModels,

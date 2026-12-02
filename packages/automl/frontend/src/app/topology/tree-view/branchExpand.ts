@@ -6,17 +6,20 @@ const BRANCHING_STAGE_ID = 'model_selection';
 export type ModelRankMap = Record<string, number>;
 
 export type BranchExpandOptions = {
-  /** When false (default), show shared spine + winner branch only. */
+  /** When false (default), show shared spine + rank-one branch only. */
   modelsExpanded: boolean;
   /**
-   * Succeeded run with a known best model — show model name + "winner" subtitle + star.
-   * Otherwise the collapsed representative uses its model name + pending subtitle (no star).
+   * Succeeded run with a resolved rank-one model — show model name + "winner" subtitle + star.
+   * Otherwise the collapsed representative uses its model name + pending subtitle, while
+   * model termini use "Model N" plus the winner badge (without a star).
    */
   winnerResolved: boolean;
   winnerModelLabel?: string;
   winnerModelKey?: string;
   /** Leaderboard ranks keyed by model name/key — badges 1–3 on expanded model results. */
   modelRanks?: ModelRankMap;
+  /** Prevent synthetic display ranks from being interpreted as a winner. */
+  modelRanksAreSynthetic?: boolean;
 };
 
 const BRANCH_STARTED_STATUSES = new Set(['InProgress', 'Succeeded', 'Failed', 'Cancelled']);

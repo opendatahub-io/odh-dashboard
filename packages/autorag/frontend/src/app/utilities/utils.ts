@@ -4,6 +4,14 @@ import { DEFAULT_OPTIMIZATION_METRIC, MAX_DISPLAY_NAME_LENGTH } from './const';
 
 const VALID_RUNTIME_STATES = new Set<string>(Object.values(RuntimeStateKF));
 
+/** Accepts a run identifier only when it is a single safe S3 path segment. */
+export const isSafeS3PathSegment = (value: unknown): value is string =>
+  typeof value === 'string' &&
+  value.length > 0 &&
+  value !== '.' &&
+  value !== '..' &&
+  !/[\\/]/.test(value);
+
 /** Accepts only known KFP runtime state strings; otherwise returns undefined. */
 export const normalizePipelineRunState = (state: unknown): string | undefined => {
   if (typeof state !== 'string') {
@@ -254,14 +262,43 @@ export function isComponentTaskDirName(dirName: string, pattern: string): boolea
  * branches and is unrelated to retries or recency; at most one match is expected.
  * Returns the prefix without a trailing slash, or `undefined` when none match.
  */
-export function findComponentTaskPrefix(
+const getComponentTaskPrefixMatches = (
   commonPrefixes: { prefix: string }[],
   pattern: string,
-): string | undefined {
-  const match = commonPrefixes.find((p) => {
+  parentPrefix?: string,
+): string[] => {
+  const normalizedParent = parentPrefix ? `${parentPrefix.replace(/\/+$/, '')}/` : undefined;
+  const matches = commonPrefixes.filter((p) => {
+    if (
+      p.prefix.split('/').some((segment) => segment === '.' || segment === '..') ||
+      (normalizedParent && !p.prefix.startsWith(normalizedParent))
+    ) {
+      return false;
+    }
+    if (normalizedParent) {
+      const relativeSegments = p.prefix.slice(normalizedParent.length).split('/').filter(Boolean);
+      if (relativeSegments.length !== 1) {
+        return false;
+      }
+    }
     const segments = p.prefix.split('/').filter(Boolean);
     const dirName = segments[segments.length - 1] ?? '';
     return isComponentTaskDirName(dirName, pattern);
   });
-  return match ? match.prefix.replace(/\/$/, '') : undefined;
+  return [...new Set(matches.map(({ prefix }) => prefix.replace(/\/$/, '')))];
+};
+
+export function findComponentTaskPrefix(
+  commonPrefixes: { prefix: string }[],
+  pattern: string,
+  parentPrefix?: string,
+): string | undefined {
+  const uniqueMatches = getComponentTaskPrefixMatches(commonPrefixes, pattern, parentPrefix);
+  return uniqueMatches.length === 1 ? uniqueMatches[0] : undefined;
 }
+
+export const hasAmbiguousComponentTaskPrefix = (
+  commonPrefixes: { prefix: string }[],
+  pattern: string,
+  parentPrefix?: string,
+): boolean => getComponentTaskPrefixMatches(commonPrefixes, pattern, parentPrefix).length > 1;

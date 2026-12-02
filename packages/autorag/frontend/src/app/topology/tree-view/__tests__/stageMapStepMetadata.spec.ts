@@ -216,6 +216,77 @@ describe('getStageMapDetails', () => {
     );
   });
 
+  it('omits best_pattern from every stage detail surface', () => {
+    const stageMap: ComponentStageMap = {
+      ...mockComponentStageMap,
+      components: [
+        {
+          ...mockComponentStageMap.components[0],
+          stages: [
+            {
+              id: 'run_optimization',
+              description: 'Run each pattern through the RAG pipeline',
+              status: 'completed',
+              timestamp: '2026-06-04T17:50:10.290550Z',
+              eval_metric: 'faithfulness',
+              best_pattern: 'Legacy stage winner',
+            },
+          ],
+        },
+      ],
+    };
+    const parsed = parseStageMapNodeId('rag_optimization__run_optimization');
+    const details = getStageMapDetails(parsed!, stageMap);
+
+    expect(details?.some((detail) => detail.label === 'Best pattern')).toBe(false);
+    expect(details?.some((detail) => detail.value === 'Legacy stage winner')).toBe(false);
+  });
+
+  it('omits nested and placeholder best_pattern fields', () => {
+    const stageMap: ComponentStageMap = {
+      ...mockComponentStageMap,
+      components: [
+        {
+          ...mockComponentStageMap.components[0],
+          stages: [
+            {
+              id: 'run_optimization',
+              description: 'Run each pattern through the RAG pipeline',
+              status: 'completed',
+              metadata: { best_pattern: 'Nested legacy winner' },
+            },
+            {
+              id: 'build_leaderboard',
+              description: 'Build leaderboard',
+              status: 'pending',
+              metadata: { best_pattern: 'Pending legacy winner' },
+            },
+          ],
+        },
+      ],
+    };
+
+    const completedDetails = getStageMapDetails(
+      parseStageMapNodeId('rag_optimization__run_optimization')!,
+      stageMap,
+    );
+    const pendingDetails = getStageMapDetails(
+      parseStageMapNodeId('rag_optimization__build_leaderboard')!,
+      stageMap,
+      undefined,
+      undefined,
+      'pending',
+    );
+
+    expect(completedDetails?.some((detail) => detail.label === 'Best pattern')).toBe(false);
+    expect(pendingDetails?.some((detail) => detail.label === 'Best pattern')).toBe(false);
+    expect(
+      [...(completedDetails ?? []), ...(pendingDetails ?? [])].some((detail) =>
+        detail.value.includes('legacy winner'),
+      ),
+    ).toBe(false);
+  });
+
   it('formats evaluation metric labels for stage nodes', () => {
     const parsed = parseStageMapNodeId('rag_optimization__run_optimization');
     const details = getStageMapDetails(parsed!, mockComponentStageMap);

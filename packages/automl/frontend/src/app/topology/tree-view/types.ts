@@ -17,6 +17,8 @@ export type PipelineVisualizationData = {
   stageMapNodes?: PipelineNodeModelExpanded[];
   /** Leaderboard ranks keyed by model name/key. */
   modelRanks?: Record<string, number>;
+  /** Synthetic display ranks used only when all fallback metrics are unrankable. */
+  modelRanksAreSynthetic?: boolean;
 };
 
 // Output types for the topology

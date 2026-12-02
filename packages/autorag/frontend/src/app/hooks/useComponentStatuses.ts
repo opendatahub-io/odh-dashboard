@@ -24,7 +24,9 @@ import {
 } from '~/app/topology/stageMapConstants';
 import {
   findComponentTaskPrefix,
+  hasAmbiguousComponentTaskPrefix,
   isRunCompleted,
+  isSafeS3PathSegment,
   normalizePipelineRunState,
 } from '~/app/utilities/utils';
 import {
@@ -120,12 +122,15 @@ export function buildRunLevelPrefixesFromTaskDetails(
   runId: string,
   taskDetails: PipelineRunTaskDetail[],
 ): { prefix: string }[] {
+  if (!isSafeS3PathSegment(runId)) {
+    return [];
+  }
   const prefixes: { prefix: string }[] = [];
   const seen = new Set<string>();
 
   for (const taskDetail of taskDetails) {
     for (const name of [taskDetail.task_id, taskDetail.display_name]) {
-      if (name == null || isKfpDriverTaskName(name)) {
+      if (name == null || !isSafeS3PathSegment(name) || isKfpDriverTaskName(name)) {
         continue;
       }
       const prefix = `${rootDir}/${runId}/${name}/`;
@@ -145,13 +150,16 @@ export function resolveActiveRunLevelPrefix(
   componentStageMap: ComponentStageMap,
   pipelineRun: PipelineRun,
 ): string | undefined {
+  if (!isSafeS3PathSegment(runId)) {
+    return undefined;
+  }
   const taskDetails = pipelineRun.run_details?.task_details ?? [];
   const componentsToFetch = getComponentsToFetch(componentStageMap, pipelineRun, new Set());
 
   for (const componentId of componentsToFetch) {
     const task = findComponentTaskInRunDetails(taskDetails, componentId);
     const taskName = task?.task_id ?? task?.display_name;
-    if (taskName && !isKfpDriverTaskName(taskName)) {
+    if (taskName && isSafeS3PathSegment(taskName) && !isKfpDriverTaskName(taskName)) {
       return `${rootDir}/${runId}/${taskName}`;
     }
   }
@@ -165,7 +173,13 @@ export function resolveComponentTaskS3Prefix(
   componentId: string,
   runLevelPrefixes?: { prefix: string }[],
 ): string | undefined {
+  if (!isSafeS3PathSegment(runId) || !isSafeS3PathSegment(componentId)) {
+    return undefined;
+  }
   const baseTaskId = componentIdToTaskId(componentId);
+  if (!isSafeS3PathSegment(baseTaskId)) {
+    return undefined;
+  }
   const defaultPrefix = `${rootDir}/${runId}/${baseTaskId}`;
   if (runLevelPrefixes === undefined) {
     return defaultPrefix;
@@ -173,7 +187,14 @@ export function resolveComponentTaskS3Prefix(
   if (runLevelPrefixes.length === 0) {
     return undefined;
   }
-  return findComponentTaskPrefix(runLevelPrefixes, baseTaskId) ?? defaultPrefix;
+  const parentPrefix = `${rootDir}/${runId}`;
+  const resolvedPrefix = findComponentTaskPrefix(runLevelPrefixes, baseTaskId, parentPrefix);
+  if (resolvedPrefix) {
+    return resolvedPrefix;
+  }
+  return hasAmbiguousComponentTaskPrefix(runLevelPrefixes, baseTaskId, parentPrefix)
+    ? undefined
+    : defaultPrefix;
 }
 
 export function getComponentsToFetch(
@@ -333,11 +354,28 @@ async function discoverStatusJsonPath(
   ) => Promise<S3ListObjectsResponse>,
 ): Promise<string | undefined> {
   const result = await listS3Files(namespace, s3Prefix, signal);
-  const prefix = result.common_prefixes[0]?.prefix;
-  if (!prefix) {
-    return undefined;
-  }
-  return `${prefix}component_status/component_status.json`;
+  return resolveComponentStatusJsonPath(result.common_prefixes, s3Prefix);
+}
+
+export function resolveComponentStatusJsonPath(
+  prefixes: { prefix: string }[],
+  parentPrefix: string,
+): string | undefined {
+  const expectedPrefix = `${parentPrefix.replace(/\/+$/, '')}/`;
+  const validPrefixes = prefixes.filter(({ prefix }) => {
+    if (!prefix.startsWith(expectedPrefix) || !prefix.endsWith('/')) {
+      return false;
+    }
+    const relativeParts = prefix.slice(expectedPrefix.length).split('/').filter(Boolean);
+    return (
+      relativeParts.length === 0 ||
+      (relativeParts.length === 1 && isSafeS3PathSegment(relativeParts[0]))
+    );
+  });
+
+  return validPrefixes.length === 1
+    ? `${validPrefixes[0].prefix}component_status/component_status.json`
+    : undefined;
 }
 
 async function fetchComponentStatus(
@@ -420,7 +458,7 @@ export function useComponentStatuses(
     return getComponentsToFetch(componentStageMap, pipelineRun, new Set()).length > 0;
   }, [componentStageMap, pipelineRun]);
   const runLevelPrefix = React.useMemo(() => {
-    if (!runId || !componentStageMap || !pipelineRun) {
+    if (!isSafeS3PathSegment(runId) || pipelineRun?.run_id !== runId || !componentStageMap) {
       return undefined;
     }
     if (runIsTerminal) {

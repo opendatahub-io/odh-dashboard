@@ -13,6 +13,7 @@ import {
   isComponentFullyComplete,
   matchesComponentTaskName,
   resolveActiveRunLevelPrefix,
+  resolveComponentStatusJsonPath,
   resolveComponentTaskS3Prefix,
   ComponentStatusFileSchema,
   fetchComponentStatusForComponent,
@@ -143,7 +144,7 @@ const createMockPipelineRun = (
         state: td.state,
       })),
     },
-  } as PipelineRun);
+  }) as PipelineRun;
 /* eslint-enable prettier/prettier */
 
 // -- Tests --
@@ -351,6 +352,15 @@ describe('buildRunLevelPrefixesFromTaskDetails', () => {
       { prefix: 'autogluon-tabular-training-pipeline/run-123/automl-data-loader/' },
     ]);
   });
+
+  it('should reject task names that are not safe path segments', () => {
+    expect(
+      buildRunLevelPrefixesFromTaskDetails('root', 'run-123', [
+        { task_id: '../other-run', state: 'RUNNING' },
+        { task_id: 'safe-task', state: 'RUNNING' },
+      ]),
+    ).toEqual([{ prefix: 'root/run-123/safe-task/' }]);
+  });
 });
 
 describe('resolveActiveRunLevelPrefix', () => {
@@ -387,6 +397,18 @@ describe('resolveActiveRunLevelPrefix', () => {
   });
 });
 
+describe('resolveComponentStatusJsonPath', () => {
+  it('requires one safe child prefix under the requested component task', () => {
+    const parent = 'root/run-123/component-task';
+    expect(resolveComponentStatusJsonPath([{ prefix: `${parent}/uuid-1/` }], parent)).toBe(
+      `${parent}/uuid-1/component_status/component_status.json`,
+    );
+    expect(
+      resolveComponentStatusJsonPath([{ prefix: `other-run/component-task/uuid-1/` }], parent),
+    ).toBeUndefined();
+  });
+});
+
 describe('resolveComponentTaskS3Prefix', () => {
   it('should resolve suffixed task directories from run-level prefixes', () => {
     const prefixes = [
@@ -402,6 +424,22 @@ describe('resolveComponentTaskS3Prefix', () => {
         prefixes,
       ),
     ).toBe('autogluon-tabular-training-pipeline/run-123/autogluon-models-training-2');
+  });
+
+  it('should not fall back to an unsuffixed directory when task prefixes are ambiguous', () => {
+    const prefixes = [
+      { prefix: 'autogluon-tabular-training-pipeline/run-123/autogluon-models-training/' },
+      { prefix: 'autogluon-tabular-training-pipeline/run-123/autogluon-models-training-2/' },
+    ];
+
+    expect(
+      resolveComponentTaskS3Prefix(
+        'autogluon-tabular-training-pipeline',
+        'run-123',
+        'autogluon_models_training',
+        prefixes,
+      ),
+    ).toBeUndefined();
   });
 
   it('should fall back to the base task path when no run-level prefix matches', () => {
@@ -952,6 +990,15 @@ describe('useComponentStatuses', () => {
     const pipelineRun = createMockPipelineRun('RUNNING', [
       { task_id: 'autogluon-models-training-2', state: 'RUNNING' },
     ]);
+    getFilesMock.mockResolvedValue({
+      contents: [],
+      common_prefixes: [
+        { prefix: 'autogluon-timeseries-training-pipeline/run-123/autogluon-models-training-2/' },
+      ],
+      is_truncated: false,
+      key_count: 1,
+      max_keys: 1000,
+    });
     mockS3FileFetchers.fetchS3Json
       .mockResolvedValueOnce({
         component_id: 'autogluon_models_training',

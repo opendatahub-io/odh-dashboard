@@ -8,10 +8,9 @@ import {
   formatDurationBetween,
   formatMetricName,
   computeRankMap,
-  getBestModelFromStageMap,
-  resolveBestModelKey,
+  getCompleteRankMap,
   resolveEvalMetric,
-  resolveModelDisplayName,
+  resolveModelRecordDisplayName,
 } from '~/app/utilities/utils';
 
 const MODEL_SELECTION_STAGE_ID = 'model_selection';
@@ -109,29 +108,34 @@ function resolveTotalRunTime(pipelineRun?: PipelineRun): string | undefined {
 function resolveWinningModelFromModels(
   models: Record<string, AutomlModel>,
   parameters?: Partial<ConfigureSchema>,
+  modelRankMap?: Record<string, number>,
 ): string | undefined {
-  const modelKeys = Object.keys(models);
-  if (modelKeys.length === 0 || !parameters?.task_type) {
+  if (Object.keys(models).length === 0) {
     return undefined;
   }
 
-  const rankMap = computeRankMap(models, parameters.task_type, parameters.eval_metric);
+  const rankMap =
+    modelRankMap ??
+    getCompleteRankMap(models) ??
+    (parameters?.task_type
+      ? computeRankMap(models, parameters.task_type, parameters.eval_metric)
+      : undefined);
+  if (!rankMap) {
+    return undefined;
+  }
+  const modelKeys = Object.keys(models);
   const rankOneKey = modelKeys.find((key) => rankMap[key] === 1);
-  return resolveModelDisplayName(models, rankOneKey);
+  return resolveModelRecordDisplayName(models, rankOneKey);
 }
 
 function resolveWinningModelDisplay(
   models: Record<string, AutomlModel>,
-  componentStageMap: ComponentStageMap | undefined,
   parameters?: Partial<ConfigureSchema>,
+  modelRankMap?: Record<string, number>,
 ): string | undefined {
-  const bestModel = getBestModelFromStageMap(componentStageMap);
-  if (bestModel) {
-    const bestModelKey = resolveBestModelKey(models, bestModel);
-    return resolveModelDisplayName(models, bestModelKey) ?? bestModel;
-  }
-
-  return resolveWinningModelFromModels(models, parameters);
+  // Summaries use the same rank map as every other result surface; stage-map winner
+  // fields are metadata and never override backend or metric-derived ordering.
+  return resolveWinningModelFromModels(models, parameters, modelRankMap);
 }
 
 /** Pipeline-level summary shown in the step drawer when no node is selected. */
@@ -140,6 +144,7 @@ export function getPipelineSummaryDetails(
   componentStageMap: ComponentStageMap | undefined,
   models: Record<string, AutomlModel>,
   parameters?: Partial<ConfigureSchema>,
+  modelRankMap?: Record<string, number>,
 ): StepDetail[] {
   return [
     { label: 'Total run time', value: resolveTotalRunTime(pipelineRun) ?? '—' },
@@ -149,7 +154,7 @@ export function getPipelineSummaryDetails(
     },
     {
       label: 'Winning model',
-      value: resolveWinningModelDisplay(models, componentStageMap, parameters) ?? '—',
+      value: resolveWinningModelDisplay(models, parameters, modelRankMap) ?? '—',
       help: {
         header: 'Winning model',
         body: 'The model that achieved the highest evaluation score during training.',

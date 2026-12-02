@@ -869,6 +869,26 @@ describe('AutoragLeaderboard component', () => {
   // ========================================================================
 
   describe('ranking logic', () => {
+    it('should use complete backend ranks when objective order differs', () => {
+      const patternsWithBackendRanks = {
+        'pattern-1': { ...createMockPattern('Basic RAG', { faithfulness: 0.99 }), rank: 2 },
+        'pattern-2': { ...createMockPattern('Advanced RAG', { faithfulness: 0.1 }), rank: 1 },
+        'pattern-3': { ...createMockPattern('Hybrid RAG', { faithfulness: 0.5 }), rank: 3 },
+      };
+
+      renderWithContext({
+        patterns: patternsWithBackendRanks,
+        pipelineRun: createMockPipelineRun(RuntimeStateKF.SUCCEEDED, 'faithfulness'),
+      });
+
+      expect(
+        within(screen.getByTestId('leaderboard-row-1')).getByText('Advanced RAG'),
+      ).toBeInTheDocument();
+      expect(
+        within(screen.getByTestId('leaderboard-row-2')).getByText('Basic RAG'),
+      ).toBeInTheDocument();
+    });
+
     it('should rank patterns by optimized metric (higher is better)', () => {
       // faithfulness: Advanced RAG (0.92) > Hybrid RAG (0.88) > Basic RAG (0.85)
       renderWithContext({
@@ -1233,6 +1253,52 @@ describe('AutoragLeaderboard component', () => {
       expect(screen.getByTestId('leaderboard-row-2')).toBeInTheDocument();
       expect(screen.getByTestId('leaderboard-row-3')).toBeInTheDocument();
       expect(screen.getByTestId('invalid-objective-warning')).toBeInTheDocument();
+    });
+
+    it('should order multiple unranked patterns by record key', () => {
+      const invalidPatternA = createMockPattern('Invalid objective A', {
+        answer_correctness: 0.99,
+      });
+      const invalidPatternZ = createMockPattern('Invalid objective Z', {
+        answer_correctness: 0.98,
+      });
+
+      renderWithContext({
+        patterns: {
+          z_invalid: invalidPatternZ,
+          ...mockStandardPatterns,
+          a_invalid: invalidPatternA,
+        },
+        pipelineRun: createMockPipelineRun(RuntimeStateKF.SUCCEEDED, 'faithfulness'),
+      });
+
+      const rows = screen.getAllByTestId(/^leaderboard-row-/);
+      const aRow = screen
+        .getByText('Invalid objective A')
+        .closest('[data-testid^="leaderboard-row-"]');
+      const zRow = screen
+        .getByText('Invalid objective Z')
+        .closest('[data-testid^="leaderboard-row-"]');
+      const aIndex = rows.indexOf(aRow as HTMLElement);
+      const zIndex = rows.indexOf(zRow as HTMLElement);
+
+      expect(aRow).toBeInTheDocument();
+      expect(zRow).toBeInTheDocument();
+      expect(aIndex).toBeLessThan(zIndex);
+    });
+
+    it('should keep every pattern unranked when no objective score is available', () => {
+      renderWithContext({
+        patterns: {
+          z_invalid: createMockPattern('Invalid objective Z', { answer_correctness: 0.98 }),
+          a_invalid: createMockPattern('Invalid objective A', { answer_correctness: 0.99 }),
+        },
+        pipelineRun: createMockPipelineRun(RuntimeStateKF.SUCCEEDED, 'faithfulness'),
+      });
+
+      expect(screen.getByTestId('rank-unranked-a_invalid')).toHaveTextContent('Unranked');
+      expect(screen.getByTestId('rank-unranked-z_invalid')).toHaveTextContent('Unranked');
+      expect(screen.queryByTestId('top-rank-label')).not.toBeInTheDocument();
     });
   });
 

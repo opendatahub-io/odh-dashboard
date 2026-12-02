@@ -9,7 +9,6 @@ import {
   type AutomlModel,
 } from '~/app/context/AutomlResultsContext';
 import type { PipelineRun } from '~/app/types';
-import type { ComponentStageMap } from '~/app/hooks/useComponentStageMap';
 
 // ============================================================================
 // Mock Data
@@ -81,8 +80,9 @@ describe('getAutomlContext', () => {
           prediction_length: 1,
           known_covariates_names: [],
         },
-        stageMapBestModel: undefined,
-        bestModelKey: undefined,
+        modelRankMap: { 'model-1': 1, 'model-2': 2 },
+        rankOneModelKey: 'model-1',
+        modelRanksAuthoritative: false,
       });
     });
 
@@ -116,8 +116,9 @@ describe('getAutomlContext', () => {
           prediction_length: 1,
           known_covariates_names: [],
         },
-        stageMapBestModel: undefined,
-        bestModelKey: undefined,
+        modelRankMap: {},
+        rankOneModelKey: undefined,
+        modelRanksAuthoritative: false,
       });
     });
 
@@ -164,62 +165,61 @@ describe('getAutomlContext', () => {
     });
   });
 
-  describe('best model derivation', () => {
-    const stageMapWithBestModel: ComponentStageMap = {
-      pipeline_id: 'pipeline',
-      description: '',
-      kfp_run_id: 'run-1',
-      published_at: '2026-01-01T00:00:00Z',
-      components: [
-        {
-          id: 'leaderboard_evaluation',
-          description: '',
-          stages: [
-            {
-              id: 'build_leaderboard',
-              description: 'Build leaderboard',
-              status: 'completed',
-              timestamp: '2026-01-01T00:00:00Z',
-              best_model: 'model-2',
-            },
-          ],
-        },
-      ],
-    };
-
-    it('should expose stageMapBestModel and bestModelKey from the component stage map', () => {
+  describe('rank derivation', () => {
+    it('should prefer backend rank one over a higher client-side metric', () => {
       const context = getAutomlContext({
         pipelineRun: createMockPipelineRun({ task_type: 'binary' }),
-        models: mockModels,
-        componentStageMap: stageMapWithBestModel,
+        models: {
+          'model-1': { ...mockModels['model-1'], rank: 2 },
+          'model-2': {
+            ...mockModels['model-2'],
+            rank: 1,
+            metrics: { test_data: { accuracy: 0.1 } },
+          },
+        },
       });
 
-      expect(context.stageMapBestModel).toBe('model-2');
-      expect(context.bestModelKey).toBe('model-2');
+      expect(context.rankOneModelKey).toBe('model-2');
+      expect(context.modelRankMap).toEqual({ 'model-1': 2, 'model-2': 1 });
+      expect(context.modelRanksAuthoritative).toBe(true);
     });
 
-    it('should leave bestModelKey undefined when stage map best_model is not in models', () => {
+    it('should fall back to metric order when artifact loading is incomplete', () => {
       const context = getAutomlContext({
         pipelineRun: createMockPipelineRun({ task_type: 'binary' }),
-        models: mockModels,
-        componentStageMap: {
-          ...stageMapWithBestModel,
-          components: [
-            {
-              ...stageMapWithBestModel.components[0],
-              stages: [
-                {
-                  ...stageMapWithBestModel.components[0].stages[0],
-                  best_model: 'UnknownModel',
-                },
-              ],
-            },
-          ],
+        models: {
+          'model-1': {
+            ...mockModels['model-1'],
+            rank: 2,
+            metrics: { test_data: { accuracy: 0.99 } },
+          },
+          'model-2': {
+            ...mockModels['model-2'],
+            rank: 1,
+            metrics: { test_data: { accuracy: 0.1 } },
+          },
+        },
+        resultsIncomplete: true,
+      });
+
+      expect(context.rankOneModelKey).toBe('model-1');
+      expect(context.modelRankMap).toEqual({ 'model-1': 1, 'model-2': 2 });
+      expect(context.modelRanksAuthoritative).toBe(false);
+    });
+
+    it('should not select a winner when all fallback metrics are unavailable', () => {
+      const context = getAutomlContext({
+        pipelineRun: createMockPipelineRun({ task_type: 'binary' }),
+        models: {
+          'model-1': {
+            ...mockModels['model-1'],
+            metrics: { test_data: {} },
+          },
         },
       });
 
-      expect(context.stageMapBestModel).toBe('UnknownModel');
-      expect(context.bestModelKey).toBeUndefined();
+      expect(context.modelRankMap).toEqual({});
+      expect(context.rankOneModelKey).toBeUndefined();
     });
   });
 

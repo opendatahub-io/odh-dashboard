@@ -11,7 +11,7 @@ export type TransformPipelineResult =
 
 export type TransformPipelineOptions = {
   modelsExpanded?: boolean;
-  /** Succeeded run with a known best model. */
+  /** Succeeded run with a resolved rank-one model. */
   winnerResolved?: boolean;
 };
 
@@ -24,6 +24,7 @@ export const buildBranchExpandOptions = (
   winnerModelLabel: data.winnerModelLabel,
   winnerModelKey: data.selectedModel,
   modelRanks: data.modelRanks,
+  modelRanksAreSynthetic: data.modelRanksAreSynthetic,
 });
 
 export const transformPipelineData = (

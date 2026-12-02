@@ -234,6 +234,56 @@ export function isPatternRankable(
   return typeof mean === 'number' && Number.isFinite(mean);
 }
 
+/** Returns the complete backend rank map, or undefined when metric fallback is required. */
+export function getCompletePatternRankMap(
+  patterns: Record<string, AutoragPattern>,
+): Record<string, number> | undefined {
+  const entries = Object.entries(patterns);
+  if (entries.length === 0) {
+    return undefined;
+  }
+
+  const rankMap: Record<string, number> = {};
+  const uniqueRanks = new Set<number>();
+  for (const [key, pattern] of entries) {
+    const rank = Object.hasOwn(pattern, 'rank') ? pattern.rank : undefined;
+    if (typeof rank !== 'number' || !Number.isSafeInteger(rank) || rank <= 0) {
+      return undefined;
+    }
+    if (uniqueRanks.has(rank)) {
+      return undefined;
+    }
+    uniqueRanks.add(rank);
+    rankMap[key] = rank;
+  }
+
+  for (let expectedRank = 1; expectedRank <= entries.length; expectedRank++) {
+    if (!uniqueRanks.has(expectedRank)) {
+      return undefined;
+    }
+  }
+
+  return rankMap;
+}
+
+export type PatternRankFallbackReason = 'legacy' | 'invalid';
+
+export type PatternRankMapOptions = {
+  /** Disable backend ranks when the artifact loader reports an incomplete result set. */
+  allowBackendRanks?: boolean;
+};
+
+export function getPatternRankFallbackReason(
+  patterns: Record<string, AutoragPattern>,
+): PatternRankFallbackReason {
+  const hasRankMetadata = Object.values(patterns).some(
+    (pattern) => Object.hasOwn(pattern, 'rank') && pattern.rank !== undefined,
+  );
+  return hasRankMetadata && getCompletePatternRankMap(patterns) === undefined
+    ? 'invalid'
+    : 'legacy';
+}
+
 /** Returns the mean score of the flagged objective metric, or zero for legacy fallback callers. */
 export function getOptimizedScore(pattern: AutoragPattern): number {
   const mean = getObjectiveMetric(pattern)?.scores.mean;
@@ -243,14 +293,22 @@ export function getOptimizedScore(pattern: AutoragPattern): number {
 export function computePatternRankMap(
   patterns: Record<string, AutoragPattern>,
   objectiveReference: ObjectiveReference = parseMetricReference(DEFAULT_OPTIMIZATION_METRIC),
+  options: PatternRankMapOptions = {},
 ): Record<string, number> {
+  const backendRankMap =
+    options.allowBackendRanks === false ? undefined : getCompletePatternRankMap(patterns);
+  if (backendRankMap !== undefined) {
+    return backendRankMap;
+  }
+
   const sorted = Object.entries(patterns)
     .filter(([, pattern]) => isPatternRankable(pattern, objectiveReference))
-    .toSorted(
-      ([, a], [, b]) =>
+    .toSorted(([keyA, a], [keyB, b]) => {
+      const metricComparison =
         getObjectiveMetric(b, objectiveReference)!.scores.mean! -
-        getObjectiveMetric(a, objectiveReference)!.scores.mean!,
-    );
+        getObjectiveMetric(a, objectiveReference)!.scores.mean!;
+      return metricComparison !== 0 ? metricComparison : keyA < keyB ? -1 : keyA > keyB ? 1 : 0;
+    });
   const map: Record<string, number> = {};
   sorted.forEach(([key], index) => {
     map[key] = index + 1;
@@ -262,17 +320,8 @@ export function resolveBestPatternKey(
   patterns: Record<string, AutoragPattern>,
   objectiveReference: ObjectiveReference = parseMetricReference(DEFAULT_OPTIMIZATION_METRIC),
 ): string | undefined {
-  const patternKeys = Object.keys(patterns).filter((key) =>
-    isPatternRankable(patterns[key], objectiveReference),
-  );
-  if (patternKeys.length === 0) {
-    return undefined;
-  }
-  return patternKeys.toSorted(
-    (a, b) =>
-      getObjectiveMetric(patterns[b], objectiveReference)!.scores.mean! -
-      getObjectiveMetric(patterns[a], objectiveReference)!.scores.mean!,
-  )[0];
+  const rankMap = computePatternRankMap(patterns, objectiveReference);
+  return Object.keys(rankMap).find((key) => rankMap[key] === 1);
 }
 
 export function compareOptimizedMetricValues(aVal: number | string, bVal: number | string): number {
@@ -302,15 +351,8 @@ export function compareOptimizedMetricValues(aVal: number | string, bVal: number
 export function orderPatternsByLeaderboardRank(
   patternKeys: string[],
   getOptimizedValue: (patternKey: string) => number | string,
-  bestPatternKey?: string,
 ): string[] {
-  const sorted = patternKeys.toSorted((a, b) =>
+  return patternKeys.toSorted((a, b) =>
     compareOptimizedMetricValues(getOptimizedValue(a), getOptimizedValue(b)),
   );
-
-  if (!bestPatternKey || !patternKeys.includes(bestPatternKey)) {
-    return sorted;
-  }
-
-  return [bestPatternKey, ...sorted.filter((key) => key !== bestPatternKey)];
 }

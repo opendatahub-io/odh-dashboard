@@ -3,6 +3,7 @@ import * as z from 'zod';
 import { useS3ListFilesQuery, useS3FileFetchers } from '@odh-dashboard/autox-core/ui/hooks';
 import { useAutoragOutputDir } from '~/app/hooks/useAutoragOutputDir';
 import type { PipelineRun } from '~/app/types';
+import { isSafeS3PathSegment } from '~/app/utilities/utils';
 
 /* eslint-disable camelcase */
 const ComponentStageMapStageSchema = z
@@ -50,6 +51,27 @@ type UseComponentStageMapReturn = {
 
 const TASK_ID = 'publish-component-stage-map';
 
+export function resolveComponentStageMapJsonPath(
+  prefixes: { prefix: string }[],
+  parentPrefix: string,
+): string | undefined {
+  const expectedPrefix = `${parentPrefix.replace(/\/+$/, '')}/`;
+  const validPrefixes = prefixes.filter(({ prefix }) => {
+    if (!prefix.startsWith(expectedPrefix) || !prefix.endsWith('/')) {
+      return false;
+    }
+    const relativeParts = prefix.slice(expectedPrefix.length).split('/').filter(Boolean);
+    return (
+      relativeParts.length === 0 ||
+      (relativeParts.length === 1 && isSafeS3PathSegment(relativeParts[0]))
+    );
+  });
+
+  return validPrefixes.length === 1
+    ? `${validPrefixes[0].prefix}component_stage_map/component_stage_map.json`
+    : undefined;
+}
+
 export function isTaskSucceeded(pipelineRun?: PipelineRun): boolean {
   const task = pipelineRun?.run_details?.task_details?.find(
     (td) => td.display_name === TASK_ID || td.task_id === TASK_ID,
@@ -67,7 +89,10 @@ export function useComponentStageMap(
 
   const taskSucceeded = isTaskSucceeded(pipelineRun);
 
-  const s3Prefix = taskSucceeded && runId ? `${rootDir}/${runId}/${TASK_ID}` : undefined;
+  const s3Prefix =
+    taskSucceeded && isSafeS3PathSegment(runId) && pipelineRun?.run_id === runId
+      ? `${rootDir}/${runId}/${TASK_ID}`
+      : undefined;
 
   const {
     data: s3Files,
@@ -76,17 +101,9 @@ export function useComponentStageMap(
   } = useS3ListFilesQuery(namespace, s3Prefix);
 
   // Discover the nondeterministic ID directory
-  const stageMapJsonPath = (() => {
-    const prefixes = s3Files?.common_prefixes ?? [];
-    if (prefixes.length === 0) {
-      return undefined;
-    }
-    const prefix = prefixes[0]?.prefix;
-    if (!prefix) {
-      return undefined;
-    }
-    return `${prefix}component_stage_map/component_stage_map.json`;
-  })();
+  const stageMapJsonPath = s3Prefix
+    ? resolveComponentStageMapJsonPath(s3Files?.common_prefixes ?? [], s3Prefix)
+    : undefined;
 
   const {
     data: componentStageMap,

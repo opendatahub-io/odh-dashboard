@@ -260,7 +260,7 @@ const modelTerminusExtras = (
   }
 
   const winnerRank = resolveModelRank(topologyNode, options.modelRanks);
-  if (winnerRank) {
+  if (winnerRank && !options.modelRanksAreSynthetic) {
     extras.winnerRank = winnerRank;
     extras.showWinnerStar = winnerRank === 1;
   }
