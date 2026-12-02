@@ -56,6 +56,7 @@ const resultsDir = path.resolve(
 const isCI = !!env.CI;
 
 const buildMaaSPortalSetupResult = (prepared: ReturnType<typeof setupMaaSPortalE2E>) => ({
+  kubeconfig: prepared.kubeconfig,
   portalUrl: prepared.portalUrl,
   tenantName: prepared.tenantName,
   tenantNamespace: prepared.tenantNamespace,
@@ -167,7 +168,23 @@ export default defineConfig({
           }
         }
       };
-      process.once('exit', cleanupPortal);
+      process.once('exit', () => {
+        try {
+          cleanupPortal();
+        } catch (error) {
+          console.error('[MaaS Portal E2E] Cleanup failed while Cypress was exiting.', error);
+        }
+      });
+      const cleanupOnSignal = (signal: 'SIGINT' | 'SIGTERM'): void => {
+        try {
+          cleanupPortal();
+        } catch (error) {
+          console.error(`[MaaS Portal E2E] Cleanup failed after ${signal}.`, error);
+        }
+        process.exit(signal === 'SIGINT' ? 130 : 143);
+      };
+      process.once('SIGINT', () => cleanupOnSignal('SIGINT'));
+      process.once('SIGTERM', () => cleanupOnSignal('SIGTERM'));
       const deleteOCISecretFile = (filePath: string): void => {
         if (ociSecretFiles.has(filePath)) {
           fs.rmSync(path.dirname(filePath), { recursive: true, force: true });

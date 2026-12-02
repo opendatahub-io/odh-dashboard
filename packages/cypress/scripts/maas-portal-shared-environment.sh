@@ -95,10 +95,17 @@ save_state() {
 }
 
 restore_tenant() {
-  local original_oidc current_oidc
-  original_oidc="$(jq -r '.originalOidc // empty' "$STATE_FILE")"
-  current_oidc="$(oc get aitenant "$TENANT_NAME" -n "$TENANT_NAMESPACE" -o json |
-    jq -r '.spec.oidc // empty')"
+  local original_oidc current_oidc tenant_json
+  original_oidc="$(jq -er '
+    if (.originalOidc | type) == "string" then .originalOidc
+    else error("state file has no string originalOidc") end
+  ' "$STATE_FILE")" || return 1
+  if [[ -n "$original_oidc" ]]; then
+    jq -e --argjson oidc "$original_oidc" '($oidc | type) == "object"' \
+      >/dev/null || return 1
+  fi
+  tenant_json="$(oc get aitenant "$TENANT_NAME" -n "$TENANT_NAMESPACE" -o json)" || return 1
+  current_oidc="$(jq -c '.spec.oidc // empty' <<<"$tenant_json")" || return 1
   if [[ -n "$original_oidc" ]]; then
     if [[ "$original_oidc" != "$current_oidc" ]]; then
       oc patch aitenant "$TENANT_NAME" -n "$TENANT_NAMESPACE" --type=json \
@@ -279,7 +286,6 @@ configure_realm() {
     --arg clientSecret "$client_secret" \
     --arg redirect "${portal}/oauth2/callback" \
     --arg origin "$portal" \
-    --arg organization "${MAAS_PORTAL_ORGANIZATION_ID:?MAAS_PORTAL_ORGANIZATION_ID is required}" \
     --arg extraGroup "portal-e2e-users" '
       .users |= map(
         . as $user |
@@ -296,17 +302,13 @@ configure_realm() {
       if .realm == "tenant-a" then
         .groups += [
           {name:"ai-grid-users"},
-          {name:($organization + ":ai-grid-users")},
-          {name:($organization + ":ai-grid-admins")},
-          {name:($organization + ":portal-e2e-users")}
+          {name:$extraGroup}
         ] |
         .users |= map(
           if .username == "grid_admin" then
-            .groups += ["ai-grid-users", ($organization + ":ai-grid-users"),
-                        ($organization + ":ai-grid-admins"), ($organization + ":portal-e2e-users")]
+            .groups += ["ai-grid-users", $extraGroup]
           elif .username == "grid_non_admin" then
-            .groups = ["ai-grid-users", ($organization + ":ai-grid-users"),
-                       ($organization + ":portal-e2e-users")]
+            .groups = [$extraGroup]
           else . end
         ) |
         .clients += [(.clients[] | select(.clientId == "test-client") |
@@ -398,14 +400,28 @@ wait_for_portal() {
 }
 
 cleanup() {
-  local cleanup_failed=0
+  local cleanup_failed=0 client_secret_name workload_namespace namespace
   if [[ -f "$STATE_FILE" ]]; then
+    jq -e '
+      (.namespace | (type == "string" and length > 0)) and
+      (.tenantName | (type == "string" and length > 0)) and
+      (.tenantNamespace | (type == "string" and length > 0)) and
+      (.workloadNamespace | (type == "string" and length > 0)) and
+      (.clientSecretName | (type == "string" and length > 0)) and
+      (.originalOidc | type == "string")
+    ' "$STATE_FILE" >/dev/null ||
+      fail "Cleanup state is invalid; preserving it for recovery: $STATE_FILE"
+    namespace="$(jq -r '.namespace' "$STATE_FILE")"
+    TENANT_NAME="$(jq -r '.tenantName' "$STATE_FILE")"
+    TENANT_NAMESPACE="$(jq -r '.tenantNamespace' "$STATE_FILE")"
+    workload_namespace="$(jq -r '.workloadNamespace' "$STATE_FILE")"
+    client_secret_name="$(jq -r '.clientSecretName' "$STATE_FILE")"
     # If restoring OIDC fails, retain the issuer, Secret, and state for retry.
     restore_tenant || fail "Could not restore AITenant OIDC; recovery state remains in $STATE_FILE"
-    oc delete secret "$(jq -r '.clientSecretName' "$STATE_FILE")" \
-      -n "$(jq -r '.workloadNamespace' "$STATE_FILE")" \
+    oc delete secret "$client_secret_name" \
+      -n "$workload_namespace" \
       --ignore-not-found >/dev/null || cleanup_failed=1
-    oc delete namespace "$(jq -r '.namespace' "$STATE_FILE")" \
+    oc delete namespace "$namespace" \
       --ignore-not-found --wait=true >/dev/null || cleanup_failed=1
     if (( ! cleanup_failed )); then
       rm -f "$STATE_FILE"
@@ -427,6 +443,8 @@ fi
 [[ "$MODE" == setup ]] || fail "Usage: $0 [setup|cleanup]"
 
 trap 'status=$?; trap - EXIT; if (( status != 0 )); then cleanup; fi' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 oc wait --for=condition=Programmed "gateway/${GATEWAY_NAME}" \
   -n "$GATEWAY_NAMESPACE" --timeout=5m >/dev/null

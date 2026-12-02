@@ -44,8 +44,8 @@ const upstreamPortalIdentity = (): { organizationId: string; userGroups: string[
   }
   return {
     organizationId,
-    // MaaS subscription and policy subjects use organization/group names.
-    userGroups: [`${organizationId}/ai-grid-users`, `${organizationId}/portal-e2e-users`],
+    // The Portal test subscription is intentionally restricted to its dedicated group.
+    userGroups: [`${organizationId}/portal-e2e-users`],
   };
 };
 
@@ -170,6 +170,7 @@ const setupClusterAccess = (variables: TestVariables): NodeJS.ProcessEnv => {
 
 export const setupMaaSPortalE2E = (): {
   environment: NodeJS.ProcessEnv;
+  kubeconfig: string;
   portalUrl: string;
   tenantName: string;
   tenantNamespace: string;
@@ -235,6 +236,7 @@ export const setupMaaSPortalE2E = (): {
     }
     return {
       environment,
+      kubeconfig,
       portalUrl,
       tenantName: environment.MAAS_PORTAL_E2E_TENANT_NAME,
       tenantNamespace,

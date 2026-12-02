@@ -350,6 +350,8 @@ export type TestConfig = {
   // BYOIDC cluster authentication settings
   CLUSTER_AUTH?: string;
   CLUSTER_OIDC_ISSUER?: string;
+  // Explicit opt-in for the MaaS Portal OIDC E2E, which temporarily changes the default tenant issuer.
+  ENABLE_MAAS_PORTAL_E2E?: boolean;
   FILEMAPPING?: FileMapping;
 };
 

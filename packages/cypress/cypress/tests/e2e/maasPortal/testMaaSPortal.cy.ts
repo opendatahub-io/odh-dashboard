@@ -11,8 +11,8 @@ import {
   createPortalProviderCASecret,
   createMaaSSubscription,
   waitForMaaSModelReady,
+  setMaaSPortalE2EKubeconfig,
 } from '../../../utils/oc_commands/maas';
-import { ensureAdminOcSession } from '../../../utils/oc_commands/baseCommands';
 import { generateTestUUID } from '../../../utils/uuidGenerator';
 import {
   apiKeysPage,
@@ -43,6 +43,7 @@ const subscriptionFixture = 'resources/maas/MaaSSubscriptionPortal.yaml';
 const authPolicyFixture = 'resources/maas/MaaSAuthPolicyPortal.yaml';
 const configuredClusterAuth = Cypress.env('CLUSTER_AUTH') as string | undefined;
 type PortalSetupDetails = {
+  kubeconfig: string;
   portalUrl: string;
   tenantName: string;
   tenantNamespace: string;
@@ -58,12 +59,21 @@ describe('MaaS Portal role access and API-key lifecycle', () => {
   let portalDetails: PortalSetupDetails | undefined;
   let keyCreationAttempted = false;
 
-  before(() => {
+  before(function enableMaaSPortalE2E() {
+    if (Cypress.env('ENABLE_MAAS_PORTAL_E2E') !== true) {
+      Cypress.log({
+        name: 'skip',
+        message:
+          'Set ENABLE_MAAS_PORTAL_E2E=true to run the cluster-mutating MaaS Portal OIDC E2E.',
+      });
+      this.skip();
+    }
     Cypress.env('CLUSTER_AUTH', 'oidc');
     cy.step('Prepare MaaS Portal OIDC and cluster access');
     cy.task<PortalSetupDetails>('maasPortalSetup', null, { timeout: 1200000, log: false }).then(
       (details) => {
         portalDetails = details;
+        setMaaSPortalE2EKubeconfig(details.kubeconfig);
         projectName = details.tenantNamespace;
         const accessReplacements = {
           MAAS_NAMESPACE: projectName,
@@ -72,7 +82,6 @@ describe('MaaS Portal role access and API-key lifecycle', () => {
         };
 
         cy.step('Create an isolated ExternalModel simulator stack for the portal test');
-        ensureAdminOcSession();
         createPortalInferenceSimulator(projectName, modelName);
         createExternalProviderSecret(projectName, modelName);
         createPortalProviderCASecret(details.apiGatewayNamespace, `${modelName}-ca`);
@@ -115,6 +124,7 @@ describe('MaaS Portal role access and API-key lifecycle', () => {
   });
 
   after(() => {
+    setMaaSPortalE2EKubeconfig(undefined);
     Cypress.env('CLUSTER_AUTH', configuredClusterAuth ?? '');
     if (!portalDetails) {
       return;
@@ -148,7 +158,17 @@ describe('MaaS Portal role access and API-key lifecycle', () => {
 
   it(
     'validates role access, API-key creation and revocation, and revoked-key authorization',
-    { tags: ['@Smoke', '@Dashboard', '@MaaS', '@MaaSPortal', '@MaaSAccess', '@Maintain'] },
+    {
+      tags: [
+        '@Smoke',
+        '@Dashboard',
+        '@MaaS',
+        '@MaaSPortal',
+        '@MaaSAccess',
+        '@Maintain',
+        '@NonConcurrent',
+      ],
+    },
     () => {
       if (!portalDetails) {
         throw new Error('MaaS Portal setup did not complete');
@@ -248,7 +268,8 @@ describe('MaaS Portal role access and API-key lifecycle', () => {
       cy.step('Switch to the administrator MaaS Portal session and revoke the created API key');
       maasPortalPage.loginWithCachedSession(portalUrl, adminUser, testSuffix);
       maasPortalPage.findNavLink('API keys').should('be.visible').click();
-      cy.get('[data-testid="app-page-title"], .pf-v6-c-alert', { timeout: 30000 })
+      maasPortalPage
+        .findPageTitleOrAlert()
         .should('be.visible')
         .then(($element) => {
           if ($element.hasClass('pf-v6-c-alert')) {
