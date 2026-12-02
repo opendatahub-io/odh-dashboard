@@ -10,7 +10,7 @@ describe('UserMenu', () => {
     expect(screen.getByTestId('user-menu-toggle')).toHaveAccessibleName('dev@redhat.com');
   });
 
-  it.each([undefined, ''])('should show the fallback for userName %p', (userName) => {
+  it.each([undefined, '', ' \t '])('should show the fallback for userName %p', (userName) => {
     render(<UserMenu userName={userName} onSignOut={jest.fn()} />);
 
     expect(screen.getByTestId('user-menu-toggle')).toHaveAccessibleName('User');

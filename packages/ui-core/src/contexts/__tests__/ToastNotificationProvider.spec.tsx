@@ -86,9 +86,7 @@ describe('ToastNotificationProvider', () => {
     );
 
     fireEvent.click(screen.getByTestId('emit-success'));
-    fireEvent.click(
-      screen.getByTestId('toast-notification-alert').querySelector('button') as HTMLElement,
-    );
+    fireEvent.click(screen.getByRole('button', { name: /^Close/ }));
 
     expect(screen.queryByTestId('toast-notification-alert')).not.toBeInTheDocument();
   });
