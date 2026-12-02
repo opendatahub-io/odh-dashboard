@@ -239,6 +239,18 @@ func TestStaticHandler_ShellDocumentsGetCSP(t *testing.T) {
 		0600,
 	))
 	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, "app.abc123.js"), []byte("console.log(1)"), 0600))
+	require.NoError(t, os.Mkdir(filepath.Join(tmpDir, "sub"), 0750))
+	require.NoError(t, os.WriteFile(
+		filepath.Join(tmpDir, "sub", "test.html"),
+		[]byte(`<html><body>stub</body></html>`),
+		0600,
+	))
+	require.NoError(t, os.Mkdir(filepath.Join(tmpDir, "generated"), 0750))
+	require.NoError(t, os.WriteFile(
+		filepath.Join(tmpDir, "generated", constants.IndexHTMLFileName),
+		[]byte(`<html><body>static</body></html>`),
+		0600,
+	))
 
 	app := newTestApp(func(a *App) { a.config.StaticAssetsDir = tmpDir })
 	ts := httptest.NewServer(app.Routes())
@@ -279,6 +291,22 @@ func TestStaticHandler_ShellDocumentsGetCSP(t *testing.T) {
 		require.Equal(t, http.StatusOK, resp.StatusCode)
 		assertNoContentSecurityPolicy(t, resp.Header)
 	})
+
+	// Only the SPA entry document gets the policy. Other HTML files are static assets the
+	// server hands over verbatim, matching Node, which serves them through @fastify/static
+	// without a CSP.
+	for _, path := range []string{"/sub/test.html", "/generated/" + constants.IndexHTMLFileName} {
+		t.Run("static HTML "+path, func(t *testing.T) {
+			resp, err := http.Get(ts.URL + path)
+			require.NoError(t, err)
+			defer resp.Body.Close()
+
+			require.Equal(t, http.StatusOK, resp.StatusCode)
+			assert.Equal(t, "text/html; charset=utf-8", resp.Header.Get(constants.HeaderContentType))
+			assertNoContentSecurityPolicy(t, resp.Header)
+			assertBrowserSecurityHeaders(t, resp.Header)
+		})
+	}
 }
 
 // A handler that writes a body without an explicit WriteHeader still gets the policy: the

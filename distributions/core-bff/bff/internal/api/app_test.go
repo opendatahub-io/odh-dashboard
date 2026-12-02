@@ -211,8 +211,10 @@ func TestRoutes_NestedIndexHTMLIsCacheable(t *testing.T) {
 	defer resp.Body.Close()
 
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
-	// Nested index.html is a real static file, not the SPA entry — keep static no-cache.
+	// Nested index.html is a real static file, not the SPA entry — keep static no-cache
+	// and do not attach the SPA document's CSP to it.
 	assert.Equal(t, constants.CacheControlNo, resp.Header.Get(constants.HeaderCacheControl))
+	assertNoContentSecurityPolicy(t, resp.Header)
 }
 
 func TestRoutes_StaticFileCachePolicies(t *testing.T) {

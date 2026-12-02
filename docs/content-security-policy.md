@@ -11,7 +11,8 @@ It is attached only to documents a server renders itself: the SPA shell for `/` 
 `text/html` deep link, on the Node backend and on the Go core-bff (which also serves the
 `core-bff`, `rhaii`, and `maas-portal` UIs). Proxied upstream HTML (`/mlflow`, module
 documents) and the dev-only Swagger UI keep their own headers; JSON APIs and static assets are
-unchanged.
+unchanged. Static HTML files other than the entry `index.html` are assets, not the shell, so
+they are served without the policy (parity: Node's `@fastify/static` routes do not add it).
 
 - RFE: [RHAIRFE-3516](https://redhat.atlassian.net/browse/RHAIRFE-3516)
 - Strategy: [RHAISTRAT-3029](https://redhat.atlassian.net/browse/RHAISTRAT-3029)

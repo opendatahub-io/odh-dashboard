@@ -50,6 +50,8 @@ describe('app static and view wiring', () => {
     fs.writeFileSync(path.join(publicDir, 'vendor.js'), 'console.log(2);');
     fs.writeFileSync(path.join(publicDir, 'logo.png'), 'png');
     fs.writeFileSync(path.join(publicDir, 'rhoai-favicon.svg'), '<svg/>');
+    fs.mkdirSync(path.join(publicDir, 'sub'));
+    fs.writeFileSync(path.join(publicDir, 'sub', 'test.html'), '<html><body>stub</body></html>');
   });
 
   afterAll(() => {
@@ -221,6 +223,17 @@ describe('app static and view wiring', () => {
       for (const response of [health, hashed, unhashed, image]) {
         expectNoCsp(response.headers);
       }
+    });
+
+    // Only the SPA entry document gets the policy. Other HTML files are static assets
+    // handed over verbatim by @fastify/static, and the Go core-bff mirrors this.
+    it('should not set a CSP on static HTML files other than the entry document', async () => {
+      const response = await app.inject({ method: 'GET', url: '/sub/test.html' });
+
+      expect(response.statusCode).toBe(200);
+      expect(response.headers['content-type']).toContain('text/html');
+      expectBrowserSecurityHeaders(response.headers);
+      expectNoCsp(response.headers);
     });
 
     it('should keep host static file cache policies', async () => {

@@ -147,13 +147,14 @@ func addVary(h http.Header, names ...string) {
 
 // withDocumentCSP applies the CSP to the HTML documents served by next.
 //
-// It is mounted only on the SPA static handler, which is where this server produces its own
-// documents: index.html for `/`, for a direct index.html request, and as the fallback that
-// renders deep links. Other handlers can also return HTML, but those documents are not this
-// application's shell and own their own headers — module proxy replies belong to an upstream
-// UI (for example the MLflow document), and the Swagger UI page is dev-only tooling.
-// Attaching the dashboard policy to them would impose `frame-ancestors 'none'` and
-// `script-src 'self'` on a document this project does not control.
+// It is mounted only on the handler that renders the SPA shell (index.html) — for `/`,
+// for a direct index.html request, and as the fallback that renders deep links. Other
+// handlers can also return HTML, but those documents are not this application's shell and
+// own their own headers — static `.html` files in the assets directory are served verbatim
+// like Node's @fastify/static routes, module proxy replies belong to an upstream UI (for
+// example the MLflow document), and the Swagger UI page is dev-only tooling. Attaching the
+// dashboard policy to them would impose `frame-ancestors 'none'` and `script-src 'self'` on
+// a document this project does not control.
 //
 // The content type is only known once the handler writes the status line, hence the wrapper.
 func withDocumentCSP(next http.Handler) http.Handler {

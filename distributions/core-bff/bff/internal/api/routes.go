@@ -27,7 +27,7 @@ const (
 // Routes builds the full HTTP handler tree: API router, proxies, static files, and middleware.
 func (app *App) Routes() http.Handler {
 	serviceMux := app.newServiceMux()
-	staticHandler := withDocumentCSP(app.newStaticHandler())
+	staticHandler := app.newStaticHandler()
 	return httpcontract.Middleware(app.EnableTelemetry(app.SetSecurityHeaders(app.RecoverPanic(app.EnableCORS(app.newCombinedMux(serviceMux, staticHandler))))), app.logger)
 }
 
@@ -73,13 +73,19 @@ func (app *App) newServiceMux() *http.ServeMux {
 // newStaticHandler creates the SPA static file server with index.html fallback.
 // Cache-Control mirrors Node: SPA shell (`/` and missing-path fallback) is no-store;
 // real static files use getCacheControlForStaticFile (hashed / short / no-cache).
+//
+// The CSP is applied only to the shell rendered by serveIndexHTML, never to static files.
+// Node serves any non-entry HTML file (for example a nested `sub/test.html`) through
+// @fastify/static without a policy, and the document CSP belongs only to the SPA entry
+// document, so wrapping the whole static handler would over-apply it.
 func (app *App) newStaticHandler() http.Handler {
 	staticDir := http.Dir(app.config.StaticAssetsDir)
 	fileServer := http.FileServer(staticDir)
+	shellHandler := withDocumentCSP(http.HandlerFunc(app.serveIndexHTML))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctxLogger := helpers.GetContextLoggerFromReq(r)
 		if isShellDocumentPath(r.URL.Path) {
-			app.serveIndexHTML(w, r)
+			shellHandler.ServeHTTP(w, r)
 			return
 		}
 		if f, err := staticDir.Open(r.URL.Path); err == nil {
@@ -90,7 +96,7 @@ func (app *App) newStaticHandler() http.Handler {
 			return
 		}
 		ctxLogger.Debug("Static asset not found, serving index.html", slog.String("path", r.URL.Path))
-		app.serveIndexHTML(w, r)
+		shellHandler.ServeHTTP(w, r)
 	})
 }
 
