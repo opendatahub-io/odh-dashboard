@@ -183,10 +183,21 @@ const GuardrailsPage: React.FC = () => {
               templates={templates}
               templatesLoaded={templatesLoaded}
               templatesError={templatesError}
-              onSelect={(template) =>
-                template &&
-                navigate(guardrailsCatalogDetailRoute(template.name, template.namespace))
-              }
+              onSelect={(template) => {
+                if (!template) {
+                  return;
+                }
+                // A deep-linked project (URL) the user is viewing must
+                // remain the creation target on the catalog detail page:
+                // the detail page resolves the target from the preferred
+                // namespace, so persist the resolved project before
+                // navigating.
+                if (urlNamespace && urlNamespace !== preferredNamespace?.name) {
+                  const match = namespaces.find((ns) => ns.name === urlNamespace);
+                  updatePreferredNamespace(match ?? { name: urlNamespace });
+                }
+                navigate(guardrailsCatalogDetailRoute(template.name, template.namespace));
+              }}
             />
           </Tab>
           <Tab

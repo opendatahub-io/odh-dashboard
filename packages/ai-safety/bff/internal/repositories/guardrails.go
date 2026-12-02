@@ -326,6 +326,14 @@ func (r *GuardrailsRepository) DeleteConfiguration(
 		return fmt.Errorf("error fetching guardrail configuration %s: %w", name, err)
 	}
 
+	// A ConfigMap without the configuration label is not a
+	// configuration at all — report NotFound rather than confirming it
+	// exists.
+	if configMap.Labels["opendatahub.io/guardrails-configuration"] != "true" {
+		return apierrors.NewNotFound(
+			schema.GroupResource{Group: "", Resource: "configmaps"}, name)
+	}
+
 	// Configurations not created by the dashboard are rejected, matching
 	// the update path — hand-authored ConfigMaps are visible in the
 	// Configurations tab but not managed by it.
@@ -350,6 +358,38 @@ func (r *GuardrailsRepository) DeleteConfiguration(
 			return err
 		}
 		return err
+	}
+	return nil
+}
+
+// validateDirectServerModels rejects requests that would newly host a
+// model-requiring configuration on a direct server with no model: the
+// rails call the main LLM, and neither the configuration's own main
+// model nor a server-wide model resolves one. Configurations already
+// hosted on the server are exempt — they ride its existing wiring.
+func (r *GuardrailsRepository) validateDirectServerModels(
+	client k8s.KubernetesClientInterface,
+	ctx context.Context,
+	namespace string,
+	request models.GuardrailServerApplyRequest,
+	alreadyHosted map[string]bool,
+	serverModelWired bool,
+) error {
+	modelless := make([]string, 0, len(request.Configurations))
+	for _, config := range request.Configurations {
+		if alreadyHosted[config.ConfigurationName] {
+			continue
+		}
+		entry := models.GuardrailNemoConfig{ConfigMaps: []string{config.ConfigurationName}}
+		if configRailsRequireModel(client, ctx, namespace, entry) &&
+			resolveConfigMainModel(client, ctx, namespace, entry) == "" {
+			modelless = append(modelless, config.ConfigurationName)
+		}
+	}
+	if len(modelless) > 0 && !serverModelWired {
+		return fmt.Errorf(
+			"direct server requires a model for configuration(s) %s — set a server-wide model or give the configurations their own",
+			strings.Join(modelless, ", "))
 	}
 	return nil
 }
@@ -443,22 +483,12 @@ func (r *GuardrailsRepository) ApplyServer(
 
 		// Direct servers forward messages to a model: creating one
 		// without a server-wide model fails at request time for any
-		// configuration whose rails call the main LLM. Enforce it here
-		// too, so API consumers get the same guardrail the editor
-		// enforces — the error names the offending configurations.
-		if integrationMode == constants.IntegrationModeDirect && wiring == nil {
-			modelless := make([]string, 0, len(request.Configurations))
-			for _, config := range request.Configurations {
-				if configRailsRequireModel(client, ctx, namespace, models.GuardrailNemoConfig{
-					ConfigMaps: []string{config.ConfigurationName},
-				}) {
-					modelless = append(modelless, config.ConfigurationName)
-				}
-			}
-			if len(modelless) > 0 {
-				return nil, fmt.Errorf(
-					"direct server creation requires a model for configuration(s) %s — set a server-wide model or give the configurations their own",
-					strings.Join(modelless, ", "))
+		// configuration whose rails call the main LLM and carries no
+		// model of its own. Enforced here too, so API consumers get the
+		// same guardrail the editor enforces.
+		if integrationMode == constants.IntegrationModeDirect {
+			if err := r.validateDirectServerModels(client, ctx, namespace, request, nil, wiring != nil); err != nil {
+				return nil, err
 			}
 		}
 
@@ -514,6 +544,28 @@ func (r *GuardrailsRepository) ApplyServer(
 			}
 
 			attemptEntries, _, _ := unstructured.NestedSlice(item.Object, "spec", "nemoConfigs")
+
+			// Direct servers: configurations newly hosted by this request
+			// must resolve a model — their own or the server's
+			// MAIN_MODEL_BASE_URL — checked against the fresh state so a
+			// concurrent addition is not falsely accused.
+			if item.GetAnnotations()[constants.IntegrationModeAnnotation] == constants.IntegrationModeDirect {
+				currentlyHosted := map[string]bool{}
+				for _, e := range attemptEntries {
+					if raw, ok := e.(map[string]interface{}); ok {
+						if configMaps, ok := raw["configMaps"].([]interface{}); ok {
+							for _, cm := range configMaps {
+								if cmName, ok := cm.(string); ok {
+									currentlyHosted[cmName] = true
+								}
+							}
+						}
+					}
+				}
+				if err := r.validateDirectServerModels(client, ctx, namespace, request, currentlyHosted, hasMainModelBaseURL(item)); err != nil {
+					return nil, err
+				}
+			}
 			var attemptConfigs []interface{}
 			if request.AttachOnly {
 				// Add-only: merge into whatever the server currently
@@ -1009,6 +1061,13 @@ func railFlowName(flow string) string {
 func promptTasksFromFiles(files map[string]string) map[string]bool {
 	tasks := map[string]bool{}
 	for key, content := range files {
+		// The config.yaml in the set is the file being REPLACED — its
+		// prompts are about to disappear and must not satisfy the
+		// requirement. Only the other files (a prompts.yml among them)
+		// ride along.
+		if key == constants.GuardrailsConfigYAMLKey {
+			continue
+		}
 		if !strings.HasSuffix(key, ".yaml") && !strings.HasSuffix(key, ".yml") {
 			continue
 		}
@@ -1179,6 +1238,13 @@ func (r *GuardrailsRepository) UpdateConfiguration(
 			return nil, err
 		}
 		return nil, fmt.Errorf("error fetching guardrail template %s: %w", name, err)
+	}
+	// A ConfigMap without the configuration label is not a
+	// configuration at all — report NotFound rather than confirming it
+	// exists.
+	if configMap.Labels["opendatahub.io/guardrails-configuration"] != "true" {
+		return nil, apierrors.NewNotFound(
+			schema.GroupResource{Group: "", Resource: "configmaps"}, name)
 	}
 	if configMap.Labels[constants.DashboardManagedLabel] != "true" {
 		return nil, &NotDashboardManagedError{Name: name}
@@ -1416,6 +1482,19 @@ func (r *GuardrailsRepository) AttachConfigurationToServer(
 		if integrationMode != constants.IntegrationModeGateway && integrationMode != constants.IntegrationModeDirect {
 			return nil, fmt.Errorf("invalid integration mode %q: must be %q or %q",
 				integrationMode, constants.IntegrationModeGateway, constants.IntegrationModeDirect)
+		}
+
+		// Direct servers: the same model requirement the apply path
+		// enforces, before the CR is created.
+		if integrationMode == constants.IntegrationModeDirect {
+			applyRequest := models.GuardrailServerApplyRequest{
+				Configurations: []models.GuardrailConfigSpec{
+					{ConfigurationName: request.ConfigurationName},
+				},
+			}
+			if err := r.validateDirectServerModels(client, ctx, namespace, applyRequest, nil, wiring != nil); err != nil {
+				return nil, err
+			}
 		}
 
 		// Create the server with this configuration as its first.

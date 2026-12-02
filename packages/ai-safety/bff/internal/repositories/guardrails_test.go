@@ -1473,6 +1473,86 @@ func TestApplyServerDirectCreateRequiresModelForSelfCheckConfigs(t *testing.T) {
 	require.NoError(t, err)
 }
 
+func TestApplyServerDirectCreateOwnModelExempts(t *testing.T) {
+	// A self-check configuration carrying its own main model is valid on
+	// a direct server with no server-wide model — the rails need a model
+	// and the configuration brings one.
+	selfCheckYAML := "models:\n  - type: main\n    engine: openai\n    model: my-model\n    parameters:\n      base_url: https://my-model.my-ns.svc.cluster.local:8000/v1\nrails:\n  input:\n    flows:\n      - self check input\n"
+	selfCheckCM := testConfigMap("test-ns", "wired-self-check",
+		map[string]string{"opendatahub.io/guardrails-configuration": "true", "opendatahub.io/dashboard": "true"},
+		map[string]string{"config.yaml": selfCheckYAML})
+	client := &fakeGuardrailsClient{configMaps: []corev1.ConfigMap{selfCheckCM}}
+
+	repo := NewGuardrailsRepository(nil)
+	_, err := repo.ApplyServer(client, context.Background(), "test-ns", "my-direct-server",
+		models.GuardrailServerApplyRequest{
+			IntegrationMode: constants.IntegrationModeDirect,
+			Configurations: []models.GuardrailConfigSpec{
+				{ConfigurationName: "wired-self-check", Default: true},
+			},
+		})
+	require.NoError(t, err, "a configuration-level model satisfies the requirement")
+}
+
+func TestApplyServerDirectUpdateRejectsUnwiredSelfCheck(t *testing.T) {
+	// A direct server created with checks-only configurations can later
+	// receive an unwired self-check configuration through an API update —
+	// the update path must refuse it, matching creation.
+	checksOnlyYAML := "rails:\n  input:\n    flows:\n      - hf classifier check input\n"
+	selfCheckYAML := "rails:\n  input:\n    flows:\n      - self check input\n"
+	checksOnlyCM := testConfigMap("test-ns", "checks-only",
+		map[string]string{"opendatahub.io/guardrails-configuration": "true", "opendatahub.io/dashboard": "true"},
+		map[string]string{"config.yaml": checksOnlyYAML})
+	selfCheckCM := testConfigMap("test-ns", "unwired-self-check",
+		map[string]string{"opendatahub.io/guardrails-configuration": "true", "opendatahub.io/dashboard": "true"},
+		map[string]string{"config.yaml": selfCheckYAML})
+	cr := deploymentCR()
+	require.NoError(t, unstructured.SetNestedField(cr.Object, constants.IntegrationModeDirect, "metadata", "annotations", constants.IntegrationModeAnnotation))
+	require.NoError(t, unstructured.SetNestedSlice(cr.Object, []interface{}{
+		map[string]interface{}{
+			"name":       "checks-only-entry",
+			"configMaps": []interface{}{"checks-only"},
+			"default":    true,
+		},
+	}, "spec", "nemoConfigs"))
+	client := &fakeGuardrailsClient{
+		configMaps:     []corev1.ConfigMap{checksOnlyCM, selfCheckCM},
+		nemoGuardrails: []unstructured.Unstructured{cr},
+	}
+
+	repo := NewGuardrailsRepository(nil)
+	_, err := repo.ApplyServer(client, context.Background(), "test-ns", "my-guardrails",
+		models.GuardrailServerApplyRequest{
+			AttachOnly: true,
+			Configurations: []models.GuardrailConfigSpec{
+				{ConfigurationName: "unwired-self-check"},
+			},
+		})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "unwired-self-check")
+	assert.Contains(t, err.Error(), "requires a model")
+
+	// The already-hosted checks-only configuration is not accused.
+	assert.NotContains(t, err.Error(), "checks-only")
+}
+
+func TestUpdateConfigurationRemovedInlinePromptRejected(t *testing.T) {
+	// An edit that removes the inline prompt while keeping the
+	// self-check flow must fail: the OLD config.yaml (about to be
+	// replaced) must not satisfy the requirement through the sibling
+	// lookup.
+	withPrompt := "prompts:\n  - task: self_check_input\n    content: check\nrails:\n  input:\n    flows:\n      - self check input\n"
+	withoutPrompt := "rails:\n  input:\n    flows:\n      - self check input\n"
+	client := dashboardManagedUserTemplate()
+	client.configMaps[0].Data["config.yaml"] = withPrompt
+
+	repo := NewGuardrailsRepository(nil)
+	_, err := repo.UpdateConfiguration(client, context.Background(), "test-ns", "my-template",
+		models.GuardrailConfigurationUpsertRequest{ConfigYAML: withoutPrompt})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "self_check_input")
+}
+
 func TestApplyServerAttachOnlyMergesWithoutReplacing(t *testing.T) {
 	// Attach-only adds the requested configuration and leaves the hosted
 	// set untouched — the hosted entry keeps its ID, ConfigMaps, and

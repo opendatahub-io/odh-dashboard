@@ -80,8 +80,8 @@ func dashboardManagedUserTemplate() *fakeGuardrailsClient {
 	return &fakeGuardrailsClient{
 		configMaps: []corev1.ConfigMap{
 			testConfigMap("test-ns", "my-template", map[string]string{
-				"nemo-guardrails-config":   "true",
-				"opendatahub.io/dashboard": "true",
+				"opendatahub.io/guardrails-configuration": "true",
+				"opendatahub.io/dashboard":                "true",
 			}, map[string]string{
 				"config.yaml": validConfigYAML,
 				"rails.co":    "define flow",

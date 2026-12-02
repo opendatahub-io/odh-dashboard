@@ -144,7 +144,7 @@ paths:
       tags:
         - Guardrails
       parameters:
-        - $ref: '#/components/parameters/namespace'
+        - $ref: '#/components/parameters/namespaceRequired'
       responses:
         '200':
           description: 'Ok'
@@ -176,7 +176,7 @@ paths:
       tags:
         - Guardrails
       parameters:
-        - $ref: '#/components/parameters/namespace'
+        - $ref: '#/components/parameters/namespaceRequired'
       requestBody:
         required: true
         content:
@@ -201,6 +201,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ConflictResponse'
         '500':
           $ref: '#/components/responses/InternalServerError'
       operationId: createGuardrailConfiguration
@@ -222,7 +224,7 @@ paths:
             type: string
           in: path
           required: true
-        - $ref: '#/components/parameters/namespace'
+        - $ref: '#/components/parameters/namespaceRequired'
       responses:
         '200':
           description: 'Ok'
@@ -254,13 +256,13 @@ paths:
             type: string
           in: path
           required: true
-        - $ref: '#/components/parameters/namespace'
+        - $ref: '#/components/parameters/namespaceRequired'
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/GuardrailConfigurationUpsertRequest'
+              $ref: '#/components/schemas/GuardrailConfigurationUpdateRequest'
       responses:
         '200':
           description: 'Ok'
@@ -279,6 +281,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ConflictResponse'
         '404':
           $ref: '#/components/responses/NotFound'
         '500':
@@ -299,7 +303,7 @@ paths:
             type: string
           in: path
           required: true
-        - $ref: '#/components/parameters/namespace'
+        - $ref: '#/components/parameters/namespaceRequired'
       responses:
         '204':
           description: No Content — the configuration was deleted.
@@ -1174,6 +1178,22 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/GuardrailRailFlow'
+    GuardrailConfigurationUpdateRequest:
+      description: >-
+        Request to update a guardrail configuration. The resource identity
+        comes from the path and query; every field is optional — omitting
+        config.yaml performs a description-only edit.
+      type: object
+      properties:
+        description:
+          description: Optional description.
+          type: string
+        configYAML:
+          description: >-
+            The replacement config.yaml. Omitting it leaves the existing
+            content unchanged (a description-only edit).
+          type: string
+
     GuardrailServerApplyRequest:
       description: >-
         Request to create or update a guardrails server in one atomic

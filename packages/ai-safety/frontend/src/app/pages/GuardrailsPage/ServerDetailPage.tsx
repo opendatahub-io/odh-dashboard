@@ -136,13 +136,24 @@ const ServerDetailPage: React.FC = () => {
   // past the deadline, and the updating flag — and the polling — stick
   // until the page is reloaded.
   React.useEffect(() => {
-    if (updatingSince === null || !detailLoaded || !detail?.ready) {
+    if (updatingSince === null || !detailLoaded || !detail) {
+      return undefined;
+    }
+    if (!detail.ready) {
+      // A failed rollout is terminal: past the lag window (the status
+      // may still describe the previous deployment right after the
+      // mutation), stop waiting for readiness — the polling stops with
+      // the updating flag and the phase is displayed as-is.
+      if (detail.phase === 'Failed' && Date.now() - updatingSince > ROLLOUT_LAG_MS) {
+        setUpdatingSince(null);
+      }
       return undefined;
     }
     const remaining = Math.max(0, updatingSince + ROLLOUT_LAG_MS - Date.now());
     const timer = window.setTimeout(() => setUpdatingSince(null), remaining);
     return () => window.clearTimeout(timer);
-  }, [updatingSince, detailLoaded, detail?.ready]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [updatingSince, detailLoaded, detail?.ready, detail?.phase]);
 
   const onTabSelect = React.useCallback(
     (_event: React.MouseEvent, tabKey: string | number) => {
@@ -424,9 +435,11 @@ const ServerDetailPage: React.FC = () => {
                     <Td dataLabel="Status">
                       {!config.found
                         ? 'Missing configuration'
-                        : isUpdating || !detail.ready
-                          ? 'Rolling out'
-                          : 'Ready'}
+                        : rolloutFailed
+                          ? detail.phase || 'Failed'
+                          : isUpdating || !detail.ready
+                            ? 'Rolling out'
+                            : 'Ready'}
                     </Td>
                     <Td isActionCell>
                       {config.found && (

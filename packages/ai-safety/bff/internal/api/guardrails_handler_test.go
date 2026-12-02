@@ -1385,8 +1385,8 @@ func TestUpdateGuardrailConfigurationHandler(t *testing.T) {
 					Namespace: "test-ns",
 					Name:      "my-template",
 					Labels: map[string]string{
-						"nemo-guardrails-config":   "true",
-						"opendatahub.io/dashboard": "true",
+						"opendatahub.io/guardrails-configuration": "true",
+						"opendatahub.io/dashboard":                "true",
 					},
 				},
 				Data: map[string]string{
@@ -1421,7 +1421,7 @@ func TestUpdateGuardrailConfigurationHandlerNotDashboardManaged(t *testing.T) {
 				ObjectMeta: metav1.ObjectMeta{
 					Namespace: "test-ns",
 					Name:      "hand-made",
-					Labels:    map[string]string{"nemo-guardrails-config": "true"},
+					Labels:    map[string]string{"opendatahub.io/guardrails-configuration": "true"},
 				},
 				Data: map[string]string{"config.yaml": "passthrough: true\n"},
 			},
@@ -1459,8 +1459,8 @@ func TestDeleteGuardrailConfigurationHandler(t *testing.T) {
 			Namespace: "test-ns",
 			Name:      "my-template",
 			Labels: map[string]string{
-				"nemo-guardrails-config":   "true",
-				"opendatahub.io/dashboard": "true",
+				"opendatahub.io/guardrails-configuration": "true",
+				"opendatahub.io/dashboard":                "true",
 			},
 		},
 		Data: map[string]string{"config.yaml": "passthrough: true\n"},
@@ -1470,9 +1470,8 @@ func TestDeleteGuardrailConfigurationHandler(t *testing.T) {
 			Namespace: "test-ns",
 			Name:      "guardrail-my-deployment",
 			Labels: map[string]string{
-				"nemo-guardrails-config":           "true",
-				"opendatahub.io/dashboard":         "true",
-				"opendatahub.io/deployment-config": "true",
+				"opendatahub.io/guardrails-configuration": "true",
+				"opendatahub.io/dashboard":                "true",
 			},
 			Annotations: map[string]string{
 				"opendatahub.io/template-source": "redhat-ods-applications/some-template",
@@ -1589,7 +1588,10 @@ func TestDeleteConfigurationInUse(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{
 			Namespace: "test-ns",
 			Name:      "guardrail-placeholder",
-			Labels:    map[string]string{"nemo-guardrails-config": "true", "opendatahub.io/dashboard": "true"},
+			Labels: map[string]string{
+				"opendatahub.io/guardrails-configuration": "true",
+				"opendatahub.io/dashboard":                "true",
+			},
 		},
 		Data: map[string]string{"config.yaml": "passthrough: true\n"},
 	}

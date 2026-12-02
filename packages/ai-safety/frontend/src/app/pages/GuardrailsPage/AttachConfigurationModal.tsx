@@ -108,10 +108,11 @@ const AttachConfigurationModal: React.FC<AttachConfigurationModalProps> = ({
     if (target) {
       setServerKey(NEW_SERVER_KEY);
       setNewServerName('');
-      const preselected =
-        target.configurationName && configurations.some((c) => c.name === target.configurationName)
-          ? [target.configurationName]
-          : [];
+      // Initialize from the attach-flow target independently of the
+      // configurations list's availability: the target came from a row
+      // the user acted on, so it exists — selecting it before the list
+      // loads keeps the submit enabled and the request correct.
+      const preselected = target.configurationName ? [target.configurationName] : [];
       setSelectedConfigNames(preselected);
       setDefaultConfigName(preselected[0] ?? '');
       setIntegrationMode('gateway');
@@ -140,7 +141,11 @@ const AttachConfigurationModal: React.FC<AttachConfigurationModalProps> = ({
     !serversUnavailable &&
     newServerName.trim() !== '' &&
     servers.some((s) => s.name === newServerName.trim());
-  const targetServer = servers.find((s) => s.name === serverName);
+  // Resolve the target only in existing-server mode: a new server whose
+  // typed name collides with an existing one must not inherit that
+  // server's state (hosted preselection, model wiring) — the collision
+  // is surfaced separately and submission is blocked.
+  const targetServer = !isNewServer ? servers.find((s) => s.name === serverName) : undefined;
   // The hosted configurations that can be pre-checked, by ConfigMap
   // name (the configurations list is keyed by ConfigMap name — older
   // deployment-era servers use config ids that differ from their
