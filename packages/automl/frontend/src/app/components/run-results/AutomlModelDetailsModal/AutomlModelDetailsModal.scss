@@ -472,13 +472,16 @@
     font-size: var(--pf-t--global--font--size--sm);
   }
 
-  /* Order column: auto table layout treats `width` as a mere preference and can
-     shrink the column below it (e.g. when search filtering narrows the other
-     columns), truncating the "Order" header. `min-width` is a hard floor, so the
-     column never gets narrower than the label plus the sort button. */
+  /* Order column: in auto table layout a cell's `width` is only a preference —
+     the column can shrink below it (truncating the "Order" header) when search
+     filtering narrows the other columns, and can also grow when the freed table
+     width is redistributed. Setting width, min-width, and max-width to the same
+     value pins the column so it stays constant in both directions. */
   th:first-child,
   td:first-child {
-    min-width: 3rem;
+    width: 12rem;
+    min-width: 12rem;
+    max-width: 12rem;
     white-space: nowrap;
   }
 
