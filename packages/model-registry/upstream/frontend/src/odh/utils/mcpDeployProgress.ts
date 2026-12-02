@@ -1,5 +1,6 @@
 import {
   getCondition,
+  getSkippedHandshake,
   isConditionTrue,
   isMcpServerRunning,
 } from '~/odh/pages/mcpDeployments/utils';
@@ -23,6 +24,8 @@ export enum McpDeployProgressPhase {
   COMPLETE = 'complete',
   /** The server did not start within the time the modal waits. */
   TIMED_OUT = 'timedOut',
+  /** The operator rejected the configuration, so nothing starts until it is fixed. */
+  REJECTED = 'rejected',
 }
 
 export enum McpDeployStepKey {
@@ -44,7 +47,7 @@ export type McpDeploySubStep = {
   key: string;
   label: string;
   status: McpDeployStepStatus;
-  /** Why the sub-step is not done, from the cluster. */
+  /** What the cluster says about the sub-step, when there is more to it than its status. */
   message?: string;
 };
 
@@ -290,7 +293,8 @@ const getReadyChildren = (
   const events = details?.events ?? [];
   const has = (reason: string) => events.some((event) => event.reason === reason);
   const podWarning = getPodWarning(events, now);
-  return sequence(
+  const skippedHandshake = getSkippedHandshake(deployment?.conditions ?? []);
+  const children = sequence(
     [
       ...POD_STAGES.map((stage) => ({
         key: stage.key,
@@ -306,7 +310,7 @@ const getReadyChildren = (
       })),
       {
         key: 'handshake',
-        label: 'MCP handshake succeeded',
+        label: skippedHandshake ? 'MCP handshake skipped' : 'MCP handshake succeeded',
         isDone: isVerified,
         ...(verified?.status === McpConditionStatus.FALSE
           ? { failure: verified.message || 'The server did not answer the MCP handshake.' }
@@ -315,6 +319,11 @@ const getReadyChildren = (
     ],
     status === IN_PROGRESS,
   );
+  return skippedHandshake?.message
+    ? children.map((child) =>
+        child.key === 'handshake' ? { ...child, message: skippedHandshake.message } : child,
+      )
+    : children;
 };
 
 /**
@@ -391,6 +400,11 @@ export const getMcpDeploySteps = ({
     },
   ];
 };
+
+/** Whether the operator has rejected the server's configuration. */
+export const isMcpDeploymentRejected = (deployment: McpDeployment | undefined): boolean =>
+  getCondition(deployment?.conditions ?? [], McpConditionType.ACCEPTED)?.status ===
+  McpConditionStatus.FALSE;
 
 export const isMcpDeploymentRunning = (
   deployment: McpDeployment | undefined,

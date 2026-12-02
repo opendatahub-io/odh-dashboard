@@ -151,6 +151,22 @@ const McpDeployProgress: React.FC<McpDeployProgressProps> = ({
           </Alert>
         </StackItem>
       ) : null}
+      {phase === McpDeployProgressPhase.REJECTED ? (
+        <StackItem>
+          <Alert
+            variant="danger"
+            isInline
+            title="The configuration was rejected"
+            data-testid="mcp-deploy-rejected-alert"
+          >
+            <Content component="p">
+              The deployment was created, but the MCP lifecycle operator rejected its configuration.
+              Fix the problem shown above. This view keeps checking, and its status is also on the
+              deployments page.
+            </Content>
+          </Alert>
+        </StackItem>
+      ) : null}
       {isTimedOut ? (
         <StackItem>
           <Alert

@@ -41,6 +41,7 @@ import McpDeployProgress from '~/odh/components/McpDeployProgress';
 import useMcpDeploymentProgress from '~/odh/hooks/useMcpDeploymentProgress';
 import {
   getMcpDeploySteps,
+  isMcpDeploymentRejected,
   isMcpDeploymentRunning,
   McpDeployProgressPhase,
 } from '~/odh/utils/mcpDeployProgress';
@@ -66,6 +67,7 @@ const PROGRESS_TITLES: Record<McpDeployProgressPhase, string> = {
   [McpDeployProgressPhase.STARTING]: 'Deploying MCP server',
   [McpDeployProgressPhase.COMPLETE]: 'Deployment complete',
   [McpDeployProgressPhase.TIMED_OUT]: 'Deployment created',
+  [McpDeployProgressPhase.REJECTED]: 'Deployment created',
 };
 
 const TRACKED_GATEWAY_STATES: ReadonlySet<McpGatewayFieldState> = new Set([
@@ -363,9 +365,11 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
   const progressPhase = createdDeployment
     ? isMcpDeploymentRunning(progressDeployment, progressHasGateway)
       ? McpDeployProgressPhase.COMPLETE
-      : progressTimedOut
-        ? McpDeployProgressPhase.TIMED_OUT
-        : McpDeployProgressPhase.STARTING
+      : isMcpDeploymentRejected(progressDeployment)
+        ? McpDeployProgressPhase.REJECTED
+        : progressTimedOut
+          ? McpDeployProgressPhase.TIMED_OUT
+          : McpDeployProgressPhase.STARTING
     : isCreating
       ? McpDeployProgressPhase.CREATING
       : undefined;

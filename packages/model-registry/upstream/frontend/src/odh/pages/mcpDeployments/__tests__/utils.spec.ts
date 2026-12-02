@@ -112,6 +112,35 @@ describe('getStatusInfo', () => {
     expect(result.status).toBe('success');
   });
 
+  it('should say the handshake was not verified when the operator skipped it for authentication', () => {
+    const conditions: McpDeploymentCondition[] = [
+      { type: McpConditionType.ACCEPTED, status: McpConditionStatus.TRUE },
+      {
+        type: McpConditionType.AVAILABLE,
+        status: McpConditionStatus.TRUE,
+        reason: 'Available',
+        message: 'MCP server is ready (1 of 1 instances healthy)',
+      },
+      {
+        type: McpConditionType.VERIFIED,
+        status: McpConditionStatus.TRUE,
+        reason: 'AuthSkipped',
+        message: 'Endpoint reachable but MCP protocol not verified: requires authentication',
+      },
+    ];
+
+    expect(getStatusInfo(conditions)).toEqual({
+      label: 'Available, not verified',
+      status: 'neutral',
+      popoverBody: 'Endpoint reachable but MCP protocol not verified: requires authentication',
+    });
+    // The server is up, so it still counts as running and its address is still offered.
+    expect(isMcpServerRunning(conditions)).toBe(true);
+    expect(
+      getConnectionUrl(createMockDeployment({ conditions, address: { url: 'http://mcp:8080' } })),
+    ).toBe('http://mcp:8080');
+  });
+
   it('should return Initializing for Ready=False with Initializing reason', () => {
     const result = getStatusInfo(createInitializingConditions());
     expect(result.label).toBe('Initializing');

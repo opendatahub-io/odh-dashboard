@@ -75,6 +75,11 @@ export enum McpConditionStatus {
   UNKNOWN = 'Unknown',
 }
 
+export enum McpVerifiedReason {
+  /** The server asked for authentication, so the operator did not attempt the handshake. */
+  AUTH_SKIPPED = 'AuthSkipped',
+}
+
 export enum McpAcceptedReason {
   VALID = 'Valid',
   INVALID = 'Invalid',

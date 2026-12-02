@@ -524,6 +524,27 @@ describe('getMcpDeploySteps', () => {
       });
     });
 
+    it('should say the handshake was skipped when the server asked for authentication', () => {
+      const step = readyStep({
+        deployment: deployment([
+          ACCEPTED_TRUE,
+          condition(AVAILABLE, TRUE),
+          {
+            ...condition(VERIFIED, TRUE, 'MCP protocol not verified: requires authentication'),
+            reason: 'AuthSkipped',
+          },
+        ]),
+        details: details([event('Started')]),
+      });
+      expect(step.status).toBe(DONE);
+      expect(step.children[4]).toEqual({
+        key: 'handshake',
+        label: 'MCP handshake skipped',
+        status: DONE,
+        message: 'MCP protocol not verified: requires authentication',
+      });
+    });
+
     it('should keep the handshake in progress while the pod is up but not yet verified', () => {
       const step = readyStep({
         deployment: deployment([

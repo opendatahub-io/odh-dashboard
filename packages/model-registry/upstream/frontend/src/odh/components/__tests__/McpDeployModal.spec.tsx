@@ -486,6 +486,29 @@ describe('McpDeployModal', () => {
       expect(onClose).toHaveBeenCalledWith(true);
     });
 
+    it('should say the configuration was rejected in place of telling the user to wait', async () => {
+      await deployWeather(
+        mockDeployment([
+          {
+            type: McpConditionType.ACCEPTED,
+            status: McpConditionStatus.FALSE,
+            message: "Secret 'weather-credentials' not found in namespace 'test-project'",
+          },
+        ]),
+      );
+
+      expect(await screen.findByTestId('mcp-deploy-rejected-alert')).toHaveTextContent(
+        'The configuration was rejected',
+      );
+      expect(screen.getByTestId('mcp-deploy-modal-title')).toHaveTextContent('Deployment created');
+      expect(stepStatus('accepted')).toBe('failed');
+      expect(screen.getByTestId('mcp-deploy-substep-operator-message')).toHaveTextContent(
+        "Secret 'weather-credentials' not found in namespace 'test-project'",
+      );
+      expect(screen.queryByTestId('mcp-deploy-progress-note')).not.toBeInTheDocument();
+      expect(screen.getByTestId('mcp-deploy-view-deployments-button')).toBeInTheDocument();
+    });
+
     it('should show the latest state the progress hook reports', async () => {
       mockUseMcpDeploymentProgress.mockImplementation((created) => ({
         deployment: created ? mockDeployment() : undefined,

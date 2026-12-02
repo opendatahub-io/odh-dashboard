@@ -5,6 +5,7 @@ import {
   McpConditionType,
   McpConditionStatus,
   McpReadyReason,
+  McpVerifiedReason,
 } from '~/odh/types/mcpDeploymentTypes';
 
 /** Adapts a McpDeployment to the minimal shape ResourceNameTooltip needs. */
@@ -73,6 +74,19 @@ export const getReadyCondition = (
   return available ? { ...available, type: McpConditionType.READY } : undefined;
 };
 
+/**
+ * The handshake condition when the operator reports it as passed without having tried it,
+ * because the server asked for authentication first.
+ */
+export const getSkippedHandshake = (
+  conditions: McpDeploymentCondition[],
+): McpDeploymentCondition | undefined => {
+  const verified = getCondition(conditions, McpConditionType.VERIFIED);
+  return isConditionTrue(verified) && verified?.reason === McpVerifiedReason.AUTH_SKIPPED
+    ? verified
+    : undefined;
+};
+
 /** Whether the server is up and has answered the MCP handshake. */
 export const isMcpServerRunning = (conditions: McpDeploymentCondition[]): boolean => {
   const ready = getReadyCondition(conditions);
@@ -100,7 +114,8 @@ export const getRegisteredVersionSortKey = (deployment: McpDeployment): string =
 
 export type McpDeploymentStatusInfo = {
   label: string;
-  status: 'success' | 'danger' | 'warning' | 'info';
+  /** `neutral` is a plain grey label, for a state that is neither good news nor a problem. */
+  status: 'success' | 'danger' | 'warning' | 'info' | 'neutral';
   popoverBody: string;
 };
 
@@ -121,6 +136,17 @@ export const getStatusInfo = (conditions: McpDeploymentCondition[]): McpDeployme
       label: 'Scaled to zero',
       status: 'info',
       popoverBody: ready.message || 'This MCP server has been scaled to zero replicas.',
+    };
+  }
+
+  const skippedHandshake = getSkippedHandshake(conditions);
+  if (ready && isConditionTrue(ready) && skippedHandshake) {
+    return {
+      label: 'Available, not verified',
+      status: 'neutral',
+      popoverBody:
+        skippedHandshake.message ||
+        'The server is running and asks for authentication, so the MCP handshake was not checked.',
     };
   }
 
@@ -183,6 +209,7 @@ const STATUS_SORT_WEIGHTS: Record<McpDeploymentStatusInfo['status'], number> = {
   danger: 0,
   warning: 1,
   info: 2,
+  neutral: 3,
   success: 3,
 };
 

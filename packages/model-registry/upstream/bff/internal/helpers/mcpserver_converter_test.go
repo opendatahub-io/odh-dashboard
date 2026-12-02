@@ -557,6 +557,35 @@ func TestConvertToMCPServer_OptionalSecretKeyIsAnOptionalReference(t *testing.T)
 	assert.Equal(t, 2, strings.Count(string(raw), `"optional":true`))
 }
 
+func TestConvertToMCPServer_OptionalConfigMapKeyIsAnOptionalReference(t *testing.T) {
+	metadata := &models.McpRuntimeMetadata{
+		Prerequisites: &models.McpPrerequisites{
+			ConfigMaps: []models.McpConfigMapRequirement{
+				{
+					Name: "settings",
+					Keys: []models.McpConfigMapKey{
+						{Key: "mode", EnvVarName: ptr("MODE"), Required: ptr(true)},
+						{Key: "log-level", EnvVarName: ptr("LOG_LEVEL"), Required: ptr(false)},
+						{Key: "region", EnvVarName: ptr("REGION")},
+					},
+				},
+			},
+		},
+	}
+
+	result := ConvertToMCPServer(metadata, ConversionOptions{Name: "optional-key", ContainerImage: "img:v1"})
+
+	optional := map[string]*bool{}
+	for _, env := range result.MCPServer.Spec.Config.Env {
+		require.NotNil(t, env.ValueFrom)
+		require.NotNil(t, env.ValueFrom.ConfigMapKeyRef)
+		optional[env.Name] = env.ValueFrom.ConfigMapKeyRef.Optional
+	}
+	assert.Nil(t, optional["MODE"])
+	assert.Equal(t, ptr(true), optional["LOG_LEVEL"])
+	assert.Equal(t, ptr(true), optional["REGION"])
+}
+
 func TestServerJSONEnvDefaults(t *testing.T) {
 	tests := []struct {
 		name       string

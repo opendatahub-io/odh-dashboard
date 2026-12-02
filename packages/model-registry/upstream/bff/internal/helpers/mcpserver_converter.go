@@ -461,16 +461,20 @@ func processPrerequisites(cr *models.MCPServer, prereqs *models.McpPrerequisites
 				if envName == "" {
 					envName = key.Key
 				}
-				env := models.MCPEnvVar{
-					Name: envName,
-					ValueFrom: &corev1.EnvVarSource{
-						ConfigMapKeyRef: &corev1.ConfigMapKeySelector{
-							LocalObjectReference: corev1.LocalObjectReference{
-								Name: cm.Name,
-							},
-							Key: key.Key,
-						},
+				ref := &corev1.ConfigMapKeySelector{
+					LocalObjectReference: corev1.LocalObjectReference{
+						Name: cm.Name,
 					},
+					Key: key.Key,
+				}
+				// As for a Secret key: the operator rejects the server while an optional key is missing.
+				if key.Required == nil || !*key.Required {
+					optional := true
+					ref.Optional = &optional
+				}
+				env := models.MCPEnvVar{
+					Name:      envName,
+					ValueFrom: &corev1.EnvVarSource{ConfigMapKeyRef: ref},
 				}
 				cr.Spec.Config.Env = append(cr.Spec.Config.Env, env)
 			}
