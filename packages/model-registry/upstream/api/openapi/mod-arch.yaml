@@ -2045,8 +2045,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/McpDeployError"
           description: >-
-            The caller cannot create the `MCPServer` or a ConfigMap from `configMaps`.
-            `missingPermission` says which, when that is known.
+            The caller cannot create the `MCPServer`, or cannot read or create a ConfigMap from
+            `configMaps`. `missingPermission` says which, when that is known.
         "409":
           content:
             application/json:

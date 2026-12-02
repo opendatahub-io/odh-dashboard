@@ -161,6 +161,8 @@ func mcpForbiddenMessage(missing models.McpMissingPermission) string {
 	switch {
 	case missing.Verb == "create" && missing.Resource == mcpServersResource:
 		return "You don't have permission to create MCP servers in this project."
+	case missing.Verb == "get" && missing.Resource == configMapsResource:
+		return "You don't have permission to view ConfigMaps in this project. Deploying this MCP server checks which of its ConfigMaps the project already has."
 	case missing.Verb == "create" && missing.Resource == configMapsResource:
 		return "You don't have permission to create ConfigMaps in this project. Deploying this MCP server creates ConfigMaps with the catalog's default settings."
 	}
@@ -197,4 +199,14 @@ func forbiddenResource(err error) (string, bool) {
 		return "", false
 	}
 	return details.Kind, true
+}
+
+// refusedVerb is the verb of the call a failed create comes from: the lookup of an object
+// before anything is made, or the create itself.
+func refusedVerb(err error) string {
+	var lookup *redhatrepos.McpLookupError
+	if errors.As(err, &lookup) {
+		return "get"
+	}
+	return "create"
 }
