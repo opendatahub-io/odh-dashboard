@@ -232,6 +232,26 @@ class McpDeployModal {
   findPrerequisiteState(key: string): Cypress.Chainable<JQuery<HTMLElement>> {
     return this.findPrerequisites().findByTestId(`mcp-deploy-prerequisite-${key}-state`);
   }
+
+  findPrerequisiteContentLink(key: string): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findPrerequisites().findByTestId(`mcp-deploy-prerequisite-${key}-view-content`);
+  }
+
+  findPrerequisiteContentPopover(key: string): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.findByTestId(`mcp-deploy-prerequisite-${key}-content-popover`);
+  }
+
+  findPrerequisiteCommandLink(key: string): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findPrerequisites().findByTestId(`mcp-deploy-prerequisite-${key}-view-command`);
+  }
+
+  findPrerequisiteCommandPopover(key: string): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.findByTestId(`mcp-deploy-prerequisite-${key}-popover`);
+  }
+
+  pressEscape(): void {
+    cy.get('body').type('{esc}');
+  }
 }
 
 class McpServerDetailsPage {

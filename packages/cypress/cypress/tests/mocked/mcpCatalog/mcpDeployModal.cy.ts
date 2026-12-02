@@ -490,6 +490,46 @@ describe('MCP Deploy from Catalog', () => {
       mcpDeployModal.findPrerequisite('service-account').should('contain.text', 'mcp-viewer');
     });
 
+    it('should close only an open popover of the panel on Escape', () => {
+      initDeployIntercepts({
+        runtimeMetadata: {
+          prerequisites: {
+            ...openShiftPrerequisites.prerequisites,
+            secrets: [
+              {
+                name: 'mariadb-credentials',
+                description:
+                  'kubectl create secret generic mariadb-credentials --from-literal=db-user=<DB_USER>',
+                keys: [{ key: 'db-user', description: 'MariaDB username', required: true }],
+              },
+            ],
+          },
+        },
+      });
+
+      openDeployModal();
+      mcpDeployModal.findNameInput().should('be.visible');
+
+      const configMap = 'configmap-openshift-mcp-server-config';
+      mcpDeployModal.findPrerequisiteContentLink(configMap).click();
+      mcpDeployModal.findPrerequisiteContentPopover(configMap).should('be.visible');
+      mcpDeployModal.pressEscape();
+      mcpDeployModal.findPrerequisiteContentPopover(configMap).should('not.exist');
+      mcpDeployModal.shouldBeOpen();
+      mcpDeployModal.findPrerequisiteContentLink(configMap).should('have.focus');
+
+      const secret = 'secret-mariadb-credentials';
+      mcpDeployModal.findPrerequisiteCommandLink(secret).click();
+      mcpDeployModal.findPrerequisiteCommandPopover(secret).should('be.visible');
+      mcpDeployModal.pressEscape();
+      mcpDeployModal.findPrerequisiteCommandPopover(secret).should('not.exist');
+      mcpDeployModal.shouldBeOpen();
+      mcpDeployModal.findPrerequisiteCommandLink(secret).should('have.focus');
+
+      mcpDeployModal.pressEscape();
+      mcpDeployModal.shouldNotExist();
+    });
+
     it('should not list prerequisites for a server whose catalog entry has none', () => {
       initDeployIntercepts();
 

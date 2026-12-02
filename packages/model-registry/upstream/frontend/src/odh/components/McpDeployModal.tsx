@@ -266,6 +266,11 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
     placeholderEnvVars.length > 0 ||
     isSubmitting;
 
+  const openPopovers = React.useRef(0);
+  const onPopoverOpenChange = React.useCallback((isPopoverOpen: boolean) => {
+    openPopovers.current += isPopoverOpen ? 1 : -1;
+  }, []);
+
   const modalTitle = isEdit ? 'Edit MCP server deployment' : 'Deploy MCP server';
 
   return (
@@ -273,6 +278,12 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
       isOpen={isOpen}
       variant="medium"
       onClose={() => onClose()}
+      onEscapePress={() => {
+        // Escape closes an open popover of the prerequisites panel first.
+        if (openPopovers.current === 0) {
+          onClose();
+        }
+      }}
       data-testid="mcp-deploy-modal"
     >
       <ModalHeader title={modalTitle} data-testid="mcp-deploy-modal-title" />
@@ -298,6 +309,7 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
                 status={prerequisitesStatus}
                 isCheckingStatus={isCheckingPrerequisites}
                 setEnvVars={yamlEnvVars?.set}
+                onPopoverOpenChange={onPopoverOpenChange}
               />
             ) : null}
             <FormGroup

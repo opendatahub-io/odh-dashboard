@@ -101,15 +101,21 @@ const renderModal = (data?: McpDeployModalData, onDeployed?: jest.Mock, onClose 
     </MemoryRouter>,
   );
 
+const modalWithPrerequisites = (
+  data: McpDeployModalData,
+  prerequisites: McpPrerequisites,
+  onClose = jest.fn(),
+): React.ReactElement => (
+  <MemoryRouter>
+    <McpDeployModal data={data} prerequisites={prerequisites} onClose={onClose} />
+  </MemoryRouter>
+);
+
 const renderModalWithPrerequisites = (
   data: McpDeployModalData,
   prerequisites: McpPrerequisites,
-): ReturnType<typeof render> =>
-  render(
-    <MemoryRouter>
-      <McpDeployModal data={data} prerequisites={prerequisites} onClose={jest.fn()} />
-    </MemoryRouter>,
-  );
+  onClose?: jest.Mock,
+): ReturnType<typeof render> => render(modalWithPrerequisites(data, prerequisites, onClose));
 
 const OPENSHIFT_MCP_IMAGE =
   'registry.redhat.io/openshift-mcp-tech-preview/openshift-mcp-server-rhel9:0.4';
@@ -655,6 +661,73 @@ describe('McpDeployModal', () => {
   it('should not show the prerequisites panel when the server has none', () => {
     renderModalWithPrerequisites({ image: OPENSHIFT_MCP_IMAGE, serverName: 'openshift' }, {});
     expect(screen.queryByTestId('mcp-deploy-prerequisites')).not.toBeInTheDocument();
+  });
+
+  describe('Escape with a popover of the panel open', () => {
+    const data = { image: 'quay.io/mcp/example:1.0', serverName: 'example' };
+    const prerequisites: McpPrerequisites = {
+      secrets: [
+        {
+          name: 'db-credentials',
+          description: 'kubectl create secret generic db-credentials --from-literal=user=<USER>',
+          keys: [{ key: 'user', description: 'User', required: true }],
+        },
+      ],
+      configMaps: [
+        {
+          name: 'server-config',
+          description: 'Settings',
+          keys: [{ key: 'config.toml', description: 'Config', defaultContent: 'port = "8080"\n' }],
+        },
+      ],
+    };
+    const statusWithConfigMap = (state: McpPrerequisiteState): McpDeployPrerequisitesStatus => ({
+      serviceAccounts: [],
+      configMaps: [{ name: 'server-config', state }],
+      secrets: [{ name: 'db-credentials', state: McpPrerequisiteState.MISSING }],
+    });
+    const CONTENT = 'mcp-deploy-prerequisite-configmap-server-config';
+    const COMMAND = 'mcp-deploy-prerequisite-secret-db-credentials';
+
+    it.each([
+      ['View content', `${CONTENT}-view-content`, `${CONTENT}-content-popover`],
+      ['View create command', `${COMMAND}-view-command`, `${COMMAND}-popover`],
+    ])(
+      'should close only the "%s" popover and put focus back on its link',
+      async (_name, link, popover) => {
+        setPrerequisitesStatus(statusWithConfigMap(McpPrerequisiteState.MISSING));
+        const onClose = jest.fn();
+        renderModalWithPrerequisites(data, prerequisites, onClose);
+        await userEvent.click(screen.getByTestId(link));
+        await screen.findByTestId(popover);
+
+        await userEvent.keyboard('{Escape}');
+        await waitFor(() => expect(screen.queryByTestId(popover)).not.toBeInTheDocument());
+        expect(onClose).not.toHaveBeenCalled();
+        expect(screen.getByTestId(link)).toHaveFocus();
+
+        await userEvent.keyboard('{Escape}');
+        expect(onClose).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it('should close the modal once an open popover is gone with its link', async () => {
+      setPrerequisitesStatus(statusWithConfigMap(McpPrerequisiteState.MISSING));
+      const onClose = jest.fn();
+      const { rerender } = renderModalWithPrerequisites(data, prerequisites, onClose);
+      await userEvent.click(screen.getByTestId(`${CONTENT}-view-content`));
+      await screen.findByTestId(`${CONTENT}-content-popover`);
+
+      // The ConfigMap turns up in the project, so the row no longer offers its content.
+      setPrerequisitesStatus(statusWithConfigMap(McpPrerequisiteState.FOUND));
+      rerender(modalWithPrerequisites(data, prerequisites, onClose));
+      await waitFor(() =>
+        expect(screen.queryByTestId(`${CONTENT}-content-popover`)).not.toBeInTheDocument(),
+      );
+
+      await userEvent.keyboard('{Escape}');
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe('grouped prerequisites', () => {
