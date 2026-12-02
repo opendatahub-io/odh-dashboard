@@ -472,11 +472,13 @@
     font-size: var(--pf-t--global--font--size--sm);
   }
 
-  /* Order column: fixed table layout ignores width:1% auto-sizing, so give it an explicit
-     width that fits the "Order" label plus the sort button */
+  /* Order column: auto table layout treats `width` as a mere preference and can
+     shrink the column below it (e.g. when search filtering narrows the other
+     columns), truncating the "Order" header. `min-width` is a hard floor, so the
+     column never gets narrower than the label plus the sort button. */
   th:first-child,
   td:first-child {
-    width: 8rem;
+    min-width: 3rem;
     white-space: nowrap;
   }
 
