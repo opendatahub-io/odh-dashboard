@@ -13,6 +13,8 @@ export type WorkingProjectRouteSyncOptions = {
   selectProject: (project: RouteProjectIdentity) => void;
   enabled: boolean;
   getProjectPath: ((projectName: string) => string) | null;
+  /** Set false to navigate to the project root instead of preserving the current route suffix. */
+  preserveLocationOnProjectChange?: boolean;
   registerProjectRouteSync?: (route?: RouteProjectInput) => () => void;
   /**
    * Keep the current route suffix, query and hash when the project changes.

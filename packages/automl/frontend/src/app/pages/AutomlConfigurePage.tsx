@@ -66,6 +66,7 @@ function AutomlConfigurePage({
   const trackEvent = useTrackEvent();
   const navigate = useNavigate();
   const notification = useNotification();
+  const mounted = React.useRef(true);
   const location = useLocation();
   const locationFrom =
     location.state != null && typeof location.state === 'object' && 'from' in location.state
@@ -110,6 +111,13 @@ function AutomlConfigurePage({
     resolver: zodResolver(configureSchema.full),
     defaultValues: initialFormValues,
   });
+
+  React.useEffect(
+    () => () => {
+      mounted.current = false;
+    },
+    [],
+  );
 
   const [displayName, description] = useWatch({
     control: form.control,
@@ -408,6 +416,9 @@ function AutomlConfigurePage({
                 }
                 try {
                   const pipelineRun = await pipelineRunsMutation.mutateAsync(data);
+                  if (!mounted.current) {
+                    return;
+                  }
                   if (sourceRunId) {
                     fireAutomlRunReconfigured(trackEvent, {
                       ...trackingProperties,
@@ -427,6 +438,9 @@ function AutomlConfigurePage({
                     state: { entrySource: 'direct' },
                   });
                 } catch (error) {
+                  if (!mounted.current) {
+                    return;
+                  }
                   const errorMessage = error instanceof Error ? error.message : '';
                   if (sourceRunId) {
                     fireAutomlRunReconfigured(trackEvent, {
