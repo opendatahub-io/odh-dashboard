@@ -184,7 +184,7 @@ const ApplicationsPage: React.FC<ApplicationsPageProps> = ({
         {breadcrumb && <PageBreadcrumb hasBodyWrapper={false}>{breadcrumb}</PageBreadcrumb>}
       </FlexItem>
       <FlexItem>{!noHeader && renderHeader()}</FlexItem>
-      {footer ? (
+      {footer && loaded && !empty && !loadError ? (
         <>
           <PageSection
             isFilled
