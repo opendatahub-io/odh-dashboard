@@ -219,8 +219,8 @@ describe('Subscriptions Page', () => {
     // The fragment matches the Enterprise subscription's display name and the
     // Premium subscription's description
     subscriptionsPage.findRows().should('have.length', 2);
-    subscriptionsPage.getRow('Premium Team Subscription').should('exist');
-    subscriptionsPage.getRow('Enterprise Multi-Group Llama Access').should('exist');
+    subscriptionsPage.getRow('Premium Team Subscription').find().should('exist');
+    subscriptionsPage.getRow('Enterprise Multi-Group Llama Access').find().should('exist');
     subscriptionsPage.findFilterResetButton().click();
     subscriptionsPage.findRows().should('have.length', 8);
 
