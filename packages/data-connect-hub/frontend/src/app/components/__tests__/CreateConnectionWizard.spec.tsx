@@ -65,7 +65,9 @@ const connectionTypes = [
     resource: {
       name: 'PostgreSQL',
       provider: 'postgresql',
-      credentials_fields: [{ name: 'URI', label: 'URI', required: true, type: 'string' }],
+      credentials_fields: [
+        { name: 'URI', label: 'URI', required: true, type: 'string', sensitive: true },
+      ],
     },
     status: { flight_ready: true },
   }),
@@ -835,7 +837,132 @@ describe('CreateConnectionWizard', () => {
     expect(mockTrackEvent).toHaveBeenCalledTimes(1);
   });
 
-  it('uses a fixed mask and password input for sensitive credential fields', async () => {
+  it('stores single enum selections as a JSON array string', async () => {
+    const user = userEvent.setup();
+    const onCreate = jest.fn<(data: CreateConnectionRequest, selectedNamespace: string) => void>();
+    mockUseConnectionTypes.mockReturnValue([
+      [
+        new ConnectionTypeInstance({
+          ...connectionTypes[0],
+          resource: {
+            ...connectionTypes[0].resource,
+            credentials_fields: [
+              {
+                name: 'ACCESS_TYPE',
+                label: 'Access type',
+                required: true,
+                type: 'enum',
+                enum_values: [
+                  { value: 'Pull', label: 'Pull secret' },
+                  { value: 'Push', label: 'Push secret' },
+                ],
+              },
+            ],
+          },
+        }),
+      ],
+      true,
+      undefined,
+    ]);
+
+    render(
+      <CreateConnectionWizard
+        isOpen
+        namespace="test-project"
+        onClose={jest.fn()}
+        onCreate={onCreate}
+        initialFormData={{ data_connection_type_id: postgresqlConnectionTypeId }}
+      />,
+    );
+
+    await user.type(await screen.findByTestId('connection-name-input'), 'registry');
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    await user.click(await screen.findByTestId('credential-ACCESS_TYPE'));
+    await user.click(screen.getByText('Pull secret'));
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+
+    expect(await screen.findByRole('heading', { name: 'Review' })).toBeTruthy();
+    expect(screen.getByText('Pull secret')).toBeTruthy();
+    expect(screen.queryByText('["Pull"]')).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Create connection' }));
+
+    expect(onCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        credentials: expect.objectContaining({
+          properties: { ACCESS_TYPE: '["Pull"]' },
+        }),
+      }),
+      'test-project',
+    );
+  });
+
+  it('allows multiple enum selections and stores them as a JSON array string', async () => {
+    const user = userEvent.setup();
+    const onCreate = jest.fn<(data: CreateConnectionRequest, selectedNamespace: string) => void>();
+    mockUseConnectionTypes.mockReturnValue([
+      [
+        new ConnectionTypeInstance({
+          ...connectionTypes[0],
+          resource: {
+            ...connectionTypes[0].resource,
+            credentials_fields: [
+              {
+                name: 'ACCESS_TYPE',
+                label: 'Access type',
+                required: true,
+                type: 'enum',
+                multiple: true,
+                enum_values: [
+                  { value: 'Pull', label: 'Pull secret' },
+                  { value: 'Push', label: 'Push secret' },
+                ],
+              },
+            ],
+          },
+        }),
+      ],
+      true,
+      undefined,
+    ]);
+
+    render(
+      <CreateConnectionWizard
+        isOpen
+        namespace="test-project"
+        onClose={jest.fn()}
+        onCreate={onCreate}
+        initialFormData={{ data_connection_type_id: postgresqlConnectionTypeId }}
+      />,
+    );
+
+    await user.type(await screen.findByTestId('connection-name-input'), 'registry');
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    await user.click(await screen.findByTestId('credential-ACCESS_TYPE'));
+    await user.click(screen.getByText('Pull secret'));
+    await user.click(screen.getByText('Push secret'));
+
+    expect(screen.getByText('2 selected')).toBeTruthy();
+    expect(screen.getByText('Select access type')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+
+    expect(await screen.findByRole('heading', { name: 'Review' })).toBeTruthy();
+    expect(screen.getByText('Pull secret, Push secret')).toBeTruthy();
+    expect(screen.queryByText('["Pull","Push"]')).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Create connection' }));
+
+    expect(onCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        credentials: expect.objectContaining({
+          properties: { ACCESS_TYPE: '["Pull","Push"]' },
+        }),
+      }),
+      'test-project',
+    );
+  });
+
+  it('deselects an option from a multiple enum selection', async () => {
     const user = userEvent.setup();
     mockUseConnectionTypes.mockReturnValue([
       [
@@ -844,7 +971,258 @@ describe('CreateConnectionWizard', () => {
           resource: {
             ...connectionTypes[0].resource,
             credentials_fields: [
-              { name: 'API_TOKEN', label: 'API token', required: true, type: 'string' },
+              {
+                name: 'ACCESS_TYPE',
+                label: 'Access type',
+                required: false,
+                type: 'enum',
+                multiple: true,
+                enum_values: [
+                  { value: 'Pull', label: 'Pull secret' },
+                  { value: 'Push', label: 'Push secret' },
+                ],
+              },
+            ],
+          },
+        }),
+      ],
+      true,
+      undefined,
+    ]);
+
+    render(
+      <CreateConnectionWizard
+        isOpen
+        namespace="test-project"
+        onClose={jest.fn()}
+        initialFormData={{
+          name: 'registry',
+          data_connection_type_id: postgresqlConnectionTypeId,
+          credentials: {
+            secret: 'registry',
+            properties: { ACCESS_TYPE: '["Pull","Push"]' },
+          },
+        }}
+      />,
+    );
+
+    expect(await screen.findByRole('heading', { name: 'Review' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+
+    expect(screen.getByText('2 selected')).toBeTruthy();
+    await user.click(screen.getByTestId('credential-ACCESS_TYPE'));
+    await user.click(screen.getByText('Pull secret'));
+
+    expect(screen.getByText('1 selected')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+
+    expect(await screen.findByRole('heading', { name: 'Review' })).toBeTruthy();
+    expect(screen.getByText('Push secret')).toBeTruthy();
+    expect(screen.queryByText('Pull secret')).toBeNull();
+  });
+
+  it('normalizes enum defaults before creating a connection', async () => {
+    const user = userEvent.setup();
+    const onCreate = jest.fn<(data: CreateConnectionRequest, selectedNamespace: string) => void>();
+    mockUseConnectionTypes.mockReturnValue([
+      [
+        new ConnectionTypeInstance({
+          ...connectionTypes[0],
+          resource: {
+            ...connectionTypes[0].resource,
+            credentials_fields: [
+              {
+                name: 'ACCESS_TYPE',
+                label: 'Access type',
+                required: true,
+                type: 'enum',
+                default_value: 'Pull',
+                enum_values: [
+                  { value: 'Pull', label: 'Pull secret' },
+                  { value: 'Push', label: 'Push secret' },
+                ],
+              },
+            ],
+          },
+        }),
+      ],
+      true,
+      undefined,
+    ]);
+
+    render(
+      <CreateConnectionWizard
+        isOpen
+        namespace="test-project"
+        onClose={jest.fn()}
+        onCreate={onCreate}
+        initialFormData={{
+          name: 'registry',
+          data_connection_type_id: postgresqlConnectionTypeId,
+        }}
+      />,
+    );
+
+    expect(await screen.findByRole('heading', { name: 'Review' })).toBeTruthy();
+    expect(screen.getByText('Pull secret')).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Create connection' }));
+
+    expect(onCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        credentials: expect.objectContaining({
+          properties: { ACCESS_TYPE: '["Pull"]' },
+        }),
+      }),
+      'test-project',
+    );
+  });
+
+  it('keeps only the first value when a single enum has multiple stored values', async () => {
+    const user = userEvent.setup();
+    const onCreate = jest.fn<(data: CreateConnectionRequest, selectedNamespace: string) => void>();
+    mockUseConnectionTypes.mockReturnValue([
+      [
+        new ConnectionTypeInstance({
+          ...connectionTypes[0],
+          resource: {
+            ...connectionTypes[0].resource,
+            credentials_fields: [
+              {
+                name: 'ACCESS_TYPE',
+                label: 'Access type',
+                required: false,
+                type: 'enum',
+                enum_values: [
+                  { value: 'Pull', label: 'Pull secret' },
+                  { value: 'Push', label: 'Push secret' },
+                ],
+              },
+            ],
+          },
+        }),
+      ],
+      true,
+      undefined,
+    ]);
+
+    render(
+      <CreateConnectionWizard
+        isOpen
+        namespace="test-project"
+        onClose={jest.fn()}
+        onCreate={onCreate}
+        initialFormData={{
+          name: 'registry',
+          data_connection_type_id: postgresqlConnectionTypeId,
+          credentials: {
+            secret: 'registry',
+            properties: { ACCESS_TYPE: '["Pull","Push"]' },
+          },
+        }}
+      />,
+    );
+
+    expect(await screen.findByRole('heading', { name: 'Review' })).toBeTruthy();
+    expect(screen.getByText('Pull secret')).toBeTruthy();
+    expect(screen.queryByText('Push secret')).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Create connection' }));
+
+    expect(onCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        credentials: expect.objectContaining({
+          properties: { ACCESS_TYPE: '["Pull"]' },
+        }),
+      }),
+      'test-project',
+    );
+  });
+
+  it('allows deselecting a single enum and renders a dash in review', async () => {
+    const user = userEvent.setup();
+    const onCreate = jest.fn<(data: CreateConnectionRequest, selectedNamespace: string) => void>();
+    mockUseConnectionTypes.mockReturnValue([
+      [
+        new ConnectionTypeInstance({
+          ...connectionTypes[0],
+          resource: {
+            ...connectionTypes[0].resource,
+            credentials_fields: [
+              {
+                name: 'ACCESS_TYPE',
+                label: 'Access type',
+                required: false,
+                type: 'enum',
+                enum_values: [
+                  { value: 'Pull', label: 'Pull secret' },
+                  { value: 'Push', label: 'Push secret' },
+                ],
+              },
+            ],
+          },
+        }),
+      ],
+      true,
+      undefined,
+    ]);
+
+    render(
+      <CreateConnectionWizard
+        isOpen
+        namespace="test-project"
+        onClose={jest.fn()}
+        onCreate={onCreate}
+        initialFormData={{
+          name: 'registry',
+          data_connection_type_id: postgresqlConnectionTypeId,
+          credentials: {
+            secret: 'registry',
+            properties: { ACCESS_TYPE: '["Pull"]' },
+          },
+        }}
+      />,
+    );
+
+    expect(await screen.findByRole('heading', { name: 'Review' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+
+    await user.click(screen.getByTestId('credential-ACCESS_TYPE'));
+    await user.click(screen.getByRole('option', { name: 'Pull secret' }));
+    expect(screen.getByText('Select access type')).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    expect(await screen.findByRole('heading', { name: 'Review' })).toBeTruthy();
+    expect(within(screen.getByTestId('review-credential-ACCESS_TYPE')).getByText('-')).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Create connection' }));
+
+    expect(onCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        credentials: expect.objectContaining({
+          properties: { ACCESS_TYPE: '[]' },
+        }),
+      }),
+      'test-project',
+    );
+  });
+
+  it('uses a fixed mask and password input for backend-flagged sensitive credential fields', async () => {
+    const user = userEvent.setup();
+    mockUseConnectionTypes.mockReturnValue([
+      [
+        new ConnectionTypeInstance({
+          ...connectionTypes[0],
+          resource: {
+            ...connectionTypes[0].resource,
+            credentials_fields: [
+              {
+                name: 'API_TOKEN',
+                label: 'API token',
+                required: true,
+                type: 'string',
+                sensitive: true,
+              },
             ],
           },
         }),
@@ -896,10 +1274,11 @@ describe('CreateConnectionWizard', () => {
     expect(within(configurationShowButton).getByTestId('visible-value-icon')).toBeTruthy();
   });
 
-  it('keeps non-sensitive credential fields visible on both wizard steps', async () => {
+  it('keeps credential fields visible when the backend does not flag them as sensitive', async () => {
     const user = userEvent.setup();
     const credentialValues = {
       API_TOKEN: 'short-lived-token',
+      DB_PASSWORD: 'password-looking-but-not-sensitive',
       HOST: 'db.example',
       CA_CERT: 'ca-certificate-value',
       SSL_MODE: 'require',
@@ -911,7 +1290,20 @@ describe('CreateConnectionWizard', () => {
           resource: {
             ...connectionTypes[0].resource,
             credentials_fields: [
-              { name: 'API_TOKEN', label: 'API token', required: true, type: 'string' },
+              {
+                name: 'API_TOKEN',
+                label: 'API token',
+                required: true,
+                type: 'string',
+                sensitive: true,
+              },
+              {
+                name: 'DB_PASSWORD',
+                label: 'Database password',
+                required: true,
+                type: 'string',
+                sensitive: false,
+              },
               { name: 'HOST', label: 'Host', required: true, type: 'string' },
               { name: 'CA_CERT', label: 'CA certificate', required: true, type: 'string' },
               { name: 'SSL_MODE', label: 'SSL mode', required: true, type: 'string' },
@@ -942,99 +1334,33 @@ describe('CreateConnectionWizard', () => {
     expect(await screen.findByRole('heading', { name: 'Review' })).toBeTruthy();
     expect(screen.queryByText(credentialValues.API_TOKEN)).toBeNull();
     expect(screen.getByText('API token value hidden')).toBeTruthy();
+    expect(screen.getByText(credentialValues.DB_PASSWORD)).toBeTruthy();
     expect(screen.getByText(credentialValues.HOST)).toBeTruthy();
     expect(screen.getByText(credentialValues.CA_CERT)).toBeTruthy();
     expect(screen.getByText(credentialValues.SSL_MODE)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Show API token' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Show Database password' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Show Host' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Show CA certificate' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Show SSL mode' })).toBeNull();
 
     await user.click(screen.getByRole('button', { name: 'Back' }));
     expect((screen.getByTestId('credential-API_TOKEN') as HTMLInputElement).type).toBe('password');
+    expect((screen.getByTestId('credential-DB_PASSWORD') as HTMLInputElement).type).toBe('text');
     expect((screen.getByTestId('credential-HOST') as HTMLInputElement).type).toBe('text');
     expect((screen.getByTestId('credential-CA_CERT') as HTMLInputElement).type).toBe('text');
     expect((screen.getByTestId('credential-SSL_MODE') as HTMLInputElement).type).toBe('text');
   });
 
-  it('masks camelCase and concatenated lowercase credential fields on both wizard steps', async () => {
+  it('masks arbitrary field names that the backend flags as sensitive', async () => {
     const user = userEvent.setup();
     const credentialValues = {
       clientSecret: 'client-secret-value',
       accessToken: 'access-token-value',
       dbpassword: 'database-password-value',
-      clientsecret: 'client-secret-concatenated-value',
-      accesstoken: 'access-token-concatenated-value',
-      privatekey: 'private-key-concatenated-value',
+      displayName: 'visible-display-name',
     };
-    mockUseConnectionTypes.mockReturnValue([
-      [
-        new ConnectionTypeInstance({
-          ...connectionTypes[0],
-          resource: {
-            ...connectionTypes[0].resource,
-            credentials_fields: [
-              { name: 'clientSecret', label: 'clientSecret', required: true, type: 'string' },
-              { name: 'accessToken', label: 'accessToken', required: true, type: 'string' },
-              { name: 'dbpassword', label: 'dbpassword', required: true, type: 'string' },
-              { name: 'clientsecret', label: 'clientsecret', required: true, type: 'string' },
-              { name: 'accesstoken', label: 'accesstoken', required: true, type: 'string' },
-              { name: 'privatekey', label: 'privatekey', required: true, type: 'string' },
-            ],
-          },
-        }),
-      ],
-      true,
-      undefined,
-    ]);
-
-    render(
-      <CreateConnectionWizard
-        isOpen
-        namespace="test-project"
-        onClose={jest.fn()}
-        initialFormData={{
-          name: 'existing-connection',
-          data_connection_type_id: postgresqlConnectionTypeId,
-          credentials: {
-            secret: 'existing-connection',
-            properties: credentialValues,
-          },
-        }}
-      />,
-    );
-
-    expect(await screen.findByRole('heading', { name: 'Review' })).toBeTruthy();
-    Object.values(credentialValues).forEach((value) => {
-      expect(screen.queryByText(value)).toBeNull();
-    });
-    Object.keys(credentialValues).forEach((fieldName) => {
-      expect(screen.getByText(`${fieldName} value hidden`)).toBeTruthy();
-      expect(screen.getByRole('button', { name: `Show ${fieldName}` })).toBeTruthy();
-    });
-
-    await user.click(screen.getByRole('button', { name: 'Back' }));
-    Object.keys(credentialValues).forEach((fieldName) => {
-      const input = screen.getByTestId(`credential-${fieldName}`) as HTMLInputElement;
-      expect(input.type).toBe('password');
-      expect(input.value).toBe(credentialValues[fieldName as keyof typeof credentialValues]);
-    });
-  });
-
-  it('masks password aliases and additional secret indicators on both wizard steps', async () => {
-    const user = userEvent.setup();
-    const credentialValues = {
-      PWD: 'password-alias-value',
-      PASSWD: 'passwd-alias-value',
-      DB_PWD: 'database-password-value',
-      passwords: 'password-collection-value',
-      secrets: 'secret-collection-value',
-      tokens: 'token-collection-value',
-      SSH_KEY: 'ssh-key-value',
-      SAS: 'shared-access-signature-value',
-      PASSCODE: 'passcode-value',
-      AUTHORIZATION: 'authorization-value',
-    };
+    const sensitiveFields = ['clientSecret', 'accessToken', 'dbpassword'];
     mockUseConnectionTypes.mockReturnValue([
       [
         new ConnectionTypeInstance({
@@ -1046,6 +1372,7 @@ describe('CreateConnectionWizard', () => {
               label: fieldName,
               required: true,
               type: 'string',
+              sensitive: sensitiveFields.includes(fieldName),
             })),
           },
         }),
@@ -1071,21 +1398,25 @@ describe('CreateConnectionWizard', () => {
     );
 
     expect(await screen.findByRole('heading', { name: 'Review' })).toBeTruthy();
-    Object.entries(credentialValues).forEach(([fieldName, value]) => {
-      expect(screen.queryByText(value)).toBeNull();
+    sensitiveFields.forEach((fieldName) => {
+      expect(
+        screen.queryByText(credentialValues[fieldName as keyof typeof credentialValues]),
+      ).toBeNull();
       expect(screen.getByText(`${fieldName} value hidden`)).toBeTruthy();
       expect(screen.getByRole('button', { name: `Show ${fieldName}` })).toBeTruthy();
     });
+    expect(screen.getByText(credentialValues.displayName)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Show displayName' })).toBeNull();
 
     await user.click(screen.getByRole('button', { name: 'Back' }));
     Object.entries(credentialValues).forEach(([fieldName, value]) => {
       const input = screen.getByTestId(`credential-${fieldName}`) as HTMLInputElement;
-      expect(input.type).toBe('password');
+      expect(input.type).toBe(sensitiveFields.includes(fieldName) ? 'password' : 'text');
       expect(input.value).toBe(value);
     });
   });
 
-  it('masks connection URI and URL fields on both wizard steps', async () => {
+  it('masks only connection fields the backend flags as sensitive', async () => {
     const user = userEvent.setup();
     const credentialValues = {
       URI: 'postgresql://alice:example-password@db.example:5432/app',
@@ -1100,18 +1431,13 @@ describe('CreateConnectionWizard', () => {
           ...connectionTypes[0],
           resource: {
             ...connectionTypes[0].resource,
-            credentials_fields: [
-              { name: 'URI', label: 'URI', required: true, type: 'string' },
-              { name: 'url', label: 'Connection URL', required: true, type: 'string' },
-              { name: 'DATABASEURL', label: 'Endpoint', required: true, type: 'string' },
-              {
-                name: 'CONNECTION_STRING',
-                label: 'Connection string',
-                required: true,
-                type: 'string',
-              },
-              { name: 'DSN', label: 'Data source name', required: true, type: 'string' },
-            ],
+            credentials_fields: Object.keys(credentialValues).map((fieldName) => ({
+              name: fieldName,
+              label: fieldName,
+              required: true,
+              type: 'string',
+              sensitive: fieldName === 'URI',
+            })),
           },
         }),
       ],
@@ -1136,28 +1462,20 @@ describe('CreateConnectionWizard', () => {
     );
 
     expect(await screen.findByRole('heading', { name: 'Review' })).toBeTruthy();
-    Object.values(credentialValues).forEach((value) => {
-      expect(screen.queryByText(value)).toBeNull();
-    });
-    ['URI', 'Connection URL', 'Endpoint', 'Connection string', 'Data source name'].forEach(
-      (label) => {
-        expect(screen.getByText(`${label} value hidden`)).toBeTruthy();
-      },
-    );
-
-    await user.click(screen.getByRole('button', { name: 'Show URI' }));
-    await user.click(screen.getByRole('button', { name: 'Show Connection URL' }));
-    await user.click(screen.getByRole('button', { name: 'Show Endpoint' }));
-    await user.click(screen.getByRole('button', { name: 'Show Connection string' }));
-    await user.click(screen.getByRole('button', { name: 'Show Data source name' }));
-    Object.values(credentialValues).forEach((value) => {
-      expect(screen.getByText(value)).toBeTruthy();
+    expect(screen.queryByText(credentialValues.URI)).toBeNull();
+    expect(screen.getByText('URI value hidden')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Show URI' })).toBeTruthy();
+    ['url', 'DATABASEURL', 'CONNECTION_STRING', 'DSN'].forEach((fieldName) => {
+      expect(
+        screen.getByText(credentialValues[fieldName as keyof typeof credentialValues]),
+      ).toBeTruthy();
+      expect(screen.queryByRole('button', { name: `Show ${fieldName}` })).toBeNull();
     });
 
     await user.click(screen.getByRole('button', { name: 'Back' }));
     Object.entries(credentialValues).forEach(([fieldName, value]) => {
       const input = screen.getByTestId(`credential-${fieldName}`) as HTMLInputElement;
-      expect(input).toHaveProperty('type', 'password');
+      expect(input.type).toBe(fieldName === 'URI' ? 'password' : 'text');
       expect(input.value).toBe(value);
     });
   });

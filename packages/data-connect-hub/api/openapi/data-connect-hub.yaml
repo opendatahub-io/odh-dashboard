@@ -507,6 +507,18 @@ components:
             $ref: '#/components/schemas/ConnectionTypeEnumValue'
         default_value:
           type: string
+        sensitive:
+          type: boolean
+          default: false
+          description: |
+            Whether the field value is sensitive (e.g. password, token) and should be masked in the UI.
+        multiple:
+          type: boolean
+          default: false
+          description: |
+            Whether more than one value from `enum_values` may be selected; only meaningful when
+            `type` is `enum`. Selected values are stored as a JSON array string in the credentials
+            for both single and multiple selection, matching the ODH Dashboard format.
     ConnectionType:
       required:
         - metadata

@@ -23,6 +23,8 @@ type ConnectionTypeCredentialField struct {
 		Label string `json:"label"`
 	} `json:"enum_values,omitzero"`
 	DefaultValue string `json:"default_value,omitempty"`
+	Sensitive    bool   `json:"sensitive"`
+	Multiple     bool   `json:"multiple"`
 }
 
 type ConnectionType struct {
@@ -55,6 +57,8 @@ type ConnectionTypeField struct {
 	Type         string      `json:"type"`
 	EnumValues   []EnumValue `json:"enum_values,omitempty"`
 	DefaultValue string      `json:"default_value,omitempty"`
+	Sensitive    bool        `json:"sensitive"`
+	Multiple     bool        `json:"multiple"`
 }
 
 type EnumValue struct {
@@ -247,6 +251,7 @@ func mockConnectionTypes(namespace string) []ConnectionType {
 				{Value: "us-east-1", Label: "US East"},
 			},
 			DefaultValue: "postgresql://localhost:5432/database",
+			Sensitive:    true,
 		},
 	}
 
@@ -275,8 +280,46 @@ func mockConnectionTypes(namespace string) []ConnectionType {
 		},
 	}
 
+	oci := baseMockConnectionType
+	oci.Metadata.ID = "550e8400-e29b-41d4-a716-446655440005"
+	oci.Resource.Name = "OCI"
+	oci.Resource.Provider = "oci"
+	oci.Resource.Tags = []string{"domain: registry", "access: container"}
+	oci.Resource.CredentialsFields = []ConnectionTypeCredentialField{
+		{
+			Name:        "ACCESS_TYPE",
+			Label:       "Access type",
+			Description: "Use push for uploading artifacts, pull for accessing them, or both.",
+			Required:    false,
+			Type:        "enum",
+			Multiple:    true,
+			EnumValues: []struct {
+				Value string `json:"value"`
+				Label string `json:"label"`
+			}{
+				{Value: "Push", Label: "Push secret"},
+				{Value: "Pull", Label: "Pull secret"},
+			},
+		},
+		{
+			Name:        ".dockerconfigjson",
+			Label:       "Secret Details",
+			Description: "Docker config JSON used to authenticate with the registry.",
+			Required:    false,
+			Type:        "string",
+			Sensitive:   true,
+		},
+		{
+			Name:        "OCI_HOST",
+			Label:       "Registry Host",
+			Description: "Registry endpoint URL.",
+			Required:    false,
+			Type:        "string",
+		},
+	}
+
 	names := []string{"Analytics", "Warehouse", "Data Lake", "Reporting", "Archive", "Metrics"}
-	types := []ConnectionType{postgresql, s3}
+	types := []ConnectionType{postgresql, s3, oci}
 	for i := range 30 {
 		dummyConnectionType := baseMockConnectionType
 		dummyConnectionType.Metadata.ID = fmt.Sprintf("00000000-0000-0000-0000-%012d", i+1)

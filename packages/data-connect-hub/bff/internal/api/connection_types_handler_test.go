@@ -37,7 +37,7 @@ func TestGetConnectionTypesHandlerReturnsMockTypes(t *testing.T) {
 	require.Equal(t, http.StatusOK, response.Code)
 	var envelope ConnectionTypesEnvelope
 	require.NoError(t, json.NewDecoder(response.Body).Decode(&envelope))
-	require.Len(t, envelope.Data, 32)
+	require.Len(t, envelope.Data, 33)
 	require.Equal(t, "PostgreSQL", envelope.Data[0].Resource.Name)
 	require.Equal(t, "test-project", envelope.Data[0].Metadata.TenantID)
 }
@@ -205,6 +205,78 @@ func TestConnectionTypeHandlersPreserveUpstreamTags(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestConnectionTypeHandlersPreserveUpstreamSensitiveAndMultipleFields(t *testing.T) {
+	const credentialsFields = `"credentials_fields":[
+		{"name":"URI","label":"URI","required":true,"type":"string","sensitive":true},
+		{"name":"USERNAME","label":"Username","required":true,"type":"string","sensitive":false},
+		{"name":"CA_CERT","label":"CA certificate","required":false,"type":"string"},
+		{"name":"ACCESS_TYPE","label":"Access type","required":false,"type":"enum","multiple":true,"enum_values":[{"value":"Pull","label":"Pull"},{"value":"Push","label":"Push"}]}
+	]`
+
+	tests := []struct {
+		name     string
+		list     bool
+		upstream string
+	}{
+		{
+			name:     "detail",
+			upstream: `{"metadata":{"id":"550e8400-e29b-41d4-a716-446655440003"},"resource":{` + credentialsFields + `}}`,
+		},
+		{
+			name:     "list",
+			list:     true,
+			upstream: `{"items":[{"metadata":{"id":"550e8400-e29b-41d4-a716-446655440003"},"resource":{` + credentialsFields + `}}]}`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, err := w.Write([]byte(tt.upstream))
+				require.NoError(t, err)
+			}))
+			t.Cleanup(server.Close)
+			app := connectionTypeTestApp(config.EnvConfig{MockK8Client: true, DataConnectHubAPIURL: server.URL})
+			response, request := requestWithIdentity(t, http.MethodGet, "/api/v1/connection-types?namespace=test-project")
+			if tt.list {
+				app.GetConnectionTypesHandler(response, request, httprouter.Params{})
+			} else {
+				app.GetConnectionTypeHandler(response, request, httprouter.Params{{Key: "connection_type_id", Value: "550e8400-e29b-41d4-a716-446655440003"}})
+			}
+
+			require.Equal(t, http.StatusOK, response.Code)
+			var envelope struct {
+				Data json.RawMessage `json:"data"`
+			}
+			require.NoError(t, json.NewDecoder(response.Body).Decode(&envelope))
+			data := envelope.Data
+			if tt.list {
+				var items []json.RawMessage
+				require.NoError(t, json.Unmarshal(data, &items))
+				require.Len(t, items, 1)
+				data = items[0]
+			}
+			var connectionType struct {
+				Resource struct {
+					CredentialsFields []struct {
+						Name      string `json:"name"`
+						Sensitive bool   `json:"sensitive"`
+						Multiple  bool   `json:"multiple"`
+					} `json:"credentials_fields"`
+				} `json:"resource"`
+			}
+			require.NoError(t, json.Unmarshal(data, &connectionType))
+			require.Len(t, connectionType.Resource.CredentialsFields, 4)
+
+			fields := connectionType.Resource.CredentialsFields
+			require.True(t, fields[0].Sensitive)
+			require.False(t, fields[1].Sensitive)
+			require.False(t, fields[2].Sensitive)
+			require.True(t, fields[3].Multiple)
+		})
 	}
 }
 
