@@ -28,7 +28,7 @@ const UnifiedProjectRoute: React.FC = () => {
     registerProjectRouteSync,
     enabled: true,
     getProjectPath,
-    preserveLocationOnProjectChange: false,
+    preserveRouteState: false,
   });
 
   const loading = status === WorkingProjectStatusValue.Loading;
