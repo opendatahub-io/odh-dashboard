@@ -259,6 +259,24 @@ describe('getYamlEnvVars', () => {
     expect(getYamlEnvVars(yamlStr)).toEqual({ set: ['FILTER', 'HOST'], placeholders: [] });
   });
 
+  it('should not count a variable without a value as set', () => {
+    const yamlStr = [
+      'config:',
+      '  env:',
+      '    - name: BARE',
+      '    - name: EMPTY',
+      "      value: ''",
+      '    - name: NULLED',
+      '      value:',
+      '    - name: PORT',
+      '      value: 8080',
+      '    - name: FLAG',
+      '      value: false',
+    ].join('\n');
+
+    expect(getYamlEnvVars(yamlStr)).toEqual({ set: ['PORT', 'FLAG'], placeholders: [] });
+  });
+
   it('should find no variables when there are none or the YAML is not an object', () => {
     const none = { set: [], placeholders: [] };
     expect(getYamlEnvVars('')).toEqual(none);

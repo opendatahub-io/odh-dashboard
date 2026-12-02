@@ -7,14 +7,10 @@ import {
   HelperText,
   HelperTextItem,
   Icon,
-  Stack,
-  StackItem,
 } from '@patternfly/react-core';
 import { CheckCircleIcon, ExclamationCircleIcon } from '@patternfly/react-icons';
 import { FieldGroupHelpLabelIcon, SimpleSelect } from 'mod-arch-shared';
-import { LazyCodeRefComponent, useExtensions } from '@odh-dashboard/plugin-core';
 import McpGatewayDocsLink from '~/odh/components/McpGatewayDocsLink';
-import { isMcpDeployGatewayUnavailableActionExtension } from '~/odh/extension-points';
 import type { McpServerDeployReadiness } from '~/odh/types/mcpDeploymentTypes';
 import {
   findGateway,
@@ -44,8 +40,6 @@ type McpGatewayFieldProps = {
   /** The user has seen that the selection changed and accepts what is selected now. */
   onDismissLost?: () => void;
   onSelect: (selection: McpGatewaySelection) => void;
-  namespace: string;
-  image: string;
 };
 
 const GATEWAY_FIELD_ID = 'mcp-deploy-gateway';
@@ -102,11 +96,7 @@ const McpGatewayField: React.FC<McpGatewayFieldProps> = ({
   isListenerLost,
   onDismissLost,
   onSelect,
-  namespace,
-  image,
 }) => {
-  const unavailableActions = useExtensions(isMcpDeployGatewayUnavailableActionExtension);
-
   if (state === McpGatewayFieldState.NOT_REQUIRED || state === McpGatewayFieldState.LOADING) {
     return null;
   }
@@ -180,21 +170,11 @@ const McpGatewayField: React.FC<McpGatewayFieldProps> = ({
                 </HelperTextItem>
               </HelperText>
             </FormHelperText>
-            {state === McpGatewayFieldState.UNAVAILABLE && (
-              <Stack hasGutter className="pf-v6-u-mt-sm">
-                <StackItem>
-                  <McpGatewayDocsLink />
-                </StackItem>
-                {unavailableActions.map((extension) => (
-                  <StackItem key={extension.properties.id}>
-                    <LazyCodeRefComponent
-                      component={extension.properties.component}
-                      props={{ namespace, image }}
-                    />
-                  </StackItem>
-                ))}
-              </Stack>
-            )}
+            {state === McpGatewayFieldState.UNAVAILABLE ? (
+              <div className="pf-v6-u-mt-sm">
+                <McpGatewayDocsLink />
+              </div>
+            ) : null}
           </>
         );
       }
@@ -208,7 +188,7 @@ const McpGatewayField: React.FC<McpGatewayFieldProps> = ({
         isRequired
         fieldId={GATEWAY_FIELD_ID}
         labelHelp={
-          <FieldGroupHelpLabelIcon content="The MCP server is registered with this MCP gateway. Deploying it requires at least one MCP gateway on the cluster." />
+          <FieldGroupHelpLabelIcon content="The MCP server is registered with this MCP gateway. Deploying it requires at least one MCP gateway on this cluster." />
         }
       >
         {renderGatewayControl()}

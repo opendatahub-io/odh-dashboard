@@ -3,16 +3,19 @@ import {
   McpConditionStatus,
   McpConditionType,
   McpProgressState,
+  McpReadyReason,
   type McpDeployment,
   type McpDeploymentCondition,
   type McpDeploymentEvent,
   type McpDeploymentProgress,
 } from '~/odh/types/mcpDeploymentTypes';
 import {
+  getMcpDeployProgressPhase,
   getMcpDeploySteps,
   isMcpDeploymentRunning,
   MCP_DEPLOY_PROGRESS_SETTLE,
   MCP_DEPLOY_STUCK_GRACE,
+  McpDeployProgressPhase,
   McpDeployStepKey,
   McpDeployStepStatus,
   type McpDeployStepsInput,
@@ -175,6 +178,19 @@ describe('getMcpDeploySteps', () => {
           false,
         ),
       ).toBe(false);
+    });
+
+    it('should be false for a server scaled to zero, even with a handshake left from before', () => {
+      const scaledToZero = {
+        ...condition(AVAILABLE, TRUE),
+        reason: McpReadyReason.SCALED_TO_ZERO,
+      };
+      const server = deployment([ACCEPTED_TRUE, scaledToZero, condition(VERIFIED, TRUE)]);
+      expect(isMcpDeploymentRunning(server, false)).toBe(false);
+      expect(statuses({ deployment: server })).toContainEqual([
+        McpDeployStepKey.READY,
+        IN_PROGRESS,
+      ]);
     });
 
     it('should wait for the gateway to register a gateway deployment', () => {
@@ -707,5 +723,54 @@ describe('getMcpDeploySteps', () => {
         }).map(([, s]) => s),
       ).toEqual([DONE, DONE, DONE, DONE, DONE]);
     });
+  });
+});
+
+describe('getMcpDeployProgressPhase', () => {
+  const phase = (
+    conditions: McpDeploymentCondition[] | undefined,
+    timedOut = false,
+    hasGateway = false,
+  ) => {
+    const created = conditions ? deployment(conditions) : undefined;
+    return getMcpDeployProgressPhase({ created, deployment: created, hasGateway, timedOut });
+  };
+
+  it('should be creating until the deployment exists', () => {
+    expect(phase(undefined)).toBe(McpDeployProgressPhase.CREATING);
+  });
+
+  it('should be starting while the server is not running yet', () => {
+    expect(phase([ACCEPTED_TRUE])).toBe(McpDeployProgressPhase.STARTING);
+  });
+
+  it('should be complete once the server is running, whether or not the wait ran out', () => {
+    expect(phase(RUNNING)).toBe(McpDeployProgressPhase.COMPLETE);
+    expect(phase(RUNNING, true)).toBe(McpDeployProgressPhase.COMPLETE);
+  });
+
+  it('should wait for the gateway when there is one', () => {
+    expect(phase(RUNNING, false, true)).toBe(McpDeployProgressPhase.STARTING);
+  });
+
+  it('should be rejected when the operator refuses the configuration, before timed out', () => {
+    const refused = [condition(ACCEPTED, FALSE, 'Secret "creds" not found')];
+    expect(phase(refused)).toBe(McpDeployProgressPhase.REJECTED);
+    expect(phase(refused, true)).toBe(McpDeployProgressPhase.REJECTED);
+  });
+
+  it('should be timed out when the wait ran out on a server that was accepted', () => {
+    expect(phase([ACCEPTED_TRUE], true)).toBe(McpDeployProgressPhase.TIMED_OUT);
+  });
+
+  it('should go by the deployment as last read, not as created', () => {
+    expect(
+      getMcpDeployProgressPhase({
+        created: deployment([ACCEPTED_TRUE]),
+        deployment: deployment(RUNNING),
+        hasGateway: false,
+        timedOut: false,
+      }),
+    ).toBe(McpDeployProgressPhase.COMPLETE);
   });
 });

@@ -38,13 +38,21 @@ export const getYamlEnvVars = (yamlContent: string): McpYamlEnvVars | undefined 
     return undefined;
   }
   const env = isRecord(parsed) && isRecord(parsed.config) ? parsed.config.env : undefined;
-  const names = (isPlaceholder: boolean): string[] =>
-    (Array.isArray(env) ? env : []).flatMap((entry: unknown) =>
-      isRecord(entry) &&
-      typeof entry.name === 'string' &&
-      (entry.value === `<${entry.name}>`) === isPlaceholder
-        ? [entry.name]
-        : [],
-    );
-  return { set: names(false), placeholders: names(true) };
+  const set: string[] = [];
+  const placeholders: string[] = [];
+  (Array.isArray(env) ? env : []).forEach((entry: unknown) => {
+    if (!isRecord(entry) || typeof entry.name !== 'string') {
+      return;
+    }
+    const { name, value } = entry;
+    if (value === `<${name}>`) {
+      placeholders.push(name);
+    } else if (
+      isRecord(entry.valueFrom) ||
+      (value !== undefined && value !== null && value !== '')
+    ) {
+      set.push(name);
+    }
+  });
+  return { set, placeholders };
 };

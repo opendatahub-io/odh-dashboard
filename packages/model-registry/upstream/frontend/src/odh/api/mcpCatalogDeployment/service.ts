@@ -17,8 +17,10 @@ import {
   McpDeploymentUpdateRequest,
   McpDeployPrerequisitesStatus,
   McpPrerequisiteNames,
+  McpServerConversion,
   McpServerDeployReadiness,
 } from '~/odh/types/mcpDeploymentTypes';
+import type { McpEnvVarMetadata } from '~/app/mcpServerCatalogTypes';
 
 /** Deploy readiness for an image in a namespace, with the usable MCP gateways. */
 export const getMcpDeployReadiness =
@@ -73,9 +75,21 @@ export const getMcpDeployPrerequisites =
       throw new Error('Invalid response format');
     });
 
+const isEnvVarList = (value: unknown): value is McpEnvVarMetadata[] =>
+  Array.isArray(value) &&
+  value.every(
+    (item: unknown) =>
+      typeof item === 'object' &&
+      item !== null &&
+      'name' in item &&
+      typeof item.name === 'string' &&
+      'description' in item &&
+      typeof item.description === 'string',
+  );
+
 export const getMcpServerConverter =
   (hostPath: string, queryParams: Record<string, unknown> = {}) =>
-  (opts: APIOptions, serverId: string): Promise<MCPServerCR> =>
+  (opts: APIOptions, serverId: string): Promise<McpServerConversion> =>
     handleRestFailures(
       restGET(
         hostPath,
@@ -85,7 +99,13 @@ export const getMcpServerConverter =
       ),
     ).then((response) => {
       if (isModArchResponse<MCPServerCR>(response)) {
-        return response.data;
+        const environmentVariables = response.metadata?.environmentVariables;
+        return {
+          mcpServer: response.data,
+          environmentVariables: isEnvVarList(environmentVariables)
+            ? environmentVariables
+            : undefined,
+        };
       }
       throw new Error('Invalid response format');
     });

@@ -34,21 +34,25 @@ export const MCP_GATEWAY_SELECTION_LOST_TEXT =
 export const MCP_LISTENER_SELECTION_LOST_TEXT =
   'The listener you selected is no longer available. Check the selection before deploying.';
 export const MCP_GATEWAY_CHECK_ERROR_TEXT = 'Unable to check MCP gateway availability';
-export const MCP_GATEWAY_CHECK_ERROR_HELPER_TEXT =
-  'Unable to check the deployment prerequisites for this MCP server. Try again later.';
+export const MCP_GATEWAY_CHECK_ERROR_HELPER_TEXT = 'Try again later.';
 
 const UNAVAILABLE_TEXT: Record<McpDeployReadinessReason, { value: string; helper: string }> = {
   [McpDeployReadinessReason.NO_GATEWAY_AVAILABLE]: {
     value: 'No MCP gateway available on this cluster',
-    helper: 'Contact a cluster administrator to make an MCP gateway available.',
+    helper: 'Contact your administrator to make an MCP gateway available.',
+  },
+  [McpDeployReadinessReason.NO_WILDCARD_LISTENER]: {
+    value: 'No MCP gateway with a wildcard listener on this cluster',
+    helper:
+      'An MCP gateway is available, but none of its listeners has a wildcard hostname. Contact your administrator.',
   },
   [McpDeployReadinessReason.OPERATOR_NOT_READY]: {
     value: 'MCP lifecycle operator is not ready',
-    helper: 'Try again later or contact your cluster administrator.',
+    helper: 'Try again later or contact your administrator.',
   },
   [McpDeployReadinessReason.GATEWAY_STATUS_UNAVAILABLE]: {
     value: 'MCP gateway availability could not be determined',
-    helper: 'Try again later or contact your cluster administrator.',
+    helper: 'Try again later or contact your administrator.',
   },
 };
 

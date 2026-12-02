@@ -18,7 +18,8 @@ const McpServerDeployAction: React.FC<{
 }> = ({ server }) => {
   const { serverId = '' } = useParams<{ serverId: string }>();
   const { available, loaded } = useMcpServerDeployAvailable();
-  const [crData, crLoaded, crError] = useMcpServerConverter(serverId);
+  const [conversion, crLoaded, crError] = useMcpServerConverter(serverId);
+  const crData = conversion?.mcpServer;
   const [openModal, setOpenModal] = React.useState(false);
   const hasDeployableArtifact = !!server.data?.artifacts?.some((a) => a.uri);
 
@@ -36,19 +37,23 @@ const McpServerDeployAction: React.FC<{
   );
 
   const prerequisites = React.useMemo(
-    () => getDeployPrerequisites(server.data?.runtimeMetadata),
-    [server.data?.runtimeMetadata],
+    () =>
+      getDeployPrerequisites(
+        server.data?.runtimeMetadata?.prerequisites,
+        conversion?.environmentVariables,
+      ),
+    [server.data?.runtimeMetadata?.prerequisites, conversion?.environmentVariables],
   );
 
   const buttonState = React.useMemo<DeployButtonState>(() => {
     if (!loaded) {
-      return { enabled: false, loading: true, tooltip: 'Checking MCP server availability...' };
+      return { enabled: false, loading: true, tooltip: 'Checking deploy availability...' };
     }
     if (!available) {
       return {
         enabled: false,
         loading: false,
-        tooltip: 'MCP Lifecycle is not available in this cluster.',
+        tooltip: 'The MCP lifecycle operator is not available on this cluster.',
       };
     }
     return { enabled: true, loading: false };

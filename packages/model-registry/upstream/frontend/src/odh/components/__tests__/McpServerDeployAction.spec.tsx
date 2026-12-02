@@ -35,6 +35,16 @@ const server = {
   artifacts: [{ uri: 'oci://registry.redhat.io/openshift-mcp/openshift-mcp-server-rhel9:1.0' }],
 } as unknown as McpServer;
 
+const mcpServer: MCPServerCR = {
+  apiVersion: 'mcp.x-k8s.io/v1beta1',
+  kind: 'MCPServer',
+  metadata: { name: 'openshift-mcp-server' },
+  spec: {
+    source: { type: 'ContainerImage', containerImage: { ref: 'quay.io/mcp/openshift:1.0' } },
+    config: { port: 8080 },
+  },
+};
+
 const renderAction = (serverData: McpServer | null = server) =>
   render(
     <MemoryRouter initialEntries={['/ai-hub/mcp-servers/catalog/4']}>
@@ -78,19 +88,7 @@ describe('McpServerDeployAction', () => {
     const prerequisites = {
       serviceAccount: { required: true, suggestedName: 'mcp-viewer' },
     };
-    mockUseMcpServerConverter.mockReturnValue([
-      {
-        apiVersion: 'mcp.x-k8s.io/v1beta1',
-        kind: 'MCPServer',
-        metadata: { name: 'openshift-mcp-server' },
-        spec: {
-          source: { type: 'ContainerImage', containerImage: { ref: 'quay.io/mcp/openshift:1.0' } },
-          config: { port: 8080 },
-        },
-      } as unknown as MCPServerCR,
-      true,
-      undefined,
-    ]);
+    mockUseMcpServerConverter.mockReturnValue([{ mcpServer }, true, undefined]);
     renderAction({ ...server, version: '0.4.0', runtimeMetadata: { prerequisites } });
 
     await userEvent.click(getButton());
@@ -101,21 +99,29 @@ describe('McpServerDeployAction', () => {
     expect(props.prerequisites).toBe(prerequisites);
   });
 
-  it('should pass the variables the entry lists outside its prerequisites to the deploy modal', async () => {
+  it('should pass the variables the BFF merged to the deploy modal with the prerequisites', async () => {
+    const environmentVariables = [
+      { name: 'FEAST_MCP_TIMEOUT', description: 'Timeout', required: false },
+    ];
+    const serviceAccount = { required: true, suggestedName: 'mcp-viewer' };
+    mockUseMcpServerConverter.mockReturnValue([
+      { mcpServer, environmentVariables },
+      true,
+      undefined,
+    ]);
     renderAction({
       ...server,
       runtimeMetadata: {
-        optionalEnvironmentVariables: [{ name: 'FEAST_MCP_TIMEOUT', description: 'Timeout' }],
+        prerequisites: {
+          serviceAccount,
+          environmentVariables: [{ name: 'ONLY_IN_THE_ENTRY', description: 'Replaced' }],
+        },
       },
     });
 
     await userEvent.click(getButton());
     const props = mockMcpDeployModal.mock.calls[mockMcpDeployModal.mock.calls.length - 1][0];
-    expect(props.prerequisites).toEqual({
-      environmentVariables: [
-        { name: 'FEAST_MCP_TIMEOUT', description: 'Timeout', required: false },
-      ],
-    });
+    expect(props.prerequisites).toEqual({ serviceAccount, environmentVariables });
   });
 
   it('should block Deploy with a tooltip when MCP Lifecycle is not available', async () => {
@@ -125,7 +131,7 @@ describe('McpServerDeployAction', () => {
     expect(getButton()).toHaveAttribute('aria-disabled', 'true');
     await userEvent.hover(getButton());
     expect(
-      await screen.findByText('MCP Lifecycle is not available in this cluster.'),
+      await screen.findByText('The MCP lifecycle operator is not available on this cluster.'),
     ).toBeInTheDocument();
     await userEvent.click(getButton());
     expect(screen.queryByTestId('mcp-deploy-modal-stub')).not.toBeInTheDocument();

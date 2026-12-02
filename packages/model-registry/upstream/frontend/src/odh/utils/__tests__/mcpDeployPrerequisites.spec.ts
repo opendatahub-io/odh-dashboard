@@ -14,72 +14,37 @@ import {
 const { PROJECT, ENVIRONMENT } = McpPrerequisiteGroup;
 
 describe('getDeployPrerequisites', () => {
-  const envVar = (name: string, required?: boolean) => ({
-    name,
-    description: `About ${name}`,
-    required,
-  });
+  const merged = [{ name: 'FEAST_URL', description: 'Address', required: true }];
 
-  it('should return nothing when the entry describes nothing', () => {
-    expect(getDeployPrerequisites()).toBeUndefined();
-    expect(getDeployPrerequisites({ defaultPort: 8080 })).toBeUndefined();
-  });
-
-  it('should leave the prerequisites as they are when they list every variable', () => {
+  it('should use the variables the BFF merged in place of the catalog list', () => {
     const prerequisites = {
       serviceAccount: { required: true, suggestedName: 'mcp-viewer' },
-      environmentVariables: [envVar('DB_HOST', true), envVar('DB_PORT', false)],
+      environmentVariables: [{ name: 'OLD', description: 'From the entry' }],
     };
-    expect(
-      getDeployPrerequisites({
-        prerequisites,
-        requiredEnvironmentVariables: [envVar('DB_HOST', false)],
-        optionalEnvironmentVariables: [envVar('DB_PORT', true)],
-      }),
-    ).toBe(prerequisites);
-  });
-
-  it('should list the variables of a server that has no prerequisites', () => {
-    expect(
-      getDeployPrerequisites({
-        requiredEnvironmentVariables: [envVar('FEAST_URL')],
-        optionalEnvironmentVariables: [envVar('FEAST_TIMEOUT'), envVar('FEAST_LOG_LEVEL')],
-      })?.environmentVariables,
-    ).toEqual([
-      envVar('FEAST_URL', true),
-      envVar('FEAST_TIMEOUT', false),
-      envVar('FEAST_LOG_LEVEL', false),
-    ]);
-  });
-
-  it('should add the variables only the other lists have, after the ones already listed', () => {
-    const prerequisites = {
-      secrets: [{ name: 'azure-credentials', description: 'Credentials' }],
-      environmentVariables: [envVar('AZURE_TENANT_ID', true)],
-    };
-    expect(
-      getDeployPrerequisites({
-        prerequisites,
-        requiredEnvironmentVariables: [envVar('HOME', true), envVar('AZURE_TENANT_ID', true)],
-        optionalEnvironmentVariables: [envVar('LOG_LEVEL', false)],
-      }),
-    ).toEqual({
-      secrets: prerequisites.secrets,
-      environmentVariables: [
-        envVar('AZURE_TENANT_ID', true),
-        envVar('HOME', true),
-        envVar('LOG_LEVEL', false),
-      ],
+    expect(getDeployPrerequisites(prerequisites, merged)).toEqual({
+      serviceAccount: prerequisites.serviceAccount,
+      environmentVariables: merged,
     });
   });
 
-  it("should take a variable's own flag over the list it is in", () => {
-    expect(
-      getDeployPrerequisites({
-        requiredEnvironmentVariables: [envVar('DB_NAME', false), envVar('DB_USER')],
-        optionalEnvironmentVariables: [envVar('TRANSPORT', true), envVar('DB_USER', false)],
-      })?.environmentVariables,
-    ).toEqual([envVar('DB_NAME', false), envVar('DB_USER', false), envVar('TRANSPORT', true)]);
+  it('should list the variables of a server that has no prerequisites', () => {
+    expect(getDeployPrerequisites(undefined, merged)).toEqual({ environmentVariables: merged });
+  });
+
+  it('should list no variables when a Secret or ConfigMap supplies them all', () => {
+    const prerequisites = {
+      secrets: [{ name: 'db-credentials', description: 'Credentials' }],
+      environmentVariables: [{ name: 'DB_USER', description: 'From the entry', required: true }],
+    };
+    const result = getDeployPrerequisites(prerequisites, []);
+    expect(result).toEqual({ secrets: prerequisites.secrets, environmentVariables: [] });
+    expect(getPrerequisiteRows(result).map((row) => row.key)).toEqual(['secret-db-credentials']);
+  });
+
+  it('should leave the prerequisites as they are when the BFF sent no variables', () => {
+    const prerequisites = { environmentVariables: [{ name: 'OLD', description: 'Kept' }] };
+    expect(getDeployPrerequisites(prerequisites)).toBe(prerequisites);
+    expect(getDeployPrerequisites()).toBeUndefined();
   });
 });
 
@@ -113,7 +78,8 @@ describe('getPrerequisiteRows', () => {
         group: PROJECT,
         kind: 'Service account',
         name: 'mcp-viewer',
-        description: "Needs 'view' ClusterRole for read-only cluster access",
+        description:
+          "Needs 'view' ClusterRole for read-only cluster access. The MCP server runs as this service account.",
         required: true,
         resourceType: McpPrerequisiteResourceType.SERVICE_ACCOUNT,
       },
@@ -140,6 +106,32 @@ describe('getPrerequisiteRows', () => {
         required: false,
       },
     ]);
+  });
+
+  it('should say the server runs as a required service account, which the YAML names', () => {
+    const [withHint] = getPrerequisiteRows({
+      serviceAccount: { required: true, suggestedName: 'mcp-viewer', hint: 'Needs view.' },
+    });
+    expect(withHint.description).toBe('Needs view. The MCP server runs as this service account.');
+    const [unfinishedHint] = getPrerequisiteRows({
+      serviceAccount: { required: true, suggestedName: 'mcp-viewer', hint: 'Needs view' },
+    });
+    expect(unfinishedHint.description).toBe(
+      'Needs view. The MCP server runs as this service account.',
+    );
+    const [withoutHint] = getPrerequisiteRows({
+      serviceAccount: { required: true, suggestedName: 'mcp-viewer' },
+    });
+    expect(withoutHint.description).toBe('The MCP server runs as this service account.');
+  });
+
+  it('should not say so for an optional service account, which the YAML leaves out', () => {
+    const [withHint] = getPrerequisiteRows({
+      serviceAccount: { required: false, suggestedName: 'mcp-viewer', hint: 'Needs view.' },
+    });
+    expect(withHint.description).toBe('Needs view.');
+    const [withoutHint] = getPrerequisiteRows({ serviceAccount: { suggestedName: 'mcp-viewer' } });
+    expect(withoutHint.description).toBeUndefined();
   });
 
   it('should mark secrets and ConfigMaps required unless every listed key is optional', () => {
@@ -226,7 +218,7 @@ describe('getPrerequisiteRows', () => {
     ]);
   });
 
-  it('should make a secret checkable and its description copyable', () => {
+  it("should make a secret checkable and offer the catalog's command ready to copy", () => {
     expect(
       getPrerequisiteRows({
         secrets: [
@@ -244,12 +236,17 @@ describe('getPrerequisiteRows', () => {
         group: PROJECT,
         kind: 'Secret',
         name: 'mariadb-credentials',
-        description: 'kubectl create secret generic mariadb-credentials --from-literal=db-user=x',
-        isDescriptionCopyable: true,
+        createCommand: 'kubectl create secret generic mariadb-credentials --from-literal=db-user=x',
         required: true,
         resourceType: McpPrerequisiteResourceType.SECRET,
       },
     ]);
+  });
+
+  it('should offer no command for a secret the catalog does not describe', () => {
+    const [row] = getPrerequisiteRows({ secrets: [{ name: 'api-credentials', description: '' }] });
+    expect(row.createCommand).toBeUndefined();
+    expect(row.description).toBeUndefined();
   });
 });
 
@@ -278,6 +275,7 @@ describe('getPrerequisiteRows with default ConfigMap content', () => {
         name: 'openshift-mcp-server-config',
         description:
           "Created with the catalog's default settings if the project doesn't have it yet.",
+        defaultContent: 'config.toml: |\n  port = "8080"\n  read_only = true\n',
         required: true,
         createdIfMissing: true,
         resourceType: McpPrerequisiteResourceType.CONFIG_MAP,

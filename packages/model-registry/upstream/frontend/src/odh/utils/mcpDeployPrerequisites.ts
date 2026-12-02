@@ -1,8 +1,9 @@
+import yaml from 'js-yaml';
 import type {
   McpConfigMapKey,
   McpConfigMapRequirement,
+  McpEnvVarMetadata,
   McpPrerequisites,
-  McpRuntimeMetadata,
   McpSecretKey,
 } from '~/app/mcpServerCatalogTypes';
 import {
@@ -36,8 +37,10 @@ export type McpPrerequisiteRow = {
   kind: string;
   name?: string;
   description?: string;
-  /** The description is the catalog's command for creating the object, offered ready to copy. */
-  isDescriptionCopyable?: boolean;
+  /** The catalog's command for creating the object, offered ready to copy. */
+  createCommand?: string;
+  /** The content deploying gives the object when the project doesn't have it, as YAML. */
+  defaultContent?: string;
   required: boolean;
   /** Created on deploy from the catalog's default content when the project doesn't have it. */
   createdIfMissing?: boolean;
@@ -47,6 +50,21 @@ export type McpPrerequisiteRow = {
 
 const CREATED_IF_MISSING_DESCRIPTION =
   "Created with the catalog's default settings if the project doesn't have it yet.";
+// The prefilled YAML names the service account only when the catalog requires one.
+const RUNS_AS_SERVICE_ACCOUNT = 'The MCP server runs as this service account.';
+
+/** The catalog's hint for a service account, and that the server runs as it when it does. */
+const getServiceAccountDescription = (hint?: string, required?: boolean): string | undefined => {
+  const text = hint?.trim();
+  if (!required) {
+    return text || undefined;
+  }
+  if (!text) {
+    return RUNS_AS_SERVICE_ACCOUNT;
+  }
+  // Catalog hints don't all end their sentence.
+  return `${/[.!?]$/.test(text) ? text : `${text}.`} ${RUNS_AS_SERVICE_ACCOUNT}`;
+};
 
 const hasRequiredKey = (keys?: (McpSecretKey | McpConfigMapKey)[]): boolean =>
   !keys?.length || keys.some((key) => key.required);
@@ -70,37 +88,15 @@ export const getDefaultConfigMaps = (prerequisites?: McpPrerequisites): McpDeplo
   });
 
 /**
- * The catalog entry's prerequisites, with every environment variable the entry describes.
- * Its three variable lists are written by hand and can disagree, so the ones only the other
- * two lists have are added, by the rules the BFF's mergeEnvVars writes the YAML with.
+ * The catalog entry's prerequisites with the variables the BFF merged from the entry's three
+ * lists, so the panel lists the same variables the prefilled YAML was built from. The BFF
+ * leaves out the ones a Secret or ConfigMap key supplies, which that object's row covers.
  */
 export const getDeployPrerequisites = (
-  runtimeMetadata?: McpRuntimeMetadata,
-): McpPrerequisites | undefined => {
-  const prerequisites = runtimeMetadata?.prerequisites;
-  const listed = prerequisites?.environmentVariables ?? [];
-  const required = runtimeMetadata?.requiredEnvironmentVariables ?? [];
-  const described = [...required, ...(runtimeMetadata?.optionalEnvironmentVariables ?? [])];
-  // A variable's own flag wins over the list it is in.
-  const isRequired = (name: string): boolean =>
-    described.find((envVar) => envVar.name === name && typeof envVar.required === 'boolean')
-      ?.required ?? required.some((envVar) => envVar.name === name);
-  const added = described.filter(
-    (envVar, index) =>
-      !listed.some((other) => other.name === envVar.name) &&
-      described.findIndex((other) => other.name === envVar.name) === index,
-  );
-  if (added.length === 0) {
-    return prerequisites;
-  }
-  return {
-    ...prerequisites,
-    environmentVariables: [
-      ...listed,
-      ...added.map((envVar) => ({ ...envVar, required: isRequired(envVar.name) })),
-    ],
-  };
-};
+  prerequisites?: McpPrerequisites,
+  environmentVariables?: McpEnvVarMetadata[],
+): McpPrerequisites | undefined =>
+  environmentVariables ? { ...prerequisites, environmentVariables } : prerequisites;
 
 /** Rows for the deploy modal's prerequisites panel, from the catalog entry's prerequisites. */
 export const getPrerequisiteRows = (prerequisites?: McpPrerequisites): McpPrerequisiteRow[] => {
@@ -115,7 +111,7 @@ export const getPrerequisiteRows = (prerequisites?: McpPrerequisites): McpPrereq
       group: McpPrerequisiteGroup.PROJECT,
       kind: 'Service account',
       name: serviceAccount.suggestedName,
-      description: serviceAccount.hint,
+      description: getServiceAccountDescription(serviceAccount.hint, serviceAccount.required),
       required: !!serviceAccount.required,
       resourceType: serviceAccount.suggestedName
         ? McpPrerequisiteResourceType.SERVICE_ACCOUNT
@@ -128,36 +124,36 @@ export const getPrerequisiteRows = (prerequisites?: McpPrerequisites): McpPrereq
       group: McpPrerequisiteGroup.PROJECT,
       kind: 'Secret',
       name: secret.name,
-      description: secret.description,
-      isDescriptionCopyable: true,
+      createCommand: secret.description || undefined,
       required: hasRequiredKey(secret.keys),
       resourceType: McpPrerequisiteResourceType.SECRET,
     }),
   );
-  prerequisites.configMaps?.forEach((configMap) =>
+  prerequisites.configMaps?.forEach((configMap) => {
+    const defaultData = getDefaultConfigMapData(configMap);
+    const row = {
+      key: `configmap-${configMap.name}`,
+      group: McpPrerequisiteGroup.PROJECT,
+      kind: 'ConfigMap',
+      name: configMap.name,
+      resourceType: McpPrerequisiteResourceType.CONFIG_MAP,
+    };
     rows.push(
-      getDefaultConfigMapData(configMap)
+      defaultData
         ? {
-            key: `configmap-${configMap.name}`,
-            group: McpPrerequisiteGroup.PROJECT,
-            kind: 'ConfigMap',
-            name: configMap.name,
+            ...row,
             description: CREATED_IF_MISSING_DESCRIPTION,
+            defaultContent: yaml.dump(defaultData, { lineWidth: -1 }),
             required: true,
             createdIfMissing: true,
-            resourceType: McpPrerequisiteResourceType.CONFIG_MAP,
           }
         : {
-            key: `configmap-${configMap.name}`,
-            group: McpPrerequisiteGroup.PROJECT,
-            kind: 'ConfigMap',
-            name: configMap.name,
+            ...row,
             description: configMap.description,
             required: hasRequiredKey(configMap.keys),
-            resourceType: McpPrerequisiteResourceType.CONFIG_MAP,
           },
-    ),
-  );
+    );
+  });
   prerequisites.customResources?.forEach((resource, index) =>
     rows.push({
       key: `resource-${index}`,

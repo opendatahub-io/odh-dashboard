@@ -112,7 +112,7 @@ describe('McpRegistryServerDeployAction', () => {
 
     await userEvent.hover(button);
     expect(
-      await screen.findByText('MCP Lifecycle is not available in this cluster.'),
+      await screen.findByText('The MCP lifecycle operator is not available on this cluster.'),
     ).toBeInTheDocument();
   });
 

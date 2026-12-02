@@ -410,3 +410,28 @@ export const isMcpDeploymentRunning = (
   deployment: McpDeployment | undefined,
   hasGateway: boolean,
 ): boolean => getMcpDeploySteps({ deployment, hasGateway }).every((step) => step.status === DONE);
+
+/** What the deploy modal shows once Deploy is clicked; `created` is unset while the create is out. */
+export const getMcpDeployProgressPhase = ({
+  created,
+  deployment,
+  hasGateway,
+  timedOut,
+}: {
+  created: McpDeployment | undefined;
+  /** The deployment as last read, which starts as the created one. */
+  deployment: McpDeployment | undefined;
+  hasGateway: boolean;
+  timedOut: boolean;
+}): McpDeployProgressPhase => {
+  if (!created) {
+    return McpDeployProgressPhase.CREATING;
+  }
+  if (isMcpDeploymentRunning(deployment, hasGateway)) {
+    return McpDeployProgressPhase.COMPLETE;
+  }
+  if (isMcpDeploymentRejected(deployment)) {
+    return McpDeployProgressPhase.REJECTED;
+  }
+  return timedOut ? McpDeployProgressPhase.TIMED_OUT : McpDeployProgressPhase.STARTING;
+};

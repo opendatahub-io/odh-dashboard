@@ -333,6 +333,11 @@ describe('display text', () => {
     expect(getUnavailableGatewayText(McpDeployReadinessReason.NO_GATEWAY_AVAILABLE).value).toBe(
       'No MCP gateway available on this cluster',
     );
+    expect(getUnavailableGatewayText(McpDeployReadinessReason.NO_WILDCARD_LISTENER)).toEqual({
+      value: 'No MCP gateway with a wildcard listener on this cluster',
+      helper:
+        'An MCP gateway is available, but none of its listeners has a wildcard hostname. Contact your administrator.',
+    });
     expect(getUnavailableGatewayText('SOMETHING_NEW')).toEqual(
       getUnavailableGatewayText(McpDeployReadinessReason.GATEWAY_STATUS_UNAVAILABLE),
     );

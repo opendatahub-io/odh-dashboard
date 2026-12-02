@@ -1,3 +1,5 @@
+import type { McpEnvVarMetadata } from '~/app/mcpServerCatalogTypes';
+
 export type MCPEnvVarSource = {
   secretKeyRef?: {
     name: string;
@@ -57,6 +59,13 @@ export type MCPServerCR = {
       };
     };
   };
+};
+
+/** A catalog entry converted for deploying, with the variables the user sets in its YAML. */
+export type McpServerConversion = {
+  mcpServer: MCPServerCR;
+  /** Left out when the BFF did not say, so callers keep the catalog entry's own list. */
+  environmentVariables?: McpEnvVarMetadata[];
 };
 
 export enum McpConditionType {
@@ -250,6 +259,8 @@ export enum McpDeployReadinessReason {
   OPERATOR_NOT_READY = 'OPERATOR_NOT_READY',
   GATEWAY_STATUS_UNAVAILABLE = 'GATEWAY_STATUS_UNAVAILABLE',
   NO_GATEWAY_AVAILABLE = 'NO_GATEWAY_AVAILABLE',
+  /** There are ready gateways, but none has a wildcard listener. */
+  NO_WILDCARD_LISTENER = 'NO_WILDCARD_LISTENER',
 }
 
 export type McpGatewayListener = {

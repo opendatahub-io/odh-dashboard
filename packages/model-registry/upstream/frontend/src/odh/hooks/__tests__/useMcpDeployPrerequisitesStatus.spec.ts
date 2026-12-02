@@ -1,7 +1,9 @@
 import { act } from '@testing-library/react';
 import { testHook } from '~/__tests__/unit/testUtils/hooks';
 import { getMcpDeployPrerequisites } from '~/odh/api/mcpCatalogDeployment/service';
-import useMcpDeployPrerequisitesStatus from '~/odh/hooks/useMcpDeployPrerequisitesStatus';
+import useMcpDeployPrerequisitesStatus, {
+  MCP_DEPLOY_PREREQUISITES_POLL_INTERVAL,
+} from '~/odh/hooks/useMcpDeployPrerequisitesStatus';
 import {
   McpDeployPrerequisitesStatus,
   McpPrerequisiteNames,
@@ -107,6 +109,113 @@ describe('useMcpDeployPrerequisitesStatus', () => {
     expect(renderResult.result.current).toEqual({
       status: statusFor(McpPrerequisiteState.MISSING),
       isChecking: false,
+    });
+  });
+
+  describe('asking again', () => {
+    beforeEach(() => {
+      jest.useFakeTimers();
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    const advance = () =>
+      act(async () => {
+        jest.advanceTimersByTime(MCP_DEPLOY_PREREQUISITES_POLL_INTERVAL);
+      });
+
+    it('should ask again while something is missing and stop once it is found', async () => {
+      const call = mockResponses(
+        Promise.resolve(statusFor(McpPrerequisiteState.MISSING)),
+        Promise.resolve(statusFor(McpPrerequisiteState.FOUND)),
+      );
+      const renderResult = testHook(useMcpDeployPrerequisitesStatus)('team-ns', NAMES);
+      await flushPromises();
+      expect(renderResult.result.current.status).toEqual(statusFor(McpPrerequisiteState.MISSING));
+
+      await advance();
+      await flushPromises();
+      expect(call).toHaveBeenCalledTimes(2);
+      // The rows keep their answer while the project is asked again.
+      expect(renderResult.result.current).toEqual({
+        status: statusFor(McpPrerequisiteState.FOUND),
+        isChecking: false,
+      });
+
+      await advance();
+      await flushPromises();
+      expect(call).toHaveBeenCalledTimes(2);
+    });
+
+    it('should not ask again when nothing is missing', async () => {
+      const call = mockResponses(Promise.resolve(statusFor(McpPrerequisiteState.FOUND)));
+      testHook(useMcpDeployPrerequisitesStatus)('team-ns', NAMES);
+      await flushPromises();
+
+      await advance();
+      await flushPromises();
+      expect(call).toHaveBeenCalledTimes(1);
+    });
+
+    it('should not wait for a ConfigMap that deploying creates', async () => {
+      const call = mockResponses(
+        Promise.resolve({
+          serviceAccounts: [{ name: 'mcp-viewer', state: McpPrerequisiteState.FOUND }],
+          configMaps: [
+            { name: 'openshift-mcp-server-config', state: McpPrerequisiteState.MISSING },
+          ],
+          secrets: [],
+        }),
+      );
+      testHook(useMcpDeployPrerequisitesStatus)('team-ns', NAMES, ['openshift-mcp-server-config']);
+      await flushPromises();
+
+      await advance();
+      await flushPromises();
+      expect(call).toHaveBeenCalledTimes(1);
+    });
+
+    it('should time the next check from the answer, not cut a slow check off', async () => {
+      let resolveSecond: (status: McpDeployPrerequisitesStatus) => void = () => undefined;
+      const call = mockResponses(
+        Promise.resolve(statusFor(McpPrerequisiteState.MISSING)),
+        new Promise((resolve) => {
+          resolveSecond = resolve;
+        }),
+        Promise.resolve(statusFor(McpPrerequisiteState.FOUND)),
+      );
+      const renderResult = testHook(useMcpDeployPrerequisitesStatus)('team-ns', NAMES);
+      await flushPromises();
+
+      await advance();
+      expect(call).toHaveBeenCalledTimes(2);
+      // The second check is still out after two more intervals, and is left to finish.
+      await advance();
+      await advance();
+      expect(call).toHaveBeenCalledTimes(2);
+      expect(call.mock.calls[1][0].signal.aborted).toBe(false);
+
+      await act(async () => {
+        resolveSecond(statusFor(McpPrerequisiteState.MISSING));
+      });
+      await flushPromises();
+      await advance();
+      await flushPromises();
+      expect(call).toHaveBeenCalledTimes(3);
+      expect(renderResult.result.current.status).toEqual(statusFor(McpPrerequisiteState.FOUND));
+    });
+
+    it('should stop asking once there is no project to ask', async () => {
+      const call = mockResponses(Promise.resolve(statusFor(McpPrerequisiteState.MISSING)));
+      const renderResult = testHook(useMcpDeployPrerequisitesStatus)('team-ns', NAMES);
+      await flushPromises();
+
+      renderResult.rerender(undefined, NAMES);
+      await advance();
+      await flushPromises();
+      expect(call).toHaveBeenCalledTimes(1);
     });
   });
 

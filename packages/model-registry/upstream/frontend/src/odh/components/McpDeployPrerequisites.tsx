@@ -15,10 +15,8 @@ import {
   Stack,
   StackItem,
 } from '@patternfly/react-core';
-import { LazyCodeRefComponent, useExtensions } from '@odh-dashboard/plugin-core';
 import type { McpPrerequisites } from '~/app/mcpServerCatalogTypes';
 import CodeBlockComponent from '~/app/shared/markdown/components/CodeBlockComponent';
-import { isMcpDeployPrerequisiteRowExtension } from '~/odh/extension-points';
 import {
   McpPrerequisiteState,
   type McpDeployPrerequisitesStatus,
@@ -42,9 +40,6 @@ type McpDeployPrerequisitesProps = {
   isCheckingStatus?: boolean;
   /** The variables the YAML configuration sets; left out when the YAML cannot be read. */
   setEnvVars?: string[];
-  /** Passed to rows that other packages add. */
-  namespace: string;
-  image: string;
 };
 
 type RowLabelsProps = {
@@ -113,8 +108,54 @@ const RowLabels: React.FC<RowLabelsProps> = ({ row, state, isChecking }) => {
 const ENVIRONMENT_LIST_ID = 'mcp-deploy-prerequisites-environment-list';
 const COMMAND_HELP =
   'Run this in the selected project, with your own values in place of the examples.';
+const CONTENT_HELP = 'Deploying creates the ConfigMap with this content.';
+const NEEDED_INTRO =
+  'This MCP server needs the following in the selected project. Set them up before deploying.';
+const OPTIONAL_INTRO = 'This MCP server can use the following. None of them is required to deploy.';
 // Wide enough for the longest kind, "Environment variable", and the same in both lists.
 const TERM_WIDTH = { default: '20ch' };
+
+type CodePopoverProps = {
+  linkText: string;
+  header: string;
+  help: string;
+  code: string;
+  popoverTestId: string;
+  linkTestId: string;
+  copyTestId: string;
+};
+
+/** A link that shows something to copy, kept out of the way until it is asked for. */
+const CodePopover: React.FC<CodePopoverProps> = ({
+  linkText,
+  header,
+  help,
+  code,
+  popoverTestId,
+  linkTestId,
+  copyTestId,
+}) => (
+  <Popover
+    headerContent={header}
+    bodyContent={
+      <Stack hasGutter>
+        <StackItem>
+          <Content component="small">{help}</Content>
+        </StackItem>
+        <StackItem>
+          <CodeBlockComponent copyTestId={copyTestId}>{code}</CodeBlockComponent>
+        </StackItem>
+      </Stack>
+    }
+    position="auto"
+    maxWidth="450px"
+    data-testid={popoverTestId}
+  >
+    <Button variant="link" isInline data-testid={linkTestId}>
+      {linkText}
+    </Button>
+  </Popover>
+);
 
 type PrerequisiteRowProps = {
   row: McpPrerequisiteRow;
@@ -145,34 +186,34 @@ const PrerequisiteDetail: React.FC<PrerequisiteRowProps> = ({
         <FlexItem>
           <RowLabels row={row} state={state} isChecking={isChecking} />
         </FlexItem>
-        {description && row.isDescriptionCopyable ? (
+        {row.createCommand ? (
           <FlexItem>
-            <Popover
-              headerContent={`Create the ${row.kind.toLowerCase()}`}
-              bodyContent={
-                <Stack hasGutter>
-                  <StackItem>
-                    <Content component="small">{COMMAND_HELP}</Content>
-                  </StackItem>
-                  <StackItem>
-                    <CodeBlockComponent copyTestId={`${testId}-copy`}>
-                      {description}
-                    </CodeBlockComponent>
-                  </StackItem>
-                </Stack>
-              }
-              position="auto"
-              maxWidth="450px"
-              data-testid={`${testId}-popover`}
-            >
-              <Button variant="link" isInline data-testid={`${testId}-view-command`}>
-                View create command
-              </Button>
-            </Popover>
+            <CodePopover
+              linkText="View create command"
+              header="Create the secret"
+              help={COMMAND_HELP}
+              code={row.createCommand}
+              popoverTestId={`${testId}-popover`}
+              linkTestId={`${testId}-view-command`}
+              copyTestId={`${testId}-copy`}
+            />
+          </FlexItem>
+        ) : null}
+        {row.defaultContent && state !== McpPrerequisiteState.FOUND ? (
+          <FlexItem>
+            <CodePopover
+              linkText="View content"
+              header="ConfigMap content"
+              help={CONTENT_HELP}
+              code={row.defaultContent}
+              popoverTestId={`${testId}-content-popover`}
+              linkTestId={`${testId}-view-content`}
+              copyTestId={`${testId}-content-copy`}
+            />
           </FlexItem>
         ) : null}
       </Flex>
-      {description && !row.isDescriptionCopyable ? (
+      {description ? (
         <Content component="small" data-testid={`${testId}-description`}>
           {description}
         </Content>
@@ -221,11 +262,8 @@ const McpDeployPrerequisites: React.FC<McpDeployPrerequisitesProps> = ({
   status,
   isCheckingStatus,
   setEnvVars,
-  namespace,
-  image,
 }) => {
   const rows = React.useMemo(() => getPrerequisiteRows(prerequisites), [prerequisites]);
-  const extraRows = useExtensions(isMcpDeployPrerequisiteRowExtension);
   // The first few variables are always listed. They are the required ones, which come first.
   const [isShowingAllVariables, setShowingAllVariables] = React.useState(false);
 
@@ -244,11 +282,11 @@ const McpDeployPrerequisites: React.FC<McpDeployPrerequisitesProps> = ({
 
   return (
     <Alert variant="info" isInline title="Prerequisites" data-testid="mcp-deploy-prerequisites">
-      <Content component="p" className="pf-v6-u-mb-sm">
-        This MCP server needs the following in the selected project. Set them up before deploying.
+      <Content component="p" className="pf-v6-u-mb-sm" data-testid="mcp-deploy-prerequisites-intro">
+        {rows.some((row) => row.required) ? NEEDED_INTRO : OPTIONAL_INTRO}
       </Content>
       <Stack hasGutter>
-        {projectGroups.length > 0 || extraRows.length > 0 ? (
+        {projectGroups.length > 0 ? (
           <StackItem data-testid="mcp-deploy-prerequisites-project">
             <DescriptionList isCompact isHorizontal horizontalTermWidthModifier={TERM_WIDTH}>
               {projectGroups.map((group) => (
@@ -257,13 +295,6 @@ const McpDeployPrerequisites: React.FC<McpDeployPrerequisitesProps> = ({
                   {...group}
                   status={status}
                   isCheckingStatus={isCheckingStatus}
-                />
-              ))}
-              {extraRows.map((extension) => (
-                <LazyCodeRefComponent
-                  key={extension.properties.id}
-                  component={extension.properties.component}
-                  props={{ namespace, image }}
                 />
               ))}
             </DescriptionList>

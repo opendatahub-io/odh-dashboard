@@ -50,7 +50,7 @@ const McpRegistryServerDeployAction: React.FC<McpRegistryServerDeployActionProps
       return {
         enabled: false,
         loading: false,
-        tooltip: 'MCP Lifecycle is not available in this cluster.',
+        tooltip: 'The MCP lifecycle operator is not available on this cluster.',
       };
     }
     if (!deployData) {

@@ -3,7 +3,6 @@ import '@testing-library/jest-dom';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
-import { useExtensions } from '@odh-dashboard/plugin-core';
 import McpDeployModal from '~/odh/components/McpDeployModal';
 import { createMcpDeployment, updateMcpDeployment } from '~/odh/api/mcpCatalogDeployment/service';
 import useMcpImageDeployReadiness from '~/odh/hooks/useMcpImageDeployReadiness';
@@ -26,7 +25,6 @@ import {
 } from '~/odh/types/mcpDeploymentTypes';
 import { McpGatewayFieldState } from '~/odh/utils/mcpGatewaySelection';
 import { McpDeployForbiddenError } from '~/odh/utils/mcpDeployErrors';
-import { isMcpDeployPrerequisiteRowExtension } from '~/odh/extension-points';
 import { mockMcpDeployment } from '~/__mocks__/mockMcpDeployment';
 import type { McpPrerequisites } from '~/app/mcpServerCatalogTypes';
 
@@ -52,16 +50,6 @@ jest.mock('~/odh/hooks/useMcpDeploymentProgress', () => ({
 
 jest.mock('~/concepts/userInteraction', () => ({
   useUserInteraction: jest.fn(),
-}));
-
-jest.mock('@odh-dashboard/plugin-core', () => ({
-  useExtensions: jest.fn(() => []),
-  // Stands in for another package's component and shows the props it was given.
-  LazyCodeRefComponent: ({ props }: { props: unknown }) =>
-    jest.requireActual<typeof import('react')>('react').createElement('div', {
-      'data-testid': 'mock-extension',
-      'data-props': JSON.stringify(props),
-    }),
 }));
 
 jest.mock('@odh-dashboard/ui-core', () => ({
@@ -119,7 +107,6 @@ const mockUseMcpDeployPrerequisitesStatus = jest.mocked(useMcpDeployPrerequisite
 const setPrerequisitesStatus = (status?: McpDeployPrerequisitesStatus, isChecking = false) =>
   mockUseMcpDeployPrerequisitesStatus.mockReturnValue({ status, isChecking });
 const mockUseMcpDeploymentProgress = jest.mocked(useMcpDeploymentProgress);
-const mockUseExtensions = jest.mocked(useExtensions);
 const mockTrackSimpleEvent = jest.fn();
 jest.mocked(useUserInteraction).mockReturnValue({
   trackFormEvent: jest.fn(),
@@ -213,7 +200,6 @@ describe('McpDeployModal', () => {
     jest.clearAllMocks();
     setReadiness({ gatewayRequired: false, deployable: true });
     setPrerequisitesStatus(undefined);
-    mockUseExtensions.mockImplementation(() => []);
     mockUseMcpDeploymentProgress.mockImplementation((created) => ({
       deployment: created,
       details: undefined,
@@ -448,6 +434,31 @@ describe('McpDeployModal', () => {
     expect(screen.queryByTestId('modal-submit-button')).not.toBeInTheDocument();
   });
 
+  it('should not close while the deployment is being created', async () => {
+    const onClose = jest.fn();
+    mockCreateMcpDeployment.mockReturnValue(
+      jest.fn(
+        () =>
+          new Promise<never>(() => {
+            // never settles
+          }),
+      ),
+    );
+    renderModal(
+      { image: 'quay.io/mcp/weather:1.2.0', displayName: 'Weather MCP', serverName: 'weather' },
+      undefined,
+      onClose,
+    );
+    await userEvent.click(screen.getByTestId('mcp-deploy-namespace-select'));
+    expect(screen.getByRole('button', { name: 'Close' })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByTestId('modal-submit-button'));
+    expect(screen.getByTestId('mcp-deploy-working-button')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Close' })).not.toBeInTheDocument();
+    await userEvent.keyboard('{Escape}');
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   describe('after the deployment is created', () => {
     it('should follow the server while it starts and let the user leave', async () => {
       const onClose = jest.fn();
@@ -498,7 +509,7 @@ describe('McpDeployModal', () => {
       );
 
       expect(await screen.findByTestId('mcp-deploy-rejected-alert')).toHaveTextContent(
-        'The configuration was rejected',
+        'The configuration is invalid',
       );
       expect(screen.getByTestId('mcp-deploy-modal-title')).toHaveTextContent('Deployment created');
       expect(stepStatus('accepted')).toBe('failed');
@@ -919,23 +930,34 @@ describe('McpDeployModal', () => {
       ],
     };
 
+    // Deploying creates this ConfigMap, so the check does not wait for it.
+    const CREATED_ON_DEPLOY = ['openshift-mcp-server-config'];
+
     it('should check the named prerequisites in the selected project', async () => {
       renderModalWithPrerequisites(
         { image: OPENSHIFT_MCP_IMAGE, serverName: 'openshift' },
         openShiftPrerequisites,
       );
-      expect(mockUseMcpDeployPrerequisitesStatus).toHaveBeenLastCalledWith(undefined, {
-        serviceAccounts: ['mcp-viewer'],
-        configMaps: ['openshift-mcp-server-config'],
-        secrets: [],
-      });
+      expect(mockUseMcpDeployPrerequisitesStatus).toHaveBeenLastCalledWith(
+        undefined,
+        {
+          serviceAccounts: ['mcp-viewer'],
+          configMaps: ['openshift-mcp-server-config'],
+          secrets: [],
+        },
+        CREATED_ON_DEPLOY,
+      );
 
       await userEvent.click(screen.getByTestId('mcp-deploy-namespace-select'));
-      expect(mockUseMcpDeployPrerequisitesStatus).toHaveBeenLastCalledWith('test-project', {
-        serviceAccounts: ['mcp-viewer'],
-        configMaps: ['openshift-mcp-server-config'],
-        secrets: [],
-      });
+      expect(mockUseMcpDeployPrerequisitesStatus).toHaveBeenLastCalledWith(
+        'test-project',
+        {
+          serviceAccounts: ['mcp-viewer'],
+          configMaps: ['openshift-mcp-server-config'],
+          secrets: [],
+        },
+        CREATED_ON_DEPLOY,
+      );
     });
 
     it('should check prerequisites for a server that needs no gateway', async () => {
@@ -944,11 +966,15 @@ describe('McpDeployModal', () => {
         openShiftPrerequisites,
       );
       await userEvent.click(screen.getByTestId('mcp-deploy-namespace-select'));
-      expect(mockUseMcpDeployPrerequisitesStatus).toHaveBeenLastCalledWith('test-project', {
-        serviceAccounts: ['mcp-viewer'],
-        configMaps: ['openshift-mcp-server-config'],
-        secrets: [],
-      });
+      expect(mockUseMcpDeployPrerequisitesStatus).toHaveBeenLastCalledWith(
+        'test-project',
+        {
+          serviceAccounts: ['mcp-viewer'],
+          configMaps: ['openshift-mcp-server-config'],
+          secrets: [],
+        },
+        CREATED_ON_DEPLOY,
+      );
     });
 
     it('should show a missing service account and a ConfigMap the project already has', () => {
@@ -988,10 +1014,51 @@ describe('McpDeployModal', () => {
         /^mcp-viewerRequiredFound/,
       );
       expect(
-        screen.getByTestId('mcp-deploy-prerequisite-configmap-openshift-mcp-server-config'),
-      ).toHaveTextContent(
-        "Will be createdCreated with the catalog's default settings when you deploy.",
+        screen.getByTestId('mcp-deploy-prerequisite-service-account-description'),
+      ).toHaveTextContent('Needs view. The MCP server runs as this service account.');
+      const configMap = 'mcp-deploy-prerequisite-configmap-openshift-mcp-server-config';
+      expect(screen.getByTestId(`${configMap}-state`)).toHaveTextContent('Will be created');
+      expect(screen.getByTestId(`${configMap}-description`)).toHaveTextContent(
+        "Created with the catalog's default settings when you deploy.",
       );
+    });
+
+    it('should show the content a ConfigMap will be created with, on request', async () => {
+      setPrerequisitesStatus({
+        serviceAccounts: [],
+        configMaps: [{ name: 'openshift-mcp-server-config', state: McpPrerequisiteState.MISSING }],
+        secrets: [],
+      });
+      renderModalWithPrerequisites(
+        { image: OPENSHIFT_MCP_IMAGE, serverName: 'openshift' },
+        openShiftPrerequisites,
+      );
+      const configMap = 'mcp-deploy-prerequisite-configmap-openshift-mcp-server-config';
+      expect(screen.queryByTestId(`${configMap}-content-popover`)).not.toBeInTheDocument();
+
+      await userEvent.click(screen.getByTestId(`${configMap}-view-content`));
+      const popover = await screen.findByTestId(`${configMap}-content-popover`);
+      expect(popover).toHaveTextContent('ConfigMap content');
+      expect(popover).toHaveTextContent('Deploying creates the ConfigMap with this content.');
+      expect(popover).toHaveTextContent('config.toml: |');
+      expect(within(popover).getByTestId(`${configMap}-content-copy`)).toBeInTheDocument();
+    });
+
+    it('should not offer the default content of a ConfigMap the project already has', () => {
+      setPrerequisitesStatus({
+        serviceAccounts: [],
+        configMaps: [{ name: 'openshift-mcp-server-config', state: McpPrerequisiteState.FOUND }],
+        secrets: [],
+      });
+      renderModalWithPrerequisites(
+        { image: OPENSHIFT_MCP_IMAGE, serverName: 'openshift' },
+        openShiftPrerequisites,
+      );
+      expect(
+        screen.queryByTestId(
+          'mcp-deploy-prerequisite-configmap-openshift-mcp-server-config-view-content',
+        ),
+      ).not.toBeInTheDocument();
     });
 
     it('should show only the requirements when the status is unknown', () => {
@@ -1011,43 +1078,6 @@ describe('McpDeployModal', () => {
       expect(
         screen.getByTestId('mcp-deploy-prerequisite-configmap-openshift-mcp-server-config-state'),
       ).toHaveTextContent('Created if missing');
-    });
-  });
-
-  describe('rows added by other packages', () => {
-    const rowExtension = {
-      type: 'mcp-deploy.prerequisites/row',
-      pluginName: 'another-package',
-      uid: 'guardrails-row',
-      properties: { id: 'guardrails', component: () => Promise.resolve({ default: () => null }) },
-    };
-    const withRowExtension = () =>
-      mockUseExtensions.mockImplementation((guard) =>
-        guard === isMcpDeployPrerequisiteRowExtension ? [rowExtension] : [],
-      );
-
-    it('should render them in the panel with the project and image', async () => {
-      withRowExtension();
-      renderModalWithPrerequisites(
-        { image: OPENSHIFT_MCP_IMAGE, serverName: 'openshift' },
-        { serviceAccount: { required: true, suggestedName: 'mcp-viewer' } },
-      );
-      await userEvent.click(screen.getByTestId('mcp-deploy-namespace-select'));
-
-      const row = within(screen.getByTestId('mcp-deploy-prerequisites')).getByTestId(
-        'mock-extension',
-      );
-      expect(JSON.parse(row.getAttribute('data-props') ?? '')).toEqual({
-        namespace: 'test-project',
-        image: OPENSHIFT_MCP_IMAGE,
-      });
-    });
-
-    it('should not show the panel for them alone', () => {
-      withRowExtension();
-      renderModalWithPrerequisites({ image: OPENSHIFT_MCP_IMAGE, serverName: 'openshift' }, {});
-      expect(screen.queryByTestId('mcp-deploy-prerequisites')).not.toBeInTheDocument();
-      expect(screen.queryByTestId('mock-extension')).not.toBeInTheDocument();
     });
   });
 
@@ -1157,6 +1187,22 @@ describe('McpDeployModal', () => {
       );
     });
 
+    it('should say that nothing is required when every prerequisite is optional', () => {
+      renderModalWithPrerequisites(data, {
+        environmentVariables: [variable('LOG_LEVEL'), variable('TIMEOUT')],
+      });
+      expect(screen.getByTestId('mcp-deploy-prerequisites-intro')).toHaveTextContent(
+        'This MCP server can use the following. None of them is required to deploy.',
+      );
+    });
+
+    it('should say what the server needs when a prerequisite is required', () => {
+      renderModalWithPrerequisites(data, mariadb);
+      expect(screen.getByTestId('mcp-deploy-prerequisites-intro')).toHaveTextContent(
+        'This MCP server needs the following in the selected project. Set them up before deploying.',
+      );
+    });
+
     it('should list required variables before optional ones', () => {
       renderModalWithPrerequisites(data, mariadb);
       const rows = within(screen.getByTestId('mcp-deploy-prerequisites-environment'))
@@ -1178,11 +1224,15 @@ describe('McpDeployModal', () => {
       });
       renderModalWithPrerequisites(data, mariadb);
 
-      expect(mockUseMcpDeployPrerequisitesStatus).toHaveBeenLastCalledWith(undefined, {
-        serviceAccounts: [],
-        configMaps: [],
-        secrets: ['mariadb-credentials'],
-      });
+      expect(mockUseMcpDeployPrerequisitesStatus).toHaveBeenLastCalledWith(
+        undefined,
+        {
+          serviceAccounts: [],
+          configMaps: [],
+          secrets: ['mariadb-credentials'],
+        },
+        [],
+      );
       expect(
         screen.getByTestId('mcp-deploy-prerequisite-secret-mariadb-credentials-state'),
       ).toHaveTextContent('Missing');
@@ -1531,7 +1581,6 @@ describe('McpDeployModal MCP gateway', () => {
     // Nothing checked yet. A test that needs an answer sets its own.
     setReadiness(null, false);
     setPrerequisitesStatus(undefined);
-    mockUseExtensions.mockImplementation(() => []);
     mockUseMcpDeploymentProgress.mockImplementation((created) => ({
       deployment: created,
       details: undefined,
@@ -1837,12 +1886,17 @@ describe('McpDeployModal MCP gateway', () => {
     [
       McpDeployReadinessReason.NO_GATEWAY_AVAILABLE,
       'No MCP gateway available on this cluster',
-      'Contact a cluster administrator to make an MCP gateway available.',
+      'Contact your administrator to make an MCP gateway available.',
+    ],
+    [
+      McpDeployReadinessReason.NO_WILDCARD_LISTENER,
+      'No MCP gateway with a wildcard listener on this cluster',
+      'An MCP gateway is available, but none of its listeners has a wildcard hostname. Contact your administrator.',
     ],
     [
       McpDeployReadinessReason.OPERATOR_NOT_READY,
       'MCP lifecycle operator is not ready',
-      'Try again later or contact your cluster administrator.',
+      'Try again later or contact your administrator.',
     ],
   ])('should block Deploy and explain why for %s', async (reason, value, helper) => {
     setReadiness({ gatewayRequired: true, deployable: false, reason });

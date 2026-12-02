@@ -156,12 +156,12 @@ const McpDeployProgress: React.FC<McpDeployProgressProps> = ({
           <Alert
             variant="danger"
             isInline
-            title="The configuration was rejected"
+            title="The configuration is invalid"
             data-testid="mcp-deploy-rejected-alert"
           >
             <Content component="p">
               The deployment was created, but the MCP lifecycle operator rejected its configuration.
-              Fix the problem shown above. This view keeps checking, and its status is also on the
+              Fix the problem shown above. This dialog keeps checking, and its status is also on the
               deployments page.
             </Content>
           </Alert>
@@ -177,7 +177,7 @@ const McpDeployProgress: React.FC<McpDeployProgressProps> = ({
           >
             <Content component="p">
               The deployment was created, but the server is still starting or needs attention. This
-              view keeps checking, and its status is also on the deployments page.
+              dialog keeps checking, and its status is also on the deployments page.
             </Content>
           </Alert>
         </StackItem>
