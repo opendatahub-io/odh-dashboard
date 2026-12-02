@@ -248,7 +248,7 @@ func TestMcpDeploymentCreateRefusedByAPIServerNamesTheResource(t *testing.T) {
 		resource    schema.GroupResource
 		wantMessage string
 	}{
-		{name: "ConfigMap", resource: schema.GroupResource{Resource: "configmaps"}, wantMessage: "You don't have permission to create ConfigMaps in this project. Deploying this MCP server creates a ConfigMap for its MCP gateway."},
+		{name: "ConfigMap", resource: schema.GroupResource{Resource: "configmaps"}, wantMessage: "You don't have permission to create ConfigMaps in this project. Deploying this MCP server creates a ConfigMap for its MCP gateway or for the catalog's default settings."},
 		{name: "MCPServer", resource: schema.GroupResource{Group: "mcp.x-k8s.io", Resource: "mcpservers"}, wantMessage: "You don't have permission to create MCP servers in this project."},
 	}
 	for _, tt := range tests {

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -20,7 +21,9 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/validation"
 	"k8s.io/client-go/dynamic"
+	"k8s.io/client-go/metadata"
 )
 
 var (
@@ -30,6 +33,8 @@ var (
 )
 
 var k8sNameRegexp = regexp.MustCompile(`^[a-z0-9]([a-z0-9\-]*[a-z0-9])?$`)
+
+const maxMcpDeploymentConfigMaps = 10
 
 var mcpServerGVR = schema.GroupVersionResource{
 	Group:    "mcp.x-k8s.io",
@@ -58,8 +63,9 @@ const (
 type McpDeploymentRepository struct {
 	logger *slog.Logger
 	// Overridable in tests.
-	dynamicClientFor func(client k8s.KubernetesClientInterface) (dynamic.Interface, error)
-	randomSuffix     func() string
+	dynamicClientFor  func(client k8s.KubernetesClientInterface) (dynamic.Interface, error)
+	metadataClientFor func(client k8s.KubernetesClientInterface) (metadata.Interface, error)
+	randomSuffix      func() string
 }
 
 func NewMcpDeploymentRepository(logger *slog.Logger) *McpDeploymentRepository {
@@ -68,7 +74,20 @@ func NewMcpDeploymentRepository(logger *slog.Logger) *McpDeploymentRepository {
 	}
 	r := &McpDeploymentRepository{logger: logger, randomSuffix: func() string { return uuid.NewString()[:4] }}
 	r.dynamicClientFor = r.buildDynamicClient
+	r.metadataClientFor = buildMetadataClient
 	return r
+}
+
+func buildMetadataClient(client k8s.KubernetesClientInterface) (metadata.Interface, error) {
+	cfg, err := restConfigForClient(client)
+	if err != nil {
+		return nil, err
+	}
+	meta, err := metadata.NewForConfig(cfg)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create metadata Kubernetes client: %w", err)
+	}
+	return meta, nil
 }
 
 func (r *McpDeploymentRepository) buildDynamicClient(client k8s.KubernetesClientInterface) (dynamic.Interface, error) {
@@ -183,6 +202,11 @@ func (r *McpDeploymentRepository) Create(
 		}
 	}
 
+	missingConfigMaps, err := missingMcpConfigMaps(ctx, dyn, namespace, req.ConfigMaps)
+	if err != nil {
+		return models.McpDeployment{}, err
+	}
+
 	obj, err := convertMcpServerToUnstructured(server)
 	if err != nil {
 		return models.McpDeployment{}, err
@@ -197,19 +221,40 @@ func (r *McpDeploymentRepository) Create(
 	ctx, cancel := createWorkContext(ctx)
 	defer cancel()
 
-	// The ConfigMap comes first: the operator validates the MCPServer as soon as it exists
-	// and rejects it while the ConfigMap it refers to is missing.
+	// The ConfigMaps come first: the operator validates the MCPServer as soon as it exists
+	// and rejects it while a ConfigMap it refers to is missing.
+	//
+	// A default ConfigMap is shared: other servers in the namespace mount it, and a deploy
+	// running at the same time may already count on the one made here. So a failed create
+	// leaves it in place, undoes only what is this deployment's alone, and names in its error
+	// the ConfigMaps it left.
 	made := mcpCreateRollback{namespace: namespace, serverName: server.Metadata.Name, server: mcpServerNotCreated}
+	var createdConfigMaps []string
+	for _, cm := range missingConfigMaps {
+		if _, err := dyn.Resource(configMapGVR).Namespace(namespace).Create(ctx, cm, metav1.CreateOptions{}); err != nil {
+			if apierrors.IsAlreadyExists(err) {
+				continue
+			}
+			createErr := fmt.Errorf("failed to create ConfigMap %q: %w", cm.GetName(), err)
+			// A create that failed may still have gone through.
+			return models.McpDeployment{}, withLeftovers(createErr, r.leftConfigMaps(dyn, namespace, createdConfigMaps, cm.GetName()))
+		}
+		createdConfigMaps = append(createdConfigMaps, cm.GetName())
+	}
+	withDefaultConfigMaps := func(err error) error {
+		return withLeftovers(err, r.leftConfigMaps(dyn, namespace, createdConfigMaps, ""))
+	}
+
 	if gatewayConfigMap != nil {
 		made.gatewayConfigMapName = gatewayConfigMap.GetName()
 		if _, err := dyn.Resource(configMapGVR).Namespace(namespace).Create(ctx, gatewayConfigMap, metav1.CreateOptions{}); err != nil {
 			createErr := fmt.Errorf("failed to create gateway ConfigMap %q: %w", made.gatewayConfigMapName, err)
 			// The name was free at the dry run, so a ConfigMap that has it now is someone else's.
 			if apierrors.IsAlreadyExists(err) {
-				return models.McpDeployment{}, createErr
+				return models.McpDeployment{}, withDefaultConfigMaps(createErr)
 			}
 			// A create that failed may still have gone through, and the name is this request's alone.
-			return models.McpDeployment{}, r.rollbackCreate(dyn, made, createErr)
+			return models.McpDeployment{}, withDefaultConfigMaps(r.rollbackCreate(dyn, made, createErr))
 		}
 	}
 
@@ -218,7 +263,8 @@ func (r *McpDeploymentRepository) Create(
 		if made.gatewayConfigMapName != "" && !apierrors.IsAlreadyExists(err) {
 			made.server = mcpServerUnconfirmed
 		}
-		return models.McpDeployment{}, r.rollbackCreate(dyn, made, mcpServerCreateError(err, server.Metadata.Name, namespace))
+		rollbackErr := r.rollbackCreate(dyn, made, mcpServerCreateError(err, server.Metadata.Name, namespace))
+		return models.McpDeployment{}, withDefaultConfigMaps(rollbackErr)
 	}
 	made.server = mcpServerCreated
 
@@ -226,7 +272,7 @@ func (r *McpDeploymentRepository) Create(
 	if gatewayConfigMap != nil {
 		if err := setMcpServerOwner(ctx, dyn, namespace, made.gatewayConfigMapName, created); err != nil {
 			ownerErr := fmt.Errorf("failed to set the owner of gateway ConfigMap %q: %w", made.gatewayConfigMapName, err)
-			return models.McpDeployment{}, r.rollbackCreate(dyn, made, ownerErr)
+			return models.McpDeployment{}, withDefaultConfigMaps(r.rollbackCreate(dyn, made, ownerErr))
 		}
 	}
 
@@ -234,7 +280,94 @@ func (r *McpDeploymentRepository) Create(
 	if err != nil {
 		return models.McpDeployment{}, err
 	}
+	deployment.ConfigMaps = configMapResults(req.ConfigMaps, createdConfigMaps)
 	return deployment, nil
+}
+
+// configMapResults says, for each requested ConfigMap, whether this create made it.
+func configMapResults(requested []models.McpDeploymentConfigMap, created []string) []models.McpDeploymentConfigMapResult {
+	if len(requested) == 0 {
+		return nil
+	}
+	results := make([]models.McpDeploymentConfigMapResult, 0, len(requested))
+	for _, cm := range requested {
+		results = append(results, models.McpDeploymentConfigMapResult{
+			Name:    cm.Name,
+			Created: slices.Contains(created, cm.Name),
+		})
+	}
+	return results
+}
+
+// missingMcpConfigMaps returns the requested ConfigMaps the namespace doesn't have yet, each
+// already accepted by a dry-run create so permission or admission errors surface before
+// anything exists that would need a rollback. ConfigMaps that exist are left as they are.
+func missingMcpConfigMaps(
+	ctx context.Context,
+	dyn dynamic.Interface,
+	namespace string,
+	configMaps []models.McpDeploymentConfigMap,
+) ([]*unstructured.Unstructured, error) {
+	var missing []*unstructured.Unstructured
+	for _, cm := range configMaps {
+		_, err := dyn.Resource(configMapGVR).Namespace(namespace).Get(ctx, cm.Name, metav1.GetOptions{})
+		if err == nil {
+			continue
+		}
+		if !apierrors.IsNotFound(err) {
+			return nil, fmt.Errorf("failed to check ConfigMap %q: %w", cm.Name, err)
+		}
+		obj := buildMcpConfigMap(namespace, cm)
+		if _, err := dyn.Resource(configMapGVR).Namespace(namespace).Create(
+			ctx, obj, metav1.CreateOptions{DryRun: []string{metav1.DryRunAll}},
+		); err != nil {
+			// Another deploy created it since the check above, so it is there after all.
+			if apierrors.IsAlreadyExists(err) {
+				continue
+			}
+			return nil, fmt.Errorf("failed to create ConfigMap %q: %w", cm.Name, err)
+		}
+		missing = append(missing, obj)
+	}
+	return missing, nil
+}
+
+// leftConfigMaps lists the default ConfigMaps a failed create leaves in the namespace: the
+// ones it made and, when the create of one failed, that one too if it is there after all.
+func (r *McpDeploymentRepository) leftConfigMaps(dyn dynamic.Interface, namespace string, created []string, failed string) []McpLeftoverObject {
+	var leftovers []McpLeftoverObject
+	for _, name := range created {
+		leftovers = append(leftovers, McpLeftoverObject{Kind: "ConfigMap", Name: name, Namespace: namespace})
+	}
+	if failed == "" {
+		return leftovers
+	}
+	// The create's context may be what expired, so the lookup gets a time limit of its own.
+	ctx, cancel := context.WithTimeout(context.Background(), mcpRollbackTimeout)
+	defer cancel()
+	_, err := dyn.Resource(configMapGVR).Namespace(namespace).Get(ctx, failed, metav1.GetOptions{})
+	switch {
+	case err == nil:
+		leftovers = append(leftovers, McpLeftoverObject{Kind: "ConfigMap", Name: failed, Namespace: namespace})
+	case !apierrors.IsNotFound(err):
+		r.logger.Error("failed to check for a ConfigMap after MCP deployment creation failed",
+			"name", failed, "namespace", namespace, "error", err)
+		leftovers = append(leftovers, McpLeftoverObject{Kind: "ConfigMap", Name: failed, Namespace: namespace, Unconfirmed: true})
+	}
+	return leftovers
+}
+
+// withLeftovers adds objects a failed create left behind to its error.
+func withLeftovers(err error, leftovers []McpLeftoverObject) error {
+	if len(leftovers) == 0 {
+		return err
+	}
+	var leftover *McpCreateLeftoverError
+	if errors.As(err, &leftover) {
+		leftover.Leftovers = append(leftover.Leftovers, leftovers...)
+		return err
+	}
+	return &McpCreateLeftoverError{Cause: err, Leftovers: leftovers}
 }
 
 // createWorkContext is the context for the part of a create that makes objects. Finishing or
@@ -249,6 +382,25 @@ func mcpServerCreateError(err error, name, namespace string) error {
 		return fmt.Errorf("%w: %q in namespace %q", ErrMcpDeploymentConflict, name, namespace)
 	}
 	return fmt.Errorf("failed to create MCPServer: %w", err)
+}
+
+// buildMcpConfigMap builds a ConfigMap the MCP server mounts. It has no owner: other MCP
+// servers in the namespace can mount the same ConfigMap, so it outlives any one of them.
+func buildMcpConfigMap(namespace string, cm models.McpDeploymentConfigMap) *unstructured.Unstructured {
+	data := make(map[string]interface{}, len(cm.Data))
+	for key, value := range cm.Data {
+		data[key] = value
+	}
+	return &unstructured.Unstructured{Object: map[string]interface{}{
+		"apiVersion": "v1",
+		"kind":       "ConfigMap",
+		"metadata": map[string]interface{}{
+			"name":      cm.Name,
+			"namespace": namespace,
+			"labels":    map[string]interface{}{dashboardResourceLabel: "true"},
+		},
+		"data": data,
+	}}
 }
 
 func (r *McpDeploymentRepository) Update(
@@ -331,6 +483,32 @@ func validateCreateRequest(req models.McpDeploymentCreateRequest) error {
 	if req.Name != "" {
 		if err := validateMcpDeploymentName(req.Name); err != nil {
 			return fmt.Errorf("%w: invalid name: %v", ErrMcpDeploymentValidation, err)
+		}
+	}
+	return validateCreateConfigMaps(req.ConfigMaps)
+}
+
+func validateCreateConfigMaps(configMaps []models.McpDeploymentConfigMap) error {
+	if len(configMaps) > maxMcpDeploymentConfigMaps {
+		return fmt.Errorf("%w: at most %d configMaps are allowed", ErrMcpDeploymentValidation, maxMcpDeploymentConfigMaps)
+	}
+	seen := make(map[string]bool, len(configMaps))
+	for _, cm := range configMaps {
+		// The names Kubernetes accepts for a ConfigMap, which may contain dots.
+		if errs := validation.IsDNS1123Subdomain(cm.Name); len(errs) > 0 {
+			return fmt.Errorf("%w: invalid configMaps name %q: %s", ErrMcpDeploymentValidation, cm.Name, strings.Join(errs, "; "))
+		}
+		if seen[cm.Name] {
+			return fmt.Errorf("%w: configMaps lists %q more than once", ErrMcpDeploymentValidation, cm.Name)
+		}
+		seen[cm.Name] = true
+		if len(cm.Data) == 0 {
+			return fmt.Errorf("%w: configMaps %q needs data", ErrMcpDeploymentValidation, cm.Name)
+		}
+		for key := range cm.Data {
+			if errs := validation.IsConfigMapKey(key); len(errs) > 0 {
+				return fmt.Errorf("%w: configMaps %q has an invalid key %q: %s", ErrMcpDeploymentValidation, cm.Name, key, strings.Join(errs, "; "))
+			}
 		}
 	}
 	return nil

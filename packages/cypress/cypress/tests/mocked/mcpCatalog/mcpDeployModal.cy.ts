@@ -3,6 +3,7 @@ import { DataScienceStackComponent } from '@odh-dashboard/plugin-core/areas';
 import {
   type McpServerDeployReadiness,
   McpDeployReadinessReason,
+  McpPrerequisiteState,
 } from '@odh-dashboard/model-registry/types/mcpDeploymentTypes';
 import {
   mockMcpAvailableGateway,
@@ -14,12 +15,14 @@ import { mcpDeployModal, mcpServerDetailsPage } from '../../../pages/mcpDeployme
 import {
   mockRunningDeployment,
   mockMcpServerCR,
+  mockMcpDeployPrerequisitesStatus,
   BFF_PREFIX,
   MCP_DEPLOYMENTS_API,
   initBaseIntercepts,
 } from '../../../utils/mcpDeploymentUtils';
 
 const MCP_DEPLOY_READINESS_API = `${BFF_PREFIX}/mcp_deploy_readiness`;
+const MCP_DEPLOY_PREREQUISITES_API = `${BFF_PREFIX}/mcp_deploy_prerequisites`;
 // POLL_INTERVAL of mod-arch-core, which the readiness poll uses and this package cannot import.
 const READINESS_POLL_INTERVAL = 30000;
 
@@ -30,10 +33,14 @@ const initDeployIntercepts = ({
   mcpLifecycleManagementState = 'Managed',
   artifacts = [{ uri: TEST_SERVER_IMAGE }],
   readiness = mockMcpDeployReadiness(),
+  runtimeMetadata,
+  image = TEST_SERVER_IMAGE,
 }: {
   mcpLifecycleManagementState?: 'Managed' | 'Unmanaged' | 'Removed';
   artifacts?: { uri: string }[];
   readiness?: McpServerDeployReadiness;
+  runtimeMetadata?: Record<string, unknown>;
+  image?: string;
 } = {}) => {
   const defaultDscStatus = mockDscStatus({});
   initBaseIntercepts(
@@ -102,6 +109,7 @@ const initDeployIntercepts = ({
         artifacts,
         transports: ['http'],
         version: '1.0.0',
+        runtimeMetadata,
       },
     },
   });
@@ -133,7 +141,7 @@ const initDeployIntercepts = ({
     body: {
       data: mockMcpServerCR({
         spec: {
-          source: { type: 'containerImage', containerImage: { ref: TEST_SERVER_IMAGE } },
+          source: { type: 'containerImage', containerImage: { ref: image } },
           config: { port: 8080, path: '/sse' },
         },
       }),
@@ -420,6 +428,118 @@ describe('MCP Deploy from Catalog', () => {
       mcpDeployModal.findSubmitError().should('contain.text', rejection);
       mcpDeployModal.shouldBeOpen();
       cy.testA11y();
+    });
+  });
+
+  describe('Prerequisites in the deploy modal', () => {
+    const openShiftPrerequisites = {
+      prerequisites: {
+        serviceAccount: {
+          required: true,
+          suggestedName: 'mcp-viewer',
+          hint: "Needs 'view' ClusterRole for read-only cluster access",
+        },
+        configMaps: [
+          {
+            name: 'openshift-mcp-server-config',
+            description: 'Optional configuration for MCP server settings',
+            keys: [
+              {
+                key: 'config.toml',
+                description: 'Server config',
+                defaultContent: 'port = "8080"\nread_only = true\n',
+                required: false,
+              },
+            ],
+          },
+        ],
+      },
+    };
+
+    it('should list the prerequisites above the fields for the OpenShift MCP server', () => {
+      initDeployIntercepts({
+        image: 'registry.redhat.io/openshift-mcp-tech-preview/openshift-mcp-server-rhel9:0.4',
+        runtimeMetadata: openShiftPrerequisites,
+      });
+
+      cy.visitWithLogin(`/ai-hub/mcp-servers/catalog/${TEST_SERVER_ID}`);
+      mcpServerDetailsPage.clickDeployButton();
+      cy.wait('@getConverter');
+      mcpDeployModal.shouldBeOpen();
+
+      // The panel comes from the catalog entry, so it is there before a project is chosen.
+      mcpDeployModal.findPrerequisites().should('be.visible');
+
+      cy.intercept('GET', `${MCP_DEPLOY_PREREQUISITES_API}*`, {
+        body: {
+          data: mockMcpDeployPrerequisitesStatus({
+            configMaps: [
+              { name: 'openshift-mcp-server-config', state: McpPrerequisiteState.FOUND },
+            ],
+          }),
+        },
+      }).as('getPrerequisitesStatus');
+      cy.intercept('POST', `${MCP_DEPLOYMENTS_API}*`, {
+        body: { data: mockRunningDeployment() },
+      }).as('createDeployment');
+      mcpDeployModal.findNameInput().type('OpenShift MCP');
+      mcpDeployModal.selectProject('Test Project');
+      cy.wait('@getPrerequisitesStatus').then((interception) => {
+        expect(interception.request.query).to.deep.equal({
+          namespace: 'test-project',
+          serviceAccount: 'mcp-viewer',
+          configMap: 'openshift-mcp-server-config',
+        });
+      });
+      // Filling in the fields scrolled the modal past the panel.
+      mcpDeployModal
+        .findPrerequisites()
+        .scrollIntoView()
+        .should('be.visible')
+        .and('contain.text', 'Prerequisites')
+        .and('contain.text', 'Service account')
+        .and('contain.text', 'ConfigMap');
+      mcpDeployModal
+        .findPrerequisite('service-account')
+        .should('contain.text', 'mcp-viewer')
+        .and('contain.text', 'Required');
+      mcpDeployModal
+        .findPrerequisite('configmap-openshift-mcp-server-config')
+        .should('contain.text', 'openshift-mcp-server-config');
+      mcpDeployModal.findPrerequisiteState('service-account').should('have.text', 'Missing');
+      mcpDeployModal
+        .findPrerequisiteState('configmap-openshift-mcp-server-config')
+        .should('have.text', 'Found');
+      mcpDeployModal
+        .findPrerequisite('configmap-openshift-mcp-server-config')
+        .should('contain.text', 'The project already has it, so deploying uses it as is.');
+      cy.testA11y();
+      mcpDeployModal.findSubmitButton().click();
+      cy.wait('@createDeployment').then((interception) => {
+        expect(interception.request.body.data.configMaps).to.deep.equal([
+          {
+            name: 'openshift-mcp-server-config',
+            data: { 'config.toml': 'port = "8080"\nread_only = true\n' },
+          },
+        ]);
+      });
+    });
+
+    it('should list the prerequisites of a server that needs no gateway', () => {
+      initDeployIntercepts({ runtimeMetadata: openShiftPrerequisites });
+
+      openDeployModal();
+      mcpDeployModal.findNameInput().should('be.visible');
+      mcpDeployModal.findPrerequisites().should('be.visible');
+      mcpDeployModal.findPrerequisite('service-account').should('contain.text', 'mcp-viewer');
+    });
+
+    it('should not list prerequisites for a server whose catalog entry has none', () => {
+      initDeployIntercepts();
+
+      openDeployModal();
+      mcpDeployModal.findNameInput().should('be.visible');
+      mcpDeployModal.findPrerequisites().should('not.exist');
     });
   });
 

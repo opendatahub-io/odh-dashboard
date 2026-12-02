@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/julienschmidt/httprouter"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -37,11 +38,20 @@ type mcpDeploymentRepository interface {
 	GatewayRef(ctx context.Context, client k8s.KubernetesClientInterface, namespace string, configRef string) (models.McpDeploymentGatewayRef, error)
 	Update(ctx context.Context, client k8s.KubernetesClientInterface, namespace string, name string, req models.McpDeploymentUpdateRequest) (models.McpDeployment, error)
 	Delete(ctx context.Context, client k8s.KubernetesClientInterface, namespace string, name string) error
+	PrerequisitesStatus(ctx context.Context, client k8s.KubernetesClientInterface, namespace string, names models.McpPrerequisiteNames) (models.McpDeployPrerequisitesStatus, error)
 }
+
+// One fake cluster for every handler in mock mode, so a created server shows in the list.
+var mockMcpDeploymentRepository = sync.OnceValue(func() mcpDeploymentRepository {
+	return redhatrepos.NewMockMcpDeploymentRepository()
+})
 
 var newMcpDeploymentRepository = func(app *api.App) mcpDeploymentRepository {
 	if app == nil {
 		return redhatrepos.NewMcpDeploymentRepository(nil)
+	}
+	if app.Config().MockK8Client {
+		return mockMcpDeploymentRepository()
 	}
 	return redhatrepos.NewMcpDeploymentRepository(app.Logger())
 }
@@ -55,7 +65,7 @@ func init() {
 }
 
 func overrideMcpDeploymentList(app *api.App, buildDefault func() httprouter.Handle) httprouter.Handle {
-	if !shouldUseRedHatOverrides(app) {
+	if app == nil {
 		return buildDefault()
 	}
 
@@ -92,7 +102,7 @@ func overrideMcpDeploymentList(app *api.App, buildDefault func() httprouter.Hand
 }
 
 func overrideMcpDeploymentGet(app *api.App, buildDefault func() httprouter.Handle) httprouter.Handle {
-	if !shouldUseRedHatOverrides(app) {
+	if app == nil {
 		return buildDefault()
 	}
 
@@ -212,7 +222,7 @@ func writeMcpCreateLeftover(app *api.App, w http.ResponseWriter, r *http.Request
 }
 
 func overrideMcpDeploymentCreate(app *api.App, buildDefault func() httprouter.Handle) httprouter.Handle {
-	if !shouldUseRedHatOverrides(app) {
+	if app == nil {
 		return buildDefault()
 	}
 
@@ -249,7 +259,7 @@ func overrideMcpDeploymentCreate(app *api.App, buildDefault func() httprouter.Ha
 		if !checkMcpCreateGateway(app, w, r, gatewayReader, namespace, envelope.Data) {
 			return
 		}
-		createsConfigMaps := envelope.Data.GatewayRef != nil
+		createsConfigMaps := envelope.Data.GatewayRef != nil || len(envelope.Data.ConfigMaps) > 0
 		if createsConfigMaps && !requireConfigMapsCreateAccessForInternalAuth(app, w, r, configMapsChecker, namespace) {
 			return
 		}

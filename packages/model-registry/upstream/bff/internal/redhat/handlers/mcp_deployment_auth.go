@@ -30,6 +30,15 @@ func requireMcpDeploymentAccess(app *api.App, w http.ResponseWriter, r *http.Req
 	return requireMcpServersAccess(app, w, r, namespace, verb)
 }
 
+// readsAsCaller reports whether Kubernetes reads run with the requesting user's own token,
+// so the API server enforces that user's permissions. With the "internal" auth method reads
+// run as the BFF service account, and a handler must not read anything beyond what it has
+// checked the user's access to. In mock mode reads go to a fake cluster, which has nothing
+// to protect.
+func readsAsCaller(app *api.App) bool {
+	return app.Config().MockK8Client || app.Config().AuthMethod != config.AuthMethodInternal
+}
+
 // requireMcpServersAccess checks that the requesting user has the given verb on
 // mcpservers in the namespace, for every auth method. Use it when the handler reads
 // data with the BFF service account instead of the user's token, so the K8s API
@@ -154,7 +163,7 @@ func mcpForbiddenMessage(missing models.McpMissingPermission) string {
 	case missing.Verb == "create" && missing.Resource == mcpServersResource:
 		return "You don't have permission to create MCP servers in this project."
 	case missing.Verb == "create" && missing.Resource == configMapsResource:
-		return "You don't have permission to create ConfigMaps in this project. Deploying this MCP server creates a ConfigMap for its MCP gateway."
+		return "You don't have permission to create ConfigMaps in this project. Deploying this MCP server creates a ConfigMap for its MCP gateway or for the catalog's default settings."
 	}
 	return "Access forbidden"
 }

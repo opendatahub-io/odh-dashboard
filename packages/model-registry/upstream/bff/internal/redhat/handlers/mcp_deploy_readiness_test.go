@@ -222,7 +222,7 @@ func TestMcpDeployReadinessChecksBothCreatePermissions(t *testing.T) {
 			configMaps:        &fakeConfigMapsAccessChecker{allowed: false},
 			status:            http.StatusForbidden,
 			wantMissing:       &models.McpMissingPermission{Verb: "create", Resource: "configmaps"},
-			wantMessage:       "You don't have permission to create ConfigMaps in this project. Deploying this MCP server creates a ConfigMap for its MCP gateway.",
+			wantMessage:       "You don't have permission to create ConfigMaps in this project. Deploying this MCP server creates a ConfigMap for its MCP gateway or for the catalog's default settings.",
 			wantConfigMapAsks: []string{"caller team-ns"},
 		},
 		{

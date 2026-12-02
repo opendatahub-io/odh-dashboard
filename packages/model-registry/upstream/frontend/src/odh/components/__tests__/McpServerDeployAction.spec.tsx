@@ -4,7 +4,9 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import type { McpServer } from '~/app/mcpServerCatalogTypes';
+import type { MCPServerCR } from '~/odh/types/mcpDeploymentTypes';
 import McpServerDeployAction from '~/odh/components/McpServerDeployAction';
+import McpDeployModal from '~/odh/components/McpDeployModal';
 import useMcpServerDeployAvailable from '~/odh/hooks/useMcpServerDeployAvailable';
 import useMcpServerConverter from '~/odh/hooks/useMcpServerConverter';
 
@@ -20,17 +22,28 @@ jest.mock('~/odh/hooks/useMcpServerConverter', () => ({
 
 jest.mock('~/odh/components/McpDeployModal', () => ({
   __esModule: true,
-  default: () => <div data-testid="mcp-deploy-modal-stub" />,
+  default: jest.fn(() => <div data-testid="mcp-deploy-modal-stub" />),
 }));
 
 const mockUseMcpServerDeployAvailable = jest.mocked(useMcpServerDeployAvailable);
 const mockUseMcpServerConverter = jest.mocked(useMcpServerConverter);
+const mockMcpDeployModal = jest.mocked(McpDeployModal);
 
 const server = {
   id: '4',
   name: 'com.redhat/openshift-mcp-server',
   artifacts: [{ uri: 'oci://registry.redhat.io/openshift-mcp/openshift-mcp-server-rhel9:1.0' }],
 } as unknown as McpServer;
+
+const mcpServer: MCPServerCR = {
+  apiVersion: 'mcp.x-k8s.io/v1beta1',
+  kind: 'MCPServer',
+  metadata: { name: 'openshift-mcp-server' },
+  spec: {
+    source: { type: 'ContainerImage', containerImage: { ref: 'quay.io/mcp/openshift:1.0' } },
+    config: { port: 8080 },
+  },
+};
 
 const renderAction = (serverData: McpServer | null = server) =>
   render(
@@ -69,6 +82,31 @@ describe('McpServerDeployAction', () => {
     expect(getButton()).not.toHaveAttribute('aria-disabled', 'true');
     await userEvent.click(getButton());
     expect(screen.getByTestId('mcp-deploy-modal-stub')).toBeInTheDocument();
+  });
+
+  it('should pass the variables the BFF merged to the deploy modal with the prerequisites', async () => {
+    const environmentVariables = [
+      { name: 'FEAST_MCP_TIMEOUT', description: 'Timeout', required: false },
+    ];
+    const serviceAccount = { required: true, suggestedName: 'mcp-viewer' };
+    mockUseMcpServerConverter.mockReturnValue([
+      { mcpServer, environmentVariables },
+      true,
+      undefined,
+    ]);
+    renderAction({
+      ...server,
+      runtimeMetadata: {
+        prerequisites: {
+          serviceAccount,
+          environmentVariables: [{ name: 'ONLY_IN_THE_ENTRY', description: 'Replaced' }],
+        },
+      },
+    });
+
+    await userEvent.click(getButton());
+    const props = mockMcpDeployModal.mock.calls[mockMcpDeployModal.mock.calls.length - 1][0];
+    expect(props.prerequisites).toEqual({ serviceAccount, environmentVariables });
   });
 
   it('should block Deploy with a tooltip when MCP Lifecycle is not available', async () => {

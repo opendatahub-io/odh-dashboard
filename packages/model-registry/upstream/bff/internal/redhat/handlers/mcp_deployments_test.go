@@ -28,7 +28,8 @@ type mockMcpDeploymentRepo struct {
 	updateFn func(ctx context.Context, client k8s.KubernetesClientInterface, namespace string, name string, req models.McpDeploymentUpdateRequest) (models.McpDeployment, error)
 	deleteFn func(ctx context.Context, client k8s.KubernetesClientInterface, namespace string, name string) error
 	// gatewayRefFn defaults to the gateway and wildcard listener of NewMockMCPLifecycleOperator.
-	gatewayRefFn func(ctx context.Context, client k8s.KubernetesClientInterface, namespace string, configRef string) (models.McpDeploymentGatewayRef, error)
+	gatewayRefFn          func(ctx context.Context, client k8s.KubernetesClientInterface, namespace string, configRef string) (models.McpDeploymentGatewayRef, error)
+	prerequisitesStatusFn func(ctx context.Context, namespace string, names models.McpPrerequisiteNames) (models.McpDeployPrerequisitesStatus, error)
 }
 
 func (m *mockMcpDeploymentRepo) GatewayRef(ctx context.Context, client k8s.KubernetesClientInterface, namespace string, configRef string) (models.McpDeploymentGatewayRef, error) {
@@ -71,6 +72,13 @@ func (m *mockMcpDeploymentRepo) Delete(ctx context.Context, client k8s.Kubernete
 		return nil
 	}
 	return m.deleteFn(ctx, client, namespace, name)
+}
+
+func (m *mockMcpDeploymentRepo) PrerequisitesStatus(ctx context.Context, _ k8s.KubernetesClientInterface, namespace string, names models.McpPrerequisiteNames) (models.McpDeployPrerequisitesStatus, error) {
+	if m.prerequisitesStatusFn == nil {
+		return models.McpDeployPrerequisitesStatus{}, nil
+	}
+	return m.prerequisitesStatusFn(ctx, namespace, names)
 }
 
 func withMcpDeploymentRepo(t *testing.T, repo mcpDeploymentRepository) {

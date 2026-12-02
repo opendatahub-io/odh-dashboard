@@ -7,12 +7,14 @@ import { mockDsciStatus } from '@odh-dashboard/plugin-core/__mocks__/mockDsciSta
 import {
   type McpDeployment,
   type McpDeploymentCondition,
+  type McpDeployPrerequisitesStatus,
   type MCPServerCR,
   McpConditionType,
   McpConditionStatus,
   McpVerifiedReason,
   McpAcceptedReason,
   McpReadyReason,
+  McpPrerequisiteState,
 } from '@odh-dashboard/model-registry/types/mcpDeploymentTypes';
 import {
   mockCrashLoopingConditions,
@@ -268,5 +270,15 @@ export const mockMcpServerCR = (overrides?: Partial<MCPServerCR>): MCPServerCR =
     },
     config: { port: 8080, path: '/sse' },
   },
+  ...overrides,
+});
+
+/** Which prerequisites a project has; defaults to none of the OpenShift MCP server's. */
+export const mockMcpDeployPrerequisitesStatus = (
+  overrides?: Partial<McpDeployPrerequisitesStatus>,
+): McpDeployPrerequisitesStatus => ({
+  serviceAccounts: [{ name: 'mcp-viewer', state: McpPrerequisiteState.MISSING }],
+  configMaps: [{ name: 'openshift-mcp-server-config', state: McpPrerequisiteState.MISSING }],
+  secrets: [],
   ...overrides,
 });

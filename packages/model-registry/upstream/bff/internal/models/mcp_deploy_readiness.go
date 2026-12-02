@@ -59,3 +59,32 @@ type McpMissingPermission struct {
 	Verb     string `json:"verb"`
 	Resource string `json:"resource"`
 }
+
+// McpPrerequisiteState says whether a prerequisite exists in the namespace.
+type McpPrerequisiteState string
+
+const (
+	McpPrerequisiteFound   McpPrerequisiteState = "found"
+	McpPrerequisiteMissing McpPrerequisiteState = "missing"
+	// McpPrerequisiteUnknown is reported when the object could not be read.
+	McpPrerequisiteUnknown McpPrerequisiteState = "unknown"
+)
+
+type McpPrerequisiteStatus struct {
+	Name  string               `json:"name"`
+	State McpPrerequisiteState `json:"state"`
+}
+
+// McpPrerequisiteNames are the objects an MCP server needs in a namespace, by kind.
+type McpPrerequisiteNames struct {
+	ServiceAccounts []string
+	ConfigMaps      []string
+	Secrets         []string
+}
+
+// McpDeployPrerequisitesStatus says which of an MCP server's prerequisites exist in a namespace.
+type McpDeployPrerequisitesStatus struct {
+	ServiceAccounts []McpPrerequisiteStatus `json:"serviceAccounts"`
+	ConfigMaps      []McpPrerequisiteStatus `json:"configMaps"`
+	Secrets         []McpPrerequisiteStatus `json:"secrets"`
+}

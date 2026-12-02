@@ -18,3 +18,41 @@ export const mcpServerCRToYaml = (cr: MCPServerCR): string => {
 
   return yaml.dump(editableSpec, { lineWidth: -1, noRefs: true });
 };
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null;
+
+export type McpYamlEnvVars = {
+  /** Variables with a value or a reference of their own. */
+  set: string[];
+  /** Variables still holding the `<NAME>` the catalog prefill writes when it has no value. */
+  placeholders: string[];
+};
+
+/** What `config.env` says about each variable; undefined when the YAML cannot be read. */
+export const getYamlEnvVars = (yamlContent: string): McpYamlEnvVars | undefined => {
+  let parsed: unknown;
+  try {
+    parsed = yaml.load(yamlContent);
+  } catch {
+    return undefined;
+  }
+  const env = isRecord(parsed) && isRecord(parsed.config) ? parsed.config.env : undefined;
+  const set: string[] = [];
+  const placeholders: string[] = [];
+  (Array.isArray(env) ? env : []).forEach((entry: unknown) => {
+    if (!isRecord(entry) || typeof entry.name !== 'string') {
+      return;
+    }
+    const { name, value } = entry;
+    if (value === `<${name}>`) {
+      placeholders.push(name);
+    } else if (
+      isRecord(entry.valueFrom) ||
+      (value !== undefined && value !== null && value !== '')
+    ) {
+      set.push(name);
+    }
+  });
+  return { set, placeholders };
+};

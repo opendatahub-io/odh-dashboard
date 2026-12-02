@@ -35,8 +35,9 @@ var testGatewayRef = &models.McpDeploymentGatewayRef{
 func newFakeMcpDeploymentRepo(t *testing.T) (*McpDeploymentRepository, *dynamicfake.FakeDynamicClient) {
 	t.Helper()
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
-		mcpServerGVR: "MCPServerList",
-		configMapGVR: "ConfigMapList",
+		mcpServerGVR:      "MCPServerList",
+		configMapGVR:      "ConfigMapList",
+		serviceAccountGVR: "ServiceAccountList",
 	})
 	dyn.PrependReactor("create", "*", func(action k8stesting.Action) (bool, runtime.Object, error) {
 		create, ok := action.(k8stesting.CreateActionImpl)

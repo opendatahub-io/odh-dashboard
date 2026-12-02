@@ -6,6 +6,7 @@ import {
   Content,
   Form,
   FormGroup,
+  FormHelperText,
   Modal,
   ModalBody,
   ModalFooter,
@@ -29,14 +30,21 @@ import { MAX_K8S_NAME_LENGTH } from '~/concepts/k8s/K8sNameDescriptionField/util
 import { createMcpDeployment, updateMcpDeployment } from '~/odh/api/mcpCatalogDeployment/service';
 import { mcpDeploymentsUrl } from '~/app/routes/mcpCatalog/mcpCatalog';
 import { McpDeployment, McpDeployModalData } from '~/odh/types/mcpDeploymentTypes';
+import type { McpPrerequisites } from '~/app/mcpServerCatalogTypes';
 import useMcpDeployGateway from '~/odh/hooks/useMcpDeployGateway';
 import McpGatewayField from '~/odh/components/McpGatewayField';
 import { canDeployWithGateway, getGatewayRef } from '~/odh/utils/mcpGatewaySelection';
+import McpDeployPrerequisites from '~/odh/components/McpDeployPrerequisites';
+import useMcpDeployPrerequisitesStatus from '~/odh/hooks/useMcpDeployPrerequisitesStatus';
+import { getDefaultConfigMaps, getPrerequisiteNames } from '~/odh/utils/mcpDeployPrerequisites';
+import { getYamlEnvVars } from '~/odh/utils/mcpServerYaml';
 
 type McpDeployModalProps = {
   isOpen?: boolean;
   onClose: (saved?: boolean) => void;
   data?: McpDeployModalData;
+  /** The catalog entry's prerequisites, listed above the fields when deploying a server. */
+  prerequisites?: McpPrerequisites;
   isLoading?: boolean;
   loadError?: Error;
   /**
@@ -50,6 +58,7 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
   isOpen = true,
   onClose,
   data,
+  prerequisites,
   isLoading,
   loadError,
   onDeployed,
@@ -109,6 +118,9 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
   const [selectedNamespace, setSelectedNamespace] = React.useState(data?.namespace ?? '');
   const queryParams = React.useMemo(() => ({ namespace: selectedNamespace }), [selectedNamespace]);
   const [yamlContent, setYamlContent] = React.useState(data?.yaml ?? '');
+  // The YAML is read for its variables once typing stops, so the labels don't flicker mid-edit.
+  const [checkedYaml, setCheckedYaml] = React.useState(data?.yaml ?? '');
+  const setCheckedYamlDebounced = useDebounceCallback(setCheckedYaml, 300);
   const [ociImageValue, setOciImageValue] = React.useState(data?.image ?? '');
   // The registry flow lets the user type the image; check its prerequisites once typing stops.
   const [readinessImage, setReadinessImage] = React.useState(data?.image ?? '');
@@ -132,6 +144,7 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
   React.useEffect(() => {
     if (data?.yaml !== undefined) {
       setYamlContent(data.yaml);
+      setCheckedYaml(data.yaml);
     }
   }, [data?.yaml]);
 
@@ -157,9 +170,30 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
   // An image still being typed has not been checked yet.
   const isGatewayBlocking =
     !isEdit && (readinessImage !== ociImageValue || !canDeployWithGateway(gateway.state));
+  // The prerequisites are the catalog entry's, whatever the server: only whether it needs an
+  // MCP gateway depends on the image.
+  const prerequisiteNames = React.useMemo(
+    () => getPrerequisiteNames(prerequisites),
+    [prerequisites],
+  );
+  const defaultConfigMaps = React.useMemo(
+    () => (isEdit ? [] : getDefaultConfigMaps(prerequisites)),
+    [isEdit, prerequisites],
+  );
+  const defaultConfigMapNames = React.useMemo(
+    () => defaultConfigMaps.map((configMap) => configMap.name),
+    [defaultConfigMaps],
+  );
+  const { status: prerequisitesStatus, isChecking: isCheckingPrerequisites } =
+    useMcpDeployPrerequisitesStatus(readinessNamespace, prerequisiteNames, defaultConfigMapNames);
 
   const handleDeploy = React.useCallback(async () => {
     if (!ociImageValue || !selectedNamespace || !effectiveK8sName) {
+      return;
+    }
+    // A placeholder typed just before the click, which the debounced check has not seen yet.
+    if (getYamlEnvVars(yamlContent)?.placeholders.length) {
+      setCheckedYaml(yamlContent);
       return;
     }
 
@@ -196,6 +230,7 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
           image: ociImageValue,
           yaml: yamlContent,
           gatewayRef,
+          configMaps: defaultConfigMaps.length > 0 ? defaultConfigMaps : undefined,
         });
         // The CR is already created at this point. `onDeployed`'s contract requires
         // implementations to handle their own errors, but don't let a caller that breaks that
@@ -222,6 +257,7 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
     displayNameValue,
     yamlContent,
     gatewayRef,
+    defaultConfigMaps,
     data,
     isEdit,
     queryParams,
@@ -236,6 +272,10 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
     isValidK8sName(effectiveK8sName) &&
     effectiveK8sName.length <= MAX_K8S_NAME_LENGTH;
 
+  const yamlEnvVars = React.useMemo(() => getYamlEnvVars(checkedYaml), [checkedYaml]);
+  const placeholderEnvVars = yamlEnvVars?.placeholders ?? [];
+  const submitVerb = isEdit ? 'save' : 'deploy';
+
   const isDeployDisabled =
     isLoading ||
     !!loadError ||
@@ -243,6 +283,7 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
     !ociImageValue ||
     !selectedNamespace ||
     isGatewayBlocking ||
+    placeholderEnvVars.length > 0 ||
     isSubmitting;
 
   const modalTitle = isEdit ? 'Edit MCP server deployment' : 'Deploy MCP server';
@@ -271,6 +312,14 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
           </Alert>
         ) : (
           <Form>
+            {!isEdit ? (
+              <McpDeployPrerequisites
+                prerequisites={prerequisites}
+                status={prerequisitesStatus}
+                isCheckingStatus={isCheckingPrerequisites}
+                setEnvVars={yamlEnvVars?.set}
+              />
+            ) : null}
             <FormGroup
               label="Project"
               isRequired
@@ -344,13 +393,28 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
               </Content>
               <CodeEditor
                 code={yamlContent}
-                onCodeChange={setYamlContent}
+                onCodeChange={(value) => {
+                  setYamlContent(value);
+                  setCheckedYamlDebounced(value);
+                }}
                 language={Language.yaml}
                 isDarkTheme={theme === 'dark'}
                 height="300px"
                 isLanguageLabelVisible
                 data-testid="mcp-deploy-yaml-editor"
               />
+              {placeholderEnvVars.length > 0 ? (
+                <FormHelperText>
+                  <Alert
+                    variant="warning"
+                    isInline
+                    title={`Replace the placeholder values to ${submitVerb}`}
+                    data-testid="mcp-deploy-yaml-placeholders"
+                  >
+                    {`These variables still have a placeholder in the YAML: ${placeholderEnvVars.join(', ')}.`}
+                  </Alert>
+                </FormHelperText>
+              ) : null}
             </FormGroup>
           </Form>
         )}
