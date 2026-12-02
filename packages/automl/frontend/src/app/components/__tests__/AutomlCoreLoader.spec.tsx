@@ -104,7 +104,7 @@ describe('AutomlCoreLoader', () => {
     expect(mockUseWorkingProjectRouteSync).toHaveBeenCalledWith(
       expect.objectContaining({
         routeProjectName: 'project-a',
-        preserveLocationOnProjectChange: false,
+        preserveRouteState: false,
         enabled: true,
       }),
     );
@@ -125,7 +125,7 @@ describe('AutomlCoreLoader', () => {
     expect(mockUseWorkingProjectRouteSync).toHaveBeenCalledWith(
       expect.objectContaining({
         getProjectPath: expect.any(Function),
-        preserveLocationOnProjectChange: false,
+        preserveRouteState: false,
       }),
     );
   });
