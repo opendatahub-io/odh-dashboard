@@ -4,7 +4,5 @@ resources:
   - service_account.yaml
   - role.yaml
   - namespaced_role_applications.yaml
-  - namespaced_role_notebooks.yaml
-  - namespaced_role_model_registry.yaml
   - role_binding.yaml
   - module-secret-rbac.yaml

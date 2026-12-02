@@ -80,7 +80,7 @@ resources, and aggregate readiness.
 
 ### Removal And Deletion
 
-1. The controller deletes resources labeled `platform.opendatahub.io/part-of: dashboard` in the applications namespace (HTTPRoutes, Deployments, Services, ConfigMaps, ServiceAccounts, Secrets, NetworkPolicies, Roles, and RoleBindings). For current cluster-scoped RBAC, it requires both the label and an exact ClusterRole or ClusterRoleBinding name from the Dashboard operand manifests. It also removes known retired Dashboard cluster RBAC by exact name, including legacy objects with missing labels. Shared resources still needed by a managed MaaS Portal are retained. HTTPRoute cleanup is skipped when the Gateway API mapping is unavailable.
+1. The controller deletes resources labeled `platform.opendatahub.io/part-of: dashboard` in the applications namespace (HTTPRoutes, Deployments, Services, ConfigMaps, ServiceAccounts, Secrets, NetworkPolicies, Roles, and RoleBindings). For current cluster-scoped RBAC, it requires both the label and an exact ClusterRole or ClusterRoleBinding name from the Dashboard operand manifests. It also removes known retired Dashboard cluster RBAC by exact name, including legacy objects with missing labels. The controller retains installer-owned operator Secret Roles and RoleBindings and shared resources still needed by a managed MaaS Portal. HTTPRoute cleanup is skipped when the Gateway API mapping is unavailable.
 2. Enabled observability resources are retained while the portal is managed, including resources in a separate monitoring namespace; otherwise they are cleaned up
 3. Core-dashboard conditions are updated with reason `Removed` and informational severity. If no MaaS Portal is managed, status remains `phase: NotReady`; if a MaaS Portal is managed, its health determines the aggregate `Ready` condition and `phase`.
 4. `status.url` and distribution status are cleared; `status.moduleStatuses` continues to reflect aggregate module demand
@@ -152,6 +152,8 @@ Each module has its own kustomize package under `manifests/modules/<slug>/` cont
 - `service-account.yaml` -- Dedicated ServiceAccount
 - `cluster-role.yaml` + `cluster-role-binding.yaml` -- Module-specific RBAC
 - `params.env` -- Kustomize parameter defaults
+
+The installer supplies the Secret ClusterRoles and ClusterRoleBindings for notebooks, gen-ai, and AutoRAG. The bindings grant access once the corresponding module ServiceAccount exists.
 
 The registered modules and their manifest directories:
 

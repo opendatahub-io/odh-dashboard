@@ -13,7 +13,10 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/yaml"
+	"sigs.k8s.io/kustomize/api/krusty"
+	"sigs.k8s.io/kustomize/kyaml/filesys"
 )
 
 func TestDashboardChartCRDInSync(t *testing.T) {
@@ -429,136 +432,112 @@ func TestDashboardChartModuleSecretRBAC(t *testing.T) {
 		t.Skip("helm not installed")
 	}
 
-	output, err := renderChartTemplate(filepath.Join("..", "charts", "dashboard"), "--namespace", "opendatahub")
-	if err != nil {
-		t.Fatalf("render chart: %v", err)
-	}
-
-	wantedRoles := map[string]bool{
-		"odh-dashboard-notebooks-secrets": false,
-		"odh-dashboard-gen-ai-secrets":    false,
-		"odh-dashboard-autorag-secrets":   false,
-	}
-	wantedBindings := map[string]bool{
-		"odh-dashboard-notebooks-secrets": false,
-		"odh-dashboard-gen-ai-secrets":    false,
-		"odh-dashboard-autorag-secrets":   false,
-	}
-	for _, doc := range strings.Split(output, "---") {
-		doc = strings.TrimSpace(doc)
-		if doc == "" {
-			continue
-		}
-
-		if strings.Contains(doc, "\nkind: ClusterRole\n") {
-			var role rbacv1.ClusterRole
-			if err := yaml.Unmarshal([]byte(doc), &role); err != nil {
-				t.Fatalf("parse chart ClusterRole: %v", err)
-			}
-			if _, wanted := wantedRoles[role.Name]; !wanted {
-				continue
-			}
-			if role.Name == "odh-dashboard-notebooks-secrets" {
-				require.Len(t, role.Rules, 1)
-				assert.False(t, stringSliceContains(role.Rules[0].Verbs, "watch"),
-					"notebooks does not watch Secrets and must not receive watch")
-				assert.True(t, stringSliceContains(role.Rules[0].Resources, "secrets"))
-			}
-			wantedRoles[role.Name] = true
-			continue
-		}
-
-		if strings.Contains(doc, "\nkind: ClusterRoleBinding\n") {
-			var binding rbacv1.ClusterRoleBinding
-			if err := yaml.Unmarshal([]byte(doc), &binding); err != nil {
-				t.Fatalf("parse chart ClusterRoleBinding: %v", err)
-			}
-			if _, wanted := wantedBindings[binding.Name]; !wanted {
-				continue
-			}
-			if binding.RoleRef.Kind != "ClusterRole" || binding.RoleRef.Name != binding.Name {
-				t.Fatalf("unexpected module Secret ClusterRoleBinding roleRef: %+v", binding.RoleRef)
-			}
-			if len(binding.Subjects) != 1 ||
-				binding.Subjects[0].Kind != "ServiceAccount" ||
-				binding.Subjects[0].Namespace != "opendatahub" {
-				t.Fatalf("unexpected module Secret ClusterRoleBinding subject: %+v", binding.Subjects)
-			}
-			wantedBindings[binding.Name] = true
-		}
-	}
-
-	for name, found := range wantedRoles {
-		if !found {
-			t.Fatalf("expected chart to install module Secret ClusterRole %q", name)
-		}
-	}
-	for name, found := range wantedBindings {
-		if !found {
-			t.Fatalf("expected chart to install module Secret ClusterRoleBinding %q", name)
-		}
-	}
+	output, err := renderChartTemplate(filepath.Join("..", "charts", "dashboard"),
+		"--namespace", "helm-applications", "--set", "namespace=helm-applications")
+	require.NoError(t, err)
+	assertInstallerSecretRBAC(t, []byte(output), "odh-", "helm-applications",
+		map[string]string{"applications": "helm-applications"}, "helm-applications")
 }
 
 func TestKustomizeSecretRBAC(t *testing.T) {
-	if _, err := exec.LookPath("kustomize"); err != nil {
-		t.Skip("kustomize not installed")
+	tests := []struct {
+		path, prefix, operatorNS, applicationsNS string
+		targets                                  map[string]string
+	}{
+		{"default", "odh-", "opendatahub", "opendatahub", nil},
+		{"webhook-enabled", "odh-", "opendatahub", "opendatahub", nil},
+		{
+			filepath.Join("secret-rbac", "testdata", "split"), "review-odh-",
+			"real-rbac-operator", "integration-test",
+			map[string]string{"notebooks": "real-rbac-notebooks", "model-registry": "real-rbac-model-registry"},
+		},
 	}
+	for _, tt := range tests {
+		t.Run(tt.path, func(t *testing.T) {
+			engine := krusty.MakeKustomizer(krusty.MakeDefaultOptions())
+			rendered, err := engine.Run(filesys.MakeFsOnDisk(), filepath.Join("..", "config", tt.path))
+			require.NoError(t, err)
+			data, err := rendered.AsYaml()
+			require.NoError(t, err)
 
-	cmd := exec.Command("kustomize", "build", filepath.Join("..", "config", "default"))
-	output, err := cmd.Output()
-	if err != nil {
-		t.Fatalf("build Kustomize install: %v", err)
+			namespaces := map[string]string{"applications": tt.applicationsNS}
+			for scope, namespace := range tt.targets {
+				namespaces[scope] = namespace
+			}
+			assertInstallerSecretRBAC(t, data, tt.prefix, tt.operatorNS, namespaces, tt.applicationsNS)
+		})
 	}
+}
 
-	wantedOperatorRoles := map[string]string{
-		"odh-dashboard-operator-applications-secret-role":   "opendatahub",
-		"odh-dashboard-operator-notebooks-secret-role":      "notebooks",
-		"odh-dashboard-operator-model-registry-secret-role": "model-registry",
+func assertInstallerSecretRBAC(t *testing.T, data []byte, prefix, operatorNS string, namespaces map[string]string, applicationsNS string) {
+	t.Helper()
+	moduleRules := map[string][]rbacv1.PolicyRule{
+		"notebooks": {
+			{APIGroups: []string{""}, Resources: []string{"secrets"}, Verbs: []string{"get", "list", "create", "update", "patch", "delete"}},
+		},
+		"gen-ai": {
+			{APIGroups: []string{""}, Resources: []string{"secrets"}, ResourceNames: []string{"router-ca"}, Verbs: []string{"get"}},
+			{APIGroups: []string{""}, Resources: []string{"secrets"}, Verbs: []string{"create"}},
+			{APIGroups: []string{""}, Resources: []string{"secrets"}, ResourceNames: []string{"genai-pgvector-credentials", "genai-pgvector-init", "genai-pgvector-storage", "genai-pgvector"}, Verbs: []string{"get", "update", "delete"}},
+		},
+		"autorag": {
+			{APIGroups: []string{""}, Resources: []string{"secrets"}, ResourceNames: []string{"router-ca"}, Verbs: []string{"get"}},
+		},
 	}
-	wantedModuleRoles := map[string]bool{
-		"odh-dashboard-notebooks-secrets": false,
-		"odh-dashboard-gen-ai-secrets":    false,
-		"odh-dashboard-autorag-secrets":   false,
-	}
-	for _, doc := range strings.Split(string(output), "---") {
-		doc = strings.TrimSpace(doc)
-		if doc == "" {
-			continue
-		}
-
-		if strings.Contains(doc, "\nkind: Role\n") {
+	roleByName := map[string]rbacv1.Role{}
+	bindingByName := map[string]rbacv1.RoleBinding{}
+	clusterRoleByName := map[string]rbacv1.ClusterRole{}
+	clusterBindingByName := map[string]rbacv1.ClusterRoleBinding{}
+	for _, doc := range strings.Split(string(data), "---") {
+		var typeMeta metav1.TypeMeta
+		require.NoError(t, yaml.Unmarshal([]byte(doc), &typeMeta))
+		switch typeMeta.Kind {
+		case "Role":
 			var role rbacv1.Role
-			if err := yaml.Unmarshal([]byte(doc), &role); err != nil {
-				t.Fatalf("parse Kustomize Role: %v", err)
-			}
-			if namespace, wanted := wantedOperatorRoles[role.Name]; wanted {
-				if role.Namespace != namespace {
-					t.Fatalf("expected %s in namespace %s, got %s", role.Name, namespace, role.Namespace)
-				}
-				delete(wantedOperatorRoles, role.Name)
-			}
+			require.NoError(t, yaml.Unmarshal([]byte(doc), &role))
+			roleByName[role.Name] = role
+		case "RoleBinding":
+			var binding rbacv1.RoleBinding
+			require.NoError(t, yaml.Unmarshal([]byte(doc), &binding))
+			bindingByName[binding.Name] = binding
+		case "ClusterRole":
+			var role rbacv1.ClusterRole
+			require.NoError(t, yaml.Unmarshal([]byte(doc), &role))
+			clusterRoleByName[role.Name] = role
+		case "ClusterRoleBinding":
+			var binding rbacv1.ClusterRoleBinding
+			require.NoError(t, yaml.Unmarshal([]byte(doc), &binding))
+			clusterBindingByName[binding.Name] = binding
+		}
+	}
+
+	operator := rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Name: prefix + "dashboard-operator", Namespace: operatorNS}
+	for _, scope := range []string{"applications", "notebooks", "model-registry"} {
+		roleName := operator.Name + "-" + scope + "-secret-role"
+		bindingName := roleName + "binding"
+		namespace, enabled := namespaces[scope]
+		if !enabled {
+			assert.NotContains(t, roleByName, roleName)
+			assert.NotContains(t, bindingByName, bindingName)
 			continue
 		}
-
-		if strings.Contains(doc, "\nkind: ClusterRole\n") {
-			var role rbacv1.ClusterRole
-			if err := yaml.Unmarshal([]byte(doc), &role); err != nil {
-				t.Fatalf("parse Kustomize ClusterRole: %v", err)
-			}
-			if _, wanted := wantedModuleRoles[role.Name]; wanted {
-				wantedModuleRoles[role.Name] = true
-			}
-		}
+		assert.Equal(t, namespace, roleByName[roleName].Namespace, roleName)
+		binding := bindingByName[bindingName]
+		assert.Equal(t, namespace, binding.Namespace, bindingName)
+		assert.Equal(t, rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "Role", Name: roleName}, binding.RoleRef)
+		assert.Equal(t, []rbacv1.Subject{operator}, binding.Subjects)
 	}
 
-	for name := range wantedOperatorRoles {
-		t.Fatalf("expected Kustomize install to contain operator Secret Role %q", name)
-	}
-	for name, found := range wantedModuleRoles {
-		if !found {
-			t.Fatalf("expected Kustomize install to contain module Secret ClusterRole %q", name)
-		}
+	for module, rules := range moduleRules {
+		name := prefix + "dashboard-" + module + "-secrets"
+		assert.True(t, rulesEqual(rules, clusterRoleByName[name].Rules), "%s rules: %+v", name, clusterRoleByName[name].Rules)
+		binding := clusterBindingByName[name]
+		assert.Equal(t, rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: name}, binding.RoleRef)
+		assert.Equal(t, []rbacv1.Subject{{
+			Kind:      rbacv1.ServiceAccountKind,
+			Name:      "odh-dashboard-" + module,
+			Namespace: applicationsNS,
+		}}, binding.Subjects)
 	}
 }
 
