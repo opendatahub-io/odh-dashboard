@@ -91,7 +91,7 @@ func mockMcpToolsEnvelope() map[string]interface{} {
 func mockMcpServerCREnvelope() map[string]interface{} {
 	return map[string]interface{}{
 		"data": map[string]interface{}{
-			"apiVersion": "mcp.x-k8s.io/v1alpha1",
+			"apiVersion": "mcp.x-k8s.io/v1beta1",
 			"kind":       "MCPServer",
 			"metadata": map[string]interface{}{
 				"name": "server-1",

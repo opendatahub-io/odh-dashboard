@@ -61,12 +61,21 @@ export type MCPServerCR = {
 
 export enum McpConditionType {
   ACCEPTED = 'Accepted',
+  /** v1alpha1 only; v1beta1 splits it into Available and Verified. */
   READY = 'Ready',
+  AVAILABLE = 'Available',
+  VERIFIED = 'Verified',
 }
 
 export enum McpConditionStatus {
   TRUE = 'True',
   FALSE = 'False',
+  UNKNOWN = 'Unknown',
+}
+
+export enum McpVerifiedReason {
+  /** The server asked for authentication, so the operator did not attempt the handshake. */
+  AUTH_SKIPPED = 'AuthSkipped',
 }
 
 export enum McpAcceptedReason {
@@ -74,10 +83,13 @@ export enum McpAcceptedReason {
   INVALID = 'Invalid',
 }
 
+/** Reasons of the workload's condition: Ready on v1alpha1, Available on v1beta1. */
 export enum McpReadyReason {
   AVAILABLE = 'Available',
   CONFIGURATION_INVALID = 'ConfigurationInvalid',
   DEPLOYMENT_UNAVAILABLE = 'DeploymentUnavailable',
+  WORKLOAD_UNAVAILABLE = 'WorkloadUnavailable',
+  SERVICE_UNAVAILABLE = 'ServiceUnavailable',
   SCALED_TO_ZERO = 'ScaledToZero',
   INITIALIZING = 'Initializing',
 }

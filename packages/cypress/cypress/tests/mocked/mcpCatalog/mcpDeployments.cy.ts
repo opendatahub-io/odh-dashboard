@@ -5,7 +5,10 @@ import { mockDscStatus } from '@odh-dashboard/plugin-core/__mocks__/mockDscStatu
 import { mockProjectK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockProjectK8sResource';
 import { mockDsciStatus } from '@odh-dashboard/plugin-core/__mocks__/mockDsciStatus';
 import { DataScienceStackComponent } from '@odh-dashboard/plugin-core/areas';
-import type { McpDeployment } from '@odh-dashboard/model-registry/types/mcpDeploymentTypes';
+import {
+  type McpDeployment,
+  McpConditionType,
+} from '@odh-dashboard/model-registry/types/mcpDeploymentTypes';
 import { SecretModel } from '@odh-dashboard/k8s-core/api/models';
 import {
   mcpDeploymentsPage,
@@ -18,6 +21,12 @@ import { asProductAdminUser } from '../../../utils/mockUsers';
 import {
   mockRunningDeployment,
   mockAllDeployments,
+  mockFailedDeployment,
+  mockInitializingDeployment,
+  mockHandshakePendingDeployment,
+  mockHandshakeSkippedDeployment,
+  mockHandshakeFailedDeployment,
+  mockLegacyReadyDeployment,
   mockDeploymentListResponse,
   mockMcpDeployment,
   mockMcpServerCR,
@@ -86,6 +95,9 @@ const visitDeployments = () => {
   cy.visitWithLogin(`${MCP_DEPLOYMENTS_URL}/test-project`);
 };
 
+const availableMessage = (deployment: McpDeployment): string | undefined =>
+  deployment.conditions.find((c) => c.type === McpConditionType.AVAILABLE)?.message;
+
 const withNewestCreationTime = (deployments: McpDeployment[]): McpDeployment =>
   deployments.reduce((newest, d) =>
     new Date(d.creationTimestamp) > new Date(newest.creationTimestamp) ? d : newest,
@@ -129,6 +141,62 @@ describe('MCP Deployments', () => {
     scaledRow.findStatusLabel().should('contain.text', 'Scaled to zero');
     scaledRow.findServiceUnavailable().should('exist').and('have.text', '\u2013');
     scaledRow.findServiceViewButton().should('not.exist');
+  });
+
+  it('should show the message the operator reports in the status popover', () => {
+    const starting = mockInitializingDeployment();
+    const crashLooping = mockFailedDeployment();
+    initIntercepts({ deployments: [starting, crashLooping] });
+    visitDeployments();
+    mcpDeploymentsPage.findTable().should('be.visible');
+
+    const startingRow = mcpDeploymentsPage.getRow('init-mcp');
+    startingRow.findStatusLabel().should('contain.text', 'Initializing').click();
+    startingRow.findStatusPopover().should('have.text', availableMessage(starting));
+    startingRow.findStatusLabel().click();
+    startingRow.findStatusPopover().should('not.exist');
+
+    const crashLoopingRow = mcpDeploymentsPage.getRow('slack-mcp');
+    crashLoopingRow.findStatusLabel().should('contain.text', 'Unavailable').click();
+    crashLoopingRow.findStatusPopover().should('have.text', availableMessage(crashLooping));
+  });
+
+  it('should display status labels and service availability by MCP handshake result', () => {
+    initIntercepts({
+      deployments: [
+        mockHandshakePendingDeployment(),
+        mockHandshakeSkippedDeployment(),
+        mockHandshakeFailedDeployment(),
+      ],
+    });
+    visitDeployments();
+    mcpDeploymentsPage.findTable().should('be.visible');
+    mcpDeploymentsPage.findTableRows().should('have.length', 3);
+
+    const pendingRow = mcpDeploymentsPage.getRow('handshake-pending-mcp');
+    pendingRow.findStatusLabel().should('contain.text', 'Initializing');
+    pendingRow.findServiceUnavailable().should('exist').and('have.text', '\u2013');
+    pendingRow.findServiceViewButton().should('not.exist');
+
+    const skippedRow = mcpDeploymentsPage.getRow('handshake-skipped-mcp');
+    skippedRow.findStatusLabel().should('contain.text', 'Available, not verified');
+    skippedRow.findServiceViewButton().should('exist');
+
+    const failedRow = mcpDeploymentsPage.getRow('handshake-failed-mcp');
+    failedRow.findStatusLabel().should('contain.text', 'Not ready');
+    failedRow.findServiceUnavailable().should('exist').and('have.text', '\u2013');
+    failedRow.findServiceViewButton().should('not.exist');
+  });
+
+  it('should display a legacy v1alpha1 server that reports only a Ready condition', () => {
+    initIntercepts({ deployments: [mockLegacyReadyDeployment()] });
+    visitDeployments();
+    mcpDeploymentsPage.findTable().should('be.visible');
+    mcpDeploymentsPage.findTableRows().should('have.length', 1);
+
+    const legacyRow = mcpDeploymentsPage.getRow('legacy-ready-mcp');
+    legacyRow.findStatusLabel().should('contain.text', 'Available');
+    legacyRow.findServiceViewButton().should('exist');
   });
 
   it('should default-sort rows by Created with newest first', () => {
