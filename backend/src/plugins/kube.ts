@@ -11,6 +11,7 @@ import { applyIpv6AwareIdentityCheck } from '../utils/networkUtils';
 const CONSOLE_CONFIG_YAML_FIELD = 'console-config.yaml';
 const CONSOLE_CONFIG_RETRY_DELAY_MS = 30_000;
 const CONSOLE_CONFIG_MAX_RETRY_DELAY_MS = 300_000;
+const OPENSHIFT_CONFIG_API_GROUP = 'config.openshift.io';
 
 const kc = new k8s.KubeConfig();
 kc.loadFromDefault();
@@ -19,6 +20,7 @@ kc.loadFromDefault();
 applyIpv6AwareIdentityCheck(kc);
 
 const currentContext = kc.getCurrentContext();
+const apisApi = kc.makeApiClient(k8s.ApisApi);
 const customObjectsApi = kc.makeApiClient(k8s.CustomObjectsApi);
 const coreV1Api = kc.makeApiClient(k8s.CoreV1Api);
 const batchV1Api = kc.makeApiClient(k8s.BatchV1Api);
@@ -43,13 +45,15 @@ export default fp(async (fastify: FastifyInstance) => {
   }
 
   let clusterID;
+  let isOpenShift: boolean | undefined;
   try {
     const clusterVersion = await customObjectsApi.getClusterCustomObject(
-      'config.openshift.io',
+      OPENSHIFT_CONFIG_API_GROUP,
       'v1',
       'clusterversions',
       'version',
     );
+    isOpenShift = true;
     clusterID = (clusterVersion.body as { spec: { clusterID: string } }).spec.clusterID;
   } catch (e) {
     fastify.log.error(e, `Failed to retrieve cluster id: ${errorHandler(e)}.`);
@@ -75,7 +79,7 @@ export default fp(async (fastify: FastifyInstance) => {
   let brandingRetry: ReturnType<typeof setTimeout> | undefined;
   let brandingRetryDelay = CONSOLE_CONFIG_RETRY_DELAY_MS;
   let closing = false;
-  const refreshClusterBranding = async (): Promise<void> => {
+  const refreshClusterBranding = async (isRetry = false): Promise<void> => {
     try {
       const { body: consoleConfig } = await coreV1Api.readNamespacedConfigMap(
         'console-config',
@@ -90,12 +94,32 @@ export default fp(async (fastify: FastifyInstance) => {
         fastify.log.info(`Cluster Branding: ${kube.clusterBranding}`);
       }
     } catch (e) {
-      if (!brandingRetry) {
-        fastify.log.error(`Failed to retrieve console cluster info: ${errorHandler(e)}`);
+      const message = `Failed to retrieve console cluster info: ${errorHandler(e)}`;
+      if (isHttpError(e) && e.statusCode === 404) {
+        if (isOpenShift === undefined && !closing) {
+          try {
+            const { body } = await apisApi.getAPIVersions();
+            isOpenShift = body.groups.some((group) => group.name === OPENSHIFT_CONFIG_API_GROUP);
+          } catch (discoveryError) {
+            fastify.log.debug(
+              `Failed to discover cluster API groups: ${errorHandler(discoveryError)}`,
+            );
+          }
+        }
+        if (isOpenShift === false) {
+          fastify.log.error(`${message}. Cluster is not OpenShift. Branding retries stopped.`);
+          return;
+        }
       }
-      if (!closing && !(isHttpError(e) && e.statusCode === 404)) {
+      if (isRetry) {
+        fastify.log.debug(message);
+      } else {
+        fastify.log.error(message);
+      }
+      if (!closing) {
         brandingRetry = setTimeout(() => {
-          void refreshClusterBranding();
+          brandingRetry = undefined;
+          void refreshClusterBranding(true);
         }, brandingRetryDelay);
         brandingRetryDelay = Math.min(brandingRetryDelay * 2, CONSOLE_CONFIG_MAX_RETRY_DELAY_MS);
       }

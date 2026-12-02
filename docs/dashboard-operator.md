@@ -416,9 +416,9 @@ The ValidatingWebhookConfiguration uses cert-manager's `inject-ca-from` annotati
 
 #### Namespaced RBAC authorization
 
-When consent enforcement is enabled, the Dashboard service account only
-receives cross-namespace Roles and RoleBindings when all of these conditions
-are true:
+When consent enforcement is enabled, the operator grants the Dashboard service
+account access to notebook and model-registry namespaces only when all of these
+conditions are met:
 
 - `webhook.enforceNamespacedRBACConsent` is `true`;
 - the validating webhook is enabled;
@@ -427,6 +427,11 @@ are true:
   `dashboard.opendatahub.io/allow-namespaced-rbac=true`; and
 - the orchestrator sets `spec.notebooksNamespace` or
   `spec.modelRegistryNamespace` on the singleton Dashboard CR.
+
+On non-XKS platforms, the operator creates a separate Role and RoleBinding if
+`openshift-console` exists. This grant allows the Dashboard service account to
+`get` only the `console-config` ConfigMap in that namespace and is independent of
+the namespace consent settings above.
 
 The webhook protects target fields, consent grants, the controller-owned grant
 inventory and enforcement-state annotations, and the operator-namespace state
