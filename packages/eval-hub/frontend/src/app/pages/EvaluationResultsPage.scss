@@ -11,3 +11,8 @@
   align-items: center;
   gap: var(--pf-t--global--spacer--sm);
 }
+
+.eval-hub-results__benchmark-subtitle,
+.eval-hub-results__threshold {
+  color: var(--pf-t--global--text--color--subtle);
+}

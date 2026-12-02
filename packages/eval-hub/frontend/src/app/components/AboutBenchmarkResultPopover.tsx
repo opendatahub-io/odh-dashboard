@@ -15,6 +15,7 @@ type AboutBenchmarkResultPopoverProps = {
   benchmarkIndex: number;
   job: EvaluationJob;
   provider?: Provider;
+  iconOnly?: boolean;
 };
 
 const AboutBenchmarkResultPopover: React.FC<AboutBenchmarkResultPopoverProps> = ({
@@ -22,21 +23,22 @@ const AboutBenchmarkResultPopover: React.FC<AboutBenchmarkResultPopoverProps> = 
   benchmarkIndex,
   job,
   provider,
+  iconOnly = false,
 }) => {
   const result = job.results.benchmarks?.find(
-    (b) => b.id === benchmarkId && (b.benchmark_index ?? 0) === benchmarkIndex,
+    (b, index) => b.id === benchmarkId && (b.benchmark_index ?? index) === benchmarkIndex,
   );
   const benchmarkConfig = getJobBenchmarks(job).find(
-    (b) => b.id === benchmarkId && (b.benchmark_index ?? 0) === benchmarkIndex,
+    (b, index) => b.id === benchmarkId && (b.benchmark_index ?? index) === benchmarkIndex,
   );
 
   const metricKeys = result?.metrics ? Object.keys(result.metrics).toSorted() : [];
+  const providerBenchmark = provider?.benchmarks?.find((b) => b.id === benchmarkId);
   const primaryMetricName =
     result?.test?.primary_score_metric ??
     benchmarkConfig?.primary_score?.metric ??
+    providerBenchmark?.primary_score?.metric ??
     metricKeys.at(0);
-
-  const providerBenchmark = provider?.benchmarks?.find((b) => b.id === benchmarkId);
 
   if (!primaryMetricName) {
     return null;
@@ -69,9 +71,10 @@ const AboutBenchmarkResultPopover: React.FC<AboutBenchmarkResultPopoverProps> = 
 
   const score = result ? formatBenchmarkScore(result, primaryMetricName) : undefined;
   const threshold =
+    result?.test?.threshold ??
     benchmarkConfig?.pass_criteria?.threshold ??
     job.pass_criteria?.threshold ??
-    result?.test?.threshold;
+    providerBenchmark?.pass_criteria?.threshold;
 
   const displayName = getBenchmarkDisplayName(benchmarkId);
 
@@ -98,13 +101,13 @@ const AboutBenchmarkResultPopover: React.FC<AboutBenchmarkResultPopoverProps> = 
       }
     >
       <Button
-        variant="link"
-        isInline
+        variant={iconOnly ? 'plain' : 'link'}
+        isInline={!iconOnly}
         icon={<OutlinedQuestionCircleIcon />}
         aria-label={`About ${displayName} result`}
         data-testid={`about-result-${benchmarkId}-${benchmarkIndex}`}
       >
-        About this result
+        {!iconOnly && 'About this result'}
       </Button>
     </Popover>
   );

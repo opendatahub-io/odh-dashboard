@@ -114,6 +114,40 @@ describe('AboutBenchmarkResultPopover', () => {
     ).toBeInTheDocument();
   });
 
+  it('should resolve the second occurrence when benchmark IDs repeat without explicit indices', () => {
+    /* eslint-disable camelcase */
+    const job = mockEvaluationJob({ benchmarkId: 'default-benchmark' });
+    job.benchmarks = [
+      {
+        id: 'default-benchmark',
+        primary_score: { metric: 'acc_norm', lower_is_better: false },
+        pass_criteria: { threshold: 0.8 },
+      },
+      {
+        id: 'default-benchmark',
+        primary_score: { metric: 'toxicity_score', lower_is_better: true },
+        pass_criteria: { threshold: 0.4 },
+      },
+    ];
+    job.results.benchmarks = [
+      { id: 'default-benchmark', test: { primary_score: 0.9 } },
+      { id: 'default-benchmark', test: { primary_score: 0.3 } },
+    ];
+    /* eslint-enable camelcase */
+
+    render(
+      <MemoryRouter>
+        <AboutBenchmarkResultPopover benchmarkId="default-benchmark" benchmarkIndex={1} job={job} />
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByTestId('about-result-default-benchmark-1'));
+
+    expect(screen.getByText('Toxicity score · Lower is better')).toBeInTheDocument();
+    expect(
+      screen.getByText('This benchmark scored 30% against a threshold of 40%.'),
+    ).toBeInTheDocument();
+  });
+
   it('should use benchmark-level result_interpretation when available', () => {
     renderPopover();
     fireEvent.click(screen.getByTestId('about-result-default-benchmark-0'));

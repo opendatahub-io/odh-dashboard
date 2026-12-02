@@ -41,6 +41,7 @@ import {
 } from '~/app/utilities/evaluationUtils';
 import BenchmarkResultCard from '~/app/components/BenchmarkResultCard';
 import BenchmarkResultDetails from '~/app/components/BenchmarkResultDetails';
+import SingleBenchmarkResultSummary from '~/app/components/SingleBenchmarkResultSummary';
 import MlflowRunTabs from '~/app/components/MlflowRunTabs';
 import LabelHelpPopover from '~/app/components/LabelHelpPopover';
 import { EVAL_HUB_EVENTS } from '~/app/tracking/evalhubTrackingConstants';
@@ -92,6 +93,7 @@ const EvaluationResultsPage: React.FC = () => {
     : benchmarks.slice(0, DEFAULT_VISIBLE_BENCHMARKS);
 
   const hiddenCount = Math.max(0, benchmarks.length - DEFAULT_VISIBLE_BENCHMARKS);
+  const isSingleBenchmarkResult = !job?.collection && benchmarks.length === 1;
 
   const evaluationName = job ? getEvaluationName(job) : '';
   const duration = job
@@ -236,28 +238,38 @@ const EvaluationResultsPage: React.FC = () => {
       >
         {job && (
           <div data-testid="evaluation-results-content">
-            {/* Evaluation score */}
-            <div className="pf-v6-u-mb-lg" data-testid="evaluation-score-section">
-              <Flex alignItems={{ default: 'alignItemsCenter' }} gap={{ default: 'gapSm' }}>
-                <FlexItem>
-                  <Content component="h3">Result</Content>
-                </FlexItem>
-                <FlexItem>
-                  <LabelHelpPopover
-                    ariaLabel="About result"
-                    title="Result"
-                    content={
-                      job.collection
-                        ? 'Weighted average of benchmark primary metric scores when they share a displayable unit. Otherwise, the number of benchmark thresholds met.'
-                        : "Value of the benchmark run's primary metric."
-                    }
-                  />
-                </FlexItem>
-              </Flex>
-              <Title headingLevel="h2" size="4xl" data-testid="evaluation-score-value">
-                {scoreDisplay}
-              </Title>
-            </div>
+            {isSingleBenchmarkResult && (
+              <SingleBenchmarkResultSummary
+                job={job}
+                benchmarkId={benchmarks[0].id}
+                benchmarkIndex={benchmarks[0].benchmark_index ?? 0}
+              />
+            )}
+
+            {/* Evaluation score for collections and multi-benchmark runs */}
+            {!isSingleBenchmarkResult && (
+              <div className="pf-v6-u-mb-lg" data-testid="evaluation-score-section">
+                <Flex alignItems={{ default: 'alignItemsCenter' }} gap={{ default: 'gapSm' }}>
+                  <FlexItem>
+                    <Content component="h3">Result</Content>
+                  </FlexItem>
+                  <FlexItem>
+                    <LabelHelpPopover
+                      ariaLabel="About result"
+                      title="Result"
+                      content={
+                        job.collection
+                          ? 'Weighted average of benchmark primary metric scores when they share a displayable unit. Otherwise, the number of benchmark thresholds met.'
+                          : "Value of the benchmark run's primary metric."
+                      }
+                    />
+                  </FlexItem>
+                </Flex>
+                <Title headingLevel="h2" size="4xl" data-testid="evaluation-score-value">
+                  {scoreDisplay}
+                </Title>
+              </div>
+            )}
 
             {/* Benchmark cards grid (shown whenever there are multiple benchmarks) */}
             {benchmarks.length > 1 && (
@@ -302,7 +314,7 @@ const EvaluationResultsPage: React.FC = () => {
             )}
 
             {/* Selected benchmark summary (primary metric + threshold) */}
-            {selectedBenchmark && (
+            {!isSingleBenchmarkResult && selectedBenchmark && (
               <BenchmarkResultDetails
                 benchmarkId={selectedBenchmark.id}
                 benchmarkIndex={selectedOccurrenceIndex}

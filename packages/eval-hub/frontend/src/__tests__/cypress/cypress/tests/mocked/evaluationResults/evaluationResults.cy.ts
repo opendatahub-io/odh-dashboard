@@ -105,10 +105,15 @@ describe('Evaluation Results Page - Single Benchmark', () => {
     evaluationResultsPage.findScoreValue().should('contain.text', '30%');
   });
 
-  it('should display benchmark details with primary metric and threshold', () => {
+  it('should display the benchmark summary with primary metric, threshold, and outcome', () => {
     evaluationResultsPage.visit(NAMESPACE, singleJob.resource.id);
-    evaluationResultsPage.findBenchmarkDetails('harmful_request_refusal', 0).should('exist');
-    evaluationResultsPage.findBenchmarkDetailsInfo().should('exist');
+    evaluationResultsPage.findSingleBenchmarkSummary().should('exist');
+    evaluationResultsPage.findSingleBenchmarkPrimaryMetric().should('contain.text', 'Refusal rate');
+    evaluationResultsPage.findSingleBenchmarkThreshold().should('contain.text', '50%');
+    evaluationResultsPage
+      .findSingleBenchmarkPassLabel('harmful_request_refusal', 0)
+      .should('contain.text', 'Fail');
+    evaluationResultsPage.findBenchmarkDetails('harmful_request_refusal', 0).should('not.exist');
   });
 
   it('should not display benchmarks grid for single evaluation', () => {
@@ -229,6 +234,8 @@ describe('Evaluation Results Page - Non-percentage primary metric', () => {
   it('should display the result and threshold with the metric unit', () => {
     evaluationResultsPage.visit(NAMESPACE, guidellmJob.resource.id);
     evaluationResultsPage.findScoreValue().should('have.text', '41.38 output tokens/s');
-    evaluationResultsPage.findBenchmarkDetailsInfo().should('contain.text', '10 output tokens/s');
+    evaluationResultsPage
+      .findSingleBenchmarkThreshold()
+      .should('contain.text', '10 output tokens/s');
   });
 });

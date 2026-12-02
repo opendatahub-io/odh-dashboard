@@ -24,6 +24,22 @@ class EvaluationResultsPage {
     return cy.findByTestId('evaluation-score-value');
   }
 
+  findSingleBenchmarkSummary() {
+    return cy.findByTestId('single-benchmark-result-summary');
+  }
+
+  findSingleBenchmarkPrimaryMetric() {
+    return cy.findByTestId('single-benchmark-primary-metric');
+  }
+
+  findSingleBenchmarkThreshold() {
+    return cy.findByTestId('single-benchmark-threshold');
+  }
+
+  findSingleBenchmarkPassLabel(benchmarkId: string, index: number) {
+    return cy.findByTestId(`single-benchmark-pass-label-${benchmarkId}-${index}`);
+  }
+
   findMetadata() {
     return cy.findByTestId('evaluation-metadata');
   }
