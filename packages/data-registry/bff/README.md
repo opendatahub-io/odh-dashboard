@@ -142,9 +142,9 @@ authorization, data persistence, or business logic of its own. See
 ([RHAI-366](https://redhat.atlassian.net/browse/RHAI-366)) for background.
 
 - **Contract**: vendored at [`openapi/src/data-registry-api.yaml`](openapi/src/data-registry-api.yaml),
-  fetched from the [data-registry-production](https://gitlab.cee.redhat.com/data-strategy/data-registry-production/-/blob/main/api-contract/data-registry-api.yaml)
-  repo. This is manually synced — re-fetch and re-vendor when the backend contract changes (there
-  is no automated sync yet; this is a known follow-up risk).
+  copied from [opendatahub-io/data-registry](https://github.com/opendatahub-io/data-registry)
+  `api-contract/data-registry-api.yaml` (0.9.1). Re-vendor when that contract changes (there
+  is no automated sync yet).
 - **Routing**: a single catchall handler, `DataRegistryReverseProxy`
   (`internal/api/registry_proxy_handler.go`), is mounted once on the `DataRegistryPathPrefix+"/"`
   subtree in `Routes()` (`internal/api/app.go`) — there is no per-operation route list. Any
@@ -393,7 +393,7 @@ pnpm run test:contract
 BFF_DCH_SERVICE_NAME=mock-dch MOCK_BFF_CLIENTS=true pnpm run test:contract
 ```
 
-The shared API contract is manually synchronized from `data-registry-production`. Version
-0.8.0 requires the upstream server to discard display fields on writes and support volume
-connection replacement. Those server changes and cluster write-and-read tests are separate
-from the BFF's connection lookup and must be completed before declaring the integration ready.
+The shared API contract is manually synchronized from
+[opendatahub-io/data-registry](https://github.com/opendatahub-io/data-registry)
+`api-contract/data-registry-api.yaml` (0.9.1). Iceberg REST table create, update, drop,
+and rename are documented as `501`. List generic-tables responses use `AssetListResponse`.

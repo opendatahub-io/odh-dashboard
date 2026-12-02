@@ -17,7 +17,7 @@
 | Project detail — Pipelines tab | `/projects/:namespace` (Pipelines tab) | same as above |
 
 - Global routes live under `develop-train`; each embeds `/:namespace`, resolved by `GlobalPipelineCoreLoader`.
-- If the URL has no namespace, the user is redirected to their preferred project.
+- If the URL has no namespace, `GlobalPipelineCoreLoader` resolves it to the shared active project, the one selected in the masthead. While the `unifiedProjectSelector` dev flag is off, the fallback is the stored project, then the preferred project, then the first project.
 - Gating uses `SupportedArea.DS_PIPELINES` (dashboard config + DSC).
 - From a project, the Pipelines section is rendered under `frontend/src/pages/projects/screens/detail/pipelines/PipelinesSection.tsx`.
 
@@ -69,4 +69,5 @@
 - **Import file size:** Client-side limit before upload (see `not-a-pipeline-2-megabytes.yaml` fixture).
 - **MLMD in dev:** With `DEV_MODE`, [grpc-web-devtools](https://github.com/SafetyCulture/grpc-web-devtools) helps inspect gRPC-web; otherwise network tab is opaque.
 - **DSPipeline spec:** Context checks `spec.dspVersion === 'v2'` for `hasCompatibleVersion`; older spec can warn even if reachable.
-- **Bookmarking:** Namespace-less `/develop-train/pipelines/...` redirects to preferred (or first) project—bookmarks without `/:namespace` can surprise users.
+- **Bookmarking:** With the `unifiedProjectSelector` dev flag on, a namespace-less `/develop-train/pipelines/...` resolves to the active project, the one selected in the masthead, so a bookmark without `/:namespace` can open a different project than the one selected when it was saved; a masthead project switch lands on the section base route.
+- **Model Customization (strict loader):** with the `unifiedProjectSelector` flag on, `/ai-hub/model-customization/fine-tune/:namespace` mounts the same loader with `strict`. A strict page keeps its own namespace, so a masthead project switch does not move its route and the form keeps its input; a selection made from the masthead there is reverted to the page's project, since the pipelines provider still writes the preferred project from that namespace.

@@ -459,9 +459,16 @@ var _ = Describe("APIKeysHandlers", Ordered, func() {
 	})
 
 	var _ = Describe("ListSubscriptionsPassthroughHandler", Ordered, func() {
-		It("filters owner-scoped subscriptions from the My Subscriptions list", func() {
+		type subscriptionResponse struct {
+			SubscriptionIDHeader string            `json:"subscription_id_header"`
+			KeyCount             int32             `json:"key_count"`
+			ModelRefs            []map[string]any  `json:"model_refs"`
+			Owner                *models.OwnerSpec `json:"owner"`
+		}
+
+		It("returns Unlimited in My Subscriptions and filters owner-scoped subscriptions", func() {
 			identity := &kubernetes.RequestIdentity{UserID: "user@example.com"}
-			actual, rs, err := setupApiTest[Envelope[[]models.MySubscriptionListItem, None]](
+			actual, rs, err := setupApiTest[Envelope[[]subscriptionResponse, None]](
 				http.MethodGet,
 				"/api/v1/subscriptions",
 				nil,
@@ -474,14 +481,18 @@ var _ = Describe("APIKeysHandlers", Ordered, func() {
 			Expect(actual.Data).NotTo(BeNil())
 			Expect(actual.Data).To(HaveLen(1))
 			Expect(actual.Data[0].SubscriptionIDHeader).To(Equal("basic-team-sub"))
-			Expect(actual.Data[0].ModelRefs).To(HaveLen(1))
-			Expect(actual.Data[0].ModelRefs[0].DisplayName).To(Equal("Flan T5 Small"))
+			Expect(actual.Data[0].ModelRefs).To(ConsistOf(SatisfyAll(
+				HaveKeyWithValue("name", "flan-t5-small"),
+				HaveKeyWithValue("display_name", "Flan T5 Small"),
+				HaveKeyWithValue("unlimited", true),
+				Not(HaveKey("token_rate_limits")),
+			)))
 			Expect(actual.Data[0].KeyCount).To(Equal(int32(subscriptionKeyCountCap)))
 		})
 
-		It("returns an owner-bearing subscription by ID when maas-api provides it", func() {
+		It("returns both token limit modes and owner groups when reading a subscription by ID", func() {
 			identity := &kubernetes.RequestIdentity{UserID: "user@example.com"}
-			actual, rs, err := setupApiTest[Envelope[*models.MySubscriptionListItem, None]](
+			actual, rs, err := setupApiTest[Envelope[subscriptionResponse, None]](
 				http.MethodGet,
 				"/api/v1/subscriptions/premium-team-sub",
 				nil,
@@ -492,7 +503,23 @@ var _ = Describe("APIKeysHandlers", Ordered, func() {
 			Expect(err).NotTo(HaveOccurred())
 			Expect(rs.StatusCode).To(Equal(http.StatusOK))
 			Expect(actual.Data.SubscriptionIDHeader).To(Equal("premium-team-sub"))
+			Expect(actual.Data.Owner).NotTo(BeNil())
 			Expect(actual.Data.Owner.Groups).To(HaveLen(2))
+			Expect(actual.Data.ModelRefs).To(ConsistOf(
+				SatisfyAll(
+					HaveKeyWithValue("name", "granite-3-8b-instruct"),
+					HaveKeyWithValue("token_rate_limits", ConsistOf(SatisfyAll(
+						HaveKeyWithValue("limit", BeEquivalentTo(100000)),
+						HaveKeyWithValue("window", "24h"),
+					))),
+					Not(HaveKey("unlimited")),
+				),
+				SatisfyAll(
+					HaveKeyWithValue("name", "flan-t5-small"),
+					HaveKeyWithValue("unlimited", true),
+					Not(HaveKey("token_rate_limits")),
+				),
+			))
 		})
 
 		It("returns 400 when no identity is provided", func() {
