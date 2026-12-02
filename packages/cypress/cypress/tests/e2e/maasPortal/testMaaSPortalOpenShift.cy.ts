@@ -90,7 +90,7 @@ describe('MaaS Portal API keys with OpenShift authentication', () => {
 
   it(
     'creates an API key as an OpenShift user, gets HTTP 200, then revokes it and gets HTTP 403',
-    { tags: ['@Smoke', '@Dashboard', '@MaaS', '@MaaSPortal', '@Maintain'] },
+    { tags: ['@Smoke', '@Dashboard', '@MaaS', '@MaaSPortal', '@MaaSCI'] },
     () => {
       cy.step('Sign in to the gateway MaaS Portal as a regular OpenShift user');
       cy.then(() => maasPortalPage.visitWithOpenShiftLogin(portalUrl, LDAP_CONTRIBUTOR_USER));
