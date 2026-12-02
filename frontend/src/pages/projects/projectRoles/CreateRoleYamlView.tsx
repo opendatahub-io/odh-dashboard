@@ -179,7 +179,7 @@ const CreateRoleYamlView: React.FC<CreateRoleYamlViewProps> = ({
               isReadOnly
               isLanguageLabelVisible
               language={Language.yaml}
-              height={isFullScreen ? '100%' : undefined}
+              hasDefaultWrapperStyles={false}
               codeEditorHeight={isFullScreen ? 'calc(100vh - 66px)' : '500px'}
               testId="yaml-code-editor"
               customControls={customControls}
