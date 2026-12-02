@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/julienschmidt/httprouter"
 
@@ -82,7 +83,10 @@ func unreadProgress(
 	if err != nil {
 		return models.McpDeploymentProgress{}, err
 	}
-	progress := models.McpDeploymentProgress{Events: []models.McpDeploymentEvent{}}
+	progress := models.McpDeploymentProgress{
+		Events:    []models.McpDeploymentEvent{},
+		CheckedAt: time.Now().UTC().Format(time.RFC3339),
+	}
 	if deployment.Gateway != nil {
 		unknown := models.McpProgressItem{State: models.McpProgressUnknown}
 		progress.Gateway = &models.McpDeploymentGatewayProgress{Route: unknown, Registration: unknown}

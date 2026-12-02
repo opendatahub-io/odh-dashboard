@@ -135,6 +135,8 @@ func TestMcpDeploymentProgressInternalAuthReadsNothingElse(t *testing.T) {
 			if tt.status == http.StatusOK {
 				var resp McpDeploymentProgressEnvelope
 				decodeResponse(t, rr, &resp)
+				assert.NotEmpty(t, resp.Data.CheckedAt)
+				resp.Data.CheckedAt = ""
 				assert.Equal(t, tt.want, resp.Data)
 				assert.False(t, resp.Data.EventsReadable)
 			}

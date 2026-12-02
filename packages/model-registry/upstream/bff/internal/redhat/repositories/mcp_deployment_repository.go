@@ -27,6 +27,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/validation"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/metadata"
 )
 
 var (
@@ -65,15 +66,18 @@ const (
 	mcpGatewayConfigMapInfix        = "-gateway-"
 	dashboardResourceLabel          = "opendatahub.io/dashboard"
 	maxK8sNameLength                = 253
-	// How long a create may take to finish or undo its work once objects exist.
-	mcpCreateTimeout = 30 * time.Second
+	// How long a create may take to finish its work once objects exist, and how long
+	// undoing it may take after that.
+	mcpCreateTimeout   = 30 * time.Second
+	mcpRollbackTimeout = 15 * time.Second
 )
 
 type McpDeploymentRepository struct {
 	logger *slog.Logger
 	// Overridable in tests.
-	dynamicClientFor func(client k8s.KubernetesClientInterface) (dynamic.Interface, error)
-	randomSuffix     func() (string, error)
+	dynamicClientFor  func(client k8s.KubernetesClientInterface) (dynamic.Interface, error)
+	metadataClientFor func(client k8s.KubernetesClientInterface) (metadata.Interface, error)
+	randomSuffix      func() (string, error)
 }
 
 func NewMcpDeploymentRepository(logger *slog.Logger) *McpDeploymentRepository {
@@ -82,7 +86,20 @@ func NewMcpDeploymentRepository(logger *slog.Logger) *McpDeploymentRepository {
 	}
 	r := &McpDeploymentRepository{logger: logger, randomSuffix: randomHex4}
 	r.dynamicClientFor = r.buildDynamicClient
+	r.metadataClientFor = buildMetadataClient
 	return r
+}
+
+func buildMetadataClient(client k8s.KubernetesClientInterface) (metadata.Interface, error) {
+	cfg, err := restConfigForClient(client)
+	if err != nil {
+		return nil, err
+	}
+	meta, err := metadata.NewForConfig(cfg)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create metadata Kubernetes client: %w", err)
+	}
+	return meta, nil
 }
 
 func randomHex4() (string, error) {
@@ -229,37 +246,45 @@ func (r *McpDeploymentRepository) Create(
 
 	// The ConfigMaps come first: the operator validates the MCPServer as soon as it exists
 	// and rejects it while a ConfigMap it refers to is missing.
-	var createdConfigMaps, rollbackConfigMaps []string
+	//
+	// A default ConfigMap is shared: other servers in the namespace mount it, and a deploy
+	// running at the same time may already count on the one made here. So a failed create
+	// leaves it in place and undoes only what is this deployment's alone.
+	var createdConfigMaps []string
 	for _, cm := range missingConfigMaps {
 		if _, err := dyn.Resource(configMapGVR).Namespace(namespace).Create(ctx, cm, metav1.CreateOptions{}); err != nil {
 			if apierrors.IsAlreadyExists(err) {
 				continue
 			}
-			createErr := fmt.Errorf("failed to create ConfigMap %q: %w", cm.GetName(), err)
-			return models.McpDeployment{}, r.rollbackCreate(ctx, dyn, namespace, "", rollbackConfigMaps, createErr)
+			return models.McpDeployment{}, fmt.Errorf("failed to create ConfigMap %q: %w", cm.GetName(), err)
 		}
 		createdConfigMaps = append(createdConfigMaps, cm.GetName())
-		rollbackConfigMaps = append(rollbackConfigMaps, cm.GetName())
 	}
+	gatewayConfigMapName := ""
 	if gatewayConfigMap != nil {
 		if _, err := dyn.Resource(configMapGVR).Namespace(namespace).Create(ctx, gatewayConfigMap, metav1.CreateOptions{}); err != nil {
-			createErr := fmt.Errorf("failed to create gateway ConfigMap %q: %w", gatewayConfigMap.GetName(), err)
-			return models.McpDeployment{}, r.rollbackCreate(ctx, dyn, namespace, "", rollbackConfigMaps, createErr)
+			return models.McpDeployment{}, fmt.Errorf("failed to create gateway ConfigMap %q: %w", gatewayConfigMap.GetName(), err)
 		}
-		rollbackConfigMaps = append(rollbackConfigMaps, gatewayConfigMap.GetName())
+		gatewayConfigMapName = gatewayConfigMap.GetName()
 	}
 
 	created, err := dyn.Resource(mcpServerGVR).Namespace(namespace).Create(ctx, &obj, metav1.CreateOptions{})
 	if err != nil {
 		createErr := mcpServerCreateError(err, server.Metadata.Name, namespace)
-		return models.McpDeployment{}, r.rollbackCreate(ctx, dyn, namespace, "", rollbackConfigMaps, createErr)
+		// A create that timed out may still have gone through. A server that refers to this
+		// deployment's own gateway ConfigMap can only be the one just sent, so remove it too.
+		leftBehind := ""
+		if gatewayConfigMapName != "" && !apierrors.IsAlreadyExists(err) {
+			leftBehind = server.Metadata.Name
+		}
+		return models.McpDeployment{}, r.rollbackCreate(dyn, namespace, leftBehind, false, gatewayConfigMapName, createErr)
 	}
 
 	// The gateway ConfigMap belongs to this server alone, so it is removed with it.
 	if gatewayConfigMap != nil {
 		if err := setMcpServerOwner(ctx, dyn, namespace, gatewayConfigMap.GetName(), created); err != nil {
 			ownerErr := fmt.Errorf("failed to set the owner of gateway ConfigMap %q: %w", gatewayConfigMap.GetName(), err)
-			return models.McpDeployment{}, r.rollbackCreate(ctx, dyn, namespace, created.GetName(), rollbackConfigMaps, ownerErr)
+			return models.McpDeployment{}, r.rollbackCreate(dyn, namespace, created.GetName(), true, gatewayConfigMapName, ownerErr)
 		}
 	}
 
@@ -315,31 +340,79 @@ func missingMcpConfigMaps(
 	return missing, nil
 }
 
-// rollbackCreate removes what a failed create left behind: the ConfigMaps it created and,
-// when serverName is set, the MCPServer.
+// rollbackCreate removes what a failed create left behind and belongs to that deployment
+// alone: its gateway ConfigMap and, when serverName is set, the MCPServer.
+//
+// serverIsOurs says the create returned the MCPServer, so it is this deployment's. When the
+// create failed instead, for example by timing out, the server may or may not exist, and one
+// of that name may be someone else's: it is removed only if it refers to this deployment's
+// gateway ConfigMap. If that can't be checked, the ConfigMap is left in place too, because
+// removing it from under a server that does use it would break that server.
+//
+// Each call gets a time limit of its own. The create's context may be the very thing that
+// expired, and a rollback that inherits it would fail at once and remove nothing.
 func (r *McpDeploymentRepository) rollbackCreate(
-	ctx context.Context,
 	dyn dynamic.Interface,
 	namespace string,
 	serverName string,
-	configMaps []string,
+	serverIsOurs bool,
+	gatewayConfigMapName string,
 	cause error,
 ) error {
+	call := func(fn func(ctx context.Context) error) error {
+		ctx, cancel := context.WithTimeout(context.Background(), mcpRollbackTimeout)
+		defer cancel()
+		return fn(ctx)
+	}
+
 	err := cause
-	for _, name := range configMaps {
-		if deleteErr := dyn.Resource(configMapGVR).Namespace(namespace).Delete(ctx, name, metav1.DeleteOptions{}); deleteErr != nil && !apierrors.IsNotFound(deleteErr) {
-			r.logger.Error("failed to roll back ConfigMap after MCP deployment creation failed",
-				"name", name, "namespace", namespace, "error", deleteErr)
-			err = fmt.Errorf("%w; ConfigMap %q was created and could not be removed: %v", err, name, deleteErr)
+	removeServer := serverName != "" && serverIsOurs
+	removeConfigMap := gatewayConfigMapName != ""
+	if serverName != "" && !serverIsOurs {
+		lookupErr := call(func(ctx context.Context) error {
+			server, getErr := dyn.Resource(mcpServerGVR).Namespace(namespace).Get(ctx, serverName, metav1.GetOptions{})
+			if apierrors.IsNotFound(getErr) {
+				return nil
+			}
+			if getErr != nil {
+				return getErr
+			}
+			configRef, _, _ := unstructured.NestedString(server.Object, "spec", "gateway", "configRef")
+			removeServer = configRef == gatewayConfigMapName
+			return nil
+		})
+		if lookupErr != nil {
+			removeConfigMap = false
+			r.logger.Error("failed to check for an MCPServer after MCP deployment creation failed",
+				"name", serverName, "namespace", namespace, "error", lookupErr)
+			err = fmt.Errorf("%w; could not check whether MCPServer %q was created (%v), so ConfigMap %q was left in place",
+				err, serverName, lookupErr, gatewayConfigMapName)
 		}
 	}
-	if serverName == "" {
-		return err
+
+	if removeServer {
+		deleteErr := call(func(ctx context.Context) error {
+			return dyn.Resource(mcpServerGVR).Namespace(namespace).Delete(ctx, serverName, metav1.DeleteOptions{})
+		})
+		if deleteErr != nil && !apierrors.IsNotFound(deleteErr) {
+			r.logger.Error("failed to roll back MCPServer after MCP deployment creation failed",
+				"name", serverName, "namespace", namespace, "error", deleteErr)
+			err = fmt.Errorf("%w; MCPServer %q was created and could not be removed: %v", err, serverName, deleteErr)
+			// Its gateway ConfigMap stays as well: the server that is still there uses it.
+			if gatewayConfigMapName != "" {
+				removeConfigMap = false
+			}
+		}
 	}
-	if deleteErr := dyn.Resource(mcpServerGVR).Namespace(namespace).Delete(ctx, serverName, metav1.DeleteOptions{}); deleteErr != nil && !apierrors.IsNotFound(deleteErr) {
-		r.logger.Error("failed to roll back MCPServer after MCP deployment creation failed",
-			"name", serverName, "namespace", namespace, "error", deleteErr)
-		return fmt.Errorf("%w; MCPServer %q was created and could not be removed: %v", err, serverName, deleteErr)
+	if removeConfigMap {
+		deleteErr := call(func(ctx context.Context) error {
+			return dyn.Resource(configMapGVR).Namespace(namespace).Delete(ctx, gatewayConfigMapName, metav1.DeleteOptions{})
+		})
+		if deleteErr != nil && !apierrors.IsNotFound(deleteErr) {
+			r.logger.Error("failed to roll back gateway ConfigMap after MCP deployment creation failed",
+				"name", gatewayConfigMapName, "namespace", namespace, "error", deleteErr)
+			err = fmt.Errorf("%w; ConfigMap %q was created and could not be removed: %v", err, gatewayConfigMapName, deleteErr)
+		}
 	}
 	return err
 }

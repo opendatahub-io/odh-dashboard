@@ -61,7 +61,8 @@ func requireMcpServersAccess(app *api.App, w http.ResponseWriter, r *http.Reques
 			slog.String("namespace", namespace),
 			slog.Any("error", err),
 		)
-		app.Forbidden(w, r, fmt.Sprintf("access check failed for %s mcpservers in %s: %v", verb, namespace, err))
+		// Not a denial: the check could not be made, so the caller should try again.
+		app.ServerError(w, r, fmt.Errorf("access check failed for %s mcpservers in %s: %w", verb, namespace, err))
 		return false
 	}
 
@@ -103,7 +104,7 @@ func requireConfigMapsCreateAccess(app *api.App, w http.ResponseWriter, r *http.
 			slog.String("namespace", namespace),
 			slog.Any("error", err),
 		)
-		app.Forbidden(w, r, fmt.Sprintf("access check failed for create configmaps in %s: %v", namespace, err))
+		app.ServerError(w, r, fmt.Errorf("access check failed for create configmaps in %s: %w", namespace, err))
 		return false
 	}
 	if !allowed {

@@ -688,8 +688,8 @@ describe('MCP Deploy from Catalog', () => {
       cy.wait('@getConverter');
       mcpDeployModal.shouldBeOpen();
 
-      // The BFF recognises the image once a project is chosen; until then there is no panel.
-      mcpDeployModal.findPrerequisites().should('not.exist');
+      // The panel comes from the catalog entry, so it is there before a project is chosen.
+      mcpDeployModal.findPrerequisites().should('be.visible');
 
       cy.intercept('GET', `${MCP_DEPLOY_PREREQUISITES_API}*`, {
         body: {
@@ -713,16 +713,21 @@ describe('MCP Deploy from Catalog', () => {
           configMap: 'openshift-mcp-server-config',
         });
       });
-      mcpDeployModal.findPrerequisites().should('be.visible').and('contain.text', 'Prerequisite');
+      // Filling in the fields scrolled the modal past the panel.
+      mcpDeployModal
+        .findPrerequisites()
+        .scrollIntoView()
+        .should('be.visible')
+        .and('contain.text', 'Prerequisites')
+        .and('contain.text', 'Service account')
+        .and('contain.text', 'ConfigMap');
       mcpDeployModal
         .findPrerequisite('service-account')
-        .should('contain.text', 'Service account')
-        .and('contain.text', 'mcp-viewer')
+        .should('contain.text', 'mcp-viewer')
         .and('contain.text', 'Required');
       mcpDeployModal
         .findPrerequisite('configmap-openshift-mcp-server-config')
-        .should('contain.text', 'ConfigMap')
-        .and('contain.text', 'openshift-mcp-server-config');
+        .should('contain.text', 'openshift-mcp-server-config');
       mcpDeployModal.findPrerequisiteState('service-account').should('have.text', 'Missing');
       mcpDeployModal
         .findPrerequisiteState('configmap-openshift-mcp-server-config')
@@ -742,8 +747,18 @@ describe('MCP Deploy from Catalog', () => {
       });
     });
 
-    it('should not list prerequisites for other MCP servers', () => {
+    it('should list the prerequisites of a server that needs no gateway', () => {
       initDeployIntercepts({ runtimeMetadata: openShiftPrerequisites });
+
+      openDeployModal();
+      mcpDeployModal.findNameInput().should('be.visible');
+      mcpDeployModal.findPrerequisites().should('be.visible');
+      mcpDeployModal.findPrerequisite('service-account').should('contain.text', 'mcp-viewer');
+      mcpDeployModal.findGatewaySelect().should('not.exist');
+    });
+
+    it('should not list prerequisites for a server whose catalog entry has none', () => {
+      initDeployIntercepts();
 
       openDeployModal();
       mcpDeployModal.findNameInput().should('be.visible');

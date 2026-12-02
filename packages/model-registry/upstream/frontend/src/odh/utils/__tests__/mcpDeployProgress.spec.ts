@@ -11,6 +11,8 @@ import {
 import {
   getMcpDeploySteps,
   isMcpDeploymentRunning,
+  MCP_DEPLOY_PROGRESS_SETTLE,
+  MCP_DEPLOY_STUCK_GRACE,
   McpDeployStepKey,
   McpDeployStepStatus,
   type McpDeployStepsInput,
@@ -39,13 +41,32 @@ const event = (
   message?: string,
 ): McpDeploymentEvent => ({ type, reason, kind, name: 'my-server-abc', message });
 
+/** When the first event of a test happened; each later event is a second after the one before. */
+const T0 = Date.parse('2026-06-01T00:00:00Z');
+/** Long enough after the events for a stuck pod to count as failed. */
+const LATER = T0 + 60_000;
+
 const details = (
   events: McpDeploymentEvent[],
   gateway?: McpDeploymentProgress['gateway'],
-): McpDeploymentProgress => ({ eventsReadable: true, events, gateway });
+): McpDeploymentProgress => ({
+  eventsReadable: true,
+  events: events.map((e, index) => ({
+    timestamp: new Date(T0 + index * 1000).toISOString(),
+    ...e,
+  })),
+  gateway,
+});
+
+/** An event seen from `first` to `last` seconds after T0, as Kubernetes records a repeated one. */
+const seen = (e: McpDeploymentEvent, first: number, last = first): McpDeploymentEvent => ({
+  ...e,
+  firstTimestamp: new Date(T0 + first * 1000).toISOString(),
+  timestamp: new Date(T0 + last * 1000).toISOString(),
+});
 
 const steps = (input: Partial<McpDeployStepsInput>) =>
-  getMcpDeploySteps({ deployment: undefined, hasGateway: false, ...input });
+  getMcpDeploySteps({ deployment: undefined, hasGateway: false, now: LATER, ...input });
 
 const statuses = (input: Partial<McpDeployStepsInput>) =>
   steps(input).map((step) => [step.key, step.status]);
@@ -385,20 +406,84 @@ describe('getMcpDeploySteps', () => {
       expect(step.children[1].message).toBe('0/3 nodes are available');
     });
 
-    it('should explain an image that cannot be pulled', () => {
-      const step = readyStep({
-        details: details([
-          event('Scheduled'),
-          event('Pulling'),
-          event('Failed', 'Pod', 'Warning', 'Failed to pull image "quay.io/x": not found'),
-          event('BackOff', 'Pod', 'Warning', 'Back-off pulling image "quay.io/x"'),
-        ]),
-      });
-      expect(step.children[2]).toEqual({
+    describe('an image that cannot be pulled', () => {
+      // What Kubernetes records: each attempt logs Pulling, then a Failed warning; between
+      // attempts it logs the back-off as a normal event and another Failed warning. Repeats
+      // update the same four events, so only their times move.
+      const cause = 'Failed to pull image "quay.io/x": not found';
+      const pullFailure = (lastAttempt: number, lastBackOff: number) =>
+        details([
+          seen(event('Scheduled'), 0),
+          seen(event('Pulling'), 1, lastAttempt),
+          seen(event('Failed', 'Pod', 'Warning', cause), 2, lastAttempt + 1),
+          seen(
+            event('BackOff', 'Pod', 'Normal', 'Back-off pulling image "quay.io/x"'),
+            3,
+            lastBackOff,
+          ),
+          seen(event('Failed', 'Pod', 'Warning', 'Error: ImagePullBackOff'), 3, lastBackOff),
+        ]);
+      const pulledStage = (progress: McpDeploymentProgress, now: number) =>
+        readyStep({ details: progress, now: T0 + now * 1000 }).children[2];
+      const failed = {
         key: 'image-pulled',
         label: 'Pulling image',
         status: FAILED,
-        message: 'Back-off pulling image "quay.io/x"',
+        message: cause,
+      };
+
+      it('should show the cause as a failure while it is backing off', () => {
+        expect(pulledStage(pullFailure(40, 55), 56)).toEqual(failed);
+      });
+
+      it('should not take the back-off, a normal event, for progress', () => {
+        // The back-off is the latest event, after both warnings.
+        const progress = pullFailure(40, 55);
+        progress.events.push(progress.events.splice(3, 1)[0]);
+        expect(pulledStage(progress, 56)).toEqual(failed);
+      });
+
+      it('should stay failed when it has just started another attempt', () => {
+        // Pulling was logged a second ago and nothing has failed again yet.
+        const retrying = details([
+          seen(event('Scheduled'), 0),
+          seen(event('Failed', 'Pod', 'Warning', cause), 2, 41),
+          seen(event('BackOff', 'Pod', 'Normal', 'Back-off pulling image "quay.io/x"'), 3, 59),
+          seen(event('Failed', 'Pod', 'Warning', 'Error: ImagePullBackOff'), 3, 59),
+          seen(event('Pulling'), 1, 60),
+        ]);
+        expect(pulledStage(retrying, 61)).toEqual(failed);
+      });
+
+      it('should go back to pulling when an attempt has run for a while without failing', () => {
+        const retrying = details([
+          seen(event('Scheduled'), 0),
+          seen(event('Failed', 'Pod', 'Warning', cause), 2, 41),
+          seen(event('BackOff', 'Pod', 'Normal', 'Back-off pulling image "quay.io/x"'), 3, 59),
+          seen(event('Failed', 'Pod', 'Warning', 'Error: ImagePullBackOff'), 3, 59),
+          seen(event('Pulling'), 1, 60),
+        ]);
+        expect(pulledStage(retrying, 60 + MCP_DEPLOY_PROGRESS_SETTLE / 1000)).toEqual({
+          key: 'image-pulled',
+          label: 'Pulling image',
+          status: IN_PROGRESS,
+          message: undefined,
+        });
+      });
+
+      it('should not fail a long pull for one warning at the end of it', () => {
+        // Pulling for 30 seconds, then a warning that first appeared 2 seconds ago.
+        const slowPull = details([
+          seen(event('Scheduled'), 0),
+          seen(event('Pulling'), 1),
+          seen(event('Failed', 'Pod', 'Warning', 'rpc error: connection reset'), 31),
+        ]);
+        expect(pulledStage(slowPull, 33)).toEqual({
+          key: 'image-pulled',
+          label: 'Pulling image',
+          status: IN_PROGRESS,
+          message: 'rpc error: connection reset',
+        });
       });
     });
 
@@ -495,7 +580,7 @@ describe('getMcpDeploySteps', () => {
       expect(step.children[4].message).toBe('Back-off restarting failed container');
     });
 
-    it('should not treat a failing probe during startup as a failure', () => {
+    it('should show a warning that needs no fix as a note, however long it lasts', () => {
       const step = readyStep({
         details: details([
           event('Started'),
@@ -503,7 +588,70 @@ describe('getMcpDeploySteps', () => {
         ]),
       });
       expect(step.children[4].status).toBe(IN_PROGRESS);
-      expect(step.children[4].message).toBeUndefined();
+      expect(step.children[4].message).toBe('Readiness probe failed');
+    });
+
+    it('should not call a stage failed until the pod has been stuck for a while', () => {
+      const stuck = details([
+        event('Scheduled'),
+        event('FailedMount', 'Pod', 'Warning', 'configmap not found'),
+      ]);
+      // The warning is the second event, a second after the first.
+      const sinceWarning = (ms: number) =>
+        readyStep({ details: stuck, now: T0 + 1000 + ms }).children[2];
+
+      expect(sinceWarning(MCP_DEPLOY_STUCK_GRACE - 1)).toEqual({
+        key: 'image-pulled',
+        label: 'Image pulled',
+        status: IN_PROGRESS,
+        message: 'configmap not found',
+      });
+      expect(sinceWarning(MCP_DEPLOY_STUCK_GRACE).status).toBe(FAILED);
+    });
+
+    it('should drop a warning once the pod does something else', () => {
+      const step = readyStep({
+        details: details([
+          event('Scheduled'),
+          event('FailedMount', 'Pod', 'Warning', 'volume not ready yet'),
+          event('Pulling'),
+        ]),
+      });
+      expect(step.children[2]).toEqual({
+        key: 'image-pulled',
+        label: 'Pulling image',
+        status: IN_PROGRESS,
+        message: undefined,
+      });
+    });
+
+    it('should measure a repeated problem from when it first appeared', () => {
+      // The pod can't be created: the same warning is repeated, so its last time keeps moving.
+      const neverCreated = (first: number, last: number) =>
+        details([
+          seen(event('FailedCreate', 'ReplicaSet', 'Warning', 'quota exceeded'), first, last),
+        ]);
+      const createdStage = (progress: McpDeploymentProgress, now: number) =>
+        readyStep({ details: progress, now: T0 + now * 1000 }).children[0].status;
+
+      expect(createdStage(neverCreated(0, 4), 5)).toBe(IN_PROGRESS);
+      expect(createdStage(neverCreated(0, 19), 20)).toBe(FAILED);
+    });
+
+    it('should tell the time by the clock of the BFF that read the events', () => {
+      const stuck = details([
+        seen(event('Scheduled'), 0),
+        seen(event('FailedMount', 'Pod', 'Warning', 'configmap not found'), 1),
+      ]);
+      const readAt = (seconds: number) => new Date(T0 + seconds * 1000).toISOString();
+      // The browser's clock is far off in both cases and is not used.
+      expect(
+        readyStep({ details: { ...stuck, checkedAt: readAt(5) }, now: T0 + 3600_000 }).children[2]
+          .status,
+      ).toBe(IN_PROGRESS);
+      expect(
+        readyStep({ details: { ...stuck, checkedAt: readAt(30) }, now: T0 }).children[2].status,
+      ).toBe(FAILED);
     });
 
     it('should not start the sub-steps before the configuration is accepted', () => {

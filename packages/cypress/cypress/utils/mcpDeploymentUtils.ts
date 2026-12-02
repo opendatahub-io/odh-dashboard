@@ -207,6 +207,7 @@ export const mockMcpDeployPrerequisitesStatus = (
 ): McpDeployPrerequisitesStatus => ({
   serviceAccounts: [{ name: 'mcp-viewer', state: McpPrerequisiteState.MISSING }],
   configMaps: [{ name: 'openshift-mcp-server-config', state: McpPrerequisiteState.MISSING }],
+  secrets: [],
   ...overrides,
 });
 

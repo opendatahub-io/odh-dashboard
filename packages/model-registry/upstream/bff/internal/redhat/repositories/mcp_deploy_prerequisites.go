@@ -8,50 +8,58 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
-	"k8s.io/client-go/dynamic"
 )
 
-var serviceAccountGVR = schema.GroupVersionResource{Version: "v1", Resource: "serviceaccounts"}
+var (
+	serviceAccountGVR = schema.GroupVersionResource{Version: "v1", Resource: "serviceaccounts"}
+	secretGVR         = schema.GroupVersionResource{Version: "v1", Resource: "secrets"}
+)
 
-// PrerequisitesStatus reports which of the named ServiceAccounts and ConfigMaps exist in the
-// namespace. A name that can't be read, for example for lack of access, is reported as unknown;
-// an invalid or expired token fails the whole check.
+// PrerequisitesStatus reports which of the named ServiceAccounts, ConfigMaps and Secrets
+// exist in the namespace. A name that can't be read, for example for lack of access, is
+// reported as unknown; an invalid or expired token fails the whole check.
+//
+// Only each object's metadata is requested, so a Secret's contents never reach the BFF.
 func (r *McpDeploymentRepository) PrerequisitesStatus(
 	ctx context.Context,
 	client k8s.KubernetesClientInterface,
 	namespace string,
-	serviceAccounts []string,
-	configMaps []string,
+	names models.McpPrerequisiteNames,
 ) (models.McpDeployPrerequisitesStatus, error) {
-	dyn, err := r.dynamicClientFor(client)
+	meta, err := r.metadataClientFor(client)
 	if err != nil {
 		return models.McpDeployPrerequisitesStatus{}, err
 	}
-	serviceAccountStates, err := r.prerequisiteStates(ctx, dyn, serviceAccountGVR, namespace, serviceAccounts)
-	if err != nil {
+	exists := func(gvr schema.GroupVersionResource) func(string) error {
+		return func(name string) error {
+			_, err := meta.Resource(gvr).Namespace(namespace).Get(ctx, name, metav1.GetOptions{})
+			return err
+		}
+	}
+
+	var status models.McpDeployPrerequisitesStatus
+	if status.ServiceAccounts, err = r.prerequisiteStates(serviceAccountGVR.Resource, namespace, names.ServiceAccounts, exists(serviceAccountGVR)); err != nil {
 		return models.McpDeployPrerequisitesStatus{}, err
 	}
-	configMapStates, err := r.prerequisiteStates(ctx, dyn, configMapGVR, namespace, configMaps)
-	if err != nil {
+	if status.ConfigMaps, err = r.prerequisiteStates(configMapGVR.Resource, namespace, names.ConfigMaps, exists(configMapGVR)); err != nil {
 		return models.McpDeployPrerequisitesStatus{}, err
 	}
-	return models.McpDeployPrerequisitesStatus{
-		ServiceAccounts: serviceAccountStates,
-		ConfigMaps:      configMapStates,
-	}, nil
+	if status.Secrets, err = r.prerequisiteStates(secretGVR.Resource, namespace, names.Secrets, exists(secretGVR)); err != nil {
+		return models.McpDeployPrerequisitesStatus{}, err
+	}
+	return status, nil
 }
 
 func (r *McpDeploymentRepository) prerequisiteStates(
-	ctx context.Context,
-	dyn dynamic.Interface,
-	gvr schema.GroupVersionResource,
+	resource string,
 	namespace string,
 	names []string,
+	exists func(name string) error,
 ) ([]models.McpPrerequisiteStatus, error) {
 	states := make([]models.McpPrerequisiteStatus, 0, len(names))
 	for _, name := range names {
 		state := models.McpPrerequisiteFound
-		if _, err := dyn.Resource(gvr).Namespace(namespace).Get(ctx, name, metav1.GetOptions{}); err != nil {
+		if err := exists(name); err != nil {
 			switch {
 			case apierrors.IsNotFound(err):
 				state = models.McpPrerequisiteMissing
@@ -60,7 +68,7 @@ func (r *McpDeploymentRepository) prerequisiteStates(
 			default:
 				state = models.McpPrerequisiteUnknown
 				r.logger.Warn("MCP prerequisite check failed",
-					"resource", gvr.Resource, "namespace", namespace, "name", name, "error", err)
+					"resource", resource, "namespace", namespace, "name", name, "error", err)
 			}
 		}
 		states = append(states, models.McpPrerequisiteStatus{Name: name, State: state})

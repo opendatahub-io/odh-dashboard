@@ -410,7 +410,8 @@ func TestMcpDeploymentCreateGatewayGateAccessCheckError(t *testing.T) {
 	rr := httptest.NewRecorder()
 	handler.ServeHTTP(rr, req)
 
-	assert.Equal(t, http.StatusForbidden, rr.Code, rr.Body.String())
+	// A check that could not be made is not a denial, so it is not reported as 403.
+	assert.Equal(t, http.StatusInternalServerError, rr.Code, rr.Body.String())
 	assert.Zero(t, creates.Load(), "nothing must be created")
 	assert.Zero(t, reader.calls.Load(), "the gateway status must not be read")
 }
@@ -427,7 +428,7 @@ func TestMcpDeploymentCreateChecksConfigMapAccessForInternalAuth(t *testing.T) {
 	}{
 		{name: "allowed", allowed: true, status: http.StatusCreated, wantCreate: true},
 		{name: "denied", allowed: false, status: http.StatusForbidden},
-		{name: "check fails", checkErr: errors.New("SAR failed"), status: http.StatusForbidden},
+		{name: "check fails", checkErr: errors.New("SAR failed"), status: http.StatusInternalServerError},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

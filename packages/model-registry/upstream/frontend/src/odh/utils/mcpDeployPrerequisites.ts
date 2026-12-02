@@ -15,13 +15,28 @@ import {
 export enum McpPrerequisiteResourceType {
   SERVICE_ACCOUNT = 'serviceAccount',
   CONFIG_MAP = 'configMap',
+  SECRET = 'secret',
 }
+
+/** Where the user sets a prerequisite up. */
+export enum McpPrerequisiteGroup {
+  /** An object that has to exist in the project. */
+  PROJECT = 'project',
+  /** An environment variable, set in the YAML configuration. */
+  ENVIRONMENT = 'environment',
+}
+
+/** How many environment variables are listed before the rest go behind "Show more". */
+export const MCP_PREREQUISITE_ENVIRONMENT_VISIBLE = 4;
 
 export type McpPrerequisiteRow = {
   key: string;
+  group: McpPrerequisiteGroup;
   kind: string;
   name?: string;
   description?: string;
+  /** The description is the catalog's command for creating the object, offered ready to copy. */
+  isDescriptionCopyable?: boolean;
   required: boolean;
   /** Created on deploy from the catalog's default content when the project doesn't have it. */
   createdIfMissing?: boolean;
@@ -63,6 +78,7 @@ export const getPrerequisiteRows = (prerequisites?: McpPrerequisites): McpPrereq
   if (serviceAccount) {
     rows.push({
       key: 'service-account',
+      group: McpPrerequisiteGroup.PROJECT,
       kind: 'Service account',
       name: serviceAccount.suggestedName,
       description: serviceAccount.hint,
@@ -75,10 +91,13 @@ export const getPrerequisiteRows = (prerequisites?: McpPrerequisites): McpPrereq
   prerequisites.secrets?.forEach((secret) =>
     rows.push({
       key: `secret-${secret.name}`,
+      group: McpPrerequisiteGroup.PROJECT,
       kind: 'Secret',
       name: secret.name,
       description: secret.description,
+      isDescriptionCopyable: true,
       required: hasRequiredKey(secret.keys),
+      resourceType: McpPrerequisiteResourceType.SECRET,
     }),
   );
   prerequisites.configMaps?.forEach((configMap) =>
@@ -86,6 +105,7 @@ export const getPrerequisiteRows = (prerequisites?: McpPrerequisites): McpPrereq
       getDefaultConfigMapData(configMap)
         ? {
             key: `configmap-${configMap.name}`,
+            group: McpPrerequisiteGroup.PROJECT,
             kind: 'ConfigMap',
             name: configMap.name,
             description: CREATED_IF_MISSING_DESCRIPTION,
@@ -95,6 +115,7 @@ export const getPrerequisiteRows = (prerequisites?: McpPrerequisites): McpPrereq
           }
         : {
             key: `configmap-${configMap.name}`,
+            group: McpPrerequisiteGroup.PROJECT,
             kind: 'ConfigMap',
             name: configMap.name,
             description: configMap.description,
@@ -103,32 +124,58 @@ export const getPrerequisiteRows = (prerequisites?: McpPrerequisites): McpPrereq
           },
     ),
   );
-  prerequisites.environmentVariables?.forEach((envVar) =>
+  prerequisites.customResources?.forEach((resource, index) =>
+    rows.push({
+      key: `resource-${index}`,
+      group: McpPrerequisiteGroup.PROJECT,
+      kind: 'Resource',
+      name: resource,
+      required: true,
+    }),
+  );
+  // The required variables come first; within each half the catalog's order is kept.
+  const environmentVariables = prerequisites.environmentVariables ?? [];
+  [
+    ...environmentVariables.filter((envVar) => envVar.required),
+    ...environmentVariables.filter((envVar) => !envVar.required),
+  ].forEach((envVar) =>
     rows.push({
       key: `env-${envVar.name}`,
+      group: McpPrerequisiteGroup.ENVIRONMENT,
       kind: 'Environment variable',
       name: envVar.name,
       description: envVar.description,
       required: !!envVar.required,
     }),
   );
-  prerequisites.customResources?.forEach((resource, index) =>
-    rows.push({
-      key: `resource-${index}`,
-      kind: 'Resource',
-      name: resource,
-      required: true,
-    }),
-  );
   return rows;
 };
 
-/** The ServiceAccounts and ConfigMaps whose presence in the project can be checked. */
+export type McpPrerequisiteKindGroup = {
+  kind: string;
+  rows: McpPrerequisiteRow[];
+};
+
+/** Rows gathered by kind, so the panel says each kind once for all of its rows. */
+export const groupPrerequisiteRowsByKind = (
+  rows: McpPrerequisiteRow[],
+): McpPrerequisiteKindGroup[] =>
+  rows.reduce<McpPrerequisiteKindGroup[]>((groups, row) => {
+    const existing = groups.find((group) => group.kind === row.kind);
+    return existing
+      ? groups.map((group) =>
+          group === existing ? { kind: group.kind, rows: [...group.rows, row] } : group,
+        )
+      : [...groups, { kind: row.kind, rows: [row] }];
+  }, []);
+
+/** The ServiceAccounts, ConfigMaps and Secrets whose presence in the project can be checked. */
 export const getPrerequisiteNames = (prerequisites?: McpPrerequisites): McpPrerequisiteNames => ({
   serviceAccounts: prerequisites?.serviceAccount?.suggestedName
     ? [prerequisites.serviceAccount.suggestedName]
     : [],
   configMaps: (prerequisites?.configMaps ?? []).map((configMap) => configMap.name),
+  secrets: (prerequisites?.secrets ?? []).map((secret) => secret.name),
 });
 
 /** Whether the row's object exists in the project; undefined when that isn't known. */
@@ -139,10 +186,11 @@ export const getPrerequisiteState = (
   if (!status || !row.name || !row.resourceType) {
     return undefined;
   }
-  const states =
-    row.resourceType === McpPrerequisiteResourceType.SERVICE_ACCOUNT
-      ? status.serviceAccounts
-      : status.configMaps;
+  const states = {
+    [McpPrerequisiteResourceType.SERVICE_ACCOUNT]: status.serviceAccounts,
+    [McpPrerequisiteResourceType.CONFIG_MAP]: status.configMaps,
+    [McpPrerequisiteResourceType.SECRET]: status.secrets,
+  }[row.resourceType];
   const state = states.find((item) => item.name === row.name)?.state;
   return state === McpPrerequisiteState.FOUND || state === McpPrerequisiteState.MISSING
     ? state

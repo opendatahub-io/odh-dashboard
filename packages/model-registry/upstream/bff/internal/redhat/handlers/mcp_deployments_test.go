@@ -29,7 +29,7 @@ type mockMcpDeploymentRepo struct {
 	deleteFn func(ctx context.Context, client k8s.KubernetesClientInterface, namespace string, name string) error
 	// canCreateConfigMapsFn defaults to allowing.
 	canCreateConfigMapsFn func(ctx context.Context, identity *k8s.RequestIdentity, namespace string) (bool, error)
-	prerequisitesStatusFn func(ctx context.Context, namespace string, serviceAccounts []string, configMaps []string) (models.McpDeployPrerequisitesStatus, error)
+	prerequisitesStatusFn func(ctx context.Context, namespace string, names models.McpPrerequisiteNames) (models.McpDeployPrerequisitesStatus, error)
 	progressFn            func(ctx context.Context, namespace string, name string) (models.McpDeploymentProgress, error)
 }
 
@@ -75,11 +75,11 @@ func (m *mockMcpDeploymentRepo) CanCreateConfigMaps(ctx context.Context, _ k8s.K
 	return m.canCreateConfigMapsFn(ctx, identity, namespace)
 }
 
-func (m *mockMcpDeploymentRepo) PrerequisitesStatus(ctx context.Context, _ k8s.KubernetesClientInterface, namespace string, serviceAccounts []string, configMaps []string) (models.McpDeployPrerequisitesStatus, error) {
+func (m *mockMcpDeploymentRepo) PrerequisitesStatus(ctx context.Context, _ k8s.KubernetesClientInterface, namespace string, names models.McpPrerequisiteNames) (models.McpDeployPrerequisitesStatus, error) {
 	if m.prerequisitesStatusFn == nil {
 		return models.McpDeployPrerequisitesStatus{}, nil
 	}
-	return m.prerequisitesStatusFn(ctx, namespace, serviceAccounts, configMaps)
+	return m.prerequisitesStatusFn(ctx, namespace, names)
 }
 
 func (m *mockMcpDeploymentRepo) Progress(ctx context.Context, _ k8s.KubernetesClientInterface, namespace string, name string) (models.McpDeploymentProgress, error) {

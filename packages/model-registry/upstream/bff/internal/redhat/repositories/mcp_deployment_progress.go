@@ -60,7 +60,10 @@ func (r *McpDeploymentRepository) Progress(
 		return models.McpDeploymentProgress{}, fmt.Errorf("failed to get MCPServer %q: %w", name, err)
 	}
 
-	progress := models.McpDeploymentProgress{Events: []models.McpDeploymentEvent{}}
+	progress := models.McpDeploymentProgress{
+		Events:    []models.McpDeploymentEvent{},
+		CheckedAt: time.Now().UTC().Format(time.RFC3339),
+	}
 	if events, err := listWorkloadEvents(ctx, dyn, namespace, name); err != nil {
 		r.logger.Warn("MCP deployment events read failed", "namespace", namespace, "name", name, "error", err)
 	} else {
@@ -221,14 +224,15 @@ func listWorkloadEvents(ctx context.Context, dyn dynamic.Interface, namespace, n
 				continue
 			}
 			seen[item.GetName()] = true
-			at, text := eventTimestamp(item)
+			at, last, first := eventTimes(item)
 			timed = append(timed, timedEvent{at: at, event: models.McpDeploymentEvent{
-				Type:      getString(item.Object, "type"),
-				Reason:    getString(item.Object, "reason"),
-				Message:   getString(item.Object, "message"),
-				Timestamp: text,
-				Kind:      getString(involved, "kind"),
-				Name:      getString(involved, "name"),
+				Type:           getString(item.Object, "type"),
+				Reason:         getString(item.Object, "reason"),
+				Message:        getString(item.Object, "message"),
+				Timestamp:      last,
+				FirstTimestamp: first,
+				Kind:           getString(involved, "kind"),
+				Name:           getString(involved, "name"),
 			}})
 		}
 	}
@@ -252,12 +256,28 @@ func ownedByAny(obj unstructured.Unstructured, uids map[types.UID]bool) bool {
 	return false
 }
 
-// eventTimestamp returns the event's most recent time, parsed for ordering and as written.
-// Events written with the newer API carry eventTime, with microseconds, and leave
-// lastTimestamp empty, so the two can't be compared as text.
-func eventTimestamp(event unstructured.Unstructured) (time.Time, string) {
-	for _, field := range []string{"lastTimestamp", "eventTime"} {
-		text := getString(event.Object, field)
+// eventTimes returns the event's most recent time, parsed for ordering and as written, and
+// the time it was first seen. Events written with the older API carry firstTimestamp and
+// lastTimestamp, to the second; those written with the newer one carry eventTime, with
+// microseconds, and a series for repeats, so the two can't be compared as text.
+func eventTimes(event unstructured.Unstructured) (lastAt time.Time, last string, first string) {
+	created := event.GetCreationTimestamp().Time
+	series, _, _ := unstructured.NestedMap(event.Object, "series")
+	lastAt, last = firstParsedTime(created,
+		getString(event.Object, "lastTimestamp"),
+		getString(series, "lastObservedTime"),
+		getString(event.Object, "eventTime"),
+	)
+	_, first = firstParsedTime(created,
+		getString(event.Object, "firstTimestamp"),
+		getString(event.Object, "eventTime"),
+	)
+	return lastAt, last, first
+}
+
+// firstParsedTime returns the first of the texts that is a time, or fallback.
+func firstParsedTime(fallback time.Time, texts ...string) (time.Time, string) {
+	for _, text := range texts {
 		if text == "" {
 			continue
 		}
@@ -265,6 +285,5 @@ func eventTimestamp(event unstructured.Unstructured) (time.Time, string) {
 			return at, text
 		}
 	}
-	created := event.GetCreationTimestamp().Time
-	return created, created.UTC().Format(time.RFC3339)
+	return fallback, fallback.UTC().Format(time.RFC3339)
 }

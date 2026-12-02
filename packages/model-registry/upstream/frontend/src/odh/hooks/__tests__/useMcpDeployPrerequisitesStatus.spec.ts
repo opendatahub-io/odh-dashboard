@@ -25,11 +25,13 @@ const flushPromises = () =>
 const NAMES: McpPrerequisiteNames = {
   serviceAccounts: ['mcp-viewer'],
   configMaps: ['openshift-mcp-server-config'],
+  secrets: [],
 };
 
 const statusFor = (state: McpPrerequisiteState): McpDeployPrerequisitesStatus => ({
   serviceAccounts: [{ name: 'mcp-viewer', state }],
   configMaps: [{ name: 'openshift-mcp-server-config', state }],
+  secrets: [],
 });
 
 const mockResponses = (...responses: Promise<McpDeployPrerequisitesStatus>[]) => {
@@ -49,7 +51,7 @@ describe('useMcpDeployPrerequisitesStatus', () => {
     const renderResult = testHook(useMcpDeployPrerequisitesStatus)(undefined, NAMES);
     await flushPromises();
 
-    expect(renderResult.result.current).toBeUndefined();
+    expect(renderResult.result.current).toEqual({ status: undefined, isChecking: false });
     expect(call).not.toHaveBeenCalled();
   });
 
@@ -58,23 +60,27 @@ describe('useMcpDeployPrerequisitesStatus', () => {
     const renderResult = testHook(useMcpDeployPrerequisitesStatus)('team-ns', {
       serviceAccounts: [],
       configMaps: [],
+      secrets: [],
     });
     await flushPromises();
 
-    expect(renderResult.result.current).toBeUndefined();
+    expect(renderResult.result.current).toEqual({ status: undefined, isChecking: false });
     expect(call).not.toHaveBeenCalled();
   });
 
   it('should return the status for the chosen project', async () => {
     const call = mockResponses(Promise.resolve(statusFor(McpPrerequisiteState.FOUND)));
     const renderResult = testHook(useMcpDeployPrerequisitesStatus)('team-ns', NAMES);
-    expect(renderResult.result.current).toBeUndefined();
+    expect(renderResult.result.current).toEqual({ status: undefined, isChecking: true });
 
     await flushPromises();
 
     expect(mockGetMcpDeployPrerequisites).toHaveBeenCalledWith('', { namespace: 'team-ns' });
     expect(call).toHaveBeenCalledWith(expect.anything(), NAMES);
-    expect(renderResult.result.current).toEqual(statusFor(McpPrerequisiteState.FOUND));
+    expect(renderResult.result.current).toEqual({
+      status: statusFor(McpPrerequisiteState.FOUND),
+      isChecking: false,
+    });
   });
 
   it('should not show the previous project status after switching projects', async () => {
@@ -87,17 +93,21 @@ describe('useMcpDeployPrerequisitesStatus', () => {
     );
     const renderResult = testHook(useMcpDeployPrerequisitesStatus)('team-ns', NAMES);
     await flushPromises();
-    expect(renderResult.result.current).toEqual(statusFor(McpPrerequisiteState.FOUND));
+    expect(renderResult.result.current.status).toEqual(statusFor(McpPrerequisiteState.FOUND));
 
     renderResult.rerender('other-ns', NAMES);
     await flushPromises();
-    expect(renderResult.result.current).toBeUndefined();
+    // The new project is being checked, so its rows say so instead of showing the old answer.
+    expect(renderResult.result.current).toEqual({ status: undefined, isChecking: true });
 
     await act(async () => {
       resolveSecond(statusFor(McpPrerequisiteState.MISSING));
     });
     await flushPromises();
-    expect(renderResult.result.current).toEqual(statusFor(McpPrerequisiteState.MISSING));
+    expect(renderResult.result.current).toEqual({
+      status: statusFor(McpPrerequisiteState.MISSING),
+      isChecking: false,
+    });
   });
 
   it('should return nothing when the check fails', async () => {
@@ -105,6 +115,7 @@ describe('useMcpDeployPrerequisitesStatus', () => {
     const renderResult = testHook(useMcpDeployPrerequisitesStatus)('team-ns', NAMES);
     await flushPromises();
 
-    expect(renderResult.result.current).toBeUndefined();
+    // A failed check is over, so nothing keeps spinning.
+    expect(renderResult.result.current).toEqual({ status: undefined, isChecking: false });
   });
 });

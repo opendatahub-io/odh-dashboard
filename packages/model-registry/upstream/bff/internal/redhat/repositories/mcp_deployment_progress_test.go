@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/kubeflow/hub/ui/bff/internal/models"
 	"github.com/stretchr/testify/assert"
@@ -257,13 +258,75 @@ func TestMcpDeploymentProgressEvents(t *testing.T) {
 	// 14:48:04.890445Z comes after 14:48:04Z.
 	assert.Equal(t, []string{"ScalingReplicaSet", "SuccessfulCreate", "Scheduled", "Started"}, reasons)
 	assert.Equal(t, models.McpDeploymentEvent{
-		Type:      "Normal",
-		Reason:    "Scheduled",
-		Message:   "Scheduled message",
-		Timestamp: "2026-11-30T14:48:04.890445Z",
-		Kind:      "Pod",
-		Name:      "my-server-6f4c-lslnw",
+		Type:           "Normal",
+		Reason:         "Scheduled",
+		Message:        "Scheduled message",
+		Timestamp:      "2026-11-30T14:48:04.890445Z",
+		FirstTimestamp: "2026-11-30T14:48:04.890445Z",
+		Kind:           "Pod",
+		Name:           "my-server-6f4c-lslnw",
 	}, got.Events[2])
+	_, err = time.Parse(time.RFC3339, got.CheckedAt)
+	assert.NoError(t, err, "the time of the read is reported")
+}
+
+// A repeated event is one object: its last time moves and its first time says how long the
+// problem has lasted. The two event APIs name those times differently.
+func TestEventTimes(t *testing.T) {
+	event := func(fields map[string]interface{}) unstructured.Unstructured {
+		obj := map[string]interface{}{
+			"apiVersion": "v1",
+			"kind":       "Event",
+			"metadata":   map[string]interface{}{"name": "e", "creationTimestamp": "2026-11-30T14:00:00Z"},
+		}
+		for k, v := range fields {
+			obj[k] = v
+		}
+		return unstructured.Unstructured{Object: obj}
+	}
+	tests := []struct {
+		name      string
+		fields    map[string]interface{}
+		wantLast  string
+		wantFirst string
+	}{
+		{
+			name:      "older API: first and last timestamps",
+			fields:    map[string]interface{}{"firstTimestamp": "2026-11-30T14:48:04Z", "lastTimestamp": "2026-11-30T14:52:10Z"},
+			wantLast:  "2026-11-30T14:52:10Z",
+			wantFirst: "2026-11-30T14:48:04Z",
+		},
+		{
+			name: "newer API: event time and a series for repeats",
+			fields: map[string]interface{}{
+				"eventTime": "2026-11-30T14:48:04.890445Z",
+				"series":    map[string]interface{}{"count": int64(4), "lastObservedTime": "2026-11-30T14:52:10.120000Z"},
+			},
+			wantLast:  "2026-11-30T14:52:10.120000Z",
+			wantFirst: "2026-11-30T14:48:04.890445Z",
+		},
+		{
+			name:      "newer API: seen once",
+			fields:    map[string]interface{}{"eventTime": "2026-11-30T14:48:04.890445Z"},
+			wantLast:  "2026-11-30T14:48:04.890445Z",
+			wantFirst: "2026-11-30T14:48:04.890445Z",
+		},
+		{
+			name:      "no times: when the event was created",
+			wantLast:  "2026-11-30T14:00:00Z",
+			wantFirst: "2026-11-30T14:00:00Z",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			lastAt, last, first := eventTimes(event(tt.fields))
+			assert.Equal(t, tt.wantLast, last)
+			assert.Equal(t, tt.wantFirst, first)
+			want, err := time.Parse(time.RFC3339Nano, tt.wantLast)
+			require.NoError(t, err)
+			assert.True(t, lastAt.Equal(want))
+		})
+	}
 }
 
 // Events are requested per object, so a busy namespace's whole event list isn't downloaded.

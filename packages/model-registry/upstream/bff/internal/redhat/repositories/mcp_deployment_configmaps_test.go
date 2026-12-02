@@ -117,7 +117,9 @@ func TestMcpDeploymentCreateConfigMapCreatedConcurrently(t *testing.T) {
 	require.NoError(t, err, "the MCPServer is kept when someone else created the ConfigMap first")
 }
 
-func TestMcpDeploymentCreateRollsBackWhenConfigMapCreationFails(t *testing.T) {
+// A default ConfigMap is shared with other servers in the namespace, and a deploy running at
+// the same time may already count on it, so a failed create leaves it in place.
+func TestMcpDeploymentCreateLeavesSharedConfigMapsWhenItFails(t *testing.T) {
 	repo, dyn := newFakeMcpDeploymentRepo(t)
 	second := models.McpDeploymentConfigMap{Name: "second-config", Data: map[string]string{"a": "b"}}
 	failConfigMapCreate(dyn, "second-config", errors.New("etcd unavailable"))
@@ -126,7 +128,6 @@ func TestMcpDeploymentCreateRollsBackWhenConfigMapCreationFails(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), `failed to create ConfigMap "second-config": etcd unavailable`)
 
-	// It fails before the MCPServer is created, so only the first ConfigMap has to go.
 	assert.Equal(t, []string{
 		"create configmaps (dry run)",
 		"create configmaps (dry run)",
@@ -134,13 +135,30 @@ func TestMcpDeploymentCreateRollsBackWhenConfigMapCreationFails(t *testing.T) {
 		"create mcpservers (dry run)",
 		"create configmaps",
 		"create configmaps",
-		"delete configmaps",
 	}, createActions(dyn))
 
 	_, err = dyn.Resource(configMapGVR).Namespace("team-ns").Get(context.Background(), testServerConfigMapName, metav1.GetOptions{})
-	assert.True(t, apierrors.IsNotFound(err), "the ConfigMap this create made is removed")
+	require.NoError(t, err, "the shared ConfigMap this create made is kept")
 	_, err = dyn.Resource(mcpServerGVR).Namespace("team-ns").Get(context.Background(), "ocp-mcp-server", metav1.GetOptions{})
 	assert.True(t, apierrors.IsNotFound(err), "no MCPServer is created")
+}
+
+// Rolling back the MCPServer and its gateway ConfigMap does not touch the shared ConfigMap.
+func TestMcpDeploymentCreateRollbackKeepsSharedConfigMap(t *testing.T) {
+	repo, dyn := newFakeMcpDeploymentRepo(t)
+	dyn.PrependReactor("patch", "configmaps", func(k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, errors.New("conflict")
+	})
+
+	_, err := repo.Create(context.Background(), nil, "team-ns", ocpCreateRequest(testServerConfigMap))
+	require.Error(t, err)
+
+	_, err = dyn.Resource(configMapGVR).Namespace("team-ns").Get(context.Background(), testServerConfigMapName, metav1.GetOptions{})
+	require.NoError(t, err, "the shared ConfigMap is kept")
+	_, err = dyn.Resource(configMapGVR).Namespace("team-ns").Get(context.Background(), "ocp-mcp-server-gateway-1a2b", metav1.GetOptions{})
+	assert.True(t, apierrors.IsNotFound(err), "the gateway ConfigMap is removed")
+	_, err = dyn.Resource(mcpServerGVR).Namespace("team-ns").Get(context.Background(), "ocp-mcp-server", metav1.GetOptions{})
+	assert.True(t, apierrors.IsNotFound(err), "the MCPServer is removed")
 }
 
 func TestMcpDeploymentCreateFailsBeforeAnythingExistsWhenConfigMapDryRunFails(t *testing.T) {

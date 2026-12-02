@@ -157,7 +157,10 @@ export type McpDeploymentEvent = {
   type: string;
   reason: string;
   message?: string;
+  /** When it was last seen. A repeated event is one object whose time moves. */
   timestamp?: string;
+  /** When it was first seen. */
+  firstTimestamp?: string;
   kind: string;
   name: string;
 };
@@ -172,6 +175,8 @@ export type McpDeploymentProgress = {
   /** False when the events could not be read, so an empty list doesn't mean "none yet". */
   eventsReadable: boolean;
   events: McpDeploymentEvent[];
+  /** When the BFF read this, by its own clock. */
+  checkedAt?: string;
 };
 
 export type McpDeploymentList = {
@@ -285,10 +290,12 @@ export type McpPrerequisiteStatus = {
 export type McpPrerequisiteNames = {
   serviceAccounts: string[];
   configMaps: string[];
+  secrets: string[];
 };
 
 /** Which of an MCP server's prerequisite objects exist in a project. */
 export type McpDeployPrerequisitesStatus = {
   serviceAccounts: McpPrerequisiteStatus[];
   configMaps: McpPrerequisiteStatus[];
+  secrets: McpPrerequisiteStatus[];
 };

@@ -11,6 +11,7 @@ import {
   getConnectionUrl,
   getDeploymentDisplayName,
   getReadyCondition,
+  isMcpServerRunning,
   getMcpServerSortKey,
   getRegisteredVersionSortKey,
   getStatusInfo,
@@ -376,6 +377,40 @@ describe('v1beta1 Available and Verified conditions', () => {
     expect(getStatusInfo(conditions).label).toBe('Scaled to zero');
   });
 
+  it('should report Initializing while the workload is available and the handshake is not in yet', () => {
+    const pending = [accepted, available(McpConditionStatus.TRUE, 'Available')];
+    expect(getReadyCondition(pending)).toEqual(
+      expect.objectContaining({
+        type: McpConditionType.READY,
+        status: McpConditionStatus.FALSE,
+        reason: McpReadyReason.INITIALIZING,
+      }),
+    );
+    expect(getStatusInfo(pending).label).toBe('Initializing');
+    expect(getStatusInfo([...pending, verified('Unknown', 'NotVerified')]).label).toBe(
+      'Initializing',
+    );
+    // No connection URL is offered for a server that hasn't answered the handshake.
+    expect(
+      getConnectionUrl(
+        createMockDeployment({
+          conditions: pending,
+          address: { url: 'http://ocp.example.svc:8080/mcp' },
+        }),
+      ),
+    ).toBeUndefined();
+  });
+
+  it('should report Available once the handshake is verified', () => {
+    expect(
+      getStatusInfo([
+        accepted,
+        available(McpConditionStatus.TRUE, 'Available'),
+        verified('True', 'Verified'),
+      ]).label,
+    ).toBe('Available');
+  });
+
   it('should prefer a v1alpha1 Ready condition when one is present', () => {
     const conditions = [
       ...createReadyConditions(),
@@ -388,5 +423,49 @@ describe('v1beta1 Available and Verified conditions', () => {
 
   it('should return no Ready condition when neither Available nor Verified is reported', () => {
     expect(getReadyCondition([accepted])).toBeUndefined();
+  });
+});
+
+describe('isMcpServerRunning', () => {
+  const accepted = { type: McpConditionType.ACCEPTED, status: McpConditionStatus.TRUE };
+  const condition = (type: McpConditionType, status: string, reason?: string) => ({
+    type,
+    status,
+    reason,
+  });
+  const { AVAILABLE, VERIFIED, READY } = McpConditionType;
+
+  it.each([
+    ['nothing reported yet', [accepted], false],
+    ['available, handshake not in yet', [accepted, condition(AVAILABLE, 'True')], false],
+    [
+      'available, handshake unknown',
+      [accepted, condition(AVAILABLE, 'True'), condition(VERIFIED, 'Unknown')],
+      false,
+    ],
+    [
+      'available, handshake failed',
+      [accepted, condition(AVAILABLE, 'True'), condition(VERIFIED, 'False')],
+      false,
+    ],
+    [
+      'available and verified',
+      [accepted, condition(AVAILABLE, 'True'), condition(VERIFIED, 'True')],
+      true,
+    ],
+    [
+      'not available',
+      [accepted, condition(AVAILABLE, 'False'), condition(VERIFIED, 'True')],
+      false,
+    ],
+    [
+      'scaled to zero',
+      [accepted, condition(AVAILABLE, 'True', McpReadyReason.SCALED_TO_ZERO)],
+      false,
+    ],
+    ['v1alpha1 Ready', [accepted, condition(READY, 'True')], true],
+    ['v1alpha1 not Ready', [accepted, condition(READY, 'False')], false],
+  ])('should say %s', (_label, conditions, expected) => {
+    expect(isMcpServerRunning(conditions)).toBe(expected);
   });
 });

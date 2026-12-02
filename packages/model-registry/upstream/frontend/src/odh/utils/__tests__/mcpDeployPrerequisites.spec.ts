@@ -5,8 +5,12 @@ import {
   getPrerequisiteNames,
   getPrerequisiteRows,
   getPrerequisiteState,
+  groupPrerequisiteRowsByKind,
+  McpPrerequisiteGroup,
   McpPrerequisiteResourceType,
 } from '~/odh/utils/mcpDeployPrerequisites';
+
+const { PROJECT, ENVIRONMENT } = McpPrerequisiteGroup;
 
 describe('getPrerequisiteRows', () => {
   it('should return no rows when there are no prerequisites', () => {
@@ -35,6 +39,7 @@ describe('getPrerequisiteRows', () => {
     ).toEqual([
       {
         key: 'service-account',
+        group: PROJECT,
         kind: 'Service account',
         name: 'mcp-viewer',
         description: "Needs 'view' ClusterRole for read-only cluster access",
@@ -43,6 +48,7 @@ describe('getPrerequisiteRows', () => {
       },
       {
         key: 'configmap-openshift-mcp-server-config',
+        group: PROJECT,
         kind: 'ConfigMap',
         name: 'openshift-mcp-server-config',
         description: 'Optional configuration for MCP server settings',
@@ -56,6 +62,7 @@ describe('getPrerequisiteRows', () => {
     expect(getPrerequisiteRows({ serviceAccount: {} })).toEqual([
       {
         key: 'service-account',
+        group: PROJECT,
         kind: 'Service account',
         name: undefined,
         description: undefined,
@@ -93,35 +100,83 @@ describe('getPrerequisiteRows', () => {
     ]);
   });
 
-  it('should list environment variables and custom resources', () => {
+  it('should list custom resources with the project and environment variables after them', () => {
     expect(
       getPrerequisiteRows({
         environmentVariables: [
-          { name: 'API_TOKEN', description: 'Token for the API', required: true },
           { name: 'LOG_LEVEL', description: 'Log level' },
+          { name: 'API_TOKEN', description: 'Token for the API', required: true },
+          { name: 'TIMEOUT', description: 'Timeout' },
+          { name: 'API_URL', description: 'URL of the API', required: true },
         ],
         customResources: ['A running Kafka cluster'],
       }),
     ).toEqual([
       {
+        key: 'resource-0',
+        group: PROJECT,
+        kind: 'Resource',
+        name: 'A running Kafka cluster',
+        required: true,
+      },
+      // Required variables first; the catalog's order is kept within each half.
+      {
         key: 'env-API_TOKEN',
+        group: ENVIRONMENT,
         kind: 'Environment variable',
         name: 'API_TOKEN',
         description: 'Token for the API',
         required: true,
       },
       {
+        key: 'env-API_URL',
+        group: ENVIRONMENT,
+        kind: 'Environment variable',
+        name: 'API_URL',
+        description: 'URL of the API',
+        required: true,
+      },
+      {
         key: 'env-LOG_LEVEL',
+        group: ENVIRONMENT,
         kind: 'Environment variable',
         name: 'LOG_LEVEL',
         description: 'Log level',
         required: false,
       },
       {
-        key: 'resource-0',
-        kind: 'Resource',
-        name: 'A running Kafka cluster',
+        key: 'env-TIMEOUT',
+        group: ENVIRONMENT,
+        kind: 'Environment variable',
+        name: 'TIMEOUT',
+        description: 'Timeout',
+        required: false,
+      },
+    ]);
+  });
+
+  it('should make a secret checkable and its description copyable', () => {
+    expect(
+      getPrerequisiteRows({
+        secrets: [
+          {
+            name: 'mariadb-credentials',
+            description:
+              'kubectl create secret generic mariadb-credentials --from-literal=db-user=x',
+            keys: [{ key: 'db-user', description: 'User', required: true }],
+          },
+        ],
+      }),
+    ).toEqual([
+      {
+        key: 'secret-mariadb-credentials',
+        group: PROJECT,
+        kind: 'Secret',
+        name: 'mariadb-credentials',
+        description: 'kubectl create secret generic mariadb-credentials --from-literal=db-user=x',
+        isDescriptionCopyable: true,
         required: true,
+        resourceType: McpPrerequisiteResourceType.SECRET,
       },
     ]);
   });
@@ -147,6 +202,7 @@ describe('getPrerequisiteRows with default ConfigMap content', () => {
     expect(getPrerequisiteRows({ configMaps: [openShiftConfigMap] })).toEqual([
       {
         key: 'configmap-openshift-mcp-server-config',
+        group: PROJECT,
         kind: 'ConfigMap',
         name: 'openshift-mcp-server-config',
         description:
@@ -193,25 +249,58 @@ describe('getDefaultConfigMaps', () => {
   });
 });
 
+describe('groupPrerequisiteRowsByKind', () => {
+  it('should put rows of the same kind under one group, in the order they came', () => {
+    const rows = getPrerequisiteRows({
+      serviceAccount: { required: true, suggestedName: 'mcp-viewer' },
+      secrets: [
+        { name: 'first', description: 'First' },
+        { name: 'second', description: 'Second' },
+      ],
+      configMaps: [{ name: 'settings', description: 'Settings' }],
+    });
+    expect(
+      groupPrerequisiteRowsByKind(rows).map((group) => [
+        group.kind,
+        group.rows.map((row) => row.name),
+      ]),
+    ).toEqual([
+      ['Service account', ['mcp-viewer']],
+      ['Secret', ['first', 'second']],
+      ['ConfigMap', ['settings']],
+    ]);
+  });
+
+  it('should return no groups for no rows', () => {
+    expect(groupPrerequisiteRowsByKind([])).toEqual([]);
+  });
+});
+
 describe('getPrerequisiteNames', () => {
-  it('should name the service account and every ConfigMap', () => {
+  it('should name the service account, every ConfigMap and every secret', () => {
     expect(
       getPrerequisiteNames({
         serviceAccount: { required: true, suggestedName: 'mcp-viewer' },
         configMaps: [openShiftConfigMap, { name: 'other-config', description: 'Other settings' }],
-        secrets: [{ name: 'not-checked', description: 'Not checked' }],
+        secrets: [{ name: 'api-credentials', description: 'API credentials' }],
       }),
     ).toEqual({
       serviceAccounts: ['mcp-viewer'],
       configMaps: ['openshift-mcp-server-config', 'other-config'],
+      secrets: ['api-credentials'],
     });
   });
 
   it('should name nothing without prerequisites or a suggested service account name', () => {
-    expect(getPrerequisiteNames(undefined)).toEqual({ serviceAccounts: [], configMaps: [] });
+    expect(getPrerequisiteNames(undefined)).toEqual({
+      serviceAccounts: [],
+      configMaps: [],
+      secrets: [],
+    });
     expect(getPrerequisiteNames({ serviceAccount: { required: true } })).toEqual({
       serviceAccounts: [],
       configMaps: [],
+      secrets: [],
     });
   });
 });
@@ -224,6 +313,7 @@ describe('getPrerequisiteState', () => {
   const status = {
     serviceAccounts: [{ name: 'mcp-viewer', state: McpPrerequisiteState.MISSING }],
     configMaps: [{ name: 'openshift-mcp-server-config', state: McpPrerequisiteState.FOUND }],
+    secrets: [],
   };
 
   it('should look up each row by kind and name', () => {
@@ -236,6 +326,7 @@ describe('getPrerequisiteState', () => {
       getPrerequisiteState(serviceAccountRow, {
         serviceAccounts: [],
         configMaps: [{ name: 'mcp-viewer', state: McpPrerequisiteState.FOUND }],
+        secrets: [],
       }),
     ).toBeUndefined();
   });
@@ -246,15 +337,29 @@ describe('getPrerequisiteState', () => {
       getPrerequisiteState(serviceAccountRow, {
         serviceAccounts: [{ name: 'mcp-viewer', state: McpPrerequisiteState.UNKNOWN }],
         configMaps: [],
+        secrets: [],
       }),
     ).toBeUndefined();
   });
 
-  it('should report nothing for rows that cannot be checked', () => {
+  it('should look up a secret among the secrets only', () => {
     const [secretRow] = getPrerequisiteRows({
-      secrets: [{ name: 'mcp-viewer', description: 'Same name' }],
+      secrets: [{ name: 'mcp-viewer', description: 'Same name as the service account' }],
     });
     expect(getPrerequisiteState(secretRow, status)).toBeUndefined();
+    expect(
+      getPrerequisiteState(secretRow, {
+        ...status,
+        secrets: [{ name: 'mcp-viewer', state: McpPrerequisiteState.FOUND }],
+      }),
+    ).toBe(McpPrerequisiteState.FOUND);
+  });
+
+  it('should report nothing for rows that cannot be checked', () => {
+    const [envRow] = getPrerequisiteRows({
+      environmentVariables: [{ name: 'mcp-viewer', description: 'Same name' }],
+    });
+    expect(getPrerequisiteState(envRow, status)).toBeUndefined();
   });
 });
 

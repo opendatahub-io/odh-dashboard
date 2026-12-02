@@ -31,6 +31,8 @@ export const MCP_GATEWAY_FORBIDDEN_HELPER_TEXT =
   "You don't have permission to create MCP servers in this project. Select another project or contact your administrator.";
 export const MCP_GATEWAY_SELECTION_LOST_TEXT =
   'The gateway you selected is no longer available. Check the selection before deploying.';
+export const MCP_LISTENER_SELECTION_LOST_TEXT =
+  'The listener you selected is no longer available. Check the selection before deploying.';
 export const MCP_GATEWAY_CHECK_ERROR_TEXT = 'Unable to check MCP gateway availability';
 export const MCP_GATEWAY_CHECK_ERROR_HELPER_TEXT =
   'Unable to check the deployment prerequisites for this MCP server. Try again later.';
@@ -65,10 +67,13 @@ export const getGatewayFieldState = (
   loaded: boolean,
   error: Error | undefined,
 ): McpGatewayFieldState => {
-  if (error) {
-    return error instanceof McpDeployForbiddenError
-      ? McpGatewayFieldState.FORBIDDEN
-      : McpGatewayFieldState.ERROR;
+  if (error instanceof McpDeployForbiddenError) {
+    return McpGatewayFieldState.FORBIDDEN;
+  }
+  // A re-check that fails keeps the last answer: one failed request is no reason to take the
+  // field away, and the create checks the gateway again.
+  if (error && !(loaded && readiness)) {
+    return McpGatewayFieldState.ERROR;
   }
   if (!loaded || !readiness) {
     return McpGatewayFieldState.LOADING;
@@ -145,6 +150,22 @@ export const isGatewaySelectionLost = (
   selection: McpGatewaySelection | undefined,
   gateways: McpAvailableGateway[],
 ): boolean => !!selection && !findGateway(gateways, selection);
+
+/**
+ * Whether the listener the user chose has gone from its gateway, which is still available.
+ * The reconciled selection then falls back to a lone remaining listener or to none.
+ */
+export const isListenerSelectionLost = (
+  selection: McpGatewaySelection | undefined,
+  gateways: McpAvailableGateway[],
+): boolean => {
+  const gateway = findGateway(gateways, selection);
+  return (
+    !!gateway &&
+    !!selection?.listener &&
+    !getSelectableListeners(gateway).some((l) => l.name === selection.listener)
+  );
+};
 
 export const toGatewayRef = (
   selection: McpGatewaySelection | undefined,

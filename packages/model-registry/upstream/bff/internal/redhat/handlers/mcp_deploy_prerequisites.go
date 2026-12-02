@@ -24,7 +24,7 @@ func init() {
 }
 
 // overrideMcpDeployPrerequisites reports which of an MCP server's prerequisite
-// ServiceAccounts and ConfigMaps already exist in a namespace.
+// ServiceAccounts, ConfigMaps and Secrets already exist in a namespace.
 func overrideMcpDeployPrerequisites(app *api.App, buildDefault func() httprouter.Handle) httprouter.Handle {
 	if !shouldUseRedHatOverrides(app) {
 		return buildDefault()
@@ -49,6 +49,12 @@ func overrideMcpDeployPrerequisites(app *api.App, buildDefault func() httprouter
 			app.BadRequest(w, r, err)
 			return
 		}
+		secrets, err := prerequisiteNames(query["secret"], "secret")
+		if err != nil {
+			app.BadRequest(w, r, err)
+			return
+		}
+		names := models.McpPrerequisiteNames{ServiceAccounts: serviceAccounts, ConfigMaps: configMaps, Secrets: secrets}
 
 		if !requireMcpDeploymentAccess(app, w, r, namespace, "create") {
 			return
@@ -60,7 +66,7 @@ func overrideMcpDeployPrerequisites(app *api.App, buildDefault func() httprouter
 			if !ok {
 				return
 			}
-			status, err = repo.PrerequisitesStatus(r.Context(), client, namespace, serviceAccounts, configMaps)
+			status, err = repo.PrerequisitesStatus(r.Context(), client, namespace, names)
 			if err != nil {
 				handleMcpDeploymentError(app, w, r, err)
 				return
@@ -70,6 +76,7 @@ func overrideMcpDeployPrerequisites(app *api.App, buildDefault func() httprouter
 			status = models.McpDeployPrerequisitesStatus{
 				ServiceAccounts: unknownPrerequisites(serviceAccounts),
 				ConfigMaps:      unknownPrerequisites(configMaps),
+				Secrets:         unknownPrerequisites(secrets),
 			}
 		}
 		if err := app.WriteJSON(w, http.StatusOK, McpDeployPrerequisitesStatusEnvelope{Data: status}, nil); err != nil {
@@ -78,8 +85,6 @@ func overrideMcpDeployPrerequisites(app *api.App, buildDefault func() httprouter
 	})
 }
 
-// prerequisiteNames reads a repeated or comma-separated query parameter. Object names can't
-// contain commas, so both forms are unambiguous.
 func unknownPrerequisites(names []string) []models.McpPrerequisiteStatus {
 	statuses := make([]models.McpPrerequisiteStatus, 0, len(names))
 	for _, name := range names {
@@ -88,6 +93,8 @@ func unknownPrerequisites(names []string) []models.McpPrerequisiteStatus {
 	return statuses
 }
 
+// prerequisiteNames reads a repeated or comma-separated query parameter. Object names can't
+// contain commas, so both forms are unambiguous.
 func prerequisiteNames(values []string, param string) ([]string, error) {
 	var parts []string
 	for _, v := range values {

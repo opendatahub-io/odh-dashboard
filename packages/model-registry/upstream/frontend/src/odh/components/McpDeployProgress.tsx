@@ -52,7 +52,6 @@ type StepLike = Pick<McpDeploySubStep, 'key' | 'label' | 'status' | 'message'>;
 const getStepProps = (
   testId: string,
   step: StepLike,
-  isTimedOut: boolean,
 ): React.ComponentProps<typeof ProgressStep> & {
   'data-testid': string;
   'data-status': string;
@@ -61,9 +60,7 @@ const getStepProps = (
   titleId: `${testId}-title`,
   variant: STEP_VARIANTS[step.status],
   isCurrent: step.status === McpDeployStepStatus.IN_PROGRESS,
-  // A step that stopped moving shows a static icon, so only its message speaks.
-  icon:
-    step.status === McpDeployStepStatus.IN_PROGRESS && !isTimedOut ? IN_PROGRESS_ICON : undefined,
+  icon: step.status === McpDeployStepStatus.IN_PROGRESS ? IN_PROGRESS_ICON : undefined,
   'aria-label': `${step.label}: ${STEP_STATUS_TEXT[step.status]}`,
   'data-testid': testId,
   'data-status': step.status,
@@ -96,7 +93,7 @@ const McpDeployProgress: React.FC<McpDeployProgressProps> = ({
             return (
               <ProgressStep
                 key={step.key}
-                {...getStepProps(testId, step, isTimedOut)}
+                {...getStepProps(testId, step)}
                 description={
                   <>
                     <StepMessage testId={testId} step={step} />
@@ -111,7 +108,7 @@ const McpDeployProgress: React.FC<McpDeployProgressProps> = ({
                           return (
                             <ProgressStep
                               key={child.key}
-                              {...getStepProps(childTestId, child, isTimedOut)}
+                              {...getStepProps(childTestId, child)}
                               description={<StepMessage testId={childTestId} step={child} />}
                             >
                               {child.label}
@@ -163,8 +160,8 @@ const McpDeployProgress: React.FC<McpDeployProgressProps> = ({
             data-testid="mcp-deploy-pending-alert"
           >
             <Content component="p">
-              The deployment was created, but the server is still starting or needs attention. Check
-              its status on the deployments page.
+              The deployment was created, but the server is still starting or needs attention. This
+              view keeps checking, and its status is also on the deployments page.
             </Content>
           </Alert>
         </StackItem>

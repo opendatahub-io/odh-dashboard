@@ -1,4 +1,8 @@
-import { getCondition, isConditionTrue } from '~/odh/pages/mcpDeployments/utils';
+import {
+  getCondition,
+  isConditionTrue,
+  isMcpServerRunning,
+} from '~/odh/pages/mcpDeployments/utils';
 import {
   McpConditionStatus,
   McpConditionType,
@@ -61,6 +65,8 @@ export type McpDeployStepsInput = {
   created?: McpDeployment;
   /** Gateway objects and pod events, when they could be read. */
   details?: McpDeploymentProgress;
+  /** The current time in milliseconds, for telling how long the pod has been stuck. */
+  now?: number;
 };
 
 const { DONE, FAILED, IN_PROGRESS, PENDING } = McpDeployStepStatus;
@@ -164,24 +170,21 @@ const getGatewayChildren = (
 };
 
 /**
- * Whether the server has started, and why not when it hasn't. A v1beta1 MCPServer has
- * started once the MCP handshake is verified, which the operator only attempts after the
- * workload is available. Available alone is not enough: the handshake may still fail.
+ * Whether the server has started, by the same rule as the deployments table, and the
+ * condition it is waiting on when it hasn't: the workload's first, then the handshake's.
  * A v1alpha1 MCPServer reports both as a single Ready condition.
  */
 const getStartState = (
   conditions: McpDeployment['conditions'],
 ): { started: boolean; waitingOn?: McpDeployment['conditions'][number] } => {
+  const started = isMcpServerRunning(conditions);
   const ready = getCondition(conditions, McpConditionType.READY);
   if (ready) {
-    return { started: isConditionTrue(ready), waitingOn: ready };
+    return { started, waitingOn: ready };
   }
   const available = getCondition(conditions, McpConditionType.AVAILABLE);
   const verified = getCondition(conditions, McpConditionType.VERIFIED);
-  return {
-    started: isConditionTrue(available) && isConditionTrue(verified),
-    waitingOn: isConditionTrue(available) ? verified : available,
-  };
+  return { started, waitingOn: isConditionTrue(available) ? verified : available };
 };
 
 const POD_STAGES = [
@@ -191,29 +194,92 @@ const POD_STAGES = [
   { key: 'container-started', label: 'Container started', success: 'Started' },
 ];
 
-/** Warnings that are part of a normal start and say nothing is wrong yet. */
-const TRANSIENT_WARNINGS = new Set(['Unhealthy']);
+/**
+ * Problems that mean the pod can't get further without a fix: it can't be created or
+ * scheduled, its image can't be pulled, a volume can't be mounted, or its container can't
+ * be created or keeps crashing. Any other warning is part of a normal start.
+ */
+const STUCK_REASONS = new Set([
+  'FailedCreate',
+  'FailedScheduling',
+  'FailedMount',
+  'FailedAttachVolume',
+  'Failed',
+  'InspectFailed',
+  'BackOff',
+]);
+
+/** How long the pod may have such a problem before its stage is shown as failed. */
+export const MCP_DEPLOY_STUCK_GRACE = 15000;
+
+/** How long the pod has to keep going after a problem before the problem counts as over. */
+export const MCP_DEPLOY_PROGRESS_SETTLE = 5000;
 
 /**
- * What stops the pod at the stage it has reached: the latest Warning since the last stage
- * it completed. Kubernetes reports a problem on the pod, or on the ReplicaSet when the pod
- * can't be created, without saying which stage it belongs to. Tying it to the first stage
- * that isn't done shows it wherever the pod is stuck, for example a volume that can't be
- * mounted before the image is pulled, or a container that keeps crashing after it started.
+ * A Warning, or a back-off. While an image can't be pulled, Kubernetes reports the back-off
+ * as a normal event between the warnings, and it is no sign of progress.
  */
-const getBlockingWarning = (events: McpDeploymentEvent[]): string | undefined => {
-  const successes = new Set(POD_STAGES.map((stage) => stage.success));
-  const lastSuccess = events.findLastIndex((event) => successes.has(event.reason));
-  const warning = events
-    .slice(lastSuccess + 1)
-    .findLast((event) => event.type === 'Warning' && !TRANSIENT_WARNINGS.has(event.reason));
-  return warning ? warning.message || warning.reason : undefined;
+const isTrouble = (event: McpDeploymentEvent): boolean =>
+  event.type === 'Warning' || event.reason === 'BackOff';
+
+const eventMessage = (event: McpDeploymentEvent): string => event.message || event.reason;
+
+/**
+ * What the pod is waiting on at the stage it has reached. Kubernetes reports a problem on
+ * the pod, or on the ReplicaSet when the pod can't be created, without saying which stage it
+ * belongs to, so it is shown at the first stage that isn't done.
+ *
+ * A repeated event is one object whose time moves, so the events' order says little. What
+ * counts is their times:
+ *   - a problem is over once the pod has done something else since and kept at it for a
+ *     moment. A retry that fails again within that moment doesn't end it, so a pod that
+ *     keeps failing isn't shown as recovered at each attempt;
+ *   - a problem is a failure when it is one that needs a fix and has lasted a while,
+ *     counted from when it first appeared. Many clear on their own in a second or two, for
+ *     example a volume that is mounted on the next try.
+ *
+ * Without a time to measure from, a problem is shown but never called a failure.
+ */
+const getPodWarning = (
+  events: McpDeploymentEvent[],
+  now: number,
+): { failure?: string; waiting?: string } => {
+  const at = (text: string | undefined) => Date.parse(text ?? '');
+  const progressTimes = events
+    .filter((event) => !isTrouble(event))
+    .map((event) => at(event.timestamp));
+  const active = events.filter(isTrouble).filter((trouble) => {
+    const lastSeen = at(trouble.timestamp);
+    return !progressTimes.some(
+      (progress) => progress > lastSeen && now - progress >= MCP_DEPLOY_PROGRESS_SETTLE,
+    );
+  });
+  if (active.length === 0) {
+    return {};
+  }
+  const firstSeen = (event: McpDeploymentEvent) => at(event.firstTimestamp ?? event.timestamp);
+  const stuck = active
+    .filter(
+      (event) =>
+        STUCK_REASONS.has(event.reason) && now - firstSeen(event) >= MCP_DEPLOY_STUCK_GRACE,
+    )
+    .toSorted((a, b) => firstSeen(a) - firstSeen(b));
+  if (stuck.length > 0) {
+    // The earliest warning is the cause; the ones after it only say it is being retried.
+    return { failure: eventMessage(stuck.find((event) => event.type === 'Warning') ?? stuck[0]) };
+  }
+  return {
+    waiting: eventMessage(
+      active.findLast((event) => event.type === 'Warning') ?? active[active.length - 1],
+    ),
+  };
 };
 
 const getReadyChildren = (
   status: McpDeployStepStatus,
   deployment: McpDeployment | undefined,
   details: McpDeploymentProgress | undefined,
+  now: number,
 ): McpDeploySubStep[] => {
   const verified = getCondition(deployment?.conditions ?? [], McpConditionType.VERIFIED);
   const isVerified = status === DONE || isConditionTrue(verified);
@@ -223,7 +289,7 @@ const getReadyChildren = (
   }
   const events = details?.events ?? [];
   const has = (reason: string) => events.some((event) => event.reason === reason);
-  const blockingWarning = getBlockingWarning(events);
+  const podWarning = getPodWarning(events, now);
   return sequence(
     [
       ...POD_STAGES.map((stage) => ({
@@ -236,16 +302,15 @@ const getReadyChildren = (
           has(stage.success) ||
           // Any event about the pod means it was created.
           (stage.key === 'pod-created' && events.some((event) => event.kind === 'Pod')),
-        failure: blockingWarning,
+        ...podWarning,
       })),
       {
         key: 'handshake',
         label: 'MCP handshake succeeded',
         isDone: isVerified,
-        failure:
-          verified?.status === McpConditionStatus.FALSE
-            ? verified.message || 'The server did not answer the MCP handshake.'
-            : blockingWarning,
+        ...(verified?.status === McpConditionStatus.FALSE
+          ? { failure: verified.message || 'The server did not answer the MCP handshake.' }
+          : podWarning),
       },
     ],
     status === IN_PROGRESS,
@@ -263,6 +328,7 @@ export const getMcpDeploySteps = ({
   hasGateway,
   created,
   details,
+  now = Date.now(),
 }: McpDeployStepsInput): McpDeployStep[] => {
   const conditions = deployment?.conditions ?? [];
   const accepted = getCondition(conditions, McpConditionType.ACCEPTED);
@@ -315,7 +381,13 @@ export const getMcpDeploySteps = ({
       label: 'Start the MCP server',
       status: readyStatus,
       message: readyStatus === IN_PROGRESS ? start.waitingOn?.message || undefined : undefined,
-      children: getReadyChildren(readyStatus, deployment, details),
+      // The BFF's clock is nearer the cluster's than the browser's is.
+      children: getReadyChildren(
+        readyStatus,
+        deployment,
+        details,
+        Date.parse(details?.checkedAt ?? '') || now,
+      ),
     },
   ];
 };

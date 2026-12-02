@@ -4,7 +4,9 @@ import type { McpDeployment, McpDeploymentProgress } from '~/odh/types/mcpDeploy
 import { isMcpDeploymentRunning } from '~/odh/utils/mcpDeployProgress';
 
 export const MCP_DEPLOY_PROGRESS_POLL_INTERVAL = 2000;
+/** After this long the server counts as slow to start; the checks go on, less often. */
 export const MCP_DEPLOY_PROGRESS_TIMEOUT = 120000;
+export const MCP_DEPLOY_PROGRESS_SLOW_POLL_INTERVAL = 10000;
 /** How long one read may take before it is dropped, so a stalled request can't stop the polling. */
 export const MCP_DEPLOY_PROGRESS_REQUEST_TIMEOUT = 10000;
 
@@ -13,6 +15,7 @@ type Progress = {
   deployment: McpDeployment;
   details?: McpDeploymentProgress;
   timedOut: boolean;
+  checkedAt: number;
 };
 
 export type McpDeploymentProgressResult = {
@@ -20,12 +23,15 @@ export type McpDeploymentProgressResult = {
   /** Gateway objects and pod events, when they could be read. */
   details: McpDeploymentProgress | undefined;
   timedOut: boolean;
+  /** When the last check finished, in milliseconds; undefined before the first one. */
+  checkedAt: number | undefined;
 };
 
 /**
  * Follows a just-created deployment until its server is running, re-reading it and its
- * startup details on an interval. Gives up after a timeout, because a server that can't
- * start (for example for a missing service account) never reports a final failure.
+ * startup details on an interval for as long as the caller is mounted. A server that can't
+ * start (for example for a missing service account) never reports a final failure, so after
+ * a while it is reported as timed out; the checks go on, less often, in case it starts late.
  */
 const useMcpDeploymentProgress = (
   created: McpDeployment | undefined,
@@ -59,7 +65,8 @@ const useMcpDeploymentProgress = (
         return;
       }
       const running = isMcpDeploymentRunning(latest, hasGateway);
-      const timedOut = !running && Date.now() - startedAt >= MCP_DEPLOY_PROGRESS_TIMEOUT;
+      const checkedAt = Date.now();
+      const timedOut = !running && checkedAt - startedAt >= MCP_DEPLOY_PROGRESS_TIMEOUT;
       setProgress((previous) => {
         const last = previous?.uid === created.uid ? previous : undefined;
         return {
@@ -67,10 +74,14 @@ const useMcpDeploymentProgress = (
           deployment: latest ?? last?.deployment ?? created,
           details: details ?? last?.details,
           timedOut,
+          checkedAt,
         };
       });
-      if (!running && !timedOut) {
-        timer = setTimeout(poll, MCP_DEPLOY_PROGRESS_POLL_INTERVAL);
+      if (!running) {
+        timer = setTimeout(
+          poll,
+          timedOut ? MCP_DEPLOY_PROGRESS_SLOW_POLL_INTERVAL : MCP_DEPLOY_PROGRESS_POLL_INTERVAL,
+        );
       }
     };
     timer = setTimeout(poll, MCP_DEPLOY_PROGRESS_POLL_INTERVAL);
@@ -86,6 +97,7 @@ const useMcpDeploymentProgress = (
     deployment: current?.deployment ?? created,
     details: current?.details,
     timedOut: current?.timedOut ?? false,
+    checkedAt: current?.checkedAt,
   };
 };
 

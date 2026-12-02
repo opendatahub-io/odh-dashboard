@@ -22,6 +22,7 @@ func TestMcpDeployPrerequisites(t *testing.T) {
 	found := models.McpDeployPrerequisitesStatus{
 		ServiceAccounts: []models.McpPrerequisiteStatus{{Name: "mcp-viewer", State: models.McpPrerequisiteMissing}},
 		ConfigMaps:      []models.McpPrerequisiteStatus{{Name: "openshift-mcp-server-config", State: models.McpPrerequisiteFound}},
+		Secrets:         []models.McpPrerequisiteStatus{{Name: "mariadb-credentials", State: models.McpPrerequisiteFound}},
 	}
 	tests := []struct {
 		name     string
@@ -31,12 +32,18 @@ func TestMcpDeployPrerequisites(t *testing.T) {
 		wantCall bool
 		wantSAs  []string
 		wantCMs  []string
+		wantSecs []string
 	}{
 		{
 			name:   "reports each name",
-			query:  "namespace=team-ns&serviceAccount=mcp-viewer&configMap=openshift-mcp-server-config",
+			query:  "namespace=team-ns&serviceAccount=mcp-viewer&configMap=openshift-mcp-server-config&secret=mariadb-credentials",
 			status: http.StatusOK, wantCall: true,
-			wantSAs: []string{"mcp-viewer"}, wantCMs: []string{"openshift-mcp-server-config"},
+			wantSAs: []string{"mcp-viewer"}, wantCMs: []string{"openshift-mcp-server-config"}, wantSecs: []string{"mariadb-credentials"},
+		},
+		{
+			name:   "an invalid secret name is rejected before any lookup",
+			query:  "namespace=team-ns&secret=Not_Valid",
+			status: http.StatusBadRequest,
 		},
 		{
 			name:   "repeated names are checked once",
@@ -76,12 +83,12 @@ func TestMcpDeployPrerequisites(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var called bool
-			var gotSAs, gotCMs []string
+			var got models.McpPrerequisiteNames
 			withMcpDeploymentRepo(t, &mockMcpDeploymentRepo{
-				prerequisitesStatusFn: func(_ context.Context, namespace string, serviceAccounts, configMaps []string) (models.McpDeployPrerequisitesStatus, error) {
+				prerequisitesStatusFn: func(_ context.Context, namespace string, names models.McpPrerequisiteNames) (models.McpDeployPrerequisitesStatus, error) {
 					called = true
 					assert.Equal(t, "team-ns", namespace)
-					gotSAs, gotCMs = serviceAccounts, configMaps
+					got = names
 					if tt.repoErr != nil {
 						return models.McpDeployPrerequisitesStatus{}, tt.repoErr
 					}
@@ -97,8 +104,12 @@ func TestMcpDeployPrerequisites(t *testing.T) {
 			require.Equal(t, tt.status, rr.Code, rr.Body.String())
 			assert.Equal(t, tt.wantCall, called)
 			if tt.wantCall {
-				assert.Equal(t, tt.wantSAs, gotSAs)
-				assert.Equal(t, tt.wantCMs, gotCMs)
+				assert.Equal(t, tt.wantSAs, got.ServiceAccounts)
+				assert.Equal(t, tt.wantCMs, got.ConfigMaps)
+				if tt.wantSecs == nil {
+					tt.wantSecs = []string{}
+				}
+				assert.Equal(t, tt.wantSecs, got.Secrets)
 			}
 			if tt.wantCall && tt.repoErr == nil {
 				var envelope McpDeployPrerequisitesStatusEnvelope
@@ -123,7 +134,7 @@ func TestMcpDeployPrerequisitesInternalAuthReadsNothing(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			withMcpDeploymentRepo(t, &mockMcpDeploymentRepo{
-				prerequisitesStatusFn: func(context.Context, string, []string, []string) (models.McpDeployPrerequisitesStatus, error) {
+				prerequisitesStatusFn: func(context.Context, string, models.McpPrerequisiteNames) (models.McpDeployPrerequisitesStatus, error) {
 					t.Fatal("prerequisites must not be looked up with the BFF's credentials")
 					return models.McpDeployPrerequisitesStatus{}, nil
 				},
@@ -137,7 +148,7 @@ func TestMcpDeployPrerequisitesInternalAuthReadsNothing(t *testing.T) {
 			)
 
 			req := httptest.NewRequest(http.MethodGet,
-				api.McpDeployPrerequisitesPath+"?namespace=team-ns&serviceAccount=mcp-viewer&configMap=a,b", nil)
+				api.McpDeployPrerequisitesPath+"?namespace=team-ns&serviceAccount=mcp-viewer&configMap=a,b&secret=s", nil)
 			req.Header.Set("kubeflow-userid", "test-user")
 			rr := httptest.NewRecorder()
 			app.Routes().ServeHTTP(rr, req)
@@ -153,6 +164,7 @@ func TestMcpDeployPrerequisitesInternalAuthReadsNothing(t *testing.T) {
 						{Name: "a", State: models.McpPrerequisiteUnknown},
 						{Name: "b", State: models.McpPrerequisiteUnknown},
 					},
+					Secrets: []models.McpPrerequisiteStatus{{Name: "s", State: models.McpPrerequisiteUnknown}},
 				}, envelope.Data)
 			}
 		})

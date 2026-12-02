@@ -90,10 +90,13 @@ type McpDeploymentGatewayProgress struct {
 // McpDeploymentEvent is a Kubernetes event about the server's workload.
 type McpDeploymentEvent struct {
 	// Type is Normal or Warning.
-	Type      string `json:"type"`
-	Reason    string `json:"reason"`
-	Message   string `json:"message,omitempty"`
-	Timestamp string `json:"timestamp,omitempty"`
+	Type    string `json:"type"`
+	Reason  string `json:"reason"`
+	Message string `json:"message,omitempty"`
+	// Timestamp is when the event was last seen. Kubernetes records a repeated event as one
+	// object whose last time moves, so FirstTimestamp says how long it has been going on.
+	Timestamp      string `json:"timestamp,omitempty"`
+	FirstTimestamp string `json:"firstTimestamp,omitempty"`
 	// Kind and Name identify the object the event is about (Deployment, ReplicaSet or Pod).
 	Kind string `json:"kind"`
 	Name string `json:"name"`
@@ -109,6 +112,9 @@ type McpDeploymentProgress struct {
 	EventsReadable bool `json:"eventsReadable"`
 	// Events are the workload's events, oldest first.
 	Events []McpDeploymentEvent `json:"events"`
+	// CheckedAt is when this was read, by the BFF's clock, for telling how long ago an
+	// event happened without relying on the browser's clock.
+	CheckedAt string `json:"checkedAt"`
 }
 
 type McpDeploymentList struct {

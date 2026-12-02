@@ -36,7 +36,7 @@ type mcpDeploymentRepository interface {
 	Update(ctx context.Context, client k8s.KubernetesClientInterface, namespace string, name string, req models.McpDeploymentUpdateRequest) (models.McpDeployment, error)
 	Delete(ctx context.Context, client k8s.KubernetesClientInterface, namespace string, name string) error
 	CanCreateConfigMaps(ctx context.Context, client k8s.KubernetesClientInterface, identity *k8s.RequestIdentity, namespace string) (bool, error)
-	PrerequisitesStatus(ctx context.Context, client k8s.KubernetesClientInterface, namespace string, serviceAccounts []string, configMaps []string) (models.McpDeployPrerequisitesStatus, error)
+	PrerequisitesStatus(ctx context.Context, client k8s.KubernetesClientInterface, namespace string, names models.McpPrerequisiteNames) (models.McpDeployPrerequisitesStatus, error)
 	Progress(ctx context.Context, client k8s.KubernetesClientInterface, namespace string, name string) (models.McpDeploymentProgress, error)
 }
 

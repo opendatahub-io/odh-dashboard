@@ -90,35 +90,18 @@ func ConvertToMCPServer(metadata *models.McpRuntimeMetadata, opts ConversionOpti
 		}
 	}
 
-	// Create environment variable placeholders for required vars only
-	if metadata != nil && len(metadata.RequiredEnvironmentVariables) > 0 {
-		cr.Spec.Config.Env = make([]models.MCPEnvVar, 0, len(metadata.RequiredEnvironmentVariables))
-		for _, envVar := range metadata.RequiredEnvironmentVariables {
-			env := models.MCPEnvVar{
-				Name:  envVar.Name,
-				Value: fmt.Sprintf("<%s>", envVar.Name),
-			}
-			cr.Spec.Config.Env = append(cr.Spec.Config.Env, env)
-		}
-	}
-
-	// Create optional environment variables separately
+	// Write the variables the catalog describes. Its three lists are merged first, so the
+	// result agrees with the prerequisites shown to the user whichever list a variable is in.
 	var optionalEnvVars []models.MCPEnvVar
-	if metadata != nil && len(metadata.OptionalEnvironmentVariables) > 0 {
-		optionalEnvVars = make([]models.MCPEnvVar, 0, len(metadata.OptionalEnvironmentVariables))
-		for _, envVar := range metadata.OptionalEnvironmentVariables {
-			env := models.MCPEnvVar{
-				Name: envVar.Name,
-			}
-
-			// Use default value if available, otherwise create a placeholder
-			if envVar.DefaultValue != nil {
-				env.Value = fmt.Sprintf("%v", *envVar.DefaultValue)
-			} else {
-				env.Value = fmt.Sprintf("<%s>", envVar.Name)
-			}
-
-			optionalEnvVars = append(optionalEnvVars, env)
+	for _, envVar := range mergeEnvVars(metadata) {
+		switch {
+		case envVar.defaultValue != nil:
+			cr.Spec.Config.Env = append(cr.Spec.Config.Env, models.MCPEnvVar{Name: envVar.name, Value: *envVar.defaultValue})
+		case envVar.required:
+			cr.Spec.Config.Env = append(cr.Spec.Config.Env, models.MCPEnvVar{Name: envVar.name, Value: fmt.Sprintf("<%s>", envVar.name)})
+		default:
+			// Optional and without a default: left for the user to add.
+			optionalEnvVars = append(optionalEnvVars, models.MCPEnvVar{Name: envVar.name, Value: fmt.Sprintf("<%s>", envVar.name)})
 		}
 	}
 
@@ -174,6 +157,113 @@ func ConvertToMCPServer(metadata *models.McpRuntimeMetadata, opts ConversionOpti
 		OptionalEnvVars: optionalEnvVars,
 		PrereqComments:  prereqComments,
 	}
+}
+
+// mergedEnvVar is one environment variable as the catalog's lists describe it together.
+type mergedEnvVar struct {
+	name         string
+	required     bool
+	defaultValue *string
+}
+
+// mergeEnvVars combines requiredEnvironmentVariables, optionalEnvironmentVariables and
+// prerequisites.environmentVariables into one entry per variable, in the order they first
+// appear. The schema defines the prerequisites list as the other two combined, but catalog
+// entries write the three by hand and they can disagree, so:
+//
+//   - whether a variable is required comes from the prerequisites list when it is there,
+//     because that is what the user is shown; otherwise from the entry's own flag, and
+//     failing that from the list it is in;
+//   - the default is the first one any list gives.
+//
+// A variable that a Secret or ConfigMap key supplies is left out: processPrerequisites adds
+// it as a reference, and listing it here too would put it in the CR twice.
+func mergeEnvVars(metadata *models.McpRuntimeMetadata) []mergedEnvVar {
+	if metadata == nil {
+		return nil
+	}
+	type entry struct {
+		inRequiredList bool
+		ownFlag        *bool
+		inPrerequisite bool
+		prerequisite   bool
+		defaultValue   *string
+	}
+	entries := map[string]*entry{}
+	var order []string
+	get := func(envVar models.McpEnvVarMetadata) *entry {
+		e, ok := entries[envVar.Name]
+		if !ok {
+			e = &entry{}
+			entries[envVar.Name] = e
+			order = append(order, envVar.Name)
+		}
+		if e.defaultValue == nil {
+			e.defaultValue = envVar.DefaultValue
+		}
+		return e
+	}
+	fromList := func(envVars []models.McpEnvVarMetadata, requiredList bool) {
+		for _, envVar := range envVars {
+			e := get(envVar)
+			e.inRequiredList = e.inRequiredList || requiredList
+			if e.ownFlag == nil {
+				e.ownFlag = envVar.Required
+			}
+		}
+	}
+	fromList(metadata.RequiredEnvironmentVariables, true)
+	fromList(metadata.OptionalEnvironmentVariables, false)
+
+	supplied := map[string]bool{}
+	if prereqs := metadata.Prerequisites; prereqs != nil {
+		for _, envVar := range prereqs.EnvironmentVariables {
+			e := get(envVar)
+			e.inPrerequisite = true
+			e.prerequisite = envVar.Required != nil && *envVar.Required
+		}
+		for _, secret := range prereqs.Secrets {
+			if secret.MountAsFile != nil && *secret.MountAsFile {
+				continue
+			}
+			for _, key := range secret.Keys {
+				supplied[keyEnvVarName(key.EnvVarName, key.Key)] = true
+			}
+		}
+		for _, cm := range prereqs.ConfigMaps {
+			if cm.MountAsFile != nil && *cm.MountAsFile {
+				continue
+			}
+			for _, key := range cm.Keys {
+				supplied[keyEnvVarName(key.EnvVarName, key.Key)] = true
+			}
+		}
+	}
+
+	merged := make([]mergedEnvVar, 0, len(order))
+	for _, name := range order {
+		if supplied[name] {
+			continue
+		}
+		e := entries[name]
+		required := e.inRequiredList
+		switch {
+		case e.inPrerequisite:
+			required = e.prerequisite
+		case e.ownFlag != nil:
+			required = *e.ownFlag
+		}
+		merged = append(merged, mergedEnvVar{name: name, required: required, defaultValue: e.defaultValue})
+	}
+	return merged
+}
+
+// keyEnvVarName is the environment variable a Secret or ConfigMap key is exposed as.
+func keyEnvVarName(envVarName *string, key string) string {
+	if envVarName != nil && *envVarName != "" {
+		return *envVarName
+	}
+	return key
 }
 
 func hasStorageMountAtPath(mounts []models.MCPStorageMount, path string) bool {

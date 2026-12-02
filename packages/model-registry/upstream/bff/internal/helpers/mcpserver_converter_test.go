@@ -111,11 +111,137 @@ func TestConvertToMCPServer_OptionalEnvVars(t *testing.T) {
 
 	result := ConvertToMCPServer(metadata, ConversionOptions{Name: "opt-test", ContainerImage: "img:v1"})
 
-	assert.Len(t, result.OptionalEnvVars, 2)
-	assert.Equal(t, "LOG_LEVEL", result.OptionalEnvVars[0].Name)
-	assert.Equal(t, "info", result.OptionalEnvVars[0].Value)
-	assert.Equal(t, "TIMEOUT", result.OptionalEnvVars[1].Name)
-	assert.Equal(t, "<TIMEOUT>", result.OptionalEnvVars[1].Value)
+	// A default is written into the CR; an optional variable without one is left out.
+	assert.Equal(t, []models.MCPEnvVar{{Name: "LOG_LEVEL", Value: "info"}}, result.MCPServer.Spec.Config.Env)
+	assert.Equal(t, []models.MCPEnvVar{{Name: "TIMEOUT", Value: "<TIMEOUT>"}}, result.OptionalEnvVars)
+}
+
+// The catalog lists a server's variables in three places that are written by hand and can
+// disagree. The CR has to match the prerequisites the user is shown.
+func TestConvertToMCPServer_MergesTheVariableLists(t *testing.T) {
+	tests := []struct {
+		name     string
+		metadata models.McpRuntimeMetadata
+		want     []models.MCPEnvVar
+	}{
+		{
+			name: "a required variable with a default gets the default",
+			metadata: models.McpRuntimeMetadata{
+				RequiredEnvironmentVariables: []models.McpEnvVarMetadata{
+					{Name: "HOME", Description: "Home directory", DefaultValue: ptr("/tmp")},
+				},
+			},
+			want: []models.MCPEnvVar{{Name: "HOME", Value: "/tmp"}},
+		},
+		{
+			name: "a variable only in the prerequisites list is used",
+			metadata: models.McpRuntimeMetadata{
+				Prerequisites: &models.McpPrerequisites{
+					EnvironmentVariables: []models.McpEnvVarMetadata{
+						{Name: "FASTMCP_HOST", Description: "Bind address", Required: ptr(true), DefaultValue: ptr("0.0.0.0")},
+						{Name: "FASTMCP_TRANSPORT", Description: "Transport", Required: ptr(true)},
+						{Name: "PROXY_URL", Description: "Proxy"},
+					},
+				},
+			},
+			want: []models.MCPEnvVar{
+				{Name: "FASTMCP_HOST", Value: "0.0.0.0"},
+				{Name: "FASTMCP_TRANSPORT", Value: "<FASTMCP_TRANSPORT>"},
+			},
+		},
+		{
+			name: "the prerequisites list decides when the lists disagree",
+			metadata: models.McpRuntimeMetadata{
+				RequiredEnvironmentVariables: []models.McpEnvVarMetadata{
+					{Name: "DB_HOST", Description: "Host", Required: ptr(true)},
+					{Name: "DB_NAME", Description: "Database"},
+				},
+				OptionalEnvironmentVariables: []models.McpEnvVarMetadata{
+					{Name: "TRANSPORT", Description: "Transport"},
+				},
+				Prerequisites: &models.McpPrerequisites{
+					EnvironmentVariables: []models.McpEnvVarMetadata{
+						{Name: "DB_HOST", Description: "Host", Required: ptr(true)},
+						{Name: "DB_NAME", Description: "Database", Required: ptr(false)},
+						{Name: "TRANSPORT", Description: "Transport", Required: ptr(true)},
+					},
+				},
+			},
+			want: []models.MCPEnvVar{
+				{Name: "DB_HOST", Value: "<DB_HOST>"},
+				{Name: "TRANSPORT", Value: "<TRANSPORT>"},
+			},
+		},
+		{
+			name: "an entry's own flag decides when the prerequisites list does not have it",
+			metadata: models.McpRuntimeMetadata{
+				RequiredEnvironmentVariables: []models.McpEnvVarMetadata{
+					{Name: "NOT_REALLY", Description: "In the required list, flagged optional", Required: ptr(false)},
+				},
+				OptionalEnvironmentVariables: []models.McpEnvVarMetadata{
+					{Name: "REALLY", Description: "In the optional list, flagged required", Required: ptr(true)},
+				},
+			},
+			want: []models.MCPEnvVar{{Name: "REALLY", Value: "<REALLY>"}},
+		},
+		{
+			name: "a default from any list is used",
+			metadata: models.McpRuntimeMetadata{
+				OptionalEnvironmentVariables: []models.McpEnvVarMetadata{
+					{Name: "TRANSPORT", Description: "Transport", DefaultValue: ptr("streamable-http")},
+				},
+				Prerequisites: &models.McpPrerequisites{
+					EnvironmentVariables: []models.McpEnvVarMetadata{
+						{Name: "TRANSPORT", Description: "Transport", Required: ptr(true)},
+					},
+				},
+			},
+			want: []models.MCPEnvVar{{Name: "TRANSPORT", Value: "streamable-http"}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result := ConvertToMCPServer(&tt.metadata, ConversionOptions{Name: "merge-test", ContainerImage: "img:v1"})
+			assert.Equal(t, tt.want, result.MCPServer.Spec.Config.Env)
+		})
+	}
+}
+
+// A variable that a Secret or ConfigMap key supplies is referenced, not also given a
+// placeholder, even when the catalog lists it as required as well.
+func TestConvertToMCPServer_SuppliedVariableIsListedOnce(t *testing.T) {
+	metadata := &models.McpRuntimeMetadata{
+		RequiredEnvironmentVariables: []models.McpEnvVarMetadata{
+			{Name: "DB_HOST", Description: "Host"},
+			{Name: "DB_USER", Description: "User"},
+			{Name: "LOG_LEVEL", Description: "Log level"},
+		},
+		Prerequisites: &models.McpPrerequisites{
+			Secrets: []models.McpSecretRequirement{{
+				Name:        "db-credentials",
+				Description: "Database credentials",
+				Keys:        []models.McpSecretKey{{Key: "db-user", Description: "User", EnvVarName: ptr("DB_USER")}},
+			}},
+			ConfigMaps: []models.McpConfigMapRequirement{{
+				Name:        "db-config",
+				Description: "Settings",
+				Keys:        []models.McpConfigMapKey{{Key: "LOG_LEVEL", Description: "Log level"}},
+			}},
+		},
+	}
+
+	result := ConvertToMCPServer(metadata, ConversionOptions{Name: "once-test", ContainerImage: "img:v1"})
+
+	names := make([]string, 0, len(result.MCPServer.Spec.Config.Env))
+	for _, env := range result.MCPServer.Spec.Config.Env {
+		names = append(names, env.Name)
+	}
+	assert.Equal(t, []string{"DB_HOST", "DB_USER", "LOG_LEVEL"}, names)
+	assert.Equal(t, "<DB_HOST>", result.MCPServer.Spec.Config.Env[0].Value)
+	require.NotNil(t, result.MCPServer.Spec.Config.Env[1].ValueFrom)
+	assert.Equal(t, "db-credentials", result.MCPServer.Spec.Config.Env[1].ValueFrom.SecretKeyRef.Name)
+	require.NotNil(t, result.MCPServer.Spec.Config.Env[2].ValueFrom)
+	assert.Equal(t, "db-config", result.MCPServer.Spec.Config.Env[2].ValueFrom.ConfigMapKeyRef.Name)
 }
 
 func TestConvertToMCPServer_ServiceAccountPrerequisite(t *testing.T) {

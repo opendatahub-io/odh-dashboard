@@ -155,6 +155,8 @@ func TestMcpDeploymentCreateWithGatewayFailures(t *testing.T) {
 		wantForbid   bool
 		wantConflict bool
 		wantServer   bool
+		// The gateway ConfigMap is kept only while a server that uses it may still be there.
+		wantConfigMap bool
 	}{
 		{
 			name: "dry run refused: nothing is created",
@@ -221,10 +223,64 @@ func TestMcpDeploymentCreateWithGatewayFailures(t *testing.T) {
 				"create configmaps",
 				"create mcpservers",
 				"patch configmaps",
-				"delete configmaps",
 				"delete mcpservers",
+				"delete configmaps",
 			},
 			wantErr: `failed to set the owner of gateway ConfigMap "ocp-mcp-server-gateway-1a2b": conflict`,
+		},
+		{
+			name: "MCPServer create times out after going through: the server is removed too",
+			setup: func(dyn *dynamicfake.FakeDynamicClient) {
+				dyn.PrependReactor("create", "mcpservers", func(action k8stesting.Action) (bool, runtime.Object, error) {
+					create := action.(k8stesting.CreateActionImpl)
+					if len(create.CreateOptions.DryRun) > 0 {
+						return false, nil, nil
+					}
+					// The API server stored it, but the client gave up waiting for the answer.
+					if err := dyn.Tracker().Create(mcpServerGVR, create.GetObject(), "team-ns"); err != nil {
+						return true, nil, err
+					}
+					return true, nil, context.DeadlineExceeded
+				})
+			},
+			wantActions: []string{
+				"create configmaps (dry run)",
+				"create mcpservers (dry run)",
+				"create configmaps",
+				"create mcpservers",
+				"delete mcpservers",
+				"delete configmaps",
+			},
+			wantErr: "failed to create MCPServer: context deadline exceeded",
+		},
+		{
+			name: "MCPServer create fails while someone else's server has the name: theirs is left alone",
+			setup: func(dyn *dynamicfake.FakeDynamicClient) {
+				others := &unstructured.Unstructured{Object: map[string]interface{}{
+					"apiVersion": mcpServerAPIVersion,
+					"kind":       mcpServerKind,
+					"metadata":   map[string]interface{}{"name": "ocp-mcp-server", "namespace": "team-ns"},
+					"spec":       map[string]interface{}{"gateway": map[string]interface{}{"provider": "kuadrant", "configRef": "ocp-mcp-server-gateway-ffff"}},
+				}}
+				if err := dyn.Tracker().Create(mcpServerGVR, others, "team-ns"); err != nil {
+					panic(err)
+				}
+				dyn.PrependReactor("create", "mcpservers", func(action k8stesting.Action) (bool, runtime.Object, error) {
+					if len(action.(k8stesting.CreateActionImpl).CreateOptions.DryRun) > 0 {
+						return false, nil, nil
+					}
+					return true, nil, errors.New("connection reset")
+				})
+			},
+			wantActions: []string{
+				"create configmaps (dry run)",
+				"create mcpservers (dry run)",
+				"create configmaps",
+				"create mcpservers",
+				"delete configmaps",
+			},
+			wantErr:    "failed to create MCPServer: connection reset",
+			wantServer: true,
 		},
 		{
 			name: "rollback fails: the error names the MCPServer left behind",
@@ -242,11 +298,37 @@ func TestMcpDeploymentCreateWithGatewayFailures(t *testing.T) {
 				"create configmaps",
 				"create mcpservers",
 				"patch configmaps",
-				"delete configmaps",
 				"delete mcpservers",
 			},
-			wantErr:    `MCPServer "ocp-mcp-server" was created and could not be removed: connection reset`,
-			wantServer: true,
+			wantErr:       `MCPServer "ocp-mcp-server" was created and could not be removed: connection reset`,
+			wantServer:    true,
+			wantConfigMap: true,
+		},
+		{
+			name: "MCPServer create times out and the check for it fails: the ConfigMap is kept",
+			setup: func(dyn *dynamicfake.FakeDynamicClient) {
+				dyn.PrependReactor("create", "mcpservers", func(action k8stesting.Action) (bool, runtime.Object, error) {
+					create := action.(k8stesting.CreateActionImpl)
+					if len(create.CreateOptions.DryRun) > 0 {
+						return false, nil, nil
+					}
+					if err := dyn.Tracker().Create(mcpServerGVR, create.GetObject(), "team-ns"); err != nil {
+						return true, nil, err
+					}
+					return true, nil, context.DeadlineExceeded
+				})
+				dyn.PrependReactor("get", "mcpservers", func(k8stesting.Action) (bool, runtime.Object, error) {
+					return true, nil, errors.New("connection reset")
+				})
+			},
+			wantActions: []string{
+				"create configmaps (dry run)",
+				"create mcpservers (dry run)",
+				"create configmaps",
+				"create mcpservers",
+			},
+			wantErr:       `could not check whether MCPServer "ocp-mcp-server" was created (connection reset), so ConfigMap "ocp-mcp-server-gateway-1a2b" was left in place`,
+			wantConfigMap: true,
 		},
 	}
 
@@ -273,10 +355,16 @@ func TestMcpDeploymentCreateWithGatewayFailures(t *testing.T) {
 			assert.Equal(t, tt.wantActions, createActions(dyn))
 
 			_, cmErr := dyn.Resource(configMapGVR).Namespace("team-ns").Get(context.Background(), "ocp-mcp-server-gateway-1a2b", metav1.GetOptions{})
-			assert.True(t, apierrors.IsNotFound(cmErr), "no gateway ConfigMap is left behind")
+			if tt.wantConfigMap {
+				assert.NoError(t, cmErr, "the gateway ConfigMap stays while a server may still use it")
+			} else {
+				assert.True(t, apierrors.IsNotFound(cmErr), "no gateway ConfigMap is left behind")
+			}
 
-			_, getErr := dyn.Resource(mcpServerGVR).Namespace("team-ns").Get(context.Background(), "ocp-mcp-server", metav1.GetOptions{})
-			assert.Equal(t, tt.wantServer, getErr == nil)
+			if tt.wantServer {
+				_, getErr := dyn.Tracker().Get(mcpServerGVR, "team-ns", "ocp-mcp-server")
+				assert.NoError(t, getErr)
+			}
 		})
 	}
 }

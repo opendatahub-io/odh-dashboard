@@ -1,5 +1,7 @@
 import React from 'react';
 import {
+  Alert,
+  AlertActionCloseButton,
   FormGroup,
   FormHelperText,
   HelperText,
@@ -26,6 +28,7 @@ import {
   MCP_GATEWAY_FORBIDDEN_HELPER_TEXT,
   MCP_GATEWAY_FORBIDDEN_TEXT,
   MCP_GATEWAY_SELECTION_LOST_TEXT,
+  MCP_LISTENER_SELECTION_LOST_TEXT,
   McpGatewayFieldState,
   McpGatewaySelection,
 } from '~/odh/utils/mcpGatewaySelection';
@@ -36,12 +39,43 @@ type McpGatewayFieldProps = {
   selection: McpGatewaySelection | undefined;
   /** The gateway the user chose is no longer available, so the selection was changed. */
   isSelectionLost?: boolean;
+  /** The listener the user chose is no longer available on its gateway. */
+  isListenerLost?: boolean;
+  /** The user has seen that the selection changed and accepts what is selected now. */
+  onDismissLost?: () => void;
   onSelect: (selection: McpGatewaySelection) => void;
   namespace: string;
   image: string;
 };
 
 const GATEWAY_FIELD_ID = 'mcp-deploy-gateway';
+
+type SelectionLostWarningProps = {
+  testId: string;
+  text: string;
+  onDismiss?: () => void;
+};
+
+const SelectionLostWarning: React.FC<SelectionLostWarningProps> = ({ testId, text, onDismiss }) => (
+  <FormHelperText>
+    <Alert
+      variant="warning"
+      isInline
+      isPlain
+      title={text}
+      data-testid={testId}
+      actionClose={
+        onDismiss ? (
+          <AlertActionCloseButton
+            onClose={onDismiss}
+            aria-label="Dismiss the warning"
+            data-testid={`${testId}-dismiss`}
+          />
+        ) : undefined
+      }
+    />
+  </FormHelperText>
+);
 
 // A disabled toggle greys its status icon; a colored Icon keeps the status visible.
 const SUCCESS_STATUS_ICON = (
@@ -65,6 +99,8 @@ const McpGatewayField: React.FC<McpGatewayFieldProps> = ({
   readiness,
   selection,
   isSelectionLost,
+  isListenerLost,
+  onDismissLost,
   onSelect,
   namespace,
   image,
@@ -178,13 +214,11 @@ const McpGatewayField: React.FC<McpGatewayFieldProps> = ({
         {renderGatewayControl()}
         {isSelectionLost &&
         (state === McpGatewayFieldState.SINGLE || state === McpGatewayFieldState.MULTIPLE) ? (
-          <FormHelperText>
-            <HelperText>
-              <HelperTextItem variant="warning" data-testid="mcp-deploy-gateway-lost">
-                {MCP_GATEWAY_SELECTION_LOST_TEXT}
-              </HelperTextItem>
-            </HelperText>
-          </FormHelperText>
+          <SelectionLostWarning
+            testId="mcp-deploy-gateway-lost"
+            text={MCP_GATEWAY_SELECTION_LOST_TEXT}
+            onDismiss={onDismissLost}
+          />
         ) : null}
       </FormGroup>
       <FormGroup
@@ -236,6 +270,13 @@ const McpGatewayField: React.FC<McpGatewayFieldProps> = ({
           }}
           popperProps={{ direction: 'down' }}
         />
+        {isListenerLost && selectedGateway ? (
+          <SelectionLostWarning
+            testId="mcp-deploy-listener-lost"
+            text={MCP_LISTENER_SELECTION_LOST_TEXT}
+            onDismiss={onDismissLost}
+          />
+        ) : null}
       </FormGroup>
     </>
   );

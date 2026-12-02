@@ -6,6 +6,7 @@ import { getMcpDeployment, getMcpDeploymentProgress } from '~/odh/api/mcpCatalog
 import useMcpDeploymentProgress, {
   MCP_DEPLOY_PROGRESS_POLL_INTERVAL,
   MCP_DEPLOY_PROGRESS_REQUEST_TIMEOUT,
+  MCP_DEPLOY_PROGRESS_SLOW_POLL_INTERVAL,
   MCP_DEPLOY_PROGRESS_TIMEOUT,
 } from '~/odh/hooks/useMcpDeploymentProgress';
 import {
@@ -115,6 +116,7 @@ describe('useMcpDeploymentProgress', () => {
       deployment: accepted,
       details: DETAILS,
       timedOut: false,
+      checkedAt: expect.any(Number),
     });
 
     await tick();
@@ -122,6 +124,7 @@ describe('useMcpDeploymentProgress', () => {
       deployment: running,
       details: DETAILS,
       timedOut: false,
+      checkedAt: expect.any(Number),
     });
 
     await tick();
@@ -139,6 +142,7 @@ describe('useMcpDeploymentProgress', () => {
       deployment: accepted,
       details: DETAILS,
       timedOut: false,
+      checkedAt: expect.any(Number),
     });
 
     await tick();
@@ -156,22 +160,45 @@ describe('useMcpDeploymentProgress', () => {
     expect(read).toHaveBeenCalledTimes(2);
   });
 
-  it('should give up after the timeout', async () => {
+  it('should report a slow start after the timeout and keep checking, less often', async () => {
+    const stuck = deployment([condition(McpConditionType.ACCEPTED, McpConditionStatus.TRUE)]);
+    const read = jest.fn().mockResolvedValue(stuck);
+    mockGetMcpDeployment.mockReturnValue(read);
+    const renderResult = testHook(useMcpDeploymentProgress)(deployment([]), false);
+
+    // The check that lands on the timeout is the first to report it.
+    await tick(MCP_DEPLOY_PROGRESS_TIMEOUT);
+    expect(renderResult.result.current).toEqual({
+      deployment: stuck,
+      details: DETAILS,
+      timedOut: true,
+      checkedAt: expect.any(Number),
+    });
+
+    const callsAtTimeout = read.mock.calls.length;
+    await tick(MCP_DEPLOY_PROGRESS_SLOW_POLL_INTERVAL - 1);
+    expect(read).toHaveBeenCalledTimes(callsAtTimeout);
+    await tick(1);
+    expect(read).toHaveBeenCalledTimes(callsAtTimeout + 1);
+  });
+
+  it('should report a server that starts after the timeout as running, and stop', async () => {
     const stuck = deployment([condition(McpConditionType.ACCEPTED, McpConditionStatus.TRUE)]);
     const read = jest.fn().mockResolvedValue(stuck);
     mockGetMcpDeployment.mockReturnValue(read);
     const renderResult = testHook(useMcpDeploymentProgress)(deployment([]), false);
 
     await tick(MCP_DEPLOY_PROGRESS_TIMEOUT + MCP_DEPLOY_PROGRESS_POLL_INTERVAL);
-    expect(renderResult.result.current).toEqual({
-      deployment: stuck,
-      details: DETAILS,
-      timedOut: true,
-    });
+    expect(renderResult.result.current.timedOut).toBe(true);
 
-    const callsAtTimeout = read.mock.calls.length;
-    await tick(MCP_DEPLOY_PROGRESS_POLL_INTERVAL * 3);
-    expect(read).toHaveBeenCalledTimes(callsAtTimeout);
+    read.mockResolvedValue(deployment(RUNNING));
+    await tick(MCP_DEPLOY_PROGRESS_SLOW_POLL_INTERVAL);
+    expect(renderResult.result.current.deployment?.conditions).toEqual(RUNNING);
+    expect(renderResult.result.current.timedOut).toBe(false);
+
+    const callsWhenRunning = read.mock.calls.length;
+    await tick(MCP_DEPLOY_PROGRESS_SLOW_POLL_INTERVAL * 3);
+    expect(read).toHaveBeenCalledTimes(callsWhenRunning);
   });
 
   it('should keep following the deployment when the details cannot be read', async () => {
@@ -190,7 +217,7 @@ describe('useMcpDeploymentProgress', () => {
     expect(renderResult.result.current.details).toEqual(DETAILS);
   });
 
-  it('should drop a read that stalls and still give up after the timeout', async () => {
+  it('should drop a read that stalls and still report a slow start after the timeout', async () => {
     const stalled = jest.fn(
       ({ signal }: APIOptions) =>
         new Promise<McpDeployment>((_resolve, reject) => {
@@ -213,6 +240,7 @@ describe('useMcpDeploymentProgress', () => {
       deployment: created,
       details: DETAILS,
       timedOut: true,
+      checkedAt: expect.any(Number),
     });
   });
 

@@ -1,5 +1,5 @@
 import React from 'react';
-import { useNavigate } from 'react-router';
+import { Link } from 'react-router';
 import {
   Alert,
   Bullseye,
@@ -21,7 +21,7 @@ import {
   FieldGroupHelpLabelIcon,
   useDebounceCallback,
 } from 'mod-arch-shared';
-import { useThemeContext } from '@odh-dashboard/internal/app/ThemeContext';
+import { useThemeContext } from '@odh-dashboard/ui-core';
 import { isValidK8sName, translateDisplayNameForK8s } from '@odh-dashboard/k8s-core';
 import NamespaceSelectorFieldWrapper from '~/odh/components/NamespaceSelectorFieldWrapper';
 import K8sNameDescriptionField from '~/concepts/k8s/K8sNameDescriptionField/K8sNameDescriptionField';
@@ -47,6 +47,7 @@ import {
   getGatewayFieldState,
   getUsableGateways,
   isGatewaySelectionLost,
+  isListenerSelectionLost,
   McpGatewayFieldState,
   McpGatewaySelection,
   reconcileGatewaySelection,
@@ -77,7 +78,7 @@ type McpDeployModalProps = {
   isOpen?: boolean;
   onClose: (saved?: boolean) => void;
   data?: McpDeployModalData;
-  /** The catalog entry's prerequisites, listed above the fields when deploying the OpenShift MCP server. */
+  /** The catalog entry's prerequisites, listed above the fields when deploying a server. */
   prerequisites?: McpPrerequisites;
   isLoading?: boolean;
   loadError?: Error;
@@ -103,7 +104,6 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
   // McpDeployModalData.registryServer. Centralized here so the three usages below can't drift
   // from each other or from this convention.
   const isRegistryPrefill = !!data?.registryServer;
-  const navigate = useNavigate();
   const { theme } = useThemeContext();
 
   const [displayNameValue, setDisplayNameValue] = React.useState(
@@ -208,26 +208,28 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
     () => reconcileGatewaySelection(gatewaySelection, getUsableGateways(readiness)),
     [gatewaySelection, readiness],
   );
+  const acceptGatewaySelection = React.useCallback(
+    () => setGatewaySelection(effectiveGatewaySelection),
+    [effectiveGatewaySelection],
+  );
   const gatewayRef =
     gatewayState === McpGatewayFieldState.SINGLE || gatewayState === McpGatewayFieldState.MULTIPLE
       ? toGatewayRef(effectiveGatewaySelection)
       : undefined;
-  // The BFF alone decides which image is the OpenShift MCP server: it is the one that needs
-  // an MCP gateway (RHAI-23039 replaces that rule with catalog metadata). Its answer is for
-  // the image last checked, so it is ignored while a newly typed image is being checked.
-  const isOpenShiftMcpServer =
-    !isEdit && readinessLoaded && !!readiness?.gatewayRequired && readinessImage === ociImageValue;
+  // The prerequisites are the catalog entry's, whatever the server: only whether it needs an
+  // MCP gateway depends on the image.
   const prerequisiteNames = React.useMemo(
     () => getPrerequisiteNames(prerequisites),
     [prerequisites],
   );
-  const prerequisitesStatus = useMcpDeployPrerequisitesStatus(
-    !isEdit && isOpenShiftMcpServer && selectedNamespace ? selectedNamespace : undefined,
-    prerequisiteNames,
-  );
+  const { status: prerequisitesStatus, isChecking: isCheckingPrerequisites } =
+    useMcpDeployPrerequisitesStatus(
+      !isEdit && selectedNamespace ? selectedNamespace : undefined,
+      prerequisiteNames,
+    );
   const defaultConfigMaps = React.useMemo(
-    () => (isOpenShiftMcpServer ? getDefaultConfigMaps(prerequisites) : []),
-    [isOpenShiftMcpServer, prerequisites],
+    () => (isEdit ? [] : getDefaultConfigMaps(prerequisites)),
+    [isEdit, prerequisites],
   );
   const isGatewayBlocking =
     !isEdit &&
@@ -345,6 +347,7 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
     deployment: progressDeployment,
     details: progressDetails,
     timedOut: progressTimedOut,
+    checkedAt: progressCheckedAt,
   } = useMcpDeploymentProgress(createdDeployment, progressHasGateway);
   const progressPhase = createdDeployment
     ? isMcpDeploymentRunning(progressDeployment, progressHasGateway)
@@ -362,14 +365,10 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
         hasGateway: progressHasGateway,
         created: createdDeployment,
         details: progressDetails,
+        now: progressCheckedAt,
       }),
-    [progressDeployment, progressHasGateway, createdDeployment, progressDetails],
+    [progressDeployment, progressHasGateway, createdDeployment, progressDetails, progressCheckedAt],
   );
-
-  const handleViewDeployments = React.useCallback(() => {
-    onClose(true);
-    navigate(mcpDeploymentsUrl(selectedNamespace));
-  }, [onClose, navigate, selectedNamespace]);
 
   const hasValidName =
     !!displayNameValue &&
@@ -427,10 +426,11 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
           </Alert>
         ) : (
           <Form>
-            {!isEdit && isOpenShiftMcpServer ? (
+            {!isEdit ? (
               <McpDeployPrerequisites
                 prerequisites={prerequisites}
                 status={prerequisitesStatus}
+                isCheckingStatus={isCheckingPrerequisites}
                 namespace={selectedNamespace}
                 image={ociImageValue}
               />
@@ -496,6 +496,11 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
                   gatewaySelection,
                   getUsableGateways(readiness),
                 )}
+                isListenerLost={isListenerSelectionLost(
+                  gatewaySelection,
+                  getUsableGateways(readiness),
+                )}
+                onDismissLost={acceptGatewaySelection}
                 onSelect={setGatewaySelection}
                 namespace={selectedNamespace}
                 image={readinessImage}
@@ -535,7 +540,8 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
           <>
             <Button
               variant="primary"
-              onClick={handleViewDeployments}
+              component={(props) => <Link {...props} to={mcpDeploymentsUrl(selectedNamespace)} />}
+              onClick={() => onClose(true)}
               data-testid="mcp-deploy-view-deployments-button"
             >
               View deployments

@@ -11,7 +11,7 @@ import {
 export const convertMcpDeploymentToK8sResource = (
   deployment: McpDeployment,
 ): K8sResourceCommon => ({
-  apiVersion: 'mcp.x-k8s.io/v1alpha1',
+  apiVersion: 'mcp.x-k8s.io/v1beta1',
   kind: 'MCPServer',
   metadata: { name: deployment.name },
 });
@@ -25,9 +25,12 @@ export const isConditionTrue = (condition: McpDeploymentCondition | undefined): 
   condition?.status === McpConditionStatus.TRUE;
 
 /**
- * The server's overall readiness as a v1alpha1 Ready condition. v1beta1 MCPServers report
- * Available and Verified instead, so Ready is rebuilt from them the way the MCP lifecycle
- * operator converts v1beta1 status to v1alpha1.
+ * The server's overall readiness as a v1alpha1 Ready condition, and the one rule for whether
+ * a server is running, used by the deployments table and by the deploy modal alike.
+ *
+ * v1beta1 MCPServers report Available and Verified instead of Ready. A server is ready once
+ * its workload is available and the MCP handshake is verified. Available alone is not enough:
+ * the operator only attempts the handshake after that, and it may still fail.
  */
 export const getReadyCondition = (
   conditions: McpDeploymentCondition[],
@@ -56,7 +59,24 @@ export const getReadyCondition = (
       reason: McpReadyReason.AVAILABLE,
     };
   }
+  // Available, with the handshake's result still to come. A server scaled to zero is never
+  // handshaken, so its Available condition stands as it is.
+  if (isConditionTrue(available) && available?.reason !== McpReadyReason.SCALED_TO_ZERO) {
+    return {
+      ...available,
+      type: McpConditionType.READY,
+      status: McpConditionStatus.FALSE,
+      reason: McpReadyReason.INITIALIZING,
+      message: 'The server is available. Waiting for the MCP handshake.',
+    };
+  }
   return available ? { ...available, type: McpConditionType.READY } : undefined;
+};
+
+/** Whether the server is up and has answered the MCP handshake. */
+export const isMcpServerRunning = (conditions: McpDeploymentCondition[]): boolean => {
+  const ready = getReadyCondition(conditions);
+  return isConditionTrue(ready) && ready?.reason !== McpReadyReason.SCALED_TO_ZERO;
 };
 
 export const getConnectionUrl = (deployment: McpDeployment): string | undefined => {

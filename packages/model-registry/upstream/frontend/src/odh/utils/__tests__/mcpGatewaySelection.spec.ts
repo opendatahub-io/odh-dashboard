@@ -7,6 +7,7 @@ import {
   getDefaultListener,
   getSelectableListeners,
   isGatewaySelectionLost,
+  isListenerSelectionLost,
   getUsableGateways,
   getGatewayFieldState,
   getGatewayOptionDescription,
@@ -39,10 +40,19 @@ describe('getGatewayFieldState', () => {
     ).toBe(McpGatewayFieldState.FORBIDDEN);
   });
 
-  it('should report an error before anything else', () => {
-    expect(
-      getGatewayFieldState({ gatewayRequired: true, deployable: true }, true, new Error('x')),
-    ).toBe(McpGatewayFieldState.ERROR);
+  it('should report an error when the first check fails', () => {
+    expect(getGatewayFieldState(null, false, new Error('x'))).toBe(McpGatewayFieldState.ERROR);
+  });
+
+  it('should keep the last answer when a later check fails', () => {
+    const lastAnswer = {
+      gatewayRequired: true,
+      deployable: true,
+      gateways: [gateway('a', [wildcardListener])],
+    };
+    expect(getGatewayFieldState(lastAnswer, true, new Error('x'))).toBe(
+      McpGatewayFieldState.SINGLE,
+    );
   });
 
   it('should report loading until readiness is loaded', () => {
@@ -147,6 +157,36 @@ describe('getDefaultListener', () => {
     expect(
       getDefaultListener(gateway('a', [publicListener, listener('other', 'other.example.com')])),
     ).toBeUndefined();
+  });
+});
+
+describe('isListenerSelectionLost', () => {
+  const team = listener('team', '*.team.mcp.local');
+  const chosen = { extensionName: 'a-extension', extensionNamespace: 'gateway-system' };
+
+  it('should be false when no listener was chosen', () => {
+    expect(isListenerSelectionLost(undefined, [gateway('a', [wildcardListener])])).toBe(false);
+    expect(isListenerSelectionLost(chosen, [gateway('a', [wildcardListener])])).toBe(false);
+  });
+
+  it('should be false while the chosen listener is still offered', () => {
+    expect(
+      isListenerSelectionLost({ ...chosen, listener: 'team' }, [
+        gateway('a', [wildcardListener, team]),
+      ]),
+    ).toBe(false);
+  });
+
+  it('should be true once the chosen listener is gone from its gateway', () => {
+    expect(
+      isListenerSelectionLost({ ...chosen, listener: 'team' }, [gateway('a', [wildcardListener])]),
+    ).toBe(true);
+  });
+
+  it('should leave a gateway that is gone to the gateway warning', () => {
+    expect(
+      isListenerSelectionLost({ ...chosen, listener: 'team' }, [gateway('b', [wildcardListener])]),
+    ).toBe(false);
   });
 });
 

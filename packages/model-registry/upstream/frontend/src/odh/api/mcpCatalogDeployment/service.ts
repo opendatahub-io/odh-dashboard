@@ -48,7 +48,7 @@ export const getMcpDeployReadiness =
         throw new Error('Invalid response format');
       });
 
-/** Which of the named ServiceAccounts and ConfigMaps exist in a namespace. */
+/** Which of the named ServiceAccounts, ConfigMaps and Secrets exist in a namespace. */
 export const getMcpDeployPrerequisites =
   (hostPath: string, queryParams: Record<string, unknown> = {}) =>
   (opts: APIOptions, names: McpPrerequisiteNames): Promise<McpDeployPrerequisitesStatus> =>
@@ -62,6 +62,7 @@ export const getMcpDeployPrerequisites =
             serviceAccount: names.serviceAccounts.join(','),
           }),
           ...(names.configMaps.length > 0 && { configMap: names.configMaps.join(',') }),
+          ...(names.secrets.length > 0 && { secret: names.secrets.join(',') }),
         },
         opts,
       ),

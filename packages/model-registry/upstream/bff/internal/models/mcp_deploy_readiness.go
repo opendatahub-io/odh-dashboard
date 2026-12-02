@@ -66,8 +66,16 @@ type McpPrerequisiteStatus struct {
 	State McpPrerequisiteState `json:"state"`
 }
 
+// McpPrerequisiteNames are the objects an MCP server needs in a namespace, by kind.
+type McpPrerequisiteNames struct {
+	ServiceAccounts []string
+	ConfigMaps      []string
+	Secrets         []string
+}
+
 // McpDeployPrerequisitesStatus says which of an MCP server's prerequisites exist in a namespace.
 type McpDeployPrerequisitesStatus struct {
 	ServiceAccounts []McpPrerequisiteStatus `json:"serviceAccounts"`
 	ConfigMaps      []McpPrerequisiteStatus `json:"configMaps"`
+	Secrets         []McpPrerequisiteStatus `json:"secrets"`
 }

@@ -1152,8 +1152,8 @@ paths:
 
   /api/v1/mcp_deploy_prerequisites:
     description: >-
-      The REST endpoint/path used to check which of an MCP server's prerequisite ServiceAccounts
-      and ConfigMaps exist in a namespace (downstream-only).
+      The REST endpoint/path used to check which of an MCP server's prerequisite ServiceAccounts,
+      ConfigMaps and Secrets exist in a namespace (downstream-only).
     get:
       summary: Check which MCP server prerequisites exist in a namespace
       tags:
@@ -1187,6 +1187,20 @@ paths:
               type: string
           style: form
           explode: true
+        - name: secret
+          in: query
+          required: false
+          description: >-
+            Name of a Secret to look for. Repeat the parameter or separate names with commas;
+            at most 10 names in all. Only whether the Secret exists is reported; its contents
+            are never read.
+          schema:
+            type: array
+            maxItems: 10
+            items:
+              type: string
+          style: form
+          explode: true
       responses:
         "200":
           $ref: "#/components/responses/McpDeployPrerequisitesStatusResponse"
@@ -1206,7 +1220,7 @@ paths:
           $ref: "#/components/responses/InternalServerError"
       operationId: getMcpDeployPrerequisites
       description: >-
-        Reports, for each named ServiceAccount and ConfigMap, whether it exists in the namespace.
+        Reports, for each named ServiceAccount, ConfigMap and Secret, whether it exists in the namespace.
         Names must be valid Kubernetes object names; repeated names are reported once. The caller
         must be allowed to create `mcpservers` in the namespace. A name that can't be read is
         reported as `unknown` rather than failing the request. When the BFF runs with the
@@ -1215,8 +1229,34 @@ paths:
 
   /api/v1/mcp_deployments:
     description: >-
-      The REST endpoint/path used to deploy MCP servers as `MCPServer` resources
+      The REST endpoint/path used to list and deploy MCP servers as `MCPServer` resources
       (downstream-only).
+    get:
+      summary: List the MCP servers deployed in a namespace
+      tags:
+        - MCPCatalogService
+      parameters:
+        - $ref: "#/components/parameters/kubeflowUserId"
+        - $ref: "#/components/parameters/namespace"
+      responses:
+        "200":
+          $ref: "#/components/responses/McpDeploymentListResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: The caller cannot list MCP servers in the namespace.
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      operationId: listMcpDeployments
+      description: >-
+        Lists the `MCPServer` resources in the namespace. A server deployed from the MCP
+        registry also carries the registry's display name for it, when that can be read.
     post:
       summary: Deploy an MCP server
       tags:
@@ -1266,7 +1306,128 @@ paths:
         sets `spec.gateway` to use it. `gatewayRef` must match a gateway and listener from
         the deploy readiness response. It is required for images that require an MCP gateway
         and rejected for all other images. The response's `configMaps` says, for each ConfigMap
-        the request asked for, whether it was created or was already in the namespace.
+        the request asked for, whether it was created or was already in the namespace. Nothing
+        is created unless every object passes a dry run first. If the create fails after that,
+        the `MCPServer` and its gateway ConfigMap are removed again; a ConfigMap created from
+        `configMaps` is shared with other servers in the namespace and is left in place.
+        A permission check that could not be made is reported as 500, not as 403.
+
+  /api/v1/mcp_deployments/{mcpDeploymentName}:
+    description: >-
+      The REST endpoint/path used to read, change and remove one deployed MCP server
+      (downstream-only).
+    parameters:
+      - name: mcpDeploymentName
+        in: path
+        required: true
+        description: Name of the `MCPServer`.
+        schema:
+          type: string
+    get:
+      summary: Get a deployed MCP server
+      tags:
+        - MCPCatalogService
+      parameters:
+        - $ref: "#/components/parameters/kubeflowUserId"
+        - $ref: "#/components/parameters/namespace"
+      responses:
+        "200":
+          $ref: "#/components/responses/McpDeploymentResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: The caller cannot read MCP servers in the namespace.
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      operationId: getMcpDeployment
+      description: >-
+        Returns the `MCPServer` with its conditions, which say how far its startup has got. A
+        server deployed from the MCP registry also carries the registry's display name for it,
+        when that can be read.
+    patch:
+      summary: Change a deployed MCP server
+      tags:
+        - MCPCatalogService
+      parameters:
+        - $ref: "#/components/parameters/kubeflowUserId"
+        - $ref: "#/components/parameters/namespace"
+      requestBody:
+        description: The fields to change.
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - data
+              properties:
+                data:
+                  $ref: "#/components/schemas/McpDeploymentUpdateRequest"
+        required: true
+      responses:
+        "200":
+          $ref: "#/components/responses/McpDeploymentResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: The caller cannot update MCP servers in the namespace.
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: >-
+            The new image requires an MCP gateway and the deployment has none, or no gateway
+            is available.
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      operationId: updateMcpDeployment
+      description: >-
+        Changes the fields given in the request and leaves the others as they are. The
+        gateway of a deployment cannot be changed: to move a server to another gateway,
+        deploy it again.
+    delete:
+      summary: Remove a deployed MCP server
+      tags:
+        - MCPCatalogService
+      parameters:
+        - $ref: "#/components/parameters/kubeflowUserId"
+        - $ref: "#/components/parameters/namespace"
+      responses:
+        "204":
+          description: The `MCPServer` was removed.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: The caller cannot delete MCP servers in the namespace.
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      operationId: deleteMcpDeployment
+      description: >-
+        Deletes the `MCPServer`. Its gateway ConfigMap is owned by it and is removed with it.
 
   /api/v1/mcp_deployments/{mcpDeploymentName}/progress:
     description: >-
@@ -4290,12 +4451,17 @@ components:
       required:
         - serviceAccounts
         - configMaps
+        - secrets
       properties:
         serviceAccounts:
           type: array
           items:
             $ref: "#/components/schemas/McpPrerequisiteStatus"
         configMaps:
+          type: array
+          items:
+            $ref: "#/components/schemas/McpPrerequisiteStatus"
+        secrets:
           type: array
           items:
             $ref: "#/components/schemas/McpPrerequisiteStatus"
@@ -4551,6 +4717,40 @@ components:
               created:
                 type: boolean
                 description: False when the namespace already had the ConfigMap.
+    McpDeploymentList:
+      description: The MCP servers deployed in a namespace.
+      type: object
+      required:
+        - items
+        - size
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/McpDeployment"
+        size:
+          type: integer
+          format: int32
+          description: Number of items.
+    McpDeploymentUpdateRequest:
+      description: >-
+        The fields of a deployed MCP server to change. A field left out keeps its value.
+      type: object
+      properties:
+        displayName:
+          type: string
+        serverName:
+          type: string
+        registryServer:
+          type: string
+        registryVersion:
+          type: string
+        image:
+          type: string
+          description: Container image to run.
+        yaml:
+          type: string
+          description: The server's `config` and `runtime` settings as YAML.
     McpProgressItem:
       description: How far one part of a deployment's startup has got.
       type: object
@@ -4589,6 +4789,12 @@ components:
           type: string
         timestamp:
           type: string
+          description: >-
+            When the event was last seen. Kubernetes records a repeated event as one object
+            whose last time moves.
+        firstTimestamp:
+          type: string
+          description: When the event was first seen.
         kind:
           type: string
           description: Kind of the object the event is about.
@@ -4623,6 +4829,12 @@ components:
           description: The workload's events, oldest first.
           items:
             $ref: "#/components/schemas/McpDeploymentEvent"
+        checkedAt:
+          type: string
+          format: date-time
+          description: >-
+            When this was read, by the BFF's clock. Use it, not the client's clock, to tell how
+            long ago an event happened.
     McpToolList:
       description: List of MCP tools (with server context).
       allOf:
@@ -5690,6 +5902,15 @@ components:
               data:
                 $ref: "#/components/schemas/McpDeployment"
       description: A response containing a single deployed `MCPServer`.
+    McpDeploymentListResponse:
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data:
+                $ref: "#/components/schemas/McpDeploymentList"
+      description: A response containing the MCP servers deployed in a namespace.
     McpDeploymentProgressResponse:
       content:
         application/json:
