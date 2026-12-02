@@ -4,6 +4,7 @@ import { screen, fireEvent, type RenderOptions } from '@testing-library/react';
 import { PluginStoreProvider } from '@openshift/dynamic-plugin-sdk';
 import { PluginStore } from '@odh-dashboard/plugin-core';
 import { KueueWorkloadStatus } from '@odh-dashboard/k8s-core/kueue/types';
+import { KUEUE_QUEUE_LABEL } from '@odh-dashboard/k8s-core/kueue/workloadStatus';
 import type { Deployment, DeploymentCondition } from '../../../../extension-points';
 import { ModelDeploymentState } from '../../../shared/types';
 import DeploymentStatusModal from '../DeploymentStatusModal';
@@ -272,6 +273,35 @@ describe('DeploymentStatusModal', () => {
     ).toBeTruthy();
   });
 
+  it('should use the workload reason for the queued alert', () => {
+    const deployment = createMockDeployment([], {
+      kueueStatus: {
+        status: KueueWorkloadStatus.Queued,
+        message: 'namespace does not match the ClusterQueue namespace selector',
+        queueName: 'constrained-queue',
+      },
+    });
+
+    render(<DeploymentStatusModal deployment={deployment} onClose={jest.fn()} />);
+
+    expect(screen.getByTestId('deployment-status-kueue-alert')).toHaveTextContent(
+      'Queued: Waiting for resources in constrained-queue',
+    );
+  });
+
+  it('should use the model LocalQueue label when the workload queue name is missing', () => {
+    const deployment = createMockDeployment([], {
+      kueueStatus: { status: KueueWorkloadStatus.Queued, queuePosition: 2 },
+    });
+    deployment.model.metadata.labels = { [KUEUE_QUEUE_LABEL]: 'constrained-queue' };
+
+    render(<DeploymentStatusModal deployment={deployment} onClose={jest.fn()} />);
+
+    const alert = screen.getByTestId('deployment-status-kueue-alert');
+    expect(alert).toHaveTextContent('Queued: Waiting for quota in constrained-queue');
+    expect(alert).not.toHaveTextContent('2nd');
+  });
+
   it.each([
     ['Stopped', { isRunning: false, isStopped: true, isStarting: false, isStopping: false }],
     ['Stopping', { isRunning: false, isStopped: false, isStarting: false, isStopping: true }],
@@ -288,15 +318,24 @@ describe('DeploymentStatusModal', () => {
     expect(screen.queryByTestId('deployment-status-kueue-alert')).not.toBeInTheDocument();
   });
 
-  it('should show the admitted Kueue message without a queue position', () => {
+  it.each([
+    [ModelDeploymentState.LOADING, undefined],
+    [ModelDeploymentState.STANDBY, undefined],
+    [
+      ModelDeploymentState.UNKNOWN,
+      { isRunning: false, isStopped: false, isStarting: true, isStopping: false },
+    ],
+  ])('should show the admitted Kueue message when starting in state %s', (state, stoppedStates) => {
     const deployment = createMockDeployment([], {
-      state: ModelDeploymentState.LOADING,
+      state,
+      stoppedStates,
       kueueStatus: { status: KueueWorkloadStatus.Admitted, queueName: 'constrained-queue' },
     });
 
     render(<DeploymentStatusModal deployment={deployment} onClose={jest.fn()} />);
 
     const alert = screen.getByTestId('deployment-status-kueue-alert');
+    expect(screen.getByText('Starting')).toBeInTheDocument();
     expect(alert).toHaveTextContent(
       'Kueue has admitted this job, looking for available resources to start.',
     );

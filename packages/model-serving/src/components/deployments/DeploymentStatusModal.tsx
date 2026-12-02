@@ -54,6 +54,7 @@ import {
 import {
   appendModelDeploymentPodAdmissionSuffix,
   formatQueuePosition,
+  getHumanReadableKueueMessage,
   getQueuePosition,
 } from '@odh-dashboard/k8s-core/kueue/messageUtils';
 import {
@@ -64,6 +65,7 @@ import { ModelDeploymentState } from '@odh-dashboard/model-serving/shared';
 import DeploymentResourcesTab from './DeploymentResourcesTab';
 import DeploymentEventsTabContainer from './events/DeploymentEventsTabContainer';
 import { isModelServingEventsDiscovery } from '../../../extension-points';
+import { isModelDeploymentStarting } from '../../shared/components/ModelStatusIcon';
 import {
   DeploymentTrackingEvent,
   fireDeploymentStatusEvent,
@@ -242,7 +244,8 @@ const DeploymentProgressDisclaimer: React.FC = () => (
 
 const DeploymentKueueAlert: React.FC<{
   deploymentStatus?: DeploymentStatus | null;
-}> = ({ deploymentStatus }) => {
+  localQueueName?: string;
+}> = ({ deploymentStatus, localQueueName }) => {
   const kueueStatus = deploymentStatus?.kueueStatus;
   if (
     !kueueStatus ||
@@ -251,17 +254,16 @@ const DeploymentKueueAlert: React.FC<{
     (kueueStatus.status !== KueueWorkloadStatus.Queued &&
       kueueStatus.status !== KueueWorkloadStatus.Admitted) ||
     (kueueStatus.status === KueueWorkloadStatus.Admitted &&
-      deploymentStatus.state !== ModelDeploymentState.PENDING &&
-      deploymentStatus.state !== ModelDeploymentState.LOADING)
+      !isModelDeploymentStarting(deploymentStatus.state, deploymentStatus.stoppedStates))
   ) {
     return null;
   }
 
-  const { status, queueName } = kueueStatus;
+  const { status, message, queueName } = kueueStatus;
   const title = appendModelDeploymentPodAdmissionSuffix(
     status === KueueWorkloadStatus.Admitted
       ? 'Kueue has admitted this job, looking for available resources to start.'
-      : `Queued: Waiting for quota in ${queueName ?? 'the queue'}`,
+      : `Queued: ${getHumanReadableKueueMessage(status, message, queueName ?? localQueueName)}`,
     kueueStatus,
   );
   const queuePosition = getQueuePosition(kueueStatus);
@@ -398,7 +400,10 @@ const DeploymentStatusModal: React.FC<DeploymentStatusModalProps> = ({
       />
       <ModalBody>
         <Stack hasGutter>
-          <DeploymentKueueAlert deploymentStatus={deployment.status} />
+          <DeploymentKueueAlert
+            deploymentStatus={deployment.status}
+            localQueueName={localQueueName}
+          />
           <StackItem>
             <Tabs
               activeKey={activeTab}

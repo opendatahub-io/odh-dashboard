@@ -9,15 +9,15 @@ import { mockDscStatus } from '@odh-dashboard/plugin-core/__mocks__/mockDscStatu
 import { DataScienceStackComponent } from '@odh-dashboard/plugin-core/areas';
 import { mockInferenceServiceK8sResource } from '@odh-dashboard/model-serving/__mocks__/mockInferenceServiceK8sResource';
 import { ClusterQueueModel, WorkloadModel } from '@odh-dashboard/k8s-core/api/models';
-import { asProductAdminUser } from '../../../utils/mockUsers';
-import { modelServingGlobal } from '../../../pages/modelServing';
+import { asProductAdminUser } from '@odh-dashboard/cypress/cypress/utils/mockUsers';
+import { modelServingGlobal } from '@odh-dashboard/cypress/cypress/pages/modelServing';
 import {
   InferenceServiceModel,
   LLMInferenceServiceModel,
   ProjectModel,
   SelfSubjectAccessReviewModel,
   ServingRuntimeModel,
-} from '../../../utils/models';
+} from '@odh-dashboard/cypress/cypress/utils/models';
 
 const MODEL_NAME = 'Test Kueue Model';
 const QUEUE_NAME = 'constrained-queue';
