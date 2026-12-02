@@ -122,7 +122,9 @@
     "./context/HardwareProfilesContext",
     "./context/WorkingProjectContext",
     "./contexts/NotificationContext",
-    "./contexts/NotificationWatcherContext"
+    "./contexts/NotificationWatcherContext",
+    "./hooks/useK8sWatchResourceList",
+    "./watch"
   ],
   "scripts": {
     "lint": "eslint .",
