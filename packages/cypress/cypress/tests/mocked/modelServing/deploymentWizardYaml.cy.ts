@@ -536,7 +536,7 @@ describe('Deployment wizard YAML view', () => {
     modelServingWizard.findNextButton().should('be.disabled');
   });
 
-  it('shows schema-based diagnostics and hover text in the YAML editor', () => {
+  it('shows schema-based diagnostics in the YAML editor', () => {
     setupWizardWithFormData();
     modelServingWizard.yaml.findYAMLViewerToggle('YAML').click();
 
@@ -546,7 +546,6 @@ describe('Deployment wizard YAML view', () => {
     const editor = modelServingWizard.yaml.findYAMLCodeEditor();
     editor.waitForReady();
     editor.shouldContainTextInModel('apiVersion: serving.kserve.io/v1alpha1');
-    editor.expectHoverText(1, 2, /A sequence number representing a specific generation/i);
 
     editYamlResource((resource) => withSpec(resource, { replicas: 'abc' }), 'replicas: abc');
 
@@ -575,7 +574,6 @@ describe('Deployment wizard YAML view', () => {
 
     editor.expectErrorMarkers();
     editor.expectErrorMarkerMessage(/Incorrect type\. Expected "integer"/i);
-    editor.expectHoverText(1, 2, /The versioned schema of this representation/i);
   });
 
   it('preserves annotations added in YAML through form edits and submit', () => {

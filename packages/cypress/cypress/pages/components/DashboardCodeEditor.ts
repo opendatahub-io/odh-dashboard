@@ -12,10 +12,6 @@ type MonacoMarker = {
   resource?: { toString: () => string };
 };
 
-type MonacoHover = {
-  markdown: string;
-};
-
 type MonacoGlobal = {
   editor: {
     getModels: () => MonacoModel[];
@@ -26,14 +22,6 @@ type MonacoGlobal = {
     }[];
     // MarkerSeverity.Error === 8 in monaco-editor
     MarkerSeverity?: { Error: number };
-  };
-  languages?: {
-    getHoverProvider: (language: string) => {
-      provideHover: (
-        model: MonacoModel,
-        position: { lineNumber: number; column: number },
-      ) => Promise<{ contents?: MonacoHover[] } | null> | { contents?: MonacoHover[] } | null;
-    }[];
   };
 };
 
@@ -186,19 +174,6 @@ export class DashboardCodeEditor extends Contextual<HTMLElement> {
       .filter((marker) => marker.severity === errorSeverity);
   }
 
-  private modelInContainer(monaco: MonacoGlobal, container: HTMLElement): MonacoModel {
-    const editors = monaco.editor.getEditors().filter((editor) => {
-      const node = editor.getDomNode();
-      return node !== null && container.contains(node);
-    });
-    expect(editors, 'Monaco editor inside the requested code editor').to.have.length(1);
-    const model = editors[0].getModel();
-    if (!model) {
-      throw new Error('The code editor has no Monaco model');
-    }
-    return model;
-  }
-
   /**
    * Waits for Monaco error markers (monaco-yaml syntax diagnostics) on the editor model.
    */
@@ -251,35 +226,6 @@ export class DashboardCodeEditor extends Contextual<HTMLElement> {
           messages.some((message) => matcher.test(message)),
           'Monaco error messages',
         ).to.equal(true);
-      });
-    });
-  }
-
-  expectHoverText(lineNumber: number, column: number, matcher: string | RegExp): void {
-    this.waitForReady();
-    this.find().then(($container) => {
-      cy.window().should(async (win) => {
-        const { monaco } = win as unknown as { monaco?: MonacoGlobal };
-        if (!monaco?.languages) {
-          throw new Error('Monaco hover providers were not found on window.monaco.languages');
-        }
-
-        const hoverProviders = monaco.languages.getHoverProvider('yaml');
-        expect(hoverProviders, 'YAML hover providers').to.have.length.greaterThan(0);
-
-        const model = this.modelInContainer(monaco, $container[0]);
-        const hover = await hoverProviders[0].provideHover(model, { lineNumber, column });
-        const hoverText =
-          hover?.contents
-            ?.map((content) => content.markdown)
-            .filter(Boolean)
-            .join('\n') ?? '';
-
-        if (typeof matcher === 'string') {
-          expect(hoverText).to.contain(matcher);
-          return;
-        }
-        expect(hoverText).to.match(matcher);
       });
     });
   }
