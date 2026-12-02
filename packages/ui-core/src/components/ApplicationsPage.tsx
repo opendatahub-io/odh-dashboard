@@ -61,7 +61,11 @@ const ApplicationsPage: React.FC<ApplicationsPageProps> = ({
   noTitle,
 }) => {
   const renderHeader = () => (
-    <PageSection hasBodyWrapper={false} className="odh-dashboard-applications-page-header">
+    <PageSection
+      hasBodyWrapper={false}
+      className="odh-dashboard-applications-page-header"
+      data-testid="app-page-header"
+    >
       <Stack hasGutter>
         <StackItem>
           <Flex
@@ -103,6 +107,7 @@ const ApplicationsPage: React.FC<ApplicationsPageProps> = ({
             titleText={errorMessage !== undefined ? errorMessage : 'Error loading components'}
             variant={EmptyStateVariant.lg}
             data-id="error-empty-state"
+            data-testid="error-empty-state"
           >
             <EmptyStateBody data-testid="error-empty-state-body">
               {loadError.message}
@@ -123,6 +128,7 @@ const ApplicationsPage: React.FC<ApplicationsPageProps> = ({
               titleText="Loading"
               variant={EmptyStateVariant.lg}
               data-id="loading-empty-state"
+              data-testid="loading-empty-state"
             >
               <Spinner size="xl" />
             </EmptyState>

@@ -162,6 +162,18 @@ export const topologyConfigsExtensions: TopologyConfigsExtensionsType[] = [
       required: [SupportedArea.LLMD_SERVING, SupportedArea.LLMD_TOPOLOGY_CONFIGS],
     },
   } satisfies WizardFieldExtractorExtension<AdvancedRoutingFieldData, LLMdDeployment>,
+  {
+    type: 'model-serving.deployment/wizard-field-deployment-functions',
+    properties: {
+      fieldId: 'llmd-serving/advanced-routing',
+      platform: SupportedArea.LLMD_SERVING,
+      preDeploy: () => import('../src/deployments/topology').then((m) => m.preDeployRoutingConfig),
+      postDeploy: null,
+    },
+    flags: {
+      required: [SupportedArea.LLMD_SERVING, SupportedArea.LLMD_TOPOLOGY_CONFIGS],
+    },
+  } satisfies WizardFieldDeploymentFunctionsExtension<AdvancedRoutingFieldData, LLMdDeployment>,
   // ─── Inference service config ─────────────────────────────
   {
     type: 'model-serving.deployment/wizard-field',

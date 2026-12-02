@@ -1288,6 +1288,60 @@ describe('Model Serving LLMD', () => {
       modelServingWizardEdit.findServingRuntimeVersionLabel().should('not.exist');
     });
 
+    (['llm-inference-service-simple-vllm', 'llm-inference-service-llmd'] as const).forEach(
+      (method) => {
+        it(`should initialize accelerator selection before showing controls for ${method}`, () => {
+          initVLLMOnMaaSIntercepts();
+          modelServingGlobal.visit('test-project');
+          modelServingGlobal.findDeployModelButton().click();
+          modelServingWizard.findModelLocationSelectOption(ModelLocationSelectOption.URI).click();
+          modelServingWizard.findUrilocationInput().type('hf://test/model');
+          modelServingWizard.findSaveConnectionCheckbox().uncheck();
+          modelServingWizard.findModelTypeSelectOption(ModelTypeLabel.GENERATIVE).click();
+          modelServingWizard.findNextButton().should('be.enabled').click();
+          modelServingWizard.selectDeploymentMethodByKey('legacy');
+          modelServingWizard.selectProfileContaining('GPU Profile');
+
+          let releaseConfigs: () => void = () => {
+            throw new Error('Config response gate was not initialized');
+          };
+          const configsReady = new Promise<void>((resolve) => {
+            releaseConfigs = resolve;
+          });
+          cy.intercept(
+            {
+              method: 'GET',
+              pathname: '**/namespaces/opendatahub/llminferenceserviceconfigs',
+              query: { labelSelector: 'opendatahub.io/config-type=accelerator' },
+            },
+            (req) =>
+              configsReady.then(() => {
+                req.reply(
+                  mockK8sResourceList([
+                    mockLLMInferenceServiceConfigK8sResource({
+                      name: 'gpu-config',
+                      displayName: 'GPU accelerator config',
+                      recommendedAccelerators: '["nvidia.com/gpu"]',
+                    }),
+                  ]),
+                );
+              }),
+          );
+          modelServingWizard.selectDeploymentMethodByKey(method);
+          cy.findByText('Loading accelerator configurations').should('exist');
+          cy.findByText('Accelerator configuration', { exact: true }).should('be.visible');
+          modelServingWizard.findModelServerManualSelectRadio().should('not.exist');
+          cy.then(() => releaseConfigs());
+          modelServingWizard.findModelServerAutoSelectRadio().should('be.checked');
+          modelServingWizard
+            .findModelServerAutoSelectSuggestion()
+            .should('contain.text', 'GPU accelerator config');
+          modelServingWizard.findModelServerManualSelectRadio().check().should('be.checked');
+          modelServingWizard.findServingRuntimeTemplateSearchSelector().should('be.visible');
+        });
+      },
+    );
+
     it('Deploy vLLM using LLMInferenceServiceConfig', () => {
       const deploymentName = 'test-vllm-config-deploy';
 
