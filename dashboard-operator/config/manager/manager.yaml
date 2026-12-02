@@ -32,9 +32,11 @@ spec:
           # the image-shipped tree on a writable emptyDir so the manager's root
           # filesystem can remain read-only.
           command:
-            - /bin/sh
-            - -c
-            - cp -R /opt/manifests/dashboard/. /var/lib/odh-dashboard/manifests/
+            - cp
+          args:
+            - -R
+            - /opt/manifests/dashboard/.
+            - /var/lib/odh-dashboard/manifests/
           securityContext:
             allowPrivilegeEscalation: false
             runAsNonRoot: true

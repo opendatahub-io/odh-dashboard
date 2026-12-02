@@ -98,6 +98,8 @@ func TestConfigRuntimeHardening(t *testing.T) {
 			require.Equal(t, corev1.PullAlways, mgr.ImagePullPolicy)
 			stage := initContainerByName(t, podSpec.InitContainers, "stage-manifests")
 			require.Equal(t, corev1.PullAlways, stage.ImagePullPolicy)
+			require.Equal(t, []string{"cp"}, stage.Command)
+			require.Equal(t, []string{"-R", "/opt/manifests/dashboard/.", "/var/lib/odh-dashboard/manifests/"}, stage.Args)
 			assertReadOnlyRoot(t, "manager", mgr)
 			assertReadOnlyRoot(t, "stage-manifests", stage)
 			require.True(t, hasVolumeMount(mgr.VolumeMounts, "manifests", "/var/lib/odh-dashboard/manifests"))
