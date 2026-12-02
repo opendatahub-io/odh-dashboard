@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/julienschmidt/httprouter"
@@ -33,6 +34,7 @@ type mcpDeploymentRepository interface {
 	List(ctx context.Context, client k8s.KubernetesClientInterface, namespace string) (models.McpDeploymentList, error)
 	Get(ctx context.Context, client k8s.KubernetesClientInterface, namespace string, name string) (models.McpDeployment, error)
 	Create(ctx context.Context, client k8s.KubernetesClientInterface, namespace string, req models.McpDeploymentCreateRequest) (models.McpDeployment, error)
+	GatewayRef(ctx context.Context, client k8s.KubernetesClientInterface, namespace string, configRef string) (models.McpDeploymentGatewayRef, error)
 	Update(ctx context.Context, client k8s.KubernetesClientInterface, namespace string, name string, req models.McpDeploymentUpdateRequest) (models.McpDeployment, error)
 	Delete(ctx context.Context, client k8s.KubernetesClientInterface, namespace string, name string) error
 }
@@ -132,18 +134,80 @@ func overrideMcpDeploymentGet(app *api.App, buildDefault func() httprouter.Handl
 	})
 }
 
-func handleMcpDeploymentError(app *api.App, w http.ResponseWriter, r *http.Request, err error) {
+func mcpDeploymentErrorStatus(err error) int {
 	switch {
-	case errors.Is(err, redhatrepos.ErrMcpDeploymentValidation):
-		app.BadRequest(w, r, err)
+	case errors.Is(err, redhatrepos.ErrMcpDeploymentValidation), apierrors.IsInvalid(err), apierrors.IsBadRequest(err):
+		return http.StatusBadRequest
 	case errors.Is(err, redhatrepos.ErrMcpDeploymentNotFound):
-		app.NotFound(w, r)
+		return http.StatusNotFound
 	case errors.Is(err, redhatrepos.ErrMcpDeploymentConflict):
+		return http.StatusConflict
+	case apierrors.IsForbidden(err), apierrors.IsUnauthorized(err):
+		return http.StatusForbidden
+	default:
+		return http.StatusInternalServerError
+	}
+}
+
+func handleMcpDeploymentError(app *api.App, w http.ResponseWriter, r *http.Request, err error) {
+	switch mcpDeploymentErrorStatus(err) {
+	case http.StatusBadRequest:
+		// When the API server refused the object, its message says which field and why.
+		app.BadRequest(w, r, errors.New(kubernetesStatusMessage(err)))
+	case http.StatusNotFound:
+		app.NotFound(w, r)
+	case http.StatusConflict:
 		app.Conflict(w, r, err.Error())
-	case apierrors.IsForbidden(err) || apierrors.IsUnauthorized(err):
+	case http.StatusForbidden:
 		app.Forbidden(w, r, err.Error())
 	default:
 		app.ServerError(w, r, err)
+	}
+}
+
+func kubernetesStatusMessage(err error) string {
+	var status apierrors.APIStatus
+	if errors.As(err, &status) && status.Status().Message != "" {
+		return status.Status().Message
+	}
+	return err.Error()
+}
+
+// mcpCreateLeftoverEnvelope is the body of a failed create that left objects behind. The
+// status is that of the failure itself; the message and leftovers say what is still there.
+type mcpCreateLeftoverEnvelope struct {
+	Error mcpCreateLeftoverBody `json:"error"`
+}
+
+type mcpCreateLeftoverBody struct {
+	Code      string                          `json:"code"`
+	Message   string                          `json:"message"`
+	Leftovers []redhatrepos.McpLeftoverObject `json:"leftovers"`
+}
+
+func mcpCreateLeftoverMessage(leftovers []redhatrepos.McpLeftoverObject) string {
+	sentences := []string{"The MCP server was not deployed."}
+	for _, l := range leftovers {
+		if l.Unconfirmed {
+			sentences = append(sentences, fmt.Sprintf("%s %q may have been created in project %q.", l.Kind, l.Name, l.Namespace))
+			continue
+		}
+		sentences = append(sentences, fmt.Sprintf("%s %q was left in project %q.", l.Kind, l.Name, l.Namespace))
+	}
+	return strings.Join(sentences, " ")
+}
+
+func writeMcpCreateLeftover(app *api.App, w http.ResponseWriter, r *http.Request, leftover *redhatrepos.McpCreateLeftoverError) {
+	app.LogError(r, leftover)
+	status := mcpDeploymentErrorStatus(leftover)
+	body := mcpCreateLeftoverEnvelope{Error: mcpCreateLeftoverBody{
+		Code:      strconv.Itoa(status),
+		Message:   mcpCreateLeftoverMessage(leftover.Leftovers),
+		Leftovers: leftover.Leftovers,
+	}}
+	if err := app.WriteJSON(w, status, body, nil); err != nil {
+		app.LogError(r, err)
+		w.WriteHeader(status)
 	}
 }
 
@@ -154,6 +218,7 @@ func overrideMcpDeploymentCreate(app *api.App, buildDefault func() httprouter.Ha
 
 	repo := newMcpDeploymentRepository(app)
 	gatewayReader := newMcpLifecycleOperatorReader(app)
+	configMapsChecker := newConfigMapsAccessChecker(app)
 
 	return app.AttachNamespace(func(w http.ResponseWriter, r *http.Request, _ httprouter.Params) {
 		namespace, ok := namespaceFromContext(app, w, r)
@@ -176,23 +241,30 @@ func overrideMcpDeploymentCreate(app *api.App, buildDefault func() httprouter.Ha
 			return
 		}
 
-		// Enforce the MCP gateway prerequisite here as well as on the Deploy buttons, so no
-		// deploy entry point (catalog, MCP registry, or a direct API call) can skip it.
-		if mcpImageRequiresGateway(envelope.Data.Image) { //nolint:staticcheck // Deprecated helper is used until catalog metadata exists.
-			// The gateway status is read with the BFF service account, so confirm the caller
-			// may create here before revealing it, for every auth method.
-			if !requireMcpServersAccess(app, w, r, namespace, "create") {
-				return
-			}
-			readiness := evaluateMcpGatewayReadiness(r.Context(), app, gatewayReader, "namespace", namespace, "image", envelope.Data.Image)
-			if !readiness.Deployable {
-				app.Conflict(w, r, "This MCP server requires an MCP gateway. "+readiness.Message)
-				return
-			}
+		// A malformed request is a 400 whatever the gateways are, so check its shape first.
+		if err := redhatrepos.ValidateMcpDeploymentCreateRequest(envelope.Data); err != nil {
+			handleMcpDeploymentError(app, w, r, err)
+			return
+		}
+		if !checkMcpCreateGateway(app, w, r, gatewayReader, namespace, envelope.Data) {
+			return
+		}
+		createsConfigMaps := envelope.Data.GatewayRef != nil
+		if createsConfigMaps && !requireConfigMapsCreateAccessForInternalAuth(app, w, r, configMapsChecker, namespace) {
+			return
 		}
 
 		result, err := repo.Create(r.Context(), client, namespace, envelope.Data)
 		if err != nil {
+			var leftover *redhatrepos.McpCreateLeftoverError
+			if errors.As(err, &leftover) {
+				writeMcpCreateLeftover(app, w, r, leftover)
+				return
+			}
+			if resource, ok := forbiddenResource(err); ok {
+				writeMcpForbidden(app, w, r, namespace, models.McpMissingPermission{Verb: "create", Resource: resource})
+				return
+			}
 			handleMcpDeploymentError(app, w, r, err)
 			return
 		}
@@ -202,6 +274,77 @@ func overrideMcpDeploymentCreate(app *api.App, buildDefault func() httprouter.Ha
 			app.ServerError(w, r, err)
 		}
 	})
+}
+
+// checkMcpCreateGateway enforces the MCP gateway prerequisite on create, so no deploy entry
+// point (catalog, MCP registry, or a direct API call) can skip it, and checks that the
+// selected gateway and listener are still available. It writes the error response and
+// returns false when the create must not go ahead.
+func checkMcpCreateGateway(
+	app *api.App,
+	w http.ResponseWriter,
+	r *http.Request,
+	gatewayReader redhatrepos.MCPLifecycleOperatorReader,
+	namespace string,
+	req models.McpDeploymentCreateRequest,
+) bool {
+	gatewayRequired := mcpImageRequiresGateway(req.Image) //nolint:staticcheck // Deprecated helper is used until catalog metadata exists.
+	if !gatewayRequired {
+		if req.GatewayRef != nil {
+			app.BadRequest(w, r, errors.New("gatewayRef is only supported for MCP servers that require an MCP gateway"))
+			return false
+		}
+		return true
+	}
+	if req.GatewayRef == nil {
+		app.BadRequest(w, r, errors.New("this MCP server requires an MCP gateway: gatewayRef is required"))
+		return false
+	}
+
+	// The gateway status is read with the BFF service account, so confirm the caller may
+	// create here before revealing it, for every auth method.
+	if !requireMcpServersAccess(app, w, r, namespace, "create") {
+		return false
+	}
+	readiness := evaluateMcpGatewayReadiness(r.Context(), app, gatewayReader, "namespace", namespace, "image", req.Image)
+	if !readiness.Deployable {
+		app.Conflict(w, r, "This MCP server requires an MCP gateway. "+mcpGatewayNotUsableMessage(readiness.Reason))
+		return false
+	}
+	if !gatewayRefAvailable(readiness.Gateways, *req.GatewayRef) {
+		app.Conflict(w, r, "The selected MCP gateway or listener is no longer available.")
+		return false
+	}
+	return true
+}
+
+// mcpGatewayNotUsableMessage is the second sentence of a 409 from a create or an update. The
+// readiness answer carries only the reason: the deploy modal has its own text for each.
+func mcpGatewayNotUsableMessage(reason models.McpDeployReadinessReason) string {
+	switch reason {
+	case models.McpDeployReadinessOperatorNotReady:
+		return "The MCP lifecycle operator is not ready."
+	case models.McpDeployReadinessNoGatewayAvailable:
+		return "No MCP gateway is available on this cluster."
+	case models.McpDeployReadinessNoWildcardListener:
+		return "No MCP gateway on this cluster has a listener with a wildcard hostname."
+	default:
+		return "MCP gateway availability could not be determined."
+	}
+}
+
+func gatewayRefAvailable(gateways []models.McpAvailableGateway, ref models.McpDeploymentGatewayRef) bool {
+	for _, g := range gateways {
+		if g.ExtensionName != ref.ExtensionName || g.ExtensionNamespace != ref.ExtensionNamespace {
+			continue
+		}
+		for _, l := range g.Gateway.Listeners {
+			if l.Name == ref.Listener {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func overrideMcpDeploymentUpdate(app *api.App, buildDefault func() httprouter.Handle) httprouter.Handle {
@@ -258,10 +401,11 @@ func overrideMcpDeploymentUpdate(app *api.App, buildDefault func() httprouter.Ha
 
 // checkMcpImageChangeGateway enforces the MCP gateway prerequisite when an update switches
 // an existing deployment to an image that requires a gateway, so a direct PATCH cannot skip
-// the check on create. A deployment that already runs such an image keeps working: the edit
-// form always sends the current image, and blocking other edits (for example env vars)
-// while the gateway is down would not stop anything from being deployed. It writes the
-// error response and returns false when the update must not go ahead.
+// the check on create. Only a deployment whose own gateway is still usable can be switched.
+// A deployment that already runs such an image keeps working: the edit form always sends the
+// current image, and blocking other edits (for example env vars) while the gateway is down
+// would not stop anything from being deployed. It writes the error response and returns
+// false when the update must not go ahead.
 func checkMcpImageChangeGateway(
 	app *api.App,
 	w http.ResponseWriter,
@@ -291,10 +435,30 @@ func checkMcpImageChangeGateway(
 	if mcpImageRequiresGateway(current.Image) { //nolint:staticcheck // Deprecated helper is used until catalog metadata exists.
 		return true
 	}
+	// The gateway is chosen on create; an update cannot add one.
+	if current.Gateway == nil {
+		app.Conflict(w, r, "This MCP server requires an MCP gateway. This deployment has none, so deploy the server again and select a gateway.")
+		return false
+	}
 
 	readiness := evaluateMcpGatewayReadiness(r.Context(), app, gatewayReader, "namespace", namespace, "name", name, "image", *image)
 	if !readiness.Deployable {
-		app.Conflict(w, r, "This MCP server requires an MCP gateway. "+readiness.Message)
+		app.Conflict(w, r, "This MCP server requires an MCP gateway. "+mcpGatewayNotUsableMessage(readiness.Reason))
+		return false
+	}
+
+	// Another usable gateway does not help: the deployment keeps the one it was created with.
+	ref, err := repo.GatewayRef(r.Context(), client, namespace, current.Gateway.ConfigRef)
+	if errors.Is(err, redhatrepos.ErrMcpGatewayConfigNotFound) {
+		app.Conflict(w, r, "This MCP server requires an MCP gateway. The gateway configuration of this deployment is missing, so deploy the server again and select a gateway.")
+		return false
+	}
+	if err != nil {
+		handleMcpDeploymentError(app, w, r, err)
+		return false
+	}
+	if !gatewayRefAvailable(readiness.Gateways, ref) {
+		app.Conflict(w, r, "This MCP server requires an MCP gateway. The MCP gateway or listener that this deployment uses is no longer available.")
 		return false
 	}
 	return true

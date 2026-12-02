@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	k8s "github.com/kubeflow/hub/ui/bff/internal/integrations/kubernetes"
@@ -36,6 +37,8 @@ var mcpServerGVR = schema.GroupVersionResource{
 	Resource: "mcpservers",
 }
 
+var configMapGVR = schema.GroupVersionResource{Version: "v1", Resource: "configmaps"}
+
 const (
 	mcpServerAPIVersion          = "mcp.x-k8s.io/v1alpha1"
 	mcpServerKind                = "MCPServer"
@@ -44,14 +47,28 @@ const (
 	mcpRegistryServerAnnotation  = "mcp.opendatahub.io/registry-server"
 	mcpRegistryVersionAnnotation = "mcp.opendatahub.io/registry-version"
 	defaultMcpPort               = int32(8080)
+	dashboardResourceLabel       = "opendatahub.io/dashboard"
+	maxK8sNameLength             = 253
+	// How long a create may take to finish its work once objects exist, and how long
+	// undoing it may take after that.
+	mcpCreateTimeout   = 30 * time.Second
+	mcpRollbackTimeout = 15 * time.Second
 )
 
 type McpDeploymentRepository struct {
 	logger *slog.Logger
+	// Overridable in tests.
+	dynamicClientFor func(client k8s.KubernetesClientInterface) (dynamic.Interface, error)
+	randomSuffix     func() string
 }
 
 func NewMcpDeploymentRepository(logger *slog.Logger) *McpDeploymentRepository {
-	return &McpDeploymentRepository{logger: logger}
+	if logger == nil {
+		logger = slog.New(slog.DiscardHandler)
+	}
+	r := &McpDeploymentRepository{logger: logger, randomSuffix: func() string { return uuid.NewString()[:4] }}
+	r.dynamicClientFor = r.buildDynamicClient
+	return r
 }
 
 func (r *McpDeploymentRepository) buildDynamicClient(client k8s.KubernetesClientInterface) (dynamic.Interface, error) {
@@ -75,7 +92,7 @@ func (r *McpDeploymentRepository) List(
 		return models.McpDeploymentList{}, errors.New("namespace is required")
 	}
 
-	dyn, err := r.buildDynamicClient(client)
+	dyn, err := r.dynamicClientFor(client)
 	if err != nil {
 		return models.McpDeploymentList{}, err
 	}
@@ -111,7 +128,7 @@ func (r *McpDeploymentRepository) Get(
 		return models.McpDeployment{}, errors.New("namespace and name are required")
 	}
 
-	dyn, err := r.buildDynamicClient(client)
+	dyn, err := r.dynamicClientFor(client)
 	if err != nil {
 		return models.McpDeployment{}, err
 	}
@@ -141,7 +158,7 @@ func (r *McpDeploymentRepository) Create(
 		return models.McpDeployment{}, err
 	}
 
-	dyn, err := r.buildDynamicClient(client)
+	dyn, err := r.dynamicClientFor(client)
 	if err != nil {
 		return models.McpDeployment{}, err
 	}
@@ -151,20 +168,87 @@ func (r *McpDeploymentRepository) Create(
 		return models.McpDeployment{}, err
 	}
 
+	var gatewayConfigMap *unstructured.Unstructured
+	if req.GatewayRef != nil {
+		// The suffix also identifies this request's server after a create that timed out.
+		configMapName := mcpGatewayConfigMapName(server.Metadata.Name, r.randomSuffix())
+		server.Spec.Gateway = &models.MCPGatewaySpec{Provider: mcpGatewayProvider, ConfigRef: configMapName}
+		gatewayConfigMap = buildMcpGatewayConfigMap(namespace, configMapName, *req.GatewayRef)
+
+		// Fail on permissions or admission before anything exists that would need a rollback.
+		if _, err := dyn.Resource(configMapGVR).Namespace(namespace).Create(
+			ctx, gatewayConfigMap, metav1.CreateOptions{DryRun: []string{metav1.DryRunAll}},
+		); err != nil {
+			return models.McpDeployment{}, fmt.Errorf("failed to create gateway ConfigMap %q: %w", configMapName, err)
+		}
+	}
+
 	obj, err := convertMcpServerToUnstructured(server)
 	if err != nil {
 		return models.McpDeployment{}, err
 	}
+	// A taken name or a refused MCPServer also has to fail before anything is created.
+	if _, err := dyn.Resource(mcpServerGVR).Namespace(namespace).Create(
+		ctx, &obj, metav1.CreateOptions{DryRun: []string{metav1.DryRunAll}},
+	); err != nil {
+		return models.McpDeployment{}, mcpServerCreateError(err, server.Metadata.Name, namespace)
+	}
+
+	ctx, cancel := createWorkContext(ctx)
+	defer cancel()
+
+	// The ConfigMap comes first: the operator validates the MCPServer as soon as it exists
+	// and rejects it while the ConfigMap it refers to is missing.
+	made := mcpCreateRollback{namespace: namespace, serverName: server.Metadata.Name, server: mcpServerNotCreated}
+	if gatewayConfigMap != nil {
+		made.gatewayConfigMapName = gatewayConfigMap.GetName()
+		if _, err := dyn.Resource(configMapGVR).Namespace(namespace).Create(ctx, gatewayConfigMap, metav1.CreateOptions{}); err != nil {
+			createErr := fmt.Errorf("failed to create gateway ConfigMap %q: %w", made.gatewayConfigMapName, err)
+			// The name was free at the dry run, so a ConfigMap that has it now is someone else's.
+			if apierrors.IsAlreadyExists(err) {
+				return models.McpDeployment{}, createErr
+			}
+			// A create that failed may still have gone through, and the name is this request's alone.
+			return models.McpDeployment{}, r.rollbackCreate(dyn, made, createErr)
+		}
+	}
 
 	created, err := dyn.Resource(mcpServerGVR).Namespace(namespace).Create(ctx, &obj, metav1.CreateOptions{})
 	if err != nil {
-		if apierrors.IsAlreadyExists(err) {
-			return models.McpDeployment{}, fmt.Errorf("%w: %q in namespace %q", ErrMcpDeploymentConflict, server.Metadata.Name, namespace)
+		if made.gatewayConfigMapName != "" && !apierrors.IsAlreadyExists(err) {
+			made.server = mcpServerUnconfirmed
 		}
-		return models.McpDeployment{}, fmt.Errorf("failed to create MCPServer: %w", err)
+		return models.McpDeployment{}, r.rollbackCreate(dyn, made, mcpServerCreateError(err, server.Metadata.Name, namespace))
+	}
+	made.server = mcpServerCreated
+
+	// The gateway ConfigMap belongs to this server alone, so it is removed with it.
+	if gatewayConfigMap != nil {
+		if err := setMcpServerOwner(ctx, dyn, namespace, made.gatewayConfigMapName, created); err != nil {
+			ownerErr := fmt.Errorf("failed to set the owner of gateway ConfigMap %q: %w", made.gatewayConfigMapName, err)
+			return models.McpDeployment{}, r.rollbackCreate(dyn, made, ownerErr)
+		}
 	}
 
-	return convertUnstructuredToMcpDeployment(*created)
+	deployment, err := convertUnstructuredToMcpDeployment(*created)
+	if err != nil {
+		return models.McpDeployment{}, err
+	}
+	return deployment, nil
+}
+
+// createWorkContext is the context for the part of a create that makes objects. Finishing or
+// undoing that work must not be cut short when the caller goes away, so it ignores the
+// request's cancellation and has its own deadline.
+func createWorkContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), mcpCreateTimeout)
+}
+
+func mcpServerCreateError(err error, name, namespace string) error {
+	if apierrors.IsAlreadyExists(err) {
+		return fmt.Errorf("%w: %q in namespace %q", ErrMcpDeploymentConflict, name, namespace)
+	}
+	return fmt.Errorf("failed to create MCPServer: %w", err)
 }
 
 func (r *McpDeploymentRepository) Update(
@@ -178,7 +262,7 @@ func (r *McpDeploymentRepository) Update(
 		return models.McpDeployment{}, errors.New("namespace and name are required")
 	}
 
-	dyn, err := r.buildDynamicClient(client)
+	dyn, err := r.dynamicClientFor(client)
 	if err != nil {
 		return models.McpDeployment{}, err
 	}
@@ -216,7 +300,7 @@ func (r *McpDeploymentRepository) Delete(
 		return errors.New("namespace and name are required")
 	}
 
-	dyn, err := r.buildDynamicClient(client)
+	dyn, err := r.dynamicClientFor(client)
 	if err != nil {
 		return err
 	}
@@ -231,9 +315,18 @@ func (r *McpDeploymentRepository) Delete(
 	return nil
 }
 
+// ValidateMcpDeploymentCreateRequest checks the shape of a create request, so a handler can
+// reject a malformed one before it checks anything against the cluster.
+func ValidateMcpDeploymentCreateRequest(req models.McpDeploymentCreateRequest) error {
+	return validateCreateRequest(req)
+}
+
 func validateCreateRequest(req models.McpDeploymentCreateRequest) error {
 	if strings.TrimSpace(req.Image) == "" {
 		return fmt.Errorf("%w: image is required", ErrMcpDeploymentValidation)
+	}
+	if ref := req.GatewayRef; ref != nil && (ref.ExtensionName == "" || ref.ExtensionNamespace == "" || ref.Listener == "") {
+		return fmt.Errorf("%w: gatewayRef needs extensionName, extensionNamespace and listener", ErrMcpDeploymentValidation)
 	}
 	if req.Name != "" {
 		if err := validateMcpDeploymentName(req.Name); err != nil {
@@ -244,8 +337,8 @@ func validateCreateRequest(req models.McpDeploymentCreateRequest) error {
 }
 
 func validateMcpDeploymentName(name string) error {
-	if len(name) > 253 {
-		return fmt.Errorf("name must be no more than 253 characters")
+	if len(name) > maxK8sNameLength {
+		return fmt.Errorf("name must be no more than %d characters", maxK8sNameLength)
 	}
 	if !k8sNameRegexp.MatchString(name) {
 		return fmt.Errorf("name must consist of lowercase alphanumeric characters or '-', and must start and end with an alphanumeric character")
@@ -369,6 +462,13 @@ func convertUnstructuredToMcpDeployment(obj unstructured.Unstructured) (models.M
 		specBody.Runtime = server.Spec.Runtime
 	}
 	deployment.YAML = marshalSpecToYAML(specBody)
+
+	if server.Spec.Gateway != nil {
+		deployment.Gateway = &models.McpDeploymentGateway{
+			Provider:  server.Spec.Gateway.Provider,
+			ConfigRef: server.Spec.Gateway.ConfigRef,
+		}
+	}
 
 	deployment.Conditions = extractMcpServerConditions(obj)
 	deployment.Address = extractMcpServerAddress(obj)

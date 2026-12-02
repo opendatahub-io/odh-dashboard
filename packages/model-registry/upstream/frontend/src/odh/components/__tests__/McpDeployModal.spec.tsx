@@ -5,15 +5,29 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import McpDeployModal from '~/odh/components/McpDeployModal';
 import { createMcpDeployment, updateMcpDeployment } from '~/odh/api/mcpCatalogDeployment/service';
-import { McpDeployModalData } from '~/odh/types/mcpDeploymentTypes';
-import { mockMcpDeployment } from '~/__mocks__/mockMcpDeployment';
+import McpGatewayField from '~/odh/components/McpGatewayField';
+import useMcpDeployGateway from '~/odh/hooks/useMcpDeployGateway';
+import { McpDeployModalData, McpDeployReadinessReason } from '~/odh/types/mcpDeploymentTypes';
+import { McpGatewayState } from '~/odh/utils/mcpGatewaySelection';
+import { mockMcpAvailableGateway, mockMcpDeployment } from '~/__mocks__/mockMcpDeployment';
 
 jest.mock('~/odh/api/mcpCatalogDeployment/service', () => ({
   createMcpDeployment: jest.fn(),
   updateMcpDeployment: jest.fn(),
 }));
 
-jest.mock('@odh-dashboard/internal/app/ThemeContext', () => ({
+jest.mock('~/odh/hooks/useMcpDeployGateway', () => ({
+  __esModule: true,
+  default: jest.fn(),
+}));
+
+jest.mock('~/odh/components/McpGatewayField', () => ({
+  __esModule: true,
+  default: jest.fn(() => null),
+}));
+
+jest.mock('@odh-dashboard/ui-core', () => ({
+  ...jest.requireActual('@odh-dashboard/ui-core'),
   useThemeContext: () => ({ theme: 'light' }),
 }));
 
@@ -68,6 +82,13 @@ jest.mock('~/odh/components/NamespaceSelectorFieldWrapper', () => {
 
 const mockCreateMcpDeployment = jest.mocked(createMcpDeployment);
 const mockUpdateMcpDeployment = jest.mocked(updateMcpDeployment);
+const mockUseMcpDeployGateway = jest.mocked(useMcpDeployGateway);
+const mockMcpGatewayField = jest.mocked(McpGatewayField);
+const mockSelectGateway = jest.fn();
+
+const setGatewayState = (state: McpGatewayState): void => {
+  mockUseMcpDeployGateway.mockReturnValue({ state, select: mockSelectGateway });
+};
 
 const mockDeployment = () =>
   mockMcpDeployment({
@@ -89,6 +110,7 @@ const renderModal = (data?: McpDeployModalData, onDeployed?: jest.Mock, onClose 
 describe('McpDeployModal', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    setGatewayState({ type: 'not-applicable' });
   });
 
   it('should disable the OCI image field for catalog deployments', () => {
@@ -434,5 +456,207 @@ describe('McpDeployModal', () => {
     await userEvent.click(screen.getByTestId('modal-cancel-button'));
 
     expect(onClose).toHaveBeenCalledWith();
+  });
+});
+
+const OCP_IMAGE = 'registry.redhat.io/openshift-mcp/openshift-mcp-server-rhel9:1.1';
+const ocpCatalogData: McpDeployModalData = {
+  image: OCP_IMAGE,
+  displayName: 'OpenShift MCP',
+  serverName: 'openshift-mcp-server',
+  yaml: 'config:\n  port: 8080\n',
+};
+const ocpRegistryData: McpDeployModalData = {
+  image: OCP_IMAGE,
+  displayName: 'OpenShift MCP',
+  registryServer: 'io.example/openshift',
+  registryVersion: '1.0.0',
+  namespace: 'test-project',
+};
+
+const gateway = mockMcpAvailableGateway();
+const gatewaySelected: McpGatewayState = {
+  type: 'selectable',
+  gateways: [gateway],
+  selection: {
+    extensionName: 'mcp-gateway-extension',
+    extensionNamespace: 'gateway-system',
+    listener: 'mcps',
+  },
+};
+
+const getDeployButton = () => screen.getByTestId('modal-submit-button');
+
+const lastCreateRequest = () => {
+  const createCall = mockCreateMcpDeployment.mock.results[0].value as jest.Mock;
+  return createCall.mock.calls[0][1];
+};
+
+describe('McpDeployModal MCP gateway', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    setGatewayState({ type: 'not-applicable' });
+    mockCreateMcpDeployment.mockReturnValue(jest.fn().mockResolvedValue(mockDeployment()));
+  });
+
+  describe('what is checked', () => {
+    it('should check the image only once a project is selected in the catalog flow', async () => {
+      renderModal(ocpCatalogData);
+      expect(mockUseMcpDeployGateway).toHaveBeenLastCalledWith(undefined, OCP_IMAGE, 'catalog');
+
+      await userEvent.click(screen.getByTestId('mcp-deploy-namespace-select'));
+      expect(mockUseMcpDeployGateway).toHaveBeenLastCalledWith(
+        'test-project',
+        OCP_IMAGE,
+        'catalog',
+      );
+    });
+
+    it('should check the fixed project in the registry flow', () => {
+      renderModal(ocpRegistryData);
+      expect(mockUseMcpDeployGateway).toHaveBeenLastCalledWith(
+        'test-project',
+        OCP_IMAGE,
+        'registry',
+      );
+    });
+
+    it('should check the typed image in the registry flow once typing stops', async () => {
+      renderModal({ ...ocpRegistryData, image: '' });
+
+      await userEvent.type(screen.getByTestId('mcp-deploy-oci-image-input'), OCP_IMAGE);
+      // The state still belongs to the image checked before.
+      expect(getDeployButton()).toBeDisabled();
+      await waitFor(() =>
+        expect(mockUseMcpDeployGateway).toHaveBeenLastCalledWith(
+          'test-project',
+          OCP_IMAGE,
+          'registry',
+        ),
+      );
+      await waitFor(() => expect(getDeployButton()).toBeEnabled());
+    });
+
+    it('should check nothing when editing a deployment', () => {
+      renderModal({ name: 'my-server', namespace: 'test-project', image: OCP_IMAGE });
+      expect(mockUseMcpDeployGateway).toHaveBeenLastCalledWith(undefined, undefined, 'catalog');
+      expect(mockMcpGatewayField).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('the gateway field', () => {
+    it('should get the state and report selections to the hook', () => {
+      setGatewayState(gatewaySelected);
+      renderModal(ocpCatalogData);
+
+      expect(mockMcpGatewayField.mock.lastCall?.[0]).toEqual({
+        state: gatewaySelected,
+        isProjectFixed: false,
+        onSelect: mockSelectGateway,
+      });
+    });
+
+    it('should be told that the project is fixed in the registry flow', () => {
+      renderModal(ocpRegistryData);
+      expect(mockMcpGatewayField.mock.lastCall?.[0].isProjectFixed).toBe(true);
+    });
+  });
+
+  describe('Deploy', () => {
+    it.each<[string, McpGatewayState]>([
+      ['the check is running', { type: 'checking', isGatewayExpected: false }],
+      [
+        'no gateway can be used',
+        {
+          type: 'blocked',
+          reason: { type: 'unavailable', reason: McpDeployReadinessReason.NO_GATEWAY_AVAILABLE },
+        },
+      ],
+      ['the user may not deploy', { type: 'blocked', reason: { type: 'forbidden' } }],
+      ['the check failed', { type: 'blocked', reason: { type: 'check-failed' } }],
+      ['no gateway is selected', { type: 'selectable', gateways: [gateway] }],
+      [
+        'the selected listener was lost',
+        {
+          type: 'selectable',
+          gateways: [gateway],
+          selection: {
+            extensionName: 'mcp-gateway-extension',
+            extensionNamespace: 'gateway-system',
+          },
+          lost: 'listener',
+        },
+      ],
+    ])('should be blocked when %s', async (_name, state) => {
+      setGatewayState(state);
+      renderModal(ocpCatalogData);
+      await userEvent.click(screen.getByTestId('mcp-deploy-namespace-select'));
+
+      expect(getDeployButton()).toBeDisabled();
+    });
+
+    it('should send the selected gateway and listener', async () => {
+      setGatewayState(gatewaySelected);
+      renderModal(ocpCatalogData);
+      await userEvent.click(screen.getByTestId('mcp-deploy-namespace-select'));
+
+      await userEvent.click(getDeployButton());
+      await waitFor(() => expect(mockCreateMcpDeployment).toHaveBeenCalled());
+      expect(lastCreateRequest()).toEqual(
+        expect.objectContaining({
+          yaml: 'config:\n  port: 8080\n',
+          gatewayRef: {
+            extensionName: 'mcp-gateway-extension',
+            extensionNamespace: 'gateway-system',
+            listener: 'mcps',
+          },
+        }),
+      );
+    });
+
+    it('should send the selected gateway from the registry flow', async () => {
+      setGatewayState(gatewaySelected);
+      renderModal(ocpRegistryData);
+
+      await userEvent.click(getDeployButton());
+      await waitFor(() => expect(mockCreateMcpDeployment).toHaveBeenCalled());
+      expect(lastCreateRequest()).toEqual(
+        expect.objectContaining({
+          registryServer: 'io.example/openshift',
+          gatewayRef: {
+            extensionName: 'mcp-gateway-extension',
+            extensionNamespace: 'gateway-system',
+            listener: 'mcps',
+          },
+        }),
+      );
+    });
+
+    it('should send no gateway for an image that needs none', async () => {
+      renderModal({
+        image: 'quay.io/mcp/weather:1.2.0',
+        displayName: 'Weather',
+        serverName: 'weather',
+      });
+      await userEvent.click(screen.getByTestId('mcp-deploy-namespace-select'));
+
+      await userEvent.click(getDeployButton());
+      await waitFor(() => expect(mockCreateMcpDeployment).toHaveBeenCalled());
+      expect(lastCreateRequest()).toEqual(expect.objectContaining({ gatewayRef: undefined }));
+    });
+
+    it('should show what a failed deploy left behind and keep the form usable', async () => {
+      const leftBehind =
+        'The MCP server was not deployed. ConfigMap "openshift-mcp-server-gateway-1a2b" was left in project "test-project".';
+      setGatewayState(gatewaySelected);
+      mockCreateMcpDeployment.mockReturnValue(jest.fn().mockRejectedValue(new Error(leftBehind)));
+      renderModal(ocpCatalogData);
+      await userEvent.click(screen.getByTestId('mcp-deploy-namespace-select'));
+
+      await userEvent.click(getDeployButton());
+
+      expect(await screen.findByTestId('error-message-alert')).toHaveTextContent(leftBehind);
+      expect(getDeployButton()).toBeEnabled();
+    });
   });
 });

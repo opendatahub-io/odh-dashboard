@@ -27,6 +27,15 @@ type mockMcpDeploymentRepo struct {
 	createFn func(ctx context.Context, client k8s.KubernetesClientInterface, namespace string, req models.McpDeploymentCreateRequest) (models.McpDeployment, error)
 	updateFn func(ctx context.Context, client k8s.KubernetesClientInterface, namespace string, name string, req models.McpDeploymentUpdateRequest) (models.McpDeployment, error)
 	deleteFn func(ctx context.Context, client k8s.KubernetesClientInterface, namespace string, name string) error
+	// gatewayRefFn defaults to the gateway and wildcard listener of NewMockMCPLifecycleOperator.
+	gatewayRefFn func(ctx context.Context, client k8s.KubernetesClientInterface, namespace string, configRef string) (models.McpDeploymentGatewayRef, error)
+}
+
+func (m *mockMcpDeploymentRepo) GatewayRef(ctx context.Context, client k8s.KubernetesClientInterface, namespace string, configRef string) (models.McpDeploymentGatewayRef, error) {
+	if m.gatewayRefFn == nil {
+		return models.McpDeploymentGatewayRef{ExtensionName: "mcp-gateway-extension", ExtensionNamespace: "mcp-system", Listener: "mcps"}, nil
+	}
+	return m.gatewayRefFn(ctx, client, namespace, configRef)
 }
 
 func (m *mockMcpDeploymentRepo) List(ctx context.Context, client k8s.KubernetesClientInterface, namespace string) (models.McpDeploymentList, error) {
