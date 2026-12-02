@@ -272,7 +272,7 @@ func overrideMcpDeploymentCreate(app *api.App, buildDefault func() httprouter.Ha
 				return
 			}
 			if resource, ok := forbiddenResource(err); ok {
-				writeMcpForbidden(app, w, r, namespace, models.McpMissingPermission{Verb: "create", Resource: resource})
+				writeMcpForbidden(app, w, r, namespace, models.McpMissingPermission{Verb: refusedVerb(err), Resource: resource})
 				return
 			}
 			handleMcpDeploymentError(app, w, r, err)

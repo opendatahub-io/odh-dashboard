@@ -119,6 +119,18 @@ func TestMcpDeploymentCreateWithConfigMapsRefusedByAPIServerNamesTheResource(t *
 	}
 }
 
+// The lookup of a ConfigMap comes before any create and can be what the API server refuses.
+// The response then names the read, not a create the user may well be allowed.
+func TestMcpDeploymentCreateWithConfigMapsRefusedLookupNamesTheRead(t *testing.T) {
+	refused := apierrors.NewForbidden(schema.GroupResource{Resource: "configmaps"}, "server-config", errors.New("denied"))
+	rr := postConfigMapsCreate(t, &redhatrepos.McpLookupError{Err: fmt.Errorf("failed to check ConfigMap %q: %w", "server-config", refused)})
+
+	require.Equal(t, http.StatusForbidden, rr.Code, rr.Body.String())
+	forbidden := decodeMcpForbidden(t, rr.Body.Bytes())
+	assert.Equal(t, &models.McpMissingPermission{Verb: "get", Resource: "configmaps"}, forbidden.MissingPermission)
+	assert.Equal(t, "You don't have permission to view ConfigMaps in this project. Deploying this MCP server checks which of its ConfigMaps the project already has.", forbidden.Message)
+}
+
 // An object the API server refuses is the caller's to fix, so it is a 400 with the API
 // server's own message, not a 500.
 func TestMcpDeploymentCreateWithConfigMapsRefusedObjectIsBadRequest(t *testing.T) {

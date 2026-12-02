@@ -302,6 +302,16 @@ func configMapResults(requested []models.McpDeploymentConfigMap, created []strin
 // missingMcpConfigMaps returns the requested ConfigMaps the namespace doesn't have yet, each
 // already accepted by a dry-run create so permission or admission errors surface before
 // anything exists that would need a rollback. ConfigMaps that exist are left as they are.
+// McpLookupError is a failed read of an object that a create looks for before it makes
+// anything, so a refusal of it is not taken for a refusal to create.
+type McpLookupError struct {
+	Err error
+}
+
+func (e *McpLookupError) Error() string { return e.Err.Error() }
+
+func (e *McpLookupError) Unwrap() error { return e.Err }
+
 func missingMcpConfigMaps(
 	ctx context.Context,
 	dyn dynamic.Interface,
@@ -315,7 +325,7 @@ func missingMcpConfigMaps(
 			continue
 		}
 		if !apierrors.IsNotFound(err) {
-			return nil, fmt.Errorf("failed to check ConfigMap %q: %w", cm.Name, err)
+			return nil, &McpLookupError{Err: fmt.Errorf("failed to check ConfigMap %q: %w", cm.Name, err)}
 		}
 		obj := buildMcpConfigMap(namespace, cm)
 		if _, err := dyn.Resource(configMapGVR).Namespace(namespace).Create(

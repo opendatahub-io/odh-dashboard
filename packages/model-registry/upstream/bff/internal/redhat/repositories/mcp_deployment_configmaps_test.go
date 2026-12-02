@@ -424,7 +424,23 @@ func TestMcpDeploymentCreateFailsBeforeAnythingExistsWhenConfigMapDryRunFails(t 
 	_, err := repo.Create(context.Background(), nil, "team-ns", ocpCreateRequest(testServerConfigMap))
 	require.Error(t, err)
 	assert.True(t, apierrors.IsForbidden(errors.Unwrap(err)))
+	var lookup *McpLookupError
+	assert.False(t, errors.As(err, &lookup), "a refused dry run is a refused create")
 	assert.NotContains(t, createActions(dyn), "create mcpservers")
+}
+
+// A refused lookup is told apart from a refused create, and nothing is tried after it.
+func TestMcpDeploymentCreateMarksARefusedConfigMapLookup(t *testing.T) {
+	repo, dyn := newFakeMcpDeploymentRepo(t)
+	dyn.PrependReactor("get", "configmaps", func(k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, apierrors.NewForbidden(schema.GroupResource{Resource: "configmaps"}, testServerConfigMapName, errors.New("denied"))
+	})
+
+	_, err := repo.Create(context.Background(), nil, "team-ns", ocpCreateRequest(testServerConfigMap))
+	var lookup *McpLookupError
+	require.ErrorAs(t, err, &lookup)
+	assert.True(t, apierrors.IsForbidden(err))
+	assert.Empty(t, createActions(dyn))
 }
 
 func TestValidateCreateConfigMaps(t *testing.T) {
