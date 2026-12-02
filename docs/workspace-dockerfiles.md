@@ -78,7 +78,10 @@ RUN npm ci --prefix ./prefetch/pnpm --prefer-offline --ignore-scripts --no-audit
 # Dependency layer: only the lockfile and workspace config, so source edits keep it cached
 COPY pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
 COPY patches ./patches/
-RUN CYPRESS_INSTALL_BINARY=0 pnpm fetch --prefer-offline
+# pnpm fetch also links node_modules and runs lifecycle scripts. Skip the scripts (some
+# download binaries, which fails in hermetic builds) and drop node_modules, so that
+# pnpm install below links everything and runs the scripts exactly as before.
+RUN CYPRESS_INSTALL_BINARY=0 pnpm fetch --prefer-offline --ignore-scripts && rm -rf node_modules
 
 COPY package.json ./
 COPY packages/plugin-core/ ./packages/plugin-core/
@@ -110,7 +113,10 @@ RUN npm ci --prefix ./prefetch/pnpm --prefer-offline --ignore-scripts --no-audit
 
 COPY pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
 COPY patches ./patches/
-RUN CYPRESS_INSTALL_BINARY=0 pnpm fetch --prefer-offline
+# pnpm fetch also links node_modules and runs lifecycle scripts. Skip the scripts (some
+# download binaries, which fails in hermetic builds) and drop node_modules, so that
+# pnpm install below links everything and runs the scripts exactly as before.
+RUN CYPRESS_INSTALL_BINARY=0 pnpm fetch --prefer-offline --ignore-scripts && rm -rf node_modules
 
 COPY package.json ./
 COPY packages/plugin-core/ ./packages/plugin-core/
@@ -132,8 +138,8 @@ For notebooks, the default `UI_SOURCE_CODE` is
 
 The root `Dockerfile` and every `Dockerfile.workspace` follow the [pnpm Docker pattern](https://pnpm.io/cli/fetch):
 
-1. Copy only `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `.npmrc` and `patches/`, then run `pnpm fetch`. This layer downloads every package in the lockfile and is reused until one of those files changes.
-2. Copy `package.json` files and source, then run `pnpm install --frozen-lockfile --offline`. This only links packages from the store, so a source edit costs a few seconds instead of a full download.
+1. Copy only `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `.npmrc` and `patches/`, then run `pnpm fetch --ignore-scripts` and remove the `node_modules` it links. This layer only fills the pnpm store with every package in the lockfile, and is reused until one of those files changes. Lifecycle scripts are skipped here because some of them download binaries, which fails in hermetic Konflux builds.
+2. Copy `package.json` files and source, then run `pnpm install --frozen-lockfile --offline`. This links packages from the store and runs their lifecycle scripts, so a source edit costs a few seconds instead of a full download.
 
 When you add a `COPY` to a workspace Dockerfile, put it after the `pnpm fetch` step unless it is a dependency input. `scripts/__tests__/container-build.test.js` enforces the order.
 

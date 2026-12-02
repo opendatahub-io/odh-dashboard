@@ -21,6 +21,13 @@ const assertFetchBeforeSource = (file) => {
   const fetchIndex = lines.findIndex((line) => /^RUN .*pnpm fetch\b/.test(line));
   const installIndex = lines.findIndex((line) => /^RUN .*pnpm install\b/.test(line));
   assert.notEqual(fetchIndex, -1, `${file} runs pnpm fetch`);
+  // Lifecycle scripts can download binaries, which fails in hermetic Konflux builds. pnpm
+  // install must link node_modules from scratch so it still runs them.
+  assert.match(
+    lines[fetchIndex],
+    /pnpm fetch --prefer-offline --ignore-scripts && rm -rf node_modules$/,
+    file,
+  );
   assert.ok(installIndex > fetchIndex, `${file} runs pnpm install after pnpm fetch`);
   assert.match(lines[installIndex], /pnpm install --frozen-lockfile --offline$/, file);
 
