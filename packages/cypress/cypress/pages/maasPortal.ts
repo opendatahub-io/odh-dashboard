@@ -58,6 +58,10 @@ class MaaSPortalPage {
     return cy.findByTestId('app-page-title');
   }
 
+  findPageTitleOrAlert(timeout = 30000): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.get('[data-testid="app-page-title"], .pf-v6-c-alert', { timeout });
+  }
+
   reload(): void {
     cy.reload();
     this.findNavigation({ timeout: 30000 }).should('be.visible');

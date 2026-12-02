@@ -13,6 +13,25 @@ import { getOwnerGroupsReplacements } from '../maasOwnerGroups';
 
 export const modelsAsAServiceNamespace = 'models-as-a-service';
 
+let maasPortalE2EKubeconfig: string | undefined;
+
+/** Use the isolated kubeconfig created by the MaaS Portal OIDC E2E for its oc commands. */
+export const setMaaSPortalE2EKubeconfig = (kubeconfig?: string): void => {
+  maasPortalE2EKubeconfig = kubeconfig;
+};
+
+const quoteShellArgument = (value: string): string => `'${value.replace(/'/g, `'\\''`)}'`;
+
+const execMaaSOc = (
+  command: string,
+  options?: Parameters<typeof cy.exec>[1],
+): ReturnType<typeof cy.exec> => {
+  const kubeconfigPrefix = maasPortalE2EKubeconfig
+    ? `export KUBECONFIG=${quoteShellArgument(maasPortalE2EKubeconfig)}; `
+    : '';
+  return cy.exec(`${kubeconfigPrefix}${command}`, options);
+};
+
 /** OpenShift Route that exposes the shared MaaS API gateway. */
 const maasGatewayRouteName = 'maas-gateway-route';
 const maasGatewayRouteNamespace = 'openshift-ingress';
@@ -65,7 +84,7 @@ export const getGatewayHostForMaaS = (): Cypress.Chainable<string> => {
     routeNamespace,
   )} -o jsonpath='{.spec.host}'`;
   cy.log(`Resolving MaaS gateway host: ${ocCommand}`);
-  return cy.exec(ocCommand, { failOnNonZeroExit: true }).then((result: CommandLineResult) => {
+  return execMaaSOc(ocCommand, { failOnNonZeroExit: true }).then((result: CommandLineResult) => {
     const host = result.stdout.trim().replace(/^'|'$/g, '');
     if (!host) {
       throw new Error(`MaaS gateway Route ${routeNamespace}/${routeName} has an empty .spec.host`);
@@ -233,7 +252,7 @@ export const cleanupSubscription = (
     ns,
   )} --ignore-not-found`;
   cy.log(`Executing delete subscription command: ${ocCommand}`);
-  return cy.exec(ocCommand, { failOnNonZeroExit: false });
+  return execMaaSOc(ocCommand, { failOnNonZeroExit: false });
 };
 
 export const cleanupAuthPolicy = (
@@ -246,7 +265,7 @@ export const cleanupAuthPolicy = (
     ns,
   )} --ignore-not-found`;
   cy.log(`Executing delete auth policy command: ${ocCommand}`);
-  return cy.exec(ocCommand, { failOnNonZeroExit: false });
+  return execMaaSOc(ocCommand, { failOnNonZeroExit: false });
 };
 
 /**
@@ -331,7 +350,7 @@ ${processedYaml}
 EOF`;
 
     cy.log(`Applying LLMInferenceService YAML for "${model}" in "${project}"`);
-    return cy.exec(ocCommand, { failOnNonZeroExit: false });
+    return execMaaSOc(ocCommand, { failOnNonZeroExit: false });
   });
 };
 
@@ -365,7 +384,7 @@ ${processedYaml}
 EOF`;
 
     cy.log(`Applying MaaSModelRef YAML for "${model}" in "${project}"`);
-    return cy.exec(ocCommand, { failOnNonZeroExit: false });
+    return execMaaSOc(ocCommand, { failOnNonZeroExit: false });
   });
 };
 
@@ -399,7 +418,7 @@ export const createMaaSSubscription = (
 ${processedYaml}
 EOF`;
     cy.log(`Applying MaaSSubscription YAML for "${name}"`);
-    return cy.exec(ocCommand, { failOnNonZeroExit: true });
+    return execMaaSOc(ocCommand, { failOnNonZeroExit: true });
   });
 };
 
@@ -431,7 +450,7 @@ export const createMaaSAuthPolicy = (
 ${processedYaml}
 EOF`;
     cy.log(`Applying MaaSAuthPolicy YAML for "${name}"`);
-    return cy.exec(ocCommand, { failOnNonZeroExit: true });
+    return execMaaSOc(ocCommand, { failOnNonZeroExit: true });
   });
 };
 
@@ -456,7 +475,7 @@ const applyExternalModelsFixture = (
 ${processedYaml}
 EOF`;
     cy.log(`Applying ${resourceLabel} YAML for "${name}" in "${project}"`);
-    return cy.exec(ocCommand, { failOnNonZeroExit });
+    return execMaaSOc(ocCommand, { failOnNonZeroExit });
   });
 };
 
@@ -479,7 +498,7 @@ export const createPortalInferenceSimulator = (
     resourceName,
     'resources/maas/PortalInferenceSimulator.yaml',
   ).then(() =>
-    cy.exec(`oc rollout status deployment/${name} -n ${project} --timeout=180s`, {
+    execMaaSOc(`oc rollout status deployment/${name} -n ${project} --timeout=180s`, {
       timeout: 210000,
     }),
   );
@@ -503,7 +522,7 @@ test -s "$ca_file"
 oc create secret generic ${quoteShellArg(name)} -n ${quoteShellArg(
     namespace,
   )} --from-file=cacert="$ca_file" --dry-run=client -o yaml | oc apply -f -`;
-  return cy.exec(ocCommand, { failOnNonZeroExit: true, log: false });
+  return execMaaSOc(ocCommand, { failOnNonZeroExit: true, log: false });
 };
 
 export function checkSecretExists(
@@ -913,7 +932,7 @@ export const cleanupMaaSModelRef = (
     ns,
   )} --ignore-not-found`;
   cy.log(`Executing delete MaaSModelRef command: ${ocCommand}`);
-  return cy.exec(ocCommand, { failOnNonZeroExit: false });
+  return execMaaSOc(ocCommand, { failOnNonZeroExit: false });
 };
 
 export const cleanupExternalModel = (
@@ -926,7 +945,7 @@ export const cleanupExternalModel = (
     name,
   )} -n ${quoteShellArg(ns)} --ignore-not-found`;
   cy.log(`Executing delete ExternalModel command: ${ocCommand}`);
-  return cy.exec(ocCommand, { failOnNonZeroExit: false });
+  return execMaaSOc(ocCommand, { failOnNonZeroExit: false });
 };
 
 /**
@@ -953,7 +972,7 @@ export const cleanupExternalProvider = (
     name,
   )} -n ${quoteShellArg(ns)} --ignore-not-found`;
   cy.log(`Executing delete ExternalProvider command: ${ocCommand}`);
-  return cy.exec(ocCommand, { failOnNonZeroExit: false });
+  return execMaaSOc(ocCommand, { failOnNonZeroExit: false });
 };
 
 export const cleanupExternalProviderSecret = (
@@ -966,7 +985,7 @@ export const cleanupExternalProviderSecret = (
     ns,
   )} --ignore-not-found`;
   cy.log(`Executing delete Secret command: ${ocCommand}`);
-  return cy.exec(ocCommand, { failOnNonZeroExit: false });
+  return execMaaSOc(ocCommand, { failOnNonZeroExit: false });
 };
 
 type MaaSModelRefCondition = {
@@ -1007,7 +1026,7 @@ export const waitForExternalModelGovernancePending = (
   let attempts = 0;
 
   const checkState = (): Cypress.Chainable<CommandLineResult> =>
-    cy.exec(ocCommand, { failOnNonZeroExit: false }).then((result) => {
+    execMaaSOc(ocCommand, { failOnNonZeroExit: false }).then((result) => {
       attempts++;
       if (result.exitCode === 0) {
         let doc: MaaSModelRefDoc;
@@ -1194,7 +1213,7 @@ const pollMaaSResourceState = <TDoc, TOptions extends MaaSPollOptions>(
   const retryIntervalMs = options.retryIntervalMs ?? MAAS_STATE_DEFAULT_RETRY_INTERVAL_MS;
 
   const getAndCheck = (attempt = 1): Cypress.Chainable<CommandLineResult> =>
-    cy.exec(ocCommand, { failOnNonZeroExit: false }).then((result) => {
+    execMaaSOc(ocCommand, { failOnNonZeroExit: false }).then((result) => {
       if (result.exitCode !== 0) {
         if (attempt < maxAttempts) {
           cy.log(`⏳ ${resourceLabel} not found yet (attempt ${attempt}/${maxAttempts})`);
@@ -1241,7 +1260,7 @@ const assertMaaSResourceDeleted = (
   let attempts = 0;
 
   const checkDeleted = (): Cypress.Chainable<CommandLineResult> =>
-    cy.exec(ocCommand, { failOnNonZeroExit: false }).then((result) => {
+    execMaaSOc(ocCommand, { failOnNonZeroExit: false }).then((result) => {
       attempts++;
       if (result.exitCode !== 0 && ocGetIndicatesResourceNotFound(result)) {
         cy.log(`✅ ${resourceLabel} does not exist`);
@@ -1319,7 +1338,7 @@ export const checkMaaSSubscriptionState = (
   const resourceLabel = `MaaSSubscription ${name} in namespace ${ns}`;
 
   if (!options.phase && !options.models) {
-    return cy.exec(ocCommand, { failOnNonZeroExit: true }).then((result) => {
+    return execMaaSOc(ocCommand, { failOnNonZeroExit: true }).then((result) => {
       parseMaaSSubscriptionDoc(name, result.stdout);
       cy.log(`✅ ${resourceLabel} exists`);
       return cy.wrap(result);
@@ -1353,7 +1372,7 @@ export const checkMaaSAuthPolicyState = (
 
   if (options.expectDeleted === true) {
     cy.log(`Checking MaaSAuthPolicy is absent: ${name} in namespace ${ns}`);
-    return cy.exec(ocCommand, { failOnNonZeroExit: false }).then((result) => {
+    return execMaaSOc(ocCommand, { failOnNonZeroExit: false }).then((result) => {
       if (result.exitCode !== 0 && ocGetIndicatesResourceNotFound(result)) {
         cy.log(`✅ MaaSAuthPolicy ${name} is absent from namespace ${ns}`);
         return cy.wrap(result);
@@ -1371,7 +1390,7 @@ export const checkMaaSAuthPolicyState = (
   const resourceLabel = `MaaSAuthPolicy ${name} in namespace ${ns}`;
 
   if (!options.phase && !options.groups) {
-    return cy.exec(ocCommand, { failOnNonZeroExit: true }).then((result) => {
+    return execMaaSOc(ocCommand, { failOnNonZeroExit: true }).then((result) => {
       parseMaaSAuthPolicyDoc(name, result.stdout);
       cy.log(`✅ ${resourceLabel} exists`);
       return cy.wrap(result);
@@ -1396,21 +1415,23 @@ export const waitForMaaSModelReady = (
   modelNamespace: string,
   modelName: string,
 ): Cypress.Chainable<string> => {
-  cy.exec(
+  execMaaSOc(
     `oc wait --for=condition=Ready maasmodelref/${modelName} -n ${modelNamespace} --timeout=300s`,
     { timeout: 330000 },
   );
-  return cy.exec(`oc get maasmodelref ${modelName} -n ${modelNamespace} -o json`).then((result) => {
-    const modelRef = JSON.parse(result.stdout) as {
-      status?: { resolvedModelAlias?: string };
-    };
-    const alias = modelRef.status?.resolvedModelAlias;
-    if (!alias?.trim()) {
-      throw new Error(`Ready MaaSModelRef ${modelName} has no status.resolvedModelAlias`);
-    }
-    // Explicitly wrap the ID so terminal-logging tasks cannot replace the yielded value.
-    return cy.wrap(alias);
-  });
+  return execMaaSOc(`oc get maasmodelref ${modelName} -n ${modelNamespace} -o json`).then(
+    (result) => {
+      const modelRef = JSON.parse(result.stdout) as {
+        status?: { resolvedModelAlias?: string };
+      };
+      const alias = modelRef.status?.resolvedModelAlias;
+      if (!alias?.trim()) {
+        throw new Error(`Ready MaaSModelRef ${modelName} has no status.resolvedModelAlias`);
+      }
+      // Explicitly wrap the ID so terminal-logging tasks cannot replace the yielded value.
+      return cy.wrap(alias);
+    },
+  );
 };
 
 /** Verify direct-user grants were persisted without logging the configured username. */

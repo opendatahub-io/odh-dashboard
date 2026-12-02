@@ -114,6 +114,7 @@ const HF_API_KEY = testConfig?.HF_API_KEY;
 
 // BYOIDC cluster authentication settings
 const CLUSTER_AUTH = testConfig?.CLUSTER_AUTH;
+const ENABLE_MAAS_PORTAL_E2E = testConfig?.ENABLE_MAAS_PORTAL_E2E;
 
 const { FILEMAPPING } = testConfig ?? {};
 
@@ -144,6 +145,7 @@ export const cypressEnv = {
   MAAS_GENERATION_MODEL_ID,
   MAAS_EMBEDDING_MODEL_ID,
   CLUSTER_AUTH,
+  ENABLE_MAAS_PORTAL_E2E,
   FILEMAPPING,
 };
 
