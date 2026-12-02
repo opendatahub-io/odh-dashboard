@@ -40,6 +40,8 @@ type McpDeployPrerequisitesProps = {
   isCheckingStatus?: boolean;
   /** The variables the YAML configuration sets; left out when the YAML cannot be read. */
   setEnvVars?: string[];
+  /** Called when one of the panel's popovers opens or goes away. */
+  onPopoverOpenChange?: (isOpen: boolean) => void;
 };
 
 type RowLabelsProps = {
@@ -115,6 +117,8 @@ const OPTIONAL_INTRO = 'This MCP server can use the following. None of them is r
 // Wide enough for the longest kind, "Environment variable", and the same in both lists.
 const TERM_WIDTH = { default: '20ch' };
 
+const PopoverOpenContext = React.createContext<((isOpen: boolean) => void) | undefined>(undefined);
+
 type CodePopoverProps = {
   linkText: string;
   header: string;
@@ -134,28 +138,43 @@ const CodePopover: React.FC<CodePopoverProps> = ({
   popoverTestId,
   linkTestId,
   copyTestId,
-}) => (
-  <Popover
-    headerContent={header}
-    bodyContent={
-      <Stack hasGutter>
-        <StackItem>
-          <Content component="small">{help}</Content>
-        </StackItem>
-        <StackItem>
-          <CodeBlockComponent copyTestId={copyTestId}>{code}</CodeBlockComponent>
-        </StackItem>
-      </Stack>
+}) => {
+  const onOpenChange = React.useContext(PopoverOpenContext);
+  const [isOpen, setIsOpen] = React.useState(false);
+  // An effect, so that a popover whose row loses the link while it is open is counted out too.
+  React.useEffect(() => {
+    if (!isOpen || !onOpenChange) {
+      return undefined;
     }
-    position="auto"
-    maxWidth="450px"
-    data-testid={popoverTestId}
-  >
-    <Button variant="link" isInline data-testid={linkTestId}>
-      {linkText}
-    </Button>
-  </Popover>
-);
+    onOpenChange(true);
+    return () => onOpenChange(false);
+  }, [isOpen, onOpenChange]);
+
+  return (
+    <Popover
+      headerContent={header}
+      bodyContent={
+        <Stack hasGutter>
+          <StackItem>
+            <Content component="small">{help}</Content>
+          </StackItem>
+          <StackItem>
+            <CodeBlockComponent copyTestId={copyTestId}>{code}</CodeBlockComponent>
+          </StackItem>
+        </Stack>
+      }
+      position="auto"
+      maxWidth="450px"
+      data-testid={popoverTestId}
+      onShow={() => setIsOpen(true)}
+      onHide={() => setIsOpen(false)}
+    >
+      <Button variant="link" isInline data-testid={linkTestId}>
+        {linkText}
+      </Button>
+    </Popover>
+  );
+};
 
 type PrerequisiteRowProps = {
   row: McpPrerequisiteRow;
@@ -262,6 +281,7 @@ const McpDeployPrerequisites: React.FC<McpDeployPrerequisitesProps> = ({
   status,
   isCheckingStatus,
   setEnvVars,
+  onPopoverOpenChange,
 }) => {
   const rows = React.useMemo(() => getPrerequisiteRows(prerequisites), [prerequisites]);
   // The first few variables are always listed. They are the required ones, which come first.
@@ -288,16 +308,18 @@ const McpDeployPrerequisites: React.FC<McpDeployPrerequisitesProps> = ({
       <Stack hasGutter>
         {projectGroups.length > 0 ? (
           <StackItem data-testid="mcp-deploy-prerequisites-project">
-            <DescriptionList isCompact isHorizontal horizontalTermWidthModifier={TERM_WIDTH}>
-              {projectGroups.map((group) => (
-                <PrerequisiteKindGroup
-                  key={group.kind}
-                  {...group}
-                  status={status}
-                  isCheckingStatus={isCheckingStatus}
-                />
-              ))}
-            </DescriptionList>
+            <PopoverOpenContext.Provider value={onPopoverOpenChange}>
+              <DescriptionList isCompact isHorizontal horizontalTermWidthModifier={TERM_WIDTH}>
+                {projectGroups.map((group) => (
+                  <PrerequisiteKindGroup
+                    key={group.kind}
+                    {...group}
+                    status={status}
+                    isCheckingStatus={isCheckingStatus}
+                  />
+                ))}
+              </DescriptionList>
+            </PopoverOpenContext.Provider>
           </StackItem>
         ) : null}
         {environmentRows.length > 0 ? (

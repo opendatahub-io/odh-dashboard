@@ -289,13 +289,25 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
   const isCreating = isSubmitting && !isEdit && !createdDeployment;
   const isShowingProgress = !!createdDeployment || isCreating;
   const closeAfterDeploy = React.useCallback(() => onClose(true), [onClose]);
+  // The BFF finishes a create it has started, so closing now would only hide the result.
+  const closeModal = isCreating ? undefined : () => onClose(!!createdDeployment || undefined);
+
+  const openPopovers = React.useRef(0);
+  const onPopoverOpenChange = React.useCallback((isPopoverOpen: boolean) => {
+    openPopovers.current += isPopoverOpen ? 1 : -1;
+  }, []);
 
   return (
     <Modal
       isOpen={isOpen}
       variant="medium"
-      // The BFF finishes a create it has started, so closing now would only hide the result.
-      onClose={isCreating ? undefined : () => onClose(!!createdDeployment || undefined)}
+      onClose={closeModal}
+      onEscapePress={() => {
+        // Escape closes an open popover of the prerequisites panel first.
+        if (openPopovers.current === 0) {
+          closeModal?.();
+        }
+      }}
       data-testid="mcp-deploy-modal"
     >
       {isShowingProgress ? (
@@ -339,6 +351,7 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
                     status={prerequisitesStatus}
                     isCheckingStatus={isCheckingPrerequisites}
                     setEnvVars={yamlEnvVars?.set}
+                    onPopoverOpenChange={onPopoverOpenChange}
                   />
                 ) : null}
                 <FormGroup
