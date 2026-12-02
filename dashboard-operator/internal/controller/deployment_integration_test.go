@@ -27,6 +27,22 @@ import (
 	ctrlpkg "github.com/opendatahub-io/odh-dashboard/dashboard-operator/internal/controller"
 )
 
+type deploymentReadCountingClient struct {
+	client.Client
+	key   client.ObjectKey
+	reads int
+}
+
+func (c *deploymentReadCountingClient) Get(ctx context.Context, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+	if key == c.key {
+		gvk, err := c.GroupVersionKindFor(obj)
+		if err == nil && gvk == appsv1.SchemeGroupVersion.WithKind("Deployment") {
+			c.reads++
+		}
+	}
+	return c.Client.Get(ctx, key, obj, opts...)
+}
+
 func TestIntegration_MigratesModuleEphemeralStorageLimit(t *testing.T) {
 	const migrationAnnotation = "dashboard.opendatahub.io/ephemeral-storage-limit-migrated"
 	manifests := createIntegrationManifests(t, []string{"maas", "gen-ai"})
@@ -77,8 +93,14 @@ func TestIntegration_MigratesModuleEphemeralStorageLimit(t *testing.T) {
 	maas.Spec.Template.Spec.Containers[0].Resources.Limits[corev1.ResourceMemory] = resource.MustParse("256Mi")
 	require.NoError(t, k8sClient.Update(ctx, maas))
 
+	countingClient := &deploymentReadCountingClient{Client: k8sClient, key: client.ObjectKeyFromObject(maas)}
+	r.Client = countingClient
+	r.APIReader = countingClient
 	reconcile(t, r)
+	require.Equal(t, 1, countingClient.reads, "the deployer should reuse the migration read")
+	countingClient.reads = 0
 	reconcile(t, r)
+	require.Equal(t, 1, countingClient.reads, "a completed migration should need only the deployer's usual read")
 	require.NoError(t, k8sClient.Get(ctx, types.NamespacedName{Namespace: maas.Namespace, Name: maas.Name}, maas))
 	require.Equal(t, originalUID, maas.UID)
 	require.Equal(t, replicas, *maas.Spec.Replicas)
