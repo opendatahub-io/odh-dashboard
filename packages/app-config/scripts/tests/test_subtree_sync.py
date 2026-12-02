@@ -5,14 +5,33 @@ import subprocess
 import tempfile
 import unittest
 
+import yaml
+
 ROOT = Path(__file__).resolve().parents[4]
 HELPER = ROOT / 'packages/app-config/scripts/package-subtree-common.sh'
 WORKFLOW = ROOT / '.github/workflows/model-registry-upstream-sync.yml'
 
 
-def run_block(name):
-    step = WORKFLOW.read_text().split(f'      - name: {name}\n', 1)[1].split('      - name:', 1)[0]
-    return '\n'.join(line[10:] for line in step.split('        run: |\n', 1)[1].splitlines())
+def _workflow():
+    return yaml.safe_load(WORKFLOW.read_text())
+
+
+def _job(job_id):
+    return _workflow()['jobs'][job_id]
+
+
+def _sync_step(step_id):
+    for step in _job('sync')['steps']:
+        if step.get('id') == step_id:
+            return step
+    raise KeyError(f'no sync job step with id={step_id!r}')
+
+
+def step_run(step_id):
+    run = _sync_step(step_id).get('run')
+    if not isinstance(run, str):
+        raise KeyError(f'step id={step_id!r} has no run script')
+    return run
 
 
 class SubtreeSyncTest(unittest.TestCase):
@@ -27,7 +46,7 @@ class SubtreeSyncTest(unittest.TestCase):
                 env = dict(os.environ, RUNNER_TEMP=tmp, GITHUB_OUTPUT=str(Path(tmp) / 'output'),
                            SUBTREE_STRICT_EXIT=strict, npm_config_user_agent='pnpm/11.22.0', NO_COLOR='1')
                 # Execute the workflow's pipeline using the real shared working-tree check.
-                pipeline = run_block('Run subtree sync').replace('${{ env.PACKAGE_NAME }}', 'fixture')
+                pipeline = step_run('sync').replace('${{ env.PACKAGE_NAME }}', 'fixture')
                 setup = f'''pnpm() {{ bash -c 'source "$1"; check_working_tree_clean' _ '{HELPER}'; }}\n'''
                 result = subprocess.run(['bash', '-o', 'pipefail', '-c', setup + pipeline], cwd=repo, env=env,
                                         capture_output=True, text=True)
@@ -36,7 +55,11 @@ class SubtreeSyncTest(unittest.TestCase):
                 self.assertFalse((repo / 'sync-output.txt').exists())
                 status = subprocess.check_output(['git', 'status', '--porcelain'], cwd=repo, text=True)
                 self.assertEqual(status.strip(), '?? untracked' if dirty else '')
-                outcome = run_block('Detect sync outcome').replace('${{ env.PACKAGE_DIR }}', '.')
+                if dirty:
+                    log = (Path(tmp) / 'sync-output.txt').read_text()
+                    self.assertIn('Dirty paths:', log)
+                    self.assertIn('?? untracked', log)
+                outcome = step_run('outcome').replace('${{ env.PACKAGE_DIR }}', '.')
                 outcome = outcome.replace('${{ steps.sync.outcome }}', 'success' if result.returncode == 0 else 'failure')
                 outcome = outcome.replace('${{ steps.current.outputs.commit }}', 'abc')
                 # Supply only package metadata; failure/no-op must be decided before revision inspection.
@@ -45,14 +68,15 @@ class SubtreeSyncTest(unittest.TestCase):
                 self.assertIn(f'status={expected}', Path(env['GITHUB_OUTPUT']).read_text())
 
     def test_failed_outcome_fails_job(self):
-        script = run_block('Fail job on sync failure').replace('${{ steps.outcome.outputs.status }}', 'failed')
+        script = step_run('fail_on_sync_failure').replace('${{ steps.outcome.outputs.status }}', 'failed')
         result = subprocess.run(['bash', '-e', '-c', script], capture_output=True)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn(b'::error::', result.stdout)
-        workflow = WORKFLOW.read_text()
-        sync_step = workflow.split('      - name: Run subtree sync\n', 1)[1].split('      - name:', 1)[0]
-        self.assertIn("SUBTREE_STRICT_EXIT: '1'", sync_step)
-        self.assertIn("if: always() && needs.sync.outputs.status == 'failed'", workflow)
+        self.assertEqual(_sync_step('sync').get('env', {}).get('SUBTREE_STRICT_EXIT'), '1')
+        self.assertEqual(
+            _job('notify-failure')['if'],
+            "always() && needs.sync.outputs.status == 'failed'",
+        )
 
     def test_non_user_errors_remain_failures(self):
         for strict in ['0', '1']:
