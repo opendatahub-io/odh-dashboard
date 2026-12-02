@@ -18,16 +18,13 @@ const multiEnumField = { type: 'enum', enum_values: enumValues, multiple: true }
 const stringFieldWithEnumValues = { type: 'string', enum_values: enumValues };
 
 describe('isSensitiveCredentialField', () => {
-  it('returns true only when the backend marks the field as sensitive', () => {
-    expect(isSensitiveCredentialField({ sensitive: true })).toBe(true);
+  it.each([true, undefined])('treats %s sensitivity metadata as sensitive', (sensitive) => {
+    expect(isSensitiveCredentialField({ sensitive })).toBe(true);
   });
 
-  it.each([false, undefined])(
-    'does not treat a field as sensitive when sensitive is %s',
-    (sensitive) => {
-      expect(isSensitiveCredentialField({ sensitive })).toBe(false);
-    },
-  );
+  it('treats an explicit false as non-sensitive', () => {
+    expect(isSensitiveCredentialField({ sensitive: false })).toBe(false);
+  });
 });
 
 describe('parseCredentialEnumValues', () => {

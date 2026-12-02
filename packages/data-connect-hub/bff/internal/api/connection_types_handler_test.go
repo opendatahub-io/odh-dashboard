@@ -263,7 +263,7 @@ func TestConnectionTypeHandlersPreserveUpstreamSensitiveAndMultipleFields(t *tes
 				Resource struct {
 					CredentialsFields []struct {
 						Name      string `json:"name"`
-						Sensitive bool   `json:"sensitive"`
+						Sensitive *bool  `json:"sensitive"`
 						Multiple  bool   `json:"multiple"`
 					} `json:"credentials_fields"`
 				} `json:"resource"`
@@ -272,9 +272,11 @@ func TestConnectionTypeHandlersPreserveUpstreamSensitiveAndMultipleFields(t *tes
 			require.Len(t, connectionType.Resource.CredentialsFields, 4)
 
 			fields := connectionType.Resource.CredentialsFields
-			require.True(t, fields[0].Sensitive)
-			require.False(t, fields[1].Sensitive)
-			require.False(t, fields[2].Sensitive)
+			require.NotNil(t, fields[0].Sensitive)
+			require.True(t, *fields[0].Sensitive)
+			require.NotNil(t, fields[1].Sensitive)
+			require.False(t, *fields[1].Sensitive)
+			require.Nil(t, fields[2].Sensitive)
 			require.True(t, fields[3].Multiple)
 		})
 	}

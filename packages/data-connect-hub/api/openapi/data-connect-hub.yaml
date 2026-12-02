@@ -509,9 +509,10 @@ components:
           type: string
         sensitive:
           type: boolean
-          default: false
           description: |
             Whether the field value is sensitive (e.g. password, token) and should be masked in the UI.
+            When omitted, the UI conservatively treats the field as sensitive; clients must send
+            `false` explicitly to mark a field as non-sensitive.
         multiple:
           type: boolean
           default: false

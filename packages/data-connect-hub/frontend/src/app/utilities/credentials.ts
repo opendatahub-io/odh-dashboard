@@ -2,9 +2,13 @@ import type { ConnectionTypeCredentialField } from '~/app/types';
 
 export const SENSITIVE_CREDENTIAL_MASK = '••••••••';
 
+/**
+ * Missing sensitivity metadata is treated as sensitive so malformed or older payloads cannot
+ * expose credential values. Only an explicit `false` marks a field as safe to display.
+ */
 export const isSensitiveCredentialField = (
   field: Pick<ConnectionTypeCredentialField, 'sensitive'>,
-): boolean => field.sensitive === true;
+): boolean => field.sensitive !== false;
 
 export const hasCredentialValue = (value?: string | null): boolean => Boolean(value?.trim());
 

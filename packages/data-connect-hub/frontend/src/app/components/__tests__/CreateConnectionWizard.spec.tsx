@@ -852,6 +852,7 @@ describe('CreateConnectionWizard', () => {
                 label: 'Access type',
                 required: true,
                 type: 'enum',
+                sensitive: false,
                 enum_values: [
                   { value: 'Pull', label: 'Pull secret' },
                   { value: 'Push', label: 'Push secret' },
@@ -912,6 +913,7 @@ describe('CreateConnectionWizard', () => {
                 label: 'Access type',
                 required: true,
                 type: 'enum',
+                sensitive: false,
                 multiple: true,
                 enum_values: [
                   { value: 'Pull', label: 'Pull secret' },
@@ -976,6 +978,7 @@ describe('CreateConnectionWizard', () => {
                 label: 'Access type',
                 required: false,
                 type: 'enum',
+                sensitive: false,
                 multiple: true,
                 enum_values: [
                   { value: 'Pull', label: 'Pull secret' },
@@ -1036,6 +1039,7 @@ describe('CreateConnectionWizard', () => {
                 label: 'Access type',
                 required: true,
                 type: 'enum',
+                sensitive: false,
                 default_value: 'Pull',
                 enum_values: [
                   { value: 'Pull', label: 'Pull secret' },
@@ -1093,6 +1097,7 @@ describe('CreateConnectionWizard', () => {
                 label: 'Access type',
                 required: false,
                 type: 'enum',
+                sensitive: false,
                 enum_values: [
                   { value: 'Pull', label: 'Pull secret' },
                   { value: 'Push', label: 'Push secret' },
@@ -1154,6 +1159,7 @@ describe('CreateConnectionWizard', () => {
                 label: 'Access type',
                 required: false,
                 type: 'enum',
+                sensitive: false,
                 enum_values: [
                   { value: 'Pull', label: 'Pull secret' },
                   { value: 'Push', label: 'Push secret' },
@@ -1205,6 +1211,49 @@ describe('CreateConnectionWizard', () => {
       }),
       'test-project',
     );
+  });
+
+  it('treats missing sensitivity metadata as sensitive', async () => {
+    const user = userEvent.setup();
+    mockUseConnectionTypes.mockReturnValue([
+      [
+        new ConnectionTypeInstance({
+          ...connectionTypes[0],
+          resource: {
+            ...connectionTypes[0].resource,
+            credentials_fields: [
+              { name: 'PASSWORD', label: 'Password', required: true, type: 'string' },
+            ],
+          },
+        }),
+      ],
+      true,
+      undefined,
+    ]);
+
+    render(
+      <CreateConnectionWizard
+        isOpen
+        namespace="test-project"
+        onClose={jest.fn()}
+        initialFormData={{
+          name: 'existing-connection',
+          data_connection_type_id: postgresqlConnectionTypeId,
+          credentials: {
+            secret: 'existing-connection',
+            properties: { PASSWORD: 'looks-sensitive' },
+          },
+        }}
+      />,
+    );
+
+    expect(await screen.findByRole('heading', { name: 'Review' })).toBeTruthy();
+    expect(screen.queryByText('looks-sensitive')).toBeNull();
+    expect(screen.getByText('Password value hidden')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Show Password' })).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    expect((screen.getByTestId('credential-PASSWORD') as HTMLInputElement).type).toBe('password');
   });
 
   it('uses a fixed mask and password input for backend-flagged sensitive credential fields', async () => {
@@ -1304,9 +1353,21 @@ describe('CreateConnectionWizard', () => {
                 type: 'string',
                 sensitive: false,
               },
-              { name: 'HOST', label: 'Host', required: true, type: 'string' },
-              { name: 'CA_CERT', label: 'CA certificate', required: true, type: 'string' },
-              { name: 'SSL_MODE', label: 'SSL mode', required: true, type: 'string' },
+              { name: 'HOST', label: 'Host', required: true, type: 'string', sensitive: false },
+              {
+                name: 'CA_CERT',
+                label: 'CA certificate',
+                required: true,
+                type: 'string',
+                sensitive: false,
+              },
+              {
+                name: 'SSL_MODE',
+                label: 'SSL mode',
+                required: true,
+                type: 'string',
+                sensitive: false,
+              },
             ],
           },
         }),

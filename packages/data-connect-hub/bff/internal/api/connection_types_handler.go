@@ -23,8 +23,12 @@ type ConnectionTypeCredentialField struct {
 		Label string `json:"label"`
 	} `json:"enum_values,omitzero"`
 	DefaultValue string `json:"default_value,omitempty"`
-	Sensitive    bool   `json:"sensitive"`
+	Sensitive    *bool  `json:"sensitive,omitempty"`
 	Multiple     bool   `json:"multiple"`
+}
+
+func boolPtr(value bool) *bool {
+	return &value
 }
 
 type ConnectionType struct {
@@ -47,23 +51,6 @@ type ConnectionType struct {
 		Message     string `json:"message,omitempty"`
 		UpdatedAt   string `json:"updated_at,omitempty"`
 	} `json:"status"`
-}
-
-type ConnectionTypeField struct {
-	Name         string      `json:"name"`
-	Label        string      `json:"label"`
-	Description  string      `json:"description,omitempty"`
-	Required     bool        `json:"required"`
-	Type         string      `json:"type"`
-	EnumValues   []EnumValue `json:"enum_values,omitempty"`
-	DefaultValue string      `json:"default_value,omitempty"`
-	Sensitive    bool        `json:"sensitive"`
-	Multiple     bool        `json:"multiple"`
-}
-
-type EnumValue struct {
-	Value string `json:"value"`
-	Label string `json:"label"`
 }
 
 type upstreamConnectionTypeList struct {
@@ -251,7 +238,7 @@ func mockConnectionTypes(namespace string) []ConnectionType {
 				{Value: "us-east-1", Label: "US East"},
 			},
 			DefaultValue: "postgresql://localhost:5432/database",
-			Sensitive:    true,
+			Sensitive:    boolPtr(true),
 		},
 	}
 
@@ -277,6 +264,7 @@ func mockConnectionTypes(namespace string) []ConnectionType {
 				{Value: "us-east-1", Label: "US East"},
 			},
 			DefaultValue: "us-east-1",
+			Sensitive:    boolPtr(false),
 		},
 	}
 
@@ -293,6 +281,7 @@ func mockConnectionTypes(namespace string) []ConnectionType {
 			Required:    false,
 			Type:        "enum",
 			Multiple:    true,
+			Sensitive:   boolPtr(false),
 			EnumValues: []struct {
 				Value string `json:"value"`
 				Label string `json:"label"`
@@ -307,7 +296,7 @@ func mockConnectionTypes(namespace string) []ConnectionType {
 			Description: "Docker config JSON used to authenticate with the registry.",
 			Required:    false,
 			Type:        "string",
-			Sensitive:   true,
+			Sensitive:   boolPtr(true),
 		},
 		{
 			Name:        "OCI_HOST",
@@ -315,6 +304,7 @@ func mockConnectionTypes(namespace string) []ConnectionType {
 			Description: "Registry endpoint URL.",
 			Required:    false,
 			Type:        "string",
+			Sensitive:   boolPtr(false),
 		},
 	}
 
