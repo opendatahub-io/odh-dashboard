@@ -571,6 +571,7 @@ func TestEvalHubClient_ListCollections_FetchesAllPages(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, result.Items, upstreamTotal)
 	assert.Equal(t, upstreamTotal, result.TotalCount)
+	assert.Equal(t, upstreamTotal, result.Limit)
 	assert.False(t, result.Truncated)
 	assert.Equal(t, "col-0", result.Items[0].Resource.ID)
 	assert.Equal(t, "col-249", result.Items[upstreamTotal-1].Resource.ID)
@@ -614,6 +615,7 @@ func TestEvalHubClient_ListCollections_TruncatesAtMaxItems(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, result.Items, collectionsMaxItems)
 	assert.Equal(t, upstreamTotal, result.TotalCount)
+	assert.Equal(t, collectionsMaxItems, result.Limit)
 	assert.True(t, result.Truncated)
 	assert.Equal(t, "col-999", result.Items[collectionsMaxItems-1].Resource.ID)
 	// No further pages are requested once the cap is reached.
@@ -661,6 +663,7 @@ func TestEvalHubClient_ListCollections_StopsAtPageBudget(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, result.Truncated)
 	assert.Equal(t, 0, result.TotalCount)
+	assert.Equal(t, len(result.Items), result.Limit)
 	// The loop stops once the offset reaches the item cap, i.e. after
 	// maxItems/pageSize requests, even though every page re-serves duplicates.
 	assert.Equal(t, collectionsMaxItems/collectionsPageSize, int(requestCount.Load()))

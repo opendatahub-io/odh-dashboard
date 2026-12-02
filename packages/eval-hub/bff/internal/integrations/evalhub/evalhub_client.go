@@ -956,6 +956,8 @@ func (c *EvalHubClient) ListCollections(ctx context.Context, params ListCollecti
 		// short page, or once the aggregate covers the upstream total count.
 		if pageSize <= 0 || pageItemCount == 0 || pageItemCount < pageSize ||
 			(resp.TotalCount > 0 && len(collections) >= resp.TotalCount) {
+			// limit describes the aggregate returned, not the last upstream page.
+			resp.Limit = len(resp.Items)
 			return *resp, nil
 		}
 
@@ -966,6 +968,7 @@ func (c *EvalHubClient) ListCollections(ctx context.Context, params ListCollecti
 			)
 			resp.Items = collections[:collectionsMaxItems]
 			resp.Truncated = true
+			resp.Limit = len(resp.Items)
 			return *resp, nil
 		}
 		offset, err := strconv.Atoi(pageParams.Offset)
@@ -983,6 +986,7 @@ func (c *EvalHubClient) ListCollections(ctx context.Context, params ListCollecti
 				"total_count", resp.TotalCount,
 			)
 			resp.Truncated = true
+			resp.Limit = len(resp.Items)
 			return *resp, nil
 		}
 		pageParams.Offset = strconv.Itoa(nextOffset)

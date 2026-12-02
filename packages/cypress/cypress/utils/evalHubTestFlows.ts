@@ -1191,7 +1191,9 @@ export const submitSingleBenchmarkEvaluation = (opts: SingleBenchmarkEvaluationO
   cy.url(navigationTimeout).should('include', '/create/start');
   cy.url(navigationTimeout).should('include', 'type=benchmark');
   cy.url(navigationTimeout).should('include', `providerId=${benchmarkProviderId}`);
-  cy.url(navigationTimeout).should('include', `benchmarkId=${benchmarkId}`);
+  // The app serializes this query param with URLSearchParams, which percent-encodes
+  // benchmark IDs containing slashes (e.g. "provider/name" → "provider%2Fname").
+  cy.url(navigationTimeout).should('include', new URLSearchParams({ benchmarkId }).toString());
   createEvaluationPage.findStartEvaluationForm({ timeout: 120000 }).should('exist');
 
   cy.step('Enter evaluation name');
