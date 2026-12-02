@@ -50,6 +50,7 @@ const CollectionDetailPage: React.FC = () => {
   }>();
   const navigate = useNavigate();
   const trackEvent = useDataRegistryTrackEvent();
+  const pendingCollectionRename = React.useRef<string | null>(null);
 
   const [collectionDetail, loaded, loadError, refresh] = useCollectionDetail(project, collection);
   const [assets, assetsLoaded, assetsError, assetsRefresh, collectionNames] = useAssets(
@@ -73,12 +74,17 @@ const CollectionDetailPage: React.FC = () => {
 
   const handleCollectionsModalClose = React.useCallback(async () => {
     setIsManageCollectionsOpen(false);
+    const nextName = pendingCollectionRename.current;
+    pendingCollectionRename.current = null;
     if (returnToRegisterData) {
       await assetsRefresh();
       setReturnToRegisterData(false);
       setIsRegisterDataOpen(true);
     }
-  }, [assetsRefresh, returnToRegisterData]);
+    if (nextName && project) {
+      navigate(collectionDetailUrl(project, nextName));
+    }
+  }, [assetsRefresh, navigate, project, returnToRegisterData]);
 
   const handleLabelsModalClose = React.useCallback(() => {
     setIsManageLabelsOpen(false);
@@ -254,7 +260,7 @@ const CollectionDetailPage: React.FC = () => {
           onRefresh={handleRefresh}
           onCollectionRenamed={(previousName, nextName) => {
             if (previousName === collection) {
-              navigate(collectionDetailUrl(project, nextName));
+              pendingCollectionRename.current = nextName;
             }
           }}
           onClose={handleCollectionsModalClose}

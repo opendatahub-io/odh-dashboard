@@ -81,8 +81,10 @@ const ManageCollectionsModal: React.FC<ManageCollectionsModalProps> = ({
   const [actionError, setActionError] = React.useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = React.useState<CollectionInfo | null>(null);
   const [editTarget, setEditTarget] = React.useState<CollectionInfo | null>(null);
+  const [editOriginalName, setEditOriginalName] = React.useState('');
   const [editName, setEditName] = React.useState('');
   const [editDescription, setEditDescription] = React.useState('');
+  const renameNotifiedFor = React.useRef<string | null>(null);
 
   const nameValidationError = React.useMemo(
     () => collectionNameError(newCollectionName),
@@ -107,8 +109,10 @@ const ManageCollectionsModal: React.FC<ManageCollectionsModalProps> = ({
 
   const resetEditForm = () => {
     setEditTarget(null);
+    setEditOriginalName('');
     setEditName('');
     setEditDescription('');
+    renameNotifiedFor.current = null;
   };
 
   const handleClose = () => {
@@ -137,7 +141,9 @@ const ManageCollectionsModal: React.FC<ManageCollectionsModalProps> = ({
   const startInlineEdit = (collection: CollectionInfo) => {
     resetCreateForm();
     setActionError(null);
+    renameNotifiedFor.current = null;
     setEditTarget(collection);
+    setEditOriginalName(collection.name);
     setEditName(collection.name);
     setEditDescription(collection.description);
   };
@@ -202,13 +208,33 @@ const ManageCollectionsModal: React.FC<ManageCollectionsModalProps> = ({
     setIsSubmitting(true);
     setActionError(null);
     let currentName = editTarget.name;
-    try {
-      if (nameChanged) {
+    let renamedThisAttempt = false;
+
+    if (nameChanged) {
+      try {
         await renameCollection(project, editTarget.name, trimmedName);
         currentName = trimmedName;
-        onCollectionRenamed?.(editTarget.name, trimmedName);
+        renamedThisAttempt = true;
+        if (renameNotifiedFor.current !== trimmedName) {
+          onCollectionRenamed?.(editTarget.name, trimmedName);
+          renameNotifiedFor.current = trimmedName;
+        }
+        setEditTarget({ ...editTarget, name: trimmedName });
+      } catch (err) {
+        if (isConflictError(err)) {
+          setActionError(`Collection "${trimmedName}" already exists. The name was not changed.`);
+        } else if (isMissingRouteError(err)) {
+          setActionError('This registry does not support this change yet. Nothing was changed.');
+        } else {
+          setActionError(err instanceof Error ? err.message : 'Failed to rename collection');
+        }
+        setIsSubmitting(false);
+        return;
       }
-      if (descriptionChanged) {
+    }
+
+    if (descriptionChanged) {
+      try {
         if (trimmedDescription) {
           await updateCollectionProperties(project, currentName, {
             updates: { description: trimmedDescription },
@@ -218,17 +244,26 @@ const ManageCollectionsModal: React.FC<ManageCollectionsModalProps> = ({
             removals: ['description'],
           });
         }
+      } catch (err) {
+        const renamed = renamedThisAttempt || Boolean(renameNotifiedFor.current);
+        if (isMissingRouteError(err)) {
+          setActionError(
+            renamed
+              ? `Collection renamed to ${currentName}, but its description was not saved.`
+              : 'This registry does not support this change yet. Nothing was changed.',
+          );
+        } else {
+          setActionError(
+            renamed
+              ? `Collection renamed to ${currentName}, but its description was not saved.`
+              : err instanceof Error
+                ? err.message
+                : 'Failed to update collection',
+          );
+        }
+        setIsSubmitting(false);
+        return;
       }
-    } catch (err) {
-      if (isConflictError(err)) {
-        setActionError(`Collection "${trimmedName}" already exists. The name was not changed.`);
-      } else if (isMissingRouteError(err)) {
-        setActionError('This registry does not support this change yet. Nothing was changed.');
-      } else {
-        setActionError(err instanceof Error ? err.message : 'Failed to update collection');
-      }
-      setIsSubmitting(false);
-      return;
     }
 
     resetEditForm();
@@ -415,9 +450,9 @@ const ManageCollectionsModal: React.FC<ManageCollectionsModalProps> = ({
                 </Tr>
               ) : null}
               {filteredCollections.map((collection) => {
-                const isEditing = editTarget?.name === collection.name;
-                const nameChanged = editName.trim() !== collection.name;
-                const descriptionChanged = editDescription.trim() !== collection.description;
+                const isEditing = editOriginalName === collection.name;
+                const nameChanged = editName.trim() !== editTarget?.name;
+                const descriptionChanged = editDescription.trim() !== editTarget?.description;
                 return (
                   <Tr
                     key={collection.name}

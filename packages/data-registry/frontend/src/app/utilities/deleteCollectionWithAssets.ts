@@ -1,4 +1,11 @@
-import { deleteCollection, deleteGenericTable, deleteVolume } from '~/app/api/dataRegistry';
+import {
+  deleteCollection,
+  deleteGenericTable,
+  deleteVolume,
+  fetchAssets,
+  fetchVolumes,
+  isNotFoundError,
+} from '~/app/api/dataRegistry';
 import type { CollectionAssetRef } from '~/app/utilities/collectionUtils';
 
 const errorMessage = (error: unknown): string =>
@@ -23,10 +30,24 @@ const deleteOneAsset = (
   }
 };
 
+export const listCollectionAssetRefs = async (
+  project: string,
+  collection: string,
+): Promise<CollectionAssetRef[]> => {
+  const [tables, volumes] = await Promise.all([
+    fetchAssets(project, collection),
+    fetchVolumes(project, collection),
+  ]);
+  return [
+    ...tables.assets.map((asset) => ({ name: asset.name, assetType: 'table' as const })),
+    ...volumes.volumes.map((asset) => ({ name: asset.name, assetType: 'volume' as const })),
+  ];
+};
+
 /**
- * Delete every listed asset, then the collection.
- * A failed asset delete stops the loop and leaves the collection in place.
- * Assets deleted before that failure stay deleted. There is no transaction.
+ * Delete the remaining confirmed assets, then the collection.
+ * A 404 on an asset is treated as already gone. Any other asset failure stops
+ * the loop and leaves the collection in place. There is no transaction.
  */
 export const deleteCollectionWithAssets = async (
   project: string,
@@ -39,6 +60,10 @@ export const deleteCollectionWithAssets = async (
       await deleteOneAsset(project, collection, asset);
       deleted.push(asset.name);
     } catch (error) {
+      if (isNotFoundError(error)) {
+        deleted.push(asset.name);
+        continue;
+      }
       const reason = errorMessage(error);
       if (deleted.length === 0) {
         throw new Error(
@@ -46,7 +71,7 @@ export const deleteCollectionWithAssets = async (
         );
       }
       throw new Error(
-        `Deleted ${deleted.length} of ${assets.length} assets. Stopped at "${asset.name}": ${reason} The collection was not deleted. Assets already removed stay removed. Retry to continue.`,
+        `Deleted ${deleted.length} of ${assets.length} assets. Stopped at "${asset.name}": ${reason} The collection was not deleted. Assets already removed stay removed.`,
       );
     }
   }
@@ -59,7 +84,7 @@ export const deleteCollectionWithAssets = async (
       throw new Error(reason);
     }
     throw new Error(
-      `All ${assets.length} assets were deleted, but the collection could not be removed: ${reason} Refresh and try again.`,
+      `All remaining assets were deleted, but the collection could not be removed: ${reason}`,
     );
   }
 };

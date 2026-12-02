@@ -521,6 +521,8 @@ export const isConflictError = (error: unknown): boolean =>
 export const isMissingRouteError = (error: unknown): boolean =>
   error instanceof Error && getErrorCode(error) === 404 && !/does not exist/i.test(error.message);
 
+export const isNotFoundError = (error: unknown): boolean => getErrorCode(error) === 404;
+
 export const isConnectionError = (error: unknown): boolean =>
   error instanceof Error &&
   (error.message.includes('NetworkError') ||

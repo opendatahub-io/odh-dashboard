@@ -357,4 +357,57 @@ describe('ManageCollectionsModal', () => {
     });
     expect(screen.queryByTestId('edit-collection-name-with-assets')).not.toBeInTheDocument();
   });
+
+  it('keeps the renamed identity after a description save fails', async () => {
+    const user = userEvent.setup();
+    const onCollectionRenamed = jest.fn();
+    mockRenameCollection.mockResolvedValue({
+      namespace: ['orders-2026'],
+      properties: {},
+    });
+    mockUpdateCollectionProperties
+      .mockRejectedValueOnce(new Error('description save failed'))
+      .mockResolvedValueOnce({
+        updated: ['description'],
+        removed: [],
+        missing: [],
+      });
+
+    render(
+      <MemoryRouter>
+        <ManageCollectionsModal {...defaultProps} onCollectionRenamed={onCollectionRenamed} />
+      </MemoryRouter>,
+    );
+
+    await user.click(screen.getByTestId('collection-rename-with-assets'));
+    await user.clear(screen.getByTestId('edit-collection-name-with-assets'));
+    await user.type(screen.getByTestId('edit-collection-name-with-assets'), 'orders-2026');
+    await user.clear(screen.getByTestId('edit-collection-description-with-assets'));
+    await user.type(
+      screen.getByTestId('edit-collection-description-with-assets'),
+      'Customer order records',
+    );
+    await user.click(screen.getByTestId('confirm-edit-collection-with-assets'));
+
+    expect(
+      await screen.findByText(
+        'Collection renamed to orders-2026, but its description was not saved.',
+      ),
+    ).toBeInTheDocument();
+    expect(onCollectionRenamed).toHaveBeenCalledTimes(1);
+    expect(onCollectionRenamed).toHaveBeenCalledWith('with-assets', 'orders-2026');
+    expect(screen.getByTestId('edit-collection-name-with-assets')).toHaveValue('orders-2026');
+    expect(mockUpdateCollectionProperties).toHaveBeenCalledWith('test-project', 'orders-2026', {
+      updates: { description: 'Customer order records' },
+    });
+
+    await user.click(screen.getByTestId('confirm-edit-collection-with-assets'));
+
+    await waitFor(() => {
+      expect(mockUpdateCollectionProperties).toHaveBeenCalledTimes(2);
+    });
+    expect(mockRenameCollection).toHaveBeenCalledTimes(1);
+    expect(onCollectionRenamed).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('edit-collection-name-with-assets')).not.toBeInTheDocument();
+  });
 });

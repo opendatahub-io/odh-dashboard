@@ -2,14 +2,20 @@ import React from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import DeleteCollectionModal from '~/app/components/DeleteCollectionModal';
-import { deleteCollectionWithAssets } from '~/app/utilities/deleteCollectionWithAssets';
+import {
+  deleteCollectionWithAssets,
+  listCollectionAssetRefs,
+} from '~/app/utilities/deleteCollectionWithAssets';
 import type { CollectionInfo } from '~/app/hooks/useCollections';
+import type { CollectionAssetRef } from '~/app/utilities/collectionUtils';
 
 jest.mock('~/app/utilities/deleteCollectionWithAssets', () => ({
   deleteCollectionWithAssets: jest.fn(),
+  listCollectionAssetRefs: jest.fn(),
 }));
 
 const mockDeleteCollectionWithAssets = jest.mocked(deleteCollectionWithAssets);
+const mockListCollectionAssetRefs = jest.mocked(listCollectionAssetRefs);
 
 describe('DeleteCollectionModal', () => {
   const emptyCollection: CollectionInfo = {
@@ -19,6 +25,14 @@ describe('DeleteCollectionModal', () => {
     assets: [],
     tableCount: 0,
     volumeCount: 0,
+  };
+  const populatedAssets: CollectionAssetRef[] = [{ name: 'asset-1', assetType: 'table' }];
+  const populatedCollection: CollectionInfo = {
+    ...emptyCollection,
+    name: 'analytics',
+    assetNames: ['asset-1'],
+    assets: populatedAssets,
+    tableCount: 1,
   };
   const defaultProps = {
     isOpen: true,
@@ -30,28 +44,24 @@ describe('DeleteCollectionModal', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockListCollectionAssetRefs.mockReset();
+    mockDeleteCollectionWithAssets.mockReset();
+    mockListCollectionAssetRefs.mockResolvedValue([]);
+    mockDeleteCollectionWithAssets.mockResolvedValue(undefined);
   });
 
   it('allows deleting an empty collection without confirmation text', async () => {
     const user = userEvent.setup();
-    mockDeleteCollectionWithAssets.mockResolvedValue(undefined);
     render(<DeleteCollectionModal {...defaultProps} />);
 
     expect(screen.getByRole('heading', { name: /Delete empty-collection\?/ })).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        (_, element) =>
-          element?.tagName === 'P' &&
-          element.textContent ===
-            'The empty-collection collection will be deleted. It contains no data assets.',
-      ),
-    ).toBeInTheDocument();
     expect(screen.queryByTestId('confirm-delete-input')).not.toBeInTheDocument();
     expect(screen.getByTestId('confirm-delete-button')).toBeEnabled();
 
     await user.click(screen.getByTestId('confirm-delete-button'));
 
     await waitFor(() => {
+      expect(mockListCollectionAssetRefs).toHaveBeenCalledWith('test-project', 'empty-collection');
       expect(mockDeleteCollectionWithAssets).toHaveBeenCalledWith(
         'test-project',
         'empty-collection',
@@ -64,27 +74,11 @@ describe('DeleteCollectionModal', () => {
 
   it('requires typing DELETE before removing a collection that still has registry records', async () => {
     const user = userEvent.setup();
-    mockDeleteCollectionWithAssets.mockResolvedValue(undefined);
-    render(
-      <DeleteCollectionModal
-        {...defaultProps}
-        collection={{
-          ...emptyCollection,
-          name: 'analytics',
-          assetNames: ['asset-1'],
-          assets: [{ name: 'asset-1', assetType: 'table' }],
-          tableCount: 1,
-        }}
-      />,
-    );
+    mockListCollectionAssetRefs.mockResolvedValue(populatedAssets);
+    render(<DeleteCollectionModal {...defaultProps} collection={populatedCollection} />);
 
     expect(
       screen.getByRole('heading', { name: /Delete analytics and its assets\?/ }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        'This permanently removes the collection and its registry records, though your storage files will remain. If an error occurs during deletion, any records not yet removed will remain in the registry.',
-      ),
     ).toBeInTheDocument();
     expect(screen.getByTestId('confirm-delete-button')).toBeDisabled();
 
@@ -94,30 +88,99 @@ describe('DeleteCollectionModal', () => {
     await user.click(screen.getByTestId('confirm-delete-button'));
 
     await waitFor(() => {
-      expect(mockDeleteCollectionWithAssets).toHaveBeenCalledWith('test-project', 'analytics', [
-        { name: 'asset-1', assetType: 'table' },
-      ]);
+      expect(mockDeleteCollectionWithAssets).toHaveBeenCalledWith(
+        'test-project',
+        'analytics',
+        populatedAssets,
+      );
     });
   });
 
-  it('does not delete when the asset list does not match the counts', async () => {
+  it('retries only remaining confirmed assets after a partial failure', async () => {
     const user = userEvent.setup();
+    const assets: CollectionAssetRef[] = [
+      { name: 'asset-a', assetType: 'table' },
+      { name: 'asset-b', assetType: 'volume' },
+    ];
+    mockListCollectionAssetRefs
+      .mockResolvedValueOnce(assets)
+      .mockResolvedValueOnce(assets)
+      .mockResolvedValueOnce([assets[1]]);
+    mockDeleteCollectionWithAssets
+      .mockRejectedValueOnce(new Error('Stopped at "asset-b"'))
+      .mockResolvedValueOnce(undefined);
+
     render(
       <DeleteCollectionModal
         {...defaultProps}
         collection={{
-          ...emptyCollection,
-          assetNames: ['asset-1'],
-          assets: [],
+          ...populatedCollection,
+          assetNames: ['asset-a', 'asset-b'],
+          assets,
           tableCount: 1,
+          volumeCount: 1,
         }}
       />,
     );
 
     await user.type(screen.getByTestId('confirm-delete-input'), 'DELETE');
     await user.click(screen.getByTestId('confirm-delete-button'));
+    expect(await screen.findByText('Stopped at "asset-b"')).toBeInTheDocument();
+    expect(mockDeleteCollectionWithAssets).toHaveBeenCalledWith(
+      'test-project',
+      'analytics',
+      assets,
+    );
 
+    await user.click(screen.getByTestId('confirm-delete-button'));
+    await waitFor(() => {
+      expect(mockDeleteCollectionWithAssets).toHaveBeenLastCalledWith('test-project', 'analytics', [
+        { name: 'asset-b', assetType: 'volume' },
+      ]);
+    });
+  });
+
+  it('skips asset deletes and only deletes the collection when none of the confirmed assets remain', async () => {
+    const user = userEvent.setup();
+    mockListCollectionAssetRefs
+      .mockResolvedValueOnce(populatedAssets)
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([]);
+    mockDeleteCollectionWithAssets
+      .mockRejectedValueOnce(new Error('collection could not be removed'))
+      .mockResolvedValueOnce(undefined);
+
+    render(<DeleteCollectionModal {...defaultProps} collection={populatedCollection} />);
+
+    await user.type(screen.getByTestId('confirm-delete-input'), 'DELETE');
+    await user.click(screen.getByTestId('confirm-delete-button'));
+    expect(await screen.findByText(/collection could not be removed/)).toBeInTheDocument();
+
+    await user.click(screen.getByTestId('confirm-delete-button'));
+    await waitFor(() => {
+      expect(mockDeleteCollectionWithAssets).toHaveBeenLastCalledWith(
+        'test-project',
+        'analytics',
+        [],
+      );
+    });
+  });
+
+  it('does not delete when a new asset appears after confirmation', async () => {
+    const user = userEvent.setup();
+    mockListCollectionAssetRefs.mockResolvedValue([
+      { name: 'asset-1', assetType: 'table' },
+      { name: 'asset-2', assetType: 'table' },
+    ]);
+
+    render(<DeleteCollectionModal {...defaultProps} collection={populatedCollection} />);
+
+    await user.type(screen.getByTestId('confirm-delete-input'), 'DELETE');
+    await user.click(screen.getByTestId('confirm-delete-button'));
+
+    expect(
+      await screen.findByText(/Collection contents changed after this confirmation/),
+    ).toBeInTheDocument();
     expect(mockDeleteCollectionWithAssets).not.toHaveBeenCalled();
-    expect(screen.getByText(/Nothing was deleted/)).toBeInTheDocument();
   });
 });

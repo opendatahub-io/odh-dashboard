@@ -16,7 +16,15 @@ import {
   COLLECTION_DELETE_CONFIRMATION,
   COLLECTION_DELETE_WITH_ASSETS_BODY,
 } from '~/app/utilities/collectionConstants';
-import { deleteCollectionWithAssets } from '~/app/utilities/deleteCollectionWithAssets';
+import {
+  deleteCollectionWithAssets,
+  listCollectionAssetRefs,
+} from '~/app/utilities/deleteCollectionWithAssets';
+import {
+  remainingConfirmedAssets,
+  unexpectedCollectionAssets,
+  type CollectionAssetRef,
+} from '~/app/utilities/collectionUtils';
 import { CollectionInfo } from '~/app/hooks/useCollections';
 
 type DeleteCollectionModalProps = {
@@ -37,33 +45,44 @@ const DeleteCollectionModal: React.FC<DeleteCollectionModalProps> = ({
   const [isDeleting, setIsDeleting] = React.useState(false);
   const [error, setError] = React.useState('');
   const [confirmation, setConfirmation] = React.useState('');
+  const [confirmedAssets, setConfirmedAssets] = React.useState<CollectionAssetRef[]>([]);
+  const [liveAssets, setLiveAssets] = React.useState<CollectionAssetRef[]>([]);
 
-  const assetCount = collection ? collection.tableCount + collection.volumeCount : 0;
-  const hasAssets = assetCount > 0;
+  const hasAssets = liveAssets.length > 0;
 
   const handleDelete = React.useCallback(async () => {
     if (!collection) {
       return;
     }
-    const listed = collection.assets;
-    if (listed.length !== assetCount) {
-      setError(
-        'The asset list does not match this collection. Nothing was deleted. Refresh and try again.',
-      );
-      return;
-    }
     setIsDeleting(true);
     setError('');
     try {
-      await deleteCollectionWithAssets(project, collection.name, listed);
+      const current = await listCollectionAssetRefs(project, collection.name);
+      setLiveAssets(current);
+      if (unexpectedCollectionAssets(confirmedAssets, current).length > 0) {
+        setConfirmedAssets(current);
+        setConfirmation('');
+        setError(
+          'Collection contents changed after this confirmation. Review the current assets and confirm again. Nothing was deleted.',
+        );
+        return;
+      }
+      const remaining = remainingConfirmedAssets(confirmedAssets, current);
+      await deleteCollectionWithAssets(project, collection.name, remaining);
       onDeleted();
       onClose();
     } catch (err) {
+      try {
+        const current = await listCollectionAssetRefs(project, collection.name);
+        setLiveAssets(current);
+      } catch {
+        // Keep the last known list when the refresh itself fails.
+      }
       setError(err instanceof Error ? err.message : 'Failed to delete collection');
     } finally {
       setIsDeleting(false);
     }
-  }, [assetCount, collection, project, onDeleted, onClose]);
+  }, [collection, confirmedAssets, project, onDeleted, onClose]);
 
   const handleClose = React.useCallback(() => {
     if (!isDeleting) {
@@ -74,11 +93,13 @@ const DeleteCollectionModal: React.FC<DeleteCollectionModalProps> = ({
   }, [isDeleting, onClose]);
 
   React.useEffect(() => {
-    if (isOpen) {
+    if (isOpen && collection) {
       setConfirmation('');
       setError('');
+      setConfirmedAssets(collection.assets);
+      setLiveAssets(collection.assets);
     }
-  }, [isOpen, collection?.name]);
+  }, [isOpen, collection]);
 
   if (!collection) {
     return null;
@@ -132,7 +153,7 @@ const DeleteCollectionModal: React.FC<DeleteCollectionModalProps> = ({
                   isDisabled={isDeleting}
                   onKeyDown={(event) => {
                     if (event.key === 'Enter' && confirmationMatches && !isDeleting) {
-                      handleDelete();
+                      void handleDelete();
                     }
                   }}
                 />
@@ -145,7 +166,9 @@ const DeleteCollectionModal: React.FC<DeleteCollectionModalProps> = ({
         <DashboardModalFooter
           submitLabel={hasAssets ? 'Delete collection and assets' : 'Delete'}
           submitButtonVariant="danger"
-          onSubmit={handleDelete}
+          onSubmit={() => {
+            void handleDelete();
+          }}
           onCancel={handleClose}
           isSubmitDisabled={isDeleting || (hasAssets && !confirmationMatches)}
           isSubmitLoading={isDeleting}

@@ -1,16 +1,32 @@
-import { deleteCollection, deleteGenericTable, deleteVolume } from '~/app/api/dataRegistry';
-import { deleteCollectionWithAssets } from '~/app/utilities/deleteCollectionWithAssets';
+import { mockAssetResponse } from '~/__mocks__/mockAssetResponse';
+import { mockVolumeInfo } from '~/__mocks__/mockVolumeInfo';
+import {
+  deleteCollection,
+  deleteGenericTable,
+  deleteVolume,
+  fetchAssets,
+  fetchVolumes,
+} from '~/app/api/dataRegistry';
+import {
+  deleteCollectionWithAssets,
+  listCollectionAssetRefs,
+} from '~/app/utilities/deleteCollectionWithAssets';
 import type { CollectionAssetRef } from '~/app/utilities/collectionUtils';
 
 jest.mock('~/app/api/dataRegistry', () => ({
+  ...jest.requireActual('~/app/api/dataRegistry'),
   deleteCollection: jest.fn(),
   deleteGenericTable: jest.fn(),
   deleteVolume: jest.fn(),
+  fetchAssets: jest.fn(),
+  fetchVolumes: jest.fn(),
 }));
 
 const mockDeleteCollection = jest.mocked(deleteCollection);
 const mockDeleteGenericTable = jest.mocked(deleteGenericTable);
 const mockDeleteVolume = jest.mocked(deleteVolume);
+const mockFetchAssets = jest.mocked(fetchAssets);
+const mockFetchVolumes = jest.mocked(fetchVolumes);
 
 describe('deleteCollectionWithAssets', () => {
   beforeEach(() => {
@@ -71,5 +87,35 @@ describe('deleteCollectionWithAssets', () => {
     ).rejects.toThrow(/collection could not be removed/);
 
     expect(mockDeleteGenericTable).toHaveBeenCalledTimes(1);
+  });
+
+  it('treats a missing asset as already deleted and continues', async () => {
+    mockDeleteGenericTable.mockRejectedValue(new Error('status code 404: Not Found'));
+
+    await deleteCollectionWithAssets('project', 'analytics', [
+      { name: 'claims', assetType: 'table' },
+      { name: 'docs', assetType: 'volume' },
+    ]);
+
+    expect(mockDeleteGenericTable).toHaveBeenCalledTimes(1);
+    expect(mockDeleteVolume).toHaveBeenCalledWith('project', 'analytics', 'docs');
+    expect(mockDeleteCollection).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('listCollectionAssetRefs', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockFetchAssets.mockResolvedValue({ assets: [mockAssetResponse({ name: 'claims' })] });
+    mockFetchVolumes.mockResolvedValue({ volumes: [mockVolumeInfo({ name: 'docs' })] });
+  });
+
+  it('lists live tables and volumes for a collection', async () => {
+    await expect(listCollectionAssetRefs('project', 'analytics')).resolves.toEqual([
+      { name: 'claims', assetType: 'table' },
+      { name: 'docs', assetType: 'volume' },
+    ]);
+    expect(mockFetchAssets).toHaveBeenCalledWith('project', 'analytics');
+    expect(mockFetchVolumes).toHaveBeenCalledWith('project', 'analytics');
   });
 });

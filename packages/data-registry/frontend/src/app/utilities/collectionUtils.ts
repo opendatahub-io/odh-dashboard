@@ -5,6 +5,25 @@ export type CollectionAssetRef = {
   assetType: 'table' | 'volume';
 };
 
+export const collectionAssetKey = (asset: CollectionAssetRef): string =>
+  `${asset.assetType}:${asset.name}`;
+
+export const unexpectedCollectionAssets = (
+  confirmed: CollectionAssetRef[],
+  current: CollectionAssetRef[],
+): CollectionAssetRef[] => {
+  const confirmedKeys = new Set(confirmed.map(collectionAssetKey));
+  return current.filter((asset) => !confirmedKeys.has(collectionAssetKey(asset)));
+};
+
+export const remainingConfirmedAssets = (
+  confirmed: CollectionAssetRef[],
+  current: CollectionAssetRef[],
+): CollectionAssetRef[] => {
+  const currentKeys = new Set(current.map(collectionAssetKey));
+  return confirmed.filter((asset) => currentKeys.has(collectionAssetKey(asset)));
+};
+
 export const COLLECTION_NAME_MAX_LENGTH = 63;
 export const COLLECTION_NAME_REGEX = /^[a-z0-9][a-z0-9-]*[a-z0-9]$|^[a-z0-9]$/;
 
