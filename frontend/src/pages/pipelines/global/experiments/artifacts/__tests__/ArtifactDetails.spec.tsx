@@ -46,12 +46,12 @@ describe('ArtifactDetails', () => {
   beforeEach(() => jest.clearAllMocks());
 
   it('should load REST detail with the route ID and show its name', () => {
-    useGetArtifactByIdMock.mockReturnValue([
-      { artifact_id: 'uuid-1', name: 'test artifact', type: PipelineArtifactTypeKF.DATASET },
-      true,
-      undefined,
-      jest.fn(),
-    ]);
+    useGetArtifactByIdMock.mockReturnValue({
+      data: { artifact_id: 'uuid-1', name: 'test artifact', type: PipelineArtifactTypeKF.DATASET },
+      loaded: true,
+      error: undefined,
+      refresh: jest.fn(),
+    });
     render(
       <MemoryRouter initialEntries={['/artifacts/uuid-1']}>
         <Routes>
@@ -68,7 +68,12 @@ describe('ArtifactDetails', () => {
 
   it('should display REST detail errors', () => {
     const refresh = jest.fn();
-    useGetArtifactByIdMock.mockReturnValue([undefined, false, new Error('Not found'), refresh]);
+    useGetArtifactByIdMock.mockReturnValue({
+      data: undefined,
+      loaded: false,
+      error: new Error('Not found'),
+      refresh,
+    });
     render(
       <MemoryRouter initialEntries={['/artifacts/missing']}>
         <Routes>
@@ -86,12 +91,12 @@ describe('ArtifactDetails', () => {
   });
 
   it('should show unauthorized state for REST permission errors', () => {
-    useGetArtifactByIdMock.mockReturnValue([
-      undefined,
-      false,
-      Object.assign(new Error('Permission denied'), { grpcCode: 7 }),
-      jest.fn(),
-    ]);
+    useGetArtifactByIdMock.mockReturnValue({
+      data: undefined,
+      loaded: false,
+      error: Object.assign(new Error('Permission denied'), { grpcCode: 7 }),
+      refresh: jest.fn(),
+    });
     render(
       <MemoryRouter initialEntries={['/artifacts/uuid-1']}>
         <Routes>
@@ -141,7 +146,7 @@ describe('ArtifactOverviewDetails', () => {
     ).toBeInTheDocument();
   });
 
-  it('should show metric values and hide launcher bookkeeping metadata', () => {
+  it('should show metric metadata once and hide launcher bookkeeping metadata', () => {
     render(
       <ArtifactOverviewDetails
         artifact={{
@@ -150,18 +155,20 @@ describe('ArtifactOverviewDetails', () => {
           type: PipelineArtifactTypeKF.METRIC,
           number_value: 0,
           metadata: {
+            accuracy: 0,
             _kfp_schema_version: '0.0.1',
             confidenceMetrics: { auc: 0.87 },
           },
         }}
       />,
     );
-    expect(within(screen.getByTestId('artifact-value-section')).getByText('0')).toBeInTheDocument();
+    expect(screen.queryByTestId('artifact-value-section')).not.toBeInTheDocument();
     const metadataList = screen.getByTestId('artifact-metadata-list');
     expect(within(metadataList).queryByText('_kfp_schema_version')).not.toBeInTheDocument();
     expect(within(metadataList).getByText('confidenceMetrics')).toBeInTheDocument();
-    expect(within(metadataList).getAllByRole('term')).toHaveLength(1);
-    expect(within(metadataList).getAllByRole('term')[0]).toHaveClass('pf-v6-u-text-nowrap');
+    expect(within(metadataList).getByText('0')).toBeInTheDocument();
+    expect(within(metadataList).getAllByRole('term')).toHaveLength(2);
+    expect(within(metadataList).getAllByRole('term')[1]).toHaveClass('pf-v6-u-text-nowrap');
     expect(within(metadataList).getByText(/"auc": 0.87/)).toBeInTheDocument();
   });
 

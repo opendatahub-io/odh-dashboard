@@ -34,9 +34,13 @@ import { ArtifactOverviewDetails } from './ArtifactOverviewDetails';
 import ArtifactDetailsTitle from './ArtifactDetailsTitle';
 
 export const ArtifactDetails: PipelineCoreDetailsPageComponent = ({ breadcrumbPath }) => {
-  const { artifactId } = useParams();
-  const [artifact, isArtifactLoaded, artifactError, refreshArtifact] =
-    useGetArtifactById(artifactId);
+  const { artifactId = '' } = useParams();
+  const {
+    data: artifact,
+    loaded: isArtifactLoaded,
+    error: artifactError,
+    refresh: refreshArtifact,
+  } = useGetArtifactById(artifactId);
   const artifactName = getArtifactResourceName(artifact);
   const { status: modelRegistryAvailable } = useIsAreaAvailable(SupportedArea.MODEL_REGISTRY);
   const isArtifactModelRegistered =

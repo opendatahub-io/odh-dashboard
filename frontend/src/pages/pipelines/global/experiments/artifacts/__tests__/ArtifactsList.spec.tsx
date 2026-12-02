@@ -50,18 +50,24 @@ describe('ArtifactsList', () => {
   beforeEach(() => jest.clearAllMocks());
 
   it('should show empty state when the REST response has no artifacts', () => {
-    useGetArtifactsListMock.mockReturnValue([{}, true, undefined, jest.fn()]);
+    useGetArtifactsListMock.mockReturnValue({
+      data: {},
+      loaded: true,
+      error: undefined,
+      refresh: jest.fn(),
+    });
     render(<ArtifactsList />);
     expect(screen.getByTestId('artifacts-list-empty-state')).toBeInTheDocument();
   });
 
   it('should retain pagination for an empty continuation page', () => {
     const artifact = { artifact_id: 'id', name: 'one', type: PipelineArtifactTypeKF.DATASET };
-    useGetArtifactsListMock.mockImplementation((pageToken) =>
-      pageToken
-        ? [{ artifacts: [] }, true, undefined, jest.fn()]
-        : [{ artifacts: [artifact], next_page_token: 'next-page' }, true, undefined, jest.fn()],
-    );
+    useGetArtifactsListMock.mockImplementation((pageToken) => ({
+      data: pageToken ? { artifacts: [] } : { artifacts: [artifact], next_page_token: 'next-page' },
+      loaded: true,
+      error: undefined,
+      refresh: jest.fn(),
+    }));
     render(<ArtifactsList />);
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     expect(screen.getByTestId('artifacts-table')).toBeInTheDocument();
@@ -71,19 +77,26 @@ describe('ArtifactsList', () => {
   });
 
   it('should show the table when artifacts exist', () => {
-    useGetArtifactsListMock.mockReturnValue([
-      { artifacts: [{ artifact_id: 'id', name: 'one', type: PipelineArtifactTypeKF.DATASET }] },
-      true,
-      undefined,
-      jest.fn(),
-    ]);
+    useGetArtifactsListMock.mockReturnValue({
+      data: {
+        artifacts: [{ artifact_id: 'id', name: 'one', type: PipelineArtifactTypeKF.DATASET }],
+      },
+      loaded: true,
+      error: undefined,
+      refresh: jest.fn(),
+    });
     render(<ArtifactsList />);
     expect(screen.getByTestId('artifacts-table')).toBeInTheDocument();
   });
 
   it('should display REST errors rather than treating them as an empty result', () => {
     const refresh = jest.fn();
-    useGetArtifactsListMock.mockReturnValue([undefined, false, new Error('Failed'), refresh]);
+    useGetArtifactsListMock.mockReturnValue({
+      data: undefined,
+      loaded: false,
+      error: new Error('Failed'),
+      refresh,
+    });
     render(<ArtifactsList />);
     expect(screen.getByText('There was an issue loading artifacts')).toBeInTheDocument();
     expect(screen.getByText('Failed')).toBeInTheDocument();
@@ -92,15 +105,15 @@ describe('ArtifactsList', () => {
   });
 
   it('should use the next-page token and reset pagination when a filter changes', () => {
-    useGetArtifactsListMock.mockReturnValue([
-      {
+    useGetArtifactsListMock.mockReturnValue({
+      data: {
         artifacts: [{ artifact_id: 'id', name: 'one', type: PipelineArtifactTypeKF.DATASET }],
         next_page_token: 'token-2',
       },
-      true,
-      undefined,
-      jest.fn(),
-    ]);
+      loaded: true,
+      error: undefined,
+      refresh: jest.fn(),
+    });
     render(<ArtifactsList />);
     expect(useGetArtifactsListMock).toHaveBeenLastCalledWith(undefined, 10, undefined);
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
@@ -116,15 +129,15 @@ describe('ArtifactsList', () => {
   });
 
   it('should reset the page token when the page size changes', () => {
-    useGetArtifactsListMock.mockReturnValue([
-      {
+    useGetArtifactsListMock.mockReturnValue({
+      data: {
         artifacts: [{ artifact_id: 'id', name: 'one', type: PipelineArtifactTypeKF.DATASET }],
         next_page_token: 'token-2',
       },
-      true,
-      undefined,
-      jest.fn(),
-    ]);
+      loaded: true,
+      error: undefined,
+      refresh: jest.fn(),
+    });
     render(<ArtifactsList />);
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     expect(useGetArtifactsListMock).toHaveBeenLastCalledWith('token-2', 10, undefined);
@@ -134,11 +147,12 @@ describe('ArtifactsList', () => {
 
   it('should keep the filter toolbar mounted while a new filtered request loads', () => {
     const artifact = { artifact_id: 'id', name: 'one', type: PipelineArtifactTypeKF.DATASET };
-    useGetArtifactsListMock.mockImplementation((_token, _size, filter) =>
-      filter
-        ? [undefined, false, undefined, jest.fn()]
-        : [{ artifacts: [artifact] }, true, undefined, jest.fn()],
-    );
+    useGetArtifactsListMock.mockImplementation((_token, _size, filter) => ({
+      data: filter ? undefined : { artifacts: [artifact] },
+      loaded: !filter,
+      error: undefined,
+      refresh: jest.fn(),
+    }));
     render(<ArtifactsList />);
     fireEvent.click(screen.getByRole('button', { name: 'Filter' }));
     expect(screen.getByTestId('artifacts-table')).toBeInTheDocument();
@@ -147,11 +161,12 @@ describe('ArtifactsList', () => {
 
   it('should offer recovery from filter errors', () => {
     const artifact = { artifact_id: 'id', name: 'one', type: PipelineArtifactTypeKF.DATASET };
-    useGetArtifactsListMock.mockImplementation((_token, _size, filter) =>
-      filter
-        ? [undefined, false, new Error('Unsupported filter'), jest.fn()]
-        : [{ artifacts: [artifact] }, true, undefined, jest.fn()],
-    );
+    useGetArtifactsListMock.mockImplementation((_token, _size, filter) => ({
+      data: filter ? undefined : { artifacts: [artifact] },
+      loaded: !filter,
+      error: filter ? new Error('Unsupported filter') : undefined,
+      refresh: jest.fn(),
+    }));
     render(<ArtifactsList />);
     fireEvent.click(screen.getByRole('button', { name: 'Filter' }));
     expect(screen.getByText('Unsupported filter')).toBeInTheDocument();
@@ -160,12 +175,12 @@ describe('ArtifactsList', () => {
   });
 
   it('should render unauthorized state for gRPC permission failures', () => {
-    useGetArtifactsListMock.mockReturnValue([
-      undefined,
-      false,
-      Object.assign(new Error('Permission denied'), { grpcCode: 7 }),
-      jest.fn(),
-    ]);
+    useGetArtifactsListMock.mockReturnValue({
+      data: undefined,
+      loaded: false,
+      error: Object.assign(new Error('Permission denied'), { grpcCode: 7 }),
+      refresh: jest.fn(),
+    });
     render(<ArtifactsList />);
     expect(screen.getByTestId('unauthorized-error')).toBeInTheDocument();
   });

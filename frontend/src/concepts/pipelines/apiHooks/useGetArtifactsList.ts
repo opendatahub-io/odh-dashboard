@@ -1,8 +1,5 @@
 import React from 'react';
-import useFetchState, {
-  FetchState,
-  NotReadyError,
-} from '@odh-dashboard/ui-core/hooks/useFetchState';
+import useFetch, { FetchStateObject, NotReadyError } from '@odh-dashboard/ui-core/hooks/useFetch';
 import { usePipelinesAPI } from '#~/concepts/pipelines/context';
 import { ListArtifactsResponseKF } from '#~/concepts/pipelines/kfTypes';
 
@@ -10,7 +7,7 @@ export const useGetArtifactsList = (
   pageToken?: string,
   pageSize = 10,
   filter?: string,
-): FetchState<ListArtifactsResponseKF | undefined> => {
+): FetchStateObject<ListArtifactsResponseKF | undefined> => {
   const { api, namespace } = usePipelinesAPI();
 
   const fetchArtifactsList = React.useCallback(
@@ -33,5 +30,5 @@ export const useGetArtifactsList = (
     [api, namespace, pageSize, pageToken, filter],
   );
 
-  return useFetchState(fetchArtifactsList, undefined, { initialPromisePurity: true });
+  return useFetch(fetchArtifactsList, undefined, { initialPromisePurity: true });
 };

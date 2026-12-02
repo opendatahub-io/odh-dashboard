@@ -57,20 +57,18 @@ describe('ArtifactsTable', () => {
   });
 
   it('should keep the name filter focused while the REST request is pending', () => {
-    jest.mocked(useGetArtifactsList).mockImplementation((_token, _size, filter) =>
-      filter
-        ? [undefined, false, undefined, jest.fn()]
-        : [
-            {
-              artifacts: [
-                { artifact_id: 'id', name: 'dataset', type: PipelineArtifactTypeKF.DATASET },
-              ],
-            },
-            true,
-            undefined,
-            jest.fn(),
-          ],
-    );
+    jest.mocked(useGetArtifactsList).mockImplementation((_token, _size, filter) => ({
+      data: filter
+        ? undefined
+        : {
+            artifacts: [
+              { artifact_id: 'id', name: 'dataset', type: PipelineArtifactTypeKF.DATASET },
+            ],
+          },
+      loaded: !filter,
+      error: undefined,
+      refresh: jest.fn(),
+    }));
     render(
       <BrowserRouter>
         <ArtifactsList />

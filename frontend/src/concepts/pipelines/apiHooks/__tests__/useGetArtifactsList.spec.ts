@@ -1,7 +1,7 @@
 /* eslint-disable camelcase */
 import { act } from '@testing-library/react';
-import { standardUseFetchState, testHook } from '@odh-dashboard/jest-config/hooks';
-import { NotReadyError } from '@odh-dashboard/ui-core/hooks/useFetchState';
+import { standardUseFetchStateObject, testHook } from '@odh-dashboard/jest-config/hooks';
+import { NotReadyError } from '@odh-dashboard/ui-core/hooks/useFetch';
 import { usePipelinesAPI } from '#~/concepts/pipelines/context';
 import { PipelineArtifactTypeKF } from '#~/concepts/pipelines/kfTypes';
 import { useGetArtifactsList } from '#~/concepts/pipelines/apiHooks/useGetArtifactsList';
@@ -38,7 +38,9 @@ describe('useGetArtifactsList', () => {
       sortBy: 'created_at desc',
       filter: '{"predicates":[]}',
     });
-    expect(result.result.current).toStrictEqual(standardUseFetchState(response, true));
+    expect(result.result.current).toStrictEqual(
+      standardUseFetchStateObject({ data: response, loaded: true }),
+    );
     expect(result).hookToHaveUpdateCount(2);
   });
 
@@ -47,7 +49,9 @@ describe('useGetArtifactsList', () => {
     listArtifactResources.mockRejectedValue(error);
     const result = testHook(useGetArtifactsList)();
     await result.waitForNextUpdate();
-    expect(result.result.current).toStrictEqual(standardUseFetchState(undefined, false, error));
+    expect(result.result.current).toStrictEqual(
+      standardUseFetchStateObject({ data: undefined, error }),
+    );
     expect(result).hookToHaveUpdateCount(2);
   });
 
@@ -59,16 +63,17 @@ describe('useGetArtifactsList', () => {
     const result = testHook(useGetArtifactsList)();
     await result.waitForNextUpdate();
     expect(result.result.current).toStrictEqual(
-      standardUseFetchState(
-        undefined,
-        false,
-        new Error('Pipeline server is not ready. Retry loading artifacts in a moment.'),
-      ),
+      standardUseFetchStateObject({
+        data: undefined,
+        error: new Error('Pipeline server is not ready. Retry loading artifacts in a moment.'),
+      }),
     );
     await act(async () => {
-      await result.result.current[3]();
+      await result.result.current.refresh();
     });
-    expect(result.result.current).toStrictEqual(standardUseFetchState(response, true));
+    expect(result.result.current).toStrictEqual(
+      standardUseFetchStateObject({ data: response, loaded: true }),
+    );
     expect(listArtifactResources).toHaveBeenCalledTimes(2);
   });
 });

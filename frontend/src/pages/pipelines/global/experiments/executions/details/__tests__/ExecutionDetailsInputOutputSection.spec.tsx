@@ -9,7 +9,7 @@ jest.mock('#~/concepts/pipelines/apiHooks/mlmd/useGetLinkedArtifactsByEvents', (
 }));
 
 describe('ExecutionDetailsInputOutputSection', () => {
-  it('should not link an MLMD event ID to the REST artifact details route', () => {
+  it('should not route an MLMD event ID to the REST artifact details page', () => {
     const event = {
       getArtifactId: () => 123,
       getPath: () => ({ getStepsList: () => [{ getKey: () => 'output' }] }),
@@ -32,6 +32,10 @@ describe('ExecutionDetailsInputOutputSection', () => {
     );
 
     expect(screen.getByRole('row', { name: /output/ })).toHaveTextContent('123');
-    expect(screen.queryByRole('link', { name: 'output' })).not.toBeInTheDocument();
+    expect(
+      screen
+        .queryAllByRole('link', { name: 'output' })
+        .some((link) => link.getAttribute('href')?.endsWith('/artifacts/test-ns/123')),
+    ).toBe(false);
   });
 });

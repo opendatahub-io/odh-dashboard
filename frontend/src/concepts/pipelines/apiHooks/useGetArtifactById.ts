@@ -1,12 +1,11 @@
 import React from 'react';
-import useFetchState, {
-  FetchState,
-  NotReadyError,
-} from '@odh-dashboard/ui-core/hooks/useFetchState';
+import useFetch, { FetchStateObject, NotReadyError } from '@odh-dashboard/ui-core/hooks/useFetch';
 import { usePipelinesAPI } from '#~/concepts/pipelines/context';
 import { ArtifactKF } from '#~/concepts/pipelines/kfTypes';
 
-export const useGetArtifactById = (artifactId?: string): FetchState<ArtifactKF | undefined> => {
+export const useGetArtifactById = (
+  artifactId: string,
+): FetchStateObject<ArtifactKF | undefined> => {
   const { api } = usePipelinesAPI();
 
   const fetchArtifact = React.useCallback(
@@ -28,5 +27,5 @@ export const useGetArtifactById = (artifactId?: string): FetchState<ArtifactKF |
     [api, artifactId],
   );
 
-  return useFetchState(fetchArtifact, undefined, { initialPromisePurity: true });
+  return useFetch(fetchArtifact, undefined, { initialPromisePurity: true });
 };

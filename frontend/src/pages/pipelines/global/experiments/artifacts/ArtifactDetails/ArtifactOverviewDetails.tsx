@@ -49,14 +49,6 @@ export const ArtifactOverviewDetails: React.FC<ArtifactOverviewDetailsProps> = (
           </DescriptionList>
         </Stack>
       </FlexItem>
-      {typeof artifact?.number_value === 'number' && (
-        <FlexItem data-testid="artifact-value-section">
-          <Stack hasGutter>
-            <Title headingLevel="h3">Value</Title>
-            <Content>{artifact.number_value}</Content>
-          </Stack>
-        </FlexItem>
-      )}
       <FlexItem data-testid="artifact-metadata-section">
         <Stack hasGutter>
           <Title headingLevel="h3">Metadata</Title>

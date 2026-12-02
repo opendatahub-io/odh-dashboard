@@ -26,8 +26,12 @@ export const ArtifactsList: React.FC = () => {
   const [pageTokens, setPageTokens] = React.useState<Record<number, string>>({});
   const hasLoadedArtifacts = React.useRef(false);
   const filter = getArtifactsFilter(filterData);
-  const [artifactsResponse, isArtifactsLoaded, artifactsError, refreshArtifacts] =
-    useGetArtifactsList(pageTokens[page], pageSize, filter);
+  const {
+    data: artifactsResponse,
+    loaded: isArtifactsLoaded,
+    error: artifactsError,
+    refresh: refreshArtifacts,
+  } = useGetArtifactsList(pageTokens[page], pageSize, filter);
   const { artifacts = [], next_page_token: nextPageToken } = artifactsResponse ?? {};
   if (isArtifactsLoaded) {
     hasLoadedArtifacts.current = true;

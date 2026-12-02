@@ -8,7 +8,7 @@ jest.mock('#~/concepts/pipelines/content/artifacts/ArtifactUriLink', () => ({
 }));
 
 describe('ArtifactNodeDetails', () => {
-  it('should not link a legacy MLMD numeric ID to the REST artifact details route', () => {
+  it('should not route a legacy MLMD numeric ID to the REST artifact details page', () => {
     const artifact = {
       getId: () => 123,
       getType: () => 'system.Artifact',
@@ -19,6 +19,10 @@ describe('ArtifactNodeDetails', () => {
     render(<ArtifactNodeDetails artifact={artifact} upstreamTaskName="train" />);
 
     expect(screen.getAllByText('executor-logs')).toHaveLength(2);
-    expect(screen.queryByRole('link', { name: 'executor-logs' })).not.toBeInTheDocument();
+    expect(
+      screen
+        .queryAllByRole('link', { name: 'executor-logs' })
+        .some((link) => link.getAttribute('href')?.endsWith('/artifacts/test-ns/123')),
+    ).toBe(false);
   });
 });

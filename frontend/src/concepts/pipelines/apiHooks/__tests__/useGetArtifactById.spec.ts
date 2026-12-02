@@ -1,6 +1,6 @@
 /* eslint-disable camelcase */
-import { standardUseFetchState, testHook } from '@odh-dashboard/jest-config/hooks';
-import { NotReadyError } from '@odh-dashboard/ui-core/hooks/useFetchState';
+import { standardUseFetchStateObject, testHook } from '@odh-dashboard/jest-config/hooks';
+import { NotReadyError } from '@odh-dashboard/ui-core/hooks/useFetch';
 import { usePipelinesAPI } from '#~/concepts/pipelines/context';
 import { PipelineArtifactTypeKF } from '#~/concepts/pipelines/kfTypes';
 import { useGetArtifactById } from '#~/concepts/pipelines/apiHooks/useGetArtifactById';
@@ -28,7 +28,9 @@ describe('useGetArtifactById', () => {
     const result = testHook(useGetArtifactById)('artifact-uuid');
     await result.waitForNextUpdate();
     expect(getArtifactResource).toHaveBeenCalledWith(expect.anything(), 'artifact-uuid');
-    expect(result.result.current).toStrictEqual(standardUseFetchState(artifact, true));
+    expect(result.result.current).toStrictEqual(
+      standardUseFetchStateObject({ data: artifact, loaded: true }),
+    );
     expect(result).hookToHaveUpdateCount(2);
   });
 
@@ -37,8 +39,19 @@ describe('useGetArtifactById', () => {
     getArtifactResource.mockRejectedValue(error);
     const result = testHook(useGetArtifactById)('missing');
     await result.waitForNextUpdate();
-    expect(result.result.current).toStrictEqual(standardUseFetchState(undefined, false, error));
+    expect(result.result.current).toStrictEqual(
+      standardUseFetchStateObject({ data: undefined, error }),
+    );
     expect(result).hookToHaveUpdateCount(2);
+  });
+
+  it('should reject an empty route ID before requesting an artifact', async () => {
+    const result = testHook(useGetArtifactById)('');
+    await result.waitForNextUpdate();
+    expect(getArtifactResource).not.toHaveBeenCalled();
+    expect(result.result.current).toStrictEqual(
+      standardUseFetchStateObject({ data: undefined, error: new Error('Artifact ID is required') }),
+    );
   });
 
   it('should report invalid resource IDs when the API wrapper throws synchronously', async () => {
@@ -48,7 +61,10 @@ describe('useGetArtifactById', () => {
     const result = testHook(useGetArtifactById)('invalid/id');
     await result.waitForNextUpdate();
     expect(result.result.current).toStrictEqual(
-      standardUseFetchState(undefined, false, new Error('Invalid pipeline resource id')),
+      standardUseFetchStateObject({
+        data: undefined,
+        error: new Error('Invalid pipeline resource id'),
+      }),
     );
     expect(result).hookToHaveUpdateCount(2);
   });
@@ -58,11 +74,12 @@ describe('useGetArtifactById', () => {
     const result = testHook(useGetArtifactById)('artifact-uuid');
     await result.waitForNextUpdate();
     expect(result.result.current).toStrictEqual(
-      standardUseFetchState(
-        undefined,
-        false,
-        new Error('Pipeline server is not ready. Retry loading artifact details in a moment.'),
-      ),
+      standardUseFetchStateObject({
+        data: undefined,
+        error: new Error(
+          'Pipeline server is not ready. Retry loading artifact details in a moment.',
+        ),
+      }),
     );
   });
 });
