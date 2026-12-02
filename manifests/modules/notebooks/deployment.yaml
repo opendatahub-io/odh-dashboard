@@ -115,7 +115,6 @@ spec:
             limits:
               cpu: 100m
               memory: 192Mi
-              ephemeral-storage: 10Mi
           ports:
             - containerPort: 9043
               name: notebooks-ui
