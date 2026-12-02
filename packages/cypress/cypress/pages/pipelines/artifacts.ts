@@ -1,4 +1,7 @@
-import type { GrpcResponse } from '@odh-dashboard/internal/__mocks__/mlmd/utils';
+import type {
+  ArtifactKF,
+  ListArtifactsResponseKF,
+} from '@odh-dashboard/internal/concepts/pipelines/kfTypes';
 import { Contextual } from '../components/Contextual';
 
 class ArtifactsGlobal {
@@ -56,9 +59,13 @@ class ArtifactsTable {
     return cy.findByTestId('artifacts-list-empty-state');
   }
 
-  mockGetArtifacts(projectName: string, response: GrpcResponse, times?: number) {
+  mockListArtifactResources(
+    projectName: string,
+    response: ListArtifactsResponseKF,
+    times?: number,
+  ) {
     return cy.interceptOdh(
-      'POST /api/service/mlmd/:namespace/:serviceName/ml_metadata.MetadataStoreService/GetArtifacts',
+      'GET /api/service/pipelines/:namespace/:serviceName/apis/v2beta1/artifacts',
       { path: { namespace: projectName, serviceName: 'dspa' }, times },
       response,
     );
@@ -115,38 +122,8 @@ class ArtifactDetails {
     return cy.findByTestId(`dataset-description-list-${label}`);
   }
 
-  findReferenceTable() {
-    return cy.findByTestId('artifact-details-reference-table');
-  }
-
-  findExecutionLink(name: string) {
-    return this.findReferenceTable()
-      .find(`[data-label=Name]`)
-      .contains('Original execution')
-      .parents('tr')
-      .find(`[data-label=Link]`)
-      .contains(name);
-  }
-
-  findPipelineLink(name: string) {
-    return this.findReferenceTable()
-      .find(`[data-label=Name]`)
-      .contains('Original run')
-      .parents('tr')
-      .find(`[data-label=Link]`)
-      .contains(name);
-  }
-
-  findCustomPropItemByLabel(label: string) {
-    return cy.findByTestId(`custom-props-description-list-${label}`);
-  }
-
-  findPropSection() {
-    return cy.findByTestId('artifact-properties-section');
-  }
-
-  findCustomPropSection() {
-    return cy.findByTestId('artifact-custom-properties-section');
+  findMetadataSection() {
+    return cy.findByTestId('artifact-metadata-section');
   }
 
   findRegisteredModelSection() {
@@ -157,10 +134,10 @@ class ArtifactDetails {
     return cy.findByTestId('model-version-link').invoke('attr', 'href');
   }
 
-  mockGetArtifactById(projectName: string, response: GrpcResponse) {
+  mockGetArtifactResource(projectName: string, artifactId: string, response: ArtifactKF) {
     return cy.interceptOdh(
-      'POST /api/service/mlmd/:namespace/:serviceName/ml_metadata.MetadataStoreService/GetArtifactsByID',
-      { path: { namespace: projectName, serviceName: 'dspa' } },
+      'GET /api/service/pipelines/:namespace/:serviceName/apis/v2beta1/artifacts/:artifactId',
+      { path: { namespace: projectName, serviceName: 'dspa', artifactId } },
       response,
     );
   }
