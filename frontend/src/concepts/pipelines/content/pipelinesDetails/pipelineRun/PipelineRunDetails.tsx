@@ -28,18 +28,15 @@ import usePipelineVersionById from '#~/concepts/pipelines/apiHooks/usePipelineVe
 import { usePipelineTaskTopology } from '#~/concepts/pipelines/topology';
 import { PipelineRunType } from '#~/pages/pipelines/global/runs/types';
 import PipelineRecurringRunReferenceName from '#~/concepts/pipelines/content/PipelineRecurringRunReferenceName';
-import useExecutionsForPipelineRun from '#~/concepts/pipelines/content/pipelinesDetails/pipelineRun/useExecutionsForPipelineRun';
+import useArtifactsForPipelineRun from '#~/concepts/pipelines/apiHooks/useArtifactsForPipelineRun';
 import useTasksForPipelineRun from '#~/concepts/pipelines/apiHooks/useTasksForPipelineRun';
-import { useGetEventsByExecutionIds } from '#~/concepts/pipelines/apiHooks/mlmd/useGetEventsByExecutionId';
-import { executionsForSelectedNode } from '#~/concepts/pipelines/topology/iterationExecutions';
 import { PipelineTopology } from '#~/concepts/topology';
 import { PipelineRunKF } from '#~/concepts/pipelines/kfTypes';
 import PipelineNotSupported from '#~/concepts/pipelines/content/pipelinesDetails/pipeline/PipelineNotSupported';
 import { isArgoWorkflow } from '#~/concepts/pipelines/content/tables/utils';
-import { isPipelineRunRegistered } from '#~/concepts/pipelines/content/tables/pipelineRun/utils';
 import { fireFormTrackingEvent } from '#~/concepts/analyticsTracking/segmentIOUtils';
 import PipelineContextBreadcrumb from '#~/concepts/pipelines/content/PipelineContextBreadcrumb';
-import { usePipelineRunArtifacts } from './artifacts';
+import { runtimeTaskForNode } from '#~/concepts/pipelines/content/pipelinesDetails/pipelineRun/runtimeTaskForNode';
 import { PipelineRunDetailsTabs } from './PipelineRunDetailsTabs';
 
 const PipelineRunDetails: React.FC<
@@ -58,30 +55,26 @@ const PipelineRunDetails: React.FC<
   const [archiving, setArchiving] = React.useState(false);
   const [selectedIds, setSelectedIds] = React.useState<string[] | undefined>();
 
-  const [executions, executionsLoaded, executionsError] = useExecutionsForPipelineRun(run);
   const {
     data: tasks,
     loaded: tasksLoaded,
     error: tasksError,
     refresh: refreshTasks,
   } = useTasksForPipelineRun(run);
-  const [artifacts] = usePipelineRunArtifacts(run);
-  const executionIds = React.useMemo(
-    () => executions.map((execution) => execution.getId()),
-    [executions],
-  );
-  const [events] = useGetEventsByExecutionIds(executionIds);
-  const nodes = usePipelineTaskTopology(
-    pipelineSpec,
-    run?.run_details,
-    tasks,
-    executions,
-    events,
-    artifacts,
-  );
+  const { data: artifactTasks, error: artifactTasksError } = useArtifactsForPipelineRun(run);
+  const nodes = usePipelineTaskTopology(pipelineSpec, run?.run_details, tasks);
   const isInvalidPipelineVersion = isArgoWorkflow(version?.pipeline_spec);
   const { status: modelRegistryAvailable } = useIsAreaAvailable(SupportedArea.MODEL_REGISTRY);
-  const isRegistered = modelRegistryAvailable ? isPipelineRunRegistered(artifacts) : false;
+  const isRegistered =
+    modelRegistryAvailable &&
+    tasks.some((task) =>
+      (task.outputs?.artifacts ?? []).some((output) =>
+        output.artifacts.some((artifact) => {
+          const registeredName = artifact.metadata?.registeredModelName;
+          return typeof registeredName === 'string' && registeredName.length > 0;
+        }),
+      ),
+    );
 
   const selectedNode = React.useMemo(() => {
     if (isInvalidPipelineVersion) {
@@ -90,9 +83,9 @@ const PipelineRunDetails: React.FC<
     return selectedIds ? nodes.find((n) => n.id === selectedIds[0]) : undefined;
   }, [isInvalidPipelineVersion, selectedIds, nodes]);
 
-  const drawerExecutions = React.useMemo(
-    () => executionsForSelectedNode(executions, selectedNode, nodes),
-    [executions, nodes, selectedNode],
+  const selectedRuntimeTask = React.useMemo(
+    () => (selectedNode ? runtimeTaskForNode(selectedNode, nodes, tasks) : undefined),
+    [nodes, selectedNode, tasks],
   );
 
   const loaded = runLoaded && (versionLoaded || !!run?.pipeline_spec || !!versionError);
@@ -124,7 +117,7 @@ const PipelineRunDetails: React.FC<
     );
   }
 
-  if (!loaded || (!executionsLoaded && !executionsError) || tasksPending) {
+  if (!loaded || tasksPending) {
     return (
       <Bullseye>
         <Spinner />
@@ -134,10 +127,12 @@ const PipelineRunDetails: React.FC<
 
   const panelContent = selectedNode ? (
     <PipelineRunDrawerRightContent
-      task={selectedNode.data.pipelineTask}
+      task={selectedNode.data?.pipelineTask}
+      runtimeTask={selectedRuntimeTask}
+      artifactTasks={artifactTasks}
+      artifactTasksError={artifactTasksError}
       upstreamTaskName={selectedNode.runAfterTasks?.[0]}
       onClose={() => setSelectedIds(undefined)}
-      executions={drawerExecutions}
       run={run}
     />
   ) : null;
@@ -203,7 +198,6 @@ const PipelineRunDetails: React.FC<
                 sidePanel={panelContent}
               />
             }
-            artifacts={artifacts}
           />
         )}
       </ApplicationsPage>

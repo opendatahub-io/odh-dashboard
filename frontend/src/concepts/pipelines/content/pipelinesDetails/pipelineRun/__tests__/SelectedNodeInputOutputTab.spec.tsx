@@ -1,3 +1,4 @@
+/* eslint-disable camelcase */
 import React from 'react';
 
 import { render, screen } from '@testing-library/react';
@@ -5,87 +6,71 @@ import '@testing-library/jest-dom';
 
 import { BrowserRouter } from 'react-router-dom';
 import SelectedNodeInputOutputTab from '#~/concepts/pipelines/content/pipelinesDetails/pipelineRun/SelectedNodeInputOutputTab';
-import { InputDefinitionParameterType } from '#~/concepts/pipelines/kfTypes';
-import { Execution } from '#~/third_party/mlmd';
+import {
+  IOTypeKF,
+  PipelineArtifactTypeKF,
+  PipelineTaskKF,
+  TaskStateKF,
+} from '#~/concepts/pipelines/kfTypes';
 
 jest.mock('#~/components/MaxHeightCodeEditor', () => ({
   MaxHeightCodeEditor: ({ code }: { code: string }) => JSON.stringify(JSON.parse(code)),
 }));
 
-jest.mock('@odh-dashboard/plugin-core/areas', () => ({
-  ...jest.requireActual('@odh-dashboard/plugin-core/areas'),
-  useIsAreaAvailable: jest.fn(() => ({
-    status: true,
-    featureFlags: {},
-    reliantAreas: {},
-    requiredComponents: {},
-    requiredCapabilities: {},
-  })),
+jest.mock('#~/concepts/pipelines/context', () => ({
+  usePipelinesAPI: () => ({ namespace: 'test-ns' }),
 }));
 
+const runtimeTask = (parameters: PipelineTaskKF['inputs']): PipelineTaskKF => ({
+  task_id: 'task-1',
+  run_id: 'run-1',
+  name: 'train',
+  state: TaskStateKF.SUCCEEDED,
+  inputs: parameters,
+});
+
 describe('SelectedNodeInputOutputTab', () => {
-  it('renders execution name', async () => {
+  it('should render parameter values from the task', () => {
     render(
       <BrowserRouter>
         <SelectedNodeInputOutputTab
-          task={{
-            type: 'groupTask',
-            name: 'task-1',
-            inputs: {
-              params: [],
-            },
-          }}
-          execution={
-            {
-              id: 1,
-              customPropertiesMap: [
-                [
-                  'display_name',
-                  {
-                    stringValue: 'task-1',
-                  },
-                  'inputs',
-                  {
-                    structValue: {
-                      fieldsMap: [],
-                    },
-                  },
-                ],
-              ],
-            } as unknown as Execution.AsObject
-          }
+          task={{ type: 'task', name: 'train' }}
+          runtimeTask={runtimeTask({
+            parameters: [
+              {
+                parameter_key: 'param-string-1',
+                type: IOTypeKF.RUNTIME_VALUE_INPUT,
+                value: 'Some string',
+              },
+              { parameter_key: 'param-string-2', type: IOTypeKF.RUNTIME_VALUE_INPUT, value: '' },
+              {
+                parameter_key: 'param-string-3',
+                type: IOTypeKF.RUNTIME_VALUE_INPUT,
+                value: '10.10',
+              },
+              {
+                parameter_key: 'param-string-4',
+                type: IOTypeKF.RUNTIME_VALUE_INPUT,
+                value: '{"some":"stringObject"}',
+              },
+              { parameter_key: 'param-int', type: IOTypeKF.RUNTIME_VALUE_INPUT, value: 1 },
+              { parameter_key: 'param-double', type: IOTypeKF.RUNTIME_VALUE_INPUT, value: 12.15 },
+              { parameter_key: 'param-bool', type: IOTypeKF.RUNTIME_VALUE_INPUT, value: true },
+              {
+                parameter_key: 'param-struct',
+                type: IOTypeKF.RUNTIME_VALUE_INPUT,
+                value: { some: 'object' },
+              },
+              {
+                parameter_key: 'param-list',
+                type: IOTypeKF.RUNTIME_VALUE_INPUT,
+                value: [{ list: 'item-1' }, { list: 'item-2' }],
+              },
+            ],
+          })}
         />
       </BrowserRouter>,
     );
-    expect(screen.getByText('task-1')).toBeVisible();
-  });
-
-  it('renders execution values for input parameters', async () => {
-    render(
-      <SelectedNodeInputOutputTab
-        task={{
-          type: 'groupTask',
-          name: 'task-1',
-          inputs: {
-            params: taskParams,
-          },
-        }}
-        execution={
-          {
-            customPropertiesMap: [
-              [
-                'inputs',
-                {
-                  structValue: {
-                    fieldsMap: executionFieldsMap,
-                  },
-                },
-              ],
-            ],
-          } as unknown as Execution.AsObject
-        }
-      />,
-    );
 
     expect(screen.getByText('Some string')).toBeVisible();
     expect(screen.getByText('No value')).toBeVisible();
@@ -97,74 +82,40 @@ describe('SelectedNodeInputOutputTab', () => {
     expect(screen.getByText('[{"list":"item-1"},{"list":"item-2"}]')).toBeVisible();
   });
 
-  it('renders execution values for output parameters', async () => {
+  it('should link an output artifact to the artifact details page', () => {
     render(
-      <SelectedNodeInputOutputTab
-        task={{
-          type: 'groupTask',
-          name: 'task-1',
-          outputs: {
-            params: taskParams,
-          },
-        }}
-        execution={
-          {
-            customPropertiesMap: [
-              [
-                'outputs',
+      <BrowserRouter>
+        <SelectedNodeInputOutputTab
+          task={{ type: 'task', name: 'train' }}
+          runtimeTask={{
+            task_id: 'task-1',
+            run_id: 'run-1',
+            name: 'train',
+            state: TaskStateKF.SUCCEEDED,
+            outputs: {
+              artifacts: [
                 {
-                  structValue: {
-                    fieldsMap: executionFieldsMap,
-                  },
+                  artifact_key: 'dataset',
+                  type: IOTypeKF.OUTPUT,
+                  artifacts: [
+                    {
+                      artifact_id: 'artifact-uuid',
+                      name: 'dataset',
+                      type: PipelineArtifactTypeKF.DATASET,
+                      uri: 's3://bucket/dataset',
+                    },
+                  ],
                 },
               ],
-            ],
-          } as unknown as Execution.AsObject
-        }
-      />,
+            },
+          }}
+        />
+      </BrowserRouter>,
     );
 
-    expect(screen.getByText('Some string')).toBeVisible();
-    expect(screen.getByText('No value')).toBeVisible();
-    expect(screen.getByText('{"some":"stringObject"}')).toBeVisible();
-    expect(screen.getByText('1')).toBeVisible();
-    expect(screen.getByText('12.15')).toBeVisible();
-    expect(screen.getByText('True')).toBeVisible();
-    expect(screen.getByText('{"some":"object"}')).toBeVisible();
-    expect(screen.getByText('[{"list":"item-1"},{"list":"item-2"}]')).toBeVisible();
+    expect(screen.getByRole('link', { name: 's3://bucket/dataset' })).toHaveAttribute(
+      'href',
+      '/develop-train/pipelines/artifacts/test-ns/artifact-uuid',
+    );
   });
 });
-
-const taskParams = [
-  { label: 'param-string-1', type: InputDefinitionParameterType.STRING },
-  { label: 'param-string-2', type: InputDefinitionParameterType.STRING },
-  { label: 'param-string-3', type: InputDefinitionParameterType.STRING },
-  { label: 'param-string-4', type: InputDefinitionParameterType.STRING },
-  { label: 'param-int', type: InputDefinitionParameterType.INTEGER },
-  { label: 'param-double', type: InputDefinitionParameterType.DOUBLE },
-  { label: 'param-bool', type: InputDefinitionParameterType.BOOLEAN },
-  { label: 'param-struct', type: InputDefinitionParameterType.STRUCT },
-  { label: 'param-list', type: InputDefinitionParameterType.LIST },
-];
-
-const executionFieldsMap = [
-  ['param-string-1', { stringValue: 'Some string' }],
-  ['param-string-2', { stringValue: '' }],
-  ['param-string-3', { stringValue: '10.10' }],
-  ['param-string-4', { stringValue: '{"some":"stringObject"}' }],
-  ['param-int', { numberValue: 1 }],
-  ['param-double', { numberValue: 12.15 }],
-  ['param-bool', { boolValue: true }],
-  [
-    'param-struct',
-    {
-      structValue: { some: 'object' },
-    },
-  ],
-  [
-    'param-list',
-    {
-      listValue: [{ list: 'item-1' }, { list: 'item-2' }],
-    },
-  ],
-];

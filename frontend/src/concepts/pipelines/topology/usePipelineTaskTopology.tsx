@@ -6,6 +6,7 @@ import {
   PipelineComponentsKF,
   PipelineExecutorsKF,
   PipelineSpecVariable,
+  ArtifactKF,
   PipelineTaskKF,
   RunDetailsKF,
   TaskKF,
@@ -49,8 +50,8 @@ import {
 import { PipelineTask } from './pipelineTaskTypes';
 
 /**
- * MLMD records still supply artifact instances. Node status comes from PipelineTask.
- * The artifact drawer reads `metadata` until it moves to Artifact resources.
+ * MLMD records still supply artifact instances when a caller passes them.
+ * Node status comes from PipelineTask. Output artifacts on that task fill `resource`.
  */
 type MlmdArtifactContext = {
   executionLinkedArtifactMap: Record<number, LinkedArtifact[]>;
@@ -160,10 +161,12 @@ const getArtifactPipelineTask = (
   name: string,
   artifactType: InputOutputArtifactType,
   artifactData?: Artifact,
+  resource?: ArtifactKF,
 ): PipelineTask => ({
   type: 'artifact',
   name,
   metadata: artifactData,
+  resource,
   inputs: {
     artifacts: [{ label: name, type: composeArtifactType(artifactType) }],
   },
@@ -198,6 +201,7 @@ const getTaskArtifacts = (
   componentRef: string,
   componentArtifactMap: ComponentArtifactMap,
   mlmd?: MlmdArtifactContext,
+  tasks?: PipelineTaskKF[] | null,
 ): PipelineNodeModelExpanded[] => {
   const artifactsInComponent = componentArtifactMap[componentRef];
 
@@ -212,6 +216,7 @@ const getTaskArtifacts = (
   const executionEvents = mlmd?.events?.filter(
     (event) => event.getExecutionId() === execution?.getId(),
   );
+  const runtimeTask = findTaskForSpec(taskName, taskId, tasks);
 
   return Object.entries(artifactsInComponent).map(([artifactKey, data]) => {
     const artifactData = mlmd?.artifacts?.find((artifact) => {
@@ -220,11 +225,14 @@ const getTaskArtifacts = (
       );
       return artifactEvent && artifact.getType() === data.schemaTitle;
     });
+    const resource = runtimeTask?.outputs?.artifacts?.find(
+      (output) => output.artifact_key === artifactKey,
+    )?.artifacts[0];
 
     return createArtifactNode(
       idForTaskArtifact(groupId, taskId, artifactKey),
       artifactKey,
-      getArtifactPipelineTask(artifactKey, data, artifactData),
+      getArtifactPipelineTask(artifactKey, data, artifactData, resource),
       data.schemaTitle,
       [taskId],
     );
@@ -356,6 +364,7 @@ const getNodesForTasks = (
       componentRef,
       componentArtifactMap,
       mlmd,
+      tasks,
     );
     if (artifactNodes.length) {
       nodes.push(...artifactNodes);

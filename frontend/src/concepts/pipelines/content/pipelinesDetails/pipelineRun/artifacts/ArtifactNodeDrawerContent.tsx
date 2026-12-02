@@ -17,12 +17,13 @@ import {
 
 import PipelineRunDrawerRightContent from '#~/concepts/pipelines/content/pipelinesDetails/pipelineRun/PipelineRunDrawerRightContent';
 import { isMetricsArtifactType } from '#~/concepts/pipelines/content/pipelinesDetails/pipelineRun/artifacts/utils';
+import { ArtifactResourceNodeDetails } from './ArtifactResourceNodeDetails';
 import { ArtifactNodeDetails } from './ArtifactNodeDetails';
 import { ArtifactVisualization } from './ArtifactVisualization';
 
 type ArtifactNodeDrawerContentProps = Omit<
   React.ComponentProps<typeof PipelineRunDrawerRightContent>,
-  'executions'
+  'runtimeTask' | 'artifactTasks' | 'run'
 >;
 
 enum ArtifactNodeDrawerTab {
@@ -37,6 +38,7 @@ export const ArtifactNodeDrawerContent: React.FC<ArtifactNodeDrawerContentProps>
 }) => {
   const [activeTab, setActiveTab] = React.useState<string | number>(ArtifactNodeDrawerTab.Details);
   const artifact = task?.metadata;
+  const resource = task?.resource;
 
   return task ? (
     <>
@@ -53,7 +55,9 @@ export const ArtifactNodeDrawerContent: React.FC<ArtifactNodeDrawerContentProps>
         className="pipeline-run__drawer-panel-body pf-v6-u-p-sm"
         data-testid="pipeline-run-drawer-right-content"
       >
-        {artifact ? (
+        {resource ? (
+          <ArtifactResourceNodeDetails artifact={resource} upstreamTaskName={upstreamTaskName} />
+        ) : artifact ? (
           <Tabs
             aria-label="Artifact node detail tabs"
             activeKey={activeTab}

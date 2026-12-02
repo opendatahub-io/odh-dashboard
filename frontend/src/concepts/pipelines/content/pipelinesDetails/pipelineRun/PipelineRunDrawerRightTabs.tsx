@@ -5,8 +5,14 @@ import SelectedNodeInputOutputTab from '#~/concepts/pipelines/content/pipelinesD
 import LogsTab from '#~/concepts/pipelines/content/pipelinesDetails/pipelineRun/runLogs/LogsTab';
 import './PipelineRunDrawer.scss';
 import { PipelineTask } from '#~/concepts/pipelines/topology';
-import { PipelineRunKF } from '#~/concepts/pipelines/kfTypes';
-import { Execution } from '#~/third_party/mlmd';
+import {
+  ArtifactTaskKF,
+  ExecutionStateKF,
+  PipelineRunKF,
+  PipelineTaskKF,
+  TaskStateKF,
+} from '#~/concepts/pipelines/kfTypes';
+import useGetTaskById from '#~/concepts/pipelines/apiHooks/useGetTaskById';
 import useIsMlflowPipelinesAvailable from '#~/concepts/mlflow/hooks/useIsMlflowPipelinesAvailable';
 import { getMlflowExperimentId } from '#~/concepts/pipelines/content/tables/pipelineRun/utils';
 import { renderDetailItems } from './utils';
@@ -20,32 +26,31 @@ enum PipelineRunNodeTab {
 
 type PipelineRunDrawerRightTabsProps = {
   task: PipelineTask;
-  executions: Execution[];
   run?: PipelineRunKF | null;
+  runtimeTask?: PipelineTaskKF;
+  artifactTasks?: ArtifactTaskKF[];
+  artifactTasksError?: Error;
 };
 
 const PipelineRunDrawerRightTabs: React.FC<PipelineRunDrawerRightTabsProps> = ({
   task,
-  executions,
   run,
+  runtimeTask,
+  artifactTasks,
+  artifactTasksError,
 }) => {
   const { available: isMlflowAvailable } = useIsMlflowPipelinesAvailable();
-  const hasNoInputsOutputs = !task.inputs && !task.outputs;
+  const hasNoInputsOutputs = !task.inputs && !task.outputs && !runtimeTask;
   const [selection, setSelection] = React.useState<string>(
     hasNoInputsOutputs ? PipelineRunNodeTab.DETAILS : PipelineRunNodeTab.INPUT_OUTPUT,
   );
-  const taskExecution = executions.find(
-    (e) => e.getCustomPropertiesMap().get('task_name')?.getStringValue() === task.name,
-  );
-
-  const isCachedTask = !!taskExecution
-    ?.getCustomPropertiesMap()
-    .get('cached_execution_id')
-    ?.getStringValue();
-
-  const mlflowRunId = isMlflowAvailable
-    ? taskExecution?.getCustomPropertiesMap().get('plugins.mlflow.run_id')?.getStringValue()
-    : undefined;
+  const { data: taskDetail, error: taskError } = useGetTaskById(run?.run_id, runtimeTask?.task_id);
+  const ioTask = taskDetail ?? runtimeTask;
+  const isCachedTask =
+    task.status?.state === ExecutionStateKF.CACHED || ioTask?.state === TaskStateKF.CACHED;
+  const mlflowValue = ioTask?.status_metadata?.custom_properties?.['plugins.mlflow.run_id'];
+  const mlflowRunId =
+    isMlflowAvailable && typeof mlflowValue === 'string' ? mlflowValue : undefined;
 
   const mlflowExperimentId = isMlflowAvailable && run ? getMlflowExperimentId(run) : undefined;
 
@@ -53,7 +58,14 @@ const PipelineRunDrawerRightTabs: React.FC<PipelineRunDrawerRightTabsProps> = ({
     [PipelineRunNodeTab.INPUT_OUTPUT]: {
       title: 'Input/Output',
       isDisabled: hasNoInputsOutputs,
-      content: <SelectedNodeInputOutputTab task={task} execution={taskExecution?.toObject()} />,
+      content: (
+        <SelectedNodeInputOutputTab
+          task={task}
+          runtimeTask={ioTask}
+          artifactTasks={artifactTasks}
+          taskError={taskError ?? artifactTasksError}
+        />
+      ),
     },
     [PipelineRunNodeTab.DETAILS]: {
       title: 'Task details',

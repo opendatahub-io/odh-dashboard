@@ -82,11 +82,7 @@ describe('PipelineRunDrawerRightContent', () => {
       render(
         <BrowserRouter>
           <Drawer isExpanded>
-            <PipelineRunDrawerRightContent
-              task={artifactTask}
-              executions={[]}
-              onClose={jest.fn()}
-            />
+            <PipelineRunDrawerRightContent task={artifactTask} onClose={jest.fn()} />
           </Drawer>
         </BrowserRouter>,
       ),
@@ -106,7 +102,6 @@ describe('PipelineRunDrawerRightContent', () => {
           <Drawer isExpanded>
             <PipelineRunDrawerRightContent
               task={{ ...task, type: 'groupTask' }}
-              executions={[]}
               onClose={jest.fn()}
             />
           </Drawer>
@@ -128,7 +123,7 @@ describe('PipelineRunDrawerRightContent', () => {
       render(
         <BrowserRouter>
           <Drawer isExpanded>
-            <PipelineRunDrawerRightContent task={task} executions={[]} onClose={jest.fn()} />
+            <PipelineRunDrawerRightContent task={task} onClose={jest.fn()} />
           </Drawer>
         </BrowserRouter>,
       ),
