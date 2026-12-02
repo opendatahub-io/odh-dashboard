@@ -12,7 +12,7 @@ import {
   Stack,
   Flex,
   FlexItem,
-  WizardFooterWrapper,
+  Divider,
 } from '@patternfly/react-core';
 import './ApplicationsPage.scss';
 
@@ -184,23 +184,33 @@ const ApplicationsPage: React.FC<ApplicationsPageProps> = ({
         {breadcrumb && <PageBreadcrumb hasBodyWrapper={false}>{breadcrumb}</PageBreadcrumb>}
       </FlexItem>
       <FlexItem>{!noHeader && renderHeader()}</FlexItem>
-      <FlexItem
-        flex={{ default: 'flex_1' }}
-        className={footer ? 'odh-dashboard-applications-page-scroll' : undefined}
-        id={scrollableContentId}
-      >
-        <Flex
-          direction={{ default: 'column' }}
-          style={{ height: '100%' }}
-          flexWrap={{ default: 'nowrap' }}
-        >
-          {renderContents()}
-        </Flex>
-      </FlexItem>
-      {footer && (
-        <WizardFooterWrapper className="odh-dashboard-applications-page-footer">
-          {footer}
-        </WizardFooterWrapper>
+      {footer ? (
+        <>
+          <PageSection
+            isFilled
+            hasOverflowScroll
+            hasBodyWrapper={false}
+            padding={{ default: 'noPadding' }}
+            aria-label="Form content"
+            id={scrollableContentId}
+          >
+            {renderContents()}
+          </PageSection>
+          <Divider />
+          <PageSection component="footer" hasBodyWrapper={false}>
+            {footer}
+          </PageSection>
+        </>
+      ) : (
+        <FlexItem flex={{ default: 'flex_1' }}>
+          <Flex
+            direction={{ default: 'column' }}
+            style={{ height: '100%' }}
+            flexWrap={{ default: 'nowrap' }}
+          >
+            {renderContents()}
+          </Flex>
+        </FlexItem>
       )}
     </Flex>
   );
