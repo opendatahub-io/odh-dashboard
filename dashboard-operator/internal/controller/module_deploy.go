@@ -78,7 +78,7 @@ func (mod ModuleDefinition) clusterRBACName() string {
 }
 
 func mainDashboardDeploymentName(platform cluster.Platform) string {
-	if platform == cluster.SelfManagedRhoai || platform == cluster.ManagedRhoai {
+	if platform == cluster.SelfManagedRhoai {
 		return rhoaiDashboardPartOf
 	}
 	return odhDashboardPartOf
