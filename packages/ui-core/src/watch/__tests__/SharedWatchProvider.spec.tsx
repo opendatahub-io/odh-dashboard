@@ -6,7 +6,8 @@ import {
   type WatchK8sResource,
 } from '@openshift/dynamic-plugin-sdk-utils';
 import useK8sWatchResourceList, { type K8sWatchOptions } from '../../hooks/useK8sWatchResourceList';
-import { SharedWatchProvider } from '../SharedWatchProvider';
+import { SharedWatchProvider as PublicSharedWatchProvider } from '..';
+import { RetainedWatchProvider as SharedWatchProvider } from '../SharedWatchProvider';
 import { WatchLeaseContext, WatchLeaseRegistry } from '../watchLeaseRegistry';
 
 jest.mock('@openshift/dynamic-plugin-sdk-utils', () => ({
@@ -109,6 +110,20 @@ describe('SharedWatchProvider', () => {
 
   afterEach(() => {
     jest.useRealTimers();
+  });
+
+  it('should release the last SDK reference immediately while retention is disabled', () => {
+    const { rerender } = render(
+      <PublicSharedWatchProvider gracePeriodMs={1000}>
+        <LeaseConsumer />
+      </PublicSharedWatchProvider>,
+    );
+    expect(activeWatchRefs.size).toBe(1);
+
+    rerender(<PublicSharedWatchProvider gracePeriodMs={1000}>{null}</PublicSharedWatchProvider>);
+
+    expect(activeWatchRefs.size).toBe(0);
+    expect(sdkWatches.size).toBe(0);
   });
 
   it('renders no watch entries initially and exposes the registry', () => {

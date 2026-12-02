@@ -3,7 +3,7 @@ import React from 'react';
 import { renderToString } from 'react-dom/server';
 import type { WatchK8sResource } from '@openshift/dynamic-plugin-sdk-utils';
 import useK8sWatchResourceList from '../../hooks/useK8sWatchResourceList';
-import { SharedWatchProvider } from '../SharedWatchProvider';
+import { RetainedWatchProvider } from '../SharedWatchProvider';
 
 jest.mock('@openshift/dynamic-plugin-sdk-utils', () => ({
   useK8sModel: () => [undefined, false],
@@ -22,12 +22,12 @@ describe('server-rendered watches', () => {
     expect(renderToString(<WatchConsumer />)).toBe('<div>Pods: <!-- -->0</div>');
   });
 
-  it('should render a watch consumer under SharedWatchProvider', () => {
+  it('should render a watch consumer with watch retention enabled', () => {
     expect(
       renderToString(
-        <SharedWatchProvider>
+        <RetainedWatchProvider>
           <WatchConsumer />
-        </SharedWatchProvider>,
+        </RetainedWatchProvider>,
       ),
     ).toBe('<div>Pods: <!-- -->0</div>');
   });

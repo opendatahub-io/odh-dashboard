@@ -51,11 +51,16 @@ const Toast: FC<ToastProps> = ({ notification, onDismiss }) => {
   const [timedOut, setTimedOut] = useState(false);
   const [mouseOver, setMouseOver] = useState(false);
   const [focused, setFocused] = useState(false);
+  const isActionableError =
+    notification.variant === 'error' && (notification.actions?.length ?? 0) > 0;
 
   useEffect(() => {
+    if (isActionableError) {
+      return undefined;
+    }
     const handle = setTimeout(() => setTimedOut(true), TOAST_TIMEOUT_MS);
     return () => clearTimeout(handle);
-  }, []);
+  }, [isActionableError]);
 
   useEffect(() => {
     if (timedOut && !mouseOver && !focused) {

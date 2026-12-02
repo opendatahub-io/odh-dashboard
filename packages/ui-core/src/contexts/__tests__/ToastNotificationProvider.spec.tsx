@@ -8,21 +8,27 @@ import {
 import { useNotification } from '../NotificationContext';
 import ToastNotificationProvider from '../ToastNotificationProvider';
 
-const Emitter: React.FC = () => {
+const Emitter: React.FC<{ onViewDeployment?: () => void }> = ({
+  onViewDeployment = () => undefined,
+}) => {
   const notification = useNotification();
+  const deploymentAction = { title: 'View deployment', onClick: onViewDeployment };
   return (
     <>
       <button
         data-testid="emit-error"
         onClick={() =>
           notification.error('Model deployment failed', 'Check the model configuration.', [
-            { title: 'View deployment', onClick: () => undefined },
+            deploymentAction,
           ])
         }
       >
         emit error
       </button>
-      <button data-testid="emit-success" onClick={() => notification.success('Deployed')}>
+      <button
+        data-testid="emit-success"
+        onClick={() => notification.success('Deployed', undefined, [deploymentAction])}
+      >
         emit success
       </button>
     </>
@@ -158,6 +164,29 @@ describe('ToastNotificationProvider', () => {
       expect(screen.queryByTestId('toast-notification-alert')).not.toBeInTheDocument();
     });
 
+    it('should keep an actionable error available until the user dismisses it', () => {
+      const onViewDeployment = jest.fn();
+      render(
+        <ToastNotificationProvider>
+          <Emitter onViewDeployment={onViewDeployment} />
+        </ToastNotificationProvider>,
+      );
+
+      fireEvent.click(screen.getByTestId('emit-error'));
+      act(() => {
+        jest.advanceTimersByTime(60_000);
+      });
+
+      expect(screen.getByTestId('toast-notification-alert')).toHaveTextContent(
+        'Check the model configuration.',
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'View deployment' }));
+      expect(onViewDeployment).toHaveBeenCalledTimes(1);
+
+      fireEvent.click(screen.getByRole('button', { name: /^Close/ }));
+      expect(screen.queryByTestId('toast-notification-alert')).not.toBeInTheDocument();
+    });
+
     it('should keep a hovered toast until the pointer leaves', () => {
       render(
         <ToastNotificationProvider>
@@ -184,7 +213,7 @@ describe('ToastNotificationProvider', () => {
         </ToastNotificationProvider>,
       );
 
-      fireEvent.click(screen.getByTestId('emit-error'));
+      fireEvent.click(screen.getByTestId('emit-success'));
       fireEvent.focus(screen.getByRole('button', { name: 'View deployment' }));
       act(() => {
         jest.advanceTimersByTime(8_000);
@@ -203,7 +232,7 @@ describe('ToastNotificationProvider', () => {
         </ToastNotificationProvider>,
       );
 
-      fireEvent.click(screen.getByTestId('emit-error'));
+      fireEvent.click(screen.getByTestId('emit-success'));
       const actionLink = screen.getByRole('button', { name: 'View deployment' });
       const closeButton = screen.getByRole('button', { name: /^Close/ });
       fireEvent.focus(actionLink);

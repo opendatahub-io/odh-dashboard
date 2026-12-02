@@ -20,16 +20,21 @@ export const SHARED_WATCH_GRACE_PERIOD_MS = 5_000;
 
 const EMPTY_WATCH_ENTRIES: ReturnType<WatchLeaseRegistry['getEntries']> = [];
 
+type SharedWatchProviderProps = {
+  children: React.ReactNode;
+  gracePeriodMs?: number;
+};
+
 /** Retains an SDK watch, which uses the first subscriber’s transport options. */
 const WatchLeaseEntry: React.FC<{ request: WatchLeaseRequest }> = ({ request }) => {
   useK8sWatchResourceListRaw(request.resource, request.model, request.options);
   return null;
 };
 
-export const SharedWatchProvider: React.FC<{
-  children: React.ReactNode;
-  gracePeriodMs?: number;
-}> = ({ children, gracePeriodMs = SHARED_WATCH_GRACE_PERIOD_MS }) => {
+export const RetainedWatchProvider: React.FC<SharedWatchProviderProps> = ({
+  children,
+  gracePeriodMs = SHARED_WATCH_GRACE_PERIOD_MS,
+}) => {
   const registry = React.useMemo(() => new WatchLeaseRegistry(gracePeriodMs), [gracePeriodMs]);
 
   const entries = React.useSyncExternalStore(
@@ -53,3 +58,13 @@ export const SharedWatchProvider: React.FC<{
     </WatchLeaseContext.Provider>
   );
 };
+
+/**
+ * Renders children with retention disabled. Enable RetainedWatchProvider once
+ * the SDK discards late list responses after watch ID reuse and prevents pending
+ * WebSocket connections from opening after teardown.
+ *
+ * @see https://github.com/openshift/dynamic-plugin-sdk/blob/5941c2eb17520a4945a6ce23070f996c70d8b2be/packages/lib-utils/src/app/redux/actions/k8s.ts
+ * @see https://github.com/openshift/dynamic-plugin-sdk/blob/5941c2eb17520a4945a6ce23070f996c70d8b2be/packages/lib-utils/src/web-socket/WebSocketFactory.ts
+ */
+export const SharedWatchProvider: typeof RetainedWatchProvider = ({ children }) => <>{children}</>;
