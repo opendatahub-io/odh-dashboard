@@ -152,6 +152,66 @@ describe('CreateConnectionWizard', () => {
     expect(await screen.findByRole('heading', { name: 'Details' })).toBeTruthy();
   });
 
+  it('should block creation when the selected type disappears and recover when the catalog returns', async () => {
+    const user = userEvent.setup();
+    const onCreate = jest.fn<(data: CreateConnectionRequest, selectedNamespace: string) => void>();
+    const onClose = jest.fn();
+    const props = { isOpen: true, namespace: 'test-project', onClose, onCreate };
+    const { rerender } = render(<CreateConnectionWizard {...props} />);
+
+    await user.click(
+      await screen.findByTestId(`${postgresqlConnectionTypeId}--ConnectionTypeCard-select`),
+    );
+    await user.click(screen.getByTestId('connection-wizard-next'));
+    await user.type(screen.getByTestId('connection-name-input'), 'warehouse');
+    await user.click(screen.getByTestId('connection-wizard-next'));
+    await user.type(screen.getByTestId('credential-URI'), 'postgres://warehouse');
+    await user.click(screen.getByTestId('connection-wizard-next'));
+
+    expect(screen.getByRole('heading', { name: 'Review' })).toBeTruthy();
+    expect(screen.getByTestId('create-connection-submit')).toHaveProperty('disabled', false);
+
+    mockUseConnectionTypes.mockReturnValue([[], true, undefined]);
+    rerender(<CreateConnectionWizard {...props} />);
+
+    expect(screen.getByTestId('create-connection-submit')).toHaveProperty('disabled', true);
+    await user.click(screen.getByTestId('create-connection-submit'));
+    expect(onCreate).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+
+    await user.click(screen.getByTestId('connection-wizard-back'));
+    await user.click(screen.getByTestId('connection-wizard-back'));
+    await user.click(screen.getByTestId('connection-wizard-back'));
+
+    expect(screen.getByRole('heading', { name: 'Connection type' })).toBeTruthy();
+    expect(screen.getByText('No data connection types available')).toBeTruthy();
+    expect(screen.queryByTestId(`${postgresqlConnectionTypeId}--ConnectionTypeCard`)).toBeNull();
+    expect(screen.getByTestId('connection-wizard-next')).toHaveProperty('disabled', true);
+
+    mockUseConnectionTypes.mockReturnValue([connectionTypes, true, undefined]);
+    rerender(<CreateConnectionWizard {...props} />);
+
+    await user.click(screen.getByTestId(`${ociConnectionTypeId}--ConnectionTypeCard-select`));
+    await user.click(screen.getByTestId('connection-wizard-next'));
+    expect(screen.getByTestId('connection-name-input')).toHaveProperty('value', 'warehouse');
+    await user.click(screen.getByTestId('connection-wizard-next'));
+    expect(screen.queryByTestId('credential-URI')).toBeNull();
+    await user.click(screen.getByTestId('connection-wizard-next'));
+    await user.click(screen.getByTestId('create-connection-submit'));
+
+    await waitFor(() =>
+      expect(onCreate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: 'warehouse',
+          data_connection_type_id: ociConnectionTypeId,
+          credentials: { secret: 'warehouse', properties: {} },
+        }),
+        'test-project',
+      ),
+    );
+    expect(onCreate).toHaveBeenCalledTimes(1);
+  });
+
   it('should hide the connection type step when only one compatible type is available', async () => {
     mockUseConnectionTypes.mockReturnValue([[connectionTypes[0]], true, undefined]);
 
