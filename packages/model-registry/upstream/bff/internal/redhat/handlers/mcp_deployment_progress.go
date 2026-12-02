@@ -26,7 +26,7 @@ func init() {
 // overrideMcpDeploymentProgress reports how far a deployed MCP server's startup has got:
 // its gateway objects and the events of its workload.
 func overrideMcpDeploymentProgress(app *api.App, buildDefault func() httprouter.Handle) httprouter.Handle {
-	if !shouldUseRedHatOverrides(app) {
+	if app == nil {
 		return buildDefault()
 	}
 

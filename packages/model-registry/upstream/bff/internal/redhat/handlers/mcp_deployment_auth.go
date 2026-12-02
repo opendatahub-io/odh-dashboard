@@ -27,9 +27,10 @@ func requireMcpDeploymentAccess(app *api.App, w http.ResponseWriter, r *http.Req
 // readsAsCaller reports whether Kubernetes reads run with the requesting user's own token,
 // so the API server enforces that user's permissions. With the "internal" auth method reads
 // run as the BFF service account, and a handler must not read anything beyond what it has
-// checked the user's access to.
+// checked the user's access to. In mock mode reads go to a fake cluster, which has nothing
+// to protect.
 func readsAsCaller(app *api.App) bool {
-	return app.Config().AuthMethod != config.AuthMethodInternal
+	return app.Config().MockK8Client || app.Config().AuthMethod != config.AuthMethodInternal
 }
 
 // requireMcpServersAccess checks that the requesting user has the given verb on

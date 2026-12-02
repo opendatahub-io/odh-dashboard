@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 
 	"github.com/julienschmidt/httprouter"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -40,9 +41,17 @@ type mcpDeploymentRepository interface {
 	Progress(ctx context.Context, client k8s.KubernetesClientInterface, namespace string, name string) (models.McpDeploymentProgress, error)
 }
 
+// One fake cluster for every handler in mock mode, so a created server shows in the list.
+var mockMcpDeploymentRepository = sync.OnceValue(func() mcpDeploymentRepository {
+	return redhatrepos.NewMockMcpDeploymentRepository()
+})
+
 var newMcpDeploymentRepository = func(app *api.App) mcpDeploymentRepository {
 	if app == nil {
 		return redhatrepos.NewMcpDeploymentRepository(nil)
+	}
+	if app.Config().MockK8Client {
+		return mockMcpDeploymentRepository()
 	}
 	return redhatrepos.NewMcpDeploymentRepository(app.Logger())
 }
@@ -56,7 +65,7 @@ func init() {
 }
 
 func overrideMcpDeploymentList(app *api.App, buildDefault func() httprouter.Handle) httprouter.Handle {
-	if !shouldUseRedHatOverrides(app) {
+	if app == nil {
 		return buildDefault()
 	}
 
@@ -93,7 +102,7 @@ func overrideMcpDeploymentList(app *api.App, buildDefault func() httprouter.Hand
 }
 
 func overrideMcpDeploymentGet(app *api.App, buildDefault func() httprouter.Handle) httprouter.Handle {
-	if !shouldUseRedHatOverrides(app) {
+	if app == nil {
 		return buildDefault()
 	}
 
@@ -151,7 +160,7 @@ func handleMcpDeploymentError(app *api.App, w http.ResponseWriter, r *http.Reque
 }
 
 func overrideMcpDeploymentCreate(app *api.App, buildDefault func() httprouter.Handle) httprouter.Handle {
-	if !shouldUseRedHatOverrides(app) {
+	if app == nil {
 		return buildDefault()
 	}
 

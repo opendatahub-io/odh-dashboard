@@ -26,7 +26,7 @@ func init() {
 // overrideMcpDeployPrerequisites reports which of an MCP server's prerequisite
 // ServiceAccounts, ConfigMaps and Secrets already exist in a namespace.
 func overrideMcpDeployPrerequisites(app *api.App, buildDefault func() httprouter.Handle) httprouter.Handle {
-	if !shouldUseRedHatOverrides(app) {
+	if app == nil {
 		return buildDefault()
 	}
 
