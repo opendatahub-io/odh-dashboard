@@ -19,6 +19,8 @@ import FieldGroupHelpLabelIcon from '@odh-dashboard/ui-core/components/FieldGrou
 import SimpleSelect from '@odh-dashboard/ui-core/components/SimpleSelect';
 import type { SimpleSelectOption } from '@odh-dashboard/ui-core/components/SimpleSelect';
 import { useThemeContext } from '@odh-dashboard/ui-core';
+import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
+import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import { useNotification } from '~/odh/hooks/useNotification';
 import McpServerIconsField, {
   type McpServerIconsFieldStatus,
@@ -76,11 +78,18 @@ const McpRegisterModal: React.FC<McpRegisterModalProps> = ({
   const notification = useNotification();
   const { theme } = useThemeContext();
   const navigate = useNavigate();
+  const isUnifiedProjectSelectorEnabled = useIsAreaAvailable(
+    SupportedArea.UNIFIED_PROJECT_SELECTOR,
+  ).status;
+  const { activeProject } = useWorkingProject();
 
   const [serverJsonContent, setServerJsonContent] = React.useState(() =>
     JSON.stringify(withDeploySpecMeta(server, deploySpec), null, 2),
   );
   const [selectedNamespace, setSelectedNamespace] = React.useState('');
+  const workspace = isUnifiedProjectSelectorEnabled
+    ? (activeProject?.name ?? '')
+    : selectedNamespace;
   const [displayNameValue, setDisplayNameValue] = React.useState(
     () => server.displayName || server.name,
   );
@@ -147,7 +156,7 @@ const McpRegisterModal: React.FC<McpRegisterModalProps> = ({
   }, []);
 
   const isRegisterDisabled =
-    !selectedNamespace ||
+    !workspace ||
     !canSubmitMcpServerJson(parsedServerJson) ||
     !iconStatus.settled ||
     iconStatus.hasBlockingError ||
@@ -181,13 +190,13 @@ const McpRegisterModal: React.FC<McpRegisterModalProps> = ({
           tags,
         },
         {
-          queryParams: { [WORKSPACE_PARAM]: selectedNamespace },
+          queryParams: { [WORKSPACE_PARAM]: workspace },
           opts: { signal: controller.signal },
         },
       );
       notifyRegisterMcpServerResult(notification, targetName, result);
       onClose(true);
-      navigate(mcpServerDetailRoute(targetName, selectedNamespace));
+      navigate(mcpServerDetailRoute(targetName, workspace));
     } catch (e) {
       if (isAbortError(e) || controller.signal.aborted) {
         return;
@@ -224,13 +233,17 @@ const McpRegisterModal: React.FC<McpRegisterModalProps> = ({
               <FieldGroupHelpLabelIcon content="Registers this MCP server in the selected OpenShift project." />
             }
           >
-            <ProjectSelectorFieldWrapper
-              namespace={selectedNamespace}
-              onSelection={setSelectedNamespace}
-              placeholder="Select a project"
-              isFullWidth
-              appendTo={() => document.body}
-            />
+            {isUnifiedProjectSelectorEnabled ? (
+              <span data-testid="mcp-working-project">{workspace || 'Select a project'}</span>
+            ) : (
+              <ProjectSelectorFieldWrapper
+                namespace={selectedNamespace}
+                onSelection={setSelectedNamespace}
+                placeholder="Select a project"
+                isFullWidth
+                appendTo={() => document.body}
+              />
+            )}
           </FormGroup>
 
           <FormGroup

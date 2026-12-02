@@ -2,6 +2,8 @@ import '@testing-library/jest-dom';
 import * as React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
+import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import type { McpDeploySpec, McpServer } from '~/app/types/mcpCatalogTypes';
 import {
   mockMcpDeploySpec,
@@ -90,6 +92,13 @@ jest.mock(
 jest.mock('@odh-dashboard/ui-core', () => ({
   useThemeContext: () => ({ theme: 'light' }),
 }));
+jest.mock('@odh-dashboard/plugin-core/areas', () => ({
+  SupportedArea: { UNIFIED_PROJECT_SELECTOR: 'unified-project-selector' },
+  useIsAreaAvailable: jest.fn(),
+}));
+jest.mock('@odh-dashboard/ui-core/context/WorkingProjectContext', () => ({
+  useWorkingProject: jest.fn(),
+}));
 
 const mockNotificationSuccess = jest.fn();
 const mockNotificationWarning = jest.fn();
@@ -116,6 +125,8 @@ const mockRegisterMcpServer = jest.mocked(registerMcpServer);
 
 jest.mock('~/app/hooks/useMcpServerCatalog');
 const mockUseMcpServerToolList = jest.mocked(useMcpServerToolList);
+const mockUseIsAreaAvailable = jest.mocked(useIsAreaAvailable);
+const mockUseWorkingProject = jest.mocked(useWorkingProject);
 
 const mockServerWithSourceId = (sourceId: string) =>
   mockMcpServer({
@@ -156,6 +167,15 @@ describe('McpRegisterModal', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockUseMcpServerToolList.mockReturnValue([mockMcpToolList(), true, undefined, jest.fn()]);
+    mockUseIsAreaAvailable.mockReturnValue({ status: false } as ReturnType<
+      typeof useIsAreaAvailable
+    >);
+    mockUseWorkingProject.mockReturnValue({
+      activeProject: null,
+      projects: [],
+      selectProject: jest.fn(),
+      status: 'provider-absent',
+    });
   });
 
   it('should prefill server.json from the server prop', () => {

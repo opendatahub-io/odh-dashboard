@@ -19,6 +19,8 @@ import {
 import { OutlinedQuestionCircleIcon } from '@patternfly/react-icons';
 
 import { ApplicationsPage, DashboardPopupIconButton } from '@odh-dashboard/ui-core';
+import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
+import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import {
   MlflowExperimentSelector,
   type MlflowExperiment,
@@ -52,6 +54,10 @@ const MainPage: React.FC = () => {
   const [filterInput, setFilterInput] = useState('');
   const [appliedFilter, setAppliedFilter] = useState('');
   const [searchParams, setSearchParams] = useSearchParams();
+  const isUnifiedProjectSelectorEnabled = useIsAreaAvailable(
+    SupportedArea.UNIFIED_PROJECT_SELECTOR,
+  ).status;
+  const { activeProject } = useWorkingProject();
   const { namespaces, preferredNamespace, updatePreferredNamespace, namespacesLoaded } =
     useNamespaceSelectorWithPersistence();
 
@@ -63,11 +69,12 @@ const MainPage: React.FC = () => {
       !excludedNames.has(ns.name),
   );
 
-  const workspace =
-    searchParams.get(WORKSPACE_PARAM) ||
-    preferredNamespace?.name ||
-    filteredNamespaces[0]?.name ||
-    '';
+  const workspace = isUnifiedProjectSelectorEnabled
+    ? activeProject?.name
+    : searchParams.get(WORKSPACE_PARAM) ||
+      preferredNamespace?.name ||
+      filteredNamespaces[0]?.name ||
+      '';
   const filter = appliedFilter || undefined;
   const setWorkspaceSearchParam = React.useCallback(
     (value: string) => {
@@ -139,22 +146,28 @@ const MainPage: React.FC = () => {
           <Flex alignItems={{ default: 'alignItemsCenter' }} gap={{ default: 'gapSm' }}>
             <FlexItem>Project</FlexItem>
             <FlexItem>
-              <Select
-                isOpen={isOpen}
-                selected={workspace}
-                onSelect={onProjectSelect}
-                onOpenChange={(open) => setIsOpen(open)}
-                isScrollable
-                toggle={projectToggle}
-              >
-                <SelectList>
-                  {filteredNamespaces.map((ns) => (
-                    <SelectOption key={ns.name} value={ns.name} isSelected={ns.name === workspace}>
-                      {ns.name}
-                    </SelectOption>
-                  ))}
-                </SelectList>
-              </Select>
+              {!isUnifiedProjectSelectorEnabled ? (
+                <Select
+                  isOpen={isOpen}
+                  selected={workspace}
+                  onSelect={onProjectSelect}
+                  onOpenChange={(open) => setIsOpen(open)}
+                  isScrollable
+                  toggle={projectToggle}
+                >
+                  <SelectList>
+                    {filteredNamespaces.map((ns) => (
+                      <SelectOption
+                        key={ns.name}
+                        value={ns.name}
+                        isSelected={ns.name === workspace}
+                      >
+                        {ns.name}
+                      </SelectOption>
+                    ))}
+                  </SelectList>
+                </Select>
+              ) : null}
             </FlexItem>
           </Flex>
         </StackItem>
