@@ -123,7 +123,15 @@ runs the same three, plus the Python unit tests, on PRs that touch
 The name is historical. Since Fullsend v0.58.0 `fullsend post-review` posts
 this comment anew on every run and no longer edits the previous one, so the
 newest review comment on a PR is the current one. Fullsend cuts an over-long
-comment from the end.
+comment from the end, which is where the Producers and Challenger sections
+are.
+
+**When the challenger fails after deciding.** The challenger writes its
+audit file before it returns. If it then times out (stock gives it 900
+seconds), the orchestrator keeps the findings as raised. When the audit
+decides every finding it lists, the host applies it: removed, justified and
+absorbed findings go, downgraded ones are lowered, and Evidence inspected
+says the decisions came from the audit. An incomplete audit is not applied.
 
 Layout, in order:
 
@@ -324,7 +332,10 @@ GitHub.
   under Product ask.
 - **CodeRabbit.** [`fetch-coderabbit-context.sh`](scripts/fetch-coderabbit-context.sh)
   runs `coderabbit review --agent --deep --remote` and writes at most 50
-  normalized findings. They are staged as `host-findings.json`, and the
+  normalized findings, the most severe first when CodeRabbit reports more.
+  Each finding's text is CodeRabbit's `comment`, not the `codegenInstructions`
+  prompt it writes for coding agents. A cut list is reported under Evidence
+  inspected. They are staged as `host-findings.json`, and the
   `host-findings` persona hands each one to the review as a finding under
   the reviewer category that fits it, so the challenger adjudicates them
   with the reviewers' findings. `post-review.sh` restores CodeRabbit's exact

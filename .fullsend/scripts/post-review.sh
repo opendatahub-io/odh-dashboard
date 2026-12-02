@@ -588,6 +588,8 @@ def normalize(result_path, side_dir, manifest_path, transcripts_dir):
     staged = load_manifest(manifest_path)
     transcripts = transcript_personas(transcripts_dir)
     notes = []
+    # Facts about the run that are not gaps in it, shown as plain sentences.
+    info_notes = []
 
     def side_file(name):
         """(parsed object or None, whether a file was there at all)."""
@@ -647,6 +649,10 @@ def normalize(result_path, side_dir, manifest_path, transcripts_dir):
             by_ref[f"{row['id']}-{position}"] = finding
             mine.append(finding)
         raised[row["id"]] = [dict(f) for f in mine]
+        review = envelope.get("review") if isinstance(envelope.get("review"), dict) else {}
+        usable, kept_count = review.get("usable_findings"), review.get("kept_findings")
+        if isinstance(usable, int) and isinstance(kept_count, int) and usable > kept_count:
+            info_notes.append(f"{row_label(row)} reported {usable} findings; the {kept_count} most severe were reviewed.")
 
     # Challenger audit.
     audit, audit_present = side_file("challenger")
@@ -924,8 +930,24 @@ def normalize(result_path, side_dir, manifest_path, transcripts_dir):
         "raised": raised,
         "challenger": challenger,
     }
+    # Findings the challenger kept that the agent then left out of its result
+    # because they are below the posting threshold. Without this the
+    # challenger's "kept" count reads higher than the findings shown.
+    threshold = (os.environ.get("REVIEW_FINDING_SEVERITY_THRESHOLD") or "low").strip().lower()
+    if adjudicated is not None and threshold in SEVERITIES:
+        shown = {(f["category"], f["file"], f.get("line")) for f in agent_findings + host_findings}
+        hidden = sum(1 for finding, action, _ in adjudicated
+                     if action in ("kept", "downgraded", "merged-survivor")
+                     and SEVERITIES.index(finding["severity"]) > SEVERITIES.index(threshold)
+                     and (finding["category"], finding["file"], finding.get("line")) not in shown)
+        if hidden:
+            info_notes.append(
+                f"{hidden} finding{'s' if hidden != 1 else ''} the challenger kept "
+                f"{'are' if hidden != 1 else 'is'} below the `{threshold}` posting threshold and not shown.")
     if notes:
         out["inspected"] = {"could_not_verify": notes}
+    if info_notes:
+        out.setdefault("inspected", {})["summary"] = " ".join(info_notes)
     todo = build_todo(out, config_dir, {row["id"]: row_label(row) for row in registry})
     if todo:
         out["todo"] = todo
@@ -4865,6 +4887,24 @@ Draft202012Validator(json.load(open(sys.argv[1], encoding='utf-8'))).validate(js
     '([.findings[] | select(.category != "sub-agent-failure") | .file] == ["a.ts","b.ts","c.ts","d.ts"])
      and .producers.challenger.status == "failed"
      and ((.inspected.could_not_verify // []) | index("The challenger did not return in time, so its decisions were taken from the audit it had already written.") | not)'
+
+  # Run facts that are not gaps: CodeRabbit findings left out by the cap, and
+  # findings the challenger kept that are below the posting threshold.
+  norm_setup run-facts
+  jq -n --argjson f "[$(cr high a.ts "A real problem in the handler.")]" \
+    '[{id:"coderabbit",dimension:"coderabbit",kind:"cli-adapter",output:"findings",status:"ok",review:{usable_findings:53,kept_findings:50},findings:$f}]' > "${case_dir}/config/.run/collected.json"
+  rf_a='{"severity":"medium","category":"logic-error","file":"a.ts","line":9,"description":"Index is off by one.","actionable":true,"dimension":"correctness"}'
+  rf_b='{"severity":"info","category":"auth-bypass","file":"b.ts","line":2,"description":"Confirmed: the route keeps its auth check.","actionable":false,"dimension":"security"}'
+  jq --argjson f "[${rf_a}]" '.findings = $f' "${case_dir}/output/agent-result.json" > "${case_dir}/r.json" && mv "${case_dir}/r.json" "${case_dir}/output/agent-result.json"
+  jq -n --argjson a "${rf_a}" --argjson b "${rf_b}" \
+    '{as_raised: [$a, $b], adjudicated: [($a, $b) + {challenger_action: "kept", challenger_reason: "Confirmed."}]}' > "${case_dir}/output/odh/challenger.json"
+  norm_run
+  norm_expect "cut CodeRabbit findings and kept findings below the threshold are reported as facts" \
+    '(.inspected.summary | contains("CodeRabbit reported 53 findings; the 50 most severe were reviewed.")
+       and contains("1 finding the challenger kept is below the `low` posting threshold and not shown."))
+     and ((.inspected.could_not_verify // []) | all(contains("53 findings") | not))
+     and .producers.challenger.kept == 2' \
+    '^CodeRabbit reported 53 findings; the 50 most severe were reviewed\. 1 finding the challenger kept'
 
   # Findings the stock orchestrator never hands the challenger do not make an
   # empty-set skip look contradictory.

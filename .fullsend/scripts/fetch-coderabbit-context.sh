@@ -83,6 +83,12 @@ normalize_stream() {
       ($text | length >= 16)
       and ($text | test("[[:alpha:]]{3,}"))
       and ((($text | gsub("[^[:alpha:]]"; "") | length) * 100) >= (($text | length) * 35));
+    def severity_rank:
+      if . == "critical" then 0
+      elif . == "major" then 1
+      elif . == "minor" then 2
+      elif . == "trivial" then 3
+      else 4 end;
     def mapped_severity:
       if . == "critical" then "critical"
       elif . == "major" then "high"
@@ -104,7 +110,12 @@ normalize_stream() {
     [ .[] | select(.type == "finding" and ((.fileName // null) | valid_file) and meaningful_finding) ] as $raw_findings |
     ($raw_findings | length) as $total |
     ($raw_findings
-      | if length > $max_findings then .[0:($max_findings - 1)] else . end
+      # Over the limit, keep the most severe, in the order CodeRabbit gave
+      # within each severity. The envelope records how many were left out.
+      | to_entries
+      | sort_by([(.value.severity // "info" | severity_rank), .key])
+      | map(.value)
+      | .[0:$max_findings]
       | map(
           . as $finding |
           ($finding | finding_text) as $evidence |
@@ -131,19 +142,13 @@ normalize_stream() {
       # dropped them, not that CodeRabbit was silent.
       review: {
         reported_findings: ($done.findings // null),
+        # Findings this normalizer could use, and how many of them it kept.
+        usable_findings: $total,
+        kept_findings: ($findings | length),
         unreviewed_files: ($done.unreviewedFileCount // 0),
         outcome: ($done.outcome // $done.status // "unknown")
       },
-      findings: ($findings +
-        (if $total > $max_findings then
-          [{
-            severity: "info",
-            category: "coderabbit",
-            file: "N/A",
-            description: "CodeRabbit output was truncated from \($total) findings to \($max_findings - 1) findings.",
-            actionable: false
-          }]
-        else [] end))
+      findings: $findings
     }
   ' "${raw}" > "${_OUT}"
 }
@@ -337,14 +342,22 @@ run_self_test() {
     and .review.reported_findings == 1
     and .review.unreviewed_files == 3
   ' "${_OUT}" >/dev/null
+  # Over the limit the most severe findings are kept, and the cut is recorded
+  # in the envelope instead of being added as a finding.
   for ((i = 1; i <= 51; i++)); do
     printf '{"type":"finding","severity":"info","fileName":"frontend/src/%s.ts","lineNumber":"invalid","comment":"Review this example finding before merging."}\n' "${i}"
   done > "${temp_dir}/many.ndjson"
+  printf '%s\n' \
+    '{"type":"finding","severity":"critical","fileName":"frontend/src/last.ts","comment":"The most severe finding arrives last."}' \
+    '{"type":"finding","severity":"major","fileName":"frontend/src/second.ts","comment":"A major finding arrives after it."}' >> "${temp_dir}/many.ndjson"
   normalize_stream "${temp_dir}/many.ndjson"
   jq -e '
-    .findings | length == 50
-    and .[-1].description == "CodeRabbit output was truncated from 51 findings to 49 findings."
-    and (.[0] | has("line") | not)
+    (.findings | length == 50)
+    and ([.findings[0:3][] | [.severity, .file]] == [["critical","frontend/src/last.ts"],["high","frontend/src/second.ts"],["info","frontend/src/1.ts"]])
+    and (.findings[-1].file == "frontend/src/48.ts")
+    and (.findings | all(.file != "N/A"))
+    and (.findings[2] | has("line") | not)
+    and .review.usable_findings == 53 and .review.kept_findings == 50
   ' "${_OUT}" >/dev/null
   write_envelope "skipped" "api-key-unset"
   jq -e '.status == "skipped" and .reason == "api-key-unset"' "${_OUT}" >/dev/null
