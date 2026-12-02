@@ -225,6 +225,44 @@ class McpDeployModal {
     return this.findModal().find('[role="progressbar"]');
   }
 
+  /** A step of the deploy progress: create, accepted, gateway or ready. */
+  findProgressStep(key: string): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findModal().findByTestId(`mcp-deploy-step-${key}`);
+  }
+
+  /** A line under a progress step, such as server, operator, route or pod-assigned. */
+  findProgressSubStep(key: string): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findModal().findByTestId(`mcp-deploy-substep-${key}`);
+  }
+
+  findProgressNote(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findModal().findByTestId('mcp-deploy-progress-note');
+  }
+
+  findPendingAlert(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findModal().findByTestId('mcp-deploy-pending-alert');
+  }
+
+  findWorkingButton(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findModal().findByTestId('mcp-deploy-working-button');
+  }
+
+  findCompleteAlert(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findModal().findByTestId('mcp-deploy-complete-alert');
+  }
+
+  findCompleteVersion(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findModal().findByTestId('mcp-deploy-complete-version');
+  }
+
+  findViewDeploymentsButton(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findModal().findByTestId('mcp-deploy-view-deployments-button');
+  }
+
+  findCompleteCloseButton(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findModal().findByTestId('mcp-deploy-close-button');
+  }
+
   findGatewayGroup(): Cypress.Chainable<JQuery<HTMLElement>> {
     return this.findModal().findByTestId('mcp-deploy-gateway-group');
   }

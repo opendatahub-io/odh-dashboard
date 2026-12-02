@@ -2164,6 +2164,50 @@ paths:
       operationId: deleteMcpDeployment
       description: >-
         Deletes the `MCPServer`.
+  /api/v1/mcp_deployments/{mcpDeploymentName}/progress:
+    description: >-
+      The REST endpoint/path used to follow a deployed MCP server while it starts
+      (downstream-only).
+    get:
+      summary: Get the startup progress of a deployed MCP server
+      tags:
+        - MCPCatalogService
+      parameters:
+        - $ref: "#/components/parameters/kubeflowUserId"
+        - $ref: "#/components/parameters/namespace"
+        - name: mcpDeploymentName
+          in: path
+          required: true
+          description: Name of the `MCPServer`.
+          schema:
+            type: string
+      responses:
+        "200":
+          $ref: "#/components/responses/McpDeploymentProgressResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/McpDeployError"
+          description: The caller cannot read MCP servers in the namespace.
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      operationId: getMcpDeploymentProgress
+      description: >-
+        Reports what the `MCPServer` conditions do not say about a server that is starting:
+        whether a Gateway accepted its HTTPRoute and whether the MCP gateway registered it
+        (only for a server deployed with an MCP gateway), and the Kubernetes events of its
+        Deployment, ReplicaSets and Pods. Only a missing `MCPServer` fails the request. An
+        object the caller cannot read is reported as `unknown`, and events that cannot be
+        read are reported with `eventsReadable: false`. When the BFF runs with the `internal`
+        auth method, reads would use its own service account, so only the `MCPServer` is read:
+        the gateway objects are `unknown` and `eventsReadable` is false.
 
 components:
   schemas:
@@ -5248,6 +5292,90 @@ components:
         unconfirmed:
           type: boolean
           description: True when the object may exist but that could not be checked.
+    McpProgressItem:
+      description: How far one part of a deployment's startup has got.
+      type: object
+      required:
+        - state
+      properties:
+        state:
+          type: string
+          enum:
+            - done
+            - pending
+            - failed
+            - unknown
+          description: "`unknown` means the object could not be read."
+        message:
+          type: string
+          description: Why the part is not done, when the cluster says.
+    McpDeploymentEvent:
+      description: A Kubernetes event about the server's workload.
+      type: object
+      required:
+        - type
+        - reason
+        - kind
+        - name
+      properties:
+        type:
+          type: string
+          enum:
+            - Normal
+            - Warning
+        reason:
+          type: string
+          example: Scheduled
+        message:
+          type: string
+        timestamp:
+          type: string
+          description: >-
+            When the event was last seen. Kubernetes records a repeated event as one object
+            whose last time moves.
+        firstTimestamp:
+          type: string
+          description: When the event was first seen.
+        kind:
+          type: string
+          description: Kind of the object the event is about.
+          example: Pod
+        name:
+          type: string
+    McpDeploymentProgress:
+      description: Startup progress of a deployed `MCPServer` beyond its conditions.
+      type: object
+      required:
+        - eventsReadable
+        - events
+      properties:
+        eventsReadable:
+          type: boolean
+          description: >-
+            False when the workload or its events could not be read, so an empty `events`
+            does not mean nothing has happened yet.
+        gateway:
+          type: object
+          description: Set only for a server deployed with an MCP gateway.
+          required:
+            - route
+            - registration
+          properties:
+            route:
+              $ref: "#/components/schemas/McpProgressItem"
+            registration:
+              $ref: "#/components/schemas/McpProgressItem"
+        events:
+          type: array
+          description: The workload's events, oldest first.
+          items:
+            $ref: "#/components/schemas/McpDeploymentEvent"
+        checkedAt:
+          type: string
+          format: date-time
+          description: >-
+            When this was read, by the BFF's clock. Use it, not the client's clock, to tell how
+            long ago an event happened.
 
   responses:
     NotFound:
@@ -5863,6 +5991,15 @@ components:
               data:
                 $ref: "#/components/schemas/McpDeploymentList"
       description: A response containing the MCP servers deployed in a namespace.
+    McpDeploymentProgressResponse:
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data:
+                $ref: "#/components/schemas/McpDeploymentProgress"
+      description: A response containing the startup progress of a deployed `MCPServer`.
 
   parameters:
     registeredmodelId:

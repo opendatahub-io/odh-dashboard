@@ -56,6 +56,38 @@ func TestMcpDeployPrerequisitesInMockMode(t *testing.T) {
 	assert.Equal(t, []string{"create " + redhatrepos.MockMcpNamespace}, client.recordedChecks())
 }
 
+func TestMcpDeploymentProgressInMockMode(t *testing.T) {
+	routes, _ := newMcpMockModeTestApp(true)
+	path := api.McpDeploymentListPath + "/" + redhatrepos.MockMcpServerName + "/progress?namespace=" + redhatrepos.MockMcpNamespace
+
+	rr := serveMcpMockMode(routes, http.MethodGet, path, "")
+
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	var resp McpDeploymentProgressEnvelope
+	decodeResponse(t, rr, &resp)
+	assert.NotEmpty(t, resp.Data.CheckedAt)
+	resp.Data.CheckedAt = ""
+	assert.Equal(t, models.McpDeploymentProgress{
+		Gateway: &models.McpDeploymentGatewayProgress{
+			Route:        models.McpProgressItem{State: models.McpProgressDone},
+			Registration: models.McpProgressItem{State: models.McpProgressPending, Message: "NotReady: mock registration is pending"},
+		},
+		EventsReadable: true,
+		Events: []models.McpDeploymentEvent{{
+			Type:           "Normal",
+			Reason:         "ScalingReplicaSet",
+			Message:        "Scaled up replica set mock-mcp-server-0000 from 0 to 1",
+			Timestamp:      "2026-01-01T00:00:05Z",
+			FirstTimestamp: "2026-01-01T00:00:05Z",
+			Kind:           "Deployment",
+			Name:           redhatrepos.MockMcpServerName,
+		}},
+	}, resp.Data)
+
+	rr = serveMcpMockMode(routes, http.MethodGet, api.McpDeploymentListPath+"/no-such-server/progress?namespace="+redhatrepos.MockMcpNamespace, "")
+	assert.Equal(t, http.StatusNotFound, rr.Code, rr.Body.String())
+}
+
 func TestMcpDeploymentsInMockMode(t *testing.T) {
 	routes, _ := newMcpMockModeTestApp(true)
 	listPath := api.McpDeploymentListPath + "?namespace=" + redhatrepos.MockMcpNamespace
@@ -66,6 +98,7 @@ func TestMcpDeploymentsInMockMode(t *testing.T) {
 	var got McpDeploymentEnvelope
 	decodeResponse(t, rr, &got)
 	assert.Equal(t, redhatrepos.MockMcpServerName, got.Data.Name)
+	assert.NotNil(t, got.Data.Gateway)
 	assert.NotNil(t, got.Data.Address)
 	assert.Len(t, got.Data.Conditions, 2)
 
@@ -100,6 +133,7 @@ func TestMcpDeploymentsInMockModeStillCheckAccess(t *testing.T) {
 	for _, path := range []string{
 		api.McpDeploymentListPath,
 		api.McpDeploymentListPath + "/" + redhatrepos.MockMcpServerName,
+		api.McpDeploymentListPath + "/" + redhatrepos.MockMcpServerName + "/progress",
 		api.McpDeployPrerequisitesPath,
 	} {
 		rr := serveMcpMockMode(routes, http.MethodGet, path+"?namespace="+redhatrepos.MockMcpNamespace, "")

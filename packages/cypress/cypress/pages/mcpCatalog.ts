@@ -82,6 +82,10 @@ class McpDeployModal {
   findSubmitButton() {
     return this.find().findByTestId('modal-submit-button');
   }
+
+  findViewDeploymentsButton() {
+    return this.find().findByTestId('mcp-deploy-view-deployments-button');
+  }
 }
 
 class McpDeploymentsPage {

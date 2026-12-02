@@ -13,6 +13,7 @@ import {
   MCPServerCR,
   McpDeployment,
   McpDeploymentCreateRequest,
+  McpDeploymentProgress,
   McpDeploymentUpdateRequest,
   McpDeployPrerequisitesStatus,
   McpPrerequisiteNames,
@@ -95,6 +96,41 @@ export const getMcpServerConverter =
             ? environmentVariables
             : undefined,
         };
+      }
+      throw new Error('Invalid response format');
+    });
+
+export const getMcpDeployment =
+  (hostPath: string, queryParams: Record<string, unknown> = {}) =>
+  (opts: APIOptions, deploymentName: string): Promise<McpDeployment> =>
+    handleRestFailures(
+      restGET(
+        hostPath,
+        `${URL_PREFIX}/api/${BFF_API_VERSION}/mcp_deployments/${deploymentName}`,
+        queryParams,
+        opts,
+      ),
+    ).then((response) => {
+      if (isModArchResponse<McpDeployment>(response)) {
+        return response.data;
+      }
+      throw new Error('Invalid response format');
+    });
+
+/** Startup details of a deployment beyond its conditions: gateway objects and pod events. */
+export const getMcpDeploymentProgress =
+  (hostPath: string, queryParams: Record<string, unknown> = {}) =>
+  (opts: APIOptions, deploymentName: string): Promise<McpDeploymentProgress> =>
+    handleRestFailures(
+      restGET(
+        hostPath,
+        `${URL_PREFIX}/api/${BFF_API_VERSION}/mcp_deployments/${deploymentName}/progress`,
+        queryParams,
+        opts,
+      ),
+    ).then((response) => {
+      if (isModArchResponse<McpDeploymentProgress>(response)) {
+        return response.data;
       }
       throw new Error('Invalid response format');
     });

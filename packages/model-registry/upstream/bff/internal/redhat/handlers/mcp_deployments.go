@@ -39,6 +39,7 @@ type mcpDeploymentRepository interface {
 	Update(ctx context.Context, client k8s.KubernetesClientInterface, namespace string, name string, req models.McpDeploymentUpdateRequest) (models.McpDeployment, error)
 	Delete(ctx context.Context, client k8s.KubernetesClientInterface, namespace string, name string) error
 	PrerequisitesStatus(ctx context.Context, client k8s.KubernetesClientInterface, namespace string, names models.McpPrerequisiteNames) (models.McpDeployPrerequisitesStatus, error)
+	Progress(ctx context.Context, client k8s.KubernetesClientInterface, namespace string, name string) (models.McpDeploymentProgress, error)
 }
 
 // One fake cluster for every handler in mock mode, so a created server shows in the list.

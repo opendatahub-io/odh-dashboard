@@ -30,6 +30,7 @@ const (
 	mockMcpConfigMapName      = "mock-config"
 	mockMcpSecretName         = "mock-secret"
 	mockMcpServerUID          = "00000000-0000-0000-0000-000000000001"
+	mockMcpWorkloadUID        = "00000000-0000-0000-0000-000000000002"
 	mockMcpCreatedAt          = "2026-01-01T00:00:00Z"
 	mockMcpEventAt            = "2026-01-01T00:00:05Z"
 )
@@ -41,7 +42,7 @@ type MockMcpDeploymentRepository struct {
 }
 
 // NewMockMcpDeploymentRepository returns a repository over a fake cluster that holds one MCP
-// server and one ServiceAccount, ConfigMap and Secret.
+// server deployed with a gateway, its workload, and one ServiceAccount, ConfigMap and Secret.
 func NewMockMcpDeploymentRepository() MockMcpDeploymentRepository {
 	dyn := newMockMcpDynamicClient()
 	meta := newMockMcpMetadataClient()
@@ -68,6 +69,7 @@ func newMockMcpDynamicClient() *dynamicfake.FakeDynamicClient {
 			"creationTimestamp": mockMcpCreatedAt,
 		}
 	}
+	bindingName := MockMcpServerName + mcpGatewayBindingSuffix
 
 	serverMeta := objectMeta(MockMcpServerName, mockMcpServerUID)
 	serverMeta["annotations"] = map[string]interface{}{
@@ -84,6 +86,10 @@ func newMockMcpDynamicClient() *dynamicfake.FakeDynamicClient {
 				"containerImage": map[string]interface{}{"ref": "quay.io/example/openshift-mcp-server:mock"},
 			},
 			"config": map[string]interface{}{"port": int64(defaultMcpPort), "path": "/mcp"},
+			"gateway": map[string]interface{}{
+				"provider":  mcpGatewayProvider,
+				"configRef": MockMcpServerName + mcpGatewayConfigMapInfix + "0000",
+			},
 		},
 		"status": map[string]interface{}{
 			"conditions": []interface{}{
@@ -93,10 +99,58 @@ func newMockMcpDynamicClient() *dynamicfake.FakeDynamicClient {
 			"address": map[string]interface{}{"url": "http://mock-mcp-server.kubeflow.svc.cluster.local:8080/mcp"},
 		},
 	}}
+	route := &unstructured.Unstructured{Object: map[string]interface{}{
+		"apiVersion": httpRouteGVR.GroupVersion().String(),
+		"kind":       "HTTPRoute",
+		"metadata":   objectMeta(bindingName, "00000000-0000-0000-0000-000000000003"),
+		"status": map[string]interface{}{
+			"parents": []interface{}{map[string]interface{}{
+				"conditions": []interface{}{map[string]interface{}{"type": "Accepted", "status": "True", "reason": "Accepted"}},
+			}},
+		},
+	}}
+	registration := &unstructured.Unstructured{Object: map[string]interface{}{
+		"apiVersion": mcpServerRegistrationGVR.GroupVersion().String(),
+		"kind":       "MCPServerRegistration",
+		"metadata":   objectMeta(bindingName, "00000000-0000-0000-0000-000000000004"),
+		"status": map[string]interface{}{
+			"conditions": []interface{}{map[string]interface{}{
+				"type": "Ready", "status": "False", "reason": "NotReady", "message": "mock registration is pending",
+			}},
+		},
+	}}
+	workload := &unstructured.Unstructured{Object: map[string]interface{}{
+		"apiVersion": deploymentGVR.GroupVersion().String(),
+		"kind":       "Deployment",
+		"metadata":   objectMeta(MockMcpServerName, mockMcpWorkloadUID),
+		"spec": map[string]interface{}{
+			"selector": map[string]interface{}{"matchLabels": map[string]interface{}{"app": MockMcpServerName}},
+		},
+	}}
+	event := &unstructured.Unstructured{Object: map[string]interface{}{
+		"apiVersion": eventGVR.GroupVersion().String(),
+		"kind":       "Event",
+		"metadata":   objectMeta(MockMcpServerName+".0001", "00000000-0000-0000-0000-000000000005"),
+		"involvedObject": map[string]interface{}{
+			"kind": "Deployment", "name": MockMcpServerName, "uid": mockMcpWorkloadUID,
+		},
+		"type":           "Normal",
+		"reason":         "ScalingReplicaSet",
+		"message":        "Scaled up replica set mock-mcp-server-0000 from 0 to 1",
+		"firstTimestamp": mockMcpEventAt,
+		"lastTimestamp":  mockMcpEventAt,
+	}}
+
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
-		mcpServerGVR: "MCPServerList",
-		configMapGVR: "ConfigMapList",
-	}, server)
+		mcpServerGVR:             "MCPServerList",
+		configMapGVR:             "ConfigMapList",
+		httpRouteGVR:             "HTTPRouteList",
+		mcpServerRegistrationGVR: "MCPServerRegistrationList",
+		deploymentGVR:            "DeploymentList",
+		replicaSetGVR:            "ReplicaSetList",
+		podGVR:                   "PodList",
+		eventGVR:                 "EventList",
+	}, server, route, registration, workload, event)
 	// The fake stores dry-run creates and sets no UID or creation time.
 	dyn.PrependReactor("create", "*", func(action k8stesting.Action) (bool, runtime.Object, error) {
 		create, ok := action.(k8stesting.CreateActionImpl)

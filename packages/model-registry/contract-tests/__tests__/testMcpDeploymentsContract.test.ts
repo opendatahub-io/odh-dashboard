@@ -69,6 +69,7 @@ describe('MCP Deployments BFF Contract', () => {
       },
     ],
     address: { url: 'http://mock-mcp-server.kubeflow.svc.cluster.local:8080/mcp' },
+    gateway: { provider: 'kuadrant', configRef: 'mock-mcp-server-gateway-0000' },
   };
 
   describe('GET /api/v1/mcp_deploy_prerequisites', () => {
@@ -116,6 +117,46 @@ describe('MCP Deployments BFF Contract', () => {
     it('should return a documented error when the namespace is missing', async () => {
       const result = await apiClient.get('/api/v1/mcp_deploy_prerequisites?secret=mock-secret');
       expectDocumentedError(result, 400, responseRef('BadRequest'));
+    });
+  });
+
+  describe('GET /api/v1/mcp_deployments/{mcpDeploymentName}/progress', () => {
+    it('should report the gateway objects and the workload events', async () => {
+      const result = await apiClient.get(
+        `${deploymentsPath}/mock-mcp-server/progress?namespace=kubeflow`,
+      );
+      expect(result).toMatchContract(apiSchema, {
+        ref: responseRef('McpDeploymentProgressResponse'),
+        status: 200,
+      });
+      expect(getResponseData(result)).toEqual({
+        data: {
+          gateway: {
+            route: { state: 'done' },
+            registration: { state: 'pending', message: 'NotReady: mock registration is pending' },
+          },
+          eventsReadable: true,
+          events: [
+            {
+              type: 'Normal',
+              reason: 'ScalingReplicaSet',
+              message: 'Scaled up replica set mock-mcp-server-0000 from 0 to 1',
+              timestamp: '2026-01-01T00:00:05Z',
+              firstTimestamp: '2026-01-01T00:00:05Z',
+              kind: 'Deployment',
+              name: 'mock-mcp-server',
+            },
+          ],
+          checkedAt: expect.any(String),
+        },
+      });
+    });
+
+    it('should return a documented error for an unknown deployment', async () => {
+      const result = await apiClient.get(
+        `${deploymentsPath}/no-such-server/progress?namespace=kubeflow`,
+      );
+      expectDocumentedError(result, 404, responseRef('NotFound'));
     });
   });
 

@@ -30,9 +30,10 @@ const McpServerDeployAction: React.FC<{
             serverName: getDisplayNameFromK8sResource(crData),
             image: crData.spec.source.containerImage?.ref ?? '',
             yaml: mcpServerCRToYaml(crData),
+            catalogVersion: server.data?.version,
           }
         : undefined,
-    [crData],
+    [crData, server.data?.version],
   );
 
   const prerequisites = React.useMemo(

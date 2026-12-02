@@ -129,6 +129,8 @@ const (
 	McpDeploymentName     = "mcp_deployment_name"
 	McpDeploymentListPath = ApiPathPrefix + "/mcp_deployments"
 	McpDeploymentPath     = McpDeploymentListPath + "/:" + McpDeploymentName
+	// Startup progress of a deployed MCP server (downstream-only implementation)
+	McpDeploymentProgressPath = McpDeploymentPath + "/progress"
 
 	// Deploy readiness for an MCP server image (downstream-only implementation)
 	McpDeployReadinessPath = ApiPathPrefix + "/mcp_deploy_readiness"
@@ -167,6 +169,9 @@ const (
 
 	// MCP server deploy prerequisites status handler - downstream-only
 	handlerMcpDeployPrerequisitesGetID HandlerID = "mcpDeployment:prerequisites:get"
+
+	// MCP deployment startup progress handler - downstream-only
+	handlerMcpDeploymentProgressGetID HandlerID = "mcpDeployment:progress:get"
 )
 
 type App struct {
@@ -452,6 +457,12 @@ func (app *App) Routes() http.Handler {
 			McpDeploymentPath,
 			app.handlerWithOverride(handlerMcpDeploymentGetID, func() httprouter.Handle {
 				return app.AttachNamespace(app.EndpointNotImplementedHandler("MCP deployment get"))
+			}),
+		)
+		apiRouter.GET(
+			McpDeploymentProgressPath,
+			app.handlerWithOverride(handlerMcpDeploymentProgressGetID, func() httprouter.Handle {
+				return app.AttachNamespace(app.EndpointNotImplementedHandler("MCP deployment progress"))
 			}),
 		)
 		apiRouter.POST(

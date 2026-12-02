@@ -8,14 +8,24 @@ import { createMcpDeployment, updateMcpDeployment } from '~/odh/api/mcpCatalogDe
 import McpGatewayField from '~/odh/components/McpGatewayField';
 import useMcpDeployGateway from '~/odh/hooks/useMcpDeployGateway';
 import useMcpDeployPrerequisitesStatus from '~/odh/hooks/useMcpDeployPrerequisitesStatus';
+import useMcpDeploymentProgress from '~/odh/hooks/useMcpDeploymentProgress';
 import {
+  McpConditionStatus,
+  McpConditionType,
+  McpDeployment,
+  McpDeploymentCondition,
   McpDeployModalData,
   McpDeployPrerequisitesStatus,
   McpDeployReadinessReason,
   McpPrerequisiteState,
+  McpProgressState,
 } from '~/odh/types/mcpDeploymentTypes';
 import { McpGatewayState } from '~/odh/utils/mcpGatewaySelection';
-import { mockMcpAvailableGateway, mockMcpDeployment } from '~/__mocks__/mockMcpDeployment';
+import {
+  mockCrashLoopingConditions,
+  mockMcpAvailableGateway,
+  mockMcpDeployment,
+} from '~/__mocks__/mockMcpDeployment';
 import type { McpPrerequisites } from '~/app/mcpServerCatalogTypes';
 
 jest.mock('~/odh/api/mcpCatalogDeployment/service', () => ({
@@ -29,6 +39,11 @@ jest.mock('~/odh/hooks/useMcpDeployGateway', () => ({
 }));
 
 jest.mock('~/odh/hooks/useMcpDeployPrerequisitesStatus', () => ({
+  __esModule: true,
+  default: jest.fn(),
+}));
+
+jest.mock('~/odh/hooks/useMcpDeploymentProgress', () => ({
   __esModule: true,
   default: jest.fn(),
 }));
@@ -60,12 +75,6 @@ jest.mock('@patternfly/react-code-editor', () => ({
       onChange={(e) => onCodeChange(e.target.value)}
     />
   ),
-}));
-
-const mockNavigate = jest.fn();
-jest.mock('react-router', () => ({
-  ...jest.requireActual('react-router'),
-  useNavigate: () => mockNavigate,
 }));
 
 jest.mock('~/odh/components/NamespaceSelectorFieldWrapper', () => {
@@ -105,16 +114,39 @@ const setGatewayState = (state: McpGatewayState): void => {
 const mockUseMcpDeployPrerequisitesStatus = jest.mocked(useMcpDeployPrerequisitesStatus);
 const setPrerequisitesStatus = (status?: McpDeployPrerequisitesStatus, isChecking = false) =>
   mockUseMcpDeployPrerequisitesStatus.mockReturnValue({ status, isChecking });
+const mockUseMcpDeploymentProgress = jest.mocked(useMcpDeploymentProgress);
 
-const mockDeployment = () =>
+const RUNNING_CONDITIONS: McpDeploymentCondition[] = [
+  { type: McpConditionType.ACCEPTED, status: McpConditionStatus.TRUE },
+  { type: McpConditionType.AVAILABLE, status: McpConditionStatus.TRUE },
+  { type: McpConditionType.VERIFIED, status: McpConditionStatus.TRUE },
+];
+
+/** A created deployment whose server is already running, unless other conditions are given. */
+const mockDeployment = (conditions: McpDeploymentCondition[] = RUNNING_CONDITIONS) =>
   mockMcpDeployment({
     name: 'my-server',
     namespace: 'test-project',
     uid: 'uid-1',
     creationTimestamp: '2026-01-01T00:00:00Z',
     image: 'quay.io/mcp/weather:1.2.0',
-    conditions: [],
+    conditions,
   });
+
+const deployWeather = async (created: McpDeployment) => {
+  mockCreateMcpDeployment.mockReturnValue(jest.fn().mockResolvedValue(created));
+  renderModal({
+    image: 'quay.io/mcp/weather:1.2.0',
+    displayName: 'Weather MCP',
+    serverName: 'weather',
+    catalogVersion: '0.4.0',
+  });
+  await userEvent.click(screen.getByTestId('mcp-deploy-namespace-select'));
+  await userEvent.click(screen.getByTestId('modal-submit-button'));
+};
+
+const stepStatus = (key: string) =>
+  screen.getByTestId(`mcp-deploy-step-${key}`).getAttribute('data-status');
 
 const renderModal = (data?: McpDeployModalData, onDeployed?: jest.Mock, onClose = jest.fn()) =>
   render(
@@ -141,6 +173,11 @@ describe('McpDeployModal', () => {
     jest.clearAllMocks();
     setGatewayState({ type: 'not-applicable' });
     setPrerequisitesStatus(undefined);
+    mockUseMcpDeploymentProgress.mockImplementation((created) => ({
+      deployment: created,
+      details: undefined,
+      timedOut: false,
+    }));
   });
 
   it('should disable the OCI image field for catalog deployments', () => {
@@ -280,7 +317,7 @@ describe('McpDeployModal', () => {
     );
   });
 
-  it('should call onDeployed and navigate to the deployments page for registry-sourced deploys', async () => {
+  it('should call onDeployed and show the deployment complete view for registry-sourced deploys', async () => {
     const onDeployed = jest.fn();
     const created = mockDeployment();
     mockCreateMcpDeployment.mockReturnValue(jest.fn().mockResolvedValue(created));
@@ -299,7 +336,16 @@ describe('McpDeployModal', () => {
     await userEvent.click(screen.getByTestId('modal-submit-button'));
 
     await waitFor(() => expect(onDeployed).toHaveBeenCalledWith(created));
-    expect(mockNavigate).toHaveBeenCalledWith('/ai-hub/mcp-servers/deployments/test-project');
+    expect(await screen.findByTestId('mcp-deploy-complete-alert')).toHaveTextContent(
+      'Your MCP server was deployed.',
+    );
+    expect(screen.getByTestId('mcp-deploy-complete-version')).toHaveTextContent('Version: 1.2.0');
+
+    await userEvent.click(screen.getByTestId('mcp-deploy-view-deployments-button'));
+    expect(screen.getByTestId('mcp-deploy-view-deployments-button')).toHaveAttribute(
+      'href',
+      '/ai-hub/mcp-servers/deployments/test-project',
+    );
   });
 
   it('should still treat the deploy as successful if onDeployed rejects', async () => {
@@ -323,13 +369,340 @@ describe('McpDeployModal', () => {
     await userEvent.click(screen.getByTestId('modal-submit-button'));
 
     await waitFor(() => expect(onDeployed).toHaveBeenCalledWith(created));
-    expect(onClose).toHaveBeenCalledWith(true);
-    expect(mockNavigate).toHaveBeenCalledWith('/ai-hub/mcp-servers/deployments/test-project');
+    expect(await screen.findByTestId('mcp-deploy-complete-alert')).toBeInTheDocument();
     expect(screen.queryByText('registration failed')).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByTestId('mcp-deploy-view-deployments-button'));
+    expect(onClose).toHaveBeenCalledWith(true);
+    expect(screen.getByTestId('mcp-deploy-view-deployments-button')).toHaveAttribute(
+      'href',
+      '/ai-hub/mcp-servers/deployments/test-project',
+    );
   });
 
-  it('should navigate to deployments page after a successful catalog deploy', async () => {
+  it('should show the deploying view while the deployment is created', async () => {
+    mockCreateMcpDeployment.mockReturnValue(
+      jest.fn(
+        () =>
+          new Promise<never>(() => {
+            // never settles
+          }),
+      ),
+    );
+
+    renderModal({ image: 'quay.io/mcp/weather:1.2.0', serverName: 'weather' });
+
+    await userEvent.type(screen.getByTestId('mcp-deploy-name'), 'Weather MCP');
+    await userEvent.click(screen.getByTestId('mcp-deploy-namespace-select'));
+    await userEvent.click(screen.getByTestId('modal-submit-button'));
+
+    expect(screen.getByTestId('mcp-deploy-modal-title')).toHaveTextContent('Deploying MCP server');
+    expect(screen.getByTestId('mcp-deploy-step-create')).toHaveTextContent('Create the MCP server');
+    expect(stepStatus('create')).toBe('inProgress');
+    expect(stepStatus('accepted')).toBe('pending');
+    expect(stepStatus('ready')).toBe('pending');
+    expect(screen.queryByTestId('mcp-deploy-step-gateway')).not.toBeInTheDocument();
+    expect(screen.getByTestId('mcp-deploy-working-button')).toBeDisabled();
+    expect(screen.queryByTestId('modal-submit-button')).not.toBeInTheDocument();
+  });
+
+  it('should not close while the deployment is being created', async () => {
+    const onClose = jest.fn();
+    mockCreateMcpDeployment.mockReturnValue(
+      jest.fn(
+        () =>
+          new Promise<never>(() => {
+            // never settles
+          }),
+      ),
+    );
+    renderModal(
+      { image: 'quay.io/mcp/weather:1.2.0', displayName: 'Weather MCP', serverName: 'weather' },
+      undefined,
+      onClose,
+    );
+    await userEvent.click(screen.getByTestId('mcp-deploy-namespace-select'));
+    expect(screen.getByRole('button', { name: 'Close' })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByTestId('modal-submit-button'));
+    expect(screen.getByTestId('mcp-deploy-working-button')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Close' })).not.toBeInTheDocument();
+    await userEvent.keyboard('{Escape}');
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  describe('after the deployment is created', () => {
+    it('should follow the server while it starts and let the user leave', async () => {
+      const onClose = jest.fn();
+      const created = mockDeployment([
+        { type: McpConditionType.ACCEPTED, status: McpConditionStatus.TRUE },
+        {
+          type: McpConditionType.AVAILABLE,
+          status: McpConditionStatus.FALSE,
+          message: 'No ready replicas',
+        },
+      ]);
+      mockCreateMcpDeployment.mockReturnValue(jest.fn().mockResolvedValue(created));
+      renderModal(
+        { image: 'quay.io/mcp/weather:1.2.0', displayName: 'Weather MCP', serverName: 'weather' },
+        undefined,
+        onClose,
+      );
+      await userEvent.click(screen.getByTestId('mcp-deploy-namespace-select'));
+      await userEvent.click(screen.getByTestId('modal-submit-button'));
+
+      expect(await screen.findByTestId('mcp-deploy-progress-note')).toBeInTheDocument();
+      expect(mockUseMcpDeploymentProgress).toHaveBeenLastCalledWith(created, false);
+      expect(screen.getByTestId('mcp-deploy-modal-title')).toHaveTextContent(
+        'Deploying MCP server',
+      );
+      expect(stepStatus('create')).toBe('done');
+      expect(stepStatus('accepted')).toBe('done');
+      expect(stepStatus('ready')).toBe('inProgress');
+      expect(screen.getByTestId('mcp-deploy-step-ready-message')).toHaveTextContent(
+        'No ready replicas',
+      );
+      expect(screen.queryByTestId('mcp-deploy-complete-alert')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('mcp-deploy-working-button')).not.toBeInTheDocument();
+
+      await userEvent.click(screen.getByTestId('mcp-deploy-close-button'));
+      expect(onClose).toHaveBeenCalledWith(true);
+    });
+
+    it('should say the configuration was rejected in place of telling the user to wait', async () => {
+      await deployWeather(
+        mockDeployment([
+          {
+            type: McpConditionType.ACCEPTED,
+            status: McpConditionStatus.FALSE,
+            message: "Secret 'weather-credentials' not found in namespace 'test-project'",
+          },
+        ]),
+      );
+
+      expect(await screen.findByTestId('mcp-deploy-rejected-alert')).toHaveTextContent(
+        'The configuration is invalid',
+      );
+      expect(screen.getByTestId('mcp-deploy-modal-title')).toHaveTextContent('Deployment created');
+      expect(stepStatus('accepted')).toBe('failed');
+      expect(screen.getByTestId('mcp-deploy-substep-operator-message')).toHaveTextContent(
+        "Secret 'weather-credentials' not found in namespace 'test-project'",
+      );
+      expect(screen.queryByTestId('mcp-deploy-progress-note')).not.toBeInTheDocument();
+      expect(screen.getByTestId('mcp-deploy-view-deployments-button')).toBeInTheDocument();
+    });
+
+    it('should show the latest state the progress hook reports', async () => {
+      mockUseMcpDeploymentProgress.mockImplementation((created) => ({
+        deployment: created ? mockDeployment() : undefined,
+        details: undefined,
+        timedOut: false,
+      }));
+      await deployWeather(mockDeployment([]));
+
+      expect(await screen.findByTestId('mcp-deploy-complete-alert')).toHaveTextContent(
+        'MCP server is running',
+      );
+      expect(screen.getByTestId('mcp-deploy-modal-title')).toHaveTextContent('Deployment complete');
+      expect(stepStatus('ready')).toBe('done');
+      expect(screen.queryByTestId('mcp-deploy-progress-note')).not.toBeInTheDocument();
+    });
+
+    it('should show a rejected configuration with the reason', async () => {
+      await deployWeather(
+        mockDeployment([
+          {
+            type: McpConditionType.ACCEPTED,
+            status: McpConditionStatus.FALSE,
+            message: 'ConfigMap "settings" not found',
+          },
+        ]),
+      );
+
+      expect(await screen.findByTestId('mcp-deploy-substep-operator-message')).toHaveTextContent(
+        'ConfigMap "settings" not found',
+      );
+      expect(screen.getByTestId('mcp-deploy-substep-operator')).toHaveTextContent(
+        'MCP lifecycle operator status: Rejected',
+      );
+      expect(stepStatus('accepted')).toBe('failed');
+      expect(stepStatus('ready')).toBe('pending');
+    });
+
+    it('should say the server has not started after the timeout and point to the deployments page', async () => {
+      mockUseMcpDeploymentProgress.mockImplementation((created) => ({
+        deployment: created,
+        details: undefined,
+        timedOut: !!created,
+      }));
+      await deployWeather(
+        mockDeployment([{ type: McpConditionType.ACCEPTED, status: McpConditionStatus.TRUE }]),
+      );
+
+      expect(await screen.findByTestId('mcp-deploy-pending-alert')).toHaveTextContent(
+        "The MCP server hasn't started yet",
+      );
+      expect(screen.getByTestId('mcp-deploy-modal-title')).toHaveTextContent('Deployment created');
+      expect(stepStatus('ready')).toBe('inProgress');
+      expect(screen.queryByTestId('mcp-deploy-progress-note')).not.toBeInTheDocument();
+
+      await userEvent.click(screen.getByTestId('mcp-deploy-view-deployments-button'));
+      expect(screen.getByTestId('mcp-deploy-view-deployments-button')).toHaveAttribute(
+        'href',
+        '/ai-hub/mcp-servers/deployments/test-project',
+      );
+    });
+
+    it('should add the gateway step for a deployment with an MCP gateway', async () => {
+      const created: McpDeployment = {
+        ...mockDeployment([
+          { type: McpConditionType.ACCEPTED, status: McpConditionStatus.TRUE },
+          {
+            type: McpConditionType.GATEWAY_REGISTERED,
+            status: McpConditionStatus.FALSE,
+            message: 'Waiting for gateway to accept HTTPRoute',
+          },
+        ]),
+        gateway: { provider: 'kuadrant', configRef: 'my-server-gateway-1a2b' },
+      };
+      await deployWeather(created);
+
+      expect(await screen.findByTestId('mcp-deploy-step-gateway')).toHaveTextContent(
+        'Register with the MCP gateway',
+      );
+      expect(mockUseMcpDeploymentProgress).toHaveBeenLastCalledWith(created, true);
+      expect(stepStatus('gateway')).toBe('inProgress');
+      expect(screen.getByTestId('mcp-deploy-step-gateway-message')).toHaveTextContent(
+        'Waiting for gateway to accept HTTPRoute',
+      );
+      expect(stepStatus('ready')).toBe('inProgress');
+      expect(screen.getByTestId('mcp-deploy-substep-gateway-configmap')).toHaveTextContent(
+        'Gateway ConfigMap: my-server-gateway-1a2b',
+      );
+    });
+
+    it('should list what was created and follow the gateway and the pod', async () => {
+      const created: McpDeployment = {
+        ...mockDeployment(mockCrashLoopingConditions()),
+        gateway: { provider: 'kuadrant', configRef: 'my-server-gateway-1a2b' },
+        configMaps: [{ name: 'openshift-mcp-server-config', created: true }],
+      };
+      mockUseMcpDeploymentProgress.mockImplementation((deployed) => ({
+        deployment: deployed,
+        details: deployed
+          ? {
+              eventsReadable: true,
+              events: [
+                {
+                  type: 'Normal',
+                  reason: 'Scheduled',
+                  kind: 'Pod',
+                  name: 'my-server-abc',
+                  timestamp: '2026-01-01T00:00:00Z',
+                },
+                {
+                  type: 'Warning',
+                  reason: 'Failed',
+                  kind: 'Pod',
+                  name: 'my-server-abc',
+                  message: 'Failed to pull image "quay.io/mcp/weather:1.2.0"',
+                  firstTimestamp: '2026-01-01T00:00:02Z',
+                  timestamp: '2026-01-01T00:05:00Z',
+                },
+              ],
+              gateway: {
+                route: { state: McpProgressState.DONE },
+                registration: { state: McpProgressState.PENDING, message: 'NotReady' },
+              },
+            }
+          : undefined,
+        timedOut: false,
+      }));
+      await deployWeather(created);
+
+      expect(await screen.findByTestId('mcp-deploy-substep-server')).toHaveTextContent(
+        'MCP server: my-server',
+      );
+      expect(
+        screen.getByTestId('mcp-deploy-substep-configmap-openshift-mcp-server-config'),
+      ).toHaveTextContent('ConfigMap: openshift-mcp-server-config (created)');
+      expect(screen.getByTestId('mcp-deploy-substep-operator')).toHaveTextContent(
+        'MCP lifecycle operator status: Accepted',
+      );
+      expect(screen.getByTestId('mcp-deploy-substep-route')).toHaveAttribute('data-status', 'done');
+      expect(screen.getByTestId('mcp-deploy-substep-registration')).toHaveAttribute(
+        'data-status',
+        'inProgress',
+      );
+      expect(screen.getByTestId('mcp-deploy-substep-pod-assigned')).toHaveAttribute(
+        'data-status',
+        'done',
+      );
+      expect(screen.getByTestId('mcp-deploy-substep-image-pulled')).toHaveAttribute(
+        'data-status',
+        'failed',
+      );
+      expect(screen.getByTestId('mcp-deploy-substep-image-pulled-message')).toHaveTextContent(
+        'Failed to pull image "quay.io/mcp/weather:1.2.0"',
+      );
+      expect(screen.getByTestId('mcp-deploy-substep-handshake')).toHaveAttribute(
+        'data-status',
+        'pending',
+      );
+    });
+  });
+
+  it('should show the deployment complete view after a successful catalog deploy', async () => {
     mockCreateMcpDeployment.mockReturnValue(jest.fn().mockResolvedValue(mockDeployment()));
+
+    renderModal({
+      image: 'quay.io/mcp/weather:1.2.0',
+      displayName: 'Weather MCP',
+      serverName: 'weather',
+      catalogVersion: '0.4.0',
+    });
+
+    await userEvent.click(screen.getByTestId('mcp-deploy-namespace-select'));
+    await userEvent.click(screen.getByTestId('modal-submit-button'));
+
+    expect(await screen.findByTestId('mcp-deploy-modal-title')).toHaveTextContent(
+      'Deployment complete',
+    );
+    expect(screen.queryByTestId('mcp-deploy-progress-note')).not.toBeInTheDocument();
+    expect(screen.getByTestId('mcp-deploy-complete-alert')).toHaveTextContent(
+      'Your MCP server was deployed with the default catalog version.',
+    );
+    expect(screen.getByTestId('mcp-deploy-complete-version')).toHaveTextContent('Version: 0.4.0');
+
+    await userEvent.click(screen.getByTestId('mcp-deploy-view-deployments-button'));
+    expect(screen.getByTestId('mcp-deploy-view-deployments-button')).toHaveAttribute(
+      'href',
+      '/ai-hub/mcp-servers/deployments/test-project',
+    );
+  });
+
+  it('should close without navigating from the deployment complete view', async () => {
+    mockCreateMcpDeployment.mockReturnValue(jest.fn().mockResolvedValue(mockDeployment()));
+    const onClose = jest.fn();
+
+    renderModal(
+      { image: 'quay.io/mcp/weather:1.2.0', displayName: 'Weather MCP', serverName: 'weather' },
+      undefined,
+      onClose,
+    );
+
+    await userEvent.click(screen.getByTestId('mcp-deploy-namespace-select'));
+    await userEvent.click(screen.getByTestId('modal-submit-button'));
+    await userEvent.click(await screen.findByTestId('mcp-deploy-close-button'));
+
+    expect(onClose).toHaveBeenCalledWith(true);
+    expect(screen.queryByTestId('mcp-deploy-complete-version')).not.toBeInTheDocument();
+  });
+
+  it('should return to the form with the error when the deploy fails', async () => {
+    mockCreateMcpDeployment.mockReturnValue(
+      jest.fn().mockRejectedValue(new Error('mcpservers is forbidden')),
+    );
 
     renderModal({
       image: 'quay.io/mcp/weather:1.2.0',
@@ -340,9 +713,10 @@ describe('McpDeployModal', () => {
     await userEvent.click(screen.getByTestId('mcp-deploy-namespace-select'));
     await userEvent.click(screen.getByTestId('modal-submit-button'));
 
-    await waitFor(() =>
-      expect(mockNavigate).toHaveBeenCalledWith('/ai-hub/mcp-servers/deployments/test-project'),
-    );
+    expect(await screen.findByText('mcpservers is forbidden')).toBeInTheDocument();
+    expect(screen.getByTestId('mcp-deploy-modal-title')).toHaveTextContent('Deploy MCP server');
+    expect(screen.queryByTestId('mcp-deploy-progress')).not.toBeInTheDocument();
+    expect(screen.getByTestId('modal-submit-button')).toBeInTheDocument();
   });
 
   it('should call createMcpDeployment without registry fields for the catalog flow', async () => {
@@ -1091,7 +1465,6 @@ describe('McpDeployModal', () => {
     );
 
     expect(onClose).toHaveBeenCalledWith(true);
-    expect(mockNavigate).not.toHaveBeenCalled();
     expect(mockCreateMcpDeployment).not.toHaveBeenCalled();
   });
 
@@ -1165,6 +1538,11 @@ describe('McpDeployModal MCP gateway', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     setGatewayState({ type: 'not-applicable' });
+    mockUseMcpDeploymentProgress.mockImplementation((created) => ({
+      deployment: created,
+      details: undefined,
+      timedOut: false,
+    }));
     mockCreateMcpDeployment.mockReturnValue(jest.fn().mockResolvedValue(mockDeployment()));
   });
 
@@ -1210,6 +1588,21 @@ describe('McpDeployModal MCP gateway', () => {
       renderModal({ name: 'my-server', namespace: 'test-project', image: OCP_IMAGE });
       expect(mockUseMcpDeployGateway).toHaveBeenLastCalledWith(undefined, undefined, 'catalog');
       expect(mockMcpGatewayField).not.toHaveBeenCalled();
+    });
+
+    it('should stop checking once the deployment exists', async () => {
+      setGatewayState(gatewaySelected);
+      renderModal(ocpCatalogData);
+      await userEvent.click(screen.getByTestId('mcp-deploy-namespace-select'));
+      expect(mockUseMcpDeployGateway).toHaveBeenLastCalledWith(
+        'test-project',
+        OCP_IMAGE,
+        'catalog',
+      );
+
+      await userEvent.click(getDeployButton());
+      expect(await screen.findByTestId('mcp-deploy-progress')).toBeInTheDocument();
+      expect(mockUseMcpDeployGateway).toHaveBeenLastCalledWith(undefined, OCP_IMAGE, 'catalog');
     });
   });
 

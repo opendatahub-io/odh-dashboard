@@ -1,5 +1,4 @@
 import React from 'react';
-import { useNavigate } from 'react-router';
 import {
   Alert,
   Bullseye,
@@ -36,6 +35,7 @@ import McpGatewayField from '~/odh/components/McpGatewayField';
 import { canDeployWithGateway, getGatewayRef } from '~/odh/utils/mcpGatewaySelection';
 import McpDeployPrerequisites from '~/odh/components/McpDeployPrerequisites';
 import useMcpDeployPrerequisitesStatus from '~/odh/hooks/useMcpDeployPrerequisitesStatus';
+import McpDeployModalProgress from '~/odh/components/McpDeployModalProgress';
 import { getDefaultConfigMaps, getPrerequisiteNames } from '~/odh/utils/mcpDeployPrerequisites';
 import { getYamlEnvVars } from '~/odh/utils/mcpServerYaml';
 
@@ -69,7 +69,6 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
   // McpDeployModalData.registryServer. Centralized here so the three usages below can't drift
   // from each other or from this convention.
   const isRegistryPrefill = !!data?.registryServer;
-  const navigate = useNavigate();
   const { theme } = useThemeContext();
 
   const [displayNameValue, setDisplayNameValue] = React.useState(
@@ -126,6 +125,7 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
   const [readinessImage, setReadinessImage] = React.useState(data?.image ?? '');
   const setReadinessImageDebounced = useDebounceCallback(setReadinessImage, 500);
   const [isSubmitting, setIsSubmitting] = React.useState(false);
+  const [createdDeployment, setCreatedDeployment] = React.useState<McpDeployment>();
   const [submitError, setSubmitError] = React.useState<Error>();
   const abortControllerRef = React.useRef<AbortController>();
 
@@ -159,7 +159,9 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
     setSelectedNamespace(projectName);
   }, []);
 
-  const readinessNamespace = !isEdit && selectedNamespace ? selectedNamespace : undefined;
+  // Once the deployment exists the form is gone for good, so the checks on the project can stop.
+  const readinessNamespace =
+    !isEdit && selectedNamespace && !createdDeployment ? selectedNamespace : undefined;
   const readinessImageValue = !isEdit ? readinessImage.trim() || undefined : undefined;
   const gateway = useMcpDeployGateway(
     readinessNamespace,
@@ -240,8 +242,7 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
         } catch {
           // Intentionally swallowed — see comment above.
         }
-        onClose(true);
-        navigate(mcpDeploymentsUrl(selectedNamespace));
+        setCreatedDeployment(created);
       }
     } catch (e) {
       setSubmitError(
@@ -263,7 +264,6 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
     queryParams,
     onClose,
     onDeployed,
-    navigate,
   ]);
 
   const hasValidName =
@@ -286,150 +286,173 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
     placeholderEnvVars.length > 0 ||
     isSubmitting;
 
-  const modalTitle = isEdit ? 'Edit MCP server deployment' : 'Deploy MCP server';
+  const isCreating = isSubmitting && !isEdit && !createdDeployment;
+  const isShowingProgress = !!createdDeployment || isCreating;
+  const closeAfterDeploy = React.useCallback(() => onClose(true), [onClose]);
 
   return (
     <Modal
       isOpen={isOpen}
       variant="medium"
-      onClose={() => onClose()}
+      // The BFF finishes a create it has started, so closing now would only hide the result.
+      onClose={isCreating ? undefined : () => onClose(!!createdDeployment || undefined)}
       data-testid="mcp-deploy-modal"
     >
-      <ModalHeader title={modalTitle} data-testid="mcp-deploy-modal-title" />
-      <ModalBody>
-        {isLoading ? (
-          <Bullseye>
-            <Spinner />
-          </Bullseye>
-        ) : loadError ? (
-          <Alert
-            variant="danger"
-            isInline
-            title="Failed to load MCP server configuration"
-            data-testid="mcp-deploy-load-error"
-          >
-            {loadError.message}
-          </Alert>
-        ) : (
-          <Form>
-            {!isEdit ? (
-              <McpDeployPrerequisites
-                prerequisites={prerequisites}
-                status={prerequisitesStatus}
-                isCheckingStatus={isCheckingPrerequisites}
-                setEnvVars={yamlEnvVars?.set}
-              />
-            ) : null}
-            <FormGroup
-              label="Project"
-              isRequired
-              fieldId="mcp-deploy-project"
-              labelHelp={
-                <FieldGroupHelpLabelIcon content="Select the project to deploy this MCP server to." />
-              }
-            >
-              <NamespaceSelectorFieldWrapper
-                selectedNamespace={selectedNamespace}
-                onSelect={handleNamespaceSelect}
-                isDisabled={isEdit || isRegistryPrefill}
-                selectorOnly
-                isFullWidth
-              />
-            </FormGroup>
-
-            <K8sNameDescriptionField
-              data={nameDescData}
-              onDataChange={onNameDescChange}
-              dataTestId="mcp-deploy"
-              nameLabel="Deployment name"
-              hideDescription
-            />
-
-            <FormGroup
-              label="OCI image"
-              isRequired
-              fieldId="mcp-deploy-oci-image"
-              labelHelp={
-                <FieldGroupHelpLabelIcon
-                  content={
-                    isRegistryPrefill
-                      ? "Prefilled from the selected MCP server when available. If it's missing, enter the container image to deploy."
-                      : 'This is the container image associated with the MCP server that you selected from the catalog. This cannot be edited.'
-                  }
-                />
-              }
-            >
-              <TextInput
-                id="mcp-deploy-oci-image"
-                value={ociImageValue}
-                isDisabled={!isRegistryPrefill}
-                onChange={(_event, value) => {
-                  setOciImageValue(value);
-                  setReadinessImageDebounced(value);
-                }}
-                placeholder="e.g. quay.io/mcp/weather:1.2.0"
-                data-testid="mcp-deploy-oci-image-input"
-              />
-            </FormGroup>
-
-            {!isEdit ? (
-              <McpGatewayField
-                state={gateway.state}
-                isProjectFixed={isRegistryPrefill}
-                onSelect={gateway.select}
-              />
-            ) : null}
-
-            <FormGroup
-              label="YAML configuration"
-              fieldId="mcp-deploy-yaml"
-              labelHelp={
-                <FieldGroupHelpLabelIcon content="For more information about the prefilled YAML configuration, check the details page of the selected server." />
-              }
-            >
-              <Content component="small" className="pf-v6-u-mb-sm">
-                This YAML has been prefilled from the selected server&apos;s metadata in the
-                catalog. Edit as needed.
-              </Content>
-              <CodeEditor
-                code={yamlContent}
-                onCodeChange={(value) => {
-                  setYamlContent(value);
-                  setCheckedYamlDebounced(value);
-                }}
-                language={Language.yaml}
-                isDarkTheme={theme === 'dark'}
-                height="300px"
-                isLanguageLabelVisible
-                data-testid="mcp-deploy-yaml-editor"
-              />
-              {placeholderEnvVars.length > 0 ? (
-                <FormHelperText>
-                  <Alert
-                    variant="warning"
-                    isInline
-                    title={`Replace the placeholder values to ${submitVerb}`}
-                    data-testid="mcp-deploy-yaml-placeholders"
-                  >
-                    {`These variables still have a placeholder in the YAML: ${placeholderEnvVars.join(', ')}.`}
-                  </Alert>
-                </FormHelperText>
-              ) : null}
-            </FormGroup>
-          </Form>
-        )}
-      </ModalBody>
-      <ModalFooter>
-        <DashboardModalFooter
-          submitLabel={isEdit ? 'Save' : 'Deploy'}
-          onSubmit={handleDeploy}
-          onCancel={() => onClose()}
-          isSubmitDisabled={isDeployDisabled}
-          isSubmitLoading={isSubmitting}
-          error={submitError}
-          alertTitle="Deployment failed"
+      {isShowingProgress ? (
+        <McpDeployModalProgress
+          created={createdDeployment}
+          hasGateway={createdDeployment ? !!createdDeployment.gateway : !!gatewayRef}
+          description={
+            isRegistryPrefill
+              ? 'Your MCP server was deployed.'
+              : 'Your MCP server was deployed with the default catalog version.'
+          }
+          version={isRegistryPrefill ? data.registryVersion : data?.catalogVersion}
+          deploymentsUrl={mcpDeploymentsUrl(selectedNamespace)}
+          onClose={closeAfterDeploy}
         />
-      </ModalFooter>
+      ) : (
+        <>
+          <ModalHeader
+            title={isEdit ? 'Edit MCP server deployment' : 'Deploy MCP server'}
+            data-testid="mcp-deploy-modal-title"
+          />
+          <ModalBody>
+            {isLoading ? (
+              <Bullseye>
+                <Spinner />
+              </Bullseye>
+            ) : loadError ? (
+              <Alert
+                variant="danger"
+                isInline
+                title="Failed to load MCP server configuration"
+                data-testid="mcp-deploy-load-error"
+              >
+                {loadError.message}
+              </Alert>
+            ) : (
+              <Form>
+                {!isEdit ? (
+                  <McpDeployPrerequisites
+                    prerequisites={prerequisites}
+                    status={prerequisitesStatus}
+                    isCheckingStatus={isCheckingPrerequisites}
+                    setEnvVars={yamlEnvVars?.set}
+                  />
+                ) : null}
+                <FormGroup
+                  label="Project"
+                  isRequired
+                  fieldId="mcp-deploy-project"
+                  labelHelp={
+                    <FieldGroupHelpLabelIcon content="Select the project to deploy this MCP server to." />
+                  }
+                >
+                  <NamespaceSelectorFieldWrapper
+                    selectedNamespace={selectedNamespace}
+                    onSelect={handleNamespaceSelect}
+                    isDisabled={isEdit || isRegistryPrefill}
+                    selectorOnly
+                    isFullWidth
+                  />
+                </FormGroup>
+
+                <K8sNameDescriptionField
+                  data={nameDescData}
+                  onDataChange={onNameDescChange}
+                  dataTestId="mcp-deploy"
+                  nameLabel="Deployment name"
+                  hideDescription
+                />
+
+                <FormGroup
+                  label="OCI image"
+                  isRequired
+                  fieldId="mcp-deploy-oci-image"
+                  labelHelp={
+                    <FieldGroupHelpLabelIcon
+                      content={
+                        isRegistryPrefill
+                          ? "Prefilled from the selected MCP server when available. If it's missing, enter the container image to deploy."
+                          : 'This is the container image associated with the MCP server that you selected from the catalog. This cannot be edited.'
+                      }
+                    />
+                  }
+                >
+                  <TextInput
+                    id="mcp-deploy-oci-image"
+                    value={ociImageValue}
+                    isDisabled={!isRegistryPrefill}
+                    onChange={(_event, value) => {
+                      setOciImageValue(value);
+                      setReadinessImageDebounced(value);
+                    }}
+                    placeholder="e.g. quay.io/mcp/weather:1.2.0"
+                    data-testid="mcp-deploy-oci-image-input"
+                  />
+                </FormGroup>
+
+                {!isEdit ? (
+                  <McpGatewayField
+                    state={gateway.state}
+                    isProjectFixed={isRegistryPrefill}
+                    onSelect={gateway.select}
+                  />
+                ) : null}
+
+                <FormGroup
+                  label="YAML configuration"
+                  fieldId="mcp-deploy-yaml"
+                  labelHelp={
+                    <FieldGroupHelpLabelIcon content="For more information about the prefilled YAML configuration, check the details page of the selected server." />
+                  }
+                >
+                  <Content component="small" className="pf-v6-u-mb-sm">
+                    This YAML has been prefilled from the selected server&apos;s metadata in the
+                    catalog. Edit as needed.
+                  </Content>
+                  <CodeEditor
+                    code={yamlContent}
+                    onCodeChange={(value) => {
+                      setYamlContent(value);
+                      setCheckedYamlDebounced(value);
+                    }}
+                    language={Language.yaml}
+                    isDarkTheme={theme === 'dark'}
+                    height="300px"
+                    isLanguageLabelVisible
+                    data-testid="mcp-deploy-yaml-editor"
+                  />
+                  {placeholderEnvVars.length > 0 ? (
+                    <FormHelperText>
+                      <Alert
+                        variant="warning"
+                        isInline
+                        title={`Replace the placeholder values to ${submitVerb}`}
+                        data-testid="mcp-deploy-yaml-placeholders"
+                      >
+                        {`These variables still have a placeholder in the YAML: ${placeholderEnvVars.join(', ')}.`}
+                      </Alert>
+                    </FormHelperText>
+                  ) : null}
+                </FormGroup>
+              </Form>
+            )}
+          </ModalBody>
+          <ModalFooter>
+            <DashboardModalFooter
+              submitLabel={isEdit ? 'Save' : 'Deploy'}
+              onSubmit={handleDeploy}
+              onCancel={() => onClose()}
+              isSubmitDisabled={isDeployDisabled}
+              isSubmitLoading={isSubmitting}
+              error={submitError}
+              alertTitle="Deployment failed"
+            />
+          </ModalFooter>
+        </>
+      )}
     </Modal>
   );
 };

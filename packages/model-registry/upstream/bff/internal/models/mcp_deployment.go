@@ -64,6 +64,59 @@ type McpDeploymentConfigMapResult struct {
 	Created bool   `json:"created"`
 }
 
+// McpProgressState is how far one part of a deployment's startup has got.
+type McpProgressState string
+
+const (
+	McpProgressDone    McpProgressState = "done"
+	McpProgressPending McpProgressState = "pending"
+	McpProgressFailed  McpProgressState = "failed"
+	// McpProgressUnknown is reported when the object could not be read.
+	McpProgressUnknown McpProgressState = "unknown"
+)
+
+type McpProgressItem struct {
+	State   McpProgressState `json:"state"`
+	Message string           `json:"message,omitempty"`
+}
+
+// McpDeploymentGatewayProgress is the state of the objects that put a server behind its
+// MCP gateway: the HTTPRoute on the listener and the gateway's registration of the server.
+type McpDeploymentGatewayProgress struct {
+	Route        McpProgressItem `json:"route"`
+	Registration McpProgressItem `json:"registration"`
+}
+
+// McpDeploymentEvent is a Kubernetes event about the server's workload.
+type McpDeploymentEvent struct {
+	// Type is Normal or Warning.
+	Type    string `json:"type"`
+	Reason  string `json:"reason"`
+	Message string `json:"message,omitempty"`
+	// Timestamp is when the event was last seen. Kubernetes records a repeated event as one
+	// object whose last time moves, so FirstTimestamp says how long it has been going on.
+	Timestamp      string `json:"timestamp,omitempty"`
+	FirstTimestamp string `json:"firstTimestamp,omitempty"`
+	// Kind and Name identify the object the event is about (Deployment, ReplicaSet or Pod).
+	Kind string `json:"kind"`
+	Name string `json:"name"`
+}
+
+// McpDeploymentProgress adds what the MCPServer's own conditions don't say about a
+// deployment that is starting.
+type McpDeploymentProgress struct {
+	// Gateway is set only for a server deployed with an MCP gateway.
+	Gateway *McpDeploymentGatewayProgress `json:"gateway,omitempty"`
+	// EventsReadable is false when the workload or its events could not be read, so an
+	// empty Events does not mean nothing has happened yet.
+	EventsReadable bool `json:"eventsReadable"`
+	// Events are the workload's events, oldest first.
+	Events []McpDeploymentEvent `json:"events"`
+	// CheckedAt is when this was read, by the BFF's clock, for telling how long ago an
+	// event happened without relying on the browser's clock.
+	CheckedAt string `json:"checkedAt"`
+}
+
 type McpDeploymentList struct {
 	Items []McpDeployment `json:"items"`
 	Size  int32           `json:"size"`

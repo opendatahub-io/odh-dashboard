@@ -84,6 +84,17 @@ describe('McpServerDeployAction', () => {
     expect(screen.getByTestId('mcp-deploy-modal-stub')).toBeInTheDocument();
   });
 
+  it('should pass the catalog version to the deploy modal', async () => {
+    mockUseMcpServerConverter.mockReturnValue([{ mcpServer }, true, undefined]);
+    renderAction({ ...server, version: '0.4.0' });
+
+    await userEvent.click(getButton());
+    const props = mockMcpDeployModal.mock.calls[mockMcpDeployModal.mock.calls.length - 1][0];
+    expect(props.data).toEqual(
+      expect.objectContaining({ image: 'quay.io/mcp/openshift:1.0', catalogVersion: '0.4.0' }),
+    );
+  });
+
   it('should pass the variables the BFF merged to the deploy modal with the prerequisites', async () => {
     const environmentVariables = [
       { name: 'FEAST_MCP_TIMEOUT', description: 'Timeout', required: false },

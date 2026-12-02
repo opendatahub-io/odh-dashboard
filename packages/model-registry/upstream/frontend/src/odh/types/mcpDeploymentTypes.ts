@@ -75,6 +75,8 @@ export enum McpConditionType {
   READY = 'Ready',
   AVAILABLE = 'Available',
   VERIFIED = 'Verified',
+  /** Set only on servers deployed with an MCP gateway. */
+  GATEWAY_REGISTERED = 'GatewayRegistered',
 }
 
 export enum McpConditionStatus {
@@ -152,6 +154,46 @@ export type McpDeploymentConfigMapResult = {
   created: boolean;
 };
 
+export enum McpProgressState {
+  DONE = 'done',
+  PENDING = 'pending',
+  FAILED = 'failed',
+  /** The object could not be read, for example for lack of access. */
+  UNKNOWN = 'unknown',
+}
+
+export type McpProgressItem = {
+  state: McpProgressState;
+  message?: string;
+};
+
+/** A Kubernetes event about the server's Deployment, ReplicaSet or Pod. */
+export type McpDeploymentEvent = {
+  type: string;
+  reason: string;
+  message?: string;
+  /** When it was last seen. A repeated event is one object whose time moves. */
+  timestamp?: string;
+  /** When it was first seen. */
+  firstTimestamp?: string;
+  kind: string;
+  name: string;
+};
+
+/** What the MCPServer's conditions don't say about a deployment that is starting. */
+export type McpDeploymentProgress = {
+  /** Set only for a server deployed with an MCP gateway. */
+  gateway?: {
+    route: McpProgressItem;
+    registration: McpProgressItem;
+  };
+  /** False when the events could not be read, so an empty list doesn't mean "none yet". */
+  eventsReadable: boolean;
+  events: McpDeploymentEvent[];
+  /** When the BFF read this, by its own clock. */
+  checkedAt?: string;
+};
+
 export type McpDeploymentList = {
   items: McpDeployment[];
   size: number;
@@ -207,6 +249,8 @@ export type McpDeployModalData = {
    */
   registryServer?: string;
   registryVersion?: string;
+  /** The catalog entry's version, shown once a catalog deploy completes. */
+  catalogVersion?: string;
   image: string;
   yaml?: string;
 };
