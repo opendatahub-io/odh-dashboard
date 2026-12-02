@@ -3,9 +3,14 @@ import '@testing-library/jest-dom';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
+import { useResolvedExtensions } from '@odh-dashboard/plugin-core';
 import useMcpServerDeployAvailable from '~/odh/hooks/useMcpServerDeployAvailable';
 import { type McpDeployModalData } from '~/odh/types/mcpDeploymentTypes';
 import McpRegistryServerDeployAction from '~/odh/components/McpRegistryServerDeployAction';
+
+jest.mock('@odh-dashboard/plugin-core', () => ({
+  useResolvedExtensions: jest.fn(),
+}));
 
 jest.mock('~/odh/hooks/useMcpServerDeployAvailable', () => ({
   __esModule: true,
@@ -71,6 +76,7 @@ describe('McpRegistryServerDeployAction', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockUseMcpServerDeployAvailable.mockReturnValue({ available: true, loaded: true });
+    jest.mocked(useResolvedExtensions).mockReturnValue([[], true, []]);
   });
 
   it('should render an enabled Deploy button when deploy data is provided and MCP is available', () => {
