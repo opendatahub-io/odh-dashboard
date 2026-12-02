@@ -42,4 +42,4 @@ tilt-down: check-tilt ## Stop Tilt
 
 .PHONY: api-token
 api-token: ## Generate a bearer token for the api-tester ServiceAccount (default 4h)
-	@kubectl create token api-tester -n opendatahub --duration="$(API_TOKEN_DURATION)"
+	@kubectl create token api-tester -n redhat-ods-applications --duration="$(API_TOKEN_DURATION)"

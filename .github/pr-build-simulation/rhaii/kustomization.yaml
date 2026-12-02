@@ -3,31 +3,17 @@ kind: Kustomization
 
 # CI-only image smoke-test harness. It renders the production RHAII bundle
 # (manifests/distributions/rhaii) to run the PR-built image in Kind, and checks
-# the unauthenticated routes only (/healthcheck, the SPA shell, the module
-# remote), so it does not exercise the service-account RBAC; the bundle guard
-# in distributions/core-bff/bff/internal/bundlecontract does. It does not
-# validate dashboard-operator reconciliation or Gateway routing either: Kind
-# runs no xKS platform Gateway, so the HTTPRoute and the Gateway-only
-# NetworkPolicy are dropped and the workflow reaches the Service through a
-# port-forward.
-namespace: opendatahub
+# authenticated proxy routes only (/healthcheck, the SPA shell, the module
+# remote). It does not validate dashboard-operator reconciliation or Gateway
+# routing: Kind runs no xKS platform Gateway, so the HTTPRoute and the
+# Gateway-only NetworkPolicy are dropped and the workflow reaches the Service
+# through a port-forward.
+namespace: redhat-ods-applications
 resources:
   - ../../../manifests/distributions/rhaii
+  - smoke-client-rbac.yaml
 patches:
   - path: rhaii-kind.patch.yaml
-  # The bundle takes the RoleBinding subject namespace from params.env, which
-  # the installer rewrites. Bind to the ServiceAccount in this namespace.
-  - target:
-      group: rbac.authorization.k8s.io
-      kind: RoleBinding
-      name: rhaii-dashboard
-    patch: |-
-      - op: test
-        path: /subjects/0/name
-        value: rhaii-dashboard
-      - op: replace
-        path: /subjects/0/namespace
-        value: opendatahub
   - target:
       group: gateway.networking.k8s.io
       kind: HTTPRoute
