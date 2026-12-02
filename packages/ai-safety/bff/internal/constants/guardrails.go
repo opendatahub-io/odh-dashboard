@@ -91,9 +91,9 @@ const (
 // image by instantiating LLMRails and reading the resolved flow set; flow
 // entries may trail parameters (for example
 // `hf classifier check input $classifier="prompt-injection"`), which are not
-// part of the name. Unknown flows fail guardrail config loading at deploy or
-// test time with a generic error, so templates are validated at save time
-// against this list instead.
+// part of the name. Flow names are not rejected at save time — the server
+// is the authoritative validator and its flow set evolves independently of
+// this list; the self-check prompt requirement is the save-time check.
 var KnownRailFlows = []string{
 	"alignscore check facts",
 	"content safety check input",

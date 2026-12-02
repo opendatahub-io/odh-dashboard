@@ -61,10 +61,11 @@ const DeleteGuardrailModal: React.FC<DeleteGuardrailModalProps> = ({
       typeConfirmationLabel="deletion"
     >
       <p>
-        The server <strong>{server.name}</strong> and its running guardrails server pod will be
-        removed from namespace <strong>{server.namespace}</strong>. Its hosted guardrail
-        configurations are kept and return to the Configurations tab as detached configurations. Any
-        application routing through this server will lose its protection.
+        The guardrails server <strong>{server.name}</strong> — its running pod, route, and any other
+        deployment resources — will be removed from namespace <strong>{server.namespace}</strong>.
+        Its configuration ConfigMaps are kept: they remain in the project and return to the
+        Configurations tab as detached configurations. Any application routing through this server
+        will lose its protection.
       </p>
     </DeleteModal>
   );

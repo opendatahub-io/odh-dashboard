@@ -152,6 +152,21 @@ rails:
 				// replaced entry: previous parameters survive the merge
 				assert.Equal(t, "keep-me", parameters["openai_api_key"])
 			}
+
+			// Non-main model entries are preserved alongside the injected
+			// main model — the injection must not drop them.
+			nonMainCount := 0
+			for _, modelRaw := range modelsRaw {
+				model, ok := modelRaw.(map[string]interface{})
+				if ok && model["type"] != "main" {
+					nonMainCount++
+					assert.Equal(t, "text-moderation", model["model"],
+						"the non-main entry's content is unchanged")
+				}
+			}
+			if tt.name == "non-main models are preserved" {
+				assert.Equal(t, 1, nonMainCount, "the moderation entry survives the injection")
+			}
 		})
 	}
 }
@@ -573,6 +588,7 @@ func TestTestServerConfigChecksOnlyWithoutModel(t *testing.T) {
 	// any model wiring: the check verdict is the whole result and the chat
 	// endpoint is never called.
 	const serviceHost = "my-checks-guardrail.test-ns.svc.cluster.local"
+	var chatMutex sync.Mutex
 	chatCalled := false
 	server, caPEM := newGuardrailTLSServer(t, serviceHost, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -603,7 +619,9 @@ func TestTestServerConfigChecksOnlyWithoutModel(t *testing.T) {
 			// verdict would skip chat for that reason instead.
 			_, _ = w.Write([]byte(`{"status":"passed","content":"What is the capital of France?"}`))
 		case "/v1/chat/completions":
+			chatMutex.Lock()
 			chatCalled = true
+			chatMutex.Unlock()
 			w.WriteHeader(http.StatusOK)
 			_, _ = w.Write([]byte(`{}`))
 		default:
@@ -661,6 +679,8 @@ func TestTestServerConfigChecksOnlyWithoutModel(t *testing.T) {
 	assert.Empty(t, result.ModelResponse, "checks-only guardrails have no model response")
 	// A passed verdict would proceed to chat — its absence here proves
 	// the includeChat flag is what suppressed it.
+	chatMutex.Lock()
+	defer chatMutex.Unlock()
 	assert.False(t, chatCalled, "the chat endpoint must not be called without a model")
 }
 

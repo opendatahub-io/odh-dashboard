@@ -250,7 +250,7 @@ func newConfigurationModel(configMap *corev1.ConfigMap) models.GuardrailConfigur
 
 // GetTemplate returns a single guardrail configuration template with its full
 // file contents.
-func (r *GuardrailsRepository) GetTemplate(client k8s.KubernetesClientInterface, ctx context.Context, namespace, name string) (*models.GuardrailTemplateDetail, error) {
+func (r *GuardrailsRepository) GetTemplate(client k8s.KubernetesClientInterface, ctx context.Context, templateNamespace, namespace, name string) (*models.GuardrailTemplateDetail, error) {
 	configMap, err := client.GetConfigMap(ctx, namespace, name)
 	if err != nil {
 		if apierrors.IsNotFound(err) {
@@ -270,10 +270,14 @@ func (r *GuardrailsRepository) GetTemplate(client k8s.KubernetesClientInterface,
 	}
 
 	template := newTemplateModel(configMap)
-	// Match the list endpoint, which marks every catalog template as
-	// platform-sourced — without this, the detail page labels Red Hat
-	// templates as "Custom".
-	template.Source = "platform"
+	// Match the list endpoint: the configured catalog namespace is
+	// platform-sourced; a user-namespace template read through the detail
+	// endpoint is user-sourced.
+	if namespace == templateNamespace {
+		template.Source = "platform"
+	} else {
+		template.Source = "user"
+	}
 	detail := &models.GuardrailTemplateDetail{
 		GuardrailTemplate: template,
 		Files:             make([]models.GuardrailConfigFile, 0, len(configMap.Data)),

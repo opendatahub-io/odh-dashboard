@@ -211,9 +211,14 @@ Guardrails notes:
   the MLflow DashboardConfig pattern. Detail requests for a user namespace instead check the
   requester's access to the named ConfigMap and read it with the requester's credentials.
 - Deployments are `NemoGuardrails` CRs (`trustyai.opendatahub.io/v1alpha1`) read with the requesting
-  user's token and gated by a SelfSubjectAccessReview for `list nemoguardrails` in the namespace.
+  user's token and gated by SelfSubjectAccessReviews matching the verbs performed. In normal
+  (`user_token`) mode Kubernetes enforces authorization natively on every operation; in internal
+  development mode the BFF's credential is used and the SSAR gates are the authorization boundary.
 - Each deployment reports its configuration sources: ConfigMaps referenced by `spec.nemoConfigs`,
   classified as template (no model spec) or custom config (`config.yaml` declares `models:`).
+  Each `spec.nemoConfigs` entry carries `name` (the entry ID / `config_id` clients select),
+  `configMaps` (the ConfigMaps comprising that configuration), and `default` (serves requests
+  that omit `guardrails.config_id`).
 
 ---
 

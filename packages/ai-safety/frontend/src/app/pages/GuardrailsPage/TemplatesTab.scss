@@ -5,9 +5,11 @@
   grid-auto-rows: 1fr;
 }
 
+// isClickable on the Card provides the pointer cursor; isFullHeight
+// fills the gallery row. The body flex-grow remains: it distributes the
+// card's height so the footer pills pin to the bottom, which no Card
+// prop covers.
 .guardrails-template-card {
-  cursor: pointer;
-
   .pf-v6-c-card__body {
     flex-grow: 1;
   }

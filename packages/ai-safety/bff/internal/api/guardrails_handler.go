@@ -490,7 +490,7 @@ func (app *App) GetGuardrailTemplateHandler(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	template, err := app.repositories.Guardrails.GetTemplate(client, ctx, namespace, name)
+	template, err := app.repositories.Guardrails.GetTemplate(client, ctx, app.config.GuardrailsTemplateNamespace, namespace, name)
 	if err != nil {
 		switch {
 		case apierrors.IsNotFound(err):

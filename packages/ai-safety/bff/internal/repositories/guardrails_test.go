@@ -376,7 +376,7 @@ func TestGetTemplateDetail(t *testing.T) {
 	}
 
 	repo := NewGuardrailsRepository(nil)
-	detail, err := repo.GetTemplate(client, context.Background(), "redhat-ods-applications", "my-template")
+	detail, err := repo.GetTemplate(client, context.Background(), "redhat-ods-applications", "redhat-ods-applications", "my-template")
 	require.NoError(t, err)
 	assert.Equal(t, "my-template", detail.Name)
 	require.Len(t, detail.Files, 2)
@@ -408,14 +408,17 @@ func TestGetConfigurationsServerListForbiddenDegrades(t *testing.T) {
 		"empty attachments must be reported as unavailable, not as detached")
 
 	// The delete guard stays fail-closed: deletion is refused when the
-	// server list cannot be read.
+	// server list cannot be read — with the specific error type so the
+	// handler maps it to 500, not a misleading 404/403.
 	err = repo.DeleteConfiguration(client, context.Background(), "test-ns", "my-config")
 	require.Error(t, err)
+	assert.Contains(t, err.Error(), "error listing guardrails servers",
+		"the refusal names the fail-closed lookup, not a missing configuration")
 }
 
 func TestGetTemplateDetailNotFound(t *testing.T) {
 	repo := NewGuardrailsRepository(nil)
-	_, err := repo.GetTemplate(&fakeGuardrailsClient{}, context.Background(), "redhat-ods-applications", "missing")
+	_, err := repo.GetTemplate(&fakeGuardrailsClient{}, context.Background(), "redhat-ods-applications", "redhat-ods-applications", "missing")
 	assert.True(t, apierrors.IsNotFound(err))
 }
 
@@ -431,7 +434,7 @@ func TestGetTemplateDetailUnlabeledRejected(t *testing.T) {
 	}
 
 	repo := NewGuardrailsRepository(nil)
-	_, err := repo.GetTemplate(client, context.Background(), "redhat-ods-applications", "not-a-template")
+	_, err := repo.GetTemplate(client, context.Background(), "redhat-ods-applications", "redhat-ods-applications", "not-a-template")
 	require.Error(t, err)
 	assert.True(t, apierrors.IsNotFound(err), "unlabeled ConfigMap must surface as NotFound, got: %v", err)
 }
