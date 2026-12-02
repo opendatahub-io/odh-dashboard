@@ -1,4 +1,5 @@
 /* eslint-disable no-console */
+const fs = require('fs');
 const path = require('path');
 const { rspack } = require('@rspack/core');
 const MonacoWebpackPlugin = require('monaco-editor-webpack-plugin');
@@ -27,6 +28,14 @@ try {
 }
 
 const RELATIVE_DIRNAME = process.env._RELATIVE_DIRNAME;
+
+// monaco-editor 0.56 added an exports map that routes ./* to
+// esm/vs/*.js, so require.resolve('monaco-editor/package.json') no
+// longer resolves. Resolve the package directory via its symlink
+// instead (resolve.symlinks is false, so both the symlink path and the
+// realpath are needed as loader includes).
+const monacoEditorDir = path.resolve(RELATIVE_DIRNAME, 'node_modules/monaco-editor');
+const monacoEditorRealDir = fs.realpathSync(monacoEditorDir);
 const IS_PROJECT_ROOT_DIR = process.env._IS_PROJECT_ROOT_DIR === 'true';
 const IMAGES_DIRNAME = process.env._IMAGES_DIRNAME;
 const PUBLIC_PATH = process.env._PUBLIC_PATH;
@@ -78,7 +87,7 @@ module.exports = (env) => ({
         // only process modules with this loader
         // if they live under a 'fonts' or 'pficon' directory
         include: [
-          path.dirname(require.resolve('monaco-editor/package.json')),
+          monacoEditorRealDir,
           path.resolve(RELATIVE_DIRNAME, 'node_modules/patternfly/dist/fonts'),
           path.resolve(
             RELATIVE_DIRNAME,
@@ -202,7 +211,7 @@ module.exports = (env) => ({
         test: /\.css$/,
         include: [
           path.resolve(RELATIVE_DIRNAME, 'node_modules/monaco-editor'),
-          path.dirname(require.resolve('monaco-editor/package.json')),
+          monacoEditorRealDir,
         ],
         use: [
           env === 'production' ? rspack.CssExtractRspackPlugin.loader : 'style-loader',
