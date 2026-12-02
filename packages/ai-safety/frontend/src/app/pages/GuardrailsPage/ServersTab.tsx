@@ -102,6 +102,12 @@ const ServersTab: React.FC<ServersTabProps> = ({
             <Tr
               key={server.name}
               onRowClick={(event) => {
+                // Keyboard activation must originate from the row itself:
+                // key events from descendants bubble here and would open
+                // the detail page on top of whatever the descendant does.
+                if (event?.type === 'keydown' && event.target !== event.currentTarget) {
+                  return;
+                }
                 // Ignore clicks that propagate up from the actions menu and
                 // other interactive descendants — they have their own handlers.
                 const clickedInteractiveDescendant =

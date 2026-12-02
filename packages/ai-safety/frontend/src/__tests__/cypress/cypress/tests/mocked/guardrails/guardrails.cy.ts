@@ -701,12 +701,14 @@ describe('Guardrails', () => {
 
     guardrailsPage.findAttachSubmitButton().click();
 
-    // One atomic request: the attached configuration is added, and the
-    // hosted configuration is preserved with its default designation.
+    // One atomic add-only request: the attach flow names just the
+    // configuration being attached — the server merges it into its
+    // current hosted set, so configurations added after the modal loaded
+    // are never dropped.
     cy.wait('@applyServer').then((interception) => {
+      expect(interception.request.body.attachOnly).to.equal(true);
       expect(interception.request.body.configurations).to.eql([
         { configurationName: 'guardrail-placeholder' },
-        { configurationName: 'guardrail-my-guardrails', default: true },
       ]);
     });
     cy.url().should('include', '/guardrails/servers/my-guardrails');

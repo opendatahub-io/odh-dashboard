@@ -206,7 +206,7 @@ func (app *App) UpdateGuardrailConfigurationHandler(w http.ResponseWriter, r *ht
 		return
 	}
 
-	allowed, err := client.CanUpdateConfigMaps(ctx, identity, namespace)
+	allowed, err := client.CanUpdateConfigMaps(ctx, identity, namespace, name)
 	if err != nil {
 		app.serverErrorResponse(w, r, err)
 		return
@@ -547,7 +547,7 @@ func (app *App) ApplyGuardrailServerHandler(w http.ResponseWriter, r *http.Reque
 	_, getErr := client.GetNemoGuardrails(ctx, namespace, serverName)
 	switch {
 	case getErr == nil:
-		canUpdate, permErr := client.CanUpdateNemoGuardrails(ctx, identity, namespace)
+		canUpdate, permErr := client.CanUpdateNemoGuardrails(ctx, identity, namespace, serverName)
 		if permErr != nil {
 			app.serverErrorResponse(w, r, permErr)
 			return
@@ -738,7 +738,7 @@ func (app *App) SetDefaultGuardrailConfigHandler(w http.ResponseWriter, r *http.
 		return
 	}
 
-	allowed, err := client.CanUpdateNemoGuardrails(ctx, identity, namespace)
+	allowed, err := client.CanUpdateNemoGuardrails(ctx, identity, namespace, serverName)
 	if err != nil {
 		app.serverErrorResponse(w, r, err)
 		return
@@ -829,7 +829,7 @@ func (app *App) AttachGuardrailServerConfigHandler(w http.ResponseWriter, r *htt
 	_, getErr := client.GetNemoGuardrails(ctx, namespace, serverName)
 	switch {
 	case getErr == nil:
-		canUpdate, permErr := client.CanUpdateNemoGuardrails(ctx, identity, namespace)
+		canUpdate, permErr := client.CanUpdateNemoGuardrails(ctx, identity, namespace, serverName)
 		if permErr != nil {
 			app.serverErrorResponse(w, r, permErr)
 			return
@@ -914,7 +914,7 @@ func (app *App) RemoveGuardrailServerConfigHandler(w http.ResponseWriter, r *htt
 		return
 	}
 
-	allowed, err := client.CanUpdateNemoGuardrails(ctx, identity, namespace)
+	allowed, err := client.CanUpdateNemoGuardrails(ctx, identity, namespace, serverName)
 	if err != nil {
 		app.serverErrorResponse(w, r, err)
 		return
@@ -926,7 +926,7 @@ func (app *App) RemoveGuardrailServerConfigHandler(w http.ResponseWriter, r *htt
 	// Removing the last configuration deletes the NemoGuardrails CR, so
 	// delete permission is required up front rather than surfacing a raw
 	// Kubernetes Forbidden as a 500.
-	canDelete, err := client.CanDeleteNemoGuardrails(ctx, identity, namespace)
+	canDelete, err := client.CanDeleteNemoGuardrails(ctx, identity, namespace, serverName)
 	if err != nil {
 		app.serverErrorResponse(w, r, err)
 		return
@@ -1001,7 +1001,7 @@ func (app *App) DeleteGuardrailServerHandler(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	allowed, err := client.CanDeleteNemoGuardrails(ctx, identity, namespace)
+	allowed, err := client.CanDeleteNemoGuardrails(ctx, identity, namespace, name)
 	if err != nil {
 		app.serverErrorResponse(w, r, err)
 		return
@@ -1056,7 +1056,7 @@ func (app *App) DeleteGuardrailConfigurationHandler(w http.ResponseWriter, r *ht
 		return
 	}
 
-	allowed, err := client.CanDeleteConfigMaps(ctx, identity, namespace)
+	allowed, err := client.CanDeleteConfigMaps(ctx, identity, namespace, name)
 	if err != nil {
 		app.serverErrorResponse(w, r, err)
 		return

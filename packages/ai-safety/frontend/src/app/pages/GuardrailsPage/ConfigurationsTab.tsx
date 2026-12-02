@@ -117,6 +117,12 @@ const ConfigurationsTab: React.FC<ConfigurationsTabProps> = ({
             <Tr
               key={config.name}
               onRowClick={(event) => {
+                // Keyboard activation must originate from the row itself:
+                // key events from descendants bubble here and would open
+                // the detail page on top of whatever the descendant does.
+                if (event?.type === 'keydown' && event.target !== event.currentTarget) {
+                  return;
+                }
                 const clickedInteractiveDescendant =
                   event?.target instanceof Element &&
                   !!event.target.closest('a, button, input, label');

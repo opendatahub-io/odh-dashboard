@@ -143,6 +143,13 @@ export type GuardrailServerApplyRequest = {
   integrationMode?: 'gateway' | 'direct';
   /** The complete desired state of the server's hosted configurations. */
   configurations: GuardrailConfigSpec[];
+  /**
+   * Merge the named configurations into the server's current hosted set
+   * instead of replacing it — used by the attach flow so configurations
+   * added after the editor loaded are never dropped. Ignored when the
+   * request creates the server.
+   */
+  attachOnly?: boolean;
   /** Only used when the request creates the server. */
   model?: GuardrailModelWiring;
 };

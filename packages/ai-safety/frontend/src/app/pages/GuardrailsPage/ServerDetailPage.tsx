@@ -113,7 +113,11 @@ const ServerDetailPage: React.FC = () => {
   // Poll while the server is rolling out a change — either one this
   // page started (the updating flag) or one already in flight when the
   // page loaded (the CR reports not ready).
-  const shouldPoll = isUpdating || (detailLoaded && !detailError && !!detail && !detail.ready);
+  // A Failed phase is terminal — the operator reports the deployment
+  // could not roll out, and polling cannot change that.
+  const rolloutFailed = !!detail && !detail.ready && detail.phase === 'Failed';
+  const shouldPoll =
+    isUpdating || (detailLoaded && !detailError && !!detail && !detail.ready && !rolloutFailed);
   React.useEffect(() => {
     if (!shouldPoll) {
       return undefined;
@@ -275,11 +279,13 @@ const ServerDetailPage: React.FC = () => {
                   <DescriptionListGroup>
                     <DescriptionListTerm>Status</DescriptionListTerm>
                     <DescriptionListDescription data-testid="guardrails-server-detail-status">
-                      {isUpdating
-                        ? 'Updating — rolling out configuration changes'
-                        : detail.ready
-                          ? detail.phase || 'Ready'
-                          : detail.phase || 'Pending'}
+                      {rolloutFailed
+                        ? detail.phase || 'Failed'
+                        : isUpdating
+                          ? 'Updating — rolling out configuration changes'
+                          : detail.ready
+                            ? detail.phase || 'Ready'
+                            : detail.phase || 'Pending'}
                     </DescriptionListDescription>
                   </DescriptionListGroup>
                   <DescriptionListGroup>

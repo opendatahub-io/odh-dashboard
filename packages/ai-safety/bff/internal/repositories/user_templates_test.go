@@ -195,7 +195,7 @@ prompts:
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			require.NoError(t, validateTemplateConfigYAML(tt.configYAML))
-			err := validateTemplateRails(tt.configYAML)
+			err := validateTemplateRails(tt.configYAML, nil)
 			if tt.expectedError == "" {
 				require.NoError(t, err)
 				return

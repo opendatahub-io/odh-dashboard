@@ -158,7 +158,11 @@ removing a configuration and changing the default both ride its atomic
 apply (there are no per-config mutation calls in the UI). Invoked from a
 configuration's "Attach to server" action it is scoped: the configuration
 is fixed, the target's hosted set is locked (add-only), and the default
-designation is not offered. It
+designation is not offered. Attach-flow requests carry `attachOnly`:
+the BFF merges the named configuration into the server's _current_
+hosted set — rebuilt from the freshly read CR on every conflict retry —
+so configurations added after the modal loaded are never dropped by a
+stale snapshot. It
 submits one atomic request — `PUT /api/v1/guardrails/servers/{name}` —
 carrying the complete desired state: the hosted configuration list, the
 default designation, the integration mode, and (on creation) the
@@ -340,6 +344,15 @@ the model response. Testing is disabled while a rollout is in flight.
   other entries of a _selected_ configuration. The apply therefore fails
   with an error naming the ConfigMap and both entry IDs, directing the
   operator to remove the duplicate reference from the CR first.
+- **Single-file authoring for net-new configurations**: the create modal
+  edits `config.yaml` only — prompts for hand-authored configurations
+  must be declared inline (config.yaml's `prompts:` key). The separate
+  `prompts.yml` layout is reachable by cloning a template that carries
+  one or by editing the ConfigMap out-of-band; NeMo loads it by filename
+  convention within the config directory, and there is no cross-config
+  prompt reference — each configuration directory is self-contained.
+  Multi-file authoring in the UI is a follow-up. Save-time validation
+  counts prompt tasks from sibling files when they exist.
 - **ConfigMap edits are not live**: the running server caches loaded
   configurations per `(config_id, model)`; an edited ConfigMap propagates
   on the next rollout/restart (the server has an `--auto-reload` flag we

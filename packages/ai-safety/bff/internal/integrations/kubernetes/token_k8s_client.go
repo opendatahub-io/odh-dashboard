@@ -216,31 +216,31 @@ func (kc *TokenKubernetesClient) CanCreateConfigMaps(ctx context.Context, _ *Req
 // CanUpdateConfigMaps performs a SelfSubjectAccessReview for the token user
 // against ConfigMap updates in the namespace.
 // RequestIdentity is unused because the token already represents the user identity.
-func (kc *TokenKubernetesClient) CanUpdateConfigMaps(ctx context.Context, _ *RequestIdentity, namespace string) (bool, error) {
+func (kc *TokenKubernetesClient) CanUpdateConfigMaps(ctx context.Context, _ *RequestIdentity, namespace, name string) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 
-	return kc.selfSubjectAccessReview(ctx, "update", "", "configmaps", namespace)
+	return kc.selfSubjectAccessReviewNamed(ctx, "update", "", "configmaps", namespace, name)
 }
 
 // CanDeleteConfigMaps performs a SelfSubjectAccessReview for the token user
 // against ConfigMap deletions in the namespace.
 // RequestIdentity is unused because the token already represents the user identity.
-func (kc *TokenKubernetesClient) CanDeleteConfigMaps(ctx context.Context, _ *RequestIdentity, namespace string) (bool, error) {
+func (kc *TokenKubernetesClient) CanDeleteConfigMaps(ctx context.Context, _ *RequestIdentity, namespace, name string) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 
-	return kc.selfSubjectAccessReview(ctx, "delete", "", "configmaps", namespace)
+	return kc.selfSubjectAccessReviewNamed(ctx, "delete", "", "configmaps", namespace, name)
 }
 
 // CanUpdateNemoGuardrails performs a SelfSubjectAccessReview for the token
 // user against NemoGuardrails updates in the namespace.
 // RequestIdentity is unused because the token already represents the user identity.
-func (kc *TokenKubernetesClient) CanUpdateNemoGuardrails(ctx context.Context, _ *RequestIdentity, namespace string) (bool, error) {
+func (kc *TokenKubernetesClient) CanUpdateNemoGuardrails(ctx context.Context, _ *RequestIdentity, namespace, name string) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 
-	return kc.selfSubjectAccessReview(ctx, "update", constants.NemoGuardrailsAPIGroup, constants.NemoGuardrailsPlural, namespace)
+	return kc.selfSubjectAccessReviewNamed(ctx, "update", constants.NemoGuardrailsAPIGroup, constants.NemoGuardrailsPlural, namespace, name)
 }
 
 // CanListInferenceServices performs a SelfSubjectAccessReview for the token
@@ -266,11 +266,11 @@ func (kc *TokenKubernetesClient) CanListLLMInferenceServices(ctx context.Context
 // CanDeleteNemoGuardrails performs a SelfSubjectAccessReview for the token
 // user against NemoGuardrails deletion in the namespace.
 // RequestIdentity is unused because the token already represents the user identity.
-func (kc *TokenKubernetesClient) CanDeleteNemoGuardrails(ctx context.Context, _ *RequestIdentity, namespace string) (bool, error) {
+func (kc *TokenKubernetesClient) CanDeleteNemoGuardrails(ctx context.Context, _ *RequestIdentity, namespace, name string) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 
-	return kc.selfSubjectAccessReview(ctx, "delete", constants.NemoGuardrailsAPIGroup, constants.NemoGuardrailsPlural, namespace)
+	return kc.selfSubjectAccessReviewNamed(ctx, "delete", constants.NemoGuardrailsAPIGroup, constants.NemoGuardrailsPlural, namespace, name)
 }
 
 // CanCreateNemoGuardrails performs a SelfSubjectAccessReview for the token

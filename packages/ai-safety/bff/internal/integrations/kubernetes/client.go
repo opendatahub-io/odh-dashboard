@@ -62,22 +62,24 @@ type KubernetesClientInterface interface {
 	// CanCreateConfigMaps reports whether the request identity may create
 	// ConfigMaps in the namespace.
 	CanCreateConfigMaps(ctx context.Context, identity *RequestIdentity, namespace string) (bool, error)
-	// CanUpdateConfigMaps reports whether the request identity may update
-	// ConfigMaps in the namespace.
-	CanUpdateConfigMaps(ctx context.Context, identity *RequestIdentity, namespace string) (bool, error)
-	// CanDeleteConfigMaps reports whether the request identity may delete
-	// ConfigMaps in the namespace.
-	CanDeleteConfigMaps(ctx context.Context, identity *RequestIdentity, namespace string) (bool, error)
+	// CanUpdateConfigMaps reports whether the request identity may update the
+	// named ConfigMap — name-aware, so resourceNames-scoped grants pass.
+	CanUpdateConfigMaps(ctx context.Context, identity *RequestIdentity, namespace, name string) (bool, error)
+	// CanDeleteConfigMaps reports whether the request identity may delete the
+	// named ConfigMap — name-aware, so resourceNames-scoped grants pass.
+	CanDeleteConfigMaps(ctx context.Context, identity *RequestIdentity, namespace, name string) (bool, error)
 	// CanCreateNemoGuardrails reports whether the request identity may
 	// create NemoGuardrails custom resources in the namespace. Server
 	// creation attaches existing configurations and creates no ConfigMaps.
 	CanCreateNemoGuardrails(ctx context.Context, identity *RequestIdentity, namespace string) (bool, error)
-	// CanDeleteNemoGuardrails reports whether the request identity may delete
-	// NemoGuardrails custom resources in the namespace.
-	CanDeleteNemoGuardrails(ctx context.Context, identity *RequestIdentity, namespace string) (bool, error)
-	// CanUpdateNemoGuardrails reports whether the request identity may update
-	// NemoGuardrails custom resources in the namespace.
-	CanUpdateNemoGuardrails(ctx context.Context, identity *RequestIdentity, namespace string) (bool, error)
+	// CanDeleteNemoGuardrails reports whether the request identity may delete the named
+	// NemoGuardrails custom resource — name-aware, so resourceNames-scoped
+	// grants pass.
+	CanDeleteNemoGuardrails(ctx context.Context, identity *RequestIdentity, namespace, name string) (bool, error)
+	// CanUpdateNemoGuardrails reports whether the request identity may update the named
+	// NemoGuardrails custom resource — name-aware, so resourceNames-scoped
+	// grants pass.
+	CanUpdateNemoGuardrails(ctx context.Context, identity *RequestIdentity, namespace, name string) (bool, error)
 	// ValidateRequesterToken verifies the requesting user's credentials are
 	// authentic. It is required before serving reads that use the BFF's own
 	// credentials (the platform catalog), where Kubernetes cannot enforce

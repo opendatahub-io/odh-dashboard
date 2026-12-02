@@ -66,7 +66,10 @@ const GuardrailsPage: React.FC = () => {
     preferredNamespace,
     updatePreferredNamespace,
   } = useNamespaceSelector({ storeLastNamespace: true });
-  const namespace = preferredNamespace?.name ?? '';
+  // A ?namespace= query param deep-links the project (the detail pages'
+  // return flow carries it); the selector's choice replaces it.
+  const urlNamespace = searchParams.get('namespace') ?? '';
+  const namespace = urlNamespace || preferredNamespace?.name || '';
 
   const [servers, serversLoaded, serversError, refreshServers] = useGuardrailServers(namespace);
 
@@ -106,8 +109,20 @@ const GuardrailsPage: React.FC = () => {
     (nextNamespace: string) => {
       const match = namespaces.find((ns) => ns.name === nextNamespace);
       updatePreferredNamespace(match ?? { name: nextNamespace });
+      // The URL namespace was a deep link; the selector's choice
+      // replaces it.
+      if (searchParams.get('namespace')) {
+        setSearchParams(
+          (previous) => {
+            const next = new URLSearchParams(previous);
+            next.delete('namespace');
+            return next;
+          },
+          { replace: true },
+        );
+      }
     },
-    [namespaces, updatePreferredNamespace],
+    [namespaces, updatePreferredNamespace, searchParams, setSearchParams],
   );
 
   const onServerDeleted = React.useCallback(() => {

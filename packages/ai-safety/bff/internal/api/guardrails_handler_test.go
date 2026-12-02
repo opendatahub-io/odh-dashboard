@@ -137,11 +137,11 @@ func (f *guardrailsFakeClient) CanCreateConfigMaps(_ context.Context, _ *kuberne
 	return f.allowCreate && !f.denyCreateConfigMaps, nil
 }
 
-func (f *guardrailsFakeClient) CanUpdateConfigMaps(_ context.Context, _ *kubernetes.RequestIdentity, _ string) (bool, error) {
+func (f *guardrailsFakeClient) CanUpdateConfigMaps(_ context.Context, _ *kubernetes.RequestIdentity, _, _ string) (bool, error) {
 	return f.allowCreate, nil
 }
 
-func (f *guardrailsFakeClient) CanDeleteConfigMaps(_ context.Context, _ *kubernetes.RequestIdentity, _ string) (bool, error) {
+func (f *guardrailsFakeClient) CanDeleteConfigMaps(_ context.Context, _ *kubernetes.RequestIdentity, _, _ string) (bool, error) {
 	return f.allowDelete, nil
 }
 
@@ -913,11 +913,11 @@ func (f *guardrailsFakeClient) DeleteConfigMap(_ context.Context, namespace stri
 	return apierrors.NewNotFound(schema.GroupResource{Group: "", Resource: "configmaps"}, name)
 }
 
-func (f *guardrailsFakeClient) CanDeleteNemoGuardrails(_ context.Context, _ *kubernetes.RequestIdentity, _ string) (bool, error) {
+func (f *guardrailsFakeClient) CanDeleteNemoGuardrails(_ context.Context, _ *kubernetes.RequestIdentity, _, _ string) (bool, error) {
 	return f.allowDelete, nil
 }
 
-func (f *guardrailsFakeClient) CanUpdateNemoGuardrails(_ context.Context, _ *kubernetes.RequestIdentity, _ string) (bool, error) {
+func (f *guardrailsFakeClient) CanUpdateNemoGuardrails(_ context.Context, _ *kubernetes.RequestIdentity, _, _ string) (bool, error) {
 	if f.allowUpdateOverride != nil {
 		return *f.allowUpdateOverride, nil
 	}

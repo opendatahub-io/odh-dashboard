@@ -441,6 +441,27 @@ func (r *GuardrailsRepository) ApplyServer(
 				integrationMode, constants.IntegrationModeGateway, constants.IntegrationModeDirect)
 		}
 
+		// Direct servers forward messages to a model: creating one
+		// without a server-wide model fails at request time for any
+		// configuration whose rails call the main LLM. Enforce it here
+		// too, so API consumers get the same guardrail the editor
+		// enforces — the error names the offending configurations.
+		if integrationMode == constants.IntegrationModeDirect && wiring == nil {
+			modelless := make([]string, 0, len(request.Configurations))
+			for _, config := range request.Configurations {
+				if configRailsRequireModel(client, ctx, namespace, models.GuardrailNemoConfig{
+					ConfigMaps: []string{config.ConfigurationName},
+				}) {
+					modelless = append(modelless, config.ConfigurationName)
+				}
+			}
+			if len(modelless) > 0 {
+				return nil, fmt.Errorf(
+					"direct server creation requires a model for configuration(s) %s — set a server-wide model or give the configurations their own",
+					strings.Join(modelless, ", "))
+			}
+		}
+
 		spec := map[string]interface{}{
 			"replicas":    int64(1),
 			"exposeRoute": true,
@@ -493,9 +514,18 @@ func (r *GuardrailsRepository) ApplyServer(
 			}
 
 			attemptEntries, _, _ := unstructured.NestedSlice(item.Object, "spec", "nemoConfigs")
-			attemptConfigs, err := r.buildApplyNemoConfigs(client, ctx, namespace, attemptEntries, request)
-			if err != nil {
-				return nil, err
+			var attemptConfigs []interface{}
+			if request.AttachOnly {
+				// Add-only: merge into whatever the server currently
+				// hosts — rebuilt from the freshly read CR on every
+				// retry, so configurations added after the request was
+				// built are preserved, never dropped as deselected.
+				attemptConfigs = buildAttachOnlyNemoConfigs(attemptEntries, request)
+			} else {
+				attemptConfigs, err = r.buildApplyNemoConfigs(client, ctx, namespace, attemptEntries, request)
+				if err != nil {
+					return nil, err
+				}
 			}
 			if err := unstructured.SetNestedSlice(item.Object, attemptConfigs, "spec", "nemoConfigs"); err != nil {
 				return nil, fmt.Errorf("error setting configurations on server %s: %w", name, err)
@@ -727,6 +757,57 @@ func (r *GuardrailsRepository) buildApplyNemoConfigs(
 	return append(nemoConfigs, preservedEntries...), nil
 }
 
+// buildAttachOnlyNemoConfigs merges the requested configurations into the
+// server's current hosted set: every existing entry is preserved exactly
+// as-is (its ID, ConfigMap references, default flag, and any custom
+// fields), and each requested configuration not already hosted is
+// appended with a collision-free entry ID. Already-hosted requests are
+// no-ops, making the operation idempotent. The default designation is
+// never changed — when no entry carries the flag the NeMo server uses
+// the first entry, per the CRD.
+func buildAttachOnlyNemoConfigs(
+	rawEntries []interface{},
+	request models.GuardrailServerApplyRequest,
+) []interface{} {
+	hostedConfigMaps := map[string]bool{}
+	existingIDs := map[string]bool{}
+	nemoConfigs := make([]interface{}, 0, len(rawEntries)+len(request.Configurations))
+	for _, e := range rawEntries {
+		nemoConfigs = append(nemoConfigs, e)
+		raw, ok := e.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		if nameVal, ok := raw["name"].(string); ok {
+			existingIDs[nameVal] = true
+		}
+		if configMaps, ok := raw["configMaps"].([]interface{}); ok {
+			for _, cm := range configMaps {
+				if cmName, ok := cm.(string); ok {
+					hostedConfigMaps[cmName] = true
+				}
+			}
+		}
+	}
+	for _, config := range request.Configurations {
+		if hostedConfigMaps[config.ConfigurationName] {
+			// Already hosted — the merge is idempotent.
+			continue
+		}
+		entryID := config.ConfigurationName
+		for suffix := 2; existingIDs[entryID]; suffix++ {
+			entryID = fmt.Sprintf("%s-%d", config.ConfigurationName, suffix)
+		}
+		existingIDs[entryID] = true
+		hostedConfigMaps[config.ConfigurationName] = true
+		nemoConfigs = append(nemoConfigs, map[string]interface{}{
+			"name":       entryID,
+			"configMaps": []interface{}{config.ConfigurationName},
+		})
+	}
+	return nemoConfigs
+}
+
 // DeleteServer deletes a NemoGuardrails deployment. Its configuration
 // ConfigMaps are kept as detached configurations the user manages from the
 // configurations tab.
@@ -919,7 +1000,53 @@ func railFlowName(flow string) string {
 // The server ignores unknown rails.config keys (a typo silently disables a
 // rail's configuration) and rejects unknown flows and missing self-check
 // prompts at config load.
-func validateTemplateRails(configYAML string) error {
+// promptTasksFromFiles collects prompt task names declared in any YAML
+// file of a configuration's file set: prompts can live in config.yaml or
+// a separate prompts.yml, and the server satisfies a self-check flow's
+// requirement from the complete directory — validating config.yaml alone
+// would reject valid cloned configurations whose prompts ride along in
+// the other files.
+func promptTasksFromFiles(files map[string]string) map[string]bool {
+	tasks := map[string]bool{}
+	for key, content := range files {
+		if !strings.HasSuffix(key, ".yaml") && !strings.HasSuffix(key, ".yml") {
+			continue
+		}
+		var parsed map[string]interface{}
+		if err := yaml.Unmarshal([]byte(content), &parsed); err != nil {
+			continue
+		}
+		collectPromptTasks(parsed, tasks)
+	}
+	return tasks
+}
+
+func collectPromptTasks(parsed map[string]interface{}, tasks map[string]bool) {
+	prompts, ok := parsed["prompts"].([]interface{})
+	if !ok {
+		return
+	}
+	for _, promptRaw := range prompts {
+		prompt, ok := promptRaw.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		if task := strings.TrimSpace(stringValue(prompt["task"])); task != "" {
+			tasks[task] = true
+		}
+	}
+}
+
+// validateTemplateRails checks a config.yaml's rail flow names, rails.config
+// keys and self-check prompt requirements against the server's known
+// vocabulary, so mistakes surface at save time with a precise message
+// instead of as a generic guardrail load failure at deploy or test time.
+// The server ignores unknown rails.config keys (a typo silently disables a
+// rail's configuration) and rejects unknown flows and missing self-check
+// prompts at config load. siblingPromptTasks carries prompt tasks declared
+// in the configuration's OTHER files (for example a retained prompts.yml),
+// which the server counts toward the requirement.
+func validateTemplateRails(configYAML string, siblingPromptTasks map[string]bool) error {
 	var parsed map[string]interface{}
 	if err := yaml.Unmarshal([]byte(configYAML), &parsed); err != nil {
 		return nil // malformed YAML is reported by validateTemplateConfigYAML
@@ -930,17 +1057,10 @@ func validateTemplateRails(configYAML string) error {
 	}
 
 	promptTasks := map[string]bool{}
-	if prompts, ok := parsed["prompts"].([]interface{}); ok {
-		for _, promptRaw := range prompts {
-			prompt, ok := promptRaw.(map[string]interface{})
-			if !ok {
-				continue
-			}
-			if task := strings.TrimSpace(stringValue(prompt["task"])); task != "" {
-				promptTasks[task] = true
-			}
-		}
+	for task := range siblingPromptTasks {
+		promptTasks[task] = true
 	}
+	collectPromptTasks(parsed, promptTasks)
 
 	for _, position := range []string{"input", "output"} {
 		positionRails, _ := rails[position].(map[string]interface{})
@@ -1004,7 +1124,7 @@ func (r *GuardrailsRepository) CreateConfiguration(
 	if err := validateTemplateConfigYAML(request.ConfigYAML); err != nil {
 		return nil, err
 	}
-	if err := validateTemplateRails(request.ConfigYAML); err != nil {
+	if err := validateTemplateRails(request.ConfigYAML, nil); err != nil {
 		return nil, err
 	}
 
@@ -1051,9 +1171,6 @@ func (r *GuardrailsRepository) UpdateConfiguration(
 		if err := validateTemplateConfigYAML(request.ConfigYAML); err != nil {
 			return nil, err
 		}
-		if err := validateTemplateRails(request.ConfigYAML); err != nil {
-			return nil, err
-		}
 	}
 
 	configMap, err := client.GetConfigMap(ctx, namespace, name)
@@ -1065,6 +1182,16 @@ func (r *GuardrailsRepository) UpdateConfiguration(
 	}
 	if configMap.Labels[constants.DashboardManagedLabel] != "true" {
 		return nil, &NotDashboardManagedError{Name: name}
+	}
+
+	if request.ConfigYAML != "" {
+		// The update replaces config.yaml; the configuration's other
+		// files (a prompts.yml among them) are retained and count toward
+		// the self-check prompt requirement.
+		siblingTasks := promptTasksFromFiles(configMap.Data)
+		if err := validateTemplateRails(request.ConfigYAML, siblingTasks); err != nil {
+			return nil, err
+		}
 	}
 
 	// Preserve any other keys (for example rails.co) the template may carry.
@@ -1172,7 +1299,10 @@ func (r *GuardrailsRepository) CreateConfigurationFromTemplate(
 		if err := validateTemplateConfigYAML(request.ConfigYAML); err != nil {
 			return nil, err
 		}
-		if err := validateTemplateRails(request.ConfigYAML); err != nil {
+		// The clone retains the template's other files (a prompts.yml
+		// among them); their prompt tasks count toward the requirement.
+		siblingTasks := promptTasksFromFiles(template.Data)
+		if err := validateTemplateRails(request.ConfigYAML, siblingTasks); err != nil {
 			return nil, err
 		}
 		configMapCopy.Data[constants.GuardrailsConfigYAMLKey] = request.ConfigYAML

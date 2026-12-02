@@ -1396,6 +1396,230 @@ func TestApplyServerReferenceLookupErrorFailsClosed(t *testing.T) {
 	assert.Equal(t, "unlabeled-entry", updatedEntries[0].(map[string]interface{})["name"])
 }
 
+func applyAttachOnlyServer(t *testing.T, configurations []models.GuardrailConfigSpec, attachOnly bool) []interface{} {
+	t.Helper()
+	cmHosted := testConfigMap("test-ns", "hosted-config",
+		map[string]string{"opendatahub.io/guardrails-configuration": "true", "opendatahub.io/dashboard": "true"},
+		map[string]string{"config.yaml": passthroughConfigYAML})
+	cmNew := testConfigMap("test-ns", "new-config",
+		map[string]string{"opendatahub.io/guardrails-configuration": "true", "opendatahub.io/dashboard": "true"},
+		map[string]string{"config.yaml": passthroughConfigYAML})
+	cr := deploymentCR()
+	require.NoError(t, unstructured.SetNestedSlice(cr.Object, []interface{}{
+		map[string]interface{}{
+			"name":       "hosted-entry",
+			"configMaps": []interface{}{"hosted-config"},
+			"default":    true,
+		},
+	}, "spec", "nemoConfigs"))
+	client := &fakeGuardrailsClient{
+		configMaps:     []corev1.ConfigMap{cmHosted, cmNew},
+		nemoGuardrails: []unstructured.Unstructured{cr},
+	}
+	repo := NewGuardrailsRepository(nil)
+	_, err := repo.ApplyServer(client, context.Background(), "test-ns", "my-guardrails",
+		models.GuardrailServerApplyRequest{AttachOnly: attachOnly, Configurations: configurations})
+	require.NoError(t, err)
+	entries, _, err := unstructured.NestedSlice(client.nemoGuardrails[0].Object, "spec", "nemoConfigs")
+	require.NoError(t, err)
+	return entries
+}
+
+func TestApplyServerDirectCreateRequiresModelForSelfCheckConfigs(t *testing.T) {
+	// A direct server forwards messages to a model: creating one hosting
+	// self-check configurations without a server-wide model is refused,
+	// naming the configurations — the same guardrail the editor applies.
+	selfCheckYAML := "rails:\n  input:\n    flows:\n      - self check input\n"
+	selfCheckCM := testConfigMap("test-ns", "self-check-config",
+		map[string]string{"opendatahub.io/guardrails-configuration": "true", "opendatahub.io/dashboard": "true"},
+		map[string]string{"config.yaml": selfCheckYAML})
+	client := &fakeGuardrailsClient{configMaps: []corev1.ConfigMap{selfCheckCM}}
+
+	repo := NewGuardrailsRepository(nil)
+	_, err := repo.ApplyServer(client, context.Background(), "test-ns", "my-direct-server",
+		models.GuardrailServerApplyRequest{
+			IntegrationMode: constants.IntegrationModeDirect,
+			Configurations: []models.GuardrailConfigSpec{
+				{ConfigurationName: "self-check-config", Default: true},
+			},
+		})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "self-check-config")
+	assert.Contains(t, err.Error(), "requires a model")
+	assert.Empty(t, client.createdNemoGuardrails, "no server was created")
+
+	// Gateway servers run checks only: the same configuration is fine.
+	_, err = repo.ApplyServer(client, context.Background(), "test-ns", "my-gateway-server",
+		models.GuardrailServerApplyRequest{
+			IntegrationMode: constants.IntegrationModeGateway,
+			Configurations: []models.GuardrailConfigSpec{
+				{ConfigurationName: "self-check-config", Default: true},
+			},
+		})
+	require.NoError(t, err)
+
+	// A server-wide model resolves the requirement.
+	_, err = repo.ApplyServer(client, context.Background(), "test-ns", "my-wired-server",
+		models.GuardrailServerApplyRequest{
+			IntegrationMode: constants.IntegrationModeDirect,
+			Configurations: []models.GuardrailConfigSpec{
+				{ConfigurationName: "self-check-config", Default: true},
+			},
+			Model: &models.GuardrailModelWiring{
+				Name:     "my-model",
+				Endpoint: "https://my-model.my-ns.svc.cluster.local:8000/v1",
+			},
+		})
+	require.NoError(t, err)
+}
+
+func TestApplyServerAttachOnlyMergesWithoutReplacing(t *testing.T) {
+	// Attach-only adds the requested configuration and leaves the hosted
+	// set untouched — the hosted entry keeps its ID, ConfigMaps, and
+	// default designation.
+	entries := applyAttachOnlyServer(t, []models.GuardrailConfigSpec{
+		{ConfigurationName: "new-config"},
+	}, true)
+	require.Len(t, entries, 2)
+	first := entries[0].(map[string]interface{})
+	assert.Equal(t, "hosted-entry", first["name"])
+	assert.Equal(t, true, first["default"], "the hosted default is unchanged")
+	second := entries[1].(map[string]interface{})
+	assert.Equal(t, "new-config", second["name"])
+	_, hasDefault := second["default"]
+	assert.False(t, hasDefault, "attach-only never designates a default")
+}
+
+func TestApplyServerAttachOnlyAlreadyHostedIsIdempotent(t *testing.T) {
+	// Attaching a configuration the server already hosts changes nothing.
+	entries := applyAttachOnlyServer(t, []models.GuardrailConfigSpec{
+		{ConfigurationName: "hosted-config"},
+	}, true)
+	require.Len(t, entries, 1)
+	assert.Equal(t, "hosted-entry", entries[0].(map[string]interface{})["name"])
+}
+
+func TestApplyServerAttachOnlyConflictPreservesConcurrentAdditions(t *testing.T) {
+	// The race the attach-only mode exists for: a concurrent writer adds
+	// a configuration between the modal's load and its save. The
+	// complete-state apply would drop it as deselected; the attach-only
+	// merge, rebuilt from the freshly fetched CR on retry, preserves it.
+	cmHosted := testConfigMap("test-ns", "hosted-config",
+		map[string]string{"opendatahub.io/guardrails-configuration": "true", "opendatahub.io/dashboard": "true"},
+		map[string]string{"config.yaml": passthroughConfigYAML})
+	cmConcurrent := testConfigMap("test-ns", "concurrent-config",
+		map[string]string{"opendatahub.io/guardrails-configuration": "true", "opendatahub.io/dashboard": "true"},
+		map[string]string{"config.yaml": passthroughConfigYAML})
+	cmNew := testConfigMap("test-ns", "new-config",
+		map[string]string{"opendatahub.io/guardrails-configuration": "true", "opendatahub.io/dashboard": "true"},
+		map[string]string{"config.yaml": passthroughConfigYAML})
+	cr := deploymentCR()
+	require.NoError(t, unstructured.SetNestedSlice(cr.Object, []interface{}{
+		map[string]interface{}{
+			"name":       "hosted-entry",
+			"configMaps": []interface{}{"hosted-config"},
+			"default":    true,
+		},
+	}, "spec", "nemoConfigs"))
+	base := &fakeGuardrailsClient{
+		configMaps:     []corev1.ConfigMap{cmHosted, cmConcurrent, cmNew},
+		nemoGuardrails: []unstructured.Unstructured{cr},
+	}
+	client := &conflictOnceClient{fakeGuardrailsClient: base}
+	client.onConflict = func() {
+		// A concurrent writer adds an entry between the modal's snapshot
+		// and the save.
+		require.NoError(t, unstructured.SetNestedSlice(base.nemoGuardrails[0].Object, []interface{}{
+			map[string]interface{}{
+				"name":       "hosted-entry",
+				"configMaps": []interface{}{"hosted-config"},
+				"default":    true,
+			},
+			map[string]interface{}{
+				"name":       "concurrent-entry",
+				"configMaps": []interface{}{"concurrent-config"},
+			},
+		}, "spec", "nemoConfigs"))
+	}
+
+	repo := NewGuardrailsRepository(nil)
+	_, err := repo.ApplyServer(client, context.Background(), "test-ns", "my-guardrails",
+		models.GuardrailServerApplyRequest{
+			AttachOnly: true,
+			Configurations: []models.GuardrailConfigSpec{
+				{ConfigurationName: "new-config"},
+			},
+		})
+	require.NoError(t, err)
+
+	entries, _, err := unstructured.NestedSlice(base.nemoGuardrails[0].Object, "spec", "nemoConfigs")
+	require.NoError(t, err)
+	names := make([]string, 0, len(entries))
+	for _, e := range entries {
+		names = append(names, e.(map[string]interface{})["name"].(string))
+	}
+	assert.Equal(t, []string{"hosted-entry", "concurrent-entry", "new-config"}, names,
+		"the concurrent addition survives the attach-only save")
+}
+
+func TestApplyServerAttachOnlyCreatesNewServer(t *testing.T) {
+	// Attach-only on an absent server creates it hosting the requested
+	// configuration — the request list is the complete set.
+	cmNew := testConfigMap("test-ns", "new-config",
+		map[string]string{"opendatahub.io/guardrails-configuration": "true", "opendatahub.io/dashboard": "true"},
+		map[string]string{"config.yaml": passthroughConfigYAML})
+	client := &fakeGuardrailsClient{configMaps: []corev1.ConfigMap{cmNew}}
+	repo := NewGuardrailsRepository(nil)
+	_, err := repo.ApplyServer(client, context.Background(), "test-ns", "my-new-server",
+		models.GuardrailServerApplyRequest{
+			AttachOnly: true,
+			Configurations: []models.GuardrailConfigSpec{
+				{ConfigurationName: "new-config"},
+			},
+		})
+	require.NoError(t, err)
+	require.Len(t, client.createdNemoGuardrails, 1)
+	entries, _, err := unstructured.NestedSlice(client.createdNemoGuardrails[0].Object, "spec", "nemoConfigs")
+	require.NoError(t, err)
+	require.Len(t, entries, 1)
+	entry := entries[0].(map[string]interface{})
+	assert.Equal(t, "new-config", entry["name"])
+	assert.Equal(t, true, entry["default"], "the first configuration on a new server is the default")
+}
+
+func TestCreateConfigurationFromTemplatePromptsInSiblingFile(t *testing.T) {
+	// A template whose self-check prompts live in prompts.yml (not
+	// config.yaml): replacing config.yaml must not fail validation —
+	// the retained prompts.yml satisfies the requirement server-side.
+	template := testConfigMap("redhat-ods-applications", "self-check-template",
+		map[string]string{"nemo-guardrails-config": "true"},
+		map[string]string{
+			"config.yaml": "rails:\n  input:\n    flows:\n      - self check input\n",
+			"prompts.yml": "prompts:\n  - task: self_check_input\n    content: |-\n      Check this.\n",
+		})
+
+	client := &fakeGuardrailsClient{}
+	internalClient := &fakeGuardrailsClient{configMaps: []corev1.ConfigMap{template}}
+
+	repo := NewGuardrailsRepository(nil)
+	config, err := repo.CreateConfigurationFromTemplate(
+		client, internalClient, context.Background(), "redhat-ods-applications",
+		models.GuardrailConfigurationUpsertRequest{
+			Name:         "my-selfcheck-config",
+			Namespace:    "test-ns",
+			TemplateName: "self-check-template",
+			// Replace the config.yaml with one that keeps the same
+			// self-check flow but declares no prompts of its own.
+			ConfigYAML: "rails:\n  input:\n    flows:\n      - self check input\n",
+		})
+	require.NoError(t, err, "the retained prompts.yml satisfies the self-check prompt requirement")
+	assert.Equal(t, "my-selfcheck-config", config.Name)
+	require.Len(t, client.createdConfigMaps, 1)
+	created := client.createdConfigMaps[0]
+	assert.Equal(t, template.Data["prompts.yml"], created.Data["prompts.yml"],
+		"the sibling prompts file rides along unchanged")
+}
+
 func TestApplyServerGatewayManagedRejected(t *testing.T) {
 	cr := deploymentCR()
 	require.NoError(t, unstructured.SetNestedField(cr.Object, true, "spec", "aiGatewayMode"))
@@ -1749,7 +1973,7 @@ func (f *fakeGuardrailsClient) CanGetNemoGuardrails(_ context.Context, _ *kubern
 	return f.allowList, nil
 }
 
-func (f *fakeGuardrailsClient) CanDeleteNemoGuardrails(_ context.Context, _ *kubernetes.RequestIdentity, _ string) (bool, error) {
+func (f *fakeGuardrailsClient) CanDeleteNemoGuardrails(_ context.Context, _ *kubernetes.RequestIdentity, _, _ string) (bool, error) {
 	return true, nil
 }
 

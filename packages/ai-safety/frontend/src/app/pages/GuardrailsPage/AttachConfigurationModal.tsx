@@ -213,9 +213,16 @@ const AttachConfigurationModal: React.FC<AttachConfigurationModalProps> = ({
     isNewServer && integrationMode === 'direct' && model !== null && !serverModelValid;
 
   // Model requirements only apply to configurations being newly attached.
+  // In the attach flow that is exactly the origin configuration — the
+  // hosted ones already ride the server's model situation.
+  const newlyAttachedNames = isAttachFlow
+    ? target.configurationName
+      ? [target.configurationName]
+      : []
+    : selectedConfigNames;
   const modellessNames =
     effectiveMode === 'direct' && !serverModelValid
-      ? selectedConfigNames.filter((name) => {
+      ? newlyAttachedNames.filter((name) => {
           const configuration = configurations.find((c) => c.name === name);
           return (
             (configuration?.summary.modelCount ?? 0) === 0 &&
@@ -277,10 +284,20 @@ const AttachConfigurationModal: React.FC<AttachConfigurationModalProps> = ({
                 : {}),
             }
           : {}),
-        configurations: selectedConfigNames.map((name) => ({
-          configurationName: name,
-          ...(name === defaultConfigName ? { default: true } : {}),
-        })),
+        ...(isAttachFlow
+          ? {
+              // Add-only: the server merges this into its current hosted
+              // set, so configurations added after this modal loaded are
+              // never dropped by a stale snapshot.
+              attachOnly: true,
+              configurations: [{ configurationName: target.configurationName ?? '' }],
+            }
+          : {
+              configurations: selectedConfigNames.map((name) => ({
+                configurationName: name,
+                ...(name === defaultConfigName ? { default: true } : {}),
+              })),
+            }),
       });
       notification.success(
         isAttachFlow
@@ -377,6 +394,11 @@ const AttachConfigurationModal: React.FC<AttachConfigurationModalProps> = ({
                   if (typeof value === 'string') {
                     setServerKey(value);
                     setIsServerOpen(false);
+                    // The model picker (new servers only) is uncontrolled
+                    // and remounts showing None on every switch — clear
+                    // the state with it, so a stale selection is never
+                    // silently submitted.
+                    setModel(null);
                     if (value === NEW_SERVER_KEY) {
                       // Switching back to a new server: configurations
                       // pre-checked for a previously chosen server must

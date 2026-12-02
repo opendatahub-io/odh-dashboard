@@ -156,29 +156,29 @@ func (kc *InternalKubernetesClient) CanCreateConfigMaps(ctx context.Context, ide
 
 // CanUpdateConfigMaps performs a SubjectAccessReview for the request identity
 // against ConfigMap updates in the namespace.
-func (kc *InternalKubernetesClient) CanUpdateConfigMaps(ctx context.Context, identity *RequestIdentity, namespace string) (bool, error) {
+func (kc *InternalKubernetesClient) CanUpdateConfigMaps(ctx context.Context, identity *RequestIdentity, namespace, name string) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 
-	return kc.subjectAccessReview(ctx, identity, "update", "", "configmaps", namespace)
+	return kc.subjectAccessReviewNamed(ctx, identity, "update", "", "configmaps", namespace, name)
 }
 
 // CanDeleteConfigMaps performs a SubjectAccessReview for the request identity
 // against ConfigMap deletions in the namespace.
-func (kc *InternalKubernetesClient) CanDeleteConfigMaps(ctx context.Context, identity *RequestIdentity, namespace string) (bool, error) {
+func (kc *InternalKubernetesClient) CanDeleteConfigMaps(ctx context.Context, identity *RequestIdentity, namespace, name string) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 
-	return kc.subjectAccessReview(ctx, identity, "delete", "", "configmaps", namespace)
+	return kc.subjectAccessReviewNamed(ctx, identity, "delete", "", "configmaps", namespace, name)
 }
 
 // CanUpdateNemoGuardrails performs a SubjectAccessReview for the request
 // identity against NemoGuardrails updates in the namespace.
-func (kc *InternalKubernetesClient) CanUpdateNemoGuardrails(ctx context.Context, identity *RequestIdentity, namespace string) (bool, error) {
+func (kc *InternalKubernetesClient) CanUpdateNemoGuardrails(ctx context.Context, identity *RequestIdentity, namespace, name string) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 
-	return kc.subjectAccessReview(ctx, identity, "update", constants.NemoGuardrailsAPIGroup, constants.NemoGuardrailsPlural, namespace)
+	return kc.subjectAccessReviewNamed(ctx, identity, "update", constants.NemoGuardrailsAPIGroup, constants.NemoGuardrailsPlural, namespace, name)
 }
 
 // CanListInferenceServices performs a SubjectAccessReview for the request
@@ -201,11 +201,11 @@ func (kc *InternalKubernetesClient) CanListLLMInferenceServices(ctx context.Cont
 
 // CanDeleteNemoGuardrails performs a SubjectAccessReview for the request
 // identity against NemoGuardrails deletion in the namespace.
-func (kc *InternalKubernetesClient) CanDeleteNemoGuardrails(ctx context.Context, identity *RequestIdentity, namespace string) (bool, error) {
+func (kc *InternalKubernetesClient) CanDeleteNemoGuardrails(ctx context.Context, identity *RequestIdentity, namespace, name string) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 
-	return kc.subjectAccessReview(ctx, identity, "delete", constants.NemoGuardrailsAPIGroup, constants.NemoGuardrailsPlural, namespace)
+	return kc.subjectAccessReviewNamed(ctx, identity, "delete", constants.NemoGuardrailsAPIGroup, constants.NemoGuardrailsPlural, namespace, name)
 }
 
 // CanCreateNemoGuardrails performs a SubjectAccessReview for the request

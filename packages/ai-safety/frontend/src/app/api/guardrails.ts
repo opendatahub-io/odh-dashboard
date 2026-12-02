@@ -139,6 +139,7 @@ export const applyGuardrailServer = (
         ...(request.integrationMode ? { integrationMode: request.integrationMode } : {}),
         configurations: request.configurations,
         ...(request.model ? { model: request.model } : {}),
+        ...(request.attachOnly ? { attachOnly: true } : {}),
       },
       { namespace },
     ),

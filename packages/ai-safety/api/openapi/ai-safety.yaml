@@ -1178,7 +1178,9 @@ components:
       description: >-
         Request to create or update a guardrails server in one atomic
         operation. The configurations list is the complete desired state
-        of the server's hosted entries.
+        of the server's hosted entries; with attachOnly it names only the
+        configurations to add, merged into the server's current hosted
+        set.
       type: object
       required:
         - configurations
@@ -1189,6 +1191,14 @@ components:
           enum:
             - gateway
             - direct
+        attachOnly:
+          description: >-
+            Merge the named configurations into the server's current
+            hosted set instead of replacing it — used by the attach flow
+            so configurations added after the editor loaded are never
+            dropped. Ignored when the request creates the server.
+          type: boolean
+          default: false
         configurations:
           description: The complete desired state of the hosted configurations.
           type: array

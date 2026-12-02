@@ -224,10 +224,19 @@ type GuardrailServerApplyRequest struct {
 	IntegrationMode string `json:"integrationMode,omitempty"`
 	// Configurations is the complete desired state of the server's
 	// nemoConfigs list — the server hosts exactly these configurations,
-	// with the designated default, after the request.
+	// with the designated default, after the request. With AttachOnly it
+	// names only the configurations to ADD.
 	Configurations []GuardrailConfigSpec `json:"configurations"`
 	// Model is only used when the request creates the server.
 	Model *GuardrailModelWiring `json:"model,omitempty"`
+	// AttachOnly merges the named configurations into the server's
+	// CURRENT hosted set instead of replacing it: every entry the server
+	// hosts at request time is preserved unchanged, and the request only
+	// adds what is not hosted yet. Used by the attach flow, which must
+	// not drop configurations added after the editor loaded. Ignored
+	// when the request creates the server (the requested list is then
+	// the complete set).
+	AttachOnly bool `json:"attachOnly,omitempty"`
 }
 
 // GuardrailConfigSpec names one configuration to host, with its default

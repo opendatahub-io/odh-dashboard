@@ -115,10 +115,17 @@ const GuardrailDetailPage: React.FC<GuardrailDetailPageProps> = ({ source }) => 
       ? `Template: ${getTemplateDisplayName(configurationDetail.templateName)}`
       : 'Custom';
 
+  // The return flow (breadcrumb, delete-success navigation) carries the
+  // detail page's namespace, so the configurations list it lands on shows
+  // the same project the user was reading — not whatever the preferred
+  // namespace has drifted to.
+  const configurationsTabRoute = namespace
+    ? `${guardrailsTabRoute('configurations')}&namespace=${encodeURIComponent(namespace)}`
+    : guardrailsTabRoute('configurations');
   const breadcrumb = (
     <Breadcrumb data-testid="guardrail-detail-breadcrumb">
       <BreadcrumbItem>
-        <Link to={guardrailsTabRoute(isCatalog ? 'catalog' : 'configurations')}>
+        <Link to={isCatalog ? guardrailsTabRoute('catalog') : configurationsTabRoute}>
           {isCatalog ? 'Guardrail catalog' : 'Configurations'}
         </Link>
       </BreadcrumbItem>
@@ -369,7 +376,7 @@ const GuardrailDetailPage: React.FC<GuardrailDetailPageProps> = ({ source }) => 
             onDeleted={() => {
               setDeleteConfiguration(null);
               refreshConfigurations();
-              navigate(guardrailsTabRoute('configurations'));
+              navigate(configurationsTabRoute);
             }}
           />
         </>
