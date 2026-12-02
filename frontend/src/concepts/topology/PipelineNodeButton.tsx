@@ -46,6 +46,8 @@ const PipelineNodeButton: React.FC<PipelineNodeButtonProps> = observer(
           className="odh-pipeline-node-button pf-v6-u-display-block pf-v6-u-w-100 pf-v6-u-h-100"
           aria-label={ariaLabel}
           onFocus={(event) => {
+            // PF Topology also pans on bubbled focus, overriding this control's viewport inset.
+            event.stopPropagation();
             panFocusedControlIntoView(element, event.currentTarget);
             onFocusChange?.(true);
           }}

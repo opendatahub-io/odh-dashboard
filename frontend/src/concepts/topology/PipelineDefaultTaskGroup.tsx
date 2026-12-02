@@ -451,7 +451,10 @@ const DefaultTaskGroupInner: React.FunctionComponent<PipelinesDefaultGroupInnerP
                 className="odh-pipeline-node-button pf-v6-u-display-block pf-v6-u-w-100 pf-v6-u-h-100"
                 aria-label={`Show tasks in ${groupAriaLabel}`}
                 aria-expanded={popoverOpen}
-                onFocus={(event) => panFocusedControlIntoView(element, event.currentTarget)}
+                onFocus={(event) => {
+                  event.stopPropagation();
+                  panFocusedControlIntoView(element, event.currentTarget);
+                }}
                 onClick={(event) => event.stopPropagation()}
                 onKeyDown={activateNodeButtonOnKeyDown}
                 data-pipeline-node-id={element.getId()}
@@ -472,6 +475,7 @@ const DefaultTaskGroupInner: React.FunctionComponent<PipelinesDefaultGroupInnerP
               className="odh-pipeline-node-button pf-v6-u-display-block pf-v6-u-w-100 pf-v6-u-h-100"
               aria-label={`View details for ${groupAriaLabel}`}
               onFocus={(event) => {
+                event.stopPropagation();
                 setToggleFocused(true);
                 panFocusedControlIntoView(element, event.currentTarget);
               }}
@@ -501,7 +505,8 @@ const DefaultTaskGroupInner: React.FunctionComponent<PipelinesDefaultGroupInnerP
               className="odh-pipeline-node-button m-group-toggle pf-v6-u-display-block pf-v6-u-w-100 pf-v6-u-h-100"
               aria-label={`${groupLabel} task group`}
               aria-expanded={!isCollapsed}
-              onFocus={() => {
+              onFocus={(event) => {
+                event.stopPropagation();
                 setToggleFocused(true);
                 if (toggleRef.current) {
                   panFocusedControlIntoView(element, toggleRef.current);
