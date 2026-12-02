@@ -4,7 +4,11 @@ import { MODELS_AS_A_SERVICE_READY } from '@odh-dashboard/k8s-core';
 import { DataScienceStackComponent } from '@odh-dashboard/plugin-core/areas';
 import type { APIKey } from '@odh-dashboard/maas/types/api-key';
 import { formatApiKeyHiddenPreview } from '@odh-dashboard/maas/utils/api-keys';
-import { mockSubscriptionDetails, mockSearchResponse } from './maasApiKeysTestUtils';
+import {
+  interceptSubscriptionsWithUnlimitedModel,
+  mockSearchResponse,
+  mockSubscriptionDetails,
+} from './maasApiKeysTestUtils';
 import { asClusterAdminUser, asProjectAdminUser } from '../../../utils/mockUsers';
 import {
   apiKeysPage,
@@ -1019,9 +1023,12 @@ describe('API Keys Page', () => {
       data: mockCreateAPIKeyResponse(),
     }).as('createApiKey');
 
+    interceptSubscriptionsWithUnlimitedModel().as('getSubscriptionsWithUnlimitedModel');
+    apiKeysPage.visit();
+    cy.wait('@getSubscriptionsWithUnlimitedModel');
+
     apiKeysPage.findCreateApiKeyButton().click();
     createApiKeyModal.shouldBeOpen();
-    cy.wait('@getSubscriptions');
 
     createApiKeyModal
       .findSubscriptionToggle()
@@ -1058,10 +1065,12 @@ describe('API Keys Page', () => {
       );
     createApiKeyModal
       .findSubscriptionModelRateLimit('granite-3-8b-instruct')
-      .should('contain.text', '100,000 / 24 hours');
+      .should('have.text', '100,000 / 24 hours')
+      .and('be.visible');
     createApiKeyModal
       .findSubscriptionModelRateLimit('flan-t5-small')
-      .should('contain.text', '200,000 / 24 hours');
+      .should('have.text', 'Unlimited')
+      .and('be.visible');
 
     createApiKeyModal.findSubmitButton().should('be.disabled');
 

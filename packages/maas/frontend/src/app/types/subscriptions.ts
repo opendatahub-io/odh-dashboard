@@ -211,6 +211,7 @@ export type ModelOverviewSubscription = {
   conditionType?: string;
   lastTransitionTime?: string;
   groups?: string[];
+  unlimited?: boolean;
   tokenRateLimits?: TokenRateLimit[];
 };
 

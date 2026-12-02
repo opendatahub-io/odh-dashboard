@@ -2,7 +2,10 @@ import { mockDashboardConfig } from '@odh-dashboard/k8s-core/__mocks__/mockDashb
 import { mockDscStatus } from '@odh-dashboard/plugin-core/__mocks__/mockDscStatus';
 import { MODELS_AS_A_SERVICE_READY } from '@odh-dashboard/k8s-core';
 import { DataScienceStackComponent } from '@odh-dashboard/plugin-core/areas';
-import { mockSearchResponse } from './maasApiKeysTestUtils';
+import {
+  interceptSubscriptionsWithUnlimitedModel,
+  mockSearchResponse,
+} from './maasApiKeysTestUtils';
 import { asClusterAdminUser } from '../../../utils/mockUsers';
 import {
   apiKeysPage,
@@ -17,34 +20,6 @@ import {
   mockSubscriptionListItems,
   mockSubscriptions,
 } from '../../../utils/maasUtils';
-
-const interceptSubscriptionsWithUnlimitedModel = () => {
-  const subscriptions = mockSubscriptionListItems().map((subscription) => {
-    if (subscription.subscription_id_header !== 'premium-team-sub') {
-      return subscription;
-    }
-
-    const modelRefs = subscription.model_refs.map((model) => {
-      if (model.name !== 'flan-t5-small') {
-        return model;
-      }
-
-      const unlimitedModel = { ...model, unlimited: true };
-      delete unlimitedModel.token_rate_limits;
-      return unlimitedModel;
-    });
-
-    // eslint-disable-next-line camelcase
-    return { ...subscription, model_refs: modelRefs };
-  });
-
-  cy.intercept(
-    { method: 'GET', pathname: '/maas/api/v1/subscriptions' },
-    {
-      body: { data: subscriptions },
-    },
-  );
-};
 
 describe('API keys - Subscription Tab', () => {
   beforeEach(() => {

@@ -340,6 +340,7 @@ const CreateApiKeyModal: React.FC<CreateApiKeyModalProps> = ({
         name: ref.name,
         namespace: ref.namespace ?? '',
         tokenRateLimits: ref.token_rate_limits ?? [],
+        unlimited: ref.unlimited,
       })) ?? [],
     [selectedSubscription],
   );
