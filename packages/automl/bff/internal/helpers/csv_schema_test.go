@@ -155,6 +155,23 @@ func TestInferCSVSchema_ParseWarningsCount(t *testing.T) {
 	}
 }
 
+func TestInferCSVSchema_MalformedQuotesAreSkipped(t *testing.T) {
+	var sb strings.Builder
+	sb.WriteString("value\n")
+	sb.WriteString("bad\"quote\n")
+	for i := 0; i < minDataRowsRequired; i++ {
+		fmt.Fprintf(&sb, "value-%d\n", i)
+	}
+
+	result, err := InferCSVSchema(strings.NewReader(sb.String()))
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if result.ParseWarnings != 1 {
+		t.Fatalf("expected one skipped malformed-quote row, got %d", result.ParseWarnings)
+	}
+}
+
 func TestInferCSVSchema_HeaderWhitespaceTrimmed(t *testing.T) {
 	header := []string{"  name  ", " age ", " active "}
 	rows := numberedRows(minDataRowsRequired, 3, "hello")
@@ -188,6 +205,23 @@ func TestInferCSVSchema_InvalidUTF8(t *testing.T) {
 	_, err := InferCSVSchema(strings.NewReader(data))
 	if err == nil {
 		t.Fatal("expected error for invalid UTF-8")
+	}
+	if !strings.Contains(err.Error(), "UTF-8") {
+		t.Errorf("expected UTF-8 error, got: %v", err)
+	}
+}
+
+func TestInferCSVSchema_InvalidUTF8InParseableData(t *testing.T) {
+	var sb strings.Builder
+	sb.WriteString("value\n")
+	for i := 0; i < minDataRowsRequired; i++ {
+		_ = sb.WriteByte(0xff)
+		_ = sb.WriteByte('\n')
+	}
+
+	_, err := InferCSVSchema(strings.NewReader(sb.String()))
+	if err == nil {
+		t.Fatal("expected error for invalid UTF-8 in a parseable data row")
 	}
 	if !strings.Contains(err.Error(), "UTF-8") {
 		t.Errorf("expected UTF-8 error, got: %v", err)

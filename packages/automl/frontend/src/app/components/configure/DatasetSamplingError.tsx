@@ -34,6 +34,7 @@ export default function DatasetSamplingError({
       isInline
       title="Unable to sample document data"
       data-testid="dataset-sampling-error"
+      aria-busy={isRetrying}
     >
       An error occurred while sampling data from this document.{' '}
       {onRetry ? (
@@ -49,6 +50,11 @@ export default function DatasetSamplingError({
         </Button>
       ) : (
         'Select the file again'
+      )}
+      {isRetrying && (
+        <span role="status" aria-live="polite">
+          Retrying sample…
+        </span>
       )}
       , or upload a different document.
     </Alert>

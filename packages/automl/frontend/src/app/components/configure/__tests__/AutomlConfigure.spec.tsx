@@ -499,6 +499,41 @@ describe('AutomlConfigure', () => {
     expect(screen.getByRole('button', { name: accordion })).toHaveTextContent(file);
   });
 
+  it('should report automatic-mode training sampling failures as submission-blocking', async () => {
+    const onDatasetSamplingBlockedChange = jest.fn();
+    mockuseS3GetFileSchemaQuery.mockImplementation(
+      (_namespace, _secret, _bucket, key) =>
+        ({
+          data: key === 'train.csv' ? [] : MOCK_COLUMNS,
+          error: key === 'train.csv' ? new Error('Sample failed') : null,
+          isLoading: false,
+          isFetching: false,
+          resetSchemaCache: mockResetSchemaCache,
+        }) as unknown as ReturnType<typeof useS3GetFileSchemaQuery>,
+    );
+
+    renderWithQueryClient(
+      <AutomlConfigure
+        initialInputDataSecret={{
+          uuid: 'secret-1',
+          name: 'Test Secret 1',
+          data: { AWS_S3_BUCKET: 'test-bucket-1' },
+          type: 's3',
+          invalid: false,
+        }}
+        onDatasetSamplingBlockedChange={onDatasetSamplingBlockedChange}
+      />,
+      {
+        dataset_split_mode: 'auto',
+        train_data_secret_name: 'Test Secret 1',
+        train_data_bucket_name: 'test-bucket-1',
+        train_data_file_key: 'train.csv',
+      },
+    );
+
+    await waitFor(() => expect(onDatasetSamplingBlockedChange).toHaveBeenCalledWith(true));
+  });
+
   describe('initial state - no secret selected', () => {
     it('should track a successfully created connection through the shared modal', async () => {
       renderComponent();
@@ -1330,14 +1365,15 @@ describe('AutomlConfigure', () => {
       const countCallsBeforeNavigation = rowCountQuery.mock.calls.length;
       mockUseParams.mockReturnValue({ namespace: 'other-namespace' });
       rerender(<AutomlConfigure />);
-      jest
+      const explorerCallsAfterNavigation = jest
         .mocked(S3FileExplorer)
-        .mock.calls.slice(explorerCallsBeforeNavigation)
-        .forEach(([props]) => {
-          expect(props.namespace).toBe('other-namespace');
-          expect(props.s3SecretName).not.toBe('Test Secret 1');
-          expect(props.bucket).not.toBe('test-bucket-1');
-        });
+        .mock.calls.slice(explorerCallsBeforeNavigation);
+      expect(explorerCallsAfterNavigation).not.toHaveLength(0);
+      explorerCallsAfterNavigation.forEach(([props]) => {
+        expect(props.namespace).toBe('other-namespace');
+        expect(props.s3SecretName).not.toBe('Test Secret 1');
+        expect(props.bucket).not.toBe('test-bucket-1');
+      });
       const callsAfterNavigation = [
         ...mockuseS3GetFileSchemaQuery.mock.calls.slice(schemaCallsBeforeNavigation),
         ...rowCountQuery.mock.calls.slice(countCallsBeforeNavigation),
@@ -1376,6 +1412,28 @@ describe('AutomlConfigure', () => {
         '',
         false,
       );
+    });
+
+    it('should ignore a delayed explorer selection from a previous dataset scope', () => {
+      const explorer = jest.mocked(S3FileExplorer);
+      const { rerender } = renderComponent();
+      fireEvent.click(screen.getByTestId('aws-secret-selector-select-secret-1'));
+      fireEvent.click(screen.getByTestId('browse-bucket-button'));
+
+      const staleOnSelectFiles = explorer.mock.calls.at(-1)?.[0]?.onSelectFiles;
+      if (!staleOnSelectFiles) {
+        throw new Error('Expected an open file explorer selection callback');
+      }
+
+      mockUseParams.mockReturnValue({ namespace: 'other-namespace' });
+      rerender(<AutomlConfigure />);
+      act(() => {
+        staleOnSelectFiles([{ path: '/stale.csv', name: 'stale.csv', type: 'csv' }]);
+      });
+
+      fireEvent.click(screen.getByTestId('dataset-split-separate'));
+      expect(screen.getByTestId('training-data-accordion-toggle')).toHaveTextContent('Incomplete');
+      expect(screen.queryByText('stale.csv')).not.toBeInTheDocument();
     });
 
     it('should remove the selected file when the remove button is clicked', () => {
@@ -1995,6 +2053,34 @@ describe('AutomlConfigure', () => {
         expect(mockS3MutateAsync).not.toHaveBeenCalled();
         expect(toggle).toHaveTextContent(dataset === 'training' ? 'data.csv' : 'test.csv');
         expect(screen.queryByText('stale.csv')).not.toBeInTheDocument();
+      },
+    );
+
+    it.each(['training', 'test'] as const)(
+      'should ignore a delayed rejected %s drop after leaving upload mode',
+      async (dataset) => {
+        renderComponent();
+        fireEvent.click(screen.getByTestId('aws-secret-selector-select-secret-1'));
+        fireEvent.click(screen.getByTestId('dataset-split-separate'));
+        const prefix = `${dataset}-data`;
+        const toggle = screen.getByTestId(`${prefix}-accordion-toggle`);
+        if (toggle.getAttribute('aria-expanded') !== 'true') {
+          fireEvent.click(toggle);
+        }
+        fireEvent.click(
+          within(screen.getByTestId(`${prefix}-source-upload-toggle`)).getByRole('button'),
+        );
+        fireEvent.drop(screen.getByTestId(`${prefix}-upload-zone`), {
+          dataTransfer: mockDataTransferForDrop([
+            new File(['rows'], 'stale.txt', { type: 'text/plain' }),
+          ]),
+        });
+        fireEvent.click(
+          within(screen.getByTestId(`${prefix}-source-select-toggle`)).getByRole('button'),
+        );
+
+        await act(async () => undefined);
+        expect(mockNotificationError).not.toHaveBeenCalled();
       },
     );
 

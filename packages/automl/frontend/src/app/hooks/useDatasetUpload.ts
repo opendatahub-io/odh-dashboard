@@ -118,6 +118,9 @@ export default function useDatasetUpload({
     (acceptedFiles: File[], fileRejections: FileRejection[]) => {
       const outcome = resolveSingleFileDropOutcome(acceptedFiles, fileRejections);
       if (outcome.kind === 'reject') {
+        if (!namespace || !connection.isActive || activeConnectionRef.current !== connection) {
+          return;
+        }
         const payload = getTrainingDataDropRejectedNotification(outcome.fileRejections);
         if (payload) {
           notification.error(payload.title, payload.description);
@@ -126,7 +129,7 @@ export default function useDatasetUpload({
         void uploadFile(outcome.file);
       }
     },
-    [notification, uploadFile],
+    [connection, namespace, notification, uploadFile],
   );
 
   return { uploadFile, processDrop };

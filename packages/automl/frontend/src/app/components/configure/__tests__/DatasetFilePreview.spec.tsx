@@ -151,4 +151,36 @@ describe('DatasetFilePreview accessibility in a stack', () => {
       expect(screen.queryByRole('button', { name: 'Outside the dialogs' })).not.toBeInTheDocument();
     },
   );
+
+  it('should replace preview rows when the file identity changes', () => {
+    const replacementSample: DatasetSample = {
+      ...sample,
+      sampleRows: Array.from({ length: 25 }, (_, index) => [`replacement-${index + 1}`]),
+    };
+    jest.mocked(useS3GetFileSchemaQuery).mockImplementation(
+      (_namespace, _secretName, _bucket, fileKey) =>
+        ({
+          sample: fileKey === 'replacement.csv' ? replacementSample : sample,
+          isFetching: false,
+        }) as ReturnType<typeof useS3GetFileSchemaQuery>,
+    );
+    const { rerender } = render(
+      <DatasetFilePreview namespace="ns" secretName="s3" fileKey="data.csv" onClose={jest.fn()} />,
+    );
+    expect(screen.getByText('row-1')).toBeInTheDocument();
+
+    rerender(
+      <DatasetFilePreview
+        key="replacement.csv"
+        namespace="ns"
+        secretName="s3"
+        fileKey="replacement.csv"
+        onClose={jest.fn()}
+      />,
+    );
+
+    expect(screen.getByRole('dialog', { name: 'Preview replacement.csv' })).toBeInTheDocument();
+    expect(screen.getByText('replacement-1')).toBeInTheDocument();
+    expect(screen.queryByText('row-1')).not.toBeInTheDocument();
+  });
 });

@@ -185,6 +185,8 @@ function AutomlConfigure({
   const [connectionModalGeneration, setConnectionModalGeneration] = useState<number>();
   const [newConnectionNotLoaded, setNewConnectionNotLoaded] = useState(false);
   const [isFileExplorerOpen, setIsFileExplorerOpen] = useState<boolean>(false);
+  const fileExplorerSelectionGenerationRef = useRef(0);
+  const fileExplorerScopeRef = useRef('');
   const [filePreview, setFilePreview] = useState<{
     fileKey: string;
     scope: string;
@@ -221,6 +223,17 @@ function AutomlConfigure({
   const testDataUploadSeqRef = useRef(0);
   const pendingTestDataCollapseRef = useRef<string>();
   const testDataNativeInputRef = useRef<HTMLInputElement>(null);
+
+  const openFileExplorer = useCallback((target: 'train' | 'test') => {
+    fileExplorerSelectionGenerationRef.current += 1;
+    setFileExplorerTarget(target);
+    setIsFileExplorerOpen(true);
+  }, []);
+
+  const closeFileExplorer = useCallback(() => {
+    fileExplorerSelectionGenerationRef.current += 1;
+    setIsFileExplorerOpen(false);
+  }, []);
 
   useEffect(() => {
     onDatasetUploadChange?.(isTrainingDataFileUploading || isTestDataFileUploading);
@@ -378,16 +391,13 @@ function AutomlConfigure({
     datasetSplitMode === DATASET_SPLIT_SEPARATE ? testQueryFileKey : undefined,
   );
 
+  const isTrainingDatasetSamplingBlocked = Boolean(
+    isFetchingColumns || isTrainingSamplePaused || columnsError,
+  );
   const isDatasetSamplingBlocked =
-    datasetSplitMode === DATASET_SPLIT_SEPARATE &&
-    Boolean(
-      isFetchingColumns ||
-      isTrainingSamplePaused ||
-      columnsError ||
-      testSampleQuery.isFetching ||
-      testSampleQuery.isPaused ||
-      testSampleQuery.error,
-    );
+    isTrainingDatasetSamplingBlocked ||
+    (datasetSplitMode === DATASET_SPLIT_SEPARATE &&
+      Boolean(testSampleQuery.isFetching || testSampleQuery.isPaused || testSampleQuery.error));
   useEffect(() => {
     onDatasetSamplingBlockedChange?.(isDatasetSamplingBlocked);
   }, [isDatasetSamplingBlocked, onDatasetSamplingBlockedChange]);
@@ -460,6 +470,10 @@ function AutomlConfigure({
   const previewFileKey = filePreview?.scope === previewScope ? filePreview.fileKey : undefined;
   const openFilePreview = (fileKey: string, event: React.MouseEvent<HTMLButtonElement>) =>
     setFilePreview({ fileKey, scope: previewScope, trigger: event.currentTarget });
+  const fileExplorerScope = `${namespace}/${datasetSecretName}/${datasetBucketName}/${datasetSplitMode}/${fileExplorerTarget}/${trainDataFileKey}/${testDataFileKey ?? ''}`;
+  useLayoutEffect(() => {
+    fileExplorerScopeRef.current = fileExplorerScope;
+  }, [fileExplorerScope]);
 
   const {
     data: trainingRowCountSnapshot,
@@ -736,6 +750,7 @@ function AutomlConfigure({
   ) => {
     setValue('dataset_split_mode', mode, { shouldValidate: true });
     if (mode === DATASET_SPLIT_AUTO) {
+      setFilePreview(undefined);
       testDataUploadSeqRef.current += 1;
       setIsTestDataFileUploading(false);
       setValue('test_data_file_key', '', { shouldValidate: true });
@@ -807,6 +822,8 @@ function AutomlConfigure({
       </ConfigureFormGroup>
     </StackItem>
   );
+
+  const fileExplorerSelectionGeneration = fileExplorerSelectionGenerationRef.current;
 
   if (!namespace) {
     return <Navigate to={automlExperimentsPathname} replace />;
@@ -939,10 +956,7 @@ function AutomlConfigure({
                             selectedFile={selectedTrainingDataFile}
                             sourceMode={trainingDataSourceMode}
                             onSourceModeChange={setTrainingDataSourceMode}
-                            onBrowse={() => {
-                              setFileExplorerTarget('train');
-                              setIsFileExplorerOpen(true);
-                            }}
+                            onBrowse={() => openFileExplorer('train')}
                             onRemoveSelection={() => {
                               setSelectedTrainingDataFile(undefined);
                               setValue('train_data_file_key', '', {
@@ -1108,6 +1122,8 @@ function AutomlConfigure({
                                         <FlexItem
                                           id="training-data-filename"
                                           className="pf-v6-u-min-width pf-v6-u-text-truncate"
+                                          onMouseEnter={() => setFocusedDataset('training')}
+                                          onMouseLeave={() => setFocusedDataset(undefined)}
                                         >
                                           {selectedTrainingDataFile?.name ??
                                             (trainDataFileKey || 'Incomplete')}
@@ -1121,7 +1137,6 @@ function AutomlConfigure({
                                     position="top"
                                     trigger="mouseenter"
                                     isVisible={focusedDataset === 'training'}
-                                    aria="none"
                                     content={selectedTrainingDataFile?.name ?? trainDataFileKey}
                                     triggerRef={() =>
                                       document.getElementById('training-data-filename')!
@@ -1165,10 +1180,7 @@ function AutomlConfigure({
                                           selectedFile={selectedTrainingDataFile}
                                           sourceMode={trainingDataSourceMode}
                                           onSourceModeChange={setTrainingDataSourceMode}
-                                          onBrowse={() => {
-                                            setFileExplorerTarget('train');
-                                            setIsFileExplorerOpen(true);
-                                          }}
+                                          onBrowse={() => openFileExplorer('train')}
                                           onRemoveSelection={() => {
                                             setSelectedTrainingDataFile(undefined);
                                             setValue('train_data_file_key', '', {
@@ -1258,6 +1270,8 @@ function AutomlConfigure({
                                         <FlexItem
                                           id="test-data-filename"
                                           className="pf-v6-u-min-width pf-v6-u-text-truncate"
+                                          onMouseEnter={() => setFocusedDataset('test')}
+                                          onMouseLeave={() => setFocusedDataset(undefined)}
                                         >
                                           {selectedTestDataFile?.name ??
                                             (testDataFileKey || 'Incomplete')}
@@ -1271,7 +1285,6 @@ function AutomlConfigure({
                                     position="top"
                                     trigger="mouseenter"
                                     isVisible={focusedDataset === 'test'}
-                                    aria="none"
                                     content={selectedTestDataFile?.name ?? testDataFileKey}
                                     triggerRef={() =>
                                       document.getElementById('test-data-filename')!
@@ -1315,10 +1328,7 @@ function AutomlConfigure({
                                           selectedFile={selectedTestDataFile}
                                           sourceMode={testDataSourceMode}
                                           onSourceModeChange={setTestDataSourceMode}
-                                          onBrowse={() => {
-                                            setFileExplorerTarget('test');
-                                            setIsFileExplorerOpen(true);
-                                          }}
+                                          onBrowse={() => openFileExplorer('test')}
                                           onRemoveSelection={() => {
                                             setSelectedTestDataFile(undefined);
                                             setValue('test_data_file_key', '', {
@@ -1389,6 +1399,12 @@ function AutomlConfigure({
                               isCovered={Boolean(previewFileKey)}
                               hasError={Boolean(columnsError || testSampleQuery.error)}
                               onViewFile={openFilePreview}
+                              onRetry={() => {
+                                void Promise.all([
+                                  refetchTrainingSample(),
+                                  testSampleQuery.refetch(),
+                                ]);
+                              }}
                             />
                           </StackItem>
                         </>
@@ -1823,8 +1839,14 @@ function AutomlConfigure({
         namespace={namespace}
         s3SecretName={datasetSecretName}
         isOpen={isFileExplorerOpen}
-        onClose={() => setIsFileExplorerOpen(false)}
+        onClose={closeFileExplorer}
         onSelectFiles={(files) => {
+          if (
+            fileExplorerSelectionGeneration !== fileExplorerSelectionGenerationRef.current ||
+            fileExplorerScope !== fileExplorerScopeRef.current
+          ) {
+            return;
+          }
           if (files.length > 0) {
             const file = files[0];
             const filePath = file.path.replace(/^\//, '');

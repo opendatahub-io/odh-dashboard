@@ -47,6 +47,7 @@ type Props = {
   hasError: boolean;
   isCovered?: boolean;
   onViewFile: (fileKey: string, event: React.MouseEvent<HTMLButtonElement>) => void;
+  onRetry?: () => void;
 };
 
 function DatasetCompatibilityCheck({
@@ -59,6 +60,7 @@ function DatasetCompatibilityCheck({
   hasError,
   isCovered = false,
   onViewFile,
+  onRetry,
 }: Props): React.JSX.Element | null {
   const [openSamples, setOpenSamples] = React.useState<{
     training: DatasetSample;
@@ -73,15 +75,17 @@ function DatasetCompatibilityCheck({
   );
   const hasReadySamples = hasCurrentSamples && !isChecking && !isPaused && !hasError;
   // Retain the latest completed pair so a later failed/empty refresh cannot rewind the dialog.
-  if (
-    openSamples &&
-    hasReadySamples &&
-    currentTraining &&
-    currentTest &&
-    (openSamples.training !== currentTraining || openSamples.test !== currentTest)
-  ) {
-    setOpenSamples({ training: currentTraining, test: currentTest });
-  }
+  React.useEffect(() => {
+    if (
+      openSamples &&
+      hasReadySamples &&
+      currentTraining &&
+      currentTest &&
+      (openSamples.training !== currentTraining || openSamples.test !== currentTest)
+    ) {
+      setOpenSamples({ training: currentTraining, test: currentTest });
+    }
+  }, [currentTest, currentTraining, hasReadySamples, openSamples]);
   // Preserve the open dialog and its child portal if a refetch returns an empty file.
   const training = hasReadySamples ? currentTraining : openSamples?.training;
   const test = hasReadySamples ? currentTest : openSamples?.test;
@@ -182,8 +186,19 @@ function DatasetCompatibilityCheck({
                     variant="danger"
                     title="Compatibility check could not be refreshed"
                   >
-                    The displayed comparison uses previously sampled data. Close this view and retry
-                    sampling the files.
+                    The displayed comparison uses previously sampled data.{' '}
+                    {onRetry ? (
+                      <Button
+                        variant="link"
+                        isInline
+                        onClick={onRetry}
+                        data-testid="dataset-compatibility-retry"
+                      >
+                        Retry sampling
+                      </Button>
+                    ) : (
+                      'Close this view and retry sampling the files.'
+                    )}
                   </Alert>
                 </StackItem>
               )}

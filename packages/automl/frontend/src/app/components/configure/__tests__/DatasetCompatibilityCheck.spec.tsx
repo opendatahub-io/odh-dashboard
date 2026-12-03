@@ -171,6 +171,17 @@ describe('DatasetCompatibilityCheck', () => {
     );
   });
 
+  it('should offer an inline retry after a refresh failure', () => {
+    const input = props();
+    const onRetry = jest.fn();
+    const { rerender } = render(<DatasetCompatibilityCheck {...input} onRetry={onRetry} />);
+    fireEvent.click(screen.getByRole('button', { name: 'View details' }));
+    rerender(<DatasetCompatibilityCheck {...input} hasError onRetry={onRetry} />);
+
+    fireEvent.click(screen.getByTestId('dataset-compatibility-retry'));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
   it.each(['training', 'test'] as const)(
     'should keep a completed pair while the %s sample refreshes first',
     (firstDataset) => {

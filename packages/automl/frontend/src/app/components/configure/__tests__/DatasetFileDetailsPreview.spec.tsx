@@ -59,6 +59,54 @@ describe('DatasetFileDetailsPreview', () => {
     expect(screen.queryByText('row-20')).not.toBeInTheDocument();
   });
 
+  it('should replace embedded preview rows when the file identity changes', () => {
+    const replacementSample = {
+      columns: [{ name: 'value', type: 'string', task_type: 'multiclass' as const }],
+      sampleRows: [['replacement-1'], ['replacement-2'], ['replacement-3']],
+      sampleSize: 3,
+      parseWarnings: 0,
+    };
+    jest.mocked(useS3GetFileSchemaQuery).mockImplementation(
+      (_namespace, _secretName, _bucket, fileKey) =>
+        ({
+          sample:
+            fileKey === 'replacement.csv'
+              ? replacementSample
+              : {
+                  columns: [{ name: 'value', type: 'string', task_type: 'multiclass' }],
+                  sampleRows: [['first'], ['second'], ['third']],
+                  sampleSize: 3,
+                  parseWarnings: 0,
+                },
+          isFetching: false,
+        }) as ReturnType<typeof useS3GetFileSchemaQuery>,
+    );
+    const { rerender } = render(
+      <DatasetFileDetailsPreview
+        namespace="ns"
+        secretName="s3"
+        fileKey="data.csv"
+        onViewFile={jest.fn()}
+      />,
+    );
+    expect(screen.getByRole('grid', { name: 'Sample of data.csv' })).toHaveTextContent('first');
+
+    rerender(
+      <DatasetFileDetailsPreview
+        key="replacement.csv"
+        namespace="ns"
+        secretName="s3"
+        fileKey="replacement.csv"
+        onViewFile={jest.fn()}
+      />,
+    );
+
+    expect(screen.getByRole('grid', { name: 'Sample of replacement.csv' })).toHaveTextContent(
+      'replacement-1',
+    );
+    expect(screen.queryByText('first')).not.toBeInTheDocument();
+  });
+
   it.each([DatasetFileDetailsPreview, DatasetFilePreview])(
     'should wait for a connection without showing an unavailable preview',
     (Preview) => {

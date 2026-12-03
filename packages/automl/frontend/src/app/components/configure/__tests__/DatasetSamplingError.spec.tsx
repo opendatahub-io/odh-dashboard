@@ -19,4 +19,18 @@ describe('DatasetSamplingError', () => {
     expect(screen.queryByText(/at least 100 data rows/)).not.toBeInTheDocument();
     expect(screen.queryByTestId('dataset-sampling-retry')).not.toBeInTheDocument();
   });
+
+  it('should announce retry progress accessibly', () => {
+    render(
+      <DatasetSamplingError
+        error={new Error('temporary sampling failure')}
+        onRetry={jest.fn()}
+        isRetrying
+      />,
+    );
+
+    expect(screen.getByTestId('dataset-sampling-error')).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByRole('status')).toHaveTextContent('Retrying sample');
+    expect(screen.getByTestId('dataset-sampling-retry')).toBeDisabled();
+  });
 });
