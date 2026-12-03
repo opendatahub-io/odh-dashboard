@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { execFileSync } from 'child_process';
 import type { SharedModuleMetadata } from '../shared-modules-meta.ts';
 import type { RuntimeOdhPackages, WorkspacePackageInfo } from '../getRuntimeOdhPackages.ts';
 
@@ -421,6 +422,31 @@ describe('OdhFederationPlugin share policy', () => {
     });
     expect(lastConfig?.shared['@odh-dashboard/maas'].import).toBeUndefined();
     expect(lastConfig?.shared['@patternfly/react-table'].import).toBeUndefined();
+  });
+
+  it.each([true, false])('shares the watch provider and hook (isHost: %s)', (isHost) => {
+    const uiCorePackage = JSON.parse(
+      fs.readFileSync(path.resolve(__dirname, '../../../../ui-core/package.json'), 'utf8'),
+    ) as WorkspacePackageInfo;
+    const workspacePackages = [
+      { name: 'odh-dashboard-frontend', dependencies: { [uiCorePackage.name]: '*' } },
+      uiCorePackage,
+    ];
+    jest.mocked(execFileSync).mockReturnValueOnce(JSON.stringify(workspacePackages));
+
+    new CapturePlugin({ name: isHost ? 'host' : 'modelServing', isHost }).apply({
+      options: { context: root },
+    });
+
+    const expected = {
+      singleton: true,
+      requiredVersion: '*',
+      ...(!isHost && { import: false }),
+    };
+    expect(lastConfig?.shared['@odh-dashboard/ui-core/hooks/useK8sWatchResourceList']).toEqual(
+      expected,
+    );
+    expect(lastConfig?.shared['@odh-dashboard/ui-core/watch']).toEqual(expected);
   });
 
   it('plugin-computed shared entries take precedence over additionalShared', () => {

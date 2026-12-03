@@ -6,6 +6,8 @@ import ManageCollectionsModal from '~/app/components/ManageCollectionsModal';
 import * as dataRegistryApi from '~/app/api/dataRegistry';
 import { useAssets } from '~/app/hooks/useAssets';
 import { useCollections } from '~/app/hooks/useCollections';
+import { DataRegistryApiError } from '~/app/api/dataRegistry';
+import { grantedRegistryAccess, registryPermissionDeniedMessage } from '~/app/utilities/access';
 
 jest.mock('~/app/hooks/useAssets', () => ({
   useAssets: jest.fn(),
@@ -36,6 +38,7 @@ describe('ManageCollectionsModal', () => {
     isOpen: true,
     onClose: jest.fn(),
     project: 'test-project',
+    access: grantedRegistryAccess(),
     onRefresh: jest.fn(),
   };
 
@@ -409,5 +412,30 @@ describe('ManageCollectionsModal', () => {
     expect(mockRenameCollection).toHaveBeenCalledTimes(1);
     expect(onCollectionRenamed).toHaveBeenCalledTimes(1);
     expect(screen.queryByTestId('edit-collection-name-with-assets')).not.toBeInTheDocument();
+  });
+
+  it('explains a forbidden collection create and keeps the draft', async () => {
+    const user = userEvent.setup();
+    const refresh = jest.fn();
+    mockCreateCollection.mockRejectedValue(new DataRegistryApiError('Forbidden', 403));
+    render(
+      <MemoryRouter>
+        <ManageCollectionsModal
+          {...defaultProps}
+          access={{ ...grantedRegistryAccess(), refresh }}
+        />
+      </MemoryRouter>,
+    );
+
+    await user.click(screen.getByTestId('create-collection-button'));
+    await user.type(screen.getByTestId('new-collection-name-input'), 'finance');
+    await user.click(screen.getByTestId('confirm-create-collection'));
+
+    expect(
+      await screen.findByText(registryPermissionDeniedMessage('create', 'a collection')),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId('new-collection-name-input')).toHaveValue('finance');
+    expect(defaultProps.onRefresh).not.toHaveBeenCalled();
+    expect(refresh).toHaveBeenCalled();
   });
 });
