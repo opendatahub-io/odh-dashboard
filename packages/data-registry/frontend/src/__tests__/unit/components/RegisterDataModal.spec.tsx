@@ -16,6 +16,16 @@ import {
 import { mockAssetResponse } from '~/__mocks__/mockAssetResponse';
 import { mockVolumeInfo } from '~/__mocks__/mockVolumeInfo';
 
+let mockDchWizardOnCreated:
+  | ((
+      connection: {
+        metadata: { id: string };
+        resource: { name: string; data_connection_type_id: string };
+      },
+      namespace: string,
+    ) => void | Promise<void>)
+  | undefined;
+
 jest.mock('@odh-dashboard/data-connect-hub/EmbeddableConnectionWizard', () => ({
   __esModule: true,
   default: ({
@@ -33,11 +43,15 @@ jest.mock('@odh-dashboard/data-connect-hub/EmbeddableConnectionWizard', () => ({
         resource: { name: string; data_connection_type_id: string };
       },
       namespace: string,
-    ) => void;
+    ) => void | Promise<void>;
     onClose?: () => void;
     onAvailabilityChange?: (availability: { status: 'unavailable'; reason: 'remote' }) => void;
-  }) =>
-    isOpen ? (
+  }) => {
+    if (!isOpen) {
+      return null;
+    }
+    mockDchWizardOnCreated = onCreated;
+    return (
       <div data-testid="dch-connection-wizard">
         <span data-testid="dch-connection-wizard-namespace">{namespace}</span>
         <button
@@ -64,7 +78,8 @@ jest.mock('@odh-dashboard/data-connect-hub/EmbeddableConnectionWizard', () => ({
           Mark wizard unavailable
         </button>
       </div>
-    ) : null,
+    );
+  },
 }));
 
 jest.mock('~/app/api/dataRegistry');
@@ -102,6 +117,7 @@ describe('RegisterDataModal', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockDchWizardOnCreated = undefined;
     jest.mocked(trackingHook.useDataRegistryTrackEvent).mockReturnValue(mockTrackEvent);
     mockRefreshConnections.mockResolvedValue(mockConnections);
     mockUseConnections.mockReturnValue([
@@ -609,10 +625,11 @@ describe('RegisterDataModal', () => {
     );
   });
 
-  it('should show an unavailable message when the embedded DCH wizard cannot load', async () => {
+  it('should retry an unavailable embedded DCH wizard without losing registration data', async () => {
     const user = userEvent.setup();
     render(<RegisterDataModal {...defaultProps} />);
 
+    await user.type(screen.getByTestId('data-name-input'), 'asset-that-needs-a-connection');
     await user.click(screen.getByTestId('create-connection-button'));
     await user.click(screen.getByTestId('dch-connection-wizard-unavailable-trigger'));
 
@@ -621,6 +638,32 @@ describe('RegisterDataModal', () => {
       'Data Connect Hub is unavailable.',
     );
     expect(screen.queryByTestId('create-connection-button')).not.toBeInTheDocument();
+    await user.click(screen.getByTestId('dch-connection-wizard-retry'));
+
+    expect(screen.getByTestId('dch-connection-wizard')).toBeInTheDocument();
+    expect(screen.getByTestId('data-name-input')).toHaveValue('asset-that-needs-a-connection');
+  });
+
+  it('should ignore DCH connection creation that completes after registration is cancelled', async () => {
+    const user = userEvent.setup();
+    render(<RegisterDataModal {...defaultProps} />);
+
+    await user.click(screen.getByTestId('create-connection-button'));
+    const lateOnCreated = mockDchWizardOnCreated;
+    expect(lateOnCreated).toBeDefined();
+
+    await user.click(screen.getByText('Cancel'));
+    lateOnCreated?.(
+      {
+        metadata: { id: '550e8400-e29b-41d4-a716-446655440001' },
+        resource: { name: 'Late DCH connection', data_connection_type_id: 's3' },
+      },
+      'test-project',
+    );
+
+    expect(screen.getByTestId('data-connection-toggle')).not.toHaveTextContent(
+      'Late DCH connection',
+    );
   });
 
   it('should hide connection creation when the connection lookup falls back to RHOAI', async () => {

@@ -534,4 +534,23 @@ describe('DataRegistryPage UPS project synchronization', () => {
       expect(labelsRefresh).toHaveBeenCalledTimes(1);
     });
   });
+
+  it('should finish the post-registration refresh when connection refresh fails', async () => {
+    const user = userEvent.setup();
+    mockConnectionsRefresh.mockRejectedValueOnce(new Error('Connection refresh failed'));
+    render(
+      <MemoryRouter initialEntries={['/?project=test-project']}>
+        <DataRegistryPage />
+      </MemoryRouter>,
+    );
+
+    await user.click(screen.getByTestId('complete-registration'));
+
+    await waitFor(() => {
+      expect(mockAssetsRefresh).toHaveBeenCalledTimes(1);
+      expect(mockCollectionsRefresh).toHaveBeenCalledTimes(1);
+      expect(mockConnectionsRefresh).toHaveBeenCalledTimes(1);
+      expect(mockLabelsRefresh).toHaveBeenCalledTimes(1);
+    });
+  });
 });

@@ -43,6 +43,10 @@ COPY --chown=default:root packages/plugin-core/ ./packages/plugin-core/
 COPY --chown=default:root packages/analytics/ ./packages/analytics/
 COPY --chown=default:root packages/tsconfig/ ./packages/tsconfig/
 COPY --chown=default:root packages/ui-core/ ./packages/ui-core/
+# The Data Registry UI consumes the public DCH embeddable wizard facade directly.
+# Include its workspace manifest for pnpm resolution and its exported source for bundling.
+COPY --chown=default:root packages/data-connect-hub/package.json ./packages/data-connect-hub/
+COPY --chown=default:root packages/data-connect-hub/frontend/src/ ./packages/data-connect-hub/frontend/src/
 # Copy only the frontend source (not the entire frontend build artifacts) for cross-module imports
 COPY --chown=default:root frontend/src/ ./frontend/src/
 # Copy build scripts required by webpack/jest configs

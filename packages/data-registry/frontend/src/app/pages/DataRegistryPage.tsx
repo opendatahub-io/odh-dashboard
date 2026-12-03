@@ -239,7 +239,7 @@ const DataRegistryPage: React.FC = () => {
   const access = useDataRegistryAccess(selectedProject);
 
   const handleRefresh = React.useCallback(async () => {
-    await Promise.all([
+    await Promise.allSettled([
       assetsRefresh(),
       collectionsRefresh(),
       connectionsRefresh(),

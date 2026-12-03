@@ -77,6 +77,11 @@ type CreatedDchConnection = {
   connection: ConnectionModel;
 };
 
+type ConnectionWizardUnavailableReason = Extract<
+  ConnectionWizardAvailability,
+  { status: 'unavailable' }
+>['reason'];
+
 const getValidLabels = (labels: string[]): string[] => [
   ...new Set(labels.map((label) => label.trim()).filter(Boolean)),
 ];
@@ -198,6 +203,11 @@ const RegisterDataModal: React.FC<RegisterDataModalProps> = ({
   const [isDchConnectionWizardOpen, setIsDchConnectionWizardOpen] = React.useState(false);
   const [isDchConnectionWizardUnavailable, setIsDchConnectionWizardUnavailable] =
     React.useState(false);
+  const [dchConnectionWizardUnavailableReason, setDchConnectionWizardUnavailableReason] =
+    React.useState<ConnectionWizardUnavailableReason>();
+  const dchConnectionWizardSequenceRef = React.useRef(0);
+  const activeDchConnectionWizardRef = React.useRef<number>();
+  const [dchConnectionWizardInstance, setDchConnectionWizardInstance] = React.useState(0);
   const isDchFallback = connectionWarnings.some((warning) => warning.code === 'DCH_FALLBACK');
   const [createdDchConnection, setCreatedDchConnection] = React.useState<CreatedDchConnection>();
   const currentCreatedDchConnection =
@@ -225,8 +235,10 @@ const RegisterDataModal: React.FC<RegisterDataModalProps> = ({
 
   const resetAndClose = React.useCallback(() => {
     form.reset(registerDataDefaults);
+    activeDchConnectionWizardRef.current = undefined;
     setIsDchConnectionWizardOpen(false);
     setIsDchConnectionWizardUnavailable(false);
+    setDchConnectionWizardUnavailableReason(undefined);
     setCreatedDchConnection(undefined);
     setIsSubmitting(false);
     setError('');
@@ -234,27 +246,40 @@ const RegisterDataModal: React.FC<RegisterDataModalProps> = ({
   }, [form, onClose]);
 
   const handleOpenDchConnectionWizard = React.useCallback(() => {
+    const instance = ++dchConnectionWizardSequenceRef.current;
+    activeDchConnectionWizardRef.current = instance;
+    setDchConnectionWizardInstance(instance);
     setIsDchConnectionWizardUnavailable(false);
+    setDchConnectionWizardUnavailableReason(undefined);
     setIsDchConnectionWizardOpen(true);
   }, []);
 
-  const handleCloseDchConnectionWizard = React.useCallback(() => {
+  const handleCloseDchConnectionWizard = React.useCallback((instance: number) => {
+    if (activeDchConnectionWizardRef.current !== instance) {
+      return;
+    }
+    activeDchConnectionWizardRef.current = undefined;
     setIsDchConnectionWizardOpen(false);
   }, []);
 
   const handleDchConnectionWizardAvailabilityChange = React.useCallback(
-    (availability: ConnectionWizardAvailability) => {
+    (instance: number, availability: ConnectionWizardAvailability) => {
+      if (activeDchConnectionWizardRef.current !== instance) {
+        return;
+      }
       if (availability.status === 'unavailable') {
+        activeDchConnectionWizardRef.current = undefined;
         setIsDchConnectionWizardOpen(false);
         setIsDchConnectionWizardUnavailable(true);
+        setDchConnectionWizardUnavailableReason(availability.reason);
       }
     },
     [],
   );
 
   const handleDchConnectionCreated = React.useCallback(
-    (connection: DchConnection, namespace: string) => {
-      if (namespace !== project) {
+    (instance: number, connection: DchConnection, namespace: string) => {
+      if (activeDchConnectionWizardRef.current !== instance || namespace !== project) {
         return;
       }
       const createdConnection: ConnectionModel = {
@@ -376,8 +401,10 @@ const RegisterDataModal: React.FC<RegisterDataModalProps> = ({
       });
       try {
         form.reset(registerDataDefaults);
+        activeDchConnectionWizardRef.current = undefined;
         setIsDchConnectionWizardOpen(false);
         setIsDchConnectionWizardUnavailable(false);
+        setDchConnectionWizardUnavailableReason(undefined);
         setCreatedDchConnection(undefined);
         onCreated();
         onClose();
@@ -427,15 +454,25 @@ const RegisterDataModal: React.FC<RegisterDataModalProps> = ({
               connectionDisplayData={connectionDisplayData}
               connectionAction={
                 <DchConnectionCreator
+                  key={dchConnectionWizardInstance}
                   namespace={project}
                   isOpen={isDchConnectionWizardOpen}
                   isDisabled={isSubmitting}
                   isUnavailable={isDchConnectionWizardUnavailable || isDchFallback}
                   isFallback={isDchFallback}
+                  unavailableReason={dchConnectionWizardUnavailableReason}
                   onOpen={handleOpenDchConnectionWizard}
-                  onClose={handleCloseDchConnectionWizard}
-                  onCreated={handleDchConnectionCreated}
-                  onAvailabilityChange={handleDchConnectionWizardAvailabilityChange}
+                  onRetry={handleOpenDchConnectionWizard}
+                  onClose={() => handleCloseDchConnectionWizard(dchConnectionWizardInstance)}
+                  onCreated={(connection, namespace) =>
+                    handleDchConnectionCreated(dchConnectionWizardInstance, connection, namespace)
+                  }
+                  onAvailabilityChange={(availability) =>
+                    handleDchConnectionWizardAvailabilityChange(
+                      dchConnectionWizardInstance,
+                      availability,
+                    )
+                  }
                 />
               }
               connectionsLoaded={connectionsLoaded}
