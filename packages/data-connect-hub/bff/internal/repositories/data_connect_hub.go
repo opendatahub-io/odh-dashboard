@@ -25,6 +25,9 @@ type DataConnectHubRepository struct {
 }
 
 func NewDataConnectHubRepository(client DataConnectHubHTTPClient, logger *slog.Logger) *DataConnectHubRepository {
+	if logger == nil {
+		logger = slog.Default()
+	}
 	return &DataConnectHubRepository{client: client, logger: logger}
 }
 
