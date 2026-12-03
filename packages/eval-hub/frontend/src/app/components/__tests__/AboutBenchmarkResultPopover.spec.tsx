@@ -344,4 +344,31 @@ describe('AboutBenchmarkResultPopover', () => {
     fireEvent.click(screen.getByTestId('about-result-default-benchmark-0'));
     expect(screen.queryByText(/scored.*against a threshold/)).not.toBeInTheDocument();
   });
+
+  it('should not describe a collection threshold as the benchmark threshold', () => {
+    /* eslint-disable camelcase */
+    const job = mockEvaluationJob({
+      benchmarkId: 'default-benchmark',
+      score: 0.7,
+      resultBenchmarks: [{ id: 'default-benchmark', test: { primary_score: 0.7 } }],
+    });
+    job.collection = { id: 'suite' };
+    job.pass_criteria = { threshold: 0.5 };
+    job.benchmarks = [
+      {
+        id: 'default-benchmark',
+        primary_score: { metric: 'acc', lower_is_better: false },
+      },
+    ];
+    /* eslint-enable camelcase */
+
+    render(
+      <MemoryRouter>
+        <AboutBenchmarkResultPopover benchmarkId="default-benchmark" benchmarkIndex={0} job={job} />
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByTestId('about-result-default-benchmark-0'));
+
+    expect(screen.queryByText(/scored.*against a threshold/)).not.toBeInTheDocument();
+  });
 });

@@ -3,6 +3,7 @@ import {
   EvaluationJob,
   EvaluationJobState,
   HardwareProfileInfo,
+  Provider,
 } from '~/app/types';
 import { CollectionNameMap } from '~/app/hooks/useCollectionNameMap';
 
@@ -110,28 +111,54 @@ export const getJobBenchmarks = (job: EvaluationJob): NonNullable<EvaluationJob[
   if (job.collection?.benchmarks?.length) {
     const collBenchmarks = job.collection.benchmarks;
     const resultsBenchmarks = job.results.benchmarks;
-    if (resultsBenchmarks?.length) {
-      /* eslint-disable camelcase */
-      return resultsBenchmarks.map((rb, rbIdx) => {
-        const config = collBenchmarks.find(
-          (cb, cbIdx) =>
-            cb.id === rb.id && (cb.benchmark_index ?? cbIdx) === (rb.benchmark_index ?? rbIdx),
-        );
-        return {
-          id: rb.id,
-          provider_id: rb.provider_id,
-          benchmark_index: rb.benchmark_index,
-          primary_score: config?.primary_score,
-          pass_criteria: config?.pass_criteria,
-        };
-      });
-      /* eslint-enable camelcase */
-    }
     /* eslint-disable camelcase */
     return collBenchmarks.map((b, i) => ({
       ...b,
-      benchmark_index: b.benchmark_index ?? i,
+      provider_id:
+        resultsBenchmarks?.find(
+          (result, resultIndex) =>
+            result.id === b.id && (result.benchmark_index ?? resultIndex) === i,
+        )?.provider_id ?? b.provider_id,
+      benchmark_index: i,
     }));
+    /* eslint-enable camelcase */
+  }
+  if (job.status.benchmarks?.length) {
+    const statusBenchmarks = job.status.benchmarks.map((status, index) => ({
+      ...status,
+      // eslint-disable-next-line camelcase
+      benchmark_index: status.benchmark_index ?? index,
+    }));
+    /* eslint-disable camelcase */
+    const fromStatus = statusBenchmarks.map((status) => {
+      const result = job.results.benchmarks?.find(
+        (item, resultIndex) =>
+          item.id === status.id && (item.benchmark_index ?? resultIndex) === status.benchmark_index,
+      );
+      return {
+        id: status.id,
+        provider_id: status.provider_id ?? result?.provider_id,
+        benchmark_index: status.benchmark_index,
+      };
+    });
+    const fromResults =
+      job.results.benchmarks?.flatMap((result, resultIndex) => {
+        const benchmarkIndex = result.benchmark_index ?? resultIndex;
+        return statusBenchmarks.some(
+          (status) => status.id === result.id && status.benchmark_index === benchmarkIndex,
+        )
+          ? []
+          : [
+              {
+                id: result.id,
+                provider_id: result.provider_id,
+                benchmark_index: benchmarkIndex,
+              },
+            ];
+      }) ?? [];
+    return [...fromStatus, ...fromResults].toSorted(
+      (a, b) => a.benchmark_index - b.benchmark_index,
+    );
     /* eslint-enable camelcase */
   }
   if (job.results.benchmarks?.length) {
@@ -476,6 +503,83 @@ export const getRunTableResult = (job: EvaluationJob): string => {
   const singleBenchmarkPass =
     total === 1 && !hasBenchmarkPassOutcome && job.results.test?.pass === true ? 1 : 0;
   return `${passed + singleBenchmarkPass}/${total} thresholds met`;
+};
+
+/** The collection summary counts individual benchmark thresholds, never the aggregate job test. */
+export const getBenchmarkThresholdCounts = (
+  job: EvaluationJob,
+): { passed: number; evaluated: number; total: number } => {
+  const results = job.results.benchmarks ?? [];
+  return {
+    passed: results.filter((benchmark) => benchmark.test?.pass === true).length,
+    evaluated: results.filter((benchmark) => benchmark.test?.pass != null).length,
+    total: Math.max(
+      getJobBenchmarks(job).length,
+      job.benchmarks?.length ?? 0,
+      job.collection?.benchmarks?.length ?? 0,
+      job.status.benchmarks?.length ?? 0,
+      results.length,
+    ),
+  };
+};
+
+type BenchmarkResultData = {
+  result?: NonNullable<EvaluationJob['results']['benchmarks']>[number];
+  benchmarkConfig?: NonNullable<EvaluationJob['benchmarks']>[number];
+  providerBenchmark?: NonNullable<Provider['benchmarks']>[number];
+  primaryMetric?: string;
+  threshold?: number;
+  passStatus?: boolean;
+  benchmarkFailed: boolean;
+  failReason?: string;
+  benchmarkName: string;
+};
+
+/** Resolve the result, configuration, and catalog metadata for one benchmark occurrence. */
+export const getBenchmarkResultData = (
+  job: EvaluationJob,
+  benchmarkId: string,
+  benchmarkIndex: number,
+  provider?: Provider,
+): BenchmarkResultData => {
+  const result = job.results.benchmarks?.find(
+    (benchmark, index) =>
+      benchmark.id === benchmarkId && (benchmark.benchmark_index ?? index) === benchmarkIndex,
+  );
+  const benchmarkConfig = getBenchmarkConfig(job, benchmarkId, benchmarkIndex);
+  const providerBenchmark = provider?.benchmarks?.find((benchmark) => benchmark.id === benchmarkId);
+  const primaryMetric =
+    result?.test?.primary_score_metric ??
+    benchmarkConfig?.primary_score?.metric ??
+    providerBenchmark?.primary_score?.metric ??
+    Object.keys(result?.metrics ?? {})
+      .toSorted()
+      .at(0);
+  const configuredThreshold =
+    result?.test?.threshold ??
+    benchmarkConfig?.pass_criteria?.threshold ??
+    (!job.collection ? job.pass_criteria?.threshold : undefined) ??
+    providerBenchmark?.pass_criteria?.threshold;
+  const threshold =
+    typeof configuredThreshold === 'number' && Number.isFinite(configuredThreshold)
+      ? configuredThreshold
+      : undefined;
+  const passStatus = result?.test?.pass;
+  const benchmarkFailed = passStatus == null && isBenchmarkFailed(job, benchmarkId, benchmarkIndex);
+
+  return {
+    result,
+    benchmarkConfig,
+    providerBenchmark,
+    primaryMetric,
+    threshold,
+    passStatus,
+    benchmarkFailed,
+    failReason: benchmarkFailed
+      ? getBenchmarkErrorMessage(job, benchmarkId, benchmarkIndex)
+      : undefined,
+    benchmarkName: providerBenchmark?.name.trim() || getBenchmarkDisplayName(benchmarkId),
+  };
 };
 
 export const getBenchmarkResultScore = (

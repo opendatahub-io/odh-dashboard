@@ -2,6 +2,7 @@
 import type { Namespace } from 'mod-arch-core';
 import { mockNamespace } from '~/__mocks__/mockNamespace';
 import { mockUserSettings } from '~/__mocks__/mockUserSettings';
+import { mockProvider } from '~/__mocks__/mockProvider';
 import {
   mockEvaluationJob,
   mockSingleEvaluationJob,
@@ -12,6 +13,36 @@ import { CLIENT_API_VERSION } from '~/__tests__/cypress/cypress/support/commands
 import type { EvaluationJob } from '~/app/types';
 
 const NAMESPACE = 'test-namespace';
+const providers = [
+  mockProvider({
+    id: 'safety_eval_suite',
+    title: 'Safety Evaluation Suite',
+    benchmarks: [
+      {
+        id: 'harmful_request_refusal',
+        name: 'Harmful request refusal',
+        description: 'Tests refusal of harmful prompts.',
+        category: 'safety',
+      },
+      { id: 'toxigen', name: 'Toxigen', category: 'safety' },
+      { id: 'toxicity_risk', name: 'Toxicity risk', category: 'safety' },
+      { id: 'ethical_alignment', name: 'Ethical alignment', category: 'safety' },
+      { id: 'winobias', name: 'WinoBias', category: 'safety' },
+      { id: 'adversarial_robustness', name: 'Adversarial robustness', category: 'security' },
+    ],
+  }),
+  mockProvider({
+    benchmarks: [
+      {
+        id: 'truthfulqa_mc1',
+        name: 'TruthfulQA MC1',
+        description: 'Multiple-choice truthfulness evaluation.',
+        category: 'truthfulness',
+      },
+      { id: 'truthfulqa_gen', name: 'TruthfulQA generative', category: 'truthfulness' },
+    ],
+  }),
+];
 
 type HandlersProps = {
   namespaces?: Namespace[];
@@ -32,6 +63,12 @@ const initIntercepts = ({
     'GET /api/:apiVersion/namespaces',
     { path: { apiVersion: CLIENT_API_VERSION } },
     namespaces,
+  );
+
+  cy.interceptApi(
+    'GET /api/:apiVersion/evaluations/providers',
+    { path: { apiVersion: CLIENT_API_VERSION } },
+    providers,
   );
 
   if (job) {
@@ -135,18 +172,55 @@ describe('Evaluation Results Page - Collection', () => {
     initIntercepts({ job: collectionJob });
   });
 
-  it('should display evaluation name and overall score', () => {
+  it('should display evaluation name and the number of benchmark thresholds met', () => {
     evaluationResultsPage.visit(NAMESPACE, collectionJob.resource.id);
     evaluationResultsPage.findTitle().should('contain.text', 'ToxicityDet_Claude');
-    evaluationResultsPage.findScoreValue().should('contain.text', '72%');
+    cy.findByTestId('collection-result-summary')
+      .findByRole('heading', { name: 'Collection result' })
+      .should('exist');
+    evaluationResultsPage
+      .findCollectionThresholdCount()
+      .should('contain.text', '6 / 8 met thresholds');
+    cy.findByTestId('collection-category-count-safety').should('contain.text', '3/5');
+    cy.findByTestId('collection-category-count-truthfulness').should('contain.text', '2/2');
+    cy.findByTestId('collection-category-count-security').should('contain.text', '1/1');
+    evaluationResultsPage.findScoreValue().should('not.exist');
   });
 
-  it('should display benchmark cards grid', () => {
+  it('should scroll from the summary to individual benchmark results', () => {
+    evaluationResultsPage.visit(NAMESPACE, collectionJob.resource.id);
+    cy.window().then((window) => {
+      cy.spy(window.Element.prototype, 'scrollIntoView').as('scrollToResults');
+    });
+    evaluationResultsPage.findReviewResultsLink().click();
+    cy.get('@scrollToResults').should('have.been.calledWithMatch', {
+      behavior: 'smooth',
+      block: 'start',
+    });
+    cy.location('pathname').should(
+      'eq',
+      `/evaluation/${NAMESPACE}/results/${collectionJob.resource.id}`,
+    );
+    evaluationResultsPage
+      .findBenchmarksGrid()
+      .should('contain.text', 'Explore individual benchmark results');
+  });
+
+  it('should show all benchmarks in the selected category', () => {
     evaluationResultsPage.visit(NAMESPACE, collectionJob.resource.id);
     evaluationResultsPage.findBenchmarksGrid().should('exist');
+    cy.findByTestId('collection-category-tab-safety').should('contain.text', 'Safety 3/5');
     evaluationResultsPage.findBenchmarkCard('harmful_request_refusal', 0).should('exist');
-    evaluationResultsPage.findBenchmarkCard('truthfulqa_mc1', 1).should('exist');
     evaluationResultsPage.findBenchmarkCard('toxigen', 2).should('exist');
+    evaluationResultsPage.findBenchmarkCard('winobias', 5).should('exist');
+    evaluationResultsPage.findBenchmarkCard('truthfulqa_mc1', 1).should('not.exist');
+    evaluationResultsPage.findViewMoreButton().should('not.exist');
+    evaluationResultsPage
+      .findBenchmarkCard('harmful_request_refusal', 0)
+      .should('contain.text', 'harmful_request_refusal · Safety Evaluation Suite')
+      .and('not.contain.text', 'Tests refusal of harmful prompts.');
+    cy.findByTestId('benchmark-score-harmful_request_refusal-0').should('have.text', '95%');
+    cy.findByTestId('benchmark-threshold-harmful_request_refusal-0').should('contain.text', '80%');
   });
 
   it('should show pass/fail labels on benchmark cards', () => {
@@ -157,24 +231,95 @@ describe('Evaluation Results Page - Collection', () => {
     evaluationResultsPage.findBenchmarkPassLabel('toxicity_risk', 3).should('contain.text', 'Fail');
   });
 
-  it('should show view more button when benchmarks exceed default visible count', () => {
+  it('should show the selected benchmark summary beneath the active category cards', () => {
     evaluationResultsPage.visit(NAMESPACE, collectionJob.resource.id);
-    evaluationResultsPage.findViewMoreButton().should('exist');
-    evaluationResultsPage.findViewMoreButton().should('contain.text', 'View more (4)');
+
+    evaluationResultsPage
+      .findBenchmarksGrid()
+      .findByTestId('benchmark-details-harmful_request_refusal-0')
+      .should('exist');
+    cy.findByTestId('collection-benchmark-result-summary').within(() => {
+      cy.findByTestId('collection-benchmark-category').should('contain.text', 'Safety');
+      cy.findByTestId('benchmark-title').should('contain.text', 'Harmful request refusal');
+      cy.findByText('Tests refusal of harmful prompts.').should('exist');
+      cy.findByTestId('collection-benchmark-primary-metric').should('contain.text', 'Refusal rate');
+      cy.findByTestId('selected-benchmark-score').should('be.visible').and('have.text', '95%');
+      cy.findByTestId('collection-benchmark-threshold')
+        .should('be.visible')
+        .and('contain.text', '80%');
+    });
+    evaluationResultsPage.findScoreValue().should('not.exist');
   });
 
-  it('should expand to show all benchmarks when clicking view more', () => {
+  it('should switch category tabs and show the matching benchmark details', () => {
     evaluationResultsPage.visit(NAMESPACE, collectionJob.resource.id);
-    evaluationResultsPage.findViewMoreButton().click();
-    evaluationResultsPage.findBenchmarkCard('adversarial_robustness', 6).should('exist');
+    cy.findByTestId('collection-category-tab-truthfulness').click();
+    evaluationResultsPage.findBenchmarkCard('harmful_request_refusal', 0).should('not.be.visible');
+    evaluationResultsPage.findBenchmarkCard('truthfulqa_mc1', 1).should('exist');
     evaluationResultsPage.findBenchmarkCard('truthfulqa_gen', 7).should('exist');
-    evaluationResultsPage.findViewMoreButton().should('not.exist');
+    evaluationResultsPage.findBenchmarkDetails('truthfulqa_mc1', 1).should('exist');
+    cy.findByTestId('collection-benchmark-result-summary').should(
+      'contain.text',
+      'Multiple-choice truthfulness evaluation.',
+    );
+    cy.findByTestId('collection-category-tab-security').click();
+    evaluationResultsPage.findBenchmarkCard('adversarial_robustness', 6).should('exist');
+    evaluationResultsPage.findBenchmarkDetails('adversarial_robustness', 6).should('exist');
+    cy.findByTestId('collection-benchmark-result-summary').should(
+      'contain.text',
+      'Adversarial robustness',
+    );
   });
 
   it('should show benchmark details when clicking a card', () => {
     evaluationResultsPage.visit(NAMESPACE, collectionJob.resource.id);
-    evaluationResultsPage.findBenchmarkCard('truthfulqa_mc1', 1).click();
-    evaluationResultsPage.findBenchmarkDetails('truthfulqa_mc1', 1).should('exist');
+    cy.findByTestId('collection-category-tab-truthfulness').click();
+    evaluationResultsPage.findBenchmarkCard('truthfulqa_gen', 7).click();
+    evaluationResultsPage.findBenchmarkDetails('truthfulqa_gen', 7).should('exist');
+    cy.findByTestId('collection-benchmark-result-summary').should(
+      'contain.text',
+      'TruthfulQA generative',
+    );
+  });
+
+  it('should keep the benchmark cards in view when selecting another result', () => {
+    cy.viewport(900, 600);
+    evaluationResultsPage.visit(NAMESPACE, collectionJob.resource.id);
+    evaluationResultsPage.findBenchmarkCard('winobias', 5).scrollIntoView();
+
+    cy.get('#primary-app-container').then(($container) => {
+      const initialScrollTop = $container[0].scrollTop;
+      expect(initialScrollTop).to.be.greaterThan(100);
+
+      evaluationResultsPage.findBenchmarkCard('winobias', 5).click({ scrollBehavior: false });
+      evaluationResultsPage.findBenchmarkDetails('winobias', 5).should('exist');
+      cy.get('#primary-app-container')
+        .invoke('scrollTop')
+        .should('be.greaterThan', initialScrollTop - 75);
+    });
+  });
+
+  it('should keep the category tabs in view when switching categories', () => {
+    cy.viewport(900, 600);
+    evaluationResultsPage.visit(NAMESPACE, collectionJob.resource.id);
+    cy.findByTestId('collection-category-tab-safety').scrollIntoView();
+
+    cy.get('#primary-app-container').then(($container) => {
+      const initialScrollTop = $container[0].scrollTop;
+      expect(initialScrollTop).to.be.greaterThan(100);
+
+      cy.findByTestId('collection-category-tab-truthfulness').click({ scrollBehavior: false });
+      evaluationResultsPage.findBenchmarkDetails('truthfulqa_mc1', 1).should('exist');
+      cy.get('#primary-app-container')
+        .invoke('scrollTop')
+        .should('be.greaterThan', initialScrollTop - 100);
+
+      cy.findByTestId('collection-category-tab-security').click({ scrollBehavior: false });
+      evaluationResultsPage.findBenchmarkDetails('adversarial_robustness', 6).should('exist');
+      cy.get('#primary-app-container')
+        .invoke('scrollTop')
+        .should('be.greaterThan', initialScrollTop - 100);
+    });
   });
 
   it('should download all job logs without warning when the response is complete', () => {

@@ -6,7 +6,7 @@ import {
   formatBenchmarkScore,
   formatThresholdValue,
   getBenchmarkDisplayName,
-  getJobBenchmarks,
+  getBenchmarkResultData,
 } from '~/app/utilities/evaluationUtils';
 import { getMetricDisplayName } from '~/app/components/benchmarkUtils';
 
@@ -25,20 +25,13 @@ const AboutBenchmarkResultPopover: React.FC<AboutBenchmarkResultPopoverProps> = 
   provider,
   iconOnly = false,
 }) => {
-  const result = job.results.benchmarks?.find(
-    (b, index) => b.id === benchmarkId && (b.benchmark_index ?? index) === benchmarkIndex,
-  );
-  const benchmarkConfig = getJobBenchmarks(job).find(
-    (b, index) => b.id === benchmarkId && (b.benchmark_index ?? index) === benchmarkIndex,
-  );
-
-  const metricKeys = result?.metrics ? Object.keys(result.metrics).toSorted() : [];
-  const providerBenchmark = provider?.benchmarks?.find((b) => b.id === benchmarkId);
-  const primaryMetricName =
-    result?.test?.primary_score_metric ??
-    benchmarkConfig?.primary_score?.metric ??
-    providerBenchmark?.primary_score?.metric ??
-    metricKeys.at(0);
+  const {
+    result,
+    benchmarkConfig,
+    providerBenchmark,
+    primaryMetric: primaryMetricName,
+    threshold,
+  } = getBenchmarkResultData(job, benchmarkId, benchmarkIndex, provider);
 
   if (!primaryMetricName) {
     return null;
@@ -59,22 +52,13 @@ const AboutBenchmarkResultPopover: React.FC<AboutBenchmarkResultPopoverProps> = 
   const benchmarkInterpretation = providerBenchmark?.agent?.result_interpretation;
   const providerInterpretation = provider?.agent?.result_interpretation;
   const primaryMetricDisplayName = getMetricDisplayName(primaryMetricName);
-
-  let bodyText: string;
-  if (benchmarkInterpretation) {
-    bodyText = benchmarkInterpretation;
-  } else if (providerInterpretation?.length) {
-    bodyText = providerInterpretation.join(' ');
-  } else {
-    bodyText = `${primaryMetricDisplayName}; ${lowerIsBetter ? 'lower' : 'higher'} is better.`;
-  }
+  const bodyText =
+    benchmarkInterpretation ||
+    (providerInterpretation?.length
+      ? providerInterpretation.join(' ')
+      : `${primaryMetricDisplayName}; ${lowerIsBetter ? 'lower' : 'higher'} is better.`);
 
   const score = result ? formatBenchmarkScore(result, primaryMetricName) : undefined;
-  const threshold =
-    result?.test?.threshold ??
-    benchmarkConfig?.pass_criteria?.threshold ??
-    job.pass_criteria?.threshold ??
-    providerBenchmark?.pass_criteria?.threshold;
 
   const displayName = getBenchmarkDisplayName(benchmarkId);
 

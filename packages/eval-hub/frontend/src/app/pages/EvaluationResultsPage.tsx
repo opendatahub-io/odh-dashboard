@@ -12,6 +12,9 @@ import {
   ModalBody,
   ModalHeader,
   Spinner,
+  Tab,
+  TabTitleText,
+  Tabs,
   Title,
 } from '@patternfly/react-core';
 import { CalendarAltIcon, ListIcon, OutlinedClockIcon } from '@patternfly/react-icons';
@@ -25,6 +28,7 @@ import './EvaluationResultsPage.scss';
 import { evaluationRunsRoute, evaluationsBaseRoute, projectHomeRoute } from '~/app/routes';
 import { useEvaluationJob } from '~/app/hooks/useEvaluationJob';
 import { useCollectionNameMap } from '~/app/hooks/useCollectionNameMap';
+import { useProviders } from '~/app/hooks/useProviders';
 import useDarkMode from '~/app/hooks/useDarkMode';
 import aiModelIconDark from '~/app/bgimages/ai-model-white.svg';
 import aiModelIconLight from '~/app/bgimages/ai-model.svg';
@@ -41,9 +45,11 @@ import {
 } from '~/app/utilities/evaluationUtils';
 import BenchmarkResultCard from '~/app/components/BenchmarkResultCard';
 import BenchmarkResultDetails from '~/app/components/BenchmarkResultDetails';
-import SingleBenchmarkResultSummary from '~/app/components/SingleBenchmarkResultSummary';
+import BenchmarkResultSummary from '~/app/components/BenchmarkResultSummary';
+import CollectionResultSummary from '~/app/components/CollectionResultSummary';
 import MlflowRunTabs from '~/app/components/MlflowRunTabs';
 import LabelHelpPopover from '~/app/components/LabelHelpPopover';
+import { getCollectionResultCategories } from '~/app/utilities/collectionResultCategories';
 import { EVAL_HUB_EVENTS } from '~/app/tracking/evalhubTrackingConstants';
 import { useEvalHubTracking } from '~/app/tracking/useEvalHubTracking';
 
@@ -63,6 +69,20 @@ const EvaluationResultsPage: React.FC = () => {
   } = useModularArchContext();
 
   const benchmarks = React.useMemo(() => (job ? getJobBenchmarks(job) : []), [job]);
+  const benchmarkProviderIds = React.useMemo(
+    () =>
+      benchmarks.map((benchmark, index) => {
+        const resolvedIndex = benchmark.benchmark_index ?? index;
+        return (
+          job?.results.benchmarks?.find(
+            (result, resultIndex) =>
+              result.id === benchmark.id &&
+              (result.benchmark_index ?? resultIndex) === resolvedIndex,
+          )?.provider_id ?? benchmark.provider_id
+        );
+      }),
+    [benchmarks, job?.results.benchmarks],
+  );
 
   // Composite key = "id:benchmark_index" when index is present, else "id:listIndex".
   // Guarantees uniqueness even when the same benchmark id appears multiple times.
@@ -73,9 +93,18 @@ const EvaluationResultsPage: React.FC = () => {
 
   const isDarkMode = useDarkMode();
   const { collectionNameMap } = useCollectionNameMap();
+  const { providers, loaded: providersLoaded } = useProviders(namespace ?? '');
   const [selectedBenchmarkKey, setSelectedBenchmarkKey] = React.useState<string | null>(null);
+  const [selectedCategoryKey, setSelectedCategoryKey] = React.useState<string | null>(null);
   const [showAllBenchmarks, setShowAllBenchmarks] = React.useState(false);
   const [showStatusModal, setShowStatusModal] = React.useState(false);
+  const collectionCategories = React.useMemo(
+    () => (job?.collection && providersLoaded ? getCollectionResultCategories(job, providers) : []),
+    [job, providers, providersLoaded],
+  );
+  const activeCategory =
+    collectionCategories.find((category) => category.key === selectedCategoryKey) ??
+    collectionCategories.at(0);
 
   React.useEffect(() => {
     if (benchmarkKeys.length > 0) {
@@ -85,14 +114,21 @@ const EvaluationResultsPage: React.FC = () => {
     } else {
       setSelectedBenchmarkKey(null);
     }
+    setSelectedCategoryKey(null);
     setShowAllBenchmarks(false);
-  }, [benchmarkKeys]);
+  }, [benchmarkKeys, jobId]);
 
-  const visibleBenchmarks = showAllBenchmarks
-    ? benchmarks
-    : benchmarks.slice(0, DEFAULT_VISIBLE_BENCHMARKS);
+  const visibleBenchmarkIndices = benchmarks
+    .map((_, index) => index)
+    .slice(0, showAllBenchmarks ? undefined : DEFAULT_VISIBLE_BENCHMARKS);
 
   const hiddenCount = Math.max(0, benchmarks.length - DEFAULT_VISIBLE_BENCHMARKS);
+  const effectiveSelectedBenchmarkKey =
+    activeCategory &&
+    !activeCategory.benchmarks.some((benchmark) => benchmark.key === selectedBenchmarkKey)
+      ? (activeCategory.benchmarks.at(0)?.key ?? null)
+      : selectedBenchmarkKey;
+
   const isSingleBenchmarkResult = !job?.collection && benchmarks.length === 1;
 
   const evaluationName = job ? getEvaluationName(job) : '';
@@ -102,16 +138,21 @@ const EvaluationResultsPage: React.FC = () => {
 
   // Resolve the selected benchmark object and its occurrence index from the composite key.
   const { selectedBenchmark, selectedOccurrenceIndex } = React.useMemo(() => {
-    if (!selectedBenchmarkKey) {
+    if (!effectiveSelectedBenchmarkKey) {
       return { selectedBenchmark: undefined, selectedOccurrenceIndex: undefined };
     }
-    const idx = benchmarkKeys.indexOf(selectedBenchmarkKey);
+    const idx = benchmarkKeys.indexOf(effectiveSelectedBenchmarkKey);
     if (idx < 0) {
       return { selectedBenchmark: undefined, selectedOccurrenceIndex: undefined };
     }
     const bm = benchmarks[idx];
     return { selectedBenchmark: bm, selectedOccurrenceIndex: bm.benchmark_index ?? idx };
-  }, [selectedBenchmarkKey, benchmarkKeys, benchmarks]);
+  }, [effectiveSelectedBenchmarkKey, benchmarkKeys, benchmarks]);
+  const selectedProviderId =
+    benchmarkProviderIds[benchmarkKeys.indexOf(effectiveSelectedBenchmarkKey ?? '')];
+  const selectedProvider = providers.find(
+    (provider) => provider.resource.id === selectedProviderId,
+  );
 
   const scoreDisplay = React.useMemo(() => {
     if (!job) {
@@ -132,17 +173,25 @@ const EvaluationResultsPage: React.FC = () => {
     )?.mlflow_run_id;
   }, [selectedBenchmark, selectedOccurrenceIndex, job?.results.benchmarks]);
 
-  const mlflowRunTabsKey = React.useMemo(() => {
-    if (!mlflowExperimentId || !mlflowRunId || !selectedBenchmarkKey) {
-      return undefined;
-    }
-    return `${namespace ?? ''}:${mlflowExperimentId}:${selectedBenchmarkKey}:${mlflowRunId}`;
-  }, [namespace, mlflowExperimentId, mlflowRunId, selectedBenchmarkKey]);
+  const mlflowRunTabs =
+    deploymentMode === DeploymentMode.Federated && mlflowExperimentId && mlflowRunId ? (
+      <div
+        className={`eval-hub-results__mlflow-tabs ${job.collection ? 'eval-hub-results__collection-mlflow-tabs' : 'pf-v6-u-mt-lg'}`}
+        data-testid="mlflow-run-tabs-section"
+      >
+        <MlflowRunTabs
+          experimentId={mlflowExperimentId}
+          runUuid={mlflowRunId}
+          workspace={namespace}
+        />
+      </div>
+    ) : null;
 
   const metadataRow = job ? (
     <Flex
       gap={{ default: 'gapMd' }}
       alignItems={{ default: 'alignItemsCenter' }}
+      className="pf-v6-u-mt-md"
       data-testid="evaluation-metadata"
     >
       {job.resource.created_at && (
@@ -199,6 +248,50 @@ const EvaluationResultsPage: React.FC = () => {
     </Flex>
   ) : undefined;
 
+  const renderBenchmarkCard = (index: number) => {
+    if (!job) {
+      return null;
+    }
+    const benchmark = benchmarks[index];
+    const cardKey = benchmarkKeys[index];
+    const provider = providers.find((item) => item.resource.id === benchmarkProviderIds[index]);
+    return (
+      <BenchmarkResultCard
+        key={cardKey}
+        benchmarkId={benchmark.id}
+        benchmarkIndex={benchmark.benchmark_index}
+        occurrenceIndex={index}
+        job={job}
+        provider={provider}
+        isSelected={effectiveSelectedBenchmarkKey === cardKey}
+        onClick={() => {
+          setSelectedBenchmarkKey(cardKey);
+          trackEvalHubEvent(EVAL_HUB_EVENTS.RESULT_BENCHMARK_CARD_SELECTED, {
+            benchmarkId: benchmark.id,
+            evaluationName,
+            collectionName: job.collection?.id,
+          });
+        }}
+      />
+    );
+  };
+
+  const collectionBenchmarkDetails =
+    job?.collection && selectedBenchmark ? (
+      <div
+        className="eval-hub-results__collection-benchmark-details"
+        data-testid={`benchmark-details-${selectedBenchmark.id}-${selectedOccurrenceIndex}`}
+      >
+        <BenchmarkResultSummary
+          job={job}
+          benchmarkId={selectedBenchmark.id}
+          benchmarkIndex={selectedOccurrenceIndex}
+          provider={selectedProvider}
+        />
+        {mlflowRunTabs}
+      </div>
+    ) : null;
+
   return (
     <>
       <ApplicationsPage
@@ -239,15 +332,22 @@ const EvaluationResultsPage: React.FC = () => {
         {job && (
           <div data-testid="evaluation-results-content">
             {isSingleBenchmarkResult && (
-              <SingleBenchmarkResultSummary
+              <BenchmarkResultSummary
                 job={job}
                 benchmarkId={benchmarks[0].id}
                 benchmarkIndex={benchmarks[0].benchmark_index ?? 0}
+                provider={providers.find(
+                  (provider) => provider.resource.id === benchmarkProviderIds[0],
+                )}
               />
             )}
 
-            {/* Evaluation score for collections and multi-benchmark runs */}
-            {!isSingleBenchmarkResult && (
+            {job.collection && (
+              <CollectionResultSummary job={job} categories={collectionCategories} />
+            )}
+
+            {/* The aggregate score remains available for runs with inline benchmarks. */}
+            {!isSingleBenchmarkResult && !job.collection && (
               <div className="pf-v6-u-mb-lg" data-testid="evaluation-score-section">
                 <Flex alignItems={{ default: 'alignItemsCenter' }} gap={{ default: 'gapSm' }}>
                   <FlexItem>
@@ -257,11 +357,7 @@ const EvaluationResultsPage: React.FC = () => {
                     <LabelHelpPopover
                       ariaLabel="About result"
                       title="Result"
-                      content={
-                        job.collection
-                          ? 'Weighted average of benchmark primary metric scores when they share a displayable unit. Otherwise, the number of benchmark thresholds met.'
-                          : "Value of the benchmark run's primary metric."
-                      }
+                      content="Weighted average of benchmark primary metric scores when they share a displayable unit. Otherwise, the number of benchmark thresholds met."
                     />
                   </FlexItem>
                 </Flex>
@@ -271,68 +367,93 @@ const EvaluationResultsPage: React.FC = () => {
               </div>
             )}
 
-            {/* Benchmark cards grid (shown whenever there are multiple benchmarks) */}
-            {benchmarks.length > 1 && (
-              <div className="pf-v6-u-mb-lg" data-testid="benchmarks-grid">
-                <Title headingLevel="h3" className="pf-v6-u-mb-md">
-                  Benchmarks
+            {(benchmarks.length > 1 || job.collection) && (
+              <section
+                id="individual-benchmark-results"
+                className="pf-v6-u-mb-lg eval-hub-results__explorer"
+                data-testid="benchmarks-grid"
+              >
+                <Title
+                  headingLevel={job.collection ? 'h2' : 'h3'}
+                  className={job.collection ? 'pf-v6-u-mb-sm' : 'pf-v6-u-mb-md'}
+                >
+                  {job.collection ? 'Explore individual benchmark results' : 'Benchmarks'}
                 </Title>
-                <Gallery hasGutter minWidths={{ default: '250px' }}>
-                  {visibleBenchmarks.map((benchmark, i) => {
-                    const cardKey = benchmarkKeys[i];
-                    return (
-                      <BenchmarkResultCard
-                        key={cardKey}
-                        benchmarkId={benchmark.id}
-                        benchmarkIndex={benchmark.benchmark_index}
-                        occurrenceIndex={i}
-                        job={job}
-                        isSelected={selectedBenchmarkKey === cardKey}
-                        onClick={() => {
-                          setSelectedBenchmarkKey(cardKey);
-                          trackEvalHubEvent(EVAL_HUB_EVENTS.RESULT_BENCHMARK_CARD_SELECTED, {
-                            benchmarkId: benchmark.id,
-                            evaluationName,
-                            collectionName: job.collection?.id,
-                          });
-                        }}
-                      />
-                    );
-                  })}
-                </Gallery>
-                {!showAllBenchmarks && hiddenCount > 0 && (
-                  <Button
-                    variant="link"
-                    className="pf-v6-u-mt-sm"
-                    onClick={() => setShowAllBenchmarks(true)}
-                    data-testid="view-more-benchmarks"
-                  >
-                    View more ({hiddenCount})
-                  </Button>
+                {job.collection && (
+                  <Content component="p" className="pf-v6-u-mb-md">
+                    Choose a benchmark to review its metrics, traces, and artifacts.
+                  </Content>
                 )}
-              </div>
+                {job.collection && activeCategory && (
+                  <Tabs
+                    activeKey={activeCategory.key}
+                    onSelect={(_event, categoryKey) => setSelectedCategoryKey(String(categoryKey))}
+                    aria-label="Benchmark result categories"
+                    className="pf-v6-u-mt-lg"
+                    data-testid="collection-category-tabs"
+                    inset={{ default: 'insetNone' }}
+                    mountOnEnter
+                  >
+                    {collectionCategories.map((category) => (
+                      <Tab
+                        key={category.key}
+                        eventKey={category.key}
+                        title={
+                          <TabTitleText>
+                            {category.label}{' '}
+                            <strong>
+                              {category.passed}/{category.total}
+                            </strong>
+                          </TabTitleText>
+                        }
+                        data-testid={`collection-category-tab-${category.key}`}
+                      >
+                        <Gallery
+                          hasGutter
+                          minWidths={{ default: '250px', lg: '400px', '2xl': '500px' }}
+                          className="eval-hub-results__category-gallery"
+                        >
+                          {category.benchmarks.map(({ occurrenceIndex }) =>
+                            renderBenchmarkCard(occurrenceIndex),
+                          )}
+                        </Gallery>
+                      </Tab>
+                    ))}
+                  </Tabs>
+                )}
+                {!activeCategory && (
+                  <>
+                    <Gallery hasGutter minWidths={{ default: '250px' }}>
+                      {visibleBenchmarkIndices.map(renderBenchmarkCard)}
+                    </Gallery>
+                    {!showAllBenchmarks && hiddenCount > 0 && (
+                      <Button
+                        variant="link"
+                        className="pf-v6-u-mt-sm"
+                        onClick={() => setShowAllBenchmarks(true)}
+                        data-testid="view-more-benchmarks"
+                      >
+                        View more ({hiddenCount})
+                      </Button>
+                    )}
+                  </>
+                )}
+                {collectionBenchmarkDetails}
+              </section>
             )}
 
-            {/* Selected benchmark summary (primary metric + threshold) */}
-            {!isSingleBenchmarkResult && selectedBenchmark && (
-              <BenchmarkResultDetails
-                benchmarkId={selectedBenchmark.id}
-                benchmarkIndex={selectedOccurrenceIndex}
-                job={job}
-              />
-            )}
-
-            {/* MLflow run tabs for the selected benchmark */}
-            {deploymentMode === DeploymentMode.Federated && mlflowExperimentId && mlflowRunId && (
-              <div className="pf-v6-u-mt-lg" data-testid="mlflow-run-tabs-section">
-                <MlflowRunTabs
-                  key={mlflowRunTabsKey}
-                  experimentId={mlflowExperimentId}
-                  runUuid={mlflowRunId}
-                  workspace={namespace}
+            {!isSingleBenchmarkResult && !job.collection && selectedBenchmark && (
+              <div className="eval-hub-results__selected-benchmark">
+                <BenchmarkResultDetails
+                  benchmarkId={selectedBenchmark.id}
+                  benchmarkIndex={selectedOccurrenceIndex}
+                  job={job}
+                  provider={selectedProvider}
                 />
               </div>
             )}
+
+            {!job.collection && mlflowRunTabs}
           </div>
         )}
       </ApplicationsPage>

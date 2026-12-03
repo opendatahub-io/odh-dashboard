@@ -24,6 +24,14 @@ class EvaluationResultsPage {
     return cy.findByTestId('evaluation-score-value');
   }
 
+  findCollectionThresholdCount() {
+    return cy.findByTestId('collection-threshold-count');
+  }
+
+  findReviewResultsLink() {
+    return cy.findByTestId('review-benchmark-results');
+  }
+
   findSingleBenchmarkSummary() {
     return cy.findByTestId('single-benchmark-result-summary');
   }

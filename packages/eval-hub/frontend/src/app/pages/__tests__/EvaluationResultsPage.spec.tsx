@@ -1,0 +1,128 @@
+/* eslint-disable camelcase */
+import * as React from 'react';
+import { fireEvent, screen } from '@testing-library/react';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { mockCollectionEvaluationJob } from '~/__mocks__/mockEvaluationJob';
+import { mockProvider } from '~/__mocks__/mockProvider';
+import { setupTrackingTest } from '~/__tests__/unit/testUtils/setupTrackingTest';
+import EvaluationResultsPage from '~/app/pages/EvaluationResultsPage';
+
+const { render } = setupTrackingTest();
+const mockMlflowMount = jest.fn();
+const mockMlflowUnmount = jest.fn();
+const mockJob = mockCollectionEvaluationJob();
+mockJob.resource.mlflow_experiment_id = 'experiment-1';
+mockJob.results.benchmarks![0].mlflow_run_id = 'run-1';
+mockJob.results.benchmarks![1].mlflow_run_id = 'run-3';
+mockJob.results.benchmarks![2].mlflow_run_id = 'run-2';
+mockJob.results.benchmarks![6].mlflow_run_id = 'run-4';
+const mockProviders = [
+  mockProvider({
+    id: 'safety_eval_suite',
+    benchmarks: [
+      { id: 'harmful_request_refusal', name: 'Harmful request refusal', category: 'safety' },
+      { id: 'toxigen', name: 'Toxigen', category: 'safety' },
+      { id: 'adversarial_robustness', name: 'Adversarial robustness', category: 'security' },
+    ],
+  }),
+  mockProvider({
+    benchmarks: [{ id: 'truthfulqa_mc1', name: 'TruthfulQA MC1', category: 'truthfulness' }],
+  }),
+];
+
+jest.mock('mod-arch-core', () => ({
+  DeploymentMode: { Federated: 'federated', Standalone: 'standalone' },
+  asEnumMember: (value: unknown) => value,
+  useModularArchContext: () => ({ config: { deploymentMode: 'federated' } }),
+}));
+
+jest.mock('@odh-dashboard/ui-core', () => ({
+  ...jest.requireActual('@odh-dashboard/ui-core'),
+  ...require('~/__tests__/unit/testUtils/mocks').mockApplicationsPageModule(),
+}));
+
+jest.mock('~/app/hooks/useEvaluationJob', () => ({
+  useEvaluationJob: () => [mockJob, true, undefined],
+}));
+
+jest.mock('~/app/hooks/useProviders', () => ({
+  useProviders: () => ({ providers: mockProviders, loaded: true }),
+}));
+
+jest.mock('~/app/hooks/useCollectionNameMap', () => ({
+  useCollectionNameMap: () => ({ collectionNameMap: {}, loaded: true }),
+}));
+
+jest.mock('~/app/hooks/useProjectDisplayName', () => ({
+  useProjectDisplayName: () => 'Test Project',
+}));
+
+jest.mock('~/app/hooks/useDarkMode', () => () => false);
+
+jest.mock('~/app/components/ContextBreadcrumb', () => ({
+  __esModule: true,
+  default: ({ children }: React.PropsWithChildren) => <div>{children}</div>,
+}));
+
+jest.mock('~/app/components/MlflowRunTabs', () => {
+  const reactModule = require('react');
+  const MockMlflowRunTabs = ({ runUuid }: { runUuid: string }) => {
+    reactModule.useEffect(() => {
+      mockMlflowMount();
+      return () => mockMlflowUnmount();
+    }, []);
+    return <div data-testid="mlflow-run-tabs">{runUuid}</div>;
+  };
+  MockMlflowRunTabs.displayName = 'MockMlflowRunTabs';
+  return MockMlflowRunTabs;
+});
+
+describe('EvaluationResultsPage', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('should pass the selected run to the same MLflow loader', () => {
+    render(
+      <MemoryRouter initialEntries={['/evaluation/test-project/results/eval-job-collection-001']}>
+        <Routes>
+          <Route path="/evaluation/:namespace/results/:jobId" element={<EvaluationResultsPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByTestId('mlflow-run-tabs')).toHaveTextContent('run-1');
+    const nextCard = screen.getByTestId('benchmark-result-card-toxigen-2');
+    const selection = nextCard.querySelector('input');
+    expect(selection).not.toBeNull();
+    fireEvent.click(selection!);
+
+    expect(screen.getByTestId('mlflow-run-tabs')).toHaveTextContent('run-2');
+    expect(mockMlflowMount).toHaveBeenCalledTimes(1);
+    expect(mockMlflowUnmount).not.toHaveBeenCalled();
+  });
+
+  it('should keep the MLflow loader mounted while switching categories', () => {
+    render(
+      <MemoryRouter initialEntries={['/evaluation/test-project/results/eval-job-collection-001']}>
+        <Routes>
+          <Route path="/evaluation/:namespace/results/:jobId" element={<EvaluationResultsPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    const mlflowTabs = screen.getByTestId('mlflow-run-tabs');
+    expect(mlflowTabs).toHaveTextContent('run-1');
+
+    fireEvent.click(screen.getByTestId('collection-category-tab-truthfulness'));
+    expect(screen.getByTestId('mlflow-run-tabs')).toBe(mlflowTabs);
+    expect(mlflowTabs).toHaveTextContent('run-3');
+
+    fireEvent.click(screen.getByTestId('collection-category-tab-security'));
+    expect(screen.getByTestId('mlflow-run-tabs')).toBe(mlflowTabs);
+    expect(mlflowTabs).toHaveTextContent('run-4');
+
+    expect(mockMlflowMount).toHaveBeenCalledTimes(1);
+    expect(mockMlflowUnmount).not.toHaveBeenCalled();
+  });
+});

@@ -11,6 +11,7 @@ import {
   getJobBenchmarks,
   getResultScore,
   getRunTableResult,
+  getBenchmarkThresholdCounts,
   formatAsPercentage,
   formatBenchmarkScore,
   formatMetricValue,
@@ -240,6 +241,60 @@ describe('getJobBenchmarks', () => {
     expect(benchmarks).toHaveLength(2);
     expect(benchmarks[0].benchmark_index).toBe(0);
     expect(benchmarks[1].benchmark_index).toBe(1);
+  });
+
+  it('should retain unevaluated collection benchmarks when only some results exist', () => {
+    const job = mockEvaluationJob({ collectionId: 'my-collection' });
+    job.benchmarks = null;
+    job.collection = {
+      id: 'my-collection',
+      benchmarks: [
+        { id: 'first', provider_id: 'provider-a' },
+        { id: 'second', provider_id: 'provider-b' },
+      ],
+    };
+    job.results.benchmarks = [
+      { id: 'first', provider_id: 'provider-a', benchmark_index: 0, test: { pass: true } },
+    ];
+
+    expect(getJobBenchmarks(job)).toEqual([
+      { id: 'first', provider_id: 'provider-a', benchmark_index: 0 },
+      { id: 'second', provider_id: 'provider-b', benchmark_index: 1 },
+    ]);
+  });
+
+  it('should include failed benchmark statuses when a collection has no embedded configuration', () => {
+    const job = mockEvaluationJob({ collectionId: 'my-collection' });
+    job.benchmarks = null;
+    job.status.benchmarks = [
+      { id: 'second', provider_id: 'provider-b', benchmark_index: 1, status: 'failed' },
+      { id: 'first', provider_id: 'provider-a', benchmark_index: 0, status: 'completed' },
+    ];
+    job.results.benchmarks = [
+      { id: 'first', provider_id: 'provider-a', benchmark_index: 0, test: { pass: true } },
+    ];
+
+    expect(getJobBenchmarks(job)).toEqual([
+      { id: 'first', provider_id: 'provider-a', benchmark_index: 0 },
+      { id: 'second', provider_id: 'provider-b', benchmark_index: 1 },
+    ]);
+  });
+
+  it('should retain a result when its benchmark status is missing', () => {
+    const job = mockEvaluationJob({ collectionId: 'my-collection' });
+    job.benchmarks = null;
+    job.status.benchmarks = [
+      { id: 'first', provider_id: 'provider-a', benchmark_index: 0, status: 'completed' },
+    ];
+    job.results.benchmarks = [
+      { id: 'first', provider_id: 'provider-a', benchmark_index: 0 },
+      { id: 'second', provider_id: 'provider-b', benchmark_index: 1 },
+    ];
+
+    expect(getJobBenchmarks(job)).toEqual([
+      { id: 'first', provider_id: 'provider-a', benchmark_index: 0 },
+      { id: 'second', provider_id: 'provider-b', benchmark_index: 1 },
+    ]);
   });
   /* eslint-enable camelcase */
 
@@ -1126,6 +1181,38 @@ describe('getRunTableResult', () => {
     job.results.benchmarks = [{ id: 'a' }];
 
     expect(getRunTableResult(job)).toBe('-');
+  });
+});
+
+describe('getBenchmarkThresholdCounts', () => {
+  it('should count only explicit benchmark passes, including when the collection aggregate passed', () => {
+    const job = mockEvaluationJob({ collectionId: 'suite', score: 0.9, scorePass: true });
+    job.collection = { id: 'suite', benchmarks: [{ id: 'a' }, { id: 'b' }, { id: 'c' }] };
+    job.results.benchmarks = [
+      { id: 'a', test: { pass: true } },
+      { id: 'b', test: { pass: false } },
+    ];
+
+    expect(getBenchmarkThresholdCounts(job)).toEqual({ passed: 1, evaluated: 2, total: 3 });
+  });
+
+  it('should keep the result unavailable when no benchmark has a pass outcome', () => {
+    const job = mockEvaluationJob({ collectionId: 'suite', score: 0.9, scorePass: true });
+    job.collection = { id: 'suite', benchmarks: [{ id: 'a' }, { id: 'b' }] };
+    job.results.benchmarks = [{ id: 'a' }];
+
+    expect(getBenchmarkThresholdCounts(job)).toEqual({ passed: 0, evaluated: 0, total: 2 });
+  });
+
+  it('should count benchmarks present in either status or results when config is absent', () => {
+    const job = mockEvaluationJob({ collectionId: 'suite' });
+    job.benchmarks = null;
+    /* eslint-disable camelcase */
+    job.status.benchmarks = [{ id: 'first', benchmark_index: 0, status: 'failed' }];
+    job.results.benchmarks = [{ id: 'second', benchmark_index: 1, test: { pass: true } }];
+    /* eslint-enable camelcase */
+
+    expect(getBenchmarkThresholdCounts(job)).toEqual({ passed: 1, evaluated: 1, total: 2 });
   });
 });
 
