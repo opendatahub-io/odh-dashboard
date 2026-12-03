@@ -3,7 +3,7 @@ import type { Extension } from '@openshift/dynamic-plugin-sdk';
 import { createDistribution } from '@odh-dashboard/base-distribution';
 import { withRhaiiDeploymentWizardDefaults } from './components/RhaiiDeploymentWizardRoute';
 import { withRhaiiDeploymentsDiscovery } from './components/RhaiiDeploymentsDiscovery';
-import ServingDiscoveryBanner from './components/ServingDiscoveryBanner';
+import RhaiiPageBanner from './components/RhaiiPageBanner';
 import pluginExtensions, { featureFlags } from './distribution-extensions';
 import K8sSdkProvider from './context/K8sSdkProvider';
 import RhaiiAppProvider from './context/RhaiiAppProvider';
@@ -60,7 +60,7 @@ const start = async () => {
     extensions,
     featureFlags: resolvedFeatureFlags,
     AppWrapper: RhaiiAppProvider,
-    PageBanner: ServingDiscoveryBanner,
+    PageBanner: RhaiiPageBanner,
     PluginStoreWrapper: K8sSdkProvider,
   });
 };

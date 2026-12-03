@@ -17,13 +17,14 @@ import {
   isTabRouteTabExtension,
 } from '@odh-dashboard/plugin-core/extension-points';
 import { mockLlmdResourceList, mockServingResourceList } from './mockServingResourceList';
-import ServingDiscoveryBanner from '../../components/ServingDiscoveryBanner';
+import RhaiiPageBanner from '../../components/RhaiiPageBanner';
 import { withRhaiiDeploymentWizardDefaults } from '../../components/RhaiiDeploymentWizardRoute';
 import { withRhaiiDeploymentsDiscovery } from '../../components/RhaiiDeploymentsDiscovery';
 import {
   DEPLOYMENT_WIZARD_PATH,
   DEPLOYMENT_WIZARD_ROUTE_PATTERN,
   DEPLOYMENTS_PATH,
+  MODELS_PATH,
 } from '../../routes';
 import AppBootstrapProvider from '../AppBootstrapProvider';
 import { DASHBOARD_NAMESPACE_TIMEOUT_MS } from '../DashboardNamespaceContext';
@@ -78,7 +79,7 @@ const AreaProviders: FC<PropsWithChildren<{ initialPath?: InitialEntry }>> = ({
     <MemoryRouter initialEntries={[initialPath]}>
       <AppBootstrapProvider>
         <RhaiiAreaProvider>
-          <Shell masthead={null} sidebar={null} banner={<ServingDiscoveryBanner />}>
+          <Shell masthead={null} sidebar={null} banner={<RhaiiPageBanner />}>
             {children}
           </Shell>
         </RhaiiAreaProvider>
@@ -658,6 +659,39 @@ describe('RhaiiAreaProvider serving capability discovery', () => {
     );
   });
 
+  it('should show the recheck banner only on Models routes while discovery runs app-wide', async () => {
+    const fetchMock = createBootstrapFetch({
+      [SERVING_KSERVE_URL]: jsonResponse(mockServingResourceList('v1beta1')),
+    });
+    globalThis.fetch = fetchMock;
+
+    render(
+      <AreaProviders initialPath="/other">
+        <AreaFlagProbe />
+        <Link to={DEPLOYMENTS_PATH}>Open deployments</Link>
+        <Link to="/other">Leave Models</Link>
+      </AreaProviders>,
+    );
+
+    await waitFor(() =>
+      expect(screen.getByTestId('area-flags')).toHaveTextContent('llmd:true kserve:false'),
+    );
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('link', { name: 'Open deployments' }));
+
+    expect(await screen.findByTestId('capabilities-absent-notice')).toHaveTextContent('KServe');
+    expect(screen.getByRole('button', { name: 'Recheck serving platforms' })).toBeEnabled();
+
+    fireEvent.click(screen.getByRole('link', { name: 'Leave Models' }));
+
+    expect(screen.queryByTestId('capabilities-absent-notice')).not.toBeInTheDocument();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(
+      fetchMock.mock.calls.filter(([input]) => toUrl(input) === SERVING_KSERVE_URL),
+    ).toHaveLength(1);
+  });
+
   it('should offer Retry when a 404 conflicts with the API group list', async () => {
     globalThis.fetch = createBootstrapFetch({
       [SERVING_LLMD_URL]: errorResponse(404),
@@ -696,7 +730,7 @@ describe('RhaiiAreaProvider serving capability discovery', () => {
       const fetchMock = createBootstrapFetch({ [SERVING_LLMD_URL]: errorResponse(500) });
       globalThis.fetch = fetchMock;
       render(
-        <AreaProviders initialPath="/other">
+        <AreaProviders initialPath={MODELS_PATH}>
           <AreaFlagProbe />
         </AreaProviders>,
       );

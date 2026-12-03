@@ -10,7 +10,7 @@ const servingPlatformNames = { llmdServing: 'LLM-d', kServe: 'KServe' };
 const pendingTitle = 'New serving platforms are available';
 const pendingMessage = 'New serving platforms will be enabled when you leave this view.';
 
-const ServingDiscoveryBanner: React.FC = () => {
+const ModelsServingDiscoveryBanner: React.FC = () => {
   const { capabilities, unverifiedPlatforms } = useBootstrapState();
   const { retryDiscovery, retryingDiscovery } = useDiscoveryRetry();
   const { initialDiscoveryPending, wizardAvailability, pending, applyNow } = React.useContext(
@@ -157,4 +157,4 @@ const ServingDiscoveryBanner: React.FC = () => {
   );
 };
 
-export default ServingDiscoveryBanner;
+export default ModelsServingDiscoveryBanner;
