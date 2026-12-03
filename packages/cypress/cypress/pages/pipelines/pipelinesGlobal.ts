@@ -6,8 +6,9 @@ import { SearchSelector } from '../components/subComponents/SearchSelector';
 class PipelinesGlobal {
   projectDropdown = new SearchSelector('project-selector');
 
-  visit(projectName: string, timeout?: number) {
-    cy.visitWithLogin(`/develop-train/pipelines/definitions/${projectName}`);
+  visit(projectName: string, timeout?: number, featureFlags?: string[]) {
+    const query = featureFlags?.length ? `?devFeatureFlags=${featureFlags.join(',')}` : '';
+    cy.visitWithLogin(`/develop-train/pipelines/definitions/${projectName}${query}`);
     this.wait(timeout);
   }
 

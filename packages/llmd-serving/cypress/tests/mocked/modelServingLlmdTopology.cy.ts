@@ -26,6 +26,7 @@ import {
 } from '@odh-dashboard/k8s-core/__mocks__/mockSecretK8sResource';
 import { DataScienceStackComponent } from '@odh-dashboard/plugin-core/areas';
 import { ModelTypeLabel } from '@odh-dashboard/cypress/cypress/utils/modelServingConstants';
+import { initMockGatewayIntercepts } from '@odh-dashboard/cypress/cypress/utils/modelServingUtils';
 import { SecretModel } from '@odh-dashboard/k8s-core/api/models';
 import {
   HardwareProfileModel,
@@ -636,6 +637,9 @@ describe('Model Serving LLMD Topology & Routing', () => {
       it(`should avoid creating default config resources and track deployment (gateway enabled=${llmGatewayField})`, () => {
         const deploymentName = 'test-single-node-default';
         initIntercepts({ llmGatewayField });
+        if (!llmGatewayField) {
+          initMockGatewayIntercepts({ gateways: [] });
+        }
         initDeployIntercepts(deploymentName);
 
         modelServingGlobal.visit('test-project');
@@ -706,6 +710,7 @@ describe('Model Serving LLMD Topology & Routing', () => {
           }),
         );
         if (!llmGatewayField) {
+          cy.get('@getGateways.all').should('have.length', 0);
           cy.get('@analyticsTrack').should(
             'be.calledWithMatch',
             'Model Deployed',
