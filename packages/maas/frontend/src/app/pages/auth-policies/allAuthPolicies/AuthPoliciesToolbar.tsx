@@ -48,14 +48,14 @@ const AuthPoliciesToolbar: React.FC<AuthPoliciesToolbarProps> = ({
     const groupLabels = new Map<string, string>();
     const policyLabels = new Map<string, string>();
     authPolicies.forEach((policy) => {
-      policyLabels.set(policy.name, policy.displayName ?? policy.name);
+      policyLabels.set(policy.name, policy.displayName || policy.name);
       policy.subjects.groups?.forEach((group) => groupLabels.set(group.name, group.name));
       policy.modelRefs.forEach((modelRef) =>
         // A reference without a display name must not replace a label already
         // known for that model from another namespace's reference
         modelLabels.set(
           modelRef.name,
-          modelRef.displayName ?? modelLabels.get(modelRef.name) ?? modelRef.name,
+          modelRef.displayName || modelLabels.get(modelRef.name) || modelRef.name,
         ),
       );
     });
