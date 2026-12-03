@@ -21,6 +21,7 @@ export type ModelGroupSubscription = {
   subscriptionIdHeader: string;
   displayName?: string;
   keyCount?: number;
+  unlimited?: boolean;
   tokenRateLimits?: TokenRateLimitInfo[];
 };
 

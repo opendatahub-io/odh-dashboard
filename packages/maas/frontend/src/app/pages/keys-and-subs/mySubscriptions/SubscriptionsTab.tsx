@@ -18,6 +18,7 @@ export const deriveModelGroups = (subscriptions: UserSubscription[]): ModelGroup
         subscriptionIdHeader: sub.subscription_id_header,
         displayName: sub.display_name,
         keyCount: sub.key_count,
+        unlimited: ref.unlimited,
         tokenRateLimits: ref.token_rate_limits,
       };
 

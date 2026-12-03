@@ -1,4 +1,4 @@
-# Dashboard overlay on the stock Fullsend review harness (agents v0.57.1).
+# Dashboard overlay on the stock Fullsend review harness (agents v0.58.0).
 # The stock pr-review skill, agent definition, result schema and validation
 # loop all come from `base:`. What is ours:
 #   - reviewer personas added to, or replacing files in, the stock skill
@@ -7,7 +7,7 @@
 #     CodeRabbit and PR-image adapters
 #   - a host post-script that renders the sticky comment and computes the
 #     verdict from the stock result plus the personas' side files
-base: https://raw.githubusercontent.com/fullsend-ai/agents/ea29de9bb8b1729b04c0597b48a5c7aae62deb71/harness/review.yaml#sha256=c31ab2ff59b288ad1b8e3755751549c00c1606649cdb239bbbe5df58ba6f3112
+base: https://raw.githubusercontent.com/fullsend-ai/agents/8f5ebd4ad8021d6d593e1f692e81bb22ce2549da/harness/review.yaml#sha256=b158867d03fd8f35f40f6fcd9ff75405abc8c0d5cf72f0cc8a0900f5d58439ea
 
 skills:
   # File overrides on the stock skill. They apply to the base harness's
