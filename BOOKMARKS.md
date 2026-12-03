@@ -25,6 +25,7 @@ Central index of key documentation in the ODH Dashboard monorepo.
 | [Community Plugin Registration](docs/community-plugin-registration.md) | Fixed ConfigMap contract for installer-owned community federation entries |
 | [Extensibility](docs/extensibility.md) | Plugin/extension system |
 | [Quality Gates](docs/modular-architecture-quality-gates.md) | Modular architecture quality standards |
+| [Content Security Policy](docs/content-security-policy.md) | CSP on HTML responses for the Node backend and Go core-bff — `CSP_MODE`, directive rationale and development delta, Segment violation reporting |
 
 ---
 
@@ -106,7 +107,10 @@ Central index of key documentation in the ODH Dashboard monorepo.
 | Doc | Description |
 |-----|-------------|
 | [Operator Architecture](docs/dashboard-operator.md) | CRD design, reconciliation pipeline, module registry, dependency resolution, manifest management, local development, cluster deployment, troubleshooting |
+| [Operator Operations](docs/dashboard-operator-operations.md) | Shared controller operations, TLS and webhook behavior, deployment, development, testing, and troubleshooting |
 | [Model Registry OCI Upload Base Image](docs/model-registry-oci-base-image.md) | Optional Dashboard CR setting, defaults, administrator commands, and verification for upload Job base images |
+| [Operator: ODH and Self-Managed RHOAI](docs/dashboard-operator-openshift.md) | OpenShift overlays, modules, observability, MaaS Portal, and RHOAI configuration behavior |
+| [Operator: RHAII/XKS](docs/dashboard-operator-xks.md) | RHAII bundle, Gateway prerequisites, readiness, removal, and troubleshooting |
 | [MaaS Portal](docs/maas-portal.md) | Independent portal lifecycle, routing, federation, subscription RBAC, resource migration, and rollout |
 | [Controller AGENTS.md](dashboard-operator/AGENTS.md) | Go operator conventions, controller-runtime patterns, CRD types, Makefile targets, reconciliation pipeline |
 

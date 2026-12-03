@@ -12,12 +12,17 @@ export type SegmentTrackingOptions = {
 /** Creates stable delivery callbacks that read current host policy and metadata per call. */
 export const createSegmentTracking = (
   getOptions: () => SegmentTrackingOptions,
-): { trackEvent: TrackEvent; trackPageEvent: TrackPageEvent } => ({
+): {
+  /** Returns true when Segment's track call returns without throwing synchronously. */
+  trackEvent: (...args: Parameters<TrackEvent>) => boolean;
+  trackPageEvent: TrackPageEvent;
+} => ({
   trackEvent: (eventName, properties, eventOptions) => {
     const options = getOptions();
-    if (options.enabled !== false) {
-      fireTrackingEvent(eventName, properties, options, eventOptions);
+    if (options.enabled === false) {
+      return false;
     }
+    return fireTrackingEvent(eventName, properties, options, eventOptions);
   },
   trackPageEvent: () => {
     const options = getOptions();

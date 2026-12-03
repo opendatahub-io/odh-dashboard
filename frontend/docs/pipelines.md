@@ -5,6 +5,13 @@
 - Manage Kubeflow Pipelines (KFP) v2 workflows in a Data Science Project: import definitions, create and schedule runs, inspect DAGs and outputs, compare metrics, and browse artifacts and executions.
 - Namespace-scoped; requires a ready pipeline server (`DSPipelineKind` CR) before operations are available.
 
+## Keyboard interaction with pipeline graphs
+
+- Tab through task, artifact, and task-group controls in visual reading order. Screen readers announce each control's name and available status.
+- Press Enter or Space on a task or artifact to open its details. Closing the details returns focus to the graph control.
+- For a collapsed task group, use its task-list button to choose a child or view group details. Use the task-group toggle to expand or collapse the group.
+- Focusing a graph control pans it into the visible graph viewport when needed.
+
 ## UI Entry Points
 
 | Nav Item | Route | Feature Flag(s) Required |
@@ -17,7 +24,7 @@
 | Project detail — Pipelines tab | `/projects/:namespace` (Pipelines tab) | same as above |
 
 - Global routes live under `develop-train`; each embeds `/:namespace`, resolved by `GlobalPipelineCoreLoader`.
-- If the URL has no namespace, the user is redirected to their preferred project.
+- If the URL has no namespace, `GlobalPipelineCoreLoader` resolves it to the shared active project, the one selected in the masthead. While the `unifiedProjectSelector` dev flag is off, the fallback is the stored project, then the preferred project, then the first project.
 - Gating uses `SupportedArea.DS_PIPELINES` (dashboard config + DSC).
 - From a project, the Pipelines section is rendered under `frontend/src/pages/projects/screens/detail/pipelines/PipelinesSection.tsx`.
 
@@ -69,4 +76,5 @@
 - **Import file size:** Client-side limit before upload (see `not-a-pipeline-2-megabytes.yaml` fixture).
 - **MLMD in dev:** With `DEV_MODE`, [grpc-web-devtools](https://github.com/SafetyCulture/grpc-web-devtools) helps inspect gRPC-web; otherwise network tab is opaque.
 - **DSPipeline spec:** Context checks `spec.dspVersion === 'v2'` for `hasCompatibleVersion`; older spec can warn even if reachable.
-- **Bookmarking:** Namespace-less `/develop-train/pipelines/...` redirects to preferred (or first) project—bookmarks without `/:namespace` can surprise users.
+- **Bookmarking:** With the `unifiedProjectSelector` dev flag on, a namespace-less `/develop-train/pipelines/...` resolves to the active project, the one selected in the masthead, so a bookmark without `/:namespace` can open a different project than the one selected when it was saved; a masthead project switch lands on the section base route.
+- **Model Customization (strict loader):** with the `unifiedProjectSelector` flag on, `/ai-hub/model-customization/fine-tune/:namespace` mounts the same loader with `strict`. A masthead project switch there asks for confirmation first: confirming navigates to the fine-tune route of the selected project and the form remounts with a fresh state for that project, while cancelling leaves the page untouched.

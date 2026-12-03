@@ -503,10 +503,29 @@ components:
           type: string
         enum_values:
           type: array
+          description: |
+            Allowed values for enum fields. Only values present in this list are retained when
+            rendering or submitting an enum field; unknown stored values are ignored.
           items:
             $ref: '#/components/schemas/ConnectionTypeEnumValue'
         default_value:
           type: string
+        sensitive:
+          type: boolean
+          description: |
+            Whether the field value is sensitive (e.g. password, token) and should be masked in the UI.
+            When omitted, the UI conservatively treats the field as sensitive; clients must send
+            `false` explicitly to mark a field as non-sensitive. This is ignored for `type: enum`
+            fields with `enum_values`, because enum option values are fixed, known values that must
+            remain visible. Enum-typed fields without options fall back to text inputs and honour
+            this property.
+        multiple:
+          type: boolean
+          default: false
+          description: |
+            Whether more than one value from `enum_values` may be selected; only meaningful when
+            `type` is `enum`. Selected values are stored as a JSON array string in the credentials
+            for both single and multiple selection, matching the ODH Dashboard format.
     ConnectionType:
       required:
         - metadata
