@@ -11,6 +11,7 @@ import {
 import type {
   DeploymentAssemblyFn,
   DeploymentAssemblyResources,
+  UsersAndAvailabilitySettings,
 } from '@odh-dashboard/model-serving/extension-points/deployment-wizard';
 import type {
   HardwareProfileBinding,
@@ -211,6 +212,18 @@ const assembleLLMInferenceServiceConfig = (
     });
   }
   return undefined;
+};
+
+export const applyUsersAndAvailability = (
+  model: LLMInferenceServiceKind,
+  { modelAvailability, tokenAuthentication }: UsersAndAvailabilitySettings,
+): LLMInferenceServiceKind => {
+  const updatedModel = modelAvailability
+    ? applyModelAvailabilityData(model, modelAvailability)
+    : model;
+  return tokenAuthentication
+    ? applyTokenAuthentication(updatedModel, tokenAuthentication)
+    : updatedModel;
 };
 
 export const assembleLLMdDeployment = (

@@ -1,4 +1,5 @@
 import type { CodeRef, Extension } from '@openshift/dynamic-plugin-sdk';
+import type { K8sModelCommon } from '@openshift/dynamic-plugin-sdk-utils';
 import type {
   CrPathConfig,
   useHardwareProfileConfig,
@@ -19,6 +20,7 @@ import type {
   ModelServerSelectFieldData,
 } from '../src/shared/wizard-fields';
 import type { ExternalDataMap } from '../src/components/deploymentWizard/ExternalDataLoader';
+import type { TokenAuthResourceType } from '../src/concepts/auth';
 
 export type ModelServingDeploymentFormDataExtension<D extends Deployment = Deployment> = Extension<
   'model-serving.deployment/form-data',
@@ -144,6 +146,26 @@ export type ModelServingDeploy<D extends Deployment = Deployment> = Extension<
 export const isModelServingDeploy = <D extends Deployment = Deployment>(
   extension: Extension,
 ): extension is ModelServingDeploy<D> => extension.type === 'model-serving.deployment/deploy';
+
+export type UsersAndAvailabilitySettings = {
+  modelAvailability?: WizardFormData['state']['modelAvailability']['data'];
+  tokenAuthentication?: WizardFormData['state']['tokenAuthentication']['data'];
+};
+
+export type ModelServingAvailabilityEditor<D extends Deployment = Deployment> = Extension<
+  'model-serving.deployment/availability-editor',
+  {
+    platform: D['modelServingPlatformId'];
+    model: CodeRef<K8sModelCommon>;
+    tokenAuthResource: TokenAuthResourceType;
+    apply: CodeRef<(model: D['model'], settings: UsersAndAvailabilitySettings) => D['model']>;
+  }
+>;
+
+export const isModelServingAvailabilityEditor = (
+  extension: Extension,
+): extension is ModelServingAvailabilityEditor =>
+  extension.type === 'model-serving.deployment/availability-editor';
 
 export type AssembleModelResourceFn<D extends Deployment = Deployment> = (
   wizardData: WizardFormData,

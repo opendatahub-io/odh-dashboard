@@ -22,6 +22,7 @@ type ResolvedApplyExtension = ResolvedExtension<WizardFieldApplyExtension<unknow
 export const useWizardFieldApply = (
   wizardState: WizardFormData['state'],
   navSourceMetadata?: K8sResourceCommon['metadata'],
+  fieldIds?: ReadonlySet<string>,
 ): {
   applyAllFieldDataFn: (deployment: Deployment) => Deployment;
   applyExtensionsLoaded: boolean;
@@ -46,8 +47,11 @@ export const useWizardFieldApply = (
   }, [fieldExtensions, wizardState]);
 
   const activeApplyExtensions = React.useMemo((): ResolvedApplyExtension[] => {
-    return applyExtensions.filter((ext) => activeFields.has(ext.properties.fieldId));
-  }, [applyExtensions, activeFields]);
+    return applyExtensions.filter(
+      ({ properties: { fieldId } }) =>
+        activeFields.has(fieldId) && (!fieldIds || fieldIds.has(fieldId)),
+    );
+  }, [applyExtensions, activeFields, fieldIds]);
 
   const applyAllFieldDataFn = React.useCallback(
     (deployment: Deployment): Deployment => {

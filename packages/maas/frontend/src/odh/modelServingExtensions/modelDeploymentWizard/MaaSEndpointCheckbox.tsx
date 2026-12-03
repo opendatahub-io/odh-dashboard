@@ -13,6 +13,7 @@ import { useLocation } from 'react-router-dom';
 import { z } from 'zod';
 import { useTrackEvent } from '@odh-dashboard/analytics/react';
 import type {
+  InitialWizardFormData,
   WizardField,
   WizardFormData,
   WizardStateOverrides,
@@ -47,13 +48,18 @@ const isMaaSFieldValue = (value: unknown): value is MaaSFieldValue =>
 
 type MaaSTrackingDependencies = {
   addedAsMaas: boolean;
+  isEditing?: boolean;
 };
 
 const resolveMaaSTrackingDependencies = (
   formData: WizardFormData['state'],
+  initialData?: InitialWizardFormData,
 ): MaaSTrackingDependencies => {
   const raw: unknown = formData['maas/save-as-maas-checkbox'];
-  return { addedAsMaas: isMaaSFieldValue(raw) ? raw.isChecked : false };
+  return {
+    addedAsMaas: isMaaSFieldValue(raw) ? raw.isChecked : false,
+    isEditing: initialData?.isEditing,
+  };
 };
 
 /**
@@ -66,9 +72,10 @@ const useMaaSPublishTrackingSession = (
 ): { data: null; loaded: true } => {
   const location = useLocation();
   const trackEvent = useTrackEvent();
-  const isEditing = Boolean(
+  const isWizardEdit = Boolean(
     location.state?.existingDeployment || location.state?.initialData?.isEditing,
   );
+  const isEditing = dependencies?.isEditing || isWizardEdit;
   const mode = isEditing ? ModelDeploymentMode.EDIT : ModelDeploymentMode.CREATE;
   const addedAsMaas = dependencies?.addedAsMaas ?? false;
 

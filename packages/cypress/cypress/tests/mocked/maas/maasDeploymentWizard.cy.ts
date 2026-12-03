@@ -3,6 +3,7 @@ import { mockLLMInferenceServiceK8sResource } from '@odh-dashboard/llmd-serving/
 import { mockMaaSModelRef } from '@odh-dashboard/internal/__mocks__/mockMaaSModelRefResource';
 import { mockDashboardConfig } from '@odh-dashboard/k8s-core/__mocks__/mockDashboardConfig';
 import { mockK8sResourceList } from '@odh-dashboard/k8s-core/__mocks__/mockK8sResourceList';
+import { mock403Error } from '@odh-dashboard/k8s-core/__mocks__/mockK8sStatus';
 import { mockSecretK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockSecretK8sResource';
 import { mockDscStatus } from '@odh-dashboard/plugin-core/__mocks__/mockDscStatus';
 import { mockProjectK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockProjectK8sResource';
@@ -150,6 +151,95 @@ describe('MaaS Deployment Wizard', () => {
       },
     ).as('updateMaaSModelRef');
   };
+
+  const mockAvailabilityDeployment = () => {
+    initMaaSDeploymentIntercepts();
+    const deployment = mockLLMInferenceServiceK8sResource({ isMaaS: true, replicas: 2 });
+    const list = { model: LLMInferenceServiceModel, ns: deployment.metadata.namespace };
+    const resource = { ...list, name: deployment.metadata.name };
+    cy.interceptK8sList(list, mockK8sResourceList([deployment]));
+    cy.interceptK8s('GET', resource, deployment);
+    return { deployment, resource };
+  };
+
+  const openAvailabilityEditor = () => {
+    cy.visitWithLogin(
+      '/ai-hub/models/deployments/internal/test-project?devFeatureFlags=editUsersAndAvailability=true',
+    );
+    modelServingGlobal
+      .getModelRow('Test LLM Inference Service')
+      .findKebabAction('Edit Users & Availability')
+      .click();
+  };
+
+  const editAvailabilityModal = () => cy.findByTestId('edit-users-and-availability-modal');
+
+  it('should hide Edit Users & Availability when the dev flag is off', () => {
+    mockAvailabilityDeployment();
+    modelServingGlobal.visit('test-project');
+    modelServingGlobal
+      .getModelRow('Test LLM Inference Service')
+      .findKebabAction('Edit')
+      .should('be.visible');
+    cy.findByRole('menuitem', { name: 'Edit Users & Availability' }).should('not.exist');
+  });
+
+  it('should prefill and save only access settings when changing the audience', () => {
+    const { deployment, resource } = mockAvailabilityDeployment();
+    const saved = {
+      ...deployment,
+      metadata: { ...deployment.metadata, resourceVersion: '5188931' },
+      spec: { ...deployment.spec, router: { ...deployment.spec.router, gateway: {} } },
+    };
+    cy.interceptK8s('PATCH', resource, saved).as('patchAccessSettings');
+
+    openAvailabilityEditor();
+    maasWizardField.findSubscribedUsersRadio().should('be.checked');
+    editAvailabilityModal().findByRole('button', { name: 'Save' }).should('be.disabled');
+    maasWizardField.findProjectMembersCard().click();
+    editAvailabilityModal().findByRole('button', { name: 'Save' }).click();
+
+    cy.wait('@deleteMaaSModelRef').its('request.url').should('include', 'dryRun=true');
+    cy.wait('@patchAccessSettings').its('request.url').should('include', 'dryRun=All');
+    cy.wait('@patchAccessSettings').then(({ request }) => {
+      expect(request.url).not.to.include('dryRun=All');
+      expect(request.body).to.deep.include({ op: 'remove', path: '/spec/router/gateway/refs' });
+      expect(JSON.stringify(request.body)).not.to.match(/replicas|template|baseRefs/);
+    });
+    cy.wait('@deleteMaaSModelRef').its('request.url').should('not.include', 'dryRun=true');
+    editAvailabilityModal().should('not.exist');
+
+    cy.interceptK8s('GET', resource, saved);
+    modelServingGlobal
+      .getModelRow('Test LLM Inference Service')
+      .findKebabAction('Edit Users & Availability')
+      .click();
+    maasWizardField.findProjectMembersRadio().should('be.checked');
+  });
+
+  it('should show a save error and let the user discard edits', () => {
+    const { resource } = mockAvailabilityDeployment();
+    cy.interceptK8s('PATCH', resource, {
+      statusCode: 403,
+      body: mock403Error({ message: 'Access settings cannot be updated' }),
+    }).as('rejectAccessUpdate');
+
+    openAvailabilityEditor();
+    maasWizardField.findProjectMembersCard().click();
+    editAvailabilityModal().findByRole('button', { name: 'Save' }).click();
+    cy.wait('@rejectAccessUpdate').its('request.url').should('include', 'dryRun=All');
+    editAvailabilityModal()
+      .findByTestId('error-message-alert')
+      .should('contain.text', 'Unable to save users and availability');
+    maasWizardField.findProjectMembersRadio().should('be.checked');
+    editAvailabilityModal().findByRole('button', { name: 'Cancel' }).click();
+    editAvailabilityModal().should('not.exist');
+    modelServingGlobal
+      .getModelRow('Test LLM Inference Service')
+      .findKebabAction('Edit Users & Availability')
+      .click();
+    maasWizardField.findSubscribedUsersRadio().should('be.checked');
+  });
 
   it('should create an LLMD deployment with MaaS enabled and create a MaaSModelRef', () => {
     initMaaSDeploymentIntercepts();
