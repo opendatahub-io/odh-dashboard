@@ -3,12 +3,11 @@
   border-width: 1px;
   border-color: var(--pf-t--global--border--color--default);
   border-radius: var(--pf-t--global--border--radius--medium);
-  padding: var(--pf-t--global--spacer--md);
 }
 
 .maas-expandable-item {
   &.m-highlighted {
-    border-left: 2px solid var(--pf-t--global--border--color--brand--default);
-    padding-left: var(--pf-t--global--spacer--sm);
+    border-left: var(--pf-t--global--border--width--strong) solid
+      var(--pf-t--global--border--color--brand--default);
   }
 }

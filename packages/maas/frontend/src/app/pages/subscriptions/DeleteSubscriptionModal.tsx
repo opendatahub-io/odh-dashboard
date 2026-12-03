@@ -26,7 +26,12 @@ const DeleteSubscriptionModal: React.FC<DeleteSubscriptionModalProps> = ({
       }}
       deleting={isDeleting}
       onDelete={async () => {
-        await deleteSubscriptionCallback(subscription.name);
+        try {
+          await deleteSubscriptionCallback(subscription.name);
+        } catch {
+          // Error is handled by the hook and displayed in the modal
+          return;
+        }
         onClose(true);
       }}
       submitButtonLabel="Delete"

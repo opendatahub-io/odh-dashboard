@@ -1,8 +1,11 @@
 import * as React from 'react';
-import { render, screen, fireEvent, within } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import '@testing-library/jest-dom';
 import ExpandedModelContent from '~/app/pages/maas-governance/overview/ExpandedModelContent';
+import { deleteAuthPolicy } from '~/app/api/auth-policies';
+import { deleteSubscription } from '~/app/api/subscriptions';
+import { MaaSEvents } from '~/app/types/event-tracking';
 import { ModelOverviewPolicy, ModelOverviewSubscription } from '~/app/types/subscriptions';
 
 jest.mock('react-router-dom', () => ({
@@ -31,45 +34,8 @@ jest.mock('@odh-dashboard/analytics/react', () => ({
   useTrackEvent: () => mockTrackEvent,
 }));
 
-jest.mock('~/app/pages/subscriptions/DeleteSubscriptionModal', () => ({
-  __esModule: true,
-  default: ({
-    subscription,
-    onClose,
-  }: {
-    subscription: { name: string };
-    onClose: (deleted?: boolean) => void;
-  }) => (
-    <div data-testid={`delete-subscription-modal-${subscription.name}`}>
-      <button type="button" onClick={() => onClose(false)}>
-        Cancel delete
-      </button>
-      <button type="button" onClick={() => onClose(true)}>
-        Confirm delete
-      </button>
-    </div>
-  ),
-}));
-
-jest.mock('~/app/pages/auth-policies/DeleteAuthPolicyModal', () => ({
-  __esModule: true,
-  default: ({
-    authPolicy,
-    onClose,
-  }: {
-    authPolicy: { name: string };
-    onClose: (deleted?: boolean) => void;
-  }) => (
-    <div data-testid={`delete-policy-modal-${authPolicy.name}`}>
-      <button type="button" onClick={() => onClose(false)}>
-        Cancel delete
-      </button>
-      <button type="button" onClick={() => onClose(true)}>
-        Confirm delete
-      </button>
-    </div>
-  ),
-}));
+jest.mock('~/app/api/subscriptions');
+jest.mock('~/app/api/auth-policies');
 
 const mockNavigate = jest.fn();
 const mockRefresh = jest.fn();
@@ -200,13 +166,16 @@ describe('ExpandedModelContent', () => {
 
     await openActionsMenu('overview-subscription-actions-sub-granite');
     fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
-    fireEvent.click(await screen.findByText('Cancel delete'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
 
-    expect(screen.queryByTestId('delete-subscription-modal-sub-granite')).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.queryByTestId('delete-subscription-modal')).not.toBeInTheDocument(),
+    );
     expect(mockRefresh).not.toHaveBeenCalled();
   });
 
   it('should refresh governance data after a subscription is deleted', async () => {
+    jest.mocked(deleteSubscription).mockReturnValue(() => Promise.resolve());
     render(
       <MemoryRouter>
         <ExpandedModelContent
@@ -219,14 +188,21 @@ describe('ExpandedModelContent', () => {
 
     await openActionsMenu('overview-subscription-actions-sub-granite');
     fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
-    fireEvent.click(await screen.findByText('Confirm delete'));
+    fireEvent.change(await screen.findByTestId('delete-modal-input'), {
+      target: { value: 'sub-granite' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
 
-    expect(screen.queryByTestId('delete-subscription-modal-sub-granite')).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.queryByTestId('delete-subscription-modal')).not.toBeInTheDocument(),
+    );
     expect(mockRefresh).toHaveBeenCalledTimes(1);
   });
 
-  it('should not refresh governance data when a subscription deletion fails', async () => {
-    jest.mocked(mockNavigate).mockClear();
+  it('should keep the delete modal open without refreshing or tracking when a subscription deletion fails', async () => {
+    jest
+      .mocked(deleteSubscription)
+      .mockReturnValue(() => Promise.reject(new Error('delete failed')));
 
     render(
       <MemoryRouter>
@@ -240,13 +216,22 @@ describe('ExpandedModelContent', () => {
 
     await openActionsMenu('overview-subscription-actions-sub-granite');
     fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
-    // A failed deletion reports onClose without the deleted flag
-    fireEvent.click(await screen.findByText('Cancel delete'));
+    fireEvent.change(await screen.findByTestId('delete-modal-input'), {
+      target: { value: 'sub-granite' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
 
+    expect(await screen.findByText('delete failed')).toBeVisible();
+    expect(screen.getByTestId('delete-subscription-modal')).toBeInTheDocument();
     expect(mockRefresh).not.toHaveBeenCalled();
+    expect(mockTrackEvent).not.toHaveBeenCalledWith(
+      MaaSEvents.MAAS_RESOURCE_DELETED,
+      expect.anything(),
+    );
   });
 
   it('should refresh governance data after a policy is deleted', async () => {
+    jest.mocked(deleteAuthPolicy).mockReturnValue(() => Promise.resolve({ message: 'deleted' }));
     render(
       <MemoryRouter>
         <ExpandedModelContent
@@ -259,9 +244,14 @@ describe('ExpandedModelContent', () => {
 
     await openActionsMenu('overview-policy-actions-policy-granite');
     fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
-    fireEvent.click(await screen.findByText('Confirm delete'));
+    fireEvent.change(await screen.findByTestId('delete-modal-input'), {
+      target: { value: 'policy-granite' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
 
-    expect(screen.queryByTestId('delete-policy-modal-policy-granite')).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.queryByTestId('delete-auth-policy-modal')).not.toBeInTheDocument(),
+    );
     expect(mockRefresh).toHaveBeenCalledTimes(1);
   });
 });

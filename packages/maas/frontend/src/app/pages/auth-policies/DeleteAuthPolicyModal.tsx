@@ -22,7 +22,12 @@ const DeleteAuthPolicyModal: React.FC<DeleteAuthPolicyModalProps> = ({ authPolic
       }}
       deleting={isDeleting}
       onDelete={async () => {
-        await deleteAuthPolicyCallback(authPolicy.name);
+        try {
+          await deleteAuthPolicyCallback(authPolicy.name);
+        } catch {
+          // Error is handled by the hook and displayed in the modal
+          return;
+        }
         onClose(true);
       }}
       deleteName={authPolicy.displayName || authPolicy.name}
