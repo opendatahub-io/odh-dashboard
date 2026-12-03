@@ -37,6 +37,7 @@ import {
   useGuardrailServer,
   useGuardrailServers,
 } from '~/app/hooks/useGuardrails';
+import { useCanGetGuardrailServer } from '~/app/hooks/useGuardrailsAccess';
 import { formatDate, getTemplateDisplayName } from '~/app/utilities/guardrailsUtils';
 import { guardrailsTabRoute } from '~/app/utilities/routes';
 import { GuardrailServer, GuardrailServerConfig } from '~/app/types';
@@ -68,9 +69,23 @@ const ServerDetailPage: React.FC = () => {
   const { preferredNamespace } = useNamespaceSelector({ storeLastNamespace: true });
   const namespace = urlNamespace || preferredNamespace?.name || '';
 
-  const [detail, detailLoaded, detailError, refreshServer] = useGuardrailServer(
+  // A named-get access review gates the page before the resource request:
+  // a user who cannot get NemoGuardrails sees a clear denial instead of a
+  // request that fails after loading. In federated mode the review runs
+  // through the host's checkAccess with the requester's token. The server
+  // request is held until the review allows it, so a denied user never
+  // triggers the backend read.
+  const { isAllowed: canViewServer, loaded: serverAccessLoaded } = useCanGetGuardrailServer(
     namespace,
     name ?? null,
+  );
+  // The masthead actions are deliberately not permission-gated: the
+  // modals they open run the name-aware review for this server and tell
+  // the user there when the action is not permitted.
+  const [isActionsOpen, setIsActionsOpen] = React.useState(false);
+  const [detail, detailLoaded, detailError, refreshServer] = useGuardrailServer(
+    namespace,
+    serverAccessLoaded && canViewServer ? (name ?? null) : null,
   );
   const [servers, serversLoaded, serversError, refreshServers] = useGuardrailServers(namespace);
   const [configurations, , , refreshConfigurations] = useGuardrailConfigurations(namespace);
@@ -108,7 +123,6 @@ const ServerDetailPage: React.FC = () => {
   }, []);
   const [testConfig, setTestConfig] = React.useState<GuardrailServerConfig | null>(null);
   const [deleteServer, setDeleteServer] = React.useState<GuardrailServer | null>(null);
-  const [isActionsOpen, setIsActionsOpen] = React.useState(false);
 
   // Poll while the server is rolling out a change — either one this
   // page started (the updating flag) or one already in flight when the
@@ -196,7 +210,24 @@ const ServerDetailPage: React.FC = () => {
     );
   }
 
-  if (!detailLoaded || !detail) {
+  if (serverAccessLoaded && !canViewServer) {
+    return (
+      <ApplicationsPage
+        title={name ?? ''}
+        breadcrumb={breadcrumb}
+        loaded={false}
+        empty={false}
+        loadError={
+          new Error(
+            `You do not have permission to view guardrails servers in namespace ${namespace}.`,
+          )
+        }
+        errorMessage="Access denied"
+      />
+    );
+  }
+
+  if (!serverAccessLoaded || !detailLoaded || !detail) {
     return (
       <ApplicationsPage title={name ?? ''} breadcrumb={breadcrumb} loaded={false} empty={false}>
         <Bullseye data-testid="guardrails-server-detail-loading">

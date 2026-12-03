@@ -20,6 +20,7 @@ import { PlusCircleIcon, RhUiEllipsisVerticalFillIcon } from '@patternfly/react-
 import { ActionsColumn, Table, Tbody, Td, Th, Thead, Tr } from '@patternfly/react-table';
 import { getDeploymentStatus } from '~/app/utilities/guardrailsUtils';
 import { GuardrailServer } from '~/app/types';
+import { useGuardrailsAccessContext } from '~/app/context/GuardrailsAccessContext';
 
 const StatusLabel: React.FC<{ server: GuardrailServer }> = ({ server }) => {
   const status = getDeploymentStatus(server);
@@ -41,6 +42,131 @@ type ServersTabProps = {
   serversError?: Error;
 };
 
+type ServersTableRowProps = {
+  server: GuardrailServer;
+  onSelect: (name: string | null) => void;
+  onDelete: (server: GuardrailServer) => void;
+  onAddConfiguration: (serverName: string) => void;
+};
+
+// Row actions are deliberately not permission-gated: the modals they open
+// run the name-aware review for the specific server and tell the user
+// there when the action is not permitted — including users whose grants
+// are scoped to exactly this resource's name.
+const ServersTableRow: React.FC<ServersTableRowProps> = ({
+  server,
+  onSelect,
+  onDelete,
+  onAddConfiguration,
+}) => (
+  <Tr
+    onRowClick={(event) => {
+      // Keyboard activation must originate from the row itself:
+      // key events from descendants bubble here and would open
+      // the detail page on top of whatever the descendant does.
+      if (event?.type === 'keydown' && event.target !== event.currentTarget) {
+        return;
+      }
+      // Ignore clicks that propagate up from the actions menu and
+      // other interactive descendants — they have their own handlers.
+      const clickedInteractiveDescendant =
+        event?.target instanceof Element && !!event.target.closest('a, button, input, label');
+      if (!clickedInteractiveDescendant) {
+        onSelect(server.name);
+      }
+    }}
+    isClickable
+    data-testid={`guardrails-server-row-${server.name}`}
+  >
+    <Td dataLabel="Name">
+      <Button
+        variant="link"
+        isInline
+        onClick={() => onSelect(server.name)}
+        data-testid={`guardrails-server-name-${server.name}`}
+      >
+        {server.name}
+      </Button>
+    </Td>
+    <Td dataLabel="Usage">
+      <span data-testid={`guardrails-server-usage-${server.name}`}>
+        {server.integrationMode === 'direct'
+          ? 'Direct'
+          : server.integrationMode === 'gateway'
+            ? 'AI Gateway'
+            : '—'}
+      </span>
+    </Td>
+    <Td dataLabel="Status">
+      <StatusLabel server={server} />
+    </Td>
+    <Td dataLabel="Configurations">
+      {server.configs.length > 0 ? (
+        <span data-testid={`guardrails-server-configs-text-${server.name}`}>
+          {server.configs
+            .map(
+              (config) =>
+                `${config.configId}${config.default ? ' (default)' : ''}${
+                  !config.found ? ' (missing)' : ''
+                }`,
+            )
+            .join(', ')}
+        </span>
+      ) : (
+        <span>—</span>
+      )}
+    </Td>
+    <Td dataLabel="Inference model">
+      <span data-testid={`guardrails-server-model-${server.name}`}>
+        {server.configs.find((config) => config.default)?.mainModel ||
+          (server.modelEnvWired ? 'Server-wide model' : '—')}
+      </span>
+    </Td>
+    <Td dataLabel="AI asset endpoint">
+      <span data-testid={`guardrails-server-endpoint-${server.name}`}>
+        {server.endpoint ?? '—'}
+      </span>
+    </Td>
+    <Td isActionCell>
+      <ActionsColumn
+        items={[
+          // AI Gateway deployments are managed by the gateway;
+          // configurations cannot be added after creation.
+          ...(server.aiGatewayMode
+            ? []
+            : [
+                {
+                  title: (
+                    <span data-testid={`guardrails-server-add-config-${server.name}`}>
+                      Edit configurations
+                    </span>
+                  ),
+                  onClick: () => onAddConfiguration(server.name),
+                },
+              ]),
+          {
+            title: (
+              <span data-testid={`guardrails-server-delete-${server.name}`}>Delete server</span>
+            ),
+            onClick: () => onDelete(server),
+          },
+        ]}
+        actionsToggle={({ toggleRef, onToggle, isOpen }) => (
+          <MenuToggle
+            aria-label={`${server.name} actions`}
+            ref={toggleRef}
+            onClick={(event) => onToggle(event)}
+            isExpanded={isOpen}
+            variant="plain"
+            icon={<RhUiEllipsisVerticalFillIcon />}
+            data-testid={`guardrails-server-actions-${server.name}`}
+          />
+        )}
+      />
+    </Td>
+  </Tr>
+);
+
 const ServersTab: React.FC<ServersTabProps> = ({
   onSelect,
   onDelete,
@@ -50,6 +176,18 @@ const ServersTab: React.FC<ServersTabProps> = ({
   serversLoaded,
   serversError,
 }) => {
+  // The tab is gated by the namespace-scoped reviews the provider fired
+  // when the Guardrails page loaded: a denied user sees a clear denial
+  // instead of a request that fails, and the create controls are gated by
+  // the create permission. The provider re-fires on project change.
+  const {
+    canListServers: canList,
+    canCreateServers: canCreate,
+    loaded,
+  } = useGuardrailsAccessContext();
+  const listAccessLoaded = loaded;
+  const createAccessLoaded = loaded;
+
   // An initial request failure leaves loaded false; check the error first
   // so the user sees the failure (including permission denials) instead
   // of a spinner that never ends.
@@ -61,13 +199,28 @@ const ServersTab: React.FC<ServersTabProps> = ({
     );
   }
 
-  if (!serversLoaded) {
+  if (listAccessLoaded && !canList) {
+    return (
+      <Alert
+        variant="warning"
+        title="Access denied"
+        isInline
+        data-testid="guardrails-servers-access-denied"
+      >
+        You do not have permission to list guardrails servers in this project.
+      </Alert>
+    );
+  }
+
+  if (!listAccessLoaded || !serversLoaded) {
     return (
       <Bullseye data-testid="guardrails-servers-loading">
         <Spinner />
       </Bullseye>
     );
   }
+
+  const createDisabled = createAccessLoaded && !canCreate;
 
   return (
     <>
@@ -78,6 +231,12 @@ const ServersTab: React.FC<ServersTabProps> = ({
               variant="secondary"
               icon={<PlusCircleIcon />}
               onClick={onCreateServer}
+              isDisabled={createDisabled}
+              title={
+                createDisabled
+                  ? 'You do not have permission to create guardrails servers in this project.'
+                  : undefined
+              }
               data-testid="guardrails-servers-create-button"
             >
               Create server
@@ -99,116 +258,13 @@ const ServersTab: React.FC<ServersTabProps> = ({
         </Thead>
         <Tbody>
           {servers.map((server: GuardrailServer) => (
-            <Tr
+            <ServersTableRow
               key={server.name}
-              onRowClick={(event) => {
-                // Keyboard activation must originate from the row itself:
-                // key events from descendants bubble here and would open
-                // the detail page on top of whatever the descendant does.
-                if (event?.type === 'keydown' && event.target !== event.currentTarget) {
-                  return;
-                }
-                // Ignore clicks that propagate up from the actions menu and
-                // other interactive descendants — they have their own handlers.
-                const clickedInteractiveDescendant =
-                  event?.target instanceof Element &&
-                  !!event.target.closest('a, button, input, label');
-                if (!clickedInteractiveDescendant) {
-                  onSelect(server.name);
-                }
-              }}
-              isClickable
-              data-testid={`guardrails-server-row-${server.name}`}
-            >
-              <Td dataLabel="Name">
-                <Button
-                  variant="link"
-                  isInline
-                  onClick={() => onSelect(server.name)}
-                  data-testid={`guardrails-server-name-${server.name}`}
-                >
-                  {server.name}
-                </Button>
-              </Td>
-              <Td dataLabel="Usage">
-                <span data-testid={`guardrails-server-usage-${server.name}`}>
-                  {server.integrationMode === 'direct'
-                    ? 'Direct'
-                    : server.integrationMode === 'gateway'
-                      ? 'AI Gateway'
-                      : '—'}
-                </span>
-              </Td>
-              <Td dataLabel="Status">
-                <StatusLabel server={server} />
-              </Td>
-              <Td dataLabel="Configurations">
-                {server.configs.length > 0 ? (
-                  <span data-testid={`guardrails-server-configs-text-${server.name}`}>
-                    {server.configs
-                      .map(
-                        (config) =>
-                          `${config.configId}${config.default ? ' (default)' : ''}${
-                            !config.found ? ' (missing)' : ''
-                          }`,
-                      )
-                      .join(', ')}
-                  </span>
-                ) : (
-                  <span>—</span>
-                )}
-              </Td>
-              <Td dataLabel="Inference model">
-                <span data-testid={`guardrails-server-model-${server.name}`}>
-                  {server.configs.find((config) => config.default)?.mainModel ||
-                    (server.modelEnvWired ? 'Server-wide model' : '—')}
-                </span>
-              </Td>
-              <Td dataLabel="AI asset endpoint">
-                <span data-testid={`guardrails-server-endpoint-${server.name}`}>
-                  {server.endpoint ?? '—'}
-                </span>
-              </Td>
-              <Td isActionCell>
-                <ActionsColumn
-                  items={[
-                    // AI Gateway deployments are managed by the gateway;
-                    // configurations cannot be added after creation.
-                    ...(server.aiGatewayMode
-                      ? []
-                      : [
-                          {
-                            title: (
-                              <span data-testid={`guardrails-server-add-config-${server.name}`}>
-                                Edit configurations
-                              </span>
-                            ),
-                            onClick: () => onAddConfiguration(server.name),
-                          },
-                        ]),
-                    {
-                      title: (
-                        <span data-testid={`guardrails-server-delete-${server.name}`}>
-                          Delete server
-                        </span>
-                      ),
-                      onClick: () => onDelete(server),
-                    },
-                  ]}
-                  actionsToggle={({ toggleRef, onToggle, isOpen }) => (
-                    <MenuToggle
-                      aria-label={`${server.name} actions`}
-                      ref={toggleRef}
-                      onClick={(event) => onToggle(event)}
-                      isExpanded={isOpen}
-                      variant="plain"
-                      icon={<RhUiEllipsisVerticalFillIcon />}
-                      data-testid={`guardrails-server-actions-${server.name}`}
-                    />
-                  )}
-                />
-              </Td>
-            </Tr>
+              server={server}
+              onSelect={onSelect}
+              onDelete={onDelete}
+              onAddConfiguration={onAddConfiguration}
+            />
           ))}
           {servers.length === 0 && (
             <Tr>
@@ -226,6 +282,7 @@ const ServersTab: React.FC<ServersTabProps> = ({
                       <Button
                         variant="secondary"
                         onClick={onCreateServer}
+                        isDisabled={createDisabled}
                         data-testid="guardrails-servers-empty-create-button"
                       >
                         Create server

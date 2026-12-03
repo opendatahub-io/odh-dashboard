@@ -9,6 +9,7 @@ import {
   useGuardrailTemplates,
 } from '~/app/hooks/useGuardrails';
 import { GuardrailConfiguration, GuardrailServer } from '~/app/types';
+import { GuardrailsAccessProvider } from '~/app/context/GuardrailsAccessContext';
 import {
   guardrailsCatalogDetailRoute,
   guardrailsConfigurationDetailRoute,
@@ -173,75 +174,81 @@ const GuardrailsPage: React.FC = () => {
         provideChildrenPadding
         removeChildrenTopPadding
       >
-        <Tabs activeKey={activeTabKey} onSelect={onTabSelect} data-testid="guardrails-tabs">
-          <Tab
-            eventKey={CATALOG_TAB}
-            title={<TabTitleText>Catalog</TabTitleText>}
-            data-testid="guardrails-templates-tab"
-          >
-            <TemplatesTab
-              templates={templates}
-              templatesLoaded={templatesLoaded}
-              templatesError={templatesError}
-              onSelect={(template) => {
-                if (!template) {
-                  return;
+        {/* The provider fires the namespace-scoped access reviews once per
+            project (re-firing on project change) for the tabs and create
+            controls below; name-aware checks run in the modals and detail
+            pages when the corresponding functionality is exposed. */}
+        <GuardrailsAccessProvider namespace={namespace}>
+          <Tabs activeKey={activeTabKey} onSelect={onTabSelect} data-testid="guardrails-tabs">
+            <Tab
+              eventKey={CATALOG_TAB}
+              title={<TabTitleText>Catalog</TabTitleText>}
+              data-testid="guardrails-templates-tab"
+            >
+              <TemplatesTab
+                templates={templates}
+                templatesLoaded={templatesLoaded}
+                templatesError={templatesError}
+                onSelect={(template) => {
+                  if (!template) {
+                    return;
+                  }
+                  // A deep-linked project (URL) the user is viewing must
+                  // remain the creation target on the catalog detail page:
+                  // the detail page resolves the target from the preferred
+                  // namespace, so persist the resolved project before
+                  // navigating.
+                  if (urlNamespace && urlNamespace !== preferredNamespace?.name) {
+                    const match = namespaces.find((ns) => ns.name === urlNamespace);
+                    updatePreferredNamespace(match ?? { name: urlNamespace });
+                  }
+                  navigate(guardrailsCatalogDetailRoute(template.name, template.namespace));
+                }}
+              />
+            </Tab>
+            <Tab
+              eventKey={CONFIGURATIONS_TAB}
+              title={<TabTitleText>Configurations</TabTitleText>}
+              data-testid="guardrails-configurations-tab"
+            >
+              <ConfigurationsTab
+                namespace={namespace}
+                configurations={configurations}
+                configurationsLoaded={configurationsLoaded}
+                configurationsError={configurationsError}
+                onUpload={() => setManageTemplate({ mode: 'create' })}
+                onSelect={(configuration) =>
+                  configuration &&
+                  navigate(guardrailsConfigurationDetailRoute(configuration.name, namespace))
                 }
-                // A deep-linked project (URL) the user is viewing must
-                // remain the creation target on the catalog detail page:
-                // the detail page resolves the target from the preferred
-                // namespace, so persist the resolved project before
-                // navigating.
-                if (urlNamespace && urlNamespace !== preferredNamespace?.name) {
-                  const match = namespaces.find((ns) => ns.name === urlNamespace);
-                  updatePreferredNamespace(match ?? { name: urlNamespace });
+                onEdit={(configuration) =>
+                  setManageTemplate({ mode: 'edit', template: configuration })
                 }
-                navigate(guardrailsCatalogDetailRoute(template.name, template.namespace));
-              }}
-            />
-          </Tab>
-          <Tab
-            eventKey={CONFIGURATIONS_TAB}
-            title={<TabTitleText>Configurations</TabTitleText>}
-            data-testid="guardrails-configurations-tab"
-          >
-            <ConfigurationsTab
-              namespace={namespace}
-              configurations={configurations}
-              configurationsLoaded={configurationsLoaded}
-              configurationsError={configurationsError}
-              onUpload={() => setManageTemplate({ mode: 'create' })}
-              onSelect={(configuration) =>
-                configuration &&
-                navigate(guardrailsConfigurationDetailRoute(configuration.name, namespace))
-              }
-              onEdit={(configuration) =>
-                setManageTemplate({ mode: 'edit', template: configuration })
-              }
-              onAttach={(configuration) =>
-                setAttachTarget({ configurationName: configuration.name })
-              }
-              onDelete={setDeleteConfiguration}
-            />
-          </Tab>
-          <Tab
-            eventKey={SERVERS_TAB}
-            title={<TabTitleText>Servers</TabTitleText>}
-            data-testid="guardrails-servers-tab"
-          >
-            <ServersTab
-              onSelect={(serverName) =>
-                serverName && navigate(guardrailsServerDetailRoute(serverName, namespace))
-              }
-              onDelete={setDeleteServer}
-              onCreateServer={() => setAttachTarget({})}
-              onAddConfiguration={(serverName) => setAttachTarget({ serverName })}
-              servers={servers}
-              serversLoaded={serversLoaded}
-              serversError={serversError}
-            />
-          </Tab>
-        </Tabs>
+                onAttach={(configuration) =>
+                  setAttachTarget({ configurationName: configuration.name })
+                }
+                onDelete={setDeleteConfiguration}
+              />
+            </Tab>
+            <Tab
+              eventKey={SERVERS_TAB}
+              title={<TabTitleText>Servers</TabTitleText>}
+              data-testid="guardrails-servers-tab"
+            >
+              <ServersTab
+                onSelect={(serverName) =>
+                  serverName && navigate(guardrailsServerDetailRoute(serverName, namespace))
+                }
+                onDelete={setDeleteServer}
+                onCreateServer={() => setAttachTarget({})}
+                onAddConfiguration={(serverName) => setAttachTarget({ serverName })}
+                servers={servers}
+                serversLoaded={serversLoaded}
+                serversError={serversError}
+              />
+            </Tab>
+          </Tabs>
+        </GuardrailsAccessProvider>
       </ApplicationsPage>
       <DeleteServerModal
         server={deleteServer}

@@ -16,6 +16,10 @@ import {
 } from '@patternfly/react-core';
 import { DashboardModalFooter } from '@odh-dashboard/ui-core';
 import { useNotification } from '~/app/hooks/useNotification';
+import {
+  useCanCreateGuardrailConfigurations,
+  useCanUpdateGuardrailConfiguration,
+} from '~/app/hooks/useGuardrailsAccess';
 import { createGuardrailConfiguration, updateGuardrailConfiguration } from '~/app/api/guardrails';
 import { useGuardrailConfiguration } from '~/app/hooks/useGuardrails';
 import GuardrailsCodeEditor from '~/app/components/GuardrailsCodeEditor';
@@ -91,6 +95,23 @@ const ManageTemplateModal: React.FC<ManageTemplateModalProps> = ({
   const isFromTemplate = target?.mode === 'create-from-template';
   const sourceTemplate = isFromTemplate ? target.template : null;
 
+  // The write review runs when the modal opens (the action was exposed):
+  // create modes check the create permission, edit mode the name-aware
+  // update permission for this configuration, and the user is told here
+  // when the operation is not permitted — including grants scoped to
+  // exactly this configuration's name.
+  const { isAllowed: canUpdate, loaded: updateAccessLoaded } = useCanUpdateGuardrailConfiguration(
+    isEdit ? namespace : '',
+    isEdit ? (editTemplate?.name ?? null) : null,
+    !!target && isEdit,
+  );
+  const { isAllowed: canCreate, loaded: createAccessLoaded } = useCanCreateGuardrailConfigurations(
+    isEdit ? '' : namespace,
+    !!target && !isEdit,
+  );
+  const writeAccessDenied =
+    !!target && (isEdit ? updateAccessLoaded && !canUpdate : createAccessLoaded && !canCreate);
+
   // Fetch the current contents for edit mode.
   const [detail, detailLoaded, detailError] = useGuardrailConfiguration(
     defaultNamespace,
@@ -142,7 +163,12 @@ const ManageTemplateModal: React.FC<ManageTemplateModalProps> = ({
   const nameValid = isEdit || DNS1123_PATTERN.test(name);
   const configValid = hasConfigContent(configYAML);
   const isSubmitDisabled =
-    !target || !nameValid || !configValid || isSubmitting || (isEdit && !detailLoaded);
+    !target ||
+    !nameValid ||
+    !configValid ||
+    isSubmitting ||
+    (isEdit && !detailLoaded) ||
+    writeAccessDenied;
 
   const onSubmit = React.useCallback(async () => {
     if (!target || !nameValid || !configValid) {
@@ -237,6 +263,19 @@ const ManageTemplateModal: React.FC<ManageTemplateModalProps> = ({
         }
       />
       <ModalBody>
+        {writeAccessDenied && (
+          <Alert
+            variant="warning"
+            title="Access denied"
+            isInline
+            className="pf-v6-u-mb-md"
+            data-testid="manage-template-permission-denied"
+          >
+            {isEdit
+              ? `You do not have permission to update the configuration ${editTemplate?.name} in namespace ${namespace}.`
+              : `You do not have permission to create configurations in namespace ${namespace}.`}
+          </Alert>
+        )}
         {error && (
           <div ref={errorRef}>
             <Alert

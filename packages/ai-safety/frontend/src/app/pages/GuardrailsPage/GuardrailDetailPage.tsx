@@ -35,6 +35,10 @@ import {
   useGuardrailTemplate,
 } from '~/app/hooks/useGuardrails';
 import { getTemplateDisplayName } from '~/app/utilities/guardrailsUtils';
+import {
+  useCanCreateGuardrailConfigurations,
+  useCanGetGuardrailConfiguration,
+} from '~/app/hooks/useGuardrailsAccess';
 import { guardrailsTabRoute } from '~/app/utilities/routes';
 import { GuardrailConfiguration } from '~/app/types';
 import AttachConfigurationModal, { AttachConfigurationTarget } from './AttachConfigurationModal';
@@ -69,9 +73,27 @@ const GuardrailDetailPage: React.FC<GuardrailDetailPageProps> = ({ source }) => 
     isCatalog ? (name ?? null) : null,
     namespace,
   );
+  // A named-get access review gates the configuration detail page before
+  // the resource request: a user who cannot get the ConfigMap sees a
+  // clear denial instead of a request that fails after loading. The
+  // catalog is intentionally not gated — browsing platform templates
+  // must not require project-resource permissions. The fetch is held
+  // until the review allows it, so a denied user never triggers the
+  // backend read.
+  const { isAllowed: canViewConfiguration, loaded: configurationAccessLoaded } =
+    useCanGetGuardrailConfiguration(isCatalog ? '' : namespace, isCatalog ? null : (name ?? null));
+  // The configuration detail actions are deliberately not
+  // permission-gated: the modals they open run the name-aware review for
+  // this configuration and tell the user there when the action is not
+  // permitted. Catalog pages run no mutation reviews at all.
+  const [isActionsOpen, setIsActionsOpen] = React.useState(false);
+  // Deriving a configuration from a template creates a ConfigMap in the
+  // selected project — gated by the create review in both page modes.
+  const { isAllowed: canCreateConfiguration, loaded: createAccessLoaded } =
+    useCanCreateGuardrailConfigurations(namespace);
   const [configurationDetail, configurationLoaded, configurationError] = useGuardrailConfiguration(
     isCatalog ? '' : namespace,
-    isCatalog ? null : (name ?? null),
+    !isCatalog && configurationAccessLoaded && canViewConfiguration ? (name ?? null) : null,
   );
 
   // Only the configuration detail page uses these (attach modal); on
@@ -87,7 +109,6 @@ const GuardrailDetailPage: React.FC<GuardrailDetailPageProps> = ({ source }) => 
   const [attachTarget, setAttachTarget] = React.useState<AttachConfigurationTarget | null>(null);
   const [deleteConfiguration, setDeleteConfiguration] =
     React.useState<GuardrailConfiguration | null>(null);
-  const [isActionsOpen, setIsActionsOpen] = React.useState(false);
 
   const detail = isCatalog ? templateDetail : configurationDetail;
   const loaded = isCatalog ? templateLoaded : configurationLoaded;
@@ -133,6 +154,23 @@ const GuardrailDetailPage: React.FC<GuardrailDetailPageProps> = ({ source }) => 
     </Breadcrumb>
   );
 
+  if (!isCatalog && configurationAccessLoaded && !canViewConfiguration) {
+    return (
+      <ApplicationsPage
+        title={displayName}
+        breadcrumb={breadcrumb}
+        loaded={false}
+        empty={false}
+        loadError={
+          new Error(
+            `You do not have permission to view guardrail configurations in namespace ${namespace}.`,
+          )
+        }
+        errorMessage="Access denied"
+      />
+    );
+  }
+
   if (error) {
     // ApplicationsPage renders its own error state from loadError; with
     // loaded={false} the children (and this alert) never render.
@@ -164,7 +202,7 @@ const GuardrailDetailPage: React.FC<GuardrailDetailPageProps> = ({ source }) => 
     <Button
       variant="primary"
       onClick={() => configureTarget && setManageTarget(configureTarget)}
-      isDisabled={!configureTarget}
+      isDisabled={!configureTarget || (createAccessLoaded && !canCreateConfiguration)}
       data-testid="guardrail-detail-configure-button"
     >
       Create configuration

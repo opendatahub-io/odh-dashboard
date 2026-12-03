@@ -640,6 +640,93 @@ describe('Guardrails', () => {
     });
   });
 
+  it('should allow editing a Direct server hosting an unwired self-check configuration', () => {
+    // The hosted configuration needs a model and has none of its own,
+    // and the Direct server has no server-wide model wired. It is
+    // already riding the server regardless — editing the hosted set
+    // must not be blocked by a model requirement that only applies to
+    // newly attached configurations.
+    const selfCheckConfig = mockGuardrailServerConfig({
+      configId: 'self-check-config',
+      configMaps: ['guardrail-self-check'],
+      modelWired: false,
+      mainModel: undefined,
+      checksOnly: false,
+      railFlows: [{ category: 'input', flow: 'self check input' }],
+    });
+    initIntercepts({
+      servers: [
+        mockGuardrailServer({
+          aiGatewayMode: false,
+          integrationMode: 'direct',
+          modelEnvWired: false,
+          configs: [selfCheckConfig],
+        }),
+      ],
+      configurations: [
+        mockGuardrailConfiguration({
+          name: 'guardrail-self-check',
+          attachedServers: ['my-guardrails'],
+          summary: {
+            modelCount: 0,
+            models: [],
+            railFlows: [{ category: 'input', flow: 'self check input' }],
+            promptCount: 1,
+            passthrough: false,
+          },
+        }),
+      ],
+    });
+    const detailMock = mockGuardrailServerDetail({
+      aiGatewayMode: false,
+      integrationMode: 'direct',
+      modelEnvWired: false,
+      configs: [selfCheckConfig],
+    });
+    cy.interceptApi(
+      'GET /api/:apiVersion/guardrails/servers/:name',
+      {
+        path: {
+          apiVersion: CLIENT_API_VERSION,
+          name: 'my-guardrails',
+        },
+        query: {
+          namespace: TEST_NAMESPACE,
+        },
+      },
+      detailMock,
+    );
+    guardrailsPage.visit();
+
+    guardrailsPage.findServersTabButton().click();
+    guardrailsPage.findServerRow('my-guardrails').click();
+
+    guardrailsPage.findServerDetailActionsToggle().click();
+    cy.findByTestId('guardrails-server-detail-edit-action').click();
+
+    guardrailsPage.findAttachModal().should('exist');
+    guardrailsPage.findAttachConfigSelect().should('contain', '1 selected');
+    // The hosted self-check configuration does not block submission.
+    guardrailsPage.findAttachSubmitButton().should('be.enabled');
+
+    cy.interceptApi(
+      'PUT /api/:apiVersion/guardrails/servers/:name',
+      {
+        path: {
+          apiVersion: CLIENT_API_VERSION,
+          name: 'my-guardrails',
+        },
+        query: {
+          namespace: TEST_NAMESPACE,
+        },
+      },
+      detailMock,
+    ).as('applyServer');
+
+    guardrailsPage.findAttachSubmitButton().click();
+    cy.wait('@applyServer');
+  });
+
   it('should attach a configuration from its row action without changing hosted ones', () => {
     // The attach flow is scoped: the tearsheet titles itself as an
     // attach, fixes the configuration being attached, and locks the

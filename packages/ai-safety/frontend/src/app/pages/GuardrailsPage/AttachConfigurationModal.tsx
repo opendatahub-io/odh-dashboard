@@ -21,6 +21,10 @@ import {
   TearsheetHeader,
 } from '@patternfly/react-component-groups';
 import { useNotification } from '~/app/hooks/useNotification';
+import {
+  useCanCreateGuardrailServers,
+  useCanUpdateGuardrailServer,
+} from '~/app/hooks/useGuardrailsAccess';
 import { applyGuardrailServer } from '~/app/api/guardrails';
 import { GuardrailConfiguration, GuardrailModelWiring, GuardrailServer } from '~/app/types';
 import {
@@ -146,6 +150,21 @@ const AttachConfigurationModal: React.FC<AttachConfigurationModalProps> = ({
   // server's state (hosted preselection, model wiring) — the collision
   // is surfaced separately and submission is blocked.
   const targetServer = !isNewServer ? servers.find((s) => s.name === serverName) : undefined;
+  // Submission is gated by the write permission matching the operation:
+  // creating a server needs the create review; editing an existing one
+  // needs the name-aware update review for the selected target. The
+  // backend enforces the same verbs on the apply endpoint.
+  const { isAllowed: canCreateServer, loaded: createServerAccessLoaded } =
+    useCanCreateGuardrailServers(isNewServer ? namespace : '', !!target);
+  const { isAllowed: canUpdateServer, loaded: updateServerAccessLoaded } =
+    useCanUpdateGuardrailServer(
+      isNewServer ? '' : namespace,
+      isNewServer ? null : serverName || null,
+      !!target,
+    );
+  const serverWriteDenied = isNewServer
+    ? createServerAccessLoaded && !canCreateServer
+    : updateServerAccessLoaded && !canUpdateServer;
   // The hosted configurations that can be pre-checked, by ConfigMap
   // name (the configurations list is keyed by ConfigMap name — older
   // deployment-era servers use config ids that differ from their
@@ -219,12 +238,18 @@ const AttachConfigurationModal: React.FC<AttachConfigurationModalProps> = ({
 
   // Model requirements only apply to configurations being newly attached.
   // In the attach flow that is exactly the origin configuration — the
-  // hosted ones already ride the server's model situation.
-  const newlyAttachedNames = isAttachFlow
-    ? target.configurationName
-      ? [target.configurationName]
-      : []
-    : selectedConfigNames;
+  // hosted ones already ride the server's model situation. The same
+  // applies in the full editor: an already-hosted configuration keeps
+  // riding the server's existing model wiring whether or not this edit
+  // changes it, so it cannot be made valid here and must not block
+  // submission.
+  const newlyAttachedNames = (
+    isAttachFlow
+      ? target.configurationName
+        ? [target.configurationName]
+        : []
+      : selectedConfigNames
+  ).filter((name) => !hostedConfigNames.has(name));
   const modellessNames =
     effectiveMode === 'direct' && !serverModelValid
       ? newlyAttachedNames.filter((name) => {
@@ -249,6 +274,7 @@ const AttachConfigurationModal: React.FC<AttachConfigurationModalProps> = ({
     wouldDeleteServer ||
     nameCollides ||
     serversUnavailable ||
+    serverWriteDenied ||
     (isNewServer && (newServerName.trim() === '' || !serverNameValid)) ||
     (!isNewServer && !targetServer) ||
     isSubmitting;
@@ -370,6 +396,19 @@ const AttachConfigurationModal: React.FC<AttachConfigurationModalProps> = ({
         }
       />
       <TearsheetBody>
+        {serverWriteDenied && (
+          <Alert
+            variant="warning"
+            title="Access denied"
+            isInline
+            className="pf-v6-u-mb-md"
+            data-testid="attach-configuration-permission-denied"
+          >
+            {isNewServer
+              ? `You do not have permission to create guardrails servers in namespace ${namespace}.`
+              : `You do not have permission to update the guardrails server ${serverName} in namespace ${namespace}.`}
+          </Alert>
+        )}
         {error && (
           <div ref={errorRef}>
             <Alert
