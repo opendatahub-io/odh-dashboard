@@ -82,14 +82,15 @@ const McpRegisterModal: React.FC<McpRegisterModalProps> = ({
     SupportedArea.UNIFIED_PROJECT_SELECTOR,
   ).status;
   const { activeProject } = useWorkingProject();
+  // Keep registration bound to project selected when modal opened. A masthead change while
+  // modal is open must not silently retarget the form or an in-flight request.
+  const [workingProjectWorkspace] = React.useState(() => activeProject?.name ?? '');
 
   const [serverJsonContent, setServerJsonContent] = React.useState(() =>
     JSON.stringify(withDeploySpecMeta(server, deploySpec), null, 2),
   );
   const [selectedNamespace, setSelectedNamespace] = React.useState('');
-  const workspace = isUnifiedProjectSelectorEnabled
-    ? (activeProject?.name ?? '')
-    : selectedNamespace;
+  const workspace = isUnifiedProjectSelectorEnabled ? workingProjectWorkspace : selectedNamespace;
   const [displayNameValue, setDisplayNameValue] = React.useState(
     () => server.displayName || server.name,
   );

@@ -93,7 +93,9 @@ const WorkspaceRouteLoader: React.FC<WorkspaceRouteLoaderProps> = ({
     ? (storedProject ?? preferredProject ?? projects[0]).metadata.name
     : undefined;
 
-  if (namespace) {
+  if (routeProjects.length === 0) {
+    renderStateProps = noProjectsState;
+  } else if (namespace) {
     const foundProject = isUnifiedProjectSelectorEnabled
       ? workingProjects.find(({ name }) => name === namespace)
       : projects.find(byName(namespace));

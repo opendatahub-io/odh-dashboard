@@ -1,6 +1,6 @@
 // This page is a temporary placeholder used only to verify BFF connectivity during development.
 import React, { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useLocation, useSearchParams } from 'react-router-dom';
 import {
   Alert,
   Button,
@@ -19,7 +19,13 @@ import {
 import { OutlinedQuestionCircleIcon } from '@patternfly/react-icons';
 
 import { ApplicationsPage, DashboardPopupIconButton } from '@odh-dashboard/ui-core';
+import InvalidProject from '@odh-dashboard/ui-core/components/InvalidProject';
 import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
+import {
+  toProjectRouteLocation,
+  updateProjectQueryParam,
+  useWorkingProjectRouteSync,
+} from '@odh-dashboard/plugin-core/routing';
 import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import {
   MlflowExperimentSelector,
@@ -54,10 +60,16 @@ const MainPage: React.FC = () => {
   const [filterInput, setFilterInput] = useState('');
   const [appliedFilter, setAppliedFilter] = useState('');
   const [searchParams, setSearchParams] = useSearchParams();
+  const location = useLocation();
   const isUnifiedProjectSelectorEnabled = useIsAreaAvailable(
     SupportedArea.UNIFIED_PROJECT_SELECTOR,
   ).status;
-  const { activeProject } = useWorkingProject();
+  const {
+    activeProject,
+    projects: workingProjects,
+    selectProject,
+    registerProjectRouteSync,
+  } = useWorkingProject();
   const { namespaces, preferredNamespace, updatePreferredNamespace, namespacesLoaded } =
     useNamespaceSelectorWithPersistence();
 
@@ -69,12 +81,37 @@ const MainPage: React.FC = () => {
       !excludedNames.has(ns.name),
   );
 
+  const routeWorkspace = searchParams.get(WORKSPACE_PARAM) ?? undefined;
   const workspace = isUnifiedProjectSelectorEnabled
-    ? activeProject?.name
-    : searchParams.get(WORKSPACE_PARAM) ||
-      preferredNamespace?.name ||
-      filteredNamespaces[0]?.name ||
-      '';
+    ? routeWorkspace || activeProject?.name
+    : routeWorkspace || preferredNamespace?.name || filteredNamespaces[0]?.name || '';
+
+  const getProjectLocation = React.useCallback(
+    (projectName: string) =>
+      toProjectRouteLocation(
+        `${location.pathname}${updateProjectQueryParam(
+          location.search,
+          WORKSPACE_PARAM,
+          projectName,
+        )}${location.hash}`,
+      ),
+    [location.hash, location.pathname, location.search],
+  );
+
+  useWorkingProjectRouteSync({
+    activeProjectName: activeProject?.name,
+    routeProjectName: routeWorkspace,
+    projects: workingProjects,
+    selectProject,
+    enabled: isUnifiedProjectSelectorEnabled,
+    getProjectLocation: isUnifiedProjectSelectorEnabled ? getProjectLocation : undefined,
+    registerProjectRouteSync,
+  });
+
+  const hasInvalidWorkspace =
+    isUnifiedProjectSelectorEnabled &&
+    routeWorkspace &&
+    !workingProjects.some(({ name }) => name === routeWorkspace);
   const filter = appliedFilter || undefined;
   const setWorkspaceSearchParam = React.useCallback(
     (value: string) => {
@@ -136,17 +173,38 @@ const MainPage: React.FC = () => {
     <ApplicationsPage
       title="MLflow"
       description="MLflow Experiment Tracking"
-      empty={false}
+      empty={Boolean(hasInvalidWorkspace)}
+      emptyStatePage={
+        <InvalidProject
+          namespace={routeWorkspace}
+          getRedirectPath={(projectName) =>
+            `${location.pathname}${updateProjectQueryParam(
+              location.search,
+              WORKSPACE_PARAM,
+              projectName,
+            )}${location.hash}`
+          }
+        />
+      }
       loaded
       provideChildrenPadding
       removeChildrenTopPadding
     >
       <Stack hasGutter>
-        <StackItem>
-          <Flex alignItems={{ default: 'alignItemsCenter' }} gap={{ default: 'gapSm' }}>
-            <FlexItem>Project</FlexItem>
-            <FlexItem>
-              {!isUnifiedProjectSelectorEnabled ? (
+        {isUnifiedProjectSelectorEnabled ? (
+          <StackItem>
+            <Flex alignItems={{ default: 'alignItemsCenter' }} gap={{ default: 'gapSm' }}>
+              <FlexItem>Project</FlexItem>
+              <FlexItem data-testid="mlflow-working-project">
+                {activeProject?.displayName || activeProject?.name || 'No project selected'}
+              </FlexItem>
+            </Flex>
+          </StackItem>
+        ) : (
+          <StackItem>
+            <Flex alignItems={{ default: 'alignItemsCenter' }} gap={{ default: 'gapSm' }}>
+              <FlexItem>Project</FlexItem>
+              <FlexItem>
                 <Select
                   isOpen={isOpen}
                   selected={workspace}
@@ -167,10 +225,10 @@ const MainPage: React.FC = () => {
                     ))}
                   </SelectList>
                 </Select>
-              ) : null}
-            </FlexItem>
-          </Flex>
-        </StackItem>
+              </FlexItem>
+            </Flex>
+          </StackItem>
+        )}
         {workspace && (
           <>
             <StackItem>

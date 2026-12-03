@@ -11,6 +11,7 @@ import { Bullseye, Content, Flex, FlexItem, PageSection, Spinner } from '@patter
 import { useSearchParams } from 'react-router-dom';
 import { loadRemote } from '@module-federation/runtime';
 import { LazyCodeRefComponent } from '@odh-dashboard/plugin-core';
+import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 
 import { useTrackEvent } from '@odh-dashboard/analytics/react';
 import { MlflowTrackingEvents } from '@odh-dashboard/internal/concepts/mlflow/const';
@@ -42,6 +43,9 @@ const MlflowSkillRegistryPage: React.FC = () => {
   const trackEvent = useTrackEvent();
   const [searchParams] = useSearchParams();
   const workspace = searchParams.get(WORKSPACE_QUERY_PARAM) ?? '';
+  const isUnifiedProjectSelectorEnabled = useIsAreaAvailable(
+    SupportedArea.UNIFIED_PROJECT_SELECTOR,
+  ).status;
   const [reportedBreadcrumbs, setReportedBreadcrumbs] = React.useState<{
     workspace: string;
     breadcrumbs: BreadcrumbEntry[];
@@ -93,26 +97,28 @@ const MlflowSkillRegistryPage: React.FC = () => {
                 objectType={ProjectObjectType.skillRegistry}
               />
             </FlexItem>
-            <FlexItem>
-              <Flex alignItems={{ default: 'alignItemsCenter' }} gap={{ default: 'gapSm' }}>
-                <ProjectIconWithSize size={IconSize.LG} />
-                <FlexItem>
-                  <Content component="p">Project</Content>
-                </FlexItem>
-                <FlexItem>
-                  <ProjectSelectorNavigator
-                    getRedirectPath={skillRegistryBaseRoute}
-                    queryParamNamespace={WORKSPACE_QUERY_PARAM}
-                    appendTo={getDashboardMainContainer}
-                    onProjectChange={(projectName) =>
-                      trackEvent(MlflowTrackingEvents.PROJECT_SWITCHED, {
-                        projectName,
-                      })
-                    }
-                  />
-                </FlexItem>
-              </Flex>
-            </FlexItem>
+            {!isUnifiedProjectSelectorEnabled ? (
+              <FlexItem>
+                <Flex alignItems={{ default: 'alignItemsCenter' }} gap={{ default: 'gapSm' }}>
+                  <ProjectIconWithSize size={IconSize.LG} />
+                  <FlexItem>
+                    <Content component="p">Project</Content>
+                  </FlexItem>
+                  <FlexItem>
+                    <ProjectSelectorNavigator
+                      getRedirectPath={skillRegistryBaseRoute}
+                      queryParamNamespace={WORKSPACE_QUERY_PARAM}
+                      appendTo={getDashboardMainContainer}
+                      onProjectChange={(projectName) =>
+                        trackEvent(MlflowTrackingEvents.PROJECT_SWITCHED, {
+                          projectName,
+                        })
+                      }
+                    />
+                  </FlexItem>
+                </Flex>
+              </FlexItem>
+            ) : null}
           </Flex>
         ) : undefined
       }
