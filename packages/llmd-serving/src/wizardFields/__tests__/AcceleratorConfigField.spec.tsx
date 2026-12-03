@@ -279,21 +279,36 @@ describe('AcceleratorConfigFieldComponent radio behavior', () => {
   };
 
   it('checks the Automatic radio when the persisted value is autoSelect', () => {
-    renderComponent({ selectedConfig: rocm, autoSelect: true });
+    renderComponent({ selectedConfig: rocm, autoSelect: true, suggestion: rocm });
     expect(screen.getByTestId('model-server-auto-select-radio')).toBeChecked();
     // The read-only suggestion summary renders (not the manual dropdown).
     expect(screen.getByTestId('model-server-auto-select-suggestion')).toBeInTheDocument();
   });
 
-  it('persists autoSelect=true (with the suggested config) when Automatic is clicked', () => {
-    // Regression: clicking Automatic used to only change the manual dropdown selection because
-    // autoSelect was never persisted, so the radio snapped back to Manual on re-render.
+  it('writes only intent when Automatic is clicked', () => {
     const onChange = renderComponent({
       selectedConfig: ACCELERATOR_CONFIG_DEFAULT,
       autoSelect: false,
+      suggestion: rocm,
     });
     fireEvent.click(screen.getByTestId('model-server-auto-select-radio'));
-    expect(onChange).toHaveBeenCalledWith({ selectedConfig: rocm, autoSelect: true });
+    expect(onChange).toHaveBeenCalledWith({ autoSelect: true });
+  });
+
+  it('clears the automatic config on CPU and restores it when the match returns', () => {
+    const resolve = reducerFunctions.resolveEffectiveValue;
+    const context = {
+      storedIntent: { autoSelect: true },
+      externalData: { loaded: true, data: { configs: [rocm] } },
+    };
+    expect(resolve?.({ ...context, dependencies: {} })).toEqual({
+      autoSelect: false,
+      selectedConfig: ACCELERATOR_CONFIG_DEFAULT,
+    });
+    expect(resolve?.({ ...context, dependencies: { hardwareProfile } })).toMatchObject({
+      autoSelect: true,
+      selectedConfig: rocm,
+    });
   });
 
   it('persists autoSelect=false when Manual is re-selected', () => {
@@ -309,23 +324,7 @@ describe('AcceleratorConfigFieldComponent radio behavior', () => {
 describe('AcceleratorConfigFieldComponent edit configRef resolution', () => {
   const rocm = makeConfig('rocm', '["amd.com/gpu"]');
 
-  const renderWithConfigs = (
-    value: React.ComponentProps<typeof AcceleratorConfigFieldComponent>['value'],
-    configs: LLMInferenceServiceConfigKind[],
-  ) => {
-    const onChange = jest.fn();
-    render(
-      <AcceleratorConfigFieldComponent
-        id="accelerator-config"
-        value={value}
-        onChange={onChange}
-        externalData={{ data: { configs }, loaded: true }}
-        dependencies={{ topologyFieldData: { topologyType: TopologyType.SINGLE_NODE } }}
-        isEditing={false}
-      />,
-    );
-    return onChange;
-  };
+  const resolve = reducerFunctions.resolveEffectiveValue;
 
   it('should hide the toggle until the saved accelerator reference has resolved', () => {
     const onChange = jest.fn();
@@ -337,7 +336,7 @@ describe('AcceleratorConfigFieldComponent edit configRef resolution', () => {
     rerender(
       <AcceleratorConfigFieldComponent {...props} value={pending} externalData={externalData} />,
     );
-    expect(onChange).toHaveBeenCalledWith({ selectedConfig: rocm });
+    expect(onChange).not.toHaveBeenCalled();
     expect(
       screen.queryByTestId('serving-runtime-template-selection-toggle'),
     ).not.toBeInTheDocument();
@@ -427,16 +426,25 @@ describe('AcceleratorConfigFieldComponent edit configRef resolution', () => {
   });
 
   it('resolves a configRef into the referenced config on edit', () => {
-    const onChange = renderWithConfigs({ configRef: 'rocm' }, [rocm]);
-    expect(onChange).toHaveBeenCalledWith({ selectedConfig: rocm });
+    const value = resolve?.({
+      existingFieldData: { configRef: 'rocm' },
+      dependencies: {},
+      externalData: { loaded: true, data: { configs: [rocm] } },
+    });
+    expect(value?.selectedConfig).toBe(rocm);
   });
 
   it('clears an unresolvable configRef', () => {
     // The project-namespace copy was deleted/renamed/unreadable, so the ref can't resolve to a
     // config. (Robustly falling back to a representable state when this happens on edit is deferred
     // to a follow-up that fixes the pattern across the llm-d config fields uniformly.)
-    const onChange = renderWithConfigs({ configRef: 'missing-copy' }, [rocm]);
-    expect(onChange).toHaveBeenCalledWith({ configRef: undefined });
+    expect(
+      resolve?.({
+        existingFieldData: { configRef: 'missing-copy' },
+        dependencies: {},
+        externalData: { loaded: true, data: { configs: [rocm] } },
+      }),
+    ).toEqual({ autoSelect: false, selectedConfig: ACCELERATOR_CONFIG_DEFAULT });
   });
 });
 

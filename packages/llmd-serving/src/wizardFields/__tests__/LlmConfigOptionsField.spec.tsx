@@ -223,6 +223,38 @@ describe('LLMConfigOptionsFieldWizardField.isActive', () => {
 describe('getInitialFieldData', () => {
   const { getInitialFieldData } = LLMConfigOptionsFieldWizardField.reducerFunctions;
 
+  it('does not publish an automatic config when the current profile no longer matches', () => {
+    const config = mockLLMInferenceServiceConfigK8sResource({
+      name: 'gpu-config',
+      recommendedAccelerators: '["nvidia.com/gpu"]',
+    });
+    const resolve = LLMConfigOptionsFieldWizardField.reducerFunctions.resolveEffectiveValue;
+    const context = {
+      storedIntent: { data: { autoSelect: true } },
+      externalData: { data: { configs: [config] }, loaded: true },
+    };
+    expect(resolve?.({ ...context, dependencies: {} })?.data).toEqual({
+      autoSelect: false,
+      selection: undefined,
+    });
+    const hardwareProfile = mockHardwareProfile({
+      identifiers: [
+        {
+          identifier: 'nvidia.com/gpu',
+          displayName: 'GPU',
+          resourceType: IdentifierResourceType.ACCELERATOR,
+          defaultCount: 1,
+          minCount: 1,
+          maxCount: 4,
+        },
+      ],
+    });
+    expect(resolve?.({ ...context, dependencies: { hardwareProfile } })?.data).toMatchObject({
+      autoSelect: true,
+      selection: { name: 'gpu-config' },
+    });
+  });
+
   it('should return existing field data when provided', () => {
     const existingData = {
       data: {
