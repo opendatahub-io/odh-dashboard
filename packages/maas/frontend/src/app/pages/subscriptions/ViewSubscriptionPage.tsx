@@ -182,6 +182,7 @@ const ViewSubscriptionPage: React.FC = () => {
               <MaasModelsSection
                 modelRefSummaries={viewModelRefSummaries(subscriptionInfo)}
                 modelRefsWithRateLimits={subscriptionInfo.subscription.modelRefs}
+                tokenLimitsLabel="Token rate limit"
                 resourceType="subscription"
               />
             </PageSection>

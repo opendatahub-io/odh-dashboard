@@ -8,6 +8,7 @@ import type {
   ModelOverviewItem,
   ModelOverviewPolicy,
   ModelOverviewSubscription,
+  ModelSubscriptionRef,
 } from '~/app/types/subscriptions';
 
 const modelKey = (namespace: string, name: string): string => `${namespace}/${name}`;
@@ -22,6 +23,7 @@ const groupNames = (refs: GroupReference[] | undefined): string[] | undefined =>
 const toOverviewSubscription = (
   sub: MaaSSubscription,
   groups: string[] | undefined,
+  modelRef?: ModelSubscriptionRef,
 ): ModelOverviewSubscription => ({
   name: sub.name,
   displayName: sub.displayName,
@@ -32,7 +34,8 @@ const toOverviewSubscription = (
   conditionType: sub.conditionType,
   lastTransitionTime: sub.lastTransitionTime,
   groups,
-  tokenRateLimits: [],
+  unlimited: modelRef?.unlimited,
+  tokenRateLimits: modelRef ? [...modelRef.tokenRateLimits] : [],
 });
 
 const toOverviewPolicy = (
@@ -64,10 +67,7 @@ export const buildOverviewRows = (
     const groups = groupNames(sub.owner.groups);
     for (const ref of sub.modelRefs) {
       const key = modelKey(ref.namespace, ref.name);
-      const entry: ModelOverviewSubscription = {
-        ...toOverviewSubscription(sub, groups),
-        tokenRateLimits: [...ref.tokenRateLimits],
-      };
+      const entry: ModelOverviewSubscription = toOverviewSubscription(sub, groups, ref);
       const existing = subsByModel.get(key);
       if (existing) {
         existing.push(entry);

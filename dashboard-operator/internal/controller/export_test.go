@@ -5,6 +5,7 @@ import (
 	"sort"
 
 	corev1 "k8s.io/api/core/v1"
+	ctrl "sigs.k8s.io/controller-runtime"
 
 	"github.com/opendatahub-io/odh-platform-utilities/pkg/controller/conditions"
 
@@ -112,3 +113,12 @@ var ConsoleLinkListGVK = consoleLinkListGVK
 var ScopedOdhDashboardConfigByObject = scopedOdhDashboardConfigByObject
 
 const OdhDashboardConfigName = odhDashboardConfigName
+
+func SetReconcileObserver(options *Options, observer func(ctrl.Request), observerOnly bool) {
+	options.reconcileObserver = observer
+	options.reconcileObserverOnly = observerOnly
+}
+
+func DistributionConfigMapName() string {
+	return resolveDistributionConfigMapName()
+}

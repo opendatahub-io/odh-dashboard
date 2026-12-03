@@ -344,11 +344,16 @@ const SubscriptionsSection: React.FC<SubscriptionsSectionProps> = ({
                             : label;
                       return (
                         <span key={`${ref.namespace}/${ref.name}`} className="pf-v6-u-mr-md">
-                          {text}: {formatTokenLimits(ref.tokenRateLimits)}
+                          {text}:{' '}
+                          {ref.unlimited === true
+                            ? 'Unlimited'
+                            : formatTokenLimits(ref.tokenRateLimits)}
                         </span>
                       );
                     })
-                  : formatTokenLimits(sub.tokenRateLimits ?? [])}
+                  : sub.unlimited === true
+                    ? 'Unlimited'
+                    : formatTokenLimits(sub.tokenRateLimits ?? [])}
               </Content>
               <GroupChips
                 groups={sub.groups ?? []}

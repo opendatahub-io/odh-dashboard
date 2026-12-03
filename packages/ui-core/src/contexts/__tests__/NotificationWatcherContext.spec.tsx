@@ -35,6 +35,7 @@ const renderTestComponent = (
   callbackMocks: jest.Mock[],
   notificationAPI: NotificationAPI,
   callbackDelay = 0,
+  pollInterval?: number,
 ) => {
   const TestComponent = () => {
     const { registerNotification } = React.useContext(NotificationWatcherContext);
@@ -52,7 +53,7 @@ const renderTestComponent = (
 
   render(
     <NotificationContext.Provider value={notificationAPI}>
-      <NotificationWatcherContextProvider>
+      <NotificationWatcherContextProvider pollInterval={pollInterval}>
         <TestComponent />
       </NotificationWatcherContextProvider>
     </NotificationContext.Provider>,
@@ -109,6 +110,129 @@ describe('NotificationWatcherContextProvider', () => {
       );
     });
   });
+
+  it("should use the repoll response's callbackDelay when provided", async () => {
+    jest.useFakeTimers();
+
+    const notificationAPI = createMockNotificationAPI();
+    const callbackDelay = 1000;
+
+    const finalResponse: NotificationWatcherResponse = {
+      status: NotificationResponseStatus.SUCCESS,
+      title: 'Repoll Override Success Title',
+      message: 'Repoll Override Success Message',
+    };
+
+    const callbackMock = jest.fn();
+    callbackMock.mockResolvedValueOnce({
+      status: NotificationResponseStatus.REPOLL,
+      callbackDelay: 5000,
+    });
+    callbackMock.mockResolvedValueOnce(finalResponse);
+
+    renderTestComponent([callbackMock], notificationAPI, callbackDelay);
+
+    expect(callbackMock).toHaveBeenCalledTimes(1);
+
+    // Flush the microtask that schedules the repoll timer.
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    act(() => {
+      jest.advanceTimersByTime(callbackDelay);
+    });
+    expect(callbackMock).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      jest.advanceTimersByTime(5000 - callbackDelay);
+    });
+    expect(callbackMock).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(notificationAPI.success).toHaveBeenCalledWith(
+      finalResponse.title,
+      finalResponse.message,
+      finalResponse.actions,
+    );
+  });
+
+  it.each([0, Number.NaN, 2_147_483_648])(
+    "should fall back to the item's callbackDelay for a repoll override of %p",
+    async (override) => {
+      jest.useFakeTimers();
+
+      const notificationAPI = createMockNotificationAPI();
+      const callbackDelay = 1000;
+
+      const callbackMock = jest.fn();
+      callbackMock.mockResolvedValueOnce({
+        status: NotificationResponseStatus.REPOLL,
+        callbackDelay: override,
+      });
+      callbackMock.mockResolvedValueOnce({
+        status: NotificationResponseStatus.SUCCESS,
+        title: 'Invalid Override Success Title',
+      });
+
+      renderTestComponent([callbackMock], notificationAPI, callbackDelay);
+
+      expect(callbackMock).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      act(() => {
+        jest.advanceTimersByTime(500);
+      });
+      expect(callbackMock).toHaveBeenCalledTimes(1);
+
+      act(() => {
+        jest.advanceTimersByTime(500);
+      });
+      expect(callbackMock).toHaveBeenCalledTimes(2);
+
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      expect(notificationAPI.success).toHaveBeenCalledWith(
+        'Invalid Override Success Title',
+        undefined,
+        undefined,
+      );
+    },
+  );
+
+  it.each([
+    { pollInterval: 1000, expectedDelay: 1000 },
+    { pollInterval: 2_147_483_648, expectedDelay: 30000 },
+  ])(
+    'should wait $expectedDelay ms when the registration delay overflows and the provider interval is $pollInterval',
+    async ({ pollInterval, expectedDelay }) => {
+      jest.useFakeTimers();
+      const callbackMock = createCallbackMock({
+        finalResponse: { status: NotificationResponseStatus.STOP },
+        repollCount: 1,
+      });
+
+      renderTestComponent([callbackMock], createMockNotificationAPI(), 2_147_483_648, pollInterval);
+
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(expectedDelay - 1);
+      });
+      expect(callbackMock).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(1);
+      });
+      expect(callbackMock).toHaveBeenCalledTimes(2);
+    },
+  );
 
   it("should not do anything if the reported status is 'stop'", async () => {
     const notificationAPI = createMockNotificationAPI();
