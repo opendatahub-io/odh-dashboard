@@ -1,6 +1,13 @@
 import React, { type FC, type PropsWithChildren } from 'react';
 import { Link, Navigate, useLocation } from 'react-router-dom';
-import { EmptyState, EmptyStateBody, EmptyStateFooter, Spinner } from '@patternfly/react-core';
+import {
+  Button,
+  EmptyState,
+  EmptyStateActions,
+  EmptyStateBody,
+  EmptyStateFooter,
+  Spinner,
+} from '@patternfly/react-core';
 import type { Extension } from '@openshift/dynamic-plugin-sdk';
 import { isRouteExtension } from '@odh-dashboard/plugin-core/extension-points';
 import { useDiscoveryRetry } from '../context/AppBootstrapProvider';
@@ -16,7 +23,20 @@ const DeploymentWizardDefaults: FC<PropsWithChildren> = ({ children }) => {
   const { initialDiscoveryPending, wizardAvailability } = React.useContext(
     ServingDiscoveryUpdateContext,
   );
-  const { retryingDiscovery } = useDiscoveryRetry();
+  const { retryDiscovery, retryingDiscovery } = useDiscoveryRetry();
+  const retryButton = React.useRef<HTMLButtonElement | null>(null);
+  const setRetryButton = React.useCallback((button: HTMLButtonElement | null) => {
+    const previousButton = retryButton.current;
+    const isButtonBeingRemoved = button === null;
+    const hadFocus =
+      previousButton !== null && previousButton.ownerDocument.activeElement === previousButton;
+    // Discovery can replace the empty state while Retry still has keyboard focus.
+    if (isButtonBeingRemoved && hadFocus) {
+      previousButton.closest('main')?.focus();
+    }
+    retryButton.current = button;
+  }, []);
+
   if (wizardAvailability === 'waiting') {
     const checking = initialDiscoveryPending || retryingDiscovery;
     return (
@@ -28,8 +48,22 @@ const DeploymentWizardDefaults: FC<PropsWithChildren> = ({ children }) => {
         <EmptyStateBody>
           {checking
             ? 'Checking the serving APIs required to open this wizard.'
-            : 'The required serving APIs could not be verified. Select Retry in the banner above.'}
+            : 'The required serving APIs could not be verified.'}
         </EmptyStateBody>
+        {!initialDiscoveryPending && (
+          <EmptyStateFooter>
+            <EmptyStateActions>
+              <Button
+                ref={setRetryButton}
+                onClick={retryDiscovery}
+                isAriaDisabled={retryingDiscovery}
+                data-testid="wizard-discovery-retry"
+              >
+                {retryingDiscovery ? 'Retrying…' : 'Retry'}
+              </Button>
+            </EmptyStateActions>
+          </EmptyStateFooter>
+        )}
       </EmptyState>
     );
   }

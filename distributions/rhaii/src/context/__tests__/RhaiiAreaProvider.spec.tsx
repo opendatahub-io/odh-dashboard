@@ -537,16 +537,13 @@ describe('RhaiiAreaProvider serving capability discovery', () => {
         await screen.findByText('Checking the serving APIs required to open this wizard.'),
       ).toBeVisible();
       expect(screen.getByRole('progressbar')).toBeVisible();
+      expect(screen.queryByTestId('wizard-discovery-retry')).not.toBeInTheDocument();
       await act(async () => {
         jest.advanceTimersByTime(DASHBOARD_NAMESPACE_TIMEOUT_MS);
       });
 
-      const retry = screen.getByRole('button', { name: 'Retry' });
-      expect(
-        screen.getByText(
-          'The required serving APIs could not be verified. Select Retry in the banner above.',
-        ),
-      ).toBeVisible();
+      const retry = screen.getByTestId('wizard-discovery-retry');
+      expect(screen.getByText('The required serving APIs could not be verified.')).toBeVisible();
       expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
       expect(screen.queryByText('Deployment wizard')).not.toBeInTheDocument();
       expect(
@@ -554,16 +551,20 @@ describe('RhaiiAreaProvider serving capability discovery', () => {
       ).not.toBeInTheDocument();
       expect(screen.getByTestId('area-flags')).toHaveTextContent('llmd:false kserve:false');
 
+      retry.focus();
       fireEvent.click(retry);
 
       expect(
         screen.getByText('Checking the serving APIs required to open this wizard.'),
       ).toBeVisible();
       expect(screen.getByRole('progressbar')).toBeVisible();
+      expect(retry).toHaveAttribute('aria-disabled', 'true');
+      expect(retry).toHaveFocus();
       await act(async () => resolveRetry(jsonResponse(mockLlmdResourceList())));
 
       expect(await screen.findByText('Deployment wizard')).toBeInTheDocument();
       expect(screen.queryByRole('heading', { name: 'Waiting for model serving' })).toBeNull();
+      expect(screen.getByRole('main')).toHaveFocus();
       expect(screen.getByTestId('area-flags')).toHaveTextContent('llmd:true kserve:false');
     } finally {
       jest.useRealTimers();
