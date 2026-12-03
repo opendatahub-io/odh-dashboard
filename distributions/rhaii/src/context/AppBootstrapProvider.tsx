@@ -39,6 +39,9 @@ const AppBootstrapProvider: FC<PropsWithChildren> = ({ children }) => {
   );
 
   if (error) {
+    const message = error.message.trim();
+    const errorSentence = message && !/[.!?]$/.test(message) ? `${message}.` : message;
+
     return (
       <Bullseye>
         <EmptyState
@@ -48,7 +51,7 @@ const AppBootstrapProvider: FC<PropsWithChildren> = ({ children }) => {
           titleText="Unable to start the dashboard"
         >
           <EmptyStateBody>
-            {error.message} Verify the deployment configuration, sign in again, and retry. If the
+            {errorSentence} Verify the deployment configuration, sign in again, and retry. If the
             problem persists, contact your administrator.
           </EmptyStateBody>
           <EmptyStateFooter>
