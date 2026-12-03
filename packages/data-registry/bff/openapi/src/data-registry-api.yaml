@@ -1,7 +1,11 @@
+# Vendored from the Data Registry backend's API contract.
+# Source: https://github.com/opendatahub-io/data-registry/blob/main/api-contract/data-registry-api.yaml
+# This file is manually synced — re-fetch from the source above when the backend contract changes.
+# Do not hand-edit paths/schemas here without updating the upstream source of truth first (RHAI-415).
 openapi: 3.1.0
 info:
   title: RHOAI Data Registry API
-  version: 0.9.1
+  version: 0.10.0
   description: |
     The RHOAI Data Registry exposes an **Iceberg REST-shaped API** for
     registering, discovering, and managing data assets across OpenShift AI projects.
@@ -27,7 +31,7 @@ info:
     1. **Iceberg REST-shaped** — Catalog discovery and metadata operations with
        limited write support; this is not a claim of full client compatibility.
     2. **RHOAI Extensions** — Additive endpoints for volume management, multi-format asset
-       registration, and search. These do not break spec clients.
+       registration, connection-based asset lookup, and search. These do not break spec clients.
 
     ## Authentication
 
@@ -77,6 +81,9 @@ tags:
       Multi-format table registration (RHOAI extension). Lists and manages tables
       in any format (iceberg, parquet, csv, postgresql, etc.) — unlike the Iceberg
       tables endpoint which only returns iceberg-format tables.
+    x-rhoai-extension: true
+  - name: connections
+    description: Asset lookup by stored connection reference (RHOAI extension)
     x-rhoai-extension: true
   - name: search
     description: Full-text search with relevance scoring (RHOAI extension)
@@ -279,6 +286,82 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+  /v1/{project}/namespaces/{collection}/rename:
+    post:
+      operationId: renameNamespace
+      summary: Rename a collection
+      description: |
+        Renames a collection and every catalog-managed asset inside it.
+        Asset metadata, labels, connections, and the asset uuid are preserved.
+        The collection's properties are preserved. `default` cannot be renamed.
+        This does not delete or recreate assets.
+      tags:
+        - namespaces
+      parameters:
+        - $ref: '#/components/parameters/project'
+        - $ref: '#/components/parameters/collection'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RenameNamespaceRequest'
+      responses:
+        '200':
+          description: Collection renamed. The body is the new name and the preserved properties.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NamespaceResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /v1/{project}/namespaces/{collection}/assets/{asset}/move:
+    post:
+      operationId: moveAsset
+      summary: Move an asset to another collection
+      description: |
+        Moves one table or volume to an existing collection in the same project.
+        The asset display name, uuid, metadata, labels, connection, and schema are preserved.
+        Fails when the destination collection is missing or already has an asset with the same name.
+        Does not use `POST /v1/{project}/tables/rename`, which remains unimplemented.
+      tags:
+        - assets
+      x-rhoai-extension: true
+      parameters:
+        - $ref: '#/components/parameters/project'
+        - $ref: '#/components/parameters/collection'
+        - $ref: '#/components/parameters/asset'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MoveAssetRequest'
+      responses:
+        '200':
+          description: Asset moved. The body is the asset in its destination collection.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MovedAssetResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
   /v1/{project}/namespaces/{collection}/tables:
     get:
       operationId: listTables
@@ -849,6 +932,73 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+
+  # ===========================================================================
+  # Connection asset lookup (RHOAI Extension)
+  # ===========================================================================
+
+  /v1/{project}/connections/{source}/{connection_id}/assets:
+    get:
+      operationId: listConnectionAssets
+      summary: List assets associated with a connection
+      description: |
+        Returns compact summaries of registered table and volume assets whose stored
+        connection reference matches the source and identifier in the path. The lookup spans
+        all collections and formats within the project namespace. For `source: dch`,
+        `connection_id` is the UUID of the DCH DataConnection. The connector provider
+        label (`connectionType`) is not used for matching and is not persisted with the asset.
+      tags: [connections]
+      x-rhoai-extension: true
+      parameters:
+        - $ref: '#/components/parameters/project'
+        - name: source
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [dch]
+          description: Stored connection reference source/type.
+        - name: connection_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: UUID of the DCH DataConnection.
+      responses:
+        '200':
+          description: Matching asset summaries; an empty list means no assets match.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListConnectionAssetsResponse'
+              example:
+                assets:
+                  - uuid: "3fa85f64-5717-4562-b3fc-2c963f66afa7"
+                    name: source-documents
+                    description: Source documents for the RAG pipeline.
+                    owner: data-team
+                    asset_type: volume
+                    format: documents
+                    collection: archive
+                  - uuid: "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+                    name: claims
+                    description: Claims data for underwriting.
+                    owner: data-team
+                    asset_type: table
+                    format: parquet
+                    collection: underwriting
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  # ===========================================================================
+  # Search (RHOAI Extension)
+  # ===========================================================================
+
   /v1/{project}/search:
     get:
       operationId: searchDataRegistry
@@ -1087,6 +1237,13 @@ components:
       schema:
         type: string
       description: Volume name
+    asset:
+      name: asset
+      in: path
+      required: true
+      schema:
+        type: string
+      description: Asset display name. Unique within a collection across tables and volumes.
   responses:
     NotFound:
       description: Resource not found
@@ -1302,6 +1459,35 @@ components:
           type: array
           items:
             type: string
+    RenameNamespaceRequest:
+      type: object
+      required:
+        - newNamespace
+      properties:
+        newNamespace:
+          type: array
+          minItems: 1
+          maxItems: 1
+          items:
+            type: string
+          description: Single-element array with the new collection name
+    MoveAssetRequest:
+      type: object
+      required:
+        - destinationNamespace
+      properties:
+        destinationNamespace:
+          type: array
+          minItems: 1
+          maxItems: 1
+          items:
+            type: string
+          description: Single-element array with the destination collection name. The asset name is not changed.
+    MovedAssetResponse:
+      description: Asset after a successful move. A table or a volume, matching the existing read shapes.
+      oneOf:
+        - $ref: '#/components/schemas/StructuredAssetResponse'
+        - $ref: '#/components/schemas/UnstructuredAssetResponse'
     TableIdentifier:
       type: object
       required:
@@ -1915,6 +2101,63 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/StructuredAssetResponse'
+
+    ConnectionAssetSummary:
+      description: Compact metadata for a table or volume associated with a connection.
+      type: object
+      required: [uuid, name, owner, asset_type, format, collection]
+      properties:
+        uuid:
+          type: string
+          format: uuid
+          description: Stable asset identifier (UUID4).
+        name:
+          type: string
+          description: Asset name.
+        description:
+          type: ['string', 'null']
+          description: Optional asset description.
+        owner:
+          type: string
+          description: Owner of the asset.
+        asset_type:
+          type: string
+          enum: [table, volume]
+        format:
+          type: string
+          description: Asset format; allowed values depend on the asset type.
+        collection:
+          type: string
+          description: Collection containing the asset.
+
+    ListConnectionAssetsResponse:
+      description: Table and volume asset summaries associated with a connection.
+      type: object
+      required: [assets]
+      properties:
+        assets:
+          type: array
+          items:
+            $ref: '#/components/schemas/ConnectionAssetSummary'
+      example:
+        assets:
+          - uuid: "3fa85f64-5717-4562-b3fc-2c963f66afa7"
+            name: source-documents
+            description: Source documents for the RAG pipeline.
+            owner: data-team
+            asset_type: volume
+            format: documents
+            collection: archive
+          - uuid: "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+            name: claims
+            description: Claims data for underwriting.
+            owner: data-team
+            asset_type: table
+            format: parquet
+            collection: underwriting
+
+    # ----- Labels -----
+
     LabelListResponse:
       type: object
       required:

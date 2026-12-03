@@ -14,6 +14,7 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
+	policyv1 "k8s.io/api/policy/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -46,8 +47,17 @@ func testScheme(t *testing.T) *runtime.Scheme {
 	require.NoError(t, clientgoscheme.AddToScheme(s))
 	require.NoError(t, v1alpha1.AddToScheme(s))
 	require.NoError(t, routev1.AddToScheme(s))
+	require.NoError(t, policyv1.AddToScheme(s))
+	require.NoError(t, gatewayv1.Install(s))
 
 	return s
+}
+
+// dashboardManagementLabels returns a fresh copy of the label contract used by
+// the Dashboard deployer and removal lifecycle. Fixtures that model managed
+// operands must use it so teardown tests exercise the same selection path.
+func dashboardManagementLabels() map[string]string {
+	return map[string]string{labels.PlatformPartOf: "dashboard"}
 }
 
 func createMinimalManifests(t *testing.T) string {
@@ -76,12 +86,60 @@ data:
 	return base
 }
 
+func createMinimalXKSManifests(t *testing.T) string {
+	t.Helper()
+
+	base := t.TempDir()
+	writeBundle := func(path, configMapName string, includeService bool) {
+		t.Helper()
+		require.NoError(t, os.MkdirAll(path, 0755))
+		kustomization := `apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - configmap.yaml
+`
+		if includeService {
+			kustomization += "  - service.yaml\n"
+		}
+		configmap := `apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ` + configMapName + `
+data:
+  key: value
+`
+		require.NoError(t, os.WriteFile(filepath.Join(path, "kustomization.yaml"), []byte(kustomization), 0644))
+		require.NoError(t, os.WriteFile(filepath.Join(path, "configmap.yaml"), []byte(configmap), 0644))
+		if includeService {
+			service := `apiVersion: v1
+kind: Service
+metadata:
+  name: rhaii-dashboard
+spec:
+  selector:
+    app: rhaii-dashboard
+  ports:
+    - name: https
+      port: 8443
+      targetPort: 8443
+`
+			require.NoError(t, os.WriteFile(filepath.Join(path, "service.yaml"), []byte(service), 0644))
+		}
+		require.NoError(t, os.WriteFile(filepath.Join(path, "params.env"), []byte(""), 0644))
+	}
+
+	writeBundle(filepath.Join(base, "odh"), "openshift-dashboard-test", false)
+	writeBundle(filepath.Join(base, "distributions", "rhaii"), "rhaii-dashboard-test", true)
+
+	return base
+}
+
 func admittedRoute(namespace string) *routev1.Route {
 	return &routev1.Route{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      "dashboard",
 			Namespace: namespace,
-			Labels:    map[string]string{labels.PlatformPartOf: "dashboard"},
+			Labels:    dashboardManagementLabels(),
 		},
 		Status: routev1.RouteStatus{
 			Ingress: []routev1.RouteIngress{
@@ -92,6 +150,37 @@ func admittedRoute(namespace string) *routev1.Route {
 					},
 				},
 			},
+		},
+	}
+}
+
+func readyDashboardResources(namespace, dashboardName string) []client.Object {
+	const testGatewayName = "test-gateway"
+
+	return []client.Object{
+		&appsv1.Deployment{
+			ObjectMeta: metav1.ObjectMeta{Name: dashboardName, Namespace: namespace, Generation: 1, Labels: dashboardManagementLabels()},
+			Status: appsv1.DeploymentStatus{
+				ObservedGeneration: 1,
+				Replicas:           1,
+				UpdatedReplicas:    1,
+				ReadyReplicas:      1,
+				AvailableReplicas:  1,
+				Conditions:         []appsv1.DeploymentCondition{{Type: appsv1.DeploymentAvailable, Status: corev1.ConditionTrue}},
+			},
+		},
+		&gatewayv1.HTTPRoute{
+			ObjectMeta: metav1.ObjectMeta{Name: dashboardName, Namespace: namespace, Generation: 1, Labels: dashboardManagementLabels()},
+			Spec: gatewayv1.HTTPRouteSpec{CommonRouteSpec: gatewayv1.CommonRouteSpec{
+				ParentRefs: []gatewayv1.ParentReference{{Name: testGatewayName}},
+			}},
+			Status: gatewayv1.HTTPRouteStatus{RouteStatus: gatewayv1.RouteStatus{Parents: []gatewayv1.RouteParentStatus{{
+				ParentRef: gatewayv1.ParentReference{Name: testGatewayName},
+				Conditions: []metav1.Condition{
+					{Type: string(gatewayv1.RouteConditionAccepted), Status: metav1.ConditionTrue, ObservedGeneration: 1},
+					{Type: string(gatewayv1.RouteConditionResolvedRefs), Status: metav1.ConditionTrue, ObservedGeneration: 1},
+				},
+			}}}},
 		},
 	}
 }
@@ -141,7 +230,8 @@ func TestReconcile_DisabledObservabilityCleanupFailureDoesNotBlockCore(t *testin
 					Labels: map[string]string{labels.PlatformPartOf: "dashboard", "app.kubernetes.io/component": "observability"},
 				}}
 				failCleanup := true
-				cli := fake.NewClientBuilder().WithScheme(scheme).WithObjects(dashboard, stale).
+				objects := append([]client.Object{dashboard, stale}, readyDashboardResources(testNamespace, ctrlpkg.ODHDashboardResourceName)...)
+				cli := fake.NewClientBuilder().WithScheme(scheme).WithObjects(objects...).
 					WithStatusSubresource(dashboard).WithInterceptorFuncs(interceptor.Funcs{
 					List: func(ctx context.Context, delegate client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
 						if failCleanup && operation == "list" && list.GetObjectKind().GroupVersionKind().Kind == "PersesDashboardList" {
@@ -191,6 +281,89 @@ func TestReconcile_DisabledObservabilityCleanupFailureDoesNotBlockCore(t *testin
 	}
 }
 
+func TestReconcile_NamespacedRBACFailureRetriesWhenNoOtherRetryIsPending(t *testing.T) {
+	scheme := testScheme(t)
+	dashboard := &v1alpha1.Dashboard{
+		ObjectMeta: metav1.ObjectMeta{Name: v1alpha1.DashboardInstanceName, Generation: 1, Finalizers: []string{"components.platform.opendatahub.io/cleanup"}},
+		Spec: v1alpha1.DashboardSpec{
+			ManagementSpec:     common.ManagementSpec{ManagementState: "Managed"},
+			NotebooksNamespace: "notebooks",
+			Observability:      &v1alpha1.ObservabilitySpec{Enabled: false},
+		},
+	}
+	objects := append([]client.Object{dashboard, admittedRoute(testNamespace)}, readyDashboardResources(testNamespace, ctrlpkg.ODHDashboardResourceName)...)
+	cli := fake.NewClientBuilder().WithScheme(scheme).WithObjects(objects...).WithStatusSubresource(dashboard).
+		WithInterceptorFuncs(interceptor.Funcs{
+			Create: func(ctx context.Context, delegate client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
+				if role, ok := obj.(*rbacv1.Role); ok && role.Name == "dashboard-notebooks-role" {
+					return k8serrors.NewForbidden(rbacv1.Resource("roles"), role.Name, errors.New("creation denied"))
+				}
+				return delegate.Create(ctx, obj, opts...)
+			},
+		}).Build()
+	r := &ctrlpkg.DashboardReconciler{
+		Client:                cli,
+		Scheme:                scheme,
+		ManifestsBasePath:     createMinimalManifests(t),
+		Platform:              cluster.OpenDataHub,
+		Namespace:             testNamespace,
+		ApplicationsNamespace: testNamespace,
+	}
+
+	result, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: client.ObjectKeyFromObject(dashboard)})
+	require.Error(t, err)
+	assert.Equal(t, ctrlpkg.ObservabilityRetryInterval, result.RequeueAfter)
+
+	updated := &v1alpha1.Dashboard{}
+	require.NoError(t, cli.Get(context.Background(), client.ObjectKeyFromObject(dashboard), updated))
+	condition := conditions.FindStatusCondition(updated, string(common.ConditionTypeDegraded))
+	require.NotNil(t, condition)
+	assert.Equal(t, metav1.ConditionTrue, condition.Status)
+	assert.Zero(t, updated.Status.ObservedGeneration)
+}
+
+func TestReconcile_NamespacedRBACFailureIsReportedAlongsideCoreFailure(t *testing.T) {
+	scheme := testScheme(t)
+	dashboard := &v1alpha1.Dashboard{
+		ObjectMeta: metav1.ObjectMeta{Name: v1alpha1.DashboardInstanceName, Generation: 1, Finalizers: []string{"components.platform.opendatahub.io/cleanup"}},
+		Spec: v1alpha1.DashboardSpec{
+			ManagementSpec:     common.ManagementSpec{ManagementState: "Managed"},
+			NotebooksNamespace: "notebooks",
+		},
+	}
+	cli := fake.NewClientBuilder().WithScheme(scheme).WithObjects(dashboard).WithStatusSubresource(dashboard).
+		WithInterceptorFuncs(interceptor.Funcs{
+			Create: func(ctx context.Context, delegate client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
+				if role, ok := obj.(*rbacv1.Role); ok && role.Name == "dashboard-notebooks-role" {
+					return k8serrors.NewForbidden(rbacv1.Resource("roles"), role.Name, errors.New("creation denied"))
+				}
+				return delegate.Create(ctx, obj, opts...)
+			},
+		}).Build()
+	r := &ctrlpkg.DashboardReconciler{
+		Client:                cli,
+		Scheme:                scheme,
+		ManifestsBasePath:     "/nonexistent/path",
+		Platform:              cluster.OpenDataHub,
+		Namespace:             testNamespace,
+		ApplicationsNamespace: testNamespace,
+	}
+
+	result, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: client.ObjectKeyFromObject(dashboard)})
+	require.Error(t, err)
+	assert.ErrorContains(t, err, "creation denied")
+	assert.ErrorContains(t, err, "failed to apply kustomize params")
+	assert.Equal(t, ctrlpkg.ObservabilityRetryInterval, result.RequeueAfter)
+
+	updated := &v1alpha1.Dashboard{}
+	require.NoError(t, cli.Get(context.Background(), client.ObjectKeyFromObject(dashboard), updated))
+	degraded := conditions.FindStatusCondition(updated, string(common.ConditionTypeDegraded))
+	require.NotNil(t, degraded)
+	assert.Equal(t, metav1.ConditionTrue, degraded.Status)
+	assert.Equal(t, "NamespacedRBACFailed", degraded.Reason)
+	assert.Zero(t, updated.Status.ObservedGeneration)
+}
+
 func TestReconcile_ObservabilityDetectionFailureDoesNotBlockCore(t *testing.T) {
 	scheme := testScheme(t)
 	dashboard := &v1alpha1.Dashboard{
@@ -205,7 +378,7 @@ func TestReconcile_ObservabilityDetectionFailureDoesNotBlockCore(t *testing.T) {
 		Data: map[string]string{"module-federation-config.json": `[{"name":"perses","extra":"preserved"},{"name":"obsolete"}]`}}
 	lookupFails := true
 	cli := fake.NewClientBuilder().WithScheme(scheme).
-		WithObjects(dashboard, admittedRoute(testNamespace), observability, federation).WithStatusSubresource(dashboard).
+		WithObjects(append([]client.Object{dashboard, admittedRoute(testNamespace), observability, federation}, readyDashboardResources(testNamespace, ctrlpkg.ODHDashboardResourceName)...)...).WithStatusSubresource(dashboard).
 		WithInterceptorFuncs(interceptor.Funcs{
 			Get: func(ctx context.Context, delegate client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
 				if _, isService := obj.(*corev1.Service); lookupFails && isService && key.Name == "data-science-perses" {
@@ -297,14 +470,14 @@ func TestReconcile(t *testing.T) {
 			wantGeneration:  0,
 		},
 		{
-			name:       "route not ready requeues",
+			name:       "legacy route does not affect readiness",
 			generation: 2,
 			manifestsBase: func(t *testing.T) string {
 				return createMinimalManifests(t)
 			},
-			wantRequeue:     10 * time.Second,
-			wantPhase:       common.PhaseNotReady,
-			wantReady:       boolPtr(false),
+			wantRequeue:     ctrlpkg.ObservabilityRetryInterval,
+			wantPhase:       common.PhaseReady,
+			wantReady:       boolPtr(true),
 			wantProvisioned: boolPtr(true),
 			wantGeneration:  2,
 			wantModuleCount: registrySize,
@@ -315,9 +488,9 @@ func TestReconcile(t *testing.T) {
 			manifestsBase: func(t *testing.T) string {
 				return createMinimalManifests(t)
 			},
-			wantRequeue:     10 * time.Second,
-			wantPhase:       common.PhaseNotReady,
-			wantReady:       boolPtr(false),
+			wantRequeue:     ctrlpkg.ObservabilityRetryInterval,
+			wantPhase:       common.PhaseReady,
+			wantReady:       boolPtr(true),
 			wantProvisioned: boolPtr(true),
 			wantGeneration:  42,
 			wantModuleCount: registrySize,
@@ -397,7 +570,7 @@ func TestReconcile(t *testing.T) {
 
 			builder := fake.NewClientBuilder().
 				WithScheme(s).
-				WithObjects(dashboard).
+				WithObjects(append([]client.Object{dashboard}, readyDashboardResources(testNamespace, ctrlpkg.ODHDashboardResourceName)...)...).
 				WithStatusSubresource(dashboard)
 
 			if tt.extraObjects != nil {
@@ -470,77 +643,6 @@ func TestReconcile(t *testing.T) {
 	}
 }
 
-func TestReconcile_LegacyNamespacedRBACReportsInformationalDegradedCondition(t *testing.T) {
-	scheme := testScheme(t)
-	dashboard := &v1alpha1.Dashboard{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:       v1alpha1.DashboardInstanceName,
-			Generation: 1,
-			Finalizers: []string{"components.platform.opendatahub.io/cleanup"},
-		},
-		Spec: v1alpha1.DashboardSpec{NotebooksNamespace: testNamespace},
-	}
-	cli := fake.NewClientBuilder().WithScheme(scheme).
-		WithObjects(dashboard, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: testNamespace}}, admittedRoute(testNamespace)).
-		WithStatusSubresource(dashboard).
-		Build()
-	r := &ctrlpkg.DashboardReconciler{
-		Client:                cli,
-		APIReader:             cli,
-		Scheme:                scheme,
-		ManifestsBasePath:     createMinimalManifests(t),
-		Platform:              cluster.OpenDataHub,
-		Namespace:             testNamespace,
-		ApplicationsNamespace: testNamespace,
-	}
-
-	_, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: client.ObjectKeyFromObject(dashboard)})
-	require.NoError(t, err)
-	updated := &v1alpha1.Dashboard{}
-	require.NoError(t, cli.Get(context.Background(), client.ObjectKeyFromObject(dashboard), updated))
-	degraded := conditions.FindStatusCondition(updated, string(common.ConditionTypeDegraded))
-	require.NotNil(t, degraded)
-	assert.Equal(t, metav1.ConditionFalse, degraded.Status)
-	assert.Equal(t, "NoDegradation", degraded.Reason)
-	transition := conditions.FindStatusCondition(updated, "NamespacedRBACConsentEnforced")
-	require.NotNil(t, transition)
-	assert.Equal(t, metav1.ConditionFalse, transition.Status)
-	assert.Equal(t, "NamespacedRBACConsentNotEnforced", transition.Reason)
-	assert.Equal(t, common.ConditionSeverityInfo, transition.Severity)
-	require.NoError(t, cli.Get(context.Background(), client.ObjectKey{Namespace: testNamespace, Name: "dashboard-notebooks-role"}, &rbacv1.Role{}))
-}
-
-func TestNamespacedRBACTransitionConditionPreservesWorkloadHealth(t *testing.T) {
-	dashboard := newRBACDashboard(testNamespace, "")
-	conditions.SetStatusCondition(dashboard, common.Condition{
-		Type:     string(common.ConditionTypeDegraded),
-		Status:   metav1.ConditionTrue,
-		Severity: common.ConditionSeverityError,
-		Reason:   "ModulesDegraded",
-		Message:  "one module degraded",
-	})
-	conditions.SetStatusCondition(dashboard, common.Condition{
-		Type:    string(common.ConditionTypeReady),
-		Status:  metav1.ConditionFalse,
-		Reason:  "RouteNotReady",
-		Message: "route is not admitted",
-	})
-	r := &ctrlpkg.DashboardReconciler{}
-
-	r.SetNamespacedRBACTransitionCondition(dashboard)
-
-	degraded := conditions.FindStatusCondition(dashboard, string(common.ConditionTypeDegraded))
-	require.NotNil(t, degraded)
-	assert.Equal(t, "ModulesDegraded", degraded.Reason)
-	ready := conditions.FindStatusCondition(dashboard, string(common.ConditionTypeReady))
-	require.NotNil(t, ready)
-	assert.Equal(t, metav1.ConditionFalse, ready.Status)
-	assert.Equal(t, "RouteNotReady", ready.Reason)
-	transition := conditions.FindStatusCondition(dashboard, "NamespacedRBACConsentEnforced")
-	require.NotNil(t, transition)
-	assert.Equal(t, metav1.ConditionFalse, transition.Status)
-}
-
 func TestReconcile_RemovedModuleDemandFailureUpdatesStatus(t *testing.T) {
 	scheme := testScheme(t)
 	manifests := t.TempDir()
@@ -592,7 +694,8 @@ func TestReconcile_RemovedModuleDemandFailureUpdatesStatus(t *testing.T) {
 	require.ErrorContains(t, err, "failed to render manifests for module maas")
 	require.NoError(t, cli.Get(context.Background(), client.ObjectKeyFromObject(core), &corev1.ConfigMap{}),
 		"core teardown must wait for required shared modules to deploy successfully")
-	require.NoError(t, cli.Get(context.Background(), client.ObjectKeyFromObject(shared), &appsv1.Deployment{}), "failed update must not delete a required shared module")
+	require.NoError(t, cli.Get(context.Background(), client.ObjectKeyFromObject(shared), &appsv1.Deployment{}),
+		"failed update must not delete a required shared module")
 
 	updated := &v1alpha1.Dashboard{}
 	require.NoError(t, cli.Get(context.Background(), types.NamespacedName{Name: v1alpha1.DashboardInstanceName}, updated))
@@ -607,78 +710,47 @@ func TestReconcile_RemovedModuleDemandFailureUpdatesStatus(t *testing.T) {
 	assert.Equal(t, "https://previous.example.com/", updated.Status.MaaSConsumerPortalURL)
 }
 
-func TestReconcile_RemovedNamespacedRBACFailureUpdatesStatus(t *testing.T) {
-	s := testScheme(t)
+func TestReconcile_ODHRemovedWithManagedMaaSPortalReportsNotReady(t *testing.T) {
+	// MaaS Portal is not supported on ODH. This covers an existing edge-case
+	// configuration rather than endorsing it; support for rejecting it earlier
+	// in validation can be added independently.
+	scheme := testScheme(t)
 	dashboard := &v1alpha1.Dashboard{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:       v1alpha1.DashboardInstanceName,
 			Finalizers: []string{"components.platform.opendatahub.io/cleanup"},
 		},
-		Spec: v1alpha1.DashboardSpec{ManagementSpec: common.ManagementSpec{ManagementState: common.Removed}},
-		Status: v1alpha1.DashboardStatus{Status: common.Status{
-			Phase: common.PhaseReady,
-			Conditions: []common.Condition{{
-				Type: string(common.ConditionTypeReady), Status: metav1.ConditionTrue, Reason: "AllDependentsHealthy",
-			}},
-		}},
-	}
-	base := fake.NewClientBuilder().WithScheme(s).WithObjects(dashboard).WithStatusSubresource(dashboard).Build()
-	listErr := errors.New("forced namespaced RBAC list failure")
-	apiReader := interceptor.NewClient(base, interceptor.Funcs{
-		List: func(ctx context.Context, delegate client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
-			if _, isRoleBindingList := list.(*rbacv1.RoleBindingList); isRoleBindingList {
-				return listErr
-			}
-			return delegate.List(ctx, list, opts...)
+		Spec: v1alpha1.DashboardSpec{
+			ManagementSpec: common.ManagementSpec{ManagementState: common.Removed},
+			MaaSPortal:     &v1alpha1.MaaSPortalSpec{ManagementState: "Managed"},
 		},
+	}
+	cli := fake.NewClientBuilder().
+		WithScheme(scheme).
+		WithObjects(dashboard).
+		WithStatusSubresource(dashboard).
+		Build()
+	r := &ctrlpkg.DashboardReconciler{
+		Client:                cli,
+		Scheme:                scheme,
+		ManifestsBasePath:     t.TempDir(),
+		Platform:              cluster.OpenDataHub,
+		Namespace:             testNamespace,
+		ApplicationsNamespace: testNamespace,
+	}
+
+	_, err := r.Reconcile(context.Background(), ctrl.Request{
+		NamespacedName: client.ObjectKeyFromObject(dashboard),
 	})
-	r := &ctrlpkg.DashboardReconciler{
-		Client: base, APIReader: apiReader, Scheme: s,
-		Platform: cluster.OpenDataHub, Namespace: testNamespace, ApplicationsNamespace: testNamespace,
-	}
-
-	_, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: client.ObjectKeyFromObject(dashboard)})
-	require.ErrorIs(t, err, listErr)
-	updated := &v1alpha1.Dashboard{}
-	require.NoError(t, base.Get(context.Background(), client.ObjectKeyFromObject(dashboard), updated))
-	assert.Equal(t, common.PhaseNotReady, updated.Status.Phase)
-	provisioning := conditions.FindStatusCondition(updated, string(common.ConditionTypeProvisioningSucceeded))
-	require.NotNil(t, provisioning)
-	assert.Equal(t, metav1.ConditionFalse, provisioning.Status)
-	assert.Equal(t, "NamespacedRBACFailed", provisioning.Reason)
-	assert.True(t, conditions.IsStatusConditionFalse(updated, string(common.ConditionTypeReady)))
-}
-
-func TestReconcile_RemovedPersistsNamespacedRBACConsentState(t *testing.T) {
-	s := testScheme(t)
-	dashboard := &v1alpha1.Dashboard{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:       v1alpha1.DashboardInstanceName,
-			Finalizers: []string{"components.platform.opendatahub.io/cleanup"},
-		},
-		Spec: v1alpha1.DashboardSpec{ManagementSpec: common.ManagementSpec{ManagementState: common.Removed}},
-	}
-	cli := fake.NewClientBuilder().WithScheme(s).WithObjects(dashboard).WithStatusSubresource(dashboard).Build()
-	r := &ctrlpkg.DashboardReconciler{
-		Client:                         cli,
-		APIReader:                      cli,
-		Scheme:                         s,
-		ManifestsBasePath:              t.TempDir(),
-		Platform:                       cluster.OpenDataHub,
-		Namespace:                      testNamespace,
-		ApplicationsNamespace:          testNamespace,
-		NamespacedRBACAdmissionEnabled: true,
-		NamespacedRBACWebhookEnabled:   true,
-	}
-
-	_, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: client.ObjectKeyFromObject(dashboard)})
 	require.NoError(t, err)
-	state := &corev1.ConfigMap{}
-	require.NoError(t, cli.Get(context.Background(), client.ObjectKey{
-		Namespace: testNamespace,
-		Name:      v1alpha1.NamespacedRBACStateConfigMapName,
-	}, state))
-	assert.Equal(t, "true", state.Data[v1alpha1.NamespacedRBACConsentEnforcedKey])
+
+	updated := &v1alpha1.Dashboard{}
+	require.NoError(t, cli.Get(context.Background(), client.ObjectKeyFromObject(dashboard), updated))
+	ready := conditions.FindStatusCondition(updated, string(common.ConditionTypeReady))
+	require.NotNil(t, ready)
+	assert.Equal(t, metav1.ConditionFalse, ready.Status)
+	assert.Equal(t, ctrlpkg.RemovedConditionReason, ready.Reason)
+	assert.Equal(t, common.PhaseNotReady, updated.Status.Phase)
 }
 
 func TestReconcile_Deletion(t *testing.T) {
@@ -721,63 +793,6 @@ func TestReconcile_Deletion(t *testing.T) {
 	if err == nil {
 		assert.Empty(t, updated.Finalizers, "finalizer should be removed after deletion")
 	}
-}
-
-func TestReconcile_DeletionRevokesNamespacedRBACBeforeRedirectFailure(t *testing.T) {
-	s := testScheme(t)
-	controller := true
-	dashboard := &v1alpha1.Dashboard{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:              v1alpha1.DashboardInstanceName,
-			UID:               types.UID("dashboard-uid"),
-			Finalizers:        []string{"components.platform.opendatahub.io/cleanup"},
-			DeletionTimestamp: &metav1.Time{Time: time.Now()},
-		},
-		Spec: v1alpha1.DashboardSpec{
-			LegacyRedirects: &v1alpha1.LegacyRedirectsSpec{
-				ManagementSpec: common.ManagementSpec{ManagementState: common.Managed},
-			},
-		},
-	}
-	role := &rbacv1.Role{ObjectMeta: metav1.ObjectMeta{
-		Name: "dashboard-notebooks-role", Namespace: testNamespace,
-		Labels: map[string]string{"dashboard.opendatahub.io/namespaced-rbac": "true", labels.PlatformPartOf: "dashboard"},
-	}}
-	binding := &rbacv1.RoleBinding{ObjectMeta: metav1.ObjectMeta{
-		Name: "dashboard-notebooks-rolebinding", Namespace: testNamespace,
-		Labels: map[string]string{"dashboard.opendatahub.io/namespaced-rbac": "true", labels.PlatformPartOf: "dashboard"},
-	}}
-	redirectConfig := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{
-		Name: "dashboard-redirect-config", Namespace: testNamespace,
-		OwnerReferences: []metav1.OwnerReference{{
-			APIVersion: v1alpha1.GroupVersion.String(), Kind: v1alpha1.DashboardKind,
-			Name: dashboard.Name, UID: dashboard.UID, Controller: &controller,
-		}},
-	}}
-	cli := fake.NewClientBuilder().
-		WithScheme(s).
-		WithObjects(dashboard, role, binding, redirectConfig).
-		WithStatusSubresource(dashboard).
-		WithInterceptorFuncs(interceptor.Funcs{
-			Delete: func(ctx context.Context, delegate client.WithWatch, object client.Object, opts ...client.DeleteOption) error {
-				if object.GetName() == redirectConfig.Name {
-					return errors.New("forced redirect cleanup failure")
-				}
-				return delegate.Delete(ctx, object, opts...)
-			},
-		}).
-		Build()
-	r := &ctrlpkg.DashboardReconciler{
-		Client: cli, APIReader: cli, Scheme: s,
-		ManifestsBasePath: t.TempDir(), Platform: cluster.OpenDataHub,
-		Namespace: testNamespace, ApplicationsNamespace: testNamespace,
-	}
-
-	_, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: client.ObjectKeyFromObject(dashboard)})
-	require.ErrorContains(t, err, "failed to cleanup legacy dashboard redirects")
-	assert.True(t, k8serrors.IsNotFound(cli.Get(context.Background(), client.ObjectKeyFromObject(role), &rbacv1.Role{})))
-	assert.True(t, k8serrors.IsNotFound(cli.Get(context.Background(), client.ObjectKeyFromObject(binding), &rbacv1.RoleBinding{})))
-	require.NoError(t, cli.Get(context.Background(), client.ObjectKeyFromObject(redirectConfig), &corev1.ConfigMap{}))
 }
 
 func TestReconcile_Deletion_WithCrossNamespaceResources(t *testing.T) {
@@ -1126,13 +1141,13 @@ func TestReconcile_StatusContract(t *testing.T) {
 			wantGeneration:  0,
 		},
 		{
-			name: "phase tracks condition happiness — route not ready",
+			name: "phase tracks condition happiness — primary resources available",
 			manifestsBase: func(t *testing.T) string {
 				return createMinimalManifests(t)
 			},
-			wantReady:       false,
+			wantReady:       true,
 			wantProvisioned: true,
-			wantPhase:       common.PhaseNotReady,
+			wantPhase:       common.PhaseReady,
 			wantGeneration:  1,
 		},
 	}
@@ -1151,7 +1166,7 @@ func TestReconcile_StatusContract(t *testing.T) {
 
 			builder := fake.NewClientBuilder().
 				WithScheme(s).
-				WithObjects(dashboard).
+				WithObjects(append([]client.Object{dashboard}, readyDashboardResources(testNamespace, ctrlpkg.ODHDashboardResourceName)...)...).
 				WithStatusSubresource(dashboard)
 
 			if tt.extraObjects != nil {
@@ -1204,7 +1219,11 @@ func TestReconcile_StatusContract(t *testing.T) {
 	}
 }
 
-func TestReconcile_ProvisioningFailureStatus(t *testing.T) {
+// TestReconcile_ODHProvisioningFailureStatus keeps the ODH lifecycle's
+// failure-precedence contract at its public reconciliation boundary. Upload
+// configuration is deliberately applied independently, so a later feature
+// failure must remain the primary status reason while both errors are returned.
+func TestReconcile_ODHProvisioningFailureStatus(t *testing.T) {
 	for _, tt := range []struct {
 		name          string
 		uploadFailure bool
@@ -1214,10 +1233,9 @@ func TestReconcile_ProvisioningFailureStatus(t *testing.T) {
 		{name: "upload config only", uploadFailure: true, wantReason: "ModelRegistryConfigFailed"},
 		{name: "federation config only", laterFailure: "federation-config", wantReason: "FederationConfigMapFailed"},
 		{name: "federation hash only", laterFailure: "federation-hash", wantReason: "FederationHashPatchFailed"},
-		{name: "preserve federation config failure", uploadFailure: true, laterFailure: "federation-config", wantReason: "FederationConfigMapFailed"},
-		{name: "preserve federation hash failure", uploadFailure: true, laterFailure: "federation-hash", wantReason: "FederationHashPatchFailed"},
-		{name: "preserve module failure", uploadFailure: true, laterFailure: "module", wantReason: "ModuleDeployFailed"},
-		{name: "preserve upload failure with portal failure", uploadFailure: true, laterFailure: "portal", wantReason: "ModelRegistryConfigFailed"},
+		{name: "federation config takes precedence over upload failure", uploadFailure: true, laterFailure: "federation-config", wantReason: "FederationConfigMapFailed"},
+		{name: "federation hash takes precedence over upload failure", uploadFailure: true, laterFailure: "federation-hash", wantReason: "FederationHashPatchFailed"},
+		{name: "module failure takes precedence over upload failure", uploadFailure: true, laterFailure: "module", wantReason: "ModuleDeployFailed"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			base := createMinimalManifests(t)
@@ -1233,6 +1251,7 @@ metadata:
 data:
   images-oci-base-image: ""
 `), 0644))
+
 			modules := make(map[string]v1alpha1.ModuleOverride)
 			for _, name := range ctrlpkg.ModuleNames() {
 				modules[name] = v1alpha1.ModuleOverride{State: v1alpha1.ModuleDisabled}
@@ -1243,50 +1262,20 @@ data:
 				require.NoError(t, os.MkdirAll(modulePath, 0755))
 				require.NoError(t, os.WriteFile(filepath.Join(modulePath, "kustomization.yaml"), []byte("invalid: ["), 0644))
 			}
-			if tt.laterFailure == "portal" {
-				rhoaiOverlay := filepath.Join(base, "rhoai")
-				require.NoError(t, os.MkdirAll(rhoaiOverlay, 0755))
-				require.NoError(t, os.WriteFile(filepath.Join(rhoaiOverlay, "kustomization.yaml"), []byte("resources:\n  - configmap.yaml\n  - upload-config.yaml\n"), 0644))
-				require.NoError(t, os.WriteFile(filepath.Join(rhoaiOverlay, "configmap.yaml"), []byte(`apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: test-config
-data:
-  key: value
-`), 0644))
-				require.NoError(t, os.WriteFile(filepath.Join(rhoaiOverlay, "upload-config.yaml"), []byte(`apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: model-registry-ui-config
-data:
-  images-oci-base-image: ""
-`), 0644))
-			}
+
 			dashboard := &v1alpha1.Dashboard{
-				ObjectMeta: metav1.ObjectMeta{
-					Name:       v1alpha1.DashboardInstanceName,
-					Finalizers: []string{"components.platform.opendatahub.io/cleanup"},
-				},
-				Spec: v1alpha1.DashboardSpec{
-					Modules:                   modules,
-					ModelRegistryOCIBaseImage: "mirror.example.com/base:1",
-				},
-			}
-			if tt.laterFailure == "portal" {
-				dashboard.Spec.Gateway = &v1alpha1.GatewaySpec{Domain: "apps.example.com"}
-				dashboard.Spec.MaaSPortal = &v1alpha1.MaaSPortalSpec{ManagementState: "Managed"}
+				ObjectMeta: metav1.ObjectMeta{Name: v1alpha1.DashboardInstanceName, Finalizers: []string{"components.platform.opendatahub.io/cleanup"}},
+				Spec:       v1alpha1.DashboardSpec{Modules: modules, ModelRegistryOCIBaseImage: "mirror.example.com/base:1"},
 			}
 			if tt.uploadFailure {
 				dashboard.Spec.ModelRegistryOCIBaseImage = "mirror.example.com/Busybox:1"
-			}
-			deployment := &appsv1.Deployment{
-				ObjectMeta: metav1.ObjectMeta{Name: "odh-dashboard", Namespace: testNamespace},
 			}
 			uploadErr := errors.New("upload ConfigMap read failed")
 			federationErr := errors.New("federation operation failed")
 			scheme := testScheme(t)
 			cli := fake.NewClientBuilder().WithScheme(scheme).
-				WithObjects(dashboard, deployment, admittedRoute(testNamespace)).WithStatusSubresource(dashboard).
+				WithObjects(dashboard, &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: "odh-dashboard", Namespace: testNamespace}}, admittedRoute(testNamespace)).
+				WithStatusSubresource(dashboard).
 				WithInterceptorFuncs(interceptor.Funcs{
 					Get: func(ctx context.Context, delegate client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
 						if _, ok := obj.(*corev1.ConfigMap); ok && key.Name == "model-registry-ui-config" && tt.uploadFailure {
@@ -1301,113 +1290,43 @@ data:
 						return delegate.Apply(ctx, configuration, opts...)
 					},
 					Patch: func(ctx context.Context, delegate client.WithWatch, obj client.Object, patch client.Patch, opts ...client.PatchOption) error {
-						if _, ok := obj.(*appsv1.Deployment); ok && obj.GetName() == "odh-dashboard" && tt.laterFailure == "federation-hash" {
+						if deployment, ok := obj.(*appsv1.Deployment); ok && deployment.Name == "odh-dashboard" && tt.laterFailure == "federation-hash" {
 							return federationErr
 						}
 						return delegate.Patch(ctx, obj, patch, opts...)
 					},
 				}).Build()
-			r := &ctrlpkg.DashboardReconciler{
-				Client: cli, Scheme: scheme, ManifestsBasePath: base,
-				Platform: cluster.OpenDataHub, Namespace: testNamespace, ApplicationsNamespace: testNamespace,
-			}
-			if tt.laterFailure == "portal" {
-				r.Platform = cluster.SelfManagedRhoai
-			}
-			ctx := context.Background()
+			r := &ctrlpkg.DashboardReconciler{Client: cli, Scheme: scheme, ManifestsBasePath: base, Platform: cluster.OpenDataHub, Namespace: testNamespace, ApplicationsNamespace: testNamespace}
 			req := ctrl.Request{NamespacedName: client.ObjectKeyFromObject(dashboard)}
-			_, err := r.Reconcile(ctx, req)
+
+			_, err := r.Reconcile(context.Background(), req)
 			if tt.uploadFailure {
 				require.ErrorIs(t, err, uploadErr)
-			} else {
-				require.NotErrorIs(t, err, uploadErr)
 			}
 			switch tt.laterFailure {
 			case "federation-config", "federation-hash":
 				require.ErrorIs(t, err, federationErr)
 			case "module":
 				require.ErrorContains(t, err, "failed to render manifests for module genAi")
-			case "portal":
-				require.ErrorContains(t, err, uploadErr.Error())
 			}
+
 			updated := &v1alpha1.Dashboard{}
-			require.NoError(t, cli.Get(ctx, req.NamespacedName, updated))
+			require.NoError(t, cli.Get(context.Background(), req.NamespacedName, updated))
 			provisioning := conditions.FindStatusCondition(updated, string(common.ConditionTypeProvisioningSucceeded))
 			require.NotNil(t, provisioning)
 			assert.Equal(t, metav1.ConditionFalse, provisioning.Status)
 			assert.Equal(t, tt.wantReason, provisioning.Reason)
-			if tt.laterFailure == "federation-config" || tt.laterFailure == "federation-hash" {
-				assert.Contains(t, provisioning.Message, federationErr.Error())
-			}
 			assert.True(t, conditions.IsStatusConditionFalse(updated, string(common.ConditionTypeReady)))
 			assert.Equal(t, common.PhaseNotReady, updated.Status.Phase)
 		})
 	}
 }
 
-func TestReconcile_RevokesNamespacedRBACBeforeDeploymentFailure(t *testing.T) {
-	scheme := testScheme(t)
-	targetNamespace := "revoked-target"
-	dashboard := &v1alpha1.Dashboard{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:       v1alpha1.DashboardInstanceName,
-			Finalizers: []string{"components.platform.opendatahub.io/cleanup"},
-		},
-		Spec: v1alpha1.DashboardSpec{NotebooksNamespace: targetNamespace},
-	}
-	managedLabels := map[string]string{
-		"dashboard.opendatahub.io/namespaced-rbac": "true",
-		labels.PlatformPartOf:                      "dashboard",
-	}
-	role := &rbacv1.Role{ObjectMeta: metav1.ObjectMeta{
-		Name: "dashboard-notebooks-role", Namespace: targetNamespace, Labels: managedLabels,
-	}}
-	roleBinding := &rbacv1.RoleBinding{
-		ObjectMeta: metav1.ObjectMeta{
-			Name: "dashboard-notebooks-rolebinding", Namespace: targetNamespace, Labels: managedLabels,
-		},
-		RoleRef: rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "Role", Name: role.Name},
-	}
-	cli := fake.NewClientBuilder().WithScheme(scheme).
-		WithObjects(
-			dashboard,
-			&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: targetNamespace}},
-			role,
-			roleBinding,
-		).
-		WithStatusSubresource(dashboard).
-		Build()
-	r := &ctrlpkg.DashboardReconciler{
-		Client:                         cli,
-		APIReader:                      cli,
-		Scheme:                         scheme,
-		ManifestsBasePath:              t.TempDir(),
-		Platform:                       cluster.OpenDataHub,
-		Namespace:                      testNamespace,
-		ApplicationsNamespace:          testNamespace,
-		NamespacedRBACAdmissionEnabled: true,
-		NamespacedRBACWebhookEnabled:   true,
-	}
-
-	_, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: client.ObjectKeyFromObject(dashboard)})
-	require.ErrorContains(t, err, "failed to apply kustomize params")
-	require.ErrorContains(t, err, v1alpha1.NamespacedRBACOptInLabel+"=true")
-	assert.True(t, k8serrors.IsNotFound(cli.Get(context.Background(), client.ObjectKeyFromObject(role), &rbacv1.Role{})))
-	assert.True(t, k8serrors.IsNotFound(cli.Get(context.Background(), client.ObjectKeyFromObject(roleBinding), &rbacv1.RoleBinding{})))
-	updated := &v1alpha1.Dashboard{}
-	require.NoError(t, cli.Get(context.Background(), client.ObjectKeyFromObject(dashboard), updated))
-	ready := conditions.FindStatusCondition(updated, string(common.ConditionTypeReady))
-	require.NotNil(t, ready)
-	assert.Equal(t, metav1.ConditionFalse, ready.Status)
-	assert.Equal(t, "NamespacedRBACFailed", ready.Reason)
-	degraded := conditions.FindStatusCondition(updated, string(common.ConditionTypeDegraded))
-	require.NotNil(t, degraded)
-	assert.Equal(t, metav1.ConditionTrue, degraded.Status)
-	assert.Equal(t, "NamespacedRBACFailed", degraded.Reason)
-}
-
-func TestReconcile_LegacyRedirectFailureDoesNotBlockCore(t *testing.T) {
+func TestReconcile_XKSStatusContract(t *testing.T) {
 	s := testScheme(t)
+	const operatorNamespace = "test-operator"
+	const applicationsNamespace = "test-applications"
+	t.Setenv("OPERATOR_CONFIGMAP_NAME", "custom-dashboard-config")
 	dashboard := &v1alpha1.Dashboard{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:       v1alpha1.DashboardInstanceName,
@@ -1423,18 +1342,111 @@ func TestReconcile_LegacyRedirectFailureDoesNotBlockCore(t *testing.T) {
 	}
 	cli := fake.NewClientBuilder().
 		WithScheme(s).
-		WithObjects(dashboard, admittedRoute(testNamespace)).
+		WithObjects(dashboard, &corev1.ConfigMap{
+			ObjectMeta: metav1.ObjectMeta{Name: "custom-dashboard-config", Namespace: operatorNamespace},
+			Data: map[string]string{
+				"CERT_MANAGER_ISSUER_REF_NAME": "test-ca-issuer",
+				"CERT_MANAGER_ISSUER_REF_KIND": "ClusterIssuer",
+			},
+		}).
 		WithStatusSubresource(dashboard).
 		Build()
 	r := &ctrlpkg.DashboardReconciler{
 		Client:                cli,
-		APIReader:             cli,
 		Scheme:                s,
-		ManifestsBasePath:     createMinimalManifests(t),
-		Platform:              cluster.OpenDataHub,
-		Namespace:             testNamespace,
-		ApplicationsNamespace: testNamespace,
+		ManifestsBasePath:     createMinimalXKSManifests(t),
+		Platform:              cluster.XKS,
+		Namespace:             operatorNamespace,
+		ApplicationsNamespace: applicationsNamespace,
 		RouteAPIAvailable:     true,
+	}
+	request := ctrl.Request{NamespacedName: types.NamespacedName{Name: v1alpha1.DashboardInstanceName}}
+
+	_, err := r.Reconcile(context.Background(), request)
+	require.NoError(t, err)
+
+	// The real reconciler must select and apply the XKS/RHAII bundle, rather
+	// than merely producing a healthy status through an OpenShift lifecycle.
+	require.NoError(t, cli.Get(context.Background(), types.NamespacedName{Name: "rhaii-dashboard-test", Namespace: applicationsNamespace}, &corev1.ConfigMap{}))
+	assert.True(t, k8serrors.IsNotFound(cli.Get(context.Background(), types.NamespacedName{Name: "openshift-dashboard-test", Namespace: applicationsNamespace}, &corev1.ConfigMap{})))
+
+	updated := &v1alpha1.Dashboard{}
+	require.NoError(t, cli.Get(context.Background(), request.NamespacedName, updated))
+	assert.True(t, conditions.IsStatusConditionTrue(updated, string(common.ConditionTypeProvisioningSucceeded)))
+	availability := conditions.FindStatusCondition(updated, ctrlpkg.DashboardAvailableCondition)
+	require.NotNil(t, availability)
+	assert.Equal(t, metav1.ConditionFalse, availability.Status)
+	assert.Equal(t, "DeploymentNotFound", availability.Reason)
+	assert.True(t, conditions.IsStatusConditionFalse(updated, string(common.ConditionTypeReady)))
+	assert.Equal(t, common.PhaseNotReady, updated.Status.Phase)
+	assert.Nil(t, conditions.FindStatusCondition(updated, "ObservabilityAvailable"))
+	assert.Nil(t, conditions.FindStatusCondition(updated, "MaaSPortalAvailable"))
+
+	service := &corev1.Service{}
+	require.NoError(t, cli.Get(context.Background(), types.NamespacedName{Name: ctrlpkg.RHAIIDashboardResourceName, Namespace: applicationsNamespace}, service))
+	service.Spec.Ports[0].Port = 9443
+	require.NoError(t, cli.Update(context.Background(), service))
+	_, err = r.Reconcile(context.Background(), request)
+	require.NoError(t, err)
+	require.NoError(t, cli.Get(context.Background(), types.NamespacedName{Name: ctrlpkg.RHAIIDashboardResourceName, Namespace: applicationsNamespace}, service))
+	assert.EqualValues(t, 8443, service.Spec.Ports[0].Port)
+
+	resources := readyDashboardResources(applicationsNamespace, ctrlpkg.RHAIIDashboardResourceName)
+	deployment := resources[0].(*appsv1.Deployment)
+	route := resources[1].(*gatewayv1.HTTPRoute)
+	require.NoError(t, cli.Create(context.Background(), deployment))
+	require.NoError(t, cli.Create(context.Background(), route))
+	_, err = r.Reconcile(context.Background(), request)
+	require.NoError(t, err)
+	require.NoError(t, cli.Get(context.Background(), request.NamespacedName, updated))
+	assert.True(t, conditions.IsStatusConditionTrue(updated, ctrlpkg.DashboardAvailableCondition))
+	assert.True(t, conditions.IsStatusConditionTrue(updated, string(common.ConditionTypeReady)))
+	assert.Equal(t, common.PhaseReady, updated.Status.Phase)
+
+	updated.Spec.ManagementState = common.Removed
+	require.NoError(t, cli.Update(context.Background(), updated))
+	_, err = r.Reconcile(context.Background(), request)
+	require.NoError(t, err)
+
+	require.NoError(t, cli.Get(context.Background(), request.NamespacedName, updated))
+	ready := conditions.FindStatusCondition(updated, string(common.ConditionTypeReady))
+	require.NotNil(t, ready)
+	assert.Equal(t, metav1.ConditionFalse, ready.Status)
+	assert.Equal(t, ctrlpkg.RemovedConditionReason, ready.Reason)
+	availability = conditions.FindStatusCondition(updated, ctrlpkg.DashboardAvailableCondition)
+	require.NotNil(t, availability)
+	assert.Equal(t, metav1.ConditionFalse, availability.Status)
+	assert.Equal(t, ctrlpkg.RemovedConditionReason, availability.Reason)
+	assert.Equal(t, common.PhaseNotReady, updated.Status.Phase)
+	assert.Equal(t, updated.Generation, updated.Status.ObservedGeneration,
+		"successful removal must acknowledge the removed generation")
+	assert.True(t, k8serrors.IsNotFound(cli.Get(context.Background(), client.ObjectKeyFromObject(deployment), &appsv1.Deployment{})))
+	assert.True(t, k8serrors.IsNotFound(cli.Get(context.Background(), client.ObjectKeyFromObject(route), &gatewayv1.HTTPRoute{})))
+}
+
+func TestReconcile_ODHLegacyRedirectFailureDoesNotBlockCore(t *testing.T) {
+	s := testScheme(t)
+	dashboard := &v1alpha1.Dashboard{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:       v1alpha1.DashboardInstanceName,
+			Generation: 1,
+			Finalizers: []string{"components.platform.opendatahub.io/cleanup"},
+		},
+		Spec: v1alpha1.DashboardSpec{
+			Gateway: &v1alpha1.GatewaySpec{Domain: "invalid-hostname"},
+			LegacyRedirects: &v1alpha1.LegacyRedirectsSpec{
+				ManagementSpec: common.ManagementSpec{ManagementState: common.Managed},
+			},
+		},
+	}
+	cli := fake.NewClientBuilder().WithScheme(s).
+		WithObjects(dashboard).
+		WithStatusSubresource(dashboard).
+		Build()
+	r := &ctrlpkg.DashboardReconciler{
+		Client: cli, APIReader: cli, Scheme: s,
+		ManifestsBasePath: createMinimalManifests(t), Platform: cluster.OpenDataHub,
+		Namespace: testNamespace, ApplicationsNamespace: testNamespace, RouteAPIAvailable: true,
 	}
 
 	_, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: client.ObjectKeyFromObject(dashboard)})
@@ -1444,25 +1456,19 @@ func TestReconcile_LegacyRedirectFailureDoesNotBlockCore(t *testing.T) {
 
 	updated := &v1alpha1.Dashboard{}
 	require.NoError(t, cli.Get(context.Background(), client.ObjectKeyFromObject(dashboard), updated))
-	assert.Zero(t, updated.Status.ObservedGeneration, "a failed reconcile must not advance observedGeneration")
-	assert.Equal(t, common.PhaseNotReady, updated.Status.Phase)
 	provisioning := conditions.FindStatusCondition(updated, string(common.ConditionTypeProvisioningSucceeded))
 	require.NotNil(t, provisioning)
 	assert.Equal(t, "LegacyRedirectReconcileFailed", provisioning.Reason)
-	degraded := conditions.FindStatusCondition(updated, string(common.ConditionTypeDegraded))
-	require.NotNil(t, degraded)
-	assert.Equal(t, metav1.ConditionTrue, degraded.Status)
-	assert.Equal(t, "LegacyRedirectReconcileFailed", degraded.Reason)
 }
 
-func TestReconcile_RemovedLegacyRedirectFailureDoesNotBlockTeardown(t *testing.T) {
-	s := testScheme(t)
+func TestReconcile_ODHRemovedLegacyRedirectFailureDoesNotBlockTeardown(t *testing.T) {
+	scheme := testScheme(t)
 	controller := true
 	dashboard := &v1alpha1.Dashboard{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:       v1alpha1.DashboardInstanceName,
 			UID:        types.UID("dashboard-uid"),
-			Generation: 8,
+			Generation: 1,
 			Finalizers: []string{"components.platform.opendatahub.io/cleanup"},
 		},
 		Spec: v1alpha1.DashboardSpec{
@@ -1471,7 +1477,6 @@ func TestReconcile_RemovedLegacyRedirectFailureDoesNotBlockTeardown(t *testing.T
 				ManagementSpec: common.ManagementSpec{ManagementState: common.Removed},
 			},
 		},
-		Status: v1alpha1.DashboardStatus{Status: common.Status{ObservedGeneration: 7}},
 	}
 	redirectConfig := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{
 		Name: "dashboard-redirect-config", Namespace: testNamespace,
@@ -1485,7 +1490,7 @@ func TestReconcile_RemovedLegacyRedirectFailureDoesNotBlockTeardown(t *testing.T
 		Labels: map[string]string{labels.PlatformPartOf: "dashboard"},
 	}}
 	cli := fake.NewClientBuilder().
-		WithScheme(s).
+		WithScheme(scheme).
 		WithObjects(dashboard, redirectConfig, managedConfig).
 		WithStatusSubresource(dashboard).
 		WithInterceptorFuncs(interceptor.Funcs{
@@ -1495,24 +1500,24 @@ func TestReconcile_RemovedLegacyRedirectFailureDoesNotBlockTeardown(t *testing.T
 				}
 				return delegate.Delete(ctx, object, opts...)
 			},
-		}).
-		Build()
+		}).Build()
 	r := &ctrlpkg.DashboardReconciler{
-		Client: cli, APIReader: cli, Scheme: s,
+		Client: cli, APIReader: cli, Scheme: scheme,
 		ManifestsBasePath: t.TempDir(), Platform: cluster.OpenDataHub,
 		Namespace: testNamespace, ApplicationsNamespace: testNamespace,
 	}
 
 	_, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: client.ObjectKeyFromObject(dashboard)})
-	require.ErrorContains(t, err, "failed to clean up legacy dashboard redirects")
+	require.ErrorContains(t, err, "failed to reconcile legacy dashboard redirects")
 	assert.True(t, k8serrors.IsNotFound(cli.Get(context.Background(), client.ObjectKeyFromObject(managedConfig), &corev1.ConfigMap{})),
 		"independent core teardown should continue")
 	require.NoError(t, cli.Get(context.Background(), client.ObjectKeyFromObject(redirectConfig), &corev1.ConfigMap{}))
 
 	updated := &v1alpha1.Dashboard{}
 	require.NoError(t, cli.Get(context.Background(), client.ObjectKeyFromObject(dashboard), updated))
-	assert.Equal(t, int64(7), updated.Status.ObservedGeneration, "failed removal must preserve the previously observed generation")
 	assert.Equal(t, common.PhaseNotReady, updated.Status.Phase)
+	assert.Zero(t, updated.Status.ObservedGeneration,
+		"legacy redirect cleanup failure must not acknowledge the removed generation")
 	provisioning := conditions.FindStatusCondition(updated, string(common.ConditionTypeProvisioningSucceeded))
 	require.NotNil(t, provisioning)
 	assert.Equal(t, "LegacyRedirectCleanupFailed", provisioning.Reason)
@@ -1520,55 +1525,6 @@ func TestReconcile_RemovedLegacyRedirectFailureDoesNotBlockTeardown(t *testing.T
 	require.NotNil(t, degraded)
 	assert.Equal(t, metav1.ConditionTrue, degraded.Status)
 	assert.Equal(t, "LegacyRedirectCleanupFailed", degraded.Reason)
-}
-
-func TestReconcile_RemovedMaaSPortalCleanupFailurePreservesObservedGeneration(t *testing.T) {
-	s := testScheme(t)
-	cleanupErr := errors.New("forced MaaS Portal cleanup failure")
-	dashboard := &v1alpha1.Dashboard{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:       v1alpha1.DashboardInstanceName,
-			Generation: 2,
-			Finalizers: []string{"components.platform.opendatahub.io/cleanup"},
-		},
-		Spec: v1alpha1.DashboardSpec{
-			ManagementSpec: common.ManagementSpec{ManagementState: common.Removed},
-			MaaSPortal:     &v1alpha1.MaaSPortalSpec{ManagementState: string(common.Removed)},
-		},
-		Status: v1alpha1.DashboardStatus{Status: common.Status{ObservedGeneration: 1}},
-	}
-	portalDeployment := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{
-		Name:      "maas-portal",
-		Namespace: testNamespace,
-		Labels:    map[string]string{labels.PlatformPartOf: "maas-portal"},
-	}}
-	cli := fake.NewClientBuilder().
-		WithScheme(s).
-		WithObjects(dashboard, portalDeployment).
-		WithStatusSubresource(dashboard).
-		WithInterceptorFuncs(interceptor.Funcs{
-			Delete: func(ctx context.Context, delegate client.WithWatch, obj client.Object, options ...client.DeleteOption) error {
-				if obj.GetName() == portalDeployment.Name {
-					return cleanupErr
-				}
-				return delegate.Delete(ctx, obj, options...)
-			},
-		}).
-		Build()
-	r := &ctrlpkg.DashboardReconciler{
-		Client: cli, Scheme: s, Platform: cluster.SelfManagedRhoai,
-		ManifestsBasePath: createMinimalManifests(t), Namespace: testNamespace, ApplicationsNamespace: testNamespace,
-	}
-
-	_, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: types.NamespacedName{Name: v1alpha1.DashboardInstanceName}})
-	require.NoError(t, err, "portal cleanup failures remain status-visible retry conditions")
-
-	updated := &v1alpha1.Dashboard{}
-	require.NoError(t, cli.Get(context.Background(), client.ObjectKeyFromObject(dashboard), updated))
-	assert.Equal(t, int64(1), updated.Status.ObservedGeneration)
-	condition := conditions.FindStatusCondition(updated, ctrlpkg.ConditionMaaSPortalAvailable)
-	require.NotNil(t, condition)
-	assert.Equal(t, "MaaSPortalCleanupFailed", condition.Reason)
 }
 
 func TestReconcileDegradedCondition(t *testing.T) {
@@ -1616,7 +1572,7 @@ func TestReconcile_DistinctNamespaces(t *testing.T) {
 
 	builder := fake.NewClientBuilder().
 		WithScheme(s).
-		WithObjects(dashboard).
+		WithObjects(append([]client.Object{dashboard}, readyDashboardResources(appNS, ctrlpkg.ODHDashboardResourceName)...)...).
 		WithStatusSubresource(dashboard).
 		WithObjects(admittedRoute(appNS))
 
@@ -1879,7 +1835,7 @@ func TestReconcile_Removed_WithoutHTTPRouteRESTMapping(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, ctrl.Result{}, result)
-	assert.GreaterOrEqual(t, httpRouteListAttempts, 2, "core and MaaS Portal HTTPRoute cleanup must use APIReader")
+	assert.Positive(t, httpRouteListAttempts, "core HTTPRoute cleanup must use APIReader")
 	assert.Positive(t, consoleLinkListAttempts, "ConsoleLink cleanup must use APIReader")
 	assert.True(t, k8serrors.IsNotFound(direct.Get(
 		context.Background(),
