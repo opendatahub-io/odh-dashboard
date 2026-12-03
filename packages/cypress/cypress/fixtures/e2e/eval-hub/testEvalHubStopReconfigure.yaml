@@ -11,11 +11,13 @@ servingRuntimeYamlPath: resources/modelServing/singleModel/vllm_cpu_amd64_runtim
 hardwareProfileResourceYamlPath: resources/hardwareProfile/gen_ai_hardware_profile.yaml
 # Benchmark + evaluation config
 benchmarkCardTitle: Basic science Q&A
+benchmarkProviderId: lm_evaluation_harness
+benchmarkId: arc_easy
+numExamples: 10
 inferenceModelName: evalhub-llm
 mlflowExperimentName: Cy-Evalhub
 additionalBenchmarkParams: |
   {
-    "num_examples": 10,
     "limit": 5,
     "tokenizer": "google/flan-t5-small"
   }

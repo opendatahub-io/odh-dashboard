@@ -1,26 +1,43 @@
 import { AnalyticsBrowser } from '@segment/analytics-next';
+import { notifySegmentReady } from './segmentUtils';
 
-export const initSegment = async (props: {
+export type SegmentConnectionOptions = {
+  /** Full base URL of the Segment CDN serving source settings and integrations. */
+  cdnURL: string;
+  /** Segment ingestion host and path, without the URL scheme. */
+  apiHost: string;
+  /** Protocol for ingestion requests; defaults to HTTPS. */
+  protocol?: 'http' | 'https';
+};
+
+export type InitSegmentOptions = SegmentConnectionOptions & {
+  /** Segment write key; an empty value skips initialization. */
   segmentKey: string;
+  /** Whether to initialize the SDK; false leaves any existing client unchanged. */
   enabled: boolean;
-}): Promise<void> => {
-  const { segmentKey, enabled } = props;
+};
+
+export const initSegment = async (props: InitSegmentOptions): Promise<void> => {
+  const { segmentKey, enabled, cdnURL, apiHost, protocol = 'https' } = props;
   if (!enabled || !segmentKey) {
     return;
   }
   window.analytics = AnalyticsBrowser.load(
     {
       writeKey: segmentKey,
-      cdnURL: 'https://console.redhat.com/connections/cdn',
+      cdnURL,
     },
 
     {
       integrations: {
         'Segment.io': {
-          apiHost: 'console.redhat.com/connections/api/v1',
-          protocol: 'https',
+          apiHost,
+          protocol,
         },
       },
     },
   );
+  // The client can accept events now. Buffers waiting on readiness (for example CSP
+  // violations captured before startup) drain here rather than waiting for another event.
+  notifySegmentReady();
 };

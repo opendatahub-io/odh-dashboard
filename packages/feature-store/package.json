@@ -57,6 +57,7 @@
     ]
   },
   "dependencies": {
+    "@odh-dashboard/analytics": "workspace:*",
     "@odh-dashboard/internal": "workspace:*",
     "@odh-dashboard/k8s-core": "workspace:*",
     "@odh-dashboard/plugin-core": "workspace:*",
@@ -74,7 +75,7 @@
     "@patternfly/react-styles": "^6",
     "@patternfly/react-table": "^6",
     "@patternfly/react-tokens": "^6",
-    "@patternfly/react-topology": "~6.6.0",
+    "@patternfly/react-topology": "~6.7.0",
     "react": "^18",
     "react-dom": "^18",
     "react-router": "^7",

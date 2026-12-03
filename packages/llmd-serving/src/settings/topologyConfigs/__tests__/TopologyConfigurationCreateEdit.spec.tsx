@@ -7,10 +7,10 @@ import { type LLMInferenceServiceConfigKind, TopologyType } from '../../../types
 import { TopologyConfigContext } from '../TopologyConfigContext';
 import TopologyConfigurationCreateEdit from '../TopologyConfigurationCreateEdit';
 import { TOPOLOGY_CONFIGS_TAB_PATH } from '../paths';
+import { createTestProviders } from '../../../__tests__/hostApiTestUtils';
+import ConfigYAMLEditor from '../../ConfigYAMLEditor';
 
-jest.mock('@odh-dashboard/internal/redux/selectors/project', () => ({
-  useDashboardNamespace: jest.fn(() => ({ dashboardNamespace: 'opendatahub' })),
-}));
+const { wrapper } = createTestProviders();
 
 jest.mock('@odh-dashboard/ui-core', () => ({
   ...jest.requireActual('@odh-dashboard/ui-core'),
@@ -19,11 +19,6 @@ jest.mock('@odh-dashboard/ui-core', () => ({
       {children}
     </div>
   ),
-}));
-
-jest.mock('@odh-dashboard/internal/utilities/useNotification', () => ({
-  __esModule: true,
-  default: () => ({ error: jest.fn(), success: jest.fn() }),
 }));
 
 jest.mock('../../ConfigYAMLEditor', () =>
@@ -55,6 +50,7 @@ const renderAtDuplicate = (config: LLMInferenceServiceConfigKind) =>
         </Routes>
       </TopologyConfigContext.Provider>
     </MemoryRouter>,
+    { wrapper },
   );
 
 // Renders the add route with an arbitrary :topologyType, plus a placeholder list
@@ -72,6 +68,7 @@ const renderAtAdd = (topologyType: string) =>
         </Routes>
       </TopologyConfigContext.Provider>
     </MemoryRouter>,
+    { wrapper },
   );
 
 // Renders the edit route for a configName with the given configs available in
@@ -89,6 +86,7 @@ const renderAtEdit = (configName: string, configs: LLMInferenceServiceConfigKind
         </Routes>
       </TopologyConfigContext.Provider>
     </MemoryRouter>,
+    { wrapper },
   );
 
 // Renders the duplicate route for a configName with the given configs available
@@ -106,6 +104,7 @@ const renderAtDuplicateByName = (configName: string, configs: LLMInferenceServic
         </Routes>
       </TopologyConfigContext.Provider>
     </MemoryRouter>,
+    { wrapper },
   );
 
 describe('TopologyConfigurationCreateEdit', () => {
@@ -145,6 +144,35 @@ describe('TopologyConfigurationCreateEdit', () => {
       fireEvent.change(nameInput, { target: { value: 'My Custom Topology' } });
 
       expect(screen.getByText('my-custom-topology', { exact: false })).toBeInTheDocument();
+    });
+  });
+
+  describe('sentence-case topology instructions', () => {
+    it.each([
+      [TopologyType.SINGLE_NODE, 'single node'],
+      [TopologyType.MULTI_NODE, 'multi-node'],
+      [TopologyType.SINGLE_NODE_DISAGGREGATED, 'single node disaggregated'],
+      [TopologyType.MULTI_NODE_DISAGGREGATED, 'multi-node disaggregated'],
+    ])('should use sentence case in the title and empty editor for %s', (topologyType, label) => {
+      renderAtAdd(topologyType);
+
+      expect(screen.getByTestId('app-page')).toHaveAttribute(
+        'data-title',
+        `Add ${label} configuration`,
+      );
+
+      jest
+        .mocked(ConfigYAMLEditor)
+        .mockImplementationOnce(
+          jest.requireActual<typeof import('../../ConfigYAMLEditor')>('../../ConfigYAMLEditor')
+            .default,
+        );
+      fireEvent.click(screen.getByTestId('config-source-select'));
+      fireEvent.click(screen.getByRole('option', { name: 'Open code editor' }));
+
+      expect(
+        screen.getByRole('heading', { name: `Add a ${label} configuration` }),
+      ).toBeInTheDocument();
     });
   });
 

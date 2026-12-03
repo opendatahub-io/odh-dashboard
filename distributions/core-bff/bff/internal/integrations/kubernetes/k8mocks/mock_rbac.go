@@ -35,6 +35,33 @@ func createClusterAdminRBAC(ctx context.Context, k8sClient k8sclient.Interface, 
 	return nil
 }
 
+// createNamedNamespaceGetRBAC grants exact, cluster-scoped get without list permission.
+func createNamedNamespaceGetRBAC(ctx context.Context, client k8sclient.Interface, username, name string) error {
+	role := &rbacv1.ClusterRole{
+		ObjectMeta: metav1.ObjectMeta{Name: "named-namespace-get-" + name},
+		Rules: []rbacv1.PolicyRule{{
+			APIGroups:     []string{""},
+			Resources:     []string{"namespaces"},
+			ResourceNames: []string{name},
+			Verbs:         []string{"get"},
+		}},
+	}
+	if _, err := client.RbacV1().ClusterRoles().Create(ctx, role, metav1.CreateOptions{}); err != nil {
+		return err
+	}
+	binding := &rbacv1.ClusterRoleBinding{
+		ObjectMeta: metav1.ObjectMeta{Name: "named-namespace-get-" + name},
+		Subjects:   []rbacv1.Subject{{Kind: "User", Name: username}},
+		RoleRef: rbacv1.RoleRef{
+			Kind:     "ClusterRole",
+			Name:     role.Name,
+			APIGroup: "rbac.authorization.k8s.io",
+		},
+	}
+	_, err := client.RbacV1().ClusterRoleBindings().Create(ctx, binding, metav1.CreateOptions{})
+	return err
+}
+
 func createNamespaceRestrictedRBAC(ctx context.Context, k8sClient k8sclient.Interface, username, namespace string) error {
 	role := &rbacv1.Role{
 		ObjectMeta: metav1.ObjectMeta{
@@ -173,5 +200,31 @@ func createGroupNamespaceAccessRBAC(ctx context.Context, k8sClient k8sclient.Int
 		return fmt.Errorf("failed to create RoleBinding for group namespace access: %w", err)
 	}
 
+	return nil
+}
+
+// createServingRuntimeEditorRBAC lets a user create ServingRuntimes in one
+// namespace and nothing else: in particular no patch on the cluster-scoped
+// Namespace object.
+func createServingRuntimeEditorRBAC(ctx context.Context, k8sClient k8sclient.Interface, username, namespace string) error {
+	role := &rbacv1.Role{
+		ObjectMeta: metav1.ObjectMeta{Name: "serving-runtime-editor", Namespace: namespace},
+		Rules: []rbacv1.PolicyRule{{
+			APIGroups: []string{"serving.kserve.io"},
+			Resources: []string{"servingruntimes"},
+			Verbs:     []string{"get", "list", "create"},
+		}},
+	}
+	if _, err := k8sClient.RbacV1().Roles(namespace).Create(ctx, role, metav1.CreateOptions{}); err != nil {
+		return fmt.Errorf("failed to create Role: %w", err)
+	}
+	binding := &rbacv1.RoleBinding{
+		ObjectMeta: metav1.ObjectMeta{Name: "serving-runtime-editor", Namespace: namespace},
+		Subjects:   []rbacv1.Subject{{Kind: "User", Name: username}},
+		RoleRef:    rbacv1.RoleRef{Kind: "Role", Name: "serving-runtime-editor", APIGroup: "rbac.authorization.k8s.io"},
+	}
+	if _, err := k8sClient.RbacV1().RoleBindings(namespace).Create(ctx, binding, metav1.CreateOptions{}); err != nil {
+		return fmt.Errorf("failed to create RoleBinding: %w", err)
+	}
 	return nil
 }

@@ -62,6 +62,8 @@ func TestLegacyMaaSPortalCleanupIsScopedAndIdempotent(t *testing.T) {
 	ctx := context.Background()
 	legacy := legacyPortalTestObjects()
 	preserved := []client.Object{
+		&rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: "unrelated-portal-role", Labels: map[string]string{labels.PlatformPartOf: legacyMaaSPortalName}}},
+		&rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{Name: "unrelated-portal-binding", Labels: map[string]string{labels.PlatformPartOf: legacyMaaSPortalName}}},
 		&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: maasPortalFederationConfigMapName, Namespace: maasPortalTestNamespace, Labels: map[string]string{labels.PlatformPartOf: maasPortalPartOf}}},
 		&corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: maasPortalDeploymentName, Namespace: maasPortalTestNamespace, Labels: map[string]string{"app.kubernetes.io/part-of": legacyMaaSPortalName}}},
 		&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "core-config", Namespace: maasPortalTestNamespace, Labels: map[string]string{labels.PlatformPartOf: "dashboard", "app.kubernetes.io/part-of": legacyMaaSPortalName}}},
@@ -275,6 +277,20 @@ func TestMaaSPortalTeardownWaitsForLegacyFinalizers(t *testing.T) {
 	}
 }
 
+// isServiceAccountDelete reports whether a delete target is a ServiceAccount,
+// whether supplied as a typed object or as the PartialObjectMetadata the
+// metadata-only cache sweep produces.
+func isServiceAccountDelete(obj client.Object) bool {
+	switch o := obj.(type) {
+	case *corev1.ServiceAccount:
+		return true
+	case *metav1.PartialObjectMetadata:
+		return o.GroupVersionKind().Kind == "ServiceAccount"
+	default:
+		return false
+	}
+}
+
 func TestMaaSPortalTeardownRetriesServiceAccountDeletion(t *testing.T) {
 	tests := []struct {
 		lifecycle   string
@@ -304,13 +320,15 @@ func TestMaaSPortalTeardownRetriesServiceAccountDeletion(t *testing.T) {
 			denyDelete := true
 			cli := fake.NewClientBuilder().WithScheme(maasPortalScheme(t)).WithObjects(dashboard, portalSA, sharedSA).WithInterceptorFuncs(interceptor.Funcs{
 				Delete: func(ctx context.Context, delegate client.WithWatch, obj client.Object, opts ...client.DeleteOption) error {
-					if _, isSA := obj.(*corev1.ServiceAccount); isSA && obj.GetName() == portalSA.Name && denyDelete {
+					// ServiceAccounts are swept via the metadata informer, so the
+					// delete target is a PartialObjectMetadata, not a typed ServiceAccount.
+					if isServiceAccountDelete(obj) && obj.GetName() == portalSA.Name && denyDelete {
 						return deletionErr
 					}
 					return delegate.Delete(ctx, obj, opts...)
 				},
 			}).Build()
-			r := &DashboardReconciler{Client: cli, ApplicationsNamespace: maasPortalTestNamespace}
+			r := &DashboardReconciler{Client: cli, ApplicationsNamespace: maasPortalTestNamespace, Platform: cluster.SelfManagedRhoai}
 			cm := maasPortalTestManager(t, dashboard)
 			cleanup := func() (time.Duration, error) {
 				switch lifecycle {
@@ -407,7 +425,7 @@ func TestMaaSPortalTeardownHandlesBothResourceIdentities(t *testing.T) {
 				shared := &corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: "maas-ui", Namespace: maasPortalTestNamespace}}
 				objects := append([]client.Object{dashboard, shared}, operands...)
 				cli := fake.NewClientBuilder().WithScheme(maasPortalScheme(t)).WithObjects(objects...).Build()
-				r := &DashboardReconciler{Client: cli, Namespace: "configured-operator", ApplicationsNamespace: maasPortalTestNamespace}
+				r := &DashboardReconciler{Client: cli, Namespace: "configured-operator", ApplicationsNamespace: maasPortalTestNamespace, Platform: cluster.SelfManagedRhoai}
 				if lifecycle == "finalizer" {
 					_, err := r.Reconcile(ctx, ctrl.Request{NamespacedName: client.ObjectKeyFromObject(dashboard)})
 					require.NoError(t, err)

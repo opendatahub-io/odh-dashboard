@@ -6,7 +6,7 @@ ARG BUILD_MODE=ODH
 ARG BASE_IMAGE="registry.access.redhat.com/ubi9/nodejs-22:latest"
 ARG MINIMAL_IMAGE="registry.access.redhat.com/ubi9/nodejs-22-minimal:latest"
 
-FROM ${BASE_IMAGE} AS builder
+FROM --platform=$BUILDPLATFORM ${BASE_IMAGE} AS builder
 
 ## Build args to be used at this step
 ARG SOURCE_CODE
@@ -29,7 +29,8 @@ USER default
 RUN CYPRESS_INSTALL_BINARY=0 pnpm install --frozen-lockfile --prefer-offline
 
 ENV TURBO_TELEMETRY_DISABLED=1
-ENV NODE_OPTIONS=--max-old-space-size=8192
+ARG NODE_MAX_OLD_SPACE_SIZE=8192
+ENV NODE_OPTIONS=--max-old-space-size=${NODE_MAX_OLD_SPACE_SIZE}
 RUN if [ "$BUILD_MODE" = "RHOAI" ]; then \
       echo "Setting up RHOAI vars.."; \
       echo '#!/bin/sh' > /tmp/env.sh; \

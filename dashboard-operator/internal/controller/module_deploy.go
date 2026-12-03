@@ -53,6 +53,13 @@ type interBFFDependency struct {
 
 // --- Platform-aware service name resolution ---
 
+// Platform app.kubernetes.io/part-of values for the main dashboard Deployment/Service
+// and Perses dashboard-perses-access NetworkPolicy peers.
+const (
+	rhoaiDashboardPartOf = "rhods-dashboard"
+	odhDashboardPartOf   = "odh-dashboard"
+)
+
 // standaloneServiceName returns the Kubernetes Service name for a standalone module pod.
 // Module manifests (manifests/modules/*/service.yaml) always use the odh-dashboard- prefix
 // regardless of platform, so we do the same here for consistency.
@@ -60,11 +67,21 @@ func standaloneServiceName(_ cluster.Platform, slug string) string {
 	return "odh-dashboard-" + slug + "-ui"
 }
 
-func mainDashboardDeploymentName(platform cluster.Platform) string {
-	if platform == cluster.SelfManagedRhoai || platform == cluster.ManagedRhoai {
-		return "rhods-dashboard"
+// clusterRBACName is the name shared by a module's ClusterRole and ClusterRoleBinding.
+func (mod ModuleDefinition) clusterRBACName() string {
+	switch mod.ManifestSlug {
+	case "data-connect-hub", "data-registry":
+		return "odh-dashboard-" + mod.ManifestSlug + "-ui"
+	default:
+		return "odh-dashboard-" + mod.ManifestSlug
 	}
-	return "odh-dashboard"
+}
+
+func mainDashboardDeploymentName(platform cluster.Platform) string {
+	if platform == cluster.SelfManagedRhoai {
+		return rhoaiDashboardPartOf
+	}
+	return odhDashboardPartOf
 }
 
 // --- Federation config hash for rolling restart ---
@@ -151,6 +168,9 @@ func (r *DashboardReconciler) deployModuleManifests(
 		params := readExistingParams(filepath.Join(modulePath, "params.env"))
 		maps.Copy(params, computed)
 		addInterBFFParams(params, name, statuses, r.Platform)
+		if name == "maas" {
+			params["perses-namespace"] = r.maasPortalPersesNamespace(dashboard)
+		}
 		if err := writeParamsEnv(modulePath, params); err != nil {
 			return fmt.Errorf("failed to write params.env for module %s: %w", name, err)
 		}
@@ -167,6 +187,9 @@ func (r *DashboardReconciler) deployModuleManifests(
 			if err := preserveLegacyMaaSPortalNetworkAccess(ctx, r.apiReader(), rendered, r.ApplicationsNamespace); err != nil {
 				return err
 			}
+		}
+		if err := revertServicePortDrift(ctx, r.apiReader(), r.Client, rendered); err != nil {
+			return fmt.Errorf("repairing Service port drift for module %s: %w", name, err)
 		}
 
 		deployer := deploy.NewDeployer(
@@ -260,8 +283,10 @@ func (r *DashboardReconciler) deleteModuleResources(
 			}
 		}
 
-		var serviceAccounts corev1.ServiceAccountList
-		if err := r.List(ctx, &serviceAccounts, matchLabels, inNamespace); err != nil {
+		// ServiceAccounts are cached as metadata-only; list them via the metadata
+		// informer to avoid starting a second full-object informer.
+		serviceAccounts := newMetadataList(serviceAccountListGVK)
+		if err := r.List(ctx, serviceAccounts, matchLabels, inNamespace); err != nil {
 			errs = append(errs, fmt.Errorf("listing serviceaccounts for module %s: %w", name, err))
 		} else {
 			for i := range serviceAccounts.Items {
@@ -291,6 +316,9 @@ func (r *DashboardReconciler) deleteModuleResources(
 			errs = append(errs, fmt.Errorf("listing clusterroles for module %s: %w", name, err))
 		} else {
 			for i := range clusterRoles.Items {
+				if clusterRoles.Items[i].Name != mod.clusterRBACName() {
+					continue
+				}
 				if err := r.Delete(ctx, &clusterRoles.Items[i]); client.IgnoreNotFound(err) != nil {
 					errs = append(errs, fmt.Errorf("deleting clusterrole for module %s: %w", name, err))
 				} else {
@@ -304,6 +332,9 @@ func (r *DashboardReconciler) deleteModuleResources(
 			errs = append(errs, fmt.Errorf("listing clusterrolebindings for module %s: %w", name, err))
 		} else {
 			for i := range clusterRoleBindings.Items {
+				if clusterRoleBindings.Items[i].Name != mod.clusterRBACName() {
+					continue
+				}
 				if err := r.Delete(ctx, &clusterRoleBindings.Items[i]); client.IgnoreNotFound(err) != nil {
 					errs = append(errs, fmt.Errorf("deleting clusterrolebinding for module %s: %w", name, err))
 				} else {

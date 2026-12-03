@@ -22,6 +22,7 @@ export type InterceptSnapshot = {
 export type UserAuthConfig = {
   AUTH_TYPE: string;
   USERNAME: string;
+  EMAIL?: string;
   PASSWORD: string;
 };
 
@@ -261,6 +262,9 @@ export type WBStatusTestData = {
   wbStatusTestDescription: string;
   notebookImage: string;
   hardwareProfileName: string;
+  createdContainerEventPattern: string;
+  startedContainerEventPattern: string;
+  pulledImageEventText: string;
 };
 
 export type WBStorageClassesTestData = {
@@ -318,6 +322,7 @@ export type FileMapping = Record<string, string>;
 
 export type TestConfig = {
   ODH_DASHBOARD_URL: string;
+  ODH_DASHBOARD_CANONICAL_URL?: string;
   OCP_API_URL?: string;
   TEST_USER: UserAuthConfig;
   TEST_USER_3: UserAuthConfig;
@@ -334,7 +339,16 @@ export type TestConfig = {
   OCI_SECRET_VALUE: string;
   OCI_MODEL_URI: string;
   MAAS_URL?: string;
+  MAAS_PORTAL_URL?: string;
+  ENABLE_MAAS_PORTAL_E2E?: boolean | string;
+  ENABLE_MAAS_PORTAL_ONLY_E2E?: boolean | string;
+  MAAS_PORTAL_MODEL_NAME?: string;
+  MAAS_PORTAL_ORGANIZATION_ID?: string;
+  MAAS_PORTAL_USER_GROUPS?: string[];
+  MAAS_OWNER_GROUPS?: string[] | string;
   MAAS_API_KEY?: string;
+  MAAS_PORTAL_ADMIN_USER?: UserAuthConfig;
+  MAAS_PORTAL_USER?: UserAuthConfig;
   HF_API_KEY?: string;
   MAAS_GENERATION_MODEL_ID?: string;
   MAAS_EMBEDDING_MODEL_ID?: string;
@@ -382,8 +396,9 @@ export type DataScienceProjectData = {
   resourceApiVersion: string;
   existingImage: string;
   replaceImage: string;
-  serviceAccountName1: string;
-  serviceAccountName2: string;
+  replaceImageArm64?: string;
+  secretName1: string;
+  secretName2: string;
   connectionNameSuffix: string;
   adminRoleName: string;
   contributorRoleName: string;
@@ -392,6 +407,7 @@ export type DataScienceProjectData = {
   userSubjectKind: string;
   groupSubjectKind: string;
   yamlEditorModelName: string;
+  yamlEditorModelPathArm64?: string;
   legacyServingRuntime?: string;
   legacyModelLocationURI?: string;
   legacyHardwareProfileName?: string;
@@ -562,7 +578,7 @@ export type NamespaceConfig = {
   APPLICATIONS_NAMESPACE: string;
 };
 
-enum OOTBConnectionTypes {
+export enum OOTBConnectionTypes {
   s3 = 'S3 compatible object storage - v1',
   uri = 'URI - v1',
   oci = 'OCI compliant registry - v1',
@@ -664,6 +680,8 @@ export type ModelRegistryTestData = {
   servingRuntime: string;
   servingRuntimeS390x: string;
   servingRuntimeX86: string;
+  servingRuntimeArm64: string;
+  servingRuntimeArm64YamlPath: string;
   // New version registration (Versions view)
   version2Name: string;
   version2Description: string;
@@ -848,6 +866,9 @@ export type GenAiTestData = {
   inferenceServiceName: string;
   modelType: string;
   servingRuntime: string;
+  servingRuntimeArm64: string;
+  servingRuntimeYamlPath: string;
+  servingRuntimeArm64YamlPath: string;
   testMessage: string;
   cpuRequested: number;
   cpuLimit: number;
@@ -980,11 +1001,17 @@ export type EvalHubTestData = {
   mlflowInstanceResourceYamlPath: string;
   /** Title text on the benchmark card to select (must match provider catalog on the cluster). */
   benchmarkCardTitle: string;
+  /** Provider ID of the benchmark card to select (must match provider catalog on the cluster). */
+  benchmarkProviderId: string;
+  /** Benchmark ID of the benchmark card to select (must match provider catalog on the cluster). */
+  benchmarkId: string;
+  /** Value entered through the benchmark's dedicated Num examples field. */
+  numExamples?: number;
   /** Model name sent to the inference API (matches vLLM `--served-model-name`). */
   inferenceModelName: string;
   /** MLflow experiment name entered when starting an evaluation. */
   mlflowExperimentName: string;
-  /** JSON object string merged into benchmark parameters (valid JSON object). */
+  /** JSON object string of additional benchmark parameters (valid JSON object). */
   additionalBenchmarkParams: string;
   /** OCI URI for the model (e.g. `oci://quay.io/.../llama-3.2-1b-instruct`). */
   modelOciUri: string;
@@ -996,7 +1023,10 @@ export type EvalHubTestData = {
   hardwareProfileResourceYamlPath: string;
 };
 
-export type EvalHubBenchmarkSuiteTestData = Omit<EvalHubTestData, 'benchmarkCardTitle'> & {
+export type EvalHubBenchmarkSuiteTestData = Omit<
+  EvalHubTestData,
+  'benchmarkCardTitle' | 'benchmarkProviderId' | 'benchmarkId'
+> & {
   /** Base name for the tenant suite created by this spec. */
   suiteName: string;
   /** Category IDs assigned to suites created from this fixture. */
@@ -1012,6 +1042,10 @@ export type EvalHubBenchmarkSuiteTestData = Omit<EvalHubTestData, 'benchmarkCard
   }[];
   /** Benchmark IDs expected on the completed suite results page. */
   expectedBenchmarkIds: string[];
+  /** Curated system collection ID used by the Gallery Run scenario. */
+  curatedCollectionId?: string;
+  /** Runtime sample limit applied to every benchmark in the curated Gallery Run request. */
+  curatedRunNumExamples?: number;
 };
 
 export type ModelCatalogSourceTestData = {
@@ -1030,7 +1064,6 @@ export type ModelAsAServiceTestData = {
   singleModelName: string;
   singleModelDescription: string;
   llmInferenceServiceConfigName: string;
-  llmInferenceServiceConfigDisplayName: string;
   llmInferenceServiceConfigContainerImage: string;
   llmInferenceServiceFixturePath: string;
   hardwareProfileName: string;
@@ -1148,6 +1181,7 @@ export type RayJobE2eTestData = {
   gpuQuota: number;
   workerGroupName: string;
   rayImage: string;
+  rayImageArm64: string;
   rayVersion: string;
 };
 
@@ -1155,6 +1189,7 @@ export type RayJobTestData = {
   projectName: string;
   rayJobName: string;
   rayImage: string;
+  rayImageArm64: string;
   flavorName: string;
   clusterQueueName: string;
   localQueueName: string;

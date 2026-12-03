@@ -96,13 +96,15 @@ The ODH Dashboard has **custom handling for the `namespace` variable**. When a d
 
 ### How it works
 
-1. **Within ODH**: The UI transforms the `namespace` variable to use a static list of project names that the user has access to. This provides proper RBAC filtering and consistency with the rest of the UI where project selection is available.
+1. **Within ODH (supported path)**: The UI replaces the `namespace` variable with a `StaticListVariable` of projects the user can access, and **omits** `customAllValue`. Project=All expands to the concrete list → `namespace=a&namespace=b` for scoped datasources.
 
-2. **Outside ODH (fallback)**: The Prometheus query defined in the variable is executed to populate the namespace options. This allows the dashboard to work standalone in environments like the Perses UI.
+2. **Outside ODH (Perses UI)**: The Prometheus label-values plugin still populates options from `matchers`. That path is **not** the Observe product path. Do not set `customAllValue: ".*"` — scoped datasources (`queryParams.namespace`) reject wildcard All. Prefer selecting concrete namespaces; All without Dashboard's static list is unsupported for scoped datasources.
 
 ### Adding namespace filter support
 
-If your dashboard should support namespace filtering, include the following variable definition:
+For dashboards that apply the namespace selection in PromQL, include the following variable
+definition. The `customAllValue` setting is appropriate for that PromQL pattern, including when
+the dashboard is viewed outside ODH. Include the following variable definition:
 
 ```yaml
 variables:
@@ -114,7 +116,9 @@ variables:
         description: Filter by project
       allowMultiple: true
       allowAllValue: true
-      customAllValue: ".*"
+      # Do NOT set customAllValue to ".*" — scoped PersesDatasources send
+      # ${namespace:queryparam} (namespace=a&namespace=b). All must expand to the
+      # concrete project list (Dashboard replaces this with StaticListVariable).
       defaultValue: "$__all"
       plugin:
         kind: PrometheusLabelValuesVariable
@@ -133,14 +137,29 @@ variables:
 | `name` | `namespace` | Required — the UI looks for this exact name |
 | `display.name` | `Project` | User-friendly label |
 | `allowMultiple` | `true` | Enables multi-select |
-| `allowAllValue` | `true` | Enables "All" option |
-| `customAllValue` | `".*"` | Regex pattern for "All" in PromQL queries |
+| `allowAllValue` | `true` | Enables "All" option (expands to every listed project) |
+| `customAllValue` | omit | Do **not** use `".*"` with scoped datasources (`queryParams.namespace`) |
 | `defaultValue` | `"$__all"` | Default to all namespaces |
 | `matchers` | Your metric | Prometheus query used as fallback |
 
 ### Matcher query
 
 The `matchers` field should contain a Prometheus metric query that returns namespaces relevant to your dashboard. This query is **only used as a fallback** when the dashboard is loaded outside of ODH (e.g., directly in the Perses UI).
+
+### Scoped datasource pattern
+
+Dashboards using a scoped Prometheus datasource with a namespace query parameter must use concrete
+namespace values instead of a wildcard All value. Omit `customAllValue` on the namespace variable;
+the ODH Dashboard transforms it to a project-backed `StaticListVariable`, and Perses expands All
+to repeated concrete parameters such as `namespace=project-a&namespace=project-b`. Rely on the
+datasource query parameter for tenancy and do not add a duplicate `namespace=~"$namespace"`
+matcher to the panel or variable PromQL.
+
+```yaml
+spec:
+  queryParams:
+    namespace: ${namespace:queryparam}
+```
 
 ## Complete Example
 
@@ -164,7 +183,6 @@ spec:
           description: Filter by project
         allowMultiple: true
         allowAllValue: true
-        customAllValue: ".*"
         defaultValue: "$__all"
         plugin:
           kind: PrometheusLabelValuesVariable
@@ -405,6 +423,8 @@ When rendering multiple dashboards, use the default `syncToUrl={false}` so each 
 ### Theming
 
 Theming is handled automatically by `PersesProvider`. It reads the current PatternFly light/dark mode and maps it to MUI theme overrides and ECharts chart colors.
+
+MUI button corners follow PatternFly's live `--pf-t--global--border--radius--control--default` CSS token (with a 6px fallback), so they pick up the Felt pill radius without rebuilding the MUI theme.
 
 ### Component reference
 

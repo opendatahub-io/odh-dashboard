@@ -18,6 +18,7 @@ import {
 } from '../../../../utils/oc_commands/modelServing';
 import { deleteOpenShiftProject } from '../../../../utils/oc_commands/project';
 import { HTPASSWD_CLUSTER_ADMIN_USER } from '../../../../utils/e2eUsers';
+import { skipOnArm } from '../../../../utils/skipUtils';
 
 let testData: DataScienceProjectData;
 let projectName: string;
@@ -30,6 +31,8 @@ const awsBucket = 'BUCKET_1' as const;
 const uuid = generateTestUUID();
 
 describe('A model can be deployed with token auth', () => {
+  skipOnArm();
+
   retryableBefore(() => {
     cy.log('Loading test data');
     return loadDSPFixture('e2e/dataScienceProjects/testModelTokenAuth.yaml').then(
@@ -110,9 +113,9 @@ describe('A model can be deployed with token auth', () => {
       cy.step('Enable Model access through an external route');
       modelServingWizard.findExternalRouteCheckbox().click();
       modelServingWizard.findTokenAuthenticationCheckbox().should('be.checked');
-      modelServingWizard.findServiceAccountByIndex(0).clear().type(testData.serviceAccountName1);
-      modelServingWizard.findAddServiceAccountButton().click();
-      modelServingWizard.findServiceAccountByIndex(1).clear().type(testData.serviceAccountName2);
+      modelServingWizard.findSecretNameByIndex(0).clear().type(testData.secretName1);
+      modelServingWizard.findAddSecretButton().click();
+      modelServingWizard.findSecretNameByIndex(1).clear().type(testData.secretName2);
       modelServingWizard.findNextButton().click();
 
       cy.step('Step 4: Review');
@@ -168,18 +171,14 @@ describe('A model can be deployed with token auth', () => {
       cy.step('Remove the token');
       modelServingSection.getKServeRow(testData.singleModelName).findKebab().click();
       inferenceServiceActions.findEditInferenceServiceAction().click();
-      // Check the service accounts are showing up in the UI
+      // Check the secrets are showing up in the UI
       // Go to the next step
       modelServingWizardEdit.findNextButton().click();
       // Go to the next step
       modelServingWizardEdit.findNextButton().click();
       //Step 3: Advanced Options
-      modelServingWizardEdit
-        .findServiceAccountByIndex(0)
-        .should('have.value', testData.serviceAccountName1);
-      modelServingWizardEdit
-        .findServiceAccountByIndex(1)
-        .should('have.value', testData.serviceAccountName2);
+      modelServingWizardEdit.findSecretNameByIndex(0).should('have.value', testData.secretName1);
+      modelServingWizardEdit.findSecretNameByIndex(1).should('have.value', testData.secretName2);
       modelServingWizardEdit.findTokenAuthenticationCheckbox().click();
       modelServingWizardEdit.findTokenAuthenticationCheckbox().should('not.be.checked');
       modelServingWizardEdit.findNextButton().click();

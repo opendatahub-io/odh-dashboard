@@ -1,9 +1,10 @@
 import * as React from 'react';
 import { Stack, StackItem } from '@patternfly/react-core';
 import { Link } from 'react-router-dom';
-import { fireMiscTrackingEvent } from '@odh-dashboard/internal/concepts/analyticsTracking/segmentIOUtils';
+import { useTrackEvent } from '@odh-dashboard/analytics/react';
+import { getModelAccessSubscriptionViewUrl } from '~/app/pages/model-access/utils';
 import { URL_PREFIX } from '~/app/utilities/const';
-import { getSubscriptionViewUrl } from '~/app/utilities/maasGovernanceNavigation';
+import { getSubscriptionViewUrl, isMaaSPortalHost } from '~/app/utilities/maasGovernanceNavigation';
 import { SubscriptionDetail } from '~/app/types/api-key';
 import {
   MaaSEvents,
@@ -20,7 +21,7 @@ type SubscriptionCellProps = {
    * Without access, show plain text.
    */
   linkable?: boolean;
-  /** Admins  get a secondary link to the MaaS governance subscription view. */
+  /** Admins get a secondary link to the subscription governance view. */
   isMaasAdmin?: boolean;
 };
 
@@ -30,28 +31,38 @@ const SubscriptionCell: React.FC<SubscriptionCellProps> = ({
   linkable = false,
   isMaasAdmin = false,
 }) => {
+  const trackEvent = useTrackEvent();
   if (!subscriptionName) {
     return <>—</>;
   }
 
   const displayLabel = subscriptionDetail?.displayName || subscriptionName;
   const showGovernanceLink = isMaasAdmin && !!subscriptionDetail;
+  const isPortalHost = isMaaSPortalHost();
+  const governanceLink = isPortalHost
+    ? getModelAccessSubscriptionViewUrl(subscriptionName)
+    : getSubscriptionViewUrl(subscriptionName);
+  const governanceLabel = isPortalHost ? 'View in Model access' : 'View in MaaS governance';
 
   const nameContent = linkable ? (
     <Link
       to={`${URL_PREFIX}/keys-and-subs/subscriptions/${encodeURIComponent(subscriptionName)}`}
       data-testid="subscription-detail-link"
       onClick={() => {
-        fireMiscTrackingEvent(MaaSEvents.MY_SUBSCRIPTIONS_DETAIL_NAVIGATED, {
+        trackEvent(MaaSEvents.MY_SUBSCRIPTIONS_DETAIL_NAVIGATED, {
           currentView: MySubscriptionsGrouping.SUBSCRIPTION,
           location: SubscriptionDetailNavLocation.API_KEYS_TABLE,
         } satisfies SubscriptionDetailNavigatedProperties);
       }}
     >
-      <span data-testid="api-key-subscription">{displayLabel}</span>
+      <span data-testid="api-key-subscription" className="pf-v6-u-font-weight-bold">
+        {displayLabel}
+      </span>
     </Link>
   ) : (
-    <span data-testid="api-key-subscription">{displayLabel}</span>
+    <span data-testid="api-key-subscription" className="pf-v6-u-font-weight-bold">
+      {displayLabel}
+    </span>
   );
 
   if (!showGovernanceLink) {
@@ -63,11 +74,11 @@ const SubscriptionCell: React.FC<SubscriptionCellProps> = ({
       <StackItem>{nameContent}</StackItem>
       <StackItem>
         <Link
-          to={getSubscriptionViewUrl(subscriptionName)}
+          to={governanceLink}
           data-testid="subscription-governance-link"
           className="pf-v6-u-font-size-sm"
         >
-          View in MaaS governance
+          {governanceLabel}
         </Link>
       </StackItem>
     </Stack>

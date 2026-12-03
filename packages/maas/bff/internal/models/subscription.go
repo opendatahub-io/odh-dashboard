@@ -1,6 +1,10 @@
 package models
 
-import "time"
+import (
+	"encoding/json"
+	"fmt"
+	"time"
+)
 
 // TokenRateLimitInfo is the rate limit shape returned by the maas-api passthrough.
 type TokenRateLimitInfo struct {
@@ -21,22 +25,58 @@ type ModelRefInfo struct {
 	Source          string               `json:"source,omitempty"`
 	Description     string               `json:"description,omitempty"`
 	Namespace       string               `json:"namespace,omitempty"`
-	TokenRateLimits []TokenRateLimitInfo `json:"token_rate_limits"`
+	Unlimited       bool                 `json:"unlimited,omitempty"`
+	TokenRateLimits []TokenRateLimitInfo `json:"token_rate_limits,omitzero"`
 	BillingRate     *BillingRateInfo     `json:"billing_rate,omitempty"`
+	Subjects        *SubjectSpec         `json:"subjects,omitempty"`
 }
 
-// SubscriptionListItem is the sanitised subscription view from the maas-api /v1/subscriptions passthrough.
+// SubscriptionListItem is the raw subscription shape returned by maas-api /v1/subscriptions.
 type SubscriptionListItem struct {
 	SubscriptionIDHeader    string            `json:"subscription_id_header"`
 	SubscriptionDescription string            `json:"subscription_description"`
+	Roles                   []string          `json:"roles,omitempty"`
 	DisplayName             string            `json:"display_name,omitempty"`
-	KeyCount                int32             `json:"key_count"`
+	Priority                *int32            `json:"priority,omitempty"`
+	KeyCount                int32             `json:"key_count,omitempty"`
 	ModelRefs               []ModelRefInfo    `json:"model_refs"`
 	OrganizationID          string            `json:"organization_id,omitempty"`
 	CostCenter              string            `json:"cost_center,omitempty"`
 	Labels                  map[string]string `json:"labels,omitempty"`
 	// InferencePriority uses snake_case to match the maas-api passthrough payload.
 	InferencePriority *int32 `json:"inference_priority,omitempty"`
+	// Owner contains group references supplied by maas-api, including full group names.
+	Owner *OwnerSpec `json:"owner,omitempty"`
+}
+
+// MyModelRefInfo is the model reference exposed to the MaaS portal. Access subjects
+// are backend authorization metadata and are intentionally omitted.
+type MyModelRefInfo struct {
+	Name            string               `json:"name"`
+	ModelName       string               `json:"model_name,omitempty"`
+	DisplayName     string               `json:"display_name,omitempty"`
+	Source          string               `json:"source,omitempty"`
+	Description     string               `json:"description,omitempty"`
+	Namespace       string               `json:"namespace,omitempty"`
+	Unlimited       bool                 `json:"unlimited,omitempty"`
+	TokenRateLimits []TokenRateLimitInfo `json:"token_rate_limits,omitzero"`
+	BillingRate     *BillingRateInfo     `json:"billing_rate,omitempty"`
+}
+
+// MySubscriptionListItem is the subscription shape returned to the MaaS Portal.
+// Roles and model subjects remain backend metadata; owner groups are included
+// for the read-only Model Access presentation.
+type MySubscriptionListItem struct {
+	SubscriptionIDHeader    string            `json:"subscription_id_header"`
+	SubscriptionDescription string            `json:"subscription_description"`
+	DisplayName             string            `json:"display_name,omitempty"`
+	Priority                *int32            `json:"priority,omitempty"`
+	KeyCount                int32             `json:"key_count,omitempty"`
+	ModelRefs               []MyModelRefInfo  `json:"model_refs"`
+	OrganizationID          string            `json:"organization_id,omitempty"`
+	CostCenter              string            `json:"cost_center,omitempty"`
+	Labels                  map[string]string `json:"labels,omitempty"`
+	Owner                   *OwnerSpec        `json:"owner,omitempty"`
 }
 
 // GroupReference references a Kubernetes group by name.
@@ -47,6 +87,7 @@ type GroupReference struct {
 // OwnerSpec defines who owns a subscription.
 type OwnerSpec struct {
 	Groups []GroupReference `json:"groups"`
+	Users  []string         `json:"users,omitempty"`
 }
 
 // TokenRateLimit defines a token-based rate limit.
@@ -77,7 +118,8 @@ type ModelSubscriptionRef struct {
 	Namespace       string           `json:"namespace"`
 	DisplayName     string           `json:"displayName,omitempty"`
 	Description     string           `json:"description,omitempty"`
-	TokenRateLimits []TokenRateLimit `json:"tokenRateLimits"`
+	Unlimited       bool             `json:"unlimited,omitempty"`
+	TokenRateLimits []TokenRateLimit `json:"tokenRateLimits,omitzero"`
 	BillingRate     *BillingRate     `json:"billingRate,omitempty"`
 	ObjectiveName   string           `json:"objectiveName,omitempty"`
 	// TargetPool is inferencePool.name from status.flowControlStatuses.
@@ -86,6 +128,39 @@ type ModelSubscriptionRef struct {
 	Ready   *bool  `json:"ready,omitempty"`
 	Reason  string `json:"reason,omitempty"`
 	Message string `json:"message,omitempty"`
+}
+
+func (ref *ModelSubscriptionRef) UnmarshalJSON(data []byte) error {
+	type modelRef ModelSubscriptionRef
+	var input struct {
+		modelRef
+		// A raw message distinguishes an omitted field from an explicit null.
+		Unlimited       json.RawMessage `json:"unlimited"`
+		TokenRateLimits json.RawMessage `json:"tokenRateLimits"`
+	}
+	if err := json.Unmarshal(data, &input); err != nil {
+		return err
+	}
+	if input.Unlimited != nil {
+		var unlimited *bool
+		if err := json.Unmarshal(input.Unlimited, &unlimited); err != nil {
+			return err
+		}
+		if unlimited == nil {
+			return fmt.Errorf("modelRef %q requires a boolean unlimited value", input.Name)
+		}
+		input.modelRef.Unlimited = *unlimited
+	}
+	if input.TokenRateLimits != nil {
+		if input.modelRef.Unlimited {
+			return fmt.Errorf("modelRef %q must omit tokenRateLimits when unlimited is true", input.Name)
+		}
+		if err := json.Unmarshal(input.TokenRateLimits, &input.modelRef.TokenRateLimits); err != nil {
+			return err
+		}
+	}
+	*ref = ModelSubscriptionRef(input.modelRef)
+	return nil
 }
 
 // TokenMetadata contains metadata for token usage attribution and metering.
@@ -122,6 +197,7 @@ type MaaSSubscription struct {
 // SubjectSpec defines subjects (groups) that have access.
 type SubjectSpec struct {
 	Groups []GroupReference `json:"groups"`
+	Users  []string         `json:"users,omitempty"`
 }
 
 // ModelRef is a simple reference to a MaaSModelRef by name and namespace.

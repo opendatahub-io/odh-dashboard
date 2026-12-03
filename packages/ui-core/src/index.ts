@@ -3,20 +3,6 @@ export type { UpdateObjectAtPropAndValue } from './types';
 export { ThemeContext, useThemeContext } from './contexts/ThemeContext';
 export type { ThemeContextProps } from './contexts/ThemeContext';
 
-export {
-  AnalyticsContext,
-  useAnalytics,
-  noopAnalytics,
-  TrackingOutcome,
-} from './contexts/AnalyticsContext';
-export type {
-  FormTrackingEventProperties,
-  MiscTrackingEventProperties,
-  LinkTrackingEventProperties,
-  IdentifyEventProperties,
-  AnalyticsAPI,
-} from './contexts/AnalyticsContext';
-
 export { NotificationContext, useNotification } from './contexts/NotificationContext';
 export type { NotificationAction, NotificationAPI } from './contexts/NotificationContext';
 
@@ -139,14 +125,32 @@ export type { ProjectsContextType } from './context/ProjectsContext';
 export {
   WorkingProjectContext,
   WorkingProjectProvider,
+  useProjectChangeHandler,
   useWorkingProject,
 } from './context/WorkingProjectContext';
 export type {
   ProjectIdentity,
   WorkingProjectContextType,
   WorkingProjectProviderProps,
-  WorkingProjectStatus,
+  WorkingProjectNavigation,
+  WorkingProjectNavigationTransaction,
+  WorkingProjectChangeHandler,
+  WorkingProjectChangeRequest,
 } from './context/WorkingProjectContext';
+export {
+  WorkingProjectSelectorLabelValue,
+  WorkingProjectStatusLabelValue,
+  WorkingProjectStatusValue,
+  requiresWorkingProjectSelection,
+} from './context/WorkingProjectContext';
+export type { WorkingProjectStatus } from './context/WorkingProjectContext';
+
+export { useWorkingProjectSynchronization } from './hooks/useWorkingProjectSynchronization';
+export type {
+  WorkingProjectChange,
+  WorkingProjectChangeSource,
+  WorkingProjectSynchronizationOptions,
+} from './hooks/useWorkingProjectSynchronization';
 
 export { ConnectionDetailsHelperText } from './components/connectionTypes/ConnectionDetailsHelperText';
 export { default as DefaultValueTextRenderer } from './components/connectionTypes/DefaultValueTextRenderer';

@@ -72,7 +72,6 @@ const uuid = generateTestUUID();
 let apiKeyName: string;
 let modelURI: string;
 let llmInferenceServiceConfigName: string;
-let llmInferenceServiceConfigDisplayName: string;
 const llmInferenceServiceConfigYamlPath =
   'resources/modelServing/llmd-inference-service-config-simulator.yaml';
 let llmInferenceServiceConfigContainerImage: string;
@@ -86,7 +85,6 @@ describe('A model can be deployed and accessed with a MaaS subscription and API 
         projectName = `${testData.projectResourceName}-${uuid}`;
         modelName = `${testData.singleModelName}-maassubs-${uuid}`;
         llmInferenceServiceConfigName = `${testData.llmInferenceServiceConfigName}-${uuid}`;
-        llmInferenceServiceConfigDisplayName = testData.llmInferenceServiceConfigDisplayName;
         llmInferenceServiceConfigContainerImage = testData.llmInferenceServiceConfigContainerImage;
         modelURI = testData.modelLocationURI;
         subscriptionName = `${testData.subscriptionName}-${uuid}`;
@@ -181,14 +179,14 @@ describe('A model can be deployed and accessed with a MaaS subscription and API 
       modelServingGlobal.findDeployModelButton().click();
 
       cy.step('Step 1: Model details - select Generative type');
-      modelServingWizard.findModelLocationSelectOption(ModelLocationSelectOption.URI).click();
+      modelServingWizard.selectModelLocationOption(ModelLocationSelectOption.URI);
       modelServingWizard.findUrilocationInput().clear().type(modelURI);
       modelServingWizard.findSaveConnectionCheckbox().should('be.checked');
       modelServingWizard
         .findSaveConnectionInput()
         .clear()
         .type(`${modelName}${testData.connectionNameSuffix}`);
-      modelServingWizard.findModelTypeSelectOption(ModelTypeLabel.GENERATIVE).click();
+      modelServingWizard.selectModelTypeOption(ModelTypeLabel.GENERATIVE);
       modelServingWizard.findNextButton().should('be.enabled').click();
 
       cy.step('Step 2: Model deployment - select LLM-d inference simulator config');
@@ -209,7 +207,11 @@ describe('A model can be deployed and accessed with a MaaS subscription and API 
       modelServingWizard.findModelServerManualSelectRadio().click();
       modelServingWizard.findServingRuntimeTemplateSearchSelector().click();
       modelServingWizard
-        .findGlobalScopedTemplateOption(llmInferenceServiceConfigDisplayName)
+        .findServingRuntimeTemplateSearchInput()
+        .clear()
+        .type(llmInferenceServiceConfigName);
+      modelServingWizard
+        .findGlobalScopedTemplateOption(llmInferenceServiceConfigName)
         .should('exist')
         .click();
       modelServingWizard.findNextButton().should('be.enabled').click();
@@ -219,7 +221,7 @@ describe('A model can be deployed and accessed with a MaaS subscription and API 
       maasWizardField.findProjectMembersRadio().should('exist').should('be.checked');
 
       // Select subscribed users.
-      maasWizardField.findSubscribedUsersRadio().click();
+      maasWizardField.findSubscribedUsersCard().click();
       maasWizardField.findSubscribedUsersRadio().should('be.checked');
       modelServingWizard.findNextButton().click();
 
@@ -264,9 +266,10 @@ describe('A model can be deployed and accessed with a MaaS subscription and API 
       createSubscriptionPage.addTokenRateLimit(0);
       editRateLimitsModal.shouldBeOpen();
       editRateLimitsModal.findCountInput(0).clear();
-      editRateLimitsModal.findCountInput(0).type(tokenRateLimit.limit.toString());
+      editRateLimitsModal.findCountInput(0).type(tokenRateLimit.limit.replace(/,/g, ''));
       editRateLimitsModal.findTimeInput(0).clear();
-      editRateLimitsModal.findTimeInput(0).type(tokenRateLimit.window.toString());
+      editRateLimitsModal.findTimeInput(0).type(tokenRateLimit.window.replace(/,/g, ''));
+      editRateLimitsModal.selectUnit(0, tokenRateLimit.unit);
       editRateLimitsModal.findSaveButton().click();
 
       // Verify the auth policy checkbox is checked by default
@@ -321,9 +324,10 @@ describe('A model can be deployed and accessed with a MaaS subscription and API 
       createSubscriptionPage.addTokenRateLimit(0);
       editRateLimitsModal.shouldBeOpen();
       editRateLimitsModal.findCountInput(0).clear();
-      editRateLimitsModal.findCountInput(0).type(tokenRateLimit.limit.toString());
+      editRateLimitsModal.findCountInput(0).type(tokenRateLimit.limit.replace(/,/g, ''));
       editRateLimitsModal.findTimeInput(0).clear();
-      editRateLimitsModal.findTimeInput(0).type(tokenRateLimit.window.toString());
+      editRateLimitsModal.findTimeInput(0).type(tokenRateLimit.window.replace(/,/g, ''));
+      editRateLimitsModal.selectUnit(0, tokenRateLimit.unit);
       editRateLimitsModal.findSaveButton().click();
 
       // Verify the auth policy checkbox is checked by default
@@ -454,13 +458,10 @@ describe('A model can be deployed and accessed with a MaaS subscription and API 
         cy.step('Verify the model is accessible to the user');
         verifyMaasModelExistsForUser(modelName, apiKeys[0], true);
 
-        cy.step('Revoke the API key');
+        cy.step('Revoke the API key for the test subscription');
         apiKeysPage.visit();
-        apiKeysPage.findColumnSortButton('Name').click();
-
-        // Filter by the admin username to find the API key, there could be a lot of keys
-        apiKeysPage.findFilterInput().find('input').type(LDAP_ADMIN_USER.USERNAME);
-        apiKeysPage.findFilterSearchButton().click();
+        apiKeysPage.findSubscriptionFilterToggle().click();
+        apiKeysPage.findSubscriptionFilterOption(subscriptionName).click();
         apiKeysPage.findRevokeActionsButton(apiKeyName).click();
 
         revokeAPIKeyModal.shouldBeOpen();
@@ -468,8 +469,9 @@ describe('A model can be deployed and accessed with a MaaS subscription and API 
         revokeAPIKeyModal.findRevokeConfirmationInput().clear().type(apiKeyName);
         revokeAPIKeyModal.findRevokeButton().should('be.enabled');
         revokeAPIKeyModal.findRevokeButton().click();
+        revokeAPIKeyModal.shouldBeOpen(false);
 
-        cy.step('Try and inference with the model using the revoked API key');
+        cy.step('Verify inference is denied with the revoked API key');
         cy.then(() => {
           verifyMaaSModelInferenceUsingRevokedApiKey(projectName, () => resourceName, apiKeys[0]);
         });

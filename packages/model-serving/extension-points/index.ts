@@ -4,6 +4,7 @@ import type {
   DisplayNameAnnotations,
   K8sAPIOptions,
   NamespaceApplicationCase,
+  PodKind,
   ProjectKind,
 } from '@odh-dashboard/k8s-core';
 import type { ModelServingPodSpecOptionsState } from '@odh-dashboard/hardware-profiles/shared';
@@ -48,6 +49,29 @@ export type DeploymentStatus = {
   kueueStatus?: KueueWorkloadStatusWithMessage | null;
 };
 
+export type EventsResourceDescriptor = {
+  apiGroup: string;
+  apiVersion: string;
+  kind: string;
+  plural: string;
+  scope: 'model' | 'namespace';
+};
+
+export type ModelServingEventsDiscovery = Extension<
+  'model-serving.platform/events-discovery',
+  {
+    platform: string;
+    modelNameLabel: string;
+    additionalLabels?: Record<string, string>;
+    resources: readonly EventsResourceDescriptor[];
+  }
+>;
+
+export const isModelServingEventsDiscovery = (
+  extension: Extension,
+): extension is ModelServingEventsDiscovery =>
+  extension.type === 'model-serving.platform/events-discovery';
+
 export type DeploymentEndpoint = {
   type: 'internal' | 'external';
   name?: string;
@@ -91,6 +115,12 @@ export type Deployment<
   endpoints?: DeploymentEndpoint[];
   apiProtocol?: string;
   resources?: ModelServingPodSpecOptionsState;
+  /** Model-scoped Pods and watch state, independent of the subset used for status. */
+  podDiscovery?: {
+    pods: readonly PodKind[];
+    loaded: boolean;
+    error?: Error;
+  };
 };
 
 /**

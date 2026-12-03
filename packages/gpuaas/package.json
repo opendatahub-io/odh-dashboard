@@ -17,6 +17,7 @@
     "./extensions": "./extensions.ts"
   },
   "dependencies": {
+    "@odh-dashboard/analytics": "workspace:*",
     "@odh-dashboard/hardware-profiles": "workspace:*",
     "@odh-dashboard/internal": "workspace:*",
     "@odh-dashboard/kserve": "workspace:*",
@@ -34,7 +35,7 @@
     "@odh-dashboard/tsconfig": "workspace:*"
   },
   "peerDependencies": {
-    "@patternfly/react-charts": "^8",
+    "@patternfly/react-charts": "^8.7.0",
     "@patternfly/react-core": "^6",
     "@patternfly/react-icons": "^6",
     "react": "^18",

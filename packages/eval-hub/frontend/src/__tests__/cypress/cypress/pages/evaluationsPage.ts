@@ -115,6 +115,10 @@ class EvaluationsPage {
     return cy.findByTestId('create-suite-button');
   }
 
+  findImportCollectionButton() {
+    return cy.findByTestId('import-collection-button');
+  }
+
   findBrowseAllBenchmarksExploreButton() {
     return cy.findByTestId('browse-all-benchmarks-explore');
   }
@@ -125,6 +129,14 @@ class EvaluationsPage {
 
   findBenchmarkSuiteName(collectionId: string) {
     return cy.findByTestId(`benchmark-suite-card-name-${collectionId}`);
+  }
+
+  findBenchmarkSuiteCardTitleRegion(collectionId: string) {
+    return cy.findByTestId(`benchmark-suite-card-title-region-${collectionId}`);
+  }
+
+  findBenchmarkSuiteCardBodyRegion(collectionId: string) {
+    return cy.findByTestId(`benchmark-suite-card-body-region-${collectionId}`);
   }
 
   findCollectionDrawerPanel() {
@@ -374,6 +386,14 @@ class EvaluationsPage {
 
   findStatusModalTabContent() {
     return this.findStatusModal().findByTestId('status-modal-tab-content');
+  }
+
+  findStatusModalDescription() {
+    return this.findStatusModal().findByTestId('status-description');
+  }
+
+  findStatusModalBenchmarkNameHeader() {
+    return this.findStatusModal().findByTestId('benchmark-name-header');
   }
 
   findStatusDetailHeader() {

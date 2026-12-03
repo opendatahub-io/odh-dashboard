@@ -1,11 +1,9 @@
 import React from 'react';
 import { Link, Navigate } from 'react-router-dom';
-import { ApplicationsPage, TrackingOutcome } from '@odh-dashboard/ui-core';
+import { ApplicationsPage } from '@odh-dashboard/ui-core';
+import { TrackingOutcome } from '@odh-dashboard/analytics/types';
+import { useTrackEvent } from '@odh-dashboard/analytics/react';
 import { Breadcrumb, BreadcrumbItem, Stack, StackItem } from '@patternfly/react-core';
-import {
-  fireFormTrackingEvent,
-  fireMiscTrackingEvent,
-} from '@odh-dashboard/internal/concepts/analyticsTracking/segmentIOUtils';
 import { useExternalModelsContext } from '~/app/context/ExternalModelsContext';
 import { useExternalModelsNamespace } from '~/app/hooks/useExternalModelsNamespace';
 import NoProjectsPage from '~/app/pages/external-models/NoProjectsPage';
@@ -36,6 +34,7 @@ import ExternalProvidersToolBar from './ExternalProvidersToolbar';
 import { filterExternalProviders, hasActiveExternalProvidersFilters } from './utils';
 
 const AllExternalProvidersPage: React.FC = () => {
+  const trackEvent = useTrackEvent();
   const {
     externalProviders,
     externalProvidersLoaded,
@@ -159,7 +158,7 @@ const AllExternalProvidersPage: React.FC = () => {
                 <EmptyExternalProvidersPage
                   onCreateExternalProvider={() => {
                     setIsCreateModalOpen(true);
-                    fireMiscTrackingEvent(MaaSEvents.EXTERNAL_PROVIDERS_ADD_CLICKED, {
+                    trackEvent(MaaSEvents.EXTERNAL_PROVIDERS_ADD_CLICKED, {
                       source: ExternalProvidersAddSource.EMPTY_STATE,
                     } satisfies ExternalProvidersAddClickedProperties);
                   }}
@@ -176,7 +175,7 @@ const AllExternalProvidersPage: React.FC = () => {
                       onMultiSelectClear={onMultiSelectClear}
                       onAddExternalProvider={() => {
                         setIsCreateModalOpen(true);
-                        fireMiscTrackingEvent(MaaSEvents.EXTERNAL_PROVIDERS_ADD_CLICKED, {
+                        trackEvent(MaaSEvents.EXTERNAL_PROVIDERS_ADD_CLICKED, {
                           source: ExternalProvidersAddSource.TOOLBAR,
                         } satisfies ExternalProvidersAddClickedProperties);
                       }}
@@ -196,7 +195,7 @@ const AllExternalProvidersPage: React.FC = () => {
               setDeleteExternalProvider(undefined);
               if (deleted) {
                 refreshExternalProviders();
-                fireFormTrackingEvent(MaaSEvents.EXTERNAL_PROVIDER_DELETED, {
+                trackEvent(MaaSEvents.EXTERNAL_PROVIDER_DELETED, {
                   outcome: TrackingOutcome.submit,
                   success: true,
                   source: ExternalProviderDeletedSource.PROVIDERS_TABLE,
@@ -206,7 +205,7 @@ const AllExternalProvidersPage: React.FC = () => {
                   authMechanism: deleteExternalProvider.authMechanism,
                 } satisfies ExternalProviderDeletedProperties);
               } else {
-                fireFormTrackingEvent(MaaSEvents.EXTERNAL_PROVIDER_DELETED, {
+                trackEvent(MaaSEvents.EXTERNAL_PROVIDER_DELETED, {
                   outcome: TrackingOutcome.cancel,
                   success: false,
                   source: ExternalProviderDeletedSource.PROVIDERS_TABLE,

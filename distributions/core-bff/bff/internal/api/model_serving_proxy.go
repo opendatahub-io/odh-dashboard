@@ -1,6 +1,7 @@
 package api
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -17,7 +18,27 @@ const (
 	defaultModelServingHostFmt = "https://model-serving-api.%s.svc.cluster.local:443"
 )
 
+// servesModelServingNatively reports whether this BFF answers the model-serving
+// API itself instead of proxying it to model-serving-api. Only a confirmed xKS
+// platform does (configured, or positively detected): a platform guessed after
+// an inconclusive probe may still be OpenShift, where model-serving-api exists
+// and the proxy keeps ODH and RHOAI behaviour unchanged. The RHAII bundle passes
+// --platform-type=XKS, so it is always confirmed. See docs/model-serving-xks.md.
+func (app *App) servesModelServingNatively() bool {
+	return app.config.PlatformType.IsXKS() && app.platformConfirmed
+}
+
 func (app *App) initModelServingProxy() error {
+	// xKS deploys no model-serving-api. Its gateway discovery is a native route
+	// (registerModelServingRoutes) and the rest of the prefix is not served, so
+	// no request can be forwarded to a host that does not exist.
+	if app.servesModelServingNatively() {
+		if app.config.ModelServingServiceHost != "" {
+			app.logger.Warn("MODEL_SERVING_HOST is ignored on xKS: model-serving routes are served natively")
+		}
+		app.modelServingProxy = nil
+		return nil
+	}
 	if app.config.MockK8Client {
 		app.modelServingProxy = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set(constants.HeaderContentType, constants.ContentTypeJSON)
@@ -34,11 +55,13 @@ func (app *App) initModelServingProxy() error {
 
 	targetURL, err := url.Parse(host)
 	if err != nil {
-		return fmt.Errorf("failed to parse model-serving host URL: %w", err)
+		// Not wrapped: a url.Error quotes the raw URL, which may carry userinfo.
+		return errors.New("MODEL_SERVING_HOST/--model-serving-host is not a valid URL (value omitted)")
 	}
 
-	allowHTTP := app.config.DevMode || app.config.MockK8Client
-	insecureSkipVerify := app.config.InsecureSkipVerify && (app.config.DevMode || app.config.MockK8Client)
+	// MOCK_K8S_CLIENT returned the mock handler above; a real target needs DEV_MODE for plaintext.
+	allowHTTP := app.config.DevMode
+	insecureSkipVerify := app.config.SkipsTLSVerification()
 
 	rp, err := proxy.NewReverseProxy(proxy.ProxyConfig{
 		TargetURL:          targetURL,
@@ -55,9 +78,9 @@ func (app *App) initModelServingProxy() error {
 				// before requests reach this handler. Defensive fallback omits the header.
 				return ""
 			}
-			return k8s.BearerTokenPrefix + identity.ResolveToken(app.devFallbackToken)
+			return k8s.BearerHeader(identity.ResolveToken(app.devFallbackToken))
 		},
-		StripHeaders:       proxy.SensitiveIngressHeaders(app.config.AuthTokenHeader),
+		StripHeaders:       proxy.SensitiveIngressHeaders(app.credentialHeaders()...),
 		ModifyResponse:     ssrf.NewRedirectValidator(app.logger),
 		SSRFValidateTarget: true,
 		SSRFAllowedHosts:   []string{targetURL.Hostname()},

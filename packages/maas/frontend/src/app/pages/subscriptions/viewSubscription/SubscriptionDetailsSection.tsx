@@ -10,7 +10,7 @@ import {
   Title,
   Button,
 } from '@patternfly/react-core';
-import { fireMiscTrackingEvent } from '@odh-dashboard/internal/concepts/analyticsTracking/segmentIOUtils';
+import { useTrackEvent } from '@odh-dashboard/analytics/react';
 import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { MaaSModelRefSummary, MaaSSubscription } from '~/app/types/subscriptions';
 import PhaseLabel from '~/app/shared/Phase/PhaseLabel';
@@ -31,12 +31,16 @@ import InferencePriorityStatusModal from './InferencePriorityStatusModal';
 type SubscriptionDetailsSectionProps = {
   subscription: MaaSSubscription;
   modelRefs: MaaSModelRefSummary[];
+  /** Read-only viewers omit the Status field. Defaults to true. */
+  showStatus?: boolean;
 };
 
 const SubscriptionDetailsSection: React.FC<SubscriptionDetailsSectionProps> = ({
   subscription,
   modelRefs,
+  showStatus = true,
 }) => {
+  const trackEvent = useTrackEvent();
   const isInferencePriorityFieldEnabled = useIsAreaAvailable(
     SupportedArea.INFERENCE_PRIORITY_FIELD,
   ).status;
@@ -58,29 +62,31 @@ const SubscriptionDetailsSection: React.FC<SubscriptionDetailsSectionProps> = ({
               {subscription.displayName?.trim() || subscription.name}
             </DescriptionListDescription>
           </DescriptionListGroup>
-          <DescriptionListGroup>
-            <DescriptionListTerm>Status</DescriptionListTerm>
-            <DescriptionListDescription data-testid="subscription-phase">
-              <PhaseLabel
-                phase={subscription.phase}
-                statusMessage={subscription.statusMessage}
-                reason={subscription.reason}
-                status={subscription.status}
-                conditionType={subscription.conditionType}
-                lastTransitionTime={subscription.lastTransitionTime}
-                resourceType={PhaseResourceType.SUBSCRIPTION}
-                resourceName={subscription.displayName ?? subscription.name}
-                affectedModels={getAffectedModels(modelRefs)}
-                onClick={() => {
-                  fireMiscTrackingEvent(MaaSEvents.MAAS_GOVERNANCE_STATUS_POPOVER_VIEWED, {
-                    popoverType: EventTrackingPopoverType.STATUS,
-                    status: convertStringToPopoverViewedStatus(subscription.phase),
-                    location: PhaseLabelLocation.DETAIL_PAGE,
-                  } satisfies MaaSGovernanceStatusPopoverViewedProperties);
-                }}
-              />
-            </DescriptionListDescription>
-          </DescriptionListGroup>
+          {showStatus ? (
+            <DescriptionListGroup>
+              <DescriptionListTerm>Status</DescriptionListTerm>
+              <DescriptionListDescription data-testid="subscription-phase">
+                <PhaseLabel
+                  phase={subscription.phase}
+                  statusMessage={subscription.statusMessage}
+                  reason={subscription.reason}
+                  status={subscription.status}
+                  conditionType={subscription.conditionType}
+                  lastTransitionTime={subscription.lastTransitionTime}
+                  resourceType={PhaseResourceType.SUBSCRIPTION}
+                  resourceName={subscription.displayName ?? subscription.name}
+                  affectedModels={getAffectedModels(modelRefs)}
+                  onClick={() => {
+                    trackEvent(MaaSEvents.MAAS_GOVERNANCE_STATUS_POPOVER_VIEWED, {
+                      popoverType: EventTrackingPopoverType.STATUS,
+                      status: convertStringToPopoverViewedStatus(subscription.phase),
+                      location: PhaseLabelLocation.DETAIL_PAGE,
+                    } satisfies MaaSGovernanceStatusPopoverViewedProperties);
+                  }}
+                />
+              </DescriptionListDescription>
+            </DescriptionListGroup>
+          ) : null}
           <DescriptionListGroup>
             <DescriptionListTerm>Description</DescriptionListTerm>
             <DescriptionListDescription>

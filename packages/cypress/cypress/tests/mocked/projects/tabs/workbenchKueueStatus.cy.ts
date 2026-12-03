@@ -22,16 +22,32 @@ import { EventModel, ProjectModel, SelfSubjectAccessReviewModel } from '../../..
 import { workbenchPage, workbenchStatusModal } from '../../../../pages/workbench';
 
 const mockCanViewClusterQueue = (allowed = true) =>
-  cy.interceptK8s(
-    'POST',
-    SelfSubjectAccessReviewModel,
-    mockSelfSubjectAccessReview({
-      group: ClusterQueueModel.apiGroup,
-      resource: ClusterQueueModel.plural,
-      verb: 'get',
-      allowed,
-    }),
-  );
+  cy.interceptK8s('POST', SelfSubjectAccessReviewModel, (req) => {
+    const { resourceAttributes } = req.body.spec;
+
+    if (!resourceAttributes) {
+      req.reply(mockSelfSubjectAccessReview({ allowed: true }));
+      return;
+    }
+
+    const isClusterQueueAccessReview =
+      resourceAttributes.group === ClusterQueueModel.apiGroup &&
+      resourceAttributes.resource === ClusterQueueModel.plural &&
+      resourceAttributes.verb === 'get';
+
+    if (isClusterQueueAccessReview) {
+      // Cypress supports request-scoped aliases through this property.
+      // eslint-disable-next-line no-param-reassign
+      req.alias = 'clusterQueueAccessReview';
+    }
+
+    req.reply(
+      mockSelfSubjectAccessReview({
+        ...resourceAttributes,
+        allowed: isClusterQueueAccessReview ? allowed : true,
+      }),
+    );
+  });
 
 const notebookWithKueueQueue = mockNotebookK8sResource({
   lastImageSelection: 'test-imagestream:1.2',
@@ -52,29 +68,40 @@ const mockNotebookEvents = [
     apiVersion: 'v1',
     kind: 'Event',
     metadata: { name: 'ev-1', namespace: 'test-project', uid: 'ev-1-uid' },
-    involvedObject: { name: 'test-notebook', kind: 'StatefulSet' },
+    involvedObject: {
+      name: 'test-notebook',
+      kind: 'StatefulSet',
+      fieldPath: 'spec.containers{notebook}',
+    },
     lastTimestamp: '2024-01-15T10:00:00Z',
     eventTime: '2024-01-15T10:00:00Z',
     type: 'Normal' as const,
     reason: 'Created',
-    message: 'Created container notebook',
+    message: 'Container created',
   },
   {
     apiVersion: 'v1',
     kind: 'Event',
     metadata: { name: 'ev-2', namespace: 'test-project', uid: 'ev-2-uid' },
-    involvedObject: { name: 'test-notebook', kind: 'StatefulSet' },
+    involvedObject: {
+      name: 'test-notebook',
+      kind: 'StatefulSet',
+      fieldPath: 'spec.containers{notebook}',
+    },
     lastTimestamp: '2024-01-15T10:01:00Z',
     eventTime: '2024-01-15T10:01:00Z',
     type: 'Normal' as const,
     reason: 'Started',
-    message: 'Started container notebook',
+    message: 'Container started',
   },
 ];
 
-const initKueueEnabledForStatusModal = () => {
+const initKueueEnabledForStatusModal = (opts?: {
+  cohortName?: string;
+  canViewClusterQueue?: boolean;
+}) => {
   initIntercepts({ notebooks: [notebookWithKueueQueue] });
-  mockCanViewClusterQueue();
+  mockCanViewClusterQueue(opts?.canViewClusterQueue ?? true);
   cy.interceptOdh(
     'GET /api/config',
     mockDashboardConfig({ disableKueue: false, disableProjectScoped: true }),
@@ -99,9 +126,12 @@ const initKueueEnabledForStatusModal = () => {
       mockLocalQueueK8sResource({ name: 'test-queue', namespace: 'test-project' }),
     ]),
   );
+  const clusterQueue = mockClusterQueueK8sResource({ name: 'test-cluster-queue' });
   cy.interceptK8s(
     { model: ClusterQueueModel, name: 'test-cluster-queue' },
-    mockClusterQueueK8sResource({ name: 'test-cluster-queue' }),
+    opts?.cohortName
+      ? { ...clusterQueue, spec: { ...clusterQueue.spec, cohortName: opts.cohortName } }
+      : clusterQueue,
   );
 };
 
@@ -179,7 +209,7 @@ describe('Workbench page — Kueue & Status', () => {
     workbenchStatusModal.findEventlogTab().should('be.visible').click();
     cy.findByTestId('event-logs').should('be.visible');
 
-    cy.findByTestId('expand-resources').should('not.exist');
+    workbenchStatusModal.findResourcesTab().should('not.exist');
   });
 
   it('Resources tab is visible when Kueue is enabled and component is present', () => {
@@ -195,6 +225,26 @@ describe('Workbench page — Kueue & Status', () => {
     workbenchStatusModal.findResourcesTab().should('be.visible');
   });
 
+  it('Resources tab is hidden when user cannot view ClusterQueues', () => {
+    initKueueEnabledForStatusModal({ canViewClusterQueue: false });
+    workbenchPage.visit('test-project');
+    const notebookRow = workbenchPage.getNotebookRow('Test Notebook');
+    notebookRow.findHaveNotebookStatusText().should('have.text', 'Ready');
+    notebookRow.findHaveNotebookStatusText().click();
+
+    workbenchStatusModal.find().should('be.visible');
+    workbenchStatusModal.findProgressTab().should('be.visible');
+    workbenchStatusModal.findEventlogTab().should('be.visible');
+    cy.wait('@clusterQueueAccessReview')
+      .its('request.body.spec.resourceAttributes')
+      .should('deep.include', {
+        group: ClusterQueueModel.apiGroup,
+        resource: ClusterQueueModel.plural,
+        verb: 'get',
+      });
+    workbenchStatusModal.findResourcesTab().should('not.exist');
+  });
+
   it('Workbench status modal Resources tab displays cluster queue info when Kueue is enabled', () => {
     initKueueEnabledForStatusModal();
     workbenchPage.visit('test-project');
@@ -208,7 +258,34 @@ describe('Workbench page — Kueue & Status', () => {
     workbenchStatusModal.findClusterQueueSection().should('be.visible');
     workbenchStatusModal.findQueueValue().should('contain.text', 'test-cluster-queue');
     workbenchStatusModal.findQuotasSection().should('be.visible');
-    workbenchStatusModal.findQuotaSourceValue().should('be.visible');
+  });
+
+  it('Workbench status modal Resources tab hides Quota source when the ClusterQueue has no cohort', () => {
+    initKueueEnabledForStatusModal();
+    workbenchPage.visit('test-project');
+    const notebookRow = workbenchPage.getNotebookRow('Test Notebook');
+    notebookRow.findHaveNotebookStatusText().should('have.text', 'Ready');
+    notebookRow.findHaveNotebookStatusText().click();
+
+    workbenchStatusModal.find().should('be.visible');
+    workbenchStatusModal.findResourcesTab().should('be.visible').click();
+
+    workbenchStatusModal.findQuotasSection().should('contain.text', 'Consumed: 40 (40%)');
+    workbenchStatusModal.findQuotaSourceValue().should('not.exist');
+  });
+
+  it('Workbench status modal Resources tab shows Quota source when the ClusterQueue has a cohort', () => {
+    initKueueEnabledForStatusModal({ cohortName: 'test-cohort' });
+    workbenchPage.visit('test-project');
+    const notebookRow = workbenchPage.getNotebookRow('Test Notebook');
+    notebookRow.findHaveNotebookStatusText().should('have.text', 'Ready');
+    notebookRow.findHaveNotebookStatusText().click();
+
+    workbenchStatusModal.find().should('be.visible');
+    workbenchStatusModal.findResourcesTab().should('be.visible').click();
+
+    workbenchStatusModal.findQuotasSection().should('be.visible');
+    workbenchStatusModal.findQuotaSourceValue().should('contain.text', 'test-cohort');
   });
 
   describe('Kueue workbench status', () => {
@@ -507,7 +584,7 @@ describe('Workbench page — Kueue & Status', () => {
         .findHaveNotebookStatusText()
         .should('have.text', 'Requeued')
         .click();
-      workbenchStatusModal.find().should('contain.text', 'attempt 2');
+      workbenchStatusModal.find().should('contain.text', 'Attempt 2');
       workbenchStatusModal.findProgressTab().click();
       workbenchStatusModal
         .findProgressStepByLabel('Waiting for resources in test-queue')

@@ -2,12 +2,15 @@
 import * as modArchCore from 'mod-arch-core';
 import {
   CreateSubscriptionResponse,
+  ModelSubscriptionRefRequest,
   SubscriptionInfoResponse,
   UserSubscription,
 } from '~/app/types/subscriptions';
 import {
+  createSubscription,
   getSubscriptionInfo,
   listSubscriptions,
+  listSubscriptionsFrom,
   listUserSubscriptions,
   updateSubscription,
 } from '~/app/api/subscriptions';
@@ -16,12 +19,23 @@ jest.mock('mod-arch-core', () => ({
   ...jest.requireActual('mod-arch-core'),
   handleRestFailures: jest.fn((p: Promise<unknown>) => p),
   restGET: jest.fn(),
+  restCREATE: jest.fn(),
   restUPDATE: jest.fn(),
 }));
 
 const mockRestGET = jest.mocked(modArchCore.restGET);
+const mockRestCREATE = jest.mocked(modArchCore.restCREATE);
 const mockRestUPDATE = jest.mocked(modArchCore.restUPDATE);
 const mockHandleRestFailures = jest.mocked(modArchCore.handleRestFailures);
+
+const mixedModelRefs = [
+  { name: 'unlimited-model', namespace: 'maas-models', unlimited: true },
+  {
+    name: 'limited-model',
+    namespace: 'maas-models',
+    tokenRateLimits: [{ limit: 200000, window: '24h' }],
+  },
+] satisfies ModelSubscriptionRefRequest[];
 
 const validSubscriptionInfoResponse: SubscriptionInfoResponse = {
   subscription: {
@@ -110,15 +124,36 @@ describe('getSubscriptionInfo', () => {
     expect(result.authPolicies).toHaveLength(0);
   });
 
-  it('should reject subscription.modelRefs without tokenRateLimits', async () => {
-    const noTokenLimits = {
-      ...validSubscriptionInfoResponse,
-      subscription: {
-        ...validSubscriptionInfoResponse.subscription,
-        modelRefs: [{ name: 'test-model', namespace: 'maas-models' }],
+  it('should preserve unlimited mode and normalize omitted rate limits on read', async () => {
+    const legacyModelRef = { name: 'legacy-model', namespace: 'maas-models' };
+    mockRestGET.mockResolvedValue({
+      data: {
+        ...validSubscriptionInfoResponse,
+        subscription: {
+          ...validSubscriptionInfoResponse.subscription,
+          modelRefs: [...mixedModelRefs, legacyModelRef],
+        },
       },
-    };
-    mockRestGET.mockResolvedValue(noTokenLimits);
+    });
+
+    const result = await getSubscriptionInfo('test-sub')({} as never);
+    expect(result.subscription.modelRefs).toStrictEqual([
+      { ...mixedModelRefs[0], tokenRateLimits: [] },
+      mixedModelRefs[1],
+      { ...legacyModelRef, tokenRateLimits: [] },
+    ]);
+  });
+
+  it('should reject a non-boolean unlimited field in a wrapped response', async () => {
+    mockRestGET.mockResolvedValue({
+      data: {
+        ...validSubscriptionInfoResponse,
+        subscription: {
+          ...validSubscriptionInfoResponse.subscription,
+          modelRefs: [{ ...mixedModelRefs[0], unlimited: 'true' }],
+        },
+      },
+    });
 
     await expect(getSubscriptionInfo('test-sub')({} as never)).rejects.toThrow(
       'Invalid response format',
@@ -194,6 +229,39 @@ describe('listSubscriptions', () => {
   });
 });
 
+describe('listSubscriptionsFrom', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockHandleRestFailures.mockImplementation((p: Promise<unknown>) => p);
+  });
+
+  it('should default to the all-subscriptions endpoint', async () => {
+    mockRestGET.mockResolvedValue({ data: [] });
+
+    await listSubscriptionsFrom()({} as never);
+
+    expect(mockRestGET).toHaveBeenCalledWith(
+      '',
+      expect.stringContaining('/all-subscriptions'),
+      {},
+      expect.anything(),
+    );
+  });
+
+  it('should use the requested endpoint', async () => {
+    mockRestGET.mockResolvedValue({ data: [] });
+
+    await listSubscriptionsFrom('admin-subscriptions')({} as never);
+
+    expect(mockRestGET).toHaveBeenCalledWith(
+      '',
+      expect.stringContaining('/admin-subscriptions'),
+      {},
+      expect.anything(),
+    );
+  });
+});
+
 describe('listUserSubscriptions', () => {
   const validItem: UserSubscription = {
     subscription_id_header: 'premium-team-sub',
@@ -205,6 +273,7 @@ describe('listUserSubscriptions', () => {
         namespace: 'maas-models',
         token_rate_limits: [{ limit: 100000, window: '24h' }],
       },
+      { name: 'unlimited-model', unlimited: true },
     ],
   };
 
@@ -213,12 +282,17 @@ describe('listUserSubscriptions', () => {
     mockHandleRestFailures.mockImplementation((p: Promise<unknown>) => p);
   });
 
-  it('should resolve with subscription list for a valid response', async () => {
+  it('should preserve limited and Unlimited models in a wrapped subscription list', async () => {
     mockRestGET.mockResolvedValue({ data: [validItem] });
 
     const result = await listUserSubscriptions()({} as never);
     expect(result).toHaveLength(1);
     expect(result[0].subscription_id_header).toBe('premium-team-sub');
+    const [limited, unlimited] = result[0].model_refs;
+    expect(limited.token_rate_limits).toEqual([{ limit: 100000, window: '24h' }]);
+    expect(limited).not.toHaveProperty('unlimited');
+    expect(unlimited.unlimited).toBe(true);
+    expect(unlimited).not.toHaveProperty('token_rate_limits');
   });
 
   it('should resolve with an empty array when the list is empty', async () => {
@@ -228,18 +302,30 @@ describe('listUserSubscriptions', () => {
     expect(result).toHaveLength(0);
   });
 
-  it('should accept items without optional fields (namespace, token_rate_limits, cost_center)', async () => {
+  it('should preserve legacy models without a budget flag or numeric limits', async () => {
     const minimal: UserSubscription = {
       subscription_id_header: 'basic-sub',
       subscription_description: 'Basic',
       inference_priority: 1,
-      model_refs: [{ name: 'flan-t5-small' }],
+      model_refs: [
+        { name: 'flan-t5-small' },
+        { name: 'legacy-empty-limits', token_rate_limits: [] },
+      ],
     };
     mockRestGET.mockResolvedValue({ data: [minimal] });
 
     const result = await listUserSubscriptions()({} as never);
-    expect(result[0].model_refs[0].namespace).toBeUndefined();
-    expect(result[0].model_refs[0].token_rate_limits).toBeUndefined();
+    expect(result[0].model_refs).toStrictEqual([
+      { name: 'flan-t5-small' },
+      { name: 'legacy-empty-limits', token_rate_limits: [] },
+    ]);
+  });
+
+  it.each(['true', null])('should reject a non-boolean unlimited flag (%s)', async (unlimited) => {
+    const invalid = { ...validItem, model_refs: [{ name: 'model', unlimited }] };
+    mockRestGET.mockResolvedValue({ data: [validItem, invalid] });
+
+    expect(await listUserSubscriptions()({} as never)).toStrictEqual([validItem]);
   });
 
   it('should throw for an unwrapped (non-data) response', async () => {
@@ -290,6 +376,37 @@ describe('listUserSubscriptions', () => {
   });
 });
 
+describe('createSubscription', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockHandleRestFailures.mockImplementation((p: Promise<unknown>) => p);
+  });
+
+  it('should send exactly one budget field per model in the create request', async () => {
+    const { subscription } = validSubscriptionInfoResponse;
+    mockRestCREATE.mockResolvedValue({ data: { subscription } });
+    const request = {
+      name: subscription.name,
+      owner: subscription.owner,
+      modelRefs: mixedModelRefs,
+      createAuthPolicy: true,
+    };
+
+    await createSubscription()({} as never, request);
+
+    expect(mockRestCREATE).toHaveBeenCalledWith(
+      '',
+      expect.stringContaining('/new-subscription'),
+      { data: request },
+      {},
+      {},
+    );
+    const body = mockRestCREATE.mock.calls[0][2];
+    expect(body).not.toHaveProperty('data.modelRefs.0.tokenRateLimits');
+    expect(body).not.toHaveProperty('data.modelRefs.1.unlimited');
+  });
+});
+
 describe('updateSubscription', () => {
   const validUpdateResponse: CreateSubscriptionResponse = {
     subscription: {
@@ -312,32 +429,28 @@ describe('updateSubscription', () => {
     mockHandleRestFailures.mockImplementation((p: Promise<unknown>) => p);
   });
 
-  it('should resolve with updated subscription for a valid response', async () => {
+  it('should send exactly one budget field per model in the update request', async () => {
     mockRestUPDATE.mockResolvedValue({ data: validUpdateResponse });
 
-    const result = await updateSubscription()({} as never, 'test-sub', {
+    const request = {
       owner: { groups: [{ name: 'updated-group' }] },
-      modelRefs: [
-        {
-          name: 'test-model',
-          namespace: 'maas-models',
-          tokenRateLimits: [{ limit: 200000, window: '24h' }],
-        },
-      ],
+      modelRefs: mixedModelRefs,
       inferencePriority: 5,
       resourceVersion: '12345',
-    });
+    };
+    const result = await updateSubscription()({} as never, 'test-sub', request);
     expect(result.subscription.name).toBe('test-sub');
     expect(result.subscription.owner.groups[0].name).toBe('updated-group');
     expect(mockRestUPDATE).toHaveBeenCalledWith(
       '',
       expect.stringContaining('/update-subscription/test-sub'),
-      expect.objectContaining({
-        data: expect.objectContaining({ resourceVersion: '12345' }),
-      }),
+      { data: request },
       {},
       {},
     );
+    const body = mockRestUPDATE.mock.calls[0][2];
+    expect(body).not.toHaveProperty('data.modelRefs.0.tokenRateLimits');
+    expect(body).not.toHaveProperty('data.modelRefs.1.unlimited');
   });
 
   it('should encode the subscription name in the URL', async () => {

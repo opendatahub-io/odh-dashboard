@@ -1,22 +1,25 @@
 /* eslint-disable camelcase */
 import * as React from 'react';
-import { fireEvent, render, renderHook, screen, within } from '@testing-library/react';
+import { fireEvent, screen, within } from '@testing-library/react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { useFetchState } from 'mod-arch-core';
+import { setupTrackingTest } from '~/__tests__/unit/testUtils/setupTrackingTest';
 import { getCollection } from '~/app/api/k8s';
 import { useProviders } from '~/app/hooks/useProviders';
 import { useCopySuiteForm, type CopySuiteBenchmark } from '~/app/pages/useCopySuiteForm';
 import CopySuitePage, { CreateSuitePage, EditSuitePage } from '~/app/pages/CopySuitePage';
 import {
   evaluationBenchmarkSuitesNavigationState,
-  evaluationCollectionSelectionNavigationState,
   evaluationEvaluateNavigationState,
   evaluationGalleryNavigationState,
 } from '~/app/routes';
 import { copySuiteSchema, type CopySuiteFormValues } from '~/app/schemas/copySuite.schema';
+import { testDataRefDefaultValues } from '~/app/schemas/testDataRef.schema';
 import type { Collection, Provider } from '~/app/types';
+
+const { render, renderHook } = setupTrackingTest();
 
 jest.mock('mod-arch-core', () => ({
   ...jest.requireActual('mod-arch-core'),
@@ -196,6 +199,7 @@ const benchmark: CopySuiteBenchmark = {
   parameters: [{ key: 'num_examples', type: 'number', value: 100 }],
   threshold: 70,
   availableMetrics: [],
+  testDataRef: { ...testDataRefDefaultValues },
 };
 
 type Form = ReturnType<typeof useCopySuiteForm>;
@@ -322,26 +326,6 @@ const renderBenchmarkSuitesOriginPage = (collectionId = 'source-collection') =>
         {
           pathname: `/evaluation/test-namespace/create/collections/${collectionId}/copy`,
           state: evaluationBenchmarkSuitesNavigationState,
-        },
-      ]}
-    >
-      <LocationDisplay />
-      <Routes>
-        <Route
-          path="/evaluation/:namespace/create/collections/:collectionId/copy"
-          element={<CopySuitePage />}
-        />
-      </Routes>
-    </MemoryRouter>,
-  );
-
-const renderCollectionSelectionOriginPage = () =>
-  render(
-    <MemoryRouter
-      initialEntries={[
-        {
-          pathname: '/evaluation/test-namespace/create/collections/source-collection/copy',
-          state: evaluationCollectionSelectionNavigationState,
         },
       ]}
     >
@@ -774,32 +758,6 @@ describe('CopySuitePage', () => {
     expect(screen.queryByRole('link', { name: 'Model collections' })).not.toBeInTheDocument();
     expect(mockUseCopySuiteForm).toHaveBeenCalledWith(
       expect.objectContaining({ cancelRoute: '/evaluation/test-namespace/collections' }),
-    );
-  });
-
-  it('should show the select collection breadcrumb and return route when opened from there', () => {
-    mockUseFetchState.mockReturnValue([
-      {
-        ...sourceCollection,
-        // eslint-disable-next-line camelcase
-        evaluation_targets: ['model'],
-      },
-      true,
-      undefined,
-      jest.fn(),
-    ]);
-
-    renderCollectionSelectionOriginPage();
-
-    expect(screen.getByRole('link', { name: 'Select collection' })).toHaveAttribute(
-      'href',
-      '/evaluation/test-namespace/create/collections',
-    );
-    expect(screen.queryByRole('link', { name: 'Model collections' })).not.toBeInTheDocument();
-    expect(mockUseCopySuiteForm).toHaveBeenCalledWith(
-      expect.objectContaining({
-        cancelRoute: '/evaluation/test-namespace/create/collections',
-      }),
     );
   });
 

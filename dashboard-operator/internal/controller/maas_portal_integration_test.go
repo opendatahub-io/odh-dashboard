@@ -133,7 +133,7 @@ func TestIntegration_MaaSPortalConditionMigration(t *testing.T) {
 		{name: "combined", coreState: "Managed", portalState: "Managed", platform: cluster.SelfManagedRhoai, portalReady: true, wantReason: "Deployed", wantReady: metav1.ConditionTrue, wantPhase: common.PhaseReady},
 		{name: "both removed", coreState: "Removed", portalState: "Removed", platform: cluster.SelfManagedRhoai, wantReason: "Disabled", wantSeverity: common.ConditionSeverityInfo, wantReady: metav1.ConditionFalse, wantPhase: common.PhaseNotReady},
 		{name: "unsupported with core", coreState: "Managed", portalState: "Managed", platform: cluster.OpenDataHub, wantReason: "UnsupportedPlatform", wantSeverity: common.ConditionSeverityInfo, wantReady: metav1.ConditionTrue, wantPhase: common.PhaseReady},
-		{name: "unsupported without core", coreState: "Removed", portalState: "Managed", platform: cluster.OpenDataHub, wantReason: "UnsupportedPlatform", wantSeverity: common.ConditionSeverityInfo, wantReady: metav1.ConditionTrue, wantPhase: common.PhaseReady},
+		{name: "unsupported without core", coreState: "Removed", portalState: "Managed", platform: cluster.OpenDataHub, wantReason: "UnsupportedPlatform", wantSeverity: common.ConditionSeverityInfo, wantReady: metav1.ConditionFalse, wantPhase: common.PhaseNotReady},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -166,15 +166,25 @@ func TestIntegration_MaaSPortalConditionMigration(t *testing.T) {
 					require.NoError(t, k8sClient.Status().Update(ctx, &deployment))
 				}
 			}
+			if tt.coreState == common.Managed {
+				dashboardName := odhDashboardName
+				if tt.platform == cluster.SelfManagedRhoai {
+					dashboardName = rhoaiDashboardName
+				}
+				establishDashboardAvailability(t, r, dashboardName)
+			}
 			if tt.portalReady {
 				deployment := &appsv1.Deployment{}
 				require.NoError(t, k8sClient.Get(ctx, types.NamespacedName{Name: "maas-portal", Namespace: integrationNamespace}, deployment))
 				deployment.Status.ObservedGeneration = deployment.Generation
+				deployment.Status.Replicas = 1
+				deployment.Status.ReadyReplicas = 1
+				deployment.Status.AvailableReplicas = 1
 				deployment.Status.Conditions = []appsv1.DeploymentCondition{{Type: appsv1.DeploymentAvailable, Status: corev1.ConditionTrue}}
 				require.NoError(t, k8sClient.Status().Update(ctx, deployment))
 				route := &gatewayv1.HTTPRoute{}
 				require.NoError(t, k8sClient.Get(ctx, types.NamespacedName{Name: "maas-portal", Namespace: integrationNamespace}, route))
-				route.Status.Parents = []gatewayv1.RouteParentStatus{{Conditions: []metav1.Condition{
+				route.Status.Parents = []gatewayv1.RouteParentStatus{{ParentRef: route.Spec.ParentRefs[0], Conditions: []metav1.Condition{
 					{Type: string(gatewayv1.RouteConditionAccepted), Status: metav1.ConditionTrue, ObservedGeneration: route.Generation},
 					{Type: string(gatewayv1.RouteConditionResolvedRefs), Status: metav1.ConditionTrue, ObservedGeneration: route.Generation},
 				}}}
@@ -408,7 +418,7 @@ func TestIntegration_MaaSPortalLifecycle(t *testing.T) {
 	require.NoError(t, k8sClient.Get(ctx, types.NamespacedName{Name: "maas-portal", Namespace: integrationNamespace}, route))
 	previousRouteUID := route.GetUID()
 	assert.Equal(t, []gatewayv1.Hostname{"test.example.com"}, route.Spec.Hostnames)
-	route.Status.Parents = []gatewayv1.RouteParentStatus{{Conditions: []metav1.Condition{
+	route.Status.Parents = []gatewayv1.RouteParentStatus{{ParentRef: route.Spec.ParentRefs[0], Conditions: []metav1.Condition{
 		{Type: string(gatewayv1.RouteConditionAccepted), Status: metav1.ConditionTrue, ObservedGeneration: route.Generation},
 		{Type: string(gatewayv1.RouteConditionResolvedRefs), Status: metav1.ConditionTrue, ObservedGeneration: route.Generation},
 	}}}
@@ -478,8 +488,11 @@ func TestIntegration_MaaSPortalLifecycle(t *testing.T) {
 	// A transient bundle apply error reports an actionable condition, requests a
 	// retry, and retains the previously verified endpoint.
 	updated = getDashboard(t)
+	previousObservedGeneration := updated.Status.ObservedGeneration
 	updated.Spec.Gateway.Domain = "failed.example.com"
 	require.NoError(t, k8sClient.Update(ctx, updated))
+	failedGeneration := updated.Generation
+	assert.Greater(t, failedGeneration, previousObservedGeneration)
 	watchClient, err := client.NewWithWatch(restCfg, client.Options{Scheme: k8sClient.Scheme()})
 	require.NoError(t, err)
 	failingReconciler := *r
@@ -500,6 +513,14 @@ func TestIntegration_MaaSPortalLifecycle(t *testing.T) {
 	updated = getDashboard(t)
 	assert.Equal(t, "MaaSPortalDeployFailed", conditionReason(updated, "MaaSPortalAvailable"))
 	assert.Equal(t, "https://updated.example.com/maas-portal/", updated.Status.MaaSPortalURL)
+	assert.Equal(t, previousObservedGeneration, updated.Status.ObservedGeneration,
+		"portal apply failures must leave observedGeneration behind the failed spec generation")
+
+	// Clear the injected failure and verify the next successful reconcile advances
+	// observedGeneration to the pending spec generation.
+	reconcile(t, r)
+	updated = getDashboard(t)
+	assert.Equal(t, failedGeneration, updated.Status.ObservedGeneration)
 
 	// service-ca normally creates this unlabelled Secret; model it explicitly to
 	// verify portal removal does not rely on owner-reference garbage collection.
@@ -529,6 +550,57 @@ func TestIntegration_MaaSPortalLifecycle(t *testing.T) {
 	assert.Empty(t, getDashboard(t).Status.MaaSPortalURL)
 }
 
+func TestIntegration_MaaSPortalManagedFailurePreservesObservedGeneration(t *testing.T) {
+	base := createIntegrationManifests(t, []string{"maas", "gen-ai"})
+	writeMaaSPortalManifest(t, base)
+	r := &ctrlpkg.DashboardReconciler{
+		Client: k8sClient, Scheme: k8sClient.Scheme(), ManifestsBasePath: base,
+		Platform: cluster.SelfManagedRhoai, Namespace: integrationNamespace, ApplicationsNamespace: integrationNamespace,
+	}
+	dashboard := newDashboard(v1alpha1.DashboardSpec{
+		ManagementSpec: common.ManagementSpec{ManagementState: "Managed"},
+		Gateway:        &v1alpha1.GatewaySpec{Domain: "managed.example.com"},
+		Modules:        disableAllModulesExcept("maas", "genAi"),
+		MaaSPortal:     &v1alpha1.MaaSPortalSpec{ManagementState: "Managed"},
+	})
+	ctx := context.Background()
+	require.NoError(t, k8sClient.Create(ctx, dashboard))
+	t.Cleanup(func() {
+		deleteDashboard(t)
+		cleanupMaaSPortalResources(t, r)
+		cleanupModuleResources(t)
+	})
+
+	reconcile(t, r)
+	reconcile(t, r)
+	previousObservedGeneration := getDashboard(t).Status.ObservedGeneration
+	updated := getDashboard(t)
+	updated.Spec.Gateway.Domain = "managed-failed.example.com"
+	require.NoError(t, k8sClient.Update(ctx, updated))
+	failedGeneration := updated.Generation
+
+	watchClient, err := client.NewWithWatch(restCfg, client.Options{Scheme: k8sClient.Scheme()})
+	require.NoError(t, err)
+	failingReconciler := *r
+	failingReconciler.Client = interceptor.NewClient(watchClient, interceptor.Funcs{
+		Apply: func(ctx context.Context, delegate client.WithWatch, configuration runtime.ApplyConfiguration, options ...client.ApplyOption) error {
+			data, err := json.Marshal(configuration)
+			if err != nil {
+				return err
+			}
+			if strings.Contains(string(data), `"kind":"Deployment"`) && strings.Contains(string(data), `"name":"maas-portal"`) {
+				return errors.New("simulated managed MaaS Portal apply failure")
+			}
+			return delegate.Apply(ctx, configuration, options...)
+		},
+	})
+	reconcile(t, &failingReconciler)
+	assert.Equal(t, previousObservedGeneration, getDashboard(t).Status.ObservedGeneration)
+
+	reconcile(t, r)
+	assert.Equal(t, failedGeneration, getDashboard(t).Status.ObservedGeneration)
+}
+
 // TestIntegration_MaaSPortalResourcesPreservedWhenCoreRemoved verifies
 // that core-dashboard teardown preserves the independent portal operand.
 func TestIntegration_MaaSPortalResourcesPreservedWhenCoreRemoved(t *testing.T) {
@@ -545,10 +617,11 @@ func TestIntegration_MaaSPortalResourcesPreservedWhenCoreRemoved(t *testing.T) {
 	}
 
 	dashboard := newDashboard(v1alpha1.DashboardSpec{
-		ManagementSpec: common.ManagementSpec{ManagementState: "Removed"},
-		Gateway:        &v1alpha1.GatewaySpec{Domain: "test.example.com"},
-		Modules:        disableAllModulesExcept("maas", "genAi"),
-		MaaSPortal:     &v1alpha1.MaaSPortalSpec{ManagementState: "Managed"},
+		ManagementSpec:            common.ManagementSpec{ManagementState: "Removed"},
+		ModelRegistryOCIBaseImage: "mirror.example.com/Busybox:1",
+		Gateway:                   &v1alpha1.GatewaySpec{Domain: "test.example.com"},
+		Modules:                   disableAllModulesExcept("maas", "genAi"),
+		MaaSPortal:                &v1alpha1.MaaSPortalSpec{ManagementState: "Managed"},
 	})
 
 	ctx := context.Background()
@@ -574,9 +647,11 @@ func TestIntegration_MaaSPortalResourcesPreservedWhenCoreRemoved(t *testing.T) {
 	assert.NotNil(t, getPortalResource(t, "apps/v1", "Deployment", "maas-portal"))
 	assert.NotNil(t, getPortalResource(t, "gateway.networking.k8s.io/v1", "HTTPRoute", "maas-portal"))
 
+	assert.Len(t, listDeployments(t, "maas"), 1)
+	assert.Len(t, listDeployments(t, "gen-ai"), 1)
 	updated := getDashboard(t)
 	assert.Equal(t, metav1.ConditionFalse, conditionStatus(updated, "MaaSPortalAvailable"),
-		"MaaS Portal must report unavailable when its explicitly disabled MaaS/GenAI dependencies are missing")
+		"MaaS Portal must report unavailable while its shared MaaS/GenAI deployments are not ready")
 	assert.Equal(t, "MaaSPortalRequiredModuleUnavailable", conditionReason(updated, "MaaSPortalAvailable"))
 }
 
@@ -771,7 +846,7 @@ func TestIntegration_MaaSPortalLegacyResourceMigration(t *testing.T) {
 	t.Cleanup(func() {
 		require.NoError(t, client.IgnoreNotFound(k8sClient.Delete(ctx, partialRoute)))
 	})
-	partialRoute.Status.Parents = []gatewayv1.RouteParentStatus{{Conditions: []metav1.Condition{
+	partialRoute.Status.Parents = []gatewayv1.RouteParentStatus{{ParentRef: partialRoute.Spec.ParentRefs[0], Conditions: []metav1.Condition{
 		{Type: string(gatewayv1.RouteConditionAccepted), Status: metav1.ConditionTrue, ObservedGeneration: partialRoute.Generation},
 		{Type: string(gatewayv1.RouteConditionResolvedRefs), Status: metav1.ConditionTrue, ObservedGeneration: partialRoute.Generation},
 	}}}
@@ -808,7 +883,7 @@ func TestIntegration_MaaSPortalLegacyResourceMigration(t *testing.T) {
 	require.NoError(t, k8sClient.Get(ctx, client.ObjectKey{Name: "maas-portal", Namespace: integrationNamespace}, newRoute))
 	assert.NotNil(t, getPortalResource(t, "v1", "Service", legacyName), "retain legacy backend until replacement admission")
 	assertNetworkAccess(true)
-	newRoute.Status.Parents = []gatewayv1.RouteParentStatus{{Conditions: []metav1.Condition{
+	newRoute.Status.Parents = []gatewayv1.RouteParentStatus{{ParentRef: newRoute.Spec.ParentRefs[0], Conditions: []metav1.Condition{
 		{Type: string(gatewayv1.RouteConditionAccepted), Status: metav1.ConditionTrue, ObservedGeneration: newRoute.Generation},
 		{Type: string(gatewayv1.RouteConditionResolvedRefs), Status: metav1.ConditionTrue, ObservedGeneration: newRoute.Generation},
 	}}}

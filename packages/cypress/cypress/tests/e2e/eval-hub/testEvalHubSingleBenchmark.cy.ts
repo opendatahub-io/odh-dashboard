@@ -51,6 +51,8 @@ describe('Eval Hub E2E', () => {
   let evalHubInstanceYamlPath = '';
   let mlflowInstanceYamlPath = '';
   let benchmarkCardTitle = '';
+  let benchmarkProviderId = '';
+  let benchmarkId = '';
   let mlflowExperimentName = '';
   let additionalBenchmarkParams = '';
   let projectNamePrefix = '';
@@ -66,6 +68,8 @@ describe('Eval Hub E2E', () => {
         evalHubInstanceYamlPath = testData.evalHubInstanceResourceYamlPath;
         mlflowInstanceYamlPath = testData.mlflowInstanceResourceYamlPath;
         benchmarkCardTitle = testData.benchmarkCardTitle;
+        benchmarkProviderId = testData.benchmarkProviderId;
+        benchmarkId = testData.benchmarkId;
         additionalBenchmarkParams = testData.additionalBenchmarkParams;
         projectNamePrefix = testData.projectNamePrefix;
         evaluationTenantProject = `${testData.projectNamePrefix}-${uuid}`;
@@ -138,7 +142,7 @@ describe('Eval Hub E2E', () => {
   });
 
   it(
-    'Eval Hub: start inference evaluation and see it complete',
+    'Eval Hub: select, configure, and complete a single benchmark evaluation',
     {
       retries: { runMode: 0, openMode: 0 },
       tags: ['@EvalHub', '@EvalHubCI', '@Featureflagged'],
@@ -151,9 +155,12 @@ describe('Eval Hub E2E', () => {
 
       submitSingleBenchmarkEvaluation({
         benchmarkCardTitle,
+        benchmarkProviderId,
+        benchmarkId,
         evaluationRunName,
         inferenceServiceName,
         mlflowExperimentName,
+        numExamples: testData.numExamples,
         additionalBenchmarkParams,
       });
       verifyEvaluationProgressModal(evaluationRunName);

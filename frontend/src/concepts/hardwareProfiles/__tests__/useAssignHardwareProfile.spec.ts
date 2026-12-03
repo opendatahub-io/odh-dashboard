@@ -1,4 +1,5 @@
 import { testHook } from '@odh-dashboard/jest-config/hooks';
+import { get, unset } from 'lodash-es';
 import { K8sResourceCommon } from '@openshift/dynamic-plugin-sdk-utils';
 import {
   HardwareProfileFeatureVisibility,
@@ -15,12 +16,12 @@ import { useResourceClaimTemplateNames } from '@odh-dashboard/hardware-profiles/
 import { mockHardwareProfile } from '@odh-dashboard/hardware-profiles/__mocks__/mockHardwareProfile';
 import { mockDashboardConfig } from '@odh-dashboard/k8s-core/__mocks__/mockDashboardConfig';
 import { mockInferenceServiceK8sResource } from '@odh-dashboard/model-serving/__mocks__/mockInferenceServiceK8sResource';
+import * as useHardwareProfilesModule from '@odh-dashboard/hardware-profiles/pages/useHardwareProfilesByFeatureVisibility';
 import { mockNotebookK8sResource } from '#~/__mocks__';
 import * as appContext from '#~/app/AppContext';
 import { useAssignHardwareProfile } from '#~/concepts/hardwareProfiles/useAssignHardwareProfile';
 import { NOTEBOOK_HARDWARE_PROFILE_PATHS } from '#~/concepts/notebooks/const';
 import { INFERENCE_SERVICE_HARDWARE_PROFILE_PATHS } from '#~/concepts/hardwareProfiles/const';
-import * as useHardwareProfilesModule from '#~/pages/hardwareProfiles/useHardwareProfilesByFeatureVisibility';
 
 global.structuredClone = (val: unknown) => JSON.parse(JSON.stringify(val));
 jest.mock('@odh-dashboard/plugin-core/areas', () => ({
@@ -34,7 +35,7 @@ jest.mock('@odh-dashboard/plugin-core', () => ({
 jest.mock('#~/app/AppContext', () => ({
   useAppContext: jest.fn(),
 }));
-jest.mock('#~/pages/hardwareProfiles/useHardwareProfilesByFeatureVisibility');
+jest.mock('@odh-dashboard/hardware-profiles/pages/useHardwareProfilesByFeatureVisibility');
 jest.mock('@odh-dashboard/hardware-profiles/shared/useResourceClaimTemplateNames', () => ({
   useResourceClaimTemplateNames: jest.fn(),
 }));
@@ -199,6 +200,10 @@ const createSharedTests = <T extends K8sResourceCommon>(config: TestConfig<T>) =
     };
     const existingTolerations = [{ key: 'existing-key', value: 'existing-value' }];
     const existingNodeSelector = { 'existing-label': 'existing-value' };
+    const staleFormResources = {
+      requests: { cpu: '2', memory: '4Gi' },
+      limits: { cpu: '2', memory: '4Gi' },
+    };
 
     const resource = createMockResource({
       resources: existingResources,
@@ -209,7 +214,7 @@ const createSharedTests = <T extends K8sResourceCommon>(config: TestConfig<T>) =
       formData: {
         selectedProfile: undefined,
         useExistingSettings: true,
-        resources: existingResources,
+        resources: staleFormResources,
       },
       initialHardwareProfile: undefined,
       excludeDRAProfiles: false,
@@ -228,6 +233,21 @@ const createSharedTests = <T extends K8sResourceCommon>(config: TestConfig<T>) =
     expect(state.podSpecOptionsState.podSpecOptions.tolerations).toMatchObject(existingTolerations);
     expect(state.podSpecOptionsState.podSpecOptions.nodeSelector).toEqual(existingNodeSelector);
     expect(state.podSpecOptionsState.podSpecOptions.selectedHardwareProfile).toBeUndefined();
+
+    const freshResource = createMockResource({
+      hardwareProfileName: '',
+      hardwareProfileNamespace: undefined,
+      tolerations: undefined,
+      nodeSelector: undefined,
+    });
+    unset(freshResource, paths.containerResourcesPath);
+    unset(freshResource, paths.tolerationsPath);
+    unset(freshResource, paths.nodeSelectorPath);
+    expect(getAppliedResources(freshResource)).toBeUndefined();
+    const updatedResource = state.applyToResource(freshResource);
+    expect(getAppliedResources(updatedResource)).toEqual(existingResources);
+    expect(get(updatedResource, paths.tolerationsPath)).toEqual(existingTolerations);
+    expect(get(updatedResource, paths.nodeSelectorPath)).toEqual(existingNodeSelector);
   });
 
   it(`should include tolerations and nodeSelector in podSpecOptions when hardware profile is selected for ${resourceType}`, () => {
@@ -342,7 +362,6 @@ describe('useAssignHardwareProfile', () => {
       reliantAreas: {},
       requiredComponents: {},
       requiredCapabilities: {},
-      customCondition: () => false,
     });
 
     mockUseAppContext.mockReturnValue({

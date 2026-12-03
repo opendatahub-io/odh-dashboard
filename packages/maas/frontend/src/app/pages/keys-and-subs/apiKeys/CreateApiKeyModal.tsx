@@ -2,13 +2,10 @@ import {
   Alert,
   Button,
   Checkbox,
-  ClipboardCopy,
   ClipboardCopyButton,
   CodeBlock,
   CodeBlockAction,
   CodeBlockCode,
-  Content,
-  ContentVariants,
   DatePicker,
   DescriptionList,
   DescriptionListDescription,
@@ -33,7 +30,6 @@ import {
   ModalFooter,
   ModalHeader,
   ModalVariant,
-  Popover,
   Select,
   SelectList,
   SelectOption,
@@ -47,17 +43,14 @@ import {
 import TypeaheadSelect, {
   TypeaheadSelectOption,
 } from '@odh-dashboard/ui-core/components/TypeaheadSelect';
-import { EyeIcon, EyeSlashIcon, OutlinedQuestionCircleIcon } from '@patternfly/react-icons';
+import { EyeIcon, EyeSlashIcon } from '@patternfly/react-icons';
 import React from 'react';
 import { z } from 'zod';
 import { APIOptions, FetchStateCallbackPromise, useFetchState } from 'mod-arch-core';
 import { useZodFormValidation } from '@odh-dashboard/ui-core/hooks/useZodFormValidation';
 import TruncatedText from '@odh-dashboard/ui-core/components/TruncatedText';
-import { TrackingOutcome } from '@odh-dashboard/ui-core';
-import {
-  fireFormTrackingEvent,
-  fireMiscTrackingEvent,
-} from '@odh-dashboard/internal/concepts/analyticsTracking/segmentIOUtils';
+import { TrackingOutcome } from '@odh-dashboard/analytics/types';
+import { useTrackEvent } from '@odh-dashboard/analytics/react';
 import { errorCategory } from '@odh-dashboard/internal/concepts/analyticsTracking/errorTrackingUtils';
 import {
   EXPIRATION_MODE_VALUES,
@@ -103,6 +96,7 @@ import {
 } from '~/app/types/event-tracking';
 import { useKeysAndSubsContext } from '~/app/context/KeysAndSubsContext';
 import CopyableDisabledField from '~/app/shared/CopyableDisabledField';
+import SubscriptionInfoPopover from './SubscriptionInfoPopover';
 
 const createApiKeySchema = (maxDays: number) =>
   z
@@ -162,56 +156,6 @@ type CreateApiKeyModalProps = {
   apiKeyConfigError?: Error;
 };
 
-const SubscriptionInfoPopover: React.FC<{
-  displayName: string;
-  subscriptionId: string;
-  description?: string;
-}> = ({ displayName, subscriptionId, description }) => (
-  <Popover
-    headerContent={displayName}
-    bodyContent={
-      <div data-testid="api-key-subscription-info-popover-body">
-        <Content
-          component={ContentVariants.small}
-          className="pf-v6-u-mb-0 pf-v6-u-font-weight-bold"
-        >
-          Subscription ID
-        </Content>
-        <ClipboardCopy
-          isReadOnly
-          hoverTip="Copy"
-          clickTip="Copied"
-          data-testid="api-key-subscription-id-copy"
-        >
-          {subscriptionId}
-        </ClipboardCopy>
-        {description ? (
-          <>
-            <Content
-              component={ContentVariants.small}
-              className="pf-v6-u-mt-sm pf-v6-u-mb-0 pf-v6-u-font-weight-bold"
-            >
-              Description
-            </Content>
-            <Content component={ContentVariants.p} className="pf-v6-u-mt-0">
-              {description}
-            </Content>
-          </>
-        ) : null}
-      </div>
-    }
-  >
-    <Button
-      variant="plain"
-      aria-label={`More info about ${displayName}`}
-      className="pf-v6-u-p-0"
-      data-testid="api-key-subscription-info-button"
-    >
-      <OutlinedQuestionCircleIcon />
-    </Button>
-  </Popover>
-);
-
 const CreateApiKeyModal: React.FC<CreateApiKeyModalProps> = ({
   onClose,
   initialSubscription,
@@ -219,6 +163,7 @@ const CreateApiKeyModal: React.FC<CreateApiKeyModalProps> = ({
   maxExpirationDays,
   apiKeyConfigError,
 }) => {
+  const trackEvent = useTrackEvent();
   const canLockSubscription = Boolean(initialSubscription);
   // When config fails (or returns a non-positive max), skip max enforcement and hide "max" mode.
   const hasKnownMaxExpiration = !apiKeyConfigError && maxExpirationDays > 0;
@@ -279,7 +224,10 @@ const CreateApiKeyModal: React.FC<CreateApiKeyModalProps> = ({
 
   const sortedSubscriptions = React.useMemo(
     () =>
-      subscriptions.toSorted((a, b) => (b.inference_priority ?? 0) - (a.inference_priority ?? 0)),
+      subscriptions.toSorted(
+        (a, b) =>
+          (b.priority ?? b.inference_priority ?? 0) - (a.priority ?? a.inference_priority ?? 0),
+      ),
     [subscriptions],
   );
 
@@ -339,6 +287,7 @@ const CreateApiKeyModal: React.FC<CreateApiKeyModalProps> = ({
         name: ref.name,
         namespace: ref.namespace ?? '',
         tokenRateLimits: ref.token_rate_limits ?? [],
+        unlimited: ref.unlimited,
       })) ?? [],
     [selectedSubscription],
   );
@@ -419,7 +368,7 @@ const CreateApiKeyModal: React.FC<CreateApiKeyModalProps> = ({
   const [maasModels] = useFetchState(modelsCallback, []);
 
   const fireKeyCopiedEvent = (copied: boolean) => {
-    fireMiscTrackingEvent(MaaSEvents.API_KEY_COPIED, {
+    trackEvent(MaaSEvents.API_KEY_COPIED, {
       copied,
       initiatedFrom,
     } satisfies ApiKeyCopiedProperties);
@@ -439,10 +388,7 @@ const CreateApiKeyModal: React.FC<CreateApiKeyModalProps> = ({
       return;
     }
     if (!createdToken) {
-      fireFormTrackingEvent(
-        MaaSEvents.API_KEY_CREATED,
-        getCreateTrackingProps(TrackingOutcome.cancel),
-      );
+      trackEvent(MaaSEvents.API_KEY_CREATED, getCreateTrackingProps(TrackingOutcome.cancel));
     } else if (!hasCopiedKey.current) {
       fireKeyCopiedEvent(false);
     }
@@ -457,7 +403,7 @@ const CreateApiKeyModal: React.FC<CreateApiKeyModalProps> = ({
         (s) => s.subscription_id_header === subscriptionId,
       );
       if (subscriptionIndex >= 0) {
-        fireMiscTrackingEvent(MaaSEvents.API_KEY_CREATION_SUBSCRIPTION_BROWSED, {
+        trackEvent(MaaSEvents.API_KEY_CREATION_SUBSCRIPTION_BROWSED, {
           subscriptionIndex,
           modelCount: sortedSubscriptions[subscriptionIndex].model_refs.length,
           initiatedFrom,
@@ -481,15 +427,12 @@ const CreateApiKeyModal: React.FC<CreateApiKeyModalProps> = ({
         },
       );
 
-      fireFormTrackingEvent(
-        MaaSEvents.API_KEY_CREATED,
-        getCreateTrackingProps(TrackingOutcome.submit, true),
-      );
+      trackEvent(MaaSEvents.API_KEY_CREATED, getCreateTrackingProps(TrackingOutcome.submit, true));
       setCreatedToken(response.key);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to create API key';
       const formatted = formatApiKeyError(msg);
-      fireFormTrackingEvent(
+      trackEvent(
         MaaSEvents.API_KEY_CREATED,
         getCreateTrackingProps(TrackingOutcome.submit, false, errorCategory(err)),
       );

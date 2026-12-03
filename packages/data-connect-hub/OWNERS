@@ -1,8 +1,18 @@
-approvers:
-  - data-connect-hub-approvers
+filters:
+  '.*':
+    approvers:
+      - data-connect-hub-approvers
+    reviewers:
+      - data-connect-hub-reviewers
+    labels:
+      - area/data-connect-hub
+      - area/components
 
-reviewers:
-  - data-connect-hub-reviewers
+  # Dependency manifests: CVE and dependency-bump PRs. See
+  # docs/adding-owners-and-reviewers.md#dependency-approvers
+  '^((bff|cypress|frontend|services)/)?(package\.json|go\.(mod|sum))$':
+    approvers:
+      - dependency-approvers
 
-labels:
-  - 'area/data-connect-hub'
+options:
+  no_parent_owners: true

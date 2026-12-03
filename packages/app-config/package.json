@@ -10,6 +10,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./rspack": "./src/rspack/index.ts",
+    "./security-policy": "./src/security-policy.ts",
     "./webpack": "./src/webpack/index.ts"
   },
   "engines": {
@@ -18,8 +19,8 @@
   "scripts": {
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
-    "test-unit": "jest --silent",
-    "test-unit-coverage": "jest --silent --coverage",
+    "test-unit": "bash scripts/test-unit.sh",
+    "test-unit-coverage": "bash scripts/test-unit.sh --coverage",
     "type-check": "tsc --noEmit"
   },
   "peerDependencies": {
