@@ -18,8 +18,10 @@ import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/ar
 import {
   requiresWorkingProjectSelection,
   useWorkingProject,
+  WorkingProjectStatusValue,
 } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import ProjectSelector from '@odh-dashboard/ui-core/components/projectSelector/ProjectSelector';
+import EmptyStateErrorMessage from '@odh-dashboard/ui-core/components/EmptyStateErrorMessage';
 import InvalidDataRegistryProject from '~/app/pages/InvalidDataRegistryProject';
 import { useNamespaces } from '~/app/hooks/useNamespaces';
 import NewProjectButton from '~/app/components/NewProjectButton';
@@ -118,7 +120,6 @@ const DataRegistryPage: React.FC = () => {
   const {
     activeProject,
     projects: workingProjects,
-    selectProject,
     status: workingProjectStatus,
   } = useWorkingProject();
   const trackEvent = useDataRegistryTrackEvent();
@@ -152,6 +153,14 @@ const DataRegistryPage: React.FC = () => {
       })),
     [projects],
   );
+  const availableProjects = isUnifiedProjectSelectorEnabled ? workingProjects : projectNamespaces;
+  const projectsLoaded = isUnifiedProjectSelectorEnabled
+    ? workingProjectStatus !== 'loading'
+    : namespacesLoaded;
+  const projectsError = isUnifiedProjectSelectorEnabled
+    ? workingProjectStatus === WorkingProjectStatusValue.ProjectSourceError ||
+      workingProjectStatus === WorkingProjectStatusValue.ListingUnavailable
+    : Boolean(namespacesError);
   const validPreferredNamespace = projectNamespaces.find(
     (project) => project.name === preferredNamespace?.name,
   );
@@ -267,14 +276,8 @@ const DataRegistryPage: React.FC = () => {
         });
       }
       returnToEditRef.current = undefined;
-      if (namespace && !isUnifiedProjectSelectorEnabled) {
+      if (namespace) {
         updatePreferredNamespace(namespace);
-      }
-      if (namespace && isUnifiedProjectSelectorEnabled) {
-        const workingProject = workingProjects.find(({ name }) => name === projectName);
-        if (workingProject) {
-          selectProject(workingProject);
-        }
       }
       setSearchParams(
         (previous) => {
@@ -285,16 +288,7 @@ const DataRegistryPage: React.FC = () => {
         { replace: true },
       );
     },
-    [
-      isUnifiedProjectSelectorEnabled,
-      projectNamespaces,
-      selectedProject,
-      setSearchParams,
-      selectProject,
-      trackEvent,
-      updatePreferredNamespace,
-      workingProjects,
-    ],
+    [projectNamespaces, selectedProject, setSearchParams, trackEvent, updatePreferredNamespace],
   );
 
   const handleProjectCreated = React.useCallback(
@@ -327,7 +321,18 @@ const DataRegistryPage: React.FC = () => {
     );
   }
 
-  if (namespacesError) {
+  if (projectsError && isUnifiedProjectSelectorEnabled) {
+    return (
+      <PageSection hasBodyWrapper={false} isFilled>
+        <EmptyStateErrorMessage
+          title="Projects unavailable"
+          bodyText="Your projects could not be loaded. Try again later."
+        />
+      </PageSection>
+    );
+  }
+
+  if (projectsError && !isUnifiedProjectSelectorEnabled && namespacesError) {
     if (is503Error(namespacesError)) {
       return (
         <PageSection hasBodyWrapper={false} isFilled>
@@ -362,7 +367,7 @@ const DataRegistryPage: React.FC = () => {
     );
   }
 
-  if (!namespacesLoaded) {
+  if (!projectsLoaded) {
     return (
       <PageSection hasBodyWrapper={false} isFilled>
         <EmptyState headingLevel="h2" titleText="Loading" variant={EmptyStateVariant.lg}>
@@ -372,15 +377,18 @@ const DataRegistryPage: React.FC = () => {
     );
   }
 
-  if (projects.length === 0) {
+  if (availableProjects.length === 0) {
     return <NoProjectsPage onProjectCreated={handleProjectCreated} />;
   }
 
+  const canValidateRequestedProject =
+    workingProjectStatus === WorkingProjectStatusValue.Listed ||
+    workingProjectStatus === WorkingProjectStatusValue.RouteInvalid;
   const isInvalidRequestedProject =
     isUnifiedProjectSelectorEnabled &&
-    !requiresWorkingProjectSelection(workingProjectStatus) &&
+    canValidateRequestedProject &&
     requestedProject &&
-    !workingProjects.some(({ name }) => name === requestedProject);
+    !availableProjects.some(({ name }) => name === requestedProject);
 
   if (isInvalidRequestedProject) {
     return (
@@ -391,9 +399,7 @@ const DataRegistryPage: React.FC = () => {
   }
 
   const requiresProjectSelection =
-    isUnifiedProjectSelectorEnabled &&
-    requiresWorkingProjectSelection(workingProjectStatus) &&
-    !isInvalidRequestedProject;
+    isUnifiedProjectSelectorEnabled && requiresWorkingProjectSelection(workingProjectStatus);
 
   if (requiresProjectSelection) {
     return (

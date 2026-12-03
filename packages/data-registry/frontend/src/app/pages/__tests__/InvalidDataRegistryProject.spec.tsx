@@ -34,9 +34,9 @@ describe('InvalidDataRegistryProject', () => {
       target: { value: 'project-b' },
     });
     const destination = screen.getByRole('menuitem', { name: 'project-b' });
-    expect(destination).toHaveAttribute('href', '/ai-hub/data/browse?project=project-b');
+    expect(destination).not.toHaveAttribute('href');
     fireEvent.click(destination);
-    expect(selectProject).toHaveBeenCalledWith({ name: 'project-b' });
+    expect(selectProject).not.toHaveBeenCalled();
     await waitFor(() =>
       expect(screen.getByTestId('location').textContent).toBe(
         '/ai-hub/data/browse?project=project-b',

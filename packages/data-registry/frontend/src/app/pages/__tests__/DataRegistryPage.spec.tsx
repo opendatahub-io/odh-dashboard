@@ -23,6 +23,12 @@ jest.mock('@odh-dashboard/plugin-core/areas', () => ({
 }));
 
 jest.mock('@odh-dashboard/ui-core/context/WorkingProjectContext', () => ({
+  WorkingProjectStatusValue: {
+    Listed: 'listed',
+    RouteInvalid: 'route-invalid',
+    ProjectSourceError: 'project-source-error',
+    ListingUnavailable: 'listing-unavailable',
+  },
   requiresWorkingProjectSelection: (status: string) =>
     ['loading', 'project-source-error', 'no-project-selected'].includes(status),
   useWorkingProject: jest.fn(),
@@ -248,7 +254,7 @@ describe('DataRegistryPage UPS project synchronization', () => {
       </MemoryRouter>
     );
     const { rerender } = render(view());
-    expect(screen.getByText('Loading')).toBeInTheDocument();
+    expect(screen.getByTestId('registry-project')).toHaveTextContent('project-a');
     expect(screen.queryByText('Project not found')).not.toBeInTheDocument();
     expect(mockUseWorkingProject().selectProject).not.toHaveBeenCalled();
 
@@ -260,12 +266,10 @@ describe('DataRegistryPage UPS project synchronization', () => {
     );
   });
 
-  it('should characterize the existing empty-BFF-list state without replacing the UPS selection', () => {
+  it('should ignore an empty BFF list when UPS provides the selected project', () => {
     mockUseNamespaces.mockReturnValue([[], true, undefined, jest.fn()]);
     renderPage('/ai-hub/data/browse?project=project-a');
-    // The BFF list currently gates page availability even when UPS has a valid project.
-    expect(screen.getByTestId('no-projects-empty-state')).toBeInTheDocument();
-    expect(screen.queryByTestId('registry-project')).not.toBeInTheDocument();
+    expect(screen.getByTestId('registry-project')).toHaveTextContent('project-a');
     expect(mockUseWorkingProject().selectProject).not.toHaveBeenCalled();
     expect(screen.getByTestId('location').textContent).toBe(
       '/ai-hub/data/browse?project=project-a',
@@ -435,7 +439,7 @@ describe('DataRegistryPage UPS project synchronization', () => {
 
     renderPage('/ai-hub/data/browse?tab=assets');
 
-    expect(screen.getByTestId('select-project-empty-state')).toBeInTheDocument();
+    expect(screen.getByText('Loading')).toBeInTheDocument();
   });
 
   it('should show the UPS selection state when no working project is selected', () => {
@@ -467,15 +471,16 @@ describe('DataRegistryPage UPS project synchronization', () => {
       'data-project-options',
       JSON.stringify(projects.map(({ name }) => ({ name, displayName: name }))),
     );
-    expect(screen.getByTestId('project-selector')).toHaveAttribute(
-      'data-selection-href',
-      '/ai-hub/data/browse?project=project-b',
-    );
+    expect(screen.getByTestId('project-selector')).not.toHaveAttribute('data-selection-href');
   });
 
-  it.each(['loading', 'project-source-error'] as const)(
+  it.each([
+    ['loading', 'Loading'],
+    ['project-source-error', 'Projects unavailable'],
+    ['listing-unavailable', 'Projects unavailable'],
+  ] as const)(
     'should not classify a deep link as invalid while the host is %s',
-    (status) => {
+    (status, title) => {
       mockUseWorkingProject.mockReturnValue({
         status,
         projects: [],
@@ -484,7 +489,7 @@ describe('DataRegistryPage UPS project synchronization', () => {
       });
       renderPage('/ai-hub/data/browse?project=project-b');
       expect(screen.queryByText('Project not found')).not.toBeInTheDocument();
-      expect(screen.getByTestId('select-project-empty-state')).toBeInTheDocument();
+      expect(screen.getByText(title)).toBeInTheDocument();
       expect(screen.getByTestId('location')).toHaveTextContent('?project=project-b');
     },
   );

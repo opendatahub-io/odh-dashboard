@@ -1,5 +1,6 @@
 import * as React from 'react';
 import { Content, PageSection } from '@patternfly/react-core';
+import { useNavigate } from 'react-router-dom';
 import { EmptyStateErrorMessage, ProjectObjectType, TitleWithIcon } from '@odh-dashboard/ui-core';
 import ProjectSelector from '@odh-dashboard/ui-core/components/projectSelector/ProjectSelector';
 import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
@@ -15,7 +16,8 @@ const InvalidDataRegistryProject: React.FC<InvalidDataRegistryProjectProps> = ({
   projectName,
   showHeader = false,
 }) => {
-  const { projects, selectProject } = useWorkingProject();
+  const navigate = useNavigate();
+  const { projects } = useWorkingProject();
   return (
     <>
       {showHeader ? (
@@ -47,13 +49,7 @@ const InvalidDataRegistryProject: React.FC<InvalidDataRegistryProjectProps> = ({
               name,
               displayName: displayName || name,
             }))}
-            getSelectionHref={browseUrl}
-            onSelection={(name) => {
-              const project = projects.find((candidate) => candidate.name === name);
-              if (project) {
-                selectProject(project);
-              }
-            }}
+            onSelection={(name) => navigate(browseUrl(name))}
             invalidDropdownPlaceholder="Select project"
             primary
           />
