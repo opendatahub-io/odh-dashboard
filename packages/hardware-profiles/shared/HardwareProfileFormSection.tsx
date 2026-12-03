@@ -178,7 +178,6 @@ const HardwareProfileFormSection: React.FC<HardwareProfileFormSectionProps<PodSp
               selectionIndicator={
                 isLocalQueueMissing ? (
                   <Popover
-                    appendTo={menuAppendTo === 'inline' ? 'inline' : menuAppendTo}
                     alertSeverityVariant="warning"
                     headerContent="Invalid hardware profile"
                     bodyContent={LOCAL_QUEUE_MISSING_BODY}

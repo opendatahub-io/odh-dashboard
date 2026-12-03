@@ -175,7 +175,7 @@ export class CreateRunPage {
   }
 
   findSubmitButton(): Cypress.Chainable<JQuery<HTMLElement>> {
-    return this.find().findByTestId('run-page-submit-button');
+    return cy.findByTestId('run-page-submit-button');
   }
 
   findMlflowExperimentTrackingToggle(): Cypress.Chainable<JQuery<HTMLElement>> {
