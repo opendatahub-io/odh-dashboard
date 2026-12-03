@@ -2,6 +2,9 @@
 # (e.g., KIND_EXPERIMENTAL_PROVIDER=podman for podman support)
 export KIND_EXPERIMENTAL_PROVIDER
 
+# Podman users: export DOCKER_BUILDKIT=0 before running tilt-up.
+# See README.md for details.
+
 .PHONY: help
 help: ## Display this help.
 	@awk 'BEGIN {FS = ":.*##"; printf "\nUsage:\n  make \033[36m<target>\033[0m\n"} /^[a-zA-Z_0-9-]+:.*?##/ { printf "  \033[36m%-30s\033[0m %s\n", $$1, $$2 } /^##@/ { printf "\n\033[1m%s\033[0m\n", substr($$0, 5) } ' $(MAKEFILE_LIST)
@@ -39,6 +42,14 @@ setup-hardware-profiles: setup-kind ## Install the HardwareProfile CRD (idempote
 tilt-down: check-tilt ## Stop Tilt
 	@echo "Stopping Tilt..."
 	@tilt down
+
+.PHONY: teardown
+teardown: tilt-down ## Stop Tilt, kill cloud-provider-kind, and delete the Kind cluster
+	@echo "Stopping cloud-provider-kind..."
+	@-sudo pkill -f cloud-provider-kind 2>/dev/null || true
+	@echo "Deleting Kind cluster..."
+	@kind delete cluster --name rhaii-tilt 2>/dev/null || true
+	@echo "Teardown complete."
 
 .PHONY: api-token
 api-token: ## Generate a bearer token for the api-tester ServiceAccount (default 4h)

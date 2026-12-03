@@ -4,7 +4,10 @@
 #   make tilt-up     # creates kind cluster, installs KServe, and starts the full stack
 #   make tilt-down   # stops Tilt
 #
-# Prerequisites: docker/podman, kind, tilt, curl, go
+# Prerequisites: docker/podman, kind, kubectl, tilt (>=0.33.0), curl, go, node (>=22), pnpm
+#
+# Podman users: export DOCKER_BUILDKIT=0 before running tilt-up.
+# See README.md for full setup instructions.
 
 analytics_settings(False)
 version_settings(check_updates=True, constraint=">=0.33.0")
