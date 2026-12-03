@@ -122,8 +122,9 @@ webhook. When changing from the enabled overlay to the default overlay, delete
 the old `ValidatingWebhookConfiguration` before applying: `oc apply` does not
 remove it, and a registration without a running server rejects Dashboard
 creates. Parent overlays that change namespace or name prefix must include the
-cert-manager wiring transformer, plus webhook wiring when applicable, so
-certificate SANs and CA injection remain correct.
+cert-manager and `config/secret-rbac/wiring` transformers, plus webhook wiring
+when applicable, so certificate names and Secret binding subjects follow the
+final overlay.
 
 ### Installation paths and runtime rendering
 
@@ -151,6 +152,45 @@ XKS-specific values. The default controller NetworkPolicy allows HTTPS metrics
 from supported monitoring namespaces, health probes on TCP 8081, and the
 webhook port when enabled; set `networkPolicy.enabled=false` only when a
 deployment supplies its own policy.
+
+### Secret RBAC
+
+The Helm chart grants the controller Secret access in the workload namespace
+selected by `applicationsNamespace`, which defaults to the operator namespace.
+The RoleBinding points to the controller ServiceAccount in the operator
+namespace. Module Secret bindings point to ServiceAccounts in the workload
+namespace.
+
+For standalone Helm installs, set the matching `notebooksNamespace` and
+`modelRegistryNamespace` values for any configured cross-namespace targets in
+the Dashboard CR. Create the target namespaces before applying the chart, and
+apply grants for new targets before updating the CR.
+
+For standalone Kustomize installs, add the corresponding opt-in component
+under `components` and its wiring under `transformers` in the final overlay.
+For notebooks, use `config/secret-rbac/notebooks` and
+`config/secret-rbac/notebooks/wiring`. Set the
+`dashboard.opendatahub.io/target-namespace` annotation on the Role labeled
+`dashboard.opendatahub.io/secret-rbac-scope=notebooks` to the value of
+`spec.notebooksNamespace`. For model registry, use `model-registry` in those
+paths and the Role label, and set the annotation to
+`spec.modelRegistryNamespace`. Create the target namespaces before applying
+the overlay. When separating the operator and applications namespaces, set
+the manager's `APPLICATIONS_NAMESPACE` to a literal value and remove its
+`valueFrom`. List `config/secret-rbac/applications-wiring` after
+`config/secret-rbac/wiring` so the grants follow the configured namespace.
+
+For platform-managed ODH and RHOAI rollouts, land the [platform Secret RBAC
+change](https://github.com/opendatahub-io/opendatahub-operator/pull/4378) before
+taking the Dashboard chart and image with narrowed permissions. The platform
+operator provisions its own Roles and RoleBindings for consented DSC targets
+before publishing those targets to the Dashboard CR. It also reconciles
+target changes and consent withdrawal. The Dashboard chart supplies the
+applications namespace grant.
+
+If Kubernetes denies target RBAC reconciliation, inspect the Dashboard
+`Ready=False` condition with reason `NamespacedRBACFailed`. Its message names
+the namespace whose grant needs checking.
 
 ## Troubleshooting
 

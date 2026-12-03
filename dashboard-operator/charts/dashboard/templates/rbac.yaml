@@ -824,7 +824,7 @@ rules:
       - update
       - delete
 
-{{- $operatorSecretRBAC := list (dict "suffix" "applications" "namespace" (include "dashboard.namespace" .)) }}
+{{- $operatorSecretRBAC := list (dict "suffix" "applications" "namespace" (include "dashboard.applicationsNamespace" .)) }}
 {{- if .Values.notebooksNamespace }}
   {{- $operatorSecretRBAC = append $operatorSecretRBAC (dict "suffix" "notebooks" "namespace" .Values.notebooksNamespace) }}
 {{- end }}
