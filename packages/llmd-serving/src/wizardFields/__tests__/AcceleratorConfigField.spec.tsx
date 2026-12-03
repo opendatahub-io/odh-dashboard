@@ -434,17 +434,19 @@ describe('AcceleratorConfigFieldComponent edit configRef resolution', () => {
     expect(value?.selectedConfig).toBe(rocm);
   });
 
-  it('clears an unresolvable configRef', () => {
-    // The project-namespace copy was deleted/renamed/unreadable, so the ref can't resolve to a
-    // config. (Robustly falling back to a representable state when this happens on edit is deferred
-    // to a follow-up that fixes the pattern across the llm-d config fields uniformly.)
-    expect(
-      resolve?.({
-        existingFieldData: { configRef: 'missing-copy' },
-        dependencies: {},
-        externalData: { loaded: true, data: { configs: [rocm] } },
-      }),
-    ).toEqual({ autoSelect: false, selectedConfig: ACCELERATOR_CONFIG_DEFAULT });
+  it('preserves an unresolved saved config reference and blocks saving an unrelated edit', () => {
+    const saved = { configRef: 'missing-copy' };
+    // The global list loaded, but it does not contain the saved project-local config.
+    const externalData = { loaded: true, data: { configs: [rocm] } };
+    const context = { existingFieldData: saved, dependencies: {}, externalData };
+    const value = resolve?.(context);
+    expect(value).toEqual(saved);
+    expect(reducerFunctions.validationSchema?.safeParse(value).success).toBe(false);
+
+    const explicitBuiltIn = { autoSelect: false, selectedConfig: ACCELERATOR_CONFIG_DEFAULT };
+    const replacement = resolve?.({ ...context, storedIntent: explicitBuiltIn });
+    expect(replacement?.selectedConfig).toBe(ACCELERATOR_CONFIG_DEFAULT);
+    expect(reducerFunctions.validationSchema?.safeParse(replacement).success).toBe(true);
   });
 });
 

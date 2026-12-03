@@ -373,9 +373,9 @@ export const AcceleratorConfigFieldWizardField: AcceleratorConfigFieldType = {
         const { configRef, selectedConfig } = existingFieldData;
         if (!selectedConfig && configRef && externalData?.loaded) {
           const saved = configs.find((config) => config.metadata.name === configRef);
-          return saved
-            ? { ...existingFieldData, selectedConfig: saved }
-            : { autoSelect: false, selectedConfig: ACCELERATOR_CONFIG_DEFAULT };
+          // An unreadable saved choice is not an explicit built-in choice. Keep the reference
+          // unresolved so validation blocks Save rather than removing the override (RHAI-137491).
+          return saved ? { ...existingFieldData, selectedConfig: saved } : existingFieldData;
         }
         return existingFieldData;
       }
