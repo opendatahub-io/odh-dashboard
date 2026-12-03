@@ -1,6 +1,7 @@
 import React from 'react';
 import { Alert, AlertActionCloseButton, Flex } from '@patternfly/react-core';
 import { useLocation, useSearchParams } from 'react-router-dom';
+import { useAccessReview } from '@odh-dashboard/plugin-core/host-api';
 import DeploymentStatusModal from './DeploymentStatusModal';
 import type { Deployment } from '../../../extension-points';
 import { useNavigateToDeploymentWizard } from '../deploymentWizard/useNavigateToDeploymentWizard';
@@ -20,15 +21,33 @@ const RedeployFromNotification: React.FC<{ deployment: Deployment }> = ({ deploy
     { replace: true },
   );
   const started = React.useRef(false);
+  const [canUpdate, accessLoaded] = useAccessReview({
+    group: deployment.model.apiVersion.split('/')[0],
+    resource:
+      deployment.model.kind === 'LLMInferenceService'
+        ? 'llminferenceservices'
+        : 'inferenceservices',
+    verb: 'update',
+    namespace: deployment.model.metadata.namespace,
+    name: deployment.model.metadata.name,
+  });
 
   React.useEffect(() => {
-    if (!started.current) {
+    if (accessLoaded && canUpdate && !started.current) {
       started.current = true;
       navigateToWizard(deployment.model.metadata.namespace);
     }
-  }, [deployment.model.metadata.namespace, navigateToWizard]);
+  }, [deployment.model.metadata.namespace, navigateToWizard, accessLoaded, canUpdate]);
 
-  return null;
+  return accessLoaded && !canUpdate ? (
+    <Flex direction={{ default: 'column' }} className="pf-v6-u-px-lg">
+      <Alert
+        isInline
+        variant="warning"
+        title="You do not have permission to edit this model deployment."
+      />
+    </Flex>
+  ) : null;
 };
 
 const ModelDeploymentNotificationAction: React.FC<{

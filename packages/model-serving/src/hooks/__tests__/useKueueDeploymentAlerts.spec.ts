@@ -65,7 +65,7 @@ describe('useKueueDeploymentAlerts', () => {
     [
       KueueWorkloadStatus.Failed,
       'Model deployment failed',
-      'The myModel model deployment failed because its requested resources (8 GPUs) exceeded the maximum queue quota (4 GPUs).',
+      'The myModel model deployment failed. Requested resources (8 GPUs) exceed queue quota (4 GPUs).',
       ['redeploy', 'details'],
     ],
   ] as const)(
@@ -93,7 +93,32 @@ describe('useKueueDeploymentAlerts', () => {
     const changed = withStatus(model, { status: KueueWorkloadStatus.Failed });
     const hook = testHook(useKueueDeploymentAlerts)([changed], false);
     hook.rerender([changed], true);
+    hook.rerender([withStatus(model)], true);
+    hook.rerender([changed], true);
     expect(warning).not.toHaveBeenCalled();
     expect(error).not.toHaveBeenCalled();
+  });
+
+  it('should notify a new failure after a workload disappears', () => {
+    const hook = testHook(useKueueDeploymentAlerts)([model], true);
+    const status = KueueWorkloadStatus.Failed;
+    hook.rerender([withStatus(model, { status, timestamp: 'T1' })], true);
+    expect(error).toHaveBeenCalledTimes(1);
+    hook.rerender([withStatus(model)], true);
+    hook.rerender([withStatus(model, { status, timestamp: 'T2' })], true);
+    expect(error).toHaveBeenCalledTimes(2);
+  });
+
+  it('should notify a new failure event even when the status is unchanged', () => {
+    const hook = testHook(useKueueDeploymentAlerts)([model], true);
+    hook.rerender(
+      [withStatus(model, { status: KueueWorkloadStatus.Failed, timestamp: 'T1' })],
+      true,
+    );
+    hook.rerender(
+      [withStatus(model, { status: KueueWorkloadStatus.Failed, timestamp: 'T2' })],
+      true,
+    );
+    expect(error).toHaveBeenCalledTimes(2);
   });
 });

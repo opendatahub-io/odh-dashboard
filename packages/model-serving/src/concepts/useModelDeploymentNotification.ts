@@ -68,6 +68,20 @@ export const useModelDeploymentNotification = (
             return { status: NotificationResponseStatus.STOP };
           }
 
+          // Kueue can reject the workload while the deployment itself remains Pending.
+          if (
+            kueueAlertsEnabled &&
+            currentStatus.kueueStatus?.status === KueueWorkloadStatus.Failed
+          ) {
+            notifyKueueDeploymentStatus(
+              deployment.model,
+              currentStatus.kueueStatus,
+              notification,
+              navigate,
+            );
+            return { status: NotificationResponseStatus.STOP };
+          }
+
           const deploymentState = currentStatus.state;
           const {
             isStarting: isStartingState,
@@ -95,18 +109,6 @@ export const useModelDeploymentNotification = (
           const isFailed = isFailedState && lastState === ModelDeploymentState.PENDING;
 
           if (isFailed) {
-            if (
-              kueueAlertsEnabled &&
-              currentStatus.kueueStatus?.status === KueueWorkloadStatus.Failed
-            ) {
-              notifyKueueDeploymentStatus(
-                deployment.model,
-                currentStatus.kueueStatus,
-                notification,
-                navigate,
-              );
-              return { status: NotificationResponseStatus.STOP };
-            }
             notification.error(
               'Model deployment failed',
               currentStatus.message ||

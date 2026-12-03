@@ -140,6 +140,13 @@ export const ModelDeploymentsProvider: React.FC<ModelDeploymentsProviderProps> =
     };
   }, [projects, platformDeployments, deploymentWatchersLoaded, availablePlatforms]);
 
+  const notificationDeployments = React.useMemo(
+    () =>
+      contextValue.deployments ??
+      Object.values(platformDeployments).flatMap((state) => state.deployments ?? []),
+    [contextValue.deployments, platformDeployments],
+  );
+
   return (
     <ModelDeploymentsContext.Provider value={contextValue}>
       {deploymentWatchers.map((watcher) => {
@@ -163,10 +170,7 @@ export const ModelDeploymentsProvider: React.FC<ModelDeploymentsProviderProps> =
         ));
       })}
       <ModelDeploymentNotificationAction
-        deployments={
-          contextValue.deployments ??
-          Object.values(platformDeployments).flatMap((state) => state.deployments ?? [])
-        }
+        deployments={notificationDeployments}
         loaded={contextValue.loaded}
         hasErrors={Boolean(contextValue.errors?.length)}
       />

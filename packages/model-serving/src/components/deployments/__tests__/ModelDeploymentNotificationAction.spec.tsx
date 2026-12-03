@@ -1,3 +1,4 @@
+import { useAccessReview } from '@odh-dashboard/plugin-core/host-api';
 import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
@@ -6,6 +7,8 @@ import { mockInferenceServiceK8sResource } from '../../../__mocks__/mockInferenc
 import { ModelDeploymentState } from '../../../shared/types';
 import ModelDeploymentNotificationAction from '../ModelDeploymentNotificationAction';
 import { useNavigateToDeploymentWizard } from '../../deploymentWizard/useNavigateToDeploymentWizard';
+
+jest.mock('@odh-dashboard/plugin-core/host-api', () => ({ useAccessReview: jest.fn() }));
 
 jest.mock('../../../hooks/useKueueDeploymentAlerts', () => ({
   ...jest.requireActual('../../../hooks/useKueueDeploymentAlerts'),
@@ -49,6 +52,7 @@ describe('ModelDeploymentNotificationAction', () => {
   const navigateToWizard = jest.fn();
   beforeEach(() => {
     jest.clearAllMocks();
+    jest.mocked(useAccessReview).mockReturnValue([true, true]);
     jest.mocked(useNavigateToDeploymentWizard).mockReturnValue(navigateToWizard);
   });
 
@@ -92,5 +96,42 @@ describe('ModelDeploymentNotificationAction', () => {
     });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.getByText('Model deployment not found')).toBeInTheDocument();
+  });
+  it.each([
+    ['InferenceService', 'inferenceservices'],
+    ['LLMInferenceService', 'llminferenceservices'],
+  ])('should wait for a scoped update grant before redeploying %s', (kind, resource) => {
+    const deployment = model();
+    deployment.model.kind = kind;
+    jest.mocked(useAccessReview).mockReturnValue([false, false]);
+    const { rerender } = render(
+      <ModelDeploymentNotificationAction loaded deployments={[deployment]} />,
+      {
+        wrapper: wrapperFor('redeploy', deployment.model.metadata.uid),
+      },
+    );
+    expect(navigateToWizard).not.toHaveBeenCalled();
+    expect(useAccessReview).toHaveBeenCalledWith({
+      group: 'serving.kserve.io',
+      resource,
+      verb: 'update',
+      namespace: 'project',
+      name: 'model',
+    });
+    jest.mocked(useAccessReview).mockReturnValue([true, true]);
+    rerender(<ModelDeploymentNotificationAction loaded deployments={[deployment]} />);
+    expect(navigateToWizard).toHaveBeenCalledTimes(1);
+  });
+
+  it('should show a denied state without opening the edit wizard', () => {
+    jest.mocked(useAccessReview).mockReturnValue([false, true]);
+    const deployment = model();
+    render(<ModelDeploymentNotificationAction loaded deployments={[deployment]} />, {
+      wrapper: wrapperFor('redeploy', deployment.model.metadata.uid),
+    });
+    expect(navigateToWizard).not.toHaveBeenCalled();
+    expect(
+      screen.getByText('You do not have permission to edit this model deployment.'),
+    ).toBeInTheDocument();
   });
 });

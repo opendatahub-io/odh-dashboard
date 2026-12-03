@@ -78,10 +78,6 @@ const getModelFailureToastBody = (name: string, info: KueueWorkloadStatusWithMes
     return `The ${name} model deployment failed. View details for more information.`;
   }
   const reason = getModelDeploymentKueueDetailMessage(info);
-  const quota = /^Requested resources \((.+)\) exceed queue quota \((.+)\)\.?$/i.exec(reason);
-  if (quota) {
-    return `The ${name} model deployment failed because its requested resources (${quota[1]}) exceeded the maximum queue quota (${quota[2]}).`;
-  }
   return `The ${name} model deployment failed. ${reason}`;
 };
 
@@ -146,20 +142,22 @@ export const useKueueDeploymentAlerts = (
     [projects],
   );
 
-  const previousStatuses = React.useRef(new Map<string, KueueWorkloadStatus | undefined>());
+  const previousEventKeys = React.useRef(new Map<string, string>());
   const initializedNamespaces = React.useRef(new Set<string>());
+  const baselinedEvents = React.useRef(new Set<string>());
 
   React.useEffect(() => {
     if (!isKueueEnabled) {
-      previousStatuses.current.clear();
+      previousEventKeys.current.clear();
       initializedNamespaces.current.clear();
+      baselinedEvents.current.clear();
       return;
     }
     if (!loaded || !deployments) {
       return;
     }
 
-    const nextStatuses = new Map<string, KueueWorkloadStatus | undefined>();
+    const nextEventKeys = new Map<string, string>();
     const activeNamespaces = new Set<string>();
 
     if (routeNamespace) {
@@ -175,22 +173,23 @@ export const useKueueDeploymentAlerts = (
       }
       activeNamespaces.add(namespace);
       const key = getModelKey(deployment.model);
-      const previous = previousStatuses.current.get(key);
       const info = deployment.status?.kueueStatus;
 
       if (!info) {
-        nextStatuses.set(key, previous);
         continue;
       }
-      nextStatuses.set(key, info.status);
 
+      const eventKey = getEventKey(deployment.model, info);
+      nextEventKeys.set(key, eventKey);
       if (!initializedNamespaces.current.has(namespace)) {
-        if (info.timestamp) {
-          recordAlertedEvent(getEventKey(deployment.model, info));
-        }
+        // Baselines suppress list replay only; they are not delivered notifications.
+        baselinedEvents.current.add(eventKey);
         continue;
       }
-      if (previous === info.status) {
+      if (
+        previousEventKeys.current.get(key) === eventKey ||
+        baselinedEvents.current.has(eventKey)
+      ) {
         continue;
       }
       notifyKueueDeploymentStatus(
@@ -201,7 +200,7 @@ export const useKueueDeploymentAlerts = (
       );
     }
 
-    previousStatuses.current = nextStatuses;
+    previousEventKeys.current = nextEventKeys;
     activeNamespaces.forEach((ns) => initializedNamespaces.current.add(ns));
   }, [deployments, loaded, isKueueEnabled, projects.length, managedNamespaces, routeNamespace]);
 };
