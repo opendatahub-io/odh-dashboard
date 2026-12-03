@@ -262,11 +262,10 @@ describe('An admin can manage MaaS authorization policies and control model acce
       createSubscriptionPage.addTokenRateLimit(0);
       editRateLimitsModal.shouldBeOpen();
       editRateLimitsModal.findCountInput(0).clear();
-      editRateLimitsModal.findCountInput(0).type(tokenRateLimit.limit.toString());
+      editRateLimitsModal.findCountInput(0).type(tokenRateLimit.limit.replace(/,/g, ''));
       editRateLimitsModal.findTimeInput(0).clear();
-      editRateLimitsModal.findTimeInput(0).type(tokenRateLimit.window.toString());
-      editRateLimitsModal.findUnitDropdown(0).click();
-      cy.findByText(tokenRateLimit.unit).should('be.visible').click();
+      editRateLimitsModal.findTimeInput(0).type(tokenRateLimit.window.replace(/,/g, ''));
+      editRateLimitsModal.selectUnit(0, tokenRateLimit.unit);
       editRateLimitsModal.findSaveButton().click();
 
       // Verify the auth policy checkbox is checked by default

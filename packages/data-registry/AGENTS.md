@@ -193,12 +193,13 @@ Data Registry API contract that the proxy routes forward to lives alongside it a
 
 ### Current Endpoints
 
-| Method | Path                   | Description                                                                                                                                                         |
-| ------ | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| GET    | `/healthcheck`         | Liveness probe                                                                                                                                                      |
-| GET    | `/api/v1/user`         | Returns authenticated user info                                                                                                                                     |
-| GET    | `/api/v1/namespaces`   | List namespaces (dev/mock mode only)                                                                                                                                |
-| \*     | `/api/v1/*` (catchall) | Data Registry API proxy — see [bff/README.md](bff/README.md#data-registry-api-proxy) and [`bff/openapi/src/data-registry.yaml`](bff/openapi/src/data-registry.yaml) |
+| Method | Path                                 | Description                                                                                                                                                         |
+| ------ | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GET    | `/healthcheck`                       | Liveness probe                                                                                                                                                      |
+| GET    | `/api/v1/user`                       | Returns authenticated user info                                                                                                                                     |
+| GET    | `/api/v1/namespaces`                 | List namespaces (dev/mock mode only)                                                                                                                                |
+| GET    | `/api/v1/registry-access?namespace=` | Caller create, patch, and delete decisions for `registries.dataregistry.opendatahub.io` in the selected project                                                     |
+| \*     | `/api/v1/*` (catchall)               | Data Registry API proxy — see [bff/README.md](bff/README.md#data-registry-api-proxy) and [`bff/openapi/src/data-registry.yaml`](bff/openapi/src/data-registry.yaml) |
 
 ---
 

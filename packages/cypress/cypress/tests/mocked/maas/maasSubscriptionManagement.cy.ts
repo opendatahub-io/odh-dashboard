@@ -93,10 +93,22 @@ describe('MaaS Governance Page / Overview Tab', () => {
     overviewTabPage.findModelRows().should('have.length', 6);
   });
 
-  it('should display the overview table with correct page content', () => {
+  it('should display the overview table with each subscription token limit', () => {
+    const modelId = 'flan-t5-small';
+    const namespace = 'maas-models';
+    const subscriptions = mockSubscriptionFormData().subscriptions.map((subscription) =>
+      subscription.name === 'basic-team-sub'
+        ? {
+            ...subscription,
+            modelRefs: [{ name: modelId, namespace, unlimited: true, tokenRateLimits: [] }],
+          }
+        : subscription,
+    );
+    cy.interceptOdh('GET /maas/api/v1/all-subscriptions', { data: subscriptions });
+
     maasGovernancePage.visit('overview');
     overviewTabPage.findTable().should('exist');
-    const overviewRow = overviewTabPage.getRow('flan-t5-small', 'maas-models');
+    const overviewRow = overviewTabPage.getRow(modelId, namespace);
     overviewRow.findModelName().should('contain.text', 'Flan T5 Small');
     overviewRow.findModelId().should('contain.text', 'flan-t5-small');
     overviewRow.findModelDescription().should('contain.text', 'A compact text-to-text model');
@@ -104,6 +116,19 @@ describe('MaaS Governance Page / Overview Tab', () => {
     overviewRow.findModelSubscriptions().should('contain.text', '4');
     overviewRow.findModelPhase().should('contain.text', 'Ready');
     overviewRow.findModelAuthorizationPolicies().should('contain.text', '3');
+
+    overviewTabPage.expandModelRow(modelId, namespace);
+    overviewTabPage.expandExpandableItemInRow(modelId, namespace, 'Premium Team Subscription');
+    overviewTabPage
+      .findExpandableItemTokenLimits(modelId, namespace, 'Premium Team Subscription')
+      .should('be.visible')
+      .and('contain.text', '200,000 / 24 hours');
+
+    overviewTabPage.expandExpandableItemInRow(modelId, namespace, 'Basic Team Subscription');
+    overviewTabPage
+      .findExpandableItemTokenLimits(modelId, namespace, 'Basic Team Subscription')
+      .should('be.visible')
+      .and('contain.text', 'Unlimited');
   });
 
   it('should navigate between tabs and update the URL', () => {
@@ -250,6 +275,10 @@ describe('MaaS Governance Page / Overview Tab', () => {
       .findModelsTable()
       .should('contain.text', 'Same model ID in a different namespace');
     createSubscriptionPage.findModelsTable().should('contain.text', 'team-sandbox');
+    createSubscriptionPage
+      .findModelsTable()
+      .findByRole('button', { name: 'Unlimited' })
+      .should('be.visible');
     createSubscriptionPage.findCancelButton().click();
     cy.url().should('include', '/maas-governance/overview');
     overviewTabPage.findFilterInput('model').type('Granite');

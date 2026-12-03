@@ -277,7 +277,8 @@ data:
 		ApplicationsNamespace: "applications", Platform: cluster.SelfManagedRhoai}
 	cm := maasPortalTestManager(t, dashboard)
 	ctx := context.Background()
-	retry := r.reconcileMaaSPortalOperand(ctx, dashboard, cm, nil, false)
+	retry, err := r.reconcileMaaSPortalOperandWithError(ctx, dashboard, cm, nil, false)
+	require.Error(t, err)
 	assert.Equal(t, maasPortalRetryInterval, retry)
 	condition := conditions.FindStatusCondition(dashboard, conditionMaaSPortalAvailable)
 	require.NotNil(t, condition)
