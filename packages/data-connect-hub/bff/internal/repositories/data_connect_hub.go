@@ -122,12 +122,13 @@ func (r *DataConnectHubRepository) listConnectionTypes(ctx context.Context, refe
 				return nil, fmt.Errorf("invalid connection type at index %d: %w", i, err)
 			}
 			dropped++
+			r.logger.DebugContext(ctx, "Ignoring invalid upstream connection type", "index", i, "error", err)
 			continue
 		}
 		types = append(types, connectionType)
 	}
 	if dropped > 0 {
-		r.logger.DebugContext(ctx, "Ignoring invalid upstream connection types", "dropped_count", dropped)
+		r.logger.InfoContext(ctx, "Ignoring invalid upstream connection types", "dropped_count", dropped)
 	}
 	return types, nil
 }

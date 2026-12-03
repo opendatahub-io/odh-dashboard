@@ -55,12 +55,9 @@ func TestGetConnectionTypesHandlerLogsDroppedCount(t *testing.T) {
 			require.NoError(t, json.NewDecoder(response.Body).Decode(&envelope))
 			require.Len(t, envelope.Data, 1)
 			require.Equal(t, "PostgreSQL", envelope.Data[0].Resource.Name)
-			if level == slog.LevelInfo {
-				require.Empty(t, logs.String())
-				return
-			}
 			decoder := json.NewDecoder(&logs)
 			droppedLogs := 0
+			var droppedIndices []any
 			for {
 				var entry map[string]any
 				err := decoder.Decode(&entry)
@@ -68,13 +65,25 @@ func TestGetConnectionTypesHandlerLogsDroppedCount(t *testing.T) {
 					break
 				}
 				require.NoError(t, err)
-				require.Equal(t, "DEBUG", entry["level"])
-				if entry["msg"] == "Ignoring invalid upstream connection types" {
+				switch entry["msg"] {
+				case "Ignoring invalid upstream connection types":
+					require.Equal(t, "INFO", entry["level"])
 					droppedLogs++
 					require.Equal(t, float64(2), entry["dropped_count"])
+				case "Ignoring invalid upstream connection type":
+					require.Equal(t, "DEBUG", entry["level"])
+					droppedIndices = append(droppedIndices, entry["index"])
+					require.NotEmpty(t, entry["error"])
+				default:
+					require.Equal(t, "DEBUG", entry["level"])
 				}
 			}
 			require.Equal(t, 1, droppedLogs)
+			if level == slog.LevelDebug {
+				require.Equal(t, []any{float64(1), float64(2)}, droppedIndices)
+			} else {
+				require.Empty(t, droppedIndices)
+			}
 		})
 	}
 }
