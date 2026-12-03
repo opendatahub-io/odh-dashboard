@@ -16,6 +16,48 @@ import {
   registryPermissionTooltip,
 } from '~/app/utilities/access';
 
+jest.mock('@odh-dashboard/data-connect-hub/EmbeddableConnectionWizard', () => ({
+  __esModule: true,
+  default: ({
+    isOpen,
+    namespace,
+    onCreated,
+    onClose,
+  }: {
+    isOpen: boolean;
+    namespace: string;
+    onCreated?: (
+      connection: {
+        metadata: { id: string };
+        resource: { name: string; data_connection_type_id: string };
+      },
+      namespace: string,
+    ) => void;
+    onClose?: () => void;
+  }) =>
+    isOpen ? (
+      <div data-testid="dch-connection-wizard">
+        <span data-testid="dch-connection-wizard-namespace">{namespace}</span>
+        <button
+          type="button"
+          data-testid="dch-connection-wizard-create"
+          onClick={() => {
+            onCreated?.(
+              {
+                metadata: { id: '550e8400-e29b-41d4-a716-446655440001' },
+                resource: { name: 'New DCH connection', data_connection_type_id: 's3' },
+              },
+              namespace,
+            );
+            onClose?.();
+          }}
+        >
+          Complete connection creation
+        </button>
+      </div>
+    ) : null,
+}));
+
 jest.mock('~/app/api/dataRegistry');
 jest.mock('~/app/hooks/useConnections');
 jest.mock('~/app/hooks/useLabels');
@@ -205,6 +247,76 @@ describe('EditAssetModal', () => {
     await waitFor(() => expect(mockUpdateGenericTable).toHaveBeenCalled());
     expect(mockUpdateGenericTable.mock.calls[0][3]).not.toHaveProperty('add_labels');
     expect(mockUpdateGenericTable.mock.calls[0][3]).not.toHaveProperty('remove_labels');
+  });
+
+  it('should create and select a DCH connection while editing an asset', async () => {
+    const user = userEvent.setup();
+    const createdConnection = mockDchConnection({
+      id: '550e8400-e29b-41d4-a716-446655440001',
+      name: 'New DCH connection',
+    });
+    mockUpdateGenericTable.mockResolvedValue(undefined);
+    refreshConnections.mockResolvedValue([createdConnection]);
+    mockUseConnections.mockReturnValue([[rhaiConnection], true, undefined, refreshConnections, []]);
+    render(
+      <EditAssetModal
+        isOpen
+        asset={asset}
+        assetKind="table"
+        access={grantedRegistryAccess()}
+        project="test-project"
+        collection="analytics"
+        name="claims-data"
+        onClose={jest.fn()}
+        onSaved={jest.fn()}
+      />,
+    );
+
+    await user.click(screen.getByTestId('create-connection-button'));
+    expect(screen.getByTestId('dch-connection-wizard-namespace')).toHaveTextContent('test-project');
+    await user.click(screen.getByTestId('dch-connection-wizard-create'));
+
+    await waitFor(() => expect(refreshConnections).toHaveBeenCalled());
+    expect(screen.getByTestId('data-connection-toggle')).toHaveTextContent('New DCH connection');
+
+    await user.click(screen.getByTestId('edit-asset-save'));
+
+    await waitFor(() => expect(mockUpdateGenericTable).toHaveBeenCalled());
+    expect(mockUpdateGenericTable.mock.calls[0][3].connection_ref).toEqual({
+      type: 'dch',
+      id: '550e8400-e29b-41d4-a716-446655440001',
+    });
+  });
+
+  it('should hide DCH connection creation while editing when lookup falls back to RHOAI', async () => {
+    mockUseConnections.mockReturnValue([
+      [rhaiConnection],
+      true,
+      undefined,
+      refreshConnections,
+      [
+        {
+          code: 'DCH_FALLBACK',
+          message: 'Some connections could not be loaded. Showing available connections.',
+        },
+      ],
+    ]);
+    render(
+      <EditAssetModal
+        isOpen
+        asset={asset}
+        assetKind="table"
+        access={grantedRegistryAccess()}
+        project="test-project"
+        collection="analytics"
+        name="claims-data"
+        onClose={jest.fn()}
+        onSaved={jest.fn()}
+      />,
+    );
+
+    expect(screen.queryByTestId('create-connection-button')).not.toBeInTheDocument();
+    expect(screen.getByTestId('data-connection-toggle')).toHaveTextContent('My S3 Connection');
   });
 
   describe.each(['table', 'volume'] as const)('%s connection updates', (kind) => {
