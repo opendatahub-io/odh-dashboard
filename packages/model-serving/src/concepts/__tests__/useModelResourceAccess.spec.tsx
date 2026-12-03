@@ -4,8 +4,49 @@ import { HostApiCoreContext } from '@odh-dashboard/plugin-core/host-api';
 import {
   ModelServingDataContext,
   type ModelResourceApi,
+  type ModelServingDataServices,
 } from '@odh-dashboard/model-serving/shared/contexts/ModelServingDataContext';
 import { useModelResourceAccess } from '../useModelResourceAccess';
+
+it.each([
+  { requireReview: true, configuredPlatform: undefined, allowed: false },
+  { requireReview: true, configuredPlatform: 'different-platform', allowed: false },
+  { requireReview: false, configuredPlatform: undefined, allowed: true },
+  { requireReview: false, configuredPlatform: 'different-platform', allowed: true },
+])(
+  'should return allowed=$allowed when review is required=$requireReview and the configured platform is $configuredPlatform',
+  ({ requireReview, configuredPlatform, allowed }) => {
+    const services: ModelServingDataServices = {
+      requireModelResourceAccessReview: requireReview,
+      modelResourceApi: configuredPlatform
+        ? {
+            platformId: configuredPlatform,
+            group: 'serving.kserve.io',
+            resource: 'llminferenceservices',
+            resources: { llminferenceservices: ['patch'] },
+          }
+        : undefined,
+    };
+    const Wrapper: React.FC<React.PropsWithChildren> = ({ children }) => (
+      <ModelServingDataContext.Provider value={services}>
+        {children}
+      </ModelServingDataContext.Provider>
+    );
+    const { result } = renderHook(
+      () =>
+        useModelResourceAccess({ verb: 'patch', platformId: 'llmd', namespace: 'test-project' }),
+      { wrapper: Wrapper },
+    );
+
+    expect(result.current).toEqual({
+      allowed,
+      loaded: true,
+      ...(!allowed && {
+        reason: 'Deployment access review is unavailable for this serving platform.',
+      }),
+    });
+  },
+);
 
 describe('useModelResourceAccess discovery', () => {
   it.each<[ModelResourceApi['discovery'], boolean, string]>([

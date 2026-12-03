@@ -175,7 +175,7 @@ const useK8sWatchResourceListWithRetention = <T extends K8sResourceCommon[]>(
  *
  * @param resource - Resource watch configuration, or `null` to disable the watch.
  * @param initModel - Optional Kubernetes model used by the watch.
- * @param options - Optional WebSocket and request options passed to the SDK watch.
+ * @param options - An abort signal is supported by either transport. Other options use the SDK.
  * @returns Watched list data (empty before data arrives), its loaded state, and any load error.
  */
 function useK8sWatchResourceList<T extends K8sResourceCommon[]>(
@@ -189,8 +189,17 @@ function useK8sWatchResourceList(
   options?: K8sWatchOptions,
 ): K8sWatchResult<K8sResourceCommon[]> {
   const adapter = React.useContext(K8sListWatchContext);
+  // The host adapter supports cancellation. Keep other request options on the SDK transport.
+  const hasUnsupportedHostOptions =
+    options && Object.keys(options).some((option) => option !== 'signal');
   const hostWatch =
-    adapter && resource && initModel && adapter.supports(initModel, resource) ? adapter : undefined;
+    adapter &&
+    resource &&
+    initModel &&
+    !hasUnsupportedHostOptions &&
+    adapter.supports(initModel, resource)
+      ? adapter
+      : undefined;
   const target = useDeepCompareMemoize({ resource, model: initModel });
   const signal = options?.signal;
   const request = React.useMemo(() => ({ target, hostWatch, signal }), [target, hostWatch, signal]);

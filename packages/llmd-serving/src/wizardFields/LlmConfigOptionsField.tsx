@@ -29,6 +29,7 @@ import { isSimpleLLMInferenceService } from '../formUtils';
 
 export type LLMConfigOptionsData = {
   configs: LLMInferenceServiceConfigKind[];
+  refresh?: () => void;
 };
 
 export const useLLMConfigOptions = (): {
@@ -41,6 +42,7 @@ export const useLLMConfigOptions = (): {
     data: llmInferenceServiceConfigs,
     loaded,
     error,
+    refresh,
   } = useFetchLLMInferenceServiceConfigs(dashboardNamespace);
 
   const llmEnabledConfigs = React.useMemo(
@@ -57,11 +59,12 @@ export const useLLMConfigOptions = (): {
     () => ({
       data: {
         configs: llmEnabledConfigs,
+        refresh,
       },
       loaded,
       loadError: error,
     }),
-    [llmEnabledConfigs, loaded, error],
+    [llmEnabledConfigs, loaded, error, refresh],
   );
 };
 
@@ -154,6 +157,7 @@ const LLMConfigOptionsField: LLMConfigOptionsFieldType['component'] = ({
       label="Accelerator configuration"
       isLoading={!externalData?.loaded}
       loadError={externalData?.loadError}
+      onRetry={externalData?.data.refresh}
       helperText="Select the hardware accelerator configuration for this deployment."
       modelServerState={{
         data: value?.data,

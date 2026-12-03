@@ -301,6 +301,48 @@ describe('DeploymentsTableRow', () => {
     expect(screen.getByRole('button', { name: 'Stop' })).toBeVisible();
   });
 
+  it.each(['Retry access check', 'Ready'])(
+    'should retry a failed patch review when the user selects %s',
+    async (action) => {
+      const deployment = mockDeployment({
+        status: {
+          state: ModelDeploymentState.LOADED,
+          stoppedStates: { isRunning: true, isStopped: false },
+        },
+      });
+      mockUseDeploymentExtension.mockImplementation((predicate) =>
+        predicate === isModelServingStartStopAction ? { properties: {} } : null,
+      );
+      const checkAccess = jest
+        .fn<Promise<boolean>, Parameters<HostApiCoreServices['checkAccess']>>(async () => true)
+        .mockRejectedValueOnce(new Error('Timeout'));
+      renderWithRouter(
+        <DeploymentAccessHost checkAccess={checkAccess}>
+          <table>
+            <tbody>
+              <DeploymentRow
+                deployment={deployment}
+                platformColumns={[]}
+                onDelete={onDelete}
+                rowIndex={0}
+              />
+            </tbody>
+          </table>
+        </DeploymentAccessHost>,
+      );
+
+      await screen.findByRole('button', { name: 'Retry access check' });
+      expect(screen.queryByRole('button', { name: 'Stop' })).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: action }));
+      if (action === 'Ready') {
+        expect(await screen.findByTestId('deployment-status-stop-button')).toBeVisible();
+      } else {
+        expect(await screen.findByRole('button', { name: 'Stop' })).toBeVisible();
+      }
+      expect(checkAccess.mock.calls.filter(([attrs]) => attrs.verb === 'patch')).toHaveLength(2);
+    },
+  );
+
   it.each([undefined, new Error('Pod watch failed')])(
     'should withhold row and status dialog controls while Pod state is unavailable (%s)',
     async (error) => {

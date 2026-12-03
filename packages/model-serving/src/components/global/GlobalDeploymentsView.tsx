@@ -51,13 +51,15 @@ const GlobalDeploymentsView: React.FC<GlobalDeploymentsViewProps> = ({
   const { namespace: modelNamespace } = useParams<{ namespace: string }>();
   const currentProject = modelProjects?.find(byName(modelNamespace));
 
-  const hasDeploymentErrors = Boolean(deploymentsErrors && deploymentsErrors.length > 0);
+  const deploymentErrorMessages = Array.from(
+    new Set(deploymentsErrors?.map((error) => error.message)),
+  );
   const pageDescription = hidePageDescription
     ? undefined
     : 'View and manage the health and performance of deployed models. ';
 
   const deploymentErrorsAlert =
-    hasDeploymentErrors && deploymentsErrors ? (
+    deploymentErrorMessages.length > 0 ? (
       <Alert
         variant="danger"
         isInline
@@ -66,14 +68,14 @@ const GlobalDeploymentsView: React.FC<GlobalDeploymentsViewProps> = ({
         data-testid="error-loading-deployments"
         actionLinks={
           retryDiscovery &&
-          deploymentsErrors.some((error) => error instanceof K8sStatusError) && (
+          deploymentsErrors?.some((error) => error instanceof K8sStatusError) && (
             <AlertActionLink onClick={retryDiscovery}>Retry discovery</AlertActionLink>
           )
         }
       >
         <List>
-          {deploymentsErrors.map((error) => (
-            <ListItem key={error.message}>{error.message}</ListItem>
+          {deploymentErrorMessages.map((message) => (
+            <ListItem key={message}>{message}</ListItem>
           ))}
         </List>
       </Alert>

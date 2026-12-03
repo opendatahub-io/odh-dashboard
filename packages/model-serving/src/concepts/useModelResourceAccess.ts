@@ -1,6 +1,7 @@
+import { useContext } from 'react';
 import type { K8sVerb } from '@odh-dashboard/k8s-core';
 import { useAccessReviewResult } from '@odh-dashboard/plugin-core/host-api';
-import { useModelResourceApi } from '@odh-dashboard/model-serving/shared/contexts/ModelServingDataContext';
+import { ModelServingDataContext } from '@odh-dashboard/model-serving/shared/contexts/ModelServingDataContext';
 
 type ModelResourceAccessOptions = {
   verb: K8sVerb;
@@ -28,7 +29,8 @@ export const useModelResourceAccess = ({
   reason?: string;
   retry?: () => void;
 } => {
-  const api = useModelResourceApi();
+  const { modelResourceApi: api, requireModelResourceAccessReview } =
+    useContext(ModelServingDataContext);
   const deploymentApi =
     api?.platformId && platformId && api.platformId !== platformId ? undefined : api;
   const supported = deploymentApi?.resources[deploymentApi.resource]?.includes(verb) === true;
@@ -43,7 +45,13 @@ export const useModelResourceAccess = ({
     enabled && !deploymentApi?.discovery && supported && !!namespace,
   );
   if (!deploymentApi) {
-    return { allowed: true, loaded: true };
+    return requireModelResourceAccessReview
+      ? {
+          allowed: false,
+          loaded: true,
+          reason: 'Deployment access review is unavailable for this serving platform.',
+        }
+      : { allowed: true, loaded: true };
   }
   if (!enabled) {
     return { allowed: false, loaded: false };

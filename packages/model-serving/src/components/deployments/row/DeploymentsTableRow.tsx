@@ -1,5 +1,14 @@
 import React from 'react';
-import { Flex, FlexItem, Icon, MenuToggle, Popover, Spinner } from '@patternfly/react-core';
+import {
+  Button,
+  Flex,
+  FlexItem,
+  Icon,
+  MenuToggle,
+  Popover,
+  Spinner,
+  Tooltip,
+} from '@patternfly/react-core';
 import { ExclamationTriangleIcon, RhUiEllipsisVerticalFillIcon } from '@patternfly/react-icons';
 import { Td, Tbody } from '@patternfly/react-table';
 import {
@@ -138,11 +147,13 @@ export const DeploymentRow: React.FC<{
 
   const navigateToDeploymentWizard = useNavigateToDeploymentWizard(deployment);
   const statusSubtitle = getDeploymentStatusSubtitle(deployment.status);
+  const retryPatchAccess = patchAccess.retry;
 
   const openStatusModal = React.useCallback(() => {
+    retryPatchAccess?.();
     fireDeploymentStatusEvent(trackEvent, DeploymentTrackingEvent.STATUS_LOG_VIEWED, deployment);
     setStatusModalOpen(true);
-  }, [deployment, trackEvent]);
+  }, [deployment, retryPatchAccess, trackEvent]);
 
   const [formDataExtension, formDataResolved] = useResolvedDeploymentExtension(
     isModelServingDeploymentFormDataExtension,
@@ -179,6 +190,14 @@ export const DeploymentRow: React.FC<{
     } else if (patchAccess.allowed) {
       stateToggle = (
         <StateActionToggle currentState={stoppedStates} onStart={onStart} onStop={onStop} />
+      );
+    } else if (retryPatchAccess) {
+      stateToggle = (
+        <Tooltip content={patchAccess.reason}>
+          <Button variant="link" isInline onClick={retryPatchAccess}>
+            Retry access check
+          </Button>
+        </Tooltip>
       );
     }
   }

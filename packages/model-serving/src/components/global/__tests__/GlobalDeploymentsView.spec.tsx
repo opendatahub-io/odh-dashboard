@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { PluginStoreProvider } from '@openshift/dynamic-plugin-sdk';
 import { PluginStore } from '@odh-dashboard/plugin-core';
@@ -51,12 +51,12 @@ describe('GlobalDeploymentsView discovery retry', () => {
     expect(retryDiscovery).toHaveBeenCalledTimes(1);
   });
 
-  const renderError = (error: Error) =>
+  const renderErrors = (...errors: Error[]) =>
     render(
       <MemoryRouter>
         <PluginStoreProvider store={store}>
           <ModelServingDataContext.Provider value={{ modelResourceApi: deploymentApi }}>
-            <ModelDeploymentsContext.Provider value={{ loaded: true, errors: [error] }}>
+            <ModelDeploymentsContext.Provider value={{ loaded: true, errors }}>
               <GlobalDeploymentsView projects={[]} projectsLoaded />
             </ModelDeploymentsContext.Provider>
           </ModelServingDataContext.Provider>
@@ -65,14 +65,25 @@ describe('GlobalDeploymentsView discovery retry', () => {
     );
 
   it('should offer retry after Kubernetes rejects the watch', () => {
-    renderError(new K8sStatusError(mock403Error({})));
+    renderErrors(new K8sStatusError(mock403Error({})));
     fireEvent.click(screen.getByRole('button', { name: 'Retry discovery' }));
     expect(retryDiscovery).toHaveBeenCalledTimes(1);
   });
 
   it('should omit retry when a project access review denies access', () => {
-    renderError(new Error('Access denied to list llminferenceservices in project test.'));
+    renderErrors(new Error('Access denied to list llminferenceservices in project test.'));
     expect(screen.getByTestId('error-loading-deployments')).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Retry discovery' })).not.toBeInTheDocument();
+  });
+
+  it('should show each deployment error message once', () => {
+    const unsupported = 'The deployment API does not support watch.';
+    const denied = 'Access denied to list llminferenceservices in project test.';
+    renderErrors(new Error(unsupported), new Error(unsupported), new Error(denied));
+
+    const alert = within(screen.getByTestId('error-loading-deployments'));
+    fireEvent.click(alert.getByRole('button', { name: 'Danger alert details' }));
+    expect(alert.getByText(unsupported)).toBeVisible();
+    expect(alert.getByText(denied)).toBeVisible();
   });
 });
