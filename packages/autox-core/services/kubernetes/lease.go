@@ -16,7 +16,7 @@ import (
 
 var (
 	// ErrLeaseHeld means another holder currently owns a namespaced Lease.
-	ErrLeaseHeld = errors.New("Kubernetes Lease is held by another owner")
+	ErrLeaseHeld = errors.New("lease is held by another owner")
 )
 
 var leaseGVR = schema.GroupVersionResource{

@@ -180,7 +180,7 @@ Key environment variables for the BFF:
 | `MOCK_MAAS_CLIENT`            | Use fake MaaS model discovery and avoid external MaaS calls | false      |
 | `MOCK_PIPELINE_SERVER_CLIENT` | Use mock Kubeflow Pipelines client                          | false      |
 | `MOCK_S3_CLIENT`              | Use mock S3 client                                          | false      |
-| `BFF_MAAS_DEV_URL`            | Development-only MaaS BFF base URL override                | empty      |
+| `BFF_MAAS_DEV_URL`            | Development-only MaaS BFF base URL override                 | empty      |
 | `STATIC_ASSETS_DIR`           | Directory for frontend assets                               | ./static   |
 | `LOG_LEVEL`                   | Logging level (ERROR, WARN, INFO, DEBUG)                    | INFO       |
 
