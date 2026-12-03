@@ -2,6 +2,7 @@ package repositories
 
 import (
 	"context"
+	"errors"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -493,6 +494,7 @@ func (r *GuardrailsRepository) ApplyServer(
 	identity *k8s.RequestIdentity,
 	namespace, name string,
 	request models.GuardrailServerApplyRequest,
+	authorizedExisting bool,
 ) (*models.GuardrailServerDetail, error) {
 	if err := ValidateServerName(name); err != nil {
 		return nil, err
@@ -544,11 +546,44 @@ func (r *GuardrailsRepository) ApplyServer(
 		wiring = validated
 	}
 
+	// Name-aware get reviews for every requested configuration: in
+	// internal authentication mode the reads below would otherwise run
+	// under the BFF credential, exposing configuration data to callers
+	// denied access to it. In user-token mode the apiserver enforces the
+	// reads themselves; the reviews are then a redundant pre-check.
+	reviewedConfigurations := map[string]bool{}
+	for _, spec := range request.Configurations {
+		if spec.ConfigurationName == "" || reviewedConfigurations[spec.ConfigurationName] {
+			continue
+		}
+		reviewedConfigurations[spec.ConfigurationName] = true
+		allowed, reviewErr := client.CanGetConfigMap(ctx, identity, namespace, spec.ConfigurationName)
+		if reviewErr != nil {
+			return nil, reviewErr
+		}
+		if !allowed {
+			return nil, apierrors.NewForbidden(
+				schema.GroupResource{Group: "", Resource: "configmaps"},
+				spec.ConfigurationName,
+				errors.New("user is not allowed to get this configuration"))
+		}
+	}
+
 	// Fetch the existing CR.
 	item, err := client.GetNemoGuardrails(ctx, namespace, name)
 	serverExists := err == nil
 	if err != nil && !apierrors.IsNotFound(err) {
 		return nil, fmt.Errorf("error fetching guardrails server %s: %w", name, err)
+	}
+	// The handler authorized create or update from the existence state it
+	// observed. A mismatch means the server changed in between, so the
+	// authorized verb no longer matches the operation this write would
+	// perform — a create-only caller must not slip an update through the
+	// race, and an update-only caller must not create. Fail with a
+	// conflict; the client retries and the handler re-authorizes against
+	// the fresh state.
+	if serverExists != authorizedExisting {
+		return nil, &ServerConflictError{Server: name}
 	}
 
 	var updatedCR *unstructured.Unstructured
@@ -965,7 +1000,7 @@ func (r *GuardrailsRepository) DeleteServer(
 		return fmt.Errorf("error fetching guardrails server %s: %w", name, err)
 	}
 
-	if err := client.DeleteNemoGuardrails(ctx, namespace, name); err != nil {
+	if err := client.DeleteNemoGuardrails(ctx, namespace, name, "", ""); err != nil {
 		if apierrors.IsNotFound(err) {
 			return err
 		}
@@ -1521,8 +1556,10 @@ func (r *GuardrailsRepository) CreateConfigurationFromTemplate(
 func (r *GuardrailsRepository) AttachConfigurationToServer(
 	client k8s.KubernetesClientInterface,
 	ctx context.Context,
+	identity *k8s.RequestIdentity,
 	namespace, serverName string,
 	request models.GuardrailConfigAttachRequest,
+	authorizedExisting bool,
 ) (*models.GuardrailServer, error) {
 	if err := ValidateServerName(serverName); err != nil {
 		return nil, err
@@ -1542,6 +1579,22 @@ func (r *GuardrailsRepository) AttachConfigurationToServer(
 		wiring = validated
 	}
 
+	// Name-aware get review for the requested configuration: in
+	// internal authentication mode the read below would otherwise run
+	// under the BFF credential, exposing configuration data to callers
+	// denied access to it. In user-token mode the apiserver enforces the
+	// read itself; the review is then a redundant pre-check.
+	configAllowed, reviewErr := client.CanGetConfigMap(ctx, identity, namespace, request.ConfigurationName)
+	if reviewErr != nil {
+		return nil, reviewErr
+	}
+	if !configAllowed {
+		return nil, apierrors.NewForbidden(
+			schema.GroupResource{Group: "", Resource: "configmaps"},
+			request.ConfigurationName,
+			errors.New("user is not allowed to get this configuration"))
+	}
+
 	// The configuration (ConfigMap) must exist in the namespace.
 	configMap, err := client.GetConfigMap(ctx, namespace, request.ConfigurationName)
 	if err != nil {
@@ -1558,6 +1611,13 @@ func (r *GuardrailsRepository) AttachConfigurationToServer(
 		return nil, fmt.Errorf("error fetching guardrails server %s: %w", serverName, err)
 	}
 	serverExists := err == nil
+	// The handler authorized create or update from the existence state it
+	// observed; a mismatch means the server changed in between and the
+	// authorized verb no longer matches this write. Fail with a conflict;
+	// the client retries and the handler re-authorizes.
+	if serverExists != authorizedExisting {
+		return nil, &ServerConflictError{Server: serverName}
+	}
 	if serverExists {
 		// Gateway-managed servers cannot gain configurations, matching
 		// ApplyServer, RemoveConfigFromServer, and SetDefaultConfig. (A
@@ -1570,6 +1630,22 @@ func (r *GuardrailsRepository) AttachConfigurationToServer(
 		for _, entry := range nestedNemoConfigs(item) {
 			if entry.Name == request.ConfigID {
 				return nil, &ConfigIDExistsError{Server: serverName, ConfigID: request.ConfigID}
+			}
+		}
+		// A ConfigMap already hosted under another entry id cannot be
+		// attached under a second id: the atomic editor matches entries
+		// by ConfigMap reference and rejects a ConfigMap referenced by
+		// several entries as ambiguous, so the alias would create state
+		// the editor cannot save.
+		for _, entry := range nestedNemoConfigs(item) {
+			for _, configMapRef := range entry.ConfigMaps {
+				if configMapRef == request.ConfigurationName {
+					return nil, &ConfigurationAlreadyHostedError{
+						Server:          serverName,
+						ConfigurationName: request.ConfigurationName,
+						ConfigID:        entry.Name,
+					}
+				}
 			}
 		}
 		// Direct servers: the configuration being attached must resolve a
@@ -1602,6 +1678,18 @@ func (r *GuardrailsRepository) AttachConfigurationToServer(
 	// A new server's first configuration is the default one.
 	if !serverExists {
 		nemoConfigEntry["default"] = true
+	}
+
+	// Re-verify the configuration still exists immediately before the
+	// server write: a concurrent delete of an unattached configuration
+	// lands between the read above and this write, and the write is
+	// guarded only by the server's resource version — which the delete
+	// does not touch. Re-reading narrows the race to the write itself.
+	if _, err := client.GetConfigMap(ctx, namespace, request.ConfigurationName); err != nil {
+		if apierrors.IsNotFound(err) {
+			return nil, err
+		}
+		return nil, fmt.Errorf("error re-verifying guardrail configuration %s: %w", request.ConfigurationName, err)
 	}
 
 	var updatedCR *unstructured.Unstructured
@@ -1715,6 +1803,23 @@ func (e *ConfigIDExistsError) Error() string {
 	return fmt.Sprintf("guardrails server %s already hosts a configuration with id %s", e.Server, e.ConfigID)
 }
 
+// ConfigurationAlreadyHostedError reports an attach attempt for a
+// ConfigMap the server already hosts under a different entry id. The
+// atomic editor matches entries by ConfigMap reference and rejects a
+// ConfigMap referenced by several entries as ambiguous, so an alias
+// would create state the editor cannot save.
+type ConfigurationAlreadyHostedError struct {
+	Server           string
+	ConfigurationName string
+	ConfigID         string
+}
+
+func (e *ConfigurationAlreadyHostedError) Error() string {
+	return fmt.Sprintf(
+		"configuration %s is already hosted by server %s as %s; detach it before attaching it under a different id",
+		e.ConfigurationName, e.Server, e.ConfigID)
+}
+
 // ConfigNotFoundError reports a reference to a configuration the server
 // does not host.
 type ConfigNotFoundError struct {
@@ -1768,12 +1873,23 @@ func (r *GuardrailsRepository) RemoveConfigFromServer(
 	// tab. Deleting a configuration that is still attached is blocked.
 
 	if len(entries) == 1 {
-		// The last configuration: remove the server as well.
-		if err := client.DeleteNemoGuardrails(ctx, namespace, serverName); err != nil {
-			if apierrors.IsNotFound(err) {
-				return false, err
+		// The last configuration: remove the server as well — but only if
+		// this snapshot is still current. The delete carries the observed
+		// UID and resource version as preconditions, so a concurrent
+		// request that attached another configuration in between fails
+		// the delete instead of silently removing a server that no longer
+		// matches what was authorized and inspected. The caller retries
+		// and recomputes against the fresh state.
+		deleteErr := client.DeleteNemoGuardrails(
+			ctx, namespace, serverName, string(item.GetUID()), item.GetResourceVersion())
+		if deleteErr != nil {
+			if apierrors.IsNotFound(deleteErr) {
+				return false, deleteErr
 			}
-			return false, err
+			if apierrors.IsConflict(deleteErr) || apierrors.IsInvalid(deleteErr) {
+				return false, &ServerConflictError{Server: serverName}
+			}
+			return false, deleteErr
 		}
 		return true, nil
 	}

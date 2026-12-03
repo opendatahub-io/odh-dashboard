@@ -11,6 +11,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
@@ -159,14 +160,26 @@ func (kc *SharedClientLogic) UpdateConfigMap(ctx context.Context, namespace stri
 	return updated, nil
 }
 
-func (kc *SharedClientLogic) DeleteNemoGuardrails(ctx context.Context, namespace string, name string) error {
+func (kc *SharedClientLogic) DeleteNemoGuardrails(ctx context.Context, namespace string, name, uid, resourceVersion string) error {
 	if kc.DynamicClient == nil {
 		return fmt.Errorf("dynamic kubernetes client is not available")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 
-	if err := kc.DynamicClient.Resource(nemoGuardrailsGVR).Namespace(namespace).Delete(ctx, name, metav1.DeleteOptions{}); err != nil {
+	deleteOptions := metav1.DeleteOptions{}
+	if uid != "" || resourceVersion != "" {
+		preconditions := metav1.Preconditions{}
+		if uid != "" {
+			uidValue := types.UID(uid)
+			preconditions.UID = &uidValue
+		}
+		if resourceVersion != "" {
+			preconditions.ResourceVersion = &resourceVersion
+		}
+		deleteOptions.Preconditions = &preconditions
+	}
+	if err := kc.DynamicClient.Resource(nemoGuardrailsGVR).Namespace(namespace).Delete(ctx, name, deleteOptions); err != nil {
 		return fmt.Errorf("failed to delete NemoGuardrails %s in namespace %s: %w", name, namespace, err)
 	}
 	return nil

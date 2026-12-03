@@ -964,9 +964,18 @@ func TestCreateConfigurationFromTemplateFromUserTemplate(t *testing.T) {
 	assert.Equal(t, "new-guardrail", data["name"])
 }
 
-func (f *guardrailsFakeClient) DeleteNemoGuardrails(_ context.Context, namespace string, name string) error {
+func (f *guardrailsFakeClient) DeleteNemoGuardrails(_ context.Context, namespace string, name, uid, resourceVersion string) error {
 	for i, item := range f.nemoGuardrails {
 		if item.GetNamespace() == namespace && item.GetName() == name {
+			// Model the apiserver's precondition semantics: a delete
+			// carrying a UID or resource version fails with a conflict
+			// when the stored resource changed in between.
+			if uid != "" && string(item.GetUID()) != uid {
+				return apierrors.NewConflict(schema.GroupResource{Group: "trustyai.opendatahub.io", Resource: "nemoguardrails"}, name, errors.New("uid precondition mismatch"))
+			}
+			if resourceVersion != "" && item.GetResourceVersion() != resourceVersion {
+				return apierrors.NewConflict(schema.GroupResource{Group: "trustyai.opendatahub.io", Resource: "nemoguardrails"}, name, errors.New("resource version precondition mismatch"))
+			}
 			f.nemoGuardrails = append(f.nemoGuardrails[:i], f.nemoGuardrails[i+1:]...)
 			return nil
 		}

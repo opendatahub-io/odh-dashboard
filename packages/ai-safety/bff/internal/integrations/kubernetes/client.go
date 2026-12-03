@@ -31,8 +31,13 @@ type KubernetesClientInterface interface {
 	CreateConfigMap(ctx context.Context, namespace string, configMap *corev1.ConfigMap) (*corev1.ConfigMap, error)
 	// UpdateConfigMap updates a ConfigMap in the namespace.
 	UpdateConfigMap(ctx context.Context, namespace string, configMap *corev1.ConfigMap) (*corev1.ConfigMap, error)
-	// DeleteNemoGuardrails deletes a NemoGuardrails custom resource in the namespace.
-	DeleteNemoGuardrails(ctx context.Context, namespace string, name string) error
+	// DeleteNemoGuardrails deletes a NemoGuardrails custom resource in the
+	// namespace. A non-empty uid or resourceVersion makes the delete
+	// conditional: the apiserver rejects it when the resource changed in
+	// between, so the caller re-reads and recomputes instead of deleting
+	// a server another request modified. Empty strings delete
+	// unconditionally.
+	DeleteNemoGuardrails(ctx context.Context, namespace string, name, uid, resourceVersion string) error
 	// DeleteConfigMap deletes a ConfigMap in the namespace.
 	DeleteConfigMap(ctx context.Context, namespace string, name string) error
 	// ListInferenceServices lists KServe InferenceServices in the namespace.

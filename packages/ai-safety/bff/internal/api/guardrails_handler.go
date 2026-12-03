@@ -551,6 +551,11 @@ func (app *App) ApplyGuardrailServerHandler(w http.ResponseWriter, r *http.Reque
 	// or an update-only caller create one, wherever the write runs on the
 	// backend's own credentials.
 	_, getErr := client.GetNemoGuardrails(ctx, namespace, serverName)
+	// The existence state this authorization decision was made from: the
+	// repository fails with a conflict when its own read observes a
+	// different state, forcing a retry and re-authorization instead of
+	// performing a write the authorized verb does not cover.
+	authorizedExisting := getErr == nil
 	switch {
 	case getErr == nil:
 		canUpdate, permErr := client.CanUpdateNemoGuardrails(ctx, identity, namespace, serverName)
@@ -582,7 +587,7 @@ func (app *App) ApplyGuardrailServerHandler(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	detail, err := app.repositories.Guardrails.ApplyServer(client, ctx, identity, namespace, serverName, request)
+	detail, err := app.repositories.Guardrails.ApplyServer(client, ctx, identity, namespace, serverName, request, authorizedExisting)
 	if err != nil {
 		var gatewayManaged *repositories.GatewayManagedError
 		var conflict *repositories.ServerConflictError
@@ -833,6 +838,10 @@ func (app *App) AttachGuardrailServerConfigHandler(w http.ResponseWriter, r *htt
 	// server, or an update-only caller create one, wherever the write
 	// runs on the backend's own credentials).
 	_, getErr := client.GetNemoGuardrails(ctx, namespace, serverName)
+	// The existence state this authorization decision was made from: the
+	// repository fails with a conflict when its own read observes a
+	// different state, forcing a retry and re-authorization.
+	authorizedExisting := getErr == nil
 	switch {
 	case getErr == nil:
 		canUpdate, permErr := client.CanUpdateNemoGuardrails(ctx, identity, namespace, serverName)
@@ -863,13 +872,14 @@ func (app *App) AttachGuardrailServerConfigHandler(w http.ResponseWriter, r *htt
 	}
 
 	server, err := app.repositories.Guardrails.AttachConfigurationToServer(
-		client, ctx, namespace, serverName, request)
+		client, ctx, identity, namespace, serverName, request, authorizedExisting)
 	if err != nil {
 		var configExists *repositories.ConfigIDExistsError
+		var alreadyHosted *repositories.ConfigurationAlreadyHostedError
 		switch {
 		case apierrors.IsNotFound(err):
 			app.notFoundResponse(w, r)
-		case errors.As(err, &configExists):
+		case errors.As(err, &configExists), errors.As(err, &alreadyHosted):
 			app.conflictResponse(w, r, err)
 		case apierrors.IsForbidden(err):
 			// The repository requires the permission matching the actual

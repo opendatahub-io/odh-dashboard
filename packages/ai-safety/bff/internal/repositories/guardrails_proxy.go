@@ -150,8 +150,9 @@ func (r *GuardrailsRepository) TestServerConfig(
 	// which reports the model it is wired to through its OpenAI-compatible
 	// /v1/models endpoint.
 	modelName := strings.TrimSpace(request.Model)
+	configModel, configRailsNeedModel, classifyErr := classifyConfigSources(client, ctx, namespace, entry)
 	if modelName == "" {
-		modelName = resolveConfigMainModel(client, ctx, namespace, entry)
+		modelName = configModel
 	}
 	var modelDiscoveryErr error
 	if modelName == "" {
@@ -159,10 +160,17 @@ func (r *GuardrailsRepository) TestServerConfig(
 	}
 	includeChat := true
 	if modelName == "" {
+		// The configuration's sources could not be read and no model was
+		// found anywhere: it cannot be classified as checks-only, and
+		// proceeding would send guardrails-checks as if its rails had been
+		// verified to need no model. Fail closed.
+		if classifyErr != nil {
+			return nil, classifyErr
+		}
 		// A guardrail whose rails never call the main LLM (classifiers,
 		// detection, masking) is fully testable without a model: the check
 		// verdict is the result. Only the self-check family needs a model.
-		if configRailsRequireModel(client, ctx, namespace, entry) {
+		if configRailsNeedModel {
 			if modelDiscoveryErr != nil {
 				// The service could not be asked which model it serves —
 				// an upstream failure, not an unwired model.
@@ -377,41 +385,44 @@ type guardrailCheckResponse struct {
 	Rail    string `json:"rail"`
 }
 
-// resolveConfigMainModel finds the main model name from a configuration's
-// own ConfigMaps. It returns an empty string when none is wired.
-func resolveConfigMainModel(client k8s.KubernetesClientInterface, ctx context.Context, namespace string, entry models.GuardrailNemoConfig) string {
+// classifyConfigSources reads each of the configuration's ConfigMaps
+// once, deriving the main model name and whether any rail flow needs the
+// main LLM. A read failure is reported: an unreadable source cannot be
+// classified, and treating it as model-free would send guardrails-checks
+// as if its rails had been verified to need no model. When a readable
+// source provides the main model, the model is known regardless of an
+// unreadable one, so the classification stands and the error is nil.
+func classifyConfigSources(
+	client k8s.KubernetesClientInterface,
+	ctx context.Context,
+	namespace string,
+	entry models.GuardrailNemoConfig,
+) (mainModel string, railsRequireModel bool, err error) {
+	var readErr error
 	for _, configMapName := range entry.ConfigMaps {
-		configMap, err := client.GetConfigMap(ctx, namespace, configMapName)
-		if err != nil {
-			continue
-		}
-		if configYAML, ok := configMap.Data[constants.GuardrailsConfigYAMLKey]; ok {
-			if name := mainModelNameFromConfig(configYAML); name != "" {
-				return name
+		configMap, getErr := client.GetConfigMap(ctx, namespace, configMapName)
+		if getErr != nil {
+			if readErr == nil {
+				readErr = fmt.Errorf("error reading configuration source %s: %w", configMapName, getErr)
 			}
-		}
-	}
-	return ""
-}
-
-// configRailsRequireModel reports whether any rail flow referenced by the
-// configuration's ConfigMaps needs the main LLM to evaluate.
-func configRailsRequireModel(client k8s.KubernetesClientInterface, ctx context.Context, namespace string, entry models.GuardrailNemoConfig) bool {
-	for _, configMapName := range entry.ConfigMaps {
-		configMap, err := client.GetConfigMap(ctx, namespace, configMapName)
-		if err != nil {
 			continue
 		}
 		if configYAML, ok := configMap.Data[constants.GuardrailsConfigYAMLKey]; ok {
+			if name := mainModelNameFromConfig(configYAML); name != "" && mainModel == "" {
+				mainModel = name
+			}
 			summary := parseConfigSummary(configYAML)
 			for _, railFlow := range summary.RailFlows {
 				if railFlowRequiresModel(railFlow.Flow) {
-					return true
+					railsRequireModel = true
 				}
 			}
 		}
 	}
-	return false
+	if readErr != nil && mainModel == "" {
+		return "", false, readErr
+	}
+	return mainModel, railsRequireModel, nil
 }
 
 // runGuardrailTest performs the check and chat calls against a guardrail

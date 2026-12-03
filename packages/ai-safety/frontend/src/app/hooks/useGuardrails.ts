@@ -141,5 +141,11 @@ export const useServingModels = (
     },
     [namespace],
   );
-  return useFetchState<ServingModel[]>(callback, []);
+  return useFetchState<ServingModel[]>(callback, [], {
+    // A stale model list must not leak across a project switch: the
+    // picker builds its options from the previous namespace's models
+    // while the new request loads, and a selection from it would submit
+    // an endpoint that does not exist in the new project.
+    initialPromisePurity: true,
+  });
 };

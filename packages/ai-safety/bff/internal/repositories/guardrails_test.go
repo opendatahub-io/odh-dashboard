@@ -49,9 +49,11 @@ type fakeGuardrailsClient struct {
 	// ConfigMaps fail; the zero value allows, matching the enrichment
 	// pre-check's default.
 	denyConfigMapListReview bool
-	// allowGetReviews makes the name-aware get reviews pass; the zero
-	// value denies, matching the tests that assert those denial paths.
-	allowGetReviews bool
+	// denyGetConfigMapReviews makes the name-aware get reviews fail;
+	// the zero value allows, so apply/attach tests see their
+	// configuration reads pass the new pre-checks. Tests asserting the
+	// denial paths set this.
+	denyGetConfigMapReviews bool
 	allowCreate     bool
 
 	createdConfigMaps          []corev1.ConfigMap
@@ -141,6 +143,18 @@ func (f *fakeGuardrailsClient) ListConfigMapsByLabel(_ context.Context, namespac
 
 func (f *fakeGuardrailsClient) CanListConfigMaps(_ context.Context, _ *kubernetes.RequestIdentity, _ string) (bool, error) {
 	return !f.denyConfigMapListReview, nil
+}
+
+// serverExistsInFake mirrors the handler's existence read against the
+// fake, so tests exercise the authorized-verb path rather than the
+// existence-mismatch conflict.
+func serverExistsInFake(client *fakeGuardrailsClient, namespace, name string) bool {
+	for _, item := range client.nemoGuardrails {
+		if item.GetNamespace() == namespace && item.GetName() == name {
+			return true
+		}
+	}
+	return false
 }
 
 func (f *fakeGuardrailsClient) GetConfigMap(_ context.Context, namespace string, name string) (*corev1.ConfigMap, error) {
@@ -803,11 +817,11 @@ func TestAttachConfigurationToServer(t *testing.T) {
 
 	repo := NewGuardrailsRepository(nil)
 	server, err := repo.AttachConfigurationToServer(
-		client, context.Background(), "test-ns", "my-guardrails",
+		client, context.Background(), nil, "test-ns", "my-guardrails",
 		models.GuardrailConfigAttachRequest{
 			ConfigID:          "my-config",
 			ConfigurationName: "my-config",
-		})
+		}, serverExistsInFake(client, "test-ns", "my-guardrails"))
 	require.NoError(t, err)
 
 	// The server gains the configuration; the CR was updated, not recreated.
@@ -823,11 +837,11 @@ func TestAttachConfigurationToServer(t *testing.T) {
 
 	// A duplicate configuration id is rejected.
 	_, err = repo.AttachConfigurationToServer(
-		client, context.Background(), "test-ns", "my-guardrails",
+		client, context.Background(), nil, "test-ns", "my-guardrails",
 		models.GuardrailConfigAttachRequest{
 			ConfigID:          "my-config",
 			ConfigurationName: "my-config",
-		})
+		}, serverExistsInFake(client, "test-ns", "my-guardrails"))
 	var exists *ConfigIDExistsError
 	require.ErrorAs(t, err, &exists)
 }
@@ -844,11 +858,11 @@ func TestAttachConfigurationToNewServer(t *testing.T) {
 
 	repo := NewGuardrailsRepository(nil)
 	server, err := repo.AttachConfigurationToServer(
-		client, context.Background(), "test-ns", "my-new-server",
+		client, context.Background(), nil, "test-ns", "my-new-server",
 		models.GuardrailConfigAttachRequest{
 			ConfigID:          "my-config",
 			ConfigurationName: "my-config",
-		})
+		}, serverExistsInFake(client, "test-ns", "my-new-server"))
 	require.NoError(t, err)
 	assert.Equal(t, "my-new-server", server.Name)
 
@@ -907,8 +921,8 @@ func TestAttachConfigurationToGatewayManagedServer(t *testing.T) {
 
 	repo := NewGuardrailsRepository(nil)
 	_, err := repo.AttachConfigurationToServer(
-		client, context.Background(), "test-ns", "my-guardrails",
-		models.GuardrailConfigAttachRequest{ConfigID: "my-config", ConfigurationName: "my-config"})
+		client, context.Background(), nil, "test-ns", "my-guardrails",
+		models.GuardrailConfigAttachRequest{ConfigID: "my-config", ConfigurationName: "my-config"}, serverExistsInFake(client, "test-ns", "my-guardrails"))
 	var gatewayManaged *GatewayManagedError
 	require.ErrorAs(t, err, &gatewayManaged)
 
@@ -934,7 +948,7 @@ func TestApplyServerCreate(t *testing.T) {
 				{ConfigurationName: "config-a", Default: true},
 				{ConfigurationName: "config-b"},
 			},
-		})
+		}, serverExistsInFake(client, "test-ns", "my-server"))
 	require.NoError(t, err)
 	assert.Equal(t, "my-server", detail.Name)
 
@@ -981,7 +995,7 @@ func TestApplyServerUpdate(t *testing.T) {
 				{ConfigurationName: "config-a", Default: true},
 				{ConfigurationName: "config-b"},
 			},
-		})
+		}, serverExistsInFake(client, "test-ns", "my-guardrails"))
 	require.NoError(t, err)
 	assert.Equal(t, "my-guardrails", detail.Name)
 
@@ -1020,7 +1034,7 @@ func TestApplyServerUpdatePreservesUnknownFields(t *testing.T) {
 			Configurations: []models.GuardrailConfigSpec{
 				{ConfigurationName: "main-config", Default: true},
 			},
-		})
+		}, serverExistsInFake(client, "test-ns", "my-guardrails"))
 	require.NoError(t, err)
 
 	// The custom field survives the update.
@@ -1057,7 +1071,7 @@ func TestApplyServerUpdatePreservesEntryIDWhenConfigMapDiffers(t *testing.T) {
 			Configurations: []models.GuardrailConfigSpec{
 				{ConfigurationName: "main-config", Default: true},
 			},
-		})
+		}, serverExistsInFake(client, "test-ns", "my-guardrails"))
 	require.NoError(t, err)
 	require.Len(t, detail.Configs, 1)
 	// The entry ID is preserved — the request's configuration name
@@ -1129,7 +1143,7 @@ func TestApplyServerConflictRetryUsesFreshEntries(t *testing.T) {
 			Configurations: []models.GuardrailConfigSpec{
 				{ConfigurationName: "main-config", Default: true},
 			},
-		})
+		}, serverExistsInFake(client.fakeGuardrailsClient, "test-ns", "my-guardrails"))
 	require.NoError(t, err)
 
 	entries, _, _ := unstructured.NestedSlice(base.nemoGuardrails[0].Object, "spec", "nemoConfigs")
@@ -1165,7 +1179,7 @@ func TestApplyServerConflictRetryRechecksGatewayLock(t *testing.T) {
 			Configurations: []models.GuardrailConfigSpec{
 				{ConfigurationName: "main-config", Default: true},
 			},
-		})
+		}, serverExistsInFake(client.fakeGuardrailsClient, "test-ns", "my-guardrails"))
 	var gatewayManaged *GatewayManagedError
 	require.ErrorAs(t, err, &gatewayManaged)
 }
@@ -1199,7 +1213,7 @@ func TestApplyServerMultiConfigMapEntryEmittedOnce(t *testing.T) {
 				{ConfigurationName: "config-a"},
 				{ConfigurationName: "config-b", Default: true},
 			},
-		})
+		}, serverExistsInFake(client, "test-ns", "my-guardrails"))
 	require.NoError(t, err)
 
 	updatedEntries, _, _ := unstructured.NestedSlice(client.nemoGuardrails[0].Object, "spec", "nemoConfigs")
@@ -1230,7 +1244,7 @@ func applyMultiConfigMapServer(t *testing.T, configurations []models.GuardrailCo
 	}
 	repo := NewGuardrailsRepository(nil)
 	_, err := repo.ApplyServer(client, context.Background(), nil, "test-ns", "my-guardrails",
-		models.GuardrailServerApplyRequest{Configurations: configurations})
+		models.GuardrailServerApplyRequest{Configurations: configurations}, serverExistsInFake(client, "test-ns", "my-guardrails"))
 	require.NoError(t, err)
 	updatedEntries, _, err := unstructured.NestedSlice(client.nemoGuardrails[0].Object, "spec", "nemoConfigs")
 	require.NoError(t, err)
@@ -1294,7 +1308,7 @@ func TestApplyServerRejectsAmbiguousSharedConfigMap(t *testing.T) {
 			Configurations: []models.GuardrailConfigSpec{
 				{ConfigurationName: "shared-config", Default: true},
 			},
-		})
+		}, serverExistsInFake(client, "test-ns", "my-guardrails"))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "entry-one")
 	assert.Contains(t, err.Error(), "entry-two")
@@ -1333,7 +1347,7 @@ func TestApplyServerNewEntryIDAvoidsRetainedCollision(t *testing.T) {
 				{ConfigurationName: "config-b"},
 				{ConfigurationName: "config-a", Default: true},
 			},
-		})
+		}, serverExistsInFake(client, "test-ns", "my-guardrails"))
 	require.NoError(t, err)
 
 	updatedEntries, _, _ := unstructured.NestedSlice(client.nemoGuardrails[0].Object, "spec", "nemoConfigs")
@@ -1385,7 +1399,7 @@ func TestApplyServerEntryNameFallbackDoesNotSubstitute(t *testing.T) {
 			Configurations: []models.GuardrailConfigSpec{
 				{ConfigurationName: "config-a", Default: true},
 			},
-		})
+		}, serverExistsInFake(client, "test-ns", "my-guardrails"))
 	require.NoError(t, err)
 
 	updatedEntries, _, _ := unstructured.NestedSlice(client.nemoGuardrails[0].Object, "spec", "nemoConfigs")
@@ -1430,7 +1444,7 @@ func TestApplyServerPreservedEntryLosesDefault(t *testing.T) {
 			Configurations: []models.GuardrailConfigSpec{
 				{ConfigurationName: "main-config", Default: true},
 			},
-		})
+		}, serverExistsInFake(client, "test-ns", "my-guardrails"))
 	require.NoError(t, err)
 
 	updatedEntries, _, _ := unstructured.NestedSlice(client.nemoGuardrails[0].Object, "spec", "nemoConfigs")
@@ -1478,7 +1492,7 @@ func TestApplyServerPreservesMixedReferenceEntries(t *testing.T) {
 			Configurations: []models.GuardrailConfigSpec{
 				{ConfigurationName: "main-config", Default: true},
 			},
-		})
+		}, serverExistsInFake(client, "test-ns", "my-guardrails"))
 	require.NoError(t, err)
 
 	updatedEntries, _, _ := unstructured.NestedSlice(client.nemoGuardrails[0].Object, "spec", "nemoConfigs")
@@ -1521,7 +1535,7 @@ func TestApplyServerReferenceLookupErrorFailsClosed(t *testing.T) {
 			Configurations: []models.GuardrailConfigSpec{
 				{ConfigurationName: "main-config", Default: true},
 			},
-		})
+		}, serverExistsInFake(client, "test-ns", "my-guardrails"))
 	require.Error(t, err, "a Forbidden ConfigMap lookup must fail the apply, not drop the entry")
 
 	// The CR was not modified.
@@ -1552,7 +1566,7 @@ func applyAttachOnlyServer(t *testing.T, configurations []models.GuardrailConfig
 	}
 	repo := NewGuardrailsRepository(nil)
 	_, err := repo.ApplyServer(client, context.Background(), nil, "test-ns", "my-guardrails",
-		models.GuardrailServerApplyRequest{AttachOnly: attachOnly, Configurations: configurations})
+		models.GuardrailServerApplyRequest{AttachOnly: attachOnly, Configurations: configurations}, serverExistsInFake(client, "test-ns", "my-guardrails"))
 	require.NoError(t, err)
 	entries, _, err := unstructured.NestedSlice(client.nemoGuardrails[0].Object, "spec", "nemoConfigs")
 	require.NoError(t, err)
@@ -1576,7 +1590,7 @@ func TestApplyServerDirectCreateRequiresModelForSelfCheckConfigs(t *testing.T) {
 			Configurations: []models.GuardrailConfigSpec{
 				{ConfigurationName: "self-check-config", Default: true},
 			},
-		})
+		}, serverExistsInFake(client, "test-ns", "my-direct-server"))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "self-check-config")
 	assert.Contains(t, err.Error(), "requires a model")
@@ -1589,7 +1603,7 @@ func TestApplyServerDirectCreateRequiresModelForSelfCheckConfigs(t *testing.T) {
 			Configurations: []models.GuardrailConfigSpec{
 				{ConfigurationName: "self-check-config", Default: true},
 			},
-		})
+		}, serverExistsInFake(client, "test-ns", "my-gateway-server"))
 	require.NoError(t, err)
 
 	// A server-wide model resolves the requirement.
@@ -1603,7 +1617,7 @@ func TestApplyServerDirectCreateRequiresModelForSelfCheckConfigs(t *testing.T) {
 				Name:     "my-model",
 				Endpoint: "https://my-model.my-ns.svc.cluster.local:8000/v1",
 			},
-		})
+		}, serverExistsInFake(client, "test-ns", "my-wired-server"))
 	require.NoError(t, err)
 }
 
@@ -1624,7 +1638,7 @@ func TestApplyServerDirectCreateOwnModelExempts(t *testing.T) {
 			Configurations: []models.GuardrailConfigSpec{
 				{ConfigurationName: "wired-self-check", Default: true},
 			},
-		})
+		}, serverExistsInFake(client, "test-ns", "my-direct-server"))
 	require.NoError(t, err, "a configuration-level model satisfies the requirement")
 }
 
@@ -1661,7 +1675,7 @@ func TestApplyServerDirectUpdateRejectsUnwiredSelfCheck(t *testing.T) {
 			Configurations: []models.GuardrailConfigSpec{
 				{ConfigurationName: "unwired-self-check"},
 			},
-		})
+		}, serverExistsInFake(client, "test-ns", "my-guardrails"))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "unwired-self-check")
 	assert.Contains(t, err.Error(), "requires a model")
@@ -1763,7 +1777,7 @@ func TestApplyServerAttachOnlyConflictPreservesConcurrentAdditions(t *testing.T)
 			Configurations: []models.GuardrailConfigSpec{
 				{ConfigurationName: "new-config"},
 			},
-		})
+		}, serverExistsInFake(client.fakeGuardrailsClient, "test-ns", "my-guardrails"))
 	require.NoError(t, err)
 
 	entries, _, err := unstructured.NestedSlice(base.nemoGuardrails[0].Object, "spec", "nemoConfigs")
@@ -1790,7 +1804,7 @@ func TestApplyServerAttachOnlyCreatesNewServer(t *testing.T) {
 			Configurations: []models.GuardrailConfigSpec{
 				{ConfigurationName: "new-config"},
 			},
-		})
+		}, serverExistsInFake(client, "test-ns", "my-new-server"))
 	require.NoError(t, err)
 	require.Len(t, client.createdNemoGuardrails, 1)
 	entries, _, err := unstructured.NestedSlice(client.createdNemoGuardrails[0].Object, "spec", "nemoConfigs")
@@ -1862,37 +1876,24 @@ func TestAttachConfigurationToExistingDirectServerRequiresModel(t *testing.T) {
 
 	repo := NewGuardrailsRepository(nil)
 	_, err := repo.AttachConfigurationToServer(
-		client, context.Background(), "test-ns", "my-guardrails",
-		models.GuardrailConfigAttachRequest{ConfigID: "unwired-self-check", ConfigurationName: "unwired-self-check"})
+		client, context.Background(), nil, "test-ns", "my-guardrails",
+		models.GuardrailConfigAttachRequest{ConfigID: "unwired-self-check", ConfigurationName: "unwired-self-check"}, serverExistsInFake(client, "test-ns", "my-guardrails"))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "unwired-self-check")
 	assert.Contains(t, err.Error(), "requires a model")
 
-	// A hosted configuration is exempt even under a different entry ID.
+	// A hosted configuration cannot be attached under a different entry
+	// ID: the atomic editor matches entries by ConfigMap reference and
+	// would reject the two references as ambiguous, so the alias would
+	// create state the editor cannot save. Detach first.
 	_, err = repo.AttachConfigurationToServer(
-		client, context.Background(), "test-ns", "my-guardrails",
-		models.GuardrailConfigAttachRequest{ConfigID: "checks-only-2", ConfigurationName: "checks-only"})
-	require.NoError(t, err)
-
-	// The sharper positive case: a hosted UNWIRED SELF-CHECK
-	// configuration (one that predates the validation) is also exempt —
-	// it already rides the server's wiring, and re-attaching it under a
-	// different entry ID must not re-validate it.
-	require.NoError(t, unstructured.SetNestedSlice(client.nemoGuardrails[0].Object, []interface{}{
-		map[string]interface{}{
-			"name":       "checks-only-entry",
-			"configMaps": []interface{}{"checks-only"},
-			"default":    true,
-		},
-		map[string]interface{}{
-			"name":       "legacy-self-check-entry",
-			"configMaps": []interface{}{"unwired-self-check"},
-		},
-	}, "spec", "nemoConfigs"))
-	_, err = repo.AttachConfigurationToServer(
-		client, context.Background(), "test-ns", "my-guardrails",
-		models.GuardrailConfigAttachRequest{ConfigID: "legacy-self-check-2", ConfigurationName: "unwired-self-check"})
-	require.NoError(t, err, "a hosted self-check configuration is exempt from re-validation")
+		client, context.Background(), nil, "test-ns", "my-guardrails",
+		models.GuardrailConfigAttachRequest{ConfigID: "checks-only-2", ConfigurationName: "checks-only"}, serverExistsInFake(client, "test-ns", "my-guardrails"))
+	var alreadyHosted *ConfigurationAlreadyHostedError
+	require.ErrorAs(t, err, &alreadyHosted,
+		"attaching a hosted configuration under a different id must be rejected")
+	assert.Contains(t, err.Error(), "checks-only-entry",
+		"the rejection names the entry the configuration is already hosted as")
 }
 
 func TestApplyServerDirectCreateModelCheckFailsClosed(t *testing.T) {
@@ -1918,7 +1919,7 @@ func TestApplyServerDirectCreateModelCheckFailsClosed(t *testing.T) {
 			Configurations: []models.GuardrailConfigSpec{
 				{ConfigurationName: "self-check-config", Default: true},
 			},
-		})
+		}, serverExistsInFake(client, "test-ns", "my-direct-server"))
 	require.Error(t, err, "an unreadable configuration must not pass the model validation")
 	assert.Contains(t, err.Error(), "self-check-config")
 	assert.Contains(t, err.Error(), "error fetching configuration")
@@ -1942,7 +1943,7 @@ func TestApplyServerGatewayManagedRejected(t *testing.T) {
 	_, err := repo.ApplyServer(client, context.Background(), nil, "test-ns", "my-guardrails",
 		models.GuardrailServerApplyRequest{
 			Configurations: []models.GuardrailConfigSpec{{ConfigurationName: "main-config"}},
-		})
+		}, serverExistsInFake(client, "test-ns", "my-guardrails"))
 	var gatewayManaged *GatewayManagedError
 	require.ErrorAs(t, err, &gatewayManaged)
 }
@@ -1953,7 +1954,7 @@ func TestApplyServerValidations(t *testing.T) {
 
 	// Empty configurations.
 	_, err := repo.ApplyServer(client, context.Background(), nil, "test-ns", "my-server",
-		models.GuardrailServerApplyRequest{})
+		models.GuardrailServerApplyRequest{}, serverExistsInFake(client, "test-ns", "my-server"))
 	require.ErrorContains(t, err, "at least one configuration")
 
 	// Two defaults.
@@ -1963,7 +1964,7 @@ func TestApplyServerValidations(t *testing.T) {
 				{ConfigurationName: "a", Default: true},
 				{ConfigurationName: "b", Default: true},
 			},
-		})
+		}, serverExistsInFake(client, "test-ns", "my-server"))
 	require.ErrorContains(t, err, "only one configuration may be the default")
 
 	// Duplicate configuration.
@@ -1973,14 +1974,14 @@ func TestApplyServerValidations(t *testing.T) {
 				{ConfigurationName: "a"},
 				{ConfigurationName: "a"},
 			},
-		})
+		}, serverExistsInFake(client, "test-ns", "my-server"))
 	require.ErrorContains(t, err, "listed more than once")
 
 	// Nonexistent configuration.
 	_, err = repo.ApplyServer(client, context.Background(), nil, "test-ns", "my-server",
 		models.GuardrailServerApplyRequest{
 			Configurations: []models.GuardrailConfigSpec{{ConfigurationName: "missing"}},
-		})
+		}, serverExistsInFake(client, "test-ns", "my-server"))
 	require.ErrorContains(t, err, "does not exist")
 
 	// Invalid integration mode.
@@ -1992,7 +1993,7 @@ func TestApplyServerValidations(t *testing.T) {
 		models.GuardrailServerApplyRequest{
 			IntegrationMode: "bogus",
 			Configurations:  []models.GuardrailConfigSpec{{ConfigurationName: "config-a"}},
-		})
+		}, serverExistsInFake(client, "test-ns", "my-server"))
 	require.ErrorContains(t, err, "invalid integration mode")
 }
 
@@ -2066,7 +2067,7 @@ func TestAttachConfigurationToNewServerWithModel(t *testing.T) {
 
 	repo := NewGuardrailsRepository(nil)
 	server, err := repo.AttachConfigurationToServer(
-		client, context.Background(), "test-ns", "my-direct-server",
+		client, context.Background(), nil, "test-ns", "my-direct-server",
 		models.GuardrailConfigAttachRequest{
 			ConfigID:          "my-config",
 			ConfigurationName: "my-config",
@@ -2075,7 +2076,7 @@ func TestAttachConfigurationToNewServerWithModel(t *testing.T) {
 				Name:     "qwen",
 				Endpoint: "https://my-model.test-ns.svc.cluster.local/v1",
 			},
-		})
+		}, serverExistsInFake(client, "test-ns", "my-direct-server"))
 	require.NoError(t, err)
 	assert.Equal(t, "my-direct-server", server.Name)
 
@@ -2155,12 +2156,12 @@ func TestAttachConfigurationToNewGatewayServer(t *testing.T) {
 
 	repo := NewGuardrailsRepository(nil)
 	server, err := repo.AttachConfigurationToServer(
-		client, context.Background(), "test-ns", "my-gateway-server",
+		client, context.Background(), nil, "test-ns", "my-gateway-server",
 		models.GuardrailConfigAttachRequest{
 			ConfigID:          "my-config",
 			ConfigurationName: "my-config",
 			IntegrationMode:   constants.IntegrationModeGateway,
-		})
+		}, serverExistsInFake(client, "test-ns", "my-gateway-server"))
 	require.NoError(t, err)
 	assert.Equal(t, "my-gateway-server", server.Name)
 
@@ -2248,9 +2249,18 @@ func (f *fakeGuardrailsClient) UpdateNemoGuardrails(_ context.Context, namespace
 	return nil, apierrors.NewNotFound(schema.GroupResource{Group: "trustyai.opendatahub.io", Resource: "nemoguardrails"}, cr.GetName())
 }
 
-func (f *fakeGuardrailsClient) DeleteNemoGuardrails(_ context.Context, namespace string, name string) error {
+func (f *fakeGuardrailsClient) DeleteNemoGuardrails(_ context.Context, namespace string, name, uid, resourceVersion string) error {
 	for i, item := range f.nemoGuardrails {
 		if item.GetNamespace() == namespace && item.GetName() == name {
+			// Model the apiserver's precondition semantics: a delete
+			// carrying a UID or resource version fails with a conflict
+			// when the stored resource changed in between.
+			if uid != "" && string(item.GetUID()) != uid {
+				return apierrors.NewConflict(schema.GroupResource{Group: "trustyai.opendatahub.io", Resource: "nemoguardrails"}, name, errors.New("uid precondition mismatch"))
+			}
+			if resourceVersion != "" && item.GetResourceVersion() != resourceVersion {
+				return apierrors.NewConflict(schema.GroupResource{Group: "trustyai.opendatahub.io", Resource: "nemoguardrails"}, name, errors.New("resource version precondition mismatch"))
+			}
 			f.nemoGuardrails = append(f.nemoGuardrails[:i], f.nemoGuardrails[i+1:]...)
 			return nil
 		}
@@ -2273,11 +2283,11 @@ func (f *fakeGuardrailsClient) ValidateRequesterToken(_ context.Context, _ *kube
 }
 
 func (f *fakeGuardrailsClient) CanGetConfigMap(_ context.Context, _ *kubernetes.RequestIdentity, _, _ string) (bool, error) {
-	return f.allowGetReviews, nil
+	return !f.denyGetConfigMapReviews, nil
 }
 
 func (f *fakeGuardrailsClient) CanGetNemoGuardrails(_ context.Context, _ *kubernetes.RequestIdentity, _, _ string) (bool, error) {
-	return f.allowGetReviews, nil
+	return !f.denyGetConfigMapReviews, nil
 }
 
 func (f *fakeGuardrailsClient) CanDeleteNemoGuardrails(_ context.Context, _ *kubernetes.RequestIdentity, _, _ string) (bool, error) {
@@ -2479,4 +2489,87 @@ func TestRemoveConfigFromServer(t *testing.T) {
 		assert.True(t, serverDeleted, "last config removed the server")
 		require.Len(t, client.configMaps, 1, "the hand-written ConfigMap remains")
 	})
+}
+
+// staleReadClient simulates a concurrent writer between a caller's read
+// and its delete: reads return a stale resource version while the stored
+// resource carries a newer one, so a preconditioned delete fails.
+type staleReadClient struct {
+	*fakeGuardrailsClient
+}
+
+func (f *staleReadClient) GetNemoGuardrails(ctx context.Context, namespace, name string) (*unstructured.Unstructured, error) {
+	item, err := f.fakeGuardrailsClient.GetNemoGuardrails(ctx, namespace, name)
+	if err != nil {
+		return item, err
+	}
+	stale := item.DeepCopy()
+	stale.SetResourceVersion("stale-rv")
+	return stale, nil
+}
+
+func TestRemoveConfigLastEntryConcurrentAttachFailsClosed(t *testing.T) {
+	// Removing the last configuration deletes the server — but only if
+	// the inspected snapshot is still current. A concurrent attach in
+	// between changes the resource version, so the preconditioned delete
+	// fails with a conflict instead of removing a server that now hosts
+	// more than the detached configuration.
+	cr := deploymentCR()
+	cr.SetResourceVersion("current-rv")
+	base := &fakeGuardrailsClient{
+		nemoGuardrails: []unstructured.Unstructured{cr},
+	}
+	client := &staleReadClient{fakeGuardrailsClient: base}
+
+	repo := NewGuardrailsRepository(nil)
+	_, err := repo.RemoveConfigFromServer(client, context.Background(), "test-ns", "my-guardrails", "main-config")
+	var conflict *ServerConflictError
+	require.ErrorAs(t, err, &conflict,
+		"a changed resource version must fail the last-entry delete closed")
+	require.Len(t, base.nemoGuardrails, 1, "the server must not be deleted")
+}
+
+func TestApplyServerExistenceMismatchFailsClosed(t *testing.T) {
+	// The handler authorized create (the server was absent at its read);
+	// the repository's read observes it existing. The write must fail
+	// with a conflict rather than perform an update the create-only
+	// authorization does not cover.
+	configCM := testConfigMap("test-ns", "main-config",
+		map[string]string{"opendatahub.io/guardrails-configuration": "true"},
+		map[string]string{"config.yaml": passthroughConfigYAML})
+	client := &fakeGuardrailsClient{
+		configMaps:     []corev1.ConfigMap{configCM},
+		nemoGuardrails: []unstructured.Unstructured{deploymentCR()},
+	}
+
+	repo := NewGuardrailsRepository(nil)
+	_, err := repo.ApplyServer(client, context.Background(), nil, "test-ns", "my-guardrails",
+		models.GuardrailServerApplyRequest{
+			Configurations: []models.GuardrailConfigSpec{{ConfigurationName: "main-config"}},
+		}, false)
+	var conflict *ServerConflictError
+	require.ErrorAs(t, err, &conflict,
+		"an existence mismatch between authorization and write must fail closed")
+}
+
+func TestAttachConfigurationGetReviewDeniedFailsClosed(t *testing.T) {
+	// The name-aware get review for the requested configuration denies:
+	// the read must not run under the BFF credential (internal mode) or
+	// proceed at all.
+	configCM := testConfigMap("test-ns", "my-config",
+		map[string]string{"opendatahub.io/guardrails-configuration": "true", "opendatahub.io/dashboard": "true"},
+		map[string]string{"config.yaml": passthroughConfigYAML})
+	client := &fakeGuardrailsClient{
+		configMaps:              []corev1.ConfigMap{configCM},
+		denyGetConfigMapReviews: true,
+	}
+
+	repo := NewGuardrailsRepository(nil)
+	_, err := repo.AttachConfigurationToServer(
+		client, context.Background(), nil, "test-ns", "my-guardrails",
+		models.GuardrailConfigAttachRequest{ConfigID: "my-config", ConfigurationName: "my-config"},
+		serverExistsInFake(client, "test-ns", "my-guardrails"))
+	require.Error(t, err)
+	assert.True(t, apierrors.IsForbidden(err),
+		"a denied configuration get review must surface as forbidden, got: %v", err)
 }
