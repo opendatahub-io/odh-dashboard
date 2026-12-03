@@ -18,7 +18,9 @@ import (
 
 func TestE2E_DashboardOperatorSecretRBAC(t *testing.T) {
 	unrelated := strings.TrimSpace(os.Getenv("TEST_SECRET_RBAC_UNRELATED_NAMESPACE"))
+	expectedTargets := os.Getenv("TEST_SECRET_RBAC_EXPECT_TARGETS")
 	if unrelated == "" {
+		require.Empty(t, strings.TrimSpace(expectedTargets), "set TEST_SECRET_RBAC_UNRELATED_NAMESPACE when expecting targets")
 		t.Skip("set TEST_SECRET_RBAC_UNRELATED_NAMESPACE to verify a rollout with scoped Secret RBAC")
 	}
 	require.Equal(t, fixtureModeExisting, testFixtureMode, "use the installed Dashboard for rollout verification")
@@ -38,6 +40,7 @@ func TestE2E_DashboardOperatorSecretRBAC(t *testing.T) {
 
 	dashboard := &dashboardv1alpha1.Dashboard{}
 	require.NoError(t, k8sClient.Get(ctx, client.ObjectKey{Name: dashboardv1alpha1.DashboardInstanceName}, dashboard))
+	require.NoError(t, validateExpectedSecretRBACTargets(expectedTargets, dashboard.Spec))
 	require.NoError(t, k8sClient.Get(ctx, client.ObjectKey{Name: unrelated}, &corev1.Namespace{}))
 	for _, target := range []string{testNamespace, operatorNamespace, dashboard.Spec.NotebooksNamespace, dashboard.Spec.ModelRegistryNamespace} {
 		require.NotEqual(t, target, unrelated, "the unrelated namespace must be outside the Dashboard's configured namespaces")
