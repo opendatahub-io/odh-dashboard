@@ -42,6 +42,7 @@ describe('ApplicationsPage', () => {
       <ApplicationsPage
         title="Create resource"
         loaded={false}
+        empty={false}
         footer={<button type="button">Create</button>}
       >
         <div>Form fields</div>
@@ -74,6 +75,8 @@ describe('ApplicationsPage', () => {
     render(
       <ApplicationsPage
         title="Create resource"
+        loaded
+        empty={false}
         loadError={new Error('boom')}
         footer={<button type="button">Create</button>}
       >
