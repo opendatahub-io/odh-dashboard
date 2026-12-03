@@ -171,6 +171,15 @@ export const waitForAutomlRunCompletion = (timeoutMs?: number): void => {
   automlResultsPage.findTopRankLabel().should('exist');
 };
 
+/** A source run is usable for reconfiguration only after its results page is known. */
+export type AutomlSourceRun = {
+  trainingDataKey: string;
+  resultsUrl: string;
+};
+
+/** Populated incrementally so a submission can record its key before completion. */
+export type AutomlSourceRunState = Partial<AutomlSourceRun>;
+
 /**
  * Create and complete a run for an isolated reconfiguration test.
  * The normal suite reuses the run from its creation test; this fallback keeps
@@ -180,7 +189,7 @@ export const createCompletedAutomlRun = (
   testData: AutomlTestData,
   projectName: string,
   uuid: string,
-): Cypress.Chainable<string> =>
+): Cypress.Chainable<AutomlSourceRun> =>
   configureAutomlRun(testData, projectName, uuid).then((resolvedTrainingDataKey) => {
     configureAutomlPredictionType(testData);
     automlConfigurePage.findTopNInputField().type(`{selectall}${testData.topN ?? 1}`);
@@ -191,7 +200,10 @@ export const createCompletedAutomlRun = (
     );
     submitAutomlRun();
     waitForAutomlRunCompletion();
-    return cy.wrap(resolvedTrainingDataKey);
+    return cy.url().then((resultsUrl) => ({
+      trainingDataKey: resolvedTrainingDataKey,
+      resultsUrl,
+    }));
   });
 
 /** Verify Save applies column visibility and Cancel discards a pending change. */
@@ -232,7 +244,7 @@ export const verifyAutomlLeaderboardColumns = (): void => {
 /** Reuse or create a completed run to check restored settings and discard draft edits. */
 export const verifyAutomlReconfiguration = (
   testData: AutomlTestData,
-  trainingDataKey: string | undefined,
+  sourceRun: AutomlSourceRunState,
   projectName: string,
   uuid: string,
 ): void => {
@@ -241,10 +253,19 @@ export const verifyAutomlReconfiguration = (
       const sourcePreset = testData.preset ?? configuration.defaultPreset;
       const sourceTopN = testData.topN ?? configuration.topModels.min;
       const targetColumn = testData.labelColumn ?? testData.targetColumn;
-      const ensureSourceRun = (): Cypress.Chainable<string> =>
-        trainingDataKey !== undefined
-          ? cy.wrap(trainingDataKey)
-          : createCompletedAutomlRun(testData, projectName, uuid);
+      const ensureSourceRun = (): Cypress.Chainable<string> => {
+        if (sourceRun.trainingDataKey !== undefined && sourceRun.resultsUrl !== undefined) {
+          cy.step('Restore the completed source run results page');
+          cy.visitWithLogin(sourceRun.resultsUrl, HTPASSWD_CLUSTER_ADMIN_USER);
+          waitForAutomlRunCompletion();
+          return cy.wrap(sourceRun.trainingDataKey);
+        }
+
+        return createCompletedAutomlRun(testData, projectName, uuid).then((completedSourceRun) => {
+          Object.assign(sourceRun, completedSourceRun);
+          return completedSourceRun.trainingDataKey;
+        });
+      };
 
       ensureSourceRun().then((resolvedTrainingDataKey) => {
         const verifyRestoredSettings = (): void => {

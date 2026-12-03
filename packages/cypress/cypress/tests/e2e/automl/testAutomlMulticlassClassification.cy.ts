@@ -6,6 +6,7 @@ import { retryableBefore } from '../../../utils/retryableHooks';
 import { generateTestUUID } from '../../../utils/uuidGenerator';
 import type { AutomlTestData } from '../../../types';
 import { automlConfigurePage } from '../../../pages/automl/configurePage';
+import type { AutomlSourceRunState } from '../../../utils/automlTestFlows';
 import {
   configureAutomlRun,
   submitAutomlRun,
@@ -20,7 +21,7 @@ const uuid = generateTestUUID();
 describe('AutoML Multiclass Classification E2E', { testIsolation: false }, () => {
   let testData: AutomlTestData;
   let projectName: string;
-  let trainingDataKey: string | undefined;
+  const sourceRun: AutomlSourceRunState = {};
   let projectProvisioned = false;
   retryableBefore(() => {
     if (projectProvisioned) {
@@ -52,7 +53,7 @@ describe('AutoML Multiclass Classification E2E', { testIsolation: false }, () =>
     },
     () => {
       configureAutomlRun(testData, projectName, uuid).then((resolvedKey) => {
-        trainingDataKey = resolvedKey;
+        sourceRun.trainingDataKey = resolvedKey;
       });
 
       cy.step('Select target column');
@@ -78,6 +79,9 @@ describe('AutoML Multiclass Classification E2E', { testIsolation: false }, () =>
 
       cy.step('Wait for run to complete and verify leaderboard');
       waitForAutomlRunCompletion();
+      cy.url().then((resultsUrl) => {
+        sourceRun.resultsUrl = resultsUrl;
+      });
     },
   );
 
@@ -92,7 +96,7 @@ describe('AutoML Multiclass Classification E2E', { testIsolation: false }, () =>
     'Can restore saved run settings and discard reconfiguration changes',
     { tags: ['@AutoML', '@AutoMLRegression', '@Featureflagged'] },
     () => {
-      verifyAutomlReconfiguration(testData, trainingDataKey, projectName, uuid);
+      verifyAutomlReconfiguration(testData, sourceRun, projectName, uuid);
     },
   );
 });
