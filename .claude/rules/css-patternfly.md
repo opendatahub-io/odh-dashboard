@@ -40,6 +40,17 @@ The majority of Dashboard components should use PatternFly components and props 
 3. **PF utility classes** (`pf-v6-u-*`) when props and layout components are insufficient
 4. **SCSS with PF tokens only** when PF has no built-in functionality — must use `var(--pf-t--*)` tokens, not hardcoded values. Open a PF upstream issue if something fundamental is missing.
 
+### Review and verification
+
+Before adding, replacing, or modifying SCSS, inline styles, or component CSS variables:
+
+1. Inspect the rendered element, its ancestors, and computed styles to identify the source of the behavior.
+2. Consult the official PatternFly documentation or PatternFly MCP to determine whether PatternFly already provides a supported default, component prop, layout, or utility.
+3. Apply the supported PatternFly approach when one exists.
+4. Check related custom styles, including relevant rules outside the diff. Remove directly relevant redundant styles when the supported PatternFly behavior replaces them. Track broader cleanup separately.
+
+Verify the result in each affected theme and confirm the URL or port when comparing builds.
+
 ### File format and co-location
 
 When SCSS is necessary:
@@ -102,10 +113,13 @@ Follow the project's BEM-like convention. Custom block-level classes must be nam
 
 ## PF Component Overrides
 
-Override PF styles using **component CSS variables** — not `!important` (unless working around a known bug with a TODO comment):
+Do not add or retain a custom PatternFly override without a TODO linking to an upstream PatternFly issue. If the upstream fix will require Dashboard cleanup, also create a Jira follow-up for removing the override and link it from the TODO. When a documented override is necessary, use **component CSS variables** rather than `!important`:
 
 ```scss
-// Correct — override via component variable
+// TODO: Remove when the PF issue is fixed.
+// PF: https://github.com/patternfly/patternfly/issues/XXXX
+// RHOAI cleanup: https://issues.redhat.com/browse/RHAI-XXXXX
+// Override via component variable
 .my-context .pf-v6-c-card {
   --pf-v6-c-card--BorderColor: var(--border-color);
 }
@@ -116,10 +130,10 @@ Override PF styles using **component CSS variables** — not `!important` (unles
 }
 ```
 
-When overriding PF bugs, always add a TODO with the upstream issue link:
-
 ```scss
-// TODO: Remove when PF bug is fixed. See https://github.com/patternfly/patternfly-react/issues/XXXX
+// TODO: Remove when the PF issue is fixed.
+// PF: https://github.com/patternfly/patternfly-react/issues/XXXX
+// RHOAI cleanup: https://issues.redhat.com/browse/RHAI-XXXXX
 .pf-v6-c-drawer__body {
   min-height: 0;
 }
@@ -204,9 +218,7 @@ The project provides custom wrappers. Use them instead of raw PF equivalents:
 
 ## Inline Styles
 
-**Avoid inline styles.** They are brittle, bypass the design token system, break dark mode support, and are not reusable. Always prefer PatternFly component props and layout components instead.
-
-If an inline style seems necessary, first check whether a PF component prop, layout component, or utility class can achieve the same result. If truly unavoidable for a dynamic value, reference tokens — never hardcode values:
+**Avoid inline styles.** They are brittle, bypass the design token system, break dark mode support, and are not reusable. ALWAYS follow and verify against the styling priority order above. If an inline style is unavoidable for a dynamic value, reference tokens and never hardcode values:
 
 ```tsx
 // Last resort for dynamic values — reference tokens
