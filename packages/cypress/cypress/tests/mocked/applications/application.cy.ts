@@ -158,7 +158,18 @@ describe('Application', () => {
   });
 
   it('should show the about modal for ODH component releases table', () => {
-    cy.interceptOdh('GET /api/dsc/status', mockDscStatus({}));
+    const dscStatus = mockDscStatus({});
+    dscStatus.components = {
+      ...dscStatus.components,
+      [DataScienceStackComponent.DASHBOARD]: {
+        managementState: 'Managed',
+        releases: [
+          { name: 'dashboard', version: 'unknown' },
+          { name: 'platform', version: '3.7.0-ea.1' },
+        ],
+      },
+    };
+    cy.interceptOdh('GET /api/dsc/status', dscStatus);
 
     appChrome.visit();
     aboutDialog.show();
@@ -174,6 +185,11 @@ describe('Application', () => {
     );
     row2.find().findByText('KServe').should('exist');
     row2.find().findByText('v0.14.0').should('exist');
+
+    const dashboardName = dataScienceStackComponentMap[DataScienceStackComponent.DASHBOARD];
+    aboutDialog
+      .getComponentReleasesText(dashboardName)
+      .should('deep.equal', [dashboardName, 'dashboard', 'unknown', 'platform', '3.7.0-ea.1']);
   });
 
   it('should show the about modal correctly when release name is not available', () => {

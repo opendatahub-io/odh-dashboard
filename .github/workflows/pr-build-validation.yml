@@ -107,6 +107,7 @@ jobs:
           RUN npm install -g pnpm@${PNPM_VERSION}
           WORKDIR /cache
           COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+          COPY patches ./patches
           COPY backend ./backend
           COPY frontend ./frontend
           COPY packages ./packages
@@ -120,6 +121,7 @@ jobs:
           COPY --from=cache-builder /root/.cache/pnpm /root/.cache/pnpm
           COPY --from=cache-builder /root/.cache/Cypress /root/.cache/Cypress
           COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+          COPY patches ./patches
           COPY backend ./backend
           COPY frontend ./frontend
           COPY packages ./packages
@@ -519,6 +521,7 @@ jobs:
             manifests/observability/odh
             manifests/observability/rhoai
             manifests/distributions/maas-portal
+            manifests/distributions/rhaii
           )
 
           # Dynamically append every module overlay (manifests/modules/<slug>) so newly
@@ -896,8 +899,10 @@ jobs:
           echo "✅ PASS: BUILD_MODE=RHOAI correctly applied RHOAI branding"
           echo "::endgroup::"
 
-  # Smoke-test the PR-built RHAII image in its own Kind cluster. This uses a
-  # CI-only harness, not the RHAII/XKS production manifest or operator path.
+  # Smoke-test the PR-built RHAII image in its own Kind cluster. The harness
+  # renders the production RHAII bundle minus the Gateway-only objects and
+  # checks unauthenticated routes only; it does not exercise the operator path
+  # or the service-account RBAC.
   rhaii-runtime-validation:
     name: 'Phase 2-3: RHAII Image Runtime Smoke Validation'
     runs-on: ubuntu-latest
@@ -937,6 +942,33 @@ jobs:
           set -euo pipefail
           kind create cluster --name rhaii-test --wait 300s
 
+      # The production XKS bundle uses cert-manager to provision the TLS
+      # credential consumed by kube-rbac-proxy. Install a pinned upstream
+      # release and the issuer named by the bundle's test defaults.
+      - name: Install cert-manager for the XKS serving-certificate path
+        run: |
+          set -euo pipefail
+          CERT_MANAGER_VERSION=v1.16.2
+          kubectl apply -f "https://github.com/cert-manager/cert-manager/releases/download/${CERT_MANAGER_VERSION}/cert-manager.yaml"
+          kubectl wait --for=condition=Available deployment --all --namespace cert-manager --timeout=180s
+          for attempt in $(seq 1 12); do
+            if kubectl apply -f - <<'EOF'
+          apiVersion: cert-manager.io/v1
+          kind: ClusterIssuer
+          metadata:
+            name: rhai-ca-issuer
+          spec:
+            selfSigned: {}
+          EOF
+            then
+              break
+            fi
+            if [ "$attempt" -eq 12 ]; then
+              exit 1
+            fi
+            sleep 5
+          done
+
       - name: Load RHAII image to Kind
         run: |
           set -euo pipefail
@@ -946,23 +978,27 @@ jobs:
       - name: Deploy RHAII image smoke-test overlay
         run: |
           set -euo pipefail
-          kubectl create namespace opendatahub
+          kubectl create namespace redhat-ods-applications
           kubectl kustomize --load-restrictor LoadRestrictionsNone \
             .github/pr-build-simulation/rhaii | kubectl apply -f -
+          kubectl wait --for=condition=Ready certificate/rhaii-dashboard-tls \
+            --namespace redhat-ods-applications --timeout=120s
 
       - name: Validate RHAII runtime and packaged assets
         run: |
           set -euo pipefail
 
-          if ! kubectl rollout status deployment/rhaii-dashboard -n opendatahub --timeout=120s; then
+          if ! kubectl rollout status deployment/rhaii-dashboard -n redhat-ods-applications --timeout=120s; then
             echo "::group::RHAII deployment diagnostics"
-            kubectl get deployment,replicaset,pods -n opendatahub -o wide || true
-            kubectl describe deployment rhaii-dashboard -n opendatahub || true
-            kubectl describe pods -n opendatahub -l deployment=rhaii-dashboard || true
-            kubectl logs -n opendatahub -l deployment=rhaii-dashboard --all-containers --tail=100 || true
+            kubectl get deployment,replicaset,pods -n redhat-ods-applications -o wide || true
+            kubectl describe deployment rhaii-dashboard -n redhat-ods-applications || true
+            kubectl describe pods -n redhat-ods-applications -l deployment=rhaii-dashboard || true
+            kubectl logs -n redhat-ods-applications -l deployment=rhaii-dashboard --all-containers --tail=100 || true
             echo "::endgroup::"
             exit 1
           fi
+
+          SMOKE_TOKEN="$(kubectl create token rhaii-dashboard-smoke-client --namespace redhat-ods-applications --duration=10m)"
 
           PORT_FORWARD_PID=""
           cleanup() {
@@ -972,12 +1008,14 @@ jobs:
           }
           trap cleanup EXIT
 
-          kubectl port-forward -n opendatahub service/rhaii-dashboard 4000:4000 \
+          kubectl port-forward -n redhat-ods-applications service/rhaii-dashboard 4000:8443 \
             > /tmp/rhaii-port-forward.log 2>&1 &
           PORT_FORWARD_PID=$!
 
           for attempt in {1..24}; do
-            if curl --fail --silent --show-error http://127.0.0.1:4000/healthcheck >/dev/null; then
+            if curl --insecure --fail --silent --show-error \
+              --header "Authorization: Bearer ${SMOKE_TOKEN}" \
+              https://127.0.0.1:4000/healthcheck >/dev/null; then
               break
             fi
             if ! kill -0 "$PORT_FORWARD_PID" >/dev/null 2>&1; then
@@ -986,14 +1024,20 @@ jobs:
             fi
             sleep 2
           done
-          curl --fail --silent --show-error http://127.0.0.1:4000/healthcheck >/dev/null
+          curl --insecure --fail --silent --show-error \
+            --header "Authorization: Bearer ${SMOKE_TOKEN}" \
+            https://127.0.0.1:4000/healthcheck >/dev/null
 
-          curl --fail --silent --show-error http://127.0.0.1:4000/ > /tmp/rhaii-index.html
+          curl --insecure --fail --silent --show-error \
+            --header "Authorization: Bearer ${SMOKE_TOKEN}" \
+            https://127.0.0.1:4000/ > /tmp/rhaii-index.html
           grep -qi '<html' /tmp/rhaii-index.html
 
-          curl --fail --silent --show-error --dump-header /tmp/rhaii-remote.headers \
+          curl --insecure --fail --silent --show-error \
+            --header "Authorization: Bearer ${SMOKE_TOKEN}" \
+            --dump-header /tmp/rhaii-remote.headers \
             --output /tmp/rhaii-remote.js \
-            http://127.0.0.1:4000/_mf/modelServing/remoteEntry.js
+            https://127.0.0.1:4000/_mf/modelServing/remoteEntry.js
           grep -Eqi '^content-type: (application|text)/javascript' /tmp/rhaii-remote.headers
           test -s /tmp/rhaii-remote.js
 
@@ -1004,7 +1048,8 @@ jobs:
     permissions:
       contents: read
       actions: read # for download-artifact
-    needs: [check-skip, runtime-validation-odh, runtime-validation-rhoai, core-bff-build, operator-build]
+    needs:
+      [check-skip, runtime-validation-odh, runtime-validation-rhoai, core-bff-build, operator-build]
     if: needs.check-skip.outputs.should-skip != 'true'
     steps:
       - name: Checkout code
@@ -1360,7 +1405,7 @@ jobs:
           echo "::endgroup::"
 
           # A reconcile leaves observable evidence: the controller adds its cleanup
-          # finalizer and writes status.observedGeneration. We do NOT require Ready=True —
+          # finalizer and persists a ProvisioningSucceeded condition. We do NOT require Ready=True —
           # the ODH manifests reference OpenShift-only namespaces (e.g. openshift-ingress)
           # that don't exist in Kind, so full provisioning is expected to error. The point
           # of this check is that the controller *started* reconciling the CR.
@@ -1374,15 +1419,16 @@ jobs:
           # Always, which the operator re-owns each reconcile, so patching it is futile); that
           # is expected and irrelevant here — this step only asserts operator reconcile
           # evidence, not dashboard pod health (already validated above against the PR images).
-          echo "Polling for reconciliation evidence (finalizer + observedGeneration)..."
+          echo "Polling for reconciliation evidence (finalizer + ProvisioningSucceeded condition)..."
           RECONCILED=false
           for i in {1..24}; do
             FINALIZERS=$(kubectl get dashboard default-dashboard \
               -o jsonpath='{.metadata.finalizers}' 2>/dev/null || echo "")
-            OBSERVED_GEN=$(kubectl get dashboard default-dashboard \
-              -o jsonpath='{.status.observedGeneration}' 2>/dev/null || echo "")
+            PROVISIONING_STATUS=$(kubectl get dashboard default-dashboard -o json 2>/dev/null \
+              | jq -r '.status.conditions[]? | select(.type == "ProvisioningSucceeded") | .status' \
+              | head -n1 || echo "")
             if [[ "$FINALIZERS" == *"components.platform.opendatahub.io/cleanup"* ]] \
-               && [ -n "$OBSERVED_GEN" ]; then
+               && [[ "$PROVISIONING_STATUS" == "True" || "$PROVISIONING_STATUS" == "False" || "$PROVISIONING_STATUS" == "Unknown" ]]; then
               RECONCILED=true
               break
             fi
@@ -1401,7 +1447,7 @@ jobs:
           if [ "$RECONCILED" != "true" ]; then
             echo "❌ FAIL: Dashboard CR was not reconciled within timeout"
             echo "   Expected the controller to add its cleanup finalizer and set"
-            echo "   status.observedGeneration. Check the operator logs above."
+            echo "   a ProvisioningSucceeded condition. Check the operator logs above."
             exit 1
           fi
 
@@ -1413,7 +1459,7 @@ jobs:
             exit 1
           fi
 
-          echo "✅ PASS: operator reconciled the Dashboard CR (finalizer + observedGeneration set, 0 restarts)"
+          echo "✅ PASS: operator reconciled the Dashboard CR (finalizer + ProvisioningSucceeded condition, 0 restarts)"
 
       - name: Cleanup
         if: always()

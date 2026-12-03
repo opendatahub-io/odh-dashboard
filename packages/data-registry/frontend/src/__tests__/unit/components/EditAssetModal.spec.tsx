@@ -1,6 +1,6 @@
 /* eslint-disable camelcase */
 import React from 'react';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import EditAssetModal from '~/app/components/EditAssetModal';
 import * as dataRegistryApi from '~/app/api/dataRegistry';
@@ -10,6 +10,11 @@ import { mockDchConnection, mockRhaiConnection } from '~/__mocks__/mockConnectio
 import { mockAssetResponse } from '~/__mocks__/mockAssetResponse';
 import { mockVolumeInfo } from '~/__mocks__/mockVolumeInfo';
 import { ConnectionRef } from '~/app/types';
+import {
+  grantedRegistryAccess,
+  registryPermissionDeniedMessage,
+  registryPermissionTooltip,
+} from '~/app/utilities/access';
 
 jest.mock('~/app/api/dataRegistry');
 jest.mock('~/app/hooks/useConnections');
@@ -35,6 +40,9 @@ describe('EditAssetModal', () => {
     refreshConnections.mockResolvedValue([]);
     mockUseConnections.mockReturnValue([[], true, undefined, refreshConnections, []]);
     mockUseLabels.mockReturnValue([['gold', 'team a', 'production'], true, undefined, jest.fn()]);
+    const actualApi = jest.requireActual<typeof dataRegistryApi>('~/app/api/dataRegistry');
+    jest.mocked(dataRegistryApi.is403Error).mockImplementation(actualApi.is403Error);
+    jest.mocked(dataRegistryApi.isConflictError).mockImplementation(actualApi.isConflictError);
   });
 
   it('should hide while opening project label management and restore on return', async () => {
@@ -52,6 +60,7 @@ describe('EditAssetModal', () => {
           isOpen={isOpen}
           asset={asset}
           assetKind="table"
+          access={grantedRegistryAccess()}
           project="test-project"
           collection="analytics"
           name="claims-data"
@@ -93,6 +102,7 @@ describe('EditAssetModal', () => {
           isOpen={isOpen}
           asset={currentAsset}
           assetKind="table"
+          access={grantedRegistryAccess()}
           project="test-project"
           collection="analytics"
           name="claims-data"
@@ -136,6 +146,7 @@ describe('EditAssetModal', () => {
           isOpen={isOpen}
           asset={currentAsset}
           assetKind="table"
+          access={grantedRegistryAccess()}
           project="test-project"
           collection="analytics"
           name="claims-data"
@@ -173,6 +184,7 @@ describe('EditAssetModal', () => {
         isOpen
         asset={asset}
         assetKind="table"
+        access={grantedRegistryAccess()}
         project="test-project"
         collection="analytics"
         name="claims-data"
@@ -200,6 +212,7 @@ describe('EditAssetModal', () => {
     const renderWithConnection = (connectionRef: ConnectionRef) => {
       const props = {
         assetKind: kind,
+        access: grantedRegistryAccess(),
         project: 'test-project',
         collection: 'analytics',
         name: 'claims-data',
@@ -289,5 +302,99 @@ describe('EditAssetModal', () => {
       );
       expect(update).not.toHaveBeenCalled();
     });
+  });
+
+  it('attaches an existing label without creating it when the user can only patch', async () => {
+    const user = userEvent.setup();
+    mockUpdateGenericTable.mockResolvedValue(undefined);
+    render(
+      <EditAssetModal
+        isOpen
+        asset={asset}
+        assetKind="table"
+        access={{ create: false, patch: true, delete: false, loaded: true, refresh: jest.fn() }}
+        project="test-project"
+        collection="analytics"
+        name="claims-data"
+        onClose={jest.fn()}
+        onSaved={jest.fn()}
+      />,
+    );
+
+    await user.click(screen.getByTestId('data-add-label-button'));
+    await user.click(within(screen.getByTestId('data-labels-input-1')).getByRole('combobox'));
+    await user.click(await screen.findByRole('option', { name: 'gold' }));
+    await user.click(screen.getByTestId('edit-asset-save'));
+
+    await waitFor(() => expect(mockUpdateGenericTable).toHaveBeenCalled());
+    expect(dataRegistryApi.createLabel).not.toHaveBeenCalled();
+    expect(mockUpdateGenericTable.mock.calls[0][3].add_labels).toEqual(['gold']);
+  });
+
+  it('keeps the edit draft open when creating a new label is forbidden', async () => {
+    const user = userEvent.setup();
+    const refresh = jest.fn();
+    const onSaved = jest.fn();
+    const { DataRegistryApiError } =
+      jest.requireActual<typeof dataRegistryApi>('~/app/api/dataRegistry');
+    jest
+      .mocked(dataRegistryApi.createLabel)
+      .mockRejectedValue(new DataRegistryApiError('Forbidden', 403));
+    render(
+      <EditAssetModal
+        isOpen
+        asset={asset}
+        assetKind="table"
+        access={{ ...grantedRegistryAccess(), refresh }}
+        project="test-project"
+        collection="analytics"
+        name="claims-data"
+        onClose={jest.fn()}
+        onSaved={onSaved}
+      />,
+    );
+
+    await user.type(screen.getByTestId('data-description-input'), 'unsaved description');
+    await user.click(screen.getByTestId('data-add-label-button'));
+    await user.type(
+      within(screen.getByTestId('data-labels-input-1')).getByRole('combobox'),
+      'finance',
+    );
+    await user.click(await screen.findByText('Create "finance"'));
+    await user.click(screen.getByTestId('edit-asset-save'));
+
+    expect(
+      await screen.findByText(registryPermissionDeniedMessage('create', 'a label')),
+    ).toBeInTheDocument();
+    expect(mockUpdateGenericTable).not.toHaveBeenCalled();
+    expect(onSaved).not.toHaveBeenCalled();
+    expect((screen.getByTestId('data-description-input') as HTMLTextAreaElement).value).toContain(
+      'unsaved description',
+    );
+    expect(refresh).toHaveBeenCalled();
+  });
+
+  it('shows why save is unavailable and does not save', () => {
+    render(
+      <EditAssetModal
+        isOpen
+        asset={asset}
+        assetKind="table"
+        access={{ create: true, patch: false, delete: true, loaded: true, refresh: jest.fn() }}
+        project="test-project"
+        collection="analytics"
+        name="claims-data"
+        onClose={jest.fn()}
+        onSaved={jest.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId('registry-submit-notice')).toHaveTextContent(
+      registryPermissionTooltip('edit', 'this data asset'),
+    );
+    const saveButton = screen.getByTestId('edit-asset-save');
+    expect(saveButton).toBeDisabled();
+    fireEvent.click(saveButton);
+    expect(mockUpdateGenericTable).not.toHaveBeenCalled();
   });
 });

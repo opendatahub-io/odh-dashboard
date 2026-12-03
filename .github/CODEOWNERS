@@ -1,0 +1,5 @@
+# Review owners for the Fullsend review setup. These paths hold the workflow
+# that receives the review secrets and the scripts and prompts it runs.
+/.github/workflows/fullsend*.yaml @Gkrumbach07 @christianvogt
+/.fullsend/                       @Gkrumbach07 @christianvogt
+/.github/CODEOWNERS               @Gkrumbach07 @christianvogt

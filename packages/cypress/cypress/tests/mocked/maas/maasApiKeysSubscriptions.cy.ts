@@ -2,7 +2,10 @@ import { mockDashboardConfig } from '@odh-dashboard/k8s-core/__mocks__/mockDashb
 import { mockDscStatus } from '@odh-dashboard/plugin-core/__mocks__/mockDscStatus';
 import { MODELS_AS_A_SERVICE_READY } from '@odh-dashboard/k8s-core';
 import { DataScienceStackComponent } from '@odh-dashboard/plugin-core/areas';
-import { mockSearchResponse } from './maasApiKeysTestUtils';
+import {
+  interceptSubscriptionsWithUnlimitedModel,
+  mockSearchResponse,
+} from './maasApiKeysTestUtils';
 import { asClusterAdminUser } from '../../../utils/mockUsers';
 import {
   apiKeysPage,
@@ -83,9 +86,7 @@ describe('API keys - Subscription Tab', () => {
     cy.wait('@initialSearch');
 
     apiKeysPage.findTitle().should('contain.text', 'API keys');
-    cy.contains('Manage API keys that can be used to authenticate with model endpoints.').should(
-      'exist',
-    );
+    cy.contains('Manage API keys used to authenticate with model endpoints.').should('exist');
 
     apiKeysPage.findApiKeysTab().should('have.attr', 'aria-selected', 'true');
     apiKeysPage.findTable().should('exist');
@@ -99,6 +100,7 @@ describe('API keys - Subscription Tab', () => {
   });
 
   it('should display subscription view with search', () => {
+    interceptSubscriptionsWithUnlimitedModel();
     apiKeysPage.visit();
     cy.wait('@initialSearch');
 
@@ -121,10 +123,19 @@ describe('API keys - Subscription Tab', () => {
     subscriptionsTab.findSubscriptionRows().should('have.length', 2);
 
     subscriptionsTab.expandSubscriptionRow(0);
-    subscriptionsTab.findSubscriptionsTable().should('contain.text', 'Granite 3 8B Instruct');
+    subscriptionsTab.findSubscriptionModelsTable('premium-team-sub').within(() => {
+      cy.findByRole('columnheader', { name: 'Token limits' }).should('be.visible');
+      cy.findByRole('row', { name: /Granite 3 8B Instruct/ })
+        .findByRole('cell', { name: '100,000 / 24 hours' })
+        .should('be.visible');
+      cy.findByRole('row', { name: /Flan T5 Small/ })
+        .findByRole('cell', { name: 'Unlimited' })
+        .should('be.visible');
+    });
   });
 
   it('should display model view with search', () => {
+    interceptSubscriptionsWithUnlimitedModel();
     apiKeysPage.visit();
     cy.wait('@initialSearch');
 
@@ -135,16 +146,28 @@ describe('API keys - Subscription Tab', () => {
     subscriptionsTab.findModelsTable().should('contain.text', 'Granite 3 8B Instruct');
     subscriptionsTab.findModelsTable().should('contain.text', 'Flan T5 Small');
 
-    subscriptionsTab.findSearchInput().type('Granite');
+    subscriptionsTab.findSearchInput().clear().type('Granite');
     subscriptionsTab.findModelsTable().should('contain.text', 'Granite 3 8B Instruct');
     subscriptionsTab.findModelsTable().should('not.contain.text', 'Flan T5 Small');
 
     subscriptionsTab.clearSearch();
     subscriptionsTab.findModelsTable().should('contain.text', 'Flan T5 Small');
 
+    subscriptionsTab.findSearchInput().type('Flan');
+    subscriptionsTab.findModelGroupRows().should('have.length', 1);
     subscriptionsTab.expandModelGroupRow(0);
-    subscriptionsTab.findModelsTable().should('contain.text', 'Premium Team');
-    subscriptionsTab.findModelsTable().should('contain.text', 'Basic Team');
+    subscriptionsTab
+      .findModelsTable()
+      .findByRole('grid', { name: 'Subscriptions for Flan T5 Small' })
+      .within(() => {
+        cy.findByRole('columnheader', { name: 'Token limits' }).should('be.visible');
+        cy.findByRole('row', { name: /Premium Team/ })
+          .findByRole('cell', { name: 'Unlimited' })
+          .should('be.visible');
+        cy.findByRole('row', { name: /Basic Team/ })
+          .findByRole('cell', { name: '10,000 / 24 hours' })
+          .should('be.visible');
+      });
   });
 
   it('should show model info popover on the subscriptions tab', () => {
@@ -292,7 +315,10 @@ describe('API keys - Subscription Tab', () => {
   it('should sort subscription details api keys by column', () => {
     mySubscriptionsPage.visit('premium-team-sub');
     cy.wait('@initialSearch');
-    mySubscriptionsPage.findApiKeysTable().should('exist');
+    mySubscriptionsPage
+      .findApiKeysTable()
+      .findByRole('row', { name: /production-backend/ })
+      .should('be.visible');
 
     const premiumKeys = mockAPIKeys().filter(
       (k) => k.subscription === 'premium-team-sub' && k.status !== 'revoked',
