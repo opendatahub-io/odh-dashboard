@@ -1,11 +1,18 @@
 import React from 'react';
 
-import { Flex, FlexItem } from '@patternfly/react-core';
+import {
+  DescriptionList,
+  DescriptionListDescription,
+  DescriptionListGroup,
+  DescriptionListTerm,
+  Flex,
+  FlexItem,
+} from '@patternfly/react-core';
 import { Link } from 'react-router-dom';
 
 import TaskDetailsSection from '#~/concepts/pipelines/content/pipelinesDetails/taskDetails/TaskDetailsSection';
 import TaskDetailsPrintKeyValues from '#~/concepts/pipelines/content/pipelinesDetails/taskDetails/TaskDetailsPrintKeyValues';
-import { PipelineTask } from '#~/concepts/pipelines/topology';
+import { PipelineTask, PipelineTaskInputOutput } from '#~/concepts/pipelines/topology';
 import {
   ArtifactKF,
   ArtifactTaskKF,
@@ -25,6 +32,23 @@ type SelectedNodeInputOutputTabProps = {
   artifactTasks?: ArtifactTaskKF[];
   taskError?: Error;
 };
+
+const EXECUTOR_LOGS_KEY = 'executor-logs';
+
+const declaredArtifactKeys = (io?: PipelineTaskInputOutput): Set<string> =>
+  new Set(
+    (io?.artifacts ?? [])
+      .map((artifact) => artifact.label)
+      .filter((label) => label !== EXECUTOR_LOGS_KEY),
+  );
+
+const declaredArtifactGroups = (
+  groups: IOArtifactKF[] | undefined,
+  declared: Set<string>,
+): IOArtifactKF[] =>
+  (groups ?? []).filter(
+    (group) => group.artifact_key !== EXECUTOR_LOGS_KEY && declared.has(group.artifact_key),
+  );
 
 const INPUT_TYPES = new Set<IOTypeKF>([
   IOTypeKF.COMPONENT_DEFAULT_INPUT,
@@ -102,24 +126,52 @@ const SelectedNodeInputOutputTab: React.FC<SelectedNodeInputOutputTabProps> = ({
   artifactTasks = [],
   taskError,
 }) => {
+  const declaredInputs = declaredArtifactKeys(task.inputs);
+  const declaredOutputs = declaredArtifactKeys(task.outputs);
   const inputParameters = parameterItems(runtimeTask?.inputs?.parameters);
   const outputParameters = parameterItems(runtimeTask?.outputs?.parameters);
-  const embeddedInputs = artifactItemsFromTask(runtimeTask?.inputs?.artifacts);
-  const embeddedOutputs = artifactItemsFromTask(runtimeTask?.outputs?.artifacts);
-  const taskLinks = artifactTasks.filter((link) => link.task_id === runtimeTask?.task_id);
+  const embeddedInputs = artifactItemsFromTask(
+    declaredArtifactGroups(runtimeTask?.inputs?.artifacts, declaredInputs),
+  );
+  const embeddedOutputs = artifactItemsFromTask(
+    declaredArtifactGroups(runtimeTask?.outputs?.artifacts, declaredOutputs),
+  );
+  const taskLinks = artifactTasks.filter(
+    (link) => link.task_id === runtimeTask?.task_id && link.key !== EXECUTOR_LOGS_KEY,
+  );
   const inputArtifacts =
     embeddedInputs.length > 0
       ? embeddedInputs
-      : artifactItemsFromLinks(taskLinks.filter((link) => INPUT_TYPES.has(link.type)));
+      : artifactItemsFromLinks(
+          taskLinks.filter(
+            (link) => INPUT_TYPES.has(link.type) && declaredInputs.has(link.key ?? ''),
+          ),
+        );
   const outputArtifacts =
     embeddedOutputs.length > 0
       ? embeddedOutputs
-      : artifactItemsFromLinks(taskLinks.filter((link) => !INPUT_TYPES.has(link.type)));
+      : artifactItemsFromLinks(
+          taskLinks.filter(
+            (link) => !INPUT_TYPES.has(link.type) && declaredOutputs.has(link.key ?? ''),
+          ),
+        );
   const specParameters = task.inputs?.params ?? task.outputs?.params;
+
+  const executionName = runtimeTask?.display_name || runtimeTask?.name;
 
   return (
     <Flex direction={{ default: 'column' }} spaceItems={{ default: 'spaceItemsXl' }}>
       {taskError && <FlexItem data-testid="task-load-error">{taskError.message}</FlexItem>}
+      {executionName && (
+        <FlexItem data-testid="execution-name">
+          <DescriptionList isHorizontal horizontalTermWidthModifier={{ default: '16ch' }}>
+            <DescriptionListGroup>
+              <DescriptionListTerm>Execution name</DescriptionListTerm>
+              <DescriptionListDescription>{executionName}</DescriptionListDescription>
+            </DescriptionListGroup>
+          </DescriptionList>
+        </FlexItem>
+      )}
       {!runtimeTask && specParameters && specParameters.length > 0 && (
         <FlexItem>
           <TaskDetailsSection title="Parameters">

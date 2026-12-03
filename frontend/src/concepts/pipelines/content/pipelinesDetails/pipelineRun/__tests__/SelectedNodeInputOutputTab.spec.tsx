@@ -72,6 +72,7 @@ describe('SelectedNodeInputOutputTab', () => {
       </BrowserRouter>,
     );
 
+    expect(screen.getByTestId('execution-name')).toHaveTextContent('train');
     expect(screen.getByText('Some string')).toBeVisible();
     expect(screen.getByText('No value')).toBeVisible();
     expect(screen.getByText('{"some":"stringObject"}')).toBeVisible();
@@ -86,7 +87,11 @@ describe('SelectedNodeInputOutputTab', () => {
     render(
       <BrowserRouter>
         <SelectedNodeInputOutputTab
-          task={{ type: 'task', name: 'train' }}
+          task={{
+            type: 'task',
+            name: 'train',
+            outputs: { artifacts: [{ label: 'dataset', type: 'system.Dataset' }] },
+          }}
           runtimeTask={{
             task_id: 'task-1',
             run_id: 'run-1',
@@ -117,5 +122,59 @@ describe('SelectedNodeInputOutputTab', () => {
       'href',
       '/develop-train/pipelines/artifacts/test-ns/artifact-uuid',
     );
+  });
+
+  it('should omit executor logs that the component does not declare', () => {
+    render(
+      <BrowserRouter>
+        <SelectedNodeInputOutputTab
+          task={{
+            type: 'task',
+            name: 'train',
+            outputs: { artifacts: [{ label: 'dataset', type: 'system.Dataset' }] },
+          }}
+          runtimeTask={{
+            task_id: 'task-1',
+            run_id: 'run-1',
+            name: 'train',
+            state: TaskStateKF.SUCCEEDED,
+            outputs: {
+              artifacts: [
+                {
+                  artifact_key: 'dataset',
+                  type: IOTypeKF.OUTPUT,
+                  artifacts: [
+                    {
+                      artifact_id: 'artifact-uuid',
+                      name: 'dataset',
+                      type: PipelineArtifactTypeKF.DATASET,
+                      uri: 's3://bucket/dataset',
+                    },
+                  ],
+                },
+                {
+                  artifact_key: 'executor-logs',
+                  type: IOTypeKF.OUTPUT,
+                  artifacts: [
+                    {
+                      artifact_id: 'logs-uuid',
+                      name: 'executor-logs',
+                      type: PipelineArtifactTypeKF.ARTIFACT,
+                      uri: 's3://bucket/executor-logs',
+                    },
+                  ],
+                },
+              ],
+            },
+          }}
+        />
+      </BrowserRouter>,
+    );
+
+    expect(screen.getByText('dataset')).toBeVisible();
+    expect(screen.queryByText('executor-logs')).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('link', { name: 's3://bucket/executor-logs' }),
+    ).not.toBeInTheDocument();
   });
 });

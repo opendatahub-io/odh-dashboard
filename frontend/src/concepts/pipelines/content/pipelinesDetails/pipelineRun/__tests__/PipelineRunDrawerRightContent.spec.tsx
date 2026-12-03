@@ -1,3 +1,4 @@
+/* eslint-disable camelcase -- PipelineTaskKF fields */
 import * as React from 'react';
 import { BrowserRouter } from 'react-router-dom';
 import { Drawer } from '@patternfly/react-core';
@@ -6,6 +7,7 @@ import '@testing-library/jest-dom';
 import { act } from 'react';
 import PipelineRunDrawerRightContent from '#~/concepts/pipelines/content/pipelinesDetails/pipelineRun/PipelineRunDrawerRightContent';
 import { PipelineTask } from '#~/concepts/pipelines/topology';
+import { IOTypeKF, PipelineArtifactTypeKF, TaskStateKF } from '#~/concepts/pipelines/kfTypes';
 import { Artifact } from '#~/third_party/mlmd';
 
 jest.mock('#~/components/markdown/MarkdownComponent', () => ({
@@ -136,5 +138,45 @@ describe('PipelineRunDrawerRightContent', () => {
     expect(screen.getByRole('tab', { name: 'Task details' })).toBeVisible();
     expect(screen.getByRole('tab', { name: 'Volumes' })).toBeVisible();
     expect(screen.getByRole('tab', { name: 'Logs' })).toBeVisible();
+  });
+
+  it('disables Input/Output when the component declares none, even if the runtime task has executor logs', async () => {
+    await act(async () =>
+      render(
+        <BrowserRouter>
+          <Drawer isExpanded>
+            <PipelineRunDrawerRightContent
+              task={{ type: 'task', name: 'notify', steps: [] }}
+              runtimeTask={{
+                task_id: 'notify-task',
+                run_id: 'run-1',
+                name: 'notify',
+                state: TaskStateKF.SUCCEEDED,
+                outputs: {
+                  artifacts: [
+                    {
+                      artifact_key: 'executor-logs',
+                      type: IOTypeKF.OUTPUT,
+                      artifacts: [
+                        {
+                          artifact_id: 'logs-uuid',
+                          name: 'executor-logs',
+                          type: PipelineArtifactTypeKF.ARTIFACT,
+                          uri: 's3://bucket/executor-logs',
+                        },
+                      ],
+                    },
+                  ],
+                },
+              }}
+              onClose={jest.fn()}
+            />
+          </Drawer>
+        </BrowserRouter>,
+      ),
+    );
+
+    expect(screen.getByRole('tab', { name: 'Input/Output' })).toBeDisabled();
+    expect(screen.queryByText('executor-logs')).not.toBeInTheDocument();
   });
 });

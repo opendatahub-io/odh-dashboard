@@ -40,7 +40,7 @@ const PipelineRunDrawerRightTabs: React.FC<PipelineRunDrawerRightTabsProps> = ({
   artifactTasksError,
 }) => {
   const { available: isMlflowAvailable } = useIsMlflowPipelinesAvailable();
-  const hasNoInputsOutputs = !task.inputs && !task.outputs && !runtimeTask;
+  const hasNoInputsOutputs = !task.inputs && !task.outputs;
   const [selection, setSelection] = React.useState<string>(
     hasNoInputsOutputs ? PipelineRunNodeTab.DETAILS : PipelineRunNodeTab.INPUT_OUTPUT,
   );

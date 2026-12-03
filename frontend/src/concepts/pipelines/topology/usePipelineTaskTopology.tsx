@@ -7,6 +7,7 @@ import {
   PipelineExecutorsKF,
   PipelineSpecVariable,
   ArtifactKF,
+  ArtifactType,
   PipelineTaskKF,
   RunDetailsKF,
   TaskKF,
@@ -19,6 +20,7 @@ import { createArtifactNode, createGroupNode } from '#~/concepts/topology/utils'
 import { Artifact, Event, Execution } from '#~/third_party/mlmd';
 import { LinkedArtifact } from '#~/concepts/pipelines/apiHooks/mlmd/types';
 import { parseEventsByType } from '#~/pages/pipelines/global/experiments/executions/utils';
+import { combineMetricArtifacts } from '#~/concepts/pipelines/content/pipelinesDetails/pipelineRun/artifacts/metricArtifacts';
 import {
   ComponentArtifactMap,
   composeArtifactType,
@@ -38,6 +40,7 @@ import {
   parseVolumeMounts,
   TaskArtifactMap,
   taskStateToNodeState,
+  runtimeTaskForGraphId,
   tasksInScope,
   translateStatusForNode,
 } from './parseUtils';
@@ -162,11 +165,13 @@ const getArtifactPipelineTask = (
   artifactType: InputOutputArtifactType,
   artifactData?: Artifact,
   resource?: ArtifactKF,
+  status?: PipelineTask['status'],
 ): PipelineTask => ({
   type: 'artifact',
   name,
   metadata: artifactData,
   resource,
+  status,
   inputs: {
     artifacts: [{ label: name, type: composeArtifactType(artifactType) }],
   },
@@ -202,6 +207,7 @@ const getTaskArtifacts = (
   componentArtifactMap: ComponentArtifactMap,
   mlmd?: MlmdArtifactContext,
   tasks?: PipelineTaskKF[] | null,
+  allTasks?: PipelineTaskKF[] | null,
 ): PipelineNodeModelExpanded[] => {
   const artifactsInComponent = componentArtifactMap[componentRef];
 
@@ -216,7 +222,9 @@ const getTaskArtifacts = (
   const executionEvents = mlmd?.events?.filter(
     (event) => event.getExecutionId() === execution?.getId(),
   );
-  const runtimeTask = findTaskForSpec(taskName, taskId, tasks);
+  const runtimeTask =
+    findTaskForSpec(taskName, taskId, tasks) ??
+    (allTasks ? runtimeTaskForGraphId(taskId, allTasks) : undefined);
 
   return Object.entries(artifactsInComponent).map(([artifactKey, data]) => {
     const artifactData = mlmd?.artifacts?.find((artifact) => {
@@ -225,14 +233,26 @@ const getTaskArtifacts = (
       );
       return artifactEvent && artifact.getType() === data.schemaTitle;
     });
-    const resource = runtimeTask?.outputs?.artifacts?.find(
-      (output) => output.artifact_key === artifactKey,
-    )?.artifacts[0];
+    const outputArtifacts =
+      runtimeTask?.outputs?.artifacts?.find((output) => output.artifact_key === artifactKey)
+        ?.artifacts ?? [];
+    const resource =
+      data.schemaTitle === ArtifactType.METRICS
+        ? combineMetricArtifacts(outputArtifacts)
+        : outputArtifacts[0];
+    const producerStatus = runtimeTask
+      ? {
+          startTime: runtimeTask.create_time ?? '',
+          completeTime: runtimeTask.end_time,
+          state: taskStateToNodeState(runtimeTask.state),
+          taskId: runtimeTask.task_id,
+        }
+      : undefined;
 
     return createArtifactNode(
       idForTaskArtifact(groupId, taskId, artifactKey),
       artifactKey,
-      getArtifactPipelineTask(artifactKey, data, artifactData, resource),
+      getArtifactPipelineTask(artifactKey, data, artifactData, resource, producerStatus),
       data.schemaTitle,
       [taskId],
     );
@@ -365,6 +385,7 @@ const getNodesForTasks = (
       componentArtifactMap,
       mlmd,
       tasks,
+      allTasks,
     );
     if (artifactNodes.length) {
       nodes.push(...artifactNodes);

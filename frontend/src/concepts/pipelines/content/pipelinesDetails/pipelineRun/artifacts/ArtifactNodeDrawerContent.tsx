@@ -18,6 +18,10 @@ import {
 import PipelineRunDrawerRightContent from '#~/concepts/pipelines/content/pipelinesDetails/pipelineRun/PipelineRunDrawerRightContent';
 import { isMetricsArtifactType } from '#~/concepts/pipelines/content/pipelinesDetails/pipelineRun/artifacts/utils';
 import { ArtifactResourceNodeDetails } from './ArtifactResourceNodeDetails';
+import {
+  ArtifactResourceVisualization,
+  hasArtifactResourceVisualization,
+} from './ArtifactResourceVisualization';
 import { ArtifactNodeDetails } from './ArtifactNodeDetails';
 import { ArtifactVisualization } from './ArtifactVisualization';
 
@@ -39,6 +43,10 @@ export const ArtifactNodeDrawerContent: React.FC<ArtifactNodeDrawerContentProps>
   const [activeTab, setActiveTab] = React.useState<string | number>(ArtifactNodeDrawerTab.Details);
   const artifact = task?.metadata;
   const resource = task?.resource;
+  const schemaTitle = task?.inputs?.artifacts?.[0]?.type?.replace(/\s+\([^)]*\)$/, '');
+  const showVisualization = resource
+    ? hasArtifactResourceVisualization(resource, schemaTitle)
+    : Boolean(artifact && isMetricsArtifactType(artifact.getType()));
 
   return task ? (
     <>
@@ -55,9 +63,7 @@ export const ArtifactNodeDrawerContent: React.FC<ArtifactNodeDrawerContentProps>
         className="pipeline-run__drawer-panel-body pf-v6-u-p-sm"
         data-testid="pipeline-run-drawer-right-content"
       >
-        {resource ? (
-          <ArtifactResourceNodeDetails artifact={resource} upstreamTaskName={upstreamTaskName} />
-        ) : artifact ? (
+        {resource || artifact ? (
           <Tabs
             aria-label="Artifact node detail tabs"
             activeKey={activeTab}
@@ -70,17 +76,31 @@ export const ArtifactNodeDrawerContent: React.FC<ArtifactNodeDrawerContentProps>
               aria-label="Artifact details"
             >
               <TabContentBody className="pf-v6-u-pl-sm pf-v6-u-pt-lg">
-                <ArtifactNodeDetails artifact={artifact} upstreamTaskName={upstreamTaskName} />
+                {resource ? (
+                  <ArtifactResourceNodeDetails
+                    artifact={resource}
+                    schemaTitle={schemaTitle}
+                    upstreamTaskName={upstreamTaskName}
+                  />
+                ) : (
+                  artifact && (
+                    <ArtifactNodeDetails artifact={artifact} upstreamTaskName={upstreamTaskName} />
+                  )
+                )}
               </TabContentBody>
             </Tab>
-            {isMetricsArtifactType(artifact.getType()) && (
+            {showVisualization && (
               <Tab
                 eventKey={ArtifactNodeDrawerTab.Visualization}
                 title={<TabTitleText>Visualization</TabTitleText>}
                 aria-label="Visualization"
               >
                 <TabContentBody className="pf-v6-u-pl-sm">
-                  <ArtifactVisualization artifact={artifact} />
+                  {resource ? (
+                    <ArtifactResourceVisualization artifact={resource} schemaTitle={schemaTitle} />
+                  ) : (
+                    artifact && <ArtifactVisualization artifact={artifact} />
+                  )}
                 </TabContentBody>
               </Tab>
             )}

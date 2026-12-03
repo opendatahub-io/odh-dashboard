@@ -125,13 +125,20 @@ const PipelineRunDetails: React.FC<
     );
   }
 
+  const upstreamNodeId = selectedNode?.runAfterTasks?.[0];
+  const upstreamNode = upstreamNodeId
+    ? nodes.find((node) => node.id === upstreamNodeId)
+    : undefined;
+  const upstreamTaskName =
+    upstreamNode?.data?.pipelineTask.name ?? upstreamNodeId?.split('~').at(-1);
+
   const panelContent = selectedNode ? (
     <PipelineRunDrawerRightContent
       task={selectedNode.data?.pipelineTask}
       runtimeTask={selectedRuntimeTask}
       artifactTasks={artifactTasks}
       artifactTasksError={artifactTasksError}
-      upstreamTaskName={selectedNode.runAfterTasks?.[0]}
+      upstreamTaskName={upstreamTaskName}
       onClose={() => setSelectedIds(undefined)}
       run={run}
     />
