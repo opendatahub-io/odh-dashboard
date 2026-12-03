@@ -319,11 +319,6 @@ type guardrailModelsResponse struct {
 	} `json:"data"`
 }
 
-// fetchGuardrailModelName asks the guardrail service which model it is wired
-// to, through its OpenAI-compatible /v1/models endpoint. Deployments wired
-// only through the MAIN_MODEL_BASE_URL environment variable carry no model
-// name of their own; the guardrail still knows and reports it. Failures and
-// empty responses yield an empty string.
 // fetchGuardrailModelName asks the guardrail service which model it is
 // wired to through its OpenAI-compatible /v1/models endpoint. A successful
 // response with no models returns ("", nil) — a legitimate no-model

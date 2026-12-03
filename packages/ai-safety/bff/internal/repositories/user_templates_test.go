@@ -227,13 +227,13 @@ func TestDeleteConfiguration(t *testing.T) {
 
 	t.Run("deletes a user template", func(t *testing.T) {
 		client := &fakeGuardrailsClient{configMaps: []corev1.ConfigMap{userTemplate}}
-		require.NoError(t, repo.DeleteConfiguration(client, context.Background(), "test-ns", "my-template"))
+		require.NoError(t, repo.DeleteConfiguration(client, context.Background(), nil, "test-ns", "my-template"))
 		require.Len(t, client.configMaps, 0)
 	})
 
 	t.Run("missing template returns not found", func(t *testing.T) {
 		client := &fakeGuardrailsClient{}
-		err := repo.DeleteConfiguration(client, context.Background(), "test-ns", "missing")
+		err := repo.DeleteConfiguration(client, context.Background(), nil, "test-ns", "missing")
 		require.Error(t, err)
 		assert.True(t, apierrors.IsNotFound(err))
 	})
@@ -247,7 +247,7 @@ func TestDeleteConfiguration(t *testing.T) {
 		inNamespace := testConfigMap("test-ns", "operator-template",
 			operatorTemplate.Labels, operatorTemplate.Data)
 		client := &fakeGuardrailsClient{configMaps: []corev1.ConfigMap{inNamespace}}
-		err := repo.DeleteConfiguration(client, context.Background(), "test-ns", "operator-template")
+		err := repo.DeleteConfiguration(client, context.Background(), nil, "test-ns", "operator-template")
 		require.Error(t, err)
 		assert.True(t, apierrors.IsNotFound(err))
 		require.Len(t, client.configMaps, 1, "the operator template remains stored")
@@ -257,7 +257,7 @@ func TestDeleteConfiguration(t *testing.T) {
 		// In the unified model, any ConfigMap with the guardrails label is
 		// a configuration; the SSAR check is the security boundary.
 		client := &fakeGuardrailsClient{configMaps: []corev1.ConfigMap{handWritten}}
-		err := repo.DeleteConfiguration(client, context.Background(), "test-ns", "hand-written")
+		err := repo.DeleteConfiguration(client, context.Background(), nil, "test-ns", "hand-written")
 		var notManaged *NotDashboardManagedError
 		require.ErrorAs(t, err, &notManaged)
 		require.Len(t, client.configMaps, 1, "the hand-written ConfigMap remains")
@@ -267,7 +267,7 @@ func TestDeleteConfiguration(t *testing.T) {
 		// In the unified model, a deployment copy is just a configuration;
 		// once detached from its server it can be deleted.
 		client := &fakeGuardrailsClient{configMaps: []corev1.ConfigMap{deploymentCopy}}
-		err := repo.DeleteConfiguration(client, context.Background(), "test-ns", "guardrail-my-deployment")
+		err := repo.DeleteConfiguration(client, context.Background(), nil, "test-ns", "guardrail-my-deployment")
 		require.NoError(t, err)
 		require.Len(t, client.configMaps, 0)
 	})

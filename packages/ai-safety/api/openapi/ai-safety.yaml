@@ -39,6 +39,8 @@ paths:
             application/json:
               schema:
                 type: object
+                required:
+                  - data
                 properties:
                   metadata:
                     type: object
@@ -87,6 +89,8 @@ paths:
             application/json:
               schema:
                 type: object
+                required:
+                  - data
                 properties:
                   data:
                     type: array
@@ -124,6 +128,8 @@ paths:
             application/json:
               schema:
                 type: object
+                required:
+                  - data
                 properties:
                   data:
                     $ref: '#/components/schemas/GuardrailTemplateDetail'
@@ -152,6 +158,8 @@ paths:
             application/json:
               schema:
                 type: object
+                required:
+                  - data
                 properties:
                   data:
                     type: array
@@ -191,6 +199,8 @@ paths:
             application/json:
               schema:
                 type: object
+                required:
+                  - data
                 properties:
                   data:
                     $ref: '#/components/schemas/GuardrailConfiguration'
@@ -235,6 +245,8 @@ paths:
             application/json:
               schema:
                 type: object
+                required:
+                  - data
                 properties:
                   data:
                     $ref: '#/components/schemas/GuardrailConfigurationDetail'
@@ -275,6 +287,8 @@ paths:
             application/json:
               schema:
                 type: object
+                required:
+                  - data
                 properties:
                   data:
                     $ref: '#/components/schemas/GuardrailConfiguration'
@@ -345,6 +359,8 @@ paths:
             application/json:
               schema:
                 type: object
+                required:
+                  - data
                 properties:
                   data:
                     type: array
@@ -387,6 +403,8 @@ paths:
             application/json:
               schema:
                 type: object
+                required:
+                  - data
                 properties:
                   data:
                     $ref: '#/components/schemas/GuardrailServerDetail'
@@ -432,6 +450,8 @@ paths:
             application/json:
               schema:
                 type: object
+                required:
+                  - data
                 properties:
                   data:
                     $ref: '#/components/schemas/GuardrailServerDetail'
@@ -500,6 +520,8 @@ paths:
             application/json:
               schema:
                 type: object
+                required:
+                  - data
                 properties:
                   data:
                     $ref: '#/components/schemas/GuardrailServerDetail'
@@ -557,6 +579,8 @@ paths:
             application/json:
               schema:
                 type: object
+                required:
+                  - data
                 properties:
                   data:
                     $ref: '#/components/schemas/GuardrailServerDetail'
@@ -606,6 +630,8 @@ paths:
             application/json:
               schema:
                 type: object
+                required:
+                  - data
                 properties:
                   data:
                     $ref: '#/components/schemas/GuardrailServerDetail'
@@ -661,6 +687,8 @@ paths:
             application/json:
               schema:
                 type: object
+                required:
+                  - data
                 properties:
                   data:
                     $ref: '#/components/schemas/GuardrailTestResult'
@@ -701,6 +729,8 @@ paths:
             application/json:
               schema:
                 type: object
+                required:
+                  - data
                 properties:
                   data:
                     type: array

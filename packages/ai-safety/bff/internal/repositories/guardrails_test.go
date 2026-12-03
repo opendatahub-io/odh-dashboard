@@ -34,11 +34,18 @@ type fakeGuardrailsClient struct {
 	// forbidGetConfigMap injects an error for a specific ConfigMap name,
 	// simulating a Forbidden or transient lookup failure.
 	forbidGetConfigMap map[string]error
-	allowList          bool
-	allowCreate        bool
+	// denyServerListReview makes the list-permission SSAR for
+	// NemoGuardrails fail; the zero value allows, so tests that do not
+	// care about permissions see the enrichment run.
+	denyServerListReview bool
+	// allowGetReviews makes the name-aware get reviews pass; the zero
+	// value denies, matching the tests that assert those denial paths.
+	allowGetReviews bool
+	allowCreate     bool
 
-	createdConfigMaps     []corev1.ConfigMap
-	createdNemoGuardrails []unstructured.Unstructured
+	createdConfigMaps       []corev1.ConfigMap
+	createdNemoGuardrails   []unstructured.Unstructured
+	listNemoGuardrailsCalls int
 }
 
 func (f *fakeGuardrailsClient) ListInferenceServices(_ context.Context, namespace string) ([]unstructured.Unstructured, error) {
@@ -140,6 +147,7 @@ func (f *fakeGuardrailsClient) GetConfigMap(_ context.Context, namespace string,
 }
 
 func (f *fakeGuardrailsClient) ListNemoGuardrails(_ context.Context, namespace string) ([]unstructured.Unstructured, error) {
+	f.listNemoGuardrailsCalls++
 	if f.forbidNemoGuardrailsList {
 		return nil, apierrors.NewForbidden(schema.GroupResource{Group: "trustyai.opendatahub.io", Resource: "nemoguardrails"}, namespace, errors.New("forbidden"))
 	}
@@ -166,7 +174,7 @@ func (f *fakeGuardrailsClient) GetNemoGuardrails(_ context.Context, namespace st
 }
 
 func (f *fakeGuardrailsClient) CanListNemoGuardrails(_ context.Context, _ *kubernetes.RequestIdentity, _ string) (bool, error) {
-	return f.allowList, nil
+	return !f.denyServerListReview, nil
 }
 
 func (f *fakeGuardrailsClient) CanCreateNemoGuardrails(_ context.Context, _ *kubernetes.RequestIdentity, _ string) (bool, error) {
@@ -400,7 +408,7 @@ func TestGetConfigurationsServerListForbiddenDegrades(t *testing.T) {
 	}
 
 	repo := NewGuardrailsRepository(nil)
-	configs, err := repo.GetConfigurations(client, context.Background(), "test-ns")
+	configs, err := repo.GetConfigurations(client, context.Background(), nil, "test-ns")
 	require.NoError(t, err)
 	require.Len(t, configs, 1)
 	assert.Empty(t, configs[0].AttachedServers)
@@ -410,10 +418,55 @@ func TestGetConfigurationsServerListForbiddenDegrades(t *testing.T) {
 	// The delete guard stays fail-closed: deletion is refused when the
 	// server list cannot be read — with the specific error type so the
 	// handler maps it to 500, not a misleading 404/403.
-	err = repo.DeleteConfiguration(client, context.Background(), "test-ns", "my-config")
+	err = repo.DeleteConfiguration(client, context.Background(), nil, "test-ns", "my-config")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "error listing guardrails servers",
 		"the refusal names the fail-closed lookup, not a missing configuration")
+}
+
+func TestGetConfigurationsServerListReviewDeniedSkipsRead(t *testing.T) {
+	// When the list-permission review denies access, the attachment
+	// enrichment is skipped before any server data is read: the
+	// configurations still load with attachments reported unavailable,
+	// and the server list is never requested.
+	configCM := testConfigMap("test-ns", "my-config",
+		map[string]string{"opendatahub.io/guardrails-configuration": "true", "opendatahub.io/dashboard": "true"},
+		map[string]string{"config.yaml": passthroughConfigYAML})
+	client := &fakeGuardrailsClient{
+		configMaps:           []corev1.ConfigMap{configCM},
+		denyServerListReview: true,
+	}
+
+	repo := NewGuardrailsRepository(nil)
+	configs, err := repo.GetConfigurations(client, context.Background(), nil, "test-ns")
+	require.NoError(t, err)
+	require.Len(t, configs, 1)
+	assert.True(t, configs[0].AttachmentsUnavailable)
+	assert.Empty(t, configs[0].AttachedServers)
+	assert.Zero(t, client.listNemoGuardrailsCalls,
+		"a denied review must skip the server list read entirely")
+}
+
+func TestDeleteConfigurationServerListReviewDeniedFailsClosed(t *testing.T) {
+	// Deletion requires verifiable attachment state: when the requester
+	// cannot list servers, the delete is refused with the typed error the
+	// handler maps to a permission denial — before any ConfigMap is
+	// touched.
+	configCM := testConfigMap("test-ns", "my-config",
+		map[string]string{"opendatahub.io/guardrails-configuration": "true", "opendatahub.io/dashboard": "true"},
+		map[string]string{"config.yaml": passthroughConfigYAML})
+	client := &fakeGuardrailsClient{
+		configMaps:           []corev1.ConfigMap{configCM},
+		denyServerListReview: true,
+	}
+
+	repo := NewGuardrailsRepository(nil)
+	err := repo.DeleteConfiguration(client, context.Background(), nil, "test-ns", "my-config")
+	require.Error(t, err)
+	var unavailable *AttachmentsUnavailableError
+	require.ErrorAs(t, err, &unavailable,
+		"a denied server-list review must fail closed with the typed error")
+	assert.Zero(t, client.listNemoGuardrailsCalls)
 }
 
 func TestGetTemplateDetailNotFound(t *testing.T) {
@@ -2166,11 +2219,11 @@ func (f *fakeGuardrailsClient) ValidateRequesterToken(_ context.Context, _ *kube
 }
 
 func (f *fakeGuardrailsClient) CanGetConfigMap(_ context.Context, _ *kubernetes.RequestIdentity, _, _ string) (bool, error) {
-	return f.allowList, nil
+	return f.allowGetReviews, nil
 }
 
 func (f *fakeGuardrailsClient) CanGetNemoGuardrails(_ context.Context, _ *kubernetes.RequestIdentity, _, _ string) (bool, error) {
-	return f.allowList, nil
+	return f.allowGetReviews, nil
 }
 
 func (f *fakeGuardrailsClient) CanDeleteNemoGuardrails(_ context.Context, _ *kubernetes.RequestIdentity, _, _ string) (bool, error) {

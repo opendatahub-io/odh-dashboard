@@ -374,7 +374,7 @@ func (app *App) GetGuardrailConfigurationsHandler(w http.ResponseWriter, r *http
 		return
 	}
 
-	configurations, err := app.repositories.Guardrails.GetConfigurations(client, ctx, namespace)
+	configurations, err := app.repositories.Guardrails.GetConfigurations(client, ctx, identity, namespace)
 	if err != nil {
 		app.serverErrorResponse(w, r, err)
 		return
@@ -422,7 +422,7 @@ func (app *App) GetGuardrailConfigurationHandler(w http.ResponseWriter, r *http.
 		return
 	}
 
-	detail, err := app.repositories.Guardrails.GetConfiguration(client, ctx, namespace, name)
+	detail, err := app.repositories.Guardrails.GetConfiguration(client, ctx, identity, namespace, name)
 	if err != nil {
 		if apierrors.IsNotFound(err) {
 			app.notFoundResponse(w, r)
@@ -1072,9 +1072,10 @@ func (app *App) DeleteGuardrailConfigurationHandler(w http.ResponseWriter, r *ht
 		return
 	}
 
-	if err := app.repositories.Guardrails.DeleteConfiguration(client, ctx, namespace, name); err != nil {
+	if err := app.repositories.Guardrails.DeleteConfiguration(client, ctx, identity, namespace, name); err != nil {
 		var inUse *repositories.ConfigurationInUseError
 		var notManaged *repositories.NotDashboardManagedError
+		var attachmentsUnavailable *repositories.AttachmentsUnavailableError
 		switch {
 		case apierrors.IsNotFound(err):
 			app.notFoundResponse(w, r)
@@ -1083,6 +1084,11 @@ func (app *App) DeleteGuardrailConfigurationHandler(w http.ResponseWriter, r *ht
 		case errors.As(err, &notManaged):
 			// Matching the update handler: hand-authored ConfigMaps are
 			// visible but not managed by the dashboard.
+			app.forbiddenResponse(w, r, err.Error())
+		case errors.As(err, &attachmentsUnavailable):
+			// Deletion fails closed when attachments cannot be verified:
+			// the requester cannot list servers, so references cannot be
+			// ruled out.
 			app.forbiddenResponse(w, r, err.Error())
 		default:
 			app.serverErrorResponse(w, r, err)
@@ -1146,13 +1152,17 @@ func (app *App) TestGuardrailServerConfigHandler(w http.ResponseWriter, r *http.
 		return
 	}
 
-	allowed, err := client.CanListNemoGuardrails(ctx, identity, namespace)
+	// The primary operation reads one named server — a name-aware review
+	// is the matching gate: resourceNames-scoped grants pass, and the
+	// credential-forwarding test call stays behind the requester's own
+	// authorization.
+	allowed, err := client.CanGetNemoGuardrails(ctx, identity, namespace, serverName)
 	if err != nil {
 		app.serverErrorResponse(w, r, err)
 		return
 	}
 	if !allowed {
-		app.forbiddenResponse(w, r, fmt.Sprintf("user is not allowed to list NemoGuardrails in namespace %s", namespace))
+		app.forbiddenResponse(w, r, fmt.Sprintf("user is not allowed to get guardrails server %s in namespace %s", serverName, namespace))
 		return
 	}
 

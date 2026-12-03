@@ -46,6 +46,9 @@ type guardrailsFakeClient struct {
 	// allowUpdateOverride decouples update permission from allowCreate,
 	// for create-only / update-only permission combinations.
 	allowUpdateOverride *bool
+	// denyServerListReview denies only the NemoGuardrails list review,
+	// simulating a caller who can list ConfigMaps but not servers.
+	denyServerListReview bool
 }
 
 func (f *guardrailsFakeClient) ListConfigMapsByLabel(_ context.Context, namespace string, labelSelector string) ([]corev1.ConfigMap, error) {
@@ -98,7 +101,7 @@ func (f *guardrailsFakeClient) ValidateRequesterToken(_ context.Context, _ *kube
 }
 
 func (f *guardrailsFakeClient) CanListNemoGuardrails(_ context.Context, _ *kubernetes.RequestIdentity, _ string) (bool, error) {
-	return f.allowList, nil
+	return f.allowList && !f.denyServerListReview, nil
 }
 
 func (f *guardrailsFakeClient) ListInferenceServices(_ context.Context, _ string) ([]unstructured.Unstructured, error) {
@@ -1644,6 +1647,24 @@ func TestDeleteGuardrailConfigurationHandler(t *testing.T) {
 		client := &guardrailsFakeClient{allowList: true, allowDelete: true}
 		recorder, _ := performGuardrailsRequest(t, client, http.MethodDelete, "/api/v1/guardrails/configurations/missing?namespace=test-ns", nil)
 		assert.Equal(t, http.StatusNotFound, recorder.Code)
+	})
+
+	t.Run("fails closed when the server list review is denied", func(t *testing.T) {
+		// A caller who can delete ConfigMaps but cannot list servers
+		// cannot have attachments verified: the delete is refused with a
+		// permission denial before any ConfigMap is touched.
+		client := &guardrailsFakeClient{
+			configMaps:           []corev1.ConfigMap{userTemplate},
+			allowList:            true,
+			allowDelete:          true,
+			denyServerListReview: true,
+		}
+		recorder, _ := performGuardrailsRequest(t, client, http.MethodDelete, "/api/v1/guardrails/configurations/my-template?namespace=test-ns", nil)
+		// The response body is intentionally generic (matching every
+		// other permission denial); the detailed reason is logged
+		// server-side only.
+		assert.Equal(t, http.StatusForbidden, recorder.Code)
+		require.Len(t, client.configMaps, 1, "the configuration must not be deleted")
 	})
 }
 

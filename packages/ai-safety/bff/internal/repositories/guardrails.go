@@ -86,6 +86,7 @@ func (r *GuardrailsRepository) GetTemplates(
 func (r *GuardrailsRepository) GetConfigurations(
 	client k8s.KubernetesClientInterface,
 	ctx context.Context,
+	identity *k8s.RequestIdentity,
 	namespace string,
 ) ([]models.GuardrailConfiguration, error) {
 	configMaps, err := client.ListConfigMapsByLabel(ctx, namespace, constants.GuardrailsConfigurationLabel)
@@ -100,7 +101,7 @@ func (r *GuardrailsRepository) GetConfigurations(
 	// it. A user who can read ConfigMaps but not list NemoGuardrails still
 	// gets their configurations — the attachment column is reported as
 	// unavailable instead of failing the whole response.
-	serverRefs, attachmentsUnavailable, err := r.configMapServerReferencesBestEffort(client, ctx, namespace)
+	serverRefs, attachmentsUnavailable, err := r.configMapServerReferencesBestEffort(client, ctx, identity, namespace)
 	if err != nil {
 		return nil, err
 	}
@@ -124,6 +125,7 @@ func (r *GuardrailsRepository) GetConfigurations(
 func (r *GuardrailsRepository) GetConfiguration(
 	client k8s.KubernetesClientInterface,
 	ctx context.Context,
+	identity *k8s.RequestIdentity,
 	namespace, name string,
 ) (*models.GuardrailConfigurationDetail, error) {
 	configMap, err := client.GetConfigMap(ctx, namespace, name)
@@ -144,7 +146,7 @@ func (r *GuardrailsRepository) GetConfiguration(
 
 	// Same best-effort attachment lookup as the list endpoint: an
 	// unreadable server list must not hide a readable configuration.
-	serverRefs, attachmentsUnavailable, err := r.configMapServerReferencesBestEffort(client, ctx, namespace)
+	serverRefs, attachmentsUnavailable, err := r.configMapServerReferencesBestEffort(client, ctx, identity, namespace)
 	if err != nil {
 		return nil, err
 	}
@@ -194,14 +196,25 @@ func (r *GuardrailsRepository) configMapServerReferences(
 
 // configMapServerReferencesBestEffort is the read-path variant of
 // configMapServerReferences: a user who can read ConfigMaps but cannot
-// list NemoGuardrails (Forbidden) still gets their configurations, with
-// attachment information reported as unavailable rather than failing the
-// whole response. Any other error still propagates.
+// list NemoGuardrails still gets their configurations, with attachment
+// information reported as unavailable rather than failing the whole
+// response. The list permission is pre-checked with a SelfSubjectAccessReview
+// so the enrichment is skipped before any server data is read; a Forbidden
+// from the list itself is still degraded the same way as defense in depth.
+// Any other error still propagates.
 func (r *GuardrailsRepository) configMapServerReferencesBestEffort(
 	client k8s.KubernetesClientInterface,
 	ctx context.Context,
+	identity *k8s.RequestIdentity,
 	namespace string,
 ) (map[string][]string, bool, error) {
+	allowed, err := client.CanListNemoGuardrails(ctx, identity, namespace)
+	if err != nil || !allowed {
+		// A failed review cannot distinguish denied from broken — treat
+		// the attachment data as unavailable rather than leaking server
+		// names or failing the whole response.
+		return map[string][]string{}, true, nil
+	}
 	refs, err := r.configMapServerReferences(client, ctx, namespace)
 	if err == nil {
 		return refs, false, nil
@@ -324,6 +337,21 @@ type ConfigurationInUseError struct {
 	Servers []string
 }
 
+// AttachmentsUnavailableError reports that the requester cannot list
+// guardrails servers, so attachment references cannot be verified before
+// a destructive operation. The operation fails closed rather than
+// proceeding on unverified attachment state.
+type AttachmentsUnavailableError struct {
+	Namespace string
+}
+
+func (e *AttachmentsUnavailableError) Error() string {
+	return fmt.Sprintf(
+		"cannot verify configuration attachments: user is not allowed to list guardrails servers in namespace %s",
+		e.Namespace,
+	)
+}
+
 func (e *ConfigurationInUseError) Error() string {
 	return fmt.Sprintf(
 		"guardrail configuration %s is attached to server(s) %s; remove it from the server(s) before deleting",
@@ -333,6 +361,7 @@ func (e *ConfigurationInUseError) Error() string {
 func (r *GuardrailsRepository) DeleteConfiguration(
 	client k8s.KubernetesClientInterface,
 	ctx context.Context,
+	identity *k8s.RequestIdentity,
 	namespace, name string,
 ) error {
 	configMap, err := client.GetConfigMap(ctx, namespace, name)
@@ -359,9 +388,18 @@ func (r *GuardrailsRepository) DeleteConfiguration(
 	}
 
 	// A configuration referenced by a server's nemoConfigs cannot be
-	// deleted; detach it first so the server does not break. The reference
-	// lookup fails closed — an unreadable server list is an error, not an
-	// empty one.
+	// deleted; detach it first so the server does not break. The list
+	// permission is pre-checked so a user who cannot list servers gets an
+	// explicit denial instead of an opaque list failure, and the reference
+	// lookup itself fails closed — an unreadable server list is an error,
+	// not an empty one.
+	listAllowed, err := client.CanListNemoGuardrails(ctx, identity, namespace)
+	if err != nil {
+		return err
+	}
+	if !listAllowed {
+		return &AttachmentsUnavailableError{Namespace: namespace}
+	}
 	serverRefs, err := r.configMapServerReferences(client, ctx, namespace)
 	if err != nil {
 		return err
@@ -1095,13 +1133,6 @@ func railFlowName(flow string) string {
 	return strings.TrimSpace(strings.SplitN(flow, " $", 2)[0])
 }
 
-// validateTemplateRails checks a config.yaml's rail flow names, rails.config
-// keys and self-check prompt requirements against the server's known
-// vocabulary, so mistakes surface at save time with a precise message
-// instead of as a generic guardrail load failure at deploy or test time.
-// The server ignores unknown rails.config keys (a typo silently disables a
-// rail's configuration) and rejects unknown flows and missing self-check
-// prompts at config load.
 // cloneConfigMapData deep-copies a ConfigMap's string data.
 func cloneConfigMapData(data map[string]string) map[string]string {
 	if data == nil {
@@ -1172,6 +1203,12 @@ func collectPromptTasks(parsed map[string]interface{}, tasks map[string]bool) {
 	}
 }
 
+// validateTemplateRails checks a config.yaml's rail flow names, rails.config
+// keys and self-check prompt requirements against the server's known
+// vocabulary, so mistakes surface at save time with a precise message
+// instead of as a generic guardrail load failure at deploy or test time.
+// The server ignores unknown rails.config keys (a typo silently disables a
+// rail's configuration) and rejects unknown flows and missing self-check
 // validateTemplateRails checks a config.yaml's rail flow names, rails.config
 // keys and self-check prompt requirements against the server's known
 // vocabulary, so mistakes surface at save time with a precise message
