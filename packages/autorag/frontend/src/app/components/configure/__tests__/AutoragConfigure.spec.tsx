@@ -1695,7 +1695,7 @@ describe('AutoragConfigure', () => {
       expect(screen.queryByTestId('maas-models-error')).not.toBeInTheDocument();
       fireEvent.click(screen.getByTestId('select-models-button'));
       expect(screen.getByTestId('autorag-models-error-helper')).toHaveTextContent(
-        'MaaS models could not be loaded. Choose another access option or try again.',
+        'Failed to load models. Choose another access option or try again.',
       );
       expect(mockNotificationError).not.toHaveBeenCalledWith(
         'Failed to load models',
@@ -1766,7 +1766,7 @@ describe('AutoragConfigure', () => {
 
       fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
       expect(screen.getByTestId('autorag-models-error-helper')).toHaveTextContent(
-        'MaaS models could not be loaded. Choose another access option or try again.',
+        'Failed to load models. Choose another access option or try again.',
       );
       expect(screen.getByTestId('experiment-settings-save')).toBeDisabled();
 
