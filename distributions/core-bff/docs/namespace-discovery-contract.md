@@ -38,8 +38,10 @@ OpenShift: a project member now gets the same answer from this lookup that a dir
 
 ## Candidates
 
-Candidates only propose names. **No source grants anything**: a candidate is returned only after
-the caller's own reviews allow at least one action in it.
+Candidates only propose names. **No source grants anything**: a candidate is returned only when
+the caller's own review allows `get` on that Namespace, the rule of the unified project selector
+and of `GET /api/v1/namespaces/{name}` ([RHAI-130088](https://redhat.atlassian.net/browse/RHAI-130088)).
+Serving permissions never make a namespace visible; they only decide its actions.
 
 | Order | Source                          | When                                            | `source`       |
 | ----- | ------------------------------- | ----------------------------------------------- | -------------- |
@@ -62,12 +64,13 @@ and the listing is partial.
 Discovery never uses the dashboard service account. Every candidate and every decision comes from
 the caller's own credentials, so the service account needs no permission on `namespaces` (see the
 [bootstrap contract](./bootstrap-contract.md#service-account-permissions)). A caller who can
-neither list namespaces nor reach a configured candidate can still open a project by name: the UI
-looks it up with `GET /api/v1/namespace-access/{name}` (or sends it as a `namespace` query
-parameter), and it is returned only if the caller's reviews allow it.
+neither list namespaces nor reach a configured candidate can still enter a project by name (the
+unified project selector's **Add project**): the UI looks it up with
+`GET /api/v1/namespace-access/{name}` (or sends it as a `namespace` query parameter), and it is
+returned only if the caller may `get` it.
 
 The RHAII bundle (`manifests/distributions/rhaii`) sets no `NAMESPACE_CANDIDATES`, so on it such a
-caller starts from an empty list and opens projects by name; the UI also re-checks their stored and
+caller starts from an empty list and enters projects by name; the UI also re-checks their stored and
 recent projects. An install that knows its RHAII namespaces sets `NAMESPACE_CANDIDATES` to list
 them. Granting the service account anything on `namespaces` is not part of this contract; the
 bundle's final RBAC is owned by [RHAI-50761](https://redhat.atlassian.net/browse/RHAI-50761).
@@ -87,8 +90,9 @@ a named one: authorizers such as webhooks may decide per namespace, so a cluster
 not prove access in any particular namespace. The only namespace-less review is the cluster-scoped
 `list namespaces` that picks the candidate source.
 
-The reviews the actions depend on run first. A namespace where none of them enables an action is
-not returned, and its remaining reviews are skipped.
+The `get` on the Namespace runs first. A namespace where it is denied is not returned, and none of
+its other reviews run; one where it fails is undecided and reported in `issues`. Every returned
+namespace gets the whole matrix, and its actions may all be `false`.
 
 | Key (`<group>/<resource>`)                     | Verbs                                                   | Why                                                                                                                                                                                                                                                          |
 | ---------------------------------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -99,7 +103,7 @@ not returned, and its remaining reviews are skipped.
 | `core/serviceaccounts`                         | `get` `create`                                          | The token ServiceAccount, created when missing                                                                                                                                                                                                               |
 | `rbac.authorization.k8s.io/roles`              | `get` `create`                                          | The Role that lets the token read its model, created when missing                                                                                                                                                                                            |
 | `rbac.authorization.k8s.io/rolebindings`       | `get` `create`                                          | The RoleBinding to that Role, created when missing                                                                                                                                                                                                           |
-| `core/namespaces`                              | `get` (on the namespace itself)                         | Whether display name and phase can be read                                                                                                                                                                                                                   |
+| `core/namespaces`                              | `get` (on the namespace itself)                         | Whether the namespace is returned at all; always `allowed` in a returned namespace                                                                                                                                                                           |
 
 Cleanup of owned Secrets after a delete is Kubernetes garbage collection and needs no caller
 permission; `delete` on Secrets covers explicit cleanup only. On clusters that enable the
@@ -144,8 +148,9 @@ reason, so the review is `denied` unless something else allows it.
 | `manageTokenAuth` | `createTokenAuth`, plus `secrets` `list`, `update`, `delete`. What managing the tokens of an existing deployment needs: they are listed, replaced on every save, and deleted when removed                                                                                                                                                                                                                                                                                                              |
 
 An action is `true` only when every review it needs is `allowed`; a `denied` or `error` review
-hides it. A namespace is returned when at least one action is `true`. Admin flags, admission,
-dashboard labels and unrelated permissions (for example `pods` alone) never enable an action.
+hides it. Admin flags, admission, dashboard labels and unrelated permissions (for example `pods`
+alone) never enable an action. A namespace the caller may `get` is returned even with no action:
+it is selectable, and its actions decide what the UI offers there.
 
 Actions are decided per namespace, not per deployment: `edit` requires the Hugging Face token
 ServiceAccount and Secret reads, and the config writes, even where no deployment uses a Hugging
@@ -172,11 +177,11 @@ both token actions require it; a create-only deployer gets `deploy` without toke
 | Situation                                                                                                                                                                                                | List endpoint                                                                                                                                | Single endpoint                            |
 | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
 | Authorized namespaces found                                                                                                                                                                              | 200, `namespaces: [...]`                                                                                                                     | 200                                        |
-| No candidates, or every candidate denied                                                                                                                                                                 | 200, `namespaces: []`, `complete: true`                                                                                                      | 403                                        |
-| Namespace does not exist, caller cannot read namespaces                                                                                                                                                  | not listed                                                                                                                                   | 403 (same as denied)                       |
-| Namespace does not exist, caller holds cluster-wide grants on matrix resources but no `get namespaces`                                                                                                   | listed with `phase: Unknown`                                                                                                                 | 200 with `phase: Unknown`                  |
-| Namespace does not exist, caller may read it                                                                                                                                                             | not listed                                                                                                                                   | 404                                        |
-| Some reviews or a source failed, and at least one candidate was decided (authorized, denied or not found; a candidate is denied when no action is possible even if every failed review had been allowed) | 200, `complete: false`, `issues` lists codes and counts, including failures in namespaces that are still returned; `namespaces` may be empty | 503 if no action could be decided          |
+| No candidates, or `get` denied on every candidate                                                                                                                                                        | 200, `namespaces: []`, `complete: true`                                                                                                      | 403                                        |
+| Caller may `get` the namespace but no action is allowed                                                                                                                                                  | listed, every action `false`                                                                                                                 | 200, every action `false`                  |
+| Namespace does not exist, `get` denied (whatever the caller's other grants)                                                                                                                              | not listed                                                                                                                                   | 403 (same as denied)                       |
+| Namespace does not exist, caller may `get` it                                                                                                                                                            | not listed                                                                                                                                   | 404                                        |
+| Some reviews or a source failed, and at least one candidate was decided (returned, denied or not found; a candidate is decided once its `get` review is)                                                 | 200, `complete: false`, `issues` lists codes and counts, including failures in namespaces that are still returned; `namespaces` may be empty | 503 if the `get` review failed             |
 | Nothing could be decided: every candidate's reviews failed, or there were no candidates and a source failed                                                                                              | 503 `SERVICE_UNAVAILABLE`, `error.issues` lists the codes and counts                                                                         | 503                                        |
 | More than 200 candidates with `source: candidates`                                                                                                                                                       | 200, `complete: false`, requested names first then the rest by name, `CANDIDATES_TRUNCATED`                                                  | n/a                                        |
 | Request deadline (25 s) expired                                                                                                                                                                          | pending reviews count as failed, `DISCOVERY_DEADLINE_EXCEEDED`; 200 or 503 by the rows above                                                 | 503, even if an action was already allowed |
@@ -196,9 +201,9 @@ candidates. That fallback is safe because candidates grant nothing.
 ## Phase
 
 `phase` is always present. It is the namespace's `status.phase` (`Active` or `Terminating`)
-when the namespace object could be read, and `Unknown` when the caller is authorized in the
-namespace but may not `get` the Namespace object. An `Unknown` namespace is usable: the UI offers
-it and labels it by its name, since `displayName` is then absent.
+when the namespace object could be read, and `Unknown` only when the caller may `get` it but
+reading it failed (`NAMESPACE_READ_FAILED`). An `Unknown` namespace is usable: the UI offers it and
+labels it by its name, since `displayName` is then absent.
 
 `isAiProject` follows the rule of `/api/v1/namespaces`: true only when the `opendatahub.io/dashboard`
 label is exactly `true`. It is omitted when the namespace object could not be read (`phase:
@@ -228,14 +233,15 @@ falls back to `GET /api/v1/namespaces` and its lookup, unchanged. With discovery
   is dropped too, but the shared working-project storage is never cleared by a failed lookup. Each one a lookup verifies is added with its actions. When the initial load is
   partial, the page reports itself loaded once those lookups end, or after 30 seconds, and later
   lookups still add projects; a listing that turns partial later never takes back a loaded page.
-  While the listing is incomplete, the deployments page header offers **Open project by name**,
-  and the **No projects** and **Deploy model** empty states offer the same lookup
-  (`findProject` on `ProjectsContext`). Only a project the caller may browse becomes the working
-  project.
-- `projects` and `modelServingProjects` hold only namespaces with `actions.view`: listing
-  deployments in a create-only namespace would fail. A create-only namespace is still a deployment
-  target, and a caller with only such namespaces gets the deployments page's **Deploy model**
-  empty state instead of **No projects**.
+  Entering any other name is the unified project selector's **Add project**; the deployments
+  page adds no entry point of its own.
+- `projects` holds every namespace discovery returns, so any of them can be the working project.
+  `modelServingProjects` holds those with `actions.view`, and the deployments page lists and
+  watches deployments only where `getProjectDeploymentActions` reports `canView`: listing
+  deployments in a create-only namespace would fail. Selecting a namespace without `view` shows
+  the **Deploy model** empty state for it (the button is disabled, with a reason, unless it is a
+  deployment target), and with **All projects** selected a caller who may view none but deploy
+  somewhere gets the same state instead of **No projects**.
 - The deployments page needs only `view` to list a project's models. Pod and config reads only add
   details, so where the host reports actions for the project (RHAII with discovery) a denied Pod
   read is not a page error, and a denied config read is not one while Edit is not offered. With
@@ -250,7 +256,7 @@ falls back to `GET /api/v1/namespaces` and its lookup, unchanged. With discovery
 - RHAII's Kubernetes transport rejects with k8s-core's `K8sStatusError`, as the ODH frontend does,
   so the packages' status checks work: a `404` before creating a missing token ServiceAccount, Role
   or RoleBinding, and a `403` on an optional read.
-- `getProjectDeploymentActions` on `ProjectsContext` carries `actions.edit`, `actions.startStop`,
+- `getProjectDeploymentActions` on `ProjectsContext` carries `actions.view`, `actions.edit`, `actions.startStop`,
   `actions.delete`, `actions.createTokenAuth` and `actions.manageTokenAuth`. The deployments table
   offers Edit only with `edit`, Start and Stop (including Stop in the status modal) only with
   `startStop`, and Delete only with `delete`.
@@ -281,15 +287,15 @@ falls back to `GET /api/v1/namespaces` and its lookup, unchanged. With discovery
   `deploymentTargetProjects` on `ProjectsContext`; the model deployment wizard's project selector,
   its check of a target passed in by navigation, and the **Deploy model** buttons (disabled with a
   reason in a project that is not a target, or when there is none) use that subset. `projects` keeps every
-  namespace for browsing. A host that does not set the field keeps today's behaviour.
+  namespace for selection. A host that does not set the field keeps today's behaviour.
 - Waiting for a newly created project polls discovery and, when the listing is partial and the
   project is not in it, looks it up by name. A partial result is merged with the projects already
   known (manual entry, remembered selections) and marks the listing partial.
 
 ## Cost
 
-For each candidate, the 23 action reviews; for a namespace that is returned, 2 more matrix reviews
-plus the named `get` (26 in all), and one namespace read when permitted. Reviews run concurrently
+For each candidate, the `get` on its Namespace; for a namespace that is returned, the 25 matrix
+reviews too (26 in all), and one namespace read. Reviews run concurrently
 with at most 16 in flight per request, which is what bounds the load on the API server, and at
 most 16 namespaces are evaluated at a time, which bounds the request's goroutines. Namespaces not
 started when the request is cancelled or its deadline passes count as failed reviews. The
@@ -297,8 +303,8 @@ caller's per-request client allows 400 requests per second (burst 800) instead o
 default, which would otherwise throttle discovery to minutes. A request from configured
 candidates evaluates at most 200 of them; a caller's own cluster list is not
 capped. Every request stops after 25 seconds, below the server's 60-second write timeout. At the client
-rate that bounds one request to roughly 10,000 reviews: about 390 namespaces the caller can use, or
-about 440 they cannot, fewer when authorizer webhooks are slow. Beyond that the listing is partial,
+rate that bounds one request to roughly 10,000 reviews: about 390 namespaces the caller can get, or
+far more they cannot, fewer when authorizer webhooks are slow. Beyond that the listing is partial,
 and the remaining namespaces can still be entered by name. Results are
 not cached server-side; the response carries the per-identity no-store headers from the bootstrap
 contract.
