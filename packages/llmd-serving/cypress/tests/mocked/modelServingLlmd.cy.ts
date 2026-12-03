@@ -930,6 +930,7 @@ describe('Model Serving LLMD', () => {
 
       // Step 3: Advanced Options — gateway multi-select should be visible
       modelServingWizard.findGatewaySelect().should('exist');
+      cy.wait('@getGateways').its('request.query.namespace').should('equal', 'test-project');
       modelServingWizard.findGatewaySelectOption('test-gateway | gateway-ns').click();
       modelServingWizard.findGatewaySelect().closeSelectMenu();
 
@@ -1089,6 +1090,7 @@ describe('Model Serving LLMD', () => {
       modelServingWizardEdit.findNextButton().should('be.enabled').click();
 
       // Step 3: Advanced Options — verify gateway is pre-populated with existing value
+      cy.wait('@getGateways').its('request.query.namespace').should('equal', 'test-project');
       modelServingWizardEdit.findGatewaySelect().should('contain.text', 'existing-gw | gw-ns');
 
       // Replace the existing gateway with a different one (remove chip, then select)
