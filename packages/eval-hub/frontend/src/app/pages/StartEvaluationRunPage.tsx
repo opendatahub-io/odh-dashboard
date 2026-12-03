@@ -48,6 +48,7 @@ import { useInferenceServices } from '~/app/hooks/useInferenceServices';
 import { useProjectDisplayName } from '~/app/hooks/useProjectDisplayName';
 import FormGroupLabel from '~/app/components/FormGroupLabel';
 import ContextBreadcrumb from '~/app/components/ContextBreadcrumb';
+import EvalHubFormProjectChangeHandler from '~/app/components/EvalHubFormProjectChangeHandler';
 import LabelHelpPopover from '~/app/components/LabelHelpPopover';
 import BenchmarkTestDataRefFields from '~/app/components/BenchmarkTestDataRefFields';
 import BenchmarkThresholdField from '~/app/components/BenchmarkThresholdField';
@@ -678,6 +679,7 @@ const StartEvaluationRunPage: React.FC<StartEvaluationRunPageProps> = ({
       loaded
       empty={false}
     >
+      <EvalHubFormProjectChangeHandler />
       <PageSection hasBodyWrapper={false} isFilled>
         <Content
           component="h1"

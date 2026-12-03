@@ -899,7 +899,6 @@ const WorkingProjectModal: React.FC<
                                         maxLines={2}
                                         tooltipMaxLines={20}
                                         content={getProjectDescription?.(name) || 'No description'}
-                                        tabIndex={0}
                                         data-testid={`working-project-description-${name}`}
                                       />
                                     </Content>

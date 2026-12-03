@@ -1,5 +1,13 @@
 import * as React from 'react';
-import { Content, EmptyState, EmptyStateBody, Flex, FlexItem } from '@patternfly/react-core';
+import {
+  Content,
+  EmptyState,
+  EmptyStateBody,
+  EmptyStateVariant,
+  Flex,
+  FlexItem,
+} from '@patternfly/react-core';
+import { ExclamationCircleIcon, SearchIcon } from '@patternfly/react-icons';
 import { Navigate, Outlet, useLocation, useParams } from 'react-router-dom';
 import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { useWorkingProjectRouteSync } from '@odh-dashboard/plugin-core/routing';
@@ -7,6 +15,7 @@ import {
   requiresWorkingProjectSelection,
   useWorkingProject,
   WorkingProjectStatusValue,
+  WorkingProjectStatusLabelValue,
 } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import { ApplicationsPage } from '@odh-dashboard/ui-core';
 import { ProjectIconWithSize } from '@odh-dashboard/internal/concepts/projects/ProjectIconWithSize';
@@ -30,9 +39,14 @@ type ApplicationPageRenderState = Pick<ApplicationPageProps, EmptyStateProps>;
 const EvalHubCoreLoader: React.FC<EvalHubCoreLoaderProps> = ({ getInvalidRedirectPath }) => {
   const { namespace } = useParams<{ namespace: string }>();
   const { pathname } = useLocation();
-  const isProjectLandingPage =
-    !!namespace &&
-    pathname.replace(/\/+$/, '') === getInvalidRedirectPath(namespace).replace(/\/+$/, '');
+  const projectPath = namespace ? getInvalidRedirectPath(namespace).replace(/\/+$/, '') : '';
+  const normalizedPathname = pathname.replace(/\/+$/, '');
+  const isProjectListPage =
+    !!projectPath &&
+    (normalizedPathname === projectPath ||
+      normalizedPathname === `${projectPath}/collections` ||
+      (normalizedPathname.startsWith(`${projectPath}/collections/`) &&
+        normalizedPathname.slice(`${projectPath}/collections/`.length).split('/').length === 1));
   const isUnifiedProjectSelectorEnabled = useIsAreaAvailable(
     SupportedArea.UNIFIED_PROJECT_SELECTOR,
   ).status;
@@ -62,19 +76,25 @@ const EvalHubCoreLoader: React.FC<EvalHubCoreLoaderProps> = ({ getInvalidRedirec
     selectProject,
     enabled: isUnifiedProjectSelectorEnabled,
     getProjectPath: getInvalidRedirectPath,
-    // Keep the landing page tab, but discard resource IDs and creation selections on other routes.
-    preserveRouteState: isProjectLandingPage,
+    // List routes are project-independent; detail IDs and form selections are not.
+    preserveRouteState: isProjectListPage,
     registerProjectRouteSync,
   });
 
   let renderStateProps: ApplicationPageRenderState & { children?: React.ReactNode };
   if (isWorkingProjectLoading) {
-    renderStateProps = { empty: true };
+    renderStateProps = { empty: false };
   } else if (isProjectSourceUnavailable) {
     renderStateProps = {
       empty: true,
       emptyStatePage: (
-        <EmptyState titleText="Projects unavailable" headingLevel="h2">
+        <EmptyState
+          titleText={WorkingProjectStatusLabelValue[workingProjectStatus]}
+          headingLevel="h2"
+          variant={EmptyStateVariant.lg}
+          icon={ExclamationCircleIcon}
+          data-testid="eval-hub-projects-unavailable"
+        >
           <EmptyStateBody>Unable to load projects. Try again later.</EmptyStateBody>
         </EmptyState>
       ),
@@ -109,7 +129,13 @@ const EvalHubCoreLoader: React.FC<EvalHubCoreLoaderProps> = ({ getInvalidRedirec
       renderStateProps = {
         empty: true,
         emptyStatePage: (
-          <EmptyState titleText="Select a project to begin" headingLevel="h2">
+          <EmptyState
+            titleText={WorkingProjectStatusLabelValue[workingProjectStatus]}
+            headingLevel="h2"
+            variant={EmptyStateVariant.lg}
+            icon={SearchIcon}
+            data-testid="eval-hub-select-project"
+          >
             <EmptyStateBody>Choose a project from the project selector to continue.</EmptyStateBody>
           </EmptyState>
         ),

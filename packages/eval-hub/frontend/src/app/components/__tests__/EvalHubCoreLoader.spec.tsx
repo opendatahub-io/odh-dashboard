@@ -338,9 +338,9 @@ describe('EvalHubCoreLoader', () => {
       });
       renderWithRouter('/', mockGetRedirectPath);
       expect(location.pathname).toBe('/');
-      expect(
-        screen.getByRole('heading', { name: 'Select a project to begin' }),
-      ).toBeInTheDocument();
+      expect(screen.getByTestId('eval-hub-select-project')).toHaveTextContent(
+        'No project selected',
+      );
       expect(screen.queryByTestId('header-content')).not.toBeInTheDocument();
     });
 
@@ -416,19 +416,32 @@ describe('EvalHubCoreLoader', () => {
         activeProject: null,
       });
       renderWithRouter('/project-a', mockGetRedirectPath);
-      expect(screen.getByRole('heading', { name: 'Projects unavailable' })).toBeInTheDocument();
+      expect(screen.getByTestId('eval-hub-projects-unavailable')).toHaveTextContent(
+        'Projects unavailable',
+      );
       expect(screen.queryByTestId('eval-hub-no-projects')).not.toBeInTheDocument();
       expect(screen.queryByTestId('eval-hub-invalid-project')).not.toBeInTheDocument();
       expect(screen.queryByTestId('outlet-content')).not.toBeInTheDocument();
     });
 
-    it.each(['?tab=gallery', '?tab=evaluate', '?tab=runs', '/?tab=runs', ''])(
-      'should preserve the landing page tab and reset child state on project switch from %s',
+    it.each([
+      '?tab=gallery',
+      '?tab=evaluate',
+      '?tab=runs',
+      '/?tab=runs',
+      '',
+      '/collections',
+      '/collections/',
+      '/collections/model',
+      '/collections/model?search=benchmark#collections',
+    ])(
+      'should preserve list routes and reset child state on project switch from %s',
       async (suffix) => {
         const path = `/evaluation/project-a${suffix}`;
         const entry = {
           pathname: new URL(path, 'http://localhost').pathname,
           search: new URL(path, 'http://localhost').search,
+          hash: new URL(path, 'http://localhost').hash,
           state: { collection: { resource: { id: 'collection-a' } } },
         };
         const view = render(
@@ -447,11 +460,10 @@ describe('EvalHubCoreLoader', () => {
         );
 
         await waitFor(() =>
-          expect(location.pathname).toBe(
-            `/evaluation/project-b${suffix.startsWith('/') ? '/' : ''}`,
-          ),
+          expect(location.pathname).toBe(entry.pathname.replace('/project-a', '/project-b')),
         );
         expect(location.search).toBe(entry.search);
+        expect(location.hash).toBe(entry.hash);
         expect(location.state).toBeNull();
         expect(screen.getByTestId('project-selection')).toHaveValue('');
       },
