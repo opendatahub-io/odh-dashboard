@@ -216,6 +216,52 @@ describe('DeploymentsTableRow', () => {
     expect(onDelete).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['update', 'Edit'],
+    ['delete', 'Delete'],
+  ])('should retry a failed %s access review when the menu reopens', async (verb, action) => {
+    let firstAttempt = true;
+    const checkAccess = jest.fn<Promise<boolean>, Parameters<HostApiCoreServices['checkAccess']>>(
+      async ({ verb: requestedVerb }) => {
+        if (requestedVerb === verb && firstAttempt) {
+          firstAttempt = false;
+          throw new Error('Access review unavailable');
+        }
+        return requestedVerb === verb;
+      },
+    );
+    renderWithRouter(
+      <DeploymentAccessHost checkAccess={checkAccess}>
+        <table>
+          <tbody>
+            <DeploymentRow
+              deployment={mockDeployment()}
+              platformColumns={[]}
+              onDelete={onDelete}
+              rowIndex={0}
+            />
+          </tbody>
+        </table>
+      </DeploymentAccessHost>,
+    );
+
+    const toggle = screen.getByRole('button', { name: 'Kebab toggle' });
+    await act(async () => fireEvent.click(toggle));
+    expect(checkAccess).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('menuitem', { name: action })).toHaveAttribute('aria-disabled', 'true');
+
+    await act(async () => fireEvent.keyDown(toggle, { key: 'Escape' }));
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(checkAccess).toHaveBeenCalledTimes(2);
+
+    await act(async () => fireEvent.click(toggle));
+    expect(checkAccess.mock.calls.map(([attrs]) => attrs.verb)).toEqual(['update', 'delete', verb]);
+    expect(screen.getByRole('menuitem', { name: action })).not.toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+  });
+
   it('should show progress until start and stop access is reviewed', async () => {
     const deployment = mockDeployment({
       status: {

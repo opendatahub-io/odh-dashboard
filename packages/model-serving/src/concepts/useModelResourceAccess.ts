@@ -26,6 +26,7 @@ export const useModelResourceAccess = ({
   loaded: boolean;
   denied?: boolean;
   reason?: string;
+  retry?: () => void;
 } => {
   const api = useModelResourceApi();
   const deploymentApi =
@@ -76,5 +77,6 @@ export const useModelResourceAccess = ({
     loaded: review.loaded,
     denied: review.loaded && !review.allowed && !review.error,
     reason,
+    retry: review.retry,
   };
 };
