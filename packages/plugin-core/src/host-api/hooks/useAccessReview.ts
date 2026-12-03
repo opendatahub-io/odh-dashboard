@@ -4,14 +4,15 @@ import { HostApiCoreContext } from '../HostApiCoreContext';
 
 /**
  * Non-cached access review for the current host and resource attributes.
- * Pending and disabled checks deny access. Failed checks retain the transport error.
+ * Pending and disabled checks deny access. Failed checks retain the transport error and can be retried.
  * Results from superseded requests are discarded.
  */
 export const useAccessReviewResult = (
   resourceAttributes: AccessReviewResourceAttributes,
   shouldRunCheck = true,
-): { allowed: boolean; loaded: boolean; error?: Error } => {
+): { allowed: boolean; loaded: boolean; error?: Error; retry?: () => void } => {
   const { checkAccess } = React.useContext(HostApiCoreContext);
+  const [attempt, retry] = React.useReducer((previous: number) => previous + 1, 0);
   const {
     group = '',
     resource = '',
@@ -26,8 +27,9 @@ export const useAccessReviewResult = (
       checkAccess,
       shouldRunCheck,
       attributes: { group, resource, subresource, verb, name, namespace },
+      attempt,
     }),
-    [checkAccess, shouldRunCheck, group, resource, subresource, verb, name, namespace],
+    [checkAccess, shouldRunCheck, group, resource, subresource, verb, name, namespace, attempt],
   );
   const [result, setResult] = React.useState<{
     request: typeof request;
@@ -63,7 +65,12 @@ export const useAccessReviewResult = (
   }, [request]);
 
   return request.shouldRunCheck && result?.request === request
-    ? { allowed: result.allowed, loaded: true, error: result.error }
+    ? {
+        allowed: result.allowed,
+        loaded: true,
+        error: result.error,
+        retry: result.error ? retry : undefined,
+      }
     : { allowed: false, loaded: false, error: undefined };
 };
 

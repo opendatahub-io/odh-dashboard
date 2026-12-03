@@ -312,7 +312,11 @@ export const DeploymentRow: React.FC<{
                 variant="plain"
                 icon={<RhUiEllipsisVerticalFillIcon />}
                 onClick={(event) => {
-                  setHasOpenedActions(true);
+                  if (!isOpen) {
+                    setHasOpenedActions(true);
+                    editAccess.retry?.();
+                    deleteAccess.retry?.();
+                  }
                   onToggle(event);
                 }}
               />
