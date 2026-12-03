@@ -1,12 +1,5 @@
 import * as z from 'zod';
-import {
-  APIOptions,
-  handleRestFailures,
-  restCREATE,
-  restDELETE,
-  restGET,
-  restPATCH,
-} from 'mod-arch-core';
+import { APIOptions, handleRestFailures, restGET } from 'mod-arch-core';
 import {
   StructuredAssetResponse,
   UnstructuredAssetResponse,
@@ -130,6 +123,10 @@ const labelListResponseSchema = z.object({
   labels: z.array(z.string()),
 });
 
+const labelResponseSchema = z.object({
+  name: z.string(),
+});
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null;
 
@@ -204,33 +201,136 @@ const get = async <T>(path: string, opts: APIOptions = {}, schema?: z.ZodType<T>
   return schema ? parseResponse(response, schema, registryUrl(path)) : response;
 };
 
+const registryFailureMessage = (body: string, status: number): string => {
+  const trimmed = body.trim();
+  if (!trimmed) {
+    return `Request failed with status ${status}`;
+  }
+  try {
+    const parsed: unknown = JSON.parse(trimmed);
+    const registryError = getRegistryError(parsed);
+    if (registryError?.message) {
+      return registryError.message;
+    }
+  } catch {
+    return trimmed;
+  }
+  return trimmed;
+};
+
+export class DataRegistryApiError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'DataRegistryApiError';
+    this.status = status;
+  }
+}
+
+export const registryApiErrorFromResponse = async (
+  response: Response,
+): Promise<DataRegistryApiError> => {
+  const body = await response.text();
+  return new DataRegistryApiError(registryFailureMessage(body, response.status), response.status);
+};
+
+const registryMutation = async (
+  method: 'POST' | 'PATCH' | 'DELETE',
+  path: string,
+  opts: APIOptions,
+  data?: Record<string, unknown>,
+): Promise<Response> => {
+  const headers: Record<string, string> = { ...(opts.headers ?? {}) };
+  if (data) {
+    headers['Content-Type'] = 'application/json;charset=UTF-8';
+  }
+  let response: Response;
+  try {
+    response = await fetch(registryUrl(path), {
+      method,
+      headers,
+      body: data ? JSON.stringify(data) : undefined,
+      signal: opts.signal,
+    });
+  } catch (error) {
+    if (error instanceof Error && error.name === 'AbortError') {
+      throw error;
+    }
+    throw new Error(error instanceof Error ? error.message : 'Error communicating with server');
+  }
+  if (!response.ok) {
+    throw await registryApiErrorFromResponse(response);
+  }
+  return response;
+};
+
+const readSuccessfulJson = async (response: Response): Promise<unknown> => {
+  const body = await response.text();
+  if (!body) {
+    return undefined;
+  }
+  try {
+    const parsed: unknown = JSON.parse(body);
+    return parsed;
+  } catch {
+    throw new Error('Invalid response format');
+  }
+};
+
 const create = async <T>(
   path: string,
   data: Record<string, unknown>,
   opts: APIOptions = {},
   schema?: z.ZodType<T>,
 ): Promise<T> => {
-  const response = await handleRegistryRequest(
-    restCREATE<T>('', registryUrl(path), data, {}, opts),
-  );
-  return schema ? parseResponse(response, schema, registryUrl(path)) : response;
+  const response = await registryMutation('POST', path, opts, data);
+  const parsed = await readSuccessfulJson(response);
+  const registryError = getRegistryError(parsed);
+  if (registryError) {
+    const code = Number(registryError.code);
+    if (Number.isInteger(code)) {
+      throw new DataRegistryApiError(registryError.message, code);
+    }
+    throw new Error(registryError.message);
+  }
+  if (!schema) {
+    throw new Error('Invalid response format');
+  }
+  return parseResponse(parsed, schema, registryUrl(path));
 };
 
-const patch = (path: string, data: Record<string, unknown>, opts: APIOptions = {}): Promise<void> =>
-  handleRegistryRequest(
-    restPATCH<unknown>('', registryUrl(path), data, {}, { ...opts, parseJSON: false }),
-  ).then(() => undefined);
+const patch = async (
+  path: string,
+  data: Record<string, unknown>,
+  opts: APIOptions = {},
+): Promise<void> => {
+  await registryMutation('PATCH', path, opts, data);
+};
 
-const remove = (path: string, opts: APIOptions = {}): Promise<void> =>
-  handleRegistryRequest(
-    restDELETE<unknown>('', registryUrl(path), {}, {}, { ...opts, parseJSON: false }),
-  ).then(() => undefined);
+const remove = async (path: string, opts: APIOptions = {}): Promise<void> => {
+  await registryMutation('DELETE', path, opts);
+};
 
 const encodedPath = (...parts: string[]): string => parts.map(encodeURIComponent).join('/');
 
 const asRequestBody = (data: object): Record<string, unknown> => ({ ...data });
 
+const numericStatus = (error: unknown): number | undefined => {
+  if (error instanceof DataRegistryApiError) {
+    return error.status;
+  }
+  if (isRecord(error) && typeof error.status === 'number') {
+    return error.status;
+  }
+  return undefined;
+};
+
 const getErrorCode = (error: unknown): number | undefined => {
+  const status = numericStatus(error);
+  if (status !== undefined) {
+    return status;
+  }
   if (!(error instanceof Error)) {
     return undefined;
   }
@@ -262,7 +362,7 @@ export const createCollection = (
   data: CreateNamespaceRequest,
   opts: APIOptions = {},
 ): Promise<NamespaceResponse> =>
-  create(`/${encodedPath(project)}/namespaces`, asRequestBody(data), opts);
+  create(`/${encodedPath(project)}/namespaces`, asRequestBody(data), opts, namespaceResponseSchema);
 
 export const deleteCollection = (
   project: string,
@@ -499,24 +599,37 @@ export const createLabel = (
   project: string,
   data: CreateLabelRequest,
   opts: APIOptions = {},
-): Promise<LabelResponse> => create(`/${encodedPath(project)}/labels`, asRequestBody(data), opts);
+): Promise<LabelResponse> =>
+  create(`/${encodedPath(project)}/labels`, asRequestBody(data), opts, labelResponseSchema);
 
 export const deleteLabel = (project: string, label: string, opts: APIOptions = {}): Promise<void> =>
   remove(`/${encodedPath(project)}/labels/${encodeURIComponent(label)}`, opts);
 
 // Error type guards
 
-export const is503Error = (error: unknown): boolean =>
-  getErrorCode(error) === 503 ||
-  (error instanceof Error && error.message.toLowerCase().includes('service unavailable'));
+export const is503Error = (error: unknown): boolean => {
+  const status = getErrorCode(error);
+  if (status !== undefined) {
+    return status === 503;
+  }
+  return error instanceof Error && error.message.toLowerCase().includes('service unavailable');
+};
 
-export const is403Error = (error: unknown): boolean =>
-  getErrorCode(error) === 403 ||
-  (error instanceof Error && /access (?:denied|forbidden)/i.test(error.message));
+export const is403Error = (error: unknown): boolean => {
+  const status = getErrorCode(error);
+  if (status !== undefined) {
+    return status === 403;
+  }
+  return error instanceof Error && /access (?:denied|forbidden)/i.test(error.message);
+};
 
-export const isConflictError = (error: unknown): boolean =>
-  getErrorCode(error) === 409 ||
-  (error instanceof Error && /(?:already exists|conflict|not empty)/i.test(error.message));
+export const isConflictError = (error: unknown): boolean => {
+  const status = getErrorCode(error);
+  if (status !== undefined) {
+    return status === 409;
+  }
+  return error instanceof Error && /(?:already exists|conflict|not empty)/i.test(error.message);
+};
 
 export const isMissingRouteError = (error: unknown): boolean =>
   error instanceof Error && getErrorCode(error) === 404 && !/does not exist/i.test(error.message);
@@ -524,6 +637,7 @@ export const isMissingRouteError = (error: unknown): boolean =>
 export const isNotFoundError = (error: unknown): boolean => getErrorCode(error) === 404;
 
 export const isConnectionError = (error: unknown): boolean =>
+  getErrorCode(error) === undefined &&
   error instanceof Error &&
   (error.message.includes('NetworkError') ||
     error.message.includes('Failed to fetch') ||
