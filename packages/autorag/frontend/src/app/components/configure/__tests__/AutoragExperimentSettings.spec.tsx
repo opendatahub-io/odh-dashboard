@@ -905,6 +905,17 @@ describe('AutoragExperimentSettings', () => {
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
 
+    it('should show a model-loading HelperTextItem for the selected access source', () => {
+      renderComponent({
+        namespace: 'test-namespace',
+        source: { kind: 'subscription', name: 'enterprise', label: 'Enterprise' },
+        modelsFetching: true,
+      });
+
+      expect(screen.getByTestId('autorag-models-loading')).toHaveTextContent('Loading models…');
+      expect(screen.getByTestId('autorag-model-access-helper')).toBeInTheDocument();
+    });
+
     it('should show a warning HelperTextItem when a source has no selectable models', () => {
       renderComponent({
         namespace: 'test-namespace',

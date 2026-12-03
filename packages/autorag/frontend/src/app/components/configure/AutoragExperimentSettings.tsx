@@ -548,6 +548,14 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
                       Loading connections…
                     </HelperTextItem>
                   ) : null}
+                  {activeSource && (modelsLoading || modelsFetching) && !modelsError ? (
+                    <HelperTextItem
+                      icon={<Spinner size="sm" aria-label="Loading models" />}
+                      data-testid="autorag-models-loading"
+                    >
+                      Loading models…
+                    </HelperTextItem>
+                  ) : null}
                   {modelsError ? (
                     <HelperTextItem variant="error" data-testid="autorag-models-error-helper">
                       Couldn’t load models. Choose another option or check the connection settings.
