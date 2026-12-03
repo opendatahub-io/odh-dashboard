@@ -124,14 +124,22 @@ The name is historical. Since Fullsend v0.58.0 `fullsend post-review` posts
 this comment anew on every run and no longer edits the previous one, so the
 newest review comment on a PR is the current one. Fullsend cuts an over-long
 comment from the end, which is where the Producers and Challenger sections
-are.
+are, so the host shortens a comment that would pass 56,000 bytes before
+posting it: first remediation text goes, then long descriptions are clipped,
+and last the removed-findings audit becomes a count. Every finding stays
+listed, and the comment says it was shortened.
 
 **When the challenger fails after deciding.** The challenger writes its
 audit file before it returns. If it then times out (stock gives it 900
 seconds), the orchestrator keeps the findings as raised. When the audit
 decides every finding it lists, the host applies it: removed, justified and
 absorbed findings go, downgraded ones are lowered, and Evidence inspected
-says the decisions came from the audit. An incomplete audit is not applied.
+says the decisions came from the audit. The same happens when the challenger's
+answer is cut at its output limit, or when it shortened the audit (decisions
+with no description, or `as_raised` pointing at its input): each decision is
+tied to one finding by id, else by category, file and line. Findings with no
+decision, or with more than one that fits, are shown unchecked, and while any
+remain the challenger still counts as failed.
 
 Layout, in order:
 
