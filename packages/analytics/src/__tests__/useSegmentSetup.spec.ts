@@ -192,12 +192,14 @@ describe('shared host analytics setup', () => {
     const committedPage = jest.fn();
     const uncommittedIdentify = jest.fn();
     const uncommittedPage = jest.fn();
+    const suspendReplacementRender = jest.fn();
 
     try {
       const { rerender, unmount } = renderConcurrentHook(
         ({ options, suspend }) => {
           useSegmentSetup(options);
           if (suspend) {
+            suspendReplacementRender();
             throw suspended;
           }
         },
@@ -212,12 +214,15 @@ describe('shared host analytics setup', () => {
         suspend: false,
       });
       // Keep the committed tree visible; hiding it with a fallback runs layout cleanup.
-      React.startTransition(() => {
-        rerender({
-          options: { ...setup, identify: uncommittedIdentify, trackPageEvent: uncommittedPage },
-          suspend: true,
+      await act(async () => {
+        React.startTransition(() => {
+          rerender({
+            options: { ...setup, identify: uncommittedIdentify, trackPageEvent: uncommittedPage },
+            suspend: true,
+          });
         });
       });
+      expect(suspendReplacementRender).toHaveBeenCalled();
 
       await act(async () => {
         finishInitialization();

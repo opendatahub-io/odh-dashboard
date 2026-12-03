@@ -29,8 +29,8 @@ module.exports = require('@odh-dashboard/eslint-config').recommendedReactTypescr
 ## Feature Analytics Guards
 
 The `recommendedCore`, `recommendedTypescript`, and `recommendedReactTypescript` profiles
-enable `@odh-dashboard/no-direct-analytics` at error severity for source and unit-test
-files by default; no additional override is needed when using these profiles. Custom ESLint
+enable `@odh-dashboard/no-direct-analytics` at error severity for every file they lint,
+including Cypress files, unless a file-scoped override disables the rule. Custom ESLint
 configs that do not use these profiles should extend the preset in their existing `overrides`
 array, as shown below. Keep exceptions file-scoped for analytics implementation, composition
 roots, host adapters, and Cypress observation.
