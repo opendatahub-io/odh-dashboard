@@ -46,6 +46,7 @@ type HardwareProfileFormSectionProps<T extends HardwarePodSpecOptions> = {
   isHardwareProfileSupported?: (profile: HardwareProfileKind) => boolean;
   isHardwareProfilePreferred?: (profile: HardwareProfileKind) => boolean;
   isLocalQueueMissing?: boolean;
+  menuAppendTo?: 'inline' | HTMLElement | (() => HTMLElement);
 };
 
 const HardwareProfileFormSection: React.FC<HardwareProfileFormSectionProps<PodSpecOptions>> = ({
@@ -56,6 +57,7 @@ const HardwareProfileFormSection: React.FC<HardwareProfileFormSectionProps<PodSp
   isHardwareProfileSupported = () => false,
   isHardwareProfilePreferred,
   isLocalQueueMissing = false,
+  menuAppendTo,
 }) => {
   const {
     hardwareProfile: {
@@ -172,9 +174,11 @@ const HardwareProfileFormSection: React.FC<HardwareProfileFormSectionProps<PodSp
               project={project}
               excludeDRAProfiles={excludeDRAProfiles}
               claimTemplateNames={claimTemplateNames}
+              menuAppendTo={menuAppendTo}
               selectionIndicator={
                 isLocalQueueMissing ? (
                   <Popover
+                    appendTo={menuAppendTo === 'inline' ? 'inline' : menuAppendTo}
                     alertSeverityVariant="warning"
                     headerContent="Invalid hardware profile"
                     bodyContent={LOCAL_QUEUE_MISSING_BODY}
