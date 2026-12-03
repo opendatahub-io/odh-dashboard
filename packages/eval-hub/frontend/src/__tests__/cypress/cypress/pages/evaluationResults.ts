@@ -144,6 +144,14 @@ class EvaluationResultsPage {
     return cy.findByTestId('collection-benchmark-threshold');
   }
 
+  findGuideLLMMetricsSummary() {
+    return cy.findByTestId('guidellm-metrics-summary');
+  }
+
+  findGuideLLMMetric(metric: string) {
+    return cy.findByTestId(`guidellm-metric-${metric}`);
+  }
+
   findPrimaryAppContainer() {
     return cy.get('#primary-app-container');
   }

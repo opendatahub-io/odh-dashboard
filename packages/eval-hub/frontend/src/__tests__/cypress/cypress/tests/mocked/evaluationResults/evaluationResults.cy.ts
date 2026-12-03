@@ -7,6 +7,7 @@ import {
   mockEvaluationJob,
   mockSingleEvaluationJob,
   mockCollectionEvaluationJob,
+  mockGuideLLMEvaluationJob,
 } from '~/__mocks__/mockEvaluationJob';
 import { evaluationResultsPage } from '~/__tests__/cypress/cypress/pages/evaluationResults';
 import { CLIENT_API_VERSION } from '~/__tests__/cypress/cypress/support/commands/api';
@@ -40,6 +41,20 @@ const providers = [
         category: 'truthfulness',
       },
       { id: 'truthfulqa_gen', name: 'TruthfulQA generative', category: 'truthfulness' },
+    ],
+  }),
+  mockProvider({
+    id: 'guidellm',
+    name: 'guidellm',
+    title: 'GuideLLM',
+    benchmarks: [
+      {
+        id: 'quick_perf_test',
+        name: 'Quick performance snapshot',
+        description: 'Fast sweep-based evaluation with limited samples.',
+        category: 'performance',
+        metrics: ['requests_per_second', 'mean_ttft_ms', 'mean_itl_ms'],
+      },
     ],
   }),
 ];
@@ -391,5 +406,42 @@ describe('Evaluation Results Page - Non-percentage primary metric', () => {
     evaluationResultsPage
       .findSingleBenchmarkThreshold()
       .should('contain.text', '10 output tokens/s');
+  });
+});
+
+describe('Evaluation Results Page - GuideLLM collection', () => {
+  const guidellmJob = mockGuideLLMEvaluationJob();
+
+  beforeEach(() => {
+    initIntercepts({ job: guidellmJob });
+  });
+
+  it('should show measured performance metrics for the selected benchmark', () => {
+    evaluationResultsPage.visit(NAMESPACE, guidellmJob.resource.id);
+
+    evaluationResultsPage.findCollectionCategoryTab('performance').should('contain.text', '0/1');
+    evaluationResultsPage
+      .findBenchmarkCard('quick_perf_test', 0)
+      .should('contain.text', 'Quick performance snapshot');
+    evaluationResultsPage
+      .findBenchmarkScore('quick_perf_test', 0)
+      .should('have.text', '0.67 requests/s');
+    evaluationResultsPage
+      .findBenchmarkThreshold('quick_perf_test', 0)
+      .should('contain.text', '1 requests/s');
+    evaluationResultsPage
+      .findCollectionBenchmarkSummary()
+      .should('contain.text', 'Quick performance snapshot');
+    evaluationResultsPage.findSelectedBenchmarkScore().should('not.exist');
+
+    evaluationResultsPage.findGuideLLMMetric('mean_ttft_ms').should('contain.text', '137.22 ms');
+    evaluationResultsPage.findGuideLLMMetric('mean_itl_ms').should('contain.text', '10.74 ms');
+    evaluationResultsPage.findGuideLLMMetric('requests_per_second').should('contain.text', '0.67');
+    evaluationResultsPage
+      .findGuideLLMMetricsSummary()
+      .should('not.contain.text', 'GPU utilization');
+    evaluationResultsPage
+      .findGuideLLMMetricsSummary()
+      .should('not.contain.text', 'Performance profile details');
   });
 });

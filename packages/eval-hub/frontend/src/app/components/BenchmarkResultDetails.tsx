@@ -24,6 +24,7 @@ import {
 } from '~/app/utilities/evaluationUtils';
 import AboutBenchmarkResultPopover from '~/app/components/AboutBenchmarkResultPopover';
 import BenchmarkResultStatusLabel from '~/app/components/BenchmarkResultStatusLabel';
+import GuideLLMMetricsSummary from '~/app/components/GuideLLMMetricsSummary';
 
 type BenchmarkResultDetailsProps = {
   benchmarkId: string;
@@ -158,6 +159,12 @@ const BenchmarkResultDetails: React.FC<BenchmarkResultDetailsProps> = ({
           </DescriptionListGroup>
         ) : null}
       </DescriptionList>
+      <GuideLLMMetricsSummary
+        job={job}
+        benchmarkId={benchmarkId}
+        benchmarkIndex={benchmarkIndex}
+        provider={provider}
+      />
     </div>
   );
 };

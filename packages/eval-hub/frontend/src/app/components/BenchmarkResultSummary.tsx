@@ -8,6 +8,7 @@ import {
 } from '~/app/components/benchmarkUtils';
 import AboutBenchmarkResultPopover from '~/app/components/AboutBenchmarkResultPopover';
 import BenchmarkResultStatusLabel from '~/app/components/BenchmarkResultStatusLabel';
+import GuideLLMMetricsSummary from '~/app/components/GuideLLMMetricsSummary';
 import {
   formatBenchmarkScore,
   formatThresholdValue,
@@ -34,6 +35,7 @@ const BenchmarkResultSummary: React.FC<BenchmarkResultSummaryProps> = ({
   const resultType = isCollectionResult ? 'collection' : 'single';
   const {
     result,
+    benchmarkConfig,
     providerBenchmark,
     primaryMetric,
     threshold,
@@ -43,6 +45,9 @@ const BenchmarkResultSummary: React.FC<BenchmarkResultSummaryProps> = ({
     benchmarkName,
   } = getBenchmarkResultData(job, benchmarkId, benchmarkIndex, provider);
   const category = providerBenchmark?.category?.trim();
+  const isGuideLLM =
+    (result?.provider_id ?? benchmarkConfig?.provider_id ?? provider?.resource.id) === 'guidellm';
+  const showPrimaryResult = !isCollectionResult || !isGuideLLM;
   const benchmarkScore = result ? formatBenchmarkScore(result, primaryMetric) : undefined;
   const score = benchmarkScore ?? (isCollectionResult ? '-' : getResultScore(job));
   const metricUnit = getMetricUnit(primaryMetric);
@@ -57,7 +62,7 @@ const BenchmarkResultSummary: React.FC<BenchmarkResultSummaryProps> = ({
     >
       {category && (
         <Label
-          color={isCollectionResult ? 'blue' : getCategoryColor(category)}
+          color={isCollectionResult && !isGuideLLM ? 'blue' : getCategoryColor(category)}
           data-testid={`${resultType}-benchmark-category`}
         >
           {formatCategory(category)}
@@ -88,74 +93,86 @@ const BenchmarkResultSummary: React.FC<BenchmarkResultSummaryProps> = ({
           Benchmark evaluation results
         </Content>
       )}
-      <Flex
-        gap={{ default: 'gapSm' }}
-        className={
-          isCollectionResult ? 'evalhub-benchmark-result-summary__metric' : 'pf-v6-u-mt-md'
-        }
-      >
-        <FlexItem>
-          <strong>Primary metric</strong>
-        </FlexItem>
-        <FlexItem data-testid={`${resultType}-benchmark-primary-metric`}>
-          {primaryMetric ? getMetricDisplayName(primaryMetric) : '-'}
-        </FlexItem>
-      </Flex>
-      <Flex
-        alignItems={{ default: 'alignItemsCenter' }}
-        gap={{ default: 'gapSm' }}
-        className={isCollectionResult ? 'evalhub-benchmark-result-summary__score-row' : undefined}
-      >
-        <FlexItem>
-          <Title
-            headingLevel={isCollectionResult ? 'h4' : 'h3'}
-            size={scoreUnit ? '3xl' : '4xl'}
-            data-testid={isCollectionResult ? 'selected-benchmark-score' : 'evaluation-score-value'}
-          >
-            {scoreValue}
-            {scoreUnit && (
-              <span className="evalhub-benchmark-result-summary__score-unit"> {scoreUnit}</span>
-            )}
-          </Title>
-        </FlexItem>
-        {threshold !== undefined && (
+      {showPrimaryResult && (
+        <Flex
+          gap={{ default: 'gapSm' }}
+          className={
+            isCollectionResult ? 'evalhub-benchmark-result-summary__metric' : 'pf-v6-u-mt-md'
+          }
+        >
           <FlexItem>
-            <Content
-              component="p"
-              className="eval-hub-results__threshold pf-v6-u-font-size-xl"
-              aria-label={`Benchmark threshold: ${formatThresholdValue(threshold, primaryMetric)}`}
-              data-testid={`${resultType}-benchmark-threshold`}
+            <strong>Primary metric</strong>
+          </FlexItem>
+          <FlexItem data-testid={`${resultType}-benchmark-primary-metric`}>
+            {primaryMetric ? getMetricDisplayName(primaryMetric) : '-'}
+          </FlexItem>
+        </Flex>
+      )}
+      {showPrimaryResult && (
+        <Flex
+          alignItems={{ default: 'alignItemsCenter' }}
+          gap={{ default: 'gapSm' }}
+          className={isCollectionResult ? 'evalhub-benchmark-result-summary__score-row' : undefined}
+        >
+          <FlexItem>
+            <Title
+              headingLevel={isCollectionResult ? 'h4' : 'h3'}
+              size={scoreUnit ? '3xl' : '4xl'}
+              data-testid={
+                isCollectionResult ? 'selected-benchmark-score' : 'evaluation-score-value'
+              }
             >
-              / {formatThresholdValue(threshold, primaryMetric)}
-            </Content>
+              {scoreValue}
+              {scoreUnit && (
+                <span className="evalhub-benchmark-result-summary__score-unit"> {scoreUnit}</span>
+              )}
+            </Title>
           </FlexItem>
-        )}
-        {primaryMetric && (
-          <FlexItem>
-            <AboutBenchmarkResultPopover
-              benchmarkId={benchmarkId}
-              benchmarkIndex={benchmarkIndex}
-              job={job}
-              provider={provider}
-              iconOnly
-            />
-          </FlexItem>
-        )}
-        {!isCollectionResult && (passStatus != null || benchmarkFailed) && (
-          <FlexItem>
-            <BenchmarkResultStatusLabel
-              passed={passStatus === true}
-              isOutlined
-              testId={`single-benchmark-pass-label-${benchmarkId}-${benchmarkIndex}`}
-            />
-          </FlexItem>
-        )}
-      </Flex>
+          {threshold !== undefined && (
+            <FlexItem>
+              <Content
+                component="p"
+                className="eval-hub-results__threshold pf-v6-u-font-size-xl"
+                aria-label={`Benchmark threshold: ${formatThresholdValue(threshold, primaryMetric)}`}
+                data-testid={`${resultType}-benchmark-threshold`}
+              >
+                / {formatThresholdValue(threshold, primaryMetric)}
+              </Content>
+            </FlexItem>
+          )}
+          {primaryMetric && (
+            <FlexItem>
+              <AboutBenchmarkResultPopover
+                benchmarkId={benchmarkId}
+                benchmarkIndex={benchmarkIndex}
+                job={job}
+                provider={provider}
+                iconOnly
+              />
+            </FlexItem>
+          )}
+          {!isCollectionResult && (passStatus != null || benchmarkFailed) && (
+            <FlexItem>
+              <BenchmarkResultStatusLabel
+                passed={passStatus === true}
+                isOutlined
+                testId={`single-benchmark-pass-label-${benchmarkId}-${benchmarkIndex}`}
+              />
+            </FlexItem>
+          )}
+        </Flex>
+      )}
       {benchmarkFailed && failReason && (
         <Content component="p" className="pf-v6-u-mt-sm pf-v6-u-text-color-status-danger">
           {failReason}
         </Content>
       )}
+      <GuideLLMMetricsSummary
+        job={job}
+        benchmarkId={benchmarkId}
+        benchmarkIndex={benchmarkIndex}
+        provider={provider}
+      />
     </div>
   );
 };
