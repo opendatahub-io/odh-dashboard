@@ -439,75 +439,95 @@ const ServerDetailPage: React.FC = () => {
                 </Tr>
               </Thead>
               <Tbody>
-                {detail.configs.map((config) => (
-                  <Tr
-                    key={config.configId}
-                    data-testid={`guardrails-server-config-row-${config.configId}`}
-                  >
-                    <Td dataLabel="Configuration">
-                      {config.configId}
-                      {config.default && (
-                        <Label
-                          color="teal"
-                          className="pf-v6-u-ml-sm"
-                          isCompact
-                          data-testid={`guardrails-config-default-${config.configId}`}
-                        >
-                          default
-                        </Label>
-                      )}
-                    </Td>
-                    <Td dataLabel="Template">
-                      {config.templateName ? getTemplateDisplayName(config.templateName) : '—'}
-                    </Td>
-                    <Td dataLabel="Model">
-                      {detail.configSourcesUnavailable
-                        ? 'Unknown'
-                        : (config.mainModel ??
-                          (config.checksOnly
-                            ? 'Checks only'
-                            : config.modelWired
-                              ? 'Server-wide model'
-                              : 'None'))}
-                    </Td>
-                    <Td dataLabel="Status">
-                      {detail.configSourcesUnavailable
-                        ? 'Details unknown'
-                        : !config.found
-                          ? 'Missing configuration'
-                          : rolloutFailed
-                            ? detail.phase || 'Failed'
-                            : isUpdating || !detail.ready
-                              ? 'Rolling out'
-                              : 'Ready'}
-                    </Td>
-                    <Td isActionCell>
-                      {config.found && (
-                        <Tooltip
-                          content={
-                            isUpdating || !detail.ready
-                              ? 'The server is rolling out configuration changes; testing is available once it is ready.'
-                              : 'Send a test message through this configuration.'
-                          }
-                        >
-                          {/* Disabled buttons receive no pointer events, so
+                {detail.configs.map((config) => {
+                  // A configuration whose rails call the main LLM with no
+                  // model anywhere (neither its own nor the server's) can
+                  // only fail the test with ModelNotWiredError — say so
+                  // up front instead of offering a predictably failing
+                  // action. Unavailable details cannot make this
+                  // determination; leave the test available.
+                  const modelMissing =
+                    config.found &&
+                    !config.checksOnly &&
+                    !config.mainModel &&
+                    !config.modelWired &&
+                    !detail.modelEnvWired;
+                  return (
+                    <Tr
+                      key={config.configId}
+                      data-testid={`guardrails-server-config-row-${config.configId}`}
+                    >
+                      <Td dataLabel="Configuration">
+                        {config.configId}
+                        {config.default && (
+                          <Label
+                            color="teal"
+                            className="pf-v6-u-ml-sm"
+                            isCompact
+                            data-testid={`guardrails-config-default-${config.configId}`}
+                          >
+                            default
+                          </Label>
+                        )}
+                      </Td>
+                      <Td dataLabel="Template">
+                        {config.templateName ? getTemplateDisplayName(config.templateName) : '—'}
+                      </Td>
+                      <Td dataLabel="Model">
+                        {detail.configSourcesUnavailable
+                          ? 'Unknown'
+                          : (config.mainModel ??
+                            (config.checksOnly
+                              ? 'Checks only'
+                              : config.modelWired
+                                ? 'Server-wide model'
+                                : 'None'))}
+                      </Td>
+                      <Td dataLabel="Status">
+                        {detail.configSourcesUnavailable
+                          ? 'Details unknown'
+                          : !config.found
+                            ? 'Missing configuration'
+                            : rolloutFailed
+                              ? detail.phase || 'Failed'
+                              : isUpdating || !detail.ready
+                                ? 'Rolling out'
+                                : 'Ready'}
+                      </Td>
+                      <Td isActionCell>
+                        {/* Unavailable source details are not a confirmed
+                          missing configuration: a user who can get the
+                          ConfigMap by name can still test it — the
+                          backend enforces the read. */}
+                        {(config.found || detail.configSourcesUnavailable) && (
+                          <Tooltip
+                            content={
+                              modelMissing
+                                ? 'This configuration needs a model and none is wired — attach a model before testing.'
+                                : isUpdating || !detail.ready
+                                  ? 'The server is rolling out configuration changes; testing is available once it is ready.'
+                                  : 'Send a test message through this configuration.'
+                            }
+                          >
+                            {/* Disabled buttons receive no pointer events, so
                               the tooltip needs a wrapper that does. */}
-                          <span>
-                            <Button
-                              variant="link"
-                              isInline
-                              isDisabled={isUpdating || !detail.ready}
-                              onClick={() => setTestConfig(config)}
-                              data-testid={`guardrails-config-test-${config.configId}`}
-                            >
-                              Test
-                            </Button>
-                          </span>
-                        </Tooltip>
-                      )}
-                    </Td>
-                  </Tr>
-                ))}
+                            <span>
+                              <Button
+                                variant="link"
+                                isInline
+                                isDisabled={isUpdating || !detail.ready || modelMissing}
+                                onClick={() => setTestConfig(config)}
+                                data-testid={`guardrails-config-test-${config.configId}`}
+                              >
+                                Test
+                              </Button>
+                            </span>
+                          </Tooltip>
+                        )}
+                      </Td>
+                    </Tr>
+                  );
+                })}
                 {detail.configs.length === 0 && (
                   <Tr>
                     <Td colSpan={5}>No configurations hosted on this server.</Td>
@@ -548,6 +568,7 @@ const ServerDetailPage: React.FC = () => {
         servers={servers}
         serversLoaded={serversLoaded}
         serversError={serversError}
+        fixedServer={attachTarget?.serverName ? detail : undefined}
         onClose={() => setAttachTarget(null)}
         onAttached={() => {
           setAttachTarget(null);

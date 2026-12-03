@@ -30,6 +30,11 @@ const (
 	// ConfigMap was copied from, as "<namespace>/<name>".
 	TemplateSourceAnnotation = "opendatahub.io/template-source"
 
+	// MainModelNameAnnotation records the name of the server-wide model
+	// selected at creation: the test endpoint resolves it without
+	// relying on the guardrail service's model discovery, which reports
+	// nothing for some wiring configurations.
+	MainModelNameAnnotation = "opendatahub.io/main-model-name"
 	// IntegrationModeAnnotation records how a guardrails server is consumed:
 	// "gateway" (an AI Gateway calls it for checks only) or "direct" (clients
 	// call it directly and messages are forwarded to a model). Recorded on

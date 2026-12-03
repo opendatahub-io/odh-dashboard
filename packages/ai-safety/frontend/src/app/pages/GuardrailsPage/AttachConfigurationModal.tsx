@@ -26,7 +26,12 @@ import {
   useCanUpdateGuardrailServer,
 } from '~/app/hooks/useGuardrailsAccess';
 import { applyGuardrailServer } from '~/app/api/guardrails';
-import { GuardrailConfiguration, GuardrailModelWiring, GuardrailServer } from '~/app/types';
+import {
+  GuardrailConfiguration,
+  GuardrailModelWiring,
+  GuardrailServer,
+  GuardrailServerDetail,
+} from '~/app/types';
 import {
   configurationIsChecksOnly,
   DNS1123_PATTERN,
@@ -55,6 +60,12 @@ type AttachConfigurationModalProps = {
   // required so no caller can silently omit the guard.
   serversLoaded: boolean;
   serversError?: Error;
+  // The already-loaded detail of the fixed target, when the modal opens
+  // bound to one server from its detail page. A user may hold named get
+  // and update permission without the namespace-wide list the list-based
+  // lookup requires — the editor must not depend on the list for a
+  // target it already has.
+  fixedServer?: GuardrailServerDetail;
   onClose: () => void;
   onAttached: (serverName: string) => void;
 };
@@ -66,6 +77,7 @@ const AttachConfigurationModal: React.FC<AttachConfigurationModalProps> = ({
   servers,
   serversLoaded,
   serversError,
+  fixedServer,
   onClose,
   onAttached,
 }) => {
@@ -149,7 +161,11 @@ const AttachConfigurationModal: React.FC<AttachConfigurationModalProps> = ({
   // typed name collides with an existing one must not inherit that
   // server's state (hosted preselection, model wiring) — the collision
   // is surfaced separately and submission is blocked.
-  const targetServer = !isNewServer ? servers.find((s) => s.name === serverName) : undefined;
+  const targetServer = !isNewServer
+    ? fixedServer && fixedServer.name === serverName
+      ? fixedServer
+      : servers.find((s) => s.name === serverName)
+    : undefined;
   // Submission is gated by the write permission matching the operation:
   // creating a server needs the create review; editing an existing one
   // needs the name-aware update review for the selected target. The

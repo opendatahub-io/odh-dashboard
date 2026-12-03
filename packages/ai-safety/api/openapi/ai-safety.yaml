@@ -1407,7 +1407,10 @@ components:
           description: Whether this is the server's default configuration.
           type: boolean
         found:
-          description: Whether all of the configuration's ConfigMaps exist.
+          description: >-
+            Whether all of the configuration's ConfigMaps exist. Also
+            false for existing ConfigMaps whose details could not be
+            read — see the server's configSourcesUnavailable.
           type: boolean
         keys:
           description: The configuration's file keys.

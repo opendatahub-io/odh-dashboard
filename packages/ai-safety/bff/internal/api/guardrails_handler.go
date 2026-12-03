@@ -762,11 +762,16 @@ func (app *App) SetDefaultGuardrailConfigHandler(w http.ResponseWriter, r *http.
 	server, err := app.repositories.Guardrails.SetDefaultConfig(client, ctx, identity, namespace, serverName, request.ConfigID)
 	if err != nil {
 		var configNotFound *repositories.ConfigNotFoundError
+		var conflict *repositories.ServerConflictError
 		switch {
 		case apierrors.IsNotFound(err):
 			app.notFoundResponse(w, r)
 		case errors.As(err, &configNotFound):
 			app.notFoundResponse(w, r)
+		case errors.As(err, &conflict):
+			// The preconditioned last-entry delete found the server
+			// changed — the client retries and recomputes.
+			app.conflictResponse(w, r, err)
 		default:
 			var gatewayManaged *repositories.GatewayManagedError
 			if errors.As(err, &gatewayManaged) {
@@ -876,10 +881,15 @@ func (app *App) AttachGuardrailServerConfigHandler(w http.ResponseWriter, r *htt
 	if err != nil {
 		var configExists *repositories.ConfigIDExistsError
 		var alreadyHosted *repositories.ConfigurationAlreadyHostedError
+		var conflict *repositories.ServerConflictError
 		switch {
 		case apierrors.IsNotFound(err):
 			app.notFoundResponse(w, r)
 		case errors.As(err, &configExists), errors.As(err, &alreadyHosted):
+			app.conflictResponse(w, r, err)
+		case errors.As(err, &conflict):
+			// The server's existence changed between authorization and
+			// the write — the client retries and re-authorizes.
 			app.conflictResponse(w, r, err)
 		case apierrors.IsForbidden(err):
 			// The repository requires the permission matching the actual
@@ -959,11 +969,16 @@ func (app *App) RemoveGuardrailServerConfigHandler(w http.ResponseWriter, r *htt
 	serverDeleted, err := app.repositories.Guardrails.RemoveConfigFromServer(client, ctx, namespace, serverName, configID)
 	if err != nil {
 		var configNotFound *repositories.ConfigNotFoundError
+		var conflict *repositories.ServerConflictError
 		switch {
 		case apierrors.IsNotFound(err):
 			app.notFoundResponse(w, r)
 		case errors.As(err, &configNotFound):
 			app.notFoundResponse(w, r)
+		case errors.As(err, &conflict):
+			// The preconditioned last-entry delete found the server
+			// changed — the client retries and recomputes.
+			app.conflictResponse(w, r, err)
 		default:
 			var gatewayManaged *repositories.GatewayManagedError
 			if errors.As(err, &gatewayManaged) {

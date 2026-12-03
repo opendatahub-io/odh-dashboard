@@ -1619,6 +1619,20 @@ func TestApplyServerDirectCreateRequiresModelForSelfCheckConfigs(t *testing.T) {
 			},
 		}, serverExistsInFake(client, "test-ns", "my-wired-server"))
 	require.NoError(t, err)
+
+	// The created CR retains the selected model's name as an annotation:
+	// the test endpoint resolves it without the guardrail service's model
+	// discovery, which reports nothing for some wiring configurations.
+	var wiredCR *unstructured.Unstructured
+	for i := range client.createdNemoGuardrails {
+		if client.createdNemoGuardrails[i].GetName() == "my-wired-server" {
+			wiredCR = &client.createdNemoGuardrails[i]
+		}
+	}
+	require.NotNil(t, wiredCR, "the wired server was created")
+	assert.Equal(t, "my-model",
+		wiredCR.GetAnnotations()[constants.MainModelNameAnnotation],
+		"the selected model name is retained on the CR")
 }
 
 func TestApplyServerDirectCreateOwnModelExempts(t *testing.T) {

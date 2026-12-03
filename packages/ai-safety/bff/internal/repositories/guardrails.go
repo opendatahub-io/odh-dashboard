@@ -624,6 +624,10 @@ func (r *GuardrailsRepository) ApplyServer(
 		if integrationMode == constants.IntegrationModeGateway {
 			spec["aiGatewayMode"] = true
 		}
+		annotations := map[string]interface{}{
+			constants.EnableAuthAnnotation:      "true",
+			constants.IntegrationModeAnnotation: integrationMode,
+		}
 		if wiring != nil {
 			spec["env"] = []interface{}{
 				map[string]interface{}{
@@ -635,6 +639,13 @@ func (r *GuardrailsRepository) ApplyServer(
 					"value": constants.MainModelEngineDefault,
 				},
 			}
+			// Retain the selected model's name: the test endpoint
+			// resolves it without the guardrail service's model
+			// discovery, which can report nothing even for a wired
+			// server.
+			if wiring.Name != "" {
+				annotations[constants.MainModelNameAnnotation] = wiring.Name
+			}
 		}
 
 		cr := &unstructured.Unstructured{
@@ -644,7 +655,7 @@ func (r *GuardrailsRepository) ApplyServer(
 				"metadata": map[string]interface{}{
 					"name":        name,
 					"labels":      map[string]interface{}{constants.DashboardManagedLabel: "true"},
-					"annotations": map[string]interface{}{constants.EnableAuthAnnotation: "true", constants.IntegrationModeAnnotation: integrationMode},
+					"annotations": annotations,
 				},
 				"spec": spec,
 			},
@@ -1729,6 +1740,10 @@ func (r *GuardrailsRepository) AttachConfigurationToServer(
 			// referenced ConfigMaps there.
 			spec["aiGatewayMode"] = true
 		}
+		annotations := map[string]interface{}{
+			constants.EnableAuthAnnotation:      "true",
+			constants.IntegrationModeAnnotation: integrationMode,
+		}
 		if wiring != nil {
 			// Server-wide model: configurations without their own main
 			// model resolve through these environment variables.
@@ -1742,6 +1757,10 @@ func (r *GuardrailsRepository) AttachConfigurationToServer(
 					"value": constants.MainModelEngineDefault,
 				},
 			}
+			// Retain the selected model's name for the test endpoint.
+			if wiring.Name != "" {
+				annotations[constants.MainModelNameAnnotation] = wiring.Name
+			}
 		}
 		cr := &unstructured.Unstructured{
 			Object: map[string]interface{}{
@@ -1752,10 +1771,7 @@ func (r *GuardrailsRepository) AttachConfigurationToServer(
 					"labels": map[string]interface{}{
 						constants.DashboardManagedLabel: "true",
 					},
-					"annotations": map[string]interface{}{
-						constants.EnableAuthAnnotation:      "true",
-						constants.IntegrationModeAnnotation: integrationMode,
-					},
+					"annotations": annotations,
 				},
 				"spec": spec,
 			},

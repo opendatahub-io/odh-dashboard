@@ -1137,7 +1137,7 @@ func performGuardrailsRequestWithLocal(
 
 func performGuardrailsRequest(
 	t *testing.T,
-	client *guardrailsFakeClient,
+	client kubernetes.KubernetesClientInterface,
 	method, url string,
 	requestBody map[string]interface{},
 ) (*httptest.ResponseRecorder, map[string]interface{}) {
@@ -1766,4 +1766,90 @@ func TestDeleteConfigurationInUse(t *testing.T) {
 	errObj, ok := body["error"].(map[string]interface{})
 	require.True(t, ok, "expected error envelope")
 	assert.Contains(t, errObj["message"], "attached to server")
+}
+
+// existenceFlipClient flips the server's existence after its first read:
+// the handler authorizes against the first read's state, the repository
+// reads the opposite — the write must fail with a 409 conflict, not run
+// under a verb the authorization does not cover.
+type existenceFlipClient struct {
+	*guardrailsFakeClient
+	readCount int
+}
+
+func (f *existenceFlipClient) GetNemoGuardrails(ctx context.Context, namespace, name string) (*unstructured.Unstructured, error) {
+	f.readCount++
+	if f.readCount == 1 {
+		// The handler's authorization read: the server appears absent,
+		// so create permission is what gets authorized.
+		return nil, apierrors.NewNotFound(schema.GroupResource{Group: "trustyai.opendatahub.io", Resource: "nemoguardrails"}, name)
+	}
+	// The repository's read observes the server existing.
+	return f.guardrailsFakeClient.GetNemoGuardrails(ctx, namespace, name)
+}
+
+func TestAttachGuardrailServerConfigExistenceMismatchConflicts(t *testing.T) {
+	// A server created between the handler's authorization read and the
+	// repository's write read must produce a 409 conflict the client can
+	// retry — never a 500, and never an update under create-only
+	// authorization.
+	cr := guardrailsTestDeploymentCR()
+	client := &existenceFlipClient{guardrailsFakeClient: &guardrailsFakeClient{
+		nemoGuardrails: []unstructured.Unstructured{cr},
+		configMaps: []corev1.ConfigMap{
+			{ObjectMeta: metav1.ObjectMeta{Namespace: "test-ns", Name: "guardrail-placeholder"},
+				Data: map[string]string{"config.yaml": "passthrough: true\n"}},
+		},
+		allowList:   true,
+		allowCreate: true,
+	}}
+	recorder, _ := performGuardrailsRequest(t, client, http.MethodPost,
+		"/api/v1/guardrails/servers/my-guardrails/configs?namespace=test-ns",
+		map[string]interface{}{"configurationName": "guardrail-placeholder", "configId": "flipped"})
+	assert.Equal(t, http.StatusConflict, recorder.Code,
+		"an existence mismatch between authorization and write must surface as 409")
+}
+
+// staleReadHandlerClient returns a stale resource version from reads
+// while the stored CR carries the current one, so the preconditioned
+// last-entry delete fails.
+type staleReadHandlerClient struct {
+	*guardrailsFakeClient
+}
+
+func (f *staleReadHandlerClient) GetNemoGuardrails(ctx context.Context, namespace, name string) (*unstructured.Unstructured, error) {
+	item, err := f.guardrailsFakeClient.GetNemoGuardrails(ctx, namespace, name)
+	if err != nil {
+		return item, err
+	}
+	stale := item.DeepCopy()
+	stale.SetResourceVersion("stale-rv")
+	return stale, nil
+}
+
+func TestRemoveGuardrailServerConfigPreconditionConflict(t *testing.T) {
+	// The last-entry delete carries the read's UID/resource version; a
+	// concurrent change in between must surface as 409, not 500.
+	cr := guardrailsTestDeploymentCR()
+	cr.SetResourceVersion("current-rv")
+	// Single entry so the removal takes the delete-server path.
+	require.NoError(t, unstructured.SetNestedSlice(cr.Object, []interface{}{
+		map[string]interface{}{
+			"name":       "main-config",
+			"configMaps": []interface{}{"guardrail-placeholder"},
+			"default":    true,
+		},
+	}, "spec", "nemoConfigs"))
+	base := &guardrailsFakeClient{
+		nemoGuardrails: []unstructured.Unstructured{cr},
+		allowList:      true,
+		allowCreate:    true,
+		allowDelete:    true,
+	}
+	client := &staleReadHandlerClient{guardrailsFakeClient: base}
+	recorder, _ := performGuardrailsRequest(t, client, http.MethodDelete,
+		"/api/v1/guardrails/servers/my-guardrails/configs/main-config?namespace=test-ns", nil)
+	assert.Equal(t, http.StatusConflict, recorder.Code,
+		"a failed delete precondition must surface as 409")
+	require.Len(t, base.nemoGuardrails, 1, "the server must not be deleted")
 }

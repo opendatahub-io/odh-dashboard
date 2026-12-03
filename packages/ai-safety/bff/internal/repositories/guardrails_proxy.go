@@ -146,13 +146,20 @@ func (r *GuardrailsRepository) TestServerConfig(
 	defer httpClient.CloseIdleConnections()
 
 	// Model name resolution: an explicit request override wins, then the
-	// configuration's own main model, then the guardrail service itself,
-	// which reports the model it is wired to through its OpenAI-compatible
-	// /v1/models endpoint.
+	// configuration's own main model, then the name selected at server
+	// creation (retained as an annotation — the guardrail service's model
+	// discovery reports nothing for some wiring configurations), then the
+	// guardrail service itself through its OpenAI-compatible /v1/models
+	// endpoint.
 	modelName := strings.TrimSpace(request.Model)
 	configModel, configRailsNeedModel, classifyErr := classifyConfigSources(client, ctx, namespace, entry)
 	if modelName == "" {
 		modelName = configModel
+	}
+	if modelName == "" {
+		if selectedName := item.GetAnnotations()[constants.MainModelNameAnnotation]; selectedName != "" {
+			modelName = selectedName
+		}
 	}
 	var modelDiscoveryErr error
 	if modelName == "" {

@@ -19,6 +19,7 @@ import (
 
 	"errors"
 
+	"github.com/opendatahub-io/ai-safety/bff/internal/constants"
 	"github.com/opendatahub-io/ai-safety/bff/internal/models"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -872,4 +873,88 @@ func TestTestServerConfigUnreadableSourceFailsClosed(t *testing.T) {
 		"an unreadable configuration source with no model must fail closed")
 	assert.Contains(t, err.Error(), "guardrail-my-unreadable-guardrail",
 		"the error names the unreadable source")
+}
+
+func TestTestServerConfigAnnotatedModelNameResolves(t *testing.T) {
+	// The server-wide model was selected at creation and its name
+	// retained as an annotation; the guardrail service's model discovery
+	// reports nothing. The test must resolve the annotated name and
+	// proceed — not fail with ModelNameRequiredError.
+	const serviceHost = "my-annotated-guardrail.test-ns.svc.cluster.local"
+	server, caPEM := newGuardrailTLSServer(t, serviceHost, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/models":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"data":[]}`))
+		case "/v1/checks":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"status":"passed","content":"hello"}`))
+		case "/v1/chat/completions":
+			var request map[string]interface{}
+			if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+				t.Errorf("invalid chat request body: %v", err)
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			// The annotated name is the model the test runs through.
+			assert.Equal(t, "my-selected-model", request["model"])
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"model says hi"}}]}`))
+		default:
+			t.Errorf("unexpected path %s", r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+
+	cr := unstructured.Unstructured{Object: map[string]interface{}{
+		"apiVersion": "trustyai.opendatahub.io/v1alpha1",
+		"kind":       "NemoGuardrails",
+		"metadata": map[string]interface{}{
+			"namespace": "test-ns", "name": "my-annotated-guardrail",
+			"annotations": map[string]interface{}{
+				constants.MainModelNameAnnotation: "my-selected-model",
+			},
+		},
+		"spec": map[string]interface{}{
+			"nemoConfigs": []interface{}{map[string]interface{}{
+				"name":       "my-annotated-guardrail",
+				"configMaps": []interface{}{"guardrail-my-annotated-guardrail"},
+			}},
+			"env": []interface{}{map[string]interface{}{
+				"name": "MAIN_MODEL_BASE_URL", "value": "https://my-model.llm.svc.cluster.local:8000/v1",
+			}},
+		},
+		"status": map[string]interface{}{
+			"phase":    "Ready",
+			"endpoint": "https://" + serviceHost,
+			"conditions": []interface{}{
+				map[string]interface{}{"type": "DeploymentReady", "status": "True"},
+			},
+		},
+	}}
+	client := &fakeGuardrailsClient{
+		nemoGuardrails: []unstructured.Unstructured{cr},
+		configMaps: []corev1.ConfigMap{
+			{
+				ObjectMeta: metav1.ObjectMeta{Namespace: "test-ns", Name: "guardrail-my-annotated-guardrail"},
+				Data: map[string]string{
+					"config.yaml": "rails:\n  input:\n    flows:\n      - self check input\n",
+				},
+			},
+			{
+				ObjectMeta: metav1.ObjectMeta{Namespace: "test-ns", Name: "my-annotated-guardrail-ca-bundle"},
+				Data:       map[string]string{"service-ca.crt": caPEM},
+			},
+		},
+	}
+
+	repo := NewGuardrailsRepository(&GuardrailsLocalConfig{
+		DialMap: map[string]string{serviceHost: server.Listener.Addr().String()},
+	})
+	result, err := repo.TestServerConfig(client, context.Background(), "test-ns", "my-annotated-guardrail", "my-annotated-guardrail",
+		models.GuardrailTestRequest{Message: "hello"})
+	require.NoError(t, err,
+		"the annotated model name must resolve without discovery")
+	assert.Contains(t, result.ModelResponse, "model says hi")
 }
