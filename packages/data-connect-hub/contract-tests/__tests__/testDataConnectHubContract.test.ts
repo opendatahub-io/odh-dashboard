@@ -208,6 +208,11 @@ describe('Data Connect Hub BFF Contract Tests', () => {
           'engine: postgresql',
           'access: sql',
         ]);
+        expect(result.response.data).toHaveProperty('data.2.resource.provider', 'oci');
+        expect(result.response.data).toHaveProperty(
+          'data.2.resource.credentials_fields.0.multiple',
+          true,
+        );
       }
     });
   });
@@ -228,6 +233,10 @@ describe('Data Connect Hub BFF Contract Tests', () => {
           'engine: postgresql',
           'access: sql',
         ]);
+        expect(result.response.data).toHaveProperty(
+          'data.resource.credentials_fields.0.sensitive',
+          true,
+        );
       }
     });
 

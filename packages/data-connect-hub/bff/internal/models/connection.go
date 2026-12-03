@@ -46,6 +46,8 @@ type ConnectionTypeCredentialField struct {
 	Type         string      `json:"type"`
 	EnumValues   []EnumValue `json:"enum_values,omitzero"`
 	DefaultValue string      `json:"default_value,omitempty"`
+	Sensitive    *bool       `json:"sensitive,omitempty"`
+	Multiple     bool        `json:"multiple"`
 }
 
 type ConnectionType struct {
