@@ -30,6 +30,7 @@ type DataLocationSectionProps = {
   project?: string;
   connections?: ConnectionModel[];
   connectionDisplayData?: ConnectionModel[];
+  connectionAction?: React.ReactNode;
   connectionsLoaded?: boolean;
   connectionsError?: Error;
   connectionWarnings?: ConnectionWarning[];
@@ -45,6 +46,7 @@ const DataLocationSection: React.FC<DataLocationSectionProps> = (props) => {
     project,
     connections = [],
     connectionDisplayData,
+    connectionAction,
     connectionsLoaded = true,
     connectionsError,
     connectionWarnings = [],
@@ -199,6 +201,7 @@ const DataLocationSection: React.FC<DataLocationSectionProps> = (props) => {
                 )}
               </SelectList>
             </Select>
+            {connectionAction}
           </FormGroup>
         )}
       />

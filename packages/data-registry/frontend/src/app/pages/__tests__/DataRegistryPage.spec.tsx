@@ -1,5 +1,6 @@
 import * as React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { useNamespaceSelector } from 'mod-arch-core';
 import { useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
@@ -16,7 +17,6 @@ jest.mock('mod-arch-core', () => ({
   ...jest.requireActual('mod-arch-core'),
   useNamespaceSelector: jest.fn(),
 }));
-
 jest.mock('@odh-dashboard/plugin-core/areas', () => ({
   SupportedArea: { UNIFIED_PROJECT_SELECTOR: 'unified-project-selector' },
   useIsAreaAvailable: jest.fn(),
@@ -116,8 +116,21 @@ jest.mock('~/app/components/ManageLabelsModal', () => ({
 }));
 jest.mock('~/app/components/RegisterDataModal', () => ({
   __esModule: true,
-  default: ({ isOpen }: { isOpen: boolean }) =>
-    isOpen ? <span data-testid="register-modal" /> : null,
+  default: ({
+    isOpen,
+    onCreated,
+  }: {
+    isOpen: boolean;
+    onCreated: () => void | Promise<void>;
+  }) =>
+    isOpen ? (
+      <>
+        <span data-testid="register-modal" />
+        <button type="button" data-testid="complete-registration" onClick={() => void onCreated()}>
+          Complete registration
+        </button>
+      </>
+    ) : null,
 }));
 jest.mock('~/app/components/NewProjectButton', () => ({
   __esModule: true,
@@ -495,4 +508,30 @@ describe('DataRegistryPage UPS project synchronization', () => {
       expect(screen.getByTestId('location')).toHaveTextContent('?project=project-b');
     },
   );
+
+  it('should refresh connections after data registration completes', async () => {
+    const user = userEvent.setup();
+    const assetsRefresh = jest.fn().mockResolvedValue([]);
+    const collectionsRefresh = jest.fn().mockResolvedValue([]);
+    const connectionsRefresh = jest.fn().mockResolvedValue([]);
+    const labelsRefresh = jest.fn().mockResolvedValue([]);
+    mockUseAssets.mockReturnValue([[], true, undefined, assetsRefresh, []]);
+    mockUseCollections.mockReturnValue([[], true, undefined, collectionsRefresh] as ReturnType<
+      typeof useCollections
+    >);
+    mockUseConnections.mockReturnValue([[], true, undefined, connectionsRefresh, [], []]);
+    mockUseLabels.mockReturnValue([[], true, undefined, labelsRefresh] as ReturnType<typeof useLabels>);
+
+    renderPage('/ai-hub/data/browse?project=project-a');
+
+    await user.click(screen.getByTestId('open-register'));
+    await user.click(screen.getByTestId('complete-registration'));
+
+    await waitFor(() => {
+      expect(assetsRefresh).toHaveBeenCalledTimes(1);
+      expect(collectionsRefresh).toHaveBeenCalledTimes(1);
+      expect(connectionsRefresh).toHaveBeenCalledTimes(1);
+      expect(labelsRefresh).toHaveBeenCalledTimes(1);
+    });
+  });
 });

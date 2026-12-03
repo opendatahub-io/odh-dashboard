@@ -16,6 +16,57 @@ import {
 import { mockAssetResponse } from '~/__mocks__/mockAssetResponse';
 import { mockVolumeInfo } from '~/__mocks__/mockVolumeInfo';
 
+jest.mock('@odh-dashboard/data-connect-hub/EmbeddableConnectionWizard', () => ({
+  __esModule: true,
+  default: ({
+    isOpen,
+    namespace,
+    onCreated,
+    onClose,
+    onAvailabilityChange,
+  }: {
+    isOpen: boolean;
+    namespace: string;
+    onCreated?: (
+      connection: {
+        metadata: { id: string };
+        resource: { name: string; data_connection_type_id: string };
+      },
+      namespace: string,
+    ) => void;
+    onClose?: () => void;
+    onAvailabilityChange?: (availability: { status: 'unavailable'; reason: 'remote' }) => void;
+  }) =>
+    isOpen ? (
+      <div data-testid="dch-connection-wizard">
+        <span data-testid="dch-connection-wizard-namespace">{namespace}</span>
+        <button
+          type="button"
+          data-testid="dch-connection-wizard-create"
+          onClick={() => {
+            onCreated?.(
+              {
+                metadata: { id: '550e8400-e29b-41d4-a716-446655440001' },
+                resource: { name: 'New DCH connection', data_connection_type_id: 's3' },
+              },
+              namespace,
+            );
+            onClose?.();
+          }}
+        >
+          Complete connection creation
+        </button>
+        <button
+          type="button"
+          data-testid="dch-connection-wizard-unavailable-trigger"
+          onClick={() => onAvailabilityChange?.({ status: 'unavailable', reason: 'remote' })}
+        >
+          Mark wizard unavailable
+        </button>
+      </div>
+    ) : null,
+}));
+
 jest.mock('~/app/api/dataRegistry');
 jest.mock('~/app/hooks/useConnections');
 jest.mock('~/app/hooks/useLabels');
@@ -522,6 +573,78 @@ describe('RegisterDataModal', () => {
 
     expect(screen.getByTestId(`connection-option-dch:${dchConnection.id}`)).toBeInTheDocument();
     expect(screen.queryByText('Legacy RHOAI connection')).not.toBeInTheDocument();
+  });
+
+  it('should create and select a DCH connection for the data asset', async () => {
+    const user = userEvent.setup();
+    const createdConnection = mockDchConnection({
+      id: '550e8400-e29b-41d4-a716-446655440001',
+      name: 'New DCH connection',
+    });
+    mockRefreshConnections.mockResolvedValue([...mockConnections, createdConnection]);
+    mockCreateGenericTable.mockResolvedValue(mockAssetResponse({ name: 'dch-asset' }));
+
+    render(<RegisterDataModal {...defaultProps} />);
+
+    await user.click(screen.getByTestId('create-connection-button'));
+    expect(screen.getByTestId('dch-connection-wizard-namespace')).toHaveTextContent('test-project');
+
+    await user.click(screen.getByTestId('dch-connection-wizard-create'));
+
+    await waitFor(() => expect(mockRefreshConnections).toHaveBeenCalled());
+    expect(screen.queryByTestId('dch-connection-wizard')).toBeNull();
+    expect(screen.getByTestId('data-connection-toggle')).toHaveTextContent('New DCH connection');
+
+    await user.type(screen.getByTestId('data-name-input'), 'dch-asset');
+    await user.click(screen.getByTestId('data-collection-toggle'));
+    await user.click(screen.getByText('collection-1'));
+    await user.click(screen.getByTestId('register-data-submit'));
+
+    await waitFor(() =>
+      expect(mockCreateGenericTable).toHaveBeenCalledWith('test-project', 'collection-1', {
+        name: 'dch-asset',
+        format: 'other',
+        connection_ref: { type: 'dch', id: createdConnection.id },
+      }),
+    );
+  });
+
+  it('should show an unavailable message when the embedded DCH wizard cannot load', async () => {
+    const user = userEvent.setup();
+    render(<RegisterDataModal {...defaultProps} />);
+
+    await user.click(screen.getByTestId('create-connection-button'));
+    await user.click(screen.getByTestId('dch-connection-wizard-unavailable-trigger'));
+
+    expect(screen.queryByTestId('dch-connection-wizard')).toBeNull();
+    expect(screen.getByTestId('dch-connection-wizard-unavailable')).toHaveTextContent(
+      'Data Connect Hub is unavailable.',
+    );
+    expect(screen.queryByTestId('create-connection-button')).not.toBeInTheDocument();
+  });
+
+  it('should hide connection creation when the connection lookup falls back to RHOAI', async () => {
+    const user = userEvent.setup();
+    mockUseConnections.mockReturnValue([
+      mockConnections,
+      true,
+      undefined,
+      mockRefreshConnections,
+      [
+        {
+          code: 'DCH_FALLBACK',
+          message: 'Some connections could not be loaded. Showing available connections.',
+        },
+      ],
+    ]);
+
+    render(<RegisterDataModal {...defaultProps} />);
+
+    expect(screen.queryByTestId('dch-connection-wizard-unavailable')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('create-connection-button')).not.toBeInTheDocument();
+
+    await user.click(screen.getByTestId('data-connection-toggle'));
+    expect(screen.getByText('My S3 Connection')).toBeInTheDocument();
   });
 
   it('should include connection_ref when connection is selected for volume', async () => {

@@ -3569,6 +3569,9 @@ importers:
 
   packages/data-registry:
     dependencies:
+      '@odh-dashboard/data-connect-hub':
+        specifier: workspace:*
+        version: link:../data-connect-hub
       '@odh-dashboard/internal':
         specifier: workspace:*
         version: link:../../frontend/src
