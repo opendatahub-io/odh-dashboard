@@ -20,15 +20,20 @@ type DataConnectHubHTTPClient interface {
 // DataConnectHubRepository exposes typed DCH API operations. Construct one per
 // request with the caller's identity and tenant headers on its HTTP client.
 type DataConnectHubRepository struct {
-	client DataConnectHubHTTPClient
-	logger *slog.Logger
+	client       DataConnectHubHTTPClient
+	logger       *slog.Logger
+	warnings     *ConnectionTypeWarnings
+	warningScope string
 }
 
-func NewDataConnectHubRepository(client DataConnectHubHTTPClient, logger *slog.Logger) *DataConnectHubRepository {
+func NewDataConnectHubRepository(client DataConnectHubHTTPClient, logger *slog.Logger, warnings *ConnectionTypeWarnings, warningScope string) *DataConnectHubRepository {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return &DataConnectHubRepository{client: client, logger: logger}
+	if warnings == nil {
+		warnings = &ConnectionTypeWarnings{}
+	}
+	return &DataConnectHubRepository{client: client, logger: logger, warnings: warnings, warningScope: warningScope}
 }
 
 const dataConnectionsPath = "/api/v1alpha1/data/connections"
@@ -97,7 +102,7 @@ func (r *DataConnectHubRepository) listConnectionTypes(ctx context.Context, refe
 		return nil, &InvalidUpstreamResponseError{Err: fmt.Errorf("failed to list connection types: response is missing an items array")}
 	}
 	types := make([]models.ConnectionType, 0, len(response.Items))
-	dropped := 0
+	var droppedIndices []int
 	for i, item := range response.Items {
 		if referenced != nil {
 			var identity struct {
@@ -121,14 +126,14 @@ func (r *DataConnectHubRepository) listConnectionTypes(ctx context.Context, refe
 			if referenced != nil {
 				return nil, fmt.Errorf("invalid connection type at index %d: %w", i, err)
 			}
-			dropped++
+			droppedIndices = append(droppedIndices, i)
 			r.logger.DebugContext(ctx, "Ignoring invalid upstream connection type", "index", i, "error", err)
 			continue
 		}
 		types = append(types, connectionType)
 	}
-	if dropped > 0 {
-		r.logger.InfoContext(ctx, "Ignoring invalid upstream connection types", "dropped_count", dropped)
+	if len(droppedIndices) > 0 && r.warnings.shouldLog(r.warningScope, droppedIndices) {
+		r.logger.WarnContext(ctx, "Ignoring invalid upstream connection types", "dropped_count", len(droppedIndices))
 	}
 	return types, nil
 }

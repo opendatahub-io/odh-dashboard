@@ -56,7 +56,7 @@ func (app *App) dataConnectHubRepository(ctx context.Context, identity *kubernet
 	if err != nil {
 		return nil, fmt.Errorf("failed to create Data Connect Hub client: %w", err)
 	}
-	return repositories.NewDataConnectHubRepository(client, app.logger), nil
+	return repositories.NewDataConnectHubRepository(client, app.logger.With("namespace", namespace), &app.dataConnectHubTypeWarnings, apiURL+"\x00"+namespace), nil
 }
 
 func (app *App) dataConnectHubErrorResponse(w http.ResponseWriter, r *http.Request, err error) {

@@ -43,7 +43,7 @@ func TestListConnectionsValidatesEveryItem(t *testing.T) {
 			defer upstream.Close()
 			client, err := httpclient.NewHTTPClient(slog.Default(), "", upstream.URL, nil, false, nil)
 			require.NoError(t, err)
-			connections, err := NewDataConnectHubRepository(client, slog.Default()).ListConnections(context.Background())
+			connections, err := NewDataConnectHubRepository(client, slog.Default(), nil, "").ListConnections(context.Background())
 			require.ErrorContains(t, err, "invalid data connection at index 1")
 			require.Nil(t, connections)
 		})
@@ -58,7 +58,7 @@ func TestListConnectionsPreservesEmptyList(t *testing.T) {
 	defer upstream.Close()
 	client, err := httpclient.NewHTTPClient(slog.Default(), "", upstream.URL, nil, false, nil)
 	require.NoError(t, err)
-	connections, err := NewDataConnectHubRepository(client, slog.Default()).ListConnections(context.Background())
+	connections, err := NewDataConnectHubRepository(client, slog.Default(), nil, "").ListConnections(context.Background())
 	require.NoError(t, err)
 	require.NotNil(t, connections)
 	require.Empty(t, connections)
@@ -74,7 +74,7 @@ func TestDataConnectHubListsValidateEnvelope(t *testing.T) {
 			defer upstream.Close()
 			client, err := httpclient.NewHTTPClient(slog.Default(), "", upstream.URL, nil, false, nil)
 			require.NoError(t, err)
-			repository := NewDataConnectHubRepository(client, slog.Default())
+			repository := NewDataConnectHubRepository(client, slog.Default(), nil, "")
 			for name, list := range map[string]func() (any, error){
 				"connections":      func() (any, error) { return repository.ListConnections(context.Background()) },
 				"connection types": func() (any, error) { return repository.ListConnectionTypes(context.Background()) },
@@ -106,7 +106,7 @@ func TestDataConnectHubRepositoryHonorsCancellation(t *testing.T) {
 	defer upstream.Close()
 	client, err := httpclient.NewHTTPClient(slog.Default(), "", upstream.URL, nil, false, nil)
 	require.NoError(t, err)
-	repository := NewDataConnectHubRepository(client, slog.Default())
+	repository := NewDataConnectHubRepository(client, slog.Default(), nil, "")
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	_, err = repository.ListConnections(ctx)
@@ -115,7 +115,7 @@ func TestDataConnectHubRepositoryHonorsCancellation(t *testing.T) {
 
 func TestDataConnectHubRepositoryRejectsInvalidTypeIDs(t *testing.T) {
 	// No HTTP transport is needed: reject unsafe IDs before making a request.
-	repository := NewDataConnectHubRepository(nil, slog.Default())
+	repository := NewDataConnectHubRepository(nil, slog.Default(), nil, "")
 	for _, id := range []string{"..", "", "../connections", "not-a-uuid"} {
 		_, err := repository.GetConnectionType(context.Background(), id)
 		require.Error(t, err)

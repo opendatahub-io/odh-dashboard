@@ -46,15 +46,17 @@ func TestGetConnectionTypesHandlerLogsDroppedCount(t *testing.T) {
 			var logs bytes.Buffer
 			app := connectionTypeTestApp(config.EnvConfig{MockK8Client: true, DataConnectHubAPIURL: server.URL})
 			app.logger = slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: level}))
-			response, request := requestWithIdentity(t, http.MethodGet, "/api/v1/connection-types?namespace=test-project")
+			// Each poll creates a fresh repository; warnings must be shared by App.
+			for range 2 {
+				response, request := requestWithIdentity(t, http.MethodGet, "/api/v1/connection-types?namespace=test-project")
+				app.GetConnectionTypesHandler(response, request, httprouter.Params{})
 
-			app.GetConnectionTypesHandler(response, request, httprouter.Params{})
-
-			require.Equal(t, http.StatusOK, response.Code)
-			var envelope ConnectionTypesEnvelope
-			require.NoError(t, json.NewDecoder(response.Body).Decode(&envelope))
-			require.Len(t, envelope.Data, 1)
-			require.Equal(t, "PostgreSQL", envelope.Data[0].Resource.Name)
+				require.Equal(t, http.StatusOK, response.Code)
+				var envelope ConnectionTypesEnvelope
+				require.NoError(t, json.NewDecoder(response.Body).Decode(&envelope))
+				require.Len(t, envelope.Data, 1)
+				require.Equal(t, "PostgreSQL", envelope.Data[0].Resource.Name)
+			}
 			decoder := json.NewDecoder(&logs)
 			droppedLogs := 0
 			var droppedIndices []any
@@ -67,7 +69,8 @@ func TestGetConnectionTypesHandlerLogsDroppedCount(t *testing.T) {
 				require.NoError(t, err)
 				switch entry["msg"] {
 				case "Ignoring invalid upstream connection types":
-					require.Equal(t, "INFO", entry["level"])
+					require.Equal(t, "WARN", entry["level"])
+					require.Equal(t, "test-project", entry["namespace"])
 					droppedLogs++
 					require.Equal(t, float64(2), entry["dropped_count"])
 				case "Ignoring invalid upstream connection type":
@@ -80,7 +83,7 @@ func TestGetConnectionTypesHandlerLogsDroppedCount(t *testing.T) {
 			}
 			require.Equal(t, 1, droppedLogs)
 			if level == slog.LevelDebug {
-				require.Equal(t, []any{float64(1), float64(2)}, droppedIndices)
+				require.Equal(t, []any{float64(1), float64(2), float64(1), float64(2)}, droppedIndices)
 			} else {
 				require.Empty(t, droppedIndices)
 			}
