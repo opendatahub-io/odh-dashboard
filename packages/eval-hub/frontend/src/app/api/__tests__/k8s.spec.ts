@@ -652,9 +652,17 @@ describe('createCollection', () => {
 });
 
 describe('collection generation API', () => {
+  const mockFetch = jest.fn();
+  const originalFetch = global.fetch;
+
   beforeEach(() => {
     jest.clearAllMocks();
     (handleRestFailures as jest.Mock).mockImplementation((promise: Promise<unknown>) => promise);
+    global.fetch = mockFetch;
+  });
+
+  afterAll(() => {
+    global.fetch = originalFetch;
   });
 
   const request: CollectionGenerationRequest = {
@@ -755,19 +763,19 @@ describe('collection generation API', () => {
     expect(mockRestGET).not.toHaveBeenCalled();
   });
 
-  it('should delete a generation without parsing the empty 204 response', async () => {
-    mockRestDELETE.mockResolvedValue('');
-    const opts = {};
+  it('should delete a generation and preserve the namespace, headers, and abort signal', async () => {
+    mockFetch.mockResolvedValue({ ok: true, status: 204 });
+    const opts = {
+      headers: { Authorization: 'Bearer test-token' },
+      signal: new AbortController().signal,
+    };
 
-    await expect(deleteCollectionGeneration('', 'test-ns', 'generation/one')(opts)).resolves.toBe(
-      undefined,
-    );
-    expect(mockRestDELETE).toHaveBeenCalledWith(
-      '',
-      '/eval-hub/api/v1/evaluations/collections/generation/generation%2Fone',
-      {},
-      { namespace: 'test-ns' },
-      { ...opts, parseJSON: false },
+    await expect(
+      deleteCollectionGeneration('http://my-host', 'test-ns', 'generation/one')(opts),
+    ).resolves.toBe(undefined);
+    expect(mockFetch).toHaveBeenCalledWith(
+      'http://my-host/eval-hub/api/v1/evaluations/collections/generation/generation%2Fone?namespace=test-ns',
+      { method: 'DELETE', ...opts },
     );
   });
 
@@ -775,23 +783,78 @@ describe('collection generation API', () => {
     await expect(deleteCollectionGeneration('', 'test-ns', '')({})).rejects.toThrow(
       'Collection generation ID must not be empty',
     );
-    expect(mockRestDELETE).not.toHaveBeenCalled();
+    expect(mockFetch).not.toHaveBeenCalled();
   });
 
   it('should treat an already deleted generation as clean', async () => {
-    mockRestDELETE.mockResolvedValue(
-      JSON.stringify({
-        error: { code: 'NOT_FOUND', message: 'collection generation not found' },
-      }),
-    );
+    mockFetch.mockResolvedValue({
+      ok: false,
+      status: 404,
+      text: () =>
+        Promise.resolve(
+          JSON.stringify({
+            error: { code: 'NOT_FOUND', message: 'collection generation not found' },
+          }),
+        ),
+    });
 
     await expect(deleteCollectionGeneration('', 'test-ns', 'generation-1')({})).resolves.toBe(
       undefined,
     );
   });
 
-  it('should surface a non-empty delete response as an error', async () => {
-    mockRestDELETE.mockResolvedValue('Generation could not be deleted');
+  it('should reject an empty-body server failure', async () => {
+    mockFetch.mockResolvedValue({
+      ok: false,
+      status: 502,
+      statusText: 'Bad Gateway',
+      text: () => Promise.resolve(''),
+    });
+
+    await expect(deleteCollectionGeneration('', 'test-ns', 'generation-1')({})).rejects.toThrow(
+      'Failed to delete collection generation: 502 Bad Gateway',
+    );
+  });
+
+  it('should not treat a server failure with a NOT_FOUND code as a successful delete', async () => {
+    mockFetch.mockResolvedValue({
+      ok: false,
+      status: 502,
+      text: () =>
+        Promise.resolve(
+          JSON.stringify({ error: { code: 'NOT_FOUND', message: 'Upstream delete failed' } }),
+        ),
+    });
+
+    await expect(deleteCollectionGeneration('', 'test-ns', 'generation-1')({})).rejects.toThrow(
+      'Upstream delete failed',
+    );
+  });
+
+  it('should not confuse an empty 404 with an already deleted generation', async () => {
+    mockFetch.mockResolvedValue({
+      ok: false,
+      status: 404,
+      statusText: 'Not Found',
+      text: () => Promise.resolve(''),
+    });
+
+    await expect(deleteCollectionGeneration('', 'test-ns', 'generation-1')({})).rejects.toThrow(
+      'Failed to delete collection generation: 404 Not Found',
+    );
+  });
+
+  it('should surface the BFF error message', async () => {
+    mockFetch.mockResolvedValue({
+      ok: false,
+      status: 500,
+      text: () =>
+        Promise.resolve(
+          JSON.stringify({
+            error: { code: 'INTERNAL', message: 'Generation could not be deleted' },
+          }),
+        ),
+    });
 
     await expect(deleteCollectionGeneration('', 'test-ns', 'generation-1')({})).rejects.toThrow(
       'Generation could not be deleted',

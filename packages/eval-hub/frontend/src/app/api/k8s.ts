@@ -580,51 +580,50 @@ export const getCollectionGeneration =
 
 export const deleteCollectionGeneration =
   (hostPath: string, namespace: string, generationId: string) =>
-  (opts: APIOptions): Promise<void> => {
+  async (opts: APIOptions): Promise<void> => {
     if (!generationId) {
-      return Promise.reject(new Error('Collection generation ID must not be empty'));
+      throw new Error('Collection generation ID must not be empty');
     }
-    return handleRestFailures(
-      restDELETE(
-        hostPath,
-        `${URL_PREFIX}/api/${BFF_API_VERSION}/evaluations/collections/generation/${encodeURIComponent(
-          generationId,
-        )}`,
-        {},
-        { namespace },
-        { ...opts, parseJSON: false },
-      ),
-    ).then((response) => {
-      if (typeof response === 'string' && response.trim() !== '') {
-        let errorBody: unknown;
-        try {
-          errorBody = JSON.parse(response);
-        } catch {
-          throw new Error(response);
-        }
-        if (errorBody && typeof errorBody === 'object' && 'error' in errorBody) {
-          const { error } = errorBody;
-          if (
-            error &&
-            typeof error === 'object' &&
-            'code' in error &&
-            (error.code === '404' || error.code === 'NOT_FOUND')
-          ) {
-            return undefined;
-          }
-          if (
-            error &&
-            typeof error === 'object' &&
-            'message' in error &&
-            typeof error.message === 'string'
-          ) {
-            throw new Error(error.message);
-          }
-        }
-        throw new Error(response);
-      }
-      return undefined;
+    const url = `${hostPath}${URL_PREFIX}/api/${BFF_API_VERSION}/evaluations/collections/generation/${encodeURIComponent(
+      generationId,
+    )}?${new URLSearchParams({ namespace })}`;
+    // The shared REST helper only returns the body, so an empty error response
+    // is indistinguishable from a successful 204. Keep the HTTP status here.
+    const response = await fetch(url, {
+      method: 'DELETE',
+      headers: opts.headers,
+      signal: opts.signal,
     });
+    if (response.ok) {
+      return;
+    }
+
+    const responseText = await response.text();
+    let errorBody: unknown;
+    try {
+      errorBody = JSON.parse(responseText);
+    } catch {
+      // The BFF or a proxy may return plain text or no body at all.
+    }
+    if (errorBody && typeof errorBody === 'object' && 'error' in errorBody) {
+      const { error } = errorBody;
+      if (error && typeof error === 'object') {
+        if (
+          response.status === 404 &&
+          'code' in error &&
+          (error.code === '404' || error.code === 'NOT_FOUND')
+        ) {
+          return;
+        }
+        if ('message' in error && typeof error.message === 'string') {
+          throw new Error(error.message);
+        }
+      }
+    }
+    throw new Error(
+      responseText.trim() ||
+        `Failed to delete collection generation: ${response.status} ${response.statusText}`,
+    );
   };
 
 export const importCollection =
