@@ -7,9 +7,11 @@ import {
 } from '@odh-dashboard/plugin-core/routing';
 import {
   requiresWorkingProjectSelection,
+  WorkingProjectStatusValue,
   useWorkingProject,
 } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import { DATA_REGISTRY_BROWSE_PATH, browseUrl } from '~/app/utilities/routes';
+import InvalidDataRegistryProject from '~/app/pages/InvalidDataRegistryProject';
 
 const getDataRegistryBrowsePath = (): string => DATA_REGISTRY_BROWSE_PATH;
 
@@ -94,6 +96,9 @@ const DataRegistryCoreLoader: React.FC<DataRegistryCoreLoaderProps> = ({ childre
     workingProjectStatus,
   ]);
 
+  if (routeProject && workingProjectStatus === WorkingProjectStatusValue.RouteInvalid) {
+    return <InvalidDataRegistryProject projectName={routeProject} showHeader />;
+  }
   return <React.Fragment key={routeProjectName}>{children}</React.Fragment>;
 };
 

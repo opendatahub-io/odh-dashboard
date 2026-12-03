@@ -11,6 +11,15 @@ import DataRegistryCoreLoader from '~/app/pages/DataRegistryCoreLoader';
 import { useAssets } from '~/app/hooks/useAssets';
 import { fetchCollections } from '~/app/api/dataRegistry';
 
+jest.mock('~/app/pages/InvalidDataRegistryProject', () => ({
+  __esModule: true,
+  default: ({ projectName, showHeader }: { projectName: string; showHeader?: boolean }) => (
+    <div data-testid="invalid-project" data-show-header={showHeader ? 'true' : 'false'}>
+      Project {projectName} was not found.
+    </div>
+  ),
+}));
+
 jest.mock('~/app/api/dataRegistry', () => ({
   fetchCollections: jest.fn(),
   fetchAssets: jest.fn(),
@@ -98,6 +107,14 @@ const Harness: React.FC<{
                     element={
                       <DataRegistryCoreLoader>
                         <span>Detail</span>
+                      </DataRegistryCoreLoader>
+                    }
+                  />
+                  <Route
+                    path="assets/:assetType/:project/:collection/:name"
+                    element={
+                      <DataRegistryCoreLoader>
+                        {children ?? <span>Asset detail</span>}
                       </DataRegistryCoreLoader>
                     }
                   />
@@ -239,6 +256,28 @@ describe('DataRegistryCoreLoader with the host working project provider', () => 
       expect(screen.getByTestId('location')).toHaveTextContent(
         '/ai-hub/data/browse?project=project-b',
       ),
+    );
+  });
+
+  it('should render invalid-project recovery before mounting an asset-detail child', async () => {
+    const fetchCollectionsMock = jest.mocked(fetchCollections);
+
+    render(
+      <Harness initialEntry="/ai-hub/data/browse/assets/table/missing/default/asset">
+        <AssetRequestConsumer />
+      </Harness>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('invalid-project')).toHaveTextContent(
+        'Project missing was not found.',
+      );
+    });
+    expect(screen.getByTestId('invalid-project')).toHaveAttribute('data-show-header', 'true');
+    expect(screen.queryByTestId('asset-result')).not.toBeInTheDocument();
+    expect(fetchCollectionsMock).not.toHaveBeenCalledWith(
+      'missing',
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
   });
 });
