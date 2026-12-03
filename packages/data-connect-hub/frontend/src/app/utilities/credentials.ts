@@ -2,20 +2,21 @@ import type { ConnectionTypeCredentialField } from '~/app/types';
 
 export const SENSITIVE_CREDENTIAL_MASK = '••••••••';
 
-/**
- * Missing sensitivity metadata is treated as sensitive so malformed or older payloads cannot
- * expose credential values. Only an explicit `false` marks a field as safe to display.
- * Enum values are always visible because they are a fixed, known set.
- */
-export const isSensitiveCredentialField = (
-  field: Pick<ConnectionTypeCredentialField, 'type' | 'sensitive'>,
-): boolean => field.type !== 'enum' && field.sensitive !== false;
-
 export const hasCredentialValue = (value?: string | null): boolean => Boolean(value?.trim());
 
 export const isEnumCredentialField = (
   field: Pick<ConnectionTypeCredentialField, 'type' | 'enum_values'>,
 ): boolean => field.type === 'enum' && Boolean(field.enum_values?.length);
+
+/**
+ * Missing sensitivity metadata is treated as sensitive so malformed or older payloads cannot
+ * expose credential values. Only an explicit `false` marks a field as safe to display.
+ * Enum values are always visible because they are a fixed, known set. Enum-typed fields that
+ * fall back to text inputs continue to honor sensitivity metadata.
+ */
+export const isSensitiveCredentialField = (
+  field: Pick<ConnectionTypeCredentialField, 'type' | 'enum_values' | 'sensitive'>,
+): boolean => !isEnumCredentialField(field) && field.sensitive !== false;
 
 /**
  * Enum values are stored as a JSON array string in the credentials (e.g. `["Pull"]` or

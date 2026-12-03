@@ -1327,6 +1327,83 @@ describe('CreateConnectionWizard', () => {
     expect(screen.queryByRole('button', { name: 'Show Permissions' })).toBeNull();
   });
 
+  it('honours sensitivity for enum fields that fall back to text inputs', async () => {
+    const user = userEvent.setup();
+    const fields = [
+      { name: 'MISSING_OPTIONS', label: 'Missing options', value: 'missing-option-value' },
+      { name: 'EMPTY_OPTIONS', label: 'Empty options', value: 'empty-option-value' },
+      {
+        name: 'CONSERVATIVE_OPTIONS',
+        label: 'Conservative options',
+        value: 'conservative-option-value',
+      },
+    ];
+    const credentialValues = Object.fromEntries(fields.map(({ name, value }) => [name, value]));
+    mockUseConnectionTypes.mockReturnValue([
+      [
+        new ConnectionTypeInstance({
+          ...connectionTypes[0],
+          resource: {
+            ...connectionTypes[0].resource,
+            credentials_fields: [
+              {
+                name: 'MISSING_OPTIONS',
+                label: 'Missing options',
+                required: true,
+                type: 'enum',
+                sensitive: true,
+              },
+              {
+                name: 'EMPTY_OPTIONS',
+                label: 'Empty options',
+                required: true,
+                type: 'enum',
+                sensitive: true,
+                enum_values: [],
+              },
+              {
+                name: 'CONSERVATIVE_OPTIONS',
+                label: 'Conservative options',
+                required: true,
+                type: 'enum',
+              },
+            ],
+          },
+        }),
+      ],
+      true,
+      undefined,
+    ]);
+
+    render(
+      <CreateConnectionWizard
+        isOpen
+        namespace="test-project"
+        onClose={jest.fn()}
+        initialFormData={{
+          name: 'existing-connection',
+          data_connection_type_id: postgresqlConnectionTypeId,
+          credentials: {
+            secret: 'existing-connection',
+            properties: credentialValues,
+          },
+        }}
+      />,
+    );
+
+    expect(await screen.findByRole('heading', { name: 'Review' })).toBeTruthy();
+    fields.forEach(({ label, value }) => {
+      expect(screen.queryByText(value)).toBeNull();
+      expect(screen.getByText(`${label} value hidden`)).toBeTruthy();
+      expect(screen.getByRole('button', { name: `Show ${label}` })).toBeTruthy();
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    fields.forEach(({ name }) => {
+      expect((screen.getByTestId(`credential-${name}`) as HTMLInputElement).type).toBe('password');
+    });
+  });
+
   it('uses a fixed mask and password input for backend-flagged sensitive credential fields', async () => {
     const user = userEvent.setup();
     mockUseConnectionTypes.mockReturnValue([

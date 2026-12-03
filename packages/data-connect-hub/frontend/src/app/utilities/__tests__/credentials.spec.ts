@@ -27,11 +27,33 @@ describe('isSensitiveCredentialField', () => {
   });
 
   it.each([true, false, undefined])(
-    'ignores sensitivity metadata on enum fields when sensitive is %s',
+    'ignores sensitivity metadata on enum fields with options when sensitive is %s',
     (sensitive) => {
-      expect(isSensitiveCredentialField({ type: 'enum', sensitive })).toBe(false);
+      expect(isSensitiveCredentialField({ type: 'enum', enum_values: enumValues, sensitive })).toBe(
+        false,
+      );
     },
   );
+
+  it.each([true, undefined])(
+    'honours conservative sensitivity for enum fields with missing options when sensitive is %s',
+    (sensitive) => {
+      expect(isSensitiveCredentialField({ type: 'enum', sensitive })).toBe(true);
+    },
+  );
+
+  it.each([true, undefined])(
+    'honours conservative sensitivity for enum fields with empty options when sensitive is %s',
+    (sensitive) => {
+      expect(isSensitiveCredentialField({ type: 'enum', enum_values: [], sensitive })).toBe(true);
+    },
+  );
+
+  it('honours explicit false for enum fields without options', () => {
+    expect(isSensitiveCredentialField({ type: 'enum', enum_values: [], sensitive: false })).toBe(
+      false,
+    );
+  });
 });
 
 describe('parseCredentialEnumValues', () => {
