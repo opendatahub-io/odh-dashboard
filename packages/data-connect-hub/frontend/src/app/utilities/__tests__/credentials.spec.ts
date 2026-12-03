@@ -93,6 +93,14 @@ describe('getCredentialEnumValues', () => {
   it('returns no values for non-enum fields', () => {
     expect(getCredentialEnumValues(stringFieldWithEnumValues, '["Pull"]')).toEqual([]);
   });
+
+  it('ignores values outside the enum option set', () => {
+    expect(getCredentialEnumValues(singleEnumField, '["Unknown"]')).toEqual([]);
+    expect(getCredentialEnumValues(multiEnumField, '["Pull","Unknown","Push"]')).toEqual([
+      'Pull',
+      'Push',
+    ]);
+  });
 });
 
 describe('normalizeCredentialFieldValue', () => {
@@ -117,6 +125,11 @@ describe('normalizeCredentialFieldValue', () => {
     );
     expect(normalizeCredentialFieldValue(stringFieldWithEnumValues, '["Pull"]')).toBe('["Pull"]');
   });
+
+  it('drops enum values outside the option set', () => {
+    expect(normalizeCredentialFieldValue(singleEnumField, 'Unknown')).toBe('[]');
+    expect(normalizeCredentialFieldValue(multiEnumField, '["Pull","Unknown"]')).toBe('["Pull"]');
+  });
 });
 
 describe('hasCredentialFieldValue', () => {
@@ -125,9 +138,10 @@ describe('hasCredentialFieldValue', () => {
     expect(hasCredentialFieldValue(singleEnumField, '')).toBe(false);
   });
 
-  it('treats any selected enum value as present', () => {
+  it('treats any valid selected enum value as present', () => {
     expect(hasCredentialFieldValue(singleEnumField, '["Pull"]')).toBe(true);
     expect(hasCredentialFieldValue(singleEnumField, 'Pull')).toBe(true);
+    expect(hasCredentialFieldValue(singleEnumField, 'Unknown')).toBe(false);
   });
 
   it('uses trimmed text for non-enum fields', () => {
@@ -149,12 +163,13 @@ describe('getCredentialEnumDisplayValue', () => {
     expect(getCredentialEnumDisplayValue(singleEnumField, '["Pull","Push"]')).toBe('Pull secret');
   });
 
-  it('falls back to the raw value when no matching option exists', () => {
-    expect(getCredentialEnumDisplayValue(multiEnumField, '["Other"]')).toBe('Other');
-  });
-
   it('returns undefined when there is no selection', () => {
     expect(getCredentialEnumDisplayValue(singleEnumField, '[]')).toBeUndefined();
     expect(getCredentialEnumDisplayValue(singleEnumField, undefined)).toBeUndefined();
+  });
+
+  it('ignores values outside the enum option set', () => {
+    expect(getCredentialEnumDisplayValue(singleEnumField, 'Unknown')).toBeUndefined();
+    expect(getCredentialEnumDisplayValue(multiEnumField, '["Pull","Unknown"]')).toBe('Pull secret');
   });
 });

@@ -503,6 +503,9 @@ components:
           type: string
         enum_values:
           type: array
+          description: |
+            Allowed values for enum fields. Only values present in this list are retained when
+            rendering or submitting an enum field; unknown stored values are ignored.
           items:
             $ref: '#/components/schemas/ConnectionTypeEnumValue'
         default_value:

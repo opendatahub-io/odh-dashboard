@@ -1327,6 +1327,95 @@ describe('CreateConnectionWizard', () => {
     expect(screen.queryByRole('button', { name: 'Show Permissions' })).toBeNull();
   });
 
+  it('ignores prefilled enum values outside the option set', async () => {
+    const user = userEvent.setup();
+    const onCreate = jest.fn<(data: CreateConnectionRequest, selectedNamespace: string) => void>();
+    mockUseConnectionTypes.mockReturnValue([
+      [
+        new ConnectionTypeInstance({
+          ...connectionTypes[0],
+          resource: {
+            ...connectionTypes[0].resource,
+            credentials_fields: [
+              {
+                name: 'ACCESS_TYPE',
+                label: 'Access type',
+                required: false,
+                type: 'enum',
+                sensitive: true,
+                enum_values: [
+                  { value: 'Pull', label: 'Pull secret' },
+                  { value: 'Push', label: 'Push secret' },
+                ],
+              },
+              {
+                name: 'PERMISSIONS',
+                label: 'Permissions',
+                required: false,
+                type: 'enum',
+                multiple: true,
+                sensitive: true,
+                enum_values: [
+                  { value: 'Read', label: 'Read access' },
+                  { value: 'Write', label: 'Write access' },
+                ],
+              },
+            ],
+          },
+        }),
+      ],
+      true,
+      undefined,
+    ]);
+
+    render(
+      <CreateConnectionWizard
+        isOpen
+        namespace="test-project"
+        onClose={jest.fn()}
+        onCreate={onCreate}
+        initialFormData={{
+          name: 'registry',
+          data_connection_type_id: postgresqlConnectionTypeId,
+          credentials: {
+            secret: 'registry',
+            properties: {
+              ACCESS_TYPE: '["Unknown"]',
+              PERMISSIONS: '["Read","Unknown"]',
+            },
+          },
+        }}
+      />,
+    );
+
+    expect(await screen.findByRole('heading', { name: 'Review' })).toBeTruthy();
+    expect(within(screen.getByTestId('review-credential-ACCESS_TYPE')).getByText('-')).toBeTruthy();
+    expect(
+      within(screen.getByTestId('review-credential-PERMISSIONS')).getByText('Read access'),
+    ).toBeTruthy();
+    expect(screen.queryByText('Unknown')).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    expect(screen.getByText('Select access type')).toBeTruthy();
+    expect(screen.getByText('1 selected')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+
+    expect(await screen.findByRole('heading', { name: 'Review' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Create connection' }));
+
+    expect(onCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        credentials: expect.objectContaining({
+          properties: {
+            ACCESS_TYPE: '[]',
+            PERMISSIONS: '["Read"]',
+          },
+        }),
+      }),
+      'test-project',
+    );
+  });
+
   it('honours sensitivity for enum fields that fall back to text inputs', async () => {
     const user = userEvent.setup();
     const fields = [

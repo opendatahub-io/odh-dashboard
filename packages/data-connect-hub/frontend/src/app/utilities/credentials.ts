@@ -41,8 +41,8 @@ export const parseCredentialEnumValues = (value?: string | null): string[] => {
 export const serializeCredentialEnumValues = (values: string[]): string => JSON.stringify(values);
 
 /**
- * Returns the selected enum values for a field. Single-select enums keep only the first value,
- * matching the legacy dashboard behavior.
+ * Returns the selected enum values for a field. Values not present in `enum_values` are ignored.
+ * Single-select enums keep only the first valid value, matching the legacy dashboard behaviour.
  */
 export const getCredentialEnumValues = (
   field: Pick<ConnectionTypeCredentialField, 'type' | 'enum_values' | 'multiple'>,
@@ -51,7 +51,10 @@ export const getCredentialEnumValues = (
   if (!isEnumCredentialField(field)) {
     return [];
   }
-  const values = [...new Set(parseCredentialEnumValues(value))];
+  const allowedValues = new Set(field.enum_values?.map((option) => option.value));
+  const values = [...new Set(parseCredentialEnumValues(value))].filter((item) =>
+    allowedValues.has(item),
+  );
   return field.multiple === true ? values : values.slice(0, 1);
 };
 
