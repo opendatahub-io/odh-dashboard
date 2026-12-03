@@ -169,8 +169,9 @@ paths:
         cluster-wide. Candidates come from the caller's own cluster list when
         permitted (source cluster-list); otherwise from the configured
         NAMESPACE_CANDIDATES and the namespace query parameters (source candidates). Each candidate is returned
-        only when the caller's SelfSubjectAccessReviews, each made in that
-        namespace, allow at least one RHAII action in it. Failed and indeterminate
+        only when the caller's SelfSubjectAccessReview allows get on that
+        Namespace, the rule of /api/v1/namespaces/{name}. Its actions come from
+        further reviews made in that namespace and may all be false. Failed and indeterminate
         reviews (an authorizer error with no decision) are reported as error, never
         grant an action, and are counted in issues. An empty result is
         data.namespaces: []. Discovery that found nothing because every source or
@@ -219,10 +220,10 @@ paths:
       operationId: getNamespaceAccessByName
       summary: Evaluate one namespace for manual entry (xKS only)
       description: >-
-        Runs the same permission matrix for one namespace. 403 when the caller has
-        no RHAII action there, whether or not it exists; 404 only when the caller
-        may read the namespace and it does not exist; 503 when the reviews could
-        not be evaluated. Absent (404) on OpenShift.
+        Evaluates one namespace as the list does. 403 when the caller may not get
+        the Namespace, whether or not it exists; 404 only when the caller may get
+        it and it does not exist; 503 when that review could not be evaluated.
+        200 otherwise, even when no action is allowed. Absent (404) on OpenShift.
       parameters:
         - name: name
           in: path
@@ -2182,7 +2183,7 @@ components:
           enum: [Active, Terminating, Unknown]
           description: >-
             Namespace status.phase when the namespace object could be read. Unknown when the caller
-            is authorized in the namespace but cannot read the Namespace object; such a namespace
+            may get the Namespace but reading it failed (NAMESPACE_READ_FAILED); such a namespace
             is usable and the UI labels it by name.
         isAiProject:
           type: boolean
@@ -2844,7 +2845,7 @@ components:
             incompleteDiscovery:
               summary: >-
                 Candidates for a caller who cannot list namespaces, with one failed
-                review; the view-only namespace cannot be read, so its phase is Unknown
+                review; reading the view-only namespace failed, so its phase is Unknown
                 and isAiProject is omitted
               value:
                 data:
@@ -2852,6 +2853,7 @@ components:
                   complete: false
                   issues:
                     - { code: ACCESS_REVIEW_FAILED, count: 1 }
+                    - { code: NAMESPACE_READ_FAILED, count: 1 }
                   namespaces:
                     - name: team-b
                       phase: Unknown
@@ -2864,7 +2866,7 @@ components:
                         rbac.authorization.k8s.io/roles: { get: denied, create: denied }
                         rbac.authorization.k8s.io/rolebindings: { get: denied, create: denied }
                         core/pods: { get: denied, list: denied }
-                        core/namespaces: { get: denied }
+                        core/namespaces: { get: allowed }
                   shared:
                     namespace: opendatahub
                     permissions:
