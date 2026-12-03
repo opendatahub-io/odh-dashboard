@@ -81,7 +81,7 @@ describe('MaaS Portal API keys with OpenShift authentication', () => {
         });
     } else {
       Cypress.env('CLUSTER_AUTH', 'openshift');
-    cy.step('Verify the gateway MaaS Portal is already enabled and available');
+      cy.step('Verify the gateway MaaS Portal is already enabled and available');
       ensureAdminOcSession();
       getEnabledOpenShiftMaaSPortalUrl().then((url) => {
         portalUrl = url;

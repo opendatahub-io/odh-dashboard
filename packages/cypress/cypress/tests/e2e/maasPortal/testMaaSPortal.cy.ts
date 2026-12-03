@@ -47,6 +47,7 @@ type PortalSetupDetails = {
   kubeconfig: string;
   portalUrl: string;
   tenantName: string;
+  tenantControlPlaneNamespace: string;
   tenantNamespace: string;
   apiGatewayName: string;
   apiGatewayNamespace: string;
@@ -141,6 +142,7 @@ describe('MaaS Portal role access and API-key lifecycle', () => {
         apiKeyName,
         keyCreationAttempted,
         tenantName: portalDetails.tenantName,
+        tenantControlPlaneNamespace: portalDetails.tenantControlPlaneNamespace,
         tenantNamespace: projectName,
         gatewayNamespace: portalDetails.apiGatewayNamespace,
         portalUrl,

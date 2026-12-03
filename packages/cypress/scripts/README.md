@@ -12,6 +12,10 @@ a temporary kubeconfig, and the test's MaaS resource commands use that same
 kubeconfig. The target cluster must already have a working MaaS Gateway,
 consumer Portal, default `AITenant`, and Keycloak Operator.
 
+If the default `AITenant` is not in `ai-tenants`, set
+`MAAS_PORTAL_E2E_TENANT_NAMESPACE` in the environment. Setup, tenant lookup,
+and API-key cleanup all use that namespace.
+
 The Keycloak Operator must watch all namespaces because each run creates a new
 `maas-e2e-*` namespace. The default Portal host must be available through a
 Route named `maas-gateway-route` (or a Route named after the Gateway) in

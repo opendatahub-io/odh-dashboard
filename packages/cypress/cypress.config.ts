@@ -59,6 +59,7 @@ const buildMaaSPortalSetupResult = (prepared: ReturnType<typeof setupMaaSPortalE
   kubeconfig: prepared.kubeconfig,
   portalUrl: prepared.portalUrl,
   tenantName: prepared.tenantName,
+  tenantControlPlaneNamespace: prepared.tenantControlPlaneNamespace,
   tenantNamespace: prepared.tenantNamespace,
   apiGatewayName: prepared.apiGatewayName,
   apiGatewayNamespace: prepared.apiGatewayNamespace,
