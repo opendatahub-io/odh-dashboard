@@ -875,6 +875,8 @@ describe('AutoragExperimentSettings', () => {
       expect(screen.getByTestId('autorag-add-connection')).toHaveTextContent(
         'Add other model access',
       );
+      expect(screen.getByTestId('autorag-add-connection')).toHaveClass('pf-m-secondary');
+      expect(screen.getByTestId('autorag-model-access-controls')).toHaveClass('pf-m-gap-sm');
       await user.click(screen.getByTestId('autorag-model-access-select'));
 
       expect(screen.getByTestId('autorag-no-subscriptions-option')).toHaveTextContent(

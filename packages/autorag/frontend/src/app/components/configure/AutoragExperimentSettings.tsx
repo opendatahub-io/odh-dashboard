@@ -3,6 +3,7 @@ import {
   Button,
   Content,
   Flex,
+  FlexItem,
   FormGroup,
   FormHelperText,
   HelperText,
@@ -13,8 +14,6 @@ import {
   SelectGroup,
   SelectList,
   SelectOption,
-  Split,
-  SplitItem,
   Spinner,
 } from '@patternfly/react-core';
 import {
@@ -448,8 +447,13 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
               Model access
             </Content>
             <FormGroup fieldId="autorag-model-access-source">
-              <Split hasGutter={false} className="pf-v6-u-w-100">
-                <SplitItem isFilled>
+              <Flex
+                direction={{ default: 'column', md: 'row' }}
+                gap={{ default: 'gapSm' }}
+                alignItems={{ default: 'alignItemsStretch', md: 'alignItemsFlexStart' }}
+                data-testid="autorag-model-access-controls"
+              >
+                <FlexItem flex={{ default: 'flex_1' }}>
                   <Select
                     isOpen={isSourceSelectOpen}
                     selected={activeSource ? sourceValue(activeSource) : undefined}
@@ -536,17 +540,17 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
                       </SelectGroup>
                     </SelectList>
                   </Select>
-                </SplitItem>
-                <SplitItem>
+                </FlexItem>
+                <FlexItem>
                   <Button
-                    variant="link"
+                    variant="secondary"
                     onClick={() => setIsConnectionModalOpen(true)}
                     data-testid="autorag-add-connection"
                   >
                     Add other model access
                   </Button>
-                </SplitItem>
-              </Split>
+                </FlexItem>
+              </Flex>
               {/* Product decision: show the default helper only before source selection; loading,
                   error, no-model, and valid-result states do not repeat it. */}
               <FormHelperText>
