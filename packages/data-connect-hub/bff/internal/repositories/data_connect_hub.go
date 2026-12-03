@@ -70,7 +70,7 @@ func (r *DataConnectHubRepository) GetConnection(ctx context.Context, id string)
 		return connection, &InvalidUpstreamResponseError{Err: err}
 	}
 	if !strings.EqualFold(connection.Metadata.ID, id) {
-		return connection, fmt.Errorf("data connection response ID does not match the requested ID")
+		return connection, &InvalidUpstreamResponseError{Err: fmt.Errorf("data connection response ID does not match the requested ID")}
 	}
 	models.NormalizeConnection(&connection)
 	return connection, nil
@@ -124,7 +124,7 @@ func (r *DataConnectHubRepository) listConnectionTypes(ctx context.Context, refe
 		}
 		if err != nil {
 			if referenced != nil {
-				return nil, fmt.Errorf("invalid connection type at index %d: %w", i, err)
+				return nil, &InvalidUpstreamResponseError{Err: fmt.Errorf("invalid connection type at index %d: %w", i, err)}
 			}
 			droppedIndices = append(droppedIndices, i)
 			r.logger.DebugContext(ctx, "Ignoring invalid upstream connection type", "index", i, "error", err)
@@ -148,7 +148,7 @@ func (r *DataConnectHubRepository) GetConnectionType(ctx context.Context, id str
 		return connectionType, fmt.Errorf("failed to get connection type: %w", err)
 	}
 	if err := models.ValidateConnectionType(connectionType); err != nil {
-		return connectionType, err
+		return connectionType, &InvalidUpstreamResponseError{Err: err}
 	}
 	if !strings.EqualFold(connectionType.Metadata.ID, id) {
 		return connectionType, &InvalidUpstreamResponseError{Err: fmt.Errorf("connection type response ID does not match the requested ID")}
