@@ -69,7 +69,7 @@ it('should offer a manual refresh and indicate a newer snapshot without applying
     await act(async () => {
       await jest.advanceTimersByTimeAsync(500);
     });
-    expect(screen.getByText('New log output is available.')).toBeVisible();
+    expect(screen.getByRole('tooltip')).toHaveTextContent('New log output is available.');
     fetchLogs.mockResolvedValueOnce('fresh logs');
     fireEvent.click(button);
     await act(async () => {
@@ -77,6 +77,53 @@ it('should offer a manual refresh and indicate a newer snapshot without applying
     });
     expect(screen.getByText('fresh logs')).toBeVisible();
     expect(screen.getByText(/Snapshot · last refreshed/)).toBeVisible();
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+it('should announce fresh output when Refresh is already focused', async () => {
+  jest.useFakeTimers();
+  try {
+    render(<DeploymentLogsTab deployment={deployment} />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    fireEvent.focus(screen.getByRole('button', { name: 'Refresh' }));
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+    fetchLogs.mockResolvedValueOnce('new logs');
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(30000);
+    });
+    expect(screen.getByRole('status')).toHaveTextContent('New log output is available.');
+    expect(screen.getByRole('tooltip')).toHaveTextContent('New log output is available.');
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+it('should dismiss the freshness tooltip when switching to Previous', async () => {
+  jest.useFakeTimers();
+  try {
+    render(<DeploymentLogsTab deployment={deployment} />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    fetchLogs.mockResolvedValueOnce('new logs');
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(30000);
+    });
+    fireEvent.focus(screen.getByRole('button', { name: 'Refresh' }));
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(500);
+    });
+    expect(screen.getByRole('tooltip')).toHaveTextContent('New log output is available.');
+    fireEvent.click(screen.getByRole('button', { name: 'Container instance' }));
+    fireEvent.click(screen.getByText('Previous'));
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(1000);
+    });
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
   } finally {
     jest.useRealTimers();
   }
@@ -98,6 +145,7 @@ it('should show known Pod role descriptions and keep complete names available', 
   fireEvent.click(screen.getByRole('button', { name: 'Pod' }));
   expect(screen.getByText('Prefill')).toBeInTheDocument();
   expect(screen.getAllByText('my-model-prefill').length).toBeGreaterThan(0);
+  expect(screen.getByText(named.metadata.name)).toHaveAttribute('title', named.metadata.name);
   fireEvent.click(screen.getByText(named.metadata.name));
   expect(
     within(screen.getByRole('button', { name: 'Pod' })).getByTitle(named.metadata.name),

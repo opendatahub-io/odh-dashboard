@@ -24,6 +24,8 @@ const DeploymentLogsTab: React.FC<{ deployment: Deployment }> = ({ deployment })
   const [selectedUid, setSelectedUid] = React.useState<string>();
   const [selectedContainer, setSelectedContainer] = React.useState<string>();
   const [previous, setPrevious] = React.useState(false);
+  const [refreshFocused, setRefreshFocused] = React.useState(false);
+  const [refreshHovered, setRefreshHovered] = React.useState(false);
   const discovery = deployment.podDiscovery;
   const pods = (discovery?.pods ?? []).toSorted((a, b) =>
     a.metadata.name.localeCompare(b.metadata.name),
@@ -157,6 +159,7 @@ const DeploymentLogsTab: React.FC<{ deployment: Deployment }> = ({ deployment })
                       {
                         key: metadata.uid,
                         label: metadata.name,
+                        dropdownLabel: <span title={metadata.name}>{metadata.name}</span>,
                         description: getPodLogRole(metadata.labels),
                       },
                     ]
@@ -201,11 +204,22 @@ const DeploymentLogsTab: React.FC<{ deployment: Deployment }> = ({ deployment })
           <FlexItem>
             <Tooltip
               content="New log output is available."
-              trigger={hasNewOutput ? 'mouseenter focus' : 'manual'}
+              trigger="manual"
+              isVisible={hasNewOutput && (refreshFocused || refreshHovered)}
             >
               <Button
                 variant="secondary"
                 onClick={refresh}
+                onFocus={() => setRefreshFocused(true)}
+                onBlur={() => setRefreshFocused(false)}
+                onMouseEnter={() => setRefreshHovered(true)}
+                onMouseLeave={() => setRefreshHovered(false)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Escape') {
+                    setRefreshFocused(false);
+                    setRefreshHovered(false);
+                  }
+                }}
                 isLoading={refreshing}
                 isDisabled={
                   !target ||
@@ -219,6 +233,9 @@ const DeploymentLogsTab: React.FC<{ deployment: Deployment }> = ({ deployment })
                 Refresh
               </Button>
             </Tooltip>
+            <span className="pf-v6-screen-reader" role="status" aria-live="polite">
+              {hasNewOutput ? 'New log output is available.' : ''}
+            </span>
           </FlexItem>
         </Flex>
       </StackItem>
