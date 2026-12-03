@@ -116,9 +116,10 @@ cluster and version metadata as the rest of the dashboard telemetry. Capture sta
 load of the dashboard entry (`bufferCspViolationsUntilReporter`) and is replayed when the
 reporter installs on the first render, so violations raised while the document loads, and while
 SDK initialization withholds the tree, are recorded. Violations raised before the SDK is
-initialized are held and delivered when the SDK signals readiness (`subscribeToSegmentReady`,
-notified by `initSegment`), so a violation raised only during startup is still delivered on a
-page that stays clean afterwards. Outside development each one is forwarded at most once per
-browser per 24 hours, and its throttle window opens only when it is actually delivered. URLs
-are stripped of credentials, query strings and fragments; an unparseable URL is reported as
-`invalid`. Development sends no telemetry; violations are still logged with `console.warn`.
+initialized are held and passed to the tracking adapter when the SDK signals readiness
+(`subscribeToSegmentReady`, notified by `initSegment`), even if the violation never recurs.
+Outside development, the 24-hour throttle for each unique violation in a browser starts when
+Segment's `track()` call returns without throwing. Asynchronous delivery is best effort, and a
+later failure leaves the throttle in place. URLs are stripped of credentials, query strings and
+fragments. The reporter uses `invalid` for an unparseable URL. In development, the reporter
+logs violations with `console.warn` and skips telemetry.

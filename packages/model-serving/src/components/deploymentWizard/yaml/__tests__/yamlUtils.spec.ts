@@ -1,5 +1,10 @@
 import { stringify } from 'yaml';
-import { convertYamlToResources, isYamlDirty } from '../yamlUtils';
+import {
+  convertYamlToResources,
+  isYamlDirty,
+  getKindReferenceFromYaml,
+  getKindReferenceKey,
+} from '../yamlUtils';
 
 const resource = {
   apiVersion: 'v1',
@@ -144,5 +149,68 @@ describe('isYamlDirty', () => {
 
   it('should be dirty when the editor is cleared', () => {
     expect(isYamlDirty('', atEntry)).toBe(true);
+  });
+});
+
+describe('getKindReferenceFromYaml', () => {
+  it('should derive group, version, apiVersion, and kind from grouped resources', () => {
+    expect(
+      getKindReferenceFromYaml(
+        stringify({
+          ...resource,
+          apiVersion: 'serving.kserve.io/v1beta1',
+          kind: 'InferenceService',
+        }),
+      ),
+    ).toEqual({
+      apiVersion: 'serving.kserve.io/v1beta1',
+      group: 'serving.kserve.io',
+      version: 'v1beta1',
+      kind: 'InferenceService',
+    });
+  });
+
+  it('should derive core group kinds with an empty group', () => {
+    expect(getKindReferenceFromYaml(stringify(resource))).toEqual({
+      apiVersion: 'v1',
+      group: '',
+      version: 'v1',
+      kind: 'ConfigMap',
+    });
+  });
+
+  it.each([undefined, '', 'kind: MissingApiVersion', 'invalid: yaml:'])(
+    'should return null when the YAML cannot produce a valid kind reference: %j',
+    (yaml) => {
+      expect(getKindReferenceFromYaml(yaml)).toBeNull();
+    },
+  );
+});
+
+describe('getKindReferenceKey', () => {
+  it('should create a stable identity key for grouped resources', () => {
+    expect(
+      getKindReferenceKey({
+        apiVersion: 'serving.kserve.io/v1beta1',
+        group: 'serving.kserve.io',
+        version: 'v1beta1',
+        kind: 'InferenceService',
+      }),
+    ).toBe('serving.kserve.io::v1beta1::InferenceService');
+  });
+
+  it('should create a stable identity key for core resources', () => {
+    expect(
+      getKindReferenceKey({
+        apiVersion: 'v1',
+        group: '',
+        version: 'v1',
+        kind: 'ConfigMap',
+      }),
+    ).toBe('::v1::ConfigMap');
+  });
+
+  it('should return null when the kind reference is absent', () => {
+    expect(getKindReferenceKey(null)).toBeNull();
   });
 });

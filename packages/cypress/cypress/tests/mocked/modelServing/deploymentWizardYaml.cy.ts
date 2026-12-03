@@ -18,6 +18,7 @@ import { SecretModel } from '@odh-dashboard/k8s-core/api/models';
 import { mockSelfSubjectAccessReview } from '@odh-dashboard/internal/__mocks__/mockSelfSubjectAccessReview';
 import { asProductAdminUser } from '../../../utils/mockUsers';
 import { ModelLocationSelectOption, ModelTypeLabel } from '../../../utils/modelServingConstants';
+import { shouldUseBundledMonaco } from '../../../utils/monacoUtils';
 import {
   modelServingGlobal,
   modelServingWizard,
@@ -533,6 +534,43 @@ describe('Deployment wizard YAML view', () => {
     modelServingWizard.yaml.findYAMLViewerToggle('Form').click();
     modelServingWizard.findNumReplicasInput().should('exist');
     modelServingWizard.findNextButton().should('be.disabled');
+  });
+
+  it('keeps the schema-aware YAML editor mounted for typed YAML edits', () => {
+    setupWizardWithFormData();
+    modelServingWizard.yaml.findYAMLViewerToggle('YAML').click();
+
+    shouldUseBundledMonaco();
+
+    const editor = modelServingWizard.yaml.findYAMLCodeEditor();
+    editor.waitForReady();
+    editor.shouldContainTextInModel('apiVersion: serving.kserve.io/v1alpha2');
+
+    editYamlResource((resource) => withSpec(resource, { replicas: 'abc' }), 'replicas: abc');
+    editor.shouldContainTextInModel('replicas: abc');
+  });
+
+  it('updates the YAML model when switching between deployment kinds', () => {
+    setupWizardWithFormData();
+    modelServingWizard.yaml.findYAMLViewerToggle('YAML').click();
+
+    const editor = modelServingWizard.yaml.findYAMLCodeEditor();
+    editor.waitForReady();
+
+    editYaml(
+      (yaml) =>
+        yaml
+          .replace(
+            'apiVersion: serving.kserve.io/v1alpha2',
+            'apiVersion: serving.kserve.io/v1beta1',
+          )
+          .replace('kind: LLMInferenceService', 'kind: InferenceService')
+          .replace(/^spec:[\s\S]*$/m, 'spec:\n  predictor: {}'),
+      'kind: InferenceService',
+    );
+
+    editor.shouldContainTextInModel('apiVersion: serving.kserve.io/v1beta1');
+    editor.shouldContainTextInModel('kind: InferenceService');
   });
 
   it('preserves annotations added in YAML through form edits and submit', () => {

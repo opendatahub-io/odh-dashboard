@@ -167,6 +167,10 @@ wizard support until those host integrations are implemented and verified.
 | Standalone MF build | Working (`remoteEntry.js` + `mf-manifest.json` produced) |
 | Host removal without breaking other packages | Not yet achieved — `frontend/src/` has legacy imports (hybrid mode) |
 
+## Container Logs
+
+The deployment status modal uses the serving platform's existing project Pod watch (`Deployment.podDiscovery`) to offer model-associated Pods without another Pod watch. The Container logs tab checks namespaced `get pods/log` access and fetches one bounded snapshot for the selected Pod and regular or init container through the Kubernetes proxy. Users can switch between current and previous container instances and refresh manually. The tab does not stream logs or retrieve logs from deleted Pods.
+
 ## Known Issues / Gotchas
 
 - Deprecated `frontend/src/pages/modelServing/` may still exist; redirect to `/ai-hub/deployments/` lives in `extensions/odh.ts` — extend `packages/model-serving/` only.
