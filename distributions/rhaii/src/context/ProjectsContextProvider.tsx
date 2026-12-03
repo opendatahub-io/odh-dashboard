@@ -32,6 +32,9 @@ import { DashboardNamespaceContext } from './DashboardNamespaceContext';
 import { KnownProjectsContext } from './KnownProjectsContext';
 
 const WAIT_FOR_PROJECT_TIMEOUT_MS = 30_000;
+// One fallback lookup's deadline: longer than the page's wait (FETCH_TIMEOUT_MS)
+// and the BFF's own 25-second limit.
+const LISTED_LOOKUP_TIMEOUT_MS = 45_000;
 const WAIT_FOR_PROJECT_POLL_MS = 2_000;
 const RECENT_NAMESPACES_KEY = 'rhaii-recent-namespaces';
 // Without the unified selector, names listed while discovery was unavailable
@@ -241,8 +244,19 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
     ) {
       return;
     }
-    initializedFromStorage.current = true;
     const storedProject = projects.find(byName(storedPreferredName));
+    if (
+      !storedProject &&
+      !unifiedProjectSelectorEnabled &&
+      listingUnavailable &&
+      storedPreferredName
+    ) {
+      // Its lookup may still add it after the page loaded. Restoration stays
+      // pending until it does, or until the user picks a project (which
+      // replaces the stored name) or a denial clears it.
+      return;
+    }
+    initializedFromStorage.current = true;
     if (storedProject) {
       setPreferredProject(storedProject);
     } else if (unifiedProjectSelectorEnabled) {
@@ -258,6 +272,10 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
     projects,
     storedPreferredName,
   ]);
+
+  // The latest lookup per project: an older one that resolves later must not
+  // undo what a newer one decided.
+  const lookupRevisionsRef = React.useRef(new Map<string, number>());
 
   // validateProject is defined below; the wait reads the latest one.
   const validateProjectRef = React.useRef<
@@ -299,6 +317,9 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
           if (controller.signal.aborted) {
             return;
           }
+          // Lookups made while this poll waits decide their projects more
+          // recently than its listing does.
+          const revisionsAtStart = new Map(lookupRevisionsRef.current);
           let listed: RhaiiProject[] | undefined;
           let partial = false;
           try {
@@ -314,8 +335,12 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
             return;
           }
           // A name listed while discovery was unavailable is not usable yet.
+          // Nor is one that is not Active: the provider never offers it.
           let found = listed?.find(
-            (project) => project.metadata.name === projectName && !project.actionsUnverified,
+            (project) =>
+              project.metadata.name === projectName &&
+              !project.actionsUnverified &&
+              project.status?.phase === NamespacePhase.Active,
           );
           if (!found && partial) {
             // A partial listing is bounded to its candidates; look the project
@@ -334,7 +359,14 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
             waitRejectRef.current = null;
             if (partial) {
               // Keep projects added by manual entry or remembered selections.
-              const incoming = [...listed, found];
+              // An entry a newer lookup decided while this poll waited (a
+              // denial, say) is not restored from the older listing.
+              const current = listed.filter(
+                (project) =>
+                  lookupRevisionsRef.current.get(project.metadata.name) ===
+                  revisionsAtStart.get(project.metadata.name),
+              );
+              const incoming = [...current, found];
               setProjectData((previous) => mergeProjects(previous, incoming));
             } else {
               // A complete listing is the caller's cluster list, which already
@@ -370,10 +402,6 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
     },
     [dashboardNamespace],
   );
-
-  // The latest lookup per project: an older one that resolves later must not
-  // undo what a newer one decided.
-  const lookupRevisionsRef = React.useRef(new Map<string, number>());
 
   // Projects a lookup denied this session. They get no action, rather than
   // the "unknown, so allowed" an absent project gets, until a lookup allows
@@ -643,18 +671,29 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
       Math.max(0, listedLookupsDeadlineRef.current - Date.now()),
     );
     let next = 0;
+    // The requests in flight, aborted with the lookups.
+    const requests = new Set<AbortController>();
     const worker = async (): Promise<void> => {
       while (!controller.signal.aborted && next < names.length) {
         const name = names[next];
         next += 1;
+        // Each request has its own deadline, longer than the page's, so a
+        // stalled one frees its worker for the next name while one that
+        // finishes after the page loaded still adds its project.
+        const request = new AbortController();
+        requests.add(request);
+        const requestDeadline = setTimeout(() => request.abort(), LISTED_LOOKUP_TIMEOUT_MS);
         try {
           // Through validateProject, so a newer lookup's decision wins; it
           // rejects once the lookups are cancelled.
           // eslint-disable-next-line no-await-in-loop
-          const project = await validateProjectRef.current(name, controller.signal);
+          const project = await validateProjectRef.current(name, request.signal);
           listedInputsRef.current.addProject(project);
         } catch {
           // A denial forgets the name; a lookup that failed leaves it unverified.
+        } finally {
+          clearTimeout(requestDeadline);
+          requests.delete(request);
         }
       }
     };
@@ -666,6 +705,7 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
     });
     return () => {
       controller.abort();
+      requests.forEach((request) => request.abort());
       clearTimeout(deadline);
     };
   }, [

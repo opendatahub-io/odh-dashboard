@@ -258,10 +258,15 @@ export const setUpTokenAuth = async (
       // A refused setup stops the deployment (in the dry run, before anything
       // is saved); say what the user can do about it.
       if (getGenericErrorCode(error) === 403) {
-        throw new Error(
-          existingSecrets && existingSecrets.length > 0
-            ? TOKEN_CHANGE_REFUSED_MESSAGE
-            : TOKEN_SETUP_REFUSED_MESSAGE,
+        // Keep Kubernetes' error as the cause: the 403 may come from any of
+        // the token writes, or from an admission policy rather than RBAC.
+        throw Object.assign(
+          new Error(
+            existingSecrets && existingSecrets.length > 0
+              ? TOKEN_CHANGE_REFUSED_MESSAGE
+              : TOKEN_SETUP_REFUSED_MESSAGE,
+          ),
+          { cause: error },
         );
       }
       throw error;

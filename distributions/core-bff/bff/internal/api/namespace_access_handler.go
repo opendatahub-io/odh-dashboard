@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 
 	"github.com/julienschmidt/httprouter"
 	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/constants"
@@ -60,7 +61,13 @@ func (app *App) namespaceDiscoveryUnavailableResponse(w http.ResponseWriter, r *
 
 // parseRequestedNamespaces reads the repeatable ?namespace= parameter.
 func parseRequestedNamespaces(r *http.Request) ([]string, error) {
-	values := r.URL.Query()["namespace"]
+	// URL.Query drops a malformed pair silently, which would turn a bad
+	// request into a full discovery; reject the query instead.
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		return nil, fmt.Errorf("malformed query")
+	}
+	values := query["namespace"]
 	if len(values) > repositories.MaxRequestedNamespaces {
 		return nil, fmt.Errorf("too many namespace parameters")
 	}

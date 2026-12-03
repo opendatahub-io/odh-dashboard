@@ -65,6 +65,8 @@ const NAMESPACES_PATH = '/api/v1/namespaces';
 // cannot read the Namespace object itself.
 const PHASE_UNKNOWN = 'Unknown';
 
+const UNRECOGNIZED_ISSUE = 'UNRECOGNIZED_ISSUE';
+
 const NO_ACCESS_MESSAGE = 'No access to that project, or it does not exist.';
 
 /**
@@ -101,9 +103,11 @@ const parseNamespaceAccessList = (value: unknown): NamespaceAccessList => {
   return {
     source: data.source,
     complete: data.complete,
+    // An issue that cannot be read keeps its uncertainty: it is reported as
+    // an unrecognized code, which never counts as namespace-preserving.
     issueCodes: Array.isArray(data.issues)
-      ? data.issues.flatMap((issue) =>
-          isRecord(issue) && typeof issue.code === 'string' ? [issue.code] : [],
+      ? data.issues.map((issue) =>
+          isRecord(issue) && typeof issue.code === 'string' ? issue.code : UNRECOGNIZED_ISSUE,
         )
       : [],
     namespaces: data.namespaces.filter((item): item is NamespaceAccessItem => isRecord(item)),

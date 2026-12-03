@@ -119,7 +119,7 @@ func grant(allow map[string]bool, ns, group, resource string, verbs ...string) {
 
 func deployer(allow map[string]bool, ns string) {
 	grant(allow, ns, groupServing, "llminferenceservices", "get", "list", "watch", "create", "update", "patch", "delete")
-	grant(allow, ns, groupServing, "llminferenceserviceconfigs", "get", "list", "watch", "update", "patch")
+	grant(allow, ns, groupServing, "llminferenceserviceconfigs", "get", "list", "watch", "update", "patch", "delete")
 	tokenManager(allow, ns)
 	grant(allow, ns, "", "namespaces", "get")
 }
@@ -195,7 +195,7 @@ func TestDeriveNamespaceActions_PermissionMatrix(t *testing.T) {
 	}
 	full := tokenPerms(nil)
 	full[llm] = all(A, "get", "list", "watch", "create", "update", "patch", "delete")
-	full[cfg] = all(A, "get", "list", "watch", "update", "patch")
+	full[cfg] = all(A, "get", "list", "watch", "update", "patch", "delete")
 	// editor holds everything Edit needs: model patch and update, the
 	// deployment's config and its token Secrets.
 	editor := func(override func(map[string]models.ResourcePermissions)) map[string]models.ResourcePermissions {
@@ -289,6 +289,16 @@ func TestDeriveNamespaceActions_PermissionMatrix(t *testing.T) {
 			name:  "edit needs to list the token Secrets, or the wizard cannot load the deployment",
 			perms: editor(func(p map[string]models.ResourcePermissions) { p[sec]["list"] = D }),
 			want:  models.NamespaceActions{View: true, StartStop: true},
+		},
+		{
+			name:  "delete needs config delete too: deleting a deployment removes its config copies",
+			perms: map[string]models.ResourcePermissions{llm: with(viewVerbs(), "delete", A), cfg: all(D, "delete")},
+			want:  models.NamespaceActions{View: true},
+		},
+		{
+			name:  "model and config delete offer delete",
+			perms: map[string]models.ResourcePermissions{llm: with(viewVerbs(), "delete", A), cfg: all(A, "delete")},
+			want:  models.NamespaceActions{View: true, Delete: true},
 		},
 		{
 			name:  "update without patch is neither edit nor start/stop",
@@ -440,6 +450,7 @@ func TestDiscover_PartialReviewFailureKeepsNamespaceButFailsActionClosed(t *test
 	allow := map[string]bool{}
 	viewer(allow, "team-a")
 	grant(allow, "team-a", groupServing, "llminferenceservices", "delete")
+	grant(allow, "team-a", groupServing, "llminferenceserviceconfigs", "delete")
 	client := &rbacClient{
 		allow:      allow,
 		fail:       map[string]bool{key("team-a", groupServing, "llminferenceservices", "create"): true},
@@ -815,7 +826,7 @@ func TestNamespacePermissionMatrix_CoversEveryActionReview(t *testing.T) {
 			verbs[PermissionKey(c.Group, c.Resource)+"|"+v]++
 		}
 	}
-	assert.Len(t, verbs, 25)
+	assert.Len(t, verbs, 26)
 	for k, n := range verbs {
 		assert.Equal(t, 1, n, k)
 	}
@@ -858,28 +869,46 @@ func TestDiscover_DeadlineFailsClosedAndIsReported(t *testing.T) {
 	assert.ErrorIs(t, err, ErrNamespaceAccessReviewFailed)
 }
 
-// lateAnswerClient answers its slowest review only once the deadline has
-// passed, but still with a decision: every review completes.
-type lateAnswerClient struct {
+// lastAnswerClient answers every review, but holds the last one it expects
+// until the request context has ended: every other review and read has
+// completed before the deadline, and the last completes, with a decision,
+// just after it.
+type lastAnswerClient struct {
 	rbacClient
-	late func(k8s.AccessReviewAttributes) bool
+	total int
+	seen  atomic.Int32
 }
 
-func (c *lateAnswerClient) ReviewAccess(ctx context.Context, id *k8s.RequestIdentity, a k8s.AccessReviewAttributes) (k8s.AccessReviewResult, error) {
-	if c.late(a) {
+func (c *lastAnswerClient) ReviewAccess(ctx context.Context, id *k8s.RequestIdentity, a k8s.AccessReviewAttributes) (k8s.AccessReviewResult, error) {
+	if int(c.seen.Add(1)) == c.total {
 		<-ctx.Done()
-		return c.rbacClient.ReviewAccess(context.Background(), id, a)
 	}
-	return c.rbacClient.ReviewAccess(ctx, id, a)
+	return c.rbacClient.ReviewAccess(context.Background(), id, a)
+}
+
+// reviewsPerNamespace is a returned namespace's review count: its get and the matrix.
+func reviewsPerNamespace() int {
+	n := 1
+	for _, c := range namespacePermissionMatrix {
+		n += len(c.Verbs)
+	}
+	return n
+}
+
+func sharedReviews() int {
+	n := 0
+	for _, c := range sharedNamespacePermissionMatrix {
+		n += len(c.Verbs)
+	}
+	return n
 }
 
 func TestGet_DecidedBeforeTheDeadlineKeepsItsAnswer(t *testing.T) {
 	allow := map[string]bool{}
 	viewer(allow, "team-a")
-	client := &lateAnswerClient{
+	client := &lastAnswerClient{
 		rbacClient: rbacClient{allow: allow, namespaces: map[string]*corev1.Namespace{"team-a": activeNS("team-a", "")}},
-		// The named namespace get is the lookup's last review.
-		late: func(a k8s.AccessReviewAttributes) bool { return a.Resource == "namespaces" && a.Name == "team-a" },
+		total:      reviewsPerNamespace(),
 	}
 	repo := NewNamespaceAccessRepository(nil, "opendatahub")
 	repo.timeout = 50 * time.Millisecond
@@ -887,15 +916,16 @@ func TestGet_DecidedBeforeTheDeadlineKeepsItsAnswer(t *testing.T) {
 	access, err := repo.Get(context.Background(), client, identity(), "team-a")
 	require.NoError(t, err)
 	assert.True(t, access.Actions.View)
+	assert.Equal(t, reviewsPerNamespace(), int(client.reviews.Load()), "every review completed")
 }
 
 func TestDiscover_DeadlineAfterEveryReviewCompletedIsNotReported(t *testing.T) {
 	allow := map[string]bool{}
 	viewer(allow, "team-a")
-	client := &lateAnswerClient{
+	client := &lastAnswerClient{
 		rbacClient: rbacClient{allow: allow, namespaces: map[string]*corev1.Namespace{"team-a": activeNS("team-a", "")}},
-		// The shared-namespace reviews run last.
-		late: func(a k8s.AccessReviewAttributes) bool { return a.Namespace == "opendatahub" },
+		// The cluster-list review, the namespace, then the shared reviews.
+		total: 1 + reviewsPerNamespace() + sharedReviews(),
 	}
 	repo := NewNamespaceAccessRepository([]string{"team-a"}, "opendatahub")
 	repo.timeout = 50 * time.Millisecond
@@ -905,6 +935,54 @@ func TestDiscover_DeadlineAfterEveryReviewCompletedIsNotReported(t *testing.T) {
 	assert.Equal(t, []string{"team-a"}, names(list))
 	assert.True(t, list.Complete)
 	assert.Empty(t, list.Issues)
+	assert.Equal(t, client.total, int(client.reviews.Load()), "every review completed")
+}
+
+// A review that failed on its own before the deadline is not the deadline's
+// doing, even when the request finishes after it.
+func TestDeadline_EarlierFailureIsNotReportedAsTheDeadline(t *testing.T) {
+	allow := map[string]bool{}
+	viewer(allow, "team-a")
+	fail := map[string]bool{
+		key("team-a", "", "pods", "list"): true,
+	}
+	fail[key("opendatahub", groupInfrastructure, "hardwareprofiles", "list")] = true
+	newClient := func(total int) *lastAnswerClient {
+		return &lastAnswerClient{
+			rbacClient: rbacClient{allow: allow, fail: fail, namespaces: map[string]*corev1.Namespace{"team-a": activeNS("team-a", "")}},
+			total:      total,
+		}
+	}
+	repo := NewNamespaceAccessRepository([]string{"team-a"}, "opendatahub")
+	repo.timeout = 50 * time.Millisecond
+
+	access, err := repo.Get(context.Background(), newClient(reviewsPerNamespace()), identity(), "team-a")
+	require.NoError(t, err, "a completed lookup keeps its result")
+	assert.True(t, access.Actions.View)
+
+	list, err := repo.Discover(context.Background(), newClient(1+reviewsPerNamespace()+sharedReviews()), identity(), nil)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"team-a"}, names(list))
+	assert.NotContains(t, list.Issues, models.NamespaceDiscoveryIssue{Code: models.IssueDiscoveryDeadlineExceeded, Count: 1})
+	assert.Contains(t, list.Issues, models.NamespaceDiscoveryIssue{Code: models.IssueSharedAccessReviewFailed, Count: 1})
+}
+
+func TestEvaluate_ForbiddenNamespaceReadIsDenied(t *testing.T) {
+	allow := map[string]bool{}
+	deployer(allow, "team-a")
+	client := &rbacClient{
+		allow:  allow,
+		getErr: k8serrors.NewForbidden(schema.GroupResource{Resource: "namespaces"}, "team-a", errors.New("revoked")),
+	}
+	repo := NewNamespaceAccessRepository([]string{"team-a"}, "opendatahub")
+
+	_, err := repo.Get(context.Background(), client, identity(), "team-a")
+	assert.ErrorIs(t, err, ErrNamespaceAccessDenied)
+
+	list, err := repo.Discover(context.Background(), client, identity(), nil)
+	require.NoError(t, err)
+	assert.Empty(t, list.Namespaces)
+	assert.NotContains(t, list.Issues, models.NamespaceDiscoveryIssue{Code: models.IssueNamespaceReadFailed, Count: 1})
 }
 
 func TestDiscover_ClusterListDropsRequestedNamesItDoesNotList(t *testing.T) {
