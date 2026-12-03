@@ -1532,39 +1532,40 @@ export const verifyEvaluationCompletedAndViewResults = (
   evaluationsPage.findStatusModalViewResultsButton(statusTimeout).should('be.visible');
   evaluationsPage.findStatusModalViewResultsButton(statusTimeout).click();
 
-  cy.step('Verify evaluation results page renders with score and metadata');
+  cy.step('Verify evaluation results page renders with the expected summary and metadata');
   evaluationResultsPage.findResultsContent().should('be.visible');
-  evaluationResultsPage.findScoreValue().should('be.visible');
   evaluationResultsPage.findMetadata().should('be.visible');
-  evaluationResultsPage.findBenchmarkDetailsInfo().should('be.visible');
 
   if (expectedBenchmarkIds.length > 0) {
+    evaluationResultsPage.findCollectionResultSummary().should('be.visible');
+    evaluationResultsPage.findCollectionThresholdCount().should('be.visible');
+    evaluationResultsPage.findCollectionBenchmarkSummary().should('be.visible');
+
     cy.step(`Verify all ${expectedBenchmarkIds.length} benchmark results are displayed`);
-    if (expectedBenchmarkIds.length === 1) {
-      evaluationResultsPage
-        .findBenchmarkProviderLabel()
-        .should('contain.text', expectedBenchmarkIds[0]);
-    } else {
-      evaluationResultsPage.findBenchmarksGrid().should('be.visible');
-      evaluationResultsPage.findBenchmarkResultCards().then(($cards) => {
-        if ($cards.length < expectedBenchmarkIds.length) {
-          evaluationResultsPage.findViewMoreButton().should('be.visible').click();
-        }
-      });
-      evaluationResultsPage
-        .findBenchmarkResultCards()
-        .should('have.length', expectedBenchmarkIds.length);
-      const expectedOccurrences = new Map<string, number>();
-      expectedBenchmarkIds.forEach((benchmarkId) => {
-        expectedOccurrences.set(benchmarkId, (expectedOccurrences.get(benchmarkId) ?? 0) + 1);
-      });
-      expectedOccurrences.forEach((expectedCount, benchmarkId) => {
+    evaluationResultsPage.findBenchmarksGrid().should('be.visible');
+    const observedBenchmarkIds: string[] = [];
+    evaluationResultsPage.findCollectionCategoryTabs().then(($tabs) => {
+      for (let index = 0; index < $tabs.length; index += 1) {
+        evaluationResultsPage.findCollectionCategoryTabs().eq(index).click();
         evaluationResultsPage
-          .findBenchmarkResultCardById(benchmarkId)
-          .should('have.length', expectedCount)
-          .and('be.visible');
+          .findVisibleBenchmarkResultCards()
+          .should('have.length.greaterThan', 0)
+          .then(($cards) => {
+            $cards.each((_, card) => {
+              const testId = card.getAttribute('data-testid') ?? '';
+              const match = /^benchmark-result-card-(.+)-\d+$/.exec(testId);
+              expect(match, `benchmark card test ID ${testId}`).not.to.equal(null);
+              observedBenchmarkIds.push(match?.[1] ?? '');
+            });
+          });
+      }
+      cy.then(() => {
+        expect(observedBenchmarkIds.toSorted()).to.deep.equal(expectedBenchmarkIds.toSorted());
       });
-    }
+    });
+  } else {
+    evaluationResultsPage.findSingleBenchmarkResultSummary().should('be.visible');
+    evaluationResultsPage.findScoreValue().should('be.visible');
   }
 
   cy.step('Verify About this result popover opens');
