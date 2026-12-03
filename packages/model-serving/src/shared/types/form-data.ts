@@ -331,7 +331,9 @@ export type WizardField<
      * Fields using this must not also define `getFieldData`: their published value is
      * already effective by the time it reaches consumers.
      */
-    // Resolver dependencies are available before legacy advanced field hooks run.
+    // Required for modelServer resolvers, which run before legacy advanced field hooks.
+    // Use only inputs available at that point (project, model type, deployment method,
+    // framework, hardware profile, and feature flags).
     resolveEffectiveDependencies?: (
       state: Partial<WizardFormData['state']>,
       initialData?: InitialWizardFormData,
@@ -359,8 +361,9 @@ export type WizardField<
    * external-data hook stays valid only while these inputs are unchanged: switching projects
    * must not resolve against the previous project's still-loaded list, while a change the
    * list does not depend on (e.g. the hardware profile) must not transiently invalidate it.
-   * Defaults to comparing all dependencies. Resolver fields with external data should declare
-   * the inputs their candidates are loaded under.
+   * The loader sees published state and the resolver sees raw state. Scope keys must use only
+   * inputs unchanged by resolution (such as project and saved references), never resolved
+   * selections. If no scope is declared, all dependencies must satisfy that invariant.
    */
   externalDataScope?: (dependencies: Dependencies) => Record<string, unknown>;
   component: React.FC<

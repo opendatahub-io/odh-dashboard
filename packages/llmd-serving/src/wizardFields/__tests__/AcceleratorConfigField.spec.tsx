@@ -81,12 +81,26 @@ const makeConfig = (
   },
 });
 
-describe('AcceleratorConfigFieldWizardField.getInitialFieldData', () => {
-  const { getInitialFieldData } = reducerFunctions;
+describe('AcceleratorConfigFieldWizardField.resolveEffectiveValue', () => {
+  const { resolveEffectiveValue } = reducerFunctions;
+  type Context = Parameters<NonNullable<typeof resolveEffectiveValue>>[0];
+  const resolveLoaded = (
+    existingFieldData: Context['existingFieldData'],
+    data: NonNullable<Context['externalData']>['data'],
+    dependencies: Context['dependencies'] = {},
+  ) => {
+    const value = resolveEffectiveValue?.({
+      existingFieldData,
+      dependencies,
+      externalData: { data, loaded: true },
+    });
+    if (!value) throw new Error('Expected a resolved accelerator field value');
+    return value;
+  };
 
   it('returns existing field data unchanged when already set (edit flow)', () => {
     const existing = { selectedConfig: makeConfig('rocm', '["amd.com/gpu"]') };
-    const result = getInitialFieldData(existing, { configs: [] }, {});
+    const result = resolveLoaded(existing, { configs: [] }, {});
     expect(result).toBe(existing);
   });
 
@@ -105,7 +119,7 @@ describe('AcceleratorConfigFieldWizardField.getInitialFieldData', () => {
           maxCount: 4,
         })),
       });
-      const result = getInitialFieldData(
+      const result = resolveLoaded(
         undefined,
         { configs: includeNvidia ? [amd, nvidia] : [amd] },
         { hardwareProfile },
@@ -116,7 +130,7 @@ describe('AcceleratorConfigFieldWizardField.getInitialFieldData', () => {
   );
 
   it('defaults to the built-in placeholder (Manual) when nothing matches', () => {
-    const result = getInitialFieldData(undefined, { configs: [makeConfig('rocm')] }, {});
+    const result = resolveLoaded(undefined, { configs: [makeConfig('rocm')] }, {});
     expect(result.selectedConfig).toBe(ACCELERATOR_CONFIG_DEFAULT);
     expect(result.autoSelect).toBe(false);
   });
@@ -134,7 +148,7 @@ describe('AcceleratorConfigFieldWizardField.getInitialFieldData', () => {
         ],
       },
     } as never;
-    const result = getInitialFieldData(
+    const result = resolveLoaded(
       undefined,
       { configs: [rocm, makeConfig('cuda'), secondRocm] },
       { hardwareProfile },
@@ -156,7 +170,7 @@ describe('AcceleratorConfigFieldWizardField.getInitialFieldData', () => {
         },
       ],
     });
-    const result = getInitialFieldData(
+    const result = resolveLoaded(
       undefined,
       { configs: [makeConfig('rocm', '["amd.com/gpu"]'), makeConfig('gaudi')] },
       { hardwareProfile },
@@ -166,7 +180,7 @@ describe('AcceleratorConfigFieldWizardField.getInitialFieldData', () => {
   });
 
   it('does not auto-suggest with multiple candidates but no hardware profile', () => {
-    const result = getInitialFieldData(undefined, {
+    const result = resolveLoaded(undefined, {
       configs: [makeConfig('rocm', '["amd.com/gpu"]'), makeConfig('nvidia', '["nvidia.com/gpu"]')],
     });
     expect(result.selectedConfig).toBe(ACCELERATOR_CONFIG_DEFAULT);
@@ -186,7 +200,7 @@ describe('AcceleratorConfigFieldWizardField.getInitialFieldData', () => {
         },
       ],
     });
-    const result = getInitialFieldData(
+    const result = resolveLoaded(
       undefined,
       {
         configs: [
@@ -214,7 +228,7 @@ describe('AcceleratorConfigFieldWizardField.getInitialFieldData', () => {
         },
       ],
     });
-    const result = getInitialFieldData(
+    const result = resolveLoaded(
       undefined,
       { configs: [makeConfig('cuda', '["nvidia.com/gpu"]'), rocm] },
       { hardwareProfile },
@@ -224,7 +238,7 @@ describe('AcceleratorConfigFieldWizardField.getInitialFieldData', () => {
   });
 
   it('does not auto-suggest a config when only a non-accelerator identifier matches', () => {
-    const result = getInitialFieldData(
+    const result = resolveLoaded(
       undefined,
       { configs: [makeConfig('gpu-named-resource', '["example.com/cpu"]')] },
       {

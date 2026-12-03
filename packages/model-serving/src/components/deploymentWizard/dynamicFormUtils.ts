@@ -3,7 +3,6 @@ import { isEqual } from 'lodash-es';
 import { useResolvedExtensions } from '@odh-dashboard/plugin-core';
 import type { RecursivePartial } from '@odh-dashboard/foundation';
 import type { ExternalDataMap } from './ExternalDataLoader';
-import { modelServerSelectFieldSchema } from './fields/ModelServerTemplateSelectField';
 import {
   hasResolveEffectiveValue,
   type DeploymentWizardFieldOverride,
@@ -88,6 +87,23 @@ const getScopedExternalData = (
   return isEqual(scopeOf(entry.dependencies), scopeOf(dependencies)) ? entry : undefined;
 };
 
+export const resolveWizardFieldValue = (
+  field: WizardField,
+  dependencies: Record<string, unknown>,
+  fieldIntents: Record<string, unknown>,
+  externalDataMap: ExternalDataMap,
+  initialData?: InitialWizardFormData,
+): unknown =>
+  field.reducerFunctions.resolveEffectiveValue?.({
+    storedIntent: fieldIntents[field.id],
+    existingFieldData: initialData?.[getStateKey(field)],
+    dependencies,
+    externalData: getScopedExternalData(field, externalDataMap[field.id], dependencies),
+  });
+
+/** A field resolved early because a legacy wizard hook consumes its effective value. */
+export type ResolvedWizardField = { fieldId: string; value: unknown };
+
 /**
  * Publishes the effective wizard state for every consumer (UI, validation, Review, submit).
  *
@@ -119,6 +135,7 @@ export const resolveWizardFieldState = (
   fieldIntents: Record<string, unknown>,
   externalDataMap: ExternalDataMap,
   initialData?: InitialWizardFormData,
+  earlyField?: ResolvedWizardField,
 ): WizardFormData['state'] => {
   const resolverFields = activeFields.filter(hasResolveEffectiveValue);
   if (resolverFields.length === 0) {
@@ -128,13 +145,17 @@ export const resolveWizardFieldState = (
   const resolvedState: WizardFormData['state'] = { ...rawState };
   for (const field of resolverFields) {
     const stateKey = getStateKey(field);
-    const dependencies = getFieldDependencies(field, rawState, initialData);
-    const effectiveValue = field.reducerFunctions.resolveEffectiveValue?.({
-      storedIntent: fieldIntents[field.id],
-      existingFieldData: initialData?.[stateKey],
-      dependencies,
-      externalData: getScopedExternalData(field, externalDataMap[field.id], dependencies),
-    });
+    // Reuse even an undefined early result: the advanced hooks and final wizard must agree.
+    const effectiveValue =
+      earlyField?.fieldId === field.id
+        ? earlyField.value
+        : resolveWizardFieldValue(
+            field,
+            getFieldDependencies(field, rawState, initialData),
+            fieldIntents,
+            externalDataMap,
+            initialData,
+          );
 
     if (effectiveValue === undefined) {
       // "No settled value": drop the key rather than reuse the raw value stored there —
@@ -181,53 +202,4 @@ export const resolveWizardFieldState = (
  */
 export const getStateKey = (field: WizardField<unknown>): string => {
   return field.stateKey ?? field.id;
-};
-
-/**
- * Early read-time resolution for consumers that run before the reducer publishes its
- * snapshot: the field hooks whose activation or visibility follows a resolved selection
- * (external route, token auth, deployment strategy). Selector fields resolve from the same
- * raw inputs the reducer uses, so this never feeds a resolver's own output back to it — but
- * the raw state it is given must cover every selector's activation and dependency inputs
- * (method, model type, format, project, hardware profile).
- */
-const effectiveModelServerSchema = modelServerSelectFieldSchema.partial({ selection: true });
-
-export const useResolvedModelServer = (
-  rawState: Partial<WizardFormData['state']>,
-  fieldIntents: Record<string, unknown>,
-  externalDataMap: ExternalDataMap,
-  initialData?: InitialWizardFormData,
-): WizardFormData['state']['modelServer'] => {
-  const fields = useWizardFields();
-  return React.useMemo(() => {
-    const selectors = fields.filter(
-      (field) =>
-        hasResolveEffectiveValue(field) &&
-        getStateKey(field) === 'modelServer' &&
-        field.isActive(rawState),
-    );
-    // These selectors depend only on model-deployment inputs, not the advanced hooks
-    // that need their selection. The full state is assembled after those hooks run.
-    return selectors.reduce<WizardFormData['state']['modelServer']>((value, field) => {
-      const { resolveEffectiveValue, resolveEffectiveDependencies } = field.reducerFunctions;
-      if (!resolveEffectiveDependencies) {
-        return value;
-      }
-      const dependencies = resolveEffectiveDependencies(rawState, initialData);
-      // The feature contract uses an erased field type. Narrow the shared model-server value
-      // using its public schema instead of assuming every extension returns that shape.
-      const effective = resolveEffectiveValue?.({
-        storedIntent: fieldIntents[field.id],
-        existingFieldData: initialData?.modelServer,
-        dependencies,
-        externalData: getScopedExternalData(field, externalDataMap[field.id], dependencies),
-      });
-      if (typeof effective !== 'object' || effective === null || !('data' in effective)) {
-        return undefined;
-      }
-      const parsed = effectiveModelServerSchema.safeParse(effective.data);
-      return parsed.success ? { data: parsed.data } : undefined;
-    }, rawState.modelServer);
-  }, [rawState, fields, fieldIntents, externalDataMap, initialData]);
 };

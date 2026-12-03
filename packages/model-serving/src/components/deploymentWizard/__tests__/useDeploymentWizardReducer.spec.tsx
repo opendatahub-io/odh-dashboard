@@ -8,7 +8,8 @@ import {
   type WizardFormState,
 } from '../useDeploymentWizardReducer';
 import type { ExternalDataMap } from '../ExternalDataLoader';
-import { useResolvedModelServer } from '../dynamicFormUtils';
+import { resolveWizardFieldState } from '../dynamicFormUtils';
+import { useResolvedModelServer } from '../fields/useResolvedModelServer';
 import type {
   InitialWizardFormData,
   ResolveEffectiveValueContext,
@@ -152,7 +153,16 @@ describe('useDeploymentWizardReducer', () => {
       [selector.id]: { loaded: true, data: aTemplate, dependencies: { project: undefined } },
     };
     const { result } = renderHook(() => useResolvedModelServer({}, {}, entries));
-    expect(result.current?.data?.selection).toEqual(aTemplate);
+    expect(result.current?.value?.data?.selection).toEqual(aTemplate);
+    const state = resolveWizardFieldState(
+      makeRawState(),
+      [selector],
+      {},
+      {},
+      undefined,
+      result.current,
+    );
+    expect(state.modelServer).toBe(result.current?.value);
   });
 
   it('activates advanced fields from the resolved selection and withholds old project data', () => {

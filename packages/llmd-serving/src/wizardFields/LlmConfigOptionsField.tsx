@@ -184,32 +184,8 @@ export const LLMConfigOptionsFieldWizardField: LLMConfigOptionsFieldType = {
       hardwareProfile: formData.hardwareProfileConfig?.formData.selectedProfile,
     }),
     setFieldData: (value: LLMConfigOptionsFieldValue) => value,
-    getInitialFieldData: (
-      existingFieldData?: LLMConfigOptionsFieldValue,
-      externalData?: LLMConfigOptionsData,
-      dependencies?: { hardwareProfile?: HardwareProfileKind },
-    ): LLMConfigOptionsFieldValue => {
-      if (existingFieldData) {
-        return existingFieldData;
-      }
-
-      const suggestion = computeSuggestion(
-        externalData?.configs ?? [],
-        dependencies?.hardwareProfile,
-      );
-
-      if (suggestion) {
-        return {
-          data: {
-            selection: suggestion,
-            autoSelect: true,
-            suggestion,
-          },
-        };
-      }
-
-      return { data: { autoSelect: false } };
-    },
+    // Resolver fields bypass cached initialization; all selection policy lives below.
+    getInitialFieldData: (existingFieldData) => existingFieldData ?? {},
     resolveEffectiveValue: ({ storedIntent, existingFieldData, dependencies, externalData }) => {
       if (!storedIntent && existingFieldData?.data?.selection) {
         return existingFieldData;

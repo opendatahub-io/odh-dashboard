@@ -220,8 +220,22 @@ describe('LLMConfigOptionsFieldWizardField.isActive', () => {
   });
 });
 
-describe('getInitialFieldData', () => {
-  const { getInitialFieldData } = LLMConfigOptionsFieldWizardField.reducerFunctions;
+describe('resolveEffectiveValue', () => {
+  const { resolveEffectiveValue } = LLMConfigOptionsFieldWizardField.reducerFunctions;
+  type Context = Parameters<NonNullable<typeof resolveEffectiveValue>>[0];
+  const resolveLoaded = (
+    existingFieldData: Context['existingFieldData'],
+    data: NonNullable<Context['externalData']>['data'] = { configs: [] },
+    dependencies: Context['dependencies'] = {},
+  ) => {
+    const value = resolveEffectiveValue?.({
+      existingFieldData,
+      dependencies,
+      externalData: { data, loaded: true },
+    });
+    if (!value) throw new Error('Expected a resolved LLM config field value');
+    return value;
+  };
 
   it('does not publish an automatic config when the current profile no longer matches', () => {
     const config = mockLLMInferenceServiceConfigK8sResource({
@@ -262,7 +276,7 @@ describe('getInitialFieldData', () => {
         autoSelect: false,
       },
     };
-    const result = getInitialFieldData(existingData);
+    const result = resolveLoaded(existingData);
     expect(result).toBe(existingData);
   });
 
@@ -272,7 +286,7 @@ describe('getInitialFieldData', () => {
       displayName: 'Only Config',
       recommendedAccelerators: '["nvidia.com/gpu"]',
     });
-    const result = getInitialFieldData(undefined, { configs: [config] });
+    const result = resolveLoaded(undefined, { configs: [config] });
 
     expect(result.data?.autoSelect).toBe(false);
     expect(result.data?.suggestion).toBeUndefined();
@@ -295,11 +309,7 @@ describe('getInitialFieldData', () => {
         },
       ],
     });
-    const result = getInitialFieldData(
-      undefined,
-      { configs: [config] },
-      { hardwareProfile: cpuProfile },
-    );
+    const result = resolveLoaded(undefined, { configs: [config] }, { hardwareProfile: cpuProfile });
 
     expect(result.data?.autoSelect).toBe(false);
     expect(result.data?.suggestion).toBeUndefined();
@@ -318,7 +328,7 @@ describe('getInitialFieldData', () => {
         },
       ],
     });
-    const result = getInitialFieldData(
+    const result = resolveLoaded(
       undefined,
       {
         configs: [
@@ -337,7 +347,7 @@ describe('getInitialFieldData', () => {
   });
 
   it('should not auto-select multiple candidates without a hardware profile', () => {
-    const result = getInitialFieldData(undefined, {
+    const result = resolveLoaded(undefined, {
       configs: [
         mockLLMInferenceServiceConfigK8sResource({
           name: 'amd',
@@ -367,7 +377,7 @@ describe('getInitialFieldData', () => {
         },
       ],
     });
-    const result = getInitialFieldData(
+    const result = resolveLoaded(
       undefined,
       {
         configs: [
@@ -409,7 +419,7 @@ describe('getInitialFieldData', () => {
         },
       ],
     });
-    const result = getInitialFieldData(
+    const result = resolveLoaded(
       undefined,
       { configs: [first, second] },
       { hardwareProfile: gpuProfile },
@@ -442,7 +452,7 @@ describe('getInitialFieldData', () => {
         },
       ],
     });
-    const result = getInitialFieldData(
+    const result = resolveLoaded(
       undefined,
       { configs: [incompatibleConfig, compatibleConfig] },
       { hardwareProfile: gpuProfile },
@@ -474,7 +484,7 @@ describe('getInitialFieldData', () => {
           maxCount: 4,
         })),
       });
-      const result = getInitialFieldData(
+      const result = resolveLoaded(
         undefined,
         { configs: includeNvidia ? [amd, nvidia] : [amd] },
         { hardwareProfile },
@@ -485,7 +495,7 @@ describe('getInitialFieldData', () => {
   );
 
   it('should not auto-select when there are no configs', () => {
-    const result = getInitialFieldData(undefined, { configs: [] });
+    const result = resolveLoaded(undefined, { configs: [] });
 
     expect(result.data?.autoSelect).toBe(false);
     expect(result.data?.suggestion).toBeUndefined();

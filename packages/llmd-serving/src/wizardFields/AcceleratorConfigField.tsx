@@ -345,27 +345,8 @@ export const AcceleratorConfigFieldWizardField: AcceleratorConfigFieldType = {
   reducerFunctions: {
     resolveEffectiveDependencies: resolveAcceleratorConfigDependencies,
     setFieldData: (value: AcceleratorConfigFieldData) => value,
-    getInitialFieldData: (
-      existingFieldData?: AcceleratorConfigFieldData,
-      externalData?: AcceleratorConfigExternalData,
-      dependencies?: AcceleratorConfigDependencies,
-    ): AcceleratorConfigFieldData => {
-      if (existingFieldData) {
-        return existingFieldData;
-      }
-      // Filter candidates with the same configSupportsTopology logic the dropdown uses, so the
-      // initial automatic choice can never select a config the dropdown hides.
-      const topologyType = dependencies?.topologyFieldData?.topologyType;
-      const visibleConfigs = (externalData?.configs ?? []).filter((config) =>
-        configSupportsTopology(config, topologyType),
-      );
-      const suggestion = suggestConfig(visibleConfigs, dependencies?.hardwareProfile);
-      // A compatible config suggestion starts the field on Automatic. No suggestion → Manual with
-      // the built-in image default.
-      return suggestion
-        ? { selectedConfig: suggestion, autoSelect: true }
-        : { selectedConfig: ACCELERATOR_CONFIG_DEFAULT, autoSelect: false };
-    },
+    // Resolver fields bypass cached initialization; all selection policy lives below.
+    getInitialFieldData: (existingFieldData) => existingFieldData ?? {},
     resolveEffectiveValue: ({ storedIntent, existingFieldData, dependencies, externalData }) => {
       const configs = externalData?.loaded ? externalData.data.configs : [];
       // A saved config reference is not permission to choose a different automatic config.

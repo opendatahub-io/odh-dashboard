@@ -31,7 +31,7 @@ import {
   WizardFormState,
   type WizardFormAction,
 } from './useDeploymentWizardReducer';
-import { useResolvedModelServer } from './dynamicFormUtils';
+import { useResolvedModelServer } from './fields/useResolvedModelServer';
 import type { ExternalDataMap } from './ExternalDataLoader';
 import { useIsDRAHardwareProfileSupported } from './deploying/useIsDRAHardwareProfileSupported';
 import type { DeployMethodActivationInput } from '../../../extension-points/deployment-wizard';
@@ -171,12 +171,14 @@ export const useModelDeploymentWizard = (
     () => ({ ...formState, project, modelType, modelFormatState, hardwareProfileConfig }),
     [formState, project, modelType, modelFormatState, hardwareProfileConfig],
   );
-  const modelServer = useResolvedModelServer(
+  const resolvedModelServer = useResolvedModelServer(
     modelServerInputs,
     formReducerState.fieldIntents,
     externalDataMap,
     initialFormData,
   );
+
+  const modelServer = resolvedModelServer ? resolvedModelServer.value : formState.modelServer;
 
   // Step 3: Advanced Options - Individual Fields
   const modelAvailability = useModelAvailabilityFields(
@@ -292,6 +294,7 @@ export const useModelDeploymentWizard = (
       externalDataMap,
       initialFormData,
       formReducerState.fieldIntents,
+      resolvedModelServer,
     );
 
   const tokenAuthOverrides = React.useMemo(

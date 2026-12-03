@@ -5,6 +5,7 @@ import {
   getFieldDependencies,
   getStateKey,
   resolveWizardFieldState,
+  type ResolvedWizardField,
   useWizardFields,
 } from './dynamicFormUtils';
 import { hasResolveEffectiveValue } from '../../shared/types/form-data';
@@ -181,6 +182,7 @@ export const useDeploymentWizardReducer = (
   externalDataMap: ExternalDataMap = {},
   initialData?: InitialWizardFormData,
   fieldIntents: Record<string, unknown> = {},
+  earlyField?: ResolvedWizardField,
 ): UseDeploymentWizardReducerResult => {
   const mergedStateRef = React.useRef(formState);
   mergedStateRef.current = formState;
@@ -203,8 +205,9 @@ export const useDeploymentWizardReducer = (
         fieldIntents,
         externalDataMap,
         initialData,
+        earlyField,
       ),
-    [formState, rawActiveFields, fieldIntents, externalDataMap, initialData],
+    [formState, rawActiveFields, fieldIntents, externalDataMap, initialData, earlyField],
   );
 
   // Dependent (non-resolver) fields activate against the effective snapshot: their
