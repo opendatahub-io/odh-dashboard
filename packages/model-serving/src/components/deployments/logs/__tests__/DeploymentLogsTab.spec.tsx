@@ -49,6 +49,38 @@ it('checks namespaced log access and refreshes a bounded snapshot', async () => 
   await waitFor(() => expect(fetchLogs).toHaveBeenCalledTimes(2));
 });
 
+it('should offer a manual refresh and indicate a newer snapshot without applying it', async () => {
+  jest.useFakeTimers();
+  try {
+    render(<DeploymentLogsTab deployment={deployment} />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const button = screen.getByRole('button', { name: 'Refresh' });
+    expect(button).toBeEnabled();
+    expect(screen.queryByText('New log output is available.')).not.toBeInTheDocument();
+    fetchLogs.mockResolvedValueOnce('newer logs');
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(30000);
+    });
+    expect(screen.getByText('hello logs')).toBeVisible();
+    fireEvent.focus(button);
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(500);
+    });
+    expect(screen.getByText('New log output is available.')).toBeVisible();
+    fetchLogs.mockResolvedValueOnce('fresh logs');
+    fireEvent.click(button);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.getByText('fresh logs')).toBeVisible();
+    expect(screen.getByText(/Snapshot · last refreshed/)).toBeVisible();
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
 it('never fetches after a denied access review', async () => {
   access.mockResolvedValue(false);
   render(<DeploymentLogsTab deployment={deployment} />);

@@ -1,5 +1,15 @@
 import React from 'react';
-import { Alert, Button, Flex, FlexItem, Spinner, Stack, StackItem } from '@patternfly/react-core';
+import {
+  Alert,
+  Button,
+  Flex,
+  FlexItem,
+  Spinner,
+  Stack,
+  StackItem,
+  Tooltip,
+} from '@patternfly/react-core';
+import { InfoCircleIcon } from '@patternfly/react-icons';
 import { SimpleSelect } from '@odh-dashboard/ui-core';
 import DeploymentLogViewer from './DeploymentLogViewer';
 import { PodLogSnapshotStatus, useDeploymentLogSnapshot } from './useDeploymentLogSnapshot';
@@ -40,6 +50,16 @@ const DeploymentLogsTab: React.FC<{ deployment: Deployment }> = ({ deployment })
       ? { podUid: uid, podName: pod.metadata.name, containerName: container, previous }
       : undefined;
   const { state, refresh } = useDeploymentLogSnapshot(deployment.model.metadata.namespace, target);
+  const appliedText = state.status === PodLogSnapshotStatus.READY ? state.text : undefined;
+  const viewer = React.useMemo(
+    () =>
+      appliedText ? (
+        <DeploymentLogViewer text={appliedText} />
+      ) : (
+        <>The selected container produced no log output.</>
+      ),
+    [appliedText],
+  );
 
   if (
     state.status === PodLogSnapshotStatus.DENIED ||
@@ -103,17 +123,15 @@ const DeploymentLogsTab: React.FC<{ deployment: Deployment }> = ({ deployment })
       case PodLogSnapshotStatus.LOADING:
         return <Spinner aria-label="Loading container logs" />;
       case PodLogSnapshotStatus.READY:
-        return state.text ? (
-          <DeploymentLogViewer text={state.text} />
-        ) : (
-          <>The selected container produced no log output.</>
-        );
+        return viewer;
       default:
         return null;
     }
   };
 
   const refreshing = state.status === PodLogSnapshotStatus.READY && state.refreshing;
+  const hasNewOutput =
+    state.status === PodLogSnapshotStatus.READY && !refreshing && !previous && state.hasNewOutput;
   return (
     <Stack hasGutter>
       <StackItem>
@@ -164,17 +182,28 @@ const DeploymentLogsTab: React.FC<{ deployment: Deployment }> = ({ deployment })
             />
           </FlexItem>
           <FlexItem>
-            <Button
-              variant="secondary"
-              onClick={refresh}
-              isLoading={refreshing}
-              isDisabled={!target || state.status === PodLogSnapshotStatus.LOADING || refreshing}
+            <Tooltip
+              content="New log output is available."
+              trigger={hasNewOutput ? 'mouseenter focus' : 'manual'}
             >
-              Refresh
-            </Button>
+              <Button
+                variant="secondary"
+                onClick={refresh}
+                isLoading={refreshing}
+                isDisabled={!target || state.status === PodLogSnapshotStatus.LOADING || refreshing}
+                icon={hasNewOutput ? <InfoCircleIcon aria-hidden /> : undefined}
+              >
+                Refresh
+              </Button>
+            </Tooltip>
           </FlexItem>
         </Flex>
       </StackItem>
+      {state.status === PodLogSnapshotStatus.READY && (
+        <StackItem>
+          Snapshot · last refreshed {new Date(state.lastRefreshedAt).toLocaleTimeString()}
+        </StackItem>
+      )}
       <StackItem>{renderSnapshot()}</StackItem>
     </Stack>
   );
