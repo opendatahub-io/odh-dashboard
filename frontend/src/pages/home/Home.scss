@@ -7,7 +7,9 @@
 
 // Home's wrapper and secondary sections each tint the page surface.
 // Clear both backgrounds in Glass mode so the shared surface shows through.
-// TODO: Revisit this override when https://github.com/patternfly/patternfly/issues/8724 is addressed.
+// TODO(RHAI-138843): Revisit this override when the PatternFly issue is addressed.
+// https://redhat.atlassian.net/browse/RHAI-138843
+// https://github.com/patternfly/patternfly/issues/8724
 :where(.pf-v6-theme-glass) .odh-home-page {
   background-color: transparent;
 
