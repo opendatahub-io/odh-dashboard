@@ -181,7 +181,7 @@ type AutoragConfigureProps = {
 
 const MODEL_RESTORE_WARNING_TITLE = 'Some previously selected models are unavailable';
 const MODEL_RESTORE_WARNING_MESSAGE =
-  'One or more previously selected foundation or embedding models are no longer available and have been removed from your selection.';
+  'One or more previously selected generation or embedding models are no longer available and have been removed from your selection.';
 
 function AutoragConfigure({
   initialValues,
@@ -1366,7 +1366,7 @@ function AutoragConfigure({
                     <FlexItem>
                       <ConfigureFormGroup
                         label="Candidate models"
-                        description="Choose models for document retrieval and response generation."
+                        description="Choose generation and embedding models for the optimization engine to consider."
                       >
                         {/* Product decision: reconfigure model discovery owns the page-level loading
                             state; new runs remain button-only until a valid selection is saved. */}
@@ -1422,8 +1422,8 @@ function AutoragConfigure({
                                       >
                                         <Content>
                                           {selectedGenerationModels.length
-                                            ? `${selectedGenerationModels.length} foundation models`
-                                            : 'No foundation models selected'}
+                                            ? `${selectedGenerationModels.length} generation models`
+                                            : 'No generation models selected'}
                                         </Content>
                                         {!!selectedGenerationModels.length && (
                                           <Popover

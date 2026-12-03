@@ -172,25 +172,25 @@ describe('AutoragExperimentSettingsModelSelection', () => {
 
     expect(screen.getAllByTestId('model-row-model-a')).toHaveLength(2);
     expect(screen.getAllByText('Model A')).toHaveLength(2);
-    const foundationHeading = screen.getByRole('heading', { name: 'Foundation models' });
-    const foundationHelp = screen.getByRole('button', {
-      name: 'More information about foundation models',
+    const generationHeading = screen.getByRole('heading', { name: 'Generation models' });
+    const generationHelp = screen.getByRole('button', {
+      name: 'More information about generation models',
     });
     expect(
-      foundationHeading.compareDocumentPosition(foundationHelp) & Node.DOCUMENT_POSITION_FOLLOWING,
+      generationHeading.compareDocumentPosition(generationHelp) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
-    const foundationPagination = screen.getByTestId('llm-pagination');
+    const generationPagination = screen.getByTestId('llm-pagination');
     expect(
-      foundationHelp.compareDocumentPosition(foundationPagination) &
+      generationHelp.compareDocumentPosition(generationPagination) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     expect(screen.queryByTestId('llm-selected-count')).not.toBeInTheDocument();
     expect(screen.queryByTestId('embedding-selected-count')).not.toBeInTheDocument();
     expect(screen.getByTestId('llm-models-card')).toBeInTheDocument();
     expect(screen.getByTestId('embedding-models-card')).toBeInTheDocument();
-    const foundationControls = screen.getByTestId('llm-selection-controls');
-    expect(within(foundationControls).queryByTestId('llm-selected-count')).not.toBeInTheDocument();
-    expect(within(foundationControls).getByTestId('llm-pagination')).toBeInTheDocument();
+    const generationControls = screen.getByTestId('llm-selection-controls');
+    expect(within(generationControls).queryByTestId('llm-selected-count')).not.toBeInTheDocument();
+    expect(within(generationControls).getByTestId('llm-pagination')).toBeInTheDocument();
     expect(screen.getByTestId('embedding-models-table')).toBeInTheDocument();
     expect(screen.getAllByTestId('model-row-model-b')[0].querySelector('span')).toHaveAttribute(
       'title',
@@ -211,9 +211,9 @@ describe('AutoragExperimentSettingsModelSelection', () => {
       </FormWrapper>,
     );
 
-    const foundationTable = screen.getByTestId('llm-models-table');
+    const generationTable = screen.getByTestId('llm-models-table');
     const embeddingTable = screen.getByTestId('embedding-models-table');
-    expect(within(foundationTable).queryByTestId('model-row-model-f')).not.toBeInTheDocument();
+    expect(within(generationTable).queryByTestId('model-row-model-f')).not.toBeInTheDocument();
     expect(within(embeddingTable).queryByTestId('model-row-model-f')).not.toBeInTheDocument();
 
     await user.click(
@@ -222,13 +222,13 @@ describe('AutoragExperimentSettingsModelSelection', () => {
       }),
     );
 
-    expect(within(foundationTable).getByTestId('model-row-model-f')).toBeInTheDocument();
+    expect(within(generationTable).getByTestId('model-row-model-f')).toBeInTheDocument();
     expect(within(embeddingTable).queryByTestId('model-row-model-f')).not.toBeInTheDocument();
 
     await user.click(within(embeddingTable).getByRole('button', { name: /Model name/i }));
 
     expect(within(embeddingTable).getByTestId('model-row-model-f')).toBeInTheDocument();
-    expect(within(foundationTable).getByTestId('model-row-model-f')).toBeInTheDocument();
+    expect(within(generationTable).getByTestId('model-row-model-f')).toBeInTheDocument();
   });
 
   it.each([
@@ -278,25 +278,25 @@ describe('AutoragExperimentSettingsModelSelection', () => {
     expect(screen.getByTestId('llm-selected-count')).toHaveTextContent('1 selected');
     expect(screen.queryByTestId('embedding-selected-count')).not.toBeInTheDocument();
     expect(
-      screen.getByRole('checkbox', { name: 'Model A already selected in Foundation models' }),
+      screen.getByRole('checkbox', { name: 'Model A already selected in Generation models' }),
     ).toBeDisabled();
-    expect(screen.getAllByText('Already selected in Foundation models.')).toHaveLength(1);
+    expect(screen.getAllByText('Already selected in Generation models.')).toHaveLength(1);
 
     const disabledModelTooltipTrigger = screen.getByTestId(
       'embedding-disabled-model-tooltip-model-a',
     );
     expect(disabledModelTooltipTrigger).toHaveAccessibleName(
-      'Model A already selected in Foundation models',
+      'Model A already selected in Generation models',
     );
     await user.hover(disabledModelTooltipTrigger);
     expect(await screen.findByRole('tooltip')).toHaveTextContent(
-      /^This model is already selected as a foundation model\./,
+      /^This model is already selected as a generation model\./,
     );
     await user.unhover(disabledModelTooltipTrigger);
     await waitFor(() => expect(screen.queryByRole('tooltip')).not.toBeInTheDocument());
   });
 
-  it('should explain why a foundation model is disabled when selected as an embedding model', async () => {
+  it('should explain why a generation model is disabled when selected as an embedding model', async () => {
     const user = userEvent.setup();
     render(
       <FormWrapper>

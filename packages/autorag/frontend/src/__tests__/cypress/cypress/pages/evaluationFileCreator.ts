@@ -124,7 +124,7 @@ class AutoragConfigurePage {
     return cy.findByTestId('experiment-settings-modal');
   }
 
-  findModelPanel(modelType: 'foundation' | 'embedding') {
+  findModelPanel(modelType: 'generation' | 'embedding') {
     return cy.findByTestId(`${modelType}-models-panel`);
   }
 

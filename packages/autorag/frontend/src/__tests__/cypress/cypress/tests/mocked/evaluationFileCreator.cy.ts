@@ -11,9 +11,9 @@ const NAMESPACE = 'my-project';
 // Real fake secrets: a "maas" secret and a "data-connection" storage secret with a bucket set
 const MAAS_SECRET = 'maas';
 const STORAGE_SECRET = 'data-connection';
-// Matches the ready foundation model in packages/autorag/bff/internal/fake/maas.go.
-const FOUNDATION_MODEL_ID = 'granite-3-8b-instruct';
-const FOUNDATION_TOOLTIP = 'This model is already selected as a foundation model.';
+// Matches the ready generation model in packages/autorag/bff/internal/fake/maas.go.
+const GENERATION_MODEL_ID = 'granite-3-8b-instruct';
+const GENERATION_TOOLTIP = 'This model is already selected as a generation model.';
 
 // Real seed data under the fake S3 bucket (packages/autorag/bff/internal/fake/s3-bucket/):
 // autorag input data/pdf/bank_policies_pdf/documents/ contains two PDFs.
@@ -96,16 +96,16 @@ describe('EvaluationFileCreator', () => {
 
     autoragConfigurePage.findSelectModelsButton().click();
     autoragConfigurePage.findModelSelectionModal().should('be.visible');
-    autoragConfigurePage.findModelCheckbox('llm', FOUNDATION_MODEL_ID).check();
+    autoragConfigurePage.findModelCheckbox('llm', GENERATION_MODEL_ID).check();
     autoragConfigurePage.findModelPanel('embedding').should('be.visible');
 
     autoragConfigurePage
-      .findDisabledModelTooltip('embedding', FOUNDATION_MODEL_ID)
+      .findDisabledModelTooltip('embedding', GENERATION_MODEL_ID)
       .trigger('mouseover');
     autoragConfigurePage
-      .findDisabledModelTooltipContent('embedding', FOUNDATION_MODEL_ID)
+      .findDisabledModelTooltipContent('embedding', GENERATION_MODEL_ID)
       .should('be.visible')
-      .and('contain.text', FOUNDATION_TOOLTIP);
+      .and('contain.text', GENERATION_TOOLTIP);
     autoragConfigurePage
       .findTooltip()
       .should('be.visible')

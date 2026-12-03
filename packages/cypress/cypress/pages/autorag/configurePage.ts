@@ -161,8 +161,8 @@ class AutoragConfigurePage {
     return cy.findByTestId('select-models-button');
   }
 
-  findFoundationModelsPanel() {
-    return cy.findByTestId('foundation-models-panel');
+  findGenerationModelsPanel() {
+    return cy.findByTestId('generation-models-panel');
   }
 
   findEmbeddingModelsPanel() {

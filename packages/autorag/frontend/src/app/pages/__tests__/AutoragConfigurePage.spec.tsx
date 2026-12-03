@@ -1522,7 +1522,7 @@ describe('AutoragConfigurePage', () => {
       const user = await navigateToReconfigureConfigureStep();
 
       expect(screen.getByTestId('vector-store-select-toggle')).toHaveTextContent('chromadb');
-      expect(screen.getByText('2 foundation models')).toBeInTheDocument();
+      expect(screen.getByText('2 generation models')).toBeInTheDocument();
       expect(screen.getByText('1 embedding models')).toBeInTheDocument();
 
       await waitFor(() => {
@@ -1559,7 +1559,7 @@ describe('AutoragConfigurePage', () => {
       const user = await navigateToReconfigureConfigureStep();
 
       expect(screen.getByTestId('vector-store-select-toggle')).toHaveTextContent('chromadb');
-      expect(screen.getByText('2 foundation models')).toBeInTheDocument();
+      expect(screen.getByText('2 generation models')).toBeInTheDocument();
       expect(screen.getByText('1 embedding models')).toBeInTheDocument();
       await user.click(screen.getByRole('button', { name: 'Create new run' }));
 

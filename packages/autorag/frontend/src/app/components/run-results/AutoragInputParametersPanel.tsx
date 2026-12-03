@@ -199,7 +199,7 @@ const ModelConfigurationValue: React.FC<ModelConfigurationValueProps> = ({
     parts.push(
       <InlineTooltip
         key="generation"
-        text={`${generationModels.length} foundation model${
+        text={`${generationModels.length} generation model${
           generationModels.length !== 1 ? 's' : ''
         }`}
         tooltip={generationModels.join(', ')}

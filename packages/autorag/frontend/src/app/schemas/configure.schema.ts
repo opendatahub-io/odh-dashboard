@@ -88,7 +88,7 @@ function createConfigureSchema() {
                 {
                   code: 'custom' as const,
                   input: modelId,
-                  message: `Model "${modelId}" cannot be selected as both a foundation and embedding model`,
+                  message: `Model "${modelId}" cannot be selected as both a generation and embedding model`,
                   path: ['embedding_models', index],
                 },
               ]

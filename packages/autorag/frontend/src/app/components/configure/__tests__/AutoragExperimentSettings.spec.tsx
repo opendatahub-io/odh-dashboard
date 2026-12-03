@@ -187,10 +187,10 @@ describe('AutoragExperimentSettings', () => {
 
     it('should render the modal header with the model selection title and description', () => {
       renderComponent();
-      expect(screen.getByText('Select foundation and embedding models')).toBeInTheDocument();
+      expect(screen.getByText('Select generation and embedding models')).toBeInTheDocument();
       expect(
         screen.getByText(
-          'Choose at least one foundation model and one embedding model. Each model can be selected in only one category.',
+          'Choose at least one generation model and one embedding model. Each model can be selected in only one category.',
         ),
       ).toBeInTheDocument();
       expect(screen.getByTestId('model-requirements-help')).toHaveTextContent(
@@ -205,12 +205,12 @@ describe('AutoragExperimentSettings', () => {
         'autorag-model-selection-modal-description',
       );
       expect(
-        screen.getByRole('heading', { name: 'Select foundation and embedding models' }),
+        screen.getByRole('heading', { name: 'Select generation and embedding models' }),
       ).toHaveAttribute('id', 'autorag-model-selection-modal-title');
       expect(
         document.getElementById('autorag-model-selection-modal-description'),
       ).toHaveTextContent(
-        'Choose at least one foundation model and one embedding model. Each model can be selected in only one category. Learn about model requirements.',
+        'Choose at least one generation model and one embedding model. Each model can be selected in only one category. Learn about model requirements.',
       );
     });
 
@@ -282,7 +282,7 @@ describe('AutoragExperimentSettings', () => {
       });
     });
 
-    it('should resolve restored overlaps in favor of foundation models', () => {
+    it('should resolve restored overlaps in favor of generation models', () => {
       renderComponent(
         {},
         {

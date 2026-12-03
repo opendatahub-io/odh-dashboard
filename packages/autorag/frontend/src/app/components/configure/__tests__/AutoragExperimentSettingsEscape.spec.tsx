@@ -80,7 +80,7 @@ describe('AutoragExperimentSettings Escape handling', () => {
     expect(tooltipTrigger).toHaveAttribute('tabindex', '0');
     tooltipTrigger.focus();
     expect(await screen.findByRole('tooltip')).toHaveTextContent(
-      'This model is already selected as a foundation model. A model can be selected in only one category.',
+      'This model is already selected as a generation model. A model can be selected in only one category.',
     );
 
     await user.keyboard('{Escape}');
@@ -114,7 +114,7 @@ describe('AutoragExperimentSettings Escape handling', () => {
 
     await user.click(screen.getByTestId('embedding-models'));
     await user.click(screen.getByTestId('embedding-model-checkbox-model-c'));
-    await user.click(screen.getByTestId('foundation-models'));
+    await user.click(screen.getByTestId('generation-models'));
 
     const tooltipTrigger = screen.getByTestId('llm-disabled-model-tooltip-model-c');
     expect(tooltipTrigger).toHaveAttribute('tabindex', '0');
@@ -157,7 +157,7 @@ describe('AutoragExperimentSettings Escape handling', () => {
     await user.hover(tooltipTrigger);
     const tooltip = await screen.findByRole('tooltip');
     expect(tooltip).toHaveTextContent(
-      'This model is already selected as a foundation model. A model can be selected in only one category.',
+      'This model is already selected as a generation model. A model can be selected in only one category.',
     );
     expect(tooltipTrigger).toHaveAttribute('aria-describedby');
     await user.hover(screen.getByTestId('embedding-disabled-model-tooltip-model-a-content'));

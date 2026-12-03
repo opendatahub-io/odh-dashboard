@@ -520,7 +520,7 @@ describe('AutoragConfigure', () => {
       });
       expect(mockNotificationWarning).toHaveBeenCalledWith(
         'Some previously selected models are unavailable',
-        'One or more previously selected foundation or embedding models are no longer available and have been removed from your selection.',
+        'One or more previously selected generation or embedding models are no longer available and have been removed from your selection.',
       );
     });
 
@@ -551,7 +551,7 @@ describe('AutoragConfigure', () => {
       expect(getLatestFormValues().embedding_models).toEqual(['available-embedding']);
       expect(mockNotificationWarning).toHaveBeenCalledWith(
         'Some previously selected models are unavailable',
-        'One or more previously selected foundation or embedding models are no longer available and have been removed from your selection.',
+        'One or more previously selected generation or embedding models are no longer available and have been removed from your selection.',
       );
     });
 
@@ -692,7 +692,7 @@ describe('AutoragConfigure', () => {
       expect(getLatestFormValues().embedding_models).toEqual([]);
       expect(mockNotificationWarning).toHaveBeenCalledWith(
         'Some previously selected models are unavailable',
-        'One or more previously selected foundation or embedding models are no longer available and have been removed from your selection.',
+        'One or more previously selected generation or embedding models are no longer available and have been removed from your selection.',
       );
     });
   });
@@ -1186,6 +1186,11 @@ describe('AutoragConfigure', () => {
       ).toBeInTheDocument();
       expect(screen.getByText('Evaluation dataset')).toBeInTheDocument();
       expect(screen.getByText('Candidate models')).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          'Choose generation and embedding models for the optimization engine to consider.',
+        ),
+      ).toBeInTheDocument();
       expect(screen.getByText('Optimization metric')).toBeInTheDocument();
       expect(screen.getByText('Maximum RAG patterns')).toBeInTheDocument();
       for (const label of ['database-connection', 'evaluation-dataset']) {
@@ -1744,7 +1749,7 @@ describe('AutoragConfigure', () => {
       );
 
       await waitFor(() => {
-        expect(screen.getByText('1 foundation models')).toBeInTheDocument();
+        expect(screen.getByText('1 generation models')).toBeInTheDocument();
         expect(screen.getByText('1 embedding models')).toBeInTheDocument();
       });
 
@@ -1759,7 +1764,7 @@ describe('AutoragConfigure', () => {
       fireEvent.click(screen.getByTestId('preset-radio-balanced'));
 
       await waitFor(() => {
-        expect(screen.getByText('1 foundation models')).toBeInTheDocument();
+        expect(screen.getByText('1 generation models')).toBeInTheDocument();
       });
       expect(onMaaSModelsReady).toHaveBeenLastCalledWith(false);
       expect(mockNotificationError).not.toHaveBeenCalled();
@@ -2219,7 +2224,7 @@ describe('AutoragConfigure', () => {
       expect(input).toHaveValue(9);
     });
 
-    it('should retain the previously selected foundation/embedding models instead of resetting to all models', () => {
+    it('should retain the previously selected generation/embedding models instead of resetting to all models', () => {
       // Query returns more models than were previously selected, so a reset-to-all
       // regression is distinguishable from correctly retaining the prior selection.
       mockUseMaaSModelsQuery.mockReturnValue({
@@ -2296,7 +2301,7 @@ describe('AutoragConfigure', () => {
       // Assert the exact retained model IDs (not just counts) so a regression that
       // swaps the selection for a same-sized set of different models (e.g.
       // llm-model-1 -> llm-model-2) is caught rather than passing on count alone.
-      expect(screen.getByText(/1 foundation models/)).toBeInTheDocument();
+      expect(screen.getByText(/1 generation models/)).toBeInTheDocument();
       expect(screen.getByText(/1 embedding models/)).toBeInTheDocument();
       expect(screen.queryByTestId('selected-models-warning')).not.toBeInTheDocument();
       expect(getLatestFormValues().generation_models).toEqual(['llm-model-1']);

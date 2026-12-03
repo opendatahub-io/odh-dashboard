@@ -72,7 +72,7 @@ type MaaSSubscriptionSource = Extract<MaaSModelAccessSource, { kind: 'subscripti
 const MODEL_SELECTION_MODAL_TITLE_ID = 'autorag-model-selection-modal-title';
 const MODEL_SELECTION_MODAL_DESCRIPTION_ID = 'autorag-model-selection-modal-description';
 
-// Foundation selections win when persisted values overlap before the user makes a choice.
+// Generation selections win when persisted values overlap before the user makes a choice.
 const resolveModelSelectionOverlap = ({
   generationModels,
   embeddingModels,
@@ -331,9 +331,9 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
     Boolean(modelsError);
 
   const fireModelsSelected = (outcome: TrackingOutcome) => {
-    const { generation_models: foundationModels, embedding_models: embeddingModels } = getValues();
+    const { generation_models: generationModels, embedding_models: embeddingModels } = getValues();
     fireAutoragModelsSelected(trackEvent, {
-      countOfFoundationModels: foundationModels.length,
+      countOfFoundationModels: generationModels.length,
       countOfEmbeddingModels: embeddingModels.length,
       outcome,
       success: true,
@@ -417,11 +417,11 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
       <TearsheetHeader
         labelId={MODEL_SELECTION_MODAL_TITLE_ID}
         descriptorId={MODEL_SELECTION_MODAL_DESCRIPTION_ID}
-        title="Select foundation and embedding models"
+        title="Select generation and embedding models"
         description={
           <>
             <span>
-              Choose at least one foundation model and one embedding model. Each model can be
+              Choose at least one generation model and one embedding model. Each model can be
               selected in only one category.{' '}
             </span>
             <Popover

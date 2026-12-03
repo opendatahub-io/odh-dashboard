@@ -37,9 +37,9 @@ type ModelSection = {
 const MODEL_SECTIONS: ModelSection[] = [
   {
     modelType: 'llm',
-    label: 'Foundation models',
+    label: 'Generation models',
     description: 'Generate responses from retrieved context.',
-    testId: 'foundation-models',
+    testId: 'generation-models',
   },
   {
     modelType: 'embedding',
@@ -52,7 +52,7 @@ const MODEL_SECTIONS: ModelSection[] = [
 const MODEL_ALREADY_SELECTED_TOOLTIPS: Record<ModelType, string> = {
   llm: 'This model is already selected as an embedding model. A model can be selected in only one category.',
   embedding:
-    'This model is already selected as a foundation model. A model can be selected in only one category.',
+    'This model is already selected as a generation model. A model can be selected in only one category.',
 };
 
 type DisabledModelTooltipProps = {
@@ -371,7 +371,7 @@ const ModelSelectionPanel: React.FC<ModelSelectionPanelProps> = ({
                     const disabledReason = isUnavailable
                       ? 'not ready'
                       : `already selected in ${
-                          modelType === 'llm' ? 'Embedding models' : 'Foundation models'
+                          modelType === 'llm' ? 'Embedding models' : 'Generation models'
                         }`;
                     const checkbox = (
                       <Checkbox
@@ -426,7 +426,7 @@ const ModelSelectionPanel: React.FC<ModelSelectionPanelProps> = ({
                               {isUnavailable
                                 ? 'Not ready: model is not available for selection.'
                                 : `Already selected in ${
-                                    modelType === 'llm' ? 'Embedding models' : 'Foundation models'
+                                    modelType === 'llm' ? 'Embedding models' : 'Generation models'
                                   }.`}
                             </span>
                           )}

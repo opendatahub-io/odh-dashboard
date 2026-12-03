@@ -510,7 +510,7 @@ export const configureAutoragRun = (
   cy.step('Select the configured hosted generation and embedding models');
   autoragConfigurePage.findSelectModelsButton().click();
   autoragConfigurePage.findExperimentSettingsModal().should('be.visible');
-  autoragConfigurePage.findFoundationModelsPanel().should('be.visible');
+  autoragConfigurePage.findGenerationModelsPanel().should('be.visible');
   autoragConfigurePage.findEmbeddingModelsPanel().should('be.visible');
   const selectModel = (
     modelType: 'llm' | 'embedding',

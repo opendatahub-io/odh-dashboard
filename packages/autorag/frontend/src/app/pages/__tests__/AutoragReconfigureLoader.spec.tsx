@@ -917,7 +917,7 @@ describe('AutoragReconfigureLoader', () => {
     });
     expect(mockWarning).not.toHaveBeenCalledWith(
       'Some previously selected models are unavailable',
-      'One or more previously selected foundation or embedding models are no longer available and have been removed from your selection.',
+      'One or more previously selected generation or embedding models are no longer available and have been removed from your selection.',
     );
   });
 
