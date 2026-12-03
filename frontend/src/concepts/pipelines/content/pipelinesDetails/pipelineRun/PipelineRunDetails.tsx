@@ -37,6 +37,7 @@ import { isArgoWorkflow } from '#~/concepts/pipelines/content/tables/utils';
 import { fireFormTrackingEvent } from '#~/concepts/analyticsTracking/segmentIOUtils';
 import PipelineContextBreadcrumb from '#~/concepts/pipelines/content/PipelineContextBreadcrumb';
 import { runtimeTaskForNode } from '#~/concepts/pipelines/content/pipelinesDetails/pipelineRun/runtimeTaskForNode';
+import { getRegisteredModelData } from './artifacts/utils';
 import { PipelineRunDetailsTabs } from './PipelineRunDetailsTabs';
 
 const PipelineRunDetails: React.FC<
@@ -65,16 +66,19 @@ const PipelineRunDetails: React.FC<
   const nodes = usePipelineTaskTopology(pipelineSpec, run?.run_details, tasks);
   const isInvalidPipelineVersion = isArgoWorkflow(version?.pipeline_spec);
   const { status: modelRegistryAvailable } = useIsAreaAvailable(SupportedArea.MODEL_REGISTRY);
-  const isRegistered =
-    modelRegistryAvailable &&
-    tasks.some((task) =>
-      (task.outputs?.artifacts ?? []).some((output) =>
-        output.artifacts.some((artifact) => {
-          const registeredName = artifact.metadata?.registeredModelName;
-          return typeof registeredName === 'string' && registeredName.length > 0;
-        }),
+  const registeredModels = React.useMemo(
+    () =>
+      tasks.flatMap((task) =>
+        (task.outputs?.artifacts ?? []).flatMap((output) =>
+          output.artifacts.flatMap((artifact) => {
+            const model = getRegisteredModelData(artifact.metadata);
+            return model ? [model] : [];
+          }),
+        ),
       ),
-    );
+    [tasks],
+  );
+  const isRegistered = modelRegistryAvailable && registeredModels.length > 0;
 
   const selectedNode = React.useMemo(() => {
     if (isInvalidPipelineVersion) {
@@ -196,6 +200,7 @@ const PipelineRunDetails: React.FC<
             run={run}
             versionError={versionError}
             pipelineSpec={pipelineSpec}
+            registeredModels={registeredModels}
             graphContent={
               <PipelineTopology
                 nodes={nodes}

@@ -10,10 +10,7 @@ import { isPipelineRunFinished } from '#~/concepts/pipelines/apiHooks/usePipelin
 import { PipelineAPIs } from '#~/concepts/pipelines/types';
 import { PipelineRunKF, PipelineTaskKF } from '#~/concepts/pipelines/kfTypes';
 import { POLL_INTERVAL } from '#~/utilities/const';
-
-const LIST_TASKS_PAGE_SIZE = 100;
-/** Stop a missing or repeating page token from walking forever. 100 pages is 10k tasks. */
-const MAX_TASK_PAGES = 100;
+import { MAX_PIPELINE_RUN_LIST_PAGES, PIPELINE_RUN_LIST_PAGE_SIZE } from './listPage';
 
 export const listAllTasks = async (
   api: PipelineAPIs,
@@ -24,9 +21,9 @@ export const listAllTasks = async (
   const seenTokens = new Set<string>();
   let pageToken: string | undefined;
 
-  for (let page = 0; page < MAX_TASK_PAGES; page++) {
+  for (let page = 0; page < MAX_PIPELINE_RUN_LIST_PAGES; page++) {
     const response = await api.listTasks(opts, runId, {
-      pageSize: LIST_TASKS_PAGE_SIZE,
+      pageSize: PIPELINE_RUN_LIST_PAGE_SIZE,
       pageToken,
     });
     tasks.push(...(response.tasks ?? []));
@@ -41,7 +38,7 @@ export const listAllTasks = async (
     pageToken = nextToken;
   }
 
-  throw new Error(`ListTasks for run ${runId} exceeded ${MAX_TASK_PAGES} pages`);
+  throw new Error(`ListTasks for run ${runId} exceeded ${MAX_PIPELINE_RUN_LIST_PAGES} pages`);
 };
 
 const useTasksForPipelineRun = (run: PipelineRunKF | null): FetchStateObject<PipelineTaskKF[]> => {

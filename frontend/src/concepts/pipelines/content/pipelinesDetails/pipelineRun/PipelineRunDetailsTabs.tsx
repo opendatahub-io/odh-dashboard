@@ -19,6 +19,7 @@ import {
 } from '#~/concepts/pipelines/kfTypes';
 import { isPipelineRecurringRun } from '#~/concepts/pipelines/content/utils';
 import { Artifact } from '#~/third_party/mlmd';
+import { PipelineRunArtifactModelData } from './artifacts/types';
 import PipelineRunTabDetails from './PipelineRunTabDetails';
 import PipelineRunTabParameters from './PipelineRunTabParameters';
 
@@ -35,6 +36,7 @@ interface PipelineRunDetailsTabsProps {
   graphContent: React.ReactNode;
   versionError?: Error;
   artifacts?: Artifact[];
+  registeredModels?: PipelineRunArtifactModelData[];
 }
 
 export const PipelineRunDetailsTabs: React.FC<PipelineRunDetailsTabsProps> = ({
@@ -43,6 +45,7 @@ export const PipelineRunDetailsTabs: React.FC<PipelineRunDetailsTabsProps> = ({
   graphContent,
   versionError,
   artifacts,
+  registeredModels,
 }) => {
   const [activeKey, setActiveKey] = React.useState<string | number>(DetailsTabKey.Graph);
   const isRecurringRun = run && isPipelineRecurringRun(run);
@@ -83,6 +86,7 @@ export const PipelineRunDetailsTabs: React.FC<PipelineRunDetailsTabsProps> = ({
                   workflowName={run?.display_name}
                   run={run}
                   artifacts={artifacts}
+                  registeredModels={registeredModels}
                 />
               </TabContentBody>
             </Tab>

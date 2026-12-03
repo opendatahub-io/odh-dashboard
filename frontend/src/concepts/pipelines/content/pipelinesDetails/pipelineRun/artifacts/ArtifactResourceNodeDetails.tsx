@@ -15,6 +15,7 @@ import { usePipelinesAPI } from '#~/concepts/pipelines/context';
 import { artifactsDetailsRoute } from '#~/routes/pipelines/artifacts';
 import PipelinesTableRowTime from '#~/concepts/pipelines/content/tables/PipelinesTableRowTime';
 import { ExecutionDetailsPropertiesValueCode } from '#~/pages/pipelines/global/experiments/executions/details/ExecutionDetailsPropertiesValue';
+import { ArtifactResourceUri } from './ArtifactResourceUri';
 
 const METRIC_ARTIFACT_TYPES = new Set<PipelineArtifactTypeKF>([
   PipelineArtifactTypeKF.METRIC,
@@ -113,7 +114,7 @@ export const ArtifactResourceNodeDetails: React.FC<ArtifactResourceNodeDetailsPr
             <DescriptionListGroup>
               <DescriptionListTerm>{artifactName}</DescriptionListTerm>
               <DescriptionListDescription data-testid="artifact-resource-uri">
-                {isMetric ? '-' : artifact.uri || '-'}
+                {isMetric ? '-' : <ArtifactResourceUri artifact={artifact} />}
               </DescriptionListDescription>
             </DescriptionListGroup>
           </DescriptionList>

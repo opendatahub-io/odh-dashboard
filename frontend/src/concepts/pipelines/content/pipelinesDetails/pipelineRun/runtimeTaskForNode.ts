@@ -1,6 +1,6 @@
 import { PipelineTaskKF } from '#~/concepts/pipelines/kfTypes';
 import { PipelineTask } from '#~/concepts/pipelines/topology';
-import { findTaskForSpec } from '#~/concepts/pipelines/topology/parseUtils';
+import { findTaskForSpec, tasksInScope } from '#~/concepts/pipelines/topology/parseUtils';
 import { PipelineNodeModelExpanded } from '#~/concepts/topology/types';
 
 const specKeyForNode = (nodeId: string): string =>
@@ -31,9 +31,8 @@ export const runtimeTaskForNode = (
   const parentId = parentNodeId(node.id);
   const parentNode = parentId ? nodes.find((item) => item.id === parentId) : undefined;
   const parentTask = parentNode ? runtimeTaskForNode(parentNode, nodes, tasks) : undefined;
-  const candidates = parentTask
-    ? tasks.filter((task) => task.parent_task_id === parentTask.task_id)
-    : tasks;
+  // Scope by parent_task_id and child_tasks so same-named tasks in other branches stay apart.
+  const candidates = tasksInScope(tasks, parentTask?.task_id);
 
   return findTaskForSpec(pipelineTask.name, specKeyForNode(node.id), candidates);
 };

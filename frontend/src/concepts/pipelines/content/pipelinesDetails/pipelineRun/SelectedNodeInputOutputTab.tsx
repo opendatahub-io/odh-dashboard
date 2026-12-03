@@ -108,11 +108,12 @@ const LinkValue: React.FC<{ artifactId: string; label: string }> = ({ artifactId
 };
 
 const artifactItemsFromTask = (groups: IOArtifactKF[] | undefined) =>
-  (groups ?? []).map((group) => ({
-    label: group.artifact_key,
-    value:
-      group.artifacts.length > 0 ? <ArtifactValue artifact={group.artifacts[0]} /> : <NoValue />,
-  }));
+  (groups ?? []).flatMap((group) =>
+    group.artifacts.map((artifact) => ({
+      label: group.artifacts.length > 1 ? artifact.name || group.artifact_key : group.artifact_key,
+      value: <ArtifactValue artifact={artifact} />,
+    })),
+  );
 
 const artifactItemsFromLinks = (links: ArtifactTaskKF[]) =>
   links.map((link) => ({
@@ -155,9 +156,9 @@ const SelectedNodeInputOutputTab: React.FC<SelectedNodeInputOutputTabProps> = ({
             (link) => !INPUT_TYPES.has(link.type) && declaredOutputs.has(link.key ?? ''),
           ),
         );
-  const specParameters = task.inputs?.params ?? task.outputs?.params;
-
   const executionName = runtimeTask?.display_name || runtimeTask?.name;
+  const specInputParameters = task.inputs?.params ?? [];
+  const specOutputParameters = task.outputs?.params ?? [];
 
   return (
     <Flex direction={{ default: 'column' }} spaceItems={{ default: 'spaceItemsXl' }}>
@@ -172,11 +173,23 @@ const SelectedNodeInputOutputTab: React.FC<SelectedNodeInputOutputTabProps> = ({
           </DescriptionList>
         </FlexItem>
       )}
-      {!runtimeTask && specParameters && specParameters.length > 0 && (
+      {!runtimeTask && specInputParameters.length > 0 && (
         <FlexItem>
-          <TaskDetailsSection title="Parameters">
+          <TaskDetailsSection title="Input parameters">
             <TaskDetailsPrintKeyValues
-              items={specParameters.map((param) => ({
+              items={specInputParameters.map((param) => ({
+                label: param.label,
+                value: param.value || param.type,
+              }))}
+            />
+          </TaskDetailsSection>
+        </FlexItem>
+      )}
+      {!runtimeTask && specOutputParameters.length > 0 && (
+        <FlexItem>
+          <TaskDetailsSection title="Output parameters">
+            <TaskDetailsPrintKeyValues
+              items={specOutputParameters.map((param) => ({
                 label: param.label,
                 value: param.value || param.type,
               }))}

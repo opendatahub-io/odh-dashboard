@@ -10,10 +10,7 @@ import { isPipelineRunFinished } from '#~/concepts/pipelines/apiHooks/usePipelin
 import { PipelineAPIs } from '#~/concepts/pipelines/types';
 import { ArtifactTaskKF, PipelineRunKF } from '#~/concepts/pipelines/kfTypes';
 import { POLL_INTERVAL } from '#~/utilities/const';
-
-const LIST_ARTIFACT_TASKS_PAGE_SIZE = 100;
-/** Stop a missing or repeating page token from walking forever. 100 pages is 10k links. */
-const MAX_ARTIFACT_TASK_PAGES = 100;
+import { MAX_PIPELINE_RUN_LIST_PAGES, PIPELINE_RUN_LIST_PAGE_SIZE } from './listPage';
 
 export const listAllArtifactTasks = async (
   api: PipelineAPIs,
@@ -24,11 +21,11 @@ export const listAllArtifactTasks = async (
   const seenTokens = new Set<string>();
   let pageToken: string | undefined;
 
-  for (let page = 0; page < MAX_ARTIFACT_TASK_PAGES; page++) {
+  for (let page = 0; page < MAX_PIPELINE_RUN_LIST_PAGES; page++) {
     const response = await api.listArtifactTasks(opts, {
       // One id is still the repeated-key form (`run_ids=runId`), not `run_ids={runId}`.
       runIds: [runId],
-      pageSize: LIST_ARTIFACT_TASKS_PAGE_SIZE,
+      pageSize: PIPELINE_RUN_LIST_PAGE_SIZE,
       pageToken,
     });
     artifactTasks.push(...(response.artifact_tasks ?? []));
@@ -43,7 +40,9 @@ export const listAllArtifactTasks = async (
     pageToken = nextToken;
   }
 
-  throw new Error(`ListArtifactTasks for run ${runId} exceeded ${MAX_ARTIFACT_TASK_PAGES} pages`);
+  throw new Error(
+    `ListArtifactTasks for run ${runId} exceeded ${MAX_PIPELINE_RUN_LIST_PAGES} pages`,
+  );
 };
 
 const useArtifactsForPipelineRun = (

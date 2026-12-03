@@ -10,6 +10,7 @@ import { PipelineTaskKF } from '#~/concepts/pipelines/kfTypes';
 const useGetTaskById = (
   runId?: string,
   taskId?: string,
+  refreshRate = 0,
 ): FetchStateObject<PipelineTaskKF | null> => {
   const { api } = usePipelinesAPI();
 
@@ -23,7 +24,7 @@ const useGetTaskById = (
     [api, runId, taskId],
   );
 
-  return useFetch(call, null, { initialPromisePurity: true });
+  return useFetch(call, null, { initialPromisePurity: true, refreshRate });
 };
 
 export default useGetTaskById;

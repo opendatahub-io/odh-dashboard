@@ -124,6 +124,94 @@ describe('SelectedNodeInputOutputTab', () => {
     );
   });
 
+  it('should list every artifact in an output group', () => {
+    render(
+      <BrowserRouter>
+        <SelectedNodeInputOutputTab
+          task={{
+            type: 'task',
+            name: 'train',
+            outputs: { artifacts: [{ label: 'metrics', type: 'system.Metrics' }] },
+          }}
+          runtimeTask={{
+            task_id: 'task-1',
+            run_id: 'run-1',
+            name: 'train',
+            state: TaskStateKF.SUCCEEDED,
+            outputs: {
+              artifacts: [
+                {
+                  artifact_key: 'metrics',
+                  type: IOTypeKF.OUTPUT,
+                  artifacts: [
+                    {
+                      artifact_id: 'accuracy-id',
+                      name: 'accuracy',
+                      type: PipelineArtifactTypeKF.METRIC,
+                      uri: 's3://bucket/accuracy',
+                    },
+                    {
+                      artifact_id: 'loss-id',
+                      name: 'loss',
+                      type: PipelineArtifactTypeKF.METRIC,
+                      uri: 's3://bucket/loss',
+                    },
+                  ],
+                },
+              ],
+            },
+          }}
+        />
+      </BrowserRouter>,
+    );
+
+    expect(screen.getByRole('link', { name: 's3://bucket/accuracy' })).toBeVisible();
+    expect(screen.getByRole('link', { name: 's3://bucket/loss' })).toBeVisible();
+  });
+
+  it('should use artifact links when an output group has no embedded artifacts', () => {
+    render(
+      <BrowserRouter>
+        <SelectedNodeInputOutputTab
+          task={{
+            type: 'task',
+            name: 'train',
+            outputs: { artifacts: [{ label: 'dataset', type: 'system.Dataset' }] },
+          }}
+          runtimeTask={{
+            task_id: 'task-1',
+            run_id: 'run-1',
+            name: 'train',
+            state: TaskStateKF.SUCCEEDED,
+            outputs: {
+              artifacts: [
+                {
+                  artifact_key: 'dataset',
+                  type: IOTypeKF.OUTPUT,
+                  artifacts: [],
+                },
+              ],
+            },
+          }}
+          artifactTasks={[
+            {
+              artifact_id: 'artifact-uuid',
+              run_id: 'run-1',
+              task_id: 'task-1',
+              type: IOTypeKF.OUTPUT,
+              key: 'dataset',
+            },
+          ]}
+        />
+      </BrowserRouter>,
+    );
+
+    expect(screen.getByRole('link', { name: 'dataset' })).toHaveAttribute(
+      'href',
+      '/develop-train/pipelines/artifacts/test-ns/artifact-uuid',
+    );
+  });
+
   it('should omit executor logs that the component does not declare', () => {
     render(
       <BrowserRouter>

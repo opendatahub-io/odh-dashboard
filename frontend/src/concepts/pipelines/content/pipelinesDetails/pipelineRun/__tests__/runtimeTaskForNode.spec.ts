@@ -69,6 +69,36 @@ describe('runtimeTaskForNode', () => {
     expect(runtimeTaskForNode(selected, [iteration, selected], tasks)?.task_id).toBe('train-b');
   });
 
+  it('should match a child listed only on child_tasks', () => {
+    const parent = {
+      ...task('dag', 'dag-a'),
+      child_tasks: [{ task_id: 'train-child', name: 'train' }],
+    };
+    const child: PipelineTaskKF = {
+      task_id: 'train-child',
+      run_id: 'run-1',
+      name: 'train',
+      state: TaskStateKF.SUCCEEDED,
+      type: TaskTypeKF.RUNTIME,
+    };
+    const parentNode = node('exit~dag-a', {
+      pipelineTask: { type: 'groupTask', name: 'dag-a' },
+    });
+    const selected = node('exit~dag-a~train', {
+      pipelineTask: { type: 'task', name: 'train' },
+    });
+
+    expect(runtimeTaskForNode(selected, [parentNode, selected], [parent, child])?.task_id).toBe(
+      'train-child',
+    );
+  });
+
+  it('should not match a nested task from the root scope', () => {
+    const selected = node('train', { pipelineTask: { type: 'task', name: 'train' } });
+
+    expect(runtimeTaskForNode(selected, [selected], tasks)).toBeUndefined();
+  });
+
   it('should ignore artifact nodes', () => {
     const selected = node('ARTIFACT.train.dataset', {
       pipelineTask: { type: 'artifact', name: 'dataset' },

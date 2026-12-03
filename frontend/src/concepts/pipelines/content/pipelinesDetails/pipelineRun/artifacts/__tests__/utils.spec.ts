@@ -2,6 +2,7 @@ import { Artifact, Value } from '#~/third_party/mlmd';
 import {
   getArtifactModelData,
   getArtifactProperties,
+  getRegisteredModelData,
 } from '#~/concepts/pipelines/content/pipelinesDetails/pipelineRun/artifacts/utils';
 
 describe('getArtifactProperties', () => {
@@ -107,5 +108,29 @@ describe('getArtifactModelData', () => {
       modelVersionId: '123',
       registeredModelId: 'reg-123',
     });
+  });
+});
+
+describe('getRegisteredModelData', () => {
+  it('reads registered model fields from REST artifact metadata', () => {
+    expect(
+      getRegisteredModelData({
+        registeredModelName: 'model-1',
+        modelRegistryName: 'registry-1',
+        modelVersionName: 'v1',
+        modelVersionId: '123',
+        registeredModelId: 'reg-123',
+      }),
+    ).toEqual({
+      registeredModelName: 'model-1',
+      modelRegistryName: 'registry-1',
+      modelVersionName: 'v1',
+      modelVersionId: '123',
+      registeredModelId: 'reg-123',
+    });
+  });
+
+  it('returns nothing when the artifact is not a registered model', () => {
+    expect(getRegisteredModelData({ accuracy: 0.91 })).toBeUndefined();
   });
 });

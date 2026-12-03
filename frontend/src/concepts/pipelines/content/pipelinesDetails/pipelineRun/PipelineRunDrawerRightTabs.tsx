@@ -13,6 +13,8 @@ import {
   TaskStateKF,
 } from '#~/concepts/pipelines/kfTypes';
 import useGetTaskById from '#~/concepts/pipelines/apiHooks/useGetTaskById';
+import { isPipelineRunFinished } from '#~/concepts/pipelines/apiHooks/usePipelineRunById';
+import { POLL_INTERVAL } from '#~/utilities/const';
 import useIsMlflowPipelinesAvailable from '#~/concepts/mlflow/hooks/useIsMlflowPipelinesAvailable';
 import { getMlflowExperimentId } from '#~/concepts/pipelines/content/tables/pipelineRun/utils';
 import { renderDetailItems } from './utils';
@@ -44,7 +46,11 @@ const PipelineRunDrawerRightTabs: React.FC<PipelineRunDrawerRightTabsProps> = ({
   const [selection, setSelection] = React.useState<string>(
     hasNoInputsOutputs ? PipelineRunNodeTab.DETAILS : PipelineRunNodeTab.INPUT_OUTPUT,
   );
-  const { data: taskDetail, error: taskError } = useGetTaskById(run?.run_id, runtimeTask?.task_id);
+  const { data: taskDetail, error: taskError } = useGetTaskById(
+    run?.run_id,
+    runtimeTask?.task_id,
+    !run || isPipelineRunFinished(run) ? 0 : POLL_INTERVAL,
+  );
   const ioTask = taskDetail ?? runtimeTask;
   const isCachedTask =
     task.status?.state === ExecutionStateKF.CACHED || ioTask?.state === TaskStateKF.CACHED;

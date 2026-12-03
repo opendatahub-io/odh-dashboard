@@ -32,18 +32,21 @@ import {
 } from '#~/concepts/pipelines/content/tables/pipelineRun/utils';
 import { mlflowExperimentRoute, mlflowRunRoute } from '#~/routes/pipelines/mlflow';
 import PipelineRunRegisteredModelDetails from './PipelineRunRegisteredModelDetails';
+import { PipelineRunArtifactModelData } from './artifacts/types';
 import { getArtifactModelData } from './artifacts/utils';
 
 type PipelineRunTabDetailsProps = {
   run?: PipelineRunKF | PipelineRecurringRunKF | null;
   workflowName?: string;
   artifacts?: Artifact[];
+  registeredModels?: PipelineRunArtifactModelData[];
 };
 
 const PipelineRunTabDetails: React.FC<PipelineRunTabDetailsProps> = ({
   run,
   workflowName,
   artifacts,
+  registeredModels,
 }) => {
   const { namespace, project } = usePipelinesAPI();
   const { available: isMlflowAvailable } = useIsMlflowPipelinesAvailable();
@@ -67,11 +70,10 @@ const PipelineRunTabDetails: React.FC<PipelineRunTabDetailsProps> = ({
     );
   }
 
-  const artifactModelData = modelRegistryAvailable
-    ? artifacts
-        ?.filter((artifact) => getIsArtifactModelRegistered(artifact))
-        .map((artifact) => getArtifactModelData(artifact))
-    : undefined;
+  const mlmdModels = artifacts
+    ?.filter((artifact) => getIsArtifactModelRegistered(artifact))
+    .map((artifact) => getArtifactModelData(artifact));
+  const artifactModelData = modelRegistryAvailable ? registeredModels ?? mlmdModels : undefined;
 
   const runId = isPipelineRun(run) ? run.run_id : run.recurring_run_id;
 
