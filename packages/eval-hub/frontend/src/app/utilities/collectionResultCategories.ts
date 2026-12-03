@@ -1,6 +1,6 @@
 import type { EvaluationJob, Provider } from '~/app/types';
 import { formatCategory, normalizeCategory } from '~/app/components/benchmarkUtils';
-import { getJobBenchmarks } from '~/app/utilities/evaluationUtils';
+import { getBenchmarkResult, getJobBenchmarks } from '~/app/utilities/evaluationUtils';
 
 export type CollectionResultCategoryBenchmark = {
   occurrenceIndex: number;
@@ -25,10 +25,7 @@ export const getCollectionResultCategories = (
 
   getJobBenchmarks(job).forEach((benchmark, occurrenceIndex) => {
     const benchmarkIndex = benchmark.benchmark_index ?? occurrenceIndex;
-    const result = job.results.benchmarks?.find(
-      (item, resultIndex) =>
-        item.id === benchmark.id && (item.benchmark_index ?? resultIndex) === benchmarkIndex,
-    );
+    const result = getBenchmarkResult(job, benchmark.id, benchmarkIndex);
     const providerId = result?.provider_id ?? benchmark.provider_id;
     const provider = providers.find((item) => item.resource.id === providerId);
     const providerBenchmark = provider?.benchmarks?.find((item) => item.id === benchmark.id);

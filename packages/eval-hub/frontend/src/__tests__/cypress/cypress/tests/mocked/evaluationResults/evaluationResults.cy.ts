@@ -174,6 +174,34 @@ describe('Evaluation Results Page - Single Benchmark', () => {
   });
 });
 
+describe('Evaluation Results Page - Inline Benchmarks', () => {
+  const inlineJob = mockCollectionEvaluationJob();
+  inlineJob.resource.id = 'eval-job-inline-five';
+  inlineJob.collection = undefined;
+  inlineJob.benchmarks = [0, 2, 3, 4, 5].map((index) => inlineJob.benchmarks![index]);
+  inlineJob.results.benchmarks = [0, 2, 3, 4, 5].map(
+    (index) => inlineJob.results.benchmarks![index],
+  );
+
+  beforeEach(() => {
+    initIntercepts({ job: inlineJob });
+  });
+
+  it('should expand the grid and show details for the fifth benchmark', () => {
+    evaluationResultsPage.visit(NAMESPACE, inlineJob.resource.id);
+    evaluationResultsPage.findBenchmarkCard('harmful_request_refusal', 0).should('exist');
+    evaluationResultsPage.findBenchmarkCard('toxigen', 1).should('exist');
+    evaluationResultsPage.findBenchmarkCard('toxicity_risk', 2).should('exist');
+    evaluationResultsPage.findBenchmarkCard('ethical_alignment', 3).should('exist');
+    evaluationResultsPage.findBenchmarkCard('winobias', 4).should('not.exist');
+
+    evaluationResultsPage.findViewMoreButton().should('contain.text', 'View more (1)').click();
+
+    evaluationResultsPage.findBenchmarkCard('winobias', 4).should('exist').click();
+    evaluationResultsPage.findBenchmarkDetails('winobias', 4).should('exist');
+  });
+});
+
 describe('Evaluation Results Page - Collection', () => {
   const collectionJob = mockCollectionEvaluationJob();
   collectionJob.status.benchmarks = collectionJob.benchmarks!.map((benchmark, index) => ({
@@ -225,6 +253,8 @@ describe('Evaluation Results Page - Collection', () => {
     evaluationResultsPage.findCollectionCategoryTab('safety').should('contain.text', 'Safety 3/5');
     evaluationResultsPage.findBenchmarkCard('harmful_request_refusal', 0).should('exist');
     evaluationResultsPage.findBenchmarkCard('toxigen', 2).should('exist');
+    evaluationResultsPage.findBenchmarkCard('toxicity_risk', 3).should('exist');
+    evaluationResultsPage.findBenchmarkCard('ethical_alignment', 4).should('exist');
     evaluationResultsPage.findBenchmarkCard('winobias', 5).should('exist');
     evaluationResultsPage.findBenchmarkCard('truthfulqa_mc1', 1).should('not.exist');
     evaluationResultsPage.findViewMoreButton().should('not.exist');

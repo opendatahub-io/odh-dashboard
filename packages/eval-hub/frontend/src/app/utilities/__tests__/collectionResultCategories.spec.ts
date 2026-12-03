@@ -95,5 +95,36 @@ describe('getCollectionResultCategories', () => {
     ]);
     expect(categories[1].benchmarks[0].key).toBe('missing:1');
   });
+
+  it('should count a sparse unindexed result in its catalog category', () => {
+    const job = mockEvaluationJob({
+      benchmarkIds: ['failed', 'completed'],
+      providerId: 'catalog',
+      benchmarkResults: [{ id: 'completed', test: { pass: true } }],
+      benchmarkStatuses: [
+        { id: 'failed', benchmark_index: 0, status: 'failed' },
+        { id: 'completed', benchmark_index: 1, status: 'completed' },
+      ],
+    });
+    const provider = mockProvider({
+      id: 'catalog',
+      benchmarks: [
+        { id: 'failed', name: 'Failed', category: 'safety' },
+        { id: 'completed', name: 'Completed', category: 'accuracy' },
+      ],
+    });
+
+    expect(
+      getCollectionResultCategories(job, [provider]).map(({ key, passed, evaluated, total }) => ({
+        key,
+        passed,
+        evaluated,
+        total,
+      })),
+    ).toEqual([
+      { key: 'safety', passed: 0, evaluated: 0, total: 1 },
+      { key: 'accuracy', passed: 1, evaluated: 1, total: 1 },
+    ]);
+  });
 });
 /* eslint-enable camelcase */

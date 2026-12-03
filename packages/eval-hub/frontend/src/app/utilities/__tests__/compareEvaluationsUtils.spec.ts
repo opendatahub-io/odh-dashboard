@@ -5,6 +5,7 @@ import {
   filterComparableRunsForCompareBenchmarkSearch,
   filterJobsForCompareBenchmarkSearch,
   getCompareParentResultScore,
+  getComparableRunsForJob,
   getSelectionKeysCheckedState,
   jobMatchesCompareBenchmarkSearch,
   parseBenchmarkSelectionKey,
@@ -161,6 +162,26 @@ describe('filterComparableRunsForCompareBenchmarkSearch', () => {
 
     expect(filteredRuns).toHaveLength(1);
     expect(filteredRuns[0].benchmarkId).toBe('toxicity_detection');
+  });
+});
+
+describe('getComparableRunsForJob', () => {
+  it('should link only the completed benchmark when sparse results omit indices', () => {
+    /* eslint-disable camelcase */
+    const job = mockEvaluationJob({ collectionId: 'collection' });
+    job.resource.mlflow_experiment_id = 'experiment';
+    job.benchmarks = [{ id: 'failed' }, { id: 'completed' }];
+    job.results.benchmarks = [{ id: 'completed', mlflow_run_id: 'run-completed' }];
+    /* eslint-enable camelcase */
+
+    expect(getComparableRunsForJob(job)).toEqual([
+      {
+        benchmarkId: 'completed',
+        benchmarkIndex: 1,
+        experimentId: 'experiment',
+        runUuid: 'run-completed',
+      },
+    ]);
   });
 });
 

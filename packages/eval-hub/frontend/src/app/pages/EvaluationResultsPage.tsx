@@ -37,6 +37,7 @@ import paperStackIconLight from '~/app/bgimages/paper-stack-lined-black.svg';
 import {
   formatDate,
   formatDuration,
+  getBenchmarkResult,
   getBenchmarkName,
   getEvaluationName,
   getJobBenchmarks,
@@ -74,14 +75,11 @@ const EvaluationResultsPage: React.FC = () => {
       benchmarks.map((benchmark, index) => {
         const resolvedIndex = benchmark.benchmark_index ?? index;
         return (
-          job?.results.benchmarks?.find(
-            (result, resultIndex) =>
-              result.id === benchmark.id &&
-              (result.benchmark_index ?? resultIndex) === resolvedIndex,
-          )?.provider_id ?? benchmark.provider_id
+          (job && getBenchmarkResult(job, benchmark.id, resolvedIndex)?.provider_id) ??
+          benchmark.provider_id
         );
       }),
-    [benchmarks, job?.results.benchmarks],
+    [benchmarks, job],
   );
 
   // Composite key = "id:benchmark_index" when index is present, else "id:listIndex".
@@ -170,11 +168,8 @@ const EvaluationResultsPage: React.FC = () => {
     if (!selectedBenchmark || !job?.results.benchmarks) {
       return undefined;
     }
-    return job.results.benchmarks.find(
-      (b, idx) =>
-        b.id === selectedBenchmark.id && (b.benchmark_index ?? idx) === selectedOccurrenceIndex,
-    )?.mlflow_run_id;
-  }, [selectedBenchmark, selectedOccurrenceIndex, job?.results.benchmarks]);
+    return getBenchmarkResult(job, selectedBenchmark.id, selectedOccurrenceIndex)?.mlflow_run_id;
+  }, [selectedBenchmark, selectedOccurrenceIndex, job]);
 
   const mlflowRunTabs =
     deploymentMode === DeploymentMode.Federated && mlflowExperimentId && mlflowRunId ? (

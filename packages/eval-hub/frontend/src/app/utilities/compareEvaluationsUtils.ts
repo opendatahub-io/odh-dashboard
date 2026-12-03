@@ -3,6 +3,7 @@ import { CollectionNameMap } from '~/app/hooks/useCollectionNameMap';
 import {
   getBenchmarkDisplayName,
   getBenchmarkName,
+  getBenchmarkResult,
   getBenchmarkResultScore,
   getEvaluationName,
   getJobBenchmarks,
@@ -77,27 +78,6 @@ export const parseMlflowArrayParam = (raw: string | null): string[] => {
   }
 };
 
-const resolveBenchmarkRunUuid = (
-  job: EvaluationJob,
-  benchmarkId: string,
-  benchmarkIndex: number | undefined,
-): string | undefined => {
-  const exactMatch = job.results.benchmarks?.find(
-    (benchmarkResult) =>
-      benchmarkResult.id === benchmarkId &&
-      (benchmarkIndex === undefined || benchmarkResult.benchmark_index === benchmarkIndex),
-  );
-
-  if (exactMatch?.mlflow_run_id) {
-    return exactMatch.mlflow_run_id;
-  }
-
-  const idOnlyMatch = job.results.benchmarks?.find(
-    (benchmarkResult) => benchmarkResult.id === benchmarkId,
-  );
-  return idOnlyMatch?.mlflow_run_id;
-};
-
 export const getComparableRunsForJob = (job: EvaluationJob): ComparableRun[] => {
   const experimentId = job.resource.mlflow_experiment_id;
   if (!experimentId) {
@@ -107,7 +87,7 @@ export const getComparableRunsForJob = (job: EvaluationJob): ComparableRun[] => 
   return getJobBenchmarks(job)
     .map((benchmark, fallbackIndex) => {
       const benchmarkIndex = benchmark.benchmark_index ?? fallbackIndex;
-      const runUuid = resolveBenchmarkRunUuid(job, benchmark.id, benchmark.benchmark_index);
+      const runUuid = getBenchmarkResult(job, benchmark.id, benchmarkIndex)?.mlflow_run_id;
 
       if (!runUuid) {
         return null;

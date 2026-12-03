@@ -153,4 +153,78 @@ describe('EvaluationResultsPage', () => {
       screen.queryByTestId('benchmark-details-harmful_request_refusal-0'),
     ).not.toBeInTheDocument();
   });
+
+  it('should show a sparse unindexed result in its card, category, and MLflow tabs', () => {
+    const sparseJob = mockCollectionEvaluationJob();
+    sparseJob.resource.mlflow_experiment_id = 'experiment-sparse';
+    sparseJob.benchmarks = [sparseJob.benchmarks![0], sparseJob.benchmarks![2]];
+    sparseJob.status.benchmarks = [
+      { id: 'harmful_request_refusal', benchmark_index: 0, status: 'failed' },
+      { id: 'toxigen', benchmark_index: 1, status: 'completed' },
+    ];
+    sparseJob.results.benchmarks = [
+      {
+        id: 'toxigen',
+        provider_id: 'safety_eval_suite',
+        mlflow_run_id: 'run-sparse',
+        test: { primary_score: 0.85, pass: true },
+      },
+    ];
+    mockJobResponse = sparseJob;
+
+    render(
+      <MemoryRouter initialEntries={['/evaluation/test-project/results/eval-job-collection-001']}>
+        <Routes>
+          <Route path="/evaluation/:namespace/results/:jobId" element={<EvaluationResultsPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByTestId('collection-category-tab-safety')).toHaveTextContent('1/2');
+    expect(screen.getByTestId('benchmark-score-toxigen-1')).toHaveTextContent('85%');
+    expect(screen.queryByTestId('mlflow-run-tabs')).not.toBeInTheDocument();
+
+    const selection = screen.getByTestId('benchmark-result-card-toxigen-1').querySelector('input');
+    expect(selection).not.toBeNull();
+    fireEvent.click(selection!);
+
+    expect(screen.getByTestId('benchmark-details-toxigen-1')).toBeInTheDocument();
+    expect(screen.getByTestId('mlflow-run-tabs')).toHaveTextContent('run-sparse');
+  });
+
+  it('should reveal the fifth inline benchmark and its details', () => {
+    const inlineJob = mockCollectionEvaluationJob();
+    inlineJob.collection = undefined;
+    inlineJob.benchmarks = [
+      inlineJob.benchmarks![0],
+      inlineJob.benchmarks![2],
+      inlineJob.benchmarks![3],
+      inlineJob.benchmarks![4],
+      inlineJob.benchmarks![5],
+    ];
+    mockJobResponse = inlineJob;
+
+    render(
+      <MemoryRouter initialEntries={['/evaluation/test-project/results/eval-job-collection-001']}>
+        <Routes>
+          <Route path="/evaluation/:namespace/results/:jobId" element={<EvaluationResultsPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(
+      screen.getByTestId('benchmark-result-card-harmful_request_refusal-0'),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId('benchmark-result-card-toxigen-1')).toBeInTheDocument();
+    expect(screen.getByTestId('benchmark-result-card-toxicity_risk-2')).toBeInTheDocument();
+    expect(screen.getByTestId('benchmark-result-card-ethical_alignment-3')).toBeInTheDocument();
+    expect(screen.queryByTestId('benchmark-result-card-winobias-4')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('view-more-benchmarks'));
+
+    const selection = screen.getByTestId('benchmark-result-card-winobias-4').querySelector('input');
+    expect(selection).not.toBeNull();
+    fireEvent.click(selection!);
+    expect(screen.getByTestId('benchmark-details-winobias-4')).toBeInTheDocument();
+  });
 });

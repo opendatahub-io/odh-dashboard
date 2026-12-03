@@ -7,6 +7,7 @@ import {
   getBenchmarkDisplayName,
   getBenchmarkErrorMessage,
   getBenchmarkResultScore,
+  getBenchmarkResultData,
   getFailedBenchmarkCount,
   getJobBenchmarks,
   getResultScore,
@@ -263,6 +264,21 @@ describe('getJobBenchmarks', () => {
     ]);
   });
 
+  it('should assign a sparse collection result to the matching config provider', () => {
+    const job = mockEvaluationJob({ collectionId: 'my-collection' });
+    job.benchmarks = null;
+    job.collection = {
+      id: 'my-collection',
+      benchmarks: [{ id: 'failed' }, { id: 'completed' }],
+    };
+    job.results.benchmarks = [{ id: 'completed', provider_id: 'provider-b' }];
+
+    expect(getJobBenchmarks(job)).toEqual([
+      { id: 'failed', provider_id: undefined, benchmark_index: 0 },
+      { id: 'completed', provider_id: 'provider-b', benchmark_index: 1 },
+    ]);
+  });
+
   it('should include failed benchmark statuses when a collection has no embedded configuration', () => {
     const job = mockEvaluationJob({ collectionId: 'my-collection' });
     job.benchmarks = null;
@@ -295,6 +311,19 @@ describe('getJobBenchmarks', () => {
       { id: 'first', provider_id: 'provider-a', benchmark_index: 0 },
       { id: 'second', provider_id: 'provider-b', benchmark_index: 1 },
     ]);
+  });
+
+  it('should give an unindexed result a free index when only the failed status remains', () => {
+    const job = mockEvaluationJob({ collectionId: 'my-collection' });
+    job.benchmarks = null;
+    job.status.benchmarks = [{ id: 'failed', benchmark_index: 0, status: 'failed' }];
+    job.results.benchmarks = [{ id: 'completed', provider_id: 'provider-b' }];
+
+    expect(getJobBenchmarks(job)).toEqual([
+      { id: 'failed', provider_id: undefined, benchmark_index: 0 },
+      { id: 'completed', provider_id: 'provider-b', benchmark_index: 1 },
+    ]);
+    expect(getBenchmarkResultData(job, 'completed', 1).result?.id).toBe('completed');
   });
   /* eslint-enable camelcase */
 
@@ -1380,6 +1409,81 @@ describe('getBenchmarkResultScore', () => {
     };
     expect(getBenchmarkResultScore(job, 'arc_easy', 0)).toBe('85%');
     expect(getBenchmarkResultScore(job, 'arc_easy', 1)).toBe('92%');
+  });
+
+  it('should keep a sparse unindexed result with its configured benchmark', () => {
+    const job = mockEvaluationJob();
+    job.benchmarks = [
+      { id: 'failed', provider_id: 'provider-a' },
+      { id: 'completed', provider_id: 'provider-b' },
+    ];
+    job.status.benchmarks = [
+      { id: 'failed', benchmark_index: 0, status: 'failed' },
+      { id: 'completed', benchmark_index: 1, status: 'completed' },
+    ];
+    job.results.benchmarks = [
+      {
+        id: 'completed',
+        provider_id: 'provider-b',
+        mlflow_run_id: 'run-completed',
+        test: { primary_score: 0.85, pass: true },
+      },
+    ];
+
+    expect(getBenchmarkResultScore(job, 'failed', 0)).toBe('-');
+    expect(getBenchmarkResultScore(job, 'completed', 1)).toBe('85%');
+    expect(getBenchmarkResultData(job, 'completed', 1).result?.mlflow_run_id).toBe('run-completed');
+  });
+
+  it('should use explicit indices before provider and status for repeated IDs', () => {
+    const job = mockEvaluationJob();
+    job.benchmarks = [
+      { id: 'shared', provider_id: 'provider-a' },
+      { id: 'shared', provider_id: 'provider-b' },
+    ];
+    job.status.benchmarks = [
+      { id: 'shared', benchmark_index: 0, status: 'completed' },
+      { id: 'shared', benchmark_index: 1, status: 'completed' },
+    ];
+    job.results.benchmarks = [
+      { id: 'shared', provider_id: 'provider-b', test: { primary_score: 0.9 } },
+      { id: 'shared', provider_id: 'provider-a', benchmark_index: 0, test: { primary_score: 0.2 } },
+    ];
+
+    expect(getBenchmarkResultScore(job, 'shared', 0)).toBe('20%');
+    expect(getBenchmarkResultScore(job, 'shared', 1)).toBe('90%');
+  });
+
+  it('should assign an unindexed duplicate result to the completed occurrence', () => {
+    const job = mockEvaluationJob();
+    job.benchmarks = [
+      { id: 'shared', provider_id: 'provider-a' },
+      { id: 'shared', provider_id: 'provider-a' },
+    ];
+    job.status.benchmarks = [
+      { id: 'shared', benchmark_index: 0, status: 'failed' },
+      { id: 'shared', benchmark_index: 1, status: 'completed' },
+    ];
+    job.results.benchmarks = [{ id: 'shared', test: { primary_score: 0.75, pass: true } }];
+
+    expect(getBenchmarkResultScore(job, 'shared', 0)).toBe('-');
+    expect(getBenchmarkResultScore(job, 'shared', 1)).toBe('75%');
+  });
+
+  it('should keep unindexed duplicate results in order when both occurrences have entries', () => {
+    const job = mockEvaluationJob();
+    job.benchmarks = [{ id: 'shared' }, { id: 'shared' }];
+    job.status.benchmarks = [
+      { id: 'shared', benchmark_index: 0, status: 'failed' },
+      { id: 'shared', benchmark_index: 1, status: 'completed' },
+    ];
+    job.results.benchmarks = [
+      { id: 'shared', mlflow_run_id: 'failed-run' },
+      { id: 'shared', mlflow_run_id: 'completed-run', test: { primary_score: 0.75 } },
+    ];
+
+    expect(getBenchmarkResultData(job, 'shared', 0).result?.mlflow_run_id).toBe('failed-run');
+    expect(getBenchmarkResultData(job, 'shared', 1).result?.mlflow_run_id).toBe('completed-run');
   });
   /* eslint-enable camelcase */
 });
