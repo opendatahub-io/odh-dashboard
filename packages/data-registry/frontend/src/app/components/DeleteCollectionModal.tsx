@@ -27,6 +27,7 @@ import {
   type CollectionAssetRef,
 } from '~/app/utilities/collectionUtils';
 import { CollectionInfo } from '~/app/hooks/useCollections';
+import RegistrySubmitNotice from '~/app/components/RegistrySubmitNotice';
 import {
   registryAccessBlockReason,
   registryPermissionDeniedMessage,
@@ -184,6 +185,11 @@ const DeleteCollectionModal: React.FC<DeleteCollectionModalProps> = ({
               </Flex>
             </StackItem>
           ) : null}
+          {deleteReason ? (
+            <StackItem>
+              <RegistrySubmitNotice access={access} reason={deleteReason} />
+            </StackItem>
+          ) : null}
         </Stack>
       </ModalBody>
       <ModalFooter>
@@ -197,7 +203,6 @@ const DeleteCollectionModal: React.FC<DeleteCollectionModalProps> = ({
           isSubmitDisabled={
             Boolean(deleteReason) || isDeleting || (hasAssets && !confirmationMatches)
           }
-          submitDisabledReason={deleteReason}
           isSubmitLoading={isDeleting}
           submitButtonTestId="confirm-delete-button"
         />

@@ -1,9 +1,14 @@
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import DeleteCollectionModal from '~/app/components/DeleteCollectionModal';
 import { DataRegistryApiError } from '~/app/api/dataRegistry';
-import { grantedRegistryAccess, registryPermissionDeniedMessage } from '~/app/utilities/access';
+import {
+  grantedRegistryAccess,
+  registryPermissionDeniedMessage,
+  registryPermissionTooltip,
+  UNABLE_TO_CHECK_PERMISSIONS_MESSAGE,
+} from '~/app/utilities/access';
 import {
   deleteCollectionWithAssets,
   listCollectionAssetRefs,
@@ -217,5 +222,47 @@ describe('DeleteCollectionModal', () => {
     expect(defaultProps.onDeleted).not.toHaveBeenCalled();
     expect(defaultProps.onClose).not.toHaveBeenCalled();
     expect(refresh).toHaveBeenCalled();
+  });
+
+  it('shows why delete is unavailable and does not delete', () => {
+    render(
+      <DeleteCollectionModal
+        {...defaultProps}
+        access={{ create: true, patch: true, delete: false, loaded: true, refresh: jest.fn() }}
+      />,
+    );
+
+    expect(screen.getByTestId('registry-submit-notice')).toHaveTextContent(
+      registryPermissionTooltip('delete', 'this collection'),
+    );
+    const deleteButton = screen.getByTestId('confirm-delete-button');
+    expect(deleteButton).toBeDisabled();
+    fireEvent.click(deleteButton);
+    expect(mockDeleteCollectionWithAssets).not.toHaveBeenCalled();
+  });
+
+  it('offers retry when the permission lookup fails', async () => {
+    const user = userEvent.setup();
+    const refresh = jest.fn();
+    render(
+      <DeleteCollectionModal
+        {...defaultProps}
+        access={{
+          create: false,
+          patch: false,
+          delete: false,
+          loaded: false,
+          error: new Error('lookup failed'),
+          refresh,
+        }}
+      />,
+    );
+
+    expect(screen.getByTestId('registry-access-error')).toHaveTextContent(
+      UNABLE_TO_CHECK_PERMISSIONS_MESSAGE,
+    );
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(refresh).toHaveBeenCalled();
+    expect(mockDeleteCollectionWithAssets).not.toHaveBeenCalled();
   });
 });

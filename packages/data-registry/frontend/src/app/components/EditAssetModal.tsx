@@ -22,6 +22,7 @@ import {
   registryPermissionTooltip,
   type RegistryAccess,
 } from '~/app/utilities/access';
+import RegistrySubmitNotice from '~/app/components/RegistrySubmitNotice';
 import DataLocationSection from './register-data/DataLocationSection';
 import PropertiesSection from './register-data/PropertiesSection';
 import SchemaSection from './register-data/SchemaSection';
@@ -337,6 +338,7 @@ const EditAssetModal: React.FC<EditAssetModalProps> = ({
             <PropertiesSection />
           </Form>
         </FormProvider>
+        <RegistrySubmitNotice access={access} reason={isSubmitting ? undefined : saveReason} />
       </ModalBody>
       <ModalFooter>
         <DashboardModalFooter
@@ -344,7 +346,6 @@ const EditAssetModal: React.FC<EditAssetModalProps> = ({
           onSubmit={form.handleSubmit(handleSubmit)}
           onCancel={onClose}
           isSubmitDisabled={isSubmitting || Boolean(saveReason)}
-          submitDisabledReason={isSubmitting ? undefined : saveReason}
           isSubmitLoading={isSubmitting}
           isCancelDisabled={isSubmitting}
           submitButtonTestId="edit-asset-save"

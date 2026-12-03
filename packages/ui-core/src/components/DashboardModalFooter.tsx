@@ -8,7 +8,6 @@ import {
   ButtonProps,
   Stack,
   StackItem,
-  Tooltip,
 } from '@patternfly/react-core';
 
 type DashboardModalFooterProps = {
@@ -18,7 +17,6 @@ type DashboardModalFooterProps = {
   onCancel: () => void;
   secondaryActions?: React.ReactNode;
   isSubmitDisabled?: boolean;
-  submitDisabledReason?: string;
   isSubmitLoading?: boolean;
   isCancelDisabled?: boolean;
   submitButtonTestId?: string;
@@ -28,38 +26,6 @@ type DashboardModalFooterProps = {
   alertLinks?: React.ReactNode;
 };
 
-const ModalSubmitButton: React.FC<{
-  label: string;
-  variant: ButtonProps['variant'];
-  onSubmit: () => void;
-  isDisabled?: boolean;
-  disabledReason?: string;
-  isLoading?: boolean;
-  testId: string;
-}> = ({ label, variant, onSubmit, isDisabled, disabledReason, isLoading, testId }) => {
-  const submitBlocked = Boolean(isDisabled || disabledReason);
-  const submitButton = (
-    <Button
-      variant={variant}
-      isDisabled={submitBlocked && !disabledReason}
-      isAriaDisabled={Boolean(disabledReason)}
-      onClick={() => {
-        if (!submitBlocked) {
-          onSubmit();
-        }
-      }}
-      isLoading={isLoading}
-      data-testid={testId}
-    >
-      {label}
-    </Button>
-  );
-  if (!disabledReason) {
-    return submitButton;
-  }
-  return <Tooltip content={disabledReason}>{submitButton}</Tooltip>;
-};
-
 const DashboardModalFooter: React.FC<DashboardModalFooterProps> = ({
   submitLabel,
   submitButtonVariant = 'primary',
@@ -67,7 +33,6 @@ const DashboardModalFooter: React.FC<DashboardModalFooterProps> = ({
   onCancel,
   secondaryActions,
   isSubmitDisabled,
-  submitDisabledReason,
   isSubmitLoading,
   isCancelDisabled,
   submitButtonTestId = 'modal-submit-button',
@@ -95,15 +60,16 @@ const DashboardModalFooter: React.FC<DashboardModalFooterProps> = ({
       <ActionList>
         <ActionListGroup>
           <ActionListItem>
-            <ModalSubmitButton
-              label={submitLabel}
+            <Button
+              key="submit"
               variant={submitButtonVariant}
-              onSubmit={onSubmit}
               isDisabled={isSubmitDisabled}
-              disabledReason={submitDisabledReason}
+              onClick={onSubmit}
               isLoading={isSubmitLoading}
-              testId={submitButtonTestId}
-            />
+              data-testid={submitButtonTestId}
+            >
+              {submitLabel}
+            </Button>
           </ActionListItem>
           {secondaryActions && <ActionListItem>{secondaryActions}</ActionListItem>}
           <ActionListItem>

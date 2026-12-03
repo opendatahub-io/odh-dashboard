@@ -36,6 +36,7 @@ import {
   registryPermissionTooltip,
   type RegistryAccess,
 } from '~/app/utilities/access';
+import RegistrySubmitNotice from '~/app/components/RegistrySubmitNotice';
 import DataLocationSection from './register-data/DataLocationSection';
 import PropertiesSection from './register-data/PropertiesSection';
 import SchemaSection from './register-data/SchemaSection';
@@ -358,6 +359,7 @@ const RegisterDataModal: React.FC<RegisterDataModalProps> = ({
             <PropertiesSection />
           </Form>
         </FormProvider>
+        <RegistrySubmitNotice access={access} reason={isSubmitting ? undefined : registerReason} />
       </ModalBody>
       <ModalFooter>
         <DashboardModalFooter
@@ -365,7 +367,6 @@ const RegisterDataModal: React.FC<RegisterDataModalProps> = ({
           onSubmit={form.handleSubmit(handleSubmit)}
           onCancel={handleCancel}
           isSubmitDisabled={isSubmitting || Boolean(registerReason)}
-          submitDisabledReason={isSubmitting ? undefined : registerReason}
           isSubmitLoading={isSubmitting}
           isCancelDisabled={isSubmitting}
           submitButtonTestId="register-data-submit"

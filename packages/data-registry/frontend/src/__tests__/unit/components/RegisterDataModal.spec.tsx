@@ -1,6 +1,6 @@
 /* eslint-disable camelcase */
 import React from 'react';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import RegisterDataModal from '~/app/components/RegisterDataModal';
 import * as dataRegistryApi from '~/app/api/dataRegistry';
@@ -8,7 +8,11 @@ import * as connectionsHook from '~/app/hooks/useConnections';
 import * as labelsHook from '~/app/hooks/useLabels';
 import * as trackingHook from '~/app/hooks/useDataRegistryTrackEvent';
 import { mockDchConnection, mockRhaiConnection } from '~/__mocks__/mockConnection';
-import { grantedRegistryAccess, registryPermissionDeniedMessage } from '~/app/utilities/access';
+import {
+  grantedRegistryAccess,
+  registryPermissionDeniedMessage,
+  registryPermissionTooltip,
+} from '~/app/utilities/access';
 import { mockAssetResponse } from '~/__mocks__/mockAssetResponse';
 import { mockVolumeInfo } from '~/__mocks__/mockVolumeInfo';
 
@@ -709,7 +713,13 @@ describe('RegisterDataModal', () => {
     await user.type(screen.getByTestId('data-name-input'), 'blocked-table');
     await user.click(screen.getByTestId('data-collection-toggle'));
     await user.click(screen.getByText('collection-1'));
-    await user.click(screen.getByTestId('register-data-submit'));
+
+    expect(screen.getByTestId('registry-submit-notice')).toHaveTextContent(
+      registryPermissionTooltip('register', 'this data asset'),
+    );
+    const submitButton = screen.getByTestId('register-data-submit');
+    expect(submitButton).toBeDisabled();
+    fireEvent.click(submitButton);
 
     expect(mockCreateGenericTable).not.toHaveBeenCalled();
     expect(screen.getByTestId('data-name-input')).toHaveValue('blocked-table');

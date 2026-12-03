@@ -1,6 +1,6 @@
 /* eslint-disable camelcase */
 import React from 'react';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import EditAssetModal from '~/app/components/EditAssetModal';
 import * as dataRegistryApi from '~/app/api/dataRegistry';
@@ -10,7 +10,11 @@ import { mockDchConnection, mockRhaiConnection } from '~/__mocks__/mockConnectio
 import { mockAssetResponse } from '~/__mocks__/mockAssetResponse';
 import { mockVolumeInfo } from '~/__mocks__/mockVolumeInfo';
 import { ConnectionRef } from '~/app/types';
-import { grantedRegistryAccess, registryPermissionDeniedMessage } from '~/app/utilities/access';
+import {
+  grantedRegistryAccess,
+  registryPermissionDeniedMessage,
+  registryPermissionTooltip,
+} from '~/app/utilities/access';
 
 jest.mock('~/app/api/dataRegistry');
 jest.mock('~/app/hooks/useConnections');
@@ -368,5 +372,29 @@ describe('EditAssetModal', () => {
       'unsaved description',
     );
     expect(refresh).toHaveBeenCalled();
+  });
+
+  it('shows why save is unavailable and does not save', () => {
+    render(
+      <EditAssetModal
+        isOpen
+        asset={asset}
+        assetKind="table"
+        access={{ create: true, patch: false, delete: true, loaded: true, refresh: jest.fn() }}
+        project="test-project"
+        collection="analytics"
+        name="claims-data"
+        onClose={jest.fn()}
+        onSaved={jest.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId('registry-submit-notice')).toHaveTextContent(
+      registryPermissionTooltip('edit', 'this data asset'),
+    );
+    const saveButton = screen.getByTestId('edit-asset-save');
+    expect(saveButton).toBeDisabled();
+    fireEvent.click(saveButton);
+    expect(mockUpdateGenericTable).not.toHaveBeenCalled();
   });
 });
