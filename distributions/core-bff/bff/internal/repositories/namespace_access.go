@@ -52,8 +52,7 @@ type accessCheck struct {
 }
 
 // actionPermissionMatrix holds the reviews the actions are derived from (see
-// DeriveNamespaceActions). They run first: a namespace where none of them
-// enables an action is not returned, so its remaining reviews are skipped.
+// DeriveNamespaceActions).
 var actionPermissionMatrix = []accessCheck{
 	{Group: groupServing, Resource: "llminferenceservices", Verbs: []string{"get", "list", "watch", "create", "update", "patch", "delete"}},
 	// Editing reads the deployment's namespace-local config (its baseRefs),
@@ -70,8 +69,8 @@ var actionPermissionMatrix = []accessCheck{
 	{Group: groupRBAC, Resource: "rolebindings", Verbs: []string{"get", "create"}},
 }
 
-// detailPermissionMatrix completes the matrix for namespaces that are
-// returned: the optional reads behind deployment status.
+// detailPermissionMatrix completes the matrix: the optional reads behind
+// deployment status.
 var detailPermissionMatrix = []accessCheck{
 	{Group: "", Resource: "pods", Verbs: []string{"get", "list"}},
 }
@@ -326,34 +325,12 @@ type knownNamespaces struct {
 // evaluate reviews one namespace as the caller. Every review names the
 // namespace: authorizers such as webhooks may decide per namespace, so a
 // cluster-wide answer is never reused for it.
+//
+// A namespace is returned when the caller may get it, the same rule as the
+// unified project selector's lookup (GET /api/v1/namespaces/{name}). The
+// action reviews only describe what the caller can do there; they never make
+// a namespace visible.
 func (r *NamespaceAccessRepository) evaluate(ctx context.Context, lim limiter, client k8s.KubernetesClientInterface, identity *k8s.RequestIdentity, name string, known knownNamespaces) evaluated {
-	perms, failed := r.runMatrix(ctx, lim, client, identity, name, actionPermissionMatrix)
-	actions := DeriveNamespaceActions(perms)
-	if !actions.Any() {
-		// The failed reviews matter only if one of them could have enabled an
-		// action. When no action is possible even with every failed review
-		// allowed, the denial is definitive and the failures are just reported.
-		if failed > 0 && optimisticActions(perms).Any() {
-			return evaluated{outcome: outcomeReviewFailed, failed: failed}
-		}
-		return evaluated{outcome: outcomeDenied, failed: failed}
-	}
-	detail, detailFailed := r.runMatrix(ctx, lim, client, identity, name, detailPermissionMatrix)
-	failed += detailFailed
-	for key, verbs := range detail {
-		if perms[key] == nil {
-			perms[key] = models.ResourcePermissions{}
-		}
-		for verb, d := range verbs {
-			perms[key][verb] = d
-		}
-	}
-
-	access := models.NamespaceAccess{Name: name, Actions: actions, Permissions: perms}
-	readFailed := false
-
-	ns := known.byCaller[name]
-	nsKey := PermissionKey("", "namespaces")
 	// The caller's own named get, with the namespace attribute the API server
 	// sets for GET /api/v1/namespaces/<name>.
 	var getReview k8s.AccessReviewResult
@@ -363,20 +340,20 @@ func (r *NamespaceAccessRepository) evaluate(ctx context.Context, lim limiter, c
 	})
 	switch reviewDecision(getReview, err) {
 	case models.AccessError:
-		perms[nsKey] = models.ResourcePermissions{"get": models.AccessError}
-		failed++
-	case models.AccessAllowed:
-		perms[nsKey] = models.ResourcePermissions{"get": models.AccessAllowed}
-		if ns != nil {
-			break
-		}
+		return evaluated{outcome: outcomeReviewFailed, failed: 1}
+	case models.AccessDenied:
+		return evaluated{outcome: outcomeDenied}
+	}
+
+	ns := known.byCaller[name]
+	readFailed := false
+	if ns == nil {
 		var got *corev1.Namespace
 		var getErr error
 		lim.do(func() { got, getErr = client.GetNamespace(ctx, identity, name) })
-		if k8serrors.IsNotFound(getErr) {
-			return evaluated{outcome: outcomeNotFound, failed: failed}
-		}
 		switch {
+		case k8serrors.IsNotFound(getErr):
+			return evaluated{outcome: outcomeNotFound}
 		case getErr == nil && got != nil:
 			ns = got
 		case getErr != nil:
@@ -384,9 +361,11 @@ func (r *NamespaceAccessRepository) evaluate(ctx context.Context, lim limiter, c
 			// not a missing permission; report it.
 			readFailed = true
 		}
-	default:
-		perms[nsKey] = models.ResourcePermissions{"get": models.AccessDenied}
 	}
+
+	perms, failed := r.runMatrix(ctx, lim, client, identity, name, namespacePermissionMatrix)
+	perms[PermissionKey("", "namespaces")] = models.ResourcePermissions{"get": models.AccessAllowed}
+	access := models.NamespaceAccess{Name: name, Actions: DeriveNamespaceActions(perms), Permissions: perms}
 	access.Phase = models.NamespacePhaseUnknown
 	if ns != nil {
 		m := models.NewNamespaceModelFromNamespace(*ns)
@@ -398,23 +377,6 @@ func (r *NamespaceAccessRepository) evaluate(ctx context.Context, lim limiter, c
 		}
 	}
 	return evaluated{outcome: outcomeAuthorized, access: access, failed: failed, readFailed: readFailed}
-}
-
-// optimisticActions derives the actions as if every failed review had been
-// allowed: the most a retry could enable.
-func optimisticActions(perms map[string]models.ResourcePermissions) models.NamespaceActions {
-	optimistic := make(map[string]models.ResourcePermissions, len(perms))
-	for key, verbs := range perms {
-		p := make(models.ResourcePermissions, len(verbs))
-		for verb, d := range verbs {
-			if d == models.AccessError {
-				d = models.AccessAllowed
-			}
-			p[verb] = d
-		}
-		optimistic[key] = p
-	}
-	return DeriveNamespaceActions(optimistic)
 }
 
 // DeriveNamespaceActions maps the permission matrix to UI actions. An action is

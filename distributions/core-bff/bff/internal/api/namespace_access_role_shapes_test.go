@@ -42,14 +42,31 @@ func TestNamespaceAccess_RoleShapes(t *testing.T) {
 	roles := rbacv1.PolicyRule{APIGroups: []string{"rbac.authorization.k8s.io"}, Resources: []string{"roles"}, Verbs: []string{"get", "create"}}
 	roleBindings := rbacv1.PolicyRule{APIGroups: []string{"rbac.authorization.k8s.io"}, Resources: []string{"rolebindings"}, Verbs: []string{"get", "create"}}
 	allModelVerbs := modelRule("get", "list", "watch", "create", "update", "patch", "delete")
+	// get on the namespace's own Namespace object, as the built-in view, edit
+	// and admin roles grant through a RoleBinding. It decides whether the
+	// namespace is returned at all.
+	namespaceGet := rbacv1.PolicyRule{APIGroups: []string{""}, Resources: []string{"namespaces"}, Verbs: []string{"get"}}
 
 	for _, tc := range []struct {
 		name  string
 		ns    string
 		rules []rbacv1.PolicyRule
+		// noNamespaceGet leaves out the namespace get every other shape has.
+		noNamespaceGet bool
 		// nil means the namespace is not returned at all.
 		want *models.NamespaceActions
 	}{
+		{
+			name:           "full deployer without get on the Namespace is not returned",
+			ns:             "shape-no-namespace-get",
+			rules:          []rbacv1.PolicyRule{allModelVerbs, configs, secrets, serviceAccounts, roles, roleBindings},
+			noNamespaceGet: true,
+		},
+		{
+			name: "get on the Namespace alone is returned with no action",
+			ns:   "shape-namespace-only",
+			want: &models.NamespaceActions{},
+		},
 		{
 			name:  "full deployer",
 			ns:    "shape-full",
@@ -115,7 +132,11 @@ func TestNamespaceAccess_RoleShapes(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ns := tc.ns
-			grantRoleShape(t, ns, user.UserName, tc.rules)
+			rules := tc.rules
+			if !tc.noNamespaceGet {
+				rules = append(append([]rbacv1.PolicyRule{}, rules...), namespaceGet)
+			}
+			grantRoleShape(t, ns, user.UserName, rules)
 			app := newNamespaceAccessTestApp(ns)
 			rr := httptest.NewRecorder()
 			app.GetNamespaceAccessHandler(rr, namespaceAccessRequest(user, NamespaceAccessPath), nil)

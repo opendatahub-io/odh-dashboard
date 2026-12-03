@@ -77,9 +77,9 @@ func (a NamespaceActions) Any() bool {
 	return a.View || a.Deploy || a.Edit || a.StartStop || a.Delete || a.CreateTokenAuth || a.ManageTokenAuth
 }
 
-// NamespacePhaseUnknown is reported when the caller is authorized in a
-// namespace but its Namespace object (and so its status.phase) could not be
-// read. Such a namespace is usable: the UI offers it, labelled by its name.
+// NamespacePhaseUnknown is reported when the caller may get a namespace but
+// reading its Namespace object (and so its status.phase) failed. Such a
+// namespace is usable: the UI offers it, labelled by its name.
 const NamespacePhaseUnknown = "Unknown"
 
 // NamespaceAccess is one namespace the caller is authorized to use, with the
