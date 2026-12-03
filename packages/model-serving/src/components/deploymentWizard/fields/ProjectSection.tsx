@@ -43,21 +43,19 @@ export const useDeploymentTargetNamespaces = ():
 
 export const useProjectSection = (initialProjectName?: string): ProjectSectionType => {
   const [projectName, setProjectNameState] = React.useState<string | undefined>(initialProjectName);
-  const { projects, updatePreferredProject } = React.useContext(ProjectsContext);
+  const { updatePreferredProject } = React.useContext(ProjectsContext);
   const targets = useDeploymentTargetProjects();
 
   const setProjectName = React.useCallback(
     (newProjectName?: string) => {
       setProjectNameState(newProjectName);
 
-      // A target becomes the working project only when it is also browsable:
-      // the pages that read the preference cannot show a deploy-only one.
       const project = targets.find(byName(newProjectName));
-      if (project && projects.some(byName(newProjectName))) {
+      if (project) {
         updatePreferredProject(project);
       }
     },
-    [targets, projects, updatePreferredProject],
+    [targets, updatePreferredProject],
   );
   return { initialProjectName, projectName, setProjectName };
 };

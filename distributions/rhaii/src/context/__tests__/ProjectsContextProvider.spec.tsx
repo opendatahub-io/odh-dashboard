@@ -2,10 +2,7 @@ import * as React from 'react';
 import { render, act, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom';
-import {
-  ProjectsContext,
-  type ProjectsContextType,
-} from '@odh-dashboard/ui-core/context/ProjectsContext';
+import { ProjectsContext } from '@odh-dashboard/ui-core/context/ProjectsContext';
 import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import { PREFERRED_NAMESPACE_STORAGE_KEY } from '@odh-dashboard/ui-core/context/getStoredPreferredProject';
 import { KnownLabels, type ProjectKind } from '@odh-dashboard/k8s-core';
@@ -579,7 +576,7 @@ describe('RHAII working project provider integration', () => {
     expect(screen.getByTestId('serving-projects')).toHaveTextContent('allowed,another,legacy');
   });
 
-  it('should watch only viewable projects and keep a create-only project as a target', async () => {
+  it('should offer every project for selection, watch only viewable ones and keep a create-only one as a target', async () => {
     mockFetchNamespaces.mockResolvedValue([
       { ...project('allowed'), canView: true, canDeploy: true, canEdit: false, canDelete: true },
       { ...project('create-only'), canView: false, canDeploy: true },
@@ -591,12 +588,13 @@ describe('RHAII working project provider integration', () => {
       </ProjectsContextProvider>,
     );
     await waitFor(() =>
-      expect(screen.getByTestId('known-projects')).toHaveTextContent('allowed,legacy'),
+      expect(screen.getByTestId('known-projects')).toHaveTextContent('allowed,create-only,legacy'),
     );
     expect(screen.getByTestId('serving-projects')).toHaveTextContent('allowed,legacy');
     expect(screen.getByTestId('deploy-targets')).toHaveTextContent('allowed,create-only,legacy');
     expect(screen.getByTestId('allowed-actions')).toHaveTextContent(
       JSON.stringify({
+        canView: true,
         canEdit: false,
         canStartStop: true,
         canDelete: true,
@@ -648,6 +646,7 @@ describe('RHAII working project provider integration', () => {
     expect(screen.getByTestId('deploy-targets')).toBeEmptyDOMElement();
     expect(screen.getByTestId('allowed-actions')).toHaveTextContent(
       JSON.stringify({
+        canView: false,
         canEdit: false,
         canStartStop: false,
         canDelete: false,
@@ -665,6 +664,7 @@ describe('RHAII working project provider integration', () => {
     expect(screen.getByTestId('selector-projects')).toHaveTextContent('allowed,another');
     expect(screen.getByTestId('allowed-actions')).toHaveTextContent(
       JSON.stringify({
+        canView: true,
         canEdit: false,
         canStartStop: true,
         canDelete: false,
@@ -709,6 +709,7 @@ describe('RHAII working project provider integration', () => {
     // A denied project gets no action, not the "unknown, so allowed" default.
     expect(screen.getByTestId('allowed-actions')).toHaveTextContent(
       JSON.stringify({
+        canView: false,
         canEdit: false,
         canStartStop: false,
         canDelete: false,
@@ -940,37 +941,6 @@ describe('RHAII working project provider integration', () => {
     expect(screen.getByTestId('route-project')).toHaveTextContent('allowed');
   });
 
-  it('should offer a lookup by name from the empty state only while the listing is incomplete', async () => {
-    mockUseIsAreaAvailable.mockReturnValue({
-      status: false,
-    } as ReturnType<typeof useIsAreaAvailable>);
-    mockFetchNamespaces.mockRejectedValue(new MockNamespaceListUnavailableError([]));
-    mockFetchNamespaceByName.mockResolvedValue(
-      Object.assign(project('allowed'), { canView: true, canDeploy: true }),
-    );
-    const Finder: React.FC = () => {
-      const { findProject, loaded } = React.useContext(ProjectsContext);
-      return (
-        <>
-          <div data-testid="find-offered">{String(loaded && !!findProject)}</div>
-          <button onClick={() => void findProject?.('allowed')}>Find allowed</button>
-        </>
-      );
-    };
-    render(
-      <ProjectsContextProvider>
-        <Consumer />
-        <Finder />
-      </ProjectsContextProvider>,
-    );
-    await waitFor(() => expect(screen.getByTestId('find-offered')).toHaveTextContent('true'));
-    expect(screen.getByTestId('known-projects')).toBeEmptyDOMElement();
-    fireEvent.click(screen.getByText('Find allowed'));
-    await waitFor(() => expect(screen.getByTestId('known-projects')).toHaveTextContent('allowed'));
-    expect(mockFetchNamespaceByName).toHaveBeenCalledWith('allowed', undefined);
-    expect(screen.getByTestId('route-project')).toHaveTextContent('allowed');
-  });
-
   it('should drop a denied project from the recent list and keep that list short', async () => {
     mockUseIsAreaAvailable.mockReturnValue({
       status: false,
@@ -1104,88 +1074,6 @@ describe('RHAII working project provider integration', () => {
     await waitFor(() => expect(localStorage.getItem('rhaii-recent-namespaces')).toBe('[]'));
     expect(localStorage.getItem('mod-arch.namespace.lastUsed')).toContain('gone');
     expect(screen.getByTestId('known-projects')).not.toHaveTextContent('gone');
-  });
-
-  it('should change nothing for a by-name lookup cancelled before it finished', async () => {
-    mockUseIsAreaAvailable.mockReturnValue({
-      status: false,
-    } as ReturnType<typeof useIsAreaAvailable>);
-    mockFetchNamespaces.mockRejectedValue(new MockNamespaceListUnavailableError([]));
-    let resolveLookup: (value: ProjectKind) => void = () => undefined;
-    mockFetchNamespaceByName.mockImplementation(
-      () =>
-        new Promise<ProjectKind>((resolve) => {
-          resolveLookup = resolve;
-        }),
-    );
-    let findProject: ProjectsContextType['findProject'];
-    const Finder: React.FC = () => {
-      findProject = React.useContext(ProjectsContext).findProject;
-      return null;
-    };
-    render(
-      <ProjectsContextProvider>
-        <Consumer />
-        <Finder />
-      </ProjectsContextProvider>,
-    );
-    await waitFor(() => expect(findProject).toBeDefined());
-    const controller = new AbortController();
-    const lookup = findProject?.('allowed', controller.signal);
-    controller.abort();
-    await act(async () => {
-      resolveLookup(Object.assign(project('allowed'), { canView: true, canDeploy: true }));
-      await expect(lookup).rejects.toThrow();
-    });
-    expect(screen.getByTestId('known-projects')).toBeEmptyDOMElement();
-    expect(screen.getByTestId('route-project')).toHaveTextContent('none');
-  });
-
-  it('should not make a project the caller cannot browse the working project', async () => {
-    mockUseIsAreaAvailable.mockReturnValue({
-      status: false,
-    } as ReturnType<typeof useIsAreaAvailable>);
-    mockFetchNamespaces.mockRejectedValue(new MockNamespaceListUnavailableError([]));
-    mockFetchNamespaceByName.mockResolvedValue(
-      Object.assign(project('deploy-only'), { canView: false, canDeploy: true }),
-    );
-    let findProject: ProjectsContextType['findProject'];
-    const Finder: React.FC = () => {
-      findProject = React.useContext(ProjectsContext).findProject;
-      return null;
-    };
-    render(
-      <ProjectsContextProvider>
-        <Consumer />
-        <Finder />
-      </ProjectsContextProvider>,
-    );
-    await waitFor(() => expect(findProject).toBeDefined());
-    await act(async () => {
-      await expect(findProject?.('deploy-only')).rejects.toThrow(
-        'You can deploy models to deploy-only, but not view its deployments.',
-      );
-    });
-    expect(screen.getByTestId('deploy-targets')).toHaveTextContent('deploy-only');
-    expect(screen.getByTestId('route-project')).toHaveTextContent('none');
-    expect(localStorage.getItem('mod-arch.namespace.lastUsed')).toBeNull();
-  });
-
-  it('should not offer a lookup by name when the listing is complete', async () => {
-    mockUseIsAreaAvailable.mockReturnValue({
-      status: false,
-    } as ReturnType<typeof useIsAreaAvailable>);
-    mockFetchNamespaces.mockResolvedValue([project('allowed')]);
-    const Finder: React.FC = () => {
-      const { findProject, loaded } = React.useContext(ProjectsContext);
-      return <div data-testid="find-offered">{loaded ? String(!!findProject) : 'loading'}</div>;
-    };
-    render(
-      <ProjectsContextProvider>
-        <Finder />
-      </ProjectsContextProvider>,
-    );
-    await waitFor(() => expect(screen.getByTestId('find-offered')).toHaveTextContent('false'));
   });
 
   it('should retain a missing explicit preference across reloads until the user selects a project', async () => {

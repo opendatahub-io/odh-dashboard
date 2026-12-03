@@ -9,7 +9,6 @@ import {
   isAiProject,
   NamespacePhase,
 } from '@odh-dashboard/k8s-core';
-import { FindProjectNotice } from '@odh-dashboard/ui-core/context/ProjectsContext';
 import { useBrowserStorage } from '@odh-dashboard/ui-core/hooks/useBrowserStorage';
 import { PREFERRED_NAMESPACE_STORAGE_KEY } from '@odh-dashboard/ui-core/context/getStoredPreferredProject';
 import { useRecentProjects } from '@odh-dashboard/ui-core/hooks/useRecentProjects';
@@ -164,11 +163,6 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
 
   const updatePreferredProject = React.useCallback(
     (project: ProjectKind | null) => {
-      // A project the caller may not browse is never the working project: the
-      // pages read the preference through `projects`, which leaves it out.
-      if (project && 'canView' in project && project.canView === false) {
-        return;
-      }
       setPreferredProject(project);
       if (project) {
         setStoredPreferredName(project.metadata.name);
@@ -194,13 +188,14 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
         }
       }
       const sorted = active.toSorted((a, b) => a.metadata.name.localeCompare(b.metadata.name));
-      // Only projects where the caller may list deployments are browsed and
-      // watched: listing models in a create-only project would fail with 403
-      // and put the deployments page into its error state.
-      const viewable = sorted.filter((project) => project.canView !== false);
+      // Every namespace discovery returns is selectable: it returns one only
+      // when the caller may get it, the unified project selector's rule. The
+      // actions gate what the pages do there; model serving lists deployments
+      // only where the caller may view them. Names listed while discovery was
+      // unavailable join once a lookup confirms them.
       return {
-        projects: viewable,
-        modelServingProjects: viewable,
+        projects: sorted.filter((project) => !project.actionsUnverified),
+        modelServingProjects: sorted.filter((project) => project.canView !== false),
         // Namespace discovery marks where the caller may deploy. A create-only
         // project is still a deployment target; a view-only one never is.
         deploymentTargetProjects: sorted.filter((project) => project.canDeploy !== false),
@@ -681,30 +676,6 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
     settleListedLookups,
   ]);
 
-  // The deployments page's empty state looks a project up by name while the
-  // listing is incomplete and the unified selector, which offers manual entry,
-  // is off.
-  const findProject = React.useCallback(
-    async (name: string, signal?: AbortSignal) => {
-      // A cancelled lookup (its form closed) rejects here, before it adds
-      // the project or changes the working project.
-      const project = await validateProject(name, signal);
-      addProject(project);
-      rememberRecentProject(name);
-      if (project.canView === false) {
-        // Kept as a deployment target, but the deployments page cannot list
-        // it, so opening it would show it as not found.
-        throw new FindProjectNotice(
-          `You can deploy models to ${name}, but not view its deployments. It is offered when you deploy a model.`,
-        );
-      }
-      updatePreferredProject(project);
-      return project;
-    },
-    [validateProject, addProject, rememberRecentProject, updatePreferredProject],
-  );
-  const offerFindProject = !unifiedProjectSelectorEnabled && status === 'listing-unavailable';
-
   const getProjectDeploymentActions = React.useCallback<
     NonNullable<ProjectsContextType['getProjectDeploymentActions']>
   >(
@@ -713,6 +684,7 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
       // A project a lookup denied, and that no listing has brought back since.
       if (!project && deniedNames.has(name)) {
         return {
+          canView: false,
           canEdit: false,
           canStartStop: false,
           canDelete: false,
@@ -722,7 +694,8 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
       }
       if (
         !project ||
-        (project.canEdit === undefined &&
+        (project.canView === undefined &&
+          project.canEdit === undefined &&
           project.canStartStop === undefined &&
           project.canDelete === undefined &&
           project.canCreateTokenAuth === undefined &&
@@ -731,6 +704,7 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
         return undefined;
       }
       return {
+        canView: project.canView !== false,
         canEdit: project.canEdit !== false,
         canStartStop: project.canStartStop !== false,
         canDelete: project.canDelete !== false,
@@ -747,7 +721,6 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
       modelServingProjects,
       deploymentTargetProjects,
       getProjectDeploymentActions,
-      ...(offerFindProject && { findProject }),
       nonActiveProjects,
       preferredProject:
         loaded && !loadError
@@ -760,8 +733,6 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
     }),
     [
       awaitingListedLookups,
-      offerFindProject,
-      findProject,
       projects,
       modelServingProjects,
       deploymentTargetProjects,

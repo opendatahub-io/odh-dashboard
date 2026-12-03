@@ -28,11 +28,24 @@ const GlobalDeploymentsView: React.FC<GlobalDeploymentsViewProps> = ({
   hidePageDescription = false,
   useSubTabPaths = false,
 }) => {
-  const { preferredProject, deploymentTargetProjects } = React.useContext(ProjectsContext);
-  // A caller who may only create deployments browses no project, but can
-  // still deploy to one.
-  const canOnlyDeploy = projects.length === 0 && (deploymentTargetProjects?.length ?? 0) > 0;
+  const {
+    projects: selectableProjects,
+    preferredProject,
+    deploymentTargetProjects,
+  } = React.useContext(ProjectsContext);
   const navigate = useNavigate();
+  const { namespace: modelNamespace } = useParams<{ namespace: string }>();
+  // The selected project when the caller may not view its deployments: the
+  // page offers deploying to it (the Deploy model button checks the caller
+  // may) instead of a deployment list.
+  const unviewedProject =
+    projects.length === 0
+      ? preferredProject ?? selectableProjects.find(byName(modelNamespace))
+      : undefined;
+  // A caller who may only create deployments views no project, but can still
+  // deploy to one.
+  const canOnlyDeploy =
+    !!unviewedProject || (projects.length === 0 && (deploymentTargetProjects?.length ?? 0) > 0);
 
   const { hasDeployMethods } = useModelServingDeployMethods();
   const {
@@ -45,7 +58,6 @@ const GlobalDeploymentsView: React.FC<GlobalDeploymentsViewProps> = ({
   const isEmpty = projects.length === 0 || (!isLoading && !hasDeployments) || !hasDeployMethods;
 
   const { projects: modelProjects } = React.useContext(ModelDeploymentsContext);
-  const { namespace: modelNamespace } = useParams<{ namespace: string }>();
   const currentProject = modelProjects?.find(byName(modelNamespace));
 
   const hasDeploymentErrors = Boolean(deploymentsErrors && deploymentsErrors.length > 0);
@@ -97,7 +109,7 @@ const GlobalDeploymentsView: React.FC<GlobalDeploymentsViewProps> = ({
         empty={isEmpty}
         emptyStatePage={
           canOnlyDeploy ? (
-            <GlobalNoModelsView />
+            <GlobalNoModelsView project={unviewedProject} />
           ) : projects.length === 0 ? (
             <NoProjectsPage />
           ) : !hasDeployMethods ? (
