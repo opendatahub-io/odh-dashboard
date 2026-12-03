@@ -53,7 +53,11 @@ const InfrastructureWorkloadsHeader: React.FC<InfrastructureWorkloadsHeaderProps
   onRefresh,
   showProjectSelector,
 }) => (
-  <Stack hasGutter className="pf-v6-u-pb-md" data-testid="infrastructure-workloads-header-section">
+  <Stack
+    hasGutter
+    className="gpuaas-infrastructure-workloads__header-section"
+    data-testid="infrastructure-workloads-header-section"
+  >
     <StackItem>
       <Flex
         alignItems={{ default: 'alignItemsCenter' }}
