@@ -92,7 +92,7 @@ func TestConnectionTypeListsIsolateInvalidEntries(t *testing.T) {
 }
 
 func TestConnectionTypeListsRejectInvalidEnvelope(t *testing.T) {
-	for _, body := range []string{`{"items":[`, `{"items":false}`} {
+	for _, body := range []string{`{"items":[`, `{"items":false}`, `{"items":null}`, `{}`, `null`} {
 		t.Run(body, func(t *testing.T) {
 			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.URL.Path == "/api/v1alpha1/data/connections" {
@@ -112,7 +112,7 @@ func TestConnectionTypeListsRejectInvalidEnvelope(t *testing.T) {
 					app.GetConnectionsHandler(response, request, nil)
 				}
 				require.Equal(t, http.StatusInternalServerError, response.Code, response.Body.String())
-				require.NotContains(t, response.Body.String(), `"data":`)
+				require.JSONEq(t, `{"error":{"code":"UPSTREAM_INVALID_RESPONSE","message":"Data Connect Hub returned an invalid response"}}`, response.Body.String())
 			}
 		})
 	}

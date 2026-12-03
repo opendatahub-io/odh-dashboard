@@ -25,6 +25,48 @@ describe('Connection list and type resolution contracts', () => {
 
   afterAll(async () => fixture?.stop());
 
+  describe.each([
+    ['connections', '/api/v1/connections'],
+    ['connection-types', '/api/v1/connection-types'],
+    ['connection-types', '/api/v1/connections', '&resolve_connection_types=true'],
+  ])('Upstream %s envelope for %s %s', (target, path, query = '') => {
+    it.each(['null', 'missing', 'non-array', 'malformed'])(
+      'should return a structured error for %s items without partial data',
+      async (invalid) => {
+        const result = await client.get(`${path}?namespace=envelope-${target}-${invalid}${query}`);
+        expect(result.success).toBe(false);
+        if (!result.success) {
+          expect({ status: result.error.status, data: result.error.data }).toMatchContract(schema, {
+            ref: '#/components/responses/InternalServerError/content/application~1json/schema',
+            status: 500,
+          });
+          expect(result.error.data).toEqual({
+            error: {
+              code: 'UPSTREAM_INVALID_RESPONSE',
+              message: 'Data Connect Hub returned an invalid response',
+            },
+          });
+        }
+      },
+    );
+
+    if (!query) {
+      it('should preserve a successful empty list', async () => {
+        const result = await client.get(`${path}?namespace=envelope-${target}-empty`);
+        expect(result).toMatchContract(schema, {
+          ref: `#/components/responses/${
+            target === 'connections' ? 'ConnectionsResponse' : 'ConnectionTypesResponse'
+          }/content/application~1json/schema`,
+          status: 200,
+        });
+        expect(result.success).toBe(true);
+        if (result.success) {
+          expect(result.response.data).toEqual({ data: [] });
+        }
+      });
+    }
+  });
+
   describe.each(['', '&resolve_connection_types=false', '&resolve_connection_types=true'])(
     'List validation with query %s',
     (query) => {

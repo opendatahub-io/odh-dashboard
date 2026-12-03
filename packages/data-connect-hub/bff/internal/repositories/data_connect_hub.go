@@ -38,6 +38,9 @@ func (r *DataConnectHubRepository) ListConnections(ctx context.Context) ([]model
 	if err := r.get(ctx, dataConnectionsPath, &response); err != nil {
 		return nil, fmt.Errorf("failed to list data connections: %w", err)
 	}
+	if response.Items == nil {
+		return nil, &InvalidUpstreamResponseError{Err: fmt.Errorf("failed to list data connections: response is missing an items array")}
+	}
 	connections := make([]models.Connection, len(response.Items))
 	for i := range response.Items {
 		connections[i] = models.Connection(response.Items[i])
@@ -86,6 +89,9 @@ func (r *DataConnectHubRepository) listConnectionTypes(ctx context.Context, refe
 	}
 	if err := r.get(ctx, dataConnectionTypesPath, &response); err != nil {
 		return nil, fmt.Errorf("failed to list connection types: %w", err)
+	}
+	if response.Items == nil {
+		return nil, &InvalidUpstreamResponseError{Err: fmt.Errorf("failed to list connection types: response is missing an items array")}
 	}
 	types := make([]models.ConnectionType, 0, len(response.Items))
 	dropped := 0
@@ -144,7 +150,7 @@ func (r *DataConnectHubRepository) get(ctx context.Context, path string, result 
 		return err
 	}
 	if err := json.Unmarshal(body, result); err != nil {
-		return fmt.Errorf("failed to decode DCH response: %w", err)
+		return &InvalidUpstreamResponseError{Err: fmt.Errorf("failed to decode DCH response: %w", err)}
 	}
 	return nil
 }

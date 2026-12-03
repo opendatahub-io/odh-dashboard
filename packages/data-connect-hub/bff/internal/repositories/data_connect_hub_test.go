@@ -64,6 +64,41 @@ func TestListConnectionsPreservesEmptyList(t *testing.T) {
 	require.Empty(t, connections)
 }
 
+func TestDataConnectHubListsValidateEnvelope(t *testing.T) {
+	for _, body := range []string{`{"items":[]}`, `{"items":null}`, `{}`, `{"items":false}`, `{"items":{}}`, `{"items":[`, `null`, `[]`} {
+		t.Run(body, func(t *testing.T) {
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, err := w.Write([]byte(body))
+				require.NoError(t, err)
+			}))
+			defer upstream.Close()
+			client, err := httpclient.NewHTTPClient(slog.Default(), "", upstream.URL, nil, false, nil)
+			require.NoError(t, err)
+			repository := NewDataConnectHubRepository(client, slog.Default())
+			for name, list := range map[string]func() (any, error){
+				"connections":      func() (any, error) { return repository.ListConnections(context.Background()) },
+				"connection types": func() (any, error) { return repository.ListConnectionTypes(context.Background()) },
+				"referenced connection types": func() (any, error) {
+					return repository.ListConnectionTypesByIDs(context.Background(), []string{"550e8400-e29b-41d4-a716-446655440003"})
+				},
+			} {
+				t.Run(name, func(t *testing.T) {
+					items, err := list()
+					if body == `{"items":[]}` {
+						require.NoError(t, err)
+						require.NotNil(t, items)
+						require.Empty(t, items)
+						return
+					}
+					var invalidResponse *InvalidUpstreamResponseError
+					require.ErrorAs(t, err, &invalidResponse)
+					require.Nil(t, items)
+				})
+			}
+		})
+	}
+}
+
 func TestDataConnectHubRepositoryHonorsCancellation(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		<-r.Context().Done()

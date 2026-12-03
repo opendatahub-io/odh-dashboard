@@ -30,6 +30,22 @@ func TestConnectionTypeResolutionContractServer(t *testing.T) {
 	}
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		namespace := r.Header.Get("X-Tenant-ID")
+		for _, target := range []string{"connections", "connection-types"} {
+			prefix := "envelope-" + target + "-"
+			if strings.HasPrefix(namespace, prefix) && strings.HasSuffix(r.URL.Path, "/"+target) {
+				body := map[string]string{
+					"empty":     `{"items":[]}`,
+					"null":      `{"items":null}`,
+					"missing":   `{}`,
+					"non-array": `{"items":false}`,
+					"malformed": `{"items":[`,
+				}[strings.TrimPrefix(namespace, prefix)]
+				w.Header().Set("Content-Type", "application/json")
+				_, err := w.Write([]byte(body))
+				require.NoError(t, err)
+				return
+			}
+		}
 		connections := mockConnections(namespace)[:1]
 		if strings.HasPrefix(namespace, "state-") {
 			connections[0].Status.State = strings.ReplaceAll(strings.TrimPrefix(namespace, "state-"), "-", "_")

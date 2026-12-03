@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 
@@ -59,6 +60,18 @@ func (app *App) dataConnectHubRepository(ctx context.Context, identity *kubernet
 }
 
 func (app *App) dataConnectHubErrorResponse(w http.ResponseWriter, r *http.Request, err error) {
+	var invalidResponse *repositories.InvalidUpstreamResponseError
+	if errors.As(err, &invalidResponse) {
+		app.LogError(r, err)
+		app.errorResponse(w, r, &HTTPError{
+			StatusCode: http.StatusInternalServerError,
+			Error: ErrorPayload{
+				Code:    "UPSTREAM_INVALID_RESPONSE",
+				Message: "Data Connect Hub returned an invalid response",
+			},
+		})
+		return
+	}
 	if !app.upstreamErrorResponse(w, r, err) {
 		app.serverErrorResponse(w, r, err)
 	}

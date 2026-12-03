@@ -59,10 +59,7 @@ func (app *App) ConnectionNameAvailabilityHandler(w http.ResponseWriter, r *http
 
 	connections, err := app.listConnections(r.Context(), identity, namespace)
 	if err != nil {
-		if app.upstreamErrorResponse(w, r, err) {
-			return
-		}
-		app.serverErrorResponse(w, r, fmt.Errorf("failed to list data connections: %w", err))
+		app.dataConnectHubErrorResponse(w, r, fmt.Errorf("failed to list data connections: %w", err))
 		return
 	}
 
