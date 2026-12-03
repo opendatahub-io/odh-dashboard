@@ -7,6 +7,11 @@ import type { ProjectKind } from '@odh-dashboard/k8s-core';
  * so a host that predates a field keeps today's behaviour.
  */
 export type ProjectDeploymentActions = {
+  /**
+   * List and watch the project's deployments. A project the caller may select
+   * but not view shows the deploy empty state instead of a deployment list.
+   */
+  canView?: boolean;
   /** Update the project's deployments from the wizard. */
   canEdit?: boolean;
   /** Start and stop the project's deployments. */
@@ -17,23 +22,6 @@ export type ProjectDeploymentActions = {
   /** Manage the tokens of an existing deployment. */
   canManageTokenAuth?: boolean;
 };
-
-/**
- * Rejection from `findProject` that is not a failure: the project was found
- * and kept (for example as a deployment target) but cannot be opened. Its
- * message is shown as a notice rather than an error.
- */
-export class FindProjectNotice extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'FindProjectNotice';
-  }
-}
-
-/** By name as well, so a notice from another bundled copy of this module is recognised. */
-export const isFindProjectNotice = (error: unknown): error is FindProjectNotice =>
-  error instanceof FindProjectNotice ||
-  (error instanceof Error && error.name === 'FindProjectNotice');
 
 export type ProjectsContextType = {
   projects: ProjectKind[];
@@ -51,15 +39,6 @@ export type ProjectsContextType = {
    * Unset, or undefined for a project, means every action is offered.
    */
   getProjectDeploymentActions?: (projectName: string) => ProjectDeploymentActions | undefined;
-  /**
-   * Set while the host cannot list every project the caller may use and
-   * offers no other way to enter one (RHAII when namespace discovery is
-   * unavailable): looks a project up by name and, when the caller may browse
-   * it, adds it and makes it preferred. A project the caller may only deploy
-   * to is added as a deployment target, and the call rejects with a message
-   * saying so. Rejects, with a message to show, when the caller may not use it.
-   */
-  findProject?: (projectName: string, signal?: AbortSignal) => Promise<ProjectKind>;
 
   /** Some component set this value, you should use this instead of projects[0] */
   preferredProject: ProjectKind | null;

@@ -159,12 +159,14 @@ describe('ProjectSection', () => {
       expect(updatePreferredProject).toHaveBeenCalledWith(deployer);
     });
 
-    it('should not adopt a deploy-only target as the working project', () => {
+    it('should adopt a deploy-only target as the working project', () => {
       const deployOnly = mockProjectK8sResource({ k8sName: 'deploy-only' });
       const DeployOnlyProvider = ({ children }: { children: React.ReactNode }) => {
         const value = React.useMemo(
           () => ({
-            projects: [viewer],
+            // Every project the caller may get is selectable, including one
+            // where it may deploy but not view deployments.
+            projects: [viewer, deployOnly],
             deploymentTargetProjects: [deployOnly],
             loaded: true,
             preferredProject: null,
@@ -183,7 +185,7 @@ describe('ProjectSection', () => {
         result.current.setProjectName('deploy-only');
       });
       expect(result.current.projectName).toBe('deploy-only');
-      expect(updatePreferredProject).not.toHaveBeenCalled();
+      expect(updatePreferredProject).toHaveBeenCalledWith(deployOnly);
     });
 
     it('should resolve targets to every project when the host sets none', () => {
