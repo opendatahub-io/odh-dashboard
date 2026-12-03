@@ -13,29 +13,14 @@ const getProjectSection = (): HTMLElement => {
 };
 
 describe('ProjectSection', () => {
-  // The run, duplicate and schedule pages share this section, so each one keeps the project
-  // read-only: only the masthead selector may change it.
-  it.each([
-    ['create run', 'project-create'],
-    ['duplicate run', 'project-duplicate'],
-    ['create schedule', 'project-schedule'],
-  ])('shows the project of the %s page as text', (format, projectName) => {
-    render(<ProjectSection projectName={projectName} />);
+  // The create run, duplicate run and schedule pages all render this section with their own
+  // project, so the section stays presentational: only the masthead selector changes the project.
+  it('shows the project as read-only text', () => {
+    const { container } = render(<ProjectSection projectName="project-create" />);
 
     const section = getProjectSection();
     expect(section).toHaveTextContent('Project');
-    expect(screen.getByText(projectName)).toBeInTheDocument();
-  });
-
-  it.each([
-    ['create run', 'project-create'],
-    ['duplicate run', 'project-duplicate'],
-    ['create schedule', 'project-schedule'],
-  ])('offers no editable control on the %s page', (format, projectName) => {
-    const { container } = render(<ProjectSection projectName={projectName} />);
-
-    const section = getProjectSection();
-    expect(section).toHaveTextContent(projectName);
+    expect(screen.getByText('project-create')).toBeInTheDocument();
     expect(section.querySelectorAll('input, select, textarea, button')).toHaveLength(0);
     expect(
       section.querySelectorAll('[role="combobox"], [role="textbox"], [role="listbox"]'),

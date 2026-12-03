@@ -163,8 +163,10 @@ describe('PipelineCoreApplicationPage', () => {
       } else {
         expect(screen.queryByTestId('pipeline-project-selector')).not.toBeInTheDocument();
       }
-      // The project selector wrapper only exists off the gate; on it the header stays empty here.
-      expect(screen.queryByTestId('pipelines-page-header-content')).not.toBeInTheDocument();
+      // The project selector wrapper only exists off the gate; on it the header carries no alert.
+      expect(
+        within(getPageHeader()).queryByTestId('pipeline-experiment-deprecated-alert'),
+      ).not.toBeInTheDocument();
       expect(within(getPageHeader()).getByTestId('app-page-title')).toHaveTextContent('Pipelines');
     });
   });
@@ -310,7 +312,9 @@ describe('PipelineCoreApplicationPage', () => {
       });
 
       expect(screen.queryByTestId('pipeline-experiment-deprecated-alert')).not.toBeInTheDocument();
-      expect(screen.queryByTestId('pipelines-page-header-content')).not.toBeInTheDocument();
+      expect(
+        within(getPageHeader()).queryByTestId('pipeline-experiment-deprecated-alert'),
+      ).not.toBeInTheDocument();
       expect(within(getPageHeader()).getByTestId('app-page-title')).toHaveTextContent('Pipelines');
     });
 
@@ -322,7 +326,9 @@ describe('PipelineCoreApplicationPage', () => {
       });
 
       expect(screen.queryByTestId('pipeline-experiment-deprecated-alert')).not.toBeInTheDocument();
-      expect(screen.queryByTestId('pipelines-page-header-content')).not.toBeInTheDocument();
+      expect(
+        within(getPageHeader()).queryByTestId('pipeline-experiment-deprecated-alert'),
+      ).not.toBeInTheDocument();
       expect(within(getPageHeader()).getByTestId('app-page-title')).toHaveTextContent('Pipelines');
     });
 
@@ -333,11 +339,10 @@ describe('PipelineCoreApplicationPage', () => {
         objectType: ProjectObjectType.pipelineExperiment,
       });
 
-      const headerContent = within(getPageHeader()).getByTestId('pipelines-page-header-content');
-      expect(headerContent).toBeInTheDocument();
-      expect(
-        within(headerContent).getByTestId('pipeline-experiment-deprecated-alert'),
-      ).toBeInTheDocument();
+      const headerAlert = within(getPageHeader()).getByTestId(
+        'pipeline-experiment-deprecated-alert',
+      );
+      expect(screen.getAllByTestId('pipeline-experiment-deprecated-alert')).toEqual([headerAlert]);
     });
   });
 });

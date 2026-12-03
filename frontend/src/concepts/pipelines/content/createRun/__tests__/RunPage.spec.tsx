@@ -14,6 +14,7 @@ import WorkingProjectSelector from '@odh-dashboard/ui-core/components/projectSel
 import useIsMlflowPipelinesAvailable from '#~/concepts/mlflow/hooks/useIsMlflowPipelinesAvailable';
 import { usePipelinesAPI } from '#~/concepts/pipelines/context';
 import RunPage from '#~/concepts/pipelines/content/createRun/RunPage';
+import { CreateRunPageSections } from '#~/concepts/pipelines/content/createRun/const';
 import { RunTypeOption } from '#~/concepts/pipelines/content/createRun/types';
 import { createRecurringRunRoute, createRunRoute } from '#~/routes/pipelines/runs';
 import {
@@ -239,15 +240,72 @@ describe('RunPage project change guard', () => {
     expect(screen.queryByTestId('switch-project-modal')).not.toBeInTheDocument();
   });
 
+  it('should keep the duplicate run edits when the project change is cancelled', async () => {
+    const onProjectChange = jest.fn();
+    renderPage({
+      onProjectChange,
+      duplicateRun: buildMockRunKF({
+        display_name: 'Copied run',
+        description: 'Copied description',
+        experiment_id: experiment.experiment_id,
+      }),
+    });
+
+    await waitFor(() =>
+      expect(screen.getByTestId('run-name')).toHaveValue('Duplicate of Copied run'),
+    );
+    // The duplicate starts clean, so only the edit below opens the guard.
+    expect(workingProject.hasProjectChangeHandler).toBe(false);
+
+    typeRunName('Duplicate edited');
+    await waitFor(() => expect(workingProject.hasProjectChangeHandler).toBe(true));
+
+    await requestProjectB();
+    fireEvent.click(await screen.findByTestId('cancel-project-switch'));
+
+    await waitFor(() =>
+      expect(screen.queryByTestId('switch-project-modal')).not.toBeInTheDocument(),
+    );
+    expect(screen.getByTestId('run-name')).toHaveValue('Duplicate edited');
+    expect(screen.getByTestId('run-description')).toHaveValue('Copied description');
+    expect(onProjectChange).not.toHaveBeenCalled();
+    expect(workingProject.activeProject?.name).toBe(projectA.metadata.name);
+  });
+
   it('should change projects without asking when the form is clean', async () => {
     renderPage();
 
     await waitFor(() => expect(screen.getByTestId('run-name')).toHaveValue(''));
+
+    // The project only changes from the masthead: the page shows it as text.
+    const projectSection = document.getElementById(CreateRunPageSections.PROJECT);
+    expect(projectSection).toHaveTextContent('Project A');
+    expect(projectSection?.querySelectorAll('input, select, textarea, button')).toHaveLength(0);
+
     expect(workingProject.hasProjectChangeHandler).toBe(false);
 
     await requestProjectB();
 
     expect(screen.queryByTestId('switch-project-modal')).not.toBeInTheDocument();
+    expect(workingProject.activeProject?.name).toBe(projectB.metadata.name);
+  });
+
+  it('should not ask before switching projects when the unified project selector is off', async () => {
+    mockUseIsAreaAvailable.mockImplementation(
+      () => ({ status: false } as ReturnType<typeof useIsAreaAvailable>),
+    );
+    renderPage();
+
+    await waitFor(() => expect(screen.getByTestId('run-name')).toBeInTheDocument());
+    typeRunName('Typed without the feature');
+
+    // Without the gate the guard never mounts, so the edit cannot hold the switch back.
+    expect(workingProject.hasProjectChangeHandler).toBe(false);
+
+    await requestProjectB();
+
+    expect(screen.queryByTestId('switch-project-modal')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('confirm-project-switch')).not.toBeInTheDocument();
     expect(workingProject.activeProject?.name).toBe(projectB.metadata.name);
   });
 
@@ -336,6 +394,9 @@ describe('RunPage project change guard', () => {
     expect(workingProject.pendingProjectChange).toBeUndefined();
     expect(workingProject.hasProjectChangeHandler).toBe(false);
     expect(screen.queryByTestId('switch-project-modal')).not.toBeInTheDocument();
+    // The page is rebuilt for the new project, so the discarded name is gone with it.
+    expect(screen.queryByDisplayValue('Discard me')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('create-run-page')).not.toBeInTheDocument();
   });
 
   it('should keep the carried values when the data belongs to the current project', async () => {

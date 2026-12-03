@@ -46,10 +46,23 @@ jest.mock('#~/concepts/pipelines/EnsureAPIAvailability', () => ({
   default: ({ children }: { children: React.ReactNode }) => children,
 }));
 
-// The guard and its navigation are what this spec covers; the sections below it are not.
+// The guard and its navigation are what this spec covers; the sections below it are not. The probe
+// stands in for an edited base model field so the spec can tell a remount from a stale value.
 jest.mock('#~/pages/pipelines/global/modelCustomization/FineTunePage', () => ({
   __esModule: true,
-  default: () => <div data-testid="fine-tune-page" />,
+  default: ({
+    data,
+    setData,
+  }: {
+    data: { baseModel: { sdgBaseModel: string } };
+    setData: (key: 'baseModel', value: { sdgBaseModel: string }) => void;
+  }) => (
+    <input
+      data-testid="base-model-input"
+      value={data.baseModel.sdgBaseModel}
+      onChange={(event) => setData('baseModel', { sdgBaseModel: event.target.value })}
+    />
+  ),
 }));
 
 const mockUseIsAreaAvailable = jest.mocked(useIsAreaAvailable);
@@ -82,7 +95,9 @@ const LoaderSurface: React.FC = () => {
   const project = sourceProjects.find(({ metadata }) => metadata.name === namespace) ?? null;
   useSyncPreferredProject(project, false);
 
-  return <ModelCustomizationForm />;
+  // The key mirrors `PipelineContextProvider key={namespace}` in GlobalPipelineCoreLoader: a
+  // namespace change remounts the subtree, which is what resets the form's local state.
+  return <ModelCustomizationForm key={namespace} />;
 };
 
 const Harness: React.FC<{ initialEntry: string }> = ({ initialEntry }) => {
@@ -162,7 +177,7 @@ describe('ModelCustomizationForm project change guard', () => {
   it('should register the project change handler even when the form is clean', async () => {
     render(<Harness initialEntry={getModelCustomizationPath(projectA.metadata.name)} />);
 
-    await waitFor(() => expect(screen.getByTestId('fine-tune-page')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByTestId('base-model-input')).toBeInTheDocument());
     expect(workingProject.hasProjectChangeHandler).toBe(true);
   });
 
@@ -189,6 +204,25 @@ describe('ModelCustomizationForm project change guard', () => {
       expect(screen.getByTestId('active-project')).toHaveTextContent(projectB.metadata.name),
     );
     expect(screen.queryByTestId('switch-project-modal')).not.toBeInTheDocument();
+  });
+
+  it('should reset the edited form when the project switch is confirmed', async () => {
+    render(<Harness initialEntry={getModelCustomizationPath(projectA.metadata.name)} />);
+
+    const input = await screen.findByTestId('base-model-input');
+    fireEvent.change(input, { target: { value: 'hf://org/edited-base-model' } });
+    expect(input).toHaveValue('hf://org/edited-base-model');
+
+    await requestProjectB();
+    fireEvent.click(await screen.findByTestId('confirm-project-switch'));
+
+    await waitFor(() =>
+      expect(screen.getByTestId('current-path')).toHaveTextContent(
+        getModelCustomizationPath(projectB.metadata.name),
+      ),
+    );
+    // The route change remounts the form, so the value edited for project A does not carry over.
+    expect(screen.getByTestId('base-model-input')).toHaveValue('');
   });
 
   it('should stay on the project when the change is cancelled', async () => {

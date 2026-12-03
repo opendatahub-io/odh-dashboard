@@ -59,9 +59,7 @@ const PipelineCoreApplicationPage: React.FC<PipelineCoreApplicationPageProps> = 
       emptyStatePage={<NoPipelineServer variant={ButtonVariant.primary} />}
       headerContent={
         isUnifiedProjectSelectorEnabled ? (
-          deprecationAlert && (
-            <div data-testid="pipelines-page-header-content">{deprecationAlert}</div>
-          )
+          deprecationAlert
         ) : (
           <PipelineCoreProjectSelector getRedirectPath={getRedirectPath} objectType={objectType} />
         )

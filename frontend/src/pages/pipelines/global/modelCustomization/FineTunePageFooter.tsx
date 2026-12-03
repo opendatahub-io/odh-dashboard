@@ -18,6 +18,7 @@ import {
 import { deleteSecret } from '@odh-dashboard/k8s-core/api/secrets';
 import type { SecretKind } from '@odh-dashboard/k8s-core';
 import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
+import { allSettledPromises } from '@odh-dashboard/plugin-core';
 import { usePipelinesAPI } from '#~/concepts/pipelines/context';
 import { ModelCustomizationFormData } from '#~/concepts/pipelines/content/modelCustomizationForm/modelCustomizationFormSchema/validationUtils';
 import useRunFormData from '#~/concepts/pipelines/content/createRun/useRunFormData';
@@ -68,13 +69,6 @@ type FineTunePageFooterSubmitPresetValues = {
   connectionSecretName?: string;
 };
 
-type CreatedFineTuneSecrets = {
-  teacherSecret: SecretKind;
-  judgeSecret: SecretKind;
-  taxonomySecret: SecretKind;
-  connectionSecretName?: string;
-};
-
 const FineTunePageFooter: React.FC<FineTunePageFooterProps> = ({
   canSubmit,
   onSuccess,
@@ -104,15 +98,24 @@ const FineTunePageFooter: React.FC<FineTunePageFooterProps> = ({
   }, []);
   const isStaleResult = () => unifiedProjectSelectorEnabled && !isMountedRef.current;
   // Only for a submit that produced no run: the run reads these secrets once it starts.
-  const deleteCreatedSecrets = async (createdSecrets: CreatedFineTuneSecrets): Promise<void> => {
-    await deleteSecret(namespace, createdSecrets.teacherSecret.metadata.name);
-    await deleteSecret(namespace, createdSecrets.judgeSecret.metadata.name);
-    await deleteSecret(namespace, createdSecrets.taxonomySecret.metadata.name);
-    if (
-      data.outputModel.connectionData.type === InferenceServiceStorageType.NEW_STORAGE &&
-      createdSecrets.connectionSecretName
-    ) {
-      await deleteSecret(namespace, createdSecrets.connectionSecretName);
+  const deleteCreatedSecrets = async (secretNames: string[]): Promise<void> => {
+    if (secretNames.length === 0) {
+      return;
+    }
+    // Every delete is attempted so one failure does not leave the rest behind.
+    const [, , settledResults] = await allSettledPromises(
+      secretNames.map((secretName) => deleteSecret(namespace, secretName)),
+    );
+    const undeletedSecretNames = secretNames.filter(
+      (_, index) => settledResults[index].status === 'rejected',
+    );
+    if (undeletedSecretNames.length > 0) {
+      // eslint-disable-next-line no-console
+      console.error('Could not remove unused secrets', undeletedSecretNames);
+      notification.error(
+        'Could not remove unused secrets',
+        'Some secrets created for this run could not be removed. Delete the unused secrets from the project to finish cleaning up.',
+      );
     }
   };
   const {
@@ -138,7 +141,11 @@ const FineTunePageFooter: React.FC<FineTunePageFooterProps> = ({
     mlflow: { isExperimentTrackingEnabled: false },
   });
 
-  const onSubmit = async (dryRun: boolean, presetValues?: FineTunePageFooterSubmitPresetValues) => {
+  const onSubmit = async (
+    dryRun: boolean,
+    presetValues?: FineTunePageFooterSubmitPresetValues,
+    onCreated?: (secret: SecretKind) => void,
+  ) => {
     const { teacherSecretName, judgeSecretName, taxonomySecretName } = presetValues || {};
     const [teacherSecret, judgeSecret] = await createTeacherJudgeSecrets(
       namespace,
@@ -147,6 +154,7 @@ const FineTunePageFooter: React.FC<FineTunePageFooterProps> = ({
       dryRun,
       teacherSecretName,
       judgeSecretName,
+      onCreated,
     );
 
     const taxonomySecret = await createTaxonomySecret(
@@ -154,6 +162,7 @@ const FineTunePageFooter: React.FC<FineTunePageFooterProps> = ({
       namespace,
       dryRun,
       taxonomySecretName,
+      onCreated,
     );
 
     let connectionSecretName;
@@ -164,6 +173,7 @@ const FineTunePageFooter: React.FC<FineTunePageFooterProps> = ({
         connectionValues,
         ociConnectionType,
         dryRun,
+        onCreated,
       );
       connectionSecretName = newConnectionSecret.metadata.name;
     } else {
@@ -311,11 +321,22 @@ const FineTunePageFooter: React.FC<FineTunePageFooterProps> = ({
                       return undefined;
                     }
                     // get the dry-run values and do the real network calls
-                    return onSubmit(false, {
-                      teacherSecretName: teacherSecret.metadata.name,
-                      judgeSecretName: judgeSecret.metadata.name,
-                      taxonomySecretName: taxonomySecret.metadata.name,
-                    })
+                    const createdSecretNames: string[] = [];
+                    return onSubmit(
+                      false,
+                      {
+                        teacherSecretName: teacherSecret.metadata.name,
+                        judgeSecretName: judgeSecret.metadata.name,
+                        taxonomySecretName: taxonomySecret.metadata.name,
+                      },
+                      (createdSecret) => createdSecretNames.push(createdSecret.metadata.name),
+                    )
+                      .catch(async (e) => {
+                        // A later secret failed to be created: drop the ones already written,
+                        // then let the original error surface.
+                        await deleteCreatedSecrets(createdSecretNames);
+                        return Promise.reject(e);
+                      })
                       .then(async (createdSecrets) => {
                         const runFormDataWithParams = {
                           ...runFormData,
@@ -332,13 +353,13 @@ const FineTunePageFooter: React.FC<FineTunePageFooterProps> = ({
                         };
                         if (!isFilledRunFormData(runFormDataWithParams, false)) {
                           // The run cannot start, so the secrets written for it would be orphaned.
-                          await deleteCreatedSecrets(createdSecrets);
+                          await deleteCreatedSecrets(createdSecretNames);
                           throw new Error('Form data was incomplete.');
                         }
                         // The project changed while the secrets were being created; drop them
                         // instead of leaving them orphaned without a run.
                         if (isStaleResult()) {
-                          await deleteCreatedSecrets(createdSecrets);
+                          await deleteCreatedSecrets(createdSecretNames);
                           return;
                         }
                         await handleSubmit(runFormDataWithParams, api, false)
@@ -359,7 +380,7 @@ const FineTunePageFooter: React.FC<FineTunePageFooterProps> = ({
                             handleError(e);
 
                             // delete created secrets
-                            await deleteCreatedSecrets(createdSecrets);
+                            await deleteCreatedSecrets(createdSecretNames);
                           });
                       })
                       .catch(handleError);

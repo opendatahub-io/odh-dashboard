@@ -160,6 +160,32 @@ describe('RunPageFooter submit after unmount', () => {
     expect(screen.queryByTestId('run-details-page')).not.toBeInTheDocument();
   });
 
+  it('navigates when the submit resolves after the footer unmounted without the feature gate', async () => {
+    mockUseIsAreaAvailable.mockImplementation(
+      () => ({ status: false } as ReturnType<typeof useIsAreaAvailable>),
+    );
+    let resolveSubmit: (run: { run_id: string }) => void = () => undefined;
+    mockHandleSubmit.mockReturnValue(
+      new Promise((resolve) => {
+        resolveSubmit = resolve;
+      }) as never,
+    );
+
+    renderFooter();
+    fireEvent.click(screen.getByTestId('run-page-submit-button'));
+    expect(mockHandleSubmit).toHaveBeenCalledTimes(1);
+
+    act(() => unmountFooter());
+    expect(screen.queryByTestId('run-page-submit-button')).not.toBeInTheDocument();
+
+    resolveSubmit({ run_id: 'run-1' });
+    await flushPromises();
+
+    // Without the gate there is no stale-result guard, so the legacy navigation still happens.
+    expect(screen.getByTestId('current-path')).toHaveTextContent('/pipelines/project-a/runs/run-1');
+    expect(screen.getByTestId('run-details-page')).toBeInTheDocument();
+  });
+
   it('does not navigate when the project changes while the submit is still pending', async () => {
     let resolveSubmit: (run: { run_id: string }) => void = () => undefined;
     mockHandleSubmit.mockReturnValue(
