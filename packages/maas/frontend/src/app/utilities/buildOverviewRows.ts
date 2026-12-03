@@ -44,6 +44,7 @@ export const buildOverviewRows = (
         conditionType: sub.conditionType,
         lastTransitionTime: sub.lastTransitionTime,
         groups,
+        unlimited: ref.unlimited,
         tokenRateLimits: rateLimits,
         deletionTimestamp: sub.deletionTimestamp,
       };

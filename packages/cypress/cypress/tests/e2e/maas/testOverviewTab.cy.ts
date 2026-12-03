@@ -162,6 +162,12 @@ describe('MaaS Governance Overview tab', () => {
       addModelsToSubscriptionModal.findToggleModelButton(modelName, projectName).click();
       addModelsToSubscriptionModal.findConfirmButton().click();
       createSubscriptionPage.addTokenRateLimit(0);
+      editRateLimitsModal
+        .findCountInput(0)
+        .clear()
+        .type(testData.tokenRateLimit.limit.replace(/,/g, ''));
+      editRateLimitsModal.findTimeInput(0).clear().type(testData.tokenRateLimit.window);
+      editRateLimitsModal.selectUnit(0, testData.tokenRateLimit.unit);
       editRateLimitsModal.findSaveButton().click();
       // uncheck create auth policy checkbox
       createSubscriptionPage.findAuthPolicyCheckbox().click();
@@ -205,7 +211,9 @@ describe('MaaS Governance Overview tab', () => {
         phase: PhaseStatus.ACTIVE,
       });
 
-      cy.step('Verify the Model is Ready Status after creating the subscription and policy');
+      cy.step('Reopen Overview and verify the model is Ready after reconciliation');
+      maasGovernancePage.visit('overview');
+      overviewTabPage.filterByTypeahead('model', modelName, modelName);
       overviewRow.findModelPhase().should('contain.text', PhaseStatus.READY);
 
       cy.step('Expand the model row and verify the subscription details');

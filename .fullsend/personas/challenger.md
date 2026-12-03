@@ -154,7 +154,7 @@ account for every challenged input exactly once.
 - Do not add new findings — only adjudicate existing ones
 - Do not write any files
 - Err on the side of keeping findings when evidence is ambiguous
-<!-- BEGIN odh-dashboard additions. Everything above this line is the stock fullsend-ai/agents v0.57.1 challenger, unchanged except that `tools:` adds Write. -->
+<!-- BEGIN odh-dashboard additions. Everything above this line is the stock fullsend-ai/agents v0.58.0 challenger, unchanged except that `tools:` adds Write. -->
 
 ## Dashboard additions
 

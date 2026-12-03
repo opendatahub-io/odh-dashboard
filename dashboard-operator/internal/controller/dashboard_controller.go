@@ -157,6 +157,8 @@ type Options struct {
 	ApplicationsNamespace          string
 	NamespacedRBACAdmissionEnabled bool
 	NamespacedRBACWebhookEnabled   bool
+	reconcileObserver              func(ctrl.Request)
+	reconcileObserverOnly          bool
 }
 
 // DashboardReconciler reconciles a Dashboard object.
@@ -171,6 +173,8 @@ type DashboardReconciler struct {
 	NamespacedRBACAdmissionEnabled bool
 	NamespacedRBACWebhookEnabled   bool
 	RouteAPIAvailable              bool
+	reconcileObserver              func(ctrl.Request)
+	reconcileObserverOnly          bool
 }
 
 // apiReader makes direct-read semantics explicit while retaining a fake-client
@@ -184,6 +188,12 @@ func (r *DashboardReconciler) apiReader() client.Reader {
 }
 
 func (r *DashboardReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+	if r.reconcileObserver != nil {
+		r.reconcileObserver(req)
+	}
+	if r.reconcileObserverOnly {
+		return ctrl.Result{}, nil
+	}
 	logger := log.FromContext(ctx)
 
 	dashboard := &v1alpha1.Dashboard{}
