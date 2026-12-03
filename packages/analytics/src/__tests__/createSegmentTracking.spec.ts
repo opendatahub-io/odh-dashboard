@@ -117,7 +117,7 @@ describe('createSegmentTracking', () => {
           ? tracking.trackEvent('custom-event', { success: true })
           : tracking.trackPageEvent();
 
-      expect(send()).toBeUndefined();
+      expect(send()).toBe(operation === 'trackEvent' ? true : undefined);
       // Let the adapter handle the rejected delivery without returning a promise to its caller.
       await Promise.resolve();
       expect(send).not.toThrow();
