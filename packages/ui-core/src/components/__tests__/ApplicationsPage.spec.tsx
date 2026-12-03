@@ -36,4 +36,53 @@ describe('ApplicationsPage', () => {
 
     expect(screen.getByRole('region', { name: 'Form content' })).toBeInTheDocument();
   });
+
+  it('suppresses the footer while content is loading', () => {
+    render(
+      <ApplicationsPage
+        title="Create resource"
+        loaded={false}
+        footer={<button type="button">Create</button>}
+      >
+        <div>Form fields</div>
+      </ApplicationsPage>,
+    );
+
+    expect(screen.getByTestId('loading-empty-state')).toBeInTheDocument();
+    expect(screen.queryByRole('contentinfo')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Create' })).not.toBeInTheDocument();
+  });
+
+  it('suppresses the footer for empty content', () => {
+    render(
+      <ApplicationsPage
+        title="Create resource"
+        loaded
+        empty
+        footer={<button type="button">Create</button>}
+      >
+        <div>Form fields</div>
+      </ApplicationsPage>,
+    );
+
+    expect(screen.getByText('No Components Found')).toBeInTheDocument();
+    expect(screen.queryByRole('contentinfo')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Create' })).not.toBeInTheDocument();
+  });
+
+  it('suppresses the footer on load errors', () => {
+    render(
+      <ApplicationsPage
+        title="Create resource"
+        loadError={new Error('boom')}
+        footer={<button type="button">Create</button>}
+      >
+        <div>Form fields</div>
+      </ApplicationsPage>,
+    );
+
+    expect(screen.getByTestId('error-empty-state')).toBeInTheDocument();
+    expect(screen.queryByRole('contentinfo')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Create' })).not.toBeInTheDocument();
+  });
 });
