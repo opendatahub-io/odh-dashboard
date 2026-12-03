@@ -1298,6 +1298,30 @@ describe('AutomlConfigure', () => {
       });
     });
 
+    describe('Prediction length', () => {
+      it('should show validation state for an out-of-range value and recover', async () => {
+        renderComponent();
+        selectSecretAndFile();
+        selectTargetColumn('income');
+        selectPredictionType('timeseries');
+
+        const input = screen.getByTestId('prediction-length-input').querySelector('input')!;
+        fireEvent.change(input, { target: { value: '101' } });
+        fireEvent.blur(input);
+
+        await waitFor(() => {
+          expect(input).toHaveAttribute('aria-invalid', 'true');
+        });
+
+        fireEvent.change(input, { target: { value: '5' } });
+        fireEvent.blur(input);
+
+        await waitFor(() => {
+          expect(input).not.toHaveAttribute('aria-invalid', 'true');
+        });
+      });
+    });
+
     describe('Run preset', () => {
       it('should preserve balanced and remap or reset metrics when switching prediction types', () => {
         renderComponent();

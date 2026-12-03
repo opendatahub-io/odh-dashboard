@@ -20,18 +20,24 @@ const uuid = generateTestUUID();
 describe('AutoML Time Series Forecasting E2E', { testIsolation: false }, () => {
   let testData: AutomlTestData;
   let projectName: string;
-  let trainingDataFile: string;
-  retryableBefore(() =>
-    cy
-      .fixture('e2e/automl/testAutomlTimeseries.yaml', 'utf8')
+  let trainingDataKey: string | undefined;
+  let projectProvisioned = false;
+  retryableBefore(() => {
+    if (projectProvisioned) {
+      return;
+    }
+    cy.fixture('e2e/automl/testAutomlTimeseries.yaml', 'utf8')
       .then((yamlContent: string) => {
         testData = yaml.load(yamlContent) as AutomlTestData;
         projectName = `${testData.projectNamePrefix}-${uuid}`;
       })
       .then(() => {
         provisionProjectForAutoX(projectName, testData.dspaSecretName, testData.awsBucket);
-      }),
-  );
+      })
+      .then(() => {
+        projectProvisioned = true;
+      });
+  });
 
   after(() => {
     deleteAutoXS3TestFiles(projectName, testData.awsBucket, `*${uuid}*`);
@@ -46,7 +52,7 @@ describe('AutoML Time Series Forecasting E2E', { testIsolation: false }, () => {
     },
     () => {
       configureAutomlRun(testData, projectName, uuid).then((resolvedKey) => {
-        trainingDataFile = resolvedKey;
+        trainingDataKey = resolvedKey;
       });
 
       cy.step('Select target column');
@@ -94,7 +100,7 @@ describe('AutoML Time Series Forecasting E2E', { testIsolation: false }, () => {
     'Can restore saved run settings and discard reconfiguration changes',
     { tags: ['@AutoML', '@AutoMLRegression', '@Featureflagged'] },
     () => {
-      verifyAutomlReconfiguration(testData, trainingDataFile);
+      verifyAutomlReconfiguration(testData, trainingDataKey, projectName, uuid);
     },
   );
 });

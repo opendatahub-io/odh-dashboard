@@ -171,6 +171,29 @@ export const waitForAutomlRunCompletion = (timeoutMs?: number): void => {
   automlResultsPage.findTopRankLabel().should('exist');
 };
 
+/**
+ * Create and complete a run for an isolated reconfiguration test.
+ * The normal suite reuses the run from its creation test; this fallback keeps
+ * a focused retry or selectively executed reconfiguration test self-contained.
+ */
+export const createCompletedAutomlRun = (
+  testData: AutomlTestData,
+  projectName: string,
+  uuid: string,
+): Cypress.Chainable<string> =>
+  configureAutomlRun(testData, projectName, uuid).then((resolvedTrainingDataKey) => {
+    configureAutomlPredictionType(testData);
+    automlConfigurePage.findTopNInputField().type(`{selectall}${testData.topN ?? 1}`);
+    verifyAndChangeOptimizationMetric(
+      testData.defaultMetricLabel as string,
+      testData.changedMetricKey as string,
+      testData.changedMetricLabel as string,
+    );
+    submitAutomlRun();
+    waitForAutomlRunCompletion();
+    return cy.wrap(resolvedTrainingDataKey);
+  });
+
 /** Verify Save applies column visibility and Cancel discards a pending change. */
 export const verifyAutomlLeaderboardColumns = (): void => {
   cy.step('Save hiding a leaderboard column and verify its header and data disappear');
@@ -206,93 +229,105 @@ export const verifyAutomlLeaderboardColumns = (): void => {
   automlResultsPage.findManageColumnsModal().should('not.exist');
 };
 
-/** Reuse a completed run to check restored settings and discard draft edits without training. */
+/** Reuse or create a completed run to check restored settings and discard draft edits. */
 export const verifyAutomlReconfiguration = (
   testData: AutomlTestData,
-  trainingDataFile: string,
+  trainingDataKey: string | undefined,
+  projectName: string,
+  uuid: string,
 ): void => {
   loadAutomlConfigurationFixture('e2e/automl/testAutomlConfiguration.yaml').then(
     (configuration) => {
       const sourcePreset = testData.preset ?? configuration.defaultPreset;
       const sourceTopN = testData.topN ?? configuration.topModels.min;
       const targetColumn = testData.labelColumn ?? testData.targetColumn;
+      const ensureSourceRun = (): Cypress.Chainable<string> =>
+        trainingDataKey !== undefined
+          ? cy.wrap(trainingDataKey)
+          : createCompletedAutomlRun(testData, projectName, uuid);
 
-      const verifyRestoredSettings = (): void => {
-        automlConfigurePage
-          .findNameInput(30000)
-          .should('have.value', `${testData.runName}${configuration.reconfigure.runNameSuffix}`);
-        automlConfigurePage.findNextButton().should('be.enabled').click();
-        automlConfigurePage.findSelectedSecretInput().should('have.value', testData.secretName);
-        automlConfigurePage.findSelectedTrainingDataFile().should('contain.text', trainingDataFile);
-        automlConfigurePage
-          .findTargetColumnSelect()
-          .should('be.enabled')
-          .and('contain.text', targetColumn);
-        automlConfigurePage.findTaskTypeRadio(testData.taskType).should('be.checked');
-        automlConfigurePage.findPresetRadio(sourcePreset).should('be.checked');
-        automlConfigurePage.findTopNInputField().should('have.value', sourceTopN);
-        automlConfigurePage
-          .findOptimizationMetricValue()
-          .should('contain.text', testData.changedMetricLabel);
-        automlConfigurePage.findOptimizationMetricEditButton().click();
-        automlConfigurePage
-          .findEvalMetricRadio(testData.changedMetricKey as string)
-          .should('be.checked');
-        automlConfigurePage.findOptimizationMetricCancelButton().click();
-        if (testData.taskType === 'timeseries') {
+      ensureSourceRun().then((resolvedTrainingDataKey) => {
+        const verifyRestoredSettings = (): void => {
           automlConfigurePage
-            .findTimestampColumnSelect()
-            .should('contain.text', testData.timestampColumn);
-          automlConfigurePage.findIdColumnSelect().should('contain.text', testData.idColumn);
+            .findNameInput(30000)
+            .should('have.value', `${testData.runName}${configuration.reconfigure.runNameSuffix}`);
+          automlConfigurePage.findNextButton().should('be.enabled').click();
+          automlConfigurePage.findSelectedSecretInput().should('have.value', testData.secretName);
           automlConfigurePage
-            .findPredictionLengthInputField()
-            .should('have.value', configuration.predictionLength.default);
-        }
-        automlConfigurePage.findCreateRunButton().should('be.enabled');
-      };
-
-      cy.location('pathname').then((sourcePath) => {
-        cy.step('Open Reconfigure and verify settings saved with the original run');
-        automlResultsPage.findReconfigureButton().click();
-        verifyRestoredSettings();
-
-        cy.step('Edit the draft preset, model count, and metric');
-        automlConfigurePage.findPresetRadio(configuration.reconfigure.preset).click();
-        automlConfigurePage.findPresetRadio(configuration.reconfigure.preset).should('be.checked');
-        // Clearing is ignored by these controlled numeric inputs; replace the selected value instead.
-        automlConfigurePage
-          .findTopNInputField()
-          .type(`{selectall}${configuration.reconfigure.topN}`);
-        automlConfigurePage
-          .findTopNInputField()
-          .should('have.value', configuration.reconfigure.topN);
-        verifyAndChangeOptimizationMetric(
-          testData.changedMetricLabel as string,
-          configuration.defaultMetricKeys[testData.taskType],
-          testData.defaultMetricLabel as string,
-        );
-        if (testData.taskType === 'timeseries') {
+            .findSelectedTrainingDataFile()
+            .should('contain.text', resolvedTrainingDataKey);
           automlConfigurePage
-            .findPredictionLengthInputField()
-            .type(`{selectall}${configuration.predictionLength.changed}`);
+            .findTargetColumnSelect()
+            .should('be.enabled')
+            .and('contain.text', targetColumn);
+          automlConfigurePage.findTaskTypeRadio(testData.taskType).should('be.checked');
+          automlConfigurePage.findPresetRadio(sourcePreset).should('be.checked');
+          automlConfigurePage.findTopNInputField().should('have.value', sourceTopN);
           automlConfigurePage
-            .findPredictionLengthInputField()
-            .should('have.value', configuration.predictionLength.changed);
-        }
-        automlConfigurePage.findCreateRunButton().should('be.enabled');
+            .findOptimizationMetricValue()
+            .should('contain.text', testData.changedMetricLabel);
+          automlConfigurePage.findOptimizationMetricEditButton().click();
+          automlConfigurePage
+            .findEvalMetricRadio(testData.changedMetricKey as string)
+            .should('be.checked');
+          automlConfigurePage.findOptimizationMetricCancelButton().click();
+          if (testData.taskType === 'timeseries') {
+            automlConfigurePage
+              .findTimestampColumnSelect()
+              .should('contain.text', testData.timestampColumn);
+            automlConfigurePage.findIdColumnSelect().should('contain.text', testData.idColumn);
+            automlConfigurePage
+              .findPredictionLengthInputField()
+              .should('have.value', configuration.predictionLength.default);
+          }
+          automlConfigurePage.findCreateRunButton().should('be.enabled');
+        };
 
-        cy.step('Leave the draft through the source run link and reload the original results');
-        automlConfigurePage.findSourceRunLink().click();
-        cy.location('pathname').should('eq', sourcePath);
-        automlResultsPage.reload();
-        automlResultsPage.findLeaderboardTable().should('be.visible');
+        cy.location('pathname').then((sourcePath) => {
+          cy.step('Open Reconfigure and verify settings saved with the original run');
+          automlResultsPage.findReconfigureButton().click();
+          verifyRestoredSettings();
 
-        cy.step('Reopen Reconfigure and verify the original run kept its saved settings');
-        automlResultsPage.findReconfigureButton().click();
-        verifyRestoredSettings();
-        automlConfigurePage.findSourceRunLink().click();
-        cy.location('pathname').should('eq', sourcePath);
-        automlResultsPage.findLeaderboardTable().should('be.visible');
+          cy.step('Edit the draft preset, model count, and metric');
+          automlConfigurePage.findPresetRadio(configuration.reconfigure.preset).click();
+          automlConfigurePage
+            .findPresetRadio(configuration.reconfigure.preset)
+            .should('be.checked');
+          // Clearing is ignored by these controlled numeric inputs; replace the selected value instead.
+          automlConfigurePage
+            .findTopNInputField()
+            .type(`{selectall}${configuration.reconfigure.topN}`);
+          automlConfigurePage
+            .findTopNInputField()
+            .should('have.value', configuration.reconfigure.topN);
+          verifyAndChangeOptimizationMetric(
+            testData.changedMetricLabel as string,
+            configuration.defaultMetricKeys[testData.taskType],
+            testData.defaultMetricLabel as string,
+          );
+          if (testData.taskType === 'timeseries') {
+            automlConfigurePage
+              .findPredictionLengthInputField()
+              .type(`{selectall}${configuration.predictionLength.changed}`);
+            automlConfigurePage
+              .findPredictionLengthInputField()
+              .should('have.value', configuration.predictionLength.changed);
+          }
+          automlConfigurePage.findCreateRunButton().should('be.enabled');
+
+          cy.step('Leave the draft through the source run link and reload the original results');
+          automlConfigurePage.findSourceRunLink().click();
+          cy.location('pathname').should('eq', sourcePath);
+          automlResultsPage.reload();
+          automlResultsPage.findLeaderboardTable().should('be.visible');
+
+          cy.step('Reopen Reconfigure and verify the original run kept its saved settings');
+          automlResultsPage.findReconfigureButton().click();
+          verifyRestoredSettings();
+          automlConfigurePage.findSourceRunLink().click();
+          cy.location('pathname').should('eq', sourcePath);
+          automlResultsPage.findLeaderboardTable().should('be.visible');
+        });
       });
     },
   );

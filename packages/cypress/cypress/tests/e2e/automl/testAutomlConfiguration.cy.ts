@@ -17,6 +17,7 @@ const uuid = generateTestUUID();
 describe('AutoML prediction type configuration E2E', () => {
   let configuration: AutomlConfigurationTestData;
   let projectName: string;
+  let projectProvisioned = false;
 
   before(() =>
     loadAutomlConfigurationFixture('e2e/automl/testAutomlConfiguration.yaml').then((data) => {
@@ -26,7 +27,13 @@ describe('AutoML prediction type configuration E2E', () => {
   );
 
   retryableBefore(() => {
+    if (projectProvisioned) {
+      return;
+    }
     provisionProjectForAutoX(projectName, configuration.dspaSecretName, configuration.awsBucket);
+    cy.then(() => {
+      projectProvisioned = true;
+    });
   });
 
   after(() => {
