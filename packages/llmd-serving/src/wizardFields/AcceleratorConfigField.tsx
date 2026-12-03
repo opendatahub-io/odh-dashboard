@@ -135,7 +135,7 @@ export type AcceleratorConfigFieldData = {
   suggestion?: LLMInferenceServiceConfigKind;
   selectedConfig?: LLMInferenceServiceConfigKind | typeof ACCELERATOR_CONFIG_DEFAULT;
   configRef?: string;
-  /** Stored commands use this as intent; resolved values use it as the displayed radio state. */
+  /** The user's requested mode in stored intent; whether Automatic is checked in the resolved value. */
   autoSelect?: boolean;
 };
 
@@ -247,6 +247,8 @@ export const AcceleratorConfigFieldComponent: AcceleratorConfigFieldType['compon
     ? toModelServerOption(value.suggestion, hardwareProfile, projectName)
     : undefined;
 
+  // Render the resolved mode, not the stored preference: Automatic may temporarily
+  // fall back to Manual when the current inputs have no matching configuration.
   const autoSelect = value?.autoSelect ?? false;
   // A failed list request does not make an unresolved saved reference a built-in image choice.
   const hasUnresolvedReferenceOnError =
@@ -354,12 +356,15 @@ export const AcceleratorConfigFieldWizardField: AcceleratorConfigFieldType = {
         const { configRef, selectedConfig } = existingFieldData;
         if (!selectedConfig && configRef && externalData?.loaded) {
           const saved = configs.find((config) => config.metadata.name === configRef);
-          // An unreadable saved choice is not an explicit built-in choice. Keep the reference
-          // unresolved so validation blocks Save rather than removing the override (RHAI-137491).
+          // Failing to read the saved config does not mean the user chose the built-in image.
+          // Keep the reference unresolved so validation blocks Save rather than removing the
+          // override (RHAI-137491).
           return saved ? { ...existingFieldData, selectedConfig: saved } : existingFieldData;
         }
         return existingFieldData;
       }
+      // Apply the same topology filter as the Manual dropdown so Automatic cannot pick a
+      // configuration that the dropdown hides.
       const visibleConfigs = configs.filter((config) =>
         configSupportsTopology(config, dependencies.topologyFieldData?.topologyType),
       );
@@ -368,7 +373,7 @@ export const AcceleratorConfigFieldWizardField: AcceleratorConfigFieldType = {
         storedIntent?.autoSelect === false
           ? { mode: 'manual' as const, selection: storedIntent.selectedConfig }
           : undefined;
-      // Do not publish the built-in fallback while the automatic candidates are still loading.
+      // Wait for the candidate request to settle before using the built-in image as a fallback.
       const fallback =
         externalData?.loaded || externalData?.loadError ? ACCELERATOR_CONFIG_DEFAULT : undefined;
       const effective = resolveAutomaticSelection<
