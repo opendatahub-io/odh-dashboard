@@ -54,107 +54,108 @@ const CommunityPlugins: React.FC = () => (
     }
   >
     <PageSection data-testid="community-plugins-page" hasBodyWrapper={false} isWidthLimited>
-      <Stack hasGutter>
-        <StackItem>
-          <Grid hasGutter>
-            <GridItem md={8}>
+      <Grid hasGutter>
+        <GridItem md={8}>
+          <Stack hasGutter>
+            <StackItem>
               <Alert
                 isInline
                 variant="warning"
                 title="Community plugins are not supported by Red Hat."
+                data-testid="community-plugins-unsupported-alert"
               >
                 Provided as-is with no SLA, no support entitlement, and no guarantee of
                 compatibility, security review, or upgrade path. Enabling them exposes additional
                 capabilities in the {ODH_PRODUCT_NAME} dashboard, including actions that can affect
                 cluster resources.
               </Alert>
-            </GridItem>
-            <GridItem md={4}>
-              <Card>
-                <CardTitle>Related links</CardTitle>
+            </StackItem>
+            <StackItem>
+              <Card data-testid="community-plugins-description">
+                <CardTitle>Description</CardTitle>
+                <CardBody>
+                  Community plugins extend {ODH_PRODUCT_NAME} with optional capabilities that are
+                  not part of the supported product. They let you test new prototypes or add your
+                  own utilities directly to {ODH_PRODUCT_NAME} instead of using a separate
+                  interface. Once enabled on your cluster, Community plugins appear in the left
+                  navigation so users can discover and use them.
+                </CardBody>
+              </Card>
+            </StackItem>
+            <StackItem>
+              <Card data-testid="community-plugins-setup">
                 <CardBody>
                   <Stack hasGutter>
                     <StackItem>
-                      <ExternalLink
-                        text="Red Hat AI Community Plugins"
-                        to={COMMUNITY_PLUGINS_URL}
-                        testId="community-plugins-related-link"
-                      />
+                      <Title headingLevel="h2" size="lg">
+                        What you get when enabled
+                      </Title>
+                    </StackItem>
+                    <StackItem>
+                      <List>
+                        <ListItem>A Community plugins entry in the left navigation</ListItem>
+                        <ListItem>A catalog to discover and install community plugins</ListItem>
+                        <ListItem>
+                          Optional capabilities you can try in {ODH_PRODUCT_NAME} without leaving
+                          the dashboard
+                        </ListItem>
+                      </List>
+                    </StackItem>
+                    <StackItem>
+                      <Title headingLevel="h2" size="lg">
+                        How to enable community plugins
+                      </Title>
                     </StackItem>
                     <StackItem>
                       <ExternalLink
-                        text="Container registry (Quay)"
-                        to={COMMUNITY_PLUGINS_QUAY_URL}
-                        testId="community-plugins-quay-link"
+                        text="View setup instructions"
+                        to={COMMUNITY_PLUGINS_URL}
+                        testId="community-plugins-setup-instructions"
                       />
+                    </StackItem>
+                    <StackItem>
+                      After installation completes and the dashboard redeploys, refresh the
+                      dashboard. Confirm that the top-level Community plugins navigation appears.
+                    </StackItem>
+                    <StackItem>
+                      <Title headingLevel="h2" size="lg">
+                        Troubleshooting
+                      </Title>
+                    </StackItem>
+                    <StackItem>
+                      If Community plugins does not appear after refresh, [work with Andy on this
+                      content].
                     </StackItem>
                   </Stack>
                 </CardBody>
               </Card>
-            </GridItem>
-          </Grid>
-        </StackItem>
-        <StackItem>
-          <Card>
-            <CardTitle>Description</CardTitle>
-            <CardBody>
-              Community plugins extend {ODH_PRODUCT_NAME} with optional capabilities that are not
-              part of the supported product. They let you test new prototypes or add your own
-              utilities directly to {ODH_PRODUCT_NAME} instead of using a separate interface. Once
-              enabled on your cluster, Community plugins appear in the left navigation so users can
-              discover and use them.
-            </CardBody>
-          </Card>
-        </StackItem>
-        <StackItem>
-          <Card>
+            </StackItem>
+          </Stack>
+        </GridItem>
+        <GridItem md={4}>
+          <Card data-testid="community-plugins-related-links">
+            <CardTitle>Related links</CardTitle>
             <CardBody>
               <Stack hasGutter>
                 <StackItem>
-                  <Title headingLevel="h2" size="lg">
-                    What you get when enabled
-                  </Title>
-                </StackItem>
-                <StackItem>
-                  <List>
-                    <ListItem>A Community plugins entry in the left navigation</ListItem>
-                    <ListItem>A catalog to discover and install community plugins</ListItem>
-                    <ListItem>
-                      Optional capabilities you can try in {ODH_PRODUCT_NAME} without leaving the
-                      console
-                    </ListItem>
-                  </List>
-                </StackItem>
-                <StackItem>
-                  <Title headingLevel="h2" size="lg">
-                    How to enable community plugins
-                  </Title>
-                </StackItem>
-                <StackItem>
                   <ExternalLink
-                    text="View setup instructions"
+                    text="Red Hat AI Community Plugins"
                     to={COMMUNITY_PLUGINS_URL}
-                    testId="community-plugins-setup-instructions"
+                    testId="community-plugins-related-link"
                   />
                 </StackItem>
                 <StackItem>
-                  After installation completes and the dashboard redeploys, refresh the console.
-                  Confirm that the top-level Community plugins navigation appears.
-                </StackItem>
-                <StackItem>
-                  <Title headingLevel="h2" size="lg">
-                    Troubleshooting
-                  </Title>
-                </StackItem>
-                <StackItem>
-                  If Community plugins does not appear after refresh, [work with Andy on this
-                  content].
+                  <ExternalLink
+                    text="Container registry (quay.io)"
+                    to={COMMUNITY_PLUGINS_QUAY_URL}
+                    testId="community-plugins-quay-link"
+                  />
                 </StackItem>
               </Stack>
             </CardBody>
           </Card>
-        </StackItem>
-      </Stack>
+        </GridItem>
+      </Grid>
     </PageSection>
   </ApplicationsPage>
 );

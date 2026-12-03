@@ -267,9 +267,9 @@ Still bump the package on `main` when it is cheap — it keeps scanners quiet an
 
 ## Known Gaps
 
-- Go modules not yet listed in `dependabot.yml` (for example `packages/data-registry/bff`,
-  `packages/data-connect-hub/bff`, `pkg/tls`) still get Dependabot security PRs, but without the
-  `go-security` group or labels; Renovate covers their version updates.
+- Go modules not yet listed in `dependabot.yml` (for example `packages/data-connect-hub/bff`,
+  `pkg/tls`) still get Dependabot security PRs, but without the `go-security` group or labels;
+  Renovate covers their version updates.
 - `packages/autox-core` is excluded from both bots; its CVEs are tracked in RHOAIENG-59135.
 - Dependabot opens security PRs only against `main`; release branches rely on the sustaining
   engineering team.

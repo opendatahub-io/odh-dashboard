@@ -65,6 +65,9 @@ const isConnection = (value: unknown): value is Connection => {
     (value.metadata.created_at === undefined || typeof value.metadata.created_at === 'string') &&
     (value.metadata.updated_at === undefined || typeof value.metadata.updated_at === 'string') &&
     typeof value.resource.name === 'string' &&
+    (value.resource.description === undefined ||
+      value.resource.description === null ||
+      typeof value.resource.description === 'string') &&
     typeof value.resource.data_connection_type_id === 'string' &&
     (value.resource.format === 'tabular' || value.resource.format === 'binary') &&
     isRecord(value.resource.credentials_ref) &&
@@ -90,6 +93,8 @@ const isConnectionTypeField = (value: unknown): boolean =>
   typeof value.type === 'string' &&
   (value.description === undefined || typeof value.description === 'string') &&
   (value.default_value === undefined || typeof value.default_value === 'string') &&
+  (value.sensitive === undefined || typeof value.sensitive === 'boolean') &&
+  (value.multiple === undefined || typeof value.multiple === 'boolean') &&
   (value.enum_values === undefined ||
     (Array.isArray(value.enum_values) &&
       value.enum_values.every(

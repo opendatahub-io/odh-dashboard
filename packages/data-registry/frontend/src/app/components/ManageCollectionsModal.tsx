@@ -18,37 +18,68 @@ import {
   HelperText,
   HelperTextItem,
 } from '@patternfly/react-core';
-import { CheckIcon, TimesIcon, TrashIcon } from '@patternfly/react-icons';
+import { CheckIcon, PencilAltIcon, TimesIcon, TrashIcon } from '@patternfly/react-icons';
 import { Table, Thead, Tr, Th, Tbody, Td } from '@patternfly/react-table';
 import { Link } from 'react-router-dom';
 import { useSettings } from 'mod-arch-core';
-import { createCollection, isConflictError } from '~/app/api/dataRegistry';
+import {
+  createCollection,
+  is403Error,
+  isConflictError,
+  isMissingRouteError,
+  renameCollection,
+  updateCollectionProperties,
+} from '~/app/api/dataRegistry';
+import { GuardedButton } from '~/app/components/AccessAction';
+import {
+  registryAccessBlockReason,
+  registryPermissionDeniedMessage,
+  registryPermissionTooltip,
+  type RegistryAccess,
+} from '~/app/utilities/access';
 import { useAssets } from '~/app/hooks/useAssets';
 import { useCollections, type CollectionInfo } from '~/app/hooks/useCollections';
 import { collectionDetailUrl } from '~/app/utilities/routes';
 import {
+  COLLECTION_DELETE_WITH_ASSETS_MESSAGE,
+  COLLECTION_EDIT_TOOLTIP,
+  COLLECTION_RENAME_DESCRIPTION,
   DEFAULT_COLLECTION_DELETE_MESSAGE,
   DEFAULT_COLLECTION_NAME,
-  NON_EMPTY_COLLECTION_DELETE_MESSAGE,
+  DEFAULT_COLLECTION_RENAME_MESSAGE,
 } from '~/app/utilities/collectionConstants';
+import { collectionNameError, collectionRenameError } from '~/app/utilities/collectionUtils';
 import DeleteCollectionModal from './DeleteCollectionModal';
 import './ManageCollectionsModal.scss';
 
 const COLLECTION_SEARCH_PLACEHOLDER = 'Filter by name or description';
-const COLLECTION_NAME_REGEX = /^[a-z0-9][a-z0-9-]*[a-z0-9]$|^[a-z0-9]$/;
 type ManageCollectionsModalProps = {
   isOpen: boolean;
   onClose: () => void;
   project: string;
+  access: RegistryAccess;
   onRefresh: () => void | Promise<void>;
+  onCollectionRenamed?: (previousName: string, nextName: string) => void;
 };
 
 const ManageCollectionsModal: React.FC<ManageCollectionsModalProps> = ({
   isOpen,
   onClose,
   project,
+  access,
   onRefresh,
+  onCollectionRenamed,
 }) => {
+  const createReason = registryAccessBlockReason(
+    access,
+    access.create,
+    registryPermissionTooltip('create', 'a collection'),
+  );
+  const deleteReason = registryAccessBlockReason(
+    access,
+    access.delete,
+    registryPermissionTooltip('delete', 'this collection'),
+  );
   const { userSettings } = useSettings();
   const userId = typeof userSettings?.userId === 'string' ? userSettings.userId : '';
   const isUserIdentityUnavailable = !userId.trim();
@@ -69,20 +100,25 @@ const ManageCollectionsModal: React.FC<ManageCollectionsModalProps> = ({
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [actionError, setActionError] = React.useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = React.useState<CollectionInfo | null>(null);
+  const [editTarget, setEditTarget] = React.useState<CollectionInfo | null>(null);
+  const [editOriginalName, setEditOriginalName] = React.useState('');
+  const [editName, setEditName] = React.useState('');
+  const [editDescription, setEditDescription] = React.useState('');
+  const renameNotifiedFor = React.useRef<string | null>(null);
 
-  const nameValidationError = React.useMemo(() => {
-    const trimmed = newCollectionName.trim();
-    if (!trimmed) {
+  const nameValidationError = React.useMemo(
+    () => collectionNameError(newCollectionName),
+    [newCollectionName],
+  );
+  const editNameValidationError = React.useMemo(() => {
+    if (!editTarget) {
       return '';
     }
-    if (trimmed.length > 63) {
-      return 'Name must be 63 characters or fewer.';
+    if (editName.trim() === editTarget.name) {
+      return collectionNameError(editName);
     }
-    if (!COLLECTION_NAME_REGEX.test(trimmed)) {
-      return 'Name must contain only lowercase letters, numbers, and hyphens.';
-    }
-    return '';
-  }, [newCollectionName]);
+    return collectionRenameError(editName, editTarget.name);
+  }, [editName, editTarget]);
 
   const resetCreateForm = () => {
     setIsCreating(false);
@@ -91,9 +127,18 @@ const ManageCollectionsModal: React.FC<ManageCollectionsModalProps> = ({
     setActionError(null);
   };
 
+  const resetEditForm = () => {
+    setEditTarget(null);
+    setEditOriginalName('');
+    setEditName('');
+    setEditDescription('');
+    renameNotifiedFor.current = null;
+  };
+
   const handleClose = () => {
     setFilterText('');
     resetCreateForm();
+    resetEditForm();
     onClose();
   };
 
@@ -104,12 +149,28 @@ const ManageCollectionsModal: React.FC<ManageCollectionsModalProps> = ({
       }
       return;
     }
+    if (editTarget) {
+      if (!isSubmitting) {
+        resetEditForm();
+      }
+      return;
+    }
     handleClose();
+  };
+
+  const startInlineEdit = (collection: CollectionInfo) => {
+    resetCreateForm();
+    setActionError(null);
+    renameNotifiedFor.current = null;
+    setEditTarget(collection);
+    setEditOriginalName(collection.name);
+    setEditName(collection.name);
+    setEditDescription(collection.description);
   };
 
   const handleCreateCollection = async () => {
     const trimmedName = newCollectionName.trim();
-    if (!trimmedName || !userId.trim() || nameValidationError) {
+    if (!trimmedName || !userId.trim() || nameValidationError || createReason) {
       return;
     }
     setIsSubmitting(true);
@@ -131,6 +192,9 @@ const ManageCollectionsModal: React.FC<ManageCollectionsModalProps> = ({
     } catch (err) {
       if (isConflictError(err)) {
         setActionError(`Collection "${trimmedName}" already exists.`);
+      } else if (is403Error(err)) {
+        setActionError(registryPermissionDeniedMessage('create', 'a collection'));
+        access.refresh();
       } else {
         setActionError(err instanceof Error ? err.message : 'Failed to create collection');
       }
@@ -146,6 +210,93 @@ const ManageCollectionsModal: React.FC<ManageCollectionsModalProps> = ({
         err instanceof Error
           ? `Collection created, but the collection list could not be refreshed: ${err.message}`
           : 'Collection created, but the collection list could not be refreshed.',
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleSaveEdit = async () => {
+    if (!editTarget) {
+      return;
+    }
+    const trimmedName = editName.trim();
+    const trimmedDescription = editDescription.trim();
+    const nameChanged = trimmedName !== editTarget.name;
+    const descriptionChanged = trimmedDescription !== editTarget.description;
+    if (!trimmedName || (!nameChanged && !descriptionChanged) || editNameValidationError) {
+      return;
+    }
+
+    setIsSubmitting(true);
+    setActionError(null);
+    let currentName = editTarget.name;
+    let renamedThisAttempt = false;
+
+    if (nameChanged) {
+      try {
+        await renameCollection(project, editTarget.name, trimmedName);
+        currentName = trimmedName;
+        renamedThisAttempt = true;
+        if (renameNotifiedFor.current !== trimmedName) {
+          onCollectionRenamed?.(editTarget.name, trimmedName);
+          renameNotifiedFor.current = trimmedName;
+        }
+        setEditTarget({ ...editTarget, name: trimmedName });
+      } catch (err) {
+        if (isConflictError(err)) {
+          setActionError(`Collection "${trimmedName}" already exists. The name was not changed.`);
+        } else if (isMissingRouteError(err)) {
+          setActionError('This registry does not support this change yet. Nothing was changed.');
+        } else {
+          setActionError(err instanceof Error ? err.message : 'Failed to rename collection');
+        }
+        setIsSubmitting(false);
+        return;
+      }
+    }
+
+    if (descriptionChanged) {
+      try {
+        if (trimmedDescription) {
+          await updateCollectionProperties(project, currentName, {
+            updates: { description: trimmedDescription },
+          });
+        } else {
+          await updateCollectionProperties(project, currentName, {
+            removals: ['description'],
+          });
+        }
+      } catch (err) {
+        const renamed = renamedThisAttempt || Boolean(renameNotifiedFor.current);
+        if (isMissingRouteError(err)) {
+          setActionError(
+            renamed
+              ? `Collection renamed to ${currentName}, but its description was not saved.`
+              : 'This registry does not support this change yet. Nothing was changed.',
+          );
+        } else {
+          setActionError(
+            renamed
+              ? `Collection renamed to ${currentName}, but its description was not saved.`
+              : err instanceof Error
+                ? err.message
+                : 'Failed to update collection',
+          );
+        }
+        setIsSubmitting(false);
+        return;
+      }
+    }
+
+    resetEditForm();
+    try {
+      await handleRefresh();
+    } catch (err) {
+      setActionError(
+        err instanceof Error
+          ? `Collection updated, but the collection list could not be refreshed: ${err.message}`
+          : 'Collection updated, but the collection list could not be refreshed.',
       );
     } finally {
       setIsSubmitting(false);
@@ -198,13 +349,6 @@ const ManageCollectionsModal: React.FC<ManageCollectionsModalProps> = ({
               </StackItem>
             ) : null}
             <StackItem>
-              <Alert
-                variant="info"
-                isInline
-                title="Remove all associated assets to delete a collection."
-              />
-            </StackItem>
-            <StackItem>
               <Toolbar>
                 <ToolbarContent>
                   <ToolbarItem>
@@ -220,17 +364,22 @@ const ManageCollectionsModal: React.FC<ManageCollectionsModalProps> = ({
                     </Tooltip>
                   </ToolbarItem>
                   <ToolbarItem>
-                    <Button
+                    <GuardedButton
                       variant="primary"
                       onClick={() => {
+                        if (createReason) {
+                          return;
+                        }
+                        resetEditForm();
                         setIsCreating(true);
                         setActionError(null);
                       }}
+                      reason={createReason}
                       isDisabled={isCreating}
                       data-testid="create-collection-button"
                     >
                       Create collection
-                    </Button>
+                    </GuardedButton>
                   </ToolbarItem>
                 </ToolbarContent>
               </Toolbar>
@@ -269,8 +418,8 @@ const ManageCollectionsModal: React.FC<ManageCollectionsModalProps> = ({
                       validated={nameValidationError ? 'error' : 'default'}
                       isDisabled={isSubmitting}
                       onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          handleCreateCollection();
+                        if (e.key === 'Enter' && !createReason) {
+                          void handleCreateCollection();
                         }
                       }}
                       data-testid="new-collection-name-input"
@@ -292,8 +441,8 @@ const ManageCollectionsModal: React.FC<ManageCollectionsModalProps> = ({
                       aria-label="New collection description"
                       isDisabled={isSubmitting}
                       onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          handleCreateCollection();
+                        if (e.key === 'Enter' && !createReason) {
+                          void handleCreateCollection();
                         }
                       }}
                       data-testid="new-collection-description-input"
@@ -301,10 +450,13 @@ const ManageCollectionsModal: React.FC<ManageCollectionsModalProps> = ({
                   </Td>
                   <Td dataLabel="Assets">–</Td>
                   <Td isActionCell modifier="nowrap">
-                    <Button
+                    <GuardedButton
                       variant="plain"
                       aria-label="Confirm create collection"
-                      onClick={handleCreateCollection}
+                      onClick={() => {
+                        void handleCreateCollection();
+                      }}
+                      reason={createReason}
                       isDisabled={
                         isSubmitting ||
                         !newCollectionName.trim() ||
@@ -314,7 +466,7 @@ const ManageCollectionsModal: React.FC<ManageCollectionsModalProps> = ({
                       data-testid="confirm-create-collection"
                     >
                       <CheckIcon />
-                    </Button>
+                    </GuardedButton>
                     <Button
                       variant="plain"
                       aria-label="Cancel create collection"
@@ -327,57 +479,178 @@ const ManageCollectionsModal: React.FC<ManageCollectionsModalProps> = ({
                   </Td>
                 </Tr>
               ) : null}
-              {filteredCollections.map((collection) => (
-                <Tr key={collection.name} data-testid="collection-row">
-                  <Td dataLabel="Name">
-                    <Link
-                      to={collectionDetailUrl(project, collection.name)}
-                      onClick={() => {
-                        setFilterText('');
-                        onClose();
-                      }}
-                    >
-                      {collection.name}
-                    </Link>
-                  </Td>
-                  <Td dataLabel="Description">{collection.description}</Td>
-                  <Td dataLabel="Assets">
-                    {collection.assetNames.length > 0 ? collection.assetNames.join(', ') : '–'}
-                  </Td>
-                  <Td isActionCell>
-                    {collection.name === DEFAULT_COLLECTION_NAME ||
-                    collection.assetNames.length > 0 ? (
-                      <Tooltip
-                        content={
-                          collection.name === DEFAULT_COLLECTION_NAME
-                            ? DEFAULT_COLLECTION_DELETE_MESSAGE
-                            : NON_EMPTY_COLLECTION_DELETE_MESSAGE
-                        }
-                      >
-                        <span>
+              {filteredCollections.map((collection) => {
+                const isEditing = editOriginalName === collection.name;
+                const nameChanged = editName.trim() !== editTarget?.name;
+                const descriptionChanged = editDescription.trim() !== editTarget?.description;
+                return (
+                  <Tr
+                    key={collection.name}
+                    data-testid="collection-row"
+                    className={
+                      isEditing ? 'odh-data-registry-manage-collections__edit-row' : undefined
+                    }
+                  >
+                    <Td dataLabel="Name">
+                      {isEditing ? (
+                        <>
+                          <TextInput
+                            value={editName}
+                            onChange={(_event, value) => setEditName(value)}
+                            aria-label={`Edit ${collection.name} name`}
+                            validated={editNameValidationError ? 'error' : 'default'}
+                            isDisabled={isSubmitting}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                handleSaveEdit();
+                              }
+                            }}
+                            data-testid={`edit-collection-name-${collection.name}`}
+                            autoFocus
+                          />
+                          <FormHelperText>
+                            <HelperText>
+                              {editNameValidationError ? (
+                                <HelperTextItem variant="error">
+                                  {editNameValidationError}
+                                </HelperTextItem>
+                              ) : (
+                                <HelperTextItem>{COLLECTION_RENAME_DESCRIPTION}</HelperTextItem>
+                              )}
+                            </HelperText>
+                          </FormHelperText>
+                        </>
+                      ) : (
+                        <Link
+                          to={collectionDetailUrl(project, collection.name)}
+                          onClick={() => {
+                            setFilterText('');
+                            onClose();
+                          }}
+                        >
+                          {collection.name}
+                        </Link>
+                      )}
+                    </Td>
+                    <Td dataLabel="Description">
+                      {isEditing ? (
+                        <TextInput
+                          value={editDescription}
+                          onChange={(_event, value) => setEditDescription(value)}
+                          placeholder="Add description"
+                          aria-label={`Edit ${collection.name} description`}
+                          isDisabled={isSubmitting}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              handleSaveEdit();
+                            }
+                          }}
+                          data-testid={`edit-collection-description-${collection.name}`}
+                        />
+                      ) : (
+                        collection.description
+                      )}
+                    </Td>
+                    <Td dataLabel="Assets">
+                      {collection.assetNames.length > 0 ? collection.assetNames.join(', ') : '–'}
+                    </Td>
+                    <Td isActionCell modifier="nowrap">
+                      {isEditing ? (
+                        <>
                           <Button
                             variant="plain"
-                            isDisabled
+                            aria-label={`Confirm edit ${collection.name}`}
+                            onClick={handleSaveEdit}
+                            isDisabled={
+                              isSubmitting ||
+                              !editName.trim() ||
+                              (!nameChanged && !descriptionChanged) ||
+                              !!editNameValidationError
+                            }
+                            data-testid={`confirm-edit-collection-${collection.name}`}
+                          >
+                            <CheckIcon />
+                          </Button>
+                          <Button
+                            variant="plain"
+                            aria-label={`Cancel edit ${collection.name}`}
+                            onClick={resetEditForm}
+                            isDisabled={isSubmitting}
+                            data-testid={`cancel-edit-collection-${collection.name}`}
+                          >
+                            <TimesIcon />
+                          </Button>
+                        </>
+                      ) : collection.name === DEFAULT_COLLECTION_NAME ? (
+                        <Tooltip content={DEFAULT_COLLECTION_RENAME_MESSAGE}>
+                          <span>
+                            <Button
+                              variant="plain"
+                              isDisabled
+                              aria-label={`Rename ${collection.name}`}
+                              data-testid={`collection-rename-${collection.name}`}
+                            >
+                              <PencilAltIcon />
+                            </Button>
+                          </span>
+                        </Tooltip>
+                      ) : (
+                        <Tooltip content={COLLECTION_EDIT_TOOLTIP}>
+                          <Button
+                            variant="plain"
+                            aria-label={`Rename ${collection.name}`}
+                            onClick={() => startInlineEdit(collection)}
+                            data-testid={`collection-rename-${collection.name}`}
+                          >
+                            <PencilAltIcon />
+                          </Button>
+                        </Tooltip>
+                      )}
+                      {collection.name === DEFAULT_COLLECTION_NAME ? (
+                        <Tooltip content={DEFAULT_COLLECTION_DELETE_MESSAGE}>
+                          <span>
+                            <Button
+                              variant="plain"
+                              isDisabled
+                              aria-label={`Delete ${collection.name}`}
+                              data-testid={`collection-delete-${collection.name}`}
+                            >
+                              <TrashIcon />
+                            </Button>
+                          </span>
+                        </Tooltip>
+                      ) : deleteReason ? (
+                        <GuardedButton
+                          variant="plain"
+                          aria-label={`Delete ${collection.name}`}
+                          reason={deleteReason}
+                          onClick={() => undefined}
+                          data-testid={`collection-delete-${collection.name}`}
+                        >
+                          <TrashIcon />
+                        </GuardedButton>
+                      ) : (
+                        <Tooltip
+                          content={
+                            collection.tableCount + collection.volumeCount > 0
+                              ? COLLECTION_DELETE_WITH_ASSETS_MESSAGE
+                              : 'Delete this collection'
+                          }
+                        >
+                          <Button
+                            variant="plain"
                             aria-label={`Delete ${collection.name}`}
+                            onClick={() => setDeleteTarget(collection)}
                             data-testid={`collection-delete-${collection.name}`}
                           >
                             <TrashIcon />
                           </Button>
-                        </span>
-                      </Tooltip>
-                    ) : (
-                      <Button
-                        variant="plain"
-                        aria-label={`Delete ${collection.name}`}
-                        onClick={() => setDeleteTarget(collection)}
-                        data-testid={`collection-delete-${collection.name}`}
-                      >
-                        <TrashIcon />
-                      </Button>
-                    )}
-                  </Td>
-                </Tr>
-              ))}
+                        </Tooltip>
+                      )}
+                    </Td>
+                  </Tr>
+                );
+              })}
             </Tbody>
           </Table>
         </ModalBody>
@@ -397,6 +670,7 @@ const ManageCollectionsModal: React.FC<ManageCollectionsModalProps> = ({
         onClose={() => setDeleteTarget(null)}
         project={project}
         collection={deleteTarget}
+        access={access}
         onDeleted={handleRefresh}
       />
     </>

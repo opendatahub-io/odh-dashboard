@@ -53,15 +53,17 @@ allowBuilds:
   unrs-resolver: true
 
 overrides:
-  '@patternfly/patternfly': '6.6.1'
-  '@patternfly/react-code-editor': '6.6.1'
-  '@patternfly/react-core': '6.6.1'
-  '@patternfly/react-drag-drop': '6.6.1'
-  '@patternfly/react-icons': '6.6.1'
-  '@patternfly/react-styles': '6.6.1'
-  '@patternfly/react-table': '6.6.1'
-  '@patternfly/react-templates': '6.6.1'
-  '@patternfly/react-tokens': '6.6.1'
+  '@patternfly/patternfly': '6.7.0'
+  '@patternfly/react-charts': '8.7.0'
+  '@patternfly/react-code-editor': '6.7.0'
+  '@patternfly/react-core': '6.7.0'
+  '@patternfly/react-drag-drop': '6.7.0'
+  '@patternfly/react-icons': '6.7.0'
+  '@patternfly/react-styles': '6.7.0'
+  '@patternfly/react-table': '6.7.0'
+  '@patternfly/react-templates': '6.7.0'
+  '@patternfly/react-tokens': '6.7.0'
+  '@patternfly/react-topology': '6.7.0'
   '@openshift/dynamic-plugin-sdk-utils': '5.0.1'
   '@openshift/dynamic-plugin-sdk-utils>immutable': '3.8.4'
   '@openshift/dynamic-plugin-sdk-utils>react-redux': '^8.1.3'
@@ -69,10 +71,10 @@ overrides:
   '@openshift/dynamic-plugin-sdk-utils>react-router-dom': '^7.18.3'
   '@openshift/dynamic-plugin-sdk-utils>react': '^18.3.1'
   '@openshift/dynamic-plugin-sdk-utils>react-dom': '^18.3.1'
-  '@openshift/dynamic-plugin-sdk-utils>@patternfly/react-core': '6.6.1'
-  '@openshift/dynamic-plugin-sdk-utils>@patternfly/react-icons': '6.6.1'
-  '@openshift/dynamic-plugin-sdk-utils>@patternfly/react-styles': '6.6.1'
-  '@openshift/dynamic-plugin-sdk-utils>@patternfly/react-table': '6.6.1'
+  '@openshift/dynamic-plugin-sdk-utils>@patternfly/react-core': '6.7.0'
+  '@openshift/dynamic-plugin-sdk-utils>@patternfly/react-icons': '6.7.0'
+  '@openshift/dynamic-plugin-sdk-utils>@patternfly/react-styles': '6.7.0'
+  '@openshift/dynamic-plugin-sdk-utils>@patternfly/react-table': '6.7.0'
   '@openshift/dynamic-plugin-sdk-utils>@patternfly/react-virtualized-extension': '6.2.0'
   '@patternfly/react-topology>react': '^18.3.1'
   '@types/react': '^18.3.31'
@@ -81,7 +83,7 @@ overrides:
   react-router-dom: '^7.18.3'
   ws: '^8.21.0'
   '@types/ws': '^8.18.1'
-  dompurify: '^3.4.8'
+  dompurify: '^3.4.17'
   '@types/tar': '^6.1.13'
   jsonpath-plus: '^10.4.0'
   tough-cookie: '^4.1.4'
@@ -90,15 +92,15 @@ overrides:
   redux: '^4.2.1'
   form-data: '^4.0.5'
   axios: '^1.17.0'
-  shell-quote: '>=1.8.4'
+  shell-quote: '>=1.12.0 <2.0.0'
   webpack: '5.104.1'
   '@rspack/core': '2.2.4'
   '@rspack/cli': '2.1.10'
   serialize-javascript: '>=7.0.5'
   # Security floors mirrored from main's npm overrides (CVE remediation).
-  fast-uri: '>=3.1.7 <4.0.0'
+  fast-uri: '>=3.1.9 <4.0.0'
   koa: '>=3.1.2'
-  adm-zip: '>=0.6.0'
+  adm-zip: '>=0.6.1'
   svgo: '^4.1.0'
   postcss: '>=8.5.23 <9.0.0'
   'js-yaml@^3': '3.15.2'
@@ -109,6 +111,26 @@ overrides:
   '@mui/material@>=7>@mui/utils': '^7.3.11'
   '@mui/material@>=7>@mui/system': '^7.3.11'
   '@tanstack/react-query@>=5>@tanstack/query-core': '5.101.4'
-  'brace-expansion@^1': '1.1.18'
-  'brace-expansion@^2': '2.1.4'
-  'brace-expansion@^5': '5.0.9'
+  'brace-expansion@^1': '^1.1.21'
+  'brace-expansion@^2': '^2.1.7'
+  'brace-expansion@^5': '^5.0.12'
+  # CVE floors already on v3.6.0-fixes (#10821). Selectors stay inside the same major.
+  'compression@<1.8.2': '^1.8.2'
+  'handlebars@<4.7.10': '^4.7.10'
+  'proxy-addr@<2.0.8': '^2.0.8'
+  'qs@<6.16.1': '^6.16.1'
+  'undici@>=7.0.0 <7.30.2': '^7.30.2'
+
+  # monaco-editor 0.56 breaks monaco-types and monaco-worker-manager
+  # (via monaco-yaml) two ways: the package exports map mangles their
+  # deep imports, and createWebWorker dropped the moduleId API the
+  # worker manager calls — monaco then silently falls back to a local
+  # worker with no yaml service ("Missing requestHandler or method").
+  # The patches fix the import paths and route worker creation through
+  # monaco's own compat createWebWorker. Drop both once upstream
+  # supports monaco-editor 0.56.
+  monaco-types: 0.1.2
+  monaco-worker-manager: 2.0.1
+patchedDependencies:
+  monaco-types@0.1.2: patches/monaco-types@0.1.2.patch
+  monaco-worker-manager@2.0.1: patches/monaco-worker-manager@2.0.1.patch

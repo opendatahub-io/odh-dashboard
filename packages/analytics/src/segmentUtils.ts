@@ -37,6 +37,53 @@ const isCompletePageContext = (
 ): page is TrackingPageContext =>
   !!page && PAGE_CONTEXT_KEYS.every((key) => typeof page[key] === 'string');
 
+/**
+ * Whether the Segment SDK is initialized and can accept events. Delivery silently drops
+ * events while it is unavailable, so callers that persist a deduplication window should
+ * consult this first to avoid suppressing a later occurrence that would be delivered.
+ */
+export const isSegmentReady = (): boolean => Boolean(window.analytics);
+
+type SegmentReadyListener = () => void;
+
+/** Listeners waiting for the SDK to become available; released once it initializes. */
+const segmentReadyListeners = new Set<SegmentReadyListener>();
+
+/**
+ * Runs `listener` when the Segment SDK can accept events: immediately if it is already
+ * initialized, otherwise once when it initializes. Callers that buffer work until delivery is
+ * possible use this instead of polling {@link isSegmentReady}. Returns an unsubscribe function.
+ */
+export const subscribeToSegmentReady = (listener: SegmentReadyListener): (() => void) => {
+  if (isSegmentReady()) {
+    listener();
+    return () => undefined;
+  }
+  segmentReadyListeners.add(listener);
+  return () => {
+    segmentReadyListeners.delete(listener);
+  };
+};
+
+/**
+ * Signals that the SDK is initialized and releases work buffered while it was unavailable.
+ * Called by `initSegment` once the client is installed; a host that assigns `window.analytics`
+ * itself must call this too, or buffers that wait on readiness will not drain.
+ */
+export const notifySegmentReady = (): void => {
+  const listeners = [...segmentReadyListeners];
+  segmentReadyListeners.clear();
+  listeners.forEach((listener) => listener());
+};
+
+const deliverEvent = (send: () => unknown): void => {
+  try {
+    void Promise.resolve(send()).catch(() => undefined);
+  } catch {
+    // SDK delivery is best effort and must not interrupt the user's action.
+  }
+};
+
 export const fireTrackingEvent = (
   eventName: string,
   properties: BaseTrackingEventProperties,
@@ -59,13 +106,15 @@ export const fireTrackingEvent = (
     if (options?.pageContextPolicy && !isCompletePageContext(page)) {
       throw new Error('Page-context policies must return all page fields as strings');
     }
-    window.analytics.track(
-      eventName,
-      { ...properties, clusterID },
-      {
-        app: { version },
-        ...(page ? { page } : {}),
-      },
+    deliverEvent(() =>
+      window.analytics.track(
+        eventName,
+        { ...properties, clusterID },
+        {
+          app: { version },
+          ...(page ? { page } : {}),
+        },
+      ),
     );
   }
 };
@@ -80,14 +129,16 @@ export const firePageEvent = (params: {
     /* eslint-disable-next-line no-console */
     console.log(`Page event triggered for version ${version} : ${window.location.pathname}`);
   } else if (window.analytics) {
-    window.analytics.page(
-      undefined,
-      { clusterID },
-      {
-        app: {
-          version,
+    deliverEvent(() =>
+      window.analytics.page(
+        undefined,
+        { clusterID },
+        {
+          app: {
+            version,
+          },
         },
-      },
+      ),
     );
   }
 };

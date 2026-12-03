@@ -60,7 +60,7 @@ make run LOG_LEVEL=DEBUG
 | `-dashboard-config-name` | `DASHBOARD_CONFIG_NAME` | Name of the OdhDashboardConfig CR (default `odh-dashboard-config`) |
 | `-enabled-apps-cm` | `ENABLED_APPS_CM` | Name of the ConfigMap tracking enabled applications |
 | `-mf-remotes-config` | `MF_REMOTES_CONFIG` | Path to module federation remotes config file |
-| `-model-serving-host` | `MODEL_SERVING_HOST` | Override URL for model-serving proxy target (default: auto-constructed from namespace). Must be an absolute base URL without a query or fragment; `https` unless `DEV_MODE=true`. A path is kept as the prefix routes are mounted under |
+| `-model-serving-host` | `MODEL_SERVING_HOST` | Override URL for model-serving proxy target (default: auto-constructed from namespace). Not used on a confirmed xKS platform, where there is no proxy; it is still validated at startup (see `docs/model-serving-xks.md`). Must be an absolute base URL without a query or fragment; `https` unless `DEV_MODE=true`. A path is kept as the prefix routes are mounted under |
 | `-prometheus-host` | `PROMETHEUS_HOST` | Full Prometheus/Thanos host URL override. Must be an absolute base URL without a query or fragment; `https` unless `DEV_MODE=true` |
 | `-prometheus-namespace` | `PROMETHEUS_NAMESPACE` | Prometheus/Thanos namespace (default `openshift-monitoring`) |
 | `-prometheus-instance` | `PROMETHEUS_INSTANCE` | Prometheus/Thanos instance name (default `thanos-querier`) |
@@ -105,6 +105,7 @@ Every normal HTTP reply gets browser security headers via response-writer middle
 | `Referrer-Policy` | `strict-origin-when-cross-origin` |
 | `X-Frame-Options` | `DENY` |
 | `X-DNS-Prefetch-Control` | `off` |
+| `Content-Security-Policy` | The SPA entry document (`index.html`, including deep-link fallbacks) only — never other static HTML files — enforcing or Report-Only per `CSP_MODE`; see [CSP architecture](../../../docs/content-security-policy.md) |
 
 `Cache-Control` is selective:
 

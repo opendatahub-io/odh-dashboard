@@ -181,7 +181,9 @@ describe('Table Detail View', () => {
     cy.findByTestId('delete-asset-confirmation').type('claims-data');
     cy.findByTestId('delete-asset-confirm').click();
     cy.wait('@deleteTable');
-    cy.findByText('status code 403: Forbidden').should('exist');
+    cy.findByText(
+      'You don’t have permission to delete this data asset in this project. Contact your administrator for access.',
+    ).should('exist');
   });
 });
 
@@ -306,6 +308,6 @@ describe('Volume Detail View', () => {
     cy.findByTestId('delete-asset-confirmation').type('training-documents');
     cy.findByTestId('delete-asset-confirm').click();
     cy.wait('@deleteVolume');
-    cy.findByText('status code 404: Not found').should('exist');
+    cy.findByText('Not found').should('exist');
   });
 });

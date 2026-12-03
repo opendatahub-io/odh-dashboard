@@ -23,6 +23,7 @@ export type ModelSubscriptionRef = {
   namespace: string;
   displayName?: string;
   description?: string;
+  unlimited?: boolean;
   tokenRateLimits: TokenRateLimit[];
   billingRate?: BillingRate;
   objectiveName?: string;
@@ -93,12 +94,21 @@ export type SubjectSpec = {
   groups?: GroupReference[];
 };
 
+export type ModelSubscriptionRefRequest = Pick<
+  ModelSubscriptionRef,
+  'name' | 'namespace' | 'billingRate'
+> &
+  (
+    | { unlimited: true; tokenRateLimits?: never }
+    | { tokenRateLimits: TokenRateLimit[]; unlimited?: never }
+  );
+
 export type CreateSubscriptionRequest = {
   name: string;
   displayName?: string;
   description?: string;
   owner: OwnerSpec;
-  modelRefs: ModelSubscriptionRef[];
+  modelRefs: ModelSubscriptionRefRequest[];
   inferencePriority?: number;
   createAuthPolicy: boolean;
 };
@@ -107,7 +117,7 @@ export type UpdateSubscriptionRequest = {
   displayName?: string;
   description?: string;
   owner: OwnerSpec;
-  modelRefs: ModelSubscriptionRef[];
+  modelRefs: ModelSubscriptionRefRequest[];
   tokenMetadata?: TokenMetadata;
   inferencePriority?: number;
   resourceVersion?: string;
@@ -145,6 +155,7 @@ export type SubscriptionInfoResponse = {
 
 export type SubscriptionModelEntry = {
   modelRefSummary: MaaSModelRefSummary;
+  unlimited?: boolean;
   tokenRateLimits: TokenRateLimit[];
 };
 
@@ -164,6 +175,7 @@ export type ModelRefInfo = {
   source?: string;
   description?: string;
   namespace?: string;
+  unlimited?: boolean;
   token_rate_limits?: TokenRateLimitInfo[];
   billing_rate?: BillingRateInfo;
 };
@@ -199,6 +211,7 @@ export type ModelOverviewSubscription = {
   conditionType?: string;
   lastTransitionTime?: string;
   groups?: string[];
+  unlimited?: boolean;
   tokenRateLimits?: TokenRateLimit[];
 };
 

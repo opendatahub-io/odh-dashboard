@@ -91,6 +91,82 @@ Before you begin, ensure you have the following installed:
 
 ## Running Tests
 
+### MaaS Portal portal-only E2E prerequisites
+
+By default the OpenShift-authenticated MaaS Portal spec
+(`maasPortal/testMaaSPortalOpenShift.cy.ts`) is read-only: the Portal must
+already be enabled, and the spec changes no cluster-wide state.
+
+In both modes the spec deploys its model in a new project, so the MaaS gateway
+must admit HTTPRoutes from that project. If the gateway listeners allow routes
+only from namespaces listed by name, the model never becomes Ready and its route
+reports `NotAllowedByListeners`. A lane needs gateway `allowedRoutes` that admit
+the test projects, for example all namespaces or a selector on the label
+`opendatahub.io/dashboard=true`, which the spec sets on its project.
+
+Its portal-only mode requires a dedicated RHOAI 3.6/3.7
+portal-only cluster lane. Set `ENABLE_MAAS_PORTAL_ONLY_E2E: true` only for that
+lane. The test temporarily patches the DSC v3 Dashboard component to
+`standard: Removed` and `maasPortal: Managed`, waits for the Dashboard and
+deployment reconciliation, then restores the captured DSC state and waits for
+the standard Dashboard to become available again.
+
+The cluster must use an operator revision that preserves the portal-only
+projection (see RHOAIENG-99044), have the MaaS Portal and model-serving
+prerequisites installed, and provide the configured `TEST_USER_3` OpenShift
+user. Do not enable this flag on a shared cluster; use the regular
+`testMaaSPortal.cy.ts` spec for the existing Keycloak portal coverage.
+Portal-only mode also needs a dashboard-operator that reports
+`status.observedGeneration` on the Dashboard resource (3.6 builds do).
+
+The flag alone is not enough: the spec changes the DSC only when the cluster
+carries the lane marker, a ConfigMap named `maas-portal-only-e2e-lane` in the
+applications namespace (`APPLICATIONS_NAMESPACE`). Create it once on the
+dedicated cluster, without labels, and never on a shared cluster. On RHOAI the
+applications namespace is `redhat-ods-applications`:
+
+```bash
+oc create configmap maas-portal-only-e2e-lane -n redhat-ods-applications
+```
+
+Run the spec from the `frontend` directory with `CY_TEST_CONFIG` set and `oc`
+logged in to the cluster:
+
+```bash
+# Read-only: the Portal must already be enabled.
+pnpm run cypress:run --spec "$PWD/../packages/cypress/cypress/tests/e2e/maasPortal/testMaaSPortalOpenShift.cy.ts"
+
+# Portal-only lane: switch the DSC, run the journey, restore the DSC.
+CYPRESS_ENABLE_MAAS_PORTAL_ONLY_E2E=true pnpm run cypress:run --spec "$PWD/../packages/cypress/cypress/tests/e2e/maasPortal/testMaaSPortalOpenShift.cy.ts"
+```
+
+A normal run restores the DSC to the state it captured, so a Portal that was
+`Managed` before the run is `Managed` after it. The commands below are only for
+a run that was killed before its `after` hook, which leaves the DSC portal-only
+(`standard` `Removed`, `maasPortal` `Managed`). The log line `Captured DSC ...`
+shows the state before the switch. Put each field back to what that line shows.
+
+If it shows `dashboard.standard.managementState=Managed`, put the full Dashboard
+back:
+
+```bash
+oc patch "$(oc get datasciencecluster -o name)" --type=merge \
+  -p '{"spec":{"components":{"dashboard":{"standard":{"managementState":"Managed"}}}}}'
+```
+
+Leave `maasPortal` alone if the line shows it as `Managed`. Run one of these
+only if it shows something else:
+
+```bash
+# The line shows "managementState":"Removed": turn the Portal off again.
+oc patch "$(oc get datasciencecluster -o name)" --type=merge \
+  -p '{"spec":{"components":{"dashboard":{"maasPortal":{"managementState":"Removed"}}}}}'
+
+# The line shows dashboard.maasPortal=null: the field was not set, so remove it.
+oc patch "$(oc get datasciencecluster -o name)" --type=merge \
+  -p '{"spec":{"components":{"dashboard":{"maasPortal":null}}}}'
+```
+
 ### Data Registry E2E cluster prerequisites
 
 The Data Registry browser test runs against a live cluster. The cluster must have
@@ -126,6 +202,13 @@ Focused unit coverage for this OpenShift discovery helper is out of scope becaus
 package has no established unit-test pattern for `oc_commands` utilities; the live E2E path
 provides the regression coverage.
 
+AutoX provisioning also requires the standard OpenShift CA ConfigMaps
+`openshift-config-managed/default-ingress-cert` (`ca-bundle.crt`) and
+`<test-project>/openshift-service-ca.crt` (`service-ca.crt`). The `oc` identity used to run
+the suite must be able to read both ConfigMaps, including the cluster-managed ingress ConfigMap.
+These sources are required for the generated DSPA trust bundle; custom CA publication locations
+are not used by this suite, and TLS verification remains enabled.
+
 Completion/results coverage additionally requires all four live MaaS variables
 in the Cypress test configuration: `MAAS_URL`, `MAAS_API_KEY`,
 `MAAS_GENERATION_MODEL_ID`, and `MAAS_EMBEDDING_MODEL_ID`. `MAAS_URL` must be an
@@ -157,6 +240,12 @@ CYPRESS_AUTORAG_COMPLETION_TIMEOUT_MS=3600000 \
 pnpm --filter odh-dashboard-frontend cypress:run -- \
   --env AUTORAG_COMPLETION_TIMEOUT_MS=3600000,AUTORAG_CANCELLATION_TIMEOUT_MS=120000
 ```
+
+### Data Connect Hub E2E cluster prerequisites
+
+The Data Connect Hub browser suite requires the DCH backend to be installed and its `dch-rest-service` service to have at least one ready endpoint. The suite locates the service across namespaces, then creates a temporary dashboard project for the route and tab-content checks.
+
+When the backend endpoint is unavailable, the backend-dependent tab-content assertions are skipped before project provisioning. Route and navigation checks still run because the DCH UI module is part of the dashboard under test.
 
 ### Run Tests in Interactive Mode
 
