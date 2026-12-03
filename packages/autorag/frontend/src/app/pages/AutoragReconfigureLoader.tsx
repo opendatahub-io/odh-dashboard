@@ -166,6 +166,9 @@ const parseReconfigureParameters = (params: Record<string, unknown>): Reconfigur
 
 function AutoragReconfigureLoader(): React.JSX.Element {
   const { namespace, runId } = useParams();
+  // The first reconfigure step only edits the run name and description. Defer all connection
+  // lookups until the user advances to the configuration step.
+  const [shouldLoadSecrets, setShouldLoadSecrets] = React.useState(false);
   const { namespaces, namespacesLoaded, namespacesLoadError } = useNamespaceSelector({
     storeLastNamespace: true,
   });
@@ -190,24 +193,34 @@ function AutoragReconfigureLoader(): React.JSX.Element {
     isPending: storageSecretsPending,
     isError: storageSecretsError,
     isFetching: storageSecretsFetching,
-  } = useSecretsQuery(namespace, 'storage');
+  } = useSecretsQuery(shouldLoadSecrets ? namespace : undefined, 'storage');
   const {
     data: maasSecrets,
     isPending: maasSecretsPending,
     isError: maasSecretsError,
     isFetching: maasSecretsFetching,
-  } = useSecretsQuery(!isLegacyRun ? namespace : undefined, 'maas');
+  } = useSecretsQuery(shouldLoadSecrets && !isLegacyRun ? namespace : undefined, 'maas');
   const {
     data: databaseSecretsQuery,
     isPending: databaseSecretsPending,
     isFetching: databaseSecretsFetching,
-    isFetchedAfterMount: databaseSecretsFetchedAfterMount,
     isError: databaseSecretsError,
-  } = useSecretsQuery(needsDatabaseLookup ? namespace : undefined, 'database');
+  } = useSecretsQuery(shouldLoadSecrets && needsDatabaseLookup ? namespace : undefined, 'database');
   const databaseSecrets = React.useMemo(
     () => (databaseSecretsQuery ?? []).filter((secret) => secret.databaseProviders?.length === 1),
     [databaseSecretsQuery],
   );
+  // User decision: connection requests begin only on step 2. Keep reconfigure submission disabled
+  // until those deferred lookups have settled successfully so restored names are not treated as
+  // verified connection selections while the lists are still loading.
+  const deferredSecretsReady =
+    shouldLoadSecrets &&
+    !storageSecretsPending &&
+    !storageSecretsFetching &&
+    !storageSecretsError &&
+    (isLegacyRun || (!maasSecretsPending && !maasSecretsFetching && !maasSecretsError)) &&
+    (!needsDatabaseLookup ||
+      (!databaseSecretsPending && !databaseSecretsFetching && !databaseSecretsError));
 
   const parsedParams = React.useMemo(
     () => (params == null ? undefined : parseReconfigureParameters(params)),
@@ -223,9 +236,12 @@ function AutoragReconfigureLoader(): React.JSX.Element {
 
   React.useEffect(() => {
     if (
+      !shouldLoadSecrets ||
+      storageSecretsPending ||
       storageSecretsFetching ||
+      (!isLegacyRun && maasSecretsPending) ||
       maasSecretsFetching ||
-      (needsDatabaseLookup && databaseSecretsFetching)
+      (needsDatabaseLookup && (databaseSecretsPending || databaseSecretsFetching))
     ) {
       return;
     }
@@ -243,11 +259,15 @@ function AutoragReconfigureLoader(): React.JSX.Element {
     }
   }, [
     isLegacyRun,
+    maasSecretsPending,
     maasSecretsFetching,
     maasSecretsError,
     notification,
+    shouldLoadSecrets,
+    storageSecretsPending,
     storageSecretsFetching,
     storageSecretsError,
+    databaseSecretsPending,
     databaseSecretsFetching,
     databaseSecretsError,
     needsDatabaseLookup,
@@ -285,9 +305,12 @@ function AutoragReconfigureLoader(): React.JSX.Element {
 
   React.useEffect(() => {
     if (
+      !shouldLoadSecrets ||
+      storageSecretsPending ||
       storageSecretsFetching ||
+      (!isLegacyRun && maasSecretsPending) ||
       maasSecretsFetching ||
-      (needsDatabaseLookup && databaseSecretsFetching)
+      (needsDatabaseLookup && (databaseSecretsPending || databaseSecretsFetching))
     ) {
       return;
     }
@@ -309,11 +332,15 @@ function AutoragReconfigureLoader(): React.JSX.Element {
   }, [
     databaseSecrets,
     isLegacyRun,
+    maasSecretsPending,
     maasSecretsFetching,
     maasSecrets,
     params,
+    shouldLoadSecrets,
+    storageSecretsPending,
     storageSecretsFetching,
     storageSecrets,
+    databaseSecretsPending,
     databaseSecretsFetching,
     needsDatabaseLookup,
     warnMissingSecret,
@@ -353,14 +380,7 @@ function AutoragReconfigureLoader(): React.JSX.Element {
     );
   }
 
-  if (
-    !namespacesLoaded ||
-    pipelineRunPending ||
-    storageSecretsPending ||
-    (!isLegacyRun && maasSecretsPending) ||
-    (needsDatabaseLookup &&
-      (databaseSecretsPending || (databaseSecretsFetching && !databaseSecretsFetchedAfterMount)))
-  ) {
+  if (!namespacesLoaded || pipelineRunPending) {
     return (
       <Bullseye>
         <Spinner />
@@ -409,7 +429,7 @@ function AutoragReconfigureLoader(): React.JSX.Element {
     generation_models: parsedParams?.data.generation_models ?? [],
     embedding_models: parsedParams?.data.embedding_models ?? [],
     maas_secret_name: parsedParams?.data.maas_secret_name ?? '',
-    db_secret_name: initialDatabaseSecret?.name ?? '',
+    db_secret_name: databaseSecretName ?? '',
     display_name: generateReconfigureName(pipelineRun.display_name),
   };
 
@@ -422,7 +442,7 @@ function AutoragReconfigureLoader(): React.JSX.Element {
     initialValues.generation_models = [];
     initialValues.embedding_models = [];
     initialValues.maas_secret_name = '';
-    initialValues.db_secret_name = initialDatabaseSecret?.name ?? '';
+    initialValues.db_secret_name = databaseSecretName ?? '';
   }
   /* eslint-enable camelcase */
 
@@ -436,6 +456,8 @@ function AutoragReconfigureLoader(): React.JSX.Element {
           : undefined
       }
       preserveInitialDatabaseSecret={!!preservedDatabaseSecret}
+      deferredSecretsReady={deferredSecretsReady}
+      onConfigureStepChange={setShouldLoadSecrets}
       sourceRunId={runId}
       sourceRunName={pipelineRun.display_name}
     />

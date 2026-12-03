@@ -868,13 +868,15 @@ describe('AutoragConfigurePage', () => {
 
     it('should not mount the MaaS model lookup before Next', async () => {
       const user = userEvent.setup();
-      renderWithProviders(<AutoragConfigurePage />);
+      const onConfigureStepChange = jest.fn();
+      renderWithProviders(<AutoragConfigurePage onConfigureStepChange={onConfigureStepChange} />);
 
       expect(mockUseMaaSModelsQuery).not.toHaveBeenCalled();
 
       await user.type(await screen.findByLabelText(/Name/i), 'Test Experiment');
       await user.click(await screen.findByRole('button', { name: 'Next' }));
 
+      expect(onConfigureStepChange).toHaveBeenCalledWith(true);
       expect(mockUseMaaSModelsQuery).toHaveBeenLastCalledWith('test-namespace', {
         secretName: undefined,
         subscription: 'default-subscription',

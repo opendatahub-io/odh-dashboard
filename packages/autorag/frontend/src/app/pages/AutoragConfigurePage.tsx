@@ -74,6 +74,10 @@ type AutoragConfigurePageProps = {
   initialInputDataSecret?: SecretSelection;
   initialDatabaseSecret?: SecretSelection;
   preserveInitialDatabaseSecret?: boolean;
+  /** Keeps reconfigure submission disabled while deferred connection lists are unresolved. */
+  deferredSecretsReady?: boolean;
+  /** Starts deferred reconfigure connection lookups when the configure step is entered. */
+  onConfigureStepChange?: (isConfigureStep: boolean) => void;
   /** When reconfiguring, the run ID of the source run (used for cancel navigation). */
   sourceRunId?: string;
   /** When reconfiguring, the display name of the source run (used in the page title and breadcrumb). */
@@ -85,6 +89,8 @@ function AutoragConfigurePage({
   initialInputDataSecret,
   initialDatabaseSecret,
   preserveInitialDatabaseSecret,
+  deferredSecretsReady,
+  onConfigureStepChange,
   sourceRunId,
   sourceRunName,
 }: AutoragConfigurePageProps): React.JSX.Element {
@@ -150,6 +156,20 @@ function AutoragConfigurePage({
   const [databaseSecret, setDatabaseSecret] = useState<SecretSelection | undefined>(
     initialDatabaseSecret,
   );
+  useEffect(() => {
+    if (!sourceRunId || !initialDatabaseSecret) {
+      return;
+    }
+    setDatabaseSecret((current) => {
+      if (
+        !current ||
+        (current.name === initialDatabaseSecret.name && current.uuid.startsWith('unavailable-'))
+      ) {
+        return initialDatabaseSecret;
+      }
+      return current;
+    });
+  }, [initialDatabaseSecret, sourceRunId]);
   // Populated by the Knowledge/Evaluation/Vector-store selectors via RunTriggeredTrackingContext
   // when the user actually (re)selects a source/provider in this session — see the context's
   // doc comment for why this can't be safely derived from form data alone. Read at submit time
@@ -335,8 +355,9 @@ function AutoragConfigurePage({
 
   const handleBackToCreate = useCallback(() => {
     setMaaSModelsReady(false);
+    onConfigureStepChange?.(false);
     setStep('create');
-  }, []);
+  }, [onConfigureStepChange]);
 
   const createActions = (
     <>
@@ -368,7 +389,12 @@ function AutoragConfigurePage({
           data-testid="autorag-create-run-button"
           type="submit"
           variant="primary"
-          isDisabled={!form.formState.isValid || form.formState.isSubmitting || !maasModelsReady}
+          isDisabled={
+            !form.formState.isValid ||
+            form.formState.isSubmitting ||
+            !maasModelsReady ||
+            deferredSecretsReady === false
+          }
           isLoading={form.formState.isSubmitting}
           spinnerAriaValueText="Submitting"
         >
@@ -484,6 +510,7 @@ function AutoragConfigurePage({
                   hasDescription: !!description,
                   success: true,
                 });
+                onConfigureStepChange?.(true);
                 setStep('configure');
                 return;
               }

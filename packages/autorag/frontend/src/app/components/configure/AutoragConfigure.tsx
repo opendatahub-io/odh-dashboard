@@ -436,7 +436,9 @@ function AutoragConfigure({
       maasModelsQuery.error instanceof Error
         ? maasModelsQuery.error.message
         : 'We couldn’t load models from this subscription or connection.';
-    const errorKey = `${JSON.stringify(maasSource)}:${maasModelsQuery.errorUpdatedAt}:${errorMessage}`;
+    const errorKey = `${JSON.stringify(maasSource)}:${
+      maasModelsQuery.errorUpdatedAt
+    }:${errorMessage}`;
     if (notifiedReconfigureModelErrorRef.current !== errorKey) {
       notifiedReconfigureModelErrorRef.current = errorKey;
       notification.error('Couldn’t load models', errorMessage);
@@ -477,6 +479,21 @@ function AutoragConfigure({
       'optimization_metric',
     ],
   });
+
+  // Reconfigure loaders defer resolving the restored storage connection until this step is
+  // mounted. Once the shared secret query resolves, hydrate the local selection so invalid
+  // connection metadata still disables bucket access as it does for an already-resolved secret.
+  useEffect(() => {
+    if (
+      !isReconfigure ||
+      !initialInputDataSecret ||
+      inputDataSecretName !== initialInputDataSecret.name ||
+      selectedSecret?.name === initialInputDataSecret.name
+    ) {
+      return;
+    }
+    setSelectedSecret(initialInputDataSecret);
+  }, [initialInputDataSecret, inputDataSecretName, isReconfigure, selectedSecret?.name]);
 
   const availableReadyModelIds = React.useMemo(
     () => new Set(maasModels.filter((model) => model.ready).map((model) => model.id)),
