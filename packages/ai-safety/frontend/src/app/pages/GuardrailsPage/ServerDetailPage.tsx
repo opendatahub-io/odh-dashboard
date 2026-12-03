@@ -344,11 +344,13 @@ const ServerDetailPage: React.FC = () => {
                     <DescriptionListDescription data-testid="guardrails-server-detail-configurations">
                       {detail.configs.length === 0
                         ? 'No configurations hosted'
-                        : `${detail.configs.filter((config) => config.found).length} hosted${
-                            detail.configs.some((config) => !config.found)
-                              ? `, ${detail.configs.filter((config) => !config.found).length} missing`
-                              : ''
-                          }`}
+                        : detail.configSourcesUnavailable
+                          ? `${detail.configs.length} hosted (details unknown)`
+                          : `${detail.configs.filter((config) => config.found).length} hosted${
+                              detail.configs.some((config) => !config.found)
+                                ? `, ${detail.configs.filter((config) => !config.found).length} missing`
+                                : ''
+                            }`}
                     </DescriptionListDescription>
                   </DescriptionListGroup>
                   <DescriptionListGroup>
@@ -392,7 +394,7 @@ const ServerDetailPage: React.FC = () => {
             title={<TabTitleText>Configurations</TabTitleText>}
             data-testid="guardrails-server-detail-configuration-tab"
           >
-            {detail.configs.some((config) => !config.found) && (
+            {detail.configs.some((config) => !config.found) && !detail.configSourcesUnavailable && (
               <Alert
                 variant="warning"
                 isInline

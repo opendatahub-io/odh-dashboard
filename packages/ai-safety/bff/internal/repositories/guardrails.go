@@ -490,6 +490,7 @@ func (r *GuardrailsRepository) validateDirectServerModels(
 func (r *GuardrailsRepository) ApplyServer(
 	client k8s.KubernetesClientInterface,
 	ctx context.Context,
+	identity *k8s.RequestIdentity,
 	namespace, name string,
 	request models.GuardrailServerApplyRequest,
 ) (*models.GuardrailServerDetail, error) {
@@ -692,10 +693,10 @@ func (r *GuardrailsRepository) ApplyServer(
 	for _, configMapName := range referencedConfigMapNames(updatedCR) {
 		referenced[configMapName] = true
 	}
-	configSources := r.resolveConfigSources(client, ctx, namespace, referenced)
+	configSources, configSourcesUnavailable := r.resolveConfigSources(client, ctx, identity, namespace, referenced)
 
 	detail := &models.GuardrailServerDetail{
-		GuardrailServer: newServerModel(updatedCR, configSources),
+		GuardrailServer: newServerModel(updatedCR, configSources, configSourcesUnavailable),
 		ExposeRoute:     nestedBool(updatedCR, "spec", "exposeRoute"),
 		EnvVarNames:     nestedEnvVarNames(updatedCR),
 	}
@@ -995,7 +996,7 @@ func resolveTemplateClient(
 // GetServers lists the guardrails servers (NemoGuardrails resources) in the
 // namespace, with their configurations resolved from the ConfigMaps the
 // nemoConfigs entries reference.
-func (r *GuardrailsRepository) GetServers(client k8s.KubernetesClientInterface, ctx context.Context, namespace string) ([]models.GuardrailServer, error) {
+func (r *GuardrailsRepository) GetServers(client k8s.KubernetesClientInterface, ctx context.Context, identity *k8s.RequestIdentity, namespace string) ([]models.GuardrailServer, error) {
 	items, err := client.ListNemoGuardrails(ctx, namespace)
 	if err != nil {
 		return nil, fmt.Errorf("error fetching guardrails servers: %w", err)
@@ -1008,7 +1009,7 @@ func (r *GuardrailsRepository) GetServers(client k8s.KubernetesClientInterface, 
 			referenced[name] = true
 		}
 	}
-	configSources := r.resolveConfigSources(client, ctx, namespace, referenced)
+	configSources, configSourcesUnavailable := r.resolveConfigSources(client, ctx, identity, namespace, referenced)
 
 	servers := make([]models.GuardrailServer, 0, len(items))
 	for i := range items {
@@ -1019,7 +1020,7 @@ func (r *GuardrailsRepository) GetServers(client k8s.KubernetesClientInterface, 
 		if items[i].GetDeletionTimestamp() != nil {
 			continue
 		}
-		servers = append(servers, newServerModel(&items[i], configSources))
+		servers = append(servers, newServerModel(&items[i], configSources, configSourcesUnavailable))
 	}
 
 	sort.Slice(servers, func(i, j int) bool {
@@ -1029,7 +1030,7 @@ func (r *GuardrailsRepository) GetServers(client k8s.KubernetesClientInterface, 
 }
 
 // GetServer returns a single guardrails server with its full specification.
-func (r *GuardrailsRepository) GetServer(client k8s.KubernetesClientInterface, ctx context.Context, namespace, name string) (*models.GuardrailServerDetail, error) {
+func (r *GuardrailsRepository) GetServer(client k8s.KubernetesClientInterface, ctx context.Context, identity *k8s.RequestIdentity, namespace, name string) (*models.GuardrailServerDetail, error) {
 	item, err := client.GetNemoGuardrails(ctx, namespace, name)
 	if err != nil {
 		if apierrors.IsNotFound(err) {
@@ -1042,10 +1043,10 @@ func (r *GuardrailsRepository) GetServer(client k8s.KubernetesClientInterface, c
 	for _, configMapName := range referencedConfigMapNames(item) {
 		referenced[configMapName] = true
 	}
-	configSources := r.resolveConfigSources(client, ctx, namespace, referenced)
+	configSources, configSourcesUnavailable := r.resolveConfigSources(client, ctx, identity, namespace, referenced)
 
 	detail := &models.GuardrailServerDetail{
-		GuardrailServer: newServerModel(item, configSources),
+		GuardrailServer: newServerModel(item, configSources, configSourcesUnavailable),
 		ExposeRoute:     nestedBool(item, "spec", "exposeRoute"),
 		EnvVarNames:     nestedEnvVarNames(item),
 	}
@@ -1203,12 +1204,6 @@ func collectPromptTasks(parsed map[string]interface{}, tasks map[string]bool) {
 	}
 }
 
-// validateTemplateRails checks a config.yaml's rail flow names, rails.config
-// keys and self-check prompt requirements against the server's known
-// vocabulary, so mistakes surface at save time with a precise message
-// instead of as a generic guardrail load failure at deploy or test time.
-// The server ignores unknown rails.config keys (a typo silently disables a
-// rail's configuration) and rejects unknown flows and missing self-check
 // validateTemplateRails checks a config.yaml's rail flow names, rails.config
 // keys and self-check prompt requirements against the server's known
 // vocabulary, so mistakes surface at save time with a precise message
@@ -1702,7 +1697,10 @@ func (r *GuardrailsRepository) AttachConfigurationToServer(
 			MainModel: mainModelNameFromConfig(configMap.Data[constants.GuardrailsConfigYAMLKey]),
 		},
 	}
-	server := newServerModel(updatedCR, configSources)
+	// The source details come from this operation's own authorized read
+	// of the attached ConfigMap — not from enrichment, so they are not
+	// subject to the list-review availability flag.
+	server := newServerModel(updatedCR, configSources, false)
 	return &server, nil
 }
 
@@ -1826,6 +1824,7 @@ func (r *GuardrailsRepository) RemoveConfigFromServer(
 func (r *GuardrailsRepository) SetDefaultConfig(
 	client k8s.KubernetesClientInterface,
 	ctx context.Context,
+	identity *k8s.RequestIdentity,
 	namespace, serverName, configID string,
 ) (*models.GuardrailServerDetail, error) {
 	item, err := client.GetNemoGuardrails(ctx, namespace, serverName)
@@ -1871,10 +1870,10 @@ func (r *GuardrailsRepository) SetDefaultConfig(
 	for _, configMapName := range referencedConfigMapNames(updatedCR) {
 		referenced[configMapName] = true
 	}
-	configSources := r.resolveConfigSources(client, ctx, namespace, referenced)
+	configSources, configSourcesUnavailable := r.resolveConfigSources(client, ctx, identity, namespace, referenced)
 
 	detail := &models.GuardrailServerDetail{
-		GuardrailServer: newServerModel(updatedCR, configSources),
+		GuardrailServer: newServerModel(updatedCR, configSources, configSourcesUnavailable),
 		ExposeRoute:     nestedBool(updatedCR, "spec", "exposeRoute"),
 		EnvVarNames:     nestedEnvVarNames(updatedCR),
 	}
@@ -1966,9 +1965,32 @@ func injectMainModel(configYAML string, wiring *models.GuardrailModelWiring) (st
 
 // resolveConfigSources fetches each referenced ConfigMap once and builds the
 // config source descriptors. Missing ConfigMaps are reported as not found
-// rather than failing the whole listing.
-func (r *GuardrailsRepository) resolveConfigSources(client k8s.KubernetesClientInterface, ctx context.Context, namespace string, names map[string]bool) map[string]models.GuardrailConfigSource {
+// rather than failing the whole listing. The ConfigMap list permission is
+// pre-checked with a SelfSubjectAccessReview: a denied or failed review
+// skips every ConfigMap read — in internal authentication mode the reads
+// would otherwise run under the BFF credential and expose configuration
+// metadata to users denied ConfigMap access — and the second return value
+// reports the sources as unavailable so responses distinguish "cannot
+// know" from "does not exist".
+func (r *GuardrailsRepository) resolveConfigSources(
+	client k8s.KubernetesClientInterface,
+	ctx context.Context,
+	identity *k8s.RequestIdentity,
+	namespace string,
+	names map[string]bool,
+) (map[string]models.GuardrailConfigSource, bool) {
 	sources := make(map[string]models.GuardrailConfigSource, len(names))
+	if len(names) == 0 {
+		return sources, false
+	}
+
+	listAllowed, err := client.CanListConfigMaps(ctx, identity, namespace)
+	if err != nil || !listAllowed {
+		for name := range names {
+			sources[name] = models.GuardrailConfigSource{Name: name, Found: false}
+		}
+		return sources, true
+	}
 
 	// One labeled list covers the guardrail ConfigMaps (the common case);
 	// only referenced ConfigMaps outside that label fall back to
@@ -2007,7 +2029,7 @@ func (r *GuardrailsRepository) resolveConfigSources(client k8s.KubernetesClientI
 		}
 		sources[name] = source
 	}
-	return sources
+	return sources, false
 }
 
 // parseTemplateSource splits a template-source annotation value
@@ -2133,7 +2155,7 @@ func parseAnnotationList(value string) []string {
 	return result
 }
 
-func newServerModel(item *unstructured.Unstructured, configSources map[string]models.GuardrailConfigSource) models.GuardrailServer {
+func newServerModel(item *unstructured.Unstructured, configSources map[string]models.GuardrailConfigSource, configSourcesUnavailable bool) models.GuardrailServer {
 	phase, _, _ := unstructured.NestedString(item.Object, "status", "phase")
 	endpoint, _, _ := unstructured.NestedString(item.Object, "status", "endpoint")
 
@@ -2146,8 +2168,9 @@ func newServerModel(item *unstructured.Unstructured, configSources map[string]mo
 		CreatedAt:        item.GetCreationTimestamp().UTC().Format(time.RFC3339),
 		DashboardManaged: item.GetLabels()[constants.DashboardManagedLabel] == "true",
 		ModelEnvWired:    hasMainModelBaseURL(item),
-		AiGatewayMode:    nestedBool(item, "spec", "aiGatewayMode"),
-		Conditions:       nestedConditions(item),
+		AiGatewayMode:          nestedBool(item, "spec", "aiGatewayMode"),
+		ConfigSourcesUnavailable: configSourcesUnavailable,
+		Conditions:             nestedConditions(item),
 		Configs:          []models.GuardrailServerConfig{},
 	}
 	// The official aiGatewayMode field is authoritative for gateway use;

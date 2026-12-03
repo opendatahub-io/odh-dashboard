@@ -34,18 +34,30 @@ type fakeGuardrailsClient struct {
 	// forbidGetConfigMap injects an error for a specific ConfigMap name,
 	// simulating a Forbidden or transient lookup failure.
 	forbidGetConfigMap map[string]error
+	// failGetConfigMapAfterFirst injects an error for a specific ConfigMap
+	// name on every lookup after the first — the first succeeds, so a
+	// caller's initial existence check passes and a later validation read
+	// fails. Sequence-aware tests use this to reach the exact path they
+	// assert.
+	failGetConfigMapAfterFirst map[string]error
+	getConfigMapCalls          map[string]int
 	// denyServerListReview makes the list-permission SSAR for
 	// NemoGuardrails fail; the zero value allows, so tests that do not
 	// care about permissions see the enrichment run.
 	denyServerListReview bool
+	// denyConfigMapListReview makes the list-permission SSAR for
+	// ConfigMaps fail; the zero value allows, matching the enrichment
+	// pre-check's default.
+	denyConfigMapListReview bool
 	// allowGetReviews makes the name-aware get reviews pass; the zero
 	// value denies, matching the tests that assert those denial paths.
 	allowGetReviews bool
 	allowCreate     bool
 
-	createdConfigMaps       []corev1.ConfigMap
-	createdNemoGuardrails   []unstructured.Unstructured
-	listNemoGuardrailsCalls int
+	createdConfigMaps        []corev1.ConfigMap
+	createdNemoGuardrails    []unstructured.Unstructured
+	listNemoGuardrailsCalls  int
+	listConfigMapsByLabelCalls int
 }
 
 func (f *fakeGuardrailsClient) ListInferenceServices(_ context.Context, namespace string) ([]unstructured.Unstructured, error) {
@@ -114,6 +126,7 @@ func copyData(in map[string]string) map[string]string {
 }
 
 func (f *fakeGuardrailsClient) ListConfigMapsByLabel(_ context.Context, namespace string, labelSelector string) ([]corev1.ConfigMap, error) {
+	f.listConfigMapsByLabelCalls++
 	// Match the real API's label-selector semantics: parse "key=value"
 	// and filter the fixture ConfigMaps by it.
 	key, value, _ := strings.Cut(labelSelector, "=")
@@ -126,8 +139,19 @@ func (f *fakeGuardrailsClient) ListConfigMapsByLabel(_ context.Context, namespac
 	return result, nil
 }
 
+func (f *fakeGuardrailsClient) CanListConfigMaps(_ context.Context, _ *kubernetes.RequestIdentity, _ string) (bool, error) {
+	return !f.denyConfigMapListReview, nil
+}
+
 func (f *fakeGuardrailsClient) GetConfigMap(_ context.Context, namespace string, name string) (*corev1.ConfigMap, error) {
+	if f.getConfigMapCalls == nil {
+		f.getConfigMapCalls = map[string]int{}
+	}
+	f.getConfigMapCalls[name]++
 	if err, ok := f.forbidGetConfigMap[name]; ok {
+		return nil, err
+	}
+	if err, ok := f.failGetConfigMapAfterFirst[name]; ok && f.getConfigMapCalls[name] > 1 {
 		return nil, err
 	}
 	for i := range f.configMaps {
@@ -563,7 +587,7 @@ func TestGetServers(t *testing.T) {
 	}
 
 	repo := NewGuardrailsRepository(nil)
-	deployments, err := repo.GetServers(client, context.Background(), "test-ns")
+	deployments, err := repo.GetServers(client, context.Background(), nil, "test-ns")
 	require.NoError(t, err)
 	require.Len(t, deployments, 1)
 
@@ -589,13 +613,38 @@ func TestGetServers(t *testing.T) {
 	assert.Equal(t, "placeholder", config.MainModel)
 }
 
+func TestGetServersConfigMapListReviewDeniedSkipsRead(t *testing.T) {
+	// A user who can list NemoGuardrails but not ConfigMaps still gets
+	// their servers: the configuration ids and ConfigMap references come
+	// from the CR, the details are reported as unavailable (not missing),
+	// and no ConfigMap is read.
+	client := &fakeGuardrailsClient{
+		nemoGuardrails:            []unstructured.Unstructured{deploymentCR()},
+		denyConfigMapListReview:   true,
+	}
+
+	repo := NewGuardrailsRepository(nil)
+	deployments, err := repo.GetServers(client, context.Background(), nil, "test-ns")
+	require.NoError(t, err)
+	require.Len(t, deployments, 1)
+
+	server := deployments[0]
+	assert.True(t, server.ConfigSourcesUnavailable,
+		"a denied ConfigMap list review must report the sources as unavailable")
+	require.Len(t, server.Configs, 1)
+	assert.False(t, server.Configs[0].Found)
+	assert.Empty(t, server.Configs[0].Keys)
+	assert.Zero(t, client.listConfigMapsByLabelCalls,
+		"a denied review must skip the ConfigMap list read entirely")
+}
+
 func TestGetServersMissingConfigMap(t *testing.T) {
 	client := &fakeGuardrailsClient{
 		nemoGuardrails: []unstructured.Unstructured{deploymentCR()},
 	}
 
 	repo := NewGuardrailsRepository(nil)
-	deployments, err := repo.GetServers(client, context.Background(), "test-ns")
+	deployments, err := repo.GetServers(client, context.Background(), nil, "test-ns")
 	require.NoError(t, err)
 	require.Len(t, deployments, 1)
 
@@ -620,7 +669,7 @@ func TestGetServersNotReady(t *testing.T) {
 	client := &fakeGuardrailsClient{nemoGuardrails: []unstructured.Unstructured{cr}}
 
 	repo := NewGuardrailsRepository(nil)
-	deployments, err := repo.GetServers(client, context.Background(), "test-ns")
+	deployments, err := repo.GetServers(client, context.Background(), nil, "test-ns")
 	require.NoError(t, err)
 	require.Len(t, deployments, 1)
 	assert.False(t, deployments[0].Ready)
@@ -641,7 +690,7 @@ func TestGetServerDetail(t *testing.T) {
 	}
 
 	repo := NewGuardrailsRepository(nil)
-	detail, err := repo.GetServer(client, context.Background(), "test-ns", "my-guardrails")
+	detail, err := repo.GetServer(client, context.Background(), nil, "test-ns", "my-guardrails")
 	require.NoError(t, err)
 	assert.Equal(t, "my-guardrails", detail.Name)
 	assert.True(t, detail.ExposeRoute)
@@ -659,7 +708,7 @@ func TestGetServerDetail(t *testing.T) {
 
 func TestGetServerDetailNotFound(t *testing.T) {
 	repo := NewGuardrailsRepository(nil)
-	_, err := repo.GetServer(&fakeGuardrailsClient{}, context.Background(), "test-ns", "missing")
+	_, err := repo.GetServer(&fakeGuardrailsClient{}, context.Background(), nil, "test-ns", "missing")
 	assert.True(t, apierrors.IsNotFound(err))
 }
 
@@ -835,7 +884,7 @@ func TestSetDefaultConfigOnGatewayManagedServer(t *testing.T) {
 	client := &fakeGuardrailsClient{nemoGuardrails: []unstructured.Unstructured{cr}}
 
 	repo := NewGuardrailsRepository(nil)
-	_, err := repo.SetDefaultConfig(client, context.Background(), "test-ns", "my-guardrails", "main-config")
+	_, err := repo.SetDefaultConfig(client, context.Background(), nil, "test-ns", "my-guardrails", "main-config")
 	var gatewayManaged *GatewayManagedError
 	require.ErrorAs(t, err, &gatewayManaged)
 }
@@ -878,7 +927,7 @@ func TestApplyServerCreate(t *testing.T) {
 	client := &fakeGuardrailsClient{configMaps: []corev1.ConfigMap{configA, configB}}
 
 	repo := NewGuardrailsRepository(nil)
-	detail, err := repo.ApplyServer(client, context.Background(), "test-ns", "my-server",
+	detail, err := repo.ApplyServer(client, context.Background(), nil, "test-ns", "my-server",
 		models.GuardrailServerApplyRequest{
 			IntegrationMode: constants.IntegrationModeGateway,
 			Configurations: []models.GuardrailConfigSpec{
@@ -926,7 +975,7 @@ func TestApplyServerUpdate(t *testing.T) {
 	}
 
 	repo := NewGuardrailsRepository(nil)
-	detail, err := repo.ApplyServer(client, context.Background(), "test-ns", "my-guardrails",
+	detail, err := repo.ApplyServer(client, context.Background(), nil, "test-ns", "my-guardrails",
 		models.GuardrailServerApplyRequest{
 			Configurations: []models.GuardrailConfigSpec{
 				{ConfigurationName: "config-a", Default: true},
@@ -966,7 +1015,7 @@ func TestApplyServerUpdatePreservesUnknownFields(t *testing.T) {
 	repo := NewGuardrailsRepository(nil)
 	// Apply with the existing entry's name — the raw entry is mutated
 	// in place, preserving the custom field.
-	_, err := repo.ApplyServer(client, context.Background(), "test-ns", "my-guardrails",
+	_, err := repo.ApplyServer(client, context.Background(), nil, "test-ns", "my-guardrails",
 		models.GuardrailServerApplyRequest{
 			Configurations: []models.GuardrailConfigSpec{
 				{ConfigurationName: "main-config", Default: true},
@@ -1003,7 +1052,7 @@ func TestApplyServerUpdatePreservesEntryIDWhenConfigMapDiffers(t *testing.T) {
 	}
 
 	repo := NewGuardrailsRepository(nil)
-	detail, err := repo.ApplyServer(client, context.Background(), "test-ns", "my-guardrails",
+	detail, err := repo.ApplyServer(client, context.Background(), nil, "test-ns", "my-guardrails",
 		models.GuardrailServerApplyRequest{
 			Configurations: []models.GuardrailConfigSpec{
 				{ConfigurationName: "main-config", Default: true},
@@ -1075,7 +1124,7 @@ func TestApplyServerConflictRetryUsesFreshEntries(t *testing.T) {
 	}
 
 	repo := NewGuardrailsRepository(nil)
-	_, err := repo.ApplyServer(client, context.Background(), "test-ns", "my-guardrails",
+	_, err := repo.ApplyServer(client, context.Background(), nil, "test-ns", "my-guardrails",
 		models.GuardrailServerApplyRequest{
 			Configurations: []models.GuardrailConfigSpec{
 				{ConfigurationName: "main-config", Default: true},
@@ -1111,7 +1160,7 @@ func TestApplyServerConflictRetryRechecksGatewayLock(t *testing.T) {
 	}
 
 	repo := NewGuardrailsRepository(nil)
-	_, err := repo.ApplyServer(client, context.Background(), "test-ns", "my-guardrails",
+	_, err := repo.ApplyServer(client, context.Background(), nil, "test-ns", "my-guardrails",
 		models.GuardrailServerApplyRequest{
 			Configurations: []models.GuardrailConfigSpec{
 				{ConfigurationName: "main-config", Default: true},
@@ -1144,7 +1193,7 @@ func TestApplyServerMultiConfigMapEntryEmittedOnce(t *testing.T) {
 	}
 
 	repo := NewGuardrailsRepository(nil)
-	_, err := repo.ApplyServer(client, context.Background(), "test-ns", "my-guardrails",
+	_, err := repo.ApplyServer(client, context.Background(), nil, "test-ns", "my-guardrails",
 		models.GuardrailServerApplyRequest{
 			Configurations: []models.GuardrailConfigSpec{
 				{ConfigurationName: "config-a"},
@@ -1180,7 +1229,7 @@ func applyMultiConfigMapServer(t *testing.T, configurations []models.GuardrailCo
 		nemoGuardrails: []unstructured.Unstructured{cr},
 	}
 	repo := NewGuardrailsRepository(nil)
-	_, err := repo.ApplyServer(client, context.Background(), "test-ns", "my-guardrails",
+	_, err := repo.ApplyServer(client, context.Background(), nil, "test-ns", "my-guardrails",
 		models.GuardrailServerApplyRequest{Configurations: configurations})
 	require.NoError(t, err)
 	updatedEntries, _, err := unstructured.NestedSlice(client.nemoGuardrails[0].Object, "spec", "nemoConfigs")
@@ -1240,7 +1289,7 @@ func TestApplyServerRejectsAmbiguousSharedConfigMap(t *testing.T) {
 	}
 
 	repo := NewGuardrailsRepository(nil)
-	_, err := repo.ApplyServer(client, context.Background(), "test-ns", "my-guardrails",
+	_, err := repo.ApplyServer(client, context.Background(), nil, "test-ns", "my-guardrails",
 		models.GuardrailServerApplyRequest{
 			Configurations: []models.GuardrailConfigSpec{
 				{ConfigurationName: "shared-config", Default: true},
@@ -1278,7 +1327,7 @@ func TestApplyServerNewEntryIDAvoidsRetainedCollision(t *testing.T) {
 		nemoGuardrails: []unstructured.Unstructured{cr},
 	}
 	repo := NewGuardrailsRepository(nil)
-	detail, err := repo.ApplyServer(client, context.Background(), "test-ns", "my-guardrails",
+	detail, err := repo.ApplyServer(client, context.Background(), nil, "test-ns", "my-guardrails",
 		models.GuardrailServerApplyRequest{
 			Configurations: []models.GuardrailConfigSpec{
 				{ConfigurationName: "config-b"},
@@ -1331,7 +1380,7 @@ func TestApplyServerEntryNameFallbackDoesNotSubstitute(t *testing.T) {
 	}
 
 	repo := NewGuardrailsRepository(nil)
-	detail, err := repo.ApplyServer(client, context.Background(), "test-ns", "my-guardrails",
+	detail, err := repo.ApplyServer(client, context.Background(), nil, "test-ns", "my-guardrails",
 		models.GuardrailServerApplyRequest{
 			Configurations: []models.GuardrailConfigSpec{
 				{ConfigurationName: "config-a", Default: true},
@@ -1376,7 +1425,7 @@ func TestApplyServerPreservedEntryLosesDefault(t *testing.T) {
 	}
 
 	repo := NewGuardrailsRepository(nil)
-	_, err := repo.ApplyServer(client, context.Background(), "test-ns", "my-guardrails",
+	_, err := repo.ApplyServer(client, context.Background(), nil, "test-ns", "my-guardrails",
 		models.GuardrailServerApplyRequest{
 			Configurations: []models.GuardrailConfigSpec{
 				{ConfigurationName: "main-config", Default: true},
@@ -1424,7 +1473,7 @@ func TestApplyServerPreservesMixedReferenceEntries(t *testing.T) {
 	}
 
 	repo := NewGuardrailsRepository(nil)
-	_, err := repo.ApplyServer(client, context.Background(), "test-ns", "my-guardrails",
+	_, err := repo.ApplyServer(client, context.Background(), nil, "test-ns", "my-guardrails",
 		models.GuardrailServerApplyRequest{
 			Configurations: []models.GuardrailConfigSpec{
 				{ConfigurationName: "main-config", Default: true},
@@ -1467,7 +1516,7 @@ func TestApplyServerReferenceLookupErrorFailsClosed(t *testing.T) {
 	}
 
 	repo := NewGuardrailsRepository(nil)
-	_, err := repo.ApplyServer(client, context.Background(), "test-ns", "my-guardrails",
+	_, err := repo.ApplyServer(client, context.Background(), nil, "test-ns", "my-guardrails",
 		models.GuardrailServerApplyRequest{
 			Configurations: []models.GuardrailConfigSpec{
 				{ConfigurationName: "main-config", Default: true},
@@ -1502,7 +1551,7 @@ func applyAttachOnlyServer(t *testing.T, configurations []models.GuardrailConfig
 		nemoGuardrails: []unstructured.Unstructured{cr},
 	}
 	repo := NewGuardrailsRepository(nil)
-	_, err := repo.ApplyServer(client, context.Background(), "test-ns", "my-guardrails",
+	_, err := repo.ApplyServer(client, context.Background(), nil, "test-ns", "my-guardrails",
 		models.GuardrailServerApplyRequest{AttachOnly: attachOnly, Configurations: configurations})
 	require.NoError(t, err)
 	entries, _, err := unstructured.NestedSlice(client.nemoGuardrails[0].Object, "spec", "nemoConfigs")
@@ -1521,7 +1570,7 @@ func TestApplyServerDirectCreateRequiresModelForSelfCheckConfigs(t *testing.T) {
 	client := &fakeGuardrailsClient{configMaps: []corev1.ConfigMap{selfCheckCM}}
 
 	repo := NewGuardrailsRepository(nil)
-	_, err := repo.ApplyServer(client, context.Background(), "test-ns", "my-direct-server",
+	_, err := repo.ApplyServer(client, context.Background(), nil, "test-ns", "my-direct-server",
 		models.GuardrailServerApplyRequest{
 			IntegrationMode: constants.IntegrationModeDirect,
 			Configurations: []models.GuardrailConfigSpec{
@@ -1534,7 +1583,7 @@ func TestApplyServerDirectCreateRequiresModelForSelfCheckConfigs(t *testing.T) {
 	assert.Empty(t, client.createdNemoGuardrails, "no server was created")
 
 	// Gateway servers run checks only: the same configuration is fine.
-	_, err = repo.ApplyServer(client, context.Background(), "test-ns", "my-gateway-server",
+	_, err = repo.ApplyServer(client, context.Background(), nil, "test-ns", "my-gateway-server",
 		models.GuardrailServerApplyRequest{
 			IntegrationMode: constants.IntegrationModeGateway,
 			Configurations: []models.GuardrailConfigSpec{
@@ -1544,7 +1593,7 @@ func TestApplyServerDirectCreateRequiresModelForSelfCheckConfigs(t *testing.T) {
 	require.NoError(t, err)
 
 	// A server-wide model resolves the requirement.
-	_, err = repo.ApplyServer(client, context.Background(), "test-ns", "my-wired-server",
+	_, err = repo.ApplyServer(client, context.Background(), nil, "test-ns", "my-wired-server",
 		models.GuardrailServerApplyRequest{
 			IntegrationMode: constants.IntegrationModeDirect,
 			Configurations: []models.GuardrailConfigSpec{
@@ -1569,7 +1618,7 @@ func TestApplyServerDirectCreateOwnModelExempts(t *testing.T) {
 	client := &fakeGuardrailsClient{configMaps: []corev1.ConfigMap{selfCheckCM}}
 
 	repo := NewGuardrailsRepository(nil)
-	_, err := repo.ApplyServer(client, context.Background(), "test-ns", "my-direct-server",
+	_, err := repo.ApplyServer(client, context.Background(), nil, "test-ns", "my-direct-server",
 		models.GuardrailServerApplyRequest{
 			IntegrationMode: constants.IntegrationModeDirect,
 			Configurations: []models.GuardrailConfigSpec{
@@ -1606,7 +1655,7 @@ func TestApplyServerDirectUpdateRejectsUnwiredSelfCheck(t *testing.T) {
 	}
 
 	repo := NewGuardrailsRepository(nil)
-	_, err := repo.ApplyServer(client, context.Background(), "test-ns", "my-guardrails",
+	_, err := repo.ApplyServer(client, context.Background(), nil, "test-ns", "my-guardrails",
 		models.GuardrailServerApplyRequest{
 			AttachOnly: true,
 			Configurations: []models.GuardrailConfigSpec{
@@ -1708,7 +1757,7 @@ func TestApplyServerAttachOnlyConflictPreservesConcurrentAdditions(t *testing.T)
 	}
 
 	repo := NewGuardrailsRepository(nil)
-	_, err := repo.ApplyServer(client, context.Background(), "test-ns", "my-guardrails",
+	_, err := repo.ApplyServer(client, context.Background(), nil, "test-ns", "my-guardrails",
 		models.GuardrailServerApplyRequest{
 			AttachOnly: true,
 			Configurations: []models.GuardrailConfigSpec{
@@ -1735,7 +1784,7 @@ func TestApplyServerAttachOnlyCreatesNewServer(t *testing.T) {
 		map[string]string{"config.yaml": passthroughConfigYAML})
 	client := &fakeGuardrailsClient{configMaps: []corev1.ConfigMap{cmNew}}
 	repo := NewGuardrailsRepository(nil)
-	_, err := repo.ApplyServer(client, context.Background(), "test-ns", "my-new-server",
+	_, err := repo.ApplyServer(client, context.Background(), nil, "test-ns", "my-new-server",
 		models.GuardrailServerApplyRequest{
 			AttachOnly: true,
 			Configurations: []models.GuardrailConfigSpec{
@@ -1853,14 +1902,17 @@ func TestApplyServerDirectCreateModelCheckFailsClosed(t *testing.T) {
 	selfCheckCM := testConfigMap("test-ns", "self-check-config",
 		map[string]string{"opendatahub.io/guardrails-configuration": "true", "opendatahub.io/dashboard": "true"},
 		map[string]string{"config.yaml": "rails:\n  input:\n    flows:\n      - self check input\n"})
+	// The first lookup (the apply's existence validation) succeeds; the
+	// model-validation read fails — the exact path under test. Failing
+	// from the first lookup would only re-test the existence check.
 	client := &fakeGuardrailsClient{configMaps: []corev1.ConfigMap{selfCheckCM}}
-	client.forbidGetConfigMap = map[string]error{
+	client.failGetConfigMapAfterFirst = map[string]error{
 		"self-check-config": apierrors.NewForbidden(
 			schema.GroupResource{Group: "", Resource: "configmaps"}, "self-check-config", errors.New("forbidden")),
 	}
 
 	repo := NewGuardrailsRepository(nil)
-	_, err := repo.ApplyServer(client, context.Background(), "test-ns", "my-direct-server",
+	_, err := repo.ApplyServer(client, context.Background(), nil, "test-ns", "my-direct-server",
 		models.GuardrailServerApplyRequest{
 			IntegrationMode: constants.IntegrationModeDirect,
 			Configurations: []models.GuardrailConfigSpec{
@@ -1871,6 +1923,8 @@ func TestApplyServerDirectCreateModelCheckFailsClosed(t *testing.T) {
 	assert.Contains(t, err.Error(), "self-check-config")
 	assert.Contains(t, err.Error(), "error fetching configuration")
 	assert.Empty(t, client.createdNemoGuardrails, "no server was created")
+	assert.GreaterOrEqual(t, client.getConfigMapCalls["self-check-config"], 2,
+		"the model-validation read must be reached, not just the existence check")
 }
 
 func TestApplyServerGatewayManagedRejected(t *testing.T) {
@@ -1885,7 +1939,7 @@ func TestApplyServerGatewayManagedRejected(t *testing.T) {
 	}
 
 	repo := NewGuardrailsRepository(nil)
-	_, err := repo.ApplyServer(client, context.Background(), "test-ns", "my-guardrails",
+	_, err := repo.ApplyServer(client, context.Background(), nil, "test-ns", "my-guardrails",
 		models.GuardrailServerApplyRequest{
 			Configurations: []models.GuardrailConfigSpec{{ConfigurationName: "main-config"}},
 		})
@@ -1898,12 +1952,12 @@ func TestApplyServerValidations(t *testing.T) {
 	client := &fakeGuardrailsClient{}
 
 	// Empty configurations.
-	_, err := repo.ApplyServer(client, context.Background(), "test-ns", "my-server",
+	_, err := repo.ApplyServer(client, context.Background(), nil, "test-ns", "my-server",
 		models.GuardrailServerApplyRequest{})
 	require.ErrorContains(t, err, "at least one configuration")
 
 	// Two defaults.
-	_, err = repo.ApplyServer(client, context.Background(), "test-ns", "my-server",
+	_, err = repo.ApplyServer(client, context.Background(), nil, "test-ns", "my-server",
 		models.GuardrailServerApplyRequest{
 			Configurations: []models.GuardrailConfigSpec{
 				{ConfigurationName: "a", Default: true},
@@ -1913,7 +1967,7 @@ func TestApplyServerValidations(t *testing.T) {
 	require.ErrorContains(t, err, "only one configuration may be the default")
 
 	// Duplicate configuration.
-	_, err = repo.ApplyServer(client, context.Background(), "test-ns", "my-server",
+	_, err = repo.ApplyServer(client, context.Background(), nil, "test-ns", "my-server",
 		models.GuardrailServerApplyRequest{
 			Configurations: []models.GuardrailConfigSpec{
 				{ConfigurationName: "a"},
@@ -1923,7 +1977,7 @@ func TestApplyServerValidations(t *testing.T) {
 	require.ErrorContains(t, err, "listed more than once")
 
 	// Nonexistent configuration.
-	_, err = repo.ApplyServer(client, context.Background(), "test-ns", "my-server",
+	_, err = repo.ApplyServer(client, context.Background(), nil, "test-ns", "my-server",
 		models.GuardrailServerApplyRequest{
 			Configurations: []models.GuardrailConfigSpec{{ConfigurationName: "missing"}},
 		})
@@ -1934,7 +1988,7 @@ func TestApplyServerValidations(t *testing.T) {
 		map[string]string{"opendatahub.io/guardrails-configuration": "true"},
 		map[string]string{"config.yaml": passthroughConfigYAML})
 	client.configMaps = []corev1.ConfigMap{configA}
-	_, err = repo.ApplyServer(client, context.Background(), "test-ns", "my-server",
+	_, err = repo.ApplyServer(client, context.Background(), nil, "test-ns", "my-server",
 		models.GuardrailServerApplyRequest{
 			IntegrationMode: "bogus",
 			Configurations:  []models.GuardrailConfigSpec{{ConfigurationName: "config-a"}},
@@ -1967,7 +2021,7 @@ func TestSetDefaultConfig(t *testing.T) {
 	}
 
 	repo := NewGuardrailsRepository(nil)
-	detail, err := repo.SetDefaultConfig(client, context.Background(), "test-ns", "my-guardrails", "config-b")
+	detail, err := repo.SetDefaultConfig(client, context.Background(), nil, "test-ns", "my-guardrails", "config-b")
 	require.NoError(t, err)
 
 	// The response reflects the new default.
@@ -1995,7 +2049,7 @@ func TestSetDefaultConfig(t *testing.T) {
 	assert.Equal(t, 1, defaults)
 
 	// An unknown configuration id is rejected.
-	_, err = repo.SetDefaultConfig(client, context.Background(), "test-ns", "my-guardrails", "missing")
+	_, err = repo.SetDefaultConfig(client, context.Background(), nil, "test-ns", "my-guardrails", "missing")
 	var notFound *ConfigNotFoundError
 	require.ErrorAs(t, err, &notFound)
 }

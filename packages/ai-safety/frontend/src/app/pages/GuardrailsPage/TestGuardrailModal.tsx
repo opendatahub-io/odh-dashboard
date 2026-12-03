@@ -38,11 +38,22 @@ const TestGuardrailModal: React.FC<TestGuardrailModalProps> = ({
   const [result, setResult] = React.useState<GuardrailTestResult | null>(null);
   const [error, setError] = React.useState<Error | null>(null);
 
+  // Session identifier for in-flight request invalidation: the modal stays
+  // mounted when it closes (ServerDetailPage renders it with a null
+  // config), so a response from a previous run must never populate the
+  // current one — a verdict for configuration A must not land in the modal
+  // the user reopened for configuration B.
+  const sessionRef = React.useRef(0);
+
   React.useEffect(() => {
     if (config) {
       setMessage('');
       setResult(null);
       setError(null);
+      setIsRunning(false);
+      // Invalidate any request still in flight for the previous
+      // configuration.
+      sessionRef.current += 1;
     }
   }, [config]);
 
@@ -50,6 +61,7 @@ const TestGuardrailModal: React.FC<TestGuardrailModalProps> = ({
     if (!serverName || !config || message.trim() === '') {
       return;
     }
+    const session = ++sessionRef.current;
     setIsRunning(true);
     // Clear the previous run's outcome together — a stale verdict next to
     // a new error reads as the result of the new message.
@@ -61,11 +73,17 @@ const TestGuardrailModal: React.FC<TestGuardrailModalProps> = ({
       const response = await testGuardrailServerConfig('', namespace, serverName, config.configId, {
         message: message.trim(),
       });
-      setResult(response);
+      if (sessionRef.current === session) {
+        setResult(response);
+      }
     } catch (e) {
-      setError(e instanceof Error ? e : new Error(String(e)));
+      if (sessionRef.current === session) {
+        setError(e instanceof Error ? e : new Error(String(e)));
+      }
     } finally {
-      setIsRunning(false);
+      if (sessionRef.current === session) {
+        setIsRunning(false);
+      }
     }
   }, [namespace, serverName, config, message]);
 

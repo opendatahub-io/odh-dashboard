@@ -8,6 +8,7 @@ import {
 } from '~/app/hooks/useGuardrails';
 import * as guardrailsApi from '~/app/api/guardrails';
 import { GuardrailTemplate } from '~/app/types';
+import { mockGuardrailServer, mockGuardrailServerDetail } from '~/__mocks__/mockGuardrails';
 
 jest.mock('~/app/api/guardrails', () => ({
   getGuardrailTemplates: jest.fn(),
@@ -114,15 +115,7 @@ describe('useGuardrailServers', () => {
   });
 
   it('should fetch deployments for the namespace', async () => {
-    const deployment = {
-      name: 'my-guardrails',
-      namespace: 'test-ns',
-      phase: 'Ready',
-      ready: true,
-      createdAt: '2026-01-01T00:00:00Z',
-      conditions: [],
-      configSources: [],
-    };
+    const deployment = mockGuardrailServer({});
     apiMocks.getGuardrailServers.mockReturnValue(
       jest.fn().mockResolvedValue([deployment]) as never,
     );
@@ -154,16 +147,7 @@ describe('useGuardrailServer', () => {
   });
 
   it('should fetch the deployment detail', async () => {
-    const detail = {
-      name: 'my-guardrails',
-      namespace: 'test-ns',
-      phase: 'Ready',
-      ready: true,
-      createdAt: '2026-01-01T00:00:00Z',
-      conditions: [],
-      configSources: [],
-      envVarNames: ['OPENAI_API_KEY'],
-    };
+    const detail = mockGuardrailServerDetail({});
     apiMocks.getGuardrailServer.mockReturnValue(jest.fn().mockResolvedValue(detail) as never);
 
     const renderResult = testHook(useGuardrailServer)('test-ns', 'my-guardrails');

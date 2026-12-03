@@ -88,9 +88,12 @@ const GuardrailDetailPage: React.FC<GuardrailDetailPageProps> = ({ source }) => 
   // permitted. Catalog pages run no mutation reviews at all.
   const [isActionsOpen, setIsActionsOpen] = React.useState(false);
   // Deriving a configuration from a template creates a ConfigMap in the
-  // selected project — gated by the create review in both page modes.
+  // selected project — the create review checks that destination project,
+  // not the template's namespace the catalog route carries (the modal
+  // creates in the same destination).
+  const createDestinationNamespace = isCatalog ? (preferredNamespace?.name ?? '') : namespace;
   const { isAllowed: canCreateConfiguration, loaded: createAccessLoaded } =
-    useCanCreateGuardrailConfigurations(namespace);
+    useCanCreateGuardrailConfigurations(createDestinationNamespace);
   const [configurationDetail, configurationLoaded, configurationError] = useGuardrailConfiguration(
     isCatalog ? '' : namespace,
     !isCatalog && configurationAccessLoaded && canViewConfiguration ? (name ?? null) : null,

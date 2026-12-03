@@ -92,7 +92,7 @@ const TemplateCard: React.FC<TemplateCardProps> = ({ template, onSelect }) => {
           {displayName}
         </Button>
       </CardTitle>
-      <CardBody>
+      <CardBody className="pf-v6-u-flex-grow-1">
         <span
           className="pf-v6-u-color-200"
           data-testid={`guardrails-template-description-${displayName}`}

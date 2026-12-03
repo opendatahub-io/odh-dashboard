@@ -107,10 +107,21 @@ const ServersTableRow: React.FC<ServersTableRowProps> = ({
             .map(
               (config) =>
                 `${config.configId}${config.default ? ' (default)' : ''}${
-                  !config.found ? ' (missing)' : ''
+                  // Unresolvable sources are a permission matter, not a
+                  // stale reference — do not render them as missing.
+                  !config.found && !server.configSourcesUnavailable ? ' (missing)' : ''
                 }`,
             )
             .join(', ')}
+          {server.configSourcesUnavailable && (
+            <span
+              className="pf-v6-u-color-200"
+              title="You do not have permission to read configurations in this project."
+            >
+              {' '}
+              (details unknown)
+            </span>
+          )}
         </span>
       ) : (
         <span>—</span>

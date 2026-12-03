@@ -141,9 +141,15 @@ type GuardrailServer struct {
 	IntegrationMode string `json:"integrationMode,omitempty"`
 	// ModelEnvWired reports whether MAIN_MODEL_BASE_URL is set on the CR:
 	// configurations without their own main model resolve through it.
-	ModelEnvWired bool                    `json:"modelEnvWired"`
-	Conditions    []GuardrailCondition    `json:"conditions"`
-	Configs       []GuardrailServerConfig `json:"configs"`
+	ModelEnvWired bool `json:"modelEnvWired"`
+	// ConfigSourcesUnavailable reports that configuration details could
+	// not be resolved because the requester cannot read ConfigMaps in
+	// the namespace: the hosted configuration ids and ConfigMap
+	// references come from the server CR, but their keys, model wiring
+	// and existence are unknown rather than missing.
+	ConfigSourcesUnavailable bool                   `json:"configSourcesUnavailable,omitempty"`
+	Conditions               []GuardrailCondition   `json:"conditions"`
+	Configs                  []GuardrailServerConfig `json:"configs"`
 }
 
 // GuardrailServerConfig is a single guardrail configuration (a nemoConfigs

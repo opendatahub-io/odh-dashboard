@@ -9,13 +9,9 @@
 // modifier carries NO cursor rule (verified in the 6.6 and 6.7
 // stylesheets — only checkbox-selectable cards get one, via the label
 // overlay). isClickable styles the border/hover only. isFullHeight fills
-// the gallery row. The body flex-grow remains: it distributes the card's
-// height so the footer pills pin to the bottom, which no Card prop
-// covers.
+// the gallery row; the body's flex-grow is the pf-v6-u-flex-grow-1
+// utility applied directly to CardBody, so the footer pills pin to the
+// bottom of the card.
 .guardrails-template-card {
   cursor: pointer;
-
-  .pf-v6-c-card__body {
-    flex-grow: 1;
-  }
 }

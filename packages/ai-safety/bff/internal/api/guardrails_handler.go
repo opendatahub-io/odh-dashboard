@@ -582,7 +582,7 @@ func (app *App) ApplyGuardrailServerHandler(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	detail, err := app.repositories.Guardrails.ApplyServer(client, ctx, namespace, serverName, request)
+	detail, err := app.repositories.Guardrails.ApplyServer(client, ctx, identity, namespace, serverName, request)
 	if err != nil {
 		var gatewayManaged *repositories.GatewayManagedError
 		var conflict *repositories.ServerConflictError
@@ -641,7 +641,7 @@ func (app *App) GetGuardrailServersHandler(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	servers, err := app.repositories.Guardrails.GetServers(client, ctx, namespace)
+	servers, err := app.repositories.Guardrails.GetServers(client, ctx, identity, namespace)
 	if err != nil {
 		app.serverErrorResponse(w, r, err)
 		return
@@ -689,7 +689,7 @@ func (app *App) GetGuardrailServerHandler(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	server, err := app.repositories.Guardrails.GetServer(client, ctx, namespace, name)
+	server, err := app.repositories.Guardrails.GetServer(client, ctx, identity, namespace, name)
 	if err != nil {
 		if apierrors.IsNotFound(err) {
 			app.notFoundResponse(w, r)
@@ -754,7 +754,7 @@ func (app *App) SetDefaultGuardrailConfigHandler(w http.ResponseWriter, r *http.
 		return
 	}
 
-	server, err := app.repositories.Guardrails.SetDefaultConfig(client, ctx, namespace, serverName, request.ConfigID)
+	server, err := app.repositories.Guardrails.SetDefaultConfig(client, ctx, identity, namespace, serverName, request.ConfigID)
 	if err != nil {
 		var configNotFound *repositories.ConfigNotFoundError
 		switch {
@@ -971,7 +971,7 @@ func (app *App) RemoveGuardrailServerConfigHandler(w http.ResponseWriter, r *htt
 		return
 	}
 
-	server, err := app.repositories.Guardrails.GetServer(client, ctx, namespace, serverName)
+	server, err := app.repositories.Guardrails.GetServer(client, ctx, identity, namespace, serverName)
 	if err != nil {
 		app.serverErrorResponse(w, r, err)
 		return

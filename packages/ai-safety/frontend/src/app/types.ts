@@ -169,6 +169,8 @@ export type GuardrailServer = {
   integrationMode?: 'gateway' | 'direct';
   /** Whether MAIN_MODEL_BASE_URL is set: model-less configurations resolve through it. */
   modelEnvWired?: boolean;
+  /** Configuration details could not be resolved (no ConfigMap read permission): unknown, not missing. */
+  configSourcesUnavailable?: boolean;
   conditions: GuardrailCondition[];
   configs: GuardrailServerConfig[];
 };

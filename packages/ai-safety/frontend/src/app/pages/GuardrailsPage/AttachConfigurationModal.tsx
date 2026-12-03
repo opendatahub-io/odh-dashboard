@@ -162,7 +162,14 @@ const AttachConfigurationModal: React.FC<AttachConfigurationModalProps> = ({
       isNewServer ? null : serverName || null,
       !!target,
     );
+  // Pending reviews deny submission (fail closed): a prefilled editor
+  // must not enable Save while the write permission is still unknown.
+  // The denial message is shown only once the review settles as denied —
+  // a pending review is not a denial.
   const serverWriteDenied = isNewServer
+    ? !createServerAccessLoaded || !canCreateServer
+    : !updateServerAccessLoaded || !canUpdateServer;
+  const serverWriteDeniedSettled = isNewServer
     ? createServerAccessLoaded && !canCreateServer
     : updateServerAccessLoaded && !canUpdateServer;
   // The hosted configurations that can be pre-checked, by ConfigMap
@@ -396,7 +403,7 @@ const AttachConfigurationModal: React.FC<AttachConfigurationModalProps> = ({
         }
       />
       <TearsheetBody>
-        {serverWriteDenied && (
+        {serverWriteDeniedSettled && (
           <Alert
             variant="warning"
             title="Access denied"
