@@ -37,6 +37,7 @@ import SourceModelFields from '~/app/components/SourceModelFields';
 import SourcePrerecordedFields from '~/app/components/SourcePrerecordedFields';
 import BenchmarkTestDataRefFields from '~/app/components/BenchmarkTestDataRefFields';
 import HardwareProfileField from '~/app/components/HardwareProfileField';
+import EvalHubFormProjectChangeHandler from '~/app/components/EvalHubFormProjectChangeHandler';
 import { useInferenceServices } from '~/app/hooks/useInferenceServices';
 import {
   DEFAULT_EXPERIMENT_NAME,
@@ -51,6 +52,8 @@ import './StartEvaluationRunModal.scss';
 
 type StartEvaluationRunModalProps = {
   isOpen: boolean;
+  /** A surrounding collection editor retains ownership of the whole unsaved workflow. */
+  projectChangeHandledByParent?: boolean;
   onClose: () => void;
   namespace: string | undefined;
   collection?: Collection;
@@ -105,6 +108,7 @@ const StartEvaluationRunFormSkeleton: React.FC = () => (
 
 const StartEvaluationRunModal: React.FC<StartEvaluationRunModalProps> = ({
   isOpen,
+  projectChangeHandledByParent = false,
   onClose,
   namespace,
   collection,
@@ -311,6 +315,9 @@ const StartEvaluationRunModal: React.FC<StartEvaluationRunModalProps> = ({
     >
       <ModalHeader title="Start evaluation run" />
       <ModalBody>
+        {isOpen && !projectChangeHandledByParent ? (
+          <EvalHubFormProjectChangeHandler onDiscard={handleClose} />
+        ) : null}
         {collection ? (
           <Content
             component="p"
