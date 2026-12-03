@@ -7,6 +7,7 @@ set -euo pipefail
 
 MODE="${1:-setup}"
 APPLICATIONS_NAMESPACE="${MAAS_PORTAL_E2E_APPLICATIONS_NAMESPACE:-}"
+# Keep this default aligned with defaultTenantControlPlaneNamespace in maas-portal-e2e.ts.
 TENANT_NAMESPACE="${MAAS_PORTAL_E2E_TENANT_NAMESPACE:-ai-tenants}"
 GATEWAY_NAMESPACE="${MAAS_PORTAL_E2E_GATEWAY_NAMESPACE:-openshift-ingress}"
 GATEWAY_NAME="${MAAS_PORTAL_E2E_API_GATEWAY_NAME:-maas-default-gateway}"
@@ -77,6 +78,7 @@ save_state() {
   tenant_json="$(oc get aitenant "$TENANT_NAME" -n "$TENANT_NAMESPACE" -o json)"
   original_oidc="$(jq -c '.spec.oidc // empty' <<<"$tenant_json")"
   original_issuer="$(jq -r '.spec.oidc.issuerUrl // empty' <<<"$tenant_json")"
+  # Keep this generated Keycloak prefix aligned with keycloakNamePrefix in maas-portal-e2e.ts.
   if [[ "$original_issuer" == https://maas-e2e-kc-* ]]; then
     fail "AITenant ${TENANT_NAMESPACE}/${TENANT_NAME} already uses a temporary MaaS Portal E2E issuer (${original_issuer}); another run may be active or need recovery"
   fi

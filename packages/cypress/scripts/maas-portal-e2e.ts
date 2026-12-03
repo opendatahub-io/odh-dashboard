@@ -19,6 +19,10 @@ type TestVariables = {
 
 const sharedEnvironmentScript = path.join(__dirname, 'maas-portal-shared-environment.sh');
 const upstreamTenantARealm = path.join(__dirname, 'realms', 'tenant-a-realm.json');
+// Keep this default aligned with TENANT_NAMESPACE in the shared environment script.
+const defaultTenantControlPlaneNamespace = 'ai-tenants';
+// Keep this prefix aligned with the temporary-issuer guard in the shared environment script.
+const keycloakNamePrefix = 'maas-e2e-kc-';
 
 const upstreamPortalIdentity = (): { organizationId: string; userGroups: string[] } => {
   const realm = JSON.parse(fs.readFileSync(upstreamTenantARealm, 'utf8')) as {
@@ -173,6 +177,7 @@ export const setupMaaSPortalE2E = (): {
   kubeconfig: string;
   portalUrl: string;
   tenantName: string;
+  tenantControlPlaneNamespace: string;
   tenantNamespace: string;
   apiGatewayName: string;
   apiGatewayNamespace: string;
@@ -184,10 +189,13 @@ export const setupMaaSPortalE2E = (): {
   const kubeconfigDirectory = path.dirname(kubeconfig);
   const setupStateFile = path.join(kubeconfigDirectory, 'keycloak-state.json');
   const suffix = randomBytes(4).toString('hex');
+  const tenantControlPlaneNamespace =
+    environment.MAAS_PORTAL_E2E_TENANT_NAMESPACE || defaultTenantControlPlaneNamespace;
   environment.MAAS_PORTAL_E2E_NAMESPACE = `maas-e2e-${suffix}`;
   environment.MAAS_PORTAL_E2E_API_GATEWAY_NAME = 'maas-default-gateway';
   environment.MAAS_PORTAL_E2E_TENANT_NAME = 'models-as-a-service';
-  environment.MAAS_PORTAL_E2E_KEYCLOAK_NAME = `maas-e2e-kc-${suffix}`;
+  environment.MAAS_PORTAL_E2E_TENANT_NAMESPACE = tenantControlPlaneNamespace;
+  environment.MAAS_PORTAL_E2E_KEYCLOAK_NAME = `${keycloakNamePrefix}${suffix}`;
   environment.MAAS_PORTAL_E2E_OIDC_CLIENT_SECRET_NAME = `maas-e2e-oidc-${suffix}`;
 
   const cleanupKubeconfig = (): void => {
@@ -220,7 +228,7 @@ export const setupMaaSPortalE2E = (): {
         'aitenant',
         environment.MAAS_PORTAL_E2E_TENANT_NAME,
         '-n',
-        'ai-tenants',
+        tenantControlPlaneNamespace,
         '-o',
         'jsonpath={.status.tenantNamespace}',
       ],
@@ -234,6 +242,7 @@ export const setupMaaSPortalE2E = (): {
       kubeconfig,
       portalUrl,
       tenantName: environment.MAAS_PORTAL_E2E_TENANT_NAME,
+      tenantControlPlaneNamespace,
       tenantNamespace,
       apiGatewayName: environment.MAAS_PORTAL_E2E_API_GATEWAY_NAME,
       apiGatewayNamespace: environment.MAAS_PORTAL_E2E_GATEWAY_NAMESPACE || 'openshift-ingress',

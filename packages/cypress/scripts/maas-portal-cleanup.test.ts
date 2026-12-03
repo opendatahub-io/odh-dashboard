@@ -13,6 +13,7 @@ const input: PortalResourceCleanup = {
   apiKeyName: 'portal-e2e-key-test',
   keyCreationAttempted: true,
   tenantName: 'test-tenant',
+  tenantControlPlaneNamespace: 'ai-tenants',
   tenantNamespace: 'ai-tenant-test',
   gatewayNamespace: 'openshift-ingress',
   portalUrl: 'https://portal.example.test/maas-portal',

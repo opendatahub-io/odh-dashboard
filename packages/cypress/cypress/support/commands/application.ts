@@ -371,9 +371,12 @@ const handleOAuthLogin = (credentials: UserAuthConfig, targetUrl: string): void 
 };
 
 Cypress.Commands.add('visitWithLogin', (relativeUrl, credentials = HTPASSWD_CLUSTER_ADMIN_USER) => {
+  const baseUrl = Cypress.config('baseUrl') || '';
+  const isLocalProxyVisit =
+    Cypress.env('E2E_PROXY') && new URL(relativeUrl, baseUrl).origin === new URL(baseUrl).origin;
   if (Cypress.env('MOCK')) {
     cy.visit(relativeUrl);
-  } else if (Cypress.env('E2E_PROXY') && !/^https?:\/\//.test(relativeUrl)) {
+  } else if (isLocalProxyVisit) {
     cy.request('POST', '/e2e-login', {
       username: credentials.USERNAME,
       password: credentials.PASSWORD,

@@ -9,6 +9,7 @@ export type PortalResourceCleanup = {
   apiKeyName: string;
   keyCreationAttempted: boolean;
   tenantName: string;
+  tenantControlPlaneNamespace: string;
   tenantNamespace: string;
   gatewayNamespace: string;
   portalUrl: string;
@@ -77,11 +78,22 @@ export const portalApiDependencies: CleanupDependencies = {
 // Use MaaS's API so key cleanup does not depend on a particular Postgres deployment.
 // DELETE revokes keys; MaaS owns physical deletion according to its retention policy.
 export const authenticatePortalUser = async (
-  input: Pick<PortalResourceCleanup, 'username' | 'password' | 'tenantName'>,
+  input: Pick<
+    PortalResourceCleanup,
+    'username' | 'password' | 'tenantName' | 'tenantControlPlaneNamespace'
+  >,
   deps: CleanupDependencies = portalApiDependencies,
 ): Promise<string> => {
   const tenant = JSON.parse(
-    deps.oc(['get', 'aitenant', input.tenantName, '-n', 'ai-tenants', '-o', 'json']),
+    deps.oc([
+      'get',
+      'aitenant',
+      input.tenantName,
+      '-n',
+      input.tenantControlPlaneNamespace,
+      '-o',
+      'json',
+    ]),
   ) as {
     status?: { tenantNamespace?: string };
     spec: {
