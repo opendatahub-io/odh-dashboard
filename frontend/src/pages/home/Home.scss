@@ -5,6 +5,18 @@
   background-color: var(--pf-t--global--background--color--secondary--default);
 }
 
+// Home's wrapper and secondary sections each tint the page surface.
+// Clear both backgrounds in Glass mode so the shared surface shows through.
+// PatternFly guidance on secondary sections in Glass:
+// https://github.com/patternfly/patternfly/issues/8724
+:where(.pf-v6-theme-glass) .odh-home-page {
+  background-color: transparent;
+
+  > .pf-v6-c-page__main-section.pf-m-secondary:not(.pf-m-no-plain-on-glass) {
+    --pf-v6-c-page__main-section--BackgroundColor: transparent;
+  }
+}
+
 // Removes the default PF Card border so section cards
 // (Task Assistant, Enable your team) appear as borderless
 // white containers on the grey page background.
