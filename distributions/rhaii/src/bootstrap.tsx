@@ -2,6 +2,7 @@ import { loadRemote } from '@module-federation/runtime';
 import type { Extension } from '@openshift/dynamic-plugin-sdk';
 import { createDistribution } from '@odh-dashboard/base-distribution';
 import { withRhaiiDeploymentWizardDefaults } from './components/RhaiiDeploymentWizardRoute';
+import { withRhaiiDeploymentsDiscovery } from './components/RhaiiDeploymentsDiscovery';
 import ServingDiscoveryBanner from './components/ServingDiscoveryBanner';
 import pluginExtensions, { featureFlags } from './distribution-extensions';
 import K8sSdkProvider from './context/K8sSdkProvider';
@@ -35,7 +36,9 @@ const start = async () => {
         }
       });
       if (remote?.default) {
-        extensions.modelServing = remote.default.map(withRhaiiDeploymentWizardDefaults);
+        extensions.modelServing = remote.default
+          .map(withRhaiiDeploymentWizardDefaults)
+          .map(withRhaiiDeploymentsDiscovery);
         resolvedFeatureFlags['model-serving-shell'] = true;
       } else {
         // eslint-disable-next-line no-console

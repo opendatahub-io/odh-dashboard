@@ -7,12 +7,19 @@ import {
   useFeatureFlag,
 } from '@openshift/dynamic-plugin-sdk';
 import { Shell } from '@odh-dashboard/base-distribution';
+import { ApplicationsPage, DeleteModal } from '@odh-dashboard/ui-core';
+import FilterToolbar from '@odh-dashboard/ui-core/components/FilterToolbar';
+import { SearchInput, Toolbar, ToolbarContent } from '@patternfly/react-core';
 import { LazyCodeRefComponent, PluginStore } from '@odh-dashboard/plugin-core';
 import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
-import { isRouteExtension } from '@odh-dashboard/plugin-core/extension-points';
+import {
+  isRouteExtension,
+  isTabRouteTabExtension,
+} from '@odh-dashboard/plugin-core/extension-points';
 import { mockLlmdResourceList, mockServingResourceList } from './mockServingResourceList';
 import ServingDiscoveryBanner from '../../components/ServingDiscoveryBanner';
 import { withRhaiiDeploymentWizardDefaults } from '../../components/RhaiiDeploymentWizardRoute';
+import { withRhaiiDeploymentsDiscovery } from '../../components/RhaiiDeploymentsDiscovery';
 import {
   DEPLOYMENT_WIZARD_PATH,
   DEPLOYMENT_WIZARD_ROUTE_PATTERN,
@@ -120,6 +127,22 @@ const DeploymentWizardProbe: FC = () => {
   );
 };
 
+const wrapDeployments = async (Deployments: FC) => {
+  const extension = withRhaiiDeploymentsDiscovery({
+    type: 'app.tab-route/tab',
+    properties: {
+      pageId: 'models-tab-page',
+      id: 'deployments',
+      component: async () => ({ default: Deployments }),
+    },
+  });
+  if (!isTabRouteTabExtension(extension)) {
+    throw new Error('Expected the Deployments tab extension');
+  }
+  const { default: RhaiiDeployments } = await extension.properties.component();
+  return RhaiiDeployments;
+};
+
 beforeEach(() => {
   jest.clearAllMocks();
   pluginStore = new PluginStore({});
@@ -135,6 +158,206 @@ afterEach(() => {
 });
 
 describe('RhaiiAreaProvider serving capability discovery', () => {
+  it.each([
+    {
+      delayedPlatform: 'KServe',
+      delayedUrl: SERVING_KSERVE_URL,
+      resourceList: mockServingResourceList('v1beta1', 'inferenceservices'),
+      firstFlags: 'llmd:true kserve:false',
+    },
+    {
+      delayedPlatform: 'LLM-d',
+      delayedUrl: SERVING_LLMD_URL,
+      resourceList: mockLlmdResourceList(),
+      firstFlags: 'llmd:false kserve:true',
+    },
+  ])(
+    'should enable Deploy model while $delayedPlatform discovery is pending',
+    async ({ delayedUrl, resourceList, firstFlags }) => {
+      const bootstrapFetch = createBootstrapFetch();
+      let resolvePlatform: (response: Response) => void = () => undefined;
+      globalThis.fetch = jest.fn<Promise<Response>, Parameters<typeof fetch>>((input) =>
+        toUrl(input) === delayedUrl
+          ? new Promise((resolve) => {
+              resolvePlatform = resolve;
+            })
+          : bootstrapFetch(input),
+      );
+      const DeploymentsProbe: FC = () => {
+        const kserve = useIsAreaAvailable(SupportedArea.K_SERVE).status;
+        const llmd = useIsAreaAvailable(SupportedArea.LLMD_SERVING).status;
+        return (
+          <>
+            <button type="button" disabled={!kserve && !llmd}>
+              Deploy model
+            </button>
+            <p>{kserve ? 'sklearn-iris' : 'No deployed models'}</p>
+          </>
+        );
+      };
+      const Deployments = await wrapDeployments(DeploymentsProbe);
+
+      render(
+        <AreaProviders initialPath={`${DEPLOYMENTS_PATH}/model-serving-demo`}>
+          <AreaFlagProbe />
+          <Deployments />
+        </AreaProviders>,
+      );
+
+      expect(await screen.findByRole('button', { name: 'Deploy model' })).toBeEnabled();
+      expect(screen.getByTestId('area-flags')).toHaveTextContent(firstFlags);
+      expect(screen.getByText('Checking model serving availability')).toBeVisible();
+      expect(
+        screen.getByText(
+          'More deployments may appear as additional serving platforms are verified.',
+        ),
+      ).toBeVisible();
+      expect(
+        screen.getByText(delayedUrl === SERVING_KSERVE_URL ? 'No deployed models' : 'sklearn-iris'),
+      ).toBeVisible();
+
+      await act(async () => resolvePlatform(jsonResponse(resourceList)));
+
+      expect(screen.getByText('sklearn-iris')).toBeVisible();
+      expect(screen.getByTestId('area-flags')).toHaveTextContent('llmd:true kserve:true');
+      expect(screen.queryByText('Checking model serving availability')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Apply now' })).not.toBeInTheDocument();
+    },
+  );
+
+  it('should preserve a Deployments filter if the second startup check finishes after typing', async () => {
+    const bootstrapFetch = createBootstrapFetch();
+    let resolveLlmd: (response: Response) => void = () => undefined;
+    globalThis.fetch = jest.fn<Promise<Response>, Parameters<typeof fetch>>((input) =>
+      toUrl(input) === SERVING_LLMD_URL
+        ? new Promise((resolve) => {
+            resolveLlmd = resolve;
+          })
+        : bootstrapFetch(input),
+    );
+
+    const FilteredDeployments: FC = () => {
+      const [name, setName] = React.useState<string>();
+      return (
+        <Toolbar>
+          <ToolbarContent>
+            <FilterToolbar
+              filterOptions={{ name: 'Name' }}
+              filterOptionRenders={{
+                name: ({ onChange, value }) => (
+                  <SearchInput
+                    aria-label="Filter by name"
+                    value={value ?? ''}
+                    onChange={(_event, nextName) => onChange(nextName)}
+                  />
+                ),
+              }}
+              filterData={{ name }}
+              onFilterUpdate={(_key, value) =>
+                setName(typeof value === 'string' ? value : value?.value)
+              }
+            />
+          </ToolbarContent>
+        </Toolbar>
+      );
+    };
+    const DeploymentsProbe: FC = () => {
+      const kserve = useIsAreaAvailable(SupportedArea.K_SERVE).status;
+      const llmd = useIsAreaAvailable(SupportedArea.LLMD_SERVING).status;
+      // A new watcher keeps the page loading until its first results arrive.
+      return (
+        <ApplicationsPage loaded={kserve && !llmd} empty={false}>
+          <FilteredDeployments />
+        </ApplicationsPage>
+      );
+    };
+
+    const Deployments = await wrapDeployments(DeploymentsProbe);
+    render(
+      <AreaProviders initialPath={`${DEPLOYMENTS_PATH}/model-serving-demo`}>
+        <Deployments />
+      </AreaProviders>,
+    );
+
+    const filter = await screen.findByRole('textbox', { name: 'Filter by name' });
+    fireEvent.input(filter, { target: { value: 'iris' } });
+    expect(screen.getByTestId('name-filter-chip')).toHaveTextContent('iris');
+
+    await act(async () => resolveLlmd(jsonResponse(mockLlmdResourceList())));
+
+    expect(screen.getByRole('textbox', { name: 'Filter by name' })).toBe(filter);
+    expect(screen.getByTestId('name-filter-chip')).toHaveTextContent('iris');
+    const applyNow = screen.getByRole('button', { name: 'Apply now' });
+    expect(screen.getByTestId('capabilities-pending-notice')).toHaveTextContent(
+      'Applying them now resets the Deployments table filters.',
+    );
+
+    fireEvent.click(applyNow);
+
+    expect(screen.getByTestId('loading-empty-state')).toBeVisible();
+    expect(screen.queryByTestId('name-filter-chip')).not.toBeInTheDocument();
+  });
+
+  it('should keep the Delete dialog open when the second startup check finishes before confirmation', async () => {
+    const bootstrapFetch = createBootstrapFetch();
+    let resolveLlmd: (response: Response) => void = () => undefined;
+    globalThis.fetch = jest.fn<Promise<Response>, Parameters<typeof fetch>>((input) =>
+      toUrl(input) === SERVING_LLMD_URL
+        ? new Promise((resolve) => {
+            resolveLlmd = resolve;
+          })
+        : bootstrapFetch(input),
+    );
+
+    const DeploymentActions: FC = () => {
+      const [deleteOpen, setDeleteOpen] = React.useState(false);
+      return (
+        <>
+          <button type="button" onClick={() => setDeleteOpen(true)}>
+            Delete
+          </button>
+          {deleteOpen && (
+            <DeleteModal
+              title="Delete deployment"
+              deleteName="sklearn-iris"
+              deleting={false}
+              onClose={() => setDeleteOpen(false)}
+              onDelete={jest.fn()}
+            >
+              Delete the model deployment.
+            </DeleteModal>
+          )}
+        </>
+      );
+    };
+    const DeploymentsProbe: FC = () => {
+      const kserve = useIsAreaAvailable(SupportedArea.K_SERVE).status;
+      const llmd = useIsAreaAvailable(SupportedArea.LLMD_SERVING).status;
+      return (
+        <ApplicationsPage loaded={kserve && !llmd} empty={false}>
+          <DeploymentActions />
+        </ApplicationsPage>
+      );
+    };
+
+    const Deployments = await wrapDeployments(DeploymentsProbe);
+    render(
+      <AreaProviders initialPath={`${DEPLOYMENTS_PATH}/model-serving-demo`}>
+        <Deployments />
+      </AreaProviders>,
+    );
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+    const dialog = screen.getByTestId('delete-modal');
+
+    await act(async () => resolveLlmd(jsonResponse(mockLlmdResourceList())));
+
+    expect(screen.getByTestId('delete-modal')).toBe(dialog);
+    expect(within(dialog).getByTestId('delete-modal-input')).toHaveValue('');
+    expect(screen.getByTestId('capabilities-pending-notice')).toBeVisible();
+    expect(screen.queryByTestId('loading-empty-state')).not.toBeInTheDocument();
+  });
+
   it('should open the wizard with the first verified platform and defer later platforms', async () => {
     const bootstrapFetch = createBootstrapFetch();
     let resolveLlmd: (response: Response) => void = () => undefined;

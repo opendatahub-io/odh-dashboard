@@ -1,8 +1,10 @@
 import React from 'react';
 import { Alert, AlertActionLink, PageSection } from '@patternfly/react-core';
+import { useMatch } from 'react-router-dom';
 import { useBootstrapState, useDiscoveryRetry } from '../context/AppBootstrapProvider';
 import { SERVING_PLATFORMS } from '../context/fetchServingCapabilities';
 import { ServingDiscoveryUpdateContext } from '../context/RhaiiAreaProvider';
+import { DEPLOYMENTS_ROUTE_PATTERN, DEPLOYMENT_WIZARD_ROUTE_PATTERN } from '../routes';
 
 const servingPlatformNames = { llmdServing: 'LLM-d', kServe: 'KServe' };
 const pendingTitle = 'New serving platforms are available';
@@ -11,9 +13,12 @@ const pendingMessage = 'New serving platforms will be enabled when you leave thi
 const ServingDiscoveryBanner: React.FC = () => {
   const { capabilities, unverifiedPlatforms } = useBootstrapState();
   const { retryDiscovery, retryingDiscovery } = useDiscoveryRetry();
-  const { initialDiscoveryPending, pending, applyNow } = React.useContext(
+  const { initialDiscoveryPending, wizardAvailability, pending, applyNow } = React.useContext(
     ServingDiscoveryUpdateContext,
   );
+  const deployments = useMatch(DEPLOYMENTS_ROUTE_PATTERN);
+  const wizard = useMatch(DEPLOYMENT_WIZARD_ROUTE_PATTERN);
+  const showPartialListMessage = deployments && !wizard && wizardAvailability === 'available';
   const hasUnverifiedPlatforms = unverifiedPlatforms.length > 0;
   const absentPlatforms = SERVING_PLATFORMS.filter(
     (platform) => !capabilities[platform] && !unverifiedPlatforms.includes(platform),
@@ -93,7 +98,11 @@ const ServingDiscoveryBanner: React.FC = () => {
       </div>
       {initialDiscoveryPending && (
         <PageSection>
-          <Alert variant="info" isInline title="Checking model serving availability" />
+          <Alert variant="info" isInline title="Checking model serving availability">
+            {showPartialListMessage && (
+              <p>More deployments may appear as additional serving platforms are verified.</p>
+            )}
+          </Alert>
         </PageSection>
       )}
       {!initialDiscoveryPending && (canRecheck || pending) && (

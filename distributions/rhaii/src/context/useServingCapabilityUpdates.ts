@@ -11,6 +11,7 @@ export type ServingDiscoveryUpdate = {
   wizardAvailability: 'available' | 'waiting' | 'unavailable';
   pending: boolean;
   applyNow?: () => void;
+  protectDeploymentsView?: () => void;
 };
 
 export const useServingCapabilityUpdates = (): {
@@ -21,13 +22,19 @@ export const useServingCapabilityUpdates = (): {
   const pluginStore = usePluginStore();
   const wizard = useMatch(DEPLOYMENT_WIZARD_ROUTE_PATTERN);
   const deployments = useMatch(DEPLOYMENTS_ROUTE_PATTERN);
+  const deploymentsPath = wizard ? undefined : deployments?.pathnameBase;
   const [appliedCapabilities, setAppliedCapabilities] = useState<ServingCapabilities>();
   const hasServingPlatform = appliedCapabilities?.kServe || appliedCapabilities?.llmdServing;
-  // A view without a serving platform can accept the first one immediately.
+  // Keep the wizard stable once it opens. Populate Deployments as startup checks finish.
   const protectedView = hasServingPlatform
-    ? wizard?.pathnameBase ?? deployments?.pathnameBase
+    ? wizard?.pathnameBase ?? (initialDiscoveryPending ? undefined : deploymentsPath)
     : undefined;
   const previousProtectedView = useRef<string>();
+  const interactedDeploymentsPath = useRef<string>();
+
+  const protectDeploymentsView = useCallback(() => {
+    interactedDeploymentsPath.current = deploymentsPath;
+  }, [deploymentsPath]);
 
   const applyCapabilities = useCallback(() => {
     pluginStore.setFeatureFlags({
@@ -47,11 +54,15 @@ export const useServingCapabilityUpdates = (): {
       isProtectedView && previousProtectedView.current === protectedView;
     previousProtectedView.current = protectedView;
 
+    if (interactedDeploymentsPath.current !== deploymentsPath) {
+      interactedDeploymentsPath.current = undefined;
+    }
+
     // Refreshing extensions can clear wizard inputs or remount the Deployments table.
-    if (capabilitiesChanged && !stayedOnProtectedView) {
+    if (capabilitiesChanged && !stayedOnProtectedView && !interactedDeploymentsPath.current) {
       applyCapabilities();
     }
-  }, [applyCapabilities, capabilitiesChanged, protectedView]);
+  }, [applyCapabilities, capabilitiesChanged, deploymentsPath, protectedView]);
 
   const pending = appliedCapabilities !== undefined && capabilitiesChanged;
   const applyNow = pending && !wizard ? applyCapabilities : undefined;
@@ -67,8 +78,9 @@ export const useServingCapabilityUpdates = (): {
       wizardAvailability,
       pending,
       applyNow,
+      protectDeploymentsView: initialDiscoveryPending ? protectDeploymentsView : undefined,
     }),
-    [initialDiscoveryPending, wizardAvailability, pending, applyNow],
+    [initialDiscoveryPending, wizardAvailability, pending, applyNow, protectDeploymentsView],
   );
 
   return { appliedCapabilities, discoveryUpdate };
