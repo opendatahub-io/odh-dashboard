@@ -509,15 +509,22 @@ describe('RhaiiAreaProvider serving capability discovery', () => {
         '/api/k8s/apis': jsonResponse({ kind: 'APIGroupList', apiVersion: 'v1', groups: [] }),
       });
       let llmdRequests = 0;
-      globalThis.fetch = jest.fn<Promise<Response>, Parameters<typeof fetch>>((input, options) =>
-        toUrl(input) === SERVING_LLMD_URL && llmdRequests++ === 0
-          ? new Promise((_resolve, reject) => {
-              options?.signal?.addEventListener('abort', () =>
-                reject(new DOMException('', 'AbortError')),
-              );
-            })
-          : bootstrapFetch(input),
-      );
+      let resolveRetry: (response: Response) => void = () => undefined;
+      globalThis.fetch = jest.fn<Promise<Response>, Parameters<typeof fetch>>((input, options) => {
+        if (toUrl(input) !== SERVING_LLMD_URL) {
+          return bootstrapFetch(input);
+        }
+        if (llmdRequests++ === 0) {
+          return new Promise((_resolve, reject) => {
+            options?.signal?.addEventListener('abort', () =>
+              reject(new DOMException('', 'AbortError')),
+            );
+          });
+        }
+        return new Promise((resolve) => {
+          resolveRetry = resolve;
+        });
+      });
 
       render(
         <AreaProviders initialPath={DEPLOYMENT_WIZARD_PATH}>
@@ -525,12 +532,21 @@ describe('RhaiiAreaProvider serving capability discovery', () => {
           <DeploymentWizardProbe />
         </AreaProviders>,
       );
-      await screen.findByText('Checking model serving availability');
+      expect(
+        await screen.findByText('Checking the serving APIs required to open this wizard.'),
+      ).toBeVisible();
+      expect(screen.getByRole('progressbar')).toBeVisible();
       await act(async () => {
         jest.advanceTimersByTime(DASHBOARD_NAMESPACE_TIMEOUT_MS);
       });
 
       const retry = screen.getByRole('button', { name: 'Retry' });
+      expect(
+        screen.getByText(
+          'The required serving APIs could not be verified. Select Retry in the banner above.',
+        ),
+      ).toBeVisible();
+      expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
       expect(screen.queryByText('Deployment wizard')).not.toBeInTheDocument();
       expect(
         screen.queryByRole('heading', { name: 'Model serving is unavailable' }),
@@ -539,7 +555,14 @@ describe('RhaiiAreaProvider serving capability discovery', () => {
 
       fireEvent.click(retry);
 
+      expect(
+        screen.getByText('Checking the serving APIs required to open this wizard.'),
+      ).toBeVisible();
+      expect(screen.getByRole('progressbar')).toBeVisible();
+      await act(async () => resolveRetry(jsonResponse(mockLlmdResourceList())));
+
       expect(await screen.findByText('Deployment wizard')).toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: 'Waiting for model serving' })).toBeNull();
       expect(screen.getByTestId('area-flags')).toHaveTextContent('llmd:true kserve:false');
     } finally {
       jest.useRealTimers();

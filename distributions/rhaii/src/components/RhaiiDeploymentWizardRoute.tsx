@@ -1,8 +1,9 @@
 import React, { type FC, type PropsWithChildren } from 'react';
 import { Link, Navigate, useLocation } from 'react-router-dom';
-import { EmptyState, EmptyStateBody, EmptyStateFooter } from '@patternfly/react-core';
+import { EmptyState, EmptyStateBody, EmptyStateFooter, Spinner } from '@patternfly/react-core';
 import type { Extension } from '@openshift/dynamic-plugin-sdk';
 import { isRouteExtension } from '@odh-dashboard/plugin-core/extension-points';
+import { useDiscoveryRetry } from '../context/AppBootstrapProvider';
 import { ServingDiscoveryUpdateContext } from '../context/RhaiiAreaProvider';
 import { DEPLOYMENT_WIZARD_ROUTE_PATTERN, DEPLOYMENTS_PATH } from '../routes';
 import { isRecord } from '../utils/typeGuards';
@@ -12,9 +13,25 @@ import { isRecord } from '../utils/typeGuards';
 // changes and RHAII enables saved connection lookup.
 const DeploymentWizardDefaults: FC<PropsWithChildren> = ({ children }) => {
   const { pathname, search, hash, state } = useLocation();
-  const { wizardAvailability } = React.useContext(ServingDiscoveryUpdateContext);
+  const { initialDiscoveryPending, wizardAvailability } = React.useContext(
+    ServingDiscoveryUpdateContext,
+  );
+  const { retryingDiscovery } = useDiscoveryRetry();
   if (wizardAvailability === 'waiting') {
-    return null;
+    const checking = initialDiscoveryPending || retryingDiscovery;
+    return (
+      <EmptyState
+        headingLevel="h2"
+        icon={checking ? Spinner : undefined}
+        titleText="Waiting for model serving"
+      >
+        <EmptyStateBody>
+          {checking
+            ? 'Checking the serving APIs required to open this wizard.'
+            : 'The required serving APIs could not be verified. Select Retry in the banner above.'}
+        </EmptyStateBody>
+      </EmptyState>
+    );
   }
   if (wizardAvailability === 'unavailable') {
     return (
