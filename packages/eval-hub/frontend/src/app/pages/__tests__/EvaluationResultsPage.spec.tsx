@@ -11,6 +11,7 @@ const { render } = setupTrackingTest();
 const mockMlflowMount = jest.fn();
 const mockMlflowUnmount = jest.fn();
 const mockJob = mockCollectionEvaluationJob();
+let mockJobResponse = mockJob;
 mockJob.resource.mlflow_experiment_id = 'experiment-1';
 mockJob.results.benchmarks![0].mlflow_run_id = 'run-1';
 mockJob.results.benchmarks![1].mlflow_run_id = 'run-3';
@@ -42,7 +43,7 @@ jest.mock('@odh-dashboard/ui-core', () => ({
 }));
 
 jest.mock('~/app/hooks/useEvaluationJob', () => ({
-  useEvaluationJob: () => [mockJob, true, undefined],
+  useEvaluationJob: () => [mockJobResponse, true, undefined],
 }));
 
 jest.mock('~/app/hooks/useProviders', () => ({
@@ -80,6 +81,7 @@ jest.mock('~/app/components/MlflowRunTabs', () => {
 describe('EvaluationResultsPage', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockJobResponse = mockJob;
   });
 
   it('should pass the selected run to the same MLflow loader', () => {
@@ -124,5 +126,31 @@ describe('EvaluationResultsPage', () => {
 
     expect(mockMlflowMount).toHaveBeenCalledTimes(1);
     expect(mockMlflowUnmount).not.toHaveBeenCalled();
+  });
+
+  it('should keep the selected category when the job refreshes', () => {
+    const renderPage = () => (
+      <MemoryRouter initialEntries={['/evaluation/test-project/results/eval-job-collection-001']}>
+        <Routes>
+          <Route path="/evaluation/:namespace/results/:jobId" element={<EvaluationResultsPage />} />
+        </Routes>
+      </MemoryRouter>
+    );
+    const { rerender } = render(renderPage());
+
+    fireEvent.click(screen.getByTestId('collection-category-tab-truthfulness'));
+    expect(screen.getByTestId('benchmark-details-truthfulqa_mc1-1')).toBeInTheDocument();
+
+    // Polling returns a new job and benchmark array even when their values are unchanged.
+    mockJobResponse = {
+      ...mockJob,
+      benchmarks: mockJob.benchmarks!.map((benchmark) => ({ ...benchmark })),
+    };
+    rerender(renderPage());
+
+    expect(screen.getByTestId('benchmark-details-truthfulqa_mc1-1')).toBeInTheDocument();
+    expect(
+      screen.queryByTestId('benchmark-details-harmful_request_refusal-0'),
+    ).not.toBeInTheDocument();
   });
 });

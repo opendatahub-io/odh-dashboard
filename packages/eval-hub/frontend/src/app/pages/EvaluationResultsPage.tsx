@@ -114,9 +114,12 @@ const EvaluationResultsPage: React.FC = () => {
     } else {
       setSelectedBenchmarkKey(null);
     }
+  }, [benchmarkKeys]);
+
+  React.useEffect(() => {
     setSelectedCategoryKey(null);
     setShowAllBenchmarks(false);
-  }, [benchmarkKeys, jobId]);
+  }, [jobId]);
 
   const visibleBenchmarkIndices = benchmarks
     .map((_, index) => index)
