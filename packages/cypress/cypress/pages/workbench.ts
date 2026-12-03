@@ -15,10 +15,6 @@ class SelectStorageClass {
     cy.findByRole('option', { name: matcher, hidden: true }).click();
   }
 
-  findStorageClassOption(name: string | RegExp) {
-    return cy.findByRole('option', { name, hidden: true });
-  }
-
   findSelectStorageClassLabel(name: string | RegExp, accessMode: AccessMode) {
     return cy.findByRole('option', { name, hidden: true }).findByTestId(`${accessMode}-label`);
   }
@@ -161,12 +157,6 @@ class EnvironmentVariableTypeField extends Contextual<HTMLElement> {
 
   findAnotherKeyValuePairButton() {
     return this.find().findByTestId('another-key-value-pair-button');
-  }
-
-  findExistingSecretOption(name: string) {
-    return this.find()
-      .findByTestId('env-existing-secret-toggle')
-      .findDropdownItemByTestId(`env-existing-secret-option-${name}`);
   }
 }
 

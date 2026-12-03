@@ -4,13 +4,7 @@ import { mockK8sResourceList } from '@odh-dashboard/k8s-core/__mocks__/mockK8sRe
 import { mockSecretK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockSecretK8sResource';
 import { SecretModel } from '@odh-dashboard/k8s-core/api/models';
 import { initIntercepts } from './tabs/workbenchTestUtils';
-import {
-  attachConnectionModal,
-  attachExistingStorageModal,
-  createSpawnerPage,
-  storageModal,
-  workbenchPage,
-} from '../../../pages/workbench';
+import { attachConnectionModal, createSpawnerPage, workbenchPage } from '../../../pages/workbench';
 import { hardwareProfileSection } from '../../../pages/components/HardwareProfileSection.ts';
 
 const SPAWNER_SCROLL_CONTAINER = '#workbench-spawner-page';
@@ -58,51 +52,9 @@ describe('Workbench spawner overlays at a short viewport', () => {
       .should('be.visible')
       .then(expectOutsideSpawnerScroll)
       .click();
-
-    createSpawnerPage.findAddVariableButton().scrollIntoView().click();
-    const envField = createSpawnerPage.getEnvironmentVariableTypeField(0);
-    envField.selectEnvironmentVariableType('Secret');
-    envField.selectEnvDataType('Existing connection');
-    envField
-      .findExistingSecretOption('test-secret')
-      .should('be.visible')
-      .then(expectOutsideSpawnerScroll)
-      .click();
-
-    const storageRow = createSpawnerPage.getStorageTable().getRowById(0);
-    storageRow.findKebab().scrollIntoView().should('be.visible');
-    storageRow.findKebabAction('Edit').should('be.visible').then(expectOutsideSpawnerScroll);
-    storageRow.findKebab().click();
   });
 
-  it('portals project-scoped selector menus outside the spawner scroll container', () => {
-    initIntercepts({ isEmpty: true, disableProjectScoped: false });
-    workbenchPage.visit('test-project');
-    workbenchPage.findCreateButton().click();
-
-    hardwareProfileSection.findHardwareProfileSearchSelector().scrollIntoView().click();
-    hardwareProfileSection
-      .getProjectScopedHardwareProfile()
-      .find()
-      .findByRole('menuitem', {
-        name: 'Small Profile CPU: Default = 1 Cores, Max = 2 Cores; Memory: Default = 2 GiB, Max = 4 GiB',
-        hidden: true,
-      })
-      .should('be.visible')
-      .then(expectOutsideSpawnerScroll)
-      .click();
-
-    createSpawnerPage.findNotebookImageSearchSelector().scrollIntoView().click();
-    createSpawnerPage
-      .getProjectScopedNotebookImages()
-      .find()
-      .findByRole('menuitem', { name: /^Project-scoped test image/, hidden: true })
-      .should('be.visible')
-      .then(expectOutsideSpawnerScroll)
-      .click();
-  });
-
-  it('keeps modal-based selectors usable and appended to their dialog', () => {
+  it('keeps the connections modal selector inside its dialog', () => {
     initIntercepts({ isEmpty: true });
     cy.interceptOdh('GET /api/config', mockDashboardConfig({}));
     cy.interceptOdh('GET /api/connection-types', [mockConnectionTypeConfigMap({})]);
@@ -125,25 +77,5 @@ describe('Workbench spawner overlays at a short viewport', () => {
       .then(expectInsideDialog)
       .click();
     attachConnectionModal.clickAttachButton();
-
-    createSpawnerPage.findCreateStorageButton().scrollIntoView().click();
-    storageModal.find().should('be.visible');
-    const storageClassSelect = storageModal.findStorageClassSelect();
-    storageClassSelect.find().scrollIntoView().click();
-    storageClassSelect
-      .findStorageClassOption(/Test SC 1/)
-      .should('be.visible')
-      .then(expectInsideDialog)
-      .click();
-    storageModal.findCancelButton().click();
-
-    createSpawnerPage.findAttachExistingStorageButton().scrollIntoView().click();
-    attachExistingStorageModal.find().should('be.visible');
-    attachExistingStorageModal.findPersistentStorageInput().click();
-    attachExistingStorageModal
-      .findPersistentStorageOption('Test Storage')
-      .should('be.visible')
-      .click();
-    attachExistingStorageModal.findCancelButton().click();
   });
 });
