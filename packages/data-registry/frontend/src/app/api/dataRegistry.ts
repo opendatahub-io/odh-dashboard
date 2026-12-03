@@ -19,6 +19,7 @@ import {
   PiiStatus,
   StructuredFormat,
   UnstructuredFormat,
+  AssetResponse,
 } from '~/app/types';
 import { URL_PREFIX, BFF_API_VERSION } from '~/app/utilities/const';
 import { connectionRefSchema } from '~/app/schemas/connection.schema';
@@ -96,11 +97,22 @@ const assetListResponseSchema = z.object({
   assets: z.array(structuredAssetResponseSchema),
 });
 
+const movedAssetResponseSchema = z.union([
+  structuredAssetResponseSchema,
+  unstructuredAssetResponseSchema,
+]);
+
 const namespaceSchema = z.array(z.string()).min(1).max(1);
 
 const namespaceResponseSchema = z.object({
   namespace: namespaceSchema,
   properties: z.record(z.string(), z.string()),
+});
+
+const updateNamespacePropertiesResponseSchema = z.object({
+  updated: z.array(z.string()),
+  removed: z.array(z.string()),
+  missing: z.array(z.string()),
 });
 
 const listNamespacesResponseSchema = z.object({
@@ -358,6 +370,53 @@ export const deleteCollection = (
   opts: APIOptions = {},
 ): Promise<void> => remove(`/${encodedPath(project)}/namespaces/${encodedPath(collection)}`, opts);
 
+export const renameCollection = (
+  project: string,
+  collection: string,
+  newNamespace: string,
+  opts: APIOptions = {},
+): Promise<NamespaceResponse> =>
+  create(
+    `/${encodedPath(project)}/namespaces/${encodedPath(collection)}/rename`,
+    asRequestBody({ newNamespace: [newNamespace] }),
+    opts,
+    namespaceResponseSchema,
+  );
+
+export type UpdateCollectionPropertiesRequest = {
+  updates?: Record<string, string>;
+  removals?: string[];
+};
+
+export const updateCollectionProperties = (
+  project: string,
+  collection: string,
+  data: UpdateCollectionPropertiesRequest,
+  opts: APIOptions = {},
+): Promise<{ updated: string[]; removed: string[]; missing: string[] }> =>
+  create(
+    `/${encodedPath(project)}/namespaces/${encodedPath(collection)}/properties`,
+    asRequestBody(data),
+    opts,
+    updateNamespacePropertiesResponseSchema,
+  );
+
+export const moveAsset = (
+  project: string,
+  collection: string,
+  name: string,
+  destinationNamespace: string,
+  opts: APIOptions = {},
+): Promise<AssetResponse> =>
+  create(
+    `/${encodedPath(project)}/namespaces/${encodedPath(collection)}/assets/${encodeURIComponent(
+      name,
+    )}/move`,
+    asRequestBody({ destinationNamespace: [destinationNamespace] }),
+    opts,
+    movedAssetResponseSchema,
+  );
+
 // Assets (generic tables)
 
 export const fetchAssets = (
@@ -571,6 +630,11 @@ export const isConflictError = (error: unknown): boolean => {
   }
   return error instanceof Error && /(?:already exists|conflict|not empty)/i.test(error.message);
 };
+
+export const isMissingRouteError = (error: unknown): boolean =>
+  error instanceof Error && getErrorCode(error) === 404 && !/does not exist/i.test(error.message);
+
+export const isNotFoundError = (error: unknown): boolean => getErrorCode(error) === 404;
 
 export const isConnectionError = (error: unknown): boolean =>
   getErrorCode(error) === undefined &&

@@ -23,7 +23,7 @@ import { useAssets } from '~/app/hooks/useAssets';
 import { useConnections } from '~/app/hooks/useConnections';
 import { useLabels } from '~/app/hooks/useLabels';
 import { is503Error, is403Error, isConnectionError } from '~/app/api/dataRegistry';
-import { useDataRegistryAccess } from '~/app/utilities/access';
+import { hasDataRegistryWriteAccess, useDataRegistryAccess } from '~/app/utilities/access';
 import RegistryAccessAlert from '~/app/components/RegistryAccessAlert';
 import RegistryTable from '~/app/components/RegistryTable';
 import ManageCollectionsModal from '~/app/components/ManageCollectionsModal';
@@ -397,6 +397,7 @@ const DataRegistryPage: React.FC = () => {
             connectionsLoaded={connectionsLoaded}
             connectionsError={connectionsError}
             project={selectedProject}
+            collections={collectionNames}
             onManageCollections={(onReturnToEdit) => {
               setReturnToRegisterData(false);
               if (!collectionsError) {
@@ -421,6 +422,7 @@ const DataRegistryPage: React.FC = () => {
             }}
             onRetry={handleRefresh}
             access={access}
+            hasWriteAccess={hasDataRegistryWriteAccess(assetsError, collectionsError)}
           />
           <ManageCollectionsModal
             isOpen={isCollectionsModalOpen}

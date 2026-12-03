@@ -6,6 +6,7 @@ import {
   BreadcrumbItem,
   Button,
   Dropdown,
+  DropdownItem,
   DropdownList,
   EmptyState,
   EmptyStateBody,
@@ -23,22 +24,25 @@ import { useGenericTable } from '~/app/hooks/useGenericTable';
 import { useVolume } from '~/app/hooks/useVolume';
 import { useConnections } from '~/app/hooks/useConnections';
 import { useAssets } from '~/app/hooks/useAssets';
+import { useCollections } from '~/app/hooks/useCollections';
 import { useLabels } from '~/app/hooks/useLabels';
 import { deleteGenericTable, deleteVolume } from '~/app/api/dataRegistry';
 import {
+  hasDataRegistryWriteAccess,
   registryAccessBlockReason,
   registryPermissionTooltip,
   useDataRegistryAccess,
 } from '~/app/utilities/access';
 import { GuardedDropdownItem } from '~/app/components/AccessAction';
 import RegistryAccessAlert from '~/app/components/RegistryAccessAlert';
-import { browseUrl } from '~/app/utilities/routes';
+import { assetDetailUrl, browseUrl } from '~/app/utilities/routes';
 import { getAssetDetailConnectionWarnings } from '~/app/utilities/connectionUtils';
 import { useNotification } from '~/app/hooks/useNotification';
 import { useDataRegistryTrackEvent } from '~/app/hooks/useDataRegistryTrackEvent';
 import { DATA_REGISTRY_EVENT_NAMES } from '~/app/utilities/tracking';
 import DeleteAssetModal from '~/app/components/DeleteAssetModal';
 import EditAssetModal from '~/app/components/EditAssetModal';
+import MoveAssetModal from '~/app/components/MoveAssetModal';
 import ManageCollectionsModal from '~/app/components/ManageCollectionsModal';
 import ManageLabelsModal from '~/app/components/ManageLabelsModal';
 import TableDetailView from './TableDetailView';
@@ -67,7 +71,11 @@ const TableDetailPage: React.FC = () => {
     isVolume ? collection : undefined,
     isVolume ? name : undefined,
   );
-  const [assets, assetsLoaded, , assetsRefresh] = useAssets(project || '');
+  const [assets, assetsLoaded, assetsError, assetsRefresh, collectionNames] = useAssets(
+    project || '',
+  );
+  const [, , collectionsError] = useCollections(project || '', assets, collectionNames);
+  const hasWriteAccess = hasDataRegistryWriteAccess(assetsError, collectionsError);
   const hasExistingDchConnectionReferences =
     assetsLoaded && assets.some((assetItem) => assetItem.rawAsset?.connection_ref?.type === 'dch');
   const [labels, , , labelsRefresh] = useLabels(project || '');
@@ -107,6 +115,7 @@ const TableDetailPage: React.FC = () => {
 
   const [isActionsOpen, setIsActionsOpen] = React.useState(false);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = React.useState(false);
+  const [isMoveModalOpen, setIsMoveModalOpen] = React.useState(false);
   const [isEditModalOpen, setIsEditModalOpen] = React.useState(false);
   const [returnToEditModal, setReturnToEditModal] = React.useState(false);
   const [isManageCollectionsOpen, setIsManageCollectionsOpen] = React.useState(false);
@@ -293,6 +302,18 @@ const TableDetailPage: React.FC = () => {
           >
             Edit
           </GuardedDropdownItem>
+          <DropdownItem
+            key="move"
+            onClick={() => {
+              if (hasWriteAccess) {
+                setIsMoveModalOpen(true);
+              }
+            }}
+            isDisabled={!hasWriteAccess}
+            data-testid="asset-action-move"
+          >
+            Move
+          </DropdownItem>
           <Divider component="li" />
           <GuardedDropdownItem
             onSelect={() => {
@@ -315,6 +336,20 @@ const TableDetailPage: React.FC = () => {
           </GuardedDropdownItem>
         </DropdownList>
       </Dropdown>
+      {isMoveModalOpen && project && collection && name ? (
+        <MoveAssetModal
+          isOpen={isMoveModalOpen}
+          project={project}
+          assetName={name}
+          sourceCollection={collection}
+          collections={collectionNames}
+          onClose={() => setIsMoveModalOpen(false)}
+          onMoved={(destination) => {
+            setIsMoveModalOpen(false);
+            navigate(assetDetailUrl(project, destination, name, isVolume ? 'volume' : 'table'));
+          }}
+        />
+      ) : null}
       {isDeleteModalOpen && name ? (
         <DeleteAssetModal
           assetName={displayName}

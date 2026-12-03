@@ -6,8 +6,10 @@ import {
   Button,
   Content,
   Dropdown,
+  DropdownItem,
   DropdownList,
   Divider,
+  Tooltip,
   EmptyState,
   EmptyStateBody,
   EmptyStateFooter,
@@ -21,10 +23,12 @@ import { EllipsisVIcon, SearchIcon } from '@patternfly/react-icons';
 import ApplicationsPage from '~/app/components/ApplicationsPage';
 import { useCollectionDetail } from '~/app/hooks/useCollectionDetail';
 import { useAssets } from '~/app/hooks/useAssets';
+import { useCollections } from '~/app/hooks/useCollections';
 import { useLabels } from '~/app/hooks/useLabels';
-import { browseUrl } from '~/app/utilities/routes';
+import { browseUrl, collectionDetailUrl } from '~/app/utilities/routes';
 import {
   canManageRegistryResources,
+  hasDataRegistryWriteAccess,
   registryAccessBlockReason,
   registryPermissionTooltip,
   useDataRegistryAccess,
@@ -33,15 +37,17 @@ import { GuardedDropdownItem } from '~/app/components/AccessAction';
 import RegistryAccessAlert from '~/app/components/RegistryAccessAlert';
 import DeleteCollectionModal from '~/app/components/DeleteCollectionModal';
 import ManageCollectionsModal from '~/app/components/ManageCollectionsModal';
+import RenameCollectionModal from '~/app/components/RenameCollectionModal';
 import ManageLabelsModal from '~/app/components/ManageLabelsModal';
 import RegisterDataModal from '~/app/components/RegisterDataModal';
 import type { CollectionInfo } from '~/app/hooks/useCollections';
 import { useDataRegistryTrackEvent } from '~/app/hooks/useDataRegistryTrackEvent';
 import { DATA_REGISTRY_EVENT_NAMES } from '~/app/utilities/tracking';
 import {
+  COLLECTION_DELETE_WITH_ASSETS_MESSAGE,
   DEFAULT_COLLECTION_DELETE_MESSAGE,
   DEFAULT_COLLECTION_NAME,
-  NON_EMPTY_COLLECTION_DELETE_MESSAGE,
+  DEFAULT_COLLECTION_RENAME_MESSAGE,
 } from '~/app/utilities/collectionConstants';
 import CollectionDetailView from './CollectionDetailView';
 
@@ -52,12 +58,17 @@ const CollectionDetailPage: React.FC = () => {
   }>();
   const navigate = useNavigate();
   const trackEvent = useDataRegistryTrackEvent();
+  const pendingCollectionRename = React.useRef<string | null>(null);
 
   const [collectionDetail, loaded, loadError, refresh] = useCollectionDetail(project, collection);
-  const [assets, assetsLoaded, , assetsRefresh, collectionNames] = useAssets(project || '');
+  const [assets, assetsLoaded, assetsError, assetsRefresh, collectionNames] = useAssets(
+    project || '',
+  );
+  const [, , collectionsError] = useCollections(project || '', assets, collectionNames);
   const [labels, , , labelsRefresh] = useLabels(project || '');
   const [isActionsOpen, setIsActionsOpen] = React.useState(false);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = React.useState(false);
+  const [isRenameModalOpen, setIsRenameModalOpen] = React.useState(false);
   const [isManageCollectionsOpen, setIsManageCollectionsOpen] = React.useState(false);
   const [isManageLabelsOpen, setIsManageLabelsOpen] = React.useState(false);
   const [isRegisterDataOpen, setIsRegisterDataOpen] = React.useState(false);
@@ -79,6 +90,7 @@ const CollectionDetailPage: React.FC = () => {
     access.delete,
     registryPermissionTooltip('delete', 'this collection'),
   );
+  const hasWriteAccess = hasDataRegistryWriteAccess(assetsError, loadError, collectionsError);
 
   const handleRefresh = React.useCallback(async () => {
     await Promise.all([refresh(), assetsRefresh(), labelsRefresh()]);
@@ -86,12 +98,17 @@ const CollectionDetailPage: React.FC = () => {
 
   const handleCollectionsModalClose = React.useCallback(async () => {
     setIsManageCollectionsOpen(false);
+    const nextName = pendingCollectionRename.current;
+    pendingCollectionRename.current = null;
     if (returnToRegisterData) {
       await assetsRefresh();
       setReturnToRegisterData(false);
       setIsRegisterDataOpen(true);
     }
-  }, [assetsRefresh, returnToRegisterData]);
+    if (nextName && project) {
+      navigate(collectionDetailUrl(project, nextName));
+    }
+  }, [assetsRefresh, navigate, project, returnToRegisterData]);
 
   const handleLabelsModalClose = React.useCallback(() => {
     setIsManageLabelsOpen(false);
@@ -108,16 +125,20 @@ const CollectionDetailPage: React.FC = () => {
   const displayName = collection || 'Loading...';
   const hasAssets = (collectionDetail?.assets.length ?? 0) > 0;
   const isDefaultCollection = collection === DEFAULT_COLLECTION_NAME;
-  const isDeleteDisabled = hasAssets || isDefaultCollection;
+  const isDeleteDisabled = isDefaultCollection;
 
   // Convert CollectionDetail to CollectionInfo for the DeleteCollectionModal
   const collectionInfo: CollectionInfo | null = collectionDetail
     ? {
         name: collectionDetail.name,
         description: collectionDetail.description,
-        assetNames: collectionDetail.assets.map((a) => a.name),
-        tableCount: collectionDetail.structuredCount,
-        volumeCount: collectionDetail.unstructuredCount,
+        assetNames: collectionDetail.assets.map((asset) => asset.name),
+        assets: collectionDetail.assets.map((asset) => ({
+          name: asset.name,
+          assetType: asset.assetType,
+        })),
+        tableCount: collectionDetail.assets.filter((asset) => asset.assetType === 'table').length,
+        volumeCount: collectionDetail.assets.filter((asset) => asset.assetType === 'volume').length,
       }
     : null;
 
@@ -187,27 +208,54 @@ const CollectionDetailPage: React.FC = () => {
           >
             Manage collections
           </GuardedDropdownItem>
+          <Tooltip
+            content={
+              !hasWriteAccess
+                ? 'You do not have permission to modify data registry resources'
+                : isDefaultCollection
+                  ? DEFAULT_COLLECTION_RENAME_MESSAGE
+                  : 'Rename this collection'
+            }
+          >
+            <DropdownItem
+              key="rename"
+              onClick={() => {
+                if (!isDefaultCollection && hasWriteAccess) {
+                  setIsRenameModalOpen(true);
+                }
+              }}
+              isAriaDisabled={isDefaultCollection}
+              isDisabled={!hasWriteAccess}
+              data-testid="collection-action-rename"
+            >
+              Rename collection
+            </DropdownItem>
+          </Tooltip>
           <Divider component="li" />
-          <GuardedDropdownItem
-            onSelect={() => {
-              if (deleteAccessReason || isDeleteDisabled) {
-                return;
-              }
-              setIsDeleteModalOpen(true);
-            }}
-            reason={
+          <Tooltip
+            content={
               deleteAccessReason ??
               (isDefaultCollection
                 ? DEFAULT_COLLECTION_DELETE_MESSAGE
                 : hasAssets
-                  ? NON_EMPTY_COLLECTION_DELETE_MESSAGE
-                  : undefined)
+                  ? COLLECTION_DELETE_WITH_ASSETS_MESSAGE
+                  : 'Delete this collection')
             }
-            isDanger
-            testId="collection-action-delete"
           >
-            Delete collection
-          </GuardedDropdownItem>
+            <DropdownItem
+              key="delete"
+              onClick={() => {
+                if (!deleteAccessReason && !isDeleteDisabled) {
+                  setIsDeleteModalOpen(true);
+                }
+              }}
+              isAriaDisabled={Boolean(deleteAccessReason) || isDeleteDisabled}
+              isDanger
+              data-testid="collection-action-delete"
+            >
+              Delete collection
+            </DropdownItem>
+          </Tooltip>
         </DropdownList>
       </Dropdown>
       {isDeleteModalOpen && project && collectionInfo ? (
@@ -220,12 +268,29 @@ const CollectionDetailPage: React.FC = () => {
           onClose={() => setIsDeleteModalOpen(false)}
         />
       ) : null}
+      {isRenameModalOpen && project && collection ? (
+        <RenameCollectionModal
+          isOpen={isRenameModalOpen}
+          project={project}
+          collectionName={collection}
+          onClose={() => setIsRenameModalOpen(false)}
+          onRenamed={(_previousName, nextName) => {
+            setIsRenameModalOpen(false);
+            navigate(collectionDetailUrl(project, nextName));
+          }}
+        />
+      ) : null}
       {isManageCollectionsOpen && project ? (
         <ManageCollectionsModal
           isOpen={isManageCollectionsOpen}
           project={project}
           access={access}
           onRefresh={handleRefresh}
+          onCollectionRenamed={(previousName, nextName) => {
+            if (previousName === collection) {
+              pendingCollectionRename.current = nextName;
+            }
+          }}
           onClose={handleCollectionsModalClose}
         />
       ) : null}
@@ -331,6 +396,9 @@ const CollectionDetailPage: React.FC = () => {
           <CollectionDetailView
             collection={collectionDetail}
             project={project}
+            collections={collectionNames}
+            hasWriteAccess={hasWriteAccess}
+            onAssetMoved={handleRefresh}
             onRegisterData={() => {
               if (registerReason) {
                 return;

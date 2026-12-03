@@ -1,6 +1,12 @@
 import React from 'react';
 import { NotReadyError, useFetchState, type FetchStateCallbackPromise } from 'mod-arch-core';
+import { is403Error } from '~/app/api/dataRegistry';
 import { getRegistryAccess, type RegistryPermissions } from '~/app/api/k8s';
+
+// Rename, move, and inline collection edit still infer write access from read errors.
+// Those actions landed separately from the registry permission response.
+export const hasDataRegistryWriteAccess = (...errors: Array<Error | undefined>): boolean =>
+  !errors.some((error) => is403Error(error));
 
 export const CHECKING_ACCESS_MESSAGE = 'Checking access…';
 export const UNABLE_TO_CHECK_PERMISSIONS_MESSAGE = 'Unable to check permissions';

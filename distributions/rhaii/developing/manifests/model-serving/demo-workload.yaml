@@ -53,4 +53,4 @@ roleRef:
 subjects:
   - kind: ServiceAccount
     name: rhaii-dashboard
-    namespace: opendatahub
+    namespace: redhat-ods-applications

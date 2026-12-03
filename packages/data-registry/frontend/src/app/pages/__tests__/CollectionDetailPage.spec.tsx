@@ -124,7 +124,7 @@ describe('CollectionDetailPage', () => {
       within(menu)
         .getAllByRole('menuitem')
         .map((item) => item.textContent.trim()),
-    ).toEqual(['Register data', 'Manage collections', 'Delete collection']);
+    ).toEqual(['Register data', 'Manage collections', 'Rename collection', 'Delete collection']);
     expect(screen.getByTestId('collection-action-delete')).toHaveClass('pf-m-danger');
     expect(menu.querySelector('.pf-v6-c-divider')).toBeInTheDocument();
   });
@@ -142,7 +142,7 @@ describe('CollectionDetailPage', () => {
     expect(deleteAction).toHaveClass('pf-m-aria-disabled');
   });
 
-  it('should explain that assets must be removed before deleting a non-default collection', async () => {
+  it('should explain that deleting a non-default collection also deletes its registry records', async () => {
     const user = userEvent.setup();
     const nonDefaultCollection: CollectionDetail = {
       ...mockCollectionDetail,
@@ -162,13 +162,14 @@ describe('CollectionDetailPage', () => {
 
     fireEvent.click(screen.getByTestId('collection-actions-toggle'));
 
-    const deleteAction = within(screen.getByTestId('collection-action-delete')).getByRole(
-      'menuitem',
-    );
-    expect(deleteAction).toHaveAttribute('aria-disabled', 'true');
+    const deleteAction = screen.getByTestId('collection-action-delete');
+    expect(deleteAction).not.toHaveClass('pf-m-aria-disabled');
+    expect(screen.getByTestId('collection-action-rename')).not.toHaveClass('pf-m-aria-disabled');
     await user.hover(deleteAction);
     expect(
-      await screen.findByText('Remove all associated assets to delete this collection'),
+      await screen.findByText(
+        'Delete collection and its registry records. Storage files remain intact.',
+      ),
     ).toBeInTheDocument();
   });
 
@@ -198,9 +199,7 @@ describe('CollectionDetailPage', () => {
     );
     expect(deleteAction).toHaveAttribute('aria-disabled', 'true');
     await user.hover(deleteAction);
-    expect(
-      await screen.findByText('The default collection cannot be deleted.'),
-    ).toBeInTheDocument();
+    expect(await screen.findByText("You can't delete the default collection.")).toBeInTheDocument();
   });
 
   it('should enable delete action when collection is empty', () => {

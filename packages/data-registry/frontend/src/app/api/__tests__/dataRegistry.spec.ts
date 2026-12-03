@@ -4,6 +4,7 @@ import {
   is403Error,
   isConflictError,
   isConnectionError,
+  isNotFoundError,
 } from '~/app/api/dataRegistry';
 
 describe('Error type guards', () => {
@@ -79,6 +80,17 @@ describe('Error type guards', () => {
       expect(isConnectionError('not an error')).toBe(false);
       expect(isConnectionError(null)).toBe(false);
       expect(isConnectionError(undefined)).toBe(false);
+    });
+  });
+
+  describe('isNotFoundError', () => {
+    it('returns true for a 404 status in the message', () => {
+      expect(isNotFoundError(new Error('status code 404: Not Found'))).toBe(true);
+    });
+
+    it('returns false for other statuses', () => {
+      expect(isNotFoundError(new Error('status code 403: Forbidden'))).toBe(false);
+      expect(isNotFoundError(new Error('does not exist'))).toBe(false);
     });
   });
 
