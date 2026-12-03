@@ -2160,18 +2160,18 @@ func newServerModel(item *unstructured.Unstructured, configSources map[string]mo
 	endpoint, _, _ := unstructured.NestedString(item.Object, "status", "endpoint")
 
 	server := models.GuardrailServer{
-		Name:             item.GetName(),
-		Namespace:        item.GetNamespace(),
-		Phase:            phase,
-		Ready:            isDeploymentReady(item),
-		Endpoint:         endpoint,
-		CreatedAt:        item.GetCreationTimestamp().UTC().Format(time.RFC3339),
-		DashboardManaged: item.GetLabels()[constants.DashboardManagedLabel] == "true",
-		ModelEnvWired:    hasMainModelBaseURL(item),
-		AiGatewayMode:          nestedBool(item, "spec", "aiGatewayMode"),
+		Name:                     item.GetName(),
+		Namespace:                item.GetNamespace(),
+		Phase:                    phase,
+		Ready:                    isDeploymentReady(item),
+		Endpoint:                 endpoint,
+		CreatedAt:                item.GetCreationTimestamp().UTC().Format(time.RFC3339),
+		DashboardManaged:         item.GetLabels()[constants.DashboardManagedLabel] == "true",
+		ModelEnvWired:            hasMainModelBaseURL(item),
+		AiGatewayMode:            nestedBool(item, "spec", "aiGatewayMode"),
 		ConfigSourcesUnavailable: configSourcesUnavailable,
-		Conditions:             nestedConditions(item),
-		Configs:          []models.GuardrailServerConfig{},
+		Conditions:               nestedConditions(item),
+		Configs:                  []models.GuardrailServerConfig{},
 	}
 	// The official aiGatewayMode field is authoritative for gateway use;
 	// the dashboard annotation distinguishes direct servers from ones we

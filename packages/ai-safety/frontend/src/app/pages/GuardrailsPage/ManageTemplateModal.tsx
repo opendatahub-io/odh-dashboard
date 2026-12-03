@@ -109,7 +109,12 @@ const ManageTemplateModal: React.FC<ManageTemplateModalProps> = ({
     isEdit ? '' : namespace,
     !!target && !isEdit,
   );
-  const writeAccessDenied =
+  // Pending reviews deny submission (fail closed): a prefilled editor must
+  // not enable Save while the write permission is still unknown. The
+  // denial message is shown only once the review settles as denied — a
+  // pending review is not a denial.
+  const writeAccessPending = !!target && (isEdit ? !updateAccessLoaded : !createAccessLoaded);
+  const writeAccessDeniedSettled =
     !!target && (isEdit ? updateAccessLoaded && !canUpdate : createAccessLoaded && !canCreate);
 
   // Fetch the current contents for edit mode.
@@ -168,7 +173,8 @@ const ManageTemplateModal: React.FC<ManageTemplateModalProps> = ({
     !configValid ||
     isSubmitting ||
     (isEdit && !detailLoaded) ||
-    writeAccessDenied;
+    writeAccessPending ||
+    writeAccessDeniedSettled;
 
   const onSubmit = React.useCallback(async () => {
     if (!target || !nameValid || !configValid) {
@@ -263,7 +269,7 @@ const ManageTemplateModal: React.FC<ManageTemplateModalProps> = ({
         }
       />
       <ModalBody>
-        {writeAccessDenied && (
+        {writeAccessDeniedSettled && (
           <Alert
             variant="warning"
             title="Access denied"

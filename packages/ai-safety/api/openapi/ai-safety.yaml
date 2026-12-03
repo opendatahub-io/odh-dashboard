@@ -1216,7 +1216,10 @@ components:
           description: Name of the referenced ConfigMap.
           type: string
         found:
-          description: Whether the ConfigMap exists in the deployment namespace.
+          description: >-
+            Whether the ConfigMap exists in the deployment namespace.
+            Also false for existing ConfigMaps whose details could not
+            be read — see the server's configSourcesUnavailable.
           type: boolean
         keys:
           description: Configuration file keys contained in the ConfigMap.
@@ -1364,6 +1367,14 @@ components:
           description: >-
             Whether MAIN_MODEL_BASE_URL is set on the CR: configurations
             without their own main model resolve through it.
+          type: boolean
+        configSourcesUnavailable:
+          description: >-
+            Configuration details could not be resolved because the
+            requester cannot read ConfigMaps in the namespace: the hosted
+            configuration ids and ConfigMap references come from the
+            server CR, but their keys, model wiring and existence are
+            unknown rather than missing.
           type: boolean
         conditions:
           description: Status conditions reported by the operator.

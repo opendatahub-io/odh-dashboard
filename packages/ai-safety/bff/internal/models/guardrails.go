@@ -147,8 +147,8 @@ type GuardrailServer struct {
 	// the namespace: the hosted configuration ids and ConfigMap
 	// references come from the server CR, but their keys, model wiring
 	// and existence are unknown rather than missing.
-	ConfigSourcesUnavailable bool                   `json:"configSourcesUnavailable,omitempty"`
-	Conditions               []GuardrailCondition   `json:"conditions"`
+	ConfigSourcesUnavailable bool                    `json:"configSourcesUnavailable,omitempty"`
+	Conditions               []GuardrailCondition    `json:"conditions"`
 	Configs                  []GuardrailServerConfig `json:"configs"`
 }
 

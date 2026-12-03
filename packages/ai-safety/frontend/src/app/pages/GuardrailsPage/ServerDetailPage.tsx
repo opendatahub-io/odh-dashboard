@@ -461,21 +461,25 @@ const ServerDetailPage: React.FC = () => {
                       {config.templateName ? getTemplateDisplayName(config.templateName) : '—'}
                     </Td>
                     <Td dataLabel="Model">
-                      {config.mainModel ??
-                        (config.checksOnly
-                          ? 'Checks only'
-                          : config.modelWired
-                            ? 'Server-wide model'
-                            : 'None')}
+                      {detail.configSourcesUnavailable
+                        ? 'Unknown'
+                        : (config.mainModel ??
+                          (config.checksOnly
+                            ? 'Checks only'
+                            : config.modelWired
+                              ? 'Server-wide model'
+                              : 'None'))}
                     </Td>
                     <Td dataLabel="Status">
-                      {!config.found
-                        ? 'Missing configuration'
-                        : rolloutFailed
-                          ? detail.phase || 'Failed'
-                          : isUpdating || !detail.ready
-                            ? 'Rolling out'
-                            : 'Ready'}
+                      {detail.configSourcesUnavailable
+                        ? 'Details unknown'
+                        : !config.found
+                          ? 'Missing configuration'
+                          : rolloutFailed
+                            ? detail.phase || 'Failed'
+                            : isUpdating || !detail.ready
+                              ? 'Rolling out'
+                              : 'Ready'}
                     </Td>
                     <Td isActionCell>
                       {config.found && (

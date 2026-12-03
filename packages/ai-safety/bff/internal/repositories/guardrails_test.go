@@ -54,9 +54,9 @@ type fakeGuardrailsClient struct {
 	allowGetReviews bool
 	allowCreate     bool
 
-	createdConfigMaps        []corev1.ConfigMap
-	createdNemoGuardrails    []unstructured.Unstructured
-	listNemoGuardrailsCalls  int
+	createdConfigMaps          []corev1.ConfigMap
+	createdNemoGuardrails      []unstructured.Unstructured
+	listNemoGuardrailsCalls    int
 	listConfigMapsByLabelCalls int
 }
 
@@ -619,8 +619,8 @@ func TestGetServersConfigMapListReviewDeniedSkipsRead(t *testing.T) {
 	// from the CR, the details are reported as unavailable (not missing),
 	// and no ConfigMap is read.
 	client := &fakeGuardrailsClient{
-		nemoGuardrails:            []unstructured.Unstructured{deploymentCR()},
-		denyConfigMapListReview:   true,
+		nemoGuardrails:          []unstructured.Unstructured{deploymentCR()},
+		denyConfigMapListReview: true,
 	}
 
 	repo := NewGuardrailsRepository(nil)
