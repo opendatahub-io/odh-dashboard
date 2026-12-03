@@ -11,7 +11,7 @@ import {
 } from '@patternfly/react-core';
 import { InfoCircleIcon } from '@patternfly/react-icons';
 import { SimpleSelect } from '@odh-dashboard/ui-core';
-import DeploymentLogViewer from './DeploymentLogViewer';
+import DeploymentLogViewer, { DEPLOYMENT_LOG_VIEWER_HEIGHT } from './DeploymentLogViewer';
 import { getPodLogRole } from './getPodLogRole';
 import './DeploymentLogsTab.scss';
 import { PodLogSnapshotStatus, useDeploymentLogSnapshot } from './useDeploymentLogSnapshot';
@@ -63,34 +63,12 @@ const DeploymentLogsTab: React.FC<{ deployment: Deployment }> = ({ deployment })
     [appliedText],
   );
 
-  if (
-    state.status === PodLogSnapshotStatus.DENIED ||
-    state.status === PodLogSnapshotStatus.ACCESS_ERROR
-  ) {
-    return (
-      <Alert
-        isInline
-        variant="danger"
-        title={
-          state.status === PodLogSnapshotStatus.DENIED
-            ? denied
-            : 'Could not check permission to view container logs.'
-        }
-      />
-    );
-  }
-  if (
+  const checking =
     state.status === PodLogSnapshotStatus.CHECKING_ACCESS ||
-    (!discovery?.loaded && !discovery?.error && !target)
-  ) {
-    return <Spinner aria-label="Loading container logs" />;
-  }
-  if (discovery?.error) {
-    return <Alert isInline variant="danger" title="Could not load Pods for this deployment." />;
-  }
-  if (!pods.length && !uid) {
-    return <>No Pods are available for this deployment yet.</>;
-  }
+    (!discovery?.loaded && !discovery?.error && !target);
+  const restricted =
+    state.status === PodLogSnapshotStatus.DENIED ||
+    state.status === PodLogSnapshotStatus.ACCESS_ERROR;
 
   const options = (containers: typeof regular) =>
     containers.map(({ name }) => ({ key: name, label: name }));
@@ -99,7 +77,33 @@ const DeploymentLogsTab: React.FC<{ deployment: Deployment }> = ({ deployment })
     { key: 'init', label: 'Init containers', options: options(init) },
   ].filter((group) => group.options.length > 0);
 
+  const loading = (
+    <Flex
+      justifyContent={{ default: 'justifyContentCenter' }}
+      alignItems={{ default: 'alignItemsCenter' }}
+      style={{ minHeight: DEPLOYMENT_LOG_VIEWER_HEIGHT }}
+    >
+      <Spinner aria-label="Loading container logs" />
+    </Flex>
+  );
   const renderSnapshot = () => {
+    if (restricted) {
+      return (
+        <Alert
+          isInline
+          variant="danger"
+          title={
+            state.status === PodLogSnapshotStatus.DENIED
+              ? denied
+              : 'Could not check permission to view container logs.'
+          }
+        />
+      );
+    }
+    if (checking) return loading;
+    if (discovery?.error)
+      return <Alert isInline variant="danger" title="Could not load Pods for this deployment." />;
+    if (!pods.length && !uid) return <>No Pods are available for this deployment yet.</>;
     switch (state.status) {
       case PodLogSnapshotStatus.NO_TARGET:
       case PodLogSnapshotStatus.UNAVAILABLE:
@@ -123,7 +127,7 @@ const DeploymentLogsTab: React.FC<{ deployment: Deployment }> = ({ deployment })
       case PodLogSnapshotStatus.FETCH_ERROR:
         return <Alert isInline variant="danger" title="Could not fetch container logs." />;
       case PodLogSnapshotStatus.LOADING:
-        return <Spinner aria-label="Loading container logs" />;
+        return loading;
       case PodLogSnapshotStatus.READY:
         return viewer;
       default:
@@ -142,6 +146,7 @@ const DeploymentLogsTab: React.FC<{ deployment: Deployment }> = ({ deployment })
             <SimpleSelect
               ariaLabel="Pod"
               previewDescription={false}
+              isDisabled={checking || restricted || Boolean(discovery?.error)}
               toggleProps={{ className: 'odh-deployment-logs__pod-toggle' }}
               popperProps={{ maxWidth: 'calc(100vw - 2rem)' }}
               placeholder="Select a Pod"
@@ -172,7 +177,7 @@ const DeploymentLogsTab: React.FC<{ deployment: Deployment }> = ({ deployment })
               placeholder="Select a container"
               value={hasContainer ? container : undefined}
               groupedOptions={groupedOptions}
-              isDisabled={!pod}
+              isDisabled={!pod || checking || restricted || Boolean(discovery?.error)}
               onChange={(value) => {
                 setSelectedContainer(value);
                 setPrevious(false);
@@ -189,7 +194,7 @@ const DeploymentLogsTab: React.FC<{ deployment: Deployment }> = ({ deployment })
                 { key: 'current', label: 'Current' },
                 { key: 'previous', label: 'Previous' },
               ]}
-              isDisabled={!target}
+              isDisabled={!target || checking || restricted}
               onChange={(value) => setPrevious(value === 'previous')}
             />
           </FlexItem>
@@ -202,7 +207,13 @@ const DeploymentLogsTab: React.FC<{ deployment: Deployment }> = ({ deployment })
                 variant="secondary"
                 onClick={refresh}
                 isLoading={refreshing}
-                isDisabled={!target || state.status === PodLogSnapshotStatus.LOADING || refreshing}
+                isDisabled={
+                  !target ||
+                  checking ||
+                  restricted ||
+                  state.status === PodLogSnapshotStatus.LOADING ||
+                  refreshing
+                }
                 icon={hasNewOutput ? <InfoCircleIcon aria-hidden /> : undefined}
               >
                 Refresh
@@ -211,12 +222,18 @@ const DeploymentLogsTab: React.FC<{ deployment: Deployment }> = ({ deployment })
           </FlexItem>
         </Flex>
       </StackItem>
-      {state.status === PodLogSnapshotStatus.READY && (
-        <StackItem>
-          Snapshot · last refreshed {new Date(state.lastRefreshedAt).toLocaleTimeString()}
-        </StackItem>
-      )}
-      <StackItem>{renderSnapshot()}</StackItem>
+      <StackItem>
+        {state.status === PodLogSnapshotStatus.READY && !checking ? (
+          <>Snapshot · last refreshed {new Date(state.lastRefreshedAt).toLocaleTimeString()}</>
+        ) : (
+          <span aria-hidden="true">&nbsp;</span>
+        )}
+      </StackItem>
+      <StackItem>
+        <div data-testid="deployment-log-pane" style={{ minHeight: DEPLOYMENT_LOG_VIEWER_HEIGHT }}>
+          {renderSnapshot()}
+        </div>
+      </StackItem>
     </Stack>
   );
 };

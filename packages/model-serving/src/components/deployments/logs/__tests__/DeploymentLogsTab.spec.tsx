@@ -14,6 +14,7 @@ jest.mock('@odh-dashboard/k8s-core/api/podLogs', () => ({
 }));
 jest.mock('../DeploymentLogViewer', () => ({
   __esModule: true,
+  DEPLOYMENT_LOG_VIEWER_HEIGHT: '40vh',
   default: ({ text }: { text: string }) => <pre>{text}</pre>,
 }));
 
@@ -101,6 +102,52 @@ it('should show known Pod role descriptions and keep complete names available', 
   expect(
     within(screen.getByRole('button', { name: 'Pod' })).getByTitle(named.metadata.name),
   ).toBeVisible();
+});
+
+it('should retain the pane shell from discovery through access and snapshot loading', async () => {
+  let resolveAccess!: (allowed: boolean) => void;
+  let resolveSnapshot!: (text: string) => void;
+  access.mockReturnValue(
+    new Promise((resolve) => {
+      resolveAccess = resolve;
+    }),
+  );
+  fetchLogs.mockReturnValue(
+    new Promise((resolve) => {
+      resolveSnapshot = resolve;
+    }),
+  );
+  const { rerender } = render(
+    <DeploymentLogsTab deployment={{ ...deployment, podDiscovery: { pods: [], loaded: false } }} />,
+  );
+  const pane = screen.getByTestId('deployment-log-pane');
+  expect(within(pane).getByLabelText('Loading container logs')).toBeVisible();
+  rerender(<DeploymentLogsTab deployment={deployment} />);
+  expect(screen.getByTestId('deployment-log-pane')).toBe(pane);
+  await act(async () => {
+    resolveAccess(true);
+  });
+  expect(within(pane).getByLabelText('Loading container logs')).toBeVisible();
+  await act(async () => {
+    resolveSnapshot('loaded');
+  });
+  expect(within(pane).getByText('loaded')).toBeVisible();
+  expect(screen.getByText(/Snapshot · last refreshed/)).toBeVisible();
+  fetchLogs.mockReturnValue(
+    new Promise((resolve) => {
+      resolveSnapshot = resolve;
+    }),
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Container instance' }));
+  fireEvent.click(screen.getByText('Previous'));
+  expect(screen.getByTestId('deployment-log-pane')).toBe(pane);
+  expect(screen.queryByText('loaded')).not.toBeInTheDocument();
+  expect(screen.queryByText(/Snapshot · last refreshed/)).not.toBeInTheDocument();
+  expect(within(pane).getByLabelText('Loading container logs')).toBeVisible();
+  await act(async () => {
+    resolveSnapshot('previous');
+  });
+  expect(within(pane).getByText('previous')).toBeVisible();
 });
 
 it('never fetches after a denied access review', async () => {
