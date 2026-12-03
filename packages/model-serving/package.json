@@ -111,8 +111,6 @@
     "./shared/kueue/useKueueStatusForDeployments": "./src/shared/kueue/useKueueStatusForDeployments.ts",
     "./shared/kueue/useKueueStatusWithQueuePositions": "./src/shared/kueue/useKueueStatusWithQueuePositions.ts",
     "./shared/kueue/useQueuePositionsForDeployments": "./src/shared/kueue/useQueuePositionsForDeployments.ts",
-    "./shared/api/gatewayDiscovery": "./src/shared/api/gatewayDiscovery.ts",
-    "./shared/hooks/useGatewayOptions": "./src/shared/hooks/useGatewayOptions.ts",
     "./shared/contexts/ModelServingDataContext": "./src/shared/contexts/ModelServingDataContext.tsx",
     "./shared/utils/connectedResources": "./src/shared/utils/connectedResources.ts"
   },

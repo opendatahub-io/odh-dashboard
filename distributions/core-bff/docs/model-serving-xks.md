@@ -17,16 +17,12 @@ Every caller of `/api/service/model-serving/` in the repo, excluding tests and C
 
 | #   | Method and route (after the prefix)                 | Consumer                                                                                                                                                                                                       | Reached on RHAII today?                                                                            | What upstream does                                                                                                                                                                                                                                                                                                                                                                                                                           | Kubernetes resources and verbs (upstream)                                                                                                                                                                                                   |
 | --- | --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | `GET /api/v1/gateways?namespace=<ns>`               | `packages/model-serving/src/shared/api/gatewayDiscovery.ts` via `useGetGatewayOptions`, rendered by `packages/llmd-serving/src/wizardFields/gateway/GatewaySelectField.tsx` (deployment wizard, gateway field) | No (see below)                                                                                     | SSAR as the caller, then lists Gateways with its own ServiceAccount and keeps listeners whose `allowedRoutes` admit `<ns>` (`Same`, `All`, `Selector` against the namespace labels). Returns `{gateways:[{name,namespace,listener,status,displayName?,description?}]}`. Status is `Ready` when `Accepted` and `Programmed` are True, `NotReady` when either is False, else `Unknown`. A denied or failed access check returns an empty list. | Caller: `create selfsubjectaccessreviews` for `create serving.kserve.io/llminferenceservices` in `<ns>`. ServiceAccount: `list gateway.networking.k8s.io/gateways` (all namespaces), `get namespaces/<ns>` when a listener uses a selector. |
+| 1   | `GET /api/v1/gateways?namespace=<ns>`               | LLM-d deployment wizard gateway field                                                                                                                                                                         | Only when `llmd-gateway-field` is enabled                                                         | SSAR as the caller, then lists Gateways with its own ServiceAccount and keeps listeners whose `allowedRoutes` admit `<ns>` (`Same`, `All`, `Selector` against the namespace labels). Returns `{gateways:[{name,namespace,listener,status,displayName?,description?}]}`. Status is `Ready` when `Accepted` and `Programmed` are True, `NotReady` when either is False, else `Unknown`. A denied or failed access check returns an empty list. | Caller: `create selfsubjectaccessreviews` for `create serving.kserve.io/llminferenceservices` in `<ns>`. ServiceAccount: `list gateway.networking.k8s.io/gateways` (all namespaces), `get namespaces/<ns>` when a listener uses a selector. |
 | 2   | `GET /api/v1/samples/llm-d?type=<t>[&topology=<t>]` | `packages/llmd-serving/src/settings/topologyConfigs/TopologyConfigurationCreateEdit.tsx`, `.../routingConfigs/RoutingConfigurationCreateEdit.tsx` (admin settings pages)                                       | No: RHAII bundles the `deployments` extension profile of llmd-serving, which has no settings pages | Returns a static YAML template embedded at build time. No auth, no Kubernetes calls.                                                                                                                                                                                                                                                                                                                                                         | None                                                                                                                                                                                                                                        |
 
-Why route 1 is not reached on RHAII today: the gateway field extensions require the
-`llmd-gateway-field` feature flag, which `distributions/rhaii/distribution.yaml` does not set, and
-`distributions/rhaii/src/context/HostApiProvider.tsx` does not provide `ModelServingDataContext`, so
-`useGetGatewayOptions` short-circuits to an empty list. Without the field, the wizard writes
-`spec.router.gateway: {}` and KServe attaches the default Gateway. The deploy journey on xKS
-therefore makes no model-serving call yet. It needs route 1 as soon as RHAII enables gateway
-selection, which is the next step for multi-gateway and MaaS-backed deployments.
+RHAII leaves `llmd-gateway-field` off in [its distribution configuration](../../rhaii/distribution.yaml).
+With the field disabled, the LLM-d wizard skips discovery and writes `spec.router.gateway: {}`.
+KServe then attaches the default Gateway.
 
 The inventory has to be repeated when RHAII ships another llmd-serving or model-serving extension
 profile: `grep -rn "service/model-serving" packages distributions --include=*.ts --include=*.tsx`.
@@ -38,7 +34,7 @@ bundle. OpenShift keeps the proxy unchanged.**
 
 1. On a confirmed xKS platform (configured with `--platform-type=XKS` or `ODH_PLATFORM_TYPE=XKS`,
    as `manifests/distributions/rhaii/deployment.yaml` does, or positively detected), Core BFF serves `GET /api/service/model-serving/api/v1/gateways` itself,
-   with the same request and response shape as upstream, so `gatewayDiscovery.ts` needs no change.
+   with the same request and response shape as the OpenShift proxy.
    Every Kubernetes call runs as the caller (RHOAIENG-96081):
    - SSAR `create serving.kserve.io/llminferenceservices` in `<ns>`. Denied returns
      `{gateways: []}`, as upstream does.
@@ -63,9 +59,8 @@ bundle. OpenShift keeps the proxy unchanged.**
    access role: the installer binds it to the same users or groups that may use the dashboard.
    Without the binding, the route returns the API server's 403 (`v1.Status`) and the wizard shows its existing
    "Unable to fetch resources" message.
-5. RHAII's `HostApiProvider` provides `ModelServingDataContext` with `getGatewayOptions`, so the
-   field works as soon as `llmd-gateway-field` is turned on. Turning the flag on is a product call
-   and stays out of this change.
+5. Enable `llmd-gateway-field` only in distributions that serve the gateway endpoint. The LLM-d
+   wizard calls the same endpoint on both platforms when the field is enabled and a project is selected.
 
 ### Why native
 
