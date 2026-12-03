@@ -7,7 +7,7 @@ import ServingDiscoveryBanner from './components/ServingDiscoveryBanner';
 import pluginExtensions, { featureFlags } from './distribution-extensions';
 import K8sSdkProvider from './context/K8sSdkProvider';
 import RhaiiAppProvider from './context/RhaiiAppProvider';
-import { withRhaiiKServeUriEdits } from './withRhaiiKServeUriEdits';
+import { withRhaiiKServeDirectUri } from './withRhaiiKServeDirectUri';
 
 const remoteEntry = process.env.MODEL_SERVING_REMOTE_ENTRY;
 const REMOTE_LOAD_TIMEOUT_MS = 10_000;
@@ -15,7 +15,8 @@ const REMOTE_LOAD_TIMEOUT_MS = 10_000;
 const start = async () => {
   const extensions: Record<string, Extension[]> = {
     ...pluginExtensions,
-    '@odh-dashboard/kserve': pluginExtensions['@odh-dashboard/kserve'].map(withRhaiiKServeUriEdits),
+    '@odh-dashboard/kserve':
+      pluginExtensions['@odh-dashboard/kserve'].map(withRhaiiKServeDirectUri),
   };
   const resolvedFeatureFlags = { ...featureFlags };
 

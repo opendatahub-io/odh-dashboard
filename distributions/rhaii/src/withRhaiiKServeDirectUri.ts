@@ -8,8 +8,8 @@ import {
 import { ModelLocationType } from '@odh-dashboard/model-serving/shared/types/form-data';
 import { URI_CONNECTION_TYPE_NAME } from './context/uriConnectionType';
 
-// Remove this adapter once KServe assembly applies direct URI edits to storageUri.
-export const withRhaiiKServeUriEdits = (extension: Extension): Extension => {
+// Remove this adapter once shared KServe assembly writes direct URIs to storageUri on create and edit.
+export const withRhaiiKServeDirectUri = (extension: Extension): Extension => {
   if (!isModelServingDeploy<KServeDeployment>(extension)) {
     return extension;
   }
@@ -39,7 +39,6 @@ export const withRhaiiKServeUriEdits = (extension: Extension): Extension => {
           const location = wizardState.modelLocationData.data;
           const uri = location?.fieldValues.URI;
           if (
-            !existingDeployment ||
             location?.type !== ModelLocationType.NEW ||
             location.connectionTypeObject?.metadata.name !== URI_CONNECTION_TYPE_NAME ||
             typeof uri !== 'string' ||

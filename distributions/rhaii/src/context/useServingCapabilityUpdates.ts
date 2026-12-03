@@ -1,10 +1,25 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useMatch } from 'react-router-dom';
+import { useLocation, useMatch } from 'react-router-dom';
 import { usePluginStore } from '@openshift/dynamic-plugin-sdk';
 import { SupportedArea } from '@odh-dashboard/plugin-core/areas';
 import { useBootstrapState } from './AppBootstrapProvider';
 import type { ServingCapabilities } from './fetchServingCapabilities';
 import { DEPLOYMENT_WIZARD_ROUTE_PATTERN, DEPLOYMENTS_ROUTE_PATTERN } from '../routes';
+import { isRecord } from '../utils/typeGuards';
+
+const getEditPlatform = (state: unknown): keyof ServingCapabilities | undefined => {
+  if (!isRecord(state) || !isRecord(state.existingDeployment)) {
+    return undefined;
+  }
+  switch (state.existingDeployment.modelServingPlatformId) {
+    case SupportedArea.K_SERVE:
+      return 'kServe';
+    case SupportedArea.LLMD_SERVING:
+      return 'llmdServing';
+    default:
+      return undefined;
+  }
+};
 
 export type ServingDiscoveryUpdate = {
   initialDiscoveryPending: boolean;
@@ -20,15 +35,18 @@ export const useServingCapabilityUpdates = (): {
 } => {
   const { capabilities, initialDiscoveryPending, unverifiedPlatforms } = useBootstrapState();
   const pluginStore = usePluginStore();
+  const { state } = useLocation();
   const wizard = useMatch(DEPLOYMENT_WIZARD_ROUTE_PATTERN);
   const deployments = useMatch(DEPLOYMENTS_ROUTE_PATTERN);
   const deploymentsPath = wizard ? undefined : deployments?.pathnameBase;
   const [appliedCapabilities, setAppliedCapabilities] = useState<ServingCapabilities>();
   const hasServingPlatform = appliedCapabilities?.kServe || appliedCapabilities?.llmdServing;
-  // Keep the wizard stable once it opens. Populate Deployments as startup checks finish.
-  const protectedView = hasServingPlatform
-    ? wizard?.pathnameBase ?? (initialDiscoveryPending ? undefined : deploymentsPath)
-    : undefined;
+  const editPlatform = wizard ? getEditPlatform(state) : undefined;
+  const canOpenWizard = editPlatform ? appliedCapabilities?.[editPlatform] : hasServingPlatform;
+  // An edit waiting for its platform can accept discovery updates before the wizard mounts.
+  const protectedView =
+    (canOpenWizard ? wizard?.pathnameBase : undefined) ??
+    (hasServingPlatform && !initialDiscoveryPending ? deploymentsPath : undefined);
   const previousProtectedView = useRef<string>();
   const interactedDeploymentsPath = useRef<string>();
 
@@ -66,8 +84,12 @@ export const useServingCapabilityUpdates = (): {
 
   const pending = appliedCapabilities !== undefined && capabilitiesChanged;
   const applyNow = pending && !wizard ? applyCapabilities : undefined;
-  const waitingForPlatform = initialDiscoveryPending || unverifiedPlatforms.length > 0 || pending;
-  const wizardAvailability = hasServingPlatform
+  const waitingForEditPlatform =
+    editPlatform && (unverifiedPlatforms.includes(editPlatform) || capabilities[editPlatform]);
+  const waitingForAnyPlatform = unverifiedPlatforms.length > 0 || pending;
+  const waitingForPlatform =
+    initialDiscoveryPending || (editPlatform ? waitingForEditPlatform : waitingForAnyPlatform);
+  const wizardAvailability = canOpenWizard
     ? 'available'
     : waitingForPlatform
     ? 'waiting'

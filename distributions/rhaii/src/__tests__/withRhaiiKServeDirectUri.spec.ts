@@ -11,12 +11,17 @@ import {
   type ModelLocationData,
   type WizardFormData,
 } from '@odh-dashboard/model-serving/shared/types/form-data';
-import { k8sPatchResource, k8sUpdateResource } from '@openshift/dynamic-plugin-sdk-utils';
+import {
+  k8sCreateResource,
+  k8sPatchResource,
+  k8sUpdateResource,
+} from '@openshift/dynamic-plugin-sdk-utils';
 import { createUriConnectionType } from '../context/uriConnectionType';
-import { withRhaiiKServeUriEdits } from '../withRhaiiKServeUriEdits';
+import { withRhaiiKServeDirectUri } from '../withRhaiiKServeDirectUri';
 
 jest.mock('@openshift/dynamic-plugin-sdk-utils', () => ({
   ...jest.requireActual('@openshift/dynamic-plugin-sdk-utils'),
+  k8sCreateResource: jest.fn(),
   k8sUpdateResource: jest.fn(),
   k8sPatchResource: jest.fn(),
 }));
@@ -26,7 +31,7 @@ const newUri = 's3://model-bucket/replacement';
 const newConnection = 'replacement-connection';
 
 const getDeploy = async () => {
-  const extension = withRhaiiKServeUriEdits({
+  const extension = withRhaiiKServeDirectUri({
     type: 'model-serving.deployment/deploy',
     properties: {
       platform: 'kserve',
@@ -61,14 +66,14 @@ const wizardState = (location?: ModelLocationData): WizardFormData['state'] =>
     canCreateRoleBindings: false,
   } as unknown as WizardFormData['state']);
 
-const directUri = (): ModelLocationData => ({
+const directUri = (uri = newUri): ModelLocationData => ({
   type: ModelLocationType.NEW,
   connectionTypeObject: createUriConnectionType('dashboard'),
-  fieldValues: { URI: newUri },
+  fieldValues: { URI: uri },
   additionalFields: {},
 });
 
-describe('withRhaiiKServeUriEdits', () => {
+describe('withRhaiiKServeDirectUri', () => {
   const existingDeployment = (): KServeDeployment => ({
     modelServingPlatformId: 'kserve',
     model: mockInferenceServiceK8sResource({
@@ -81,6 +86,37 @@ describe('withRhaiiKServeUriEdits', () => {
   beforeEach(() => {
     jest.clearAllMocks();
   });
+
+  it.each([true, false])(
+    'should create an InferenceService with the trimmed direct URI when dry run is %s',
+    async (dryRun) => {
+      const uri = 'hf://org/model';
+      const deploy = await getDeploy();
+      jest.mocked(k8sCreateResource).mockResolvedValue(existingDeployment().model);
+
+      await deploy(
+        wizardState(directUri(`  ${uri}  `)),
+        {},
+        'test-project',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        dryRun,
+        dryRun ? undefined : newConnection,
+      );
+
+      expect(k8sCreateResource).toHaveBeenCalledTimes(1);
+      const [request] = jest.mocked(k8sCreateResource).mock.calls[0];
+      expect(request.queryOptions?.queryParams?.dryRun).toBe(dryRun ? 'All' : undefined);
+      expect(request.resource).toMatchObject({
+        spec: { predictor: { model: { storageUri: uri } } },
+      });
+      expect(request.resource.metadata?.annotations?.[MetadataAnnotation.ConnectionName]).toBe(
+        dryRun ? undefined : newConnection,
+      );
+    },
+  );
 
   it.each([true, false])(
     'should send the replacement URI with dry run set to %s',

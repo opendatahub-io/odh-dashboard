@@ -20,7 +20,7 @@ const DeploymentWizardDefaults: FC<PropsWithChildren> = ({ children }) => {
     return (
       <EmptyState headingLevel="h2" titleText="Model serving is unavailable">
         <EmptyStateBody>
-          This cluster does not serve the required KServe or LLM-d APIs.
+          This cluster does not serve the APIs required for this deployment.
         </EmptyStateBody>
         <EmptyStateFooter>
           <Link to={DEPLOYMENTS_PATH}>Return to deployments</Link>

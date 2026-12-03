@@ -1,5 +1,5 @@
 import React, { type FC, type PropsWithChildren } from 'react';
-import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
+import { Link, MemoryRouter, Route, Routes, type InitialEntry } from 'react-router-dom';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import {
   PluginEventType,
@@ -70,7 +70,7 @@ const createBootstrapFetch = (routeOverrides: Record<string, Response> = {}) => 
 };
 
 /** The area provider reads the bootstrap state, so mount both like the app does. */
-const AreaProviders: FC<PropsWithChildren<{ initialPath?: string }>> = ({
+const AreaProviders: FC<PropsWithChildren<{ initialPath?: InitialEntry }>> = ({
   children,
   initialPath = DEPLOYMENTS_PATH,
 }) => (
@@ -390,6 +390,78 @@ describe('RhaiiAreaProvider serving capability discovery', () => {
     expect(screen.getByText('Deployment wizard')).toBe(wizard);
     expect(screen.queryByText('Checking model serving availability')).not.toBeInTheDocument();
     expect(screen.getByTestId('capabilities-pending-notice')).toBeInTheDocument();
+  });
+
+  it.each([
+    {
+      platform: SupportedArea.K_SERVE,
+      delayedUrl: SERVING_KSERVE_URL,
+      resourceList: mockServingResourceList('v1beta1', 'inferenceservices'),
+      firstFlags: 'llmd:true kserve:false',
+    },
+    {
+      platform: SupportedArea.LLMD_SERVING,
+      delayedUrl: SERVING_LLMD_URL,
+      resourceList: mockLlmdResourceList(),
+      firstFlags: 'llmd:false kserve:true',
+    },
+  ])(
+    'should wait for $platform before opening its edit wizard',
+    async ({ platform, delayedUrl, resourceList, firstFlags }) => {
+      const bootstrapFetch = createBootstrapFetch();
+      let resolvePlatform: (response: Response) => void = () => undefined;
+      globalThis.fetch = jest.fn<Promise<Response>, Parameters<typeof fetch>>((input) =>
+        toUrl(input) === delayedUrl
+          ? new Promise((resolve) => {
+              resolvePlatform = resolve;
+            })
+          : bootstrapFetch(input),
+      );
+
+      render(
+        <AreaProviders
+          initialPath={{
+            pathname: DEPLOYMENT_WIZARD_PATH,
+            state: { existingDeployment: { modelServingPlatformId: platform } },
+          }}
+        >
+          <AreaFlagProbe />
+          <DeploymentWizardProbe />
+        </AreaProviders>,
+      );
+
+      await waitFor(() => expect(screen.getByTestId('area-flags')).toHaveTextContent(firstFlags));
+      expect(screen.getByText('Checking model serving availability')).toBeVisible();
+      expect(screen.queryByText('Deployment wizard')).not.toBeInTheDocument();
+
+      await act(async () => resolvePlatform(jsonResponse(resourceList)));
+
+      expect(await screen.findByText('Deployment wizard')).toBeVisible();
+      expect(screen.getByTestId('area-flags')).toHaveTextContent('llmd:true kserve:true');
+      expect(screen.queryByTestId('capabilities-pending-notice')).not.toBeInTheDocument();
+    },
+  );
+
+  it('should show an unavailable state when only the other platform is served', async () => {
+    globalThis.fetch = createBootstrapFetch({
+      [SERVING_KSERVE_URL]: jsonResponse(mockServingResourceList('v1beta1', 'servingruntimes')),
+    });
+
+    render(
+      <AreaProviders
+        initialPath={{
+          pathname: DEPLOYMENT_WIZARD_PATH,
+          state: { existingDeployment: { modelServingPlatformId: SupportedArea.K_SERVE } },
+        }}
+      >
+        <DeploymentWizardProbe />
+      </AreaProviders>,
+    );
+
+    expect(
+      await screen.findByRole('heading', { name: 'Model serving is unavailable' }),
+    ).toBeVisible();
+    expect(screen.queryByText('Deployment wizard')).not.toBeInTheDocument();
   });
 
   it('should offer a serving retry after a timeout with the shell still mounted', async () => {
