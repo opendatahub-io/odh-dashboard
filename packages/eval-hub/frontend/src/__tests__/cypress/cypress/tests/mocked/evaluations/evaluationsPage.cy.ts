@@ -564,6 +564,9 @@ describe('Evaluations Page - No projects', () => {
     evaluationsPage.visitNoProjects();
     evaluationsPage.findNoProjectsState().should('exist');
     evaluationsPage.findNoProjectsState().should('contain.text', 'No projects');
+    evaluationsPage
+      .findNoProjectsState()
+      .should('contain.text', 'To create an evaluation, first create a project.');
   });
 });
 

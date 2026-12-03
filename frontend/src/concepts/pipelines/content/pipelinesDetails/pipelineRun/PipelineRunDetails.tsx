@@ -139,7 +139,7 @@ const PipelineRunDetails: React.FC<
       artifactTasks={artifactTasks}
       artifactTasksError={artifactTasksError}
       upstreamTaskName={upstreamTaskName}
-      onClose={() => setSelectedIds(undefined)}
+      onClose={() => setSelectedIds([])}
       run={run}
     />
   ) : null;

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"path/filepath"
+	"slices"
 	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -32,50 +33,6 @@ import (
 )
 
 const conditionMaaSPortalAvailable = "MaaSPortalAvailable"
-
-type maaSPortalOperationError struct {
-	err error
-}
-
-func (e *maaSPortalOperationError) Error() string {
-	return fmt.Sprintf("MaaS Portal operand operation failed: %v", e.err)
-}
-
-func (e *maaSPortalOperationError) Unwrap() error {
-	return e.err
-}
-
-func wrapMaaSPortalOperationError(err error) error {
-	if err == nil {
-		return nil
-	}
-	return &maaSPortalOperationError{err: err}
-}
-
-func splitMaaSPortalOperationError(err error) (coreErr, portalErr error) {
-	if err == nil {
-		return nil, nil
-	}
-	if joined, ok := err.(interface{ Unwrap() []error }); ok {
-		var coreErrors []error
-		var portalErrors []error
-		for _, child := range joined.Unwrap() {
-			core, portal := splitMaaSPortalOperationError(child)
-			if core != nil {
-				coreErrors = append(coreErrors, core)
-			}
-			if portal != nil {
-				portalErrors = append(portalErrors, portal)
-			}
-		}
-		return errors.Join(coreErrors...), errors.Join(portalErrors...)
-	}
-	var portalOperationErr *maaSPortalOperationError
-	if errors.As(err, &portalOperationErr) {
-		return nil, portalOperationErr.err
-	}
-	return err, nil
-}
 
 const maasPortalRetryInterval = time.Minute
 
@@ -123,20 +80,9 @@ func maasPortalURL(domain string) (string, bool) {
 	return fmt.Sprintf("https://%s%s", domain, maasPortalBasePath), true
 }
 
-// reconcileMaaSPortalOperand applies federation configuration before
+// reconcileMaaSPortalOperandWithError applies federation configuration before
 // reconciling the portal bundle and availability in either core management state.
 // If observability detection failed, preserve only the existing Perses entry.
-func (r *DashboardReconciler) reconcileMaaSPortalOperand(
-	ctx context.Context,
-	dashboard *v1alpha1.Dashboard,
-	cm *conditions.Manager,
-	statuses map[string]v1alpha1.ModuleStatus,
-	observabilityKnown bool,
-) time.Duration {
-	retryAfter, _ := r.reconcileMaaSPortalOperandWithError(ctx, dashboard, cm, statuses, observabilityKnown)
-	return retryAfter
-}
-
 func (r *DashboardReconciler) reconcileMaaSPortalOperandWithError(
 	ctx context.Context,
 	dashboard *v1alpha1.Dashboard,
@@ -158,14 +104,9 @@ func (r *DashboardReconciler) reconcileMaaSPortalOperandWithError(
 	return retryAfter, operationErr
 }
 
-// reconcileMaaSPortal independently manages the portal bundle. Its resources
-// are deliberately labeled separately from the dashboard so core teardown cannot prune
-// a portal that remains desired.
-func (r *DashboardReconciler) reconcileMaaSPortal(ctx context.Context, dashboard *v1alpha1.Dashboard, cm *conditions.Manager, statuses map[string]v1alpha1.ModuleStatus) time.Duration {
-	retryAfter, _ := r.reconcileMaaSPortalWithError(ctx, dashboard, cm, statuses)
-	return retryAfter
-}
-
+// reconcileMaaSPortalWithError independently manages the portal bundle. Its
+// resources are deliberately labeled separately from the dashboard so core
+// teardown cannot prune a portal that remains desired.
 func (r *DashboardReconciler) reconcileMaaSPortalWithError(ctx context.Context, dashboard *v1alpha1.Dashboard, cm *conditions.Manager, statuses map[string]v1alpha1.ModuleStatus) (time.Duration, error) {
 	portal := effectiveMaaSPortal(dashboard.Spec)
 	backfillMaaSPortalURL(&dashboard.Status)
@@ -297,7 +238,7 @@ func (r *DashboardReconciler) reconcileMaaSPortalAvailability(ctx context.Contex
 			conditions.WithMessage("getting MaaS Portal HTTPRoute: %s", err))
 		return maasPortalRetryInterval
 	}
-	if !portalRouteReady(&route) {
+	if !httpRouteAvailable(&route) {
 		cm.MarkFalse(conditionMaaSPortalAvailable,
 			conditions.WithReason(reasonMaaSPortalRouteNotReady),
 			conditions.WithMessage("MaaS Portal HTTPRoute is not accepted and resolved by Gateway %q", maasPortalGatewayName))
@@ -327,40 +268,21 @@ func (r *DashboardReconciler) maasPortalManaged(dashboard *v1alpha1.Dashboard) b
 		maasPortalSupportedPlatform(r.Platform)
 }
 
+// markMaaSPortalUnsupported preserves the projected-CR validation contract
+// without granting ODH ownership of MaaS Portal resources.
+func markMaaSPortalUnsupported(dashboard *v1alpha1.Dashboard, cm *conditions.Manager) {
+	setMaaSPortalURL(&dashboard.Status, "")
+	cm.MarkFalse(conditionMaaSPortalAvailable,
+		conditions.WithReason(reasonMaaSPortalUnsupportedPlatform),
+		conditions.WithMessage("%s", ErrMaaSPortalUnsupportedPlatform),
+		conditions.WithSeverity(common.ConditionSeverityInfo))
+}
+
 func portalGatewayDomain(d *v1alpha1.Dashboard) string {
 	if d.Spec.Gateway != nil {
 		return d.Spec.Gateway.Domain
 	}
 	return ""
-}
-
-func deploymentAvailable(dep *appsv1.Deployment) bool {
-	if dep.Status.ObservedGeneration != dep.Generation {
-		return false
-	}
-	for _, c := range dep.Status.Conditions {
-		if c.Type == appsv1.DeploymentAvailable && c.Status == corev1.ConditionTrue {
-			return true
-		}
-	}
-	return false
-}
-func portalRouteReady(route *gatewayv1.HTTPRoute) bool {
-	for _, p := range route.Status.Parents {
-		accepted, resolved := false, false
-		for _, c := range p.Conditions {
-			if c.Type == string(gatewayv1.RouteConditionAccepted) && c.Status == metav1.ConditionTrue && c.ObservedGeneration == route.Generation {
-				accepted = true
-			}
-			if c.Type == string(gatewayv1.RouteConditionResolvedRefs) && c.Status == metav1.ConditionTrue && c.ObservedGeneration == route.Generation {
-				resolved = true
-			}
-		}
-		if accepted && resolved {
-			return true
-		}
-	}
-	return false
 }
 
 func (r *DashboardReconciler) deployMaaSPortalBundle(ctx context.Context, dashboard *v1alpha1.Dashboard) (maasPortalMigrationResult, error) {
@@ -547,7 +469,16 @@ func (r *DashboardReconciler) deleteLabeledMaaSPortalResourceList(ctx context.Co
 	if err := reader.List(ctx, list, append(options, client.MatchingLabels{labels.PlatformPartOf: maasPortalPartOf})...); err != nil {
 		return err
 	}
-	return r.deleteMaaSPortalObjects(ctx, extractItems(list)...)
+	objects := extractItems(list)
+	// Portal cluster RBAC has a single reserved name for each kind. The
+	// part-of label alone is insufficient to select these cluster objects.
+	switch list.(type) {
+	case *rbacv1.ClusterRoleList, *rbacv1.ClusterRoleBindingList:
+		objects = slices.DeleteFunc(objects, func(obj client.Object) bool {
+			return obj.GetName() != maasPortalDeploymentName
+		})
+	}
+	return r.deleteMaaSPortalObjects(ctx, objects...)
 }
 
 func (r *DashboardReconciler) deleteMaaSPortalUnstructuredItems(ctx context.Context, items []unstructured.Unstructured) error {

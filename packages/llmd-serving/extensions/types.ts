@@ -1,5 +1,6 @@
 import type {
   DeployedModelServingDetails,
+  ModelServingEventsDiscovery,
   ModelServingPlatformWatchDeploymentsExtension,
   ModelServingDeleteModal,
   ModelServingStartStopAction,
@@ -66,6 +67,7 @@ export type TopologyConfigsExtensionsType =
   | WizardFieldExtension<AdvancedRoutingFieldType, LLMdDeployment>
   | WizardFieldApplyExtension<AdvancedRoutingFieldData, LLMdDeployment>
   | WizardFieldExtractorExtension<AdvancedRoutingFieldData, LLMdDeployment>
+  | WizardFieldDeploymentFunctionsExtension<AdvancedRoutingFieldData, LLMdDeployment>
   // Inference service config
   | WizardFieldExtension<AcceleratorConfigFieldType, LLMdDeployment>
   | WizardFieldApplyExtension<AcceleratorConfigFieldData, LLMdDeployment>
@@ -74,6 +76,7 @@ export type TopologyConfigsExtensionsType =
 
 export type LLMDServingExtension =
   | AreaExtension
+  | ModelServingEventsDiscovery
   | ModelServingPlatformWatchDeploymentsExtension<LLMdDeployment>
   | DeployedModelServingDetails<LLMdDeployment, FetchStateObject<LLMInferenceServiceConfigKind[]>>
   | ModelServingDeploymentFormDataExtension<LLMdDeployment>
@@ -94,6 +97,7 @@ export type LLMDServingExtension =
   | WizardFieldExtractorExtension<CustomTopologyConfigFieldData, LLMdDeployment>
   | WizardFieldApplyExtension<AdvancedRoutingFieldData, LLMdDeployment>
   | WizardFieldExtractorExtension<AdvancedRoutingFieldData, LLMdDeployment>
+  | WizardFieldDeploymentFunctionsExtension<AdvancedRoutingFieldData, LLMdDeployment>
   | WizardFieldApplyExtension<GatewaySelectFieldData, LLMdDeployment>
   | WizardFieldExtractorExtension<GatewaySelectFieldData, LLMdDeployment>
   | WizardFieldExtractorExtension<{ method: string }, LLMdDeployment>
