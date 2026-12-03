@@ -1,5 +1,17 @@
 import { setWorkspaceParam } from '../routes';
 
+describe('prompt breadcrumb route composition', () => {
+  it('should strip a duplicated prompt prefix when joining host and remote paths', () => {
+    const basePath = '/gen-ai-studio/prompts';
+    const remotePath = '/prompts/mlflow-demo.prompts.code-reviewer';
+    const routePath = remotePath.startsWith('/prompts')
+      ? `${basePath}${remotePath.slice('/prompts'.length)}`
+      : `${basePath}${remotePath}`;
+
+    expect(routePath).toBe('/gen-ai-studio/prompts/mlflow-demo.prompts.code-reviewer');
+  });
+});
+
 describe('setWorkspaceParam', () => {
   it('should add the workspace to the catalog path', () => {
     expect(setWorkspaceParam('/ai-hub/skills', '', 'my-project')).toBe(

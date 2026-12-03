@@ -563,6 +563,53 @@ describe('McpRegisterModal', () => {
     expect(capturedSignal?.aborted).toBe(true);
   });
 
+  it('should keep the workspace captured when the modal opens after the active project changes', async () => {
+    mockUseIsAreaAvailable.mockReturnValue({ status: true } as ReturnType<
+      typeof useIsAreaAvailable
+    >);
+    mockUseWorkingProject.mockReturnValue({
+      activeProject: { name: 'project-a' },
+      projects: [{ name: 'project-a' }, { name: 'project-b' }],
+      selectProject: jest.fn(),
+      status: 'listed',
+    });
+    mockRegisterMcpServer.mockResolvedValue({ version: mockMcpServerVersion() });
+    const user = userEvent.setup();
+    const { rerender } = renderModal(jest.fn(), mockMcpServer());
+
+    rerender(
+      <McpRegisterModal
+        server={mockMcpServer()}
+        registriesNamespace="test-namespace"
+        deploySpec={mockMcpDeploySpec()}
+        onClose={jest.fn()}
+      />,
+    );
+    mockUseWorkingProject.mockReturnValue({
+      activeProject: { name: 'project-b' },
+      projects: [{ name: 'project-a' }, { name: 'project-b' }],
+      selectProject: jest.fn(),
+      status: 'listed',
+    });
+    rerender(
+      <McpRegisterModal
+        server={mockMcpServer()}
+        registriesNamespace="test-namespace"
+        deploySpec={mockMcpDeploySpec()}
+        onClose={jest.fn()}
+      />,
+    );
+
+    changeServerJson(JSON.stringify({ name: 'catalog/my-server', version: '1.0.0' }));
+    await user.click(screen.getByTestId('modal-submit-button'));
+
+    await waitFor(() => expect(mockRegisterMcpServer).toHaveBeenCalled());
+    expect(mockRegisterMcpServer).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ queryParams: { workspace: 'project-a' } }),
+    );
+  });
+
   it('should not show a failure alert when the register request is aborted', async () => {
     const user = userEvent.setup();
     mockRegisterMcpServer.mockRejectedValue(
