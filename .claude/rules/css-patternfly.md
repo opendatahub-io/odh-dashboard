@@ -116,7 +116,7 @@ Follow the project's BEM-like convention. Custom block-level classes must be nam
 Do not add or retain a custom PatternFly override without a TODO linking to an upstream PatternFly issue. If the upstream fix will require Dashboard cleanup, also create a Jira follow-up for removing the override and link it from the TODO. When a documented override is necessary, use **component CSS variables** rather than `!important`:
 
 ```scss
-// TODO: Remove when the PF issue is fixed.
+// TODO: Remove after Dashboard adopts the PF fix.
 // PF: https://github.com/patternfly/patternfly/issues/XXXX
 // RHOAI cleanup: https://issues.redhat.com/browse/RHAI-XXXXX
 // Override via component variable
@@ -131,7 +131,7 @@ Do not add or retain a custom PatternFly override without a TODO linking to an u
 ```
 
 ```scss
-// TODO: Remove when the PF issue is fixed.
+// TODO: Remove after Dashboard adopts the PF fix.
 // PF: https://github.com/patternfly/patternfly-react/issues/XXXX
 // RHOAI cleanup: https://issues.redhat.com/browse/RHAI-XXXXX
 .pf-v6-c-drawer__body {
@@ -218,7 +218,7 @@ The project provides custom wrappers. Use them instead of raw PF equivalents:
 
 ## Inline Styles
 
-**Avoid inline styles.** They are brittle, bypass the design token system, break dark mode support, and are not reusable. ALWAYS follow and verify against the styling priority order above. If an inline style is unavoidable for a dynamic value, reference tokens and never hardcode values:
+**Avoid inline styles.** They are brittle, bypass the design token system, break dark mode support, and are not reusable. Always follow and verify against the styling priority order above. If an inline style is unavoidable for a dynamic value, reference tokens and never hardcode values:
 
 ```tsx
 // Last resort for dynamic values — reference tokens
