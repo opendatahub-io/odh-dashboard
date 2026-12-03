@@ -30,11 +30,15 @@ import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/ar
 import { getSectionUrl } from '~/app/utilities/maasGovernanceNavigation';
 import { createSubscription, updateSubscription } from '~/app/api/subscriptions';
 import { useMaaSGovernanceContext } from '~/app/context/MaaSGovernanceContext';
-import { useSubscriptionModels } from '~/app/hooks/useSubscriptionModels';
+import {
+  createUnlimitedSubscriptionModel,
+  useSubscriptionModels,
+} from '~/app/hooks/useSubscriptionModels';
 import {
   MaaSAuthPolicy,
   MaaSModelRefSummary,
   MaaSSubscription,
+  ModelSubscriptionRefRequest,
   SubscriptionInfoResponse,
   SubscriptionModelEntry,
   CreateSubscriptionRequest,
@@ -114,6 +118,7 @@ const buildInitialModels = (info: SubscriptionInfoResponse): SubscriptionModelEn
         modelRef: { kind: '', name: '' },
       },
       tokenRateLimits: ref.tokenRateLimits,
+      unlimited: ref.unlimited,
     };
   });
 
@@ -185,7 +190,7 @@ const CreateSubscriptionForm: React.FC<CreateSubscriptionFormProps> = ({
           (!preSelectedModel.namespace || m.namespace === preSelectedModel.namespace),
       );
       if (match) {
-        return [{ modelRefSummary: match, tokenRateLimits: [] }];
+        return [createUnlimitedSubscriptionModel(match)];
       }
     }
     return [];
@@ -275,10 +280,10 @@ const CreateSubscriptionForm: React.FC<CreateSubscriptionFormProps> = ({
     allModelsHaveRateLimits &&
     !isSubmitting;
 
-  const modelRefsPayload = models.map((m) => ({
+  const modelRefsPayload = models.map<ModelSubscriptionRefRequest>((m) => ({
     name: m.modelRefSummary.name,
     namespace: m.modelRefSummary.namespace,
-    tokenRateLimits: m.tokenRateLimits,
+    ...(m.unlimited ? { unlimited: true } : { tokenRateLimits: m.tokenRateLimits }),
   }));
 
   const handleSubmit = async () => {
@@ -423,6 +428,7 @@ const CreateSubscriptionForm: React.FC<CreateSubscriptionFormProps> = ({
                 name: m.modelRefSummary.name,
                 namespace: m.modelRefSummary.namespace,
                 tokenRateLimits: m.tokenRateLimits,
+                unlimited: m.unlimited,
               }))}
               hideColumns={['status']}
               editable
@@ -500,6 +506,7 @@ const CreateSubscriptionForm: React.FC<CreateSubscriptionFormProps> = ({
               editingModel.modelRefSummary.displayName ?? editingModel.modelRefSummary.name
             }
             rateLimits={editingModel.tokenRateLimits}
+            unlimited={editingModel.unlimited === true}
             onSave={handleSaveRateLimits}
             onClose={handleCloseRateLimitsModal}
           />
@@ -622,8 +629,8 @@ const CreateSubscriptionForm: React.FC<CreateSubscriptionFormProps> = ({
                   : ({
                       outcome: TrackingOutcome.cancel,
                       modelCount: models.length,
-                      modelCountWoLimit: modelRefsPayload.filter(
-                        (m) => m.tokenRateLimits.length === 0,
+                      modelCountWoLimit: models.filter(
+                        (m) => !m.unlimited && m.tokenRateLimits.length === 0,
                       ).length,
                     } satisfies SubscriptionCreatedCancelProperties),
               );

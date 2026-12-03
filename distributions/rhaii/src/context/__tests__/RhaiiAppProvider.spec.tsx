@@ -12,6 +12,7 @@ import RhaiiAppProviderComponent from '../RhaiiAppProvider';
 
 jest.mock('@openshift/dynamic-plugin-sdk-utils', () => ({
   ...jest.requireActual('@openshift/dynamic-plugin-sdk-utils'),
+  useK8sModel: () => [undefined, false],
   useK8sWatchResource: jest.fn(),
 }));
 

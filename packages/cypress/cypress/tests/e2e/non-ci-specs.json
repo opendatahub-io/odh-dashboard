@@ -7,7 +7,7 @@
   {
     "path": "packages/cypress/cypress/tests/e2e/maasPortal/testMaaSPortalOpenShift.cy.ts",
     "owner": "quality-e2e-testing-reviewers",
-    "reason": "Requires a pre-enabled MaaS Portal, an OpenShift test user in rhods-users, and MaaS/model-serving resources that standard Cypress CI does not provision; restore it when RHAI-50075 keeps the Portal enabled in dash-e2e-int."
+    "reason": "Requires a pre-enabled MaaS Portal, an OpenShift test user in rhods-users, and MaaS/model-serving resources that standard Cypress CI does not provision; restore it when RHAI-50075 keeps the Portal enabled in dash-e2e-int. With ENABLE_MAAS_PORTAL_ONLY_E2E it instead switches the DSC to portal-only and restores it, which is for a dedicated portal-only cluster only (RHAI-50077)."
   },
   {
     "path": "packages/cypress/cypress/tests/e2e/mlflowAgentObservability/testMlflowAgentObservability.cy.ts",

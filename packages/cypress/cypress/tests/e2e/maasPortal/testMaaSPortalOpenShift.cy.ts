@@ -1,5 +1,7 @@
 // Uses TEST_USER_3 and discovers the Portal URL from Dashboard.status.maasPortalUrl.
-// The Portal must already be enabled; this spec does not mutate the DataScienceCluster.
+// By default the Portal must already be enabled; this spec does not mutate the DataScienceCluster.
+// When ENABLE_MAAS_PORTAL_ONLY_E2E is enabled, this spec temporarily configures the DSC
+// for portal-only operation and restores the captured state during cleanup.
 // The cluster needs MaaS, model serving, TEST_USER_3 in rhods-users, Dashboard.spec.gateway.domain,
 // and an operator/image capable of deploying the Portal.
 // In CI, the cluster URL serves its installed Portal build. The local E2E proxy serves the PR's
@@ -22,6 +24,15 @@ import {
   modelsAsAServiceNamespace,
   waitForMaaSModelReady,
 } from '../../../utils/oc_commands/maas';
+import {
+  captureMaaSPortalDscSnapshot,
+  configureMaaSPortalOnly,
+  getRequiredApplicationsNamespace,
+  restoreDsc,
+  verifyMaaSPortalOnlyLaneMarker,
+  waitForMaaSPortalOnlyInstall,
+  type MaaSPortalDscSnapshot,
+} from '../../../utils/oc_commands/dsc';
 import { getEnabledOpenShiftMaaSPortalUrl } from '../../../utils/oc_commands/maasPortal';
 import {
   addUserToProject,
@@ -42,15 +53,38 @@ const modelName = `portal-oc-model-${suffix}`;
 const subscriptionName = `portal-oc-sub-${suffix}`;
 const policyName = `portal-oc-policy-${suffix}`;
 const apiKeyName = `portal-oc-key-${suffix}`;
+const runPortalOnlyE2E =
+  Cypress.env('ENABLE_MAAS_PORTAL_ONLY_E2E') === true ||
+  Cypress.env('ENABLE_MAAS_PORTAL_ONLY_E2E') === 'true';
 
 describe('MaaS Portal API keys with OpenShift authentication', () => {
+  let dscSnapshot: MaaSPortalDscSnapshot | undefined;
   let portalUrl: string;
   before(() => {
-    cy.step('Verify the gateway MaaS Portal is already enabled and available');
-    ensureAdminOcSession();
-    getEnabledOpenShiftMaaSPortalUrl().then((url) => {
-      portalUrl = url;
-    });
+    if (runPortalOnlyE2E) {
+      const applicationsNamespace = getRequiredApplicationsNamespace();
+
+      cy.step('Check that this cluster is marked as a dedicated portal-only lane');
+      ensureAdminOcSession();
+      verifyMaaSPortalOnlyLaneMarker(applicationsNamespace);
+
+      cy.step('Configure and verify the RHOAI portal-only DSC install');
+      captureMaaSPortalDscSnapshot()
+        .then((snapshot) => {
+          dscSnapshot = snapshot;
+          return configureMaaSPortalOnly(snapshot);
+        })
+        .then((snapshot) => waitForMaaSPortalOnlyInstall(applicationsNamespace, snapshot))
+        .then((url) => {
+          portalUrl = url;
+        });
+    } else {
+      cy.step('Verify the gateway MaaS Portal is already enabled and available');
+      ensureAdminOcSession();
+      getEnabledOpenShiftMaaSPortalUrl().then((url) => {
+        portalUrl = url;
+      });
+    }
 
     cy.step('Create a temporary LLMInferenceService for the Portal test');
     createAndVerifyProject(projectName);
@@ -78,7 +112,15 @@ describe('MaaS Portal API keys with OpenShift authentication', () => {
   });
 
   after(() => {
+    let restoreError: string | null = null;
     ensureAdminOcSession();
+    if (dscSnapshot) {
+      cy.step('Restore the DSC dashboard state captured before the portal-only switch');
+      restoreDsc(dscSnapshot, getRequiredApplicationsNamespace()).then((error) => {
+        restoreError = error;
+      });
+    }
+
     cy.step('Remove only the MaaS resources created by this test');
     cleanupSubscription(subscriptionName, modelsAsAServiceNamespace);
     cleanupAuthPolicy(policyName, modelsAsAServiceNamespace);
@@ -86,6 +128,13 @@ describe('MaaS Portal API keys with OpenShift authentication', () => {
     cleanupLLMInferenceService(modelName, projectName);
     deleteOpenShiftProjectBestEffort(projectName);
     cleanupApiKeys(apiKeyName);
+
+    // Fail only after the other cleanups ran, so a failed restore leaves no test resources behind.
+    cy.then(() => {
+      if (restoreError) {
+        throw new Error(restoreError);
+      }
+    });
   });
 
   it(
