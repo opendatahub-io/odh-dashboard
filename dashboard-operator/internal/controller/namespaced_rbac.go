@@ -116,7 +116,7 @@ func (r *DashboardReconciler) reconcileNamespacedRBACGrant(
 	}
 	err := r.applyNamespacedRBAC(ctx, saName, saNamespace, namespace, suffix, rules)
 	if k8serrors.IsForbidden(err) {
-		return fmt.Errorf("check the installer-owned operator Secret Role and RoleBinding in namespace %q; set the matching Helm target namespace or configure the Kustomize Secret RBAC component: %w", namespace, err)
+		return fmt.Errorf("check the installer-owned operator Secret Role and RoleBinding in namespace %q; verify platform-managed grants or configure the target grant in the standalone installer: %w", namespace, err)
 	}
 	return err
 }
