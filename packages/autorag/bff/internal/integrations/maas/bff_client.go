@@ -37,11 +37,14 @@ type MaaSBFFClientInterface interface {
 }
 
 type MaaSBFFClientConfig struct {
-	ServiceName     string
-	ServicePort     int
-	Namespace       string
-	PathPrefix      string
-	TLSEnabled      bool
+	ServiceName string
+	ServicePort int
+	Namespace   string
+	PathPrefix  string
+	TLSEnabled  bool
+	// DevOverrideURL takes precedence over Kubernetes service discovery for
+	// local development. Production configuration rejects this override.
+	DevOverrideURL  string
 	AuthTokenHeader string
 	AuthTokenPrefix string
 	RootCAs         *x509.CertPool
@@ -90,15 +93,18 @@ func NewMaaSBFFClient(cfg MaaSBFFClientConfig) *MaaSBFFClient {
 	if pathPrefix == "" {
 		pathPrefix = defaultMaaSBFFPathPrefix
 	}
-	scheme := "http"
-	if cfg.TLSEnabled {
-		scheme = "https"
+	baseURL := strings.TrimRight(strings.TrimSpace(cfg.DevOverrideURL), "/")
+	if baseURL == "" {
+		scheme := "http"
+		if cfg.TLSEnabled {
+			scheme = "https"
+		}
+		baseURL = (&url.URL{
+			Scheme: scheme,
+			Host:   net.JoinHostPort(fmt.Sprintf("%s.%s.svc.cluster.local", serviceName, namespace), strconv.Itoa(servicePort)),
+			Path:   pathPrefix,
+		}).String()
 	}
-	baseURL := (&url.URL{
-		Scheme: scheme,
-		Host:   net.JoinHostPort(fmt.Sprintf("%s.%s.svc.cluster.local", serviceName, namespace), strconv.Itoa(servicePort)),
-		Path:   pathPrefix,
-	}).String()
 
 	client := cfg.HTTPClient
 	if client == nil {

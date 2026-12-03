@@ -650,6 +650,27 @@ func bffClientTestContext() context.Context {
 	return corek8s.ContextWithIdentity(context.Background(), &corek8s.RequestIdentity{Token: "user-token"})
 }
 
+func TestMaaSBFFClientUsesDevOverrideURL(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+		assert.Equal(t, http.MethodGet, request.Method)
+		assert.Equal(t, "/api/v1/subscriptions", request.URL.Path)
+		assert.Equal(t, "user-token", request.Header.Get("x-forwarded-access-token"))
+		w.Header().Set("Content-Type", "application/json")
+		_, err := io.WriteString(w, `{"data":[{"subscription_id_header":"enterprise","display_name":"Enterprise"}]}`)
+		require.NoError(t, err)
+	}))
+	t.Cleanup(server.Close)
+
+	client := NewMaaSBFFClient(MaaSBFFClientConfig{
+		DevOverrideURL: server.URL + "/api/v1/",
+	})
+
+	subscriptions, err := client.ListSubscriptions(bffClientTestContext())
+	require.NoError(t, err)
+	require.Len(t, subscriptions, 1)
+	assert.Equal(t, "enterprise", subscriptions[0].Name)
+}
+
 func TestMaaSBFFClientSubscriptionAndModelRequests(t *testing.T) {
 	var requests []struct {
 		method string

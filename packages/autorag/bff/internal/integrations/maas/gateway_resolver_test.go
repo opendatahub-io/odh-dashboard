@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -26,6 +27,26 @@ func (f gatewayRoundTripFunc) RoundTrip(req *http.Request) (*http.Response, erro
 
 func gatewayIdentityContext() context.Context {
 	return corek8s.ContextWithIdentity(context.Background(), &corek8s.RequestIdentity{Token: "user-token"})
+}
+
+func TestHTTPGatewayHostResolverUsesDevOverrideURL(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+		assert.Equal(t, http.MethodGet, request.Method)
+		assert.Equal(t, "/api/v1/gateway-url", request.URL.Path)
+		assert.Equal(t, "user-token", request.Header.Get("x-forwarded-access-token"))
+		w.Header().Set("Content-Type", "application/json")
+		_, err := io.WriteString(w, `{"data":{"url":"https://maas.apps.example.com/maas-api"}}`)
+		require.NoError(t, err)
+	}))
+	t.Cleanup(server.Close)
+
+	resolver := NewHTTPGatewayHostResolver(GatewayResolverConfig{
+		DevOverrideURL: server.URL + "/api/v1/",
+	})
+
+	origin, err := resolver.Resolve(gatewayIdentityContext())
+	require.NoError(t, err)
+	assert.Equal(t, MaaSOrigin{Host: "maas.apps.example.com", Port: "443"}, origin)
 }
 
 func TestHTTPGatewayHostResolver(t *testing.T) {

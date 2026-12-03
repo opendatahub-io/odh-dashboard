@@ -57,6 +57,20 @@ func TestInitPortForwardManagerIsDevOnly(t *testing.T) {
 	}
 }
 
+func TestShouldConfigureMaaSGatewayResolverForLocalOverride(t *testing.T) {
+	require.True(t, shouldConfigureMaaSGatewayResolver(config.EnvConfig{
+		BFFMaaSDevURL: "http://localhost:8081/api/v1",
+	}))
+	require.True(t, shouldConfigureMaaSGatewayResolver(config.EnvConfig{
+		PodNamespace:       "applications",
+		BFFMaaSServiceName: "odh-dashboard-maas-ui",
+	}))
+	require.False(t, shouldConfigureMaaSGatewayResolver(config.EnvConfig{
+		PodNamespace: "applications",
+	}))
+	require.False(t, shouldConfigureMaaSGatewayResolver(config.EnvConfig{}))
+}
+
 func TestRetryRouterCARefreshRetriesUntilSuccess(t *testing.T) {
 	calls := 0
 	refreshed := retryRouterCARefresh(context.Background(), func() bool {

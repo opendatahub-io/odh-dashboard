@@ -14,6 +14,7 @@ type ServiceConnectionConfig struct {
 	ServicePort        int
 	Namespace          string
 	TLSEnabled         bool
+	DevOverrideURL     string
 	InsecureSkipVerify bool
 	AuthTokenHeader    string
 	AuthTokenPrefix    string
@@ -37,6 +38,7 @@ func (c ServiceConnectionConfig) BFFClientConfig() MaaSBFFClientConfig {
 		ServicePort:     c.ServicePort,
 		Namespace:       c.Namespace,
 		TLSEnabled:      c.TLSEnabled,
+		DevOverrideURL:  c.DevOverrideURL,
 		AuthTokenHeader: c.AuthTokenHeader,
 		AuthTokenPrefix: c.AuthTokenPrefix,
 		RootCAs:         c.RootCAs,
@@ -51,6 +53,7 @@ func (c ServiceConnectionConfig) GatewayResolverConfig() GatewayResolverConfig {
 		ServicePort:     c.ServicePort,
 		Namespace:       c.Namespace,
 		TLSEnabled:      c.TLSEnabled,
+		DevOverrideURL:  c.DevOverrideURL,
 		AuthTokenHeader: c.AuthTokenHeader,
 		AuthTokenPrefix: c.AuthTokenPrefix,
 		RootCAs:         c.RootCAs,

@@ -129,9 +129,13 @@ type EnvConfig struct {
 
 	// BFFMaaS* configure the authenticated in-cluster MaaS BFF client used to
 	// discover the installation's externally reachable MaaS gateway hostname.
-	BFFMaaSServiceName     string
-	BFFMaaSServicePort     int
-	BFFMaaSTLSEnabled      bool
+	BFFMaaSServiceName string
+	BFFMaaSServicePort int
+	BFFMaaSTLSEnabled  bool
+	// BFFMaaSDevURL is a local-development-only MaaS BFF base URL override.
+	// It is rejected outside DevMode so production deployments cannot redirect
+	// authenticated MaaS traffic to an arbitrary endpoint.
+	BFFMaaSDevURL          string
 	BFFMaaSAuthTokenHeader string
 	BFFMaaSAuthTokenPrefix string
 
@@ -185,6 +189,9 @@ func (c EnvConfig) Validate() error {
 	}
 	if c.InsecureSkipVerify && !c.DevMode {
 		return fmt.Errorf("insecure-skip-verify can only be enabled in development mode")
+	}
+	if strings.TrimSpace(c.BFFMaaSDevURL) != "" && !c.DevMode {
+		return fmt.Errorf("BFF MaaS dev URL can only be configured in development mode")
 	}
 	if c.AuthMethod == AuthMethodUser && !c.DevMode &&
 		c.BFFMaaSAuthTokenHeader != "" && c.BFFMaaSAuthTokenHeader != c.AuthTokenHeader {

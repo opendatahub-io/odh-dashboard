@@ -10,6 +10,7 @@ AUTH_METHOD ?= user_token
 AUTH_TOKEN_HEADER ?= Authorization
 AUTH_TOKEN_PREFIX ?= Bearer
 INSECURE_SKIP_VERIFY ?= false
+BFF_MAAS_DEV_URL ?=
 BUNDLE_PATHS ?=
 #frontend static assets root directory
 STATIC_ASSETS_DIR ?= ./static
@@ -85,6 +86,7 @@ run: fmt vet envtest ## Runs the project.
 		--log-level="$(LOG_LEVEL)" \
 		--allowed-origins="$(ALLOWED_ORIGINS)" \
 		--insecure-skip-verify="$(INSECURE_SKIP_VERIFY)" \
+		--bff-maas-dev-url="$(BFF_MAAS_DEV_URL)" \
 		$(if $(BUNDLE_PATHS),--bundle-paths="$(BUNDLE_PATHS)")
 
 ##@ Dependencies

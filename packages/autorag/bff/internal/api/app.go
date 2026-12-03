@@ -62,6 +62,11 @@ var newK8sClientset = func(restCfg *rest.Config) (k8sclient.Interface, error) {
 var newPortForwardManager = k8s.NewPortForwardManager
 var newInClusterK8sClient = k8s.NewInClusterClient
 
+func shouldConfigureMaaSGatewayResolver(cfg config.EnvConfig) bool {
+	return (cfg.PodNamespace != "" && cfg.BFFMaaSServiceName != "") ||
+		strings.TrimSpace(cfg.BFFMaaSDevURL) != ""
+}
+
 func initPortForwardManager(cfg config.EnvConfig, logger *slog.Logger) *k8s.PortForwardManager {
 	if !cfg.DevMode || cfg.MockK8sClient {
 		return nil
@@ -254,6 +259,7 @@ func NewApp(cfg config.EnvConfig, logger *slog.Logger) (*App, error) {
 		ServicePort:        cfg.BFFMaaSServicePort,
 		Namespace:          cfg.PodNamespace,
 		TLSEnabled:         cfg.BFFMaaSTLSEnabled,
+		DevOverrideURL:     cfg.BFFMaaSDevURL,
 		InsecureSkipVerify: cfg.InsecureSkipVerify,
 		AuthTokenHeader:    cfg.BFFMaaSAuthTokenHeader,
 		AuthTokenPrefix:    cfg.BFFMaaSAuthTokenPrefix,
@@ -282,7 +288,9 @@ func NewApp(cfg config.EnvConfig, logger *slog.Logger) (*App, error) {
 	}
 
 	var gatewayResolver maas.GatewayHostResolver
-	if cfg.PodNamespace != "" && cfg.BFFMaaSServiceName != "" {
+	// Local override mode has no downward-API namespace, but still needs the
+	// resolver so private MaaS gateway origins can be discovered and trusted.
+	if shouldConfigureMaaSGatewayResolver(cfg) {
 		gatewayConfig := maasConnectionConfig.GatewayResolverConfig()
 		gatewayConfig.RootCAPool = rootCAPoolProvider(maasRootCAPool)
 		gatewayResolver = maas.NewCachedGatewayHostResolver(maas.NewHTTPGatewayHostResolver(gatewayConfig))
