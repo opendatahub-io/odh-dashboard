@@ -58,7 +58,7 @@ describe('GroupsTable', () => {
   it('should expand a group row on toggle', () => {
     render(<GroupsTable data={[mockGroup('alpha-users')]} onClearFilters={onClearFilters} />);
 
-    const expandButton = screen.getByTestId('expand-group').querySelector('button') as HTMLElement;
+    const expandButton = within(screen.getByTestId('expand-group')).getByRole('button');
     expect(expandButton).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(expandButton);
     expect(expandButton).toHaveAttribute('aria-expanded', 'true');

@@ -69,6 +69,46 @@ describe('TypeaheadFilterField', () => {
     expect(onChange).toHaveBeenCalledWith('__maas-fragment__:granite-8b', 'Granite 8B (sandbox)');
   });
 
+  it('should not let a fragment value collide with a resource value', () => {
+    render(
+      <TypeaheadFilterField
+        options={[{ value: '__maas-fragment__:granite-8b', content: 'Granite 8B (sandbox)' }]}
+        placeholder="Filter"
+        testId="filter-field"
+        onChange={onChange}
+      />,
+    );
+
+    act(() => {
+      typeaheadProps.onInputChange!('granite-8b');
+    });
+    const fragmentOption = typeaheadProps.selectOptions.find((o) => o.isCreateOption);
+    expect(fragmentOption).toBeDefined();
+    expect(fragmentOption!.value).not.toBe('__maas-fragment__:granite-8b');
+    typeaheadProps.onSelect!(null, String(fragmentOption!.value));
+
+    expect(onChange).toHaveBeenCalledWith('granite-8b');
+  });
+
+  it('should keep a committed fragment when its text equals a resource value and the selection is replayed', () => {
+    render(
+      <TypeaheadFilterField
+        options={[{ value: 'granite-8b', content: 'Granite 8B' }]}
+        placeholder="Filter"
+        testId="filter-field"
+        onChange={onChange}
+        value="granite-8b"
+      />,
+    );
+
+    // TypeaheadSelect replays the current selection when clearing edited input;
+    // emitting the resource label would turn the committed fragment into an
+    // exact selection
+    typeaheadProps.onSelect!(undefined, 'granite-8b');
+
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   it('should commit an exact resource selection with its label', () => {
     render(
       <TypeaheadFilterField
