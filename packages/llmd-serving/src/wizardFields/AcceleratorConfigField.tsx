@@ -250,11 +250,17 @@ export const AcceleratorConfigFieldComponent: AcceleratorConfigFieldType['compon
   // Render the resolved mode, not the stored preference: Automatic may temporarily
   // fall back to Manual when the current inputs have no matching configuration.
   const autoSelect = value?.autoSelect ?? false;
-  // A failed list request does not make an unresolved saved reference a built-in image choice.
-  const hasUnresolvedReferenceOnError =
-    !!externalData?.loadError && !!configRef && !existingSelection;
+  // A saved reference is unresolved, not a choice to use the built-in image.
+  const hasUnresolvedReference = !!configRef && !existingSelection;
+  // A settled Edit lookup without a saved config uses the same alert as a failed list request.
+  // A new deployment returning from YAML can still pick a replacement for a not-yet-created copy.
+  const loadError =
+    externalData?.loadError ??
+    (isEditing && isLoaded && hasUnresolvedReference
+      ? new Error('Saved accelerator configuration could not be resolved')
+      : undefined);
   let selection: ModelServerOption | undefined;
-  if (hasUnresolvedReferenceOnError) {
+  if (hasUnresolvedReference) {
     selection = undefined;
   } else if (existingSelection && existingSelection !== ACCELERATOR_CONFIG_DEFAULT) {
     selection = toModelServerOption(existingSelection, hardwareProfile, projectName);
@@ -271,9 +277,8 @@ export const AcceleratorConfigFieldComponent: AcceleratorConfigFieldType['compon
   return (
     <ModelServerTemplateSelectField
       label="Accelerator configuration"
-      isLoading={!isLoaded || (!!configRef && !existingSelection)}
-      loadError={externalData?.loadError}
-      // needs-ux: wording
+      isLoading={!isLoaded}
+      loadError={loadError}
       helperText="Optionally override the container image with an accelerator-specific configuration."
       isEditing={isEditing}
       modelServerState={{

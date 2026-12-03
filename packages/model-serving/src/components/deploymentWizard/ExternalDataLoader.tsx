@@ -50,10 +50,14 @@ export const ExternalDataLoader: React.FC<ExternalDataLoaderProps> = ({
           return (
             <ExternalDataHookNotify
               // Restart a scoped hook rather than relabeling its previous project's cached result.
-              key={JSON.stringify([
-                f.id,
-                f.externalDataScope?.(getFieldDependencies(f, formState, initialData)),
-              ])}
+              key={
+                f.externalDataScope
+                  ? JSON.stringify([
+                      f.id,
+                      f.externalDataScope(getFieldDependencies(f, formState, initialData)),
+                    ])
+                  : f.id
+              }
               field={f}
               initialData={initialData}
               formState={formState}

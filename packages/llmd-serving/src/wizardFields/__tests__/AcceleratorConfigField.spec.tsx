@@ -340,7 +340,7 @@ describe('AcceleratorConfigFieldComponent edit configRef resolution', () => {
 
   const resolve = reducerFunctions.resolveEffectiveValue;
 
-  it('should hide the toggle until the saved accelerator reference has resolved', () => {
+  it('shows the existing load error alert when the saved edit reference cannot be resolved', () => {
     const onChange = jest.fn();
     const props = { id: 'accelerator-config', onChange, isEditing: true };
     const pending = { configRef: 'rocm' };
@@ -351,6 +351,8 @@ describe('AcceleratorConfigFieldComponent edit configRef resolution', () => {
       <AcceleratorConfigFieldComponent {...props} value={pending} externalData={externalData} />,
     );
     expect(onChange).not.toHaveBeenCalled();
+    expect(screen.queryByText('Loading accelerator configurations')).not.toBeInTheDocument();
+    expect(screen.getByText('Unable to load accelerator configurations')).toBeVisible();
     expect(
       screen.queryByTestId('serving-runtime-template-selection-toggle'),
     ).not.toBeInTheDocument();
