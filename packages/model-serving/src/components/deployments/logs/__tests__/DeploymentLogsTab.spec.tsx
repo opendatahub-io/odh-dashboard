@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { K8sStatusError } from '@odh-dashboard/k8s-core';
 import { checkAccess } from '@odh-dashboard/k8s-core/api/accessReview';
 import { fetchPodLogSnapshot, PodLogHttpError } from '@odh-dashboard/k8s-core/api/podLogs';
@@ -79,6 +79,28 @@ it('should offer a manual refresh and indicate a newer snapshot without applying
   } finally {
     jest.useRealTimers();
   }
+});
+
+it('should show known Pod role descriptions and keep complete names available', async () => {
+  const named = mockPodK8sResource({
+    name: 'z-extremely-long-pod-name-to-distinguish-the-selected-predictor',
+    namespace: 'test-project',
+  });
+  named.metadata.labels = { 'app.kubernetes.io/component': 'llminferenceservice-workload-prefill' };
+  const unlabelled = mockPodK8sResource({ name: 'my-model-prefill', namespace: 'test-project' });
+  render(
+    <DeploymentLogsTab
+      deployment={{ ...deployment, podDiscovery: { pods: [named, unlabelled], loaded: true } }}
+    />,
+  );
+  await screen.findByText('hello logs');
+  fireEvent.click(screen.getByRole('button', { name: 'Pod' }));
+  expect(screen.getByText('Prefill')).toBeInTheDocument();
+  expect(screen.getAllByText('my-model-prefill').length).toBeGreaterThan(0);
+  fireEvent.click(screen.getByText(named.metadata.name));
+  expect(
+    within(screen.getByRole('button', { name: 'Pod' })).getByTitle(named.metadata.name),
+  ).toBeVisible();
 });
 
 it('never fetches after a denied access review', async () => {

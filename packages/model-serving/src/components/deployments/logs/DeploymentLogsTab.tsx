@@ -12,6 +12,8 @@ import {
 import { InfoCircleIcon } from '@patternfly/react-icons';
 import { SimpleSelect } from '@odh-dashboard/ui-core';
 import DeploymentLogViewer from './DeploymentLogViewer';
+import { getPodLogRole } from './getPodLogRole';
+import './DeploymentLogsTab.scss';
 import { PodLogSnapshotStatus, useDeploymentLogSnapshot } from './useDeploymentLogSnapshot';
 import type { Deployment } from '../../../../extension-points';
 
@@ -136,14 +138,24 @@ const DeploymentLogsTab: React.FC<{ deployment: Deployment }> = ({ deployment })
     <Stack hasGutter>
       <StackItem>
         <Flex gap={{ default: 'gapSm' }}>
-          <FlexItem>
+          <FlexItem className="odh-deployment-logs__pod-item">
             <SimpleSelect
               ariaLabel="Pod"
+              previewDescription={false}
+              toggleProps={{ className: 'odh-deployment-logs__pod-toggle' }}
               popperProps={{ maxWidth: 'calc(100vw - 2rem)' }}
               placeholder="Select a Pod"
               value={pod?.metadata.uid}
               options={pods.flatMap(({ metadata }) =>
-                metadata.uid ? [{ key: metadata.uid, label: metadata.name }] : [],
+                metadata.uid
+                  ? [
+                      {
+                        key: metadata.uid,
+                        label: metadata.name,
+                        description: getPodLogRole(metadata.labels),
+                      },
+                    ]
+                  : [],
               )}
               onChange={(value) => {
                 setSelectedUid(value);
