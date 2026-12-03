@@ -1,6 +1,6 @@
 import React from 'react';
 import { useLocation } from 'react-router-dom';
-import { Divider, Flex, PageSection } from '@patternfly/react-core';
+import { PageSection } from '@patternfly/react-core';
 import { asEnumMember } from '@odh-dashboard/foundation';
 import type { ValueOf } from '@odh-dashboard/foundation';
 import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
@@ -136,28 +136,12 @@ const RunPage: React.FC<RunPageProps> = ({
   );
 
   return (
-    <Flex
-      data-testid={testId}
-      direction={{ default: 'column' }}
-      flexWrap={{ default: 'nowrap' }}
-      className="pf-v6-u-h-100"
-    >
+    <div data-testid={testId}>
       {unifiedProjectSelectorEnabled && hasUserEdited && (
         <ProjectChangeGuard description="Your unsaved changes to this run will be discarded." />
       )}
-      <PageSection
-        id="pipeline-run-form-content"
-        hasBodyWrapper={false}
-        isFilled
-        hasOverflowScroll
-        aria-label="Run configuration"
-      >
-        <GenericSidebar
-          sections={jumpToSections}
-          titles={runPageSectionTitles}
-          maxWidth={175}
-          scrollableSelector="#pipeline-run-form-content"
-        >
+      <PageSection hasBodyWrapper={false} isFilled>
+        <GenericSidebar sections={jumpToSections} titles={runPageSectionTitles} maxWidth={175}>
           <RunForm
             isDuplicated={!!duplicateRun}
             hasUserEdited={hasUserEdited}
@@ -167,11 +151,10 @@ const RunPage: React.FC<RunPageProps> = ({
           />
         </GenericSidebar>
       </PageSection>
-      <Divider />
-      <PageSection component="footer" hasBodyWrapper={false}>
+      <PageSection hasBodyWrapper={false} stickyOnBreakpoint={{ default: 'bottom' }}>
         <RunPageFooter data={formData} contextPath={contextPath} />
       </PageSection>
-    </Flex>
+    </div>
   );
 };
 

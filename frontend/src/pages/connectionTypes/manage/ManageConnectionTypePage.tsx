@@ -159,18 +159,6 @@ const ManageConnectionTypePage: React.FC<Props> = ({ prefill, isEdit, onSave }) 
           title={pageName}
           loaded
           empty={false}
-          footer={
-            <CreateConnectionTypeFooter
-              onSave={() =>
-                onSave(connectionTypeObj).then(() => {
-                  navigate('/settings/environment-setup/connection-types');
-                })
-              }
-              onCancel={onCancel}
-              isSaveDisabled={!canSubmit || !isValid}
-              saveButtonLabel={isEdit ? 'Save' : 'Create'}
-            />
-          }
           breadcrumb={<ManageConnectionTypeBreadcrumbs name={pageName} />}
           headerAction={
             isDrawerExpanded ? undefined : (
@@ -348,6 +336,22 @@ const ManageConnectionTypePage: React.FC<Props> = ({ prefill, isEdit, onSave }) 
                 </FormGroup>
               </FormSection>
             </Form>
+          </PageSection>
+          <PageSection
+            hasBodyWrapper={false}
+            stickyOnBreakpoint={{ default: 'bottom' }}
+            style={{ flexGrow: 0 }}
+          >
+            <CreateConnectionTypeFooter
+              onSave={() =>
+                onSave(connectionTypeObj).then(() => {
+                  navigate('/settings/environment-setup/connection-types');
+                })
+              }
+              onCancel={onCancel}
+              isSaveDisabled={!canSubmit || !isValid}
+              saveButtonLabel={isEdit ? 'Save' : 'Create'}
+            />
           </PageSection>
         </ApplicationsPage>
       </ConnectionTypePreviewDrawer>

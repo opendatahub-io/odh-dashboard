@@ -134,9 +134,6 @@ const ProjectPermissionsAssignRolesForm: React.FC = () => {
       loaded
       loadError={error}
       empty={false}
-      footer={
-        <AssignRolesFooterActions hasChanges={hasChanges} onSave={() => setIsConfirmOpen(true)} />
-      }
       breadcrumb={
         <Breadcrumb>
           <BreadcrumbItem
@@ -187,6 +184,9 @@ const ProjectPermissionsAssignRolesForm: React.FC = () => {
             onToggle={toggleSelection}
           />
         </Form>
+      </PageSection>
+      <PageSection hasBodyWrapper={false} stickyOnBreakpoint={{ default: 'bottom' }}>
+        <AssignRolesFooterActions hasChanges={hasChanges} onSave={() => setIsConfirmOpen(true)} />
       </PageSection>
       {isConfirmOpen && (
         <RoleAssignmentChangesModal

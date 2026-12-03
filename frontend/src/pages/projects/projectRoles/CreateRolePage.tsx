@@ -428,16 +428,6 @@ const CreateRolePage: React.FC<CreateRolePageProps> = ({ existingRole, duplicate
         }
         loaded
         empty={false}
-        footer={
-          <CreateRoleFooter
-            namespace={namespace}
-            isSubmitDisabled={isSubmitDisabled}
-            isEdit={isEdit}
-            onSubmit={handleSubmit}
-            onCancel={handleCancel}
-            submitError={submitError}
-          />
-        }
       >
         <Divider />
         <PageSection hasBodyWrapper={false} isFilled data-testid="create-role-page">
@@ -486,6 +476,16 @@ const CreateRolePage: React.FC<CreateRolePageProps> = ({ existingRole, duplicate
               />
             </>
           )}
+        </PageSection>
+        <PageSection hasBodyWrapper={false} stickyOnBreakpoint={{ default: 'bottom' }}>
+          <CreateRoleFooter
+            namespace={namespace}
+            isSubmitDisabled={isSubmitDisabled}
+            isEdit={isEdit}
+            onSubmit={handleSubmit}
+            onCancel={handleCancel}
+            submitError={submitError}
+          />
         </PageSection>
       </ApplicationsPage>
       {showNoRulesConfirm && (

@@ -12,7 +12,6 @@ import {
   Stack,
   Flex,
   FlexItem,
-  Divider,
 } from '@patternfly/react-core';
 import './ApplicationsPage.scss';
 
@@ -37,8 +36,6 @@ export type ApplicationsPageProps = {
   noHeader?: boolean;
   noTitle?: boolean;
   keepBodyWrapper?: boolean;
-  footer?: React.ReactNode;
-  scrollableContentId?: string;
 };
 
 const ApplicationsPage: React.FC<ApplicationsPageProps> = ({
@@ -62,8 +59,6 @@ const ApplicationsPage: React.FC<ApplicationsPageProps> = ({
   loadingContent,
   noHeader,
   noTitle,
-  footer,
-  scrollableContentId,
 }) => {
   const renderHeader = () => (
     <PageSection
@@ -178,40 +173,21 @@ const ApplicationsPage: React.FC<ApplicationsPageProps> = ({
     <Flex
       direction={{ default: 'column' }}
       flexWrap={{ default: 'nowrap' }}
-      className="pf-v6-u-h-100"
+      style={{ height: '100%' }}
     >
       <FlexItem>
         {breadcrumb && <PageBreadcrumb hasBodyWrapper={false}>{breadcrumb}</PageBreadcrumb>}
       </FlexItem>
       <FlexItem>{!noHeader && renderHeader()}</FlexItem>
-      {footer && loaded && !empty && !loadError ? (
-        <>
-          <PageSection
-            isFilled
-            hasOverflowScroll
-            hasBodyWrapper={false}
-            padding={{ default: 'noPadding' }}
-            aria-label="Form content"
-            id={scrollableContentId}
-          >
-            {renderContents()}
-          </PageSection>
-          <Divider />
-          <PageSection component="footer" hasBodyWrapper={false}>
-            {footer}
-          </PageSection>
-        </>
-      ) : (
-        <FlexItem flex={{ default: 'flex_1' }}>
-          <Flex
-            direction={{ default: 'column' }}
-            className="pf-v6-u-h-100"
-            flexWrap={{ default: 'nowrap' }}
-          >
-            {renderContents()}
-          </Flex>
-        </FlexItem>
-      )}
+      <FlexItem flex={{ default: 'flex_1' }}>
+        <Flex
+          direction={{ default: 'column' }}
+          style={{ height: '100%' }}
+          flexWrap={{ default: 'nowrap' }}
+        >
+          {renderContents()}
+        </Flex>
+      </FlexItem>
     </Flex>
   );
 };

@@ -139,14 +139,6 @@ const ManageHardwareProfile: React.FC<ManageHardwareProfileProps> = ({
         }
         loaded
         empty={false}
-        footer={
-          <ManageHardwareProfileFooter
-            state={formState}
-            existingHardwareProfile={existingHardwareProfile}
-            validFormData={validation.validationResult.success}
-            redirectPath={contextPath}
-          />
-        }
       >
         <PageSection
           hasBodyWrapper={false}
@@ -183,6 +175,14 @@ const ManageHardwareProfile: React.FC<ManageHardwareProfileProps> = ({
               existingType={existingHardwareProfile?.spec.scheduling?.type}
             />
           </Form>
+        </PageSection>
+        <PageSection hasBodyWrapper={false} stickyOnBreakpoint={{ default: 'bottom' }}>
+          <ManageHardwareProfileFooter
+            state={formState}
+            existingHardwareProfile={existingHardwareProfile}
+            validFormData={validation.validationResult.success}
+            redirectPath={contextPath}
+          />
         </PageSection>
       </ApplicationsPage>
     </ValidationContext.Provider>
