@@ -65,6 +65,8 @@ Run `make help` for the full list. The key targets:
 | `setup-kserve` | Install KServe + LLMInferenceService controllers |
 | `setup-hardware-profiles` | Install the HardwareProfile CRD |
 | `tilt-up` | Start the full RHAII stack |
+| `tilt-up RHAII_IMAGE=<ref>` | Start the stack with a pre-built image instead of a local build |
+| `load-image RHAII_IMAGE=<ref>` | Pull, retag, and load a pre-built image into Kind |
 | `tilt-down` | Stop Tilt |
 | `teardown` | Stop Tilt, kill `cloud-provider-kind`, delete the cluster |
 | `api-token` | Generate a bearer token for the `api-tester` ServiceAccount |
@@ -73,17 +75,29 @@ Run `make help` for the full list. The key targets:
 
 `cloud-provider-kind` (installed by `setup-kserve`) provides the load balancer for Kind. On macOS it binds privileged ports and therefore runs under `sudo` — the setup script calls `sudo -v` when it reaches that step, several minutes into the run. Run `make tilt-up` from an interactive terminal so the password prompt can appear. If the prompt fails (for example in a non-TTY environment), start `cloud-provider-kind` manually in another terminal first; the script prints the exact command on failure.
 
-## Apple Silicon (arm64)
+## Testing a pre-built image
 
-The normal Tilt flow builds the image locally, and the Dockerfile cross-compiles, so arm64 Macs work out of the box. However, **published RHAII images on quay.io are linux/amd64 only**. To run a pre-built image (for example, a CI image from a pull request), side-load it into the cluster:
+By default Tilt builds the dashboard image from your working tree for live reload. To run a pre-built image instead — for example, the Konflux `odh-stable` image from main, or a `odh-pr-<number>` image from a pull request — pass `RHAII_IMAGE`:
 
 ```bash
-podman pull --platform linux/amd64 <image>
-podman save <image> -o /tmp/rhaii.tar
-kind load image-archive /tmp/rhaii.tar --name rhaii-tilt
+make tilt-up RHAII_IMAGE=quay.io/opendatahub/odh-rhaii-dashboard:odh-stable
 ```
 
-Then set `imagePullPolicy: Never` on the deployment so the kubelet uses the side-loaded image. On arm64 nodes the image runs under QEMU emulation — slower than native but functional.
+This pulls the image, retags it as `rhaii-dashboard:latest`, loads it into the Kind cluster, and skips the local build. To swap the image while Tilt is already down between runs:
+
+```bash
+make load-image RHAII_IMAGE=quay.io/opendatahub/odh-rhaii-dashboard:odh-pr-10797
+```
+
+Notes:
+
+- Without `RHAII_IMAGE`, everything behaves as before: local build with live reload.
+- The federated model-serving UI depends on a remote entry URL baked in at build time, so it may not load against a pre-built image; the dashboard itself and its API work normally.
+- Use this to verify what CI produced. Use the default local build for day-to-day development.
+
+## Apple Silicon (arm64)
+
+The normal Tilt flow builds the image locally, and the Dockerfile cross-compiles, so arm64 Macs work out of the box. However, **published RHAII images on quay.io are linux/amd64 only**. `make load-image` handles this automatically: if a native pull fails, it retries with `--platform linux/amd64`, and the image runs under QEMU emulation on the arm64 Kind node — slower than native but functional.
 
 ## Cleanup
 
