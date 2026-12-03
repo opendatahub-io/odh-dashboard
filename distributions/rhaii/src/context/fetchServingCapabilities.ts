@@ -101,6 +101,7 @@ export const fetchServingCapabilities = async (
   const getServedVersions = () => (servedVersions ??= fetchServedVersions(signal));
   const hasResources = (version: string, ...resources: string[]) =>
     hasResourcesAtVersion(version, resources, getServedVersions, signal);
+  // Rechecks can enable additional platforms. Verified platforms stay enabled until reload.
   const platforms = SERVING_PLATFORMS.filter(
     (platform) => !previousDiscovery?.capabilities[platform],
   );
