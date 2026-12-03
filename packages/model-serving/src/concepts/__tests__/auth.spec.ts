@@ -307,6 +307,18 @@ describe('setUpTokenAuth', () => {
     ).rejects.toThrow(TOKEN_SETUP_REFUSED_MESSAGE);
   });
 
+  it('should keep the Kubernetes error as the cause of a refused setup', async () => {
+    const forbidden = {
+      statusObject: { code: 403, status: 'Failure', message: 'roles is forbidden' },
+    };
+    rolesMock.getRole.mockRejectedValue(forbidden);
+    await expect(
+      setUpTokenAuth([], 'test-model', 'test-ns', true, mockOwner, 'inferenceservices', undefined, {
+        dryRun: true,
+      }),
+    ).rejects.toMatchObject({ message: TOKEN_SETUP_REFUSED_MESSAGE, cause: forbidden });
+  });
+
   it('should not advise turning tokens off when a deployment that has tokens is refused', async () => {
     rolesMock.getRole.mockRejectedValue({
       statusObject: { code: 403, status: 'Failure', message: 'roles is forbidden' },

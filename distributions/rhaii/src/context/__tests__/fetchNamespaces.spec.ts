@@ -227,6 +227,14 @@ describe('fetchNamespaces', () => {
       await expect(fetchNamespaces()).rejects.toBeInstanceOf(NamespaceListUnavailableError);
     });
 
+    it('should report a cluster list partial when an issue entry cannot be read', async () => {
+      const list = accessList('cluster-list', [accessEntry('team-a')], false);
+      list.data.issues = [{ code: 'NAMESPACE_READ_FAILED', count: 1 }, {}] as never[];
+      mockRoutes({ access: ok(list) });
+
+      await expect(fetchNamespaces()).rejects.toBeInstanceOf(NamespaceListUnavailableError);
+    });
+
     it('should map each discovered action', async () => {
       mockRoutes({
         access: ok(
@@ -361,6 +369,9 @@ describe('fetchNamespaces', () => {
       const manageUndecided = byNs('manage-undecided');
       const denied = byNs('denied');
 
+      expect(undecided).toBeDefined();
+      expect(manageUndecided).toBeDefined();
+      expect(denied).toBeDefined();
       // Unknown leaves token authentication to Kubernetes rather than turning it off.
       expect(undecided?.canCreateTokenAuth).toBeUndefined();
       expect(undecided?.canManageTokenAuth).toBeUndefined();

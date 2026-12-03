@@ -259,7 +259,7 @@ func createLLMInferenceServiceRBAC(ctx context.Context, client k8sclient.Interfa
 			rbacv1.PolicyRule{
 				APIGroups: []string{"serving.kserve.io"},
 				Resources: []string{"llminferenceserviceconfigs"},
-				Verbs:     []string{"get", "list", "watch", "update", "patch"},
+				Verbs:     []string{"get", "list", "watch", "update", "patch", "delete"},
 			},
 		)
 	}

@@ -107,7 +107,7 @@ func TestNamespaceAccess_RequestedNamespacesAreEvaluated(t *testing.T) {
 
 func TestNamespaceAccess_RejectsInvalidRequests(t *testing.T) {
 	app := newNamespaceAccessTestApp()
-	for _, q := range []string{"?namespace=Not_Valid", "?namespace="} {
+	for _, q := range []string{"?namespace=Not_Valid", "?namespace=", "?namespace=team-a%ZZ"} {
 		rr := httptest.NewRecorder()
 		app.GetNamespaceAccessHandler(rr, namespaceAccessRequest(k8mocks.DefaultTestUsers[2], NamespaceAccessPath+q), nil)
 		assert.Equal(t, http.StatusBadRequest, rr.Code, q)

@@ -28,16 +28,26 @@ export const useCanMakeNewDeployment = (
 
   // Where the host knows the caller's deploy permission, a project must be a
   // deployment target, and with no project selected at least one must exist.
-  const { deploymentTargetProjects } = React.useContext(ProjectsContext);
+  // Until the host's projects have loaded, its targets are not known yet: the
+  // control stays disabled with a loading reason rather than a denial.
+  const { deploymentTargetProjects, loaded: projectsLoaded } = React.useContext(ProjectsContext);
+  const isLoadingTargets = !!deploymentTargetProjects && !projectsLoaded;
   const isNotDeployTarget =
     !!deploymentTargetProjects &&
+    projectsLoaded &&
     (project
       ? !deploymentTargetProjects.some(byName(project.metadata.name))
       : deploymentTargetProjects.length === 0);
 
   const disabled =
-    isMissingTemplates || isKueueDisabled || isMissingDeployMethods || isNotDeployTarget;
-  const disabledReason = isNotDeployTarget
+    isLoadingTargets ||
+    isMissingTemplates ||
+    isKueueDisabled ||
+    isMissingDeployMethods ||
+    isNotDeployTarget;
+  const disabledReason = isLoadingTargets
+    ? 'Checking where you can deploy models.'
+    : isNotDeployTarget
     ? project
       ? 'You cannot deploy models in this project.'
       : // Also when access could not be determined (discovery unavailable).

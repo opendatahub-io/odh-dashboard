@@ -58,8 +58,9 @@ var actionPermissionMatrix = []accessCheck{
 	// Editing reads the deployment's namespace-local config (its baseRefs),
 	// its token Secrets, and its Hugging Face token ServiceAccount and Secret;
 	// saving without them would drop them. Saving also writes that config copy
-	// back (update, or patch on overwrite).
-	{Group: groupServing, Resource: "llminferenceserviceconfigs", Verbs: []string{"get", "list", "watch", "update", "patch"}},
+	// back (update, or patch on overwrite). Deleting a deployment deletes its
+	// namespace-local config copies too.
+	{Group: groupServing, Resource: "llminferenceserviceconfigs", Verbs: []string{"get", "list", "watch", "update", "patch", "delete"}},
 	// Token authentication: the token Secrets (listed, created, replaced,
 	// deleted), and the ServiceAccount, Role and RoleBinding the wizard gets
 	// and creates if missing.
@@ -212,17 +213,17 @@ func (r *NamespaceAccessRepository) Discover(ctx context.Context, client k8s.Kub
 	forEachBounded(ctx, len(names), r.namespaceWorkers(), func(i int) {
 		results[i] = r.evaluate(ctx, lim, client, identity, names[i], known)
 	}, func(i int) {
-		results[i] = evaluated{outcome: outcomeReviewFailed, failed: 1}
+		results[i] = evaluated{outcome: outcomeReviewFailed, failed: 1, interrupted: true}
 	})
 
 	namespaces := make([]models.NamespaceAccess, 0, len(results))
 	// decided counts candidates with a reliable answer, denials included: one
 	// reliable denial makes an empty result partial, not unavailable.
 	decided := 0
-	undecided := false
+	interrupted := false
 	for _, res := range results {
-		if res.outcome == outcomeReviewFailed || res.failed > 0 || res.readFailed {
-			undecided = true
+		if res.interrupted {
+			interrupted = true
 		}
 		switch res.outcome {
 		case outcomeAuthorized:
@@ -247,11 +248,12 @@ func (r *NamespaceAccessRepository) Discover(ctx context.Context, client k8s.Kub
 	// never turns a result into 503.
 	unavailable := decided == 0 && len(issues) > 0 && !onlyTruncated(issues)
 
-	sharedPerms, sharedFailed := r.runMatrix(ctx, lim, client, identity, r.sharedNamespace, sharedNamespacePermissionMatrix)
+	sharedPerms, sharedFailed, sharedInterrupted := r.runMatrix(ctx, lim, client, identity, r.sharedNamespace, sharedNamespacePermissionMatrix)
 	issues.add(models.IssueSharedAccessReviewFailed, sharedFailed)
-	// The deadline matters only when it left something undecided: a review
-	// that completed just before it is a reliable answer.
-	if ctx.Err() != nil && (undecided || sharedFailed > 0) {
+	// The deadline is reported only when it interrupted a review or read, or
+	// left a namespace unevaluated. A failure that happened before it, and a
+	// review that completed just before it, are not the deadline's doing.
+	if interrupted || sharedInterrupted {
 		issues.add(models.IssueDiscoveryDeadlineExceeded, 1)
 	}
 	shared := models.SharedNamespaceAccess{Namespace: r.sharedNamespace, Permissions: sharedPerms}
@@ -280,10 +282,11 @@ func (r *NamespaceAccessRepository) Get(ctx context.Context, client k8s.Kubernet
 	defer cancel()
 	lim := r.newLimiter()
 	res := r.evaluate(ctx, lim, client, identity, name, knownNamespaces{})
-	if ctx.Err() != nil && (res.failed > 0 || res.readFailed) {
-		// Reviews left pending at the deadline were not decided; a lookup
-		// does not report a half-evaluated namespace as a success. One whose
-		// reviews all completed before the deadline keeps its answer.
+	if res.interrupted {
+		// Reviews the deadline interrupted were not decided; a lookup does not
+		// report a half-evaluated namespace as a success. One whose reviews all
+		// completed keeps its answer, even if the deadline passed before its
+		// result was assembled or an unrelated review failed earlier.
 		return models.NamespaceAccess{}, ErrNamespaceAccessReviewFailed
 	}
 	switch res.outcome {
@@ -314,6 +317,15 @@ type evaluated struct {
 	failed int
 	// readFailed: the caller may read the namespace, but reading it failed.
 	readFailed bool
+	// interrupted: the request's deadline or cancellation cut a review or the
+	// namespace read short, or the namespace was never evaluated.
+	interrupted bool
+}
+
+// interruptedBy reports whether err comes from the request context ending
+// rather than from the API server's answer.
+func interruptedBy(ctx context.Context, err error) bool {
+	return err != nil && ctx.Err() != nil
 }
 
 // knownNamespaces holds Namespace objects discovery already read from the
@@ -340,13 +352,14 @@ func (r *NamespaceAccessRepository) evaluate(ctx context.Context, lim limiter, c
 	})
 	switch reviewDecision(getReview, err) {
 	case models.AccessError:
-		return evaluated{outcome: outcomeReviewFailed, failed: 1}
+		return evaluated{outcome: outcomeReviewFailed, failed: 1, interrupted: interruptedBy(ctx, err)}
 	case models.AccessDenied:
 		return evaluated{outcome: outcomeDenied}
 	}
 
 	ns := known.byCaller[name]
 	readFailed := false
+	readInterrupted := false
 	if ns == nil {
 		var got *corev1.Namespace
 		var getErr error
@@ -354,16 +367,21 @@ func (r *NamespaceAccessRepository) evaluate(ctx context.Context, lim limiter, c
 		switch {
 		case k8serrors.IsNotFound(getErr):
 			return evaluated{outcome: outcomeNotFound}
+		case k8serrors.IsForbidden(getErr):
+			// Kubernetes refused the read the review allowed (the grant was
+			// revoked in between): the caller may not get it, so it is denied.
+			return evaluated{outcome: outcomeDenied}
 		case getErr == nil && got != nil:
 			ns = got
 		case getErr != nil:
 			// The caller may read it, so an Unknown phase here is a failed read,
 			// not a missing permission; report it.
 			readFailed = true
+			readInterrupted = interruptedBy(ctx, getErr)
 		}
 	}
 
-	perms, failed := r.runMatrix(ctx, lim, client, identity, name, namespacePermissionMatrix)
+	perms, failed, matrixInterrupted := r.runMatrix(ctx, lim, client, identity, name, namespacePermissionMatrix)
 	perms[PermissionKey("", "namespaces")] = models.ResourcePermissions{"get": models.AccessAllowed}
 	access := models.NamespaceAccess{Name: name, Actions: DeriveNamespaceActions(perms), Permissions: perms}
 	access.Phase = models.NamespacePhaseUnknown
@@ -376,7 +394,7 @@ func (r *NamespaceAccessRepository) evaluate(ctx context.Context, lim limiter, c
 			access.Phase = m.Phase
 		}
 	}
-	return evaluated{outcome: outcomeAuthorized, access: access, failed: failed, readFailed: readFailed}
+	return evaluated{outcome: outcomeAuthorized, access: access, failed: failed, readFailed: readFailed, interrupted: readInterrupted || matrixInterrupted}
 }
 
 // DeriveNamespaceActions maps the permission matrix to UI actions. An action is
@@ -401,6 +419,9 @@ func DeriveNamespaceActions(perms map[string]models.ResourcePermissions) models.
 	// page's config watch falls back to polling the list, so watch on configs
 	// is reported but not required.
 	// Start and Stop only patch an annotation.
+	// Delete removes the deployment and its namespace-local config copies;
+	// without config delete the model would go and its copies would be left
+	// behind, with the delete reported as failed.
 	// Token authentication on a new deployment gets or creates the
 	// ServiceAccount, Role and RoleBinding and creates the token Secrets, whose
 	// owner reference is set in the object itself. Creating that Role is
@@ -419,8 +440,9 @@ func DeriveNamespaceActions(perms map[string]models.ResourcePermissions) models.
 			allowed(groupServing, "llminferenceserviceconfigs", "get", "list", "update", "patch") &&
 			allowed("", "secrets", "get", "list") &&
 			allowed("", "serviceaccounts", "get"),
-		StartStop:       allowed(groupServing, "llminferenceservices", "patch"),
-		Delete:          allowed(groupServing, "llminferenceservices", "delete"),
+		StartStop: allowed(groupServing, "llminferenceservices", "patch"),
+		Delete: allowed(groupServing, "llminferenceservices", "delete") &&
+			allowed(groupServing, "llminferenceserviceconfigs", "delete"),
 		CreateTokenAuth: createTokens,
 		ManageTokenAuth: createTokens && allowed("", "secrets", "list", "update", "delete"),
 	}
@@ -440,8 +462,10 @@ func reviewDecision(res k8s.AccessReviewResult, err error) models.AccessDecision
 	}
 }
 
-// runMatrix reviews matrix in namespace, as the caller.
-func (r *NamespaceAccessRepository) runMatrix(ctx context.Context, lim limiter, client k8s.KubernetesClientInterface, identity *k8s.RequestIdentity, namespace string, matrix []accessCheck) (map[string]models.ResourcePermissions, int) {
+// runMatrix reviews matrix in namespace, as the caller. It returns the
+// decisions, how many reviews failed, and whether the request context ending
+// interrupted any of them.
+func (r *NamespaceAccessRepository) runMatrix(ctx context.Context, lim limiter, client k8s.KubernetesClientInterface, identity *k8s.RequestIdentity, namespace string, matrix []accessCheck) (map[string]models.ResourcePermissions, int, bool) {
 	type job struct{ group, resource, verb string }
 	var jobs []job
 	for _, c := range matrix {
@@ -450,6 +474,7 @@ func (r *NamespaceAccessRepository) runMatrix(ctx context.Context, lim limiter, 
 		}
 	}
 	decisions := make([]models.AccessDecision, len(jobs))
+	interrupted := make([]bool, len(jobs))
 	forEach(len(jobs), func(i int) {
 		j := jobs[i]
 		var res k8s.AccessReviewResult
@@ -458,11 +483,14 @@ func (r *NamespaceAccessRepository) runMatrix(ctx context.Context, lim limiter, 
 			res, err = client.ReviewAccess(ctx, identity, k8s.AccessReviewAttributes{Verb: j.verb, Group: j.group, Resource: j.resource, Namespace: namespace})
 		})
 		decisions[i] = reviewDecision(res, err)
+		interrupted[i] = interruptedBy(ctx, err)
 	})
 
 	perms := map[string]models.ResourcePermissions{}
 	failed := 0
+	anyInterrupted := false
 	for i, j := range jobs {
+		anyInterrupted = anyInterrupted || interrupted[i]
 		key := PermissionKey(j.group, j.resource)
 		if perms[key] == nil {
 			perms[key] = models.ResourcePermissions{}
@@ -472,7 +500,7 @@ func (r *NamespaceAccessRepository) runMatrix(ctx context.Context, lim limiter, 
 			failed++
 		}
 	}
-	return perms, failed
+	return perms, failed, anyInterrupted
 }
 
 // limiter bounds the API calls one request has in flight, across every

@@ -189,6 +189,7 @@ describe('useCanMakeNewDeployment', () => {
     const renderWithTargets = (
       project: ProjectKind | null,
       deploymentTargetProjects: ProjectKind[] | undefined,
+      loaded = true,
     ) => {
       const context: ProjectsContextType = {
         projects: [],
@@ -198,7 +199,7 @@ describe('useCanMakeNewDeployment', () => {
         preferredProject: null,
         updatePreferredProject: jest.fn(),
         waitForProject: jest.fn(),
-        loaded: true,
+        loaded,
         loadError: undefined,
       };
       return renderHook(() => useCanMakeNewDeployment(project), {
@@ -218,6 +219,16 @@ describe('useCanMakeNewDeployment', () => {
       expect(renderWithTargets(null, [])).toEqual({
         disabled: true,
         disabledReason: 'No project is available for deploying models.',
+      });
+    });
+
+    it.each([
+      ['a selected project', namespace('mine')],
+      ['no project', null],
+    ])('should report loading, not a denial, while targets load with %s', (_label, project) => {
+      expect(renderWithTargets(project, [], false)).toEqual({
+        disabled: true,
+        disabledReason: 'Checking where you can deploy models.',
       });
     });
 

@@ -37,7 +37,7 @@ func TestNamespaceAccess_RoleShapes(t *testing.T) {
 		return rbacv1.PolicyRule{APIGroups: []string{"serving.kserve.io"}, Resources: []string{"llminferenceservices"}, Verbs: verbs}
 	}
 	secrets := rbacv1.PolicyRule{APIGroups: []string{""}, Resources: []string{"secrets"}, Verbs: []string{"create", "get", "list", "update", "delete"}}
-	configs := rbacv1.PolicyRule{APIGroups: []string{"serving.kserve.io"}, Resources: []string{"llminferenceserviceconfigs"}, Verbs: []string{"get", "list", "watch", "update", "patch"}}
+	configs := rbacv1.PolicyRule{APIGroups: []string{"serving.kserve.io"}, Resources: []string{"llminferenceserviceconfigs"}, Verbs: []string{"get", "list", "watch", "update", "patch", "delete"}}
 	serviceAccounts := rbacv1.PolicyRule{APIGroups: []string{""}, Resources: []string{"serviceaccounts"}, Verbs: []string{"get", "create"}}
 	roles := rbacv1.PolicyRule{APIGroups: []string{"rbac.authorization.k8s.io"}, Resources: []string{"roles"}, Verbs: []string{"get", "create"}}
 	roleBindings := rbacv1.PolicyRule{APIGroups: []string{"rbac.authorization.k8s.io"}, Resources: []string{"rolebindings"}, Verbs: []string{"get", "create"}}
@@ -86,6 +86,12 @@ func TestNamespaceAccess_RoleShapes(t *testing.T) {
 			ns:    "shape-patch-only",
 			rules: []rbacv1.PolicyRule{modelRule("get", "list", "watch", "patch")},
 			want:  &models.NamespaceActions{View: true, StartStop: true},
+		},
+		{
+			name:  "model delete without config delete is not offered delete",
+			ns:    "shape-delete-no-configs",
+			rules: []rbacv1.PolicyRule{modelRule("get", "list", "watch", "delete")},
+			want:  &models.NamespaceActions{View: true},
 		},
 		{
 			name:  "create-only deploys without viewing",
