@@ -125,6 +125,27 @@ func validateInstalledDashboard(dashboard *dashboardv1alpha1.Dashboard) error {
 	return nil
 }
 
+func validateExpectedSecretRBACTargets(value string, spec dashboardv1alpha1.DashboardSpec) error {
+	if strings.TrimSpace(value) == "" {
+		return nil
+	}
+	for target := range strings.SplitSeq(value, ",") {
+		var namespace, field string
+		switch strings.TrimSpace(target) {
+		case "notebooks":
+			namespace, field = spec.NotebooksNamespace, "spec.notebooksNamespace"
+		case "model-registry":
+			namespace, field = spec.ModelRegistryNamespace, "spec.modelRegistryNamespace"
+		default:
+			return fmt.Errorf("invalid TEST_SECRET_RBAC_EXPECT_TARGETS entry %q, use notebooks or model-registry", target)
+		}
+		if namespace == "" {
+			return fmt.Errorf("TEST_SECRET_RBAC_EXPECT_TARGETS requires Dashboard %s to be set", field)
+		}
+	}
+	return nil
+}
+
 func discoverPlatform(ctx context.Context, c client.Client, namespace, explicit string) (string, error) {
 	if strings.TrimSpace(explicit) != "" {
 		return resolvePlatform(explicit, false, false)

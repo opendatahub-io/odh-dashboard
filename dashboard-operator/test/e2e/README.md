@@ -114,6 +114,42 @@ make test-e2e E2E_TEST_ARGS='-run ^TestE2E_MaaSPortalRoutingConformance$'
 TEST_PLATFORM=rhoai make test-e2e E2E_TEST_ARGS='-run ^TestE2E_MaaSPortalObservabilitySurvivesCoreRemoval$'
 ```
 
+### Verify an installed scoped Secret RBAC rollout
+
+After deploying the scoped Dashboard Operator RBAC, run the opt-in authorization
+check against the installed Dashboard in `existing` mode. Set
+`TEST_SECRET_RBAC_UNRELATED_NAMESPACE` to an existing namespace outside its
+configured targets. Set `TEST_NAMESPACE` to the applications namespace and
+`TEST_OPERATOR_NAMESPACE` to the namespace of the operator Deployment. The
+test defaults to `dashboard-operator`, the platform-managed Deployment name.
+For standalone Helm or Kustomize with the default prefix, set
+`TEST_OPERATOR_DEPLOYMENT=odh-dashboard-operator`. Use the actual Deployment
+name for customized installs.
+
+For release verification, set `TEST_SECRET_RBAC_EXPECT_TARGETS` to a
+comma-separated list of the targets the rollout should configure. Supported
+values are `notebooks` and `model-registry`. The check fails if the Dashboard
+spec is missing any expected namespace. Leave the variable unset to check
+whichever targets the Dashboard reports.
+
+```bash
+TEST_SECRET_RBAC_UNRELATED_NAMESPACE=default \
+  TEST_SECRET_RBAC_EXPECT_TARGETS=notebooks,model-registry \
+  TEST_OPERATOR_NAMESPACE=redhat-ods-applications \
+  TEST_NAMESPACE=redhat-ods-applications \
+  E2E_FIXTURE_MODE=existing \
+  make test-e2e E2E_TEST_ARGS='-run ^TestE2E_DashboardOperatorSecretRBAC$'
+```
+
+The test identity needs permission to create SubjectAccessReviews. The check
+reads the service account from the installed Deployment and verifies the
+intended Secret verbs in the applications namespace and any configured
+notebooks and model-registry namespaces. It checks for denied Secret access
+in the unrelated namespace and at cluster scope. It uses authorization
+reviews without reading Secret data or modifying cluster workloads. It
+covers the Dashboard Operator service account. Module service accounts,
+including notebooks and gen-ai, require separate verification.
+
 Run the RHOAIENG-83658 cases, or one ticket story, with:
 
 ```bash
