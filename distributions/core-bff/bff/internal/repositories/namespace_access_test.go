@@ -138,6 +138,17 @@ func viewer(allow map[string]bool, ns string) {
 	grant(allow, ns, "", "namespaces", "get")
 }
 
+// failNamespace makes every review in ns fail: its get, which decides whether
+// it is returned, and the whole matrix.
+func failNamespace(m map[string]bool, ns string) {
+	m[key(ns, "", "namespaces", "get")] = true
+	for _, c := range namespacePermissionMatrix {
+		for _, v := range c.Verbs {
+			m[key(ns, c.Group, c.Resource, v)] = true
+		}
+	}
+}
+
 func names(list models.NamespaceAccessList) []string {
 	out := []string{}
 	for _, ns := range list.Namespaces {
@@ -414,11 +425,7 @@ func TestDiscover_FailedReviewsAreReportedWithoutNames(t *testing.T) {
 	allow := map[string]bool{}
 	deployer(allow, "team-a")
 	fail := map[string]bool{}
-	for _, c := range namespacePermissionMatrix {
-		for _, v := range c.Verbs {
-			fail[key("broken", c.Group, c.Resource, v)] = true
-		}
-	}
+	failNamespace(fail, "broken")
 	client := &rbacClient{allow: allow, fail: fail, namespaces: map[string]*corev1.Namespace{"team-a": activeNS("team-a", "")}}
 	repo := NewNamespaceAccessRepository([]string{"team-a", "broken"}, "opendatahub")
 
@@ -455,11 +462,7 @@ func TestDiscover_IndeterminateReviewsAreErrorsNotDenials(t *testing.T) {
 	allow := map[string]bool{}
 	viewer(allow, "team-a")
 	indeterminate := map[string]bool{key("team-a", groupServing, "llminferenceservices", "create"): true}
-	for _, c := range namespacePermissionMatrix {
-		for _, v := range c.Verbs {
-			indeterminate[key("webhook-down", c.Group, c.Resource, v)] = true
-		}
-	}
+	failNamespace(indeterminate, "webhook-down")
 	client := &rbacClient{allow: allow, indeterminate: indeterminate, namespaces: map[string]*corev1.Namespace{"team-a": activeNS("team-a", "")}}
 	repo := NewNamespaceAccessRepository([]string{"team-a", "webhook-down"}, "opendatahub")
 
@@ -624,13 +627,11 @@ func TestGet_Outcomes(t *testing.T) {
 	allow := map[string]bool{}
 	viewer(allow, "mine")
 	viewer(allow, "gone") // allowed by RBAC but the namespace does not exist
-	grant(allow, "no-meta", groupServing, "llminferenceservices", "create")
+	// Deploy rights without get on the Namespace: not selectable, as in the
+	// unified project selector's own lookup.
+	grant(allow, "no-get", groupServing, "llminferenceservices", "create")
 	failAll := map[string]bool{}
-	for _, c := range namespacePermissionMatrix {
-		for _, v := range c.Verbs {
-			failAll[key("broken", c.Group, c.Resource, v)] = true
-		}
-	}
+	failNamespace(failAll, "broken")
 	client := &rbacClient{allow: allow, fail: failAll, namespaces: map[string]*corev1.Namespace{"mine": activeNS("mine", "Mine")}}
 	repo := NewNamespaceAccessRepository(nil, "opendatahub")
 	ctx := context.Background()
@@ -641,10 +642,8 @@ func TestGet_Outcomes(t *testing.T) {
 	assert.True(t, got.Actions.View)
 	assert.False(t, got.Actions.Deploy)
 
-	got, err = repo.Get(ctx, client, identity(), "no-meta")
-	require.NoError(t, err)
-	assert.True(t, got.Actions.Deploy)
-	assert.Equal(t, models.NamespacePhaseUnknown, got.Phase, "the phase is explicit when the caller cannot read the namespace")
+	_, err = repo.Get(ctx, client, identity(), "no-get")
+	assert.ErrorIs(t, err, ErrNamespaceAccessDenied, "an action alone never makes a namespace visible")
 
 	_, err = repo.Get(ctx, client, identity(), "gone")
 	assert.ErrorIs(t, err, ErrNamespaceNotFound)
@@ -659,11 +658,7 @@ func TestGet_Outcomes(t *testing.T) {
 
 func TestDiscover_ReliableDenialPlusFailureIsPartialEmptyNot503(t *testing.T) {
 	fail := map[string]bool{}
-	for _, c := range namespacePermissionMatrix {
-		for _, v := range c.Verbs {
-			fail[key("broken", c.Group, c.Resource, v)] = true
-		}
-	}
+	failNamespace(fail, "broken")
 	client := &rbacClient{allow: map[string]bool{}, fail: fail}
 	repo := NewNamespaceAccessRepository([]string{"not-mine", "broken"}, "opendatahub")
 
@@ -674,7 +669,7 @@ func TestDiscover_ReliableDenialPlusFailureIsPartialEmptyNot503(t *testing.T) {
 	assert.Equal(t, []models.NamespaceDiscoveryIssue{{Code: models.IssueAccessReviewFailed, Count: 1}}, list.Issues)
 }
 
-func TestDiscover_NotFoundStillReportsItsFailedReviews(t *testing.T) {
+func TestDiscover_NotFoundIsADecidedAnswer(t *testing.T) {
 	allow := map[string]bool{}
 	deployer(allow, "gone")
 	client := &rbacClient{allow: allow, fail: map[string]bool{key("gone", "", "pods", "list"): true}}
@@ -683,31 +678,30 @@ func TestDiscover_NotFoundStillReportsItsFailedReviews(t *testing.T) {
 	list, err := repo.Discover(context.Background(), client, identity(), nil)
 	require.NoError(t, err, "a namespace that does not exist is a decided answer")
 	assert.Empty(t, list.Namespaces)
-	assert.False(t, list.Complete)
-	assert.Equal(t, []models.NamespaceDiscoveryIssue{{Code: models.IssueAccessReviewFailed, Count: 1}}, list.Issues)
+	assert.True(t, list.Complete, "a missing namespace is not reviewed further")
+	assert.Empty(t, list.Issues)
 }
 
-func TestDiscover_DefinitiveDenialWithAnUnrelatedFailureIsPartialEmpty(t *testing.T) {
-	// Paulo's repro: list errors, get and every other action review deny. No
-	// action is possible even if list were allowed (view needs get too).
+func TestDiscover_DeniedNamespaceGetDecidesWithoutTheActionReviews(t *testing.T) {
+	// Paulo's repro: an action review errors while get on the Namespace is
+	// denied. The denied get decides; the action reviews are never made.
 	client := &rbacClient{allow: map[string]bool{}, fail: map[string]bool{key("only", groupServing, "llminferenceservices", "list"): true}}
 	repo := NewNamespaceAccessRepository([]string{"only"}, "opendatahub")
 
 	list, err := repo.Discover(context.Background(), client, identity(), nil)
 	require.NoError(t, err, "a definitive denial is a decided answer, not 503")
 	assert.Empty(t, list.Namespaces)
-	assert.False(t, list.Complete)
-	assert.Equal(t, []models.NamespaceDiscoveryIssue{{Code: models.IssueAccessReviewFailed, Count: 1}}, list.Issues)
+	assert.True(t, list.Complete)
+	assert.Empty(t, list.Issues)
 
 	_, err = repo.Get(context.Background(), client, identity(), "only")
 	assert.ErrorIs(t, err, ErrNamespaceAccessDenied)
 }
 
-func TestDiscover_FailureThatCouldEnableAnActionStaysUndecided(t *testing.T) {
-	// get is allowed, so a list that errors could still enable view.
+func TestDiscover_FailedNamespaceGetReviewStaysUndecided(t *testing.T) {
 	allow := map[string]bool{}
-	grant(allow, "only", groupServing, "llminferenceservices", "get")
-	client := &rbacClient{allow: allow, fail: map[string]bool{key("only", groupServing, "llminferenceservices", "list"): true}}
+	viewer(allow, "only")
+	client := &rbacClient{allow: allow, fail: map[string]bool{key("only", "", "namespaces", "get"): true}}
 	repo := NewNamespaceAccessRepository([]string{"only"}, "opendatahub")
 
 	_, err := repo.Discover(context.Background(), client, identity(), nil)
@@ -715,6 +709,25 @@ func TestDiscover_FailureThatCouldEnableAnActionStaysUndecided(t *testing.T) {
 
 	_, err = repo.Get(context.Background(), client, identity(), "only")
 	assert.ErrorIs(t, err, ErrNamespaceAccessReviewFailed)
+}
+
+func TestDiscover_ActionsAloneNeverMakeANamespaceVisible(t *testing.T) {
+	allow := map[string]bool{}
+	// Every action, but no get on the Namespace.
+	grant(allow, "deploy-only", groupServing, "llminferenceservices", "get", "list", "watch", "create", "update", "patch", "delete")
+	tokenManager(allow, "deploy-only")
+	// get on the Namespace and no action: selectable, with every action off.
+	grant(allow, "plain", "", "namespaces", "get")
+	client := &rbacClient{allow: allow, namespaces: map[string]*corev1.Namespace{
+		"deploy-only": activeNS("deploy-only", ""), "plain": activeNS("plain", ""),
+	}}
+	repo := NewNamespaceAccessRepository([]string{"deploy-only", "plain"}, "opendatahub")
+
+	list, err := repo.Discover(context.Background(), client, identity(), nil)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"plain"}, names(list))
+	assert.Equal(t, models.NamespaceActions{}, list.Namespaces[0].Actions)
+	assert.True(t, list.Complete)
 }
 
 func TestDiscover_FailedNamespaceReadIsReported(t *testing.T) {
@@ -732,12 +745,13 @@ func TestDiscover_FailedNamespaceReadIsReported(t *testing.T) {
 	assert.Equal(t, []models.NamespaceDiscoveryIssue{{Code: models.IssueNamespaceReadFailed, Count: 1}}, list.Issues)
 }
 
-// detailBlockingClient answers the action reviews but never the rest, so the
-// deadline expires after a namespace was already authorized.
+// detailBlockingClient answers the get on the Namespace and the action
+// reviews but never the detail reads, so the deadline expires after the
+// namespace was already authorized.
 type detailBlockingClient struct{ rbacClient }
 
 func (c *detailBlockingClient) ReviewAccess(ctx context.Context, id *k8s.RequestIdentity, a k8s.AccessReviewAttributes) (k8s.AccessReviewResult, error) {
-	if a.Resource == "pods" || a.Resource == "namespaces" || a.Verb == "watch" {
+	if a.Resource == "pods" || a.Verb == "watch" {
 		<-ctx.Done()
 		return k8s.AccessReviewDenied, ctx.Err()
 	}
@@ -747,7 +761,7 @@ func (c *detailBlockingClient) ReviewAccess(ctx context.Context, id *k8s.Request
 func TestGet_DeadlineAfterAnAllowedReviewIsUnavailable(t *testing.T) {
 	allow := map[string]bool{}
 	viewer(allow, "team-a")
-	client := &detailBlockingClient{rbacClient{allow: allow}}
+	client := &detailBlockingClient{rbacClient{allow: allow, namespaces: map[string]*corev1.Namespace{"team-a": activeNS("team-a", "")}}}
 	repo := NewNamespaceAccessRepository(nil, "opendatahub")
 	repo.timeout = 50 * time.Millisecond
 
@@ -779,23 +793,19 @@ func TestDiscover_EveryActionIsReviewedInTheTargetNamespace(t *testing.T) {
 	}
 }
 
-func TestDiscover_HiddenNamespacesCostOnlyTheActionReviews(t *testing.T) {
+func TestDiscover_HiddenNamespacesCostOneReview(t *testing.T) {
 	client := &rbacClient{allow: map[string]bool{}}
 	repo := NewNamespaceAccessRepository([]string{"not-mine"}, "opendatahub")
 
 	_, err := repo.Discover(context.Background(), client, identity(), nil)
 	require.NoError(t, err)
-	actionReviews := 0
-	for _, c := range actionPermissionMatrix {
-		actionReviews += len(c.Verbs)
-	}
 	perNamespace := 0
 	for _, a := range client.reviewed {
 		if a.Namespace == "not-mine" {
 			perNamespace++
 		}
 	}
-	assert.Equal(t, actionReviews, perNamespace)
+	assert.Equal(t, 1, perNamespace, "a denied get on the Namespace ends its evaluation")
 }
 
 func TestNamespacePermissionMatrix_CoversEveryActionReview(t *testing.T) {
@@ -902,6 +912,7 @@ func TestDiscover_ClusterListDropsRequestedNamesItDoesNotList(t *testing.T) {
 	// Cluster-wide grants allow every action review, even for a name that does
 	// not exist; only the named get is missing.
 	grant(allow, "*", groupServing, "llminferenceservices", "get", "list", "watch", "create", "update", "patch", "delete")
+	grant(allow, "*", "", "namespaces", "get")
 	client := &rbacClient{canList: true, allow: allow, namespaces: map[string]*corev1.Namespace{"team-a": activeNS("team-a", "")}}
 	repo := NewNamespaceAccessRepository(nil, "opendatahub")
 
@@ -937,9 +948,11 @@ func TestDiscover_ManageTokenAuthNeedsUpdateOnSecrets(t *testing.T) {
 	grant(allow, "team-a", groupServing, "llminferenceservices", "get", "list", "create")
 	tokenManager(allow, "team-a")
 	allow[key("team-a", "", "secrets", "update")] = false
+	grant(allow, "team-a", "", "namespaces", "get")
 	repo := NewNamespaceAccessRepository([]string{"team-a"}, "opendatahub")
+	client := &rbacClient{allow: allow, namespaces: map[string]*corev1.Namespace{"team-a": activeNS("team-a", "")}}
 
-	list, err := repo.Discover(context.Background(), &rbacClient{allow: allow}, identity(), nil)
+	list, err := repo.Discover(context.Background(), client, identity(), nil)
 	require.NoError(t, err)
 	require.Len(t, list.Namespaces, 1)
 	assert.False(t, list.Namespaces[0].Actions.ManageTokenAuth, "replacing an existing token Secret is a PUT")
