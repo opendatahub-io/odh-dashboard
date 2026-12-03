@@ -108,14 +108,16 @@ journal record; the next rotation uses ownership and resource-version checks to 
 
 ## Selected Secret
 
-The selected Kubernetes Secret must contain:
+For a `secretName` request, the selected Kubernetes Secret must contain:
 
-| Key             | Required value                                                                  |
-| --------------- | ------------------------------------------------------------------------------- |
-| `MAAS_BASE_URL` | Hosted MaaS service base URL, such as `https://maas.apps.example.com/maas-api/` |
-| `MAAS_API_KEY`  | API key used for the upstream `Authorization: Bearer` header                    |
+| Key             | Required value                                                        |
+| --------------- | --------------------------------------------------------------------- |
+| `MAAS_BASE_URL` | MaaS gateway origin, such as `https://maas.apps.example.com:443`      |
+| `MAAS_API_KEY`  | API key used for the upstream `Authorization: Bearer` header          |
 
 Both values must be non-empty for this endpoint. Other Secret keys do not affect this per-request credential validation.
+
+`MAAS_BASE_URL` must contain only the MaaS gateway origin; do not append `/maas-api`. The `/maas-api/v1/models` form remains a supported MaaS management URL, but AutoRAG uses the shared Secret value for both model discovery and OpenAI-compatible inference requests.
 
 The BFF calls:
 
@@ -124,7 +126,7 @@ GET {MAAS_BASE_URL}/v1/models
 Authorization: Bearer <MAAS_API_KEY>
 ```
 
-Valid base paths are preserved before `/v1/models` is appended.
+The `/maas-api` path must not be included in `MAAS_BASE_URL`.
 
 ## Response
 

@@ -190,7 +190,7 @@ func TestPrepareSubscriptionSecretCreatesRegularKeyAndSecret(t *testing.T) {
 	assert.Equal(t, "true", annotations[maasGeneratedAnnotation])
 	assert.Equal(t, "new-key-id", annotations[maasKeyIDAnnotation])
 	stringData := created.Object["stringData"].(map[string]interface{})
-	assert.Equal(t, "https://maas.apps.example.com:443/maas-api", stringData["MAAS_BASE_URL"])
+	assert.Equal(t, "https://maas.apps.example.com:443", stringData["MAAS_BASE_URL"])
 	assert.Equal(t, "new-key", stringData["MAAS_API_KEY"])
 	repo.FinalizeSubscriptionSecret(context.Background(), rotation)
 }

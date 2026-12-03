@@ -554,7 +554,11 @@ func (r *SubscriptionMaaSService) PrepareSubscriptionSecret(
 		r.revokePreparedKeyAfterFailure(ctx, rotation, key.ID)
 		return nil, fmt.Errorf("failed to discover MaaS gateway for generated Secret: %w", err)
 	}
-	baseURL := "https://" + origin.String() + "/maas-api"
+	// The generated Secret is injected into AutoRAG pipeline components. Those
+	// components use this value as the OpenAI-compatible inference origin. The
+	// /maas-api path is reserved for MaaS model-discovery/control-plane routes;
+	// inference requests use the gateway origin's /v1 endpoints.
+	baseURL := "https://" + origin.String()
 	secret := generatedSecret(
 		secretName,
 		namespace,
