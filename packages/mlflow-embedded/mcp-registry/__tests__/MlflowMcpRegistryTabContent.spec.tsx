@@ -1,5 +1,7 @@
 import * as React from 'react';
 import { render, screen } from '@testing-library/react';
+import type { ProjectKind } from '@odh-dashboard/k8s-core';
+import { mockProjectK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockProjectK8sResource';
 import { ProjectsContext } from '@odh-dashboard/ui-core/context/ProjectsContext';
 import { useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
@@ -56,7 +58,7 @@ const mockUseIsAreaAvailable = jest.mocked(useIsAreaAvailable);
 const mockUseWorkingProject = jest.mocked(useWorkingProject);
 const mockUseWorkingProjectRouteSync = jest.mocked(useWorkingProjectRouteSync);
 
-const project = (name: string) => ({ metadata: { name } });
+const project = (name: string): ProjectKind => mockProjectK8sResource({ k8sName: name });
 
 const renderTab = ({
   upsEnabled,
