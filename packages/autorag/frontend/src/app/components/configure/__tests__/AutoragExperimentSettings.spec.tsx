@@ -18,6 +18,10 @@ const TrackingWrapper: React.FC<React.PropsWithChildren> = ({ children }) => (
 );
 const renderWithTracking = (ui: React.ReactElement) => render(ui, { wrapper: TrackingWrapper });
 
+jest.mock('mod-arch-shared', () => ({
+  DashboardPopupIconButton: (props: Record<string, unknown>) => <button {...props} />,
+}));
+
 jest.mock('~/app/components/configure/AutoragExperimentSettingsModelSelection', () => {
   const MockModelSelection = ({
     generationModels,
@@ -56,7 +60,19 @@ jest.mock('~/app/components/configure/AutoragExperimentSettingsModelSelection', 
       />
     </div>
   );
-  return { __esModule: true, default: MockModelSelection };
+  const MockModelAccessHelpContent = () => (
+    <>
+      <span>--enable-auto-tool-choice --tool-call-parser=&lt;model_compatible_parser&gt;</span>
+      <button type="button" aria-label="Copy tool-calling command">
+        Copy to clipboard
+      </button>
+    </>
+  );
+  return {
+    __esModule: true,
+    default: MockModelSelection,
+    ModelAccessHelpContent: MockModelAccessHelpContent,
+  };
 });
 
 jest.mock('~/app/components/common/MaaSConnectionModal', () => {
@@ -115,7 +131,6 @@ const defaultProps: React.ComponentProps<typeof AutoragExperimentSettings> = {
   subscriptionsError: null,
   manualSecrets: [],
   connectionsLoading: false,
-  connectionsError: null,
   refreshManualSecrets: jest.fn(),
   onSourceChange: jest.fn(),
 };
@@ -172,12 +187,15 @@ describe('AutoragExperimentSettings', () => {
 
     it('should render the modal header with the model selection title and description', () => {
       renderComponent();
-      expect(screen.getByText('Select foundation and embedding models.')).toBeInTheDocument();
+      expect(screen.getByText('Select foundation and embedding models')).toBeInTheDocument();
       expect(
         screen.getByText(
           'Choose at least one foundation model and one embedding model. Each model can be selected in only one category.',
         ),
       ).toBeInTheDocument();
+      expect(screen.getByTestId('model-requirements-help')).toHaveTextContent(
+        'Learn about model requirements',
+      );
       expect(screen.getByRole('dialog')).toHaveAttribute(
         'aria-labelledby',
         'autorag-model-selection-modal-title',
@@ -187,18 +205,35 @@ describe('AutoragExperimentSettings', () => {
         'autorag-model-selection-modal-description',
       );
       expect(
-        screen.getByRole('heading', { name: 'Select foundation and embedding models.' }),
+        screen.getByRole('heading', { name: 'Select foundation and embedding models' }),
       ).toHaveAttribute('id', 'autorag-model-selection-modal-title');
       expect(
-        screen.getByText(
-          'Choose at least one foundation model and one embedding model. Each model can be selected in only one category.',
-        ),
-      ).toHaveAttribute('id', 'autorag-model-selection-modal-description');
+        document.getElementById('autorag-model-selection-modal-description'),
+      ).toHaveTextContent(
+        'Choose at least one foundation model and one embedding model. Each model can be selected in only one category. Learn about model requirements.',
+      );
     });
 
     it('should render the model selection section', () => {
-      renderComponent();
+      renderComponent({ namespace: 'test-namespace' });
       expect(screen.getByTestId('mock-model-selection')).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Model access' })).toBeInTheDocument();
+      expect(screen.getByTestId('model-requirements-help')).toBeInTheDocument();
+      expect(screen.queryByText('Candidate models')).not.toBeInTheDocument();
+    });
+
+    it('should show universal tool-calling guidance from the inline model requirements link', async () => {
+      const user = userEvent.setup();
+      renderComponent({ namespace: 'test-namespace' });
+
+      await user.click(screen.getByTestId('model-requirements-help'));
+
+      expect(
+        await screen.findByText(
+          '--enable-auto-tool-choice --tool-call-parser=<model_compatible_parser>',
+        ),
+      ).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Copy tool-calling command' })).toBeInTheDocument();
     });
 
     it('should render Save and Cancel buttons', () => {
@@ -858,6 +893,51 @@ describe('AutoragExperimentSettings', () => {
       expect(screen.queryByTestId('autorag-generated-source-unavailable')).not.toBeInTheDocument();
     });
 
+    it('should keep the empty subscription entry when a persisted subscription is unavailable', async () => {
+      const user = userEvent.setup();
+      renderComponent({
+        namespace: 'test-namespace',
+        manualSecrets: [
+          {
+            uuid: 'generated-1',
+            name: 'autorag-maas-enterprise-a1b2c3d4',
+            type: 'maas',
+            generatedBy: 'autorag',
+            maasSubscription: 'enterprise',
+          },
+        ],
+      });
+
+      await user.click(screen.getByTestId('autorag-model-access-select'));
+
+      expect(screen.getByTestId('autorag-no-subscriptions-option')).toBeInTheDocument();
+      expect(screen.getByTestId('autorag-subscription-option-enterprise')).toBeInTheDocument();
+      expect(
+        screen.getByTestId('autorag-subscription-option-enterprise').querySelector('button'),
+      ).toBeDisabled();
+    });
+
+    it('should show empty access entries while their lists are loading without options', async () => {
+      const user = userEvent.setup();
+      renderComponent({
+        namespace: 'test-namespace',
+        subscriptionsLoading: true,
+        manualSecrets: [
+          {
+            uuid: 'connection-1',
+            name: 'nov-25',
+            type: 'maas',
+          },
+        ],
+      });
+
+      await user.click(screen.getByTestId('autorag-model-access-select'));
+
+      expect(screen.getByTestId('autorag-no-subscriptions-option')).toBeInTheDocument();
+      expect(screen.queryByTestId('autorag-no-connections-option')).not.toBeInTheDocument();
+      expect(screen.getByTestId('autorag-secret-option-nov-25')).toBeInTheDocument();
+    });
+
     it('should keep the default helper text and show independent access-list loading items', async () => {
       const { rerender } = renderComponent({
         namespace: 'test-namespace',
@@ -902,6 +982,7 @@ describe('AutoragExperimentSettings', () => {
       expect(screen.getByTestId('autorag-models-error-helper')).toHaveTextContent(
         'Couldn’t load models. Choose another option or check the connection settings.',
       );
+      expect(screen.queryByTestId('autorag-model-access-helper')).not.toBeInTheDocument();
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
 
@@ -913,7 +994,18 @@ describe('AutoragExperimentSettings', () => {
       });
 
       expect(screen.getByTestId('autorag-models-loading')).toHaveTextContent('Loading models…');
-      expect(screen.getByTestId('autorag-model-access-helper')).toBeInTheDocument();
+      expect(screen.queryByTestId('autorag-model-access-helper')).not.toBeInTheDocument();
+    });
+
+    it('should hide the default helper after a valid model result', () => {
+      renderComponent({
+        namespace: 'test-namespace',
+        source: { kind: 'subscription', name: 'enterprise', label: 'Enterprise' },
+        models: [{ id: 'ready-model', ready: true }],
+        modelsLoaded: true,
+      });
+
+      expect(screen.queryByTestId('autorag-model-access-helper')).not.toBeInTheDocument();
     });
 
     it('should show a warning HelperTextItem when a source has no selectable models', () => {
@@ -927,6 +1019,7 @@ describe('AutoragExperimentSettings', () => {
       expect(screen.getByTestId('autorag-models-empty-helper')).toHaveTextContent(
         'No models are available from this subscription or connection.',
       );
+      expect(screen.queryByTestId('autorag-model-access-helper')).not.toBeInTheDocument();
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
 

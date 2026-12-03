@@ -162,8 +162,6 @@ describe('AutoragExperimentSettings Escape handling', () => {
     expect(tooltipTrigger).toHaveAttribute('aria-describedby');
     await user.hover(screen.getByTestId('embedding-disabled-model-tooltip-model-a-content'));
     expect(screen.getByRole('tooltip')).toBeInTheDocument();
-    screen.getByTestId('models-to-test-help').focus();
-
     await user.keyboard('{Escape}');
 
     expect(onClose).not.toHaveBeenCalled();

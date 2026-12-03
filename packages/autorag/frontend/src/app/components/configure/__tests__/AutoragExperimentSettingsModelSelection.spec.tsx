@@ -63,8 +63,15 @@ describe('AutoragExperimentSettingsModelSelection', () => {
       </FormWrapper>,
     );
 
-    expect(screen.getByTestId('model-selection-empty-state')).toHaveTextContent('Loading models…');
+    expect(screen.getByTestId('model-selection-empty-state')).toHaveTextContent(
+      'Select a model access source to view available models',
+    );
+    expect(screen.getByTestId('models-to-test-section')).toHaveClass('pf-v6-u-flex-fill');
+    expect(screen.getByTestId('model-selection-empty-state-container')).toHaveClass(
+      'pf-v6-u-h-100',
+    );
     expect(screen.queryByTestId('llm-selected-count')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('models-to-test-label')).not.toBeInTheDocument();
   });
 
   it('should ask the user to select model access before loading models', () => {
@@ -84,9 +91,10 @@ describe('AutoragExperimentSettingsModelSelection', () => {
     );
 
     expect(screen.getByTestId('model-access-required')).toHaveTextContent(
-      'Select a model access source to view available models.',
+      'Select a model access source to view available models',
     );
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('models-to-test-label')).not.toBeInTheDocument();
   });
 
   it('should leave the model area empty for a model-load error so the access HelperText can explain it', () => {
@@ -106,9 +114,10 @@ describe('AutoragExperimentSettingsModelSelection', () => {
     );
 
     expect(screen.getByTestId('model-selection-empty-state')).toHaveTextContent(
-      'Couldn’t load models',
+      'Select a model access source to view available models',
     );
     expect(screen.queryByTestId('model-selection-grid')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('models-to-test-label')).not.toBeInTheDocument();
   });
 
   it('should show the neutral access EmptyState when no access is selected', () => {
@@ -129,6 +138,7 @@ describe('AutoragExperimentSettingsModelSelection', () => {
     );
 
     expect(screen.getByTestId('model-access-required')).toBeInTheDocument();
+    expect(screen.queryByTestId('models-to-test-label')).not.toBeInTheDocument();
   });
 
   it('should hide the model tables when a successful result has no selectable models', () => {
@@ -148,8 +158,9 @@ describe('AutoragExperimentSettingsModelSelection', () => {
 
     expect(screen.queryByTestId('model-selection-grid')).not.toBeInTheDocument();
     expect(screen.getByTestId('model-selection-empty-state')).toHaveTextContent(
-      'No models available',
+      'Select a model access source to view available models',
     );
+    expect(screen.queryByTestId('models-to-test-label')).not.toBeInTheDocument();
   });
 
   it('should show the same model list in both panels with independent selection badges', () => {
@@ -161,8 +172,25 @@ describe('AutoragExperimentSettingsModelSelection', () => {
 
     expect(screen.getAllByTestId('model-row-model-a')).toHaveLength(2);
     expect(screen.getAllByText('Model A')).toHaveLength(2);
-    expect(screen.getByTestId('llm-selected-count')).toHaveTextContent('Selected: 0 / 2');
-    expect(screen.getByTestId('embedding-selected-count')).toHaveTextContent('Selected: 0 / 2');
+    const foundationHeading = screen.getByRole('heading', { name: 'Foundation models' });
+    const foundationHelp = screen.getByRole('button', {
+      name: 'More information about foundation models',
+    });
+    expect(
+      foundationHeading.compareDocumentPosition(foundationHelp) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    const foundationPagination = screen.getByTestId('llm-pagination');
+    expect(
+      foundationHelp.compareDocumentPosition(foundationPagination) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(screen.queryByTestId('llm-selected-count')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('embedding-selected-count')).not.toBeInTheDocument();
+    expect(screen.getByTestId('llm-models-card')).toBeInTheDocument();
+    expect(screen.getByTestId('embedding-models-card')).toBeInTheDocument();
+    const foundationControls = screen.getByTestId('llm-selection-controls');
+    expect(within(foundationControls).queryByTestId('llm-selected-count')).not.toBeInTheDocument();
+    expect(within(foundationControls).getByTestId('llm-pagination')).toBeInTheDocument();
     expect(screen.getByTestId('embedding-models-table')).toBeInTheDocument();
     expect(screen.getAllByTestId('model-row-model-b')[0].querySelector('span')).toHaveAttribute(
       'title',
@@ -225,7 +253,7 @@ describe('AutoragExperimentSettingsModelSelection', () => {
         within(screen.getByTestId(`${modelType}-models-table`)).getAllByRole('checkbox')[0],
       );
 
-      expect(screen.getByTestId(countTestId)).toHaveTextContent('Selected: 6 / 6');
+      expect(screen.getByTestId(countTestId)).toHaveTextContent('6 selected');
 
       await user.click(
         within(screen.getByTestId(`${modelType}-pagination`)).getByRole('button', {
@@ -247,8 +275,8 @@ describe('AutoragExperimentSettingsModelSelection', () => {
 
     await user.click(screen.getByTestId('llm-model-checkbox-model-a'));
 
-    expect(screen.getByTestId('llm-selected-count')).toHaveTextContent('Selected: 1 / 2');
-    expect(screen.getByTestId('embedding-selected-count')).toHaveTextContent('Selected: 0 / 2');
+    expect(screen.getByTestId('llm-selected-count')).toHaveTextContent('1 selected');
+    expect(screen.queryByTestId('embedding-selected-count')).not.toBeInTheDocument();
     expect(
       screen.getByRole('checkbox', { name: 'Model A already selected in Foundation models' }),
     ).toBeDisabled();
@@ -305,15 +333,15 @@ describe('AutoragExperimentSettingsModelSelection', () => {
     )[0];
     await user.click(selectAll);
 
-    expect(screen.getByTestId('llm-selected-count')).toHaveTextContent('Selected: 1 / 2');
-    expect(screen.getByTestId('embedding-selected-count')).toHaveTextContent('Selected: 1 / 2');
+    expect(screen.getByTestId('llm-selected-count')).toHaveTextContent('1 selected');
+    expect(screen.getByTestId('embedding-selected-count')).toHaveTextContent('1 selected');
     expect(selectAll).toBeChecked();
     expect(screen.getByTestId('embedding-model-checkbox-model-a')).toBeDisabled();
     expect(screen.getByTestId('embedding-model-checkbox-model-b')).toBeChecked();
 
     await user.click(selectAll);
 
-    expect(screen.getByTestId('embedding-selected-count')).toHaveTextContent('Selected: 0 / 2');
+    expect(screen.queryByTestId('embedding-selected-count')).not.toBeInTheDocument();
     expect(selectAll).not.toBeChecked();
   });
 
@@ -341,7 +369,7 @@ describe('AutoragExperimentSettingsModelSelection', () => {
 
     await user.click(within(screen.getByTestId('llm-models-table')).getAllByRole('checkbox')[0]);
 
-    expect(screen.getByTestId('llm-selected-count')).toHaveTextContent('Selected: 2 / 2');
+    expect(screen.getByTestId('llm-selected-count')).toHaveTextContent('2 selected');
     expect(screen.getAllByTestId('model-row-model-c')[0].querySelector('input')).not.toBeChecked();
   });
 
@@ -362,7 +390,7 @@ describe('AutoragExperimentSettingsModelSelection', () => {
 
     expect(screen.queryByTestId('model-selection-grid')).not.toBeInTheDocument();
     expect(screen.getByTestId('model-selection-empty-state')).toHaveTextContent(
-      'No models available',
+      'Select a model access source to view available models',
     );
   });
 });

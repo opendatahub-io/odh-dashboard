@@ -1,11 +1,14 @@
 import { useTrackEvent } from '@odh-dashboard/analytics/react';
 import {
   Button,
+  Content,
+  Flex,
   FormGroup,
   FormHelperText,
   HelperText,
   HelperTextItem,
   MenuToggle,
+  Popover,
   Select,
   SelectGroup,
   SelectList,
@@ -33,7 +36,9 @@ import type {
 import { useRunTriggeredTracking } from '~/app/context/RunTriggeredTrackingContext';
 import { fireAutoragModelsSelected, TrackingOutcome } from '~/app/utilities/tracking';
 import MaaSConnectionModal from '~/app/components/common/MaaSConnectionModal';
-import AutoragExperimentSettingsModelSelection from './AutoragExperimentSettingsModelSelection';
+import AutoragExperimentSettingsModelSelection, {
+  ModelAccessHelpContent,
+} from './AutoragExperimentSettingsModelSelection';
 
 type AutoragExperimentSettingsProps = {
   isOpen: boolean;
@@ -52,7 +57,6 @@ type AutoragExperimentSettingsProps = {
   subscriptionsError?: Error | null;
   manualSecrets?: SecretListItem[];
   connectionsLoading?: boolean;
-  connectionsError?: Error | null;
   refreshManualSecrets?: () => Promise<SecretListItem[] | undefined>;
   source?: MaaSModelAccessSource;
   onSourceChange?: (source: MaaSModelAccessSource | undefined) => void;
@@ -115,7 +119,6 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
   subscriptionsError,
   manualSecrets = [],
   connectionsLoading = false,
-  connectionsError,
   refreshManualSecrets,
   source,
   onSourceChange,
@@ -318,6 +321,7 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
     activeSource?.kind === 'subscription' && activeSource.unavailable === true;
   const hasNoSelectableModels =
     Boolean(activeSource) && modelsLoaded && !modelsError && models.every((model) => !model.ready);
+  const showDefaultModelAccessHelper = !activeSource;
   const isSaveDisabled =
     hasFieldErrors ||
     hasIncompleteModelSelection ||
@@ -413,14 +417,38 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
       <TearsheetHeader
         labelId={MODEL_SELECTION_MODAL_TITLE_ID}
         descriptorId={MODEL_SELECTION_MODAL_DESCRIPTION_ID}
-        title="Select foundation and embedding models."
-        description="Choose at least one foundation model and one embedding model. Each model can be selected in only one category."
-      />
-      <TearsheetBody>
-        {hasSourceRequirement ? (
+        title="Select foundation and embedding models"
+        description={
           <>
-            <FormGroup label="Model access" fieldId="autorag-model-access-source" isRequired>
-              <Split hasGutter className="pf-v6-u-w-100">
+            <span>
+              Choose at least one foundation model and one embedding model. Each model can be
+              selected in only one category.{' '}
+            </span>
+            <Popover
+              bodyContent={<ModelAccessHelpContent />}
+              aria-label="Model requirements"
+              maxWidth="30rem"
+            >
+              <Button variant="link" isInline data-testid="model-requirements-help">
+                Learn about model requirements
+              </Button>
+            </Popover>
+            <span>.</span>
+          </>
+        }
+      />
+      <TearsheetBody className="pf-v6-u-display-flex pf-v6-u-flex-direction-column pf-v6-u-flex-fill pf-v6-u-h-100 pf-v6-u-min-height">
+        {hasSourceRequirement ? (
+          <Flex
+            direction={{ default: 'column' }}
+            gap={{ default: 'gapSm' }}
+            data-testid="autorag-model-access-section"
+          >
+            <Content component="h4" className="autorag-model-selection__label">
+              Model access
+            </Content>
+            <FormGroup fieldId="autorag-model-access-source">
+              <Split hasGutter={false} className="pf-v6-u-w-100">
                 <SplitItem isFilled>
                   <Select
                     isOpen={isSourceSelectOpen}
@@ -429,6 +457,7 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
                     toggle={(toggleRef) => (
                       <MenuToggle
                         ref={toggleRef}
+                        className="pf-v6-u-w-100"
                         onClick={() => setIsSourceSelectOpen((open) => !open)}
                         isExpanded={isSourceSelectOpen}
                         data-testid="autorag-model-access-select"
@@ -440,10 +469,7 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
                   >
                     <SelectList>
                       <SelectGroup label="Subscriptions">
-                        {!subscriptionsLoading &&
-                        !subscriptionsError &&
-                        subscriptions.length === 0 &&
-                        unavailableGeneratedSources.length === 0 ? (
+                        {subscriptions.length === 0 ? (
                           <SelectOption
                             value="no-subscriptions"
                             isDisabled
@@ -452,39 +478,36 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
                           >
                             No subscriptions available
                           </SelectOption>
-                        ) : (
-                          [
-                            ...subscriptions.map((subscription) => ({
-                              name: subscription.name,
-                              label: subscription.displayName || subscription.name,
-                              unavailable: false,
-                            })),
-                            ...unavailableGeneratedSources,
-                          ].map((subscription) => (
-                            <SelectOption
-                              key={`subscription:${subscription.name}`}
-                              value={`subscription:${subscription.name}`}
-                              isDisabled={subscription.unavailable}
-                              onClick={() => {
-                                if (!subscription.unavailable) {
-                                  commitSource({
-                                    kind: 'subscription',
-                                    name: subscription.name,
-                                    label: subscription.label,
-                                  });
-                                }
-                              }}
-                              data-testid={`autorag-subscription-option-${subscription.name}`}
-                            >
-                              {subscription.label}
-                            </SelectOption>
-                          ))
-                        )}
+                        ) : null}
+                        {[
+                          ...subscriptions.map((subscription) => ({
+                            name: subscription.name,
+                            label: subscription.displayName || subscription.name,
+                            unavailable: false,
+                          })),
+                          ...unavailableGeneratedSources,
+                        ].map((subscription) => (
+                          <SelectOption
+                            key={`subscription:${subscription.name}`}
+                            value={`subscription:${subscription.name}`}
+                            isDisabled={subscription.unavailable}
+                            onClick={() => {
+                              if (!subscription.unavailable) {
+                                commitSource({
+                                  kind: 'subscription',
+                                  name: subscription.name,
+                                  label: subscription.label,
+                                });
+                              }
+                            }}
+                            data-testid={`autorag-subscription-option-${subscription.name}`}
+                          >
+                            {subscription.label}
+                          </SelectOption>
+                        ))}
                       </SelectGroup>
                       <SelectGroup label="Connections">
-                        {!connectionsLoading &&
-                        !connectionsError &&
-                        manualSecretsForDropdown.length === 0 ? (
+                        {manualSecretsForDropdown.length === 0 ? (
                           <SelectOption
                             value="no-connections"
                             isDisabled
@@ -493,24 +516,23 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
                           >
                             No connections available
                           </SelectOption>
-                        ) : (
-                          manualSecretsForDropdown.map((secret) => (
-                            <SelectOption
-                              key={`secret:${secret.name}`}
-                              value={`secret:${secret.name}`}
-                              onClick={() =>
-                                commitSource({
-                                  kind: 'secret',
-                                  name: secret.name,
-                                  label: secret.displayName || secret.name,
-                                })
-                              }
-                              data-testid={`autorag-secret-option-${secret.name}`}
-                            >
-                              {secret.displayName || secret.name}
-                            </SelectOption>
-                          ))
-                        )}
+                        ) : null}
+                        {manualSecretsForDropdown.map((secret) => (
+                          <SelectOption
+                            key={`secret:${secret.name}`}
+                            value={`secret:${secret.name}`}
+                            onClick={() =>
+                              commitSource({
+                                kind: 'secret',
+                                name: secret.name,
+                                label: secret.displayName || secret.name,
+                              })
+                            }
+                            data-testid={`autorag-secret-option-${secret.name}`}
+                          >
+                            {secret.displayName || secret.name}
+                          </SelectOption>
+                        ))}
                       </SelectGroup>
                     </SelectList>
                   </Select>
@@ -525,13 +547,15 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
                   </Button>
                 </SplitItem>
               </Split>
-              {/* Product decision: the default helper is permanent; each independent access-list
-                  request adds/removes its own loading item without replacing the default. */}
+              {/* Product decision: show the default helper only before source selection; loading,
+                  error, no-model, and valid-result states do not repeat it. */}
               <FormHelperText>
                 <HelperText>
-                  <HelperTextItem data-testid="autorag-model-access-helper">
-                    Choose a subscription or connection to load available models.
-                  </HelperTextItem>
+                  {showDefaultModelAccessHelper ? (
+                    <HelperTextItem data-testid="autorag-model-access-helper">
+                      Choose a subscription or connection to load available models.
+                    </HelperTextItem>
+                  ) : null}
                   {subscriptionsLoading ? (
                     <HelperTextItem
                       icon={<Spinner size="sm" aria-label="Loading subscriptions" />}
@@ -569,7 +593,7 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
                 </HelperText>
               </FormHelperText>
             </FormGroup>
-          </>
+          </Flex>
         ) : null}
         <AutoragExperimentSettingsModelSelection
           models={models}

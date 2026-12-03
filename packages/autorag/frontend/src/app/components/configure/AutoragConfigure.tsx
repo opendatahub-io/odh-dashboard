@@ -1352,9 +1352,8 @@ function AutoragConfigure({
 
                     <FlexItem>
                       <ConfigureFormGroup
-                        label="Model configuration"
+                        label="Candidate models"
                         description="Choose models for document retrieval and response generation."
-                        isRequired
                       >
                         {/* Product decision: reconfigure model discovery owns the page-level loading
                             state; new runs remain button-only until a valid selection is saved. */}
@@ -1379,6 +1378,8 @@ function AutoragConfigure({
                                     render={(inputDataKeyValue) => (
                                       <Button
                                         variant="secondary"
+                                        isBlock={false}
+                                        className="autorag-configure__model-action"
                                         onClick={openExperimentSettings}
                                         data-testid="select-models-button"
                                         isDisabled={
@@ -1481,6 +1482,8 @@ function AutoragConfigure({
                             render={(inputDataKeyValue) => (
                               <Button
                                 variant="secondary"
+                                isBlock={false}
+                                className="autorag-configure__model-action"
                                 onClick={openExperimentSettings}
                                 data-testid="select-models-button"
                                 isDisabled={
@@ -1618,7 +1621,6 @@ function AutoragConfigure({
         subscriptionsError={maasSubscriptionsQuery.error}
         manualSecrets={maasSecretsQuery.data ?? []}
         connectionsLoading={connectionsLoading}
-        connectionsError={maasSecretsQuery.error}
         refreshManualSecrets={async () => (await maasSecretsQuery.refetch()).data}
         source={maasPreviewSource}
         models={maasModels}

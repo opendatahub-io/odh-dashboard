@@ -1,9 +1,16 @@
 import {
   Checkbox,
+  Card,
+  CardBody,
   Content,
+  ClipboardCopyButton,
+  CodeBlock,
+  CodeBlockAction,
+  CodeBlockCode,
   EmptyState,
   EmptyStateBody,
   Flex,
+  FlexItem,
   Grid,
   GridItem,
   Label,
@@ -11,7 +18,7 @@ import {
   Popover,
   Tooltip,
 } from '@patternfly/react-core';
-import { OutlinedQuestionCircleIcon } from '@patternfly/react-icons';
+import { CubesIcon, OutlinedQuestionCircleIcon } from '@patternfly/react-icons';
 import { Table, Tbody, Td, Th, ThProps, Thead, Tr } from '@patternfly/react-table';
 import { DashboardPopupIconButton } from 'mod-arch-shared';
 import React from 'react';
@@ -157,19 +164,55 @@ const DisabledModelTooltip: React.FC<DisabledModelTooltipProps> = ({
 /* eslint-enable jsx-a11y/no-noninteractive-tabindex */
 
 const MODEL_CATALOG_HELP =
-  'For details such as supported languages, open the model in the Model Catalog.';
+  'To learn more about a model’s supported languages and capabilities, open it in the Model Catalog.';
+const MODEL_ACCESS_EMPTY_STATE_TITLE = 'Select a model access source to view available models';
+const MODEL_ACCESS_EMPTY_STATE_BODY =
+  'Select a subscription or connection above to view available models.';
 
 // Product decision: keep tool-calling guidance model-agnostic because parser settings vary by
 // model server; do not prescribe a universal vLLM command or parser value.
 const MODEL_TOOL_CALLING_HELP =
-  'Some models require tool-calling support for multilingual AutoRAG runs. If you manage the model server, enable tool calling and configure a parser supported by the selected model; exact settings vary by model, so follow its deployment documentation. For organization-managed models, contact your administrator.';
+  'Before using a model for multilingual AutoRAG runs, check whether it requires tool-calling support. If you manage the model server, enable tool calling and configure a parser supported by the model. Follow the model’s deployment documentation for exact settings. For organization-managed models, contact your administrator.';
+const MODEL_TOOL_CALLING_COMMAND =
+  '--enable-auto-tool-choice --tool-call-parser=<model_compatible_parser>';
 
-const ModelsToTestHelpContent: React.FC = () => (
-  <>
-    <Content component="p">{MODEL_CATALOG_HELP}</Content>
-    <Content component="p">{MODEL_TOOL_CALLING_HELP}</Content>
-  </>
-);
+export const ModelAccessHelpContent: React.FC = () => {
+  const [copied, setCopied] = React.useState(false);
+
+  return (
+    <>
+      <Content component="p">{MODEL_CATALOG_HELP}</Content>
+      <Content component="p">{MODEL_TOOL_CALLING_HELP}</Content>
+      <CodeBlock
+        className="pf-v6-u-w-100"
+        actions={
+          <CodeBlockAction>
+            <ClipboardCopyButton
+              id="autorag-model-tool-calling-copy"
+              aria-label="Copy tool-calling command"
+              variant="plain"
+              exitDelay={600}
+              onClick={async () => {
+                try {
+                  // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+                  await navigator.clipboard?.writeText(MODEL_TOOL_CALLING_COMMAND);
+                  setCopied(true);
+                } catch {
+                  // Copy failed; leave the helper content unchanged.
+                }
+              }}
+              onTooltipHidden={() => setCopied(false)}
+            >
+              {copied ? 'Copied!' : 'Copy to clipboard'}
+            </ClipboardCopyButton>
+          </CodeBlockAction>
+        }
+      >
+        <CodeBlockCode>{MODEL_TOOL_CALLING_COMMAND}</CodeBlockCode>
+      </CodeBlock>
+    </>
+  );
+};
 
 const DEFAULT_PER_PAGE = 5;
 
@@ -255,47 +298,52 @@ const ModelSelectionPanel: React.FC<ModelSelectionPanelProps> = ({
 
   return (
     <GridItem span={12} md={6} data-testid={`${testId}-panel`}>
-      <Flex direction={{ default: 'column' }} gap={{ default: 'gapSm' }} data-testid={testId}>
-        <Flex
-          alignItems={{ default: 'alignItemsCenter' }}
-          gap={{ default: 'gapSm' }}
-          className="autorag-model-selection__label-row"
-        >
-          <Content component="h4" className="autorag-model-selection__label">
-            {label}
-          </Content>
-          <Label
-            variant="outline"
-            color="blue"
-            isCompact
-            data-testid={`${modelType}-selected-count`}
-          >
-            Selected: {selectedCount} / {selectableModels.length}
-          </Label>
-          <Popover headerContent={label} bodyContent={description}>
-            <DashboardPopupIconButton
-              aria-label={`More information about ${label.toLowerCase()}`}
-              icon={<OutlinedQuestionCircleIcon />}
-              hasNoPadding
-            />
-          </Popover>
-        </Flex>
-        {models.length === 0 ? (
-          <Content component="p">No models are available from this access option.</Content>
-        ) : (
-          <>
-            <Pagination
-              itemCount={models.length}
-              perPage={tableState.perPage}
-              page={tableState.page}
-              onSetPage={(_e, page) => onTableStateChange({ ...tableState, page })}
-              onPerPageSelect={(_e, perPage) =>
-                onTableStateChange({ ...tableState, page: 1, perPage })
-              }
-              variant="top"
-              isCompact
-              data-testid={`${modelType}-pagination`}
-            />
+      <Card isFullHeight data-testid={`${modelType}-models-card`}>
+        <CardBody>
+          <Flex direction={{ default: 'column' }} gap={{ default: 'gapSm' }} data-testid={testId}>
+            <Flex
+              alignItems={{ default: 'alignItemsCenter' }}
+              justifyContent={{ default: 'justifyContentSpaceBetween' }}
+              flexWrap={{ default: 'nowrap' }}
+              fullWidth={{ default: 'fullWidth' }}
+              className="autorag-model-selection__label-row"
+            >
+              <Flex gap={{ default: 'gapXs' }}>
+                <Content component="h4" className="autorag-model-selection__label">
+                  {label}
+                </Content>
+                <Popover headerContent={label} bodyContent={description}>
+                  <DashboardPopupIconButton
+                    aria-label={`More information about ${label.toLowerCase()}`}
+                    icon={<OutlinedQuestionCircleIcon />}
+                    hasNoPadding
+                  />
+                </Popover>
+              </Flex>
+              <Flex
+                alignItems={{ default: 'alignItemsCenter' }}
+                gap={{ default: 'gapMd' }}
+                data-testid={`${modelType}-selection-controls`}
+              >
+                {selectedCount > 0 ? (
+                  <Label variant="filled" isCompact data-testid={`${modelType}-selected-count`}>
+                    {selectedCount} selected
+                  </Label>
+                ) : null}
+                <Pagination
+                  itemCount={models.length}
+                  perPage={tableState.perPage}
+                  page={tableState.page}
+                  onSetPage={(_e, page) => onTableStateChange({ ...tableState, page })}
+                  onPerPageSelect={(_e, perPage) =>
+                    onTableStateChange({ ...tableState, page: 1, perPage })
+                  }
+                  variant="top"
+                  isCompact
+                  data-testid={`${modelType}-pagination`}
+                />
+              </Flex>
+            </Flex>
             <div className="autorag-model-selection__table-container">
               <Table
                 aria-label={`${label} table`}
@@ -389,9 +437,9 @@ const ModelSelectionPanel: React.FC<ModelSelectionPanelProps> = ({
                 </Tbody>
               </Table>
             </div>
-          </>
-        )}
-      </Flex>
+          </Flex>
+        </CardBody>
+      </Card>
     </GridItem>
   );
 };
@@ -414,21 +462,8 @@ const AutoragExperimentSettingsModelSelection: React.FC<
     embedding: { page: 1, perPage: DEFAULT_PER_PAGE, sortDirection: 'asc' },
   });
   const hasSelectableModels = models.some((model) => model.ready);
-  const showModelTables = hasModelAccess && modelsLoaded && !modelsError && hasSelectableModels;
-  const modelAreaTitle = !hasModelAccess
-    ? 'Select a model access source to view available models.'
-    : modelsError
-      ? 'Couldn’t load models'
-      : modelsLoading || !modelsLoaded
-        ? 'Loading models…'
-        : 'No models available';
-  const modelAreaBody = !hasModelAccess
-    ? 'Select a subscription or connection above to view available models.'
-    : modelsError
-      ? 'Choose another access option or check the connection settings.'
-      : modelsLoading || !modelsLoaded
-        ? 'Available models will appear here when loading is complete.'
-        : 'No selectable models are available from this subscription or connection.';
+  const showModelTables =
+    hasModelAccess && modelsLoaded && !modelsLoading && !modelsError && hasSelectableModels;
 
   React.useEffect(() => {
     setTableStates({
@@ -441,45 +476,15 @@ const AutoragExperimentSettingsModelSelection: React.FC<
     <Flex
       direction={{ default: 'column' }}
       gap={{ default: 'gapSm' }}
+      flex={{ default: 'flex_1' }}
+      className="pf-v6-u-flex-fill pf-v6-u-min-height pf-v6-u-mt-md"
       data-testid="models-to-test-section"
     >
-      <Content
-        component="h4"
-        className="autorag-model-selection__label"
-        data-testid="models-to-test-label"
+      <FlexItem
+        flex={{ default: 'flex_1' }}
+        className="pf-v6-u-min-height"
+        data-testid="model-selection-section"
       >
-        <Flex
-          alignItems={{ default: 'alignItemsCenter' }}
-          gap={{ default: 'gapSm' }}
-          className="autorag-model-selection__label-row"
-          data-testid="models-to-test-label-row"
-        >
-          <Flex alignItems={{ default: 'alignItemsCenter' }} gap={{ default: 'gapXs' }}>
-            <span>Models to evaluate</span>
-            <span
-              aria-hidden="true"
-              className="autorag-model-selection__required-asterisk"
-              data-testid="models-to-test-required"
-            >
-              *
-            </span>
-            <span className="pf-v6-screen-reader">required</span>
-          </Flex>
-          <Popover
-            bodyContent={<ModelsToTestHelpContent />}
-            aria-label="Models to evaluate help"
-            maxWidth="30rem"
-          >
-            <DashboardPopupIconButton
-              aria-label="More information about models to evaluate"
-              icon={<OutlinedQuestionCircleIcon />}
-              hasNoPadding
-              data-testid="models-to-test-help"
-            />
-          </Popover>
-        </Flex>
-      </Content>
-      <div data-testid="model-selection-section">
         {/* Product decision: source/model status is explained by the Model Access HelperText;
             the model area stays neutral when no selectable models are available. */}
         {showModelTables ? (
@@ -546,16 +551,26 @@ const AutoragExperimentSettingsModelSelection: React.FC<
             })}
           </Grid>
         ) : (
-          <EmptyState
-            variant="xs"
-            titleText={modelAreaTitle}
-            headingLevel="h5"
-            data-testid={hasModelAccess ? 'model-selection-empty-state' : 'model-access-required'}
+          <Flex
+            flex={{ default: 'flex_1' }}
+            alignItems={{ default: 'alignItemsCenter' }}
+            justifyContent={{ default: 'justifyContentCenter' }}
+            fullWidth={{ default: 'fullWidth' }}
+            className="pf-v6-u-h-100 pf-v6-u-min-height"
+            data-testid="model-selection-empty-state-container"
           >
-            <EmptyStateBody>{modelAreaBody}</EmptyStateBody>
-          </EmptyState>
+            <EmptyState
+              variant="xs"
+              titleText={MODEL_ACCESS_EMPTY_STATE_TITLE}
+              headingLevel="h5"
+              icon={CubesIcon}
+              data-testid={hasModelAccess ? 'model-selection-empty-state' : 'model-access-required'}
+            >
+              <EmptyStateBody>{MODEL_ACCESS_EMPTY_STATE_BODY}</EmptyStateBody>
+            </EmptyState>
+          </Flex>
         )}
-      </div>
+      </FlexItem>
     </Flex>
   );
 };

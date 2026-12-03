@@ -1185,16 +1185,21 @@ describe('AutoragConfigure', () => {
         screen.getByText('Provide connection details for the selected RAG template.'),
       ).toBeInTheDocument();
       expect(screen.getByText('Evaluation dataset')).toBeInTheDocument();
-      expect(screen.getByText('Model configuration')).toBeInTheDocument();
+      expect(screen.getByText('Candidate models')).toBeInTheDocument();
       expect(screen.getByText('Optimization metric')).toBeInTheDocument();
       expect(screen.getByText('Maximum RAG patterns')).toBeInTheDocument();
-      for (const label of ['database-connection', 'evaluation-dataset', 'model-configuration']) {
+      for (const label of ['database-connection', 'evaluation-dataset']) {
         expect(
           screen
             .getByTestId(`configure-form-group-label-${label}`)
             .querySelector('.pf-v6-c-form__label-required'),
         ).toBeInTheDocument();
       }
+      expect(
+        screen
+          .getByTestId('configure-form-group-label-candidate-models')
+          .querySelector('.pf-v6-c-form__label-required'),
+      ).not.toBeInTheDocument();
       expect(screen.getByTestId('select-models-button')).toHaveTextContent('Select models');
       expect(screen.queryByText('Selected models')).not.toBeInTheDocument();
       expect(screen.queryByTestId('selected-models-warning')).not.toBeInTheDocument();
