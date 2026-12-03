@@ -89,12 +89,13 @@ func (s *service) AcquireLease(
 	if duration < minimumLeaseDuration {
 		duration = minimumLeaseDuration
 	}
+	duration = normalizeLeaseDuration(duration)
 
-	acquireStartedAt := time.Now().UTC()
 	renewalContext := context.WithoutCancel(ctx)
 	acquireContext, cancel := context.WithTimeout(ctx, leaseOperationTimeout)
 	defer cancel()
-	if err := s.acquireLeaseResource(acquireContext, namespace, name, holder, duration); err != nil {
+	acquiredAt, err := s.acquireLeaseResource(acquireContext, namespace, name, holder, duration)
+	if err != nil {
 		return nil, err
 	}
 
@@ -107,7 +108,7 @@ func (s *service) AcquireLease(
 		renewalContext: renewalContext,
 		stopRenewal:    make(chan struct{}),
 		renewalStopped: make(chan struct{}),
-		lastRenewal:    acquireStartedAt,
+		lastRenewal:    acquiredAt,
 		lost:           make(chan struct{}),
 	}
 	go handle.renew()
@@ -120,16 +121,23 @@ func (s *service) acquireLeaseResource(
 	name,
 	holder string,
 	duration time.Duration,
-) error {
-	var lastErr error
+) (time.Time, error) {
+	var (
+		lastErr  error
+		lastTime time.Time
+	)
 	for attempt := 0; attempt < 3; attempt++ {
-		lastErr = s.acquireLeaseResourceOnce(ctx, namespace, name, holder, duration)
+		lastTime, lastErr = s.acquireLeaseResourceOnce(ctx, namespace, name, holder, duration)
 		if !errors.Is(lastErr, ErrConflict) || attempt == 2 {
-			return lastErr
+			return lastTime, lastErr
 		}
-		time.Sleep(10 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			return time.Time{}, ctx.Err()
+		case <-time.After(10 * time.Millisecond):
+		}
 	}
-	return lastErr
+	return lastTime, lastErr
 }
 
 func (s *service) acquireLeaseResourceOnce(
@@ -138,33 +146,44 @@ func (s *service) acquireLeaseResourceOnce(
 	name,
 	holder string,
 	duration time.Duration,
-) error {
+) (time.Time, error) {
 	current, err := s.GetResource(ctx, leaseGVR, namespace, name)
 	if err != nil && !errors.Is(err, ErrNotFound) {
-		return err
+		return time.Time{}, err
 	}
 	now := time.Now().UTC()
 	if current == nil || errors.Is(err, ErrNotFound) {
 		_, createErr := s.CreateResource(ctx, leaseGVR, namespace, leaseObject(name, namespace, holder, duration, now))
 		if createErr == nil {
-			return nil
+			return now, nil
 		}
 		if !errors.Is(createErr, ErrConflict) && !apierrors.IsAlreadyExists(createErr) {
-			return createErr
+			return time.Time{}, createErr
 		}
 		current, err = s.GetResource(ctx, leaseGVR, namespace, name)
 		if err != nil {
-			return err
+			return time.Time{}, err
 		}
 	}
 
 	if current == nil {
-		return fmt.Errorf("%w: Lease %q could not be read after creation conflict", ErrConflict, name)
+		return time.Time{}, fmt.Errorf("%w: Lease %q could not be read after creation conflict", ErrConflict, name)
 	}
 	if leaseIsHeldByAnother(current, holder, now) {
-		return ErrLeaseHeld
+		return time.Time{}, ErrLeaseHeld
 	}
-	return s.patchLease(ctx, current, holder, duration, now)
+	if err := s.patchLease(ctx, current, holder, duration, now); err != nil {
+		return time.Time{}, err
+	}
+	return now, nil
+}
+
+func normalizeLeaseDuration(duration time.Duration) time.Duration {
+	seconds := duration / time.Second
+	if seconds < 1 {
+		seconds = 1
+	}
+	return time.Duration(seconds) * time.Second
 }
 
 func leaseObject(
@@ -174,10 +193,7 @@ func leaseObject(
 	duration time.Duration,
 	now time.Time,
 ) *unstructured.Unstructured {
-	seconds := int64(duration / time.Second)
-	if seconds < 1 {
-		seconds = 1
-	}
+	seconds := int64(normalizeLeaseDuration(duration) / time.Second)
 	return &unstructured.Unstructured{Object: map[string]interface{}{
 		"apiVersion": "coordination.k8s.io/v1",
 		"kind":       "Lease",
@@ -236,10 +252,7 @@ func (s *service) patchLease(
 	duration time.Duration,
 	now time.Time,
 ) error {
-	seconds := int64(duration / time.Second)
-	if seconds < 1 {
-		seconds = 1
-	}
+	seconds := int64(normalizeLeaseDuration(duration) / time.Second)
 	patch, err := json.Marshal(map[string]interface{}{
 		"spec": map[string]interface{}{
 			"holderIdentity":       holder,
@@ -272,22 +285,34 @@ func (h *LeaseHandle) renew() {
 	for {
 		select {
 		case <-ticker.C:
-			if !h.Healthy() {
+			h.statusMu.Lock()
+			select {
+			case <-h.lost:
+				h.statusMu.Unlock()
+				return
+			default:
+			}
+			if time.Since(h.lastRenewal) >= h.duration {
+				h.statusMu.Unlock()
+				h.markLost()
 				return
 			}
 			callContext, cancel := context.WithTimeout(h.renewalContext, leaseOperationTimeout)
 			current, err := h.service.GetResource(callContext, leaseGVR, h.namespace, h.name)
 			cancel()
 			if err != nil {
+				h.statusMu.Unlock()
 				h.markLost()
 				return
 			}
 			if current == nil {
+				h.statusMu.Unlock()
 				h.markLost()
 				return
 			}
 			holder, _, _ := unstructured.NestedString(current.Object, "spec", "holderIdentity")
 			if holder != h.holder {
+				h.statusMu.Unlock()
 				h.markLost()
 				return
 			}
@@ -302,10 +327,10 @@ func (h *LeaseHandle) renew() {
 			)
 			cancel()
 			if err != nil {
+				h.statusMu.Unlock()
 				h.markLost()
 				return
 			}
-			h.statusMu.Lock()
 			h.lastRenewal = renewalTime
 			h.statusMu.Unlock()
 		case <-h.stopRenewal:
@@ -315,9 +340,9 @@ func (h *LeaseHandle) renew() {
 }
 
 func (h *LeaseHandle) markLostIfExpired() {
-	h.statusMu.RLock()
+	h.statusMu.Lock()
+	defer h.statusMu.Unlock()
 	expired := time.Since(h.lastRenewal) >= h.duration
-	h.statusMu.RUnlock()
 	if expired {
 		h.markLost()
 	}
@@ -351,6 +376,7 @@ func (h *LeaseHandle) Healthy() bool {
 // Lease that a later request acquired after the original holder expired.
 func (h *LeaseHandle) Release(ctx context.Context) error {
 	h.releaseOnce.Do(func() {
+		h.markLost()
 		close(h.stopRenewal)
 		<-h.renewalStopped
 		releaseContext, cancel := context.WithTimeout(

@@ -129,8 +129,11 @@ const defaultProps: React.ComponentProps<typeof AutoragExperimentSettings> = {
   subscriptions: [],
   subscriptionsLoading: false,
   subscriptionsError: null,
+  subscriptionsLoaded: false,
   manualSecrets: [],
   connectionsLoading: false,
+  connectionsError: null,
+  connectionsLoaded: false,
   refreshManualSecrets: jest.fn(),
   onSourceChange: jest.fn(),
 };
@@ -279,6 +282,32 @@ describe('AutoragExperimentSettings', () => {
 
       await waitFor(() => {
         expect(screen.getByTestId('experiment-settings-save')).toBeEnabled();
+      });
+    });
+
+    it('should disable Save when a refreshed subscription list removes the selected source', async () => {
+      renderComponent(
+        {
+          namespace: 'test-namespace',
+          source: { kind: 'subscription', name: 'enterprise', label: 'Enterprise' },
+          subscriptions: [],
+          subscriptionsLoaded: true,
+          models: [
+            { id: 'generation-model', ready: true },
+            { id: 'embedding-model', ready: true },
+          ],
+          modelsLoaded: true,
+        },
+        {
+          defaultValues: {
+            generation_models: ['generation-model'],
+            embedding_models: ['embedding-model'],
+          },
+        },
+      );
+
+      await waitFor(() => {
+        expect(screen.getByTestId('experiment-settings-save')).toBeDisabled();
       });
     });
 

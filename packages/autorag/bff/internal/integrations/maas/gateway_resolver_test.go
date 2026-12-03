@@ -49,6 +49,20 @@ func TestHTTPGatewayHostResolverUsesDevOverrideURL(t *testing.T) {
 	assert.Equal(t, MaaSOrigin{Host: "maas.apps.example.com", Port: "443"}, origin)
 }
 
+func TestHTTPGatewayHostResolverProjectsInsecureDevelopmentTLS(t *testing.T) {
+	observed := false
+	_ = NewHTTPGatewayHostResolver(GatewayResolverConfig{
+		InsecureSkipVerify: true,
+		WrapTransport: func(roundTripper http.RoundTripper) http.RoundTripper {
+			transport, ok := roundTripper.(*http.Transport)
+			require.True(t, ok)
+			observed = transport.TLSClientConfig.InsecureSkipVerify
+			return roundTripper
+		},
+	})
+	assert.True(t, observed)
+}
+
 func TestHTTPGatewayHostResolver(t *testing.T) {
 	client := &http.Client{Transport: gatewayRoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		assert.Equal(t, "https://maas-ui.test-ns.svc.cluster.local:8243/api/v1/gateway-url", req.URL.String())

@@ -248,6 +248,7 @@ func (s *service) GetSecretInfos(ctx context.Context, namespace string) ([]Secre
 			Data:        buildKeysMap(secret),
 			DisplayName: secret.Annotations["openshift.io/display-name"],
 			Description: secret.Annotations["openshift.io/description"],
+			Annotations: secret.Annotations,
 		})
 	}
 

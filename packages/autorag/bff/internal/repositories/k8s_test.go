@@ -384,17 +384,10 @@ func TestGetFilteredSecrets(t *testing.T) {
 			maasGeneratedAnnotation:    maasGeneratedValue,
 			maasSubscriptionAnnotation: "enterprise",
 		}
+		generated.Annotations = generatedAnnotations
 		k8s := &mockK8sService{
 			getSecretInfosFn: func(context.Context, string) ([]kubernetes.SecretInfo, error) {
 				return []kubernetes.SecretInfo{generated}, nil
-			},
-			getSecretsFn: func(context.Context, string) ([]v1.Secret, error) {
-				return []v1.Secret{{
-					ObjectMeta: metav1.ObjectMeta{
-						Name:        "generated-maas",
-						Annotations: generatedAnnotations,
-					},
-				}}, nil
 			},
 		}
 		result, err := repo.GetFilteredSecrets(k8s, context.Background(), "ns", "maas")

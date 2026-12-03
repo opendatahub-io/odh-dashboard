@@ -82,6 +82,7 @@ const RECONFIGURE_FIELDS = [
   'test_data_secret_name',
   'test_data_bucket_name',
   'test_data_key',
+  'maas_subscription',
   'preset',
   'maas_secret_name',
   'db_secret_name',
@@ -185,6 +186,13 @@ function AutoragReconfigureLoader(): React.JSX.Element {
   const notification = useNotification();
   const params = pipelineRun?.runtime_config?.parameters;
   const isLegacyRun = hasLegacyRuntimeParameters(params);
+  const parsedParams = React.useMemo(
+    () => (params == null ? undefined : parseReconfigureParameters(params)),
+    [params],
+  );
+  const hasPersistedSubscription =
+    typeof parsedParams?.data.maas_subscription === 'string' &&
+    parsedParams.data.maas_subscription.trim() !== '';
   const databaseSecretName = getDatabaseSecretName(params);
   const needsDatabaseLookup = !isLegacyRun || databaseSecretName !== undefined;
 
@@ -199,7 +207,10 @@ function AutoragReconfigureLoader(): React.JSX.Element {
     isPending: maasSecretsPending,
     isError: maasSecretsError,
     isFetching: maasSecretsFetching,
-  } = useSecretsQuery(shouldLoadSecrets && !isLegacyRun ? namespace : undefined, 'maas');
+  } = useSecretsQuery(
+    shouldLoadSecrets && !isLegacyRun && !hasPersistedSubscription ? namespace : undefined,
+    'maas',
+  );
   const {
     data: databaseSecretsQuery,
     isPending: databaseSecretsPending,
@@ -218,14 +229,12 @@ function AutoragReconfigureLoader(): React.JSX.Element {
     !storageSecretsPending &&
     !storageSecretsFetching &&
     !storageSecretsError &&
-    (isLegacyRun || (!maasSecretsPending && !maasSecretsFetching && !maasSecretsError)) &&
+    (isLegacyRun ||
+      hasPersistedSubscription ||
+      (!maasSecretsPending && !maasSecretsFetching && !maasSecretsError)) &&
     (!needsDatabaseLookup ||
       (!databaseSecretsPending && !databaseSecretsFetching && !databaseSecretsError));
 
-  const parsedParams = React.useMemo(
-    () => (params == null ? undefined : parseReconfigureParameters(params)),
-    [params],
-  );
   const shownWarnings = React.useRef({
     secretsLoadError: false,
     parseError: false,
@@ -239,15 +248,16 @@ function AutoragReconfigureLoader(): React.JSX.Element {
       !shouldLoadSecrets ||
       storageSecretsPending ||
       storageSecretsFetching ||
-      (!isLegacyRun && maasSecretsPending) ||
-      maasSecretsFetching ||
+      (!isLegacyRun && !hasPersistedSubscription && maasSecretsPending) ||
+      (!hasPersistedSubscription && maasSecretsFetching) ||
       (needsDatabaseLookup && (databaseSecretsPending || databaseSecretsFetching))
     ) {
       return;
     }
     if (
       (storageSecretsError ||
-        (!isLegacyRun && (maasSecretsError || databaseSecretsError)) ||
+        (!isLegacyRun &&
+          ((!hasPersistedSubscription && maasSecretsError) || databaseSecretsError)) ||
         (isLegacyRun && needsDatabaseLookup && databaseSecretsError)) &&
       !shownWarnings.current.secretsLoadError
     ) {
@@ -259,6 +269,7 @@ function AutoragReconfigureLoader(): React.JSX.Element {
     }
   }, [
     isLegacyRun,
+    hasPersistedSubscription,
     maasSecretsPending,
     maasSecretsFetching,
     maasSecretsError,
@@ -308,8 +319,8 @@ function AutoragReconfigureLoader(): React.JSX.Element {
       !shouldLoadSecrets ||
       storageSecretsPending ||
       storageSecretsFetching ||
-      (!isLegacyRun && maasSecretsPending) ||
-      maasSecretsFetching ||
+      (!isLegacyRun && !hasPersistedSubscription && maasSecretsPending) ||
+      (!hasPersistedSubscription && maasSecretsFetching) ||
       (needsDatabaseLookup && (databaseSecretsPending || databaseSecretsFetching))
     ) {
       return;
@@ -321,7 +332,9 @@ function AutoragReconfigureLoader(): React.JSX.Element {
         'storageMissing',
         'storage',
       );
-      warnMissingSecret(params?.maas_secret_name, maasSecrets, 'maasMissing', 'MaaS');
+      if (!hasPersistedSubscription) {
+        warnMissingSecret(params?.maas_secret_name, maasSecrets, 'maasMissing', 'MaaS');
+      }
       warnMissingSecret(
         getDatabaseSecretName(params),
         databaseSecrets,
@@ -332,6 +345,7 @@ function AutoragReconfigureLoader(): React.JSX.Element {
   }, [
     databaseSecrets,
     isLegacyRun,
+    hasPersistedSubscription,
     maasSecretsPending,
     maasSecretsFetching,
     maasSecrets,

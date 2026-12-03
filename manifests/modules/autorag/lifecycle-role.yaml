@@ -30,5 +30,4 @@ rules:
       - get
       - create
       - patch
-      - update
       - delete

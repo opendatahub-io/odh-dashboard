@@ -84,6 +84,9 @@ func TestServiceAcquireLeaseCoordinatesOwners(t *testing.T) {
 	if err := first.Release(ctx); err != nil {
 		t.Fatal(err)
 	}
+	if first.Healthy() {
+		t.Fatal("released Lease handle should be unhealthy")
+	}
 	second, err := service.AcquireLease(ctx, "my-ns", "test-lease", "second", 90*time.Millisecond)
 	if err != nil {
 		t.Fatal(err)
@@ -143,6 +146,23 @@ func TestLeaseObjectUsesKubernetesMicroTime(t *testing.T) {
 		if _, err := time.Parse(metav1.RFC3339Micro, value); err != nil {
 			t.Fatalf("%s = %q is not Kubernetes MicroTime: %v", field, value, err)
 		}
+	}
+}
+
+func TestLeaseDurationIsNormalizedBeforePersistence(t *testing.T) {
+	object := leaseObject(
+		"test-lease",
+		"my-ns",
+		"holder",
+		3900*time.Millisecond,
+		time.Now(),
+	)
+	seconds, found, err := unstructured.NestedInt64(object.Object, "spec", "leaseDurationSeconds")
+	if err != nil || !found {
+		t.Fatalf("lease duration not found: value=%d found=%v err=%v", seconds, found, err)
+	}
+	if seconds != 3 {
+		t.Fatalf("lease duration = %d, want 3 seconds", seconds)
 	}
 }
 

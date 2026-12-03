@@ -54,8 +54,11 @@ type AutoragExperimentSettingsProps = {
   subscriptions?: MaaSSubscription[];
   subscriptionsLoading?: boolean;
   subscriptionsError?: Error | null;
+  subscriptionsLoaded?: boolean;
   manualSecrets?: SecretListItem[];
   connectionsLoading?: boolean;
+  connectionsError?: Error | null;
+  connectionsLoaded?: boolean;
   refreshManualSecrets?: () => Promise<SecretListItem[] | undefined>;
   refetchModels?: () => Promise<unknown>;
   source?: MaaSModelAccessSource;
@@ -117,8 +120,11 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
   subscriptions = [],
   subscriptionsLoading = false,
   subscriptionsError,
+  subscriptionsLoaded = false,
   manualSecrets = [],
   connectionsLoading = false,
+  connectionsError,
+  connectionsLoaded = false,
   refreshManualSecrets,
   refetchModels,
   source,
@@ -334,8 +340,21 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
   const hasIncompleteModelSelection =
     draftForSave.generationModels.length === 0 || draftForSave.embeddingModels.length === 0;
   const sourceIsRequiredAndMissing = hasSourceRequirement && !activeSource;
+  const sourceIsMissingFromAccessList =
+    Boolean(activeSource) &&
+    ((activeSource?.kind === 'subscription' &&
+      subscriptionsLoaded &&
+      !subscriptionsLoading &&
+      !subscriptionsError &&
+      !subscriptions.some((subscription) => subscription.name === activeSource.name)) ||
+      (activeSource?.kind === 'secret' &&
+        connectionsLoaded &&
+        !connectionsLoading &&
+        !connectionsError &&
+        !manualSecretsForDropdown.some((secret) => secret.name === activeSource.name)));
   const sourceIsUnavailable =
-    activeSource?.kind === 'subscription' && activeSource.unavailable === true;
+    (activeSource?.kind === 'subscription' && activeSource.unavailable === true) ||
+    sourceIsMissingFromAccessList;
   const hasNoSelectableModels =
     Boolean(activeSource) && modelsLoaded && !modelsError && models.every((model) => !model.ready);
   const showDefaultModelAccessHelper = !activeSource;
@@ -429,6 +448,12 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
     <Tearsheet
       isOpen={isOpen}
       onClose={closeWithoutSaving}
+      onEscapePress={(event) => {
+        if (isConnectionModalOpen) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+      }}
       aria-labelledby={MODEL_SELECTION_MODAL_TITLE_ID}
       aria-describedby={MODEL_SELECTION_MODAL_DESCRIPTION_ID}
       data-testid="experiment-settings-modal"

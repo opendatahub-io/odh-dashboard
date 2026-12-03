@@ -44,12 +44,13 @@ type MaaSBFFClientConfig struct {
 	TLSEnabled  bool
 	// DevOverrideURL takes precedence over Kubernetes service discovery for
 	// local development. Production configuration rejects this override.
-	DevOverrideURL  string
-	AuthTokenHeader string
-	AuthTokenPrefix string
-	RootCAs         *x509.CertPool
-	RootCAPool      func() *x509.CertPool
-	HTTPClient      interface {
+	DevOverrideURL     string
+	InsecureSkipVerify bool
+	AuthTokenHeader    string
+	AuthTokenPrefix    string
+	RootCAs            *x509.CertPool
+	RootCAPool         func() *x509.CertPool
+	HTTPClient         interface {
 		Do(*http.Request) (*http.Response, error)
 	}
 	WrapTransport func(http.RoundTripper) http.RoundTripper
@@ -109,8 +110,9 @@ func NewMaaSBFFClient(cfg MaaSBFFClientConfig) *MaaSBFFClient {
 	client := cfg.HTTPClient
 	if client == nil {
 		tlsConfig := &tls.Config{
-			MinVersion: tls.VersionTLS12,
-			RootCAs:    cfg.RootCAs,
+			MinVersion:         tls.VersionTLS12,
+			RootCAs:            cfg.RootCAs,
+			InsecureSkipVerify: cfg.InsecureSkipVerify, // #nosec G402 -- validated as development-only by EnvConfig.
 		}
 		baseTransport := &http.Transport{TLSClientConfig: tlsConfig}
 		if cfg.RootCAPool != nil {

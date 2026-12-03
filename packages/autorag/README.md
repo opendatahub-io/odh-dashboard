@@ -142,7 +142,11 @@ This workflow uses fixed local ports:
 
 AutoRAG connects to the local MaaS BFF through the development-only
 `BFF_MAAS_DEV_URL` override. The local targets use forwarded user-token authentication;
-do not use this override in a production deployment.
+do not use this override in a production deployment. Subscription-backed runs also require
+the forwarded user identity to have namespace-scoped `get`, `create`, `patch`, and `delete`
+access to the generated MaaS Secret, the `autorag-maas-lifecycle` ConfigMap, and the
+subscription Lease. The local workflow does not grant these permissions; configure them
+in the cluster before testing subscription-backed runs.
 
 ### Deployment Modes
 

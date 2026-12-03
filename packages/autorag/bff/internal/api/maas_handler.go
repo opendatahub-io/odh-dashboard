@@ -154,7 +154,7 @@ func mapMaaSBFFError(logger *slog.Logger, w http.ResponseWriter, r *http.Request
 		unauthorizedResponse(logger, w, r, bffErr.Message)
 	case http.StatusForbidden:
 		forbiddenResponse(logger, w, r, bffErr.Message)
-	case http.StatusBadGateway, http.StatusGatewayTimeout, http.StatusTooManyRequests, http.StatusInternalServerError:
+	case http.StatusBadGateway, http.StatusTooManyRequests, http.StatusInternalServerError:
 		errorResponse(logger, w, r, &integrations.HTTPError{
 			StatusCode: http.StatusBadGateway,
 			ErrorResponse: integrations.ErrorResponse{
@@ -162,7 +162,7 @@ func mapMaaSBFFError(logger *slog.Logger, w http.ResponseWriter, r *http.Request
 				Message: "MaaS is temporarily unavailable",
 			},
 		})
-	case http.StatusServiceUnavailable:
+	case http.StatusGatewayTimeout, http.StatusServiceUnavailable:
 		serviceUnavailableResponse(logger, w, r, bffErr)
 	default:
 		badRequestResponse(logger, w, r, bffErr.Message)

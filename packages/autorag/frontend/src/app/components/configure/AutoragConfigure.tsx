@@ -372,7 +372,8 @@ function AutoragConfigure({
   const warnedMaaSResultRef = useRef<string>();
   const notifiedAccessErrorRef = useRef<{ subscriptions?: string; connections?: string }>({});
   const notifiedReconfigureModelErrorRef = useRef<string>();
-  const reconfigureBackgroundSourceKeyRef = useRef<string>();
+  const reconfigureBackgroundRequestRef = useRef<{ sourceKey: string; active: boolean }>();
+  const wasExperimentSettingsOpenRef = useRef(false);
 
   // Product decision: final background access-list failures use independent toasts after query
   // retries; successful empty lists remain neutral dropdown states.
@@ -415,11 +416,34 @@ function AutoragConfigure({
   ]);
 
   useEffect(() => {
-    if (!isReconfigure || isExperimentSettingsOpen || !usableSourceForModels) {
+    if (!isReconfigure) {
       return;
     }
-    reconfigureBackgroundSourceKeyRef.current = JSON.stringify(maasSource);
-  }, [isExperimentSettingsOpen, isReconfigure, maasSource, usableSourceForModels]);
+    const sourceKey = usableSourceForModels ? JSON.stringify(maasSource) : undefined;
+    if (!isExperimentSettingsOpen && sourceKey) {
+      reconfigureBackgroundRequestRef.current = { sourceKey, active: true };
+    } else if (isExperimentSettingsOpen && !wasExperimentSettingsOpenRef.current) {
+      if (
+        !sourceKey ||
+        reconfigureBackgroundRequestRef.current?.sourceKey !== sourceKey ||
+        !maasModelsQuery.isFetching
+      ) {
+        reconfigureBackgroundRequestRef.current = undefined;
+      }
+    } else if (
+      isExperimentSettingsOpen &&
+      reconfigureBackgroundRequestRef.current?.sourceKey !== sourceKey
+    ) {
+      reconfigureBackgroundRequestRef.current = undefined;
+    }
+    wasExperimentSettingsOpenRef.current = isExperimentSettingsOpen;
+  }, [
+    isExperimentSettingsOpen,
+    isReconfigure,
+    maasModelsQuery.isFetching,
+    maasSource,
+    usableSourceForModels,
+  ]);
 
   // Product decision: the background reconfigure request is toasted even if the tear sheet opens
   // before it finishes; model requests caused by changing the source inside the tear sheet stay
@@ -435,7 +459,8 @@ function AutoragConfigure({
     }
 
     const sourceKey = JSON.stringify(maasSource);
-    if (reconfigureBackgroundSourceKeyRef.current !== sourceKey) {
+    const backgroundRequest = reconfigureBackgroundRequestRef.current;
+    if (!backgroundRequest?.active || backgroundRequest.sourceKey !== sourceKey) {
       return;
     }
 
@@ -447,6 +472,7 @@ function AutoragConfigure({
       notifiedReconfigureModelErrorRef.current = errorKey;
       notification.error('Failed to load models', errorMessage);
     }
+    backgroundRequest.active = false;
   }, [
     isReconfigure,
     maasModelsQuery.error,
@@ -455,7 +481,6 @@ function AutoragConfigure({
     maasModelsQuery.isFetching,
     maasSource,
     notification,
-    reconfigureBackgroundSourceKeyRef,
     usableSourceForModels,
   ]);
 
@@ -1659,8 +1684,11 @@ function AutoragConfigure({
         subscriptions={maasSubscriptionsQuery.data?.subscriptions ?? []}
         subscriptionsLoading={subscriptionsLoading}
         subscriptionsError={maasSubscriptionsQuery.error}
+        subscriptionsLoaded={Boolean(maasSubscriptionsQuery.data)}
         manualSecrets={maasSecretsQuery.data ?? []}
         connectionsLoading={connectionsLoading}
+        connectionsError={maasSecretsQuery.error}
+        connectionsLoaded={Boolean(maasSecretsQuery.data)}
         refreshManualSecrets={async () => (await maasSecretsQuery.refetch()).data}
         refetchModels={() => maasModelsQuery.refetch()}
         source={maasPreviewSource}

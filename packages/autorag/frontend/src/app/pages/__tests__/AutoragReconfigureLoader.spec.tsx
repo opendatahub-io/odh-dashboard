@@ -328,6 +328,48 @@ describe('AutoragReconfigureLoader', () => {
     expect(capturedProps.initialDatabaseSecret).toMatchObject({ name: 'vector-db' });
   });
 
+  it('should not block subscription reconfigure on a failed manual MaaS lookup', async () => {
+    mockGetSecrets.mockImplementation((type: string) => {
+      if (type === 'maas') {
+        return Promise.reject(new Error('manual MaaS list unavailable'));
+      }
+      return Promise.resolve(
+        type === 'storage'
+          ? [{ name: 'storage', type: 's3', data: { AWS_S3_BUCKET: 'bucket' } }]
+          : [
+              {
+                name: 'vector-db',
+                type: 'database',
+                data: { MILVUS_URI: '[REDACTED]' },
+                databaseProviders: ['milvus'],
+              },
+            ],
+      );
+    });
+    mockUsePipelineRunQuery.mockReturnValue({
+      data: createRun({
+        input_data_secret_name: 'storage',
+        input_data_keys: ['documents/a.pdf'],
+        maas_subscription: 'enterprise',
+        db_secret_name: 'vector-db',
+        generation_models: ['model-a'],
+        embedding_models: ['model-b'],
+      }),
+      isPending: false,
+      isError: false,
+      error: null,
+    });
+
+    renderPage();
+
+    expect(await screen.findByTestId('configure-page')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(capturedProps.deferredSecretsReady).toBe(true);
+    });
+    expect(mockGetSecrets).not.toHaveBeenCalledWith('maas');
+    expect(capturedProps.initialValues).toMatchObject({ maas_subscription: 'enterprise' });
+  });
+
   it('should prefer db_secret_name over the legacy collision for form and secret selection', async () => {
     mockGetSecrets.mockImplementation((type: string) =>
       Promise.resolve(

@@ -456,9 +456,11 @@ func TestRollbackJournalRestoresSnapshotAndCleansUp(t *testing.T) {
 		Namespace:       "ns",
 		ResourceVersion: "7",
 		Annotations: map[string]string{
-			maasGeneratedAnnotation:    maasGeneratedValue,
-			maasSubscriptionAnnotation: "enterprise",
-			maasKeyIDAnnotation:        "new-key",
+			maasGeneratedAnnotation:        maasGeneratedValue,
+			maasSubscriptionAnnotation:     "enterprise",
+			maasKeyIDAnnotation:            "new-key",
+			maasRollbackSnapshotAnnotation: maasRollbackSnapshotValue,
+			maasRollbackPendingAnnotation:  "new-key",
 		},
 	}, Data: map[string][]byte{
 		"MAAS_BASE_URL": []byte("https://new.example.com/maas-api"),
@@ -574,8 +576,12 @@ func TestRollbackJournalRestoresSnapshotAndCleansUp(t *testing.T) {
 	assert.Equal(t, "7", metadata["resourceVersion"])
 	annotations := metadata["annotations"].(map[string]interface{})
 	assert.Equal(t, "old-key", annotations[maasKeyIDAnnotation])
-	assert.Nil(t, annotations[maasRollbackSnapshotAnnotation])
-	assert.Nil(t, annotations[maasRollbackPendingAnnotation])
+	snapshotMarker, snapshotMarkerPresent := annotations[maasRollbackSnapshotAnnotation]
+	require.True(t, snapshotMarkerPresent)
+	assert.Nil(t, snapshotMarker)
+	pendingMarker, pendingMarkerPresent := annotations[maasRollbackPendingAnnotation]
+	require.True(t, pendingMarkerPresent)
+	assert.Nil(t, pendingMarker)
 	dataPayload, marshalErr := json.Marshal(restorePatch["data"])
 	require.NoError(t, marshalErr)
 	assert.Contains(t, string(dataPayload), "b2xkLWtleS12YWx1ZQ==")

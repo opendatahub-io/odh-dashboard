@@ -385,6 +385,7 @@ func TestService_GetSecretInfos(t *testing.T) {
 							"opendatahub.io/connection-type": "s3",
 							"openshift.io/display-name":      "S3 Credentials",
 							"openshift.io/description":       "S3 access keys",
+							"autorag.example/generated":      "true",
 						},
 					},
 					Data: map[string][]byte{
@@ -417,6 +418,9 @@ func TestService_GetSecretInfos(t *testing.T) {
 	}
 	if infos[0].DisplayName != "S3 Credentials" || infos[0].Description != "S3 access keys" {
 		t.Errorf("unexpected annotations: display=%q desc=%q", infos[0].DisplayName, infos[0].Description)
+	}
+	if infos[0].Annotations["autorag.example/generated"] != "true" {
+		t.Errorf("expected internal annotation metadata to be preserved: %+v", infos[0].Annotations)
 	}
 	if infos[0].Data["accessKey"] != "AKIA" {
 		t.Errorf("expected accessKey=AKIA, got %q", infos[0].Data["accessKey"])
@@ -566,10 +570,12 @@ func TestUpsertSecret(t *testing.T) {
 		if metadata["annotations"].(map[string]interface{})["owner"] != "autorag" {
 			t.Fatalf("annotations = %v, want owner annotation", metadata["annotations"])
 		}
-		if metadata["annotations"].(map[string]interface{})["old"] != nil {
+		removedAnnotation, annotationPresent := metadata["annotations"].(map[string]interface{})["old"]
+		if !annotationPresent || removedAnnotation != nil {
 			t.Fatalf("removed annotation was not explicitly cleared: %v", metadata["annotations"])
 		}
-		if patchObject["data"].(map[string]interface{})["old"] != nil {
+		removedData, dataPresent := patchObject["data"].(map[string]interface{})["old"]
+		if !dataPresent || removedData != nil {
 			t.Fatalf("removed data key was not explicitly cleared: %v", patchObject["data"])
 		}
 		if patchObject["type"] != string(v1.SecretTypeOpaque) {

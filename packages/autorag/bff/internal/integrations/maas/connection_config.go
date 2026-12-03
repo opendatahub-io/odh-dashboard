@@ -34,30 +34,32 @@ func (c ServiceConnectionConfig) ClientConfig() MaaSClientConfig {
 
 func (c ServiceConnectionConfig) BFFClientConfig() MaaSBFFClientConfig {
 	return MaaSBFFClientConfig{
-		ServiceName:     c.ServiceName,
-		ServicePort:     c.ServicePort,
-		Namespace:       c.Namespace,
-		TLSEnabled:      c.TLSEnabled,
-		DevOverrideURL:  c.DevOverrideURL,
-		AuthTokenHeader: c.AuthTokenHeader,
-		AuthTokenPrefix: c.AuthTokenPrefix,
-		RootCAs:         c.RootCAs,
-		RootCAPool:      c.RootCAPool,
-		WrapTransport:   c.WrapTransport,
+		ServiceName:        c.ServiceName,
+		ServicePort:        c.ServicePort,
+		Namespace:          c.Namespace,
+		TLSEnabled:         c.TLSEnabled,
+		DevOverrideURL:     c.DevOverrideURL,
+		InsecureSkipVerify: c.InsecureSkipVerify,
+		AuthTokenHeader:    c.AuthTokenHeader,
+		AuthTokenPrefix:    c.AuthTokenPrefix,
+		RootCAs:            c.RootCAs,
+		RootCAPool:         c.RootCAPool,
+		WrapTransport:      c.WrapTransport,
 	}
 }
 
 func (c ServiceConnectionConfig) GatewayResolverConfig() GatewayResolverConfig {
 	return GatewayResolverConfig{
-		ServiceName:     c.ServiceName,
-		ServicePort:     c.ServicePort,
-		Namespace:       c.Namespace,
-		TLSEnabled:      c.TLSEnabled,
-		DevOverrideURL:  c.DevOverrideURL,
-		AuthTokenHeader: c.AuthTokenHeader,
-		AuthTokenPrefix: c.AuthTokenPrefix,
-		RootCAs:         c.RootCAs,
-		RootCAPool:      c.RootCAPool,
-		WrapTransport:   c.WrapTransport,
+		ServiceName:        c.ServiceName,
+		ServicePort:        c.ServicePort,
+		Namespace:          c.Namespace,
+		TLSEnabled:         c.TLSEnabled,
+		DevOverrideURL:     c.DevOverrideURL,
+		InsecureSkipVerify: c.InsecureSkipVerify,
+		AuthTokenHeader:    c.AuthTokenHeader,
+		AuthTokenPrefix:    c.AuthTokenPrefix,
+		RootCAs:            c.RootCAs,
+		RootCAPool:         c.RootCAPool,
+		WrapTransport:      c.WrapTransport,
 	}
 }

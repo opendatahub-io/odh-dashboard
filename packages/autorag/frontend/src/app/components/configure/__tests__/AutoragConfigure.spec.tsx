@@ -1723,6 +1723,15 @@ describe('AutoragConfigure', () => {
         isError: false,
         isSuccess: true,
       } as unknown as ReturnType<typeof useMaaSModelsQuery>);
+      mockUseSecretsQuery.mockReturnValue({
+        data: [{ uuid: 'maas-secret', name: 'maas-secret', type: 'maas' }],
+        isLoading: false,
+        isFetching: false,
+        isError: false,
+        refetch: jest.fn().mockResolvedValue({
+          data: [{ uuid: 'maas-secret', name: 'maas-secret', type: 'maas' }],
+        }),
+      } as unknown as ReturnType<typeof useSecretsQuery>);
 
       renderWithInitialValues(
         {
@@ -1803,6 +1812,15 @@ describe('AutoragConfigure', () => {
         isError: false,
         isSuccess: true,
       } as unknown as ReturnType<typeof useMaaSModelsQuery>);
+      mockUseSecretsQuery.mockReturnValue({
+        data: [{ uuid: 'maas-secret', name: 'maas-secret', type: 'maas' }],
+        isLoading: false,
+        isFetching: false,
+        isError: false,
+        refetch: jest.fn().mockResolvedValue({
+          data: [{ uuid: 'maas-secret', name: 'maas-secret', type: 'maas' }],
+        }),
+      } as unknown as ReturnType<typeof useSecretsQuery>);
 
       renderWithInitialValues({
         initialInputDataSecret: {

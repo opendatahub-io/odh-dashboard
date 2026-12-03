@@ -671,6 +671,20 @@ func TestMaaSBFFClientUsesDevOverrideURL(t *testing.T) {
 	assert.Equal(t, "enterprise", subscriptions[0].Name)
 }
 
+func TestMaaSBFFClientProjectsInsecureDevelopmentTLS(t *testing.T) {
+	observed := false
+	_ = NewMaaSBFFClient(MaaSBFFClientConfig{
+		InsecureSkipVerify: true,
+		WrapTransport: func(roundTripper http.RoundTripper) http.RoundTripper {
+			transport, ok := roundTripper.(*http.Transport)
+			require.True(t, ok)
+			observed = transport.TLSClientConfig.InsecureSkipVerify
+			return roundTripper
+		},
+	})
+	assert.True(t, observed)
+}
+
 func TestMaaSBFFClientSubscriptionAndModelRequests(t *testing.T) {
 	var requests []struct {
 		method string

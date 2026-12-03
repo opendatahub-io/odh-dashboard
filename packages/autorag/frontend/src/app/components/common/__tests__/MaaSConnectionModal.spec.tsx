@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import React, { act } from 'react';
 import { useCreateSecretMutation } from '@odh-dashboard/autox-core/ui/hooks';
 import MaaSConnectionModal from '~/app/components/common/MaaSConnectionModal';
@@ -108,6 +108,34 @@ describe('MaaSConnectionModal', () => {
     );
     expect(onSubmitMock).toHaveBeenCalledWith('maas-connection');
     expect(onCloseMock).toHaveBeenCalled();
+  });
+
+  it('should explain how to retry selection after the Secret is created', async () => {
+    onSubmitMock.mockRejectedValueOnce(new Error('connection list refresh failed'));
+    renderModal();
+
+    await act(async () => {
+      fireEvent.change(screen.getByTestId('maas-connection-name'), {
+        target: { value: 'MaaS connection' },
+      });
+      fireEvent.change(screen.getByTestId('maas-connection-base-url'), {
+        target: { value: 'https://maas.example.com' },
+      });
+      fireEvent.change(screen.getByTestId('maas-connection-api-key'), {
+        target: { value: 'test-key' },
+      });
+      screen.getByRole('button', { name: 'Add connection' }).click();
+    });
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(
+          'The connection was added, but AutoRAG could not select it. Choose Add other model access again to retry selection.',
+        ),
+      ).toBeInTheDocument();
+    });
+    expect(createSecretMock).toHaveBeenCalledTimes(1);
+    expect(onCloseMock).not.toHaveBeenCalled();
   });
 
   it('should reject an invalid URL', async () => {

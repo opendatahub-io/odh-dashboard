@@ -701,13 +701,15 @@ func (r *SubscriptionMaaSService) revokePreparedKeyAfterFailure(
 			"secret_name", secretName,
 		)
 	}
+	journalCtx, journalCancel := maasCleanupContext(ctx)
+	defer journalCancel()
 	// Keep a durable, credential-free record even when there is no generated
 	// Secret to carry an annotation. The journal is retried before the next
 	// rotation and is bounded by a size check rather than silently dropping IDs.
 	if rotation != nil {
-		r.appendPendingLifecycleRecord(cleanupCtx, rotation, keyID)
+		r.appendPendingLifecycleRecord(journalCtx, rotation, keyID)
 		if rotation.PreviousSecret != nil {
-			r.updateKeyLifecycleAnnotation(cleanupCtx, rotation, keyID, false)
+			r.updateKeyLifecycleAnnotation(journalCtx, rotation, keyID, false)
 		}
 	}
 }
@@ -1249,8 +1251,8 @@ func (r *SubscriptionMaaSService) recoverRollbackRecord(
 	} else {
 		patch, patchErr := restoreSecretPatch(
 			snapshot,
-			current.GetResourceVersion(),
 			current.Annotations,
+			current.GetResourceVersion(),
 		)
 		if patchErr != nil {
 			return false, fmt.Errorf("%w: unable to encode generated MaaS Secret rollback", ErrMaaSLifecycleRecoveryPending)
@@ -1506,8 +1508,8 @@ func (r *SubscriptionMaaSService) RollbackSubscriptionSecret(ctx context.Context
 
 	patch, patchErr := restoreSecretPatch(
 		rotation.PreviousSecret,
-		current.GetResourceVersion(),
 		current.Annotations,
+		current.GetResourceVersion(),
 	)
 	if patchErr != nil {
 		r.logger.Warn("failed to encode generated MaaS Secret rollback", "secret_name", rotation.SecretName)
@@ -1708,6 +1710,17 @@ func (r *SubscriptionMaaSService) patchSecretAnnotationsWithRetry(
 ) (*v1.Secret, error) {
 	current := secret
 	desired := annotations
+	changedKeys := make(map[string]struct{})
+	for key, value := range annotations {
+		if secret.Annotations[key] != value {
+			changedKeys[key] = struct{}{}
+		}
+	}
+	for key := range secret.Annotations {
+		if _, ok := annotations[key]; !ok {
+			changedKeys[key] = struct{}{}
+		}
+	}
 	for attempt := 0; attempt < 3; attempt++ {
 		updated, err := r.patchSecretAnnotations(ctx, current, desired)
 		if err == nil {
@@ -1721,11 +1734,7 @@ func (r *SubscriptionMaaSService) patchSecretAnnotationsWithRetry(
 			return nil, err
 		}
 		merged := cloneAnnotations(refreshed.Annotations)
-		for _, key := range []string{
-			maasPendingRevocationsAnnotation,
-			maasRevokedKeysAnnotation,
-			maasRollbackPendingAnnotation,
-		} {
+		for key := range changedKeys {
 			if value, ok := annotations[key]; ok {
 				merged[key] = value
 			} else {
@@ -1808,26 +1817,26 @@ func containsString(values []string, target string) bool {
 }
 
 func restoreSecretPatch(
-	secret *v1.Secret,
+	snapshot *v1.Secret,
+	liveAnnotations map[string]string,
 	resourceVersion string,
-	lifecycleAnnotations ...map[string]string,
 ) ([]byte, error) {
-	converted, err := runtime.DefaultUnstructuredConverter.ToUnstructured(secret)
+	converted, err := runtime.DefaultUnstructuredConverter.ToUnstructured(snapshot)
 	if err != nil {
 		return nil, err
 	}
 	delete(converted, "metadata")
-	annotations := cloneAnnotations(secret.Annotations)
+	annotations := cloneAnnotations(snapshot.Annotations)
 	delete(annotations, maasRollbackSnapshotAnnotation)
 	delete(annotations, maasRollbackPendingAnnotation)
-	for _, candidate := range lifecycleAnnotations {
-		for _, key := range []string{maasPendingRevocationsAnnotation, maasRevokedKeysAnnotation} {
-			if value := candidate[key]; value != "" {
-				annotations[key] = value
-			}
+	for _, key := range []string{maasPendingRevocationsAnnotation, maasRevokedKeysAnnotation} {
+		if value := liveAnnotations[key]; value != "" {
+			annotations[key] = value
+		} else {
+			delete(annotations, key)
 		}
 	}
-	annotationPatch := annotationMergePatch(secret.Annotations, annotations)
+	annotationPatch := annotationMergePatch(liveAnnotations, annotations)
 	return json.Marshal(map[string]interface{}{
 		"data":       converted["data"],
 		"stringData": nil,
@@ -1835,8 +1844,8 @@ func restoreSecretPatch(
 			"annotations":     annotationPatch,
 			"resourceVersion": resourceVersion,
 		},
-		"type":      secret.Type,
-		"immutable": secret.Immutable,
+		"type":      snapshot.Type,
+		"immutable": snapshot.Immutable,
 	})
 }
 

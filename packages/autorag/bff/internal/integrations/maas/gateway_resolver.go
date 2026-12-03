@@ -64,10 +64,11 @@ type GatewayResolverConfig struct {
 	TLSEnabled  bool
 	// DevOverrideURL takes precedence over Kubernetes service discovery for
 	// local development. Production configuration rejects this override.
-	DevOverrideURL  string
-	AuthTokenHeader string
-	AuthTokenPrefix string
-	RootCAs         *x509.CertPool
+	DevOverrideURL     string
+	InsecureSkipVerify bool
+	AuthTokenHeader    string
+	AuthTokenPrefix    string
+	RootCAs            *x509.CertPool
 	// RootCAPool provides immutable, atomically published pools for new TLS
 	// connections when the installation router CA can rotate.
 	RootCAPool    func() *x509.CertPool
@@ -116,7 +117,11 @@ func NewHTTPGatewayHostResolver(cfg GatewayResolverConfig) *HTTPGatewayHostResol
 
 	client := cfg.HTTPClient
 	if client == nil {
-		tlsConfig := &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: cfg.RootCAs}
+		tlsConfig := &tls.Config{
+			MinVersion:         tls.VersionTLS12,
+			RootCAs:            cfg.RootCAs,
+			InsecureSkipVerify: cfg.InsecureSkipVerify, // #nosec G402 -- validated as development-only by EnvConfig.
+		}
 		baseDialContext := cfg.DialContext
 		if baseDialContext == nil {
 			baseDialContext = (&net.Dialer{}).DialContext
