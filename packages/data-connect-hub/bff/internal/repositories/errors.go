@@ -1,7 +1,7 @@
 package repositories
 
 // InvalidUpstreamResponseError identifies an upstream response that cannot be
-// decoded or does not satisfy the required response envelope.
+// decoded or does not satisfy the required response contract.
 type InvalidUpstreamResponseError struct {
 	Err error
 }

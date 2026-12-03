@@ -238,6 +238,13 @@ func TestConnectionTypeResolutionAuthorizationAndValidation(t *testing.T) {
 			"resolve_connection_types=1",
 			"resolve_connection_types=TRUE",
 			"resolve_connection_types=true&resolve_connection_types=false",
+			"resolve_connection_types=%ZZ",
+			"resolve_connection_types=false&resolve_connection_types=%ZZ",
+			"resolve_connection_types=%ZZ&resolve_connection_types=false",
+			"resolve_connection_types=true&resolve_connection_types=%ZZ",
+			"resolve_connection_types%ZZ=false",
+			"resolve_connection_types=false&other=%ZZ",
+			"resolve_connection_types=false;resolve_connection_types=true",
 		} {
 			t.Run(map[bool]string{false: "list/", true: "single/"}[single]+query, func(t *testing.T) {
 				client := &resolutionAuthorizationClient{}
@@ -255,6 +262,8 @@ func TestConnectionTypeResolutionAuthorizationAndValidation(t *testing.T) {
 					require.Equal(t, []string{"data-connections", "data-connection-types"}, client.resources)
 				case "resolve_connection_types=false":
 					want = 200
+					require.Equal(t, []string{"data-connections"}, client.resources)
+				default:
 					require.Equal(t, []string{"data-connections"}, client.resources)
 				}
 				require.Equal(t, want, response.Code, response.Body.String())

@@ -1,6 +1,11 @@
 package models
 
-import "fmt"
+import (
+	"fmt"
+	"regexp"
+)
+
+var connectionUUIDPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 
 type Connection struct {
 	Metadata struct {
@@ -83,6 +88,12 @@ func ValidateConnection(connection Connection) error {
 		(connection.Resource.Format != "tabular" && connection.Resource.Format != "binary") ||
 		connection.Status.State == "" {
 		return fmt.Errorf("connection response is missing required fields")
+	}
+	if !connectionUUIDPattern.MatchString(connection.Metadata.ID) {
+		return fmt.Errorf("connection response ID must be a valid UUID")
+	}
+	if !connectionUUIDPattern.MatchString(connection.Resource.DataConnectionTypeID) {
+		return fmt.Errorf("connection response data_connection_type_id must be a valid UUID")
 	}
 	switch connection.Status.State {
 	case "ready", "ingestion_not_ready", "not_ready":

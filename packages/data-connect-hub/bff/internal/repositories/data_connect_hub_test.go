@@ -45,7 +45,57 @@ func TestListConnectionsValidatesEveryItem(t *testing.T) {
 			require.NoError(t, err)
 			connections, err := NewDataConnectHubRepository(client, slog.Default(), nil, "").ListConnections(context.Background())
 			require.ErrorContains(t, err, "invalid data connection at index 1")
+			var invalidResponse *InvalidUpstreamResponseError
+			require.ErrorAs(t, err, &invalidResponse)
 			require.Nil(t, connections)
+		})
+	}
+}
+
+func TestGetConnectionRejectsInvalidUpstreamConnection(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, err := w.Write([]byte(`{}`))
+		require.NoError(t, err)
+	}))
+	defer upstream.Close()
+	client, err := httpclient.NewHTTPClient(slog.Default(), "", upstream.URL, nil, false, nil)
+	require.NoError(t, err)
+	_, err = NewDataConnectHubRepository(client, slog.Default(), nil, "").GetConnection(context.Background(), "550e8400-e29b-41d4-a716-446655440001")
+	var invalidResponse *InvalidUpstreamResponseError
+	require.ErrorAs(t, err, &invalidResponse)
+}
+
+func TestGetConnectionTypeValidatesReturnedID(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		id        string
+		wantError bool
+	}{
+		{"same UUID", "550e8400-e29b-41d4-a716-446655440003", false},
+		{"equivalent uppercase UUID", "550E8400-E29B-41D4-A716-446655440003", false},
+		{"different UUID", "550e8400-e29b-41d4-a716-446655440007", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, err := w.Write([]byte(`{
+					"metadata":{"id":"` + tc.id + `","created_at":"2026-09-08T16:00:00Z","updated_at":"2026-09-09T16:00:00Z"},
+					"resource":{"name":"Provider type","provider":"provider","credentials_fields":[]},
+					"status":{"flight_ready":true}
+				}`))
+				require.NoError(t, err)
+			}))
+			defer upstream.Close()
+			client, err := httpclient.NewHTTPClient(slog.Default(), "", upstream.URL, nil, false, nil)
+			require.NoError(t, err)
+			connectionType, err := NewDataConnectHubRepository(client, slog.Default(), nil, "").GetConnectionType(context.Background(), "550e8400-e29b-41d4-a716-446655440003")
+			if tc.wantError {
+				var invalidResponse *InvalidUpstreamResponseError
+				require.ErrorAs(t, err, &invalidResponse)
+				require.ErrorContains(t, err, "connection type response ID does not match the requested ID")
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tc.id, connectionType.Metadata.ID)
 		})
 	}
 }

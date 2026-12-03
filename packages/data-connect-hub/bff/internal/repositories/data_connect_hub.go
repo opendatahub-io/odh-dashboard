@@ -53,7 +53,7 @@ func (r *DataConnectHubRepository) ListConnections(ctx context.Context) ([]model
 	for i := range response.Items {
 		connections[i] = models.Connection(response.Items[i])
 		if err := models.ValidateConnection(connections[i]); err != nil {
-			return nil, fmt.Errorf("invalid data connection at index %d: %w", i, err)
+			return nil, &InvalidUpstreamResponseError{Err: fmt.Errorf("invalid data connection at index %d: %w", i, err)}
 		}
 		models.NormalizeConnection(&connections[i])
 	}
@@ -67,7 +67,7 @@ func (r *DataConnectHubRepository) GetConnection(ctx context.Context, id string)
 	}
 	connection := models.Connection(response)
 	if err := models.ValidateConnection(connection); err != nil {
-		return connection, err
+		return connection, &InvalidUpstreamResponseError{Err: err}
 	}
 	if !strings.EqualFold(connection.Metadata.ID, id) {
 		return connection, fmt.Errorf("data connection response ID does not match the requested ID")
@@ -149,6 +149,9 @@ func (r *DataConnectHubRepository) GetConnectionType(ctx context.Context, id str
 	}
 	if err := models.ValidateConnectionType(connectionType); err != nil {
 		return connectionType, err
+	}
+	if !strings.EqualFold(connectionType.Metadata.ID, id) {
+		return connectionType, &InvalidUpstreamResponseError{Err: fmt.Errorf("connection type response ID does not match the requested ID")}
 	}
 	return connectionType, nil
 }

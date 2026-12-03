@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/opendatahub-io/data-connect-hub/bff/internal/integrations/kubernetes"
@@ -11,7 +12,12 @@ import (
 )
 
 func (app *App) resolveConnectionTypesParameter(w http.ResponseWriter, r *http.Request, namespace string, identity *kubernetes.RequestIdentity) (resolve, ok bool) {
-	values, present := r.URL.Query()["resolve_connection_types"]
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		app.badRequestResponse(w, r, fmt.Errorf("invalid query parameters: %w", err))
+		return false, false
+	}
+	values, present := query["resolve_connection_types"]
 	if !present {
 		return false, true
 	}

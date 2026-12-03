@@ -1163,7 +1163,8 @@ components:
         Include the referenced connection type in each connection's resource.data_connection_type.
         When present, this parameter must occur exactly once with the literal lowercase value
         true or false. Bare or empty values, numeric values such as 0 or 1, mixed-case values,
-        and repeated parameters return 400. Omitting the parameter disables resolution.
+        and repeated parameters return 400. Malformed query encodings also return 400.
+        Omitting the parameter disables resolution.
         Requires get access to data-connection-types in the selected namespace.
         Resolved types must include a non-null credentials_fields array, which may be empty.
         When listing connections, types absent from the available types list are omitted;
