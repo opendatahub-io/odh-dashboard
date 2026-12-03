@@ -31,6 +31,7 @@ import {
   WizardFormState,
   type WizardFormAction,
 } from './useDeploymentWizardReducer';
+import { useResolvedModelServer } from './dynamicFormUtils';
 import type { ExternalDataMap } from './ExternalDataLoader';
 import { useIsDRAHardwareProfileSupported } from './deploying/useIsDRAHardwareProfileSupported';
 import type { DeployMethodActivationInput } from '../../../extension-points/deployment-wizard';
@@ -128,6 +129,55 @@ export const useModelDeploymentWizard = (
 
   const numReplicas = useNumReplicasField(initialFormData?.numReplicas ?? undefined);
 
+  const deployMethodActivationInput: DeployMethodActivationInput = React.useMemo(
+    () => ({
+      deploymentMethod: formState.deploymentMethod,
+      modelLocationData: { data: modelLocationData.data },
+    }),
+    [formState.deploymentMethod, modelLocationData.data],
+  );
+  const isDRAHardwareProfileSupported = useIsDRAHardwareProfileSupported(
+    deployMethodActivationInput,
+  );
+  const [
+    hardwareProfileName,
+    hardwareProfileResources,
+    hardwareProfileTolerations,
+    hardwareProfileNodeSelector,
+    hardwareProfileVisibleIn,
+    hardwareProfileResourceNamespace,
+    hardwareProfileNamespace,
+  ] = initialFormData?.hardwareProfile ?? [];
+  const hardwareProfileConfig = useHardwareProfileConfig(
+    hardwareProfileName,
+    hardwareProfileResources,
+    hardwareProfileTolerations,
+    hardwareProfileNodeSelector,
+    hardwareProfileVisibleIn,
+    hardwareProfileResourceNamespace,
+    hardwareProfileNamespace,
+    {
+      allowDRAProfiles: isDRAHardwareProfileSupported ?? 'pending',
+      project: project.projectName,
+    },
+  );
+
+  // loaded state
+  const modelDeploymentLoaded = React.useMemo(() => {
+    return hardwareProfileConfig.profilesLoaded && isDRAHardwareProfileSupported !== undefined;
+  }, [hardwareProfileConfig.profilesLoaded, isDRAHardwareProfileSupported]);
+
+  const modelServerInputs = React.useMemo(
+    () => ({ ...formState, project, modelType, modelFormatState, hardwareProfileConfig }),
+    [formState, project, modelType, modelFormatState, hardwareProfileConfig],
+  );
+  const modelServer = useResolvedModelServer(
+    modelServerInputs,
+    formReducerState.fieldIntents,
+    externalDataMap,
+    initialFormData,
+  );
+
   // Step 3: Advanced Options - Individual Fields
   const modelAvailability = useModelAvailabilityFields(
     initialFormData?.modelAvailability,
@@ -137,14 +187,14 @@ export const useModelDeploymentWizard = (
   const externalRoute = useExternalRouteField(
     initialFormData?.externalRoute ?? undefined,
     modelType,
-    formState.modelServer,
+    modelServer,
     formState.deploymentMethod,
   );
 
   const tokenAuthentication = useTokenAuthenticationField(
     initialFormData?.tokenAuthentication ?? undefined,
     modelType,
-    formState.modelServer,
+    modelServer,
     formState.deploymentMethod,
     canCreateRoleBindings,
   );
@@ -162,7 +212,7 @@ export const useModelDeploymentWizard = (
   const deploymentStrategy = useDeploymentStrategyField(
     initialFormData?.deploymentStrategy ?? undefined,
     modelType,
-    formState.modelServer,
+    modelServer,
     formState.deploymentMethod,
   );
   const validatedConfigurationSelection = useValidatedConfigurationsField(
@@ -228,44 +278,6 @@ export const useModelDeploymentWizard = (
       formState,
     ],
   );
-
-  const deployMethodActivationInput: DeployMethodActivationInput = React.useMemo(
-    () => ({
-      deploymentMethod: formState.deploymentMethod,
-      modelLocationData: { data: modelLocationData.data },
-    }),
-    [formState.deploymentMethod, modelLocationData.data],
-  );
-  const isDRAHardwareProfileSupported = useIsDRAHardwareProfileSupported(
-    deployMethodActivationInput,
-  );
-  const [
-    hardwareProfileName,
-    hardwareProfileResources,
-    hardwareProfileTolerations,
-    hardwareProfileNodeSelector,
-    hardwareProfileVisibleIn,
-    hardwareProfileResourceNamespace,
-    hardwareProfileNamespace,
-  ] = initialFormData?.hardwareProfile ?? [];
-  const hardwareProfileConfig = useHardwareProfileConfig(
-    hardwareProfileName,
-    hardwareProfileResources,
-    hardwareProfileTolerations,
-    hardwareProfileNodeSelector,
-    hardwareProfileVisibleIn,
-    hardwareProfileResourceNamespace,
-    hardwareProfileNamespace,
-    {
-      allowDRAProfiles: isDRAHardwareProfileSupported ?? 'pending',
-      project: project.projectName,
-    },
-  );
-
-  // loaded state
-  const modelDeploymentLoaded = React.useMemo(() => {
-    return hardwareProfileConfig.profilesLoaded && isDRAHardwareProfileSupported !== undefined;
-  }, [hardwareProfileConfig.profilesLoaded, isDRAHardwareProfileSupported]);
 
   const mergedFormState: WizardFormData['state'] = React.useMemo(
     () => ({ ...stateWithoutHardwareProfile, hardwareProfileConfig, ...formState }),

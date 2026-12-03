@@ -331,6 +331,11 @@ export type WizardField<
      * Fields using this must not also define `getFieldData`: their published value is
      * already effective by the time it reaches consumers.
      */
+    // Resolver dependencies are available before legacy advanced field hooks run.
+    resolveEffectiveDependencies?: (
+      state: Partial<WizardFormData['state']>,
+      initialData?: InitialWizardFormData,
+    ) => Dependencies;
     resolveEffectiveValue?: (
       context: ResolveEffectiveValueContext<FieldData, ExternalData, Dependencies>,
     ) => FieldData | undefined;
@@ -349,6 +354,15 @@ export type WizardField<
     loaded: boolean;
     loadError?: Error;
   };
+  /**
+   * Narrows which dependencies scope the field's external data. An entry loaded by the
+   * external-data hook stays valid only while these inputs are unchanged: switching projects
+   * must not resolve against the previous project's still-loaded list, while a change the
+   * list does not depend on (e.g. the hardware profile) must not transiently invalidate it.
+   * Defaults to comparing all dependencies. Resolver fields with external data should declare
+   * the inputs their candidates are loaded under.
+   */
+  externalDataScope?: (dependencies: Dependencies) => Record<string, unknown>;
   component: React.FC<
     {
       id: string;

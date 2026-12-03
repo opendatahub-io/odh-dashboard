@@ -1,10 +1,20 @@
 import React from 'react';
+import { isEqual } from 'lodash-es';
 import { HookNotify } from '@odh-dashboard/plugin-core';
 import { WizardFormAction, WizardFormState } from './useDeploymentWizardReducer';
 import { getFieldDependencies } from './dynamicFormUtils';
 import type { InitialWizardFormData, WizardField } from '../../shared/types/form-data';
 
-export type ExternalDataMap = Record<string, { loaded: boolean; loadError?: Error; data: unknown }>;
+export type ExternalDataMap = Record<
+  string,
+  {
+    loaded: boolean;
+    loadError?: Error;
+    data: unknown;
+    /** Dependency snapshot the hook produced this entry's data under; used to scope it. */
+    dependencies?: Record<string, unknown>;
+  }
+>;
 
 /**
  * The map only holds entries for active fields (removed on unmount), so every entry must be
@@ -39,7 +49,11 @@ export const ExternalDataLoader: React.FC<ExternalDataLoaderProps> = ({
         if (f.externalDataHook) {
           return (
             <ExternalDataHookNotify
-              key={f.id}
+              // Restart a scoped hook rather than relabeling its previous project's cached result.
+              key={JSON.stringify([
+                f.id,
+                f.externalDataScope?.(getFieldDependencies(f, formState, initialData)),
+              ])}
               field={f}
               initialData={initialData}
               formState={formState}
@@ -86,11 +100,14 @@ const ExternalDataHookNotify: React.FC<{
             existing !== undefined &&
             existing.loaded === data.loaded &&
             existing.data === data.data &&
-            existing.loadError === data.loadError
+            existing.loadError === data.loadError &&
+            isEqual(existing.dependencies, dependencies)
           ) {
             return prev;
           }
-          return { ...prev, [field.id]: data };
+          // Record the dependency snapshot of the load so resolution can tell this entry
+          // apart from data loaded for other inputs (e.g. the previous project)
+          return { ...prev, [field.id]: { ...data, dependencies } };
         });
 
         if (wasLoaded === false && data.loaded === true) {
@@ -101,7 +118,7 @@ const ExternalDataHookNotify: React.FC<{
         }
       }
     },
-    [setExternalData, dispatch, field],
+    [setExternalData, dispatch, field, dependencies],
   );
 
   const onUnmount = React.useCallback(() => {

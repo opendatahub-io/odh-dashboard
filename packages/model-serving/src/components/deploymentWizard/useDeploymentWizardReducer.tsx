@@ -5,7 +5,7 @@ import {
   getFieldDependencies,
   getStateKey,
   resolveWizardFieldState,
-  useActiveFields,
+  useWizardFields,
 } from './dynamicFormUtils';
 import { hasResolveEffectiveValue } from '../../shared/types/form-data';
 import type {
@@ -157,6 +157,9 @@ export type UseDeploymentWizardReducerResult = {
  *
  * The state flow is:
  * - `fields` is computed from the merged `formState` and returns the `isActive` fields
+ *   (resolver fields activate against the raw state; dependent fields against the resolved
+ *   snapshot, so a field reading a resolved selection — e.g. kserve's timeout via
+ *   `modelServer.data.selection` — stays visible)
  * - External data is loaded for active fields (via ExternalDataLoader)
  *   - Mounts a dynamic hook via HookNotify
  * - When field is initialized, initFieldData calculates the initial value based on its dependencies and external data
@@ -182,9 +185,39 @@ export const useDeploymentWizardReducer = (
   const mergedStateRef = React.useRef(formState);
   mergedStateRef.current = formState;
 
-  // Active fields and dependency inputs come from the raw merged state, never from the
-  // resolved snapshot, to avoid a resolver/state derivation cycle
-  const activeFields = useActiveFields(formState);
+  // Selector (resolver) fields activate against the raw merged state, so a field can never
+  // gate its own resolution on the value it publishes
+  const allFields = useWizardFields();
+  const rawActiveFields = React.useMemo(
+    () => allFields.filter((field) => field.isActive(formState)),
+    [allFields, formState],
+  );
+
+  // The single resolved snapshot every consumer reads: raw state with resolver fields'
+  // effective values published at their state keys
+  const resolvedState = React.useMemo(
+    () =>
+      resolveWizardFieldState(
+        formState,
+        rawActiveFields,
+        fieldIntents,
+        externalDataMap,
+        initialData,
+      ),
+    [formState, rawActiveFields, fieldIntents, externalDataMap, initialData],
+  );
+
+  // Dependent (non-resolver) fields activate against the effective snapshot: their
+  // predicates read published values that the raw state no longer carries for resolver fields
+  const activeFields = React.useMemo(
+    () =>
+      allFields.filter((field) =>
+        hasResolveEffectiveValue(field)
+          ? rawActiveFields.includes(field)
+          : field.isActive(resolvedState),
+      ),
+    [allFields, rawActiveFields, resolvedState],
+  );
 
   // Fill in current field context for init actions.
   const enhancedDispatch: React.Dispatch<WizardFormAction> = React.useCallback(
@@ -261,14 +294,6 @@ export const useDeploymentWizardReducer = (
     prevActiveFields.current = activeFields;
     prevMergedState.current = formState;
   }, [activeFields, dispatch, externalDataMap, initialData, formState]);
-
-  // The single resolved snapshot every consumer reads: raw state with resolver fields'
-  // effective values published at their state keys
-  const resolvedState = React.useMemo(
-    () =>
-      resolveWizardFieldState(formState, activeFields, fieldIntents, externalDataMap, initialData),
-    [formState, activeFields, fieldIntents, externalDataMap, initialData],
-  );
 
   const computedOverrides = React.useMemo((): WizardStateOverrides => {
     let overrides: WizardStateOverrides = {};

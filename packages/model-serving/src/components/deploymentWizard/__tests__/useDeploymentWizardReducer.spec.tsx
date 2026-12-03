@@ -8,6 +8,7 @@ import {
   type WizardFormState,
 } from '../useDeploymentWizardReducer';
 import type { ExternalDataMap } from '../ExternalDataLoader';
+import { useResolvedModelServer } from '../dynamicFormUtils';
 import type {
   InitialWizardFormData,
   ResolveEffectiveValueContext,
@@ -134,6 +135,56 @@ const refreshedATemplate = { name: 'a-template', namespace: 'test-project', vers
 describe('useDeploymentWizardReducer', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+  });
+
+  it('provides the resolved template to advanced hooks before their state is assembled', () => {
+    const selector: WizardField = {
+      ...makeResolverField('a/modelServer', { stateKey: 'modelServer' }),
+      reducerFunctions: {
+        ...makeLegacyField().reducerFunctions,
+        resolveEffectiveDependencies: (state) => ({ project: state.project?.projectName }),
+        resolveEffectiveValue: ({ externalData }) =>
+          externalData?.loaded ? { data: { selection: externalData.data } } : undefined,
+      },
+    };
+    mockExtensions([makeFieldExtension(selector)]);
+    const entries: ExternalDataMap = {
+      [selector.id]: { loaded: true, data: aTemplate, dependencies: { project: undefined } },
+    };
+    const { result } = renderHook(() => useResolvedModelServer({}, {}, entries));
+    expect(result.current?.data?.selection).toEqual(aTemplate);
+  });
+
+  it('activates advanced fields from the resolved selection and withholds old project data', () => {
+    const selector = makeResolverField('a/modelServer', { stateKey: 'modelServer' });
+    const advanced: WizardField = {
+      ...makeLegacyField(),
+      id: 'advanced',
+      isActive: (state) => state.modelServer !== undefined,
+    };
+    mockExtensions([makeFieldExtension(selector), makeFieldExtension(advanced)]);
+
+    const oldCandidates: ExternalDataMap = {
+      [selector.id]: { loaded: true, data: [aTemplate], dependencies: { project: 'old' } },
+    };
+    const { result, rerender } = renderWizardHarness({
+      rawState: makeRawState({ projectScope: 'old' }),
+      externalDataMap: oldCandidates,
+    });
+    expect(result.current.wizard.fields).toContain(advanced);
+
+    rerender({ rawState: makeRawState({ projectScope: 'new' }), externalDataMap: oldCandidates });
+    expect(result.current.wizard.state.modelServer).toBeUndefined();
+    expect(result.current.wizard.fields).not.toContain(advanced);
+
+    rerender({
+      rawState: makeRawState({ projectScope: 'new' }),
+      externalDataMap: {
+        [selector.id]: { loaded: true, data: [bTemplate], dependencies: { project: 'new' } },
+      },
+    });
+    expect(result.current.wizard.state.modelServer).toBe(bTemplate);
+    expect(result.current.wizard.fields).toContain(advanced);
   });
 
   it('should store intent by field id and publish only the resolved value at the state key', () => {
