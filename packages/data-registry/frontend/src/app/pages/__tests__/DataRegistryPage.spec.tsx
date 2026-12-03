@@ -43,7 +43,10 @@ jest.mock('~/app/hooks/useDataRegistryTrackEvent', () => ({
   useDataRegistryTrackEvent: () => jest.fn(),
 }));
 
-jest.mock('~/app/utilities/access', () => ({ hasDataRegistryWriteAccess: () => false }));
+jest.mock('~/app/utilities/access', () => ({
+  hasDataRegistryWriteAccess: () => false,
+  useDataRegistryAccess: () => ({}),
+}));
 jest.mock('~/app/utilities/connectionUtils', () => ({
   shouldDisplayConnectionWarning: () => false,
 }));
