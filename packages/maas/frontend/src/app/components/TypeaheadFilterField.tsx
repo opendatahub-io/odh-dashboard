@@ -110,6 +110,13 @@ const TypeaheadFilterField: React.FC<TypeaheadFilterFieldProps> = ({
       selected={value}
       onSelect={(_event, selection) => {
         const selected = String(selection);
+        // TypeaheadSelect's clear button replays the current selection with no
+        // event after clearing the edited text. Ignore it: a committed fragment
+        // whose text equals a resource value must stay a fragment, and the
+        // replay must not count as a new filter application.
+        if (!_event && String(value) === selected) {
+          return;
+        }
         // Resolve against the original options first: a resource value that
         // happens to begin with the fragment prefix must stay an exact
         // selection with its own label, not be truncated into a fragment.

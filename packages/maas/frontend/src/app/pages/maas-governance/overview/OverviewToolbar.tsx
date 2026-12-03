@@ -37,12 +37,19 @@ const OverviewToolbar: React.FC<OverviewToolbarProps> = ({
       // Keyed by `${name}/${namespace}`: the same model name can be registered in
       // multiple projects, and each project's option keeps its own display label
       const modelLabels = new Map<string, string>();
+      const modelDescriptions = new Map<string, string[]>();
       const projectLabels = new Map<string, string>();
       const groupLabels = new Map<string, string>();
       const subscriptionLabels = new Map<string, string>();
       const authPolicyLabels = new Map<string, string>();
       rows.forEach((row) => {
         modelLabels.set(`${row.id}/${row.namespace}`, row.modelDetails.displayName ?? row.id);
+        if (row.modelDetails.description) {
+          modelDescriptions.set(row.id, [
+            ...(modelDescriptions.get(row.id) ?? []),
+            row.modelDetails.description,
+          ]);
+        }
         projectLabels.set(row.namespace, row.namespace);
         row.subscriptions.forEach((sub) => {
           subscriptionLabels.set(sub.name, sub.displayName ?? sub.name);
@@ -67,6 +74,19 @@ const OverviewToolbar: React.FC<OverviewToolbarProps> = ({
           } else if (label !== existing.content) {
             existing.searchAliases = [...(existing.searchAliases ?? []), label];
           }
+        });
+        // Descriptions from every registration stay searchable even though the
+        // option's value is the model name and its label is one display name
+        modelDescriptions.forEach((descriptions, name) => {
+          const option = optionsByName.get(name);
+          if (!option) {
+            return;
+          }
+          descriptions.forEach((description) => {
+            if (description !== option.content && !option.searchAliases?.includes(description)) {
+              option.searchAliases = [...(option.searchAliases ?? []), description];
+            }
+          });
         });
         return Array.from(optionsByName.values())
           .toSorted((a, b) => String(a.content).localeCompare(String(b.content)))

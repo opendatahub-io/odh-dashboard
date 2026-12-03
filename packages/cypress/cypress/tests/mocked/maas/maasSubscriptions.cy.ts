@@ -158,9 +158,16 @@ describe('Subscriptions Page', () => {
     const pendingRow = subscriptionsPage.getRow('pending-sub');
     pendingRow.findPhase().should('contain.text', 'Pending');
 
+    // A subscription fragment matches only subscription fields; both the
+    // Premium subscription's display name and description contain "premium"
     subscriptionsPage.filterByTypeahead('subscription', 'premium');
-    // The fragment matches the Premium subscription's display name and the
-    // deleting subscription's premium-users group
+    subscriptionsPage.findRows().should('have.length', 1);
+    subscriptionsPage.getRow('Premium Team Subscription').findName().should('exist');
+    subscriptionsPage.findFilterResetButton().should('exist').click();
+    subscriptionsPage.findRows().should('have.length', 8);
+
+    // The premium-users group matches through the separate group category
+    subscriptionsPage.filterByTypeahead('group', 'premium-users', 'premium-users');
     subscriptionsPage.findRows().should('have.length', 2);
     subscriptionsPage.findFilterResetButton().should('exist').click();
     subscriptionsPage.findRows().should('have.length', 8);
@@ -424,9 +431,8 @@ describe('View Subscription Page', () => {
     subscriptionsPage.findCreateSubscriptionButton().should('exist');
 
     subscriptionsPage.filterByTypeahead('subscription', 'premium');
-    // The fragment matches the Premium subscription's display name and the
-    // deleting subscription's premium-users group
-    subscriptionsPage.findRows().should('have.length', 2);
+    // The fragment matches only the Premium subscription's own details
+    subscriptionsPage.findRows().should('have.length', 1);
     subscriptionsPage.findFilterResetButton().click();
     subscriptionsPage.findRows().should('have.length', 8);
 

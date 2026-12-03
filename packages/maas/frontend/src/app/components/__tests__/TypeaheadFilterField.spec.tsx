@@ -128,6 +128,27 @@ describe('TypeaheadFilterField', () => {
     expect(onFilterApplied).toHaveBeenCalledTimes(1);
   });
 
+  it('should keep a committed fragment a fragment when clearing text replays a matching option', () => {
+    const onFilterApplied = jest.fn();
+    render(
+      <TypeaheadFilterField
+        options={[{ value: 'granite-8b', content: 'Granite 8B' }]}
+        placeholder="Filter"
+        testId="filter-field"
+        onChange={onChange}
+        value="granite-8b"
+        onFilterApplied={onFilterApplied}
+      />,
+    );
+
+    // TypeaheadSelect replays the current fragment text when its clear button
+    // clears edited input; it must not become an exact, labelled selection
+    typeaheadProps.onSelect!(null, 'granite-8b');
+
+    expect(onChange).not.toHaveBeenCalled();
+    expect(onFilterApplied).not.toHaveBeenCalled();
+  });
+
   it('should fire onFilterApplied when switching between an exact selection and a fragment with the same text', () => {
     const onFilterApplied = jest.fn();
     render(
