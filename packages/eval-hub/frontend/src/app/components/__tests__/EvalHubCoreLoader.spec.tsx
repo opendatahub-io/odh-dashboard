@@ -6,6 +6,8 @@ import EvalHubCoreLoader from '~/app/components/EvalHubCoreLoader';
 
 jest.mock('mod-arch-core', () => ({
   useNamespaceSelector: jest.fn(),
+  asEnumMember: jest.fn((val: unknown) => val),
+  DeploymentMode: { Federated: 'federated', Standalone: 'standalone', Kubeflow: 'kubeflow' },
 }));
 
 jest.mock('~/app/context/CollectionsContext', () => ({

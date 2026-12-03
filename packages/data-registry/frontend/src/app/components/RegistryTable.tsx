@@ -21,8 +21,8 @@ import {
   FlexItem,
   Pagination,
   Dropdown,
-  DropdownList,
   DropdownItem,
+  DropdownList,
   Divider,
   Toolbar,
   ToolbarContent,
@@ -52,6 +52,13 @@ import ConnectionRefLink from '~/app/components/ConnectionRefLink';
 import { ConnectionModel } from '~/app/types';
 import { getConnectionKey } from '~/app/utilities/connectionUtils';
 import ServiceUnavailableError from '~/app/components/errors/ServiceUnavailableError';
+import { GuardedButton, GuardedDropdownItem } from '~/app/components/AccessAction';
+import {
+  canManageRegistryResources,
+  registryAccessBlockReason,
+  registryPermissionTooltip,
+  type RegistryAccess,
+} from '~/app/utilities/access';
 import noAssetsImage from '~/images/no-assets.png';
 import DeleteAssetModal from './DeleteAssetModal';
 import EditAssetModal from './EditAssetModal';
@@ -73,6 +80,7 @@ type RegistryTableProps = {
   onManageLabels: (onReturnToEdit?: () => void) => void;
   onRegisterData: () => void;
   onRetry: () => void;
+  access: RegistryAccess;
   hasWriteAccess?: boolean;
 };
 
@@ -212,6 +220,7 @@ const RegistryTable: React.FC<RegistryTableProps> = ({
   onManageLabels,
   onRegisterData,
   onRetry,
+  access,
   hasWriteAccess = true,
 }) => {
   const displayConnections = connectionDisplayData ?? connections;
@@ -561,6 +570,32 @@ const RegistryTable: React.FC<RegistryTableProps> = ({
     );
   }
 
+  const registerReason = registryAccessBlockReason(
+    access,
+    access.create,
+    registryPermissionTooltip('register', 'this data asset'),
+  );
+  const editReason = registryAccessBlockReason(
+    access,
+    access.patch,
+    registryPermissionTooltip('edit', 'this data asset'),
+  );
+  const deleteReason = registryAccessBlockReason(
+    access,
+    access.delete,
+    registryPermissionTooltip('delete', 'this data asset'),
+  );
+  const manageCollectionsReason = registryAccessBlockReason(
+    access,
+    canManageRegistryResources(access),
+    registryPermissionTooltip('manage', 'collections'),
+  );
+  const manageLabelsReason = registryAccessBlockReason(
+    access,
+    canManageRegistryResources(access),
+    registryPermissionTooltip('manage', 'labels'),
+  );
+
   if (!loaded) {
     return (
       <PageSection hasBodyWrapper={false} isFilled>
@@ -653,14 +688,14 @@ const RegistryTable: React.FC<RegistryTableProps> = ({
             {assets.length > 0 ? (
               <ToolbarGroup variant="action-group-plain">
                 <ToolbarItem>
-                  <Button
+                  <GuardedButton
                     variant="primary"
                     onClick={onRegisterData}
-                    isDisabled={!hasWriteAccess}
+                    reason={registerReason}
                     data-testid="register-data-button"
                   >
                     Register data
-                  </Button>
+                  </GuardedButton>
                 </ToolbarItem>
               </ToolbarGroup>
             ) : null}
@@ -685,22 +720,20 @@ const RegistryTable: React.FC<RegistryTableProps> = ({
                   )}
                 >
                   <DropdownList>
-                    <DropdownItem
-                      key="manage-collections"
-                      onClick={() => onManageCollections()}
-                      isDisabled={!hasWriteAccess}
-                      data-testid="manage-collections-action"
+                    <GuardedDropdownItem
+                      onSelect={() => onManageCollections()}
+                      reason={manageCollectionsReason}
+                      testId="manage-collections-action"
                     >
                       Manage collections
-                    </DropdownItem>
-                    <DropdownItem
-                      key="manage-labels"
-                      onClick={() => onManageLabels()}
-                      isDisabled={!hasWriteAccess}
-                      data-testid="manage-labels-action"
+                    </GuardedDropdownItem>
+                    <GuardedDropdownItem
+                      onSelect={() => onManageLabels()}
+                      reason={manageLabelsReason}
+                      testId="manage-labels-action"
                     >
                       Manage labels
-                    </DropdownItem>
+                    </GuardedDropdownItem>
                   </DropdownList>
                 </Dropdown>
               </ToolbarItem>
@@ -881,14 +914,14 @@ const RegistryTable: React.FC<RegistryTableProps> = ({
                         </EmptyStateBody>
                         <EmptyStateFooter>
                           <EmptyStateActions>
-                            <Button
+                            <GuardedButton
                               variant="primary"
                               onClick={onRegisterData}
-                              isDisabled={!hasWriteAccess}
+                              reason={registerReason}
                               data-testid="empty-register-data-button"
                             >
                               Register data
-                            </Button>
+                            </GuardedButton>
                           </EmptyStateActions>
                         </EmptyStateFooter>
                       </>
@@ -1020,10 +1053,9 @@ const RegistryTable: React.FC<RegistryTableProps> = ({
                         popperProps={{ position: 'right' }}
                       >
                         <DropdownList>
-                          <DropdownItem
-                            key="edit"
-                            onClick={() => {
-                              if (asset.rawAsset) {
+                          <GuardedDropdownItem
+                            onSelect={() => {
+                              if (asset.rawAsset && !editReason) {
                                 trackEvent({
                                   eventName: DATA_REGISTRY_EVENT_NAMES.assetEditInitiated,
                                   properties: { project },
@@ -1032,35 +1064,41 @@ const RegistryTable: React.FC<RegistryTableProps> = ({
                                 setIsEditAssetModalOpen(true);
                               }
                             }}
-                            isDisabled={!hasWriteAccess}
-                            data-testid={assetTestId('asset-edit')}
+                            reason={editReason}
+                            testId={assetTestId('asset-edit')}
                           >
                             Edit
-                          </DropdownItem>
+                          </GuardedDropdownItem>
                           <DropdownItem
                             key="move"
-                            onClick={() => setMoveAssetTarget(asset)}
+                            onClick={() => {
+                              if (hasWriteAccess) {
+                                setMoveAssetTarget(asset);
+                              }
+                            }}
                             isDisabled={!hasWriteAccess}
                             data-testid={assetTestId('asset-move')}
                           >
                             Move
                           </DropdownItem>
                           <Divider component="li" />
-                          <DropdownItem
-                            key="delete"
-                            onClick={() => {
+                          <GuardedDropdownItem
+                            onSelect={() => {
+                              if (deleteReason) {
+                                return;
+                              }
                               trackEvent({
                                 eventName: DATA_REGISTRY_EVENT_NAMES.assetDeleteInitiated,
                                 properties: { project },
                               });
                               setDeleteAsset(asset);
                             }}
-                            isDisabled={!hasWriteAccess}
+                            reason={deleteReason}
                             isDanger
-                            data-testid={assetTestId('asset-delete')}
+                            testId={assetTestId('asset-delete')}
                           >
                             Delete
-                          </DropdownItem>
+                          </GuardedDropdownItem>
                         </DropdownList>
                       </Dropdown>
                     </Td>
@@ -1088,6 +1126,7 @@ const RegistryTable: React.FC<RegistryTableProps> = ({
       {deleteAsset ? (
         <DeleteAssetModal
           assetName={deleteAsset.name}
+          access={access}
           onDelete={() => handleDelete(deleteAsset)}
           onClose={() => setDeleteAsset(null)}
         />
@@ -1100,25 +1139,18 @@ const RegistryTable: React.FC<RegistryTableProps> = ({
           project={project}
           collection={editAsset.collection}
           name={editAsset.name}
+          access={access}
           hasExistingDchConnectionReferences={hasExistingDchConnectionReferences}
           onClose={handleEditClosed}
           onSaved={handleEditSaved}
-          onManageCollections={
-            hasWriteAccess
-              ? () => {
-                  setIsEditAssetModalOpen(false);
-                  onManageCollections(() => setIsEditAssetModalOpen(true));
-                }
-              : undefined
-          }
-          onManageLabels={
-            hasWriteAccess
-              ? () => {
-                  setIsEditAssetModalOpen(false);
-                  onManageLabels(() => setIsEditAssetModalOpen(true));
-                }
-              : undefined
-          }
+          onManageCollections={() => {
+            setIsEditAssetModalOpen(false);
+            onManageCollections(() => setIsEditAssetModalOpen(true));
+          }}
+          onManageLabels={() => {
+            setIsEditAssetModalOpen(false);
+            onManageLabels(() => setIsEditAssetModalOpen(true));
+          }}
         />
       ) : null}
     </>
