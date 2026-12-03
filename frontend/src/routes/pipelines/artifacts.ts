@@ -4,5 +4,5 @@ export const globArtifactsAll = `${artifactsRootPath}/*`;
 export const artifactsBaseRoute = (namespace: string | undefined): string =>
   !namespace ? artifactsRootPath : `${artifactsRootPath}/${namespace}`;
 
-export const artifactsDetailsRoute = (namespace: string, artifactId: string | number): string =>
+export const artifactsDetailsRoute = (namespace: string, artifactId: string): string =>
   `${artifactsBaseRoute(namespace)}/${artifactId}`;
