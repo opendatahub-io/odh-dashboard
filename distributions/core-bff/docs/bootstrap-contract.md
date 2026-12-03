@@ -300,30 +300,37 @@ namespace:
 
 ## Service-account permissions
 
-These are the only service-account operations left on xKS, and each is a read. On xKS the
-OdhDashboardConfig reads and patches inside `PATCH /api/config` and `PUT /api/cluster-settings` use
-the caller's credentials, not these. For the xKS
-profile the dashboard **service account** needs:
+These are the only service-account operations left on xKS. The dashboard BFF
+uses only the namespaced reads below; its kube-rbac-proxy sidecar needs the two
+cluster-scoped review creates to authenticate and authorize forwarded caller
+tokens. On xKS the OdhDashboardConfig reads and patches inside `PATCH /api/config`
+and `PUT /api/cluster-settings` use the caller's credentials, not these. For
+the xKS profile the dashboard **service account** needs:
 
 | Resource                                       | Verbs         | Needed for                                                                                                                                                                                                                                                                                                                 |
 | ---------------------------------------------- | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `odhdashboardconfigs` (`opendatahub.io`)       | `get`         | `/api/config`. Optional on confirmed xKS: absent or forbidden degrades to defaults.                                                                                                                                                                                                                                        |
 | `odhapplications` (`dashboard.opendatahub.io`) | `list`        | `/api/components`. **Always required**, also when the OdhApplication API is not installed: the API server authorizes a request before it resolves the resource, so without this rule an absent API is a 403. A forbidden list is an error. With the rule granted, an absent API or no instances degrades to an empty list. |
 | `configmaps` (core), dashboard namespace       | `get`, `list` | Connection-type templates (`GET /api/connection-types[/:name]`), filtered to the connection-type labels. Every authenticated user needs them to create a connection and is not granted ConfigMap access in the dashboard namespace.                                                                                        |
+| `tokenreviews` (`authentication.k8s.io`), cluster-wide | `create` | kube-rbac-proxy authentication of forwarded caller tokens. |
+| `subjectaccessreviews` (`authorization.k8s.io`), cluster-wide | `create` | kube-rbac-proxy authorization of the Dashboard access capability. |
 
-All three rules are namespaced and the BFF reads in its dashboard namespace (`NAMESPACE`), so the
-Deployment sets `NAMESPACE` to the pod's own namespace, where the Role is bound. The shipped Role
-is exercised against an API server without the OdhApplication API in
+The first three rules are namespaced BFF reads in the dashboard namespace
+(`NAMESPACE`); the last two are the proxy's narrowly scoped cluster-wide review
+creates. The Deployment sets `NAMESPACE` to the pod's own namespace, where the
+Role is bound. The shipped Role is exercised against an API server without the OdhApplication API in
 `bff/internal/api/components_sa_rbac_test.go`.
 
-On a confirmed xKS platform the service account needs **no** write verb on any resource, no
-ClusterRole, and no permission on `namespaces` (not even `list`), `servingruntimes`, `deployments`
+On a confirmed xKS platform the BFF needs **no** write verb on any resource;
+the kube-rbac-proxy sidecar is limited to its two cluster-scoped review creates.
+It has no permission on `namespaces` (not even `list`), `servingruntimes`, `deployments`
 or `auths`. An _unconfirmed_ xKS guess keeps the `auth-resource` admission mode (see above), which
 reads `auths/auth` with the service account; set `ODH_PLATFORM_TYPE=XKS` so that read never happens.
 
 **This table is the shipped RBAC.** The RHAII bundle (`manifests/distributions/rhaii`, the only
-xKS manifest set) grants its service account exactly these rows in a namespaced Role, and nothing
-else: no ClusterRole is bound to it. `bff/internal/bundlecontract` renders the bundle with the
+xKS manifest set) grants its service account exactly these rows: the BFF reads
+are in a namespaced Role, and a separate ClusterRole is bound only for the
+proxy review APIs. `bff/internal/bundlecontract` renders the bundle with the
 kustomize library the dashboard operator uses, parses this table, and fails when the rendered
 service account is granted a verb the table does not list or lacks one it lists, when the bundle
 binds a role it does not define or any other subject, uses a wildcard, `resourceNames`, a non-resource URL or an
