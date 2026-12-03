@@ -159,6 +159,30 @@ describe('SharedWatchProvider', () => {
     expect(activeWatchRefs.size).toBe(2);
   });
 
+  it('should switch from the host adapter to the SDK when custom watch options are supplied', () => {
+    const { signal } = new AbortController();
+    const watch = jest.fn<Promise<void>, Parameters<K8sListWatchAdapter['watch']>>();
+    const adapter: K8sListWatchAdapter = {
+      supports: () => true,
+      watch: watch.mockResolvedValue(undefined),
+    };
+    const renderWatch = (options: K8sWatchOptions) => (
+      <K8sListWatchContext.Provider value={adapter}>
+        <LeaseConsumer options={options} />
+      </K8sListWatchContext.Provider>
+    );
+    const { rerender } = render(renderWatch({ signal }));
+    expect(watch).toHaveBeenCalledTimes(1);
+    const hostSignal = watch.mock.calls[0][2];
+    expect(hostSignal.aborted).toBe(false);
+
+    const sdkOptions = { pathPrefix: '/custom', headers: { Accept: 'application/json' }, signal };
+    rerender(renderWatch(sdkOptions));
+    expect(hostSignal.aborted).toBe(true);
+    expect(watch).toHaveBeenCalledTimes(1);
+    expect(mockSdkWatch).toHaveBeenLastCalledWith(resource, model, sdkOptions);
+  });
+
   it('renders no watch entries initially and exposes the registry', () => {
     let seen: WatchLeaseRegistry | null = null;
     const Probe: React.FC = () => {

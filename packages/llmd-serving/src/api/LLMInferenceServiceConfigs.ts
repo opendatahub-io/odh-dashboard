@@ -1,6 +1,6 @@
-import { useModelResourceApi } from '@odh-dashboard/model-serving/shared/contexts/ModelServingDataContext';
+import { ModelServingDataContext } from '@odh-dashboard/model-serving/shared/contexts/ModelServingDataContext';
 import React from 'react';
-import { useAccessReviewResult } from '@odh-dashboard/plugin-core/host-api';
+import { useHostApiCore } from '@odh-dashboard/plugin-core/host-api';
 import useFetch, { FetchStateObject, NotReadyError } from '@odh-dashboard/ui-core/hooks/useFetch';
 import useK8sWatchResourceList from '@odh-dashboard/ui-core/hooks/useK8sWatchResourceList';
 import {
@@ -213,16 +213,22 @@ export const deleteLlmInferenceServiceConfigIfUnreferenced = async (
  */
 export const listLLMInferenceServiceConfigs = async (
   namespace: string,
+  opts?: K8sAPIOptions,
 ): Promise<LLMInferenceServiceConfigKind[]> => {
-  return k8sListResourceItems<LLMInferenceServiceConfigKind>({
-    model: LLMInferenceServiceConfigModel,
-    queryOptions: {
-      ns: namespace,
-      queryParams: {
-        labelSelector: `${CONFIG_TYPE_LABEL}=${ConfigType.ACCELERATOR}`,
+  return k8sListResourceItems<LLMInferenceServiceConfigKind>(
+    applyK8sAPIOptions(
+      {
+        model: LLMInferenceServiceConfigModel,
+        queryOptions: {
+          ns: namespace,
+          queryParams: {
+            labelSelector: `${CONFIG_TYPE_LABEL}=${ConfigType.ACCELERATOR}`,
+          },
+        },
       },
-    },
-  });
+      opts,
+    ),
+  );
 };
 
 /**
@@ -231,25 +237,38 @@ export const listLLMInferenceServiceConfigs = async (
 export const useFetchLLMInferenceServiceConfigs = (
   namespace: string,
 ): FetchStateObject<LLMInferenceServiceConfigKind[]> => {
-  const deploymentApi = useModelResourceApi();
+  const { modelResourceApi, requireModelResourceAccessReview } =
+    React.useContext(ModelServingDataContext);
+  const { checkAccess } = useHostApiCore();
   const { apiGroup: group, plural: resource } = LLMInferenceServiceConfigModel;
-  const served = !deploymentApi || deploymentApi.resources[resource]?.includes('list') === true;
-  const review = useAccessReviewResult(
-    { group, resource, verb: 'list', namespace },
-    !!deploymentApi && served && !!namespace,
+  const reviewRequired = !!modelResourceApi || requireModelResourceAccessReview === true;
+  const served = modelResourceApi?.resources[resource]?.includes('list') === true;
+  const fetchCallbackPromise = React.useCallback(
+    async (opts: K8sAPIOptions) => {
+      if (reviewRequired) {
+        if (!served) {
+          throw new Error(`Kubernetes does not serve list for ${resource}.`);
+        }
+        if (!namespace) {
+          throw new NotReadyError('Waiting for the dashboard namespace.');
+        }
+        const allowed = await checkAccess({
+          group,
+          resource,
+          verb: 'list',
+          namespace,
+          name: '',
+          subresource: '',
+        });
+        opts.signal?.throwIfAborted();
+        if (allowed !== true) {
+          throw new Error(`Access denied to list ${resource} in ${namespace}.`);
+        }
+      }
+      return listLLMInferenceServiceConfigs(namespace, opts);
+    },
+    [checkAccess, group, namespace, resource, reviewRequired, served],
   );
-  const fetchCallbackPromise = React.useCallback(async () => {
-    if (!served) {
-      throw new Error(`Kubernetes does not serve list for ${resource}.`);
-    }
-    if (deploymentApi && (!namespace || !review.loaded)) {
-      throw new NotReadyError('Waiting for config list access.');
-    }
-    if (deploymentApi && !review.allowed) {
-      throw review.error ?? new Error(`Access denied to list ${resource} in ${namespace}.`);
-    }
-    return listLLMInferenceServiceConfigs(namespace);
-  }, [deploymentApi, namespace, resource, review.allowed, review.error, review.loaded, served]);
 
   return useFetch(fetchCallbackPromise, [], { initialPromisePurity: true });
 };

@@ -237,7 +237,7 @@ const HostApiProvider: React.FC<HostApiProviderProps> = ({
       discovery: discovery?.status === 'available' ? undefined : discovery,
       retryDiscovery,
     };
-    return { modelResourceApi };
+    return { modelResourceApi, requireModelResourceAccessReview: true };
   }, [discovery, retryDiscovery]);
   const watchAdapter = React.useMemo(
     () => ({ ...servingWatchAdapter, generation: discoveryAttempt }),

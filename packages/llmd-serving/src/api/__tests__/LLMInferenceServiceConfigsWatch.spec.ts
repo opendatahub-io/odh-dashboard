@@ -1,7 +1,7 @@
 import { ModelServingDataContext } from '@odh-dashboard/model-serving/shared/contexts/ModelServingDataContext';
 import { testHook } from '@odh-dashboard/jest-config/hooks';
 import * as React from 'react';
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { k8sListResourceItems } from '@openshift/dynamic-plugin-sdk-utils';
 import { HostApiCoreContext } from '@odh-dashboard/plugin-core/host-api';
 import type { K8sAPIOptions } from '@odh-dashboard/k8s-core';
@@ -37,11 +37,12 @@ describe('dashboard config list for deployment details', () => {
       allowed: false,
       error: 'Kubernetes access review timed out.',
       accessError: new DOMException('Kubernetes access review timed out.', 'TimeoutError'),
+      retry: true,
     },
     { served: true, allowed: true, error: undefined },
   ])(
     'checks discovery ($served) and list access ($allowed, error: $error)',
-    async ({ served, allowed, error, accessError }) => {
+    async ({ served, allowed, error, accessError, retry }) => {
       const checkAccess = jest.fn().mockResolvedValue(allowed);
       if (accessError) {
         checkAccess.mockRejectedValue(accessError);
@@ -86,6 +87,19 @@ describe('dashboard config list for deployment details', () => {
         );
       } else {
         expect(checkAccess).not.toHaveBeenCalled();
+      }
+      if (retry) {
+        checkAccess.mockResolvedValueOnce(true);
+        await act(async () => {
+          await expect(result.current.refresh()).resolves.toEqual([mockConfig]);
+        });
+        expect(checkAccess).toHaveBeenCalledTimes(2);
+        expect(list).toHaveBeenCalledTimes(1);
+        expect(result.current).toMatchObject({
+          loaded: true,
+          data: [mockConfig],
+          error: undefined,
+        });
       }
     },
   );

@@ -21,6 +21,8 @@ export type ModelResourceApi = {
 
 /** Optional serving services supplied by the host, never by a serving spoke. */
 export type ModelServingDataServices = {
+  /** Hosts with discovery-based access checks must provide an API for the selected platform. */
+  requireModelResourceAccessReview?: boolean;
   modelResourceApi?: ModelResourceApi;
   getPendingWorkloads?: (
     namespace: string,
