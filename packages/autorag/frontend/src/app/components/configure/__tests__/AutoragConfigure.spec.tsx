@@ -1842,7 +1842,7 @@ describe('AutoragConfigure', () => {
       await waitFor(() => {
         expect(screen.getByTestId('experiment-settings-save')).toBeDisabled();
       });
-      expect(getLatestFormValues().generation_models).toEqual([]);
+      expect(getLatestFormValues().generation_models).toEqual(['generation-model']);
       expect(getLatestFormValues().embedding_models).toEqual(['embedding-model']);
     });
 

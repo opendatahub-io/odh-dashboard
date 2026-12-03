@@ -1672,9 +1672,10 @@ func (r *SubscriptionMaaSService) patchSecretAnnotations(
 	secret *v1.Secret,
 	annotations map[string]string,
 ) (*v1.Secret, error) {
+	annotationPatch := annotationMergePatch(secret.Annotations, annotations)
 	patch, err := json.Marshal(map[string]interface{}{
 		"metadata": map[string]interface{}{
-			"annotations":     annotations,
+			"annotations":     annotationPatch,
 			"resourceVersion": secret.ResourceVersion,
 		},
 	})
@@ -1826,14 +1827,28 @@ func restoreSecretPatch(
 			}
 		}
 	}
+	annotationPatch := annotationMergePatch(secret.Annotations, annotations)
 	return json.Marshal(map[string]interface{}{
 		"data":       converted["data"],
 		"stringData": nil,
 		"metadata": map[string]interface{}{
-			"annotations":     annotations,
+			"annotations":     annotationPatch,
 			"resourceVersion": resourceVersion,
 		},
 		"type":      secret.Type,
 		"immutable": secret.Immutable,
 	})
+}
+
+func annotationMergePatch(current, desired map[string]string) map[string]interface{} {
+	patch := make(map[string]interface{}, len(desired))
+	for key, value := range desired {
+		patch[key] = value
+	}
+	for key := range current {
+		if _, ok := desired[key]; !ok {
+			patch[key] = nil
+		}
+	}
+	return patch
 }

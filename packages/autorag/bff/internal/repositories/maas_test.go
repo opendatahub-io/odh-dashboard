@@ -574,7 +574,8 @@ func TestRollbackJournalRestoresSnapshotAndCleansUp(t *testing.T) {
 	assert.Equal(t, "7", metadata["resourceVersion"])
 	annotations := metadata["annotations"].(map[string]interface{})
 	assert.Equal(t, "old-key", annotations[maasKeyIDAnnotation])
-	assert.NotContains(t, annotations, maasRollbackSnapshotAnnotation)
+	assert.Nil(t, annotations[maasRollbackSnapshotAnnotation])
+	assert.Nil(t, annotations[maasRollbackPendingAnnotation])
 	dataPayload, marshalErr := json.Marshal(restorePatch["data"])
 	require.NoError(t, marshalErr)
 	assert.Contains(t, string(dataPayload), "b2xkLWtleS12YWx1ZQ==")
@@ -796,7 +797,18 @@ func TestRetryPendingRevocations(t *testing.T) {
 		getSecretFn: func(context.Context, string, string) (*v1.Secret, error) {
 			return current.DeepCopy(), nil
 		},
-		patchResourceFn: func(_ context.Context, _ schema.GroupVersionResource, _, _ string, _ types.PatchType, _ []byte) (*unstructured.Unstructured, error) {
+		patchResourceFn: func(
+			_ context.Context,
+			_ schema.GroupVersionResource,
+			_,
+			_ string,
+			_ types.PatchType,
+			data []byte,
+		) (*unstructured.Unstructured, error) {
+			var patch map[string]interface{}
+			require.NoError(t, json.Unmarshal(data, &patch))
+			annotations := patch["metadata"].(map[string]interface{})["annotations"].(map[string]interface{})
+			assert.Nil(t, annotations[maasPendingRevocationsAnnotation])
 			return &unstructured.Unstructured{Object: map[string]interface{}{
 				"metadata": map[string]interface{}{"resourceVersion": "8"},
 			}}, nil

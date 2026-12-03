@@ -18,14 +18,15 @@ import (
 
 // mockK8sService stubs the kubernetes.Service interface for repository tests.
 type mockK8sService struct {
-	getSecretInfosFn    func(ctx context.Context, namespace string) ([]kubernetes.SecretInfo, error)
-	getSecretsFn        func(ctx context.Context, namespace string) ([]v1.Secret, error)
-	getSecretFn         func(ctx context.Context, namespace, name string) (*v1.Secret, error)
-	canAccessResourceFn func(ctx context.Context, namespace, verb, group, resource, name string) (bool, error)
-	getResourceFn       func(ctx context.Context, gvr schema.GroupVersionResource, namespace, name string) (*unstructured.Unstructured, error)
-	createResourceFn    func(ctx context.Context, gvr schema.GroupVersionResource, namespace string, obj *unstructured.Unstructured) (*unstructured.Unstructured, error)
-	patchResourceFn     func(ctx context.Context, gvr schema.GroupVersionResource, namespace, name string, patchType types.PatchType, patchData []byte) (*unstructured.Unstructured, error)
-	deleteResourceFn    func(ctx context.Context, gvr schema.GroupVersionResource, namespace, name string) error
+	getSecretInfosFn            func(ctx context.Context, namespace string) ([]kubernetes.SecretInfo, error)
+	getSecretsFn                func(ctx context.Context, namespace string) ([]v1.Secret, error)
+	getSecretFn                 func(ctx context.Context, namespace, name string) (*v1.Secret, error)
+	canAccessResourceFn         func(ctx context.Context, namespace, verb, group, resource, name string) (bool, error)
+	getResourceFn               func(ctx context.Context, gvr schema.GroupVersionResource, namespace, name string) (*unstructured.Unstructured, error)
+	createResourceFn            func(ctx context.Context, gvr schema.GroupVersionResource, namespace string, obj *unstructured.Unstructured) (*unstructured.Unstructured, error)
+	patchResourceFn             func(ctx context.Context, gvr schema.GroupVersionResource, namespace, name string, patchType types.PatchType, patchData []byte) (*unstructured.Unstructured, error)
+	deleteResourceFn            func(ctx context.Context, gvr schema.GroupVersionResource, namespace, name string) error
+	deleteResourceWithVersionFn func(ctx context.Context, gvr schema.GroupVersionResource, namespace, name, resourceVersion string) error
 }
 
 func (m *mockK8sService) GetSecretInfos(ctx context.Context, namespace string) ([]kubernetes.SecretInfo, error) {
@@ -102,6 +103,21 @@ func (m *mockK8sService) PatchResource(ctx context.Context, gvr schema.GroupVers
 	return nil, nil
 }
 func (m *mockK8sService) DeleteResource(ctx context.Context, gvr schema.GroupVersionResource, namespace, name string) error {
+	if m.deleteResourceFn != nil {
+		return m.deleteResourceFn(ctx, gvr, namespace, name)
+	}
+	return nil
+}
+func (m *mockK8sService) DeleteResourceWithResourceVersion(
+	ctx context.Context,
+	gvr schema.GroupVersionResource,
+	namespace,
+	name,
+	resourceVersion string,
+) error {
+	if m.deleteResourceWithVersionFn != nil {
+		return m.deleteResourceWithVersionFn(ctx, gvr, namespace, name, resourceVersion)
+	}
 	if m.deleteResourceFn != nil {
 		return m.deleteResourceFn(ctx, gvr, namespace, name)
 	}

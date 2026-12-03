@@ -988,6 +988,32 @@ describe('AutoragExperimentSettings', () => {
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
 
+    it('should refetch models when the failed source is selected again', async () => {
+      const user = userEvent.setup();
+      const refetchModels = jest.fn().mockResolvedValue(undefined);
+      renderComponent({
+        namespace: 'test-namespace',
+        subscriptions: [
+          {
+            name: 'enterprise',
+            displayName: 'Enterprise',
+            priority: 1,
+            secretName: 'generated-enterprise',
+          },
+        ],
+        source: { kind: 'subscription', name: 'enterprise', label: 'Enterprise' },
+        modelsLoaded: true,
+        modelsError: new Error('model request failed'),
+        refetchModels,
+      });
+
+      await user.click(screen.getByTestId('autorag-model-access-select'));
+      const option = screen.getByTestId('autorag-subscription-option-enterprise');
+      await user.click(option.querySelector('button') ?? option);
+
+      expect(refetchModels).toHaveBeenCalledTimes(1);
+    });
+
     it('should show a model-loading HelperTextItem for the selected access source', () => {
       renderComponent({
         namespace: 'test-namespace',

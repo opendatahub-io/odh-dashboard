@@ -193,12 +193,5 @@ func (c EnvConfig) Validate() error {
 	if strings.TrimSpace(c.BFFMaaSDevURL) != "" && !c.DevMode {
 		return fmt.Errorf("BFF MaaS dev URL can only be configured in development mode")
 	}
-	if c.AuthMethod == AuthMethodUser && !c.DevMode &&
-		c.BFFMaaSAuthTokenHeader != "" && c.BFFMaaSAuthTokenHeader != c.AuthTokenHeader {
-		// The ingress must authenticate/strip this header before the request
-		// reaches AutoRAG; production must not forward a second, independently
-		// configurable identity header to the MaaS BFF.
-		return fmt.Errorf("BFF MaaS auth header must match the authenticated request header outside development mode")
-	}
 	return nil
 }

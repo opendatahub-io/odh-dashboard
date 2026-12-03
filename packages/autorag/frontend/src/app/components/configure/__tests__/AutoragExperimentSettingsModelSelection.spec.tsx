@@ -18,9 +18,12 @@ const models = [
   { id: 'model-c', display_name: 'Model C', ready: false },
 ];
 
-const FormWrapper: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+const FormWrapper: React.FC<{
+  children: React.ReactNode;
+  defaultValues?: Partial<ConfigureSchema>;
+}> = ({ children, defaultValues }) => {
   const form = useForm({
-    defaultValues: { ...schema.defaults, maas_secret_name: 'maas-secret' },
+    defaultValues: { ...schema.defaults, maas_secret_name: 'maas-secret', ...defaultValues },
   });
   return <FormProvider {...form}>{children}</FormProvider>;
 };
@@ -231,6 +234,22 @@ describe('AutoragExperimentSettingsModelSelection', () => {
     expect(within(generationTable).getByTestId('model-row-model-f')).toBeInTheDocument();
   });
 
+  it('should sort model names by their displayed names', async () => {
+    const availableModels = [
+      { id: 'model-a', display_name: 'Zulu', ready: true },
+      { id: 'model-z', display_name: 'Alpha', ready: true },
+    ];
+    render(
+      <FormWrapper>
+        <ModelSelectionForm availableModels={availableModels} />
+      </FormWrapper>,
+    );
+
+    const rows = within(screen.getByTestId('llm-models-table')).getAllByRole('row');
+    expect(rows[1]).toHaveTextContent('Alpha');
+    expect(rows[2]).toHaveTextContent('Zulu');
+  });
+
   it.each([
     ['llm', 'llm-selected-count'],
     ['embedding', 'embedding-selected-count'],
@@ -343,6 +362,18 @@ describe('AutoragExperimentSettingsModelSelection', () => {
 
     expect(screen.queryByTestId('embedding-selected-count')).not.toBeInTheDocument();
     expect(selectAll).not.toBeChecked();
+  });
+
+  it('should disable select all when every eligible model is selected in the opposite category', () => {
+    render(
+      <FormWrapper defaultValues={{ generation_models: ['model-a'] }}>
+        <ModelSelectionForm availableModels={[models[0]]} />
+      </FormWrapper>,
+    );
+
+    expect(
+      within(screen.getByTestId('embedding-models-table')).getAllByRole('checkbox')[0],
+    ).toBeDisabled();
   });
 
   it('should show an unready model but disable its checkbox with an explanation', () => {

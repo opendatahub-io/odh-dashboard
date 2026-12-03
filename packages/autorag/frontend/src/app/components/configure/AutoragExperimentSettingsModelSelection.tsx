@@ -194,8 +194,10 @@ export const ModelAccessHelpContent: React.FC = () => {
               exitDelay={600}
               onClick={async () => {
                 try {
-                  // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-                  await navigator.clipboard?.writeText(MODEL_TOOL_CALLING_COMMAND);
+                  if (!('clipboard' in navigator)) {
+                    return;
+                  }
+                  await navigator.clipboard.writeText(MODEL_TOOL_CALLING_COMMAND);
                   setCopied(true);
                 } catch {
                   // Copy failed; leave the helper content unchanged.
@@ -283,7 +285,9 @@ const ModelSelectionPanel: React.FC<ModelSelectionPanelProps> = ({
     () =>
       models
         .toSorted((a, b) =>
-          tableState.sortDirection === 'asc' ? a.id.localeCompare(b.id) : b.id.localeCompare(a.id),
+          tableState.sortDirection === 'asc'
+            ? (a.display_name || a.id).localeCompare(b.display_name || b.id)
+            : (b.display_name || b.id).localeCompare(a.display_name || a.id),
         )
         .slice((tableState.page - 1) * tableState.perPage, tableState.page * tableState.perPage),
     [models, tableState.page, tableState.perPage, tableState.sortDirection],
@@ -357,6 +361,7 @@ const ModelSelectionPanel: React.FC<ModelSelectionPanelProps> = ({
                       select={{
                         onSelect: (_e, isSelecting) => onSelectAll(isSelecting),
                         isSelected: allSelected,
+                        isDisabled: selectableModelsNotInOppositeCategory.length === 0,
                       }}
                     />
                     <Th sort={getSortParams()}>Model name</Th>

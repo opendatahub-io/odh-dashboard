@@ -31,13 +31,12 @@ func TestEnvConfigValidateDisabledAuthRequiresDevMode(t *testing.T) {
 			},
 		},
 		{
-			name: "production MaaS header must match request identity header",
+			name: "production MaaS header may differ from request identity header",
 			config: EnvConfig{
 				AuthMethod:             AuthMethodUser,
 				AuthTokenHeader:        "Authorization",
 				BFFMaaSAuthTokenHeader: "x-forwarded-access-token",
 			},
-			wantErr: "BFF MaaS auth header",
 		},
 	}
 	for _, tt := range tests {

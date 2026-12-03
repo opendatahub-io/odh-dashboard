@@ -240,7 +240,7 @@ func (r *PipelinesRepository) CreateRun(ctx context.Context, namespace string, r
 	}
 
 	var rotation *SubscriptionSecretRotation
-	if req.MaaSSubscription != "" {
+	if strings.TrimSpace(req.MaaSSubscription) != "" {
 		if r.maasConnection == nil {
 			return nil, ErrMaaSSubscriptionUnavailable
 		}

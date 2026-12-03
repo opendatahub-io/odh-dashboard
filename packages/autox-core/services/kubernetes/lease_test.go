@@ -131,6 +131,36 @@ func TestServiceAcquireLeaseUsesOwnershipMetadata(t *testing.T) {
 	}
 }
 
+func TestLeaseObjectUsesKubernetesMicroTime(t *testing.T) {
+	now := time.Date(2026, time.December, 3, 12, 0, 0, 123456789, time.UTC)
+	object := leaseObject("test-lease", "my-ns", "holder", time.Minute, now)
+
+	for _, field := range []string{"acquireTime", "renewTime"} {
+		value, found, err := unstructured.NestedString(object.Object, "spec", field)
+		if err != nil || !found {
+			t.Fatalf("%s not found: value=%q found=%v err=%v", field, value, found, err)
+		}
+		if _, err := time.Parse(metav1.RFC3339Micro, value); err != nil {
+			t.Fatalf("%s = %q is not Kubernetes MicroTime: %v", field, value, err)
+		}
+	}
+}
+
+func TestServiceAcquireLeaseHonorsCanceledContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(ctxWithUser("alice"))
+	cancel()
+	client := &mockClient{
+		getResourceFn: func(ctx context.Context, _ schema.GroupVersionResource, _, _ string) (*unstructured.Unstructured, error) {
+			return nil, ctx.Err()
+		},
+	}
+
+	_, err := newTestService(client).AcquireLease(ctx, "my-ns", "test-lease", "holder", time.Minute)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("AcquireLease() error = %v, want context.Canceled", err)
+	}
+}
+
 func TestLeaseHandleReportsExpiredRenewalAsUnhealthy(t *testing.T) {
 	handle := &LeaseHandle{
 		duration:    time.Second,

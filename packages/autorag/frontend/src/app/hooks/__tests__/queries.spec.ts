@@ -147,4 +147,34 @@ describe('useMaaSModelsQuery', () => {
     expect(result.current.data).toEqual(models);
     expect(request).toHaveBeenCalledTimes(2);
   });
+
+  it('should use the secret source in the cache key when both source fields are present', async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const Wrapper: React.FC<{ children: React.ReactNode }> = ({ children }) =>
+      React.createElement(QueryClientProvider, { client: queryClient }, children);
+    const models = {
+      models: [{ id: 'secret-model', ready: true }],
+    };
+    getMaaSModelsMock.mockReturnValue((() => () => Promise.resolve(models)) as never);
+
+    const firstObserver = renderHook(
+      () =>
+        useMaaSModelsQuery('test-ns', {
+          secretName: 'maas-secret',
+          subscription: 'subscription',
+        }),
+      { wrapper: Wrapper },
+    );
+    await waitFor(() => {
+      expect(firstObserver.result.current.isSuccess).toBe(true);
+    });
+
+    const secondObserver = renderHook(() => useMaaSModelsQuery('test-ns', 'maas-secret'), {
+      wrapper: Wrapper,
+    });
+    expect(secondObserver.result.current.data).toEqual(models);
+    expect(getMaaSModelsMock).toHaveBeenCalledTimes(1);
+  });
 });

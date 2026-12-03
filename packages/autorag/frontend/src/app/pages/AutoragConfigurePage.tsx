@@ -393,6 +393,7 @@ function AutoragConfigurePage({
             !form.formState.isValid ||
             form.formState.isSubmitting ||
             !maasModelsReady ||
+            Boolean(databaseSecret?.invalid) ||
             deferredSecretsReady === false
           }
           isLoading={form.formState.isSubmitting}

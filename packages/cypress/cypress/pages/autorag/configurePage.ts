@@ -56,7 +56,7 @@ class AutoragConfigurePage {
   }
 
   findAddMaasConnectionButton() {
-    return cy.findByTestId('add-maas-connection-button');
+    return cy.findByTestId('autorag-add-connection');
   }
 
   findMaasConnectionNameInput() {
@@ -159,6 +159,14 @@ class AutoragConfigurePage {
 
   findSelectModelsButton() {
     return cy.findByTestId('select-models-button');
+  }
+
+  findModelAccessSelect() {
+    return cy.findByTestId('autorag-model-access-select');
+  }
+
+  findModelAccessOption(kind: 'subscription' | 'secret', name: string) {
+    return cy.findByTestId(`autorag-${kind}-option-${name}`);
   }
 
   findGenerationModelsPanel() {

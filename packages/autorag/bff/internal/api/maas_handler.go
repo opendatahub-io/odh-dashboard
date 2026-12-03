@@ -154,7 +154,7 @@ func mapMaaSBFFError(logger *slog.Logger, w http.ResponseWriter, r *http.Request
 		unauthorizedResponse(logger, w, r, bffErr.Message)
 	case http.StatusForbidden:
 		forbiddenResponse(logger, w, r, bffErr.Message)
-	case http.StatusBadGateway, http.StatusInternalServerError:
+	case http.StatusBadGateway, http.StatusGatewayTimeout, http.StatusTooManyRequests, http.StatusInternalServerError:
 		errorResponse(logger, w, r, &integrations.HTTPError{
 			StatusCode: http.StatusBadGateway,
 			ErrorResponse: integrations.ErrorResponse{

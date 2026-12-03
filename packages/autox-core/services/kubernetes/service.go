@@ -3,6 +3,7 @@ package kubernetes
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -329,21 +330,21 @@ func UpsertSecret(
 		return unstructuredToSecret(created)
 	}
 
-	annotations := desired.Annotations
-	if annotations == nil {
-		annotations = current.Annotations
+	annotations := current.Annotations
+	if desired.Annotations != nil {
+		annotations = desired.Annotations
 	}
-	labels := desired.Labels
-	if labels == nil {
-		labels = current.Labels
+	labels := current.Labels
+	if desired.Labels != nil {
+		labels = desired.Labels
 	}
 	patch := map[string]interface{}{
 		"metadata": map[string]interface{}{
-			"annotations":     annotations,
-			"labels":          labels,
+			"annotations":     stringMapMergePatch(current.Annotations, annotations),
+			"labels":          stringMapMergePatch(current.Labels, labels),
 			"resourceVersion": current.ResourceVersion,
 		},
-		"data":       desired.Data,
+		"data":       secretDataMergePatch(current.Data, desired.Data),
 		"stringData": desired.StringData,
 		"type":       desired.Type,
 		"immutable":  desired.Immutable,
@@ -364,6 +365,35 @@ func UpsertSecret(
 		return nil, err
 	}
 	return unstructuredToSecret(patched)
+}
+
+func stringMapMergePatch(current, desired map[string]string) map[string]interface{} {
+	patch := make(map[string]interface{}, len(desired))
+	for key, value := range desired {
+		patch[key] = value
+	}
+	for key := range current {
+		if _, ok := desired[key]; !ok {
+			patch[key] = nil
+		}
+	}
+	return patch
+}
+
+func secretDataMergePatch(current, desired map[string][]byte) interface{} {
+	if desired == nil {
+		return nil
+	}
+	patch := make(map[string]interface{}, len(desired))
+	for key, value := range desired {
+		patch[key] = base64.StdEncoding.EncodeToString(value)
+	}
+	for key := range current {
+		if _, ok := desired[key]; !ok {
+			patch[key] = nil
+		}
+	}
+	return patch
 }
 
 func secretToUnstructured(secret *v1.Secret) (*unstructured.Unstructured, error) {
@@ -587,8 +617,8 @@ func (s *service) DeleteResource(ctx context.Context, gvr schema.GroupVersionRes
 
 // DeleteResourceWithResourceVersion uses a Kubernetes precondition when the
 // underlying client supports it, preventing a stale rollback from deleting a
-// newer resource. Test/fake clients without the optional capability fall back
-// to the existing namespace-scoped delete operation.
+// newer resource. Refuse to fall back to an unguarded delete when the caller
+// explicitly requested the precondition.
 func (s *service) DeleteResourceWithResourceVersion(
 	ctx context.Context,
 	gvr schema.GroupVersionResource,
@@ -611,7 +641,7 @@ func (s *service) DeleteResourceWithResourceVersion(
 			"delete",
 		)
 	}
-	return s.DeleteResource(ctx, gvr, namespace, name)
+	return fmt.Errorf("%w: Kubernetes client does not support resource-version guarded deletion", ErrInvalid)
 }
 
 // DeleteResourceWithResourceVersion exposes the optional precondition-aware
@@ -629,7 +659,7 @@ func DeleteResourceWithResourceVersion(
 	}); ok {
 		return deleter.DeleteResourceWithResourceVersion(ctx, gvr, namespace, name, resourceVersion)
 	}
-	return DeleteResource(ctx, service, gvr, namespace, name)
+	return fmt.Errorf("%w: Kubernetes service does not support resource-version guarded deletion", ErrInvalid)
 }
 
 // DeleteResource invokes the optional generic delete capability.

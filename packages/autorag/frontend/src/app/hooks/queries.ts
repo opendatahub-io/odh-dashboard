@@ -14,9 +14,9 @@ export function useMaaSModelsQuery(
   source: string | { secretName?: string; subscription?: string },
 ): UseQueryResult<MaaSModelsResponse, Error> {
   const normalizedSource = typeof source === 'string' ? { secretName: source } : source;
-  const sourceKey = normalizedSource.subscription
-    ? `subscription:${normalizedSource.subscription}`
-    : `secret:${normalizedSource.secretName ?? ''}`;
+  const sourceKey = normalizedSource.secretName
+    ? `secret:${normalizedSource.secretName}`
+    : `subscription:${normalizedSource.subscription ?? ''}`;
   return useQuery({
     enabled: !!namespace && (!!normalizedSource.secretName || !!normalizedSource.subscription),
     queryKey: ['autorag', 'maasModels', namespace, sourceKey],

@@ -120,6 +120,18 @@ class AutoragConfigurePage {
     return cy.findByTestId('select-models-button');
   }
 
+  findModelAccessSelect() {
+    return cy.findByTestId('autorag-model-access-select');
+  }
+
+  findModelAccessOption(kind: 'subscription' | 'secret', name: string) {
+    return cy.findByTestId(`autorag-${kind}-option-${name}`);
+  }
+
+  findExperimentSettingsSaveButton() {
+    return cy.findByTestId('experiment-settings-save');
+  }
+
   findModelSelectionModal() {
     return cy.findByTestId('experiment-settings-modal');
   }

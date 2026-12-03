@@ -45,6 +45,14 @@ func (c *MaaSBFFClient) ListModels(context.Context) ([]models.MaaSNativeModel, e
 				{Name: "default-subscription"},
 			},
 		},
+		{
+			ID:      "other-subscription-model",
+			OwnedBy: "maas-models",
+			Ready:   true,
+			Subscriptions: []models.MaaSSubscriptionRef{
+				{Name: "other-subscription"},
+			},
+		},
 	}, nil
 }
 

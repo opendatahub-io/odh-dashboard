@@ -506,8 +506,9 @@ func TestUpsertSecret(t *testing.T) {
 				return &v1.Secret{ObjectMeta: metav1.ObjectMeta{
 					Name:            "generated-secret",
 					ResourceVersion: "7",
+					Annotations:     map[string]string{"old": "value"},
 					Labels:          map[string]string{"managed": "true"},
-				}}, nil
+				}, Data: map[string][]byte{"old": []byte("old"), "keep": []byte("old-value")}}, nil
 			},
 			patchResourceFn: func(
 				_ context.Context,
@@ -539,6 +540,7 @@ func TestUpsertSecret(t *testing.T) {
 					Name:        "generated-secret",
 					Annotations: map[string]string{"owner": "autorag"},
 				},
+				Data:       map[string][]byte{"keep": []byte("new-value")},
 				Type:       v1.SecretTypeOpaque,
 				StringData: map[string]string{"MAAS_API_KEY": "new-key"},
 			},
@@ -563,6 +565,12 @@ func TestUpsertSecret(t *testing.T) {
 		}
 		if metadata["annotations"].(map[string]interface{})["owner"] != "autorag" {
 			t.Fatalf("annotations = %v, want owner annotation", metadata["annotations"])
+		}
+		if metadata["annotations"].(map[string]interface{})["old"] != nil {
+			t.Fatalf("removed annotation was not explicitly cleared: %v", metadata["annotations"])
+		}
+		if patchObject["data"].(map[string]interface{})["old"] != nil {
+			t.Fatalf("removed data key was not explicitly cleared: %v", patchObject["data"])
 		}
 		if patchObject["type"] != string(v1.SecretTypeOpaque) {
 			t.Fatalf("type = %v, want %q", patchObject["type"], v1.SecretTypeOpaque)

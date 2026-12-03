@@ -57,6 +57,7 @@ type AutoragExperimentSettingsProps = {
   manualSecrets?: SecretListItem[];
   connectionsLoading?: boolean;
   refreshManualSecrets?: () => Promise<SecretListItem[] | undefined>;
+  refetchModels?: () => Promise<unknown>;
   source?: MaaSModelAccessSource;
   onSourceChange?: (source: MaaSModelAccessSource | undefined) => void;
 };
@@ -119,6 +120,7 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
   manualSecrets = [],
   connectionsLoading = false,
   refreshManualSecrets,
+  refetchModels,
   source,
   onSourceChange,
 }) => {
@@ -312,6 +314,22 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
     subscriptionsLoading,
   ]);
 
+  React.useEffect(() => {
+    if (!isOpen || activeSource?.kind !== 'subscription' || !activeSource.unavailable) {
+      return;
+    }
+    const recoveredSubscription = subscriptions.find(
+      (subscription) => subscription.name === activeSource.name,
+    );
+    if (recoveredSubscription) {
+      updateSource({
+        kind: 'subscription',
+        name: recoveredSubscription.name,
+        label: recoveredSubscription.displayName || recoveredSubscription.name,
+      });
+    }
+  }, [activeSource, isOpen, subscriptions, updateSource]);
+
   const hasFieldErrors = EXPERIMENT_SETTINGS_FIELDS.some((field) => errors[field]);
   const hasIncompleteModelSelection =
     draftForSave.generationModels.length === 0 || draftForSave.embeddingModels.length === 0;
@@ -358,6 +376,9 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
       setDraft({ generationModels: [], embeddingModels: [] });
     }
     updateSource(option);
+    if (modelsError && activeSource && sourceValue(activeSource) === sourceValue(option)) {
+      void refetchModels?.();
+    }
     setIsSourceSelectOpen(false);
   };
 

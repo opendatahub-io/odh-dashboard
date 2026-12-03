@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -89,8 +90,9 @@ func (s *service) AcquireLease(
 		duration = minimumLeaseDuration
 	}
 
+	acquireStartedAt := time.Now().UTC()
 	renewalContext := context.WithoutCancel(ctx)
-	acquireContext, cancel := context.WithTimeout(renewalContext, leaseOperationTimeout)
+	acquireContext, cancel := context.WithTimeout(ctx, leaseOperationTimeout)
 	defer cancel()
 	if err := s.acquireLeaseResource(acquireContext, namespace, name, holder, duration); err != nil {
 		return nil, err
@@ -105,7 +107,7 @@ func (s *service) AcquireLease(
 		renewalContext: renewalContext,
 		stopRenewal:    make(chan struct{}),
 		renewalStopped: make(chan struct{}),
-		lastRenewal:    time.Now(),
+		lastRenewal:    acquireStartedAt,
 		lost:           make(chan struct{}),
 	}
 	go handle.renew()
@@ -147,7 +149,7 @@ func (s *service) acquireLeaseResourceOnce(
 		if createErr == nil {
 			return nil
 		}
-		if !errors.Is(createErr, ErrConflict) {
+		if !errors.Is(createErr, ErrConflict) && !apierrors.IsAlreadyExists(createErr) {
 			return createErr
 		}
 		current, err = s.GetResource(ctx, leaseGVR, namespace, name)
@@ -186,8 +188,8 @@ func leaseObject(
 		"spec": map[string]interface{}{
 			"holderIdentity":       holder,
 			"leaseDurationSeconds": seconds,
-			"acquireTime":          metav1.NewTime(now).Format(time.RFC3339Nano),
-			"renewTime":            metav1.NewTime(now).Format(time.RFC3339Nano),
+			"acquireTime":          now.UTC().Format(metav1.RFC3339Micro),
+			"renewTime":            now.UTC().Format(metav1.RFC3339Micro),
 		},
 	}}
 }
@@ -242,8 +244,8 @@ func (s *service) patchLease(
 		"spec": map[string]interface{}{
 			"holderIdentity":       holder,
 			"leaseDurationSeconds": seconds,
-			"acquireTime":          metav1.NewTime(now).Format(time.RFC3339Nano),
-			"renewTime":            metav1.NewTime(now).Format(time.RFC3339Nano),
+			"acquireTime":          now.UTC().Format(metav1.RFC3339Micro),
+			"renewTime":            now.UTC().Format(metav1.RFC3339Micro),
 		},
 		"metadata": map[string]interface{}{
 			"resourceVersion": lease.GetResourceVersion(),
@@ -270,37 +272,41 @@ func (h *LeaseHandle) renew() {
 	for {
 		select {
 		case <-ticker.C:
+			if !h.Healthy() {
+				return
+			}
 			callContext, cancel := context.WithTimeout(h.renewalContext, leaseOperationTimeout)
 			current, err := h.service.GetResource(callContext, leaseGVR, h.namespace, h.name)
 			cancel()
 			if err != nil {
 				h.markLost()
-				continue
+				return
 			}
 			if current == nil {
 				h.markLost()
-				continue
+				return
 			}
 			holder, _, _ := unstructured.NestedString(current.Object, "spec", "holderIdentity")
 			if holder != h.holder {
 				h.markLost()
 				return
 			}
+			renewalTime := time.Now().UTC()
 			callContext, cancel = context.WithTimeout(h.renewalContext, leaseOperationTimeout)
 			err = h.service.patchLease(
 				callContext,
 				current,
 				h.holder,
 				h.duration,
-				time.Now().UTC(),
+				renewalTime,
 			)
 			cancel()
 			if err != nil {
 				h.markLost()
-				continue
+				return
 			}
 			h.statusMu.Lock()
-			h.lastRenewal = time.Now()
+			h.lastRenewal = renewalTime
 			h.statusMu.Unlock()
 		case <-h.stopRenewal:
 			return

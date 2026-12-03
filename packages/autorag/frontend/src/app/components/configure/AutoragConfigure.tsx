@@ -257,16 +257,20 @@ function AutoragConfigure({
   const connectionsLoading =
     Boolean(maasSecretsQuery.isLoading) || Boolean(maasSecretsQuery.isFetching);
   const accessListsLoading = subscriptionsLoading || connectionsLoading;
-  const accessListsError =
-    Boolean(maasSubscriptionsQuery.isError) || Boolean(maasSecretsQuery.isError);
-  const accessListsReady = !accessListsLoading && !accessListsError;
-  // Product decision: reconfigure model discovery waits for both access lists to settle so a
-  // missing or failed source never triggers a model request with unverified credentials.
+  const manualAccessListReady =
+    !connectionsLoading && !maasSecretsQuery.isError && Boolean(maasSecretsQuery.data);
+  const subscriptionAccessListReady =
+    !subscriptionsLoading &&
+    !maasSubscriptionsQuery.isError &&
+    Boolean(maasSubscriptionsQuery.data);
+  // Reconfigure model discovery waits for the access list relevant to the persisted source so a
+  // missing or failed source never triggers a model request with unverified credentials, while an
+  // independently usable manual connection remains available.
   const committedMaaSSource = React.useMemo<MaaSModelAccessSource | undefined>(() => {
-    if (isReconfigure && !accessListsReady) {
-      return undefined;
-    }
     if (maasSubscription) {
+      if (isReconfigure && !subscriptionAccessListReady) {
+        return undefined;
+      }
       const subscription = maasSubscriptionsQuery.data?.subscriptions.find(
         (candidate) => candidate.name === maasSubscription,
       );
@@ -282,6 +286,9 @@ function AutoragConfigure({
         : { kind: 'subscription', name: maasSubscription, label: maasSubscription };
     }
     if (maasSecretName) {
+      if (isReconfigure && !manualAccessListReady) {
+        return undefined;
+      }
       const generatedSubscription = maasSubscriptionsQuery.data?.subscriptions.find(
         (subscription) => subscription.secretName === maasSecretName,
       );
@@ -329,8 +336,9 @@ function AutoragConfigure({
     maasSubscriptionsQuery.data,
     maasSubscriptionsQuery.isError,
     maasSubscriptionsQuery.isFetched,
-    accessListsReady,
     isReconfigure,
+    manualAccessListReady,
+    subscriptionAccessListReady,
   ]);
   const sourceForModels = isExperimentSettingsOpen ? maasPreviewSource : committedMaaSSource;
   const sourceForModelsUnavailable =
@@ -498,9 +506,7 @@ function AutoragConfigure({
   const committedSourceUnavailable =
     committedMaaSSource?.kind === 'subscription' && committedMaaSSource.unavailable === true;
   const reconfigureSourceResolutionFailed =
-    isReconfigure &&
-    !accessListsLoading &&
-    (accessListsError || !committedMaaSSource || committedSourceUnavailable);
+    isReconfigure && !accessListsLoading && (!committedMaaSSource || committedSourceUnavailable);
   const reconfigureModelsPending =
     isReconfigure &&
     !reconfigureSourceResolutionFailed &&
@@ -535,6 +541,10 @@ function AutoragConfigure({
         restoredEmbeddingModels.length > 0,
     );
 
+    if (isExperimentSettingsOpen) {
+      return;
+    }
+
     const resultKey = `${JSON.stringify(maasSource)}:${maasModels
       .map((model) => `${model.id}:${model.ready}`)
       .toSorted()
@@ -554,6 +564,7 @@ function AutoragConfigure({
   }, [
     embeddingModels,
     generationModels,
+    isExperimentSettingsOpen,
     isReconfigure,
     maasModels,
     maasModelsLoaded,
@@ -563,6 +574,22 @@ function AutoragConfigure({
     onMaaSModelsReady,
     setValue,
   ]);
+
+  useEffect(() => {
+    if (
+      !isReconfigure ||
+      committedMaaSSource?.kind !== 'subscription' ||
+      committedMaaSSource.unavailable ||
+      maasSubscription
+    ) {
+      return;
+    }
+    setValue('maas_subscription', committedMaaSSource.name, {
+      shouldDirty: false,
+      shouldValidate: true,
+    });
+    setValue('maas_secret_name', '', { shouldDirty: false, shouldValidate: true });
+  }, [committedMaaSSource, isReconfigure, maasSubscription, setValue]);
 
   const inputDataKey = inputDataKeys[0] ?? '';
   const showInputDataUploadDropzone = !isInputDataFileUploading && !inputDataKey.trim();
@@ -1392,7 +1419,7 @@ function AutoragConfigure({
                                       <Button
                                         variant="secondary"
                                         isBlock={false}
-                                        className="autorag-configure__model-action"
+                                        className="pf-v6-u-align-self-flex-start"
                                         onClick={openExperimentSettings}
                                         data-testid="select-models-button"
                                         isDisabled={
@@ -1496,7 +1523,7 @@ function AutoragConfigure({
                               <Button
                                 variant="secondary"
                                 isBlock={false}
-                                className="autorag-configure__model-action"
+                                className="pf-v6-u-align-self-flex-start"
                                 onClick={openExperimentSettings}
                                 data-testid="select-models-button"
                                 isDisabled={
@@ -1635,6 +1662,7 @@ function AutoragConfigure({
         manualSecrets={maasSecretsQuery.data ?? []}
         connectionsLoading={connectionsLoading}
         refreshManualSecrets={async () => (await maasSecretsQuery.refetch()).data}
+        refetchModels={() => maasModelsQuery.refetch()}
         source={maasPreviewSource}
         models={maasModels}
         modelsLoaded={maasModelsLoaded}

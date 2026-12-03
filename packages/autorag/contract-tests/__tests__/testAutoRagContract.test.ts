@@ -222,6 +222,17 @@ describe('AutoRAG API Contract Tests', () => {
         ref: '#/components/responses/MaaSModelsResponse/content/application~1json/schema',
         status: 200,
       });
+      if (result.success) {
+        const responseData = result.response.data as {
+          data: { models: Array<{ id: string }> };
+        };
+        expect(responseData.data.models).toEqual(
+          expect.arrayContaining([expect.objectContaining({ id: 'granite-3-8b-instruct' })]),
+        );
+        expect(responseData.data.models).not.toEqual(
+          expect.arrayContaining([expect.objectContaining({ id: 'other-subscription-model' })]),
+        );
+      }
     });
 
     it('should retrieve the unfiltered MaaS models list', async () => {
