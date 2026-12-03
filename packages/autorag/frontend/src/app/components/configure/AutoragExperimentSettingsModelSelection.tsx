@@ -9,7 +9,6 @@ import {
   Label,
   Pagination,
   Popover,
-  Skeleton,
   Tooltip,
 } from '@patternfly/react-core';
 import { OutlinedQuestionCircleIcon } from '@patternfly/react-icons';
@@ -415,6 +414,21 @@ const AutoragExperimentSettingsModelSelection: React.FC<
     embedding: { page: 1, perPage: DEFAULT_PER_PAGE, sortDirection: 'asc' },
   });
   const hasSelectableModels = models.some((model) => model.ready);
+  const showModelTables = hasModelAccess && modelsLoaded && !modelsError && hasSelectableModels;
+  const modelAreaTitle = !hasModelAccess
+    ? 'Select a model access source to view available models.'
+    : modelsError
+      ? 'Couldn’t load models'
+      : modelsLoading || !modelsLoaded
+        ? 'Loading models…'
+        : 'No models available';
+  const modelAreaBody = !hasModelAccess
+    ? 'Select a subscription or connection above to view available models.'
+    : modelsError
+      ? 'Choose another access option or check the connection settings.'
+      : modelsLoading || !modelsLoaded
+        ? 'Available models will appear here when loading is complete.'
+        : 'No selectable models are available from this subscription or connection.';
 
   React.useEffect(() => {
     setTableStates({
@@ -468,24 +482,7 @@ const AutoragExperimentSettingsModelSelection: React.FC<
       <div data-testid="model-selection-section">
         {/* Product decision: source/model status is explained by the Model Access HelperText;
             the model area stays neutral when no selectable models are available. */}
-        {!hasModelAccess ? (
-          <EmptyState
-            variant="xs"
-            titleText="Select a model access source to view available models."
-            headingLevel="h5"
-            data-testid="model-access-required"
-          >
-            <EmptyStateBody>
-              Select a subscription or connection above to view available models.
-            </EmptyStateBody>
-          </EmptyState>
-        ) : modelsError ? null : modelsLoading || !modelsLoaded ? (
-          <Skeleton
-            data-testid="modal-maas-models-loading"
-            width="100%"
-            screenreaderText="Loading available models"
-          />
-        ) : !hasSelectableModels ? null : (
+        {showModelTables ? (
           <Grid hasGutter data-testid="model-selection-grid">
             {MODEL_SECTIONS.map(({ modelType, label, description, testId }) => {
               const isGeneration = modelType === 'llm';
@@ -548,6 +545,15 @@ const AutoragExperimentSettingsModelSelection: React.FC<
               );
             })}
           </Grid>
+        ) : (
+          <EmptyState
+            variant="xs"
+            titleText={modelAreaTitle}
+            headingLevel="h5"
+            data-testid={hasModelAccess ? 'model-selection-empty-state' : 'model-access-required'}
+          >
+            <EmptyStateBody>{modelAreaBody}</EmptyStateBody>
+          </EmptyState>
         )}
       </div>
     </Flex>

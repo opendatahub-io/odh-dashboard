@@ -48,7 +48,7 @@ const ModelSelectionForm: React.FC<{ availableModels?: typeof models }> = ({
 };
 
 describe('AutoragExperimentSettingsModelSelection', () => {
-  it('should show a skeleton until available models are loaded', () => {
+  it('should keep the extra-small EmptyState until available models are loaded', () => {
     render(
       <FormWrapper>
         <AutoragExperimentSettingsModelSelection
@@ -63,7 +63,7 @@ describe('AutoragExperimentSettingsModelSelection', () => {
       </FormWrapper>,
     );
 
-    expect(screen.getByTestId('modal-maas-models-loading')).toBeInTheDocument();
+    expect(screen.getByTestId('model-selection-empty-state')).toHaveTextContent('Loading models…');
     expect(screen.queryByTestId('llm-selected-count')).not.toBeInTheDocument();
   });
 
@@ -86,7 +86,6 @@ describe('AutoragExperimentSettingsModelSelection', () => {
     expect(screen.getByTestId('model-access-required')).toHaveTextContent(
       'Select a model access source to view available models.',
     );
-    expect(screen.queryByTestId('modal-maas-models-loading')).not.toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
@@ -106,8 +105,9 @@ describe('AutoragExperimentSettingsModelSelection', () => {
       </FormWrapper>,
     );
 
-    expect(screen.queryByTestId('maas-models-load-error')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('modal-maas-models-loading')).not.toBeInTheDocument();
+    expect(screen.getByTestId('model-selection-empty-state')).toHaveTextContent(
+      'Couldn’t load models',
+    );
     expect(screen.queryByTestId('model-selection-grid')).not.toBeInTheDocument();
   });
 
@@ -129,7 +129,6 @@ describe('AutoragExperimentSettingsModelSelection', () => {
     );
 
     expect(screen.getByTestId('model-access-required')).toBeInTheDocument();
-    expect(screen.queryByTestId('modal-maas-models-loading')).not.toBeInTheDocument();
   });
 
   it('should hide the model tables when a successful result has no selectable models', () => {
@@ -148,7 +147,9 @@ describe('AutoragExperimentSettingsModelSelection', () => {
     );
 
     expect(screen.queryByTestId('model-selection-grid')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('modal-maas-models-loading')).not.toBeInTheDocument();
+    expect(screen.getByTestId('model-selection-empty-state')).toHaveTextContent(
+      'No models available',
+    );
   });
 
   it('should show the same model list in both panels with independent selection badges', () => {
@@ -360,6 +361,8 @@ describe('AutoragExperimentSettingsModelSelection', () => {
     );
 
     expect(screen.queryByTestId('model-selection-grid')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('modal-maas-models-loading')).not.toBeInTheDocument();
+    expect(screen.getByTestId('model-selection-empty-state')).toHaveTextContent(
+      'No models available',
+    );
   });
 });
