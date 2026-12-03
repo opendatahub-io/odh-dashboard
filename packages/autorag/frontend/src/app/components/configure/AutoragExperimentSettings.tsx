@@ -36,6 +36,7 @@ import type {
 import { useRunTriggeredTracking } from '~/app/context/RunTriggeredTrackingContext';
 import { fireAutoragModelsSelected, TrackingOutcome } from '~/app/utilities/tracking';
 import MaaSConnectionModal from '~/app/components/common/MaaSConnectionModal';
+import { getMaaSModelsErrorMessage } from '~/app/utilities/maasErrorMessages';
 import AutoragExperimentSettingsModelSelection, {
   ModelAccessHelpContent,
 } from './AutoragExperimentSettingsModelSelection';
@@ -582,7 +583,7 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
                   ) : null}
                   {modelsError ? (
                     <HelperTextItem variant="error" data-testid="autorag-models-error-helper">
-                      Couldn’t load models. Choose another option or check the connection settings.
+                      {getMaaSModelsErrorMessage(modelsError)}
                     </HelperTextItem>
                   ) : null}
                   {hasNoSelectableModels ? (

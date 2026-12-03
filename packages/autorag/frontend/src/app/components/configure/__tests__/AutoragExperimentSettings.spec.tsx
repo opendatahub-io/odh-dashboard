@@ -980,7 +980,7 @@ describe('AutoragExperimentSettings', () => {
       });
 
       expect(screen.getByTestId('autorag-models-error-helper')).toHaveTextContent(
-        'Couldn’t load models. Choose another option or check the connection settings.',
+        'MaaS models could not be loaded. Choose another access option or try again.',
       );
       expect(screen.queryByTestId('autorag-model-access-helper')).not.toBeInTheDocument();
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();

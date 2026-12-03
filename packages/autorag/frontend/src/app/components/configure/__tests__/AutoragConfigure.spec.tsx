@@ -1655,11 +1655,11 @@ describe('AutoragConfigure', () => {
       await waitFor(() => {
         expect(mockNotificationError).toHaveBeenCalledWith(
           'Failed to load subscriptions',
-          'subscriptions unavailable',
+          'MaaS subscriptions could not be loaded. Try again or choose a MaaS connection.',
         );
         expect(mockNotificationError).toHaveBeenCalledWith(
-          'Unable to load connection secrets',
-          'connections unavailable',
+          'Failed to load MaaS connections',
+          'MaaS connections could not be loaded. Try again.',
         );
       });
       expect(mockNotificationError).toHaveBeenCalledTimes(2);
@@ -1695,10 +1695,10 @@ describe('AutoragConfigure', () => {
       expect(screen.queryByTestId('maas-models-error')).not.toBeInTheDocument();
       fireEvent.click(screen.getByTestId('select-models-button'));
       expect(screen.getByTestId('autorag-models-error-helper')).toHaveTextContent(
-        'Couldn’t load models. Choose another option or check the connection settings.',
+        'MaaS models could not be loaded. Choose another access option or try again.',
       );
       expect(mockNotificationError).not.toHaveBeenCalledWith(
-        'Couldn’t load models',
+        'Failed to load models',
         expect.anything(),
       );
     });
@@ -1766,7 +1766,7 @@ describe('AutoragConfigure', () => {
 
       fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
       expect(screen.getByTestId('autorag-models-error-helper')).toHaveTextContent(
-        'Couldn’t load models. Choose another option or check the connection settings.',
+        'MaaS models could not be loaded. Choose another access option or try again.',
       );
       expect(screen.getByTestId('experiment-settings-save')).toBeDisabled();
 
@@ -1936,8 +1936,8 @@ describe('AutoragConfigure', () => {
 
       await waitFor(() => {
         expect(mockNotificationError).toHaveBeenCalledWith(
-          'Couldn’t load models',
-          'MaaS request failed',
+          'Failed to load models',
+          'MaaS models could not be loaded. Choose another access option or try again.',
         );
       });
       expect(screen.getByTestId('select-models-button')).toHaveTextContent('Select models');
