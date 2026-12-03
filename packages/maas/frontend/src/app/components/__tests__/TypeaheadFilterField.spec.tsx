@@ -128,6 +128,28 @@ describe('TypeaheadFilterField', () => {
     expect(onFilterApplied).toHaveBeenCalledTimes(1);
   });
 
+  it('should fire onFilterApplied when an exact selection becomes a fragment of the same text', () => {
+    const onFilterApplied = jest.fn();
+    render(
+      <TypeaheadFilterField
+        options={[{ value: 'granite-8b', content: 'Granite 8B' }]}
+        placeholder="Filter"
+        testId="filter-field"
+        onChange={onChange}
+        value="granite-8b"
+        onFilterApplied={onFilterApplied}
+      />,
+    );
+
+    act(() => {
+      typeaheadProps.onInputChange!('granite-8b');
+    });
+    const fragmentOption = typeaheadProps.selectOptions.find((o) => o.isCreateOption);
+    typeaheadProps.onSelect!(null, String(fragmentOption!.value));
+
+    expect(onFilterApplied).toHaveBeenCalledTimes(1);
+  });
+
   it('should match typed text against search aliases', () => {
     render(
       <TypeaheadFilterField

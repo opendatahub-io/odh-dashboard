@@ -86,8 +86,8 @@ const OverviewTab: React.FC = () => {
   );
 
   const groupRows = React.useMemo(
-    () => buildOverviewGroups(subscriptions, policies),
-    [subscriptions, policies],
+    () => buildOverviewGroups(subscriptions, policies, modelRefs),
+    [subscriptions, policies, modelRefs],
   );
   const filteredGroupRows = React.useMemo(
     () => filterOverviewGroups(groupRows, filterData),

@@ -121,7 +121,29 @@ export const buildOverviewRows = (
 export const buildOverviewGroups = (
   subscriptions: MaaSSubscription[],
   policies: MaaSAuthPolicy[],
+  registeredModels: MaaSModelRefSummary[] = [],
 ): GroupOverviewItem[] => {
+  // Group rows are filtered by model name and description like the models view,
+  // so refs that omit their own label inherit the registered model's metadata.
+  const registeredByKey = new Map(
+    registeredModels.map((model) => [modelKey(model.namespace, model.name), model]),
+  );
+  const withModelMetadata = <
+    T extends { name: string; namespace: string; displayName?: string; description?: string },
+  >(
+    modelRefs: T[],
+  ): T[] =>
+    modelRefs.map((ref) => {
+      const registered = registeredByKey.get(modelKey(ref.namespace, ref.name));
+      return registered
+        ? {
+            ...ref,
+            displayName: ref.displayName ?? registered.displayName,
+            description: ref.description ?? registered.description,
+          }
+        : ref;
+    });
+
   const groups = new Map<string, GroupOverviewItem>();
   const entry = (name: string): GroupOverviewItem => {
     let item = groups.get(name);
@@ -137,7 +159,7 @@ export const buildOverviewGroups = (
     for (const group of subGroups ?? []) {
       const overviewSub: GroupOverviewSubscription = {
         ...toOverviewSubscription(sub, subGroups),
-        modelRefs: sub.modelRefs,
+        modelRefs: withModelMetadata(sub.modelRefs),
       };
       entry(group).subscriptions.push(overviewSub);
     }
@@ -147,7 +169,7 @@ export const buildOverviewGroups = (
     for (const group of policyGroups ?? []) {
       entry(group).authPolicies.push({
         ...toOverviewPolicy(policy, policyGroups),
-        modelRefs: policy.modelRefs,
+        modelRefs: withModelMetadata(policy.modelRefs),
       });
     }
   }

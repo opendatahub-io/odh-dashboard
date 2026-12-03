@@ -213,7 +213,7 @@ describe('MaaS Governance Overview tab', () => {
 
       cy.step('Reopen Overview and verify the model is Ready after reconciliation');
       maasGovernancePage.visit('overview');
-      overviewTabPage.findFilterInput('model').type(modelName);
+      overviewTabPage.filterByTypeahead('model', modelName, modelName);
       overviewRow.findModelPhase().should('contain.text', PhaseStatus.READY);
 
       cy.step('Expand the model row and verify the subscription details');

@@ -116,8 +116,9 @@ const TypeaheadFilterField: React.FC<TypeaheadFilterFieldProps> = ({
         }
         // TypeaheadSelect replays the current selection when clearing edited
         // input; only a selection that changes the applied filter counts as a
-        // filter application.
-        if (next !== value) {
+        // filter application. Comparing the raw selection keeps the exact
+        // selection and the committed fragment of the same text distinct.
+        if (selected !== value) {
           onFilterApplied?.();
         }
       }}

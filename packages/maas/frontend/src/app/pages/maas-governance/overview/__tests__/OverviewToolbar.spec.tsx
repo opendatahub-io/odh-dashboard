@@ -59,9 +59,10 @@ const selectModelFilter = async (user: ReturnType<typeof userEvent.setup>) => {
 };
 
 describe('OverviewToolbar', () => {
-  const user = userEvent.setup();
+  let user: ReturnType<typeof userEvent.setup>;
 
   beforeEach(() => {
+    user = userEvent.setup();
     jest.clearAllMocks();
   });
 

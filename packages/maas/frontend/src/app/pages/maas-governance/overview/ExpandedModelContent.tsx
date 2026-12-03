@@ -117,6 +117,7 @@ const ExpandableItem: React.FC<ExpandableItemProps> = ({
   lastTransitionTime,
 }) => {
   const trackEvent = useTrackEvent();
+  const instanceId = React.useId();
   const { affectedModels, overviewLoaded } = useGovernanceResourceAffectedModels(
     name,
     phase,
@@ -137,9 +138,10 @@ const ExpandableItem: React.FC<ExpandableItemProps> = ({
                 rowIndex,
                 isExpanded,
                 onToggle,
-                // Every nested table restarts rowIndex at zero; the resource type
-                // and name keep each toggle's identity distinct from its siblings
-                expandId: `expandable-item-toggle-${resourceType}-${name}`,
+                // Every nested table restarts rowIndex at zero, and a resource
+                // can appear in several group rows; the instance id keeps each
+                // toggle's identity distinct across repeated resources
+                expandId: `expandable-item-toggle-${resourceType}-${name}-${instanceId}`,
               }}
             />
             <Td>
