@@ -89,7 +89,9 @@ const WorkspaceRouteLoader: React.FC<WorkspaceRouteLoaderProps> = ({
   };
   const redirectProjectName = isUnifiedProjectSelectorEnabled
     ? activeProject?.name
-    : (storedProject ?? preferredProject ?? projects[0]).metadata.name;
+    : projects.length > 0
+    ? (storedProject ?? preferredProject ?? projects[0]).metadata.name
+    : undefined;
 
   if (namespace) {
     const foundProject = isUnifiedProjectSelectorEnabled
