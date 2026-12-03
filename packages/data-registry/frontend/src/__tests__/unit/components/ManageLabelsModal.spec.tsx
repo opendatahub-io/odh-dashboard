@@ -1,7 +1,8 @@
 import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import ManageLabelsModal from '~/app/components/ManageLabelsModal';
-import { createLabel, deleteLabel } from '~/app/api/dataRegistry';
+import { createLabel, DataRegistryApiError, deleteLabel } from '~/app/api/dataRegistry';
+import { grantedRegistryAccess, registryPermissionDeniedMessage } from '~/app/utilities/access';
 import { RegistryAsset } from '~/app/hooks/useAssets';
 
 jest.mock('~/app/api/dataRegistry', () => ({
@@ -57,6 +58,7 @@ const defaultProps = {
   project: 'test-project',
   labels: mockLabels,
   assets: mockAssets,
+  access: grantedRegistryAccess(),
   onRefresh: jest.fn(),
 };
 
@@ -228,5 +230,38 @@ describe('ManageLabelsModal', () => {
   it('should not render when closed', () => {
     renderModal({ isOpen: false });
     expect(screen.queryByText('Manage labels')).toBeNull();
+  });
+
+  it('keeps the duplicate-label message for a 409', async () => {
+    mockCreateLabel.mockRejectedValue(new DataRegistryApiError('Label already exists', 409));
+    renderModal();
+    fireEvent.click(screen.getByTestId('create-label-button'));
+    fireEvent.change(screen.getByTestId('new-label-input'), { target: { value: 'production' } });
+    fireEvent.click(screen.getByTestId('confirm-create-label'));
+
+    expect(await screen.findByText('Label "production" already exists.')).toBeInTheDocument();
+    expect(defaultProps.onRefresh).not.toHaveBeenCalled();
+  });
+
+  it('shows permission feedback when creating or deleting a label is forbidden', async () => {
+    const refresh = jest.fn();
+    mockCreateLabel.mockRejectedValue(new DataRegistryApiError('Forbidden', 403));
+    renderModal({ access: { ...grantedRegistryAccess(), refresh } });
+    fireEvent.click(screen.getByTestId('create-label-button'));
+    fireEvent.change(screen.getByTestId('new-label-input'), { target: { value: 'finance' } });
+    fireEvent.click(screen.getByTestId('confirm-create-label'));
+
+    expect(
+      await screen.findByText(registryPermissionDeniedMessage('create', 'a label')),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId('new-label-input')).toHaveValue('finance');
+    expect(refresh).toHaveBeenCalled();
+
+    mockDeleteLabel.mockRejectedValue(new DataRegistryApiError('Forbidden', 403));
+    fireEvent.click(screen.getByTestId('cancel-create-label'));
+    fireEvent.click(screen.getByTestId('delete-label-unused-label'));
+    expect(
+      await screen.findByText(registryPermissionDeniedMessage('delete', 'this label')),
+    ).toBeInTheDocument();
   });
 });

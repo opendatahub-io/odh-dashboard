@@ -5,15 +5,17 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
-  '@patternfly/patternfly': 6.6.1
-  '@patternfly/react-code-editor': 6.6.1
-  '@patternfly/react-core': 6.6.1
-  '@patternfly/react-drag-drop': 6.6.1
-  '@patternfly/react-icons': 6.6.1
-  '@patternfly/react-styles': 6.6.1
-  '@patternfly/react-table': 6.6.1
-  '@patternfly/react-templates': 6.6.1
-  '@patternfly/react-tokens': 6.6.1
+  '@patternfly/patternfly': 6.7.0
+  '@patternfly/react-charts': 8.7.0
+  '@patternfly/react-code-editor': 6.7.0
+  '@patternfly/react-core': 6.7.0
+  '@patternfly/react-drag-drop': 6.7.0
+  '@patternfly/react-icons': 6.7.0
+  '@patternfly/react-styles': 6.7.0
+  '@patternfly/react-table': 6.7.0
+  '@patternfly/react-templates': 6.7.0
+  '@patternfly/react-tokens': 6.7.0
+  '@patternfly/react-topology': 6.7.0
   '@openshift/dynamic-plugin-sdk-utils': 5.0.1
   '@openshift/dynamic-plugin-sdk-utils>immutable': 3.8.4
   '@openshift/dynamic-plugin-sdk-utils>react-redux': ^8.1.3
@@ -21,10 +23,10 @@ overrides:
   '@openshift/dynamic-plugin-sdk-utils>react-router-dom': ^7.18.3
   '@openshift/dynamic-plugin-sdk-utils>react': ^18.3.1
   '@openshift/dynamic-plugin-sdk-utils>react-dom': ^18.3.1
-  '@openshift/dynamic-plugin-sdk-utils>@patternfly/react-core': 6.6.1
-  '@openshift/dynamic-plugin-sdk-utils>@patternfly/react-icons': 6.6.1
-  '@openshift/dynamic-plugin-sdk-utils>@patternfly/react-styles': 6.6.1
-  '@openshift/dynamic-plugin-sdk-utils>@patternfly/react-table': 6.6.1
+  '@openshift/dynamic-plugin-sdk-utils>@patternfly/react-core': 6.7.0
+  '@openshift/dynamic-plugin-sdk-utils>@patternfly/react-icons': 6.7.0
+  '@openshift/dynamic-plugin-sdk-utils>@patternfly/react-styles': 6.7.0
+  '@openshift/dynamic-plugin-sdk-utils>@patternfly/react-table': 6.7.0
   '@openshift/dynamic-plugin-sdk-utils>@patternfly/react-virtualized-extension': 6.2.0
   '@patternfly/react-topology>react': ^18.3.1
   '@types/react': ^18.3.31
@@ -33,7 +35,7 @@ overrides:
   react-router-dom: ^7.18.3
   ws: ^8.21.0
   '@types/ws': ^8.18.1
-  dompurify: ^3.4.8
+  dompurify: ^3.4.17
   '@types/tar': ^6.1.13
   jsonpath-plus: ^10.4.0
   tough-cookie: ^4.1.4
@@ -41,14 +43,14 @@ overrides:
   redux: ^4.2.1
   form-data: ^4.0.5
   axios: ^1.17.0
-  shell-quote: '>=1.8.4'
+  shell-quote: '>=1.12.0 <2.0.0'
   webpack: 5.104.1
   '@rspack/core': 2.2.4
   '@rspack/cli': 2.1.10
   serialize-javascript: '>=7.0.5'
-  fast-uri: '>=3.1.7 <4.0.0'
+  fast-uri: '>=3.1.9 <4.0.0'
   koa: '>=3.1.2'
-  adm-zip: '>=0.6.0'
+  adm-zip: '>=0.6.1'
   svgo: ^4.1.0
   postcss: '>=8.5.23 <9.0.0'
   js-yaml@^3: 3.15.2
@@ -59,11 +61,22 @@ overrides:
   '@mui/material@>=7>@mui/utils': ^7.3.11
   '@mui/material@>=7>@mui/system': ^7.3.11
   '@tanstack/react-query@>=5>@tanstack/query-core': 5.101.4
-  brace-expansion@^1: 1.1.18
-  brace-expansion@^2: 2.1.4
-  brace-expansion@^5: 5.0.9
+  brace-expansion@^1: ^1.1.21
+  brace-expansion@^2: ^2.1.7
+  brace-expansion@^5: ^5.0.12
+  compression@<1.8.2: ^1.8.2
+  handlebars@<4.7.10: ^4.7.10
+  proxy-addr@<2.0.8: ^2.0.8
+  qs@<6.16.1: ^6.16.1
+  undici@>=7.0.0 <7.30.2: ^7.30.2
+  monaco-types: 0.1.2
+  monaco-worker-manager: 2.0.1
 
 packageExtensionsChecksum: sha256-hLvuOjZrnN6DVom7ZZs0ECq6ilYxfqqOF8Okd4MaJNk=
+
+patchedDependencies:
+  monaco-types@0.1.2: 8feac7becacf5b8d8a21df72f035e5d4a27f1285e958604b4cc237872a5a1f24
+  monaco-worker-manager@2.0.1: adf99d9ba0e9ce0535be6cec1a00941d5fa223505db5facca0861edf69593d43
 
 importers:
 
@@ -330,17 +343,17 @@ importers:
         specifier: 5.0.1
         version: 5.0.1(@openshift/dynamic-plugin-sdk-extensions@1.4.1(@openshift/dynamic-plugin-sdk@5.0.1(react@18.3.1))(react-redux@8.1.3(@types/react-dom@18.3.7(@types/react@18.3.31))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(redux@4.2.1))(react-router@7.18.3(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(react@18.3.1)(redux@4.2.1))(@openshift/dynamic-plugin-sdk@5.0.1(react@18.3.1))(react-redux@8.1.3(@types/react-dom@18.3.7(@types/react@18.3.31))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(redux@4.2.1))(react@18.3.1)(redux-thunk@2.4.2(redux@4.2.1))(redux@4.2.1)
       '@patternfly/patternfly':
-        specifier: 6.6.1
-        version: 6.6.1
+        specifier: 6.7.0
+        version: 6.7.0
       '@patternfly/react-core':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-icons':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-styles':
-        specifier: 6.6.1
-        version: 6.6.1
+        specifier: 6.7.0
+        version: 6.7.0
       react:
         specifier: ^18.3.1
         version: 18.3.1
@@ -440,29 +453,29 @@ importers:
   distributions/core-bff/frontend:
     dependencies:
       '@patternfly/patternfly':
-        specifier: 6.6.1
-        version: 6.6.1
+        specifier: 6.7.0
+        version: 6.7.0
       '@patternfly/react-core':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-icons':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-styles':
-        specifier: 6.6.1
-        version: 6.6.1
+        specifier: 6.7.0
+        version: 6.7.0
       '@patternfly/react-table':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-templates':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       classnames:
         specifier: ^2.5.1
         version: 2.5.1
       dompurify:
-        specifier: ^3.4.8
-        version: 3.4.16
+        specifier: ^3.4.17
+        version: 3.5.0
       lodash-es:
         specifier: ^4.18.1
         version: 4.18.1
@@ -644,19 +657,19 @@ importers:
         version: 7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1)
       '@cypress/code-coverage':
         specifier: ^3.14.7
-        version: 3.14.7(@babel/core@7.29.7(supports-color@8.1.1))(@babel/preset-env@7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(babel-loader@10.1.1(@babel/core@7.29.7(supports-color@8.1.1))(@rspack/core@2.2.4(@module-federation/runtime-tools@2.8.2))(webpack@5.104.1))(cypress@15.20.1)(supports-color@8.1.1)(webpack@5.104.1)
+        version: 3.14.7(@babel/core@7.29.7(supports-color@8.1.1))(@babel/preset-env@7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(babel-loader@10.1.1(@babel/core@7.29.7(supports-color@8.1.1))(@rspack/core@2.2.4(@module-federation/runtime-tools@2.8.2))(webpack@5.104.1))(cypress@15.21.2)(supports-color@8.1.1)(webpack@5.104.1)
       '@cypress/webpack-preprocessor':
         specifier: ^6.0.4
         version: 6.0.4(@babel/core@7.29.7(supports-color@8.1.1))(@babel/preset-env@7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(babel-loader@10.1.1(@babel/core@7.29.7(supports-color@8.1.1))(@rspack/core@2.2.4(@module-federation/runtime-tools@2.8.2))(webpack@5.104.1))(supports-color@8.1.1)(webpack@5.104.1)
       '@testing-library/cypress':
         specifier: ^10.1.3
-        version: 10.1.3(cypress@15.20.1)
+        version: 10.1.3(cypress@15.21.2)
       cypress:
         specifier: ^15.16.0
-        version: 15.20.1
+        version: 15.21.2
       cypress-axe:
         specifier: ^1.5.0
-        version: 1.7.0(axe-core@4.13.0)(cypress@15.20.1)
+        version: 1.7.0(axe-core@4.13.0)(cypress@15.21.2)
       cypress-high-resolution:
         specifier: ^1.0.0
         version: 1.0.0(supports-color@8.1.1)
@@ -736,20 +749,20 @@ importers:
         specifier: 5.0.1
         version: 5.0.1(@openshift/dynamic-plugin-sdk-extensions@1.4.1(@openshift/dynamic-plugin-sdk@5.0.1(react@18.3.1))(react-redux@8.1.3(@types/react-dom@18.3.7(@types/react@18.3.31))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(redux@4.2.1))(react-router@7.18.3(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(react@18.3.1)(redux@4.2.1))(@openshift/dynamic-plugin-sdk@5.0.1(react@18.3.1))(react-redux@8.1.3(@types/react-dom@18.3.7(@types/react@18.3.31))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(redux@4.2.1))(react@18.3.1)(redux-thunk@2.4.2(redux@4.2.1))(redux@4.2.1)
       '@patternfly/patternfly':
-        specifier: 6.6.1
-        version: 6.6.1
+        specifier: 6.7.0
+        version: 6.7.0
       '@patternfly/react-core':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-icons':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-styles':
-        specifier: 6.6.1
-        version: 6.6.1
+        specifier: 6.7.0
+        version: 6.7.0
       '@patternfly/react-table':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@perses-dev/dashboards':
         specifier: ^0.54.0-beta.10
         version: 0.54.0(0e86414737cfda25bfb0e330a279ff18)
@@ -792,7 +805,7 @@ importers:
     devDependencies:
       '@cypress/code-coverage':
         specifier: ^3.14.7
-        version: 3.14.7(@babel/core@7.29.7(supports-color@8.1.1))(@babel/preset-env@7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(babel-loader@10.1.1(@babel/core@7.29.7(supports-color@8.1.1))(@rspack/core@2.2.4(@module-federation/runtime-tools@2.8.2))(webpack@5.104.1))(cypress@15.20.1)(supports-color@8.1.1)(webpack@5.104.1)
+        version: 3.14.7(@babel/core@7.29.7(supports-color@8.1.1))(@babel/preset-env@7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(babel-loader@10.1.1(@babel/core@7.29.7(supports-color@8.1.1))(@rspack/core@2.2.4(@module-federation/runtime-tools@2.8.2))(webpack@5.104.1))(cypress@15.21.2)(supports-color@8.1.1)(webpack@5.104.1)
       '@jsdevtools/coverage-istanbul-loader':
         specifier: ^3.0.5
         version: 3.0.5(supports-color@8.1.1)
@@ -822,7 +835,7 @@ importers:
         version: 2.2.0(@rspack/core@2.2.4(@module-federation/runtime-tools@2.8.2))(selfsigned@5.5.0)
       '@testing-library/cypress':
         specifier: ^10.0.1
-        version: 10.1.3(cypress@15.20.1)
+        version: 10.1.3(cypress@15.21.2)
       concurrently:
         specifier: ^9.2.1
         version: 9.2.4
@@ -831,10 +844,10 @@ importers:
         version: 7.1.5(@rspack/core@2.2.4(@module-federation/runtime-tools@2.8.2))(webpack@5.104.1)
       cypress:
         specifier: ^15.6.0
-        version: 15.20.1
+        version: 15.21.2
       cypress-axe:
         specifier: ^1.5.0
-        version: 1.7.0(axe-core@4.13.0)(cypress@15.20.1)
+        version: 1.7.0(axe-core@4.13.0)(cypress@15.21.2)
       file-loader:
         specifier: ^6.2.0
         version: 6.2.0(webpack@5.104.1)
@@ -911,23 +924,23 @@ importers:
         specifier: 5.0.1
         version: 5.0.1(@openshift/dynamic-plugin-sdk-extensions@1.4.1(@openshift/dynamic-plugin-sdk@5.0.1(react@18.3.1))(react-redux@8.1.3(@types/react-dom@18.3.7(@types/react@18.3.31))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(redux@4.2.1))(react-router@7.18.3(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(react@18.3.1)(redux@4.2.1))(@openshift/dynamic-plugin-sdk@5.0.1(react@18.3.1))(react-redux@8.1.3(@types/react-dom@18.3.7(@types/react@18.3.31))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(redux@4.2.1))(react@18.3.1)(redux-thunk@2.4.2(redux@4.2.1))(redux@4.2.1)
       '@patternfly/patternfly':
-        specifier: 6.6.1
-        version: 6.6.1
+        specifier: 6.7.0
+        version: 6.7.0
       '@patternfly/react-code-editor':
-        specifier: 6.6.1
-        version: 6.6.1(monaco-editor@0.54.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(monaco-editor@0.56.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-core':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-icons':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-styles':
-        specifier: 6.6.1
-        version: 6.6.1
+        specifier: 6.7.0
+        version: 6.7.0
       '@patternfly/react-table':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       lodash-es:
         specifier: ^4.18.1
         version: 4.18.1
@@ -1021,7 +1034,7 @@ importers:
         version: 0.24.1
       '@monaco-editor/react':
         specifier: ^4.7.0
-        version: 4.7.0(monaco-editor@0.54.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        version: 4.7.0(monaco-editor@0.56.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@odh-dashboard/analytics':
         specifier: workspace:*
         version: link:../packages/analytics
@@ -1053,50 +1066,50 @@ importers:
         specifier: 5.0.1
         version: 5.0.1(@openshift/dynamic-plugin-sdk-extensions@1.4.1(@openshift/dynamic-plugin-sdk@5.0.1(react@18.3.1))(react-redux@8.1.3(@types/react-dom@18.3.7(@types/react@18.3.31))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(redux@4.2.1))(react-router@7.18.3(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(react@18.3.1)(redux@4.2.1))(@openshift/dynamic-plugin-sdk@5.0.1(react@18.3.1))(react-redux@8.1.3(@types/react-dom@18.3.7(@types/react@18.3.31))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(redux@4.2.1))(react@18.3.1)(redux-thunk@2.4.2(redux@4.2.1))(redux@4.2.1)
       '@patternfly/chatbot':
-        specifier: ~6.7.1
-        version: 6.7.1(@monaco-editor/react@4.7.0(monaco-editor@0.54.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(@types/react@18.3.31)(monaco-editor@0.54.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(supports-color@8.1.1)
+        specifier: ~6.9.0
+        version: 6.9.0(@monaco-editor/react@4.7.0(monaco-editor@0.56.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(@types/react@18.3.31)(monaco-editor@0.56.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(supports-color@8.1.1)
       '@patternfly/patternfly':
-        specifier: 6.6.1
-        version: 6.6.1
+        specifier: 6.7.0
+        version: 6.7.0
       '@patternfly/quickstarts':
         specifier: ~6.6.0
-        version: 6.6.0(@patternfly/react-core@6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(marked@15.0.12)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        version: 6.6.0(@patternfly/react-core@6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(marked@15.0.12)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-catalog-view-extension':
         specifier: ~6.5.0
         version: 6.5.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-charts':
-        specifier: ~8.6.1
-        version: 8.6.1(echarts@5.6.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(victory-area@37.3.6(react@18.3.1))(victory-axis@37.3.6(react@18.3.1))(victory-bar@37.3.6(react@18.3.1))(victory-box-plot@37.3.6(react@18.3.1))(victory-chart@37.3.6(react@18.3.1))(victory-core@37.3.6(react@18.3.1))(victory-create-container@37.3.6(react@18.3.1))(victory-cursor-container@37.3.6(react@18.3.1))(victory-group@37.3.6(react@18.3.1))(victory-legend@37.3.6(react@18.3.1))(victory-line@37.3.6(react@18.3.1))(victory-pie@37.3.6(react@18.3.1))(victory-scatter@37.3.6(react@18.3.1))(victory-stack@37.3.6(react@18.3.1))(victory-tooltip@37.3.6(react@18.3.1))(victory-voronoi-container@37.3.6(react@18.3.1))(victory-zoom-container@37.3.6(react@18.3.1))
+        specifier: 8.7.0
+        version: 8.7.0(echarts@5.6.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(victory-area@37.3.6(react@18.3.1))(victory-axis@37.3.6(react@18.3.1))(victory-bar@37.3.6(react@18.3.1))(victory-box-plot@37.3.6(react@18.3.1))(victory-chart@37.3.6(react@18.3.1))(victory-core@37.3.6(react@18.3.1))(victory-create-container@37.3.6(react@18.3.1))(victory-cursor-container@37.3.6(react@18.3.1))(victory-group@37.3.6(react@18.3.1))(victory-legend@37.3.6(react@18.3.1))(victory-line@37.3.6(react@18.3.1))(victory-pie@37.3.6(react@18.3.1))(victory-scatter@37.3.6(react@18.3.1))(victory-stack@37.3.6(react@18.3.1))(victory-tooltip@37.3.6(react@18.3.1))(victory-voronoi-container@37.3.6(react@18.3.1))(victory-zoom-container@37.3.6(react@18.3.1))
       '@patternfly/react-code-editor':
-        specifier: 6.6.1
-        version: 6.6.1(monaco-editor@0.54.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(monaco-editor@0.56.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-core':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-drag-drop':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-icons':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-log-viewer':
         specifier: ~6.5.0
         version: 6.5.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-styles':
-        specifier: 6.6.1
-        version: 6.6.1
+        specifier: 6.7.0
+        version: 6.7.0
       '@patternfly/react-table':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-templates':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-tokens':
-        specifier: 6.6.1
-        version: 6.6.1
+        specifier: 6.7.0
+        version: 6.7.0
       '@patternfly/react-topology':
-        specifier: ~6.6.0
-        version: 6.6.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@tanstack/react-query':
         specifier: ^4.44.0
         version: 4.44.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
@@ -1110,8 +1123,8 @@ importers:
         specifier: ^3.6.0
         version: 3.6.0
       dompurify:
-        specifier: ^3.4.8
-        version: 3.4.16
+        specifier: ^3.4.17
+        version: 3.5.0
       google-protobuf:
         specifier: ^3.21.4
         version: 3.21.4
@@ -1125,11 +1138,11 @@ importers:
         specifier: ^15.0.12
         version: 15.0.12
       monaco-editor:
-        specifier: ^0.54.0
-        version: 0.54.0
+        specifier: ^0.56.0
+        version: 0.56.0
       monaco-yaml:
         specifier: ^5.5.1
-        version: 5.5.1(monaco-editor@0.54.0)
+        version: 5.5.1(monaco-editor@0.56.0)
       react:
         specifier: ^18.3.1
         version: 18.3.1
@@ -1277,7 +1290,7 @@ importers:
         version: 5.3.2
       monaco-editor-webpack-plugin:
         specifier: ^7.1.1
-        version: 7.1.1(monaco-editor@0.54.0)(webpack@5.104.1)
+        version: 7.1.1(monaco-editor@0.56.0)(webpack@5.104.1)
       npm-run-all:
         specifier: ^4.1.5
         version: 4.1.5
@@ -1377,16 +1390,16 @@ importers:
         version: 7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1)
       '@cypress/code-coverage':
         specifier: ^3.14.7
-        version: 3.14.7(@babel/core@7.29.7(supports-color@8.1.1))(@babel/preset-env@7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(babel-loader@10.1.1(@babel/core@7.29.7(supports-color@8.1.1))(@rspack/core@2.2.4(@module-federation/runtime-tools@0.24.1))(webpack@5.104.1))(cypress@15.20.1)(supports-color@8.1.1)(webpack@5.104.1)
+        version: 3.14.7(@babel/core@7.29.7(supports-color@8.1.1))(@babel/preset-env@7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(babel-loader@10.1.1(@babel/core@7.29.7(supports-color@8.1.1))(@rspack/core@2.2.4(@module-federation/runtime-tools@0.24.1))(webpack@5.104.1))(cypress@15.21.2)(supports-color@8.1.1)(webpack@5.104.1)
       '@cypress/grep':
         specifier: ^4.1.1
-        version: 4.1.1(@babel/core@7.29.7(supports-color@8.1.1))(cypress@15.20.1)(supports-color@8.1.1)
+        version: 4.1.1(@babel/core@7.29.7(supports-color@8.1.1))(cypress@15.21.2)(supports-color@8.1.1)
       '@jsdevtools/coverage-istanbul-loader':
         specifier: ^3.0.5
         version: 3.0.5(supports-color@8.1.1)
       '@testing-library/cypress':
         specifier: ^10.1.3
-        version: 10.1.3(cypress@15.20.1)
+        version: 10.1.3(cypress@15.21.2)
       '@testing-library/dom':
         specifier: ^9.3.4
         version: 9.3.4
@@ -1410,22 +1423,22 @@ importers:
         version: 1.6.0
       cypress:
         specifier: ^15.16.0
-        version: 15.20.1
+        version: 15.21.2
       cypress-axe:
         specifier: ^1.5.0
-        version: 1.7.0(axe-core@4.13.0)(cypress@15.20.1)
+        version: 1.7.0(axe-core@4.13.0)(cypress@15.21.2)
       cypress-high-resolution:
         specifier: ^1.0.0
         version: 1.0.0(supports-color@8.1.1)
       cypress-mochawesome-reporter:
         specifier: 3.8.4
-        version: 3.8.4(cypress@15.20.1)(mocha@10.8.2)
+        version: 3.8.4(cypress@15.21.2)(mocha@10.8.2)
       cypress-multi-reporters:
         specifier: ^1.6.4
         version: 1.6.4(mocha@10.8.2)(supports-color@8.1.1)
       cypress-plugin-steps:
         specifier: ^1.1.1
-        version: 1.2.1(cypress@15.20.1)
+        version: 1.2.1(cypress@15.21.2)
       expect:
         specifier: ^29.7.0
         version: 29.7.0
@@ -1481,8 +1494,8 @@ importers:
         specifier: ^1.17.0
         version: 1.20.0(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)
       dompurify:
-        specifier: ^3.4.8
-        version: 3.4.16
+        specifier: ^3.4.17
+        version: 3.5.0
       marked:
         specifier: ^15.0.12
         version: 15.0.12
@@ -1534,23 +1547,23 @@ importers:
         specifier: ^11.14.0
         version: 11.14.1(@emotion/react@11.14.0(@types/react@18.3.31)(react@18.3.1)(supports-color@8.1.1))(@types/react@18.3.31)(react@18.3.1)(supports-color@8.1.1)
       '@patternfly/patternfly':
-        specifier: 6.6.1
-        version: 6.6.1
+        specifier: 6.7.0
+        version: 6.7.0
       '@patternfly/react-core':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-icons':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-styles':
-        specifier: 6.6.1
-        version: 6.6.1
+        specifier: 6.7.0
+        version: 6.7.0
       '@patternfly/react-table':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-templates':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@tanstack/react-query':
         specifier: ^5.101.2
         version: 5.101.4(react@18.3.1)
@@ -1744,19 +1757,19 @@ importers:
         version: 7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1)
       '@cypress/code-coverage':
         specifier: ^3.14.7
-        version: 3.14.7(@babel/core@7.29.7(supports-color@8.1.1))(@babel/preset-env@7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(babel-loader@10.1.1(@babel/core@7.29.7(supports-color@8.1.1))(@rspack/core@2.2.4(@module-federation/runtime-tools@2.8.2))(webpack@5.104.1))(cypress@15.20.1)(supports-color@8.1.1)(webpack@5.104.1)
+        version: 3.14.7(@babel/core@7.29.7(supports-color@8.1.1))(@babel/preset-env@7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(babel-loader@10.1.1(@babel/core@7.29.7(supports-color@8.1.1))(@rspack/core@2.2.4(@module-federation/runtime-tools@2.8.2))(webpack@5.104.1))(cypress@15.21.2)(supports-color@8.1.1)(webpack@5.104.1)
       '@cypress/webpack-preprocessor':
         specifier: ^6.0.4
         version: 6.0.4(@babel/core@7.29.7(supports-color@8.1.1))(@babel/preset-env@7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(babel-loader@10.1.1(@babel/core@7.29.7(supports-color@8.1.1))(@rspack/core@2.2.4(@module-federation/runtime-tools@2.8.2))(webpack@5.104.1))(supports-color@8.1.1)(webpack@5.104.1)
       '@testing-library/cypress':
         specifier: ^10.0.3
-        version: 10.1.3(cypress@15.20.1)
+        version: 10.1.3(cypress@15.21.2)
       cypress:
         specifier: ^15.10.0
-        version: 15.20.1
+        version: 15.21.2
       cypress-axe:
         specifier: ^1.5.0
-        version: 1.7.0(axe-core@4.13.0)(cypress@15.20.1)
+        version: 1.7.0(axe-core@4.13.0)(cypress@15.21.2)
       cypress-high-resolution:
         specifier: ^1.0.0
         version: 1.0.0(supports-color@8.1.1)
@@ -1834,23 +1847,23 @@ importers:
         specifier: workspace:*
         version: link:../../plugin-core
       '@patternfly/patternfly':
-        specifier: 6.6.1
-        version: 6.6.1
+        specifier: 6.7.0
+        version: 6.7.0
       '@patternfly/react-core':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-icons':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-styles':
-        specifier: 6.6.1
-        version: 6.6.1
+        specifier: 6.7.0
+        version: 6.7.0
       '@patternfly/react-table':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-templates':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       classnames:
         specifier: ^2.2.6
         version: 2.5.1
@@ -2023,19 +2036,19 @@ importers:
         version: 7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1)
       '@cypress/code-coverage':
         specifier: ^4.0.3
-        version: 4.0.3(@babel/core@7.29.7(supports-color@8.1.1))(@babel/preset-env@7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(babel-loader@10.1.1(@babel/core@7.29.7(supports-color@8.1.1))(@rspack/core@2.2.4(@module-federation/runtime-tools@2.8.2))(webpack@5.104.1))(cypress@15.20.1)(supports-color@8.1.1)(webpack@5.104.1)
+        version: 4.0.3(@babel/core@7.29.7(supports-color@8.1.1))(@babel/preset-env@7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(babel-loader@10.1.1(@babel/core@7.29.7(supports-color@8.1.1))(@rspack/core@2.2.4(@module-federation/runtime-tools@2.8.2))(webpack@5.104.1))(cypress@15.21.2)(supports-color@8.1.1)(webpack@5.104.1)
       '@cypress/webpack-preprocessor':
         specifier: ^6.0.4
         version: 6.0.4(@babel/core@7.29.7(supports-color@8.1.1))(@babel/preset-env@7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(babel-loader@10.1.1(@babel/core@7.29.7(supports-color@8.1.1))(@rspack/core@2.2.4(@module-federation/runtime-tools@2.8.2))(webpack@5.104.1))(supports-color@8.1.1)(webpack@5.104.1)
       '@testing-library/cypress':
         specifier: ^10.0.3
-        version: 10.1.3(cypress@15.20.1)
+        version: 10.1.3(cypress@15.21.2)
       cypress:
         specifier: ^15.16.0
-        version: 15.20.1
+        version: 15.21.2
       cypress-axe:
         specifier: ^1.5.0
-        version: 1.7.0(axe-core@4.13.0)(cypress@15.20.1)
+        version: 1.7.0(axe-core@4.13.0)(cypress@15.21.2)
       cypress-high-resolution:
         specifier: ^1.0.0
         version: 1.0.0(supports-color@8.1.1)
@@ -2189,38 +2202,38 @@ importers:
         specifier: 5.0.1
         version: 5.0.1(@openshift/dynamic-plugin-sdk-extensions@1.4.1(@openshift/dynamic-plugin-sdk@5.0.1(react@18.3.1))(react-redux@8.1.3(@types/react-dom@18.3.7(@types/react@18.3.31))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(redux@4.2.1))(react-router@7.18.3(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(react@18.3.1)(redux@4.2.1))(@openshift/dynamic-plugin-sdk@5.0.1(react@18.3.1))(react-redux@8.1.3(@types/react-dom@18.3.7(@types/react@18.3.31))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(redux@4.2.1))(react@18.3.1)(redux-thunk@2.4.2(redux@4.2.1))(redux@4.2.1)
       '@patternfly/patternfly':
-        specifier: 6.6.1
-        version: 6.6.1
+        specifier: 6.7.0
+        version: 6.7.0
       '@patternfly/react-charts':
-        specifier: ~8.6.1
-        version: 8.6.1(echarts@5.6.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(victory-area@37.3.6(react@18.3.1))(victory-axis@37.3.6(react@18.3.1))(victory-bar@37.3.6(react@18.3.1))(victory-box-plot@37.3.6(react@18.3.1))(victory-chart@37.3.6(react@18.3.1))(victory-core@37.3.6(react@18.3.1))(victory-create-container@37.3.6(react@18.3.1))(victory-cursor-container@37.3.6(react@18.3.1))(victory-group@37.3.6(react@18.3.1))(victory-legend@37.3.6(react@18.3.1))(victory-line@37.3.6(react@18.3.1))(victory-pie@37.3.6(react@18.3.1))(victory-scatter@37.3.6(react@18.3.1))(victory-stack@37.3.6(react@18.3.1))(victory-tooltip@37.3.6(react@18.3.1))(victory-voronoi-container@37.3.6(react@18.3.1))(victory-zoom-container@37.3.6(react@18.3.1))
+        specifier: 8.7.0
+        version: 8.7.0(echarts@5.6.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(victory-area@37.3.6(react@18.3.1))(victory-axis@37.3.6(react@18.3.1))(victory-bar@37.3.6(react@18.3.1))(victory-box-plot@37.3.6(react@18.3.1))(victory-chart@37.3.6(react@18.3.1))(victory-core@37.3.6(react@18.3.1))(victory-create-container@37.3.6(react@18.3.1))(victory-cursor-container@37.3.6(react@18.3.1))(victory-group@37.3.6(react@18.3.1))(victory-legend@37.3.6(react@18.3.1))(victory-line@37.3.6(react@18.3.1))(victory-pie@37.3.6(react@18.3.1))(victory-scatter@37.3.6(react@18.3.1))(victory-stack@37.3.6(react@18.3.1))(victory-tooltip@37.3.6(react@18.3.1))(victory-voronoi-container@37.3.6(react@18.3.1))(victory-zoom-container@37.3.6(react@18.3.1))
       '@patternfly/react-component-groups':
         specifier: ~6.7.0
-        version: 6.7.0(@patternfly/react-drag-drop@6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        version: 6.7.0(@patternfly/react-drag-drop@6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-core':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-drag-drop':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-icons':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-styles':
-        specifier: 6.6.1
-        version: 6.6.1
+        specifier: 6.7.0
+        version: 6.7.0
       '@patternfly/react-table':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-templates':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-tokens':
-        specifier: 6.6.1
-        version: 6.6.1
+        specifier: 6.7.0
+        version: 6.7.0
       '@patternfly/react-topology':
-        specifier: ~6.6.0
-        version: 6.6.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@tanstack/react-query':
         specifier: ^5.90.20
         version: 5.101.4(react@18.3.1)
@@ -2228,8 +2241,8 @@ importers:
         specifier: ^2.2.6
         version: 2.5.1
       dompurify:
-        specifier: ^3.4.8
-        version: 3.4.16
+        specifier: ^3.4.17
+        version: 3.5.0
       es-toolkit:
         specifier: ^1.44.0
         version: 1.51.0
@@ -2444,13 +2457,13 @@ importers:
         version: 7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1)
       '@cypress/code-coverage':
         specifier: ^3.14.7
-        version: 3.14.7(@babel/core@7.29.7(supports-color@8.1.1))(@babel/preset-env@7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(babel-loader@10.1.1(@babel/core@7.29.7(supports-color@8.1.1))(@rspack/core@2.2.4(@module-federation/runtime-tools@2.8.2))(webpack@5.104.1))(cypress@15.20.1)(supports-color@8.1.1)(webpack@5.104.1)
+        version: 3.14.7(@babel/core@7.29.7(supports-color@8.1.1))(@babel/preset-env@7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(babel-loader@10.1.1(@babel/core@7.29.7(supports-color@8.1.1))(@rspack/core@2.2.4(@module-federation/runtime-tools@2.8.2))(webpack@5.104.1))(cypress@15.21.2)(supports-color@8.1.1)(webpack@5.104.1)
       '@cypress/webpack-preprocessor':
         specifier: ^6.0.4
         version: 6.0.4(@babel/core@7.29.7(supports-color@8.1.1))(@babel/preset-env@7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(babel-loader@10.1.1(@babel/core@7.29.7(supports-color@8.1.1))(@rspack/core@2.2.4(@module-federation/runtime-tools@2.8.2))(webpack@5.104.1))(supports-color@8.1.1)(webpack@5.104.1)
       '@testing-library/cypress':
         specifier: ^10.0.3
-        version: 10.1.3(cypress@15.20.1)
+        version: 10.1.3(cypress@15.21.2)
       '@typescript-eslint/eslint-plugin':
         specifier: ^8.31.1
         version: 8.67.0(@typescript-eslint/parser@8.67.0(eslint@8.57.1(supports-color@8.1.1))(supports-color@8.1.1)(typescript@5.9.3))(eslint@8.57.1(supports-color@8.1.1))(supports-color@8.1.1)(typescript@5.9.3)
@@ -2459,16 +2472,16 @@ importers:
         version: 8.67.0(eslint@8.57.1(supports-color@8.1.1))(supports-color@8.1.1)(typescript@5.9.3)
       cypress:
         specifier: ^15.6.0
-        version: 15.20.1
+        version: 15.21.2
       cypress-axe:
         specifier: ^1.5.0
-        version: 1.7.0(axe-core@4.13.0)(cypress@15.20.1)
+        version: 1.7.0(axe-core@4.13.0)(cypress@15.21.2)
       cypress-high-resolution:
         specifier: ^1.0.0
         version: 1.0.0(supports-color@8.1.1)
       cypress-mochawesome-reporter:
         specifier: ^4.0.2
-        version: 4.0.2(cypress@15.20.1)(mocha@10.8.2)
+        version: 4.0.2(cypress@15.21.2)(mocha@10.8.2)
       cypress-multi-reporters:
         specifier: ^2.0.5
         version: 2.0.5(mocha@10.8.2)(supports-color@8.1.1)
@@ -2573,38 +2586,38 @@ importers:
         specifier: 5.0.1
         version: 5.0.1(@openshift/dynamic-plugin-sdk-extensions@1.4.1(@openshift/dynamic-plugin-sdk@5.0.1(react@18.3.1))(react-redux@8.1.3(@types/react-dom@18.3.7(@types/react@18.3.31))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(redux@4.2.1))(react-router@7.18.3(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(react@18.3.1)(redux@4.2.1))(@openshift/dynamic-plugin-sdk@5.0.1(react@18.3.1))(react-redux@8.1.3(@types/react-dom@18.3.7(@types/react@18.3.31))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(redux@4.2.1))(react@18.3.1)(redux-thunk@2.4.2(redux@4.2.1))(redux@4.2.1)
       '@patternfly/patternfly':
-        specifier: 6.6.1
-        version: 6.6.1
+        specifier: 6.7.0
+        version: 6.7.0
       '@patternfly/react-charts':
-        specifier: ~8.6.1
-        version: 8.6.1(echarts@5.6.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(victory-area@37.3.6(react@18.3.1))(victory-axis@37.3.6(react@18.3.1))(victory-bar@37.3.6(react@18.3.1))(victory-box-plot@37.3.6(react@18.3.1))(victory-chart@37.3.6(react@18.3.1))(victory-core@37.3.6(react@18.3.1))(victory-create-container@37.3.6(react@18.3.1))(victory-cursor-container@37.3.6(react@18.3.1))(victory-group@37.3.6(react@18.3.1))(victory-legend@37.3.6(react@18.3.1))(victory-line@37.3.6(react@18.3.1))(victory-pie@37.3.6(react@18.3.1))(victory-scatter@37.3.6(react@18.3.1))(victory-stack@37.3.6(react@18.3.1))(victory-tooltip@37.3.6(react@18.3.1))(victory-voronoi-container@37.3.6(react@18.3.1))(victory-zoom-container@37.3.6(react@18.3.1))
+        specifier: 8.7.0
+        version: 8.7.0(echarts@5.6.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(victory-area@37.3.6(react@18.3.1))(victory-axis@37.3.6(react@18.3.1))(victory-bar@37.3.6(react@18.3.1))(victory-box-plot@37.3.6(react@18.3.1))(victory-chart@37.3.6(react@18.3.1))(victory-core@37.3.6(react@18.3.1))(victory-create-container@37.3.6(react@18.3.1))(victory-cursor-container@37.3.6(react@18.3.1))(victory-group@37.3.6(react@18.3.1))(victory-legend@37.3.6(react@18.3.1))(victory-line@37.3.6(react@18.3.1))(victory-pie@37.3.6(react@18.3.1))(victory-scatter@37.3.6(react@18.3.1))(victory-stack@37.3.6(react@18.3.1))(victory-tooltip@37.3.6(react@18.3.1))(victory-voronoi-container@37.3.6(react@18.3.1))(victory-zoom-container@37.3.6(react@18.3.1))
       '@patternfly/react-component-groups':
         specifier: ~6.7.0
-        version: 6.7.0(@patternfly/react-drag-drop@6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        version: 6.7.0(@patternfly/react-drag-drop@6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-core':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-drag-drop':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-icons':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-styles':
-        specifier: 6.6.1
-        version: 6.6.1
+        specifier: 6.7.0
+        version: 6.7.0
       '@patternfly/react-table':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-templates':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-tokens':
-        specifier: 6.6.1
-        version: 6.6.1
+        specifier: 6.7.0
+        version: 6.7.0
       '@patternfly/react-topology':
-        specifier: ~6.6.0
-        version: 6.6.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@tanstack/react-query':
         specifier: ^5.90.20
         version: 5.101.4(react@18.3.1)
@@ -2612,8 +2625,8 @@ importers:
         specifier: ^2.2.6
         version: 2.5.1
       dompurify:
-        specifier: ^3.4.8
-        version: 3.4.16
+        specifier: ^3.4.17
+        version: 3.5.0
       echarts:
         specifier: ^5.6.0
         version: 5.6.0
@@ -2828,13 +2841,13 @@ importers:
         version: 7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1)
       '@cypress/code-coverage':
         specifier: ^3.14.7
-        version: 3.14.7(@babel/core@7.29.7(supports-color@8.1.1))(@babel/preset-env@7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(babel-loader@10.1.1(@babel/core@7.29.7(supports-color@8.1.1))(@rspack/core@2.2.4(@module-federation/runtime-tools@2.8.2))(webpack@5.104.1))(cypress@15.20.1)(supports-color@8.1.1)(webpack@5.104.1)
+        version: 3.14.7(@babel/core@7.29.7(supports-color@8.1.1))(@babel/preset-env@7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(babel-loader@10.1.1(@babel/core@7.29.7(supports-color@8.1.1))(@rspack/core@2.2.4(@module-federation/runtime-tools@2.8.2))(webpack@5.104.1))(cypress@15.21.2)(supports-color@8.1.1)(webpack@5.104.1)
       '@cypress/webpack-preprocessor':
         specifier: ^6.0.4
         version: 6.0.4(@babel/core@7.29.7(supports-color@8.1.1))(@babel/preset-env@7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(babel-loader@10.1.1(@babel/core@7.29.7(supports-color@8.1.1))(@rspack/core@2.2.4(@module-federation/runtime-tools@2.8.2))(webpack@5.104.1))(supports-color@8.1.1)(webpack@5.104.1)
       '@testing-library/cypress':
         specifier: ^10.0.3
-        version: 10.1.3(cypress@15.20.1)
+        version: 10.1.3(cypress@15.21.2)
       '@typescript-eslint/eslint-plugin':
         specifier: ^8.31.1
         version: 8.67.0(@typescript-eslint/parser@8.67.0(eslint@8.57.1(supports-color@8.1.1))(supports-color@8.1.1)(typescript@5.9.3))(eslint@8.57.1(supports-color@8.1.1))(supports-color@8.1.1)(typescript@5.9.3)
@@ -2843,16 +2856,16 @@ importers:
         version: 8.67.0(eslint@8.57.1(supports-color@8.1.1))(supports-color@8.1.1)(typescript@5.9.3)
       cypress:
         specifier: ^15.6.0
-        version: 15.20.1
+        version: 15.21.2
       cypress-axe:
         specifier: ^1.5.0
-        version: 1.7.0(axe-core@4.13.0)(cypress@15.20.1)
+        version: 1.7.0(axe-core@4.13.0)(cypress@15.21.2)
       cypress-high-resolution:
         specifier: ^1.0.0
         version: 1.0.0(supports-color@8.1.1)
       cypress-mochawesome-reporter:
         specifier: ^4.0.2
-        version: 4.0.2(cypress@15.20.1)(mocha@10.8.2)
+        version: 4.0.2(cypress@15.21.2)(mocha@10.8.2)
       cypress-multi-reporters:
         specifier: ^2.0.5
         version: 2.0.5(mocha@10.8.2)(supports-color@8.1.1)
@@ -2918,25 +2931,25 @@ importers:
         version: link:../ui-core
       '@patternfly/react-component-groups':
         specifier: ~6.7.0
-        version: 6.7.0(@patternfly/react-drag-drop@6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        version: 6.7.0(@patternfly/react-drag-drop@6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-core':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-drag-drop':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-icons':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-styles':
-        specifier: 6.6.1
-        version: 6.6.1
+        specifier: 6.7.0
+        version: 6.7.0
       '@patternfly/react-table':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-topology':
-        specifier: ^6
-        version: 6.6.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       classnames:
         specifier: ^2.5.1
         version: 2.5.1
@@ -3074,10 +3087,10 @@ importers:
     devDependencies:
       '@cypress/code-coverage':
         specifier: ^3.12.34
-        version: 3.14.7(@babel/core@7.29.7(supports-color@8.1.1))(@babel/preset-env@7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(babel-loader@10.1.1(@babel/core@7.29.7(supports-color@8.1.1))(@rspack/core@2.2.4(@module-federation/runtime-tools@2.8.2))(webpack@5.104.1))(cypress@15.20.1)(supports-color@8.1.1)(webpack@5.104.1)
+        version: 3.14.7(@babel/core@7.29.7(supports-color@8.1.1))(@babel/preset-env@7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(babel-loader@10.1.1(@babel/core@7.29.7(supports-color@8.1.1))(@rspack/core@2.2.4(@module-federation/runtime-tools@2.8.2))(webpack@5.104.1))(cypress@15.21.2)(supports-color@8.1.1)(webpack@5.104.1)
       '@cypress/grep':
         specifier: ^4.1.0
-        version: 4.1.1(@babel/core@7.29.7(supports-color@8.1.1))(cypress@15.20.1)(supports-color@8.1.1)
+        version: 4.1.1(@babel/core@7.29.7(supports-color@8.1.1))(cypress@15.21.2)(supports-color@8.1.1)
       '@jest/globals':
         specifier: ^29.7.0
         version: 29.7.0(supports-color@8.1.1)
@@ -3128,7 +3141,7 @@ importers:
         version: 5.0.1(@openshift/dynamic-plugin-sdk-extensions@1.4.1(@openshift/dynamic-plugin-sdk@5.0.1(react@18.3.1))(react-redux@8.1.3(@types/react-dom@18.3.7(@types/react@18.3.31))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(redux@4.2.1))(react-router@7.18.3(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(react@18.3.1)(redux@4.2.1))(@openshift/dynamic-plugin-sdk@5.0.1(react@18.3.1))(react-redux@8.1.3(@types/react-dom@18.3.7(@types/react@18.3.31))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(redux@4.2.1))(react@18.3.1)(redux-thunk@2.4.2(redux@4.2.1))(redux@4.2.1)
       '@testing-library/cypress':
         specifier: ^10.0.1
-        version: 10.1.3(cypress@15.20.1)
+        version: 10.1.3(cypress@15.21.2)
       '@testing-library/dom':
         specifier: ^9.3.4
         version: 9.3.4
@@ -3155,22 +3168,22 @@ importers:
         version: 10.1.0
       cypress:
         specifier: ^15.6.0
-        version: 15.20.1
+        version: 15.21.2
       cypress-axe:
         specifier: ^1.5.0
-        version: 1.7.0(axe-core@4.13.0)(cypress@15.20.1)
+        version: 1.7.0(axe-core@4.13.0)(cypress@15.21.2)
       cypress-high-resolution:
         specifier: ^1.0.0
         version: 1.0.0(supports-color@8.1.1)
       cypress-mochawesome-reporter:
         specifier: 3.8.2
-        version: 3.8.2(cypress@15.20.1)(mocha@10.8.2)
+        version: 3.8.2(cypress@15.21.2)(mocha@10.8.2)
       cypress-multi-reporters:
         specifier: ^1.6.4
         version: 1.6.4(mocha@10.8.2)(supports-color@8.1.1)
       cypress-plugin-steps:
         specifier: ^1.1.1
-        version: 1.2.1(cypress@15.20.1)
+        version: 1.2.1(cypress@15.21.2)
       dotenv:
         specifier: ^16.4.7
         version: 16.6.1
@@ -3255,7 +3268,7 @@ importers:
         version: 11.14.1(@emotion/react@11.14.0(@types/react@18.3.31)(react@18.3.1)(supports-color@8.1.1))(@types/react@18.3.31)(react@18.3.1)(supports-color@8.1.1)
       '@monaco-editor/react':
         specifier: ^4.7.0
-        version: 4.7.0(monaco-editor@0.54.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        version: 4.7.0(monaco-editor@0.56.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@odh-dashboard/analytics':
         specifier: workspace:*
         version: link:../../analytics
@@ -3263,29 +3276,29 @@ importers:
         specifier: workspace:*
         version: link:../../plugin-core
       '@patternfly/patternfly':
-        specifier: 6.6.1
-        version: 6.6.1
+        specifier: 6.7.0
+        version: 6.7.0
       '@patternfly/react-code-editor':
-        specifier: 6.6.1
-        version: 6.6.1(monaco-editor@0.54.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(monaco-editor@0.56.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-component-groups':
         specifier: ~6.7.0
-        version: 6.7.0(@patternfly/react-drag-drop@6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        version: 6.7.0(@patternfly/react-drag-drop@6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-core':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-icons':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-styles':
-        specifier: 6.6.1
-        version: 6.6.1
+        specifier: 6.7.0
+        version: 6.7.0
       '@patternfly/react-table':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-templates':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       classnames:
         specifier: ^2.2.6
         version: 2.5.1
@@ -3299,8 +3312,8 @@ importers:
         specifier: ^1.21.0
         version: 1.21.0(@types/eslint@9.6.1)(mod-arch-core@1.21.0(@types/eslint@9.6.1)(prettier@3.9.6)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(supports-color@8.1.1)(typescript@5.9.3))(mod-arch-kubeflow@1.21.0(@mui/material@7.3.11(@emotion/react@11.14.0(@types/react@18.3.31)(react@18.3.1)(supports-color@8.1.1))(@emotion/styled@11.14.1(@emotion/react@11.14.0(@types/react@18.3.31)(react@18.3.1)(supports-color@8.1.1))(@types/react@18.3.31)(react@18.3.1)(supports-color@8.1.1))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(@types/eslint@9.6.1)(prettier@3.9.6)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(supports-color@8.1.1)(typescript@5.9.3))(prettier@3.9.6)(react-dom@18.3.1(react@18.3.1))(react-router-dom@7.18.3(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(react@18.3.1)(supports-color@8.1.1)(typescript@5.9.3)
       monaco-editor:
-        specifier: ^0.54.0
-        version: 0.54.0
+        specifier: ^0.56.0
+        version: 0.56.0
       react:
         specifier: ^18
         version: 18.3.1
@@ -3406,7 +3419,7 @@ importers:
         version: 2.2.1(mocha@10.8.2)(supports-color@8.1.1)
       monaco-editor-webpack-plugin:
         specifier: ^7.1.1
-        version: 7.1.1(monaco-editor@0.54.0)(webpack@5.104.1)
+        version: 7.1.1(monaco-editor@0.56.0)(webpack@5.104.1)
       postcss:
         specifier: '>=8.5.23 <9.0.0'
         version: 8.5.26
@@ -3473,19 +3486,19 @@ importers:
         version: 7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1)
       '@cypress/code-coverage':
         specifier: ^4.0.3
-        version: 4.0.3(@babel/core@7.29.7(supports-color@8.1.1))(@babel/preset-env@7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(babel-loader@10.1.1(@babel/core@7.29.7(supports-color@8.1.1))(@rspack/core@2.2.4(@module-federation/runtime-tools@2.8.2))(webpack@5.104.1))(cypress@15.20.1)(supports-color@8.1.1)(webpack@5.104.1)
+        version: 4.0.3(@babel/core@7.29.7(supports-color@8.1.1))(@babel/preset-env@7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(babel-loader@10.1.1(@babel/core@7.29.7(supports-color@8.1.1))(@rspack/core@2.2.4(@module-federation/runtime-tools@2.8.2))(webpack@5.104.1))(cypress@15.21.2)(supports-color@8.1.1)(webpack@5.104.1)
       '@cypress/webpack-preprocessor':
         specifier: ^6.0.4
         version: 6.0.4(@babel/core@7.29.7(supports-color@8.1.1))(@babel/preset-env@7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(babel-loader@10.1.1(@babel/core@7.29.7(supports-color@8.1.1))(@rspack/core@2.2.4(@module-federation/runtime-tools@2.8.2))(webpack@5.104.1))(supports-color@8.1.1)(webpack@5.104.1)
       '@testing-library/cypress':
         specifier: ^10.0.3
-        version: 10.1.3(cypress@15.20.1)
+        version: 10.1.3(cypress@15.21.2)
       cypress:
         specifier: ^15.16.0
-        version: 15.20.1
+        version: 15.21.2
       cypress-axe:
         specifier: ^1.5.0
-        version: 1.7.0(axe-core@4.13.0)(cypress@15.20.1)
+        version: 1.7.0(axe-core@4.13.0)(cypress@15.21.2)
       cypress-high-resolution:
         specifier: ^1.0.0
         version: 1.0.0(supports-color@8.1.1)
@@ -3569,23 +3582,23 @@ importers:
         specifier: workspace:*
         version: link:../../analytics
       '@patternfly/patternfly':
-        specifier: 6.6.1
-        version: 6.6.1
+        specifier: 6.7.0
+        version: 6.7.0
       '@patternfly/react-core':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-icons':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-styles':
-        specifier: 6.6.1
-        version: 6.6.1
+        specifier: 6.7.0
+        version: 6.7.0
       '@patternfly/react-table':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-templates':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       classnames:
         specifier: ^2.2.6
         version: 2.5.1
@@ -3758,13 +3771,13 @@ importers:
         version: 7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1)
       '@cypress/code-coverage':
         specifier: ^3.14.7
-        version: 3.14.7(@babel/core@7.29.7(supports-color@8.1.1))(@babel/preset-env@7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(babel-loader@10.1.1(@babel/core@7.29.7(supports-color@8.1.1))(@rspack/core@2.2.4(@module-federation/runtime-tools@2.8.2))(webpack@5.104.1))(cypress@15.20.1)(supports-color@8.1.1)(webpack@5.104.1)
+        version: 3.14.7(@babel/core@7.29.7(supports-color@8.1.1))(@babel/preset-env@7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(babel-loader@10.1.1(@babel/core@7.29.7(supports-color@8.1.1))(@rspack/core@2.2.4(@module-federation/runtime-tools@2.8.2))(webpack@5.104.1))(cypress@15.21.2)(supports-color@8.1.1)(webpack@5.104.1)
       '@cypress/webpack-preprocessor':
         specifier: ^6.0.4
         version: 6.0.4(@babel/core@7.29.7(supports-color@8.1.1))(@babel/preset-env@7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(babel-loader@10.1.1(@babel/core@7.29.7(supports-color@8.1.1))(@rspack/core@2.2.4(@module-federation/runtime-tools@2.8.2))(webpack@5.104.1))(supports-color@8.1.1)(webpack@5.104.1)
       '@testing-library/cypress':
         specifier: ^10.0.3
-        version: 10.1.3(cypress@15.20.1)
+        version: 10.1.3(cypress@15.21.2)
       '@typescript-eslint/eslint-plugin':
         specifier: ^8.31.1
         version: 8.67.0(@typescript-eslint/parser@8.67.0(eslint@8.57.1(supports-color@8.1.1))(supports-color@8.1.1)(typescript@5.9.3))(eslint@8.57.1(supports-color@8.1.1))(supports-color@8.1.1)(typescript@5.9.3)
@@ -3773,10 +3786,10 @@ importers:
         version: 8.67.0(eslint@8.57.1(supports-color@8.1.1))(supports-color@8.1.1)(typescript@5.9.3)
       cypress:
         specifier: ^15.16.0
-        version: 15.20.1
+        version: 15.21.2
       cypress-axe:
         specifier: ^1.5.0
-        version: 1.7.0(axe-core@4.13.0)(cypress@15.20.1)
+        version: 1.7.0(axe-core@4.13.0)(cypress@15.21.2)
       cypress-high-resolution:
         specifier: ^1.0.0
         version: 1.0.0(supports-color@8.1.1)
@@ -3966,42 +3979,60 @@ importers:
       '@module-federation/runtime':
         specifier: ^0.21.4
         version: 0.21.6
+      '@monaco-editor/react':
+        specifier: ^4.7.0
+        version: 4.7.0(monaco-editor@0.56.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@odh-dashboard/analytics':
         specifier: workspace:*
         version: link:../../analytics
       '@patternfly/patternfly':
-        specifier: 6.6.1
-        version: 6.6.1
+        specifier: 6.7.0
+        version: 6.7.0
+      '@patternfly/react-code-editor':
+        specifier: 6.7.0
+        version: 6.7.0(monaco-editor@0.56.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-core':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-icons':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-styles':
-        specifier: 6.6.1
-        version: 6.6.1
+        specifier: 6.7.0
+        version: 6.7.0
       '@patternfly/react-table':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-templates':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@tanstack/react-query':
         specifier: ^5.90.20
         version: 5.101.4(react@18.3.1)
+      '@types/js-yaml':
+        specifier: ^4.0.9
+        version: 4.0.9
       classnames:
         specifier: ^2.2.6
         version: 2.5.1
       dompurify:
-        specifier: ^3.4.8
-        version: 3.4.16
+        specifier: ^3.4.17
+        version: 3.5.0
+      js-yaml:
+        specifier: 4.3.2
+        version: 4.3.2
       lodash-es:
         specifier: ^4.17.15
         version: 4.18.1
       mod-arch-core:
         specifier: ^1.2.2
         version: 1.21.0(@types/eslint@9.6.1)(prettier@3.9.6)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(supports-color@8.1.1)(typescript@5.9.3)
+      monaco-editor:
+        specifier: ^0.56.0
+        version: 0.56.0
+      monaco-yaml:
+        specifier: ^5.5.1
+        version: 5.5.1(monaco-editor@0.56.0)
       react:
         specifier: ^18
         version: 18.3.1
@@ -4120,6 +4151,9 @@ importers:
       junit-report-merger:
         specifier: ^8.0.0
         version: 8.0.1
+      monaco-editor-webpack-plugin:
+        specifier: ^7.1.1
+        version: 7.1.1(monaco-editor@0.56.0)(webpack@5.104.1)
       postcss:
         specifier: '>=8.5.23 <9.0.0'
         version: 8.5.26
@@ -4186,13 +4220,13 @@ importers:
         version: 7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1)
       '@cypress/code-coverage':
         specifier: ^3.14.7
-        version: 3.14.7(@babel/core@7.29.7(supports-color@8.1.1))(@babel/preset-env@7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(babel-loader@10.1.1(@babel/core@7.29.7(supports-color@8.1.1))(@rspack/core@2.2.4(@module-federation/runtime-tools@2.8.2))(webpack@5.104.1))(cypress@15.20.1)(supports-color@8.1.1)(webpack@5.104.1)
+        version: 3.14.7(@babel/core@7.29.7(supports-color@8.1.1))(@babel/preset-env@7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(babel-loader@10.1.1(@babel/core@7.29.7(supports-color@8.1.1))(@rspack/core@2.2.4(@module-federation/runtime-tools@2.8.2))(webpack@5.104.1))(cypress@15.21.2)(supports-color@8.1.1)(webpack@5.104.1)
       '@cypress/webpack-preprocessor':
         specifier: ^6.0.4
         version: 6.0.4(@babel/core@7.29.7(supports-color@8.1.1))(@babel/preset-env@7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(babel-loader@10.1.1(@babel/core@7.29.7(supports-color@8.1.1))(@rspack/core@2.2.4(@module-federation/runtime-tools@2.8.2))(webpack@5.104.1))(supports-color@8.1.1)(webpack@5.104.1)
       '@testing-library/cypress':
         specifier: ^10.0.3
-        version: 10.1.3(cypress@15.20.1)
+        version: 10.1.3(cypress@15.21.2)
       '@typescript-eslint/eslint-plugin':
         specifier: ^8.31.1
         version: 8.67.0(@typescript-eslint/parser@8.67.0(eslint@8.57.1(supports-color@8.1.1))(supports-color@8.1.1)(typescript@5.9.3))(eslint@8.57.1(supports-color@8.1.1))(supports-color@8.1.1)(typescript@5.9.3)
@@ -4201,16 +4235,16 @@ importers:
         version: 8.67.0(eslint@8.57.1(supports-color@8.1.1))(supports-color@8.1.1)(typescript@5.9.3)
       cypress:
         specifier: ^15.6.0
-        version: 15.20.1
+        version: 15.21.2
       cypress-axe:
         specifier: ^1.5.0
-        version: 1.7.0(axe-core@4.13.0)(cypress@15.20.1)
+        version: 1.7.0(axe-core@4.13.0)(cypress@15.21.2)
       cypress-high-resolution:
         specifier: ^1.0.0
         version: 1.0.0(supports-color@8.1.1)
       cypress-mochawesome-reporter:
         specifier: ^4.0.2
-        version: 4.0.2(cypress@15.20.1)(mocha@10.8.2)
+        version: 4.0.2(cypress@15.21.2)(mocha@10.8.2)
       cypress-multi-reporters:
         specifier: ^2.0.5
         version: 2.0.5(mocha@10.8.2)(supports-color@8.1.1)
@@ -4278,23 +4312,23 @@ importers:
         specifier: workspace:*
         version: link:../ui-core
       '@patternfly/react-core':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-icons':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-styles':
-        specifier: 6.6.1
-        version: 6.6.1
+        specifier: 6.7.0
+        version: 6.7.0
       '@patternfly/react-table':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-tokens':
-        specifier: 6.6.1
-        version: 6.6.1
+        specifier: 6.7.0
+        version: 6.7.0
       '@patternfly/react-topology':
-        specifier: ~6.6.0
-        version: 6.6.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       react:
         specifier: ^18
         version: 18.3.1
@@ -4369,6 +4403,9 @@ importers:
       '@emotion/styled':
         specifier: ^11.14.0
         version: 11.14.1(@emotion/react@11.14.0(@types/react@18.3.31)(react@18.3.1)(supports-color@8.1.1))(@types/react@18.3.31)(react@18.3.1)(supports-color@8.1.1)
+      '@monaco-editor/react':
+        specifier: ^4.7.0
+        version: 4.7.0(monaco-editor@0.56.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@odh-dashboard/analytics':
         specifier: workspace:*
         version: link:../../analytics
@@ -4376,23 +4413,23 @@ importers:
         specifier: ^5.0.1
         version: 5.0.1(react@18.3.1)
       '@patternfly/chatbot':
-        specifier: ~6.7.1
-        version: 6.7.1(@monaco-editor/react@4.7.0(monaco-editor@0.54.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(@types/react@18.3.31)(monaco-editor@0.54.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(supports-color@8.1.1)
+        specifier: ~6.9.0
+        version: 6.9.0(@monaco-editor/react@4.7.0(monaco-editor@0.56.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(@types/react@18.3.31)(monaco-editor@0.56.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(supports-color@8.1.1)
       '@patternfly/react-code-editor':
-        specifier: 6.6.1
-        version: 6.6.1(monaco-editor@0.54.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(monaco-editor@0.56.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-core':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-icons':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-styles':
-        specifier: 6.6.1
-        version: 6.6.1
+        specifier: 6.7.0
+        version: 6.7.0
       '@patternfly/react-templates':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@tanstack/react-query':
         specifier: ^5.62.0
         version: 5.101.4(react@18.3.1)
@@ -4565,7 +4602,7 @@ importers:
         version: 7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1)
       '@cypress/code-coverage':
         specifier: ^3.14.1
-        version: 3.14.7(@babel/core@7.29.7(supports-color@8.1.1))(@babel/preset-env@7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(babel-loader@10.1.1(@babel/core@7.29.7(supports-color@8.1.1))(@rspack/core@2.2.4(@module-federation/runtime-tools@2.8.2))(webpack@5.104.1))(cypress@15.20.1)(supports-color@8.1.1)(webpack@5.104.1)
+        version: 3.14.7(@babel/core@7.29.7(supports-color@8.1.1))(@babel/preset-env@7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(babel-loader@10.1.1(@babel/core@7.29.7(supports-color@8.1.1))(@rspack/core@2.2.4(@module-federation/runtime-tools@2.8.2))(webpack@5.104.1))(cypress@15.21.2)(supports-color@8.1.1)(webpack@5.104.1)
       '@cypress/webpack-preprocessor':
         specifier: ^6.0.4
         version: 6.0.4(@babel/core@7.29.7(supports-color@8.1.1))(@babel/preset-env@7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(babel-loader@10.1.1(@babel/core@7.29.7(supports-color@8.1.1))(@rspack/core@2.2.4(@module-federation/runtime-tools@2.8.2))(webpack@5.104.1))(supports-color@8.1.1)(webpack@5.104.1)
@@ -4589,16 +4626,16 @@ importers:
         version: 8.67.0(eslint@8.57.1(supports-color@8.1.1))(supports-color@8.1.1)(typescript@5.9.3)
       cypress:
         specifier: ^15.6.0
-        version: 15.20.1
+        version: 15.21.2
       cypress-axe:
         specifier: ^1.5.0
-        version: 1.7.0(axe-core@4.13.0)(cypress@15.20.1)
+        version: 1.7.0(axe-core@4.13.0)(cypress@15.21.2)
       cypress-high-resolution:
         specifier: ^1.0.0
         version: 1.0.0(supports-color@8.1.1)
       cypress-mochawesome-reporter:
         specifier: ^3.8.2
-        version: 3.8.4(cypress@15.20.1)(mocha@10.8.2)
+        version: 3.8.4(cypress@15.21.2)(mocha@10.8.2)
       cypress-multi-reporters:
         specifier: ^2.0.5
         version: 2.0.5(mocha@10.8.2)(supports-color@8.1.1)
@@ -4681,14 +4718,14 @@ importers:
         specifier: workspace:*
         version: link:../ui-core
       '@patternfly/react-charts':
-        specifier: ^8
-        version: 8.5.1(echarts@5.6.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(victory-area@37.3.6(react@18.3.1))(victory-axis@37.3.6(react@18.3.1))(victory-bar@37.3.6(react@18.3.1))(victory-box-plot@37.3.6(react@18.3.1))(victory-chart@37.3.6(react@18.3.1))(victory-core@37.3.6(react@18.3.1))(victory-create-container@37.3.6(react@18.3.1))(victory-cursor-container@37.3.6(react@18.3.1))(victory-group@37.3.6(react@18.3.1))(victory-legend@37.3.6(react@18.3.1))(victory-line@37.3.6(react@18.3.1))(victory-pie@37.3.6(react@18.3.1))(victory-scatter@37.3.6(react@18.3.1))(victory-stack@37.3.6(react@18.3.1))(victory-tooltip@37.3.6(react@18.3.1))(victory-voronoi-container@37.3.6(react@18.3.1))(victory-zoom-container@37.3.6(react@18.3.1))
+        specifier: 8.7.0
+        version: 8.7.0(echarts@5.6.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(victory-area@37.3.6(react@18.3.1))(victory-axis@37.3.6(react@18.3.1))(victory-bar@37.3.6(react@18.3.1))(victory-box-plot@37.3.6(react@18.3.1))(victory-chart@37.3.6(react@18.3.1))(victory-core@37.3.6(react@18.3.1))(victory-create-container@37.3.6(react@18.3.1))(victory-cursor-container@37.3.6(react@18.3.1))(victory-group@37.3.6(react@18.3.1))(victory-legend@37.3.6(react@18.3.1))(victory-line@37.3.6(react@18.3.1))(victory-pie@37.3.6(react@18.3.1))(victory-scatter@37.3.6(react@18.3.1))(victory-stack@37.3.6(react@18.3.1))(victory-tooltip@37.3.6(react@18.3.1))(victory-voronoi-container@37.3.6(react@18.3.1))(victory-zoom-container@37.3.6(react@18.3.1))
       '@patternfly/react-core':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-icons':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       echarts:
         specifier: ^5.6.0
         version: 5.6.0
@@ -4733,14 +4770,14 @@ importers:
         specifier: 5.0.1
         version: 5.0.1(@openshift/dynamic-plugin-sdk-extensions@1.4.1(@openshift/dynamic-plugin-sdk@5.0.1(react@18.3.1))(react-redux@8.1.3(@types/react-dom@18.3.7(@types/react@18.3.31))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(redux@4.2.1))(react-router@7.18.3(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(react@18.3.1)(redux@4.2.1))(@openshift/dynamic-plugin-sdk@5.0.1(react@18.3.1))(react-redux@8.1.3(@types/react-dom@18.3.7(@types/react@18.3.31))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(redux@4.2.1))(react@18.3.1)(redux-thunk@2.4.2(redux@4.2.1))(redux@4.2.1)
       '@patternfly/react-core':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-icons':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-table':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       lodash-es:
         specifier: ^4.17.21
         version: 4.18.1
@@ -4886,8 +4923,8 @@ importers:
         specifier: 5.0.1
         version: 5.0.1(@openshift/dynamic-plugin-sdk-extensions@1.4.1(@openshift/dynamic-plugin-sdk@5.0.1(react@18.3.1))(react-redux@8.1.3(@types/react-dom@18.3.7(@types/react@18.3.31))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(redux@4.2.1))(react-router@7.18.3(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(react@18.3.1)(redux@4.2.1))(@openshift/dynamic-plugin-sdk@5.0.1(react@18.3.1))(react-redux@8.1.3(@types/react-dom@18.3.7(@types/react@18.3.31))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(redux@4.2.1))(react@18.3.1)(redux-thunk@2.4.2(redux@4.2.1))(redux@4.2.1)
       '@patternfly/react-core':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       react:
         specifier: ^18
         version: 18.3.1
@@ -4933,7 +4970,7 @@ importers:
         version: 1.3.6(@types/chai@5.0.1)
       cypress-plugin-steps:
         specifier: ^1.1.1
-        version: 1.2.1(cypress@15.20.1)
+        version: 1.2.1(cypress@15.21.2)
 
   packages/llmd-serving:
     dependencies:
@@ -4968,8 +5005,8 @@ importers:
         specifier: 5.0.1
         version: 5.0.1(@openshift/dynamic-plugin-sdk-extensions@1.4.1(@openshift/dynamic-plugin-sdk@5.0.1(react@18.3.1))(react-redux@8.1.3(@types/react-dom@18.3.7(@types/react@18.3.31))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(redux@4.2.1))(react-router@7.18.3(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(react@18.3.1)(redux@4.2.1))(@openshift/dynamic-plugin-sdk@5.0.1(react@18.3.1))(react-redux@8.1.3(@types/react-dom@18.3.7(@types/react@18.3.31))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(redux@4.2.1))(react@18.3.1)(redux-thunk@2.4.2(redux@4.2.1))(redux@4.2.1)
       '@patternfly/react-core':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       react:
         specifier: ^18
         version: 18.3.1
@@ -5018,7 +5055,7 @@ importers:
         version: 1.3.6(@types/chai@5.0.1)
       cypress-plugin-steps:
         specifier: ^1.1.1
-        version: 1.2.1(cypress@15.20.1)
+        version: 1.2.1(cypress@15.21.2)
 
   packages/maas:
     dependencies:
@@ -5062,36 +5099,39 @@ importers:
       '@emotion/styled':
         specifier: ^11.14.0
         version: 11.14.1(@emotion/react@11.14.0(@types/react@18.3.31)(react@18.3.1)(supports-color@8.1.1))(@types/react@18.3.31)(react@18.3.1)(supports-color@8.1.1)
+      '@monaco-editor/react':
+        specifier: ^4.7.0
+        version: 4.7.0(monaco-editor@0.56.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@odh-dashboard/analytics':
         specifier: workspace:*
         version: link:../../analytics
       '@patternfly/patternfly':
-        specifier: 6.6.1
-        version: 6.6.1
+        specifier: 6.7.0
+        version: 6.7.0
       '@patternfly/react-code-editor':
-        specifier: 6.6.1
-        version: 6.6.1(monaco-editor@0.54.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(monaco-editor@0.56.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-core':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-icons':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-styles':
-        specifier: 6.6.1
-        version: 6.6.1
+        specifier: 6.7.0
+        version: 6.7.0
       '@patternfly/react-table':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-templates':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       classnames:
         specifier: ^2.2.6
         version: 2.5.1
       dompurify:
-        specifier: ^3.4.8
-        version: 3.4.16
+        specifier: ^3.4.17
+        version: 3.5.0
       lodash-es:
         specifier: ^4.17.15
         version: 4.18.1
@@ -5282,13 +5322,13 @@ importers:
         version: 7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1)
       '@cypress/code-coverage':
         specifier: ^3.14.7
-        version: 3.14.7(@babel/core@7.29.7(supports-color@8.1.1))(@babel/preset-env@7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(babel-loader@10.1.1(@babel/core@7.29.7(supports-color@8.1.1))(@rspack/core@2.2.4(@module-federation/runtime-tools@2.8.2))(webpack@5.104.1))(cypress@15.20.1)(supports-color@8.1.1)(webpack@5.104.1)
+        version: 3.14.7(@babel/core@7.29.7(supports-color@8.1.1))(@babel/preset-env@7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(babel-loader@10.1.1(@babel/core@7.29.7(supports-color@8.1.1))(@rspack/core@2.2.4(@module-federation/runtime-tools@2.8.2))(webpack@5.104.1))(cypress@15.21.2)(supports-color@8.1.1)(webpack@5.104.1)
       '@cypress/webpack-preprocessor':
         specifier: ^6.0.4
         version: 6.0.4(@babel/core@7.29.7(supports-color@8.1.1))(@babel/preset-env@7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(babel-loader@10.1.1(@babel/core@7.29.7(supports-color@8.1.1))(@rspack/core@2.2.4(@module-federation/runtime-tools@2.8.2))(webpack@5.104.1))(supports-color@8.1.1)(webpack@5.104.1)
       '@testing-library/cypress':
         specifier: ^10.0.3
-        version: 10.1.3(cypress@15.20.1)
+        version: 10.1.3(cypress@15.21.2)
       '@typescript-eslint/eslint-plugin':
         specifier: ^8.31.1
         version: 8.67.0(@typescript-eslint/parser@8.67.0(eslint@8.57.1(supports-color@8.1.1))(supports-color@8.1.1)(typescript@5.9.3))(eslint@8.57.1(supports-color@8.1.1))(supports-color@8.1.1)(typescript@5.9.3)
@@ -5297,16 +5337,16 @@ importers:
         version: 8.67.0(eslint@8.57.1(supports-color@8.1.1))(supports-color@8.1.1)(typescript@5.9.3)
       cypress:
         specifier: ^15.6.0
-        version: 15.20.1
+        version: 15.21.2
       cypress-axe:
         specifier: ^1.5.0
-        version: 1.7.0(axe-core@4.13.0)(cypress@15.20.1)
+        version: 1.7.0(axe-core@4.13.0)(cypress@15.21.2)
       cypress-high-resolution:
         specifier: ^1.0.0
         version: 1.0.0(supports-color@8.1.1)
       cypress-mochawesome-reporter:
         specifier: ^4.0.2
-        version: 4.0.2(cypress@15.20.1)(mocha@10.8.2)
+        version: 4.0.2(cypress@15.21.2)(mocha@10.8.2)
       cypress-multi-reporters:
         specifier: ^2.0.5
         version: 2.0.5(mocha@10.8.2)(supports-color@8.1.1)
@@ -5383,12 +5423,12 @@ importers:
 
   packages/mlflow-embedded:
     dependencies:
-      '@odh-dashboard/analytics':
-        specifier: workspace:*
-        version: link:../analytics
       '@module-federation/runtime':
         specifier: '>=0.15.0'
         version: 0.24.1
+      '@odh-dashboard/analytics':
+        specifier: workspace:*
+        version: link:../analytics
       '@odh-dashboard/internal':
         specifier: workspace:*
         version: link:../../frontend/src
@@ -5408,11 +5448,11 @@ importers:
         specifier: ^5
         version: 5.0.1(react@18.3.1)
       '@patternfly/react-core':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-icons':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       js-yaml:
         specifier: 4.3.2
         version: 4.3.2
@@ -5450,33 +5490,36 @@ importers:
       '@emotion/styled':
         specifier: ^11.14.0
         version: 11.14.1(@emotion/react@11.14.0(@types/react@18.3.31)(react@18.3.1)(supports-color@8.1.1))(@types/react@18.3.31)(react@18.3.1)(supports-color@8.1.1)
+      '@monaco-editor/react':
+        specifier: ^4.7.0
+        version: 4.7.0(monaco-editor@0.56.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/patternfly':
-        specifier: 6.6.1
-        version: 6.6.1
+        specifier: 6.7.0
+        version: 6.7.0
       '@patternfly/react-code-editor':
-        specifier: 6.6.1
-        version: 6.6.1(monaco-editor@0.54.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(monaco-editor@0.56.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-core':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-icons':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-styles':
-        specifier: 6.6.1
-        version: 6.6.1
+        specifier: 6.7.0
+        version: 6.7.0
       '@patternfly/react-table':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-templates':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       classnames:
         specifier: ^2.2.6
         version: 2.5.1
       dompurify:
-        specifier: ^3.4.8
-        version: 3.4.16
+        specifier: ^3.4.17
+        version: 3.5.0
       lodash-es:
         specifier: ^4.17.15
         version: 4.18.1
@@ -5661,13 +5704,13 @@ importers:
         version: 7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1)
       '@cypress/code-coverage':
         specifier: ^3.14.7
-        version: 3.14.7(@babel/core@7.29.7(supports-color@8.1.1))(@babel/preset-env@7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(babel-loader@10.1.1(@babel/core@7.29.7(supports-color@8.1.1))(@rspack/core@2.2.4(@module-federation/runtime-tools@2.8.2))(webpack@5.104.1))(cypress@15.20.1)(supports-color@8.1.1)(webpack@5.104.1)
+        version: 3.14.7(@babel/core@7.29.7(supports-color@8.1.1))(@babel/preset-env@7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(babel-loader@10.1.1(@babel/core@7.29.7(supports-color@8.1.1))(@rspack/core@2.2.4(@module-federation/runtime-tools@2.8.2))(webpack@5.104.1))(cypress@15.21.2)(supports-color@8.1.1)(webpack@5.104.1)
       '@cypress/webpack-preprocessor':
         specifier: ^6.0.4
         version: 6.0.4(@babel/core@7.29.7(supports-color@8.1.1))(@babel/preset-env@7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(babel-loader@10.1.1(@babel/core@7.29.7(supports-color@8.1.1))(@rspack/core@2.2.4(@module-federation/runtime-tools@2.8.2))(webpack@5.104.1))(supports-color@8.1.1)(webpack@5.104.1)
       '@testing-library/cypress':
         specifier: ^10.0.3
-        version: 10.1.3(cypress@15.20.1)
+        version: 10.1.3(cypress@15.21.2)
       '@typescript-eslint/eslint-plugin':
         specifier: ^8.31.1
         version: 8.67.0(@typescript-eslint/parser@8.67.0(eslint@8.57.1(supports-color@8.1.1))(supports-color@8.1.1)(typescript@5.9.3))(eslint@8.57.1(supports-color@8.1.1))(supports-color@8.1.1)(typescript@5.9.3)
@@ -5676,16 +5719,16 @@ importers:
         version: 8.67.0(eslint@8.57.1(supports-color@8.1.1))(supports-color@8.1.1)(typescript@5.9.3)
       cypress:
         specifier: ^15.6.0
-        version: 15.20.1
+        version: 15.21.2
       cypress-axe:
         specifier: ^1.5.0
-        version: 1.7.0(axe-core@4.13.0)(cypress@15.20.1)
+        version: 1.7.0(axe-core@4.13.0)(cypress@15.21.2)
       cypress-high-resolution:
         specifier: ^1.0.0
         version: 1.0.0(supports-color@8.1.1)
       cypress-mochawesome-reporter:
         specifier: ^4.0.2
-        version: 4.0.2(cypress@15.20.1)(mocha@10.8.2)
+        version: 4.0.2(cypress@15.21.2)(mocha@10.8.2)
       cypress-multi-reporters:
         specifier: ^2.0.5
         version: 2.0.5(mocha@10.8.2)(supports-color@8.1.1)
@@ -5759,11 +5802,11 @@ importers:
         specifier: ^5
         version: 5.0.1(react@18.3.1)
       '@patternfly/react-core':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-icons':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       react:
         specifier: ^18
         version: 18.3.1
@@ -5789,12 +5832,12 @@ importers:
 
   packages/model-serving:
     dependencies:
+      '@monaco-editor/react':
+        specifier: ^4.7.0
+        version: 4.7.0(monaco-editor@0.56.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@odh-dashboard/analytics':
         specifier: workspace:*
         version: link:../analytics
-      '@monaco-editor/react':
-        specifier: ^4.7.0
-        version: 4.7.0(monaco-editor@0.54.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@odh-dashboard/foundation':
         specifier: workspace:*
         version: link:../foundation
@@ -5820,17 +5863,17 @@ importers:
         specifier: 5.0.1
         version: 5.0.1(@openshift/dynamic-plugin-sdk-extensions@1.4.1(@openshift/dynamic-plugin-sdk@5.0.1(react@18.3.1))(react-redux@8.1.3(@types/react-dom@18.3.7(@types/react@18.3.31))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(redux@4.2.1))(react-router@7.18.3(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(react@18.3.1)(redux@4.2.1))(@openshift/dynamic-plugin-sdk@5.0.1(react@18.3.1))(react-redux@8.1.3(@types/react-dom@18.3.7(@types/react@18.3.31))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(redux@4.2.1))(react@18.3.1)(redux-thunk@2.4.2(redux@4.2.1))(redux@4.2.1)
       '@patternfly/react-code-editor':
-        specifier: 6.6.1
-        version: 6.6.1(monaco-editor@0.54.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(monaco-editor@0.56.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-core':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-icons':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-table':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       axios:
         specifier: ^1.17.0
         version: 1.20.0(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)
@@ -5838,11 +5881,11 @@ importers:
         specifier: ^4.18.1
         version: 4.18.1
       monaco-editor:
-        specifier: ^0.54.0
-        version: 0.54.0
+        specifier: ^0.56.0
+        version: 0.56.0
       monaco-yaml:
         specifier: ^5.5.1
-        version: 5.5.1(monaco-editor@0.54.0)
+        version: 5.5.1(monaco-editor@0.56.0)
       react:
         specifier: ^18
         version: 18.3.1
@@ -5907,13 +5950,13 @@ importers:
         version: 1.3.6(@types/chai@5.0.1)
       cypress-plugin-steps:
         specifier: ^1.1.1
-        version: 1.2.1(cypress@15.20.1)
+        version: 1.2.1(cypress@15.21.2)
 
   packages/model-serving/frontend:
     dependencies:
       '@monaco-editor/react':
         specifier: ^4.7.0
-        version: 4.7.0(monaco-editor@0.54.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        version: 4.7.0(monaco-editor@0.56.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@openshift/dynamic-plugin-sdk':
         specifier: ^5.0.1
         version: 5.0.1(react@18.3.1)
@@ -5921,17 +5964,17 @@ importers:
         specifier: 5.0.1
         version: 5.0.1(@openshift/dynamic-plugin-sdk-extensions@1.4.1(@openshift/dynamic-plugin-sdk@5.0.1(react@18.3.1))(react-redux@8.1.3(@types/react-dom@18.3.7(@types/react@18.3.31))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(redux@4.2.1))(react-router@7.18.3(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(react@18.3.1)(redux@4.2.1))(@openshift/dynamic-plugin-sdk@5.0.1(react@18.3.1))(react-redux@8.1.3(@types/react-dom@18.3.7(@types/react@18.3.31))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(redux@4.2.1))(react@18.3.1)(redux-thunk@2.4.2(redux@4.2.1))(redux@4.2.1)
       '@patternfly/patternfly':
-        specifier: 6.6.1
-        version: 6.6.1
+        specifier: 6.7.0
+        version: 6.7.0
       '@patternfly/react-core':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-icons':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-table':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       react:
         specifier: ^18
         version: 18.3.1
@@ -6089,13 +6132,13 @@ importers:
         version: 7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1)
       '@cypress/code-coverage':
         specifier: ^3.14.7
-        version: 3.14.7(@babel/core@7.29.7(supports-color@8.1.1))(@babel/preset-env@7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(babel-loader@10.1.1(@babel/core@7.29.7(supports-color@8.1.1))(@rspack/core@2.2.4(@module-federation/runtime-tools@2.8.2))(webpack@5.104.1))(cypress@15.20.1)(supports-color@8.1.1)(webpack@5.104.1)
+        version: 3.14.7(@babel/core@7.29.7(supports-color@8.1.1))(@babel/preset-env@7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(babel-loader@10.1.1(@babel/core@7.29.7(supports-color@8.1.1))(@rspack/core@2.2.4(@module-federation/runtime-tools@2.8.2))(webpack@5.104.1))(cypress@15.21.2)(supports-color@8.1.1)(webpack@5.104.1)
       '@cypress/webpack-preprocessor':
         specifier: ^6.0.4
         version: 6.0.4(@babel/core@7.29.7(supports-color@8.1.1))(@babel/preset-env@7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(babel-loader@10.1.1(@babel/core@7.29.7(supports-color@8.1.1))(@rspack/core@2.2.4(@module-federation/runtime-tools@2.8.2))(webpack@5.104.1))(supports-color@8.1.1)(webpack@5.104.1)
       '@testing-library/cypress':
         specifier: ^10.0.3
-        version: 10.1.3(cypress@15.20.1)
+        version: 10.1.3(cypress@15.21.2)
       '@typescript-eslint/eslint-plugin':
         specifier: ^8.31.1
         version: 8.67.0(@typescript-eslint/parser@8.67.0(eslint@8.57.1(supports-color@8.1.1))(supports-color@8.1.1)(typescript@5.9.3))(eslint@8.57.1(supports-color@8.1.1))(supports-color@8.1.1)(typescript@5.9.3)
@@ -6104,10 +6147,10 @@ importers:
         version: 8.67.0(eslint@8.57.1(supports-color@8.1.1))(supports-color@8.1.1)(typescript@5.9.3)
       cypress:
         specifier: ^15.16.0
-        version: 15.20.1
+        version: 15.21.2
       cypress-axe:
         specifier: ^1.5.0
-        version: 1.7.0(axe-core@4.13.0)(cypress@15.20.1)
+        version: 1.7.0(axe-core@4.13.0)(cypress@15.21.2)
       cypress-high-resolution:
         specifier: ^1.0.0
         version: 1.0.0(supports-color@8.1.1)
@@ -6178,20 +6221,20 @@ importers:
         specifier: 5.0.1
         version: 5.0.1(@openshift/dynamic-plugin-sdk-extensions@1.4.1(@openshift/dynamic-plugin-sdk@5.0.1(react@18.3.1))(react-redux@8.1.3(@types/react-dom@18.3.7(@types/react@18.3.31))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(redux@4.2.1))(react-router@7.18.3(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(react@18.3.1)(redux@4.2.1))(@openshift/dynamic-plugin-sdk@5.0.1(react@18.3.1))(react-redux@8.1.3(@types/react-dom@18.3.7(@types/react@18.3.31))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(redux@4.2.1))(react@18.3.1)(redux-thunk@2.4.2(redux@4.2.1))(redux@4.2.1)
       '@patternfly/react-core':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-icons':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-log-viewer':
         specifier: ^6
         version: 6.5.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-table':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-tokens':
-        specifier: 6.6.1
-        version: 6.6.1
+        specifier: 6.7.0
+        version: 6.7.0
       react:
         specifier: ^18
         version: 18.3.1
@@ -6251,11 +6294,11 @@ importers:
         specifier: 5.0.1
         version: 5.0.1(@openshift/dynamic-plugin-sdk-extensions@1.4.1(@openshift/dynamic-plugin-sdk@5.0.1(react@18.3.1))(react-redux@8.1.3(@types/react-dom@18.3.7(@types/react@18.3.31))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(redux@4.2.1))(react-router@7.18.3(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(react@18.3.1)(redux@4.2.1))(@openshift/dynamic-plugin-sdk@5.0.1(react@18.3.1))(react-redux@8.1.3(@types/react-dom@18.3.7(@types/react@18.3.31))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(redux@4.2.1))(react@18.3.1)(redux-thunk@2.4.2(redux@4.2.1))(redux@4.2.1)
       '@patternfly/react-core':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-icons':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       react:
         specifier: ^18
         version: 18.3.1
@@ -6324,11 +6367,11 @@ importers:
         specifier: 5.0.1
         version: 5.0.1(@openshift/dynamic-plugin-sdk-extensions@1.4.1(@openshift/dynamic-plugin-sdk@5.0.1(react@18.3.1))(react-redux@8.1.3(@types/react-dom@18.3.7(@types/react@18.3.31))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(redux@4.2.1))(react-router@7.18.3(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(react@18.3.1)(redux@4.2.1))(@openshift/dynamic-plugin-sdk@5.0.1(react@18.3.1))(react-redux@8.1.3(@types/react-dom@18.3.7(@types/react@18.3.31))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(redux@4.2.1))(react@18.3.1)(redux-thunk@2.4.2(redux@4.2.1))(redux@4.2.1)
       '@patternfly/react-charts':
-        specifier: ^8
-        version: 8.5.1(echarts@5.6.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(victory-area@37.3.6(react@18.3.1))(victory-axis@37.3.6(react@18.3.1))(victory-bar@37.3.6(react@18.3.1))(victory-box-plot@37.3.6(react@18.3.1))(victory-chart@37.3.6(react@18.3.1))(victory-core@37.3.6(react@18.3.1))(victory-create-container@37.3.6(react@18.3.1))(victory-cursor-container@37.3.6(react@18.3.1))(victory-group@37.3.6(react@18.3.1))(victory-legend@37.3.6(react@18.3.1))(victory-line@37.3.6(react@18.3.1))(victory-pie@37.3.6(react@18.3.1))(victory-scatter@37.3.6(react@18.3.1))(victory-stack@37.3.6(react@18.3.1))(victory-tooltip@37.3.6(react@18.3.1))(victory-voronoi-container@37.3.6(react@18.3.1))(victory-zoom-container@37.3.6(react@18.3.1))
+        specifier: 8.7.0
+        version: 8.7.0(echarts@5.6.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(victory-area@37.3.6(react@18.3.1))(victory-axis@37.3.6(react@18.3.1))(victory-bar@37.3.6(react@18.3.1))(victory-box-plot@37.3.6(react@18.3.1))(victory-chart@37.3.6(react@18.3.1))(victory-core@37.3.6(react@18.3.1))(victory-create-container@37.3.6(react@18.3.1))(victory-cursor-container@37.3.6(react@18.3.1))(victory-group@37.3.6(react@18.3.1))(victory-legend@37.3.6(react@18.3.1))(victory-line@37.3.6(react@18.3.1))(victory-pie@37.3.6(react@18.3.1))(victory-scatter@37.3.6(react@18.3.1))(victory-stack@37.3.6(react@18.3.1))(victory-tooltip@37.3.6(react@18.3.1))(victory-voronoi-container@37.3.6(react@18.3.1))(victory-zoom-container@37.3.6(react@18.3.1))
       '@patternfly/react-core':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@perses-dev/components':
         specifier: ^0.54.0-beta.10
         version: 0.54.0(b91eebfe7fcdaeb9c33f3c676f726676)
@@ -6384,6 +6427,12 @@ importers:
       '@odh-dashboard/tsconfig':
         specifier: workspace:*
         version: link:../tsconfig
+      '@types/js-yaml':
+        specifier: ^4.0.9
+        version: 4.0.9
+      js-yaml:
+        specifier: 4.3.2
+        version: 4.3.2
 
   packages/plugin-core:
     dependencies:
@@ -6400,8 +6449,8 @@ importers:
         specifier: ^5
         version: 5.0.1(react@18.3.1)
       '@patternfly/react-core':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       lodash-es:
         specifier: ^4.18.1
         version: 4.18.1
@@ -6484,20 +6533,20 @@ importers:
         specifier: 5.0.1
         version: 5.0.1(@openshift/dynamic-plugin-sdk-extensions@1.4.1(@openshift/dynamic-plugin-sdk@5.0.1(react@18.3.1))(react-redux@8.1.3(@types/react-dom@18.3.7(@types/react@18.3.31))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(redux@4.2.1))(react-router@7.18.3(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(react@18.3.1)(redux@4.2.1))(@openshift/dynamic-plugin-sdk@5.0.1(react@18.3.1))(react-redux@8.1.3(@types/react-dom@18.3.7(@types/react@18.3.31))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(redux@4.2.1))(react@18.3.1)(redux-thunk@2.4.2(redux@4.2.1))(redux@4.2.1)
       '@patternfly/react-core':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-icons':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-styles':
-        specifier: 6.6.1
-        version: 6.6.1
+        specifier: 6.7.0
+        version: 6.7.0
       '@patternfly/react-table':
-        specifier: 6.6.1
-        version: 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 6.7.0
+        version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-tokens':
-        specifier: 6.6.1
-        version: 6.6.1
+        specifier: 6.7.0
+        version: 6.7.0
       axios:
         specifier: ^1.17.0
         version: 1.20.0(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)
@@ -8927,21 +8976,21 @@ packages:
     resolution: {integrity: sha512-7FNeNl8NCE7aINx7WXiKQrPYZWC/hvrTsmk6zmxbI7LTXE7hVek/n8AfVgpe2y82zl3w0HvCHN0bVKMBoJcC0w==}
     engines: {node: '>= 10.0.0'}
 
-  '@patternfly/chatbot@6.7.1':
-    resolution: {integrity: sha512-tncpwpECXzy8CsGwxB5o8eyuOa/XXUEgr4EeQ1sXXeAcT3AUr4NXTtGVmaQLbb9tM7RsoD347+iIadmQyXoZwQ==}
+  '@patternfly/chatbot@6.9.0':
+    resolution: {integrity: sha512-uQVVPe7ex5f0ZXvesUY0VOyhRNead6/17BGb8OVAjBtbFcFiDnjhkUoCOOVBU11QDnUIm28HbADjkNu/zG95Eg==}
     peerDependencies:
       '@monaco-editor/react': ^4.7.0
-      monaco-editor: ^0.54.0
+      monaco-editor: ^0.56.0
       react: ^18 || ^19
       react-dom: ^18 || ^19
 
-  '@patternfly/patternfly@6.6.1':
-    resolution: {integrity: sha512-8P9C1TmFk5y5s2/1XVjmP9JmSyDXDiNBwPZewhPizULtqlaRu+Evljx/X1HTSFrCNY0qgI1uDKy+NXiorIniyA==}
+  '@patternfly/patternfly@6.7.0':
+    resolution: {integrity: sha512-jV7bPxypppPtZA1XaJOz/uZsrIy2TA6Av18PLqAbHpZXDtzyHmFUEk3Sl21dQXEJmlMqniOh5Pv/6PHmmamJ9w==}
 
   '@patternfly/quickstarts@6.6.0':
     resolution: {integrity: sha512-4NQQknw5HHqTJdBQxsdpfR0KNl6aRP34HmAjs8EcBcf3jfQNBU1Tkv1DRuEo6bpOlushtsCWtBrbcljZYaaZLg==}
     peerDependencies:
-      '@patternfly/react-core': 6.6.1
+      '@patternfly/react-core': 6.7.0
       marked: ^15.0.6
       react: ^17 || ^18 || ^19
       react-dom: ^17 || ^18 || ^19
@@ -8952,8 +9001,8 @@ packages:
       react: ^17 || ^18 || ^19
       react-dom: ^17 || ^18 || ^19
 
-  '@patternfly/react-charts@8.5.1':
-    resolution: {integrity: sha512-3PUeicoG1dAcAP0TW425H0rPML3MP3DHkWH4WkguOLQgmpgRfDdRWa+ePKc2K7U1cOLl8hpQm1CVMhyamePBQw==}
+  '@patternfly/react-charts@8.7.0':
+    resolution: {integrity: sha512-aaWAsBkaEhBOt2WsJ0MVYtaCfZACP1dJHp3O/HCAPa21fMi5Qlu6te0a2KkUeV7pYtL0jqjfI2d+j1g6UFydSw==}
     peerDependencies:
       echarts: ^5.6.0 || ^6.0.0
       react: ^17 || ^18 || ^19
@@ -9013,69 +9062,8 @@ packages:
       victory-zoom-container:
         optional: true
 
-  '@patternfly/react-charts@8.6.1':
-    resolution: {integrity: sha512-HkYmBanA3KmP/+dw3sbCGITjCif+r1EDzYcfjzLUUshllp55zBMv4UraEpV+pSwSv3fz1SfMQm7Dt5UXL0CWzA==}
-    peerDependencies:
-      echarts: ^5.6.0 || ^6.0.0
-      react: ^17 || ^18 || ^19
-      react-dom: ^17 || ^18 || ^19
-      victory-area: ^37.3.6
-      victory-axis: ^37.3.6
-      victory-bar: ^37.3.6
-      victory-box-plot: ^37.3.6
-      victory-chart: ^37.3.6
-      victory-core: ^37.3.6
-      victory-create-container: ^37.3.6
-      victory-cursor-container: ^37.3.6
-      victory-group: ^37.3.6
-      victory-legend: ^37.3.6
-      victory-line: ^37.3.6
-      victory-pie: ^37.3.6
-      victory-scatter: ^37.3.6
-      victory-stack: ^37.3.6
-      victory-tooltip: ^37.3.6
-      victory-voronoi-container: ^37.3.6
-      victory-zoom-container: ^37.3.6
-    peerDependenciesMeta:
-      echarts:
-        optional: true
-      victory-area:
-        optional: true
-      victory-axis:
-        optional: true
-      victory-bar:
-        optional: true
-      victory-box-plot:
-        optional: true
-      victory-chart:
-        optional: true
-      victory-core:
-        optional: true
-      victory-create-container:
-        optional: true
-      victory-cursor-container:
-        optional: true
-      victory-group:
-        optional: true
-      victory-legend:
-        optional: true
-      victory-line:
-        optional: true
-      victory-pie:
-        optional: true
-      victory-scatter:
-        optional: true
-      victory-stack:
-        optional: true
-      victory-tooltip:
-        optional: true
-      victory-voronoi-container:
-        optional: true
-      victory-zoom-container:
-        optional: true
-
-  '@patternfly/react-code-editor@6.6.1':
-    resolution: {integrity: sha512-iHWbXsGTB179qmVLPTJCkYBqANAHqD37twiJ5jpfwZrH8HtJGuEECwoZE/obUh9rc73tkC1FIFrCUdCwh6Y/Ug==}
+  '@patternfly/react-code-editor@6.7.0':
+    resolution: {integrity: sha512-ek2cTkKbEZktiOw5yT1S8vLUkl8PElcLxWJpf2taDxwPlxYLRgx1FGR3EUd+laCDbqQxqOQPOa9iWA8sQORD2w==}
     peerDependencies:
       react: ^17 || ^18 || ^19
       react-dom: ^17 || ^18 || ^19
@@ -9083,24 +9071,24 @@ packages:
   '@patternfly/react-component-groups@6.7.0':
     resolution: {integrity: sha512-uBxJel7Vi7gV/yRgxCfDMI3ztnK8L0SHUU2AVYomAjCs/zEXu9B9thqlYJaRgCTxD3B29Ne43cAx3Ysux33+qQ==}
     peerDependencies:
-      '@patternfly/react-drag-drop': 6.6.1
+      '@patternfly/react-drag-drop': 6.7.0
       react: ^17 || ^18 || ^19
       react-dom: ^17 || ^18 || ^19
 
-  '@patternfly/react-core@6.6.1':
-    resolution: {integrity: sha512-1XEBj+RllMnx+nQNaQaEH08umNdW1/HoqiNiZVBrVACI7GAGqjNR/NOWCbfl3p/o6OggD3M3mlJPhCMmcoOaGg==}
+  '@patternfly/react-core@6.7.0':
+    resolution: {integrity: sha512-3C256WUiQ3GzFdCKyjGCF/JVdp4xngLf0QHASAm1WHrJCPKRDnxgZIgPgvNrOKeficRR6yysQxJGitFk5DAK0A==}
     peerDependencies:
       react: ^17 || ^18 || ^19
       react-dom: ^17 || ^18 || ^19
 
-  '@patternfly/react-drag-drop@6.6.1':
-    resolution: {integrity: sha512-1jTPGwDwaizcZpvTrJSZrBH9ztqyDdWLpdLcvJ2EQA/djKIV+44fBtWWJ1DSF+sKXnOKmh0eGEp3s9wWvInICg==}
+  '@patternfly/react-drag-drop@6.7.0':
+    resolution: {integrity: sha512-SHKAFU7jN97h1nRv6xnN8Nxn33GcyyBqkWBw5TNmF291Sn4406F/zRW3dvbWQbrOCqCBisdnhdZlEKdG5g9bDw==}
     peerDependencies:
       react: ^17 || ^18 || ^19
       react-dom: ^17 || ^18 || ^19
 
-  '@patternfly/react-icons@6.6.1':
-    resolution: {integrity: sha512-EUHnTliMlUMNfaueyGTaNcdCDGN4CjLtQpNdSg6iWcl5oloHtUDEAIltP0nbCWnepMJDoM2YgjMlyjwWlkNzXg==}
+  '@patternfly/react-icons@6.7.0':
+    resolution: {integrity: sha512-dqMuCtQvPKgCX+7JhRjwxF+0S1A0pJ04VPBrpEw4ss6el+1Mp5VHpwYQFUi2iJlt5vEF5NL1eHhnGoVEg7MjEw==}
     peerDependencies:
       react: ^17 || ^18 || ^19
       react-dom: ^17 || ^18 || ^19
@@ -9111,26 +9099,26 @@ packages:
       react: ^17 || ^18 || ^19
       react-dom: ^17 || ^18 || ^19
 
-  '@patternfly/react-styles@6.6.1':
-    resolution: {integrity: sha512-hwByXA4wSpOIBJFtrYUdkFDIqvzHRP5yzvip/NHDlG0y/kXausOh5Z4m00SbTA6t7Hzudw5eU1lf+IOPCm5C6Q==}
+  '@patternfly/react-styles@6.7.0':
+    resolution: {integrity: sha512-qW7ytJYZ/4QZ8bCF31nvoJsgMS6cVxdJL2NUTSAbajwODMf/PBJVKlWEodLCRwHXXQCTpVSvlrY+PLvqYITrAA==}
 
-  '@patternfly/react-table@6.6.1':
-    resolution: {integrity: sha512-owyLpkhFg28nQWkTA3jnhmbe8FOX5vXqZntbrjse4BfdaBTOzsBxPqtBzbf6o214Q8OQBzC2Atgz9C3j0yFscQ==}
+  '@patternfly/react-table@6.7.0':
+    resolution: {integrity: sha512-ygVZtt18flNAaU3CjAvWdMO5zgVT+9NvFYkwrXvEiTKOFV6Vsh7OnP9VGzbv9hfm83eLpG0/LNa2diBogStSeg==}
     peerDependencies:
       react: ^17 || ^18 || ^19
       react-dom: ^17 || ^18 || ^19
 
-  '@patternfly/react-templates@6.6.1':
-    resolution: {integrity: sha512-QpFOE5xFONDNT507hzVCnvpzCLt8j1jXoPBW7WZhgRayeLpZHKgYewOkPZMy9pi6MBf0Q9dybjjX7OC4l/dW/w==}
+  '@patternfly/react-templates@6.7.0':
+    resolution: {integrity: sha512-r4euhJ6X3DR136eez6Aq7IRiBnhMLphRUEYVoA/0TuzGTRZTENszZTGBBNRtKe/znqMEhsDsDX34vy9G2tCWbQ==}
     peerDependencies:
       react: ^17 || ^18 || ^19
       react-dom: ^17 || ^18 || ^19
 
-  '@patternfly/react-tokens@6.6.1':
-    resolution: {integrity: sha512-t7dDEJMnO3QkdIKyjbyKJznVYki9ONZG27Cn/9RXwaM0lDGCrgQEJXy2XoVUCdYhIdXZu+TGSEqXeNFYUyZECg==}
+  '@patternfly/react-tokens@6.7.0':
+    resolution: {integrity: sha512-jH96EUmjSUSTabxkBvxb95Fr+7baMACNlGBSUwOYJJcJQTE2N78lhRf8muoUKBFzpkmzn/w0KThoiBQRD2TdMw==}
 
-  '@patternfly/react-topology@6.6.0':
-    resolution: {integrity: sha512-Ake5kYZMKwhe5DqCo3w4J0aX970wWNdWotwLNq65Ad0hBxnKw3e3FEhjyaw1OJJN+H9L/AV9VazU/u56qYeBZA==}
+  '@patternfly/react-topology@6.7.0':
+    resolution: {integrity: sha512-Zz96x3kHGK3J2X29Qs4zlwsNzaLTMQHZxZC25kHzIe1sA1zns/Fy6NiqefU9ZKIEo7cU9abzMRpBTwk+wJSoEg==}
     peerDependencies:
       react: ^18.3.1
       react-dom: ^17 || ^18 || ^19
@@ -10785,10 +10773,6 @@ packages:
     engines: {node: '>=0.4.0'}
     hasBin: true
 
-  adm-zip@0.6.0:
-    resolution: {integrity: sha512-XleryMhbuksdKtofnWZ9Sk+4CUTbms4Mb/EU32SZwToAyZ5RgVos/ki8n+yr0LWHOGKuakbXTuuYNHLQjhddgg==}
-    engines: {node: '>=14.0'}
-
   adm-zip@0.6.1:
     resolution: {integrity: sha512-Xwrja8nx9e5o2N1my4DsKCeKpdrnACyr1wtbPxBDgGzKzKyE9kRtBFA8mWldI+RVlD7CBZNWY/wQ2+ydwOR6kQ==}
     engines: {node: '>=14.0'}
@@ -11187,14 +11171,14 @@ packages:
     resolution: {integrity: sha512-j//dBVuyacJbvW+tvZ9HuH03fZ46QcaKvvhZickZqtB271DxJ7SNRSNxrV/dZX0085m7hISRZWbzWlJvx/rHSg==}
     engines: {node: '>=14.16'}
 
-  brace-expansion@1.1.18:
-    resolution: {integrity: sha512-Edep/X9fGqVNmzKBVsDYIOtD+z1tuezV70LBjdCst9Tqu76lsnvRiZ6oTic1n+/BIwX6QDGAO94PN4N2SADvtw==}
+  brace-expansion@1.1.22:
+    resolution: {integrity: sha512-CKLDTuSsN0+r1ThM0WkzzBI7dnPI6xEGfa/JnVYIK9JNBA1N1NyPwXVHor//NKD/y3sDxp764sZdLhFK7pH8XQ==}
 
-  brace-expansion@2.1.4:
-    resolution: {integrity: sha512-hGfVzPxthbf3+2yjg/RBs60cB0FhqBS/zvdV/4wn4/BmN0bNMMHPc4V/BbFieqf1TKAGGAHnY4eSjajCl0f2Xg==}
+  brace-expansion@2.1.8:
+    resolution: {integrity: sha512-BnlDzDYQoplTsZSvPi86CNzmbcb07X8ufR8fk1zivaiEJlXJkiq1MQyDCVmlWcsWbj6aWXqHnrwwevbrm/Saig==}
 
-  brace-expansion@5.0.9:
-    resolution: {integrity: sha512-ScQ4IuvIEF1TMlP7Zt+vjJ//9zlPb2SDcxWxM3bk8s6t6GGdJ7KO1dCcTidOPJKePW30LE/2cT7wCyPho9/Wxg==}
+  brace-expansion@5.1.2:
+    resolution: {integrity: sha512-ELhY3JEerIBbhgW+rh0/8glkZAaMqn1x3BAvp3yTULSEGozMK/5PT6WTdBgsdvJqwwmv7MAQNOydfYbvK1Vgfw==}
     engines: {node: 20 || >=22}
 
   braces@3.0.3:
@@ -11412,6 +11396,10 @@ packages:
   chroma-js@3.2.0:
     resolution: {integrity: sha512-os/OippSlX1RlWWr+QDPcGUZs0uoqr32urfxESG9U93lhUfbnlyckte84Q8P1UQY/qth983AS1JONKmLS4T0nw==}
 
+  chrome-remote-interface@0.33.3:
+    resolution: {integrity: sha512-zNnn0prUL86Teru6UCAZ1yU1XeXljHl3gj7OrfPcarEfU62OUU4IujDPdTDW3dAWwRqN3ZMG/Chhkh2gPL/wiw==}
+    hasBin: true
+
   chrome-trace-event@1.0.4:
     resolution: {integrity: sha512-rNjApaLzuwaOTjCiT8lSDdGN1APCiqkChLMJxJPWLunPAt5fy8xgU9/jNOchV84wfIxrA0lRQB7oCT8jrn/wrQ==}
     engines: {node: '>=6.0'}
@@ -11542,6 +11530,9 @@ packages:
     resolution: {integrity: sha512-H+y0Jo/T1RZ9qPP4Eh1pkcQcLRglraJaSLoyOtHxu6AapkjWVCy2Sit1QQ4x3Dng8qDlSsZEet7g5Pq06MvTgw==}
     engines: {node: '>=20'}
 
+  commander@2.11.0:
+    resolution: {integrity: sha512-b0553uYA5YAEGgyYIGYROzKQ7X5RAqedkfjiZxwi0kL1g3bOaBNNZfYkzt/CL0umgD5wc9Jec2FbB98CjkMRvQ==}
+
   commander@2.20.3:
     resolution: {integrity: sha512-GpVkmM8vF2vQUkj2LvZmD35JxeJOLCwJ9cUkugyk2nuhbv3+mJvpLYYt+0+USMxE+oj+ey/lJEnhZw75x/OMcQ==}
 
@@ -11578,8 +11569,8 @@ packages:
     resolution: {integrity: sha512-AF3r7P5dWxL8MxyITRMlORQNaOA2IkAFaTr4k7BUumjPtRpGDTZpl0Pb1XCO6JeDCBdp126Cgs9sMxqSjgYyRg==}
     engines: {node: '>= 0.6'}
 
-  compression@1.8.1:
-    resolution: {integrity: sha512-9mAqGPHLakhCLeNyxPkK4xVo746zQ/czLH1Ky+vkitMnWfWZps8r0qXuwhwizagCRttsL4lfG4pIOvaWLpAP0w==}
+  compression@1.8.2:
+    resolution: {integrity: sha512-o8vI5RE5A6EVVOd9o41jKp41aJom+QTEO/Bx8MYNjexMo/Bv2WOjUfZr+aL0WnYSgymUy6zeguqLTsIhV0gMvQ==}
     engines: {node: '>= 0.8.0'}
 
   concat-map@0.0.1:
@@ -11880,8 +11871,8 @@ packages:
     peerDependencies:
       cypress: '>=10'
 
-  cypress@15.20.1:
-    resolution: {integrity: sha512-7GV3O7vQQG+EVVv9BGs6lCHY49x25jVi/z1+zdjuuq/o3eZeDwmGPJpRYnOWeGvQxTCtkydXWHBPhV8xuGXPLg==}
+  cypress@15.21.2:
+    resolution: {integrity: sha512-LcO9+YBGT0zlLd9+mD6/O30S1GcvJqBFTOCQ+uTd3nwFi+fTvogSskE3W/BWgDd/iHFkJzuIun5fcDl1aVLKRQ==}
     engines: {node: ^20.1.0 || ^22.0.0 || >=24.0.0}
     hasBin: true
 
@@ -12319,8 +12310,8 @@ packages:
     resolution: {integrity: sha512-cgwlv/1iFQiFnU96XXgROh8xTeetsnJiDsTc7TYCLFd9+/WNkIqPTxiM/8pSd8VIrhXGTf1Ny1q1hquVqDJB5w==}
     engines: {node: '>= 4'}
 
-  dompurify@3.4.16:
-    resolution: {integrity: sha512-sqo+pNp3qRhCIpbgRi1y8Tgk27Bo2Ry7w0dC1NBeNTdZChWjz9Xb/KOoZbRP/R6pQZ80Qw8YhXw13hWWBbMRnQ==}
+  dompurify@3.5.0:
+    resolution: {integrity: sha512-LYC0ZkE8P1V42JsRYTwMdme/2ET8SpOc5AA2eOFjP/IadvRd2fwiT4TVz5vkfy0XUx12aS2UaRkTnfVPNOv9vw==}
 
   domutils@2.8.0:
     resolution: {integrity: sha512-w96Cjofp72M5IIhpjgobBimYEfoPjx1Vx0BSX9P30WBdZW2WIKU0T1Bd0kz2eNZ9ikjKgHbEyKx8BB6H1L3h3A==}
@@ -12958,11 +12949,8 @@ packages:
   fast-safe-stringify@2.1.1:
     resolution: {integrity: sha512-W+KJc2dmILlPplD/H4K9l9LcAHAfPtP6BY84uVLXQ6Evcz9Lcg33Y2z1IVblT6xdY54PXYVHEv+0Wpq8Io6zkA==}
 
-  fast-uri@3.1.7:
-    resolution: {integrity: sha512-dOvZVzjdZdz7phd9v6jCbwxrBW3fK6n8Rc0CtdmM4bumzMnxywBYhuph6J819RRw/ku+rLbelwfMunktuzVVHg==}
-
-  fast-uri@3.1.8:
-    resolution: {integrity: sha512-GZMtZUTNRpOVIECoXwLNZS5xUGE+mVNbTB8h/7Rwh2TFWcBQiPzTgyZi05BF9UMZKkLJv8XBRJTlU7zg8+ZfMg==}
+  fast-uri@3.1.9:
+    resolution: {integrity: sha512-hS/0Wt3Ya043oKXs0sIxrMpKQITXhMLIrVAKKXi4gozGC9v7YRWVnXIZzjNPTO02M9BdxLCWqK1yRXgNziVyJQ==}
 
   fastest-levenshtein@1.0.16:
     resolution: {integrity: sha512-eRnCtTTtGZFpQCwhJiUOuxPQWRXVKYDn0b2PeHfXL6/Zi53SLAzAHfVhVWK2AryC/WH05kGfxhFIPvTF0SXQzg==}
@@ -13376,8 +13364,8 @@ packages:
   handle-thing@2.0.1:
     resolution: {integrity: sha512-9Qn4yBxelxoh2Ow62nP+Ka/kMnOXRi8BXnRaUwezLNhqelnN49xKz4F/dPP8OYLxLxq6JDtZb2i9XznUQbNPTg==}
 
-  handlebars@4.7.9:
-    resolution: {integrity: sha512-4E71E0rpOaQuJR2A3xDZ+GM1HyWYv1clR58tC8emQNeQe3RH7MAzSbat+V0wG78LQBo6m6bzSG/L4pBuCsgnUQ==}
+  handlebars@4.7.10:
+    resolution: {integrity: sha512-P5VJMVM7qgBn6vjXMw8WG9uVI+ncf2pi72j4de4yz5ZULLj2RGqLYaKOYGsgyrViQ0tePOVlN1tDCCXXtFqXKg==}
     engines: {node: '>=0.4.7'}
     hasBin: true
 
@@ -15181,8 +15169,8 @@ packages:
       monaco-editor: '>= 0.31.0'
       webpack: 5.104.1
 
-  monaco-editor@0.54.0:
-    resolution: {integrity: sha512-hx45SEUoLatgWxHKCmlLJH81xBo0uXP4sRkESUpmDQevfi+e7K1VuiSprK6UpQ8u4zOcKNiH0pMvHvlMWA/4cw==}
+  monaco-editor@0.56.0:
+    resolution: {integrity: sha512-sXboRm3BeBeLm938eaiyLMe0OxzfXIlZvbv4ir/jVgQy1zDhWjgmny0WoN45fuDKhCCQsYMbBJrv/A6jd8aCUg==}
 
   monaco-languageserver-types@0.4.1:
     resolution: {integrity: sha512-uLiYM6K6jPqAa1ni9lRBoj8ZJAErOcegBrfEpurIUUO8cBhlhrGYjWbjhl4OPcxUNoj1JvqSETjwCTyhGgwymQ==}
@@ -15968,8 +15956,8 @@ packages:
     resolution: {integrity: sha512-/FPD0nUc9jH6rfFjji9IBqOz4pcSE3CsT1m7Ep6Mdb0LxSUMj8hgl6GomOvZzpNpAqqGaXA0P3VSrZLFzIhQrw==}
     engines: {node: '>=12.0.0'}
 
-  proxy-addr@2.0.7:
-    resolution: {integrity: sha512-llQsMLSUDUPT44jdrU/O37qlnifitDP+ZwrmmZcoSKyLKvtZxpyV0n2/bD/N4tBAAZ/gJEdZU7KMraoK1+XYAg==}
+  proxy-addr@2.0.8:
+    resolution: {integrity: sha512-5nnx0yGyVUcY6t9RnWcARWtwT9F1D8O9rt08htPvnd49W1IgZtmLkhu9WfMzQj1cFxjHIO6connUNVW5k7AVyQ==}
     engines: {node: '>= 0.10'}
 
   proxy-disposable@1.0.0:
@@ -16005,12 +15993,8 @@ packages:
     resolution: {integrity: sha512-BbubeCEyTuQjVMakvJQ/Sxbc93F2pwmbsxONT/ZRrwU7Ua38d8unYTwXpTVLAKJ4BDuH9IGztCjQcd/N/39Dvg==}
     engines: {node: '>=16.0.0'}
 
-  qs@6.15.3:
-    resolution: {integrity: sha512-O9gl3zCl5h5blw1KGUzQKhA5oUXSl8rwUIM5o0S3nCXMliSvy5Dzx7/DJcI+SwgICv+IneSZwhBh1oSyEHA71A==}
-    engines: {node: '>=0.6'}
-
-  qs@6.5.5:
-    resolution: {integrity: sha512-mzR4sElr1bfCaPJe7m8ilJ6ZXdDaGoObcYR0ZHSsktM/Lt21MVHj5De30GQH2eiZ1qGRTO7LCAzQsUeXTNexWQ==}
+  qs@6.17.1:
+    resolution: {integrity: sha512-jd3COkaKVgGUW+ZHyEHCG9bH7RoaaiWuMgzsIBjUMVjLAaWGWpoUAVwljVvBHxRu/2qEHnadLGZrkutYUBPQJA==}
     engines: {node: '>=0.6'}
 
   query-selector-shadow-dom@1.0.1:
@@ -16688,10 +16672,6 @@ packages:
   shebang-regex@3.0.0:
     resolution: {integrity: sha512-7++dFhtcx3353uBaq8DDR4NuxBetBzC7ZQOhmTQInHEd6bSrXdiEyzCvG07Z44UYdLShWUyXt5M/yhz8ekcb1A==}
     engines: {node: '>=8'}
-
-  shell-quote@1.10.0:
-    resolution: {integrity: sha512-w1aiOKwKuRgtwAReIIj89puqg+I7GvX4IbLrvmhXbzQsj1+Zwi4VO3+fa6ZF91TWSjIxoEkKnMeHcLEODK5ZXA==}
-    engines: {node: '>= 0.4'}
 
   shell-quote@1.12.0:
     resolution: {integrity: sha512-PcByqNyT/38F2kDNi006HAMRJaULuBzq/FOsw3qdZvX/GA9W/jamDaRskgHjubHiftXK5sIFxLNkvrXUwcof6Q==}
@@ -17489,12 +17469,8 @@ packages:
   undici-types@6.21.0:
     resolution: {integrity: sha512-iwDZqg0QAGrg9Rav5H4n0M64c3mkR59cJ6wQp+7C4nI0gsmExaedaYLNO44eT4AtBBwjbTiGPMlt2Md0T9H9JQ==}
 
-  undici@7.29.0:
-    resolution: {integrity: sha512-IDxfleLmmbSskfWSUATiN1nfn2rDuvnMOqb5CWR92iIfojA0Ud+ulOAAEQ57LPr9rWmsreUyf5lwyao+7GNNVw==}
-    engines: {node: '>=20.18.1'}
-
-  undici@7.30.1:
-    resolution: {integrity: sha512-03KrMbjIFDWQR5RNPrSw3bd1r12JpyFQl9/yxjUbJtqkjmllqC5lFjZh6ujeuJCKr8EOQvRW872Oy/az+nLYxg==}
+  undici@7.30.2:
+    resolution: {integrity: sha512-mLyPQnHwUxaM/rideoK/+KL8DaAJLRl4aBCfmX444aCSLnIaomqPLtNRe2jdCYcsk5wZzXrDIQC8ZeYNRAYyIA==}
     engines: {node: '>=20.18.1'}
 
   unfetch@3.1.2:
@@ -19153,14 +19129,14 @@ snapshots:
 
   '@csstools/css-tokenizer@3.0.4': {}
 
-  '@cypress/code-coverage@3.14.7(@babel/core@7.29.7(supports-color@8.1.1))(@babel/preset-env@7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(babel-loader@10.1.1(@babel/core@7.29.7(supports-color@8.1.1))(@rspack/core@2.2.4(@module-federation/runtime-tools@0.24.1))(webpack@5.104.1))(cypress@15.20.1)(supports-color@8.1.1)(webpack@5.104.1)':
+  '@cypress/code-coverage@3.14.7(@babel/core@7.29.7(supports-color@8.1.1))(@babel/preset-env@7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(babel-loader@10.1.1(@babel/core@7.29.7(supports-color@8.1.1))(@rspack/core@2.2.4(@module-federation/runtime-tools@0.24.1))(webpack@5.104.1))(cypress@15.21.2)(supports-color@8.1.1)(webpack@5.104.1)':
     dependencies:
       '@babel/core': 7.29.7(supports-color@8.1.1)
       '@babel/preset-env': 7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1)
       '@cypress/webpack-preprocessor': 6.0.4(@babel/core@7.29.7(supports-color@8.1.1))(@babel/preset-env@7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(babel-loader@10.1.1(@babel/core@7.29.7(supports-color@8.1.1))(@rspack/core@2.2.4(@module-federation/runtime-tools@0.24.1))(webpack@5.104.1))(supports-color@8.1.1)(webpack@5.104.1)
       babel-loader: 10.1.1(@babel/core@7.29.7(supports-color@8.1.1))(@rspack/core@2.2.4(@module-federation/runtime-tools@0.24.1))(webpack@5.104.1)
       chalk: 4.1.2
-      cypress: 15.20.1
+      cypress: 15.21.2
       dayjs: 1.11.13
       debug: 4.4.0(supports-color@8.1.1)
       execa: 4.1.0
@@ -19173,14 +19149,14 @@ snapshots:
       - supports-color
     optional: true
 
-  '@cypress/code-coverage@3.14.7(@babel/core@7.29.7(supports-color@8.1.1))(@babel/preset-env@7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(babel-loader@10.1.1(@babel/core@7.29.7(supports-color@8.1.1))(@rspack/core@2.2.4(@module-federation/runtime-tools@2.8.2))(webpack@5.104.1))(cypress@15.20.1)(supports-color@8.1.1)(webpack@5.104.1)':
+  '@cypress/code-coverage@3.14.7(@babel/core@7.29.7(supports-color@8.1.1))(@babel/preset-env@7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(babel-loader@10.1.1(@babel/core@7.29.7(supports-color@8.1.1))(@rspack/core@2.2.4(@module-federation/runtime-tools@2.8.2))(webpack@5.104.1))(cypress@15.21.2)(supports-color@8.1.1)(webpack@5.104.1)':
     dependencies:
       '@babel/core': 7.29.7(supports-color@8.1.1)
       '@babel/preset-env': 7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1)
       '@cypress/webpack-preprocessor': 6.0.4(@babel/core@7.29.7(supports-color@8.1.1))(@babel/preset-env@7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(babel-loader@10.1.1(@babel/core@7.29.7(supports-color@8.1.1))(@rspack/core@2.2.4(@module-federation/runtime-tools@2.8.2))(webpack@5.104.1))(supports-color@8.1.1)(webpack@5.104.1)
       babel-loader: 10.1.1(@babel/core@7.29.7(supports-color@8.1.1))(@rspack/core@2.2.4(@module-federation/runtime-tools@2.8.2))(webpack@5.104.1)
       chalk: 4.1.2
-      cypress: 15.20.1
+      cypress: 15.21.2
       dayjs: 1.11.13
       debug: 4.4.0(supports-color@8.1.1)
       execa: 4.1.0
@@ -19192,14 +19168,14 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@cypress/code-coverage@4.0.3(@babel/core@7.29.7(supports-color@8.1.1))(@babel/preset-env@7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(babel-loader@10.1.1(@babel/core@7.29.7(supports-color@8.1.1))(@rspack/core@2.2.4(@module-federation/runtime-tools@2.8.2))(webpack@5.104.1))(cypress@15.20.1)(supports-color@8.1.1)(webpack@5.104.1)':
+  '@cypress/code-coverage@4.0.3(@babel/core@7.29.7(supports-color@8.1.1))(@babel/preset-env@7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(babel-loader@10.1.1(@babel/core@7.29.7(supports-color@8.1.1))(@rspack/core@2.2.4(@module-federation/runtime-tools@2.8.2))(webpack@5.104.1))(cypress@15.21.2)(supports-color@8.1.1)(webpack@5.104.1)':
     dependencies:
       '@babel/core': 7.29.7(supports-color@8.1.1)
       '@babel/preset-env': 7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1)
       '@cypress/webpack-preprocessor': 6.0.4(@babel/core@7.29.7(supports-color@8.1.1))(@babel/preset-env@7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(babel-loader@10.1.1(@babel/core@7.29.7(supports-color@8.1.1))(@rspack/core@2.2.4(@module-federation/runtime-tools@2.8.2))(webpack@5.104.1))(supports-color@8.1.1)(webpack@5.104.1)
       babel-loader: 10.1.1(@babel/core@7.29.7(supports-color@8.1.1))(@rspack/core@2.2.4(@module-federation/runtime-tools@2.8.2))(webpack@5.104.1)
       chalk: 4.1.2
-      cypress: 15.20.1
+      cypress: 15.21.2
       dayjs: 1.11.20
       debug: 4.4.3(supports-color@8.1.1)
       execa: 4.1.0
@@ -19212,9 +19188,9 @@ snapshots:
       - supports-color
     optional: true
 
-  '@cypress/grep@4.1.1(@babel/core@7.29.7(supports-color@8.1.1))(cypress@15.20.1)(supports-color@8.1.1)':
+  '@cypress/grep@4.1.1(@babel/core@7.29.7(supports-color@8.1.1))(cypress@15.21.2)(supports-color@8.1.1)':
     dependencies:
-      cypress: 15.20.1
+      cypress: 15.21.2
       debug: 4.4.3(supports-color@8.1.1)
       find-test-names: 1.29.19(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1)
       globby: 11.1.0
@@ -19237,7 +19213,7 @@ snapshots:
       json-stringify-safe: 5.0.1
       mime-types: 2.1.35
       performance-now: 2.1.0
-      qs: 6.15.3
+      qs: 6.17.1
       safe-buffer: 5.2.1
       tough-cookie: 4.1.4
       tunnel-agent: 0.6.0
@@ -19703,7 +19679,7 @@ snapshots:
     dependencies:
       ajv: 8.20.0
       ajv-formats: 3.0.1(ajv@8.20.0)
-      fast-uri: 3.1.8
+      fast-uri: 3.1.9
 
   '@fastify/error@4.2.0': {}
 
@@ -19742,7 +19718,7 @@ snapshots:
       fast-querystring: 1.1.2
       fastify-plugin: 6.0.1
       toad-cache: 3.7.4
-      undici: 7.30.1
+      undici: 7.30.2
 
   '@fastify/send@4.1.1':
     dependencies:
@@ -20588,10 +20564,10 @@ snapshots:
       '@module-federation/managers': 2.8.2
       '@module-federation/sdk': 2.8.2
       '@module-federation/third-party-dts-extractor': 2.8.2
-      adm-zip: 0.6.0
+      adm-zip: 0.6.1
       isomorphic-ws: 5.0.0(ws@8.22.0)
       typescript: 5.9.3
-      undici: 7.29.0
+      undici: 7.30.2
       ws: 8.22.0
     transitivePeerDependencies:
       - bufferutil
@@ -20852,10 +20828,10 @@ snapshots:
     dependencies:
       state-local: 1.0.7
 
-  '@monaco-editor/react@4.7.0(monaco-editor@0.54.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
+  '@monaco-editor/react@4.7.0(monaco-editor@0.56.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
     dependencies:
       '@monaco-editor/loader': 1.7.0
-      monaco-editor: 0.54.0
+      monaco-editor: 0.56.0
       react: 18.3.1
       react-dom: 18.3.1(react@18.3.1)
 
@@ -21199,17 +21175,17 @@ snapshots:
       '@parcel/watcher-win32-x64': 2.6.0
     optional: true
 
-  '@patternfly/chatbot@6.7.1(@monaco-editor/react@4.7.0(monaco-editor@0.54.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(@types/react@18.3.31)(monaco-editor@0.54.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(supports-color@8.1.1)':
+  '@patternfly/chatbot@6.9.0(@monaco-editor/react@4.7.0(monaco-editor@0.56.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(@types/react@18.3.31)(monaco-editor@0.56.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(supports-color@8.1.1)':
     dependencies:
-      '@monaco-editor/react': 4.7.0(monaco-editor@0.54.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
-      '@patternfly/react-code-editor': 6.6.1(monaco-editor@0.54.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
-      '@patternfly/react-core': 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
-      '@patternfly/react-icons': 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
-      '@patternfly/react-styles': 6.6.1
-      '@patternfly/react-table': 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@monaco-editor/react': 4.7.0(monaco-editor@0.56.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@patternfly/react-code-editor': 6.7.0(monaco-editor@0.56.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@patternfly/react-core': 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@patternfly/react-icons': 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@patternfly/react-styles': 6.7.0
+      '@patternfly/react-table': 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@segment/analytics-next': 1.84.1
       clsx: 2.1.1
-      monaco-editor: 0.54.0
+      monaco-editor: 0.56.0
       path-browserify: 1.0.1
       posthog-js: 1.417.2
       react: 18.3.1
@@ -21227,12 +21203,12 @@ snapshots:
       - preact-render-to-string
       - supports-color
 
-  '@patternfly/patternfly@6.6.1': {}
+  '@patternfly/patternfly@6.7.0': {}
 
-  '@patternfly/quickstarts@6.6.0(@patternfly/react-core@6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(marked@15.0.12)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
+  '@patternfly/quickstarts@6.6.0(@patternfly/react-core@6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(marked@15.0.12)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
     dependencies:
-      '@patternfly/react-core': 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
-      dompurify: 3.4.16
+      '@patternfly/react-core': 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      dompurify: 3.5.0
       history: 5.3.0
       marked: 15.0.12
       react: 18.3.1
@@ -21240,15 +21216,15 @@ snapshots:
 
   '@patternfly/react-catalog-view-extension@6.5.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
     dependencies:
-      '@patternfly/react-core': 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
-      '@patternfly/react-styles': 6.6.1
+      '@patternfly/react-core': 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@patternfly/react-styles': 6.7.0
       react: 18.3.1
       react-dom: 18.3.1(react@18.3.1)
 
-  '@patternfly/react-charts@8.5.1(echarts@5.6.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(victory-area@37.3.6(react@18.3.1))(victory-axis@37.3.6(react@18.3.1))(victory-bar@37.3.6(react@18.3.1))(victory-box-plot@37.3.6(react@18.3.1))(victory-chart@37.3.6(react@18.3.1))(victory-core@37.3.6(react@18.3.1))(victory-create-container@37.3.6(react@18.3.1))(victory-cursor-container@37.3.6(react@18.3.1))(victory-group@37.3.6(react@18.3.1))(victory-legend@37.3.6(react@18.3.1))(victory-line@37.3.6(react@18.3.1))(victory-pie@37.3.6(react@18.3.1))(victory-scatter@37.3.6(react@18.3.1))(victory-stack@37.3.6(react@18.3.1))(victory-tooltip@37.3.6(react@18.3.1))(victory-voronoi-container@37.3.6(react@18.3.1))(victory-zoom-container@37.3.6(react@18.3.1))':
+  '@patternfly/react-charts@8.7.0(echarts@5.6.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(victory-area@37.3.6(react@18.3.1))(victory-axis@37.3.6(react@18.3.1))(victory-bar@37.3.6(react@18.3.1))(victory-box-plot@37.3.6(react@18.3.1))(victory-chart@37.3.6(react@18.3.1))(victory-core@37.3.6(react@18.3.1))(victory-create-container@37.3.6(react@18.3.1))(victory-cursor-container@37.3.6(react@18.3.1))(victory-group@37.3.6(react@18.3.1))(victory-legend@37.3.6(react@18.3.1))(victory-line@37.3.6(react@18.3.1))(victory-pie@37.3.6(react@18.3.1))(victory-scatter@37.3.6(react@18.3.1))(victory-stack@37.3.6(react@18.3.1))(victory-tooltip@37.3.6(react@18.3.1))(victory-voronoi-container@37.3.6(react@18.3.1))(victory-zoom-container@37.3.6(react@18.3.1))':
     dependencies:
-      '@patternfly/react-styles': 6.6.1
-      '@patternfly/react-tokens': 6.6.1
+      '@patternfly/react-styles': 6.7.0
+      '@patternfly/react-tokens': 6.7.0
       hoist-non-react-statics: 3.3.2
       lodash: 4.18.1
       react: 18.3.1
@@ -21274,41 +21250,12 @@ snapshots:
       victory-voronoi-container: 37.3.6(react@18.3.1)
       victory-zoom-container: 37.3.6(react@18.3.1)
 
-  '@patternfly/react-charts@8.6.1(echarts@5.6.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(victory-area@37.3.6(react@18.3.1))(victory-axis@37.3.6(react@18.3.1))(victory-bar@37.3.6(react@18.3.1))(victory-box-plot@37.3.6(react@18.3.1))(victory-chart@37.3.6(react@18.3.1))(victory-core@37.3.6(react@18.3.1))(victory-create-container@37.3.6(react@18.3.1))(victory-cursor-container@37.3.6(react@18.3.1))(victory-group@37.3.6(react@18.3.1))(victory-legend@37.3.6(react@18.3.1))(victory-line@37.3.6(react@18.3.1))(victory-pie@37.3.6(react@18.3.1))(victory-scatter@37.3.6(react@18.3.1))(victory-stack@37.3.6(react@18.3.1))(victory-tooltip@37.3.6(react@18.3.1))(victory-voronoi-container@37.3.6(react@18.3.1))(victory-zoom-container@37.3.6(react@18.3.1))':
+  '@patternfly/react-code-editor@6.7.0(monaco-editor@0.56.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
     dependencies:
-      '@patternfly/react-styles': 6.6.1
-      '@patternfly/react-tokens': 6.6.1
-      hoist-non-react-statics: 3.3.2
-      lodash: 4.18.1
-      react: 18.3.1
-      react-dom: 18.3.1(react@18.3.1)
-      tslib: 2.8.1
-    optionalDependencies:
-      echarts: 5.6.0
-      victory-area: 37.3.6(react@18.3.1)
-      victory-axis: 37.3.6(react@18.3.1)
-      victory-bar: 37.3.6(react@18.3.1)
-      victory-box-plot: 37.3.6(react@18.3.1)
-      victory-chart: 37.3.6(react@18.3.1)
-      victory-core: 37.3.6(react@18.3.1)
-      victory-create-container: 37.3.6(react@18.3.1)
-      victory-cursor-container: 37.3.6(react@18.3.1)
-      victory-group: 37.3.6(react@18.3.1)
-      victory-legend: 37.3.6(react@18.3.1)
-      victory-line: 37.3.6(react@18.3.1)
-      victory-pie: 37.3.6(react@18.3.1)
-      victory-scatter: 37.3.6(react@18.3.1)
-      victory-stack: 37.3.6(react@18.3.1)
-      victory-tooltip: 37.3.6(react@18.3.1)
-      victory-voronoi-container: 37.3.6(react@18.3.1)
-      victory-zoom-container: 37.3.6(react@18.3.1)
-
-  '@patternfly/react-code-editor@6.6.1(monaco-editor@0.54.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
-    dependencies:
-      '@monaco-editor/react': 4.7.0(monaco-editor@0.54.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
-      '@patternfly/react-core': 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
-      '@patternfly/react-icons': 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
-      '@patternfly/react-styles': 6.6.1
+      '@monaco-editor/react': 4.7.0(monaco-editor@0.56.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@patternfly/react-core': 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@patternfly/react-icons': 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@patternfly/react-styles': 6.7.0
       react: 18.3.1
       react-dom: 18.3.1(react@18.3.1)
       react-dropzone: 14.3.5(react@18.3.1)
@@ -21316,41 +21263,41 @@ snapshots:
     transitivePeerDependencies:
       - monaco-editor
 
-  '@patternfly/react-component-groups@6.7.0(@patternfly/react-drag-drop@6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
+  '@patternfly/react-component-groups@6.7.0(@patternfly/react-drag-drop@6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
     dependencies:
-      '@patternfly/react-core': 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
-      '@patternfly/react-drag-drop': 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
-      '@patternfly/react-icons': 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
-      '@patternfly/react-styles': 6.6.1
-      '@patternfly/react-table': 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@patternfly/react-core': 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@patternfly/react-drag-drop': 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@patternfly/react-icons': 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@patternfly/react-styles': 6.7.0
+      '@patternfly/react-table': 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       react: 18.3.1
       react-dom: 18.3.1(react@18.3.1)
       react-jss: 10.10.0(react@18.3.1)
 
-  '@patternfly/react-core@6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
+  '@patternfly/react-core@6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
     dependencies:
-      '@patternfly/react-icons': 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
-      '@patternfly/react-styles': 6.6.1
-      '@patternfly/react-tokens': 6.6.1
+      '@patternfly/react-icons': 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@patternfly/react-styles': 6.7.0
+      '@patternfly/react-tokens': 6.7.0
       focus-trap: 7.6.6
       react: 18.3.1
       react-dom: 18.3.1(react@18.3.1)
       react-dropzone: 14.4.1(react@18.3.1)
       tslib: 2.8.1
 
-  '@patternfly/react-drag-drop@6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
+  '@patternfly/react-drag-drop@6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
     dependencies:
       '@dnd-kit/core': 6.3.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@dnd-kit/modifiers': 9.0.0(@dnd-kit/core@6.3.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(react@18.3.1)
       '@dnd-kit/sortable': 10.0.0(@dnd-kit/core@6.3.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(react@18.3.1)
-      '@patternfly/react-core': 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
-      '@patternfly/react-icons': 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
-      '@patternfly/react-styles': 6.6.1
+      '@patternfly/react-core': 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@patternfly/react-icons': 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@patternfly/react-styles': 6.7.0
       react: 18.3.1
       react-dom: 18.3.1(react@18.3.1)
       resize-observer-polyfill: 1.5.1
 
-  '@patternfly/react-icons@6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
+  '@patternfly/react-icons@6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
     dependencies:
       react: 18.3.1
       react-dom: 18.3.1(react@18.3.1)
@@ -21358,44 +21305,44 @@ snapshots:
 
   '@patternfly/react-log-viewer@6.5.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
     dependencies:
-      '@patternfly/react-core': 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
-      '@patternfly/react-icons': 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
-      '@patternfly/react-styles': 6.6.1
+      '@patternfly/react-core': 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@patternfly/react-icons': 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@patternfly/react-styles': 6.7.0
       memoize-one: 5.2.1
       react: 18.3.1
       react-dom: 18.3.1(react@18.3.1)
 
-  '@patternfly/react-styles@6.6.1': {}
+  '@patternfly/react-styles@6.7.0': {}
 
-  '@patternfly/react-table@6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
+  '@patternfly/react-table@6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
     dependencies:
-      '@patternfly/react-core': 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
-      '@patternfly/react-icons': 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
-      '@patternfly/react-styles': 6.6.1
-      '@patternfly/react-tokens': 6.6.1
+      '@patternfly/react-core': 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@patternfly/react-icons': 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@patternfly/react-styles': 6.7.0
+      '@patternfly/react-tokens': 6.7.0
       lodash: 4.18.1
       react: 18.3.1
       react-dom: 18.3.1(react@18.3.1)
       tslib: 2.8.1
 
-  '@patternfly/react-templates@6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
+  '@patternfly/react-templates@6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
     dependencies:
-      '@patternfly/react-core': 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
-      '@patternfly/react-icons': 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
-      '@patternfly/react-styles': 6.6.1
-      '@patternfly/react-tokens': 6.6.1
+      '@patternfly/react-core': 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@patternfly/react-icons': 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@patternfly/react-styles': 6.7.0
+      '@patternfly/react-tokens': 6.7.0
       react: 18.3.1
       react-dom: 18.3.1(react@18.3.1)
       tslib: 2.8.1
 
-  '@patternfly/react-tokens@6.6.1': {}
+  '@patternfly/react-tokens@6.7.0': {}
 
-  '@patternfly/react-topology@6.6.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
+  '@patternfly/react-topology@6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
     dependencies:
       '@dagrejs/dagre': 1.1.2
-      '@patternfly/react-core': 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
-      '@patternfly/react-icons': 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
-      '@patternfly/react-styles': 6.6.1
+      '@patternfly/react-core': 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@patternfly/react-icons': 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@patternfly/react-styles': 6.7.0
       '@types/d3': 7.4.3
       '@types/d3-force': 1.2.7
       d3: 7.9.0
@@ -21636,7 +21583,7 @@ snapshots:
       '@perses-dev/plugin-system': 0.54.0(0e86414737cfda25bfb0e330a279ff18)
       '@tanstack/react-query': 4.44.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       mdi-material-ui: 7.9.4(@mui/material@6.5.0(@emotion/react@11.14.0(@types/react@18.3.31)(react@18.3.1)(supports-color@8.1.1))(@emotion/styled@11.14.1(@emotion/react@11.14.0(@types/react@18.3.31)(react@18.3.1)(supports-color@8.1.1))(@types/react@18.3.31)(react@18.3.1)(supports-color@8.1.1))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(react@18.3.1)
-      qs: 6.15.3
+      qs: 6.17.1
       react: 18.3.1
       react-dom: 18.3.1(react@18.3.1)
       react-virtuoso: 4.18.12(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
@@ -21768,7 +21715,7 @@ snapshots:
       echarts: 5.5.0
       immer: 10.2.0
       lodash: 4.18.1
-      qs: 6.15.3
+      qs: 6.17.1
       react: 18.3.1
       react-dom: 18.3.1(react@18.3.1)
       react-hook-form: 7.88.0(react@18.3.1)
@@ -22539,11 +22486,11 @@ snapshots:
 
   '@tanstack/table-core@8.21.3': {}
 
-  '@testing-library/cypress@10.1.3(cypress@15.20.1)':
+  '@testing-library/cypress@10.1.3(cypress@15.21.2)':
     dependencies:
       '@babel/runtime': 7.29.7
       '@testing-library/dom': 10.4.1
-      cypress: 15.20.1
+      cypress: 15.21.2
 
   '@testing-library/dom@10.4.1':
     dependencies:
@@ -22844,7 +22791,7 @@ snapshots:
 
   '@types/dompurify@3.2.0':
     dependencies:
-      dompurify: 3.4.16
+      dompurify: 3.5.0
 
   '@types/ejs@3.1.5': {}
 
@@ -23575,8 +23522,6 @@ snapshots:
 
   acorn@8.19.0: {}
 
-  adm-zip@0.6.0: {}
-
   adm-zip@0.6.1: {}
 
   agent-base@6.0.2(supports-color@8.1.1):
@@ -23619,14 +23564,14 @@ snapshots:
   ajv@8.18.0:
     dependencies:
       fast-deep-equal: 3.1.3
-      fast-uri: 3.1.7
+      fast-uri: 3.1.9
       json-schema-traverse: 1.0.0
       require-from-string: 2.0.2
 
   ajv@8.20.0:
     dependencies:
       fast-deep-equal: 3.1.3
-      fast-uri: 3.1.8
+      fast-uri: 3.1.9
       json-schema-traverse: 1.0.0
       require-from-string: 2.0.2
 
@@ -24017,7 +23962,7 @@ snapshots:
       http-errors: 2.0.1
       iconv-lite: 0.4.24
       on-finished: 2.4.1
-      qs: 6.15.3
+      qs: 6.17.1
       raw-body: 2.5.3
       type-is: 1.6.18
       unpipe: 1.0.0
@@ -24042,16 +23987,16 @@ snapshots:
       widest-line: 4.0.1
       wrap-ansi: 8.1.0
 
-  brace-expansion@1.1.18:
+  brace-expansion@1.1.22:
     dependencies:
       balanced-match: 1.0.2
       concat-map: 0.0.1
 
-  brace-expansion@2.1.4:
+  brace-expansion@2.1.8:
     dependencies:
       balanced-match: 1.0.2
 
-  brace-expansion@5.0.9:
+  brace-expansion@5.1.2:
     dependencies:
       balanced-match: 4.0.4
 
@@ -24273,6 +24218,14 @@ snapshots:
 
   chroma-js@3.2.0: {}
 
+  chrome-remote-interface@0.33.3:
+    dependencies:
+      commander: 2.11.0
+      ws: 8.22.0
+    transitivePeerDependencies:
+      - bufferutil
+      - utf-8-validate
+
   chrome-trace-event@1.0.4: {}
 
   ci-info@3.9.0: {}
@@ -24393,6 +24346,8 @@ snapshots:
 
   commander@14.0.3: {}
 
+  commander@2.11.0: {}
+
   commander@2.20.3: {}
 
   commander@6.2.1: {}
@@ -24415,11 +24370,12 @@ snapshots:
     dependencies:
       mime-db: 1.54.0
 
-  compression@1.8.1(supports-color@8.1.1):
+  compression@1.8.2(supports-color@8.1.1):
     dependencies:
       bytes: 3.1.2
       compressible: 2.0.18
       debug: 2.6.9(supports-color@8.1.1)
+      destroy: 1.2.0
       negotiator: 0.6.4
       on-headers: 1.1.0
       safe-buffer: 5.2.1
@@ -24433,7 +24389,7 @@ snapshots:
     dependencies:
       chalk: 4.1.2
       rxjs: 7.8.2
-      shell-quote: 1.10.0
+      shell-quote: 1.12.0
       supports-color: 8.1.1
       tree-kill: 1.2.2
       yargs: 17.7.2
@@ -24782,10 +24738,10 @@ snapshots:
 
   csstype@3.2.3: {}
 
-  cypress-axe@1.7.0(axe-core@4.13.0)(cypress@15.20.1):
+  cypress-axe@1.7.0(axe-core@4.13.0)(cypress@15.21.2):
     dependencies:
       axe-core: 4.13.0
-      cypress: 15.20.1
+      cypress: 15.21.2
 
   cypress-high-resolution@1.0.0(supports-color@8.1.1):
     dependencies:
@@ -24793,10 +24749,10 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  cypress-mochawesome-reporter@3.8.2(cypress@15.20.1)(mocha@10.8.2):
+  cypress-mochawesome-reporter@3.8.2(cypress@15.21.2)(mocha@10.8.2):
     dependencies:
       commander: 10.0.1
-      cypress: 15.20.1
+      cypress: 15.21.2
       fs-extra: 10.1.0
       mochawesome: 7.1.4(mocha@10.8.2)
       mochawesome-merge: 4.4.1
@@ -24804,10 +24760,10 @@ snapshots:
     transitivePeerDependencies:
       - mocha
 
-  cypress-mochawesome-reporter@3.8.4(cypress@15.20.1)(mocha@10.8.2):
+  cypress-mochawesome-reporter@3.8.4(cypress@15.21.2)(mocha@10.8.2):
     dependencies:
       commander: 10.0.1
-      cypress: 15.20.1
+      cypress: 15.21.2
       fs-extra: 10.1.0
       mochawesome: 7.1.4(mocha@10.8.2)
       mochawesome-merge: 4.4.1
@@ -24816,10 +24772,10 @@ snapshots:
       - mocha
     optional: true
 
-  cypress-mochawesome-reporter@4.0.2(cypress@15.20.1)(mocha@10.8.2):
+  cypress-mochawesome-reporter@4.0.2(cypress@15.21.2)(mocha@10.8.2):
     dependencies:
       commander: 10.0.1
-      cypress: 15.20.1
+      cypress: 15.21.2
       fs-extra: 11.4.0
       mochawesome: 7.1.4(mocha@10.8.2)
       mochawesome-merge: 5.1.1
@@ -24846,11 +24802,11 @@ snapshots:
       - supports-color
     optional: true
 
-  cypress-plugin-steps@1.2.1(cypress@15.20.1):
+  cypress-plugin-steps@1.2.1(cypress@15.21.2):
     dependencies:
-      cypress: 15.20.1
+      cypress: 15.21.2
 
-  cypress@15.20.1:
+  cypress@15.21.2:
     dependencies:
       '@cypress/request': 4.0.1
       '@cypress/xvfb': 1.2.4(supports-color@8.1.1)
@@ -24863,6 +24819,7 @@ snapshots:
       buffer: 5.7.1
       cachedir: 2.4.0
       chalk: 4.1.2
+      chrome-remote-interface: 0.33.3
       ci-info: 4.4.0
       cli-table3: 0.6.1
       commander: 6.2.1
@@ -24890,6 +24847,9 @@ snapshots:
       tree-kill: 1.2.2
       untildify: 4.0.0
       yauzl: 3.4.0
+    transitivePeerDependencies:
+      - bufferutil
+      - utf-8-validate
 
   d3-array@3.2.4:
     dependencies:
@@ -25320,7 +25280,7 @@ snapshots:
     dependencies:
       domelementtype: 2.3.0
 
-  dompurify@3.4.16:
+  dompurify@3.5.0:
     optionalDependencies:
       '@types/trusted-types': 2.0.7
 
@@ -26449,8 +26409,8 @@ snapshots:
       on-finished: 2.4.1
       parseurl: 1.3.3
       path-to-regexp: 0.1.13
-      proxy-addr: 2.0.7
-      qs: 6.15.3
+      proxy-addr: 2.0.8
+      qs: 6.17.1
       range-parser: 1.2.1
       safe-buffer: 5.2.1
       send: 0.19.2(supports-color@8.1.1)
@@ -26498,7 +26458,7 @@ snapshots:
       '@fastify/merge-json-schemas': 0.2.1
       ajv: 8.20.0
       ajv-formats: 3.0.1(ajv@8.20.0)
-      fast-uri: 3.1.8
+      fast-uri: 3.1.9
       json-schema-ref-resolver: 3.0.0
       rfdc: 1.4.1
 
@@ -26510,9 +26470,7 @@ snapshots:
 
   fast-safe-stringify@2.1.1: {}
 
-  fast-uri@3.1.7: {}
-
-  fast-uri@3.1.8: {}
+  fast-uri@3.1.9: {}
 
   fastest-levenshtein@1.0.16: {}
 
@@ -26988,7 +26946,7 @@ snapshots:
 
   handle-thing@2.0.1: {}
 
-  handlebars@4.7.9:
+  handlebars@4.7.10:
     dependencies:
       minimist: 1.2.8
       neo-async: 2.6.2
@@ -29705,19 +29663,19 @@ snapshots:
 
   minimatch@10.2.6:
     dependencies:
-      brace-expansion: 5.0.9
+      brace-expansion: 5.1.2
 
   minimatch@3.1.5:
     dependencies:
-      brace-expansion: 1.1.18
+      brace-expansion: 1.1.22
 
   minimatch@5.1.9:
     dependencies:
-      brace-expansion: 2.1.4
+      brace-expansion: 2.1.8
 
   minimatch@9.0.9:
     dependencies:
-      brace-expansion: 2.1.4
+      brace-expansion: 2.1.8
 
   minimist@1.2.8: {}
 
@@ -29943,10 +29901,10 @@ snapshots:
 
   mod-arch-shared@1.21.0(@types/eslint@9.6.1)(mod-arch-core@1.21.0(@types/eslint@9.6.1)(prettier@3.9.6)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(supports-color@8.1.1)(typescript@5.9.3))(mod-arch-kubeflow@1.21.0(@mui/material@6.5.0(@emotion/react@11.14.0(@types/react@18.3.31)(react@18.3.1)(supports-color@8.1.1))(@emotion/styled@11.14.1(@emotion/react@11.14.0(@types/react@18.3.31)(react@18.3.1)(supports-color@8.1.1))(@types/react@18.3.31)(react@18.3.1)(supports-color@8.1.1))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(@types/eslint@9.6.1)(prettier@3.9.6)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(supports-color@8.1.1)(typescript@5.9.3))(prettier@3.9.6)(react-dom@18.3.1(react@18.3.1))(react-router-dom@7.18.3(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(react@18.3.1)(supports-color@8.1.1)(typescript@5.9.3):
     dependencies:
-      '@patternfly/patternfly': 6.6.1
-      '@patternfly/react-drag-drop': 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@patternfly/patternfly': 6.7.0
+      '@patternfly/react-drag-drop': 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       classnames: 2.5.1
-      dompurify: 3.4.16
+      dompurify: 3.5.0
       lodash-es: 4.18.1
       mod-arch-core: 1.21.0(@types/eslint@9.6.1)(prettier@3.9.6)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(supports-color@8.1.1)(typescript@5.9.3)
       mod-arch-kubeflow: 1.21.0(@mui/material@6.5.0(@emotion/react@11.14.0(@types/react@18.3.31)(react@18.3.1)(supports-color@8.1.1))(@emotion/styled@11.14.1(@emotion/react@11.14.0(@types/react@18.3.31)(react@18.3.1)(supports-color@8.1.1))(@types/react@18.3.31)(react@18.3.1)(supports-color@8.1.1))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(@types/eslint@9.6.1)(prettier@3.9.6)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(supports-color@8.1.1)(typescript@5.9.3)
@@ -29979,10 +29937,10 @@ snapshots:
 
   mod-arch-shared@1.21.0(@types/eslint@9.6.1)(mod-arch-core@1.21.0(@types/eslint@9.6.1)(prettier@3.9.6)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(supports-color@8.1.1)(typescript@5.9.3))(mod-arch-kubeflow@1.21.0(@mui/material@7.3.11(@emotion/react@11.14.0(@types/react@18.3.31)(react@18.3.1)(supports-color@8.1.1))(@emotion/styled@11.14.1(@emotion/react@11.14.0(@types/react@18.3.31)(react@18.3.1)(supports-color@8.1.1))(@types/react@18.3.31)(react@18.3.1)(supports-color@8.1.1))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(@types/eslint@9.6.1)(prettier@3.9.6)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(supports-color@8.1.1)(typescript@5.9.3))(prettier@3.9.6)(react-dom@18.3.1(react@18.3.1))(react-router-dom@7.18.3(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(react@18.3.1)(supports-color@8.1.1)(typescript@5.9.3):
     dependencies:
-      '@patternfly/patternfly': 6.6.1
-      '@patternfly/react-drag-drop': 6.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@patternfly/patternfly': 6.7.0
+      '@patternfly/react-drag-drop': 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       classnames: 2.5.1
-      dompurify: 3.4.16
+      dompurify: 3.5.0
       lodash-es: 4.18.1
       mod-arch-core: 1.21.0(@types/eslint@9.6.1)(prettier@3.9.6)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(supports-color@8.1.1)(typescript@5.9.3)
       mod-arch-kubeflow: 1.21.0(@mui/material@7.3.11(@emotion/react@11.14.0(@types/react@18.3.31)(react@18.3.1)(supports-color@8.1.1))(@emotion/styled@11.14.1(@emotion/react@11.14.0(@types/react@18.3.31)(react@18.3.1)(supports-color@8.1.1))(@types/react@18.3.31)(react@18.3.1)(supports-color@8.1.1))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(@types/eslint@9.6.1)(prettier@3.9.6)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(supports-color@8.1.1)(typescript@5.9.3)
@@ -30013,42 +29971,42 @@ snapshots:
       - supports-color
       - typescript
 
-  monaco-editor-webpack-plugin@7.1.1(monaco-editor@0.54.0)(webpack@5.104.1):
+  monaco-editor-webpack-plugin@7.1.1(monaco-editor@0.56.0)(webpack@5.104.1):
     dependencies:
       loader-utils: 2.0.4
-      monaco-editor: 0.54.0
+      monaco-editor: 0.56.0
       webpack: 5.104.1(@swc/core@1.16.0)(clean-css@5.3.3)(cssnano@7.1.9(postcss@8.5.28))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@6.1.0)(postcss@8.5.28)(uglify-js@3.19.3)(webpack-cli@6.0.1)
 
-  monaco-editor@0.54.0:
+  monaco-editor@0.56.0:
     dependencies:
-      dompurify: 3.4.16
+      dompurify: 3.5.0
       marked: 14.0.0
 
   monaco-languageserver-types@0.4.1:
     dependencies:
-      monaco-types: 0.1.2
+      monaco-types: 0.1.2(patch_hash=8feac7becacf5b8d8a21df72f035e5d4a27f1285e958604b4cc237872a5a1f24)
       vscode-languageserver-protocol: 3.18.5
       vscode-uri: 3.2.0
 
   monaco-marker-data-provider@1.2.5:
     dependencies:
-      monaco-types: 0.1.2
+      monaco-types: 0.1.2(patch_hash=8feac7becacf5b8d8a21df72f035e5d4a27f1285e958604b4cc237872a5a1f24)
 
-  monaco-types@0.1.2: {}
+  monaco-types@0.1.2(patch_hash=8feac7becacf5b8d8a21df72f035e5d4a27f1285e958604b4cc237872a5a1f24): {}
 
-  monaco-worker-manager@2.0.1(monaco-editor@0.54.0):
+  monaco-worker-manager@2.0.1(patch_hash=adf99d9ba0e9ce0535be6cec1a00941d5fa223505db5facca0861edf69593d43)(monaco-editor@0.56.0):
     dependencies:
-      monaco-editor: 0.54.0
+      monaco-editor: 0.56.0
 
-  monaco-yaml@5.5.1(monaco-editor@0.54.0):
+  monaco-yaml@5.5.1(monaco-editor@0.56.0):
     dependencies:
       '@vscode/l10n': 0.0.18
       jsonc-parser: 3.3.1
-      monaco-editor: 0.54.0
+      monaco-editor: 0.56.0
       monaco-languageserver-types: 0.4.1
       monaco-marker-data-provider: 1.2.5
-      monaco-types: 0.1.2
-      monaco-worker-manager: 2.0.1(monaco-editor@0.54.0)
+      monaco-types: 0.1.2(patch_hash=8feac7becacf5b8d8a21df72f035e5d4a27f1285e958604b4cc237872a5a1f24)
+      monaco-worker-manager: 2.0.1(patch_hash=adf99d9ba0e9ce0535be6cec1a00941d5fa223505db5facca0861edf69593d43)(monaco-editor@0.56.0)
       path-browserify: 1.0.1
       prettier: 3.9.6
       proxy-disposable: 1.0.0
@@ -30977,7 +30935,7 @@ snapshots:
       '@posthog/core': 1.48.2
       '@posthog/types': 1.404.1
       core-js: 3.50.0
-      dompurify: 3.4.16
+      dompurify: 3.5.0
       fflate: 0.4.9
       preact: 10.29.8
       query-selector-shadow-dom: 1.0.1
@@ -31067,7 +31025,7 @@ snapshots:
       '@types/node': 22.20.2
       long: 5.3.2
 
-  proxy-addr@2.0.7:
+  proxy-addr@2.0.8:
     dependencies:
       forwarded: 0.2.0
       ipaddr.js: 1.9.1
@@ -31099,12 +31057,10 @@ snapshots:
 
   pvutils@1.2.0: {}
 
-  qs@6.15.3:
+  qs@6.17.1:
     dependencies:
       es-define-property: 1.0.1
       side-channel: 1.1.1
-
-  qs@6.5.5: {}
 
   query-selector-shadow-dom@1.0.1: {}
 
@@ -31448,7 +31404,7 @@ snapshots:
   rehype-external-links@3.0.0:
     dependencies:
       '@types/hast': 3.0.5
-      '@ungap/structured-clone': 1.3.3
+      '@ungap/structured-clone': 1.4.0
       hast-util-is-element: 3.0.0
       is-absolute-url: 4.0.1
       space-separated-tokens: 2.0.2
@@ -31553,7 +31509,7 @@ snapshots:
       mime-types: 2.1.35
       oauth-sign: 0.9.0
       performance-now: 2.1.0
-      qs: 6.5.5
+      qs: 6.17.1
       safe-buffer: 5.2.1
       tough-cookie: 4.1.4
       tunnel-agent: 0.6.0
@@ -31853,7 +31809,7 @@ snapshots:
       chalk: 5.0.1
       chalk-template: 0.4.0
       clipboardy: 3.0.0
-      compression: 1.8.1(supports-color@8.1.1)
+      compression: 1.8.2(supports-color@8.1.1)
       is-port-reachable: 4.0.0
       serve-handler: 6.1.7
       update-check: 1.5.4
@@ -31905,8 +31861,6 @@ snapshots:
   shebang-regex@1.0.0: {}
 
   shebang-regex@3.0.0: {}
-
-  shell-quote@1.10.0: {}
 
   shell-quote@1.12.0: {}
 
@@ -32578,7 +32532,7 @@ snapshots:
     dependencies:
       bs-logger: 0.2.6
       fast-json-stable-stringify: 2.1.0
-      handlebars: 4.7.9
+      handlebars: 4.7.10
       jest: 29.7.0(@types/node@22.20.1)(babel-plugin-macros@3.1.0)(supports-color@8.1.1)
       json5: 2.2.3
       lodash.memoize: 4.1.2
@@ -32599,7 +32553,7 @@ snapshots:
     dependencies:
       bs-logger: 0.2.6
       fast-json-stable-stringify: 2.1.0
-      handlebars: 4.7.9
+      handlebars: 4.7.10
       jest: 29.7.0(@types/node@22.20.5)(babel-plugin-macros@3.1.0)(supports-color@8.1.1)(ts-node@10.9.2(@swc/core@1.16.0)(@types/node@22.20.1)(typescript@5.9.3))
       json5: 2.2.3
       lodash.memoize: 4.1.2
@@ -32620,7 +32574,7 @@ snapshots:
     dependencies:
       bs-logger: 0.2.6
       fast-json-stable-stringify: 2.1.0
-      handlebars: 4.7.9
+      handlebars: 4.7.10
       jest: 29.7.0(@types/node@22.20.5)(babel-plugin-macros@3.1.0)(supports-color@8.1.1)(ts-node@10.9.2(@swc/core@1.16.0)(@types/node@22.20.1)(typescript@5.9.3))
       json5: 2.2.3
       lodash.memoize: 4.1.2
@@ -32642,7 +32596,7 @@ snapshots:
     dependencies:
       bs-logger: 0.2.6
       fast-json-stable-stringify: 2.1.0
-      handlebars: 4.7.9
+      handlebars: 4.7.10
       jest: 30.4.2(@types/node@22.20.1)(babel-plugin-macros@3.1.0)(supports-color@8.1.1)(ts-node@10.9.2(@swc/core@1.16.0)(@types/node@22.20.5)(typescript@5.9.3))
       json5: 2.2.3
       lodash.memoize: 4.1.2
@@ -32664,7 +32618,7 @@ snapshots:
     dependencies:
       bs-logger: 0.2.6
       fast-json-stable-stringify: 2.1.0
-      handlebars: 4.7.9
+      handlebars: 4.7.10
       jest: 30.4.2(@types/node@22.20.5)(babel-plugin-macros@3.1.0)(supports-color@8.1.1)(ts-node@10.9.2(@swc/core@1.16.0)(@types/node@22.20.5)(typescript@5.9.3))
       json5: 2.2.3
       lodash.memoize: 4.1.2
@@ -32890,9 +32844,7 @@ snapshots:
 
   undici-types@6.21.0: {}
 
-  undici@7.29.0: {}
-
-  undici@7.30.1: {}
+  undici@7.30.2: {}
 
   unfetch@3.1.2: {}
 
@@ -32923,7 +32875,7 @@ snapshots:
 
   union@0.5.0:
     dependencies:
-      qs: 6.15.3
+      qs: 6.17.1
     optional: true
 
   unist-util-find-after@5.0.0:
@@ -33454,7 +33406,7 @@ snapshots:
       bonjour-service: 1.4.4
       chokidar: 3.6.0
       colorette: 2.0.20
-      compression: 1.8.1(supports-color@8.1.1)
+      compression: 1.8.2(supports-color@8.1.1)
       connect-history-api-fallback: 2.0.0
       express: 4.22.2(supports-color@8.1.1)
       graceful-fs: 4.2.11

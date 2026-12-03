@@ -1,5 +1,7 @@
+import { isAiProject, KnownLabels } from '@odh-dashboard/k8s-core';
 import fetchNamespaces, {
   NamespaceListUnavailableError,
+  NamespaceUnavailableError,
   fetchNamespaceByName,
 } from '../fetchNamespaces';
 
@@ -19,6 +21,32 @@ describe('fetchNamespaces', () => {
   beforeEach(() => {
     jest.restoreAllMocks();
   });
+
+  it.each([true, false, undefined, 'true', null])(
+    'should classify listed projects only for boolean true (%s)',
+    async (classification) => {
+      mockFetch({
+        ok: true,
+        json: async () => ({
+          data: [
+            {
+              name: 'my-project',
+              displayName: 'My project',
+              phase: 'Active',
+              isAiProject: classification,
+            },
+          ],
+        }),
+      });
+
+      const [result] = await fetchNamespaces();
+      expect(isAiProject(result)).toBe(classification === true);
+      expect(result.metadata.labels?.[KnownLabels.DASHBOARD_RESOURCE]).toBe(
+        classification === true ? 'true' : undefined,
+      );
+      expect(result.metadata.annotations?.['openshift.io/display-name']).toBe('My project');
+    },
+  );
 
   it('maps namespace items to ProjectKind objects', async () => {
     mockFetch({
@@ -128,6 +156,20 @@ describe('fetchNamespaces', () => {
 });
 
 describe('fetchNamespaceByName', () => {
+  it.each([true, false, undefined, 'true', null])(
+    'should classify looked-up projects only for boolean true (%s)',
+    async (classification) => {
+      mockFetch({
+        ok: true,
+        json: async () => ({
+          data: { name: 'my-project', phase: 'Active', isAiProject: classification },
+        }),
+      });
+
+      expect(isAiProject(await fetchNamespaceByName('my-project'))).toBe(classification === true);
+    },
+  );
+
   it('should return the exact authorized identity with its display name', async () => {
     mockFetch({
       ok: true,
@@ -146,6 +188,31 @@ describe('fetchNamespaceByName', () => {
   it.each([403, 404])('should reject unauthorized or missing projects (%s)', async (status) => {
     mockFetch({ ok: false, status });
     await expect(fetchNamespaceByName('missing')).rejects.toThrow('No access to that project');
+    await expect(fetchNamespaceByName('missing')).rejects.toBeInstanceOf(NamespaceUnavailableError);
+  });
+
+  it.each([401, 429, 500, 503, 504])(
+    'should not classify HTTP %s as a removable recent entry',
+    async (status) => {
+      mockFetch({ ok: false, status });
+      await expect(fetchNamespaceByName('retry')).rejects.not.toBeInstanceOf(
+        NamespaceUnavailableError,
+      );
+    },
+  );
+
+  it('should not classify malformed or non-active responses as confirmed missing namespaces', async () => {
+    mockFetch({ ok: true, json: async () => ({ data: { name: 'other', phase: 'Active' } }) });
+    await expect(fetchNamespaceByName('expected')).rejects.not.toBeInstanceOf(
+      NamespaceUnavailableError,
+    );
+    mockFetch({
+      ok: true,
+      json: async () => ({ data: { name: 'expected', phase: 'Terminating' } }),
+    });
+    await expect(fetchNamespaceByName('expected')).rejects.not.toBeInstanceOf(
+      NamespaceUnavailableError,
+    );
   });
 
   it('should reject invalid names without a request and mismatched responses', async () => {

@@ -16,9 +16,15 @@ import { ExperimentContext } from '#~/pages/pipelines/global/experiments/Experim
 interface RunTypeSectionProps {
   data: RunFormData;
   isDuplicated: boolean;
+  /** Carried along with the form so the other run type knows whether the user touched it. */
+  hasUserEdited: boolean;
 }
 
-export const RunTypeSection: React.FC<RunTypeSectionProps> = ({ data, isDuplicated }) => {
+export const RunTypeSection: React.FC<RunTypeSectionProps> = ({
+  data,
+  isDuplicated,
+  hasUserEdited,
+}) => {
   const { namespace } = usePipelinesAPI();
   const { experiment } = React.useContext(ExperimentContext);
   const [isAlertOpen, setIsAlertOpen] = React.useState(true);
@@ -31,6 +37,7 @@ export const RunTypeSection: React.FC<RunTypeSectionProps> = ({ data, isDuplicat
         to={createRecurringRunRoute(namespace, experiment?.experiment_id)}
         state={{
           locationData: data,
+          hasUserEdited,
         }}
         data-testid="run-type-section-alert-link"
         replace
@@ -50,6 +57,7 @@ export const RunTypeSection: React.FC<RunTypeSectionProps> = ({ data, isDuplicat
           to={createRunRoute(namespace, experiment?.experiment_id)}
           state={{
             locationData: data,
+            hasUserEdited,
           }}
           data-testid="run-type-section-alert-link"
           replace

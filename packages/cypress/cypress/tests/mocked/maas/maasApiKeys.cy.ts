@@ -4,7 +4,11 @@ import { MODELS_AS_A_SERVICE_READY } from '@odh-dashboard/k8s-core';
 import { DataScienceStackComponent } from '@odh-dashboard/plugin-core/areas';
 import type { APIKey } from '@odh-dashboard/maas/types/api-key';
 import { formatApiKeyHiddenPreview } from '@odh-dashboard/maas/utils/api-keys';
-import { mockSubscriptionDetails, mockSearchResponse } from './maasApiKeysTestUtils';
+import {
+  interceptSubscriptionsWithUnlimitedModel,
+  mockSearchResponse,
+  mockSubscriptionDetails,
+} from './maasApiKeysTestUtils';
 import { asClusterAdminUser, asProjectAdminUser } from '../../../utils/mockUsers';
 import {
   apiKeysPage,
@@ -78,9 +82,7 @@ describe('API Keys Page', () => {
 
   it('should display the API keys table page with active and expired keys on initial load', () => {
     apiKeysPage.findTitle().should('contain.text', 'API keys');
-    cy.contains('Manage API keys that can be used to authenticate with model endpoints.').should(
-      'exist',
-    );
+    cy.contains('Manage API keys used to authenticate with model endpoints.').should('exist');
 
     apiKeysPage.findTable().should('exist');
     apiKeysPage.findRows().should('have.length', 3);
@@ -435,7 +437,7 @@ describe('API Keys Page', () => {
       'searchByUsername',
     );
 
-    apiKeysPage.findFilterInput().find('input').type('alice');
+    apiKeysPage.findUsernameInput().type('alice');
     apiKeysPage.findUsernameFilterTooltip().should('be.visible');
     apiKeysPage.findFilterSearchButton().click();
 
@@ -456,7 +458,7 @@ describe('API Keys Page', () => {
     cy.interceptOdh('GET /maas/api/v1/is-maas-admin', { data: { allowed: false } });
     apiKeysPage.visit();
     cy.wait('@initialSearch');
-    apiKeysPage.findFilterInput().should('not.exist');
+    apiKeysPage.findOptionalFilterInput().should('not.exist');
     apiKeysPage.findUsernameFilterTooltip().should('not.exist');
   });
 
@@ -1019,9 +1021,12 @@ describe('API Keys Page', () => {
       data: mockCreateAPIKeyResponse(),
     }).as('createApiKey');
 
+    interceptSubscriptionsWithUnlimitedModel().as('getSubscriptionsWithUnlimitedModel');
+    apiKeysPage.visit();
+    cy.wait('@getSubscriptionsWithUnlimitedModel');
+
     apiKeysPage.findCreateApiKeyButton().click();
     createApiKeyModal.shouldBeOpen();
-    cy.wait('@getSubscriptions');
 
     createApiKeyModal
       .findSubscriptionToggle()
@@ -1058,10 +1063,12 @@ describe('API Keys Page', () => {
       );
     createApiKeyModal
       .findSubscriptionModelRateLimit('granite-3-8b-instruct')
-      .should('contain.text', '100,000 / 24 hours');
+      .should('have.text', '100,000 / 24 hours')
+      .and('be.visible');
     createApiKeyModal
       .findSubscriptionModelRateLimit('flan-t5-small')
-      .should('contain.text', '200,000 / 24 hours');
+      .should('have.text', 'Unlimited')
+      .and('be.visible');
 
     createApiKeyModal.findSubmitButton().should('be.disabled');
 

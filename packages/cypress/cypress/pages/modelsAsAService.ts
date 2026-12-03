@@ -28,6 +28,14 @@ class MaaSWizardField {
   findSubscribedUsersRadio() {
     return cy.findByTestId('maas/save-as-maas-checkbox');
   }
+
+  findProjectMembersCard() {
+    return cy.findByTestId('project-members-card');
+  }
+
+  findSubscribedUsersCard() {
+    return cy.findByTestId('subscribed-users-card');
+  }
 }
 
 class APIKeysPage {
@@ -68,12 +76,12 @@ class APIKeysPage {
 
   getRow(name: string): APIKeyTableRow {
     return new APIKeyTableRow(() =>
-      this.findTable().find('tbody tr').contains('td', name).parents('tr'),
+      this.findTable().find('tr:has(td)').contains('td', name).parents('tr'),
     );
   }
 
   findRows(): Cypress.Chainable<JQuery<HTMLElement>> {
-    return this.findTable().find('tbody tr');
+    return this.findTable().find('tr:has(td)');
   }
 
   findActionsToggle(): Cypress.Chainable<JQuery<HTMLElement>> {
@@ -140,8 +148,27 @@ class APIKeysPage {
     return cy.findByTestId('username-filter-input');
   }
 
+  findUsernameInput(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.findByRole('textbox', { name: 'Filter by username' });
+  }
+
+  findOptionalFilterInput(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.get('body').find('[data-testid="username-filter-input"]');
+  }
+
   findFilterSearchButton(): Cypress.Chainable<JQuery<HTMLElement>> {
-    return this.findFilterInput().find('button[type="submit"]');
+    return cy.findByRole('button', { name: 'Search' });
+  }
+
+  filterByUsername(username: string): void {
+    this.findUsernameInput()
+      .should('be.visible')
+      .click()
+      .clear()
+      .type(username)
+      .should('have.value', username);
+    this.findFilterSearchButton().click();
+    this.findRows().should('be.visible').and('contain.text', username);
   }
 
   findUsernameFilterTooltip(): Cypress.Chainable<JQuery<HTMLElement>> {
@@ -549,6 +576,10 @@ class CopyApiKeyModal extends Modal {
 
   findUsageExample(): Cypress.Chainable<JQuery<HTMLElement>> {
     return this.find().findByTestId('api-key-usage-example');
+  }
+
+  findUsageExampleCopyButton(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.find().findByTestId('api-key-usage-example-copy-button');
   }
 
   findEndpointCompatibilityAlert(): Cypress.Chainable<JQuery<HTMLElement>> {
@@ -976,8 +1007,15 @@ class CreateSubscriptionPage {
     return cy.findByTestId('cancel-subscription-button');
   }
 
+  findModelActionsMenu(index: number): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findModelsTable().findByTestId(`model-actions-${index}`);
+  }
+
   addTokenRateLimit(index: number): void {
-    this.findModelsTable().findByTestId(`add-token-limit-${index}`).click();
+    this.findModelsTable()
+      .find(`[data-testid="edit-token-limits-${index}"], [data-testid="add-token-limit-${index}"]`)
+      .click();
+    editRateLimitsModal.findCustomModeRadio().check();
   }
 
   findTokenLimitRequiredError(index: number): Cypress.Chainable<JQuery<HTMLElement>> {
@@ -1106,6 +1144,10 @@ class EditRateLimitsModal extends Modal {
 
   find(): Cypress.Chainable<JQuery<HTMLElement>> {
     return cy.findByRole('dialog', { name: /Edit subscription token limits/ });
+  }
+
+  findCustomModeRadio(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.find().findByTestId('custom-rate-limits');
   }
 
   findCountInput(index: number): Cypress.Chainable<JQuery<HTMLElement>> {
@@ -1658,12 +1700,12 @@ class SubscriptionsTab {
     return cy.findByTestId('subscriptions-toolbar');
   }
 
-  findSearchInput(): Cypress.Chainable<JQuery<HTMLElement>> {
-    return cy.findByTestId('subscriptions-search-input');
+  findSearchInput(): Cypress.Chainable<JQuery<HTMLInputElement>> {
+    return cy.findByTestId('subscriptions-search-input').find('input');
   }
 
   clearSearch(): void {
-    this.findSearchInput().find('button[aria-label="Reset"]').click();
+    cy.findByTestId('subscriptions-search-input').find('button[aria-label="Reset"]').click();
   }
 
   findSortBySubscriptionButton(): Cypress.Chainable<JQuery<HTMLElement>> {

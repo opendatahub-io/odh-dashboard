@@ -61,7 +61,7 @@ const ExpandedModelsPanel: React.FC<ExpandedModelsPanelProps> = ({
                 dataLabel="Token limits"
                 data-testid={`${testIdResource}-expanded-model-token-limits`}
               >
-                {formatTokenLimits(model.tokenRateLimits)}
+                {model.unlimited === true ? 'Unlimited' : formatTokenLimits(model.tokenRateLimits)}
               </Td>
             )}
           </Tr>
