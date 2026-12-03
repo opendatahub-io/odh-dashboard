@@ -145,4 +145,43 @@ describe('checkAccess', () => {
     expect(consoleSpy).toHaveBeenCalledWith('SelfSubjectAccessReview failed', expect.any(Error));
     consoleSpy.mockRestore();
   });
+
+  it('should return false when status.allowed is undefined in reject mode', async () => {
+    k8sCreateResourceMock.mockResolvedValue({
+      status: {},
+    });
+
+    const result = await checkAccess(
+      {
+        group: 'apps',
+        resource: 'deployments',
+        subresource: '',
+        verb: 'update',
+        name: 'my-deploy',
+        namespace: 'test-ns',
+      },
+      { failureMode: 'reject' },
+    );
+
+    expect(result).toBe(false);
+  });
+
+  it('should reject when the API request fails in reject mode', async () => {
+    const error = new Error('network error');
+    k8sCreateResourceMock.mockRejectedValue(error);
+
+    await expect(
+      checkAccess(
+        {
+          group: 'apps',
+          resource: 'deployments',
+          subresource: '',
+          verb: 'delete',
+          name: 'my-deploy',
+          namespace: 'test-ns',
+        },
+        { failureMode: 'reject' },
+      ),
+    ).rejects.toBe(error);
+  });
 });

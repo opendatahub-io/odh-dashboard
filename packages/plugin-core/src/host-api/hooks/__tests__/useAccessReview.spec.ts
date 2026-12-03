@@ -65,19 +65,22 @@ describe('useAccessReview', () => {
     expect(result.current).toEqual([false, false]);
   });
 
-  it('should pass defaulted attributes to checkAccess', async () => {
+  it('should pass defaulted attributes and a fail-closed mode to checkAccess', async () => {
     const checkAccess = jest.fn(() => Promise.resolve(true));
     renderHook(() => useAccessReview({ verb: 'list' }), { wrapper: createWrapper(checkAccess) });
 
     await act(() => Promise.resolve());
-    expect(checkAccess).toHaveBeenCalledWith({
-      group: '',
-      resource: '',
-      subresource: '',
-      verb: 'list',
-      name: '',
-      namespace: '',
-    });
+    expect(checkAccess).toHaveBeenCalledWith(
+      {
+        group: '',
+        resource: '',
+        subresource: '',
+        verb: 'list',
+        name: '',
+        namespace: '',
+      },
+      { failureMode: 'reject' },
+    );
   });
 });
 
@@ -120,7 +123,7 @@ describe('useAccessReview request isolation', () => {
     const changed = { ...attributes, ...change };
     rerender(changed);
     expect(result.current).toEqual([false, false]);
-    expect(checkAccess).toHaveBeenLastCalledWith(changed);
+    expect(checkAccess).toHaveBeenLastCalledWith(changed, { failureMode: 'reject' });
 
     await act(async () => next.resolve(false));
     expect(result.current).toEqual([false, true]);

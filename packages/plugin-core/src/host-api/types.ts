@@ -50,8 +50,15 @@ export type HostApiCoreServices = {
   /** The namespace where the dashboard operator is installed. */
   dashboardNamespace: string;
 
-  /** Perform a SelfSubjectAccessReview to check whether the current user has a specific permission. */
-  checkAccess: (attrs: Required<AccessReviewResourceAttributes>) => Promise<boolean>;
+  /**
+   * Perform a SelfSubjectAccessReview to check whether the current user has a specific permission.
+   * Pass `failureMode: 'reject'` to deny failed or inconclusive reviews; hosts may default to the
+   * legacy allow fallback when no mode is given.
+   */
+  checkAccess: (
+    attrs: Required<AccessReviewResourceAttributes>,
+    options?: { failureMode?: 'allow' | 'reject' },
+  ) => Promise<boolean>;
 
   /** Fetch (or refresh) the DashboardConfig CR that controls feature flags and platform settings. */
   fetchDashboardConfig: (forceRefresh?: boolean) => Promise<DashboardConfigKind>;

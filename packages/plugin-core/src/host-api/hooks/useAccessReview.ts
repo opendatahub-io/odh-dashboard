@@ -42,7 +42,8 @@ export const useAccessReview = (
     const review = async () => {
       let allowed = false;
       try {
-        allowed = (await request.checkAccess(request.attributes)) === true;
+        allowed =
+          (await request.checkAccess(request.attributes, { failureMode: 'reject' })) === true;
       } catch {
         // Missing host services and failed reviews never grant permission.
       }
