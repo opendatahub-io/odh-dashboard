@@ -870,8 +870,9 @@ components:
                   code: UPSTREAM_INVALID_RESPONSE
                   message: Data Connect Hub returned an invalid response
       description: >-
-        Unexpected internal server error. Invalid upstream JSON or a list envelope
-        without a non-null items array uses error.code UPSTREAM_INVALID_RESPONSE.
+        Unexpected internal server error. Invalid upstream JSON, a created connection
+        that fails response validation, or a list envelope without a non-null items
+        array uses error.code UPSTREAM_INVALID_RESPONSE.
         No data is returned on failure.
     UpstreamErrorResponse:
       content:

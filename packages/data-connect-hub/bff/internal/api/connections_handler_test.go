@@ -511,6 +511,7 @@ func TestCreateConnectionHandlerNegativePaths(t *testing.T) {
 		upstreamStatus int
 		upstreamBody   string
 		expectedStatus int
+		expectedCode   string
 	}{
 		{
 			name:           "authorization denied",
@@ -560,14 +561,34 @@ func TestCreateConnectionHandlerNegativePaths(t *testing.T) {
 			upstreamStatus: http.StatusBadGateway,
 			upstreamBody:   `{"code":"upstream_error","message":"upstream failed"}`,
 			expectedStatus: http.StatusBadGateway,
+			expectedCode:   "upstream_error",
 		},
 		{
-			name:           "malformed upstream response",
+			name:           "invalid upstream JSON",
+			body:           validBody,
+			allowed:        true,
+			upstreamStatus: http.StatusCreated,
+			upstreamBody:   `{invalid`,
+			expectedStatus: http.StatusInternalServerError,
+			expectedCode:   "UPSTREAM_INVALID_RESPONSE",
+		},
+		{
+			name:           "invalid upstream field type",
+			body:           validBody,
+			allowed:        true,
+			upstreamStatus: http.StatusCreated,
+			upstreamBody:   `{"resource":{"name":false}}`,
+			expectedStatus: http.StatusInternalServerError,
+			expectedCode:   "UPSTREAM_INVALID_RESPONSE",
+		},
+		{
+			name:           "missing upstream required fields",
 			body:           validBody,
 			allowed:        true,
 			upstreamStatus: http.StatusCreated,
 			upstreamBody:   `{}`,
 			expectedStatus: http.StatusInternalServerError,
+			expectedCode:   "UPSTREAM_INVALID_RESPONSE",
 		},
 	}
 
@@ -602,6 +623,14 @@ func TestCreateConnectionHandlerNegativePaths(t *testing.T) {
 			app.CreateConnectionHandler(response, request, httprouter.Params{})
 
 			require.Equal(t, tt.expectedStatus, response.Code)
+			if tt.expectedCode != "" {
+				var envelope HTTPError
+				require.NoError(t, json.Unmarshal(response.Body.Bytes(), &envelope))
+				require.Equal(t, tt.expectedCode, envelope.Error.Code)
+				if tt.expectedCode == "UPSTREAM_INVALID_RESPONSE" {
+					require.JSONEq(t, `{"error":{"code":"UPSTREAM_INVALID_RESPONSE","message":"Data Connect Hub returned an invalid response"}}`, response.Body.String())
+				}
+			}
 		})
 	}
 }

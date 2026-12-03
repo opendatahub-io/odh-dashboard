@@ -11,6 +11,7 @@ import (
 	"github.com/opendatahub-io/data-connect-hub/bff/internal/constants"
 	k8s "github.com/opendatahub-io/data-connect-hub/bff/internal/integrations/kubernetes"
 	"github.com/opendatahub-io/data-connect-hub/bff/internal/models"
+	"github.com/opendatahub-io/data-connect-hub/bff/internal/repositories"
 	"k8s.io/apimachinery/pkg/util/validation"
 )
 
@@ -101,13 +102,13 @@ func (app *App) CreateConnectionHandler(w http.ResponseWriter, r *http.Request, 
 	}
 	var upstream models.UpstreamConnection
 	if err := json.Unmarshal(responseBody, &upstream); err != nil {
-		app.serverErrorResponse(w, r, fmt.Errorf("failed to decode created data connection: %w", err))
+		app.dataConnectHubErrorResponse(w, r, &repositories.InvalidUpstreamResponseError{Err: fmt.Errorf("failed to decode created data connection: %w", err)})
 		return
 	}
 	created := Connection(upstream)
 	models.NormalizeConnection(&created)
 	if err := validateConnection(created); err != nil {
-		app.serverErrorResponse(w, r, err)
+		app.dataConnectHubErrorResponse(w, r, &repositories.InvalidUpstreamResponseError{Err: err})
 		return
 	}
 	if err := app.WriteJSON(w, http.StatusCreated, ConnectionResponse{Data: created}, nil); err != nil {
