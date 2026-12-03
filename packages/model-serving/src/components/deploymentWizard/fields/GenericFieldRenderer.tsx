@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  hasResolveEffectiveValue,
   resolveFieldValue,
   type GenericFieldProps,
   WizardField,
@@ -57,10 +58,19 @@ export const GenericFieldRenderer: React.FC<GenericFieldRendererProps> = ({
               value={resolveFieldValue(field, wizardState.state)}
               initialValue={wizardState.initialData?.[getStateKey(field)]}
               onChange={(value: unknown) => {
-                wizardState.dispatch({
-                  type: 'setFieldData',
-                  payload: { id: getStateKey(field), data: value },
-                });
+                if (hasResolveEffectiveValue(field)) {
+                  // Opt-in fields store raw intent keyed by field id; the effective value
+                  // is resolved at read time from current dependencies and external data
+                  wizardState.dispatch({
+                    type: 'setFieldIntent',
+                    payload: { fieldId: field.id, data: value },
+                  });
+                } else {
+                  wizardState.dispatch({
+                    type: 'setFieldData',
+                    payload: { id: getStateKey(field), data: value },
+                  });
+                }
               }}
               externalData={externalData?.[field.id] ?? undefined}
               dependencies={getFieldDependencies(field, wizardState.state, wizardState.initialData)}

@@ -71,10 +71,12 @@ export const useModelDeploymentWizard = (
   const vLLMDeploymentOnMaaSEnabled = useIsAreaAvailable(SupportedArea.VLLM_ON_MAAS).status;
 
   // Declare reducer state first so field hooks can access it
-  // `fieldValues` are user-provided, `initialValues` are calculated by the reducer
+  // `fieldValues` are user-provided, `initialValues` are calculated by the reducer, and
+  // `fieldIntents` holds raw intent for resolver fields (keyed by field id, never published)
   const [formReducerState, formReducerDispatch] = React.useReducer(wizardFormReducer, {
     fieldValues: {},
     initialValues: {},
+    fieldIntents: {},
   });
   const formState: Partial<WizardFormState> = React.useMemo(
     () => ({
@@ -277,6 +279,7 @@ export const useModelDeploymentWizard = (
       formReducerDispatch,
       externalDataMap,
       initialFormData,
+      formReducerState.fieldIntents,
     );
 
   const tokenAuthOverrides = React.useMemo(

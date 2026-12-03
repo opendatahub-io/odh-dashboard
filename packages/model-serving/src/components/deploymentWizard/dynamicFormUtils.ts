@@ -1,11 +1,13 @@
 import React from 'react';
 import { useResolvedExtensions } from '@odh-dashboard/plugin-core';
 import type { RecursivePartial } from '@odh-dashboard/foundation';
-import type {
-  DeploymentWizardFieldOverride,
-  InitialWizardFormData,
-  WizardField,
-  WizardFormData,
+import type { ExternalDataMap } from './ExternalDataLoader';
+import {
+  hasResolveEffectiveValue,
+  type DeploymentWizardFieldOverride,
+  type InitialWizardFormData,
+  type WizardField,
+  type WizardFormData,
 } from '../../shared/types/form-data';
 import {
   isDeploymentWizardFieldOverrideExtension,
@@ -57,6 +59,66 @@ export const getFieldDependencies = (
   initialData?: InitialWizardFormData,
 ): Record<string, unknown> => {
   return field.reducerFunctions.resolveDependencies?.(formData, initialData) ?? {};
+};
+
+/**
+ * Publishes the effective wizard state for every consumer (UI, validation, Review, submit).
+ *
+ * Raw/effective split: fields that opt into resolution keep only raw user intent — keyed by
+ * field id, so fields sharing a state key never read each other's intent — and their
+ * published value is derived here, once, from the current external data and dependencies.
+ * Deriving at read time is what keeps an automatic selection from going stale: when the
+ * candidate list, project or dependencies change, the next read resolves against them
+ * without a repair dispatch.
+ *
+ * Resolvers run against the raw merged state, never against this snapshot, so a resolver's
+ * own published value can never feed back into its dependency inputs.
+ *
+ * @param rawState - Raw merged form state (field hooks + reducer values, pre-resolution)
+ * @param activeFields - Fields active for the raw state
+ * @param fieldIntents - Private intent map keyed by field id
+ * @param externalDataMap - External data loaded by ExternalDataLoader, keyed by field id
+ * @param initialData - Saved edit/YAML initial data
+ * @returns The state with resolver fields' effective values published at their state keys
+ */
+export const resolveWizardFieldState = (
+  rawState: WizardFormData['state'],
+  activeFields: WizardField<unknown>[],
+  fieldIntents: Record<string, unknown>,
+  externalDataMap: ExternalDataMap,
+  initialData?: InitialWizardFormData,
+): WizardFormData['state'] => {
+  const resolverFields = activeFields.filter(hasResolveEffectiveValue);
+  if (resolverFields.length === 0) {
+    return rawState;
+  }
+
+  const resolvedState: WizardFormData['state'] = { ...rawState };
+  for (const field of resolverFields) {
+    const stateKey = getStateKey(field);
+    let effectiveValue: unknown;
+    try {
+      effectiveValue = field.reducerFunctions.resolveEffectiveValue?.({
+        storedIntent: fieldIntents[field.id],
+        existingFieldData: initialData?.[stateKey],
+        dependencies: getFieldDependencies(field, rawState, initialData),
+        externalData: externalDataMap[field.id],
+      });
+    } catch (error) {
+      // eslint-disable-next-line no-console
+      console.error(`Error resolving effective value for ${field.id}:`, error);
+      effectiveValue = undefined;
+    }
+
+    if (effectiveValue === undefined) {
+      // "No settled value": drop the key rather than reuse the raw value stored there —
+      // the state key is shared between methods and may hold another field's data
+      delete resolvedState[stateKey];
+    } else {
+      resolvedState[stateKey] = effectiveValue;
+    }
+  }
+  return resolvedState;
 };
 
 /**

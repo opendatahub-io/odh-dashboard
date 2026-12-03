@@ -1,7 +1,13 @@
 import React from 'react';
 import { isEqual } from 'lodash-es';
 import type { ExternalDataMap } from './ExternalDataLoader';
-import { getFieldDependencies, getStateKey, useActiveFields } from './dynamicFormUtils';
+import {
+  getFieldDependencies,
+  getStateKey,
+  resolveWizardFieldState,
+  useActiveFields,
+} from './dynamicFormUtils';
+import { hasResolveEffectiveValue } from '../../shared/types/form-data';
 import type {
   InitialWizardFormData,
   WizardField,
@@ -18,6 +24,13 @@ export type WizardFormState = WizardFormData['state'];
 type WizardFieldReducerState = {
   fieldValues: Record<string, unknown>;
   initialValues: Record<string, unknown>;
+  /**
+   * Raw user intent for resolver fields, keyed by field id — never by state key, so fields
+   * sharing a slot (e.g. kserve and llmd-serving both writing `modelServer`) cannot read
+   * each other's intent when the active method switches. Private to the wizard: only the
+   * resolved effective values are published into form state.
+   */
+  fieldIntents: Record<string, unknown>;
 };
 
 export type WizardFormAction<Field extends WizardField<unknown> = WizardField<unknown>> =
@@ -29,9 +42,24 @@ export type WizardFormAction<Field extends WizardField<unknown> = WizardField<un
       };
     }
   | {
+      /** Stores raw intent for a resolver field; the effective value is derived at read time. */
+      type: 'setFieldIntent';
+      payload: {
+        fieldId: string;
+        data: unknown;
+      };
+    }
+  | {
       type: 'clearFieldData';
       payload: {
         id: string;
+      };
+    }
+  | {
+      /** Clears a single field's intent when it deactivates or its reset predicate fires. */
+      type: 'clearFieldIntent';
+      payload: {
+        fieldId: string;
       };
     }
   | {
@@ -49,7 +77,9 @@ export type WizardFormAction<Field extends WizardField<unknown> = WizardField<un
  * dirty detection without external refs.
  *
  * - `setFieldData` — sets a field's UI state (marks it dirty vs its initial value)
+ * - `setFieldIntent` — stores raw intent for resolver fields (their effective value is derived at read time)
  * - `clearFieldData` — removes a single field's state
+ * - `clearFieldIntent` — removes a single field's intent
  * - `initFieldData` — initializes a field's state (separately from `setFieldData` to avoid dirty detection)
  *
  * To re-initialize the whole form (e.g. from YAML), remount it with new initial data.
@@ -64,13 +94,31 @@ export const wizardFormReducer = (
         ...state,
         fieldValues: { ...state.fieldValues, [action.payload.id]: action.payload.data },
       };
+    case 'setFieldIntent':
+      return {
+        ...state,
+        fieldIntents: { ...state.fieldIntents, [action.payload.fieldId]: action.payload.data },
+      };
     case 'clearFieldData': {
       const newFieldValues = { ...state.fieldValues };
       const newInitialValues = { ...state.initialValues };
       delete newFieldValues[action.payload.id];
       delete newInitialValues[action.payload.id];
 
-      return { fieldValues: newFieldValues, initialValues: newInitialValues };
+      return {
+        fieldValues: newFieldValues,
+        initialValues: newInitialValues,
+        fieldIntents: state.fieldIntents,
+      };
+    }
+    case 'clearFieldIntent': {
+      if (!(action.payload.fieldId in state.fieldIntents)) {
+        return state;
+      }
+      const newFieldIntents = { ...state.fieldIntents };
+      delete newFieldIntents[action.payload.fieldId];
+
+      return { ...state, fieldIntents: newFieldIntents };
     }
     case 'initFieldData': {
       const { field, existingFieldData, externalData, dependencies } = action.payload;
@@ -115,21 +163,27 @@ export type UseDeploymentWizardReducerResult = {
  * - When a field's dependencies change, initFieldData is called again to recalculate the initial value
  *   - This is done with a prevRef to the formState to compare dependencies
  * - When a field is removed from the form, clearFieldData is called to remove the field's state
+ * - Resolver fields opt out of the cached-value flow: they store intent only, and their
+ *   effective value is derived at read time from current dependencies and external data
  *
  * @param formState - Reducer state + field hooks state
  * @param dispatch - Dispatch function from the reducer
- * @param initialData - Initial data for pre-populating fields (e.g., when editing an existing deployment)
  * @param externalDataMap - External data loaded by ExternalDataLoader
+ * @param initialData - Initial data for pre-populating fields (e.g., when editing an existing deployment)
+ * @param fieldIntents - Raw intent map from the reducer state, keyed by field id
  */
 export const useDeploymentWizardReducer = (
   formState: WizardFormState,
   dispatch: React.Dispatch<WizardFormAction>,
   externalDataMap: ExternalDataMap = {},
   initialData?: InitialWizardFormData,
+  fieldIntents: Record<string, unknown> = {},
 ): UseDeploymentWizardReducerResult => {
   const mergedStateRef = React.useRef(formState);
   mergedStateRef.current = formState;
 
+  // Active fields and dependency inputs come from the raw merged state, never from the
+  // resolved snapshot, to avoid a resolver/state derivation cycle
   const activeFields = useActiveFields(formState);
 
   // Fill in current field context for init actions.
@@ -137,6 +191,12 @@ export const useDeploymentWizardReducer = (
     (action) => {
       if (action.type === 'initFieldData') {
         const { field } = action.payload;
+        if (hasResolveEffectiveValue(field)) {
+          // Resolver fields skip cached initialization writes (including ones originating
+          // in ExternalDataLoader): their resolver receives saved initial data and current
+          // external data directly, so a cached value could only go stale
+          return;
+        }
         dispatch({
           ...action,
           payload: {
@@ -163,6 +223,8 @@ export const useDeploymentWizardReducer = (
       const isGone = !activeFields.some((f) => f.id === prevField.id);
       if (isGone) {
         dispatch({ type: 'clearFieldData', payload: { id: getStateKey(prevField) } });
+        // Clear the deactivated field's own intent; fields sharing its state key keep theirs
+        dispatch({ type: 'clearFieldIntent', payload: { fieldId: prevField.id } });
       }
     }
 
@@ -180,16 +242,19 @@ export const useDeploymentWizardReducer = (
           field.shouldResetOnDependencyChange(prevDependencies, dependencies)
         ) {
           dispatch({ type: 'clearFieldData', payload: { id: getStateKey(field) } });
+          dispatch({ type: 'clearFieldIntent', payload: { fieldId: field.id } });
         }
-        dispatch({
-          type: 'initFieldData',
-          payload: {
-            field,
-            existingFieldData: initialData?.[getStateKey(field)],
-            externalData: field.id in externalDataMap ? externalDataMap[field.id] : undefined,
-            dependencies,
-          },
-        });
+        if (!hasResolveEffectiveValue(field)) {
+          dispatch({
+            type: 'initFieldData',
+            payload: {
+              field,
+              existingFieldData: initialData?.[getStateKey(field)],
+              externalData: field.id in externalDataMap ? externalDataMap[field.id] : undefined,
+              dependencies,
+            },
+          });
+        }
       }
     }
 
@@ -197,31 +262,44 @@ export const useDeploymentWizardReducer = (
     prevMergedState.current = formState;
   }, [activeFields, dispatch, externalDataMap, initialData, formState]);
 
+  // The single resolved snapshot every consumer reads: raw state with resolver fields'
+  // effective values published at their state keys
+  const resolvedState = React.useMemo(
+    () =>
+      resolveWizardFieldState(formState, activeFields, fieldIntents, externalDataMap, initialData),
+    [formState, activeFields, fieldIntents, externalDataMap, initialData],
+  );
+
   const computedOverrides = React.useMemo((): WizardStateOverrides => {
     let overrides: WizardStateOverrides = {};
     for (const field of activeFields) {
-      const storedValue: unknown = formState[getStateKey(field)];
+      const storedValue: unknown = resolvedState[getStateKey(field)];
       if (storedValue == null) {
         continue;
       }
-      const effectiveValue: unknown =
-        field.reducerFunctions.getFieldData?.(storedValue, formState) ?? storedValue;
-      const fieldOverrides = field.reducerFunctions.getFieldOverrides?.(effectiveValue, formState);
+      // Resolver fields publish effective values directly; getFieldData stays legacy-only
+      const effectiveValue: unknown = hasResolveEffectiveValue(field)
+        ? storedValue
+        : field.reducerFunctions.getFieldData?.(storedValue, resolvedState) ?? storedValue;
+      const fieldOverrides = field.reducerFunctions.getFieldOverrides?.(
+        effectiveValue,
+        resolvedState,
+      );
       if (fieldOverrides) {
         overrides = { ...overrides, ...fieldOverrides };
       }
     }
     return overrides;
-  }, [activeFields, formState]);
+  }, [activeFields, resolvedState]);
 
   return React.useMemo(
     () => ({
-      state: formState,
+      state: resolvedState,
       dispatch: enhancedDispatch,
       fields: activeFields,
       externalDataLoaded: true,
       computedOverrides,
     }),
-    [formState, enhancedDispatch, activeFields, computedOverrides],
+    [resolvedState, enhancedDispatch, activeFields, computedOverrides],
   );
 };

@@ -256,6 +256,22 @@ export type WizardFieldHelpPopover = {
   content: React.ReactNode;
 };
 
+/**
+ * Inputs handed to a field's read-time effective-value resolver.
+ */
+export type ResolveEffectiveValueContext<
+  FieldData = unknown,
+  ExternalData = unknown,
+  Dependencies extends Record<string, unknown> = Record<string, unknown>,
+> = {
+  /** Raw user intent for this field, keyed by field id. Sparse on write: it need not validate as an effective value. */
+  storedIntent?: FieldData;
+  /** Saved value from edit/YAML initial data at the field's state key. */
+  existingFieldData?: FieldData;
+  dependencies: Dependencies;
+  externalData?: { data: ExternalData; loaded: boolean; loadError?: Error };
+};
+
 export type WizardStateOverrides = {
   tokenAuthentication?: {
     isDisabled?: boolean;
@@ -305,6 +321,19 @@ export type WizardField<
       formData: WizardFormData['state'],
       initialData?: InitialWizardFormData,
     ) => Dependencies;
+    /**
+     * Opt-in read-time resolution. When present, the wizard stores only raw user intent
+     * (keyed by field id, never by state key) and derives the effective value for every
+     * consumer from current dependencies, external data and saved initial data — so a
+     * cached automatic answer can never go stale. Returning `undefined` means "no settled
+     * value" and must not fall back to the value stored at the (possibly shared) state key.
+     *
+     * Fields using this must not also define `getFieldData`: their published value is
+     * already effective by the time it reaches consumers.
+     */
+    resolveEffectiveValue?: (
+      context: ResolveEffectiveValueContext<FieldData, ExternalData, Dependencies>,
+    ) => FieldData | undefined;
     validationSchema?: z.ZodSchema<FieldData>;
     getFieldOverrides?: (
       effectiveValue: FieldData,
@@ -338,6 +367,13 @@ export type WizardField<
 };
 
 /**
+ * Whether a field opts into read-time effective-value resolution. Opt-in fields publish
+ * derived values instead of storing them, so their lifecycle skips initialization writes.
+ */
+export const hasResolveEffectiveValue = (field: WizardField): boolean =>
+  field.reducerFunctions.resolveEffectiveValue !== undefined;
+
+/**
  * Resolves the effective field value from wizard state.
  *
  * Retrieves the stored value from state using the field's stateKey (or id as fallback),
@@ -359,6 +395,12 @@ export const resolveFieldValue = (
   const storedValue: unknown = state[stateKey];
   if (storedValue == null) {
     return undefined;
+  }
+
+  // Resolver fields publish effective values at read time; getFieldData stays a
+  // legacy-only transform so a resolved value is never re-derived a second time
+  if (hasResolveEffectiveValue(field)) {
+    return storedValue;
   }
 
   try {
