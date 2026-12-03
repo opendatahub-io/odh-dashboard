@@ -14,6 +14,79 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestConnectionHandlersValidateUpstreamCredentialsRef(t *testing.T) {
+	for _, tc := range []struct {
+		name, credentialsRef, secret string
+		wantErr                      bool
+	}{
+		{name: "missing credentials_ref", wantErr: true},
+		{name: "null credentials_ref", credentialsRef: `,"credentials_ref":null`, wantErr: true},
+		{name: "missing secret", credentialsRef: `,"credentials_ref":{}`, wantErr: true},
+		{name: "null secret", credentialsRef: `,"credentials_ref":{"secret":null}`, wantErr: true},
+		{name: "invalid credentials_ref type", credentialsRef: `,"credentials_ref":false`, wantErr: true},
+		{name: "invalid secret type", credentialsRef: `,"credentials_ref":{"secret":123}`, wantErr: true},
+		{name: "empty secret", credentialsRef: `,"credentials_ref":{"secret":""}`},
+		{name: "named secret", credentialsRef: `,"credentials_ref":{"secret":"warehouse"}`, secret: "warehouse"},
+	} {
+		for _, operation := range []string{"list", "get", "create"} {
+			t.Run(tc.name+"/"+operation, func(t *testing.T) {
+				const id = "550e8400-e29b-41d4-a716-446655440001"
+				connectionJSON := `{
+					"metadata":{"id":"` + id + `"},
+					"resource":{"name":"warehouse","data_connection_type_id":"550e8400-e29b-41d4-a716-446655440003","format":"tabular","properties":{}` + tc.credentialsRef + `},
+					"status":{"state":"ready"}
+				}`
+				upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+					w.Header().Set("Content-Type", "application/json")
+					body := connectionJSON
+					if operation == "list" {
+						body = `{"items":[` + body + `]}`
+					}
+					if operation == "create" {
+						w.WriteHeader(http.StatusCreated)
+					}
+					_, err := io.WriteString(w, body)
+					require.NoError(t, err)
+				}))
+				defer upstream.Close()
+				app := &App{config: config.EnvConfig{DataConnectHubAPIURL: upstream.URL, MockK8Client: true}, logger: slog.Default()}
+				method := http.MethodGet
+				if operation == "create" {
+					method = http.MethodPost
+				}
+				response, request := requestWithIdentity(t, method, "/api/v1/connections?namespace=test-project")
+				wantStatus := http.StatusOK
+				switch operation {
+				case "list":
+					app.GetConnectionsHandler(response, request, nil)
+				case "get":
+					app.GetConnectionHandler(response, request, httprouter.Params{{Key: "id", Value: id}})
+				case "create":
+					request.Body = io.NopCloser(strings.NewReader(`{"name":"warehouse","data_connection_type_id":"550e8400-e29b-41d4-a716-446655440003","format":"tabular","credentials":{"secret":"warehouse","properties":{}},"properties":{}}`))
+					app.CreateConnectionHandler(response, request, nil)
+					wantStatus = http.StatusCreated
+				}
+				if tc.wantErr {
+					require.Equal(t, http.StatusInternalServerError, response.Code, response.Body.String())
+					require.JSONEq(t, `{"error":{"code":"UPSTREAM_INVALID_RESPONSE","message":"Data Connect Hub returned an invalid response"}}`, response.Body.String())
+					return
+				}
+				require.Equal(t, wantStatus, response.Code, response.Body.String())
+				if operation == "list" {
+					var envelope ConnectionsEnvelope
+					require.NoError(t, json.Unmarshal(response.Body.Bytes(), &envelope))
+					require.Len(t, envelope.Data, 1)
+					require.Equal(t, tc.secret, envelope.Data[0].Resource.CredentialsRef.Secret)
+				} else {
+					var envelope ConnectionResponse
+					require.NoError(t, json.Unmarshal(response.Body.Bytes(), &envelope))
+					require.Equal(t, tc.secret, envelope.Data.Resource.CredentialsRef.Secret)
+				}
+			})
+		}
+	}
+}
+
 func TestConnectionHandlersIgnoreUpstreamEmbeddedType(t *testing.T) {
 	const connectionJSON = `{
 		"metadata":{"id":"550e8400-e29b-41d4-a716-446655440001","tenant_id":"test-project","created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-02T00:00:00Z"},

@@ -274,7 +274,7 @@ func TestGetConnectionHandlerNormalizesMissingProperties(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		_, err := w.Write([]byte(`{
 			"metadata":{"id":"550e8400-e29b-41d4-a716-446655440001"},
-			"resource":{"name":"warehouse","data_connection_type_id":"550e8400-e29b-41d4-a716-446655440003","format":"tabular"},
+			"resource":{"name":"warehouse","data_connection_type_id":"550e8400-e29b-41d4-a716-446655440003","format":"tabular","credentials_ref":{"secret":"warehouse"}},
 			"status":{"state":"ready"}
 		}`))
 		require.NoError(t, err)
@@ -302,7 +302,7 @@ func TestGetConnectionHandlerAcceptsEquivalentUUIDCasing(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		_, err := w.Write([]byte(`{
 			"metadata":{"id":"550e8400-e29b-41d4-a716-446655440001"},
-			"resource":{"name":"warehouse","data_connection_type_id":"550e8400-e29b-41d4-a716-446655440003","format":"tabular"},
+			"resource":{"name":"warehouse","data_connection_type_id":"550e8400-e29b-41d4-a716-446655440003","format":"tabular","credentials_ref":{"secret":"warehouse"}},
 			"status":{"state":"ready"}
 		}`))
 		require.NoError(t, err)

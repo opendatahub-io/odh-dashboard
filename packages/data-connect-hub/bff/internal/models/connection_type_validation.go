@@ -20,7 +20,7 @@ func requiredJSONProperties(data []byte, names ...string) (map[string]json.RawMe
 	for _, name := range names {
 		value, present := properties[name]
 		if !present || bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
-			return nil, fmt.Errorf("connection type response is missing required property %q", name)
+			return nil, fmt.Errorf("upstream response is missing required property %q", name)
 		}
 	}
 	return properties, nil

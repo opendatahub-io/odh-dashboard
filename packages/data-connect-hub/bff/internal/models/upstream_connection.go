@@ -7,6 +7,18 @@ import "encoding/json"
 type UpstreamConnection Connection
 
 func (connection *UpstreamConnection) UnmarshalJSON(data []byte) error {
+	properties, err := requiredJSONProperties(data, "resource")
+	if err != nil {
+		return err
+	}
+	resource, err := requiredJSONProperties(properties["resource"], "credentials_ref")
+	if err != nil {
+		return err
+	}
+	if _, err := requiredJSONProperties(resource["credentials_ref"], "secret"); err != nil {
+		return err
+	}
+
 	var decoded Connection
 	// The outer Resource and DataConnectionType fields shadow their embedded
 	// counterparts during JSON decoding. This captures and discards the upstream
