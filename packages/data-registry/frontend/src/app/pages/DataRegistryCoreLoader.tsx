@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { parsePath, useLocation, useParams, useSearchParams } from 'react-router-dom';
+import { parsePath, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import {
   updateProjectQueryParam,
@@ -9,9 +9,9 @@ import {
   requiresWorkingProjectSelection,
   useWorkingProject,
 } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
-import { browseUrl } from '~/app/utilities/routes';
+import { DATA_REGISTRY_BROWSE_PATH, browseUrl } from '~/app/utilities/routes';
 
-const getDataRegistryBrowsePath = (): string => '/ai-hub/data/browse';
+const getDataRegistryBrowsePath = (): string => DATA_REGISTRY_BROWSE_PATH;
 
 type DataRegistryCoreLoaderProps = {
   children: React.ReactNode;
@@ -20,7 +20,8 @@ type DataRegistryCoreLoaderProps = {
 const DataRegistryCoreLoader: React.FC<DataRegistryCoreLoaderProps> = ({ children }) => {
   const { project: routeProject } = useParams<{ project?: string }>();
   const location = useLocation();
-  const [searchParams, setSearchParams] = useSearchParams();
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const requestedProject = searchParams.get('project') || '';
   const isUnifiedProjectSelectorEnabled = useIsAreaAvailable(
     SupportedArea.UNIFIED_PROJECT_SELECTOR,
@@ -40,7 +41,7 @@ const DataRegistryCoreLoader: React.FC<DataRegistryCoreLoaderProps> = ({ childre
     (projectName: string) =>
       routeProject
         ? {
-            pathname: getDataRegistryBrowsePath(),
+            pathname: DATA_REGISTRY_BROWSE_PATH,
             search: parsePath(browseUrl(projectName)).search,
           }
         : {
@@ -73,20 +74,23 @@ const DataRegistryCoreLoader: React.FC<DataRegistryCoreLoaderProps> = ({ childre
       return;
     }
 
-    setSearchParams(
-      (previous) =>
-        new URLSearchParams(
-          updateProjectQueryParam(previous.toString(), 'project', activeProject.name),
-        ),
+    navigate(
+      {
+        pathname: location.pathname,
+        search: updateProjectQueryParam(location.search, 'project', activeProject.name),
+        hash: location.hash,
+      },
       { replace: true },
     );
   }, [
     activeProject,
     isUnifiedProjectSelectorEnabled,
+    location.hash,
+    location.pathname,
+    location.search,
+    navigate,
     requestedProject,
     routeProject,
-    searchParams,
-    setSearchParams,
     workingProjectStatus,
   ]);
 

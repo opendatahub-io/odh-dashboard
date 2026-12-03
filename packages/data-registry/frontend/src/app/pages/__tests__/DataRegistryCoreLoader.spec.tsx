@@ -191,6 +191,17 @@ describe('DataRegistryCoreLoader with the host working project provider', () => 
     expect(screen.getByTestId('location')).toHaveTextContent('?project=project-b');
   });
 
+  it('should add the default project without dropping existing query or hash state', async () => {
+    render(<Harness initialEntry="/ai-hub/data/browse?tab=assets#table" />);
+
+    await waitFor(() =>
+      expect(screen.getByTestId('location')).toHaveTextContent(
+        '/ai-hub/data/browse?tab=assets&project=project-a#table',
+      ),
+    );
+    expect(screen.getByTestId('active-project')).toHaveTextContent('project-a');
+  });
+
   it('should recover an invalid query project using the module destination', async () => {
     render(<Harness initialEntry="/ai-hub/data/browse?project=missing&tab=assets" />);
     expect(screen.getByTestId('location')).toHaveTextContent('?project=missing&tab=assets');

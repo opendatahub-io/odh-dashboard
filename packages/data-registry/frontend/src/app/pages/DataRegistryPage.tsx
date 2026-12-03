@@ -41,6 +41,7 @@ import { shouldDisplayConnectionWarning } from '~/app/utilities/connectionUtils'
 import noProjectsImage from '~/images/RHOAI-Registerdata-Noprojects-RGB.png';
 import { useDataRegistryTrackEvent } from '~/app/hooks/useDataRegistryTrackEvent';
 import { DATA_REGISTRY_EVENT_NAMES } from '~/app/utilities/tracking';
+import { browseUrl } from '~/app/utilities/routes';
 
 // TODO: Replace with isAvailableProject from @odh-dashboard/k8s-core when BFF returns filtered projects
 const HIDDEN_NS_PREFIXES = ['openshift-', 'kube-'];
@@ -305,8 +306,7 @@ const DataRegistryPage: React.FC = () => {
       }
 
       setProjectCreationFailure(undefined);
-      const nextSearch = `?project=${encodeURIComponent(projectName)}`;
-      navigate({ pathname: '/ai-hub/data/browse', search: nextSearch }, { replace: true });
+      navigate(browseUrl(projectName), { replace: true });
     },
     [namespacesRefresh, navigate],
   );
