@@ -130,6 +130,20 @@ describe('buildOverviewRows', () => {
     expect(orphan?.authPolicies).toEqual([]);
   });
 
+  it('should project deletion timestamps from subscriptions and policies', () => {
+    const deletingSubs: MaaSSubscription[] = [
+      { ...subscriptions[0], deletionTimestamp: '2026-11-23T00:00:00Z' },
+    ];
+    const deletingPolicies: MaaSAuthPolicy[] = [
+      { ...policies[0], deletionTimestamp: '2026-11-24T00:00:00Z' },
+    ];
+
+    const rows = buildOverviewRows(modelRefs, deletingSubs, deletingPolicies);
+    const granite = rows.find((r) => r.id === 'granite-3-8b-instruct');
+    expect(granite?.subscriptions[0].deletionTimestamp).toBe('2026-11-23T00:00:00Z');
+    expect(granite?.authPolicies[0].deletionTimestamp).toBe('2026-11-24T00:00:00Z');
+  });
+
   it('should match models by namespace and name', () => {
     const otherNsSubs: MaaSSubscription[] = [
       {
