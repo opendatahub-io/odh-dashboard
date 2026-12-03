@@ -149,7 +149,7 @@ const DeploymentLogsTab: React.FC<{ deployment: Deployment }> = ({ deployment })
               ariaLabel="Pod"
               previewDescription={false}
               isDisabled={checking || restricted || Boolean(discovery?.error)}
-              toggleProps={{ className: 'odh-deployment-logs__pod-toggle' }}
+              toggleProps={{ className: 'odh-deployment-logs__pod-toggle', isInForm: true }}
               popperProps={{ maxWidth: 'calc(100vw - 2rem)' }}
               placeholder="Select a Pod"
               value={pod?.metadata.uid}
@@ -176,6 +176,7 @@ const DeploymentLogsTab: React.FC<{ deployment: Deployment }> = ({ deployment })
           <FlexItem>
             <SimpleSelect
               ariaLabel="Container"
+              toggleProps={{ isInForm: true }}
               popperProps={{ maxWidth: 'calc(100vw - 2rem)' }}
               placeholder="Select a container"
               value={hasContainer ? container : undefined}
@@ -191,6 +192,7 @@ const DeploymentLogsTab: React.FC<{ deployment: Deployment }> = ({ deployment })
           <FlexItem>
             <SimpleSelect
               ariaLabel="Container instance"
+              toggleProps={{ isInForm: true }}
               popperProps={{ maxWidth: 'calc(100vw - 2rem)' }}
               value={previous ? 'previous' : 'current'}
               options={[

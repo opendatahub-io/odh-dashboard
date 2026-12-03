@@ -65,12 +65,12 @@ describe('DeploymentStatusModal', () => {
     const { rerender } = render(
       <DeploymentStatusModal deployment={deployment} onClose={onClose} />,
     );
-    expect(screen.queryByRole('tab', { name: 'Container logs' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Logs' })).not.toBeInTheDocument();
     const supported = { ...deployment, podDiscovery: { pods: [], loaded: false } };
     rerender(<DeploymentStatusModal deployment={supported} onClose={onClose} />);
     expect(screen.getByRole('tab', { name: /progress/i })).toHaveAttribute('aria-selected', 'true');
     expect(screen.queryByRole('button', { name: 'Logs instance 0' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('tab', { name: 'Container logs' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Logs' }));
     fireEvent.click(screen.getByRole('button', { name: 'Logs instance 0' }));
     expect(screen.getByRole('button', { name: 'Logs instance 1' })).toBeVisible();
     const other = {
@@ -117,10 +117,10 @@ describe('DeploymentStatusModal', () => {
         <PluginStoreProvider store={store}>{children}</PluginStoreProvider>
       ),
     });
-    const eventsTab = screen.getByRole('tab', { name: 'Events log' });
+    const eventsTab = screen.getByRole('tab', { name: 'Events' });
     expect(eventsTab).toHaveAttribute('aria-selected', 'false');
     fireEvent.click(eventsTab);
-    expect(screen.getByRole('tabpanel', { name: 'Events log' })).toHaveAttribute(
+    expect(screen.getByRole('tabpanel', { name: 'Events' })).toHaveAttribute(
       'id',
       eventsTab.getAttribute('aria-controls'),
     );

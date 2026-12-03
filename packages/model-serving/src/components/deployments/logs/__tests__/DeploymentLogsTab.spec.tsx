@@ -198,6 +198,17 @@ it('should retain the pane shell from discovery through access and snapshot load
   expect(within(pane).getByText('previous')).toBeVisible();
 });
 
+it('should use form-style toggles for all log selectors', async () => {
+  render(<DeploymentLogsTab deployment={deployment} />);
+  await screen.findByText('hello logs');
+  expect(screen.getByRole('button', { name: 'Pod' })).toHaveClass(
+    'pf-m-form',
+    'odh-deployment-logs__pod-toggle',
+  );
+  expect(screen.getByRole('button', { name: 'Container' })).toHaveClass('pf-m-form');
+  expect(screen.getByRole('button', { name: 'Container instance' })).toHaveClass('pf-m-form');
+});
+
 it('never fetches after a denied access review', async () => {
   access.mockResolvedValue(false);
   render(<DeploymentLogsTab deployment={deployment} />);
