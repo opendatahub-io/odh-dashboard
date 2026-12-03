@@ -23,7 +23,8 @@ import { useAssets } from '~/app/hooks/useAssets';
 import { useConnections } from '~/app/hooks/useConnections';
 import { useLabels } from '~/app/hooks/useLabels';
 import { is503Error, is403Error, isConnectionError } from '~/app/api/dataRegistry';
-import { hasDataRegistryWriteAccess } from '~/app/utilities/access';
+import { hasDataRegistryWriteAccess, useDataRegistryAccess } from '~/app/utilities/access';
+import RegistryAccessAlert from '~/app/components/RegistryAccessAlert';
 import RegistryTable from '~/app/components/RegistryTable';
 import ManageCollectionsModal from '~/app/components/ManageCollectionsModal';
 import ManageLabelsModal from '~/app/components/ManageLabelsModal';
@@ -206,8 +207,7 @@ const DataRegistryPage: React.FC = () => {
     collectionNames,
   );
   const [labels, , , labelsRefresh] = useLabels(selectedProject);
-
-  const hasWriteAccess = hasDataRegistryWriteAccess(assetsError, collectionsError);
+  const access = useDataRegistryAccess(selectedProject);
 
   const handleRefresh = React.useCallback(async () => {
     await Promise.all([assetsRefresh(), collectionsRefresh(), labelsRefresh()]);
@@ -386,6 +386,7 @@ const DataRegistryPage: React.FC = () => {
               ))}
             </PageSection>
           ) : null}
+          <RegistryAccessAlert access={access} />
           <RegistryTable
             assets={assets}
             loaded={assetsLoaded && collectionsLoaded}
@@ -420,12 +421,14 @@ const DataRegistryPage: React.FC = () => {
               setIsRegisterModalOpen(true);
             }}
             onRetry={handleRefresh}
-            hasWriteAccess={hasWriteAccess}
+            access={access}
+            hasWriteAccess={hasDataRegistryWriteAccess(assetsError, collectionsError)}
           />
           <ManageCollectionsModal
             isOpen={isCollectionsModalOpen}
             onClose={handleCollectionsModalClose}
             project={selectedProject}
+            access={access}
             onRefresh={handleRefresh}
           />
           <ManageLabelsModal
@@ -434,6 +437,7 @@ const DataRegistryPage: React.FC = () => {
             project={selectedProject}
             labels={labels}
             assets={assets}
+            access={access}
             onRefresh={handleRefresh}
           />
           <RegisterDataModal
@@ -442,6 +446,7 @@ const DataRegistryPage: React.FC = () => {
             onClose={() => setIsRegisterModalOpen(false)}
             project={selectedProject}
             collections={collectionNames}
+            access={access}
             hasExistingDchConnectionReferences={hasExistingDchConnectionReferences}
             hasExistingRhaiConnectionReferences={hasExistingRhaiConnectionReferences}
             onCreated={handleRefresh}

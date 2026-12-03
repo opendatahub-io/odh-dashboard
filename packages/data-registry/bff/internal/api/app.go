@@ -27,13 +27,14 @@ import (
 )
 
 const (
-	Version         = "1.0.0"
-	PathPrefix      = "/data-registry"
-	ApiPathPrefix   = "/api/v1"
-	HealthCheckPath = "/healthcheck"
-	UserPath        = ApiPathPrefix + "/user"
-	NamespacePath   = ApiPathPrefix + "/namespaces"
-	ConnectionsPath = ApiPathPrefix + "/connections/:namespace"
+	Version            = "1.0.0"
+	PathPrefix         = "/data-registry"
+	ApiPathPrefix      = "/api/v1"
+	HealthCheckPath    = "/healthcheck"
+	UserPath           = ApiPathPrefix + "/user"
+	NamespacePath      = ApiPathPrefix + "/namespaces"
+	ConnectionsPath    = ApiPathPrefix + "/connections/:namespace"
+	RegistryAccessPath = ApiPathPrefix + "/registry-access"
 
 	// DataRegistryPathPrefix is the root under which the Data Registry API catchall proxy is
 	// mounted. It intentionally matches ApiPathPrefix so the publicly exposed route shape stays
@@ -269,6 +270,7 @@ func (app *App) Routes() http.Handler {
 	apiRouter.GET(UserPath, app.UserHandler)
 	apiRouter.GET(NamespacePath, app.GetNamespacesHandler)
 	apiRouter.GET(ConnectionsPath, app.GetConnectionsHandler)
+	apiRouter.GET(RegistryAccessPath, app.GetRegistryAccessHandler)
 
 	// Inter-BFF Communication routes — wire your target BFF endpoints here.
 	// Example:
@@ -289,6 +291,9 @@ func (app *App) Routes() http.Handler {
 	appMux.Handle(UserPath, apiRouter)
 	appMux.Handle(NamespacePath, apiRouter)
 	appMux.Handle(ApiPathPrefix+"/connections/", apiRouter)
+	// Exact path, not a subtree: a project named "registry-access" still reaches
+	// /api/v1/registry-access/namespaces through the catchall proxy.
+	appMux.Handle(RegistryAccessPath, apiRouter)
 	appMux.Handle(PathPrefix+ApiPathPrefix+"/", http.StripPrefix(PathPrefix, apiRouter))
 
 	// Data Registry API catchall proxy (Iceberg REST-compatible + RHOAI extensions):

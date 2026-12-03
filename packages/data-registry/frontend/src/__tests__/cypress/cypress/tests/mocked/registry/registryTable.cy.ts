@@ -1082,4 +1082,37 @@ describe('Create Collection', () => {
       });
     });
   });
+
+  it('lets a viewer browse and focus an explanation for a denied action', () => {
+    cy.intercept('GET', `${REGISTRY_API}/registry-access*`, {
+      body: { data: { create: false, patch: false, delete: false } },
+    }).as('viewerAccess');
+
+    visitWithData();
+    cy.wait('@viewerAccess');
+    cy.contains('claims-data').should('exist');
+    cy.findByTestId('register-data-button').should('have.attr', 'aria-disabled', 'true').focus();
+    cy.contains('To register this data asset, contact your administrator.').should('exist');
+  });
+
+  it('keeps a plain-text forbidden delete open without a success toast', () => {
+    cy.intercept(
+      'DELETE',
+      `${REGISTRY_API}/test-project/namespaces/analytics/generic-tables/claims-data`,
+      { statusCode: 403, body: 'Forbidden', headers: { 'content-type': 'text/plain' } },
+    ).as('forbiddenDelete');
+
+    visitWithData();
+    cy.findByTestId('asset-actions-table-analytics-claims-data').click();
+    cy.findByTestId('asset-delete-table-analytics-claims-data').click();
+    cy.findByTestId('delete-asset-confirmation').type('claims-data');
+    cy.findByTestId('delete-asset-confirm').click();
+    cy.wait('@forbiddenDelete');
+    cy.findByTestId('delete-asset-modal').should('exist');
+    cy.findByTestId('delete-asset-confirmation').should('have.value', 'claims-data');
+    cy.contains(
+      'You don’t have permission to delete this data asset in this project. Contact your administrator for access.',
+    ).should('exist');
+    cy.contains('was deleted successfully').should('not.exist');
+  });
 });
