@@ -69,17 +69,28 @@ it('should offer a manual refresh and indicate a newer snapshot without applying
       await jest.advanceTimersByTimeAsync(500);
     });
     expect(screen.getByRole('tooltip')).toHaveTextContent('New log output is available.');
-    fireEvent.keyDown(document, { key: 'Escape' });
-    fetchLogs.mockResolvedValueOnce('newer logs');
-    await act(async () => {
-      await jest.advanceTimersByTimeAsync(30000);
-    });
-    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
-    expect(screen.getByRole('status')).toHaveTextContent('New log output is available.');
-    fetchLogs.mockResolvedValueOnce('fresh logs');
+    const onEscape = jest.fn();
+    document.addEventListener('keydown', onEscape, { once: true });
+    try {
+      fireEvent.keyDown(button, { key: 'Escape' });
+      expect(onEscape).toHaveBeenCalledTimes(1);
+    } finally {
+      document.removeEventListener('keydown', onEscape);
+    }
+    let finishRefresh!: (text: string) => void;
+    fetchLogs.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finishRefresh = resolve;
+      }),
+    );
     fireEvent.click(button);
     await act(async () => {
-      await Promise.resolve();
+      await jest.advanceTimersByTimeAsync(1000);
+    });
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+    expect(screen.getByText('hello logs')).toBeVisible();
+    await act(async () => {
+      finishRefresh('fresh logs');
     });
     expect(screen.getByText('fresh logs')).toBeVisible();
     expect(screen.getByText(/Snapshot · last refreshed/)).toBeVisible();

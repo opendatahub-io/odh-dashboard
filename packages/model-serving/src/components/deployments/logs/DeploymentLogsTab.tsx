@@ -63,7 +63,6 @@ const DeploymentLogsTab: React.FC<DeploymentLogsTabProps> = ({
   const [selectedUid, setSelectedUid] = React.useState<string>();
   const [selectedContainer, setSelectedContainer] = React.useState<string>();
   const [previous, setPrevious] = React.useState(false);
-  const [freshnessDismissed, setFreshnessDismissed] = React.useState(false);
   const discovery = deployment.podDiscovery;
   const pods = (discovery?.pods ?? []).toSorted((a, b) =>
     a.metadata.name.localeCompare(b.metadata.name),
@@ -194,24 +193,6 @@ const DeploymentLogsTab: React.FC<DeploymentLogsTabProps> = ({
   const refreshing = state.status === PodLogSnapshotStatus.READY && state.refreshing;
   const hasNewOutput =
     state.status === PodLogSnapshotStatus.READY && !refreshing && !previous && state.hasNewOutput;
-  if (!hasNewOutput && freshnessDismissed) {
-    setFreshnessDismissed(false);
-  }
-  const showFreshnessTooltip = hasNewOutput && !freshnessDismissed;
-  React.useEffect(() => {
-    if (!showFreshnessTooltip) {
-      return undefined;
-    }
-    const dismissOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.stopPropagation();
-        setFreshnessDismissed(true);
-      }
-    };
-    // Dismiss the tooltip before the status modal handles Escape.
-    window.addEventListener('keydown', dismissOnEscape, true);
-    return () => window.removeEventListener('keydown', dismissOnEscape, true);
-  }, [showFreshnessTooltip]);
 
   return (
     <Stack hasGutter>
@@ -304,9 +285,11 @@ const DeploymentLogsTab: React.FC<DeploymentLogsTabProps> = ({
           </FlexItem>
           <FlexItem>
             <Tooltip
+              // Popper doesn't reposition when the modal resizes without a viewport resize.
+              key={isExpanded ? 'expanded' : 'default'}
               content="New log output is available."
               trigger="manual"
-              isVisible={showFreshnessTooltip}
+              isVisible={hasNewOutput}
             >
               <Button
                 variant="secondary"
