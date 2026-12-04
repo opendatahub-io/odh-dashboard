@@ -59,4 +59,30 @@ describe('combineMetricArtifacts', () => {
   it('should not repeat a single metric that is stored as both a name and a number', () => {
     expect(scalarMetricRows(metric('accuracy', 0.91)).map((row) => row.name)).toEqual(['accuracy']);
   });
+
+  it('should keep a numeric metric whose name matches a chart field', () => {
+    const combined = combineMetricArtifacts([
+      metric('accuracy', 0.91),
+      metric('confidenceMetrics', 0.5),
+    ]);
+
+    expect(scalarMetricRows(combined ?? metric('accuracy', 0)).map((row) => row.name)).toEqual([
+      'accuracy',
+      'confidenceMetrics',
+    ]);
+  });
+
+  it('should omit a chart payload stored under a chart field name', () => {
+    expect(
+      scalarMetricRows({
+        artifact_id: 'metrics-id',
+        name: 'metrics',
+        type: PipelineArtifactTypeKF.METRIC,
+        metadata: {
+          accuracy: 0.91,
+          confidenceMetrics: [{ confidenceThreshold: 0.5, falsePositiveRate: 0.1, recall: 0.9 }],
+        },
+      }).map((row) => row.name),
+    ).toEqual(['accuracy']);
+  });
 });

@@ -28,11 +28,27 @@ const METRIC_SCHEMA_TITLES = new Set<string>([
   ArtifactType.SLICED_CLASSIFICATION_METRICS,
 ]);
 
+/** Scalar and classification views already render this metadata. Sliced metrics have no view. */
+const VISUALIZED_METRIC_TYPES = new Set<PipelineArtifactTypeKF>([
+  PipelineArtifactTypeKF.METRIC,
+  PipelineArtifactTypeKF.CLASSIFICATION_METRIC,
+]);
+
+const VISUALIZED_METRIC_SCHEMAS = new Set<string>([
+  ArtifactType.METRICS,
+  ArtifactType.CLASSIFICATION_METRICS,
+]);
+
 type ArtifactResourceNodeDetailsProps = {
   artifact: ArtifactKF;
   /** Schema title from the pipeline spec, such as system.ClassificationMetrics. */
   schemaTitle?: string;
   upstreamTaskName?: string;
+  /**
+   * Output name from the graph node. A metrics output is several REST artifacts,
+   * and each one is named after its scalar, so the resource name is not the output name.
+   */
+  name?: string;
 };
 
 const metadataValue = (value: unknown): React.ReactNode => {
@@ -49,14 +65,22 @@ export const ArtifactResourceNodeDetails: React.FC<ArtifactResourceNodeDetailsPr
   artifact,
   schemaTitle,
   upstreamTaskName,
+  name,
 }) => {
   const { namespace } = usePipelinesAPI();
-  const artifactName = artifact.name || artifact.artifact_id;
+  const artifactName = name || artifact.name || artifact.artifact_id;
   const isMetric =
     METRIC_ARTIFACT_TYPES.has(artifact.type) ||
     (schemaTitle != null && METRIC_SCHEMA_TITLES.has(schemaTitle));
+  const isSlicedMetric =
+    artifact.type === PipelineArtifactTypeKF.SLICED_CLASSIFICATION_METRIC ||
+    schemaTitle === ArtifactType.SLICED_CLASSIFICATION_METRICS;
+  const hidesMetadata =
+    !isSlicedMetric &&
+    (VISUALIZED_METRIC_TYPES.has(artifact.type) ||
+      (schemaTitle != null && VISUALIZED_METRIC_SCHEMAS.has(schemaTitle)));
   const createdAt = artifact.created_at ? new Date(artifact.created_at) : undefined;
-  const metadataEntries = isMetric
+  const metadataEntries = hidesMetadata
     ? []
     : Object.entries(artifact.metadata ?? {}).filter(
         ([key]) =>

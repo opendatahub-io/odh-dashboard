@@ -350,6 +350,12 @@ describe('ArtifactNodeDrawerContent', () => {
       </BrowserRouter>,
     );
 
+    const artifactDetailsList = screen.getByTestId('artifact-details-description-list');
+    expect(within(artifactDetailsList).getByRole('link', { name: 'metrics' })).toBeVisible();
+    expect(
+      within(screen.getByTestId('artifact-uri-description-list')).getByText('metrics'),
+    ).toBeVisible();
+
     await user.click(screen.getByRole('tab', { name: 'Visualization' }));
     const table = screen.getByTestId('artifact-scalar-metrics-table');
     expect(screen.getByRole('heading', { name: 'Scalar metrics' })).toBeVisible();
@@ -420,6 +426,44 @@ describe('ArtifactNodeDrawerContent', () => {
 
     expect(screen.queryByRole('tab', { name: 'Visualization' })).toBeNull();
     expect(screen.getByTestId('artifact-resource-uri')).toHaveTextContent('s3://bucket/dataset');
+  });
+
+  it('shows sliced classification metadata on the details tab', () => {
+    render(
+      <BrowserRouter>
+        <Drawer isExpanded>
+          <ArtifactNodeDrawerContent
+            task={{
+              type: 'artifact',
+              name: 'sliced_metrics',
+              inputs: {
+                artifacts: [
+                  {
+                    label: 'sliced_metrics',
+                    type: 'system.SlicedClassificationMetrics (0.0.1)',
+                  },
+                ],
+              },
+              resource: {
+                // eslint-disable-next-line camelcase -- ArtifactKF field
+                artifact_id: 'sliced-id',
+                name: 'sliced_metrics',
+                type: PipelineArtifactTypeKF.SLICED_CLASSIFICATION_METRIC,
+                metadata: {
+                  evaluationSlices: [{ slice: 'age', metrics: { accuracy: 0.8 } }],
+                },
+              },
+            }}
+            upstreamTaskName="record-slices"
+            onClose={jest.fn()}
+          />
+        </Drawer>
+      </BrowserRouter>,
+    );
+
+    expect(screen.queryByRole('tab', { name: 'Visualization' })).toBeNull();
+    expect(screen.getByText('evaluationSlices')).toBeVisible();
+    expect(screen.getByTestId('artifact-resource-uri')).toHaveTextContent('-');
   });
 
   it('renders markdown visualization natively when fetch succeeds', async () => {

@@ -5,8 +5,6 @@ export type ScalarMetricRow = {
   value: string;
 };
 
-const CHART_METADATA_KEYS = new Set(['confusionMatrix', 'confidenceMetrics']);
-
 /** A Metric artifact's name is the key of its scalar value. */
 export const combineMetricArtifacts = (artifacts: ArtifactKF[]): ArtifactKF | undefined => {
   if (artifacts.length === 0) {
@@ -40,7 +38,7 @@ export const formatMetricValue = (value: number): string =>
 
 export const scalarMetricRows = (artifact: ArtifactKF): ScalarMetricRow[] => {
   const rows = Object.entries(artifact.metadata ?? {}).flatMap(([name, value]) => {
-    if (name.startsWith('_kfp_') || CHART_METADATA_KEYS.has(name)) {
+    if (name.startsWith('_kfp_') || (typeof value === 'object' && value !== null)) {
       return [];
     }
     if (typeof value === 'number') {
