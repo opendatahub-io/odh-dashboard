@@ -22,6 +22,10 @@ class EnabledPage {
     return this.findCard(cardName).findByTestId('app-actions-toggle');
   }
 
+  findTooltip() {
+    return cy.findByRole('tooltip');
+  }
+
   findUninstallItem(cardName: string) {
     this.findCardKebab(cardName).click();
     return cy.findByTestId('uninstall-app');

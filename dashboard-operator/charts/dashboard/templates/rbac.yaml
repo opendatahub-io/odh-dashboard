@@ -10,8 +10,10 @@ automountServiceAccountToken: {{ .Values.serviceAccount.automountServiceAccountT
 {{- end }}
 ---
 {{- if .Values.rbac.create }}
-# IMPORTANT: Keep ClusterRole rules in sync with config/rbac/role.yaml.
-# chart_sync_test.go validates CRD and RBAC drift in CI via `make test`.
+# IMPORTANT: Keep the default ClusterRole rules in sync with config/rbac/role.yaml.
+# The xks.enabled additions are intentionally chart-only because config/default
+# is not an XKS split-namespace installation path. chart_sync_test.go validates
+# the default RBAC contract and the XKS-specific exception in CI via `make test`.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
@@ -106,12 +108,10 @@ rules:
       - routes/custom-host
     verbs:
       - create
-  # RBAC resources
+  # Namespaced RBAC resources
   - apiGroups:
       - rbac.authorization.k8s.io
     resources:
-      - clusterroles
-      - clusterrolebindings
       - roles
       - rolebindings
     verbs:
@@ -121,6 +121,92 @@ rules:
       - create
       - update
       - patch
+      - delete
+  # The controller cache lists and watches cluster RBAC by label.
+  - apiGroups:
+      - rbac.authorization.k8s.io
+    resources:
+      - clusterroles
+      - clusterrolebindings
+    verbs:
+      - get
+      - list
+      - watch
+  # Server-side apply authorizes creation using the name in the PATCH URL.
+  # A collection POST has no authorization name and is denied by these rules.
+  - apiGroups:
+      - rbac.authorization.k8s.io
+    resources:
+      - clusterroles
+    resourceNames:
+      - aggregate-agent-sandbox-permissions
+      - aggregate-hardware-profiles-permissions
+      - fetch-ray-dashboard-gatewayconfig
+      - maas-portal
+      - odh-dashboard
+      - odh-dashboard-agent-ops
+      - odh-dashboard-automl
+      - odh-dashboard-autorag
+      - odh-dashboard-data-connect-hub-ui
+      - odh-dashboard-data-registry-ui
+      - odh-dashboard-eval-hub
+      - odh-dashboard-gen-ai
+      - odh-dashboard-maas
+      - odh-dashboard-mlflow
+      - odh-dashboard-model-registry
+      - odh-dashboard-notebooks
+      - rhods-dashboard
+    verbs:
+      - create
+      - patch
+      - delete
+  - apiGroups:
+      - rbac.authorization.k8s.io
+    resources:
+      - clusterrolebindings
+    resourceNames:
+      - fetch-ray-dashboard-gatewayconfig
+      - maas-portal
+      - odh-dashboard
+      - odh-dashboard-agent-ops
+      - odh-dashboard-auth-delegator
+      - odh-dashboard-automl
+      - odh-dashboard-autorag
+      - odh-dashboard-data-connect-hub-ui
+      - odh-dashboard-data-registry-ui
+      - odh-dashboard-eval-hub
+      - odh-dashboard-gen-ai
+      - odh-dashboard-maas
+      - odh-dashboard-mlflow
+      - odh-dashboard-model-registry
+      - odh-dashboard-notebooks
+      - rhods-dashboard
+      - rhods-dashboard-auth-delegator
+    verbs:
+      - create
+      - patch
+      - delete
+  # Delete-only permissions for retired Dashboard and MaaS Portal RBAC.
+  - apiGroups:
+      - rbac.authorization.k8s.io
+    resources:
+      - clusterroles
+    resourceNames:
+      - dsg-cluster-roles
+      - maas-consumer-portal
+      - odh-dashboard-modules
+    verbs:
+      - delete
+  - apiGroups:
+      - rbac.authorization.k8s.io
+    resources:
+      - clusterrolebindings
+    resourceNames:
+      - maas-consumer-portal
+      - odh-dashboard-modules
+      - odh-dashboard-monitoring
+      - rhods-dashboard-monitoring
+    verbs:
       - delete
   # PodDisruptionBudgets for core dashboard availability
   - apiGroups:
@@ -162,6 +248,16 @@ rules:
       - update
       - patch
       - delete
+  {{- if .Values.xks.enabled }}
+  # Kubernetes RBAC escalation prevention requires this permission before the
+  # controller can create the intentionally unbound XKS access ClusterRole.
+  - apiGroups:
+      - dashboard.opendatahub.io
+    resources:
+      - rhaii-dashboard-access
+    verbs:
+      - list
+  {{- end }}
   # Escalation for data-science-gateway reads used by Ray dashboard URL resolution
   # (manifests/base/rbac/all-users/fetch-ray-dashboard-url.rbac.yaml) and Data
   # Connect Hub RHOAI gateway discovery
@@ -252,7 +348,7 @@ rules:
       - watch
   # OLM v1 resources for platform detection (ClusterExtension/ClusterCatalog).
   # Read by odh-platform-utilities DetectPlatform() (v0.4.0+): clustercatalogs for the
-  # managed-RHOAI ClusterCatalog lookup and clusterextensions for the rhods-operator install
+  # RHOAI ClusterCatalog lookup and clusterextensions for the rhods-operator install
   # check. No first-party operator code reads these directly.
   - apiGroups:
       - olm.operatorframework.io
@@ -717,6 +813,16 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
   name: {{ include "dashboard.clusterRoleBindingName" . }}
+  annotations:
+    # Keep aligned with config/rbac/role_binding.yaml. The operator deploys and
+    # reconciles operand Secrets and Deployments; remove these exceptions if
+    # operand ownership moves to a narrower, namespace-scoped controller.
+    ignore-check.kube-linter.io/access-to-secrets: >-
+      Operator-owned operand Secret lifecycle across Dashboard application
+      namespaces (RHAI-60105).
+    ignore-check.kube-linter.io/access-to-create-pods: >-
+      Operator deploys Dashboard core and module Deployments/ReplicaSets
+      (RHAI-60105).
   labels:
     {{- include "dashboard.labels" . | nindent 4 }}
 roleRef:
@@ -727,4 +833,54 @@ subjects:
   - kind: ServiceAccount
     name: {{ include "dashboard.serviceAccountName" . }}
     namespace: {{ include "dashboard.namespace" . }}
+
+---
+{{- if .Values.xks.enabled }}
+# XKS renders its serving Certificate in applicationsNamespace. This binding
+# grants the controller only that namespace: named Certificate operations on
+# the fixed Certificate, plus Certificate creation required for reconciliation.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "dashboard.xksCertificateRoleName" . }}
+  namespace: {{ include "dashboard.applicationsNamespace" . }}
+  labels:
+    {{- include "dashboard.labels" . | nindent 4 }}
+rules:
+  - apiGroups:
+      - cert-manager.io
+    resources:
+      - certificates
+    resourceNames:
+      - rhaii-dashboard-tls
+    verbs:
+      - get
+      - list
+      - watch
+      - update
+      - patch
+      - delete
+  - apiGroups:
+      - cert-manager.io
+    resources:
+      - certificates
+    verbs:
+      - create
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "dashboard.xksCertificateRoleName" . }}
+  namespace: {{ include "dashboard.applicationsNamespace" . }}
+  labels:
+    {{- include "dashboard.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ include "dashboard.xksCertificateRoleName" . }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "dashboard.serviceAccountName" . }}
+    namespace: {{ include "dashboard.namespace" . }}
+{{- end }}
 {{- end }}
