@@ -22,6 +22,12 @@ const GlobalMLflowSkillRegistryRoutes: React.FC = () => {
               />
             }
             getRedirectPath={skillRegistryBaseRoute}
+            getWorkspaceRedirectPath={(projectName, location) => {
+              const params = new URLSearchParams(location.search);
+              params.set('workspace', projectName);
+              const search = params.toString();
+              return `${location.pathname}${search ? `?${search}` : ''}${location.hash}`;
+            }}
             getNoProjectsRedirectPath={skillRegistryBaseRoute}
             noProjectsMessage={SKILL_REGISTRY_NO_PROJECTS_MESSAGE}
             noProjectsTestId="skill-registry-no-projects-empty-state"

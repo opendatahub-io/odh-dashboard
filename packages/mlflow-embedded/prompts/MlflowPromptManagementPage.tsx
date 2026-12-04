@@ -72,6 +72,7 @@ const MlflowPromptManagementPage: React.FC = () => {
 
   useTrackWorkingProjectChange({
     projectName: activeProject?.name,
+    routeProjectName: workspace || undefined,
     enabled: isUnifiedProjectSelectorEnabled,
     trackEvent,
     eventName: 'Prompts global project changed',

@@ -105,7 +105,7 @@ describe('GlobalMLflowSkillRegistryRoutes', () => {
     renderRoutes('/ai-hub/skills/code-review?version=2');
 
     expect(await screen.findByTestId('fake-skill-registry-location')).toHaveTextContent(
-      `/ai-hub/skills?workspace=${PROJECT}`,
+      `/ai-hub/skills/code-review?version=2&workspace=${PROJECT}`,
     );
   });
 });

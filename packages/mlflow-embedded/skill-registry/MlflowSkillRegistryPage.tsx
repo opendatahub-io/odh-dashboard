@@ -71,6 +71,7 @@ const MlflowSkillRegistryPage: React.FC = () => {
 
   useTrackWorkingProjectChange({
     projectName: activeProject?.name,
+    routeProjectName: workspace || undefined,
     enabled: isUnifiedProjectSelectorEnabled,
     trackEvent,
     eventName: MlflowTrackingEvents.PROJECT_SWITCHED,
