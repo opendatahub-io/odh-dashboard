@@ -169,6 +169,14 @@ describe('useWatchDeployments', () => {
 
     const renderResult = testHook(useWatchDeployments)(mockProject, undefined, undefined);
     expect(renderResult.result.current[0]?.[0]).toHaveProperty('podDiscovery.pods', modelPods);
+    expect(renderResult.result.current[0]?.[0]?.podDiscovery?.rolesByUid).toEqual(
+      Object.fromEntries([
+        [scheduler.metadata.uid, 'EPP'],
+        [leader.metadata.uid, 'Leader'],
+        [worker.metadata.uid, 'Worker'],
+        [prefill.metadata.uid, 'Prefill'],
+      ]),
+    );
     expect(statusSpy).toHaveBeenLastCalledWith(
       mockLLMInferenceServices[0],
       [workloadA, workloadB],

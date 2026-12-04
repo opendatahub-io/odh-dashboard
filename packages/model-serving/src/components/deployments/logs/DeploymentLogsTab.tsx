@@ -12,20 +12,20 @@ import {
 import { InfoCircleIcon } from '@patternfly/react-icons';
 import { SimpleSelect } from '@odh-dashboard/ui-core';
 import DeploymentLogViewer, { DEPLOYMENT_LOG_VIEWER_HEIGHT } from './DeploymentLogViewer';
-import { getPodLogRole } from './getPodLogRole';
-import './DeploymentLogsTab.scss';
 import { PodLogSnapshotStatus, useDeploymentLogSnapshot } from './useDeploymentLogSnapshot';
 import type { Deployment } from '../../../../extension-points';
 
 const unavailable = 'The selected Pod or container is no longer available.';
 const denied = 'Insufficient permissions to view container logs.';
+const podWidth: React.CSSProperties & Record<'--pf-v6-u-max-width--MaxWidth', string> = {
+  '--pf-v6-u-max-width--MaxWidth': 'min(18rem, 100%)',
+};
 
 const DeploymentLogsTab: React.FC<{ deployment: Deployment }> = ({ deployment }) => {
   const [selectedUid, setSelectedUid] = React.useState<string>();
   const [selectedContainer, setSelectedContainer] = React.useState<string>();
   const [previous, setPrevious] = React.useState(false);
-  const [refreshFocused, setRefreshFocused] = React.useState(false);
-  const [refreshHovered, setRefreshHovered] = React.useState(false);
+  const [freshnessDismissed, setFreshnessDismissed] = React.useState(false);
   const discovery = deployment.podDiscovery;
   const pods = (discovery?.pods ?? []).toSorted((a, b) =>
     a.metadata.name.localeCompare(b.metadata.name),
@@ -140,16 +140,35 @@ const DeploymentLogsTab: React.FC<{ deployment: Deployment }> = ({ deployment })
   const refreshing = state.status === PodLogSnapshotStatus.READY && state.refreshing;
   const hasNewOutput =
     state.status === PodLogSnapshotStatus.READY && !refreshing && !previous && state.hasNewOutput;
+  if (!hasNewOutput && freshnessDismissed) {
+    setFreshnessDismissed(false);
+  }
+  const showFreshnessTooltip = hasNewOutput && !freshnessDismissed;
+  React.useEffect(() => {
+    if (!showFreshnessTooltip) {
+      return undefined;
+    }
+    const dismissOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.stopPropagation();
+        setFreshnessDismissed(true);
+      }
+    };
+    // Dismiss the tooltip before the status modal handles Escape.
+    window.addEventListener('keydown', dismissOnEscape, true);
+    return () => window.removeEventListener('keydown', dismissOnEscape, true);
+  }, [showFreshnessTooltip]);
+
   return (
     <Stack hasGutter>
       <StackItem>
         <Flex gap={{ default: 'gapSm' }}>
-          <FlexItem className="odh-deployment-logs__pod-item">
+          <FlexItem className="pf-v6-u-min-width pf-v6-u-max-width" style={podWidth}>
             <SimpleSelect
               ariaLabel="Pod"
               previewDescription={false}
               isDisabled={checking || restricted || Boolean(discovery?.error)}
-              toggleProps={{ className: 'odh-deployment-logs__pod-toggle', isInForm: true }}
+              toggleProps={{ className: 'pf-v6-u-max-width', style: podWidth, isInForm: true }}
               popperProps={{ maxWidth: 'calc(100vw - 2rem)' }}
               placeholder="Select a Pod"
               value={pod?.metadata.uid}
@@ -164,7 +183,7 @@ const DeploymentLogsTab: React.FC<{ deployment: Deployment }> = ({ deployment })
                             key: metadata.uid,
                             label: metadata.name,
                             dropdownLabel: <span title={metadata.name}>{metadata.name}</span>,
-                            description: getPodLogRole(metadata.labels),
+                            description: discovery?.rolesByUid?.[metadata.uid],
                           },
                         ]
                       : [],
@@ -213,21 +232,11 @@ const DeploymentLogsTab: React.FC<{ deployment: Deployment }> = ({ deployment })
             <Tooltip
               content="New log output is available."
               trigger="manual"
-              isVisible={hasNewOutput && (refreshFocused || refreshHovered)}
+              isVisible={showFreshnessTooltip}
             >
               <Button
                 variant="secondary"
                 onClick={refresh}
-                onFocus={() => setRefreshFocused(true)}
-                onBlur={() => setRefreshFocused(false)}
-                onMouseEnter={() => setRefreshHovered(true)}
-                onMouseLeave={() => setRefreshHovered(false)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Escape') {
-                    setRefreshFocused(false);
-                    setRefreshHovered(false);
-                  }
-                }}
                 isLoading={refreshing}
                 isDisabled={
                   !target ||

@@ -65,11 +65,17 @@ it('should offer a manual refresh and indicate a newer snapshot without applying
       await jest.advanceTimersByTimeAsync(30000);
     });
     expect(screen.getByText('hello logs')).toBeVisible();
-    fireEvent.focus(button);
     await act(async () => {
       await jest.advanceTimersByTimeAsync(500);
     });
     expect(screen.getByRole('tooltip')).toHaveTextContent('New log output is available.');
+    fireEvent.keyDown(document, { key: 'Escape' });
+    fetchLogs.mockResolvedValueOnce('newer logs');
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(30000);
+    });
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('New log output is available.');
     fetchLogs.mockResolvedValueOnce('fresh logs');
     fireEvent.click(button);
     await act(async () => {
@@ -134,11 +140,18 @@ it('should show known Pod role descriptions and keep complete names available', 
     name: 'z-extremely-long-pod-name-to-distinguish-the-selected-predictor',
     namespace: 'test-project',
   });
-  named.metadata.labels = { 'app.kubernetes.io/component': 'llminferenceservice-workload-prefill' };
+  named.metadata.uid = 'role-pod';
   const unlabelled = mockPodK8sResource({ name: 'my-model-prefill', namespace: 'test-project' });
   render(
     <DeploymentLogsTab
-      deployment={{ ...deployment, podDiscovery: { pods: [named, unlabelled], loaded: true } }}
+      deployment={{
+        ...deployment,
+        podDiscovery: {
+          pods: [named, unlabelled],
+          loaded: true,
+          rolesByUid: { 'role-pod': 'Prefill' },
+        },
+      }}
     />,
   );
   await screen.findByText('hello logs');
@@ -202,10 +215,7 @@ it('should retain the pane shell from discovery through access and snapshot load
 it('should use form-style toggles for all log selectors', async () => {
   render(<DeploymentLogsTab deployment={deployment} />);
   await screen.findByText('hello logs');
-  expect(screen.getByRole('button', { name: 'Pod' })).toHaveClass(
-    'pf-m-form',
-    'odh-deployment-logs__pod-toggle',
-  );
+  expect(screen.getByRole('button', { name: 'Pod' })).toHaveClass('pf-m-form', 'pf-v6-u-max-width');
   expect(screen.getByRole('button', { name: 'Container' })).toHaveClass('pf-m-form');
   expect(screen.getByRole('button', { name: 'Container instance' })).toHaveClass('pf-m-form');
 });
