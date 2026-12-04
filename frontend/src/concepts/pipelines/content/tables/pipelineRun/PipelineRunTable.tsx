@@ -37,17 +37,11 @@ import RestoreRunWithArchivedExperimentModal from '#~/pages/pipelines/global/run
 import useMlflowExperiments from '#~/concepts/mlflow/hooks/useMlflowExperiments';
 import { useMlmdContextsByType } from '#~/concepts/pipelines/apiHooks/mlmd/useMlmdContextsByType';
 import { MlmdContextTypes } from '#~/concepts/pipelines/apiHooks/mlmd/types';
-import { useGetExecutionsByRuns } from '#~/concepts/pipelines/apiHooks/mlmd/useGetExecutionsByRuns';
+import { useNestedMlflowRuns } from '#~/concepts/pipelines/apiHooks/useNestedMlflowRuns';
 import { CustomMetricsColumnsModal } from './CustomMetricsColumnsModal';
 import { UnavailableMetricValue } from './UnavailableMetricValue';
 import { useMetricColumns } from './useMetricColumns';
-import {
-  extractMlflowNestedRuns,
-  filterByMlflowExperiment,
-  getMlflowExperimentId,
-  getMlflowRunId,
-} from './utils';
-import { MlflowNestedRun } from './types';
+import { filterByMlflowExperiment, getMlflowExperimentId, getMlflowRunId } from './utils';
 
 const emptyRuns: PipelineRunKF[] = [];
 
@@ -91,6 +85,7 @@ const PipelineRunTable: React.FC<PipelineRunTableProps> = ({
     workspace: isMlflowAvailable ? namespace : '',
   });
   const { onClearFilters, ...filterToolbarProps } = usePipelineFilterSearchParams(setFilter);
+  // Metric columns still read MLMD contexts. Nested MLflow ids come from ListTasks.
   const [contexts, , contextsError] = useMlmdContextsByType(MlmdContextTypes.RUN);
   const {
     metricsColumnNames,
@@ -98,27 +93,10 @@ const PipelineRunTable: React.FC<PipelineRunTableProps> = ({
     runArtifactsError,
     runArtifactsLoaded,
   } = useMetricColumns(runWithoutMetrics, contexts, experiment?.experiment_id);
-  const [runExecutions, runExecutionsLoaded] = useGetExecutionsByRuns(
+  const { data: nestedRunsByRunId } = useNestedMlflowRuns(
     isMlflowAvailable ? runWithoutMetrics : emptyRuns,
-    contexts,
+    isMlflowAvailable,
   );
-  const nestedRunsByRunId = React.useMemo<Partial<Record<string, MlflowNestedRun[]>>>(() => {
-    if (!runExecutionsLoaded) {
-      return {};
-    }
-    const result: Partial<Record<string, MlflowNestedRun[]>> = {};
-    runExecutions.forEach((executionMap) => {
-      Object.entries(executionMap).forEach(([runId, executions]) => {
-        const run = runWithoutMetrics.find((r) => r.run_id === runId);
-        const rootMlflowRunId = run ? getMlflowRunId(run) : undefined;
-        const nested = extractMlflowNestedRuns(executions, rootMlflowRunId);
-        if (nested.length) {
-          result[runId] = nested;
-        }
-      });
-    });
-    return result;
-  }, [runExecutions, runExecutionsLoaded, runWithoutMetrics]);
 
   const mlflowFilter = getDataValue(filterToolbarProps.filterData[FilterOptions.MLFLOW_EXPERIMENT]);
   const runs = React.useMemo(

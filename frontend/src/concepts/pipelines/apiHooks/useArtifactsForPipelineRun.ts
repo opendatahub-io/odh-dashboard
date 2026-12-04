@@ -8,12 +8,12 @@ import { K8sAPIOptions } from '#~/k8sTypes';
 import { usePipelinesAPI } from '#~/concepts/pipelines/context';
 import { isPipelineRunFinished } from '#~/concepts/pipelines/apiHooks/usePipelineRunById';
 import { PipelineAPIs } from '#~/concepts/pipelines/types';
-import { ArtifactTaskKF, PipelineRunKF } from '#~/concepts/pipelines/kfTypes';
+import { ArtifactKF, ArtifactTaskKF, PipelineRunKF } from '#~/concepts/pipelines/kfTypes';
 import { MAX_PIPELINE_RUN_LIST_PAGES, PIPELINE_RUN_LIST_PAGE_SIZE } from './listPage';
 import useRefreshAfterSettle from './useRefreshAfterSettle';
 
 export const listAllArtifactTasks = async (
-  api: PipelineAPIs,
+  api: Pick<PipelineAPIs, 'listArtifactTasks'>,
   opts: K8sAPIOptions,
   runId: string,
 ): Promise<ArtifactTaskKF[]> => {
@@ -43,6 +43,19 @@ export const listAllArtifactTasks = async (
   throw new Error(
     `ListArtifactTasks for run ${runId} exceeded ${MAX_PIPELINE_RUN_LIST_PAGES} pages`,
   );
+};
+
+/** Artifacts linked to one run. ListArtifactTasks has the ids; GetArtifact has type and metadata. */
+export const listArtifactsForRun = async (
+  api: Pick<PipelineAPIs, 'listArtifactTasks' | 'getArtifactResource'>,
+  opts: K8sAPIOptions,
+  runId: string,
+): Promise<ArtifactKF[]> => {
+  const links = await listAllArtifactTasks(api, opts, runId);
+  const artifactIds = [
+    ...new Set(links.map((link) => link.artifact_id).filter((artifactId) => artifactId !== '')),
+  ];
+  return Promise.all(artifactIds.map((artifactId) => api.getArtifactResource(opts, artifactId)));
 };
 
 const useArtifactsForPipelineRun = (

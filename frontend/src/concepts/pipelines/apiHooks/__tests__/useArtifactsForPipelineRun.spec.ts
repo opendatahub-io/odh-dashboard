@@ -1,9 +1,16 @@
 /* eslint-disable camelcase */
 import { standardUseFetchStateObject, testHook } from '@odh-dashboard/jest-config/hooks';
 import { usePipelinesAPI } from '#~/concepts/pipelines/context';
-import useArtifactsForPipelineRun from '#~/concepts/pipelines/apiHooks/useArtifactsForPipelineRun';
+import useArtifactsForPipelineRun, {
+  listArtifactsForRun,
+} from '#~/concepts/pipelines/apiHooks/useArtifactsForPipelineRun';
 import { buildMockRunKF } from '#~/__mocks__';
-import { ArtifactTaskKF, IOTypeKF, RuntimeStateKF } from '#~/concepts/pipelines/kfTypes';
+import {
+  ArtifactTaskKF,
+  IOTypeKF,
+  PipelineArtifactTypeKF,
+  RuntimeStateKF,
+} from '#~/concepts/pipelines/kfTypes';
 import { PipelineAPIs } from '#~/concepts/pipelines/types';
 
 jest.mock('#~/concepts/pipelines/context', () => ({
@@ -153,5 +160,36 @@ describe('useArtifactsForPipelineRun', () => {
     jest.advanceTimersByTime(30000);
     expect(mockListArtifactTasks).toHaveBeenCalledTimes(2);
     jest.useRealTimers();
+  });
+});
+
+describe('listArtifactsForRun', () => {
+  it('should load each linked artifact once through GetArtifact', async () => {
+    const listArtifactTasks = jest.fn().mockResolvedValue({
+      artifact_tasks: [artifactTask('link-1'), artifactTask('link-1'), artifactTask('link-2')],
+    });
+    const getArtifactResource = jest.fn(async (_opts: unknown, artifactId: string) => ({
+      artifact_id: artifactId,
+      name: artifactId,
+      type: PipelineArtifactTypeKF.MODEL,
+    }));
+    const api = {
+      listArtifactTasks,
+      getArtifactResource,
+    } satisfies Pick<PipelineAPIs, 'listArtifactTasks' | 'getArtifactResource'>;
+
+    const artifacts = await listArtifactsForRun(api, {}, 'run-1');
+
+    expect(listArtifactTasks).toHaveBeenCalledWith(
+      {},
+      { runIds: ['run-1'], pageSize: 100, pageToken: undefined },
+    );
+    expect(getArtifactResource).toHaveBeenCalledTimes(2);
+    expect(getArtifactResource).toHaveBeenCalledWith({}, 'artifact-link-1');
+    expect(getArtifactResource).toHaveBeenCalledWith({}, 'artifact-link-2');
+    expect(artifacts.map((artifact) => artifact.artifact_id)).toEqual([
+      'artifact-link-1',
+      'artifact-link-2',
+    ]);
   });
 });

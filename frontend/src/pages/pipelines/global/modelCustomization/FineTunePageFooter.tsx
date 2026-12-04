@@ -49,9 +49,8 @@ import { FineTunedModelNewConnectionContext } from '#~/pages/pipelines/global/mo
 import { InferenceServiceStorageType } from '#~/pages/modelServing/screens/types';
 import { ConnectionTypeConfigMapObj } from '#~/concepts/connectionTypes/types';
 import { isFilledRunFormData } from '#~/concepts/pipelines/content/createRun/utils';
-import { GetArtifactsRequest } from '#~/third_party/mlmd';
-import { ListOperationOptions } from '#~/third_party/mlmd/generated/ml_metadata/proto/metadata_store_pb';
-import { getArtifactModelData } from '#~/concepts/pipelines/content/pipelinesDetails/pipelineRun/artifacts/utils';
+import { listArtifactsForRun } from '#~/concepts/pipelines/apiHooks/useArtifactsForPipelineRun';
+import { getRegisteredModelData } from '#~/concepts/pipelines/content/pipelinesDetails/pipelineRun/artifacts/utils';
 
 type FineTunePageFooterProps = {
   canSubmit: boolean;
@@ -79,7 +78,7 @@ const FineTunePageFooter: React.FC<FineTunePageFooterProps> = ({
 }) => {
   const [error, setError] = React.useState<Error>();
   const [isSubmitting, setIsSubmitting] = React.useState(false);
-  const { api, namespace, metadataStoreServiceClient } = usePipelinesAPI();
+  const { api, namespace } = usePipelinesAPI();
   const { registerNotification } = React.useContext(NotificationWatcherContext);
   const notification = useNotification();
   const navigate = useNavigate();
@@ -199,18 +198,10 @@ const FineTunePageFooter: React.FC<FineTunePageFooterProps> = ({
           .getPipelineRun({ signal }, runId)
           .then(async (response): Promise<NotificationWatcherResponse> => {
             if (response.state === RuntimeStateKF.SUCCEEDED) {
-              // fetch the model artifact
-              const request = new GetArtifactsRequest();
-              const options = new ListOperationOptions();
-
-              options.setFilterQuery(`contexts_a.name = '${runId}'`);
-              request.setOptions(options);
-
-              const artifactsResponse = await metadataStoreServiceClient.getArtifacts(request);
-              const artifacts = artifactsResponse.getArtifactsList();
+              const artifacts = await listArtifactsForRun(api, { signal }, runId);
               const model = artifacts
-                .map((artifact) => getArtifactModelData(artifact))
-                .find((m) => m.registeredModelName);
+                .map((artifact) => getRegisteredModelData(artifact.metadata))
+                .find((entry) => entry?.registeredModelName);
 
               if (
                 model &&
