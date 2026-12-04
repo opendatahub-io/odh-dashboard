@@ -80,7 +80,7 @@ For any new page, route, button, kebab action, or data-fetching hook:
 
 Flag code that defaults to "allowed" when permission checks fail or are missing:
 
-- `checkAccess` catches returning `true` — this is an intentional fail-open for the UI. Verify that the **backend** still enforces the gate. If only frontend SSAR is used with no backend protection for a mutation, flag as **Critical**.
+- `checkAccess` catches returning `true` by default — an intentional fail-open for the UI. Pass `failureMode: 'reject'` to deny failed or inconclusive reviews instead (the plugin host's `useAccessReview` does this; the default is `'allow'`). Verify that the **backend** still enforces the gate. If only frontend SSAR is used with no backend protection for a mutation, flag as **Critical**.
 - Conditionals like `if (isAdmin || true)`, disabled checks behind feature flags that default to off, or `isAllowed` states initialized to `true` before the SSAR resolves — flag as **Critical**.
 - Loading states that render privileged UI before SSAR completes — flag as **Warning**.
 
