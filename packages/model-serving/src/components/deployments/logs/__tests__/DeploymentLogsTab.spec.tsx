@@ -59,6 +59,7 @@ it('should offer a manual refresh and indicate a newer snapshot without applying
     });
     const button = screen.getByRole('button', { name: 'Refresh' });
     expect(button).toBeEnabled();
+    expect(button).toHaveClass('pf-m-secondary');
     expect(screen.queryByText('New log output is available.')).not.toBeInTheDocument();
     fetchLogs.mockResolvedValueOnce('newer logs');
     await act(async () => {
@@ -69,6 +70,7 @@ it('should offer a manual refresh and indicate a newer snapshot without applying
       await jest.advanceTimersByTimeAsync(500);
     });
     expect(screen.getByRole('tooltip')).toHaveTextContent('New log output is available.');
+    expect(button).toHaveClass('pf-m-primary');
     const onEscape = jest.fn();
     document.addEventListener('keydown', onEscape, { once: true });
     try {
@@ -88,6 +90,7 @@ it('should offer a manual refresh and indicate a newer snapshot without applying
       await jest.advanceTimersByTimeAsync(1000);
     });
     expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+    expect(button).toHaveClass('pf-m-secondary');
     expect(screen.getByText('hello logs')).toBeVisible();
     await act(async () => {
       finishRefresh('fresh logs');

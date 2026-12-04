@@ -292,7 +292,7 @@ const DeploymentLogsTab: React.FC<DeploymentLogsTabProps> = ({
               isVisible={hasNewOutput}
             >
               <Button
-                variant="secondary"
+                variant={hasNewOutput ? 'primary' : 'secondary'}
                 onClick={refresh}
                 isLoading={refreshing}
                 isDisabled={
