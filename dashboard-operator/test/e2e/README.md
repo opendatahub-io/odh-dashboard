@@ -293,10 +293,19 @@ component registry should set it explicitly as the smoke quality gate.
 
 ### CI flow
 
-- **Image build** — `.tekton/odh-dashboard-operator-e2e-pull-request.yaml` /
-  `-push.yaml` build `quay.io/opendatahub/odh-dashboard-operator-e2e` with a
-  `pr-<N>` tag on every PR that touches `test/e2e/`, `api/`, or `Dockerfile.e2e`.
-  The shiftleft runner picks up that `pr-<N>` test image automatically.
+- **PR image build** — `.tekton/odh-dashboard-operator-e2e-pull-request.yaml`
+  builds `quay.io/opendatahub/odh-dashboard-operator-e2e` on **every** pull
+  request targeting `main`, including PRs that leave the runner source
+  untouched. This is deliberate: early-gate can then test any PR. It publishes
+  both `pr-<N>` — the tag the shiftleft runner looks up — and
+  `odh-pr-<commit-SHA>`. The runner picks up the `pr-<N>` test image
+  automatically.
+- **Stable image build** — `.tekton/odh-dashboard-operator-e2e-push.yaml`
+  publishes the `odh-stable` tag on pushes to `main`, but only when an input to
+  `Dockerfile.e2e` changes: `dashboard-operator/test/e2e/`, `api/`, `go.mod`,
+  `go.sum`, `Dockerfile.e2e`, `Dockerfile.e2e.dockerignore`, or the PipelineRun
+  itself. `odh-stable` is the fallback the runner uses when a PR has no `pr-<N>`
+  tag.
 - **Cluster + test run** — the existing early-gate PipelineRuns are triggered by
   two **separate** PR comments, both gated by the `early-gate` label. Run them in
   order — the build must complete before the test run:
@@ -331,12 +340,12 @@ live:
    `quay.io/opendatahub/odh-dashboard-operator-e2e:odh-stable`,
    `workingDir: /e2e`, `resultsDir: /e2e/results`, and the smoke arguments above
    under `qualityGatesMap.default`.
-2. Konflux tenant registration of the `odh-dashboard-operator-e2e-ci` Component
-   (and its `build-pipeline-odh-dashboard-operator-e2e-ci` ServiceAccount) so the
-   `.tekton` E2E build PipelineRuns above can run. After registration, remove
-   the temporary `false` guard from both PipelineRun CEL expressions to enable
-   pull-request and stable-image builds.
-3. ROSA HCP cluster-pool / Jenkins access for the component.
+2. ROSA HCP cluster-pool / Jenkins access for the component.
+
+Completed: Konflux tenant registration of the `odh-dashboard-operator-e2e-ci`
+Component and its `build-pipeline-odh-dashboard-operator-e2e-ci` ServiceAccount
+(RHAI-22609). The temporary `false` guard has been removed from both PipelineRun
+CEL expressions, so the `.tekton` E2E builds described above are live.
 
 ## Authoring Scenarios
 

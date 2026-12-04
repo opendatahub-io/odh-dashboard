@@ -235,6 +235,29 @@ describe('installCspViolationReporter', () => {
     expect(storage.data[CSP_VIOLATION_STORAGE_KEY]).toBeUndefined();
   });
 
+  it('should throttle only after Segment track returns without throwing', () => {
+    track.mockImplementationOnce(() => {
+      throw new Error('Segment track failed');
+    });
+    const storage = memoryStorage();
+    install({ storage });
+    const violation = makeViolation({
+      effectiveDirective: 'script-src',
+      blockedURI: 'https://evil.example/a.js',
+    });
+
+    expect(windowErrorsFrom(() => document.dispatchEvent(violation))).toEqual([]);
+    expect(track).toHaveBeenCalledTimes(1);
+    expect(storage.getItem(CSP_VIOLATION_STORAGE_KEY)).toBeNull();
+
+    document.dispatchEvent(violation);
+    expect(track).toHaveBeenCalledTimes(2);
+    expect(storage.getItem(CSP_VIOLATION_STORAGE_KEY)).toContain('script-src|evil.example');
+
+    document.dispatchEvent(violation);
+    expect(track).toHaveBeenCalledTimes(2);
+  });
+
   it('forwards a violation raised before initialization on the next occurrence', () => {
     delete window.analytics;
     const storage = memoryStorage();
