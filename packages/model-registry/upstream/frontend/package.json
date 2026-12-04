@@ -33,7 +33,7 @@
     "cypress:server": "serve ./public-cypress -p 9001 -s -L"
   },
   "devDependencies": {
-    "@module-federation/enhanced": "^2.8.2",
+    "@module-federation/enhanced": "^2.9.3",
     "@mui/icons-material": "^7.3.4",
     "@mui/material": "^7.3.4",
     "@mui/types": "^7.4.7",
@@ -135,7 +135,7 @@
     "@testing-library/user-event": "14.6.1",
     "@typescript-eslint/eslint-plugin": "^8.31.1",
     "@typescript-eslint/parser": "^8.31.1",
-    "cypress": "^15.17.0",
+    "cypress": "^15.21.2",
     "cypress-axe": "^1.5.0",
     "cypress-high-resolution": "^1.0.0",
     "cypress-mochawesome-reporter": "^3.8.2",

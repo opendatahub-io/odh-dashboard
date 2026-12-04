@@ -1,6 +1,9 @@
 import type { RoleBindingSubject } from '@odh-dashboard/k8s-core';
 import { DataScienceStackComponent } from '@odh-dashboard/plugin-core/areas';
-import { mockComponents } from '@odh-dashboard/internal/__mocks__/mockComponents';
+import {
+  mockComponents,
+  mockOdhApplication,
+} from '@odh-dashboard/internal/__mocks__/mockComponents';
 import { mockDashboardConfig } from '@odh-dashboard/k8s-core/__mocks__/mockDashboardConfig';
 import { mockK8sResourceList } from '@odh-dashboard/k8s-core/__mocks__/mockK8sResourceList';
 import { mockDscStatus } from '@odh-dashboard/plugin-core/__mocks__/mockDscStatus';
@@ -8,6 +11,7 @@ import { mockRoleBindingK8sResource } from '@odh-dashboard/internal/__mocks__/mo
 import { enabledPage } from '../../../pages/enabled';
 import { jupyterCard } from '../../../pages/components/JupyterCard';
 import { mlflowCard } from '../../../pages/components/MLflowCard';
+import { Card } from '../../../pages/components/Card';
 import { interceptMlflowStatus } from '../../../utils/mlflowUtils';
 
 describe('Enabled Page', () => {
@@ -90,6 +94,74 @@ describe('Enabled Page', () => {
       enabledPage.visit();
       mlflowCard.findApplicationLink().click();
       cy.url().should('include', '/develop-train/mlflow/experiments');
+    });
+  });
+
+  describe('Unavailable applications', () => {
+    const testAppCard = new Card('test-app');
+
+    it('should keep the external launch link for an available application', () => {
+      cy.interceptOdh(
+        'GET /api/components',
+        { query: { installed: 'true' } },
+        mockComponents({ extraComponents: [mockOdhApplication({})] }),
+      );
+      enabledPage.visit();
+      testAppCard.find().should('not.have.class', 'pf-m-disabled');
+      testAppCard
+        .findExternalApplicationLink()
+        .should('have.attr', 'href', 'https://test-app.example.com')
+        .and('have.attr', 'target', '_blank');
+      testAppCard.findOpenApplicationDisabled().should('not.exist');
+    });
+
+    it('should show a non-activatable Open application with a reason when the app is not enabled', () => {
+      cy.interceptOdh(
+        'GET /api/components',
+        { query: { installed: 'true' } },
+        mockComponents({ extraComponents: [mockOdhApplication({ isEnabled: false })] }),
+      );
+      enabledPage.visit();
+      testAppCard.find().should('not.have.class', 'pf-m-disabled');
+      testAppCard.findExternalApplicationLink().should('not.exist');
+      testAppCard
+        .findOpenApplicationDisabled()
+        .should('have.attr', 'aria-disabled', 'true')
+        .and('not.have.attr', 'href');
+      testAppCard.findOpenApplicationDisabled().focus();
+      enabledPage
+        .findTooltip()
+        .should('contain.text', 'This application is not enabled, so it cannot be opened.');
+      testAppCard.findOpenApplicationDisabled().click();
+      cy.url().should('include', '/applications/enabled');
+    });
+
+    it('should disable Open application on every card when workbenches are unavailable', () => {
+      const dscStatus = mockDscStatus({});
+      dscStatus.components = {
+        ...dscStatus.components,
+        [DataScienceStackComponent.WORKBENCHES]: { managementState: 'Removed' },
+      };
+      cy.interceptOdh('GET /api/dsc/status', dscStatus);
+      cy.interceptOdh(
+        'GET /api/components',
+        { query: { installed: 'true' } },
+        mockComponents({ extraComponents: [mockOdhApplication({})] }),
+      );
+      enabledPage.visit();
+      jupyterCard.findApplicationLink().should('not.exist');
+      jupyterCard.findOpenApplicationDisabled().should('have.attr', 'aria-disabled', 'true');
+      testAppCard.findExternalApplicationLink().should('not.exist');
+      testAppCard
+        .findOpenApplicationDisabled()
+        .should('have.attr', 'aria-disabled', 'true')
+        .trigger('mouseenter');
+      enabledPage
+        .findTooltip()
+        .should(
+          'contain.text',
+          'Workbenches are not available, so this application cannot be opened.',
+        );
     });
   });
 });
