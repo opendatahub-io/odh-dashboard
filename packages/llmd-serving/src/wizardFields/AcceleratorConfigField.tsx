@@ -77,7 +77,10 @@ const resolveAcceleratorConfigDependencies = (
 
 // --- External data hook ---
 
-export type AcceleratorConfigExternalData = { configs: LLMInferenceServiceConfigKind[] };
+export type AcceleratorConfigExternalData = {
+  configs: LLMInferenceServiceConfigKind[];
+  refresh?: () => void;
+};
 
 /**
  * The dashboard accelerator configs, plus the config the deployment already references on edit.
@@ -95,7 +98,12 @@ export const useAcceleratorConfigData = (
   loadError?: Error;
 } => {
   const { dashboardNamespace } = useDashboardNamespace();
-  const { data: configs, loaded, error } = useFetchLLMInferenceServiceConfigs(dashboardNamespace);
+  const {
+    data: configs,
+    loaded,
+    error,
+    refresh,
+  } = useFetchLLMInferenceServiceConfigs(dashboardNamespace);
 
   const { configRef } = dependencies ?? {};
   const projectName = dependencies?.project?.projectName;
@@ -118,13 +126,13 @@ export const useAcceleratorConfigData = (
 
   return React.useMemo(
     () => ({
-      data: { configs: combined },
+      data: { configs: combined, refresh },
       // The referenced config only matters for an existing selection, so an unreadable project
       // namespace shouldn't hold up the field.
       loaded: loaded && (!configRef || !projectName || referencedLoaded || !!referencedError),
       loadError: error,
     }),
-    [combined, loaded, error, configRef, projectName, referencedLoaded, referencedError],
+    [combined, loaded, error, refresh, configRef, projectName, referencedLoaded, referencedError],
   );
 };
 
@@ -291,6 +299,7 @@ export const AcceleratorConfigFieldComponent: AcceleratorConfigFieldType['compon
       label="Accelerator configuration"
       isLoading={!isLoaded || (!!configRef && !existingSelection)}
       loadError={externalData?.loadError}
+      onRetry={externalData?.data.refresh}
       // needs-ux: wording
       helperText="Optionally override the container image with an accelerator-specific configuration."
       isEditing={isEditing}

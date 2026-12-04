@@ -4,12 +4,12 @@ import {
   type K8sWatchResult,
 } from '@odh-dashboard/k8s-core';
 import { createPatchesFromDiff, groupVersionKind } from '@odh-dashboard/k8s-core/api/k8sUtils';
-import useK8sWatchResourceList from '@odh-dashboard/ui-core/hooks/useK8sWatchResourceList';
 import {
   k8sCreateResource,
   k8sPatchResource,
   k8sUpdateResource,
 } from '@openshift/dynamic-plugin-sdk-utils';
+import useK8sWatchResourceList from '@odh-dashboard/ui-core/hooks/useK8sWatchResourceList';
 import { LLMInferenceServiceKind, LLMInferenceServiceModel } from '../types';
 
 export const createLLMInferenceService = (
@@ -87,10 +87,9 @@ export const useWatchLLMInferenceService = (
 ): K8sWatchResult<LLMInferenceServiceKind[]> => {
   return useK8sWatchResourceList<LLMInferenceServiceKind[]>(
     {
-      isList: true,
       groupVersionKind: groupVersionKind(LLMInferenceServiceModel),
       namespace,
-      ...(labelSelectors && { selector: labelSelectors }),
+      ...(labelSelectors && { selector: { matchLabels: labelSelectors } }),
     },
     LLMInferenceServiceModel,
     opts,

@@ -5,7 +5,11 @@ import {
   type K8sModelCommon,
   type WatchK8sResource,
 } from '@openshift/dynamic-plugin-sdk-utils';
-import useK8sWatchResourceList, { type K8sWatchOptions } from '../../hooks/useK8sWatchResourceList';
+import useK8sWatchResourceList, {
+  K8sListWatchContext,
+  type K8sListWatchAdapter,
+  type K8sWatchOptions,
+} from '../../hooks/useK8sWatchResourceList';
 import { SharedWatchProvider as PublicSharedWatchProvider } from '..';
 import { RetainedWatchProvider as SharedWatchProvider } from '../SharedWatchProvider';
 import { WatchLeaseContext, WatchLeaseRegistry } from '../watchLeaseRegistry';
@@ -124,6 +128,59 @@ describe('SharedWatchProvider', () => {
 
     expect(activeWatchRefs.size).toBe(0);
     expect(sdkWatches.size).toBe(0);
+  });
+
+  it('should keep SDK leases active alongside a host watch with transport options', () => {
+    const hostResource = { ...resource, namespace: 'host-project' };
+    const { signal } = new AbortController();
+    const watch = jest.fn().mockResolvedValue(undefined);
+    const adapter: K8sListWatchAdapter = {
+      supports: (_model, watchResource) => watchResource.namespace === hostResource.namespace,
+      watch,
+    };
+
+    render(
+      <K8sListWatchContext.Provider value={adapter}>
+        <SharedWatchProvider>
+          <LeaseConsumer />
+          <LeaseConsumer watchResource={hostResource} options={{ signal }} />
+        </SharedWatchProvider>
+      </K8sListWatchContext.Provider>,
+    );
+
+    expect(watch).toHaveBeenCalledTimes(1);
+    expect(watch).toHaveBeenCalledWith(
+      model,
+      hostResource,
+      expect.any(AbortSignal),
+      expect.any(Function),
+    );
+    expect(sdkWatches.size).toBe(1);
+    expect(activeWatchRefs.size).toBe(2);
+  });
+
+  it('should switch from the host adapter to the SDK when custom watch options are supplied', () => {
+    const { signal } = new AbortController();
+    const watch = jest.fn<Promise<void>, Parameters<K8sListWatchAdapter['watch']>>();
+    const adapter: K8sListWatchAdapter = {
+      supports: () => true,
+      watch: watch.mockResolvedValue(undefined),
+    };
+    const renderWatch = (options: K8sWatchOptions) => (
+      <K8sListWatchContext.Provider value={adapter}>
+        <LeaseConsumer options={options} />
+      </K8sListWatchContext.Provider>
+    );
+    const { rerender } = render(renderWatch({ signal }));
+    expect(watch).toHaveBeenCalledTimes(1);
+    const hostSignal = watch.mock.calls[0][2];
+    expect(hostSignal.aborted).toBe(false);
+
+    const sdkOptions = { pathPrefix: '/custom', headers: { Accept: 'application/json' }, signal };
+    rerender(renderWatch(sdkOptions));
+    expect(hostSignal.aborted).toBe(true);
+    expect(watch).toHaveBeenCalledTimes(1);
+    expect(mockSdkWatch).toHaveBeenLastCalledWith(resource, model, sdkOptions);
   });
 
   it('renders no watch entries initially and exposes the registry', () => {
