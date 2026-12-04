@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { Outlet, useSearchParams } from 'react-router-dom';
+import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import {
   updateProjectQueryParam,
@@ -15,7 +15,8 @@ import { useDataConnectHubProjectRoute } from '~/app/hooks/useDataConnectHubProj
 import InvalidDataConnectHubProject from './InvalidDataConnectHubProject';
 
 const DataConnectHubCoreLoader: React.FC = () => {
-  const [, setSearchParams] = useSearchParams();
+  const location = useLocation();
+  const navigate = useNavigate();
   const isUnifiedProjectSelectorEnabled = useIsAreaAvailable(
     SupportedArea.UNIFIED_PROJECT_SELECTOR,
   ).status;
@@ -47,14 +48,24 @@ const DataConnectHubCoreLoader: React.FC = () => {
       return;
     }
 
-    setSearchParams(
-      (previous) =>
-        new URLSearchParams(
-          updateProjectQueryParam(previous.toString(), 'project', activeProject.name),
-        ),
+    navigate(
+      {
+        pathname: location.pathname,
+        search: updateProjectQueryParam(location.search, 'project', activeProject.name),
+        hash: location.hash,
+      },
       { replace: true },
     );
-  }, [activeProject, isUnifiedProjectSelectorEnabled, requestedProject, setSearchParams, status]);
+  }, [
+    activeProject,
+    isUnifiedProjectSelectorEnabled,
+    location.hash,
+    location.pathname,
+    location.search,
+    navigate,
+    requestedProject,
+    status,
+  ]);
 
   if (
     isUnifiedProjectSelectorEnabled &&

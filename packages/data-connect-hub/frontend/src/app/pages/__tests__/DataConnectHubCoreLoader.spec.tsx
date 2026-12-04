@@ -1,6 +1,6 @@
 import * as React from 'react';
-import { render, screen } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import {
   useWorkingProject,
@@ -70,8 +70,14 @@ const renderLoader = (initialEntry: string, route: string) =>
       <Routes>
         <Route path={route} element={<DataConnectHubCoreLoader />} />
       </Routes>
+      <LocationDisplay />
     </MemoryRouter>,
   );
+
+const LocationDisplay: React.FC = () => {
+  const location = useLocation();
+  return <div data-testid="location">{location.pathname + location.search + location.hash}</div>;
+};
 
 const getProjectLocation = (projectName: string) => {
   const options = mockUseWorkingProjectRouteSync.mock.calls.at(-1)?.[0];
@@ -157,6 +163,19 @@ describe('DataConnectHubCoreLoader', () => {
       pathname: '/ai-hub/connections/connections',
       search: '?filter=available&project=project-1',
       hash: '',
+    });
+  });
+
+  it('should preserve the hash when adding the active project to a route without one', async () => {
+    renderLoader(
+      '/ai-hub/connections/connection-types?filter=s3#types',
+      '/ai-hub/connections/connection-types',
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('location').textContent).toBe(
+        '/ai-hub/connections/connection-types?filter=s3&project=project-1#types',
+      );
     });
   });
 

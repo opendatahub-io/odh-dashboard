@@ -8,9 +8,10 @@ import DataConnectHubCoreLoader from './pages/DataConnectHubCoreLoader';
 
 const AppRoutes: React.FC = () => (
   <Routes>
+    <Route path="/" element={<Navigate to="connection-types" replace />} />
+
     {/* Keep project synchronization above every project-scoped page, including detail routes. */}
     <Route element={<DataConnectHubCoreLoader />}>
-      <Route path="/" element={<Navigate to="connection-types" replace />} />
       <Route path="/connection-types" element={<MainPage activeTabKey="connection-types" />} />
       <Route path="/connections" element={<MainPage activeTabKey="connections" />} />
       <Route path="/connection-types/:connectionTypeId" element={<ConnectionTypeDetails />} />
