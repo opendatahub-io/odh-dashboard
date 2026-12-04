@@ -37,10 +37,13 @@ const GlobalDeploymentsView: React.FC<GlobalDeploymentsViewProps> = ({
   const { namespace: modelNamespace } = useParams<{ namespace: string }>();
   // The selected project when the caller may not view its deployments: the
   // page offers deploying to it (the Deploy model button checks the caller
-  // may) instead of a deployment list.
+  // may) instead of a deployment list. The project in the URL is the one the
+  // page shows, so it wins over the stored working project.
   const unviewedProject =
     projects.length === 0
-      ? preferredProject ?? selectableProjects.find(byName(modelNamespace))
+      ? (modelNamespace ? selectableProjects.find(byName(modelNamespace)) : undefined) ??
+        preferredProject ??
+        undefined
       : undefined;
   // A caller who may only create deployments views no project, but can still
   // deploy to one.

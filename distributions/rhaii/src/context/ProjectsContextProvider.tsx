@@ -276,6 +276,14 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
   // The latest lookup per project: an older one that resolves later must not
   // undo what a newer one decided.
   const lookupRevisionsRef = React.useRef(new Map<string, number>());
+  // When each project's latest decision (an allow or a denial) was committed,
+  // on one counter, so a poll can tell which decisions are newer than it.
+  const decisionSeqRef = React.useRef(0);
+  const decidedAtRef = React.useRef(new Map<string, number>());
+  const recordDecision = React.useCallback((name: string) => {
+    decisionSeqRef.current += 1;
+    decidedAtRef.current.set(name, decisionSeqRef.current);
+  }, []);
 
   // validateProject is defined below; the wait reads the latest one.
   const validateProjectRef = React.useRef<
@@ -306,10 +314,21 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
         waitControllerRef.current = controller;
         waitRejectRef.current = reject;
 
-        const timer = setTimeout(() => {
+        // The wait ends after this long, but a by-name lookup already in
+        // flight may finish first: aborting it would reject a wait whose
+        // project exists.
+        let timedOut = false;
+        let lookupInFlight = false;
+        const fail = () => {
           waitRejectRef.current = null;
           controller.abort();
           reject(new Error(`Timed out waiting for project "${projectName}"`));
+        };
+        const timer = setTimeout(() => {
+          timedOut = true;
+          if (!lookupInFlight) {
+            fail();
+          }
         }, WAIT_FOR_PROJECT_TIMEOUT_MS);
         waitTimerRef.current = timer;
 
@@ -317,9 +336,11 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
           if (controller.signal.aborted) {
             return;
           }
-          // Lookups made while this poll waits decide their projects more
-          // recently than its listing does.
-          const revisionsAtStart = new Map(lookupRevisionsRef.current);
+          // A lookup that decides a project while this poll waits is newer
+          // than this poll's listing, which never undoes it.
+          const decisionsAtStart = decisionSeqRef.current;
+          const superseded = (name: string) =>
+            (decidedAtRef.current.get(name) ?? 0) > decisionsAtStart;
           let listed: RhaiiProject[] | undefined;
           let partial = false;
           try {
@@ -335,20 +356,26 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
             return;
           }
           // A name listed while discovery was unavailable is not usable yet.
-          // Nor is one that is not Active: the provider never offers it.
+          // Nor is one that is not Active, which the provider never offers,
+          // or one a newer lookup decided.
           let found = listed?.find(
             (project) =>
               project.metadata.name === projectName &&
               !project.actionsUnverified &&
-              project.status?.phase === NamespacePhase.Active,
+              project.status?.phase === NamespacePhase.Active &&
+              !superseded(projectName),
           );
+          let foundByLookup = false;
           if (!found && partial) {
             // A partial listing is bounded to its candidates; look the project
             // up by name, through the revision-checked lookup so a newer
             // decision wins. A failed or not-yet-ready lookup is retried.
+            lookupInFlight = true;
             found = await validateProjectRef
               .current(projectName, controller.signal)
               .catch(() => undefined);
+            lookupInFlight = false;
+            foundByLookup = !!found;
             // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- signal may change during await
             if (controller.signal.aborted) {
               return;
@@ -357,21 +384,25 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
           if (found && listed) {
             clearTimeout(timer);
             waitRejectRef.current = null;
+            const lookedUp = foundByLookup ? found : undefined;
             if (partial) {
               // Keep projects added by manual entry or remembered selections.
-              // An entry a newer lookup decided while this poll waited (a
-              // denial, say) is not restored from the older listing.
-              const current = listed.filter(
-                (project) =>
-                  lookupRevisionsRef.current.get(project.metadata.name) ===
-                  revisionsAtStart.get(project.metadata.name),
+              // Entries a newer lookup decided (a denial, say) are not
+              // restored from the older listing.
+              setProjectData((previous) =>
+                mergeProjects(previous, [
+                  ...listed.filter((project) => !superseded(project.metadata.name)),
+                  ...(lookedUp ? [lookedUp] : []),
+                ]),
               );
-              const incoming = [...current, found];
-              setProjectData((previous) => mergeProjects(previous, incoming));
             } else {
               // A complete listing is the caller's cluster list, which already
-              // holds every project a by-name lookup could have verified.
-              setProjectData(listed);
+              // holds every project a by-name lookup could have verified, but
+              // a project a newer lookup decided keeps that decision.
+              setProjectData((previous) => [
+                ...listed.filter((project) => !superseded(project.metadata.name)),
+                ...previous.filter((project) => superseded(project.metadata.name)),
+              ]);
             }
             setListingUnavailable(partial);
             if (!partial) {
@@ -380,6 +411,10 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
               setInitialListingUnavailable(false);
             }
             resolve();
+            return;
+          }
+          if (timedOut) {
+            fail();
             return;
           }
           setTimeout(() => void poll(), WAIT_FOR_PROJECT_POLL_MS);
@@ -442,21 +477,30 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
       const revision = (lookupRevisionsRef.current.get(name) ?? 0) + 1;
       lookupRevisionsRef.current.set(name, revision);
       const isLatest = () => lookupRevisionsRef.current.get(name) === revision;
+      const superseded = () => new DOMException('The operation was aborted.', 'AbortError');
       const project = await fetchNamespaceByName(name, signal).catch((err: unknown) => {
+        // A cancelled or superseded lookup decides nothing: its denial is not
+        // reported as current, so callers do not prune what a newer lookup
+        // allowed.
+        if (signal?.aborted || !isLatest()) {
+          throw superseded();
+        }
         // A definitive denial revokes what this session cached for the
         // project, so it stops being offered as a target. A lookup that could
         // not be completed keeps it.
-        if (err instanceof ProjectAccessDeniedError && isLatest()) {
+        if (err instanceof ProjectAccessDeniedError) {
+          recordDecision(name);
           forgetProject(name);
         }
         throw err;
       });
       if (signal?.aborted || !isLatest()) {
-        throw new DOMException('The operation was aborted.', 'AbortError');
+        throw superseded();
       }
       if (!isAvailableProject(project.metadata.name, dashboardNamespace)) {
         throw new Error('No access to that project, or it does not exist.');
       }
+      recordDecision(name);
       setDeniedNames((previous) => {
         if (!previous.has(name)) {
           return previous;
@@ -467,7 +511,7 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
       });
       return project;
     },
-    [dashboardNamespace, forgetProject],
+    [dashboardNamespace, forgetProject, recordDecision],
   );
   React.useEffect(() => {
     validateProjectRef.current = validateProject;
@@ -506,7 +550,15 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
       const project = await validateProject(name, signal);
       addProject(project);
       rememberRecentProject(name);
-      if (listingUnavailable && projects.length === 0 && !preferredProject) {
+      // The same first-project rule as the selector, which counts every
+      // project it offers (names listed during an outage included): only an
+      // empty selector makes the added project the working one.
+      if (
+        listingUnavailable &&
+        projects.length === 0 &&
+        unverifiedProjects.length === 0 &&
+        !preferredProject
+      ) {
         updatePreferredProject(project);
       }
     },
@@ -516,6 +568,7 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
       rememberRecentProject,
       listingUnavailable,
       projects.length,
+      unverifiedProjects.length,
       preferredProject,
       updatePreferredProject,
     ],
@@ -628,38 +681,19 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
     listedLookupsSettledOnceRef.current = true;
     setListedLookupsSettled(true);
   }, []);
+  // The running lookups' queue: names a later poll lists while the listing
+  // stays partial join it without restarting the lookups in flight.
+  const listedLookupQueueRef = React.useRef<((names: string[]) => void) | null>(null);
   React.useEffect(() => {
     if (unifiedProjectSelectorEnabled || status !== 'listing-unavailable') {
       return undefined;
     }
-    const {
-      unverifiedProjects: listed,
-      storedPreferredName: preferred,
-      projectData: known,
-      deniedNames: denied,
-    } = listedInputsRef.current;
-    // The stored preference and recent projects too: where the caller cannot
-    // list namespaces, nothing is listed, but an exact lookup still works.
-    const verified = new Set(
-      known.filter((project) => !project.actionsUnverified).map(({ metadata }) => metadata.name),
-    );
-    const names = [
-      ...new Set([
-        ...(preferred ? [preferred] : []),
-        ...recentNamesAtMount,
-        ...listed.map((project) => project.metadata.name),
-      ]),
-    ]
-      .filter(
-        (name) =>
-          !verified.has(name) && !denied.has(name) && isAvailableProject(name, dashboardNamespace),
-      )
-      .slice(0, VERIFY_LISTED_LIMIT);
-    if (names.length === 0) {
-      settleListedLookups();
-      return undefined;
-    }
     const controller = new AbortController();
+    // The requests in flight, aborted with the lookups.
+    const requests = new Set<AbortController>();
+    const queue: string[] = [];
+    const queued = new Set<string>();
+    let active = 0;
     if (!listedLookupsSettledOnceRef.current) {
       setListedLookupsSettled(false);
     }
@@ -670,13 +704,19 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
       settleListedLookups,
       Math.max(0, listedLookupsDeadlineRef.current - Date.now()),
     );
-    let next = 0;
-    // The requests in flight, aborted with the lookups.
-    const requests = new Set<AbortController>();
+    const settleIfDone = () => {
+      if (!controller.signal.aborted && active === 0 && queue.length === 0) {
+        clearTimeout(deadline);
+        settleListedLookups();
+      }
+    };
     const worker = async (): Promise<void> => {
-      while (!controller.signal.aborted && next < names.length) {
-        const name = names[next];
-        next += 1;
+      active += 1;
+      while (!controller.signal.aborted && queue.length > 0) {
+        const name = queue.shift();
+        if (name === undefined) {
+          break;
+        }
         // Each request has its own deadline, longer than the page's, so a
         // stalled one frees its worker for the next name while one that
         // finishes after the page loaded still adds its project.
@@ -696,14 +736,53 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
           requests.delete(request);
         }
       }
+      active -= 1;
+      settleIfDone();
     };
-    void Promise.all(Array.from({ length: VERIFY_LISTED_CONCURRENCY }, worker)).then(() => {
-      if (!controller.signal.aborted) {
-        clearTimeout(deadline);
-        settleListedLookups();
+    // Queues the names not yet verified, denied or queued, up to the limit,
+    // and starts workers for them. Returns how many it queued.
+    const enqueue = (names: string[]): number => {
+      const { projectData: known, deniedNames: denied } = listedInputsRef.current;
+      const verified = new Set(
+        known.filter((project) => !project.actionsUnverified).map(({ metadata }) => metadata.name),
+      );
+      let added = 0;
+      for (const name of names) {
+        if (
+          queued.size < VERIFY_LISTED_LIMIT &&
+          !queued.has(name) &&
+          !verified.has(name) &&
+          !denied.has(name) &&
+          isAvailableProject(name, dashboardNamespace)
+        ) {
+          queued.add(name);
+          queue.push(name);
+          added += 1;
+        }
       }
-    });
+      while (active < VERIFY_LISTED_CONCURRENCY && queue.length > active) {
+        void worker();
+      }
+      return added;
+    };
+
+    const { unverifiedProjects: listed, storedPreferredName: preferred } = listedInputsRef.current;
+    // The stored preference and recent projects too: where the caller cannot
+    // list namespaces, nothing is listed, but an exact lookup still works.
+    const initial = [
+      ...(preferred ? [preferred] : []),
+      ...recentNamesAtMount,
+      ...listed.map((project) => project.metadata.name),
+    ];
+    if (enqueue(initial) === 0) {
+      clearTimeout(deadline);
+      settleListedLookups();
+    }
+    listedLookupQueueRef.current = enqueue;
     return () => {
+      if (listedLookupQueueRef.current === enqueue) {
+        listedLookupQueueRef.current = null;
+      }
       controller.abort();
       requests.forEach((request) => request.abort());
       clearTimeout(deadline);
@@ -715,6 +794,9 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
     dashboardNamespace,
     settleListedLookups,
   ]);
+  React.useEffect(() => {
+    listedLookupQueueRef.current?.(unverifiedProjects.map(({ metadata }) => metadata.name));
+  }, [unverifiedProjects]);
 
   const getProjectDeploymentActions = React.useCallback<
     NonNullable<ProjectsContextType['getProjectDeploymentActions']>

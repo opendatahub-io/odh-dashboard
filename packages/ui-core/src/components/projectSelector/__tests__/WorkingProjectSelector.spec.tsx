@@ -1138,6 +1138,25 @@ describe('WorkingProjectSelector', () => {
     expect(screen.queryByTestId('working-project-option-standard-project')).not.toBeInTheDocument();
   });
 
+  it('should offer the AI filter when the host supplies only isInAiFilter', () => {
+    const projects = [{ name: 'ai-project' }, { name: 'standard-project' }];
+    render(
+      <WorkingProjectProvider projects={projects} activeProject={null} onProjectChange={jest.fn()}>
+        <WorkingProjectSelector
+          isInAiFilter={(name) => name === 'ai-project'}
+          emptyListContent="No projects"
+        />
+      </WorkingProjectProvider>,
+    );
+
+    fireEvent.click(screen.getByTestId('working-project-selector'));
+    expect(screen.getByRole('button', { name: 'Project type' })).toHaveTextContent(
+      'AI projects only',
+    );
+    expect(screen.getByTestId('working-project-option-ai-project')).toBeInTheDocument();
+    expect(screen.queryByTestId('working-project-option-standard-project')).not.toBeInTheDocument();
+  });
+
   it('should show the search empty state when the filter matches no projects', () => {
     render(
       <WorkingProjectProvider

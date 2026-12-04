@@ -3,6 +3,7 @@ package repositories
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -1074,4 +1075,14 @@ func TestDiscover_CancelledRequestIsUnavailable(t *testing.T) {
 
 	_, err := repo.Discover(ctx, &rbacClient{allow: allow}, identity(), nil)
 	assert.ErrorIs(t, err, ErrNamespaceDiscoveryUnavailable, "skipped namespaces are undecided, not denied")
+}
+
+func TestInterruptedBy_ClassifiesTheErrorItself(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	assert.False(t, interruptedBy(ctx, fmt.Errorf("review: %w", context.Canceled)), "the context has not ended")
+	cancel()
+	assert.True(t, interruptedBy(ctx, fmt.Errorf("review: %w", context.Canceled)))
+	assert.True(t, interruptedBy(ctx, fmt.Errorf("review: %w", context.DeadlineExceeded)))
+	assert.False(t, interruptedBy(ctx, errReview), "an unrelated failure returned after the deadline")
+	assert.False(t, interruptedBy(ctx, nil))
 }
