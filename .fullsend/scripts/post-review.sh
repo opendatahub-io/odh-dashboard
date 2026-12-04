@@ -544,12 +544,15 @@ def todo_text(value):
     return flat if len(flat) <= 300 else flat[:299].rstrip() + "…"
 
 
-def build_todo(out, config_dir, labels):
+def build_todo(out, config_dir):
     """Human actions the reader cannot read off the sections above.
 
     Gating and non-gating findings are summarized as counts by the renderer;
-    failed checks, could-not-verify summaries and actionable nits are already
-    visible in their own sections, so the host does not restate them here."""
+    failed checks and actionable nits are already visible in their own
+    sections, so the host does not restate them here. Readiness
+    could-not-verify rows are built from the reconciled checks by
+    apply_readiness_todos in the transform (backfill, dedup, run-accounting
+    floors), not here."""
     policy = load_policy(config_dir)
     todo = []
 
@@ -558,9 +561,6 @@ def build_todo(out, config_dir, labels):
         if item["text"] and item not in todo:
             todo.append(item)
 
-    for check in out["checks"]:
-        if check["status"] == "could-not-verify":
-            add("judgement", f"Verify {labels.get(check['id'], check['id'])} by hand.")
     if out["risk"]["level"] in policy["risk_refuse_approve"]:
         add("judgement", f"A human must decide whether to approve: risk is {out['risk']['level']}. {out['risk']['why']}")
     if out["confidence"]["level"] in policy["confidence_refuse_approve"]:
@@ -1000,13 +1000,7 @@ def normalize(result_path, side_dir, manifest_path, transcripts_dir):
         out["inspected"] = {"could_not_verify": notes}
     if info_notes:
         out.setdefault("inspected", {})["summary"] = " ".join(info_notes)
-    todo_labels = {}
-    for row in registry:
-        todo_labels[row["id"]] = row_label(row)
-        for sub in row.get("checks") or []:
-            if isinstance(sub, dict) and text(sub.get("id")):
-                todo_labels[sub["id"].strip()] = text(sub.get("label")) or sub["id"].strip()
-    todo = build_todo(out, config_dir, todo_labels)
+    todo = build_todo(out, config_dir)
     if todo:
         out["todo"] = todo
     labels = clean_label_actions(result.get("label_actions"))
@@ -1717,6 +1711,28 @@ def append_todo(result, item, category="judgement"):
     else:
         todos.append(normalized)
     result["todo"] = todos
+
+def apply_readiness_todos(result):
+    """Judgement TODOs for reconciled could-not-verify readiness checks.
+
+    Backfilled (declared but unreturned), deduplicated and run-accounting
+    demoted rows only exist after reconciliation, so these TODOs must be built
+    here rather than in normalize: otherwise a comment verdict driven by
+    could-not-verify rows would ship without a TODO telling the author which
+    checks need manual verification (and a conflicting duplicate would keep a
+    stale failure under Checks). Failed checks are already visible in the
+    Checks table, so they are not restated here."""
+    for check in result.get("checks") or []:
+        if not isinstance(check, dict):
+            continue
+        if check.get("status") != "could-not-verify":
+            continue
+        label = dimension_label(check.get("id") or "") or check.get("id") or ""
+        append_todo(result, {
+            "category": "judgement",
+            "text": f"Verify {label} by hand: {check.get('summary') or ''}",
+        })
+    return result
 
 def apply_host_todos(result):
     """Host-owned todos that the agent cannot know (protected-path gate)."""
@@ -2987,6 +3003,7 @@ previous_md = os.environ.get("REVIEW_PREVIOUS_MARKDOWN", "")
 result = restore_policy_findings(result)
 result = normalize_protected_findings(result)
 result = reconcile_producers(result)
+result = apply_readiness_todos(result)
 result = apply_host_todos(result)
 result = augment_inspected(result)
 result = compute_product_ask_overall(result)
@@ -5610,6 +5627,46 @@ Draft202012Validator(json.load(open(sys.argv[1], encoding='utf-8'))).validate(js
   else
     norm_expect "a clean run has no TODO" '.action == "approve" and (has("todo") | not)'
   fi
+
+  # Readiness TODO rows come from the reconciled checks, not the raw side
+  # file. A producer that returns only a passing sub-check still owes the
+  # author a TODO for each declared check floored to could-not-verify, and the
+  # comment verdict must not ship without it.
+  norm_setup todo-partial
+  printf '%s' '{"checks":[
+    {"id":"test-impact-automation","status":"pass","summary":"Units cover the helper."}
+  ]}' > "${case_dir}/output/odh/test-impact-review.json"
+  norm_run
+  norm_expect "partial producer output lists readiness TODOs from reconciled checks" \
+    '.action == "comment"
+     and ([.checks[] | select(.id | startswith("test-impact-"))] | length) == 4
+     and ([.checks[] | select(.id | startswith("test-impact-")) | .status] | map(select(. == "pass")) | length) == 1
+     and ([.checks[] | select(.id | startswith("test-impact-")) | .status] | map(select(. == "could-not-verify")) | length) == 3
+     and ([.todo[] | select(.category == "checks")] | length) == 0
+     and ([.todo[] | select(.category == "judgement") | .text] | map(startswith("Verify Test: ")) | all)
+     and ([.todo[] | select(.category == "judgement") | .text] | length) == 3' \
+    '^- Verify Test: Efficiency by hand:' '^- Verify Test: Evidence depth by hand:' \
+    '^- Verify Test: Visual evidence by hand:'
+
+  # A conflicting duplicate (pass and fail for one id) is floored to
+  # could-not-verify by reconciliation. The TODO must follow the reconciled
+  # row: no stale fail under Checks, and a Verify-by-hand Judgement instead.
+  norm_setup todo-dupe-conflict
+  printf '%s' '{"checks":[
+    {"id":"test-impact-automation","status":"pass","summary":"Units cover the helper."},
+    {"id":"test-impact-automation","status":"fail","summary":"No automated coverage."},
+    {"id":"test-impact-efficiency","status":"pass","summary":"Unit tests, not a Cypress mock."},
+    {"id":"test-impact-evidence","status":"pass","summary":"Unit tests cover the helper."},
+    {"id":"test-impact-visual","status":"pass","summary":"Visual delta: none -- internal helper."}
+  ]}' > "${case_dir}/output/odh/test-impact-review.json"
+  norm_run
+  norm_expect "conflicting duplicate statuses replace the stale failure TODO" \
+    '.action == "comment"
+     and ([.checks[] | select(.id == "test-impact-automation") | .status] == ["could-not-verify"])
+     and ([.todo[] | select(.category == "checks")] | length) == 0
+     and ([.todo[] | select(.category == "judgement") | .text] | map(select(startswith("Verify Test: Automation by hand:"))) | length) == 1
+     and ([.todo[] | select(.text == "No automated coverage.")] | length) == 0' \
+    '^- Verify Test: Automation by hand:'
 
   # Transcripts are the dispatch evidence when the directory is there.
   norm_setup transcripts

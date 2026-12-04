@@ -85,8 +85,9 @@ Field details:
   row each, labelled from the registry; it drops an undeclared id and floors a
   declared id the persona omitted to `could-not-verify`. A single-check
   persona may still write one `{"check": {...}}` object, which is treated as a
-  one-element array. The ids and labels live in the registry, never in the
-  side file.
+  one-element array. Each object must carry its registry-declared `id`; any
+  `label` it writes is ignored, because the host labels every row from the
+  registry.
 - `check.status` is `pass`, `fail`, `warning`, `not-applicable` or
   `could-not-verify`.
 - `product_ask` keeps the shape the `product-ask-review` skill defines
