@@ -79,6 +79,16 @@ export class ProjectAccessDeniedError extends Error {
   }
 }
 
+/**
+ * The lookup found the project, but it is being deleted: it is no longer a
+ * place to select or deploy to. Not a denial, so recent entries are kept.
+ */
+export class ProjectTerminatingError extends Error {
+  constructor() {
+    super('That project is being deleted.');
+  }
+}
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null;
 
@@ -255,6 +265,9 @@ const fetchLegacyNamespaceByName = async (
     throw lookupError(response.status);
   }
   const body: NamespaceResponse = await response.json();
+  if (body.data?.name === name && body.data.phase === NamespacePhase.Terminating) {
+    throw new ProjectTerminatingError();
+  }
   if (body.data?.name !== name || body.data.phase !== NamespacePhase.Active) {
     // Malformed or not Active: not a confirmed denial, so recent entries are kept.
     throw new Error(NO_ACCESS_MESSAGE);
@@ -281,6 +294,9 @@ export const fetchNamespaceByName = async (
     throw lookupError(response.status);
   }
   const body: NamespaceResponse = await response.json();
+  if (body.data?.name === name && body.data.phase === NamespacePhase.Terminating) {
+    throw new ProjectTerminatingError();
+  }
   const project = body.data && body.data.name === name ? accessToProject(body.data) : null;
   if (!project || project.status?.phase !== NamespacePhase.Active) {
     // Malformed or not Active: not a confirmed denial, so recent entries are kept.

@@ -214,8 +214,12 @@ namespace in its default "AI projects only" filter, without the AI badge, so it 
 ## UI consumption (RHAII)
 
 `distributions/rhaii/src/context/fetchNamespaces.ts` calls `GET /api/v1/namespace-access` and
-`GET /api/v1/namespace-access/{name}`. A 404 means the endpoints are absent (not xKS), and the UI
-falls back to `GET /api/v1/namespaces` and its lookup, unchanged. With discovery:
+`GET /api/v1/namespace-access/{name}`. A 404 from the list means the endpoints are absent (not
+xKS), and the UI falls back to `GET /api/v1/namespaces` and its lookup, unchanged. A 404 from the
+single endpoint is ambiguous: the endpoint is absent, or it is present and the namespace does not
+exist. A client must not take it alone as proof that discovery is absent. The UI resolves it with
+the `GET /api/v1/namespaces/{name}` lookup, which answers both cases correctly: a missing
+namespace is a 403 or 404 there too, and the UI treats it as a denial. With discovery:
 
 - Only `source: cluster-list` is a complete listing, and only when `complete` is `true` or every
   issue leaves the authorized namespaces in the result (`SHARED_ACCESS_REVIEW_FAILED`,

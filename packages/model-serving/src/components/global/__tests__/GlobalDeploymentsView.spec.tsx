@@ -119,6 +119,17 @@ describe('GlobalDeploymentsView', () => {
     expect(screen.getByTestId('no-models-view')).toHaveTextContent('no project');
   });
 
+  it('should offer deploying to every project when the host omits the deployment targets', () => {
+    renderView({ projects: [deployOnly] }, []);
+    expect(screen.getByTestId('no-models-view')).toHaveTextContent('no project');
+    expect(screen.queryByTestId('no-projects-page')).not.toBeInTheDocument();
+  });
+
+  it('should show the no-projects page when the host reports no deployment targets', () => {
+    renderView({ projects: [deployOnly], deploymentTargetProjects: [] }, []);
+    expect(screen.getByTestId('no-projects-page')).toBeInTheDocument();
+  });
+
   it('should show the no-projects page when the caller has no project', () => {
     renderView({}, []);
     expect(screen.getByTestId('no-projects-page')).toBeInTheDocument();

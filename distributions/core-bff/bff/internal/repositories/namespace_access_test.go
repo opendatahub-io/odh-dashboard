@@ -870,24 +870,38 @@ func TestDiscover_DeadlineFailsClosedAndIsReported(t *testing.T) {
 	assert.ErrorIs(t, err, ErrNamespaceAccessReviewFailed)
 }
 
-// lastAnswerClient answers every review, but holds the last one it expects
-// until the request context has ended: every other review and read has
-// completed before the deadline, and the last completes, with a decision,
-// just after it.
+// lastAnswerClient answers every review, but when the last one it expects
+// arrives it ends the request context (through end, the caller's cancel) and
+// holds that review until the context is done: every other review and read
+// has completed before the context ended, and the last completes, with a
+// decision, just after it. Ending the context from the fixture, not on a short
+// timer, keeps a slow worker from ending it before every review is dispatched.
 type lastAnswerClient struct {
 	rbacClient
 	total int
+	end   context.CancelFunc
 	seen  atomic.Int32
 }
 
 func (c *lastAnswerClient) ReviewAccess(ctx context.Context, id *k8s.RequestIdentity, a k8s.AccessReviewAttributes) (k8s.AccessReviewResult, error) {
 	if int(c.seen.Add(1)) == c.total {
+		c.end()
 		<-ctx.Done()
 	}
 	return c.rbacClient.ReviewAccess(context.Background(), id, a)
 }
 
 // reviewsPerNamespace is a returned namespace's review count: its get and the matrix.
+// endedByFixture returns a request context the fixture ends; the repository's
+// own timeout is then only a safeguard.
+func endedByFixture(t *testing.T, client *lastAnswerClient) context.Context {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	client.end = cancel
+	return ctx
+}
+
 func reviewsPerNamespace() int {
 	n := 1
 	for _, c := range namespacePermissionMatrix {
@@ -912,9 +926,9 @@ func TestGet_DecidedBeforeTheDeadlineKeepsItsAnswer(t *testing.T) {
 		total:      reviewsPerNamespace(),
 	}
 	repo := NewNamespaceAccessRepository(nil, "opendatahub")
-	repo.timeout = 50 * time.Millisecond
+	repo.timeout = 10 * time.Second // a safeguard: the fixture ends the context
 
-	access, err := repo.Get(context.Background(), client, identity(), "team-a")
+	access, err := repo.Get(endedByFixture(t, client), client, identity(), "team-a")
 	require.NoError(t, err)
 	assert.True(t, access.Actions.View)
 	assert.Equal(t, reviewsPerNamespace(), int(client.reviews.Load()), "every review completed")
@@ -929,9 +943,9 @@ func TestDiscover_DeadlineAfterEveryReviewCompletedIsNotReported(t *testing.T) {
 		total: 1 + reviewsPerNamespace() + sharedReviews(),
 	}
 	repo := NewNamespaceAccessRepository([]string{"team-a"}, "opendatahub")
-	repo.timeout = 50 * time.Millisecond
+	repo.timeout = 10 * time.Second // a safeguard: the fixture ends the context
 
-	list, err := repo.Discover(context.Background(), client, identity(), nil)
+	list, err := repo.Discover(endedByFixture(t, client), client, identity(), nil)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"team-a"}, names(list))
 	assert.True(t, list.Complete)
@@ -955,13 +969,15 @@ func TestDeadline_EarlierFailureIsNotReportedAsTheDeadline(t *testing.T) {
 		}
 	}
 	repo := NewNamespaceAccessRepository([]string{"team-a"}, "opendatahub")
-	repo.timeout = 50 * time.Millisecond
+	repo.timeout = 10 * time.Second // a safeguard: the fixture ends the context
 
-	access, err := repo.Get(context.Background(), newClient(reviewsPerNamespace()), identity(), "team-a")
+	getClient := newClient(reviewsPerNamespace())
+	access, err := repo.Get(endedByFixture(t, getClient), getClient, identity(), "team-a")
 	require.NoError(t, err, "a completed lookup keeps its result")
 	assert.True(t, access.Actions.View)
 
-	list, err := repo.Discover(context.Background(), newClient(1+reviewsPerNamespace()+sharedReviews()), identity(), nil)
+	discoverClient := newClient(1 + reviewsPerNamespace() + sharedReviews())
+	list, err := repo.Discover(endedByFixture(t, discoverClient), discoverClient, identity(), nil)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"team-a"}, names(list))
 	assert.NotContains(t, list.Issues, models.NamespaceDiscoveryIssue{Code: models.IssueDiscoveryDeadlineExceeded, Count: 1})

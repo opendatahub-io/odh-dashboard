@@ -12,3 +12,12 @@ export class K8sStatusError extends Error {
     this.statusObject = statusObject;
   }
 }
+
+/**
+ * Recognizes a `K8sStatusError` by shape as well as by class. Module Federation can load this
+ * file twice (once through the shared package root, once bundled behind a subpath such as
+ * `./api/errorUtils`), and `instanceof` fails across the two copies.
+ */
+export const isK8sStatusError = (error: unknown): error is K8sStatusError =>
+  error instanceof K8sStatusError ||
+  (error instanceof Error && 'statusObject' in error && isK8sStatus(error.statusObject));
