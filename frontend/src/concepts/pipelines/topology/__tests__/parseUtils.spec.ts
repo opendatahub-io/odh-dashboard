@@ -1022,4 +1022,12 @@ describe('runtimeTaskForGraphId', () => {
       )?.task_id,
     ).toBe('write-1');
   });
+
+  it('should resolve a task whose name ends in -iteration-N', () => {
+    const named = task('named', { name: 'train-iteration-0', parent_task_id: 'exit' });
+
+    expect(
+      runtimeTaskForGraphId('exit-handler-1~train-iteration-0', [...tasks, named])?.task_id,
+    ).toBe('named');
+  });
 });

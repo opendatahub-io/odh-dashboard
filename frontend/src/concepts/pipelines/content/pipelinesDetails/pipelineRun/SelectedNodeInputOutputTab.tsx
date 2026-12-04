@@ -7,6 +7,7 @@ import {
   DescriptionListTerm,
   Flex,
   FlexItem,
+  Spinner,
 } from '@patternfly/react-core';
 import { Link } from 'react-router-dom';
 
@@ -30,6 +31,7 @@ type SelectedNodeInputOutputTabProps = {
   task: PipelineTask;
   runtimeTask?: PipelineTaskKF;
   artifactTasks?: ArtifactTaskKF[];
+  artifactTasksLoaded?: boolean;
   taskError?: Error;
 };
 
@@ -121,41 +123,63 @@ const artifactItemsFromLinks = (links: ArtifactTaskKF[]) =>
     value: <LinkValue artifactId={link.artifact_id} label={link.key || link.artifact_id} />,
   }));
 
+const embeddedArtifactKeys = (
+  groups: IOArtifactKF[] | undefined,
+  declared: Set<string>,
+): Set<string> =>
+  new Set(
+    declaredArtifactGroups(groups, declared)
+      .filter((group) => group.artifacts.length > 0)
+      .map((group) => group.artifact_key),
+  );
+
+/** Embedded artifacts win for their key. Empty groups still fall through to a link. */
+const artifactItemsForDirection = (
+  groups: IOArtifactKF[] | undefined,
+  declared: Set<string>,
+  links: ArtifactTaskKF[],
+) => {
+  const embeddedKeys = embeddedArtifactKeys(groups, declared);
+  return [
+    ...artifactItemsFromTask(declaredArtifactGroups(groups, declared)),
+    ...artifactItemsFromLinks(
+      links.filter((link) => {
+        const key = link.key ?? '';
+        return declared.has(key) && !embeddedKeys.has(key);
+      }),
+    ),
+  ];
+};
+
 const SelectedNodeInputOutputTab: React.FC<SelectedNodeInputOutputTabProps> = ({
   task,
   runtimeTask,
   artifactTasks = [],
+  artifactTasksLoaded = true,
   taskError,
 }) => {
   const declaredInputs = declaredArtifactKeys(task.inputs);
   const declaredOutputs = declaredArtifactKeys(task.outputs);
   const inputParameters = parameterItems(runtimeTask?.inputs?.parameters);
   const outputParameters = parameterItems(runtimeTask?.outputs?.parameters);
-  const embeddedInputs = artifactItemsFromTask(
-    declaredArtifactGroups(runtimeTask?.inputs?.artifacts, declaredInputs),
-  );
-  const embeddedOutputs = artifactItemsFromTask(
-    declaredArtifactGroups(runtimeTask?.outputs?.artifacts, declaredOutputs),
-  );
   const taskLinks = artifactTasks.filter(
     (link) => link.task_id === runtimeTask?.task_id && link.key !== EXECUTOR_LOGS_KEY,
   );
-  const inputArtifacts =
-    embeddedInputs.length > 0
-      ? embeddedInputs
-      : artifactItemsFromLinks(
-          taskLinks.filter(
-            (link) => INPUT_TYPES.has(link.type) && declaredInputs.has(link.key ?? ''),
-          ),
-        );
-  const outputArtifacts =
-    embeddedOutputs.length > 0
-      ? embeddedOutputs
-      : artifactItemsFromLinks(
-          taskLinks.filter(
-            (link) => !INPUT_TYPES.has(link.type) && declaredOutputs.has(link.key ?? ''),
-          ),
-        );
+  const directionPending = (declared: Set<string>, groups: IOArtifactKF[] | undefined) =>
+    !artifactTasksLoaded &&
+    [...declared].some((key) => !embeddedArtifactKeys(groups, declared).has(key));
+  const inputLinkPending = directionPending(declaredInputs, runtimeTask?.inputs?.artifacts);
+  const outputLinkPending = directionPending(declaredOutputs, runtimeTask?.outputs?.artifacts);
+  const inputArtifacts = artifactItemsForDirection(
+    runtimeTask?.inputs?.artifacts,
+    declaredInputs,
+    taskLinks.filter((link) => INPUT_TYPES.has(link.type)),
+  );
+  const outputArtifacts = artifactItemsForDirection(
+    runtimeTask?.outputs?.artifacts,
+    declaredOutputs,
+    taskLinks.filter((link) => !INPUT_TYPES.has(link.type)),
+  );
   const executionName = runtimeTask?.display_name || runtimeTask?.name;
   const specInputParameters = task.inputs?.params ?? [];
   const specOutputParameters = task.outputs?.params ?? [];
@@ -204,10 +228,11 @@ const SelectedNodeInputOutputTab: React.FC<SelectedNodeInputOutputTabProps> = ({
           </TaskDetailsSection>
         </FlexItem>
       )}
-      {inputArtifacts.length > 0 && (
+      {(inputArtifacts.length > 0 || inputLinkPending) && (
         <FlexItem>
           <TaskDetailsSection title="Input artifacts">
-            <TaskDetailsPrintKeyValues items={inputArtifacts} />
+            {inputArtifacts.length > 0 && <TaskDetailsPrintKeyValues items={inputArtifacts} />}
+            {inputLinkPending && <Spinner size="md" aria-label="Loading input artifacts" />}
           </TaskDetailsSection>
         </FlexItem>
       )}
@@ -218,10 +243,11 @@ const SelectedNodeInputOutputTab: React.FC<SelectedNodeInputOutputTabProps> = ({
           </TaskDetailsSection>
         </FlexItem>
       )}
-      {outputArtifacts.length > 0 && (
+      {(outputArtifacts.length > 0 || outputLinkPending) && (
         <FlexItem>
           <TaskDetailsSection title="Output artifacts">
-            <TaskDetailsPrintKeyValues items={outputArtifacts} />
+            {outputArtifacts.length > 0 && <TaskDetailsPrintKeyValues items={outputArtifacts} />}
+            {outputLinkPending && <Spinner size="md" aria-label="Loading output artifacts" />}
           </TaskDetailsSection>
         </FlexItem>
       )}

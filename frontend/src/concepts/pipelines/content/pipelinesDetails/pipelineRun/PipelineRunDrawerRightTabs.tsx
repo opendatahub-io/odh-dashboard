@@ -31,6 +31,7 @@ type PipelineRunDrawerRightTabsProps = {
   run?: PipelineRunKF | null;
   runtimeTask?: PipelineTaskKF;
   artifactTasks?: ArtifactTaskKF[];
+  artifactTasksLoaded?: boolean;
   artifactTasksError?: Error;
 };
 
@@ -39,6 +40,7 @@ const PipelineRunDrawerRightTabs: React.FC<PipelineRunDrawerRightTabsProps> = ({
   run,
   runtimeTask,
   artifactTasks,
+  artifactTasksLoaded,
   artifactTasksError,
 }) => {
   const { available: isMlflowAvailable } = useIsMlflowPipelinesAvailable();
@@ -69,6 +71,7 @@ const PipelineRunDrawerRightTabs: React.FC<PipelineRunDrawerRightTabsProps> = ({
           task={task}
           runtimeTask={ioTask}
           artifactTasks={artifactTasks}
+          artifactTasksLoaded={artifactTasksLoaded}
           taskError={taskError ?? artifactTasksError}
         />
       ),

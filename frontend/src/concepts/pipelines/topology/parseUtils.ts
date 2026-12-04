@@ -514,26 +514,26 @@ export const runtimeTaskForGraphId = (
     if (current?.name === segment) {
       continue;
     }
-    const iteration = /^(.+)-iteration-(\d+)$/.exec(segment);
-    if (iteration) {
-      const loopName = iteration[1];
-      const loop =
-        taskNamedInScope(tasks, current, loopName) ??
-        (current?.name === loopName ? current : undefined);
-      const iterationTask = loop
-        ? findIterationTask(loop.task_id, Number(iteration[2]), tasks)
-        : undefined;
-      if (!iterationTask) {
-        return undefined;
-      }
-      current = iterationTask;
+    const exact = taskNamedInScope(tasks, current, segment);
+    if (exact) {
+      current = exact;
       continue;
     }
-    const next = taskNamedInScope(tasks, current, segment);
-    if (!next) {
+    const iteration = /^(.+)-iteration-(\d+)$/.exec(segment);
+    if (!iteration) {
       return undefined;
     }
-    current = next;
+    const loopName = iteration[1];
+    const loop =
+      taskNamedInScope(tasks, current, loopName) ??
+      (current?.name === loopName ? current : undefined);
+    const iterationTask = loop
+      ? findIterationTask(loop.task_id, Number(iteration[2]), tasks)
+      : undefined;
+    if (!iterationTask) {
+      return undefined;
+    }
+    current = iterationTask;
   }
   return current;
 };

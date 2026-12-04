@@ -62,7 +62,11 @@ const PipelineRunDetails: React.FC<
     error: tasksError,
     refresh: refreshTasks,
   } = useTasksForPipelineRun(run);
-  const { data: artifactTasks, error: artifactTasksError } = useArtifactsForPipelineRun(run);
+  const {
+    data: artifactTasks,
+    loaded: artifactTasksLoaded,
+    error: artifactTasksError,
+  } = useArtifactsForPipelineRun(run);
   const nodes = usePipelineTaskTopology(pipelineSpec, run?.run_details, tasks);
   const isInvalidPipelineVersion = isArgoWorkflow(version?.pipeline_spec);
   const { status: modelRegistryAvailable } = useIsAreaAvailable(SupportedArea.MODEL_REGISTRY);
@@ -141,6 +145,7 @@ const PipelineRunDetails: React.FC<
       task={selectedNode.data?.pipelineTask}
       runtimeTask={selectedRuntimeTask}
       artifactTasks={artifactTasks}
+      artifactTasksLoaded={artifactTasksLoaded || Boolean(artifactTasksError)}
       artifactTasksError={artifactTasksError}
       upstreamTaskName={upstreamTaskName}
       onClose={() => setSelectedIds([])}

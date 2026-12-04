@@ -9,8 +9,8 @@ import { usePipelinesAPI } from '#~/concepts/pipelines/context';
 import { isPipelineRunFinished } from '#~/concepts/pipelines/apiHooks/usePipelineRunById';
 import { PipelineAPIs } from '#~/concepts/pipelines/types';
 import { PipelineRunKF, PipelineTaskKF } from '#~/concepts/pipelines/kfTypes';
-import { POLL_INTERVAL } from '#~/utilities/const';
 import { MAX_PIPELINE_RUN_LIST_PAGES, PIPELINE_RUN_LIST_PAGE_SIZE } from './listPage';
+import useRefreshAfterSettle from './useRefreshAfterSettle';
 
 export const listAllTasks = async (
   api: PipelineAPIs,
@@ -55,14 +55,19 @@ const useTasksForPipelineRun = (run: PipelineRunKF | null): FetchStateObject<Pip
     [api, run?.run_id],
   );
 
-  // useFetch aborts the in-flight request when refreshRate elapses. listAllTasks
-  // walks pages one after another, so the 3s fast poll can cancel a large run
-  // before the last page returns. The normal 30s poll leaves that walk room to finish.
-  return useFetch(call, [], {
-    refreshRate: !run || isFinished ? 0 : POLL_INTERVAL,
+  const state = useFetch(call, [], {
+    refreshRate: 0,
     // Drop the previous run's tasks as soon as run_id changes.
     initialPromisePurity: true,
   });
+  useRefreshAfterSettle(
+    state.refresh,
+    Boolean(run?.run_id) && !isFinished,
+    state.loaded || Boolean(state.error),
+    state.error ?? state.data,
+  );
+
+  return state;
 };
 
 export default useTasksForPipelineRun;

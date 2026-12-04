@@ -3,7 +3,7 @@ import { standardUseFetchStateObject, testHook } from '@odh-dashboard/jest-confi
 import { usePipelinesAPI } from '#~/concepts/pipelines/context';
 import useArtifactsForPipelineRun from '#~/concepts/pipelines/apiHooks/useArtifactsForPipelineRun';
 import { buildMockRunKF } from '#~/__mocks__';
-import { ArtifactTaskKF, IOTypeKF } from '#~/concepts/pipelines/kfTypes';
+import { ArtifactTaskKF, IOTypeKF, RuntimeStateKF } from '#~/concepts/pipelines/kfTypes';
 import { PipelineAPIs } from '#~/concepts/pipelines/types';
 
 jest.mock('#~/concepts/pipelines/context', () => ({
@@ -77,5 +77,35 @@ describe('useArtifactsForPipelineRun', () => {
     expect(mockListArtifactTasks).toHaveBeenCalledTimes(2);
     expect(renderResult.result.current.error?.message).toContain('page token repeated');
     expect(renderResult.result.current.data).toEqual([]);
+  });
+
+  it('should wait for the page walk to finish before polling again', async () => {
+    jest.useFakeTimers();
+    let resolvePage: (value: { artifact_tasks: ArtifactTaskKF[] }) => void = () => undefined;
+    mockListArtifactTasks.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolvePage = resolve;
+        }),
+    );
+
+    const renderResult = testHook(useArtifactsForPipelineRun)(
+      buildMockRunKF({
+        run_id: 'run-1',
+        state: RuntimeStateKF.RUNNING,
+        finished_at: undefined,
+      }),
+    );
+
+    expect(mockListArtifactTasks).toHaveBeenCalledTimes(1);
+    jest.advanceTimersByTime(30000);
+    expect(mockListArtifactTasks).toHaveBeenCalledTimes(1);
+
+    resolvePage({ artifact_tasks: [artifactTask('link-1')] });
+    await renderResult.waitForNextUpdate();
+
+    jest.advanceTimersByTime(30000);
+    expect(mockListArtifactTasks).toHaveBeenCalledTimes(2);
+    jest.useRealTimers();
   });
 });

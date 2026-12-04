@@ -28,11 +28,22 @@ export const runtimeTaskForNode = (
     return tasks.find((task) => task.task_id === pipelineTask.iterationParentTaskId);
   }
 
+  const specKey = specKeyForNode(node.id);
   const parentId = parentNodeId(node.id);
   const parentNode = parentId ? nodes.find((item) => item.id === parentId) : undefined;
-  const parentTask = parentNode ? runtimeTaskForNode(parentNode, nodes, tasks) : undefined;
-  // Scope by parent_task_id and child_tasks so same-named tasks in other branches stay apart.
-  const candidates = tasksInScope(tasks, parentTask?.task_id);
+  if (!parentNode) {
+    return findTaskForSpec(pipelineTask.name, specKey, tasksInScope(tasks));
+  }
 
-  return findTaskForSpec(pipelineTask.name, specKeyForNode(node.id), candidates);
+  const parentTask = runtimeTaskForNode(parentNode, nodes, tasks);
+  // An unresolved parent must not search the root list. A same-named root task would win.
+  if (!parentTask) {
+    return undefined;
+  }
+  // A graph scope can repeat the task already selected, such as an iteration body.
+  if (parentTask.name === specKey || parentTask.name === pipelineTask.name) {
+    return parentTask;
+  }
+
+  return findTaskForSpec(pipelineTask.name, specKey, tasksInScope(tasks, parentTask.task_id));
 };

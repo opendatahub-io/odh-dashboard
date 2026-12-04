@@ -9,8 +9,8 @@ import { usePipelinesAPI } from '#~/concepts/pipelines/context';
 import { isPipelineRunFinished } from '#~/concepts/pipelines/apiHooks/usePipelineRunById';
 import { PipelineAPIs } from '#~/concepts/pipelines/types';
 import { ArtifactTaskKF, PipelineRunKF } from '#~/concepts/pipelines/kfTypes';
-import { POLL_INTERVAL } from '#~/utilities/const';
 import { MAX_PIPELINE_RUN_LIST_PAGES, PIPELINE_RUN_LIST_PAGE_SIZE } from './listPage';
+import useRefreshAfterSettle from './useRefreshAfterSettle';
 
 export const listAllArtifactTasks = async (
   api: PipelineAPIs,
@@ -61,10 +61,18 @@ const useArtifactsForPipelineRun = (
     [api, run?.run_id],
   );
 
-  return useFetch(call, [], {
-    refreshRate: !run || isFinished ? 0 : POLL_INTERVAL,
+  const state = useFetch(call, [], {
+    refreshRate: 0,
     initialPromisePurity: true,
   });
+  useRefreshAfterSettle(
+    state.refresh,
+    Boolean(run?.run_id) && !isFinished,
+    state.loaded || Boolean(state.error),
+    state.error ?? state.data,
+  );
+
+  return state;
 };
 
 export default useArtifactsForPipelineRun;

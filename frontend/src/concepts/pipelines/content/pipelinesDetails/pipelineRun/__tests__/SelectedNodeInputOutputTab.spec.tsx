@@ -169,6 +169,136 @@ describe('SelectedNodeInputOutputTab', () => {
     expect(screen.getByRole('link', { name: 's3://bucket/loss' })).toBeVisible();
   });
 
+  it('should keep an embedded artifact and still link a sibling group that is empty', () => {
+    const taskRecord = {
+      task_id: 'task-1',
+      run_id: 'run-1',
+      name: 'train',
+      state: TaskStateKF.SUCCEEDED,
+      inputs: {
+        artifacts: [
+          {
+            artifact_key: 'model',
+            type: IOTypeKF.TASK_OUTPUT_INPUT,
+            artifacts: [
+              {
+                artifact_id: 'model-uuid',
+                name: 'model',
+                type: PipelineArtifactTypeKF.MODEL,
+                uri: 's3://bucket/model',
+              },
+            ],
+          },
+          {
+            artifact_key: 'dataset',
+            type: IOTypeKF.TASK_OUTPUT_INPUT,
+            artifacts: [],
+          },
+        ],
+      },
+      outputs: {
+        artifacts: [
+          {
+            artifact_key: 'metrics',
+            type: IOTypeKF.OUTPUT,
+            artifacts: [
+              {
+                artifact_id: 'metrics-uuid',
+                name: 'metrics',
+                type: PipelineArtifactTypeKF.METRIC,
+                uri: 's3://bucket/metrics',
+              },
+            ],
+          },
+          {
+            artifact_key: 'html',
+            type: IOTypeKF.OUTPUT,
+            artifacts: [],
+          },
+        ],
+      },
+    };
+
+    render(
+      <BrowserRouter>
+        <SelectedNodeInputOutputTab
+          task={{
+            type: 'task',
+            name: 'train',
+            inputs: {
+              artifacts: [
+                { label: 'model', type: 'system.Model' },
+                { label: 'dataset', type: 'system.Dataset' },
+              ],
+            },
+            outputs: {
+              artifacts: [
+                { label: 'metrics', type: 'system.Metrics' },
+                { label: 'html', type: 'system.HTML' },
+              ],
+            },
+          }}
+          runtimeTask={taskRecord}
+          artifactTasks={[
+            {
+              artifact_id: 'dataset-uuid',
+              run_id: 'run-1',
+              task_id: 'task-1',
+              type: IOTypeKF.TASK_OUTPUT_INPUT,
+              key: 'dataset',
+            },
+            {
+              artifact_id: 'html-uuid',
+              run_id: 'run-1',
+              task_id: 'task-1',
+              type: IOTypeKF.OUTPUT,
+              key: 'html',
+            },
+          ]}
+        />
+      </BrowserRouter>,
+    );
+
+    expect(screen.getByRole('link', { name: 's3://bucket/model' })).toBeVisible();
+    expect(screen.getByRole('link', { name: 'dataset' })).toHaveAttribute(
+      'href',
+      '/develop-train/pipelines/artifacts/test-ns/dataset-uuid',
+    );
+    expect(screen.getByRole('link', { name: 's3://bucket/metrics' })).toBeVisible();
+    expect(screen.getByRole('link', { name: 'html' })).toHaveAttribute(
+      'href',
+      '/develop-train/pipelines/artifacts/test-ns/html-uuid',
+    );
+  });
+
+  it('should show a loading indicator until artifact links arrive', () => {
+    render(
+      <BrowserRouter>
+        <SelectedNodeInputOutputTab
+          task={{
+            type: 'task',
+            name: 'train',
+            outputs: { artifacts: [{ label: 'dataset', type: 'system.Dataset' }] },
+          }}
+          runtimeTask={{
+            task_id: 'task-1',
+            run_id: 'run-1',
+            name: 'train',
+            state: TaskStateKF.SUCCEEDED,
+            outputs: {
+              artifacts: [{ artifact_key: 'dataset', type: IOTypeKF.OUTPUT, artifacts: [] }],
+            },
+          }}
+          artifactTasks={[]}
+          artifactTasksLoaded={false}
+        />
+      </BrowserRouter>,
+    );
+
+    expect(screen.getByLabelText('Loading output artifacts')).toBeVisible();
+    expect(screen.queryByRole('link', { name: 'dataset' })).not.toBeInTheDocument();
+  });
+
   it('should use artifact links when an output group has no embedded artifacts', () => {
     render(
       <BrowserRouter>

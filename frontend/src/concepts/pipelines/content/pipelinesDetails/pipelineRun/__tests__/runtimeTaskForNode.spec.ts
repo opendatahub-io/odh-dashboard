@@ -93,6 +93,42 @@ describe('runtimeTaskForNode', () => {
     );
   });
 
+  it('should not use a root task when the parent node has no runtime task', () => {
+    const parentNode = node('branch', {
+      pipelineTask: { type: 'groupTask', name: 'missing-branch' },
+    });
+    const selected = node('branch~train', {
+      pipelineTask: { type: 'task', name: 'train' },
+    });
+
+    expect(
+      runtimeTaskForNode(selected, [parentNode, selected], [task('root-train', 'train')]),
+    ).toBeUndefined();
+  });
+
+  it('should treat an iteration-body scope as the iteration task it repeats', () => {
+    const iterationTask = task('body-0', 'iteration-body', 'loop');
+    const child = task('write-0', 'write-dataset', 'body-0');
+    const iteration = node('exit~for-loop-1-iteration-0', {
+      pipelineTask: {
+        type: 'groupTask',
+        name: 'for-loop-1 #1',
+        iterationParentTaskId: 'body-0',
+      },
+    });
+    const body = node('exit~for-loop-1-iteration-0~iteration-body', {
+      pipelineTask: { type: 'groupTask', name: 'iteration-body' },
+    });
+    const selected = node('exit~for-loop-1-iteration-0~iteration-body~write-dataset', {
+      pipelineTask: { type: 'task', name: 'write-dataset' },
+    });
+    const nodes = [iteration, body, selected];
+    const tasksForIteration = [iterationTask, child];
+
+    expect(runtimeTaskForNode(body, nodes, tasksForIteration)?.task_id).toBe('body-0');
+    expect(runtimeTaskForNode(selected, nodes, tasksForIteration)?.task_id).toBe('write-0');
+  });
+
   it('should not match a nested task from the root scope', () => {
     const selected = node('train', { pipelineTask: { type: 'task', name: 'train' } });
 

@@ -1,7 +1,6 @@
 import React from 'react';
 import {
   EmptyState,
-  EmptyStateBody,
   EmptyStateVariant,
   Flex,
   Stack,
@@ -9,7 +8,7 @@ import {
   Title,
 } from '@patternfly/react-core';
 import { TableVariant, Td, Tr } from '@patternfly/react-table';
-import { Table } from '@odh-dashboard/ui-core';
+import { DashboardEmptyTableView, Table } from '@odh-dashboard/ui-core';
 import { ArtifactKF, ArtifactType, PipelineArtifactTypeKF } from '#~/concepts/pipelines/kfTypes';
 import {
   buildRocCurveConfig,
@@ -244,14 +243,14 @@ export const ArtifactResourceVisualization: React.FC<ArtifactResourceVisualizati
             ]}
             enablePagination="compact"
             emptyTableView={
-              <EmptyState
-                headingLevel="h4"
+              <DashboardEmptyTableView
                 titleText="No scalar metrics"
+                bodyText="No scalar metrics found."
+                hasIcon={false}
+                showClearFilters={false}
                 variant={EmptyStateVariant.sm}
-                data-testid="artifact-scalar-metrics-empty-state"
-              >
-                <EmptyStateBody>No scalar metrics found.</EmptyStateBody>
-              </EmptyState>
+                onClearFilters={() => undefined}
+              />
             }
             rowRenderer={(scalarMetric) => (
               <Tr>

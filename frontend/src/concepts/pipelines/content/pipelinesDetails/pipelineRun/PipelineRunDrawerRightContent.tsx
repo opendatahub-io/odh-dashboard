@@ -22,6 +22,7 @@ type PipelineRunDrawerRightContentProps = {
   run?: PipelineRunKF | null;
   runtimeTask?: PipelineTaskKF;
   artifactTasks?: ArtifactTaskKF[];
+  artifactTasksLoaded?: boolean;
   artifactTasksError?: Error;
   upstreamTaskName?: string;
   onClose: () => void;
@@ -32,6 +33,7 @@ const PipelineRunDrawerRightContent: React.FC<PipelineRunDrawerRightContentProps
   run,
   runtimeTask,
   artifactTasks,
+  artifactTasksLoaded,
   artifactTasksError,
   upstreamTaskName,
   onClose,
@@ -92,6 +94,7 @@ const PipelineRunDrawerRightContent: React.FC<PipelineRunDrawerRightContentProps
               run={run}
               runtimeTask={runtimeTask}
               artifactTasks={artifactTasks}
+              artifactTasksLoaded={artifactTasksLoaded}
               artifactTasksError={artifactTasksError}
             />
           </DrawerPanelBody>
