@@ -116,7 +116,7 @@ Or manually:
 
 ```bash
 make tilt-down
-sudo pkill -f cloud-provider-kind
+sudo pkill -f "^$(go env GOPATH 2>/dev/null || echo ~/go)/bin/cloud-provider-kind"   # drop sudo on Linux
 kind delete cluster --name rhaii-tilt
 ```
 

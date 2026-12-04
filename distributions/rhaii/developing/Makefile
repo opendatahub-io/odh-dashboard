@@ -31,9 +31,12 @@ CONTAINER_RUNTIME ?= $(shell if [ "$$KIND_EXPERIMENTAL_PROVIDER" = "podman" ]; t
 
 # Same binary location setup-kserve.sh installs to: GOBIN if set, else the
 # first GOPATH entry + /bin.
-GO_BIN_DIR = $(strip $(shell d=$$(go env GOBIN 2>/dev/null); if [ -n "$$d" ]; then echo "$$d"; else echo "$$(go env GOPATH 2>/dev/null || echo "$(HOME)/go" | cut -d: -f1)/bin"; fi))
+GO_BIN_DIR = $(strip $(shell p=$$(go env GOPATH 2>/dev/null || echo "$(HOME)/go"); d=$$(go env GOBIN 2>/dev/null); if [ -n "$$d" ]; then echo "$$d"; else echo "$${p%%:*}/bin"; fi))
 UNAME_S := $(shell uname -s)
 
+# Serial make is assumed: with -j the setup targets and load-image run
+# concurrently after setup-kind (tolerable, but the documented order holds
+# only for serial invocation).
 ifdef RHAII_IMAGE
 tilt-up-deps = check-tilt setup-kserve setup-hardware-profiles load-image
 else
@@ -46,7 +49,7 @@ tilt-up: $(tilt-up-deps) ## Start the full RHAII stack, including model serving
 	@tilt up --port "$(TILT_PORT)"
 
 .PHONY: load-image
-load-image: setup-kind ## Pull RHAII_IMAGE, retag as rhaii-dashboard:latest, and load it into Kind
+load-image: $(if $(RHAII_IMAGE),setup-kind) ## Pull RHAII_IMAGE, retag as rhaii-dashboard:latest, and load it into Kind
 ifndef RHAII_IMAGE
 	@echo "ERROR: usage: make load-image RHAII_IMAGE=<image-reference> (or make tilt-up RHAII_IMAGE=<image-reference>)"
 	@exit 1
