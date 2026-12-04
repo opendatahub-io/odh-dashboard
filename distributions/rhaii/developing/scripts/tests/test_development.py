@@ -21,10 +21,17 @@ import unittest
 DEVELOPING = Path(__file__).resolve().parents[2]
 IMAGE = "quay.io/example/rhaii:regression"
 LOCAL_IMAGE = "docker.io/library/rhaii-dashboard:latest"
+DEPLOYMENT_CHECK = [
+    "--context", "kind-rhaii-tilt", "get", "deployment/rhaii-dashboard",
+    "-n", "redhat-ods-applications", "--ignore-not-found", "-o", "name",
+]
 RESTART = [
     "--context", "kind-rhaii-tilt", "rollout", "restart",
     "deployment/rhaii-dashboard", "-n", "redhat-ods-applications",
 ]
+# Backticks and embedded quotes must stay data; the payload would invoke a
+# recorded fixture if a recipe parsed it as shell source.
+HOSTILE = 'quay.io/example/rhaii:"`tilt injected`"'
 
 
 def fixture_cli():
@@ -72,6 +79,12 @@ def fixture_cli():
     if name == "kind" and config.get("kind_failure"):
         print("fixture kind failure", file=sys.stderr)
         return 1
+    if name == "kubectl" and args[2:3] == ["get"]:
+        if config.get("kubectl_get_status"):
+            return config["kubectl_get_status"]
+        if config.get("deployment_exists", True):
+            print("deployment.apps/rhaii-dashboard")
+        return 0
     if name in ("pkill", "tilt", "kubectl"):
         return config.get(name + "_status", 0)
     if name in ("kind", "setup-kind", "setup-kserve", "setup-hardware-profiles"):
@@ -137,8 +150,8 @@ class DevelopmentMakeTest(unittest.TestCase):
     def commands(self, name):
         return [args for cli, args, _ in self.calls if cli == name]
 
-    def load_image(self, *variables, success=True):
-        return self.run_make("load-image", f"RHAII_IMAGE={IMAGE}", *variables, success=success)
+    def load_image(self, *variables, success=True, image=IMAGE):
+        return self.run_make("load-image", f"RHAII_IMAGE={image}", *variables, success=success)
 
     def assert_archive_cleaned(self, loaded=True):
         self.assertEqual(self.commands("mktemp"), [["/tmp/rhaii-dashboard-prebuilt.XXXXXX"]])
@@ -173,7 +186,7 @@ class DevelopmentMakeTest(unittest.TestCase):
         ])
         self.assertFalse(self.commands("podman"))
         self.assert_archive_cleaned()
-        self.assertEqual(self.commands("kubectl"), [RESTART])
+        self.assertEqual(self.commands("kubectl"), [DEPLOYMENT_CHECK, RESTART])
         names = [name for name, _, _ in self.calls]
         self.assertLess(names.index("setup-kind"), names.index("docker"))
         self.assertLess(names.index("kind"), names.index("kubectl"))
@@ -224,11 +237,32 @@ class DevelopmentMakeTest(unittest.TestCase):
                 self.assert_archive_cleaned(loaded=failure == "load")
                 self.assertFalse(self.commands("kubectl"))
 
-    def test_restart_is_best_effort(self):
-        self.config["kubectl_status"] = 1
-        self.load_image()
-        self.assertEqual(self.commands("kubectl"), [RESTART])
+    def test_missing_deployment_skips_restart(self):
+        self.config["deployment_exists"] = False
+        result = self.load_image()
+        self.assertEqual(self.commands("kubectl"), [DEPLOYMENT_CHECK])
+        self.assertIn("does not exist yet", result.stdout + result.stderr)
         self.assert_archive_cleaned()
+
+    def test_restart_and_deployment_check_failures_are_reported(self):
+        for status, expected in (
+            ("kubectl_status", [DEPLOYMENT_CHECK, RESTART]),
+            ("kubectl_get_status", [DEPLOYMENT_CHECK]),
+        ):
+            with self.subTest(status=status):
+                self.config.pop("kubectl_status", None)
+                self.config.pop("kubectl_get_status", None)
+                self.config[status] = 1
+                self.load_image(success=False)
+                self.assertEqual(self.commands("kubectl"), expected)
+                self.assert_archive_cleaned()
+
+    def test_image_reference_is_not_shell_source(self):
+        self.load_image(image=HOSTILE)
+        self.assertEqual(self.commands("docker")[:2], [
+            ["pull", HOSTILE], ["tag", HOSTILE, LOCAL_IMAGE],
+        ])
+        self.assertFalse(self.commands("tilt"))
 
     def test_tilt_up_prebuilt_and_local_modes(self):
         for image in ("", IMAGE):
@@ -282,6 +316,18 @@ class DevelopmentMakeTest(unittest.TestCase):
                         names = [name for name, _, _ in self.calls]
                         self.assertLess(names.index("tilt"), names.index("pkill"))
                         self.assertLess(names.index("pkill"), names.index("kind"))
+
+    def test_teardown_go_bin_dir_is_not_shell_source(self):
+        self.config["pkill_status"] = 1
+        # The payload would invoke the recorded kubectl fixture if parsed.
+        self.config["gobin"] = str(self.root / 'custom"`kubectl injected`"bin')
+        binary = self.config["gobin"] + "/cloud-provider-kind"
+        self.run_make("teardown")
+        self.assertFalse(self.commands("kubectl"))
+        pkill = self.commands("pkill")
+        self.assertEqual(len(pkill), 1)
+        pattern = pkill[0][1].replace("[[:space:]]", r"\s")
+        self.assertIsNotNone(re.fullmatch(pattern, binary))
 
     def test_teardown_without_tilt_still_deletes_cluster(self):
         (self.bins / "tilt").unlink()

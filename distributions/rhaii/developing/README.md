@@ -109,7 +109,7 @@ This still creates the cluster and runs both setup targets. Before starting Tilt
 1. Pulls the requested image using Podman when `KIND_EXPERIMENTAL_PROVIDER=podman`, otherwise Docker if available, otherwise Podman. Override with `CONTAINER_RUNTIME=podman` or `CONTAINER_RUNTIME=docker` if needed; use the runtime that owns the Kind nodes.
 2. Retries a failed native pull with `--platform linux/amd64` for amd64-only images.
 3. Retags it as `docker.io/library/rhaii-dashboard:latest`, saves a temporary archive, and loads it into the `rhaii-tilt` Kind nodes. The fully qualified tag avoids Podman's `localhost/` short-name behavior.
-4. Removes the archive even if saving/loading fails, then requests a dashboard rollout restart explicitly in `kind-rhaii-tilt`. The restart is best-effort because the deployment does not exist on a fresh cluster yet.
+4. Removes the archive even if saving/loading fails, then requests a dashboard rollout restart explicitly in `kind-rhaii-tilt`. The restart is skipped only when the deployment does not exist yet, as on a fresh cluster. Any other lookup or restart error fails the target; rerun `make load-image` so the running pod picks up the loaded image.
 
 Tilt skips its dashboard `docker_build` when `RHAII_IMAGE` is set. The local manifests still reference `rhaii-dashboard:latest` with `IfNotPresent`, so they use the loaded image without a manifest change. The local Model Serving dev server still starts.
 
