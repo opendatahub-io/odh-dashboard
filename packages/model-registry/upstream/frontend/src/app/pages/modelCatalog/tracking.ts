@@ -309,3 +309,61 @@ export const getToggledFilterValue = (
   }
   return prev.find((value) => !nextValues.includes(value));
 };
+
+export type PendingFilterAppliedTracking = {
+  actionId: string;
+  filterType: ModelCatalogFilterAppliedType;
+  filterValue: string | number;
+  isSelected: boolean;
+};
+
+export type PendingVramFilterAppliedTracking = {
+  actionId: string;
+  action: 'applied' | 'reset';
+};
+
+export type PendingPerformanceFilterAppliedTracking = {
+  actionId: string;
+  filterType: ModelCatalogPerformanceFilterAppliedType;
+  action: 'applied' | 'reset';
+  latencyMetric?: ModelCatalogPerformanceFilterLatencyMetric;
+};
+
+export type PendingFilterAppliedTrackingPayload = Omit<PendingFilterAppliedTracking, 'actionId'>;
+export type PendingVramFilterAppliedTrackingPayload = Omit<
+  PendingVramFilterAppliedTracking,
+  'actionId'
+>;
+export type PendingPerformanceFilterAppliedTrackingPayload = Omit<
+  PendingPerformanceFilterAppliedTracking,
+  'actionId'
+>;
+
+let pendingActionSeq = 0;
+
+const nextPendingActionId = (): string => {
+  pendingActionSeq += 1;
+  return `mc-pending-${pendingActionSeq}`;
+};
+
+export const appendOrClearPending = <T extends object>(
+  prev: Array<T & { actionId: string }>,
+  pending: T | T[] | null,
+): Array<T & { actionId: string }> => {
+  if (pending === null) {
+    return [];
+  }
+  const next = Array.isArray(pending) ? pending : [pending];
+  return [...prev, ...next.map((item) => ({ ...item, actionId: nextPendingActionId() }))];
+};
+
+export const removePendingByActionIds = <T extends { actionId: string }>(
+  prev: T[],
+  actionIds: readonly string[],
+): T[] => {
+  if (actionIds.length === 0) {
+    return prev;
+  }
+  const idSet = new Set(actionIds);
+  return prev.filter((item) => !idSet.has(item.actionId));
+};

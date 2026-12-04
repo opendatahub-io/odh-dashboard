@@ -150,11 +150,13 @@ const ModelCatalogActiveFilters: React.FC<ModelCatalogActiveFiltersProps> = ({
       if (categoryKey === ModelCatalogStringFilterKey.HARDWARE_CONFIGURATION) {
         queuePerformanceFilterReset(categoryKey);
       } else if (filterType && Array.isArray(previousValues) && previousValues.length > 0) {
-        setPendingFilterAppliedTracking({
-          filterType,
-          filterValue: previousValues[0],
-          isSelected: false,
-        });
+        setPendingFilterAppliedTracking(
+          previousValues.map((filterValue) => ({
+            filterType,
+            filterValue,
+            isSelected: false,
+          })),
+        );
       }
     } else {
       const previousValue = filters[categoryKey];
@@ -204,7 +206,9 @@ const ModelCatalogActiveFilters: React.FC<ModelCatalogActiveFiltersProps> = ({
         }
         case ModelCatalogStringFilterKey.USE_CASE: {
           if (isUseCaseOptionValue(valueStr)) {
-            return `${MODEL_CATALOG_FILTER_CHIP_PREFIXES.WORKLOAD_TYPE} ${getUseCaseDisplayLabel(valueStr)}`;
+            return `${MODEL_CATALOG_FILTER_CHIP_PREFIXES.WORKLOAD_TYPE} ${getUseCaseDisplayLabel(
+              valueStr,
+            )}`;
           }
           return valueStr;
         }
