@@ -122,11 +122,16 @@ describe('AutomlCoreLoader', () => {
   it('should configure project changes to reset to the experiments route', () => {
     renderRoute('/develop-train/automl/results/project-a/run-123');
 
-    expect(mockUseWorkingProjectRouteSync).toHaveBeenCalledWith(
-      expect.objectContaining({
-        getProjectPath: expect.any(Function),
-        preserveRouteState: false,
-      }),
+    const routeSyncOptions = mockUseWorkingProjectRouteSync.mock.calls[0][0];
+
+    expect(routeSyncOptions).toMatchObject({
+      activeProjectName: 'project-a',
+      routeProjectName: 'project-a',
+      preserveRouteState: false,
+    });
+    expect(routeSyncOptions.getProjectPath).toEqual(expect.any(Function));
+    expect(routeSyncOptions.getProjectPath?.('project-b')).toBe(
+      '/develop-train/automl/experiments/project-b',
     );
   });
 

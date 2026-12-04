@@ -17,6 +17,8 @@ const mockUseParams = jest.fn();
 const mockMutateAsync = jest.fn();
 const mockResetSchemaCache = jest.fn();
 const mockUploadMutateAsync = jest.fn();
+const mockUseProjectChangeHandler = jest.fn();
+const mockUseWorkingProject = jest.fn();
 let mockLocationState: { from?: string } | undefined;
 
 jest.mock('react-router', () => ({
@@ -54,6 +56,11 @@ jest.mock('react-router-dom', () => ({
       {children}
     </a>
   ),
+}));
+
+jest.mock('@odh-dashboard/ui-core/context/WorkingProjectContext', () => ({
+  useProjectChangeHandler: (handler: unknown) => mockUseProjectChangeHandler(handler),
+  useWorkingProject: () => mockUseWorkingProject(),
 }));
 
 // Truncate relies on DOM measurement APIs (scrollWidth) unavailable in JSDOM.
@@ -291,6 +298,11 @@ describe('AutomlConfigurePage', () => {
     mockUseParams.mockReturnValue({ namespace: 'test-namespace' });
     mockLocationState = undefined;
     mockUploadMutateAsync.mockReset().mockResolvedValue({ uploaded: true, key: 'data.csv' });
+    mockUseWorkingProject.mockReturnValue({
+      projects: [],
+      activeProject: null,
+      status: 'listed',
+    });
   });
 
   describe('Initial state', () => {
