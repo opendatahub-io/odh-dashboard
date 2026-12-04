@@ -193,7 +193,10 @@ const initIntercepts = ({
     }),
   );
 
-  cy.interceptK8sList(ProjectModel, mockK8sResourceList([mockProjectK8sResource({})]));
+  cy.interceptK8sList(
+    ProjectModel,
+    mockK8sResourceList([mockProjectK8sResource({ enableKServe: !disableKServe })]),
+  );
 
   cy.interceptK8sList(PVCModel, mockK8sResourceList([mockPVCK8sResource({})]));
 
