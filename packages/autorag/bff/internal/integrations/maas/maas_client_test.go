@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/x509"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -836,4 +837,15 @@ func TestMaaSBFFClientRejectsMissingIdentityAndOversizedResponses(t *testing.T) 
 
 	_, err = client.ListSubscriptions(bffClientTestContext())
 	assert.ErrorIs(t, err, ErrMaaSBFFInvalidResponse)
+}
+
+func TestMaaSBFFClientClassifiesTransportFailures(t *testing.T) {
+	client := NewMaaSBFFClient(MaaSBFFClientConfig{
+		HTTPClient: &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+			return nil, errors.New("connection refused")
+		})},
+	})
+
+	_, err := client.ListSubscriptions(bffClientTestContext())
+	assert.ErrorIs(t, err, ErrMaaSBFFUnavailable)
 }

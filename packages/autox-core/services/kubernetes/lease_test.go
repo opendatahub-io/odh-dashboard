@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -216,6 +217,37 @@ func TestServiceAcquireLeaseUsesOwnershipMetadata(t *testing.T) {
 	}
 	if err := handle.Release(context.Background()); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestLeaseObservationCacheIsBounded(t *testing.T) {
+	service := newTestService(&mockClient{})
+	baseTime := time.Now()
+	for index := 0; index <= maxLeaseObservations; index++ {
+		lease := &unstructured.Unstructured{Object: map[string]interface{}{
+			"metadata": map[string]interface{}{
+				"resourceVersion": fmt.Sprintf("%d", index),
+			},
+			"spec": map[string]interface{}{
+				"holderIdentity":       "other-owner",
+				"leaseDurationSeconds": int64(60),
+			},
+		}}
+		if !service.leaseIsHeldByAnother(
+			"my-ns",
+			fmt.Sprintf("lease-%d", index),
+			lease,
+			"current-owner",
+			baseTime.Add(time.Duration(index)*time.Millisecond),
+		) {
+			t.Fatalf("first observation for lease-%d should remain held", index)
+		}
+	}
+	if len(service.leaseObservations) != maxLeaseObservations {
+		t.Fatalf("observation cache size = %d, want %d", len(service.leaseObservations), maxLeaseObservations)
+	}
+	if _, found := service.leaseObservations["my-ns/lease-0"]; found {
+		t.Fatal("oldest observation was not evicted")
 	}
 }
 
@@ -436,6 +468,62 @@ func TestLeaseReleaseTreatsMissingOrSuccessorLeaseAsReleased(t *testing.T) {
 				t.Fatalf("Release() error = %v, want nil", err)
 			}
 		})
+	}
+}
+
+func TestLeaseReleaseCancelsInFlightRenewal(t *testing.T) {
+	var (
+		mu       sync.Mutex
+		getCalls int
+	)
+	renewalStarted := make(chan struct{})
+	renewalCanceled := make(chan struct{})
+	renewalContext, cancelRenewal := context.WithCancel(context.Background())
+	client := &mockClient{
+		getResourceFn: func(ctx context.Context, _ schema.GroupVersionResource, _, _ string) (*unstructured.Unstructured, error) {
+			mu.Lock()
+			getCalls++
+			call := getCalls
+			mu.Unlock()
+			if call == 1 {
+				close(renewalStarted)
+				<-ctx.Done()
+				close(renewalCanceled)
+				return nil, ctx.Err()
+			}
+			return nil, ErrNotFound
+		},
+	}
+	service := newTestService(client)
+	handle := &LeaseHandle{
+		service:        service,
+		namespace:      "my-ns",
+		name:           "test-lease",
+		holder:         "holder",
+		duration:       time.Second,
+		renewalContext: renewalContext,
+		cancelRenewal:  cancelRenewal,
+		stopRenewal:    make(chan struct{}),
+		renewalStopped: make(chan struct{}),
+		lost:           make(chan struct{}),
+	}
+	go func() {
+		_, _ = handle.tryRenewal(time.Now(), time.Now().Add(time.Minute))
+		close(handle.renewalStopped)
+	}()
+	<-renewalStarted
+
+	releaseErr := make(chan error, 1)
+	go func() {
+		releaseErr <- handle.Release(context.Background())
+	}()
+	select {
+	case <-renewalCanceled:
+	case <-time.After(time.Second):
+		t.Fatal("Release did not cancel the in-flight renewal")
+	}
+	if err := <-releaseErr; err != nil {
+		t.Fatalf("Release() error = %v", err)
 	}
 }
 

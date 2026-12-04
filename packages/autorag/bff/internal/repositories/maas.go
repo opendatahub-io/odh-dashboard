@@ -501,6 +501,9 @@ func (r *SubscriptionMaaSService) PrepareSubscriptionSecret(
 				if getErr != nil && !errors.Is(getErr, kubernetes.ErrNotFound) {
 					return nil, fmt.Errorf("failed to inspect restored MaaS Secret: %w", getErr)
 				}
+				if previousSecret != nil && !generatedSecretOwnedBy(previousSecret, subscriptionName) {
+					return nil, fmt.Errorf("%w: %s", ErrMaaSSecretCollision, secretName)
+				}
 			} else {
 				latest, latestErr := r.k8sService.GetSecret(ctx, namespace, secretName)
 				if latestErr == nil &&

@@ -63,7 +63,7 @@ pipelines.
 In `user_token` mode, generated Secret lifecycle operations use the forwarded user's Kubernetes
 token. The user therefore needs namespace-scoped `get`, `create`, `patch`, and `delete` access to
 the generated Secret, plus `get`, `create`, `patch`, and `delete` access to the lifecycle ConfigMap
-and Lease resources. The AutoRAG service-account RoleBinding is for internal/service-account mode;
+and `get`, `create`, and `patch` access to Lease resources. The AutoRAG service-account RoleBinding is for internal/service-account mode;
 it does not grant permissions to forwarded users. Platform administrators deploying with
 `user_token` must bind the separate, Secret-free `odh-dashboard-autorag-user-lifecycle` Role to
 the approved user or group and grant the existing namespace Secret permissions through their normal

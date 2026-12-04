@@ -262,7 +262,15 @@ describe('AutoRAG API Contract Tests', () => {
         `/api/v1/maas/models?namespace=${NS}&secretName=${MAAS_SECRET}&subscription=default-subscription`,
       );
       expect(result.success).toBe(false);
-      expect(result.error?.status).toBe(400);
+      if (!result.success) {
+        expect({ status: result.error.status, data: result.error.data }).toMatchContract(
+          apiSchema,
+          {
+            ref: '#/components/responses/BadRequest/content/application~1json/schema',
+            status: 400,
+          },
+        );
+      }
     });
   });
 

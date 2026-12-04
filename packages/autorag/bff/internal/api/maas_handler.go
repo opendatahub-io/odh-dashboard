@@ -158,6 +158,16 @@ func mapMaaSBFFError(logger *slog.Logger, w http.ResponseWriter, r *http.Request
 		})
 		return true
 	}
+	if errors.Is(err, maas.ErrMaaSBFFUnavailable) {
+		errorResponse(logger, w, r, &integrations.HTTPError{
+			StatusCode: http.StatusBadGateway,
+			ErrorResponse: integrations.ErrorResponse{
+				Code:    "bad_gateway",
+				Message: "MaaS is temporarily unavailable",
+			},
+		})
+		return true
+	}
 	var bffErr *maas.MaaSBFFError
 	if !errors.As(err, &bffErr) {
 		return false

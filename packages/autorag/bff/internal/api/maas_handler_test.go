@@ -221,6 +221,7 @@ func TestMaaSModelsHandlerMapsSubscriptionErrors(t *testing.T) {
 		{name: "missing token", err: maas.ErrMaaSBFFTokenUnavailable, wantStatus: http.StatusUnauthorized},
 		{name: "forbidden", err: kubernetes.ErrForbidden, wantStatus: http.StatusForbidden},
 		{name: "invalid upstream response", err: maas.ErrMaaSBFFInvalidResponse, wantStatus: http.StatusBadGateway},
+		{name: "upstream transport failure", err: maas.ErrMaaSBFFUnavailable, wantStatus: http.StatusBadGateway},
 		{name: "upstream internal error", err: &maas.MaaSBFFError{StatusCode: http.StatusInternalServerError}, wantStatus: http.StatusBadGateway},
 		{name: "upstream rate limit", err: &maas.MaaSBFFError{StatusCode: http.StatusTooManyRequests}, wantStatus: http.StatusBadGateway},
 		{name: "upstream gateway timeout", err: &maas.MaaSBFFError{StatusCode: http.StatusGatewayTimeout}, wantStatus: http.StatusServiceUnavailable},

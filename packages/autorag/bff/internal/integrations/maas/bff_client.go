@@ -27,6 +27,7 @@ const (
 var (
 	ErrMaaSBFFTokenUnavailable = errors.New("MaaS BFF user token unavailable")
 	ErrMaaSBFFInvalidResponse  = errors.New("invalid MaaS BFF response")
+	ErrMaaSBFFUnavailable      = errors.New("MaaS BFF unavailable")
 )
 
 type MaaSBFFClientInterface interface {
@@ -258,7 +259,7 @@ func (c *MaaSBFFClient) doJSON(
 
 	httpResponse, err := c.httpClient.Do(request)
 	if err != nil {
-		return fmt.Errorf("MaaS BFF request failed: %w", err)
+		return fmt.Errorf("%w: %v", ErrMaaSBFFUnavailable, err)
 	}
 	defer httpResponse.Body.Close()
 

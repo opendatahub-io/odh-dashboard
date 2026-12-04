@@ -32,6 +32,7 @@ const (
 	minimumLeaseDuration  = 3 * time.Second
 	leaseOperationTimeout = 10 * time.Second
 	leaseRetryInterval    = 50 * time.Millisecond
+	maxLeaseObservations  = 1024
 )
 
 type leaseObservation struct {
@@ -66,6 +67,7 @@ type LeaseHandle struct {
 	holder         string
 	duration       time.Duration
 	renewalContext context.Context
+	cancelRenewal  context.CancelFunc
 	stopRenewal    chan struct{}
 	renewalStopped chan struct{}
 	releaseOnce    sync.Once
@@ -102,13 +104,13 @@ func (s *service) AcquireLease(
 	duration = normalizeLeaseDuration(duration)
 
 	leaseHolder := uniqueLeaseHolder(holder)
-	renewalContext := context.WithoutCancel(ctx)
 	acquireContext, cancel := context.WithTimeout(ctx, leaseOperationTimeout)
 	defer cancel()
 	acquiredAt, err := s.acquireLeaseResource(acquireContext, namespace, name, leaseHolder, duration)
 	if err != nil {
 		return nil, err
 	}
+	renewalContext, cancelRenewal := context.WithCancel(context.WithoutCancel(ctx))
 
 	handle := &LeaseHandle{
 		service:        s,
@@ -117,6 +119,7 @@ func (s *service) AcquireLease(
 		holder:         leaseHolder,
 		duration:       duration,
 		renewalContext: renewalContext,
+		cancelRenewal:  cancelRenewal,
 		stopRenewal:    make(chan struct{}),
 		renewalStopped: make(chan struct{}),
 		lastRenewal:    acquiredAt,
@@ -259,6 +262,17 @@ func (s *service) leaseIsHeldByAnother(
 	if !found ||
 		observation.resourceVersion != resourceVersion ||
 		observation.holder != currentHolder {
+		if !found && len(s.leaseObservations) >= maxLeaseObservations {
+			oldestKey := ""
+			var oldestAt time.Time
+			for key, candidate := range s.leaseObservations {
+				if oldestKey == "" || candidate.observedAt.Before(oldestAt) {
+					oldestKey = key
+					oldestAt = candidate.observedAt
+				}
+			}
+			delete(s.leaseObservations, oldestKey)
+		}
 		s.leaseObservations[observationKey] = leaseObservation{
 			resourceVersion: resourceVersion,
 			holder:          currentHolder,
@@ -497,6 +511,9 @@ func (h *LeaseHandle) Healthy() bool {
 func (h *LeaseHandle) Release(ctx context.Context) error {
 	h.releaseOnce.Do(func() {
 		h.markLost()
+		if h.cancelRenewal != nil {
+			h.cancelRenewal()
+		}
 		close(h.stopRenewal)
 		<-h.renewalStopped
 		releaseContext, cancel := context.WithTimeout(

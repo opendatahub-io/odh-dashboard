@@ -348,12 +348,13 @@ func UpsertSecret(
 			"labels":          stringMapMergePatch(current.Labels, labels),
 			"resourceVersion": current.ResourceVersion,
 		},
-		"stringData": desired.StringData,
-		"type":       desired.Type,
-		"immutable":  desired.Immutable,
+		"type": desired.Type,
 	}
-	if desired.Data != nil {
-		patch["data"] = secretDataMergePatch(current.Data, desired.Data)
+	if desiredData, replaceData := secretDataForUpdate(desired); replaceData {
+		patch["data"] = secretDataMergePatch(current.Data, desiredData)
+	}
+	if desired.Immutable != nil {
+		patch["immutable"] = desired.Immutable
 	}
 	patchData, err := json.Marshal(patch)
 	if err != nil {
@@ -400,6 +401,20 @@ func secretDataMergePatch(current, desired map[string][]byte) interface{} {
 		}
 	}
 	return patch
+}
+
+func secretDataForUpdate(secret *v1.Secret) (map[string][]byte, bool) {
+	if secret.Data == nil && secret.StringData == nil {
+		return nil, false
+	}
+	desired := make(map[string][]byte, len(secret.Data)+len(secret.StringData))
+	for key, value := range secret.Data {
+		desired[key] = append([]byte(nil), value...)
+	}
+	for key, value := range secret.StringData {
+		desired[key] = []byte(value)
+	}
+	return desired, true
 }
 
 func secretToUnstructured(secret *v1.Secret) (*unstructured.Unstructured, error) {

@@ -544,7 +544,6 @@ func TestUpsertSecret(t *testing.T) {
 					Name:        "generated-secret",
 					Annotations: map[string]string{"owner": "autorag"},
 				},
-				Data:       map[string][]byte{"keep": []byte("new-value")},
 				Type:       v1.SecretTypeOpaque,
 				StringData: map[string]string{"MAAS_API_KEY": "new-key"},
 			},
@@ -580,6 +579,16 @@ func TestUpsertSecret(t *testing.T) {
 		}
 		if patchObject["type"] != string(v1.SecretTypeOpaque) {
 			t.Fatalf("type = %v, want %q", patchObject["type"], v1.SecretTypeOpaque)
+		}
+		if _, found := patchObject["immutable"]; found {
+			t.Fatalf("omitted immutable field must not be included in the patch: %v", patchObject)
+		}
+		data := patchObject["data"].(map[string]interface{})
+		if data["MAAS_API_KEY"] != "bmV3LWtleQ==" {
+			t.Fatalf("StringData was not applied to replacement data: %v", data)
+		}
+		if _, found := patchObject["stringData"]; found {
+			t.Fatalf("StringData must be combined into data for replacement patches: %v", patchObject)
 		}
 	})
 

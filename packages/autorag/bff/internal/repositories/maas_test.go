@@ -215,6 +215,67 @@ func TestPrepareSubscriptionSecretRejectsUnmarkedCollision(t *testing.T) {
 	assert.ErrorIs(t, err, ErrMaaSSecretCollision)
 }
 
+func TestPrepareSubscriptionSecretRejectsReplacementAfterRollbackRecovery(t *testing.T) {
+	ownedSecret := &v1.Secret{ObjectMeta: metav1.ObjectMeta{
+		Name:            SubscriptionSecretName("enterprise"),
+		Namespace:       "ns",
+		ResourceVersion: "1",
+		Annotations: map[string]string{
+			maasGeneratedAnnotation:       maasGeneratedValue,
+			maasSubscriptionAnnotation:    "enterprise",
+			maasKeyIDAnnotation:           "current-key",
+			maasRollbackPendingAnnotation: "pending-key",
+		},
+	}}
+	unmarkedSecret := &v1.Secret{ObjectMeta: metav1.ObjectMeta{
+		Name:            SubscriptionSecretName("enterprise"),
+		Namespace:       "ns",
+		ResourceVersion: "4",
+		Annotations:     map[string]string{"owner": "user"},
+	}}
+	secretReads := 0
+	k8s := &mockK8sService{
+		getSecretFn: func(context.Context, string, string) (*v1.Secret, error) {
+			secretReads++
+			switch secretReads {
+			case 1, 2:
+				return ownedSecret.DeepCopy(), nil
+			case 3:
+				return nil, kubernetes.ErrNotFound
+			default:
+				return unmarkedSecret.DeepCopy(), nil
+			}
+		},
+		createResourceFn: func(
+			_ context.Context,
+			_ schema.GroupVersionResource,
+			_ string,
+			object *unstructured.Unstructured,
+		) (*unstructured.Unstructured, error) {
+			return object, nil
+		},
+	}
+	createKeyCalls := 0
+	repo := NewMaaSRepositoryWithBFF(
+		slog.Default(),
+		&mockMaaSClient{},
+		k8s,
+		nil,
+		&mockMaaSBFFClient{
+			subscriptions: []models.MaaSSubscription{{Name: "enterprise"}},
+			revokeKeyFn:   func(string) error { return nil },
+			createKeyFn: func(models.MaaSAPIKeyCreateRequest) (models.MaaSAPIKeyCreateResponse, error) {
+				createKeyCalls++
+				return models.MaaSAPIKeyCreateResponse{ID: "new-key", Key: "new-key"}, nil
+			},
+		},
+	)
+
+	_, err := repo.PrepareSubscriptionSecret(context.Background(), "ns", "enterprise")
+	require.ErrorIs(t, err, ErrMaaSSecretCollision)
+	assert.Equal(t, 0, createKeyCalls)
+}
+
 func TestPrepareSubscriptionSecretRequiresNamespaceSecretPermissions(t *testing.T) {
 	repo := NewMaaSRepositoryWithBFF(
 		slog.Default(),

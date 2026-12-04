@@ -69,7 +69,7 @@ describe('AutoragExperimentSettingsModelSelection', () => {
     expect(writeText).toHaveBeenCalledWith(
       '--enable-auto-tool-choice --tool-call-parser=<model_compatible_parser>',
     );
-    expect(await screen.findByText('Copied!')).toBeInTheDocument();
+    expect(await screen.findByRole('status')).toHaveTextContent('Copied!');
   });
 
   it('should clear copied feedback when a later clipboard write fails', async () => {
@@ -87,10 +87,10 @@ describe('AutoragExperimentSettingsModelSelection', () => {
 
     const copyButton = screen.getByRole('button', { name: 'Copy tool-calling command' });
     await user.click(copyButton);
-    expect(await screen.findByText('Copied!')).toBeInTheDocument();
+    expect(await screen.findByRole('status')).toHaveTextContent('Copied!');
 
     await user.click(copyButton);
-    await waitFor(() => expect(screen.queryByText('Copied!')).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole('status')).not.toBeInTheDocument());
   });
 
   it('should keep the extra-small EmptyState until available models are loaded', () => {
