@@ -9,7 +9,7 @@ import {
   StackItem,
   Tooltip,
 } from '@patternfly/react-core';
-import { InfoCircleIcon } from '@patternfly/react-icons';
+import { CompressIcon, ExpandIcon, InfoCircleIcon } from '@patternfly/react-icons';
 import { SimpleSelect } from '@odh-dashboard/ui-core';
 import DeploymentLogViewer, { DEPLOYMENT_LOG_VIEWER_HEIGHT } from './DeploymentLogViewer';
 import { PodLogSnapshotStatus, useDeploymentLogSnapshot } from './useDeploymentLogSnapshot';
@@ -17,11 +17,29 @@ import type { Deployment } from '../../../../extension-points';
 
 const unavailable = 'The selected Pod or container is no longer available.';
 const denied = 'Insufficient permissions to view container logs.';
-const podWidth: React.CSSProperties & Record<'--pf-v6-u-max-width--MaxWidth', string> = {
-  '--pf-v6-u-max-width--MaxWidth': 'min(18rem, 100%)',
+type MaxWidthStyle = React.CSSProperties & Record<'--pf-v6-u-max-width--MaxWidth', string>;
+const podWidth: MaxWidthStyle = { '--pf-v6-u-max-width--MaxWidth': 'min(18rem, 100%)' };
+const expandedSelectWidth: MaxWidthStyle = { '--pf-v6-u-max-width--MaxWidth': '100%' };
+const fullToggleLabel = (name: string) => (
+  <span className="pf-v6-u-text-wrap pf-v6-u-text-break-word" title={name}>
+    {name}
+  </span>
+);
+
+type DeploymentLogsTabProps = {
+  deployment: Deployment;
+  isExpanded?: boolean;
+  onToggleExpand?: () => void;
 };
 
-const DeploymentLogsTab: React.FC<{ deployment: Deployment }> = ({ deployment }) => {
+const DeploymentLogsTab: React.FC<DeploymentLogsTabProps> = ({
+  deployment,
+  isExpanded = false,
+  onToggleExpand,
+}) => {
+  // Reserve space for the modal header, tabs, toolbar, and footer.
+  const paneHeight = isExpanded ? 'max(10rem, calc(92dvh - 20rem))' : DEPLOYMENT_LOG_VIEWER_HEIGHT;
+  const expandLabel = isExpanded ? 'Collapse logs' : 'Expand logs';
   const [selectedUid, setSelectedUid] = React.useState<string>();
   const [selectedContainer, setSelectedContainer] = React.useState<string>();
   const [previous, setPrevious] = React.useState(false);
@@ -58,11 +76,11 @@ const DeploymentLogsTab: React.FC<{ deployment: Deployment }> = ({ deployment })
   const viewer = React.useMemo(
     () =>
       appliedText ? (
-        <DeploymentLogViewer text={appliedText} />
+        <DeploymentLogViewer text={appliedText} height={paneHeight} />
       ) : (
         <>The selected container produced no log output.</>
       ),
-    [appliedText],
+    [appliedText, paneHeight],
   );
 
   const checking =
@@ -83,7 +101,7 @@ const DeploymentLogsTab: React.FC<{ deployment: Deployment }> = ({ deployment })
     <Flex
       justifyContent={{ default: 'justifyContentCenter' }}
       alignItems={{ default: 'alignItemsCenter' }}
-      style={{ minHeight: DEPLOYMENT_LOG_VIEWER_HEIGHT }}
+      style={{ minHeight: paneHeight }}
     >
       <Spinner aria-label="Loading container logs" />
     </Flex>
@@ -163,12 +181,20 @@ const DeploymentLogsTab: React.FC<{ deployment: Deployment }> = ({ deployment })
     <Stack hasGutter>
       <StackItem>
         <Flex gap={{ default: 'gapSm' }}>
-          <FlexItem className="pf-v6-u-min-width pf-v6-u-max-width" style={podWidth}>
+          <FlexItem
+            className="pf-v6-u-min-width pf-v6-u-max-width"
+            style={isExpanded ? expandedSelectWidth : podWidth}
+          >
             <SimpleSelect
               ariaLabel="Pod"
               previewDescription={false}
               isDisabled={checking || restricted || Boolean(discovery?.error)}
-              toggleProps={{ className: 'pf-v6-u-max-width', style: podWidth, isInForm: true }}
+              toggleProps={{
+                className: 'pf-v6-u-max-width',
+                style: isExpanded ? expandedSelectWidth : podWidth,
+                isInForm: true,
+              }}
+              toggleLabel={isExpanded && pod ? fullToggleLabel(pod.metadata.name) : undefined}
               popperProps={{ maxWidth: 'calc(100vw - 2rem)' }}
               placeholder="Select a Pod"
               value={pod?.metadata.uid}
@@ -198,10 +224,20 @@ const DeploymentLogsTab: React.FC<{ deployment: Deployment }> = ({ deployment })
               autoSelectOnlyOption={false}
             />
           </FlexItem>
-          <FlexItem>
+          <FlexItem
+            className={isExpanded ? 'pf-v6-u-min-width pf-v6-u-max-width' : undefined}
+            style={isExpanded ? expandedSelectWidth : undefined}
+          >
             <SimpleSelect
               ariaLabel="Container"
-              toggleProps={{ isInForm: true }}
+              toggleProps={
+                isExpanded
+                  ? { isInForm: true, className: 'pf-v6-u-max-width', style: expandedSelectWidth }
+                  : { isInForm: true }
+              }
+              toggleLabel={
+                isExpanded && hasContainer && container ? fullToggleLabel(container) : undefined
+              }
               popperProps={{ maxWidth: 'calc(100vw - 2rem)' }}
               placeholder="Select a container"
               value={hasContainer ? container : undefined}
@@ -254,6 +290,18 @@ const DeploymentLogsTab: React.FC<{ deployment: Deployment }> = ({ deployment })
               {hasNewOutput ? 'New log output is available.' : ''}
             </span>
           </FlexItem>
+          {onToggleExpand && (
+            <FlexItem align={{ default: 'alignRight' }}>
+              <Tooltip content={expandLabel}>
+                <Button
+                  variant="plain"
+                  aria-label={expandLabel}
+                  icon={isExpanded ? <CompressIcon /> : <ExpandIcon />}
+                  onClick={onToggleExpand}
+                />
+              </Tooltip>
+            </FlexItem>
+          )}
         </Flex>
       </StackItem>
       <StackItem>
@@ -264,7 +312,7 @@ const DeploymentLogsTab: React.FC<{ deployment: Deployment }> = ({ deployment })
         )}
       </StackItem>
       <StackItem>
-        <div data-testid="deployment-log-pane" style={{ minHeight: DEPLOYMENT_LOG_VIEWER_HEIGHT }}>
+        <div data-testid="deployment-log-pane" style={{ minHeight: paneHeight }}>
           {renderSnapshot()}
         </div>
       </StackItem>

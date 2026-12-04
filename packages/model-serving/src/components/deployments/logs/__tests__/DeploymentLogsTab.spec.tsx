@@ -212,6 +212,30 @@ it('should retain the pane shell from discovery through access and snapshot load
   expect(within(pane).getByText('previous')).toBeVisible();
 });
 
+it('should show full Pod and container names and offer collapse when expanded', async () => {
+  const onToggleExpand = jest.fn();
+  const { rerender } = render(
+    <DeploymentLogsTab deployment={deployment} onToggleExpand={onToggleExpand} />,
+  );
+  await screen.findByText('hello logs');
+  fireEvent.click(screen.getByRole('button', { name: 'Expand logs' }));
+  expect(onToggleExpand).toHaveBeenCalledTimes(1);
+  rerender(
+    <DeploymentLogsTab deployment={deployment} onToggleExpand={onToggleExpand} isExpanded />,
+  );
+  expect(screen.getByRole('button', { name: 'Collapse logs' })).toBeEnabled();
+  expect(
+    within(screen.getByRole('button', { name: 'Pod' })).getByTitle(pod.metadata.name),
+  ).toHaveClass('pf-v6-u-text-wrap');
+  expect(
+    within(screen.getByRole('button', { name: 'Container' })).getByTitle(
+      pod.spec.containers[0].name,
+    ),
+  ).toHaveClass('pf-v6-u-text-wrap');
+  expect(screen.getByText('hello logs')).toBeVisible();
+  expect(fetchLogs).toHaveBeenCalledTimes(1);
+});
+
 it('should use form-style toggles for all log selectors', async () => {
   render(<DeploymentLogsTab deployment={deployment} />);
   await screen.findByText('hello logs');

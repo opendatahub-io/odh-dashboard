@@ -282,6 +282,8 @@ const DeploymentStatusModal: React.FC<DeploymentStatusModalProps> = ({
     deployment.model.metadata.uid,
   ]);
   const [activeTab, setActiveTab] = React.useState<string>(PROGRESS_TAB);
+  const logsVisible = showLogsTab && activeTab === LOGS_TAB;
+  const [logsExpanded, setLogsExpanded] = React.useState(false);
   const eventDiscovery = useExtensions(isModelServingEventsDiscovery).find(
     ({ properties }) => properties.platform === deployment.modelServingPlatformId,
   )?.properties;
@@ -339,7 +341,8 @@ const DeploymentStatusModal: React.FC<DeploymentStatusModalProps> = ({
   return (
     <Modal
       appendTo={document.body}
-      variant={showLogsTab && activeTab === LOGS_TAB ? ModalVariant.large : ModalVariant.medium}
+      variant={logsVisible ? ModalVariant.large : ModalVariant.medium}
+      width={logsVisible && logsExpanded ? '94vw' : undefined}
       isOpen
       onClose={() => {
         trackModalAction('close');
@@ -400,8 +403,13 @@ const DeploymentStatusModal: React.FC<DeploymentStatusModalProps> = ({
             </Tabs>
           </StackItem>
           <StackItem hidden={eventsVisible}>
-            {showLogsTab && activeTab === LOGS_TAB ? (
-              <DeploymentLogsTab key={logsIdentity} deployment={deployment} />
+            {logsVisible ? (
+              <DeploymentLogsTab
+                key={logsIdentity}
+                deployment={deployment}
+                isExpanded={logsExpanded}
+                onToggleExpand={() => setLogsExpanded((expanded) => !expanded)}
+              />
             ) : showResourcesTab && activeTab === RESOURCES_TAB && namespace ? (
               <DeploymentResourcesTab
                 localQueueName={localQueueName}

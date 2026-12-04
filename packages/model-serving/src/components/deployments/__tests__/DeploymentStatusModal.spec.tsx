@@ -8,16 +8,22 @@ import { ModelDeploymentState } from '../../../shared/types';
 import DeploymentStatusModal from '../DeploymentStatusModal';
 import { createTrackingRender } from '../../../__tests__/TrackingProvider';
 
-const MockLogsPanel = () => {
+const MockLogsPanel = ({ onToggleExpand }: { onToggleExpand: () => void }) => {
   const [count, setCount] = React.useState(0);
   return (
-    <button type="button" onClick={() => setCount(count + 1)}>{`Logs instance ${count}`}</button>
+    <>
+      <button type="button" onClick={() => setCount(count + 1)}>{`Logs instance ${count}`}</button>
+      <button type="button" onClick={onToggleExpand}>
+        Toggle logs size
+      </button>
+    </>
   );
 };
 
 jest.mock('../logs/DeploymentLogsTab', () => ({
   __esModule: true,
-  default: () => jest.requireActual<typeof React>('react').createElement(MockLogsPanel),
+  default: (props: React.ComponentProps<typeof MockLogsPanel>) =>
+    jest.requireActual<typeof React>('react').createElement(MockLogsPanel, props),
 }));
 
 const mockTrackEvent = jest.fn();
@@ -73,7 +79,14 @@ describe('DeploymentStatusModal', () => {
     expect(screen.getByRole('dialog')).toHaveClass('pf-m-md');
     fireEvent.click(screen.getByRole('tab', { name: 'Logs' }));
     expect(screen.getByRole('dialog')).toHaveClass('pf-m-lg');
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.style.getPropertyValue('--pf-v6-c-modal-box--Width')).toBe('');
     fireEvent.click(screen.getByRole('button', { name: 'Logs instance 0' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Toggle logs size' }));
+    expect(dialog).toHaveStyle('--pf-v6-c-modal-box--Width: 94vw');
+    expect(screen.getByRole('button', { name: 'Logs instance 1' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Toggle logs size' }));
+    expect(dialog.style.getPropertyValue('--pf-v6-c-modal-box--Width')).toBe('');
     expect(screen.getByRole('button', { name: 'Logs instance 1' })).toBeVisible();
     const other = {
       ...supported,
@@ -83,6 +96,9 @@ describe('DeploymentStatusModal', () => {
     expect(screen.getByRole('button', { name: 'Logs instance 0' })).toBeVisible();
     fireEvent.click(screen.getByRole('tab', { name: /progress/i }));
     expect(screen.getByRole('dialog')).toHaveClass('pf-m-md');
+    expect(screen.getByRole('dialog').style.getPropertyValue('--pf-v6-c-modal-box--Width')).toBe(
+      '',
+    );
     expect(screen.queryByRole('button', { name: 'Logs instance 0' })).not.toBeInTheDocument();
   });
 
