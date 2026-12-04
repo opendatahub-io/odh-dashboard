@@ -153,6 +153,10 @@ const mockUseAssets = jest.mocked(useAssets);
 const mockUseCollections = jest.mocked(useCollections);
 const mockUseConnections = jest.mocked(useConnections);
 const mockUseLabels = jest.mocked(useLabels);
+const mockAssetsRefresh = jest.fn().mockResolvedValue([]);
+const mockCollectionsRefresh = jest.fn().mockResolvedValue([]);
+const mockConnectionsRefresh = jest.fn().mockResolvedValue([]);
+const mockLabelsRefresh = jest.fn().mockResolvedValue([]);
 
 const projects = [{ name: 'project-a' }, { name: 'project-b' }];
 
@@ -183,16 +187,22 @@ const renderPage = (initialEntry: string) =>
 describe('DataRegistryPage UPS project synchronization', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockAssetsRefresh.mockResolvedValue([]);
+    mockCollectionsRefresh.mockResolvedValue([]);
+    mockConnectionsRefresh.mockResolvedValue([]);
+    mockLabelsRefresh.mockResolvedValue([]);
     mockUseNamespaceSelector.mockReturnValue(namespaceSelectorReturn());
     mockUseNamespaces.mockReturnValue([projects, true, undefined, jest.fn()] as ReturnType<
       typeof useNamespaces
     >);
-    mockUseAssets.mockReturnValue([[], true, undefined, jest.fn(), []]);
-    mockUseCollections.mockReturnValue([[], true, undefined, jest.fn()] as ReturnType<
+    mockUseAssets.mockReturnValue([[], true, undefined, mockAssetsRefresh, []]);
+    mockUseCollections.mockReturnValue([[], true, undefined, mockCollectionsRefresh] as ReturnType<
       typeof useCollections
     >);
-    mockUseConnections.mockReturnValue([[], true, undefined, jest.fn(), [], undefined]);
-    mockUseLabels.mockReturnValue([[], true, undefined, jest.fn()] as ReturnType<typeof useLabels>);
+    mockUseConnections.mockReturnValue([[], true, undefined, mockConnectionsRefresh, [], []]);
+    mockUseLabels.mockReturnValue([[], true, undefined, mockLabelsRefresh] as ReturnType<
+      typeof useLabels
+    >);
     mockUseIsAreaAvailable.mockReturnValue({ status: true } as ReturnType<
       typeof useIsAreaAvailable
     >);
@@ -505,18 +515,6 @@ describe('DataRegistryPage UPS project synchronization', () => {
 
   it('should refresh connections after data registration completes', async () => {
     const user = userEvent.setup();
-    const assetsRefresh = jest.fn().mockResolvedValue([]);
-    const collectionsRefresh = jest.fn().mockResolvedValue([]);
-    const connectionsRefresh = jest.fn().mockResolvedValue([]);
-    const labelsRefresh = jest.fn().mockResolvedValue([]);
-    mockUseAssets.mockReturnValue([[], true, undefined, assetsRefresh, []]);
-    mockUseCollections.mockReturnValue([[], true, undefined, collectionsRefresh] as ReturnType<
-      typeof useCollections
-    >);
-    mockUseConnections.mockReturnValue([[], true, undefined, connectionsRefresh, [], []]);
-    mockUseLabels.mockReturnValue([[], true, undefined, labelsRefresh] as ReturnType<
-      typeof useLabels
-    >);
 
     renderPage('/ai-hub/data/browse?project=project-a');
 
@@ -524,22 +522,19 @@ describe('DataRegistryPage UPS project synchronization', () => {
     await user.click(screen.getByTestId('complete-registration'));
 
     await waitFor(() => {
-      expect(assetsRefresh).toHaveBeenCalledTimes(1);
-      expect(collectionsRefresh).toHaveBeenCalledTimes(1);
-      expect(connectionsRefresh).toHaveBeenCalledTimes(1);
-      expect(labelsRefresh).toHaveBeenCalledTimes(1);
+      expect(mockAssetsRefresh).toHaveBeenCalledTimes(1);
+      expect(mockCollectionsRefresh).toHaveBeenCalledTimes(1);
+      expect(mockConnectionsRefresh).toHaveBeenCalledTimes(1);
+      expect(mockLabelsRefresh).toHaveBeenCalledTimes(1);
     });
   });
 
   it('should finish the post-registration refresh when connection refresh fails', async () => {
     const user = userEvent.setup();
     mockConnectionsRefresh.mockRejectedValueOnce(new Error('Connection refresh failed'));
-    render(
-      <MemoryRouter initialEntries={['/?project=test-project']}>
-        <DataRegistryPage />
-      </MemoryRouter>,
-    );
+    renderPage('/ai-hub/data/browse?project=project-a');
 
+    await user.click(screen.getByTestId('open-register'));
     await user.click(screen.getByTestId('complete-registration'));
 
     await waitFor(() => {
