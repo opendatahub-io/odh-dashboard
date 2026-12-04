@@ -67,8 +67,11 @@ const MainPage: React.FC<MainPageProps> = ({ activeTabKey }) => {
     validPreferredNamespace?.name ??
     projectNamespaces[0]?.name ??
     '';
+  const requestedWorkingProject = workingProjects.find(
+    (project) => project.name === requestedProject,
+  );
   const selectedProject = isUnifiedProjectSelectorEnabled
-    ? (activeProject?.name ?? requestedProject ?? '')
+    ? (requestedWorkingProject?.name ?? activeProject?.name ?? '')
     : legacySelectedProject;
   const availableProjects = isUnifiedProjectSelectorEnabled ? workingProjects : namespaces;
   const projectsLoaded = isUnifiedProjectSelectorEnabled

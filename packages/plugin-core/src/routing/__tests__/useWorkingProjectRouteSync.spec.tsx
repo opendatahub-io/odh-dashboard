@@ -397,7 +397,10 @@ describe('useWorkingProjectRouteSync', () => {
   });
 
   it('should use the custom location builder for invalid-route recovery without a project path', () => {
-    const registerProjectRouteSync = jest.fn(() => jest.fn());
+    const registerProjectRouteSync = jest.fn<
+      ReturnType<NonNullable<WorkingProjectRouteSyncOptions['registerProjectRouteSync']>>,
+      Parameters<NonNullable<WorkingProjectRouteSyncOptions['registerProjectRouteSync']>>
+    >(() => () => undefined);
     const getProjectLocation = (projectName: string) => ({
       pathname: '/connections',
       search: `?project=${projectName}`,
@@ -418,7 +421,7 @@ describe('useWorkingProjectRouteSync', () => {
     const route = registerProjectRouteSync.mock.calls[0]?.[0];
     expect(route?.kind).toBe('invalid');
     if (route?.kind === 'invalid') {
-      route.recover('project-b');
+      route.recover?.('project-b');
     }
 
     expect(navigate).toHaveBeenCalledWith(
