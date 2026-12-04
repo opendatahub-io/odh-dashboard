@@ -8,12 +8,13 @@ import {
 import { evaluationsBaseRoute } from '~/app/routes';
 
 type EvalHubFormProjectChangeHandlerProps = {
+  isDirty: boolean;
   onDiscard?: () => void;
 };
 
-const FormProjectChangeHandler: React.FC<EvalHubFormProjectChangeHandlerProps> = ({
-  onDiscard,
-}) => {
+const FormProjectChangeHandler: React.FC<
+  Pick<EvalHubFormProjectChangeHandlerProps, 'onDiscard'>
+> = ({ onDiscard }) => {
   const { selectProject } = useWorkingProject();
   const navigate = useNavigate();
   const lifetime = React.useRef<symbol>();
@@ -47,7 +48,7 @@ const FormProjectChangeHandler: React.FC<EvalHubFormProjectChangeHandlerProps> =
 /** Form-owned registration; the shared working-project selector renders the confirmation dialog. */
 const EvalHubFormProjectChangeHandler: React.FC<EvalHubFormProjectChangeHandlerProps> = (props) => {
   const enabled = useIsAreaAvailable(SupportedArea.UNIFIED_PROJECT_SELECTOR).status;
-  return enabled ? <FormProjectChangeHandler {...props} /> : null;
+  return enabled && props.isDirty ? <FormProjectChangeHandler onDiscard={props.onDiscard} /> : null;
 };
 
 export default EvalHubFormProjectChangeHandler;

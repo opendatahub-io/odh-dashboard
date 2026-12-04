@@ -1,6 +1,11 @@
 /* eslint-disable camelcase */
 import * as React from 'react';
 import { act, fireEvent, screen, within } from '@testing-library/react';
+import { useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
+import {
+  useWorkingProject,
+  WorkingProjectProvider,
+} from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
@@ -26,6 +31,16 @@ import type { Collection, Provider } from '~/app/types';
 
 const { render, renderHook } = setupTrackingTest();
 const mockUseCanCreateCollections = jest.fn();
+let workingProject: ReturnType<typeof useWorkingProject>;
+const ProjectObserver: React.FC = () => {
+  workingProject = useWorkingProject();
+  return null;
+};
+
+jest.mock('@odh-dashboard/plugin-core/areas', () => ({
+  ...jest.requireActual('@odh-dashboard/plugin-core/areas'),
+  useIsAreaAvailable: jest.fn(),
+}));
 
 jest.mock('mod-arch-core', () => ({
   ...jest.requireActual('mod-arch-core'),
@@ -215,6 +230,7 @@ const makeForm = (overrides: Partial<Form> = {}): Form => {
 
   return {
     form: rhfForm,
+    isDirty: overrides.isDirty ?? false,
     suiteName: formValues.suiteName,
     setSuiteName: jest.fn(),
     suiteDescription: formValues.suiteDescription,
@@ -382,6 +398,9 @@ const goToReviewStep = () => {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  jest
+    .mocked(useIsAreaAvailable)
+    .mockReturnValue({ status: false } as ReturnType<typeof useIsAreaAvailable>);
   mockUseCanCreateCollections.mockReturnValue({ data: true, isError: false, isPending: false });
   mockGetCollection.mockReturnValue(jest.fn());
   mockUseProviders.mockReturnValue({ providers, loaded: true, loadError: undefined });
@@ -389,6 +408,35 @@ beforeEach(() => {
 });
 
 describe('ManualCollectionEditorPage', () => {
+  it.each([false, true])('should register project confirmation only when dirty=%s', (isDirty) => {
+    jest
+      .mocked(useIsAreaAvailable)
+      .mockReturnValue({ status: true } as ReturnType<typeof useIsAreaAvailable>);
+    mockUseFetchState.mockReturnValue([undefined, true, undefined, jest.fn()]);
+    mockUseCopySuiteForm.mockReturnValue(makeForm({ isDirty }));
+    render(
+      <WorkingProjectProvider
+        projects={[{ name: 'test-namespace' }]}
+        activeProject={{ name: 'test-namespace' }}
+        onProjectChange={jest.fn()}
+      >
+        <MemoryRouter initialEntries={['/evaluation/test-namespace/create/collections/new']}>
+          <ProjectObserver />
+          <Routes>
+            <Route
+              path="/evaluation/:namespace/create/collections/new"
+              element={<ManualCollectionEditorPage mode="create" />}
+            />
+          </Routes>
+        </MemoryRouter>
+      </WorkingProjectProvider>,
+    );
+
+    expect(workingProject.hasProjectChangeHandler).toBe(isDirty);
+    goToSelectBenchmarksStep();
+    expect(workingProject.hasProjectChangeHandler).toBe(isDirty);
+  });
+
   it('should render the reusable blank create suite flow with a create CTA', () => {
     mockUseFetchState.mockReturnValue([undefined, true, undefined, jest.fn()]);
 

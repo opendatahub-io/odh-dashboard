@@ -1,5 +1,6 @@
 /* eslint-disable camelcase */
 import * as React from 'react';
+import isEqual from 'lodash-es/isEqual';
 import {
   ActionGroup,
   BreadcrumbItem,
@@ -679,7 +680,13 @@ const StartEvaluationRunPage: React.FC<StartEvaluationRunPageProps> = ({
       loaded
       empty={false}
     >
-      <EvalHubFormProjectChangeHandler />
+      <EvalHubFormProjectChangeHandler
+        isDirty={
+          form.isDirty ||
+          (isSingleBenchmarkFlow &&
+            !isEqual(benchmarkParameters, getBenchmarkParameterDefaults(benchmark)))
+        }
+      />
       <PageSection hasBodyWrapper={false} isFilled>
         <Content
           component="h1"

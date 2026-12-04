@@ -52,8 +52,8 @@ import './StartEvaluationRunModal.scss';
 
 type StartEvaluationRunModalProps = {
   isOpen: boolean;
-  /** A surrounding collection editor retains ownership of the whole unsaved workflow. */
-  projectChangeHandledByParent?: boolean;
+  /** Include the surrounding editor's changes while this modal owns confirmation. */
+  hasUnsavedParentChanges?: boolean;
   onClose: () => void;
   namespace: string | undefined;
   collection?: Collection;
@@ -108,7 +108,7 @@ const StartEvaluationRunFormSkeleton: React.FC = () => (
 
 const StartEvaluationRunModal: React.FC<StartEvaluationRunModalProps> = ({
   isOpen,
-  projectChangeHandledByParent = false,
+  hasUnsavedParentChanges = false,
   onClose,
   namespace,
   collection,
@@ -315,8 +315,11 @@ const StartEvaluationRunModal: React.FC<StartEvaluationRunModalProps> = ({
     >
       <ModalHeader title="Start evaluation run" />
       <ModalBody>
-        {isOpen && !projectChangeHandledByParent ? (
-          <EvalHubFormProjectChangeHandler onDiscard={handleClose} />
+        {isOpen ? (
+          <EvalHubFormProjectChangeHandler
+            isDirty={form.isDirty || hasUnsavedParentChanges}
+            onDiscard={handleClose}
+          />
         ) : null}
         {collection ? (
           <Content

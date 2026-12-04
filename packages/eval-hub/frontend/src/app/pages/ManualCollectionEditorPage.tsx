@@ -489,7 +489,7 @@ const ManualCollectionEditorPage: React.FC<ManualCollectionEditorPageProps> = ({
           className="evalhub-copy-suite-page__section"
         >
           <FormProvider {...form.form}>
-            <EvalHubFormProjectChangeHandler />
+            <EvalHubFormProjectChangeHandler isDirty={form.isDirty && !isRunModalOpen} />
             <div
               id="copy-suite-editor"
               className="evalhub-copy-suite-page__editor"
@@ -518,7 +518,7 @@ const ManualCollectionEditorPage: React.FC<ManualCollectionEditorPageProps> = ({
           {isRunModalOpen && (isCreateMode || pendingCollection) ? (
             <StartEvaluationRunModal
               isOpen={isRunModalOpen}
-              projectChangeHandledByParent
+              hasUnsavedParentChanges={form.isDirty}
               onClose={() => setIsRunModalOpen(false)}
               namespace={namespace}
               collection={pendingCollection}

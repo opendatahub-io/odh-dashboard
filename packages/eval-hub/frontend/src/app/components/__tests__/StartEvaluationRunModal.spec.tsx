@@ -13,7 +13,6 @@ import { setupTrackingTest } from '~/__tests__/unit/testUtils/setupTrackingTest'
 import { mockEvaluationJob } from '~/__tests__/unit/testUtils/mockEvaluationData';
 import { createEvaluationJob } from '~/app/api/k8s';
 import StartEvaluationRunModal from '~/app/components/StartEvaluationRunModal';
-import EvalHubFormProjectChangeHandler from '~/app/components/EvalHubFormProjectChangeHandler';
 import { EVAL_HUB_EVENTS } from '~/app/tracking/evalhubTrackingConstants';
 import type {
   Collection,
@@ -30,7 +29,6 @@ const mockMlflowSelectorMounted = jest.fn();
 const mockMlflowSelectorUnmounted = jest.fn();
 const mockUseHardwareProfiles = jest.fn();
 const mockUseKueueAvailability = jest.fn();
-const mockParentDiscard = jest.fn();
 let workingProject: ReturnType<typeof useWorkingProject>;
 const ProjectObserver: React.FC = () => {
   workingProject = useWorkingProject();
@@ -175,7 +173,7 @@ const renderModal = (
     defaultSourceMode?: SourceMode;
     omitCollection?: boolean;
     prerequisite?: string;
-    projectChangeHandledByParent?: boolean;
+    hasUnsavedParentChanges?: boolean;
   } = {},
 ) => {
   const onClose = jest.fn();
@@ -189,12 +187,9 @@ const renderModal = (
         onProjectChange={jest.fn()}
       >
         <ProjectObserver />
-        {options.projectChangeHandledByParent ? (
-          <EvalHubFormProjectChangeHandler onDiscard={mockParentDiscard} />
-        ) : null}
         <StartEvaluationRunModal
           isOpen
-          projectChangeHandledByParent={options.projectChangeHandledByParent}
+          hasUnsavedParentChanges={options.hasUnsavedParentChanges}
           onClose={onClose}
           namespace="test-namespace"
           collection={modalCollection}
@@ -248,13 +243,13 @@ describe('StartEvaluationRunModal', () => {
     mockCreateEvaluationJob.mockReturnValue(() => Promise.resolve(mockEvaluationJob()));
   });
 
-  it('should register project-change protection for a standalone run modal', () => {
+  it('should leave a pristine standalone run modal unprotected', () => {
     renderModal();
-    expect(workingProject.hasProjectChangeHandler).toBe(true);
+    expect(workingProject.hasProjectChangeHandler).toBe(false);
   });
 
-  it('should leave project-change ownership with the surrounding editor when requested', async () => {
-    renderModal(undefined, undefined, { projectChangeHandledByParent: true });
+  it('should protect unsaved editor changes even when the run modal is pristine', async () => {
+    const { onClose } = renderModal(undefined, undefined, { hasUnsavedParentChanges: true });
     expect(workingProject.hasProjectChangeHandler).toBe(true);
     act(() => {
       void workingProject.requestProjectChange?.({ name: 'other-project' });
@@ -262,7 +257,7 @@ describe('StartEvaluationRunModal', () => {
     await act(async () => {
       await workingProject.confirmProjectChange?.();
     });
-    expect(mockParentDiscard).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it('should preserve modal input on cancellation and discard it on confirmation', async () => {
