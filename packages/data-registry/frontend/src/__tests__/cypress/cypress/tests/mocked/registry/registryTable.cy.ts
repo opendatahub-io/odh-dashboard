@@ -160,7 +160,8 @@ describe('Registry Table', () => {
     cy.findByRole('img', { name: 'No projects' }).should('be.visible');
     cy.findByRole('heading', { name: 'No projects' }).should('exist');
     cy.contains('To create and use data assets, first create a project.').should('exist');
-    cy.findByRole('button', { name: 'Create project' }).should('exist');
+    cy.findByRole('button', { name: "Who's my administrator?" }).should('exist');
+    cy.findByRole('button', { name: 'Create project' }).should('not.exist');
   });
 
   it('should filter assets by search text', () => {

@@ -25,7 +25,6 @@ export const HostApiContext = React.createContext<HostApiServices>({
   getDashboardConfigTemplateOrder: notProvided('getDashboardConfigTemplateOrder'),
   getDashboardConfigTemplateDisablement: notProvided('getDashboardConfigTemplateDisablement'),
   isProjectNIMSupported: notProvided('isProjectNIMSupported'),
-  createProject: notProvided('createProject'),
   ConnectionTypeFormFields: notProvided('ConnectionTypeFormFields'),
   contexts: {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- placeholder context; overridden by HostApiProvider

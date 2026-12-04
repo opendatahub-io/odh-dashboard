@@ -2,6 +2,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { setUtilsConfig } from '@openshift/dynamic-plugin-sdk-utils';
 import {
   useAccessReview,
+  useHostApi,
   useHostApiCore,
   useServingConnections,
 } from '@odh-dashboard/plugin-core/host-api';
@@ -51,6 +52,11 @@ afterEach(() => {
 });
 
 describe('RHAII host access reviews through the Kubernetes transport', () => {
+  it('should omit the optional project creation callback', () => {
+    const { result } = renderHook(useHostApi, { wrapper: HostApiProvider });
+    expect(result.current.createProject).toBeUndefined();
+  });
+
   it.each<AccessReviewResourceAttributes>([
     llmAttributes,
     { ...llmAttributes, verb: 'list' },

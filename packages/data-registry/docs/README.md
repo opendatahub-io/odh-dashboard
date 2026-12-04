@@ -10,6 +10,10 @@ assets. Registration stores metadata and an optional connection reference;
 the data stays in its source. Follow the [customer walkthrough](https://github.com/red-hat-data-services/red-hat-ai-examples/tree/main/examples/data-registry)
 for asset registration, notebook access, and sharing.
 
+If you have no accessible projects, **Create project** appears when the host
+supports project creation and the access review allows it. Otherwise, the
+empty state directs you to your administrator.
+
 ## Develop or Deploy
 
 | Goal                                                  | Start here                                                                                                                                                              |

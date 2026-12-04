@@ -32,6 +32,7 @@ describe('NewProjectButton', () => {
         resource: 'projectrequests',
         verb: 'create',
       }),
+      true,
     );
   });
 

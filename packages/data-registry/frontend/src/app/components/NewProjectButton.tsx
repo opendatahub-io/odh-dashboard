@@ -17,12 +17,29 @@ type NewProjectButtonProps = {
 
 const NewProjectButton: React.FC<NewProjectButtonProps> = ({ onProjectCreated }) => {
   const { createProject } = useHostApi();
-  const [allowCreate, rbacLoaded] = useAccessReview(createProjectResource);
+  const supportsProjectCreation = createProject !== undefined;
+  const [allowCreate, rbacLoaded] = useAccessReview(createProjectResource, supportsProjectCreation);
   const [open, setOpen] = React.useState(false);
   const [displayName, setDisplayName] = React.useState('');
   const [description, setDescription] = React.useState('');
   const [submitting, setSubmitting] = React.useState(false);
   const [error, setError] = React.useState<Error>();
+
+  const isAccessReviewPending = supportsProjectCreation && !rbacLoaded;
+  if (isAccessReviewPending) {
+    return null;
+  }
+
+  const canCreateProject = supportsProjectCreation && allowCreate;
+  if (!canCreateProject) {
+    return (
+      <WhosMyAdministrator
+        leadText="To request a new project, contact your administrator."
+        linkTestId="create-project-admin-help"
+        contentTestId="create-project-admin-help-content"
+      />
+    );
+  }
 
   const resetForm = () => {
     setDisplayName('');
@@ -59,20 +76,6 @@ const NewProjectButton: React.FC<NewProjectButtonProps> = ({ onProjectCreated })
       setSubmitting(false);
     }
   };
-
-  if (!rbacLoaded) {
-    return null;
-  }
-
-  if (!allowCreate) {
-    return (
-      <WhosMyAdministrator
-        leadText="To request a new project, contact your administrator."
-        linkTestId="create-project-admin-help"
-        contentTestId="create-project-admin-help-content"
-      />
-    );
-  }
 
   return (
     <>

@@ -152,6 +152,11 @@ Core BFF transport. Reviews require explicit approval; pending, disabled, and fa
 access, and superseded responses are ignored. Live verification that the production authentication
 and BFF path preserves the caller's identity and namespace-scoped permissions remains pending.
 
+Project creation is optional in `HostApiServices`. When a host omits `createProject`, as RHAII
+does, Model Serving skips the OpenShift ProjectRequest access review and the **No projects** page
+asks users to contact their administrator for access to an existing deployment namespace. When a
+host supplies the callback, **Create project** requires an allowed access review.
+
 The Deploy/Edit wizard is not yet fully supported by that host. A follow-up must integrate the
 remaining host capabilities that the wizard depends on, including serving-runtime templates,
 serving-connection and connection-type services, project serving-platform configuration, and the
