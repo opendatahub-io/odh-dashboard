@@ -9,6 +9,7 @@ import {
 } from 'mod-arch-core';
 import { BFF_API_VERSION, URL_PREFIX } from '~/app/utilities/const';
 import {
+  AccessReviewAttributes,
   GuardrailConfigAttachRequest,
   GuardrailConfigurationFromTemplateRequest,
   GuardrailConfiguration,
@@ -54,6 +55,18 @@ export const getGuardrailTemplate =
         return response.data;
       }
       throw new Error('Invalid response format');
+    });
+
+export const accessReview =
+  (hostPath: string, attributes: AccessReviewAttributes) =>
+  (opts: APIOptions): Promise<boolean> =>
+    handleRestFailures(
+      restCREATE(hostPath, `${URL_PREFIX}/api/${BFF_API_VERSION}/access-review`, attributes, opts),
+    ).then((response) => {
+      if (!isModArchResponse<{ allowed: boolean }>(response)) {
+        return Promise.reject(new Error('Invalid access review response'));
+      }
+      return response.data.allowed;
     });
 
 export const getGuardrailServers =

@@ -19,14 +19,11 @@ type GuardrailsLocalConfig struct {
 	// left untouched so service certificate validation keeps working. See
 	// config.GuardrailsDialMap.
 	DialMap map[string]string
-	// RouteSuffix rewrites guardrail service URLs to the deployments'
-	// OpenShift routes ("<name>-<namespace>.<suffix>"), which are reachable
-	// from outside the cluster. Takes precedence over DialMap. See
-	// config.GuardrailsRouteSuffix.
-	RouteSuffix string
-	// RouteCAs validates route certificates when RouteSuffix is set; nil
-	// uses the system pool. Route certificates are signed by the ingress
-	// operator CA, not the service serving CA.
+	// RouteCAs validates route certificates in local development (the
+	// cluster router's CA); nil uses the system pool, which verifies the
+	// default router certificate for in-cluster callers. Route
+	// certificates are signed by the ingress operator CA, not the service
+	// serving CA.
 	RouteCAs *x509.CertPool
 }
 

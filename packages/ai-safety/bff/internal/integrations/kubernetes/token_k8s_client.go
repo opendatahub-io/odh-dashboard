@@ -122,6 +122,13 @@ func (kc *TokenKubernetesClient) selfSubjectAccessReview(ctx context.Context, ve
 	return resp.Status.Allowed, nil
 }
 
+// SelfSubjectAccessReview performs a generic access review for the
+// caller's own identity (the client's bearer token): the standalone
+// frontend's permission checks.
+func (kc *TokenKubernetesClient) SelfSubjectAccessReview(ctx context.Context, _ *RequestIdentity, verb, group, resource, namespace, name string) (bool, error) {
+	return kc.selfSubjectAccessReviewNamed(ctx, verb, group, resource, namespace, name)
+}
+
 // selfSubjectAccessReviewNamed performs a name-aware
 // SelfSubjectAccessReview: the resource name makes the review match
 // resourceNames-scoped grants (a user may get a specific resource without

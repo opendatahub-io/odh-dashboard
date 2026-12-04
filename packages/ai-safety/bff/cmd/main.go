@@ -63,10 +63,6 @@ func main() {
 		newDialMapParser(&cfg.GuardrailsDialMap))
 	applyEnvDefault(newDialMapParser(&cfg.GuardrailsDialMap), "GUARDRAILS_DIAL_MAP")
 
-	flag.StringVar(&cfg.GuardrailsRouteSuffix, "guardrails-route-suffix",
-		getEnvAsString("GUARDRAILS_ROUTE_SUFFIX", ""),
-		"Local development override: reach guardrail services through their routes (<name>-<namespace>.<suffix>) instead of service URLs; trust the ingress CA via bundle-paths")
-
 	// TLS configuration flags
 	flag.BoolVar(&cfg.InsecureSkipVerify, "insecure-skip-verify", getEnvAsBool("INSECURE_SKIP_VERIFY", false), "Skip TLS certificate verification (useful for development, default: false)")
 

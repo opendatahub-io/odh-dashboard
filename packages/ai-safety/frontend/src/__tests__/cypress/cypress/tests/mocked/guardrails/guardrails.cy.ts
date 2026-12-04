@@ -20,6 +20,8 @@ type HandlersProps = {
   servers?: ReturnType<typeof mockGuardrailServer>[];
   configurations?: ReturnType<typeof mockGuardrailConfiguration>[];
   servingModels?: ReturnType<typeof mockServingModel>[];
+  /** The standalone access-review intercept's outcome; false exercises denied states. */
+  accessAllowed?: boolean;
 };
 
 const TEST_NAMESPACE = 'test-namespace';
@@ -58,7 +60,20 @@ const initIntercepts = ({
   servers = [mockGuardrailServer({})],
   configurations = [mockGuardrailConfiguration({})],
   servingModels = [mockServingModel({})],
+  accessAllowed = true,
 }: HandlersProps = {}) => {
+  // The standalone permission checks review through the BFF's
+  // access-review endpoint (the host pattern: real SSARs on the wire,
+  // intercepted in tests). Allowed by default; denial tests override.
+  cy.interceptApi(
+    'POST /api/:apiVersion/access-review',
+    {
+      path: {
+        apiVersion: CLIENT_API_VERSION,
+      },
+    },
+    { allowed: accessAllowed },
+  );
   cy.interceptApi(
     'GET /api/:apiVersion/user',
     {
@@ -422,6 +437,26 @@ describe('Guardrails', () => {
     guardrailsPage
       .findServerEndpoint('my-guardrails')
       .should('contain', 'my-guardrails.test-namespace.svc.cluster.local');
+  });
+
+  it('should show access-denied states when reviews deny', () => {
+    // The standalone permission reviews run through the BFF's
+    // access-review endpoint; denying them exercises the fail-closed UI
+    // states end to end (tabs deny, create controls disable) — the
+    // coverage the reviews kept flagging as missing while the standalone
+    // provider was an unconditional allow.
+    initIntercepts({ accessAllowed: false });
+    guardrailsPage.visit();
+
+    // A denied list replaces the tab content entirely: the access-denied
+    // alert renders instead of the toolbar and table.
+    guardrailsPage.findConfigurationsTabButton().click();
+    cy.findByTestId('guardrails-configurations-access-denied').should('exist');
+    cy.findByTestId('guardrails-configurations-upload-button').should('not.exist');
+
+    guardrailsPage.findServersTabButton().click();
+    cy.findByTestId('guardrails-servers-access-denied').should('exist');
+    cy.findByTestId('guardrails-servers-create-button').should('not.exist');
   });
 
   it('should show an empty state when no servers exist', () => {

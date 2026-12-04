@@ -73,6 +73,44 @@ paths:
       operationId: getConfig
       summary: Get configuration info
       description: Gets the configuration information needed for the UI [TBD]
+  /api/v1/access-review:
+    summary: Path used to perform a generic access review for the requester.
+    description: >-
+      Performs a SelfSubjectAccessReview for the requester: the attributes
+      of the permission being asked about, answered for the caller's own
+      identity. The standalone frontend's permission checks call it;
+      federated mode uses the host dashboard's equivalent.
+    post:
+      tags:
+        - K8SOperation
+      operationId: accessReview
+      summary: Perform an access review for the requester
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AccessReviewRequest'
+      responses:
+        '200':
+          description: The review's outcome for the requester.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/AccessReviewResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '413':
+          $ref: '#/components/responses/RequestEntityTooLarge'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
   /api/v1/guardrails/templates:
     summary: Path used to list guardrail configuration templates.
     description: >-
@@ -934,6 +972,37 @@ components:
         message:
           description: Error message
           type: string
+    AccessReviewRequest:
+      description: The attributes of the permission being reviewed.
+      type: object
+      required:
+        - verb
+        - resource
+      properties:
+        verb:
+          description: The Kubernetes verb being reviewed (get, list, create, update, delete).
+          type: string
+        group:
+          description: The API group of the resource (empty for the core group).
+          type: string
+        resource:
+          description: The plural resource name.
+          type: string
+        namespace:
+          description: The namespace of the resource, when scoped.
+          type: string
+        name:
+          description: The resource name, when the review is name-aware.
+          type: string
+    AccessReviewResponse:
+      description: The review's outcome for the requester.
+      type: object
+      required:
+        - allowed
+      properties:
+        allowed:
+          description: Whether the requester may perform the operation.
+          type: boolean
     GuardrailConfigSummary:
       description: Best-effort summary of a NeMo Guardrails config.yaml file.
       type: object

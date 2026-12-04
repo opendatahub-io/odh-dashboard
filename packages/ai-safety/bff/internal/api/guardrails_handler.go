@@ -1194,6 +1194,7 @@ func (app *App) TestGuardrailServerConfigHandler(w http.ResponseWriter, r *http.
 	result, err := app.repositories.Guardrails.TestServerConfig(client, ctx, namespace, serverName, configID, request)
 	if err != nil {
 		var notReady *repositories.DeploymentNotReadyError
+		var noRoute *repositories.NoExposedRouteError
 		var notWired *repositories.ModelNotWiredError
 		var nameRequired *repositories.ModelNameRequiredError
 		var upstream *repositories.GuardrailUpstreamError
@@ -1203,7 +1204,7 @@ func (app *App) TestGuardrailServerConfigHandler(w http.ResponseWriter, r *http.
 			app.notFoundResponse(w, r)
 		case errors.As(err, &configNotFound):
 			app.notFoundResponse(w, r)
-		case errors.As(err, &notReady):
+		case errors.As(err, &notReady), errors.As(err, &noRoute):
 			app.conflictResponse(w, r, err)
 		case errors.As(err, &notWired), errors.As(err, &nameRequired):
 			app.badRequestResponse(w, r, err)
@@ -1216,6 +1217,55 @@ func (app *App) TestGuardrailServerConfigHandler(w http.ResponseWriter, r *http.
 	}
 
 	envelope := GuardrailTestResultEnvelope{Data: *result}
+	if err := app.WriteJSON(w, http.StatusOK, envelope, nil); err != nil {
+		app.serverErrorResponse(w, r, err)
+	}
+}
+
+// AccessReviewHandler performs a generic SelfSubjectAccessReview for the
+// requester. The standalone frontend's permission checks call it (federated
+// mode uses the host dashboard's equivalent); the review always evaluates
+// the caller's own identity, so it reveals only what the caller may
+// already ask the apiserver directly.
+func (app *App) AccessReviewHandler(w http.ResponseWriter, r *http.Request, _ httprouter.Params) {
+	ctx := r.Context()
+
+	identity, ok := ctx.Value(constants.RequestIdentityKey).(*kubernetes.RequestIdentity)
+	if !ok || identity == nil {
+		app.badRequestResponse(w, r, fmt.Errorf("missing RequestIdentity in context"))
+		return
+	}
+
+	body, ok := app.readRequestBody(w, r)
+	if !ok {
+		return
+	}
+	var request models.AccessReviewRequest
+	if err := json.Unmarshal(body, &request); err != nil {
+		app.badRequestResponse(w, r, fmt.Errorf("invalid request body: %w", err))
+		return
+	}
+	if strings.TrimSpace(request.Verb) == "" || strings.TrimSpace(request.Resource) == "" {
+		app.badRequestResponse(w, r, fmt.Errorf("verb and resource are required"))
+		return
+	}
+
+	client, err := app.kubernetesClientFactory.GetClient(ctx)
+	if err != nil {
+		app.serverErrorResponse(w, r, fmt.Errorf("failed to get Kubernetes client: %w", err))
+		return
+	}
+
+	allowed, err := client.SelfSubjectAccessReview(
+		ctx, identity, request.Verb, request.Group, request.Resource, request.Namespace, request.Name)
+	if err != nil {
+		app.serverErrorResponse(w, r, err)
+		return
+	}
+
+	envelope := struct {
+		Data models.AccessReviewResponse `json:"data"`
+	}{Data: models.AccessReviewResponse{Allowed: allowed}}
 	if err := app.WriteJSON(w, http.StatusOK, envelope, nil); err != nil {
 		app.serverErrorResponse(w, r, err)
 	}

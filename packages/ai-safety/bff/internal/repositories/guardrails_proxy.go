@@ -36,6 +36,18 @@ func (e *DeploymentNotReadyError) Error() string {
 	return fmt.Sprintf("guardrail deployment %s is not ready", e.Name)
 }
 
+// NoExposedRouteError reports a test attempt against a deployment that
+// publishes no OpenShift Route: the test flow only reaches servers
+// through their exposed route, so an unexposed server is not testable.
+type NoExposedRouteError struct {
+	Name string
+}
+
+func (e *NoExposedRouteError) Error() string {
+	return fmt.Sprintf(
+		"guardrails server %s exposes no route; testing requires an exposed route", e.Name)
+}
+
 // ModelNotWiredError reports a test attempt against a deployment with neither
 // a MAIN_MODEL_BASE_URL environment variable nor a main model entry in its
 // configuration.
@@ -92,20 +104,38 @@ func (r *GuardrailsRepository) TestServerConfig(
 	if !isDeploymentReady(item) {
 		return nil, &DeploymentNotReadyError{Name: serverName}
 	}
-	endpoint, _, _ := unstructured.NestedString(item.Object, "status", "endpoint")
-	if strings.TrimSpace(endpoint) == "" {
+	if endpoint, _, _ := unstructured.NestedString(item.Object, "status", "endpoint"); strings.TrimSpace(endpoint) == "" {
 		return nil, &DeploymentNotReadyError{Name: serverName}
 	}
+
+	// Test traffic reaches the server through its published OpenShift
+	// Route — the same front door every external consumer uses. The
+	// cluster-internal service endpoint stays namespace-private by
+	// design: the BFF never crosses the user's pod network, so no
+	// network-policy exception is needed or wanted. The route object is
+	// read through the Kubernetes API, which needs no network access.
+	route, routeErr := client.GetRoute(ctx, namespace, serverName)
+	if routeErr != nil {
+		if apierrors.IsNotFound(routeErr) {
+			return nil, &NoExposedRouteError{Name: serverName}
+		}
+		return nil, fmt.Errorf("error reading route for guardrails server %s: %w", serverName, routeErr)
+	}
+	routeHost, _, _ := unstructured.NestedString(route.Object, "spec", "host")
+	if strings.TrimSpace(routeHost) == "" {
+		return nil, &NoExposedRouteError{Name: serverName}
+	}
+	endpoint := "https://" + routeHost
 	if err := validateGuardrailEndpoint(endpoint); err != nil {
 		return nil, err
 	}
 
-	// Local development: reach the guardrail through its route instead of the
-	// cluster-internal service URL. Route certificates are signed by the
-	// ingress operator CA, so the service serving CA pool does not apply.
-	tlsConfig := r.guardrailTLSConfig(client, ctx, namespace, serverName)
-	if r.local != nil && r.local.RouteSuffix != "" {
-		endpoint = r.routeEndpoint(endpoint)
+	// Route certificates are signed by the ingress operator CA: the
+	// pod's system trust verifies the cluster's default router
+	// certificate, so the service serving CA pool does not apply. Local
+	// development supplies its own route CA pool.
+	var tlsConfig *tls.Config
+	if r.local != nil && r.local.RouteCAs != nil {
 		tlsConfig = &tls.Config{RootCAs: r.local.RouteCAs}
 	}
 
@@ -124,10 +154,11 @@ func (r *GuardrailsRepository) TestServerConfig(
 		return nil, fmt.Errorf("error resolving user token: %w", err)
 	}
 
-	// In route-override mode the dial map must not apply: a wildcard
-	// entry would also redirect the route-host connections.
+	// The dial map applies when configured (port-forward setups and
+	// tests that pin route hosts to local listeners); entries are
+	// specific hosts, so they cannot hijack unrelated connections.
 	var dialMap map[string]string
-	if r.local != nil && r.local.RouteSuffix == "" {
+	if r.local != nil {
 		dialMap = r.local.DialMap
 	}
 	httpClient := &http.Client{
@@ -216,35 +247,6 @@ func (e *GuardrailUpstreamError) Error() string {
 	return e.Detail
 }
 
-// routeEndpoint rewrites a validated in-cluster service endpoint to the
-// deployment's OpenShift route ("<service>-<namespace>.<routeSuffix>"), used
-// for local development where service URLs are unreachable but routes are.
-// Only service URLs are rewritten; anything else is left untouched.
-func (r *GuardrailsRepository) routeEndpoint(endpoint string) string {
-	if r.local == nil || r.local.RouteSuffix == "" {
-		return endpoint
-	}
-	parsed, err := url.Parse(endpoint)
-	if err != nil {
-		return endpoint
-	}
-	host := parsed.Hostname()
-	trimmed := strings.TrimSuffix(host, ".svc.cluster.local")
-	if trimmed == host {
-		trimmed = strings.TrimSuffix(host, ".svc")
-	}
-	if trimmed == host {
-		// Not a service URL; do not rewrite.
-		return endpoint
-	}
-	service, namespace, found := strings.Cut(trimmed, ".")
-	if !found || service == "" || namespace == "" {
-		return endpoint
-	}
-	parsed.Scheme = "https"
-	parsed.Host = fmt.Sprintf("%s-%s.%s", service, namespace, r.local.RouteSuffix)
-	return parsed.String()
-}
 
 // guardrailTransport builds the HTTP transport for guardrail test calls. The
 // dialMap is a local-development override: it redirects TCP connections to a

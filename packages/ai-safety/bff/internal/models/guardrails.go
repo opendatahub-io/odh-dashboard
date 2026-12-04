@@ -290,6 +290,28 @@ type ServingModel struct {
 }
 
 // GuardrailTestRequest is the request body for testing a guardrail deployment.
+// AccessReviewRequest is the request body for the generic access review:
+// the attributes of the permission being asked about.
+type AccessReviewRequest struct {
+	// Verb is the Kubernetes verb being reviewed (get, list, create,
+	// update, delete).
+	Verb string `json:"verb"`
+	// Group is the API group of the resource (empty for the core group).
+	Group string `json:"group,omitempty"`
+	// Resource is the plural resource name.
+	Resource string `json:"resource"`
+	// Namespace is the namespace of the resource, when scoped.
+	Namespace string `json:"namespace,omitempty"`
+	// Name is the resource name, when the review is name-aware.
+	Name string `json:"name,omitempty"`
+}
+
+// AccessReviewResponse reports the review's outcome for the requester.
+type AccessReviewResponse struct {
+	// Allowed reports whether the requester may perform the operation.
+	Allowed bool `json:"allowed"`
+}
+
 type GuardrailTestRequest struct {
 	// Message is the user message to run through the guardrails.
 	Message string `json:"message"`

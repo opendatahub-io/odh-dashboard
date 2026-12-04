@@ -101,6 +101,18 @@ func (kc *InternalKubernetesClient) subjectAccessReviewNamed(ctx context.Context
 	return response.Status.Allowed, nil
 }
 
+// SelfSubjectAccessReview performs a generic access review for the
+// request identity through a SubjectAccessReview: the standalone
+// frontend's permission checks in the local-development internal mode
+// (in that mode the review evaluates the identity the request carries,
+// using the backend's credentials).
+func (kc *InternalKubernetesClient) SelfSubjectAccessReview(ctx context.Context, identity *RequestIdentity, verb, group, resource, namespace, name string) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+
+	return kc.subjectAccessReviewNamed(ctx, identity, verb, group, resource, namespace, name)
+}
+
 // CanGetConfigMap reports whether the request identity may get the named
 // ConfigMap — name-aware, so resourceNames-scoped grants pass.
 func (kc *InternalKubernetesClient) CanGetConfigMap(ctx context.Context, identity *RequestIdentity, namespace, name string) (bool, error) {

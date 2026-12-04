@@ -39,6 +39,7 @@ const (
 	GuardrailsConfigurationsPath      = ApiPathPrefix + "/guardrails/configurations"
 	GuardrailsConfigurationDetailPath = ApiPathPrefix + "/guardrails/configurations/:name"
 	GuardrailsServersPath             = ApiPathPrefix + "/guardrails/servers"
+	AccessReviewPath                  = ApiPathPrefix + "/access-review"
 	GuardrailsServerDetailPath        = ApiPathPrefix + "/guardrails/servers/:name"
 	GuardrailsServerConfigsPath       = ApiPathPrefix + "/guardrails/servers/:name/configs"
 	GuardrailsServerConfigDetailPath  = ApiPathPrefix + "/guardrails/servers/:name/configs/:configId"
@@ -156,9 +157,8 @@ func NewApp(cfg config.EnvConfig, logger *slog.Logger) (*App, error) {
 		logger:                  logger,
 		kubernetesClientFactory: k8sFactory,
 		repositories: repositories.NewRepositories(&repositories.GuardrailsLocalConfig{
-			DialMap:     cfg.GuardrailsDialMap,
-			RouteSuffix: cfg.GuardrailsRouteSuffix,
-			RouteCAs:    rootCAs,
+			DialMap:  cfg.GuardrailsDialMap,
+			RouteCAs: rootCAs,
 		}),
 		testEnv:          testEnv,
 		rootCAs:          rootCAs,
@@ -191,6 +191,7 @@ func (app *App) Routes() http.Handler {
 
 	// Minimal Kubernetes-backed starter endpoints
 	apiRouter.GET(UserPath, app.UserHandler)
+	apiRouter.POST(AccessReviewPath, app.AccessReviewHandler)
 	apiRouter.GET(NamespacePath, app.GetNamespacesHandler)
 
 	// Guardrails endpoints

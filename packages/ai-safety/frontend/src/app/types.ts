@@ -175,6 +175,15 @@ export type GuardrailServer = {
   configs: GuardrailServerConfig[];
 };
 
+/** The attributes of a permission being reviewed. */
+export type AccessReviewAttributes = {
+  verb: string;
+  group?: string;
+  resource: string;
+  namespace?: string;
+  name?: string;
+};
+
 export type GuardrailServerDetail = GuardrailServer & {
   exposeRoute?: boolean;
   envVarNames?: string[];

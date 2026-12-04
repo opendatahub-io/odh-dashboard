@@ -49,6 +49,12 @@ type guardrailsFakeClient struct {
 	// denyServerListReview denies only the NemoGuardrails list review,
 	// simulating a caller who can list ConfigMaps but not servers.
 	denyServerListReview bool
+	// genericReviewAllowed backs the generic SelfSubjectAccessReview
+	// used by the standalone access-review endpoint.
+	genericReviewAllowed bool
+	// routes fixtures OpenShift Route objects for the guardrails test
+	// flow's route resolution.
+	routes []unstructured.Unstructured
 }
 
 func (f *guardrailsFakeClient) ListConfigMapsByLabel(_ context.Context, namespace string, labelSelector string) ([]corev1.ConfigMap, error) {
@@ -156,6 +162,20 @@ func (f *guardrailsFakeClient) CanGetNemoGuardrails(_ context.Context, _ *kubern
 	return f.allowList, nil
 }
 
+func (f *guardrailsFakeClient) SelfSubjectAccessReview(_ context.Context, _ *kubernetes.RequestIdentity, _, _, _, _, _ string) (bool, error) {
+	return f.genericReviewAllowed, nil
+}
+
+func (f *guardrailsFakeClient) GetRoute(_ context.Context, namespace, name string) (*unstructured.Unstructured, error) {
+	for i := range f.routes {
+		if f.routes[i].GetNamespace() == namespace && f.routes[i].GetName() == name {
+			clone := f.routes[i]
+			return &clone, nil
+		}
+	}
+	return nil, apierrors.NewNotFound(schema.GroupResource{Group: "route.openshift.io", Resource: "routes"}, name)
+}
+
 func (f *guardrailsFakeClient) CanListConfigMaps(_ context.Context, _ *kubernetes.RequestIdentity, _ string) (bool, error) {
 	return f.allowList, nil
 }
@@ -241,6 +261,17 @@ func guardrailsTestConfigMaps() []corev1.ConfigMap {
 			},
 		},
 	}
+}
+
+// testRouteHandler returns an OpenShift Route fixture for a guardrails
+// server, publishing the given host.
+func testRouteHandler(namespace, name, host string) unstructured.Unstructured {
+	return unstructured.Unstructured{Object: map[string]interface{}{
+		"apiVersion": "route.openshift.io/v1",
+		"kind":       "Route",
+		"metadata":   map[string]interface{}{"namespace": namespace, "name": name},
+		"spec":       map[string]interface{}{"host": host},
+	}}
 }
 
 func guardrailsTestDeploymentCR() unstructured.Unstructured {
@@ -1369,6 +1400,7 @@ func TestTestGuardrailServerConfigHandlerModelDiscoveryFailure(t *testing.T) {
 	// fall back to the checks-only path.
 	client := &guardrailsFakeClient{
 		nemoGuardrails: []unstructured.Unstructured{cr},
+		routes:         []unstructured.Unstructured{testRouteHandler("test-ns", "my-guardrails", "my-guardrails.test-ns.svc.cluster.local")},
 		configMaps: []corev1.ConfigMap{{
 			ObjectMeta: metav1.ObjectMeta{Namespace: "test-ns", Name: "guardrail-placeholder"},
 			Data: map[string]string{
@@ -1420,6 +1452,7 @@ func TestTestGuardrailServerConfigHandlerUpstreamError(t *testing.T) {
 			},
 		},
 		nemoGuardrails: []unstructured.Unstructured{cr},
+		routes:         []unstructured.Unstructured{testRouteHandler("test-ns", "my-guardrails", "my-guardrails.test-ns.svc.cluster.local")},
 		allowList:      true,
 	}
 
@@ -1852,4 +1885,45 @@ func TestRemoveGuardrailServerConfigPreconditionConflict(t *testing.T) {
 	assert.Equal(t, http.StatusConflict, recorder.Code,
 		"a failed delete precondition must surface as 409")
 	require.Len(t, base.nemoGuardrails, 1, "the server must not be deleted")
+}
+
+func TestAccessReviewHandler(t *testing.T) {
+	t.Run("reports the review outcome for the requester", func(t *testing.T) {
+		client := &guardrailsFakeClient{genericReviewAllowed: true}
+		recorder, body := performGuardrailsRequest(t, client, http.MethodPost,
+			"/api/v1/access-review",
+			map[string]interface{}{
+				"verb":      "update",
+				"group":     "trustyai.opendatahub.io",
+				"resource":  "nemoguardrails",
+				"namespace": "test-ns",
+				"name":      "my-guardrails",
+			})
+		assert.Equal(t, http.StatusOK, recorder.Code)
+		data, ok := body["data"].(map[string]interface{})
+		require.True(t, ok, "expected data envelope")
+		assert.Equal(t, true, data["allowed"])
+	})
+
+	t.Run("denied reviews are reported, not errors", func(t *testing.T) {
+		client := &guardrailsFakeClient{genericReviewAllowed: false}
+		recorder, body := performGuardrailsRequest(t, client, http.MethodPost,
+			"/api/v1/access-review",
+			map[string]interface{}{
+				"verb":     "delete",
+				"resource": "configmaps",
+			})
+		assert.Equal(t, http.StatusOK, recorder.Code)
+		data, ok := body["data"].(map[string]interface{})
+		require.True(t, ok, "expected data envelope")
+		assert.Equal(t, false, data["allowed"])
+	})
+
+	t.Run("rejects a request without a verb or resource", func(t *testing.T) {
+		client := &guardrailsFakeClient{}
+		recorder, _ := performGuardrailsRequest(t, client, http.MethodPost,
+			"/api/v1/access-review",
+			map[string]interface{}{"namespace": "test-ns"})
+		assert.Equal(t, http.StatusBadRequest, recorder.Code)
+	})
 }

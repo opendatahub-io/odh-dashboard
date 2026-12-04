@@ -49,6 +49,12 @@ type fakeGuardrailsClient struct {
 	// ConfigMaps fail; the zero value allows, matching the enrichment
 	// pre-check's default.
 	denyConfigMapListReview bool
+	// genericReviewAllowed backs the generic SelfSubjectAccessReview
+	// used by the standalone access-review endpoint.
+	genericReviewAllowed bool
+	// routes fixtures OpenShift Route objects for the guardrails test
+	// flow's route resolution.
+	routes []unstructured.Unstructured
 	// denyGetConfigMapReviews makes the name-aware get reviews fail;
 	// the zero value allows, so apply/attach tests see their
 	// configuration reads pass the new pre-checks. Tests asserting the
@@ -139,6 +145,20 @@ func (f *fakeGuardrailsClient) ListConfigMapsByLabel(_ context.Context, namespac
 		}
 	}
 	return result, nil
+}
+
+func (f *fakeGuardrailsClient) SelfSubjectAccessReview(_ context.Context, _ *kubernetes.RequestIdentity, _, _, _, _, _ string) (bool, error) {
+	return f.genericReviewAllowed, nil
+}
+
+func (f *fakeGuardrailsClient) GetRoute(_ context.Context, namespace, name string) (*unstructured.Unstructured, error) {
+	for i := range f.routes {
+		if f.routes[i].GetNamespace() == namespace && f.routes[i].GetName() == name {
+			clone := f.routes[i]
+			return &clone, nil
+		}
+	}
+	return nil, apierrors.NewNotFound(schema.GroupResource{Group: "route.openshift.io", Resource: "routes"}, name)
 }
 
 func (f *fakeGuardrailsClient) CanListConfigMaps(_ context.Context, _ *kubernetes.RequestIdentity, _ string) (bool, error) {

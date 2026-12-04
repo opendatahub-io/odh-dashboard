@@ -11,25 +11,36 @@ import {
 } from 'mod-arch-core';
 import { HostApiCoreContext } from '@odh-dashboard/plugin-core/host-api';
 import type { HostApiCoreServices } from '@odh-dashboard/plugin-core/host-api';
+import type { AccessReviewResourceAttributes } from '@odh-dashboard/k8s-core';
 import {
   BFF_API_VERSION,
   DEPLOYMENT_MODE,
   MANDATORY_NAMESPACE,
   URL_PREFIX,
 } from '~/app/utilities/const';
+import { accessReview } from '~/app/api/guardrails';
 import App from '~/app/App';
 
 // Standalone mode has no host dashboard to provide host-api services — the
 // module runs against its own BFF only. Federated mode (the deployed
 // configuration) never executes this bootstrap: the host renders the
 // module's remotes inside its own HostApiProvider, where useAccessReview
-// receives the host's real checkAccess backed by the user's token. Here,
-// permission checks allow everything so the standalone dev server and
-// cypress mock runs are not permission-gated; tests that need denials
-// provide their own context (see useGuardrailsAccess.spec.tsx).
+// receives the host's real checkAccess. Following the host dashboard's own
+// pattern (its permission checks are real SSAR calls through its backend),
+// the standalone provider reviews through the module BFF's access-review
+// endpoint with the requester's identity — never an unconditional allow.
+// Cypress intercepts the endpoint (allowed: true by default), the same way
+// the host's tests intercept selfsubjectaccessreviews.
 const standaloneHostApi: HostApiCoreServices = {
   dashboardNamespace: '',
-  checkAccess: async () => true,
+  checkAccess: (attributes: Required<AccessReviewResourceAttributes>) =>
+    accessReview('', {
+      verb: attributes.verb,
+      group: attributes.group,
+      resource: attributes.resource,
+      namespace: attributes.namespace,
+      name: attributes.name,
+    })({}).catch(() => false),
   fetchDashboardConfig: () =>
     Promise.reject(new Error('dashboard config is unavailable in standalone mode')),
   fetchClusterSettings: () =>

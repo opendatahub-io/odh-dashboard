@@ -160,6 +160,26 @@ func (kc *SharedClientLogic) UpdateConfigMap(ctx context.Context, namespace stri
 	return updated, nil
 }
 
+// SelfSubjectAccessReview performs a generic access review. The shared
+// client cannot know which identity the review is for (the token client
+// reviews its own bearer token; the internal client reviews the request
+// identity), so the concrete clients implement it.
+func (kc *SharedClientLogic) GetRoute(ctx context.Context, namespace, name string) (*unstructured.Unstructured, error) {
+	if kc.DynamicClient == nil {
+		return nil, fmt.Errorf("dynamic kubernetes client is not available")
+	}
+	routeGVR := schema.GroupVersionResource{
+		Group:    "route.openshift.io",
+		Version:  "v1",
+		Resource: "routes",
+	}
+	item, err := kc.DynamicClient.Resource(routeGVR).Namespace(namespace).Get(ctx, name, metav1.GetOptions{})
+	if err != nil {
+		return nil, err
+	}
+	return item, nil
+}
+
 func (kc *SharedClientLogic) DeleteNemoGuardrails(ctx context.Context, namespace string, name, uid, resourceVersion string) error {
 	if kc.DynamicClient == nil {
 		return fmt.Errorf("dynamic kubernetes client is not available")

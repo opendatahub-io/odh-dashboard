@@ -58,6 +58,18 @@ type KubernetesClientInterface interface {
 	// CanListConfigMaps reports whether the request identity may list
 	// ConfigMaps in the namespace.
 	CanListConfigMaps(ctx context.Context, identity *RequestIdentity, namespace string) (bool, error)
+	// SelfSubjectAccessReview performs a generic access review for the
+	// requester: the token client reviews the caller's own identity, the
+	// internal client reviews the request identity through a
+	// SubjectAccessReview. This backs the standalone frontend's
+	// permission checks (federated mode uses the host dashboard's
+	// equivalent).
+	SelfSubjectAccessReview(ctx context.Context, identity *RequestIdentity, verb, group, resource, namespace, name string) (bool, error)
+	// GetRoute returns the OpenShift Route with the given name in the
+	// namespace, when it exists. The guardrails test flow reaches
+	// servers through their published route; reading the route object
+	// needs no network access into the namespace.
+	GetRoute(ctx context.Context, namespace, name string) (*unstructured.Unstructured, error)
 	// CanGetConfigMap reports whether the request identity may get the
 	// named ConfigMap — name-aware, so resourceNames-scoped grants pass.
 	CanGetConfigMap(ctx context.Context, identity *RequestIdentity, namespace, name string) (bool, error)
