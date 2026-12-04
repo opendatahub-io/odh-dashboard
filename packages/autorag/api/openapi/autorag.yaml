@@ -696,6 +696,7 @@ paths:
             type: string
             minLength: 1
             maxLength: 253
+            pattern: '.*\S.*'
           example: enterprise-subscription
       responses:
         '200':
@@ -1676,10 +1677,12 @@ components:
         maas_secret_name:
           type: string
           minLength: 1
+          pattern: '.*\S.*'
           description: Name of the manually selected or generated K8s Secret for MaaS access
         maas_subscription:
           type: string
           minLength: 1
+          pattern: '.*\S.*'
           description: MaaS subscription identifier used to generate a namespace-scoped Secret
         preset:
           type: string

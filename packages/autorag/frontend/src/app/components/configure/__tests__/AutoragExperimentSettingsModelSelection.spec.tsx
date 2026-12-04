@@ -4,7 +4,9 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import React from 'react';
 import { FormProvider, useForm, useFormContext, useWatch } from 'react-hook-form';
 import userEvent from '@testing-library/user-event';
-import AutoragExperimentSettingsModelSelection from '~/app/components/configure/AutoragExperimentSettingsModelSelection';
+import AutoragExperimentSettingsModelSelection, {
+  ModelAccessHelpContent,
+} from '~/app/components/configure/AutoragExperimentSettingsModelSelection';
 import { ConfigureSchema, createConfigureSchema } from '~/app/schemas/configure.schema';
 
 jest.mock('mod-arch-shared', () => ({
@@ -51,6 +53,24 @@ const ModelSelectionForm: React.FC<{ availableModels?: typeof models }> = ({
 };
 
 describe('AutoragExperimentSettingsModelSelection', () => {
+  it('should provide copied feedback when tool-calling guidance is copied', async () => {
+    const user = userEvent.setup();
+    const writeText = jest.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    });
+
+    render(<ModelAccessHelpContent />);
+
+    const copyButton = screen.getByRole('button', { name: 'Copy tool-calling command' });
+    await user.click(copyButton);
+
+    expect(writeText).toHaveBeenCalledWith(
+      '--enable-auto-tool-choice --tool-call-parser=<model_compatible_parser>',
+    );
+  });
+
   it('should keep the extra-small EmptyState until available models are loaded', () => {
     render(
       <FormWrapper>
@@ -232,6 +252,11 @@ describe('AutoragExperimentSettingsModelSelection', () => {
 
     expect(within(embeddingTable).getByTestId('model-row-model-f')).toBeInTheDocument();
     expect(within(generationTable).getByTestId('model-row-model-f')).toBeInTheDocument();
+    expect(
+      within(screen.getByTestId('llm-selection-controls')).getByRole('button', {
+        name: 'Go to previous page',
+      }),
+    ).toBeInTheDocument();
   });
 
   it('should sort model names by their displayed names', async () => {

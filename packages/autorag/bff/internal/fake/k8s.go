@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"sort"
 	"sync"
 
 	kubernetes "github.com/opendatahub-io/odh-dashboard/packages/autox-core/services/kubernetes"
@@ -20,6 +21,8 @@ type fakeResourceKey struct {
 	namespace string
 	name      string
 }
+
+var fakeSecretGVR = schema.GroupVersionResource{Version: "v1", Resource: "secrets"}
 
 // K8sClient is a fake implementation of kubernetes.Client for local development and testing.
 // Generic resources are stateful so subscription lifecycle flows can exercise the same
@@ -488,17 +491,63 @@ func (c *K8sClient) GetPods(_ context.Context, _ string) (*v1.PodList, error) {
 }
 
 func (c *K8sClient) GetSecrets(_ context.Context, namespace string) ([]v1.Secret, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	byName := make(map[string]v1.Secret)
+	order := make([]string, 0)
 	if secrets, ok := fakeSecrets[namespace]; ok {
-		return secrets, nil
+		for _, secret := range secrets {
+			if _, exists := byName[secret.Name]; !exists {
+				order = append(order, secret.Name)
+			}
+			byName[secret.Name] = *secret.DeepCopy()
+		}
 	}
-	return []v1.Secret{}, nil
+	dynamicNames := make([]string, 0)
+	dynamicSecrets := make(map[string]*unstructured.Unstructured)
+	for key, resource := range c.resources {
+		if key.gvr != fakeSecretGVR || key.namespace != namespace {
+			continue
+		}
+		dynamicNames = append(dynamicNames, key.name)
+		dynamicSecrets[key.name] = resource.DeepCopy()
+	}
+	sort.Strings(dynamicNames)
+	for _, name := range dynamicNames {
+		secret, err := fakeUnstructuredToSecret(dynamicSecrets[name])
+		if err != nil {
+			return nil, err
+		}
+		if _, exists := byName[name]; !exists {
+			order = append(order, name)
+		}
+		byName[name] = *secret
+	}
+
+	result := make([]v1.Secret, 0, len(order))
+	for _, name := range order {
+		secret := byName[name]
+		result = append(result, *secret.DeepCopy())
+	}
+	return result, nil
 }
 
 func (c *K8sClient) GetSecret(_ context.Context, namespace, secretName string) (*v1.Secret, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	if resource, ok := c.resources[fakeResourceKey{
+		gvr:       fakeSecretGVR,
+		namespace: namespace,
+		name:      secretName,
+	}]; ok {
+		return fakeUnstructuredToSecret(resource)
+	}
 	if secrets, ok := fakeSecrets[namespace]; ok {
 		for i := range secrets {
 			if secrets[i].Name == secretName {
-				return &secrets[i], nil
+				return secrets[i].DeepCopy(), nil
 			}
 		}
 	}
@@ -506,6 +555,30 @@ func (c *K8sClient) GetSecret(_ context.Context, namespace, secretName string) (
 		schema.GroupResource{Group: "", Resource: "secrets"},
 		secretName,
 	)
+}
+
+func fakeUnstructuredToSecret(resource *unstructured.Unstructured) (*v1.Secret, error) {
+	payload, err := json.Marshal(resource.Object)
+	if err != nil {
+		return nil, err
+	}
+	var secret v1.Secret
+	if err := json.Unmarshal(payload, &secret); err != nil {
+		return nil, err
+	}
+	if len(secret.StringData) > 0 {
+		if secret.Data == nil {
+			secret.Data = make(map[string][]byte, len(secret.StringData))
+		}
+		for key, value := range secret.StringData {
+			secret.Data[key] = []byte(value)
+		}
+		secret.StringData = nil
+	}
+	if secret.Data == nil {
+		secret.Data = map[string][]byte{}
+	}
+	return &secret, nil
 }
 
 func (c *K8sClient) GetUser(_ context.Context) (string, error) {

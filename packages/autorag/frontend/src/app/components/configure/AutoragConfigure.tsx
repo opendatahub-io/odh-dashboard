@@ -157,8 +157,7 @@ const isGeneratedMaaSSecret = <T extends { name: string }>(
   secret: T,
 ): secret is T & { generatedBy?: string; maasSubscription?: string } => {
   const generatedBy = 'generatedBy' in secret ? secret.generatedBy : undefined;
-  const maasSubscription = 'maasSubscription' in secret ? secret.maasSubscription : undefined;
-  return generatedBy === 'autorag' || typeof maasSubscription === 'string';
+  return generatedBy === 'autorag';
 };
 
 const getSelectedInputDataFile = (inputDataKey: string): ExplorerFile => {
@@ -288,16 +287,6 @@ function AutoragConfigure({
     if (maasSecretName) {
       if (isReconfigure && !manualAccessListReady) {
         return undefined;
-      }
-      const generatedSubscription = maasSubscriptionsQuery.data?.subscriptions.find(
-        (subscription) => subscription.secretName === maasSecretName,
-      );
-      if (generatedSubscription) {
-        return {
-          kind: 'subscription',
-          name: generatedSubscription.name,
-          label: generatedSubscription.displayName || generatedSubscription.name,
-        };
       }
       const generatedSecret = maasSecretsQuery.data
         ?.filter(isGeneratedMaaSSecret)
@@ -530,12 +519,16 @@ function AutoragConfigure({
   );
   const committedSourceUnavailable =
     committedMaaSSource?.kind === 'subscription' && committedMaaSSource.unavailable === true;
+  const reconfigureSourceResolutionPending =
+    isReconfigure && !committedMaaSSource && accessListsLoading;
   const reconfigureSourceResolutionFailed =
-    isReconfigure && !accessListsLoading && (!committedMaaSSource || committedSourceUnavailable);
+    isReconfigure &&
+    !reconfigureSourceResolutionPending &&
+    (!committedMaaSSource || committedSourceUnavailable);
   const reconfigureModelsPending =
     isReconfigure &&
     !reconfigureSourceResolutionFailed &&
-    (accessListsLoading || (Boolean(usableSourceForModels) && maasModelsLoading));
+    (reconfigureSourceResolutionPending || (Boolean(usableSourceForModels) && maasModelsLoading));
   const hasValidSelectedModelPair =
     Boolean(maasSecretName || maasSubscription) &&
     !committedSourceUnavailable &&

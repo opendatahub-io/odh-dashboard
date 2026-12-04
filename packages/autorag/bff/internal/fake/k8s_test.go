@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -59,5 +60,44 @@ func TestK8sClientPersistsLifecycleResources(t *testing.T) {
 	}
 	if _, err := client.GetResource(ctx, gvr, "ns", object.GetName()); !apierrors.IsNotFound(err) {
 		t.Fatalf("deleted resource error = %v, want NotFound", err)
+	}
+}
+
+func TestK8sClientTypedSecretReadsShareGenericResourceStore(t *testing.T) {
+	client := &K8sClient{}
+	ctx := context.Background()
+	object := &unstructured.Unstructured{Object: map[string]interface{}{
+		"apiVersion": "v1",
+		"kind":       "Secret",
+		"metadata": map[string]interface{}{
+			"name":      "generated-secret",
+			"namespace": "ns",
+		},
+		"type": "Opaque",
+		"stringData": map[string]interface{}{
+			"MAAS_API_KEY": "plain-text-key",
+		},
+	}}
+
+	if _, err := client.CreateResource(ctx, fakeSecretGVR, "ns", object); err != nil {
+		t.Fatal(err)
+	}
+	secret, err := client.GetSecret(ctx, "ns", "generated-secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(secret.Data["MAAS_API_KEY"]) != "plain-text-key" {
+		t.Fatalf("typed Secret data = %q, want stringData value", secret.Data["MAAS_API_KEY"])
+	}
+
+	secrets, err := client.GetSecrets(ctx, "ns")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(secrets) != 1 || secrets[0].Name != "generated-secret" {
+		t.Fatalf("typed Secret list = %#v, want generated Secret", secrets)
+	}
+	if secrets[0].Type != corev1.SecretTypeOpaque {
+		t.Fatalf("typed Secret type = %q, want %q", secrets[0].Type, corev1.SecretTypeOpaque)
 	}
 }

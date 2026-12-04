@@ -3,6 +3,8 @@ package models
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
+	"strings"
 
 	plsvc "github.com/opendatahub-io/odh-dashboard/packages/autox-core/services/pipelines"
 )
@@ -84,6 +86,14 @@ func (r *CreateAutoRAGRunRequest) UnmarshalJSON(data []byte) error {
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(data, &fields); err != nil {
 		return err
+	}
+	for key := range fields {
+		switch {
+		case strings.EqualFold(key, "maas_secret_name") && key != "maas_secret_name":
+			return fmt.Errorf("field %q must use the canonical name %q", key, "maas_secret_name")
+		case strings.EqualFold(key, "maas_subscription") && key != "maas_subscription":
+			return fmt.Errorf("field %q must use the canonical name %q", key, "maas_subscription")
+		}
 	}
 	*r = CreateAutoRAGRunRequest(decoded)
 	_, r.MaaSSecretNamePresent = fields["maas_secret_name"]

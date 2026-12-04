@@ -6,6 +6,8 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/julienschmidt/httprouter"
@@ -151,6 +153,61 @@ func TestMaaSModelsHandlerRejectsBothSources(t *testing.T) {
 	)
 	req = req.WithContext(context.WithValue(req.Context(), constants.NamespaceHeaderParameterKey, "ns"))
 	rr := httptest.NewRecorder()
+	handler.MaaSModelsHandler(rr, req, httprouter.Params{})
+	assert.Equal(t, http.StatusBadRequest, rr.Code)
+}
+
+func TestMaaSModelsHandlerRejectsBlankOrMixedSourceSelectors(t *testing.T) {
+	tests := []struct {
+		name string
+		path string
+	}{
+		{name: "blank subscription", path: "/api/v1/maas/models?subscription=%20"},
+		{name: "blank subscription alongside manual Secret", path: "/api/v1/maas/models?secretName=manual&subscription=%20"},
+		{name: "blank manual Secret", path: "/api/v1/maas/models?secretName="},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			handler := &MaaSHandler{
+				logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+				repo:   new(mockMaaSRepo),
+			}
+			req := httptest.NewRequest(http.MethodGet, test.path, nil)
+			req = req.WithContext(context.WithValue(req.Context(), constants.NamespaceHeaderParameterKey, "ns"))
+			rr := httptest.NewRecorder()
+
+			handler.MaaSModelsHandler(rr, req, httprouter.Params{})
+
+			assert.Equal(t, http.StatusBadRequest, rr.Code)
+		})
+	}
+}
+
+func TestMaaSModelsHandlerCountsSubscriptionCharacters(t *testing.T) {
+	subscription := strings.Repeat("é", 253)
+	repo := new(mockMaaSRepo)
+	repo.On("GetMaaSModelsForSubscription", mock.Anything, "ns", subscription).Return(&models.MaaSModelsData{}, nil).Once()
+	handler := &MaaSHandler{
+		logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		repo:   repo,
+	}
+	values := url.Values{"subscription": []string{subscription}}
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/maas/models?"+values.Encode(), nil)
+	req = req.WithContext(context.WithValue(req.Context(), constants.NamespaceHeaderParameterKey, "ns"))
+	rr := httptest.NewRecorder()
+	handler.MaaSModelsHandler(rr, req, httprouter.Params{})
+	assert.Equal(t, http.StatusOK, rr.Code)
+	repo.AssertExpectations(t)
+
+	tooLong := strings.Repeat("é", 254)
+	tooLongValues := url.Values{"subscription": []string{tooLong}}
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/maas/models?"+tooLongValues.Encode(), nil)
+	req = req.WithContext(context.WithValue(req.Context(), constants.NamespaceHeaderParameterKey, "ns"))
+	rr = httptest.NewRecorder()
+	handler = &MaaSHandler{
+		logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		repo:   new(mockMaaSRepo),
+	}
 	handler.MaaSModelsHandler(rr, req, httprouter.Params{})
 	assert.Equal(t, http.StatusBadRequest, rr.Code)
 }

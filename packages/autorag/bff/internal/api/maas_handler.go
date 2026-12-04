@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/julienschmidt/httprouter"
 	"github.com/opendatahub-io/autorag-library/bff/internal/constants"
@@ -39,24 +40,36 @@ func (h *MaaSHandler) MaaSModelsHandler(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 
-	secretName := r.URL.Query().Get("secretName")
-	subscriptionName := strings.TrimSpace(r.URL.Query().Get("subscription"))
-	if (secretName == "") == (subscriptionName == "") {
+	query := r.URL.Query()
+	_, hasSecretName := query["secretName"]
+	_, hasSubscription := query["subscription"]
+	if hasSecretName == hasSubscription {
 		badRequestResponse(h.logger, w, r, "provide exactly one of query parameters: secretName or subscription")
 		return
 	}
 
 	var (
-		data *models.MaaSModelsData
-		err  error
+		data             *models.MaaSModelsData
+		err              error
+		subscriptionName string
 	)
-	if subscriptionName != "" {
-		if len(subscriptionName) > 253 {
+	if hasSubscription {
+		subscriptionName = strings.TrimSpace(query.Get("subscription"))
+		if subscriptionName == "" {
+			badRequestResponse(h.logger, w, r, "subscription must contain a non-whitespace value")
+			return
+		}
+		if utf8.RuneCountInString(subscriptionName) > 253 {
 			badRequestResponse(h.logger, w, r, "subscription must be at most 253 characters")
 			return
 		}
 		data, err = h.repo.GetMaaSModelsForSubscription(ctx, namespace, subscriptionName)
 	} else {
+		secretName := query.Get("secretName")
+		if secretName == "" {
+			badRequestResponse(h.logger, w, r, "secretName must contain a non-empty value")
+			return
+		}
 		if err := kubernetes.ValidateResourceName("secretName", secretName); err != nil {
 			badRequestResponse(h.logger, w, r, "invalid secretName: must be a valid DNS-1123 subdomain (lowercase alphanumeric, '-', or '.', start/end with alphanumeric, max 253 chars)")
 			return

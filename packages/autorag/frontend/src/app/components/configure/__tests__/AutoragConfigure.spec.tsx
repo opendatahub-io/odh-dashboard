@@ -629,7 +629,58 @@ describe('AutoragConfigure', () => {
       expect(mockNotificationWarning).not.toHaveBeenCalled();
     });
 
+    it('should preserve a manual Secret when its name matches a subscription Secret name', async () => {
+      mockUseMaaSSubscriptionsQuery.mockReturnValue({
+        data: {
+          subscriptions: [
+            {
+              name: 'enterprise',
+              displayName: 'Enterprise',
+              secretName: 'maas-secret',
+            },
+          ],
+        },
+        isLoading: false,
+        isFetching: false,
+        isError: false,
+        isSuccess: true,
+      } as unknown as ReturnType<typeof useMaaSSubscriptionsQuery>);
+      mockUseSecretsQuery.mockReturnValue({
+        data: [{ uuid: 'maas-secret', name: 'maas-secret', type: 'maas' }],
+        isLoading: false,
+        isFetching: false,
+        isError: false,
+        refetch: jest.fn().mockResolvedValue({
+          data: [{ uuid: 'maas-secret', name: 'maas-secret', type: 'maas' }],
+        }),
+      } as unknown as ReturnType<typeof useSecretsQuery>);
+
+      renderWithInitialValues(
+        {
+          maas_secret_name: 'maas-secret',
+          generation_models: ['available-generation'],
+          embedding_models: ['available-embedding'],
+        },
+        undefined,
+        true,
+      );
+
+      await waitFor(() => {
+        expect(getLatestFormValues().maas_secret_name).toBe('maas-secret');
+        expect(getLatestFormValues().maas_subscription).toBe('');
+      });
+    });
+
     it('should reconcile later form changes against the same loaded MaaS result', async () => {
+      mockUseSecretsQuery.mockReturnValue({
+        data: [{ uuid: 'maas-secret', name: 'maas-secret', type: 'maas' }],
+        isLoading: false,
+        isFetching: false,
+        isError: false,
+        refetch: jest.fn().mockResolvedValue({
+          data: [{ uuid: 'maas-secret', name: 'maas-secret', type: 'maas' }],
+        }),
+      } as unknown as ReturnType<typeof useSecretsQuery>);
       renderWithInitialValues(
         {
           maas_secret_name: 'maas-secret',
@@ -1922,6 +1973,59 @@ describe('AutoragConfigure', () => {
       expect(screen.getByTestId('maas-models-loading')).toBeInTheDocument();
       expect(screen.queryByTestId('select-models-button')).not.toBeInTheDocument();
       expect(screen.queryByText('Selected models')).not.toBeInTheDocument();
+    });
+
+    it('should keep a resolved manual source available while subscriptions are loading', async () => {
+      mockUseMaaSSubscriptionsQuery.mockReturnValue({
+        data: undefined,
+        isLoading: true,
+        isFetching: true,
+        isError: false,
+        isSuccess: false,
+      } as unknown as ReturnType<typeof useMaaSSubscriptionsQuery>);
+      mockUseSecretsQuery.mockReturnValue({
+        data: [{ uuid: 'maas-secret', name: 'maas-secret', type: 'maas' }],
+        isLoading: false,
+        isFetching: false,
+        isError: false,
+        refetch: jest.fn().mockResolvedValue({
+          data: [{ uuid: 'maas-secret', name: 'maas-secret', type: 'maas' }],
+        }),
+      } as unknown as ReturnType<typeof useSecretsQuery>);
+      mockUseMaaSModelsQuery.mockReturnValue({
+        data: {
+          models: [
+            { id: 'generation-model', ready: true },
+            { id: 'embedding-model', ready: true },
+          ],
+        },
+        isLoading: false,
+        isFetching: false,
+        isError: false,
+        isSuccess: true,
+      } as unknown as ReturnType<typeof useMaaSModelsQuery>);
+
+      renderWithInitialValues(
+        {
+          maas_secret_name: 'maas-secret',
+          input_data_secret_name: 'Test Secret 1',
+          input_data_bucket_name: 'test-bucket-1',
+          input_data_keys: ['input.txt'],
+          test_data_secret_name: 'Test Secret 1',
+          test_data_bucket_name: 'test-bucket-1',
+          test_data_key: 'eval.json',
+          generation_models: ['generation-model'],
+          embedding_models: ['embedding-model'],
+        },
+        undefined,
+        true,
+      );
+
+      await waitFor(() => {
+        expect(screen.getByText('1 generation models')).toBeInTheDocument();
+        expect(screen.getByText('1 embedding models')).toBeInTheDocument();
+      });
+      expect(screen.queryByTestId('maas-models-loading')).not.toBeInTheDocument();
     });
 
     it('should show a reconfigure model error toast and button-only fallback after background failure', async () => {

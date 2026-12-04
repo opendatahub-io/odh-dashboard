@@ -538,6 +538,23 @@ func TestCreatePipelineRunHandlerRejectsBothMaaSSelectorsWhenOneIsEmpty(t *testi
 	repo.AssertExpectations(t)
 }
 
+func TestCreatePipelineRunHandlerRejectsNonCanonicalMaaSSelectorKeys(t *testing.T) {
+	h, repo := newTestPipelinesHandler()
+	req := pipelineRequestWithNamespace(
+		http.MethodPost,
+		"/api/v1/pipeline-runs",
+		"test-ns",
+		`{"maas_secret_name":"maas","MAAS_SUBSCRIPTION":""}`,
+	)
+	rr := httptest.NewRecorder()
+
+	h.CreatePipelineRunHandler(rr, req, httprouter.Params{})
+
+	assert.Equal(t, http.StatusBadRequest, rr.Code)
+	assert.Contains(t, rr.Body.String(), "canonical")
+	repo.AssertExpectations(t)
+}
+
 // ---------- TerminatePipelineRunHandler ----------
 
 func TestTerminatePipelineRunHandler(t *testing.T) {

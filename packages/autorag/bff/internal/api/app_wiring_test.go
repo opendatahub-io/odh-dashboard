@@ -11,6 +11,7 @@ import (
 	"io"
 	"log/slog"
 	"math/big"
+	"strings"
 	"testing"
 	"time"
 
@@ -19,6 +20,7 @@ import (
 	maas "github.com/opendatahub-io/autorag-library/bff/internal/integrations/maas"
 	"github.com/opendatahub-io/autorag-library/bff/internal/models"
 	"github.com/opendatahub-io/autorag-library/bff/internal/repositories"
+	corek8s "github.com/opendatahub-io/odh-dashboard/packages/autox-core/services/kubernetes"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -149,6 +151,66 @@ func TestNewAppMockMaaSClientDisablesResponsesFactory(t *testing.T) {
 	}
 	if err.Error() != "MaaS Responses are unavailable with the mock MaaS client" {
 		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestNewAppMockMaaSSubscriptionRunsUseMockGatewayAndTypedSecrets(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	app, err := NewApp(config.EnvConfig{
+		AuthMethod:                 config.AuthMethodDisabled,
+		DevMode:                    true,
+		MockK8sClient:              true,
+		MockMaaSClient:             true,
+		MockPipelineServerClient:   true,
+		MockS3Client:               true,
+		AutoRAGPipelineNamePrefix:  "documents-rag-optimization-pipeline",
+		IndexingPipelineNamePrefix: "documents-indexing-pipeline",
+	}, logger)
+	if err != nil {
+		t.Fatalf("failed to create app: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := app.Shutdown(); err != nil {
+			t.Errorf("failed to shut down app: %v", err)
+		}
+	})
+
+	ctx := corek8s.ContextWithIdentity(context.Background(), &corek8s.RequestIdentity{
+		UserID: "fake-user@example.com",
+	})
+	request := models.CreateAutoRAGRunRequest{
+		DisplayName:         "mock-subscription-run",
+		TestDataSecretName:  "data-connection",
+		TestDataBucketName:  "autorag-data",
+		TestDataKey:         "eval.json",
+		InputDataSecretName: "data-connection",
+		InputDataBucketName: "autorag-data",
+		InputDataKeys:       []string{"documents"},
+		MaaSSubscription:    "default-subscription",
+		DBSecretName:        "vector-db",
+		EmbeddingsModels:    []string{"embedding-model"},
+		GenerationModels:    []string{"granite-3-8b-instruct"},
+	}
+
+	for run := 0; run < 2; run++ {
+		if _, err := app.pipelines.repo.CreateRun(ctx, "my-project", request); err != nil {
+			t.Fatalf("subscription run %d failed: %v", run+1, err)
+		}
+	}
+
+	secrets, err := app.k8sService.GetSecrets(ctx, "my-project")
+	if err != nil {
+		t.Fatalf("failed to list mock Secrets: %v", err)
+	}
+	foundGenerated := false
+	for _, secret := range secrets {
+		if strings.HasPrefix(secret.Name, "autorag-maas-") {
+			foundGenerated = true
+			break
+		}
+	}
+	if !foundGenerated {
+		t.Fatalf("mock Secret list did not include the generated subscription Secret: %#v", secrets)
 	}
 }
 

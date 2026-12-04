@@ -19,6 +19,7 @@ import (
 	"github.com/opendatahub-io/autorag-library/bff/internal/models"
 	kubernetes "github.com/opendatahub-io/odh-dashboard/packages/autox-core/services/kubernetes"
 	v1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -641,7 +642,7 @@ func (r *SubscriptionMaaSService) ensureLifecycleJournal(
 			},
 		},
 	})
-	if errors.Is(err, kubernetes.ErrConflict) {
+	if errors.Is(err, kubernetes.ErrConflict) || apierrors.IsAlreadyExists(err) {
 		_, readErr := r.readLifecycleJournal(ctx, namespace)
 		return readErr
 	}
@@ -918,10 +919,10 @@ func (r *SubscriptionMaaSService) updateLifecycleJournal(
 				maasLifecycleConfigMapName,
 				current.GetResourceVersion(),
 			)
-			if lastErr == nil || errors.Is(lastErr, kubernetes.ErrNotFound) {
+			if lastErr == nil || errors.Is(lastErr, kubernetes.ErrNotFound) || apierrors.IsNotFound(lastErr) {
 				return nil
 			}
-			if !errors.Is(lastErr, kubernetes.ErrConflict) {
+			if !isLifecycleJournalWriteRetryable(lastErr) {
 				return lastErr
 			}
 			continue
@@ -973,11 +974,18 @@ func (r *SubscriptionMaaSService) updateLifecycleJournal(
 		if lastErr == nil {
 			return nil
 		}
-		if !errors.Is(lastErr, kubernetes.ErrConflict) {
+		if !isLifecycleJournalWriteRetryable(lastErr) {
 			return lastErr
 		}
 	}
 	return lastErr
+}
+
+func isLifecycleJournalWriteRetryable(err error) bool {
+	return errors.Is(err, kubernetes.ErrConflict) ||
+		errors.Is(err, kubernetes.ErrNotFound) ||
+		apierrors.IsAlreadyExists(err) ||
+		apierrors.IsNotFound(err)
 }
 
 func (r *SubscriptionMaaSService) appendLifecycleRecord(
@@ -1378,6 +1386,9 @@ func (r *SubscriptionMaaSService) FinalizeSubscriptionSecret(ctx context.Context
 		// Do not revoke a key while Kubernetes cannot confirm which
 		// credential the shared Secret references.
 		r.logger.Warn("unable to verify generated MaaS Secret before previous-key revocation", "secret_name", rotation.SecretName)
+		retryCtx, retryCancel := maasCleanupContext(ctx)
+		r.appendPendingLifecycleRecord(retryCtx, rotation, rotation.PreviousKeyID)
+		retryCancel()
 		return
 	}
 	if current != nil && !rotationOwnsGeneratedSecret(current, rotation) {
@@ -1402,8 +1413,10 @@ func (r *SubscriptionMaaSService) FinalizeSubscriptionSecret(ctx context.Context
 		// annotation and credential-free journal make the failure retryable on
 		// the next rotation.
 		r.logger.Warn("failed to revoke previous MaaS subscription key", "secret_name", rotation.SecretName)
-		r.appendPendingLifecycleRecord(ctx, rotation, rotation.PreviousKeyID)
-		r.updateKeyLifecycleAnnotation(ctx, rotation, rotation.PreviousKeyID, false)
+		retryCtx, retryCancel := maasCleanupContext(ctx)
+		r.appendPendingLifecycleRecord(retryCtx, rotation, rotation.PreviousKeyID)
+		r.updateKeyLifecycleAnnotation(retryCtx, rotation, rotation.PreviousKeyID, false)
+		retryCancel()
 		return
 	}
 	r.updateKeyLifecycleAnnotation(ctx, rotation, rotation.PreviousKeyID, true)

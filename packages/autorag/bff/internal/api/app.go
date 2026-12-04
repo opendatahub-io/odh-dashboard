@@ -290,7 +290,13 @@ func NewApp(cfg config.EnvConfig, logger *slog.Logger) (*App, error) {
 	var gatewayResolver maas.GatewayHostResolver
 	// Local override mode has no downward-API namespace, but still needs the
 	// resolver so private MaaS gateway origins can be discovered and trusted.
-	if shouldConfigureMaaSGatewayResolver(cfg) {
+	if cfg.MockMaaSClient {
+		// The mock MaaS BFF advertises a subscription, so mock runs need the
+		// same resolver dependency as production subscription preparation.
+		gatewayResolver = &fake.GatewayHostResolver{
+			Origin: maas.MaaSOrigin{Host: "maas.example.com", Port: "443"},
+		}
+	} else if shouldConfigureMaaSGatewayResolver(cfg) {
 		gatewayConfig := maasConnectionConfig.GatewayResolverConfig()
 		gatewayConfig.RootCAPool = rootCAPoolProvider(maasRootCAPool)
 		gatewayResolver = maas.NewCachedGatewayHostResolver(maas.NewHTTPGatewayHostResolver(gatewayConfig))
