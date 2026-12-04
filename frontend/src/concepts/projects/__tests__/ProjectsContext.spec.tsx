@@ -96,6 +96,192 @@ describe('RHOAI ProjectsContextProvider working-project flag', () => {
     }
   });
 
+  it('should keep a recovered project when another watched project updates', async () => {
+    jest.useFakeTimers();
+    try {
+      watch([]);
+      const created = project('created-project');
+      mockGetProjects.mockResolvedValue([created]);
+      const tree = () => (
+        <RouterProjectsContextProvider>
+          <Consumer />
+        </RouterProjectsContextProvider>
+      );
+      const { rerender } = render(tree());
+
+      let resolved = false;
+      act(() => {
+        context.waitForProject('created-project').then(() => {
+          resolved = true;
+        });
+      });
+
+      await act(async () => {
+        jest.advanceTimersByTime(2200);
+        await Promise.resolve();
+      });
+      await act(async () => {
+        jest.advanceTimersByTime(400);
+        await Promise.resolve();
+      });
+      expect(resolved).toBe(true);
+
+      const other = project('other-project');
+      watch([other]);
+      rerender(tree());
+
+      expect(context.projects.map(({ metadata }) => metadata.name)).toEqual(
+        expect.arrayContaining(['created-project', 'other-project']),
+      );
+
+      const watchedCreated = project('created-project', 'Created from watch');
+      watch([watchedCreated, other]);
+      rerender(tree());
+      expect(context.projects).toEqual(expect.arrayContaining([watchedCreated, other]));
+      expect(
+        context.projects.filter(({ metadata }) => metadata.name === 'created-project'),
+      ).toHaveLength(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('should not resolve the fallback from a direct response that is not Active', async () => {
+    jest.useFakeTimers();
+    try {
+      watch([]);
+      const terminating = project('created-project', 'Created project', 'Terminating');
+      mockGetProjects.mockResolvedValue([terminating]);
+      render(
+        <RouterProjectsContextProvider>
+          <Consumer />
+        </RouterProjectsContextProvider>,
+      );
+
+      let resolved = false;
+      act(() => {
+        context.waitForProject('created-project').then(() => {
+          resolved = true;
+        });
+      });
+
+      await act(async () => {
+        jest.advanceTimersByTime(2200);
+        await Promise.resolve();
+      });
+      await act(async () => {
+        jest.advanceTimersByTime(400);
+        await Promise.resolve();
+      });
+
+      expect(mockGetProjects).toHaveBeenCalledTimes(1);
+      expect(resolved).toBe(false);
+      expect(context.projects.map(({ metadata }) => metadata.name)).not.toContain(
+        'created-project',
+      );
+      expect(context.nonActiveProjects.map(({ metadata }) => metadata.name)).toContain(
+        'created-project',
+      );
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('should use an Active refetched project when the watch has no Active phase', async () => {
+    jest.useFakeTimers();
+    try {
+      const stale = project('created-project');
+      delete stale.status;
+      watch([stale]);
+      const active = project('created-project');
+      mockGetProjects.mockResolvedValue([active]);
+      const tree = () => (
+        <RouterProjectsContextProvider>
+          <Consumer />
+        </RouterProjectsContextProvider>
+      );
+      const { rerender } = render(tree());
+
+      let resolved = false;
+      act(() => {
+        context.waitForProject('created-project').then(() => {
+          resolved = true;
+        });
+      });
+
+      await act(async () => {
+        jest.advanceTimersByTime(2200);
+        await Promise.resolve();
+      });
+      await act(async () => {
+        jest.advanceTimersByTime(400);
+        await Promise.resolve();
+      });
+
+      expect(resolved).toBe(true);
+      expect(context.projects).toEqual([active]);
+
+      watch([stale]);
+      rerender(tree());
+      expect(context.projects).toEqual([active]);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('should ignore a refetched project removed by the watch during the request', async () => {
+    jest.useFakeTimers();
+    try {
+      const existing = project('existing-project');
+      watch([existing]);
+      let resolveRefetch!: (projects: ProjectKind[]) => void;
+      mockGetProjects.mockReturnValue(
+        new Promise((promiseResolve) => {
+          resolveRefetch = promiseResolve;
+        }),
+      );
+      const tree = () => (
+        <RouterProjectsContextProvider>
+          <Consumer />
+        </RouterProjectsContextProvider>
+      );
+      const { rerender } = render(tree());
+
+      let resolved = false;
+      act(() => {
+        context.waitForProject('created-project').then(() => {
+          resolved = true;
+        });
+      });
+
+      await act(async () => {
+        jest.advanceTimersByTime(2200);
+        await Promise.resolve();
+      });
+      expect(mockGetProjects).toHaveBeenCalledTimes(1);
+
+      watch([]);
+      rerender(tree());
+
+      const created = project('created-project');
+      await act(async () => {
+        resolveRefetch([existing, created]);
+        await Promise.resolve();
+      });
+      await act(async () => {
+        jest.advanceTimersByTime(400);
+        await Promise.resolve();
+      });
+
+      expect(resolved).toBe(true);
+      const names = context.projects.map(({ metadata }) => metadata.name);
+      expect(names).toContain('created-project');
+      expect(names).not.toContain('existing-project');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   const enableUnifiedProjectSelector = () => {
     mockUseIsAreaAvailable.mockReturnValue({ status: true } as ReturnType<
       typeof useIsAreaAvailable
