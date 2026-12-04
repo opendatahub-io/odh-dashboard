@@ -12,6 +12,7 @@ import { useSearchParams } from 'react-router-dom';
 import { loadRemote } from '@module-federation/runtime';
 import { LazyCodeRefComponent } from '@odh-dashboard/plugin-core';
 import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
+import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 
 import { useTrackEvent } from '@odh-dashboard/analytics/react';
 import { MlflowTrackingEvents } from '@odh-dashboard/internal/concepts/mlflow/const';
@@ -33,6 +34,7 @@ import MLflowUnavailable from '../shared/MLflowUnavailable';
 import MLflowNotConfigured from '../shared/MLflowNotConfigured';
 import MlflowBreadcrumbs, { BreadcrumbEntry } from '../shared/MlflowBreadcrumbs';
 import LaunchMlflowButton from '../shared/LaunchMlflowButton';
+import { useTrackWorkingProjectChange } from '../shared/useTrackWorkingProjectChange';
 
 export type MlflowSkillRegistryWrapperProps = {
   basename: string;
@@ -46,6 +48,11 @@ const MlflowSkillRegistryPage: React.FC = () => {
   const isUnifiedProjectSelectorEnabled = useIsAreaAvailable(
     SupportedArea.UNIFIED_PROJECT_SELECTOR,
   ).status;
+  const { activeProject } = useWorkingProject();
+  const getProjectSwitchProperties = React.useCallback(
+    (projectName: string) => ({ projectName }),
+    [],
+  );
   const [reportedBreadcrumbs, setReportedBreadcrumbs] = React.useState<{
     workspace: string;
     breadcrumbs: BreadcrumbEntry[];
@@ -61,6 +68,14 @@ const MlflowSkillRegistryPage: React.FC = () => {
     loaded: mlflowLoaded,
     error: mlflowStatusError,
   } = useIsMlflowCRAvailable();
+
+  useTrackWorkingProjectChange({
+    projectName: activeProject?.name,
+    enabled: isUnifiedProjectSelectorEnabled,
+    trackEvent,
+    eventName: MlflowTrackingEvents.PROJECT_SWITCHED,
+    getEventProperties: getProjectSwitchProperties,
+  });
 
   const loadWrapper = useMemo(
     () => () =>

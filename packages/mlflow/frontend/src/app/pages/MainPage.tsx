@@ -22,7 +22,6 @@ import { ApplicationsPage, DashboardPopupIconButton } from '@odh-dashboard/ui-co
 import InvalidProject from '@odh-dashboard/ui-core/components/InvalidProject';
 import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import {
-  toProjectRouteLocation,
   updateProjectQueryParam,
   useWorkingProjectRouteSync,
 } from '@odh-dashboard/plugin-core/routing';
@@ -85,18 +84,7 @@ const MainPage: React.FC = () => {
   const workspace = isUnifiedProjectSelectorEnabled
     ? routeWorkspace || activeProject?.name
     : routeWorkspace || preferredNamespace?.name || filteredNamespaces[0]?.name || '';
-
-  const getProjectLocation = React.useCallback(
-    (projectName: string) =>
-      toProjectRouteLocation(
-        `${location.pathname}${updateProjectQueryParam(
-          location.search,
-          WORKSPACE_PARAM,
-          projectName,
-        )}${location.hash}`,
-      ),
-    [location.hash, location.pathname, location.search],
-  );
+  const getProjectPath = React.useCallback(() => location.pathname, [location.pathname]);
 
   useWorkingProjectRouteSync({
     activeProjectName: activeProject?.name,
@@ -104,7 +92,8 @@ const MainPage: React.FC = () => {
     projects: workingProjects,
     selectProject,
     enabled: isUnifiedProjectSelectorEnabled,
-    getProjectLocation: isUnifiedProjectSelectorEnabled ? getProjectLocation : undefined,
+    getProjectPath: isUnifiedProjectSelectorEnabled ? getProjectPath : undefined,
+    projectQueryParam: isUnifiedProjectSelectorEnabled ? WORKSPACE_PARAM : undefined,
     registerProjectRouteSync,
   });
 

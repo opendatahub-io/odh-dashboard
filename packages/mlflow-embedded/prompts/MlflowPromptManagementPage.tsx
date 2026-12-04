@@ -14,6 +14,7 @@ import { useSearchParams } from 'react-router-dom';
 import { loadRemote } from '@module-federation/runtime';
 import { LazyCodeRefComponent } from '@odh-dashboard/plugin-core';
 import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
+import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 
 // eslint-disable-next-line @odh-dashboard/no-restricted-imports
 import useIsMlflowCRAvailable from '@odh-dashboard/internal/concepts/mlflow/hooks/useIsMlflowCRAvailable';
@@ -38,6 +39,7 @@ import MLflowNotConfigured from '../shared/MLflowNotConfigured';
 import MlflowBreadcrumbs, { type BreadcrumbEntry } from '../shared/MlflowBreadcrumbs';
 import LaunchMlflowButton from '../shared/LaunchMlflowButton';
 import { PROMPT_MANAGEMENT_PAGE_TITLE } from '../shared/const';
+import { useTrackWorkingProjectChange } from '../shared/useTrackWorkingProjectChange';
 
 const MlflowPromptManagementPage: React.FC = () => {
   const trackEvent = useTrackEvent();
@@ -46,6 +48,7 @@ const MlflowPromptManagementPage: React.FC = () => {
   const isUnifiedProjectSelectorEnabled = useIsAreaAvailable(
     SupportedArea.UNIFIED_PROJECT_SELECTOR,
   ).status;
+  const { activeProject } = useWorkingProject();
   const [breadcrumbs, setBreadcrumbs] = React.useState<BreadcrumbEntry[]>([]);
   const {
     available: mlflowAvailable,
@@ -59,6 +62,21 @@ const MlflowPromptManagementPage: React.FC = () => {
     ? dashboardConfig.spec.globalMLflowNamespaces?.[0]
     : undefined;
   const isGlobalProject = !!globalNamespace && workspace === globalNamespace;
+  const getProjectSwitchProperties = React.useCallback(
+    (projectName: string) => ({
+      isGlobalProject: projectName === globalNamespace,
+      selectedProject: projectName,
+    }),
+    [globalNamespace],
+  );
+
+  useTrackWorkingProjectChange({
+    projectName: activeProject?.name,
+    enabled: isUnifiedProjectSelectorEnabled,
+    trackEvent,
+    eventName: 'Prompts global project changed',
+    getEventProperties: getProjectSwitchProperties,
+  });
 
   const loadWrapper = useMemo(
     () => () =>

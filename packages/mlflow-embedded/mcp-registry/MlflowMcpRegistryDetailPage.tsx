@@ -4,10 +4,7 @@ import { Navigate, useParams, useSearchParams } from 'react-router-dom';
 import { loadRemote } from '@module-federation/runtime';
 import { LazyCodeRefComponent, useExtensions } from '@odh-dashboard/plugin-core';
 import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
-import {
-  toProjectRouteLocation,
-  useWorkingProjectRouteSync,
-} from '@odh-dashboard/plugin-core/routing';
+import { useWorkingProjectRouteSync } from '@odh-dashboard/plugin-core/routing';
 import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import { isActionExtension } from '@odh-dashboard/plugin-core/extension-points';
 import { ExtensibleActions } from '@odh-dashboard/plugin-core/helpers/ui';
@@ -56,17 +53,14 @@ const MlflowMcpRegistryDetailPage: React.FC = () => {
     selectProject,
     registerProjectRouteSync,
   } = useWorkingProject();
-  const getProjectLocation = React.useCallback(
-    (projectName: string) => toProjectRouteLocation(mcpRegistryBaseRoute(projectName)),
-    [],
-  );
   useWorkingProjectRouteSync({
     activeProjectName: activeProject?.name,
     routeProjectName: workspace || undefined,
     projects: workingProjects,
     selectProject,
     enabled: isUnifiedProjectSelectorEnabled,
-    getProjectLocation: isUnifiedProjectSelectorEnabled ? getProjectLocation : undefined,
+    getProjectPath: isUnifiedProjectSelectorEnabled ? mcpRegistryBaseRoute : undefined,
+    preserveRouteState: false,
     registerProjectRouteSync,
   });
   const storedProject = getStoredPreferredProject(projects);

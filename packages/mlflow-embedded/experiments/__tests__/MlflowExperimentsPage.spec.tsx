@@ -1,6 +1,8 @@
 import * as React from 'react';
 import { fireEvent, screen } from '@testing-library/react';
 import useIsMlflowCRAvailable from '@odh-dashboard/internal/concepts/mlflow/hooks/useIsMlflowCRAvailable';
+import { useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
+import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import { renderWithTracking as render } from '../../shared/__tests__/TrackingProvider';
 import MlflowExperimentsPage, {
   MlflowExperimentWrapperProps,
@@ -24,6 +26,15 @@ jest.mock('@odh-dashboard/plugin-core', () => ({
     capturedWrapperProps = props;
     return null;
   },
+}));
+
+jest.mock('@odh-dashboard/plugin-core/areas', () => ({
+  SupportedArea: { UNIFIED_PROJECT_SELECTOR: 'unified-project-selector' },
+  useIsAreaAvailable: jest.fn(),
+}));
+
+jest.mock('@odh-dashboard/ui-core/context/WorkingProjectContext', () => ({
+  useWorkingProject: jest.fn(),
 }));
 
 jest.mock('@odh-dashboard/ui-core', () => ({
@@ -70,6 +81,8 @@ jest.mock('../../shared/MLflowNotConfigured', () => ({
 }));
 
 const mockUseIsMlflowCRAvailable = jest.mocked(useIsMlflowCRAvailable);
+const mockUseIsAreaAvailable = jest.mocked(useIsAreaAvailable);
+const mockUseWorkingProject = jest.mocked(useWorkingProject);
 
 const reportUnsupportedTab = (info: UnsupportedTabInfo) => {
   const onUnsupportedTab = capturedWrapperProps?.onUnsupportedTab;
@@ -84,6 +97,12 @@ describe('MlflowExperimentsPage', () => {
     jest.clearAllMocks();
     capturedWrapperProps = undefined;
     mockUseIsMlflowCRAvailable.mockReturnValue({ available: true, loaded: true, error: false });
+    mockUseIsAreaAvailable.mockReturnValue({ status: false } as ReturnType<
+      typeof useIsAreaAvailable
+    >);
+    mockUseWorkingProject.mockReturnValue({ activeProject: null } as ReturnType<
+      typeof useWorkingProject
+    >);
   });
 
   it('should lock the MLflow wrapper to the Model training workflow type', () => {
@@ -138,6 +157,35 @@ describe('MlflowExperimentsPage', () => {
     ]);
     expect(tracking.trackPageEvent).not.toHaveBeenCalled();
     expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  it('should track UPS active project changes', () => {
+    const tracking = { trackEvent: jest.fn(), trackPageEvent: jest.fn() };
+    mockUseIsAreaAvailable.mockReturnValue({ status: true } as ReturnType<
+      typeof useIsAreaAvailable
+    >);
+    mockUseWorkingProject.mockReturnValue({ activeProject: { name: 'my-project' } } as ReturnType<
+      typeof useWorkingProject
+    >);
+    expect(tracking.trackEvent).not.toHaveBeenCalled();
+
+    const { rerender } = render(<MlflowExperimentsPage />, tracking);
+    expect(tracking.trackEvent).not.toHaveBeenCalled();
+
+    rerender(<MlflowExperimentsPage />);
+    expect(tracking.trackEvent).not.toHaveBeenCalled();
+
+    expect(tracking.trackEvent).not.toHaveBeenCalled();
+
+    mockUseWorkingProject.mockReturnValue({
+      activeProject: { name: 'other-project' },
+    } as ReturnType<typeof useWorkingProject>);
+    rerender(<MlflowExperimentsPage />);
+
+    expect(tracking.trackEvent).toHaveBeenCalledTimes(1);
+    expect(tracking.trackEvent).toHaveBeenCalledWith('MLflow Project Switched', {
+      projectName: 'other-project',
+    });
   });
 
   describe('onUnsupportedTab', () => {

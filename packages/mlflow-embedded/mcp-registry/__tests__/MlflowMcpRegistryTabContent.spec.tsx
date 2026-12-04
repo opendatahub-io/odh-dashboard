@@ -123,7 +123,8 @@ describe('MlflowMcpRegistryTabContent', () => {
         activeProjectName: 'project-a',
         routeProjectName: 'project-a',
         enabled: true,
-        getProjectLocation: expect.any(Function),
+        getProjectPath: expect.any(Function),
+        preserveRouteState: false,
       }),
     );
   });
@@ -136,7 +137,8 @@ describe('MlflowMcpRegistryTabContent', () => {
     expect(mockUseWorkingProjectRouteSync).toHaveBeenCalledWith(
       expect.objectContaining({
         enabled: false,
-        getProjectLocation: undefined,
+        getProjectPath: undefined,
+        preserveRouteState: false,
       }),
     );
   });

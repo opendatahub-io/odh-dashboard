@@ -206,7 +206,23 @@ describe('WorkspaceRouteLoader', () => {
       } as ReturnType<typeof useWorkingProject>);
     });
 
-    it('should show the no-projects state for a stale workspace when UPS is enabled and no projects are accessible', () => {
+    it('should render the invalid-project state for an unknown workspace', () => {
+      renderLoader(
+        projects,
+        { getRedirectPath },
+        () => <div data-testid="page" />,
+        '/agent-traces?workspace=stale-project',
+      );
+
+      expect(screen.getByText('Project not found')).toBeInTheDocument();
+      expect(screen.getByTestId('invalid-project')).toHaveTextContent(
+        'Project stale-project was not found.',
+      );
+      expect(screen.queryByTestId('no-projects')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('page')).not.toBeInTheDocument();
+    });
+
+    it('should show the no-projects state for a stale workspace when no projects are accessible', () => {
       mockUseWorkingProject.mockReturnValue({
         projects: [],
         activeProject: null,
