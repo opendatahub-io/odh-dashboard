@@ -109,20 +109,26 @@ func (r *K8sRepository) GetFilteredSecretsByProvider(
 	if err != nil {
 		return nil, fmt.Errorf("error fetching secrets from namespace %s: %w", namespace, err)
 	}
-	var filtered []kubernetes.SecretInfo
+	filtered := make([]kubernetes.SecretInfo, 0, len(secretInfos))
+	for _, secret := range secretInfos {
+		if secret.Annotations[maasRollbackSnapshotAnnotation] == maasRollbackSnapshotValue {
+			continue
+		}
+		filtered = append(filtered, secret)
+	}
 	switch secretType {
 	case "":
-		filtered = secretInfos
+		// Keep all non-lifecycle Secrets for unfiltered callers.
 	case "storage":
-		filtered = kubernetes.FilterSecretInfos(secretInfos, storageTypeRequiredKeys)
+		filtered = kubernetes.FilterSecretInfos(filtered, storageTypeRequiredKeys)
 	case "ogx":
-		filtered = kubernetes.FilterSecretInfos(secretInfos, ogxTypeRequiredKeys)
+		filtered = kubernetes.FilterSecretInfos(filtered, ogxTypeRequiredKeys)
 	case "maas":
-		filtered = kubernetes.FilterSecretInfos(secretInfos, maasTypeRequiredKeys)
+		filtered = kubernetes.FilterSecretInfos(filtered, maasTypeRequiredKeys)
 	case "vector-db":
-		filtered = filterVectorDBSecretInfos(secretInfos)
+		filtered = filterVectorDBSecretInfos(filtered)
 	case "database":
-		filtered = filterDatabaseSecretInfos(secretInfos, provider)
+		filtered = filterDatabaseSecretInfos(filtered, provider)
 	default:
 		return nil, fmt.Errorf("invalid secret type: %s", secretType)
 	}
@@ -140,8 +146,13 @@ func (r *K8sRepository) GetFilteredSecretsByProvider(
 		if secretType == "maas" {
 			annotations = secret.Annotations
 		}
-		if annotations[maasGeneratedAnnotation] == "true" {
+		generated := annotations[maasGeneratedAnnotation] == maasGeneratedValue
+		if generated {
 			generatedBy = "autorag"
+		}
+		maasSubscription := ""
+		if generated {
+			maasSubscription = annotations[maasSubscriptionAnnotation]
 		}
 		result = append(result, models.SecretListItem{
 			UUID:              secret.UUID,
@@ -152,7 +163,7 @@ func (r *K8sRepository) GetFilteredSecretsByProvider(
 			DisplayName:       secret.DisplayName,
 			Description:       secret.Description,
 			GeneratedBy:       generatedBy,
-			MaaSSubscription:  annotations[maasSubscriptionAnnotation],
+			MaaSSubscription:  maasSubscription,
 		})
 	}
 

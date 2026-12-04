@@ -130,9 +130,10 @@ describe('MaaSConnectionModal', () => {
     await waitFor(() => {
       expect(
         screen.getByText(
-          'The connection was added, but AutoRAG could not select it. Choose Add other model access again to retry selection.',
+          'The connection was added, but AutoRAG could not select it. Retry selection.',
         ),
       ).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Retry selection' })).toBeInTheDocument();
     });
     expect(createSecretMock).toHaveBeenCalledTimes(1);
     expect(onCloseMock).not.toHaveBeenCalled();

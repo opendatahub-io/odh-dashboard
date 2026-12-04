@@ -1,6 +1,7 @@
 package models
 
 import (
+	"bytes"
 	"encoding/json"
 
 	plsvc "github.com/opendatahub-io/odh-dashboard/packages/autox-core/services/pipelines"
@@ -65,6 +66,33 @@ type CreateAutoRAGRunRequest struct {
 	OptimizationMetric         string   `json:"optimization_metric,omitempty"`
 	DBSecretName               string   `json:"db_secret_name"`
 	OptimizationMaxRagPatterns *int     `json:"optimization_max_rag_patterns,omitempty"`
+	MaaSSecretNamePresent      bool     `json:"-"`
+	MaaSSubscriptionPresent    bool     `json:"-"`
+}
+
+// UnmarshalJSON preserves selector-property presence so the handler can enforce
+// the OpenAPI one-of contract even when one of the supplied selector values is
+// an empty string.
+func (r *CreateAutoRAGRunRequest) UnmarshalJSON(data []byte) error {
+	type requestAlias CreateAutoRAGRunRequest
+	var decoded requestAlias
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&decoded); err != nil {
+		return err
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return err
+	}
+	*r = CreateAutoRAGRunRequest(decoded)
+	_, r.MaaSSecretNamePresent = fields["maas_secret_name"]
+	_, r.MaaSSubscriptionPresent = fields["maas_subscription"]
+	return nil
+}
+
+func (r CreateAutoRAGRunRequest) HasBothMaaSSelectors() bool {
+	return r.MaaSSecretNamePresent && r.MaaSSubscriptionPresent
 }
 
 // CreateIndexingPipelineRunRequest is the BFF-level input for creating a documents-indexing-pipeline run.

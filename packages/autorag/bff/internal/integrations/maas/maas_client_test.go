@@ -730,6 +730,46 @@ func TestMaaSBFFClientSubscriptionAndModelRequests(t *testing.T) {
 	assert.Equal(t, "user-token", requests[1].header)
 }
 
+func TestMaaSBFFClientRejectsMissingDiscoveryEnvelopes(t *testing.T) {
+	tests := []struct {
+		name string
+		path string
+		call func(*MaaSBFFClient) error
+	}{
+		{
+			name: "subscriptions",
+			path: "/api/v1/subscriptions",
+			call: func(client *MaaSBFFClient) error {
+				_, err := client.ListSubscriptions(bffClientTestContext())
+				return err
+			},
+		},
+		{
+			name: "models",
+			path: "/api/v1/models",
+			call: func(client *MaaSBFFClient) error {
+				_, err := client.ListModels(bffClientTestContext())
+				return err
+			},
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			client := NewMaaSBFFClient(MaaSBFFClientConfig{
+				HTTPClient: &http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+					assert.Equal(t, test.path, request.URL.Path)
+					return &http.Response{
+						StatusCode: http.StatusOK,
+						Body:       io.NopCloser(strings.NewReader(`{}`)),
+						Header:     make(http.Header),
+					}, nil
+				})},
+			})
+			assert.ErrorIs(t, test.call(client), ErrMaaSBFFInvalidResponse)
+		})
+	}
+}
+
 func TestMaaSBFFClientKeyLifecycle(t *testing.T) {
 	var createRequest map[string]any
 	var revokePath string

@@ -106,7 +106,7 @@ func (m *mockK8sService) DeleteResource(ctx context.Context, gvr schema.GroupVer
 	if m.deleteResourceFn != nil {
 		return m.deleteResourceFn(ctx, gvr, namespace, name)
 	}
-	return nil
+	return fmt.Errorf("guarded delete callback is not configured")
 }
 func (m *mockK8sService) DeleteResourceWithResourceVersion(
 	ctx context.Context,
@@ -396,6 +396,37 @@ func TestGetFilteredSecrets(t *testing.T) {
 		assert.Equal(t, "autorag", result[0].GeneratedBy)
 		assert.Equal(t, "enterprise", result[0].MaaSSubscription)
 		assert.Equal(t, "[REDACTED]", result[0].Data["MAAS_API_KEY"])
+	})
+
+	t.Run("hides rollback snapshots and does not infer subscription metadata for manual secrets", func(t *testing.T) {
+		live := maasSecret("live")
+		live.Annotations = map[string]string{
+			maasGeneratedAnnotation:    maasGeneratedValue,
+			maasSubscriptionAnnotation: "enterprise",
+		}
+		snapshot := maasSecret("snapshot")
+		snapshot.Annotations = map[string]string{
+			maasGeneratedAnnotation:        maasGeneratedValue,
+			maasSubscriptionAnnotation:     "enterprise",
+			maasRollbackSnapshotAnnotation: maasRollbackSnapshotValue,
+		}
+		manual := maasSecret("manual")
+		manual.Annotations = map[string]string{
+			maasSubscriptionAnnotation: "stale",
+		}
+		k8s := &mockK8sService{
+			getSecretInfosFn: func(context.Context, string) ([]kubernetes.SecretInfo, error) {
+				return []kubernetes.SecretInfo{live, snapshot, manual}, nil
+			},
+		}
+
+		result, err := repo.GetFilteredSecrets(k8s, context.Background(), "ns", "maas")
+		require.NoError(t, err)
+		require.Len(t, result, 2)
+		assert.Equal(t, "live", result[0].Name)
+		assert.Equal(t, "enterprise", result[0].MaaSSubscription)
+		assert.Equal(t, "manual", result[1].Name)
+		assert.Empty(t, result[1].MaaSSubscription)
 	})
 
 	t.Run("vector-db type is a deduplicated union and redacts credentials", func(t *testing.T) {

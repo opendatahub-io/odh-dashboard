@@ -76,6 +76,8 @@ type AutoragConfigurePageProps = {
   preserveInitialDatabaseSecret?: boolean;
   /** Keeps reconfigure submission disabled while deferred connection lists are unresolved. */
   deferredSecretsReady?: boolean;
+  /** Per-resource readiness for restored connection values during reconfigure. */
+  deferredSecretReadiness?: DeferredSecretReadiness;
   /** Starts deferred reconfigure connection lookups when the configure step is entered. */
   onConfigureStepChange?: (isConfigureStep: boolean) => void;
   /** When reconfiguring, the run ID of the source run (used for cancel navigation). */
@@ -84,12 +86,19 @@ type AutoragConfigurePageProps = {
   sourceRunName?: string;
 };
 
+export type DeferredSecretReadiness = {
+  storage: boolean;
+  maas: boolean;
+  database: boolean;
+};
+
 function AutoragConfigurePage({
   initialValues,
   initialInputDataSecret,
   initialDatabaseSecret,
   preserveInitialDatabaseSecret,
   deferredSecretsReady,
+  deferredSecretReadiness,
   onConfigureStepChange,
   sourceRunId,
   sourceRunName,
@@ -150,12 +159,31 @@ function AutoragConfigurePage({
     control: form.control,
     name: createFields,
   });
+  const [inputDataSecretName, maasSecretName, maasSubscription, databaseSecretName] = useWatch({
+    control: form.control,
+    name: ['input_data_secret_name', 'maas_secret_name', 'maas_subscription', 'db_secret_name'],
+  });
 
   const [step, setStep] = useState<'create' | 'configure'>('create');
   const [maasModelsReady, setMaaSModelsReady] = useState(false);
   const [databaseSecret, setDatabaseSecret] = useState<SecretSelection | undefined>(
     initialDatabaseSecret,
   );
+  const readiness = deferredSecretReadiness ?? {
+    storage: deferredSecretsReady !== false,
+    maas: deferredSecretsReady !== false,
+    database: deferredSecretsReady !== false,
+  };
+  const storageSelectionChanged = inputDataSecretName !== initialFormValues.input_data_secret_name;
+  const maasSelectionChanged =
+    maasSecretName !== initialFormValues.maas_secret_name ||
+    maasSubscription !== initialFormValues.maas_subscription;
+  const databaseSelectionChanged = databaseSecretName !== initialFormValues.db_secret_name;
+  const deferredSecretsBlocked =
+    Boolean(sourceRunId) &&
+    ((!readiness.storage && !storageSelectionChanged) ||
+      (!readiness.maas && !maasSelectionChanged) ||
+      (!readiness.database && !databaseSelectionChanged));
   useEffect(() => {
     if (!sourceRunId || !initialDatabaseSecret) {
       return;
@@ -394,7 +422,7 @@ function AutoragConfigurePage({
             form.formState.isSubmitting ||
             !maasModelsReady ||
             Boolean(databaseSecret?.invalid) ||
-            deferredSecretsReady === false
+            deferredSecretsBlocked
           }
           isLoading={form.formState.isSubmitting}
           spinnerAriaValueText="Submitting"

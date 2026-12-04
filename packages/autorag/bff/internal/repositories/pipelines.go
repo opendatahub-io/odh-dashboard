@@ -474,6 +474,9 @@ func ValidateCreateAutoRAGRunRequest(req models.CreateAutoRAGRunRequest) error {
 	}
 	hasMaaSSecret := strings.TrimSpace(req.MaaSSecretName) != ""
 	hasMaaSSubscription := strings.TrimSpace(req.MaaSSubscription) != ""
+	if req.HasBothMaaSSelectors() {
+		return NewValidationError("provide exactly one of maas_secret_name or maas_subscription")
+	}
 	if !hasMaaSSecret && !hasMaaSSubscription {
 		missing = append(missing, "maas_secret_name or maas_subscription")
 	}

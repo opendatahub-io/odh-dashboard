@@ -353,6 +353,7 @@ func TestPrepareSubscriptionSecretRecordsFailedRevocationWithoutExistingSecret(t
 
 func TestPrepareSubscriptionSecretStopsBeforeKeyCreationWhenJournalUnavailable(t *testing.T) {
 	createCalled := false
+	journalErr := errors.New("journal unavailable")
 	k8s := &mockK8sService{
 		getResourceFn: func(context.Context, schema.GroupVersionResource, string, string) (*unstructured.Unstructured, error) {
 			return nil, nil
@@ -364,7 +365,7 @@ func TestPrepareSubscriptionSecretStopsBeforeKeyCreationWhenJournalUnavailable(t
 			_ *unstructured.Unstructured,
 		) (*unstructured.Unstructured, error) {
 			if gvr.Resource == "configmaps" {
-				return nil, errors.New("journal unavailable")
+				return nil, journalErr
 			}
 			return nil, nil
 		},
@@ -384,7 +385,7 @@ func TestPrepareSubscriptionSecretStopsBeforeKeyCreationWhenJournalUnavailable(t
 	)
 
 	_, err := repo.PrepareSubscriptionSecret(context.Background(), "ns", "enterprise")
-	require.Error(t, err)
+	require.ErrorIs(t, err, journalErr)
 	assert.False(t, createCalled)
 }
 
@@ -535,14 +536,16 @@ func TestRollbackJournalRestoresSnapshotAndCleansUp(t *testing.T) {
 				"metadata": map[string]interface{}{"resourceVersion": "8"},
 			}}, nil
 		},
-		deleteResourceFn: func(
+		deleteResourceWithVersionFn: func(
 			_ context.Context,
 			gvr schema.GroupVersionResource,
 			_,
 			name string,
+			resourceVersion string,
 		) error {
 			if gvr.Resource == "secrets" && name == snapshot.Name {
 				deletedSnapshot = true
+				assert.Equal(t, "5", resourceVersion)
 			}
 			return nil
 		},
@@ -814,7 +817,10 @@ func TestRetryPendingRevocations(t *testing.T) {
 			var patch map[string]interface{}
 			require.NoError(t, json.Unmarshal(data, &patch))
 			annotations := patch["metadata"].(map[string]interface{})["annotations"].(map[string]interface{})
-			assert.Nil(t, annotations[maasPendingRevocationsAnnotation])
+			pendingValue, pendingPresent := annotations[maasPendingRevocationsAnnotation]
+			require.True(t, pendingPresent)
+			assert.Nil(t, pendingValue)
+			assert.Equal(t, `["old-key"]`, annotations[maasRevokedKeysAnnotation])
 			return &unstructured.Unstructured{Object: map[string]interface{}{
 				"metadata": map[string]interface{}{"resourceVersion": "8"},
 			}}, nil
@@ -841,8 +847,9 @@ func TestRetryPendingRevocations(t *testing.T) {
 
 func TestRollbackSubscriptionSecretDeletesNewSecretAndRevokesKey(t *testing.T) {
 	current := &v1.Secret{ObjectMeta: metav1.ObjectMeta{
-		Name:      SubscriptionSecretName("enterprise"),
-		Namespace: "ns",
+		Name:            SubscriptionSecretName("enterprise"),
+		Namespace:       "ns",
+		ResourceVersion: "9",
 		Annotations: map[string]string{
 			maasGeneratedAnnotation:    maasGeneratedValue,
 			maasSubscriptionAnnotation: "enterprise",
@@ -858,7 +865,14 @@ func TestRollbackSubscriptionSecretDeletesNewSecretAndRevokesKey(t *testing.T) {
 			getSecretFn: func(context.Context, string, string) (*v1.Secret, error) {
 				return current.DeepCopy(), nil
 			},
-			deleteResourceFn: func(context.Context, schema.GroupVersionResource, string, string) error {
+			deleteResourceWithVersionFn: func(
+				_ context.Context,
+				_ schema.GroupVersionResource,
+				_,
+				_,
+				resourceVersion string,
+			) error {
+				assert.Equal(t, "9", resourceVersion)
 				deleted = true
 				return nil
 			},

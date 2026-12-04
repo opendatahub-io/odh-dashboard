@@ -74,10 +74,18 @@ func TestServiceAcquireLeaseCoordinatesOwners(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() {
+		_ = first.Release(ctx)
+	})
 	if !first.Healthy() {
 		t.Fatal("newly acquired Lease should be healthy")
 	}
-	_, err = service.AcquireLease(ctx, "my-ns", "test-lease", "second", 90*time.Millisecond)
+	unexpectedSecond, err := service.AcquireLease(ctx, "my-ns", "test-lease", "second", 90*time.Millisecond)
+	if unexpectedSecond != nil {
+		t.Cleanup(func() {
+			_ = unexpectedSecond.Release(ctx)
+		})
+	}
 	if !errors.Is(err, ErrLeaseHeld) {
 		t.Fatalf("second owner error = %v, want ErrLeaseHeld", err)
 	}
@@ -113,13 +121,27 @@ func TestServiceAcquireLeaseUsesOwnershipMetadata(t *testing.T) {
 		getResourceFn: func(context.Context, schema.GroupVersionResource, string, string) (*unstructured.Unstructured, error) {
 			return lease.DeepCopy(), nil
 		},
-		patchResourceFn: func(context.Context, schema.GroupVersionResource, string, string, types.PatchType, []byte) (*unstructured.Unstructured, error) {
+		patchResourceFn: func(_ context.Context, _ schema.GroupVersionResource, _, _ string, _ types.PatchType, patchData []byte) (*unstructured.Unstructured, error) {
+			var patch map[string]interface{}
+			if err := json.Unmarshal(patchData, &patch); err != nil {
+				return nil, err
+			}
+			applyTestMergePatch(lease.Object, patch)
+			lease.SetResourceVersion("2")
 			return &unstructured.Unstructured{Object: map[string]interface{}{
 				"metadata": map[string]interface{}{"resourceVersion": "2"},
 			}}, nil
 		},
 	}
-	handle, err := newTestService(client).AcquireLease(
+	service := newTestService(client)
+	service.leaseObservations = map[string]leaseObservation{
+		"my-ns/test-lease": {
+			resourceVersion: "1",
+			holder:          "expired-owner",
+			observedAt:      time.Now().Add(-time.Minute),
+		},
+	}
+	handle, err := service.AcquireLease(
 		ctxWithUser("alice"),
 		"my-ns",
 		"test-lease",
@@ -129,8 +151,61 @@ func TestServiceAcquireLeaseUsesOwnershipMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() {
+		_ = handle.Release(context.Background())
+	})
+	currentHolder, _, _ := unstructured.NestedString(lease.Object, "spec", "holderIdentity")
+	if currentHolder != handle.holder {
+		t.Fatalf("stored holder = %q, want %q", currentHolder, handle.holder)
+	}
 	if err := handle.Release(context.Background()); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestLeaseObservationWaitsForLocalIntervalInsteadOfServerClock(t *testing.T) {
+	service := newTestService(&mockClient{})
+	lease := &unstructured.Unstructured{Object: map[string]interface{}{
+		"metadata": map[string]interface{}{
+			"name":            "test-lease",
+			"namespace":       "my-ns",
+			"resourceVersion": "1",
+		},
+		"spec": map[string]interface{}{
+			"holderIdentity":       "remote-owner",
+			"leaseDurationSeconds": int64(3),
+			"renewTime":            time.Now().Add(-time.Hour).UTC().Format(time.RFC3339Nano),
+		},
+	}}
+	now := time.Now()
+	if !service.leaseIsHeldByAnother("my-ns", "test-lease", lease, "new-owner", now) {
+		t.Fatal("first observation must conservatively treat the Lease as held")
+	}
+	if service.leaseIsHeldByAnother("my-ns", "test-lease", lease, "new-owner", now.Add(2*time.Second)) == false {
+		t.Fatal("Lease should remain held before the local observation interval expires")
+	}
+	if service.leaseIsHeldByAnother("my-ns", "test-lease", lease, "new-owner", now.Add(4*time.Second)) {
+		t.Fatal("Lease should become acquirable after the unchanged local observation interval")
+	}
+}
+
+func applyTestMergePatch(target, patch map[string]interface{}) {
+	for key, value := range patch {
+		if value == nil {
+			delete(target, key)
+			continue
+		}
+		patchMap, ok := value.(map[string]interface{})
+		if !ok {
+			target[key] = value
+			continue
+		}
+		targetMap, _ := target[key].(map[string]interface{})
+		if targetMap == nil {
+			targetMap = make(map[string]interface{})
+		}
+		applyTestMergePatch(targetMap, patchMap)
+		target[key] = targetMap
 	}
 }
 

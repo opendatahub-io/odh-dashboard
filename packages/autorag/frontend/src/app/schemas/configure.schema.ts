@@ -139,11 +139,17 @@ function createConfigureSchema() {
         if (data.description === '') {
           delete data.description;
         }
-        if (data.maas_secret_name === '') {
+        const maasSecretName = data.maas_secret_name.trim();
+        const maasSubscription = data.maas_subscription.trim();
+        if (maasSecretName === '') {
           Reflect.deleteProperty(data, 'maas_secret_name');
+        } else {
+          Reflect.set(data, 'maas_secret_name', maasSecretName);
         }
-        if (data.maas_subscription === '') {
+        if (maasSubscription === '') {
           Reflect.deleteProperty(data, 'maas_subscription');
+        } else {
+          Reflect.set(data, 'maas_subscription', maasSubscription);
         }
         delete data.detected_language;
         delete data.detected_language_confidence;

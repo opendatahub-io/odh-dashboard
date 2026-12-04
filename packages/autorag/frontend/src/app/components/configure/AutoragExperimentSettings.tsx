@@ -452,7 +452,15 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
         if (isConnectionModalOpen) {
           event.preventDefault();
           event.stopPropagation();
+          return;
         }
+        if (isSourceSelectOpen) {
+          event.preventDefault();
+          event.stopPropagation();
+          setIsSourceSelectOpen(false);
+          return;
+        }
+        closeWithoutSaving();
       }}
       aria-labelledby={MODEL_SELECTION_MODAL_TITLE_ID}
       aria-describedby={MODEL_SELECTION_MODAL_DESCRIPTION_ID}
@@ -606,6 +614,12 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
                       Choose a subscription or connection to load available models.
                     </HelperTextItem>
                   ) : null}
+                  {sourceIsMissingFromAccessList ? (
+                    <HelperTextItem variant="error" data-testid="autorag-source-missing-helper">
+                      The selected source is no longer available. Choose another subscription or
+                      connection.
+                    </HelperTextItem>
+                  ) : null}
                   {subscriptionsLoading ? (
                     <HelperTextItem
                       icon={<Spinner size="sm" aria-label="Loading subscriptions" />}
@@ -650,12 +664,7 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
           modelsLoaded={modelsLoaded}
           modelsLoading={modelsLoading || modelsFetching}
           modelsError={modelsError}
-          hasModelAccess={
-            !hasSourceRequirement ||
-            Boolean(
-              activeSource && !(activeSource.kind === 'subscription' && activeSource.unavailable),
-            )
-          }
+          hasModelAccess={!hasSourceRequirement || Boolean(activeSource && !sourceIsUnavailable)}
           generationModels={draft.generationModels}
           embeddingModels={draft.embeddingModels}
           onGenerationModelsChange={(generationModels) =>

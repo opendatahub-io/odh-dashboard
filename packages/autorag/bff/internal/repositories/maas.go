@@ -735,7 +735,11 @@ func (r *SubscriptionMaaSService) ensureSubscriptionSecretAccess(
 		{group: "", resource: "configmaps"},
 		{group: "coordination.k8s.io", resource: "leases"},
 	} {
-		for _, verb := range []string{"get", "create", "patch", "delete"} {
+		verbs := []string{"get", "create", "patch"}
+		if capability.resource == "configmaps" {
+			verbs = append(verbs, "delete")
+		}
+		for _, verb := range verbs {
 			resourceName := ""
 			if capability.resource == "configmaps" && verb != "create" {
 				resourceName = maasLifecycleConfigMapName

@@ -146,7 +146,7 @@ func NewMaaSBFFClient(cfg MaaSBFFClientConfig) *MaaSBFFClient {
 
 func (c *MaaSBFFClient) ListSubscriptions(ctx context.Context) ([]models.MaaSSubscription, error) {
 	var response struct {
-		Data []struct {
+		Data *[]struct {
 			Name        string `json:"subscription_id_header"`
 			DisplayName string `json:"display_name"`
 			Description string `json:"subscription_description"`
@@ -156,9 +156,12 @@ func (c *MaaSBFFClient) ListSubscriptions(ctx context.Context) ([]models.MaaSSub
 	if err := c.doJSON(ctx, http.MethodGet, "/subscriptions", nil, nil, &response); err != nil {
 		return nil, err
 	}
+	if response.Data == nil {
+		return nil, fmt.Errorf("%w: subscriptions data is missing", ErrMaaSBFFInvalidResponse)
+	}
 
-	result := make([]models.MaaSSubscription, 0, len(response.Data))
-	for _, item := range response.Data {
+	result := make([]models.MaaSSubscription, 0, len(*response.Data))
+	for _, item := range *response.Data {
 		if strings.TrimSpace(item.Name) == "" {
 			continue
 		}
@@ -178,15 +181,18 @@ func (c *MaaSBFFClient) ListSubscriptions(ctx context.Context) ([]models.MaaSSub
 
 func (c *MaaSBFFClient) ListModels(ctx context.Context) ([]models.MaaSNativeModel, error) {
 	var response struct {
-		Data struct {
-			Data []models.MaaSNativeModel `json:"data"`
+		Data *struct {
+			Data *[]models.MaaSNativeModel `json:"data"`
 		} `json:"data"`
 	}
 	headers := http.Header{"X-MaaS-Return-All-Models": []string{"true"}}
 	if err := c.doJSON(ctx, http.MethodGet, "/models", nil, headers, &response); err != nil {
 		return nil, err
 	}
-	return response.Data.Data, nil
+	if response.Data == nil || response.Data.Data == nil {
+		return nil, fmt.Errorf("%w: models data is missing", ErrMaaSBFFInvalidResponse)
+	}
+	return *response.Data.Data, nil
 }
 
 func (c *MaaSBFFClient) CreateAPIKey(
@@ -266,8 +272,11 @@ func (c *MaaSBFFClient) doJSON(
 	if httpResponse.StatusCode < http.StatusOK || httpResponse.StatusCode >= http.StatusMultipleChoices {
 		return &MaaSBFFError{StatusCode: httpResponse.StatusCode, Message: safeMaaSBFFMessage(httpResponse.StatusCode)}
 	}
-	if response == nil || len(payload) == 0 {
+	if response == nil {
 		return nil
+	}
+	if len(payload) == 0 {
+		return fmt.Errorf("%w: response body is empty", ErrMaaSBFFInvalidResponse)
 	}
 	if err := json.Unmarshal(payload, response); err != nil {
 		return fmt.Errorf("%w: decode response", ErrMaaSBFFInvalidResponse)

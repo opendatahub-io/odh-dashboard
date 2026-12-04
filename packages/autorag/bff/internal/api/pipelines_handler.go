@@ -141,6 +141,10 @@ func (h *PipelinesHandler) CreatePipelineRunHandler(w http.ResponseWriter, r *ht
 			WriteTo(w)
 		return
 	}
+	if req.HasBothMaaSSelectors() {
+		badRequestResponse(h.logger, w, r, "provide exactly one of maas_secret_name or maas_subscription")
+		return
+	}
 	var extra any
 	if err := decoder.Decode(&extra); err != io.EOF {
 		var maxBytesErr *http.MaxBytesError
@@ -325,6 +329,10 @@ func (h *PipelinesHandler) mapPipelineError(w http.ResponseWriter, r *http.Reque
 	}
 	if errors.Is(err, repositories.ErrMaaSSecretCollision) {
 		conflictResponse(h.logger, w, r, err.Error())
+		return
+	}
+	if errors.Is(err, kubernetes.ErrLeaseHeld) {
+		conflictResponse(h.logger, w, r, "MaaS subscription access is currently being prepared; retry the request")
 		return
 	}
 	if errors.Is(err, kubernetes.ErrConflict) {

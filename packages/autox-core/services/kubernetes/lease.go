@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -31,6 +32,14 @@ const (
 	minimumLeaseDuration  = 3 * time.Second
 	leaseOperationTimeout = 10 * time.Second
 )
+
+type leaseObservation struct {
+	resourceVersion string
+	holder          string
+	observedAt      time.Time
+}
+
+var leaseSequence uint64
 
 // LeaseCoordinator is an optional capability implemented by the concrete
 // Kubernetes service. It is intentionally not part of Service so existing
@@ -91,10 +100,11 @@ func (s *service) AcquireLease(
 	}
 	duration = normalizeLeaseDuration(duration)
 
+	leaseHolder := uniqueLeaseHolder(holder)
 	renewalContext := context.WithoutCancel(ctx)
 	acquireContext, cancel := context.WithTimeout(ctx, leaseOperationTimeout)
 	defer cancel()
-	acquiredAt, err := s.acquireLeaseResource(acquireContext, namespace, name, holder, duration)
+	acquiredAt, err := s.acquireLeaseResource(acquireContext, namespace, name, leaseHolder, duration)
 	if err != nil {
 		return nil, err
 	}
@@ -103,7 +113,7 @@ func (s *service) AcquireLease(
 		service:        s,
 		namespace:      namespace,
 		name:           name,
-		holder:         holder,
+		holder:         leaseHolder,
 		duration:       duration,
 		renewalContext: renewalContext,
 		stopRenewal:    make(chan struct{}),
@@ -151,7 +161,7 @@ func (s *service) acquireLeaseResourceOnce(
 	if err != nil && !errors.Is(err, ErrNotFound) {
 		return time.Time{}, err
 	}
-	now := time.Now().UTC()
+	now := time.Now()
 	if current == nil || errors.Is(err, ErrNotFound) {
 		_, createErr := s.CreateResource(ctx, leaseGVR, namespace, leaseObject(name, namespace, holder, duration, now))
 		if createErr == nil {
@@ -169,7 +179,7 @@ func (s *service) acquireLeaseResourceOnce(
 	if current == nil {
 		return time.Time{}, fmt.Errorf("%w: Lease %q could not be read after creation conflict", ErrConflict, name)
 	}
-	if leaseIsHeldByAnother(current, holder, now) {
+	if s.leaseIsHeldByAnother(namespace, name, current, holder, now) {
 		return time.Time{}, ErrLeaseHeld
 	}
 	if err := s.patchLease(ctx, current, holder, duration, now); err != nil {
@@ -210,7 +220,13 @@ func leaseObject(
 	}}
 }
 
-func leaseIsHeldByAnother(lease *unstructured.Unstructured, holder string, now time.Time) bool {
+func (s *service) leaseIsHeldByAnother(
+	namespace,
+	name string,
+	lease *unstructured.Unstructured,
+	holder string,
+	now time.Time,
+) bool {
 	currentHolder, _, _ := unstructured.NestedString(lease.Object, "spec", "holderIdentity")
 	if currentHolder == "" || currentHolder == holder {
 		return false
@@ -226,23 +242,39 @@ func leaseIsHeldByAnother(lease *unstructured.Unstructured, holder string, now t
 	if !found || durationSeconds <= 0 {
 		durationSeconds = int64(defaultLeaseDuration / time.Second)
 	}
-	renewTime := leaseTime(lease, "renewTime")
-	if renewTime.IsZero() {
-		renewTime = leaseTime(lease, "acquireTime")
+	observedAt := now
+	observationKey := namespace + "/" + name
+	resourceVersion := lease.GetResourceVersion()
+	s.leaseObservationMu.Lock()
+	defer s.leaseObservationMu.Unlock()
+	if s.leaseObservations == nil {
+		s.leaseObservations = make(map[string]leaseObservation)
 	}
-	return !renewTime.IsZero() && now.Before(renewTime.Add(time.Duration(durationSeconds)*time.Second))
+	observation, found := s.leaseObservations[observationKey]
+	if !found ||
+		observation.resourceVersion != resourceVersion ||
+		observation.holder != currentHolder {
+		s.leaseObservations[observationKey] = leaseObservation{
+			resourceVersion: resourceVersion,
+			holder:          currentHolder,
+			observedAt:      observedAt,
+		}
+		return true
+	}
+	if now.Sub(observation.observedAt) < time.Duration(durationSeconds)*time.Second {
+		return true
+	}
+	delete(s.leaseObservations, observationKey)
+	return false
 }
 
-func leaseTime(lease *unstructured.Unstructured, field string) time.Time {
-	value, found, _ := unstructured.NestedString(lease.Object, "spec", field)
-	if !found || value == "" {
-		return time.Time{}
-	}
-	parsed, err := time.Parse(time.RFC3339Nano, value)
-	if err != nil {
-		return time.Time{}
-	}
-	return parsed
+func uniqueLeaseHolder(holder string) string {
+	return fmt.Sprintf(
+		"%s/%d-%d",
+		holder,
+		time.Now().UnixNano(),
+		atomic.AddUint64(&leaseSequence, 1),
+	)
 }
 
 func (s *service) patchLease(
@@ -285,39 +317,43 @@ func (h *LeaseHandle) renew() {
 	for {
 		select {
 		case <-ticker.C:
-			h.statusMu.Lock()
+			h.statusMu.RLock()
 			select {
 			case <-h.lost:
-				h.statusMu.Unlock()
+				h.statusMu.RUnlock()
 				return
 			default:
 			}
-			if time.Since(h.lastRenewal) >= h.duration {
-				h.statusMu.Unlock()
+			lastRenewal := h.lastRenewal
+			duration := h.duration
+			h.statusMu.RUnlock()
+			deadline := lastRenewal.Add(duration)
+			if !time.Now().Before(deadline) {
 				h.markLost()
 				return
 			}
-			callContext, cancel := context.WithTimeout(h.renewalContext, leaseOperationTimeout)
+			callContext, cancel := leaseRenewContext(h.renewalContext, deadline)
 			current, err := h.service.GetResource(callContext, leaseGVR, h.namespace, h.name)
 			cancel()
 			if err != nil {
-				h.statusMu.Unlock()
 				h.markLost()
 				return
 			}
 			if current == nil {
-				h.statusMu.Unlock()
 				h.markLost()
 				return
 			}
 			holder, _, _ := unstructured.NestedString(current.Object, "spec", "holderIdentity")
 			if holder != h.holder {
-				h.statusMu.Unlock()
 				h.markLost()
 				return
 			}
-			renewalTime := time.Now().UTC()
-			callContext, cancel = context.WithTimeout(h.renewalContext, leaseOperationTimeout)
+			if !time.Now().Before(deadline) {
+				h.markLost()
+				return
+			}
+			renewalTime := time.Now()
+			callContext, cancel = leaseRenewContext(h.renewalContext, deadline)
 			err = h.service.patchLease(
 				callContext,
 				current,
@@ -327,9 +363,17 @@ func (h *LeaseHandle) renew() {
 			)
 			cancel()
 			if err != nil {
-				h.statusMu.Unlock()
 				h.markLost()
 				return
+			}
+			if !time.Now().Before(deadline) {
+				h.markLost()
+				return
+			}
+			h.statusMu.Lock()
+			if !h.lastRenewal.Equal(lastRenewal) {
+				h.statusMu.Unlock()
+				continue
 			}
 			h.lastRenewal = renewalTime
 			h.statusMu.Unlock()
@@ -339,10 +383,18 @@ func (h *LeaseHandle) renew() {
 	}
 }
 
+func leaseRenewContext(parent context.Context, deadline time.Time) (context.Context, context.CancelFunc) {
+	operationDeadline := time.Now().Add(leaseOperationTimeout)
+	if deadline.Before(operationDeadline) {
+		return context.WithDeadline(parent, deadline)
+	}
+	return context.WithDeadline(parent, operationDeadline)
+}
+
 func (h *LeaseHandle) markLostIfExpired() {
-	h.statusMu.Lock()
-	defer h.statusMu.Unlock()
+	h.statusMu.RLock()
 	expired := time.Since(h.lastRenewal) >= h.duration
+	h.statusMu.RUnlock()
 	if expired {
 		h.markLost()
 	}

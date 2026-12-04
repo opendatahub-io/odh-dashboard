@@ -21,7 +21,6 @@ rules:
     verbs:
       - get
       - patch
-      - update
       - delete
   - apiGroups:
       - coordination.k8s.io
@@ -31,4 +30,3 @@ rules:
       - get
       - create
       - patch
-      - delete

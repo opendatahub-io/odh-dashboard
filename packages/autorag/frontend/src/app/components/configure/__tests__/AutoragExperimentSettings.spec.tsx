@@ -29,16 +29,19 @@ jest.mock('~/app/components/configure/AutoragExperimentSettingsModelSelection', 
     onGenerationModelsChange,
     onEmbeddingModelsChange,
     modelsError,
+    hasModelAccess,
   }: {
     generationModels: string[];
     embeddingModels: string[];
     onGenerationModelsChange: (models: string[]) => void;
     onEmbeddingModelsChange: (models: string[]) => void;
     modelsError?: Error | null;
+    hasModelAccess?: boolean;
   }) => (
     <div data-testid="mock-model-selection">
       <span data-testid="draft-generation-values">{generationModels.join(',')}</span>
       <span data-testid="draft-embedding-values">{embeddingModels.join(',')}</span>
+      {hasModelAccess === false ? <div data-testid="model-access-required" /> : null}
       {modelsError ? <div data-testid="mock-model-load-error">Couldn’t load models</div> : null}
       <button
         data-testid="draft-generation-model"
@@ -308,6 +311,10 @@ describe('AutoragExperimentSettings', () => {
 
       await waitFor(() => {
         expect(screen.getByTestId('experiment-settings-save')).toBeDisabled();
+        expect(screen.getByTestId('autorag-source-missing-helper')).toHaveTextContent(
+          'The selected source is no longer available. Choose another subscription or connection.',
+        );
+        expect(screen.getByTestId('model-access-required')).toBeInTheDocument();
       });
     });
 

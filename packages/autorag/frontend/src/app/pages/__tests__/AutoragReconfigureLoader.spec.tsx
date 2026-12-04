@@ -365,6 +365,11 @@ describe('AutoragReconfigureLoader', () => {
     expect(await screen.findByTestId('configure-page')).toBeInTheDocument();
     await waitFor(() => {
       expect(capturedProps.deferredSecretsReady).toBe(true);
+      expect(capturedProps.deferredSecretReadiness).toEqual({
+        storage: true,
+        maas: true,
+        database: true,
+      });
     });
     expect(mockGetSecrets).not.toHaveBeenCalledWith('maas');
     expect(capturedProps.initialValues).toMatchObject({ maas_subscription: 'enterprise' });

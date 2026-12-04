@@ -48,6 +48,7 @@ const MaaSConnectionModal: React.FC<Props> = ({ namespace, onClose, onSubmit }) 
   const [isSaving, setIsSaving] = React.useState(false);
   const [baseUrlTouched, setBaseUrlTouched] = React.useState(false);
   const createdSecretRef = React.useRef<SecretKind>();
+  const [hasCreatedSecret, setHasCreatedSecret] = React.useState(false);
   const createSecretMutation = useCreateSecretMutation();
 
   const baseUrlValid = React.useMemo(() => isValidUrl(baseUrl), [baseUrl]);
@@ -81,6 +82,7 @@ const MaaSConnectionModal: React.FC<Props> = ({ namespace, onClose, onSubmit }) 
       if (!createdSecretRef.current) {
         await createSecretMutation.mutateAsync(secret);
         createdSecretRef.current = secret;
+        setHasCreatedSecret(true);
       }
 
       await onSubmit(createdSecretRef.current.metadata.name);
@@ -88,9 +90,7 @@ const MaaSConnectionModal: React.FC<Props> = ({ namespace, onClose, onSubmit }) 
     } catch (e) {
       setSubmitError(
         createdSecretRef.current
-          ? new Error(
-              'The connection was added, but AutoRAG could not select it. Choose Add other model access again to retry selection.',
-            )
+          ? new Error('The connection was added, but AutoRAG could not select it. Retry selection.')
           : e instanceof Error
             ? e
             : new Error(String(e)),
@@ -159,14 +159,14 @@ const MaaSConnectionModal: React.FC<Props> = ({ namespace, onClose, onSubmit }) 
       </ModalBody>
       <ModalFooter>
         <DashboardModalFooter
-          submitLabel="Add connection"
+          submitLabel={hasCreatedSecret ? 'Retry selection' : 'Add connection'}
           onCancel={onClose}
           onSubmit={handleSubmit}
           error={submitError}
           isSubmitDisabled={!isFormValid || isSaving}
           isCancelDisabled={isSaving}
           isSubmitLoading={isSaving}
-          alertTitle="Couldn’t add connection"
+          alertTitle={hasCreatedSecret ? 'Couldn’t select connection' : 'Couldn’t add connection'}
         />
       </ModalFooter>
     </Modal>

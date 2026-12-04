@@ -21,7 +21,7 @@ import {
   normalizeRestoredOptimizationMetric,
 } from '~/app/utilities/const';
 import { generateReconfigureName } from '~/app/utilities/utils';
-import AutoragConfigurePage from './AutoragConfigurePage';
+import AutoragConfigurePage, { type DeferredSecretReadiness } from './AutoragConfigurePage';
 
 const configureSchema = createConfigureSchema();
 const configureBase = configureSchema.base;
@@ -234,6 +234,20 @@ function AutoragReconfigureLoader(): React.JSX.Element {
       (!maasSecretsPending && !maasSecretsFetching && !maasSecretsError)) &&
     (!needsDatabaseLookup ||
       (!databaseSecretsPending && !databaseSecretsFetching && !databaseSecretsError));
+  const deferredSecretReadiness: DeferredSecretReadiness = {
+    storage:
+      !shouldLoadSecrets ||
+      (!storageSecretsPending && !storageSecretsFetching && !storageSecretsError),
+    maas:
+      !shouldLoadSecrets ||
+      isLegacyRun ||
+      hasPersistedSubscription ||
+      (!maasSecretsPending && !maasSecretsFetching && !maasSecretsError),
+    database:
+      !shouldLoadSecrets ||
+      !needsDatabaseLookup ||
+      (!databaseSecretsPending && !databaseSecretsFetching && !databaseSecretsError),
+  };
 
   const shownWarnings = React.useRef({
     secretsLoadError: false,
@@ -471,6 +485,7 @@ function AutoragReconfigureLoader(): React.JSX.Element {
       }
       preserveInitialDatabaseSecret={!!preservedDatabaseSecret}
       deferredSecretsReady={deferredSecretsReady}
+      deferredSecretReadiness={deferredSecretReadiness}
       onConfigureStepChange={setShouldLoadSecrets}
       sourceRunId={runId}
       sourceRunName={pipelineRun.display_name}

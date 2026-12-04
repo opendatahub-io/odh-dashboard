@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync"
 
 	v1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -82,8 +83,10 @@ type ServiceConfig struct {
 }
 
 type service struct {
-	Client Client
-	Logger *slog.Logger
+	Client             Client
+	Logger             *slog.Logger
+	leaseObservationMu sync.Mutex
+	leaseObservations  map[string]leaseObservation
 }
 
 var secretResourceGVR = schema.GroupVersionResource{Version: "v1", Resource: "secrets"}
@@ -345,10 +348,12 @@ func UpsertSecret(
 			"labels":          stringMapMergePatch(current.Labels, labels),
 			"resourceVersion": current.ResourceVersion,
 		},
-		"data":       secretDataMergePatch(current.Data, desired.Data),
 		"stringData": desired.StringData,
 		"type":       desired.Type,
 		"immutable":  desired.Immutable,
+	}
+	if desired.Data != nil {
+		patch["data"] = secretDataMergePatch(current.Data, desired.Data)
 	}
 	patchData, err := json.Marshal(patch)
 	if err != nil {
