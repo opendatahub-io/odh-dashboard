@@ -20,7 +20,6 @@ import SimpleSelect from '@odh-dashboard/ui-core/components/SimpleSelect';
 import type { SimpleSelectOption } from '@odh-dashboard/ui-core/components/SimpleSelect';
 import { useThemeContext } from '@odh-dashboard/ui-core';
 import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
-import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import { useNotification } from '~/odh/hooks/useNotification';
 import McpServerIconsField, {
   type McpServerIconsFieldStatus,
@@ -66,6 +65,7 @@ type McpRegisterModalProps = {
   server: McpServer;
   registriesNamespace: string;
   deploySpec?: McpDeploySpec;
+  workspace?: string;
   onClose: (saved?: boolean) => void;
 };
 
@@ -73,6 +73,7 @@ const McpRegisterModal: React.FC<McpRegisterModalProps> = ({
   server,
   registriesNamespace,
   deploySpec,
+  workspace: workingProjectWorkspace = '',
   onClose,
 }) => {
   const notification = useNotification();
@@ -81,11 +82,6 @@ const McpRegisterModal: React.FC<McpRegisterModalProps> = ({
   const isUnifiedProjectSelectorEnabled = useIsAreaAvailable(
     SupportedArea.UNIFIED_PROJECT_SELECTOR,
   ).status;
-  const { activeProject } = useWorkingProject();
-  // Keep registration bound to project selected when modal opened. A masthead change while
-  // modal is open must not silently retarget the form or an in-flight request.
-  const [workingProjectWorkspace] = React.useState(() => activeProject?.name ?? '');
-
   const [serverJsonContent, setServerJsonContent] = React.useState(() =>
     JSON.stringify(withDeploySpecMeta(server, deploySpec), null, 2),
   );

@@ -43,6 +43,12 @@ jest.mock('../../shared/NoProjectsEmptyState', () => ({
     <div data-testid={testId}>{message}</div>
   ),
 }));
+jest.mock('@odh-dashboard/ui-core/components/InvalidProject', () => ({
+  __esModule: true,
+  default: ({ namespace }: { namespace: string }) => (
+    <div data-testid="invalid-project">Project {namespace} was not found.</div>
+  ),
+}));
 jest.mock('@odh-dashboard/plugin-core', () => ({
   LazyCodeRefComponent: () => <div data-testid="lazy-wrapper" />,
 }));
@@ -161,9 +167,10 @@ describe('MlflowMcpRegistryTabContent', () => {
       workingProjects: [{ name: 'project-a' }],
     });
 
-    expect(screen.getByTestId('mcp-registry-invalid-project')).toHaveTextContent(
+    expect(screen.getByTestId('invalid-project')).toHaveTextContent(
       'Project missing-project was not found.',
     );
+    expect(screen.queryByTestId('mcp-registry-invalid-project')).not.toBeInTheDocument();
     expect(screen.queryByTestId('lazy-wrapper')).not.toBeInTheDocument();
     expect(mockNavigate).not.toHaveBeenCalled();
   });
