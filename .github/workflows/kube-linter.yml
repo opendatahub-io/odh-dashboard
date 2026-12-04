@@ -10,6 +10,7 @@ on:
       - 'dashboard-operator/**'
       - 'hack/lint-manifests.sh'
       - 'hack/lint-manifests.mk'
+      - 'hack/__tests__/lint-manifests.test.sh'
       - 'hack/lint-manifests/profiles/**'
       - 'manifests/**'
   pull_request:
@@ -20,6 +21,7 @@ on:
       - 'dashboard-operator/**'
       - 'hack/lint-manifests.sh'
       - 'hack/lint-manifests.mk'
+      - 'hack/__tests__/lint-manifests.test.sh'
       - 'hack/lint-manifests/profiles/**'
       - 'manifests/**'
   workflow_dispatch: {}
@@ -62,7 +64,10 @@ jobs:
           cache: true
           cache-dependency-path: dashboard-operator/go.sum
 
-      # One lane keeps the Go build cache warm across 19 profiles. The
+      - name: Test lint engine
+        run: make test-lint-manifests
+
+      # One lane keeps the Go build cache warm across all profiles. The
       # trade-off is one aggregate status instead of one status per profile;
       # the per-profile output is still visible in the job log.
       - name: Lint manifests

@@ -1,10 +1,10 @@
 # Manifest lint profile registry for kube-linter.
 #
 # Each target is one deployment context the dashboard controller renders:
-# core, standalone modules, observability, MaaS Portal, and the operator's
-# Kustomize and Helm install paths. The authority for this list is
-# dashboard-operator/internal/controller/support.go, actions.go,
-# module_deploy.go, maas_portal.go, and modules.go.
+# core, standalone modules, observability, MaaS Portal, the XKS/RHAII bundle,
+# and the operator's Kustomize and Helm install paths. The authority for this
+# list is dashboard-operator/internal/controller/support.go, actions.go,
+# module_deploy.go, maas_portal.go, modules.go, and lifecycle_xks.go.
 
 LINT_PROFILES := \
   core-odh \
@@ -23,11 +23,12 @@ LINT_PROFILES := \
   observability-odh \
   observability-rhoai \
   maas-portal \
+  rhaii-xks \
   operator-default \
   operator-webhook-enabled \
   operator-chart
 
-.PHONY: lint-manifests print-lint-profiles $(addprefix lint-manifests/,$(LINT_PROFILES))
+.PHONY: lint-manifests print-lint-profiles test-lint-manifests $(addprefix lint-manifests/,$(LINT_PROFILES))
 
 lint-manifests/core-odh: ## Lint the ODH core profile
 	bash ./hack/lint-manifests.sh core-odh hack/lint-manifests/profiles/core-odh/kustomization.yaml \
@@ -97,6 +98,10 @@ lint-manifests/maas-portal: ## Lint the MaaS Portal profile
 	bash ./hack/lint-manifests.sh maas-portal hack/lint-manifests/profiles/maas-portal/kustomization.yaml \
 	  sigs.k8s.io/kustomize/kustomize/v5@v5.4.1 build --enable-helm hack/lint-manifests/profiles/maas-portal
 
+lint-manifests/rhaii-xks: ## Lint the XKS/RHAII standalone bundle
+	bash ./hack/lint-manifests.sh rhaii-xks hack/lint-manifests/profiles/rhaii-xks/kustomization.yaml \
+	  sigs.k8s.io/kustomize/kustomize/v5@v5.4.1 build --enable-helm hack/lint-manifests/profiles/rhaii-xks
+
 lint-manifests/operator-default: ## Lint the default operator Kustomize install
 	bash ./hack/lint-manifests.sh operator-default dashboard-operator/config/default/kustomization.yaml \
 	  sigs.k8s.io/kustomize/kustomize/v5@v5.4.1 build --enable-helm dashboard-operator/config/default
@@ -113,6 +118,9 @@ lint-manifests/operator-chart: ## Lint the operator bootstrap Helm chart
 lint-manifests: ## Lint every manifest profile (all run; fails afterwards)
 	@failed=0; for profile in $(LINT_PROFILES); do \
 	  $(MAKE) --no-print-directory lint-manifests/$$profile || failed=1; done; exit $$failed
+
+test-lint-manifests: ## Run lint engine regression tests
+	bash ./hack/__tests__/lint-manifests.test.sh
 
 print-lint-profiles: ## Print the lint profile list, one per line
 	@printf '%s\n' $(LINT_PROFILES)

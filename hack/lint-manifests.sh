@@ -105,7 +105,7 @@ render_status="${statuses[0]}"
 normalize_status="${statuses[1]}"
 lint_status="${statuses[2]}"
 
-if [ "$normalize_status" -ne 0 ] && [ "$render_status" -eq 0 ]; then
+if [ "$normalize_status" -ne 0 ]; then
   printf 'kube-linter: ERROR [%s] render normalization failed (%s)\n' "$profile" "$entry"
   exit 1
 fi

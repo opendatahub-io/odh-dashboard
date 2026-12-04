@@ -1,0 +1,10 @@
+# Complete deployment context for the controller's XKS/RHAII render.
+# lifecycle_xks.go selects manifests/distributions/rhaii, injects
+# ApplicationsNamespace, and supplies rhaii-dashboard-namespace so the
+# ServiceAccount subjects and Certificate DNS names follow the applied
+# namespace. The bundle's checked-in default is the same RHOAI namespace.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: redhat-ods-applications
+resources:
+  - ../../../../manifests/distributions/rhaii
