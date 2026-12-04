@@ -15,6 +15,7 @@ import { LazyCodeRefComponent } from '@odh-dashboard/plugin-core';
 import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { useWorkingProjectRouteSync } from '@odh-dashboard/plugin-core/routing';
 import { ProjectsContext } from '@odh-dashboard/ui-core/context/ProjectsContext';
+import InvalidProject from '@odh-dashboard/ui-core/components/InvalidProject';
 import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import { getStoredPreferredProject } from '@odh-dashboard/ui-core/context/getStoredPreferredProject';
 import { ProjectIconWithSize } from '@odh-dashboard/internal/concepts/projects/ProjectIconWithSize';
@@ -102,11 +103,7 @@ const MlflowMcpRegistryTabContent: React.FC = () => {
   if (hasInvalidWorkspace) {
     return (
       <PageSection hasBodyWrapper={false}>
-        <NoProjectsEmptyState
-          message={`Project ${workspace} was not found.`}
-          testId="mcp-registry-invalid-project"
-          getRedirectPath={mcpRegistryBaseRoute}
-        />
+        <InvalidProject namespace={workspace} getRedirectPath={mcpRegistryBaseRoute} />
       </PageSection>
     );
   }

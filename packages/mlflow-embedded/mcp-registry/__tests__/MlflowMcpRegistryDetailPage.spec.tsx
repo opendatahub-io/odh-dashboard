@@ -95,6 +95,13 @@ jest.mock('@odh-dashboard/ui-core', () => ({
   ),
 }));
 
+jest.mock('@odh-dashboard/ui-core/components/InvalidProject', () => ({
+  __esModule: true,
+  default: ({ namespace }: { namespace: string }) => (
+    <div data-testid="invalid-project">Project {namespace} was not found.</div>
+  ),
+}));
+
 const mockProject = { metadata: { name: 'my-project' } } as ProjectKind;
 const mockUseIsAreaAvailable = jest.mocked(useIsAreaAvailable);
 const mockUseWorkingProject = jest.mocked(useWorkingProject);
@@ -189,6 +196,17 @@ describe('MlflowMcpRegistryDetailPage', () => {
     expect(screen.getByTestId('lazy-wrapper')).toBeInTheDocument();
     expect(mockNavigateEl).not.toHaveBeenCalled();
     expect(capturedWrapperProps?.basename).toBe(MCP_REGISTRY_BASENAME);
+  });
+
+  it('should render invalid-project recovery instead of mounting the wrapper for an unknown workspace', () => {
+    renderPage({ workspace: 'missing-project' });
+
+    expect(screen.getByTestId('invalid-project')).toHaveTextContent(
+      'Project missing-project was not found.',
+    );
+    expect(screen.queryByTestId('mcp-registry-invalid-project')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('lazy-wrapper')).not.toBeInTheDocument();
+    expect(mockNavigateEl).not.toHaveBeenCalled();
   });
 
   it('should redirect a project change from the nested detail route to the registry listing', () => {

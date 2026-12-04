@@ -25,7 +25,6 @@ import McpRegisterModal from '~/odh/components/McpRegisterModal';
 
 type StubCodeEditorProps = { code: string; onCodeChange: (value: string) => void };
 type StubProjectSelectorProps = { onSelection: (namespace: string) => void };
-
 jest.mock('@patternfly/react-code-editor', () => ({
   CodeEditor: ({ code, onCodeChange }: StubCodeEditorProps) => (
     <textarea
@@ -144,6 +143,7 @@ const renderModal = (
       server={server}
       registriesNamespace="test-namespace"
       deploySpec={deploySpec}
+      workspace="test-project"
       onClose={onClose}
     />,
   );
@@ -249,7 +249,7 @@ describe('McpRegisterModal', () => {
     expect(screen.getByTestId('stub-tag-0')).toHaveTextContent('=');
   });
 
-  it('should keep Register disabled until a namespace is selected, and enable it once one is', async () => {
+  it('should keep Register disabled until a project is entered, and enable it once one is', async () => {
     const user = userEvent.setup();
     renderModal();
 
@@ -582,6 +582,7 @@ describe('McpRegisterModal', () => {
         server={mockMcpServer()}
         registriesNamespace="test-namespace"
         deploySpec={mockMcpDeploySpec()}
+        workspace="project-a"
         onClose={jest.fn()}
       />,
     );
@@ -596,6 +597,7 @@ describe('McpRegisterModal', () => {
         server={mockMcpServer()}
         registriesNamespace="test-namespace"
         deploySpec={mockMcpDeploySpec()}
+        workspace="project-a"
         onClose={jest.fn()}
       />,
     );
