@@ -1,8 +1,8 @@
 import { AxiosError } from 'axios';
-import { K8sStatusError } from '../errorUtils';
+import { isK8sStatusError } from '../errorUtils';
 
 export const getGenericErrorCode = (error: unknown): number | undefined => {
-  if (error instanceof K8sStatusError) {
+  if (isK8sStatusError(error)) {
     return error.statusObject.code;
   }
   if (error instanceof AxiosError) {

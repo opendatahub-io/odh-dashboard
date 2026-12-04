@@ -54,7 +54,7 @@
 ## Known Issues / Gotchas
 
 - **CRD required**: If `LLMInferenceService` is missing but the area is enabled, `useWatchDeployments` can hit 404.
-- **Token auth RBAC**: `setUpTokenAuth` creates Secrets after the CR may exist; missing `create secrets` leaves a partial deployment.
+- **Token auth RBAC**: The wizard runs the whole deployment, token setup included, as a dry run first. A caller who may not create the token ServiceAccount, Role, RoleBinding or Secrets gets a 403 from that dry run, so the save stops with a token-permission message before anything is written. The real writes still run in order (configs, then the `LLMInferenceService`, then token setup), so a failure that only appears during them, such as a permission revoked between the dry run and the save, can still leave the CR saved without its tokens.
 - **Unresolved-config classification**: When no `LLMInferenceServiceConfig` resolves (no `baseRefs`, non-matching `baseRefs`, or missing configs), `isLLMd` checks for `spec.router.scheduler` (including `scheduler: {}`). Scheduler-backed services show "Distributed inference with llm-d"; all others show "Custom LLMInferenceService" and get a template-less edit-form selection (`CUSTOM_LLM_INFERENCE_SERVICE_OPTION`).
 - **`spec.router`**: Base shape initializes empty `scheduler`, `route`, `gateway`; omitting them can cause operator rejection.
 - **`VLLM_ADDITIONAL_ARGS`**: Injected on container named `main`; operator renames break arg injection silently.

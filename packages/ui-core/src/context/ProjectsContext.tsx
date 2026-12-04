@@ -1,11 +1,44 @@
 import * as React from 'react';
 import type { ProjectKind } from '@odh-dashboard/k8s-core';
 
+/**
+ * What the caller may do to the deployments in one project, when the host
+ * knows it (RHAII on xKS). `false` denies an action; an unset field allows it,
+ * so a host that predates a field keeps today's behaviour.
+ */
+export type ProjectDeploymentActions = {
+  /**
+   * List and watch the project's deployments. A project the caller may select
+   * but not view shows the deploy empty state instead of a deployment list.
+   */
+  canView?: boolean;
+  /** Update the project's deployments from the wizard. */
+  canEdit?: boolean;
+  /** Start and stop the project's deployments. */
+  canStartStop?: boolean;
+  canDelete?: boolean;
+  /** Set up token authentication on a new deployment. */
+  canCreateTokenAuth?: boolean;
+  /** Manage the tokens of an existing deployment. */
+  canManageTokenAuth?: boolean;
+};
+
 export type ProjectsContextType = {
   projects: ProjectKind[];
   modelServingProjects: ProjectKind[];
   /** eg. Terminating state, etc */
   nonActiveProjects: ProjectKind[];
+  /**
+   * The projects a new deployment may target, when the host knows the caller's
+   * deploy permission (RHAII on xKS). Unset means every project in `projects`.
+   * `projects` stays the full collection for browsing.
+   */
+  deploymentTargetProjects?: ProjectKind[];
+  /**
+   * The caller's deployment actions in a project, when the host knows them.
+   * Unset, or undefined for a project, means every action is offered.
+   */
+  getProjectDeploymentActions?: (projectName: string) => ProjectDeploymentActions | undefined;
 
   /** Some component set this value, you should use this instead of projects[0] */
   preferredProject: ProjectKind | null;
