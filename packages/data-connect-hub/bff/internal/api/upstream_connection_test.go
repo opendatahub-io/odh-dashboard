@@ -14,10 +14,11 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestConnectionHandlersValidateUpstreamCredentialsRef(t *testing.T) {
+func TestConnectionHandlersValidateUpstreamConnection(t *testing.T) {
 	for _, tc := range []struct {
-		name, credentialsRef, secret string
-		wantErr                      bool
+		name, credentialsRef, secret, properties string
+		wantProperties                           map[string]string
+		wantErr                                  bool
 	}{
 		{name: "missing credentials_ref", wantErr: true},
 		{name: "null credentials_ref", credentialsRef: `,"credentials_ref":null`, wantErr: true},
@@ -27,19 +28,34 @@ func TestConnectionHandlersValidateUpstreamCredentialsRef(t *testing.T) {
 		{name: "invalid secret type", credentialsRef: `,"credentials_ref":{"secret":123}`, wantErr: true},
 		{name: "empty secret", credentialsRef: `,"credentials_ref":{"secret":""}`},
 		{name: "named secret", credentialsRef: `,"credentials_ref":{"secret":"warehouse"}`, secret: "warehouse"},
+		{name: "null property value", credentialsRef: `,"credentials_ref":{"secret":""}`, properties: `,"properties":{"database":null}`, wantErr: true},
+		{name: "numeric property value", credentialsRef: `,"credentials_ref":{"secret":""}`, properties: `,"properties":{"database":123}`, wantErr: true},
+		{name: "boolean property value", credentialsRef: `,"credentials_ref":{"secret":""}`, properties: `,"properties":{"database":false}`, wantErr: true},
+		{name: "object property value", credentialsRef: `,"credentials_ref":{"secret":""}`, properties: `,"properties":{"database":{}}`, wantErr: true},
+		{name: "array property value", credentialsRef: `,"credentials_ref":{"secret":""}`, properties: `,"properties":{"database":[]}`, wantErr: true},
+		{name: "empty property value", credentialsRef: `,"credentials_ref":{"secret":""}`, properties: `,"properties":{"database":""}`, wantProperties: map[string]string{"database": ""}},
+		{name: "string property value", credentialsRef: `,"credentials_ref":{"secret":""}`, properties: `,"properties":{"database":"sales"}`, wantProperties: map[string]string{"database": "sales"}},
+		{name: "empty properties", credentialsRef: `,"credentials_ref":{"secret":""}`, properties: `,"properties":{}`},
+		{name: "null properties", credentialsRef: `,"credentials_ref":{"secret":""}`, properties: `,"properties":null`},
+		{name: "omitted properties", credentialsRef: `,"credentials_ref":{"secret":""}`},
 	} {
 		for _, operation := range []string{"list", "get", "create"} {
 			t.Run(tc.name+"/"+operation, func(t *testing.T) {
 				const id = "550e8400-e29b-41d4-a716-446655440001"
 				connectionJSON := `{
 					"metadata":{"id":"` + id + `"},
-					"resource":{"name":"warehouse","data_connection_type_id":"550e8400-e29b-41d4-a716-446655440003","format":"tabular","properties":{}` + tc.credentialsRef + `},
+					"resource":{"name":"warehouse","data_connection_type_id":"550e8400-e29b-41d4-a716-446655440003","format":"tabular"` + tc.properties + tc.credentialsRef + `},
 					"status":{"state":"ready"}
 				}`
 				upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 					w.Header().Set("Content-Type", "application/json")
 					body := connectionJSON
 					if operation == "list" {
+						if tc.wantErr {
+							valid, err := json.Marshal(mockConnections("test-project")[0])
+							require.NoError(t, err)
+							body = string(valid) + "," + body
+						}
 						body = `{"items":[` + body + `]}`
 					}
 					if operation == "create" {
@@ -72,15 +88,21 @@ func TestConnectionHandlersValidateUpstreamCredentialsRef(t *testing.T) {
 					return
 				}
 				require.Equal(t, wantStatus, response.Code, response.Body.String())
+				wantProperties := tc.wantProperties
+				if wantProperties == nil {
+					wantProperties = map[string]string{}
+				}
 				if operation == "list" {
 					var envelope ConnectionsEnvelope
 					require.NoError(t, json.Unmarshal(response.Body.Bytes(), &envelope))
 					require.Len(t, envelope.Data, 1)
 					require.Equal(t, tc.secret, envelope.Data[0].Resource.CredentialsRef.Secret)
+					require.Equal(t, wantProperties, envelope.Data[0].Resource.Properties)
 				} else {
 					var envelope ConnectionResponse
 					require.NoError(t, json.Unmarshal(response.Body.Bytes(), &envelope))
 					require.Equal(t, tc.secret, envelope.Data.Resource.CredentialsRef.Secret)
+					require.Equal(t, wantProperties, envelope.Data.Resource.Properties)
 				}
 			})
 		}

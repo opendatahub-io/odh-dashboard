@@ -1,6 +1,10 @@
 package models
 
-import "encoding/json"
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+)
 
 // UpstreamConnection ignores embedded connection types supplied by DCH. Only
 // explicit BFF resolution may populate Connection.Resource.DataConnectionType.
@@ -17,6 +21,18 @@ func (connection *UpstreamConnection) UnmarshalJSON(data []byte) error {
 	}
 	if _, err := requiredJSONProperties(resource["credentials_ref"], "secret"); err != nil {
 		return err
+	}
+	if raw, present := resource["properties"]; present {
+		values, err := requiredJSONProperties(raw)
+		if err != nil {
+			return err
+		}
+		// Reject null members before string decoding turns them into empty strings.
+		for name, value := range values {
+			if bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
+				return fmt.Errorf("upstream connection property %q must be a string", name)
+			}
+		}
 	}
 
 	var decoded Connection
