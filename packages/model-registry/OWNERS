@@ -4,8 +4,6 @@ filters:
   '.*':
     approvers:
       - model-registry-catalog-approvers
-      - srtanish1992
-      - nananosirova
     reviewers:
       - model-registry-catalog-reviewers
     labels:
