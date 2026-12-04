@@ -787,7 +787,9 @@ const WorkingProjectModal: React.FC<
                       alignItems={{ default: 'alignItemsCenter' }}
                       flexWrap={{ default: 'wrap' }}
                     >
-                      {(isAiProject || manualFallback) && (
+                      {/* The effective filter predicate: a host may supply
+                          isInAiFilter without isAiProject. */}
+                      {(isInAiFilter || manualFallback) && (
                         <FlexItem>
                           <SimpleSelect
                             ariaLabel="Project type"
@@ -805,7 +807,7 @@ const WorkingProjectModal: React.FC<
                                 dropdownLabel: filterOptionLabel('All projects', projects.length),
                                 dataTestId: 'working-project-filter-all',
                               },
-                              ...(isAiProject
+                              ...(isInAiFilter
                                 ? [
                                     {
                                       key: 'ai',

@@ -104,6 +104,16 @@ describe('GlobalDeploymentsView', () => {
     expect(screen.getByTestId('no-models-view')).toHaveTextContent('deploy-only');
   });
 
+  it('should offer deploying to the project in the route over the working project', () => {
+    const working = mockProjectK8sResource({ k8sName: 'working' });
+    renderView(
+      { projects: [working, deployOnly], preferredProject: working },
+      [],
+      '/deployments/deploy-only',
+    );
+    expect(screen.getByTestId('no-models-view')).toHaveTextContent('deploy-only');
+  });
+
   it('should offer deploying with no project selected when only deployment targets exist', () => {
     renderView({ projects: [deployOnly], deploymentTargetProjects: [deployOnly] }, []);
     expect(screen.getByTestId('no-models-view')).toHaveTextContent('no project');

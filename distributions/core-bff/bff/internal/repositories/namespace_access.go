@@ -323,9 +323,11 @@ type evaluated struct {
 }
 
 // interruptedBy reports whether err comes from the request context ending
-// rather than from the API server's answer.
+// rather than from the API server's answer. It is classified from the error
+// itself: an unrelated failure that returns just as the deadline passes is
+// still that failure, not an interruption.
 func interruptedBy(ctx context.Context, err error) bool {
-	return err != nil && ctx.Err() != nil
+	return ctx.Err() != nil && (errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled))
 }
 
 // knownNamespaces holds Namespace objects discovery already read from the
