@@ -13,8 +13,18 @@ export type WorkingProjectRouteSyncOptions = {
   selectProject: (project: RouteProjectIdentity) => void;
   enabled: boolean;
   getProjectPath?: ((projectName: string) => string) | null;
-  /** Module-owned destination for query-based routes; null opts out of route navigation. */
+  /**
+   * Module-owned destination for query-based routes; null opts out of route navigation.
+   * When provided, this builder takes precedence over `getProjectPath`,
+   * `projectQueryParam`, and `preserveRouteState` for project-change navigation and invalid-route
+   * recovery. The returned location is used as-is.
+   */
   getProjectLocation?: (projectName: string) => ProjectRouteLocation | null;
+  /**
+   * Query parameter that identifies the active project on routes that preserve route state.
+   * Ignored when `getProjectLocation` is provided or `preserveRouteState` is `false`.
+   */
+  projectQueryParam?: string;
   registerProjectRouteSync?: (route?: RouteProjectInput) => () => void;
   /**
    * Keep the current route suffix, query and hash when the project changes.
@@ -89,6 +99,7 @@ export const useWorkingProjectRouteSync = ({
   enabled,
   getProjectPath,
   getProjectLocation: buildCustomProjectLocation,
+  projectQueryParam,
   registerProjectRouteSync,
   preserveRouteState = true,
 }: WorkingProjectRouteSyncOptions): void => {
@@ -111,10 +122,34 @@ export const useWorkingProjectRouteSync = ({
         return;
       }
       if (getProjectPath) {
-        navigate(getProjectPath(projectName), { replace: true });
+        if (projectQueryParam) {
+          navigate(
+            {
+              pathname: getProjectRouteWithSuffix(
+                location.pathname,
+                routeProjectName ?? '',
+                projectName,
+                getProjectPath,
+              ),
+              search: updateProjectQueryParam(location.search, projectQueryParam, projectName),
+              hash: location.hash,
+            },
+            { replace: true },
+          );
+        } else {
+          navigate(getProjectPath(projectName), { replace: true });
+        }
       }
     },
-    [getProjectPath, navigate],
+    [
+      getProjectPath,
+      location.hash,
+      location.pathname,
+      location.search,
+      navigate,
+      projectQueryParam,
+      routeProjectName,
+    ],
   );
   const getProjectLocation = React.useCallback(
     (projectName: string): ProjectRouteLocation | null => {
@@ -127,7 +162,7 @@ export const useWorkingProjectRouteSync = ({
       }
 
       if (!preserveRouteState) {
-        return { pathname: getProjectPath(projectName) };
+        return toProjectRouteLocation(getProjectPath(projectName));
       }
 
       return {
@@ -137,7 +172,9 @@ export const useWorkingProjectRouteSync = ({
           projectName,
           getProjectPath,
         ),
-        search: location.search,
+        search: projectQueryParam
+          ? updateProjectQueryParam(location.search, projectQueryParam, projectName)
+          : location.search,
         hash: location.hash,
       };
     },
@@ -148,6 +185,7 @@ export const useWorkingProjectRouteSync = ({
       location.pathname,
       location.search,
       preserveRouteState,
+      projectQueryParam,
       routeProjectName,
     ],
   );

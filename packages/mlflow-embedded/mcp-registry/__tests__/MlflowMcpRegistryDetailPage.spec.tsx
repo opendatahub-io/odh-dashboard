@@ -55,10 +55,6 @@ jest.mock('@odh-dashboard/ui-core/context/WorkingProjectContext', () => ({
 }));
 
 jest.mock('@odh-dashboard/plugin-core/routing', () => ({
-  toProjectRouteLocation: (route: string) => {
-    const url = new URL(route, 'http://localhost');
-    return { pathname: url.pathname, search: url.search, hash: url.hash };
-  },
   useWorkingProjectRouteSync: jest.fn(),
 }));
 
@@ -200,11 +196,10 @@ describe('MlflowMcpRegistryDetailPage', () => {
 
     const routeSyncOptions = mockUseWorkingProjectRouteSync.mock.calls[0][0];
 
-    expect(routeSyncOptions.getProjectLocation?.('other-project')).toEqual({
-      pathname: MCP_REGISTRY_BASENAME,
-      search: '?workspace=other-project',
-      hash: '',
-    });
+    expect(routeSyncOptions.getProjectPath?.('other-project')).toBe(
+      `${MCP_REGISTRY_BASENAME}?workspace=other-project`,
+    );
+    expect(routeSyncOptions.preserveRouteState).toBe(false);
   });
 
   it('should mount the wrapper even with no projects (no redirect target available)', () => {

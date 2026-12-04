@@ -13,10 +13,7 @@ import { Navigate, useSearchParams } from 'react-router-dom';
 import { loadRemote } from '@module-federation/runtime';
 import { LazyCodeRefComponent } from '@odh-dashboard/plugin-core';
 import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
-import {
-  toProjectRouteLocation,
-  useWorkingProjectRouteSync,
-} from '@odh-dashboard/plugin-core/routing';
+import { useWorkingProjectRouteSync } from '@odh-dashboard/plugin-core/routing';
 import { ProjectsContext } from '@odh-dashboard/ui-core/context/ProjectsContext';
 import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import { getStoredPreferredProject } from '@odh-dashboard/ui-core/context/getStoredPreferredProject';
@@ -61,17 +58,14 @@ const MlflowMcpRegistryTabContent: React.FC = () => {
   const effectiveWorkspace = isUnifiedProjectSelectorEnabled
     ? workspace || activeProject?.name || ''
     : workspace;
-  const getProjectLocation = React.useCallback(
-    (projectName: string) => toProjectRouteLocation(mcpRegistryBaseRoute(projectName)),
-    [],
-  );
   useWorkingProjectRouteSync({
     activeProjectName: activeProject?.name,
     routeProjectName: workspace || undefined,
     projects: workingProjects,
     selectProject,
     enabled: isUnifiedProjectSelectorEnabled,
-    getProjectLocation: isUnifiedProjectSelectorEnabled ? getProjectLocation : undefined,
+    getProjectPath: isUnifiedProjectSelectorEnabled ? mcpRegistryBaseRoute : undefined,
+    preserveRouteState: false,
     registerProjectRouteSync,
   });
   const hasInvalidWorkspace =

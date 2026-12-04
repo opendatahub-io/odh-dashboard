@@ -34,6 +34,7 @@ import MLflowUnavailable from '../shared/MLflowUnavailable';
 import MLflowNotConfigured from '../shared/MLflowNotConfigured';
 import MlflowBreadcrumbs, { BreadcrumbEntry } from '../shared/MlflowBreadcrumbs';
 import LaunchMlflowButton from '../shared/LaunchMlflowButton';
+import { useTrackWorkingProjectChange } from '../shared/useTrackWorkingProjectChange';
 
 export type UnsupportedTabInfo = {
   experimentId?: string;
@@ -79,12 +80,24 @@ const MlflowExperimentsPage: React.FC<MlflowExperimentsPageProps> = ({
   ).status;
   const { activeProject } = useWorkingProject();
   const workspace = isUnifiedProjectSelectorEnabled ? activeProject?.name ?? '' : routeWorkspace;
+  const getProjectSwitchProperties = React.useCallback(
+    (projectName: string) => ({ projectName }),
+    [],
+  );
   const [breadcrumbs, setBreadcrumbs] = React.useState<BreadcrumbEntry[]>([]);
   const {
     available: mlflowAvailable,
     loaded: mlflowLoaded,
     error: mlflowStatusError,
   } = useIsMlflowCRAvailable();
+
+  useTrackWorkingProjectChange({
+    projectName: activeProject?.name,
+    enabled: isUnifiedProjectSelectorEnabled,
+    trackEvent,
+    eventName: MlflowTrackingEvents.PROJECT_SWITCHED,
+    getEventProperties: getProjectSwitchProperties,
+  });
 
   const loadWrapper = useMemo(
     () => () =>

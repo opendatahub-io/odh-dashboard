@@ -255,6 +255,35 @@ describe('MlflowSkillRegistryPage', () => {
     expect(tracking.trackPageEvent).not.toHaveBeenCalled();
   });
 
+  it('should fire a tracking event when the UPS active project changes', () => {
+    const tracking = { trackEvent: jest.fn(), trackPageEvent: jest.fn() };
+    mockUseIsAreaAvailable.mockReturnValue({ status: true } as ReturnType<
+      typeof useIsAreaAvailable
+    >);
+    mockUseWorkingProject.mockReturnValue({ activeProject: { name: 'my-project' } } as ReturnType<
+      typeof useWorkingProject
+    >);
+    expect(tracking.trackEvent).not.toHaveBeenCalled();
+
+    const { rerender } = render(<MlflowSkillRegistryPage />, tracking);
+    expect(tracking.trackEvent).not.toHaveBeenCalled();
+
+    rerender(<MlflowSkillRegistryPage />);
+    expect(tracking.trackEvent).not.toHaveBeenCalled();
+
+    expect(tracking.trackEvent).not.toHaveBeenCalled();
+
+    mockUseWorkingProject.mockReturnValue({
+      activeProject: { name: 'other-project' },
+    } as ReturnType<typeof useWorkingProject>);
+    rerender(<MlflowSkillRegistryPage />);
+
+    expect(tracking.trackEvent).toHaveBeenCalledTimes(1);
+    expect(tracking.trackEvent).toHaveBeenCalledWith('MLflow Project Switched', {
+      projectName: 'other-project',
+    });
+  });
+
   it('should show the not-configured empty state when MLflow is not set up on the cluster', () => {
     mockUseIsMlflowCRAvailable.mockReturnValue({ available: false, loaded: true, error: false });
     render(<MlflowSkillRegistryPage />);
