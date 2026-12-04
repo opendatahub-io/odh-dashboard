@@ -664,6 +664,19 @@ describe('RegisterDataModal', () => {
     expect(screen.getByTestId('data-path-input')).toHaveValue('/bucket/path');
   });
 
+  it('should keep the registration modal open when Escape is pressed in the DCH wizard', async () => {
+    const user = userEvent.setup();
+    render(<RegisterDataModal {...defaultProps} />);
+
+    await user.type(screen.getByTestId('data-name-input'), 'asset-with-open-wizard');
+    await user.click(screen.getByTestId('create-connection-button'));
+    fireEvent.keyDown(document, { key: 'Escape', code: 'Escape' });
+
+    expect(defaultProps.onClose).not.toHaveBeenCalled();
+    expect(screen.getByTestId('register-data-modal')).toBeInTheDocument();
+    expect(screen.getByTestId('data-name-input')).toHaveValue('asset-with-open-wizard');
+  });
+
   it('should ignore DCH connection creation that completes after registration is cancelled', async () => {
     const user = userEvent.setup();
     render(<RegisterDataModal {...defaultProps} />);
@@ -710,6 +723,34 @@ describe('RegisterDataModal', () => {
 
     await user.click(screen.getByTestId('data-connection-toggle'));
     expect(screen.getByText('My S3 Connection')).toBeInTheDocument();
+  });
+
+  it('should keep Retry available if lookup fallback starts after the wizard reports an outage', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<RegisterDataModal {...defaultProps} />);
+
+    await user.click(screen.getByTestId('create-connection-button'));
+    await user.click(screen.getByTestId('dch-connection-wizard-unavailable-trigger'));
+
+    mockUseConnections.mockReturnValue([
+      mockConnections,
+      true,
+      undefined,
+      mockRefreshConnections,
+      [
+        {
+          code: 'DCH_FALLBACK',
+          message: 'Some connections could not be loaded. Showing available connections.',
+        },
+      ],
+    ]);
+    rerender(<RegisterDataModal {...defaultProps} />);
+
+    expect(screen.queryByTestId('create-connection-button')).not.toBeInTheDocument();
+    expect(screen.getByTestId('dch-connection-wizard-unavailable')).toHaveTextContent(
+      'Data Connect Hub is unavailable.',
+    );
+    expect(screen.getByTestId('dch-connection-wizard-retry')).toBeInTheDocument();
   });
 
   it('should include connection_ref when connection is selected for volume', async () => {

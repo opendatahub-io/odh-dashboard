@@ -39,10 +39,11 @@ const DchConnectionCreator: React.FC<DchConnectionCreatorProps> = ({
   onAvailabilityChange,
 }) => {
   const isRetryable = unavailableReason === 'remote' || unavailableReason === 'backend';
+  const shouldShowUnavailableAlert = isUnavailable && (!isFallback || isRetryable);
 
   return (
     <>
-      {isUnavailable && !isFallback ? (
+      {shouldShowUnavailableAlert ? (
         <Alert
           variant="warning"
           isInline

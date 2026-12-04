@@ -116,13 +116,7 @@ jest.mock('~/app/components/ManageLabelsModal', () => ({
 }));
 jest.mock('~/app/components/RegisterDataModal', () => ({
   __esModule: true,
-  default: ({
-    isOpen,
-    onCreated,
-  }: {
-    isOpen: boolean;
-    onCreated: () => void | Promise<void>;
-  }) =>
+  default: ({ isOpen, onCreated }: { isOpen: boolean; onCreated: () => void | Promise<void> }) =>
     isOpen ? (
       <>
         <span data-testid="register-modal" />
@@ -520,7 +514,9 @@ describe('DataRegistryPage UPS project synchronization', () => {
       typeof useCollections
     >);
     mockUseConnections.mockReturnValue([[], true, undefined, connectionsRefresh, [], []]);
-    mockUseLabels.mockReturnValue([[], true, undefined, labelsRefresh] as ReturnType<typeof useLabels>);
+    mockUseLabels.mockReturnValue([[], true, undefined, labelsRefresh] as ReturnType<
+      typeof useLabels
+    >);
 
     renderPage('/ai-hub/data/browse?project=project-a');
 

@@ -413,7 +413,7 @@ const EditAssetModal: React.FC<EditAssetModalProps> = ({
   return (
     <Modal
       isOpen={isOpen}
-      onClose={isSubmitting ? undefined : handleClose}
+      onClose={isSubmitting || isDchConnectionWizardOpen ? undefined : handleClose}
       variant="medium"
       data-testid="edit-asset-modal"
     >

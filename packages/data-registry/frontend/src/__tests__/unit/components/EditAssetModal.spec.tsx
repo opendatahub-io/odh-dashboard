@@ -386,6 +386,33 @@ describe('EditAssetModal', () => {
     );
   });
 
+  it('should keep the edit modal open when Escape is pressed in the DCH wizard', async () => {
+    const user = userEvent.setup();
+    const onClose = jest.fn();
+    render(
+      <EditAssetModal
+        isOpen
+        asset={asset}
+        assetKind="table"
+        access={grantedRegistryAccess()}
+        project="test-project"
+        collection="analytics"
+        name="claims-data"
+        onClose={onClose}
+        onSaved={jest.fn()}
+      />,
+    );
+
+    await user.click(screen.getByTestId('create-connection-button'));
+    fireEvent.keyDown(document, { key: 'Escape', code: 'Escape' });
+
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByTestId('edit-asset-modal')).toBeInTheDocument();
+    expect(screen.getByTestId('data-description-input')).toHaveValue(
+      'A test table for unit testing',
+    );
+  });
+
   it('should hide DCH connection creation while editing when lookup falls back to RHOAI', async () => {
     mockUseConnections.mockReturnValue([
       [rhaiConnection],

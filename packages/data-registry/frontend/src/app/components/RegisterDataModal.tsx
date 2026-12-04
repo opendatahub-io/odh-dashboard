@@ -430,7 +430,7 @@ const RegisterDataModal: React.FC<RegisterDataModalProps> = ({
   return (
     <Modal
       isOpen={isOpen}
-      onClose={isSubmitting ? undefined : handleClose}
+      onClose={isSubmitting || isDchConnectionWizardOpen ? undefined : handleClose}
       variant="medium"
       data-testid="register-data-modal"
     >
