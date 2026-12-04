@@ -23,19 +23,20 @@ spec:
     spec:
       securityContext:
         runAsNonRoot: true
-        fsGroup: 65532
-        fsGroupChangePolicy: OnRootMismatch
+        # Let OpenShift assign fsGroup from the namespace's SCC group range.
       initContainers:
         - name: stage-manifests
           image: controller:latest
-          imagePullPolicy: IfNotPresent
+          imagePullPolicy: Always
           # The manager rewrites params.env before rendering each operand. Stage
           # the image-shipped tree on a writable emptyDir so the manager's root
           # filesystem can remain read-only.
           command:
-            - /bin/sh
-            - -c
-            - cp -R /opt/manifests/dashboard/. /var/lib/odh-dashboard/manifests/
+            - cp
+          args:
+            - -R
+            - /opt/manifests/dashboard/.
+            - /var/lib/odh-dashboard/manifests/
           securityContext:
             allowPrivilegeEscalation: false
             runAsNonRoot: true
@@ -55,6 +56,7 @@ spec:
       containers:
         - name: manager
           image: controller:latest
+          imagePullPolicy: Always
           args:
             - --namespace=$(OPERATOR_NAMESPACE)
             - --manifests-base-path=/var/lib/odh-dashboard/manifests

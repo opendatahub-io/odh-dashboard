@@ -4,7 +4,10 @@
 #   make tilt-up     # creates kind cluster, installs KServe, and starts the full stack
 #   make tilt-down   # stops Tilt
 #
-# Prerequisites: docker/podman, kind, tilt, curl, go
+# Prerequisites: docker/podman, kind, kubectl, tilt (>=0.33.0), curl, go, node (>=22), pnpm
+#
+# Podman users: export DOCKER_BUILDKIT=0 before running tilt-up.
+# See README.md for full setup instructions.
 
 analytics_settings(False)
 version_settings(check_updates=True, constraint=">=0.33.0")
@@ -30,32 +33,37 @@ build_args = {
 
 # ── RHAII Dashboard ───────────────────────────────────────────────────────────
 
-docker_build(
-    "rhaii-dashboard",
-    context=repo_root,
-    dockerfile=os.path.join(dist_root, "Dockerfile"),
-    build_args=build_args,
-    ignore=[
-        "distributions/rhaii/node_modules",
-        "distributions/rhaii/public",
-        "distributions/rhaii/developing",
-        "distributions/base/public",
-        "distributions/base/node_modules",
-        "distributions/core-bff/bff/bin",
-        "node_modules",
-        "frontend/node_modules",
-        "packages/*/node_modules",
-        "**/*.md",
-    ],
-)
+# RHAII_IMAGE=<image-reference> skips the local image build and deploys that
+# image instead. Pair with `make tilt-up RHAII_IMAGE=<image-reference>`, which
+# pulls, retags, and loads the image into Kind first. Without it, Tilt builds
+# from the working tree for live reload.
+if os.environ.get("RHAII_IMAGE"):
+    print("RHAII_IMAGE is set: skipping local image build; deploying the pre-built image loaded by `make load-image`")
+else:
+    docker_build(
+        "rhaii-dashboard",
+        context=repo_root,
+        dockerfile=os.path.join(dist_root, "Dockerfile"),
+        build_args=build_args,
+        ignore=[
+            "distributions/rhaii/node_modules",
+            "distributions/rhaii/public",
+            "distributions/rhaii/developing",
+            "distributions/base/public",
+            "distributions/base/node_modules",
+            "distributions/core-bff/bff/bin",
+            "node_modules",
+            "frontend/node_modules",
+            "packages/*/node_modules",
+            "**/*.md",
+        ],
+    )
 
 k8s_yaml(kustomize(os.path.join(tilt_root, "manifests")))
-k8s_yaml(os.path.join(tilt_root, "manifests/model-serving-demo.yaml"))
-k8s_yaml(os.path.join(tilt_root, "manifests/model-serving-demo-rbac.yaml"))
 
 k8s_resource(
     "rhaii-dashboard",
-    port_forwards=[port_forward(4000, 4000, name="RHAII Dashboard")],
+    port_forwards=[port_forward(4000, 8080, name="RHAII Dashboard")],  # local 4000 -> BFF port 8080
     resource_deps=["model-serving-remote"],
     labels=["rhaii"],
 )

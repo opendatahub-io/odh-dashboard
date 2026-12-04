@@ -434,9 +434,18 @@ There are two such reads, and both are skipped:
 | `ClusterVersion` + `console-config` ConfigMap | Cluster ID and branding for `/api/status` | Skipped. `initStartupClusterInfoWith` takes the probe as a parameter, so the test asserts it is never reached rather than asserting on a log line.                                     |
 | `apiservers.config.openshift.io/cluster`      | Cluster-wide TLS security profile         | Skipped. `ListenAndServeTLSWithoutClusterProfile` serves Mozilla Intermediate defaults directly — the same policy the fallback would have produced — and keeps certificate hot-reload. |
 
-The `config.openshift.io` rule in `manifests/base/cluster-role.yaml` is therefore inert on a
-**confirmed** xKS platform. Set `ODH_PLATFORM_TYPE=XKS` before dropping it from an xKS-only overlay:
-an auto-detected platform whose probe was inconclusive still reads the profile (below).
+The RHAII bundle (`manifests/distributions/rhaii`) therefore grants nothing on
+`config.openshift.io`: it sets `--platform-type=XKS`, so neither read happens. A deployment that
+auto-detects instead must grant `get` on `clusterversions/version` for the probe, and an
+auto-detected platform whose probe was inconclusive still reads the profile (below), so it also
+needs `get` on `apiservers/cluster`.
+
+The service account holds nothing for the caller-credential paths either. Outside `DEV_MODE` it
+performs only the reads in the bootstrap contract's
+[service-account permissions](./bootstrap-contract.md#service-account-permissions), all in the
+dashboard namespace. In particular it has no `list namespaces`: namespace discovery uses the
+caller's credentials and access reviews only. The bundle's RBAC is pinned to that table by
+`bff/internal/bundlecontract` ([RHAI-50761](https://redhat.atlassian.net/browse/RHAI-50761)).
 
 Auto-detection confirms xKS only when discovery reports the `ClusterVersion` API absent: a bare
 404 on the read is confirmed through `/apis` before it counts (see
@@ -455,7 +464,7 @@ disagreement with the probe is logged.
 | Service             | Endpoint                                                                                 | Namespace              | TLS                                                                   | Credentials                                                                                                                   | Response contract                                                  |
 | ------------------- | ---------------------------------------------------------------------------------------- | ---------------------- | --------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
 | Kubernetes API      | rest config (in-cluster or kubeconfig)                                                   | n/a                    | Clients: rest config CA. Proxies: root pool + bundles + kubeconfig CA | Caller bearer token; SA client only for the reads listed in the bootstrap contract (and, on OpenShift, admin-gated mutations) | Kubernetes `v1.Status` on failure, sanitized by the error contract |
-| Model serving       | `MODEL_SERVING_HOST`, else `https://model-serving-api.<namespace>.svc.cluster.local:443` | dashboard namespace    | Root pool + bundles, SSRF-guarded dialer                              | Caller bearer token forwarded                                                                                                 | Passthrough; local failures use the proxy error contract           |
+| Model serving       | `MODEL_SERVING_HOST`, else `https://model-serving-api.<namespace>.svc.cluster.local:443` | dashboard namespace    | Root pool + bundles, SSRF-guarded dialer                              | Caller bearer token forwarded                                                                                                 | OpenShift, or a platform guessed as xKS after an inconclusive probe: passthrough; local failures use the proxy error contract. On a confirmed xKS platform no proxy is built and `MODEL_SERVING_HOST` is ignored (it is still validated at startup); gateway discovery is native ([model-serving-xks.md](./model-serving-xks.md)) |
 | Module BFFs         | federation config / per-module service                                                   | per module             | Root pool + bundles                                                   | Caller bearer token forwarded                                                                                                 | Passthrough, `Cache-Control: no-store` forced on replies           |
 | Prometheus / Thanos | `PROMETHEUS_HOST`, else built from namespace/instance/port                               | `PROMETHEUS_NAMESPACE` | Root pool + bundles                                                   | Caller bearer token                                                                                                           | OpenShift only; 404 on xKS via `requirePlatform`                   |
 

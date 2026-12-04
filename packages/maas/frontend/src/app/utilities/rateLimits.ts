@@ -113,7 +113,11 @@ export const formatTokenLimits = (limits: ModelSubscriptionRef['tokenRateLimits'
   return limits.map((l) => formatTokenRateLimitLine(l.limit, l.window)).join(' | ');
 };
 
-export const DEFAULT_RATE_LIMIT: RateLimit = { count: 1000, time: 1, unit: 'hour' };
+export const DEFAULT_RATE_LIMIT: RateLimit = {
+  count: 0,
+  time: 1,
+  unit: 'minute',
+};
 export const MAX_VALUE = 1_000_000_000;
 export const MAX_WINDOW_VALUE = 9_999;
 
@@ -122,9 +126,6 @@ export const exceedsTokenLimit = (n: number): boolean =>
 
 export const exceedsWindowLimit = (n: number): boolean =>
   !Number.isNaN(n) && Math.trunc(Math.abs(n)) > MAX_WINDOW_VALUE;
-
-export const rateLimitExceedsMaxDigits = (limit: RateLimit): boolean =>
-  exceedsTokenLimit(limit.count) || exceedsWindowLimit(limit.time);
 
 export const rateLimitSchema = z.object({
   count: z
@@ -143,22 +144,6 @@ export const rateLimitSchema = z.object({
 export const rateLimitsSchema = z
   .array(rateLimitSchema)
   .min(1, 'At least one token rate limit is required');
-
-export const getCountError = (limit: RateLimit): string | undefined => {
-  if (Number.isNaN(limit.count)) {
-    return 'Token count is required';
-  }
-  const result = rateLimitSchema.shape.count.safeParse(limit.count);
-  return result.success ? undefined : result.error.issues[0].message;
-};
-
-export const getTimeError = (limit: RateLimit): string | undefined => {
-  if (Number.isNaN(limit.time)) {
-    return 'Time value is required';
-  }
-  const result = rateLimitSchema.shape.time.safeParse(limit.time);
-  return result.success ? undefined : result.error.issues[0].message;
-};
 
 export const getCountDigitError = (limit: RateLimit): string | undefined =>
   exceedsTokenLimit(limit.count) ? 'Token count exceeds maximum allowed value' : undefined;

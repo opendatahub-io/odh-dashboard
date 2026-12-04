@@ -22,7 +22,10 @@ type PipelineSectionProps = Pick<React.ComponentProps<typeof RunForm>, 'onValueC
   latestVersion: PipelineVersionKF | null;
   latestVersionLoaded: boolean;
   versionToUse: PipelineVersionToUse;
-  updateInputParams: (version: PipelineVersionKF | undefined) => void;
+  updateInputParams: (
+    version: PipelineVersionKF | undefined,
+    setValue: React.ComponentProps<typeof RunForm>['onValueChange'],
+  ) => void;
   setInitialLoadedState: (isInitial: boolean) => void;
   isSchedule: boolean;
 };
@@ -52,7 +55,7 @@ const PipelineSection: React.FC<PipelineSectionProps> = ({
     (args: { value: PipelineVersionKF; versionToUse: PipelineVersionToUse }) => {
       onValueChange('version', args.value);
       onValueChange('versionToUse', args.versionToUse);
-      updateInputParams(args.value);
+      updateInputParams(args.value, onValueChange);
     },
     [onValueChange, updateInputParams],
   );

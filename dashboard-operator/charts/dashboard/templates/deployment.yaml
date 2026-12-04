@@ -1,6 +1,7 @@
 {{- if and .Values.webhook.enforceNamespacedRBACConsent (or (not .Values.webhook.enabled) (empty .Values.webhook.namespacedRBACWriters)) }}
 {{- fail "webhook.enforceNamespacedRBACConsent requires webhook.enabled and at least one webhook.namespacedRBACWriters entry" }}
 {{- end }}
+{{- $manifestsStagingPath := "/var/lib/odh-dashboard/manifests" }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -69,15 +70,23 @@ spec:
       initContainers:
         # The manager rewrites params.env before rendering each operand. Stage
         # the image-shipped tree on a writable emptyDir so the manager's root
-        # filesystem can remain read-only.
+        # filesystem can remain read-only. Keep the staging destination fixed so
+        # a legacy manager.manifestsBasePath override cannot hide the image source.
         - name: stage-manifests
           image: {{ include "dashboard.image" . }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           command:
-            - /bin/sh
-            - -c
-            - {{ printf "cp -R /opt/manifests/dashboard/. %s/" .Values.manager.manifestsBasePath | quote }}
+            - cp
+          args:
+            - -R
+            - /opt/manifests/dashboard/.
+            - {{ $manifestsStagingPath }}/
           securityContext:
+            {{- with .Values.manager.securityContext }}
+            {{- with pick . "runAsUser" "runAsGroup" }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+            {{- end }}
             allowPrivilegeEscalation: false
             runAsNonRoot: true
             readOnlyRootFilesystem: true
@@ -92,7 +101,7 @@ spec:
               memory: 64Mi
           volumeMounts:
             - name: manifests
-              mountPath: {{ .Values.manager.manifestsBasePath | quote }}
+              mountPath: {{ $manifestsStagingPath | quote }}
       containers:
         - name: manager
           image: {{ include "dashboard.image" . }}
@@ -135,6 +144,10 @@ spec:
               value: {{ include "dashboard.serviceAccountName" . }}
             - name: OPERATOR_CONFIGMAP_NAME
               value: {{ include "dashboard.configMapName" . }}
+            # The platform normally injects this value. Keep the chart value
+            # as the standalone/XKS default and the RBAC namespace source.
+            - name: APPLICATIONS_NAMESPACE
+              value: {{ include "dashboard.applicationsNamespace" . | quote }}
             {{- range $name, $value := .Values.relatedImages }}
             {{- if $value }}
             - name: {{ $name }}

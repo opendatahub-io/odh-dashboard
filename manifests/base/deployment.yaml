@@ -14,8 +14,7 @@ spec:
     spec:
       securityContext:
         runAsNonRoot: true
-        fsGroup: 1001
-        fsGroupChangePolicy: OnRootMismatch
+        # Let OpenShift assign fsGroup from the namespace's SCC group range.
       affinity:
         podAntiAffinity:
           preferredDuringSchedulingIgnoredDuringExecution:
@@ -276,8 +275,9 @@ spec:
                 - ALL
       volumes:
         - name: dashboard-logs
-          emptyDir:
-            sizeLimit: 100Mi
+          # adminActivity.log is an append-only audit log. Do not impose an
+          # emptyDir sizeLimit that can evict otherwise healthy dashboard pods.
+          emptyDir: {}
         - name: dashboard-tmp
           emptyDir:
             sizeLimit: 100Mi

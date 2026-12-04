@@ -5,8 +5,10 @@ metadata:
   annotations:
     # The module reads router-ca and provisions the deterministic pgvector
     # credential Secret. get/update/delete are resourceNames-scoped; create
-    # cannot be name-scoped in Kubernetes RBAC (RHOAIENG-68914). Remove these
-    # exceptions when pgvector provisioning stops owning that Secret.
+    # cannot be name-scoped in Kubernetes RBAC (RHOAIENG-68914). Re-arm this
+    # exception when either independent permission stops being exercised:
+    # router-ca read access is removed, or pgvector provisioning stops owning
+    # the credential Secret.
     ignore-check.kube-linter.io/access-to-secrets: >-
       Read-only router-ca access plus deterministic pgvector credential lifecycle;
       get/update/delete are resource-name scoped (RHOAIENG-68914).
