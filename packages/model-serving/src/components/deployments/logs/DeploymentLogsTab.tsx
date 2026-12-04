@@ -153,18 +153,24 @@ const DeploymentLogsTab: React.FC<{ deployment: Deployment }> = ({ deployment })
               popperProps={{ maxWidth: 'calc(100vw - 2rem)' }}
               placeholder="Select a Pod"
               value={pod?.metadata.uid}
-              options={pods.flatMap(({ metadata }) =>
-                metadata.uid
-                  ? [
-                      {
-                        key: metadata.uid,
-                        label: metadata.name,
-                        dropdownLabel: <span title={metadata.name}>{metadata.name}</span>,
-                        description: getPodLogRole(metadata.labels),
-                      },
-                    ]
-                  : [],
-              )}
+              groupedOptions={[
+                {
+                  key: 'pods',
+                  label: 'Pods',
+                  options: pods.flatMap(({ metadata }) =>
+                    metadata.uid
+                      ? [
+                          {
+                            key: metadata.uid,
+                            label: metadata.name,
+                            dropdownLabel: <span title={metadata.name}>{metadata.name}</span>,
+                            description: getPodLogRole(metadata.labels),
+                          },
+                        ]
+                      : [],
+                  ),
+                },
+              ]}
               onChange={(value) => {
                 setSelectedUid(value);
                 setSelectedContainer(undefined);

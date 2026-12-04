@@ -143,6 +143,7 @@ it('should show known Pod role descriptions and keep complete names available', 
   );
   await screen.findByText('hello logs');
   fireEvent.click(screen.getByRole('button', { name: 'Pod' }));
+  expect(screen.getByRole('heading', { name: 'Pods' })).toBeInTheDocument();
   expect(screen.getByText('Prefill')).toBeInTheDocument();
   expect(screen.getAllByText('my-model-prefill').length).toBeGreaterThan(0);
   expect(screen.getByText(named.metadata.name)).toHaveAttribute('title', named.metadata.name);
