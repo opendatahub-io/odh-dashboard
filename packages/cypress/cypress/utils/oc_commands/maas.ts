@@ -1387,6 +1387,13 @@ export type VerifyMaaSModelInferencingOptions = {
    * Use {@link Path.MESSAGES} (`/v1/messages`) for Anthropic Messages format.
    */
   apiPath?: string;
+  /**
+   * Retry the POST on 200 as well, until `maxAttempts` is reached.
+   * Used by the revoked-key verifier: a revocation (auth policy group removal or API key
+   * revocation) can take ~60s to propagate to the gateway, so a 200 right after revoking
+   * does not mean the key is still authorized — keep polling for the expected 403.
+   */
+  retryOnOk?: boolean;
 };
 
 /**
@@ -1420,6 +1427,7 @@ export const verifyMaaSModelInferencing = (
   const maxAttempts = options.maxAttempts ?? MAAS_COMPLETIONS_DEFAULT_MAX_ATTEMPTS;
   const retryIntervalMs = options.retryIntervalMs ?? MAAS_COMPLETIONS_DEFAULT_RETRY_INTERVAL_MS;
   const apiPath = options.apiPath ?? Path.OPENAI_CHAT;
+  const retryOnOk = options.retryOnOk ?? false;
   const approximateRetryWindowSec = (maxAttempts * retryIntervalMs) / 1000;
 
   return getGatewayHostForMaaS().then((gatewayHost) => {
@@ -1467,18 +1475,25 @@ export const verifyMaaSModelInferencing = (
         cy.log(`Response status: ${response.status}`);
         cy.log(`Response body: ${JSON.stringify(response.body)}`);
 
-        if (response.status === 200) {
+        if (response.status === 200 && !retryOnOk) {
           return cy.wrap({ url, response });
         }
 
         if (
-          (response.status === 503 || response.status === 502 || response.status === 400) &&
+          (response.status === 503 ||
+            response.status === 502 ||
+            response.status === 400 ||
+            (retryOnOk && response.status === 200)) &&
           attemptNumber < maxAttempts
         ) {
           cy.log(
-            `Transient inference response (${response.status}), retrying in ${
-              retryIntervalMs / 1000
-            } seconds...`,
+            response.status === 200
+              ? `Revocation not yet propagated (200), retrying in ${
+                  retryIntervalMs / 1000
+                } seconds...`
+              : `Transient inference response (${response.status}), retrying in ${
+                  retryIntervalMs / 1000
+                } seconds...`,
           );
           // eslint-disable-next-line cypress/no-unnecessary-waiting -- backoff between inference POST retries
           return cy.wait(retryIntervalMs).then(() => makeRequest(attemptNumber + 1));
