@@ -28,6 +28,7 @@ const projectSorter = (projectA: ProjectKind, projectB: ProjectKind) =>
 const isActiveProject = (project: ProjectKind): boolean => project.status?.phase === 'Active';
 const isTerminatingProject = (project: ProjectKind): boolean =>
   project.status?.phase === 'Terminating';
+const PROJECT_REFETCH_INTERVAL_MS = 1000;
 
 type ProjectsProviderProps = {
   children: React.ReactNode;
@@ -206,8 +207,8 @@ const ProjectsContextProvider: React.FC<ProjectsProviderProps> = ({ children }) 
   const waitForProject = React.useCallback<ProjectsContextType['waitForProject']>(
     (projectName) =>
       new Promise((resolve) => {
-        const startedAt = Date.now();
-        let refetchRequested = false;
+        let lastRefetchAt = Date.now();
+        let refetchInFlight = false;
         // Projects take a moment to appear in K8s due to their shell version of Namespaces
         const doCheckAgain = () => {
           setTimeout(() => {
@@ -215,10 +216,11 @@ const ProjectsContextProvider: React.FC<ProjectsProviderProps> = ({ children }) 
               resolve();
               return;
             }
-            if (!refetchRequested && Date.now() - startedAt >= 2000) {
-              // Fall back to a direct list request so a stale/missed watch cannot block the
-              // caller (e.g. the "Create project" modal) forever.
-              refetchRequested = true;
+            if (!refetchInFlight && Date.now() - lastRefetchAt >= PROJECT_REFETCH_INTERVAL_MS) {
+              // Fall back to repeated direct list requests so a stale/missed watch or a lagging
+              // list response cannot block the caller (e.g. the "Create project" modal) forever.
+              refetchInFlight = true;
+              lastRefetchAt = Date.now();
               const watchedNamesAtRequest = new Set(
                 watchedProjectsRef.current.map(({ metadata }) => metadata.name),
               );
@@ -242,7 +244,10 @@ const ProjectsContextProvider: React.FC<ProjectsProviderProps> = ({ children }) 
                     ),
                   );
                 })
-                .catch(() => undefined);
+                .catch(() => undefined)
+                .finally(() => {
+                  refetchInFlight = false;
+                });
             }
             if (isMounted.current) {
               doCheckAgain();

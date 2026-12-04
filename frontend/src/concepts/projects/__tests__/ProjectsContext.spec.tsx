@@ -78,7 +78,7 @@ describe('RHOAI ProjectsContextProvider working-project flag', () => {
         });
       });
 
-      // The poll only starts a direct request once the watch has had a couple of seconds.
+      // The poll only starts a direct request after the watch has had a moment.
       await act(async () => {
         jest.advanceTimersByTime(2200);
         await Promise.resolve();
@@ -146,6 +146,49 @@ describe('RHOAI ProjectsContextProvider working-project flag', () => {
     }
   });
 
+  it('should retry the direct list request until the new project is usable', async () => {
+    jest.useFakeTimers();
+    try {
+      watch([]);
+      const created = project('created-project');
+      mockGetProjects.mockResolvedValueOnce([]).mockResolvedValueOnce([created]);
+      render(
+        <RouterProjectsContextProvider>
+          <Consumer />
+        </RouterProjectsContextProvider>,
+      );
+
+      let resolved = false;
+      act(() => {
+        context.waitForProject('created-project').then(() => {
+          resolved = true;
+        });
+      });
+
+      await act(async () => {
+        jest.advanceTimersByTime(2200);
+        await Promise.resolve();
+      });
+      expect(mockGetProjects).toHaveBeenCalled();
+      expect(resolved).toBe(false);
+
+      await act(async () => {
+        jest.advanceTimersByTime(2000);
+        await Promise.resolve();
+      });
+      await act(async () => {
+        jest.advanceTimersByTime(400);
+        await Promise.resolve();
+      });
+
+      expect(mockGetProjects).toHaveBeenCalledTimes(2);
+      expect(resolved).toBe(true);
+      expect(context.projects.map(({ metadata }) => metadata.name)).toContain('created-project');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('should not resolve the fallback from a direct response that is not Active', async () => {
     jest.useFakeTimers();
     try {
@@ -174,7 +217,7 @@ describe('RHOAI ProjectsContextProvider working-project flag', () => {
         await Promise.resolve();
       });
 
-      expect(mockGetProjects).toHaveBeenCalledTimes(1);
+      expect(mockGetProjects).toHaveBeenCalled();
       expect(resolved).toBe(false);
       expect(context.projects.map(({ metadata }) => metadata.name)).not.toContain(
         'created-project',
