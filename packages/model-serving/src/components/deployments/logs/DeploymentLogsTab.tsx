@@ -1,0 +1,183 @@
+import React from 'react';
+import { Alert, Button, Flex, FlexItem, Spinner, Stack, StackItem } from '@patternfly/react-core';
+import { SimpleSelect } from '@odh-dashboard/ui-core';
+import DeploymentLogViewer from './DeploymentLogViewer';
+import { PodLogSnapshotStatus, useDeploymentLogSnapshot } from './useDeploymentLogSnapshot';
+import type { Deployment } from '../../../../extension-points';
+
+const unavailable = 'The selected Pod or container is no longer available.';
+const denied = 'Insufficient permissions to view container logs.';
+
+const DeploymentLogsTab: React.FC<{ deployment: Deployment }> = ({ deployment }) => {
+  const [selectedUid, setSelectedUid] = React.useState<string>();
+  const [selectedContainer, setSelectedContainer] = React.useState<string>();
+  const [previous, setPrevious] = React.useState(false);
+  const discovery = deployment.podDiscovery;
+  const pods = (discovery?.pods ?? []).toSorted((a, b) =>
+    a.metadata.name.localeCompare(b.metadata.name),
+  );
+  const uid = selectedUid ?? pods[0]?.metadata.uid;
+  // Preserve the first choice across watch updates as well as a user's explicit choice.
+  if (!selectedUid && uid) {
+    setSelectedUid(uid);
+  }
+  const pod = pods.find((candidate) => candidate.metadata.uid === uid);
+  const regular = pod?.spec.containers ?? [];
+  const init = pod?.spec.initContainers ?? [];
+  const annotation = pod?.metadata.annotations?.['kubectl.kubernetes.io/default-container'];
+  const defaultContainer =
+    regular.find(({ name }) => name === annotation)?.name ??
+    regular.at(0)?.name ??
+    init.at(0)?.name;
+  const container = selectedContainer ?? defaultContainer;
+  if (!selectedContainer && container) {
+    setSelectedContainer(container);
+  }
+  const hasContainer =
+    regular.some(({ name }) => name === container) || init.some(({ name }) => name === container);
+  const target =
+    uid && pod && container && hasContainer && !discovery?.error
+      ? { podUid: uid, podName: pod.metadata.name, containerName: container, previous }
+      : undefined;
+  const { state, refresh } = useDeploymentLogSnapshot(deployment.model.metadata.namespace, target);
+
+  if (
+    state.status === PodLogSnapshotStatus.DENIED ||
+    state.status === PodLogSnapshotStatus.ACCESS_ERROR
+  ) {
+    return (
+      <Alert
+        isInline
+        variant="danger"
+        title={
+          state.status === PodLogSnapshotStatus.DENIED
+            ? denied
+            : 'Could not check permission to view container logs.'
+        }
+      />
+    );
+  }
+  if (
+    state.status === PodLogSnapshotStatus.CHECKING_ACCESS ||
+    (!discovery?.loaded && !discovery?.error && !target)
+  ) {
+    return <Spinner aria-label="Loading container logs" />;
+  }
+  if (discovery?.error) {
+    return <Alert isInline variant="danger" title="Could not load Pods for this deployment." />;
+  }
+  if (!pods.length && !uid) {
+    return <>No Pods are available for this deployment yet.</>;
+  }
+
+  const options = (containers: typeof regular) =>
+    containers.map(({ name }) => ({ key: name, label: name }));
+  const groupedOptions = [
+    { key: 'regular', label: 'Containers', options: options(regular) },
+    { key: 'init', label: 'Init containers', options: options(init) },
+  ].filter((group) => group.options.length > 0);
+
+  const renderSnapshot = () => {
+    switch (state.status) {
+      case PodLogSnapshotStatus.NO_TARGET:
+      case PodLogSnapshotStatus.UNAVAILABLE:
+        return <Alert isInline variant="warning" title={unavailable} />;
+      case PodLogSnapshotStatus.NOT_STARTED:
+        return (
+          <Alert
+            isInline
+            variant="info"
+            title="This container has not started yet. Refresh to check for logs again."
+          />
+        );
+      case PodLogSnapshotStatus.PREVIOUS_UNAVAILABLE:
+        return (
+          <Alert
+            isInline
+            variant="info"
+            title="No previous container instance logs are available."
+          />
+        );
+      case PodLogSnapshotStatus.FETCH_ERROR:
+        return <Alert isInline variant="danger" title="Could not fetch container logs." />;
+      case PodLogSnapshotStatus.LOADING:
+        return <Spinner aria-label="Loading container logs" />;
+      case PodLogSnapshotStatus.READY:
+        return state.text ? (
+          <DeploymentLogViewer text={state.text} />
+        ) : (
+          <>The selected container produced no log output.</>
+        );
+      default:
+        return null;
+    }
+  };
+
+  const refreshing = state.status === PodLogSnapshotStatus.READY && state.refreshing;
+  return (
+    <Stack hasGutter>
+      <StackItem>
+        <Flex gap={{ default: 'gapSm' }}>
+          <FlexItem>
+            <SimpleSelect
+              ariaLabel="Pod"
+              popperProps={{ maxWidth: 'calc(100vw - 2rem)' }}
+              placeholder="Select a Pod"
+              value={pod?.metadata.uid}
+              options={pods.flatMap(({ metadata }) =>
+                metadata.uid ? [{ key: metadata.uid, label: metadata.name }] : [],
+              )}
+              onChange={(value) => {
+                setSelectedUid(value);
+                setSelectedContainer(undefined);
+                setPrevious(false);
+              }}
+              autoSelectOnlyOption={false}
+            />
+          </FlexItem>
+          <FlexItem>
+            <SimpleSelect
+              ariaLabel="Container"
+              popperProps={{ maxWidth: 'calc(100vw - 2rem)' }}
+              placeholder="Select a container"
+              value={hasContainer ? container : undefined}
+              groupedOptions={groupedOptions}
+              isDisabled={!pod}
+              onChange={(value) => {
+                setSelectedContainer(value);
+                setPrevious(false);
+              }}
+              autoSelectOnlyOption={false}
+            />
+          </FlexItem>
+          <FlexItem>
+            <SimpleSelect
+              ariaLabel="Container instance"
+              popperProps={{ maxWidth: 'calc(100vw - 2rem)' }}
+              value={previous ? 'previous' : 'current'}
+              options={[
+                { key: 'current', label: 'Current' },
+                { key: 'previous', label: 'Previous' },
+              ]}
+              isDisabled={!target}
+              onChange={(value) => setPrevious(value === 'previous')}
+            />
+          </FlexItem>
+          <FlexItem>
+            <Button
+              variant="secondary"
+              onClick={refresh}
+              isLoading={refreshing}
+              isDisabled={!target || state.status === PodLogSnapshotStatus.LOADING || refreshing}
+            >
+              Refresh
+            </Button>
+          </FlexItem>
+        </Flex>
+      </StackItem>
+      <StackItem>{renderSnapshot()}</StackItem>
+    </Stack>
+  );
+};
+
+export default DeploymentLogsTab;

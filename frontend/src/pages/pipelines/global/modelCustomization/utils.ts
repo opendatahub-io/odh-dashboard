@@ -5,6 +5,7 @@ import type {
   SecretKind,
 } from '@odh-dashboard/k8s-core';
 import { genRandomChars } from '@odh-dashboard/foundation';
+import { allSettledPromises } from '@odh-dashboard/plugin-core';
 import { getResourceNameFromK8sResource } from '@odh-dashboard/k8s-core';
 import { createSecret } from '@odh-dashboard/k8s-core/api/secrets';
 import { assembleSecretJudge, assembleSecretTeacher } from '#~/api';
@@ -36,15 +37,17 @@ import {
   KnownFineTuningPipelineParameters,
 } from './const';
 
-export const createTeacherJudgeSecrets = (
+export const createTeacherJudgeSecrets = async (
   projectName: string,
   teacherData: TeacherJudgeFormData,
   judgeData: TeacherJudgeFormData,
   dryRun: boolean,
   teacherSecretName?: string,
   judgeSecretName?: string,
-): Promise<SecretKind[]> =>
-  Promise.all([
+  onCreated?: (secret: SecretKind) => void,
+): Promise<SecretKind[]> => {
+  // allSettled so a failed judge creation does not swallow the teacher secret that was written.
+  const [fulfilledSecrets, rejected] = await allSettledPromises<SecretKind, Error>([
     createSecret(
       assembleSecretTeacher(
         projectName,
@@ -76,6 +79,18 @@ export const createTeacherJudgeSecrets = (
       { dryRun },
     ),
   ]);
+
+  const createdSecrets = fulfilledSecrets.map((result) => result.value);
+  if (!dryRun) {
+    createdSecrets.forEach((createdSecret) => onCreated?.(createdSecret));
+  }
+
+  if (rejected.length > 0) {
+    return Promise.reject(rejected[0].reason);
+  }
+
+  return createdSecrets;
+};
 
 export const translateIlabFormToTeacherJudge = (
   teacherSecretName: string,
@@ -147,11 +162,17 @@ export const createTaxonomySecret = async (
   projectName: string,
   dryRun: boolean,
   secretName?: string,
+  onCreated?: (secret: SecretKind) => void,
 ): Promise<SecretKind> => {
   const name = secretName ?? `sdg-repo-secret-${genRandomChars()}`;
-  return data.secret.type === FineTuneTaxonomyType.SSH_KEY
-    ? createSShSecret(projectName, name, data.secret.sshKey, dryRun)
-    : createAuthSecret(projectName, name, data.secret.username, data.secret.token, dryRun);
+  const createdSecret =
+    data.secret.type === FineTuneTaxonomyType.SSH_KEY
+      ? await createSShSecret(projectName, name, data.secret.sshKey, dryRun)
+      : await createAuthSecret(projectName, name, data.secret.username, data.secret.token, dryRun);
+  if (!dryRun) {
+    onCreated?.(createdSecret);
+  }
+  return createdSecret;
 };
 
 export const createConnectionSecret = async (
@@ -160,6 +181,7 @@ export const createConnectionSecret = async (
   connectionValues: { [key: string]: ConnectionTypeValueType },
   ociConnectionType: ConnectionTypeConfigMapObj | undefined,
   dryRun: boolean,
+  onCreated?: (secret: SecretKind) => void,
 ): Promise<SecretKind> => {
   if (!ociConnectionType) {
     return Promise.reject(new Error(`OCI connection type is not available`));
@@ -171,7 +193,11 @@ export const createConnectionSecret = async (
     connectionValues,
   );
 
-  return createSecret(secret, { dryRun });
+  const createdSecret = await createSecret(secret, { dryRun });
+  if (!dryRun) {
+    onCreated?.(createdSecret);
+  }
+  return createdSecret;
 };
 
 export const filterHardwareProfilesForTraining = (
