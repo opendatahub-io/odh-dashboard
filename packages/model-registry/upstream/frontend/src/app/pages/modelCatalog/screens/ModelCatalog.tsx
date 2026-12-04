@@ -54,9 +54,9 @@ const ModelCatalog: React.FC = () => {
     !searchTerm &&
     !filtersApplied &&
     !pendingSearchTracking &&
-    !pendingFilterAppliedTracking &&
-    !pendingVramFilterAppliedTracking &&
-    !pendingPerformanceFilterAppliedTracking;
+    pendingFilterAppliedTracking.length === 0 &&
+    pendingVramFilterAppliedTracking.length === 0 &&
+    pendingPerformanceFilterAppliedTracking.length === 0;
 
   const bannerExtensions = useExtensions(isModelCatalogBannerExtension);
   const [searchParams, setSearchParams] = useSearchParams();

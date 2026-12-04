@@ -15,7 +15,7 @@ import {
 import { CheckCircleIcon } from '@patternfly/react-icons';
 import { Link } from 'react-router-dom';
 import { CatalogModel, CatalogSource } from '~/app/modelCatalogTypes';
-import { catalogModelDetailsFromModel } from '~/app/routes/modelCatalog/catalogModel';
+import { catalogModelDetailsTabFromModel } from '~/app/routes/modelCatalog/catalogModel';
 import { getLabels, getValueLabels } from '~/app/pages/modelRegistry/screens/utils';
 import {
   isModelValidated,
@@ -26,6 +26,7 @@ import {
 import {
   MODEL_CATALOG_POPOVER_MESSAGES,
   CATALOG_VALUE_LABEL_KEYS,
+  ModelDetailsTab,
 } from '~/concepts/modelCatalog/const';
 import { useUserInteraction } from '~/concepts/userInteraction';
 import { ModelCatalogContext } from '~/app/context/modelCatalog/ModelCatalogContext';
@@ -142,7 +143,7 @@ const ModelCatalogCard: React.FC<ModelCatalogCardProps> = ({ model, source }) =>
         </Flex>
         <CardTitle>
           <Link
-            to={catalogModelDetailsFromModel(model.name, source?.id)}
+            to={catalogModelDetailsTabFromModel(ModelDetailsTab.OVERVIEW, model.name, source?.id)}
             state={cardNameDetailsNavigationState}
             onClick={handleModelSelected}
           >

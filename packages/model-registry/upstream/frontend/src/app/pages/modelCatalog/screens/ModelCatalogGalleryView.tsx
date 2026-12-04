@@ -124,11 +124,11 @@ const ModelCatalogGalleryView: React.FC<ModelCatalogPageProps> = ({
     sortBy,
     getPerformanceFilterDefaultValue,
     pendingFilterAppliedTracking,
-    setPendingFilterAppliedTracking,
+    settlePendingFilterAppliedTracking,
     pendingVramFilterAppliedTracking,
-    setPendingVramFilterAppliedTracking,
+    settlePendingVramFilterAppliedTracking,
     pendingPerformanceFilterAppliedTracking,
-    setPendingPerformanceFilterAppliedTracking,
+    settlePendingPerformanceFilterAppliedTracking,
   } = React.useContext(ModelCatalogContext);
   const { trackSimpleEvent } = useUserInteraction();
   const catalogModelsRef = React.useRef({ size: 0 });
@@ -230,12 +230,14 @@ const ModelCatalogGalleryView: React.FC<ModelCatalogPageProps> = ({
   );
 
   useAfterCatalogQuery(
-    pendingFilterAppliedTracking,
+    pendingFilterAppliedTracking.length > 0
+      ? pendingFilterAppliedTracking.map((pending) => pending.actionId).join('|')
+      : '',
     catalogModelsLoaded,
     catalogModelsLoadError,
     () => {
-      const pending = pendingFilterAppliedRef.current;
-      if (!pending) {
+      const pendingItems = pendingFilterAppliedRef.current;
+      if (pendingItems.length === 0) {
         return;
       }
       const resultCount = catalogModelsRef.current.size;
@@ -243,69 +245,93 @@ const ModelCatalogGalleryView: React.FC<ModelCatalogPageProps> = ({
         performanceViewEnabled,
         getPerformanceFilterDefaultValue,
       });
-      const properties: ModelCatalogFilterAppliedProperties = {
-        filterType: pending.filterType,
-        filterValue: pending.filterValue,
-        isSelected: pending.isSelected,
-        countActiveFilters: activeFilterCount,
-        hasResults: resultCount > 0,
-      };
-      trackSimpleEvent(MODEL_CATALOG_EVENTS.FILTER_APPLIED, properties);
-      setPendingFilterAppliedTracking(null);
+      pendingItems.forEach((pending) => {
+        const properties: ModelCatalogFilterAppliedProperties = {
+          filterType: pending.filterType,
+          filterValue: pending.filterValue,
+          isSelected: pending.isSelected,
+          countActiveFilters: activeFilterCount,
+          hasResults: resultCount > 0,
+        };
+        trackSimpleEvent(MODEL_CATALOG_EVENTS.FILTER_APPLIED, properties);
+      });
+      settlePendingFilterAppliedTracking(pendingItems.map((pending) => pending.actionId));
     },
-    () => setPendingFilterAppliedTracking(null),
+    () => {
+      settlePendingFilterAppliedTracking(
+        pendingFilterAppliedRef.current.map((pending) => pending.actionId),
+      );
+    },
     [
       catalogModels.size,
       filters,
       performanceViewEnabled,
       getPerformanceFilterDefaultValue,
       trackSimpleEvent,
-      setPendingFilterAppliedTracking,
+      settlePendingFilterAppliedTracking,
     ],
   );
 
   useAfterCatalogQuery(
-    pendingVramFilterAppliedTracking,
+    pendingVramFilterAppliedTracking.length > 0
+      ? pendingVramFilterAppliedTracking.map((pending) => pending.actionId).join('|')
+      : '',
     catalogModelsLoaded,
     catalogModelsLoadError,
     () => {
-      const pending = pendingVramFilterAppliedRef.current;
-      if (!pending) {
+      const pendingItems = pendingVramFilterAppliedRef.current;
+      if (pendingItems.length === 0) {
         return;
       }
       const resultCount = catalogModelsRef.current.size;
-      const properties: ModelCatalogVramFilterAppliedProperties = {
-        action: pending.action,
-        hasResults: resultCount > 0,
-      };
-      trackSimpleEvent(MODEL_CATALOG_EVENTS.VRAM_FILTER_APPLIED, properties);
-      setPendingVramFilterAppliedTracking(null);
+      pendingItems.forEach((pending) => {
+        const properties: ModelCatalogVramFilterAppliedProperties = {
+          action: pending.action,
+          hasResults: resultCount > 0,
+        };
+        trackSimpleEvent(MODEL_CATALOG_EVENTS.VRAM_FILTER_APPLIED, properties);
+      });
+      settlePendingVramFilterAppliedTracking(pendingItems.map((pending) => pending.actionId));
     },
-    () => setPendingVramFilterAppliedTracking(null),
-    [catalogModels.size, trackSimpleEvent, setPendingVramFilterAppliedTracking],
+    () => {
+      settlePendingVramFilterAppliedTracking(
+        pendingVramFilterAppliedRef.current.map((pending) => pending.actionId),
+      );
+    },
+    [catalogModels.size, trackSimpleEvent, settlePendingVramFilterAppliedTracking],
   );
 
   useAfterCatalogQuery(
-    pendingPerformanceFilterAppliedTracking,
+    pendingPerformanceFilterAppliedTracking.length > 0
+      ? pendingPerformanceFilterAppliedTracking.map((pending) => pending.actionId).join('|')
+      : '',
     catalogModelsLoaded,
     catalogModelsLoadError,
     () => {
-      const pending = pendingPerformanceFilterAppliedRef.current;
-      if (!pending) {
+      const pendingItems = pendingPerformanceFilterAppliedRef.current;
+      if (pendingItems.length === 0) {
         return;
       }
       const resultCount = catalogModelsRef.current.size;
-      const properties: ModelCatalogPerformanceFilterAppliedProperties = {
-        filterType: pending.filterType,
-        action: pending.action,
-        hasResults: resultCount > 0,
-        ...(pending.latencyMetric !== undefined ? { latencyMetric: pending.latencyMetric } : {}),
-      };
-      trackSimpleEvent(MODEL_CATALOG_EVENTS.PERFORMANCE_FILTER_APPLIED, properties);
-      setPendingPerformanceFilterAppliedTracking(null);
+      pendingItems.forEach((pending) => {
+        const properties: ModelCatalogPerformanceFilterAppliedProperties = {
+          filterType: pending.filterType,
+          action: pending.action,
+          hasResults: resultCount > 0,
+          ...(pending.latencyMetric !== undefined ? { latencyMetric: pending.latencyMetric } : {}),
+        };
+        trackSimpleEvent(MODEL_CATALOG_EVENTS.PERFORMANCE_FILTER_APPLIED, properties);
+      });
+      settlePendingPerformanceFilterAppliedTracking(
+        pendingItems.map((pending) => pending.actionId),
+      );
     },
-    () => setPendingPerformanceFilterAppliedTracking(null),
-    [catalogModels.size, trackSimpleEvent, setPendingPerformanceFilterAppliedTracking],
+    () => {
+      settlePendingPerformanceFilterAppliedTracking(
+        pendingPerformanceFilterAppliedRef.current.map((pending) => pending.actionId),
+      );
+    },
+    [catalogModels.size, trackSimpleEvent, settlePendingPerformanceFilterAppliedTracking],
   );
 
   React.useEffect(() => {
