@@ -197,10 +197,13 @@ export const useWorkingProjectRouteSync = ({
     routeProjectName,
   ]);
 
-  React.useLayoutEffect(
-    () => registerProjectRouteSync?.(registeredRoute),
-    [registerProjectRouteSync, registeredRoute],
-  );
+  React.useLayoutEffect(() => {
+    if (!registeredRoute) {
+      return;
+    }
+
+    return registerProjectRouteSync?.(registeredRoute);
+  }, [registerProjectRouteSync, registeredRoute]);
 
   React.useLayoutEffect(() => {
     if (!enabled || !routeProjectName) {

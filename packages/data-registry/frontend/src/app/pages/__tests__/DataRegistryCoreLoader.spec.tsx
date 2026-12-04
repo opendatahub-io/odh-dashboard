@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   ProjectsContext,
   type ProjectsContextType,
@@ -26,9 +26,16 @@ jest.mock('~/app/api/dataRegistry', () => ({
   fetchVolumes: jest.fn(),
 }));
 
+const requestedAssetProjects: string[] = [];
+
 const AssetRequestConsumer: React.FC = () => {
   const { activeProject } = useWorkingProject();
-  const [, loaded, error, , collectionNames] = useAssets(activeProject?.name ?? '');
+  const { project: routeProject } = useParams<{ project?: string }>();
+  const project = routeProject ?? activeProject?.name ?? '';
+  React.useEffect(() => {
+    requestedAssetProjects.push(project);
+  }, [project]);
+  const [, loaded, error, , collectionNames] = useAssets(project);
   return (
     <span data-testid="asset-result">
       {JSON.stringify({ loaded, error: error?.message, collectionNames })}
@@ -36,14 +43,17 @@ const AssetRequestConsumer: React.FC = () => {
   );
 };
 
+const mockUseIsAreaAvailable = jest.fn();
+
 jest.mock('@odh-dashboard/plugin-core/areas', () => ({
   SupportedArea: { UNIFIED_PROJECT_SELECTOR: 'unified-project-selector' },
-  useIsAreaAvailable: () => ({ status: true }),
+  useIsAreaAvailable: () => mockUseIsAreaAvailable(),
 }));
 
 const Consumer: React.FC = () => {
   const { activeProject, selectProject, status } = useWorkingProject();
   const location = useLocation();
+  const navigate = useNavigate();
   return (
     <>
       <button data-testid="select-b" onClick={() => selectProject({ name: 'project-b' })}>
@@ -51,6 +61,12 @@ const Consumer: React.FC = () => {
       </button>
       <button data-testid="select-a" onClick={() => selectProject({ name: 'project-a' })}>
         Select A
+      </button>
+      <button
+        data-testid="navigate-b"
+        onClick={() => navigate('/ai-hub/data/browse?project=project-b')}
+      >
+        Navigate B
       </button>
       <span data-testid="active-project">{activeProject?.name}</span>
       <span data-testid="project-status">{status}</span>
@@ -137,7 +153,11 @@ const Harness: React.FC<{
 };
 
 describe('DataRegistryCoreLoader with the host working project provider', () => {
-  beforeEach(() => localStorage.clear());
+  beforeEach(() => {
+    localStorage.clear();
+    mockUseIsAreaAvailable.mockReturnValue({ status: true });
+    requestedAssetProjects.length = 0;
+  });
 
   it('should abort superseded project requests and ignore their late failures after URL synchronization', async () => {
     let rejectPreviousRequest: (error: Error) => void = () => {
@@ -259,7 +279,38 @@ describe('DataRegistryCoreLoader with the host working project provider', () => 
     );
   });
 
-  it('should render invalid-project recovery before mounting an asset-detail child', async () => {
+  it('should preserve legacy child state when the query project changes with UPS disabled', async () => {
+    mockUseIsAreaAvailable.mockReturnValue({ status: false });
+    const LegacyChild: React.FC = () => {
+      const [value, setValue] = React.useState('');
+      return (
+        <input
+          data-testid="legacy-filter"
+          value={value}
+          onChange={(event) => setValue(event.target.value)}
+        />
+      );
+    };
+
+    render(
+      <Harness initialEntry="/ai-hub/data/browse?project=project-a">
+        <LegacyChild />
+      </Harness>,
+    );
+
+    fireEvent.change(screen.getByTestId('legacy-filter'), { target: { value: 'keep-me' } });
+    fireEvent.click(screen.getByTestId('navigate-b'));
+
+    await waitFor(() =>
+      expect(screen.getByTestId('location')).toHaveTextContent('project=project-b'),
+    );
+    expect(screen.getByTestId('location')).toHaveTextContent(
+      '/ai-hub/data/browse?project=project-b',
+    );
+    expect(screen.getByTestId('legacy-filter')).toHaveValue('keep-me');
+  });
+
+  it('should recover an invalid asset route after the route-aware detail request starts', async () => {
     const fetchCollectionsMock = jest.mocked(fetchCollections);
 
     render(
@@ -275,7 +326,8 @@ describe('DataRegistryCoreLoader with the host working project provider', () => 
     });
     expect(screen.getByTestId('invalid-project')).toHaveAttribute('data-show-header', 'true');
     expect(screen.queryByTestId('asset-result')).not.toBeInTheDocument();
-    expect(fetchCollectionsMock).not.toHaveBeenCalledWith(
+    expect(requestedAssetProjects).toContain('missing');
+    expect(fetchCollectionsMock).toHaveBeenCalledWith(
       'missing',
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );

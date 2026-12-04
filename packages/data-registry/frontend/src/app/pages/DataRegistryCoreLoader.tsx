@@ -99,7 +99,11 @@ const DataRegistryCoreLoader: React.FC<DataRegistryCoreLoaderProps> = ({ childre
   if (routeProject && workingProjectStatus === WorkingProjectStatusValue.RouteInvalid) {
     return <InvalidDataRegistryProject projectName={routeProject} showHeader />;
   }
-  return <React.Fragment key={routeProjectName}>{children}</React.Fragment>;
+  return (
+    <React.Fragment key={isUnifiedProjectSelectorEnabled ? routeProjectName : undefined}>
+      {children}
+    </React.Fragment>
+  );
 };
 
 export default DataRegistryCoreLoader;

@@ -220,6 +220,57 @@ describe('useWorkingProjectRouteSync', () => {
       expect(selectProject).not.toHaveBeenCalled();
     });
 
+    it('should not register a host route when the custom location builder opts out', () => {
+      const registerProjectRouteSync = jest.fn<() => void, [RouteProjectInput?]>(() => jest.fn());
+
+      renderHook(() =>
+        useWorkingProjectRouteSync({
+          activeProjectName: 'project-a',
+          routeProjectName: 'missing',
+          projects,
+          selectProject,
+          enabled: true,
+          getProjectPath: null,
+          registerProjectRouteSync,
+          getProjectLocation: () => null,
+        }),
+      );
+
+      expect(registerProjectRouteSync).not.toHaveBeenCalled();
+    });
+
+    it('should clean up an existing host route when the custom builder opts out', () => {
+      const unregister = jest.fn();
+      const registerProjectRouteSync = jest.fn(() => unregister);
+      const initialBuilder: WorkingProjectRouteSyncOptions['getProjectLocation'] = () => ({
+        pathname: '/browse',
+      });
+      const optOutBuilder: WorkingProjectRouteSyncOptions['getProjectLocation'] = () => null;
+      const { rerender } = renderHook(
+        ({
+          getProjectLocation,
+        }: {
+          getProjectLocation: WorkingProjectRouteSyncOptions['getProjectLocation'];
+        }) =>
+          useWorkingProjectRouteSync({
+            activeProjectName: 'project-a',
+            routeProjectName: 'missing',
+            projects,
+            selectProject,
+            enabled: true,
+            getProjectPath: null,
+            registerProjectRouteSync,
+            getProjectLocation,
+          }),
+        { initialProps: { getProjectLocation: initialBuilder } },
+      );
+
+      rerender({ getProjectLocation: optOutBuilder });
+
+      expect(registerProjectRouteSync).toHaveBeenCalledTimes(1);
+      expect(unregister).toHaveBeenCalledTimes(1);
+    });
+
     it('should retain path-only recovery when no custom builder is provided', () => {
       const registerProjectRouteSync = jest.fn<() => void, [RouteProjectInput?]>(() => jest.fn());
       renderHook(() =>
@@ -321,8 +372,7 @@ describe('useWorkingProjectRouteSync', () => {
     rerender({ activeProjectName: 'project-b' });
     expect(navigate).not.toHaveBeenCalled();
     expect(selectProject).not.toHaveBeenCalled();
-    expect(registerProjectRouteSync).toHaveBeenCalledTimes(1);
-    expect(registerProjectRouteSync).toHaveBeenCalledWith(undefined);
+    expect(registerProjectRouteSync).not.toHaveBeenCalled();
   });
 
   it('should not select or navigate for an invalid route project', () => {
@@ -699,7 +749,7 @@ describe('useWorkingProjectRouteSync', () => {
       }),
     );
 
-    expect(registerProjectRouteSync).toHaveBeenCalledWith(undefined);
+    expect(registerProjectRouteSync).not.toHaveBeenCalled();
   });
 
   it('should preserve route registration for an equivalent project array and update it when names change', () => {
