@@ -508,7 +508,7 @@ export const runtimeTaskForGraphId = (
   nodeId: string,
   tasks: PipelineTaskKF[],
 ): PipelineTaskKF | undefined => {
-  const segments = nodeId.split('~').filter((segment) => segment && segment !== 'root');
+  const segments = nodeId.split('~').filter((segment) => segment);
   let current: PipelineTaskKF | undefined;
   for (const segment of segments) {
     const exact = taskNamedInScope(tasks, current, segment);

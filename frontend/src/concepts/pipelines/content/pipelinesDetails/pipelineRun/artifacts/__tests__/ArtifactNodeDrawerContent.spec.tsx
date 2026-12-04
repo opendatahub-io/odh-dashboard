@@ -293,6 +293,7 @@ describe('ArtifactNodeDrawerContent', () => {
                     annotationSpecs: [{ displayName: '0' }],
                     rows: [{ row: [1] }],
                   },
+                  evaluationDataset: 'validation',
                 },
               },
             }}
@@ -312,6 +313,8 @@ describe('ArtifactNodeDrawerContent', () => {
     expect(within(artifactDetailsList).getByText('classification_metrics')).toBeVisible();
     expect(within(artifactDetailsList).getByText('system.ClassificationMetrics')).toBeVisible();
     expect(within(artifactDetailsList).queryByText('confusionMatrix')).toBeNull();
+    expect(screen.getByText('evaluationDataset')).toBeVisible();
+    expect(screen.getByText('validation')).toBeVisible();
     expect(
       within(screen.getByTestId('artifact-uri-description-list')).getByText('-'),
     ).toBeVisible();

@@ -163,49 +163,69 @@ const isClassification = (artifact: ArtifactKF, schemaTitle?: string): boolean =
   CLASSIFICATION_TYPES.has(artifact.type) ||
   (schemaTitle != null && CLASSIFICATION_SCHEMAS.has(schemaTitle));
 
+const metricSection = (key: string, title: string, body: React.ReactNode): React.ReactElement => (
+  <Stack key={key} hasGutter>
+    <Title headingLevel="h3">{title}</Title>
+    {body}
+  </Stack>
+);
+
 export const ArtifactResourceVisualization: React.FC<ArtifactResourceVisualizationProps> = ({
   artifact,
   schemaTitle,
 }) => {
   if (isClassification(artifact, schemaTitle)) {
-    const confusionMatrix = confusionMatrixValue(artifact.metadata?.confusionMatrix);
-    if (isConfusionMatrix(confusionMatrix)) {
-      return (
-        <Stack className="pf-v6-u-pt-lg pf-v6-u-pb-lg" hasGutter>
-          <Title headingLevel="h3">Confusion matrix metrics</Title>
-          <Flex justifyContent={{ default: 'justifyContentCenter' }}>
-            <ConfusionMatrix config={buildConfusionMatrixConfig(confusionMatrix)} />
-          </Flex>
-        </Stack>
+    const matrixMetadata = artifact.metadata?.confusionMatrix;
+    const rocMetadata = artifact.metadata?.confidenceMetrics;
+    const sections: React.ReactElement[] = [];
+
+    if (matrixMetadata != null) {
+      const confusionMatrix = confusionMatrixValue(matrixMetadata);
+      sections.push(
+        isConfusionMatrix(confusionMatrix)
+          ? metricSection(
+              'confusion-matrix',
+              'Confusion matrix metrics',
+              <Flex justifyContent={{ default: 'justifyContentCenter' }}>
+                <ConfusionMatrix config={buildConfusionMatrixConfig(confusionMatrix)} />
+              </Flex>,
+            )
+          : metricSection(
+              'confusion-matrix',
+              'Confusion matrix metrics',
+              <ExecutionDetailsPropertiesValueCode
+                code={JSON.stringify(matrixMetadata, null, 2)}
+              />,
+            ),
       );
     }
 
-    const confidenceMetrics = confidenceMetricsValue(artifact.metadata?.confidenceMetrics);
-    if (confidenceMetrics) {
-      return (
-        <Stack className="pf-v6-u-pt-lg pf-v6-u-pb-lg">
-          <Title headingLevel="h3">ROC curve</Title>
-          <Flex justifyContent={{ default: 'justifyContentCenter' }}>
-            <ROCCurve
-              maxContainerWidth={650}
-              configs={[buildRocCurveConfig(confidenceMetrics, 0)]}
-            />
-          </Flex>
-        </Stack>
+    if (rocMetadata != null) {
+      const confidenceMetrics = confidenceMetricsValue(rocMetadata);
+      sections.push(
+        confidenceMetrics
+          ? metricSection(
+              'roc',
+              'ROC curve',
+              <Flex justifyContent={{ default: 'justifyContentCenter' }}>
+                <ROCCurve
+                  maxContainerWidth={650}
+                  configs={[buildRocCurveConfig(confidenceMetrics, 0)]}
+                />
+              </Flex>,
+            )
+          : metricSection(
+              'roc',
+              'ROC curve',
+              <ExecutionDetailsPropertiesValueCode code={JSON.stringify(rocMetadata, null, 2)} />,
+            ),
       );
     }
 
-    if (
-      artifact.metadata?.confusionMatrix != null ||
-      artifact.metadata?.confidenceMetrics != null
-    ) {
-      const fallback = artifact.metadata.confusionMatrix ?? artifact.metadata.confidenceMetrics;
+    if (sections.length > 0) {
       return (
         <Stack className="pf-v6-u-pt-lg pf-v6-u-pb-lg" hasGutter>
-          <Title headingLevel="h3">
-            {artifact.metadata.confusionMatrix != null ? 'Confusion matrix metrics' : 'ROC curve'}
-          </Title>
-          <ExecutionDetailsPropertiesValueCode code={JSON.stringify(fallback, null, 2)} />
+          {sections}
         </Stack>
       );
     }

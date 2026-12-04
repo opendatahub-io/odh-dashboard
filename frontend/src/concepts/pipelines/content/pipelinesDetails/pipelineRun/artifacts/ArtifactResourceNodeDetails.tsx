@@ -15,6 +15,7 @@ import { usePipelinesAPI } from '#~/concepts/pipelines/context';
 import { artifactsDetailsRoute } from '#~/routes/pipelines/artifacts';
 import PipelinesTableRowTime from '#~/concepts/pipelines/content/tables/PipelinesTableRowTime';
 import { ExecutionDetailsPropertiesValueCode } from '#~/pages/pipelines/global/experiments/executions/details/ExecutionDetailsPropertiesValue';
+import { scalarMetricRows } from './metricArtifacts';
 
 const METRIC_ARTIFACT_TYPES = new Set<PipelineArtifactTypeKF>([
   PipelineArtifactTypeKF.METRIC,
@@ -26,17 +27,6 @@ const METRIC_SCHEMA_TITLES = new Set<string>([
   ArtifactType.METRICS,
   ArtifactType.CLASSIFICATION_METRICS,
   ArtifactType.SLICED_CLASSIFICATION_METRICS,
-]);
-
-/** Scalar and classification views already render this metadata. Sliced metrics have no view. */
-const VISUALIZED_METRIC_TYPES = new Set<PipelineArtifactTypeKF>([
-  PipelineArtifactTypeKF.METRIC,
-  PipelineArtifactTypeKF.CLASSIFICATION_METRIC,
-]);
-
-const VISUALIZED_METRIC_SCHEMAS = new Set<string>([
-  ArtifactType.METRICS,
-  ArtifactType.CLASSIFICATION_METRICS,
 ]);
 
 type ArtifactResourceNodeDetailsProps = {
@@ -75,17 +65,30 @@ export const ArtifactResourceNodeDetails: React.FC<ArtifactResourceNodeDetailsPr
   const isSlicedMetric =
     artifact.type === PipelineArtifactTypeKF.SLICED_CLASSIFICATION_METRIC ||
     schemaTitle === ArtifactType.SLICED_CLASSIFICATION_METRICS;
-  const hidesMetadata =
-    !isSlicedMetric &&
-    (VISUALIZED_METRIC_TYPES.has(artifact.type) ||
-      (schemaTitle != null && VISUALIZED_METRIC_SCHEMAS.has(schemaTitle)));
+  const isClassification =
+    artifact.type === PipelineArtifactTypeKF.CLASSIFICATION_METRIC ||
+    schemaTitle === ArtifactType.CLASSIFICATION_METRICS;
+  const isScalarMetric =
+    artifact.type === PipelineArtifactTypeKF.METRIC || schemaTitle === ArtifactType.METRICS;
+  // Hide a metadata entry only when the visualization tab renders that entry.
+  const visualizedKeys = new Set<string>();
+  if (!isSlicedMetric && isClassification) {
+    if (artifact.metadata?.confusionMatrix != null) {
+      visualizedKeys.add('confusionMatrix');
+    }
+    if (artifact.metadata?.confidenceMetrics != null) {
+      visualizedKeys.add('confidenceMetrics');
+    }
+  }
+  if (!isSlicedMetric && isScalarMetric) {
+    scalarMetricRows(artifact).forEach((row) => {
+      visualizedKeys.add(row.name);
+    });
+  }
   const createdAt = artifact.created_at ? new Date(artifact.created_at) : undefined;
-  const metadataEntries = hidesMetadata
-    ? []
-    : Object.entries(artifact.metadata ?? {}).filter(
-        ([key]) =>
-          !key.startsWith('_kfp_') && key !== 'confusionMatrix' && key !== 'confidenceMetrics',
-      );
+  const metadataEntries = Object.entries(artifact.metadata ?? {}).filter(
+    ([key]) => !key.startsWith('_kfp_') && !visualizedKeys.has(key),
+  );
 
   return (
     <Flex spaceItems={{ default: 'spaceItems2xl' }} direction={{ default: 'column' }}>

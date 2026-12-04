@@ -1030,6 +1030,18 @@ describe('runtimeTaskForGraphId', () => {
     expect(runtimeTaskForGraphId('g~g', [parent, child])?.task_id).toBe('child');
   });
 
+  it('should keep a task segment named root', () => {
+    const dag = task('dag', { name: 'dag', type: TaskTypeKF.DAG });
+    const namedRoot = task('named-root', {
+      name: 'root',
+      parent_task_id: 'dag',
+      type: TaskTypeKF.DAG,
+    });
+    const train = task('train', { name: 'train', parent_task_id: 'named-root' });
+
+    expect(runtimeTaskForGraphId('dag~root~train', [dag, namedRoot, train])?.task_id).toBe('train');
+  });
+
   it('should resolve a task whose name ends in -iteration-N', () => {
     const named = task('named', { name: 'train-iteration-0', parent_task_id: 'exit' });
 

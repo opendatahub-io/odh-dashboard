@@ -20,6 +20,11 @@ jest.mock('#~/concepts/pipelines/content/artifacts/charts/confusionMatrix/Confus
   default: () => <div>confusion chart</div>,
 }));
 
+jest.mock('#~/concepts/pipelines/content/artifacts/charts/ROCCurve', () => ({
+  __esModule: true,
+  default: () => <div>roc chart</div>,
+}));
+
 describe('ArtifactResourceVisualization', () => {
   it('falls back to raw metadata when a confusion matrix entry is null', () => {
     render(
@@ -38,6 +43,31 @@ describe('ArtifactResourceVisualization', () => {
     expect(screen.getByRole('heading', { name: 'Confusion matrix metrics' })).toBeVisible();
     expect(document.querySelector('.pf-v6-c-code-editor')).toBeInTheDocument();
     expect(screen.queryByText('confusion chart')).not.toBeInTheDocument();
+  });
+
+  it('should render a confusion matrix and an ROC curve from the same artifact', () => {
+    render(
+      <ArtifactResourceVisualization
+        artifact={{
+          artifact_id: 'both',
+          name: 'classification_metrics',
+          type: PipelineArtifactTypeKF.CLASSIFICATION_METRIC,
+          metadata: {
+            confusionMatrix: {
+              annotationSpecs: [{ displayName: '0' }],
+              rows: [{ row: [1] }],
+            },
+            confidenceMetrics: [{ confidenceThreshold: 1, falsePositiveRate: 0, recall: 1 }],
+            evaluationDataset: 'validation',
+          },
+        }}
+      />,
+    );
+
+    expect(screen.getByRole('heading', { name: 'Confusion matrix metrics' })).toBeVisible();
+    expect(screen.getByText('confusion chart')).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'ROC curve' })).toBeVisible();
+    expect(screen.getByText('roc chart')).toBeVisible();
   });
 
   it('does not open a visualization for sliced classification metrics', () => {

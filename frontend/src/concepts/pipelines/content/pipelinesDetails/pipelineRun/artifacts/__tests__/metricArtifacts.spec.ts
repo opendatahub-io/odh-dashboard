@@ -125,4 +125,20 @@ describe('compareScalarMetricValues', () => {
     expect(compareScalarMetricValues(ten, two)).toBeGreaterThan(0);
     expect(compareScalarMetricValues(otherLabel, label)).toBeLessThan(0);
   });
+
+  it('should sort numbers ahead of text so mixed values stay in one order', () => {
+    const numeric = (value: number): { name: string; value: string; numericValue: number } => ({
+      name: 'count',
+      value: formatMetricValue(value),
+      numericValue: value,
+    });
+    const text = { name: 'label', value: '15' };
+    const sorted = [text, numeric(10), numeric(2)]
+      .toSorted(compareScalarMetricValues)
+      .map((row) => row.value);
+
+    expect(sorted).toEqual(['2', '10', '15']);
+    expect(compareScalarMetricValues(numeric(10), text)).toBeLessThan(0);
+    expect(compareScalarMetricValues(text, numeric(2))).toBeGreaterThan(0);
+  });
 });

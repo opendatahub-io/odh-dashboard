@@ -133,4 +133,31 @@ describe('getRegisteredModelData', () => {
   it('returns nothing when the artifact is not a registered model', () => {
     expect(getRegisteredModelData({ accuracy: 0.91 })).toBeUndefined();
   });
+
+  it('should return nothing when metadata is missing', () => {
+    expect(getRegisteredModelData(undefined)).toBeUndefined();
+  });
+
+  it('should return nothing when the registered model name is empty or not a string', () => {
+    expect(getRegisteredModelData({ registeredModelName: '' })).toBeUndefined();
+    expect(getRegisteredModelData({ registeredModelName: 12 })).toBeUndefined();
+  });
+
+  it('should omit optional fields that are empty or not strings', () => {
+    expect(
+      getRegisteredModelData({
+        registeredModelName: 'model-1',
+        modelRegistryName: '',
+        modelVersionName: 2,
+        modelVersionId: null,
+        registeredModelId: 'reg-123',
+      }),
+    ).toEqual({
+      registeredModelName: 'model-1',
+      modelRegistryName: undefined,
+      modelVersionName: undefined,
+      modelVersionId: undefined,
+      registeredModelId: 'reg-123',
+    });
+  });
 });

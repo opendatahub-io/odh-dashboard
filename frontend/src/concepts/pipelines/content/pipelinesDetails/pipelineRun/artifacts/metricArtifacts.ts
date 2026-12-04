@@ -85,10 +85,16 @@ export const scalarMetricRows = (artifact: ArtifactKF): ScalarMetricRow[] => {
   return rows;
 };
 
-/** Numbers sort by magnitude. Other metadata values sort as text. */
+/** Numbers sort by magnitude, ahead of text. Text sorts within its own group. */
 export const compareScalarMetricValues = (a: ScalarMetricRow, b: ScalarMetricRow): number => {
   if (typeof a.numericValue === 'number' && typeof b.numericValue === 'number') {
     return a.numericValue - b.numericValue;
+  }
+  if (typeof a.numericValue === 'number') {
+    return -1;
+  }
+  if (typeof b.numericValue === 'number') {
+    return 1;
   }
   return a.value.localeCompare(b.value);
 };
