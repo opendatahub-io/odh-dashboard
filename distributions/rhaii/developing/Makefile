@@ -1,6 +1,14 @@
 # Export KIND_EXPERIMENTAL_PROVIDER to honor it if set in user's environment
 # (e.g., KIND_EXPERIMENTAL_PROVIDER=podman for podman support)
+# Podman also requires DOCKER_BUILDKIT=0 for Tilt's Docker-compatible builds.
 export KIND_EXPERIMENTAL_PROVIDER
+export RHAII_IMAGE
+
+CONTAINER_RUNTIME ?= $(if $(filter podman,$(KIND_EXPERIMENTAL_PROVIDER)),podman,$(shell command -v docker >/dev/null 2>&1 && echo docker || echo podman))
+# Match setup-kserve.sh: GOBIN, or the first GOPATH entry's bin directory.
+GO_BIN_DIR = $(shell bin=$$(go env GOBIN 2>/dev/null) && \
+	if [ -n "$$bin" ]; then printf '%s' "$$bin"; \
+	else p=$$(go env GOPATH 2>/dev/null) && printf '%s/bin' "$${p%%:*}"; fi)
 
 .PHONY: help
 help: ## Display this help.
@@ -23,7 +31,9 @@ API_TOKEN_DURATION ?= 4h
 TILT_PORT ?= 10351
 
 .PHONY: tilt-up
-tilt-up: check-tilt setup-kserve setup-hardware-profiles ## Start the full RHAII stack, including model serving
+# Prerequisite ordering assumes serial make; with -j, setup and image loading
+# can run concurrently after setup-kind completes.
+tilt-up: check-tilt setup-kserve setup-hardware-profiles $(if $(RHAII_IMAGE),load-image) ## Start the full RHAII stack, including model serving
 	@echo "Starting Tilt..."
 	@tilt up --port "$(TILT_PORT)"
 
@@ -35,10 +45,36 @@ setup-kserve: setup-kind ## Install KServe + LLMInferenceService dependencies in
 setup-hardware-profiles: setup-kind ## Install the HardwareProfile CRD (idempotent)
 	@bash scripts/setup-hardware-profiles.sh
 
+.PHONY: load-image
+load-image: $(if $(RHAII_IMAGE),setup-kind) ## Load a pre-built dashboard image (RHAII_IMAGE=<reference>)
+ifndef RHAII_IMAGE
+	@echo "ERROR: Set RHAII_IMAGE, e.g. make load-image RHAII_IMAGE=quay.io/opendatahub/rhaii-dashboard:odh-stable" >&2
+	@exit 1
+else
+	@$(CONTAINER_RUNTIME) pull "$(RHAII_IMAGE)" || $(CONTAINER_RUNTIME) pull --platform linux/amd64 "$(RHAII_IMAGE)"
+	@$(CONTAINER_RUNTIME) tag "$(RHAII_IMAGE)" docker.io/library/rhaii-dashboard:latest
+	@TAR=$$(mktemp /tmp/rhaii-dashboard-prebuilt.XXXXXX) || exit 1; \
+		trap 'rm -f "$$TAR"' EXIT; \
+		$(CONTAINER_RUNTIME) save docker.io/library/rhaii-dashboard:latest -o "$$TAR" && \
+		kind load image-archive "$$TAR" --name rhaii-tilt
+	@kubectl --context kind-rhaii-tilt rollout restart deployment/rhaii-dashboard -n redhat-ods-applications 2>/dev/null || true
+endif
+
 .PHONY: tilt-down
-tilt-down: check-tilt ## Stop Tilt
+tilt-down: check-tilt ## Remove Tilt-managed Kubernetes resources (leave the cluster and load balancer running)
 	@echo "Stopping Tilt..."
 	@tilt down
+
+.PHONY: teardown
+teardown: ## Remove Tilt resources, stop cloud-provider-kind, and delete the Kind cluster
+	@-tilt down 2>/dev/null || true
+	@binary=$$(printf '%s\n' "$(GO_BIN_DIR)/cloud-provider-kind" | sed 's/[][\\.^$$*+?(){}|]/\\&/g'); \
+		if [ "$$(uname -s)" = Darwin ]; then \
+			sudo pkill -f "^$$binary([[:space:]]|$$)" || true; \
+		else \
+			pkill -f "^$$binary([[:space:]]|$$)" || true; \
+		fi
+	@kind delete cluster --name rhaii-tilt
 
 .PHONY: api-token
 api-token: ## Generate a bearer token for the api-tester ServiceAccount (default 4h)
