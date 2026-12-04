@@ -10,6 +10,15 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
 
+func TestMcpServerAPIVersion_IsV1(t *testing.T) {
+	if want := "mcp.x-k8s.io/v1"; mcpServerAPIVersion != want {
+		t.Fatalf("expected apiVersion %q, got %q", want, mcpServerAPIVersion)
+	}
+	if got := mcpServerGVR.GroupVersion().String(); got != mcpServerAPIVersion {
+		t.Fatalf("expected GroupVersionResource group/version %q, got %q", mcpServerAPIVersion, got)
+	}
+}
+
 // buildMcpServerFromCreateRequest
 func TestBuildMcpServerFromCreateRequest_MinimalRequest(t *testing.T) {
 	req := models.McpDeploymentCreateRequest{
