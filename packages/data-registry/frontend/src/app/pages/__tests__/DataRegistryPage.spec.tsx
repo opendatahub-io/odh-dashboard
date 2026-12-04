@@ -480,7 +480,6 @@ describe('DataRegistryPage UPS project synchronization', () => {
   it.each([
     ['loading', 'Loading'],
     ['project-source-error', 'Projects unavailable'],
-    ['listing-unavailable', 'Projects unavailable'],
   ] as const)(
     'should not classify a deep link as invalid while the host is %s',
     (status, title) => {

@@ -153,13 +153,14 @@ const DataRegistryPage: React.FC = () => {
       })),
     [projects],
   );
+  // UPS working projects are host-validated and authoritative when the unified selector is enabled;
+  // the legacy Data Registry namespace list may be incomplete or unavailable in that mode.
   const availableProjects = isUnifiedProjectSelectorEnabled ? workingProjects : projectNamespaces;
   const projectsLoaded = isUnifiedProjectSelectorEnabled
     ? workingProjectStatus !== 'loading'
     : namespacesLoaded;
   const projectsError = isUnifiedProjectSelectorEnabled
-    ? workingProjectStatus === WorkingProjectStatusValue.ProjectSourceError ||
-      workingProjectStatus === WorkingProjectStatusValue.ListingUnavailable
+    ? workingProjectStatus === WorkingProjectStatusValue.ProjectSourceError
     : Boolean(namespacesError);
   const validPreferredNamespace = projectNamespaces.find(
     (project) => project.name === preferredNamespace?.name,
