@@ -45,10 +45,12 @@ import { useTrackEvent } from '@odh-dashboard/analytics/react';
 import { ClusterQueueModel } from '@odh-dashboard/k8s-core/api/models';
 import { ProjectsContext } from '@odh-dashboard/ui-core/context/ProjectsContext';
 import { TrackingOutcome } from '@odh-dashboard/analytics/types';
+import { QueueNameText } from '@odh-dashboard/ui-core/kueue/KueueSubtitleText';
 import { KUEUE_QUEUE_LABEL } from '@odh-dashboard/k8s-core/kueue/workloadStatus';
 import { KUEUE_STATUSES_OVERRIDE_MODEL_DEPLOYMENT } from '@odh-dashboard/k8s-core/kueue/types';
 import {
   ModelStatusIcon,
+  getDeploymentStatusSubtitleBoldText,
   getDeploymentStatusSubtitleColor,
 } from '@odh-dashboard/model-serving/shared/components';
 import { ModelDeploymentState } from '@odh-dashboard/model-serving/shared';
@@ -114,12 +116,14 @@ const getMessageColor = (status: DeploymentConditionStatus | undefined): string 
   }
 };
 
+const CREATE_POD_CONDITION = 'CreatePod';
+
 const getConditionMessageColor = (
   condition: DeploymentCondition,
   deploymentStatus?: DeploymentStatus | null,
 ): string | undefined => {
   if (
-    condition.type === 'CreatePod' &&
+    condition.type === CREATE_POD_CONDITION &&
     deploymentStatus?.kueueStatus?.status &&
     KUEUE_STATUSES_OVERRIDE_MODEL_DEPLOYMENT.includes(deploymentStatus.kueueStatus.status)
   ) {
@@ -156,7 +160,14 @@ const ConditionDescription: React.FC<{
           component={ContentVariants.small}
           style={messageColor ? { color: messageColor } : undefined}
         >
-          {condition.message}
+          {condition.message && condition.type === CREATE_POD_CONDITION ? (
+            <QueueNameText
+              text={condition.message}
+              queue={getDeploymentStatusSubtitleBoldText(deploymentStatus)}
+            />
+          ) : (
+            condition.message
+          )}
         </Content>
       )}
     </>
@@ -351,7 +362,7 @@ const DeploymentStatusModal: React.FC<DeploymentStatusModalProps> = ({
         data-testid="deployment-status-modal-header"
         title={
           <Flex gap={{ default: 'gapMd' }} alignItems={{ default: 'alignItemsCenter' }}>
-            <FlexItem>{displayName} status</FlexItem>
+            <FlexItem>{displayName}</FlexItem>
             <FlexItem>
               <ModelStatusIcon
                 state={deployment.status?.state ?? ModelDeploymentState.UNKNOWN}
@@ -363,6 +374,7 @@ const DeploymentStatusModal: React.FC<DeploymentStatusModalProps> = ({
             </FlexItem>
           </Flex>
         }
+        description="Model deployment status"
       />
       <ModalBody>
         <Stack hasGutter>
