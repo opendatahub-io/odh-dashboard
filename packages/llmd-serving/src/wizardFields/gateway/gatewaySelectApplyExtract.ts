@@ -1,5 +1,5 @@
-import { isGatewayOption } from '@odh-dashboard/model-serving/shared/api/gatewayDiscovery';
 import { GatewaySelectFieldData } from './GatewaySelectField';
+import { isGatewayOption } from '../../api/gatewayDiscovery';
 import { LLMdDeployment } from '../../types';
 
 /**

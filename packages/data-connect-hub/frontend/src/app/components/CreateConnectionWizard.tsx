@@ -6,6 +6,7 @@ import {
   ActionListGroup,
   ActionListItem,
   Alert,
+  Badge,
   Button,
   Content,
   ContentVariants,
@@ -63,7 +64,16 @@ import { useCreateConnectionNamespaces } from '~/app/hooks/useCreateConnectionNa
 import { useConnectionAccess } from '~/app/hooks/useConnectionAccess';
 import { connectionDetailsRoute, projectHomeRoute } from '~/app/routes';
 import { getConnectionAccessTooltip } from '~/app/utilities/connectionAccess';
-import { SENSITIVE_CREDENTIAL_MASK, isSensitiveCredentialField } from '~/app/utilities/credentials';
+import {
+  SENSITIVE_CREDENTIAL_MASK,
+  getCredentialEnumDisplayValue,
+  getCredentialEnumValues,
+  hasCredentialFieldValue,
+  isEnumCredentialField,
+  isSensitiveCredentialField,
+  normalizeCredentialFieldValue,
+  serializeCredentialEnumValues,
+} from '~/app/utilities/credentials';
 import type { ConnectionWizardCloseOutcome } from '~/types/embeddable-create-connection-wizard';
 import type {
   ConnectionType,
@@ -129,16 +139,29 @@ const K8S_NAME_PATTERN = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
 const isValidConnectionName = (name: string): boolean =>
   name.length > 0 && name.length <= K8S_NAME_MAX_LENGTH && K8S_NAME_PATTERN.test(name);
 
-const hasCredentialValue = (value?: string): boolean => Boolean(value?.trim());
-
 const getConnectionTypeDefaults = (
   connectionType?: ConnectionTypeInstance,
 ): Record<string, string> =>
   Object.fromEntries(
     (connectionType?.resource.credentials_fields ?? [])
       .filter((field) => field.default_value !== undefined)
-      .map((field) => [field.name, field.default_value ?? '']),
+      .map((field) => [field.name, normalizeCredentialFieldValue(field, field.default_value)]),
   );
+
+const normalizeCredentialProperties = (
+  connectionType: ConnectionTypeInstance | undefined,
+  properties: Record<string, string>,
+): Record<string, string> => {
+  const fields = new Map(
+    (connectionType?.resource.credentials_fields ?? []).map((field) => [field.name, field]),
+  );
+  return Object.fromEntries(
+    Object.entries(properties).map(([name, value]) => {
+      const field = fields.get(name);
+      return [name, field ? normalizeCredentialFieldValue(field, value) : value];
+    }),
+  );
+};
 
 type ConnectionTypeStepProps = {
   connectionTypes: ConnectionTypeInstance[];
@@ -374,18 +397,35 @@ type CredentialFieldProps = {
 
 const CredentialField: React.FC<CredentialFieldProps> = ({ field, value, onChange }) => {
   const [isOpen, setIsOpen] = React.useState(false);
-  const hasOptions = Boolean(field.enum_values?.length);
+  const isEnum = isEnumCredentialField(field);
   const isSensitive = isSensitiveCredentialField(field);
+  const isMultiEnum = isEnum && field.multiple === true;
+  const selectedEnumValues = isEnum ? getCredentialEnumValues(field, value) : [];
+  const selectedEnumLabels = selectedEnumValues.map(
+    (selectedValue) =>
+      field.enum_values?.find((option) => option.value === selectedValue)?.label ?? selectedValue,
+  );
+  const selectPrompt = `Select ${field.label.toLocaleLowerCase()}`;
+  const toggleLabel = isMultiEnum ? selectPrompt : (selectedEnumLabels[0] ?? selectPrompt);
 
   return (
     <FormGroup label={field.label} isRequired={field.required} fieldId={`credential-${field.name}`}>
-      {hasOptions ? (
+      {isEnum ? (
         <Select
+          role={isMultiEnum ? 'menu' : 'listbox'}
           isOpen={isOpen}
-          selected={value}
+          shouldFocusToggleOnSelect={!isMultiEnum}
           onSelect={(_event, selection) => {
-            onChange(String(selection));
-            setIsOpen(false);
+            const selectedValue = String(selection);
+            const nextValues = selectedEnumValues.includes(selectedValue)
+              ? selectedEnumValues.filter((currentValue) => currentValue !== selectedValue)
+              : isMultiEnum
+                ? [...selectedEnumValues, selectedValue]
+                : [selectedValue];
+            onChange(serializeCredentialEnumValues(nextValues));
+            if (!isMultiEnum) {
+              setIsOpen(false);
+            }
           }}
           onOpenChange={setIsOpen}
           toggle={(toggleRef) => (
@@ -396,14 +436,21 @@ const CredentialField: React.FC<CredentialFieldProps> = ({ field, value, onChang
               isFullWidth
               data-testid={`credential-${field.name}`}
             >
-              {field.enum_values?.find((option) => option.value === value)?.label ??
-                `Select ${field.label}`}
+              {toggleLabel}
+              {isMultiEnum ? (
+                <Badge className="pf-v6-u-ml-xs">{selectedEnumValues.length} selected</Badge>
+              ) : null}
             </MenuToggle>
           )}
         >
-          <SelectList>
+          <SelectList isAriaMultiselectable={isMultiEnum}>
             {field.enum_values?.map((option) => (
-              <SelectOption key={option.value} value={option.value}>
+              <SelectOption
+                key={option.value}
+                value={option.value}
+                hasCheckbox={isMultiEnum}
+                isSelected={selectedEnumValues.includes(option.value)}
+              >
                 {option.label}
               </SelectOption>
             ))}
@@ -469,7 +516,7 @@ const VerifyConnectionSection: React.FC<VerificationSectionProps> = ({
   const fields = connectionType?.resource.credentials_fields ?? [];
   const isVerifyAccessDisabled = !canVerifyConnection || !verifyAccessLoaded;
   const hasRequiredCredentialValues = fields.every(
-    (field) => !field.required || hasCredentialValue(credentials[field.name]),
+    (field) => !field.required || hasCredentialFieldValue(field, credentials[field.name]),
   );
   const isVerifyDisabled = isVerifyAccessDisabled || isVerifying || !hasRequiredCredentialValues;
   const verifyTooltipContent = isVerifyAccessDisabled
@@ -557,7 +604,12 @@ const ReviewCredentialValue: React.FC<{
 }> = ({ field, value }) => {
   const [isVisible, setIsVisible] = React.useState(false);
   const isSensitive = isSensitiveCredentialField(field);
-  const displayValue = value?.trim() ? value : '-';
+  const isEnum = isEnumCredentialField(field);
+  const displayValue = isEnum
+    ? (getCredentialEnumDisplayValue(field, value) ?? '-')
+    : value?.trim()
+      ? value
+      : '-';
   const isHidden = isSensitive && !isVisible && displayValue !== '-';
 
   return (
@@ -652,7 +704,7 @@ const ReviewStep: React.FC<ReviewStepProps> = ({
         {fields.map((field) => (
           <DescriptionListGroup key={field.name}>
             <DescriptionListTerm>{field.label}</DescriptionListTerm>
-            <DescriptionListDescription>
+            <DescriptionListDescription data-testid={`review-credential-${field.name}`}>
               <ReviewCredentialValue
                 field={field}
                 value={credentials[field.name] ?? field.default_value}
@@ -1056,7 +1108,7 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
   const hasValidConfiguration =
     hasValidDetailsWithProperties &&
     requiredCredentialFields.every((field) =>
-      hasCredentialValue(formData.credentials.properties[field.name]),
+      hasCredentialFieldValue(field, formData.credentials.properties[field.name]),
     );
   const needsInitialValidationData =
     hasConnectionType && Boolean(selectedNamespace) && isNameValid && hasValidProperties;
@@ -1327,7 +1379,10 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
     try {
       await testCredentials('')({ signal: abortController.signal }, selectedNamespace, {
         data_connection_type_id: selectedConnectionType.metadata.id,
-        credentials: formData.credentials.properties,
+        credentials: normalizeCredentialProperties(
+          selectedConnectionType,
+          formData.credentials.properties,
+        ),
       });
       if (requestId !== verificationRequestRef.current || abortController.signal.aborted) {
         return;
@@ -1456,7 +1511,19 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
 
     setIsCreating(true);
     try {
-      const createdConnection = await onCreate(formData, selectedNamespace);
+      const createdConnection = await onCreate(
+        {
+          ...formData,
+          credentials: {
+            ...formData.credentials,
+            properties: normalizeCredentialProperties(
+              selectedConnectionType,
+              formData.credentials.properties,
+            ),
+          },
+        },
+        selectedNamespace,
+      );
       if (openSessionRef.current !== creationOpenSession) {
         return;
       }

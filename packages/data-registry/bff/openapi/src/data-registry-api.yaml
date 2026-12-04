@@ -72,6 +72,9 @@ tags:
     description: Bootstrap and project configuration
   - name: namespaces
     description: Collection (namespace) management within a project
+  - name: assets
+    description: Move a table or volume between collections
+    x-rhoai-extension: true
   - name: tables
     description: Iceberg table registration and management
   - name: volumes
@@ -297,6 +300,7 @@ paths:
         This does not delete or recreate assets.
       tags:
         - namespaces
+      x-rhoai-extension: true
       parameters:
         - $ref: '#/components/parameters/project'
         - $ref: '#/components/parameters/collection'
@@ -308,7 +312,7 @@ paths:
               $ref: '#/components/schemas/RenameNamespaceRequest'
       responses:
         '200':
-          description: Collection renamed. The body is the new name and the preserved properties.
+          description: Collection renamed
           content:
             application/json:
               schema:
@@ -347,7 +351,7 @@ paths:
               $ref: '#/components/schemas/MoveAssetRequest'
       responses:
         '200':
-          description: Asset moved. The body is the asset in its destination collection.
+          description: Asset moved
           content:
             application/json:
               schema:
