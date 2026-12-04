@@ -88,6 +88,44 @@ it('should offer a manual refresh and indicate a newer snapshot without applying
   }
 });
 
+it('should download the displayed Previous snapshot without fetching logs again', async () => {
+  const download = jest
+    .spyOn(HTMLAnchorElement.prototype, 'click')
+    .mockImplementation(function checkDownloadName(this: HTMLAnchorElement) {
+      expect(this.download).toMatch(/^predictor-predictor-previous-.*\.log$/);
+    });
+  const createObjectURL = jest.fn<string, [Blob]>(() => 'blob:test-logs');
+  const originalCreate = URL.createObjectURL;
+  const originalRevoke = URL.revokeObjectURL;
+  URL.createObjectURL = createObjectURL;
+  URL.revokeObjectURL = jest.fn();
+  try {
+    render(<DeploymentLogsTab deployment={deployment} />);
+    expect(screen.getByRole('button', { name: 'Download snapshot' })).toBeDisabled();
+    await screen.findByText('hello logs');
+    fetchLogs.mockResolvedValueOnce('terminated instance output');
+    fireEvent.click(screen.getByRole('button', { name: 'Container instance' }));
+    fireEvent.click(screen.getByText('Previous'));
+    await screen.findByText('terminated instance output');
+    fireEvent.click(screen.getByRole('button', { name: 'Download snapshot' }));
+    expect(download).toHaveBeenCalledTimes(1);
+    const blob = createObjectURL.mock.calls[0]?.[0];
+    expect(blob).toBeInstanceOf(Blob);
+    const reader = new FileReader();
+    const text = await new Promise((resolve) => {
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => resolve(reader.error);
+      reader.readAsText(blob);
+    });
+    expect(text).toBe('terminated instance output');
+    expect(fetchLogs).toHaveBeenCalledTimes(2);
+  } finally {
+    download.mockRestore();
+    URL.createObjectURL = originalCreate;
+    URL.revokeObjectURL = originalRevoke;
+  }
+});
+
 it('should announce fresh output when Refresh is already focused', async () => {
   jest.useFakeTimers();
   try {

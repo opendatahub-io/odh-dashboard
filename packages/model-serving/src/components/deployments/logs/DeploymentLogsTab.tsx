@@ -9,7 +9,7 @@ import {
   StackItem,
   Tooltip,
 } from '@patternfly/react-core';
-import { CompressIcon, ExpandIcon, InfoCircleIcon } from '@patternfly/react-icons';
+import { CompressIcon, DownloadIcon, ExpandIcon, InfoCircleIcon } from '@patternfly/react-icons';
 import { SimpleSelect } from '@odh-dashboard/ui-core';
 import DeploymentLogViewer, { DEPLOYMENT_LOG_VIEWER_HEIGHT } from './DeploymentLogViewer';
 import { PodLogSnapshotStatus, useDeploymentLogSnapshot } from './useDeploymentLogSnapshot';
@@ -155,6 +155,22 @@ const DeploymentLogsTab: React.FC<DeploymentLogsTabProps> = ({
     }
   };
 
+  const downloadSnapshot = () => {
+    if (!target || state.status !== PodLogSnapshotStatus.READY || !state.text) {
+      return;
+    }
+    const timestamp = new Date(state.lastRefreshedAt).toISOString().replace(/[:.]/g, '-');
+    const instance = target.previous ? 'previous' : 'current';
+    const link = document.createElement('a');
+    const url = URL.createObjectURL(new Blob([state.text], { type: 'text/plain' }));
+    link.href = url;
+    link.download = `${target.podName}-${target.containerName}-${instance}-${timestamp}.log`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  };
+
   const refreshing = state.status === PodLogSnapshotStatus.READY && state.refreshing;
   const hasNewOutput =
     state.status === PodLogSnapshotStatus.READY && !refreshing && !previous && state.hasNewOutput;
@@ -290,8 +306,19 @@ const DeploymentLogsTab: React.FC<DeploymentLogsTabProps> = ({
               {hasNewOutput ? 'New log output is available.' : ''}
             </span>
           </FlexItem>
+          <FlexItem align={{ default: 'alignRight' }}>
+            <Tooltip content="Download snapshot">
+              <Button
+                variant="plain"
+                aria-label="Download snapshot"
+                icon={<DownloadIcon />}
+                isDisabled={!target || !appliedText}
+                onClick={downloadSnapshot}
+              />
+            </Tooltip>
+          </FlexItem>
           {onToggleExpand && (
-            <FlexItem align={{ default: 'alignRight' }}>
+            <FlexItem>
               <Tooltip content={expandLabel}>
                 <Button
                   variant="plain"
