@@ -1178,19 +1178,20 @@ const waitForMaaSPhase = (
     safePhase,
   )} ${quoteShellArg(resource)} -n ${quoteShellArg(ns)} --timeout=${timeoutSeconds}s`;
   cy.log(`⏳ oc wait ${resource} phase=${safePhase} (timeout ${timeoutSeconds}s)`);
-  return cy
-    .exec(command, { failOnNonZeroExit: false, timeout: (timeoutSeconds + 15) * 1000 })
-    .then((result) => {
-      if (result.exitCode !== 0) {
-        throw new Error(
-          `${resource} in namespace ${ns} did not reach phase ${safePhase}: ${
-            result.stderr || result.stdout
-          }`,
-        );
-      }
-      cy.log(`✅ ${resource} reached phase ${safePhase}`);
-      return cy.wrap(result);
-    });
+  return execMaaSOc(command, {
+    failOnNonZeroExit: false,
+    timeout: (timeoutSeconds + 15) * 1000,
+  }).then((result) => {
+    if (result.exitCode !== 0) {
+      throw new Error(
+        `${resource} in namespace ${ns} did not reach phase ${safePhase}: ${
+          result.stderr || result.stdout
+        }`,
+      );
+    }
+    cy.log(`✅ ${resource} reached phase ${safePhase}`);
+    return cy.wrap(result);
+  });
 };
 
 /**

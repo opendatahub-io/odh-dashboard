@@ -62,6 +62,7 @@ describe('MaaS Portal API keys with OpenShift authentication', () => {
   let dscSnapshot: MaaSPortalDscSnapshot | undefined;
   let portalUrl: string;
   before(() => {
+    Cypress.env('CLUSTER_AUTH', 'openshift');
     if (runPortalOnlyE2E) {
       const applicationsNamespace = getRequiredApplicationsNamespace();
 
@@ -80,7 +81,6 @@ describe('MaaS Portal API keys with OpenShift authentication', () => {
           portalUrl = url;
         });
     } else {
-      Cypress.env('CLUSTER_AUTH', 'openshift');
       cy.step('Verify the gateway MaaS Portal is already enabled and available');
       ensureAdminOcSession();
       getEnabledOpenShiftMaaSPortalUrl().then((url) => {
