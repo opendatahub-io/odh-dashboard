@@ -104,7 +104,7 @@ describe('TypeaheadFilterField', () => {
     // TypeaheadSelect replays the current selection when clearing edited input;
     // emitting the resource label would turn the committed fragment into an
     // exact selection
-    typeaheadProps.onSelect!(undefined, 'granite-8b');
+    typeaheadProps.onSelect!(undefined, String(typeaheadProps.selected));
 
     expect(onChange).not.toHaveBeenCalled();
   });
@@ -135,9 +135,46 @@ describe('TypeaheadFilterField', () => {
       />,
     );
 
-    const displayOption = typeaheadProps.selectOptions.find((o) => o.value === '7B');
+    expect(typeaheadProps.selected).not.toBe('7B');
+    const displayOption = typeaheadProps.selectOptions.find((o) => o.content === '7B');
     expect(displayOption).toBeDefined();
     expect(displayOption!.isAriaDisabled).toBe(true);
+  });
+
+  it('should show a committed fragment as its typed text when it equals a resource value', () => {
+    render(
+      <TypeaheadFilterField
+        options={[{ value: 'granite-8b', content: 'Granite 8B' }]}
+        placeholder="Filter"
+        testId="filter-field"
+        onChange={onChange}
+        value="granite-8b"
+      />,
+    );
+
+    expect(typeaheadProps.selected).not.toBe('granite-8b');
+    const displayOption = typeaheadProps.selectOptions.find((o) => o.content === 'granite-8b');
+    expect(displayOption).toBeDefined();
+    expect(displayOption!.isAriaDisabled).toBe(true);
+  });
+
+  it('should display an exact selection with its resource label', () => {
+    render(
+      <TypeaheadFilterField
+        options={[{ value: 'granite-8b', content: 'Granite 8B' }]}
+        placeholder="Filter"
+        testId="filter-field"
+        onChange={onChange}
+        value="granite-8b"
+        label="Granite 8B"
+      />,
+    );
+
+    expect(typeaheadProps.selected).toBe('granite-8b');
+    expect(typeaheadProps.selectOptions.find((o) => o.value === 'granite-8b')).toMatchObject({
+      content: 'Granite 8B',
+    });
+    expect(typeaheadProps.selectOptions.some((o) => o.isAriaDisabled)).toBe(false);
   });
 
   it('should not fire onFilterApplied when the current selection is replayed', () => {
@@ -154,11 +191,11 @@ describe('TypeaheadFilterField', () => {
     );
 
     // TypeaheadSelect replays the current selection when clearing edited input
-    typeaheadProps.onSelect!(null, 'granite-8b');
+    typeaheadProps.onSelect!(null, String(typeaheadProps.selected));
 
     expect(onFilterApplied).not.toHaveBeenCalled();
 
-    typeaheadProps.onSelect!(null, 'granite-8b');
+    typeaheadProps.onSelect!(null, String(typeaheadProps.selected));
     act(() => {
       typeaheadProps.onInputChange!('7');
     });
@@ -177,6 +214,7 @@ describe('TypeaheadFilterField', () => {
         testId="filter-field"
         onChange={onChange}
         value="granite-8b"
+        label="Granite 8B"
         onFilterApplied={onFilterApplied}
       />,
     );

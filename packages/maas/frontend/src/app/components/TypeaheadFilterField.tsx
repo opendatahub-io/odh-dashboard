@@ -15,6 +15,8 @@ export type TypeaheadFilterFieldProps = {
   onChange: (value?: string, label?: string) => void;
   /** Current filter value: the selected option value or a typed text fragment. */
   value?: string;
+  /** Label of an exact selection; a value without a label is a typed text fragment. */
+  label?: string;
   /** Fired when a filter is applied, either by selecting an option or committing a typed fragment. */
   onFilterApplied?: () => void;
 };
@@ -72,6 +74,7 @@ const TypeaheadFilterField: React.FC<TypeaheadFilterFieldProps> = ({
   testId,
   onChange,
   value,
+  label,
   onFilterApplied,
 }) => {
   // Track the typed text so the fragment option can be part of selectOptions;
@@ -89,46 +92,55 @@ const TypeaheadFilterField: React.FC<TypeaheadFilterFieldProps> = ({
     return prefix;
   }, [options]);
 
+  // An exact selection carries its label; a value without one is a fragment.
+  const isFragment = Boolean(value) && label === undefined;
+  // A fragment's display option is identified by the fragment prefix so its
+  // identity can never resolve to a resource value; the toggle then shows the
+  // typed text even when that text equals a resource name.
+  const displayValue = isFragment ? `${fragmentPrefix}${value}` : value;
+
   // A committed fragment (or a navigation-initialized display name) has no
   // option with a matching resource value; synthesize one so it stays visible
   // in the toggle and can be cleared like a regular selection. It is aria
   // disabled so the menu never presents it as a selectable resource.
   const selectOptions = React.useMemo(() => {
     const base =
-      value && !options.some((o) => String(o.value) === value)
-        ? [...options, { value, content: value, isAriaDisabled: true }]
+      displayValue && !options.some((o) => String(o.value) === displayValue)
+        ? [
+            ...options,
+            { value: displayValue, content: label ?? String(value), isAriaDisabled: true },
+          ]
         : options;
     // Whitespace-only input must not offer a fragment: the overview filtering
     // logic treats an all-whitespace fragment as no filter at all.
     const trimmed = filterValue.trim();
     return trimmed ? [...base, toFragmentOption(trimmed, fragmentPrefix)] : base;
-  }, [options, value, filterValue, fragmentPrefix]);
+  }, [options, displayValue, value, label, filterValue, fragmentPrefix]);
 
   return (
     <TypeaheadSelect
       selectOptions={selectOptions}
-      selected={value}
+      selected={displayValue}
       onSelect={(event, selection) => {
         const selected = String(selection);
-        // TypeaheadSelect replays the current selection without an event when
-        // clearing edited input. That replay carries no new choice, and when a
-        // committed fragment's text equals a resource name, resolving it
-        // against the resource options would silently turn the fragment into
-        // an exact selection, so leave the applied filter untouched.
-        if (!event && selected === value) {
-          return;
-        }
         // Resolve against the original options first: a resource value that
         // happens to begin with the fragment prefix must stay an exact
         // selection with its own label, not be truncated into a fragment.
         const option = options.find((o) => String(o.value) === selected);
+        const selectedFragment = !option && selected.startsWith(fragmentPrefix);
+        const nextValue = selectedFragment ? selected.slice(fragmentPrefix.length) : selected;
+        // TypeaheadSelect replays the current selection without an event when
+        // clearing edited input. A replay carries no new choice, so leave the
+        // applied filter untouched; committing the same text as the other kind
+        // does change how it filters.
+        if (!event && nextValue === value && selectedFragment === isFragment) {
+          return;
+        }
         if (option) {
           onChange(selected, String(option.content));
-        } else if (selected.startsWith(fragmentPrefix)) {
-          // A fragment option selection commits the typed text as a fragment.
-          onChange(selected.slice(fragmentPrefix.length));
         } else {
-          onChange(selected);
+          // A fragment option selection commits the typed text as a fragment.
+          onChange(nextValue);
         }
         onFilterApplied?.();
       }}

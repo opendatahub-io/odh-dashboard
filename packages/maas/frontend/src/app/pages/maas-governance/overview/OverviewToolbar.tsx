@@ -121,53 +121,58 @@ const OverviewToolbar: React.FC<OverviewToolbarProps> = ({
       testId="overview-table-toolbar"
       filterOptions={overviewFilterOptions}
       filterOptionRenders={{
-        [OverviewFilterOptions.modelName]: ({ onChange, value }) => (
+        [OverviewFilterOptions.modelName]: ({ onChange, value, label }) => (
           <TypeaheadFilterField
             options={modelOptions}
             placeholder="Select a model"
             testId="overview-model-name-filter-toggle"
             onChange={onChange}
             value={value}
+            label={label}
             onFilterApplied={() => fireFiltered(EventTrackingFilterAttribute.MODEL)}
           />
         ),
-        [OverviewFilterOptions.project]: ({ onChange, value }) => (
+        [OverviewFilterOptions.project]: ({ onChange, value, label }) => (
           <TypeaheadFilterField
             options={projectOptions}
             placeholder="Select a project"
             testId="overview-project-name-filter-toggle"
             onChange={onChange}
             value={value}
+            label={label}
             onFilterApplied={() => fireFiltered(EventTrackingFilterAttribute.PROJECT)}
           />
         ),
-        [OverviewFilterOptions.groupName]: ({ onChange, value }) => (
+        [OverviewFilterOptions.groupName]: ({ onChange, value, label }) => (
           <TypeaheadFilterField
             options={groupOptions}
             placeholder="Select a group"
             testId="overview-group-name-filter-toggle"
             onChange={onChange}
             value={value}
+            label={label}
             onFilterApplied={() => fireFiltered(EventTrackingFilterAttribute.GROUP)}
           />
         ),
-        [OverviewFilterOptions.subscriptionName]: ({ onChange, value }) => (
+        [OverviewFilterOptions.subscriptionName]: ({ onChange, value, label }) => (
           <TypeaheadFilterField
             options={subscriptionOptions}
             placeholder="Select a subscription"
             testId="overview-subscription-name-filter-toggle"
             onChange={onChange}
             value={value}
+            label={label}
             onFilterApplied={() => fireFiltered(EventTrackingFilterAttribute.SUBSCRIPTION)}
           />
         ),
-        [OverviewFilterOptions.authPolicyName]: ({ onChange, value }) => (
+        [OverviewFilterOptions.authPolicyName]: ({ onChange, value, label }) => (
           <TypeaheadFilterField
             options={authPolicyOptions}
             placeholder="Select an authorization policy"
             testId="overview-policy-name-filter-toggle"
             onChange={onChange}
             value={value}
+            label={label}
             onFilterApplied={() => fireFiltered(EventTrackingFilterAttribute.POLICY)}
           />
         ),

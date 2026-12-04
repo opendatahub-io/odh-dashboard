@@ -122,7 +122,7 @@ const OverviewTab: React.FC = () => {
     return (
       <PageSection isFilled>
         <EmptyStatePage
-          returnTo={OVERVIEW_RETURN_TO}
+          returnTo={view === 'groups' ? GROUPS_RETURN_TO : OVERVIEW_RETURN_TO}
           title={
             noModels && hasGovernanceResources
               ? 'No registered MaaS models'
