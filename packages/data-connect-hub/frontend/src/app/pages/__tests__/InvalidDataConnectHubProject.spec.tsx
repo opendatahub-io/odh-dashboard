@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { useNavigate } from 'react-router-dom';
+import type { ProjectRouteLocation } from '@odh-dashboard/plugin-core/routing';
 import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import InvalidDataConnectHubProject from '~/app/pages/InvalidDataConnectHubProject';
 
@@ -33,7 +34,7 @@ describe('InvalidDataConnectHubProject', () => {
   it('should select the project and replace the invalid route', () => {
     const navigate = jest.fn();
     const selectProject = jest.fn();
-    const location = {
+    const location: ProjectRouteLocation = {
       pathname: '/ai-hub/connections/connections',
       search: '?project=project-b',
       hash: '#connections',
