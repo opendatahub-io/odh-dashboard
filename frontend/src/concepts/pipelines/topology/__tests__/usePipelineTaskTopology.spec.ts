@@ -54,6 +54,7 @@ import {
 } from '#~/concepts/pipelines/topology/__tests__/mockParallelForPipelineSpec';
 import { PipelineNodeModelExpanded } from '#~/concepts/topology/types';
 import {
+  ArtifactKF,
   ArtifactType,
   IOTypeKF,
   PipelineArtifactTypeKF,
@@ -1132,7 +1133,9 @@ describe('usePipelineTaskTopology', () => {
     });
     expect(artifactNode?.data?.pipelineTask.resource?.number_value).toBeUndefined();
     expect(
-      artifactNode?.data?.pipelineTask.resources?.map((artifact) => artifact.artifact_id),
+      artifactNode?.data?.pipelineTask.resources?.map(
+        (artifact: ArtifactKF) => artifact.artifact_id,
+      ),
     ).toEqual(['accuracy-id', 'loss-id']);
   });
 
