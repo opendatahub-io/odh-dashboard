@@ -109,7 +109,12 @@ const LinkValue: React.FC<{ artifactId: string; label: string }> = ({ artifactId
   return <Link to={artifactsDetailsRoute(namespace, artifactId)}>{label}</Link>;
 };
 
-const artifactItemsFromTask = (groups: IOArtifactKF[] | undefined) =>
+type ArtifactDetailItem = {
+  label: string;
+  value: React.ReactNode;
+};
+
+const artifactItemsFromTask = (groups: IOArtifactKF[] | undefined): ArtifactDetailItem[] =>
   (groups ?? []).flatMap((group) =>
     group.artifacts.map((artifact) => ({
       label: group.artifacts.length > 1 ? artifact.name || group.artifact_key : group.artifact_key,
@@ -117,7 +122,7 @@ const artifactItemsFromTask = (groups: IOArtifactKF[] | undefined) =>
     })),
   );
 
-const artifactItemsFromLinks = (links: ArtifactTaskKF[]) =>
+const artifactItemsFromLinks = (links: ArtifactTaskKF[]): ArtifactDetailItem[] =>
   links.map((link) => ({
     label: link.key || link.artifact_id,
     value: <LinkValue artifactId={link.artifact_id} label={link.key || link.artifact_id} />,
@@ -133,22 +138,48 @@ const embeddedArtifactKeys = (
       .map((group) => group.artifact_key),
   );
 
-/** Embedded artifacts win for their key. Empty groups still fall through to a link. */
+/**
+ * Spec order. An embedded artifact wins for its key, then an artifact-task link.
+ * After links have loaded, a declared artifact with neither still shows its name and type.
+ */
 const artifactItemsForDirection = (
+  specArtifacts: PipelineTaskInputOutput['artifacts'],
   groups: IOArtifactKF[] | undefined,
-  declared: Set<string>,
   links: ArtifactTaskKF[],
-) => {
-  const embeddedKeys = embeddedArtifactKeys(groups, declared);
-  return [
-    ...artifactItemsFromTask(declaredArtifactGroups(groups, declared)),
-    ...artifactItemsFromLinks(
-      links.filter((link) => {
-        const key = link.key ?? '';
-        return declared.has(key) && !embeddedKeys.has(key);
-      }),
-    ),
-  ];
+  linksLoaded: boolean,
+): ArtifactDetailItem[] => {
+  const declaredList = (specArtifacts ?? []).filter(
+    (artifact) => artifact.label !== EXECUTOR_LOGS_KEY,
+  );
+  const declared = new Set(declaredList.map((artifact) => artifact.label));
+  const embeddedByKey = new Map(
+    declaredArtifactGroups(groups, declared).map((group) => [group.artifact_key, group]),
+  );
+  const linksByKey = links.reduce<Map<string, ArtifactTaskKF[]>>((map, link) => {
+    const key = link.key ?? '';
+    if (!declared.has(key)) {
+      return map;
+    }
+    const existing = map.get(key) ?? [];
+    existing.push(link);
+    map.set(key, existing);
+    return map;
+  }, new Map());
+
+  return declaredList.flatMap((specArtifact): ArtifactDetailItem[] => {
+    const group = embeddedByKey.get(specArtifact.label);
+    if (group && group.artifacts.length > 0) {
+      return artifactItemsFromTask([group]);
+    }
+    const keyLinks = linksByKey.get(specArtifact.label);
+    if (keyLinks && keyLinks.length > 0) {
+      return artifactItemsFromLinks(keyLinks);
+    }
+    if (!linksLoaded) {
+      return [];
+    }
+    return [{ label: specArtifact.label, value: specArtifact.type }];
+  });
 };
 
 const SelectedNodeInputOutputTab: React.FC<SelectedNodeInputOutputTabProps> = ({
@@ -171,14 +202,16 @@ const SelectedNodeInputOutputTab: React.FC<SelectedNodeInputOutputTabProps> = ({
   const inputLinkPending = directionPending(declaredInputs, runtimeTask?.inputs?.artifacts);
   const outputLinkPending = directionPending(declaredOutputs, runtimeTask?.outputs?.artifacts);
   const inputArtifacts = artifactItemsForDirection(
+    task.inputs?.artifacts,
     runtimeTask?.inputs?.artifacts,
-    declaredInputs,
     taskLinks.filter((link) => INPUT_TYPES.has(link.type)),
+    artifactTasksLoaded,
   );
   const outputArtifacts = artifactItemsForDirection(
+    task.outputs?.artifacts,
     runtimeTask?.outputs?.artifacts,
-    declaredOutputs,
     taskLinks.filter((link) => !INPUT_TYPES.has(link.type)),
+    artifactTasksLoaded,
   );
   const executionName = runtimeTask?.display_name || runtimeTask?.name;
   const specInputParameters = task.inputs?.params ?? [];

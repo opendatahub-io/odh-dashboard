@@ -70,7 +70,7 @@ export const ArtifactResourceDocument: React.FC<ArtifactResourceDocumentProps> =
 
       let content: string | undefined;
       if (markdown) {
-        const downloadUrl = (await storageUrl('DOWNLOAD')) ?? httpUri(artifact.uri);
+        const downloadUrl = await storageUrl('DOWNLOAD');
         if (downloadUrl && !signal.aborted) {
           try {
             const response = await fetch(downloadUrl, { signal });
@@ -85,7 +85,7 @@ export const ArtifactResourceDocument: React.FC<ArtifactResourceDocumentProps> =
 
       const previewUrl = content
         ? undefined
-        : (await storageUrl('RENDER')) ?? (await storageUrl('DOWNLOAD')) ?? httpUri(artifact.uri);
+        : (await storageUrl('RENDER')) ?? (await storageUrl('DOWNLOAD'));
       if (abortController.signal.aborted) {
         return;
       }
@@ -104,7 +104,7 @@ export const ArtifactResourceDocument: React.FC<ArtifactResourceDocumentProps> =
     };
     // api identity changes between renders; the ref keeps the latest client without refetching.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [artifact.artifact_id, artifact.uri, markdown]);
+  }, [artifact.artifact_id, markdown]);
 
   if (loading) {
     return (

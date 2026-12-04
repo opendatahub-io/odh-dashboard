@@ -39,6 +39,8 @@ type ArtifactResourceNodeDetailsProps = {
    * and each one is named after its scalar, so the resource name is not the output name.
    */
   name?: string;
+  /** Set when `artifact` combines more than one REST artifact from the same output. */
+  sources?: ArtifactKF[];
 };
 
 const metadataValue = (value: unknown): React.ReactNode => {
@@ -56,8 +58,11 @@ export const ArtifactResourceNodeDetails: React.FC<ArtifactResourceNodeDetailsPr
   schemaTitle,
   upstreamTaskName,
   name,
+  sources,
 }) => {
   const { namespace } = usePipelinesAPI();
+  const linkedSources = (sources ?? []).filter((source) => source.artifact_id);
+  const separateLinks = linkedSources.length > 1;
   const artifactName = name || artifact.name || artifact.artifact_id;
   const isMetric =
     METRIC_ARTIFACT_TYPES.has(artifact.type) ||
@@ -106,9 +111,22 @@ export const ArtifactResourceNodeDetails: React.FC<ArtifactResourceNodeDetailsPr
 
               <DescriptionListTerm>Artifact name</DescriptionListTerm>
               <DescriptionListDescription>
-                <Link to={artifactsDetailsRoute(namespace, artifact.artifact_id)}>
-                  {artifactName}
-                </Link>
+                {separateLinks ? (
+                  <Flex direction={{ default: 'column' }} spaceItems={{ default: 'spaceItemsXs' }}>
+                    <FlexItem>{artifactName}</FlexItem>
+                    {linkedSources.map((source) => (
+                      <FlexItem key={source.artifact_id}>
+                        <Link to={artifactsDetailsRoute(namespace, source.artifact_id)}>
+                          {source.name || source.artifact_id}
+                        </Link>
+                      </FlexItem>
+                    ))}
+                  </Flex>
+                ) : (
+                  <Link to={artifactsDetailsRoute(namespace, artifact.artifact_id)}>
+                    {artifactName}
+                  </Link>
+                )}
               </DescriptionListDescription>
 
               <DescriptionListTerm>Artifact type</DescriptionListTerm>

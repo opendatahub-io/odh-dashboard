@@ -368,6 +368,61 @@ describe('ArtifactNodeDrawerContent', () => {
     expect(within(table).getByText('0.09')).toBeVisible();
   });
 
+  it('links each scalar when a metrics output produced more than one artifact', () => {
+    render(
+      <BrowserRouter>
+        <Drawer isExpanded>
+          <ArtifactNodeDrawerContent
+            task={{
+              type: 'artifact',
+              name: 'metrics',
+              inputs: {
+                artifacts: [{ label: 'metrics', type: 'system.Metrics (0.0.1)' }],
+              },
+              resource: {
+                // eslint-disable-next-line camelcase -- ArtifactKF field
+                artifact_id: 'accuracy-id',
+                name: 'accuracy',
+                type: PipelineArtifactTypeKF.METRIC,
+                metadata: { accuracy: 0.91, loss: 0.09 },
+              },
+              resources: [
+                {
+                  // eslint-disable-next-line camelcase -- ArtifactKF field
+                  artifact_id: 'accuracy-id',
+                  name: 'accuracy',
+                  type: PipelineArtifactTypeKF.METRIC,
+                },
+                {
+                  // eslint-disable-next-line camelcase -- ArtifactKF field
+                  artifact_id: 'loss-id',
+                  name: 'loss',
+                  type: PipelineArtifactTypeKF.METRIC,
+                },
+              ],
+            }}
+            upstreamTaskName="record-metrics"
+            onClose={jest.fn()}
+          />
+        </Drawer>
+      </BrowserRouter>,
+    );
+
+    const artifactDetailsList = screen.getByTestId('artifact-details-description-list');
+    expect(within(artifactDetailsList).getByText('metrics')).toBeVisible();
+    expect(
+      within(artifactDetailsList).queryByRole('link', { name: 'metrics' }),
+    ).not.toBeInTheDocument();
+    expect(within(artifactDetailsList).getByRole('link', { name: 'accuracy' })).toHaveAttribute(
+      'href',
+      expect.stringContaining('/accuracy-id'),
+    );
+    expect(within(artifactDetailsList).getByRole('link', { name: 'loss' })).toHaveAttribute(
+      'href',
+      expect.stringContaining('/loss-id'),
+    );
+  });
+
   it('renders a visualization tab for a REST HTML artifact', async () => {
     const user = userEvent.setup();
     render(

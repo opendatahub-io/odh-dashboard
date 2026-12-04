@@ -166,11 +166,13 @@ const getArtifactPipelineTask = (
   artifactData?: Artifact,
   resource?: ArtifactKF,
   status?: PipelineTask['status'],
+  resources?: ArtifactKF[],
 ): PipelineTask => ({
   type: 'artifact',
   name,
   metadata: artifactData,
   resource,
+  resources: resources && resources.length > 1 ? resources : undefined,
   status,
   inputs: {
     artifacts: [{ label: name, type: composeArtifactType(artifactType) }],
@@ -252,7 +254,14 @@ const getTaskArtifacts = (
     return createArtifactNode(
       idForTaskArtifact(groupId, taskId, artifactKey),
       artifactKey,
-      getArtifactPipelineTask(artifactKey, data, artifactData, resource, producerStatus),
+      getArtifactPipelineTask(
+        artifactKey,
+        data,
+        artifactData,
+        resource,
+        producerStatus,
+        data.schemaTitle === ArtifactType.METRICS ? outputArtifacts : undefined,
+      ),
       data.schemaTitle,
       [taskId],
     );

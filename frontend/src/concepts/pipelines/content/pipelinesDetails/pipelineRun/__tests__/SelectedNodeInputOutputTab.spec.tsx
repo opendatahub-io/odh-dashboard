@@ -297,6 +297,44 @@ describe('SelectedNodeInputOutputTab', () => {
 
     expect(screen.getByLabelText('Loading output artifacts')).toBeVisible();
     expect(screen.queryByRole('link', { name: 'dataset' })).not.toBeInTheDocument();
+    expect(screen.queryByText('system.Dataset')).not.toBeInTheDocument();
+  });
+
+  it('should show a declared artifact name and type when nothing has been produced', () => {
+    render(
+      <BrowserRouter>
+        <SelectedNodeInputOutputTab
+          task={{
+            type: 'task',
+            name: 'train',
+            inputs: { artifacts: [{ label: 'model', type: 'system.Model' }] },
+            outputs: {
+              artifacts: [
+                { label: 'dataset', type: 'system.Dataset' },
+                { label: 'executor-logs', type: 'system.Artifact' },
+              ],
+            },
+          }}
+          runtimeTask={{
+            task_id: 'task-1',
+            run_id: 'run-1',
+            name: 'train',
+            state: TaskStateKF.RUNNING,
+          }}
+          artifactTasks={[]}
+          artifactTasksLoaded
+        />
+      </BrowserRouter>,
+    );
+
+    expect(screen.getByText('Input artifacts')).toBeVisible();
+    expect(screen.getByText('model')).toBeVisible();
+    expect(screen.getByText('system.Model')).toBeVisible();
+    expect(screen.getByText('Output artifacts')).toBeVisible();
+    expect(screen.getByText('dataset')).toBeVisible();
+    expect(screen.getByText('system.Dataset')).toBeVisible();
+    expect(screen.queryByText('executor-logs')).not.toBeInTheDocument();
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
   });
 
   it('should use artifact links when an output group has no embedded artifacts', () => {

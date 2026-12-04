@@ -1131,6 +1131,9 @@ describe('usePipelineTaskTopology', () => {
       loss: 0.09,
     });
     expect(artifactNode?.data?.pipelineTask.resource?.number_value).toBeUndefined();
+    expect(
+      artifactNode?.data?.pipelineTask.resources?.map((artifact) => artifact.artifact_id),
+    ).toEqual(['accuracy-id', 'loss-id']);
   });
 
   it('colors an artifact node from a failed producer when no artifact was written', () => {

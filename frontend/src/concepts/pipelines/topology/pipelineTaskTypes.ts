@@ -53,6 +53,10 @@ export type PipelineTask = {
   metadata?: Artifact | undefined;
   /** Artifact resource from the task outputs. The run drawer prefers this over metadata. */
   resource?: ArtifactKF;
+  /**
+   * REST artifacts combined into `resource`. Set when one metrics output produced more than one artifact.
+   */
+  resources?: ArtifactKF[];
   /** Run Status */
   status?: PipelineTaskRunStatus;
   /** Volume Mounts */

@@ -82,6 +82,7 @@ export const ArtifactNodeDrawerContent: React.FC<ArtifactNodeDrawerContentProps>
                     schemaTitle={schemaTitle}
                     upstreamTaskName={upstreamTaskName}
                     name={task.name}
+                    sources={task.resources}
                   />
                 ) : (
                   artifact && (
