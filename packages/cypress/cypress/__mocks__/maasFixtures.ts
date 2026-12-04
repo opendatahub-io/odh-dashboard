@@ -575,6 +575,7 @@ export const mockModelsOverview = (): ModelOverviewItem[] => [
     subscriptions: [
       {
         name: 'premium-team-sub',
+        namespace: 'maas-system',
         displayName: 'Premium Team Subscription',
         phase: 'Active',
         groups: ['premium-users'],
@@ -582,12 +583,14 @@ export const mockModelsOverview = (): ModelOverviewItem[] => [
       },
       {
         name: 'failed-sub',
+        namespace: 'maas-system',
         phase: 'Failed',
         groups: ['system:authenticated'],
         tokenRateLimits: [{ limit: 9999999, window: '24h' }],
       },
       {
         name: 'deleting-sub',
+        namespace: 'maas-system',
         phase: 'Active',
         groups: ['premium-users'],
         tokenRateLimits: [{ limit: 50000, window: '24h' }],
@@ -596,17 +599,29 @@ export const mockModelsOverview = (): ModelOverviewItem[] => [
     authPolicies: [
       {
         name: 'test-subscription-policy',
+        namespace: 'maas-system',
         phase: 'Active',
         groups: ['premium-users', 'my-custom-group'],
       },
       {
         name: 'premium-team-policy',
+        namespace: 'maas-system',
         displayName: 'Premium Team Policy',
         phase: 'Active',
         groups: ['premium-users'],
       },
-      { name: 'failed-policy', phase: 'Failed', groups: ['system:authenticated'] },
-      { name: 'deleting-policy', phase: 'Active', groups: ['premium-users'] },
+      {
+        name: 'failed-policy',
+        namespace: 'maas-system',
+        phase: 'Failed',
+        groups: ['system:authenticated'],
+      },
+      {
+        name: 'deleting-policy',
+        namespace: 'maas-system',
+        phase: 'Active',
+        groups: ['premium-users'],
+      },
     ],
   },
   {
@@ -620,6 +635,7 @@ export const mockModelsOverview = (): ModelOverviewItem[] => [
     subscriptions: [
       {
         name: 'premium-team-sub',
+        namespace: 'maas-system',
         displayName: 'Premium Team Subscription',
         phase: 'Active',
         groups: ['premium-users'],
@@ -627,6 +643,7 @@ export const mockModelsOverview = (): ModelOverviewItem[] => [
       },
       {
         name: 'basic-team-sub',
+        namespace: 'maas-system',
         displayName: 'Basic Team Subscription',
         phase: 'Active',
         groups: ['system:authenticated'],
@@ -634,20 +651,32 @@ export const mockModelsOverview = (): ModelOverviewItem[] => [
       },
       {
         name: 'negative-priority-sub',
+        namespace: 'maas-system',
         phase: 'Active',
         groups: ['system:authenticated'],
         tokenRateLimits: [{ limit: 10000, window: '24h' }],
       },
       {
         name: 'pending-sub',
+        namespace: 'maas-system',
         phase: 'Pending',
         groups: ['beta-testers'],
         tokenRateLimits: [{ limit: 5000, window: '1h' }],
       },
     ],
     authPolicies: [
-      { name: 'basic-team-policy', phase: 'Active', groups: ['system:authenticated'] },
-      { name: 'pending-policy', phase: 'Pending', groups: ['beta-testers'] },
+      {
+        name: 'basic-team-policy',
+        namespace: 'maas-system',
+        phase: 'Active',
+        groups: ['system:authenticated'],
+      },
+      {
+        name: 'pending-policy',
+        namespace: 'maas-system',
+        phase: 'Pending',
+        groups: ['beta-testers'],
+      },
     ],
   },
   {
@@ -661,6 +690,7 @@ export const mockModelsOverview = (): ModelOverviewItem[] => [
     subscriptions: [
       {
         name: 'multi-group-llama-sub',
+        namespace: 'maas-system',
         displayName: 'Enterprise Multi-Group Llama Access',
         phase: 'Active',
         groups: [
@@ -698,6 +728,7 @@ export const mockModelsOverview = (): ModelOverviewItem[] => [
     authPolicies: [
       {
         name: 'gemma-research-policy',
+        namespace: 'maas-system',
         displayName: 'Gemma Research Policy',
         phase: 'Active',
         groups: [
@@ -728,6 +759,7 @@ export const mockModelsOverview = (): ModelOverviewItem[] => [
     subscriptions: [
       {
         name: 'sandbox-granite-sub',
+        namespace: 'maas-system',
         displayName: 'Sandbox Granite Subscription',
         phase: 'Active',
         groups: ['sandbox-users'],
@@ -737,6 +769,7 @@ export const mockModelsOverview = (): ModelOverviewItem[] => [
     authPolicies: [
       {
         name: 'sandbox-granite-policy',
+        namespace: 'maas-system',
         displayName: 'Sandbox Granite Policy',
         phase: 'Active',
         groups: ['sandbox-users'],
@@ -912,6 +945,7 @@ export const mockAuthPolicies = (): MaaSAuthPolicy[] => [
   {
     name: 'gemma-research-policy',
     displayName: 'Gemma Research Policy',
+    description: 'Grants access to research and analytics teams',
     namespace: 'maas-system',
     phase: 'Active',
     statusMessage: 'successfully reconciled',
