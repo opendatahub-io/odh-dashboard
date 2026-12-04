@@ -21,7 +21,9 @@ import (
 const moduleStorageMigrationAnnotation = "dashboard.opendatahub.io/ephemeral-storage-limit-migrated"
 
 // moduleDeploymentClient lets the deployer reuse the Deployments read during
-// migration. It is scoped to one module deployment pass.
+// migration. It is scoped to one module deployment pass. It relies on
+// deployOne doing a single Get per object before the apply — if
+// odh-platform-utilities changes that, update this wrapper.
 type moduleDeploymentClient struct {
 	client.Client
 	deployments map[client.ObjectKey]*unstructured.Unstructured
