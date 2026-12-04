@@ -29,8 +29,9 @@ TILT_PORT ?= 10351
 # else docker if available, else podman.
 CONTAINER_RUNTIME ?= $(shell if [ "$$KIND_EXPERIMENTAL_PROVIDER" = "podman" ]; then echo podman; elif command -v docker >/dev/null 2>&1; then echo docker; else echo podman; fi)
 
-# Same binary location setup-kserve.sh installs to: GOBIN if set, else GOPATH/bin.
-GO_BIN_DIR = $(strip $(shell d=$$(go env GOBIN 2>/dev/null); if [ -n "$$d" ]; then echo "$$d"; else echo "$$(go env GOPATH 2>/dev/null || echo "$(HOME)/go")/bin"; fi))
+# Same binary location setup-kserve.sh installs to: GOBIN if set, else the
+# first GOPATH entry + /bin.
+GO_BIN_DIR = $(strip $(shell d=$$(go env GOBIN 2>/dev/null); if [ -n "$$d" ]; then echo "$$d"; else echo "$$(go env GOPATH 2>/dev/null || echo "$(HOME)/go" | cut -d: -f1)/bin"; fi))
 UNAME_S := $(shell uname -s)
 
 ifdef RHAII_IMAGE
@@ -56,7 +57,7 @@ endif
 		$(CONTAINER_RUNTIME) pull --platform linux/amd64 "$(RHAII_IMAGE)" || exit 1; \
 	fi
 	@$(CONTAINER_RUNTIME) tag "$(RHAII_IMAGE)" docker.io/library/rhaii-dashboard:latest
-	@TAR=$$(mktemp /tmp/rhaii-dashboard-prebuilt.XXXXXX.tar); trap 'rm -f "$$TAR"' EXIT; \
+	@TAR=$$(mktemp /tmp/rhaii-dashboard-prebuilt.XXXXXX) || exit 1; trap 'rm -f "$$TAR"' EXIT; \
 	$(CONTAINER_RUNTIME) save docker.io/library/rhaii-dashboard:latest -o "$$TAR" && \
 	kind load image-archive "$$TAR" --name rhaii-tilt
 	@kubectl --context kind-rhaii-tilt rollout restart deployment/rhaii-dashboard -n opendatahub 2>/dev/null || true
@@ -81,9 +82,9 @@ teardown: ## Stop Tilt, kill cloud-provider-kind, and delete the Kind cluster
 	@-tilt down 2>/dev/null || true
 	@echo "Stopping cloud-provider-kind..."
 	@if [ "$(UNAME_S)" = "Darwin" ]; then \
-		sudo pkill -f "$(GO_BIN_DIR)/cloud-provider-kind" || true; \
+		sudo pkill -f "^$(GO_BIN_DIR)/cloud-provider-kind" || true; \
 	else \
-		pkill -f "$(GO_BIN_DIR)/cloud-provider-kind" || true; \
+		pkill -f "^$(GO_BIN_DIR)/cloud-provider-kind" || true; \
 	fi
 	@echo "Deleting Kind cluster..."
 	@kind delete cluster --name rhaii-tilt

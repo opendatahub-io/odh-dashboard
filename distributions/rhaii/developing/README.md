@@ -104,6 +104,8 @@ The normal Tilt flow builds the image locally, and the Dockerfile cross-compiles
 
 ## Cleanup
 
+Stop your running `make tilt-up` first (Ctrl-C in its terminal) — `teardown` removes the Kubernetes resources but does not kill an interactive Tilt process or its model-serving dev server.
+
 `make tilt-down` only stops Tilt. `cloud-provider-kind` runs as a detached background process and the Kind cluster keeps running. To remove everything:
 
 ```bash
