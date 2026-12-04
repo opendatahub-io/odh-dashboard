@@ -31,7 +31,6 @@ import {
 import { FilterIcon, SortAmountDownIcon } from '@patternfly/react-icons';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { ApplicationsPage } from '@odh-dashboard/ui-core';
-import EvalHubFormProjectChangeHandler from '~/app/components/EvalHubFormProjectChangeHandler';
 import ContextBreadcrumb from '~/app/components/ContextBreadcrumb';
 import { useProjectDisplayName } from '~/app/hooks/useProjectDisplayName';
 import { useProviders } from '~/app/hooks/useProviders';
@@ -223,7 +222,6 @@ const SingleBenchmarkWizardPage: React.FC = () => {
 
   return (
     <Drawer isExpanded={!!selectedBenchmark}>
-      <EvalHubFormProjectChangeHandler />
       <DrawerContent
         panelContent={
           <BenchmarkDrawerPanel

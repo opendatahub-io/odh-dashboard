@@ -160,6 +160,55 @@ beforeEach(() => {
   });
 });
 
+describe('useCopySuiteForm unsaved changes', () => {
+  it.each(['create', 'copy', 'edit'] as const)(
+    'should initialize %s mode pristine',
+    async (mode) => {
+      const { result } = renderForm({
+        mode,
+        sourceCollection: mode === 'create' ? undefined : sourceCollection,
+      });
+      await waitFor(() => expect(result.current.suiteName).toBeDefined());
+      expect(result.current.isDirty).toBe(false);
+    },
+  );
+
+  it.each([
+    ['name', (form: ReturnType<typeof useCopySuiteForm>) => form.setSuiteName('Edited')],
+    [
+      'description',
+      (form: ReturnType<typeof useCopySuiteForm>) => form.setSuiteDescription('Edited'),
+    ],
+    [
+      'threshold',
+      (form: ReturnType<typeof useCopySuiteForm>) => form.handleSuiteThresholdChange(42),
+    ],
+    [
+      'benchmark',
+      (form: ReturnType<typeof useCopySuiteForm>) => form.updateBenchmark(0, 'threshold', 42),
+    ],
+    [
+      'selection',
+      (form: ReturnType<typeof useCopySuiteForm>) =>
+        form.applyBenchmarkSelection(['provider-two:benchmark-two']),
+    ],
+  ] as const)('should protect an edit to %s', async (_field, edit) => {
+    const { result } = renderForm();
+    expect(result.current.isDirty).toBe(false);
+    await act(async () => edit(result.current));
+    expect(result.current.isDirty).toBe(true);
+  });
+
+  it('should clear protection after reverting an edit', async () => {
+    const { result } = renderForm();
+    const name = result.current.suiteName;
+    await act(async () => result.current.setSuiteName('Edited'));
+    expect(result.current.isDirty).toBe(true);
+    await act(async () => result.current.setSuiteName(name));
+    expect(result.current.isDirty).toBe(false);
+  });
+});
+
 describe('createBenchmarkFromKey', () => {
   it('should initialize provider benchmark runtime parameter defaults', () => {
     const benchmark = createBenchmarkFromKey('provider-one:benchmark-one', [

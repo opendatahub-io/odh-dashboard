@@ -1129,44 +1129,59 @@ describe('WorkingProjectSelector', () => {
     expect(screen.queryByTestId(`working-project-option-${project.name}`)).not.toBeInTheDocument();
   });
 
-  it('should limit descriptions to two lines and tooltip previews to twenty lines on hover', async () => {
-    const description = 'A long project description. '.repeat(30);
-    // JSDOM does not lay out text; simulate content taller than the two-line preview.
-    jest
-      .spyOn(HTMLElement.prototype, 'offsetHeight', 'get')
-      .mockImplementation(function getMockHeight(this: HTMLElement) {
-        if (this.dataset.testid === `working-project-description-${project.name}`) {
-          return 32;
-        }
-        return this.textContent === description ? 64 : 0;
-      });
-    const user = userEvent.setup();
-    render(
-      <WorkingProjectProvider
-        projects={[project]}
-        activeProject={project}
-        onProjectChange={jest.fn()}
-      >
-        <WorkingProjectSelector
-          getProjectDescription={() => description}
-          emptyListContent="No projects"
-        />
-      </WorkingProjectProvider>,
-    );
-    await user.click(screen.getByTestId('working-project-selector'));
-    const preview = screen.getByTestId(`working-project-description-${project.name}`);
-    expect(preview).toHaveProperty('style.WebkitLineClamp', '2');
-    expect(preview).toHaveStyle({ overflow: 'hidden' });
-    expect(preview).not.toHaveAttribute('tabindex');
-    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+  it.each(['hover', 'keyboard'])(
+    'should expose a truncated description using %s without another tab stop',
+    async (interaction) => {
+      const description = 'A long project description. '.repeat(30);
+      // JSDOM does not lay out text; simulate content taller than the two-line preview.
+      jest
+        .spyOn(HTMLElement.prototype, 'offsetHeight', 'get')
+        .mockImplementation(function getMockHeight(this: HTMLElement) {
+          if (this.dataset.testid === `working-project-description-${project.name}`) {
+            return 32;
+          }
+          return this.textContent === description ? 64 : 0;
+        });
+      const user = userEvent.setup();
+      render(
+        <WorkingProjectProvider
+          projects={[project]}
+          activeProject={project}
+          onProjectChange={jest.fn()}
+        >
+          <WorkingProjectSelector
+            getProjectDescription={() => description}
+            emptyListContent="No projects"
+          />
+        </WorkingProjectProvider>,
+      );
+      await user.click(screen.getByTestId('working-project-selector'));
+      const preview = screen.getByTestId(`working-project-description-${project.name}`);
+      expect(preview).toHaveProperty('style.WebkitLineClamp', '2');
+      expect(preview).toHaveStyle({ overflow: 'hidden' });
+      expect(preview).not.toHaveAttribute('tabindex');
+      expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
 
-    await user.hover(preview);
+      const option = screen.getByTestId(`working-project-option-${project.name}`);
+      expect(option).toHaveAttribute('tabindex', '0');
+      expect(option).toHaveAccessibleDescription(description.trim());
+      if (interaction === 'hover') {
+        await user.hover(preview);
+      } else {
+        act(() => option.focus());
+        expect(option).toHaveFocus();
+        expect(option).toHaveAccessibleDescription(description.trim());
+        await user.tab();
+        expect(screen.getByTestId('modal-cancel-button')).toHaveFocus();
+        return;
+      }
 
-    const tooltip = await screen.findByRole('tooltip');
-    const tooltipContent = within(tooltip).getByText(description.trim());
-    expect(tooltipContent).toHaveProperty('style.WebkitLineClamp', '20');
-    expect(tooltipContent).toHaveStyle({ overflow: 'hidden' });
-  });
+      const tooltip = await screen.findByRole('tooltip');
+      const tooltipContent = within(tooltip).getByText(description.trim());
+      expect(tooltipContent).toHaveProperty('style.WebkitLineClamp', '20');
+      expect(tooltipContent).toHaveStyle({ overflow: 'hidden' });
+    },
+  );
 
   it('should display a short description without a tooltip', async () => {
     const user = userEvent.setup();

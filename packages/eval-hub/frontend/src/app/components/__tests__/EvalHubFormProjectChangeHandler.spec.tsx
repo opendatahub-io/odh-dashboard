@@ -41,12 +41,19 @@ const Observer: React.FC = () => {
   return <WorkingProjectSelector emptyListContent={<div>No projects</div>} />;
 };
 
-const Form: React.FC<{ onDiscard: () => void }> = ({ onDiscard }) => (
-  <>
-    <EvalHubFormProjectChangeHandler onDiscard={onDiscard} />
-    <input data-testid="form-input" defaultValue="Unsaved evaluation" />
-  </>
-);
+const Form: React.FC<{ onDiscard: () => void }> = ({ onDiscard }) => {
+  const [value, setValue] = React.useState('');
+  return (
+    <>
+      <EvalHubFormProjectChangeHandler isDirty={value !== ''} onDiscard={onDiscard} />
+      <input
+        data-testid="form-input"
+        value={value}
+        onChange={(event) => setValue(event.target.value)}
+      />
+    </>
+  );
+};
 
 const StatefulProvider: React.FC<React.PropsWithChildren<{ onSelection: () => Promise<void> }>> = ({
   children,
@@ -102,11 +109,13 @@ const renderWorkflow = (onSelection = jest.fn(() => Promise.resolve())) => {
   return { onSelection, onDiscard };
 };
 
-const requestSwitch = async () => {
+const requestSwitch = async (expectConfirmation = true) => {
   fireEvent.click(screen.getByTestId('working-project-selector'));
   fireEvent.click(await screen.findByTestId('working-project-option-project-b'));
   fireEvent.click(screen.getByTestId('modal-submit-button'));
-  await screen.findByTestId('switch-project-modal');
+  if (expectConfirmation) {
+    await screen.findByTestId('switch-project-modal');
+  }
 };
 
 describe('EvalHubFormProjectChangeHandler', () => {
@@ -115,6 +124,27 @@ describe('EvalHubFormProjectChangeHandler', () => {
     jest
       .mocked(useIsAreaAvailable)
       .mockReturnValue({ status: true } as ReturnType<typeof useIsAreaAvailable>);
+  });
+
+  it('should switch a pristine form directly without confirmation', async () => {
+    const { onSelection } = renderWorkflow();
+    expect(context.hasProjectChangeHandler).toBe(false);
+    await requestSwitch(false);
+    await screen.findByTestId('landing-page');
+    expect(screen.queryByTestId('switch-project-modal')).not.toBeInTheDocument();
+    expect(onSelection).toHaveBeenCalledTimes(1);
+    expect(location.pathname).toBe('/evaluation/project-b');
+    expect(location.search).toBe('');
+    expect(location.hash).toBe('');
+    expect(location.state).toBeNull();
+  });
+
+  it('should remove protection when the user reverts all changes', () => {
+    renderWorkflow();
+    fireEvent.change(screen.getByTestId('form-input'), { target: { value: 'Edited' } });
+    expect(context.hasProjectChangeHandler).toBe(true);
+    fireEvent.change(screen.getByTestId('form-input'), { target: { value: '' } });
+    expect(context.hasProjectChangeHandler).toBe(false);
   });
 
   it('should preserve the active project, URL and edited input when cancelled', async () => {
@@ -133,6 +163,7 @@ describe('EvalHubFormProjectChangeHandler', () => {
 
   it('should switch projects and discard old route state when confirmed', async () => {
     const { onSelection } = renderWorkflow();
+    fireEvent.change(screen.getByTestId('form-input'), { target: { value: 'Edited' } });
     await requestSwitch();
     fireEvent.click(screen.getByTestId('confirm-project-switch'));
 
@@ -154,6 +185,7 @@ describe('EvalHubFormProjectChangeHandler', () => {
       finishSelection = resolve;
     });
     const { onDiscard } = renderWorkflow(jest.fn(() => selection));
+    fireEvent.change(screen.getByTestId('form-input'), { target: { value: 'Edited' } });
     await requestSwitch();
     fireEvent.click(screen.getByTestId('confirm-project-switch'));
     await act(async () => navigate('/elsewhere'));

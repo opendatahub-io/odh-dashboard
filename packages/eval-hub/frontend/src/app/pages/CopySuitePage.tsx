@@ -396,7 +396,9 @@ const SuiteEditorPage: React.FC<SuiteEditorPageProps> = ({ mode }) => {
         className="evalhub-copy-suite-page"
       >
         <FormProvider {...form.form}>
-          <EvalHubFormProjectChangeHandler />
+          <EvalHubFormProjectChangeHandler
+            isDirty={form.isDirty && !isRunModalOpen && currentStep !== 'selectBenchmarks'}
+          />
           <div
             id="copy-suite-editor"
             className="evalhub-copy-suite-page__editor"
@@ -431,6 +433,7 @@ const SuiteEditorPage: React.FC<SuiteEditorPageProps> = ({ mode }) => {
               />
             ) : currentStep === 'selectBenchmarks' ? (
               <CopySuiteBenchmarkSelectionStep
+                hasUnsavedParentChanges={form.isDirty}
                 providers={providers}
                 selectedBenchmarkKeys={form.selectedBenchmarkKeys}
                 collectionCategories={form.suiteDomains}
@@ -475,7 +478,7 @@ const SuiteEditorPage: React.FC<SuiteEditorPageProps> = ({ mode }) => {
         {isRunModalOpen && (isCreateMode || pendingCollection) ? (
           <StartEvaluationRunModal
             isOpen={isRunModalOpen}
-            projectChangeHandledByParent
+            hasUnsavedParentChanges={form.isDirty}
             onClose={() => setIsRunModalOpen(false)}
             namespace={namespace}
             collection={pendingCollection}

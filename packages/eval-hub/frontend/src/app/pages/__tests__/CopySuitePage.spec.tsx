@@ -1,6 +1,11 @@
 /* eslint-disable camelcase */
 import * as React from 'react';
-import { fireEvent, screen, within } from '@testing-library/react';
+import { act, fireEvent, screen, within } from '@testing-library/react';
+import { useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
+import {
+  useWorkingProject,
+  WorkingProjectProvider,
+} from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
@@ -18,8 +23,21 @@ import {
 import { copySuiteSchema, type CopySuiteFormValues } from '~/app/schemas/copySuite.schema';
 import { testDataRefDefaultValues } from '~/app/schemas/testDataRef.schema';
 import type { Collection, Provider } from '~/app/types';
+import type { CopySuiteBenchmarkSelectionStepProps } from '~/app/components/CopySuiteBenchmarkSelectionStep';
 
 const { render, renderHook } = setupTrackingTest();
+let mockUseRealSelectionStep = false;
+let workingProject: ReturnType<typeof useWorkingProject>;
+
+const ProjectObserver: React.FC = () => {
+  workingProject = useWorkingProject();
+  return null;
+};
+
+jest.mock('@odh-dashboard/plugin-core/areas', () => ({
+  ...jest.requireActual('@odh-dashboard/plugin-core/areas'),
+  useIsAreaAvailable: jest.fn(),
+}));
 
 jest.mock('mod-arch-core', () => ({
   ...jest.requireActual('mod-arch-core'),
@@ -88,46 +106,43 @@ jest.mock('~/app/components/BenchmarkThresholdField', () => ({
 
 jest.mock('~/app/components/CopySuiteBenchmarkSelectionStep', () => ({
   __esModule: true,
-  default: ({
-    selectedBenchmarkKeys,
-    isInteractionDisabled,
-    onNext,
-    onBack,
-    onCancel,
-  }: {
-    selectedBenchmarkKeys: string[];
-    isInteractionDisabled?: boolean;
-    onNext: (selectedKeys: string[]) => void;
-    onBack: () => void;
-    onCancel: () => void;
-  }) => (
-    <div data-testid="copy-suite-step-select-benchmarks">
-      <button
-        type="button"
-        data-testid="copy-suite-next-select-benchmarks"
-        disabled={isInteractionDisabled || selectedBenchmarkKeys.length === 0}
-        onClick={() => onNext(selectedBenchmarkKeys)}
-      >
-        Next
-      </button>
-      <button
-        type="button"
-        data-testid="copy-suite-back-select-benchmarks"
-        disabled={isInteractionDisabled}
-        onClick={onBack}
-      >
-        Back
-      </button>
-      <button
-        type="button"
-        data-testid="copy-suite-cancel-select-benchmarks"
-        disabled={isInteractionDisabled}
-        onClick={onCancel}
-      >
-        Cancel
-      </button>
-    </div>
-  ),
+  default: (props: CopySuiteBenchmarkSelectionStepProps) => {
+    if (mockUseRealSelectionStep) {
+      const ActualSelectionStep = jest.requireActual<
+        typeof import('~/app/components/CopySuiteBenchmarkSelectionStep')
+      >('~/app/components/CopySuiteBenchmarkSelectionStep').default;
+      return <ActualSelectionStep {...props} />;
+    }
+    const { selectedBenchmarkKeys, isInteractionDisabled, onNext, onBack, onCancel } = props;
+    return (
+      <div data-testid="copy-suite-step-select-benchmarks">
+        <button
+          type="button"
+          data-testid="copy-suite-next-select-benchmarks"
+          disabled={isInteractionDisabled || selectedBenchmarkKeys.length === 0}
+          onClick={() => onNext(selectedBenchmarkKeys)}
+        >
+          Next
+        </button>
+        <button
+          type="button"
+          data-testid="copy-suite-back-select-benchmarks"
+          disabled={isInteractionDisabled}
+          onClick={onBack}
+        >
+          Back
+        </button>
+        <button
+          type="button"
+          data-testid="copy-suite-cancel-select-benchmarks"
+          disabled={isInteractionDisabled}
+          onClick={onCancel}
+        >
+          Cancel
+        </button>
+      </div>
+    );
+  },
 }));
 
 jest.mock('~/app/components/CopySuiteBenchmarkDetailsOverlay', () => ({
@@ -246,6 +261,7 @@ const makeForm = (overrides: Partial<Form> = {}): Form => {
 
   return {
     form: rhfForm,
+    isDirty: false,
     suiteName: formValues.suiteName,
     setSuiteName: jest.fn(),
     suiteDescription: formValues.suiteDescription,
@@ -402,12 +418,119 @@ const goToBenchmarksStep = () => {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockUseRealSelectionStep = false;
+  jest
+    .mocked(useIsAreaAvailable)
+    .mockReturnValue({ status: false } as ReturnType<typeof useIsAreaAvailable>);
   mockGetCollection.mockReturnValue(jest.fn());
   mockUseProviders.mockReturnValue({ providers, loaded: true, loadError: undefined });
   mockUseCopySuiteForm.mockReturnValue(makeForm());
 });
 
 describe('CopySuitePage', () => {
+  describe('draft benchmark project-change protection', () => {
+    const renderSelectionWorkflow = (
+      isDirty = false,
+      selectedBenchmarkKeys = ['provider-one:benchmark-one'],
+    ) => {
+      mockUseRealSelectionStep = true;
+      jest
+        .mocked(useIsAreaAvailable)
+        .mockReturnValue({ status: true } as ReturnType<typeof useIsAreaAvailable>);
+      mockUseFetchState.mockReturnValue([sourceCollection, true, undefined, jest.fn()]);
+      mockUseProviders.mockReturnValue({
+        providers: [
+          {
+            resource: { id: 'provider-one' },
+            name: 'Provider One',
+            benchmarks: [
+              { id: 'benchmark-one', name: 'Benchmark One', category: 'reasoning' },
+              { id: 'benchmark-two', name: 'Benchmark Two', category: 'reasoning' },
+            ],
+          },
+        ],
+        loaded: true,
+        loadError: undefined,
+      });
+      const form = makeForm({ isDirty, selectedBenchmarkKeys });
+      mockUseCopySuiteForm.mockReturnValue(form);
+      const onProjectChange = jest.fn();
+      render(
+        <MemoryRouter
+          initialEntries={['/evaluation/test-namespace/create/collections/source-collection/edit']}
+        >
+          <WorkingProjectProvider
+            projects={[{ name: 'test-namespace' }, { name: 'other-project' }]}
+            activeProject={{ name: 'test-namespace' }}
+            onProjectChange={onProjectChange}
+          >
+            <ProjectObserver />
+            <Routes>
+              <Route
+                path="/evaluation/:namespace/create/collections/:collectionId/edit"
+                element={<EditSuitePage />}
+              />
+              <Route
+                path="/evaluation/:namespace"
+                element={<div data-testid="project-landing" />}
+              />
+            </Routes>
+          </WorkingProjectProvider>
+        </MemoryRouter>,
+      );
+      goToSelectBenchmarksStep();
+      return { form, onProjectChange };
+    };
+
+    it('should switch directly when benchmark selections are unchanged', async () => {
+      const { onProjectChange } = renderSelectionWorkflow();
+      expect(workingProject.hasProjectChangeHandler).toBe(false);
+      await act(async () => workingProject.requestProjectChange?.({ name: 'other-project' }));
+      expect(onProjectChange).toHaveBeenCalledWith({ name: 'other-project' });
+      expect(workingProject.pendingProjectChange).toBeUndefined();
+    });
+
+    it('should protect a draft selection before Next and preserve it on Cancel', async () => {
+      const { form, onProjectChange } = renderSelectionWorkflow();
+      const checkbox = screen.getByTestId('benchmark-catalog-checkbox-benchmark-two');
+      fireEvent.click(checkbox);
+      expect(checkbox).toBeChecked();
+      expect(form.applyBenchmarkSelection).not.toHaveBeenCalled();
+      expect(workingProject.hasProjectChangeHandler).toBe(true);
+      await act(async () => workingProject.requestProjectChange?.({ name: 'other-project' }));
+      expect(workingProject.pendingProjectChange).toBeDefined();
+      expect(onProjectChange).not.toHaveBeenCalled();
+      act(() => workingProject.cancelProjectChange?.());
+      expect(checkbox).toBeChecked();
+      expect(workingProject.hasProjectChangeHandler).toBe(true);
+      await act(async () => workingProject.requestProjectChange?.({ name: 'other-project' }));
+      await act(async () => workingProject.confirmProjectChange?.());
+      expect(onProjectChange).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('project-landing')).toBeInTheDocument();
+    });
+
+    it('should remove protection when selection membership is restored in a different order', () => {
+      renderSelectionWorkflow(false, ['provider-one:benchmark-one', 'provider-one:benchmark-two']);
+      const original = screen.getByTestId('benchmark-catalog-checkbox-benchmark-one');
+      fireEvent.click(original);
+      expect(workingProject.hasProjectChangeHandler).toBe(true);
+      fireEvent.click(original);
+      expect(original).toBeChecked();
+      expect(screen.getByTestId('benchmark-catalog-checkbox-benchmark-two')).toBeChecked();
+      expect(workingProject.hasProjectChangeHandler).toBe(false);
+    });
+
+    it('should retain protection for parent edits when draft selection is reverted', () => {
+      renderSelectionWorkflow(true);
+      const checkbox = screen.getByTestId('benchmark-catalog-checkbox-benchmark-two');
+      fireEvent.click(checkbox);
+      fireEvent.click(checkbox);
+      expect(workingProject.hasProjectChangeHandler).toBe(true);
+      fireEvent.click(screen.getByTestId('copy-suite-back-select-benchmarks'));
+      expect(workingProject.hasProjectChangeHandler).toBe(true);
+    });
+  });
+
   it('should render the reusable blank create suite flow with a create CTA', () => {
     mockUseFetchState.mockReturnValue([undefined, true, undefined, jest.fn()]);
 
