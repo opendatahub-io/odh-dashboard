@@ -105,6 +105,7 @@ func TestServiceAcquireLeaseCoordinatesOwners(t *testing.T) {
 }
 
 func TestServiceAcquireLeaseUsesOwnershipMetadata(t *testing.T) {
+	var mu sync.Mutex
 	lease := &unstructured.Unstructured{Object: map[string]interface{}{
 		"metadata": map[string]interface{}{
 			"name":            "test-lease",
@@ -119,9 +120,13 @@ func TestServiceAcquireLeaseUsesOwnershipMetadata(t *testing.T) {
 	}}
 	client := &mockClient{
 		getResourceFn: func(context.Context, schema.GroupVersionResource, string, string) (*unstructured.Unstructured, error) {
+			mu.Lock()
+			defer mu.Unlock()
 			return lease.DeepCopy(), nil
 		},
 		patchResourceFn: func(_ context.Context, _ schema.GroupVersionResource, _, _ string, _ types.PatchType, patchData []byte) (*unstructured.Unstructured, error) {
+			mu.Lock()
+			defer mu.Unlock()
 			var patch map[string]interface{}
 			if err := json.Unmarshal(patchData, &patch); err != nil {
 				return nil, err
@@ -154,7 +159,9 @@ func TestServiceAcquireLeaseUsesOwnershipMetadata(t *testing.T) {
 	t.Cleanup(func() {
 		_ = handle.Release(context.Background())
 	})
+	mu.Lock()
 	currentHolder, _, _ := unstructured.NestedString(lease.Object, "spec", "holderIdentity")
+	mu.Unlock()
 	if currentHolder != handle.holder {
 		t.Fatalf("stored holder = %q, want %q", currentHolder, handle.holder)
 	}
@@ -207,8 +214,10 @@ func TestLeaseRenewRetriesTransientReadFailure(t *testing.T) {
 		"spec": map[string]interface{}{
 			"holderIdentity":       "holder",
 			"leaseDurationSeconds": int64(3),
+			"acquireTime":          "2026-12-04T16:00:00.000000Z",
 		},
 	}}
+	var notifyOnce sync.Once
 	client := &mockClient{
 		getResourceFn: func(context.Context, schema.GroupVersionResource, string, string) (*unstructured.Unstructured, error) {
 			mu.Lock()
@@ -220,8 +229,28 @@ func TestLeaseRenewRetriesTransientReadFailure(t *testing.T) {
 			}
 			return lease.DeepCopy(), nil
 		},
-		patchResourceFn: func(context.Context, schema.GroupVersionResource, string, string, types.PatchType, []byte) (*unstructured.Unstructured, error) {
-			patched <- struct{}{}
+		patchResourceFn: func(
+			_ context.Context,
+			_ schema.GroupVersionResource,
+			_,
+			_ string,
+			_ types.PatchType,
+			patchData []byte,
+		) (*unstructured.Unstructured, error) {
+			var patch map[string]interface{}
+			if err := json.Unmarshal(patchData, &patch); err != nil {
+				return nil, err
+			}
+			acquireTime, _, _ := unstructured.NestedString(patch, "spec", "acquireTime")
+			if acquireTime != "2026-12-04T16:00:00.000000Z" {
+				t.Errorf("renewal acquireTime = %q, want original timestamp", acquireTime)
+			}
+			notifyOnce.Do(func() {
+				select {
+				case patched <- struct{}{}:
+				default:
+				}
+			})
 			return lease.DeepCopy(), nil
 		},
 	}
@@ -238,6 +267,14 @@ func TestLeaseRenewRetriesTransientReadFailure(t *testing.T) {
 		lastRenewal:    time.Now(),
 		lost:           make(chan struct{}),
 	}
+	var stopOnce sync.Once
+	stopRenewal := func() {
+		stopOnce.Do(func() {
+			close(handle.stopRenewal)
+		})
+		<-handle.renewalStopped
+	}
+	t.Cleanup(stopRenewal)
 	go handle.renew()
 	select {
 	case <-patched:
@@ -249,8 +286,7 @@ func TestLeaseRenewRetriesTransientReadFailure(t *testing.T) {
 		t.Fatal("Lease should remain healthy after a transient read failure")
 	default:
 	}
-	close(handle.stopRenewal)
-	<-handle.renewalStopped
+	stopRenewal()
 }
 
 func TestLeaseReleaseRetriesTransientReadFailure(t *testing.T) {
@@ -302,6 +338,49 @@ func TestLeaseReleaseRetriesTransientReadFailure(t *testing.T) {
 	defer mu.Unlock()
 	if getCalls != 2 {
 		t.Fatalf("Lease reads = %d, want 2 after transient failure", getCalls)
+	}
+}
+
+func TestLeaseReleaseTreatsMissingOrSuccessorLeaseAsReleased(t *testing.T) {
+	tests := []struct {
+		name string
+		get  func(context.Context, schema.GroupVersionResource, string, string) (*unstructured.Unstructured, error)
+	}{
+		{
+			name: "missing",
+			get: func(context.Context, schema.GroupVersionResource, string, string) (*unstructured.Unstructured, error) {
+				return nil, ErrNotFound
+			},
+		},
+		{
+			name: "successor",
+			get: func(context.Context, schema.GroupVersionResource, string, string) (*unstructured.Unstructured, error) {
+				return &unstructured.Unstructured{Object: map[string]interface{}{
+					"metadata": map[string]interface{}{"resourceVersion": "2"},
+					"spec":     map[string]interface{}{"holderIdentity": "successor"},
+				}}, nil
+			},
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			service := newTestService(&mockClient{getResourceFn: test.get})
+			handle := &LeaseHandle{
+				service:        service,
+				namespace:      "my-ns",
+				name:           "test-lease",
+				holder:         "holder",
+				stopRenewal:    make(chan struct{}),
+				renewalStopped: make(chan struct{}),
+				lost:           make(chan struct{}),
+			}
+			close(handle.renewalStopped)
+
+			if err := handle.Release(context.Background()); err != nil {
+				t.Fatalf("Release() error = %v, want nil", err)
+			}
+		})
 	}
 }
 

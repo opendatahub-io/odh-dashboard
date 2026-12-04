@@ -69,6 +69,7 @@ describe('AutoragExperimentSettingsModelSelection', () => {
     expect(writeText).toHaveBeenCalledWith(
       '--enable-auto-tool-choice --tool-call-parser=<model_compatible_parser>',
     );
+    expect(await screen.findByText('Copied!')).toBeInTheDocument();
   });
 
   it('should keep the extra-small EmptyState until available models are loaded', () => {
@@ -203,6 +204,9 @@ describe('AutoragExperimentSettingsModelSelection', () => {
       generationHeading.compareDocumentPosition(generationHelp) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     const generationPagination = screen.getByTestId('llm-pagination');
+    expect(
+      screen.getByRole('navigation', { name: 'Generation models pagination' }),
+    ).toBeInTheDocument();
     expect(
       generationHelp.compareDocumentPosition(generationPagination) &
         Node.DOCUMENT_POSITION_FOLLOWING,

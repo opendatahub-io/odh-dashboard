@@ -177,4 +177,31 @@ describe('AutoragExperimentSettings Escape handling', () => {
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });
   });
+
+  it('should close model help without discarding the draft', async () => {
+    const user = userEvent.setup();
+    const onClose = jest.fn();
+    const revertChanges = jest.fn();
+
+    renderWithTracking(<EscapeHarness onClose={onClose} revertChanges={revertChanges} />);
+
+    await user.click(screen.getByTestId('embedding-model-checkbox-model-c'));
+    await user.click(
+      screen.getByRole('button', { name: 'More information about embedding models' }),
+    );
+    await waitFor(() => expect(screen.getAllByText('Embedding models')).toHaveLength(2));
+
+    await user.keyboard('{Escape}');
+
+    expect(onClose).not.toHaveBeenCalled();
+    expect(revertChanges).not.toHaveBeenCalled();
+    expect(screen.getByTestId('embedding-model-checkbox-model-c')).toBeChecked();
+
+    await user.keyboard('{Escape}');
+
+    await waitFor(() => {
+      expect(onClose).toHaveBeenCalledTimes(1);
+      expect(revertChanges).toHaveBeenCalledTimes(1);
+    });
+  });
 });

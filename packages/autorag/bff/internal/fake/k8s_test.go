@@ -108,6 +108,18 @@ func TestK8sClientFixtureAndGeneratedSecretsShareIdentity(t *testing.T) {
 	}
 }
 
+func TestK8sClientCanDeleteSeededSecretBeforeOtherAccess(t *testing.T) {
+	client := &K8sClient{}
+	ctx := context.Background()
+
+	if err := client.DeleteResource(ctx, fakeSecretGVR, "my-project", "maas"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.GetSecret(ctx, "my-project", "maas"); !apierrors.IsNotFound(err) {
+		t.Fatalf("deleted seeded Secret error = %v, want NotFound", err)
+	}
+}
+
 func TestK8sClientSecretPatchPreservesNormalizedStringData(t *testing.T) {
 	client := &K8sClient{}
 	ctx := context.Background()

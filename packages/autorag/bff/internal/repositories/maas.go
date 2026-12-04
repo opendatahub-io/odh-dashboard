@@ -1645,7 +1645,20 @@ func (r *SubscriptionMaaSService) retryPendingRevocations(ctx context.Context, s
 	annotations := cloneAnnotations(secret.Annotations)
 	setKeyIDsAnnotation(annotations, maasPendingRevocationsAnnotation, remaining)
 	setKeyIDsAnnotation(annotations, maasRevokedKeysAnnotation, revoked)
-	updated, err := r.patchSecretAnnotationsWithRetry(ctx, secret, annotations, nil)
+	expectedUID := secret.UID
+	expectedSubscription := secret.Annotations[maasSubscriptionAnnotation]
+	expectedKeyID := secret.Annotations[maasKeyIDAnnotation]
+	updated, err := r.patchSecretAnnotationsWithRetry(
+		ctx,
+		secret,
+		annotations,
+		func(refreshed *v1.Secret) bool {
+			return refreshed.UID == expectedUID &&
+				refreshed.Annotations[maasGeneratedAnnotation] == maasGeneratedValue &&
+				refreshed.Annotations[maasSubscriptionAnnotation] == expectedSubscription &&
+				refreshed.Annotations[maasKeyIDAnnotation] == expectedKeyID
+		},
+	)
 	if err != nil {
 		r.logger.Warn("failed to persist MaaS key revocation retry state", "secret_name", secret.Name)
 		return secret

@@ -175,6 +175,9 @@ func (s *service) acquireLeaseResourceOnce(
 		if err != nil {
 			return time.Time{}, err
 		}
+		// The competing Lease may have been created after the initial read.
+		// Start its local observation interval when this conflict reread completes.
+		now = time.Now()
 	}
 
 	if current == nil {
@@ -183,7 +186,7 @@ func (s *service) acquireLeaseResourceOnce(
 	if s.leaseIsHeldByAnother(namespace, name, current, holder, now) {
 		return time.Time{}, ErrLeaseHeld
 	}
-	if err := s.patchLease(ctx, current, holder, duration, now); err != nil {
+	if err := s.patchLease(ctx, current, holder, duration, now, false); err != nil {
 		return time.Time{}, err
 	}
 	s.clearLeaseObservation(namespace, name, current.GetResourceVersion(), currentHolder(current))
@@ -306,13 +309,24 @@ func (s *service) patchLease(
 	holder string,
 	duration time.Duration,
 	now time.Time,
+	preserveAcquireTime bool,
 ) error {
 	seconds := int64(normalizeLeaseDuration(duration) / time.Second)
+	acquireTime := now.UTC().Format(metav1.RFC3339Micro)
+	if preserveAcquireTime {
+		if existingAcquireTime, found, _ := unstructured.NestedString(
+			lease.Object,
+			"spec",
+			"acquireTime",
+		); found && existingAcquireTime != "" {
+			acquireTime = existingAcquireTime
+		}
+	}
 	patch, err := json.Marshal(map[string]interface{}{
 		"spec": map[string]interface{}{
 			"holderIdentity":       holder,
 			"leaseDurationSeconds": seconds,
-			"acquireTime":          now.UTC().Format(metav1.RFC3339Micro),
+			"acquireTime":          acquireTime,
 			"renewTime":            now.UTC().Format(metav1.RFC3339Micro),
 		},
 		"metadata": map[string]interface{}{
@@ -359,6 +373,10 @@ func (h *LeaseHandle) renew() {
 			current, err := h.service.GetResource(callContext, leaseGVR, h.namespace, h.name)
 			cancel()
 			if err != nil {
+				if errors.Is(err, ErrNotFound) || apierrors.IsNotFound(err) {
+					h.markLost()
+					return
+				}
 				if !time.Now().Before(deadline) {
 					h.markLost()
 					return
@@ -386,6 +404,7 @@ func (h *LeaseHandle) renew() {
 				h.holder,
 				h.duration,
 				renewalTime,
+				true,
 			)
 			cancel()
 			if err != nil {
@@ -468,6 +487,10 @@ func (h *LeaseHandle) Release(ctx context.Context) error {
 		for {
 			current, err := h.service.GetResource(releaseContext, leaseGVR, h.namespace, h.name)
 			if err != nil {
+				if errors.Is(err, ErrNotFound) || apierrors.IsNotFound(err) {
+					h.releaseErr = nil
+					return
+				}
 				h.releaseErr = err
 				if !waitForLeaseRetry(releaseContext) {
 					return
@@ -475,10 +498,12 @@ func (h *LeaseHandle) Release(ctx context.Context) error {
 				continue
 			}
 			if current == nil {
+				h.releaseErr = nil
 				return
 			}
 			holder, _, _ := unstructured.NestedString(current.Object, "spec", "holderIdentity")
 			if holder != h.holder {
+				h.releaseErr = nil
 				return
 			}
 			patch, patchErr := json.Marshal(map[string]interface{}{

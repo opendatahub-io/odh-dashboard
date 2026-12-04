@@ -221,6 +221,7 @@ function AutoragConfigure({
   const [selectedSecret, setSelectedSecret] = useState<SecretSelection | undefined>(
     initialInputDataSecret,
   );
+  const preserveInitialStorageHydrationRef = useRef(false);
   const [inputDataSourceMode, setInputDataSourceMode] = useState<'select' | 'upload'>('select');
   const [selectedInputDataFile, setSelectedInputDataFile] = useState<ExplorerFile | undefined>(
     () => {
@@ -292,11 +293,7 @@ function AutoragConfigure({
         ?.filter(isGeneratedMaaSSecret)
         .find((secret) => secret.name === maasSecretName);
       if (generatedSecret?.maasSubscription) {
-        if (
-          !maasSubscriptionsQuery.isError &&
-          !maasSubscriptionsQuery.isFetched &&
-          !maasSubscriptionsQuery.data
-        ) {
+        if (isReconfigure && !subscriptionAccessListReady) {
           return undefined;
         }
         const recoveredSubscription = maasSubscriptionsQuery.data?.subscriptions.find(
@@ -333,8 +330,6 @@ function AutoragConfigure({
     maasSecretsQuery.data,
     maasSubscription,
     maasSubscriptionsQuery.data,
-    maasSubscriptionsQuery.isError,
-    maasSubscriptionsQuery.isFetched,
     isReconfigure,
     manualAccessListReady,
     subscriptionAccessListReady,
@@ -520,6 +515,7 @@ function AutoragConfigure({
     ) {
       return;
     }
+    preserveInitialStorageHydrationRef.current = true;
     setSelectedSecret(initialInputDataSecret);
   }, [initialInputDataSecret, inputDataSecretName, isReconfigure, selectedSecret?.name]);
 
@@ -635,6 +631,10 @@ function AutoragConfigure({
 
   // Sync bucket from the resolved secret object (skips mount to preserve pre-populated values in reconfigure)
   useReconfigureSafeEffect(() => {
+    if (preserveInitialStorageHydrationRef.current) {
+      preserveInitialStorageHydrationRef.current = false;
+      return;
+    }
     // Clear bucket when the secret object is deselected
     if (!selectedSecret) {
       setValue('input_data_bucket_name', '', { shouldValidate: true });

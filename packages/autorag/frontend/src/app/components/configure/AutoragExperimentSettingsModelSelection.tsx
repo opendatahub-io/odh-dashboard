@@ -178,6 +178,7 @@ const MODEL_TOOL_CALLING_COMMAND =
 
 export const ModelAccessHelpContent: React.FC = () => {
   const [copied, setCopied] = React.useState(false);
+  const copyAttemptRef = React.useRef(0);
 
   return (
     <>
@@ -187,26 +188,35 @@ export const ModelAccessHelpContent: React.FC = () => {
         className="pf-v6-u-w-100"
         actions={
           <CodeBlockAction>
-            <ClipboardCopyButton
-              id="autorag-model-tool-calling-copy"
-              aria-label="Copy tool-calling command"
-              variant="plain"
-              exitDelay={600}
-              onClick={async () => {
-                try {
-                  if (!('clipboard' in navigator)) {
-                    return;
+            <>
+              <ClipboardCopyButton
+                id="autorag-model-tool-calling-copy"
+                aria-label="Copy tool-calling command"
+                variant="plain"
+                exitDelay={600}
+                onClick={async () => {
+                  const copyAttempt = ++copyAttemptRef.current;
+                  try {
+                    if (!('clipboard' in navigator)) {
+                      return;
+                    }
+                    await navigator.clipboard.writeText(MODEL_TOOL_CALLING_COMMAND);
+                    if (copyAttempt === copyAttemptRef.current) {
+                      setCopied(true);
+                    }
+                  } catch {
+                    // Copy failed; leave the helper content unchanged.
                   }
-                  await navigator.clipboard.writeText(MODEL_TOOL_CALLING_COMMAND);
-                  setCopied(true);
-                } catch {
-                  // Copy failed; leave the helper content unchanged.
-                }
-              }}
-              onTooltipHidden={() => setCopied(false)}
-            >
-              {copied ? 'Copied!' : 'Copy to clipboard'}
-            </ClipboardCopyButton>
+                }}
+                onTooltipHidden={() => {
+                  copyAttemptRef.current += 1;
+                  setCopied(false);
+                }}
+              >
+                {copied ? 'Copied!' : 'Copy to clipboard'}
+              </ClipboardCopyButton>
+              {copied ? <span role="status">Copied!</span> : null}
+            </>
           </CodeBlockAction>
         }
       >
@@ -263,6 +273,7 @@ const ModelSelectionPanel: React.FC<ModelSelectionPanelProps> = ({
   onSelectAll,
   onToggleModel,
 }) => {
+  const [isHelpPopoverOpen, setIsHelpPopoverOpen] = React.useState(false);
   const oppositeSelectedModelIds = React.useMemo(
     () => new Set(oppositeSelectedModels),
     [oppositeSelectedModels],
@@ -300,6 +311,22 @@ const ModelSelectionPanel: React.FC<ModelSelectionPanelProps> = ({
     columnIndex: 0,
   });
 
+  React.useEffect(() => {
+    if (!isHelpPopoverOpen) {
+      return undefined;
+    }
+    const handleDocumentKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      setIsHelpPopoverOpen(false);
+    };
+    document.addEventListener('keydown', handleDocumentKeyDown, true);
+    return () => document.removeEventListener('keydown', handleDocumentKeyDown, true);
+  }, [isHelpPopoverOpen]);
+
   return (
     <GridItem span={12} md={6} data-testid={`${testId}-panel`}>
       <Card isFullHeight data-testid={`${modelType}-models-card`}>
@@ -316,11 +343,18 @@ const ModelSelectionPanel: React.FC<ModelSelectionPanelProps> = ({
                 <Content component="h4" className="autorag-model-selection__label">
                   {label}
                 </Content>
-                <Popover headerContent={label} bodyContent={description}>
+                <Popover
+                  headerContent={label}
+                  bodyContent={description}
+                  isVisible={isHelpPopoverOpen}
+                  shouldOpen={() => setIsHelpPopoverOpen(true)}
+                  shouldClose={() => setIsHelpPopoverOpen(false)}
+                >
                   <DashboardPopupIconButton
                     aria-label={`More information about ${label.toLowerCase()}`}
                     icon={<OutlinedQuestionCircleIcon />}
                     hasNoPadding
+                    onClick={() => setIsHelpPopoverOpen(true)}
                   />
                 </Popover>
               </Flex>
@@ -344,6 +378,8 @@ const ModelSelectionPanel: React.FC<ModelSelectionPanelProps> = ({
                   }
                   variant="top"
                   isCompact
+                  widgetId={`autorag-${modelType}-pagination`}
+                  titles={{ paginationAriaLabel: `${label} pagination` }}
                   data-testid={`${modelType}-pagination`}
                 />
               </Flex>

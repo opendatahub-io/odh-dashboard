@@ -29,6 +29,7 @@ const mockUseParams = jest.fn();
 const mockMutateAsync = jest.fn();
 let mockLocationState: { from?: string } | undefined;
 let mockAutoSelectInputDataKey = true;
+let mockAutoSelectModels = true;
 const mockS3UploadMutateAsync = jest
   .fn()
   .mockResolvedValue({ uploaded: true, key: 'uploaded-key.txt' });
@@ -177,10 +178,10 @@ jest.mock('~/app/components/configure/AutoragVectorStoreSelector', () => {
       if (!currentValue) {
         setValue('db_secret_name', 'vector-db-secret', { shouldValidate: true });
       }
-      if (!generationModels?.length) {
+      if (mockAutoSelectModels && !generationModels?.length) {
         setValue('generation_models', ['llama-3-8b'], { shouldValidate: true });
       }
-      if (!embeddingModels?.length) {
+      if (mockAutoSelectModels && !embeddingModels?.length) {
         setValue('embedding_models', ['text-embedding-ada-002'], { shouldValidate: true });
       }
       if (!testDataSecretName) {
@@ -252,12 +253,12 @@ jest.mock('~/app/components/configure/AutoragExperimentSettingsModelSelection', 
       if (!vectorDbSecretName) {
         setValue('db_secret_name', 'vector-db-secret', { shouldValidate: true });
       }
-      if (!generationModels?.length) {
+      if (mockAutoSelectModels && !generationModels?.length) {
         const selectedModels = ['llama-3-8b'];
         setValue('generation_models', selectedModels, { shouldValidate: true });
         onGenerationModelsChange?.(selectedModels);
       }
-      if (!embeddingModels?.length) {
+      if (mockAutoSelectModels && !embeddingModels?.length) {
         const selectedModels = ['text-embedding-ada-002'];
         setValue('embedding_models', selectedModels, { shouldValidate: true });
         onEmbeddingModelsChange?.(selectedModels);
@@ -556,6 +557,7 @@ describe('AutoragConfigurePage', () => {
     mockUseParams.mockReturnValue({ namespace: 'test-namespace' });
     mockLocationState = undefined;
     mockAutoSelectInputDataKey = true;
+    mockAutoSelectModels = true;
     mockUseMaaSModelsQuery.mockClear();
     mockUseSecretsQuery.mockReturnValue(createSecretsQueryResult([]));
     mockUseMaaSModelsQuery.mockImplementation(
@@ -601,6 +603,7 @@ describe('AutoragConfigurePage', () => {
 
     it('should select a MaaS source from the model tear sheet and submit it', async () => {
       const user = userEvent.setup();
+      mockAutoSelectModels = false;
       mockMutateAsync.mockResolvedValue({ run_id: 'selected-source-run' });
       renderWithProviders(
         <AutoragConfigurePage
@@ -652,6 +655,8 @@ describe('AutoragConfigurePage', () => {
         expect(mockMutateAsync).toHaveBeenCalledWith(
           expect.objectContaining({
             maas_subscription: 'default-subscription',
+            generation_models: ['llama-3-8b'],
+            embedding_models: ['text-embedding-ada-002'],
           }),
         );
       });
@@ -660,6 +665,7 @@ describe('AutoragConfigurePage', () => {
 
     it('should query models through a selected manual connection', async () => {
       const user = userEvent.setup();
+      mockAutoSelectModels = false;
       mockUseSecretsQuery.mockReturnValue(
         createSecretsQueryResult([
           {
@@ -716,6 +722,8 @@ describe('AutoragConfigurePage', () => {
         expect(mockMutateAsync).toHaveBeenCalledWith(
           expect.objectContaining({
             maas_secret_name: 'manual-maas',
+            generation_models: ['llama-3-8b'],
+            embedding_models: ['text-embedding-ada-002'],
           }),
         );
       });
@@ -1507,6 +1515,24 @@ describe('AutoragConfigurePage', () => {
       type: 's3',
       invalid: false,
     };
+
+    beforeEach(() => {
+      mockUseSecretsQuery.mockImplementation((_namespace, type) =>
+        createSecretsQueryResult(
+          type === 'maas'
+            ? [
+                {
+                  uuid: 'maas-secret-1',
+                  name: 'Test MaaS Secret',
+                  displayName: 'Test MaaS Secret',
+                  type: 'maas',
+                  invalid: false,
+                },
+              ]
+            : [],
+        ),
+      );
+    });
 
     const navigateToReconfigureConfigureStep = async () => {
       const user = userEvent.setup();

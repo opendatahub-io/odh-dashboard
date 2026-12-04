@@ -409,6 +409,7 @@ func (c *K8sClient) DeleteResource(
 ) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.ensureResourceStore()
 	key := fakeResourceKey{gvr: gvr, namespace: namespace, name: name}
 	if _, found := c.resources[key]; !found {
 		return apierrors.NewNotFound(schema.GroupResource{Group: gvr.Group, Resource: gvr.Resource}, name)
@@ -426,6 +427,7 @@ func (c *K8sClient) DeleteResourceWithResourceVersion(
 ) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.ensureResourceStore()
 	key := fakeResourceKey{gvr: gvr, namespace: namespace, name: name}
 	current, found := c.resources[key]
 	if !found {

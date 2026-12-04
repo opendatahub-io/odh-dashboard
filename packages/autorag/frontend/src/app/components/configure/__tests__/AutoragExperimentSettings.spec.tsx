@@ -224,6 +224,10 @@ describe('AutoragExperimentSettings', () => {
       renderComponent({ namespace: 'test-namespace' });
       expect(screen.getByTestId('mock-model-selection')).toBeInTheDocument();
       expect(screen.getByRole('heading', { name: 'Model access' })).toBeInTheDocument();
+      expect(screen.getByTestId('autorag-model-access-select')).toHaveAttribute(
+        'aria-labelledby',
+        'autorag-model-access-label autorag-model-access-value',
+      );
       expect(screen.getByTestId('model-requirements-help')).toBeInTheDocument();
       expect(screen.queryByText('Candidate models')).not.toBeInTheDocument();
     });
@@ -761,7 +765,7 @@ describe('AutoragExperimentSettings', () => {
           { id: 'draft-generation', ready: true },
           { id: 'draft-embedding', ready: true },
         ],
-        modelsError: new Error('model request failed'),
+        modelsError: new Error('401 Unauthorized'),
         source: { kind: 'subscription' as const, name: 'enterprise', label: 'Enterprise' },
         subscriptions: [
           {
@@ -1055,11 +1059,11 @@ describe('AutoragExperimentSettings', () => {
         namespace: 'test-namespace',
         source: { kind: 'subscription', name: 'enterprise', label: 'Enterprise' },
         modelsLoaded: true,
-        modelsError: new Error('model request failed'),
+        modelsError: new Error('401 Unauthorized'),
       });
 
       expect(screen.getByTestId('autorag-models-error-helper')).toHaveTextContent(
-        'Failed to load models. Choose another access option or try again.',
+        'MaaS authorization failed. If you’re using a subscription, make sure it’s active and available to you. If you’re using a connection, verify that its API key is valid and not expired, then try again.',
       );
       expect(screen.queryByTestId('autorag-model-access-helper')).not.toBeInTheDocument();
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();

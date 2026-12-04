@@ -140,6 +140,12 @@ describe('MaaSConnectionModal', () => {
     expect(screen.getByTestId('maas-connection-name')).toHaveAttribute('aria-readonly', 'true');
     expect(createSecretMock).toHaveBeenCalledTimes(1);
     expect(onCloseMock).not.toHaveBeenCalled();
+
+    onSubmitMock.mockResolvedValueOnce(undefined);
+    fireEvent.click(screen.getByRole('button', { name: 'Retry selection' }));
+    await waitFor(() => expect(onCloseMock).toHaveBeenCalledTimes(1));
+    expect(onSubmitMock).toHaveBeenNthCalledWith(2, 'maas-connection');
+    expect(createSecretMock).toHaveBeenCalledTimes(1);
   });
 
   it('should reject an invalid URL', async () => {

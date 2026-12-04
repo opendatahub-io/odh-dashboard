@@ -33,6 +33,7 @@ import type {
 } from '~/app/types';
 import { useRunTriggeredTracking } from '~/app/context/RunTriggeredTrackingContext';
 import { fireAutoragModelsSelected, TrackingOutcome } from '~/app/utilities/tracking';
+import { getMaaSModelsErrorMessage } from '~/app/utilities/maasErrorMessages';
 import MaaSConnectionModal from '~/app/components/common/MaaSConnectionModal';
 import AutoragExperimentSettingsModelSelection, {
   ModelAccessHelpContent,
@@ -73,6 +74,8 @@ type MaaSSubscriptionSource = Extract<MaaSModelAccessSource, { kind: 'subscripti
 
 const MODEL_SELECTION_MODAL_TITLE_ID = 'autorag-model-selection-modal-title';
 const MODEL_SELECTION_MODAL_DESCRIPTION_ID = 'autorag-model-selection-modal-description';
+const MODEL_ACCESS_LABEL_ID = 'autorag-model-access-label';
+const MODEL_ACCESS_VALUE_ID = 'autorag-model-access-value';
 
 // Generation selections win when persisted values overlap before the user makes a choice.
 const resolveModelSelectionOverlap = ({
@@ -485,7 +488,11 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
             gap={{ default: 'gapSm' }}
             data-testid="autorag-model-access-section"
           >
-            <Content component="h4" className="autorag-model-selection__label">
+            <Content
+              id={MODEL_ACCESS_LABEL_ID}
+              component="h4"
+              className="autorag-model-selection__label"
+            >
               Model access
             </Content>
             <FormGroup fieldId="autorag-model-access-source">
@@ -506,9 +513,12 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
                         className="pf-v6-u-w-100"
                         onClick={() => setIsSourceSelectOpen((open) => !open)}
                         isExpanded={isSourceSelectOpen}
+                        aria-labelledby={`${MODEL_ACCESS_LABEL_ID} ${MODEL_ACCESS_VALUE_ID}`}
                         data-testid="autorag-model-access-select"
                       >
-                        {activeSource?.label ?? 'Select a subscription or connection'}
+                        <span id={MODEL_ACCESS_VALUE_ID}>
+                          {activeSource?.label ?? 'Select a subscription or connection'}
+                        </span>
                       </MenuToggle>
                     )}
                     shouldFocusToggleOnSelect
@@ -634,7 +644,7 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
                   ) : null}
                   {modelsError ? (
                     <HelperTextItem variant="error" data-testid="autorag-models-error-helper">
-                      Failed to load models. Choose another access option or try again.
+                      {getMaaSModelsErrorMessage(modelsError)}
                     </HelperTextItem>
                   ) : null}
                   {hasNoSelectableModels ? (

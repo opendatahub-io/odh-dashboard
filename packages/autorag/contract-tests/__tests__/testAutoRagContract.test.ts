@@ -256,6 +256,14 @@ describe('AutoRAG API Contract Tests', () => {
       expect(result.success).toBe(false);
       expect(result.error?.status).toBe(400);
     });
+
+    it('should return 400 when both MaaS selectors are provided', async () => {
+      const result = await apiClient.get(
+        `/api/v1/maas/models?namespace=${NS}&secretName=${MAAS_SECRET}&subscription=default-subscription`,
+      );
+      expect(result.success).toBe(false);
+      expect(result.error?.status).toBe(400);
+    });
   });
 
   describe('Secrets Endpoint', () => {

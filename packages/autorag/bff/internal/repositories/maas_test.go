@@ -413,7 +413,14 @@ func TestPrepareSubscriptionSecretKeepsKeyWhenSecretWriteWasAppliedBeforeError(t
 			}
 			payload, marshalErr := json.Marshal(obj.Object)
 			require.NoError(t, marshalErr)
-			require.NoError(t, json.Unmarshal(payload, &stored))
+			var persisted v1.Secret
+			require.NoError(t, json.Unmarshal(payload, &persisted))
+			persisted.Data = make(map[string][]byte, len(persisted.StringData))
+			for key, value := range persisted.StringData {
+				persisted.Data[key] = []byte(value)
+			}
+			persisted.StringData = nil
+			stored = &persisted
 			return nil, errors.New("Kubernetes response lost after create")
 		},
 	}
@@ -424,6 +431,9 @@ func TestPrepareSubscriptionSecretKeepsKeyWhenSecretWriteWasAppliedBeforeError(t
 		repositoryGatewayResolver{origin: maas.MaaSOrigin{Host: "maas.apps.example.com", Port: "443"}},
 		&mockMaaSBFFClient{
 			subscriptions: []models.MaaSSubscription{{Name: "enterprise"}},
+			createKeyFn: func(models.MaaSAPIKeyCreateRequest) (models.MaaSAPIKeyCreateResponse, error) {
+				return models.MaaSAPIKeyCreateResponse{ID: "new-key", Key: "new-key"}, nil
+			},
 			revokeKeyFn: func(string) error {
 				revokeCalls++
 				return nil
@@ -437,6 +447,7 @@ func TestPrepareSubscriptionSecretKeepsKeyWhenSecretWriteWasAppliedBeforeError(t
 	assert.Equal(t, 0, revokeCalls)
 	require.NotNil(t, stored)
 	assert.Equal(t, rotation.NewKeyID, stored.Annotations[maasKeyIDAnnotation])
+	assert.Equal(t, "new-key", string(stored.Data["MAAS_API_KEY"]))
 }
 
 func TestPendingRevocationIDsAreNeverTruncated(t *testing.T) {
@@ -871,8 +882,7 @@ func TestRollbackSubscriptionSecretDeletesNewSecretAndRevokesKey(t *testing.T) {
 			maasKeyIDAnnotation:        "new-key",
 		},
 	}}
-	deleted := false
-	revokeCalled := false
+	var events []string
 	repo := NewMaaSRepositoryWithBFF(
 		slog.Default(),
 		&mockMaaSClient{},
@@ -888,14 +898,14 @@ func TestRollbackSubscriptionSecretDeletesNewSecretAndRevokesKey(t *testing.T) {
 				resourceVersion string,
 			) error {
 				assert.Equal(t, "9", resourceVersion)
-				deleted = true
+				events = append(events, "delete")
 				return nil
 			},
 		},
 		nil,
 		&mockMaaSBFFClient{
 			revokeKeyFn: func(string) error {
-				revokeCalled = true
+				events = append(events, "revoke")
 				return nil
 			},
 		},
@@ -908,8 +918,7 @@ func TestRollbackSubscriptionSecretDeletesNewSecretAndRevokesKey(t *testing.T) {
 		NewKeyID:         "new-key",
 	})
 
-	assert.True(t, deleted)
-	assert.True(t, revokeCalled)
+	assert.Equal(t, []string{"delete", "revoke"}, events)
 }
 
 func TestRollbackSubscriptionSecretDoesNotRestoreRevokedPreviousKey(t *testing.T) {
