@@ -3,6 +3,7 @@ import { ArtifactKF, ArtifactType, PipelineArtifactTypeKF } from '#~/concepts/pi
 export type ScalarMetricRow = {
   name: string;
   value: string;
+  numericValue?: number;
 };
 
 /** A Metric artifact's name is the key of its scalar value. */
@@ -33,31 +34,63 @@ export const combineMetricArtifacts = (artifacts: ArtifactKF[]): ArtifactKF | un
   };
 };
 
-export const formatMetricValue = (value: number): string =>
-  new Intl.NumberFormat('en', { maximumFractionDigits: 6, useGrouping: false }).format(value);
+const metricNumberFormat = new Intl.NumberFormat('en', {
+  maximumFractionDigits: 6,
+  useGrouping: false,
+});
+
+/** Six decimal places for ordinary values. A nonzero value that would display as 0 keeps its full form. */
+export const formatMetricValue = (value: number): string => {
+  if (!Number.isFinite(value)) {
+    return String(value);
+  }
+  const formatted = metricNumberFormat.format(value);
+  if (value !== 0 && Number(formatted) === 0) {
+    return value.toString();
+  }
+  return formatted;
+};
+
+const scalarMetricRow = (name: string, value: unknown): ScalarMetricRow | undefined => {
+  if (typeof value === 'number') {
+    return Number.isFinite(value)
+      ? { name, value: formatMetricValue(value), numericValue: value }
+      : { name, value: formatMetricValue(value) };
+  }
+  if (typeof value === 'string' || typeof value === 'boolean') {
+    return { name, value: String(value) };
+  }
+  return undefined;
+};
 
 export const scalarMetricRows = (artifact: ArtifactKF): ScalarMetricRow[] => {
   const rows = Object.entries(artifact.metadata ?? {}).flatMap(([name, value]) => {
     if (name.startsWith('_kfp_') || (typeof value === 'object' && value !== null)) {
       return [];
     }
-    if (typeof value === 'number') {
-      return [{ name, value: formatMetricValue(value) }];
-    }
-    if (typeof value === 'string' || typeof value === 'boolean') {
-      return [{ name, value: String(value) }];
-    }
-    return [];
+    const row = scalarMetricRow(name, value);
+    return row ? [row] : [];
   });
 
   if (typeof artifact.number_value === 'number') {
     const name = artifact.name || 'value';
     if (!rows.some((row) => row.name === name)) {
-      rows.unshift({ name, value: formatMetricValue(artifact.number_value) });
+      const row = scalarMetricRow(name, artifact.number_value);
+      if (row) {
+        rows.unshift(row);
+      }
     }
   }
 
   return rows;
+};
+
+/** Numbers sort by magnitude. Other metadata values sort as text. */
+export const compareScalarMetricValues = (a: ScalarMetricRow, b: ScalarMetricRow): number => {
+  if (typeof a.numericValue === 'number' && typeof b.numericValue === 'number') {
+    return a.numericValue - b.numericValue;
+  }
+  return a.value.localeCompare(b.value);
 };
 
 export const isDocumentArtifact = (type?: string, schemaTitle?: string): boolean =>

@@ -2,6 +2,8 @@
 import { ArtifactKF, PipelineArtifactTypeKF } from '#~/concepts/pipelines/kfTypes';
 import {
   combineMetricArtifacts,
+  compareScalarMetricValues,
+  formatMetricValue,
   scalarMetricRows,
 } from '#~/concepts/pipelines/content/pipelinesDetails/pipelineRun/artifacts/metricArtifacts';
 
@@ -84,5 +86,43 @@ describe('combineMetricArtifacts', () => {
         },
       }).map((row) => row.name),
     ).toEqual(['accuracy']);
+  });
+});
+
+describe('formatMetricValue', () => {
+  it('should keep ordinary metrics at six decimal places', () => {
+    expect(formatMetricValue(0.91)).toBe('0.91');
+    expect(formatMetricValue(0.08999999999999997)).toBe('0.09');
+    expect(formatMetricValue(0)).toBe('0');
+  });
+
+  it('should keep small nonzero metrics visible', () => {
+    expect(formatMetricValue(1e-7)).toBe('1e-7');
+    expect(formatMetricValue(1e-8)).toBe('1e-8');
+    expect(formatMetricValue(-1e-7)).toBe('-1e-7');
+    expect(formatMetricValue(-1e-8)).toBe('-1e-8');
+  });
+});
+
+describe('compareScalarMetricValues', () => {
+  it('should sort numeric metrics by magnitude and other values as text', () => {
+    const [ten] = scalarMetricRows({
+      artifact_id: 'ten-id',
+      name: 'count',
+      type: PipelineArtifactTypeKF.METRIC,
+      metadata: { count: 10 },
+    });
+    const [two] = scalarMetricRows({
+      artifact_id: 'two-id',
+      name: 'count',
+      type: PipelineArtifactTypeKF.METRIC,
+      metadata: { count: 2 },
+    });
+    const label = { name: 'note', value: 'beta' };
+    const otherLabel = { name: 'note', value: 'alpha' };
+
+    expect(compareScalarMetricValues(two, ten)).toBeLessThan(0);
+    expect(compareScalarMetricValues(ten, two)).toBeGreaterThan(0);
+    expect(compareScalarMetricValues(otherLabel, label)).toBeLessThan(0);
   });
 });

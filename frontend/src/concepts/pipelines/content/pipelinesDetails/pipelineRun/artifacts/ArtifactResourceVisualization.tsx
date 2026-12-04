@@ -21,7 +21,7 @@ import { buildConfusionMatrixConfig } from '#~/concepts/pipelines/content/artifa
 import { isConfusionMatrix } from '#~/concepts/pipelines/content/compareRuns/metricsSection/confusionMatrix/utils';
 import { ExecutionDetailsPropertiesValueCode } from '#~/pages/pipelines/global/experiments/executions/details/ExecutionDetailsPropertiesValue';
 import { ArtifactResourceDocument } from './ArtifactResourceDocument';
-import { isDocumentArtifact, scalarMetricRows } from './metricArtifacts';
+import { compareScalarMetricValues, isDocumentArtifact, scalarMetricRows } from './metricArtifacts';
 
 const METRIC_ARTIFACT_TYPES = new Set<PipelineArtifactTypeKF>([
   PipelineArtifactTypeKF.METRIC,
@@ -232,7 +232,7 @@ export const ArtifactResourceVisualization: React.FC<ArtifactResourceVisualizati
               {
                 label: 'Value',
                 field: 'value',
-                sortable: (a, b) => a.value.localeCompare(b.value),
+                sortable: compareScalarMetricValues,
               },
             ]}
             enablePagination="compact"
