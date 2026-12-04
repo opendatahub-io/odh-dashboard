@@ -19,6 +19,24 @@ import useIsMlflowPipelinesAvailable from '#~/concepts/mlflow/hooks/useIsMlflowP
 import { getMlflowExperimentId } from '#~/concepts/pipelines/content/tables/pipelineRun/utils';
 import { renderDetailItems } from './utils';
 
+const terminalTaskState = (state?: TaskStateKF): boolean =>
+  state === TaskStateKF.SUCCEEDED ||
+  state === TaskStateKF.FAILED ||
+  state === TaskStateKF.SKIPPED ||
+  state === TaskStateKF.CACHED;
+
+/** Prefer a finished list record when the detail request failed and left an older snapshot. */
+export const taskForInputOutput = (
+  taskDetail: PipelineTaskKF | null | undefined,
+  runtimeTask: PipelineTaskKF | undefined,
+  taskError: Error | undefined,
+): PipelineTaskKF | undefined => {
+  if (taskError && runtimeTask && terminalTaskState(runtimeTask.state)) {
+    return runtimeTask;
+  }
+  return taskDetail ?? runtimeTask;
+};
+
 enum PipelineRunNodeTab {
   INPUT_OUTPUT = 'inputoutput',
   DETAILS = 'details',
@@ -53,7 +71,7 @@ const PipelineRunDrawerRightTabs: React.FC<PipelineRunDrawerRightTabsProps> = ({
     runtimeTask?.task_id,
     !run || isPipelineRunFinished(run) ? 0 : POLL_INTERVAL,
   );
-  const ioTask = taskDetail ?? runtimeTask;
+  const ioTask = taskForInputOutput(taskDetail, runtimeTask, taskError);
   const isCachedTask =
     task.status?.state === ExecutionStateKF.CACHED || ioTask?.state === TaskStateKF.CACHED;
   const mlflowValue = ioTask?.status_metadata?.custom_properties?.['plugins.mlflow.run_id'];

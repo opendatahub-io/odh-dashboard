@@ -62,7 +62,7 @@ export const ArtifactResourceDocument: React.FC<ArtifactResourceDocumentProps> =
       const storageUrl = async (view: 'DOWNLOAD' | 'RENDER'): Promise<string | undefined> => {
         try {
           const storage = await pipelinesApi.getArtifact({}, artifact.artifact_id, view);
-          return view === 'DOWNLOAD' ? storage.download_url : storage.render_url;
+          return httpUri(view === 'DOWNLOAD' ? storage.download_url : storage.render_url);
         } catch {
           return undefined;
         }

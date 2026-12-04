@@ -106,6 +106,21 @@ describe('runtimeTaskForNode', () => {
     ).toBeUndefined();
   });
 
+  it('should prefer a same-named child over the parent task', () => {
+    const parent = task('dag', 'train');
+    const child = task('child-train', 'train', 'dag');
+    const parentNode = node('train', {
+      pipelineTask: { type: 'groupTask', name: 'train' },
+    });
+    const selected = node('train~train', {
+      pipelineTask: { type: 'task', name: 'train' },
+    });
+
+    expect(runtimeTaskForNode(selected, [parentNode, selected], [parent, child])?.task_id).toBe(
+      'child-train',
+    );
+  });
+
   it('should treat an iteration-body scope as the iteration task it repeats', () => {
     const iterationTask = task('body-0', 'iteration-body', 'loop');
     const child = task('write-0', 'write-dataset', 'body-0');

@@ -108,4 +108,50 @@ describe('useArtifactsForPipelineRun', () => {
     expect(mockListArtifactTasks).toHaveBeenCalledTimes(2);
     jest.useRealTimers();
   });
+
+  it('should fetch once more when a running run finishes', async () => {
+    mockListArtifactTasks.mockResolvedValue({ artifact_tasks: [artifactTask('link-1')] });
+    const renderResult = testHook(useArtifactsForPipelineRun)(
+      buildMockRunKF({
+        run_id: 'run-1',
+        state: RuntimeStateKF.RUNNING,
+        finished_at: undefined,
+      }),
+    );
+    await renderResult.waitForNextUpdate();
+    expect(mockListArtifactTasks).toHaveBeenCalledTimes(1);
+
+    renderResult.rerender(buildMockRunKF({ run_id: 'run-1', state: RuntimeStateKF.SUCCEEDED }));
+    await renderResult.waitForNextUpdate();
+    expect(mockListArtifactTasks).toHaveBeenCalledTimes(2);
+  });
+
+  it('should not let a scheduled poll abort a manual refresh', async () => {
+    jest.useFakeTimers();
+    mockListArtifactTasks
+      .mockResolvedValueOnce({ artifact_tasks: [artifactTask('link-1')] })
+      .mockImplementation(
+        () =>
+          new Promise(() => {
+            /* leave the manual refresh in flight */
+          }),
+      );
+
+    const renderResult = testHook(useArtifactsForPipelineRun)(
+      buildMockRunKF({
+        run_id: 'run-1',
+        state: RuntimeStateKF.RUNNING,
+        finished_at: undefined,
+      }),
+    );
+    await renderResult.waitForNextUpdate();
+    expect(mockListArtifactTasks).toHaveBeenCalledTimes(1);
+
+    renderResult.result.current.refresh();
+    expect(mockListArtifactTasks).toHaveBeenCalledTimes(2);
+
+    jest.advanceTimersByTime(30000);
+    expect(mockListArtifactTasks).toHaveBeenCalledTimes(2);
+    jest.useRealTimers();
+  });
 });

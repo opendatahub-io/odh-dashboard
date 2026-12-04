@@ -511,12 +511,13 @@ export const runtimeTaskForGraphId = (
   const segments = nodeId.split('~').filter((segment) => segment && segment !== 'root');
   let current: PipelineTaskKF | undefined;
   for (const segment of segments) {
-    if (current?.name === segment) {
-      continue;
-    }
     const exact = taskNamedInScope(tasks, current, segment);
     if (exact) {
       current = exact;
+      continue;
+    }
+    // The segment names the task already selected, and that task has no same-named child.
+    if (current?.name === segment) {
       continue;
     }
     const iteration = /^(.+)-iteration-(\d+)$/.exec(segment);

@@ -17,7 +17,10 @@ export const combineMetricArtifacts = (artifacts: ArtifactKF[]): ArtifactKF | un
     return first;
   }
 
-  const metadata: Record<string, unknown> = { ...first.metadata };
+  const metadata: Record<string, unknown> = {};
+  artifacts.forEach((artifact) => {
+    Object.assign(metadata, artifact.metadata);
+  });
   artifacts.forEach((artifact) => {
     if (artifact.name && typeof artifact.number_value === 'number') {
       metadata[artifact.name] = artifact.number_value;

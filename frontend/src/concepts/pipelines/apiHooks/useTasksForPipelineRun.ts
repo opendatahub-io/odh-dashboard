@@ -60,14 +60,14 @@ const useTasksForPipelineRun = (run: PipelineRunKF | null): FetchStateObject<Pip
     // Drop the previous run's tasks as soon as run_id changes.
     initialPromisePurity: true,
   });
-  useRefreshAfterSettle(
+  const refresh = useRefreshAfterSettle(
     state.refresh,
     Boolean(run?.run_id) && !isFinished,
     state.loaded || Boolean(state.error),
     state.error ?? state.data,
   );
 
-  return state;
+  return { ...state, refresh };
 };
 
 export default useTasksForPipelineRun;

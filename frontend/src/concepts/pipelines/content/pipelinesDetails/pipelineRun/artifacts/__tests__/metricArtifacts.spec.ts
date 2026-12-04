@@ -32,6 +32,30 @@ describe('combineMetricArtifacts', () => {
     ]);
   });
 
+  it('should merge scalars that are stored only in metadata', () => {
+    const combined = combineMetricArtifacts([
+      {
+        artifact_id: 'accuracy-id',
+        name: 'accuracy',
+        type: PipelineArtifactTypeKF.METRIC,
+        metadata: { accuracy: 0.9 },
+      },
+      {
+        artifact_id: 'loss-id',
+        name: 'loss',
+        type: PipelineArtifactTypeKF.METRIC,
+        metadata: { loss: 0.2 },
+      },
+    ]);
+
+    expect(
+      scalarMetricRows(combined ?? metric('accuracy', 0)).map((row) => [row.name, row.value]),
+    ).toEqual([
+      ['accuracy', '0.9'],
+      ['loss', '0.2'],
+    ]);
+  });
+
   it('should not repeat a single metric that is stored as both a name and a number', () => {
     expect(scalarMetricRows(metric('accuracy', 0.91)).map((row) => row.name)).toEqual(['accuracy']);
   });

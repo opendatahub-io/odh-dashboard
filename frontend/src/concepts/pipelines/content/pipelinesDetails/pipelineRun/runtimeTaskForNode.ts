@@ -40,10 +40,19 @@ export const runtimeTaskForNode = (
   if (!parentTask) {
     return undefined;
   }
-  // A graph scope can repeat the task already selected, such as an iteration body.
+
+  const child = findTaskForSpec(
+    pipelineTask.name,
+    specKey,
+    tasksInScope(tasks, parentTask.task_id),
+  );
+  if (child) {
+    return child;
+  }
+  // A graph scope can repeat the task already selected, such as an iteration body
+  // that has no runtime record of its own. A real child with the same name wins above.
   if (parentTask.name === specKey || parentTask.name === pipelineTask.name) {
     return parentTask;
   }
-
-  return findTaskForSpec(pipelineTask.name, specKey, tasksInScope(tasks, parentTask.task_id));
+  return undefined;
 };

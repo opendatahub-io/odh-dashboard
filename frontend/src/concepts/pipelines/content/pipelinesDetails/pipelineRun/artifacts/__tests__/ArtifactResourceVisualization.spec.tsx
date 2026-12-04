@@ -3,7 +3,10 @@ import * as React from 'react';
 import { render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { PipelineArtifactTypeKF } from '#~/concepts/pipelines/kfTypes';
-import { ArtifactResourceVisualization } from '#~/concepts/pipelines/content/pipelinesDetails/pipelineRun/artifacts/ArtifactResourceVisualization';
+import {
+  ArtifactResourceVisualization,
+  hasArtifactResourceVisualization,
+} from '#~/concepts/pipelines/content/pipelinesDetails/pipelineRun/artifacts/ArtifactResourceVisualization';
 
 jest.mock(
   '#~/concepts/pipelines/content/pipelinesDetails/pipelineRun/artifacts/ArtifactResourceDocument',
@@ -35,5 +38,16 @@ describe('ArtifactResourceVisualization', () => {
     expect(screen.getByRole('heading', { name: 'Confusion matrix metrics' })).toBeVisible();
     expect(document.querySelector('.pf-v6-c-code-editor')).toBeInTheDocument();
     expect(screen.queryByText('confusion chart')).not.toBeInTheDocument();
+  });
+
+  it('does not open a visualization for sliced classification metrics', () => {
+    expect(
+      hasArtifactResourceVisualization({
+        artifact_id: 'slices',
+        name: 'slices',
+        type: PipelineArtifactTypeKF.SLICED_CLASSIFICATION_METRIC,
+        metadata: { evaluationSlices: [{ slice: 'age' }] },
+      }),
+    ).toBe(false);
   });
 });

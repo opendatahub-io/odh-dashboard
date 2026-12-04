@@ -26,24 +26,18 @@ import { isDocumentArtifact, scalarMetricRows } from './metricArtifacts';
 const METRIC_ARTIFACT_TYPES = new Set<PipelineArtifactTypeKF>([
   PipelineArtifactTypeKF.METRIC,
   PipelineArtifactTypeKF.CLASSIFICATION_METRIC,
-  PipelineArtifactTypeKF.SLICED_CLASSIFICATION_METRIC,
 ]);
 
 const METRIC_SCHEMA_TITLES = new Set<string>([
   ArtifactType.METRICS,
   ArtifactType.CLASSIFICATION_METRICS,
-  ArtifactType.SLICED_CLASSIFICATION_METRICS,
 ]);
 
 const CLASSIFICATION_TYPES = new Set<PipelineArtifactTypeKF>([
   PipelineArtifactTypeKF.CLASSIFICATION_METRIC,
-  PipelineArtifactTypeKF.SLICED_CLASSIFICATION_METRIC,
 ]);
 
-const CLASSIFICATION_SCHEMAS = new Set<string>([
-  ArtifactType.CLASSIFICATION_METRICS,
-  ArtifactType.SLICED_CLASSIFICATION_METRICS,
-]);
+const CLASSIFICATION_SCHEMAS = new Set<string>([ArtifactType.CLASSIFICATION_METRICS]);
 
 type ArtifactResourceVisualizationProps = {
   artifact: ArtifactKF;

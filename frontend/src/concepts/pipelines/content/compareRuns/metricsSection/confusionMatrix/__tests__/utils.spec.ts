@@ -10,6 +10,16 @@ describe('isConfusionMatrix', () => {
     ).toBe(true);
   });
 
+  it('rejects an empty or ragged matrix', () => {
+    expect(isConfusionMatrix({ annotationSpecs: [], rows: [] })).toBe(false);
+    expect(
+      isConfusionMatrix({
+        annotationSpecs: [{ displayName: 'cat' }],
+        rows: [{ row: [1, 0] }],
+      }),
+    ).toBe(false);
+  });
+
   it('rejects null annotation or row entries without throwing', () => {
     expect(
       isConfusionMatrix({

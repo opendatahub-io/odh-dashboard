@@ -1023,6 +1023,13 @@ describe('runtimeTaskForGraphId', () => {
     ).toBe('write-1');
   });
 
+  it('should resolve a child that reuses its parent name', () => {
+    const parent = task('parent', { name: 'g', type: TaskTypeKF.DAG });
+    const child = task('child', { name: 'g', parent_task_id: 'parent' });
+
+    expect(runtimeTaskForGraphId('g~g', [parent, child])?.task_id).toBe('child');
+  });
+
   it('should resolve a task whose name ends in -iteration-N', () => {
     const named = task('named', { name: 'train-iteration-0', parent_task_id: 'exit' });
 
