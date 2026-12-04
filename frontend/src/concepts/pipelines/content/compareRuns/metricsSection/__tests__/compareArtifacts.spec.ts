@@ -1,0 +1,150 @@
+/* eslint-disable camelcase -- KFP v2beta1 field names */
+import {
+  ArtifactKF,
+  IOTypeKF,
+  PipelineArtifactTypeKF,
+  PipelineRunKF,
+  PipelineTaskKF,
+} from '#~/concepts/pipelines/kfTypes';
+import {
+  compareArtifactsFromTasks,
+  documentText,
+} from '#~/concepts/pipelines/content/compareRuns/metricsSection/compareArtifacts';
+import { filterCompareArtifacts } from '#~/concepts/pipelines/content/compareRuns/metricsSection/utils';
+import { MetricsType } from '#~/concepts/pipelines/content/compareRuns/metricsSection/const';
+import { generateTableStructure } from '#~/concepts/pipelines/content/compareRuns/metricsSection/scalar/utils';
+
+const run = { run_id: 'run-a', display_name: 'Run A' } as PipelineRunKF;
+
+const task = (overrides: Partial<PipelineTaskKF>): PipelineTaskKF => ({
+  name: 'record-metrics',
+  task_id: 'task-1',
+  run_id: 'run-a',
+  ...overrides,
+});
+
+const metric = (name: string, value: number): ArtifactKF => ({
+  artifact_id: `${name}-id`,
+  name,
+  type: PipelineArtifactTypeKF.METRIC,
+  number_value: value,
+  metadata: { _kfp_schema_version: '0.0.1', [name]: value },
+});
+
+describe('compareArtifactsFromTasks', () => {
+  it('should combine scalar metrics under the output key', () => {
+    const artifacts = compareArtifactsFromTasks(run, [
+      task({
+        outputs: {
+          artifacts: [
+            {
+              type: IOTypeKF.OUTPUT,
+              artifact_key: 'metrics',
+              artifacts: [metric('accuracy', 0.91), metric('loss', 0.09)],
+            },
+            {
+              type: IOTypeKF.OUTPUT,
+              artifact_key: 'executor-logs',
+              artifacts: [metric('executor-logs', 0)],
+            },
+          ],
+        },
+      }),
+    ]);
+
+    expect(artifacts).toHaveLength(1);
+    expect(artifacts[0]?.taskName).toBe('record-metrics');
+    expect(artifacts[0]?.artifactKey).toBe('metrics');
+    expect(
+      generateTableStructure([{ run, artifacts }]).data.map((row) => [row.key, row.values]),
+    ).toEqual([
+      ['accuracy', ['0.91']],
+      ['loss', ['0.09']],
+    ]);
+  });
+
+  it('should keep confusion matrix and ROC artifacts on their own outputs', () => {
+    const artifacts = compareArtifactsFromTasks(run, [
+      task({
+        name: 'record-roc',
+        task_id: 'roc',
+        outputs: {
+          artifacts: [
+            {
+              type: IOTypeKF.OUTPUT,
+              artifact_key: 'classification_metrics',
+              artifacts: [
+                {
+                  artifact_id: 'roc-id',
+                  name: 'classification_metrics',
+                  type: PipelineArtifactTypeKF.CLASSIFICATION_METRIC,
+                  metadata: {
+                    confidenceMetrics: [
+                      { confidenceThreshold: 0.5, falsePositiveRate: 0.1, recall: 0.9 },
+                    ],
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      }),
+      task({
+        name: 'record-confusion-matrix',
+        task_id: 'matrix',
+        outputs: {
+          artifacts: [
+            {
+              type: IOTypeKF.OUTPUT,
+              artifact_key: 'classification_metrics',
+              artifacts: [
+                {
+                  artifact_id: 'matrix-id',
+                  name: 'classification_metrics',
+                  type: PipelineArtifactTypeKF.CLASSIFICATION_METRIC,
+                  metadata: {
+                    confusionMatrix: {
+                      annotationSpecs: [{ displayName: '0' }],
+                      rows: [{ row: [1] }],
+                    },
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      }),
+    ]);
+    const packaged = [{ run, artifacts }];
+
+    expect(
+      filterCompareArtifacts(packaged, MetricsType.ROC_CURVE).flatMap((item) => item.artifacts),
+    ).toEqual([expect.objectContaining({ taskName: 'record-roc' })]);
+    expect(
+      filterCompareArtifacts(packaged, MetricsType.CONFUSION_MATRIX).map(
+        (item) => item.artifacts[0]?.taskName,
+      ),
+    ).toEqual(['record-confusion-matrix']);
+  });
+
+  it('should read a markdown body from metadata and ignore storage URIs stored as text', () => {
+    expect(
+      documentText({
+        artifact_id: 'md',
+        name: 'markdown_artifact',
+        type: PipelineArtifactTypeKF.MARKDOWN,
+        uri: 's3://bucket/markdown',
+        metadata: { _kfp_schema_version: '0.0.1', content: '# Hello' },
+      }),
+    ).toBe('# Hello');
+    expect(
+      documentText({
+        artifact_id: 'html',
+        name: 'html_artifact',
+        type: PipelineArtifactTypeKF.HTML,
+        uri: 's3://bucket/html',
+        metadata: { _kfp_schema_version: '0.0.1' },
+      }),
+    ).toBeUndefined();
+  });
+});

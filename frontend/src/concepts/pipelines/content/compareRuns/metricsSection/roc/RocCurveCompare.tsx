@@ -3,58 +3,43 @@ import { Bullseye, Flex, Spinner, Split, SplitItem, Content } from '@patternfly/
 import DashboardHelpTooltip from '@odh-dashboard/ui-core/components/DashboardHelpTooltip';
 import { useCheckboxTableBase } from '#~/components/table';
 import ROCCurve from '#~/concepts/pipelines/content/artifacts/charts/ROCCurve';
-import { RunArtifact } from '#~/concepts/pipelines/apiHooks/mlmd/types';
+import { CompareRunArtifacts } from '#~/concepts/pipelines/content/compareRuns/metricsSection/types';
 import {
-  getFullArtifactPathLabel,
-  getFullArtifactPaths,
-  getLinkedArtifactId,
+  flattenCompareArtifacts,
+  getCompareArtifactId,
+  getCompareArtifactLabel,
 } from '#~/concepts/pipelines/content/compareRuns/metricsSection/utils';
 import { CompareRunsEmptyState } from '#~/concepts/pipelines/content/compareRuns/CompareRunsEmptyState';
 import { CompareRunsNoMetrics } from '#~/concepts/pipelines/content/compareRuns/CompareRunsNoMetrics';
 import RocCurveTable from './RocCurveTable';
-import { FullArtifactPathsAndConfig } from './types';
+import { RocArtifactConfig } from './types';
 import { isConfidenceMetric, buildRocCurveConfig } from './utils';
 
 type RocCurveCompareProps = {
-  runArtifacts?: RunArtifact[];
+  runArtifacts?: CompareRunArtifacts[];
   isLoaded: boolean;
   isEmpty: boolean;
 };
 
 const RocCurveCompare: React.FC<RocCurveCompareProps> = ({ runArtifacts, isLoaded, isEmpty }) => {
   const [search, setSearch] = React.useState<string>('');
-  const [selected, setSelected] = React.useState<FullArtifactPathsAndConfig[]>([]);
+  const [selected, setSelected] = React.useState<RocArtifactConfig[]>([]);
 
   const configs = React.useMemo(() => {
     if (!runArtifacts) {
       return [];
     }
 
-    const fullArtifactPaths = getFullArtifactPaths(runArtifacts);
-    return fullArtifactPaths
-      .map((fullArtifactPath) => {
-        const customProperties = fullArtifactPath.linkedArtifact.artifact.getCustomPropertiesMap();
-        return {
-          data: customProperties.get('confidenceMetrics')?.getStructValue()?.toJavaScript(),
-          fullArtifactPath,
-        };
-      })
-      .filter((confidenceMetrics) => !!confidenceMetrics.data)
-      .map(({ data, fullArtifactPath }, i) => {
-        // validate the custom properties
-        const confidenceMetricsArray = data?.list;
-        if (
-          !confidenceMetricsArray ||
-          !Array.isArray(confidenceMetricsArray) ||
-          !confidenceMetricsArray.every(isConfidenceMetric)
-        ) {
-          throw new Error('Invalid confidence metrics data');
-        }
-        return {
-          config: buildRocCurveConfig(confidenceMetricsArray, i),
-          fullArtifactPath,
-        };
-      });
+    return flattenCompareArtifacts(runArtifacts).flatMap((artifact, index) => {
+      const confidenceMetrics = artifact.artifact.metadata?.confidenceMetrics;
+      if (
+        !Array.isArray(confidenceMetrics) ||
+        !confidenceMetrics.every((metric) => isConfidenceMetric(metric))
+      ) {
+        return [];
+      }
+      return [{ artifact, config: buildRocCurveConfig(confidenceMetrics, index) }];
+    });
   }, [runArtifacts]);
 
   // Set the selected artifacts to all by default
@@ -62,18 +47,15 @@ const RocCurveCompare: React.FC<RocCurveCompareProps> = ({ runArtifacts, isLoade
     setSelected(configs);
   }, [configs]);
 
-  const checkboxTableProps = useCheckboxTableBase<FullArtifactPathsAndConfig>(
+  const checkboxTableProps = useCheckboxTableBase<RocArtifactConfig>(
     configs,
     selected,
     setSelected,
-    React.useCallback(
-      ({ fullArtifactPath }) => getLinkedArtifactId(fullArtifactPath.linkedArtifact),
-      [],
-    ),
+    React.useCallback(({ artifact }) => getCompareArtifactId(artifact), []),
   );
 
-  const filteredConfigs = configs.filter(({ fullArtifactPath }) =>
-    getFullArtifactPathLabel(fullArtifactPath).includes(search),
+  const filteredConfigs = configs.filter(({ artifact }) =>
+    getCompareArtifactLabel(artifact).includes(search),
   );
 
   if (!isLoaded) {

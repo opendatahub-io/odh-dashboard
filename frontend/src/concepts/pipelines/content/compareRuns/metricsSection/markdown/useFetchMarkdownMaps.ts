@@ -1,108 +1,107 @@
 import React from 'react';
-import { RunArtifact } from '#~/concepts/pipelines/apiHooks/mlmd/types';
-import { useArtifactStorage } from '#~/concepts/pipelines/apiHooks/useArtifactStorage';
 import { MarkdownAndTitle } from '#~/concepts/pipelines/content/compareRuns/metricsSection/markdown/MarkdownCompare';
-import {
-  getFullArtifactPathLabel,
-  getFullArtifactPaths,
-} from '#~/concepts/pipelines/content/compareRuns/metricsSection/utils';
-import { ArtifactType, PipelineRunKF } from '#~/concepts/pipelines/kfTypes';
+import { getCompareArtifactLabel } from '#~/concepts/pipelines/content/compareRuns/metricsSection/utils';
+import { CompareRunArtifacts } from '#~/concepts/pipelines/content/compareRuns/metricsSection/types';
+import { PipelineArtifactTypeKF, PipelineRunKF } from '#~/concepts/pipelines/kfTypes';
 import { readBoundedText } from '#~/concepts/pipelines/content/pipelinesDetails/pipelineRun/artifacts/utils';
 import { allSettledPromises } from '#~/utilities/allSettledPromises';
+import {
+  documentText,
+  httpUri,
+} from '#~/concepts/pipelines/content/compareRuns/metricsSection/compareArtifacts';
 
 const useFetchMarkdownMaps = (
-  markdownArtifacts?: RunArtifact[],
+  documentArtifacts?: CompareRunArtifacts[],
 ): {
   configMap: Record<string, MarkdownAndTitle[]>;
   runMap: Record<string, PipelineRunKF>;
   configsLoaded: boolean;
 } => {
   const [configsLoaded, setConfigsLoaded] = React.useState(false);
-  const { getStorageObjectRenderUrl, getStorageObjectDownloadUrl } = useArtifactStorage();
-
   const [configMapBuilder, setConfigMapBuilder] = React.useState<
     Record<string, MarkdownAndTitle[]>
   >({});
   const [runMapBuilder, setRunMapBuilder] = React.useState<Record<string, PipelineRunKF>>({});
 
-  const fullArtifactPaths = React.useMemo(() => {
-    if (!markdownArtifacts) {
-      return [];
-    }
+  const artifacts = React.useMemo(
+    () => documentArtifacts?.flatMap((runArtifacts) => runArtifacts.artifacts) ?? [],
+    [documentArtifacts],
+  );
 
-    return getFullArtifactPaths(markdownArtifacts);
-  }, [markdownArtifacts]);
-
-  const fetchStorageObjectPromises = React.useMemo(
+  const fetchDocumentPromises = React.useMemo(
     () =>
-      fullArtifactPaths
-        .filter((path) => !!path.linkedArtifact.artifact.getUri())
-        .map(async (path) => {
-          const { run } = path;
-          let sizeBytes: number | undefined;
-          let url: string | undefined;
-          let markdownContent: string | undefined;
-          const artifactType = path.linkedArtifact.artifact.getType();
+      artifacts.map(async (compareArtifact) => {
+        const { artifact, run } = compareArtifact;
+        const storedText = documentText(artifact);
+        if (storedText && artifact.type === PipelineArtifactTypeKF.MARKDOWN) {
+          return { run, compareArtifact, markdownContent: storedText, url: undefined };
+        }
 
-          if (artifactType === ArtifactType.MARKDOWN) {
-            try {
-              const downloadUrl = await getStorageObjectDownloadUrl(path.linkedArtifact.artifact);
-              if (downloadUrl) {
-                const response = await fetch(downloadUrl);
-                if (response.ok) {
-                  markdownContent = await readBoundedText(response);
-                }
+        const url = httpUri(artifact.uri);
+        if (artifact.type === PipelineArtifactTypeKF.MARKDOWN && url) {
+          try {
+            const response = await fetch(url);
+            if (response.ok) {
+              const markdownContent = await readBoundedText(response);
+              if (markdownContent) {
+                return { run, compareArtifact, markdownContent, url: undefined };
               }
-            } catch {
-              // Fall back to render URL for iframe display
             }
-            if (!markdownContent) {
-              url = await getStorageObjectRenderUrl(path.linkedArtifact.artifact).catch(
-                () => undefined,
-              );
-            }
-          } else if (artifactType === ArtifactType.HTML) {
-            url = await getStorageObjectRenderUrl(path.linkedArtifact.artifact).catch(
-              () => undefined,
-            );
+          } catch {
+            // The URL can still be shown in an iframe.
           }
+          return { run, compareArtifact, markdownContent: undefined, url };
+        }
 
-          if (url === undefined && markdownContent === undefined) {
-            return null;
-          }
-          return { run, sizeBytes, url, markdownContent, path };
-        }),
-
-    [fullArtifactPaths, getStorageObjectRenderUrl, getStorageObjectDownloadUrl],
+        if (artifact.type === PipelineArtifactTypeKF.HTML && url) {
+          return { run, compareArtifact, markdownContent: undefined, url };
+        }
+        if (storedText) {
+          return { run, compareArtifact, markdownContent: storedText, url: undefined };
+        }
+        return null;
+      }),
+    [artifacts],
   );
 
   React.useEffect(() => {
+    let cancelled = false;
     setConfigsLoaded(false);
     setConfigMapBuilder({});
     setRunMapBuilder({});
 
-    allSettledPromises(fetchStorageObjectPromises).then(([successes]) => {
+    allSettledPromises(fetchDocumentPromises).then(([successes]) => {
+      if (cancelled) {
+        return;
+      }
+      const nextRunMap: Record<string, PipelineRunKF> = {};
+      const nextConfigMap: Record<string, MarkdownAndTitle[]> = {};
       successes.forEach((result) => {
-        if (result.value) {
-          const { url, markdownContent: mdContent, sizeBytes, run, path } = result.value;
-          setRunMapBuilder((runMap) => ({ ...runMap, [run.run_id]: run }));
-
-          const config: MarkdownAndTitle = {
-            title: getFullArtifactPathLabel(path),
-            config: url ?? '',
-            fileSize: sizeBytes,
-            markdownContent: mdContent,
-          };
-
-          setConfigMapBuilder((configMap) => ({
-            ...configMap,
-            [run.run_id]: run.run_id in configMap ? [...configMap[run.run_id], config] : [config],
-          }));
+        if (!result.value) {
+          return;
+        }
+        const { url, markdownContent: mdContent, run, compareArtifact } = result.value;
+        nextRunMap[run.run_id] = run;
+        const config: MarkdownAndTitle = {
+          title: getCompareArtifactLabel(compareArtifact),
+          config: url ?? '',
+          markdownContent: mdContent,
+        };
+        if (run.run_id in nextConfigMap) {
+          nextConfigMap[run.run_id].push(config);
+        } else {
+          nextConfigMap[run.run_id] = [config];
         }
       });
+      setRunMapBuilder(nextRunMap);
+      setConfigMapBuilder(nextConfigMap);
       setConfigsLoaded(true);
     });
-  }, [fetchStorageObjectPromises]);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [fetchDocumentPromises]);
 
   return { configMap: configMapBuilder, runMap: runMapBuilder, configsLoaded };
 };
