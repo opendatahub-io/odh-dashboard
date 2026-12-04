@@ -9,7 +9,10 @@ import { Contextual } from './components/Contextual';
 import { Wizard } from './components/Wizard';
 import { DeleteModal } from './components/DeleteModal';
 import { mixin } from '../utils/mixin';
-import { ModelLocationSelectOption } from '../utils/modelServingConstants';
+import {
+  ModelLocationSelectOption,
+  ModelServingProjectChangeTestId,
+} from '../utils/modelServingConstants';
 import { OOTBConnectionTypes } from '../types';
 
 type DeploymentMethodKey =
@@ -118,12 +121,17 @@ class ModelServingGlobal {
     });
   }
 
-  private findModelsTable() {
+  findDeploymentsTable() {
     return cy.findByTestId('deployments-table');
   }
 
+  /** @deprecated Use findDeploymentsTable for new callers. */
+  findModelsTable() {
+    return this.findDeploymentsTable();
+  }
+
   getModelRow(name: string) {
-    return this.findModelsTable().find(`[data-label=Name]`).contains(name).parents('tr');
+    return this.findDeploymentsTable().find(`[data-label=Name]`).contains(name).parents('tr');
   }
 
   getDeploymentRow(name: string) {
@@ -131,11 +139,11 @@ class ModelServingGlobal {
   }
 
   findRows() {
-    return this.findModelsTable().find('[data-label=Name]').parents('tr');
+    return this.findDeploymentsTable().find('[data-label=Name]').parents('tr');
   }
 
   getModelMetricLink(name: string) {
-    return this.findModelsTable().findByTestId(`metrics-link-${name}`);
+    return this.findDeploymentsTable().findByTestId(`metrics-link-${name}`);
   }
 
   findStatusTooltip() {
@@ -147,7 +155,7 @@ class ModelServingGlobal {
   }
 
   findSortButton(name: string) {
-    return this.findModelsTable().find('thead').findByRole('button', { name });
+    return this.findDeploymentsTable().find('thead').findByRole('button', { name });
   }
 
   getTableToolbar() {
@@ -155,7 +163,7 @@ class ModelServingGlobal {
   }
 
   findServingRuntime(name: string) {
-    return this.findModelsTable().find(`[data-label=Serving runtime]`).contains(name);
+    return this.findDeploymentsTable().find(`[data-label=Serving runtime]`).contains(name);
   }
 
   findTokenCopyButton(index: number) {
@@ -1641,6 +1649,26 @@ class ModelServingWizard extends Wizard {
 
   findDiscardButton() {
     return cy.findByRole('button', { name: 'Discard' });
+  }
+
+  findWorkingProjectSelector() {
+    return cy.findByTestId(ModelServingProjectChangeTestId.selector);
+  }
+
+  findWorkingProjectOption(name: string) {
+    return cy.findByTestId(ModelServingProjectChangeTestId.projectOption(name));
+  }
+
+  findProjectChangeModal() {
+    return cy.findByTestId(ModelServingProjectChangeTestId.modal);
+  }
+
+  findConfirmProjectChangeButton() {
+    return cy.findByTestId(ModelServingProjectChangeTestId.confirm);
+  }
+
+  findCancelProjectChangeButton() {
+    return cy.findByTestId(ModelServingProjectChangeTestId.cancel);
   }
 
   findExitDeploymentDiscardButton() {

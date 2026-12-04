@@ -38,3 +38,11 @@ export const ModelDeploymentType = {
   TYPE1: 'LLM inference service with llm-d',
   TYPE2: 'Inference service',
 };
+
+export const ModelServingProjectChangeTestId = {
+  selector: 'working-project-selector',
+  modal: 'switch-project-modal',
+  confirm: 'confirm-project-switch',
+  cancel: 'cancel-project-switch',
+  projectOption: (projectName: string) => `working-project-option-${projectName}`,
+} as const;

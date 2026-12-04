@@ -362,6 +362,58 @@ describe('Model Serving Deploy Wizard', () => {
     cy.url().should('include', 'projects/test-project?section=model-server');
   });
 
+  it('should confirm discarding wizard progress before switching projects', () => {
+    const nextProject = mockProjectK8sResource({
+      k8sName: 'marketing-campaigns',
+      displayName: 'Marketing campaigns',
+    });
+    initIntercepts({});
+    cy.interceptK8sList(
+      ProjectModel,
+      mockK8sResourceList([mockProjectK8sResource({}), nextProject]),
+    );
+    cy.interceptK8sList(
+      { model: InferenceServiceModel, ns: nextProject.metadata.name },
+      mockK8sResourceList([
+        mockInferenceServiceK8sResource({
+          namespace: nextProject.metadata.name,
+          displayName: 'Marketing deployment',
+        }),
+      ]),
+    );
+
+    modelServingGlobal.visit('test-project');
+    modelServingGlobal.findDeployModelButton().click();
+    cy.findByRole('heading', { name: 'Deploy a model' }).should('exist');
+
+    modelServingWizard.findWorkingProjectSelector().click();
+    modelServingWizard.findWorkingProjectOption(nextProject.metadata.name).click();
+    cy.findByRole('button', { name: 'Select' }).click();
+
+    modelServingWizard
+      .findProjectChangeModal()
+      .should(
+        'contain.text',
+        'Switching to Marketing campaigns will discard your progress in the model deployment wizard.',
+      )
+      .within(() => {
+        modelServingWizard.findCancelProjectChangeButton().click();
+      });
+    cy.location('pathname').should('include', '/ai-hub/models/deployments/deploy');
+    cy.findByRole('heading', { name: 'Deploy a model' }).should('exist');
+
+    modelServingWizard.findWorkingProjectSelector().click();
+    modelServingWizard.findWorkingProjectOption(nextProject.metadata.name).click();
+    cy.findByRole('button', { name: 'Select' }).click();
+    modelServingWizard.findConfirmProjectChangeButton().click();
+
+    cy.location('pathname').should(
+      'eq',
+      `${Cypress.config().baseUrl ?? ''}/ai-hub/models/deployments/${nextProject.metadata.name}`,
+    );
+    modelServingGlobal.findDeploymentsTable().should('contain.text', 'Marketing deployment');
+  });
+
   it('Create a new legacy generative deployment and submit', () => {
     initIntercepts({ modelType: ServingRuntimeModelType.GENERATIVE, vLLMDeploymentOnMaaS: true });
     cy.interceptK8sList(

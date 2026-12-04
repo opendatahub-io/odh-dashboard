@@ -4,6 +4,7 @@ import { Contextual } from './components/Contextual';
 import { TableRow } from './components/table';
 import { DashboardCodeEditor } from './components/DashboardCodeEditor';
 import type { UserAuthConfig } from '../types';
+import { ModelServingProjectChangeTestId } from '../utils/modelServingConstants';
 
 // MaaS Wizard Field helpers for the model deployment wizard
 class MaaSWizardField {
@@ -2212,8 +2213,9 @@ class ProviderRefTableRow extends Contextual<HTMLElement> {
 }
 
 class CreateExternalModelPage {
-  visit(namespace = 'test-project'): void {
-    cy.visitWithLogin(`/ai-hub/models/deployments/external/${namespace}/register`);
+  visit(namespace = 'test-project', featureFlags?: string[]): void {
+    const query = featureFlags?.length ? `?devFeatureFlags=${featureFlags.join(',')}` : '';
+    cy.visitWithLogin(`/ai-hub/models/deployments/external/${namespace}/register${query}`);
     this.wait();
   }
 
@@ -2260,6 +2262,26 @@ class CreateExternalModelPage {
 
   findCancelButton(): Cypress.Chainable<JQuery<HTMLElement>> {
     return cy.findByTestId('cancel-external-model-button');
+  }
+
+  findWorkingProjectSelector(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.findByTestId(ModelServingProjectChangeTestId.selector);
+  }
+
+  findWorkingProjectOption(name: string): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.findByTestId(ModelServingProjectChangeTestId.projectOption(name));
+  }
+
+  findProjectChangeModal(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.findByTestId(ModelServingProjectChangeTestId.modal);
+  }
+
+  findConfirmProjectChangeButton(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.findByTestId(ModelServingProjectChangeTestId.confirm);
+  }
+
+  findCancelProjectChangeButton(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.findByTestId(ModelServingProjectChangeTestId.cancel);
   }
 
   findProviderRefsRequiredInfo(): Cypress.Chainable<JQuery<HTMLElement>> {

@@ -2,6 +2,10 @@ import * as React from 'react';
 import { useParams } from 'react-router-dom';
 import { useNamespaceSelector } from 'mod-arch-core';
 import { ProjectsContext } from '@odh-dashboard/ui-core';
+import {
+  useWorkingProject,
+  WorkingProjectStatusValue,
+} from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 
 export type UseExternalModelsNamespaceResult = {
   /** Raw `:namespace` segment from the URL, if present. */
@@ -14,6 +18,8 @@ export type UseExternalModelsNamespaceResult = {
   namespacesLoadError: Error | undefined;
   /** True when URL namespace is missing or invalid and we should redirect to canonical path. */
   shouldRedirect: boolean;
+  noProjectSelected: boolean;
+  isRouteInvalid: boolean;
 };
 
 /**
@@ -23,13 +29,16 @@ export type UseExternalModelsNamespaceResult = {
  * K8s-watched, so creating a project updates `noProjects` without a full page reload.
  * Falls back to ModularArch `useNamespaceSelector` for standalone / when the host provider is absent.
  */
-export function useExternalModelsNamespace(): UseExternalModelsNamespaceResult {
+export function useExternalModelsNamespace(
+  isUnifiedProjectSelectorEnabled = false,
+): UseExternalModelsNamespaceResult {
   const params = useParams<{ namespace?: string }>();
   const urlNamespace = params.namespace;
 
   const {
     projects,
     preferredProject,
+    updatePreferredProject,
     loaded: projectsLoaded,
     loadError: projectsLoadError,
   } = React.useContext(ProjectsContext);
@@ -40,6 +49,49 @@ export function useExternalModelsNamespace(): UseExternalModelsNamespaceResult {
     preferredNamespace,
     namespacesLoadError: modArchError,
   } = useNamespaceSelector();
+  const { activeProject, status: workingProjectStatus } = useWorkingProject();
+
+  React.useEffect(() => {
+    if (!isUnifiedProjectSelectorEnabled || !projectsLoaded || projectsLoadError || !urlNamespace) {
+      return;
+    }
+    const routeProject = projects.find((project) => project.metadata.name === urlNamespace);
+    if (routeProject && preferredProject?.metadata.name !== routeProject.metadata.name) {
+      updatePreferredProject(routeProject);
+    }
+  }, [
+    isUnifiedProjectSelectorEnabled,
+    preferredProject?.metadata.name,
+    projects,
+    projectsLoaded,
+    projectsLoadError,
+    updatePreferredProject,
+    urlNamespace,
+  ]);
+
+  if (isUnifiedProjectSelectorEnabled) {
+    const isLoading = workingProjectStatus === WorkingProjectStatusValue.Loading;
+    const noProjects = workingProjectStatus === WorkingProjectStatusValue.EmptyList;
+    const noProjectSelected = workingProjectStatus === WorkingProjectStatusValue.NoProjectSelected;
+    const isRouteInvalid = workingProjectStatus === WorkingProjectStatusValue.RouteInvalid;
+    const routeNamespace = urlNamespace ?? activeProject?.name;
+
+    return {
+      urlNamespace,
+      // The route is the source of truth when a project is present in the URL. The
+      // working-project selector is only the fallback for routes without a project.
+      resolvedNamespace: isRouteInvalid ? undefined : routeNamespace,
+      noProjects,
+      noProjectSelected,
+      namespacesLoaded: !isLoading,
+      namespacesLoadError:
+        workingProjectStatus === WorkingProjectStatusValue.ProjectSourceError
+          ? new Error('Unable to load projects')
+          : undefined,
+      shouldRedirect: false,
+      isRouteInvalid,
+    };
+  }
 
   // Default context value uses this when no host ProjectsContext.Provider is mounted.
   const hostProjectsAvailable =
@@ -64,9 +116,11 @@ export function useExternalModelsNamespace(): UseExternalModelsNamespaceResult {
       urlNamespace,
       resolvedNamespace,
       noProjects,
+      noProjectSelected: false,
       namespacesLoaded: projectsLoaded,
       namespacesLoadError: projectsLoadError,
       shouldRedirect,
+      isRouteInvalid: false,
     };
   }
 
@@ -85,8 +139,10 @@ export function useExternalModelsNamespace(): UseExternalModelsNamespaceResult {
     urlNamespace,
     resolvedNamespace,
     noProjects,
+    noProjectSelected: false,
     namespacesLoaded: modArchLoaded,
     namespacesLoadError: modArchError,
     shouldRedirect,
+    isRouteInvalid: false,
   };
 }

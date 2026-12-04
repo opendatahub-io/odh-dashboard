@@ -381,6 +381,48 @@ describe('External Models Page', () => {
       createExternalModelPage.findCreateButton().should('be.disabled');
     });
 
+    it('should confirm discarding external model progress before switching projects', () => {
+      const nextProject = 'marketing-campaigns';
+      const nextProjectDisplayName = 'Marketing campaigns';
+      cy.interceptK8sList(
+        ProjectModel,
+        mockK8sResourceList([
+          mockProjectK8sResource({ k8sName: TEST_PROJECT }),
+          mockProjectK8sResource({ k8sName: nextProject, displayName: nextProjectDisplayName }),
+        ]),
+      );
+      cy.interceptOdh('GET /maas/api/v1/namespaces', {
+        data: mockMaasNamespaces([TEST_PROJECT, nextProject]),
+      });
+      cy.interceptOdh(
+        'GET /maas/api/v1/externalmodel',
+        { query: { namespace: nextProject } },
+        { data: [] },
+      );
+
+      createExternalModelPage.visit(TEST_PROJECT, ['unifiedProjectSelector=true']);
+      createExternalModelPage.findWorkingProjectSelector().click();
+      createExternalModelPage.findWorkingProjectOption(nextProject).click();
+      cy.findByRole('button', { name: 'Select' }).click();
+
+      createExternalModelPage
+        .findProjectChangeModal()
+        .should(
+          'contain.text',
+          `Switching to ${nextProjectDisplayName} will discard your progress in the external model form.`,
+        )
+        .within(() => {
+          createExternalModelPage.findCancelProjectChangeButton().click();
+        });
+      cy.location('pathname').should('include', '/register');
+
+      createExternalModelPage.findWorkingProjectOption(nextProject).click();
+      cy.findByRole('button', { name: 'Select' }).click();
+      createExternalModelPage.findConfirmProjectChangeButton().click();
+
+      cy.location('pathname').should('eq', `/ai-hub/models/deployments/external/${nextProject}`);
+    });
+
     it('should disable select existing provider when no providers exist', () => {
       cy.interceptOdh(
         'GET /maas/api/v1/externalprovider',

@@ -1,5 +1,9 @@
 import React from 'react';
 import { ApplicationsPage, ProjectObjectType, ProjectsContext } from '@odh-dashboard/ui-core';
+import {
+  useWorkingProject,
+  WorkingProjectStatusValue,
+} from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import TitleWithIcon from '@odh-dashboard/ui-core/design/TitleWithIcon';
 import { byName, type ProjectKind } from '@odh-dashboard/k8s-core';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -20,6 +24,7 @@ type GlobalDeploymentsViewProps = {
   projectsLoaded: boolean;
   hidePageDescription?: boolean;
   useSubTabPaths?: boolean;
+  loadingDescription?: string;
 };
 
 const GlobalDeploymentsView: React.FC<GlobalDeploymentsViewProps> = ({
@@ -27,8 +32,12 @@ const GlobalDeploymentsView: React.FC<GlobalDeploymentsViewProps> = ({
   projectsLoaded,
   hidePageDescription = false,
   useSubTabPaths = false,
+  loadingDescription = 'Retrieving model data from all projects in the cluster. This can take a few minutes.',
 }) => {
   const { preferredProject } = React.useContext(ProjectsContext);
+  const { status: workingProjectStatus } = useWorkingProject();
+  const isWorkingProjectProviderAvailable =
+    workingProjectStatus !== WorkingProjectStatusValue.ProviderAbsent;
   const navigate = useNavigate();
 
   const { hasDeployMethods } = useModelServingDeployMethods();
@@ -74,14 +83,16 @@ const GlobalDeploymentsView: React.FC<GlobalDeploymentsViewProps> = ({
 
   return (
     <>
-      {useSubTabPaths && <ModelServingProjectSelection getRedirectPath={getDeploymentsPath} />}
+      {useSubTabPaths && !isWorkingProjectProviderAvailable && (
+        <ModelServingProjectSelection getRedirectPath={getDeploymentsPath} />
+      )}
       {deploymentErrorsAlert}
       <ApplicationsPage
         loaded={!isLoading}
         loadingContent={
           <GlobalModelsLoading
             title="Loading"
-            description="Retrieving model data from all projects in the cluster. This can take a few minutes."
+            description={loadingDescription}
             onCancel={() => {
               const redirectProject =
                 preferredProject ?? (projects.length > 0 ? projects[0] : undefined);
@@ -106,7 +117,7 @@ const GlobalDeploymentsView: React.FC<GlobalDeploymentsViewProps> = ({
         noHeader={useSubTabPaths}
         title={<TitleWithIcon title="Deployments" objectType={ProjectObjectType.deployedModels} />}
         headerContent={
-          useSubTabPaths ? undefined : (
+          useSubTabPaths || isWorkingProjectProviderAvailable ? undefined : (
             <ModelServingProjectSelection getRedirectPath={getDeploymentsPath} />
           )
         }

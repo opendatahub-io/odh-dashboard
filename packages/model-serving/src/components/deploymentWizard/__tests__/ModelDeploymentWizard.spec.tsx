@@ -14,6 +14,19 @@ import type { DeploymentWizardViewModeToggle } from '../yaml/DeploymentWizardVie
 import type { Deployment, ModelResourceType } from '../../../../extension-points';
 import type { InitialWizardFormData } from '../../../shared/types/form-data';
 
+const mockNavigate = jest.fn();
+const mockSelectProject = jest.fn();
+let projectChangeHandler:
+  | ((project: { name: string; displayName?: string }) => {
+      description: React.ReactNode;
+      onConfirm: () => void | Promise<void>;
+    })
+  | undefined;
+
+jest.mock('react-router-dom', () => ({
+  ...jest.requireActual('react-router-dom'),
+  useNavigate: () => mockNavigate,
+}));
 jest.mock('@patternfly/react-core', () => ({
   ...jest.requireActual('@patternfly/react-core'),
   Wizard: ({ footer }: { footer: React.ReactNode }) => <div>{footer}</div>,
@@ -38,6 +51,10 @@ jest.mock('@odh-dashboard/ui-core', () => ({
       {headerAction}
     </div>
   ),
+  useProjectChangeHandler: (handler: typeof projectChangeHandler) => {
+    projectChangeHandler = handler;
+  },
+  useWorkingProject: () => ({ selectProject: mockSelectProject }),
 }));
 jest.mock('../ExternalDataLoader', () => ({
   ...jest.requireActual('../ExternalDataLoader'),
@@ -84,6 +101,7 @@ const mockSubmit = (loading: boolean, methodAvailable = true) => {
 describe('ModelDeploymentWizard submit readiness', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    projectChangeHandler = undefined;
     jest.mocked(useModelDeploymentWizard).mockReturnValue(mockDeploymentWizardState());
     jest.mocked(useModelDeploymentWizardValidation).mockReturnValue({
       isAllValid: true,
@@ -108,6 +126,33 @@ describe('ModelDeploymentWizard submit readiness', () => {
       yamlSubmitErrors: [],
       yamlToFormErrors: [],
     });
+  });
+
+  it('should discard wizard progress and navigate to the selected project deployments page on confirmation', async () => {
+    const nextProject = { name: 'marketing-campaigns', displayName: 'Marketing campaigns' };
+    jest.mocked(useYamlViewSession).mockReturnValue({
+      viewMode: 'form',
+      isYAMLViewerEnabled: false,
+      isAutoFallback: false,
+      lastUpdatedSource: 'form',
+      setLastUpdatedSource: jest.fn(),
+      switchToForm: jest.fn(),
+      switchToYaml: jest.fn(),
+    });
+    mockSubmit(false);
+    render(<ModelDeploymentWizard title="Deploy" primaryButtonText="Deploy model" />);
+
+    const request = projectChangeHandler?.(nextProject);
+    expect(request?.description).toBe(
+      'Switching to Marketing campaigns will discard your progress in the model deployment wizard.',
+    );
+
+    await act(async () => {
+      await request?.onConfirm();
+    });
+
+    expect(mockSelectProject).toHaveBeenCalledWith(nextProject);
+    expect(mockNavigate).toHaveBeenCalledWith('/ai-hub/models/deployments/marketing-campaigns');
   });
 
   it.each<ModelDeploymentWizardViewMode>(['form', 'yaml-edit'])(
