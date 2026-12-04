@@ -10,11 +10,7 @@ import {
   useExtractFormDataFromDeployment,
   UseExtractFormDataFromDeploymentReturn,
 } from '../useExtractFormDataFromDeployment';
-import {
-  DeploymentAssemblyResources,
-  isModelServingDeploymentFormDataExtension,
-} from '../../../../extension-points/deployment-wizard';
-import { useResolvedDeploymentExtension } from '../../../concepts/extensionUtils';
+import { DeploymentAssemblyResources } from '../../../../extension-points/deployment-wizard';
 
 type UseFormYamlResourcesResult = {
   yaml?: YamlParseResult;
@@ -23,7 +19,6 @@ type UseFormYamlResourcesResult = {
   setYaml: (yaml: YamlParseResult) => void;
   reinitYamlFromResources: (newResourcesFromForm: DeploymentAssemblyResources) => void;
   resources: ResourcesParseResult;
-  yamlValidationPending: boolean;
   initialData?: UseExtractFormDataFromDeploymentReturn;
   yamlSubmitErrors: Error[];
   yamlToFormErrors: Error[];
@@ -56,7 +51,7 @@ export const useFormYamlResources = (
   );
 
   // Only the model is editable in YAML; preserve the server from the latest form snapshot.
-  const parsedYaml = React.useMemo<ResourcesParseResult>(() => {
+  const yamlResourcesResult = React.useMemo<ResourcesParseResult>(() => {
     const result = convertYamlToResources(editorYaml.yaml);
     const server = resourcesAtTimeOfYamlParsing.current?.server;
     return {
@@ -68,38 +63,19 @@ export const useFormYamlResources = (
     };
   }, [editorYaml]);
 
-  const yamlDeployment = React.useMemo<Deployment | null>(
+  const hackDeployment = React.useMemo<Deployment | null>(
     () =>
-      parsedYaml.resources.model?.kind === 'LLMInferenceService'
+      yamlResourcesResult.resources.model?.kind === 'LLMInferenceService'
         ? {
             modelServingPlatformId: 'llmd-serving',
-            ...parsedYaml.resources,
-            model: parsedYaml.resources.model,
+            ...yamlResourcesResult.resources,
+            model: yamlResourcesResult.resources.model,
           }
         : null,
-    [parsedYaml.resources],
+    [yamlResourcesResult.resources],
   );
-  const [formDataExtension, extensionLoaded, extensionErrors] = useResolvedDeploymentExtension(
-    isModelServingDeploymentFormDataExtension,
-    yamlDeployment,
-  );
-  const yamlValidationPending = !!yamlDeployment && !extensionLoaded;
-  const yamlResourcesResult = React.useMemo<ResourcesParseResult>(() => {
-    if (!yamlDeployment || !extensionLoaded) {
-      return parsedYaml;
-    }
-    const validateYamlModel = formDataExtension?.properties.validateYamlModel;
-    const resolutionError = formDataExtension ? undefined : extensionErrors[0];
-    const error =
-      typeof validateYamlModel === 'function'
-        ? validateYamlModel(yamlDeployment.model)
-        : resolutionError;
-    return error ? { resources: { ...parsedYaml.resources, model: undefined }, error } : parsedYaml;
-  }, [extensionErrors, extensionLoaded, formDataExtension, parsedYaml, yamlDeployment]);
   const extractFormDataFromYamlResult: UseExtractFormDataFromDeploymentReturn =
-    useExtractFormDataFromDeployment(
-      yamlValidationPending || yamlResourcesResult.error ? null : yamlDeployment,
-    );
+    useExtractFormDataFromDeployment(hackDeployment);
 
   return React.useMemo(() => {
     return {
@@ -108,7 +84,6 @@ export const useFormYamlResources = (
       setYaml: setEditorYaml,
       reinitYamlFromResources,
       resources: yamlResourcesResult,
-      yamlValidationPending,
       initialData: extractFormDataFromYamlResult,
       yamlSubmitErrors: [editorYaml.error, yamlResourcesResult.error].filter(
         (error): error is Error => error instanceof Error,
@@ -126,7 +101,6 @@ export const useFormYamlResources = (
     setEditorYaml,
     reinitYamlFromResources,
     yamlResourcesResult,
-    yamlValidationPending,
     extractFormDataFromYamlResult,
   ]);
 };

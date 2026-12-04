@@ -13,21 +13,16 @@ const resource = {
   spec: {},
 };
 
-const llmInferenceService = {
-  ...resource,
-  apiVersion: 'serving.kserve.io/v1alpha2',
-  kind: 'LLMInferenceService',
-};
-
 describe('convertYamlToResources', () => {
   it.each([
     resource,
     { ...resource, apiVersion: 'apps/v1', kind: 'Deployment', spec: { replicas: 2 } },
     {
-      ...llmInferenceService,
+      ...resource,
+      apiVersion: 'serving.kserve.io/v1alpha2',
+      kind: 'LLMInferenceService',
       spec: { model: { uri: 'hf://test/model' } },
     },
-    { ...llmInferenceService, spec: { baseRefs: [{ name: 'model-preset' }] } },
   ])('should accept $apiVersion/$kind resources', (model) => {
     expect(convertYamlToResources(stringify(model))).toStrictEqual({ resources: { model } });
   });
@@ -49,18 +44,13 @@ describe('convertYamlToResources', () => {
     expect(convertYamlToResources(stringify(model))).toStrictEqual({ resources: { model } });
   });
 
-  it('should preserve LLMInferenceService fields beyond the location schema', () => {
-    const model = {
-      ...llmInferenceService,
-      spec: { model: { uri: 'hf://test/model', lora: { adapters: [] } }, extras: null },
-    };
-    expect(convertYamlToResources(stringify(model))).toStrictEqual({ resources: { model } });
-  });
-
-  it('should pass model-specific fields through for platform validation', () => {
-    const model = { ...llmInferenceService, spec: { model: { uri: 42 } } };
-    expect(convertYamlToResources(stringify(model))).toStrictEqual({ resources: { model } });
-  });
+  it.each([{ model: { uri: 42 } }, { replicas: 2, args: ['--foo'], extras: null }])(
+    'should leave spec contents validation to extensions: %j',
+    (spec) => {
+      const model = { ...resource, kind: 'LLMInferenceService', spec };
+      expect(convertYamlToResources(stringify(model))).toStrictEqual({ resources: { model } });
+    },
+  );
 
   it.each([undefined, '', ' \n\t'])('should reject empty YAML: %j', (yaml) => {
     expect(convertYamlToResources(yaml)).toStrictEqual({
