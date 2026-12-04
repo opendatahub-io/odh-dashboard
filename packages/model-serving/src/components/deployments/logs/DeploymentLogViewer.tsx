@@ -8,9 +8,11 @@ const DeploymentLogViewer: React.FC<{ text: string; height?: string }> = ({
   height = DEPLOYMENT_LOG_VIEWER_HEIGHT,
 }) => {
   const lines = React.useMemo(() => text.split('\n'), [text]);
+  // Remount on height changes so PatternFly remeasures the virtual list's viewport.
+  // Keep wrapping disabled: LogViewer 6.5 measures long wrapped lines via an HTML sink.
   return (
-    // Wrapped measurement in LogViewer 6.5 uses an HTML sink for long lines.
     <LogViewer
+      key={height}
       data={lines}
       scrollToRow={lines.length - 1}
       height={height}

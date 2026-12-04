@@ -317,7 +317,7 @@ const DeploymentLogsTab: React.FC<DeploymentLogsTabProps> = ({
                 variant="plain"
                 aria-label="Download snapshot"
                 icon={<DownloadIcon />}
-                isDisabled={!target || !appliedText}
+                isAriaDisabled={!target || !appliedText}
                 onClick={downloadSnapshot}
               />
             </Tooltip>

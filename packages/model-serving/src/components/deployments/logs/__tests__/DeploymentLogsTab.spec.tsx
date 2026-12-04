@@ -115,7 +115,11 @@ it('should download the displayed Previous snapshot without fetching logs again'
   URL.revokeObjectURL = jest.fn();
   try {
     render(<DeploymentLogsTab deployment={deployment} />);
-    expect(screen.getByRole('button', { name: 'Download snapshot' })).toBeDisabled();
+    const unavailable = screen.getByRole('button', { name: 'Download snapshot' });
+    expect(unavailable).toHaveAttribute('aria-disabled', 'true');
+    expect(unavailable).not.toBeDisabled();
+    fireEvent.click(unavailable);
+    expect(download).not.toHaveBeenCalled();
     await screen.findByText('hello logs');
     fetchLogs.mockResolvedValueOnce('terminated instance output');
     fireEvent.click(screen.getByRole('button', { name: 'Container instance' }));
