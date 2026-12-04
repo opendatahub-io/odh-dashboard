@@ -23,6 +23,16 @@ it('should target the last line when the snapshot is loaded or changes', () => {
   expect(jest.mocked(LogViewer).mock.lastCall?.[0]).toMatchObject({ scrollToRow: 3 });
 });
 
+it('does not request the last line when only the viewer height changes', () => {
+  const text = 'first\nsecond\nlast';
+  const { rerender } = render(<DeploymentLogViewer text={text} />);
+  expect(jest.mocked(LogViewer).mock.lastCall?.[0].scrollToRow).toBe(2);
+  rerender(<DeploymentLogViewer text={text} height="60vh" />);
+  expect(jest.mocked(LogViewer).mock.lastCall?.[0].scrollToRow).toBeUndefined();
+  rerender(<DeploymentLogViewer text={'new first\nnew second\nnew last'} height="60vh" />);
+  expect(jest.mocked(LogViewer).mock.lastCall?.[0].scrollToRow).toBe(2);
+});
+
 it('keeps HTML-based wrapped measurement disabled for untrusted log text', () => {
   const line = 'x'.repeat(6000);
   render(<DeploymentLogViewer text={line} />);

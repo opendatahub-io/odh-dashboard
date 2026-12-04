@@ -140,8 +140,9 @@ const DeploymentLogsTab: React.FC<DeploymentLogsTabProps> = ({
       );
     }
     if (checking) return loading;
-    if (discovery?.error)
+    if (discovery?.error) {
       return <Alert isInline variant="danger" title="Could not load Pods for this deployment." />;
+    }
     if (!pods.length && !uid) return <>No Pods are available for this deployment yet.</>;
     switch (state.status) {
       case PodLogSnapshotStatus.NO_TARGET:
