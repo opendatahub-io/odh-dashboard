@@ -355,6 +355,11 @@ func (c *K8sClient) CreateResource(
 	created := obj.DeepCopy()
 	created.SetNamespace(namespace)
 	normalizeFakeSecret(gvr, created)
+	if gvr == fakeSecretGVR {
+		if _, err := fakeUnstructuredToSecret(created); err != nil {
+			return nil, fmt.Errorf("invalid fake Secret data: %w", err)
+		}
+	}
 	created.SetResourceVersion(c.nextResourceVersion())
 	c.resources[key] = created
 	return created.DeepCopy(), nil
@@ -396,6 +401,11 @@ func (c *K8sClient) PatchResource(
 	applyFakeMergePatch(updated.Object, patch)
 	updated.SetNamespace(namespace)
 	normalizeFakeSecret(gvr, updated)
+	if gvr == fakeSecretGVR {
+		if _, err := fakeUnstructuredToSecret(updated); err != nil {
+			return nil, fmt.Errorf("invalid fake Secret data: %w", err)
+		}
+	}
 	updated.SetResourceVersion(c.nextResourceVersion())
 	c.resources[key] = updated
 	return updated.DeepCopy(), nil

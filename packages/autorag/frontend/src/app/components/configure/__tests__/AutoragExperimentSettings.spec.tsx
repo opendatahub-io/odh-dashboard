@@ -293,11 +293,18 @@ describe('AutoragExperimentSettings', () => {
     });
 
     it('should disable Save when a refreshed subscription list removes the selected source', async () => {
-      renderComponent(
+      const { rerender } = renderComponent(
         {
           namespace: 'test-namespace',
           source: { kind: 'subscription', name: 'enterprise', label: 'Enterprise' },
-          subscriptions: [],
+          subscriptions: [
+            {
+              name: 'enterprise',
+              displayName: 'Enterprise',
+              priority: 1,
+              secretName: 'enterprise-secret',
+            },
+          ],
           subscriptionsLoaded: true,
           models: [
             { id: 'generation-model', ready: true },
@@ -311,6 +318,32 @@ describe('AutoragExperimentSettings', () => {
             embedding_models: ['embedding-model'],
           },
         },
+      );
+
+      await waitFor(() => {
+        expect(screen.getByTestId('experiment-settings-save')).toBeEnabled();
+      });
+
+      rerender(
+        <FormWrapper
+          defaultValues={{
+            generation_models: ['generation-model'],
+            embedding_models: ['embedding-model'],
+          }}
+        >
+          <ControlledExperimentSettings
+            {...defaultProps}
+            namespace="test-namespace"
+            source={{ kind: 'subscription', name: 'enterprise', label: 'Enterprise' }}
+            subscriptions={[]}
+            subscriptionsLoaded
+            models={[
+              { id: 'generation-model', ready: true },
+              { id: 'embedding-model', ready: true },
+            ]}
+            modelsLoaded
+          />
+        </FormWrapper>,
       );
 
       await waitFor(() => {

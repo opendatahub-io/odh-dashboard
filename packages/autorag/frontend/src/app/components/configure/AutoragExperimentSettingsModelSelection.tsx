@@ -196,6 +196,7 @@ export const ModelAccessHelpContent: React.FC = () => {
                 exitDelay={600}
                 onClick={async () => {
                   const copyAttempt = ++copyAttemptRef.current;
+                  setCopied(false);
                   try {
                     if (!('clipboard' in navigator)) {
                       return;
@@ -209,7 +210,6 @@ export const ModelAccessHelpContent: React.FC = () => {
                   }
                 }}
                 onTooltipHidden={() => {
-                  copyAttemptRef.current += 1;
                   setCopied(false);
                 }}
               >

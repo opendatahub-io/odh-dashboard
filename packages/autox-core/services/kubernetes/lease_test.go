@@ -104,6 +104,55 @@ func TestServiceAcquireLeaseCoordinatesOwners(t *testing.T) {
 	}
 }
 
+func TestServiceAcquireLeaseRetriesWhenCompetingLeaseDisappears(t *testing.T) {
+	var (
+		mu          sync.Mutex
+		getCalls    int
+		createCalls int
+	)
+	lease := &unstructured.Unstructured{Object: map[string]interface{}{
+		"metadata": map[string]interface{}{"name": "test-lease", "namespace": "my-ns"},
+		"spec":     map[string]interface{}{"holderIdentity": "new-owner"},
+	}}
+	client := &mockClient{
+		getResourceFn: func(_ context.Context, gvr schema.GroupVersionResource, _, name string) (*unstructured.Unstructured, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			getCalls++
+			if getCalls <= 3 {
+				return nil, apierrors.NewNotFound(schema.GroupResource{Group: gvr.Group, Resource: gvr.Resource}, name)
+			}
+			return lease.DeepCopy(), nil
+		},
+		createResourceFn: func(_ context.Context, gvr schema.GroupVersionResource, namespace string, object *unstructured.Unstructured) (*unstructured.Unstructured, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			createCalls++
+			if createCalls == 1 {
+				return nil, apierrors.NewAlreadyExists(schema.GroupResource{Group: gvr.Group, Resource: gvr.Resource}, object.GetName())
+			}
+			created := object.DeepCopy()
+			created.SetNamespace(namespace)
+			created.SetResourceVersion("1")
+			return created, nil
+		},
+	}
+
+	handle, err := newTestService(client).AcquireLease(
+		ctxWithUser("alice"),
+		"my-ns",
+		"test-lease",
+		"owner",
+		time.Second,
+	)
+	if err != nil {
+		t.Fatalf("AcquireLease() error = %v, want retry after disappearance", err)
+	}
+	if err := handle.Release(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestServiceAcquireLeaseUsesOwnershipMetadata(t *testing.T) {
 	var mu sync.Mutex
 	lease := &unstructured.Unstructured{Object: map[string]interface{}{
@@ -260,7 +309,7 @@ func TestLeaseRenewRetriesTransientReadFailure(t *testing.T) {
 		namespace:      "my-ns",
 		name:           "test-lease",
 		holder:         "holder",
-		duration:       150 * time.Millisecond,
+		duration:       time.Second,
 		renewalContext: context.Background(),
 		stopRenewal:    make(chan struct{}),
 		renewalStopped: make(chan struct{}),
@@ -278,7 +327,7 @@ func TestLeaseRenewRetriesTransientReadFailure(t *testing.T) {
 	go handle.renew()
 	select {
 	case <-patched:
-	case <-time.After(500 * time.Millisecond):
+	case <-time.After(1500 * time.Millisecond):
 		t.Fatal("Lease renewal did not retry after a transient read failure")
 	}
 	select {
@@ -365,7 +414,13 @@ func TestLeaseReleaseTreatsMissingOrSuccessorLeaseAsReleased(t *testing.T) {
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			service := newTestService(&mockClient{getResourceFn: test.get})
+			service := newTestService(&mockClient{
+				getResourceFn: test.get,
+				patchResourceFn: func(context.Context, schema.GroupVersionResource, string, string, types.PatchType, []byte) (*unstructured.Unstructured, error) {
+					t.Fatal("Release unexpectedly patched a missing or successor Lease")
+					return nil, nil
+				},
+			})
 			handle := &LeaseHandle{
 				service:        service,
 				namespace:      "my-ns",

@@ -11,7 +11,6 @@ import (
 	"io"
 	"log/slog"
 	"math/big"
-	"strings"
 	"testing"
 	"time"
 
@@ -203,8 +202,10 @@ func TestNewAppMockMaaSSubscriptionRunsUseMockGatewayAndTypedSecrets(t *testing.
 		t.Fatalf("failed to list mock Secrets: %v", err)
 	}
 	foundGenerated := false
+	expectedSecretName := repositories.SubscriptionSecretName(request.MaaSSubscription)
 	for _, secret := range secrets {
-		if strings.HasPrefix(secret.Name, "autorag-maas-") {
+		if secret.Name == expectedSecretName &&
+			secret.Annotations["autorag.opendatahub.io/maas-generated"] == "true" {
 			foundGenerated = true
 			break
 		}

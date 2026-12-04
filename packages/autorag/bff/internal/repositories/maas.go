@@ -469,7 +469,8 @@ func (r *SubscriptionMaaSService) PrepareSubscriptionSecret(
 	if !found {
 		return nil, fmt.Errorf("%w: %s", ErrMaaSSubscriptionNotFound, subscriptionName)
 	}
-	if err := r.ensureLifecycleJournal(ctx, namespace); err != nil {
+	lifecycleJournal, err := r.ensureLifecycleJournal(ctx, namespace)
+	if err != nil {
 		return nil, fmt.Errorf("failed to prepare MaaS lifecycle journal: %w", err)
 	}
 
@@ -529,9 +530,15 @@ func (r *SubscriptionMaaSService) PrepareSubscriptionSecret(
 		NewKeyID:         key.ID,
 		PreviousSecret:   previousSecret,
 		CreatedSecret:    previousSecret == nil,
-		leaseHealthy:     leaseHealthy,
-		leaseHolder:      r.holderIdentity,
-		unlock:           unlock,
+		lifecycleJournalUID: func() string {
+			if lifecycleJournal == nil {
+				return ""
+			}
+			return string(lifecycleJournal.GetUID())
+		}(),
+		leaseHealthy: leaseHealthy,
+		leaseHolder:  r.holderIdentity,
+		unlock:       unlock,
 	}
 	if previousSecret != nil {
 		rotation.PreviousKeyID = previousSecret.Annotations[maasKeyIDAnnotation]
@@ -608,7 +615,7 @@ func (r *SubscriptionMaaSService) PrepareSubscriptionSecret(
 func (r *SubscriptionMaaSService) ensureLifecycleJournal(
 	ctx context.Context,
 	namespace string,
-) error {
+) (*unstructured.Unstructured, error) {
 	current, err := r.k8sService.GetResource(
 		ctx,
 		configMapGVR,
@@ -616,17 +623,17 @@ func (r *SubscriptionMaaSService) ensureLifecycleJournal(
 		maasLifecycleConfigMapName,
 	)
 	if err != nil && !errors.Is(err, kubernetes.ErrNotFound) {
-		return err
+		return nil, err
 	}
 	if current != nil {
 		_, err := r.readLifecycleJournal(ctx, namespace)
-		return err
+		return current, err
 	}
 	payload, err := json.Marshal(maasLifecycleJournal{})
 	if err != nil {
-		return err
+		return nil, err
 	}
-	_, err = r.k8sService.CreateResource(ctx, configMapGVR, namespace, &unstructured.Unstructured{
+	created, err := r.k8sService.CreateResource(ctx, configMapGVR, namespace, &unstructured.Unstructured{
 		Object: map[string]interface{}{
 			"apiVersion": "v1",
 			"kind":       "ConfigMap",
@@ -644,9 +651,12 @@ func (r *SubscriptionMaaSService) ensureLifecycleJournal(
 	})
 	if errors.Is(err, kubernetes.ErrConflict) || apierrors.IsAlreadyExists(err) {
 		_, readErr := r.readLifecycleJournal(ctx, namespace)
-		return readErr
+		if readErr != nil {
+			return nil, readErr
+		}
+		return r.k8sService.GetResource(ctx, configMapGVR, namespace, maasLifecycleConfigMapName)
 	}
-	return err
+	return created, err
 }
 
 func (r *SubscriptionMaaSService) preparedSecretWriteApplied(
@@ -1088,6 +1098,14 @@ func (r *SubscriptionMaaSService) storeRollbackSnapshot(
 	snapshot.CreationTimestamp = metav1.Time{}
 	snapshot.ManagedFields = nil
 	snapshot.OwnerReferences = nil
+	if rotation.lifecycleJournalUID != "" {
+		snapshot.OwnerReferences = []metav1.OwnerReference{{
+			APIVersion: "v1",
+			Kind:       "ConfigMap",
+			Name:       maasLifecycleConfigMapName,
+			UID:        types.UID(rotation.lifecycleJournalUID),
+		}}
+	}
 	snapshot.Labels = nil
 	snapshot.Annotations = map[string]string{
 		maasRollbackSnapshotAnnotation: maasRollbackSnapshotValue,

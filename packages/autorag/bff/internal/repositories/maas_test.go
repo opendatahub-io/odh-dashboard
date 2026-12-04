@@ -311,7 +311,10 @@ func TestPrepareSubscriptionSecretRecordsFailedRevocationWithoutExistingSecret(t
 			return nil, kubernetes.ErrNotFound
 		},
 		getResourceFn: func(context.Context, schema.GroupVersionResource, string, string) (*unstructured.Unstructured, error) {
-			return nil, nil
+			if journalObject == nil {
+				return nil, nil
+			}
+			return journalObject.DeepCopy(), nil
 		},
 		createResourceFn: func(
 			_ context.Context,
@@ -320,9 +323,29 @@ func TestPrepareSubscriptionSecretRecordsFailedRevocationWithoutExistingSecret(t
 			obj *unstructured.Unstructured,
 		) (*unstructured.Unstructured, error) {
 			if gvr.Resource == "configmaps" {
+				if journalObject != nil {
+					return nil, kubernetes.ErrConflict
+				}
 				journalObject = obj.DeepCopy()
 			}
 			return obj, nil
+		},
+		patchResourceFn: func(
+			_ context.Context,
+			gvr schema.GroupVersionResource,
+			_,
+			_ string,
+			_ types.PatchType,
+			data []byte,
+		) (*unstructured.Unstructured, error) {
+			require.Equal(t, "configmaps", gvr.Resource)
+			var patch map[string]interface{}
+			require.NoError(t, json.Unmarshal(data, &patch))
+			if patchData, ok := patch["data"].(map[string]interface{}); ok {
+				journalObject.Object["data"] = patchData
+			}
+			journalObject.SetResourceVersion("2")
+			return journalObject.DeepCopy(), nil
 		},
 	}
 	repo := NewMaaSRepositoryWithBFF(

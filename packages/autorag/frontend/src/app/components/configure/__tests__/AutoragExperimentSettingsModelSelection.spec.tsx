@@ -72,6 +72,27 @@ describe('AutoragExperimentSettingsModelSelection', () => {
     expect(await screen.findByText('Copied!')).toBeInTheDocument();
   });
 
+  it('should clear copied feedback when a later clipboard write fails', async () => {
+    const user = userEvent.setup();
+    const writeText = jest
+      .fn()
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error('clipboard unavailable'));
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    });
+
+    render(<ModelAccessHelpContent />);
+
+    const copyButton = screen.getByRole('button', { name: 'Copy tool-calling command' });
+    await user.click(copyButton);
+    expect(await screen.findByText('Copied!')).toBeInTheDocument();
+
+    await user.click(copyButton);
+    await waitFor(() => expect(screen.queryByText('Copied!')).not.toBeInTheDocument());
+  });
+
   it('should keep the extra-small EmptyState until available models are loaded', () => {
     render(
       <FormWrapper>

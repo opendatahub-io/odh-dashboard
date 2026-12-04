@@ -1545,6 +1545,48 @@ describe('AutoragConfigurePage', () => {
       return user;
     };
 
+    it('should disable Create when a restored database connection becomes unavailable', async () => {
+      const DatabaseAvailabilityHarness: React.FC = () => {
+        const [databaseUnavailable, setDatabaseUnavailable] = React.useState(false);
+        return (
+          <>
+            <AutoragConfigurePage
+              initialValues={noChangeReconfigureInitialValues}
+              initialInputDataSecret={reconfigureInitialSecret}
+              initialDatabaseSecret={{
+                uuid: databaseUnavailable ? 'unavailable-chromadb' : 'database-1',
+                name: 'chromadb',
+                data: {},
+                invalid: databaseUnavailable,
+              }}
+              preserveInitialDatabaseSecret
+              sourceRunId="prev-run-456"
+              sourceRunName="Original Run"
+            />
+            <button
+              type="button"
+              data-testid="mark-database-unavailable"
+              onClick={() => setDatabaseUnavailable(true)}
+            >
+              Mark database unavailable
+            </button>
+          </>
+        );
+      };
+
+      renderWithProviders(<DatabaseAvailabilityHarness />);
+      const user = await navigateToReconfigureConfigureStep();
+
+      await waitFor(() => {
+        expect(screen.getByRole('button', { name: 'Create new run' })).toBeEnabled();
+      });
+      await user.click(screen.getByTestId('mark-database-unavailable'));
+
+      await waitFor(() => {
+        expect(screen.getByRole('button', { name: 'Create new run' })).toBeDisabled();
+      });
+    });
+
     it('should keep canonical MaaS, vector, and model values through the real reconfigure flow', async () => {
       mockMutateAsync.mockResolvedValue({ run_id: 'new-run-123' });
       renderWithProviders(

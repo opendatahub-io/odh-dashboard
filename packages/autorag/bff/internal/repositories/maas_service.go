@@ -16,17 +16,18 @@ import (
 // preparation and pipeline creation. The lifecycle service keeps the Lease
 // until finalize or rollback completes.
 type SubscriptionSecretRotation struct {
-	Namespace        string
-	SecretName       string
-	SubscriptionName string
-	NewKeyID         string
-	PreviousKeyID    string
-	PreviousSecret   *v1.Secret
-	SnapshotName     string
-	CreatedSecret    bool
-	leaseHealthy     func() bool
-	leaseHolder      string
-	unlock           func()
+	Namespace           string
+	SecretName          string
+	SubscriptionName    string
+	NewKeyID            string
+	PreviousKeyID       string
+	PreviousSecret      *v1.Secret
+	SnapshotName        string
+	CreatedSecret       bool
+	lifecycleJournalUID string
+	leaseHealthy        func() bool
+	leaseHolder         string
+	unlock              func()
 }
 
 type maasLifecycleRecord struct {

@@ -141,10 +141,6 @@ func (h *PipelinesHandler) CreatePipelineRunHandler(w http.ResponseWriter, r *ht
 			WriteTo(w)
 		return
 	}
-	if req.HasBothMaaSSelectors() {
-		badRequestResponse(h.logger, w, r, "provide exactly one of maas_secret_name or maas_subscription")
-		return
-	}
 	var extra any
 	if err := decoder.Decode(&extra); err != io.EOF {
 		var maxBytesErr *http.MaxBytesError
@@ -170,6 +166,10 @@ func (h *PipelinesHandler) CreatePipelineRunHandler(w http.ResponseWriter, r *ht
 			WithLogger(h.logger).
 			WithTracing(r).
 			WriteTo(w)
+		return
+	}
+	if req.HasBothMaaSSelectors() {
+		badRequestResponse(h.logger, w, r, "provide exactly one of maas_secret_name or maas_subscription")
 		return
 	}
 

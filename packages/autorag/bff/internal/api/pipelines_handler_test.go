@@ -538,6 +538,19 @@ func TestCreatePipelineRunHandlerRejectsBothMaaSSelectorsWhenOneIsEmpty(t *testi
 	repo.AssertExpectations(t)
 }
 
+func TestCreatePipelineRunHandlerChecksBodyLimitBeforeSelectorValidation(t *testing.T) {
+	h, repo := newTestPipelinesHandler()
+	body := `{"display_name":"selector-run","test_data_secret_name":"secret","test_data_bucket_name":"bucket","test_data_key":"eval.json","input_data_secret_name":"secret","input_data_bucket_name":"bucket","input_data_keys":["docs"],"maas_secret_name":"maas","maas_subscription":"enterprise","db_secret_name":"vector-db","embedding_models":["embedding"],"generation_models":["generation"]}` +
+		strings.Repeat(" ", maxRequestBodyBytes)
+	req := pipelineRequestWithNamespace(http.MethodPost, "/api/v1/pipeline-runs", "test-ns", body)
+	rr := httptest.NewRecorder()
+
+	h.CreatePipelineRunHandler(rr, req, httprouter.Params{})
+
+	assert.Equal(t, http.StatusRequestEntityTooLarge, rr.Code)
+	repo.AssertExpectations(t)
+}
+
 func TestCreatePipelineRunHandlerRejectsNonCanonicalMaaSSelectorKeys(t *testing.T) {
 	h, repo := newTestPipelinesHandler()
 	req := pipelineRequestWithNamespace(

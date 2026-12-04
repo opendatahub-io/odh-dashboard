@@ -139,7 +139,7 @@ func (s *service) acquireLeaseResource(
 	)
 	for attempt := 0; attempt < 3; attempt++ {
 		lastTime, lastErr = s.acquireLeaseResourceOnce(ctx, namespace, name, holder, duration)
-		if !errors.Is(lastErr, ErrConflict) || attempt == 2 {
+		if (!errors.Is(lastErr, ErrConflict) && !errors.Is(lastErr, ErrNotFound)) || attempt == 2 {
 			return lastTime, lastErr
 		}
 		select {
@@ -369,66 +369,86 @@ func (h *LeaseHandle) renew() {
 				h.markLost()
 				return
 			}
-			callContext, cancel := leaseRenewContext(h.renewalContext, deadline)
-			current, err := h.service.GetResource(callContext, leaseGVR, h.namespace, h.name)
-			cancel()
-			if err != nil {
-				if errors.Is(err, ErrNotFound) || apierrors.IsNotFound(err) {
+			for {
+				renewed, lost := h.tryRenewal(lastRenewal, deadline)
+				if renewed {
+					break
+				}
+				if lost || !time.Now().Before(deadline) {
 					h.markLost()
 					return
 				}
-				if !time.Now().Before(deadline) {
+				retryDelay := leaseRetryInterval
+				if remaining := time.Until(deadline); remaining < retryDelay {
+					retryDelay = remaining
+				}
+				if retryDelay <= 0 {
 					h.markLost()
 					return
 				}
-				continue
-			}
-			if current == nil {
-				h.markLost()
-				return
-			}
-			holder, _, _ := unstructured.NestedString(current.Object, "spec", "holderIdentity")
-			if holder != h.holder {
-				h.markLost()
-				return
-			}
-			if !time.Now().Before(deadline) {
-				h.markLost()
-				return
-			}
-			renewalTime := time.Now()
-			callContext, cancel = leaseRenewContext(h.renewalContext, deadline)
-			err = h.service.patchLease(
-				callContext,
-				current,
-				h.holder,
-				h.duration,
-				renewalTime,
-				true,
-			)
-			cancel()
-			if err != nil {
-				if !time.Now().Before(deadline) {
-					h.markLost()
+				retryTimer := time.NewTimer(retryDelay)
+				select {
+				case <-h.stopRenewal:
+					if !retryTimer.Stop() {
+						select {
+						case <-retryTimer.C:
+						default:
+						}
+					}
 					return
+				case <-retryTimer.C:
 				}
-				continue
 			}
-			if !time.Now().Before(deadline) {
-				h.markLost()
-				return
-			}
-			h.statusMu.Lock()
-			if !h.lastRenewal.Equal(lastRenewal) {
-				h.statusMu.Unlock()
-				continue
-			}
-			h.lastRenewal = renewalTime
-			h.statusMu.Unlock()
 		case <-h.stopRenewal:
 			return
 		}
 	}
+}
+
+func (h *LeaseHandle) tryRenewal(lastRenewal, deadline time.Time) (renewed, lost bool) {
+	callContext, cancel := leaseRenewContext(h.renewalContext, deadline)
+	current, err := h.service.GetResource(callContext, leaseGVR, h.namespace, h.name)
+	cancel()
+	if err != nil {
+		if errors.Is(err, ErrNotFound) || apierrors.IsNotFound(err) {
+			return false, true
+		}
+		return false, false
+	}
+	if current == nil {
+		return false, true
+	}
+	holder, _, _ := unstructured.NestedString(current.Object, "spec", "holderIdentity")
+	if holder != h.holder || !time.Now().Before(deadline) {
+		return false, true
+	}
+	renewalTime := time.Now()
+	callContext, cancel = leaseRenewContext(h.renewalContext, deadline)
+	err = h.service.patchLease(
+		callContext,
+		current,
+		h.holder,
+		h.duration,
+		renewalTime,
+		true,
+	)
+	cancel()
+	if err != nil {
+		if errors.Is(err, ErrNotFound) || apierrors.IsNotFound(err) {
+			return false, true
+		}
+		return false, false
+	}
+	if !time.Now().Before(deadline) {
+		return false, true
+	}
+	h.statusMu.Lock()
+	defer h.statusMu.Unlock()
+	if !h.lastRenewal.Equal(lastRenewal) {
+		return true, false
+	}
+	h.lastRenewal = renewalTime
+	return true, false
 }
 
 func leaseRenewContext(parent context.Context, deadline time.Time) (context.Context, context.CancelFunc) {

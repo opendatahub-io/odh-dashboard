@@ -340,10 +340,11 @@ func TestChatParamsPreservesExplicitZeroTemperature(t *testing.T) {
 }
 
 func TestMaaSResponseBodyLimitRejectsOversizedBody(t *testing.T) {
+	body := `{"data":[],"padding":"` + strings.Repeat("x", maxMaaSResponseBodyBytes) + `"}`
 	client := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
 		return &http.Response{
 			StatusCode: http.StatusOK,
-			Body:       io.NopCloser(strings.NewReader(strings.Repeat("x", maxMaaSResponseBodyBytes+1))),
+			Body:       io.NopCloser(strings.NewReader(body)),
 		}, nil
 	})}
 	resp, err := limitMaaSResponseBody(client.Transport).RoundTrip(httptest.NewRequest(http.MethodGet, "https://maas.example", nil))
@@ -352,6 +353,22 @@ func TestMaaSResponseBodyLimitRejectsOversizedBody(t *testing.T) {
 
 	_, err = io.ReadAll(resp.Body)
 	require.ErrorIs(t, err, ErrMaaSResponseBodyLimit)
+}
+
+func TestMaaSResponseBodyLimitAllowsValidBodyBelowLimit(t *testing.T) {
+	body := `{"data":[],"padding":"` + strings.Repeat("x", maxMaaSResponseBodyBytes-128) + `"}`
+	client := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Body:       io.NopCloser(strings.NewReader(body)),
+		}, nil
+	})}
+	resp, err := limitMaaSResponseBody(client.Transport).RoundTrip(httptest.NewRequest(http.MethodGet, "https://maas.example", nil))
+	require.NoError(t, err)
+	defer resp.Body.Close()
+
+	_, err = io.ReadAll(resp.Body)
+	require.NoError(t, err)
 }
 
 func TestMaaSResponseBodyLimitComposesWithConfiguredWrapper(t *testing.T) {

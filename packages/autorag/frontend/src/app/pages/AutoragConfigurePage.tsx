@@ -191,7 +191,8 @@ function AutoragConfigurePage({
     setDatabaseSecret((current) => {
       if (
         !current ||
-        (current.name === initialDatabaseSecret.name && current.uuid.startsWith('unavailable-'))
+        (current.name === initialDatabaseSecret.name &&
+          (current.uuid.startsWith('unavailable-') || initialDatabaseSecret.invalid))
       ) {
         return initialDatabaseSecret;
       }

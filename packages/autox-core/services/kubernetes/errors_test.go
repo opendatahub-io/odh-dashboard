@@ -146,6 +146,11 @@ func TestTranslateK8sError(t *testing.T) {
 			sentinel: ErrConflict,
 		},
 		{
+			name:     "already exists",
+			k8sErr:   apierrors.NewAlreadyExists(schema.GroupResource{Resource: "secrets"}, "my-secret"),
+			sentinel: ErrConflict,
+		},
+		{
 			name: "invalid",
 			k8sErr: apierrors.NewInvalid(
 				schema.GroupKind{Kind: "Pod"}, "bad-pod", nil),

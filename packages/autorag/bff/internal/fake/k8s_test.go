@@ -152,6 +152,38 @@ func TestK8sClientSecretPatchPreservesNormalizedStringData(t *testing.T) {
 	}
 }
 
+func TestK8sClientRejectsInvalidSecretDataWithoutReplacingReadableState(t *testing.T) {
+	client := &K8sClient{}
+	ctx := context.Background()
+	created, err := client.CreateResource(ctx, fakeSecretGVR, "ns", &unstructured.Unstructured{Object: map[string]interface{}{
+		"metadata": map[string]interface{}{"name": "secret"},
+		"data":     map[string]interface{}{"key": "dmFsaWQ="},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = client.PatchResource(
+		ctx,
+		fakeSecretGVR,
+		"ns",
+		"secret",
+		types.MergePatchType,
+		[]byte(`{"metadata":{"resourceVersion":"`+created.GetResourceVersion()+`"},"data":{"key":"not-base64"}}`),
+	)
+	if err == nil {
+		t.Fatal("invalid Secret data patch unexpectedly succeeded")
+	}
+
+	secret, err := client.GetSecret(ctx, "ns", "secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(secret.Data["key"]) != "valid" {
+		t.Fatalf("stored Secret data = %q, want original readable value", secret.Data["key"])
+	}
+}
+
 func TestK8sClientTypedSecretReadsShareGenericResourceStore(t *testing.T) {
 	client := &K8sClient{}
 	ctx := context.Background()
