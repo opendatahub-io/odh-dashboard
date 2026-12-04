@@ -50,14 +50,31 @@ const ProjectsContextProvider: React.FC<ProjectsProviderProps> = ({ children }) 
   const [refetchedProjects, setRefetchedProjects] = React.useState<ProjectKind[]>([]);
   const watchedProjectsRef = React.useRef(projectData);
   watchedProjectsRef.current = projectData;
+  const watchedProjectNamesRef = React.useRef(
+    new Set(projectData.map(({ metadata }) => metadata.name)),
+  );
+  const removedWatchedProjectNamesRef = React.useRef<Set<string>>(new Set());
 
   React.useEffect(() => {
+    if (loaded && !loadError) {
+      const watchedNames = new Set(projectData.map(({ metadata }) => metadata.name));
+      watchedNames.forEach((name) => removedWatchedProjectNamesRef.current.delete(name));
+      watchedProjectNamesRef.current.forEach((name) => {
+        if (!watchedNames.has(name)) {
+          removedWatchedProjectNamesRef.current.add(name);
+        }
+      });
+      watchedProjectNamesRef.current = watchedNames;
+    }
     setRefetchedProjects((current) => {
       if (current.length === 0) {
         return current;
       }
       const watchedByName = new Map(projectData.map((project) => [project.metadata.name, project]));
       const next = current.filter((refetchedProject) => {
+        if (removedWatchedProjectNamesRef.current.has(refetchedProject.metadata.name)) {
+          return false;
+        }
         const watchedProject = watchedByName.get(refetchedProject.metadata.name);
         if (!watchedProject) {
           return true;
@@ -72,7 +89,7 @@ const ProjectsContextProvider: React.FC<ProjectsProviderProps> = ({ children }) 
       });
       return next.length === current.length ? current : next;
     });
-  }, [projectData]);
+  }, [projectData, loaded, loadError]);
 
   const projectList = React.useMemo(() => {
     if (refetchedProjects.length === 0) {
@@ -232,17 +249,45 @@ const ProjectsContextProvider: React.FC<ProjectsProviderProps> = ({ children }) 
                   const watchedNamesNow = new Set(
                     watchedProjectsRef.current.map(({ metadata }) => metadata.name),
                   );
+                  const watchedByNameNow = new Map(
+                    watchedProjectsRef.current.map((project) => [project.metadata.name, project]),
+                  );
+                  const canRecoverProject = (name: string): boolean => {
+                    if (removedWatchedProjectNamesRef.current.has(name)) {
+                      return false;
+                    }
+                    const watchedProject = watchedByNameNow.get(name);
+                    return (
+                      !watchedProject ||
+                      (!isActiveProject(watchedProject) && !isTerminatingProject(watchedProject))
+                    );
+                  };
                   // Ignore projects the watch removed while the request was in flight; the watch
                   // event is newer than the list response. The poll below resolves from the
                   // filtered context list so callers only navigate once the project is available
                   // to route consumers.
-                  setRefetchedProjects(
-                    refetched.filter(
-                      ({ metadata }) =>
-                        !watchedNamesAtRequest.has(metadata.name) ||
-                        watchedNamesNow.has(metadata.name),
-                    ),
-                  );
+                  setRefetchedProjects((current) => {
+                    const nextByName = new Map<string, ProjectKind>();
+                    current.forEach((project) => {
+                      if (canRecoverProject(project.metadata.name)) {
+                        nextByName.set(project.metadata.name, project);
+                      }
+                    });
+                    refetched.forEach((project) => {
+                      if (
+                        canRecoverProject(project.metadata.name) &&
+                        (!watchedNamesAtRequest.has(project.metadata.name) ||
+                          watchedNamesNow.has(project.metadata.name))
+                      ) {
+                        nextByName.set(project.metadata.name, project);
+                      }
+                    });
+                    const next = Array.from(nextByName.values());
+                    return next.length === current.length &&
+                      next.every((project, index) => project === current[index])
+                      ? current
+                      : next;
+                  });
                 })
                 .catch(() => undefined)
                 .finally(() => {

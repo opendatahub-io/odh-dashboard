@@ -325,6 +325,104 @@ describe('RHOAI ProjectsContextProvider working-project flag', () => {
     }
   });
 
+  it('should not resurrect a terminating watched project from a stale list response', async () => {
+    jest.useFakeTimers();
+    try {
+      const terminating = project('created-project', 'Created project', 'Terminating');
+      watch([terminating]);
+      mockGetProjects.mockResolvedValue([project('created-project')]);
+      const tree = () => (
+        <RouterProjectsContextProvider>
+          <Consumer />
+        </RouterProjectsContextProvider>
+      );
+      const { rerender } = render(tree());
+
+      let resolved = false;
+      act(() => {
+        context.waitForProject('created-project').then(() => {
+          resolved = true;
+        });
+      });
+
+      await act(async () => {
+        jest.advanceTimersByTime(1200);
+        await Promise.resolve();
+      });
+      expect(resolved).toBe(false);
+      expect(context.projects.map(({ metadata }) => metadata.name)).not.toContain(
+        'created-project',
+      );
+      expect(context.nonActiveProjects.map(({ metadata }) => metadata.name)).toContain(
+        'created-project',
+      );
+
+      watch([]);
+      rerender(tree());
+      expect(context.projects.map(({ metadata }) => metadata.name)).not.toContain(
+        'created-project',
+      );
+      expect(context.nonActiveProjects.map(({ metadata }) => metadata.name)).not.toContain(
+        'created-project',
+      );
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('should ignore a project the watch adds and removes during the list request', async () => {
+    jest.useFakeTimers();
+    try {
+      watch([]);
+      let resolveRefetch!: (projects: ProjectKind[]) => void;
+      mockGetProjects.mockReturnValue(
+        new Promise((promiseResolve) => {
+          resolveRefetch = promiseResolve;
+        }),
+      );
+      const tree = () => (
+        <RouterProjectsContextProvider>
+          <Consumer />
+        </RouterProjectsContextProvider>
+      );
+      const { rerender } = render(tree());
+
+      let resolved = false;
+      act(() => {
+        context.waitForProject('created-project').then(() => {
+          resolved = true;
+        });
+      });
+
+      await act(async () => {
+        jest.advanceTimersByTime(1200);
+        await Promise.resolve();
+      });
+      expect(mockGetProjects).toHaveBeenCalled();
+
+      watch([project('created-project')]);
+      rerender(tree());
+      watch([]);
+      rerender(tree());
+
+      await act(async () => {
+        resolveRefetch([project('created-project')]);
+        await Promise.resolve();
+      });
+      await act(async () => {
+        jest.advanceTimersByTime(400);
+        await Promise.resolve();
+      });
+
+      expect(resolved).toBe(false);
+      expect(context.projects.map(({ metadata }) => metadata.name)).not.toContain(
+        'created-project',
+      );
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   const enableUnifiedProjectSelector = () => {
     mockUseIsAreaAvailable.mockReturnValue({ status: true } as ReturnType<
       typeof useIsAreaAvailable
