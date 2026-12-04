@@ -1335,6 +1335,12 @@ jobs:
           echo "✅ PASS: odh-dashboard container is running with 0 restarts"
           echo "::endgroup::"
 
+          echo "::group::Writable audit-log volume"
+          kubectl exec -n opendatahub "$POD" -c odh-dashboard -- sh -c \
+            'test -w /usr/src/app/logs && touch /usr/src/app/logs/.volume-write-test && rm /usr/src/app/logs/.volume-write-test'
+          echo "✅ PASS: dashboard audit-log volume is writable"
+          echo "::endgroup::"
+
       # --- Operator CRD + CR reconciliation validation (reuses the odh-test Kind cluster) ---
       - name: Load operator image to Kind
         run: |
@@ -1389,6 +1395,36 @@ jobs:
             echo "::endgroup::"
             exit 1
           fi
+
+      - name: Validate operator staging and read-only contract
+        run: |
+          set -euo pipefail
+          OP_POD=$(kubectl get pods -n opendatahub -l app.kubernetes.io/name=dashboard-operator \
+            -o custom-columns='NAME:.metadata.name,DEL:.metadata.deletionTimestamp' \
+            --no-headers 2>/dev/null | awk '$2 == "<none>"' | head -1 | awk '{print $1}')
+          if [ -z "$OP_POD" ]; then
+            echo "❌ FAIL: No non-Terminating dashboard-operator pod found"
+            kubectl get pods -n opendatahub -l app.kubernetes.io/name=dashboard-operator
+            exit 1
+          fi
+
+          INIT_MOUNT=$(kubectl get deployment dashboard-operator -n opendatahub \
+            -o jsonpath='{.spec.template.spec.initContainers[?(@.name=="stage-manifests")].volumeMounts[?(@.name=="manifests")].mountPath}')
+          if [ "$INIT_MOUNT" != "/var/lib/odh-dashboard/manifests" ]; then
+            echo "❌ FAIL: stage-manifests init mount is ${INIT_MOUNT:-missing}"
+            exit 1
+          fi
+
+          ROOTFS=$(kubectl get deployment dashboard-operator -n opendatahub \
+            -o jsonpath='{.spec.template.spec.containers[?(@.name=="manager")].securityContext.readOnlyRootFilesystem}')
+          if [ "$ROOTFS" != "true" ]; then
+            echo "❌ FAIL: manager readOnlyRootFilesystem is ${ROOTFS:-missing}"
+            exit 1
+          fi
+
+          kubectl exec -n opendatahub "$OP_POD" -c manager -- sh -c \
+            'test -f /var/lib/odh-dashboard/manifests/odh/params.env && test -w /var/lib/odh-dashboard/manifests/odh/params.env'
+          echo "✅ PASS: non-root staging produced a writable params.env with a read-only manager root filesystem"
 
       - name: Create Dashboard CR and verify reconciliation starts
         run: |
