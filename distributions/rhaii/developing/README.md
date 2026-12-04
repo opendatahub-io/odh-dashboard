@@ -49,7 +49,9 @@ tilt-up
 ├── check-tilt                # verifies tilt is on PATH
 ├── setup-kserve
 │   └── setup-kind            # creates/reuses the rhaii-tilt cluster
-└── setup-hardware-profiles
+├── setup-hardware-profiles
+│   └── setup-kind
+└── load-image                # only when RHAII_IMAGE is set
     └── setup-kind
 ```
 
@@ -92,6 +94,7 @@ make load-image RHAII_IMAGE=quay.io/opendatahub/odh-rhaii-dashboard:odh-pr-10797
 Notes:
 
 - Without `RHAII_IMAGE`, everything behaves as before: local build with live reload.
+- The next `make tilt-up` needs `RHAII_IMAGE` set again — otherwise Tilt rebuilds locally and the deployment rolls back onto the locally built image.
 - The federated model-serving UI depends on a remote entry URL baked in at build time, so it may not load against a pre-built image; the dashboard itself and its API work normally.
 - Use this to verify what CI produced. Use the default local build for day-to-day development.
 

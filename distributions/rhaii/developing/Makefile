@@ -29,8 +29,12 @@ TILT_PORT ?= 10351
 # else docker if available, else podman.
 CONTAINER_RUNTIME ?= $(shell if [ "$$KIND_EXPERIMENTAL_PROVIDER" = "podman" ]; then echo podman; elif command -v docker >/dev/null 2>&1; then echo docker; else echo podman; fi)
 
+# Same binary location setup-kserve.sh installs to: GOBIN if set, else GOPATH/bin.
+GO_BIN_DIR = $(strip $(shell d=$$(go env GOBIN 2>/dev/null); if [ -n "$$d" ]; then echo "$$d"; else echo "$$(go env GOPATH 2>/dev/null || echo "$(HOME)/go")/bin"; fi))
+UNAME_S := $(shell uname -s)
+
 ifdef RHAII_IMAGE
-tilt-up-deps = check-tilt load-image setup-kserve setup-hardware-profiles
+tilt-up-deps = check-tilt setup-kserve setup-hardware-profiles load-image
 else
 tilt-up-deps = check-tilt setup-kserve setup-hardware-profiles
 endif
@@ -41,7 +45,7 @@ tilt-up: $(tilt-up-deps) ## Start the full RHAII stack, including model serving
 	@tilt up --port "$(TILT_PORT)"
 
 .PHONY: load-image
-load-image: ## Pull RHAII_IMAGE, retag as rhaii-dashboard:latest, and load it into Kind
+load-image: setup-kind ## Pull RHAII_IMAGE, retag as rhaii-dashboard:latest, and load it into Kind
 ifndef RHAII_IMAGE
 	@echo "ERROR: usage: make load-image RHAII_IMAGE=<image-reference> (or make tilt-up RHAII_IMAGE=<image-reference>)"
 	@exit 1
@@ -52,10 +56,10 @@ endif
 		$(CONTAINER_RUNTIME) pull --platform linux/amd64 "$(RHAII_IMAGE)" || exit 1; \
 	fi
 	@$(CONTAINER_RUNTIME) tag "$(RHAII_IMAGE)" docker.io/library/rhaii-dashboard:latest
-	@$(CONTAINER_RUNTIME) save docker.io/library/rhaii-dashboard:latest -o /tmp/rhaii-dashboard-prebuilt.tar
-	@kind load image-archive /tmp/rhaii-dashboard-prebuilt.tar --name rhaii-tilt
-	@rm -f /tmp/rhaii-dashboard-prebuilt.tar
-	@kubectl rollout restart deployment/rhaii-dashboard -n opendatahub 2>/dev/null || true
+	@TAR=$$(mktemp /tmp/rhaii-dashboard-prebuilt.XXXXXX.tar); trap 'rm -f "$$TAR"' EXIT; \
+	$(CONTAINER_RUNTIME) save docker.io/library/rhaii-dashboard:latest -o "$$TAR" && \
+	kind load image-archive "$$TAR" --name rhaii-tilt
+	@kubectl --context kind-rhaii-tilt rollout restart deployment/rhaii-dashboard -n opendatahub 2>/dev/null || true
 	@echo "Loaded $(RHAII_IMAGE) as rhaii-dashboard:latest into Kind."
 
 .PHONY: setup-kserve
@@ -72,11 +76,17 @@ tilt-down: check-tilt ## Stop Tilt
 	@tilt down
 
 .PHONY: teardown
-teardown: tilt-down ## Stop Tilt, kill cloud-provider-kind, and delete the Kind cluster
+teardown: ## Stop Tilt, kill cloud-provider-kind, and delete the Kind cluster
+	@echo "Stopping Tilt..."
+	@-tilt down 2>/dev/null || true
 	@echo "Stopping cloud-provider-kind..."
-	@-sudo pkill -f cloud-provider-kind 2>/dev/null || true
+	@if [ "$(UNAME_S)" = "Darwin" ]; then \
+		sudo pkill -f "$(GO_BIN_DIR)/cloud-provider-kind" || true; \
+	else \
+		pkill -f "$(GO_BIN_DIR)/cloud-provider-kind" || true; \
+	fi
 	@echo "Deleting Kind cluster..."
-	@kind delete cluster --name rhaii-tilt 2>/dev/null || true
+	@kind delete cluster --name rhaii-tilt
 	@echo "Teardown complete."
 
 .PHONY: api-token
