@@ -8,6 +8,18 @@ import { ModelDeploymentState } from '../../../shared/types';
 import DeploymentStatusModal from '../DeploymentStatusModal';
 import { createTrackingRender } from '../../../__tests__/TrackingProvider';
 
+const MockLogsPanel = () => {
+  const [count, setCount] = React.useState(0);
+  return (
+    <button type="button" onClick={() => setCount(count + 1)}>{`Logs instance ${count}`}</button>
+  );
+};
+
+jest.mock('../logs/DeploymentLogsTab', () => ({
+  __esModule: true,
+  default: () => jest.requireActual<typeof React>('react').createElement(MockLogsPanel),
+}));
+
 const mockTrackEvent = jest.fn();
 const renderWithTracking = createTrackingRender(mockTrackEvent);
 const emptyStore = new PluginStore({});
@@ -45,6 +57,30 @@ const createMockDeployment = (
 describe('DeploymentStatusModal', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+  });
+
+  it('offers lazy, identity-scoped Logs for deployments with Pod discovery', () => {
+    const deployment = createMockDeployment([]);
+    const onClose = jest.fn();
+    const { rerender } = render(
+      <DeploymentStatusModal deployment={deployment} onClose={onClose} />,
+    );
+    expect(screen.queryByRole('tab', { name: 'Container logs' })).not.toBeInTheDocument();
+    const supported = { ...deployment, podDiscovery: { pods: [], loaded: false } };
+    rerender(<DeploymentStatusModal deployment={supported} onClose={onClose} />);
+    expect(screen.getByRole('tab', { name: /progress/i })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.queryByRole('button', { name: 'Logs instance 0' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Container logs' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Logs instance 0' }));
+    expect(screen.getByRole('button', { name: 'Logs instance 1' })).toBeVisible();
+    const other = {
+      ...supported,
+      model: { ...supported.model, metadata: { ...supported.model.metadata, uid: 'replacement' } },
+    };
+    rerender(<DeploymentStatusModal deployment={other} onClose={onClose} />);
+    expect(screen.getByRole('button', { name: 'Logs instance 0' })).toBeVisible();
+    fireEvent.click(screen.getByRole('tab', { name: /progress/i }));
+    expect(screen.queryByRole('button', { name: 'Logs instance 0' })).not.toBeInTheDocument();
   });
 
   it('should render the modal with deployment name and status', () => {
