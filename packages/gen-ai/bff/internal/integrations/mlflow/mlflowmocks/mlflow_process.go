@@ -178,14 +178,14 @@ func CleanupMLflowState(
 	}()
 
 	select {
-	case <-done:
+	case <-done: //nolint:errcheck // drain process-exit error; not actionable in shutdown
 		infoLogger("MLflow process exited gracefully")
 	case <-time.After(shutdownWait):
 		errorLogger("MLflow did not exit within %v, sending SIGKILL", shutdownWait)
 		if err := syscall.Kill(-pid, syscall.SIGKILL); err != nil {
 			errorLogger("Failed to send SIGKILL to MLflow process group (PID %d): %v", pid, err)
 		}
-		<-done
+		<-done //nolint:errcheck // drain process-exit error; not actionable after SIGKILL
 	}
 
 	state.Cancel()

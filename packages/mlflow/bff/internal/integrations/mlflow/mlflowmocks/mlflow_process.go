@@ -125,7 +125,7 @@ func SetupMLflow(logger *slog.Logger) (*MLflowState, error) {
 	cleanup := func() {
 		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 		select {
-		case <-processDone:
+		case <-processDone: //nolint:errcheck // drain process-exit error; not actionable in cleanup
 		case <-time.After(shutdownWait):
 		}
 		cancel()
@@ -177,7 +177,7 @@ func CleanupMLflowState(state *MLflowState, logger *slog.Logger) {
 	}
 
 	select {
-	case <-state.ProcessDone:
+	case <-state.ProcessDone: //nolint:errcheck // drain process-exit error; not actionable in shutdown
 		logger.Info("MLflow process exited gracefully")
 	case <-time.After(shutdownWait):
 		logger.Error("MLflow did not exit in time, sending SIGKILL", slog.Duration("timeout", shutdownWait))
@@ -185,7 +185,7 @@ func CleanupMLflowState(state *MLflowState, logger *slog.Logger) {
 			logger.Error("Failed to send SIGKILL to MLflow process group", slog.Int("pid", pid), slog.Any("error", err))
 		}
 		select {
-		case <-state.ProcessDone:
+		case <-state.ProcessDone: //nolint:errcheck // drain process-exit error; not actionable after SIGKILL
 		case <-time.After(shutdownWait):
 			logger.Error("MLflow process did not exit after SIGKILL", slog.Int("pid", pid), slog.Duration("timeout", shutdownWait))
 		}
