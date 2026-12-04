@@ -70,7 +70,9 @@ describe('DeploymentStatusModal', () => {
     rerender(<DeploymentStatusModal deployment={supported} onClose={onClose} />);
     expect(screen.getByRole('tab', { name: /progress/i })).toHaveAttribute('aria-selected', 'true');
     expect(screen.queryByRole('button', { name: 'Logs instance 0' })).not.toBeInTheDocument();
+    expect(screen.getByRole('dialog')).toHaveClass('pf-m-md');
     fireEvent.click(screen.getByRole('tab', { name: 'Logs' }));
+    expect(screen.getByRole('dialog')).toHaveClass('pf-m-lg');
     fireEvent.click(screen.getByRole('button', { name: 'Logs instance 0' }));
     expect(screen.getByRole('button', { name: 'Logs instance 1' })).toBeVisible();
     const other = {
@@ -80,6 +82,7 @@ describe('DeploymentStatusModal', () => {
     rerender(<DeploymentStatusModal deployment={other} onClose={onClose} />);
     expect(screen.getByRole('button', { name: 'Logs instance 0' })).toBeVisible();
     fireEvent.click(screen.getByRole('tab', { name: /progress/i }));
+    expect(screen.getByRole('dialog')).toHaveClass('pf-m-md');
     expect(screen.queryByRole('button', { name: 'Logs instance 0' })).not.toBeInTheDocument();
   });
 
@@ -120,6 +123,7 @@ describe('DeploymentStatusModal', () => {
     const eventsTab = screen.getByRole('tab', { name: 'Events' });
     expect(eventsTab).toHaveAttribute('aria-selected', 'false');
     fireEvent.click(eventsTab);
+    expect(screen.getByRole('dialog')).toHaveClass('pf-m-md');
     expect(screen.getByRole('tabpanel', { name: 'Events' })).toHaveAttribute(
       'id',
       eventsTab.getAttribute('aria-controls'),

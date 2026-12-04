@@ -339,7 +339,7 @@ const DeploymentStatusModal: React.FC<DeploymentStatusModalProps> = ({
   return (
     <Modal
       appendTo={document.body}
-      variant={ModalVariant.medium}
+      variant={showLogsTab && activeTab === LOGS_TAB ? ModalVariant.large : ModalVariant.medium}
       isOpen
       onClose={() => {
         trackModalAction('close');
