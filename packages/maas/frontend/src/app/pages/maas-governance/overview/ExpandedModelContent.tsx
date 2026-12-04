@@ -1,6 +1,7 @@
 import * as React from 'react';
 import {
   Button,
+  Card,
   Content,
   Divider,
   Flex,
@@ -201,6 +202,7 @@ type EntryActionsProps = {
   name: string;
   namespace: string;
   isDisabled?: boolean;
+  shouldRunCheck: boolean;
   onViewDetails: () => void;
   onEdit: () => void;
   onDelete: () => void;
@@ -212,26 +214,33 @@ const EntryActions: React.FC<EntryActionsProps> = ({
   name,
   namespace,
   isDisabled,
+  shouldRunCheck,
   onViewDetails,
   onEdit,
   onDelete,
 }) => {
   // Route-level admin access does not establish update/delete access to these
   // resources, so each mutation action is gated by its own access review.
-  const [updateAllowed] = useAccessReview({
-    group: 'maas.opendatahub.io',
-    resource,
-    name,
-    namespace,
-    verb: 'update',
-  });
-  const [deleteAllowed] = useAccessReview({
-    group: 'maas.opendatahub.io',
-    resource,
-    name,
-    namespace,
-    verb: 'delete',
-  });
+  const [updateAllowed] = useAccessReview(
+    {
+      group: 'maas.opendatahub.io',
+      resource,
+      name,
+      namespace,
+      verb: 'update',
+    },
+    shouldRunCheck,
+  );
+  const [deleteAllowed] = useAccessReview(
+    {
+      group: 'maas.opendatahub.io',
+      resource,
+      name,
+      namespace,
+      verb: 'delete',
+    },
+    shouldRunCheck,
+  );
 
   const items = [
     { title: 'View details', onClick: onViewDetails },
@@ -320,6 +329,7 @@ type SubscriptionsSectionProps = {
   highlightedGroup: string | null;
   setHighlightedGroup: (group: string | null) => void;
   returnTo: string;
+  shouldRunCheck: boolean;
   onGroupSelect: (group: string) => void;
   setDeleteSubscription: (subscription: ModelOverviewSubscription) => void;
 };
@@ -332,6 +342,7 @@ const SubscriptionsSection: React.FC<SubscriptionsSectionProps> = ({
   highlightedGroup,
   setHighlightedGroup,
   returnTo,
+  shouldRunCheck,
   onGroupSelect,
   setDeleteSubscription,
 }) => {
@@ -401,6 +412,7 @@ const SubscriptionsSection: React.FC<SubscriptionsSectionProps> = ({
                     name={sub.name}
                     namespace={sub.namespace}
                     isDisabled={!!sub.deletionTimestamp}
+                    shouldRunCheck={shouldRunCheck}
                     onViewDetails={() =>
                       navigate(getSubscriptionViewUrl(sub.name), { state: OVERVIEW_LINK_STATE })
                     }
@@ -445,6 +457,7 @@ type PoliciesSectionProps = {
   highlightedGroup: string | null;
   setHighlightedGroup: (group: string | null) => void;
   returnTo: string;
+  shouldRunCheck: boolean;
   onGroupSelect: (group: string) => void;
   setDeletePolicy: (policy: ModelOverviewPolicy) => void;
 };
@@ -457,6 +470,7 @@ const PoliciesSection: React.FC<PoliciesSectionProps> = ({
   highlightedGroup,
   setHighlightedGroup,
   returnTo,
+  shouldRunCheck,
   onGroupSelect,
   setDeletePolicy,
 }) => {
@@ -526,6 +540,7 @@ const PoliciesSection: React.FC<PoliciesSectionProps> = ({
                     name={policy.name}
                     namespace={policy.namespace}
                     isDisabled={!!policy.deletionTimestamp}
+                    shouldRunCheck={shouldRunCheck}
                     onViewDetails={() =>
                       navigate(getAuthPolicyViewUrl(policy.name), { state: OVERVIEW_LINK_STATE })
                     }
@@ -560,20 +575,32 @@ type ExpandedModelContentProps = {
   subscriptions: ModelOverviewSubscription[];
   policies: ModelOverviewPolicy[];
   returnTo: string;
+  /**
+   * PatternFly keeps collapsed expandable-row content mounted, so the entry
+   * access reviews must wait until the model row is expanded to avoid one pair
+   * of reviews per entry on page load.
+   */
+  isExpanded?: boolean;
 };
+
+/** Identifies one delete dialog opening so a superseded dialog cannot close a newer one. */
+type DeleteTarget<T> = { resource: T; token: number };
 
 const ExpandedModelContent: React.FC<ExpandedModelContentProps> = ({
   subscriptions,
   policies,
   returnTo,
+  isExpanded = true,
 }) => {
   const { refresh } = useMaaSGovernanceContext();
   const trackEvent = useTrackEvent();
   const [expandedSubs, setExpandedSubs] = React.useState<Set<string>>(new Set());
   const [expandedPolicies, setExpandedPolicies] = React.useState<Set<string>>(new Set());
   const [highlightedGroup, setHighlightedGroup] = React.useState<string | null>(null);
-  const [deleteSubscription, setDeleteSubscription] = React.useState<ModelOverviewSubscription>();
-  const [deletePolicy, setDeletePolicy] = React.useState<ModelOverviewPolicy>();
+  const [deleteSubscription, setDeleteSubscription] =
+    React.useState<DeleteTarget<ModelOverviewSubscription>>();
+  const [deletePolicy, setDeletePolicy] = React.useState<DeleteTarget<ModelOverviewPolicy>>();
+  const nextDeleteToken = React.useRef(0);
 
   const toggleSub = React.useCallback(
     (name: string) => setExpandedSubs((prev) => toggleExpandedItem(prev, name)),
@@ -583,6 +610,15 @@ const ExpandedModelContent: React.FC<ExpandedModelContentProps> = ({
     (name: string) => setExpandedPolicies((prev) => toggleExpandedItem(prev, name)),
     [],
   );
+
+  const openDeleteSubscription = React.useCallback((subscription: ModelOverviewSubscription) => {
+    nextDeleteToken.current += 1;
+    setDeleteSubscription({ resource: subscription, token: nextDeleteToken.current });
+  }, []);
+  const openDeletePolicy = React.useCallback((policy: ModelOverviewPolicy) => {
+    nextDeleteToken.current += 1;
+    setDeletePolicy({ resource: policy, token: nextDeleteToken.current });
+  }, []);
 
   const onGroupSelect = React.useCallback(
     (group: string) => {
@@ -629,7 +665,7 @@ const ExpandedModelContent: React.FC<ExpandedModelContentProps> = ({
   }, [policies, expandedPolicies, highlightedGroup]);
 
   return (
-    <div className={`${styles['maas-expanded-content']} pf-v6-u-p-md`}>
+    <Card className="pf-v6-u-p-md">
       <Grid hasGutter>
         <GridItem
           span={6}
@@ -646,8 +682,9 @@ const ExpandedModelContent: React.FC<ExpandedModelContentProps> = ({
             highlightedGroup={highlightedGroup}
             setHighlightedGroup={setHighlightedGroup}
             returnTo={returnTo}
+            shouldRunCheck={isExpanded}
             onGroupSelect={onGroupSelect}
-            setDeleteSubscription={setDeleteSubscription}
+            setDeleteSubscription={openDeleteSubscription}
           />
         </GridItem>
         <GridItem span={6}>
@@ -659,20 +696,25 @@ const ExpandedModelContent: React.FC<ExpandedModelContentProps> = ({
             highlightedGroup={highlightedGroup}
             setHighlightedGroup={setHighlightedGroup}
             returnTo={returnTo}
+            shouldRunCheck={isExpanded}
             onGroupSelect={onGroupSelect}
-            setDeletePolicy={setDeletePolicy}
+            setDeletePolicy={openDeletePolicy}
           />
         </GridItem>
         {deleteSubscription && (
           <DeleteSubscriptionModal
-            subscription={deleteSubscription}
+            subscription={deleteSubscription.resource}
             onClose={(deleted) => {
-              setDeleteSubscription(undefined);
+              // A delete that finishes after its dialog was cancelled must not
+              // close a delete dialog opened afterwards, even for the same entry.
+              setDeleteSubscription((current) =>
+                current?.token === deleteSubscription.token ? undefined : current,
+              );
               if (deleted) {
                 trackEvent(MaaSEvents.MAAS_RESOURCE_DELETED, {
                   resourceType: EventTrackingResourceType.SUBSCRIPTION,
                   source: EventTrackingSource.LIST_KEBAB,
-                  resourceStatus: deleteSubscription.phase ?? '',
+                  resourceStatus: deleteSubscription.resource.phase ?? '',
                   outcome: TrackingOutcome.submit,
                 } satisfies MaaSResourceDeletedProperties);
                 refresh();
@@ -682,14 +724,16 @@ const ExpandedModelContent: React.FC<ExpandedModelContentProps> = ({
         )}
         {deletePolicy && (
           <DeleteAuthPolicyModal
-            authPolicy={deletePolicy}
+            authPolicy={deletePolicy.resource}
             onClose={(deleted) => {
-              setDeletePolicy(undefined);
+              setDeletePolicy((current) =>
+                current?.token === deletePolicy.token ? undefined : current,
+              );
               if (deleted) {
                 trackEvent(MaaSEvents.MAAS_RESOURCE_DELETED, {
                   resourceType: EventTrackingResourceType.AUTHPOLICY,
                   source: EventTrackingSource.LIST_KEBAB,
-                  resourceStatus: deletePolicy.phase ?? '',
+                  resourceStatus: deletePolicy.resource.phase ?? '',
                   outcome: TrackingOutcome.submit,
                 } satisfies MaaSResourceDeletedProperties);
                 refresh();
@@ -698,7 +742,7 @@ const ExpandedModelContent: React.FC<ExpandedModelContentProps> = ({
           />
         )}
       </Grid>
-    </div>
+    </Card>
   );
 };
 

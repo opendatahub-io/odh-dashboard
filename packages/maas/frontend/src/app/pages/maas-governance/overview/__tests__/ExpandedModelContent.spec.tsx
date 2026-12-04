@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import '@testing-library/jest-dom';
 import ExpandedModelContent from '~/app/pages/maas-governance/overview/ExpandedModelContent';
@@ -14,9 +14,9 @@ jest.mock('react-router-dom', () => ({
 }));
 
 jest.mock('@odh-dashboard/plugin-core/host-api', () => ({
-  useAccessReview: (attributes: { verb: string }) => {
-    mockAccessReview(attributes);
-    return [mockAllowedVerbs.has(attributes.verb), true];
+  useAccessReview: (attributes: { verb: string }, shouldRunCheck = true) => {
+    mockAccessReview(attributes, shouldRunCheck);
+    return [shouldRunCheck && mockAllowedVerbs.has(attributes.verb), true];
   },
 }));
 
@@ -104,34 +104,77 @@ describe('ExpandedModelContent', () => {
       </MemoryRouter>,
     );
 
-    expect(mockAccessReview).toHaveBeenCalledWith({
-      group: 'maas.opendatahub.io',
-      resource: 'maassubscriptions',
-      name: 'sub-granite',
-      namespace: 'test-namespace',
-      verb: 'update',
-    });
-    expect(mockAccessReview).toHaveBeenCalledWith({
-      group: 'maas.opendatahub.io',
-      resource: 'maassubscriptions',
-      name: 'sub-granite',
-      namespace: 'test-namespace',
-      verb: 'delete',
-    });
-    expect(mockAccessReview).toHaveBeenCalledWith({
-      group: 'maas.opendatahub.io',
-      resource: 'maasauthpolicies',
-      name: 'policy-granite',
-      namespace: 'test-namespace',
-      verb: 'update',
-    });
-    expect(mockAccessReview).toHaveBeenCalledWith({
-      group: 'maas.opendatahub.io',
-      resource: 'maasauthpolicies',
-      name: 'policy-granite',
-      namespace: 'test-namespace',
-      verb: 'delete',
-    });
+    expect(mockAccessReview).toHaveBeenCalledWith(
+      {
+        group: 'maas.opendatahub.io',
+        resource: 'maassubscriptions',
+        name: 'sub-granite',
+        namespace: 'test-namespace',
+        verb: 'update',
+      },
+      true,
+    );
+    expect(mockAccessReview).toHaveBeenCalledWith(
+      {
+        group: 'maas.opendatahub.io',
+        resource: 'maassubscriptions',
+        name: 'sub-granite',
+        namespace: 'test-namespace',
+        verb: 'delete',
+      },
+      true,
+    );
+    expect(mockAccessReview).toHaveBeenCalledWith(
+      {
+        group: 'maas.opendatahub.io',
+        resource: 'maasauthpolicies',
+        name: 'policy-granite',
+        namespace: 'test-namespace',
+        verb: 'update',
+      },
+      true,
+    );
+    expect(mockAccessReview).toHaveBeenCalledWith(
+      {
+        group: 'maas.opendatahub.io',
+        resource: 'maasauthpolicies',
+        name: 'policy-granite',
+        namespace: 'test-namespace',
+        verb: 'delete',
+      },
+      true,
+    );
+  });
+
+  it('should defer entry access reviews until the model row is expanded', () => {
+    const view = render(
+      <MemoryRouter>
+        <ExpandedModelContent
+          subscriptions={[mockSubscription()]}
+          policies={[mockPolicy()]}
+          returnTo="/maas-governance/overview"
+          isExpanded={false}
+        />
+      </MemoryRouter>,
+    );
+
+    expect(mockAccessReview).toHaveBeenCalledTimes(4);
+    expect(mockAccessReview).not.toHaveBeenCalledWith(expect.anything(), true);
+
+    view.rerender(
+      <MemoryRouter>
+        <ExpandedModelContent
+          subscriptions={[mockSubscription()]}
+          policies={[mockPolicy()]}
+          returnTo="/maas-governance/overview"
+        />
+      </MemoryRouter>,
+    );
+
+    expect(mockAccessReview).toHaveBeenCalledWith(expect.anything(), true);
+    expect(mockAccessReview.mock.calls.filter(([, shouldRunCheck]) => shouldRunCheck)).toHaveLength(
+      4,
+    );
   });
 
   it('should hide Edit and Delete when the access review denies the mutations', async () => {
@@ -217,6 +260,97 @@ describe('ExpandedModelContent', () => {
       expect(screen.queryByTestId('delete-subscription-modal')).not.toBeInTheDocument(),
     );
     expect(mockRefresh).not.toHaveBeenCalled();
+  });
+
+  it('should keep a newer delete dialog open when an earlier cancelled delete finishes', async () => {
+    let resolveSubscriptionDelete: () => void = () => undefined;
+    jest.mocked(deleteSubscription).mockReturnValue((_opts, name) =>
+      name === 'sub-a'
+        ? new Promise<void>((resolve) => {
+            resolveSubscriptionDelete = resolve;
+          })
+        : Promise.resolve(),
+    );
+
+    render(
+      <MemoryRouter>
+        <ExpandedModelContent
+          subscriptions={[mockSubscription({ name: 'sub-a' }), mockSubscription({ name: 'sub-b' })]}
+          policies={[]}
+          returnTo="/maas-governance/overview"
+        />
+      </MemoryRouter>,
+    );
+
+    // Start deleting sub-a while its request stays pending, then cancel.
+    await openActionsMenu('overview-subscription-actions-sub-a');
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
+    fireEvent.change(await screen.findByTestId('delete-modal-input'), {
+      target: { value: 'sub-a' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() =>
+      expect(screen.queryByTestId('delete-subscription-modal')).not.toBeInTheDocument(),
+    );
+
+    // Reopen the delete dialog for the same subscription in the model row.
+    await openActionsMenu('overview-subscription-actions-sub-a');
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
+    expect(await screen.findByTestId('delete-subscription-modal')).toBeInTheDocument();
+
+    // The earlier request finishing must not dismiss the reopened dialog.
+    await act(async () => {
+      resolveSubscriptionDelete();
+    });
+
+    expect(screen.getByTestId('delete-subscription-modal')).toBeInTheDocument();
+    expect(mockRefresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('should keep a reopened policy delete dialog open when an earlier cancelled delete finishes', async () => {
+    let resolvePolicyDelete: (value: { message: string }) => void = () => undefined;
+    jest.mocked(deleteAuthPolicy).mockReturnValue((_opts, name) =>
+      name === 'policy-a'
+        ? new Promise((resolve) => {
+            resolvePolicyDelete = resolve;
+          })
+        : Promise.resolve({ message: 'deleted' }),
+    );
+
+    render(
+      <MemoryRouter>
+        <ExpandedModelContent
+          subscriptions={[]}
+          policies={[mockPolicy({ name: 'policy-a' })]}
+          returnTo="/maas-governance/overview"
+        />
+      </MemoryRouter>,
+    );
+
+    await openActionsMenu('overview-policy-actions-policy-a');
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
+    fireEvent.change(await screen.findByTestId('delete-modal-input'), {
+      target: { value: 'policy-a' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() =>
+      expect(screen.queryByTestId('delete-auth-policy-modal')).not.toBeInTheDocument(),
+    );
+
+    // Reopen the delete dialog for the same policy in the model row.
+    await openActionsMenu('overview-policy-actions-policy-a');
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
+    expect(await screen.findByTestId('delete-auth-policy-modal')).toBeInTheDocument();
+
+    // The earlier request finishing must not dismiss the reopened dialog.
+    await act(async () => {
+      resolvePolicyDelete({ message: 'deleted' });
+    });
+
+    expect(screen.getByTestId('delete-auth-policy-modal')).toBeInTheDocument();
+    expect(mockRefresh).toHaveBeenCalledTimes(1);
   });
 
   it('should refresh governance data after a subscription is deleted', async () => {
