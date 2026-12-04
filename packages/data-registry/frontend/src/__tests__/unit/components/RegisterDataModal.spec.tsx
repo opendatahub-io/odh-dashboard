@@ -70,6 +70,9 @@ jest.mock('@odh-dashboard/data-connect-hub/EmbeddableConnectionWizard', () => ({
         >
           Complete connection creation
         </button>
+        <button type="button" data-testid="dch-connection-wizard-close" onClick={onClose}>
+          Cancel connection creation
+        </button>
         <button
           type="button"
           data-testid="dch-connection-wizard-unavailable-trigger"
@@ -642,6 +645,23 @@ describe('RegisterDataModal', () => {
 
     expect(screen.getByTestId('dch-connection-wizard')).toBeInTheDocument();
     expect(screen.getByTestId('data-name-input')).toHaveValue('asset-that-needs-a-connection');
+  });
+
+  it('should keep registration data when the embedded DCH wizard is cancelled', async () => {
+    const user = userEvent.setup();
+    render(<RegisterDataModal {...defaultProps} />);
+
+    await user.type(screen.getByTestId('data-name-input'), 'asset-with-cancelled-connection');
+    await user.type(screen.getByTestId('data-description-input'), 'Keep this description');
+    await user.type(screen.getByTestId('data-path-input'), 'bucket/path');
+    await user.click(screen.getByTestId('create-connection-button'));
+    await user.click(screen.getByTestId('dch-connection-wizard-close'));
+
+    expect(screen.queryByTestId('dch-connection-wizard')).not.toBeInTheDocument();
+    expect(defaultProps.onClose).not.toHaveBeenCalled();
+    expect(screen.getByTestId('data-name-input')).toHaveValue('asset-with-cancelled-connection');
+    expect(screen.getByTestId('data-description-input')).toHaveValue('Keep this description');
+    expect(screen.getByTestId('data-path-input')).toHaveValue('/bucket/path');
   });
 
   it('should ignore DCH connection creation that completes after registration is cancelled', async () => {
