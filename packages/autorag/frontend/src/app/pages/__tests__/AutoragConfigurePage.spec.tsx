@@ -724,8 +724,9 @@ describe('AutoragConfigurePage', () => {
 
     it('should keep Create disabled while a selected source is loading models', async () => {
       const user = userEvent.setup();
+      let modelsReady = false;
       mockUseMaaSModelsQuery.mockImplementation((_namespace, source) => {
-        if (typeof source === 'object' && source.subscription) {
+        if (typeof source === 'object' && source.subscription && !modelsReady) {
           return {
             data: undefined,
             isLoading: true,
@@ -734,7 +735,14 @@ describe('AutoragConfigurePage', () => {
           } as unknown as ReturnType<typeof useMaaSModelsQuery>;
         }
         return {
-          data: undefined,
+          data: modelsReady
+            ? {
+                models: [
+                  { id: 'llama-3-8b', type: 'llm', ready: true },
+                  { id: 'text-embedding-ada-002', type: 'embedding', ready: true },
+                ],
+              }
+            : undefined,
           isLoading: false,
           isError: false,
           error: null,
@@ -746,6 +754,9 @@ describe('AutoragConfigurePage', () => {
             input_data_secret_name: 'Test AWS Secret',
             input_data_bucket_name: 'test-bucket',
             input_data_keys: ['test-file.txt'],
+            maas_subscription: 'default-subscription',
+            generation_models: ['llama-3-8b'],
+            embedding_models: ['text-embedding-ada-002'],
           }}
           initialInputDataSecret={{
             uuid: 'aws-secret-1',
@@ -760,18 +771,18 @@ describe('AutoragConfigurePage', () => {
 
       await user.type(await screen.findByLabelText(/Name/i), 'Loading source run');
       await user.click(await screen.findByRole('button', { name: 'Next' }));
-      await user.click(await screen.findByTestId('select-models-button'));
-      await user.click(screen.getByTestId('autorag-model-access-select'));
-      const subscriptionOption = screen.getByTestId(
-        'autorag-subscription-option-default-subscription',
-      );
-      await user.click(subscriptionOption.querySelector('button') ?? subscriptionOption);
       await waitFor(() => {
         expect(mockUseMaaSModelsQuery).toHaveBeenLastCalledWith('test-namespace', {
           subscription: 'default-subscription',
         });
       });
       expect(screen.getByTestId('autorag-create-run-button')).toBeDisabled();
+      modelsReady = true;
+      await user.click(screen.getByRole('button', { name: 'Back' }));
+      await user.click(screen.getByRole('button', { name: 'Next' }));
+      await waitFor(() => {
+        expect(screen.getByTestId('autorag-create-run-button')).toBeEnabled();
+      });
     });
 
     it('should not show a Name validation error on a new run', async () => {

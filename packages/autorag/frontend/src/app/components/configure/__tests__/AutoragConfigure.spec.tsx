@@ -671,6 +671,54 @@ describe('AutoragConfigure', () => {
       });
     });
 
+    it('should restore a generated Secret to its available subscription', async () => {
+      mockUseMaaSSubscriptionsQuery.mockReturnValue({
+        data: {
+          subscriptions: [
+            {
+              name: 'enterprise',
+              displayName: 'Enterprise',
+              secretName: 'maas-secret',
+            },
+          ],
+        },
+        isLoading: false,
+        isFetching: false,
+        isError: false,
+        isSuccess: true,
+      } as unknown as ReturnType<typeof useMaaSSubscriptionsQuery>);
+      mockUseSecretsQuery.mockReturnValue({
+        data: [
+          {
+            uuid: 'maas-secret',
+            name: 'maas-secret',
+            type: 'maas',
+            generatedBy: 'autorag',
+            maasSubscription: 'enterprise',
+          },
+        ],
+        isLoading: false,
+        isFetching: false,
+        isError: false,
+        refetch: jest.fn().mockResolvedValue({ data: [] }),
+      } as unknown as ReturnType<typeof useSecretsQuery>);
+
+      renderWithInitialValues(
+        {
+          maas_secret_name: 'maas-secret',
+          generation_models: ['available-generation'],
+          embedding_models: ['available-embedding'],
+        },
+        undefined,
+        true,
+      );
+
+      await waitFor(() => {
+        expect(getLatestFormValues().maas_subscription).toBe('enterprise');
+        expect(getLatestFormValues().maas_secret_name).toBe('');
+      });
+    });
+
     it('should reconcile later form changes against the same loaded MaaS result', async () => {
       mockUseSecretsQuery.mockReturnValue({
         data: [{ uuid: 'maas-secret', name: 'maas-secret', type: 'maas' }],

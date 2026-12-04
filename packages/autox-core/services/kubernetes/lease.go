@@ -31,6 +31,7 @@ const (
 	defaultLeaseDuration  = 2 * time.Minute
 	minimumLeaseDuration  = 3 * time.Second
 	leaseOperationTimeout = 10 * time.Second
+	leaseRetryInterval    = 50 * time.Millisecond
 )
 
 type leaseObservation struct {
@@ -185,6 +186,7 @@ func (s *service) acquireLeaseResourceOnce(
 	if err := s.patchLease(ctx, current, holder, duration, now); err != nil {
 		return time.Time{}, err
 	}
+	s.clearLeaseObservation(namespace, name, current.GetResourceVersion(), currentHolder(current))
 	return now, nil
 }
 
@@ -264,8 +266,29 @@ func (s *service) leaseIsHeldByAnother(
 	if now.Sub(observation.observedAt) < time.Duration(durationSeconds)*time.Second {
 		return true
 	}
-	delete(s.leaseObservations, observationKey)
 	return false
+}
+
+func currentHolder(lease *unstructured.Unstructured) string {
+	holder, _, _ := unstructured.NestedString(lease.Object, "spec", "holderIdentity")
+	return holder
+}
+
+func (s *service) clearLeaseObservation(
+	namespace,
+	name,
+	resourceVersion,
+	holder string,
+) {
+	observationKey := namespace + "/" + name
+	s.leaseObservationMu.Lock()
+	defer s.leaseObservationMu.Unlock()
+	observation, found := s.leaseObservations[observationKey]
+	if found &&
+		observation.resourceVersion == resourceVersion &&
+		observation.holder == holder {
+		delete(s.leaseObservations, observationKey)
+	}
 }
 
 func uniqueLeaseHolder(holder string) string {
@@ -336,8 +359,11 @@ func (h *LeaseHandle) renew() {
 			current, err := h.service.GetResource(callContext, leaseGVR, h.namespace, h.name)
 			cancel()
 			if err != nil {
-				h.markLost()
-				return
+				if !time.Now().Before(deadline) {
+					h.markLost()
+					return
+				}
+				continue
 			}
 			if current == nil {
 				h.markLost()
@@ -363,8 +389,11 @@ func (h *LeaseHandle) renew() {
 			)
 			cancel()
 			if err != nil {
-				h.markLost()
-				return
+				if !time.Now().Before(deadline) {
+					h.markLost()
+					return
+				}
+				continue
 			}
 			if !time.Now().Before(deadline) {
 				h.markLost()
@@ -436,40 +465,62 @@ func (h *LeaseHandle) Release(ctx context.Context) error {
 			leaseOperationTimeout,
 		)
 		defer cancel()
-		current, err := h.service.GetResource(releaseContext, leaseGVR, h.namespace, h.name)
-		if err != nil {
-			h.releaseErr = err
-			return
+		for {
+			current, err := h.service.GetResource(releaseContext, leaseGVR, h.namespace, h.name)
+			if err != nil {
+				h.releaseErr = err
+				if !waitForLeaseRetry(releaseContext) {
+					return
+				}
+				continue
+			}
+			if current == nil {
+				return
+			}
+			holder, _, _ := unstructured.NestedString(current.Object, "spec", "holderIdentity")
+			if holder != h.holder {
+				return
+			}
+			patch, patchErr := json.Marshal(map[string]interface{}{
+				"metadata": map[string]interface{}{
+					"resourceVersion": current.GetResourceVersion(),
+				},
+				"spec": map[string]interface{}{
+					"holderIdentity": nil,
+					"acquireTime":    nil,
+					"renewTime":      nil,
+				},
+			})
+			if patchErr != nil {
+				h.releaseErr = patchErr
+				return
+			}
+			_, h.releaseErr = h.service.PatchResource(
+				releaseContext,
+				leaseGVR,
+				h.namespace,
+				h.name,
+				types.MergePatchType,
+				patch,
+			)
+			if h.releaseErr == nil {
+				return
+			}
+			if !waitForLeaseRetry(releaseContext) {
+				return
+			}
 		}
-		if current == nil {
-			return
-		}
-		holder, _, _ := unstructured.NestedString(current.Object, "spec", "holderIdentity")
-		if holder != h.holder {
-			return
-		}
-		patch, patchErr := json.Marshal(map[string]interface{}{
-			"metadata": map[string]interface{}{
-				"resourceVersion": current.GetResourceVersion(),
-			},
-			"spec": map[string]interface{}{
-				"holderIdentity": nil,
-				"acquireTime":    nil,
-				"renewTime":      nil,
-			},
-		})
-		if patchErr != nil {
-			h.releaseErr = patchErr
-			return
-		}
-		_, h.releaseErr = h.service.PatchResource(
-			releaseContext,
-			leaseGVR,
-			h.namespace,
-			h.name,
-			types.MergePatchType,
-			patch,
-		)
 	})
 	return h.releaseErr
+}
+
+func waitForLeaseRetry(ctx context.Context) bool {
+	timer := time.NewTimer(leaseRetryInterval)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
+	}
 }

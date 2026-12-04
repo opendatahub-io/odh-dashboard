@@ -272,7 +272,7 @@ func TestPrepareSubscriptionSecretRecoversPendingJournalBeforeRotation(t *testin
 		},
 		"data": map[string]interface{}{maasLifecycleConfigMapDataKey: string(rawJournal)},
 	}}
-	var revoked []string
+	var events []string
 	k8s := &mockK8sService{
 		getSecretFn: func(context.Context, string, string) (*v1.Secret, error) {
 			return nil, kubernetes.ErrNotFound
@@ -288,8 +288,12 @@ func TestPrepareSubscriptionSecretRecoversPendingJournalBeforeRotation(t *testin
 		nil,
 		&mockMaaSBFFClient{
 			subscriptions: []models.MaaSSubscription{{Name: "enterprise"}},
+			createKeyFn: func(models.MaaSAPIKeyCreateRequest) (models.MaaSAPIKeyCreateResponse, error) {
+				events = append(events, "create:key-id")
+				return models.MaaSAPIKeyCreateResponse{ID: "key-id", Key: "key"}, nil
+			},
 			revokeKeyFn: func(id string) error {
-				revoked = append(revoked, id)
+				events = append(events, "revoke:"+id)
 				return nil
 			},
 		},
@@ -297,8 +301,7 @@ func TestPrepareSubscriptionSecretRecoversPendingJournalBeforeRotation(t *testin
 
 	_, err = repo.PrepareSubscriptionSecret(context.Background(), "ns", "enterprise")
 	require.ErrorIs(t, err, ErrMaaSSubscriptionUnavailable)
-	assert.Contains(t, revoked, "old-key")
-	assert.Contains(t, revoked, "key-id")
+	assert.Equal(t, []string{"revoke:old-key", "create:key-id", "revoke:key-id"}, events)
 }
 
 func TestPrepareSubscriptionSecretRecordsFailedRevocationWithoutExistingSecret(t *testing.T) {
@@ -607,6 +610,8 @@ func TestRollbackJournalRestoresMissingGeneratedSecretFromSnapshot(t *testing.T)
 	}}
 	var createdName string
 	var createdObject *unstructured.Unstructured
+	var deletedName string
+	var deletedResourceVersion string
 	k8s := &mockK8sService{
 		getSecretFn: func(_ context.Context, _, name string) (*v1.Secret, error) {
 			if name == snapshot.Name {
@@ -626,7 +631,15 @@ func TestRollbackJournalRestoresMissingGeneratedSecretFromSnapshot(t *testing.T)
 			}
 			return obj, nil
 		},
-		deleteResourceFn: func(context.Context, schema.GroupVersionResource, string, string) error {
+		deleteResourceWithVersionFn: func(
+			_context context.Context,
+			_gvr schema.GroupVersionResource,
+			_namespace,
+			name,
+			resourceVersion string,
+		) error {
+			deletedName = name
+			deletedResourceVersion = resourceVersion
 			return nil
 		},
 	}
@@ -649,6 +662,8 @@ func TestRollbackJournalRestoresMissingGeneratedSecretFromSnapshot(t *testing.T)
 	require.NoError(t, err)
 	assert.True(t, recovered)
 	assert.Equal(t, SubscriptionSecretName("enterprise"), createdName)
+	assert.Equal(t, snapshot.Name, deletedName)
+	assert.Equal(t, "5", deletedResourceVersion)
 	require.NotNil(t, createdObject)
 	createdAnnotations, _, _ := unstructured.NestedMap(createdObject.Object, "metadata", "annotations")
 	assert.Equal(t, "old-key", createdAnnotations[maasKeyIDAnnotation])

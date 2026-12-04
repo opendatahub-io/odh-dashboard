@@ -142,10 +142,7 @@ func (r *K8sRepository) GetFilteredSecretsByProvider(
 		redactedData := kubernetes.RedactSecretData(secret.Data, allowedSecretKeys)
 
 		generatedBy := ""
-		annotations := map[string]string{}
-		if secretType == "maas" {
-			annotations = secret.Annotations
-		}
+		annotations := secret.Annotations
 		generated := annotations[maasGeneratedAnnotation] == maasGeneratedValue
 		if generated {
 			generatedBy = "autorag"

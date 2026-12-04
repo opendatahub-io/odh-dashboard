@@ -187,6 +187,122 @@ func TestLeaseObservationWaitsForLocalIntervalInsteadOfServerClock(t *testing.T)
 	if service.leaseIsHeldByAnother("my-ns", "test-lease", lease, "new-owner", now.Add(4*time.Second)) {
 		t.Fatal("Lease should become acquirable after the unchanged local observation interval")
 	}
+	if service.leaseIsHeldByAnother("my-ns", "test-lease", lease, "new-owner", now.Add(5*time.Second)) {
+		t.Fatal("failed takeover must not restart the local observation interval")
+	}
+}
+
+func TestLeaseRenewRetriesTransientReadFailure(t *testing.T) {
+	var (
+		mu       sync.Mutex
+		getCalls int
+		patched  = make(chan struct{}, 1)
+	)
+	lease := &unstructured.Unstructured{Object: map[string]interface{}{
+		"metadata": map[string]interface{}{
+			"name":            "test-lease",
+			"namespace":       "my-ns",
+			"resourceVersion": "1",
+		},
+		"spec": map[string]interface{}{
+			"holderIdentity":       "holder",
+			"leaseDurationSeconds": int64(3),
+		},
+	}}
+	client := &mockClient{
+		getResourceFn: func(context.Context, schema.GroupVersionResource, string, string) (*unstructured.Unstructured, error) {
+			mu.Lock()
+			getCalls++
+			call := getCalls
+			mu.Unlock()
+			if call == 1 {
+				return nil, errors.New("transient read failure")
+			}
+			return lease.DeepCopy(), nil
+		},
+		patchResourceFn: func(context.Context, schema.GroupVersionResource, string, string, types.PatchType, []byte) (*unstructured.Unstructured, error) {
+			patched <- struct{}{}
+			return lease.DeepCopy(), nil
+		},
+	}
+	service := newTestService(client)
+	handle := &LeaseHandle{
+		service:        service,
+		namespace:      "my-ns",
+		name:           "test-lease",
+		holder:         "holder",
+		duration:       150 * time.Millisecond,
+		renewalContext: context.Background(),
+		stopRenewal:    make(chan struct{}),
+		renewalStopped: make(chan struct{}),
+		lastRenewal:    time.Now(),
+		lost:           make(chan struct{}),
+	}
+	go handle.renew()
+	select {
+	case <-patched:
+	case <-time.After(500 * time.Millisecond):
+		t.Fatal("Lease renewal did not retry after a transient read failure")
+	}
+	select {
+	case <-handle.lost:
+		t.Fatal("Lease should remain healthy after a transient read failure")
+	default:
+	}
+	close(handle.stopRenewal)
+	<-handle.renewalStopped
+}
+
+func TestLeaseReleaseRetriesTransientReadFailure(t *testing.T) {
+	var (
+		mu       sync.Mutex
+		getCalls int
+	)
+	lease := &unstructured.Unstructured{Object: map[string]interface{}{
+		"metadata": map[string]interface{}{
+			"name":            "test-lease",
+			"namespace":       "my-ns",
+			"resourceVersion": "1",
+		},
+		"spec": map[string]interface{}{
+			"holderIdentity": "holder",
+		},
+	}}
+	client := &mockClient{
+		getResourceFn: func(context.Context, schema.GroupVersionResource, string, string) (*unstructured.Unstructured, error) {
+			mu.Lock()
+			getCalls++
+			call := getCalls
+			mu.Unlock()
+			if call == 1 {
+				return nil, errors.New("transient read failure")
+			}
+			return lease.DeepCopy(), nil
+		},
+		patchResourceFn: func(context.Context, schema.GroupVersionResource, string, string, types.PatchType, []byte) (*unstructured.Unstructured, error) {
+			return lease.DeepCopy(), nil
+		},
+	}
+	service := newTestService(client)
+	handle := &LeaseHandle{
+		service:        service,
+		namespace:      "my-ns",
+		name:           "test-lease",
+		holder:         "holder",
+		stopRenewal:    make(chan struct{}),
+		renewalStopped: make(chan struct{}),
+		lost:           make(chan struct{}),
+	}
+	close(handle.renewalStopped)
+
+	if err := handle.Release(context.Background()); err != nil {
+		t.Fatalf("Release() error = %v", err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if getCalls != 2 {
+		t.Fatalf("Lease reads = %d, want 2 after transient failure", getCalls)
+	}
 }
 
 func applyTestMergePatch(target, patch map[string]interface{}) {

@@ -904,6 +904,47 @@ describe('AutoragExperimentSettings', () => {
       });
     });
 
+    it('should keep an unmarked manual Secret selectable when its name matches a subscription Secret name', async () => {
+      const user = userEvent.setup();
+      renderComponent(
+        {
+          namespace: 'test-namespace',
+          subscriptions: [
+            {
+              name: 'enterprise',
+              displayName: 'Enterprise subscription',
+              priority: 10,
+              secretName: 'maas-secret',
+            },
+          ],
+          subscriptionsLoaded: true,
+          manualSecrets: [{ uuid: 'manual-1', name: 'maas-secret', type: 'maas' }],
+          connectionsLoaded: true,
+          models: [
+            { id: 'draft-generation', ready: true },
+            { id: 'draft-embedding', ready: true },
+          ],
+          modelsLoaded: true,
+        },
+        {
+          defaultValues: {
+            maas_secret_name: 'maas-secret',
+            generation_models: ['draft-generation'],
+            embedding_models: ['draft-embedding'],
+          },
+        },
+      );
+
+      await user.click(screen.getByTestId('autorag-model-access-select'));
+      const manualOption = screen.getByTestId('autorag-secret-option-maas-secret');
+      expect(manualOption).toBeInTheDocument();
+      await user.click(manualOption.querySelector('button') ?? manualOption);
+      await user.click(screen.getByTestId('experiment-settings-save'));
+
+      expect(latestForm.getValues('maas_secret_name')).toBe('maas-secret');
+      expect(latestForm.getValues('maas_subscription')).toBe('');
+    });
+
     it('should show disabled empty entries without unavailable warning alerts', async () => {
       const user = userEvent.setup();
       renderComponent({ namespace: 'test-namespace' });

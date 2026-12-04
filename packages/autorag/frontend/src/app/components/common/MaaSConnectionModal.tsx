@@ -111,7 +111,7 @@ const MaaSConnectionModal: React.FC<Props> = ({ namespace, onClose, onSubmit }) 
           <K8sNameDescriptionField
             dataTestId="maas-connection"
             data={nameDescData}
-            onDataChange={setNameDescData}
+            onDataChange={hasCreatedSecret ? undefined : setNameDescData}
             nameLabel="Connection name"
             nameHelperText="Use a name you will recognize when selecting model access."
             hideDescription
@@ -128,6 +128,7 @@ const MaaSConnectionModal: React.FC<Props> = ({ namespace, onClose, onSubmit }) 
               }}
               maxLength={2048}
               validated={showBaseUrlError ? 'error' : 'default'}
+              isDisabled={hasCreatedSecret}
               isRequired
             />
             <FormHelperText>
@@ -146,6 +147,7 @@ const MaaSConnectionModal: React.FC<Props> = ({ namespace, onClose, onSubmit }) 
               data-testid="maas-connection-api-key"
               value={apiKey}
               onChange={(_e, val) => setApiKey(val)}
+              isDisabled={hasCreatedSecret}
               ariaLabelShow="Show API key"
               ariaLabelHide="Hide API key"
             />
@@ -163,7 +165,7 @@ const MaaSConnectionModal: React.FC<Props> = ({ namespace, onClose, onSubmit }) 
           onCancel={onClose}
           onSubmit={handleSubmit}
           error={submitError}
-          isSubmitDisabled={!isFormValid || isSaving}
+          isSubmitDisabled={hasCreatedSecret ? isSaving : !isFormValid || isSaving}
           isCancelDisabled={isSaving}
           isSubmitLoading={isSaving}
           alertTitle={hasCreatedSecret ? 'Couldn’t select connection' : 'Couldn’t add connection'}

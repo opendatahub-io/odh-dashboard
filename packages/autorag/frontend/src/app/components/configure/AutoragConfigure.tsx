@@ -299,6 +299,16 @@ function AutoragConfigure({
         ) {
           return undefined;
         }
+        const recoveredSubscription = maasSubscriptionsQuery.data?.subscriptions.find(
+          (subscription) => subscription.name === generatedSecret.maasSubscription,
+        );
+        if (recoveredSubscription) {
+          return {
+            kind: 'subscription',
+            name: recoveredSubscription.name,
+            label: recoveredSubscription.displayName || recoveredSubscription.name,
+          };
+        }
         return {
           kind: 'subscription',
           name: generatedSecret.maasSubscription,

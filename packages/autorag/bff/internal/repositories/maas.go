@@ -1604,7 +1604,17 @@ func (r *SubscriptionMaaSService) markRollbackPending(ctx context.Context, rotat
 	}
 	annotations := cloneAnnotations(current.Annotations)
 	annotations[maasRollbackPendingAnnotation] = rotation.NewKeyID
-	if _, err := r.patchSecretAnnotationsWithRetry(ctx, current, annotations); err != nil {
+	expectedUID := current.UID
+	if _, err := r.patchSecretAnnotationsWithRetry(
+		ctx,
+		current,
+		annotations,
+		func(refreshed *v1.Secret) bool {
+			return refreshed.UID == expectedUID &&
+				rotationOwnsGeneratedSecret(refreshed, rotation) &&
+				refreshed.Annotations[maasKeyIDAnnotation] == rotation.NewKeyID
+		},
+	); err != nil {
 		r.logger.Warn("failed to persist MaaS rollback recovery state", "secret_name", rotation.SecretName)
 	}
 }
@@ -1635,7 +1645,7 @@ func (r *SubscriptionMaaSService) retryPendingRevocations(ctx context.Context, s
 	annotations := cloneAnnotations(secret.Annotations)
 	setKeyIDsAnnotation(annotations, maasPendingRevocationsAnnotation, remaining)
 	setKeyIDsAnnotation(annotations, maasRevokedKeysAnnotation, revoked)
-	updated, err := r.patchSecretAnnotationsWithRetry(ctx, secret, annotations)
+	updated, err := r.patchSecretAnnotationsWithRetry(ctx, secret, annotations, nil)
 	if err != nil {
 		r.logger.Warn("failed to persist MaaS key revocation retry state", "secret_name", secret.Name)
 		return secret
@@ -1724,6 +1734,7 @@ func (r *SubscriptionMaaSService) patchSecretAnnotationsWithRetry(
 	ctx context.Context,
 	secret *v1.Secret,
 	annotations map[string]string,
+	validate func(*v1.Secret) bool,
 ) (*v1.Secret, error) {
 	current := secret
 	desired := annotations
@@ -1749,6 +1760,9 @@ func (r *SubscriptionMaaSService) patchSecretAnnotationsWithRetry(
 		refreshed, getErr := r.k8sService.GetSecret(ctx, current.Namespace, current.Name)
 		if getErr != nil || refreshed == nil {
 			return nil, err
+		}
+		if validate != nil && !validate(refreshed) {
+			return nil, fmt.Errorf("%w: generated MaaS Secret identity changed during annotation update", ErrMaaSSecretCollision)
 		}
 		merged := cloneAnnotations(refreshed.Annotations)
 		for key := range changedKeys {

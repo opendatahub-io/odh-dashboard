@@ -288,6 +288,7 @@ describe('AutoragReconfigureLoader', () => {
             ? [{ name: 'maas', type: 'maas', data: {} }]
             : [
                 {
+                  uuid: 'vector-db-uid',
                   name: 'vector-db',
                   type: 'database',
                   data: { MILVUS_URI: '[REDACTED]' },
@@ -325,7 +326,12 @@ describe('AutoragReconfigureLoader', () => {
       embedding_models: ['model-b'],
     });
     expect(capturedProps).not.toHaveProperty('initialMaaSSecret');
-    expect(capturedProps.initialDatabaseSecret).toMatchObject({ name: 'vector-db' });
+    await waitFor(() =>
+      expect(capturedProps.initialDatabaseSecret).toMatchObject({
+        name: 'vector-db',
+        uuid: 'vector-db-uid',
+      }),
+    );
   });
 
   it('should not block subscription reconfigure on a failed manual MaaS lookup', async () => {

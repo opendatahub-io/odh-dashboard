@@ -63,6 +63,83 @@ func TestK8sClientPersistsLifecycleResources(t *testing.T) {
 	}
 }
 
+func TestK8sClientListsStoredResourcesAndAssignsFreshVersions(t *testing.T) {
+	client := &K8sClient{}
+	ctx := context.Background()
+	gvr := schema.GroupVersionResource{Version: "v1", Resource: "configmaps"}
+	object := &unstructured.Unstructured{Object: map[string]interface{}{
+		"metadata": map[string]interface{}{
+			"name":            "stored",
+			"resourceVersion": "provided-by-fixture",
+		},
+	}}
+
+	created, err := client.CreateResource(ctx, gvr, "ns", object)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if created.GetResourceVersion() == "provided-by-fixture" || created.GetResourceVersion() == "" {
+		t.Fatalf("create preserved invalid resourceVersion %q", created.GetResourceVersion())
+	}
+	list, err := client.ListResources(ctx, gvr, "ns")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Items) != 1 || list.Items[0].GetName() != "stored" {
+		t.Fatalf("stored resource list = %#v, want stored ConfigMap", list.Items)
+	}
+}
+
+func TestK8sClientFixtureAndGeneratedSecretsShareIdentity(t *testing.T) {
+	client := &K8sClient{}
+	ctx := context.Background()
+
+	fixture := &unstructured.Unstructured{Object: map[string]interface{}{
+		"metadata": map[string]interface{}{"name": "maas", "namespace": "my-project"},
+	}}
+	if _, err := client.CreateResource(ctx, fakeSecretGVR, "my-project", fixture); !apierrors.IsAlreadyExists(err) {
+		t.Fatalf("fixture Secret create error = %v, want AlreadyExists", err)
+	}
+	if err := client.DeleteResource(ctx, fakeSecretGVR, "my-project", "maas"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.GetSecret(ctx, "my-project", "maas"); !apierrors.IsNotFound(err) {
+		t.Fatalf("deleted fixture Secret error = %v, want NotFound", err)
+	}
+}
+
+func TestK8sClientSecretPatchPreservesNormalizedStringData(t *testing.T) {
+	client := &K8sClient{}
+	ctx := context.Background()
+	object := &unstructured.Unstructured{Object: map[string]interface{}{
+		"metadata": map[string]interface{}{"name": "string-data", "namespace": "ns"},
+		"stringData": map[string]interface{}{
+			"MAAS_API_KEY": "plain-text-key",
+		},
+	}}
+	created, err := client.CreateResource(ctx, fakeSecretGVR, "ns", object)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.PatchResource(
+		ctx,
+		fakeSecretGVR,
+		"ns",
+		"string-data",
+		types.MergePatchType,
+		[]byte(`{"metadata":{"resourceVersion":"`+created.GetResourceVersion()+`"},"stringData":null}`),
+	); err != nil {
+		t.Fatal(err)
+	}
+	secret, err := client.GetSecret(ctx, "ns", "string-data")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(secret.Data["MAAS_API_KEY"]) != "plain-text-key" {
+		t.Fatalf("normalized Secret data = %q, want original key", secret.Data["MAAS_API_KEY"])
+	}
+}
+
 func TestK8sClientTypedSecretReadsShareGenericResourceStore(t *testing.T) {
 	client := &K8sClient{}
 	ctx := context.Background()

@@ -118,10 +118,7 @@ func (m *mockK8sService) DeleteResourceWithResourceVersion(
 	if m.deleteResourceWithVersionFn != nil {
 		return m.deleteResourceWithVersionFn(ctx, gvr, namespace, name, resourceVersion)
 	}
-	if m.deleteResourceFn != nil {
-		return m.deleteResourceFn(ctx, gvr, namespace, name)
-	}
-	return nil
+	return fmt.Errorf("guarded delete callback is not configured")
 }
 func (m *mockK8sService) PatchDeployment(_ context.Context, _, _ string, _ types.PatchType, _ []byte) error {
 	return nil
@@ -396,6 +393,25 @@ func TestGetFilteredSecrets(t *testing.T) {
 		assert.Equal(t, "autorag", result[0].GeneratedBy)
 		assert.Equal(t, "enterprise", result[0].MaaSSubscription)
 		assert.Equal(t, "[REDACTED]", result[0].Data["MAAS_API_KEY"])
+	})
+
+	t.Run("preserves generated MaaS ownership metadata for unfiltered callers", func(t *testing.T) {
+		generated := maasSecret("generated-unfiltered")
+		generated.Annotations = map[string]string{
+			maasGeneratedAnnotation:    maasGeneratedValue,
+			maasSubscriptionAnnotation: "enterprise",
+		}
+		k8s := &mockK8sService{
+			getSecretInfosFn: func(context.Context, string) ([]kubernetes.SecretInfo, error) {
+				return []kubernetes.SecretInfo{generated}, nil
+			},
+		}
+
+		result, err := repo.GetFilteredSecrets(k8s, context.Background(), "ns", "")
+		require.NoError(t, err)
+		require.Len(t, result, 1)
+		assert.Equal(t, "autorag", result[0].GeneratedBy)
+		assert.Equal(t, "enterprise", result[0].MaaSSubscription)
 	})
 
 	t.Run("hides rollback snapshots and does not infer subscription metadata for manual secrets", func(t *testing.T) {

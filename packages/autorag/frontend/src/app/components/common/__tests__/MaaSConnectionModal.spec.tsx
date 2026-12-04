@@ -133,8 +133,11 @@ describe('MaaSConnectionModal', () => {
           'The connection was added, but AutoRAG could not select it. Retry selection.',
         ),
       ).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Retry selection' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Retry selection' })).toBeEnabled();
     });
+    expect(screen.getByTestId('maas-connection-base-url')).toBeDisabled();
+    expect(screen.getByTestId('maas-connection-api-key')).toBeDisabled();
+    expect(screen.getByTestId('maas-connection-name')).toHaveAttribute('aria-readonly', 'true');
     expect(createSecretMock).toHaveBeenCalledTimes(1);
     expect(onCloseMock).not.toHaveBeenCalled();
   });

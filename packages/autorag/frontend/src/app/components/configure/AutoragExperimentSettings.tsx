@@ -24,7 +24,6 @@ import {
 } from '@patternfly/react-component-groups';
 import React from 'react';
 import { useFormContext } from 'react-hook-form';
-import { EXPERIMENT_SETTINGS_FIELDS } from '~/app/schemas/configure.schema';
 import type { ConfigureSchema } from '~/app/schemas/configure.schema';
 import type {
   MaaSModel,
@@ -131,11 +130,7 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
   onSourceChange,
 }) => {
   const trackEvent = useTrackEvent();
-  const {
-    getValues,
-    setValue,
-    formState: { errors },
-  } = useFormContext<ConfigureSchema>();
+  const { getValues, setValue } = useFormContext<ConfigureSchema>();
   const { onModelsConfigured } = useRunTriggeredTracking();
   const [draft, setDraft] = React.useState<ModelSelectionDraft>(() => {
     const values = getValues();
@@ -169,25 +164,15 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
         : draft,
     [availableModelIds, draft, shouldReconcileDraftAgainstModels],
   );
-  const manualSecretsForDropdown = React.useMemo(() => {
-    const generatedSubscriptionSecrets = new Set(
-      subscriptions.map((subscription) => subscription.secretName),
-    );
-    return manualSecrets.filter(
-      (secret) =>
-        !generatedSubscriptionSecrets.has(secret.name) &&
-        secret.generatedBy !== 'autorag' &&
-        !secret.maasSubscription,
-    );
-  }, [manualSecrets, subscriptions]);
+  const manualSecretsForDropdown = React.useMemo(
+    () => manualSecrets.filter((secret) => secret.generatedBy !== 'autorag'),
+    [manualSecrets],
+  );
 
   const unavailableGeneratedSources = React.useMemo<MaaSSubscriptionSource[]>(() => {
     const sources = new Map<string, MaaSSubscriptionSource>();
     for (const secret of manualSecrets) {
-      if (
-        (secret.generatedBy === 'autorag' || secret.maasSubscription) &&
-        secret.maasSubscription
-      ) {
+      if (secret.generatedBy === 'autorag' && secret.maasSubscription) {
         sources.set(secret.maasSubscription, {
           kind: 'subscription',
           name: secret.maasSubscription,
@@ -276,12 +261,17 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
       return;
     }
     const values = getValues();
-    const generatedSubscription = values.maas_secret_name
-      ? subscriptions.find((subscription) => subscription.secretName === values.maas_secret_name)
-      : undefined;
     const generatedSecret = values.maas_secret_name
       ? manualSecrets.find((secret) => secret.name === values.maas_secret_name)
       : undefined;
+    const generatedSubscription =
+      generatedSecret?.generatedBy === 'autorag' && generatedSecret.maasSubscription
+        ? subscriptions.find(
+            (subscription) => subscription.name === generatedSecret.maasSubscription,
+          )
+        : undefined;
+    const generatedSubscriptionName =
+      generatedSecret?.generatedBy === 'autorag' ? generatedSecret.maasSubscription : undefined;
     const currentSource = values.maas_subscription
       ? sourceOptions.find(
           (option) => option.kind === 'subscription' && option.name === values.maas_subscription,
@@ -291,10 +281,10 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
             (option) =>
               option.kind === 'subscription' && option.name === generatedSubscription.name,
           )
-        : generatedSecret?.maasSubscription
+        : generatedSubscriptionName
           ? sourceOptions.find(
               (option) =>
-                option.kind === 'subscription' && option.name === generatedSecret.maasSubscription,
+                option.kind === 'subscription' && option.name === generatedSubscriptionName,
             )
           : values.maas_secret_name
             ? sourceOptions.find(
@@ -336,7 +326,6 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
     }
   }, [activeSource, isOpen, subscriptions, updateSource]);
 
-  const hasFieldErrors = EXPERIMENT_SETTINGS_FIELDS.some((field) => errors[field]);
   const hasIncompleteModelSelection =
     draftForSave.generationModels.length === 0 || draftForSave.embeddingModels.length === 0;
   const sourceIsRequiredAndMissing = hasSourceRequirement && !activeSource;
@@ -359,7 +348,6 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
     Boolean(activeSource) && modelsLoaded && !modelsError && models.every((model) => !model.ready);
   const showDefaultModelAccessHelper = !activeSource;
   const isSaveDisabled =
-    hasFieldErrors ||
     hasIncompleteModelSelection ||
     sourceIsRequiredAndMissing ||
     sourceIsUnavailable ||
