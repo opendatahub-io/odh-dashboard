@@ -1,6 +1,7 @@
 import React, { act } from 'react';
 import { render, screen, fireEvent, renderHook } from '@testing-library/react';
 import { type ZodIssue } from 'zod';
+import { useIsAreaAvailable, type IsAreaAvailableStatus } from '@odh-dashboard/plugin-core/areas';
 import { ServingRuntimeModelType } from '@odh-dashboard/model-serving/shared';
 import { mockExtensions } from '../../../../__tests__/mockUtils';
 import {
@@ -11,11 +12,27 @@ import {
 import { ModelTypeLabel } from '../../../../shared/types/form-data';
 
 jest.mock('@odh-dashboard/plugin-core');
+jest.mock('@odh-dashboard/plugin-core/areas', () => ({
+  ...jest.requireActual('@odh-dashboard/plugin-core/areas'),
+  useIsAreaAvailable: jest.fn(),
+}));
+
+const mockUseIsAreaAvailable = jest.mocked(useIsAreaAvailable);
+const mockAreaStatus = (status: boolean): IsAreaAvailableStatus => ({
+  status,
+  devFlags: null,
+  featureFlags: null,
+  reliantAreas: null,
+  requiredCapabilities: null,
+  requiredComponents: null,
+});
 
 describe('ModelTypeSelectField', () => {
   beforeEach(() => {
     mockExtensions([]);
+    mockUseIsAreaAvailable.mockReturnValue(mockAreaStatus(true));
   });
+
   describe('Schema validation', () => {
     it('should validate predictive', () => {
       const result = modelTypeSelectFieldSchema.safeParse({
@@ -63,6 +80,14 @@ describe('ModelTypeSelectField', () => {
       });
     });
 
+    it('should clear predictive selection when KServe is unavailable', () => {
+      mockUseIsAreaAvailable.mockReturnValue(mockAreaStatus(false));
+      const { result } = renderHook(() =>
+        useModelTypeField({ type: ServingRuntimeModelType.PREDICTIVE }),
+      );
+      expect(result.current.data).toBeUndefined();
+    });
+
     it('should update model type', () => {
       const { result } = renderHook(() => useModelTypeField());
       act(() => {
@@ -79,6 +104,7 @@ describe('ModelTypeSelectField', () => {
 
     beforeEach(() => {
       jest.clearAllMocks();
+      mockUseIsAreaAvailable.mockReturnValue(mockAreaStatus(true));
     });
 
     it('should render with default props', () => {
@@ -136,7 +162,7 @@ describe('ModelTypeSelectField', () => {
       expect(screen.getByText('Select a model type.')).toBeInTheDocument();
     });
 
-    it('should render both model type options', async () => {
+    it('should render both model type options when KServe is available', async () => {
       render(<ModelTypeSelectField externalData={{ data: { extraOptions: [], forced: false } }} />);
       const button = screen.getByRole('button');
 
@@ -145,6 +171,19 @@ describe('ModelTypeSelectField', () => {
       });
 
       expect(screen.getByText(ModelTypeLabel.PREDICTIVE)).toBeInTheDocument();
+      expect(screen.getByText(ModelTypeLabel.GENERATIVE)).toBeInTheDocument();
+    });
+
+    it('should hide predictive option when KServe is unavailable', async () => {
+      mockUseIsAreaAvailable.mockReturnValue(mockAreaStatus(false));
+      render(<ModelTypeSelectField externalData={{ data: { extraOptions: [], forced: false } }} />);
+      const button = screen.getByRole('button');
+
+      await act(async () => {
+        fireEvent.click(button);
+      });
+
+      expect(screen.queryByText(ModelTypeLabel.PREDICTIVE)).not.toBeInTheDocument();
       expect(screen.getByText(ModelTypeLabel.GENERATIVE)).toBeInTheDocument();
     });
 

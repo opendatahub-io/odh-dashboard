@@ -73,11 +73,13 @@ const initIntercepts = ({
   rejectAddSupportServingPlatformProject = false,
   vLLMDeploymentOnMaaS = false,
   hardwareProfileDRA = false,
+  disableKServe = false,
 }: {
   modelType?: ServingRuntimeModelType;
   rejectAddSupportServingPlatformProject?: boolean;
   vLLMDeploymentOnMaaS?: boolean;
   hardwareProfileDRA?: boolean;
+  disableKServe?: boolean;
 }) => {
   cy.interceptOdh(
     'GET /api/dsc/status',
@@ -94,7 +96,8 @@ const initIntercepts = ({
     'GET /api/config',
     mockDashboardConfig({
       disableNIMModelServing: true,
-      disableKServe: false,
+      disableKServe,
+      disableLLMd: false,
       deploymentWizardYAMLViewer: true,
       vLLMDeploymentOnMaaS,
       genAiStudio: true,
@@ -360,6 +363,26 @@ describe('Model Serving Deploy Wizard', () => {
     cy.findByRole('button', { name: 'Cancel' }).click();
     modelServingWizard.findDiscardButton().click();
     cy.url().should('include', 'projects/test-project?section=model-server');
+  });
+
+  it('Hides Predictive model type when KServe is disabled', () => {
+    initIntercepts({ disableKServe: true });
+    cy.interceptK8sList(
+      { model: InferenceServiceModel, ns: 'test-project' },
+      mockK8sResourceList([]),
+    );
+    cy.interceptK8sList(
+      { model: ServingRuntimeModel, ns: 'test-project' },
+      mockK8sResourceList([]),
+    );
+
+    modelServingGlobal.visit('test-project');
+    modelServingGlobal.findDeployModelButton().click();
+
+    modelServingWizard.findModelSourceStep().should('be.enabled');
+    modelServingWizard.findModelTypeSelect().click();
+    cy.findByRole('option', { name: ModelTypeLabel.PREDICTIVE }).should('not.exist');
+    cy.findByRole('option', { name: ModelTypeLabel.GENERATIVE }).should('exist');
   });
 
   it('Create a new legacy generative deployment and submit', () => {
