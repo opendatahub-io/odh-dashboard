@@ -54,7 +54,10 @@ import {
 } from '#~/concepts/pipelines/topology/__tests__/mockParallelForPipelineSpec';
 import { PipelineNodeModelExpanded } from '#~/concepts/topology/types';
 import {
+  ArtifactKF,
   ArtifactType,
+  IOTypeKF,
+  PipelineArtifactTypeKF,
   PipelineSpecVariable,
   PipelineTaskKF,
   RuntimeStateKF,
@@ -989,5 +992,194 @@ describe('usePipelineTaskTopology', () => {
       nodes.find((node) => node.id === 'dag-b~for-loop-1')?.data?.pipelineTask.iterationCount,
     ).toBe(1);
     expect(nodes.some((node) => node.id === 'for-loop-1' || node.id === 'make-items')).toBe(false);
+  });
+
+  it('should attach the task output artifact to the artifact node', () => {
+    const spec = {
+      components: {
+        'comp-train': {
+          executorLabel: 'exec-train',
+          outputDefinitions: {
+            artifacts: {
+              dataset: {
+                artifactType: { schemaTitle: 'system.Dataset', schemaVersion: '0.0.1' },
+              },
+            },
+          },
+        },
+      },
+      deploymentSpec: {
+        executors: {
+          'exec-train': { container: { image: 'python:3.11', command: ['python3'] } },
+        },
+      },
+      pipelineInfo: { name: 'artifact-resource' },
+      root: {
+        dag: {
+          tasks: {
+            train: {
+              componentRef: { name: 'comp-train' },
+              taskInfo: { name: 'train' },
+            },
+          },
+        },
+      },
+      schemaVersion: '2.1.0',
+      sdkVersion: 'kfp-2.15.2',
+    } as PipelineSpecVariable;
+
+    const renderResult = testHook(usePipelineTaskTopology)(spec, undefined, [
+      {
+        ...createMockTask('train-rt', TaskStateKF.SUCCEEDED, 'train'),
+        outputs: {
+          artifacts: [
+            {
+              artifact_key: 'dataset',
+              type: IOTypeKF.OUTPUT,
+              artifacts: [
+                {
+                  artifact_id: 'artifact-uuid',
+                  name: 'dataset',
+                  type: PipelineArtifactTypeKF.DATASET,
+                  uri: 's3://bucket/dataset',
+                },
+              ],
+            },
+          ],
+        },
+      },
+    ]);
+    const nodes = renderResult.result.current as PipelineNodeModelExpanded[];
+
+    const artifactNode = nodes.find((node) => node.id === 'GROUP.root.ARTIFACT.train.dataset');
+    expect(artifactNode?.data?.pipelineTask.resource).toEqual({
+      artifact_id: 'artifact-uuid',
+      name: 'dataset',
+      type: PipelineArtifactTypeKF.DATASET,
+      uri: 's3://bucket/dataset',
+    });
+    expect(artifactNode?.data?.runStatus).toBe('Succeeded');
+  });
+
+  it('should keep every scalar metric from one output key', () => {
+    const spec = {
+      components: {
+        'comp-train': {
+          executorLabel: 'exec-train',
+          outputDefinitions: {
+            artifacts: {
+              metrics: {
+                artifactType: { schemaTitle: 'system.Metrics', schemaVersion: '0.0.1' },
+              },
+            },
+          },
+        },
+      },
+      deploymentSpec: {
+        executors: {
+          'exec-train': { container: { image: 'python:3.11', command: ['python3'] } },
+        },
+      },
+      pipelineInfo: { name: 'artifact-resource' },
+      root: {
+        dag: {
+          tasks: {
+            train: {
+              componentRef: { name: 'comp-train' },
+              taskInfo: { name: 'train' },
+            },
+          },
+        },
+      },
+      schemaVersion: '2.1.0',
+      sdkVersion: 'kfp-2.15.2',
+    } as PipelineSpecVariable;
+
+    const renderResult = testHook(usePipelineTaskTopology)(spec, undefined, [
+      {
+        ...createMockTask('train-rt', TaskStateKF.SUCCEEDED, 'train'),
+        outputs: {
+          artifacts: [
+            {
+              artifact_key: 'metrics',
+              type: IOTypeKF.OUTPUT,
+              artifacts: [
+                {
+                  artifact_id: 'accuracy-id',
+                  name: 'accuracy',
+                  type: PipelineArtifactTypeKF.METRIC,
+                  number_value: 0.91,
+                  metadata: { accuracy: 0.91 },
+                },
+                {
+                  artifact_id: 'loss-id',
+                  name: 'loss',
+                  type: PipelineArtifactTypeKF.METRIC,
+                  number_value: 0.09,
+                  metadata: { loss: 0.09 },
+                },
+              ],
+            },
+          ],
+        },
+      },
+    ]);
+    const nodes = renderResult.result.current as PipelineNodeModelExpanded[];
+    const artifactNode = nodes.find((node) => node.id === 'GROUP.root.ARTIFACT.train.metrics');
+
+    expect(artifactNode?.data?.pipelineTask.resource?.metadata).toEqual({
+      accuracy: 0.91,
+      loss: 0.09,
+    });
+    expect(artifactNode?.data?.pipelineTask.resource?.number_value).toBeUndefined();
+    expect(
+      artifactNode?.data?.pipelineTask.resources?.map(
+        (artifact: ArtifactKF) => artifact.artifact_id,
+      ),
+    ).toEqual(['accuracy-id', 'loss-id']);
+  });
+
+  it('colors an artifact node from a failed producer when no artifact was written', () => {
+    const spec = {
+      components: {
+        'comp-train': {
+          executorLabel: 'exec-train',
+          outputDefinitions: {
+            artifacts: {
+              dataset: {
+                artifactType: { schemaTitle: 'system.Dataset', schemaVersion: '0.0.1' },
+              },
+            },
+          },
+        },
+      },
+      deploymentSpec: {
+        executors: {
+          'exec-train': { container: { image: 'python:3.11', command: ['python3'] } },
+        },
+      },
+      pipelineInfo: { name: 'artifact-resource-failed' },
+      root: {
+        dag: {
+          tasks: {
+            train: {
+              componentRef: { name: 'comp-train' },
+              taskInfo: { name: 'train' },
+            },
+          },
+        },
+      },
+      schemaVersion: '2.1.0',
+      sdkVersion: 'kfp-2.15.2',
+    } as PipelineSpecVariable;
+
+    const renderResult = testHook(usePipelineTaskTopology)(spec, undefined, [
+      createMockTask('train-rt', TaskStateKF.FAILED, 'train'),
+    ]);
+    const nodes = renderResult.result.current as PipelineNodeModelExpanded[];
+
+    expect(
+      nodes.find((node) => node.id === 'GROUP.root.ARTIFACT.train.dataset')?.data?.runStatus,
+    ).toBe('Failed');
   });
 });

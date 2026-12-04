@@ -16,6 +16,7 @@ import {
   findIterationTask,
   getIterationCount,
   parseInt64Decimal,
+  runtimeTaskForGraphId,
   tasksInScope,
 } from '#~/concepts/pipelines/topology/parseUtils';
 import {
@@ -959,5 +960,93 @@ describe('tasksInScope', () => {
       'loop',
       'sibling',
     ]);
+  });
+});
+
+describe('runtimeTaskForGraphId', () => {
+  const task = (taskId: string, overrides: Partial<PipelineTaskKF> = {}): PipelineTaskKF => ({
+    task_id: taskId,
+    run_id: 'run-1',
+    name: taskId,
+    type: TaskTypeKF.RUNTIME,
+    ...overrides,
+  });
+
+  const tasks: PipelineTaskKF[] = [
+    task('root', {
+      type: TaskTypeKF.ROOT,
+      child_tasks: [{ task_id: 'exit', name: 'exit-handler-1' }],
+    }),
+    task('exit', { name: 'exit-handler-1', parent_task_id: 'root', type: TaskTypeKF.DAG }),
+    task('dag-a', { name: 'dag-a', parent_task_id: 'exit', type: TaskTypeKF.DAG }),
+    task('loop-a', { name: 'for-loop-1', parent_task_id: 'dag-a', type: TaskTypeKF.LOOP }),
+    task('body-0', {
+      name: 'iteration-body',
+      parent_task_id: 'loop-a',
+      type: TaskTypeKF.DAG,
+      type_attributes: { iteration_index: '0' },
+    }),
+    task('body-1', {
+      name: 'iteration-body',
+      parent_task_id: 'loop-a',
+      type: TaskTypeKF.DAG,
+      type_attributes: { iteration_index: '1' },
+    }),
+    task('inner-0', {
+      name: 'for-loop-2',
+      parent_task_id: 'body-0',
+      type: TaskTypeKF.LOOP,
+      type_attributes: { iteration_index: '0' },
+    }),
+    task('inner-1', {
+      name: 'for-loop-2',
+      parent_task_id: 'body-1',
+      type: TaskTypeKF.LOOP,
+      type_attributes: { iteration_index: '1' },
+    }),
+    task('write-0', { name: 'write-dataset', parent_task_id: 'inner-0' }),
+    task('write-1', { name: 'write-dataset', parent_task_id: 'inner-1' }),
+  ];
+
+  it('should keep each loop copy on its own task', () => {
+    expect(
+      runtimeTaskForGraphId(
+        'exit-handler-1~dag-a~for-loop-1-iteration-0~iteration-body~for-loop-2~write-dataset',
+        tasks,
+      )?.task_id,
+    ).toBe('write-0');
+    expect(
+      runtimeTaskForGraphId(
+        'exit-handler-1~dag-a~for-loop-1-iteration-1~iteration-body~for-loop-2~write-dataset',
+        tasks,
+      )?.task_id,
+    ).toBe('write-1');
+  });
+
+  it('should resolve a child that reuses its parent name', () => {
+    const parent = task('parent', { name: 'g', type: TaskTypeKF.DAG });
+    const child = task('child', { name: 'g', parent_task_id: 'parent' });
+
+    expect(runtimeTaskForGraphId('g~g', [parent, child])?.task_id).toBe('child');
+  });
+
+  it('should keep a task segment named root', () => {
+    const dag = task('dag', { name: 'dag', type: TaskTypeKF.DAG });
+    const namedRoot = task('named-root', {
+      name: 'root',
+      parent_task_id: 'dag',
+      type: TaskTypeKF.DAG,
+    });
+    const train = task('train', { name: 'train', parent_task_id: 'named-root' });
+
+    expect(runtimeTaskForGraphId('dag~root~train', [dag, namedRoot, train])?.task_id).toBe('train');
+  });
+
+  it('should resolve a task whose name ends in -iteration-N', () => {
+    const named = task('named', { name: 'train-iteration-0', parent_task_id: 'exit' });
+
+    expect(
+      runtimeTaskForGraphId('exit-handler-1~train-iteration-0', [...tasks, named])?.task_id,
+    ).toBe('named');
   });
 });

@@ -3,6 +3,7 @@
 ## Overview
 
 - Manage Kubeflow Pipelines (KFP) v2 workflows in a Data Science Project: import definitions, create and schedule runs, inspect DAGs and outputs, compare metrics, and browse artifacts and executions.
+- Pipeline run graphs and task input/output details use KFP v2beta1 task and artifact-task records. The global Artifacts pages use the v2beta1 Artifact resource. The Executions page still reads MLMD.
 - Namespace-scoped; requires a ready pipeline server (`DSPipelineKind` CR) before operations are available.
 
 ## Keyboard interaction with pipeline graphs
@@ -34,7 +35,7 @@
   - That provider owns pipeline state for the namespace; child routes do not construct their own API clients.
 - Dominant pattern: **discover infra, then bind typed clients**.
   - Provider watches the `DSPipelineKind` CR until the server route is ready, then builds a typed KFP REST surface against `/api/service/pipelines/:namespace/:dspaName`.
-- The global Artifacts list and detail pages use KFP v2beta1 Artifact REST resources through the pipeline API proxy. Remaining MLMD consumers, including the Executions page and run-detail flows, use gRPC-web at `/api/service/mlmd/:namespace/:dspaName` during migration.
+- Run graphs and task details read KFP v2beta1 tasks and artifact-task links. The global Artifacts list and detail pages use the v2beta1 Artifact resource. The Executions page still uses gRPC-web at `/api/service/mlmd/:namespace/:dspaName`.
 - Secondary contexts (`MlmdListContext` for Executions, selection/compare contexts) cache MLMD lists or UI selection state—not to replace the main provider.
 - Dashboard backends for both paths are pass-through proxies; they forward the user token and do not implement pipeline business logic.
 
@@ -47,7 +48,7 @@
 | **PipelineRun** | Single execution of a version; status and outputs; may produce **Artifacts**. |
 | **RecurringRun** | Scheduled (cron/periodic) configuration that creates runs; labeled “schedule” in the UI. |
 | **Experiment** | KFP grouping for runs; every run belongs to one experiment (default when unspecified). |
-| **Artifact** | Typed pipeline output; the global Artifacts pages read metadata from the KFP v2beta1 Artifact resource. Other views still use MLMD until migrated. |
+| **Artifact** | Typed pipeline output. Run graphs, task details, and the global Artifacts pages read KFP v2beta1 task, artifact-task, and Artifact records. The Executions page still uses MLMD. |
 | **Execution** | MLMD record for a component step; linked to artifacts via MLMD events. |
 | **DSPipeline CR** | `DSPipelineKind` in the project namespace; provisions the pipeline server API. Must be ready before the UI can operate. |
 | **MLMD** | gRPC MetadataStore (proxied at `/api/service/mlmd/…`); accessed via `MetadataStoreServicePromiseClient`. |
@@ -59,7 +60,7 @@
 | Dependency | Type | Details |
 |-----------|------|---------|
 | Backend proxy `/api/service/pipelines/:ns/:dspa/*` | Backend route | KFP REST (pipelines, versions, runs, experiments, recurring runs, global Artifacts); bearer token |
-| Backend proxy `/api/service/mlmd/:ns/:dspa` | Backend route | gRPC-web to MLMD for remaining consumers such as Executions and run-detail flows |
+| Backend proxy `/api/service/mlmd/:ns/:dspa` | Backend route | gRPC-web to MLMD for remaining consumers such as the Executions page |
 | `DSPipelineKind` CR | Kubernetes | Readiness and timeouts drive empty/starting/error UI |
 | `concepts/projects/ProjectsContext` | Frontend | Namespace resolution and preferred-project redirect |
 | `packages/automl` / `packages/autorag` | Package | Same KFP/MLMD stack; runs and artifacts surface in Pipelines |

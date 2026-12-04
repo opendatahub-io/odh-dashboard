@@ -141,7 +141,7 @@ export type CreatePipelineRecurringRun = (
 export type GetExperiment = (opts: K8sAPIOptions, experimentId: string) => Promise<ExperimentKF>;
 export type GetArtifact = (
   opts: K8sAPIOptions,
-  artifactId: number,
+  artifactId: number | string,
   view?: string,
 ) => Promise<ArtifactStorage>;
 /** ArtifactService.GetArtifact — metadata resource, not the storage download/render payload. */

@@ -1,6 +1,7 @@
 import { WhenStatus } from '@patternfly/react-topology';
 import type { VolumeMount } from '@odh-dashboard/k8s-core';
 import {
+  ArtifactKF,
   ArtifactStateKF,
   ExecutionStateKF,
   InputDefinitionParameterType,
@@ -48,7 +49,14 @@ export type PipelineTask = {
   steps?: PipelineTaskStep[];
   inputs?: PipelineTaskInputOutput;
   outputs?: PipelineTaskInputOutput;
+  /** MLMD artifact. Present only while a caller still passes MLMD records into the graph. */
   metadata?: Artifact | undefined;
+  /** Artifact resource from the task outputs. The run drawer prefers this over metadata. */
+  resource?: ArtifactKF;
+  /**
+   * REST artifacts combined into `resource`. Set when one metrics output produced more than one artifact.
+   */
+  resources?: ArtifactKF[];
   /** Run Status */
   status?: PipelineTaskRunStatus;
   /** Volume Mounts */

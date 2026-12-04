@@ -6,6 +6,8 @@ import {
   PipelineComponentsKF,
   PipelineExecutorsKF,
   PipelineSpecVariable,
+  ArtifactKF,
+  ArtifactType,
   PipelineTaskKF,
   RunDetailsKF,
   TaskKF,
@@ -18,6 +20,7 @@ import { createArtifactNode, createGroupNode } from '#~/concepts/topology/utils'
 import { Artifact, Event, Execution } from '#~/third_party/mlmd';
 import { LinkedArtifact } from '#~/concepts/pipelines/apiHooks/mlmd/types';
 import { parseEventsByType } from '#~/pages/pipelines/global/experiments/executions/utils';
+import { combineMetricArtifacts } from '#~/concepts/pipelines/content/pipelinesDetails/pipelineRun/artifacts/metricArtifacts';
 import {
   ComponentArtifactMap,
   composeArtifactType,
@@ -37,6 +40,7 @@ import {
   parseVolumeMounts,
   TaskArtifactMap,
   taskStateToNodeState,
+  runtimeTaskForGraphId,
   tasksInScope,
   translateStatusForNode,
 } from './parseUtils';
@@ -49,8 +53,8 @@ import {
 import { PipelineTask } from './pipelineTaskTypes';
 
 /**
- * MLMD records still supply artifact instances. Node status comes from PipelineTask.
- * The artifact drawer reads `metadata` until it moves to Artifact resources.
+ * MLMD records still supply artifact instances when a caller passes them.
+ * Node status comes from PipelineTask. Output artifacts on that task fill `resource`.
  */
 type MlmdArtifactContext = {
   executionLinkedArtifactMap: Record<number, LinkedArtifact[]>;
@@ -160,10 +164,16 @@ const getArtifactPipelineTask = (
   name: string,
   artifactType: InputOutputArtifactType,
   artifactData?: Artifact,
+  resource?: ArtifactKF,
+  status?: PipelineTask['status'],
+  resources?: ArtifactKF[],
 ): PipelineTask => ({
   type: 'artifact',
   name,
   metadata: artifactData,
+  resource,
+  resources: resources && resources.length > 1 ? resources : undefined,
+  status,
   inputs: {
     artifacts: [{ label: name, type: composeArtifactType(artifactType) }],
   },
@@ -198,6 +208,8 @@ const getTaskArtifacts = (
   componentRef: string,
   componentArtifactMap: ComponentArtifactMap,
   mlmd?: MlmdArtifactContext,
+  tasks?: PipelineTaskKF[] | null,
+  allTasks?: PipelineTaskKF[] | null,
 ): PipelineNodeModelExpanded[] => {
   const artifactsInComponent = componentArtifactMap[componentRef];
 
@@ -212,6 +224,9 @@ const getTaskArtifacts = (
   const executionEvents = mlmd?.events?.filter(
     (event) => event.getExecutionId() === execution?.getId(),
   );
+  const runtimeTask =
+    findTaskForSpec(taskName, taskId, tasks) ??
+    (allTasks ? runtimeTaskForGraphId(taskId, allTasks) : undefined);
 
   return Object.entries(artifactsInComponent).map(([artifactKey, data]) => {
     const artifactData = mlmd?.artifacts?.find((artifact) => {
@@ -220,11 +235,33 @@ const getTaskArtifacts = (
       );
       return artifactEvent && artifact.getType() === data.schemaTitle;
     });
+    const outputArtifacts =
+      runtimeTask?.outputs?.artifacts?.find((output) => output.artifact_key === artifactKey)
+        ?.artifacts ?? [];
+    const resource =
+      data.schemaTitle === ArtifactType.METRICS
+        ? combineMetricArtifacts(outputArtifacts)
+        : outputArtifacts[0];
+    const producerStatus = runtimeTask
+      ? {
+          startTime: runtimeTask.create_time ?? '',
+          completeTime: runtimeTask.end_time,
+          state: taskStateToNodeState(runtimeTask.state),
+          taskId: runtimeTask.task_id,
+        }
+      : undefined;
 
     return createArtifactNode(
       idForTaskArtifact(groupId, taskId, artifactKey),
       artifactKey,
-      getArtifactPipelineTask(artifactKey, data, artifactData),
+      getArtifactPipelineTask(
+        artifactKey,
+        data,
+        artifactData,
+        resource,
+        producerStatus,
+        data.schemaTitle === ArtifactType.METRICS ? outputArtifacts : undefined,
+      ),
       data.schemaTitle,
       [taskId],
     );
@@ -356,6 +393,8 @@ const getNodesForTasks = (
       componentRef,
       componentArtifactMap,
       mlmd,
+      tasks,
+      allTasks,
     );
     if (artifactNodes.length) {
       nodes.push(...artifactNodes);

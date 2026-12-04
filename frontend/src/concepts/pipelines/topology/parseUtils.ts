@@ -493,6 +493,52 @@ export const tasksInScope = (tasks: PipelineTaskKF[], parentTaskId?: string): Pi
   return tasks.filter((task) => task.parent_task_id === parentTaskId || childIds.has(task.task_id));
 };
 
+const taskNamedInScope = (
+  tasks: PipelineTaskKF[],
+  parent: PipelineTaskKF | undefined,
+  name: string,
+): PipelineTaskKF | undefined => findTaskForSpec(name, name, tasksInScope(tasks, parent?.task_id));
+
+/**
+ * Graph ids prefix each scope with `~` and append `-iteration-{index}` for a
+ * ParallelFor copy. Direct-child lookup misses a task nested under that copy.
+ * Walk the id from the root so each copy keeps its own task.
+ */
+export const runtimeTaskForGraphId = (
+  nodeId: string,
+  tasks: PipelineTaskKF[],
+): PipelineTaskKF | undefined => {
+  const segments = nodeId.split('~').filter((segment) => segment);
+  let current: PipelineTaskKF | undefined;
+  for (const segment of segments) {
+    const exact = taskNamedInScope(tasks, current, segment);
+    if (exact) {
+      current = exact;
+      continue;
+    }
+    // The segment names the task already selected, and that task has no same-named child.
+    if (current?.name === segment) {
+      continue;
+    }
+    const iteration = /^(.+)-iteration-(\d+)$/.exec(segment);
+    if (!iteration) {
+      return undefined;
+    }
+    const loopName = iteration[1];
+    const loop =
+      taskNamedInScope(tasks, current, loopName) ??
+      (current?.name === loopName ? current : undefined);
+    const iterationTask = loop
+      ? findIterationTask(loop.task_id, Number(iteration[2]), tasks)
+      : undefined;
+    if (!iterationTask) {
+      return undefined;
+    }
+    current = iterationTask;
+  }
+  return current;
+};
+
 export const parseVolumeMounts = (
   platformSpec?: PlatformSpec,
   executorLabel?: string,
