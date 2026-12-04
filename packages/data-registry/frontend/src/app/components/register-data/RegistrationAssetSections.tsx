@@ -28,6 +28,13 @@ import { EditAssetFormData } from '~/app/schemas/editAsset.schema';
 import { RegisterDataFormData } from '~/app/schemas/registerData.schema';
 import { useLabels } from '~/app/hooks/useLabels';
 import { useDataRegistryTrackEvent } from '~/app/hooks/useDataRegistryTrackEvent';
+import { GuardedButton } from '~/app/components/AccessAction';
+import {
+  canManageRegistryResources,
+  registryAccessBlockReason,
+  registryPermissionTooltip,
+  type RegistryAccess,
+} from '~/app/utilities/access';
 import { DATA_REGISTRY_EVENT_NAMES } from '~/app/utilities/tracking';
 import {
   DEFAULT_FORMATS,
@@ -264,17 +271,41 @@ export const RegistrationAssetFormatSection: React.FC<EditModeProps> = ({
 type RegistrationOrganizationSectionProps = EditModeProps & {
   project: string;
   collections?: string[];
+  access: RegistryAccess;
   onManageCollections?: () => void;
   onManageLabels?: () => void;
+  onCreatedLabelsChange?: (labels: string[]) => void;
 };
 
 export const RegistrationOrganizationSection: React.FC<RegistrationOrganizationSectionProps> = ({
   project,
   collections = [],
+  access,
   isEditMode = false,
   onManageCollections,
   onManageLabels,
+  onCreatedLabelsChange,
 }) => {
+  const createCollectionReason = registryAccessBlockReason(
+    access,
+    access.create,
+    registryPermissionTooltip('create', 'a collection'),
+  );
+  const createLabelReason = registryAccessBlockReason(
+    access,
+    access.create,
+    registryPermissionTooltip('create', 'a label'),
+  );
+  const manageCollectionsReason = registryAccessBlockReason(
+    access,
+    canManageRegistryResources(access),
+    registryPermissionTooltip('manage', 'collections'),
+  );
+  const manageLabelsReason = registryAccessBlockReason(
+    access,
+    canManageRegistryResources(access),
+    registryPermissionTooltip('manage', 'labels'),
+  );
   const {
     control,
     formState: { errors },
@@ -298,6 +329,12 @@ export const RegistrationOrganizationSection: React.FC<RegistrationOrganizationS
   if (labelIdsRef.current.length > labels.length) {
     labelIdsRef.current.length = labels.length;
   }
+
+  const onCreatedLabelsChangeRef = React.useRef(onCreatedLabelsChange);
+  onCreatedLabelsChangeRef.current = onCreatedLabelsChange;
+  React.useEffect(() => {
+    onCreatedLabelsChangeRef.current?.(createdLabels);
+  }, [createdLabels]);
 
   const labelOptions = React.useMemo<TypeaheadSelectOption[]>(
     () =>
@@ -343,14 +380,15 @@ export const RegistrationOrganizationSection: React.FC<RegistrationOrganizationS
       >
         <Content component="p">
           Organize this data into a collection.{' '}
-          <Button
+          <GuardedButton
             variant="link"
             isInline
+            reason={onManageCollections ? manageCollectionsReason : undefined}
             isDisabled={!onManageCollections}
-            onClick={onManageCollections}
+            onClick={() => onManageCollections?.()}
           >
             Manage collections
-          </Button>
+          </GuardedButton>
         </Content>
         {isEditMode ? (
           <TextInput
@@ -370,7 +408,9 @@ export const RegistrationOrganizationSection: React.FC<RegistrationOrganizationS
                 onSelect={(_event, value) => {
                   if (value === '__create_new__') {
                     setIsCollectionOpen(false);
-                    onManageCollections?.();
+                    if (!createCollectionReason) {
+                      onManageCollections?.();
+                    }
                     return;
                   }
                   const newCollection = String(value);
@@ -406,10 +446,20 @@ export const RegistrationOrganizationSection: React.FC<RegistrationOrganizationS
                       {collection}
                     </SelectOption>
                   ))}
-                  <SelectOption key="__create_new__" value="__create_new__">
-                    <Button variant="link" isInline icon={<PlusCircleIcon />}>
+                  <SelectOption
+                    key="__create_new__"
+                    value="__create_new__"
+                    isDisabled={Boolean(createCollectionReason)}
+                  >
+                    <GuardedButton
+                      variant="link"
+                      isInline
+                      icon={<PlusCircleIcon />}
+                      reason={createCollectionReason}
+                      onClick={() => onManageCollections?.()}
+                    >
                       Create new collection
-                    </Button>
+                    </GuardedButton>
                   </SelectOption>
                 </SelectList>
               </Select>
@@ -428,9 +478,15 @@ export const RegistrationOrganizationSection: React.FC<RegistrationOrganizationS
       <FormGroup label="Labels" fieldId="data-labels" isStack className={styles.describedGroup}>
         <Content component="p">
           Optionally add labels to this data asset to make it easier to find later.{' '}
-          <Button variant="link" isInline isDisabled={!onManageLabels} onClick={onManageLabels}>
+          <GuardedButton
+            variant="link"
+            isInline
+            reason={onManageLabels ? manageLabelsReason : undefined}
+            isDisabled={!onManageLabels}
+            onClick={() => onManageLabels?.()}
+          >
             Manage labels
-          </Button>
+          </GuardedButton>
           .
         </Content>
         {labels.map((label, index) => (
@@ -444,7 +500,7 @@ export const RegistrationOrganizationSection: React.FC<RegistrationOrganizationS
               <TypeaheadSelect
                 selectOptions={labelOptions}
                 selected={label}
-                isCreatable
+                isCreatable={!createLabelReason}
                 isRequired={false}
                 placeholder="e.g. gold, team a"
                 createOptionMessage={(newValue) => `Create "${newValue}"`}

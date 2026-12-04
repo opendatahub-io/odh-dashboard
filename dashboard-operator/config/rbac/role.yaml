@@ -90,12 +90,10 @@ rules:
       - routes/custom-host
     verbs:
       - create
-  # RBAC resources
+  # Namespaced RBAC resources
   - apiGroups:
       - rbac.authorization.k8s.io
     resources:
-      - clusterroles
-      - clusterrolebindings
       - roles
       - rolebindings
     verbs:
@@ -105,6 +103,92 @@ rules:
       - create
       - update
       - patch
+      - delete
+  # The controller cache lists and watches cluster RBAC by label.
+  - apiGroups:
+      - rbac.authorization.k8s.io
+    resources:
+      - clusterroles
+      - clusterrolebindings
+    verbs:
+      - get
+      - list
+      - watch
+  # Server-side apply authorizes creation using the name in the PATCH URL.
+  # A collection POST has no authorization name and is denied by these rules.
+  - apiGroups:
+      - rbac.authorization.k8s.io
+    resources:
+      - clusterroles
+    resourceNames:
+      - aggregate-agent-sandbox-permissions
+      - aggregate-hardware-profiles-permissions
+      - fetch-ray-dashboard-gatewayconfig
+      - maas-portal
+      - odh-dashboard
+      - odh-dashboard-agent-ops
+      - odh-dashboard-automl
+      - odh-dashboard-autorag
+      - odh-dashboard-data-connect-hub-ui
+      - odh-dashboard-data-registry-ui
+      - odh-dashboard-eval-hub
+      - odh-dashboard-gen-ai
+      - odh-dashboard-maas
+      - odh-dashboard-mlflow
+      - odh-dashboard-model-registry
+      - odh-dashboard-notebooks
+      - rhods-dashboard
+    verbs:
+      - create
+      - patch
+      - delete
+  - apiGroups:
+      - rbac.authorization.k8s.io
+    resources:
+      - clusterrolebindings
+    resourceNames:
+      - fetch-ray-dashboard-gatewayconfig
+      - maas-portal
+      - odh-dashboard
+      - odh-dashboard-agent-ops
+      - odh-dashboard-auth-delegator
+      - odh-dashboard-automl
+      - odh-dashboard-autorag
+      - odh-dashboard-data-connect-hub-ui
+      - odh-dashboard-data-registry-ui
+      - odh-dashboard-eval-hub
+      - odh-dashboard-gen-ai
+      - odh-dashboard-maas
+      - odh-dashboard-mlflow
+      - odh-dashboard-model-registry
+      - odh-dashboard-notebooks
+      - rhods-dashboard
+      - rhods-dashboard-auth-delegator
+    verbs:
+      - create
+      - patch
+      - delete
+  # Delete-only permissions for retired Dashboard and MaaS Portal RBAC.
+  - apiGroups:
+      - rbac.authorization.k8s.io
+    resources:
+      - clusterroles
+    resourceNames:
+      - dsg-cluster-roles
+      - maas-consumer-portal
+      - odh-dashboard-modules
+    verbs:
+      - delete
+  - apiGroups:
+      - rbac.authorization.k8s.io
+    resources:
+      - clusterrolebindings
+    resourceNames:
+      - maas-consumer-portal
+      - odh-dashboard-modules
+      - odh-dashboard-monitoring
+      - rhods-dashboard-monitoring
+    verbs:
       - delete
   # PodDisruptionBudgets for core dashboard availability
   - apiGroups:
@@ -236,7 +320,7 @@ rules:
       - watch
   # OLM v1 resources for platform detection (ClusterExtension/ClusterCatalog).
   # Read by odh-platform-utilities DetectPlatform() (v0.4.0+): clustercatalogs for the
-  # managed-RHOAI ClusterCatalog lookup and clusterextensions for the rhods-operator install
+  # RHOAI ClusterCatalog lookup and clusterextensions for the rhods-operator install
   # check. No first-party operator code reads these directly.
   - apiGroups:
       - olm.operatorframework.io

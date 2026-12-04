@@ -37,6 +37,7 @@ model-serving defines extension points that platform packages implement.
 |---|---|
 | `model-serving.platform` | Registers a serving platform with ID, project requirements, enable card text, and deployed models view |
 | `model-serving.platform/watch-deployments` | Watch hook returning `[deployments, loaded, errors]` for a platform |
+| `model-serving.platform/events-discovery` | Provides a platform ID, model label selector, and controller resource descriptors for the status modal's Events log. Each descriptor specifies whether to apply the selector or watch the kind across the namespace. The modal combines those candidates with Pods from the existing deployment watch and resolves Event sources by owner UID. |
 | `model-serving.platform/fetch-deployment-status` | Fetch a single deployment by name and namespace |
 | `model-serving.platform/exclude-deployment` | Filter resources from another platform's listing to prevent duplicates |
 | `model-serving.platform/delete-deployment` | Delete deployment action and modal per platform |
@@ -165,6 +166,10 @@ wizard support until those host integrations are implemented and verified.
 | Zero imports from `@odh-dashboard/model-registry` | Clean |
 | Standalone MF build | Working (`remoteEntry.js` + `mf-manifest.json` produced) |
 | Host removal without breaking other packages | Not yet achieved — `frontend/src/` has legacy imports (hybrid mode) |
+
+## Container Logs
+
+The deployment status modal uses the serving platform's existing project Pod watch (`Deployment.podDiscovery`) to offer model-associated Pods without another Pod watch. The Container logs tab checks namespaced `get pods/log` access and fetches one bounded snapshot for the selected Pod and regular or init container through the Kubernetes proxy. Users can switch between current and previous container instances and refresh manually. The tab does not stream logs or retrieve logs from deleted Pods.
 
 ## Known Issues / Gotchas
 

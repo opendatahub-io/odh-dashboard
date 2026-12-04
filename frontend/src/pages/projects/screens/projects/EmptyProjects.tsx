@@ -29,6 +29,7 @@ const EmptyProjects: React.FC<EmptyProjectsProps> = ({
               </Button>
             ) : (
               <NewProjectButton
+                allowCreate
                 onProjectCreated={(projectName) => navigate(`/projects/${projectName}`)}
               />
             )}

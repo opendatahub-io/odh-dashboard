@@ -1,4 +1,11 @@
-import { is503Error, is403Error, isConflictError, isConnectionError } from '~/app/api/dataRegistry';
+import {
+  DataRegistryApiError,
+  is503Error,
+  is403Error,
+  isConflictError,
+  isConnectionError,
+  isNotFoundError,
+} from '~/app/api/dataRegistry';
 
 describe('Error type guards', () => {
   describe('is503Error', () => {
@@ -33,6 +40,15 @@ describe('Error type guards', () => {
       const error = new Error('Network error');
       expect(is403Error(error)).toBe(false);
     });
+
+    it('prefers a numeric status over a message that looks like another failure', () => {
+      const forbidden = new DataRegistryApiError('Error communicating with server', 403);
+      expect(is403Error(forbidden)).toBe(true);
+      expect(isConnectionError(forbidden)).toBe(false);
+      expect(is403Error(new DataRegistryApiError('Failed to fetch', 403))).toBe(true);
+      expect(is503Error({ status: 503, message: 'Access forbidden' })).toBe(true);
+      expect(is403Error({ status: 503, message: 'Access forbidden' })).toBe(false);
+    });
   });
 
   describe('isConnectionError', () => {
@@ -64,6 +80,17 @@ describe('Error type guards', () => {
       expect(isConnectionError('not an error')).toBe(false);
       expect(isConnectionError(null)).toBe(false);
       expect(isConnectionError(undefined)).toBe(false);
+    });
+  });
+
+  describe('isNotFoundError', () => {
+    it('returns true for a 404 status in the message', () => {
+      expect(isNotFoundError(new Error('status code 404: Not Found'))).toBe(true);
+    });
+
+    it('returns false for other statuses', () => {
+      expect(isNotFoundError(new Error('status code 403: Forbidden'))).toBe(false);
+      expect(isNotFoundError(new Error('does not exist'))).toBe(false);
     });
   });
 

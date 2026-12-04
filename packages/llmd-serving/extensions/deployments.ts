@@ -105,6 +105,46 @@ export const lifecycleExtensions: LLMDServingExtension[] = [
     },
   },
   {
+    type: 'model-serving.platform/events-discovery',
+    flags: { required: [SupportedArea.LLMD_SERVING] },
+    properties: {
+      platform: SupportedArea.LLMD_SERVING,
+      modelNameLabel: 'app.kubernetes.io/name',
+      additionalLabels: { 'app.kubernetes.io/part-of': 'llminferenceservice' },
+      resources: [
+        {
+          apiGroup: 'apps',
+          apiVersion: 'v1',
+          kind: 'Deployment',
+          plural: 'deployments',
+          scope: 'model',
+        },
+        {
+          apiGroup: 'apps',
+          apiVersion: 'v1',
+          kind: 'ReplicaSet',
+          plural: 'replicasets',
+          scope: 'model',
+        },
+        {
+          apiGroup: 'leaderworkerset.x-k8s.io',
+          apiVersion: 'v1',
+          kind: 'LeaderWorkerSet',
+          plural: 'leaderworkersets',
+          scope: 'model',
+        },
+        {
+          apiGroup: 'apps',
+          apiVersion: 'v1',
+          kind: 'StatefulSet',
+          plural: 'statefulsets',
+          // These carry LeaderWorkerSet labels, not the model labels used for the other lists.
+          scope: 'namespace',
+        },
+      ],
+    },
+  },
+  {
     type: 'model-serving.platform/watch-deployments',
     properties: {
       platform: SupportedArea.LLMD_SERVING,
