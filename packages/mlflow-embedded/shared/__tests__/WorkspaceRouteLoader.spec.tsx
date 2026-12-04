@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { render, screen } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { ProjectsContext } from '@odh-dashboard/ui-core/context/ProjectsContext';
 import type { ProjectKind } from '@odh-dashboard/k8s-core';
 import { useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
@@ -107,6 +107,16 @@ const renderLoader = (
       </ProjectsContext.Provider>
     </MemoryRouter>,
   );
+
+const LocationProbe: React.FC = () => {
+  const location = useLocation();
+  return (
+    <div data-testid="location">
+      {location.pathname}
+      {location.search}
+    </div>
+  );
+};
 
 const renderWithoutProjects = (
   props: Pick<
@@ -305,6 +315,44 @@ describe('WorkspaceRouteLoader', () => {
       expect(screen.getByText('Project not found')).toBeInTheDocument();
       expect(screen.getByTestId('invalid-project')).toHaveTextContent(
         'Project missing was not found.',
+      );
+    });
+
+    it('should preserve a requested detail route and version when adding the active workspace', () => {
+      render(
+        <MemoryRouter initialEntries={['/ai-hub/skills/@acme/code-review?version=2']}>
+          <ProjectsContext.Provider
+            value={{
+              projects,
+              modelServingProjects: projects,
+              nonActiveProjects: [],
+              preferredProject: projects[0],
+              updatePreferredProject: jest.fn(),
+              waitForProject: () => Promise.resolve(),
+              loaded: true,
+              loadError: undefined,
+            }}
+          >
+            <WorkspaceRouteLoader
+              title="Skills"
+              getRedirectPath={getRedirectPath}
+              getWorkspaceRedirectPath={(projectName, location) => {
+                const params = new URLSearchParams(location.search);
+                params.set('workspace', projectName);
+                return `${location.pathname}?${params.toString()}${location.hash}`;
+              }}
+              noProjectsMessage="Create a project"
+              noProjectsTestId="no-projects"
+              PageComponent={() => <div data-testid="page" />}
+            />
+            <LocationProbe />
+          </ProjectsContext.Provider>
+        </MemoryRouter>,
+      );
+
+      expect(screen.queryByTestId('workspace-loading')).not.toBeInTheDocument();
+      expect(screen.getByTestId('location')).toHaveTextContent(
+        '/ai-hub/skills/@acme/code-review?version=2&workspace=project-a',
       );
     });
 

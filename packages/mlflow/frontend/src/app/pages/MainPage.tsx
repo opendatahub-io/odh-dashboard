@@ -25,7 +25,10 @@ import {
   updateProjectQueryParam,
   useWorkingProjectRouteSync,
 } from '@odh-dashboard/plugin-core/routing';
-import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
+import {
+  useWorkingProject,
+  WorkingProjectStatusValue,
+} from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import {
   MlflowExperimentSelector,
   type MlflowExperiment,
@@ -66,6 +69,7 @@ const MainPage: React.FC = () => {
   const {
     activeProject,
     projects: workingProjects,
+    status: workingProjectStatus,
     selectProject,
     registerProjectRouteSync,
   } = useWorkingProject();
@@ -99,8 +103,11 @@ const MainPage: React.FC = () => {
 
   const hasInvalidWorkspace =
     isUnifiedProjectSelectorEnabled &&
+    workingProjectStatus !== WorkingProjectStatusValue.Loading &&
     routeWorkspace &&
     !workingProjects.some(({ name }) => name === routeWorkspace);
+  const workingProjectsLoading =
+    isUnifiedProjectSelectorEnabled && workingProjectStatus === WorkingProjectStatusValue.Loading;
   const filter = appliedFilter || undefined;
   const setWorkspaceSearchParam = React.useCallback(
     (value: string) => {
@@ -175,7 +182,7 @@ const MainPage: React.FC = () => {
           }
         />
       }
-      loaded
+      loaded={!workingProjectsLoading}
       provideChildrenPadding
       removeChildrenTopPadding
     >

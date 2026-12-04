@@ -10,7 +10,11 @@ describe('useTrackWorkingProjectChange', () => {
     jest.clearAllMocks();
   });
 
-  const renderProjectHook = (initialProps: { enabled: boolean; projectName?: string }) =>
+  const renderProjectHook = (initialProps: {
+    enabled: boolean;
+    projectName?: string;
+    routeProjectName?: string;
+  }) =>
     renderHook(
       (props: typeof initialProps) =>
         useTrackWorkingProjectChange({
@@ -37,6 +41,30 @@ describe('useTrackWorkingProjectChange', () => {
 
     expect(trackEvent).toHaveBeenCalledTimes(1);
     expect(trackEvent).toHaveBeenCalledWith('Project switched', { projectName: 'project-b' });
+  });
+
+  it('should not track the project change caused by URL synchronization', () => {
+    const hook = renderProjectHook({
+      enabled: true,
+      projectName: 'project-a',
+      routeProjectName: 'project-b',
+    });
+
+    hook.rerender({
+      enabled: true,
+      projectName: 'project-b',
+      routeProjectName: 'project-b',
+    });
+
+    expect(trackEvent).not.toHaveBeenCalled();
+
+    hook.rerender({
+      enabled: true,
+      projectName: 'project-c',
+      routeProjectName: 'project-b',
+    });
+
+    expect(trackEvent).toHaveBeenCalledWith('Project switched', { projectName: 'project-c' });
   });
 
   it('should not track project changes while disabled', () => {

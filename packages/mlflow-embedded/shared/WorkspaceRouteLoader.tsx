@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { Navigate, useSearchParams } from 'react-router-dom';
+import { Navigate, useLocation, useSearchParams, type Location } from 'react-router-dom';
 import { ApplicationsPage } from '@odh-dashboard/ui-core';
 import { ProjectsContext } from '@odh-dashboard/ui-core/context/ProjectsContext';
 import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
@@ -26,6 +26,7 @@ type ApplicationPageRenderState = Pick<
 interface WorkspaceRouteLoaderProps {
   title: React.ReactNode;
   getRedirectPath: (namespace: string) => string;
+  getWorkspaceRedirectPath?: (namespace: string, location: Location) => string;
   getNoProjectsRedirectPath?: (namespace: string) => string;
   noProjectsMessage: string;
   noProjectsTestId: string;
@@ -35,12 +36,14 @@ interface WorkspaceRouteLoaderProps {
 const WorkspaceRouteLoader: React.FC<WorkspaceRouteLoaderProps> = ({
   title,
   getRedirectPath,
+  getWorkspaceRedirectPath,
   getNoProjectsRedirectPath = getRedirectPath,
   noProjectsMessage,
   noProjectsTestId,
   PageComponent,
 }) => {
   const [searchParams] = useSearchParams();
+  const location = useLocation();
   const namespace = searchParams.get(WORKSPACE_QUERY_PARAM);
   const isUnifiedProjectSelectorEnabled = useIsAreaAvailable(
     SupportedArea.UNIFIED_PROJECT_SELECTOR,
@@ -55,6 +58,13 @@ const WorkspaceRouteLoader: React.FC<WorkspaceRouteLoaderProps> = ({
   const { available: mlflowAvailable, loaded: mlflowLoaded } = useIsMlflowCRAvailable();
   const storedProject = getStoredPreferredProject(projects);
   const routeProjects = isUnifiedProjectSelectorEnabled ? workingProjects : projects;
+  const getWorkspaceRedirect = React.useCallback(
+    (projectName: string): string =>
+      getWorkspaceRedirectPath
+        ? getWorkspaceRedirectPath(projectName, location)
+        : getRedirectPath(projectName),
+    [getRedirectPath, getWorkspaceRedirectPath, location],
+  );
 
   const getProjectLocation = React.useCallback(
     (projectName: string) => toProjectRouteLocation(getRedirectPath(projectName)),
@@ -106,11 +116,13 @@ const WorkspaceRouteLoader: React.FC<WorkspaceRouteLoaderProps> = ({
 
     renderStateProps = {
       empty: true,
-      emptyStatePage: <InvalidProject namespace={namespace} getRedirectPath={getRedirectPath} />,
+      emptyStatePage: (
+        <InvalidProject namespace={namespace} getRedirectPath={getWorkspaceRedirect} />
+      ),
     };
   } else {
     if (redirectProjectName) {
-      return <Navigate to={getRedirectPath(redirectProjectName)} replace />;
+      return <Navigate to={getWorkspaceRedirect(redirectProjectName)} replace />;
     }
 
     renderStateProps = noProjectsState;

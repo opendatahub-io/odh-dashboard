@@ -4,7 +4,10 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
-import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
+import {
+  useWorkingProject,
+  WorkingProjectStatusValue,
+} from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import { useNamespaceSelectorWithPersistence } from '~/app/hooks/useNamespaceSelectorWithPersistence';
 import MainPage from '~/app/pages/MainPage';
 
@@ -14,6 +17,7 @@ jest.mock('@odh-dashboard/plugin-core/areas', () => ({
 }));
 jest.mock('@odh-dashboard/ui-core/context/WorkingProjectContext', () => ({
   useWorkingProject: jest.fn(),
+  WorkingProjectStatusValue: { Loading: 'loading' },
 }));
 jest.mock('~/app/hooks/useNamespaceSelectorWithPersistence', () => ({
   useNamespaceSelectorWithPersistence: jest.fn(),
@@ -63,8 +67,8 @@ describe('MainPage', () => {
     mockUseWorkingProject.mockReturnValue({
       activeProject: { name: 'project-a' },
       projects: [{ name: 'project-a' }],
-      selectProject: jest.fn(),
       status: 'listed',
+      selectProject: jest.fn(),
     } as ReturnType<typeof useWorkingProject>);
     mockUseNamespaceSelector.mockReturnValue(legacyNamespaces);
   });
@@ -84,6 +88,23 @@ describe('MainPage', () => {
     await waitFor(() =>
       expect(screen.getByTestId('location')).toHaveTextContent('/main-view?workspace=project-a'),
     );
+  });
+
+  it('should wait for UPS projects to load before showing an invalid workspace', () => {
+    mockUseWorkingProject.mockReturnValue({
+      activeProject: null,
+      projects: [],
+      status: WorkingProjectStatusValue.Loading,
+      selectProject: jest.fn(),
+    } as ReturnType<typeof useWorkingProject>);
+
+    render(
+      <MemoryRouter initialEntries={['/main-view?workspace=project-b']}>
+        <MainPage />
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByText('Project project-b was not found.')).not.toBeInTheDocument();
   });
 
   it('should use the legacy workspace and render the legacy selector when UPS is disabled', async () => {

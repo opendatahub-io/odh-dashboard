@@ -93,6 +93,7 @@ const MlflowExperimentsPage: React.FC<MlflowExperimentsPageProps> = ({
 
   useTrackWorkingProjectChange({
     projectName: activeProject?.name,
+    routeProjectName: routeWorkspace || undefined,
     enabled: isUnifiedProjectSelectorEnabled,
     trackEvent,
     eventName: MlflowTrackingEvents.PROJECT_SWITCHED,
@@ -160,12 +161,12 @@ const MlflowExperimentsPage: React.FC<MlflowExperimentsPageProps> = ({
         ) : undefined
       }
       headerContent={
-        <Flex
-          alignItems={{ default: 'alignItemsCenter' }}
-          justifyContent={{ default: 'justifyContentSpaceBetween' }}
-        >
-          <FlexItem>
-            {!isUnifiedProjectSelectorEnabled ? (
+        !isUnifiedProjectSelectorEnabled ? (
+          <Flex
+            alignItems={{ default: 'alignItemsCenter' }}
+            justifyContent={{ default: 'justifyContentSpaceBetween' }}
+          >
+            <FlexItem>
               <PipelineCoreProjectSelector
                 getRedirectPath={getRedirectPath}
                 queryParamNamespace={WORKSPACE_QUERY_PARAM}
@@ -175,18 +176,27 @@ const MlflowExperimentsPage: React.FC<MlflowExperimentsPageProps> = ({
                   })
                 }
               />
-            ) : null}
-          </FlexItem>
-          {mlflowAvailable && (
-            <FlexItem>
-              <LaunchMlflowButton
-                testId="mlflow-embedded-jump-link"
-                section={launchSection}
-                workspace={workspace}
-              />
             </FlexItem>
-          )}
-        </Flex>
+            {mlflowAvailable && (
+              <FlexItem>
+                <LaunchMlflowButton
+                  testId="mlflow-embedded-jump-link"
+                  section={launchSection}
+                  workspace={workspace}
+                />
+              </FlexItem>
+            )}
+          </Flex>
+        ) : undefined
+      }
+      headerAction={
+        isUnifiedProjectSelectorEnabled && mlflowAvailable ? (
+          <LaunchMlflowButton
+            testId="mlflow-embedded-jump-link"
+            section={launchSection}
+            workspace={workspace}
+          />
+        ) : undefined
       }
       keepBodyWrapper={false}
     >

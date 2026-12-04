@@ -21,6 +21,12 @@ jest.mock('react-router-dom', () => ({
 jest.mock('@module-federation/runtime', () => ({ loadRemote: jest.fn() }));
 
 let capturedWrapperProps: MlflowExperimentWrapperProps | undefined;
+let capturedPageProps:
+  | {
+      headerContent?: React.ReactNode;
+      headerAction?: React.ReactNode;
+    }
+  | undefined;
 jest.mock('@odh-dashboard/plugin-core', () => ({
   LazyCodeRefComponent: ({ props }: { props: MlflowExperimentWrapperProps }) => {
     capturedWrapperProps = props;
@@ -43,17 +49,23 @@ jest.mock('@odh-dashboard/ui-core', () => ({
     empty,
     emptyStatePage,
     headerContent,
+    headerAction,
   }: {
     children?: React.ReactNode;
     empty?: boolean;
     emptyStatePage?: React.ReactNode;
     headerContent?: React.ReactNode;
-  }) => (
-    <div>
-      {headerContent}
-      {empty ? emptyStatePage : children}
-    </div>
-  ),
+    headerAction?: React.ReactNode;
+  }) => {
+    capturedPageProps = { headerContent, headerAction };
+    return (
+      <div>
+        {headerContent}
+        {headerAction}
+        {empty ? emptyStatePage : children}
+      </div>
+    );
+  },
   ProjectObjectType: jest.requireActual<typeof import('@odh-dashboard/ui-core/design')>(
     '@odh-dashboard/ui-core/design',
   ).ProjectObjectType,
@@ -96,6 +108,7 @@ describe('MlflowExperimentsPage', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     capturedWrapperProps = undefined;
+    capturedPageProps = undefined;
     mockUseIsMlflowCRAvailable.mockReturnValue({ available: true, loaded: true, error: false });
     mockUseIsAreaAvailable.mockReturnValue({ status: false } as ReturnType<
       typeof useIsAreaAvailable
@@ -186,6 +199,21 @@ describe('MlflowExperimentsPage', () => {
     expect(tracking.trackEvent).toHaveBeenCalledWith('MLflow Project Switched', {
       projectName: 'other-project',
     });
+  });
+
+  it('should render the Launch MLflow link as a header action when UPS is enabled', () => {
+    mockUseIsAreaAvailable.mockReturnValue({ status: true } as ReturnType<
+      typeof useIsAreaAvailable
+    >);
+    mockUseWorkingProject.mockReturnValue({
+      activeProject: { name: 'my-project' },
+    } as ReturnType<typeof useWorkingProject>);
+
+    render(<MlflowExperimentsPage />);
+
+    expect(screen.getByTestId('mlflow-embedded-jump-link')).toBeInTheDocument();
+    expect(capturedPageProps?.headerContent).toBeUndefined();
+    expect(capturedPageProps?.headerAction).toBeDefined();
   });
 
   describe('onUnsupportedTab', () => {
