@@ -141,11 +141,8 @@ const DataLocationSection: React.FC<DataLocationSectionProps> = (props) => {
             <Content component="p">
               Select the connection in this project where the data is located.
             </Content>
-            <Flex
-              className={styles.connectionInputRow}
-              alignItems={{ default: 'alignItemsCenter' }}
-            >
-              <FlexItem className={styles.connectionSelect}>
+            <Flex alignItems={{ default: 'alignItemsCenter' }}>
+              <FlexItem flex={{ default: 'flex_1' }} className="pf-v6-u-min-width">
                 <Select
                   isOpen={isConnectionOpen}
                   selected={field.value}

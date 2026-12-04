@@ -1,6 +1,6 @@
 /* eslint-disable camelcase */
 import React from 'react';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import RegisterDataModal from '~/app/components/RegisterDataModal';
 import * as dataRegistryApi from '~/app/api/dataRegistry';
@@ -653,13 +653,15 @@ describe('RegisterDataModal', () => {
     expect(lateOnCreated).toBeDefined();
 
     await user.click(screen.getByText('Cancel'));
-    lateOnCreated?.(
-      {
-        metadata: { id: '550e8400-e29b-41d4-a716-446655440001' },
-        resource: { name: 'Late DCH connection', data_connection_type_id: 's3' },
-      },
-      'test-project',
-    );
+    await act(async () => {
+      await lateOnCreated?.(
+        {
+          metadata: { id: '550e8400-e29b-41d4-a716-446655440001' },
+          resource: { name: 'Late DCH connection', data_connection_type_id: 's3' },
+        },
+        'test-project',
+      );
+    });
 
     expect(screen.getByTestId('data-connection-toggle')).not.toHaveTextContent(
       'Late DCH connection',
