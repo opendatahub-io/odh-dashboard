@@ -97,6 +97,33 @@ func TestValidateInstalledDashboard(t *testing.T) {
 	}
 }
 
+func TestValidateExpectedSecretRBACTargets(t *testing.T) {
+	tests := []struct {
+		name, expected, notebooks, modelRegistry, wantErr string
+	}{
+		{name: "optional targets", expected: " "},
+		{name: "both present", expected: "notebooks, model-registry", notebooks: "workbenches", modelRegistry: "registries"},
+		{name: "only registry expected", expected: "model-registry", modelRegistry: "registries"},
+		{name: "notebooks missing", expected: "notebooks,model-registry", modelRegistry: "registries", wantErr: "spec.notebooksNamespace"},
+		{name: "registry missing", expected: "notebooks,model-registry", notebooks: "workbenches", wantErr: "spec.modelRegistryNamespace"},
+		{name: "unknown target", expected: "registry", wantErr: "invalid TEST_SECRET_RBAC_EXPECT_TARGETS entry"},
+		{name: "empty entry", expected: "notebooks,", notebooks: "workbenches", wantErr: "invalid TEST_SECRET_RBAC_EXPECT_TARGETS entry"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := validateExpectedSecretRBACTargets(tt.expected, dashboardv1alpha1.DashboardSpec{
+				NotebooksNamespace:     tt.notebooks,
+				ModelRegistryNamespace: tt.modelRegistry,
+			})
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+		})
+	}
+}
+
 func TestDiscoverPlatform(t *testing.T) {
 	tests := []struct {
 		name     string

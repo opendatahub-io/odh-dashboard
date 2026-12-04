@@ -54,6 +54,7 @@ import {
 import { ModelDeploymentState } from '@odh-dashboard/model-serving/shared';
 import DeploymentResourcesTab from './DeploymentResourcesTab';
 import DeploymentEventsTabContainer from './events/DeploymentEventsTabContainer';
+import DeploymentLogsTab from './logs/DeploymentLogsTab';
 import { isModelServingEventsDiscovery } from '../../../extension-points';
 import {
   DeploymentTrackingEvent,
@@ -218,6 +219,7 @@ const ConditionsProgressStepper: React.FC<{
 const PROGRESS_TAB = 'progress';
 const RESOURCES_TAB = 'resources';
 const EVENTS_TAB = 'events';
+const LOGS_TAB = 'logs';
 
 const DeploymentProgressDisclaimer: React.FC = () => (
   <HelperText data-testid="deployment-status-progress-disclaimer">
@@ -272,6 +274,13 @@ const DeploymentStatusModal: React.FC<DeploymentStatusModalProps> = ({
     isKueueFeatureEnabled && isProjectKueueEnabled && canViewClusterQueue,
   );
 
+  const showLogsTab = deployment.podDiscovery !== undefined;
+  const logsIdentity = JSON.stringify([
+    deployment.modelServingPlatformId,
+    namespace,
+    deployment.model.metadata.name,
+    deployment.model.metadata.uid,
+  ]);
   const [activeTab, setActiveTab] = React.useState<string>(PROGRESS_TAB);
   const eventDiscovery = useExtensions(isModelServingEventsDiscovery).find(
     ({ properties }) => properties.platform === deployment.modelServingPlatformId,
@@ -319,10 +328,13 @@ const DeploymentStatusModal: React.FC<DeploymentStatusModalProps> = ({
   );
 
   React.useEffect(() => {
-    if (!showResourcesTab && activeTab === RESOURCES_TAB) {
+    if (
+      (!showResourcesTab && activeTab === RESOURCES_TAB) ||
+      (!showLogsTab && activeTab === LOGS_TAB)
+    ) {
       setActiveTab(PROGRESS_TAB);
     }
-  }, [showResourcesTab, activeTab]);
+  }, [showResourcesTab, showLogsTab, activeTab]);
 
   return (
     <Modal
@@ -346,7 +358,7 @@ const DeploymentStatusModal: React.FC<DeploymentStatusModalProps> = ({
                 stoppedStates={deployment.status?.stoppedStates}
                 kueueStatus={deployment.status?.kueueStatus}
                 isCompact
-                variant="outline"
+                variant="filled"
               />
             </FlexItem>
           </Flex>
@@ -384,10 +396,15 @@ const DeploymentStatusModal: React.FC<DeploymentStatusModalProps> = ({
                   data-testid="deployment-status-events-tab"
                 />
               )}
+              {showLogsTab && (
+                <Tab eventKey={LOGS_TAB} title={<TabTitleText>Container logs</TabTitleText>} />
+              )}
             </Tabs>
           </StackItem>
           <StackItem hidden={eventsVisible}>
-            {showResourcesTab && activeTab === RESOURCES_TAB && namespace ? (
+            {showLogsTab && activeTab === LOGS_TAB ? (
+              <DeploymentLogsTab key={logsIdentity} deployment={deployment} />
+            ) : showResourcesTab && activeTab === RESOURCES_TAB && namespace ? (
               <DeploymentResourcesTab
                 localQueueName={localQueueName}
                 namespace={namespace}

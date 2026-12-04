@@ -86,8 +86,9 @@ export const verifyMaaSModelInferenceUsingCopiedApiKeyFromModal = (
  * Asserts the model returns 403 using apiKey (after the key was revoked in the UI).
  *
  * @param getModelName Same deferred getter as {@link verifyMaaSModelInferenceUsingCopiedApiKeyFromModal}.
- * @param inferenceOptions Optional `maxAttempts` / `retryIntervalMs` / `apiPath`
- * (e.g. 503 while gateway catches up; 403 is not retried).
+ * @param inferenceOptions Optional `maxAttempts` / `retryIntervalMs` / `apiPath`.
+ * A 200 right after revocation is retried (the revocation may take ~60s to propagate to the
+ * gateway), polling for the expected 403 within a ~3-minute window by default.
  */
 export const verifyMaaSModelInferenceUsingRevokedApiKey = (
   projectName: string,
@@ -96,17 +97,21 @@ export const verifyMaaSModelInferenceUsingRevokedApiKey = (
   inferenceOptions: VerifyMaaSModelInferencingOptions = {},
 ): Cypress.Chainable<MaaSModelInferencingResult> => {
   const modelName = getModelName().trim();
-  return verifyMaaSModelInferencing(modelName, projectName, apiKey, inferenceOptions).then(
-    (result) => {
-      const { response } = result;
-      expect(response.status).to.equal(403);
-      return cy
-        .log(`Response status: ${response.status}`)
-        .log(`❌ Inference with the model using the revoked API key failed`)
-        .log(`❌ Response body: ${JSON.stringify(response.body)}`)
-        .then(() => result);
-    },
-  );
+  return verifyMaaSModelInferencing(modelName, projectName, apiKey, {
+    ...inferenceOptions,
+    // Retry on 200 so the check tolerates revocation propagation delay (RHAI-138828)
+    retryOnOk: true,
+    maxAttempts: inferenceOptions.maxAttempts ?? 18,
+    retryIntervalMs: inferenceOptions.retryIntervalMs ?? 10_000,
+  }).then((result) => {
+    const { response } = result;
+    expect(response.status).to.equal(403);
+    return cy
+      .log(`Response status: ${response.status}`)
+      .log(`❌ Inference with the model using the revoked API key failed`)
+      .log(`❌ Response body: ${JSON.stringify(response.body)}`)
+      .then(() => result);
+  });
 };
 
 export const verifyMaasModelExistsForUser = (

@@ -588,6 +588,8 @@ def normalize(result_path, side_dir, manifest_path, transcripts_dir):
     staged = load_manifest(manifest_path)
     transcripts = transcript_personas(transcripts_dir)
     notes = []
+    # Facts about the run that are not gaps in it, shown as plain sentences.
+    info_notes = []
 
     def side_file(name):
         """(parsed object or None, whether a file was there at all)."""
@@ -647,6 +649,10 @@ def normalize(result_path, side_dir, manifest_path, transcripts_dir):
             by_ref[f"{row['id']}-{position}"] = finding
             mine.append(finding)
         raised[row["id"]] = [dict(f) for f in mine]
+        review = envelope.get("review") if isinstance(envelope.get("review"), dict) else {}
+        usable, kept_count = review.get("usable_findings"), review.get("kept_findings")
+        if isinstance(usable, int) and isinstance(kept_count, int) and usable > kept_count:
+            info_notes.append(f"{row_label(row)} reported {usable} findings; the {kept_count} most severe were reviewed.")
 
     # Challenger audit.
     audit, audit_present = side_file("challenger")
@@ -664,6 +670,76 @@ def normalize(result_path, side_dir, manifest_path, transcripts_dir):
                 if action == "merged" and not isinstance(raw.get("merged_into"), dict):
                     action = "merged-survivor"
                 adjudicated.append((finding, action, text(raw.get("challenger_reason"))))
+
+    # The challenger writes its audit before it returns. When it then fails
+    # (it has a 900-second limit, and its answer for a large finding set is
+    # long), the orchestrator keeps the findings as raised and adds a failure
+    # finding, so every removed, justified, merged and downgraded decision
+    # would be lost although it is on disk. If the audit decides every finding
+    # it lists, apply it here.
+    audit_applied = False
+    if challenger_failed and adjudicated is not None and len(audit["as_raised"]) == len(audit["adjudicated"]):
+        identity = lambda f: (f["category"], f["file"], f.get("line"), f["description"])
+        place = lambda f: (f["category"], f["file"], f.get("line"))
+        pairs = []
+        for raw_in, raw_out in zip(audit["as_raised"], audit["adjudicated"]):
+            before = clean_finding(raw_in, strict=True)
+            after = clean_finding(raw_out, strict=True)
+            action = raw_out.get("challenger_action") if isinstance(raw_out, dict) else None
+            if before and after and action in CHALLENGER_ACTIONS:
+                target = raw_out.get("merged_into") if action == "merged" else None
+                pairs.append((before, after, action, target if isinstance(target, dict) else None))
+        # A finding counts as absorbed by a merge only when its merged_into
+        # names a finding the audit keeps and that finding is in the result.
+        # Anything else (an empty target, one that points nowhere or at a
+        # removed finding, or a survivor the agent left out of the result
+        # because it was below the posting threshold) leaves the finding
+        # standing.
+        in_result = {identity(f) for f in agent_findings}
+        survivors = {place(after) for before, after, action, target in pairs
+                     if action not in ("removed", "justified") and target is None
+                     and identity(before) in in_result}
+        decisions = {}
+        by_place = {}
+        for before, after, action, target in pairs:
+            absorbed = bool(target) and (
+                text(target.get("category")), text(target.get("file")) or "N/A",
+                positive_int(target.get("line")) or None) in survivors
+            decision = (action, after["severity"], absorbed)
+            decisions.setdefault(identity(before), decision)
+            by_place.setdefault(place(before), []).append(decision)
+
+        def decision_for(finding):
+            """The audit's decision on a result finding. The orchestrator can
+            reword a finding after the challenger saw it, so a finding whose
+            text is not in the audit takes the decision of the only audit
+            entry with its category, file and line. Undecided findings stand."""
+            if identity(finding) in decisions:
+                return decisions[identity(finding)]
+            same_place = by_place.get(place(finding)) or []
+            return same_place[0] if len(same_place) == 1 else None
+
+        matched = [f for f in agent_findings if decision_for(f)]
+        if decisions and len(decisions) == len(audit["as_raised"]) and matched:
+            decided = []
+            for finding in agent_findings:
+                if is_challenger_failure(finding):
+                    continue
+                action, severity, absorbed = decision_for(finding) or ("kept", finding["severity"], False)
+                if action in ("removed", "justified") or absorbed:
+                    continue
+                lower = SEVERITIES.index(severity) > SEVERITIES.index(finding["severity"])
+                higher = SEVERITIES.index(severity) < SEVERITIES.index(finding["severity"])
+                # A merge keeps the higher severity of its inputs, so the
+                # survivor takes the audit's severity when the absorbed
+                # finding was the more severe one.
+                if (action == "downgraded" and lower) or (action == "merged" and higher):
+                    finding = dict(finding, severity=severity)
+                decided.append(finding)
+            agent_findings = decided
+            challenger_failed = False
+            audit_applied = True
+            notes.append("The challenger did not return in time, so its decisions were taken from the audit it had already written.")
 
     # Host adapter findings come back from the review through the relay
     # persona. Turn each one back into the adapter's finding, and work out
@@ -876,8 +952,24 @@ def normalize(result_path, side_dir, manifest_path, transcripts_dir):
         "raised": raised,
         "challenger": challenger,
     }
+    # Findings the challenger kept that the agent then left out of its result
+    # because they are below the posting threshold. Without this the
+    # challenger's "kept" count reads higher than the findings shown.
+    threshold = (os.environ.get("REVIEW_FINDING_SEVERITY_THRESHOLD") or "low").strip().lower()
+    if adjudicated is not None and threshold in SEVERITIES:
+        shown = {(f["category"], f["file"], f.get("line")) for f in agent_findings + host_findings}
+        hidden = sum(1 for finding, action, _ in adjudicated
+                     if action in ("kept", "downgraded", "merged-survivor")
+                     and SEVERITIES.index(finding["severity"]) > SEVERITIES.index(threshold)
+                     and (finding["category"], finding["file"], finding.get("line")) not in shown)
+        if hidden:
+            info_notes.append(
+                f"{hidden} finding{'s' if hidden != 1 else ''} the challenger kept "
+                f"{'are' if hidden != 1 else 'is'} below the `{threshold}` posting threshold and not shown.")
     if notes:
         out["inspected"] = {"could_not_verify": notes}
+    if info_notes:
+        out.setdefault("inspected", {})["summary"] = " ".join(info_notes)
     todo = build_todo(out, config_dir, {row["id"]: row_label(row) for row in registry})
     if todo:
         out["todo"] = todo
@@ -4784,6 +4876,101 @@ Draft202012Validator(json.load(open(sys.argv[1], encoding='utf-8'))).validate(js
      and .producers.challenger.status == "skipped"
      and (.inspected.could_not_verify | index("The relay that hands host adapter findings to the review did not return, so they are shown as reported."))
      and (.body | contains("host-findings") | not)'
+
+  # The challenger wrote its audit and then failed (timed out): its decisions
+  # are applied from the audit, and the failure finding goes.
+  norm_setup challenger-timeout
+  ct_a='{"severity":"high","category":"logic-error","file":"a.ts","line":3,"description":"False alarm.","actionable":true,"dimension":"correctness"}'
+  ct_b='{"severity":"high","category":"edge-case","file":"b.ts","line":4,"description":"Real but minor.","actionable":true,"dimension":"correctness"}'
+  ct_c='{"severity":"medium","category":"missing-test","file":"c.ts","line":5,"description":"Tests follow in another PR.","actionable":true,"dimension":"correctness"}'
+  ct_d='{"severity":"medium","category":"naming-convention","file":"d.ts","line":6,"description":"Stands as raised.","actionable":true,"dimension":"style-conventions"}'
+  ct_fail='{"severity":"low","category":"sub-agent-failure","file":"N/A","description":"The challenger sub-agent did not return findings: timed out after 900 seconds. Using pre-challenger finding set.","actionable":false}'
+  # The orchestrator reworded c after the challenger saw it; it is still
+  # matched by category, file and line.
+  jq --argjson f "[${ct_a},${ct_b},$(jq -c '.description = "Tests will follow in another PR."' <<<"${ct_c}"),${ct_d},${ct_fail}]" '.findings = $f' "${case_dir}/output/agent-result.json" > "${case_dir}/r.json" && mv "${case_dir}/r.json" "${case_dir}/output/agent-result.json"
+  jq -n --argjson a "${ct_a}" --argjson b "${ct_b}" --argjson c "${ct_c}" --argjson d "${ct_d}" \
+    '{as_raised: [$a, $b, $c, $d],
+      adjudicated: [
+        $a + {challenger_action: "removed", challenger_reason: "a.ts:3 already guards this."},
+        ($b | .severity = "low") + {challenger_action: "downgraded", challenger_reason: "Only a debug path."},
+        $c + {challenger_action: "justified", challenger_reason: "The PR Justifications name the follow-up PR."},
+        $d + {challenger_action: "kept", challenger_reason: "Confirmed."}]}' > "${case_dir}/output/odh/challenger.json"
+  norm_run
+  norm_expect "a challenger that failed after writing its audit still decides the findings" \
+    '([.findings[] | [.file, .severity, .category]] == [["b.ts","low","edge-case"],["d.ts","medium","naming-convention"]])
+     and (.producers.challenger | .status == "ran" and .input == 4 and .kept == 1 and .removed == 2 and .downgraded == 1)
+     and ([.producers.challenger.removed_findings[] | [.file, .challenger_action]] == [["a.ts","removed"],["c.ts","justified"]])
+     and (.inspected.could_not_verify | index("The challenger did not return in time, so its decisions were taken from the audit it had already written."))' \
+    'a\.ts:3 already guards this'
+  # An audit that does not decide every finding it lists is not applied.
+  jq '.adjudicated |= .[0:3]' "${case_dir}/output/odh/challenger.json" > "${case_dir}/c.json" && mv "${case_dir}/c.json" "${case_dir}/output/odh/challenger.json"
+  norm_run
+  norm_expect "an incomplete audit from a failed challenger is not applied" \
+    '([.findings[] | select(.category != "sub-agent-failure") | .file] == ["a.ts","b.ts","c.ts","d.ts"])
+     and .producers.challenger.status == "failed"
+     and ((.inspected.could_not_verify // []) | index("The challenger did not return in time, so its decisions were taken from the audit it had already written.") | not)'
+
+  # A merge in the audit: the absorbed finding goes and the survivor takes
+  # the higher severity, so a blocking finding merged into a minor one still
+  # blocks.
+  norm_setup challenger-timeout-merge
+  cm_low='{"severity":"low","category":"logic-error","file":"a.ts","line":3,"description":"The guard looks loose.","actionable":true,"dimension":"correctness"}'
+  cm_high='{"severity":"high","category":"logic-error","file":"a.ts","line":3,"description":"The guard lets an empty id through.","actionable":true,"dimension":"security"}'
+  cm_other='{"severity":"high","category":"edge-case","file":"b.ts","line":4,"description":"An empty list is not handled.","actionable":true,"dimension":"correctness"}'
+  jq --argjson f "[${cm_low},${cm_high},${cm_other},${ct_fail}]" '.findings = $f' "${case_dir}/output/agent-result.json" > "${case_dir}/r.json" && mv "${case_dir}/r.json" "${case_dir}/output/agent-result.json"
+  cm_audit() { # cm_audit <merged_into for the high finding> <merged_into for the other finding>
+    jq -n --argjson low "${cm_low}" --argjson high "${cm_high}" --argjson other "${cm_other}" --argjson t1 "$1" --argjson t2 "$2" \
+      '{as_raised: [$low, $high, $other],
+        adjudicated: [
+          ($low | .severity = "high") + {challenger_action: "merged", challenger_reason: "Same defect reported twice."},
+          $high + {challenger_action: "merged", challenger_reason: "Same defect reported twice.", merged_into: $t1},
+          $other + {challenger_action: "kept", challenger_reason: "Confirmed."} + (if $t2 then {merged_into: $t2} else {} end)]}' \
+      > "${case_dir}/output/odh/challenger.json"
+  }
+  cm_audit '{"category":"logic-error","file":"a.ts","line":3}' null
+  norm_run
+  norm_expect "a merge applied from the audit keeps the higher severity on the survivor" \
+    '([.findings[] | [.file, .severity, .description]] == [["a.ts","high","The guard looks loose."],["b.ts","high","An empty list is not handled."]])
+     and .action == "request-changes"
+     and .producers.challenger.status == "ran"'
+  # A merge target that is empty or names no kept finding absorbs nothing, and
+  # merged_into on an entry that is not a merge is ignored.
+  for cm_target in '{}' '{"category":"logic-error","file":"z.ts","line":9}'; do
+    cm_audit "${cm_target}" '{}'
+    norm_run
+    norm_expect "a merge with no real survivor (${cm_target}) leaves the finding standing" \
+      '([.findings[] | select(.category != "sub-agent-failure") | [.file, .description]]
+          == [["a.ts","The guard looks loose."],["a.ts","The guard lets an empty id through."],["b.ts","An empty list is not handled."]])
+       and .action == "request-changes"'
+  done
+
+  # The survivor was below the posting threshold, so the agent left it out
+  # of the result: the finding merged into it stands.
+  cm_audit '{"category":"logic-error","file":"a.ts","line":3}' null
+  jq --argjson f "[${cm_high},${cm_other},${ct_fail}]" '.findings = $f' "${case_dir}/output/agent-result.json" > "${case_dir}/r.json" && mv "${case_dir}/r.json" "${case_dir}/output/agent-result.json"
+  norm_run
+  norm_expect "a finding merged into a survivor that is not in the result stands" \
+    '([.findings[] | select(.category != "sub-agent-failure") | [.file, .severity, .description]]
+        == [["a.ts","high","The guard lets an empty id through."],["b.ts","high","An empty list is not handled."]])
+     and .action == "request-changes"'
+
+  # Run facts that are not gaps: CodeRabbit findings left out by the cap, and
+  # findings the challenger kept that are below the posting threshold.
+  norm_setup run-facts
+  jq -n --argjson f "[$(cr high a.ts "A real problem in the handler.")]" \
+    '[{id:"coderabbit",dimension:"coderabbit",kind:"cli-adapter",output:"findings",status:"ok",review:{usable_findings:53,kept_findings:50},findings:$f}]' > "${case_dir}/config/.run/collected.json"
+  rf_a='{"severity":"medium","category":"logic-error","file":"a.ts","line":9,"description":"Index is off by one.","actionable":true,"dimension":"correctness"}'
+  rf_b='{"severity":"info","category":"auth-bypass","file":"b.ts","line":2,"description":"Confirmed: the route keeps its auth check.","actionable":false,"dimension":"security"}'
+  jq --argjson f "[${rf_a}]" '.findings = $f' "${case_dir}/output/agent-result.json" > "${case_dir}/r.json" && mv "${case_dir}/r.json" "${case_dir}/output/agent-result.json"
+  jq -n --argjson a "${rf_a}" --argjson b "${rf_b}" \
+    '{as_raised: [$a, $b], adjudicated: [($a, $b) + {challenger_action: "kept", challenger_reason: "Confirmed."}]}' > "${case_dir}/output/odh/challenger.json"
+  norm_run
+  norm_expect "cut CodeRabbit findings and kept findings below the threshold are reported as facts" \
+    '(.inspected.summary | contains("CodeRabbit reported 53 findings; the 50 most severe were reviewed.")
+       and contains("1 finding the challenger kept is below the `low` posting threshold and not shown."))
+     and ((.inspected.could_not_verify // []) | all(contains("53 findings") | not))
+     and .producers.challenger.kept == 2' \
+    '^CodeRabbit reported 53 findings; the 50 most severe were reviewed\. 1 finding the challenger kept'
 
   # Findings the stock orchestrator never hands the challenger do not make an
   # empty-set skip look contradictory.

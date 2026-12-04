@@ -1,7 +1,6 @@
 import { AnalyticsTrackingProvider } from '@odh-dashboard/analytics/react';
 import * as React from 'react';
 import { ModelServingDataContext } from '@odh-dashboard/model-serving/shared/contexts/ModelServingDataContext';
-import { getGatewayOptions } from '@odh-dashboard/model-serving/shared/api/gatewayDiscovery';
 import {
   HostApiContext,
   HostApiCoreContext,
@@ -47,7 +46,7 @@ type HostApiProviderProps = {
   children: React.ReactNode;
 };
 
-const servingDataServices = { getGatewayOptions, getPendingWorkloads };
+const servingDataServices = { getPendingWorkloads };
 
 const HostApiProvider: React.FC<HostApiProviderProps> = ({ children }) => {
   const { dashboardNamespace } = useDashboardNamespace();

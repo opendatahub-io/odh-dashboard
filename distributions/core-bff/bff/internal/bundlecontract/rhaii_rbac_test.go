@@ -715,7 +715,7 @@ func decodeObject(t *testing.T, kind string, js []byte, b *bundle) {
 		var r rbacv1.ClusterRoleBinding
 		require.NoError(t, json.Unmarshal(js, &r))
 		b.clusterRoleBindings = append(b.clusterRoleBindings, r)
-	case "ServiceAccount", "Service", "PodDisruptionBudget", "HTTPRoute", "NetworkPolicy":
+	case "ServiceAccount", "Service", "PodDisruptionBudget", "HTTPRoute", "NetworkPolicy", "Certificate":
 	default:
 		// Allowlist: any other kind could run pods (a workload or a CRD that
 		// owns them) or grant access the guard does not read. Extend the guard
@@ -833,7 +833,7 @@ targets:
   path: /spec/template/spec/containers/0/env/-
   value: {name: KUBECONFIG, value: /creds/config}`,
 		"token volume swapped for a Secret": `- op: replace
-  path: /spec/template/spec/volumes/1
+  path: /spec/template/spec/volumes/3
   value: {name: dashboard-sa-token, secret: {secretName: privileged-sa-token}}`,
 		"extra mount under /var/run/secrets": `- op: add
   path: /spec/template/spec/containers/0/volumeMounts/-

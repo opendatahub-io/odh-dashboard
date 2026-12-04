@@ -2,7 +2,7 @@
 
 How Fullsend PR review is set up in this repository. The review runs the stock
 `pr-review` skill from [fullsend-ai/agents](https://github.com/fullsend-ai/agents)
-v0.57.1 (`ea29de9b`). This directory holds the dashboard layer on top of it:
+v0.58.0 (`8f5ebd4a`). This directory holds the dashboard layer on top of it:
 extra reviewer personas, host adapters, and the host script that renders the
 sticky comment and computes the verdict.
 
@@ -26,8 +26,11 @@ flowchart TD
 ```
 
 1. **Shim (stock).** [`fullsend.yaml`](../.github/workflows/fullsend.yaml) is
-   the unmodified v0.57.1 shim. It forwards events to Fullsend's
-   `reusable-dispatch.yml`. See [Invocation](#invocation).
+   the unmodified v0.58.0 shim. It forwards events to Fullsend's
+   `reusable-dispatch.yml`.
+   [`fullsend-fork-pr.yaml`](../.github/workflows/fullsend-fork-pr.yaml) is
+   the stock stub that hands fork PR events to it. See
+   [Invocation](#invocation).
 2. **Pre-script (ours, wrapping stock).**
    [`scripts/pre-review.sh`](scripts/pre-review.sh) moves the adapter
    credentials out of the environment, then runs the vendored stock script
@@ -81,11 +84,16 @@ here.
 
 The shim listens for `pull_request` (`opened`, `synchronize`,
 `ready_for_review`, `closed`, `labeled`, `unlabeled`), `pull_request_review`,
-`issue_comment` and `issues` events.
+`issue_comment` and `issues` events, and for completed runs of
+`fullsend-fork-pr` (`workflow_run`).
 
-- `pull_request` events dispatch only for same-repository PRs. Fork PRs
-  (Dependabot included) are skipped; a maintainer comments `/fs-review` to
-  review one.
+- `pull_request` events dispatch only for same-repository PRs.
+- A fork PR runs `fullsend-fork-pr.yaml`, which has no permissions and no
+  secrets and does nothing. When that run completes, the shim starts from
+  the default branch and reviews the PR if its author has triage access or
+  higher. It reads only what GitHub records about the stub run and never
+  checks out PR code. For any other fork author (Dependabot included), and
+  after a label change, a maintainer comments `/fs-review`.
 - The shim has no draft filter. If a draft is approved, the host applies
   `requires-manual-review` instead of `ready-for-merge`.
 - Comments dispatch only when the body starts with `/fs-`. `/fs-fix-stop` is
@@ -112,6 +120,19 @@ runs the same three, plus the Python unit tests, on PRs that touch
 
 ## Sticky comment
 
+The name is historical. Since Fullsend v0.58.0 `fullsend post-review` posts
+this comment anew on every run and no longer edits the previous one, so the
+newest review comment on a PR is the current one. Fullsend cuts an over-long
+comment from the end, which is where the Producers and Challenger sections
+are.
+
+**When the challenger fails after deciding.** The challenger writes its
+audit file before it returns. If it then times out (stock gives it 900
+seconds), the orchestrator keeps the findings as raised. When the audit
+decides every finding it lists, the host applies it: removed, justified and
+absorbed findings go, downgraded ones are lowered, and Evidence inspected
+says the decisions came from the audit. An incomplete audit is not applied.
+
 Layout, in order:
 
 1. Header (action, head SHA, run metadata)
@@ -133,7 +154,7 @@ the prior-findings ledger. It holds reviewer findings only: CodeRabbit
 findings are left out because the stock validator rejects their category.
 When a finding cannot be represented or a reviewer failed, the payload is a
 withheld sentinel and the next run is a first review. This needs
-`keep_history: false` in `config.yaml`.
+the marker on the first line, which is where the host writes it.
 
 ### Producers table
 
@@ -311,7 +332,10 @@ GitHub.
   under Product ask.
 - **CodeRabbit.** [`fetch-coderabbit-context.sh`](scripts/fetch-coderabbit-context.sh)
   runs `coderabbit review --agent --deep --remote` and writes at most 50
-  normalized findings. They are staged as `host-findings.json`, and the
+  normalized findings, the most severe first when CodeRabbit reports more.
+  Each finding's text is CodeRabbit's `comment`, not the `codegenInstructions`
+  prompt it writes for coding agents. A cut list is reported under Evidence
+  inspected. They are staged as `host-findings.json`, and the
   `host-findings` persona hands each one to the review as a finding under
   the reviewer category that fits it, so the challenger adjudicates them
   with the reviewers' findings. `post-review.sh` restores CodeRabbit's exact
@@ -368,8 +392,11 @@ Move these together to the same release:
 
 1. The `reusable-dispatch.yml` and `reusable-prioritize.yml` refs in
    [`fullsend.yaml`](../.github/workflows/fullsend.yaml) and
-   [`prioritize.yml`](../.github/workflows/prioritize.yml). Both files are
-   Fullsend's scaffold copies; take the new release's versions whole.
+   [`prioritize.yml`](../.github/workflows/prioritize.yml), and
+   [`fullsend-fork-pr.yaml`](../.github/workflows/fullsend-fork-pr.yaml).
+   All three are Fullsend's scaffold copies; take the new release's
+   versions whole. `fullsend github setup <repo> --dry-run` with the new
+   CLI lists what it would generate, for comparison.
 2. The `base:` URL and `sha256` in [`harness/review.yaml`](harness/review.yaml).
 3. The `fix` agent URL and `sha256` in [`config.yaml`](config.yaml).
 4. `scripts/stock/pre-review.sh`, `review-categories.json` and `SHA256SUMS`,
@@ -448,8 +475,12 @@ The org baseline is `opendatahub-io/coderabbit/.coderabbit.yaml`.
 Until this version the repository replaced the whole `pr-review` skill with
 its own orchestrator.
 
-- Fork and Dependabot PRs are not reviewed automatically; a maintainer
+- Fork PRs are reviewed automatically only when the author has triage
+  access or higher. For other fork authors and Dependabot, a maintainer
   comments `/fs-review`.
+- Each review run posts a new comment. Fullsend v0.58.0 removed the comment
+  that was edited in place, so a PR's thread holds one review comment per
+  run and the newest one is current.
 - Draft PRs are no longer filtered out by the shim.
 - There is no investigator brief before dispatch. Each reviewer starts from
   the stock context.
