@@ -14,6 +14,7 @@ type TypeaheadSelectProps = {
   selected?: string;
   onSelect?: (event: unknown, selection: string | number) => void;
   onInputChange?: (newValue: string) => void;
+  onClearSelection?: () => void;
   filterFunction?: (filterValue: string, options: unknown[]) => unknown[];
 };
 
@@ -199,5 +200,50 @@ describe('TypeaheadFilterField', () => {
     }[];
 
     expect(filtered.map((o) => o.value)).toEqual(['granite-8b']);
+  });
+
+  it('should not fire onFilterApplied when clearing edited input replays a fragment selection', () => {
+    const onFilterApplied = jest.fn();
+    render(
+      <TypeaheadFilterField
+        options={[{ value: 'granite-8b', content: 'Granite 8B' }]}
+        placeholder="Filter"
+        testId="filter-field"
+        onChange={onChange}
+        value="granite-8b"
+        onFilterApplied={onFilterApplied}
+      />,
+    );
+
+    act(() => {
+      typeaheadProps.onInputChange!('granite-8b');
+    });
+    const fragmentOption = typeaheadProps.selectOptions.find((o) => o.isCreateOption);
+    typeaheadProps.onSelect!(null, String(fragmentOption!.value));
+    expect(onFilterApplied).toHaveBeenCalledTimes(1);
+
+    // Clearing edited input replays the selection with no event, then clears it
+    typeaheadProps.onSelect!(undefined, 'granite-8b');
+    typeaheadProps.onClearSelection!();
+
+    expect(onFilterApplied).toHaveBeenCalledTimes(1);
+  });
+
+  it('should still apply a selection that TypeaheadSelect auto-selects without an event', () => {
+    const onFilterApplied = jest.fn();
+    render(
+      <TypeaheadFilterField
+        options={[{ value: 'granite-8b', content: 'Granite 8B' }]}
+        placeholder="Filter"
+        testId="filter-field"
+        onChange={onChange}
+        onFilterApplied={onFilterApplied}
+      />,
+    );
+
+    typeaheadProps.onSelect!(undefined, 'granite-8b');
+
+    expect(onChange).toHaveBeenCalledWith('granite-8b', 'Granite 8B');
+    expect(onFilterApplied).toHaveBeenCalledTimes(1);
   });
 });

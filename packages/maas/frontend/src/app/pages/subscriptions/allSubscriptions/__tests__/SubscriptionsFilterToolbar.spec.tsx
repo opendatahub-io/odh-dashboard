@@ -10,7 +10,12 @@ import {
 } from '~/app/pages/subscriptions/allSubscriptions/const';
 
 type TypeaheadSelectProps = {
-  selectOptions: { value: string; content: string; isCreateOption?: boolean }[];
+  selectOptions: {
+    value: string;
+    content: string;
+    isCreateOption?: boolean;
+    searchAliases?: string[];
+  }[];
   filterFunction?: (
     filterValue: string,
     options: { value: string; content: string }[],
@@ -115,6 +120,47 @@ describe('SubscriptionsFilterToolbar', () => {
     expect(typeaheadProps.selectOptions).toEqual([
       { value: 'granite-3b', content: 'Granite 3B' },
       { value: 'granite-8b', content: 'Granite 8B' },
+    ]);
+  });
+
+  it('should keep every duplicate model display name searchable', () => {
+    render(
+      <TrackingProvider trackEvent={jest.fn()}>
+        <SubscriptionsFilterToolbar
+          subscriptions={
+            [
+              {
+                name: 'granite-prod-sub',
+                namespace: 'maas',
+                owner: { groups: [] },
+                modelRefs: [
+                  {
+                    name: 'granite-8b',
+                    displayName: 'Granite Production',
+                    description: 'prod model',
+                  },
+                ],
+              },
+              {
+                name: 'granite-sandbox-sub',
+                namespace: 'maas',
+                owner: { groups: [] },
+                modelRefs: [{ name: 'granite-8b', displayName: 'Granite Sandbox' }],
+              },
+            ] as unknown as MaaSSubscription[]
+          }
+          filterData={{ subscription: undefined, group: undefined, model: undefined }}
+          onFilterUpdate={jest.fn()}
+        />
+      </TrackingProvider>,
+    );
+
+    expect(typeaheadProps.selectOptions).toEqual([
+      {
+        value: 'granite-8b',
+        content: 'Granite Production',
+        searchAliases: ['prod model', 'Granite Sandbox'],
+      },
     ]);
   });
 

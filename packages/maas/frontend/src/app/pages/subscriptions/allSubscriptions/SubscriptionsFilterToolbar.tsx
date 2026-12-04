@@ -64,11 +64,16 @@ const SubscriptionsFilterToolbar: React.FC<SubscriptionsFilterToolbarProps> = ({
             content: modelRef.displayName ?? modelRef.name,
             ...(modelRef.description ? { searchAliases: [modelRef.description] } : {}),
           });
-        } else if (
-          modelRef.description &&
-          !existing.searchAliases?.includes(modelRef.description)
-        ) {
-          existing.searchAliases = [...(existing.searchAliases ?? []), modelRef.description];
+        } else {
+          // Every ref's display name stays searchable even when another ref's
+          // name is the option label
+          const newAliases = [modelRef.displayName, modelRef.description].filter(
+            (alias): alias is string =>
+              !!alias && alias !== existing.content && !existing.searchAliases?.includes(alias),
+          );
+          if (newAliases.length > 0) {
+            existing.searchAliases = [...(existing.searchAliases ?? []), ...newAliases];
+          }
         }
       });
     });
