@@ -681,9 +681,11 @@ class CreateSpawnerPage {
   }
 
   findLocalQueueMissingPopoverBody() {
-    return cy.findByText(
-      "This hardware profile requires a local queue that isn't available in this project. Select a different hardware profile.",
-    );
+    return cy
+      .findByRole('dialog', { name: /Invalid hardware profile/ })
+      .findByText(
+        "This hardware profile requires a local queue that isn't available in this project. Select a different hardware profile.",
+      );
   }
 
   handleConflictIfPresent() {
