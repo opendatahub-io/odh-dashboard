@@ -25,6 +25,7 @@ import fetchNamespaces, {
   FETCH_TIMEOUT_MS,
   NamespaceListUnavailableError,
   ProjectAccessDeniedError,
+  ProjectTerminatingError,
   fetchNamespaceByName,
   type RhaiiProject,
 } from './fetchNamespaces';
@@ -36,6 +37,9 @@ const WAIT_FOR_PROJECT_TIMEOUT_MS = 30_000;
 // and the BFF's own 25-second limit.
 const LISTED_LOOKUP_TIMEOUT_MS = 45_000;
 const WAIT_FOR_PROJECT_POLL_MS = 2_000;
+// How long a by-name lookup in flight when the wait times out may still take
+// before it is aborted and the wait rejected.
+const WAIT_FOR_PROJECT_LOOKUP_GRACE_MS = 15_000;
 const RECENT_NAMESPACES_KEY = 'rhaii-recent-namespaces';
 // Without the unified selector, names listed while discovery was unavailable
 // are looked up by name before they are offered: at most this many, this many
@@ -208,6 +212,11 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
       };
     }, [dashboardNamespace, projectData]);
 
+  // Projects a lookup denied this session. They get no action, rather than
+  // the "unknown, so allowed" an absent project gets, until a lookup allows
+  // them again.
+  const [deniedNames, setDeniedNames] = React.useState<ReadonlySet<string>>(() => new Set());
+
   // Names listed while discovery was unavailable are offered for selection
   // too. Selecting one while the listing is partial looks it up by name first,
   // so it is watched only once the lookup confirms what the caller may do.
@@ -217,9 +226,12 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
         (project) =>
           project.actionsUnverified &&
           project.status?.phase === NamespacePhase.Active &&
+          // A name this session's lookup denied stays out until a lookup or a
+          // discovery result verifies it again.
+          !deniedNames.has(project.metadata.name) &&
           isAvailableProject(project.metadata.name, dashboardNamespace),
       ),
-    [projectData, dashboardNamespace],
+    [projectData, dashboardNamespace, deniedNames],
   );
   // Without the unified selector, names listed while discovery was
   // unavailable are looked up before the page reports itself loaded (see the
@@ -324,11 +336,16 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
           controller.abort();
           reject(new Error(`Timed out waiting for project "${projectName}"`));
         };
-        const timer = setTimeout(() => {
+        let timer = setTimeout(() => {
           timedOut = true;
           if (!lookupInFlight) {
             fail();
+            return;
           }
+          // The lookup gets a bounded grace period: a stalled one is aborted
+          // and the wait rejected, so the caller's promise always settles.
+          timer = setTimeout(fail, WAIT_FOR_PROJECT_LOOKUP_GRACE_MS);
+          waitTimerRef.current = timer;
         }, WAIT_FOR_PROJECT_TIMEOUT_MS);
         waitTimerRef.current = timer;
 
@@ -385,6 +402,10 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
             clearTimeout(timer);
             waitRejectRef.current = null;
             const lookedUp = foundByLookup ? found : undefined;
+            if (lookedUp) {
+              // The looked-up project is committed below.
+              recordDecision(projectName);
+            }
             if (partial) {
               // Keep projects added by manual entry or remembered selections.
               // Entries a newer lookup decided (a denial, say) are not
@@ -421,7 +442,7 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
         };
         void poll();
       }),
-    [cancelActiveWait],
+    [cancelActiveWait, recordDecision],
   );
 
   const addProject = React.useCallback(
@@ -433,15 +454,13 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
       ) {
         return;
       }
+      // An allow is a decision only once its project is cached: a lookup that
+      // just answers a search neither adds the project nor overrides a listing.
+      recordDecision(name);
       setProjectData((previous) => [...previous.filter((p) => p.metadata.name !== name), project]);
     },
-    [dashboardNamespace],
+    [dashboardNamespace, recordDecision],
   );
-
-  // Projects a lookup denied this session. They get no action, rather than
-  // the "unknown, so allowed" an absent project gets, until a lookup allows
-  // them again.
-  const [deniedNames, setDeniedNames] = React.useState<ReadonlySet<string>>(() => new Set());
 
   const forgetProject = React.useCallback(
     (name: string) => {
@@ -492,6 +511,18 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
           recordDecision(name);
           forgetProject(name);
         }
+        // A project being deleted stops being offered or deployed to: the
+        // cached entry takes the phase, and its recent entry is kept.
+        if (err instanceof ProjectTerminatingError) {
+          recordDecision(name);
+          setProjectData((previous) =>
+            previous.map((p) =>
+              p.metadata.name === name
+                ? { ...p, status: { ...p.status, phase: NamespacePhase.Terminating } }
+                : p,
+            ),
+          );
+        }
         throw err;
       });
       if (signal?.aborted || !isLatest()) {
@@ -500,7 +531,6 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
       if (!isAvailableProject(project.metadata.name, dashboardNamespace)) {
         throw new Error('No access to that project, or it does not exist.');
       }
-      recordDecision(name);
       setDeniedNames((previous) => {
         if (!previous.has(name)) {
           return previous;
@@ -760,7 +790,7 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
           added += 1;
         }
       }
-      while (active < VERIFY_LISTED_CONCURRENCY && queue.length > active) {
+      while (active < VERIFY_LISTED_CONCURRENCY && queue.length > 0) {
         void worker();
       }
       return added;

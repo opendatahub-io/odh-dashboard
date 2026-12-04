@@ -134,9 +134,21 @@ export const deployModel = async (
 
   // ----- Dry Runs -----
 
-  // If connection name doesn't exist yet, it will fail the dry run
+  // If connection name doesn't exist yet, it will fail the dry run. An edit
+  // that keeps the deployment's connection keeps its annotation: that
+  // connection exists, and dropping the annotation would make an overwrite
+  // patch remove one another writer may already have removed.
   const dryRunModelResource = structuredClone(modelResourceWithNamespace);
-  delete dryRunModelResource?.metadata.annotations?.[MetadataAnnotation.ConnectionName];
+  const dryRunAnnotations = dryRunModelResource?.metadata.annotations;
+  const existingConnectionName =
+    existingDeployment?.model.metadata.annotations?.[MetadataAnnotation.ConnectionName];
+  if (
+    dryRunAnnotations &&
+    (!existingConnectionName ||
+      dryRunAnnotations[MetadataAnnotation.ConnectionName] !== existingConnectionName)
+  ) {
+    delete dryRunAnnotations[MetadataAnnotation.ConnectionName];
+  }
 
   // Dry run order doesn't matter since they don't change cluster state
   const dryRuns: Promise<unknown>[] = [];

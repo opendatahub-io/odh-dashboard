@@ -62,6 +62,47 @@ describe('deployModel', () => {
     expect(deploy.mock.calls[1].slice(7, 10)).toEqual([false, undefined, true]);
   });
 
+  it.each([
+    { connection: 'kept-connection', existing: 'kept-connection', dryRunKeeps: true },
+    { connection: 'new-connection', existing: 'old-connection', dryRunKeeps: false },
+    { connection: 'new-connection', existing: undefined, dryRunKeeps: false },
+  ])(
+    'should dry-run with the connection annotation only when the edit keeps it ($connection, was $existing)',
+    async ({ connection, existing, dryRunKeeps }) => {
+      const annotated = (name?: string) => ({
+        ...model,
+        metadata: {
+          ...model.metadata,
+          annotations: (name ? { 'opendatahub.io/connections': name } : {}) as Record<
+            string,
+            string
+          >,
+        },
+      });
+      const deploy = jest.fn<Promise<{ model: typeof model }>, unknown[]>(() =>
+        Promise.resolve({ model }),
+      );
+      await deployModel(
+        wizardState,
+        {},
+        {} as SecretOps,
+        undefined,
+        deployMethod(deploy),
+        { ...existingDeployment, model: annotated(existing) } as unknown as Deployment,
+        annotated(connection),
+        undefined,
+        undefined,
+        true,
+      );
+      const dryRunModel = deploy.mock.calls[0][4] as ReturnType<typeof annotated>;
+      expect(dryRunModel.metadata.annotations['opendatahub.io/connections']).toBe(
+        dryRunKeeps ? connection : undefined,
+      );
+      const realModel = deploy.mock.calls[1][4] as ReturnType<typeof annotated>;
+      expect(realModel.metadata.annotations['opendatahub.io/connections']).toBe(connection);
+    },
+  );
+
   it('should write nothing when the force update dry run is refused', async () => {
     const deploy = jest.fn<Promise<never>, unknown[]>(() =>
       Promise.reject(new Error('You do not have permission to create authentication tokens')),

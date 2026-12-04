@@ -25,6 +25,7 @@ class MockNamespaceListUnavailableError extends Error {
     super('Namespace listing is partial');
   }
 }
+class MockProjectTerminatingError extends Error {}
 class MockProjectAccessDeniedError extends Error {
   constructor() {
     super('No access to that project, or it does not exist.');
@@ -36,6 +37,7 @@ jest.mock('../fetchNamespaces', () => ({
   fetchNamespaceByName: (...args: [string, AbortSignal?]) => mockFetchNamespaceByName(...args),
   NamespaceListUnavailableError: MockNamespaceListUnavailableError,
   ProjectAccessDeniedError: MockProjectAccessDeniedError,
+  ProjectTerminatingError: MockProjectTerminatingError,
   FETCH_TIMEOUT_MS: 30_000,
 }));
 
@@ -1015,6 +1017,33 @@ describe('RHAII working project provider integration', () => {
     await waitFor(() => expect(screen.getByTestId('route-project')).toHaveTextContent('team-a'));
   });
 
+  it('should look every listed name up at once while workers are free', async () => {
+    mockUseIsAreaAvailable.mockReturnValue({
+      status: false,
+    } as ReturnType<typeof useIsAreaAvailable>);
+    const unverified = (name: string) =>
+      Object.assign(project(name), { actionsUnverified: true, canView: false });
+    mockFetchNamespaces.mockRejectedValue(
+      new MockNamespaceListUnavailableError(['slow-1', 'slow-2'].map(unverified)),
+    );
+    // Lookups that never settle keep every worker busy.
+    mockFetchNamespaceByName.mockImplementation(
+      () =>
+        new Promise(() => {
+          // never settles
+        }),
+    );
+    render(
+      <ProjectsContextProvider>
+        <Consumer />
+      </ProjectsContextProvider>,
+    );
+    await waitFor(() =>
+      expect(mockFetchNamespaceByName).toHaveBeenCalledWith('slow-2', expect.any(AbortSignal)),
+    );
+    expect(mockFetchNamespaceByName).toHaveBeenCalledWith('slow-1', expect.any(AbortSignal));
+  });
+
   it('should free a stalled lookup after its deadline so later names are looked up', async () => {
     jest.useFakeTimers();
     mockUseIsAreaAvailable.mockReturnValue({
@@ -1262,6 +1291,175 @@ describe('RHAII working project provider integration', () => {
     });
     await waitFor(() => expect(settled).toBe('resolved'));
     expect(screen.getByTestId('known-projects')).toHaveTextContent('created');
+  });
+
+  it('should abort a stalled in-flight lookup and reject the wait after its grace period', async () => {
+    jest.useFakeTimers();
+    mockFetchNamespaces.mockRejectedValue(new MockNamespaceListUnavailableError([]));
+    let waitForProject: (name: string) => Promise<void> = () => Promise.resolve();
+    const Watcher: React.FC = () => {
+      waitForProject = React.useContext(ProjectsContext).waitForProject;
+      return <Consumer />;
+    };
+    render(
+      <ProjectsContextProvider>
+        <Watcher />
+      </ProjectsContextProvider>,
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+    let lookupSignal: AbortSignal | undefined;
+    mockFetchNamespaceByName.mockImplementation(
+      (_name, signal) =>
+        new Promise((_, reject) => {
+          lookupSignal = signal;
+          signal?.addEventListener('abort', () =>
+            reject(new DOMException('The operation was aborted.', 'AbortError')),
+          );
+        }),
+    );
+    let settled: 'pending' | 'resolved' | 'rejected' = 'pending';
+    act(() => {
+      waitForProject('created').then(
+        () => {
+          settled = 'resolved';
+        },
+        () => {
+          settled = 'rejected';
+        },
+      );
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(mockFetchNamespaceByName).toHaveBeenCalledWith('created', expect.any(AbortSignal));
+    await act(async () => {
+      jest.advanceTimersByTime(30_000);
+    });
+    expect(settled).toBe('pending');
+    await act(async () => {
+      jest.advanceTimersByTime(15_000);
+    });
+    await waitFor(() => expect(settled).toBe('rejected'));
+    expect(lookupSignal?.aborted).toBe(true);
+  });
+
+  it('should not let a search lookup drop a project from a later complete listing', async () => {
+    mockFetchNamespaces.mockRejectedValueOnce(new MockNamespaceListUnavailableError([]));
+    let waitForProject: (name: string) => Promise<void> = () => Promise.resolve();
+    let discover: ((name: string, signal: AbortSignal) => Promise<unknown>) | undefined;
+    const Watcher: React.FC = () => {
+      waitForProject = React.useContext(ProjectsContext).waitForProject;
+      discover = useWorkingProject().discoverProject;
+      return <Consumer />;
+    };
+    render(
+      <ProjectsContextProvider>
+        <Watcher />
+      </ProjectsContextProvider>,
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId('source-status')).not.toHaveTextContent('loading'),
+    );
+    expect(discover).toBeDefined();
+
+    const teamA = Object.assign(project('team-a'), { canView: true, canDeploy: true });
+    const created = Object.assign(project('created'), { canView: true, canDeploy: true });
+    let resolveListing: (value: ProjectKind[]) => void = () => undefined;
+    mockFetchNamespaces.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveListing = resolve;
+        }),
+    );
+    mockFetchNamespaceByName.mockResolvedValue(teamA);
+    let waited: Promise<void> = Promise.resolve();
+    act(() => {
+      waited = waitForProject('created');
+    });
+    await waitFor(() => expect(mockFetchNamespaces).toHaveBeenCalledTimes(2));
+    // A search finds team-a while the wait's listing is in flight.
+    await act(async () => {
+      await discover?.('team-a', new AbortController().signal);
+    });
+    expect(screen.getByTestId('known-projects')).not.toHaveTextContent('team-a');
+
+    await act(async () => {
+      resolveListing([teamA, created]);
+      await waited;
+    });
+    expect(screen.getByTestId('known-projects')).toHaveTextContent('created');
+    expect(screen.getByTestId('known-projects')).toHaveTextContent('team-a');
+  });
+
+  it('should stop offering a cached project as a target once a lookup finds it terminating', async () => {
+    const teamA = Object.assign(project('team-a'), { canView: true, canDeploy: true });
+    mockFetchNamespaces.mockRejectedValue(new MockNamespaceListUnavailableError([teamA]));
+    let remember: ((name: string, signal: AbortSignal) => Promise<void>) | undefined;
+    const Watcher: React.FC = () => {
+      remember = useWorkingProject().rememberProject;
+      return <Consumer />;
+    };
+    render(
+      <ProjectsContextProvider>
+        <Watcher />
+      </ProjectsContextProvider>,
+    );
+    await waitFor(() => expect(screen.getByTestId('deploy-targets')).toHaveTextContent('team-a'));
+    localStorage.setItem('rhaii-recent-namespaces', JSON.stringify(['team-a']));
+
+    mockFetchNamespaceByName.mockRejectedValue(new MockProjectTerminatingError());
+    await act(async () => {
+      await remember?.('team-a', new AbortController().signal).catch(() => undefined);
+    });
+    expect(screen.getByTestId('deploy-targets')).not.toHaveTextContent('team-a');
+    expect(screen.getByTestId('known-projects')).not.toHaveTextContent('team-a');
+    // Not a denial: the recent entry stays.
+    expect(localStorage.getItem('rhaii-recent-namespaces')).toContain('team-a');
+  });
+
+  it('should keep a denied name out of the selector when an outage listing brings it back', async () => {
+    const unverified = (name: string) =>
+      Object.assign(project(name), { actionsUnverified: true, canView: false });
+    mockFetchNamespaces.mockRejectedValue(
+      new MockNamespaceListUnavailableError([unverified('team-a')]),
+    );
+    let waitForProject: (name: string) => Promise<void> = () => Promise.resolve();
+    let remember: ((name: string, signal: AbortSignal) => Promise<void>) | undefined;
+    const Watcher: React.FC = () => {
+      waitForProject = React.useContext(ProjectsContext).waitForProject;
+      remember = useWorkingProject().rememberProject;
+      return <Consumer />;
+    };
+    render(
+      <ProjectsContextProvider>
+        <Watcher />
+      </ProjectsContextProvider>,
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId('selector-projects')).toHaveTextContent('team-a'),
+    );
+    mockFetchNamespaceByName.mockRejectedValue(new MockProjectAccessDeniedError());
+    await act(async () => {
+      await remember?.('team-a', new AbortController().signal).catch(() => undefined);
+    });
+    expect(screen.getByTestId('selector-projects')).not.toHaveTextContent('team-a');
+
+    // The wait's outage listing names team-a again, unverified, next to the
+    // created project.
+    mockFetchNamespaces.mockRejectedValue(
+      new MockNamespaceListUnavailableError([
+        unverified('team-a'),
+        Object.assign(project('created'), { canView: true, canDeploy: true }),
+      ]),
+    );
+    await act(async () => {
+      await waitForProject('created');
+    });
+    expect(screen.getByTestId('known-projects')).toHaveTextContent('created');
+    expect(screen.getByTestId('selector-projects')).not.toHaveTextContent('team-a');
   });
 
   it('should not restore a project a newer lookup denied while the wait looked another up', async () => {

@@ -46,9 +46,10 @@ const GlobalDeploymentsView: React.FC<GlobalDeploymentsViewProps> = ({
         undefined
       : undefined;
   // A caller who may only create deployments views no project, but can still
-  // deploy to one.
+  // deploy to one. A host that omits the targets offers every project.
   const canOnlyDeploy =
-    !!unviewedProject || (projects.length === 0 && (deploymentTargetProjects?.length ?? 0) > 0);
+    !!unviewedProject ||
+    (projects.length === 0 && (deploymentTargetProjects ?? selectableProjects).length > 0);
 
   const { hasDeployMethods } = useModelServingDeployMethods();
   const {

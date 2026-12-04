@@ -2,6 +2,7 @@ import { isAiProject, KnownLabels } from '@odh-dashboard/k8s-core';
 import fetchNamespaces, {
   NamespaceListUnavailableError,
   ProjectAccessDeniedError,
+  ProjectTerminatingError,
   fetchNamespaceByName,
 } from '../fetchNamespaces';
 import { isAiClassificationUnknown } from '../aiClassification';
@@ -562,7 +563,11 @@ describe('fetchNamespaceByName', () => {
 
   it('should reject Terminating or mismatched discovery results', async () => {
     mockRoutes({ access: ok({ data: accessEntry('dying', { phase: 'Terminating' }) }) });
-    await expect(fetchNamespaceByName('dying')).rejects.toThrow('No access to that project');
+    await expect(fetchNamespaceByName('dying')).rejects.toBeInstanceOf(ProjectTerminatingError);
+    mockRoutes({
+      legacy: ok({ data: { name: 'dying', displayName: 'Dying', phase: 'Terminating' } }),
+    });
+    await expect(fetchNamespaceByName('dying')).rejects.toBeInstanceOf(ProjectTerminatingError);
     mockRoutes({ access: ok({ data: accessEntry('other') }) });
     await expect(fetchNamespaceByName('expected')).rejects.toThrow('No access to that project');
   });

@@ -2118,12 +2118,18 @@ components:
       description: >-
         SelfSubjectAccessReview outcome. error means the review could not be
         evaluated; it never enables an action.
+      example: allowed
 
     ResourcePermissions:
       type: object
       description: Verb to decision for one resource.
       additionalProperties:
         $ref: '#/components/schemas/AccessDecision'
+      example:
+        get: allowed
+        list: allowed
+        watch: allowed
+        create: denied
 
     PermissionMatrix:
       type: object
@@ -2132,6 +2138,15 @@ components:
         serving.kserve.io/llminferenceservices or core/secrets.
       additionalProperties:
         $ref: '#/components/schemas/ResourcePermissions'
+      example:
+        serving.kserve.io/llminferenceservices:
+          get: allowed
+          list: allowed
+          watch: allowed
+          create: denied
+        core/secrets:
+          get: denied
+          list: error
 
     NamespaceActions:
       type: object
@@ -2170,6 +2185,14 @@ components:
           description: >-
             createTokenAuth plus list, update and delete on secrets: what managing the tokens of an
             existing deployment needs
+      example:
+        view: true
+        deploy: false
+        edit: false
+        startStop: false
+        delete: false
+        createTokenAuth: false
+        manageTokenAuth: false
 
     NamespaceAccess:
       type: object
@@ -2197,6 +2220,25 @@ components:
           $ref: '#/components/schemas/NamespaceActions'
         permissions:
           $ref: '#/components/schemas/PermissionMatrix'
+      example:
+        name: team-a
+        displayName: Team A
+        phase: Active
+        isAiProject: true
+        actions:
+          view: true
+          deploy: false
+          edit: false
+          startStop: false
+          delete: false
+          createTokenAuth: false
+          manageTokenAuth: false
+        permissions:
+          serving.kserve.io/llminferenceservices:
+            get: allowed
+            list: allowed
+            watch: allowed
+            create: denied
 
     NamespaceDiscoveryIssue:
       type: object
@@ -2215,6 +2257,9 @@ components:
         count:
           type: integer
           minimum: 1
+      example:
+        code: ACCESS_REVIEW_FAILED
+        count: 1
 
     NamespaceAccessList:
       type: object
@@ -2246,6 +2291,35 @@ components:
               type: string
             permissions:
               $ref: '#/components/schemas/PermissionMatrix'
+      example:
+        source: candidates
+        complete: false
+        issues:
+          - code: ACCESS_REVIEW_FAILED
+            count: 1
+        namespaces:
+          - name: team-a
+            displayName: Team A
+            phase: Active
+            isAiProject: true
+            actions:
+              view: true
+              deploy: true
+              edit: true
+              startStop: true
+              delete: true
+              createTokenAuth: true
+              manageTokenAuth: true
+            permissions:
+              serving.kserve.io/llminferenceservices:
+                get: allowed
+                list: allowed
+                create: allowed
+        shared:
+          namespace: opendatahub
+          permissions:
+            infrastructure.opendatahub.io/hardwareprofiles:
+              list: allowed
 
     NamespaceDiscoveryUnavailableEnvelope:
       type: object
