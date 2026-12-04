@@ -1,0 +1,245 @@
+import React from 'react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { K8sStatusError } from '@odh-dashboard/k8s-core';
+import { checkAccess } from '@odh-dashboard/k8s-core/api/accessReview';
+import { fetchPodLogSnapshot, PodLogHttpError } from '@odh-dashboard/k8s-core/api/podLogs';
+import { mockPodK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockPodK8sResource';
+import type { Deployment } from '../../../../../extension-points';
+import DeploymentLogsTab from '../DeploymentLogsTab';
+
+jest.mock('@odh-dashboard/k8s-core/api/accessReview');
+jest.mock('@odh-dashboard/k8s-core/api/podLogs', () => ({
+  ...jest.requireActual('@odh-dashboard/k8s-core/api/podLogs'),
+  fetchPodLogSnapshot: jest.fn(),
+}));
+jest.mock('../DeploymentLogViewer', () => ({
+  __esModule: true,
+  default: ({ text }: { text: string }) => <pre>{text}</pre>,
+}));
+
+const access = jest.mocked(checkAccess);
+const fetchLogs = jest.mocked(fetchPodLogSnapshot);
+const pod = mockPodK8sResource({ name: 'predictor', namespace: 'test-project' });
+const deployment: Deployment = {
+  modelServingPlatformId: 'kserve',
+  model: {
+    apiVersion: 'serving.kserve.io/v1beta1',
+    kind: 'InferenceService',
+    metadata: { name: 'model', namespace: 'test-project' },
+  },
+  podDiscovery: { pods: [pod], loaded: true },
+};
+
+beforeEach(() => {
+  access.mockReset().mockResolvedValue(true);
+  fetchLogs.mockReset().mockResolvedValue('hello logs');
+});
+
+it('checks namespaced log access and refreshes a bounded snapshot', async () => {
+  render(<DeploymentLogsTab deployment={deployment} />);
+  expect(await screen.findByText('hello logs')).toBeVisible();
+  expect(access).toHaveBeenCalledWith(
+    { group: '', resource: 'pods', subresource: 'log', verb: 'get', namespace: 'test-project' },
+    { failureMode: 'reject' },
+  );
+  expect(fetchLogs).toHaveBeenCalledWith(
+    expect.objectContaining({ namespace: 'test-project', podName: 'predictor', previous: false }),
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+  await waitFor(() => expect(fetchLogs).toHaveBeenCalledTimes(2));
+});
+
+it('never fetches after a denied access review', async () => {
+  access.mockResolvedValue(false);
+  render(<DeploymentLogsTab deployment={deployment} />);
+  expect(await screen.findByText('Insufficient permissions to view container logs.')).toBeVisible();
+  expect(fetchLogs).not.toHaveBeenCalled();
+});
+
+it('shows the same permission state on a post-allow 403', async () => {
+  fetchLogs.mockRejectedValue(new PodLogHttpError(403));
+  render(<DeploymentLogsTab deployment={deployment} />);
+  expect(await screen.findByText('Insufficient permissions to view container logs.')).toBeVisible();
+});
+
+it('does not fetch while access is pending or after a failed review', async () => {
+  let rejectReview!: (error: Error) => void;
+  access.mockReturnValue(
+    new Promise((_resolve, reject) => {
+      rejectReview = reject;
+    }),
+  );
+  render(<DeploymentLogsTab deployment={deployment} />);
+  expect(screen.getByLabelText('Loading container logs')).toBeVisible();
+  expect(fetchLogs).not.toHaveBeenCalled();
+  rejectReview(new Error('unavailable'));
+  expect(
+    await screen.findByText('Could not check permission to view container logs.'),
+  ).toBeVisible();
+  expect(fetchLogs).not.toHaveBeenCalled();
+});
+
+it('resolves previous snapshots independently of a pending Current request', async () => {
+  let resolveCurrent!: (text: string) => void;
+  fetchLogs
+    .mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveCurrent = resolve;
+      }),
+    )
+    .mockResolvedValueOnce('previous log');
+  render(<DeploymentLogsTab deployment={deployment} />);
+  await waitFor(() => expect(fetchLogs).toHaveBeenCalledTimes(1));
+  fireEvent.click(screen.getByRole('button', { name: 'Container instance' }));
+  fireEvent.click(screen.getByText('Previous'));
+  expect(await screen.findByText('previous log')).toBeVisible();
+  expect(fetchLogs).toHaveBeenLastCalledWith(expect.objectContaining({ previous: true }));
+  await act(async () => {
+    resolveCurrent('obsolete current log');
+  });
+  expect(screen.queryByText('obsolete current log')).not.toBeInTheDocument();
+});
+
+it.each([
+  [404, 'not found', 'The selected Pod or container is no longer available.'],
+  [400, 'unrelated bad request', 'Could not fetch container logs.'],
+])('distinguishes fetch failure %s', async (code, message, title) => {
+  fetchLogs.mockRejectedValue(
+    new K8sStatusError({
+      apiVersion: 'v1',
+      kind: 'Status',
+      code,
+      message,
+      reason: 'Failure',
+      status: 'Failure',
+    }),
+  );
+  render(<DeploymentLogsTab deployment={deployment} />);
+  expect(await screen.findByText(title)).toBeVisible();
+});
+
+it('selects regular and init containers and resets Previous on container change', async () => {
+  const spec = {
+    ...pod.spec,
+    initContainers: [{ name: 'storage-initializer', image: 'example', env: [] }],
+  };
+  const annotated = {
+    ...pod,
+    metadata: {
+      ...pod.metadata,
+      annotations: { 'kubectl.kubernetes.io/default-container': spec.containers[1].name },
+    },
+    spec,
+  };
+  fetchLogs.mockResolvedValue('{"kind":"Status","code":403}');
+  render(
+    <DeploymentLogsTab
+      deployment={{ ...deployment, podDiscovery: { pods: [annotated], loaded: true } }}
+    />,
+  );
+  expect(await screen.findByText('{"kind":"Status","code":403}')).toBeVisible();
+  expect(fetchLogs).toHaveBeenLastCalledWith(
+    expect.objectContaining({ containerName: spec.containers[1].name }),
+  );
+  fetchLogs.mockRejectedValueOnce(
+    new PodLogHttpError(400, 'previous terminated container "model" in pod "predictor" not found'),
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Container instance' }));
+  fireEvent.click(screen.getByText('Previous'));
+  expect(
+    await screen.findByText('No previous container instance logs are available.'),
+  ).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Container' }));
+  fireEvent.click(screen.getByText('storage-initializer'));
+  await waitFor(() =>
+    expect(fetchLogs).toHaveBeenLastCalledWith(
+      expect.objectContaining({ containerName: 'storage-initializer', previous: false }),
+    ),
+  );
+});
+
+it('preserves the selected Pod as another Pod is discovered', async () => {
+  const second = mockPodK8sResource({ name: 'replica' });
+  const { rerender } = render(
+    <DeploymentLogsTab
+      deployment={{ ...deployment, podDiscovery: { pods: [pod, second], loaded: true } }}
+    />,
+  );
+  expect(await screen.findByText('hello logs')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Pod' }));
+  fireEvent.click(screen.getByText('replica'));
+  await waitFor(() =>
+    expect(fetchLogs).toHaveBeenLastCalledWith(expect.objectContaining({ podName: 'replica' })),
+  );
+  rerender(
+    <DeploymentLogsTab
+      deployment={{
+        ...deployment,
+        podDiscovery: { pods: [mockPodK8sResource({ name: 'aaa' }), pod, second], loaded: true },
+      }}
+    />,
+  );
+  expect(screen.getByRole('button', { name: 'Pod' })).toHaveTextContent('replica');
+  expect(fetchLogs).toHaveBeenCalledTimes(2);
+});
+
+it('offers Refresh while the selected container is waiting to start', async () => {
+  fetchLogs.mockRejectedValueOnce(
+    new K8sStatusError({
+      apiVersion: 'v1',
+      kind: 'Status',
+      status: 'Failure',
+      code: 400,
+      reason: 'BadRequest',
+      message: 'container "main" in pod "predictor" is waiting to start: ContainerCreating',
+    }),
+  );
+  render(<DeploymentLogsTab deployment={deployment} />);
+  expect(
+    await screen.findByText('This container has not started yet. Refresh to check for logs again.'),
+  ).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+  expect(await screen.findByText('hello logs')).toBeVisible();
+});
+
+it('distinguishes an empty successful snapshot', async () => {
+  fetchLogs.mockResolvedValue('');
+  render(<DeploymentLogsTab deployment={deployment} />);
+  expect(await screen.findByText('The selected container produced no log output.')).toBeVisible();
+});
+
+it('distinguishes no Pods from an unavailable Pod discovery result', async () => {
+  const { rerender } = render(
+    <DeploymentLogsTab deployment={{ ...deployment, podDiscovery: { pods: [], loaded: true } }} />,
+  );
+  expect(await screen.findByText('No Pods are available for this deployment yet.')).toBeVisible();
+  rerender(
+    <DeploymentLogsTab
+      deployment={{
+        ...deployment,
+        podDiscovery: { pods: [], loaded: false, error: new Error('unavailable') },
+      }}
+    />,
+  );
+  expect(screen.getByText('Could not load Pods for this deployment.')).toBeVisible();
+  expect(fetchLogs).not.toHaveBeenCalled();
+});
+
+it('does not transfer the selection to a same-name replacement Pod', async () => {
+  const { rerender } = render(<DeploymentLogsTab deployment={deployment} />);
+  expect(await screen.findByText('hello logs')).toBeVisible();
+  rerender(
+    <DeploymentLogsTab
+      deployment={{
+        ...deployment,
+        podDiscovery: {
+          pods: [{ ...pod, metadata: { ...pod.metadata, uid: 'replacement' } }],
+          loaded: true,
+        },
+      }}
+    />,
+  );
+  expect(screen.getByText('The selected Pod or container is no longer available.')).toBeVisible();
+  expect(screen.queryByText('hello logs')).not.toBeInTheDocument();
+  expect(fetchLogs).toHaveBeenCalledTimes(1);
+});

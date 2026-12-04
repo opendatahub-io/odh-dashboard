@@ -243,7 +243,7 @@ describe('Evaluations Page - Tabs', () => {
     evaluationsPage.visitEvaluate(NAMESPACE);
     evaluationsPage.findEvaluateTab().should('contain.text', 'Benchmark collections');
     evaluationsPage.findBrowseAllBenchmarksExploreButton().click();
-    cy.url().should('include', `/evaluation/${NAMESPACE}/create/benchmarks`);
+    cy.url().should('include', `/evaluation/${NAMESPACE}/create/single-benchmark`);
   });
 
   it('should switch to Runs and render its content description', () => {
@@ -564,6 +564,9 @@ describe('Evaluations Page - No projects', () => {
     evaluationsPage.visitNoProjects();
     evaluationsPage.findNoProjectsState().should('exist');
     evaluationsPage.findNoProjectsState().should('contain.text', 'No projects');
+    evaluationsPage
+      .findNoProjectsState()
+      .should('contain.text', 'To create an evaluation, first create a project.');
   });
 });
 

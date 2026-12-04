@@ -25,6 +25,7 @@ Central index of key documentation in the ODH Dashboard monorepo.
 | [Community Plugin Registration](docs/community-plugin-registration.md) | Fixed ConfigMap contract for installer-owned community federation entries |
 | [Extensibility](docs/extensibility.md) | Plugin/extension system |
 | [Quality Gates](docs/modular-architecture-quality-gates.md) | Modular architecture quality standards |
+| [Content Security Policy](docs/content-security-policy.md) | CSP on HTML responses for the Node backend and Go core-bff — `CSP_MODE`, directive rationale and development delta, Segment violation reporting |
 
 ---
 
@@ -106,7 +107,10 @@ Central index of key documentation in the ODH Dashboard monorepo.
 | Doc | Description |
 |-----|-------------|
 | [Operator Architecture](docs/dashboard-operator.md) | CRD design, reconciliation pipeline, module registry, dependency resolution, manifest management, local development, cluster deployment, troubleshooting |
+| [Operator Operations](docs/dashboard-operator-operations.md) | Shared controller operations, TLS and webhook behavior, deployment, development, testing, and troubleshooting |
 | [Model Registry OCI Upload Base Image](docs/model-registry-oci-base-image.md) | Optional Dashboard CR setting, defaults, administrator commands, and verification for upload Job base images |
+| [Operator: ODH and Self-Managed RHOAI](docs/dashboard-operator-openshift.md) | OpenShift overlays, modules, observability, MaaS Portal, and RHOAI configuration behavior |
+| [Operator: RHAII/XKS](docs/dashboard-operator-xks.md) | RHAII bundle, Gateway prerequisites, readiness, removal, and troubleshooting |
 | [MaaS Portal](docs/maas-portal.md) | Independent portal lifecycle, routing, federation, subscription RBAC, resource migration, and rollout |
 | [Controller AGENTS.md](dashboard-operator/AGENTS.md) | Go operator conventions, controller-runtime patterns, CRD types, Makefile targets, reconciliation pipeline |
 
@@ -120,6 +124,9 @@ Central index of key documentation in the ODH Dashboard monorepo.
 | [Core BFF Frontend Docs](distributions/core-bff/frontend/docs/) | Frontend dev setup, testing, and styling guides |
 | [Core BFF BFF Docs](distributions/core-bff/bff/README.md) | Go BFF documentation |
 | [Core BFF OpenAPI Spec](distributions/core-bff/bff/openapi/src/core-bff.yaml) | OpenAPI specification (contract-first source of truth) |
+| [Core BFF Runtime Contract](distributions/core-bff/docs/runtime-contract.md) | Configuration inputs and precedence, production-profile rejections, TLS and trust policy, certificate rotation, xKS minimal permissions |
+| [Core BFF Bootstrap Contract](distributions/core-bff/docs/bootstrap-contract.md) | `/api/status` semantics — identity vs admission vs UI capability, admission modes, read-only configuration bootstrap, cache isolation |
+| [Core BFF Error Contract](distributions/core-bff/docs/error-contract.md) | Error envelope, request correlation, and Kubernetes proxy failure shapes |
 | [Base Distribution README](distributions/base/README.md) | App shell setup, dev environment, environment variables |
 | [RHAII Runtime Audit](distributions/rhaii/docs/runtime-audit.md) | Production bundle inventory, strict dependency boundary check, and remaining runtime qualification |
 

@@ -1,13 +1,35 @@
 import * as React from 'react';
 import '@testing-library/jest-dom';
-import { screen, fireEvent } from '@testing-library/react';
+import { screen, fireEvent, type RenderOptions } from '@testing-library/react';
+import { PluginStoreProvider } from '@openshift/dynamic-plugin-sdk';
+import { PluginStore } from '@odh-dashboard/plugin-core';
 import type { Deployment, DeploymentCondition } from '../../../../extension-points';
 import { ModelDeploymentState } from '../../../shared/types';
 import DeploymentStatusModal from '../DeploymentStatusModal';
 import { createTrackingRender } from '../../../__tests__/TrackingProvider';
 
+const MockLogsPanel = () => {
+  const [count, setCount] = React.useState(0);
+  return (
+    <button type="button" onClick={() => setCount(count + 1)}>{`Logs instance ${count}`}</button>
+  );
+};
+
+jest.mock('../logs/DeploymentLogsTab', () => ({
+  __esModule: true,
+  default: () => jest.requireActual<typeof React>('react').createElement(MockLogsPanel),
+}));
+
 const mockTrackEvent = jest.fn();
-const render = createTrackingRender(mockTrackEvent);
+const renderWithTracking = createTrackingRender(mockTrackEvent);
+const emptyStore = new PluginStore({});
+const render = (ui: React.ReactNode, options?: RenderOptions) =>
+  renderWithTracking(ui, {
+    wrapper: ({ children }) => (
+      <PluginStoreProvider store={emptyStore}>{children}</PluginStoreProvider>
+    ),
+    ...options,
+  });
 
 const createMockDeployment = (
   conditions: DeploymentCondition[],
@@ -37,6 +59,30 @@ describe('DeploymentStatusModal', () => {
     jest.clearAllMocks();
   });
 
+  it('offers lazy, identity-scoped Logs for deployments with Pod discovery', () => {
+    const deployment = createMockDeployment([]);
+    const onClose = jest.fn();
+    const { rerender } = render(
+      <DeploymentStatusModal deployment={deployment} onClose={onClose} />,
+    );
+    expect(screen.queryByRole('tab', { name: 'Container logs' })).not.toBeInTheDocument();
+    const supported = { ...deployment, podDiscovery: { pods: [], loaded: false } };
+    rerender(<DeploymentStatusModal deployment={supported} onClose={onClose} />);
+    expect(screen.getByRole('tab', { name: /progress/i })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.queryByRole('button', { name: 'Logs instance 0' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Container logs' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Logs instance 0' }));
+    expect(screen.getByRole('button', { name: 'Logs instance 1' })).toBeVisible();
+    const other = {
+      ...supported,
+      model: { ...supported.model, metadata: { ...supported.model.metadata, uid: 'replacement' } },
+    };
+    rerender(<DeploymentStatusModal deployment={other} onClose={onClose} />);
+    expect(screen.getByRole('button', { name: 'Logs instance 0' })).toBeVisible();
+    fireEvent.click(screen.getByRole('tab', { name: /progress/i }));
+    expect(screen.queryByRole('button', { name: 'Logs instance 0' })).not.toBeInTheDocument();
+  });
+
   it('should render the modal with deployment name and status', () => {
     const deployment = createMockDeployment([
       {
@@ -51,6 +97,33 @@ describe('DeploymentStatusModal', () => {
 
     expect(screen.getByText('Test Model status')).toBeInTheDocument();
     expect(screen.getByText('Deployment requested')).toBeInTheDocument();
+  });
+
+  it('should associate the Events tab with its panel for a registered platform', () => {
+    const store = new PluginStore({
+      kserve: [
+        {
+          type: 'model-serving.platform/events-discovery',
+          properties: {
+            platform: 'kserve',
+            modelNameLabel: 'serving.kserve.io/inferenceservice',
+            resources: [],
+          },
+        },
+      ],
+    });
+    render(<DeploymentStatusModal deployment={createMockDeployment([])} onClose={jest.fn()} />, {
+      wrapper: ({ children }) => (
+        <PluginStoreProvider store={store}>{children}</PluginStoreProvider>
+      ),
+    });
+    const eventsTab = screen.getByRole('tab', { name: 'Events log' });
+    expect(eventsTab).toHaveAttribute('aria-selected', 'false');
+    fireEvent.click(eventsTab);
+    expect(screen.getByRole('tabpanel', { name: 'Events log' })).toHaveAttribute(
+      'id',
+      eventsTab.getAttribute('aria-controls'),
+    );
   });
 
   it('should render all conditions as progress steps', () => {

@@ -33,6 +33,33 @@ var DefaultTestUsers = []TestUser{
 		Token:    "FAKE_USER_B_TOKEN",
 		Groups:   []string{},
 	},
+	// servingEditor may create ServingRuntimes in test-ns-a but holds no
+	// cluster-scoped Namespace permissions. It separates "the handler's access
+	// review passed" from "the caller may perform the mutation itself", which
+	// is the difference between the service-account and caller credential
+	// policies (RHOAIENG-101218).
+	{
+		UserName: "servingEditor@example.com",
+		Token:    "FAKE_SERVING_EDITOR_TOKEN",
+		Groups:   []string{},
+	},
+	// gatewayDeployer may create LLMInferenceServices in test-ns-a and read
+	// Gateways cluster-wide, but may not read Namespace objects. Gateway
+	// discovery returns what it can prove and leaves out label-selector
+	// listeners (RHAI-50760).
+	{
+		UserName: "gatewayDeployer@example.com",
+		Token:    "FAKE_GATEWAY_DEPLOYER_TOKEN",
+		Groups:   []string{},
+	},
+	// llmDeployer may create LLMInferenceServices in test-ns-a but may not read
+	// Gateways: gateway discovery answers with the API server's 403, never the
+	// service account's view (RHAI-50760).
+	{
+		UserName: "llmDeployer@example.com",
+		Token:    "FAKE_LLM_DEPLOYER_TOKEN",
+		Groups:   []string{},
+	},
 }
 
 // TestUser represents a test user with fake token and group memberships.
@@ -94,6 +121,15 @@ func SetupEnvTest(input TestEnvInput) (*envtest.Environment, k8sclient.Interface
 	}
 
 	return testEnv, clientset, dynClient, nil
+}
+
+func findUserByName(users []TestUser, name string) *TestUser {
+	for i := range users {
+		if users[i].UserName == name {
+			return &users[i]
+		}
+	}
+	return nil
 }
 
 func setupMock(ctx context.Context, mockK8sClient k8sclient.Interface, dynClient dynamic.Interface, users []TestUser) error {
@@ -167,6 +203,29 @@ func setupMock(ctx context.Context, mockK8sClient k8sclient.Interface, dynClient
 		}
 	}
 
+	if len(users) > 3 {
+		err = createServingRuntimeEditorRBAC(ctx, mockK8sClient, users[3].UserName, "test-ns-a")
+		if err != nil {
+			return fmt.Errorf("failed to create serving-runtime editor RBAC: %w", err)
+		}
+	}
+
+	// Gateway discovery users (RHAI-50760) are found by name, not position.
+	if u := findUserByName(users, "gatewayDeployer@example.com"); u != nil {
+		if err := createLLMInferenceServiceDeployerRBAC(ctx, mockK8sClient, "gateway-deployer", u.UserName, "test-ns-a"); err != nil {
+			return fmt.Errorf("failed to create gateway deployer RBAC: %w", err)
+		}
+		if err := createGatewayReaderRBAC(ctx, mockK8sClient, "gateway-deployer-gateway-reader", u.UserName); err != nil {
+			return fmt.Errorf("failed to create gateway reader RBAC: %w", err)
+		}
+	}
+
+	if u := findUserByName(users, "llmDeployer@example.com"); u != nil {
+		if err := createLLMInferenceServiceDeployerRBAC(ctx, mockK8sClient, "llm-deployer", u.UserName, "test-ns-a"); err != nil {
+			return fmt.Errorf("failed to create LLM deployer RBAC: %w", err)
+		}
+	}
+
 	if len(users) > 1 && len(users[1].Groups) > 1 {
 		err = createGroupAccessRBAC(ctx, mockK8sClient, users[1].Groups[1], "test-ns-a", "dashboard-ns-a")
 		if err != nil {
@@ -183,6 +242,10 @@ func setupMock(ctx context.Context, mockK8sClient k8sclient.Interface, dynClient
 
 	if err := createNIMTestData(ctx, mockK8sClient, dynClient); err != nil {
 		return fmt.Errorf("failed to create NIM test data: %w", err)
+	}
+
+	if err := createGatewayTestData(ctx, dynClient); err != nil {
+		return fmt.Errorf("failed to create Gateway test data: %w", err)
 	}
 
 	return nil

@@ -49,7 +49,7 @@ export class CreateRunPage {
     return cy.findByTestId(this.testId);
   }
 
-  private findNameInput(): Cypress.Chainable<JQuery<HTMLElement>> {
+  findNameInput(): Cypress.Chainable<JQuery<HTMLElement>> {
     return this.find().findByTestId('run-name');
   }
 

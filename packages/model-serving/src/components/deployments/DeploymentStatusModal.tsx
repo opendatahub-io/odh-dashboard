@@ -39,6 +39,7 @@ import {
 } from '@patternfly/react-tokens';
 import { getDisplayNameFromK8sResource } from '@odh-dashboard/k8s-core';
 import { useKueueConfiguration } from '@odh-dashboard/hardware-profiles/shared/kueueUtils';
+import { useExtensions } from '@odh-dashboard/plugin-core';
 import { useAccessReview } from '@odh-dashboard/plugin-core/host-api';
 import { useTrackEvent } from '@odh-dashboard/analytics/react';
 import { ClusterQueueModel } from '@odh-dashboard/k8s-core/api/models';
@@ -52,6 +53,9 @@ import {
 } from '@odh-dashboard/model-serving/shared/components';
 import { ModelDeploymentState } from '@odh-dashboard/model-serving/shared';
 import DeploymentResourcesTab from './DeploymentResourcesTab';
+import DeploymentEventsTabContainer from './events/DeploymentEventsTabContainer';
+import DeploymentLogsTab from './logs/DeploymentLogsTab';
+import { isModelServingEventsDiscovery } from '../../../extension-points';
 import {
   DeploymentTrackingEvent,
   fireDeploymentStatusEvent,
@@ -214,6 +218,8 @@ const ConditionsProgressStepper: React.FC<{
 
 const PROGRESS_TAB = 'progress';
 const RESOURCES_TAB = 'resources';
+const EVENTS_TAB = 'events';
+const LOGS_TAB = 'logs';
 
 const DeploymentProgressDisclaimer: React.FC = () => (
   <HelperText data-testid="deployment-status-progress-disclaimer">
@@ -268,7 +274,21 @@ const DeploymentStatusModal: React.FC<DeploymentStatusModalProps> = ({
     isKueueFeatureEnabled && isProjectKueueEnabled && canViewClusterQueue,
   );
 
+  const showLogsTab = deployment.podDiscovery !== undefined;
+  const logsIdentity = JSON.stringify([
+    deployment.modelServingPlatformId,
+    namespace,
+    deployment.model.metadata.name,
+    deployment.model.metadata.uid,
+  ]);
   const [activeTab, setActiveTab] = React.useState<string>(PROGRESS_TAB);
+  const eventDiscovery = useExtensions(isModelServingEventsDiscovery).find(
+    ({ properties }) => properties.platform === deployment.modelServingPlatformId,
+  )?.properties;
+  const eventsPanelId = React.useId();
+  // PatternFly prefixes the supplied Tab id when it renders the tab button.
+  const eventsTabId = `${eventsPanelId}-tab`;
+  const eventsVisible = activeTab === EVENTS_TAB && Boolean(eventDiscovery);
 
   const trackModalAction = React.useCallback(
     (action: 'edit' | 'stop' | 'close') => {
@@ -308,10 +328,13 @@ const DeploymentStatusModal: React.FC<DeploymentStatusModalProps> = ({
   );
 
   React.useEffect(() => {
-    if (!showResourcesTab && activeTab === RESOURCES_TAB) {
+    if (
+      (!showResourcesTab && activeTab === RESOURCES_TAB) ||
+      (!showLogsTab && activeTab === LOGS_TAB)
+    ) {
       setActiveTab(PROGRESS_TAB);
     }
-  }, [showResourcesTab, activeTab]);
+  }, [showResourcesTab, showLogsTab, activeTab]);
 
   return (
     <Modal
@@ -335,7 +358,7 @@ const DeploymentStatusModal: React.FC<DeploymentStatusModalProps> = ({
                 stoppedStates={deployment.status?.stoppedStates}
                 kueueStatus={deployment.status?.kueueStatus}
                 isCompact
-                variant="outline"
+                variant="filled"
               />
             </FlexItem>
           </Flex>
@@ -344,8 +367,6 @@ const DeploymentStatusModal: React.FC<DeploymentStatusModalProps> = ({
       <ModalBody>
         <Stack hasGutter>
           <StackItem>
-            {/* Tab strip is always shown, even when Resources is the only conditional tab, so
-                the modal shape stays consistent as more tabs (e.g. Events) are added later. */}
             <Tabs
               activeKey={activeTab}
               onSelect={handleTabSelect}
@@ -366,10 +387,24 @@ const DeploymentStatusModal: React.FC<DeploymentStatusModalProps> = ({
                   data-testid="deployment-status-resources-tab"
                 />
               )}
+              {eventDiscovery && (
+                <Tab
+                  id={eventsTabId}
+                  tabContentId={eventsPanelId}
+                  eventKey={EVENTS_TAB}
+                  title={<TabTitleText>Events log</TabTitleText>}
+                  data-testid="deployment-status-events-tab"
+                />
+              )}
+              {showLogsTab && (
+                <Tab eventKey={LOGS_TAB} title={<TabTitleText>Container logs</TabTitleText>} />
+              )}
             </Tabs>
           </StackItem>
-          <StackItem>
-            {showResourcesTab && activeTab === RESOURCES_TAB && namespace ? (
+          <StackItem hidden={eventsVisible}>
+            {showLogsTab && activeTab === LOGS_TAB ? (
+              <DeploymentLogsTab key={logsIdentity} deployment={deployment} />
+            ) : showResourcesTab && activeTab === RESOURCES_TAB && namespace ? (
               <DeploymentResourcesTab
                 localQueueName={localQueueName}
                 namespace={namespace}
@@ -379,6 +414,22 @@ const DeploymentStatusModal: React.FC<DeploymentStatusModalProps> = ({
               <DeploymentProgressTab conditions={conditions} deploymentStatus={deployment.status} />
             )}
           </StackItem>
+          {/* Mount with the modal so fetching starts early and survives tab switches. */}
+          {eventDiscovery && (
+            <DeploymentEventsTabContainer
+              // Reset watches, filters, and paused rows when the deployment changes, even if its name doesn't.
+              key={JSON.stringify([
+                deployment.modelServingPlatformId,
+                namespace,
+                deployment.model.metadata.uid,
+              ])}
+              deployment={deployment}
+              discovery={eventDiscovery}
+              visible={eventsVisible}
+              panelId={eventsPanelId}
+              tabId={`pf-tab-${EVENTS_TAB}-${eventsTabId}`}
+            />
+          )}
         </Stack>
       </ModalBody>
       <ModalFooter>

@@ -1,5 +1,10 @@
 import { stringify } from 'yaml';
-import { convertYamlToResources } from '../yamlUtils';
+import {
+  convertYamlToResources,
+  isYamlDirty,
+  getKindReferenceFromYaml,
+  getKindReferenceKey,
+} from '../yamlUtils';
 
 const resource = {
   apiVersion: 'v1',
@@ -112,4 +117,100 @@ describe('convertYamlToResources', () => {
       expect(result.error).toBeInstanceOf(Error);
     },
   );
+});
+
+describe('isYamlDirty', () => {
+  const atEntry = stringify({ ...resource, spec: { replicas: 1 } });
+
+  it('should not be dirty when the editor yaml is unchanged', () => {
+    expect(isYamlDirty(atEntry, atEntry)).toBe(false);
+  });
+
+  it('should not be dirty for comment, whitespace or key-order changes', () => {
+    const reformatted = `# my notes\nspec:\n    replicas: 1   # one\nmetadata: { namespace: test-ns, name: test-resource }\nkind: ConfigMap\napiVersion: v1\n`;
+    expect(isYamlDirty(reformatted, atEntry)).toBe(false);
+  });
+
+  it('should be dirty when a value changes', () => {
+    expect(isYamlDirty(stringify({ ...resource, spec: { replicas: 2 } }), atEntry)).toBe(true);
+  });
+
+  it('should be dirty when a value changes type', () => {
+    expect(isYamlDirty(stringify({ ...resource, spec: { replicas: '1' } }), atEntry)).toBe(true);
+  });
+
+  it('should be dirty without a snapshot', () => {
+    expect(isYamlDirty(atEntry, undefined)).toBe(true);
+  });
+
+  it('should be dirty when the editor yaml cannot be parsed', () => {
+    expect(isYamlDirty('spec: [unclosed', atEntry)).toBe(true);
+  });
+
+  it('should be dirty when the editor is cleared', () => {
+    expect(isYamlDirty('', atEntry)).toBe(true);
+  });
+});
+
+describe('getKindReferenceFromYaml', () => {
+  it('should derive group, version, apiVersion, and kind from grouped resources', () => {
+    expect(
+      getKindReferenceFromYaml(
+        stringify({
+          ...resource,
+          apiVersion: 'serving.kserve.io/v1beta1',
+          kind: 'InferenceService',
+        }),
+      ),
+    ).toEqual({
+      apiVersion: 'serving.kserve.io/v1beta1',
+      group: 'serving.kserve.io',
+      version: 'v1beta1',
+      kind: 'InferenceService',
+    });
+  });
+
+  it('should derive core group kinds with an empty group', () => {
+    expect(getKindReferenceFromYaml(stringify(resource))).toEqual({
+      apiVersion: 'v1',
+      group: '',
+      version: 'v1',
+      kind: 'ConfigMap',
+    });
+  });
+
+  it.each([undefined, '', 'kind: MissingApiVersion', 'invalid: yaml:'])(
+    'should return null when the YAML cannot produce a valid kind reference: %j',
+    (yaml) => {
+      expect(getKindReferenceFromYaml(yaml)).toBeNull();
+    },
+  );
+});
+
+describe('getKindReferenceKey', () => {
+  it('should create a stable identity key for grouped resources', () => {
+    expect(
+      getKindReferenceKey({
+        apiVersion: 'serving.kserve.io/v1beta1',
+        group: 'serving.kserve.io',
+        version: 'v1beta1',
+        kind: 'InferenceService',
+      }),
+    ).toBe('serving.kserve.io::v1beta1::InferenceService');
+  });
+
+  it('should create a stable identity key for core resources', () => {
+    expect(
+      getKindReferenceKey({
+        apiVersion: 'v1',
+        group: '',
+        version: 'v1',
+        kind: 'ConfigMap',
+      }),
+    ).toBe('::v1::ConfigMap');
+  });
+
+  it('should return null when the kind reference is absent', () => {
+    expect(getKindReferenceKey(null)).toBeNull();
+  });
 });

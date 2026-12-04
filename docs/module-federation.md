@@ -37,7 +37,8 @@ The plugin configures shared modules, singleton flags, and version constraints s
 |----------|---------|-------|
 | React ecosystem | `react`, `react-dom`, `react-router`, `react-router-dom` | Singleton, eager when `isHost`; federated remotes use `import: false` |
 | OpenShift SDK | `@openshift/dynamic-plugin-sdk`, `@openshift/dynamic-plugin-sdk-utils` | Singleton, eager when `isHost`; federated remotes use `import: false` |
-| PatternFly | `@patternfly/react-core`, `@patternfly/react-styles`, `@patternfly/react-tokens`, `@patternfly/react-icons`, `@patternfly/react-table`, `@patternfly/react-templates`, `@patternfly/react-topology`, `@patternfly/react-code-editor`, `@patternfly/react-charts`, `@patternfly/chatbot`, `@patternfly/react-component-groups`, `@patternfly/react-drag-drop`, `@patternfly/react-log-viewer`, `@patternfly/quickstarts`, `@patternfly/react-catalog-view-extension` | Singleton. `@patternfly/react-core` and `@patternfly/react-styles` are eager when `isHost`; federated remotes use `import: false` for those two; other listed packages allow remote fallback |
+| PatternFly | `@patternfly/react-core`, `@patternfly/react-styles`, `@patternfly/react-tokens`, `@patternfly/react-icons`, `@patternfly/react-table`, `@patternfly/react-templates`, `@patternfly/react-topology`, `@patternfly/react-charts`, `@patternfly/chatbot`, `@patternfly/react-component-groups`, `@patternfly/react-drag-drop`, `@patternfly/react-log-viewer`, `@patternfly/quickstarts`, `@patternfly/react-catalog-view-extension` | Singleton. `@patternfly/react-core` and `@patternfly/react-styles` are eager when `isHost`; federated remotes use `import: false` for those two; other listed packages allow remote fallback |
+| Code editor | `@patternfly/react-code-editor`, `@monaco-editor/react` | Singleton, eager when `isHost` so the host copies win same-version ties; remotes keep a fallback. Any package that depends on `@patternfly/react-code-editor` must also depend on `@monaco-editor/react`, or its CodeEditor copy carries a private Monaco loader the host never configures (RHAI-20772). The host installs the one loader configuration at startup (`installMonacoLoader` in `frontend/src/concepts/dashboard/codeEditor/monacoLoader.ts`). Every editor uses the host's bundled Monaco, so a language that runs in a worker (today `yaml` and `json`) must be listed in the host `MonacoWebpackPlugin` `languages` (`frontend/config/rspack.common.js`) |
 | ODH packages | Discovered by `scripts/query-workspace-packages.js`, which reads `pnpm-workspace.yaml` | Shared as singletons. **Host-provided** (host `@odh-dashboard/*` dependency closure + packages that export `./extensions`): federated remotes use `import: false`. **Federated-only** packages (and their deps that are not host-provided): shared as singletons with import/fallback allowed |
 
 Package roots and package export subpaths are distinct Module Federation requests. Sharing
@@ -137,7 +138,9 @@ In this example:
 - Use `authorize: true` for modules that require authentication. By setting this property, the backend reverse proxy will forward the user token in the header `Authorization: Bearer <token>`
 - Validate all shared dependencies and their versions
 - Ensure remote modules are served from trusted sources
-- Consider implementing Content Security Policy (CSP) headers
+- The dashboard serves a Content Security Policy on its HTML documents — enforcing or
+  Report-Only depending on `CSP_MODE`; remotes load from the same origin so no extra allowance
+  is needed. See [Content Security Policy](content-security-policy.md)
 
 ### Example Configuration
 
