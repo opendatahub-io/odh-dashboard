@@ -2,9 +2,10 @@
 #
 # Usage:
 #   make tilt-up     # creates kind cluster, installs KServe, and starts the full stack
-#   make tilt-down   # stops Tilt
+#   make tilt-down   # removes Tilt-managed Kubernetes resources
 #
-# Prerequisites: docker/podman, kind, tilt, curl, go
+# Prerequisites: docker/podman, kind, kubectl, tilt >= 0.33.0, curl, go,
+#                Node.js >= 22.18.0, pnpm 11.22.0
 
 analytics_settings(False)
 version_settings(check_updates=True, constraint=">=0.33.0")
@@ -30,24 +31,27 @@ build_args = {
 
 # ── RHAII Dashboard ───────────────────────────────────────────────────────────
 
-docker_build(
-    "rhaii-dashboard",
-    context=repo_root,
-    dockerfile=os.path.join(dist_root, "Dockerfile"),
-    build_args=build_args,
-    ignore=[
-        "distributions/rhaii/node_modules",
-        "distributions/rhaii/public",
-        "distributions/rhaii/developing",
-        "distributions/base/public",
-        "distributions/base/node_modules",
-        "distributions/core-bff/bff/bin",
-        "node_modules",
-        "frontend/node_modules",
-        "packages/*/node_modules",
-        "**/*.md",
-    ],
-)
+if os.environ.get("RHAII_IMAGE"):
+    print("Using pre-built RHAII_IMAGE; run make load-image RHAII_IMAGE=<reference> to swap images.")
+else:
+    docker_build(
+        "rhaii-dashboard",
+        context=repo_root,
+        dockerfile=os.path.join(dist_root, "Dockerfile"),
+        build_args=build_args,
+        ignore=[
+            "distributions/rhaii/node_modules",
+            "distributions/rhaii/public",
+            "distributions/rhaii/developing",
+            "distributions/base/public",
+            "distributions/base/node_modules",
+            "distributions/core-bff/bff/bin",
+            "node_modules",
+            "frontend/node_modules",
+            "packages/*/node_modules",
+            "**/*.md",
+        ],
+    )
 
 k8s_yaml(kustomize(os.path.join(tilt_root, "manifests")))
 
