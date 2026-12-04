@@ -10,12 +10,12 @@ import { POLL_INTERVAL } from '#~/utilities/const';
  * by a poll that was already scheduled. When polling turns off, one last refresh
  * records the finished run. Opening an already finished run does not add that call.
  */
-const useRefreshAfterSettle = (
-  refresh: () => void,
+const useRefreshAfterSettle = <Type>(
+  refresh: () => Promise<Type | undefined>,
   enabled: boolean,
   settled: boolean,
   watch: unknown,
-): (() => void) => {
+): (() => Promise<Type | undefined>) => {
   const refreshRef = React.useRef(refresh);
   refreshRef.current = refresh;
   const timerRef = React.useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -30,7 +30,7 @@ const useRefreshAfterSettle = (
 
   React.useEffect(() => {
     if (enabledRef.current && !enabled) {
-      refreshRef.current();
+      void refreshRef.current();
     }
     enabledRef.current = enabled;
   }, [enabled]);
@@ -41,7 +41,7 @@ const useRefreshAfterSettle = (
     }
     timerRef.current = setTimeout(() => {
       timerRef.current = undefined;
-      refreshRef.current();
+      void refreshRef.current();
     }, POLL_INTERVAL);
     return () => {
       if (timerRef.current !== undefined) {
@@ -53,7 +53,7 @@ const useRefreshAfterSettle = (
 
   return React.useCallback(() => {
     clearTimer();
-    refreshRef.current();
+    return refreshRef.current();
   }, [clearTimer]);
 };
 
