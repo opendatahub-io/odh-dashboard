@@ -10,6 +10,7 @@ import {
   Tooltip,
 } from '@patternfly/react-core';
 import { CompressIcon, DownloadIcon, ExpandIcon, InfoCircleIcon } from '@patternfly/react-icons';
+import type { PodKind } from '@odh-dashboard/k8s-core';
 import { SimpleSelect } from '@odh-dashboard/ui-core';
 import DeploymentLogViewer, { DEPLOYMENT_LOG_VIEWER_HEIGHT } from './DeploymentLogViewer';
 import { PodLogSnapshotStatus, useDeploymentLogSnapshot } from './useDeploymentLogSnapshot';
@@ -17,6 +18,25 @@ import type { Deployment } from '../../../../extension-points';
 
 const unavailable = 'The selected Pod or container is no longer available.';
 const denied = 'Insufficient permissions to view container logs.';
+
+const commonPodRoles = new Map([
+  ['prefill', 'Prefill'],
+  ['decode', 'Decode'],
+  ['leader', 'Leader'],
+  ['worker', 'Worker'],
+  ['epp', 'EPP'],
+]);
+
+const getCommonPodRole = (labels: PodKind['metadata']['labels']): string | undefined => {
+  for (const key of ['app.kubernetes.io/component', 'component']) {
+    const value = labels?.[key];
+    const role = typeof value === 'string' ? commonPodRoles.get(value) : undefined;
+    if (role) {
+      return role;
+    }
+  }
+  return undefined;
+};
 type MaxWidthStyle = React.CSSProperties & Record<'--pf-v6-u-max-width--MaxWidth', string>;
 const podWidth: MaxWidthStyle = { '--pf-v6-u-max-width--MaxWidth': 'min(18rem, 100%)' };
 const expandedSelectWidth: MaxWidthStyle = { '--pf-v6-u-max-width--MaxWidth': '100%' };
@@ -225,7 +245,9 @@ const DeploymentLogsTab: React.FC<DeploymentLogsTabProps> = ({
                             key: metadata.uid,
                             label: metadata.name,
                             dropdownLabel: <span title={metadata.name}>{metadata.name}</span>,
-                            description: discovery?.rolesByUid?.[metadata.uid],
+                            description:
+                              discovery?.rolesByUid?.[metadata.uid] ??
+                              getCommonPodRole(metadata.labels),
                           },
                         ]
                       : [],

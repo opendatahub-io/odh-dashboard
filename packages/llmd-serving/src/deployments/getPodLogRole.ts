@@ -2,12 +2,15 @@ import type { PodKind } from '@odh-dashboard/k8s-core';
 
 type PodLogRole = 'Prefill' | 'Decode' | 'Leader' | 'Worker' | 'EPP';
 
-const roleByLabel: Record<string, PodLogRole> = {
+const explicitRoles: Record<string, PodLogRole> = {
   prefill: 'Prefill',
   decode: 'Decode',
   leader: 'Leader',
   worker: 'Worker',
   epp: 'EPP',
+};
+
+const componentRoles: Record<string, PodLogRole> = {
   'llminferenceservice-workload-prefill': 'Prefill',
   'llminferenceservice-workload-decode': 'Decode',
   'llminferenceservice-workload-leader': 'Leader',
@@ -16,10 +19,15 @@ const roleByLabel: Record<string, PodLogRole> = {
 };
 
 export const getPodLogRole = (labels: PodKind['metadata']['labels']): PodLogRole | undefined => {
-  for (const key of ['llm-d.ai/role', 'app.kubernetes.io/component', 'component']) {
+  const role = labels?.['llm-d.ai/role'];
+  if (typeof role === 'string' && Object.hasOwn(explicitRoles, role)) {
+    return explicitRoles[role];
+  }
+
+  for (const key of ['app.kubernetes.io/component', 'component']) {
     const value = labels?.[key];
-    if (typeof value === 'string' && Object.hasOwn(roleByLabel, value)) {
-      return roleByLabel[value];
+    if (typeof value === 'string' && Object.hasOwn(componentRoles, value)) {
+      return componentRoles[value];
     }
   }
   return undefined;

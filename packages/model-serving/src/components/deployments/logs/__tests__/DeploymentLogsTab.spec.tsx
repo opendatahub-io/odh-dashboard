@@ -179,13 +179,17 @@ it('should show known Pod role descriptions and keep complete names available', 
     namespace: 'test-project',
   });
   named.metadata.uid = 'role-pod';
+  named.metadata.labels = { 'app.kubernetes.io/component': 'decode' };
+  const worker = mockPodK8sResource({ name: 'worker-pod' });
+  worker.metadata.labels = { 'app.kubernetes.io/component': 'unknown', component: 'worker' };
   const unlabelled = mockPodK8sResource({ name: 'my-model-prefill', namespace: 'test-project' });
+  unlabelled.metadata.labels = { component: 'llminferenceservice-router-scheduler' };
   render(
     <DeploymentLogsTab
       deployment={{
         ...deployment,
         podDiscovery: {
-          pods: [named, unlabelled],
+          pods: [named, unlabelled, worker],
           loaded: true,
           rolesByUid: { 'role-pod': 'Prefill' },
         },
@@ -196,6 +200,9 @@ it('should show known Pod role descriptions and keep complete names available', 
   fireEvent.click(screen.getByRole('button', { name: 'Pod' }));
   expect(screen.getByRole('heading', { name: 'Pods' })).toBeInTheDocument();
   expect(screen.getByText('Prefill')).toBeInTheDocument();
+  expect(screen.getByText('Worker')).toBeInTheDocument();
+  expect(screen.queryByText('Decode')).not.toBeInTheDocument();
+  expect(screen.queryByText('EPP')).not.toBeInTheDocument();
   expect(screen.getAllByText('my-model-prefill').length).toBeGreaterThan(0);
   expect(screen.getByText(named.metadata.name)).toHaveAttribute('title', named.metadata.name);
   fireEvent.click(screen.getByText(named.metadata.name));
