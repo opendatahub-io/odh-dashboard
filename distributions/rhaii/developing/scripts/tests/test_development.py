@@ -299,7 +299,7 @@ class DevelopmentMakeTest(unittest.TestCase):
                     binary = str(Path(bindir) / "cloud-provider-kind")
                     for _ in range(2):
                         self.run_make("teardown")
-                        self.assertEqual(self.commands("tilt"), [["down"]])
+                        self.assertEqual(self.commands("tilt"), [["down", "--context", "kind-rhaii-tilt"]])
                         pkill = self.commands("pkill")
                         self.assertEqual(len(pkill), 1)
                         self.assertEqual(pkill[0][0], "-f")

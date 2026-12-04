@@ -73,7 +73,7 @@ tilt-down: check-tilt ## Remove Tilt-managed Kubernetes resources (leave the clu
 
 .PHONY: teardown
 teardown: ## Remove Tilt resources, stop cloud-provider-kind, and delete the Kind cluster
-	@-tilt down 2>/dev/null || true
+	@-tilt down --context kind-rhaii-tilt 2>/dev/null || true
 # Match setup-kserve.sh: GOBIN, or the first GOPATH entry's bin directory.
 	@bin_dir=$$(go env GOBIN 2>/dev/null) || bin_dir=; \
 		if [ -z "$$bin_dir" ]; then \

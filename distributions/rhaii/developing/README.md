@@ -135,7 +135,7 @@ First stop the interactive `make tilt-up` with **Ctrl-C**. `tilt down` removes K
 make teardown
 ```
 
-This tolerantly runs `tilt down`, stops `cloud-provider-kind` by its anchored full binary path (sudo on macOS only), and deletes the `rhaii-tilt` cluster. It can be run twice in a row even after the cluster is gone. Kind deletion errors remain visible. Do not use an unanchored `pkill -f cloud-provider-kind`: it can match unrelated commands, log viewers, or the cleanup shell itself on Linux. The binary path must match setup's `go env GOBIN`, or the first `go env GOPATH` entry plus `/bin`.
+This tolerantly runs `tilt down --context kind-rhaii-tilt` (so it never deletes resources from another active cluster), stops `cloud-provider-kind` by its anchored full binary path (sudo on macOS only), and deletes the `rhaii-tilt` cluster. It can be run twice in a row even after the cluster is gone. Kind deletion errors remain visible. Do not use an unanchored `pkill -f cloud-provider-kind`: it can match unrelated commands, log viewers, or the cleanup shell itself on Linux. The binary path must match setup's `go env GOBIN`, or the first `go env GOPATH` entry plus `/bin`.
 
 To remove only Tilt-managed resources while retaining the cluster and load balancer, run `make tilt-down` instead. Neither cleanup target removes cached images or workspace dependencies.
 
