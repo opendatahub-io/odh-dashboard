@@ -67,24 +67,27 @@ export const verifyMcpServerCRExists = (
 };
 
 /**
- * Polls until an MCPServer CR in the given namespace reaches the Running phase.
- * Running phase maps to "Available" in the UI.
+ * Polls until both the Available and Verified conditions of an MCPServer CR in the given
+ * namespace are True.
  *
  * @param projectName The namespace containing the MCPServer CR
  */
 export const waitForMcpDeploymentAvailable = (
   projectName: string,
 ): Cypress.Chainable<Cypress.Exec> => {
-  cy.log(`Waiting for MCP deployment to become Available in namespace: ${projectName}`);
+  cy.log(
+    `Waiting for MCP deployment to become Available and Verified in namespace: ${projectName}`,
+  );
   return pollUntilSuccess(
-    `oc get mcpserver -n ${projectName} -o jsonpath='{.items[0].status.phase}' | grep -q Running`,
-    `MCP deployment to become Available in ${projectName}`,
+    `oc get mcpserver -n ${projectName} -o jsonpath='{.items[0].status.conditions[?(@.type=="Available")].status} {.items[0].status.conditions[?(@.type=="Verified")].status}' | grep -qx 'True True'`,
+    `MCP deployment to become Available and Verified in ${projectName}`,
     { maxAttempts: 60, pollIntervalMs: 5000 },
   );
 };
 
 /**
- * Verifies the MCPServer CR exists then polls until it reaches the Running phase.
+ * Verifies the MCPServer CR exists then polls until its Available and Verified conditions are
+ * both True.
  *
  * @param projectName The namespace containing the MCPServer CR
  * @param deploymentName The name of the MCPServer CR

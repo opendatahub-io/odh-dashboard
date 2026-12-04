@@ -2,7 +2,7 @@ package models
 
 import corev1 "k8s.io/api/core/v1"
 
-// MCPServer represents the mcp.x-k8s.io/v1alpha1 MCPServer Custom Resource.
+// MCPServer represents the mcp.x-k8s.io/v1 MCPServer Custom Resource.
 type MCPServer struct {
 	APIVersion string        `json:"apiVersion"`
 	Kind       string        `json:"kind"`

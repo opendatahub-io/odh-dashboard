@@ -1,36 +1,22 @@
 import type { K8sResourceCommon } from '@odh-dashboard/k8s-core';
+import { McpDeployment, McpDeploymentCondition } from '~/odh/types/mcpDeploymentTypes';
 import {
-  McpDeployment,
-  McpDeploymentCondition,
-  McpConditionType,
-  McpConditionStatus,
-  McpReadyReason,
-} from '~/odh/types/mcpDeploymentTypes';
+  getMcpServerPhase,
+  isMcpServerRunning,
+  McpServerPhase,
+} from '~/odh/utils/mcpServerConditions';
 
 /** Adapts a McpDeployment to the minimal shape ResourceNameTooltip needs. */
 export const convertMcpDeploymentToK8sResource = (
   deployment: McpDeployment,
 ): K8sResourceCommon => ({
-  apiVersion: 'mcp.x-k8s.io/v1alpha1',
+  apiVersion: 'mcp.x-k8s.io/v1',
   kind: 'MCPServer',
   metadata: { name: deployment.name },
 });
 
-export const getCondition = (
-  conditions: McpDeploymentCondition[],
-  type: McpConditionType,
-): McpDeploymentCondition | undefined => conditions.find((c) => c.type === type);
-
-export const isConditionTrue = (condition: McpDeploymentCondition | undefined): boolean =>
-  condition?.status === McpConditionStatus.TRUE;
-
-export const getConnectionUrl = (deployment: McpDeployment): string | undefined => {
-  const ready = getCondition(deployment.conditions, McpConditionType.READY);
-  if (!isConditionTrue(ready)) {
-    return undefined;
-  }
-  return deployment.address?.url;
-};
+export const getConnectionUrl = (deployment: McpDeployment): string | undefined =>
+  isMcpServerRunning(deployment.conditions) ? deployment.address?.url : undefined;
 
 export const getDeploymentDisplayName = (deployment: McpDeployment): string =>
   deployment.displayName || deployment.name;
@@ -45,87 +31,81 @@ export const getRegisteredVersionSortKey = (deployment: McpDeployment): string =
 
 export type McpDeploymentStatusInfo = {
   label: string;
-  status: 'success' | 'danger' | 'warning' | 'info';
+  status: 'success' | 'danger' | 'warning' | 'info' | 'neutral';
   popoverBody: string;
 };
 
+const STARTING_UP = 'This MCP server is starting up and will be available shortly.';
+
+const initializing = (message?: string): McpDeploymentStatusInfo => ({
+  label: 'Initializing',
+  status: 'info',
+  popoverBody: message || STARTING_UP,
+});
+
 export const getStatusInfo = (conditions: McpDeploymentCondition[]): McpDeploymentStatusInfo => {
-  const accepted = getCondition(conditions, McpConditionType.ACCEPTED);
-  const ready = getCondition(conditions, McpConditionType.READY);
-
-  if (accepted && !isConditionTrue(accepted)) {
-    return {
-      label: 'Configuration invalid',
-      status: 'danger',
-      popoverBody: accepted.message || 'The server configuration is invalid.',
-    };
+  const phase = getMcpServerPhase(conditions);
+  switch (phase.phase) {
+    case McpServerPhase.REJECTED:
+    case McpServerPhase.CONFIG_INVALID:
+      return {
+        label: 'Configuration invalid',
+        status: 'danger',
+        popoverBody: phase.condition.message || 'The server configuration is invalid.',
+      };
+    case McpServerPhase.SCALED_TO_ZERO:
+      return {
+        label: 'Scaled to zero',
+        status: 'info',
+        popoverBody: phase.condition.message || 'This MCP server has been scaled to zero replicas.',
+      };
+    case McpServerPhase.RUNNING_UNVERIFIED:
+      return {
+        label: 'Available, not verified',
+        status: 'neutral',
+        popoverBody:
+          phase.condition.message ||
+          'The MCP handshake could not be verified because the server asks for authentication.',
+      };
+    case McpServerPhase.RUNNING:
+      return {
+        label: 'Available',
+        status: 'success',
+        popoverBody: phase.condition.message || 'The MCP server is ready and serving requests.',
+      };
+    case McpServerPhase.UNAVAILABLE:
+      return {
+        label: 'Unavailable',
+        status: 'danger',
+        popoverBody: phase.condition.message || 'The server deployment is unavailable.',
+      };
+    case McpServerPhase.HANDSHAKE_FAILED:
+    case McpServerPhase.NOT_READY:
+      return {
+        label: 'Not ready',
+        status: 'warning',
+        popoverBody: phase.condition.message || 'The MCP server is not ready.',
+      };
+    case McpServerPhase.INITIALIZING:
+      return initializing(phase.condition.message);
+    case McpServerPhase.HANDSHAKE_PENDING:
+      return initializing('The server is available. Waiting for the MCP handshake.');
+    case McpServerPhase.PENDING:
+      return { label: 'Pending', status: 'info', popoverBody: STARTING_UP };
+    case McpServerPhase.UNKNOWN:
+      return {
+        label: 'Unknown',
+        status: 'info',
+        popoverBody: 'The status of this MCP server is unknown.',
+      };
   }
-
-  if (ready?.reason === McpReadyReason.SCALED_TO_ZERO) {
-    return {
-      label: 'Scaled to zero',
-      status: 'info',
-      popoverBody: ready.message || 'This MCP server has been scaled to zero replicas.',
-    };
-  }
-
-  if (ready && isConditionTrue(ready)) {
-    return {
-      label: 'Available',
-      status: 'success',
-      popoverBody: ready.message || 'The MCP server is ready and serving requests.',
-    };
-  }
-
-  if (ready) {
-    switch (ready.reason) {
-      case McpReadyReason.INITIALIZING:
-        return {
-          label: 'Initializing',
-          status: 'info',
-          popoverBody:
-            ready.message || 'This MCP server is starting up and will be available shortly.',
-        };
-      case McpReadyReason.CONFIGURATION_INVALID:
-        return {
-          label: 'Configuration invalid',
-          status: 'danger',
-          popoverBody: ready.message || 'The server configuration is invalid.',
-        };
-      case McpReadyReason.DEPLOYMENT_UNAVAILABLE:
-        return {
-          label: 'Unavailable',
-          status: 'danger',
-          popoverBody: ready.message || 'The server deployment is unavailable.',
-        };
-      default:
-        return {
-          label: 'Not ready',
-          status: 'warning',
-          popoverBody: ready.message || 'The MCP server is not ready.',
-        };
-    }
-  }
-
-  if (conditions.length === 0) {
-    return {
-      label: 'Pending',
-      status: 'info',
-      popoverBody: 'This MCP server is starting up and will be available shortly.',
-    };
-  }
-
-  return {
-    label: 'Unknown',
-    status: 'info',
-    popoverBody: 'The status of this MCP server is unknown.',
-  };
 };
 
 const STATUS_SORT_WEIGHTS: Record<McpDeploymentStatusInfo['status'], number> = {
   danger: 0,
   warning: 1,
   info: 2,
+  neutral: 3,
   success: 3,
 };
 
