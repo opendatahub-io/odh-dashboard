@@ -578,8 +578,9 @@ export const getRunTableResult = (job: EvaluationJob): string => {
     return score;
   }
 
-  // Failed suites can have fewer result entries than configured benchmarks.
+  // Status and result arrays can cover different benchmarks when a suite fails.
   const total = Math.max(
+    getJobBenchmarks(job).length,
     job.benchmarks?.length ?? 0,
     job.collection?.benchmarks?.length ?? 0,
     job.status.benchmarks?.length ?? 0,

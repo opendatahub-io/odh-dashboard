@@ -1120,6 +1120,16 @@ describe('getRunTableResult', () => {
     expect(getRunTableResult(job)).toBe('1/2 thresholds met');
   });
 
+  it('should count benchmarks present in only one of the status and result arrays', () => {
+    const job = mockEvaluationJob({ collectionId: 'suite', state: 'partially_failed' });
+    /* eslint-disable camelcase -- API field name. */
+    job.status.benchmarks = [{ id: 'failed', benchmark_index: 0, status: 'failed' }];
+    job.results.benchmarks = [{ id: 'completed', benchmark_index: 1, test: { pass: true } }];
+    /* eslint-enable camelcase */
+
+    expect(getRunTableResult(job)).toBe('1/2 thresholds met');
+  });
+
   it('should show zero passes when a failed suite has evaluated benchmarks without pass flags', () => {
     const job = mockEvaluationJob({ collectionId: 'suite', state: 'partially_failed' });
     job.collection = { id: 'suite', benchmarks: [{ id: 'a' }, { id: 'b' }, { id: 'c' }] };

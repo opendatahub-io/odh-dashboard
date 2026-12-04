@@ -99,7 +99,7 @@ describe('BenchmarkResultSummary', () => {
         },
       ],
     });
-    const job = mockEvaluationJob({ benchmarkId: 'load_test', score: 119.5 });
+    const job = mockEvaluationJob({ benchmarkId: 'load_test', score: 0.85 });
     job.results.benchmarks = [{ id: 'load_test', test: { primary_score: 119.5, threshold: 100 } }];
 
     render(
@@ -116,6 +116,57 @@ describe('BenchmarkResultSummary', () => {
       '/ 100 output tokens/s',
     );
     expect(screen.queryByTestId('single-benchmark-pass-label-load_test-0')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['output_tokens_per_second', '0.85 output tokens/s'],
+    ['accuracy', '85%'],
+  ])('should format a job-level score using the provider %s metric', (metric, expectedScore) => {
+    const provider = mockProvider({
+      benchmarks: [
+        {
+          id: 'load_test',
+          name: 'Load test',
+          primary_score: { metric, lower_is_better: false },
+        },
+      ],
+    });
+    const job = mockEvaluationJob({ benchmarkId: 'load_test', score: 0.85, resultBenchmarks: [] });
+
+    render(
+      <BenchmarkResultSummary
+        job={job}
+        benchmarkId="load_test"
+        benchmarkIndex={0}
+        provider={provider}
+      />,
+    );
+
+    expect(screen.getByTestId('evaluation-score-value')).toHaveTextContent(expectedScore);
+  });
+
+  it('should not label an inverted job-level score with a lower-is-better metric unit', () => {
+    const provider = mockProvider({
+      benchmarks: [
+        {
+          id: 'load_test',
+          name: 'Load test',
+          primary_score: { metric: 'mean_ttft_ms', lower_is_better: true },
+        },
+      ],
+    });
+    const job = mockEvaluationJob({ benchmarkId: 'load_test', score: -179, resultBenchmarks: [] });
+
+    render(
+      <BenchmarkResultSummary
+        job={job}
+        benchmarkId="load_test"
+        benchmarkIndex={0}
+        provider={provider}
+      />,
+    );
+
+    expect(screen.getByTestId('evaluation-score-value')).toHaveTextContent('-');
   });
 
   it('should show a failed result when the benchmark did not meet its threshold', () => {

@@ -11,10 +11,10 @@ import BenchmarkResultStatusLabel from '~/app/components/BenchmarkResultStatusLa
 import GuideLLMMetricsSummary from '~/app/components/GuideLLMMetricsSummary';
 import {
   formatBenchmarkScore,
+  formatMetricValue,
   formatThresholdValue,
   getBenchmarkResultData,
   getMetricUnit,
-  getResultScore,
 } from '~/app/utilities/evaluationUtils';
 import './BenchmarkResultSummary.scss';
 
@@ -49,7 +49,17 @@ const BenchmarkResultSummary: React.FC<BenchmarkResultSummaryProps> = ({
     (result?.provider_id ?? benchmarkConfig?.provider_id ?? provider?.resource.id) === 'guidellm';
   const showPrimaryResult = !isCollectionResult || !isGuideLLM;
   const benchmarkScore = result ? formatBenchmarkScore(result, primaryMetric) : undefined;
-  const score = benchmarkScore ?? (isCollectionResult ? '-' : getResultScore(job));
+  const lowerIsBetter =
+    result?.test?.lower_is_better ??
+    benchmarkConfig?.primary_score?.lower_is_better ??
+    providerBenchmark?.primary_score?.lower_is_better;
+  const jobScore = job.results.test?.score;
+  // A lower-is-better job score is inverted by EvalHub, so it is not the raw metric value.
+  const score =
+    benchmarkScore ??
+    (!isCollectionResult && lowerIsBetter !== true && jobScore != null
+      ? formatMetricValue(jobScore, primaryMetric)
+      : '-');
   const metricUnit = getMetricUnit(primaryMetric);
   const scoreUnit =
     isCollectionResult && metricUnit && score.endsWith(` ${metricUnit}`) ? metricUnit : undefined;
