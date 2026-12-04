@@ -66,7 +66,12 @@ const DataConnectHubCoreLoader: React.FC = () => {
         loaded
         empty
         title="Connections"
-        emptyStatePage={<InvalidDataConnectHubProject projectName={requestedProject} />}
+        emptyStatePage={
+          <InvalidDataConnectHubProject
+            projectName={requestedProject}
+            getProjectLocation={getProjectLocation}
+          />
+        }
       />
     );
   }
