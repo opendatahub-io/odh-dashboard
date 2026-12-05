@@ -466,7 +466,9 @@ export const getCollections =
     ).then((response) => {
       if (
         isModArchResponse<
-          { items?: unknown; total_count?: number; limit?: number } | Collection[] | null
+          | { items?: unknown; total_count?: number; limit?: number; truncated?: boolean }
+          | Collection[]
+          | null
         >(response)
       ) {
         const { data } = response;
@@ -485,6 +487,8 @@ export const getCollections =
           // eslint-disable-next-line camelcase
           total_count: data.total_count,
           limit: data.limit,
+          // eslint-disable-next-line camelcase
+          truncated: data.truncated,
         };
       }
       throw new Error('Invalid response format');
