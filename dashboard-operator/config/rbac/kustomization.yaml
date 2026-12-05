@@ -3,4 +3,6 @@ kind: Kustomization
 resources:
   - service_account.yaml
   - role.yaml
+  - namespaced_role_applications.yaml
   - role_binding.yaml
+  - module-secret-rbac.yaml
