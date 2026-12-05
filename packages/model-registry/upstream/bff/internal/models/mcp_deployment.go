@@ -37,6 +37,16 @@ type McpDeployment struct {
 	YAML       string                   `json:"yaml,omitempty"`
 	Conditions []McpDeploymentCondition `json:"conditions"`
 	Address    *McpDeploymentAddress    `json:"address,omitempty"`
+	// ConfigMaps is set only in the create response: what became of each ConfigMap the
+	// request asked for.
+	ConfigMaps []McpDeploymentConfigMapResult `json:"configMaps,omitempty"`
+}
+
+// McpDeploymentConfigMapResult says whether a requested ConfigMap was created or was
+// already in the namespace.
+type McpDeploymentConfigMapResult struct {
+	Name    string `json:"name"`
+	Created bool   `json:"created"`
 }
 
 type McpDeploymentList struct {
@@ -45,13 +55,21 @@ type McpDeploymentList struct {
 }
 
 type McpDeploymentCreateRequest struct {
-	Name            string `json:"name,omitempty"`
-	DisplayName     string `json:"displayName,omitempty"`
-	ServerName      string `json:"serverName,omitempty"`
-	RegistryServer  string `json:"registryServer,omitempty"`
-	RegistryVersion string `json:"registryVersion,omitempty"`
-	Image           string `json:"image"`
-	YAML            string `json:"yaml,omitempty"`
+	Name            string                   `json:"name,omitempty"`
+	DisplayName     string                   `json:"displayName,omitempty"`
+	ServerName      string                   `json:"serverName,omitempty"`
+	RegistryServer  string                   `json:"registryServer,omitempty"`
+	RegistryVersion string                   `json:"registryVersion,omitempty"`
+	Image           string                   `json:"image"`
+	YAML            string                   `json:"yaml,omitempty"`
+	ConfigMaps      []McpDeploymentConfigMap `json:"configMaps,omitempty"`
+}
+
+// McpDeploymentConfigMap is a ConfigMap the MCP server mounts, created with this data only
+// when the namespace has no ConfigMap by that name. An existing one is never changed.
+type McpDeploymentConfigMap struct {
+	Name string            `json:"name"`
+	Data map[string]string `json:"data"`
 }
 
 type McpDeploymentUpdateRequest struct {

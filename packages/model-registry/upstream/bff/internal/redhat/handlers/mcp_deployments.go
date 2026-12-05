@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/julienschmidt/httprouter"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -35,11 +37,20 @@ type mcpDeploymentRepository interface {
 	Create(ctx context.Context, client k8s.KubernetesClientInterface, namespace string, req models.McpDeploymentCreateRequest) (models.McpDeployment, error)
 	Update(ctx context.Context, client k8s.KubernetesClientInterface, namespace string, name string, req models.McpDeploymentUpdateRequest) (models.McpDeployment, error)
 	Delete(ctx context.Context, client k8s.KubernetesClientInterface, namespace string, name string) error
+	PrerequisitesStatus(ctx context.Context, client k8s.KubernetesClientInterface, namespace string, names models.McpPrerequisiteNames) (models.McpDeployPrerequisitesStatus, error)
 }
+
+// One fake cluster for every handler in mock mode, so a created server shows in the list.
+var mockMcpDeploymentRepository = sync.OnceValue(func() mcpDeploymentRepository {
+	return redhatrepos.NewMockMcpDeploymentRepository()
+})
 
 var newMcpDeploymentRepository = func(app *api.App) mcpDeploymentRepository {
 	if app == nil {
 		return redhatrepos.NewMcpDeploymentRepository(nil)
+	}
+	if app.Config().MockK8Client {
+		return mockMcpDeploymentRepository()
 	}
 	return redhatrepos.NewMcpDeploymentRepository(app.Logger())
 }
@@ -53,7 +64,7 @@ func init() {
 }
 
 func overrideMcpDeploymentList(app *api.App, buildDefault func() httprouter.Handle) httprouter.Handle {
-	if !shouldUseRedHatOverrides(app) {
+	if app == nil {
 		return buildDefault()
 	}
 
@@ -90,7 +101,7 @@ func overrideMcpDeploymentList(app *api.App, buildDefault func() httprouter.Hand
 }
 
 func overrideMcpDeploymentGet(app *api.App, buildDefault func() httprouter.Handle) httprouter.Handle {
-	if !shouldUseRedHatOverrides(app) {
+	if app == nil {
 		return buildDefault()
 	}
 
@@ -132,28 +143,91 @@ func overrideMcpDeploymentGet(app *api.App, buildDefault func() httprouter.Handl
 	})
 }
 
-func handleMcpDeploymentError(app *api.App, w http.ResponseWriter, r *http.Request, err error) {
+func mcpDeploymentErrorStatus(err error) int {
 	switch {
-	case errors.Is(err, redhatrepos.ErrMcpDeploymentValidation):
-		app.BadRequest(w, r, err)
+	case errors.Is(err, redhatrepos.ErrMcpDeploymentValidation), apierrors.IsInvalid(err), apierrors.IsBadRequest(err):
+		return http.StatusBadRequest
 	case errors.Is(err, redhatrepos.ErrMcpDeploymentNotFound):
-		app.NotFound(w, r)
+		return http.StatusNotFound
 	case errors.Is(err, redhatrepos.ErrMcpDeploymentConflict):
+		return http.StatusConflict
+	case apierrors.IsForbidden(err), apierrors.IsUnauthorized(err):
+		return http.StatusForbidden
+	default:
+		return http.StatusInternalServerError
+	}
+}
+
+func handleMcpDeploymentError(app *api.App, w http.ResponseWriter, r *http.Request, err error) {
+	switch mcpDeploymentErrorStatus(err) {
+	case http.StatusBadRequest:
+		// When the API server refused the object, its message says which field and why.
+		app.BadRequest(w, r, errors.New(kubernetesStatusMessage(err)))
+	case http.StatusNotFound:
+		app.NotFound(w, r)
+	case http.StatusConflict:
 		app.Conflict(w, r, err.Error())
-	case apierrors.IsForbidden(err) || apierrors.IsUnauthorized(err):
+	case http.StatusForbidden:
 		app.Forbidden(w, r, err.Error())
 	default:
 		app.ServerError(w, r, err)
 	}
 }
 
+func kubernetesStatusMessage(err error) string {
+	var status apierrors.APIStatus
+	if errors.As(err, &status) && status.Status().Message != "" {
+		return status.Status().Message
+	}
+	return err.Error()
+}
+
+// mcpCreateLeftoverEnvelope is the body of a failed create that left objects behind. The
+// status is that of the failure itself; the message and leftovers say what is still there.
+type mcpCreateLeftoverEnvelope struct {
+	Error mcpCreateLeftoverBody `json:"error"`
+}
+
+type mcpCreateLeftoverBody struct {
+	Code      string                          `json:"code"`
+	Message   string                          `json:"message"`
+	Leftovers []redhatrepos.McpLeftoverObject `json:"leftovers"`
+}
+
+func mcpCreateLeftoverMessage(leftovers []redhatrepos.McpLeftoverObject) string {
+	sentences := []string{"The MCP server was not deployed."}
+	for _, l := range leftovers {
+		if l.Unconfirmed {
+			sentences = append(sentences, fmt.Sprintf("%s %q may have been created in project %q.", l.Kind, l.Name, l.Namespace))
+			continue
+		}
+		sentences = append(sentences, fmt.Sprintf("%s %q was left in project %q.", l.Kind, l.Name, l.Namespace))
+	}
+	return strings.Join(sentences, " ")
+}
+
+func writeMcpCreateLeftover(app *api.App, w http.ResponseWriter, r *http.Request, leftover *redhatrepos.McpCreateLeftoverError) {
+	app.LogError(r, leftover)
+	status := mcpDeploymentErrorStatus(leftover)
+	body := mcpCreateLeftoverEnvelope{Error: mcpCreateLeftoverBody{
+		Code:      strconv.Itoa(status),
+		Message:   mcpCreateLeftoverMessage(leftover.Leftovers),
+		Leftovers: leftover.Leftovers,
+	}}
+	if err := app.WriteJSON(w, status, body, nil); err != nil {
+		app.LogError(r, err)
+		w.WriteHeader(status)
+	}
+}
+
 func overrideMcpDeploymentCreate(app *api.App, buildDefault func() httprouter.Handle) httprouter.Handle {
-	if !shouldUseRedHatOverrides(app) {
+	if app == nil {
 		return buildDefault()
 	}
 
 	repo := newMcpDeploymentRepository(app)
 	gatewayReader := newMcpLifecycleOperatorReader(app)
+	configMapsChecker := newConfigMapsAccessChecker(app)
 
 	return app.AttachNamespace(func(w http.ResponseWriter, r *http.Request, _ httprouter.Params) {
 		namespace, ok := namespaceFromContext(app, w, r)
@@ -190,9 +264,22 @@ func overrideMcpDeploymentCreate(app *api.App, buildDefault func() httprouter.Ha
 				return
 			}
 		}
+		createsConfigMaps := len(envelope.Data.ConfigMaps) > 0
+		if createsConfigMaps && !requireConfigMapsCreateAccessForInternalAuth(app, w, r, configMapsChecker, namespace) {
+			return
+		}
 
 		result, err := repo.Create(r.Context(), client, namespace, envelope.Data)
 		if err != nil {
+			var leftover *redhatrepos.McpCreateLeftoverError
+			if errors.As(err, &leftover) {
+				writeMcpCreateLeftover(app, w, r, leftover)
+				return
+			}
+			if resource, ok := forbiddenResource(err); ok {
+				writeMcpForbidden(app, w, r, namespace, models.McpMissingPermission{Verb: refusedVerb(err), Resource: resource})
+				return
+			}
 			handleMcpDeploymentError(app, w, r, err)
 			return
 		}

@@ -78,4 +78,13 @@ type MCPServerConversionResult struct {
 	EnvComments     []string    `json:"envComments,omitempty"`
 	OptionalEnvVars []MCPEnvVar `json:"optionalEnvVars,omitempty"`
 	PrereqComments  []string    `json:"prereqComments,omitempty"`
+	// EnvironmentVariables is one entry per variable the user sets in the MCPServer's env,
+	// merged from the catalog entry's three lists by the rules the env was built with.
+	// Variables a Secret or ConfigMap key supplies are not in it.
+	EnvironmentVariables []McpEnvVarMetadata `json:"environmentVariables"`
+}
+
+// MCPServerConversionMetadata is what the converter says about the MCPServer it returns.
+type MCPServerConversionMetadata struct {
+	EnvironmentVariables []McpEnvVarMetadata `json:"environmentVariables"`
 }
