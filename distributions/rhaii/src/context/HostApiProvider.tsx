@@ -38,9 +38,6 @@ const ModelServingContextProvider: HostApiServices['contexts']['ModelServingCont
   </ModelServingContext.Provider>
 );
 
-const unsupportedCreateProject: HostApiServices['createProject'] = () =>
-  Promise.reject(new Error('Project creation is not available in the RHAII host.'));
-
 const patchSecretWithOwnerReference = (
   secret: SecretKind,
   resource: K8sResourceCommon & { metadata: { name: string } },
@@ -137,7 +134,6 @@ const hostApi: HostApiServices = {
   getDashboardConfigTemplateOrder: () => Promise.resolve([]),
   getDashboardConfigTemplateDisablement: () => Promise.resolve([]),
   isProjectNIMSupported: () => false,
-  createProject: unsupportedCreateProject,
   ConnectionTypeFormFields: () => null,
   contexts: {
     ProjectDetailsContext,

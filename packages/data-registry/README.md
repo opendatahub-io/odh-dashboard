@@ -52,7 +52,10 @@ Data Registry supports both UPS and legacy project selection.
   - Resolve the project from the `project` query parameter, persisted preference, or first accessible project, in that order.
   - The legacy selector updates both the persisted project and the query parameter.
 
-If the user has no accessible projects, the UI shows the standard empty state with a **Create project** action.
+If the user has no accessible projects, the UI shows the standard empty state. In the federated
+app, **Create project** appears when the host supports project creation and the access review
+allows it. If the host omits project creation or the review denies it, the empty state directs the
+user to their administrator.
 
 Project discovery is performed by the BFF through `/api/v1/namespaces` while preserving the
 requesting user's identity:
