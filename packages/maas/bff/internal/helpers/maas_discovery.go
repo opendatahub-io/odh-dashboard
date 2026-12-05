@@ -127,8 +127,8 @@ var logKubeconfigFallbackOnce sync.Once
 
 // restConfigForDiscovery returns a rest config with a bearer token for /v1/tenants discovery.
 // In-cluster (service account) is preferred. When the BFF runs outside the cluster
-// (e.g. local development with an oc login session), it falls back to the local
-// kubeconfig so discovery still has a token to authenticate with.
+// (e.g. the e2e CI runner or local development, with an oc login session), it falls
+// back to the local kubeconfig so discovery still has a token to authenticate with.
 func restConfigForDiscovery(logger *slog.Logger) (*clientRest.Config, error) {
 	restCfg, inClusterErr := clientRest.InClusterConfig()
 	if inClusterErr == nil && restCfg.BearerToken != "" {
@@ -217,9 +217,9 @@ func discoverMaasApiURLWithToken(ctx context.Context, cfg config.EnvConfig, logg
 		proxyFunc = http.ProxyFromEnvironment
 	}
 
-	// In DevMode the BFF may run outside the cluster (e.g. local development),
-	// where the internal Service DNS name is unreachable — including through
-	// an environment proxy. Following the eval-hub pattern, the
+	// In DevMode the BFF may run outside the cluster (e.g. the e2e CI runner or
+	// local development), where the internal Service DNS name is unreachable —
+	// including through an environment proxy. Following the eval-hub pattern, the
 	// forwarder rewrites the Service URL to a local port-forward established
 	// over the Kubernetes API, still exercising the Service and namespace
 	// lookup that discovery is meant to cover.

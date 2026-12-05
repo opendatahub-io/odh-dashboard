@@ -37,7 +37,7 @@ var errPortForwardManagerClosed = errors.New("port-forward manager is closing")
 // ForwardURL call sites (guarded by nil checks) are no-ops.
 //
 // In the maas BFF it backs /v1/tenants discovery when the BFF runs outside the
-// cluster (e.g. local development): the internal maas-api Service URL is
+// cluster (e.g. the e2e CI runner or local development): the internal maas-api Service URL is
 // rewritten to a local port-forward through the Kubernetes API, mirroring the
 // eval-hub BFF (introduced with its E2E in #9487).
 //

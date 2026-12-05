@@ -69,8 +69,8 @@ var (
 
 // initPortForwardManager creates the DevMode port-forward manager used by maas-api
 // discovery. Following the eval-hub pattern, it lets the BFF reach the internal
-// maas-api Service while running outside the cluster (e.g. local development,
-// where *.svc.cluster.local is not resolvable) by establishing a
+// maas-api Service while running outside the cluster (e.g. the e2e CI runner or
+// local development, where *.svc.cluster.local is not resolvable) by establishing a
 // port-forward over the Kubernetes API. Returns nil unless DevMode is enabled and
 // a kubeconfig is available, so production never instantiates it.
 func initPortForwardManager(cfg config.EnvConfig, logger *slog.Logger) *k8s.PortForwardManager {
