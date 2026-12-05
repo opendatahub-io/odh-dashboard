@@ -525,15 +525,17 @@ describe('Deployment wizard YAML view', () => {
     });
   });
 
-  it('keeps Next disabled when a YAML edit gives a form field the wrong type', () => {
+  it('does not continue to the form when a YAML edit gives a form field the wrong type', () => {
     setupWizardWithFormData();
     modelServingWizard.yaml.findYAMLViewerToggle('YAML').click();
 
     editYaml((yaml) => setReplicasOnYaml(yaml, '"abc"'), 'replicas: "abc"');
 
     modelServingWizard.yaml.findYAMLViewerToggle('Form').click();
-    modelServingWizard.findNumReplicasInput().should('exist');
-    modelServingWizard.findNextButton().should('be.disabled');
+    modelServingWizard.yaml
+      .findYamlErrorsModal()
+      .should('contain.text', 'spec.replicas: Expected number, received string');
+    modelServingWizard.yaml.findForceContinueToFormButton().should('not.exist');
   });
 
   it('keeps the schema-aware YAML editor mounted for typed YAML edits', () => {
@@ -862,6 +864,25 @@ spec: {}
     modelServingWizard.yaml.findUseSavedFormInputsButton().click();
     // The wizard is still usable instead of being replaced by a runtime error
     modelServingWizard.findModelDeploymentNameInput().should('exist');
+  });
+
+  it('does not offer force continue when the YAML resource has an invalid shape', () => {
+    setupWizardWithFormData();
+    modelServingWizard.yaml.findYAMLViewerToggle('YAML').click();
+
+    // Valid YAML, but refs must be a list: form fields would crash reading or applying it
+    editYaml(
+      (yaml) => yaml.replace(/\n(\s*)gateway: \{\}/, '\n$1gateway:\n$1  refs: invalid'),
+      'refs: invalid',
+    );
+
+    modelServingWizard.yaml.findYAMLViewerToggle('Form').click();
+    modelServingWizard.yaml
+      .findYamlErrorsModal()
+      .should('contain.text', 'spec.router.gateway.refs: Expected array, received string');
+    modelServingWizard.yaml.findForceContinueToFormButton().should('not.exist');
+    modelServingWizard.yaml.findUseSavedFormInputsButton().click();
+    modelServingWizard.findModelDeploymentNameInput().should('have.value', MODEL_NAME);
   });
 
   it('falls back to YAML edit mode when an existing deployment cannot be displayed in the form', () => {
