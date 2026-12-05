@@ -76,14 +76,15 @@ Viewing the diffs will help you understand what changed.
 
 ## Automated Validation
 
-The repository includes a GitHub Actions workflow (`.github/workflows/validate-kustomize.yml`) that automatically validates manifest changes using Kustomize. This workflow:
+The repository includes two GitHub Actions workflows that validate manifest changes:
 
-- **Triggers automatically** on pushes and pull requests that modify files in the `manifests/` directory
-- **Validates all deployment types** in parallel:
+- `.github/workflows/validate-kustomize.yml` builds every deployment type with Kustomize in parallel:
   - RHOAI (`manifests/rhoai`)
   - ODH (`manifests/odh`)
+- `.github/workflows/kube-linter.yml` renders each controller-selected deployment context and runs the pinned kube-linter policy against it. The contexts include core, modules, observability, MaaS Portal, the XKS/RHAII bundle, and the operator install paths.
 
-Dashboard-operator manifest tests also validate the RHAII bundle's Gateway
-parameters.
+Dashboard-operator manifest tests also validate the RHAII bundle's Gateway parameters.
 
-This validation ensures that any manifest changes don't break the Kustomize build process before they're merged. If you see validation failures in CI, you can run the same `kustomize build` commands locally to debug the issue.
+Run the enforcing lint suite locally from the repository root with `make lint-manifests`. `make print-lint-profiles` lists every profile, the profile registry and per-profile targets live in `hack/lint-manifests.mk`, and the namespace-aware overlays live in `hack/lint-manifests/profiles/`. The engine's failure-path regression tests run with `make test-lint-manifests`.
+
+This validation ensures that manifest changes neither break Kustomize rendering nor introduce policy findings before they merge. If a profile fails, run the same command from `hack/lint-manifests.mk` locally to reproduce it.

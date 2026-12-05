@@ -27,6 +27,11 @@ reinstall: build push undeploy deploy
 
 ##################################
 
+# kube-linter profile registry; see hack/lint-manifests.mk.
+include hack/lint-manifests.mk
+
+##################################
+
 # BUILD - build image locally using s2i
 
 .PHONY: build

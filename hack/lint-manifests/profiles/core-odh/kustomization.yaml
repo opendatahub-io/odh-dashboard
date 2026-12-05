@@ -1,0 +1,8 @@
+# Complete deployment context for the controller's ODH core render.
+# dashboard-operator/internal/controller/support.go selects manifests/odh and
+# the controller injects its ApplicationsNamespace with kustomize.WithNamespace.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: opendatahub
+resources:
+  - ../../../../manifests/odh
