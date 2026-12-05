@@ -256,6 +256,22 @@ export type WizardFieldHelpPopover = {
   content: React.ReactNode;
 };
 
+/**
+ * Inputs handed to a field's read-time effective-value resolver.
+ */
+export type ResolveEffectiveValueContext<
+  FieldData = unknown,
+  ExternalData = unknown,
+  Dependencies extends Record<string, unknown> = Record<string, unknown>,
+> = {
+  /** Raw user intent for this field, keyed by field id. Sparse on write: it need not validate as an effective value. */
+  storedIntent?: FieldData;
+  /** Saved value from edit/YAML initial data at the field's state key. */
+  existingFieldData?: FieldData;
+  dependencies: Dependencies;
+  externalData?: { data: ExternalData; loaded: boolean; loadError?: Error };
+};
+
 export type WizardStateOverrides = {
   tokenAuthentication?: {
     isDisabled?: boolean;
@@ -305,6 +321,26 @@ export type WizardField<
       formData: WizardFormData['state'],
       initialData?: InitialWizardFormData,
     ) => Dependencies;
+    /**
+     * Opt-in read-time resolution. When present, the wizard stores only raw user intent
+     * (keyed by field id, never by state key) and derives the effective value for every
+     * consumer from current dependencies, external data and saved initial data — so a
+     * cached automatic answer can never go stale. Returning `undefined` means "no settled
+     * value" and must not fall back to the value stored at the (possibly shared) state key.
+     *
+     * Fields using this must not also define `getFieldData`: their published value is
+     * already effective by the time it reaches consumers.
+     */
+    // Required for modelServer resolvers, which run before legacy advanced field hooks.
+    // Use only inputs available at that point (project, model type, deployment method,
+    // framework, hardware profile, and feature flags).
+    resolveEffectiveDependencies?: (
+      state: Partial<WizardFormData['state']>,
+      initialData?: InitialWizardFormData,
+    ) => Dependencies;
+    resolveEffectiveValue?: (
+      context: ResolveEffectiveValueContext<FieldData, ExternalData, Dependencies>,
+    ) => FieldData | undefined;
     validationSchema?: z.ZodSchema<FieldData>;
     getFieldOverrides?: (
       effectiveValue: FieldData,
@@ -320,6 +356,16 @@ export type WizardField<
     loaded: boolean;
     loadError?: Error;
   };
+  /**
+   * Narrows which dependencies scope the field's external data. An entry loaded by the
+   * external-data hook stays valid only while these inputs are unchanged: switching projects
+   * must not resolve against the previous project's still-loaded list, while a change the
+   * list does not depend on (e.g. the hardware profile) must not transiently invalidate it.
+   * The loader sees published state and the resolver sees raw state. Scope keys must use only
+   * inputs unchanged by resolution (such as project and saved references), never resolved
+   * selections. If no scope is declared, all dependencies must satisfy that invariant.
+   */
+  externalDataScope?: (dependencies: Dependencies) => Record<string, unknown>;
   component: React.FC<
     {
       id: string;
@@ -336,6 +382,13 @@ export type WizardField<
     externalData?: ExternalData,
   ) => WizardReviewSection[];
 };
+
+/**
+ * Whether a field opts into read-time effective-value resolution. Opt-in fields publish
+ * derived values instead of storing them, so their lifecycle skips initialization writes.
+ */
+export const hasResolveEffectiveValue = (field: WizardField): boolean =>
+  field.reducerFunctions.resolveEffectiveValue !== undefined;
 
 /**
  * Resolves the effective field value from wizard state.
@@ -359,6 +412,12 @@ export const resolveFieldValue = (
   const storedValue: unknown = state[stateKey];
   if (storedValue == null) {
     return undefined;
+  }
+
+  // Resolver fields publish effective values at read time; getFieldData stays a
+  // legacy-only transform so a resolved value is never re-derived a second time
+  if (hasResolveEffectiveValue(field)) {
+    return storedValue;
   }
 
   try {
