@@ -28,11 +28,25 @@ WORKDIR /usr/src/workspace
 # Install the pinned pnpm CLI from the npm-prefetched bootstrap package.
 COPY --chown=default:root prefetch/pnpm/package.json prefetch/pnpm/package-lock.json ./prefetch/pnpm/
 
+# Change file ownership to the assemble user
+USER default
+ENV PATH="/usr/src/workspace/prefetch/pnpm/node_modules/.bin:${PATH}"
+RUN npm ci --prefix ./prefetch/pnpm --prefer-offline --ignore-scripts --no-audit --no-fund --no-progress \
+    && test "$(pnpm --version)" = "11.22.0"
+
 ### Workspace setup
-# Copy root workspace manifest and lockfile for pnpm workspace resolution
-COPY --chown=default:root package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+# Dependency layer: depends only on the lockfile, workspace config and patches, so
+# source edits don't re-download packages. pnpm fetch fills the store from the
+# lockfile alone (in Konflux, from the Hermeto-prefetched dependencies).
+COPY --chown=default:root pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
 COPY --chown=default:root patches ./patches/
-COPY --chown=default:root .npmrc ./
+# pnpm fetch also links node_modules and runs lifecycle scripts. Skip the scripts (some
+# download binaries, which fails in hermetic builds) and drop node_modules, so that
+# pnpm install below links everything and runs the scripts exactly as before.
+RUN CYPRESS_INSTALL_BINARY=0 pnpm fetch --prefer-offline --ignore-scripts && rm -rf node_modules
+
+# Copy the root workspace manifest for pnpm workspace resolution
+COPY --chown=default:root package.json ./
 # Copy the frontend workspace manifest so its dependencies can be resolved if referenced
 COPY --chown=default:root frontend/package.json ./frontend/
 # Copy required shared workspace packages needed for module builds
@@ -53,14 +67,8 @@ COPY --chown=default:root scripts/ ./scripts/
 # Copy the specific module source code
 COPY --chown=default:root ${UI_SOURCE_CODE} ./${UI_SOURCE_CODE}
 
-# Change file ownership to the assemble user
-USER default
-
-# Install pnpm and workspace dependencies
-ENV PATH="/usr/src/workspace/prefetch/pnpm/node_modules/.bin:${PATH}"
-RUN npm ci --prefix ./prefetch/pnpm --prefer-offline --ignore-scripts --no-audit --no-fund --no-progress \
-    && test "$(pnpm --version)" = "11.22.0"
-RUN CYPRESS_INSTALL_BINARY=0 pnpm install --frozen-lockfile --prefer-offline
+# Install workspace dependencies from the store filled by pnpm fetch
+RUN CYPRESS_INSTALL_BINARY=0 pnpm install --frozen-lockfile --offline
 
 # Build the module
 WORKDIR /usr/src/workspace/${UI_SOURCE_CODE}

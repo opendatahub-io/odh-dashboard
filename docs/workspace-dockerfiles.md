@@ -28,10 +28,11 @@ Module not found: Error: Can't resolve '@openshift/dynamic-plugin-sdk'
 Workspace-aware Dockerfiles solve this problem by:
 
 1. **Building from the repository root** - Provides access to all workspace packages (root, frontend, backend, and module packages)
-2. **Installing workspace dependencies first** - `pnpm install` at the repo root resolves `@odh-dashboard/*` workspace packages
-3. **Copying shared packages** - Ensures workspace packages are available during build
-4. **Bootstrapping pnpm from prefetched npm metadata** - Avoids an untracked network download and lets Konflux build the CLI offline
-5. **Installing module frontend dependencies** - First-party modules use pnpm; upstream subtrees use npm (see below)
+2. **Bootstrapping pnpm from prefetched npm metadata** - Avoids an untracked network download and lets Konflux build the CLI offline
+3. **Fetching dependencies from the lockfile alone** - `pnpm fetch` runs after copying only `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `.npmrc` and `patches/`, so the download layer stays cached until the lockfile changes (see [Layer caching](#layer-caching))
+4. **Copying shared packages** - Ensures workspace packages are available during build
+5. **Installing workspace dependencies offline** - `pnpm install --frozen-lockfile --offline` at the repo root links `@odh-dashboard/*` workspace packages from the fetched store
+6. **Installing module frontend dependencies** - First-party modules use pnpm; upstream subtrees use npm (see below)
 
 ## First-Party vs Upstream Module Frontends
 
@@ -48,7 +49,7 @@ pnpm in odh-dashboard — changes would be overwritten on the next subtree sync.
 
 The hybrid Docker pattern:
 
-1. `pnpm install --frozen-lockfile --prefer-offline` at repo root → `@odh-dashboard/plugin-core`, `@odh-dashboard/internal`, etc.
+1. `pnpm fetch` then `pnpm install --frozen-lockfile --offline` at repo root → `@odh-dashboard/plugin-core`, `@odh-dashboard/internal`, etc.
 2. `npm ci --userconfig /usr/src/workspace/.npmrc --prefer-offline --ignore-scripts` in the upstream frontend directory → webpack, loaders, upstream-only deps
 3. `npm run build:prod` in the upstream frontend directory
 
@@ -69,17 +70,25 @@ FROM node-base AS ui-builder
 WORKDIR /usr/src/workspace
 
 COPY prefetch/pnpm/package.json prefetch/pnpm/package-lock.json ./prefetch/pnpm/
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-COPY patches ./patches
-COPY .npmrc ./
+USER default
+ENV PATH="/usr/src/workspace/prefetch/pnpm/node_modules/.bin:${PATH}"
+RUN npm ci --prefix ./prefetch/pnpm --prefer-offline --ignore-scripts --no-audit --no-fund --no-progress \
+    && test "$(pnpm --version)" = "11.22.0"
+
+# Dependency layer: only the lockfile and workspace config, so source edits keep it cached
+COPY pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
+COPY patches ./patches/
+# pnpm fetch also links node_modules and runs lifecycle scripts. Skip the scripts (some
+# download binaries, which fails in hermetic builds) and drop node_modules, so that
+# pnpm install below links everything and runs the scripts exactly as before.
+RUN CYPRESS_INSTALL_BINARY=0 pnpm fetch --prefer-offline --ignore-scripts && rm -rf node_modules
+
+COPY package.json ./
 COPY packages/plugin-core/ ./packages/plugin-core/
 # ... other shared workspace packages ...
 COPY ${UI_SOURCE_CODE} ./${UI_SOURCE_CODE}
 
-ENV PATH="/usr/src/workspace/prefetch/pnpm/node_modules/.bin:${PATH}"
-RUN npm ci --prefix ./prefetch/pnpm --prefer-offline --ignore-scripts --no-audit --no-fund --no-progress \
-    && test "$(pnpm --version)" = "11.22.0"
-RUN pnpm install --frozen-lockfile --prefer-offline
+RUN CYPRESS_INSTALL_BINARY=0 pnpm install --frozen-lockfile --offline
 
 WORKDIR /usr/src/workspace/${UI_SOURCE_CODE}
 RUN pnpm run build:prod
@@ -97,17 +106,24 @@ FROM node-base AS ui-builder
 WORKDIR /usr/src/workspace
 
 COPY prefetch/pnpm/package.json prefetch/pnpm/package-lock.json ./prefetch/pnpm/
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-COPY patches ./patches
-COPY .npmrc ./
+USER default
+ENV PATH="/usr/src/workspace/prefetch/pnpm/node_modules/.bin:${PATH}"
+RUN npm ci --prefix ./prefetch/pnpm --prefer-offline --ignore-scripts --no-audit --no-fund --no-progress \
+    && test "$(pnpm --version)" = "11.22.0"
+
+COPY pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
+COPY patches ./patches/
+# pnpm fetch also links node_modules and runs lifecycle scripts. Skip the scripts (some
+# download binaries, which fails in hermetic builds) and drop node_modules, so that
+# pnpm install below links everything and runs the scripts exactly as before.
+RUN CYPRESS_INSTALL_BINARY=0 pnpm fetch --prefer-offline --ignore-scripts && rm -rf node_modules
+
+COPY package.json ./
 COPY packages/plugin-core/ ./packages/plugin-core/
 # ... other shared workspace packages ...
 COPY ${UI_SOURCE_CODE} ./${UI_SOURCE_CODE}   # includes upstream package-lock.json
 
-ENV PATH="/usr/src/workspace/prefetch/pnpm/node_modules/.bin:${PATH}"
-RUN npm ci --prefix ./prefetch/pnpm --prefer-offline --ignore-scripts --no-audit --no-fund --no-progress \
-    && test "$(pnpm --version)" = "11.22.0"
-RUN pnpm install --frozen-lockfile --prefer-offline  # @odh-dashboard/* workspace packages
+RUN CYPRESS_INSTALL_BINARY=0 pnpm install --frozen-lockfile --offline  # @odh-dashboard/* workspace packages
 
 WORKDIR /usr/src/workspace/${UI_SOURCE_CODE}
 # Use Hermeto's registry for the upstream webpack toolchain.
@@ -117,6 +133,19 @@ RUN npm run build:prod                        # upstream is an npm island
 
 For notebooks, the default `UI_SOURCE_CODE` is
 `./packages/notebooks/upstream/workspaces/frontend`.
+
+## Layer caching
+
+The root `Dockerfile` and every `Dockerfile.workspace` follow the [pnpm Docker pattern](https://pnpm.io/cli/fetch):
+
+1. Copy only `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `.npmrc` and `patches/`, then run `pnpm fetch --ignore-scripts` and remove the `node_modules` it links. This layer only fills the pnpm store with every package in the lockfile, and is reused until one of those files changes. Lifecycle scripts are skipped here because some of them download binaries, which fails in hermetic Konflux builds.
+2. Copy `package.json` files and source, then run `pnpm install --frozen-lockfile --offline`. This links packages from the store and runs their lifecycle scripts, so a source edit costs a few seconds instead of a full download.
+
+When you add a `COPY` to a workspace Dockerfile, put it after the `pnpm fetch` step unless it is a dependency input. `scripts/__tests__/container-build.test.js` enforces the order.
+
+The root `.dockerignore` also excludes files the image builds never read (`Dockerfile*`, `*.dockerignore`, `.tekton/`, `.claude/`, `dashboard-operator/`), so editing them doesn't invalidate the source layers. The operator image uses its own `dashboard-operator/Dockerfile.dockerignore`.
+
+On GitHub, `pr-build-validation.yml` builds the PR images with `docker/build-push-action` and a `type=gha` layer cache, so later pushes to the same PR reuse these layers.
 
 ## Build Arguments
 
@@ -130,6 +159,8 @@ Workspace Dockerfiles support parameterization through build arguments:
 | `NODE_BASE_IMAGE`       | Base image for Node.js build stage       | `registry.access.redhat.com/ubi9/nodejs-22:latest` |
 | `GOLANG_BASE_IMAGE`     | Base image for Go build stage            | `registry.access.redhat.com/ubi9/go-toolset:1.26`  |
 | `DISTROLESS_BASE_IMAGE` | Base image for final runtime stage       | `registry.access.redhat.com/ubi9-minimal:latest`   |
+
+Upstream Dockerfiles pull base images from `registry.access.redhat.com` on purpose. The same images on `registry.redhat.io` have identical manifests, but that registry rejects anonymous pulls, even by digest. GitHub Actions builds and contributor builds run without Red Hat registry credentials. Downstream Konflux builds have pull secrets, so the downstream `Dockerfile.konflux.*` files can use `registry.redhat.io`.
 
 ## Usage Examples
 

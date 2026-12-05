@@ -39,10 +39,23 @@ ARG UI_SOURCE_CODE
 ARG MODULE_NAME
 WORKDIR /usr/src/workspace
 
-# Workspace setup — copy npm bootstrap, root manifests + shared packages
+# Install the pinned pnpm CLI from the npm-prefetched bootstrap package.
 COPY --chown=default:root prefetch/pnpm/package.json prefetch/pnpm/package-lock.json ./prefetch/pnpm/
-COPY --chown=default:root package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-COPY --chown=default:root .npmrc ./
+USER default
+ENV PATH="/usr/src/workspace/prefetch/pnpm/node_modules/.bin:${PATH}"
+RUN npm ci --prefix ./prefetch/pnpm --prefer-offline --ignore-scripts --no-audit --no-fund --no-progress \
+    && test "$(pnpm --version)" = "11.22.0"
+
+# Dependency layer: only the lockfile and workspace config, so source edits keep it cached
+COPY --chown=default:root pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
+COPY --chown=default:root patches ./patches/
+# pnpm fetch also links node_modules and runs lifecycle scripts. Skip the scripts (some
+# download binaries, which fails in hermetic builds) and drop node_modules, so that
+# pnpm install below links everything and runs the scripts exactly as before.
+RUN CYPRESS_INSTALL_BINARY=0 pnpm fetch --prefer-offline --ignore-scripts && rm -rf node_modules
+
+# Workspace setup — root manifest + shared packages + module source
+COPY --chown=default:root package.json ./
 COPY --chown=default:root frontend/package.json ./frontend/
 COPY --chown=default:root packages/plugin-core/ ./packages/plugin-core/
 COPY --chown=default:root packages/tsconfig/ ./packages/tsconfig/
@@ -50,12 +63,7 @@ COPY --chown=default:root packages/app-config/ ./packages/app-config/
 COPY --chown=default:root frontend/src/ ./frontend/src/
 COPY --chown=default:root ${UI_SOURCE_CODE} ./${UI_SOURCE_CODE}
 
-USER default
-# Install the pinned pnpm CLI from the npm-prefetched bootstrap package.
-ENV PATH="/usr/src/workspace/prefetch/pnpm/node_modules/.bin:${PATH}"
-RUN npm ci --prefix ./prefetch/pnpm --prefer-offline --ignore-scripts --no-audit --no-fund --no-progress \
-    && test "$(pnpm --version)" = "11.22.0"
-RUN pnpm install --frozen-lockfile --prefer-offline --ignore-scripts
+RUN CYPRESS_INSTALL_BINARY=0 pnpm install --frozen-lockfile --offline
 
 WORKDIR /usr/src/workspace/${UI_SOURCE_CODE}
 RUN pnpm run build:prod

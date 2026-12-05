@@ -20,13 +20,23 @@ ENV PATH="/usr/src/app/prefetch/pnpm/node_modules/.bin:${PATH}"
 RUN npm ci --prefix ./prefetch/pnpm --prefer-offline --ignore-scripts --no-audit --no-fund --no-progress \
     && test "$(pnpm --version)" = "11.22.0"
 
-## Copying in source code
-COPY --chown=default:root ${SOURCE_CODE} /usr/src/app
-
 # Change file ownership to the assemble user
 USER default
 
-RUN CYPRESS_INSTALL_BINARY=0 pnpm install --frozen-lockfile --prefer-offline
+# Dependency layer: depends only on the lockfile, workspace config and patches, so
+# source edits don't re-download packages. pnpm fetch fills the store from the
+# lockfile alone (in Konflux, from the Hermeto-prefetched dependencies).
+COPY --chown=default:root ${SOURCE_CODE}/pnpm-lock.yaml ${SOURCE_CODE}/pnpm-workspace.yaml ${SOURCE_CODE}/.npmrc ./
+COPY --chown=default:root ${SOURCE_CODE}/patches ./patches/
+# pnpm fetch also links node_modules and runs lifecycle scripts. Skip the scripts (some
+# download binaries, which fails in hermetic builds) and drop node_modules, so that
+# pnpm install below links everything and runs the scripts exactly as before.
+RUN CYPRESS_INSTALL_BINARY=0 pnpm fetch --prefer-offline --ignore-scripts && rm -rf node_modules
+
+## Copying in source code
+COPY --chown=default:root ${SOURCE_CODE} /usr/src/app
+
+RUN CYPRESS_INSTALL_BINARY=0 pnpm install --frozen-lockfile --offline
 
 ENV TURBO_TELEMETRY_DISABLED=1
 ARG NODE_MAX_OLD_SPACE_SIZE=8192
