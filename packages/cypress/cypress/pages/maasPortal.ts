@@ -14,17 +14,30 @@ class MaaSPortalPage {
     });
   }
 
-  loginWithCachedSession(url: string, credentials: UserAuthConfig): void {
+  loginWithCachedSession(url: string, credentials: UserAuthConfig, runId: string): void {
     cy.session(
-      ['maas-portal', credentials.USERNAME],
+      ['maas-portal', runId, credentials.USERNAME],
       () => {
         this.visitWithLogin(url, credentials);
         this.findNavigation({ timeout: 30000 }).should('be.visible');
       },
       {
         validate: () => {
-          cy.visit(url);
-          this.findNavigation({ timeout: 30000 }).should('be.visible');
+          const apiUrl = `${url.replace(/\/$/, '')}/maas/api/v1`;
+          for (const endpoint of ['whoami', 'subscriptions']) {
+            cy.request({
+              url: `${apiUrl}/${endpoint}`,
+              followRedirect: false,
+              failOnStatusCode: false,
+              log: false,
+            }).then((response) => {
+              expect(response.status, `${endpoint} HTTP status`).to.equal(200);
+              expect(response.headers['content-type'], `${endpoint} response type`).to.include(
+                'application/json',
+              );
+              expect(response.body, `${endpoint} response`).to.have.property('data');
+            });
+          }
         },
       },
     );
@@ -43,6 +56,15 @@ class MaaSPortalPage {
 
   findPageTitle(): Cypress.Chainable<JQuery<HTMLElement>> {
     return cy.findByTestId('app-page-title');
+  }
+
+  findPageTitleOrAlert(timeout = 30000): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.get('[data-testid="app-page-title"], .pf-v6-c-alert', { timeout });
+  }
+
+  reload(): void {
+    cy.reload();
+    this.findNavigation({ timeout: 30000 }).should('be.visible');
   }
 
   shouldShowPageTitle(title: string): void {
