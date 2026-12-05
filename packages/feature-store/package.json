@@ -62,6 +62,7 @@
     "@odh-dashboard/k8s-core": "workspace:*",
     "@odh-dashboard/plugin-core": "workspace:*",
     "@odh-dashboard/ui-core": "workspace:*",
+    "@patternfly/react-topology": "~6.7.0",
     "yaml": "^2.9.0"
   },
   "devDependencies": {

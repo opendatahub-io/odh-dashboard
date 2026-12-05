@@ -12,9 +12,9 @@ import {
   List,
   ListItem,
 } from '@patternfly/react-core';
-import { LineageNode } from '@odh-dashboard/internal/components/lineage/types';
-import { useLineageClick } from '@odh-dashboard/internal/components/lineage/LineageClickContext';
 import { useTrackEvent } from '@odh-dashboard/analytics/react';
+import { LineageNode } from '../../../components/lineage/types';
+import { useLineageClick } from '../../../components/lineage/LineageClickContext';
 import {
   FEATURE_STORE_EVENTS,
   LineageNavigationPerformedProperties,

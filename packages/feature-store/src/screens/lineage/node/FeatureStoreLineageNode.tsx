@@ -12,14 +12,14 @@ import {
   AnchorEnd,
 } from '@patternfly/react-topology';
 import { CubeIcon } from '@patternfly/react-icons';
-import { useEdgeHighlighting } from '@odh-dashboard/internal/components/lineage/edge/edgeStateUtils';
-import { useLineageClick } from '@odh-dashboard/internal/components/lineage/LineageClickContext';
-import LineageTaskPill from '@odh-dashboard/internal/components/lineage/node/LineageTaskPill';
+import { useTrackEvent } from '@odh-dashboard/analytics/react';
+import { useEdgeHighlighting } from '../../../components/lineage/edge/edgeStateUtils';
+import { useLineageClick } from '../../../components/lineage/LineageClickContext';
+import LineageTaskPill from '../../../components/lineage/node/LineageTaskPill';
 import {
   LineageSourceAnchor,
   LineageTargetAnchor,
-} from '@odh-dashboard/internal/components/lineage/anchors/customAnchors';
-import { useTrackEvent } from '@odh-dashboard/analytics/react';
+} from '../../../components/lineage/anchors/customAnchors';
 import { LINEAGE_PILL_ICON_SIZE } from '../../../utils/featureStoreObjects.tsx';
 import FeatureStoreLineagePillIcon from '../../../components/FeatureStoreLineagePillIcon';
 import {
