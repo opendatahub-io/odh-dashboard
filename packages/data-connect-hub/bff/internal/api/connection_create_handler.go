@@ -10,6 +10,8 @@ import (
 	"github.com/julienschmidt/httprouter"
 	"github.com/opendatahub-io/data-connect-hub/bff/internal/constants"
 	k8s "github.com/opendatahub-io/data-connect-hub/bff/internal/integrations/kubernetes"
+	"github.com/opendatahub-io/data-connect-hub/bff/internal/models"
+	"github.com/opendatahub-io/data-connect-hub/bff/internal/repositories"
 	"k8s.io/apimachinery/pkg/util/validation"
 )
 
@@ -98,14 +100,15 @@ func (app *App) CreateConnectionHandler(w http.ResponseWriter, r *http.Request, 
 		app.serverErrorResponse(w, r, fmt.Errorf("failed to create data connection: %w", err))
 		return
 	}
-	var created Connection
-	if err := json.Unmarshal(responseBody, &created); err != nil {
-		app.serverErrorResponse(w, r, fmt.Errorf("failed to decode created data connection: %w", err))
+	var upstream models.UpstreamConnection
+	if err := json.Unmarshal(responseBody, &upstream); err != nil {
+		app.dataConnectHubErrorResponse(w, r, &repositories.InvalidUpstreamResponseError{Err: fmt.Errorf("failed to decode created data connection: %w", err)})
 		return
 	}
-	normalizeConnectionProperties(&created)
+	created := Connection(upstream)
+	models.NormalizeConnection(&created)
 	if err := validateConnection(created); err != nil {
-		app.serverErrorResponse(w, r, err)
+		app.dataConnectHubErrorResponse(w, r, &repositories.InvalidUpstreamResponseError{Err: err})
 		return
 	}
 	if err := app.WriteJSON(w, http.StatusCreated, ConnectionResponse{Data: created}, nil); err != nil {
@@ -146,11 +149,5 @@ func validateCreateConnectionRequest(request CreateConnectionRequest) error {
 }
 
 func validateConnection(connection Connection) error {
-	if connection.Metadata.ID == "" || connection.Resource.Name == "" ||
-		connection.Resource.DataConnectionTypeID == "" ||
-		(connection.Resource.Format != "tabular" && connection.Resource.Format != "binary") ||
-		connection.Status.State == "" {
-		return fmt.Errorf("connection response is missing required fields")
-	}
-	return nil
+	return models.ValidateConnection(connection)
 }
