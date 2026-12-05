@@ -220,6 +220,7 @@ describe('StartEvaluationRunPage', () => {
     renderPage({ initialValues: reconfigureValues, sourceJobId: 'job-123' });
 
     expect(screen.getByTestId('start-evaluation-form')).toBeInTheDocument();
+    expect(screen.getByText('Benchmark threshold')).toBeInTheDocument();
     expect(mockTrackEvent).not.toHaveBeenCalled();
   });
 
@@ -236,7 +237,34 @@ describe('StartEvaluationRunPage', () => {
 
     expect(screen.getByText('Collection')).toBeInTheDocument();
     expect(screen.getByText('My collection')).toBeInTheDocument();
-    expect(screen.getByText('Collection threshold')).toBeInTheDocument();
+    expect(screen.queryByText('Collection threshold')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('benchmark-threshold')).not.toBeInTheDocument();
     expect(screen.queryByTestId('primary-scorer-metric-toggle')).not.toBeInTheDocument();
+  });
+
+  it('should not show a collection threshold for GuideLLM throughput', () => {
+    renderPage({
+      initialValues: {
+        ...reconfigureValues,
+        benchmark: undefined,
+        collection: {
+          ...collection,
+          benchmarks: [
+            {
+              id: 'throughput',
+              provider_id: 'guidellm',
+              primary_score: { metric: 'accuracy', lower_is_better: false },
+            },
+          ],
+        },
+        isCollectionFlow: true,
+      },
+      sourceJobId: 'job-guidellm',
+    });
+
+    expect(
+      screen.queryByRole('spinbutton', { name: 'Collection threshold' }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('slider')).not.toBeInTheDocument();
   });
 });

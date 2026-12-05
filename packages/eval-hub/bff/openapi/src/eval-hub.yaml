@@ -1085,6 +1085,24 @@ components:
           type: object
           additionalProperties: true
           description: Artifact key to location/info
+        test:
+          $ref: '#/components/schemas/BenchmarkResultTest'
+
+    BenchmarkResultTest:
+      type: object
+      properties:
+        primary_score:
+          type: number
+        primary_score_metric:
+          type: string
+          description: Metric selected for this benchmark result
+        lower_is_better:
+          type: boolean
+          description: Direction selected for this benchmark result
+        threshold:
+          type: number
+        pass:
+          type: boolean
 
     JobResults:
       type: object
@@ -1093,6 +1111,18 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/BenchmarkResult'
+        test:
+          $ref: '#/components/schemas/JobResultTest'
+
+    JobResultTest:
+      type: object
+      properties:
+        score:
+          type: number
+        threshold:
+          type: number
+        pass:
+          type: boolean
 
     ModelAuth:
       type: object
