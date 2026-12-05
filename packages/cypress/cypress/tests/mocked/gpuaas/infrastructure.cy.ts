@@ -14,14 +14,32 @@ import { asClusterAdminUser, asProjectAdminUser } from '../../../utils/mockUsers
 import { infrastructurePage } from '../../../pages/infrastructure';
 
 describe('GPUaaS Infrastructure Page', () => {
-  it('should expose only the Workloads tab for non-admin users', () => {
+  it('should show Workloads directly on navigation and refresh for users with Workloads access only', () => {
     asProjectAdminUser();
     initIntercepts();
     infrastructurePage.visit(false);
     infrastructurePage.findNavItem().should('exist');
-    infrastructurePage.findWorkloadsTab().should('exist');
-    infrastructurePage.findUtilizationTab().should('not.exist');
-    infrastructurePage.findQuotaUsageTab().should('not.exist');
+    infrastructurePage.findWorkloadsSection().should('be.visible');
+    infrastructurePage.findTabs().should('not.exist');
+
+    cy.reload();
+    infrastructurePage.findWorkloadsSection().should('be.visible');
+    infrastructurePage.findTabs().should('not.exist');
+    infrastructurePage.findClusterSection().should('not.exist');
+    infrastructurePage.findQuotaUsageSection().should('not.exist');
+  });
+
+  it('should keep all Infrastructure tabs available when the user can list cluster queues', () => {
+    asClusterAdminUser();
+    initIntercepts();
+    infrastructurePage.visit(false);
+    infrastructurePage.findTabs().should('be.visible');
+    infrastructurePage.findUtilizationTab().should('be.visible');
+    infrastructurePage.findClusterSection().should('be.visible');
+    infrastructurePage.findQuotaUsageTab().should('be.visible').click();
+    infrastructurePage.findQuotaUsageSection().should('be.visible');
+    infrastructurePage.findWorkloadsTab().should('be.visible').click();
+    infrastructurePage.findWorkloadsSection().should('be.visible');
   });
 
   it('should keep the page available when Kueue is not installed', () => {
