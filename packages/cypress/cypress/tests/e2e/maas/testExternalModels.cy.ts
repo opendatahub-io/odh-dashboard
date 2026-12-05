@@ -382,16 +382,23 @@ const editAndVerifyProviderWithdrawal = (): void => {
     description: externalModelDescription,
   });
   cy.step('Verify provider withdrawal starts with only the remaining reference');
-  checkExternalModelExists(projectName, externalModelName, {
-    phase: PhaseStatus.PENDING,
-    externalProviderRefs: [externalProviderName],
-    maxAttempts: 6, // 30 seconds at the default 5-second retry interval
-  });
+  // Fail fast when the withdrawn provider reference is not removed from the spec.
+  // Pending is a transient phase during the ExtProc drain, so it is not asserted:
+  // depending on controller timing the CR can go straight Ready -> Ready (or be
+  // observed only after it already returned to Ready), which made this check fail
+  // on slower CI runs even though the withdrawal itself was correct.
   checkExternalModelExists(projectName, externalModelName, {
     modelName: externalModelName,
     externalProviderRefs: [externalProviderName],
+    maxAttempts: 6, // 30 seconds at the default 5-second retry interval
+  });
+  cy.step('Verify the model returns to Ready with only the remaining provider reference');
+  checkExternalModelExists(projectName, externalModelName, {
+    phase: PhaseStatus.READY,
+    modelName: externalModelName,
+    externalProviderRefs: [externalProviderName],
     // The reduced ExtProc revision must be serving before the fixed 310-second drain begins.
-    maxAttempts: 84, // 7 minutes at the default 5-second retry interval
+    maxAttempts: 96, // 8 minutes at the default 5-second retry interval
   });
 };
 
