@@ -334,6 +334,8 @@ const DeploymentStatusModal: React.FC<DeploymentStatusModalProps> = ({
     deployment.model.metadata.uid,
   ]);
   const [activeTab, setActiveTab] = React.useState<string>(PROGRESS_TAB);
+  const logsVisible = showLogsTab && activeTab === LOGS_TAB;
+  const [logsExpanded, setLogsExpanded] = React.useState(false);
   const eventDiscovery = useExtensions(isModelServingEventsDiscovery).find(
     ({ properties }) => properties.platform === deployment.modelServingPlatformId,
   )?.properties;
@@ -391,7 +393,8 @@ const DeploymentStatusModal: React.FC<DeploymentStatusModalProps> = ({
   return (
     <Modal
       appendTo={document.body}
-      variant={ModalVariant.medium}
+      variant={logsVisible ? ModalVariant.large : ModalVariant.medium}
+      width={logsVisible && logsExpanded ? '94vw' : undefined}
       isOpen
       onClose={() => {
         trackModalAction('close');
@@ -448,18 +451,21 @@ const DeploymentStatusModal: React.FC<DeploymentStatusModalProps> = ({
                   id={eventsTabId}
                   tabContentId={eventsPanelId}
                   eventKey={EVENTS_TAB}
-                  title={<TabTitleText>Events log</TabTitleText>}
+                  title={<TabTitleText>Events</TabTitleText>}
                   data-testid="deployment-status-events-tab"
                 />
               )}
-              {showLogsTab && (
-                <Tab eventKey={LOGS_TAB} title={<TabTitleText>Container logs</TabTitleText>} />
-              )}
+              {showLogsTab && <Tab eventKey={LOGS_TAB} title={<TabTitleText>Logs</TabTitleText>} />}
             </Tabs>
           </StackItem>
           <StackItem hidden={eventsVisible}>
-            {showLogsTab && activeTab === LOGS_TAB ? (
-              <DeploymentLogsTab key={logsIdentity} deployment={deployment} />
+            {logsVisible ? (
+              <DeploymentLogsTab
+                key={logsIdentity}
+                deployment={deployment}
+                isExpanded={logsExpanded}
+                onToggleExpand={() => setLogsExpanded((expanded) => !expanded)}
+              />
             ) : showResourcesTab && activeTab === RESOURCES_TAB && namespace ? (
               <DeploymentResourcesTab
                 localQueueName={localQueueName}
