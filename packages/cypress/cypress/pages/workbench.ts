@@ -499,8 +499,12 @@ class AttachConnectionModal extends Modal {
     super('Attach existing connections');
   }
 
+  findConnectionsCombobox() {
+    return this.find().findByRole('combobox', { name: 'Connections' });
+  }
+
   selectConnectionOption(name: string) {
-    this.find().findByRole('combobox', { name: 'Connections' }).findSelectOption(name).click();
+    this.findConnectionsCombobox().findSelectOption(name).click();
   }
 
   findAttachButton() {
@@ -670,6 +674,18 @@ class CreateSpawnerPage {
 
   findLocalQueueMissingWarningCloseButton() {
     return cy.findByTestId('local-queue-missing-warning-close');
+  }
+
+  findLocalQueueMissingIcon() {
+    return cy.findByTestId('local-queue-missing-icon');
+  }
+
+  findLocalQueueMissingPopoverBody() {
+    return cy
+      .findByRole('dialog', { name: /Invalid hardware profile/ })
+      .findByText(
+        "This hardware profile requires a local queue that isn't available in this project. Select a different hardware profile.",
+      );
   }
 
   handleConflictIfPresent() {

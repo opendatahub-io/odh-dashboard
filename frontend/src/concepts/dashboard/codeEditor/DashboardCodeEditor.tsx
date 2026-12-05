@@ -10,6 +10,7 @@ ensureMonacoEnvironment();
 type DashboardCodeEditorProps = Omit<CodeEditorProps, 'ref'> & {
   testId?: string;
   codeEditorHeight?: string;
+  hasDefaultWrapperStyles?: boolean;
 };
 
 const DashboardCodeEditor: React.FC<Partial<DashboardCodeEditorProps>> = ({
@@ -17,11 +18,15 @@ const DashboardCodeEditor: React.FC<Partial<DashboardCodeEditorProps>> = ({
   // calculate the div height to avoid container scrolling
   height = 'calc(100% - 38px)',
   codeEditorHeight = '400px',
+  hasDefaultWrapperStyles = true,
   ...props
 }) => {
   const { theme } = useThemeContext();
   return (
-    <div data-testid={props.testId} style={{ height, padding: '14px' }}>
+    <div
+      data-testid={props.testId}
+      style={hasDefaultWrapperStyles ? { height, padding: '14px' } : undefined}
+    >
       <CodeEditor
         height={codeEditorHeight}
         className="odh-dashboard__code-editor"
