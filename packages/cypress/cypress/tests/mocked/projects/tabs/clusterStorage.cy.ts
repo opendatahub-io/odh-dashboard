@@ -1,6 +1,7 @@
 import { mockDashboardConfig } from '@odh-dashboard/k8s-core/__mocks__/mockDashboardConfig';
 import { mockK8sResourceList } from '@odh-dashboard/k8s-core/__mocks__/mockK8sResourceList';
 import { mockInferenceServiceK8sResource } from '@odh-dashboard/model-serving/__mocks__/mockInferenceServiceK8sResource';
+import { mockLLMInferenceServiceK8sResource } from '@odh-dashboard/llmd-serving/__mocks__/mockLLMInferenceServiceK8sResource';
 import {
   buildMockStorageClass,
   mockNotebookK8sResource,
@@ -28,6 +29,8 @@ import {
   ProjectModel,
   StorageClassModel,
   InferenceServiceModel,
+  LLMInferenceServiceModel,
+  ServingRuntimeModel,
 } from '../../../../utils/models';
 import { storageClassesPage } from '../../../../pages/storageClasses';
 import { AccessMode } from '../../../../types';
@@ -414,6 +417,20 @@ describe('ClusterStorage', () => {
         }),
       ]),
     );
+    cy.interceptK8sList(
+      { model: ServingRuntimeModel, ns: 'test-project' },
+      mockK8sResourceList([]),
+    );
+    cy.interceptK8sList(
+      { model: LLMInferenceServiceModel, ns: 'test-project' },
+      mockK8sResourceList([
+        mockLLMInferenceServiceK8sResource({
+          name: 'test-llm-inference-service',
+          displayName: 'Test LLM Inference Service',
+          modelUri: 'pvc://model-storage/path',
+        }),
+      ]),
+    );
     initInterceptors({});
     storageClassesPage.mockGetStorageClasses([
       openshiftDefaultStorageClass,
@@ -422,7 +439,10 @@ describe('ClusterStorage', () => {
     clusterStorage.visit('test-project');
     const modelStorageRow = clusterStorage.getClusterStorageRow('Model Storage');
     modelStorageRow.findStorageTypeColumn().should('contain.text', 'Model storage');
-    modelStorageRow.findConnectedResources().should('have.text', 'Test Inference Service');
+    modelStorageRow
+      .findConnectedResources()
+      .should('contain.text', 'Test Inference Service')
+      .and('contain.text', 'Test LLM Inference Service');
     const genericStorageRow = clusterStorage.getClusterStorageRow('Test Storage');
     genericStorageRow.findStorageTypeColumn().should('contain.text', 'General purpose');
   });
