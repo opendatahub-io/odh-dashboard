@@ -1,19 +1,43 @@
 import { useTrackEvent } from '@odh-dashboard/analytics/react';
 import {
   Button,
-  Modal,
-  ModalBody,
-  ModalFooter,
-  ModalHeader,
-  ModalVariant,
+  Content,
+  Flex,
+  FlexItem,
+  FormGroup,
+  FormHelperText,
+  HelperText,
+  HelperTextItem,
+  MenuToggle,
+  Popover,
+  Select,
+  SelectGroup,
+  SelectList,
+  SelectOption,
+  Spinner,
 } from '@patternfly/react-core';
+import {
+  Tearsheet,
+  TearsheetBody,
+  TearsheetFooter,
+  TearsheetHeader,
+} from '@patternfly/react-component-groups';
 import React from 'react';
 import { useFormContext } from 'react-hook-form';
-import { ConfigureSchema, EXPERIMENT_SETTINGS_FIELDS } from '~/app/schemas/configure.schema';
-import type { MaaSModel } from '~/app/types';
+import type { ConfigureSchema } from '~/app/schemas/configure.schema';
+import type {
+  MaaSModel,
+  MaaSModelAccessSource,
+  MaaSSubscription,
+  SecretListItem,
+} from '~/app/types';
 import { useRunTriggeredTracking } from '~/app/context/RunTriggeredTrackingContext';
 import { fireAutoragModelsSelected, TrackingOutcome } from '~/app/utilities/tracking';
-import AutoragExperimentSettingsModelSelection from './AutoragExperimentSettingsModelSelection';
+import { getMaaSModelsErrorMessage } from '~/app/utilities/maasErrorMessages';
+import MaaSConnectionModal from '~/app/components/common/MaaSConnectionModal';
+import AutoragExperimentSettingsModelSelection, {
+  ModelAccessHelpContent,
+} from './AutoragExperimentSettingsModelSelection';
 
 type AutoragExperimentSettingsProps = {
   isOpen: boolean;
@@ -22,6 +46,23 @@ type AutoragExperimentSettingsProps = {
   models: MaaSModel[];
   modelsLoaded: boolean;
   modelsLoading: boolean;
+  /** True while the active source's model result is being refreshed. */
+  modelsFetching?: boolean;
+  modelsError?: Error | null;
+  /** Optional for backwards-compatible isolated component tests. */
+  namespace?: string;
+  subscriptions?: MaaSSubscription[];
+  subscriptionsLoading?: boolean;
+  subscriptionsError?: Error | null;
+  subscriptionsLoaded?: boolean;
+  manualSecrets?: SecretListItem[];
+  connectionsLoading?: boolean;
+  connectionsError?: Error | null;
+  connectionsLoaded?: boolean;
+  refreshManualSecrets?: () => Promise<SecretListItem[] | undefined>;
+  refetchModels?: () => Promise<unknown>;
+  source?: MaaSModelAccessSource;
+  onSourceChange?: (source: MaaSModelAccessSource | undefined) => void;
 };
 
 type ModelSelectionDraft = {
@@ -29,17 +70,44 @@ type ModelSelectionDraft = {
   embeddingModels: string[];
 };
 
+type MaaSSubscriptionSource = Extract<MaaSModelAccessSource, { kind: 'subscription' }>;
+
 const MODEL_SELECTION_MODAL_TITLE_ID = 'autorag-model-selection-modal-title';
 const MODEL_SELECTION_MODAL_DESCRIPTION_ID = 'autorag-model-selection-modal-description';
+const MODEL_ACCESS_LABEL_ID = 'autorag-model-access-label';
+const MODEL_ACCESS_VALUE_ID = 'autorag-model-access-value';
 
-// Foundation selections win when persisted values overlap before the user makes a choice.
+// Generation selections win when persisted values overlap before the user makes a choice.
 const resolveModelSelectionOverlap = ({
   generationModels,
   embeddingModels,
-}: ModelSelectionDraft): ModelSelectionDraft => ({
-  generationModels,
-  embeddingModels: embeddingModels.filter((modelId) => !generationModels.includes(modelId)),
-});
+}: ModelSelectionDraft): ModelSelectionDraft => {
+  const generationModelIds = new Set(generationModels);
+  return {
+    generationModels,
+    embeddingModels: embeddingModels.filter((modelId) => !generationModelIds.has(modelId)),
+  };
+};
+
+const filterModelSelectionToAvailableModels = (
+  draft: ModelSelectionDraft,
+  availableModelIds: Set<string>,
+): ModelSelectionDraft =>
+  resolveModelSelectionOverlap({
+    generationModels: draft.generationModels.filter((modelId) => availableModelIds.has(modelId)),
+    embeddingModels: draft.embeddingModels.filter((modelId) => availableModelIds.has(modelId)),
+  });
+
+const areModelSelectionsEqual = (
+  first: ModelSelectionDraft,
+  second: ModelSelectionDraft,
+): boolean =>
+  first.generationModels.length === second.generationModels.length &&
+  first.embeddingModels.length === second.embeddingModels.length &&
+  first.generationModels.every((modelId, index) => modelId === second.generationModels[index]) &&
+  first.embeddingModels.every((modelId, index) => modelId === second.embeddingModels[index]);
+
+const sourceValue = (source: MaaSModelAccessSource): string => `${source.kind}:${source.name}`;
 
 const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
   isOpen,
@@ -48,13 +116,24 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
   models,
   modelsLoaded,
   modelsLoading,
+  modelsFetching = false,
+  modelsError,
+  namespace,
+  subscriptions = [],
+  subscriptionsLoading = false,
+  subscriptionsError,
+  subscriptionsLoaded = false,
+  manualSecrets = [],
+  connectionsLoading = false,
+  connectionsError,
+  connectionsLoaded = false,
+  refreshManualSecrets,
+  refetchModels,
+  source,
+  onSourceChange,
 }) => {
   const trackEvent = useTrackEvent();
-  const {
-    getValues,
-    setValue,
-    formState: { errors },
-  } = useFormContext<ConfigureSchema>();
+  const { getValues, setValue } = useFormContext<ConfigureSchema>();
   const { onModelsConfigured } = useRunTriggeredTracking();
   const [draft, setDraft] = React.useState<ModelSelectionDraft>(() => {
     const values = getValues();
@@ -63,48 +142,279 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
       embeddingModels: values.embedding_models,
     });
   });
+  const activeSource = source;
+  const updateSource = React.useCallback(
+    (nextSource: MaaSModelAccessSource | undefined) => {
+      onSourceChange?.(nextSource);
+    },
+    [onSourceChange],
+  );
+  const [isSourceSelectOpen, setIsSourceSelectOpen] = React.useState(false);
+  const [isConnectionModalOpen, setIsConnectionModalOpen] = React.useState(false);
+  const hasOpenedRef = React.useRef(false);
+  const sourceInitializedRef = React.useRef(false);
+  const hasSourceRequirement = namespace !== undefined;
+  const availableModelIds = React.useMemo(
+    () => new Set(models.filter((model) => model.ready).map((model) => model.id)),
+    [models],
+  );
+  const shouldReconcileDraftAgainstModels =
+    modelsLoaded && (models.length > 0 || hasSourceRequirement);
+  const draftForSave = React.useMemo(
+    () =>
+      shouldReconcileDraftAgainstModels
+        ? filterModelSelectionToAvailableModels(draft, availableModelIds)
+        : draft,
+    [availableModelIds, draft, shouldReconcileDraftAgainstModels],
+  );
+  const manualSecretsForDropdown = React.useMemo(
+    () => manualSecrets.filter((secret) => secret.generatedBy !== 'autorag'),
+    [manualSecrets],
+  );
+
+  const unavailableGeneratedSources = React.useMemo<MaaSSubscriptionSource[]>(() => {
+    const sources = new Map<string, MaaSSubscriptionSource>();
+    for (const secret of manualSecrets) {
+      if (secret.generatedBy === 'autorag' && secret.maasSubscription) {
+        sources.set(secret.maasSubscription, {
+          kind: 'subscription',
+          name: secret.maasSubscription,
+          label: `${secret.maasSubscription} (temporarily unavailable)`,
+          unavailable: true,
+        });
+      }
+    }
+    const currentSubscription = getValues().maas_subscription;
+    if (
+      currentSubscription &&
+      !sources.has(currentSubscription) &&
+      !subscriptions.some((subscription) => subscription.name === currentSubscription)
+    ) {
+      sources.set(currentSubscription, {
+        kind: 'subscription',
+        name: currentSubscription,
+        label: `${currentSubscription} (temporarily unavailable)`,
+        unavailable: true,
+      });
+    }
+    return [...sources.values()].filter(
+      (candidate) => !subscriptions.some((subscription) => subscription.name === candidate.name),
+    );
+  }, [getValues, manualSecrets, subscriptions]);
+
+  const sourceOptions = React.useMemo<MaaSModelAccessSource[]>(
+    () => [
+      ...subscriptions.map((subscription) => ({
+        kind: 'subscription' as const,
+        name: subscription.name,
+        label: subscription.displayName || subscription.name,
+      })),
+      ...unavailableGeneratedSources,
+      ...manualSecretsForDropdown.map((secret) => ({
+        kind: 'secret' as const,
+        name: secret.name,
+        label: secret.displayName || secret.name,
+      })),
+    ],
+    [manualSecretsForDropdown, subscriptions, unavailableGeneratedSources],
+  );
+
   React.useEffect(() => {
     if (!isOpen) {
+      hasOpenedRef.current = false;
+      sourceInitializedRef.current = false;
+      updateSource(undefined);
+      return;
+    }
+    if (!hasOpenedRef.current) {
+      hasOpenedRef.current = true;
+      const values = getValues();
+      setDraft(
+        resolveModelSelectionOverlap({
+          generationModels: values.generation_models,
+          embeddingModels: values.embedding_models,
+        }),
+      );
+    }
+  }, [getValues, isOpen, updateSource]);
+
+  React.useEffect(() => {
+    if (!isOpen || !shouldReconcileDraftAgainstModels) {
+      return;
+    }
+
+    setDraft((currentDraft) => {
+      const reconciledDraft = filterModelSelectionToAvailableModels(
+        currentDraft,
+        availableModelIds,
+      );
+      return areModelSelectionsEqual(currentDraft, reconciledDraft)
+        ? currentDraft
+        : reconciledDraft;
+    });
+  }, [availableModelIds, isOpen, shouldReconcileDraftAgainstModels]);
+
+  React.useEffect(() => {
+    if (
+      !isOpen ||
+      !hasSourceRequirement ||
+      sourceInitializedRef.current ||
+      (subscriptionsLoading && !subscriptionsError)
+    ) {
       return;
     }
     const values = getValues();
-    setDraft(
-      resolveModelSelectionOverlap({
-        generationModels: values.generation_models,
-        embeddingModels: values.embedding_models,
-      }),
-    );
-  }, [getValues, isOpen]);
+    const generatedSecret = values.maas_secret_name
+      ? manualSecrets.find((secret) => secret.name === values.maas_secret_name)
+      : undefined;
+    const generatedSubscription =
+      generatedSecret?.generatedBy === 'autorag' && generatedSecret.maasSubscription
+        ? subscriptions.find(
+            (subscription) => subscription.name === generatedSecret.maasSubscription,
+          )
+        : undefined;
+    const generatedSubscriptionName =
+      generatedSecret?.generatedBy === 'autorag' ? generatedSecret.maasSubscription : undefined;
+    const currentSource = values.maas_subscription
+      ? sourceOptions.find(
+          (option) => option.kind === 'subscription' && option.name === values.maas_subscription,
+        )
+      : generatedSubscription
+        ? sourceOptions.find(
+            (option) =>
+              option.kind === 'subscription' && option.name === generatedSubscription.name,
+          )
+        : generatedSubscriptionName
+          ? sourceOptions.find(
+              (option) =>
+                option.kind === 'subscription' && option.name === generatedSubscriptionName,
+            )
+          : values.maas_secret_name
+            ? sourceOptions.find(
+                (option) => option.kind === 'secret' && option.name === values.maas_secret_name,
+              )
+            : undefined;
+    if (currentSource) {
+      sourceInitializedRef.current = true;
+      updateSource(currentSource);
+    }
+    // Product decision: new runs require an explicit model-access choice. Only a source already
+    // persisted in the form may be restored automatically during reconfigure. Reaching the end
+    // without a current source intentionally leaves the draft unselected.
+  }, [
+    getValues,
+    hasSourceRequirement,
+    isOpen,
+    manualSecrets,
+    updateSource,
+    sourceOptions,
+    subscriptions,
+    subscriptionsError,
+    subscriptionsLoading,
+  ]);
 
-  const hasFieldErrors = EXPERIMENT_SETTINGS_FIELDS.some((field) => errors[field]);
+  React.useEffect(() => {
+    if (!isOpen || activeSource?.kind !== 'subscription' || !activeSource.unavailable) {
+      return;
+    }
+    const recoveredSubscription = subscriptions.find(
+      (subscription) => subscription.name === activeSource.name,
+    );
+    if (recoveredSubscription) {
+      updateSource({
+        kind: 'subscription',
+        name: recoveredSubscription.name,
+        label: recoveredSubscription.displayName || recoveredSubscription.name,
+      });
+    }
+  }, [activeSource, isOpen, subscriptions, updateSource]);
+
   const hasIncompleteModelSelection =
-    draft.generationModels.length === 0 || draft.embeddingModels.length === 0;
+    draftForSave.generationModels.length === 0 || draftForSave.embeddingModels.length === 0;
+  const sourceIsRequiredAndMissing = hasSourceRequirement && !activeSource;
+  const sourceIsMissingFromAccessList =
+    Boolean(activeSource) &&
+    ((activeSource?.kind === 'subscription' &&
+      subscriptionsLoaded &&
+      !subscriptionsLoading &&
+      !subscriptionsError &&
+      !subscriptions.some((subscription) => subscription.name === activeSource.name)) ||
+      (activeSource?.kind === 'secret' &&
+        connectionsLoaded &&
+        !connectionsLoading &&
+        !connectionsError &&
+        !manualSecretsForDropdown.some((secret) => secret.name === activeSource.name)));
+  const sourceIsUnavailable =
+    (activeSource?.kind === 'subscription' && activeSource.unavailable === true) ||
+    sourceIsMissingFromAccessList;
+  const hasNoSelectableModels =
+    Boolean(activeSource) && modelsLoaded && !modelsError && models.every((model) => !model.ready);
+  const showDefaultModelAccessHelper = !activeSource;
+  const isSaveDisabled =
+    hasIncompleteModelSelection ||
+    sourceIsRequiredAndMissing ||
+    sourceIsUnavailable ||
+    (hasSourceRequirement && (!modelsLoaded || modelsFetching)) ||
+    Boolean(modelsError);
 
   const fireModelsSelected = (outcome: TrackingOutcome) => {
-    const { generation_models: foundationModels, embedding_models: embeddingModels } = getValues();
+    const { generation_models: generationModels, embedding_models: embeddingModels } = getValues();
     fireAutoragModelsSelected(trackEvent, {
-      countOfFoundationModels: foundationModels.length,
+      countOfFoundationModels: generationModels.length,
       countOfEmbeddingModels: embeddingModels.length,
       outcome,
       success: true,
     });
     // Only a completed (submit) selection counts toward "AutoRAG Flow Exited" funnel progress —
-    // a cancelled modal reverts to the prior selection, so it isn't a real milestone.
+    // a cancelled tear sheet reverts to the prior selection, so it isn't a real milestone.
     if (outcome === TrackingOutcome.submit) {
       onModelsConfigured();
     }
   };
 
+  const closeWithoutSaving = () => {
+    fireModelsSelected(TrackingOutcome.cancel);
+    revertChanges();
+    onClose();
+  };
+
+  const commitSource = (option: MaaSModelAccessSource) => {
+    // Product decision: an explicit source choice takes precedence over any persisted-source
+    // restoration that may finish asynchronously after the user makes the choice.
+    sourceInitializedRef.current = true;
+    if (!activeSource || sourceValue(activeSource) !== sourceValue(option)) {
+      setDraft({ generationModels: [], embeddingModels: [] });
+    }
+    updateSource(option);
+    if (modelsError && activeSource && sourceValue(activeSource) === sourceValue(option)) {
+      void refetchModels?.();
+    }
+    setIsSourceSelectOpen(false);
+  };
+
   const handleSaveClick = () => {
-    const { generationModels, embeddingModels } = draft;
-    // The Save button's `isDisabled` below is derived from formState.errors, which react-hook-form
-    // updates asynchronously (via a microtask) relative to the field values themselves, even for a
-    // synchronous zod resolver. Re-check the live values here so a click landing in that gap can't
-    // record a false "success" configuration event or close the modal with an actually-empty
-    // (invalid) model selection — Cancel remains unaffected, since discarding an invalid selection
-    // is always safe.
-    if (generationModels.length === 0 || embeddingModels.length === 0) {
+    const { generationModels, embeddingModels } = draftForSave;
+    // The Save button's disabled state is derived from RHF errors, which updates asynchronously
+    // relative to field values. Re-check the draft at click time before committing the tear sheet.
+    if (isSaveDisabled) {
       return;
+    }
+    if (hasSourceRequirement) {
+      // sourceIsRequiredAndMissing returned above when a required source is absent.
+      const sourceToCommit = activeSource!;
+      if (sourceToCommit.kind === 'subscription') {
+        setValue('maas_subscription', sourceToCommit.name, {
+          shouldDirty: true,
+          shouldValidate: true,
+        });
+        setValue('maas_secret_name', '', { shouldDirty: true, shouldValidate: true });
+      } else {
+        setValue('maas_subscription', '', { shouldDirty: true, shouldValidate: true });
+        setValue('maas_secret_name', sourceToCommit.name, {
+          shouldDirty: true,
+          shouldValidate: true,
+        });
+      }
     }
     setValue('generation_models', generationModels, { shouldDirty: true, shouldValidate: true });
     setValue('embedding_models', embeddingModels, { shouldDirty: true, shouldValidate: true });
@@ -112,30 +422,247 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
     onClose();
   };
 
+  const handleManualConnectionSubmit = async (secretName: string) => {
+    const refreshed = refreshManualSecrets ? await refreshManualSecrets() : manualSecrets;
+    const secret = refreshed?.find((item) => item.name === secretName);
+    if (!secret) {
+      throw new Error('The new connection was not found after refreshing the connection list.');
+    }
+    commitSource({
+      kind: 'secret',
+      name: secret.name,
+      label: secret.displayName || secret.name,
+    });
+  };
+
   return (
-    <Modal
-      variant={ModalVariant.medium}
+    <Tearsheet
       isOpen={isOpen}
+      onClose={closeWithoutSaving}
+      onEscapePress={(event) => {
+        if (isConnectionModalOpen) {
+          event.preventDefault();
+          event.stopPropagation();
+          return;
+        }
+        if (isSourceSelectOpen) {
+          event.preventDefault();
+          event.stopPropagation();
+          setIsSourceSelectOpen(false);
+          return;
+        }
+        closeWithoutSaving();
+      }}
       aria-labelledby={MODEL_SELECTION_MODAL_TITLE_ID}
       aria-describedby={MODEL_SELECTION_MODAL_DESCRIPTION_ID}
-      onClose={() => {
-        fireModelsSelected(TrackingOutcome.cancel);
-        revertChanges();
-        onClose();
-      }}
       data-testid="experiment-settings-modal"
     >
-      <ModalHeader
+      {/* Product decision: keep the title specific to model selection rather than generic experiment settings. */}
+      <TearsheetHeader
         labelId={MODEL_SELECTION_MODAL_TITLE_ID}
         descriptorId={MODEL_SELECTION_MODAL_DESCRIPTION_ID}
-        title="Select foundation and embedding models"
-        description="Choose at least 1 foundation model and 1 embedding model. A single model cannot act as both a foundation and embedding model in the same run."
+        title="Select generation and embedding models"
+        description={
+          <>
+            <span>
+              Choose at least one generation model and one embedding model. Each model can be
+              selected in only one category.{' '}
+            </span>
+            <Popover
+              bodyContent={<ModelAccessHelpContent />}
+              aria-label="Model requirements"
+              maxWidth="30rem"
+            >
+              <Button variant="link" isInline data-testid="model-requirements-help">
+                Learn about model requirements
+              </Button>
+            </Popover>
+            <span>.</span>
+          </>
+        }
       />
-      <ModalBody>
+      <TearsheetBody className="pf-v6-u-display-flex pf-v6-u-flex-direction-column pf-v6-u-flex-fill pf-v6-u-h-100 pf-v6-u-min-height">
+        {hasSourceRequirement ? (
+          <Flex
+            direction={{ default: 'column' }}
+            gap={{ default: 'gapSm' }}
+            data-testid="autorag-model-access-section"
+          >
+            <Content
+              id={MODEL_ACCESS_LABEL_ID}
+              component="h4"
+              className="autorag-model-selection__label"
+            >
+              Model access
+            </Content>
+            <FormGroup fieldId="autorag-model-access-source">
+              <Flex
+                direction={{ default: 'column', md: 'row' }}
+                gap={{ default: 'gapSm' }}
+                alignItems={{ default: 'alignItemsStretch', md: 'alignItemsFlexStart' }}
+                data-testid="autorag-model-access-controls"
+              >
+                <FlexItem flex={{ default: 'flex_1' }}>
+                  <Select
+                    isOpen={isSourceSelectOpen}
+                    selected={activeSource ? sourceValue(activeSource) : undefined}
+                    onOpenChange={setIsSourceSelectOpen}
+                    toggle={(toggleRef) => (
+                      <MenuToggle
+                        ref={toggleRef}
+                        className="pf-v6-u-w-100"
+                        onClick={() => setIsSourceSelectOpen((open) => !open)}
+                        isExpanded={isSourceSelectOpen}
+                        aria-labelledby={`${MODEL_ACCESS_LABEL_ID} ${MODEL_ACCESS_VALUE_ID}`}
+                        data-testid="autorag-model-access-select"
+                      >
+                        <span id={MODEL_ACCESS_VALUE_ID}>
+                          {activeSource?.label ?? 'Select a subscription or connection'}
+                        </span>
+                      </MenuToggle>
+                    )}
+                    shouldFocusToggleOnSelect
+                  >
+                    <SelectList>
+                      <SelectGroup label="Subscriptions">
+                        {subscriptions.length === 0 ? (
+                          <SelectOption
+                            value="no-subscriptions"
+                            isDisabled
+                            aria-disabled="true"
+                            data-testid="autorag-no-subscriptions-option"
+                          >
+                            No subscriptions available
+                          </SelectOption>
+                        ) : null}
+                        {[
+                          ...subscriptions.map((subscription) => ({
+                            name: subscription.name,
+                            label: subscription.displayName || subscription.name,
+                            unavailable: false,
+                          })),
+                          ...unavailableGeneratedSources,
+                        ].map((subscription) => (
+                          <SelectOption
+                            key={`subscription:${subscription.name}`}
+                            value={`subscription:${subscription.name}`}
+                            isDisabled={subscription.unavailable}
+                            onClick={() => {
+                              if (!subscription.unavailable) {
+                                commitSource({
+                                  kind: 'subscription',
+                                  name: subscription.name,
+                                  label: subscription.label,
+                                });
+                              }
+                            }}
+                            data-testid={`autorag-subscription-option-${subscription.name}`}
+                          >
+                            {subscription.label}
+                          </SelectOption>
+                        ))}
+                      </SelectGroup>
+                      <SelectGroup label="Connections">
+                        {manualSecretsForDropdown.length === 0 ? (
+                          <SelectOption
+                            value="no-connections"
+                            isDisabled
+                            aria-disabled="true"
+                            data-testid="autorag-no-connections-option"
+                          >
+                            No connections available
+                          </SelectOption>
+                        ) : null}
+                        {manualSecretsForDropdown.map((secret) => (
+                          <SelectOption
+                            key={`secret:${secret.name}`}
+                            value={`secret:${secret.name}`}
+                            onClick={() =>
+                              commitSource({
+                                kind: 'secret',
+                                name: secret.name,
+                                label: secret.displayName || secret.name,
+                              })
+                            }
+                            data-testid={`autorag-secret-option-${secret.name}`}
+                          >
+                            {secret.displayName || secret.name}
+                          </SelectOption>
+                        ))}
+                      </SelectGroup>
+                    </SelectList>
+                  </Select>
+                </FlexItem>
+                <FlexItem>
+                  <Button
+                    variant="secondary"
+                    onClick={() => setIsConnectionModalOpen(true)}
+                    data-testid="autorag-add-connection"
+                  >
+                    Add other model access
+                  </Button>
+                </FlexItem>
+              </Flex>
+              {/* Product decision: show the default helper only before source selection; loading,
+                  error, no-model, and valid-result states do not repeat it. */}
+              <FormHelperText>
+                <HelperText>
+                  {showDefaultModelAccessHelper ? (
+                    <HelperTextItem data-testid="autorag-model-access-helper">
+                      Choose a subscription or connection to load available models.
+                    </HelperTextItem>
+                  ) : null}
+                  {sourceIsMissingFromAccessList ? (
+                    <HelperTextItem variant="error" data-testid="autorag-source-missing-helper">
+                      The selected source is no longer available. Choose another subscription or
+                      connection.
+                    </HelperTextItem>
+                  ) : null}
+                  {subscriptionsLoading ? (
+                    <HelperTextItem
+                      icon={<Spinner size="sm" aria-label="Loading subscriptions" />}
+                      data-testid="autorag-subscriptions-loading"
+                    >
+                      Loading subscriptions…
+                    </HelperTextItem>
+                  ) : null}
+                  {connectionsLoading ? (
+                    <HelperTextItem
+                      icon={<Spinner size="sm" aria-label="Loading connections" />}
+                      data-testid="autorag-connections-loading"
+                    >
+                      Loading connections…
+                    </HelperTextItem>
+                  ) : null}
+                  {activeSource && (modelsLoading || modelsFetching) && !modelsError ? (
+                    <HelperTextItem
+                      icon={<Spinner size="sm" aria-label="Loading models" />}
+                      data-testid="autorag-models-loading"
+                    >
+                      Loading models…
+                    </HelperTextItem>
+                  ) : null}
+                  {modelsError ? (
+                    <HelperTextItem variant="error" data-testid="autorag-models-error-helper">
+                      {getMaaSModelsErrorMessage(modelsError)}
+                    </HelperTextItem>
+                  ) : null}
+                  {hasNoSelectableModels ? (
+                    <HelperTextItem variant="warning" data-testid="autorag-models-empty-helper">
+                      No models are available from this subscription or connection.
+                    </HelperTextItem>
+                  ) : null}
+                </HelperText>
+              </FormHelperText>
+            </FormGroup>
+          </Flex>
+        ) : null}
         <AutoragExperimentSettingsModelSelection
           models={models}
           modelsLoaded={modelsLoaded}
-          modelsLoading={modelsLoading}
+          modelsLoading={modelsLoading || modelsFetching}
+          modelsError={modelsError}
+          hasModelAccess={!hasSourceRequirement || Boolean(activeSource && !sourceIsUnavailable)}
           generationModels={draft.generationModels}
           embeddingModels={draft.embeddingModels}
           onGenerationModelsChange={(generationModels) =>
@@ -145,29 +672,32 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
             setDraft((current) => ({ ...current, embeddingModels }))
           }
         />
-      </ModalBody>
-      <ModalFooter>
+      </TearsheetBody>
+      <TearsheetFooter>
         <Button
           variant="primary"
           onClick={handleSaveClick}
-          isDisabled={hasFieldErrors || hasIncompleteModelSelection}
+          isDisabled={isSaveDisabled}
           data-testid="experiment-settings-save"
         >
           Save
         </Button>
         <Button
           variant="link"
-          onClick={() => {
-            fireModelsSelected(TrackingOutcome.cancel);
-            revertChanges();
-            onClose();
-          }}
+          onClick={closeWithoutSaving}
           data-testid="experiment-settings-cancel"
         >
           Cancel
         </Button>
-      </ModalFooter>
-    </Modal>
+      </TearsheetFooter>
+      {isConnectionModalOpen ? (
+        <MaaSConnectionModal
+          namespace={namespace ?? ''}
+          onClose={() => setIsConnectionModalOpen(false)}
+          onSubmit={handleManualConnectionSubmit}
+        />
+      ) : null}
+    </Tearsheet>
   );
 };
 

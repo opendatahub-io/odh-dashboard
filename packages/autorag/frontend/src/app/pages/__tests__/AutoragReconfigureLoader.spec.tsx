@@ -12,6 +12,7 @@ const mockGetSecrets = jest.fn();
 const mockUseSecretsQuery = jest.fn();
 const mockWarning = jest.fn();
 let capturedProps: Record<string, unknown> = {};
+let mockAutoEnterConfigureStep = true;
 
 jest.mock('react-router', () => ({
   ...jest.requireActual('react-router'),
@@ -68,8 +69,17 @@ jest.mock('~/app/components/empty-states/InvalidProject', () => ({
 }));
 jest.mock('~/app/pages/AutoragConfigurePage', () => ({
   __esModule: true,
-  default: (props: Record<string, unknown>) => {
+  default: function MockAutoragConfigurePage(props: Record<string, unknown>) {
+    const ReactMock = jest.requireActual<typeof React>('react');
     capturedProps = props;
+    ReactMock.useEffect(() => {
+      if (mockAutoEnterConfigureStep) {
+        const onStepChange = props.onConfigureStepChange;
+        if (typeof onStepChange === 'function') {
+          onStepChange(true);
+        }
+      }
+    }, [props.onConfigureStepChange]);
     return <div data-testid="configure-page" />;
   },
 }));
@@ -109,6 +119,7 @@ describe('AutoragReconfigureLoader', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     capturedProps = {};
+    mockAutoEnterConfigureStep = true;
     mockUseParams.mockReturnValue({ namespace: 'test-ns', runId: 'run-123' });
     mockUsePipelineRunQuery.mockReturnValue({
       data: createRun(),
@@ -118,6 +129,15 @@ describe('AutoragReconfigureLoader', () => {
     });
     mockGetSecrets.mockResolvedValue([]);
     mockUseSecretsQuery.mockClear();
+  });
+
+  it('should defer connection secret requests until the configure step', async () => {
+    mockAutoEnterConfigureStep = false;
+
+    renderPage();
+
+    expect(await screen.findByTestId('configure-page')).toBeInTheDocument();
+    expect(mockGetSecrets).not.toHaveBeenCalled();
   });
 
   it('should warn and keep the form flow for legacy runtime fields', async () => {
@@ -231,7 +251,7 @@ describe('AutoragReconfigureLoader', () => {
     renderPage();
 
     expect(await screen.findByTestId('configure-page')).toBeInTheDocument();
-    expect(capturedProps.initialValues).toMatchObject({ db_secret_name: '' });
+    expect(capturedProps.initialValues).toMatchObject({ db_secret_name: 'missing-legacy-db' });
     expect(capturedProps.initialDatabaseSecret).toMatchObject({
       name: 'missing-legacy-db',
       uuid: 'unavailable-missing-legacy-db',
@@ -268,6 +288,7 @@ describe('AutoragReconfigureLoader', () => {
             ? [{ name: 'maas', type: 'maas', data: {} }]
             : [
                 {
+                  uuid: 'vector-db-uid',
                   name: 'vector-db',
                   type: 'database',
                   data: { MILVUS_URI: '[REDACTED]' },
@@ -304,8 +325,60 @@ describe('AutoragReconfigureLoader', () => {
       generation_models: ['model-a'],
       embedding_models: ['model-b'],
     });
-    expect(capturedProps.initialMaaSSecret).toMatchObject({ name: 'maas' });
-    expect(capturedProps.initialDatabaseSecret).toMatchObject({ name: 'vector-db' });
+    expect(capturedProps).not.toHaveProperty('initialMaaSSecret');
+    await waitFor(() =>
+      expect(capturedProps.initialDatabaseSecret).toMatchObject({
+        name: 'vector-db',
+        uuid: 'vector-db-uid',
+      }),
+    );
+  });
+
+  it('should not block subscription reconfigure on a failed manual MaaS lookup', async () => {
+    mockGetSecrets.mockImplementation((type: string) => {
+      if (type === 'maas') {
+        return Promise.reject(new Error('manual MaaS list unavailable'));
+      }
+      return Promise.resolve(
+        type === 'storage'
+          ? [{ name: 'storage', type: 's3', data: { AWS_S3_BUCKET: 'bucket' } }]
+          : [
+              {
+                name: 'vector-db',
+                type: 'database',
+                data: { MILVUS_URI: '[REDACTED]' },
+                databaseProviders: ['milvus'],
+              },
+            ],
+      );
+    });
+    mockUsePipelineRunQuery.mockReturnValue({
+      data: createRun({
+        input_data_secret_name: 'storage',
+        input_data_keys: ['documents/a.pdf'],
+        maas_subscription: 'enterprise',
+        db_secret_name: 'vector-db',
+        generation_models: ['model-a'],
+        embedding_models: ['model-b'],
+      }),
+      isPending: false,
+      isError: false,
+      error: null,
+    });
+
+    renderPage();
+
+    expect(await screen.findByTestId('configure-page')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(capturedProps.deferredSecretsReady).toBe(true);
+      expect(capturedProps.deferredSecretReadiness).toEqual({
+        storage: true,
+        maas: true,
+        database: true,
+      });
+    });
+    expect(mockGetSecrets).not.toHaveBeenCalledWith('maas');
+    expect(capturedProps.initialValues).toMatchObject({ maas_subscription: 'enterprise' });
   });
 
   it('should prefer db_secret_name over the legacy collision for form and secret selection', async () => {
@@ -422,10 +495,12 @@ describe('AutoragReconfigureLoader', () => {
     renderPage();
 
     expect(await screen.findByTestId('configure-page')).toBeInTheDocument();
-    expect(capturedProps.initialDatabaseSecret).toMatchObject({
-      name: 'shared-db',
-      uuid: 'current-db-uuid',
-    });
+    await waitFor(() =>
+      expect(capturedProps.initialDatabaseSecret).toMatchObject({
+        name: 'shared-db',
+        uuid: 'current-db-uuid',
+      }),
+    );
   });
 
   it('should preserve an invalid database result as unavailable', async () => {
@@ -460,7 +535,7 @@ describe('AutoragReconfigureLoader', () => {
     renderPage();
 
     expect(await screen.findByTestId('configure-page')).toBeInTheDocument();
-    expect(capturedProps.initialValues).toMatchObject({ db_secret_name: '' });
+    expect(capturedProps.initialValues).toMatchObject({ db_secret_name: 'shared-db' });
     expect(capturedProps.initialDatabaseSecret).toMatchObject({
       name: 'shared-db',
       uuid: 'unavailable-shared-db',
@@ -489,7 +564,7 @@ describe('AutoragReconfigureLoader', () => {
     renderPage();
 
     expect(await screen.findByTestId('configure-page')).toBeInTheDocument();
-    expect(capturedProps.initialValues).toMatchObject({ db_secret_name: '' });
+    expect(capturedProps.initialValues).toMatchObject({ db_secret_name: 'missing-canonical-db' });
     expect(capturedProps.initialDatabaseSecret).toMatchObject({
       name: 'missing-canonical-db',
       uuid: 'unavailable-missing-canonical-db',
@@ -519,7 +594,7 @@ describe('AutoragReconfigureLoader', () => {
     renderPage();
 
     expect(await screen.findByTestId('configure-page')).toBeInTheDocument();
-    expect(capturedProps.initialValues).toMatchObject({ db_secret_name: '' });
+    expect(capturedProps.initialValues).toMatchObject({ db_secret_name: 'missing-current-db' });
     expect(capturedProps.initialDatabaseSecret).toMatchObject({
       name: 'missing-current-db',
       uuid: 'unavailable-missing-current-db',
@@ -781,7 +856,7 @@ describe('AutoragReconfigureLoader', () => {
       generation_models: ['model-a'],
       embedding_models: ['model-b'],
     });
-    expect(capturedProps.initialMaaSSecret).toMatchObject({ name: 'maas' });
+    expect(capturedProps).not.toHaveProperty('initialMaaSSecret');
     expect(capturedProps.initialDatabaseSecret).toMatchObject({ name: 'vector-db' });
   });
 
@@ -861,7 +936,7 @@ describe('AutoragReconfigureLoader', () => {
       generation_models: [],
       embedding_models: ['model-b'],
       maas_secret_name: 'maas',
-      db_secret_name: '',
+      db_secret_name: 'vector-db',
     });
   });
 
@@ -883,17 +958,19 @@ describe('AutoragReconfigureLoader', () => {
     renderPage();
 
     expect(await screen.findByTestId('configure-page')).toBeInTheDocument();
-    expect(mockWarning).toHaveBeenCalledWith(
-      'Connection secret not found',
-      'The previously used MaaS connection "missing-maas" could not be found. Please select a new connection.',
-    );
-    expect(mockWarning).toHaveBeenCalledWith(
-      'Connection secret not found',
-      'The previously used database connection "missing-vector-db" could not be found. Please select a new connection.',
-    );
+    await waitFor(() => {
+      expect(mockWarning).toHaveBeenCalledWith(
+        'Connection secret not found',
+        'The previously used MaaS connection "missing-maas" could not be found. Please select a new connection.',
+      );
+      expect(mockWarning).toHaveBeenCalledWith(
+        'Connection secret not found',
+        'The previously used database connection "missing-vector-db" could not be found. Please select a new connection.',
+      );
+    });
     expect(mockWarning).not.toHaveBeenCalledWith(
       'Some previously selected models are unavailable',
-      'One or more previously selected foundation or embedding models are no longer available and have been removed from your selection.',
+      'One or more previously selected generation or embedding models are no longer available and have been removed from your selection.',
     );
   });
 
@@ -913,9 +990,11 @@ describe('AutoragReconfigureLoader', () => {
     renderPage();
 
     expect(await screen.findByTestId('configure-page')).toBeInTheDocument();
-    expect(mockWarning).toHaveBeenCalledWith(
-      'Unable to load connection secrets',
-      'The previously used connection secrets could not be loaded. You will need to manually select connection secrets.',
+    await waitFor(() =>
+      expect(mockWarning).toHaveBeenCalledWith(
+        'Unable to load connection secrets',
+        'The previously used connection secrets could not be loaded. You will need to manually select connection secrets.',
+      ),
     );
   });
 
@@ -945,7 +1024,7 @@ describe('AutoragReconfigureLoader', () => {
 
     renderPage();
     await waitFor(() => expect(mockGetSecrets).toHaveBeenCalledWith('database'));
-    expect(screen.queryByTestId('configure-page')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('configure-page')).toBeInTheDocument();
     expect(mockWarning).not.toHaveBeenCalledWith(
       'Connection secret not found',
       'The previously used database connection "missing-database" could not be found. Please select a new connection.',
@@ -996,7 +1075,7 @@ describe('AutoragReconfigureLoader', () => {
 
     renderPage();
     await waitFor(() => expect(mockGetSecrets).toHaveBeenCalledWith('database'));
-    expect(screen.queryByTestId('configure-page')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('configure-page')).toBeInTheDocument();
     expect(mockWarning).not.toHaveBeenCalledWith(
       'Connection secret not found',
       'The previously used database connection "missing-database" could not be found. Please select a new connection.',
@@ -1044,9 +1123,11 @@ describe('AutoragReconfigureLoader', () => {
     renderPage();
 
     expect(await screen.findByTestId('configure-page')).toBeInTheDocument();
-    expect(mockWarning).toHaveBeenCalledWith(
-      'Unable to load connection secrets',
-      'The previously used connection secrets could not be loaded. You will need to manually select connection secrets.',
+    await waitFor(() =>
+      expect(mockWarning).toHaveBeenCalledWith(
+        'Unable to load connection secrets',
+        'The previously used connection secrets could not be loaded. You will need to manually select connection secrets.',
+      ),
     );
   });
 
@@ -1071,9 +1152,11 @@ describe('AutoragReconfigureLoader', () => {
     renderPage();
 
     expect(await screen.findByTestId('configure-page')).toBeInTheDocument();
-    expect(mockWarning).toHaveBeenCalledWith(
-      'Unable to load connection secrets',
-      'The previously used connection secrets could not be loaded. You will need to manually select connection secrets.',
+    await waitFor(() =>
+      expect(mockWarning).toHaveBeenCalledWith(
+        'Unable to load connection secrets',
+        'The previously used connection secrets could not be loaded. You will need to manually select connection secrets.',
+      ),
     );
   });
 
@@ -1106,7 +1189,7 @@ describe('AutoragReconfigureLoader', () => {
 
     renderPage(queryClient);
     await waitFor(() => expect(mockGetSecrets).toHaveBeenCalledWith('database'));
-    expect(screen.queryByTestId('configure-page')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('configure-page')).toBeInTheDocument();
     expect(mockWarning).not.toHaveBeenCalled();
 
     await act(async () => {

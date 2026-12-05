@@ -7,7 +7,6 @@ import {
 import type { Connection } from '@odh-dashboard/k8s-core';
 import { useWatchConnectionTypes } from '@odh-dashboard/internal/utilities/useWatchConnectionTypes';
 import {
-  Alert,
   Button,
   Card,
   CardBody,
@@ -79,7 +78,11 @@ import {
 import { getMissingRequiredKeys } from '@odh-dashboard/autox-core/ui/utils';
 import useReconfigureSafeEffect from '~/app/hooks/useReconfigureSafeEffect';
 import { useRunTriggeredTracking } from '~/app/context/RunTriggeredTrackingContext';
-import { useMaaSModelsQuery } from '~/app/hooks/queries';
+import {
+  useMaaSModelsQuery,
+  useMaaSSubscriptionsQuery,
+  useSecretsQuery,
+} from '~/app/hooks/queries';
 import { useNotification } from '~/app/hooks/useNotification';
 import { ConfigureSchema } from '~/app/schemas/configure.schema';
 import {
@@ -96,9 +99,14 @@ import {
   REQUIRED_CONNECTION_SECRET_KEYS,
 } from '~/app/utilities/const';
 import { metricDomId, parseMetricReference } from '~/app/utilities/metricUtils';
-import type { SecretListItem } from '~/app/types';
+import type { MaaSModelAccessSource, SecretListItem } from '~/app/types';
 import { autoragExperimentsPathname } from '~/app/utilities/routes';
 import { getMetricDescription } from '~/app/utilities/metricDisplay';
+import {
+  getMaaSConnectionsErrorMessage,
+  getMaaSModelsErrorMessage,
+  getMaaSSubscriptionsErrorMessage,
+} from '~/app/utilities/maasErrorMessages';
 import {
   SupportedFileTypesHelpButton,
   SupportedFileTypesLink,
@@ -145,6 +153,13 @@ const OPTIMIZATION_METRIC_OPTIONS: {
 
 const SYSTEM_FOLDER_DISABLED_REASON = 'This is a system folder and cannot be selected.';
 
+const isGeneratedMaaSSecret = <T extends { name: string }>(
+  secret: T,
+): secret is T & { generatedBy?: string; maasSubscription?: string } => {
+  const generatedBy = 'generatedBy' in secret ? secret.generatedBy : undefined;
+  return generatedBy === 'autorag';
+};
+
 const getSelectedInputDataFile = (inputDataKey: string): ExplorerFile => {
   const lastSegment = inputDataKey.split('/').pop();
   const fileName = lastSegment || inputDataKey;
@@ -163,11 +178,9 @@ type AutoragConfigureProps = {
   onMaaSModelsReady?: (ready: boolean) => void;
 };
 
-const MAAS_MODELS_ERROR_TITLE = 'Failed to load MaaS models';
-const MAAS_MODELS_ERROR_MESSAGE = 'Check that the selected MaaS connection is valid and try again.';
 const MODEL_RESTORE_WARNING_TITLE = 'Some previously selected models are unavailable';
 const MODEL_RESTORE_WARNING_MESSAGE =
-  'One or more previously selected foundation or embedding models are no longer available and have been removed from your selection.';
+  'One or more previously selected generation or embedding models are no longer available and have been removed from your selection.';
 
 function AutoragConfigure({
   initialValues,
@@ -200,6 +213,7 @@ function AutoragConfigure({
   );
 
   const [isExperimentSettingsOpen, setIsExperimentSettingsOpen] = useState<boolean>(false);
+  const [maasPreviewSource, setMaaSPreviewSource] = useState<MaaSModelAccessSource>();
   const [isMetricSelectOpen, setIsMetricSelectOpen] = useState(false);
   const [isTemplateModalOpen, setIsTemplateModalOpen] = useState(false);
   const initialInputDataKey = initialValues?.input_data_keys?.[0];
@@ -207,6 +221,7 @@ function AutoragConfigure({
   const [selectedSecret, setSelectedSecret] = useState<SecretSelection | undefined>(
     initialInputDataSecret,
   );
+  const preserveInitialStorageHydrationRef = useRef(false);
   const [inputDataSourceMode, setInputDataSourceMode] = useState<'select' | 'upload'>('select');
   const [selectedInputDataFile, setSelectedInputDataFile] = useState<ExplorerFile | undefined>(
     () => {
@@ -234,35 +249,234 @@ function AutoragConfigure({
   const { getValues, reset, setValue, formState } = form;
   const { isSubmitting } = formState;
   const maasSecretName = form.watch('maas_secret_name');
-  const maasModelsQuery = useMaaSModelsQuery(namespace ?? '', maasSecretName);
+  const maasSubscription = form.watch('maas_subscription');
+  const maasSubscriptionsQuery = useMaaSSubscriptionsQuery(namespace ?? '');
+  const maasSecretsQuery = useSecretsQuery(namespace ?? '', 'maas');
+  const subscriptionsLoading =
+    Boolean(maasSubscriptionsQuery.isLoading) || Boolean(maasSubscriptionsQuery.isFetching);
+  const connectionsLoading =
+    Boolean(maasSecretsQuery.isLoading) || Boolean(maasSecretsQuery.isFetching);
+  const accessListsLoading = subscriptionsLoading || connectionsLoading;
+  const manualAccessListReady =
+    !connectionsLoading && !maasSecretsQuery.isError && Boolean(maasSecretsQuery.data);
+  const subscriptionAccessListReady =
+    !subscriptionsLoading &&
+    !maasSubscriptionsQuery.isError &&
+    Boolean(maasSubscriptionsQuery.data);
+  // Reconfigure model discovery waits for the access list relevant to the persisted source so a
+  // missing or failed source never triggers a model request with unverified credentials, while an
+  // independently usable manual connection remains available.
+  const committedMaaSSource = React.useMemo<MaaSModelAccessSource | undefined>(() => {
+    if (maasSubscription) {
+      if (isReconfigure && !subscriptionAccessListReady) {
+        return undefined;
+      }
+      const subscription = maasSubscriptionsQuery.data?.subscriptions.find(
+        (candidate) => candidate.name === maasSubscription,
+      );
+      if (subscription) {
+        return {
+          kind: 'subscription',
+          name: subscription.name,
+          label: subscription.displayName || subscription.name,
+        };
+      }
+      return isReconfigure
+        ? undefined
+        : { kind: 'subscription', name: maasSubscription, label: maasSubscription };
+    }
+    if (maasSecretName) {
+      if (isReconfigure && !manualAccessListReady) {
+        return undefined;
+      }
+      const generatedSecret = maasSecretsQuery.data
+        ?.filter(isGeneratedMaaSSecret)
+        .find((secret) => secret.name === maasSecretName);
+      if (generatedSecret?.maasSubscription) {
+        if (isReconfigure && !subscriptionAccessListReady) {
+          return undefined;
+        }
+        const recoveredSubscription = maasSubscriptionsQuery.data?.subscriptions.find(
+          (subscription) => subscription.name === generatedSecret.maasSubscription,
+        );
+        if (recoveredSubscription) {
+          return {
+            kind: 'subscription',
+            name: recoveredSubscription.name,
+            label: recoveredSubscription.displayName || recoveredSubscription.name,
+          };
+        }
+        return {
+          kind: 'subscription',
+          name: generatedSecret.maasSubscription,
+          label: `${generatedSecret.maasSubscription} (temporarily unavailable)`,
+          unavailable: true,
+        };
+      }
+      if (generatedSecret?.generatedBy === 'autorag') {
+        return undefined;
+      }
+      if (
+        isReconfigure &&
+        !maasSecretsQuery.data?.some((secret) => secret.name === maasSecretName)
+      ) {
+        return undefined;
+      }
+      return { kind: 'secret', name: maasSecretName, label: maasSecretName };
+    }
+    return undefined;
+  }, [
+    maasSecretName,
+    maasSecretsQuery.data,
+    maasSubscription,
+    maasSubscriptionsQuery.data,
+    isReconfigure,
+    manualAccessListReady,
+    subscriptionAccessListReady,
+  ]);
+  const sourceForModels = isExperimentSettingsOpen ? maasPreviewSource : committedMaaSSource;
+  const sourceForModelsUnavailable =
+    sourceForModels?.kind === 'subscription' && sourceForModels.unavailable === true;
+  const usableSourceForModels =
+    sourceForModels && !sourceForModelsUnavailable ? sourceForModels : undefined;
+  const maasSource = React.useMemo(
+    () =>
+      usableSourceForModels
+        ? {
+            secretName:
+              usableSourceForModels.kind === 'secret' ? usableSourceForModels.name : undefined,
+            subscription:
+              usableSourceForModels.kind === 'subscription'
+                ? usableSourceForModels.name
+                : undefined,
+          }
+        : {},
+    [usableSourceForModels],
+  );
+  const maasModelsQuery = useMaaSModelsQuery(namespace ?? '', maasSource);
   const maasModels = React.useMemo(
     () => maasModelsQuery.data?.models ?? [],
     [maasModelsQuery.data],
   );
   const hasMaaSModelsData = !!maasModelsQuery.data;
-  const maasModelsError = maasModelsQuery.isError && !hasMaaSModelsData;
-  const maasModelsLoaded = hasMaaSModelsData;
-  const maasModelsErrorRef = useRef<string>();
-  const maasModelsSecretRef = useRef(maasSecretName);
-  const reconciledMaaSResultRef = useRef<string>();
+  const maasModelsError = maasModelsQuery.isError;
+  const maasModelsFetching = Boolean(maasModelsQuery.isFetching);
+  const maasModelsLoading = Boolean(maasModelsQuery.isLoading) || maasModelsFetching;
+  const maasModelsLoaded = hasMaaSModelsData && !maasModelsQuery.isError && !maasModelsFetching;
+  const warnedMaaSResultRef = useRef<string>();
+  const notifiedAccessErrorRef = useRef<{ subscriptions?: string; connections?: string }>({});
+  const notifiedReconfigureModelErrorRef = useRef<string>();
+  const reconfigureBackgroundRequestRef = useRef<{ sourceKey: string; active: boolean }>();
+  const wasExperimentSettingsOpenRef = useRef(false);
+
+  // Product decision: final background access-list failures use independent toasts after query
+  // retries; successful empty lists remain neutral dropdown states.
+  useEffect(() => {
+    if (maasSubscriptionsQuery.isError && !maasSubscriptionsQuery.isFetching) {
+      const errorMessage = getMaaSSubscriptionsErrorMessage(maasSubscriptionsQuery.error);
+      const errorKey = `${maasSubscriptionsQuery.errorUpdatedAt}:${errorMessage}`;
+      if (notifiedAccessErrorRef.current.subscriptions !== errorKey) {
+        notifiedAccessErrorRef.current.subscriptions = errorKey;
+        notification.error('Failed to load subscriptions', errorMessage);
+      }
+    } else if (!maasSubscriptionsQuery.isError) {
+      notifiedAccessErrorRef.current.subscriptions = undefined;
+    }
+  }, [
+    maasSubscriptionsQuery.error,
+    maasSubscriptionsQuery.errorUpdatedAt,
+    maasSubscriptionsQuery.isError,
+    maasSubscriptionsQuery.isFetching,
+    notification,
+  ]);
 
   useEffect(() => {
-    if (maasModelsSecretRef.current !== maasSecretName) {
-      maasModelsSecretRef.current = maasSecretName;
-      maasModelsErrorRef.current = undefined;
+    if (maasSecretsQuery.isError && !maasSecretsQuery.isFetching) {
+      const errorMessage = getMaaSConnectionsErrorMessage(maasSecretsQuery.error);
+      const errorKey = `${maasSecretsQuery.errorUpdatedAt}:${errorMessage}`;
+      if (notifiedAccessErrorRef.current.connections !== errorKey) {
+        notifiedAccessErrorRef.current.connections = errorKey;
+        notification.error('Failed to load MaaS connections', errorMessage);
+      }
+    } else if (!maasSecretsQuery.isError) {
+      notifiedAccessErrorRef.current.connections = undefined;
     }
-    if (!maasModelsError || !maasSecretName) {
+  }, [
+    maasSecretsQuery.error,
+    maasSecretsQuery.errorUpdatedAt,
+    maasSecretsQuery.isError,
+    maasSecretsQuery.isFetching,
+    notification,
+  ]);
+
+  useEffect(() => {
+    if (!isReconfigure) {
+      return;
+    }
+    const sourceKey = usableSourceForModels ? JSON.stringify(maasSource) : undefined;
+    if (!isExperimentSettingsOpen && sourceKey) {
+      reconfigureBackgroundRequestRef.current = { sourceKey, active: true };
+    } else if (isExperimentSettingsOpen && !wasExperimentSettingsOpenRef.current) {
+      if (
+        !sourceKey ||
+        reconfigureBackgroundRequestRef.current?.sourceKey !== sourceKey ||
+        !maasModelsQuery.isFetching
+      ) {
+        reconfigureBackgroundRequestRef.current = undefined;
+      }
+    } else if (
+      isExperimentSettingsOpen &&
+      reconfigureBackgroundRequestRef.current?.sourceKey !== sourceKey
+    ) {
+      reconfigureBackgroundRequestRef.current = undefined;
+    }
+    wasExperimentSettingsOpenRef.current = isExperimentSettingsOpen;
+  }, [
+    isExperimentSettingsOpen,
+    isReconfigure,
+    maasModelsQuery.isFetching,
+    maasSource,
+    usableSourceForModels,
+  ]);
+
+  // Product decision: the background reconfigure request is toasted even if the tear sheet opens
+  // before it finishes; model requests caused by changing the source inside the tear sheet stay
+  // in the access HelperText.
+  useEffect(() => {
+    if (
+      !isReconfigure ||
+      !usableSourceForModels ||
+      !maasModelsQuery.isError ||
+      maasModelsQuery.isFetching
+    ) {
       return;
     }
 
-    const errorKey = `${maasSecretName}:${maasModelsQuery.error.message}`;
-    if (maasModelsErrorRef.current === errorKey) {
+    const sourceKey = JSON.stringify(maasSource);
+    const backgroundRequest = reconfigureBackgroundRequestRef.current;
+    if (!backgroundRequest?.active || backgroundRequest.sourceKey !== sourceKey) {
       return;
     }
 
-    maasModelsErrorRef.current = errorKey;
-    notification.error(MAAS_MODELS_ERROR_TITLE, MAAS_MODELS_ERROR_MESSAGE);
-  }, [maasModelsError, maasModelsQuery.error, maasSecretName, notification]);
+    const errorMessage = getMaaSModelsErrorMessage(maasModelsQuery.error);
+    const errorKey = `${JSON.stringify(maasSource)}:${
+      maasModelsQuery.errorUpdatedAt
+    }:${errorMessage}`;
+    if (notifiedReconfigureModelErrorRef.current !== errorKey) {
+      notifiedReconfigureModelErrorRef.current = errorKey;
+      notification.error('Failed to load models', errorMessage);
+    }
+    backgroundRequest.active = false;
+  }, [
+    isReconfigure,
+    maasModelsQuery.error,
+    maasModelsQuery.errorUpdatedAt,
+    maasModelsQuery.isError,
+    maasModelsQuery.isFetching,
+    maasSource,
+    notification,
+    usableSourceForModels,
+  ]);
 
   const [
     inputDataSecretName,
@@ -289,6 +503,47 @@ function AutoragConfigure({
     ],
   });
 
+  // Reconfigure loaders defer resolving the restored storage connection until this step is
+  // mounted. Once the shared secret query resolves, hydrate the local selection so invalid
+  // connection metadata still disables bucket access as it does for an already-resolved secret.
+  useEffect(() => {
+    if (
+      !isReconfigure ||
+      !initialInputDataSecret ||
+      inputDataSecretName !== initialInputDataSecret.name ||
+      selectedSecret?.name === initialInputDataSecret.name
+    ) {
+      return;
+    }
+    preserveInitialStorageHydrationRef.current = true;
+    setSelectedSecret(initialInputDataSecret);
+  }, [initialInputDataSecret, inputDataSecretName, isReconfigure, selectedSecret?.name]);
+
+  const availableReadyModelIds = React.useMemo(
+    () => new Set(maasModels.filter((model) => model.ready).map((model) => model.id)),
+    [maasModels],
+  );
+  const committedSourceUnavailable =
+    committedMaaSSource?.kind === 'subscription' && committedMaaSSource.unavailable === true;
+  const reconfigureSourceResolutionPending =
+    isReconfigure && !committedMaaSSource && accessListsLoading;
+  const reconfigureSourceResolutionFailed =
+    isReconfigure &&
+    !reconfigureSourceResolutionPending &&
+    (!committedMaaSSource || committedSourceUnavailable);
+  const reconfigureModelsPending =
+    isReconfigure &&
+    !reconfigureSourceResolutionFailed &&
+    (reconfigureSourceResolutionPending || (Boolean(usableSourceForModels) && maasModelsLoading));
+  const hasValidSelectedModelPair =
+    Boolean(maasSecretName || maasSubscription) &&
+    !committedSourceUnavailable &&
+    hasMaaSModelsData &&
+    generationModels.some((modelId) => availableReadyModelIds.has(modelId)) &&
+    embeddingModels.some((modelId) => availableReadyModelIds.has(modelId));
+  const showSelectedModelsCard =
+    hasValidSelectedModelPair && (!isReconfigure || (!maasModelsError && !maasModelsFetching));
+
   useEffect(() => {
     if (!maasModelsLoaded) {
       onMaaSModelsReady?.(false);
@@ -300,26 +555,24 @@ function AutoragConfigure({
       return;
     }
 
-    const availableModelIds = new Set(
-      maasModels.filter((model) => model.ready).map((model) => model.id),
+    const restoredGenerationModels = generationModels.filter((id) =>
+      availableReadyModelIds.has(id),
     );
-    const restoredGenerationModels = generationModels.filter((id) => availableModelIds.has(id));
-    const restoredEmbeddingModels = embeddingModels.filter((id) => availableModelIds.has(id));
+    const restoredEmbeddingModels = embeddingModels.filter((id) => availableReadyModelIds.has(id));
     onMaaSModelsReady?.(
-      maasModels.length > 0 &&
+      availableReadyModelIds.size > 0 &&
         restoredGenerationModels.length > 0 &&
         restoredEmbeddingModels.length > 0,
     );
 
-    const resultKey = `${maasSecretName}:${maasModels
+    if (isExperimentSettingsOpen) {
+      return;
+    }
+
+    const resultKey = `${JSON.stringify(maasSource)}:${maasModels
       .map((model) => `${model.id}:${model.ready}`)
       .toSorted()
       .join('|')}`;
-    if (reconciledMaaSResultRef.current === resultKey) {
-      return;
-    }
-    reconciledMaaSResultRef.current = resultKey;
-
     const modelsWereRemoved =
       restoredGenerationModels.length !== generationModels.length ||
       restoredEmbeddingModels.length !== embeddingModels.length;
@@ -327,21 +580,40 @@ function AutoragConfigure({
     if (modelsWereRemoved) {
       setValue('generation_models', restoredGenerationModels, { shouldValidate: true });
       setValue('embedding_models', restoredEmbeddingModels, { shouldValidate: true });
-      if (isReconfigure) {
+      if (isReconfigure && warnedMaaSResultRef.current !== resultKey) {
+        warnedMaaSResultRef.current = resultKey;
         notification.warning(MODEL_RESTORE_WARNING_TITLE, MODEL_RESTORE_WARNING_MESSAGE);
       }
     }
   }, [
     embeddingModels,
     generationModels,
+    isExperimentSettingsOpen,
     isReconfigure,
     maasModels,
     maasModelsLoaded,
-    maasSecretName,
+    maasSource,
+    availableReadyModelIds,
     notification,
     onMaaSModelsReady,
     setValue,
   ]);
+
+  useEffect(() => {
+    if (
+      !isReconfigure ||
+      committedMaaSSource?.kind !== 'subscription' ||
+      committedMaaSSource.unavailable ||
+      maasSubscription
+    ) {
+      return;
+    }
+    setValue('maas_subscription', committedMaaSSource.name, {
+      shouldDirty: false,
+      shouldValidate: true,
+    });
+    setValue('maas_secret_name', '', { shouldDirty: false, shouldValidate: true });
+  }, [committedMaaSSource, isReconfigure, maasSubscription, setValue]);
 
   const inputDataKey = inputDataKeys[0] ?? '';
   const showInputDataUploadDropzone = !isInputDataFileUploading && !inputDataKey.trim();
@@ -353,11 +625,16 @@ function AutoragConfigure({
       setSelectedInputDataFile(getSelectedInputDataFile(inputDataKey));
     }
   }, [inputDataKey, selectedInputDataFile]);
-  // Model discovery is intentionally deferred to the MaaS model-table migration.
+  // Source-aware model discovery is owned by the query lifecycle above; this component only owns
+  // the surrounding AutoRAG configuration form and its page-level model summary.
   const { mutateAsync: uploadFileToS3 } = useS3FileUploadMutation('');
 
   // Sync bucket from the resolved secret object (skips mount to preserve pre-populated values in reconfigure)
   useReconfigureSafeEffect(() => {
+    if (preserveInitialStorageHydrationRef.current) {
+      preserveInitialStorageHydrationRef.current = false;
+      return;
+    }
     // Clear bucket when the secret object is deselected
     if (!selectedSecret) {
       setValue('input_data_bucket_name', '', { shouldValidate: true });
@@ -412,8 +689,18 @@ function AutoragConfigure({
   const openExperimentSettings = () => {
     // Snapshot current form values as the "default" so reset() can revert to them
     reset({ ...getValues() });
+    setMaaSPreviewSource(committedMaaSSource);
     setIsExperimentSettingsOpen(true);
   };
+
+  const closeExperimentSettings = useCallback(() => {
+    setMaaSPreviewSource(undefined);
+    setIsExperimentSettingsOpen(false);
+  }, []);
+
+  const previewMaaSSource = useCallback((source: MaaSModelAccessSource | undefined) => {
+    setMaaSPreviewSource(source);
+  }, []);
 
   const clearInputDataUpload = useCallback(() => {
     setIsInputDataFileUploading(false);
@@ -1133,54 +1420,18 @@ function AutoragConfigure({
 
                     <FlexItem>
                       <ConfigureFormGroup
-                        label="Model configuration"
-                        description="Select models to determine how documents are retrieved and which models generate responses."
-                        isRequired
+                        label="Candidate models"
+                        description="Choose generation and embedding models for the optimization engine to consider."
                       >
-                        {maasModelsError || (maasModelsLoaded && maasModels.length === 0) ? (
-                          <Alert
-                            variant="danger"
-                            isInline
-                            title={MAAS_MODELS_ERROR_TITLE}
-                            data-testid="maas-models-error"
-                          >
-                            <Content component="p">{MAAS_MODELS_ERROR_MESSAGE}</Content>
-                            <Button
-                              variant="primary"
-                              onClick={openExperimentSettings}
-                              isDisabled
-                              data-testid="select-models-button"
-                            >
-                              Select models
-                            </Button>
-                          </Alert>
-                        ) : !maasModelsLoaded ? (
+                        {/* Product decision: reconfigure model discovery owns the page-level loading
+                            state; new runs remain button-only until a valid selection is saved. */}
+                        {reconfigureModelsPending ? (
                           <Skeleton
                             data-testid="maas-models-loading"
                             width="100%"
-                            screenreaderText="Loading MaaS models"
+                            screenreaderText="Loading available models"
                           />
-                        ) : generationModels.length === 0 && embeddingModels.length === 0 ? (
-                          <Alert
-                            variant="warning"
-                            isInline
-                            title="No models selected"
-                            data-testid="selected-models-warning"
-                          >
-                            <Content component="p">
-                              To run the experiment, select a foundation model and an embedding
-                              model.
-                            </Content>
-                            <Button
-                              variant="primary"
-                              onClick={openExperimentSettings}
-                              isDisabled={isSubmitting || !maasModelsLoaded}
-                              data-testid="select-models-button"
-                            >
-                              Select models
-                            </Button>
-                          </Alert>
-                        ) : (
+                        ) : showSelectedModelsCard ? (
                           <Card>
                             <CardHeader>
                               <Split hasGutter className="pf-v6-u-w-100">
@@ -1195,12 +1446,14 @@ function AutoragConfigure({
                                     render={(inputDataKeyValue) => (
                                       <Button
                                         variant="secondary"
+                                        isBlock={false}
+                                        className="pf-v6-u-align-self-flex-start"
                                         onClick={openExperimentSettings}
+                                        data-testid="select-models-button"
                                         isDisabled={
                                           !inputDataBucketName ||
                                           inputDataKeyValue.length === 0 ||
-                                          form.formState.isSubmitting ||
-                                          !maasModelsLoaded
+                                          form.formState.isSubmitting
                                         }
                                       >
                                         Edit
@@ -1224,8 +1477,8 @@ function AutoragConfigure({
                                       >
                                         <Content>
                                           {selectedGenerationModels.length
-                                            ? `${selectedGenerationModels.length} foundation models`
-                                            : 'No foundation models selected'}
+                                            ? `${selectedGenerationModels.length} generation models`
+                                            : 'No generation models selected'}
                                         </Content>
                                         {!!selectedGenerationModels.length && (
                                           <Popover
@@ -1289,6 +1542,28 @@ function AutoragConfigure({
                               </Stack>
                             </CardBody>
                           </Card>
+                        ) : (
+                          <Watch
+                            key="select-experiment-settings"
+                            control={form.control}
+                            name="input_data_keys"
+                            render={(inputDataKeyValue) => (
+                              <Button
+                                variant="secondary"
+                                isBlock={false}
+                                className="pf-v6-u-align-self-flex-start"
+                                onClick={openExperimentSettings}
+                                data-testid="select-models-button"
+                                isDisabled={
+                                  !inputDataBucketName ||
+                                  inputDataKeyValue.length === 0 ||
+                                  form.formState.isSubmitting
+                                }
+                              >
+                                Select models
+                              </Button>
+                            )}
+                          />
                         )}
                       </ConfigureFormGroup>
                     </FlexItem>
@@ -1408,15 +1683,29 @@ function AutoragConfigure({
       )}
       <AutoragExperimentSettings
         isOpen={isExperimentSettingsOpen}
+        namespace={namespace}
+        subscriptions={maasSubscriptionsQuery.data?.subscriptions ?? []}
+        subscriptionsLoading={subscriptionsLoading}
+        subscriptionsError={maasSubscriptionsQuery.error}
+        subscriptionsLoaded={Boolean(maasSubscriptionsQuery.data)}
+        manualSecrets={maasSecretsQuery.data ?? []}
+        connectionsLoading={connectionsLoading}
+        connectionsError={maasSecretsQuery.error}
+        connectionsLoaded={Boolean(maasSecretsQuery.data)}
+        refreshManualSecrets={async () => (await maasSecretsQuery.refetch()).data}
+        refetchModels={() => maasModelsQuery.refetch()}
+        source={maasPreviewSource}
         models={maasModels}
-        modelsLoaded={maasModelsLoaded && maasModels.length > 0}
+        modelsLoaded={maasModelsLoaded}
         modelsLoading={maasModelsQuery.isLoading}
-        onClose={() => {
-          setIsExperimentSettingsOpen(false);
-        }}
+        modelsFetching={maasModelsFetching}
+        modelsError={maasModelsError ? maasModelsQuery.error : null}
+        onClose={closeExperimentSettings}
         revertChanges={() => {
           reset();
+          setMaaSPreviewSource(undefined);
         }}
+        onSourceChange={previewMaaSSource}
       />
     </>
   );

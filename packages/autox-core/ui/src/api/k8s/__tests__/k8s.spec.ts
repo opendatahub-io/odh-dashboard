@@ -156,6 +156,23 @@ describe('createK8sApi', () => {
       expect(result).toEqual(mockData);
     });
 
+    it('should preserve AutoRAG subscription metadata from the response', async () => {
+      const mockData = [
+        {
+          uuid: '1',
+          name: 'autorag-maas-default',
+          generatedBy: 'autorag',
+          maasSubscription: 'default-subscription',
+        },
+      ];
+      mockRestGET.mockResolvedValue({ data: mockData });
+      mockIsModArchResponse.mockReturnValue(true);
+
+      const result = await getSecrets('')('test-ns')({ signal: undefined });
+
+      expect(result).toEqual(mockData);
+    });
+
     it('should throw when response is not a valid ModArch response', async () => {
       mockRestGET.mockResolvedValue({ unexpected: 'shape' });
       mockIsModArchResponse.mockReturnValue(false);

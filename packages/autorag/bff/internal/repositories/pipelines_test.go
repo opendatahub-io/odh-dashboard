@@ -14,6 +14,8 @@ import (
 	"github.com/opendatahub-io/autorag-library/bff/internal/constants"
 	"github.com/opendatahub-io/autorag-library/bff/internal/models"
 	pipelines "github.com/opendatahub-io/odh-dashboard/packages/autox-core/services/pipelines"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // --- Mock pipelines.Service ---
@@ -99,6 +101,32 @@ func (m *mockPipelinesService) EnableManagedPipelines(_ context.Context, _ strin
 }
 func (m *mockPipelinesService) GetDSPAStatus(_ context.Context, _ string) (*pipelines.DSPAStatus, error) {
 	return nil, nil
+}
+
+type mockMaaSConnection struct {
+	prepareFn     func(context.Context, string, string) (*SubscriptionSecretRotation, error)
+	finalizeCalls int
+	rollbackCalls int
+}
+
+func (m *mockMaaSConnection) ListSubscriptions(context.Context, string) ([]models.MaaSSubscription, error) {
+	return nil, nil
+}
+
+func (m *mockMaaSConnection) GetMaaSModelsForSubscription(context.Context, string, string) (*models.MaaSModelsData, error) {
+	return nil, nil
+}
+
+func (m *mockMaaSConnection) PrepareSubscriptionSecret(ctx context.Context, namespace, subscription string) (*SubscriptionSecretRotation, error) {
+	return m.prepareFn(ctx, namespace, subscription)
+}
+
+func (m *mockMaaSConnection) FinalizeSubscriptionSecret(context.Context, *SubscriptionSecretRotation) {
+	m.finalizeCalls++
+}
+
+func (m *mockMaaSConnection) RollbackSubscriptionSecret(context.Context, *SubscriptionSecretRotation) {
+	m.rollbackCalls++
 }
 
 // --- Helpers ---
@@ -863,6 +891,72 @@ func TestCreateRun(t *testing.T) {
 		if disabled := gotInput.PluginsInput["mlflow"]["disabled"]; disabled != true {
 			t.Errorf("mlflow plugin disabled = %v, want true", disabled)
 		}
+	})
+
+	t.Run("subscription source resolves to a generated Secret without forwarding the selector", func(t *testing.T) {
+		var gotInput *pipelines.CreatePipelineRunInput
+		maasConnection := &mockMaaSConnection{
+			prepareFn: func(_ context.Context, namespace, subscription string) (*SubscriptionSecretRotation, error) {
+				if namespace != "ns" || subscription != "enterprise" {
+					t.Fatalf("unexpected MaaS source: namespace=%q subscription=%q", namespace, subscription)
+				}
+				return &SubscriptionSecretRotation{SecretName: "generated-maas-secret"}, nil
+			},
+		}
+		mock := &mockPipelinesService{
+			discoverNamedPipelinesFn: func(context.Context, string, string, map[string]string) (map[string]*pipelines.DiscoveredPipeline, error) {
+				return testDiscovered(), nil
+			},
+			createPipelineRunFn: func(_ context.Context, _ string, input *pipelines.CreatePipelineRunInput) (*pipelines.PipelineRun, error) {
+				gotInput = input
+				return &pipelines.PipelineRun{RunID: "subscription-run", State: "PENDING"}, nil
+			},
+		}
+		repo := NewPipelinesRepository(
+			slog.Default(),
+			mock,
+			PipelinesRepositoryConfig{AutoRAGPipelineName: "rag", MaaSConnection: maasConnection},
+		)
+		request := validRequest()
+		request.MaaSSecretName = ""
+		request.MaaSSubscription = "enterprise"
+
+		_, err := repo.CreateRun(context.Background(), "ns", request)
+		require.NoError(t, err)
+		require.NotNil(t, gotInput)
+		assert.Equal(t, "generated-maas-secret", gotInput.RuntimeConfig.Parameters["maas_secret_name"])
+		assert.NotContains(t, gotInput.RuntimeConfig.Parameters, "maas_subscription")
+		assert.Equal(t, 1, maasConnection.finalizeCalls)
+		assert.Equal(t, 0, maasConnection.rollbackCalls)
+	})
+
+	t.Run("pipeline failure rolls back subscription Secret", func(t *testing.T) {
+		maasConnection := &mockMaaSConnection{
+			prepareFn: func(context.Context, string, string) (*SubscriptionSecretRotation, error) {
+				return &SubscriptionSecretRotation{SecretName: "generated-maas-secret"}, nil
+			},
+		}
+		mock := &mockPipelinesService{
+			discoverNamedPipelinesFn: func(context.Context, string, string, map[string]string) (map[string]*pipelines.DiscoveredPipeline, error) {
+				return testDiscovered(), nil
+			},
+			createPipelineRunFn: func(context.Context, string, *pipelines.CreatePipelineRunInput) (*pipelines.PipelineRun, error) {
+				return nil, errors.New("pipeline server unavailable")
+			},
+		}
+		repo := NewPipelinesRepository(
+			slog.Default(),
+			mock,
+			PipelinesRepositoryConfig{AutoRAGPipelineName: "rag", MaaSConnection: maasConnection},
+		)
+		request := validRequest()
+		request.MaaSSecretName = ""
+		request.MaaSSubscription = "enterprise"
+
+		_, err := repo.CreateRun(context.Background(), "ns", request)
+		require.Error(t, err)
+		assert.Equal(t, 0, maasConnection.finalizeCalls)
+		assert.Equal(t, 1, maasConnection.rollbackCalls)
 	})
 
 	t.Run("discovery failure", func(t *testing.T) {

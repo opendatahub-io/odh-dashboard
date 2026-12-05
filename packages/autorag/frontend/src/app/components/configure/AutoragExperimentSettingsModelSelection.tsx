@@ -1,57 +1,58 @@
 import {
-  CodeBlock,
-  CodeBlockCode,
   Checkbox,
+  Card,
+  CardBody,
   Content,
+  ClipboardCopyButton,
+  CodeBlock,
+  CodeBlockAction,
+  CodeBlockCode,
+  EmptyState,
+  EmptyStateBody,
   Flex,
+  FlexItem,
+  Grid,
+  GridItem,
   Label,
   Pagination,
   Popover,
-  Stack,
-  StackItem,
-  Skeleton,
-  Tab,
-  TabAction,
-  TabContentBody,
-  Tabs,
-  TabTitleText,
   Tooltip,
 } from '@patternfly/react-core';
-import { OutlinedQuestionCircleIcon } from '@patternfly/react-icons';
+import { CubesIcon, OutlinedQuestionCircleIcon } from '@patternfly/react-icons';
 import { Table, Tbody, Td, Th, ThProps, Thead, Tr } from '@patternfly/react-table';
 import { DashboardPopupIconButton } from 'mod-arch-shared';
 import React from 'react';
 import './AutoragExperimentSettingsModelSelection.scss';
 import type { MaaSModel } from '~/app/types';
 
-type ModelTab = {
-  modelType: 'llm' | 'embedding';
+type ModelType = 'llm' | 'embedding';
+
+type ModelSection = {
+  modelType: ModelType;
   label: string;
-  popoverHeader: string;
   description: string;
   testId: string;
 };
 
-const MODEL_TABS: ModelTab[] = [
+const MODEL_SECTIONS: ModelSection[] = [
   {
     modelType: 'llm',
-    label: 'Foundation models',
-    popoverHeader: 'Foundation models',
-    description: 'Generates responses using retrieved context.',
-    testId: 'foundation-models-tab',
+    label: 'Generation models',
+    description: 'Generate responses from retrieved context.',
+    testId: 'generation-models',
   },
   {
     modelType: 'embedding',
     label: 'Embedding models',
-    popoverHeader: 'Embedding models',
-    description: 'Converts documents and queries into vectors for retrieval.',
-    testId: 'embedding-models-tab',
+    description: 'Convert documents and queries into vectors for retrieval.',
+    testId: 'embedding-models',
   },
 ];
 
-const MODEL_ALREADY_SELECTED_TOOLTIPS: Record<ModelTab['modelType'], string> = {
-  llm: 'This model is already selected as an embedding model.',
-  embedding: 'This model is already selected as a foundation model.',
+const MODEL_ALREADY_SELECTED_TOOLTIPS: Record<ModelType, string> = {
+  llm: 'This model is already selected as an embedding model. A model can be selected in only one category.',
+  embedding:
+    'This model is already selected as a generation model. A model can be selected in only one category.',
 };
 
 type DisabledModelTooltipProps = {
@@ -162,32 +163,68 @@ const DisabledModelTooltip: React.FC<DisabledModelTooltipProps> = ({
 };
 /* eslint-enable jsx-a11y/no-noninteractive-tabindex */
 
-const MODEL_CATALOG_HELP_INTRO =
-  'To verify model details, including language support, view the models in the Model catalog.';
+const MODEL_CATALOG_HELP =
+  'To learn more about a model’s supported languages and capabilities, open it in the Model Catalog.';
+const MODEL_ACCESS_EMPTY_STATE_TITLE = 'Select a model access source to view available models';
+const MODEL_ACCESS_EMPTY_STATE_BODY =
+  'Select a subscription or connection above to view available models.';
 
-const MODEL_TOOL_CALL_PARSER_HELP =
-  'For multilingual AutoRAG setups, you must enable a tool-call parser on the model server. To ensure tooling functions correctly, redeploy the model with:';
+// Product decision: keep tool-calling guidance model-agnostic because parser settings vary by
+// model server; do not prescribe a universal vLLM command or parser value.
+const MODEL_TOOL_CALLING_HELP =
+  'Before using a model for multilingual AutoRAG runs, check whether it requires tool-calling support. If you manage the model server, enable tool calling and configure a parser supported by the model. Follow the model’s deployment documentation for exact settings. For organization-managed models, contact your administrator.';
+const MODEL_TOOL_CALLING_COMMAND =
+  '--enable-auto-tool-choice --tool-call-parser=<model_compatible_parser>';
 
-/** Runtime args to enable tool calling; full deploy command varies by model. */
-const MODEL_TOOL_CALL_PARSER_ARGS = '--enable-auto-tool-choice --tool-call-parser=mistral';
+export const ModelAccessHelpContent: React.FC = () => {
+  const [copied, setCopied] = React.useState(false);
+  const copyAttemptRef = React.useRef(0);
 
-const ModelsToTestHelpContent: React.FC = () => (
-  <Stack hasGutter>
-    <StackItem>
-      <Content component="p">{MODEL_CATALOG_HELP_INTRO}</Content>
-    </StackItem>
-    <StackItem>
-      <Content component="p">{MODEL_TOOL_CALL_PARSER_HELP}</Content>
-    </StackItem>
-    <StackItem>
-      <CodeBlock>
-        <CodeBlockCode data-testid="models-to-test-tool-call-parser-args">
-          {MODEL_TOOL_CALL_PARSER_ARGS}
-        </CodeBlockCode>
+  return (
+    <>
+      <Content component="p">{MODEL_CATALOG_HELP}</Content>
+      <Content component="p">{MODEL_TOOL_CALLING_HELP}</Content>
+      <CodeBlock
+        className="pf-v6-u-w-100"
+        actions={
+          <CodeBlockAction>
+            <>
+              <ClipboardCopyButton
+                id="autorag-model-tool-calling-copy"
+                aria-label="Copy tool-calling command"
+                variant="plain"
+                exitDelay={600}
+                onClick={async () => {
+                  const copyAttempt = ++copyAttemptRef.current;
+                  setCopied(false);
+                  try {
+                    if (!('clipboard' in navigator)) {
+                      return;
+                    }
+                    await navigator.clipboard.writeText(MODEL_TOOL_CALLING_COMMAND);
+                    if (copyAttempt === copyAttemptRef.current) {
+                      setCopied(true);
+                    }
+                  } catch {
+                    // Copy failed; leave the helper content unchanged.
+                  }
+                }}
+                onTooltipHidden={() => {
+                  setCopied(false);
+                }}
+              >
+                {copied ? 'Copied!' : 'Copy to clipboard'}
+              </ClipboardCopyButton>
+              {copied ? <span role="status">Copied!</span> : null}
+            </>
+          </CodeBlockAction>
+        }
+      >
+        <CodeBlockCode>{MODEL_TOOL_CALLING_COMMAND}</CodeBlockCode>
       </CodeBlock>
-    </StackItem>
-  </Stack>
-);
+    </>
+  );
+};
 
 const DEFAULT_PER_PAGE = 5;
 
@@ -199,6 +236,253 @@ type AutoragExperimentSettingsModelSelectionProps = {
   models: MaaSModel[];
   modelsLoaded: boolean;
   modelsLoading: boolean;
+  modelsError?: Error | null;
+  hasModelAccess?: boolean;
+};
+
+type TableState = {
+  page: number;
+  perPage: number;
+  sortDirection: 'asc' | 'desc';
+};
+
+type ModelSelectionPanelProps = {
+  modelType: ModelType;
+  label: string;
+  description: string;
+  testId: string;
+  selectedModels: string[];
+  oppositeSelectedModels: string[];
+  models: MaaSModel[];
+  tableState: TableState;
+  onTableStateChange: (state: TableState) => void;
+  onSelectAll: (isSelecting: boolean) => void;
+  onToggleModel: (model: MaaSModel, isSelecting: boolean) => void;
+};
+
+const ModelSelectionPanel: React.FC<ModelSelectionPanelProps> = ({
+  modelType,
+  label,
+  description,
+  testId,
+  selectedModels,
+  oppositeSelectedModels,
+  models,
+  tableState,
+  onTableStateChange,
+  onSelectAll,
+  onToggleModel,
+}) => {
+  const [isHelpPopoverOpen, setIsHelpPopoverOpen] = React.useState(false);
+  const oppositeSelectedModelIds = React.useMemo(
+    () => new Set(oppositeSelectedModels),
+    [oppositeSelectedModels],
+  );
+  const selectedModelIds = React.useMemo(() => new Set(selectedModels), [selectedModels]);
+  const selectableModels = React.useMemo(() => models.filter((model) => model.ready), [models]);
+  const selectableModelsNotInOppositeCategory = React.useMemo(
+    () => selectableModels.filter((model) => !oppositeSelectedModelIds.has(model.id)),
+    [oppositeSelectedModelIds, selectableModels],
+  );
+  const selectableModelIds = React.useMemo(
+    () => new Set(selectableModels.map((model) => model.id)),
+    [selectableModels],
+  );
+  const selectedCount = selectedModels.filter((id) => selectableModelIds.has(id)).length;
+  const allSelected =
+    selectableModelsNotInOppositeCategory.length > 0 &&
+    selectableModelsNotInOppositeCategory.every((model) => selectedModelIds.has(model.id));
+  const sortedAndPaginatedModels = React.useMemo(
+    () =>
+      models
+        .toSorted((a, b) =>
+          tableState.sortDirection === 'asc'
+            ? (a.display_name || a.id).localeCompare(b.display_name || b.id)
+            : (b.display_name || b.id).localeCompare(a.display_name || a.id),
+        )
+        .slice((tableState.page - 1) * tableState.perPage, tableState.page * tableState.perPage),
+    [models, tableState.page, tableState.perPage, tableState.sortDirection],
+  );
+
+  const getSortParams = (): ThProps['sort'] => ({
+    sortBy: { index: 0, direction: tableState.sortDirection },
+    onSort: (_e, _index, direction) =>
+      onTableStateChange({ ...tableState, page: 1, sortDirection: direction }),
+    columnIndex: 0,
+  });
+
+  React.useEffect(() => {
+    if (!isHelpPopoverOpen) {
+      return undefined;
+    }
+    const handleDocumentKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      setIsHelpPopoverOpen(false);
+    };
+    document.addEventListener('keydown', handleDocumentKeyDown, true);
+    return () => document.removeEventListener('keydown', handleDocumentKeyDown, true);
+  }, [isHelpPopoverOpen]);
+
+  return (
+    <GridItem span={12} md={6} data-testid={`${testId}-panel`}>
+      <Card isFullHeight data-testid={`${modelType}-models-card`}>
+        <CardBody>
+          <Flex direction={{ default: 'column' }} gap={{ default: 'gapSm' }} data-testid={testId}>
+            <Flex
+              alignItems={{ default: 'alignItemsCenter' }}
+              justifyContent={{ default: 'justifyContentSpaceBetween' }}
+              flexWrap={{ default: 'nowrap' }}
+              fullWidth={{ default: 'fullWidth' }}
+              className="autorag-model-selection__label-row"
+            >
+              <Flex gap={{ default: 'gapXs' }}>
+                <Content component="h4" className="autorag-model-selection__label">
+                  {label}
+                </Content>
+                <Popover
+                  headerContent={label}
+                  bodyContent={description}
+                  isVisible={isHelpPopoverOpen}
+                  shouldOpen={() => setIsHelpPopoverOpen(true)}
+                  shouldClose={() => setIsHelpPopoverOpen(false)}
+                >
+                  <DashboardPopupIconButton
+                    aria-label={`More information about ${label.toLowerCase()}`}
+                    icon={<OutlinedQuestionCircleIcon />}
+                    hasNoPadding
+                    onClick={() => setIsHelpPopoverOpen(true)}
+                  />
+                </Popover>
+              </Flex>
+              <Flex
+                alignItems={{ default: 'alignItemsCenter' }}
+                gap={{ default: 'gapMd' }}
+                data-testid={`${modelType}-selection-controls`}
+              >
+                {selectedCount > 0 ? (
+                  <Label variant="filled" isCompact data-testid={`${modelType}-selected-count`}>
+                    {selectedCount} selected
+                  </Label>
+                ) : null}
+                <Pagination
+                  itemCount={models.length}
+                  perPage={tableState.perPage}
+                  page={tableState.page}
+                  onSetPage={(_e, page) => onTableStateChange({ ...tableState, page })}
+                  onPerPageSelect={(_e, perPage) =>
+                    onTableStateChange({ ...tableState, page: 1, perPage })
+                  }
+                  variant="top"
+                  isCompact
+                  widgetId={`autorag-${modelType}-pagination`}
+                  titles={{ paginationAriaLabel: `${label} pagination` }}
+                  data-testid={`${modelType}-pagination`}
+                />
+              </Flex>
+            </Flex>
+            <div className="autorag-model-selection__table-container">
+              <Table
+                aria-label={`${label} table`}
+                data-testid={`${modelType}-models-table`}
+                isStickyHeader
+              >
+                <Thead>
+                  <Tr>
+                    <Th
+                      aria-label="Select models"
+                      select={{
+                        onSelect: (_e, isSelecting) => onSelectAll(isSelecting),
+                        isSelected: allSelected,
+                        isDisabled: selectableModelsNotInOppositeCategory.length === 0,
+                      }}
+                    />
+                    <Th sort={getSortParams()}>Model name</Th>
+                  </Tr>
+                </Thead>
+                <Tbody>
+                  {sortedAndPaginatedModels.map((model) => {
+                    const selectedInOtherCategory = oppositeSelectedModelIds.has(model.id);
+                    const isUnavailable = !model.ready;
+                    const checkboxDisabled = isUnavailable || selectedInOtherCategory;
+                    const modelName = model.display_name || model.id;
+                    const disabledReason = isUnavailable
+                      ? 'not ready'
+                      : `already selected in ${
+                          modelType === 'llm' ? 'Embedding models' : 'Generation models'
+                        }`;
+                    const checkbox = (
+                      <Checkbox
+                        id={`select-${modelType}-${model.id}`}
+                        isChecked={selectedModelIds.has(model.id)}
+                        isDisabled={checkboxDisabled}
+                        data-testid={`${modelType}-model-checkbox-${model.id}`}
+                        aria-label={
+                          checkboxDisabled
+                            ? `${modelName} ${disabledReason}`
+                            : `Select ${modelName}`
+                        }
+                        onChange={(_, isSelecting) => onToggleModel(model, isSelecting)}
+                      />
+                    );
+
+                    return (
+                      <Tr key={model.id} data-testid={`model-row-${model.id}`}>
+                        <Td dataLabel="Select">
+                          {selectedInOtherCategory ? (
+                            <DisabledModelTooltip
+                              content={MODEL_ALREADY_SELECTED_TOOLTIPS[modelType]}
+                              label={`${modelName} ${disabledReason}`}
+                              testId={`${modelType}-disabled-model-tooltip-${model.id}`}
+                            >
+                              {checkbox}
+                            </DisabledModelTooltip>
+                          ) : (
+                            checkbox
+                          )}
+                        </Td>
+                        <Td dataLabel="Model name">
+                          <Flex
+                            alignItems={{ default: 'alignItemsCenter' }}
+                            gap={{ default: 'gapSm' }}
+                          >
+                            <span title={model.description || model.owned_by || undefined}>
+                              {modelName}
+                            </span>
+                            {isUnavailable ? (
+                              <Label
+                                color="orange"
+                                isCompact
+                                data-testid={`${modelType}-model-unavailable-${model.id}`}
+                              >
+                                Not ready
+                              </Label>
+                            ) : null}
+                          </Flex>
+                          {(isUnavailable || selectedInOtherCategory) && (
+                            <span className="pf-v6-screen-reader">
+                              {isUnavailable
+                                ? 'Not ready: model is not available for selection.'
+                                : `Already selected in ${
+                                    modelType === 'llm' ? 'Embedding models' : 'Generation models'
+                                  }.`}
+                            </span>
+                          )}
+                        </Td>
+                      </Tr>
+                    );
+                  })}
+                </Tbody>
+              </Table>
+            </div>
+          </Flex>
+        </CardBody>
+      </Card>
+    </GridItem>
+  );
 };
 
 const AutoragExperimentSettingsModelSelection: React.FC<
@@ -211,308 +495,123 @@ const AutoragExperimentSettingsModelSelection: React.FC<
   models,
   modelsLoaded,
   modelsLoading,
+  modelsError,
+  hasModelAccess = true,
 }) => {
-  const [activeModelType, setActiveModelType] = React.useState<'llm' | 'embedding'>('llm');
-  const [page, setPage] = React.useState(1);
-  const [perPage, setPerPage] = React.useState(DEFAULT_PER_PAGE);
-  const [sortDirection, setSortDirection] = React.useState<'asc' | 'desc'>('asc');
-  const availableMaaSModels = models;
-  const tabData = {
-    llm: {
-      selectedModels: generationModels,
-      onChange: onGenerationModelsChange,
-      models: availableMaaSModels,
-    },
-    embedding: {
-      selectedModels: embeddingModels,
-      onChange: onEmbeddingModelsChange,
-      models: availableMaaSModels,
-    },
-  };
-
-  const activeModels = tabData[activeModelType].models;
-
-  const sortedAndPaginatedModels = React.useMemo(() => {
-    const sorted = activeModels.toSorted((a, b) =>
-      sortDirection === 'asc' ? a.id.localeCompare(b.id) : b.id.localeCompare(a.id),
-    );
-    return sorted.slice((page - 1) * perPage, page * perPage);
-  }, [activeModels, sortDirection, page, perPage]);
-
-  const getSortParams = (): ThProps['sort'] => ({
-    sortBy: { index: 0, direction: sortDirection },
-    onSort: (_e, _index, direction) => {
-      setSortDirection(direction);
-      setPage(1);
-    },
-    columnIndex: 0,
+  const [tableStates, setTableStates] = React.useState<Record<ModelType, TableState>>({
+    llm: { page: 1, perPage: DEFAULT_PER_PAGE, sortDirection: 'asc' },
+    embedding: { page: 1, perPage: DEFAULT_PER_PAGE, sortDirection: 'asc' },
   });
+  const hasSelectableModels = models.some((model) => model.ready);
+  const showModelTables =
+    hasModelAccess && modelsLoaded && !modelsLoading && !modelsError && hasSelectableModels;
+
+  React.useEffect(() => {
+    setTableStates({
+      llm: { page: 1, perPage: DEFAULT_PER_PAGE, sortDirection: 'asc' },
+      embedding: { page: 1, perPage: DEFAULT_PER_PAGE, sortDirection: 'asc' },
+    });
+  }, [models]);
 
   return (
     <Flex
       direction={{ default: 'column' }}
       gap={{ default: 'gapSm' }}
+      flex={{ default: 'flex_1' }}
+      className="pf-v6-u-flex-fill pf-v6-u-min-height pf-v6-u-mt-md"
       data-testid="models-to-test-section"
     >
-      <Content
-        component="h4"
-        className="autorag-model-selection__label"
-        data-testid="models-to-test-label"
+      <FlexItem
+        flex={{ default: 'flex_1' }}
+        className="pf-v6-u-min-height"
+        data-testid="model-selection-section"
       >
-        <Flex
-          alignItems={{ default: 'alignItemsCenter' }}
-          gap={{ default: 'gapSm' }}
-          className="autorag-model-selection__label-row"
-          data-testid="models-to-test-label-row"
-        >
-          <Flex alignItems={{ default: 'alignItemsCenter' }} gap={{ default: 'gapXs' }}>
-            <span>Models to test</span>
-            <span
-              aria-hidden="true"
-              className="autorag-model-selection__required-asterisk"
-              data-testid="models-to-test-required"
-            >
-              *
-            </span>
-            <span className="pf-v6-screen-reader">required</span>
-          </Flex>
-          <Popover
-            bodyContent={<ModelsToTestHelpContent />}
-            aria-label="Models to test help"
-            maxWidth="30rem"
-          >
-            <DashboardPopupIconButton
-              aria-label="More info for models to test"
-              icon={<OutlinedQuestionCircleIcon />}
-              hasNoPadding
-              data-testid="models-to-test-help"
-            />
-          </Popover>
-        </Flex>
-      </Content>
-      <div data-testid="model-selection-section">
-        {modelsLoading || !modelsLoaded ? (
-          <Skeleton
-            data-testid="modal-maas-models-loading"
-            width="100%"
-            screenreaderText="Loading MaaS models"
-          />
-        ) : (
-          <Tabs
-            activeKey={activeModelType}
-            onSelect={(_, key) => {
-              if (key === 'llm' || key === 'embedding') {
-                setActiveModelType(key);
-                setPage(1);
-                setSortDirection('asc');
-              }
-            }}
-            aria-label="Model selection tabs"
-          >
-            {MODEL_TABS.map(({ modelType, label, popoverHeader, description, testId }) => {
-              const { selectedModels, onChange, models: tabModels } = tabData[modelType];
-              const oppositeSelectedModels =
-                tabData[modelType === 'llm' ? 'embedding' : 'llm'].selectedModels;
-              const oppositeSelectedModelIds = new Set(oppositeSelectedModels);
-              const selectableModels = tabModels.filter((model) => model.ready);
-              const selectableModelsNotInOppositeCategory = selectableModels.filter(
-                (model) => !oppositeSelectedModelIds.has(model.id),
-              );
-              const selectableModelIds = new Set(selectableModels.map((model) => model.id));
-              const selectedCount = selectedModels.filter((id) =>
-                selectableModelIds.has(id),
-              ).length;
-              const allSelected =
-                selectableModelsNotInOppositeCategory.length > 0 &&
-                selectableModelsNotInOppositeCategory.every((model) =>
-                  selectedModels.some((selectedModel) => selectedModel === model.id),
-                );
-
-              const handleSelectAll = (isSelecting: boolean) => {
-                if (!isSelecting) {
-                  onChange([]);
-                  return;
-                }
-
-                const selectedIds = selectableModels
-                  .filter((model) => !oppositeSelectedModelIds.has(model.id))
-                  .map((model) => model.id)
-                  .toSorted((a, b) => a.localeCompare(b));
-                const updatedOppositeModels = oppositeSelectedModels.filter(
-                  (id) => !selectedIds.includes(id),
-                );
-
-                onChange(selectedIds);
-                tabData[modelType === 'llm' ? 'embedding' : 'llm'].onChange(updatedOppositeModels);
-              };
-
-              const handleToggleModel = (model: MaaSModel, isSelecting: boolean) => {
-                if (!model.ready) {
-                  return;
-                }
-                const modelId = model.id;
-                const updated = isSelecting
-                  ? [
-                      ...selectedModels.filter((selectedModel) => selectedModel !== modelId),
-                      modelId,
-                    ]
-                  : selectedModels.filter((selectedModel) => selectedModel !== modelId);
-                onChange(updated.toSorted((a, b) => a.localeCompare(b)));
-                if (isSelecting) {
-                  tabData[modelType === 'llm' ? 'embedding' : 'llm'].onChange(
-                    oppositeSelectedModels.filter((id) => id !== modelId),
-                  );
-                }
-              };
+        {/* Product decision: source/model status is explained by the Model Access HelperText;
+            the model area stays neutral when no selectable models are available. */}
+        {showModelTables ? (
+          <Grid hasGutter data-testid="model-selection-grid">
+            {MODEL_SECTIONS.map(({ modelType, label, description, testId }) => {
+              const isGeneration = modelType === 'llm';
+              const selectedModels = isGeneration ? generationModels : embeddingModels;
+              const oppositeSelectedModels = isGeneration ? embeddingModels : generationModels;
+              const onChange = isGeneration ? onGenerationModelsChange : onEmbeddingModelsChange;
+              const oppositeOnChange = isGeneration
+                ? onEmbeddingModelsChange
+                : onGenerationModelsChange;
 
               return (
-                <Tab
+                <ModelSelectionPanel
                   key={modelType}
-                  eventKey={modelType}
-                  title={
-                    <TabTitleText>
-                      {label}{' '}
-                      <Label
-                        variant="outline"
-                        color="blue"
-                        isCompact
-                        className="pf-v6-u-ml-xs"
-                        data-testid={`${modelType}-selected-count`}
-                      >
-                        {selectedCount}&#8725;{selectableModels.length}
-                      </Label>
-                    </TabTitleText>
+                  modelType={modelType}
+                  label={label}
+                  description={description}
+                  testId={testId}
+                  selectedModels={selectedModels}
+                  oppositeSelectedModels={oppositeSelectedModels}
+                  models={models}
+                  tableState={tableStates[modelType]}
+                  onTableStateChange={(state) =>
+                    setTableStates((current) => ({ ...current, [modelType]: state }))
                   }
-                  actions={
-                    <TabAction>
-                      <Popover headerContent={popoverHeader} bodyContent={description}>
-                        <DashboardPopupIconButton
-                          aria-label={`More info for ${label.toLowerCase()}`}
-                          icon={<OutlinedQuestionCircleIcon />}
-                          hasNoPadding
-                        />
-                      </Popover>
-                    </TabAction>
-                  }
-                  data-testid={testId}
-                >
-                  <TabContentBody className="pf-v6-u-pt-md">
-                    {tabModels.length === 0 ? (
-                      <p>No models available.</p>
-                    ) : (
-                      <>
-                        <Pagination
-                          itemCount={models.length}
-                          perPage={perPage}
-                          page={page}
-                          onSetPage={(_e, newPage) => setPage(newPage)}
-                          onPerPageSelect={(_e, newPerPage) => {
-                            setPerPage(newPerPage);
-                            setPage(1);
-                          }}
-                          variant="top"
-                          isCompact
-                          data-testid={`${modelType}-pagination`}
-                        />
-                        <div className="autorag-model-selection__table-container">
-                          <Table
-                            aria-label={`${label} table`}
-                            data-testid={`${modelType}-models-table`}
-                            isStickyHeader
-                          >
-                            <Thead>
-                              <Tr>
-                                <Th
-                                  select={{
-                                    onSelect: (_e, isSelecting) => handleSelectAll(isSelecting),
-                                    isSelected: allSelected,
-                                  }}
-                                />
-                                <Th sort={getSortParams()}>Model name</Th>
-                              </Tr>
-                            </Thead>
-                            <Tbody>
-                              {sortedAndPaginatedModels.map((model) => (
-                                <Tr key={model.id} data-testid={`model-row-${model.id}`}>
-                                  <Td dataLabel="Select">
-                                    {(() => {
-                                      const selectedInOtherCategory = oppositeSelectedModelIds.has(
-                                        model.id,
-                                      );
-                                      const isUnavailable = !model.ready;
-                                      const checkboxDisabled =
-                                        isUnavailable || selectedInOtherCategory;
-                                      const modelName = model.display_name || model.id;
-                                      const disabledReason = isUnavailable
-                                        ? 'unavailable: model is not ready'
-                                        : `unavailable: already selected in ${
-                                            modelType === 'llm'
-                                              ? 'Embedding models'
-                                              : 'Foundation models'
-                                          }`;
+                  onSelectAll={(isSelecting) => {
+                    if (!isSelecting) {
+                      onChange([]);
+                      return;
+                    }
 
-                                      const checkbox = (
-                                        <Checkbox
-                                          id={`select-${modelType}-${model.id}`}
-                                          isChecked={selectedModels.some(
-                                            (selectedModel) => selectedModel === model.id,
-                                          )}
-                                          isDisabled={checkboxDisabled}
-                                          data-testid={`${modelType}-model-checkbox-${model.id}`}
-                                          aria-label={
-                                            checkboxDisabled
-                                              ? `${modelName} ${disabledReason}`
-                                              : `Select ${modelName}`
-                                          }
-                                          onChange={(_, isSelecting) =>
-                                            handleToggleModel(model, isSelecting)
-                                          }
-                                        />
-                                      );
+                    const oppositeSelectedModelIds = new Set(oppositeSelectedModels);
+                    const selectedIds = models
+                      .filter((model) => model.ready && !oppositeSelectedModelIds.has(model.id))
+                      .map((model) => model.id)
+                      .toSorted((a, b) => a.localeCompare(b));
+                    const selectedIdSet = new Set(selectedIds);
+                    const updatedOppositeModels = oppositeSelectedModels.filter(
+                      (id) => !selectedIdSet.has(id),
+                    );
 
-                                      return selectedInOtherCategory ? (
-                                        <DisabledModelTooltip
-                                          content={MODEL_ALREADY_SELECTED_TOOLTIPS[modelType]}
-                                          label={`${modelName} ${disabledReason}`}
-                                          testId={`${modelType}-disabled-model-tooltip-${model.id}`}
-                                        >
-                                          {checkbox}
-                                        </DisabledModelTooltip>
-                                      ) : (
-                                        checkbox
-                                      );
-                                    })()}
-                                  </Td>
-                                  <Td dataLabel="Model name">
-                                    <span title={model.description || model.owned_by || undefined}>
-                                      {model.display_name || model.id}
-                                    </span>
-                                    {(!model.ready || oppositeSelectedModelIds.has(model.id)) && (
-                                      <span className="pf-v6-screen-reader">
-                                        {model.ready
-                                          ? `Unavailable: already selected in ${
-                                              modelType === 'llm'
-                                                ? 'Embedding models'
-                                                : 'Foundation models'
-                                            }`
-                                          : 'Unavailable: model is not ready'}
-                                      </span>
-                                    )}
-                                  </Td>
-                                </Tr>
-                              ))}
-                            </Tbody>
-                          </Table>
-                        </div>
-                      </>
-                    )}
-                  </TabContentBody>
-                </Tab>
+                    onChange(selectedIds);
+                    oppositeOnChange(updatedOppositeModels);
+                  }}
+                  onToggleModel={(model, isSelecting) => {
+                    if (!model.ready) {
+                      return;
+                    }
+                    const updated = isSelecting
+                      ? [
+                          ...selectedModels.filter((selectedModel) => selectedModel !== model.id),
+                          model.id,
+                        ]
+                      : selectedModels.filter((selectedModel) => selectedModel !== model.id);
+                    onChange(updated.toSorted((a, b) => a.localeCompare(b)));
+                    if (isSelecting) {
+                      oppositeOnChange(oppositeSelectedModels.filter((id) => id !== model.id));
+                    }
+                  }}
+                />
               );
             })}
-          </Tabs>
+          </Grid>
+        ) : (
+          <Flex
+            flex={{ default: 'flex_1' }}
+            alignItems={{ default: 'alignItemsCenter' }}
+            justifyContent={{ default: 'justifyContentCenter' }}
+            fullWidth={{ default: 'fullWidth' }}
+            className="pf-v6-u-h-100 pf-v6-u-min-height"
+            data-testid="model-selection-empty-state-container"
+          >
+            <EmptyState
+              variant="xs"
+              titleText={MODEL_ACCESS_EMPTY_STATE_TITLE}
+              headingLevel="h5"
+              icon={CubesIcon}
+              data-testid={hasModelAccess ? 'model-selection-empty-state' : 'model-access-required'}
+            >
+              <EmptyStateBody>{MODEL_ACCESS_EMPTY_STATE_BODY}</EmptyStateBody>
+            </EmptyState>
+          </Flex>
         )}
-      </div>
+      </FlexItem>
     </Flex>
   );
 };

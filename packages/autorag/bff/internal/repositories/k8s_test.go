@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	kubernetes "github.com/opendatahub-io/odh-dashboard/packages/autox-core/services/kubernetes"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	v1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -16,8 +18,15 @@ import (
 
 // mockK8sService stubs the kubernetes.Service interface for repository tests.
 type mockK8sService struct {
-	getSecretInfosFn func(ctx context.Context, namespace string) ([]kubernetes.SecretInfo, error)
-	getSecretFn      func(ctx context.Context, namespace, name string) (*v1.Secret, error)
+	getSecretInfosFn            func(ctx context.Context, namespace string) ([]kubernetes.SecretInfo, error)
+	getSecretsFn                func(ctx context.Context, namespace string) ([]v1.Secret, error)
+	getSecretFn                 func(ctx context.Context, namespace, name string) (*v1.Secret, error)
+	canAccessResourceFn         func(ctx context.Context, namespace, verb, group, resource, name string) (bool, error)
+	getResourceFn               func(ctx context.Context, gvr schema.GroupVersionResource, namespace, name string) (*unstructured.Unstructured, error)
+	createResourceFn            func(ctx context.Context, gvr schema.GroupVersionResource, namespace string, obj *unstructured.Unstructured) (*unstructured.Unstructured, error)
+	patchResourceFn             func(ctx context.Context, gvr schema.GroupVersionResource, namespace, name string, patchType types.PatchType, patchData []byte) (*unstructured.Unstructured, error)
+	deleteResourceFn            func(ctx context.Context, gvr schema.GroupVersionResource, namespace, name string) error
+	deleteResourceWithVersionFn func(ctx context.Context, gvr schema.GroupVersionResource, namespace, name, resourceVersion string) error
 }
 
 func (m *mockK8sService) GetSecretInfos(ctx context.Context, namespace string) ([]kubernetes.SecretInfo, error) {
@@ -40,7 +49,10 @@ func (m *mockK8sService) GetAccessibleNamespaceInfos(context.Context) ([]kuberne
 func (m *mockK8sService) GetPods(context.Context, string) (*v1.PodList, error) {
 	return nil, nil
 }
-func (m *mockK8sService) GetSecrets(context.Context, string) ([]v1.Secret, error) {
+func (m *mockK8sService) GetSecrets(ctx context.Context, namespace string) ([]v1.Secret, error) {
+	if m.getSecretsFn != nil {
+		return m.getSecretsFn(ctx, namespace)
+	}
 	return nil, nil
 }
 func (m *mockK8sService) GetSecret(ctx context.Context, namespace, name string) (*v1.Secret, error) {
@@ -56,20 +68,57 @@ func (m *mockK8sService) IsClusterAdmin(context.Context) (bool, error) {
 func (m *mockK8sService) GetUserInfo(context.Context) (*kubernetes.UserInfo, error) {
 	return nil, nil
 }
-func (m *mockK8sService) CanAccessResource(context.Context, string, string, string, string, string) (bool, error) {
-	return false, nil
+func (m *mockK8sService) CanAccessResource(
+	ctx context.Context,
+	namespace,
+	verb,
+	group,
+	resource,
+	name string,
+) (bool, error) {
+	if m.canAccessResourceFn != nil {
+		return m.canAccessResourceFn(ctx, namespace, verb, group, resource, name)
+	}
+	return true, nil
 }
 func (m *mockK8sService) ListResources(context.Context, schema.GroupVersionResource, string) (*unstructured.UnstructuredList, error) {
 	return nil, nil
 }
-func (m *mockK8sService) GetResource(context.Context, schema.GroupVersionResource, string, string) (*unstructured.Unstructured, error) {
+func (m *mockK8sService) GetResource(ctx context.Context, gvr schema.GroupVersionResource, namespace, name string) (*unstructured.Unstructured, error) {
+	if m.getResourceFn != nil {
+		return m.getResourceFn(ctx, gvr, namespace, name)
+	}
 	return nil, nil
 }
-func (m *mockK8sService) CreateResource(context.Context, schema.GroupVersionResource, string, *unstructured.Unstructured) (*unstructured.Unstructured, error) {
+func (m *mockK8sService) CreateResource(ctx context.Context, gvr schema.GroupVersionResource, namespace string, obj *unstructured.Unstructured) (*unstructured.Unstructured, error) {
+	if m.createResourceFn != nil {
+		return m.createResourceFn(ctx, gvr, namespace, obj)
+	}
 	return nil, nil
 }
-func (m *mockK8sService) PatchResource(_ context.Context, _ schema.GroupVersionResource, _, _ string, _ types.PatchType, _ []byte) (*unstructured.Unstructured, error) {
+func (m *mockK8sService) PatchResource(ctx context.Context, gvr schema.GroupVersionResource, namespace, name string, patchType types.PatchType, patchData []byte) (*unstructured.Unstructured, error) {
+	if m.patchResourceFn != nil {
+		return m.patchResourceFn(ctx, gvr, namespace, name, patchType, patchData)
+	}
 	return nil, nil
+}
+func (m *mockK8sService) DeleteResource(ctx context.Context, gvr schema.GroupVersionResource, namespace, name string) error {
+	if m.deleteResourceFn != nil {
+		return m.deleteResourceFn(ctx, gvr, namespace, name)
+	}
+	return fmt.Errorf("guarded delete callback is not configured")
+}
+func (m *mockK8sService) DeleteResourceWithResourceVersion(
+	ctx context.Context,
+	gvr schema.GroupVersionResource,
+	namespace,
+	name,
+	resourceVersion string,
+) error {
+	if m.deleteResourceWithVersionFn != nil {
+		return m.deleteResourceWithVersionFn(ctx, gvr, namespace, name, resourceVersion)
+	}
+	return fmt.Errorf("guarded delete callback is not configured")
 }
 func (m *mockK8sService) PatchDeployment(_ context.Context, _, _ string, _ types.PatchType, _ []byte) error {
 	return nil
@@ -324,6 +373,76 @@ func TestGetFilteredSecrets(t *testing.T) {
 		if result[0].Data["MAAS_BASE_URL"] != "[REDACTED]" || result[0].Data["MAAS_API_KEY"] != "[REDACTED]" {
 			t.Errorf("MaaS credentials were not redacted: %+v", result[0].Data)
 		}
+	})
+
+	t.Run("preserves generated MaaS ownership metadata without credentials", func(t *testing.T) {
+		generated := maasSecret("generated-maas")
+		generatedAnnotations := map[string]string{
+			maasGeneratedAnnotation:    maasGeneratedValue,
+			maasSubscriptionAnnotation: "enterprise",
+		}
+		generated.Annotations = generatedAnnotations
+		k8s := &mockK8sService{
+			getSecretInfosFn: func(context.Context, string) ([]kubernetes.SecretInfo, error) {
+				return []kubernetes.SecretInfo{generated}, nil
+			},
+		}
+		result, err := repo.GetFilteredSecrets(k8s, context.Background(), "ns", "maas")
+		require.NoError(t, err)
+		require.Len(t, result, 1)
+		assert.Equal(t, "autorag", result[0].GeneratedBy)
+		assert.Equal(t, "enterprise", result[0].MaaSSubscription)
+		assert.Equal(t, "[REDACTED]", result[0].Data["MAAS_API_KEY"])
+	})
+
+	t.Run("preserves generated MaaS ownership metadata for unfiltered callers", func(t *testing.T) {
+		generated := maasSecret("generated-unfiltered")
+		generated.Annotations = map[string]string{
+			maasGeneratedAnnotation:    maasGeneratedValue,
+			maasSubscriptionAnnotation: "enterprise",
+		}
+		k8s := &mockK8sService{
+			getSecretInfosFn: func(context.Context, string) ([]kubernetes.SecretInfo, error) {
+				return []kubernetes.SecretInfo{generated}, nil
+			},
+		}
+
+		result, err := repo.GetFilteredSecrets(k8s, context.Background(), "ns", "")
+		require.NoError(t, err)
+		require.Len(t, result, 1)
+		assert.Equal(t, "autorag", result[0].GeneratedBy)
+		assert.Equal(t, "enterprise", result[0].MaaSSubscription)
+	})
+
+	t.Run("hides rollback snapshots and does not infer subscription metadata for manual secrets", func(t *testing.T) {
+		live := maasSecret("live")
+		live.Annotations = map[string]string{
+			maasGeneratedAnnotation:    maasGeneratedValue,
+			maasSubscriptionAnnotation: "enterprise",
+		}
+		snapshot := maasSecret("snapshot")
+		snapshot.Annotations = map[string]string{
+			maasGeneratedAnnotation:        maasGeneratedValue,
+			maasSubscriptionAnnotation:     "enterprise",
+			maasRollbackSnapshotAnnotation: maasRollbackSnapshotValue,
+		}
+		manual := maasSecret("manual")
+		manual.Annotations = map[string]string{
+			maasSubscriptionAnnotation: "stale",
+		}
+		k8s := &mockK8sService{
+			getSecretInfosFn: func(context.Context, string) ([]kubernetes.SecretInfo, error) {
+				return []kubernetes.SecretInfo{live, snapshot, manual}, nil
+			},
+		}
+
+		result, err := repo.GetFilteredSecrets(k8s, context.Background(), "ns", "maas")
+		require.NoError(t, err)
+		require.Len(t, result, 2)
+		assert.Equal(t, "live", result[0].Name)
+		assert.Equal(t, "enterprise", result[0].MaaSSubscription)
+		assert.Equal(t, "manual", result[1].Name)
+		assert.Empty(t, result[1].MaaSSubscription)
 	})
 
 	t.Run("vector-db type is a deduplicated union and redacts credentials", func(t *testing.T) {

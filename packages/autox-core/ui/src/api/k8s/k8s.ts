@@ -16,6 +16,8 @@ const SecretListItemSchema = z.object({
   databaseProviders: z.enum(['milvus', 'pgvector', 'neo4j']).array().optional(),
   displayName: z.string().optional(),
   description: z.string().optional(),
+  generatedBy: z.string().optional(),
+  maasSubscription: z.string().optional(),
 });
 
 export type K8sApi = {

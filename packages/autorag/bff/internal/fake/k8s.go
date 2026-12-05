@@ -2,7 +2,11 @@ package fake
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"fmt"
+	"sort"
+	"sync"
 
 	kubernetes "github.com/opendatahub-io/odh-dashboard/packages/autox-core/services/kubernetes"
 	v1 "k8s.io/api/core/v1"
@@ -13,8 +17,22 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 )
 
+type fakeResourceKey struct {
+	gvr       schema.GroupVersionResource
+	namespace string
+	name      string
+}
+
+var fakeSecretGVR = schema.GroupVersionResource{Version: "v1", Resource: "secrets"}
+
 // K8sClient is a fake implementation of kubernetes.Client for local development and testing.
-type K8sClient struct{}
+// Generic resources are stateful so subscription lifecycle flows can exercise the same
+// create/get/patch/delete transitions as a cluster-backed client.
+type K8sClient struct {
+	mu              sync.Mutex
+	resources       map[fakeResourceKey]*unstructured.Unstructured
+	resourceVersion int64
+}
 
 var _ kubernetes.Client = (*K8sClient)(nil)
 
@@ -272,19 +290,233 @@ func (c *K8sClient) ListResources(_ context.Context, gvr schema.GroupVersionReso
 			return &unstructured.UnstructuredList{Items: []unstructured.Unstructured{dspa}}, nil
 		}
 	}
-	return &unstructured.UnstructuredList{}, nil
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.ensureResourceStore()
+	list := &unstructured.UnstructuredList{}
+	for key, resource := range c.resources {
+		if key.gvr == gvr && key.namespace == namespace {
+			list.Items = append(list.Items, *resource.DeepCopy())
+		}
+	}
+	sort.Slice(list.Items, func(i, j int) bool {
+		return list.Items[i].GetName() < list.Items[j].GetName()
+	})
+	return list, nil
 }
 
-func (c *K8sClient) GetResource(_ context.Context, _ schema.GroupVersionResource, _, _ string) (*unstructured.Unstructured, error) {
-	return &unstructured.Unstructured{}, nil
+func (c *K8sClient) GetResource(
+	_ context.Context,
+	gvr schema.GroupVersionResource,
+	namespace,
+	name string,
+) (*unstructured.Unstructured, error) {
+	if gvr.Resource == "datasciencepipelinesapplications" {
+		if _, ok := fakeSecrets[namespace]; ok && name == "dspa" {
+			return &unstructured.Unstructured{Object: map[string]interface{}{
+				"apiVersion": gvr.Group + "/" + gvr.Version,
+				"kind":       "DataSciencePipelinesApplication",
+				"metadata": map[string]interface{}{
+					"name":      name,
+					"namespace": namespace,
+				},
+				"spec": map[string]interface{}{
+					"apiServer": map[string]interface{}{
+						"managedPipelines": map[string]interface{}{"enabled": true},
+					},
+				},
+			}}, nil
+		}
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.ensureResourceStore()
+	resource, found := c.resources[fakeResourceKey{gvr: gvr, namespace: namespace, name: name}]
+	if !found {
+		return nil, apierrors.NewNotFound(schema.GroupResource{Group: gvr.Group, Resource: gvr.Resource}, name)
+	}
+	return resource.DeepCopy(), nil
 }
 
-func (c *K8sClient) CreateResource(_ context.Context, _ schema.GroupVersionResource, _ string, obj *unstructured.Unstructured) (*unstructured.Unstructured, error) {
-	return obj, nil
+func (c *K8sClient) CreateResource(
+	_ context.Context,
+	gvr schema.GroupVersionResource,
+	namespace string,
+	obj *unstructured.Unstructured,
+) (*unstructured.Unstructured, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.ensureResourceStore()
+	name := obj.GetName()
+	key := fakeResourceKey{gvr: gvr, namespace: namespace, name: name}
+	if _, found := c.resources[key]; found {
+		return nil, apierrors.NewAlreadyExists(schema.GroupResource{Group: gvr.Group, Resource: gvr.Resource}, name)
+	}
+	created := obj.DeepCopy()
+	created.SetNamespace(namespace)
+	normalizeFakeSecret(gvr, created)
+	if gvr == fakeSecretGVR {
+		if _, err := fakeUnstructuredToSecret(created); err != nil {
+			return nil, fmt.Errorf("invalid fake Secret data: %w", err)
+		}
+	}
+	created.SetResourceVersion(c.nextResourceVersion())
+	c.resources[key] = created
+	return created.DeepCopy(), nil
 }
 
-func (c *K8sClient) PatchResource(_ context.Context, _ schema.GroupVersionResource, _, _ string, _ types.PatchType, _ []byte) (*unstructured.Unstructured, error) {
-	return &unstructured.Unstructured{}, nil
+func (c *K8sClient) PatchResource(
+	_ context.Context,
+	gvr schema.GroupVersionResource,
+	namespace,
+	name string,
+	patchType types.PatchType,
+	patchData []byte,
+) (*unstructured.Unstructured, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.ensureResourceStore()
+	key := fakeResourceKey{gvr: gvr, namespace: namespace, name: name}
+	current, found := c.resources[key]
+	if !found {
+		return nil, apierrors.NewNotFound(schema.GroupResource{Group: gvr.Group, Resource: gvr.Resource}, name)
+	}
+	if patchType != types.MergePatchType {
+		return nil, fmt.Errorf("fake Kubernetes client only supports merge patches")
+	}
+	var patch map[string]interface{}
+	if err := json.Unmarshal(patchData, &patch); err != nil {
+		return nil, err
+	}
+	if metadata, ok := patch["metadata"].(map[string]interface{}); ok {
+		if expected, ok := metadata["resourceVersion"].(string); ok && expected != current.GetResourceVersion() {
+			return nil, apierrors.NewConflict(
+				schema.GroupResource{Group: gvr.Group, Resource: gvr.Resource},
+				name,
+				fmt.Errorf("resource version changed"),
+			)
+		}
+	}
+	updated := current.DeepCopy()
+	applyFakeMergePatch(updated.Object, patch)
+	updated.SetNamespace(namespace)
+	normalizeFakeSecret(gvr, updated)
+	if gvr == fakeSecretGVR {
+		if _, err := fakeUnstructuredToSecret(updated); err != nil {
+			return nil, fmt.Errorf("invalid fake Secret data: %w", err)
+		}
+	}
+	updated.SetResourceVersion(c.nextResourceVersion())
+	c.resources[key] = updated
+	return updated.DeepCopy(), nil
+}
+
+func (c *K8sClient) DeleteResource(
+	_ context.Context,
+	gvr schema.GroupVersionResource,
+	namespace,
+	name string,
+) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.ensureResourceStore()
+	key := fakeResourceKey{gvr: gvr, namespace: namespace, name: name}
+	if _, found := c.resources[key]; !found {
+		return apierrors.NewNotFound(schema.GroupResource{Group: gvr.Group, Resource: gvr.Resource}, name)
+	}
+	delete(c.resources, key)
+	return nil
+}
+
+func (c *K8sClient) DeleteResourceWithResourceVersion(
+	ctx context.Context,
+	gvr schema.GroupVersionResource,
+	namespace,
+	name,
+	resourceVersion string,
+) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.ensureResourceStore()
+	key := fakeResourceKey{gvr: gvr, namespace: namespace, name: name}
+	current, found := c.resources[key]
+	if !found {
+		return apierrors.NewNotFound(schema.GroupResource{Group: gvr.Group, Resource: gvr.Resource}, name)
+	}
+	if current.GetResourceVersion() != resourceVersion {
+		return apierrors.NewConflict(
+			schema.GroupResource{Group: gvr.Group, Resource: gvr.Resource},
+			name,
+			fmt.Errorf("resource version changed"),
+		)
+	}
+	delete(c.resources, key)
+	return nil
+}
+
+func (c *K8sClient) ensureResourceStore() {
+	if c.resources == nil {
+		c.resources = make(map[fakeResourceKey]*unstructured.Unstructured)
+		for namespace, secrets := range fakeSecrets {
+			for _, secret := range secrets {
+				object, err := fakeSecretToUnstructured(&secret)
+				if err != nil {
+					continue
+				}
+				object.SetNamespace(namespace)
+				object.SetResourceVersion(c.nextResourceVersion())
+				c.resources[fakeResourceKey{
+					gvr:       fakeSecretGVR,
+					namespace: namespace,
+					name:      secret.Name,
+				}] = object
+			}
+		}
+	}
+}
+
+func (c *K8sClient) nextResourceVersion() string {
+	c.resourceVersion++
+	return fmt.Sprintf("%d", c.resourceVersion)
+}
+
+func applyFakeMergePatch(target, patch map[string]interface{}) {
+	for key, value := range patch {
+		if key == "metadata" {
+			metadata, ok := value.(map[string]interface{})
+			if ok {
+				if resourceVersion, found := metadata["resourceVersion"]; found {
+					metadata = cloneFakeMap(metadata)
+					delete(metadata, "resourceVersion")
+					value = metadata
+					_ = resourceVersion
+				}
+			}
+		}
+		if value == nil {
+			delete(target, key)
+			continue
+		}
+		patchMap, isMap := value.(map[string]interface{})
+		if !isMap {
+			target[key] = value
+			continue
+		}
+		targetMap, _ := target[key].(map[string]interface{})
+		if targetMap == nil {
+			targetMap = make(map[string]interface{})
+		}
+		applyFakeMergePatch(targetMap, patchMap)
+		target[key] = targetMap
+	}
+}
+
+func cloneFakeMap(input map[string]interface{}) map[string]interface{} {
+	output := make(map[string]interface{}, len(input))
+	for key, value := range input {
+		output[key] = value
+	}
+	return output
 }
 
 func (c *K8sClient) PatchDeployment(_ context.Context, _, _ string, _ types.PatchType, _ []byte) error {
@@ -300,24 +532,129 @@ func (c *K8sClient) GetPods(_ context.Context, _ string) (*v1.PodList, error) {
 }
 
 func (c *K8sClient) GetSecrets(_ context.Context, namespace string) ([]v1.Secret, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.ensureResourceStore()
+
+	byName := make(map[string]v1.Secret)
+	order := make([]string, 0)
 	if secrets, ok := fakeSecrets[namespace]; ok {
-		return secrets, nil
+		for _, secret := range secrets {
+			key := fakeResourceKey{gvr: fakeSecretGVR, namespace: namespace, name: secret.Name}
+			resource, exists := c.resources[key]
+			if !exists {
+				continue
+			}
+			typedSecret, err := fakeUnstructuredToSecret(resource)
+			if err != nil {
+				return nil, err
+			}
+			order = append(order, secret.Name)
+			byName[secret.Name] = *typedSecret
+		}
 	}
-	return []v1.Secret{}, nil
+	dynamicNames := make([]string, 0)
+	dynamicSecrets := make(map[string]*unstructured.Unstructured)
+	for key, resource := range c.resources {
+		if key.gvr != fakeSecretGVR || key.namespace != namespace {
+			continue
+		}
+		dynamicNames = append(dynamicNames, key.name)
+		dynamicSecrets[key.name] = resource.DeepCopy()
+	}
+	sort.Strings(dynamicNames)
+	for _, name := range dynamicNames {
+		secret, err := fakeUnstructuredToSecret(dynamicSecrets[name])
+		if err != nil {
+			return nil, err
+		}
+		if _, exists := byName[name]; !exists {
+			order = append(order, name)
+		}
+		byName[name] = *secret
+	}
+
+	result := make([]v1.Secret, 0, len(order))
+	for _, name := range order {
+		secret := byName[name]
+		result = append(result, *secret.DeepCopy())
+	}
+	return result, nil
 }
 
 func (c *K8sClient) GetSecret(_ context.Context, namespace, secretName string) (*v1.Secret, error) {
-	if secrets, ok := fakeSecrets[namespace]; ok {
-		for i := range secrets {
-			if secrets[i].Name == secretName {
-				return &secrets[i], nil
-			}
-		}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.ensureResourceStore()
+
+	if resource, ok := c.resources[fakeResourceKey{
+		gvr:       fakeSecretGVR,
+		namespace: namespace,
+		name:      secretName,
+	}]; ok {
+		return fakeUnstructuredToSecret(resource)
 	}
 	return nil, apierrors.NewNotFound(
 		schema.GroupResource{Group: "", Resource: "secrets"},
 		secretName,
 	)
+}
+
+func fakeSecretToUnstructured(secret *v1.Secret) (*unstructured.Unstructured, error) {
+	payload, err := json.Marshal(secret)
+	if err != nil {
+		return nil, err
+	}
+	var object map[string]interface{}
+	if err := json.Unmarshal(payload, &object); err != nil {
+		return nil, err
+	}
+	result := &unstructured.Unstructured{Object: object}
+	normalizeFakeSecret(fakeSecretGVR, result)
+	return result, nil
+}
+
+func normalizeFakeSecret(gvr schema.GroupVersionResource, object *unstructured.Unstructured) {
+	if gvr != fakeSecretGVR || object == nil {
+		return
+	}
+	stringData, found, err := unstructured.NestedStringMap(object.Object, "stringData")
+	if err != nil || !found {
+		return
+	}
+	data, _, _ := unstructured.NestedStringMap(object.Object, "data")
+	if data == nil {
+		data = make(map[string]string, len(stringData))
+	}
+	for key, value := range stringData {
+		data[key] = base64.StdEncoding.EncodeToString([]byte(value))
+	}
+	_ = unstructured.SetNestedStringMap(object.Object, data, "data")
+	unstructured.RemoveNestedField(object.Object, "stringData")
+}
+
+func fakeUnstructuredToSecret(resource *unstructured.Unstructured) (*v1.Secret, error) {
+	payload, err := json.Marshal(resource.Object)
+	if err != nil {
+		return nil, err
+	}
+	var secret v1.Secret
+	if err := json.Unmarshal(payload, &secret); err != nil {
+		return nil, err
+	}
+	if len(secret.StringData) > 0 {
+		if secret.Data == nil {
+			secret.Data = make(map[string][]byte, len(secret.StringData))
+		}
+		for key, value := range secret.StringData {
+			secret.Data[key] = []byte(value)
+		}
+		secret.StringData = nil
+	}
+	if secret.Data == nil {
+		secret.Data = map[string][]byte{}
+	}
+	return &secret, nil
 }
 
 func (c *K8sClient) GetUser(_ context.Context) (string, error) {

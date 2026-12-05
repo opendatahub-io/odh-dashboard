@@ -14,6 +14,30 @@ func TestEnvConfigValidateDisabledAuthRequiresDevMode(t *testing.T) {
 		{name: "production disabled auth", config: EnvConfig{AuthMethod: AuthMethodDisabled}, wantErr: "disabled authentication"},
 		{name: "development disabled auth", config: EnvConfig{AuthMethod: AuthMethodDisabled, DevMode: true}},
 		{name: "production secure auth", config: EnvConfig{AuthMethod: AuthMethodUser}},
+		{
+			name: "production MaaS BFF dev URL is rejected",
+			config: EnvConfig{
+				AuthMethod:    AuthMethodUser,
+				BFFMaaSDevURL: "http://localhost:8081/api/v1",
+			},
+			wantErr: "BFF MaaS dev URL",
+		},
+		{
+			name: "development MaaS BFF dev URL is accepted",
+			config: EnvConfig{
+				AuthMethod:    AuthMethodUser,
+				DevMode:       true,
+				BFFMaaSDevURL: "http://localhost:8081/api/v1",
+			},
+		},
+		{
+			name: "production MaaS header may differ from request identity header",
+			config: EnvConfig{
+				AuthMethod:             AuthMethodUser,
+				AuthTokenHeader:        "Authorization",
+				BFFMaaSAuthTokenHeader: "x-forwarded-access-token",
+			},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

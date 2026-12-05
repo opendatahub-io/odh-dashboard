@@ -49,19 +49,21 @@ func NewValidationError(message string) error {
 // delegating generic work to autox-core's PipelinesService and keeping
 // autorag-specific logic (validation, ownership, definitions) local.
 type PipelinesRepository struct {
-	core   pipelines.Service
-	config PipelinesRepositoryConfig
-	logger *slog.Logger
+	core           pipelines.Service
+	config         PipelinesRepositoryConfig
+	logger         *slog.Logger
+	maasConnection MaaSConnectionService
 }
 
 type PipelinesRepositoryConfig struct {
 	AutoRAGPipelineName    string
 	IndexingPipelineName   string
 	DefaultPipelineVersion string
+	MaaSConnection         MaaSConnectionService
 }
 
 func NewPipelinesRepository(logger *slog.Logger, core pipelines.Service, cfg PipelinesRepositoryConfig) *PipelinesRepository {
-	return &PipelinesRepository{core: core, config: cfg, logger: logger}
+	return &PipelinesRepository{core: core, config: cfg, logger: logger, maasConnection: cfg.MaaSConnection}
 }
 
 // --- Managed Pipelines ---
@@ -237,11 +239,33 @@ func (r *PipelinesRepository) CreateRun(ctx context.Context, namespace string, r
 		return nil, ErrManagedPipelinesNotFound
 	}
 
+	var rotation *SubscriptionSecretRotation
+	if strings.TrimSpace(req.MaaSSubscription) != "" {
+		if r.maasConnection == nil {
+			return nil, ErrMaaSSubscriptionUnavailable
+		}
+		rotation, err = r.maasConnection.PrepareSubscriptionSecret(ctx, namespace, req.MaaSSubscription)
+		if err != nil {
+			return nil, fmt.Errorf("failed to prepare MaaS subscription access: %w", err)
+		}
+		// The subscription is a control-plane source selector. The pipeline
+		// receives only the generated Secret name, preserving the existing
+		// runtime contract and keeping subscription identifiers out of KFP
+		// parameters.
+		req.MaaSSecretName = rotation.SecretName
+	}
+
 	input := BuildPipelineRunInput(req, dp.PipelineID, dp.PipelineVersionID)
 
 	coreRun, err := r.core.CreatePipelineRun(ctx, namespace, input)
 	if err != nil {
+		if rotation != nil {
+			r.maasConnection.RollbackSubscriptionSecret(ctx, rotation)
+		}
 		return nil, fmt.Errorf("failed to create pipeline run: %w", err)
+	}
+	if rotation != nil {
+		r.maasConnection.FinalizeSubscriptionSecret(ctx, rotation)
 	}
 
 	run := toManagedRun(coreRun, constants.PipelineTypeAutoRAG)
@@ -448,8 +472,16 @@ func ValidateCreateAutoRAGRunRequest(req models.CreateAutoRAGRunRequest) error {
 	if len(req.InputDataKeys) == 0 {
 		missing = append(missing, "input_data_keys")
 	}
-	if req.MaaSSecretName == "" {
-		missing = append(missing, "maas_secret_name")
+	hasMaaSSecret := strings.TrimSpace(req.MaaSSecretName) != ""
+	hasMaaSSubscription := strings.TrimSpace(req.MaaSSubscription) != ""
+	if req.HasBothMaaSSelectors() {
+		return NewValidationError("provide exactly one of maas_secret_name or maas_subscription")
+	}
+	if !hasMaaSSecret && !hasMaaSSubscription {
+		missing = append(missing, "maas_secret_name or maas_subscription")
+	}
+	if hasMaaSSecret && hasMaaSSubscription {
+		return NewValidationError("provide exactly one of maas_secret_name or maas_subscription")
 	}
 	if req.DBSecretName == "" {
 		missing = append(missing, "db_secret_name")

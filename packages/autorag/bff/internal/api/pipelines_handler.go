@@ -168,6 +168,10 @@ func (h *PipelinesHandler) CreatePipelineRunHandler(w http.ResponseWriter, r *ht
 			WriteTo(w)
 		return
 	}
+	if req.HasBothMaaSSelectors() {
+		badRequestResponse(h.logger, w, r, "provide exactly one of maas_secret_name or maas_subscription")
+		return
+	}
 
 	run, err := h.repo.CreateRun(r.Context(), namespace, req)
 	if err != nil {
@@ -317,6 +321,39 @@ func (h *PipelinesHandler) mapPipelineError(w http.ResponseWriter, r *http.Reque
 	}
 	if errors.Is(err, repositories.ErrValidation) {
 		badRequestResponse(h.logger, w, r, err.Error())
+		return
+	}
+	if errors.Is(err, repositories.ErrMaaSSubscriptionNotFound) {
+		badRequestResponse(h.logger, w, r, err.Error())
+		return
+	}
+	if errors.Is(err, repositories.ErrMaaSSecretCollision) {
+		conflictResponse(h.logger, w, r, err.Error())
+		return
+	}
+	if errors.Is(err, kubernetes.ErrLeaseHeld) {
+		conflictResponse(h.logger, w, r, "MaaS subscription access is currently being prepared; retry the request")
+		return
+	}
+	if errors.Is(err, kubernetes.ErrConflict) {
+		conflictResponse(h.logger, w, r, err.Error())
+		return
+	}
+	if errors.Is(err, repositories.ErrMaaSSubscriptionUnavailable) {
+		serviceUnavailableResponse(h.logger, w, r, err)
+		return
+	}
+	if errors.Is(err, repositories.ErrMaaSLifecycleRecoveryPending) {
+		serviceUnavailableResponseWithMessage(
+			h.logger,
+			w,
+			r,
+			err,
+			"MaaS subscription access is recovering; retry the request",
+		)
+		return
+	}
+	if mapMaaSBFFError(h.logger, w, r, err) {
 		return
 	}
 	if errors.Is(err, pipelines.ErrInvalidInput) || errors.Is(err, pipelines.ErrInvalidRunState) {

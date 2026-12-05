@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/opendatahub-io/autorag-library/bff/internal/models"
+	corek8s "github.com/opendatahub-io/odh-dashboard/packages/autox-core/services/kubernetes"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -339,10 +340,11 @@ func TestChatParamsPreservesExplicitZeroTemperature(t *testing.T) {
 }
 
 func TestMaaSResponseBodyLimitRejectsOversizedBody(t *testing.T) {
+	body := `{"data":[],"padding":"` + strings.Repeat("x", maxMaaSResponseBodyBytes) + `"}`
 	client := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
 		return &http.Response{
 			StatusCode: http.StatusOK,
-			Body:       io.NopCloser(strings.NewReader(strings.Repeat("x", maxMaaSResponseBodyBytes+1))),
+			Body:       io.NopCloser(strings.NewReader(body)),
 		}, nil
 	})}
 	resp, err := limitMaaSResponseBody(client.Transport).RoundTrip(httptest.NewRequest(http.MethodGet, "https://maas.example", nil))
@@ -351,6 +353,22 @@ func TestMaaSResponseBodyLimitRejectsOversizedBody(t *testing.T) {
 
 	_, err = io.ReadAll(resp.Body)
 	require.ErrorIs(t, err, ErrMaaSResponseBodyLimit)
+}
+
+func TestMaaSResponseBodyLimitAllowsValidBodyBelowLimit(t *testing.T) {
+	body := `{"data":[],"padding":"` + strings.Repeat("x", maxMaaSResponseBodyBytes-128) + `"}`
+	client := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Body:       io.NopCloser(strings.NewReader(body)),
+		}, nil
+	})}
+	resp, err := limitMaaSResponseBody(client.Transport).RoundTrip(httptest.NewRequest(http.MethodGet, "https://maas.example", nil))
+	require.NoError(t, err)
+	defer resp.Body.Close()
+
+	_, err = io.ReadAll(resp.Body)
+	require.NoError(t, err)
 }
 
 func TestMaaSResponseBodyLimitComposesWithConfiguredWrapper(t *testing.T) {
@@ -643,4 +661,179 @@ func TestMaaSSafeDialContextDialsValidatedAddressWithoutResolvingAgain(t *testin
 	_, err := dial(context.Background(), "tcp", "maas.example:443")
 	require.Error(t, err)
 	assert.Equal(t, "192.0.2.10:443", dialedAddress)
+}
+
+func bffClientTestContext() context.Context {
+	return corek8s.ContextWithIdentity(context.Background(), &corek8s.RequestIdentity{Token: "user-token"})
+}
+
+func TestMaaSBFFClientUsesDevOverrideURL(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+		assert.Equal(t, http.MethodGet, request.Method)
+		assert.Equal(t, "/api/v1/subscriptions", request.URL.Path)
+		assert.Equal(t, "user-token", request.Header.Get("x-forwarded-access-token"))
+		w.Header().Set("Content-Type", "application/json")
+		_, err := io.WriteString(w, `{"data":[{"subscription_id_header":"enterprise","display_name":"Enterprise"}]}`)
+		require.NoError(t, err)
+	}))
+	t.Cleanup(server.Close)
+
+	client := NewMaaSBFFClient(MaaSBFFClientConfig{
+		DevOverrideURL: server.URL + "/api/v1/",
+	})
+
+	subscriptions, err := client.ListSubscriptions(bffClientTestContext())
+	require.NoError(t, err)
+	require.Len(t, subscriptions, 1)
+	assert.Equal(t, "enterprise", subscriptions[0].Name)
+}
+
+func TestMaaSBFFClientProjectsInsecureDevelopmentTLS(t *testing.T) {
+	observed := false
+	_ = NewMaaSBFFClient(MaaSBFFClientConfig{
+		InsecureSkipVerify: true,
+		WrapTransport: func(roundTripper http.RoundTripper) http.RoundTripper {
+			transport, ok := roundTripper.(*http.Transport)
+			require.True(t, ok)
+			observed = transport.TLSClientConfig.InsecureSkipVerify
+			return roundTripper
+		},
+	})
+	assert.True(t, observed)
+}
+
+func TestMaaSBFFClientSubscriptionAndModelRequests(t *testing.T) {
+	var requests []struct {
+		method string
+		path   string
+		header string
+	}
+	client := NewMaaSBFFClient(MaaSBFFClientConfig{
+		HTTPClient: &http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+			requests = append(requests, struct {
+				method string
+				path   string
+				header string
+			}{request.Method, request.URL.Path, request.Header.Get("x-forwarded-access-token")})
+			var body string
+			switch request.URL.Path {
+			case "/api/v1/subscriptions":
+				body = `{"data":[{"subscription_id_header":"enterprise","display_name":"Enterprise","priority":10}]}`
+			case "/api/v1/models":
+				assert.Equal(t, "true", request.Header.Get("X-MaaS-Return-All-Models"))
+				body = `{"data":{"data":[{"id":"model-a","ready":true,"subscriptions":[{"name":"enterprise"}]}]}}`
+			default:
+				t.Fatalf("unexpected path %q", request.URL.Path)
+			}
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Body:       io.NopCloser(strings.NewReader(body)),
+				Header:     make(http.Header),
+			}, nil
+		})},
+	})
+
+	subscriptions, err := client.ListSubscriptions(bffClientTestContext())
+	require.NoError(t, err)
+	require.Len(t, subscriptions, 1)
+	assert.Equal(t, "enterprise", subscriptions[0].Name)
+
+	models, err := client.ListModels(bffClientTestContext())
+	require.NoError(t, err)
+	require.Len(t, models, 1)
+	assert.Equal(t, "model-a", models[0].ID)
+	require.Len(t, requests, 2)
+	assert.Equal(t, "user-token", requests[0].header)
+	assert.Equal(t, "user-token", requests[1].header)
+}
+
+func TestMaaSBFFClientRejectsMissingDiscoveryEnvelopes(t *testing.T) {
+	tests := []struct {
+		name string
+		path string
+		call func(*MaaSBFFClient) error
+	}{
+		{
+			name: "subscriptions",
+			path: "/api/v1/subscriptions",
+			call: func(client *MaaSBFFClient) error {
+				_, err := client.ListSubscriptions(bffClientTestContext())
+				return err
+			},
+		},
+		{
+			name: "models",
+			path: "/api/v1/models",
+			call: func(client *MaaSBFFClient) error {
+				_, err := client.ListModels(bffClientTestContext())
+				return err
+			},
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			client := NewMaaSBFFClient(MaaSBFFClientConfig{
+				HTTPClient: &http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+					assert.Equal(t, test.path, request.URL.Path)
+					return &http.Response{
+						StatusCode: http.StatusOK,
+						Body:       io.NopCloser(strings.NewReader(`{}`)),
+						Header:     make(http.Header),
+					}, nil
+				})},
+			})
+			assert.ErrorIs(t, test.call(client), ErrMaaSBFFInvalidResponse)
+		})
+	}
+}
+
+func TestMaaSBFFClientKeyLifecycle(t *testing.T) {
+	var createRequest map[string]any
+	var revokePath string
+	client := NewMaaSBFFClient(MaaSBFFClientConfig{
+		HTTPClient: &http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+			if request.Method == http.MethodPost {
+				require.NoError(t, json.NewDecoder(request.Body).Decode(&createRequest))
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Body:       io.NopCloser(strings.NewReader(`{"data":{"id":"key-id","key":"secret-key"}}`)),
+					Header:     make(http.Header),
+				}, nil
+			}
+			revokePath = request.URL.Path
+			return &http.Response{StatusCode: http.StatusNoContent, Body: io.NopCloser(strings.NewReader(""))}, nil
+		})},
+	})
+
+	response, err := client.CreateAPIKey(bffClientTestContext(), models.MaaSAPIKeyCreateRequest{
+		Name:         "key-name",
+		ExpiresIn:    "24h",
+		Subscription: "enterprise",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "key-id", response.ID)
+	assert.Equal(t, "secret-key", response.Key)
+	assert.Equal(t, "24h", createRequest["data"].(map[string]any)["expiresIn"])
+	assert.Equal(t, "enterprise", createRequest["data"].(map[string]any)["subscription"])
+
+	require.NoError(t, client.RevokeAPIKey(bffClientTestContext(), "key-id"))
+	assert.Equal(t, "/api/v1/api-keys/key-id", revokePath)
+}
+
+func TestMaaSBFFClientRejectsMissingIdentityAndOversizedResponses(t *testing.T) {
+	client := NewMaaSBFFClient(MaaSBFFClientConfig{
+		HTTPClient: &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Body:       io.NopCloser(strings.NewReader(strings.Repeat("x", defaultMaaSBFFMaxBody+1))),
+				Header:     make(http.Header),
+			}, nil
+		})},
+	})
+
+	_, err := client.ListSubscriptions(context.Background())
+	assert.ErrorIs(t, err, ErrMaaSBFFTokenUnavailable)
+
+	_, err = client.ListSubscriptions(bffClientTestContext())
+	assert.ErrorIs(t, err, ErrMaaSBFFInvalidResponse)
 }

@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import React, { act } from 'react';
 import { useCreateSecretMutation } from '@odh-dashboard/autox-core/ui/hooks';
 import MaaSConnectionModal from '~/app/components/common/MaaSConnectionModal';
@@ -35,18 +35,22 @@ describe('MaaSConnectionModal', () => {
   it('should render MaaS fields', () => {
     renderModal();
 
-    expect(screen.getByRole('heading', { name: 'Add MaaS connection' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Add a MaaS connection' })).toBeInTheDocument();
     expect(
       screen.getByText(
-        'Provide credentials for accessing an external Models as a Service (MaaS) server. The generation and embedding models registered in the MaaS server will be considered when generating RAG patterns.',
+        'Connect to a Model-as-a-Service endpoint. Models available through this connection will appear in the model list.',
       ),
     ).toBeInTheDocument();
     expect(screen.getByTestId('maas-connection-name')).toBeInTheDocument();
     expect(screen.getByTestId('maas-connection-base-url')).toBeInTheDocument();
     expect(screen.getByTestId('maas-connection-api-key')).toBeInTheDocument();
     expect(screen.getByText('Connection name')).toBeInTheDocument();
-    expect(screen.getByText('Base URL')).toBeInTheDocument();
+    expect(screen.getByText('Endpoint URL')).toBeInTheDocument();
     expect(screen.getByText('API key')).toBeInTheDocument();
+    expect(
+      screen.getByText('Use a name you will recognize when selecting model access.'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('API key used to access this endpoint.')).toBeInTheDocument();
   });
 
   it('should require the base URL and API key', async () => {
@@ -70,7 +74,11 @@ describe('MaaSConnectionModal', () => {
       });
     });
     expect(addButton).toBeEnabled();
-    expect(screen.getByText('The base URL of the MaaS connection.')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'The HTTPS endpoint URL for the MaaS service. HTTP is supported only for local development.',
+      ),
+    ).toBeInTheDocument();
   });
 
   it('should create a MaaS Secret and submit its name', async () => {
@@ -100,6 +108,44 @@ describe('MaaSConnectionModal', () => {
     );
     expect(onSubmitMock).toHaveBeenCalledWith('maas-connection');
     expect(onCloseMock).toHaveBeenCalled();
+  });
+
+  it('should explain how to retry selection after the Secret is created', async () => {
+    onSubmitMock.mockRejectedValueOnce(new Error('connection list refresh failed'));
+    renderModal();
+
+    await act(async () => {
+      fireEvent.change(screen.getByTestId('maas-connection-name'), {
+        target: { value: 'MaaS connection' },
+      });
+      fireEvent.change(screen.getByTestId('maas-connection-base-url'), {
+        target: { value: 'https://maas.example.com' },
+      });
+      fireEvent.change(screen.getByTestId('maas-connection-api-key'), {
+        target: { value: 'test-key' },
+      });
+      screen.getByRole('button', { name: 'Add connection' }).click();
+    });
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(
+          'The connection was added, but AutoRAG could not select it. Retry selection.',
+        ),
+      ).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Retry selection' })).toBeEnabled();
+    });
+    expect(screen.getByTestId('maas-connection-base-url')).toBeDisabled();
+    expect(screen.getByTestId('maas-connection-api-key')).toBeDisabled();
+    expect(screen.getByTestId('maas-connection-name')).toHaveAttribute('aria-readonly', 'true');
+    expect(createSecretMock).toHaveBeenCalledTimes(1);
+    expect(onCloseMock).not.toHaveBeenCalled();
+
+    onSubmitMock.mockResolvedValueOnce(undefined);
+    fireEvent.click(screen.getByRole('button', { name: 'Retry selection' }));
+    await waitFor(() => expect(onCloseMock).toHaveBeenCalledTimes(1));
+    expect(onSubmitMock).toHaveBeenNthCalledWith(2, 'maas-connection');
+    expect(createSecretMock).toHaveBeenCalledTimes(1);
   });
 
   it('should reject an invalid URL', async () => {
@@ -140,9 +186,7 @@ describe('MaaSConnectionModal', () => {
 
       expect(screen.getByRole('button', { name: 'Add connection' })).toBeDisabled();
       expect(
-        screen.getByText(
-          'Enter a valid HTTPS URL or a local HTTP URL (for example, https://example.com or http://localhost:8080).',
-        ),
+        screen.getByText('Enter a valid HTTPS URL, or an HTTP URL for localhost.'),
       ).toBeInTheDocument();
     },
   );

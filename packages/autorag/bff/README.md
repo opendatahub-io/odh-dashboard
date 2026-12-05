@@ -15,7 +15,8 @@ This service exposes the following endpoints:
 - GET `/api/v1/namespaces` – list namespaces (available only when DEV_MODE=true or mock k8s enabled)
 - GET `/api/v1/secrets` – list and filter Kubernetes secrets by type
 - GET `/api/v1/s3/file` – retrieve a file from S3 storage
-- GET `/api/v1/maas/models` – list all models from hosted MaaS using a selected Kubernetes Secret
+- GET `/api/v1/maas/subscriptions` – list user-visible MaaS subscriptions
+- GET `/api/v1/maas/models` – list hosted MaaS models using a selected Kubernetes Secret or subscription
 - GET `/api/v1/pipeline-runs` – query AutoRAG pipeline runs from Kubeflow Pipelines
 - GET `/api/v1/pipeline-runs/:runId` – get a single managed pipeline run (AutoRAG or indexing) with full task details
 - POST `/api/v1/pipeline-runs` – create a new AutoRAG pipeline run
@@ -78,6 +79,7 @@ make run LOG_LEVEL=DEBUG
 | `-bff-maas-service-name`        | `BFF_MAAS_SERVICE_NAME`        | In-cluster MaaS BFF Service name (default `odh-dashboard-maas-ui`)                                               |
 | `-bff-maas-service-port`        | `BFF_MAAS_SERVICE_PORT`        | In-cluster MaaS BFF Service port (default `8243`)                                                                 |
 | `-bff-maas-tls-enabled`         | `BFF_MAAS_TLS_ENABLED`         | Use TLS for in-cluster MaaS BFF discovery (default `true`)                                                        |
+| `-bff-maas-dev-url`             | `BFF_MAAS_DEV_URL`              | Development-only MaaS BFF base URL override (for example `http://localhost:8081/api/v1`)                        |
 | `-bff-maas-auth-token-header`   | `BFF_MAAS_AUTH_TOKEN_HEADER`   | Header used to forward the authenticated user token to MaaS BFF                                                  |
 | `-bff-maas-auth-token-prefix`   | `BFF_MAAS_AUTH_TOKEN_PREFIX`   | Optional prefix for the forwarded user token                                                                      |
 
@@ -124,7 +126,8 @@ GET /api/v1/user
 GET /api/v1/namespaces             (dev / mock mode only)
 GET  /api/v1/secrets                 (requires namespace parameter)
 GET  /api/v1/s3/file                 (requires namespace, secretName, and key parameters)
-GET  /api/v1/maas/models             (requires namespace and secretName parameters)
+GET  /api/v1/maas/subscriptions     (requires namespace and an authenticated user token)
+GET  /api/v1/maas/models             (requires namespace and exactly one of secretName or subscription)
 GET  /api/v1/pipeline-runs          (requires namespace parameter)
 GET  /api/v1/pipeline-runs/:runId   (requires namespace parameter)
 POST /api/v1/pipeline-runs          (requires namespace parameter)
@@ -140,6 +143,12 @@ Three modes are supported (flag `--auth-method` / env `AUTH_METHOD`):
 - **`disabled`**: skips all authentication and authorization checks. Automatically enabled when mock clients are used (`MOCK_K8S_CLIENT=true`). Useful for local testing. **Not recommended for production.**
 - Mock MaaS model discovery is enabled with `MOCK_MAAS_CLIENT=true`; fully mocked Makefile targets set this automatically so fake MaaS credentials never reach an external service.
 - In production, AutoRAG asks the in-cluster MaaS BFF for the discovered `maas-default-gateway` URL. The returned exact HTTPS origin is cached for five minutes and is used only to permit that origin's private ingress address; the selected Secret's `MAAS_BASE_URL` and `MAAS_API_KEY` remain the direct data-plane credentials.
+- Subscription-backed model discovery forwards the authenticated user token to the MaaS BFF, requests the enriched all-model response, and filters models by returned subscription metadata. The `X-MaaS-Subscription` header is not forwarded.
+- The configured MaaS token header must be the same header authenticated by AutoRAG outside development mode; the ingress/proxy is responsible for stripping client-supplied forwarded-header values before authentication.
+- When a subscription is submitted for a pipeline run, AutoRAG creates or rotates a deterministic namespace-scoped Secret with a regular 24-hour MaaS key. The Secret is overwritten only when its generated, subscription, and key annotations prove ownership; unmarked or mismatched collisions return HTTP 409. Rotation is coordinated by a renewing namespace-scoped Kubernetes Lease and a credential-free lifecycle journal; rollback snapshots remain server-side and are removed after recovery.
+- Pipeline-create failure restores the prior generated Secret (or removes a newly created owned Secret) and revokes the new key. After a successful run, the prior key is revoked best-effort. Failed revocations are retained in non-secret Secret annotations and retried on the next rotation.
+- In `user_token` mode, generated Secret operations use the forwarded user's Kubernetes token, so the user's namespace RBAC must permit the required Secret `get`, `create`, `patch`, and `delete` operations. No cluster-wide service-account Secret grant is required; this avoids exposing unrelated namespace credentials.
+- For local subscription-aware model-flow development, run `make dev-start-maas` from `packages/autorag`. It starts the MaaS BFF on `:8081`, AutoRAG BFF on `:4001`, and the federated frontend on `:9107`. Set `MAAS_URL` to pass an external MaaS API base URL to the MaaS BFF as `MAAS_API_URL`; if omitted, the MaaS target auto-detects the cluster route. `BFF_MAAS_DEV_URL` is intentionally accepted only with `DEV_MODE=true`.
 - If MaaS BFF discovery is unavailable, public MaaS endpoints continue under normal SSRF validation, while private destinations remain blocked. Development modes without a bearer token skip discovery safely.
 - Router CA synchronization is asynchronous and bounded so BFF startup is never blocked; private MaaS calls may remain unavailable briefly while the initial trust bundle is loaded, then the bundle is refreshed periodically.
 - AutoRAG synchronizes only the public `tls.crt` from `openshift-ingress-operator/router-ca` into `autorag-router-ca-bundle`; private keys are not used, copied, persisted, or logged. Optimization/indexing runtime pods are outside this BFF contract and require separate runtime-image validation.

@@ -141,6 +141,8 @@ func TranslateK8sError(err error, resource, action string) error {
 		return fmt.Errorf("%w: %v", &ForbiddenError{Resource: resource, Action: action}, err)
 	case apierrors.IsNotFound(statusErr):
 		return fmt.Errorf("%w: %v", &NotFoundError{Resource: resource, Name: k8sName}, err)
+	case apierrors.IsAlreadyExists(statusErr):
+		return fmt.Errorf("%w: %v", &ConflictError{Resource: resource, Name: k8sName}, err)
 	case apierrors.IsConflict(statusErr):
 		return fmt.Errorf("%w: %v", &ConflictError{Resource: resource, Name: k8sName}, err)
 	case apierrors.IsInvalid(statusErr), apierrors.IsBadRequest(statusErr):

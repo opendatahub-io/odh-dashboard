@@ -90,6 +90,24 @@ dev-frontend-federated:
 dev-bff-federated:
 	cd bff && make run PORT=4001 MOCK_K8S_CLIENT=false DEV_MODE=true DEPLOYMENT_MODE=federated AUTH_METHOD=user_token AUTH_TOKEN_HEADER=x-forwarded-access-token AUTH_TOKEN_PREFIX="" INSECURE_SKIP_VERIFY=true
 
+############ MaaS Development (Inter-BFF Architecture) ############
+# AutoRAG communicates with MaaS through the local MaaS BFF on :8081.
+# MAAS_URL is passed to the MaaS package as MAAS_API_URL; when omitted,
+# the MaaS target retains its existing cluster-route auto-detection.
+
+.PHONY: dev-maas-bff
+dev-maas-bff: ## Run the MaaS BFF on :8081 for local AutoRAG development
+	cd ../maas && make dev-bff-federated MAAS_API_URL="$(MAAS_URL)"
+
+.PHONY: dev-bff-maas
+dev-bff-maas: ## Run AutoRAG BFF on :4001 against the local MaaS BFF
+	cd bff && make run PORT=4001 MOCK_K8S_CLIENT=false DEV_MODE=true DEPLOYMENT_MODE=federated AUTH_METHOD=user_token AUTH_TOKEN_HEADER=x-forwarded-access-token AUTH_TOKEN_PREFIX="" INSECURE_SKIP_VERIFY=true BFF_MAAS_DEV_URL=http://localhost:8081/api/v1
+
+.PHONY: dev-start-maas
+dev-start-maas: ## Run MaaS BFF (:8081), AutoRAG BFF (:4001), and frontend (:9107)
+	@trap 'exit 0' INT; \
+	make -j 3 dev-maas-bff dev-bff-maas dev-frontend-federated
+
 ########### Dev Federated Mock ###########
 # Same as dev-start-federated but with mock pipeline server client enabled.
 # Use this when developing without a real KFP cluster.

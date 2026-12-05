@@ -623,12 +623,49 @@ paths:
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
 
+  /api/v1/maas/subscriptions:
+    summary: List MaaS subscriptions
+    description: >-
+      Lists subscriptions available to the authenticated user through the MaaS BFF. The response
+      includes a deterministic namespace-scoped Secret name that AutoRAG uses when a subscription
+      source is submitted. Subscription automation requires a forwarded user bearer token; manual
+      Secret access remains available when subscription automation is unavailable.
+    get:
+      tags:
+        - Models
+      security:
+        - Bearer: []
+      parameters:
+        - $ref: '#/components/parameters/namespace'
+      responses:
+        '200':
+          $ref: '#/components/responses/MaaSSubscriptionsResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      operationId: getMaaSSubscriptions
+      summary: Get MaaS subscriptions
+      description: Returns user-visible MaaS subscriptions in deterministic priority order.
+
   /api/v1/maas/models:
     summary: List available MaaS models
     description: >-
-      Lists all models directly from the hosted MaaS API (not the MaaS BFF) using MAAS_BASE_URL and MAAS_API_KEY
-      credentials from a selected Kubernetes secret. The response intentionally exposes
-      only stable model identity, display metadata, ownership, and readiness.
+      Lists models for either an existing manual Kubernetes Secret or a selected MaaS subscription.
+      The two source query parameters are mutually exclusive. Subscription requests use the
+      enriched all-model response from the MaaS BFF and filter models by subscription metadata.
+      The response intentionally exposes only stable model identity, display metadata, ownership,
+      and readiness.
     get:
       tags:
         - Models
@@ -638,19 +675,29 @@ paths:
         - name: namespace
           in: query
           required: true
-          description: Kubernetes namespace containing the MaaS credentials secret
+          description: Kubernetes namespace containing the selected MaaS source
           schema:
             type: string
           example: default
         - name: secretName
           in: query
-          required: true
-          description: Name of the secret containing MAAS_BASE_URL and MAAS_API_KEY
+          required: false
+          description: Name of the manual Secret containing MAAS_BASE_URL and MAAS_API_KEY
           schema:
             type: string
             maxLength: 253
             pattern: '^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$'
           example: maas
+        - name: subscription
+          in: query
+          required: false
+          description: MaaS subscription identifier to use as the model source
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 253
+            pattern: '.*\S.*'
+          example: enterprise-subscription
       responses:
         '200':
           $ref: '#/components/responses/MaaSModelsResponse'
@@ -662,13 +709,15 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
         '502':
           $ref: '#/components/responses/BadGateway'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
       operationId: getMaaSModels
       summary: Get MaaS Models
-      description: Returns all available models from the hosted MaaS API.
+      description: Returns models for the selected manual Secret or subscription source.
 
   # =============================================================================
   # PIPELINE RUNS ENDPOINTS
@@ -740,8 +789,14 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '502':
+          $ref: '#/components/responses/BadGateway'
         '500':
           $ref: '#/components/responses/InternalServerError'
         '503':
@@ -1127,6 +1182,46 @@ components:
           type: boolean
           description: Whether the MaaS model is ready
 
+    MaaSSubscription:
+      type: object
+      required:
+        - name
+        - display_name
+        - priority
+        - secret_name
+      properties:
+        name:
+          type: string
+          description: MaaS subscription identifier
+          example: enterprise-subscription
+        display_name:
+          type: string
+          description: Human-readable subscription name, falling back to the identifier
+          example: Enterprise Subscription
+        description:
+          type: string
+          description: Optional subscription description
+        priority:
+          type: integer
+          format: int32
+          description: Subscription priority used for deterministic default selection
+          example: 10
+        secret_name:
+          type: string
+          description: Deterministic AutoRAG-generated Secret name for this subscription
+          pattern: '^[a-z0-9]([-a-z0-9]*[a-z0-9])?$'
+          example: autorag-maas-enterprise-subscription-a1b2c3d4
+
+    MaaSSubscriptionsData:
+      type: object
+      required:
+        - subscriptions
+      properties:
+        subscriptions:
+          type: array
+          items:
+            $ref: '#/components/schemas/MaaSSubscription'
+
     MaaSModelsData:
       type: object
       required:
@@ -1134,7 +1229,10 @@ components:
       properties:
         models:
           type: array
-          description: Complete unfiltered list of available MaaS models
+          description: >-
+            Available MaaS models for the selected source. Manual Secret requests return the
+            source's model list; subscription requests return only models associated with the
+            selected subscription.
           items:
             $ref: '#/components/schemas/MaaSModel'
 
@@ -1225,7 +1323,7 @@ components:
                     ]
 
     SecretListItem:
-      description: A Kubernetes secret with its UUID, name, type classification, and available keys
+      description: A Kubernetes secret with its UUID, name, type classification, available keys, and safe ownership metadata
       required:
         - uuid
         - name
@@ -1240,6 +1338,18 @@ components:
           description: >-
             Authoritative database-provider classifications computed from the raw Secret values.
             Values are never included; an empty or omitted field means no supported provider matched.
+        generatedBy:
+          type: string
+          enum: [autorag]
+          description: >-
+            Identifies a Secret generated by AutoRAG. This is ownership metadata
+            only and never includes a credential or expiration value.
+        maasSubscription:
+          type: string
+          description: >-
+            The MaaS subscription associated with an AutoRAG-generated Secret.
+            This allows the UI to preserve the subscription source when the
+            subscription listing is temporarily unavailable.
         uuid:
           type: string
           description: The Kubernetes UID of the secret
@@ -1528,7 +1638,6 @@ components:
         - input_data_secret_name
         - input_data_bucket_name
         - input_data_keys
-        - maas_secret_name
         - db_secret_name
         - embedding_models
         - generation_models
@@ -1568,7 +1677,13 @@ components:
         maas_secret_name:
           type: string
           minLength: 1
-          description: Name of the K8s secret for MaaS access
+          pattern: '.*\S.*'
+          description: Name of the manually selected or generated K8s Secret for MaaS access
+        maas_subscription:
+          type: string
+          minLength: 1
+          pattern: '.*\S.*'
+          description: MaaS subscription identifier used to generate a namespace-scoped Secret
         preset:
           type: string
           enum:
@@ -1615,6 +1730,17 @@ components:
           description: Maximum number of RAG patterns to generate. Passed to ai4rag (max_number_of_rag_patterns). Defaults to 5.
           default: 5
       additionalProperties: false
+      oneOf:
+        - required:
+            - maas_secret_name
+          not:
+            required:
+              - maas_subscription
+        - required:
+            - maas_subscription
+          not:
+            required:
+              - maas_secret_name
 
     CreateIndexingPipelineRunRequest:
       type: object
@@ -2276,6 +2402,26 @@ components:
                   description: 'IBM Granite 3 8B instruction-tuned language model.'
                   owned_by: 'maas-models'
                   ready: true
+
+    MaaSSubscriptionsResponse:
+      description: User-visible MaaS subscriptions available for AutoRAG
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+              - data
+            properties:
+              data:
+                $ref: '#/components/schemas/MaaSSubscriptionsData'
+          example:
+            data:
+              subscriptions:
+                - name: enterprise-subscription
+                  display_name: Enterprise Subscription
+                  description: Shared enterprise model access
+                  priority: 10
+                  secret_name: autorag-maas-enterprise-subscription-a1b2c3d4
 
     SecretsResponse:
       content:
