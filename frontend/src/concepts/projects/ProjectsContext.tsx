@@ -11,7 +11,7 @@ import {
   PREFERRED_NAMESPACE_STORAGE_KEY,
 } from '@odh-dashboard/ui-core/context/getStoredPreferredProject';
 import { persistWorkingProject } from '@odh-dashboard/ui-core/context/workingProjectStorage';
-import { useProjects } from '#~/api';
+import { getProjects, useProjects } from '#~/api';
 import { useDashboardNamespace } from '#~/redux/selectors';
 import RhoaiWorkingProjectAdapter from './RhoaiWorkingProjectAdapter';
 import { isAvailableProject } from './utils';
@@ -24,6 +24,11 @@ export { byName } from '@odh-dashboard/k8s-core';
 
 const projectSorter = (projectA: ProjectKind, projectB: ProjectKind) =>
   getDisplayNameFromK8sResource(projectA).localeCompare(getDisplayNameFromK8sResource(projectB));
+
+const isActiveProject = (project: ProjectKind): boolean => project.status?.phase === 'Active';
+const isTerminatingProject = (project: ProjectKind): boolean =>
+  project.status?.phase === 'Terminating';
+const PROJECT_REFETCH_INTERVAL_MS = 1000;
 
 type ProjectsProviderProps = {
   children: React.ReactNode;
@@ -39,9 +44,85 @@ const ProjectsContextProvider: React.FC<ProjectsProviderProps> = ({ children }) 
   const [projectData, loaded, loadError] = useProjects();
   const { dashboardNamespace } = useDashboardNamespace();
 
+  // The projects list is watch-backed. If a watch update is delayed or missed, callers relying on
+  // `waitForProject` would otherwise hang indefinitely after creating a project, so keep a direct
+  // list response around until the watch catches up for those projects.
+  const [refetchedProjects, setRefetchedProjects] = React.useState<ProjectKind[]>([]);
+  const watchedProjectsRef = React.useRef(projectData);
+  watchedProjectsRef.current = projectData;
+  const watchedProjectNamesRef = React.useRef(
+    new Set(projectData.map(({ metadata }) => metadata.name)),
+  );
+  const removedWatchedProjectNamesRef = React.useRef<Set<string>>(new Set());
+
+  React.useEffect(() => {
+    if (loaded && !loadError) {
+      const watchedNames = new Set(projectData.map(({ metadata }) => metadata.name));
+      watchedNames.forEach((name) => removedWatchedProjectNamesRef.current.delete(name));
+      watchedProjectNamesRef.current.forEach((name) => {
+        if (!watchedNames.has(name)) {
+          removedWatchedProjectNamesRef.current.add(name);
+        }
+      });
+      watchedProjectNamesRef.current = watchedNames;
+    }
+    setRefetchedProjects((current) => {
+      if (current.length === 0) {
+        return current;
+      }
+      const watchedByName = new Map(projectData.map((project) => [project.metadata.name, project]));
+      const next = current.filter((refetchedProject) => {
+        if (removedWatchedProjectNamesRef.current.has(refetchedProject.metadata.name)) {
+          return false;
+        }
+        const watchedProject = watchedByName.get(refetchedProject.metadata.name);
+        if (!watchedProject) {
+          return true;
+        }
+        // The watch is authoritative once it reports a settled phase. Until then, an Active
+        // refetched record may still be the only usable view of the project.
+        return (
+          !isActiveProject(watchedProject) &&
+          !isTerminatingProject(watchedProject) &&
+          isActiveProject(refetchedProject)
+        );
+      });
+      return next.length === current.length ? current : next;
+    });
+  }, [projectData, loaded, loadError]);
+
+  const projectList = React.useMemo(() => {
+    if (refetchedProjects.length === 0) {
+      return projectData;
+    }
+    const watchedByName = new Map(projectData.map((project) => [project.metadata.name, project]));
+    const refetchedByName = new Map(
+      refetchedProjects.map((project) => [project.metadata.name, project]),
+    );
+    const reconciledProjects = projectData.map((watchedProject) => {
+      const refetchedProject = refetchedByName.get(watchedProject.metadata.name);
+      return refetchedProject &&
+        isActiveProject(refetchedProject) &&
+        !isActiveProject(watchedProject) &&
+        !isTerminatingProject(watchedProject)
+        ? refetchedProject
+        : watchedProject;
+    });
+    const missingProjects = refetchedProjects.filter(
+      ({ metadata }) => !watchedByName.has(metadata.name),
+    );
+    if (
+      missingProjects.length === 0 &&
+      reconciledProjects.every((project, index) => project === projectData[index])
+    ) {
+      return projectData;
+    }
+    return [...reconciledProjects, ...missingProjects];
+  }, [projectData, refetchedProjects]);
+
   const { projects, modelServingProjects, nonActiveProjects } = React.useMemo(
     () =>
-      projectData.reduce<{
+      projectList.reduce<{
         projects: ProjectKind[];
         modelServingProjects: ProjectKind[];
         nonActiveProjects: ProjectKind[];
@@ -62,7 +143,7 @@ const ProjectsContextProvider: React.FC<ProjectsProviderProps> = ({ children }) 
         },
         { projects: [], modelServingProjects: [], nonActiveProjects: [] },
       ),
-    [projectData, dashboardNamespace],
+    [projectList, dashboardNamespace],
   );
 
   const projectsRef = React.useRef(projects);
@@ -143,12 +224,75 @@ const ProjectsContextProvider: React.FC<ProjectsProviderProps> = ({ children }) 
   const waitForProject = React.useCallback<ProjectsContextType['waitForProject']>(
     (projectName) =>
       new Promise((resolve) => {
+        let lastRefetchAt = Date.now();
+        let refetchInFlight = false;
         // Projects take a moment to appear in K8s due to their shell version of Namespaces
         const doCheckAgain = () => {
           setTimeout(() => {
             if (projectsRef.current.find(byName(projectName))) {
               resolve();
               return;
+            }
+            if (!refetchInFlight && Date.now() - lastRefetchAt >= PROJECT_REFETCH_INTERVAL_MS) {
+              // Fall back to repeated direct list requests so a stale/missed watch or a lagging
+              // list response cannot block the caller (e.g. the "Create project" modal) forever.
+              refetchInFlight = true;
+              lastRefetchAt = Date.now();
+              const watchedNamesAtRequest = new Set(
+                watchedProjectsRef.current.map(({ metadata }) => metadata.name),
+              );
+              getProjects()
+                .then((refetched) => {
+                  if (!isMounted.current) {
+                    return;
+                  }
+                  const watchedNamesNow = new Set(
+                    watchedProjectsRef.current.map(({ metadata }) => metadata.name),
+                  );
+                  const watchedByNameNow = new Map(
+                    watchedProjectsRef.current.map((project) => [project.metadata.name, project]),
+                  );
+                  const canRecoverProject = (name: string): boolean => {
+                    if (removedWatchedProjectNamesRef.current.has(name)) {
+                      return false;
+                    }
+                    const watchedProject = watchedByNameNow.get(name);
+                    return (
+                      !watchedProject ||
+                      (!isActiveProject(watchedProject) && !isTerminatingProject(watchedProject))
+                    );
+                  };
+                  // Ignore projects the watch removed while the request was in flight; the watch
+                  // event is newer than the list response. The poll below resolves from the
+                  // filtered context list so callers only navigate once the project is available
+                  // to route consumers.
+                  setRefetchedProjects((current) => {
+                    const nextByName = new Map<string, ProjectKind>();
+                    current.forEach((project) => {
+                      if (canRecoverProject(project.metadata.name)) {
+                        nextByName.set(project.metadata.name, project);
+                      }
+                    });
+                    refetched.forEach((project) => {
+                      if (
+                        canRecoverProject(project.metadata.name) &&
+                        (!watchedNamesAtRequest.has(project.metadata.name) ||
+                          watchedNamesNow.has(project.metadata.name))
+                      ) {
+                        nextByName.set(project.metadata.name, project);
+                      }
+                    });
+                    const next = Array.from(nextByName.values());
+                    return next.length === current.length &&
+                      next.every((project, index) => project === current[index])
+                      ? current
+                      : next;
+                  });
+                })
+                .catch(() => undefined)
+                .finally(() => {
+                  refetchInFlight = false;
+                });
             }
             if (isMounted.current) {
               doCheckAgain();
