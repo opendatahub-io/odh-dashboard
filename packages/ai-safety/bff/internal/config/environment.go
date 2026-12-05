@@ -103,6 +103,23 @@ type EnvConfig struct {
 	// When true, BFF clients return mock responses instead of making real HTTP calls.
 	MockBFFClients bool
 
+	// ─── GUARDRAILS ─────────────────────────────────────────────
+	// GuardrailsTemplateNamespace is the platform namespace holding the guardrail
+	// configuration template ConfigMaps (labeled nemo-guardrails-config=true)
+	// shipped by the trustyai-service-operator.
+	GuardrailsTemplateNamespace string
+
+	// GuardrailsDialMap is a local-development override for reaching guardrail
+	// services from a BFF running outside the cluster: it maps a guardrail
+	// service hostname (as reported in the deployment status endpoint) to an
+	// alternate dial address, typically an `oc port-forward` listener. The
+	// request URL is left untouched, so TLS SNI and certificate validation
+	// against the service serving CA keep working. Example:
+	//   GUARDRAILS_DIAL_MAP="my-guardrail.my-project.svc.cluster.local=127.0.0.1:9443"
+	// Multiple entries are comma-separated. Unset (the default) changes nothing.
+	GuardrailsDialMap map[string]string
+
+
 	// ─── DEPRECATED ─────────────────────────────────────────────
 	// The following fields are deprecated and maintained for backward compatibility
 	// Use DeploymentMode instead

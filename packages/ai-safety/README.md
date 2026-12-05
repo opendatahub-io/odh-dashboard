@@ -130,5 +130,15 @@ The following Makefile targets are used to build and push the Docker images the 
 
 For more information on how to deploy the AI Safety Studio UI, please refer to the [Mod arch UI] documentation.
 
+## Documentation
+
+- [Architecture](./docs/architecture.md) — the Guardrails UI surfaces, the
+  Kubernetes resources behind them (templates, configurations, the
+  NemoGuardrails server CR, the future AIGuardrail consumer), the server
+  creation flow (AI Gateway vs Direct), and model association.
+- [Local deployment guide](./docs/local-deployment-guide.md) and
+  [UI guide](./docs/local-deployment-guide-ui.md)
+- [Install](./docs/install.md)
+
 [Mod arch UI]: ./docs/README.md
 [contributing guidelines]: ./CONTRIBUTING.md
