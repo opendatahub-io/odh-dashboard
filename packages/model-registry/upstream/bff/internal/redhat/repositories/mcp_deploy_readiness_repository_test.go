@@ -57,6 +57,8 @@ func TestEvaluateMcpGatewayReadiness(t *testing.T) {
 		deployable bool
 		reason     models.McpDeployReadinessReason
 		wantLogErr bool
+		// wantGateways lists the extension names returned for deployable results.
+		wantGateways []string
 	}{
 		{name: "CR not found", getErr: notFound, reason: models.McpDeployReadinessOperatorNotReady},
 		{name: "read forbidden", getErr: forbidden, reason: models.McpDeployReadinessGatewayStatusUnavailable, wantLogErr: true},
@@ -67,10 +69,21 @@ func TestEvaluateMcpGatewayReadiness(t *testing.T) {
 		{name: "Ready but no availableMCPGateways field", obj: mcpLifecycleOperator("True", nil), reason: models.McpDeployReadinessNoGatewayAvailable},
 		{name: "Ready but empty gateway list", obj: mcpLifecycleOperator("True", []interface{}{}), reason: models.McpDeployReadinessNoGatewayAvailable},
 		{name: "all gateways not ready", obj: mcpLifecycleOperator("True", []interface{}{discoveredGateway("a", false, "mcps"), discoveredGateway("b", false, "mcp")}), reason: models.McpDeployReadinessNoGatewayAvailable},
-		{name: "ready gateway without listeners", obj: mcpLifecycleOperator("True", []interface{}{discoveredGateway("a", true)}), reason: models.McpDeployReadinessNoGatewayAvailable},
-		{name: "one usable gateway", obj: mcpLifecycleOperator("True", []interface{}{discoveredGateway("a", true, "mcps")}), deployable: true},
-		{name: "mixed list with one usable gateway", obj: mcpLifecycleOperator("True", []interface{}{discoveredGateway("a", false, "mcps"), discoveredGateway("b", true), discoveredGateway("c", true, "mcp-direct", "mcp-wild")}), deployable: true},
-		{name: "malformed gateway entry is skipped", obj: mcpLifecycleOperator("True", []interface{}{"not-an-object", discoveredGateway("a", true, "mcps")}), deployable: true},
+		{name: "ready gateway without listeners", obj: mcpLifecycleOperator("True", []interface{}{discoveredGateway("a", true)}), reason: models.McpDeployReadinessNoWildcardListener},
+		{name: "wildcard listener only on a gateway that is not ready", obj: mcpLifecycleOperator("True", []interface{}{discoveredGateway("a", false, "mcps"), discoveredGateway("b", true)}), reason: models.McpDeployReadinessNoWildcardListener},
+		{name: "ready gateway with only a direct listener", obj: mcpLifecycleOperator("True", []interface{}{
+			map[string]interface{}{"name": "a", "namespace": "a-ns", "ready": true, "gateway": map[string]interface{}{"name": "gw", "namespace": "gw-ns", "listeners": []interface{}{map[string]interface{}{"name": "mcp", "hostname": "mcp.example.com"}}}},
+		}), reason: models.McpDeployReadinessNoWildcardListener},
+		{name: "one usable gateway", obj: mcpLifecycleOperator("True", []interface{}{discoveredGateway("a", true, "mcps")}), deployable: true, wantGateways: []string{"a"}},
+		{name: "mixed list with one usable gateway", obj: mcpLifecycleOperator("True", []interface{}{discoveredGateway("a", false, "mcps"), discoveredGateway("b", true), discoveredGateway("c", true, "mcp-direct", "mcp-wild")}), deployable: true, wantGateways: []string{"c"}},
+		{name: "several usable gateways", obj: mcpLifecycleOperator("True", []interface{}{discoveredGateway("a", true, "mcps"), discoveredGateway("b", true, "mcp", "mcps")}), deployable: true, wantGateways: []string{"a", "b"}},
+		{name: "malformed gateway entry is skipped", obj: mcpLifecycleOperator("True", []interface{}{"not-an-object", discoveredGateway("a", true, "mcps")}), deployable: true, wantGateways: []string{"a"}},
+		{name: "entry with a non-boolean ready is skipped", obj: mcpLifecycleOperator("True", []interface{}{
+			map[string]interface{}{"name": "a", "namespace": "a-ns", "ready": "true", "gateway": map[string]interface{}{"name": "gw", "namespace": "gw-ns", "listeners": []interface{}{map[string]interface{}{"name": "mcps", "hostname": "*.mcp.local"}}}},
+		}), reason: models.McpDeployReadinessNoGatewayAvailable},
+		{name: "entry without a namespace is skipped", obj: mcpLifecycleOperator("True", []interface{}{
+			map[string]interface{}{"name": "a", "ready": true, "gateway": map[string]interface{}{"name": "gw", "namespace": "gw-ns", "listeners": []interface{}{map[string]interface{}{"name": "mcps", "hostname": "*.mcp.local"}}}},
+		}), reason: models.McpDeployReadinessNoGatewayAvailable},
 		{name: "malformed availableMCPGateways", obj: &unstructured.Unstructured{Object: map[string]interface{}{"status": map[string]interface{}{
 			"conditions":           []interface{}{map[string]interface{}{"type": "Ready", "status": "True"}},
 			"availableMCPGateways": "unexpected",
@@ -93,8 +106,49 @@ func TestEvaluateMcpGatewayReadiness(t *testing.T) {
 			} else {
 				assert.NotEmpty(t, got.Message)
 			}
+			names := make([]string, 0, len(got.Gateways))
+			for _, g := range got.Gateways {
+				names = append(names, g.Name)
+			}
+			assert.Equal(t, tt.wantGateways, nilIfEmpty(names))
 		})
 	}
+}
+
+func nilIfEmpty(s []string) []string {
+	if len(s) == 0 {
+		return nil
+	}
+	return s
+}
+
+// The gateway list keeps the extension's own namespace apart from its Gateway's, and keeps
+// only wildcard listeners: the extension's direct listener can't take per-server routes.
+func TestEvaluateMcpGatewayReadinessGateways(t *testing.T) {
+	got, err := EvaluateMcpGatewayReadiness(NewMockMCPLifecycleOperator(), nil)
+	require.NoError(t, err)
+	assert.Equal(t, []models.McpAvailableGateway{{
+		Name:      "mcp-gateway-extension",
+		Namespace: "mcp-system",
+		Gateway: models.McpGatewayTarget{
+			Name:      "mcp-gateway",
+			Namespace: "gateway-system",
+			Listeners: []models.McpGatewayListener{
+				{Name: "mcps", Hostname: "*.mcp.example.com"},
+			},
+		},
+	}}, got.Gateways)
+
+	withUnnamedListener := mcpLifecycleOperator("True", []interface{}{
+		map[string]interface{}{"name": "a", "namespace": "a-ns", "ready": true, "gateway": map[string]interface{}{
+			"name": "gw", "namespace": "gw-ns",
+			"listeners": []interface{}{map[string]interface{}{"hostname": "*.x.local"}, map[string]interface{}{"name": "mcps", "hostname": "*.mcp.local"}},
+		}},
+	})
+	got, err = EvaluateMcpGatewayReadiness(withUnnamedListener, nil)
+	require.NoError(t, err)
+	require.Len(t, got.Gateways, 1)
+	assert.Equal(t, []models.McpGatewayListener{{Name: "mcps", Hostname: "*.mcp.local"}}, got.Gateways[0].Gateway.Listeners)
 }
 
 func TestStaticMCPLifecycleOperatorReader(t *testing.T) {

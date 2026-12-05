@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 
 	"github.com/julienschmidt/httprouter"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -35,11 +36,22 @@ type mcpDeploymentRepository interface {
 	Create(ctx context.Context, client k8s.KubernetesClientInterface, namespace string, req models.McpDeploymentCreateRequest) (models.McpDeployment, error)
 	Update(ctx context.Context, client k8s.KubernetesClientInterface, namespace string, name string, req models.McpDeploymentUpdateRequest) (models.McpDeployment, error)
 	Delete(ctx context.Context, client k8s.KubernetesClientInterface, namespace string, name string) error
+	CanCreateConfigMaps(ctx context.Context, client k8s.KubernetesClientInterface, identity *k8s.RequestIdentity, namespace string) (bool, error)
+	PrerequisitesStatus(ctx context.Context, client k8s.KubernetesClientInterface, namespace string, names models.McpPrerequisiteNames) (models.McpDeployPrerequisitesStatus, error)
+	Progress(ctx context.Context, client k8s.KubernetesClientInterface, namespace string, name string) (models.McpDeploymentProgress, error)
 }
+
+// One fake cluster for every handler in mock mode, so a created server shows in the list.
+var mockMcpDeploymentRepository = sync.OnceValue(func() mcpDeploymentRepository {
+	return redhatrepos.NewMockMcpDeploymentRepository()
+})
 
 var newMcpDeploymentRepository = func(app *api.App) mcpDeploymentRepository {
 	if app == nil {
 		return redhatrepos.NewMcpDeploymentRepository(nil)
+	}
+	if app.Config().MockK8Client {
+		return mockMcpDeploymentRepository()
 	}
 	return redhatrepos.NewMcpDeploymentRepository(app.Logger())
 }
@@ -53,7 +65,7 @@ func init() {
 }
 
 func overrideMcpDeploymentList(app *api.App, buildDefault func() httprouter.Handle) httprouter.Handle {
-	if !shouldUseRedHatOverrides(app) {
+	if app == nil {
 		return buildDefault()
 	}
 
@@ -90,7 +102,7 @@ func overrideMcpDeploymentList(app *api.App, buildDefault func() httprouter.Hand
 }
 
 func overrideMcpDeploymentGet(app *api.App, buildDefault func() httprouter.Handle) httprouter.Handle {
-	if !shouldUseRedHatOverrides(app) {
+	if app == nil {
 		return buildDefault()
 	}
 
@@ -148,7 +160,7 @@ func handleMcpDeploymentError(app *api.App, w http.ResponseWriter, r *http.Reque
 }
 
 func overrideMcpDeploymentCreate(app *api.App, buildDefault func() httprouter.Handle) httprouter.Handle {
-	if !shouldUseRedHatOverrides(app) {
+	if app == nil {
 		return buildDefault()
 	}
 
@@ -176,19 +188,17 @@ func overrideMcpDeploymentCreate(app *api.App, buildDefault func() httprouter.Ha
 			return
 		}
 
-		// Enforce the MCP gateway prerequisite here as well as on the Deploy buttons, so no
-		// deploy entry point (catalog, MCP registry, or a direct API call) can skip it.
-		if mcpImageRequiresGateway(envelope.Data.Image) { //nolint:staticcheck // Deprecated helper is used until catalog metadata exists.
-			// The gateway status is read with the BFF service account, so confirm the caller
-			// may create here before revealing it, for every auth method.
-			if !requireMcpServersAccess(app, w, r, namespace, "create") {
-				return
-			}
-			readiness := evaluateMcpGatewayReadiness(r.Context(), app, gatewayReader, "namespace", namespace, "image", envelope.Data.Image)
-			if !readiness.Deployable {
-				app.Conflict(w, r, "This MCP server requires an MCP gateway. "+readiness.Message)
-				return
-			}
+		// A malformed request is a 400 whatever the gateways are, so check its shape first.
+		if err := redhatrepos.ValidateMcpDeploymentCreateRequest(envelope.Data); err != nil {
+			handleMcpDeploymentError(app, w, r, err)
+			return
+		}
+		if !checkMcpCreateGateway(app, w, r, gatewayReader, namespace, envelope.Data) {
+			return
+		}
+		createsConfigMaps := envelope.Data.GatewayRef != nil || len(envelope.Data.ConfigMaps) > 0
+		if createsConfigMaps && !requireConfigMapsCreateAccess(app, w, r, repo, client, namespace) {
+			return
 		}
 
 		result, err := repo.Create(r.Context(), client, namespace, envelope.Data)
@@ -202,6 +212,62 @@ func overrideMcpDeploymentCreate(app *api.App, buildDefault func() httprouter.Ha
 			app.ServerError(w, r, err)
 		}
 	})
+}
+
+// checkMcpCreateGateway enforces the MCP gateway prerequisite on create, so no deploy entry
+// point (catalog, MCP registry, or a direct API call) can skip it, and checks that the
+// selected gateway and listener are still available. It writes the error response and
+// returns false when the create must not go ahead.
+func checkMcpCreateGateway(
+	app *api.App,
+	w http.ResponseWriter,
+	r *http.Request,
+	gatewayReader redhatrepos.MCPLifecycleOperatorReader,
+	namespace string,
+	req models.McpDeploymentCreateRequest,
+) bool {
+	gatewayRequired := mcpImageRequiresGateway(req.Image) //nolint:staticcheck // Deprecated helper is used until catalog metadata exists.
+	if !gatewayRequired {
+		if req.GatewayRef != nil {
+			app.BadRequest(w, r, errors.New("gatewayRef is only supported for MCP servers that require an MCP gateway"))
+			return false
+		}
+		return true
+	}
+	if req.GatewayRef == nil {
+		app.BadRequest(w, r, errors.New("this MCP server requires an MCP gateway: gatewayRef is required"))
+		return false
+	}
+
+	// The gateway status is read with the BFF service account, so confirm the caller may
+	// create here before revealing it, for every auth method.
+	if !requireMcpServersAccess(app, w, r, namespace, "create") {
+		return false
+	}
+	readiness := evaluateMcpGatewayReadiness(r.Context(), app, gatewayReader, "namespace", namespace, "image", req.Image)
+	if !readiness.Deployable {
+		app.Conflict(w, r, "This MCP server requires an MCP gateway. "+readiness.Message)
+		return false
+	}
+	if !gatewayRefAvailable(readiness.Gateways, *req.GatewayRef) {
+		app.Conflict(w, r, "The selected MCP gateway or listener is no longer available.")
+		return false
+	}
+	return true
+}
+
+func gatewayRefAvailable(gateways []models.McpAvailableGateway, ref models.McpDeploymentGatewayRef) bool {
+	for _, g := range gateways {
+		if g.Name != ref.ExtensionName || g.Namespace != ref.ExtensionNamespace {
+			continue
+		}
+		for _, l := range g.Gateway.Listeners {
+			if l.Name == ref.Listener {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func overrideMcpDeploymentUpdate(app *api.App, buildDefault func() httprouter.Handle) httprouter.Handle {
@@ -258,7 +324,7 @@ func overrideMcpDeploymentUpdate(app *api.App, buildDefault func() httprouter.Ha
 
 // checkMcpImageChangeGateway enforces the MCP gateway prerequisite when an update switches
 // an existing deployment to an image that requires a gateway, so a direct PATCH cannot skip
-// the check on create. A deployment that already runs such an image keeps working: the edit
+// the check on create. Only a deployment that already has a gateway can be switched. A deployment that already runs such an image keeps working: the edit
 // form always sends the current image, and blocking other edits (for example env vars)
 // while the gateway is down would not stop anything from being deployed. It writes the
 // error response and returns false when the update must not go ahead.
@@ -290,6 +356,11 @@ func checkMcpImageChangeGateway(
 	}
 	if mcpImageRequiresGateway(current.Image) { //nolint:staticcheck // Deprecated helper is used until catalog metadata exists.
 		return true
+	}
+	// The gateway is chosen on create; an update cannot add one.
+	if current.Gateway == nil {
+		app.Conflict(w, r, "This MCP server requires an MCP gateway. This deployment has none, so deploy the server again and select a gateway.")
+		return false
 	}
 
 	readiness := evaluateMcpGatewayReadiness(r.Context(), app, gatewayReader, "namespace", namespace, "name", name, "image", *image)

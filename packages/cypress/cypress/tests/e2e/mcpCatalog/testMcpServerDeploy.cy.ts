@@ -91,6 +91,9 @@ describe('MCP Server Deploy from Catalog', () => {
       cy.step('Submit the deployment');
       mcpDeployModal.findSubmitButton().should('be.enabled').click();
 
+      cy.step('Open the deployments page from the deployment complete view');
+      mcpDeployModal.findViewDeploymentsButton().should('be.visible').click();
+
       cy.step('Verify redirect to MCP deployments page after deploy');
       mcpDeploymentsPage.findProjectSelectorToggle().should('be.visible');
 

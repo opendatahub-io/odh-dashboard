@@ -8,16 +8,15 @@ import {
   POLL_INTERVAL,
 } from 'mod-arch-core';
 import { McpServerDeployReadiness } from '~/odh/types/mcpDeploymentTypes';
+import { McpDeployForbiddenError } from '~/odh/utils/mcpDeployErrors';
 
 /**
- * Fetches MCP deploy readiness and, while the server is not deployable (or the check fails),
- * re-checks on an interval, so Deploy becomes available without a page reload once an
- * administrator sets up the missing prerequisite. Deployable results are not polled.
+ * Fetches MCP deploy readiness and re-checks it on an interval while the answer can change
+ * what the user sees: while an MCP gateway is required (so gateways added or removed by an
+ * administrator show up without a reload), while the server is not deployable, or after a
+ * failed check. Images that need nothing are not polled.
  *
  * Pass a memoized `fetchReadiness`, or `undefined` while its inputs are not ready.
- *
- * @deprecated RHOAI 3.6 stopgap: the BFF hardcodes which server needs an MCP gateway.
- * Replace with catalog metadata that declares deploy prerequisites.
  */
 const usePolledMcpDeployReadiness = (
   fetchReadiness: ((opts: APIOptions) => Promise<McpServerDeployReadiness>) | undefined,
@@ -33,13 +32,14 @@ const usePolledMcpDeployReadiness = (
       return fetchReadiness(opts).then(
         (readiness) => {
           if (!opts.signal?.aborted) {
-            setShouldPoll(!readiness.deployable);
+            setShouldPoll(readiness.gatewayRequired || !readiness.deployable);
           }
           return readiness;
         },
         (error) => {
           if (!opts.signal?.aborted) {
-            setShouldPoll(true);
+            // A refusal for lack of permission won't change by asking again.
+            setShouldPoll(!(error instanceof McpDeployForbiddenError));
           }
           throw error;
         },

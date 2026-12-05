@@ -94,6 +94,19 @@ func operatorWithoutGateways(t *testing.T) *unstructured.Unstructured {
 	return obj
 }
 
+func operatorWithoutWildcardListener(t *testing.T) *unstructured.Unstructured {
+	t.Helper()
+	obj := redhatrepos.NewMockMCPLifecycleOperator()
+	require.NoError(t, unstructured.SetNestedSlice(obj.Object, []interface{}{map[string]interface{}{
+		"name": "mcp-gateway-extension", "namespace": "mcp-system", "ready": true,
+		"gateway": map[string]interface{}{
+			"name": "mcp-gateway", "namespace": "gateway-system",
+			"listeners": []interface{}{map[string]interface{}{"name": "mcp", "hostname": "mcp.example.com"}},
+		},
+	}}, "status", "availableMCPGateways"))
+	return obj
+}
+
 func operatorNotReady(t *testing.T) *unstructured.Unstructured {
 	t.Helper()
 	obj := redhatrepos.NewMockMCPLifecycleOperator()
@@ -160,6 +173,12 @@ func TestMcpDeployReadiness(t *testing.T) {
 			gatewayRequired: true, reason: models.McpDeployReadinessNoGatewayAvailable, wantReads: 1, wantChecks: []string{"create team-ns"},
 		},
 		{
+			name:            "OpenShift image with a gateway that has no wildcard listener",
+			query:           url.Values{"image": {openShiftMcpServerTestImage}},
+			reader:          &countingOperatorReader{obj: operatorWithoutWildcardListener(t)},
+			gatewayRequired: true, reason: models.McpDeployReadinessNoWildcardListener, wantReads: 1, wantChecks: []string{"create team-ns"},
+		},
+		{
 			name:            "OpenShift image with the operator not ready",
 			query:           url.Values{"image": {openShiftMcpServerTestImage}},
 			reader:          &countingOperatorReader{obj: operatorNotReady(t)},
@@ -194,6 +213,14 @@ func TestMcpDeployReadiness(t *testing.T) {
 			assert.Equal(t, tt.reason, envelope.Data.Reason)
 			assert.Equal(t, tt.wantReads, tt.reader.calls.Load())
 			assert.Equal(t, tt.wantChecks, client.recordedChecks())
+			if tt.deployable && tt.gatewayRequired {
+				require.Len(t, envelope.Data.Gateways, 1)
+				assert.Equal(t, "mcp-gateway-extension", envelope.Data.Gateways[0].Name)
+				assert.Equal(t, "mcp-system", envelope.Data.Gateways[0].Namespace)
+				assert.Equal(t, []models.McpGatewayListener{{Name: "mcps", Hostname: "*.mcp.example.com"}}, envelope.Data.Gateways[0].Gateway.Listeners)
+			} else {
+				assert.Empty(t, envelope.Data.Gateways)
+			}
 		})
 	}
 }
@@ -247,46 +274,97 @@ func TestMcpDeployReadinessErrors(t *testing.T) {
 	}
 }
 
+// mockGatewayRef selects the gateway and wildcard listener of NewMockMCPLifecycleOperator.
+const mockGatewayRef = `"gatewayRef":{"extensionName":"mcp-gateway-extension","extensionNamespace":"mcp-system","listener":"mcps"}`
+
+const (
+	gatewayRequiredMessage    = "This MCP server requires an MCP gateway."
+	gatewayUnavailableMessage = "The selected MCP gateway or listener is no longer available."
+)
+
 func TestMcpDeploymentCreateGatewayGate(t *testing.T) {
 	tests := []struct {
-		name       string
-		body       string
-		reader     *countingOperatorReader
-		allow      bool
-		status     int
-		wantCreate bool
-		wantReads  int32
-		wantChecks []string
+		name        string
+		body        string
+		reader      *countingOperatorReader
+		allow       bool
+		status      int
+		wantMessage string
+		wantCreate  bool
+		wantReads   int32
+		wantChecks  []string
 	}{
 		{
-			name:   "OpenShift image without a gateway is rejected",
+			name:   "OpenShift image without a gateway selection is rejected without reading the CR",
 			body:   `{"data":{"image":"` + openShiftMcpServerTestImage + `"}}`,
+			reader: &countingOperatorReader{err: errors.New("must not be called")},
+			allow:  true, status: http.StatusBadRequest, wantMessage: "gatewayRef is required",
+		},
+		{
+			name:   "a gateway selection with an empty field is a bad request, whatever the gateways are",
+			body:   `{"data":{"image":"` + openShiftMcpServerTestImage + `","gatewayRef":{"extensionName":"","extensionNamespace":"mcp-system","listener":"mcps"}}}`,
+			reader: &countingOperatorReader{err: errors.New("must not be called")},
+			allow:  true, status: http.StatusBadRequest, wantMessage: "gatewayRef needs extensionName, extensionNamespace and listener",
+		},
+		{
+			name:   "a missing image is reported before the gateway selection",
+			body:   `{"data":{` + mockGatewayRef + `}}`,
+			reader: &countingOperatorReader{err: errors.New("must not be called")},
+			allow:  true, status: http.StatusBadRequest, wantMessage: "image is required",
+		},
+		{
+			name:   "OpenShift image without a gateway is rejected",
+			body:   `{"data":{"image":"` + openShiftMcpServerTestImage + `",` + mockGatewayRef + `}}`,
 			reader: &countingOperatorReader{obj: operatorWithoutGateways(t)},
-			allow:  true, status: http.StatusConflict, wantReads: 1, wantChecks: []string{"create team-ns"},
+			allow:  true, status: http.StatusConflict, wantMessage: gatewayRequiredMessage, wantReads: 1, wantChecks: []string{"create team-ns"},
 		},
 		{
 			name:   "renamed registration of the OpenShift image with the operator not ready is rejected",
-			body:   `{"data":{"registryServer":"io.example/renamed-copy","image":"` + openShiftMcpServerTestImage + `"}}`,
+			body:   `{"data":{"registryServer":"io.example/renamed-copy","image":"` + openShiftMcpServerTestImage + `",` + mockGatewayRef + `}}`,
 			reader: &countingOperatorReader{obj: operatorNotReady(t)},
-			allow:  true, status: http.StatusConflict, wantReads: 1, wantChecks: []string{"create team-ns"},
+			allow:  true, status: http.StatusConflict, wantMessage: gatewayRequiredMessage, wantReads: 1, wantChecks: []string{"create team-ns"},
 		},
 		{
 			name:   "OpenShift image is rejected when the gateway status cannot be read",
-			body:   `{"data":{"image":"` + openShiftMcpServerTestImage + `"}}`,
+			body:   `{"data":{"image":"` + openShiftMcpServerTestImage + `",` + mockGatewayRef + `}}`,
 			reader: &countingOperatorReader{err: errors.New("forbidden")},
-			allow:  true, status: http.StatusConflict, wantReads: 1, wantChecks: []string{"create team-ns"},
+			allow:  true, status: http.StatusConflict, wantMessage: gatewayRequiredMessage, wantReads: 1, wantChecks: []string{"create team-ns"},
+		},
+		{
+			name:   "a listener the gateway does not have is rejected",
+			body:   `{"data":{"image":"` + openShiftMcpServerTestImage + `","gatewayRef":{"extensionName":"mcp-gateway-extension","extensionNamespace":"mcp-system","listener":"gone"}}}`,
+			reader: &countingOperatorReader{obj: redhatrepos.NewMockMCPLifecycleOperator()},
+			allow:  true, status: http.StatusConflict, wantMessage: gatewayUnavailableMessage, wantReads: 1, wantChecks: []string{"create team-ns"},
+		},
+		{
+			name:   "the extension's direct listener is rejected",
+			body:   `{"data":{"image":"` + openShiftMcpServerTestImage + `","gatewayRef":{"extensionName":"mcp-gateway-extension","extensionNamespace":"mcp-system","listener":"mcp"}}}`,
+			reader: &countingOperatorReader{obj: redhatrepos.NewMockMCPLifecycleOperator()},
+			allow:  true, status: http.StatusConflict, wantMessage: gatewayUnavailableMessage, wantReads: 1, wantChecks: []string{"create team-ns"},
+		},
+		{
+			name:   "the Gateway's namespace in place of the extension's is rejected",
+			body:   `{"data":{"image":"` + openShiftMcpServerTestImage + `","gatewayRef":{"extensionName":"mcp-gateway-extension","extensionNamespace":"gateway-system","listener":"mcps"}}}`,
+			reader: &countingOperatorReader{obj: redhatrepos.NewMockMCPLifecycleOperator()},
+			allow:  true, status: http.StatusConflict, wantMessage: gatewayUnavailableMessage, wantReads: 1, wantChecks: []string{"create team-ns"},
+		},
+		{
+			name:   "OpenShift image with an available gateway is created",
+			body:   `{"data":{"image":"` + openShiftMcpServerTestImage + `",` + mockGatewayRef + `}}`,
+			reader: &countingOperatorReader{obj: redhatrepos.NewMockMCPLifecycleOperator()},
+			allow:  true, status: http.StatusCreated, wantCreate: true, wantReads: 1, wantChecks: []string{"create team-ns"},
+		},
+		{
+			name:   "other image with a gateway selection is rejected without reading the CR",
+			body:   `{"data":{"image":"quay.io/example/other:1.0",` + mockGatewayRef + `}}`,
+			reader: &countingOperatorReader{err: errors.New("must not be called")},
+			allow:  true, status: http.StatusBadRequest, wantMessage: "gatewayRef is only supported for MCP servers that require an MCP gateway",
 		},
 		{
 			name:   "other image registered under the OpenShift server name is created without reading the CR",
 			body:   `{"data":{"registryServer":"` + openShiftMcpServerCatalogName + `","image":"quay.io/example/other:1.0"}}`,
 			reader: &countingOperatorReader{err: errors.New("must not be called")},
 			allow:  true, status: http.StatusCreated, wantCreate: true,
-		},
-		{
-			name:   "OpenShift image with a usable gateway is created",
-			body:   `{"data":{"image":"` + openShiftMcpServerTestImage + `"}}`,
-			reader: &countingOperatorReader{obj: redhatrepos.NewMockMCPLifecycleOperator()},
-			allow:  true, status: http.StatusCreated, wantCreate: true, wantReads: 1, wantChecks: []string{"create team-ns"},
 		},
 		{
 			name:   "other server is created without reading the CR",
@@ -296,7 +374,7 @@ func TestMcpDeploymentCreateGatewayGate(t *testing.T) {
 		},
 		{
 			name:   "OpenShift image for a caller who cannot create does not reveal the gateway status",
-			body:   `{"data":{"image":"` + openShiftMcpServerTestImage + `"}}`,
+			body:   `{"data":{"image":"` + openShiftMcpServerTestImage + `",` + mockGatewayRef + `}}`,
 			reader: &countingOperatorReader{obj: operatorWithoutGateways(t)},
 			allow:  false, status: http.StatusForbidden, wantChecks: []string{"create team-ns"},
 		},
@@ -305,9 +383,11 @@ func TestMcpDeploymentCreateGatewayGate(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var creates atomic.Int32
+			var gotRef *models.McpDeploymentGatewayRef
 			withMcpDeploymentRepo(t, &mockMcpDeploymentRepo{
 				createFn: func(_ context.Context, _ k8s.KubernetesClientInterface, namespace string, req models.McpDeploymentCreateRequest) (models.McpDeployment, error) {
 					creates.Add(1)
+					gotRef = req.GatewayRef
 					return models.McpDeployment{Name: "mcp-test", Namespace: namespace, Image: req.Image}, nil
 				},
 			})
@@ -319,10 +399,13 @@ func TestMcpDeploymentCreateGatewayGate(t *testing.T) {
 			handler.ServeHTTP(rr, req)
 
 			require.Equal(t, tt.status, rr.Code, rr.Body.String())
-			if tt.status == http.StatusConflict {
-				assert.Contains(t, rr.Body.String(), "This MCP server requires an MCP gateway.")
+			if tt.wantMessage != "" {
+				assert.Contains(t, rr.Body.String(), tt.wantMessage)
 			}
 			assert.Equal(t, tt.wantCreate, creates.Load() == 1)
+			if tt.wantCreate && strings.Contains(tt.body, "gatewayRef") {
+				assert.Equal(t, &models.McpDeploymentGatewayRef{ExtensionName: "mcp-gateway-extension", ExtensionNamespace: "mcp-system", Listener: "mcps"}, gotRef)
+			}
 			assert.Equal(t, tt.wantReads, tt.reader.calls.Load())
 			assert.Equal(t, tt.wantChecks, client.recordedChecks())
 		})
@@ -341,50 +424,183 @@ func TestMcpDeploymentCreateGatewayGateAccessCheckError(t *testing.T) {
 	handler, _ := newMcpDeployGateTestAppWithClient(t, reader, &mcpServersAccessKubeClient{checkErr: errors.New("SSAR failed")})
 
 	req := httptest.NewRequest(http.MethodPost, api.McpDeploymentListPath+"?namespace=team-ns",
-		strings.NewReader(`{"data":{"image":"`+openShiftMcpServerTestImage+`"}}`))
+		strings.NewReader(`{"data":{"image":"`+openShiftMcpServerTestImage+`",`+mockGatewayRef+`}}`))
 	req.Header.Set("Content-Type", "application/json")
 	rr := httptest.NewRecorder()
 	handler.ServeHTTP(rr, req)
 
-	assert.Equal(t, http.StatusForbidden, rr.Code, rr.Body.String())
+	// A check that could not be made is not a denial, so it is not reported as 403.
+	assert.Equal(t, http.StatusInternalServerError, rr.Code, rr.Body.String())
 	assert.Zero(t, creates.Load(), "nothing must be created")
 	assert.Zero(t, reader.calls.Load(), "the gateway status must not be read")
 }
 
-func TestMcpDeploymentUpdateGatewayGate(t *testing.T) {
+// With internal auth the BFF creates objects with its own service account, so it checks the
+// user's permission on ConfigMaps before creating the gateway ConfigMap.
+func TestMcpDeploymentCreateChecksConfigMapAccessForInternalAuth(t *testing.T) {
+	tests := []struct {
+		name       string
+		allowed    bool
+		checkErr   error
+		status     int
+		wantCreate bool
+	}{
+		{name: "allowed", allowed: true, status: http.StatusCreated, wantCreate: true},
+		{name: "denied", allowed: false, status: http.StatusForbidden},
+		{name: "check fails", checkErr: errors.New("SAR failed"), status: http.StatusInternalServerError},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var creates atomic.Int32
+			var checkedNamespace string
+			withMcpDeploymentRepo(t, &mockMcpDeploymentRepo{
+				createFn: func(_ context.Context, _ k8s.KubernetesClientInterface, namespace string, req models.McpDeploymentCreateRequest) (models.McpDeployment, error) {
+					creates.Add(1)
+					return models.McpDeployment{Name: "mcp-test", Namespace: namespace, Image: req.Image}, nil
+				},
+				canCreateConfigMapsFn: func(_ context.Context, _ *k8s.RequestIdentity, namespace string) (bool, error) {
+					checkedNamespace = namespace
+					return tt.allowed, tt.checkErr
+				},
+			})
+			original := newMcpLifecycleOperatorReader
+			newMcpLifecycleOperatorReader = func(*api.App) redhatrepos.MCPLifecycleOperatorReader {
+				return &countingOperatorReader{obj: redhatrepos.NewMockMCPLifecycleOperator()}
+			}
+			t.Cleanup(func() { newMcpLifecycleOperatorReader = original })
+			app := api.NewTestApp(
+				config.EnvConfig{AuthMethod: config.AuthMethodInternal, DeploymentMode: config.DeploymentModeFederated},
+				noopLogger(),
+				&mcpServersAccessKubeFactory{client: &mcpServersAccessKubeClient{allow: true}},
+				nil,
+			)
+
+			req := httptest.NewRequest(http.MethodPost, api.McpDeploymentListPath+"?namespace=team-ns",
+				strings.NewReader(`{"data":{"image":"`+openShiftMcpServerTestImage+`",`+mockGatewayRef+`}}`))
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("kubeflow-userid", "test-user")
+			rr := httptest.NewRecorder()
+			app.Routes().ServeHTTP(rr, req)
+
+			assert.Equal(t, tt.status, rr.Code, rr.Body.String())
+			assert.Equal(t, tt.wantCreate, creates.Load() == 1)
+			assert.Equal(t, "team-ns", checkedNamespace)
+		})
+	}
+}
+
+// A server that needs no gateway still has its ConfigMaps created by the BFF, so the
+// ConfigMap permission check runs for it too, and only when it asks for ConfigMaps.
+func TestMcpDeploymentCreateChecksConfigMapAccessForConfigMapsWithoutGateway(t *testing.T) {
 	const otherImage = "quay.io/example/other:1.0"
 	tests := []struct {
-		name         string
-		currentImage string
-		body         string
-		reader       *countingOperatorReader
-		allow        bool
-		status       int
-		wantUpdate   bool
-		wantGets     int32
-		wantReads    int32
-		wantChecks   []string
+		name       string
+		body       string
+		allowed    bool
+		status     int
+		wantCreate bool
+		wantChecks int32
 	}{
 		{
-			name:         "switching to the OpenShift image without a gateway is rejected",
-			currentImage: otherImage,
-			body:         `{"data":{"image":"` + openShiftMcpServerTestImage + `"}}`,
-			reader:       &countingOperatorReader{obj: operatorWithoutGateways(t)},
-			allow:        true, status: http.StatusConflict, wantGets: 1, wantReads: 1, wantChecks: []string{"patch team-ns"},
+			name:       "configMaps allowed",
+			body:       `{"data":{"image":"` + otherImage + `","configMaps":[{"name":"server-config","data":{"config.toml":"x"}}]}}`,
+			allowed:    true,
+			status:     http.StatusCreated,
+			wantCreate: true,
+			wantChecks: 1,
 		},
 		{
-			name:         "switching to the OpenShift image is rejected when the gateway status cannot be read",
-			currentImage: otherImage,
-			body:         `{"data":{"image":"` + openShiftMcpServerTestImage + `"}}`,
-			reader:       &countingOperatorReader{err: errors.New("forbidden")},
-			allow:        true, status: http.StatusConflict, wantGets: 1, wantReads: 1, wantChecks: []string{"patch team-ns"},
+			name:       "configMaps denied",
+			body:       `{"data":{"image":"` + otherImage + `","configMaps":[{"name":"server-config","data":{"config.toml":"x"}}]}}`,
+			status:     http.StatusForbidden,
+			wantChecks: 1,
 		},
 		{
-			name:         "switching to the OpenShift image with a usable gateway is allowed",
+			name:       "no configMaps",
+			body:       `{"data":{"image":"` + otherImage + `"}}`,
+			status:     http.StatusCreated,
+			wantCreate: true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var creates, checks atomic.Int32
+			withMcpDeploymentRepo(t, &mockMcpDeploymentRepo{
+				createFn: func(_ context.Context, _ k8s.KubernetesClientInterface, namespace string, req models.McpDeploymentCreateRequest) (models.McpDeployment, error) {
+					creates.Add(1)
+					return models.McpDeployment{Name: "mcp-test", Namespace: namespace, Image: req.Image}, nil
+				},
+				canCreateConfigMapsFn: func(_ context.Context, _ *k8s.RequestIdentity, _ string) (bool, error) {
+					checks.Add(1)
+					return tt.allowed, nil
+				},
+			})
+			app := api.NewTestApp(
+				config.EnvConfig{AuthMethod: config.AuthMethodInternal, DeploymentMode: config.DeploymentModeFederated},
+				noopLogger(),
+				&mcpServersAccessKubeFactory{client: &mcpServersAccessKubeClient{allow: true}},
+				nil,
+			)
+
+			req := httptest.NewRequest(http.MethodPost, api.McpDeploymentListPath+"?namespace=team-ns", strings.NewReader(tt.body))
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("kubeflow-userid", "test-user")
+			rr := httptest.NewRecorder()
+			app.Routes().ServeHTTP(rr, req)
+
+			assert.Equal(t, tt.status, rr.Code, rr.Body.String())
+			assert.Equal(t, tt.wantCreate, creates.Load() == 1)
+			assert.Equal(t, tt.wantChecks, checks.Load())
+		})
+	}
+}
+
+func TestMcpDeploymentUpdateGatewayGate(t *testing.T) {
+	const otherImage = "quay.io/example/other:1.0"
+	withGateway := &models.McpDeploymentGateway{Provider: "kuadrant", ConfigRef: "mcp-test-gateway-1a2b"}
+	tests := []struct {
+		name           string
+		currentImage   string
+		currentGateway *models.McpDeploymentGateway
+		body           string
+		reader         *countingOperatorReader
+		allow          bool
+		status         int
+		wantUpdate     bool
+		wantGets       int32
+		wantReads      int32
+		wantChecks     []string
+	}{
+		{
+			name:         "switching a deployment without a gateway to the OpenShift image is rejected",
 			currentImage: otherImage,
 			body:         `{"data":{"image":"` + openShiftMcpServerTestImage + `"}}`,
-			reader:       &countingOperatorReader{obj: redhatrepos.NewMockMCPLifecycleOperator()},
-			allow:        true, status: http.StatusOK, wantUpdate: true, wantGets: 1, wantReads: 1, wantChecks: []string{"patch team-ns"},
+			reader:       &countingOperatorReader{err: errors.New("must not be called")},
+			allow:        true, status: http.StatusConflict, wantGets: 1, wantChecks: []string{"patch team-ns"},
+		},
+		{
+			name:           "switching to the OpenShift image without an available gateway is rejected",
+			currentImage:   otherImage,
+			currentGateway: withGateway,
+			body:           `{"data":{"image":"` + openShiftMcpServerTestImage + `"}}`,
+			reader:         &countingOperatorReader{obj: operatorWithoutGateways(t)},
+			allow:          true, status: http.StatusConflict, wantGets: 1, wantReads: 1, wantChecks: []string{"patch team-ns"},
+		},
+		{
+			name:           "switching to the OpenShift image is rejected when the gateway status cannot be read",
+			currentImage:   otherImage,
+			currentGateway: withGateway,
+			body:           `{"data":{"image":"` + openShiftMcpServerTestImage + `"}}`,
+			reader:         &countingOperatorReader{err: errors.New("forbidden")},
+			allow:          true, status: http.StatusConflict, wantGets: 1, wantReads: 1, wantChecks: []string{"patch team-ns"},
+		},
+		{
+			name:           "switching a deployment with a gateway to the OpenShift image is allowed",
+			currentImage:   otherImage,
+			currentGateway: withGateway,
+			body:           `{"data":{"image":"` + openShiftMcpServerTestImage + `"}}`,
+			reader:         &countingOperatorReader{obj: redhatrepos.NewMockMCPLifecycleOperator()},
+			allow:          true, status: http.StatusOK, wantUpdate: true, wantGets: 1, wantReads: 1, wantChecks: []string{"patch team-ns"},
 		},
 		{
 			name:         "switching to the OpenShift image for a caller who cannot update does not reveal the gateway status",
@@ -422,7 +638,7 @@ func TestMcpDeploymentUpdateGatewayGate(t *testing.T) {
 			withMcpDeploymentRepo(t, &mockMcpDeploymentRepo{
 				getFn: func(_ context.Context, _ k8s.KubernetesClientInterface, namespace, name string) (models.McpDeployment, error) {
 					gets.Add(1)
-					return models.McpDeployment{Name: name, Namespace: namespace, Image: tt.currentImage}, nil
+					return models.McpDeployment{Name: name, Namespace: namespace, Image: tt.currentImage, Gateway: tt.currentGateway}, nil
 				},
 				updateFn: func(_ context.Context, _ k8s.KubernetesClientInterface, namespace, name string, _ models.McpDeploymentUpdateRequest) (models.McpDeployment, error) {
 					updates.Add(1)
@@ -438,7 +654,7 @@ func TestMcpDeploymentUpdateGatewayGate(t *testing.T) {
 
 			require.Equal(t, tt.status, rr.Code, rr.Body.String())
 			if tt.status == http.StatusConflict {
-				assert.Contains(t, rr.Body.String(), "This MCP server requires an MCP gateway.")
+				assert.Contains(t, rr.Body.String(), gatewayRequiredMessage)
 			}
 			assert.Equal(t, tt.wantUpdate, updates.Load() == 1)
 			assert.Equal(t, tt.wantGets, gets.Load())
@@ -491,7 +707,10 @@ func TestMcpDeploymentUpdateGatewayGateChecksPatchVerb(t *testing.T) {
 			var updates atomic.Int32
 			withMcpDeploymentRepo(t, &mockMcpDeploymentRepo{
 				getFn: func(_ context.Context, _ k8s.KubernetesClientInterface, namespace, name string) (models.McpDeployment, error) {
-					return models.McpDeployment{Name: name, Namespace: namespace, Image: "quay.io/example/other:1.0"}, nil
+					return models.McpDeployment{
+						Name: name, Namespace: namespace, Image: "quay.io/example/other:1.0",
+						Gateway: &models.McpDeploymentGateway{Provider: "kuadrant", ConfigRef: "mcp-test-gateway-1a2b"},
+					}, nil
 				},
 				updateFn: func(_ context.Context, _ k8s.KubernetesClientInterface, namespace, name string, _ models.McpDeploymentUpdateRequest) (models.McpDeployment, error) {
 					updates.Add(1)

@@ -2,7 +2,7 @@ package models
 
 import corev1 "k8s.io/api/core/v1"
 
-// MCPServer represents the mcp.x-k8s.io/v1alpha1 MCPServer Custom Resource.
+// MCPServer represents the mcp.x-k8s.io/v1beta1 MCPServer Custom Resource.
 type MCPServer struct {
 	APIVersion string        `json:"apiVersion"`
 	Kind       string        `json:"kind"`
@@ -20,6 +20,14 @@ type MCPServerSpec struct {
 	Source  MCPSourceSpec   `json:"source"`
 	Config  MCPConfigSpec   `json:"config"`
 	Runtime *MCPRuntimeSpec `json:"runtime,omitempty"`
+	Gateway *MCPGatewaySpec `json:"gateway,omitempty"`
+}
+
+// MCPGatewaySpec names the gateway integration that registers the server and the
+// ConfigMap in the server's namespace that holds its provider-specific settings.
+type MCPGatewaySpec struct {
+	Provider  string `json:"provider"`
+	ConfigRef string `json:"configRef,omitempty"`
 }
 
 type MCPSourceSpec struct {
@@ -78,4 +86,13 @@ type MCPServerConversionResult struct {
 	EnvComments     []string    `json:"envComments,omitempty"`
 	OptionalEnvVars []MCPEnvVar `json:"optionalEnvVars,omitempty"`
 	PrereqComments  []string    `json:"prereqComments,omitempty"`
+	// EnvironmentVariables is one entry per variable the user sets in the MCPServer's env,
+	// merged from the catalog entry's three lists by the rules the env was built with.
+	// Variables a Secret or ConfigMap key supplies are not in it.
+	EnvironmentVariables []McpEnvVarMetadata `json:"environmentVariables"`
+}
+
+// MCPServerConversionMetadata is what the converter says about the MCPServer it returns.
+type MCPServerConversionMetadata struct {
+	EnvironmentVariables []McpEnvVarMetadata `json:"environmentVariables"`
 }

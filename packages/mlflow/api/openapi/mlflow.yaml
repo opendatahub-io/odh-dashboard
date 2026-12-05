@@ -1834,7 +1834,7 @@ components:
       properties:
         apiVersion:
           type: string
-          example: mcp.x-k8s.io/v1alpha1
+          example: mcp.x-k8s.io/v1beta1
         kind:
           type: string
           example: MCPServer

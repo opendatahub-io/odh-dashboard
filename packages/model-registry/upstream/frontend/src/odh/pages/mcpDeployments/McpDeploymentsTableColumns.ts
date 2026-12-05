@@ -43,7 +43,12 @@ export const getMcpDeploymentColumns = (
   {
     field: 'status',
     label: 'Status',
-    sortable: (a, b) => getStatusSortWeight(a.conditions) - getStatusSortWeight(b.conditions),
+    sortable: (a, b) => {
+      const now = Date.now();
+      const weight = ({ conditions, creationTimestamp }: McpDeployment) =>
+        getStatusSortWeight(conditions, { creationTimestamp, now });
+      return weight(a) - weight(b);
+    },
     width: 15,
   },
   {

@@ -2,6 +2,8 @@ package helper
 
 import (
 	"encoding/json"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/kubeflow/hub/ui/bff/internal/models"
@@ -24,7 +26,7 @@ func TestConvertToMCPServer_Basic(t *testing.T) {
 	})
 
 	cr := result.MCPServer
-	assert.Equal(t, "mcp.x-k8s.io/v1alpha1", cr.APIVersion)
+	assert.Equal(t, "mcp.x-k8s.io/v1beta1", cr.APIVersion)
 	assert.Equal(t, "MCPServer", cr.Kind)
 	assert.Equal(t, "my-server", cr.Metadata.Name)
 	assert.Empty(t, cr.Metadata.Namespace)
@@ -111,11 +113,287 @@ func TestConvertToMCPServer_OptionalEnvVars(t *testing.T) {
 
 	result := ConvertToMCPServer(metadata, ConversionOptions{Name: "opt-test", ContainerImage: "img:v1"})
 
-	assert.Len(t, result.OptionalEnvVars, 2)
-	assert.Equal(t, "LOG_LEVEL", result.OptionalEnvVars[0].Name)
-	assert.Equal(t, "info", result.OptionalEnvVars[0].Value)
-	assert.Equal(t, "TIMEOUT", result.OptionalEnvVars[1].Name)
-	assert.Equal(t, "<TIMEOUT>", result.OptionalEnvVars[1].Value)
+	// A default is written into the CR; an optional variable without one is left out.
+	assert.Equal(t, []models.MCPEnvVar{{Name: "LOG_LEVEL", Value: "info"}}, result.MCPServer.Spec.Config.Env)
+	assert.Equal(t, []models.MCPEnvVar{{Name: "TIMEOUT", Value: "<TIMEOUT>"}}, result.OptionalEnvVars)
+}
+
+// The catalog lists a server's variables in three places that are written by hand and can
+// disagree. The CR has to match the prerequisites the user is shown.
+func TestConvertToMCPServer_MergesTheVariableLists(t *testing.T) {
+	tests := []struct {
+		name     string
+		metadata models.McpRuntimeMetadata
+		want     []models.MCPEnvVar
+	}{
+		{
+			name: "a required variable with a default gets the default",
+			metadata: models.McpRuntimeMetadata{
+				RequiredEnvironmentVariables: []models.McpEnvVarMetadata{
+					{Name: "HOME", Description: "Home directory", DefaultValue: ptr("/tmp")},
+				},
+			},
+			want: []models.MCPEnvVar{{Name: "HOME", Value: "/tmp"}},
+		},
+		{
+			name: "a variable only in the prerequisites list is used",
+			metadata: models.McpRuntimeMetadata{
+				Prerequisites: &models.McpPrerequisites{
+					EnvironmentVariables: []models.McpEnvVarMetadata{
+						{Name: "FASTMCP_HOST", Description: "Bind address", Required: ptr(true), DefaultValue: ptr("0.0.0.0")},
+						{Name: "FASTMCP_TRANSPORT", Description: "Transport", Required: ptr(true)},
+						{Name: "PROXY_URL", Description: "Proxy"},
+					},
+				},
+			},
+			want: []models.MCPEnvVar{
+				{Name: "FASTMCP_HOST", Value: "0.0.0.0"},
+				{Name: "FASTMCP_TRANSPORT", Value: "<FASTMCP_TRANSPORT>"},
+			},
+		},
+		{
+			name: "the prerequisites list decides when the lists disagree",
+			metadata: models.McpRuntimeMetadata{
+				RequiredEnvironmentVariables: []models.McpEnvVarMetadata{
+					{Name: "DB_HOST", Description: "Host", Required: ptr(true)},
+					{Name: "DB_NAME", Description: "Database"},
+				},
+				OptionalEnvironmentVariables: []models.McpEnvVarMetadata{
+					{Name: "TRANSPORT", Description: "Transport"},
+				},
+				Prerequisites: &models.McpPrerequisites{
+					EnvironmentVariables: []models.McpEnvVarMetadata{
+						{Name: "DB_HOST", Description: "Host", Required: ptr(true)},
+						{Name: "DB_NAME", Description: "Database", Required: ptr(false)},
+						{Name: "TRANSPORT", Description: "Transport", Required: ptr(true)},
+					},
+				},
+			},
+			want: []models.MCPEnvVar{
+				{Name: "DB_HOST", Value: "<DB_HOST>"},
+				{Name: "TRANSPORT", Value: "<TRANSPORT>"},
+			},
+		},
+		{
+			name: "an entry's own flag decides when the prerequisites list does not have it",
+			metadata: models.McpRuntimeMetadata{
+				RequiredEnvironmentVariables: []models.McpEnvVarMetadata{
+					{Name: "NOT_REALLY", Description: "In the required list, flagged optional", Required: ptr(false)},
+				},
+				OptionalEnvironmentVariables: []models.McpEnvVarMetadata{
+					{Name: "REALLY", Description: "In the optional list, flagged required", Required: ptr(true)},
+				},
+			},
+			want: []models.MCPEnvVar{{Name: "REALLY", Value: "<REALLY>"}},
+		},
+		{
+			name: "a prerequisites entry that leaves the flag out does not make a variable optional",
+			metadata: models.McpRuntimeMetadata{
+				RequiredEnvironmentVariables: []models.McpEnvVarMetadata{
+					{Name: "API_KEY", Description: "Key"},
+					{Name: "REGION", Description: "Region", Required: ptr(false)},
+				},
+				Prerequisites: &models.McpPrerequisites{
+					EnvironmentVariables: []models.McpEnvVarMetadata{
+						{Name: "API_KEY", Description: "Key for the upstream API"},
+						{Name: "REGION", Description: "Region"},
+					},
+				},
+			},
+			want: []models.MCPEnvVar{{Name: "API_KEY", Value: "<API_KEY>"}},
+		},
+		{
+			name: "an empty default is no default",
+			metadata: models.McpRuntimeMetadata{
+				RequiredEnvironmentVariables: []models.McpEnvVarMetadata{
+					{Name: "API_TOKEN", Description: "Token", DefaultValue: ptr("")},
+				},
+				OptionalEnvironmentVariables: []models.McpEnvVarMetadata{
+					{Name: "PROXY", Description: "Proxy", DefaultValue: ptr("")},
+					{Name: "API_TOKEN", Description: "Token", DefaultValue: ptr("")},
+				},
+			},
+			want: []models.MCPEnvVar{{Name: "API_TOKEN", Value: "<API_TOKEN>"}},
+		},
+		{
+			name: "a default from any list is used",
+			metadata: models.McpRuntimeMetadata{
+				OptionalEnvironmentVariables: []models.McpEnvVarMetadata{
+					{Name: "TRANSPORT", Description: "Transport", DefaultValue: ptr("streamable-http")},
+				},
+				Prerequisites: &models.McpPrerequisites{
+					EnvironmentVariables: []models.McpEnvVarMetadata{
+						{Name: "TRANSPORT", Description: "Transport", Required: ptr(true)},
+					},
+				},
+			},
+			want: []models.MCPEnvVar{{Name: "TRANSPORT", Value: "streamable-http"}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result := ConvertToMCPServer(&tt.metadata, ConversionOptions{Name: "merge-test", ContainerImage: "img:v1"})
+			assert.Equal(t, tt.want, result.MCPServer.Spec.Config.Env)
+		})
+	}
+}
+
+// A variable that a Secret or ConfigMap key supplies is referenced, not also given a
+// placeholder, even when the catalog lists it as required as well.
+func TestConvertToMCPServer_SuppliedVariableIsListedOnce(t *testing.T) {
+	metadata := &models.McpRuntimeMetadata{
+		RequiredEnvironmentVariables: []models.McpEnvVarMetadata{
+			{Name: "DB_HOST", Description: "Host"},
+			{Name: "DB_USER", Description: "User"},
+			{Name: "LOG_LEVEL", Description: "Log level"},
+		},
+		Prerequisites: &models.McpPrerequisites{
+			Secrets: []models.McpSecretRequirement{{
+				Name:        "db-credentials",
+				Description: "Database credentials",
+				Keys:        []models.McpSecretKey{{Key: "db-user", Description: "User", EnvVarName: ptr("DB_USER")}},
+			}},
+			ConfigMaps: []models.McpConfigMapRequirement{{
+				Name:        "db-config",
+				Description: "Settings",
+				Keys:        []models.McpConfigMapKey{{Key: "LOG_LEVEL", Description: "Log level"}},
+			}},
+		},
+	}
+
+	result := ConvertToMCPServer(metadata, ConversionOptions{Name: "once-test", ContainerImage: "img:v1"})
+
+	names := make([]string, 0, len(result.MCPServer.Spec.Config.Env))
+	for _, env := range result.MCPServer.Spec.Config.Env {
+		names = append(names, env.Name)
+	}
+	assert.Equal(t, []string{"DB_HOST", "DB_USER", "LOG_LEVEL"}, names)
+	assert.Equal(t, "<DB_HOST>", result.MCPServer.Spec.Config.Env[0].Value)
+	require.NotNil(t, result.MCPServer.Spec.Config.Env[1].ValueFrom)
+	assert.Equal(t, "db-credentials", result.MCPServer.Spec.Config.Env[1].ValueFrom.SecretKeyRef.Name)
+	require.NotNil(t, result.MCPServer.Spec.Config.Env[2].ValueFrom)
+	assert.Equal(t, "db-config", result.MCPServer.Spec.Config.Env[2].ValueFrom.ConfigMapKeyRef.Name)
+}
+
+// The deploy modal lists these, so they have to agree with the env the CR was built with.
+func TestConvertToMCPServer_ListsEachVariableTheUserSetsOnce(t *testing.T) {
+	envVar := func(name, description string, required bool) models.McpEnvVarMetadata {
+		return models.McpEnvVarMetadata{Name: name, Description: description, Required: ptr(required)}
+	}
+	tests := []struct {
+		name     string
+		metadata *models.McpRuntimeMetadata
+		want     []models.McpEnvVarMetadata
+		// Variables the CR must still set from a Secret or ConfigMap key.
+		wantSupplied []string
+	}{
+		{
+			name:     "nothing without metadata",
+			metadata: nil,
+			want:     []models.McpEnvVarMetadata{},
+		},
+		{
+			name: "the required and optional lists alone",
+			metadata: &models.McpRuntimeMetadata{
+				RequiredEnvironmentVariables: []models.McpEnvVarMetadata{{Name: "URL", Description: "Address"}},
+				OptionalEnvironmentVariables: []models.McpEnvVarMetadata{{Name: "TIMEOUT", Description: "Timeout"}},
+			},
+			want: []models.McpEnvVarMetadata{envVar("URL", "Address", true), envVar("TIMEOUT", "Timeout", false)},
+		},
+		{
+			name: "the prerequisites list first, in its order and with its wording and flags",
+			metadata: &models.McpRuntimeMetadata{
+				RequiredEnvironmentVariables: []models.McpEnvVarMetadata{
+					{Name: "HOME", Description: "Home directory"},
+					{Name: "TENANT", Description: "Tenant, from the required list"},
+				},
+				OptionalEnvironmentVariables: []models.McpEnvVarMetadata{
+					{Name: "MODE", Description: "Mode", Required: ptr(true)},
+					{Name: "LOG_LEVEL", Description: "Log level"},
+				},
+				Prerequisites: &models.McpPrerequisites{
+					EnvironmentVariables: []models.McpEnvVarMetadata{
+						{Name: "LOG_LEVEL", Description: "Verbosity", Required: ptr(true)},
+						{Name: "TENANT", Description: "Tenant", Required: ptr(false)},
+						{Name: "LOG_LEVEL", Description: "Listed twice", Required: ptr(true)},
+					},
+				},
+			},
+			want: []models.McpEnvVarMetadata{
+				envVar("LOG_LEVEL", "Listed twice", true),
+				envVar("TENANT", "Tenant", false),
+				envVar("HOME", "Home directory", true),
+				envVar("MODE", "Mode", true),
+			},
+		},
+		{
+			name: "a variable a Secret or ConfigMap key supplies is left out",
+			metadata: &models.McpRuntimeMetadata{
+				RequiredEnvironmentVariables: []models.McpEnvVarMetadata{
+					{Name: "DB_USER", Description: "User"},
+					{Name: "DB_HOST", Description: "Host"},
+				},
+				OptionalEnvironmentVariables: []models.McpEnvVarMetadata{{Name: "LOG_LEVEL", Description: "Log level"}},
+				Prerequisites: &models.McpPrerequisites{
+					EnvironmentVariables: []models.McpEnvVarMetadata{
+						{Name: "DB_USER", Description: "User", Required: ptr(true)},
+						{Name: "DB_HOST", Description: "Host", Required: ptr(true)},
+					},
+					Secrets: []models.McpSecretRequirement{{
+						Name: "db-credentials",
+						Keys: []models.McpSecretKey{{Key: "db-user", EnvVarName: ptr("DB_USER")}},
+					}},
+					ConfigMaps: []models.McpConfigMapRequirement{{
+						Name: "db-settings",
+						Keys: []models.McpConfigMapKey{{Key: "LOG_LEVEL"}},
+					}},
+				},
+			},
+			want:         []models.McpEnvVarMetadata{envVar("DB_HOST", "Host", true)},
+			wantSupplied: []string{"DB_USER", "LOG_LEVEL"},
+		},
+		{
+			name: "nothing when every variable is supplied",
+			metadata: &models.McpRuntimeMetadata{
+				RequiredEnvironmentVariables: []models.McpEnvVarMetadata{{Name: "DB_USER", Description: "User"}},
+				Prerequisites: &models.McpPrerequisites{
+					Secrets: []models.McpSecretRequirement{{
+						Name: "db-credentials",
+						Keys: []models.McpSecretKey{{Key: "db-user", EnvVarName: ptr("DB_USER")}},
+					}},
+				},
+			},
+			want:         []models.McpEnvVarMetadata{},
+			wantSupplied: []string{"DB_USER"},
+		},
+		{
+			name: "a variable named like a key of a Secret mounted as files is still listed",
+			metadata: &models.McpRuntimeMetadata{
+				RequiredEnvironmentVariables: []models.McpEnvVarMetadata{{Name: "TLS_CERT", Description: "Certificate path"}},
+				Prerequisites: &models.McpPrerequisites{
+					Secrets: []models.McpSecretRequirement{{
+						Name:        "tls",
+						MountAsFile: ptr(true),
+						Keys:        []models.McpSecretKey{{Key: "TLS_CERT"}},
+					}},
+				},
+			},
+			want: []models.McpEnvVarMetadata{envVar("TLS_CERT", "Certificate path", true)},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result := ConvertToMCPServer(tt.metadata, ConversionOptions{Name: "list-test", ContainerImage: "img:v1"})
+			assert.Equal(t, tt.want, result.EnvironmentVariables)
+			// Leaving a variable out of the list must not take it out of the CR.
+			for _, name := range tt.wantSupplied {
+				i := slices.IndexFunc(result.MCPServer.Spec.Config.Env, func(e models.MCPEnvVar) bool { return e.Name == name })
+				if assert.GreaterOrEqual(t, i, 0, "%s is not in the CR", name) {
+					assert.NotNil(t, result.MCPServer.Spec.Config.Env[i].ValueFrom, "%s is not set from a key", name)
+				}
+			}
+		})
+	}
 }
 
 func TestConvertToMCPServer_ServiceAccountPrerequisite(t *testing.T) {
@@ -394,4 +672,169 @@ func TestConvertToMCPServer_StorageJSONRoundTrip(t *testing.T) {
 	var original map[string]json.RawMessage
 	require.NoError(t, json.Unmarshal([]byte(catalogJSON), &original))
 	assert.JSONEq(t, string(original["storage"]), string(data))
+}
+
+func TestConvertToMCPServer_OptionalSecretKeyIsAnOptionalReference(t *testing.T) {
+	metadata := &models.McpRuntimeMetadata{
+		Prerequisites: &models.McpPrerequisites{
+			Secrets: []models.McpSecretRequirement{
+				{
+					Name: "credentials",
+					Keys: []models.McpSecretKey{
+						{Key: "token", EnvVarName: ptr("TOKEN"), Required: ptr(true)},
+						{Key: "client-id", EnvVarName: ptr("CLIENT_ID"), Required: ptr(false)},
+						{Key: "client-secret", EnvVarName: ptr("CLIENT_SECRET")},
+					},
+				},
+			},
+		},
+	}
+
+	result := ConvertToMCPServer(metadata, ConversionOptions{Name: "optional-key", ContainerImage: "img:v1"})
+
+	optional := map[string]*bool{}
+	for _, env := range result.MCPServer.Spec.Config.Env {
+		require.NotNil(t, env.ValueFrom)
+		require.NotNil(t, env.ValueFrom.SecretKeyRef)
+		optional[env.Name] = env.ValueFrom.SecretKeyRef.Optional
+	}
+	// A required key stays a hard reference, so a missing one is reported before the pod starts.
+	assert.Nil(t, optional["TOKEN"])
+	assert.Equal(t, ptr(true), optional["CLIENT_ID"])
+	assert.Equal(t, ptr(true), optional["CLIENT_SECRET"])
+
+	raw, err := json.Marshal(result.MCPServer.Spec.Config.Env)
+	require.NoError(t, err)
+	assert.Equal(t, 2, strings.Count(string(raw), `"optional":true`))
+}
+
+func TestConvertToMCPServer_OptionalConfigMapKeyIsAnOptionalReference(t *testing.T) {
+	metadata := &models.McpRuntimeMetadata{
+		Prerequisites: &models.McpPrerequisites{
+			ConfigMaps: []models.McpConfigMapRequirement{
+				{
+					Name: "settings",
+					Keys: []models.McpConfigMapKey{
+						{Key: "mode", EnvVarName: ptr("MODE"), Required: ptr(true)},
+						{Key: "log-level", EnvVarName: ptr("LOG_LEVEL"), Required: ptr(false)},
+						{Key: "region", EnvVarName: ptr("REGION")},
+					},
+				},
+			},
+		},
+	}
+
+	result := ConvertToMCPServer(metadata, ConversionOptions{Name: "optional-key", ContainerImage: "img:v1"})
+
+	optional := map[string]*bool{}
+	for _, env := range result.MCPServer.Spec.Config.Env {
+		require.NotNil(t, env.ValueFrom)
+		require.NotNil(t, env.ValueFrom.ConfigMapKeyRef)
+		optional[env.Name] = env.ValueFrom.ConfigMapKeyRef.Optional
+	}
+	assert.Nil(t, optional["MODE"])
+	assert.Equal(t, ptr(true), optional["LOG_LEVEL"])
+	assert.Equal(t, ptr(true), optional["REGION"])
+}
+
+func TestServerJSONEnvDefaults(t *testing.T) {
+	tests := []struct {
+		name       string
+		serverJSON map[string]interface{}
+		want       map[string]string
+	}{
+		{name: "no server.json", serverJSON: nil, want: map[string]string{}},
+		{name: "no packages", serverJSON: map[string]interface{}{"name": "x"}, want: map[string]string{}},
+		{
+			name: "defaults of the variables that have one",
+			serverJSON: map[string]interface{}{
+				"packages": []interface{}{
+					map[string]interface{}{
+						"environmentVariables": []interface{}{
+							map[string]interface{}{"name": "HOST", "default": "0.0.0.0"},
+							map[string]interface{}{"name": "PORT", "default": float64(3306)},
+							map[string]interface{}{"name": "MAX_BODY_BYTES", "default": float64(1048576)},
+							map[string]interface{}{"name": "RATIO", "default": 0.25},
+							map[string]interface{}{"name": "READ_ONLY", "default": true},
+							map[string]interface{}{"name": "EMPTY_DEFAULT", "default": ""},
+							map[string]interface{}{"name": "NO_DEFAULT"},
+							map[string]interface{}{"name": "NULL_DEFAULT", "default": nil},
+							map[string]interface{}{"default": "nameless"},
+						},
+					},
+				},
+			},
+			want: map[string]string{
+				"HOST": "0.0.0.0", "PORT": "3306", "MAX_BODY_BYTES": "1048576", "RATIO": "0.25", "READ_ONLY": "true",
+			},
+		},
+		{
+			name: "the first package to give a default wins",
+			serverJSON: map[string]interface{}{
+				"packages": []interface{}{
+					map[string]interface{}{
+						"environmentVariables": []interface{}{map[string]interface{}{"name": "MODE", "default": ""}},
+					},
+					map[string]interface{}{
+						"environmentVariables": []interface{}{map[string]interface{}{"name": "MODE", "default": "http"}},
+					},
+					map[string]interface{}{
+						"environmentVariables": []interface{}{map[string]interface{}{"name": "MODE", "default": "stdio"}},
+					},
+				},
+			},
+			want: map[string]string{"MODE": "http"},
+		},
+		{
+			name: "unexpected shapes are skipped",
+			serverJSON: map[string]interface{}{
+				"packages": []interface{}{
+					"not a package",
+					map[string]interface{}{"environmentVariables": "not a list"},
+					map[string]interface{}{"environmentVariables": []interface{}{"not a variable"}},
+				},
+			},
+			want: map[string]string{},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, ServerJSONEnvDefaults(tt.serverJSON))
+		})
+	}
+}
+
+func TestConvertToMCPServer_FallsBackToServerJSONDefaults(t *testing.T) {
+	metadata := &models.McpRuntimeMetadata{
+		RequiredEnvironmentVariables: []models.McpEnvVarMetadata{
+			{Name: "TRANSPORT"},
+			{Name: "ENDPOINT"},
+			{Name: "LEVEL", DefaultValue: ptr("info")},
+		},
+		OptionalEnvironmentVariables: []models.McpEnvVarMetadata{
+			{Name: "PORT"},
+			{Name: "TIMEOUT"},
+		},
+	}
+
+	result := ConvertToMCPServer(metadata, ConversionOptions{
+		Name:           "defaults",
+		ContainerImage: "img:v1",
+		EnvDefaults: map[string]string{
+			"TRANSPORT": "http",
+			"LEVEL":     "debug",
+			"PORT":      "3306",
+			"UNLISTED":  "ignored",
+		},
+	})
+
+	assert.Equal(t, []models.MCPEnvVar{
+		{Name: "TRANSPORT", Value: "http"},
+		// No default anywhere, so the user still has to fill it in.
+		{Name: "ENDPOINT", Value: "<ENDPOINT>"},
+		// The runtime metadata's own default wins.
+		{Name: "LEVEL", Value: "info"},
+		{Name: "PORT", Value: "3306"},
+	}, result.MCPServer.Spec.Config.Env)
+	assert.Equal(t, []models.MCPEnvVar{{Name: "TIMEOUT", Value: "<TIMEOUT>"}}, result.OptionalEnvVars)
 }
