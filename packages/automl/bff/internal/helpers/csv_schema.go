@@ -29,6 +29,8 @@ type ColumnSchema struct {
 type CSVSchemaResult struct {
 	Columns       []ColumnSchema `json:"columns"`
 	ParseWarnings int            `json:"parse_warnings"`
+	SampleRows    [][]string     `json:"sample_rows"`
+	SampleSize    int            `json:"sample_size"`
 }
 
 // maxBinaryUniqueValues is the maximum number of distinct values for a column
@@ -56,7 +58,6 @@ const minDataRowsRequired = 100
 func InferCSVSchema(r io.Reader) (CSVSchemaResult, error) {
 	reader := csv.NewReader(r)
 	reader.TrimLeadingSpace = true
-	reader.LazyQuotes = true
 
 	header, err := reader.Read()
 	if err != nil {
@@ -71,6 +72,9 @@ func InferCSVSchema(r io.Reader) (CSVSchemaResult, error) {
 	if len(header) == 0 {
 		return CSVSchemaResult{}, fmt.Errorf("%w: file has no columns in header", ErrCSVValidation)
 	}
+	if err := validateUTF8Fields(header); err != nil {
+		return CSVSchemaResult{}, err
+	}
 
 	var dataRows [][]string
 	parseWarnings := 0
@@ -80,17 +84,18 @@ func InferCSVSchema(r io.Reader) (CSVSchemaResult, error) {
 			break
 		}
 		if err != nil {
-			// Validate the header row for UTF-8 on first parse error, as the error
-			// may indicate binary/non-text content rather than a malformed row.
-			if parseWarnings == 0 {
-				for _, col := range header {
-					if !utf8.ValidString(col) {
-						return CSVSchemaResult{}, fmt.Errorf("%w: file does not appear to be a valid text/CSV file (invalid UTF-8)", ErrCSVValidation)
-					}
-				}
+			var parseError *csv.ParseError
+			if !errors.As(err, &parseError) {
+				return CSVSchemaResult{}, fmt.Errorf("error reading CSV record: %w", err)
+			}
+			if utf8Err := validateUTF8Fields(row); utf8Err != nil {
+				return CSVSchemaResult{}, utf8Err
 			}
 			parseWarnings++
 			continue
+		}
+		if utf8Err := validateUTF8Fields(row); utf8Err != nil {
+			return CSVSchemaResult{}, utf8Err
 		}
 		dataRows = append(dataRows, row)
 	}
@@ -119,7 +124,21 @@ func InferCSVSchema(r io.Reader) (CSVSchemaResult, error) {
 	return CSVSchemaResult{
 		Columns:       columnSchemas,
 		ParseWarnings: parseWarnings,
+		SampleRows:    dataRows,
+		SampleSize:    len(dataRows),
 	}, nil
+}
+
+func validateUTF8Fields(fields []string) error {
+	for _, field := range fields {
+		if !utf8.ValidString(field) {
+			return fmt.Errorf(
+				"%w: file does not appear to be a valid text/CSV file (invalid UTF-8)",
+				ErrCSVValidation,
+			)
+		}
+	}
+	return nil
 }
 
 // inferColumnType scans a column's values to determine its type.

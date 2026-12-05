@@ -2,6 +2,7 @@ package helper
 
 import (
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -154,6 +155,23 @@ func TestInferCSVSchema_ParseWarningsCount(t *testing.T) {
 	}
 }
 
+func TestInferCSVSchema_MalformedQuotesAreSkipped(t *testing.T) {
+	var sb strings.Builder
+	sb.WriteString("value\n")
+	sb.WriteString("bad\"quote\n")
+	for i := 0; i < minDataRowsRequired; i++ {
+		fmt.Fprintf(&sb, "value-%d\n", i)
+	}
+
+	result, err := InferCSVSchema(strings.NewReader(sb.String()))
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if result.ParseWarnings != 1 {
+		t.Fatalf("expected one skipped malformed-quote row, got %d", result.ParseWarnings)
+	}
+}
+
 func TestInferCSVSchema_HeaderWhitespaceTrimmed(t *testing.T) {
 	header := []string{"  name  ", " age ", " active "}
 	rows := numberedRows(minDataRowsRequired, 3, "hello")
@@ -187,6 +205,23 @@ func TestInferCSVSchema_InvalidUTF8(t *testing.T) {
 	_, err := InferCSVSchema(strings.NewReader(data))
 	if err == nil {
 		t.Fatal("expected error for invalid UTF-8")
+	}
+	if !strings.Contains(err.Error(), "UTF-8") {
+		t.Errorf("expected UTF-8 error, got: %v", err)
+	}
+}
+
+func TestInferCSVSchema_InvalidUTF8InParseableData(t *testing.T) {
+	var sb strings.Builder
+	sb.WriteString("value\n")
+	for i := 0; i < minDataRowsRequired; i++ {
+		_ = sb.WriteByte(0xff)
+		_ = sb.WriteByte('\n')
+	}
+
+	_, err := InferCSVSchema(strings.NewReader(sb.String()))
+	if err == nil {
+		t.Fatal("expected error for invalid UTF-8 in a parseable data row")
 	}
 	if !strings.Contains(err.Error(), "UTF-8") {
 		t.Errorf("expected UTF-8 error, got: %v", err)
@@ -855,5 +890,24 @@ func TestInferCSVSchema_TwoColumnTemporalMetadata(t *testing.T) {
 				t.Fatalf("unexpected metadata: %+v", result.Columns)
 			}
 		})
+	}
+}
+
+func TestInferCSVSchema_ReturnsBoundedSample(t *testing.T) {
+	rows := numberedRows(130, 3, "001")
+	rows[0][1] = ""
+	csvData := "id,empty,code\ninvalid,row\n" + strings.SplitN(buildCSV([]string{"id", "empty", "code"}, rows), "\n", 2)[1]
+	result, err := InferCSVSchema(strings.NewReader(csvData))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.SampleSize != 100 || len(result.SampleRows) != 100 {
+		t.Fatalf("expected 100 sampled rows, got %d", result.SampleSize)
+	}
+	if !reflect.DeepEqual(result.SampleRows, rows[:100]) {
+		t.Fatal("preview must preserve raw valid cells in column order")
+	}
+	if result.ParseWarnings != 1 {
+		t.Fatalf("expected one skipped row, got %d", result.ParseWarnings)
 	}
 }
