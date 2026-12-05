@@ -22,11 +22,13 @@ This guide outlines how to run the upstream Model Registry and integrate it with
 
    This ODH wrapper runs the Model Registry frontend on port `9100` and its BFF on port `4005`. Do not invoke `upstream`'s `make dev-start-federated` directly for ODH integration: its default BFF port is `4000`, which conflicts with the dashboard backend.
 
-   Now you need to port forward the Model Catalog service to allow the Model Registry to communicate with it. In a separate terminal, run:
+   The BFF reaches the Model Catalog over its in-cluster service DNS name (`model-catalog.<namespace>.svc:8443`), which a locally running BFF cannot resolve. With `DEV_MODE=true` the BFF points at `localhost:${DEV_MODE_CATALOG_PORT}` instead, so port forward the Model Catalog service onto that port. In a separate terminal, run:
 
    ```bash
    kubectl port-forward svc/model-catalog 8086:8443 -n <model-catalog-namespace>
    ```
+
+   The local side of the port forward must match `DEV_MODE_CATALOG_PORT`, which `make dev-start-federated` sets to `8086`. If you change one, change the other.
 
 ## Model Registry Setup
 
