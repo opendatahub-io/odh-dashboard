@@ -116,7 +116,12 @@ clean_exit() {
 # ── Working-tree check ───────────────────────────────────────────
 
 check_working_tree_clean() {
-  if [ -n "$(git status --porcelain)" ]; then
+  local dirty_paths
+  dirty_paths="$(git status --porcelain)"
+  if [ -n "$dirty_paths" ]; then
+    echo "Dirty paths:"
+    echo "$dirty_paths"
+    echo ""
     if ! git diff --cached --quiet; then
       error_msg "There are staged changes in the working tree"
       echo "You have staged changes that need to be committed."
