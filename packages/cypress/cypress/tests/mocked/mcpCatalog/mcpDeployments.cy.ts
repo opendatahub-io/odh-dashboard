@@ -5,7 +5,15 @@ import { mockDscStatus } from '@odh-dashboard/plugin-core/__mocks__/mockDscStatu
 import { mockProjectK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockProjectK8sResource';
 import { mockDsciStatus } from '@odh-dashboard/plugin-core/__mocks__/mockDsciStatus';
 import { DataScienceStackComponent } from '@odh-dashboard/plugin-core/areas';
-import type { McpDeployment } from '@odh-dashboard/model-registry/types/mcpDeploymentTypes';
+import {
+  type McpDeployment,
+  McpConditionType,
+} from '@odh-dashboard/model-registry/types/mcpDeploymentTypes';
+import {
+  mockGatewayStartingConditions,
+  mockMcpDeployment,
+  mockMcpServerCR,
+} from '@odh-dashboard/model-registry/mocks/mockMcpDeployment';
 import { SecretModel } from '@odh-dashboard/k8s-core/api/models';
 import {
   mcpDeploymentsPage,
@@ -18,9 +26,11 @@ import { asProductAdminUser } from '../../../utils/mockUsers';
 import {
   mockRunningDeployment,
   mockAllDeployments,
+  mockFailedDeployment,
+  mockInitializingDeployment,
+  mockAuthRequiredDeployment,
+  mockHandshakeFailedDeployment,
   mockDeploymentListResponse,
-  mockMcpDeployment,
-  mockMcpServerCR,
 } from '../../../utils/mcpDeploymentUtils';
 import {
   ProjectModel,
@@ -86,6 +96,9 @@ const visitDeployments = () => {
   cy.visitWithLogin(`${MCP_DEPLOYMENTS_URL}/test-project`);
 };
 
+const availableMessage = (deployment: McpDeployment): string | undefined =>
+  deployment.conditions.find((c) => c.type === McpConditionType.AVAILABLE)?.message;
+
 const withNewestCreationTime = (deployments: McpDeployment[]): McpDeployment =>
   deployments.reduce((newest, d) =>
     new Date(d.creationTimestamp) > new Date(newest.creationTimestamp) ? d : newest,
@@ -129,6 +142,51 @@ describe('MCP Deployments', () => {
     scaledRow.findStatusLabel().should('contain.text', 'Scaled to zero');
     scaledRow.findServiceUnavailable().should('exist').and('have.text', '\u2013');
     scaledRow.findServiceViewButton().should('not.exist');
+  });
+
+  it('should show the message the operator reports in the status popover', () => {
+    const starting = mockInitializingDeployment();
+    const crashLooping = mockFailedDeployment();
+    const gatewayStarting = mockInitializingDeployment({
+      name: 'gateway-mcp',
+      uid: 'uid-10',
+      conditions: mockGatewayStartingConditions(),
+    });
+    initIntercepts({ deployments: [starting, crashLooping, gatewayStarting] });
+    visitDeployments();
+    mcpDeploymentsPage.findTable().should('be.visible');
+    mcpDeploymentsPage
+      .getRow('gateway-mcp')
+      .findStatusLabel()
+      .should('contain.text', 'Initializing');
+
+    const startingRow = mcpDeploymentsPage.getRow('init-mcp');
+    startingRow.findStatusLabel().should('contain.text', 'Initializing').click();
+    startingRow.findStatusPopover().should('have.text', availableMessage(starting));
+    startingRow.findStatusLabel().click();
+    startingRow.findStatusPopover().should('not.exist');
+
+    const crashLoopingRow = mcpDeploymentsPage.getRow('slack-mcp');
+    crashLoopingRow.findStatusLabel().should('contain.text', 'Unavailable').click();
+    crashLoopingRow.findStatusPopover().should('have.text', availableMessage(crashLooping));
+  });
+
+  it('should display status labels and service availability by MCP handshake result', () => {
+    initIntercepts({
+      deployments: [mockAuthRequiredDeployment(), mockHandshakeFailedDeployment()],
+    });
+    visitDeployments();
+    mcpDeploymentsPage.findTable().should('be.visible');
+    mcpDeploymentsPage.findTableRows().should('have.length', 2);
+
+    const authRequiredRow = mcpDeploymentsPage.getRow('auth-required-mcp');
+    authRequiredRow.findStatusLabel().should('contain.text', 'Available, not verified');
+    authRequiredRow.findServiceViewButton().should('exist');
+
+    const failedRow = mcpDeploymentsPage.getRow('handshake-failed-mcp');
+    failedRow.findStatusLabel().should('contain.text', 'Not ready');
+    failedRow.findServiceUnavailable().should('exist').and('have.text', '\u2013');
+    failedRow.findServiceViewButton().should('not.exist');
   });
 
   it('should default-sort rows by Created with newest first', () => {
@@ -537,7 +595,7 @@ const initDeployIntercepts = ({
     body: {
       data: mockMcpServerCR({
         spec: {
-          source: { type: 'containerImage', containerImage: { ref: TEST_SERVER_IMAGE } },
+          source: { type: 'ContainerImage', containerImage: { ref: TEST_SERVER_IMAGE } },
           config: { port: 8080, path: '/sse' },
         },
       }),
