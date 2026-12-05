@@ -7,11 +7,14 @@ import { generateTestUUID } from '../../../utils/uuidGenerator';
 import type { AutomlTestData } from '../../../types';
 import { automlConfigurePage } from '../../../pages/automl/configurePage';
 import { automlResultsPage } from '../../../pages/automl/resultsPage';
+import type { AutomlSourceRunState } from '../../../utils/automlTestFlows';
 import {
   configureAutomlRun,
   submitAutomlRun,
   waitForAutomlRunCompletion,
+  verifyAutomlLeaderboardColumns,
   verifyAutomlResultsInteraction,
+  verifyAutomlReconfiguration,
   verifyAndChangeOptimizationMetric,
 } from '../../../utils/automlTestFlows';
 
@@ -20,17 +23,24 @@ const uuid = generateTestUUID();
 describe('AutoML Binary Classification E2E', { testIsolation: false }, () => {
   let testData: AutomlTestData;
   let projectName: string;
-  retryableBefore(() =>
-    cy
-      .fixture('e2e/automl/testAutomlBinaryClassification.yaml', 'utf8')
+  const sourceRun: AutomlSourceRunState = {};
+  let projectProvisioned = false;
+  retryableBefore(() => {
+    if (projectProvisioned) {
+      return;
+    }
+    cy.fixture('e2e/automl/testAutomlBinaryClassification.yaml', 'utf8')
       .then((yamlContent: string) => {
         testData = yaml.load(yamlContent) as AutomlTestData;
         projectName = `${testData.projectNamePrefix}-${uuid}`;
       })
       .then(() => {
         provisionProjectForAutoX(projectName, testData.dspaSecretName, testData.awsBucket);
-      }),
-  );
+      })
+      .then(() => {
+        projectProvisioned = true;
+      });
+  });
 
   after(() => {
     deleteAutoXS3TestFiles(projectName, testData.awsBucket, `*${uuid}*`);
@@ -41,7 +51,9 @@ describe('AutoML Binary Classification E2E', { testIsolation: false }, () => {
     'Can create and submit an AutoML binary classification run',
     { tags: ['@AutoML', '@AutoMLCI', '@Featureflagged'] },
     () => {
-      configureAutomlRun(testData, projectName, uuid);
+      configureAutomlRun(testData, projectName, uuid).then((resolvedKey) => {
+        sourceRun.trainingDataKey = resolvedKey;
+      });
 
       cy.step('Select target column');
       automlConfigurePage.findTargetColumnSelect().should('not.be.disabled').click();
@@ -75,6 +87,9 @@ describe('AutoML Binary Classification E2E', { testIsolation: false }, () => {
     () => {
       cy.step('Wait for run to complete and verify leaderboard');
       waitForAutomlRunCompletion();
+      cy.url().then((resultsUrl) => {
+        sourceRun.resultsUrl = resultsUrl;
+      });
     },
   );
 
@@ -82,6 +97,7 @@ describe('AutoML Binary Classification E2E', { testIsolation: false }, () => {
     'Can interact with results page (leaderboard, model details, download)',
     { tags: ['@AutoML', '@AutoMLRegression', '@Featureflagged'] },
     () => {
+      verifyAutomlLeaderboardColumns();
       verifyAutomlResultsInteraction('binary');
     },
   );
@@ -120,6 +136,13 @@ describe('AutoML Binary Classification E2E', { testIsolation: false }, () => {
       cy.step('Cancel register model modal');
       automlResultsPage.findRegisterModelCancelButton().click();
       automlResultsPage.findRegisterModelModal().should('not.exist');
+    },
+  );
+  it(
+    'Can restore saved run settings and discard reconfiguration changes',
+    { tags: ['@AutoML', '@AutoMLRegression', '@Featureflagged'] },
+    () => {
+      verifyAutomlReconfiguration(testData, sourceRun, projectName, uuid);
     },
   );
 });
