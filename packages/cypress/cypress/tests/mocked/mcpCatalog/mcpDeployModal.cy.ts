@@ -1,0 +1,546 @@
+import { mockDscStatus } from '@odh-dashboard/plugin-core/__mocks__/mockDscStatus';
+import { DataScienceStackComponent } from '@odh-dashboard/plugin-core/areas';
+import {
+  type McpServerDeployReadiness,
+  McpDeployReadinessReason,
+} from '@odh-dashboard/model-registry/types/mcpDeploymentTypes';
+import {
+  mockMcpAvailableGateway,
+  mockMcpDeployReadiness,
+  mockMcpGatedDeployReadiness,
+  mockMcpGatewayListener,
+} from '@odh-dashboard/model-registry/mocks/mockMcpDeployment';
+import { mcpDeployModal, mcpServerDetailsPage } from '../../../pages/mcpDeployments';
+import {
+  mockRunningDeployment,
+  mockMcpServerCR,
+  BFF_PREFIX,
+  MCP_DEPLOYMENTS_API,
+  initBaseIntercepts,
+} from '../../../utils/mcpDeploymentUtils';
+
+const MCP_DEPLOY_READINESS_API = `${BFF_PREFIX}/mcp_deploy_readiness`;
+// POLL_INTERVAL of mod-arch-core, which the readiness poll uses and this package cannot import.
+const READINESS_POLL_INTERVAL = 30000;
+
+const TEST_SERVER_ID = 'kubernetes-server-1';
+const TEST_SERVER_IMAGE = 'ghcr.io/kubernetes/mcp-server:latest';
+
+const initDeployIntercepts = ({
+  mcpLifecycleManagementState = 'Managed',
+  artifacts = [{ uri: TEST_SERVER_IMAGE }],
+  readiness = mockMcpDeployReadiness(),
+}: {
+  mcpLifecycleManagementState?: 'Managed' | 'Unmanaged' | 'Removed';
+  artifacts?: { uri: string }[];
+  readiness?: McpServerDeployReadiness;
+} = {}) => {
+  const defaultDscStatus = mockDscStatus({});
+  initBaseIntercepts(
+    mockDscStatus({
+      components: {
+        ...defaultDscStatus.components,
+        [DataScienceStackComponent.MCP_LIFECYCLE_OPERATOR]: {
+          managementState: mcpLifecycleManagementState,
+        },
+      },
+    }),
+  );
+
+  cy.intercept('GET', `${BFF_PREFIX}/model_catalog/sources*`, {
+    body: {
+      data: {
+        items: [
+          {
+            id: 'source-1',
+            name: 'Community',
+            labels: ['community'],
+            status: 'available',
+            enabled: true,
+          },
+        ],
+        size: 1,
+        pageSize: 10,
+        nextPageToken: '',
+      },
+    },
+  });
+
+  cy.intercept('GET', `${BFF_PREFIX}/model_catalog/labels*`, {
+    body: {
+      data: {
+        items: [{ name: 'community', displayName: 'Community', description: 'Community servers' }],
+        size: 1,
+        pageSize: 10,
+        nextPageToken: '',
+      },
+    },
+  });
+
+  cy.intercept('GET', `${BFF_PREFIX}/mcp_catalog/mcp_servers_filter_options*`, {
+    body: {
+      data: {
+        deploymentModes: ['local'],
+        providers: ['Kubernetes'],
+        transports: ['http'],
+        tags: ['kubernetes'],
+      },
+    },
+  });
+
+  cy.intercept('GET', `${BFF_PREFIX}/mcp_catalog/mcp_servers/${TEST_SERVER_ID}*`, {
+    body: {
+      data: {
+        id: TEST_SERVER_ID,
+        name: 'Kubernetes MCP',
+        description: 'Control and inspect Kubernetes clusters.',
+        deploymentMode: 'local',
+        securityIndicators: { verifiedSource: true },
+        source_id: 'source-1', // eslint-disable-line camelcase
+        toolCount: 0,
+        provider: 'Kubernetes',
+        artifacts,
+        transports: ['http'],
+        version: '1.0.0',
+      },
+    },
+  });
+
+  cy.intercept('GET', `${BFF_PREFIX}/mcp_catalog/mcp_servers?*`, {
+    body: {
+      data: {
+        items: [
+          {
+            id: TEST_SERVER_ID,
+            name: 'Kubernetes MCP',
+            description: 'Control and inspect Kubernetes clusters.',
+            toolCount: 0,
+            source_id: 'source-1', // eslint-disable-line camelcase
+          },
+        ],
+        size: 1,
+        pageSize: 10,
+        nextPageToken: '',
+      },
+    },
+  });
+
+  cy.intercept('GET', `${BFF_PREFIX}/mcp_catalog/mcp_servers/${TEST_SERVER_ID}/tools*`, {
+    body: { data: { items: [], size: 0, pageSize: 10, nextPageToken: '' } },
+  });
+
+  cy.intercept('GET', `${BFF_PREFIX}/mcp_catalog/mcp_servers/${TEST_SERVER_ID}/mcpserver*`, {
+    body: {
+      data: mockMcpServerCR({
+        spec: {
+          source: { type: 'containerImage', containerImage: { ref: TEST_SERVER_IMAGE } },
+          config: { port: 8080, path: '/sse' },
+        },
+      }),
+    },
+  }).as('getConverter');
+
+  cy.intercept('GET', `${MCP_DEPLOY_READINESS_API}*`, {
+    body: { data: readiness },
+  }).as('getDeployReadiness');
+};
+
+const openDeployModal = () => {
+  cy.visitWithLogin(`/ai-hub/mcp-servers/catalog/${TEST_SERVER_ID}`);
+  mcpServerDetailsPage.clickDeployButton();
+  cy.wait('@getConverter');
+  mcpDeployModal.shouldBeOpen();
+};
+
+describe('MCP Deploy from Catalog', () => {
+  describe('Deploy button visibility', () => {
+    it('should enable deploy button when MCP lifecycle operator is Managed', () => {
+      initDeployIntercepts({ mcpLifecycleManagementState: 'Managed' });
+
+      cy.visitWithLogin(`/ai-hub/mcp-servers/catalog/${TEST_SERVER_ID}`);
+
+      mcpServerDetailsPage
+        .findDeployButton()
+        .should('be.visible')
+        .and('not.have.attr', 'aria-disabled', 'true');
+    });
+
+    it('should enable deploy button when MCP lifecycle operator is Unmanaged', () => {
+      initDeployIntercepts({ mcpLifecycleManagementState: 'Unmanaged' });
+
+      cy.visitWithLogin(`/ai-hub/mcp-servers/catalog/${TEST_SERVER_ID}`);
+
+      mcpServerDetailsPage
+        .findDeployButton()
+        .should('be.visible')
+        .and('not.have.attr', 'aria-disabled', 'true');
+    });
+
+    it('should show disabled deploy button with tooltip when MCP lifecycle operator is Removed', () => {
+      initDeployIntercepts({ mcpLifecycleManagementState: 'Removed' });
+
+      cy.visitWithLogin(`/ai-hub/mcp-servers/catalog/${TEST_SERVER_ID}`);
+
+      mcpServerDetailsPage
+        .findDeployButton()
+        .should('be.visible')
+        .and('have.attr', 'aria-disabled', 'true')
+        .trigger('mouseenter');
+
+      cy.findByRole('tooltip').should(
+        'contain.text',
+        'The MCP lifecycle operator is not available on this cluster.',
+      );
+    });
+
+    it('should not show deploy button when server has no artifacts', () => {
+      initDeployIntercepts({ artifacts: [] });
+
+      cy.visitWithLogin(`/ai-hub/mcp-servers/catalog/${TEST_SERVER_ID}`);
+
+      mcpServerDetailsPage.findBreadcrumbServerName().should('contain.text', 'Kubernetes MCP');
+      mcpServerDetailsPage.findDeployButton().should('not.exist');
+    });
+
+    it('should not show deploy button when server is not found', () => {
+      initDeployIntercepts();
+      cy.intercept('GET', `${BFF_PREFIX}/mcp_catalog/mcp_servers/invalid-server*`, {
+        statusCode: 404,
+        body: {
+          error: { code: '404', message: 'the requested resource could not be found' },
+        },
+      });
+
+      cy.visitWithLogin('/ai-hub/mcp-servers/catalog/invalid-server');
+
+      cy.contains('MCP server not found').should('be.visible');
+      mcpServerDetailsPage.findDeployButton().should('not.exist');
+    });
+
+    it('should not show deploy button when artifacts contain only empty URIs', () => {
+      initDeployIntercepts({ artifacts: [{ uri: '' }] });
+
+      cy.visitWithLogin(`/ai-hub/mcp-servers/catalog/${TEST_SERVER_ID}`);
+
+      mcpServerDetailsPage.findBreadcrumbServerName().should('contain.text', 'Kubernetes MCP');
+      mcpServerDetailsPage.findDeployButton().should('not.exist');
+    });
+  });
+
+  describe('MCP gateway in the deploy modal', () => {
+    const singleGatewayReadiness = mockMcpGatedDeployReadiness();
+    const noGatewayReadiness = mockMcpDeployReadiness({
+      gatewayRequired: true,
+      deployable: false,
+      reason: McpDeployReadinessReason.NO_GATEWAY_AVAILABLE,
+    });
+
+    it('should check gateways for the selected project and block deploy when none can be used', () => {
+      initDeployIntercepts({ readiness: noGatewayReadiness });
+
+      cy.visitWithLogin(`/ai-hub/mcp-servers/catalog/${TEST_SERVER_ID}`);
+      mcpServerDetailsPage
+        .findDeployButton()
+        .should('be.visible')
+        .and('not.have.attr', 'aria-disabled', 'true');
+      mcpServerDetailsPage.clickDeployButton();
+      cy.wait('@getConverter');
+      mcpDeployModal.shouldBeOpen();
+
+      // Gateways are checked with the user's permissions in the project they deploy to.
+      cy.get('@getDeployReadiness.all').should('have.length', 0);
+      mcpDeployModal.findNameInput().type('OpenShift MCP');
+      mcpDeployModal.selectProject('Test Project');
+      cy.wait('@getDeployReadiness')
+        .its('request.query')
+        .should('deep.include', { namespace: 'test-project', image: TEST_SERVER_IMAGE });
+
+      mcpDeployModal.findGatewayBlockedSelect('unavailable').should('be.disabled');
+      mcpDeployModal.findGatewayHelperText().should('be.visible');
+      mcpDeployModal.findGatewayDocsLink().should('be.visible');
+      mcpDeployModal.findListenerGroup().should('not.exist');
+      mcpDeployModal.findSubmitButton().should('be.disabled');
+      cy.testA11y();
+    });
+
+    it('should block deploy when the user may not deploy to the project', () => {
+      initDeployIntercepts();
+      cy.intercept('GET', `${MCP_DEPLOY_READINESS_API}*`, {
+        statusCode: 403,
+        body: {
+          error: {
+            code: '403',
+            message: 'Access forbidden',
+            missingPermission: { verb: 'create', resource: 'configmaps' },
+          },
+        },
+      }).as('getDeployReadinessForbidden');
+
+      openDeployModal();
+      mcpDeployModal.findNameInput().type('OpenShift MCP');
+      mcpDeployModal.selectProject('Test Project');
+
+      cy.wait('@getDeployReadinessForbidden');
+      mcpDeployModal.findGatewayBlockedSelect('forbidden').should('be.disabled');
+      mcpDeployModal.findGatewayHelperText().should('be.visible');
+      mcpDeployModal.findGatewayDocsLink().should('not.exist');
+      mcpDeployModal.findSubmitButton().should('be.disabled');
+    });
+
+    it('should block deploy when the gateway check fails', () => {
+      initDeployIntercepts();
+      cy.intercept('GET', `${MCP_DEPLOY_READINESS_API}*`, {
+        statusCode: 500,
+        body: { error: { code: '500', message: 'internal error' } },
+      }).as('getDeployReadinessFailed');
+
+      openDeployModal();
+      mcpDeployModal.findNameInput().type('OpenShift MCP');
+      mcpDeployModal.selectProject('Test Project');
+
+      cy.wait('@getDeployReadinessFailed');
+      mcpDeployModal.findGatewayBlockedSelect('check-failed').should('be.disabled');
+      mcpDeployModal.findGatewayHelperText().should('be.visible');
+      mcpDeployModal.findSubmitButton().should('be.disabled');
+    });
+
+    it('should deploy with the only available gateway', () => {
+      initDeployIntercepts({ readiness: singleGatewayReadiness });
+      cy.intercept('POST', `${MCP_DEPLOYMENTS_API}*`, {
+        body: { data: mockRunningDeployment() },
+      }).as('createDeployment');
+
+      openDeployModal();
+      mcpDeployModal.findNameInput().type('OpenShift MCP');
+      mcpDeployModal.selectProject('Test Project');
+
+      cy.wait('@getDeployReadiness');
+      mcpDeployModal.findGatewaySelect().should('be.disabled').and('contain.text', 'mcp-gateway');
+      mcpDeployModal.findListenerSelect().should('be.disabled').and('contain.text', 'mcps');
+      mcpDeployModal.findSubmitButton().should('not.be.disabled').click();
+
+      cy.wait('@createDeployment').then((interception) => {
+        const { data } = interception.request.body;
+        expect(data.gatewayRef).to.deep.equal({
+          extensionName: 'mcp-gateway-extension',
+          extensionNamespace: 'gateway-system',
+          listener: 'mcps',
+        });
+        expect(data.yaml).to.not.contain('gateway');
+      });
+    });
+
+    it('should let the user pick a gateway, and a listener only when there is a real choice', () => {
+      initDeployIntercepts({
+        readiness: mockMcpGatedDeployReadiness([
+          mockMcpAvailableGateway(),
+          mockMcpAvailableGateway({
+            extensionName: 'team-gateway-extension',
+            extensionNamespace: 'team-gateways',
+            gatewayName: 'team-gateway',
+            gatewayNamespace: 'team-gateways',
+            listeners: [
+              mockMcpGatewayListener({ name: 'team-a', hostname: '*.a.team.local' }),
+              mockMcpGatewayListener({ name: 'team-b', hostname: '*.b.team.local' }),
+            ],
+          }),
+        ]),
+      });
+      cy.intercept('POST', `${MCP_DEPLOYMENTS_API}*`, {
+        body: { data: mockRunningDeployment() },
+      }).as('createDeployment');
+
+      openDeployModal();
+      mcpDeployModal.findNameInput().type('OpenShift MCP');
+      mcpDeployModal.selectProject('Test Project');
+
+      cy.wait('@getDeployReadiness');
+      mcpDeployModal.findGatewaySelect().should('not.be.disabled');
+      mcpDeployModal.findListenerSelect().should('be.disabled');
+      mcpDeployModal.findSubmitButton().should('be.disabled');
+
+      // One listener: it is selected with the gateway.
+      mcpDeployModal.selectGateway('gateway-system', 'mcp-gateway-extension');
+      mcpDeployModal.findListenerSelect().should('be.disabled').and('contain.text', 'mcps');
+      mcpDeployModal.findSubmitButton().should('not.be.disabled');
+
+      // Two listeners: the user picks one.
+      mcpDeployModal.selectGateway('team-gateways', 'team-gateway-extension');
+      mcpDeployModal.findListenerSelect().should('not.be.disabled');
+      mcpDeployModal.findSubmitButton().should('be.disabled');
+      mcpDeployModal.selectListener('team-b');
+
+      mcpDeployModal.findSubmitButton().click();
+      cy.wait('@createDeployment').then((interception) => {
+        expect(interception.request.body.data.gatewayRef).to.deep.equal({
+          extensionName: 'team-gateway-extension',
+          extensionNamespace: 'team-gateways',
+          listener: 'team-b',
+        });
+      });
+    });
+
+    it('should show a gateway added while the modal is open without a reload', () => {
+      initDeployIntercepts({ readiness: noGatewayReadiness });
+      // Only fake intervals so the readiness poll can be advanced without slowing the app.
+      cy.clock(Date.now(), ['setInterval', 'clearInterval']);
+
+      openDeployModal();
+      mcpDeployModal.findNameInput().type('OpenShift MCP');
+      mcpDeployModal.selectProject('Test Project');
+      mcpDeployModal.findGatewayBlockedSelect('unavailable').should('be.visible');
+      mcpDeployModal.findSubmitButton().should('be.disabled');
+
+      cy.intercept('GET', `${MCP_DEPLOY_READINESS_API}*`, {
+        body: { data: singleGatewayReadiness },
+      });
+      cy.tick(READINESS_POLL_INTERVAL);
+
+      mcpDeployModal.findGatewaySelect().should('be.disabled').and('contain.text', 'mcp-gateway');
+      mcpDeployModal.findSubmitButton().should('not.be.disabled');
+    });
+
+    it('should show the server-side gateway rejection in the deploy modal', () => {
+      // The BFF re-checks the selected gateway when creating, so a gateway removed after the
+      // modal loaded is rejected and the modal explains why.
+      const rejection = 'The selected MCP gateway or listener is no longer available.';
+      initDeployIntercepts({ readiness: singleGatewayReadiness });
+      cy.intercept('POST', `${MCP_DEPLOYMENTS_API}*`, {
+        statusCode: 409,
+        body: { error: { code: '409', message: rejection } },
+      }).as('createDeploymentRejected');
+
+      openDeployModal();
+      mcpDeployModal.findNameInput().type('OpenShift MCP');
+      mcpDeployModal.selectProject('Test Project');
+      cy.wait('@getDeployReadiness');
+      mcpDeployModal.findSubmitButton().should('not.be.disabled').click();
+
+      cy.wait('@createDeploymentRejected');
+      mcpDeployModal.findSubmitError().should('contain.text', rejection);
+      mcpDeployModal.shouldBeOpen();
+      cy.testA11y();
+    });
+  });
+
+  it('should open deploy modal with pre-filled data from server details', () => {
+    initDeployIntercepts();
+
+    cy.visitWithLogin(`/ai-hub/mcp-servers/catalog/${TEST_SERVER_ID}`);
+
+    // Wait until the button is actually enabled (it is aria-disabled while MCP Lifecycle
+    // availability loads), otherwise the click is ignored on slow runners.
+    mcpServerDetailsPage.clickDeployButton();
+
+    cy.wait('@getConverter');
+    mcpDeployModal.shouldBeOpen();
+    mcpDeployModal.findTitle().should('contain.text', 'Deploy MCP server');
+    mcpDeployModal.findOciImageInput().should('have.value', TEST_SERVER_IMAGE);
+    mcpDeployModal.findSubmitButton().should('contain.text', 'Deploy');
+    mcpDeployModal.findSubmitButton().should('be.disabled');
+  });
+
+  it('should close deploy modal without creating a deployment', () => {
+    initDeployIntercepts();
+
+    cy.intercept('POST', `${MCP_DEPLOYMENTS_API}*`).as('createDeployment');
+
+    cy.visitWithLogin(`/ai-hub/mcp-servers/catalog/${TEST_SERVER_ID}`);
+
+    mcpServerDetailsPage.clickDeployButton();
+    cy.wait('@getConverter');
+    mcpDeployModal.shouldBeOpen();
+    mcpDeployModal.findCloseButton().click();
+    mcpDeployModal.shouldNotExist();
+
+    cy.get('@createDeployment.all').should('have.length', 0);
+  });
+
+  it('should show loading spinner in deploy modal while converter loads', () => {
+    initDeployIntercepts();
+    cy.intercept(
+      'GET',
+      `${BFF_PREFIX}/mcp_catalog/mcp_servers/${TEST_SERVER_ID}/mcpserver*`,
+      (req) => {
+        req.reply({ delay: 60000, body: { data: {} } });
+      },
+    ).as('getConverterSlow');
+
+    cy.visitWithLogin(`/ai-hub/mcp-servers/catalog/${TEST_SERVER_ID}`);
+    mcpServerDetailsPage.clickDeployButton();
+
+    mcpDeployModal.shouldBeOpen();
+    mcpDeployModal.findLoadingSpinner().should('exist');
+  });
+
+  it('should show error alert in deploy modal when converter fails', () => {
+    initDeployIntercepts();
+    cy.intercept('GET', `${BFF_PREFIX}/mcp_catalog/mcp_servers/${TEST_SERVER_ID}/mcpserver*`, {
+      statusCode: 500,
+      body: { error: 'Server configuration unavailable' },
+    }).as('getConverterError');
+
+    cy.visitWithLogin(`/ai-hub/mcp-servers/catalog/${TEST_SERVER_ID}`);
+    mcpServerDetailsPage.clickDeployButton();
+
+    cy.wait('@getConverterError');
+    mcpDeployModal.shouldBeOpen();
+    mcpDeployModal
+      .findLoadError()
+      .should('be.visible')
+      .and('contain.text', 'Failed to load MCP server configuration');
+  });
+
+  it('should enable deploy button when a valid name is entered', () => {
+    initDeployIntercepts();
+
+    cy.intercept('POST', `${MCP_DEPLOYMENTS_API}*`, {
+      body: { data: mockRunningDeployment() },
+    }).as('createDeployment');
+
+    cy.visitWithLogin(`/ai-hub/mcp-servers/catalog/${TEST_SERVER_ID}`);
+    mcpServerDetailsPage.clickDeployButton();
+    cy.wait('@getConverter');
+    mcpDeployModal.shouldBeOpen();
+    mcpDeployModal.findSubmitButton().should('be.disabled');
+
+    mcpDeployModal.findNameInput().type('My Server');
+    mcpDeployModal.selectProject('Test Project');
+    cy.wait('@getDeployReadiness');
+    mcpDeployModal.shouldNotHaveGatewayField();
+    mcpDeployModal.findSubmitButton().should('not.be.disabled');
+    mcpDeployModal.findSubmitButton().click();
+
+    cy.wait('@createDeployment').then((interception) => {
+      const body = interception.request.body.data || interception.request.body;
+      expect(body).to.have.property('name', 'my-server');
+      expect(body).to.have.property('displayName', 'My Server');
+      expect(body).to.not.have.property('gatewayRef');
+    });
+  });
+
+  it('should auto-generate a valid K8s name for dash-only display name input', () => {
+    initDeployIntercepts();
+
+    cy.intercept('POST', `${MCP_DEPLOYMENTS_API}*`, {
+      body: { data: mockRunningDeployment() },
+    }).as('createDeployment');
+
+    cy.visitWithLogin(`/ai-hub/mcp-servers/catalog/${TEST_SERVER_ID}`);
+    mcpServerDetailsPage.clickDeployButton();
+    cy.wait('@getConverter');
+    mcpDeployModal.shouldBeOpen();
+
+    mcpDeployModal.findNameInput().type('----');
+    mcpDeployModal.selectProject('Test Project');
+    mcpDeployModal.findResourceNameHelperText().should('contain.text', 'The resource name will be');
+    mcpDeployModal.findSubmitButton().should('not.be.disabled');
+    mcpDeployModal.findSubmitButton().click();
+
+    cy.wait('@createDeployment').then((interception) => {
+      const body = interception.request.body.data || interception.request.body;
+      expect(body.name).to.match(/^gen-[a-z0-9]+$/);
+      expect(body.name).to.not.equal('----');
+    });
+  });
+});

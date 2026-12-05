@@ -24,7 +24,7 @@ func TestConvertToMCPServer_Basic(t *testing.T) {
 	})
 
 	cr := result.MCPServer
-	assert.Equal(t, "mcp.x-k8s.io/v1alpha1", cr.APIVersion)
+	assert.Equal(t, "mcp.x-k8s.io/v1beta1", cr.APIVersion)
 	assert.Equal(t, "MCPServer", cr.Kind)
 	assert.Equal(t, "my-server", cr.Metadata.Name)
 	assert.Empty(t, cr.Metadata.Namespace)

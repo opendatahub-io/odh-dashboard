@@ -15,8 +15,12 @@ import {
 } from '@patternfly/react-core';
 import { CodeEditor, Language } from '@patternfly/react-code-editor';
 import { APIOptions } from 'mod-arch-core';
-import { DashboardModalFooter, FieldGroupHelpLabelIcon } from 'mod-arch-shared';
-import { useThemeContext } from '@odh-dashboard/internal/app/ThemeContext';
+import {
+  DashboardModalFooter,
+  FieldGroupHelpLabelIcon,
+  useDebounceCallback,
+} from 'mod-arch-shared';
+import { useThemeContext } from '@odh-dashboard/ui-core';
 import { isValidK8sName, translateDisplayNameForK8s } from '@odh-dashboard/k8s-core';
 import NamespaceSelectorFieldWrapper from '~/odh/components/NamespaceSelectorFieldWrapper';
 import K8sNameDescriptionField from '~/concepts/k8s/K8sNameDescriptionField/K8sNameDescriptionField';
@@ -25,6 +29,9 @@ import { MAX_K8S_NAME_LENGTH } from '~/concepts/k8s/K8sNameDescriptionField/util
 import { createMcpDeployment, updateMcpDeployment } from '~/odh/api/mcpCatalogDeployment/service';
 import { mcpDeploymentsUrl } from '~/app/routes/mcpCatalog/mcpCatalog';
 import { McpDeployment, McpDeployModalData } from '~/odh/types/mcpDeploymentTypes';
+import useMcpDeployGateway from '~/odh/hooks/useMcpDeployGateway';
+import McpGatewayField from '~/odh/components/McpGatewayField';
+import { canDeployWithGateway, getGatewayRef } from '~/odh/utils/mcpGatewaySelection';
 
 type McpDeployModalProps = {
   isOpen?: boolean;
@@ -103,6 +110,9 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
   const queryParams = React.useMemo(() => ({ namespace: selectedNamespace }), [selectedNamespace]);
   const [yamlContent, setYamlContent] = React.useState(data?.yaml ?? '');
   const [ociImageValue, setOciImageValue] = React.useState(data?.image ?? '');
+  // The registry flow lets the user type the image; check its prerequisites once typing stops.
+  const [readinessImage, setReadinessImage] = React.useState(data?.image ?? '');
+  const setReadinessImageDebounced = useDebounceCallback(setReadinessImage, 500);
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [submitError, setSubmitError] = React.useState<Error>();
   const abortControllerRef = React.useRef<AbortController>();
@@ -115,6 +125,7 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
   React.useEffect(() => {
     if (data?.image !== undefined) {
       setOciImageValue(data.image);
+      setReadinessImage(data.image);
     }
   }, [data?.image]);
 
@@ -134,6 +145,18 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
   const handleNamespaceSelect = React.useCallback((projectName: string) => {
     setSelectedNamespace(projectName);
   }, []);
+
+  const readinessNamespace = !isEdit && selectedNamespace ? selectedNamespace : undefined;
+  const readinessImageValue = !isEdit ? readinessImage.trim() || undefined : undefined;
+  const gateway = useMcpDeployGateway(
+    readinessNamespace,
+    readinessImageValue,
+    isRegistryPrefill ? 'registry' : 'catalog',
+  );
+  const gatewayRef = getGatewayRef(gateway.state);
+  // An image still being typed has not been checked yet.
+  const isGatewayBlocking =
+    !isEdit && (readinessImage !== ociImageValue || !canDeployWithGateway(gateway.state));
 
   const handleDeploy = React.useCallback(async () => {
     if (!ociImageValue || !selectedNamespace || !effectiveK8sName) {
@@ -172,6 +195,7 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
           registryVersion: data?.registryVersion,
           image: ociImageValue,
           yaml: yamlContent,
+          gatewayRef,
         });
         // The CR is already created at this point. `onDeployed`'s contract requires
         // implementations to handle their own errors, but don't let a caller that breaks that
@@ -197,6 +221,7 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
     effectiveK8sName,
     displayNameValue,
     yamlContent,
+    gatewayRef,
     data,
     isEdit,
     queryParams,
@@ -217,6 +242,7 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
     !hasValidName ||
     !ociImageValue ||
     !selectedNamespace ||
+    isGatewayBlocking ||
     isSubmitting;
 
   const modalTitle = isEdit ? 'Edit MCP server deployment' : 'Deploy MCP server';
@@ -245,6 +271,23 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
           </Alert>
         ) : (
           <Form>
+            <FormGroup
+              label="Project"
+              isRequired
+              fieldId="mcp-deploy-project"
+              labelHelp={
+                <FieldGroupHelpLabelIcon content="Select the project to deploy this MCP server to." />
+              }
+            >
+              <NamespaceSelectorFieldWrapper
+                selectedNamespace={selectedNamespace}
+                onSelect={handleNamespaceSelect}
+                isDisabled={isEdit || isRegistryPrefill}
+                selectorOnly
+                isFullWidth
+              />
+            </FormGroup>
+
             <K8sNameDescriptionField
               data={nameDescData}
               onDataChange={onNameDescChange}
@@ -271,28 +314,22 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
                 id="mcp-deploy-oci-image"
                 value={ociImageValue}
                 isDisabled={!isRegistryPrefill}
-                onChange={(_event, value) => setOciImageValue(value)}
+                onChange={(_event, value) => {
+                  setOciImageValue(value);
+                  setReadinessImageDebounced(value);
+                }}
                 placeholder="e.g. quay.io/mcp/weather:1.2.0"
                 data-testid="mcp-deploy-oci-image-input"
               />
             </FormGroup>
 
-            <FormGroup
-              label="Project"
-              isRequired
-              fieldId="mcp-deploy-project"
-              labelHelp={
-                <FieldGroupHelpLabelIcon content="Select the project to deploy this MCP server to." />
-              }
-            >
-              <NamespaceSelectorFieldWrapper
-                selectedNamespace={selectedNamespace}
-                onSelect={handleNamespaceSelect}
-                isDisabled={isEdit || isRegistryPrefill}
-                selectorOnly
-                isFullWidth
+            {!isEdit ? (
+              <McpGatewayField
+                state={gateway.state}
+                isProjectFixed={isRegistryPrefill}
+                onSelect={gateway.select}
               />
-            </FormGroup>
+            ) : null}
 
             <FormGroup
               label="YAML configuration"
