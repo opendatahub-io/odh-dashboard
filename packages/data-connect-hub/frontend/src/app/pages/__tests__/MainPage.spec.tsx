@@ -4,7 +4,36 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { useNamespaceSelector } from 'mod-arch-core';
+import { useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
+import {
+  useWorkingProject,
+  WorkingProjectStatusValue,
+  type WorkingProjectStatus,
+} from '@odh-dashboard/ui-core/context/WorkingProjectContext';
+import { isWorkingProjectLoaded } from '~/app/pages/MainPage';
 import AppRoutes from '~/app/AppRoutes';
+
+jest.mock('@odh-dashboard/plugin-core/areas', () => ({
+  SupportedArea: { UNIFIED_PROJECT_SELECTOR: 'unified-project-selector' },
+  useIsAreaAvailable: jest.fn(),
+}));
+
+jest.mock('@odh-dashboard/ui-core/context/WorkingProjectContext', () => ({
+  WorkingProjectStatusValue: {
+    Loading: 'loading',
+    ProjectSourceError: 'project-source-error',
+    Listed: 'listed',
+    EmptyList: 'empty-list',
+    NoProjectSelected: 'no-project-selected',
+    ListingUnavailable: 'listing-unavailable',
+    RouteInvalid: 'route-invalid',
+    ProviderAbsent: 'provider-absent',
+  },
+  requiresWorkingProjectSelection: jest.fn((status: string) =>
+    ['loading', 'project-source-error', 'no-project-selected'].includes(status),
+  ),
+  useWorkingProject: jest.fn(),
+}));
 
 jest.mock('mod-arch-core', () => ({
   useNamespaceSelector: jest.fn(),
@@ -97,6 +126,8 @@ jest.mock('~/app/pages/ConnectionTypeDetails', () => ({
 }));
 
 const mockUseNamespaceSelector = jest.mocked(useNamespaceSelector);
+const mockUseIsAreaAvailable = jest.mocked(useIsAreaAvailable);
+const mockUseWorkingProject = jest.mocked(useWorkingProject);
 const projects = [
   { name: 'project-1', displayName: 'Project 1' },
   { name: 'project-2', displayName: 'Project 2' },
@@ -122,6 +153,16 @@ describe('MainPage', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockUseIsAreaAvailable.mockReturnValue({ status: false } as ReturnType<
+      typeof useIsAreaAvailable
+    >);
+    mockUseWorkingProject.mockReturnValue({
+      activeProject: null,
+      projects: [],
+      selectProject: jest.fn(),
+      registerProjectRouteSync: jest.fn(),
+      status: WorkingProjectStatusValue.ProviderAbsent,
+    } as ReturnType<typeof useWorkingProject>);
     mockUseNamespaceSelector.mockReturnValue({
       namespaces: projects,
       preferredNamespace: projects[0],
@@ -133,7 +174,38 @@ describe('MainPage', () => {
     });
   });
 
+  it.each([
+    [WorkingProjectStatusValue.Loading, false],
+    [WorkingProjectStatusValue.ProjectSourceError, false],
+    [WorkingProjectStatusValue.Listed, true],
+    [WorkingProjectStatusValue.EmptyList, true],
+    [WorkingProjectStatusValue.NoProjectSelected, true],
+    [WorkingProjectStatusValue.ListingUnavailable, true],
+    [WorkingProjectStatusValue.RouteInvalid, true],
+    [WorkingProjectStatusValue.ProviderAbsent, true],
+  ] as [WorkingProjectStatus, boolean][])('should mark %s as loaded=%s', (status, loaded) => {
+    expect(isWorkingProjectLoaded(status)).toBe(loaded);
+  });
+
+  it('should not keep the page loading when the project list is empty', () => {
+    expect(isWorkingProjectLoaded(WorkingProjectStatusValue.EmptyList)).toBe(true);
+  });
+
+  it('should not keep the page loading when project listing is unavailable', () => {
+    expect(isWorkingProjectLoaded(WorkingProjectStatusValue.ListingUnavailable)).toBe(true);
+  });
+
   it('should redirect the base route to the connection types tab', async () => {
+    renderPage('/ai-hub/connections');
+
+    await waitFor(() => {
+      expect(screen.getByTestId('location').textContent).toBe(
+        '/ai-hub/connections/connection-types?project=project-1',
+      );
+    });
+  });
+
+  it('should redirect before project-scoped content mounts from the base route', async () => {
     renderPage('/ai-hub/connections');
 
     await waitFor(() => {
@@ -168,6 +240,33 @@ describe('MainPage', () => {
         expect.objectContaining({ namespace: 'project-2', isActive: true }),
       );
     });
+  });
+
+  it('should prefer a valid URL project over the active UPS project for both tabs', async () => {
+    mockUseIsAreaAvailable.mockReturnValue({ status: true } as ReturnType<
+      typeof useIsAreaAvailable
+    >);
+    mockUseWorkingProject.mockReturnValue({
+      activeProject: projects[0],
+      projects,
+      selectProject: jest.fn(),
+      registerProjectRouteSync: jest.fn(),
+      status: WorkingProjectStatusValue.Listed,
+    } as ReturnType<typeof useWorkingProject>);
+
+    renderPage('/ai-hub/connections/connection-types?project=project-2');
+
+    await waitFor(() => {
+      expect(mockConnectionTypesTab).toHaveBeenCalledWith({ namespace: 'project-2' });
+      expect(mockConnectionsTab).toHaveBeenCalledWith(
+        expect.objectContaining({ namespace: 'project-2', isActive: false }),
+      );
+    });
+
+    expect(mockConnectionTypesTab).not.toHaveBeenCalledWith({ namespace: 'project-1' });
+    expect(mockConnectionsTab).not.toHaveBeenCalledWith(
+      expect.objectContaining({ namespace: 'project-1' }),
+    );
   });
 
   it('should pass the preferred project to ConnectionsTab when no project is queried', async () => {
