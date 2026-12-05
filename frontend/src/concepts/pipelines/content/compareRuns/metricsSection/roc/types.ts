@@ -1,5 +1,5 @@
 import { ROCCurveConfig } from '#~/concepts/pipelines/content/artifacts/charts/ROCCurve';
-import { FullArtifactPath } from '#~/concepts/pipelines/content/compareRuns/metricsSection/types';
+import { CompareArtifact } from '#~/concepts/pipelines/content/compareRuns/metricsSection/types';
 
 export type ConfidenceMetric = {
   confidenceThreshold: number;
@@ -7,7 +7,7 @@ export type ConfidenceMetric = {
   recall: number;
 };
 
-export type FullArtifactPathsAndConfig = {
-  fullArtifactPath: FullArtifactPath;
+export type RocArtifactConfig = {
+  artifact: CompareArtifact;
   config: ROCCurveConfig;
 };

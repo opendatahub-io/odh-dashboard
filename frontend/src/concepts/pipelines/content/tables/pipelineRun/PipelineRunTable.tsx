@@ -91,13 +91,13 @@ const PipelineRunTable: React.FC<PipelineRunTableProps> = ({
     workspace: isMlflowAvailable ? namespace : '',
   });
   const { onClearFilters, ...filterToolbarProps } = usePipelineFilterSearchParams(setFilter);
-  const [contexts, , contextsError] = useMlmdContextsByType(MlmdContextTypes.RUN);
+  const [contexts] = useMlmdContextsByType(MlmdContextTypes.RUN);
   const {
     metricsColumnNames,
     runs: runsWithMetrics,
     runArtifactsError,
     runArtifactsLoaded,
-  } = useMetricColumns(runWithoutMetrics, contexts, experiment?.experiment_id);
+  } = useMetricColumns(runWithoutMetrics, experiment?.experiment_id);
   const [runExecutions, runExecutionsLoaded] = useGetExecutionsByRuns(
     isMlflowAvailable ? runWithoutMetrics : emptyRuns,
     contexts,
@@ -383,7 +383,7 @@ const PipelineRunTable: React.FC<PipelineRunTableProps> = ({
             nestedMlflowRuns={nestedRunsByRunId[run.run_id]}
             customCells={visibleMetricsColumnNames.map((metricName: string) => (
               <Td key={metricName} dataLabel={metricName}>
-                {!runArtifactsLoaded && !runArtifactsError && !contextsError ? (
+                {!runArtifactsLoaded && !runArtifactsError ? (
                   <Skeleton />
                 ) : (
                   run.metrics.find((metric) => metric.name === metricName)?.value ?? (

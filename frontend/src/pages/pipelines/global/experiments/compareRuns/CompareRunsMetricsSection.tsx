@@ -2,64 +2,74 @@ import React from 'react';
 import * as _ from 'lodash-es';
 import { ExpandableSection, Tab, TabContentBody, TabTitleText, Tabs } from '@patternfly/react-core';
 import { useCompareRuns } from '#~/concepts/pipelines/content/compareRuns/CompareRunsContext';
-import { useGetArtifactTypes } from '#~/concepts/pipelines/apiHooks/mlmd/useGetArtifactTypes';
-import { MlmdContextTypes, RunArtifact } from '#~/concepts/pipelines/apiHooks/mlmd/types';
 import {
   MetricSectionTabLabels,
   MetricsType,
 } from '#~/concepts/pipelines/content/compareRuns/metricsSection/const';
-import {
-  filterRunArtifactsByType,
-  getRunArtifacts,
-} from '#~/concepts/pipelines/content/compareRuns/metricsSection/utils';
-import useMlmdPackagesForPipelineRuns from '#~/concepts/pipelines/content/compareRuns/metricsSection/useMlmdPackagesForPipelineRuns';
+import { filterCompareArtifacts } from '#~/concepts/pipelines/content/compareRuns/metricsSection/utils';
+import useCompareRunArtifacts from '#~/concepts/pipelines/content/compareRuns/metricsSection/useCompareRunArtifacts';
 import ScalarMetricTable from '#~/concepts/pipelines/content/compareRuns/metricsSection/scalar/ScalarMetricTable';
 import RocCurveCompare from '#~/concepts/pipelines/content/compareRuns/metricsSection/roc/RocCurveCompare';
 import ConfusionMatrixCompare from '#~/concepts/pipelines/content/compareRuns/metricsSection/confusionMatrix/ConfusionMatrixCompare';
 import MarkdownCompare from '#~/concepts/pipelines/content/compareRuns/metricsSection/markdown/MarkdownCompare';
 import useFetchMarkdownMaps from '#~/concepts/pipelines/content/compareRuns/metricsSection/markdown/useFetchMarkdownMaps';
-import { useMlmdContextsByType } from '#~/concepts/pipelines/apiHooks/mlmd/useMlmdContextsByType';
+import { CompareRunArtifacts } from '#~/concepts/pipelines/content/compareRuns/metricsSection/types';
 
 export const CompareRunMetricsSection: React.FunctionComponent = () => {
   const { runs, selectedRuns } = useCompareRuns();
-  const [contexts, contextsLoaded] = useMlmdContextsByType(MlmdContextTypes.RUN);
-  const [mlmdPackages, mlmdPackagesLoaded] = useMlmdPackagesForPipelineRuns(runs, contexts);
-  const [artifactTypes, artifactTypesLoaded] = useGetArtifactTypes();
+  const [compareRuns, compareRunsLoaded] = useCompareRunArtifacts(runs);
   const [isSectionOpen, setIsSectionOpen] = React.useState(true);
   const [activeTabKey, setActiveTabKey] = React.useState<string | number>(
     MetricSectionTabLabels.SCALAR,
   );
 
-  const runArtifacts: RunArtifact[] = React.useMemo(
-    () => getRunArtifacts(mlmdPackages),
-    [mlmdPackages],
-  );
-
-  const isLoaded = mlmdPackagesLoaded && contextsLoaded && artifactTypesLoaded;
-
-  const [markdownArtifacts, ...allArtifacts] = React.useMemo(() => {
-    if (!isLoaded) {
-      return [[], [], [], []];
+  const [markdownArtifacts, htmlArtifacts, ...allArtifacts] = React.useMemo(() => {
+    if (!compareRunsLoaded) {
+      return [[], [], [], [], []];
     }
 
     return [
-      filterRunArtifactsByType(runArtifacts, artifactTypes, MetricsType.MARKDOWN),
-      filterRunArtifactsByType(runArtifacts, artifactTypes, MetricsType.SCALAR_METRICS),
-      filterRunArtifactsByType(runArtifacts, artifactTypes, MetricsType.CONFUSION_MATRIX),
-      filterRunArtifactsByType(runArtifacts, artifactTypes, MetricsType.ROC_CURVE),
+      filterCompareArtifacts(compareRuns, MetricsType.MARKDOWN),
+      filterCompareArtifacts(compareRuns, MetricsType.HTML),
+      filterCompareArtifacts(compareRuns, MetricsType.SCALAR_METRICS),
+      filterCompareArtifacts(compareRuns, MetricsType.CONFUSION_MATRIX),
+      filterCompareArtifacts(compareRuns, MetricsType.ROC_CURVE),
     ];
-  }, [artifactTypes, isLoaded, runArtifacts]);
+  }, [compareRuns, compareRunsLoaded]);
 
-  const { configMap, configsLoaded, runMap } = useFetchMarkdownMaps(markdownArtifacts);
-  const [selectedConfigMap, selectedRunMap] = React.useMemo(() => {
-    const selectedIds = selectedRuns.map((run) => run.run_id);
-    return [_.pick(configMap, selectedIds), _.pick(runMap, selectedIds)];
-  }, [configMap, runMap, selectedRuns]);
+  const {
+    configMap: markdownConfigMap,
+    configsLoaded: markdownLoaded,
+    runMap: markdownRunMap,
+  } = useFetchMarkdownMaps(markdownArtifacts);
+  const {
+    configMap: htmlConfigMap,
+    configsLoaded: htmlLoaded,
+    runMap: htmlRunMap,
+  } = useFetchMarkdownMaps(htmlArtifacts);
+  const selectedIds = React.useMemo(() => selectedRuns.map((run) => run.run_id), [selectedRuns]);
+  const selectedMarkdownConfigMap = React.useMemo(
+    () => _.pick(markdownConfigMap, selectedIds),
+    [markdownConfigMap, selectedIds],
+  );
+  const selectedMarkdownRunMap = React.useMemo(
+    () => _.pick(markdownRunMap, selectedIds),
+    [markdownRunMap, selectedIds],
+  );
+  const selectedHtmlConfigMap = React.useMemo(
+    () => _.pick(htmlConfigMap, selectedIds),
+    [htmlConfigMap, selectedIds],
+  );
+  const selectedHtmlRunMap = React.useMemo(
+    () => _.pick(htmlRunMap, selectedIds),
+    [htmlRunMap, selectedIds],
+  );
 
   const isEmpty = selectedRuns.length === 0;
 
   const filterSelected = React.useCallback(
-    (runArtifact: RunArtifact) => selectedRuns.some((run) => run.run_id === runArtifact.run.run_id),
+    (runArtifacts: CompareRunArtifacts) =>
+      selectedRuns.some((run) => run.run_id === runArtifacts.run.run_id),
     [selectedRuns],
   );
 
@@ -87,7 +97,7 @@ export const CompareRunMetricsSection: React.FunctionComponent = () => {
             <ScalarMetricTable
               runArtifacts={scalarMetricsArtifactData}
               isEmpty={isEmpty}
-              isLoaded={isLoaded}
+              isLoaded={compareRunsLoaded}
             />
           </TabContentBody>
         </Tab>
@@ -100,7 +110,7 @@ export const CompareRunMetricsSection: React.FunctionComponent = () => {
             <ConfusionMatrixCompare
               runArtifacts={confusionMatrixArtifactData}
               isEmpty={isEmpty}
-              isLoaded={isLoaded}
+              isLoaded={compareRunsLoaded}
             />
           </TabContentBody>
         </Tab>
@@ -113,7 +123,7 @@ export const CompareRunMetricsSection: React.FunctionComponent = () => {
             <RocCurveCompare
               runArtifacts={rocCurveArtifactData}
               isEmpty={isEmpty}
-              isLoaded={isLoaded}
+              isLoaded={compareRunsLoaded}
             />
           </TabContentBody>
         </Tab>
@@ -124,10 +134,24 @@ export const CompareRunMetricsSection: React.FunctionComponent = () => {
         >
           <TabContentBody hasPadding data-testid="compare-runs-markdown-tab-content">
             <MarkdownCompare
-              configMap={selectedConfigMap}
-              runMap={selectedRunMap}
+              configMap={selectedMarkdownConfigMap}
+              runMap={selectedMarkdownRunMap}
               isEmpty={isEmpty}
-              isLoaded={isLoaded && configsLoaded}
+              isLoaded={compareRunsLoaded && markdownLoaded}
+            />
+          </TabContentBody>
+        </Tab>
+        <Tab
+          eventKey={MetricSectionTabLabels.HTML}
+          title={<TabTitleText>{MetricSectionTabLabels.HTML}</TabTitleText>}
+          data-testid="compare-runs-html-tab"
+        >
+          <TabContentBody hasPadding data-testid="compare-runs-html-tab-content">
+            <MarkdownCompare
+              configMap={selectedHtmlConfigMap}
+              runMap={selectedHtmlRunMap}
+              isEmpty={isEmpty}
+              isLoaded={compareRunsLoaded && htmlLoaded}
             />
           </TabContentBody>
         </Tab>
