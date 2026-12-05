@@ -1787,6 +1787,14 @@ components:
       properties:
         name:
           type: string
+          maxLength: 30
+          pattern: '^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$'
+          description: Immutable resource name used in API paths and technical integrations.
+        display_name:
+          type: string
+          minLength: 1
+          maxLength: 250
+          description: Human-readable data asset name. If omitted, the service uses the resource name.
         format:
           type: string
           description: Asset format. The concrete allowed values are defined by the asset type.
@@ -1862,6 +1870,11 @@ components:
         `remove_properties`, the request is rejected with 400 before the asset
         is saved.
       properties:
+        display_name:
+          type: string
+          minLength: 1
+          maxLength: 250
+          description: Human-readable data asset name. Omit to preserve the current value.
         format:
           type: string
           description: Asset format. The concrete allowed values are defined by the asset type.
@@ -2005,6 +2018,7 @@ components:
       type: object
       required:
         - name
+        - display_name
         - uuid
         - collection
         - owner
@@ -2013,6 +2027,10 @@ components:
       properties:
         name:
           type: string
+          description: Immutable resource name used in API paths and technical integrations.
+        display_name:
+          type: string
+          description: Human-readable data asset name. Legacy assets return the resource name as a fallback.
         uuid:
           type: string
           format: uuid
