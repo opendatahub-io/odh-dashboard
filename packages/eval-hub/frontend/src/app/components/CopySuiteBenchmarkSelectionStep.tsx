@@ -29,6 +29,7 @@ import {
   getMetricDisplayName,
 } from '~/app/components/benchmarkUtils';
 import CopySuiteBenchmarkDetailsOverlay from '~/app/components/CopySuiteBenchmarkDetailsOverlay';
+import EvalHubFormProjectChangeHandler from '~/app/components/EvalHubFormProjectChangeHandler';
 import SearchableMultiSelectFilter from '~/app/components/SearchableMultiSelectFilter';
 import { MAX_BENCHMARKS } from '~/app/pages/useCopySuiteForm';
 import {
@@ -79,6 +80,7 @@ export type CopySuiteBenchmarkSelectionStepProps = {
   collectionCategories?: readonly string[];
   prefilterProviders?: boolean;
   isInteractionDisabled?: boolean;
+  hasUnsavedParentChanges?: boolean;
   onNext: (selectedKeys: string[]) => void;
   onBack: () => void;
   onCancel: () => void;
@@ -90,6 +92,7 @@ const CopySuiteBenchmarkSelectionStep: React.FC<CopySuiteBenchmarkSelectionStepP
   collectionCategories = [],
   prefilterProviders = false,
   isInteractionDisabled = false,
+  hasUnsavedParentChanges = false,
   onNext,
   onBack,
   onCancel,
@@ -109,6 +112,9 @@ const CopySuiteBenchmarkSelectionStep: React.FC<CopySuiteBenchmarkSelectionStepP
     () => new Set(draftSelectedBenchmarkKeys),
     [draftSelectedBenchmarkKeys],
   );
+  const hasDraftSelectionChanges =
+    selected.size !== selectedBenchmarkKeys.length ||
+    selectedBenchmarkKeys.some((key) => !selected.has(key));
 
   const catalogBenchmarks = React.useMemo<CatalogBenchmark[]>(() => {
     const benchmarks: CatalogBenchmark[] = [];
@@ -330,6 +336,9 @@ const CopySuiteBenchmarkSelectionStep: React.FC<CopySuiteBenchmarkSelectionStepP
       className="evalhub-copy-suite-page__step"
       data-testid="copy-suite-step-select-benchmarks"
     >
+      <EvalHubFormProjectChangeHandler
+        isDirty={hasUnsavedParentChanges || hasDraftSelectionChanges}
+      />
       <fieldset
         disabled={isInteractionDisabled}
         className="evalhub-copy-suite-benchmark-catalog__fields"

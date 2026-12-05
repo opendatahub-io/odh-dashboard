@@ -13,6 +13,7 @@
   - Federated: BFF is API-only; main dashboard loads the bundle at runtime.
 - **Data flow**: Kubernetes and eval-hub orchestration → BFF → frontend; Kubeflow Pipelines may orchestrate evaluation pipeline execution depending on deployment.
 - **Module Federation**: Remote `evalHub`; host loads `./extensions` (page registrations) and `./extension-points` (types the host consumes). Runtime: `evalHub@<remote>/remoteEntry.js`.
+- **Unified project selection (UPS)**: When enabled, Eval Hub uses the shared working-project context and hides duplicate local project controls, retaining the invalid-project recovery picker. The host resolves the initial project; switching projects preserves landing-page tabs and collection-list routes, but resets detail and form routes to the new project's landing page to avoid carrying project-scoped IDs or selections. Form workflows use the shared Continue/Cancel confirmation before switching. When UPS is disabled, legacy local project selection remains unchanged.
 
 ## Key Concepts
 

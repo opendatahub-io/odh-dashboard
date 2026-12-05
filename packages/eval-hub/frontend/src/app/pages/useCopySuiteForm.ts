@@ -725,7 +725,7 @@ export function useCopySuiteForm({
     resolver: zodResolver(validationSchema),
     defaultValues: copySuiteDefaultValues,
   });
-  const { isValid: isFormValid } = form.formState;
+  const { isValid: isFormValid, isDirty } = form.formState;
 
   const initializedRef = React.useRef(false);
   const initialBenchmarksRef = React.useRef<CopySuiteBenchmark[]>([]);
@@ -789,11 +789,13 @@ export function useCopySuiteForm({
   );
 
   const setSuiteName = React.useCallback(
-    (value: string) => form.setValue('suiteName', value, { shouldValidate: true }),
+    (value: string) =>
+      form.setValue('suiteName', value, { shouldDirty: true, shouldValidate: true }),
     [form],
   );
   const setSuiteDescription = React.useCallback(
-    (value: string) => form.setValue('suiteDescription', value, { shouldValidate: true }),
+    (value: string) =>
+      form.setValue('suiteDescription', value, { shouldDirty: true, shouldValidate: true }),
     [form],
   );
   // TEMP: Keep model-only behavior until EvalHub supports more evaluation_targets; restore this code when support is added.
@@ -813,7 +815,8 @@ export function useCopySuiteForm({
     [form],
   );
   const handleSuiteThresholdChange = React.useCallback(
-    (value: number) => form.setValue('suiteThreshold', value, { shouldValidate: true }),
+    (value: number) =>
+      form.setValue('suiteThreshold', value, { shouldDirty: true, shouldValidate: true }),
     [form],
   );
 
@@ -840,7 +843,7 @@ export function useCopySuiteForm({
           }
           return updatedBenchmark;
         }),
-        { shouldValidate: true },
+        { shouldDirty: true, shouldValidate: true },
       );
     },
     [form, providers],
@@ -880,6 +883,7 @@ export function useCopySuiteForm({
       }
 
       form.setValue('benchmarks', rebalanceWeights(sortBenchmarksByName(nextBenchmarks)), {
+        shouldDirty: true,
         shouldValidate: true,
       });
     },
@@ -895,7 +899,7 @@ export function useCopySuiteForm({
         currentBenchmarks.map((b, i) =>
           i < normalizedWeights.length ? { ...b, weight: normalizedWeights[i] } : b,
         ),
-        { shouldValidate: true },
+        { shouldDirty: true, shouldValidate: true },
       );
     },
     [form],
@@ -1317,6 +1321,7 @@ export function useCopySuiteForm({
 
   return {
     form,
+    isDirty,
     suiteName,
     setSuiteName,
     suiteDescription,
