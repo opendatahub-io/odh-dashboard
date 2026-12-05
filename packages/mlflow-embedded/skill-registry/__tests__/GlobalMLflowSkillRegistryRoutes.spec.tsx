@@ -101,7 +101,7 @@ describe('GlobalMLflowSkillRegistryRoutes', () => {
     expect(screen.getByTestId('mlflow-breadcrumb-active')).toHaveTextContent('@acme/code-review');
   });
 
-  it('should add the default project to a skill URL without one and keep the version', async () => {
+  it('should redirect a skill URL without a project to the Skills listing with the default project', async () => {
     renderRoutes('/ai-hub/skills/code-review?version=2');
 
     expect(await screen.findByTestId('fake-skill-registry-location')).toHaveTextContent(
