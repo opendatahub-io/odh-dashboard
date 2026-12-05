@@ -6,11 +6,12 @@ import { Page, Bullseye, Spinner } from '@patternfly/react-core';
 type ShellProps = {
   masthead: React.ReactNode;
   sidebar: React.ReactNode;
+  banner?: React.ReactNode;
   children: React.ReactNode;
   loading?: boolean;
 };
 
-const Shell: React.FC<ShellProps> = ({ masthead, sidebar, children, loading }) => {
+const Shell: React.FC<ShellProps> = ({ masthead, sidebar, banner, children, loading }) => {
   if (loading) {
     return (
       <Bullseye>
@@ -26,6 +27,7 @@ const Shell: React.FC<ShellProps> = ({ masthead, sidebar, children, loading }) =
       isContentFilled
       masthead={masthead}
       sidebar={sidebar}
+      banner={banner}
       mainContainerId="base-app-shell-main"
     >
       {children}
