@@ -5,16 +5,11 @@ import { getDisplayNameFromK8sResource } from '@odh-dashboard/k8s-core';
 import type { McpServer } from '~/app/mcpServerCatalogTypes';
 import useMcpServerDeployAvailable from '~/odh/hooks/useMcpServerDeployAvailable';
 import useMcpServerConverter from '~/odh/hooks/useMcpServerConverter';
-import useMcpServerDeployReadiness from '~/odh/hooks/useMcpServerDeployReadiness';
 import { mcpServerCRToYaml } from '~/odh/utils/mcpServerYaml';
+import { getDeployPrerequisites } from '~/odh/utils/mcpDeployPrerequisites';
 import { McpDeployModalData } from '~/odh/types/mcpDeploymentTypes';
 import McpDeployModal from '~/odh/components/McpDeployModal';
-import McpDeployButton from '~/odh/components/McpDeployButton';
-import {
-  DeployButtonState,
-  getMcpDeployReadinessBlock,
-  MCP_DEPLOY_READINESS_LOADING_TOOLTIP,
-} from '~/odh/utils/mcpDeployReadiness';
+import McpDeployButton, { DeployButtonState } from '~/odh/components/McpDeployButton';
 
 const McpServerDeployAction: React.FC<{
   server: {
@@ -23,11 +18,8 @@ const McpServerDeployAction: React.FC<{
 }> = ({ server }) => {
   const { serverId = '' } = useParams<{ serverId: string }>();
   const { available, loaded } = useMcpServerDeployAvailable();
-  const [crData, crLoaded, crError] = useMcpServerConverter(serverId);
-  // Without MCP Lifecycle nothing can be deployed, so there is nothing to check (or poll).
-  const [readiness, readinessLoaded, readinessError] = useMcpServerDeployReadiness(
-    loaded && available ? serverId : '',
-  );
+  const [conversion, crLoaded, crError] = useMcpServerConverter(serverId);
+  const crData = conversion?.mcpServer;
   const [openModal, setOpenModal] = React.useState(false);
   const hasDeployableArtifact = !!server.data?.artifacts?.some((a) => a.uri);
 
@@ -38,28 +30,34 @@ const McpServerDeployAction: React.FC<{
             serverName: getDisplayNameFromK8sResource(crData),
             image: crData.spec.source.containerImage?.ref ?? '',
             yaml: mcpServerCRToYaml(crData),
+            catalogVersion: server.data?.version,
           }
         : undefined,
-    [crData],
+    [crData, server.data?.version],
+  );
+
+  const prerequisites = React.useMemo(
+    () =>
+      getDeployPrerequisites(
+        server.data?.runtimeMetadata?.prerequisites,
+        conversion?.environmentVariables,
+      ),
+    [server.data?.runtimeMetadata?.prerequisites, conversion?.environmentVariables],
   );
 
   const buttonState = React.useMemo<DeployButtonState>(() => {
     if (!loaded) {
-      return { enabled: false, loading: true, tooltip: MCP_DEPLOY_READINESS_LOADING_TOOLTIP };
+      return { enabled: false, loading: true, tooltip: 'Checking deploy availability...' };
     }
     if (!available) {
       return {
         enabled: false,
         loading: false,
-        tooltip: 'MCP Lifecycle is not available in this cluster.',
+        tooltip: 'The MCP lifecycle operator is not available on this cluster.',
       };
     }
-    const readinessBlock = getMcpDeployReadinessBlock(readiness, readinessLoaded, readinessError);
-    if (readinessBlock) {
-      return { enabled: false, ...readinessBlock };
-    }
     return { enabled: true, loading: false };
-  }, [available, loaded, readiness, readinessLoaded, readinessError]);
+  }, [available, loaded]);
 
   if (!hasDeployableArtifact) {
     return null;
@@ -79,6 +77,7 @@ const McpServerDeployAction: React.FC<{
       {openModal && (
         <McpDeployModal
           data={prefillData}
+          prerequisites={prerequisites}
           isLoading={!crLoaded && !crError}
           loadError={crError}
           onClose={() => setOpenModal(false)}
