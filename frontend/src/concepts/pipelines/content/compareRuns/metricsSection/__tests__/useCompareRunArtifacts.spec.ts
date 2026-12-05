@@ -35,7 +35,7 @@ describe('useCompareRunArtifacts', () => {
     expect(mockListArtifactTasks).not.toHaveBeenCalled();
   });
 
-  it('should load tasks per run and artifact tasks for every run id', async () => {
+  it('should load tasks per run without listing artifact tasks', async () => {
     mockListTasks.mockImplementation((_opts: unknown, runId: string) =>
       Promise.resolve({
         tasks: [
@@ -64,16 +64,11 @@ describe('useCompareRunArtifacts', () => {
         ],
       }),
     );
-    mockListArtifactTasks.mockResolvedValue({ artifact_tasks: [] });
-
     const renderResult = testHook(useCompareRunArtifacts)([run('run-a'), run('run-b')]);
     await renderResult.waitForNextUpdate();
 
     expect(mockListTasks).toHaveBeenCalledTimes(2);
-    expect(mockListArtifactTasks).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({ runIds: ['run-a', 'run-b'] }),
-    );
+    expect(mockListArtifactTasks).not.toHaveBeenCalled();
     expect(renderResult.result.current[0].map((item) => item.run.run_id)).toEqual([
       'run-a',
       'run-b',

@@ -1,6 +1,5 @@
 /* eslint-disable camelcase -- KFP v2beta1 field names */
 import {
-  ArtifactKF,
   IOTypeKF,
   PipelineArtifactTypeKF,
   PipelineRunKF,
@@ -13,7 +12,7 @@ const EXECUTOR_LOGS_KEY = 'executor-logs';
 
 type TaskOutputArtifact = Omit<CompareArtifact, 'run'>;
 
-const outputArtifacts = (task: PipelineTaskKF): TaskOutputArtifact[] => {
+const outputArtifacts = (run: PipelineRunKF, task: PipelineTaskKF): TaskOutputArtifact[] => {
   const taskName = task.name;
   const collected: TaskOutputArtifact[] = [];
 
@@ -39,7 +38,7 @@ const outputArtifacts = (task: PipelineTaskKF): TaskOutputArtifact[] => {
     }
     artifacts.forEach((artifact) => {
       collected.push({
-        id: artifact.artifact_id,
+        id: `${run.run_id}:${task.task_id}:${group.artifact_key}:${artifact.artifact_id}`,
         taskName,
         artifactKey: group.artifact_key,
         artifact,
@@ -59,25 +58,8 @@ export const compareArtifactsFromTasks = (
   tasks: PipelineTaskKF[],
 ): CompareArtifact[] =>
   tasks.flatMap((task) =>
-    outputArtifacts(task).map((artifact) => ({
+    outputArtifacts(run, task).map((artifact) => ({
       ...artifact,
       run,
     })),
   );
-
-export const httpUri = (value?: string): string | undefined =>
-  value && (value.startsWith('https://') || value.startsWith('http://')) ? value : undefined;
-
-/** A document body stored on the artifact, when the resource carries one. */
-export const documentText = (artifact: ArtifactKF): string | undefined => {
-  const entries = Object.entries(artifact.metadata ?? {});
-  for (const [key, value] of entries) {
-    if (key.startsWith('_kfp_') || typeof value !== 'string' || httpUri(value)) {
-      continue;
-    }
-    if (value.trim()) {
-      return value;
-    }
-  }
-  return undefined;
-};

@@ -6,10 +6,7 @@ import {
   PipelineRunKF,
   PipelineTaskKF,
 } from '#~/concepts/pipelines/kfTypes';
-import {
-  compareArtifactsFromTasks,
-  documentText,
-} from '#~/concepts/pipelines/content/compareRuns/metricsSection/compareArtifacts';
+import { compareArtifactsFromTasks } from '#~/concepts/pipelines/content/compareRuns/metricsSection/compareArtifacts';
 import { filterCompareArtifacts } from '#~/concepts/pipelines/content/compareRuns/metricsSection/utils';
 import { MetricsType } from '#~/concepts/pipelines/content/compareRuns/metricsSection/const';
 import { generateTableStructure } from '#~/concepts/pipelines/content/compareRuns/metricsSection/scalar/utils';
@@ -53,6 +50,7 @@ describe('compareArtifactsFromTasks', () => {
     ]);
 
     expect(artifacts).toHaveLength(1);
+    expect(artifacts[0]?.id).toBe('task-1:metrics');
     expect(artifacts[0]?.taskName).toBe('record-metrics');
     expect(artifacts[0]?.artifactKey).toBe('metrics');
     expect(
@@ -127,24 +125,29 @@ describe('compareArtifactsFromTasks', () => {
     ).toEqual(['record-confusion-matrix']);
   });
 
-  it('should read a markdown body from metadata and ignore storage URIs stored as text', () => {
-    expect(
-      documentText({
-        artifact_id: 'md',
-        name: 'markdown_artifact',
-        type: PipelineArtifactTypeKF.MARKDOWN,
-        uri: 's3://bucket/markdown',
-        metadata: { _kfp_schema_version: '0.0.1', content: '# Hello' },
-      }),
-    ).toBe('# Hello');
-    expect(
-      documentText({
-        artifact_id: 'html',
-        name: 'html_artifact',
-        type: PipelineArtifactTypeKF.HTML,
-        uri: 's3://bucket/html',
-        metadata: { _kfp_schema_version: '0.0.1' },
-      }),
-    ).toBeUndefined();
+  it('should keep a shared artifact selectable on each run', () => {
+    const shared = {
+      artifact_id: 'shared-roc',
+      name: 'classification_metrics',
+      type: PipelineArtifactTypeKF.CLASSIFICATION_METRIC,
+      metadata: {
+        confidenceMetrics: [{ confidenceThreshold: 0.5, falsePositiveRate: 0.1, recall: 0.9 }],
+      },
+    };
+    const output = {
+      type: IOTypeKF.OUTPUT,
+      artifact_key: 'classification_metrics',
+      artifacts: [shared],
+    };
+    const runA = compareArtifactsFromTasks(run, [
+      task({ task_id: 'task-a', outputs: { artifacts: [output] } }),
+    ]);
+    const runB = compareArtifactsFromTasks(
+      { run_id: 'run-b', display_name: 'Run B' } as PipelineRunKF,
+      [task({ task_id: 'task-b', run_id: 'run-b', outputs: { artifacts: [output] } })],
+    );
+
+    expect(runA[0]?.id).toBe('run-a:task-a:classification_metrics:shared-roc');
+    expect(runB[0]?.id).toBe('run-b:task-b:classification_metrics:shared-roc');
   });
 });

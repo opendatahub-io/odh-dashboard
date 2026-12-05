@@ -7,7 +7,6 @@ import { K8sAPIOptions } from '#~/k8sTypes';
 import { usePipelinesAPI } from '#~/concepts/pipelines/context';
 import { PipelineAPIs } from '#~/concepts/pipelines/types';
 import { PipelineRunKF } from '#~/concepts/pipelines/kfTypes';
-import { listArtifactTasksForRuns } from '#~/concepts/pipelines/apiHooks/useArtifactsForPipelineRun';
 import { listAllTasks } from '#~/concepts/pipelines/apiHooks/useTasksForPipelineRun';
 import { compareArtifactsFromTasks } from './compareArtifacts';
 import { CompareRunArtifacts } from './types';
@@ -23,10 +22,7 @@ export const loadCompareRunArtifacts = async (
   }
   const runIds = selected.map((run) => run.run_id);
 
-  const [tasksByRun] = await Promise.all([
-    Promise.all(runIds.map((runId) => listAllTasks(api, opts, runId))),
-    listArtifactTasksForRuns(api, opts, runIds),
-  ]);
+  const tasksByRun = await Promise.all(runIds.map((runId) => listAllTasks(api, opts, runId)));
 
   return selected.map((run, index) => ({
     run,

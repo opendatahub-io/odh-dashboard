@@ -5,10 +5,24 @@ import { CompareRunArtifacts } from '#~/concepts/pipelines/content/compareRuns/m
 import { PipelineArtifactTypeKF, PipelineRunKF } from '#~/concepts/pipelines/kfTypes';
 import { readBoundedText } from '#~/concepts/pipelines/content/pipelinesDetails/pipelineRun/artifacts/utils';
 import { allSettledPromises } from '#~/utilities/allSettledPromises';
-import {
-  documentText,
-  httpUri,
-} from '#~/concepts/pipelines/content/compareRuns/metricsSection/compareArtifacts';
+import { usePipelinesAPI } from '#~/concepts/pipelines/context';
+import { PipelineAPIs } from '#~/concepts/pipelines/types';
+
+const httpUrl = (value?: string): string | undefined =>
+  value && (value.startsWith('https://') || value.startsWith('http://')) ? value : undefined;
+
+const storageUrl = async (
+  api: PipelineAPIs,
+  artifactId: string,
+  view: 'DOWNLOAD' | 'RENDER',
+): Promise<string | undefined> => {
+  try {
+    const storage = await api.getArtifact({}, artifactId, view);
+    return httpUrl(view === 'DOWNLOAD' ? storage.download_url : storage.render_url);
+  } catch {
+    return undefined;
+  }
+};
 
 const useFetchMarkdownMaps = (
   documentArtifacts?: CompareRunArtifacts[],
@@ -17,6 +31,9 @@ const useFetchMarkdownMaps = (
   runMap: Record<string, PipelineRunKF>;
   configsLoaded: boolean;
 } => {
+  const { api } = usePipelinesAPI();
+  const apiRef = React.useRef(api);
+  apiRef.current = api;
   const [configsLoaded, setConfigsLoaded] = React.useState(false);
   const [configMapBuilder, setConfigMapBuilder] = React.useState<
     Record<string, MarkdownAndTitle[]>
@@ -32,34 +49,35 @@ const useFetchMarkdownMaps = (
     () =>
       artifacts.map(async (compareArtifact) => {
         const { artifact, run } = compareArtifact;
-        const storedText = documentText(artifact);
-        if (storedText && artifact.type === PipelineArtifactTypeKF.MARKDOWN) {
-          return { run, compareArtifact, markdownContent: storedText, url: undefined };
+        if (!artifact.uri) {
+          return null;
         }
 
-        const url = httpUri(artifact.uri);
-        if (artifact.type === PipelineArtifactTypeKF.MARKDOWN && url) {
+        let url: string | undefined;
+        let markdownContent: string | undefined;
+        if (artifact.type === PipelineArtifactTypeKF.MARKDOWN) {
           try {
-            const response = await fetch(url);
-            if (response.ok) {
-              const markdownContent = await readBoundedText(response);
-              if (markdownContent) {
-                return { run, compareArtifact, markdownContent, url: undefined };
+            const downloadUrl = await storageUrl(apiRef.current, artifact.artifact_id, 'DOWNLOAD');
+            if (downloadUrl) {
+              const response = await fetch(downloadUrl);
+              if (response.ok) {
+                markdownContent = await readBoundedText(response);
               }
             }
           } catch {
-            // The URL can still be shown in an iframe.
+            // Fall back to the render URL for an iframe, matching the previous compare view.
           }
-          return { run, compareArtifact, markdownContent: undefined, url };
+          if (!markdownContent) {
+            url = await storageUrl(apiRef.current, artifact.artifact_id, 'RENDER');
+          }
+        } else if (artifact.type === PipelineArtifactTypeKF.HTML) {
+          url = await storageUrl(apiRef.current, artifact.artifact_id, 'RENDER');
         }
 
-        if (artifact.type === PipelineArtifactTypeKF.HTML && url) {
-          return { run, compareArtifact, markdownContent: undefined, url };
+        if (url === undefined && markdownContent === undefined) {
+          return null;
         }
-        if (storedText) {
-          return { run, compareArtifact, markdownContent: storedText, url: undefined };
-        }
-        return null;
+        return { run, compareArtifact, markdownContent, url };
       }),
     [artifacts],
   );
