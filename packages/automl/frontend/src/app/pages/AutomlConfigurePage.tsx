@@ -19,6 +19,7 @@ import { FieldPath, FormProvider, useForm, useWatch } from 'react-hook-form';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { ContextBreadcrumb } from '@odh-dashboard/autox-core/ui/components/primitive';
 import type { SecretSelection } from '@odh-dashboard/autox-core/ui/components/feature';
+import { useProjectChangeHandler } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import AutomlHeader from '~/app/components/common/AutomlHeader/AutomlHeader';
 import AutomlConfigure from '~/app/components/configure/AutomlConfigure';
 import AutomlCreate from '~/app/components/create/AutomlCreate';
@@ -57,6 +58,17 @@ type AutomlConfigurePageProps = {
   sourceRunName?: string;
 };
 
+const ReconfigureProjectChangeHandler: React.FC = () => {
+  const navigate = useNavigate();
+
+  useProjectChangeHandler((project) => ({
+    description: `Switching to ${project.name} will discard your progress in the AutoML reconfigure form.`,
+    onConfirm: () => navigate(`${automlExperimentsPathname}/${project.name}`, { replace: true }),
+  }));
+
+  return null;
+};
+
 function AutomlConfigurePage({
   initialValues,
   initialInputDataSecret,
@@ -66,6 +78,7 @@ function AutomlConfigurePage({
   const trackEvent = useTrackEvent();
   const navigate = useNavigate();
   const notification = useNotification();
+  const mounted = React.useRef(true);
   const location = useLocation();
   const locationFrom =
     location.state != null && typeof location.state === 'object' && 'from' in location.state
@@ -110,6 +123,14 @@ function AutomlConfigurePage({
     resolver: zodResolver(configureSchema.full),
     defaultValues: initialFormValues,
   });
+
+  React.useEffect(() => {
+    mounted.current = true;
+
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   const [displayName, description] = useWatch({
     control: form.control,
@@ -357,6 +378,7 @@ function AutomlConfigurePage({
       loadError={namespacesLoadError}
       loaded={namespacesLoaded}
     >
+      {sourceRunId && <ReconfigureProjectChangeHandler />}
       <FormProvider {...form}>
         <Stack
           component="form"
@@ -408,6 +430,9 @@ function AutomlConfigurePage({
                 }
                 try {
                   const pipelineRun = await pipelineRunsMutation.mutateAsync(data);
+                  if (!mounted.current) {
+                    return;
+                  }
                   if (sourceRunId) {
                     fireAutomlRunReconfigured(trackEvent, {
                       ...trackingProperties,
@@ -427,6 +452,9 @@ function AutomlConfigurePage({
                     state: { entrySource: 'direct' },
                   });
                 } catch (error) {
+                  if (!mounted.current) {
+                    return;
+                  }
                   const errorMessage = error instanceof Error ? error.message : '';
                   if (sourceRunId) {
                     fireAutomlRunReconfigured(trackEvent, {

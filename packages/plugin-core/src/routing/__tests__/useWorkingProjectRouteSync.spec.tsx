@@ -600,7 +600,7 @@ describe('useWorkingProjectRouteSync', () => {
   });
 
   describe('route state preservation', () => {
-    it('should keep the route suffix, query and hash by default', () => {
+    it('should keep the route suffix, query and hash when route state preservation is enabled', () => {
       mockUseLocation.mockReturnValue({
         pathname: '/pipelines/project-a/runs/run-1',
         search: '?pipeline_version=3',
@@ -615,6 +615,7 @@ describe('useWorkingProjectRouteSync', () => {
             selectProject,
             enabled: true,
             getProjectPath: (name) => `/pipelines/${name}`,
+            preserveRouteState: true,
           }),
         { initialProps: { activeProjectName: 'project-a' } },
       );
