@@ -61,6 +61,7 @@ export const useNavigateToDeploymentWizard = (
   returnRouteValue?: string,
   cancelReturnRouteValue?: string,
   navSource?: DeployWizardNavSource,
+  options?: { replace?: boolean },
 ): ((projectName?: string, initialDataOnNavigate?: InitialWizardFormData | null) => void) => {
   const navigate: NavigateFunction = useNavigate();
   const trackEvent = useTrackEvent();
@@ -119,6 +120,7 @@ export const useNavigateToDeploymentWizard = (
       );
 
       navigate(getDeploymentWizardRoute(), {
+        replace: options?.replace ?? false,
         state: {
           initialData: mergedInitialData,
           existingDeployment: deployment,
@@ -136,6 +138,7 @@ export const useNavigateToDeploymentWizard = (
     },
     [
       navigate,
+      options?.replace,
       formData,
       initialData,
       deployment,
