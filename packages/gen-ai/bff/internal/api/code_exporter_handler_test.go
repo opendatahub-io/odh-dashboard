@@ -241,7 +241,11 @@ func TestGeneratePythonCode(t *testing.T) {
 		assert.Contains(t, code, "llama3.2:3b")
 		assert.Contains(t, code, "You are a helpful AI assistant")
 		assert.Contains(t, code, "from openai import OpenAI")
-		assert.Contains(t, code, `client = OpenAI(base_url=f"{OGX_URL}/v1", api_key="unused", max_retries=MAX_RETRIES, timeout=REQUEST_TIMEOUT)`)
+		assert.Contains(t, code, `client = OpenAI(`)
+		assert.Contains(t, code, `base_url=f"{OGX_URL}/v1"`)
+		assert.Contains(t, code, `default_headers={"X-OGX-Provider-Data": json.dumps({`)
+		assert.Contains(t, code, `"passthrough_api_key": OGX_TOKEN,`)
+		assert.Contains(t, code, `OGX_TOKEN = ""`)
 		assert.Contains(t, code, "MAX_RETRIES = 2")
 		assert.Contains(t, code, "REQUEST_TIMEOUT = 600.0")
 		assert.NotContains(t, code, "ogx_client")
@@ -665,6 +669,11 @@ func TestGeneratePythonCode(t *testing.T) {
 		assert.Contains(t, code, "my-namespace")
 		assert.Contains(t, code, "system_instructions")
 		assert.Contains(t, code, `"instructions": system_instructions`)
+		// Prompt format must handle both plain-string and chat prompts
+		assert.Contains(t, code, "_formatted = prompt.format()")
+		assert.Contains(t, code, "isinstance(_formatted, str)")
+		// Hardcoded instructions are superseded by the MLflow prompt
+		assert.NotContains(t, code, "Fallback instructions")
 	})
 
 	t.Run("should inject MLflow external URL into prompt config", func(t *testing.T) {
@@ -1060,5 +1069,40 @@ func TestGeneratePythonCodeUsesOGXRoutingID(t *testing.T) {
 		routed := stripPassthroughProviderPrefix(exported)
 		assert.True(t, strings.HasPrefix(routed, constants.MaaSProviderPrefix), routed)
 		assert.Equal(t, "llama-2-7b-chat", normalizeMaaSModelID(routed))
+	})
+}
+
+func TestGeneratePythonCodeProviderData(t *testing.T) {
+	app := App{repositories: repositories.NewRepositories()}
+
+	t.Run("maas model embeds source type and subscription in provider data", func(t *testing.T) {
+		code, err := app.generatePythonCode(models.CodeExportRequest{
+			Input:           "Hello",
+			Model:           "genai-bff-proxy/publishers/tracing/models/gemini-proxy",
+			ModelSourceType: string(models.ModelSourceTypeMaaS),
+			Subscription:    "gemini-subscription",
+		}, "", app.repositories.Template)
+		assert.NoError(t, err)
+		assert.Contains(t, code, `"passthrough_api_key": OGX_TOKEN`)
+		assert.Contains(t, code, `"inference_model_source_type": "maas"`)
+		assert.Contains(t, code, `"maas_subscription": "gemini-subscription"`)
+		// The README must embed the OGX passthrough forward_headers config so users
+		// can copy-paste it — without it OGX drops the MaaS routing fields.
+		assert.Contains(t, code, "forward_headers:")
+		assert.Contains(t, code, "maas_subscription: X-MaaS-Subscription")
+		assert.Contains(t, code, "inference_model_source_type: X-Inference-Model-Source-Type")
+	})
+
+	t.Run("namespace model omits maas provider-data fields", func(t *testing.T) {
+		code, err := app.generatePythonCode(models.CodeExportRequest{
+			Input: "Hello",
+			Model: "genai-bff-proxy/llama-32-1b-instruct",
+		}, "", app.repositories.Template)
+		assert.NoError(t, err)
+		assert.Contains(t, code, `"passthrough_api_key": OGX_TOKEN`)
+		assert.NotContains(t, code, "inference_model_source_type")
+		assert.NotContains(t, code, "maas_subscription")
+		// No forward_headers guidance needed — namespace models need no OGX config
+		assert.NotContains(t, code, "forward_headers:")
 	})
 }

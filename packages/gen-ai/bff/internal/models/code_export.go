@@ -54,8 +54,14 @@ type CodeExportGuardrailConfig struct {
 }
 
 type CodeExportRequest struct {
-	Input                string                     `json:"input"`
-	Model                string                     `json:"model"`
+	Input string `json:"input"`
+	Model string `json:"model"`
+	// ModelSourceType and Subscription mirror the /lsd/responses payload for MaaS
+	// models: the OGX passthrough provider needs them (in X-OGX-Provider-Data) to
+	// resolve the model's endpoint and issue an ephemeral MaaS token. The generated
+	// script embeds them in its provider-data header so it can run against OGX.
+	ModelSourceType      string                     `json:"model_source_type,omitempty"`
+	Subscription         string                     `json:"subscription,omitempty"`
 	Temperature          *float64                   `json:"temperature,omitempty"`
 	Instructions         string                     `json:"instructions,omitempty"`
 	Stream               bool                       `json:"stream,omitempty"`

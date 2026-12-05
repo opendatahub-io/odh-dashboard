@@ -17,6 +17,30 @@ const PythonCodeTemplate = `# OGX Quickstart Script
 # OGX Server:
 #    - Your OGX instance must be running and accessible
 #    - Set the OGX_URL variable to the base URL of your OGX server
+#    - Set the OGX_TOKEN variable to a token the OGX passthrough provider accepts
+#      (e.g. your OpenShift user token: oc whoami -t)
+{{- if eq .ModelSourceType "maas" }}
+#
+# MaaS Model Routing:
+#    - MaaS models are served through your dashboard's Gen AI proxy; your
+#      OGX instance reaches them via a genai-bff-proxy passthrough provider,
+#      which must forward the routing fields sent in X-OGX-Provider-Data.
+#      The OGX instance deployed with your dashboard (the one the Playground
+#      uses) is already configured this way — this only applies when running
+#      your own OGX instance. Configure its provider with forward_headers
+#      (copy-paste and adjust the base_url to your dashboard host and namespace):
+#
+#      providers:
+#        inference:
+#        - provider_id: genai-bff-proxy
+#          provider_type: remote::passthrough
+#          config:
+#            base_url: https://<your-dashboard-host>/gen-ai/api/v1/genai-proxy/ns/<namespace>
+#            api_key: ""  # leave empty — auth comes from X-OGX-Provider-Data per request
+#            forward_headers:
+#              maas_subscription: X-MaaS-Subscription
+#              inference_model_source_type: X-Inference-Model-Source-Type
+{{- end }}
 #
 # Model Configuration:
 #    - The selected model (e.g., "llama3.2:3b") must be available in your OGX deployment with the correct API key.
@@ -65,6 +89,7 @@ const PythonCodeTemplate = `# OGX Quickstart Script
 
 # Configuration adjust as needed:
 OGX_URL = ""
+OGX_TOKEN = ""  # Token sent to the OGX passthrough provider (e.g. OpenShift user token: oc whoami -t)
 # Client configuration — adjust these if you experience timeouts with RAG or large file uploads.
 # timeout: Maximum seconds to wait for a response (default: 600s / 10 minutes).
 # max_retries: Number of automatic retries on transient errors (default: 2).
@@ -108,7 +133,7 @@ temperature = {{.Temperature}}
 {{- if .Stream }}
 stream_enabled = True
 {{- end }}
-{{- if .Instructions }}
+{{- if and .Instructions (not .Prompt) }}
 system_instructions = """{{.Instructions}}"""
 {{- end }}
 {{- if .Files }}
@@ -120,13 +145,25 @@ files_to_upload = [
 {{- end }}
 
 import os
+import json
 {{- if and .GuardrailConfig (or .GuardrailConfig.InputPrompt .GuardrailConfig.OutputPrompt) }}
 import requests
 {{- end }}
 
 from openai import OpenAI
 
-client = OpenAI(base_url=f"{OGX_URL}/v1", api_key="unused", max_retries=MAX_RETRIES, timeout=REQUEST_TIMEOUT)
+client = OpenAI(
+    base_url=f"{OGX_URL}/v1",
+    api_key=OGX_TOKEN,
+    max_retries=MAX_RETRIES,
+    timeout=REQUEST_TIMEOUT,
+    # Authenticate to the OGX remote::passthrough provider
+    default_headers={"X-OGX-Provider-Data": json.dumps({
+        "passthrough_api_key": OGX_TOKEN,{{- if eq .ModelSourceType "maas" }}
+        "inference_model_source_type": "maas",
+        "maas_subscription": "{{.Subscription}}",{{- end }}
+    })},
+)
 {{- if .ASRModel }}
 
 # --- Audio Transcription ---
@@ -171,10 +208,13 @@ prompt_variable_values = {
     "{{$key}}": "{{$value}}",
   {{- end }}
 }
-system_instructions = next(m["content"] for m in prompt.format(**prompt_variable_values) if m["role"] == "system")
+_formatted = prompt.format(**prompt_variable_values)
 {{- else }}
-system_instructions = next(m["content"] for m in prompt.format() if m["role"] == "system")
+_formatted = prompt.format()
 {{- end }}
+# Prompts may be plain strings or chat prompts (list of messages);
+# handle both when extracting the system instructions.
+system_instructions = _formatted if isinstance(_formatted, str) else next(m["content"] for m in _formatted if m["role"] == "system")
 {{- end }}
 {{- if and .VectorStore .VectorStore.ID }}
 
