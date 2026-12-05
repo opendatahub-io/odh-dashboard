@@ -100,6 +100,7 @@ const OdhDocCard: React.FC<OdhDocCardProps> = ({
           target="_blank"
           rel="noopener noreferrer"
           data-testid="view-documentation"
+          aria-label={`View documentation for ${odhDoc.spec.displayName}`}
         >
           View documentation
         </Button>
@@ -117,6 +118,7 @@ const OdhDocCard: React.FC<OdhDocCardProps> = ({
           onClick={fireResourceAccessedEvent(odhDoc.metadata.name, odhDoc.spec.type)}
           target="_blank"
           rel="noopener noreferrer"
+          aria-label={`Access tutorial for ${odhDoc.spec.displayName}`}
         >
           Access tutorial
         </Button>
@@ -147,6 +149,7 @@ const OdhDocCard: React.FC<OdhDocCardProps> = ({
           target="_blank"
           rel="noopener noreferrer"
           data-testid="read-how-to-article"
+          aria-label={`Read how-to article for ${odhDoc.spec.displayName}`}
         >
           Read how-to article
         </Button>
