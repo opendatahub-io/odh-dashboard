@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { ActionsColumn, IAction, Td, Tr } from '@patternfly/react-table';
+import { IAction, Td } from '@patternfly/react-table';
 import {
   Flex,
   FlexItem,
@@ -11,6 +11,7 @@ import {
 } from '@patternfly/react-core';
 import { ExclamationTriangleIcon, HddIcon } from '@patternfly/react-icons';
 import type { PersistentVolumeClaimKind } from '@odh-dashboard/k8s-core';
+import { ResourceTr, ResourceActionsColumn } from '@odh-dashboard/ui-core';
 import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import type { ConnectedResourceLabel } from '@odh-dashboard/plugin-core/extension-points';
 import {
@@ -98,7 +99,7 @@ const StorageTableRow: React.FC<StorageTableRowProps> = ({
   ];
 
   return (
-    <Tr {...(rowIndex % 2 === 0 && { isStriped: true })}>
+    <ResourceTr resource={obj.pvc} {...(rowIndex % 2 === 0 && { isStriped: true })}>
       <Td dataLabel="Name">
         <Flex spaceItems={{ default: 'spaceItemsSm' }} alignItems={{ default: 'alignItemsCenter' }}>
           <FlexItem>
@@ -206,9 +207,9 @@ const StorageTableRow: React.FC<StorageTableRowProps> = ({
         </Td>
       )}
       <Td isActionCell>
-        <ActionsColumn items={actions} />
+        <ResourceActionsColumn resource={obj.pvc} items={actions} />
       </Td>
-    </Tr>
+    </ResourceTr>
   );
 };
 
