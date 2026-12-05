@@ -769,6 +769,19 @@ describe('Deployment wizard YAML view', () => {
     modelServingWizard.yaml.findYAMLCodeEditor().find().should('be.visible');
   });
 
+  it('should reject an invalid LLM-d URI on submission', () => {
+    setupWizardWithFormData();
+    modelServingWizard.yaml.findYAMLViewerToggle('YAML').click();
+    editYamlResource(
+      (resource) => ({ ...resource, spec: { ...resource.spec, model: { uri: 42 } } }),
+      'uri: 42',
+    );
+
+    modelServingWizard.findDeployButton().click();
+    modelServingWizard.findErrorMessageAlert().should('contain.text', 'spec.model.uri');
+    cy.get('@createLLMInferenceService.all').should('have.length', 0);
+  });
+
   it('force continue applies the readable YAML values to the form', () => {
     setupWizardWithFormData();
     modelServingWizard.yaml.findYAMLViewerToggle('YAML').click();
