@@ -1,6 +1,11 @@
 import React from 'react';
 import { PageSection, Spinner, Wizard, WizardStep } from '@patternfly/react-core';
-import { ApplicationsPage } from '@odh-dashboard/ui-core';
+import { useNavigate } from 'react-router-dom';
+import {
+  ApplicationsPage,
+  useProjectChangeHandler,
+  useWorkingProject,
+} from '@odh-dashboard/ui-core';
 import type { ProjectKind } from '@odh-dashboard/k8s-core';
 import {
   ExternalDataLoader,
@@ -24,6 +29,7 @@ import type { useYamlViewSession } from './yaml/useYamlViewSession';
 import { isYamlDirty } from './yaml/yamlUtils';
 import { useModelDeploymentSubmit } from './deploying/useModelDeploymentSubmit';
 import { shouldShowPreconfigureStep as calcShouldShowPreconfigureStep } from './utils';
+import { deploymentsLegacyPath } from '../global/deploymentsPaths';
 import { InitialWizardFormData, WizardStepTitle } from '../../shared/types/form-data';
 import { Deployment } from '../../../extension-points';
 import type { DeploymentAssemblyResources } from '../../../extension-points/deployment-wizard';
@@ -108,6 +114,18 @@ const DeploymentWizardForm: React.FC<DeploymentWizardFormProps> = ({
     shouldShowPreconfigureStep,
   );
   const currentProjectName = wizardFormData.state.project.projectName ?? undefined;
+  const { selectProject } = useWorkingProject();
+  const navigate = useNavigate();
+
+  useProjectChangeHandler((nextProject) => ({
+    description: `Switching to ${
+      nextProject.displayName || nextProject.name
+    } will discard your progress in the model deployment wizard.`,
+    onConfirm: async () => {
+      await selectProject(nextProject);
+      navigate(deploymentsLegacyPath(nextProject.name));
+    },
+  }));
 
   // temp hack to limit yaml editor to LLMd only
   const canEnterYAMLEditMode =

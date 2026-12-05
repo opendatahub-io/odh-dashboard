@@ -1,8 +1,14 @@
 import React from 'react';
 import { ProjectsContext } from '@odh-dashboard/ui-core';
+import {
+  useWorkingProject,
+  WorkingProjectStatusValue,
+} from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import { LazyCodeRefComponent, useExtensions } from '@odh-dashboard/plugin-core';
 import { isDetailTabExtension } from '@odh-dashboard/plugin-core/extension-points';
 import { ExtensibleDetailTabs } from '@odh-dashboard/plugin-core/helpers/ui';
+import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
+import { useWorkingProjectRouteSync } from '@odh-dashboard/plugin-core/routing';
 import { Bullseye, Spinner, PageSection, Content } from '@patternfly/react-core';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import GlobalDeploymentsView from './GlobalDeploymentsView';
@@ -34,20 +40,98 @@ const DEPLOYMENTS_PAGE_DESCRIPTION =
 type GlobalModelsPageContentProps = {
   hidePageDescription?: boolean;
   hasDeploymentSubTabs?: boolean;
+  isUnifiedProjectSelectorEnabled: boolean;
+  getProjectPath: (projectName: string) => string;
+};
+
+const GlobalModelsProjectRouteSync: React.FC<{
+  hasDeploymentSubTabs: boolean;
+  isUnifiedProjectSelectorEnabled: boolean;
+}> = ({ hasDeploymentSubTabs, isUnifiedProjectSelectorEnabled }) => {
+  const { namespace } = useParams();
+  const location = useLocation();
+  const {
+    activeProject,
+    projects: workingProjects,
+    selectProject,
+    registerProjectRouteSync,
+  } = useWorkingProject();
+
+  const getProjectPath = React.useCallback(
+    (projectName: string) => {
+      if (hasDeploymentSubTabs) {
+        return isExternalDeploymentsPath(location.pathname)
+          ? deploymentsExternalPath(projectName)
+          : deploymentsInternalPath(projectName);
+      }
+      return deploymentsLegacyPath(projectName);
+    },
+    [hasDeploymentSubTabs, location.pathname],
+  );
+
+  useWorkingProjectRouteSync({
+    activeProjectName: activeProject?.name,
+    routeProjectName: namespace,
+    projects: workingProjects,
+    selectProject,
+    enabled: isUnifiedProjectSelectorEnabled,
+    getProjectPath,
+    registerProjectRouteSync,
+  });
+
+  return null;
 };
 
 const GlobalModelsPageContent: React.FC<GlobalModelsPageContentProps> = ({
   hidePageDescription = false,
   hasDeploymentSubTabs = false,
+  isUnifiedProjectSelectorEnabled,
+  getProjectPath,
 }) => {
   const availablePlatforms = useExtensions(isModelServingPlatformExtension);
   const globalPageExtensions = useExtensions(isModelServingPlatformGlobalModelsPage);
   const { projects, loaded: projectsLoaded, preferredProject } = React.useContext(ProjectsContext);
+  const {
+    activeProject,
+    projects: workingProjects,
+    status: workingProjectStatus,
+  } = useWorkingProject();
+  const isWorkingProjectProviderAvailable =
+    workingProjectStatus !== WorkingProjectStatusValue.ProviderAbsent;
+  const isUnifiedProjectRoutingEnabled =
+    isUnifiedProjectSelectorEnabled && isWorkingProjectProviderAvailable;
   const { namespace } = useParams();
   const navigate = useNavigate();
-  const location = useLocation();
+
+  const routeProjects = isUnifiedProjectSelectorEnabled
+    ? workingProjects
+    : projects.map(({ metadata }) => ({ name: metadata.name }));
+
+  const projectsByName = React.useMemo(
+    () => new Map(projects.map((project) => [project.metadata.name, project])),
+    [projects],
+  );
+
+  const isRouteProjectSelectionPending =
+    isUnifiedProjectRoutingEnabled &&
+    Boolean(namespace) &&
+    activeProject?.name !== namespace &&
+    workingProjectStatus !== WorkingProjectStatusValue.RouteInvalid;
 
   const projectsToShow = React.useMemo(() => {
+    if (isRouteProjectSelectionPending) {
+      return [];
+    }
+    if (isUnifiedProjectRoutingEnabled) {
+      const selectedProjectName = namespace ?? activeProject?.name;
+      const selectedRouteProject = selectedProjectName
+        ? routeProjects.find((project) => project.name === selectedProjectName)
+        : undefined;
+      const selectedProject = selectedRouteProject
+        ? projectsByName.get(selectedRouteProject.name)
+        : undefined;
+      return selectedProject ? [selectedProject] : [];
+    }
     if (preferredProject) {
       return [preferredProject];
     }
@@ -55,21 +139,38 @@ const GlobalModelsPageContent: React.FC<GlobalModelsPageContentProps> = ({
       return projects.filter((project) => project.metadata.name === namespace);
     }
     return projects;
-  }, [preferredProject, projects, namespace]);
+  }, [
+    isUnifiedProjectRoutingEnabled,
+    isRouteProjectSelectionPending,
+    activeProject,
+    namespace,
+    projectsByName,
+    preferredProject,
+    projects,
+    routeProjects,
+  ]);
 
   React.useEffect(() => {
     if (hasDeploymentSubTabs && isExternalDeploymentsPath(location.pathname)) {
       return;
     }
-    if (!namespace && preferredProject) {
-      navigate(
-        hasDeploymentSubTabs
-          ? deploymentsInternalPath(preferredProject.metadata.name)
-          : deploymentsLegacyPath(preferredProject.metadata.name),
-        { replace: true },
-      );
+
+    const redirectProjectName = isUnifiedProjectRoutingEnabled
+      ? activeProject?.name
+      : preferredProject?.metadata.name;
+
+    if (!namespace && redirectProjectName) {
+      navigate(getProjectPath(redirectProjectName), { replace: true });
     }
-  }, [hasDeploymentSubTabs, location.pathname, namespace, preferredProject, navigate]);
+  }, [
+    activeProject,
+    getProjectPath,
+    hasDeploymentSubTabs,
+    isUnifiedProjectRoutingEnabled,
+    namespace,
+    preferredProject,
+    navigate,
+  ]);
 
   const globalPageOverride = React.useMemo(
     () =>
@@ -91,12 +192,27 @@ const GlobalModelsPageContent: React.FC<GlobalModelsPageContentProps> = ({
   }
 
   return (
-    <ModelDeploymentsProvider projects={projectsToShow}>
+    <ModelDeploymentsProvider
+      key={projectsToShow.map((project) => project.metadata.name).join(',')}
+      projects={projectsToShow}
+    >
       <GlobalDeploymentsView
         projects={projectsToShow}
-        projectsLoaded={projectsLoaded}
+        projectsLoaded={
+          projectsLoaded &&
+          !isRouteProjectSelectionPending &&
+          !(
+            isUnifiedProjectRoutingEnabled &&
+            workingProjectStatus === WorkingProjectStatusValue.Loading
+          )
+        }
         hidePageDescription={hidePageDescription}
         useSubTabPaths={hasDeploymentSubTabs}
+        loadingDescription={
+          isUnifiedProjectRoutingEnabled
+            ? 'Loading deployments for the selected project.'
+            : undefined
+        }
       />
     </ModelDeploymentsProvider>
   );
@@ -106,6 +222,9 @@ const GlobalModelsPage: React.FC = () => {
   const location = useLocation();
   const navigate = useNavigate();
   const { namespace } = useParams();
+  const isUnifiedProjectSelectorEnabled = useIsAreaAvailable(
+    SupportedArea.UNIFIED_PROJECT_SELECTOR,
+  ).status;
   const tabExtensions = useExtensions(isDetailTabExtension);
 
   const deploymentTabExtensions = React.useMemo(
@@ -115,6 +234,18 @@ const GlobalModelsPage: React.FC = () => {
   );
 
   const hasDeploymentSubTabs = deploymentTabExtensions.length > 0;
+
+  const getProjectPath = React.useCallback(
+    (projectName: string) => {
+      if (hasDeploymentSubTabs) {
+        return isExternalDeploymentsPath(location.pathname)
+          ? deploymentsExternalPath(projectName)
+          : deploymentsInternalPath(projectName);
+      }
+      return deploymentsLegacyPath(projectName);
+    },
+    [hasDeploymentSubTabs, location.pathname],
+  );
 
   React.useEffect(() => {
     if (hasDeploymentSubTabs) {
@@ -158,7 +289,18 @@ const GlobalModelsPage: React.FC = () => {
   );
 
   if (!hasDeploymentSubTabs) {
-    return <GlobalModelsPageContent />;
+    return (
+      <>
+        <GlobalModelsProjectRouteSync
+          hasDeploymentSubTabs={false}
+          isUnifiedProjectSelectorEnabled={isUnifiedProjectSelectorEnabled}
+        />
+        <GlobalModelsPageContent
+          isUnifiedProjectSelectorEnabled={isUnifiedProjectSelectorEnabled}
+          getProjectPath={getProjectPath}
+        />
+      </>
+    );
   }
 
   const activeKey = isExternalDeploymentsPath(location.pathname)
@@ -167,6 +309,10 @@ const GlobalModelsPage: React.FC = () => {
 
   return (
     <>
+      <GlobalModelsProjectRouteSync
+        hasDeploymentSubTabs={hasDeploymentSubTabs}
+        isUnifiedProjectSelectorEnabled={isUnifiedProjectSelectorEnabled}
+      />
       <PageSection hasBodyWrapper={false}>
         <Content component="p" data-testid="app-page-description">
           {DEPLOYMENTS_PAGE_DESCRIPTION}
@@ -183,10 +329,18 @@ const GlobalModelsPage: React.FC = () => {
           {
             id: INTERNAL_MODELS_TAB_ID,
             title: 'Internal models',
-            content: <GlobalModelsPageContent hidePageDescription hasDeploymentSubTabs />,
+            content: (
+              <GlobalModelsPageContent
+                hidePageDescription
+                hasDeploymentSubTabs
+                isUnifiedProjectSelectorEnabled={isUnifiedProjectSelectorEnabled}
+                getProjectPath={getProjectPath}
+              />
+            ),
           },
         ]}
         extensionTabs={deploymentTabExtensions}
+        componentProps={{ isUnifiedProjectSelectorEnabled }}
         group={GLOBAL_DEPLOYMENTS_DETAIL_TAB_GROUP}
         ariaLabel="Deployments sub-tabs"
         testId="global-deployments-sub-tabs"

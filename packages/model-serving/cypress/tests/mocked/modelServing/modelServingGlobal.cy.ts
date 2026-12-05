@@ -228,6 +228,43 @@ const initIntercepts = ({
 };
 
 describe('Model Serving Global', () => {
+  it('should reload the selected project deployment listing when UPS changes the route', () => {
+    asClusterAdminUser();
+    initIntercepts({
+      inferenceServices: [
+        mockInferenceServiceK8sResource({
+          displayName: 'Project A model',
+          namespace: 'test-project',
+        }),
+      ],
+    });
+    cy.interceptK8sList(
+      { model: InferenceServiceModel, ns: 'other-project' },
+      mockK8sResourceList([
+        mockInferenceServiceK8sResource({
+          displayName: 'Project B model',
+          namespace: 'other-project',
+        }),
+      ]),
+    );
+    cy.interceptK8sList(
+      { model: ProjectModel },
+      mockK8sResourceList([
+        mockProjectK8sResource({ k8sName: 'test-project' }),
+        mockProjectK8sResource({ k8sName: 'other-project' }),
+      ]),
+    );
+
+    modelServingGlobal.visit('test-project');
+    modelServingGlobal.findDeploymentsTable().should('contain.text', 'Project A model');
+    cy.location('pathname').should('include', '/ai-hub/models/deployments/test-project');
+
+    cy.visitWithLogin('/ai-hub/models/deployments/other-project?unifiedProjectSelector=true');
+    modelServingGlobal.getModelRow('Project B model').should('exist');
+    modelServingGlobal.getModelRow('Project A model').should('not.exist');
+    cy.location('pathname').should('include', '/ai-hub/models/deployments/other-project');
+  });
+
   it('Empty State No Serving Runtime', () => {
     initIntercepts({
       disableKServeConfig: false,
