@@ -395,10 +395,57 @@ function AutomlConfigure({
   const isTrainingDatasetSamplingBlocked = Boolean(
     isFetchingColumns || isTrainingSamplePaused || columnsError,
   );
+  const trainingColumnNames = React.useMemo(
+    () => new Set(schemaColumns.map((column) => column.name)),
+    [schemaColumns],
+  );
+  const hasInvalidTrainingColumns = Boolean(
+    schemaColumns.length &&
+    ((targetColumn && !trainingColumnNames.has(targetColumn)) ||
+      (isTimeseries &&
+        ((timestampColumn && !trainingColumnNames.has(timestampColumn)) ||
+          (idColumn && !trainingColumnNames.has(idColumn)) ||
+          knownCovariatesNames?.some((name) => !trainingColumnNames.has(name))))),
+  );
   const isDatasetSamplingBlocked =
     isTrainingDatasetSamplingBlocked ||
+    hasInvalidTrainingColumns ||
     (datasetSplitMode === DATASET_SPLIT_SEPARATE &&
       Boolean(testSampleQuery.isFetching || testSampleQuery.isPaused || testSampleQuery.error));
+  // A same-key replacement can remove columns without changing the selected S3 key.
+  useEffect(() => {
+    if (!trainDataFileKey || isTrainingDatasetSamplingBlocked || !schemaColumns.length) {
+      return;
+    }
+    if (targetColumn && !trainingColumnNames.has(targetColumn)) {
+      setValue('target_column', '', { shouldValidate: true });
+      // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- clear the saved prediction choice
+      setValue('task_type', '' as never, { shouldValidate: true });
+    }
+    if (timestampColumn && !trainingColumnNames.has(timestampColumn)) {
+      setValue('timestamp_column', '', { shouldValidate: true });
+    }
+    if (idColumn && !trainingColumnNames.has(idColumn)) {
+      setValue('id_column', '', { shouldValidate: true });
+    }
+    if (knownCovariatesNames?.some((name) => !trainingColumnNames.has(name))) {
+      setValue(
+        'known_covariates_names',
+        knownCovariatesNames.filter((name) => trainingColumnNames.has(name)),
+        { shouldValidate: true },
+      );
+    }
+  }, [
+    trainDataFileKey,
+    isTrainingDatasetSamplingBlocked,
+    schemaColumns.length,
+    trainingColumnNames,
+    targetColumn,
+    timestampColumn,
+    idColumn,
+    knownCovariatesNames,
+    setValue,
+  ]);
   useEffect(() => {
     onDatasetSamplingBlockedChange?.(isDatasetSamplingBlocked);
   }, [isDatasetSamplingBlocked, onDatasetSamplingBlockedChange]);
@@ -490,8 +537,13 @@ function AutomlConfigure({
   );
 
   const trainingDataRowCount = trainingRowCountSnapshot?.rowCount;
+  const hasMatchingTrainingObjectVersion = Boolean(
+    trainingSample?.etag && trainingSample.etag === trainingRowCountSnapshot?.etag,
+  );
   const isTrainingRowCountCurrent =
-    trainingRowCountSnapshot?.schemaUpdatedAt === trainingSchemaUpdatedAt;
+    trainingSample?.etag && trainingRowCountSnapshot?.etag
+      ? hasMatchingTrainingObjectVersion
+      : trainingRowCountSnapshot?.schemaUpdatedAt === trainingSchemaUpdatedAt;
 
   const isTrainingRowCountStale = Boolean(trainingRowCountSnapshot && !isTrainingRowCountCurrent);
 
@@ -998,7 +1050,11 @@ function AutomlConfigure({
                                 error={columnsError}
                                 isRetrying={isFetchingColumns || isTrainingSamplePaused}
                                 onRetry={() => {
-                                  void refetchTrainingSample();
+                                  void refetchTrainingSample().then((result) => {
+                                    if (result.isSuccess) {
+                                      void refetchRowCount();
+                                    }
+                                  });
                                 }}
                               />
                             </StackItem>
@@ -1023,7 +1079,12 @@ function AutomlConfigure({
                                     icon={<CheckCircleIcon />}
                                     data-testid="training-data-load-success"
                                   >
-                                    {trainingSample.parseWarnings > 0 ? (
+                                    {!hasMatchingTrainingObjectVersion ? (
+                                      <>
+                                        Counted {trainingDataRowCount} data{' '}
+                                        {trainingDataRowCount === 1 ? 'record' : 'records'}.
+                                      </>
+                                    ) : trainingSample.parseWarnings > 0 ? (
                                       <>
                                         File contains {trainingDataRowCount} data{' '}
                                         {trainingDataRowCount === 1 ? 'record' : 'records'}. Schema
@@ -1156,6 +1217,17 @@ function AutomlConfigure({
                                           {selectedTrainingDataFile?.name ??
                                             (trainDataFileKey || 'Incomplete')}
                                         </FlexItem>
+                                        {trainDataFileKey &&
+                                          !isFetchingColumns &&
+                                          (isTrainingSamplePaused || columnsError) && (
+                                            <FlexItem>
+                                              <span role="status">
+                                                {isTrainingSamplePaused
+                                                  ? 'Waiting for connection'
+                                                  : 'Sampling failed — open section to retry'}
+                                              </span>
+                                            </FlexItem>
+                                          )}
                                       </Flex>
                                     </SplitItem>
                                   </Split>
@@ -1304,6 +1376,17 @@ function AutomlConfigure({
                                           {selectedTestDataFile?.name ??
                                             (testDataFileKey || 'Incomplete')}
                                         </FlexItem>
+                                        {testDataFileKey &&
+                                          !testSampleQuery.isFetching &&
+                                          (testSampleQuery.isPaused || testSampleQuery.error) && (
+                                            <FlexItem>
+                                              <span role="status">
+                                                {testSampleQuery.isPaused
+                                                  ? 'Waiting for connection'
+                                                  : 'Sampling failed — open section to retry'}
+                                              </span>
+                                            </FlexItem>
+                                          )}
                                       </Flex>
                                     </SplitItem>
                                   </Split>

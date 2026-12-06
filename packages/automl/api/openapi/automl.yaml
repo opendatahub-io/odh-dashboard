@@ -1315,6 +1315,10 @@ components:
               maximum: 100
               description: Number of valid data records used for inference, excluding the header.
               example: 100
+            etag:
+              type: string
+              minLength: 1
+              description: S3 entity tag from the same object read used for sampling. When absent, clients must not assume this sample and a separate row count describe the same object version.
 
     S3FileRowCountResponse:
       type: object
@@ -1332,6 +1336,10 @@ components:
               minimum: 0
               description: Total CSV data records, excluding the header and blank lines. Empty files return zero.
               example: 144
+            etag:
+              type: string
+              minLength: 1
+              description: S3 entity tag from the same object read used for counting. Combine counts with sampled schema metadata only when both entity tags are present and match.
 
     S3ListObjectsResult:
       type: object

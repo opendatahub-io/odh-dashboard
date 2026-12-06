@@ -66,7 +66,10 @@ describe('DatasetFileDetailsPreview', () => {
       const table = screen.getByRole('grid');
       expect(table).toHaveTextContent('cached');
       expect(screen.getByText('Showing previously sampled data.')).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'View file' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'View file' })).toHaveAttribute(
+        'aria-disabled',
+        'true',
+      );
       jest.mocked(useS3GetFileSchemaQuery).mockReturnValue({
         sample: { ...sample, sampleRows: [['refreshed']] },
         isFetching: false,
@@ -335,7 +338,10 @@ describe('DatasetFileDetailsPreview', () => {
     expect(screen.getByText('File preview is unavailable.')).toBeInTheDocument();
     expect(screen.queryByText(/Previewing/)).not.toBeInTheDocument();
     expect(screen.queryByRole('grid')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'View file' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'View file' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(refetch).toHaveBeenCalledTimes(1);
   });

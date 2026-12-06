@@ -18,6 +18,7 @@ export type DatasetSample = {
   sampleRows: string[][];
   sampleSize: number;
   parseWarnings: number;
+  etag?: string;
 };
 
 const EMPTY_SAMPLE: DatasetSample = {
@@ -79,6 +80,7 @@ export function useS3GetFileSchemaQuery(
           sample_rows?: unknown;
           sample_size?: unknown;
           parse_warnings?: unknown;
+          etag?: unknown;
         };
       }>(namespace, key, {
         signal,
@@ -95,28 +97,25 @@ export function useS3GetFileSchemaQuery(
 
       try {
         const parsedColumns = ColumnSchemaArraySchema.parse(columns);
-        const sampleRows = z
-          .array(z.array(z.string()))
-          .max(100)
-          .parse(result.data?.sample_rows ?? []);
-        const sampleSize = z
-          .number()
-          .int()
-          .min(0)
-          .max(100)
-          .parse(result.data?.sample_size ?? sampleRows.length);
-        const parseWarnings = z
-          .number()
-          .int()
-          .nonnegative()
-          .parse(result.data?.parse_warnings ?? 0);
+        const etag = z.string().min(1).optional().parse(result.data?.etag);
+        const metadataFields = ['sample_rows', 'sample_size', 'parse_warnings'];
+        const hasSampleMetadata = metadataFields.some((field) =>
+          Object.prototype.hasOwnProperty.call(result.data, field),
+        );
+        // Older servers returned only columns. Never treat explicit null or partial metadata as legacy.
+        if (!hasSampleMetadata) {
+          return { ...EMPTY_SAMPLE, columns: parsedColumns, etag };
+        }
+        const sampleRows = z.array(z.array(z.string())).length(100).parse(result.data?.sample_rows);
+        const sampleSize = z.number().int().min(100).max(100).parse(result.data?.sample_size);
+        const parseWarnings = z.number().int().nonnegative().parse(result.data?.parse_warnings);
         if (
           sampleSize !== sampleRows.length ||
           sampleRows.some((row) => row.length !== parsedColumns.length)
         ) {
           throw new Error('Invalid sample response: row and column counts do not match');
         }
-        return { columns: parsedColumns, sampleRows, sampleSize, parseWarnings };
+        return { columns: parsedColumns, sampleRows, sampleSize, parseWarnings, etag };
       } catch (error) {
         if (error instanceof z.ZodError) {
           const issues = error.issues

@@ -5,7 +5,7 @@ import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import React from 'react';
-import { FormProvider, useForm } from 'react-hook-form';
+import { FormProvider, useForm, useFormContext } from 'react-hook-form';
 import { useNavigate, useParams } from 'react-router';
 import { mockConnectionTypeConfigMapObj } from '@odh-dashboard/k8s-core/__mocks__/mockConnectionType';
 import S3FileExplorer from '@odh-dashboard/internal/concepts/fileExplorer/S3FileExplorer/S3FileExplorer';
@@ -420,11 +420,124 @@ function dropFilesOnTrainingDataUploadZone(files: File[]): void {
 }
 
 describe('AutomlConfigure', () => {
+  it.each(['binary', 'timeseries'] as const)(
+    'should reconcile removed columns after a same-key %s schema refresh',
+    async (taskType) => {
+      let columns = ['old_target', 'old_time', 'old_id', 'old_covariate', 'safe'].map((name) => ({
+        name,
+        type: 'string' as const,
+        task_type: 'binary' as const,
+      }));
+      mockuseS3GetFileSchemaQuery.mockImplementation(
+        (_namespace, _secret, _bucket, key) =>
+          ({
+            data: key ? columns : [],
+            isFetching: false,
+            isPaused: false,
+            resetSchemaCache: mockResetSchemaCache,
+          }) as unknown as ReturnType<typeof useS3GetFileSchemaQuery>,
+      );
+      function Values() {
+        const form = useFormContext();
+        return <output data-testid="reconciled-form-values">{JSON.stringify(form.watch())}</output>;
+      }
+      const view = () => (
+        <>
+          <AutomlConfigure
+            initialInputDataSecret={{
+              uuid: 's',
+              name: 'secret',
+              data: { AWS_S3_BUCKET: 'bucket' },
+              type: 's3',
+              invalid: false,
+            }}
+          />
+          <Values />
+        </>
+      );
+      const { rerender } = renderWithQueryClient(view(), {
+        train_data_secret_name: 'secret',
+        train_data_bucket_name: 'bucket',
+        train_data_file_key: 'train.csv',
+        task_type: taskType,
+        target_column: 'old_target',
+        timestamp_column: 'old_time',
+        id_column: 'old_id',
+        known_covariates_names: ['old_covariate', 'safe'],
+      });
+      expect(
+        JSON.parse(screen.getByTestId('reconciled-form-values').textContent).target_column,
+      ).toBe('old_target');
+      columns = ['safe', 'new_target', 'new_column'].map((name) => ({
+        name,
+        type: 'string' as const,
+        task_type: 'binary' as const,
+      }));
+      rerender(view());
+      await waitFor(() =>
+        expect(JSON.parse(screen.getByTestId('reconciled-form-values').textContent)).toMatchObject({
+          train_data_file_key: 'train.csv',
+          target_column: '',
+          task_type: '',
+          timestamp_column: '',
+          id_column: '',
+          known_covariates_names: ['safe'],
+        }),
+      );
+    },
+  );
+
+  it.each([
+    { dataset: 'training', paused: false },
+    { dataset: 'test', paused: false },
+    { dataset: 'training', paused: true },
+    { dataset: 'test', paused: true },
+  ])(
+    'should expose a $dataset status while collapsed without the other file (paused: $paused)',
+    ({ dataset, paused }) => {
+      mockuseS3GetFileSchemaQuery.mockImplementation(
+        (_namespace, _secret, _bucket, key) =>
+          ({
+            data: key ? MOCK_COLUMNS : [],
+            isFetching: false,
+            isPaused: Boolean(key) && paused,
+            error: key && !paused ? new Error('Sample failed') : null,
+            resetSchemaCache: mockResetSchemaCache,
+          }) as unknown as ReturnType<typeof useS3GetFileSchemaQuery>,
+      );
+      renderWithQueryClient(
+        <AutomlConfigure
+          initialInputDataSecret={{
+            uuid: 's',
+            name: 'secret',
+            data: { AWS_S3_BUCKET: 'bucket' },
+            type: 's3',
+            invalid: false,
+          }}
+        />,
+        {
+          train_data_secret_name: 'secret',
+          train_data_bucket_name: 'bucket',
+          dataset_split_mode: 'separate',
+          train_data_file_key: dataset === 'training' ? 'train.csv' : '',
+          test_data_file_key: dataset === 'test' ? 'test.csv' : '',
+        },
+      );
+      const toggle = screen.getByTestId(`${dataset}-data-accordion-toggle`);
+      if (toggle.getAttribute('aria-expanded') === 'true') {
+        fireEvent.click(toggle);
+      }
+      expect(within(toggle).getByRole('status')).toHaveTextContent(
+        paused ? 'Waiting for connection' : 'Sampling failed — open section to retry',
+      );
+      expect(within(toggle).getByRole('status')).toBeVisible();
+    },
+  );
   beforeEach(() => {
     jest.clearAllMocks();
     mockNotificationError.mockClear();
     jest.mocked(useS3GetFileRowCountQuery).mockReturnValue({
-      data: { rowCount: 144, schemaUpdatedAt: undefined },
+      data: { etag: 'object-v1', rowCount: 144, schemaUpdatedAt: undefined },
       isFetching: false,
       error: null,
     } as ReturnType<typeof useS3GetFileRowCountQuery>);
@@ -501,7 +614,7 @@ describe('AutomlConfigure', () => {
 
   it('should report automatic-mode training sampling failures as submission-blocking', async () => {
     const onDatasetSamplingBlockedChange = jest.fn();
-    const refetch = jest.fn();
+    const refetch = jest.fn().mockResolvedValue({ isSuccess: false });
     mockuseS3GetFileSchemaQuery.mockImplementation(
       (_namespace, _secret, _bucket, key) =>
         ({
@@ -542,7 +655,13 @@ describe('AutomlConfigure', () => {
     const onDatasetSamplingBlockedChange = jest.fn();
     mockuseS3GetFileSchemaQuery.mockReturnValue({
       data: MOCK_COLUMNS,
-      sample: { columns: MOCK_COLUMNS, sampleRows: [['value']], sampleSize: 1, parseWarnings: 0 },
+      sample: {
+        etag: 'object-v1',
+        columns: MOCK_COLUMNS,
+        sampleRows: [['value']],
+        sampleSize: 1,
+        parseWarnings: 0,
+      },
       isLoading: false,
       isFetching: false,
       isPaused: true,
@@ -1050,6 +1169,7 @@ describe('AutomlConfigure', () => {
             data: key ? MOCK_COLUMNS : [],
             sample: key
               ? {
+                  etag: 'object-v1',
                   columns: MOCK_COLUMNS,
                   sampleRows: [MOCK_COLUMNS.map(() => 'value')],
                   sampleSize: 1,
@@ -1062,6 +1182,30 @@ describe('AutomlConfigure', () => {
           }) as unknown as ReturnType<typeof useS3GetFileSchemaQuery>,
       );
     });
+
+    it.each([undefined, 'object-v2'])(
+      'should avoid a combined confirmation without matching object versions (%s)',
+      (etag) => {
+        jest.mocked(useS3GetFileRowCountQuery).mockReturnValue({
+          data: { rowCount: 144, etag },
+          isFetching: false,
+          error: null,
+        } as ReturnType<typeof useS3GetFileRowCountQuery>);
+        renderComponent();
+        fireEvent.click(screen.getByTestId('aws-secret-selector-select-secret-1'));
+        fireEvent.click(screen.getByTestId('browse-bucket-button'));
+        fireEvent.click(screen.getByTestId('file-explorer-select-file'));
+        if (etag) {
+          expect(screen.queryByTestId('training-data-load-success')).not.toBeInTheDocument();
+          expect(screen.getByRole('button', { name: 'Refresh row count' })).toBeInTheDocument();
+        } else {
+          expect(screen.getByTestId('training-data-load-success')).toHaveTextContent(
+            'Counted 144 data records.',
+          );
+          expect(screen.getByTestId('training-data-load-success')).not.toHaveTextContent('columns');
+        }
+      },
+    );
 
     it('should NOT display the selected file table when no file is selected', () => {
       renderComponent();
@@ -1101,6 +1245,7 @@ describe('AutomlConfigure', () => {
         mockuseS3GetFileSchemaQuery.mockReturnValue({
           data: MOCK_COLUMNS,
           sample: {
+            etag: 'object-v1',
             columns: MOCK_COLUMNS,
             sampleRows: [MOCK_COLUMNS.map(() => 'value')],
             sampleSize: 1,
@@ -1169,6 +1314,7 @@ describe('AutomlConfigure', () => {
       const schemaQuery = {
         data: MOCK_COLUMNS,
         sample: {
+          etag: 'object-v1',
           columns: MOCK_COLUMNS,
           sampleRows: [MOCK_COLUMNS.map(() => 'value')],
           sampleSize: 1,
@@ -1200,6 +1346,7 @@ describe('AutomlConfigure', () => {
       const schemaQuery = {
         data: MOCK_COLUMNS,
         sample: {
+          etag: 'object-v1',
           columns: MOCK_COLUMNS,
           sampleRows: [MOCK_COLUMNS.map(() => 'value')],
           sampleSize: 1,
@@ -1216,7 +1363,7 @@ describe('AutomlConfigure', () => {
       const refetch = jest.fn();
       const countQuery = {
         refetch,
-        data: { rowCount: 144, schemaUpdatedAt: 100 },
+        data: { etag: 'object-v1', rowCount: 144, schemaUpdatedAt: 100 },
         isFetching: false,
         error: null,
       };
@@ -1231,6 +1378,7 @@ describe('AutomlConfigure', () => {
       mockuseS3GetFileSchemaQuery.mockReturnValue({
         ...schemaQuery,
         dataUpdatedAt: 200,
+        sample: { ...schemaQuery.sample, etag: 'object-v2' },
       } as unknown as ReturnType<typeof useS3GetFileSchemaQuery>);
       rerender(<AutomlConfigure />);
       expect(screen.queryByTestId('training-data-load-success')).not.toBeInTheDocument();
@@ -1247,7 +1395,7 @@ describe('AutomlConfigure', () => {
       expect(refetch).toHaveBeenCalledTimes(1);
       jest.mocked(useS3GetFileRowCountQuery).mockReturnValue({
         ...countQuery,
-        data: { rowCount: 250, schemaUpdatedAt: 200 },
+        data: { etag: 'object-v2', rowCount: 250, schemaUpdatedAt: 200 },
       } as unknown as ReturnType<typeof useS3GetFileRowCountQuery>);
       rerender(<AutomlConfigure />);
       expect(screen.getByTestId('training-data-load-success')).toHaveTextContent('250 rows');
@@ -1270,6 +1418,7 @@ describe('AutomlConfigure', () => {
       const schemaQuery = {
         data: MOCK_COLUMNS,
         sample: {
+          etag: 'object-v1',
           columns: MOCK_COLUMNS,
           sampleRows: [MOCK_COLUMNS.map(() => 'value')],
           sampleSize: 1,
@@ -1494,7 +1643,11 @@ describe('AutomlConfigure', () => {
       jest.mocked(useS3GetFileRowCountQuery).mockImplementation(
         (_namespace, _secret, _bucket, key) =>
           ({
-            data: { rowCount: key === 'uploaded-key.csv' ? 250 : 144, schemaUpdatedAt: undefined },
+            data: {
+              etag: 'object-v1',
+              rowCount: key === 'uploaded-key.csv' ? 250 : 144,
+              schemaUpdatedAt: undefined,
+            },
             isFetching: false,
             error: null,
           }) as ReturnType<typeof useS3GetFileRowCountQuery>,
@@ -1505,6 +1658,7 @@ describe('AutomlConfigure', () => {
           ({
             data: key === 'uploaded-key.csv' ? replacementColumns : MOCK_COLUMNS,
             sample: {
+              etag: 'object-v1',
               columns: key === 'uploaded-key.csv' ? replacementColumns : MOCK_COLUMNS,
               sampleRows: Array.from({ length: key === 'uploaded-key.csv' ? 100 : 1 }, () =>
                 (key === 'uploaded-key.csv' ? replacementColumns : MOCK_COLUMNS).map(() => 'value'),
@@ -1666,6 +1820,7 @@ describe('AutomlConfigure', () => {
             data: key ? columns : [],
             sample: key
               ? {
+                  etag: 'object-v1',
                   columns,
                   sampleRows: [columns.map(() => 'value')],
                   sampleSize: 1,
@@ -1707,7 +1862,15 @@ describe('AutomlConfigure', () => {
         for (const file of ['data.csv', 'test.csv']) {
           pausedFile = file;
           rerender(<AutomlConfigure />);
-          expect(screen.getByRole('status')).toHaveTextContent('Waiting for connection');
+          expect(
+            within(
+              screen.getByTestId(
+                file === 'data.csv'
+                  ? 'training-data-accordion-toggle'
+                  : 'test-data-accordion-toggle',
+              ),
+            ).getByRole('status'),
+          ).toHaveTextContent('Waiting for connection');
           expect(screen.queryByRole('button', { name: 'View details' })).not.toBeInTheDocument();
         }
         pausedFile = undefined;

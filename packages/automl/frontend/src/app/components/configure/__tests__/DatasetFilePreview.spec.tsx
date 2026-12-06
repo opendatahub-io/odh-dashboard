@@ -91,6 +91,36 @@ describe('DatasetFilePreview accessibility in a stack', () => {
     } as ReturnType<typeof useS3GetFileSchemaQuery>);
   });
 
+  it.each([
+    { isFetching: true, isPaused: false, error: null },
+    { isFetching: false, isPaused: true, error: null },
+    { isFetching: false, isPaused: false, error: new Error('Refresh failed') },
+  ])(
+    'should return focus to the unavailable embedded trigger after closing during %j',
+    async (state) => {
+      const user = userEvent.setup();
+      const { rerender } = render(<PreviewStack parent="explorer" revision={0} />);
+      await user.click(
+        within(screen.getByTestId('file-explorer-row--data-csv')).getByRole('radio'),
+      );
+      const trigger = screen.getByRole('button', { name: 'View file' });
+      await user.click(trigger);
+      jest
+        .mocked(useS3GetFileSchemaQuery)
+        .mockReturnValue({ sample, ...state } as unknown as ReturnType<
+          typeof useS3GetFileSchemaQuery
+        >);
+      rerender(<PreviewStack parent="explorer" revision={1} />);
+      expect(trigger).toHaveAttribute('aria-disabled', 'true');
+      fireEvent.keyDown(screen.getByRole('dialog', { name: 'Preview data.csv' }), {
+        key: 'Escape',
+      });
+      await waitFor(() => expect(trigger).toHaveFocus());
+      await user.click(trigger);
+      expect(screen.queryByRole('dialog', { name: 'Preview data.csv' })).not.toBeInTheDocument();
+    },
+  );
+
   it.each(['explorer', 'comparison'] as const)(
     'should keep the preview accessible after the covered %s updates and restore its state',
     async (parent) => {

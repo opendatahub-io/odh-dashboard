@@ -25,7 +25,7 @@ import (
 type s3Repository interface {
 	GetObject(ctx context.Context, req repositories.S3RequestContext, key string) (*repositories.GetObjectResult, error)
 	GetCSVSchema(ctx context.Context, req repositories.S3RequestContext, key string) (helper.CSVSchemaResult, error)
-	GetCSVRowCount(ctx context.Context, req repositories.S3RequestContext, key string) (int64, error)
+	GetCSVRowCount(ctx context.Context, req repositories.S3RequestContext, key string) (repositories.CSVRowCountResult, error)
 	UploadCSVFile(ctx context.Context, req repositories.S3RequestContext, key string, body io.Reader, rawContentType, filename string, maxAttempts int) (string, error)
 	ListObjects(ctx context.Context, req repositories.S3RequestContext, options s3.ListObjectsOptions) (*s3.ListObjectsResponse, error)
 }
@@ -229,7 +229,7 @@ func (h *S3Handler) GetS3FileHandler(w http.ResponseWriter, r *http.Request, ps 
 			h.handleS3RepoError(w, r, err, key)
 			return
 		}
-		response := map[string]any{"data": map[string]any{"row_count": rowCount}}
+		response := map[string]any{"data": rowCount}
 		if err := writeJSON(w, http.StatusOK, response, nil); err != nil {
 			h.logger.Error("error writing JSON response", "error", err)
 		}
@@ -263,12 +263,7 @@ func (h *S3Handler) getS3FileSchemaHandler(w http.ResponseWriter, r *http.Reques
 	}
 
 	response := map[string]any{
-		"data": map[string]any{
-			"columns":        schemaResult.Columns,
-			"parse_warnings": schemaResult.ParseWarnings,
-			"sample_rows":    schemaResult.SampleRows,
-			"sample_size":    schemaResult.SampleSize,
-		},
+		"data": schemaResult,
 	}
 
 	if err := writeJSON(w, http.StatusOK, response, nil); err != nil {

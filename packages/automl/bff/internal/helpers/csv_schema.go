@@ -34,6 +34,7 @@ type CSVSchemaResult struct {
 	ParseWarnings int            `json:"parse_warnings"`
 	SampleRows    [][]string     `json:"sample_rows"`
 	SampleSize    int            `json:"sample_size"`
+	ETag          string         `json:"etag,omitempty"`
 }
 
 // maxBinaryUniqueValues is the maximum number of distinct values for a column

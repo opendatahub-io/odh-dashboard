@@ -890,6 +890,12 @@ func TestS3Repository_UploadObjectPassesConfiguredChecksum(t *testing.T) {
 	}
 }
 
+type versionedCSVBody struct {
+	io.ReadCloser
+}
+
+func (*versionedCSVBody) ETag() string { return `"object-v1"` }
+
 func TestS3Repository_GetCSVSchema(t *testing.T) {
 	prefix := "value\n" + strings.Repeat("a\n", 99)
 	for _, tt := range []struct {
@@ -916,7 +922,7 @@ func TestS3Repository_GetCSVSchema(t *testing.T) {
 					if _, err := fmt.Sscanf(input.Range, "bytes=0-%d", &end); err != nil {
 						t.Fatal(err)
 					}
-					return io.NopCloser(strings.NewReader(csv[:min(len(csv), end+1)])), "text/csv", nil
+					return &versionedCSVBody{io.NopCloser(strings.NewReader(csv[:min(len(csv), end+1)]))}, "text/csv", nil
 				},
 			}
 			repo := NewS3Repository(slog.Default(), s3svc, k8s, nil)
@@ -935,6 +941,9 @@ func TestS3Repository_GetCSVSchema(t *testing.T) {
 			}
 			if result.SampleSize != 100 || result.SampleRows[99][0] != strings.Split(tt.lastRow, "\n")[0] {
 				t.Fatalf("expected 100 complete sample rows, got sample size %d", result.SampleSize)
+			}
+			if result.ETag != `"object-v1"` {
+				t.Fatalf("schema lost its object version: %q", result.ETag)
 			}
 		})
 	}
@@ -1003,13 +1012,13 @@ func TestS3Repository_GetCSVRowCount(t *testing.T) {
 			if input.Range != fmt.Sprintf("bytes=0-%d", s3.MaxCSVRowCountBytes) || input.Key != "data.csv" {
 				t.Fatalf("expected a bounded CSV read with one overflow byte, got %+v", input)
 			}
-			return io.NopCloser(strings.NewReader("name,value\n" + strings.Repeat("a,1\n", 144))), "text/csv", nil
+			return &versionedCSVBody{io.NopCloser(strings.NewReader("name,value\n" + strings.Repeat("a,1\n", 144)))}, "text/csv", nil
 		},
 	}
 	repo := NewS3Repository(slog.Default(), s3svc, k8s, nil)
 	count, err := repo.GetCSVRowCount(context.Background(), S3RequestContext{Namespace: "ns", SecretName: "s"}, "data.csv")
-	if err != nil || count != 144 {
-		t.Fatalf("expected all 144 rows, got %d, %v", count, err)
+	if err != nil || count.RowCount != 144 || count.ETag != `"object-v1"` {
+		t.Fatalf("expected all 144 rows, got %+v, %v", count, err)
 	}
 	_, err = repo.GetCSVRowCount(context.Background(), S3RequestContext{}, "data.parquet")
 	if !errors.Is(err, ErrCSVUploadValidation) {
@@ -1044,11 +1053,11 @@ func TestS3Repository_GetCSVRowCount_GetObjectErrors(t *testing.T) {
 			repo := NewS3Repository(slog.Default(), s3svc, k8s, nil)
 			count, err := repo.GetCSVRowCount(context.Background(), S3RequestContext{Namespace: "ns", SecretName: "s"}, "data.csv")
 			if errors.Is(tc.err, s3.ErrInvalidRange) {
-				if count != 0 || err != nil {
-					t.Fatalf("expected an empty count, got %d, %v", count, err)
+				if count.RowCount != 0 || err != nil {
+					t.Fatalf("expected an empty count, got %+v, %v", count, err)
 				}
-			} else if count != 0 || !errors.Is(err, tc.err) {
-				t.Fatalf("expected original error %v without a partial count, got %d, %v", tc.err, count, err)
+			} else if count.RowCount != 0 || !errors.Is(err, tc.err) {
+				t.Fatalf("expected original error %v without a partial count, got %+v, %v", tc.err, count, err)
 			}
 		})
 	}

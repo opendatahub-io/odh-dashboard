@@ -37,8 +37,14 @@ export default function DatasetFileDetailsPreview({
             <Button
               variant="link"
               isInline
-              onClick={onViewFile}
-              isDisabled={!hasSample || query.isFetching || query.isPaused || Boolean(query.error)}
+              onClick={(event) => {
+                if (hasSample && !query.isFetching && !query.isPaused && !query.error) {
+                  onViewFile(event);
+                }
+              }}
+              isAriaDisabled={
+                !hasSample || query.isFetching || query.isPaused || Boolean(query.error)
+              }
             >
               View file
             </Button>

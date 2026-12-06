@@ -293,13 +293,13 @@ func (r *csvSchemaReader) Read(p []byte) (int, error) {
 
 // GetCSVRowCount counts the entire CSV independently of the bounded schema sample.
 // The range includes one byte beyond the row-count limit to detect oversized files.
-func (r *S3Repository) GetCSVRowCount(ctx context.Context, req S3RequestContext, key string) (int64, error) {
+func (r *S3Repository) GetCSVRowCount(ctx context.Context, req S3RequestContext, key string) (CSVRowCountResult, error) {
 	if !strings.HasSuffix(strings.ToLower(key), ".csv") {
-		return 0, fmt.Errorf("%w: only CSV files are supported (must have .csv extension)", ErrCSVUploadValidation)
+		return CSVRowCountResult{}, fmt.Errorf("%w: only CSV files are supported (must have .csv extension)", ErrCSVUploadValidation)
 	}
 	opts, bucket, err := r.resolveCredsAndBucket(ctx, req)
 	if err != nil {
-		return 0, err
+		return CSVRowCountResult{}, err
 	}
 	body, _, err := r.s3Service.GetObject(ctx, opts, s3.GetObjectInput{
 		Bucket: bucket,
@@ -308,13 +308,23 @@ func (r *S3Repository) GetCSVRowCount(ctx context.Context, req S3RequestContext,
 	})
 	// A range starting at byte zero is unsatisfiable only for an empty object.
 	if errors.Is(err, s3.ErrInvalidRange) {
-		return 0, nil
+		return CSVRowCountResult{}, nil
 	}
 	if err != nil {
-		return 0, fmt.Errorf("error retrieving CSV file from S3: %w", err)
+		return CSVRowCountResult{}, fmt.Errorf("error retrieving CSV file from S3: %w", err)
 	}
 	defer body.Close()
-	return s3.CountCSVRows(ctx, body)
+	count, err := s3.CountCSVRows(ctx, body)
+	if err != nil {
+		return CSVRowCountResult{}, err
+	}
+	return CSVRowCountResult{RowCount: count, ETag: s3.ObjectETag(body)}, nil
+}
+
+// CSVRowCountResult associates the count with the object read used to produce it.
+type CSVRowCountResult struct {
+	RowCount int64  `json:"row_count"`
+	ETag     string `json:"etag,omitempty"`
 }
 
 // GetCSVSchema resolves credentials from req, fetches the CSV at key from S3, and
@@ -339,7 +349,12 @@ func (r *S3Repository) GetCSVSchema(ctx context.Context, req S3RequestContext, k
 	}
 	defer body.Close()
 
-	return helper.InferCSVSchema(&csvSchemaReader{io.LimitedReader{R: body, N: csvSchemaMaxBytes}})
+	result, err := helper.InferCSVSchema(&csvSchemaReader{io.LimitedReader{R: body, N: csvSchemaMaxBytes}})
+	if err != nil {
+		return helper.CSVSchemaResult{}, err
+	}
+	result.ETag = s3.ObjectETag(body)
+	return result, nil
 }
 
 // extractAWSS3ConnectionOptions extracts S3 connection options from a Kubernetes secret's

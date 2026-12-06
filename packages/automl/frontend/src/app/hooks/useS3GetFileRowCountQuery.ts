@@ -1,18 +1,21 @@
 import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import * as z from 'zod';
-import { useEffect, useRef } from 'react';
+import { useLayoutEffect, useMemo, useRef } from 'react';
 import { useS3FileFetchers } from '@odh-dashboard/autox-core/ui/hooks';
 import { getS3FileSchemaQueryKey } from './useS3GetFileSchemaQuery';
+import type { DatasetSample } from './useS3GetFileSchemaQuery';
 
 type RowCountSnapshot = {
   rowCount: number;
   schemaUpdatedAt: number | undefined;
+  etag?: string;
 };
 
 const RowCountResponseSchema = z.object({
   data: z.object({
     // eslint-disable-next-line camelcase -- matches API response field name
     row_count: z.number().int().nonnegative(),
+    etag: z.string().min(1).optional(),
   }),
 });
 
@@ -26,15 +29,19 @@ export function useS3GetFileRowCountQuery(
   const { fetchS3Json } = useS3FileFetchers();
   const queryClient = useQueryClient();
   const needsSchemaRefresh = useRef(!enabled);
-  const schemaRefreshGeneration = useRef(0);
-  useEffect(() => {
+  const queryKey = useMemo(
+    () => ['fileRowCount', namespace, secretName, bucket, key],
+    [namespace, secretName, bucket, key],
+  );
+  useLayoutEffect(() => {
     if (!enabled) {
       needsSchemaRefresh.current = true;
-      schemaRefreshGeneration.current += 1;
+      // Disabling a query alone does not abort it. Supersede this activation's work.
+      void queryClient.cancelQueries({ queryKey, exact: true });
     }
-  }, [enabled]);
+  }, [enabled, queryClient, queryKey]);
   return useQuery({
-    queryKey: ['fileRowCount', namespace, secretName, bucket, key],
+    queryKey,
     queryFn: async ({ signal }) => {
       if (!namespace || !secretName || !key) {
         throw new Error('Select a connection and CSV file to count rows');
@@ -46,26 +53,45 @@ export function useS3GetFileRowCountQuery(
         schemaState &&
         (needsSchemaRefresh.current || !schemaState.data || schemaState.isInvalidated)
       ) {
-        const refreshGeneration = schemaRefreshGeneration.current;
-        await queryClient.refetchQueries({ queryKey: schemaKey, exact: true });
-        if (refreshGeneration === schemaRefreshGeneration.current) {
-          needsSchemaRefresh.current = false;
+        if (needsSchemaRefresh.current) {
+          await queryClient.cancelQueries({ queryKey: schemaKey, exact: true });
+        }
+        signal.throwIfAborted();
+        const schemaQuery = queryClient.getQueryCache().find({ queryKey: schemaKey, exact: true });
+        // Await the query itself: refetchQueries skips paused requests and swallows errors.
+        await schemaQuery?.fetch(undefined, { cancelRefetch: false });
+        signal.throwIfAborted();
+        needsSchemaRefresh.current = false;
+      }
+      // Bound version recovery to one retry so a frequently replaced file cannot cause a loop.
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const sampleEtag = queryClient.getQueryData<DatasetSample>(schemaKey)?.etag;
+        const schemaUpdatedAt = queryClient.getQueryState(schemaKey)?.dataUpdatedAt;
+        signal.throwIfAborted();
+        const result = await fetchS3Json<unknown>(namespace, key, {
+          signal,
+          secretName,
+          bucket,
+          view: 'row-count',
+          fresh: true,
+        });
+        const parsed = RowCountResponseSchema.safeParse(result);
+        if (!parsed.success) {
+          throw new Error('Unexpected API response: CSV row count is missing or invalid');
+        }
+        const { etag } = parsed.data.data;
+        if (!sampleEtag || !etag || sampleEtag === etag) {
+          return { rowCount: parsed.data.data.row_count, schemaUpdatedAt, etag };
+        }
+        if (attempt === 0) {
+          const schemaQuery = queryClient
+            .getQueryCache()
+            .find({ queryKey: schemaKey, exact: true });
+          await schemaQuery?.fetch(undefined, { cancelRefetch: true });
+          signal.throwIfAborted();
         }
       }
-      const schemaUpdatedAt = queryClient.getQueryState(schemaKey)?.dataUpdatedAt;
-      signal.throwIfAborted();
-      const result = await fetchS3Json<unknown>(namespace, key, {
-        signal,
-        secretName,
-        bucket,
-        view: 'row-count',
-        fresh: true,
-      });
-      const parsed = RowCountResponseSchema.safeParse(result);
-      if (!parsed.success) {
-        throw new Error('Unexpected API response: CSV row count is missing or invalid');
-      }
-      return { rowCount: parsed.data.data.row_count, schemaUpdatedAt };
+      throw new Error('The file changed while its rows were being counted. Retry row count.');
     },
     enabled: enabled && Boolean(namespace && secretName && key),
     // Match the schema query: returning to the form reuses the selected file snapshot.

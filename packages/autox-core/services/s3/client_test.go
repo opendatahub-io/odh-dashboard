@@ -151,6 +151,7 @@ func TestClient_GetObject(t *testing.T) {
 				return &awss3.GetObjectOutput{
 					Body:        io.NopCloser(strings.NewReader("content")),
 					ContentType: aws.String("text/csv"),
+					ETag:        aws.String(`"object-v1"`),
 				}, nil
 			},
 		}
@@ -161,6 +162,9 @@ func TestClient_GetObject(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer body.Close()
+		if ObjectETag(body) != `"object-v1"` {
+			t.Fatalf("missing response ETag: %q", ObjectETag(body))
+		}
 
 		if ct != "text/csv" {
 			t.Errorf("content type = %q", ct)
