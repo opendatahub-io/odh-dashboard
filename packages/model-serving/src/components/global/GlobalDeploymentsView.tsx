@@ -113,7 +113,11 @@ const GlobalDeploymentsView: React.FC<GlobalDeploymentsViewProps> = ({
         empty={isEmpty}
         emptyStatePage={
           canOnlyDeploy ? (
-            <GlobalNoModelsView project={unviewedProject} />
+            hasDeployMethods ? (
+              <GlobalNoModelsView project={unviewedProject} />
+            ) : (
+              <EmptyModelServingPlatform />
+            )
           ) : projects.length === 0 ? (
             <NoProjectsPage />
           ) : !hasDeployMethods ? (

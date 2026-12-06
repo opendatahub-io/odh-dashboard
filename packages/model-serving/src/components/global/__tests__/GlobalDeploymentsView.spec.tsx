@@ -45,8 +45,13 @@ jest.mock('../../deployments/DeploymentsBannerSlot', () => ({
   __esModule: true,
   default: () => null,
 }));
+let mockHasDeployMethods = true;
 jest.mock('../../../concepts/useModelServingDeployMethods', () => ({
-  useModelServingDeployMethods: () => ({ hasDeployMethods: true }),
+  useModelServingDeployMethods: () => ({ hasDeployMethods: mockHasDeployMethods }),
+}));
+jest.mock('../../projectDetails/EmptyModelServingPlatform', () => ({
+  __esModule: true,
+  default: () => <div data-testid="empty-model-serving-platform" />,
 }));
 
 const deployOnly = mockProjectK8sResource({ k8sName: 'deploy-only' });
@@ -86,6 +91,17 @@ const renderView = (
   );
 
 describe('GlobalDeploymentsView', () => {
+  beforeEach(() => {
+    mockHasDeployMethods = true;
+  });
+
+  it('should show the platform empty state when a deploy-only caller has no deploy method', () => {
+    mockHasDeployMethods = false;
+    renderView({ projects: [deployOnly], deploymentTargetProjects: [deployOnly] }, []);
+    expect(screen.getByTestId('empty-model-serving-platform')).toBeInTheDocument();
+    expect(screen.queryByTestId('no-models-view')).not.toBeInTheDocument();
+  });
+
   it('should offer deploying to the working project when its deployments cannot be viewed', () => {
     renderView(
       {

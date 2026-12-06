@@ -371,7 +371,9 @@ const fetchNamespaces = async (signal?: AbortSignal): Promise<RhaiiProject[]> =>
     (list.complete === true ||
       (list.issueCodes.length > 0 &&
         list.issueCodes.every((code) => ISSUES_KEEPING_EVERY_NAMESPACE.has(code))));
-  if (!exhaustive) {
+  // An entry this client could not read is a namespace it cannot account for.
+  const discardedEntries = projects.length !== list.namespaces.length;
+  if (!exhaustive || discardedEntries) {
     // Discovery from candidates, or one that hit failures that may have
     // dropped a namespace or the candidate cap, is not exhaustive: show what
     // was authorized and keep manual entry available for the rest.

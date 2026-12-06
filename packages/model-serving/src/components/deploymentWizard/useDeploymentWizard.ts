@@ -67,14 +67,14 @@ export type UseModelDeploymentWizardState = WizardFormData & {
 };
 
 export const TOKEN_AUTH_PERMISSION_WARNING =
-  'You might not have permission to set up token authentication in this project. If its token resources cannot be created, the deployment stops before anything is saved; turn token authentication off to deploy without it.';
+  'You might not have permission to set up token authentication in this project. A permission check runs before saving, but if its token resources cannot be created the deployment fails; turn token authentication off to deploy without it.';
 
 /**
  * For an edit of a deployment that has tokens: saving updates them, and
  * turning them off deletes them, so neither avoids a missing permission.
  */
 export const TOKEN_AUTH_EDIT_PERMISSION_WARNING =
-  "You might not have permission to manage this deployment's tokens. If Kubernetes refuses the token changes, saving stops before anything is changed; ask for access to manage them.";
+  "You might not have permission to manage this deployment's tokens. A permission check runs before saving, but if Kubernetes refuses the token changes saving fails; ask for access to manage them.";
 
 /**
  * The token authentication field after deploy-method overrides and the

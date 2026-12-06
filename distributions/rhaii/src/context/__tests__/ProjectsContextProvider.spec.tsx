@@ -1420,6 +1420,55 @@ describe('RHAII working project provider integration', () => {
     expect(localStorage.getItem('rhaii-recent-namespaces')).toContain('team-a');
   });
 
+  it.each([
+    { outcome: 'denied', error: () => new MockProjectAccessDeniedError() },
+    { outcome: 'terminating', error: () => new MockProjectTerminatingError() },
+  ])(
+    'should clear the working project and its actions when a lookup finds it $outcome',
+    async ({ error }) => {
+      const allowed = Object.assign(project('allowed'), {
+        canView: true,
+        canDeploy: true,
+        canEdit: true,
+      });
+      mockFetchNamespaces.mockRejectedValue(new MockNamespaceListUnavailableError([allowed]));
+      let remember: ((name: string, signal: AbortSignal) => Promise<void>) | undefined;
+      const Watcher: React.FC = () => {
+        remember = useWorkingProject().rememberProject;
+        return <Consumer />;
+      };
+      render(
+        <ProjectsContextProvider>
+          <Watcher />
+        </ProjectsContextProvider>,
+      );
+      await waitFor(() =>
+        expect(screen.getByTestId('known-projects')).toHaveTextContent('allowed'),
+      );
+      // Selecting while the listing is partial looks the project up first.
+      mockFetchNamespaceByName.mockResolvedValue(allowed);
+      fireEvent.click(screen.getByText('Select allowed'));
+      await waitFor(() =>
+        expect(screen.getByTestId('working-project')).toHaveTextContent('allowed'),
+      );
+
+      mockFetchNamespaceByName.mockRejectedValue(error());
+      await act(async () => {
+        await remember?.('allowed', new AbortController().signal).catch(() => undefined);
+      });
+      expect(screen.getByTestId('working-project')).toHaveTextContent('none');
+      expect(screen.getByTestId('route-project')).toHaveTextContent('none');
+      expect(JSON.parse(screen.getByTestId('allowed-actions').textContent)).toEqual({
+        canView: false,
+        canEdit: false,
+        canStartStop: false,
+        canDelete: false,
+        canCreateTokenAuth: false,
+        canManageTokenAuth: false,
+      });
+    },
+  );
+
   it('should keep a denied name out of the selector when an outage listing brings it back', async () => {
     const unverified = (name: string) =>
       Object.assign(project(name), { actionsUnverified: true, canView: false });

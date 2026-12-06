@@ -37,9 +37,6 @@ const WAIT_FOR_PROJECT_TIMEOUT_MS = 30_000;
 // and the BFF's own 25-second limit.
 const LISTED_LOOKUP_TIMEOUT_MS = 45_000;
 const WAIT_FOR_PROJECT_POLL_MS = 2_000;
-// How long a by-name lookup in flight when the wait times out may still take
-// before it is aborted and the wait rejected.
-const WAIT_FOR_PROJECT_LOOKUP_GRACE_MS = 15_000;
 const RECENT_NAMESPACES_KEY = 'rhaii-recent-namespaces';
 // Without the unified selector, names listed while discovery was unavailable
 // are looked up by name before they are offered: at most this many, this many
@@ -331,6 +328,7 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
         // project exists.
         let timedOut = false;
         let lookupInFlight = false;
+        let lookupStartedAt = 0;
         const fail = () => {
           waitRejectRef.current = null;
           controller.abort();
@@ -342,9 +340,13 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
             fail();
             return;
           }
-          // The lookup gets a bounded grace period: a stalled one is aborted
-          // and the wait rejected, so the caller's promise always settles.
-          timer = setTimeout(fail, WAIT_FOR_PROJECT_LOOKUP_GRACE_MS);
+          // The lookup keeps its own deadline, counted from when it started:
+          // a stalled one is aborted and the wait rejected, so the caller's
+          // promise always settles.
+          timer = setTimeout(
+            fail,
+            Math.max(0, lookupStartedAt + LISTED_LOOKUP_TIMEOUT_MS - Date.now()),
+          );
           waitTimerRef.current = timer;
         }, WAIT_FOR_PROJECT_TIMEOUT_MS);
         waitTimerRef.current = timer;
@@ -388,6 +390,7 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
             // up by name, through the revision-checked lookup so a newer
             // decision wins. A failed or not-yet-ready lookup is retried.
             lookupInFlight = true;
+            lookupStartedAt = Date.now();
             found = await validateProjectRef
               .current(projectName, controller.signal)
               .catch(() => undefined);
@@ -466,6 +469,9 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
     (name: string) => {
       setProjectData((previous) => previous.filter((p) => p.metadata.name !== name));
       setDeniedNames((previous) => new Set(previous).add(name));
+      // The working project follows: the selector must not keep offering it as
+      // active while the pages report no project.
+      setPreferredProject((previous) => (previous?.metadata.name === name ? null : previous));
       // Nor is a denied stored preference, where this provider owns it. With
       // the unified selector the shared working-project storage keeps its rule
       // of never being cleared on a failed lookup.
@@ -522,6 +528,7 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
                 : p,
             ),
           );
+          setPreferredProject((previous) => (previous?.metadata.name === name ? null : previous));
         }
         throw err;
       });
@@ -833,8 +840,12 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
   >(
     (name) => {
       const project = projectData.find(byName(name));
-      // A project a lookup denied, and that no listing has brought back since.
-      if (!project && deniedNames.has(name)) {
+      // A project a lookup denied, and that no listing has brought back since,
+      // or one being deleted.
+      if (
+        (!project && deniedNames.has(name)) ||
+        project?.status?.phase === NamespacePhase.Terminating
+      ) {
         return {
           canView: false,
           canEdit: false,
