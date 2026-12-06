@@ -526,7 +526,8 @@ describe('useS3GetFileSchemaQuery', () => {
     { sample_rows: [], sample_size: 0, parse_warnings: 0 },
     { sample_rows: Array.from({ length: 100 }, () => ['value']) },
     { sample_size: 100 },
-    { parse_warnings: 0 },
+    { parse_warnings: null },
+    { parse_warnings: -1 },
   ])('should reject null, short, or partial sample metadata: %j', async (metadata) => {
     jest.mocked(global.fetch).mockResolvedValueOnce({
       ok: true,
@@ -548,6 +549,29 @@ describe('useS3GetFileSchemaQuery', () => {
     await waitFor(() => expect(result.current.isError).toBe(true));
     expect(result.current.sample?.sampleRows ?? []).toEqual([]);
   });
+  it.each([undefined, 0, 2])(
+    'should preserve columns from a legacy schema response with parse_warnings %s',
+    async (parseWarnings) => {
+      const columns = [{ name: 'value', type: 'string', task_type: 'binary' }];
+      jest.mocked(global.fetch).mockResolvedValueOnce({
+        ok: true,
+        headers: { get: () => null },
+        blob: async () =>
+          new Blob([JSON.stringify({ data: { columns, parse_warnings: parseWarnings } })]),
+      } as unknown as Response);
+      const { result } = renderHook(
+        () => useS3GetFileSchemaQuery('ns', 'secret', 'bucket', 'data.csv'),
+        { wrapper: createWrapper().Wrapper },
+      );
+      await waitFor(() => expect(result.current.data).toEqual(columns));
+      expect(result.current.sample).toEqual({
+        columns,
+        sampleRows: [],
+        sampleSize: 0,
+        parseWarnings: parseWarnings ?? 0,
+      });
+    },
+  );
   it('should refresh a preview reopened for a file replaced under the same key', async () => {
     let name = 'original';
     jest.mocked(global.fetch).mockImplementation(

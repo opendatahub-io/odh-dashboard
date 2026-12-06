@@ -376,7 +376,6 @@ function AutomlConfigure({
     error: columnsError,
     resetSchemaCache,
     sample: trainingSample,
-    dataUpdatedAt: trainingSchemaUpdatedAt,
     refetch: refetchTrainingSample,
   } = useS3GetFileSchemaQuery(
     namespace ?? '',
@@ -543,7 +542,7 @@ function AutomlConfigure({
   const isTrainingRowCountCurrent =
     trainingSample?.etag && trainingRowCountSnapshot?.etag
       ? hasMatchingTrainingObjectVersion
-      : trainingRowCountSnapshot?.schemaUpdatedAt === trainingSchemaUpdatedAt;
+      : true;
 
   const isTrainingRowCountStale = Boolean(trainingRowCountSnapshot && !isTrainingRowCountCurrent);
 

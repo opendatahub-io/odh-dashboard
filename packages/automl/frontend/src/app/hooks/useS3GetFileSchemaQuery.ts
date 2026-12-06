@@ -98,13 +98,25 @@ export function useS3GetFileSchemaQuery(
       try {
         const parsedColumns = ColumnSchemaArraySchema.parse(columns);
         const etag = z.string().min(1).optional().parse(result.data?.etag);
-        const metadataFields = ['sample_rows', 'sample_size', 'parse_warnings'];
+        const metadataFields = ['sample_rows', 'sample_size'];
         const hasSampleMetadata = metadataFields.some((field) =>
           Object.prototype.hasOwnProperty.call(result.data, field),
         );
-        // Older servers returned only columns. Never treat explicit null or partial metadata as legacy.
+        // Older servers returned columns and optional warnings, without sampled rows.
+        // Explicit null or partial sample fields must still fail validation below.
         if (!hasSampleMetadata) {
-          return { ...EMPTY_SAMPLE, columns: parsedColumns, etag };
+          const parseWarnings = z
+            .number()
+            .int()
+            .nonnegative()
+            .optional()
+            .parse(result.data?.parse_warnings);
+          return {
+            ...EMPTY_SAMPLE,
+            columns: parsedColumns,
+            parseWarnings: parseWarnings ?? 0,
+            etag,
+          };
         }
         const sampleRows = z.array(z.array(z.string())).length(100).parse(result.data?.sample_rows);
         const sampleSize = z.number().int().min(100).max(100).parse(result.data?.sample_size);

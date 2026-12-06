@@ -11,15 +11,6 @@
   --pf-v6-c-table--cell--m-border-left--before--BorderInlineStartColor: var(
     --pf-t--global--border--color--status--warning--default
   );
-
-  // Limit emphasis to column headers; keep sample cells and comparison rows neutral.
-  &:is(th) {
-    background-color: color-mix(
-      in srgb,
-      var(--pf-t--global--color--status--warning--default) 20%,
-      var(--pf-t--global--background--color--primary--default)
-    );
-  }
 }
 
 .automl-dataset-file-preview-backdrop {

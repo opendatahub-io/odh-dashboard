@@ -1342,6 +1342,56 @@ describe('AutomlConfigure', () => {
       expect(screen.getByTestId('training-data-load-success')).toBeVisible();
     });
 
+    it.each([
+      { schemaEtag: undefined, countEtag: undefined },
+      { schemaEtag: 'object-v1', countEtag: undefined },
+      { schemaEtag: undefined, countEtag: 'object-v1' },
+    ])(
+      'should keep the independent count after a schema refresh without both ETags: %j',
+      ({ schemaEtag, countEtag }) => {
+        const schemaQuery = {
+          data: MOCK_COLUMNS,
+          sample: {
+            etag: schemaEtag,
+            columns: MOCK_COLUMNS,
+            sampleRows: [MOCK_COLUMNS.map(() => 'value')],
+            sampleSize: 1,
+            parseWarnings: 0,
+          },
+          dataUpdatedAt: 100,
+          isLoading: false,
+          isFetching: false,
+          resetSchemaCache: mockResetSchemaCache,
+        };
+        mockuseS3GetFileSchemaQuery.mockReturnValue(
+          schemaQuery as unknown as ReturnType<typeof useS3GetFileSchemaQuery>,
+        );
+        jest.mocked(useS3GetFileRowCountQuery).mockReturnValue({
+          data: { etag: countEtag, rowCount: 144, schemaUpdatedAt: 100 },
+          isFetching: false,
+          error: null,
+        } as ReturnType<typeof useS3GetFileRowCountQuery>);
+        const { rerender } = renderComponent();
+        fireEvent.click(screen.getByTestId('aws-secret-selector-select-secret-1'));
+        fireEvent.click(screen.getByTestId('browse-bucket-button'));
+        fireEvent.click(screen.getByTestId('file-explorer-select-file'));
+        expect(screen.getByTestId('training-data-load-success')).toHaveTextContent(
+          'Counted 144 data records.',
+        );
+
+        mockuseS3GetFileSchemaQuery.mockReturnValue({
+          ...schemaQuery,
+          dataUpdatedAt: 200,
+        } as unknown as ReturnType<typeof useS3GetFileSchemaQuery>);
+        rerender(<AutomlConfigure />);
+        expect(screen.getByTestId('training-data-load-success')).toHaveTextContent(
+          'Counted 144 data records.',
+        );
+        expect(screen.getByTestId('training-data-load-success')).not.toHaveTextContent('columns');
+        expect(screen.queryByRole('button', { name: 'Refresh row count' })).not.toBeInTheDocument();
+      },
+    );
+
     it('should hide an old row count after a schema-only refresh until the snapshots match', () => {
       const schemaQuery = {
         data: MOCK_COLUMNS,
