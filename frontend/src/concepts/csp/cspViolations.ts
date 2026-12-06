@@ -18,7 +18,7 @@
  */
 
 import { isSegmentReady, subscribeToSegmentReady } from '@odh-dashboard/analytics';
-import { fireMiscTrackingEvent } from '#~/concepts/analyticsTracking/segmentIOUtils';
+import { segmentTracking } from '#~/concepts/analyticsTracking/segmentIOUtils';
 
 export const CSP_VIOLATION_SEGMENT_EVENT = 'CSP Violation';
 export const CSP_VIOLATION_STORAGE_KEY = 'odh-csp-violation-reported';
@@ -187,11 +187,10 @@ export const clearCspViolationThrottle = (storage: StorageLike | null = defaultS
   }
 };
 
-const reportViolation = (report: CspViolationReport): void => {
+const reportViolation = (report: CspViolationReport): boolean => {
   // The host adapter owns cluster/version metadata and SDK access; the reporter never
-  // touches either. The legacy adapter is replaced by the Segment migration, which is also
-  // where accepted-only throttling returns (see `sendTelemetry`).
-  fireMiscTrackingEvent(CSP_VIOLATION_SEGMENT_EVENT, report);
+  // touches either.
+  return segmentTracking.trackEvent(CSP_VIOLATION_SEGMENT_EVENT, report);
 };
 
 /**
@@ -278,12 +277,10 @@ export const installCspViolationReporter = ({
     let changed = false;
     for (const report of reports) {
       const key = violationKey(report);
-      if (key in throttle) {
+      // Start the 24-hour throttle only if Segment's track() returns without throwing.
+      if (key in throttle || !reportViolation(report)) {
         continue;
       }
-      reportViolation(report);
-      // The window opens only when the report actually reaches the adapter, so nothing is
-      // suppressed for 24 hours without being sent.
       throttle[key] = timestamp;
       changed = true;
     }

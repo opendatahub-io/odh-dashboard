@@ -35,10 +35,24 @@ The UI has a standalone local-development mode and a federated supported deploym
 
 ## Project Discovery And Authorization
 
-The project selector uses the same project context as the rest of the dashboard. When a project
-was selected in another section, Data Registry carries that selection forward; otherwise it uses
-the user's preferred project. If the user has no accessible projects, the UI shows the standard
-empty state with a **Create project** action.
+Data Registry supports both the Unified Project Selector (UPS) and the legacy project selector.
+
+### Project selection
+
+Data Registry supports both UPS and legacy project selection.
+
+- **UPS enabled**
+  - The shared working project is authoritative.
+  - A valid `project` query parameter synchronizes with the working project.
+  - Project changes update the URL while preserving other query parameters and the hash.
+  - Missing or invalid projects use explicit selection and recovery states.
+  - Project-scoped deep links stay synchronized when the active project changes.
+
+- **UPS disabled**
+  - Resolve the project from the `project` query parameter, persisted preference, or first accessible project, in that order.
+  - The legacy selector updates both the persisted project and the query parameter.
+
+If the user has no accessible projects, the UI shows the standard empty state with a **Create project** action.
 
 Project discovery is performed by the BFF through `/api/v1/namespaces` while preserving the
 requesting user's identity:

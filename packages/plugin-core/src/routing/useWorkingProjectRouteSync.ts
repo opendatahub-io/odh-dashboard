@@ -13,6 +13,8 @@ export type WorkingProjectRouteSyncOptions = {
   selectProject: (project: RouteProjectIdentity) => void;
   enabled: boolean;
   getProjectPath: ((projectName: string) => string) | null;
+  /** Module-owned destination for query-scoped routes. Null opts out of synchronization. */
+  getProjectLocation?: (projectName: string) => ProjectRouteLocation | null;
   registerProjectRouteSync?: (route?: RouteProjectInput) => () => void;
   /**
    * Keep the current route suffix, query and hash when the project changes.
@@ -77,13 +79,28 @@ export const useWorkingProjectRouteSync = ({
   selectProject,
   enabled,
   getProjectPath,
+  getProjectLocation: buildCustomProjectLocation,
   registerProjectRouteSync,
   preserveRouteState = true,
 }: WorkingProjectRouteSyncOptions): void => {
   const navigate = useNavigate();
   const location = useLocation();
+  // Inline module builders must not cause route registrations to churn on selection.
+  const latestCustomLocationBuilderRef = React.useRef(buildCustomProjectLocation);
+  React.useLayoutEffect(() => {
+    latestCustomLocationBuilderRef.current = buildCustomProjectLocation;
+  });
   const recoverInvalidRoute = React.useCallback(
     (projectName: string) => {
+      const buildRecoveryLocation = latestCustomLocationBuilderRef.current;
+      if (buildRecoveryLocation) {
+        const recoveryLocation = buildRecoveryLocation(projectName);
+        if (recoveryLocation) {
+          navigate(recoveryLocation, { replace: true });
+        }
+        // A null custom destination opts out of navigation, not into the path fallback.
+        return;
+      }
       if (getProjectPath) {
         navigate(getProjectPath(projectName), { replace: true });
       }
@@ -92,6 +109,9 @@ export const useWorkingProjectRouteSync = ({
   );
   const getProjectLocation = React.useCallback(
     (projectName: string): ProjectRouteLocation | null => {
+      if (buildCustomProjectLocation) {
+        return buildCustomProjectLocation(projectName);
+      }
       if (!getProjectPath) {
         return null;
       }
@@ -112,6 +132,7 @@ export const useWorkingProjectRouteSync = ({
       };
     },
     [
+      buildCustomProjectLocation,
       getProjectPath,
       location.hash,
       location.pathname,
@@ -152,8 +173,11 @@ export const useWorkingProjectRouteSync = ({
     return nextProjectNames.nameSet;
   }, [projects]);
 
+  const routeSyncEnabled = Boolean(
+    enabled && routeProjectName && getProjectLocation(routeProjectName),
+  );
   const registeredRoute = React.useMemo<RouteProjectInput | undefined>(() => {
-    if (!enabled || !routeProjectName || !getProjectPath || !registerProjectRouteSync) {
+    if (!routeSyncEnabled || !routeProjectName || !registerProjectRouteSync) {
       return undefined;
     }
 
@@ -166,18 +190,20 @@ export const useWorkingProjectRouteSync = ({
       recover: recoverInvalidRoute,
     };
   }, [
-    enabled,
-    getProjectPath,
+    routeSyncEnabled,
     projectNameSet,
     recoverInvalidRoute,
     registerProjectRouteSync,
     routeProjectName,
   ]);
 
-  React.useLayoutEffect(
-    () => registerProjectRouteSync?.(registeredRoute),
-    [registerProjectRouteSync, registeredRoute],
-  );
+  React.useLayoutEffect(() => {
+    if (!registeredRoute) {
+      return;
+    }
+
+    return registerProjectRouteSync?.(registeredRoute);
+  }, [registerProjectRouteSync, registeredRoute]);
 
   React.useLayoutEffect(() => {
     if (!enabled || !routeProjectName) {
