@@ -65,7 +65,11 @@ export type ModelServingDeploymentFormDataExtension<D extends Deployment = Deplo
      * Parses resources from unchecked input (the YAML editor) into the types the extract functions
      * and form assembly rely on. It's the only way YAML becomes a typed deployment: when it fails,
      * the YAML can't be used in the form or submitted. Check every resource you're given: one
-     * missing from the result is dropped.
+     * missing from the result is dropped. Of the model, only its `apiVersion`, `kind`, name,
+     * namespace and that it has a `spec` are checked before: the rest of the metadata (e.g.
+     * labels) is yours to check too. Properties that don't match can be dropped instead of
+     * failing: list them in `dropped`, and the user is asked before the form takes the rest. The
+     * YAML itself is never submitted without them: it's refused with `errors`.
      */
     validateResources?: CodeRef<
       (resources: UncheckedAssemblyResources) => ResourcesValidationResult<D>
@@ -76,7 +80,14 @@ export type ModelServingDeploymentFormDataExtension<D extends Deployment = Deplo
 export type UncheckedAssemblyResources = { [K in keyof DeploymentAssemblyResources]: unknown };
 /** Either the resources, now typed, or why they don't match. A deployment always has a model. */
 export type ResourcesValidationResult<D extends Deployment = Deployment> =
-  | { success: true; resources: DeploymentAssemblyResources<D> & { model: D['model'] } }
+  | {
+      success: true;
+      resources: DeploymentAssemblyResources<D> & { model: D['model'] };
+      /** What didn't match and was left out of `resources`, one message each */
+      dropped?: string[];
+      /** With `dropped`: what's wrong with the resources as given, shown when they're submitted */
+      errors?: string[];
+    }
   | { success: false; errors: string[] };
 export const isModelServingDeploymentFormDataExtension = <D extends Deployment = Deployment>(
   extension: Extension,

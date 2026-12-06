@@ -211,6 +211,49 @@ describe('useFormYamlResources', () => {
     expect(mockUseExtractFormDataFromDeployment).toHaveBeenLastCalledWith(null);
   });
 
+  it('should pass on the culled model, telling the form what is dropped and submit what is wrong', () => {
+    const dropped = 'spec.router.gateway.refs will be dropped: Expected array, received string';
+    const asWritten = 'spec.router.gateway.refs: Expected array, received string';
+    mockExtensions([
+      mockFormDataExtension(({ model }) => ({
+        success: true,
+        resources: { model },
+        dropped: [dropped],
+        errors: [asWritten],
+      })),
+    ]);
+    const renderResult = testHook(useFormYamlResources)(mockDeployment);
+
+    expect(renderResult.result.current.resources).toStrictEqual({
+      model: mockModel,
+      server: undefined,
+    });
+    expect(renderResult.result.current.yamlSubmitErrors).toStrictEqual([new Error(asWritten)]);
+    expect(renderResult.result.current.yamlToFormErrors).toStrictEqual([new Error(dropped)]);
+    expect(mockUseExtractFormDataFromDeployment).toHaveBeenLastCalledWith({
+      modelServingPlatformId: 'test-platform',
+      model: mockModel,
+    });
+  });
+
+  it('should refuse the YAML when the platform check throws', () => {
+    mockExtensions([
+      mockFormDataExtension(() => {
+        throw new RangeError('Maximum call stack size exceeded');
+      }),
+    ]);
+    const renderResult = testHook(useFormYamlResources)(mockDeployment);
+
+    const unchecked = new Error('This YAML could not be checked, so it cannot be used');
+    expect(renderResult.result.current.resources).toStrictEqual({
+      model: undefined,
+      server: undefined,
+    });
+    expect(renderResult.result.current.yamlSubmitErrors).toStrictEqual([unchecked]);
+    expect(renderResult.result.current.yamlToFormErrors).toStrictEqual([unchecked]);
+    expect(mockUseExtractFormDataFromDeployment).toHaveBeenLastCalledWith(null);
+  });
+
   it('should report not loaded while the platform check is still resolving', () => {
     const { mockUseResolvedExtensions } = mockExtensions([]);
     mockUseResolvedExtensions.mockReturnValue([[], false, []]);

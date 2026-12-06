@@ -13,16 +13,34 @@ import {
   ResourcesValidationResult,
 } from '../../../../extension-points/deployment-wizard';
 
+const UNCHECKED_YAML_MESSAGE = 'This YAML could not be checked, so it cannot be used';
+
+const toErrors = (messages: string[]): Error[] => messages.map((message) => new Error(message));
+
+/** A check that throws (e.g. on a YAML anchor that contains itself) refuses the resources */
+const validateSafely = (validate: () => ResourcesValidationResult): ResourcesValidationResult => {
+  try {
+    return validate();
+  } catch {
+    return { success: false, errors: [UNCHECKED_YAML_MESSAGE] };
+  }
+};
+
 type UseFormYamlResourcesResult = {
   yaml?: YamlParseResult;
   /** The YAML generated from the form when entering YAML mode; compare with `isYamlDirty`. */
   yamlAtEntry?: string;
   setYaml: (yaml: YamlParseResult) => void;
   reinitYamlFromResources: (newResourcesFromForm: DeploymentAssemblyResources) => void;
-  /** The YAML's resources; the model is only set once it passes the platform's schema */
+  /**
+   * The YAML's resources; the model is only set once a platform's schema accepts it, which may
+   * drop what doesn't match (listed in `yamlToFormErrors`)
+   */
   resources: DeploymentAssemblyResources;
   initialData?: UseExtractFormDataFromDeploymentReturn;
+  /** Why the YAML can't be submitted as written, including anything the form would drop */
   yamlSubmitErrors: Error[];
+  /** What to tell the user before the form takes the YAML: why it can't, or what it drops */
   yamlToFormErrors: Error[];
 };
 
@@ -69,25 +87,30 @@ export const useFormYamlResources = (
   // schema, and the platform that accepts it owns the deployment. Nothing reads it before that.
   const safeYamlDeploymentResult = React.useMemo((): {
     deployment: Deployment | null;
-    errors: Error[];
+    submitErrors: Error[];
+    toFormErrors: Error[];
     isValidatorLoading: boolean;
   } => {
     const { resources } = unsafeYamlResourcesResult;
 
     // Not a resource: the parse error is already reported
     if (resources.model === undefined) {
-      return { deployment: null, errors: [], isValidatorLoading: false };
+      return { deployment: null, submitErrors: [], toFormErrors: [], isValidatorLoading: false };
     }
     if (!formDataExtensionsLoaded) {
-      return { deployment: null, errors: [], isValidatorLoading: true };
+      return { deployment: null, submitErrors: [], toFormErrors: [], isValidatorLoading: true };
     }
 
-    const errors: Error[] = [];
+    const refusals: string[] = [];
     for (const { properties } of formDataExtensions) {
-      if (typeof properties.validateResources === 'function') {
+      const { validateResources } = properties;
+      if (typeof validateResources === 'function') {
         // Optional code refs lose their type when resolved, so restate the contract
-        const result: ResourcesValidationResult = properties.validateResources(resources);
+        const result = validateSafely(
+          (): ResourcesValidationResult => validateResources(resources),
+        );
         if (result.success) {
+          const dropped = result.dropped ?? [];
           return {
             deployment: {
               modelServingPlatformId: properties.platform,
@@ -95,21 +118,24 @@ export const useFormYamlResources = (
               ...formResources,
               ...result.resources,
             },
-            errors: [],
+            // The YAML is never submitted without what was dropped: it's refused with what's
+            // wrong with it as written
+            submitErrors: toErrors(result.errors ?? dropped),
+            // The form only takes what's left after the user agrees to what's dropped
+            toFormErrors: toErrors(dropped),
             isValidatorLoading: false,
           };
         }
         // Every platform that refused it says why
-        errors.push(...result.errors.map((message) => new Error(message)));
+        refusals.push(...result.errors);
       }
     }
 
+    const errors = toErrors(refusals.length > 0 ? refusals : [UNCHECKED_YAML_MESSAGE]);
     return {
       deployment: null,
-      errors:
-        errors.length > 0
-          ? errors
-          : [new Error('This YAML could not be checked, so it cannot be used')],
+      submitErrors: errors,
+      toFormErrors: errors,
       isValidatorLoading: false,
     };
   }, [unsafeYamlResourcesResult, formResources, formDataExtensions, formDataExtensionsLoaded]);
@@ -119,12 +145,9 @@ export const useFormYamlResources = (
 
   return React.useMemo(() => {
     const { deployment } = safeYamlDeploymentResult;
-    const yamlErrors = [
-      ...[editorYaml.error, unsafeYamlResourcesResult.error].filter(
-        (error): error is Error => error instanceof Error,
-      ),
-      ...safeYamlDeploymentResult.errors,
-    ];
+    const parseErrors = [editorYaml.error, unsafeYamlResourcesResult.error].filter(
+      (error): error is Error => error instanceof Error,
+    );
     return {
       yaml: editorYaml,
       yamlAtEntry,
@@ -137,8 +160,12 @@ export const useFormYamlResources = (
       initialData: safeYamlDeploymentResult.isValidatorLoading
         ? { ...extractFormDataFromYamlResult, loaded: false }
         : extractFormDataFromYamlResult,
-      yamlSubmitErrors: yamlErrors,
-      yamlToFormErrors: [...yamlErrors, ...(extractFormDataFromYamlResult.errors ?? [])],
+      yamlSubmitErrors: [...parseErrors, ...safeYamlDeploymentResult.submitErrors],
+      yamlToFormErrors: [
+        ...parseErrors,
+        ...safeYamlDeploymentResult.toFormErrors,
+        ...(extractFormDataFromYamlResult.errors ?? []),
+      ],
     } satisfies UseFormYamlResourcesResult;
   }, [
     editorYaml,

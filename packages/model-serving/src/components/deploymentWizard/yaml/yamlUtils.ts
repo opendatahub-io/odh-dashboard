@@ -17,7 +17,9 @@ export type YamlKindReference = {
 export const getKindReferenceKey = (kindReference: YamlKindReference | null): string | null =>
   kindReference ? `${kindReference.group}::${kindReference.version}::${kindReference.kind}` : null;
 
-// The wizard requires named, namespaced resources; a platform's `validateResources` checks the rest
+// The wizard requires named, namespaced resources. A platform's `validateResources` checks the
+// rest, including the other metadata (e.g. labels), so it can drop what doesn't match instead of
+// the whole resource being refused here.
 const kubernetesResourceSchema = z
   .object({
     apiVersion: z.string().min(1),
@@ -26,8 +28,6 @@ const kubernetesResourceSchema = z
       .object({
         name: z.string().min(1),
         namespace: z.string().min(1),
-        annotations: z.record(z.string()).optional(),
-        labels: z.record(z.string()).optional(),
       })
       .passthrough(),
     spec: z.record(z.unknown()),

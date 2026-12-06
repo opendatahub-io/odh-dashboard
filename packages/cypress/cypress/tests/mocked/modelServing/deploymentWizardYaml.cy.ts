@@ -525,7 +525,7 @@ describe('Deployment wizard YAML view', () => {
     });
   });
 
-  it('does not continue to the form when a YAML edit gives a form field the wrong type', () => {
+  it('drops a form field with the wrong type when forcing continue to the form', () => {
     setupWizardWithFormData();
     modelServingWizard.yaml.findYAMLViewerToggle('YAML').click();
 
@@ -534,8 +534,26 @@ describe('Deployment wizard YAML view', () => {
     modelServingWizard.yaml.findYAMLViewerToggle('Form').click();
     modelServingWizard.yaml
       .findYamlErrorsModal()
-      .should('contain.text', 'spec.replicas: Expected number, received string');
-    modelServingWizard.yaml.findForceContinueToFormButton().should('not.exist');
+      .should('contain.text', 'spec.replicas will be dropped: Expected number, received string');
+    modelServingWizard.yaml.findForceContinueToFormButton().click();
+    // The dropped replicas fall back to the form default
+    modelServingWizard.findNumReplicasInputField().should('have.value', '1');
+    modelServingWizard.findNextButton().should('be.enabled');
+  });
+
+  it('does not deploy YAML with a field of the wrong type, and says what is wrong with it', () => {
+    setupWizardWithFormData();
+    modelServingWizard.yaml.findYAMLViewerToggle('YAML').click();
+
+    editYaml((yaml) => setReplicasOnYaml(yaml, '"abc"'), 'replicas: "abc"');
+
+    modelServingWizard.findDeployButton().click();
+    // Nothing is dropped on submit: the YAML is refused as written
+    modelServingWizard
+      .findErrorMessageAlert()
+      .should('contain.text', 'spec.replicas: Expected number, received string')
+      .and('not.contain.text', 'will be dropped');
+    cy.get('@createLLMInferenceService.all').should('have.length', 0);
   });
 
   it('keeps the schema-aware YAML editor mounted for typed YAML edits', () => {
@@ -866,7 +884,7 @@ spec: {}
     modelServingWizard.findModelDeploymentNameInput().should('exist');
   });
 
-  it('does not offer force continue when the YAML resource has an invalid shape', () => {
+  it('lists what an invalid shape drops and continues to the form without it', () => {
     setupWizardWithFormData();
     modelServingWizard.yaml.findYAMLViewerToggle('YAML').click();
 
@@ -879,10 +897,40 @@ spec: {}
     modelServingWizard.yaml.findYAMLViewerToggle('Form').click();
     modelServingWizard.yaml
       .findYamlErrorsModal()
-      .should('contain.text', 'spec.router.gateway.refs: Expected array, received string');
-    modelServingWizard.yaml.findForceContinueToFormButton().should('not.exist');
-    modelServingWizard.yaml.findUseSavedFormInputsButton().click();
+      .should(
+        'contain.text',
+        'spec.router.gateway.refs will be dropped: Expected array, received string',
+      );
+    modelServingWizard.yaml.findForceContinueToFormButton().click();
     modelServingWizard.findModelDeploymentNameInput().should('have.value', MODEL_NAME);
+  });
+
+  it('drops an annotation that is not a string and keeps the rest of the metadata', () => {
+    setupWizardWithFormData();
+    modelServingWizard.yaml.findYAMLViewerToggle('YAML').click();
+
+    // An unquoted number: YAML doesn't read it as the string an annotation has to be
+    editYaml(
+      (yaml) =>
+        yaml.replace(/^(\s*)(.*openshift\.io\/display-name.*)$/m, '$1$2\n$1example.com/retries: 3'),
+      'example.com/retries: 3',
+    );
+
+    modelServingWizard.yaml.findYAMLViewerToggle('Form').click();
+    modelServingWizard.yaml
+      .findYamlErrorsModal()
+      .should(
+        'contain.text',
+        'metadata.annotations.example.com/retries will be dropped: Expected string, received number',
+      );
+    modelServingWizard.yaml.findForceContinueToFormButton().click();
+    modelServingWizard.findModelDeploymentNameInput().should('have.value', MODEL_NAME);
+
+    modelServingWizard.yaml.findYAMLViewerToggle('YAML').click();
+    expectYamlResource(({ metadata }) => {
+      expect(metadata.annotations).to.not.have.property('example.com/retries');
+      expect(metadata.annotations).to.have.property('openshift.io/display-name', MODEL_NAME);
+    });
   });
 
   it('falls back to YAML edit mode when an existing deployment cannot be displayed in the form', () => {
