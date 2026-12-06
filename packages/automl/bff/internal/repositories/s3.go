@@ -286,7 +286,7 @@ func (r *csvSchemaReader) Read(p []byte) (int, error) {
 	var extra [1]byte
 	n, err := r.R.Read(extra[:])
 	if n > 0 {
-		return 0, fmt.Errorf("%w: could not sample 100 complete data rows within 1 MiB", helper.ErrCSVValidation)
+		return 0, helper.ErrCSVSampleLimit
 	}
 	return 0, err
 }

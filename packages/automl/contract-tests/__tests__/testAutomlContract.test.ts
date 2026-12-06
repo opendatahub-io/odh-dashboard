@@ -30,6 +30,17 @@ describe('AutoML API Contract Tests', () => {
   const KNOWN_REGISTRY = '6fb09186-eb11-4b68-8e3a-8017fb3bf18f';
   const UNKNOWN_REGISTRY = '00000000-0000-0000-0000-000000000000';
 
+  it.each([0, 99, 101])('should reject a schema response with %s sampled rows', (size) => {
+    expect({
+      data: {
+        columns: [{ name: 'value', type: 'string', task_type: 'binary' }],
+        parse_warnings: 0,
+        sample_size: 100,
+        sample_rows: Array.from({ length: size }, () => ['value']),
+      },
+    }).not.toMatchContract(apiSchema, { ref: '#/components/schemas/S3FileSchemaResponse' });
+  });
+
   describe.each([
     {
       schema: 'CreateTabularRunRequest',

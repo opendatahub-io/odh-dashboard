@@ -1,10 +1,14 @@
 package helper
 
 import (
+	"encoding/csv"
+	"errors"
 	"fmt"
+	"io"
 	"reflect"
 	"strings"
 	"testing"
+	"testing/iotest"
 )
 
 // --- Test Helpers ---
@@ -47,6 +51,30 @@ func numberedRows(n int, cols int, fill string) [][]string {
 }
 
 // === InferCSVSchema ===
+
+func TestInferCSVSchema_MalformedHeader(t *testing.T) {
+	for _, header := range []string{"na\"me,age\n", "\"name,age\n"} {
+		t.Run(header, func(t *testing.T) {
+			_, err := InferCSVSchema(strings.NewReader(header))
+			var parseError *csv.ParseError
+			if !errors.Is(err, ErrCSVValidation) || !errors.As(err, &parseError) {
+				t.Fatalf("expected CSV validation and parse errors, got: %v", err)
+			}
+		})
+	}
+}
+
+func TestInferCSVSchema_HeaderReadFailure(t *testing.T) {
+	readErr := errors.New("upstream read failed")
+	for _, prefix := range []string{"", "\"name"} {
+		t.Run(prefix, func(t *testing.T) {
+			_, err := InferCSVSchema(io.MultiReader(strings.NewReader(prefix), iotest.ErrReader(readErr)))
+			if !errors.Is(err, readErr) || errors.Is(err, ErrCSVValidation) {
+				t.Fatalf("expected transport failure without CSV validation, got: %v", err)
+			}
+		})
+	}
+}
 
 func TestInferCSVSchema_EmptyFile(t *testing.T) {
 	_, err := InferCSVSchema(strings.NewReader(""))

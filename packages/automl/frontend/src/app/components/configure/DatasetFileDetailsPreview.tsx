@@ -14,7 +14,7 @@ export default function DatasetFileDetailsPreview({
 }: Omit<DatasetFilePreviewProps, 'onClose' | 'trigger'> & {
   onViewFile: (event: React.MouseEvent<HTMLButtonElement>) => void;
 }): React.JSX.Element {
-  const query = useS3GetFileSchemaQuery(namespace, secretName, bucket, fileKey);
+  const query = useS3GetFileSchemaQuery(namespace, secretName, bucket, fileKey, true);
   const hasSample = Boolean(query.sample?.columns.length && query.sample.sampleRows.length);
   let loadingMessage = 'Sampling file preview…';
   if (query.isPaused) {
@@ -38,7 +38,7 @@ export default function DatasetFileDetailsPreview({
               variant="link"
               isInline
               onClick={onViewFile}
-              isDisabled={!hasSample || Boolean(query.error)}
+              isDisabled={!hasSample || query.isFetching || query.isPaused || Boolean(query.error)}
             >
               View file
             </Button>
@@ -49,6 +49,9 @@ export default function DatasetFileDetailsPreview({
         )}
       </StackItem>
       <StackItem>
+        {hasSample && (query.isFetching || query.isPaused || query.error) && (
+          <Content component="small">Showing previously sampled data.</Content>
+        )}
         {(query.isPaused || query.isFetching) && (
           <Flex alignItems={{ default: 'alignItemsCenter' }} role="status">
             <Spinner size="sm" aria-label="Sampling file preview" />

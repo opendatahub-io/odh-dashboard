@@ -1346,7 +1346,7 @@ describe('AutomlConfigurePage', () => {
                 (samplingState === 'training-paused' && args[3] === 'my-data/train.csv')),
             error:
               args[3] === 'my-data/test.csv' && blocked && samplingState === 'failed'
-                ? new Error('CSV validation error: invalid test CSV')
+                ? Object.assign(new Error('Invalid test CSV'), { code: 'CSV_VALIDATION' })
                 : null,
           }));
           try {

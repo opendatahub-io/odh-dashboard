@@ -204,6 +204,18 @@ func TestGetS3FileHandler(t *testing.T) {
 			wantBodyContains: "age",
 		},
 		{
+			name:        "view=schema malformed header returns validation error",
+			namespace:   "test-ns",
+			key:         "bad.csv",
+			queryString: "secretName=my-secret&view=schema",
+			setupMock: func(repo *mockS3Repo) {
+				result, err := helper.InferCSVSchema(strings.NewReader("na\"me,age\n"))
+				repo.On("GetCSVSchema", mock.Anything, mock.Anything, "bad.csv").Return(result, err)
+			},
+			wantStatusCode:   http.StatusBadRequest,
+			wantBodyContains: "CSV validation error",
+		},
+		{
 			name:        "view=schema repo error returns appropriate error",
 			namespace:   "test-ns",
 			key:         "bad.csv",
@@ -879,10 +891,17 @@ func TestHandleS3RepoError(t *testing.T) {
 			wantStatusCode: http.StatusBadRequest,
 		},
 		{
-			name:           "helper ErrCSVValidation",
-			err:            fmt.Errorf("wrapped: %w", helper.ErrCSVValidation),
-			key:            "",
-			wantStatusCode: http.StatusBadRequest,
+			name:             "helper ErrCSVValidation",
+			err:              fmt.Errorf("wrapped: %w", helper.ErrCSVValidation),
+			key:              "",
+			wantStatusCode:   http.StatusBadRequest,
+			wantBodyContains: `"code": "CSV_VALIDATION"`,
+		},
+		{
+			name:             "helper ErrCSVSampleLimit",
+			err:              fmt.Errorf("wrapped: %w", helper.ErrCSVSampleLimit),
+			wantStatusCode:   http.StatusBadRequest,
+			wantBodyContains: `"code": "CSV_SAMPLE_LIMIT"`,
 		},
 		{
 			name:           "generic error returns 500",

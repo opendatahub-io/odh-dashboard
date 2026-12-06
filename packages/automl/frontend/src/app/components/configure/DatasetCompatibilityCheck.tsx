@@ -37,7 +37,7 @@ const COLUMN_STATUS_COLOR: Record<ColumnComparison['status'], string> = {
   unknown: 'warning',
 };
 
-type Props = {
+type DatasetCompatibilityCheckProps = {
   training?: DatasetSample;
   test?: DatasetSample;
   trainingFile: string;
@@ -61,12 +61,17 @@ function DatasetCompatibilityCheck({
   isCovered = false,
   onViewFile,
   onRetry,
-}: Props): React.JSX.Element | null {
+}: DatasetCompatibilityCheckProps): React.JSX.Element | null {
   const [openSamples, setOpenSamples] = React.useState<{
     training: DatasetSample;
     test: DatasetSample;
+    trainingFile: string;
+    testFile: string;
   }>();
-  const isOpen = Boolean(openSamples);
+  const [tab, setTab] = React.useState<string | number>(0);
+  const isOpen = Boolean(
+    openSamples && openSamples.trainingFile === trainingFile && openSamples.testFile === testFile,
+  );
   const hasCurrentSamples = Boolean(
     currentTraining?.columns.length &&
     currentTest?.columns.length &&
@@ -76,6 +81,11 @@ function DatasetCompatibilityCheck({
   const hasReadySamples = hasCurrentSamples && !isChecking && !isPaused && !hasError;
   // Retain the latest completed pair so a later failed/empty refresh cannot rewind the dialog.
   React.useEffect(() => {
+    if (openSamples && !isOpen) {
+      setOpenSamples(undefined);
+      setTab(0);
+      return;
+    }
     if (
       openSamples &&
       hasReadySamples &&
@@ -83,13 +93,13 @@ function DatasetCompatibilityCheck({
       currentTest &&
       (openSamples.training !== currentTraining || openSamples.test !== currentTest)
     ) {
-      setOpenSamples({ training: currentTraining, test: currentTest });
+      setOpenSamples({ training: currentTraining, test: currentTest, trainingFile, testFile });
     }
-  }, [currentTest, currentTraining, hasReadySamples, openSamples]);
+  }, [currentTest, currentTraining, hasReadySamples, isOpen, openSamples, trainingFile, testFile]);
   // Preserve the open dialog and its child portal if a refetch returns an empty file.
-  const training = hasReadySamples ? currentTraining : openSamples?.training;
-  const test = hasReadySamples ? currentTest : openSamples?.test;
-  const [tab, setTab] = React.useState<string | number>(0);
+  const retainedSamples = isOpen ? openSamples : undefined;
+  const training = hasReadySamples ? currentTraining : retainedSamples?.training;
+  const test = hasReadySamples ? currentTest : retainedSamples?.test;
   if (!trainingFile || !testFile || trainingFile === testFile) {
     return null;
   }
@@ -153,7 +163,7 @@ function DatasetCompatibilityCheck({
               variant="link"
               isInline
               data-testid="dataset-compatibility-view-details"
-              onClick={() => setOpenSamples({ training, test })}
+              onClick={() => setOpenSamples({ training, test, trainingFile, testFile })}
             >
               View details
             </Button>

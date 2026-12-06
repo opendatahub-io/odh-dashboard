@@ -501,6 +501,7 @@ describe('AutomlConfigure', () => {
 
   it('should report automatic-mode training sampling failures as submission-blocking', async () => {
     const onDatasetSamplingBlockedChange = jest.fn();
+    const refetch = jest.fn();
     mockuseS3GetFileSchemaQuery.mockImplementation(
       (_namespace, _secret, _bucket, key) =>
         ({
@@ -508,6 +509,7 @@ describe('AutomlConfigure', () => {
           error: key === 'train.csv' ? new Error('Sample failed') : null,
           isLoading: false,
           isFetching: false,
+          refetch,
           resetSchemaCache: mockResetSchemaCache,
         }) as unknown as ReturnType<typeof useS3GetFileSchemaQuery>,
     );
@@ -531,6 +533,34 @@ describe('AutomlConfigure', () => {
       },
     );
 
+    await waitFor(() => expect(onDatasetSamplingBlockedChange).toHaveBeenCalledWith(true));
+    fireEvent.click(screen.getByTestId('dataset-sampling-retry'));
+    expect(refetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('should explain paused automatic-mode sampling and hide the cached success message', async () => {
+    const onDatasetSamplingBlockedChange = jest.fn();
+    mockuseS3GetFileSchemaQuery.mockReturnValue({
+      data: MOCK_COLUMNS,
+      sample: { columns: MOCK_COLUMNS, sampleRows: [['value']], sampleSize: 1, parseWarnings: 0 },
+      isLoading: false,
+      isFetching: false,
+      isPaused: true,
+      resetSchemaCache: mockResetSchemaCache,
+    } as unknown as ReturnType<typeof useS3GetFileSchemaQuery>);
+    renderWithQueryClient(
+      <AutomlConfigure onDatasetSamplingBlockedChange={onDatasetSamplingBlockedChange} />,
+      {
+        dataset_split_mode: 'auto',
+        train_data_secret_name: 'secret',
+        train_data_bucket_name: 'bucket',
+        train_data_file_key: 'train.csv',
+      },
+    );
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Waiting for connection to sample training data',
+    );
+    expect(screen.queryByTestId('training-data-load-success')).not.toBeInTheDocument();
     await waitFor(() => expect(onDatasetSamplingBlockedChange).toHaveBeenCalledWith(true));
   });
 
@@ -1365,6 +1395,9 @@ describe('AutomlConfigure', () => {
       const countCallsBeforeNavigation = rowCountQuery.mock.calls.length;
       mockUseParams.mockReturnValue({ namespace: 'other-namespace' });
       rerender(<AutomlConfigure />);
+      expect(
+        screen.getByText('The project changed. Choose a connection and files for this project.'),
+      ).toBeInTheDocument();
       const explorerCallsAfterNavigation = jest
         .mocked(S3FileExplorer)
         .mock.calls.slice(explorerCallsBeforeNavigation);
@@ -1946,6 +1979,44 @@ describe('AutomlConfigure', () => {
         ),
       );
     });
+
+    it.each(['training', 'test'] as const)(
+      'should cancel an obsolete %s upload when its connection changes',
+      async (dataset) => {
+        let finishUpload!: (value: { uploaded: boolean; key: string }) => void;
+        mockS3MutateAsync.mockReturnValueOnce(
+          new Promise((resolve) => {
+            finishUpload = resolve;
+          }),
+        );
+        const { unmount } = renderComponent();
+        fireEvent.click(screen.getByTestId('aws-secret-selector-select-secret-1'));
+        fireEvent.click(screen.getByTestId('dataset-split-separate'));
+        const prefix = `${dataset}-data`;
+        const toggle = screen.getByTestId(`${prefix}-accordion-toggle`);
+        if (toggle.getAttribute('aria-expanded') !== 'true') {
+          fireEvent.click(toggle);
+        }
+        fireEvent.click(
+          within(screen.getByTestId(`${prefix}-source-upload-toggle`)).getByRole('button'),
+        );
+        fireEvent.change(
+          screen.getByTestId(
+            dataset === 'training' ? 'automl-upload-file-input' : 'test-data-upload-file-input',
+          ),
+          {
+            target: { files: [new File(['rows'], 'data.csv', { type: 'text/csv' })] },
+          },
+        );
+        const signal = mockS3MutateAsync.mock.calls[0][0].signal as AbortSignal;
+        expect(signal.aborted).toBe(false);
+        fireEvent.click(screen.getByTestId(`${prefix}-aws-secret-selector-select-secret-2`));
+        expect(signal.aborted).toBe(true);
+        await act(async () => finishUpload({ uploaded: true, key: 'data.csv' }));
+        expect(mockNotificationError).not.toHaveBeenCalled();
+        unmount();
+      },
+    );
 
     it.each([false, true])(
       'should clear the test file and keep the section expanded after a failed replacement (sample pending: %s)',

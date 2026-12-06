@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import * as z from 'zod';
+import { useEffect, useRef } from 'react';
 import { useS3FileFetchers } from '@odh-dashboard/autox-core/ui/hooks';
 import { getS3FileSchemaQueryKey } from './useS3GetFileSchemaQuery';
 
@@ -24,20 +25,34 @@ export function useS3GetFileRowCountQuery(
 ): UseQueryResult<RowCountSnapshot, Error> {
   const { fetchS3Json } = useS3FileFetchers();
   const queryClient = useQueryClient();
+  const needsSchemaRefresh = useRef(!enabled);
+  const schemaRefreshGeneration = useRef(0);
+  useEffect(() => {
+    if (!enabled) {
+      needsSchemaRefresh.current = true;
+      schemaRefreshGeneration.current += 1;
+    }
+  }, [enabled]);
   return useQuery({
     queryKey: ['fileRowCount', namespace, secretName, bucket, key],
     queryFn: async ({ signal }) => {
       if (!namespace || !secretName || !key) {
         throw new Error('Select a connection and CSV file to count rows');
       }
-      // A first count (including separate → automatic) must refresh any cached schema.
-      await queryClient.refetchQueries({
-        queryKey: getS3FileSchemaQueryKey(namespace, secretName, bucket, key),
-        exact: true,
-      });
-      const schemaUpdatedAt = queryClient.getQueryState(
-        getS3FileSchemaQueryKey(namespace, secretName, bucket, key),
-      )?.dataUpdatedAt;
+      // Separate → automatic must refresh its schema; ordinary count retries can reuse it.
+      const schemaKey = getS3FileSchemaQueryKey(namespace, secretName, bucket, key);
+      const schemaState = queryClient.getQueryState(schemaKey);
+      if (
+        schemaState &&
+        (needsSchemaRefresh.current || !schemaState.data || schemaState.isInvalidated)
+      ) {
+        const refreshGeneration = schemaRefreshGeneration.current;
+        await queryClient.refetchQueries({ queryKey: schemaKey, exact: true });
+        if (refreshGeneration === schemaRefreshGeneration.current) {
+          needsSchemaRefresh.current = false;
+        }
+      }
+      const schemaUpdatedAt = queryClient.getQueryState(schemaKey)?.dataUpdatedAt;
       signal.throwIfAborted();
       const result = await fetchS3Json<unknown>(namespace, key, {
         signal,

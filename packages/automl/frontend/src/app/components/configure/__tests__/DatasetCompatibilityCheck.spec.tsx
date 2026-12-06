@@ -23,6 +23,30 @@ const props = () => ({
 });
 
 describe('DatasetCompatibilityCheck', () => {
+  it.each(['training', 'test'] as const)(
+    'should discard an open comparison when the %s file changes',
+    (dataset) => {
+      const input = props();
+      const { rerender } = render(<DatasetCompatibilityCheck {...input} />);
+      fireEvent.click(screen.getByRole('button', { name: 'View details' }));
+      fireEvent.click(screen.getByRole('tab', { name: 'Data preview' }));
+      fireEvent.click(screen.getAllByRole('button', { name: 'Go to next page' })[0]);
+      const replacement = { ...input, [`${dataset}File`]: 'replacement.csv' };
+      rerender(<DatasetCompatibilityCheck {...replacement} isChecking />);
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(screen.queryByText('row-11')).not.toBeInTheDocument();
+      rerender(<DatasetCompatibilityCheck {...replacement} />);
+      fireEvent.click(screen.getByRole('button', { name: 'View details' }));
+      expect(screen.getByRole('tab', { name: 'Column comparison' })).toHaveAttribute(
+        'aria-selected',
+        'true',
+      );
+      fireEvent.click(screen.getByRole('tab', { name: 'Data preview' }));
+      expect(
+        within(screen.getByRole('grid', { name: 'Training data preview' })).getByText('row-1'),
+      ).toBeInTheDocument();
+    },
+  );
   it('should wait for both files and hide results while checking or after a sampling failure', () => {
     const { rerender } = render(<DatasetCompatibilityCheck {...props()} testFile="" />);
     expect(screen.queryByText('View details')).not.toBeInTheDocument();

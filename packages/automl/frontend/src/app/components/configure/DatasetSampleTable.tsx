@@ -5,6 +5,18 @@ import { Alert, Button, Content, Stack, StackItem } from '@patternfly/react-core
 import type { DatasetSample } from '~/app/hooks/useS3GetFileSchemaQuery';
 import './DatasetPreview.scss';
 
+type DatasetSampleTableProps = {
+  sample: DatasetSample;
+  label: string;
+  heading?: React.ReactNode;
+  highlightedColumns?: Set<string>;
+  compact?: boolean;
+  showRowRange?: boolean;
+  showParseWarnings?: boolean;
+  initialPerPage?: number;
+  onRetry?: () => void;
+};
+
 export default function DatasetSampleTable({
   sample,
   label,
@@ -15,17 +27,7 @@ export default function DatasetSampleTable({
   showParseWarnings = true,
   initialPerPage = 10,
   onRetry,
-}: {
-  sample: DatasetSample;
-  label: string;
-  heading?: React.ReactNode;
-  highlightedColumns?: Set<string>;
-  compact?: boolean;
-  showRowRange?: boolean;
-  showParseWarnings?: boolean;
-  initialPerPage?: number;
-  onRetry?: () => void;
-}): React.JSX.Element {
+}: DatasetSampleTableProps): React.JSX.Element {
   const paginationId = React.useId();
   const [page, setPage] = React.useState(1);
   const [perPage, setPerPage] = React.useState(initialPerPage);

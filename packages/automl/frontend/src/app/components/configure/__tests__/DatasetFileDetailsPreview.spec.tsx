@@ -37,6 +37,56 @@ describe('DatasetFileDetailsPreview', () => {
     expect(onViewFile).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    { isFetching: true, isPaused: false, error: null },
+    { isFetching: false, isPaused: true, error: null },
+    { isFetching: false, isPaused: false, error: new Error('Refresh failed') },
+  ])(
+    'should label cached embedded rows and disable View file during $isFetching/$isPaused/$error',
+    (state) => {
+      const sample = {
+        columns: [{ name: 'value', type: 'string', task_type: 'multiclass' }],
+        sampleRows: [['cached']],
+        sampleSize: 1,
+        parseWarnings: 0,
+      };
+      jest
+        .mocked(useS3GetFileSchemaQuery)
+        .mockReturnValue({ sample, ...state } as unknown as ReturnType<
+          typeof useS3GetFileSchemaQuery
+        >);
+      const { rerender } = render(
+        <DatasetFileDetailsPreview
+          namespace="ns"
+          secretName="s3"
+          fileKey="data.csv"
+          onViewFile={jest.fn()}
+        />,
+      );
+      const table = screen.getByRole('grid');
+      expect(table).toHaveTextContent('cached');
+      expect(screen.getByText('Showing previously sampled data.')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'View file' })).toBeDisabled();
+      jest.mocked(useS3GetFileSchemaQuery).mockReturnValue({
+        sample: { ...sample, sampleRows: [['refreshed']] },
+        isFetching: false,
+        isPaused: false,
+      } as ReturnType<typeof useS3GetFileSchemaQuery>);
+      rerender(
+        <DatasetFileDetailsPreview
+          namespace="ns"
+          secretName="s3"
+          fileKey="data.csv"
+          onViewFile={jest.fn()}
+        />,
+      );
+      expect(screen.getByRole('grid')).toBe(table);
+      expect(table).toHaveTextContent('refreshed');
+      expect(screen.queryByText('cached')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'View file' })).toBeEnabled();
+    },
+  );
+
   it('should show twenty rows in View file and paginate the remaining rows', () => {
     jest.mocked(useS3GetFileSchemaQuery).mockReturnValue({
       sample: {
@@ -229,7 +279,13 @@ describe('DatasetFileDetailsPreview', () => {
       );
       fireEvent.click(screen.getByTestId('dataset-sampling-retry'));
       expect(refetch).toHaveBeenCalledTimes(1);
-      expect(useS3GetFileSchemaQuery).toHaveBeenLastCalledWith('ns', 's3', 'bucket', 'data.csv');
+      expect(useS3GetFileSchemaQuery).toHaveBeenLastCalledWith(
+        'ns',
+        's3',
+        'bucket',
+        'data.csv',
+        true,
+      );
     },
   );
 
@@ -237,11 +293,9 @@ describe('DatasetFileDetailsPreview', () => {
     'should explain deterministic CSV validation errors without offering a retry',
     (Preview) => {
       jest.mocked(useS3GetFileSchemaQuery).mockReturnValue({
-        error: new Error(
-          'Failed to fetch file: CSV validation error: file must have at least 100 data rows (found 1)',
-        ),
+        error: Object.assign(new Error('Document validation failed'), { code: 'CSV_VALIDATION' }),
         isFetching: false,
-      } as ReturnType<typeof useS3GetFileSchemaQuery>);
+      } as unknown as ReturnType<typeof useS3GetFileSchemaQuery>);
       render(
         <Preview
           namespace="ns"

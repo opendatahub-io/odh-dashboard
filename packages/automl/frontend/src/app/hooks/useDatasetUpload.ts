@@ -41,10 +41,12 @@ export default function useDatasetUpload({
     [namespace, secretName, bucket, isActive],
   );
   const activeConnectionRef = useRef<typeof connection>();
+  const uploadControllerRef = useRef<AbortController>();
   useLayoutEffect(() => {
     activeConnectionRef.current = connection;
     return () => {
       activeConnectionRef.current = undefined;
+      uploadControllerRef.current?.abort();
     };
   }, [connection]);
   const notification = useNotification();
@@ -69,6 +71,9 @@ export default function useDatasetUpload({
         return;
       }
       const requestId = ++sequence.current;
+      uploadControllerRef.current?.abort();
+      const controller = new AbortController();
+      uploadControllerRef.current = controller;
       const isCurrentRequest = () =>
         requestId === sequence.current && activeConnectionRef.current === connection;
       onStart();
@@ -80,6 +85,7 @@ export default function useDatasetUpload({
           bucket,
           key: file.name,
           file,
+          signal: controller.signal,
         });
         if (isCurrentRequest()) {
           onSuccess(result.key);

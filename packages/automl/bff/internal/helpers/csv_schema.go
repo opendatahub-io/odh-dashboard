@@ -16,6 +16,9 @@ import (
 // (empty file, no columns, too few rows, invalid encoding).
 var ErrCSVValidation = errors.New("CSV validation error")
 
+// ErrCSVSampleLimit distinguishes a bounded sample overflow from invalid CSV content.
+var ErrCSVSampleLimit = fmt.Errorf("%w: could not sample 100 complete data rows within 1 MiB", ErrCSVValidation)
+
 // ColumnSchema represents a column with its name and inferred type.
 type ColumnSchema struct {
 	Name        string        `json:"name"`
@@ -63,6 +66,9 @@ func InferCSVSchema(r io.Reader) (CSVSchemaResult, error) {
 	if err != nil {
 		if err == io.EOF {
 			return CSVSchemaResult{}, fmt.Errorf("%w: file is empty", ErrCSVValidation)
+		}
+		if errors.Is(err, csv.ErrBareQuote) || errors.Is(err, csv.ErrQuote) {
+			return CSVSchemaResult{}, fmt.Errorf("%w: error reading CSV header: %w", ErrCSVValidation, err)
 		}
 		return CSVSchemaResult{}, fmt.Errorf("error reading CSV header: %w", err)
 	}

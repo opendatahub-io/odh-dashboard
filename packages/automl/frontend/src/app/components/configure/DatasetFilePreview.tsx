@@ -1,6 +1,6 @@
 import React from 'react';
 import { flushSync } from 'react-dom';
-import { Flex, Spinner } from '@patternfly/react-core';
+import { Button, Content, Flex, Spinner } from '@patternfly/react-core';
 import { Tearsheet, TearsheetBody, TearsheetHeader } from '@patternfly/react-component-groups';
 import { useS3GetFileSchemaQuery } from '~/app/hooks/useS3GetFileSchemaQuery';
 import DatasetSampleTable from './DatasetSampleTable';
@@ -23,7 +23,7 @@ export default function DatasetFilePreview({
   onClose,
   trigger,
 }: DatasetFilePreviewProps): React.JSX.Element {
-  const query = useS3GetFileSchemaQuery(namespace, secretName, bucket, fileKey);
+  const query = useS3GetFileSchemaQuery(namespace, secretName, bucket, fileKey, true);
   const hasSample = Boolean(query.sample?.columns.length && query.sample.sampleRows.length);
   let loadingMessage = 'Sampling file preview…';
   if (query.isPaused) {
@@ -57,6 +57,21 @@ export default function DatasetFilePreview({
     >
       <TearsheetHeader title={fileKey.split('/').pop() ?? fileKey} />
       <TearsheetBody>
+        {hasSample && (query.isFetching || query.isPaused || query.error) && (
+          <Content component="small">Showing previously sampled data.</Content>
+        )}
+        {hasSample && !query.error && (
+          <Button
+            variant="link"
+            isInline
+            isDisabled={query.isFetching || query.isPaused}
+            onClick={() => {
+              void query.refetch();
+            }}
+          >
+            Refresh preview
+          </Button>
+        )}
         {(query.isPaused || query.isFetching) && (
           <Flex alignItems={{ default: 'alignItemsCenter' }} role="status">
             <Spinner size="sm" aria-label="Sampling file" />

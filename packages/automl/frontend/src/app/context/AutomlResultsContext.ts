@@ -97,20 +97,27 @@ export function getAutomlContext({
     // Fallback to default task_type even on parse failure
     // eslint-disable-next-line no-console, camelcase
     console.warn('Failed to parse pipeline runtime parameters:', parseResult.error);
-    const datasetParams = baseSchema
-      /* eslint-disable camelcase -- API parameter names */
-      .pick({
-        train_data_secret_name: true,
-        train_data_bucket_name: true,
-        train_data_file_key: true,
-        test_data_bucket_name: true,
-        test_data_file_key: true,
-      })
-      /* eslint-enable camelcase */
-      .partial()
-      .safeParse(inputParams ?? {});
+    // Recover fields independently: invalid metadata must not discard a valid dataset location.
+    const recoveredParameters: Partial<ConfigureSchema> = {};
+    for (const name of [
+      'train_data_secret_name',
+      'train_data_bucket_name',
+      'train_data_file_key',
+      'test_data_bucket_name',
+      'test_data_file_key',
+      'label_column',
+      'target',
+      'id_column',
+      'timestamp_column',
+      'known_covariates_names',
+    ] as const) {
+      const fieldResult = baseSchema.shape[name].optional().safeParse(inputParams?.[name]);
+      if (fieldResult.success && fieldResult.data !== undefined) {
+        Object.assign(recoveredParameters, { [name]: fieldResult.data });
+      }
+    }
     parameters = {
-      ...(datasetParams.success ? datasetParams.data : {}),
+      ...recoveredParameters,
       // eslint-disable-next-line camelcase
       task_type: getTaskType(pipelineRun) ?? 'timeseries',
     };

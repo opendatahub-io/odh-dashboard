@@ -12,8 +12,9 @@ export default function DatasetSamplingError({
   onRetry,
   isRetrying = false,
 }: DatasetSamplingErrorProps): React.JSX.Element {
-  const isCsvValidationError = error?.message.includes('CSV validation error:') ?? false;
-  const isSamplingLimitError = isCsvValidationError && error?.message.includes('within 1 MiB');
+  const code = error && 'code' in error ? error.code : undefined;
+  const isSamplingLimitError = code === 'CSV_SAMPLE_LIMIT';
+  const isCsvValidationError = code === 'CSV_VALIDATION' || isSamplingLimitError;
   if (isCsvValidationError) {
     return (
       <Alert
@@ -24,7 +25,7 @@ export default function DatasetSamplingError({
       >
         {isSamplingLimitError
           ? 'The first 100 complete data rows must fit within the 1 MiB sampling limit. Reduce the size of those rows or select a different CSV file.'
-          : 'Use a UTF-8 CSV file with a header and at least 100 data rows. Correct the document and select it again, or upload a different document.'}
+          : 'Use a UTF-8 CSV file with a header and at least 100 data rows. Remove the file, correct the document, and select it again, or upload a different document.'}
       </Alert>
     );
   }

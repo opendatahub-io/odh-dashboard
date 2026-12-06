@@ -174,6 +174,7 @@ describe('AutomlInputParametersPanel', () => {
           train_data_file_key: 'train.csv',
           preset: 'speed',
           top_n: -1,
+          label_column: 'outcome',
           test_data_bucket_name: 'my-bucket',
           test_data_file_key: 'test.csv',
         },
@@ -188,6 +189,36 @@ describe('AutomlInputParametersPanel', () => {
     expect(screen.getByTestId('parameter-train_data_file_key')).toHaveTextContent('train.csv');
     expect(screen.getByTestId('parameter-test_data_file_key')).toHaveTextContent('test.csv');
     expect(screen.queryByTestId('parameter-top_n')).not.toBeInTheDocument();
+    expect(parameters?.label_column).toBe('outcome');
+  });
+
+  it('should recover time-series column metadata independently of invalid saved fields', () => {
+    const pipelineRun = createMockPipelineRun({
+      runtime_config: {
+        parameters: {
+          task_type: 'timeseries',
+          display_name: 'Saved time series',
+          preset: 'speed',
+          top_n: -1,
+          train_data_secret_name: 's3-connection',
+          train_data_bucket_name: 'my-bucket',
+          train_data_file_key: 'train.csv',
+          target: 'sales',
+          id_column: 'store',
+          timestamp_column: 'date',
+          known_covariates_names: ['holiday'],
+        },
+      },
+    });
+    const { parameters } = getAutomlContext({ pipelineRun });
+    expect(parameters).toMatchObject({
+      train_data_file_key: 'train.csv',
+      target: 'sales',
+      id_column: 'store',
+      timestamp_column: 'date',
+      known_covariates_names: ['holiday'],
+    });
+    expect(parameters?.top_n).toBeUndefined();
   });
 
   it('should omit data splitting when no saved dataset selection can be recovered', () => {

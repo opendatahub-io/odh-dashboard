@@ -15,6 +15,7 @@ import (
 	"github.com/julienschmidt/httprouter"
 	"github.com/opendatahub-io/automl-library/bff/internal/constants"
 	helper "github.com/opendatahub-io/automl-library/bff/internal/helpers"
+	"github.com/opendatahub-io/automl-library/bff/internal/integrations"
 	"github.com/opendatahub-io/automl-library/bff/internal/repositories"
 	kubernetes "github.com/opendatahub-io/odh-dashboard/packages/autox-core/services/kubernetes"
 	pipelines "github.com/opendatahub-io/odh-dashboard/packages/autox-core/services/pipelines"
@@ -145,13 +146,23 @@ func handleS3RepoError(logger *slog.Logger, w http.ResponseWriter, r *http.Reque
 		serviceUnavailableResponseWithMessage(logger, w, r, err, err.Error())
 		return
 	}
+	if errors.Is(err, helper.ErrCSVValidation) {
+		code := "CSV_VALIDATION"
+		if errors.Is(err, helper.ErrCSVSampleLimit) {
+			code = "CSV_SAMPLE_LIMIT"
+		}
+		errorResponse(logger, w, r, &integrations.HTTPError{
+			StatusCode:    http.StatusBadRequest,
+			ErrorResponse: integrations.ErrorResponse{Code: code, Message: err.Error()},
+		})
+		return
+	}
 	if errors.Is(err, s3.ErrInvalidKey) ||
 		errors.Is(err, s3.ErrInvalidCSV) ||
 		errors.Is(err, kubernetes.ErrAmbiguousSecretKey) ||
 		errors.Is(err, s3.ErrEndpointValidation) ||
 		errors.Is(err, repositories.ErrS3Configuration) ||
-		errors.Is(err, repositories.ErrCSVUploadValidation) ||
-		errors.Is(err, helper.ErrCSVValidation) {
+		errors.Is(err, repositories.ErrCSVUploadValidation) {
 		badRequestResponse(logger, w, r, err.Error())
 		return
 	}

@@ -57,6 +57,7 @@ export function useS3GetFileSchemaQuery(
   secretName?: string,
   bucket?: string,
   key?: string,
+  refreshOnMount = false,
 ): FileSchemaQueryResult {
   const { fetchS3Json } = useS3FileFetchers();
   const { invalidateS3JsonCache } = useS3CacheActions();
@@ -128,8 +129,8 @@ export function useS3GetFileSchemaQuery(
     },
     enabled: Boolean(namespace && secretName && key),
     retry: false,
-    // Opening a preview reuses the selected file snapshot instead of restarting the check.
-    refetchOnMount: false,
+    // Configure reuses its snapshot; opening a preview explicitly checks same-key replacements.
+    refetchOnMount: refreshOnMount ? 'always' : false,
     placeholderData: EMPTY_SAMPLE,
   });
 

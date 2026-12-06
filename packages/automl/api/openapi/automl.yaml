@@ -294,6 +294,10 @@ paths:
       description: >-
         Retrieves an arbitrary file from S3 storage. The file is streamed with
         transfer-encoding: chunked to efficiently handle large files.
+        Schema sampling failures use HTTP 400 with error.code CSV_VALIDATION for
+        invalid CSV documents or CSV_SAMPLE_LIMIT when the bounded sample exceeds
+        1 MiB. Other errors retain their existing codes; clients should provide
+        generic guidance for unrecognized codes.
 
         Two credential resolution modes are supported:
 
@@ -1294,15 +1298,17 @@ components:
               example: 0
             sample_rows:
               type: array
+              minItems: 100
               maxItems: 100
               description: >-
                 The valid CSV records used for inference, in header column order. Values remain
-                strings, including empty cells. This bounded preview does not validate the full file.
+                strings, including empty cells. The number of records equals sample_size and
+                every record has one value per entry in columns. This bounded preview does not
+                validate the full file.
               items:
                 type: array
                 items:
                   type: string
-              example: [["customer-1", "23", "active"]]
             sample_size:
               type: integer
               minimum: 100

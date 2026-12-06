@@ -161,6 +161,7 @@ function AutomlConfigure({
   } = form;
   const { namespace } = useParams();
   const [datasetNamespace, setDatasetNamespace] = useState(namespace);
+  const [hasDatasetNamespaceChanged, setHasDatasetNamespaceChanged] = useState(false);
   const namespaceGenerationRef = useRef(0);
   useLayoutEffect(
     () => () => {
@@ -562,6 +563,7 @@ function AutomlConfigure({
 
   // Clear namespace-scoped connection state on navigation, preserving saved values on mount.
   useReconfigureSafeEffect(() => {
+    setHasDatasetNamespaceChanged(true);
     setDatasetNamespace(namespace);
     setConnectionModalGeneration(undefined);
     setSelectedSecret(undefined);
@@ -837,6 +839,13 @@ function AutomlConfigure({
             <div style={{ overflow: 'auto' }}>
               <CardBody>
                 <Stack hasGutter>
+                  {hasDatasetNamespaceChanged && !trainDataSecretName && (
+                    <StackItem>
+                      <Alert isInline variant="info" title="Dataset selections cleared">
+                        The project changed. Choose a connection and files for this project.
+                      </Alert>
+                    </StackItem>
+                  )}
                   <StackItem>
                     <ConfigureFormGroup
                       label="Data splitting"
@@ -976,10 +985,29 @@ function AutomlConfigure({
                             onClearUpload={clearTrainingDataUpload}
                             onReplaceUpload={openTrainingDataReplaceFileDialog}
                           />
+                          {isFileSelected && isTrainingSamplePaused && (
+                            <StackItem>
+                              <Content component="p" role="status">
+                                Waiting for connection to sample training data…
+                              </Content>
+                            </StackItem>
+                          )}
+                          {isFileSelected && columnsError && (
+                            <StackItem>
+                              <DatasetSamplingError
+                                error={columnsError}
+                                isRetrying={isFetchingColumns || isTrainingSamplePaused}
+                                onRetry={() => {
+                                  void refetchTrainingSample();
+                                }}
+                              />
+                            </StackItem>
+                          )}
                           {isFileSelected &&
                             !isTrainingDataFileUploading &&
                             !isLoadingColumns &&
                             !isFetchingColumns &&
+                            !isTrainingSamplePaused &&
                             !columnsError &&
                             !isFetchingRowCount &&
                             !rowCountError &&
