@@ -2,6 +2,7 @@
 import type { TemplateKind } from '@odh-dashboard/k8s-core';
 import type {
   ModelServingDeleteModal,
+  ModelServingEventsDiscovery,
   ModelServingPlatformWatchDeploymentsExtension,
   ModelServingMetricsExtension,
   ModelServingAuthExtension,
@@ -22,6 +23,7 @@ import type { RuntimeImageInstallTargetExtension } from '@odh-dashboard/model-se
 import type {
   AreaExtension,
   ClusterStorageConnectedResourcesExtension,
+  ConnectionsConnectedResourcesExtension,
   RouteExtension,
   TabRouteTabExtension,
 } from '@odh-dashboard/plugin-core/extension-points';
@@ -32,8 +34,9 @@ import type { TimeoutFieldValue } from './src/wizardFields/timeout/TimeoutField'
 import type { KServeServingRuntimeFieldType } from './src/wizardFields/servingRuntime/KServeServingRuntimeField';
 import type { KServeDeployment } from './src/types';
 import type { KServeConnectedResourcesData } from './src/clusterStorage/connectedResources';
+import type { KServeConnectionsResourcesData } from './src/connections/connectedResources';
 
-export const KSERVE_ID = 'kserve';
+export const KSERVE_ID = SupportedArea.K_SERVE;
 const ADMIN_USER = 'ADMIN_USER';
 
 // Duplicated from src/settings/servingRuntimeTemplates/paths.ts — extensions.ts
@@ -159,6 +162,7 @@ export const kserveFormDataExtension: ModelServingDeploymentFormDataExtension<KS
 
 const extensions: (
   | AreaExtension
+  | ModelServingEventsDiscovery
   | ModelServingPlatformWatchDeploymentsExtension<KServeDeployment>
   | ModelServingDeploymentFormDataExtension<KServeDeployment>
   | ModelServingAuthExtension<KServeDeployment>
@@ -177,6 +181,7 @@ const extensions: (
   | TabRouteTabExtension
   | RouteExtension
   | ClusterStorageConnectedResourcesExtension<KServeConnectedResourcesData>
+  | ConnectionsConnectedResourcesExtension<KServeConnectionsResourcesData>
   | RuntimeImageInstallTargetExtension
 )[] = [
   {
@@ -202,6 +207,44 @@ const extensions: (
     },
     flags: {
       required: [SupportedArea.K_SERVE],
+    },
+  },
+  {
+    type: 'app.connections/connected-resources',
+    properties: {
+      useConnectedResources: () =>
+        import('./src/connections/connectedResources').then((m) => m.useConnectedKServeResources),
+      getConnectedResources: () =>
+        import('./src/connections/connectedResources').then(
+          (m) => m.getConnectedKServeResourceLabels,
+        ),
+    },
+    flags: {
+      required: [SupportedArea.K_SERVE],
+    },
+  },
+  {
+    type: 'model-serving.platform/events-discovery',
+    flags: { required: [SupportedArea.K_SERVE] },
+    properties: {
+      platform: KSERVE_ID,
+      modelNameLabel: 'serving.kserve.io/inferenceservice',
+      resources: [
+        {
+          apiGroup: 'apps',
+          apiVersion: 'v1',
+          kind: 'Deployment',
+          plural: 'deployments',
+          scope: 'model',
+        },
+        {
+          apiGroup: 'apps',
+          apiVersion: 'v1',
+          kind: 'ReplicaSet',
+          plural: 'replicasets',
+          scope: 'model',
+        },
+      ],
     },
   },
   {

@@ -8,10 +8,19 @@ import (
 
 const ComponentLabelValue = "mod-arch"
 
+// RegistryAccess is the caller's SelfSubjectAccessReview result for Data Registry writes.
+// A false verb is an authorization denial. A failed review is returned as an error instead.
+type RegistryAccess struct {
+	Create bool `json:"create"`
+	Patch  bool `json:"patch"`
+	Delete bool `json:"delete"`
+}
+
 // KubernetesClientInterface exposes only the minimal surface needed by the starter project.
 type KubernetesClientInterface interface {
 	GetNamespaces(ctx context.Context, identity *RequestIdentity) ([]corev1.Namespace, error)
 	GetConnections(ctx context.Context, namespace string) ([]corev1.Secret, error)
+	GetRegistryAccess(ctx context.Context, namespace string) (RegistryAccess, error)
 	IsClusterAdmin(identity *RequestIdentity) (bool, error)
 	GetUser(identity *RequestIdentity) (string, error)
 }

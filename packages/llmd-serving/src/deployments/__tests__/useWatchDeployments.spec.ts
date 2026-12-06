@@ -2,7 +2,9 @@ import { testHook } from '@odh-dashboard/jest-config/hooks';
 import type { ProjectKind, PodKind } from '@odh-dashboard/k8s-core';
 import { mockPodK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockPodK8sResource';
 import { mockProjectK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockProjectK8sResource';
+import { ModelDeploymentState } from '@odh-dashboard/model-serving/shared';
 import { mockLLMInferenceServiceK8sResource } from '../../__mocks__/mockLLMInferenceServiceK8sResource';
+import { mockLLMInferenceServiceConfigK8sResource } from '../../__mocks__/mockLLMInferenceServiceConfigK8sResource';
 import type {
   LLMdDeployment,
   LLMInferenceServiceConfigKind,
@@ -73,6 +75,60 @@ describe('useWatchDeployments', () => {
       boolean,
       Error | undefined,
     ]);
+  });
+
+  it.each([
+    { scenario: 'no baseRefs', baseRefs: undefined, configExists: true, resolves: false },
+    {
+      scenario: 'non-matching baseRefs',
+      baseRefs: [{ name: 'other-config' }],
+      configExists: true,
+      resolves: false,
+    },
+    {
+      scenario: 'a missing config',
+      baseRefs: [{ name: 'model-1' }],
+      configExists: false,
+      resolves: false,
+    },
+    {
+      scenario: 'a matching baseRef and config',
+      baseRefs: [{ name: 'model-1' }],
+      configExists: true,
+      resolves: true,
+    },
+  ])(
+    'should resolve the deployment config with $scenario',
+    ({ baseRefs, configExists, resolves }) => {
+      const model = mockLLMInferenceServiceK8sResource({ name: 'model-1', baseRefs });
+      const config = mockLLMInferenceServiceConfigK8sResource({
+        name: 'model-1',
+        namespace: 'test-project',
+      });
+      mockUseWatchLLMInferenceService.mockReturnValue([[model], true, undefined]);
+      mockUseWatchLLMInferenceServiceConfigs.mockReturnValue([
+        configExists ? [config] : [],
+        true,
+        undefined,
+      ]);
+
+      const renderResult = testHook(useWatchDeployments)(mockProject);
+      const [deployments] = renderResult.result.current;
+
+      expect(deployments?.[0].server).toEqual(resolves ? config : undefined);
+      expect(renderResult).hookToHaveUpdateCount(1);
+    },
+  );
+
+  it('should retain a finalizing deployment until the watch confirms it is gone', () => {
+    mockLLMInferenceServices[0].metadata.deletionTimestamp = '2026-11-16T12:00:00Z';
+    mockLLMInferenceServices[0].metadata.finalizers = ['serving.kserve.io/finalizer'];
+    const hook = testHook(useWatchDeployments)(mockProject, undefined, undefined);
+    expect(hook.result.current[0]).toHaveLength(1);
+    expect(hook.result.current[0]?.[0].status?.state).toBe(ModelDeploymentState.DELETING);
+    mockUseWatchLLMInferenceService.mockReturnValue([[], true, undefined]);
+    hook.rerender(mockProject, undefined, undefined);
+    expect(hook.result.current[0]).toEqual([]);
   });
 
   it('should skip secondary resource watches when no LLM inference services are returned', () => {

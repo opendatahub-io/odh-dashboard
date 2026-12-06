@@ -4,11 +4,13 @@
 
 - `@odh-dashboard/model-serving` is the Model Serving UI for ODH Dashboard: serving runtimes, deploy wizard, inference endpoints, and deployment status across projects.
 - Replaces deprecated `frontend/src/pages/modelServing/`.
+- While Kubernetes is deleting a deployment, the status modal shows deletion progress and the deployment row hides endpoints and disables lifecycle actions.
 
 ## Design Intent
 
 - **No package-local BFF:** all API traffic goes through the main dashboard backend (e.g. `/api/k8s/`) or equivalent cluster proxy; the UI never talks to a dedicated model-serving Go/Node service.
 - **Module Federation remote (hybrid):** model-serving operates in two modes. The `src/` subtree is consumed directly as a library via package `exports`. The `frontend/` subtree builds as a standalone MF remote (`modelServing`) producing `remoteEntry.js` on port 9109, exposing `./extensions` and `./extension-points`. Shared dependencies (React, PatternFly, all `@odh-dashboard/*` packages) are managed automatically by `OdhFederationPlugin` as singletons.
+- **Build-time extension selection:** The remote defaults to the full dashboard manifest. The `deployments` profile exposes serving areas, the deployment list and wizard routes, the shared single-model platform shell, and the deployment-method field through the same `./extensions` federation key. Unsupported profiles fail the build. The selected entry point keeps project integrations, administration, runtime installation, and registry and catalog contributions out of the build.
 - **Hub-and-spoke architecture:** model-serving is the hub and registers the shared single-model `model-serving.platform` shell used by KServe and LLM-d. Platform packages (`packages/kserve`, `packages/nim-serving`, `packages/llmd-serving`) are spokes that implement capabilities such as `watch-deployments` and `deployment/deploy`. These platform packages form a **cohort** with model-serving — they are added and removed together.
 - **Data flow:** Kubernetes → main backend → React; platform-specific behaviour is injected through extension points instead of branching inside every component.
 
@@ -36,6 +38,7 @@ model-serving defines extension points that platform packages implement.
 |---|---|
 | `model-serving.platform` | Registers a serving platform with ID, project requirements, enable card text, and deployed models view |
 | `model-serving.platform/watch-deployments` | Watch hook returning `[deployments, loaded, errors]` for a platform |
+| `model-serving.platform/events-discovery` | Provides a platform ID, model label selector, and controller resource descriptors for the status modal's Events log. Each descriptor specifies whether to apply the selector or watch the kind across the namespace. The modal combines those candidates with Pods from the existing deployment watch and resolves Event sources by owner UID. |
 | `model-serving.platform/fetch-deployment-status` | Fetch a single deployment by name and namespace |
 | `model-serving.platform/exclude-deployment` | Filter resources from another platform's listing to prevent duplicates |
 | `model-serving.platform/delete-deployment` | Delete deployment action and modal per platform |
@@ -93,7 +96,8 @@ The `package.json` `exports` field defines the public API. Key categories:
 
 | Export Path | Category | Purpose |
 |---|---|---|
-| `./extensions` | Extensions | Extension manifest (aggregates `odh.ts`, `model-registry.ts`, `model-catalog.ts`) |
+| `./extensions` | Extensions | Full dashboard extension manifest, preserving contribution order and feature gates |
+| `./extensions/deployments` | Extensions | Build-time deployment surface without administration or project/registry/catalog contributions |
 | `./extension-points`, `./extension-points/deployment-wizard` | Extension contracts | Type definitions and type guards for all `model-serving.*` extension points |
 | `./shared`, `./shared/types`, `./shared/types/form-data` | Shared types | K8s resource types, wizard form data types, enums, utilities |
 | `./shared/types/deploy-prefill` | Types | `ModelDeployPrefillInfo` for deploy-from-registry/catalog flow |
@@ -163,6 +167,10 @@ wizard support until those host integrations are implemented and verified.
 | Zero imports from `@odh-dashboard/model-registry` | Clean |
 | Standalone MF build | Working (`remoteEntry.js` + `mf-manifest.json` produced) |
 | Host removal without breaking other packages | Not yet achieved — `frontend/src/` has legacy imports (hybrid mode) |
+
+## Container Logs
+
+The deployment status modal uses the serving platform's existing project Pod watch (`Deployment.podDiscovery`) to offer model-associated Pods without another Pod watch. The Container logs tab checks namespaced `get pods/log` access and fetches one bounded snapshot for the selected Pod and regular or init container through the Kubernetes proxy. Users can switch between current and previous container instances and refresh manually. The tab does not stream logs or retrieve logs from deleted Pods.
 
 ## Known Issues / Gotchas
 

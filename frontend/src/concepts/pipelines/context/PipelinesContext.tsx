@@ -115,14 +115,14 @@ export const PipelineContextProvider = conditionalArea<PipelineContextProviderPr
   const [pipelineNamespaceCR, crLoaded, crLoadError, refreshCR] = state;
 
   const isResourceLoaded = crLoaded && !!pipelineNamespaceCR;
-  const isAllLoaded = isDspaAllReady(state);
-  const isStarting = isResourceLoaded && !isAllLoaded;
+  const isDspaReady = isDspaAllReady(state);
+  const isStarting = isResourceLoaded && !isDspaReady;
 
-  const isCRReady = dspaLoaded(state);
-  const serverTimedOut = hasServerTimedOut(state, isCRReady);
+  const isApiServerReady = dspaLoaded(state);
+  const serverTimedOut = hasServerTimedOut(state, isDspaReady);
   const dspaName = pipelineNamespaceCR?.metadata.name;
   const [, routeLoaded, routeLoadError, refreshRoute] = usePipelinesAPIRoute(
-    isCRReady,
+    isApiServerReady,
     dspaName ?? '',
     namespace,
   );
@@ -367,10 +367,10 @@ export const PipelineServerTimedOut: React.FC = () => {
               <EmptyStateBody>
                 <Stack hasGutter>
                   <StackItem>
-                    The <b>{getPipelineServerName(project)}</b> either could not start or be
-                    contacted. You must delete this server to fix the issue, but this will also
-                    permanently delete all associated resources. You will need to configure a new
-                    server afterward.
+                    The <b>{getPipelineServerName(project)}</b> is not fully ready. Review the error
+                    below, or ask your administrator to check its component status and event logs.
+                    If the issue cannot be resolved, you can delete the server and configure a new
+                    one. Deleting it permanently removes its associated resources
                   </StackItem>
 
                   {errorMessage && (

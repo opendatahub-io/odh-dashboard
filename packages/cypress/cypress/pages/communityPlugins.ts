@@ -21,6 +21,22 @@ class CommunityPlugins {
     return cy.findByTestId('community-plugins-page');
   }
 
+  findUnsupportedAlert() {
+    return cy.findByTestId('community-plugins-unsupported-alert');
+  }
+
+  findDescriptionCard() {
+    return cy.findByTestId('community-plugins-description');
+  }
+
+  findSetupCard() {
+    return cy.findByTestId('community-plugins-setup');
+  }
+
+  findRelatedLinksCard() {
+    return cy.findByTestId('community-plugins-related-links');
+  }
+
   findPageTitle() {
     return cy.findByTestId('app-page-title');
   }

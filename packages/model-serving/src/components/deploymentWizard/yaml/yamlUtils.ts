@@ -1,7 +1,18 @@
+import { isEqual } from 'lodash-es';
 import { parse, stringify } from 'yaml';
 import { z } from 'zod';
 import { removeManagedFields } from './removeManagedFields';
 import { DeploymentAssemblyResources } from '../../../../extension-points/deployment-wizard';
+
+export type YamlKindReference = {
+  apiVersion: string;
+  group: string;
+  version: string;
+  kind: string;
+};
+
+export const getKindReferenceKey = (kindReference: YamlKindReference | null): string | null =>
+  kindReference ? `${kindReference.group}::${kindReference.version}::${kindReference.kind}` : null;
 
 // The wizard requires named, namespaced resources. Extensions validate kind-specific fields.
 const kubernetesResourceSchema = z
@@ -70,5 +81,54 @@ export const convertYamlToResources = (yaml?: string): ResourcesParseResult => {
       resources: { model: undefined },
       error: error instanceof Error ? error : new Error('Failed to parse YAML'),
     };
+  }
+};
+
+/**
+ * Whether the editor YAML differs in content from the YAML generated when the user entered the
+ * editor. Comment and formatting changes are not dirty. Without a snapshot (the editor was seeded
+ * from an existing deployment, not the form) or with unparseable YAML, it is dirty.
+ */
+export const isYamlDirty = (editorYaml: string, yamlAtEntry?: string): boolean => {
+  if (yamlAtEntry === undefined) {
+    return true;
+  }
+  try {
+    return !isEqual(parse(editorYaml), parse(yamlAtEntry));
+  } catch {
+    return true;
+  }
+};
+
+export const getKindReferenceFromYaml = (yaml?: string): YamlKindReference | null => {
+  try {
+    if (!yaml?.trim()) {
+      return null;
+    }
+
+    const parsed = parse(yaml);
+    const result = kubernetesResourceSchema
+      .pick({ apiVersion: true, kind: true })
+      .safeParse(parsed);
+
+    if (!result.success) {
+      return null;
+    }
+
+    const { apiVersion, kind } = result.data;
+    const [group, version] = apiVersion.includes('/') ? apiVersion.split('/', 2) : ['', apiVersion];
+
+    if (!version) {
+      return null;
+    }
+
+    return {
+      apiVersion,
+      group,
+      version,
+      kind,
+    };
+  } catch {
+    return null;
   }
 };

@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireFormTrackingEvent } from '@odh-dashboard/internal/concepts/analyticsTracking/segmentIOUtils';
+import { useTrackEvent } from '@odh-dashboard/analytics/react';
 import { TrackingOutcome } from '@odh-dashboard/analytics/types';
 import {
   MaaSModelRefSummary,
@@ -26,6 +26,14 @@ export const reindexAfterRemove = (
   return targetIndex - removedIndices.filter((i) => i < targetIndex).length;
 };
 
+export const createUnlimitedSubscriptionModel = (
+  modelRefSummary: MaaSModelRefSummary,
+): SubscriptionModelEntry => ({
+  modelRefSummary,
+  tokenRateLimits: [],
+  unlimited: true,
+});
+
 type UseSubscriptionModelsReturn = {
   models: SubscriptionModelEntry[];
   isAddModelsModalOpen: boolean;
@@ -37,7 +45,7 @@ type UseSubscriptionModelsReturn = {
   handleAddModels: (refs: MaaSModelRefSummary[]) => void;
   handleRemoveModel: (index: number) => void;
   handleRemoveModelsByRef: (refs: MaaSModelRefSummary[]) => void;
-  handleSaveRateLimits: (rateLimits: TokenRateLimit[]) => void;
+  handleSaveRateLimits: (rateLimits: TokenRateLimit[], unlimited: boolean) => void;
   handleCloseRateLimitsModal: () => void;
 };
 
@@ -47,8 +55,11 @@ export const useSubscriptionModels = (
   const [models, setModels] = React.useState<SubscriptionModelEntry[]>(initialModels);
   const [isAddModelsModalOpen, setIsAddModelsModalOpen] = React.useState(false);
   const [editLimitsTarget, setEditLimitsTarget] = React.useState<number | null>(null);
+  const trackEvent = useTrackEvent();
 
-  const allModelsHaveRateLimits = models.every((m) => m.tokenRateLimits.length > 0);
+  const allModelsHaveRateLimits = models.every(
+    (m) => m.unlimited === true || m.tokenRateLimits.length > 0,
+  );
 
   const editingModel = editLimitsTarget != null ? models[editLimitsTarget] : null;
 
@@ -57,12 +68,9 @@ export const useSubscriptionModels = (
       const existingKeys = new Set(
         prev.map((m) => `${m.modelRefSummary.namespace}/${m.modelRefSummary.name}`),
       );
-      const newEntries: SubscriptionModelEntry[] = selectedRefs
+      const newEntries = selectedRefs
         .filter((ref) => !existingKeys.has(`${ref.namespace}/${ref.name}`))
-        .map((ref) => ({
-          modelRefSummary: ref,
-          tokenRateLimits: [],
-        }));
+        .map(createUnlimitedSubscriptionModel);
       return [...prev, ...newEntries];
     });
   }, []);
@@ -92,8 +100,8 @@ export const useSubscriptionModels = (
   );
 
   const handleSaveRateLimits = React.useCallback(
-    (rateLimits: TokenRateLimit[]) => {
-      fireFormTrackingEvent(MaaSEvents.SUBSCRIPTION_TOKEN_LIMITS_CONFIGURED, {
+    (rateLimits: TokenRateLimit[], unlimited: boolean) => {
+      trackEvent(MaaSEvents.SUBSCRIPTION_TOKEN_LIMITS_CONFIGURED, {
         outcome: TrackingOutcome.submit,
         limitCount: rateLimits.length,
       } satisfies SubscriptionTokenLimitsConfiguredSuccessProperties);
@@ -102,20 +110,20 @@ export const useSubscriptionModels = (
       }
       setModels((prev) =>
         prev.map((entry, i) =>
-          i === editLimitsTarget ? { ...entry, tokenRateLimits: rateLimits } : entry,
+          i === editLimitsTarget ? { ...entry, tokenRateLimits: rateLimits, unlimited } : entry,
         ),
       );
       setEditLimitsTarget(null);
     },
-    [editLimitsTarget],
+    [editLimitsTarget, trackEvent],
   );
 
   const handleCloseRateLimitsModal = React.useCallback(() => {
     setEditLimitsTarget(null);
-    fireFormTrackingEvent(MaaSEvents.SUBSCRIPTION_TOKEN_LIMITS_CONFIGURED, {
+    trackEvent(MaaSEvents.SUBSCRIPTION_TOKEN_LIMITS_CONFIGURED, {
       outcome: TrackingOutcome.cancel,
     } satisfies SubscriptionTokenLimitsConfiguredCancelProperties);
-  }, []);
+  }, [trackEvent]);
 
   return {
     models,

@@ -117,6 +117,8 @@ func TestIntegration_MaaSPortalObservabilityLifecycle(t *testing.T) {
 			ingress, found, err := unstructured.NestedSlice(policy.Object, "spec", "ingress")
 			require.NoError(t, err)
 			require.True(t, found)
+			// Single rule: in-cluster dashboard + MaaS portal. The gateway peer is
+			// intentionally absent until the /perses/api HTTPRoute has a product owner.
 			require.Len(t, ingress, 1)
 			peers := ingress[0].(map[string]interface{})["from"].([]interface{})
 			require.Len(t, peers, 2)
@@ -132,7 +134,7 @@ func TestIntegration_MaaSPortalObservabilityLifecycle(t *testing.T) {
 			coreNamespace, found, err := unstructured.NestedString(peers[0].(map[string]interface{}), "namespaceSelector", "matchLabels", "kubernetes.io/metadata.name")
 			require.NoError(t, err)
 			require.True(t, found)
-			assert.Equal(t, "redhat-ods-applications", coreNamespace, "core dashboard ingress must remain unchanged")
+			assert.Equal(t, integrationNamespace, coreNamespace, "dashboard peer must use applicationsNamespace")
 			dashboard = getDashboard(t)
 			if tt.autoDetect {
 				assert.Nil(t, dashboard.Spec.Observability, "auto-detection must remain in memory")
@@ -196,12 +198,13 @@ func TestIntegration_MaaSPortalObservabilityLifecycle(t *testing.T) {
 				deployment.Status.ObservedGeneration = deployment.Generation
 				deployment.Status.Replicas = 1
 				deployment.Status.ReadyReplicas = 1
+				deployment.Status.AvailableReplicas = 1
 				deployment.Status.Conditions = []appsv1.DeploymentCondition{{Type: appsv1.DeploymentAvailable, Status: corev1.ConditionTrue}}
 				require.NoError(t, persesClient.Status().Update(ctx, deployment))
 			}
 			route := &gatewayv1.HTTPRoute{}
 			require.NoError(t, persesClient.Get(ctx, client.ObjectKey{Name: "maas-portal", Namespace: integrationNamespace}, route))
-			route.Status.Parents = []gatewayv1.RouteParentStatus{{Conditions: []metav1.Condition{
+			route.Status.Parents = []gatewayv1.RouteParentStatus{{ParentRef: route.Spec.ParentRefs[0], Conditions: []metav1.Condition{
 				{Type: string(gatewayv1.RouteConditionAccepted), Status: metav1.ConditionTrue, ObservedGeneration: route.Generation},
 				{Type: string(gatewayv1.RouteConditionResolvedRefs), Status: metav1.ConditionTrue, ObservedGeneration: route.Generation},
 			}}}

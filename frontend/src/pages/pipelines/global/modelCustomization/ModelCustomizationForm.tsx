@@ -10,6 +10,8 @@ import * as React from 'react';
 import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { useValidation, ValidationContext } from '@odh-dashboard/ui-core/utilities/useValidation';
 import useGenericObjectState from '@odh-dashboard/ui-core/utilities/useGenericObjectState';
+import { useProjectChangeHandler } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
+import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { ApplicationsPage } from '@odh-dashboard/ui-core';
 import GenericSidebar from '#~/components/GenericSidebar';
 import EnsureAPIAvailability from '#~/concepts/pipelines/EnsureAPIAvailability';
@@ -24,6 +26,7 @@ import {
   FineTuneTaxonomyType,
 } from '#~/concepts/pipelines/content/modelCustomizationForm/modelCustomizationFormSchema/types';
 import {
+  getModelCustomizationPath,
   modelCustomizationRootPath,
   ModelCustomizationRouterState,
 } from '#~/routes/pipelines/modelCustomization';
@@ -53,6 +56,24 @@ import {
 } from './const';
 import { filterHyperparameters, getParamsValueFromPipelineInput } from './utils';
 
+/**
+ * Confirms a project change on the fine-tuning form. Registered even on a clean form: the
+ * fine-tuning route is strict, so nothing else navigates for the new project.
+ */
+const FineTuneProjectChangeGuard: React.FC = () => {
+  const navigate = useNavigate();
+
+  useProjectChangeHandler((project) => ({
+    // Neutral wording: the form has no edit tracking, so an untouched form is reset too.
+    description: 'This form will be reset for the new project.',
+    // Navigating is required and comes first: the new provider syncs the preferred project from
+    // the route namespace (useSyncPreferredProject), which would overwrite an earlier selection.
+    onConfirm: () => navigate(getModelCustomizationPath(project.name), { replace: true }),
+  }));
+
+  return null;
+};
+
 const ModelCustomizationForm: React.FC = () => {
   const {
     ilabPipeline,
@@ -63,6 +84,9 @@ const ModelCustomizationForm: React.FC = () => {
 
   const { state }: { state?: ModelCustomizationRouterState } = useLocation();
   const { namespace } = usePipelinesAPI();
+  const unifiedProjectSelectorEnabled = useIsAreaAvailable(
+    SupportedArea.UNIFIED_PROJECT_SELECTOR,
+  ).status;
 
   const [data, setData] = useGenericObjectState<ModelCustomizationFormData>({
     outputModel: {
@@ -207,6 +231,7 @@ const ModelCustomizationForm: React.FC = () => {
 
   return (
     <ValidationContext.Provider value={formValidation}>
+      {unifiedProjectSelectorEnabled && <FineTuneProjectChangeGuard />}
       <Drawer isExpanded={isDrawerExpanded} data-testid="drawer-model-customization" isInline>
         <DrawerContent
           panelContent={

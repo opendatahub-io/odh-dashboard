@@ -8,4 +8,5 @@ resources:
   - ../crd
   - ../rbac
   - ../manager
+  - ../networkpolicy
   - ../certmanager
