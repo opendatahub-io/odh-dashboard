@@ -101,9 +101,24 @@ describe('containerEnvVarSchema', () => {
     expect(containerEnvVarSchema.parse(envVar)).toStrictEqual(envVar);
   });
 
+  it('should leave out an empty value next to a valueFrom, which Kubernetes allows', () => {
+    const valueFrom = { secretKeyRef: { name: 'secret', key: 'key' } };
+    expect(
+      containerEnvVarSchema.parse({ name: 'A', value: '', valueFrom, notModeled: true }),
+    ).toStrictEqual({ name: 'A', valueFrom, notModeled: true });
+  });
+
+  it('should keep an empty value that has no valueFrom', () => {
+    expect(containerEnvVarSchema.parse({ name: 'A', value: '' })).toStrictEqual({
+      name: 'A',
+      value: '',
+    });
+  });
+
   it.each([
     { value: 'a' },
     { name: 'A', value: 'a', valueFrom: {} },
+    { name: 'A', value: '', valueFrom: 'not-an-object' },
     // What YAML reads from an unquoted `true` and from an empty `value:`
     { name: 'A', value: true },
     { name: 'A', value: null },

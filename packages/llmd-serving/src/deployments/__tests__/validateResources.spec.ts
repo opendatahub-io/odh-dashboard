@@ -172,6 +172,21 @@ describe('validateResources', () => {
     });
   });
 
+  it('should leave out an empty value next to a valueFrom without listing it as dropped', () => {
+    const model = mockLLMInferenceServiceK8sResource({});
+    const withEnv = (env: unknown[]) => ({
+      ...model,
+      spec: { ...model.spec, template: { containers: [{ name: 'main', env }] } },
+    });
+    const valueFrom = { secretKeyRef: { name: 'a', key: 'a' } };
+    expect(
+      validateResources({ model: withEnv([{ name: 'ADDITIONAL_ARGS', value: '', valueFrom }]) }),
+    ).toStrictEqual({
+      success: true,
+      resources: { model: withEnv([{ name: 'ADDITIONAL_ARGS', valueFrom }]) },
+    });
+  });
+
   it('should drop an environment variable whose value is not a string or a number', () => {
     const model = mockLLMInferenceServiceK8sResource({});
     const withEnv = (env: unknown[]) => ({

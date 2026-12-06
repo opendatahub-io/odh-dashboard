@@ -1,3 +1,4 @@
+import { omit } from 'lodash-es';
 import { z } from 'zod';
 
 // Schemas for the Kubernetes shapes serving resources have in common, for a platform's
@@ -59,29 +60,47 @@ export const containerResourcesSchema = z
   })
   .passthrough();
 
+// Kubernetes allows an empty value next to a valueFrom, and only uses the valueFrom. It says
+// nothing, so it's left out without a message instead of failing the environment variable
+// `unknown` used because this is raw-unsafe yaml. Needs to be done before zod to not surface this
+// recoverable error
+const withoutEmptyValueNextToValueFrom = (envVar: unknown): unknown =>
+  typeof envVar === 'object' &&
+  envVar !== null &&
+  'value' in envVar &&
+  envVar.value === '' &&
+  'valueFrom' in envVar &&
+  typeof envVar.valueFrom === 'object' &&
+  envVar.valueFrom !== null
+    ? omit(envVar, 'value')
+    : envVar;
+
 /**
  * EnvironmentVariable: a value, a valueFrom, or neither (an empty value), never both. YAML reads
  * an unquoted `true` or an empty `value:` as something other than a string.
  */
-export const containerEnvVarSchema = z.union(
-  [
-    z
-      .object({
-        name: z.string(),
-        value: z.union([z.string(), z.number()]),
-        valueFrom: z.undefined(),
-      })
-      .passthrough(),
-    z
-      .object({ name: z.string(), valueFrom: z.record(z.unknown()), value: z.undefined() })
-      .passthrough(),
-    z.object({ name: z.string(), value: z.undefined(), valueFrom: z.undefined() }).passthrough(),
-  ],
-  {
-    errorMap: () => ({
-      message: 'Expected a name, with either a value (a string or a number) or a valueFrom',
-    }),
-  },
+export const containerEnvVarSchema = z.preprocess(
+  withoutEmptyValueNextToValueFrom,
+  z.union(
+    [
+      z
+        .object({
+          name: z.string(),
+          value: z.union([z.string(), z.number()]),
+          valueFrom: z.undefined(),
+        })
+        .passthrough(),
+      z
+        .object({ name: z.string(), valueFrom: z.record(z.unknown()), value: z.undefined() })
+        .passthrough(),
+      z.object({ name: z.string(), value: z.undefined(), valueFrom: z.undefined() }).passthrough(),
+    ],
+    {
+      errorMap: () => ({
+        message: 'Expected a name, with either a value (a string or a number) or a valueFrom',
+      }),
+    },
+  ),
 );
 
 /** PodContainer, of which only the name is required */
