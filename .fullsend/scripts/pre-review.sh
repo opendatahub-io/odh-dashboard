@@ -443,10 +443,11 @@ run_host_adapters() {
     exit 1
   fi
 
-  # Capture images attached to the PR body and issue comments while the
-  # adapters run. Only GitHub attachment hosts are fetched; host_files stages
-  # the manifest and tarball. The script fails open and keeps REVIEW_TOKEN on
-  # the host.
+  # Capture images attached to the PR body while the adapters run. Issue
+  # comments are deliberately not captured: review evidence must come from the
+  # PR body the author wrote, not from later discussion. Only GitHub
+  # attachment hosts are fetched; host_files stages the manifest and tarball.
+  # The script fails open and keeps REVIEW_TOKEN on the host.
   if [[ -f "${_SCRIPT_DIR}/fetch-pr-images.sh" ]]; then
     image_log="$(mktemp)"
     (
