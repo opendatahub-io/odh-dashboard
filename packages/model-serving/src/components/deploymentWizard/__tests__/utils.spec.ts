@@ -11,15 +11,35 @@ import { deployModel } from '../utils';
 
 describe('deployModel', () => {
   it.each([
-    { kind: 'S3', editedYaml: false, rejectConnection: true },
-    { kind: 'S3', editedYaml: false, rejectConnection: false },
-    { kind: 'S3', editedYaml: true, rejectConnection: false },
-    { kind: 'OCI', editedYaml: true, rejectConnection: false },
+    { kind: 'S3', scenario: 'Secret dry run fails', rejectConnection: true },
+    { kind: 'S3', scenario: 'form submit' },
+    { kind: 'S3', scenario: 'replica edit in YAML', yamlChanges: { replicas: 2 } },
+    { kind: 'OCI', scenario: 'replica edit in YAML', yamlChanges: { replicas: 2 } },
+    {
+      kind: 'OCI',
+      scenario: 'runtime preset edit in YAML',
+      yamlChanges: { baseRefs: [{ name: 'other-runtime' }] },
+    },
+    {
+      kind: 'OCI',
+      scenario: 'model URI edit in YAML',
+      yamlChanges: { model: { uri: 'oci://other-registry.example.com/model:v1' } },
+      overrideConnection: true,
+    },
+    {
+      kind: 'S3',
+      scenario: 'model location inherited from YAML preset',
+      yamlChanges: { baseRefs: [{ name: 'model-location-config' }] },
+      overrideConnection: true,
+    },
   ])(
-    'should validate and keep an unnamed $kind connection (edited YAML=$editedYaml, rejected=$rejectConnection)',
-    async ({ kind, editedYaml, rejectConnection }) => {
+    'should handle an unnamed $kind connection ($scenario)',
+    async ({ kind, yamlChanges, rejectConnection, overrideConnection }) => {
       const isOCI = kind === 'OCI';
       const uri = isOCI ? 'oci://registry.example.com/model:v1' : '';
+      const dockerConfig = JSON.stringify({
+        auths: { 'registry.example.com': { auth: 'dGVzdDp0ZXN0' } },
+      });
       const wizardState = {
         project: { projectName: 'test-project' },
         modelLocationData: {
@@ -39,8 +59,7 @@ describe('deployModel', () => {
             fieldValues: isOCI
               ? {
                   OCI_HOST: 'registry.example.com',
-                  OCI_USERNAME: 'registry-user',
-                  OCI_PASSWORD: 'test-password',
+                  '.dockerconfigjson': dockerConfig,
                 }
               : {
                   AWS_ACCESS_KEY_ID: 'test-access-key',
@@ -60,9 +79,7 @@ describe('deployModel', () => {
         metadata: { name: 's3-model', namespace: 'test-project' },
         spec: { model: { uri }, baseRefs: [{ name: 'runtime-config' }] },
       };
-      const resource = editedYaml
-        ? { ...modelAtEntry, spec: { ...modelAtEntry.spec, replicas: 2 } }
-        : modelAtEntry;
+      const resource = { ...modelAtEntry, spec: { ...modelAtEntry.spec, ...yamlChanges } };
       const secretOps: jest.Mocked<SecretOps> = {
         createSecret: jest.fn(async (secret) => {
           if (rejectConnection) {
@@ -102,7 +119,7 @@ describe('deployModel', () => {
         undefined,
         undefined,
         undefined,
-        editedYaml ? { modelAtEntry } : undefined,
+        yamlChanges ? { modelAtEntry } : undefined,
       );
 
       if (rejectConnection) {
@@ -114,17 +131,33 @@ describe('deployModel', () => {
 
       await result;
 
-      const [connectionDryRun, connectionSubmission] = secretOps.createSecret.mock.calls;
       const [dryRun, submission] = deploy.mock.calls;
+      expect(dryRun[7]).toBe(true);
+      expect(submission[7]).toBe(false);
+      expect(dryRun[4]?.spec).toEqual(resource.spec);
+      expect(submission[4]?.spec).toEqual(resource.spec);
+      if (overrideConnection) {
+        expect(secretOps.createSecret).not.toHaveBeenCalled();
+        expect(dryRun[8]).toBeUndefined();
+        expect(submission[8]).toBeUndefined();
+        expect(
+          submission[4]?.metadata.annotations?.[MetadataAnnotation.ConnectionName],
+        ).toBeUndefined();
+        return;
+      }
+
+      expect(secretOps.createSecret).toHaveBeenCalledTimes(2);
+      const [connectionDryRun, connectionSubmission] = secretOps.createSecret.mock.calls;
       expect(connectionDryRun[1]).toEqual({ dryRun: true });
       expect(connectionDryRun[0].metadata.annotations?.['opendatahub.io/connection-hidden']).toBe(
         'true',
       );
       expect(connectionDryRun[0].metadata.name).toEqual(expect.any(String));
-      expect(dryRun[7]).toBe(true);
+      if (isOCI) {
+        expect(connectionSubmission[0].type).toBe('kubernetes.io/dockerconfigjson');
+      }
       expect(dryRun[8]).toBe(connectionDryRun[0].metadata.name);
       expect(dryRun[4]?.metadata.annotations?.[MetadataAnnotation.ConnectionName]).toBeUndefined();
-      expect(submission[7]).toBe(false);
       expect(submission[8]).toBe(connectionSubmission[0].metadata.name);
       expect(submission[4]?.metadata.annotations?.[MetadataAnnotation.ConnectionName]).toBe(
         connectionSubmission[0].metadata.name,
