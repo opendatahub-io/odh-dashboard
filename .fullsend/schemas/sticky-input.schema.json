@@ -25,7 +25,7 @@
     },
     "todo": {
       "type": "array",
-      "description": "Action list rendered under sticky ## TODO. The host adds its own items; {category,text} objects (findings|checks|judgement|nits) and plain strings (categorized by the host) are accepted.",
+      "description": "Judgement actions rendered under sticky ## TODO, after the gating/non-gating count lines. Items in other categories are accepted but not rendered. {category,text} objects (findings|checks|judgement|nits) and plain strings (categorized by the host) are accepted.",
       "items": {
         "oneOf": [
           { "type": "string", "minLength": 1 },
