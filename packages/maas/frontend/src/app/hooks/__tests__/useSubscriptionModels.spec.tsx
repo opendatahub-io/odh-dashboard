@@ -62,7 +62,7 @@ describe('useSubscriptionModels', () => {
     expect(renderResult.result.current.allModelsHaveRateLimits).toBe(true);
   });
 
-  it('should add models via handleAddModels', () => {
+  it('should add models with Unlimited by default', () => {
     const { renderResult } = renderState();
 
     act(() => {
@@ -71,7 +71,11 @@ describe('useSubscriptionModels', () => {
 
     expect(renderResult.result.current.models).toHaveLength(1);
     expect(renderResult.result.current.models[0].modelRefSummary.name).toBe('model-a');
-    expect(renderResult.result.current.models[0].tokenRateLimits).toEqual([]);
+    expect(renderResult.result.current.models[0]).toMatchObject({
+      tokenRateLimits: [],
+      unlimited: true,
+    });
+    expect(renderResult.result.current.allModelsHaveRateLimits).toBe(true);
   });
 
   it('should not add duplicate models', () => {
@@ -166,42 +170,51 @@ describe('useSubscriptionModels', () => {
     expect(renderResult.result.current.models[0].modelRefSummary.name).toBe('model-b');
   });
 
-  it('should save rate limits for the target model', () => {
-    const initial = [makeEntry('model-a', 'ns', []), makeEntry('model-b', 'ns', [])];
+  it('should switch one model between Unlimited and custom without changing other models', () => {
+    const untouchedModel = makeEntry('model-b', 'ns');
+    const initial = [{ ...makeEntry('model-a', 'ns', []), unlimited: true }, untouchedModel];
     const { renderResult } = renderState(initial);
 
     act(() => {
       renderResult.result.current.setEditLimitsTarget(0);
     });
 
-    const newLimits = [{ limit: 50000, window: '1h' }];
+    const customLimits = [{ limit: 50000, window: '1h' }];
     act(() => {
-      renderResult.result.current.handleSaveRateLimits(newLimits);
+      renderResult.result.current.handleSaveRateLimits(customLimits, false);
     });
 
-    expect(renderResult.result.current.models[0].tokenRateLimits).toEqual(newLimits);
-    expect(renderResult.result.current.models[1].tokenRateLimits).toEqual([]);
+    expect(renderResult.result.current.models[0]).toMatchObject({
+      tokenRateLimits: customLimits,
+      unlimited: false,
+    });
+    expect(renderResult.result.current.models[1]).toEqual(untouchedModel);
     expect(renderResult.result.current.editLimitsTarget).toBeNull();
+
+    act(() => {
+      renderResult.result.current.setEditLimitsTarget(0);
+    });
+    act(() => {
+      renderResult.result.current.handleSaveRateLimits([], true);
+    });
+
+    expect(renderResult.result.current.models[0]).toMatchObject({
+      tokenRateLimits: [],
+      unlimited: true,
+    });
+    expect(renderResult.result.current.models[1]).toEqual(untouchedModel);
+    expect(renderResult.result.current.allModelsHaveRateLimits).toBe(true);
   });
 
-  it('should report allModelsHaveRateLimits correctly', () => {
-    const { renderResult } = renderState([
-      makeEntry('model-a', 'ns', [{ limit: 1000, window: '1h' }]),
-    ]);
-
-    expect(renderResult.result.current.allModelsHaveRateLimits).toBe(true);
+  it('should require numeric limits when a model is not Unlimited', () => {
+    const { renderResult } = renderState([makeEntry('model-a', 'ns', [])]);
 
     act(() => {
       renderResult.result.current.handleAddModels([makeModelRef('model-b')]);
     });
 
-    // false as soon as a model with no limits is added
-    expect(renderResult.result.current.allModelsHaveRateLimits).toBe(false);
     expect(renderResult.result.current.models).toHaveLength(2);
-
-    // also false when initialized with a model that already has no limits
-    const renderResult2 = renderState([makeEntry('model-a', 'ns', [])]).renderResult;
-    expect(renderResult2.result.current.allModelsHaveRateLimits).toBe(false);
+    expect(renderResult.result.current.allModelsHaveRateLimits).toBe(false);
   });
 
   it('should return the editingModel when editLimitsTarget is set', () => {
@@ -224,11 +237,12 @@ describe('useSubscriptionModels', () => {
     act(() => {
       renderResult.result.current.setEditLimitsTarget(0);
     });
+    const savedLimits = [
+      { limit: 50000, window: '1h' },
+      { limit: 1000, window: '24h' },
+    ];
     act(() => {
-      renderResult.result.current.handleSaveRateLimits([
-        { limit: 50000, window: '1h' },
-        { limit: 1000, window: '24h' },
-      ]);
+      renderResult.result.current.handleSaveRateLimits(savedLimits, false);
     });
     expect(trackEvent).toHaveBeenCalledTimes(1);
     expect(trackEvent).toHaveBeenCalledWith('Subscription Token Limits Configured', {
@@ -242,6 +256,11 @@ describe('useSubscriptionModels', () => {
     act(() => {
       renderResult.result.current.handleCloseRateLimitsModal();
     });
+    expect(renderResult.result.current.models[0]).toMatchObject({
+      tokenRateLimits: savedLimits,
+      unlimited: false,
+    });
+    expect(renderResult.result.current.editLimitsTarget).toBeNull();
     expect(trackEvent).toHaveBeenCalledTimes(2);
     expect(trackEvent).toHaveBeenLastCalledWith('Subscription Token Limits Configured', {
       outcome: 'cancel',

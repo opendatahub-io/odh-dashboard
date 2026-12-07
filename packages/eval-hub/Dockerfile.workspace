@@ -31,6 +31,7 @@ COPY --chown=default:root prefetch/pnpm/package.json prefetch/pnpm/package-lock.
 ### Workspace setup
 # Copy root workspace manifest and lockfile for pnpm workspace resolution
 COPY --chown=default:root package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY --chown=default:root patches ./patches/
 COPY --chown=default:root .npmrc ./
 # Copy the frontend workspace manifest so its dependencies can be resolved if referenced
 COPY --chown=default:root frontend/package.json ./frontend/
@@ -89,6 +90,7 @@ RUN go mod download
 COPY pkg/tls/ /pkg/tls/
 COPY ${BFF_SOURCE_CODE}/cmd/ cmd/
 COPY ${BFF_SOURCE_CODE}/internal/ internal/
+COPY ${BFF_SOURCE_CODE}/openapi/src/ openapi/src/
 
 # Build the Go application
 RUN CGO_ENABLED=1 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} go build -a -ldflags="-s -w" -tags strictfipsruntime -o bff ./cmd
@@ -100,6 +102,7 @@ ARG UI_SOURCE_CODE
 
 WORKDIR /
 COPY --from=bff-builder /usr/src/app/bff ./
+COPY --from=bff-builder /usr/src/app/openapi/src /openapi/src
 COPY --from=ui-builder /usr/src/workspace/${UI_SOURCE_CODE}/dist ./static/
 USER 65532:65532
 

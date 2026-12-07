@@ -1,0 +1,79 @@
+import { act, renderHook, waitFor } from '@testing-library/react';
+import { useGetGatewayOptions } from '../useGatewayOptions';
+import type { GatewayOption } from '../../../api/gatewayDiscovery';
+
+const originalFetch = globalThis.fetch;
+const fetchMock = jest.fn<ReturnType<typeof fetch>, Parameters<typeof fetch>>();
+
+const gatewayResponse = (gateways: GatewayOption[]): Response =>
+  ({ ok: true, json: async () => ({ gateways }) } as Response);
+
+beforeEach(() => {
+  fetchMock.mockReset();
+  globalThis.fetch = fetchMock;
+});
+
+afterEach(() => {
+  globalThis.fetch = originalFetch;
+});
+
+describe('useGetGatewayOptions', () => {
+  it('should wait for a project before calling the gateway endpoint', async () => {
+    const gateways = [
+      { name: 'gateway', namespace: 'gateway-ns', listener: 'https', status: 'Ready' as const },
+    ];
+    fetchMock.mockResolvedValue(gatewayResponse(gateways));
+    const { result, rerender, unmount } = renderHook(
+      (namespace: string | undefined) => useGetGatewayOptions(namespace),
+      { initialProps: undefined },
+    );
+
+    expect(result.current).toMatchObject({ data: [], loaded: false, error: undefined });
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    rerender('model-project');
+    await waitFor(() => expect(result.current.loaded).toBe(true));
+    expect(result.current.data).toEqual(gateways);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/service/model-serving/api/v1/gateways?namespace=model-project',
+      { method: 'GET', signal: expect.any(AbortSignal) },
+    );
+    const signal = fetchMock.mock.calls[0][1]?.signal;
+    unmount();
+    expect(signal?.aborted).toBe(true);
+  });
+
+  it('should surface a denied gateway request as an error', async () => {
+    fetchMock.mockResolvedValue({ ok: false, status: 403 } as Response);
+    const { result } = renderHook(() => useGetGatewayOptions('model-project'));
+
+    await waitFor(() =>
+      expect(result.current.error).toEqual(new Error('Gateway discovery failed.')),
+    );
+    expect(result.current.data).toEqual([]);
+  });
+
+  it('should discard discovery results from an old namespace', async () => {
+    const requests: ((value: Response) => void)[] = [];
+    fetchMock.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          requests.push(resolve);
+        }),
+    );
+    const { result, rerender } = renderHook(({ namespace }) => useGetGatewayOptions(namespace), {
+      initialProps: { namespace: 'old' },
+    });
+    rerender({ namespace: 'new' });
+
+    expect(fetchMock.mock.calls[0][1]?.signal?.aborted).toBe(true);
+    await act(async () =>
+      requests[1](gatewayResponse([{ name: 'new-gateway', namespace: 'new' }])),
+    );
+    await act(async () =>
+      requests[0](gatewayResponse([{ name: 'old-gateway', namespace: 'old' }])),
+    );
+    expect(result.current.data).toEqual([{ name: 'new-gateway', namespace: 'new' }]);
+  });
+});

@@ -1,21 +1,44 @@
 import React from 'react';
 import { Button, Tooltip } from '@patternfly/react-core';
 import { useConnectionAccess } from '~/app/hooks/useConnectionAccess';
-import { getConnectionAccessTooltip } from '~/app/utilities/connectionAccess';
+import {
+  type ConnectionAccessResult,
+  getConnectionAccessTooltip,
+} from '~/app/utilities/connectionAccess';
 
 type CreateConnectionButtonProps = {
   namespace: string;
   onCreate: () => void;
   testId?: string;
+  createAccess?: ConnectionAccessResult;
+  connectionTypesAccess?: ConnectionAccessResult;
 };
 
 const CreateConnectionButton: React.FC<CreateConnectionButtonProps> = ({
   namespace,
   onCreate,
   testId,
+  createAccess,
+  connectionTypesAccess,
 }) => {
-  const { isAllowed: canCreateConnection, loaded } = useConnectionAccess(namespace, 'create');
-  const isDisabled = !canCreateConnection || !loaded;
+  const checkedCreateAccess = useConnectionAccess(
+    namespace,
+    'create',
+    'data-connections',
+    createAccess === undefined,
+  );
+  const checkedConnectionTypesAccess = useConnectionAccess(
+    namespace,
+    'get',
+    'data-connection-types',
+    connectionTypesAccess === undefined,
+  );
+  const { isAllowed: canCreateConnection, loaded: createAccessLoaded } =
+    createAccess ?? checkedCreateAccess;
+  const { isAllowed: canGetConnectionTypes, loaded: connectionTypesAccessLoaded } =
+    connectionTypesAccess ?? checkedConnectionTypesAccess;
+  const loaded = createAccessLoaded && connectionTypesAccessLoaded;
+  const isDisabled = !canCreateConnection || !canGetConnectionTypes || !loaded;
 
   const button = (
     <Button
@@ -34,7 +57,15 @@ const CreateConnectionButton: React.FC<CreateConnectionButtonProps> = ({
 
   if (isDisabled) {
     return (
-      <Tooltip content={loaded ? getConnectionAccessTooltip('create') : 'Checking access...'}>
+      <Tooltip
+        content={
+          !loaded
+            ? 'Checking access...'
+            : canCreateConnection
+              ? getConnectionAccessTooltip('get', 'data-connection-types')
+              : getConnectionAccessTooltip('create')
+        }
+      >
         {button}
       </Tooltip>
     );

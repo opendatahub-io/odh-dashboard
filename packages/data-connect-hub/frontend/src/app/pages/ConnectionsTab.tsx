@@ -38,7 +38,6 @@ import ConnectionDeleteModal from '~/app/components/ConnectionDeleteModal';
 import CreateConnectionButton from '~/app/components/CreateConnectionButton';
 import CreateConnectionWizard from '~/app/components/CreateConnectionWizard';
 import { ConnectionTypeLabel } from '~/app/components/ConnectionType';
-import { useConnectionTypes } from '~/app/hooks/useConnectionTypes';
 import { useConnections } from '~/app/hooks/useConnections';
 import type { Connection } from '~/app/types';
 import {
@@ -73,17 +72,19 @@ export const synchronizeTypeSelection = (
 const ConnectionsTab: React.FC<ConnectionsTabProps> = ({ namespace, isActive = true }) => {
   const trackEvent = useTrackEvent();
   const { search } = useLocation();
-  const { isAllowed: canVerifyConnection, loaded: verifyAccessLoaded } = useConnectionAccess(
-    namespace,
-    'create',
-  );
+  const createAccess = useConnectionAccess(namespace, 'create');
+  const { isAllowed: canVerifyConnection, loaded: verifyAccessLoaded } = createAccess;
   const { isAllowed: canDeleteConnection, loaded: deleteAccessLoaded } = useConnectionAccess(
     namespace,
     'delete',
   );
+  const connectionTypesAccess = useConnectionAccess(namespace, 'get', 'data-connection-types');
+  const { isAllowed: canReadTypes, loaded: typesAccessLoaded } = connectionTypesAccess;
   const isVerifyAccessDisabled = !canVerifyConnection || !verifyAccessLoaded;
-  const [connections, loaded, error, refresh] = useConnections(namespace, isActive);
-  const [connectionTypes, typesLoaded, typesError] = useConnectionTypes(namespace, isActive);
+  const [connections, loaded, error, refresh] = useConnections(namespace, isActive, {
+    resolveConnectionTypes: typesAccessLoaded && canReadTypes,
+    enabled: typesAccessLoaded,
+  });
   const [nameFilter, setNameFilter] = React.useState('');
   const [selectedTypes, setSelectedTypes] = React.useState<string[] | null>(null);
   const [typeOpen, setTypeOpen] = React.useState(false);
@@ -117,7 +118,14 @@ const ConnectionsTab: React.FC<ConnectionsTabProps> = ({ namespace, isActive = t
     },
     [],
   );
-  const connectionTypesMap = new Map(connectionTypes.map((type) => [type.metadata.id, type]));
+  const connectionTypesMap = new Map(
+    connections.flatMap((connection) => {
+      const connectionType = connection.resource.data_connection_type;
+      return connectionType
+        ? [[connection.resource.data_connection_type_id, connectionType] as const]
+        : [];
+    }),
+  );
   const typeIds = React.useMemo(
     () =>
       Array.from(
@@ -159,8 +167,8 @@ const ConnectionsTab: React.FC<ConnectionsTabProps> = ({ namespace, isActive = t
   if (!namespace) {
     return null;
   }
-  if (error || typesError) {
-    if (isConnectionAccessForbidden(error) || isConnectionAccessForbidden(typesError)) {
+  if (error) {
+    if (isConnectionAccessForbidden(error)) {
       return <UnauthorizedError accessDomain="connections" />;
     }
     return (
@@ -170,12 +178,12 @@ const ConnectionsTab: React.FC<ConnectionsTabProps> = ({ namespace, isActive = t
           titleText="Unable to load data connections"
           variant={EmptyStateVariant.lg}
         >
-          <EmptyStateBody>{(error ?? typesError)?.message}</EmptyStateBody>
+          <EmptyStateBody>{error.message}</EmptyStateBody>
         </EmptyState>
       </PageSection>
     );
   }
-  if (!loaded || !typesLoaded) {
+  if (!typesAccessLoaded || !loaded) {
     return (
       <PageSection isFilled hasBodyWrapper={false}>
         <EmptyState
@@ -393,6 +401,9 @@ const ConnectionsTab: React.FC<ConnectionsTabProps> = ({ namespace, isActive = t
               <CreateConnectionButton
                 namespace={namespace}
                 onCreate={() => handleCreateConnection('connections_tab')}
+                testId="connections-toolbar-create-button"
+                createAccess={createAccess}
+                connectionTypesAccess={connectionTypesAccess}
               />
             </ToolbarItem>
           ) : null}
@@ -427,6 +438,9 @@ const ConnectionsTab: React.FC<ConnectionsTabProps> = ({ namespace, isActive = t
               <CreateConnectionButton
                 namespace={namespace}
                 onCreate={() => handleCreateConnection('empty_state')}
+                testId="connections-empty-state-create-button"
+                createAccess={createAccess}
+                connectionTypesAccess={connectionTypesAccess}
               />
             </EmptyStateActions>
           </EmptyStateFooter>
@@ -620,13 +634,7 @@ const ConnectionsTab: React.FC<ConnectionsTabProps> = ({ namespace, isActive = t
                                 properties: {
                                   project: namespace,
                                   connectionTypeProvider:
-                                    getConnectionTypeProvider(
-                                      connectionTypes.find(
-                                        (type) =>
-                                          type.metadata.id ===
-                                          connection.resource.data_connection_type_id,
-                                      ),
-                                    ) ?? 'unknown',
+                                    getConnectionTypeProvider(connectionType) ?? 'unknown',
                                 },
                               });
                               setDeleteTarget(connection);

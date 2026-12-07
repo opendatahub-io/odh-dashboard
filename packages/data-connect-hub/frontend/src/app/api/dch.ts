@@ -69,6 +69,8 @@ const isConnection = (value: unknown): value is Connection => {
       value.resource.description === null ||
       typeof value.resource.description === 'string') &&
     typeof value.resource.data_connection_type_id === 'string' &&
+    (value.resource.data_connection_type === undefined ||
+      isConnectionType(value.resource.data_connection_type)) &&
     (value.resource.format === 'tabular' || value.resource.format === 'binary') &&
     isRecord(value.resource.credentials_ref) &&
     typeof value.resource.credentials_ref.secret === 'string' &&
@@ -93,7 +95,10 @@ const isConnectionTypeField = (value: unknown): boolean =>
   typeof value.type === 'string' &&
   (value.description === undefined || typeof value.description === 'string') &&
   (value.default_value === undefined || typeof value.default_value === 'string') &&
+  (value.sensitive === undefined || typeof value.sensitive === 'boolean') &&
+  (value.multiple === undefined || typeof value.multiple === 'boolean') &&
   (value.enum_values === undefined ||
+    value.enum_values === null ||
     (Array.isArray(value.enum_values) &&
       value.enum_values.every(
         (item) =>
@@ -116,8 +121,15 @@ const isConnectionType = (value: unknown): value is ConnectionType =>
 
 export const getConnections =
   (hostPath: string) =>
-  async (opts: APIOptions, namespace: string): Promise<Connection[]> => {
+  async (
+    opts: APIOptions,
+    namespace: string,
+    options?: { resolveConnectionTypes: boolean },
+  ): Promise<Connection[]> => {
     const searchParams = new URLSearchParams({ namespace });
+    if (options?.resolveConnectionTypes) {
+      searchParams.set('resolve_connection_types', 'true');
+    }
     const response = await fetch(
       `${hostPath}${URL_PREFIX}/api/${BFF_API_VERSION}/connections?${searchParams.toString()}`,
       {

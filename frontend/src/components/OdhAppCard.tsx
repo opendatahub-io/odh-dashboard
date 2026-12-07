@@ -42,6 +42,19 @@ type OdhAppCardProps = {
   odhApp: OdhApplication;
 };
 
+export const getOpenApplicationUnavailableReason = (
+  odhApp: OdhApplication,
+  workbenchEnabled: boolean,
+): string | undefined => {
+  if (!odhApp.spec.isEnabled) {
+    return 'This application is not enabled, so it cannot be opened.';
+  }
+  if (!workbenchEnabled) {
+    return 'Workbenches are not available, so this application cannot be opened.';
+  }
+  return undefined;
+};
+
 const OdhAppCard: React.FC<OdhAppCardProps> = ({ odhApp }) => {
   const [isOpen, setIsOpen] = React.useState(false);
   const [enableOpen, setEnableOpen] = React.useState(false);
@@ -149,31 +162,60 @@ const OdhAppCard: React.FC<OdhAppCardProps> = ({ odhApp }) => {
     );
   }
 
-  const launchClasses = css(
-    'odh-card__footer__link',
-    !odhApp.spec.link && 'm-hidden',
-    (disabled || !workbenchEnabled) && 'm-disabled',
-  );
+  const unavailableReason = getOpenApplicationUnavailableReason(odhApp, workbenchEnabled);
 
   const renderCardFooterLink = () => {
+    const isExternalLink = !(
+      (odhApp.metadata.name === 'jupyter' && odhApp.spec.internalRoute) ||
+      (odhApp.metadata.name === 'mlflow' && odhApp.spec.internalRoute === 'mlflowExperiments')
+    );
+
+    if (isExternalLink && !odhApp.spec.link) {
+      // Keep the footer height consistent across cards without a launch link.
+      return (
+        <span className="odh-card__footer__link m-hidden" aria-hidden>
+          Open application
+          <ExternalLinkAltIcon />
+        </span>
+      );
+    }
+
+    if (unavailableReason) {
+      return (
+        <Tooltip content={unavailableReason}>
+          <Button
+            data-testid="open-application-disabled"
+            variant="link"
+            isInline
+            isAriaDisabled
+            className="odh-card__footer__link"
+            icon={isExternalLink ? <ExternalLinkAltIcon /> : undefined}
+            iconPosition="end"
+          >
+            Open application
+          </Button>
+        </Tooltip>
+      );
+    }
+
     if (odhApp.metadata.name === 'jupyter' && odhApp.spec.internalRoute) {
       return (
         <Link
           data-testid="jupyter-app-link"
           to="/notebook-controller"
-          className={css('odh-card__footer__link', !workbenchEnabled && 'm-disabled')}
+          className="odh-card__footer__link"
         >
           Open application
         </Link>
       );
     }
 
-    if (odhApp.metadata.name === 'mlflow' && odhApp.spec.internalRoute === 'mlflowExperiments') {
+    if (!isExternalLink) {
       return (
         <Link
           data-testid="mlflow-app-link"
           to={mlflowExperimentsPath}
-          className={css('odh-card__footer__link', !mlflowEnabled && 'm-disabled')}
+          className="odh-card__footer__link"
           onClick={() =>
             fireLinkTrackingEvent('Open MLflow application clicked', {
               from: window.location.pathname,
@@ -189,8 +231,9 @@ const OdhAppCard: React.FC<OdhAppCardProps> = ({ odhApp }) => {
 
     return (
       <a
-        className={launchClasses}
-        href={odhApp.spec.link || '#'}
+        data-testid="external-app-link"
+        className="odh-card__footer__link"
+        href={odhApp.spec.link ?? undefined}
         target="_blank"
         rel="noopener noreferrer"
       >
@@ -270,7 +313,6 @@ const OdhAppCard: React.FC<OdhAppCardProps> = ({ odhApp }) => {
       id={odhApp.metadata.name}
       role="listitem"
       className={cardClasses}
-      isDisabled={disabled || !workbenchEnabled}
     >
       <CardHeader
         actions={{
@@ -311,10 +353,7 @@ const OdhAppCard: React.FC<OdhAppCardProps> = ({ odhApp }) => {
         odhApp.spec.category &&
         odhApp.spec.support !== ODH_PRODUCT_NAME ? (
           <div className="odh-card__partner-badge-container">
-            <span
-              className={css('odh-card__partner-badge', disabled && 'pf-m-disabled')}
-              data-testid="partner-badge"
-            >
+            <span className="odh-card__partner-badge" data-testid="partner-badge">
               <Label variant="outline">{odhApp.spec.category}</Label>
             </span>
           </div>

@@ -12,6 +12,10 @@ namePrefix: odh-
 
 namespace: opendatahub
 
+# Namespace where dashboard operands run. It normally matches namespace, but
+# XKS runs the controller and its dashboard workload in separate namespaces.
+applicationsNamespace: ""
+
 commonLabels:
   app.kubernetes.io/part-of: odh-dashboard
   platform.opendatahub.io/part-of: dashboard
@@ -26,7 +30,9 @@ image:
 manager:
   replicas: 1
   leaderElection: true
-  manifestsBasePath: /opt/manifests/dashboard
+  # Writable staging path populated from the image's read-only manifest tree by
+  # the stage-manifests init container.
+  manifestsBasePath: /var/lib/odh-dashboard/manifests
   resources:
     limits:
       cpu: 500m
@@ -39,13 +45,19 @@ manager:
   affinity: {}
   podAnnotations: {}
   podLabels: {}
+  # runAsUser and runAsGroup overrides are also applied to the stage-manifests
+  # init container so it can populate the manifests volume as the manager identity.
   securityContext:
     allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
     capabilities:
       drop:
         - ALL
   podSecurityContext:
     runAsNonRoot: true
+    # Leave fsGroup unset so OpenShift admission assigns a group from the
+    # namespace's allocated supplemental-group range. Set an explicit group only
+    # for non-OpenShift clusters where the emptyDir volumes require one.
 
 serviceAccount:
   create: true
@@ -54,6 +66,11 @@ serviceAccount:
 
 rbac:
   create: true
+
+# XKS deploys the controller separately from its dashboard operands. Enable
+# only when the platform installer also supplies applicationsNamespace.
+xks:
+  enabled: false
 
 # Least-privilege ingress NetworkPolicy for the controller pod (metrics :8443 from monitoring
 # namespaces, health probes :8081). Satisfies HPSTRAT-104 / operand contract RHOAIENG-90747.
@@ -81,6 +98,7 @@ webhook:
 # references at install time; only non-empty values are injected as pod env vars.
 relatedImages:
   RELATED_IMAGE_ODH_DASHBOARD_IMAGE: ""
+  RELATED_IMAGE_ODH_RHAII_DASHBOARD_IMAGE: ""
   RELATED_IMAGE_ODH_MOD_ARCH_MODEL_REGISTRY_IMAGE: ""
   RELATED_IMAGE_ODH_MOD_ARCH_GEN_AI_IMAGE: ""
   RELATED_IMAGE_ODH_MOD_ARCH_MLFLOW_IMAGE: ""

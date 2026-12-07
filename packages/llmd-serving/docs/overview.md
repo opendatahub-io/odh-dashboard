@@ -10,6 +10,7 @@
 - **No BFF**: CRUD for `LLMInferenceService` in `src/api/` uses the OpenShift dynamic plugin SDK from the browser with the main dashboard's in-cluster credentials.
 - **Extension points**: `./extensions` composes the full dashboard surface, including deployment lifecycle, advanced wizard fields, runtime installation, and administration. `./extensions/deployments` selects the lifecycle and basic wizard integrations, including YAML assembly, gateway selection, and tracking. Model Serving supplies the shared single-model platform shell. Select the public entry point at build time so optional contributions stay outside the deployment bundle.
 - **No Module Federation remote**: Dashboard loads via monorepo exports (e.g. `./extensions`, `./types`, test helpers under `./__tests__/utils`).
+- **Events discovery**: `model-serving.platform/events-discovery` configures Deployment, ReplicaSet, and LeaderWorkerSet watches filtered by `app.kubernetes.io/name=<model-name>,app.kubernetes.io/part-of=llminferenceservice`. StatefulSets are watched across the namespace because they carry LeaderWorkerSet labels rather than model labels. The status modal combines these candidates with Pods from the existing watch and resolves Event sources by owner UID.
 - **API**: Group `serving.kserve.io`, resource `llminferenceservices`, version `v1alpha2`; shapes in `src/types.ts` as `LLMInferenceServiceKind`.
 
 ## Modular Dependency Boundaries
@@ -58,3 +59,4 @@
 - **`spec.router`**: Base shape initializes empty `scheduler`, `route`, `gateway`; omitting them can cause operator rejection.
 - **`VLLM_ADDITIONAL_ARGS`**: Injected on container named `main`; operator renames break arg injection silently.
 - **Patch vs merge**: `patchLLMInferenceService` uses JSON Patch; `updateLLMInferenceService` uses merge patch—use wizard `overwrite: true` on redeploy to avoid stale fields.
+- **Deletion and configuration cleanup**: Copied configurations are removed only after deleting the `LLMInferenceService` succeeds or returns 404. Other primary deletion errors stop configuration cleanup, and missing copied configurations (404) are ignored so cleanup can be retried. Kubernetes and the serving controllers handle dependent workload garbage collection.

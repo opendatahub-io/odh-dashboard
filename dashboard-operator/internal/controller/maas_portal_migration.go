@@ -143,12 +143,6 @@ func (r *DashboardReconciler) deleteLegacyMaaSPortalResources(ctx context.Contex
 			result.Pending = result.Pending || deleted.Pending
 			errs = append(errs, err)
 		}
-		for _, list := range []client.ObjectList{&rbacv1.ClusterRoleList{}, &rbacv1.ClusterRoleBindingList{}} {
-			deleted, err := r.deleteLegacyMaaSPortalResourceList(ctx, list, legacyMaaSPortalResource, seen,
-				client.MatchingLabels{label: legacyMaaSPortalName})
-			result.Pending = result.Pending || deleted.Pending
-			errs = append(errs, err)
-		}
 		// Subscription grants can be legacy-labelled in a previous operator
 		// namespace. This is the intentionally cross-namespace discovery path.
 		for _, list := range []client.ObjectList{&rbacv1.RoleList{}, &rbacv1.RoleBindingList{}} {

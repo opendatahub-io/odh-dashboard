@@ -163,6 +163,59 @@ const initIntercepts = ({
 
 describe('Model Serving LLMD', () => {
   describe('showing existing LLMD deployments', () => {
+    it('should distinguish startup, controller failure, and deletion progress', () => {
+      initIntercepts({
+        llmInferenceServices: [
+          mockLLMInferenceServiceK8sResource({
+            name: 'starting-model',
+            displayName: 'Starting model',
+            conditions: [
+              { type: 'Ready', status: 'False', severity: 'Error', reason: 'Progressing' },
+            ],
+          }),
+          mockLLMInferenceServiceK8sResource({
+            name: 'invalid-config-model',
+            displayName: 'Invalid configuration',
+            conditions: [
+              {
+                type: 'Ready',
+                status: 'False',
+                severity: 'Error',
+                reason: 'ConfigNotFound',
+                message: 'The referenced model configuration does not exist.',
+              },
+            ],
+          }),
+          mockLLMInferenceServiceK8sResource({
+            name: 'deleting-model',
+            displayName: 'Deleting model',
+            deleted: true,
+            isReady: true,
+          }),
+        ],
+      });
+      modelServingSection.visit('test-project');
+
+      modelServingSection.getKServeRow('Starting model').findStatusLabel('Starting');
+      const failedRow = modelServingSection.getKServeRow('Invalid configuration');
+      failedRow.findStatusLabel('Failed');
+      failedRow.findStatusSubtitle().should('contain.text', 'configuration does not exist');
+
+      const deletingRow = modelServingSection.getKServeRow('Deleting model');
+      deletingRow.findStatusLabel('Deleting');
+      deletingRow.findStateActionToggle().should('be.disabled');
+      deletingRow.find().findByRole('button', { name: 'Kebab toggle' }).should('not.exist');
+      deletingRow.find().findByText('Not available').should('be.visible');
+      cy.screenshot('llmd-lifecycle-states', { scale: true });
+
+      deletingRow.findStatusLabel('Deleting').click();
+      cy.findByTestId('deployment-status-modal').should('be.visible');
+      cy.findByTestId('deployment-deletion-progress').should('contain.text', 'finish deleting');
+      cy.findByTestId('deployment-status-edit-button').should('not.exist');
+      cy.findByTestId('deployment-status-stop-button').should('not.exist');
+      cy.screenshot('llmd-deletion-progress', { scale: true });
+    });
+
     it('should display LLMD deployment in deployments table (projects)', () => {
       initIntercepts({
         llmInferenceServices: [
@@ -930,6 +983,7 @@ describe('Model Serving LLMD', () => {
 
       // Step 3: Advanced Options — gateway multi-select should be visible
       modelServingWizard.findGatewaySelect().should('exist');
+      cy.wait('@getGateways').its('request.query.namespace').should('equal', 'test-project');
       modelServingWizard.findGatewaySelectOption('test-gateway | gateway-ns').click();
       modelServingWizard.findGatewaySelect().closeSelectMenu();
 
@@ -1089,6 +1143,7 @@ describe('Model Serving LLMD', () => {
       modelServingWizardEdit.findNextButton().should('be.enabled').click();
 
       // Step 3: Advanced Options — verify gateway is pre-populated with existing value
+      cy.wait('@getGateways').its('request.query.namespace').should('equal', 'test-project');
       modelServingWizardEdit.findGatewaySelect().should('contain.text', 'existing-gw | gw-ns');
 
       // Replace the existing gateway with a different one (remove chip, then select)
@@ -1287,6 +1342,60 @@ describe('Model Serving LLMD', () => {
         .should('contain.text', 'Custom LLMInferenceService');
       modelServingWizardEdit.findServingRuntimeVersionLabel().should('not.exist');
     });
+
+    (['llm-inference-service-simple-vllm', 'llm-inference-service-llmd'] as const).forEach(
+      (method) => {
+        it(`should initialize accelerator selection before showing controls for ${method}`, () => {
+          initVLLMOnMaaSIntercepts();
+          modelServingGlobal.visit('test-project');
+          modelServingGlobal.findDeployModelButton().click();
+          modelServingWizard.findModelLocationSelectOption(ModelLocationSelectOption.URI).click();
+          modelServingWizard.findUrilocationInput().type('hf://test/model');
+          modelServingWizard.findSaveConnectionCheckbox().uncheck();
+          modelServingWizard.findModelTypeSelectOption(ModelTypeLabel.GENERATIVE).click();
+          modelServingWizard.findNextButton().should('be.enabled').click();
+          modelServingWizard.selectDeploymentMethodByKey('legacy');
+          modelServingWizard.selectProfileContaining('GPU Profile');
+
+          let releaseConfigs: () => void = () => {
+            throw new Error('Config response gate was not initialized');
+          };
+          const configsReady = new Promise<void>((resolve) => {
+            releaseConfigs = resolve;
+          });
+          cy.intercept(
+            {
+              method: 'GET',
+              pathname: '**/namespaces/opendatahub/llminferenceserviceconfigs',
+              query: { labelSelector: 'opendatahub.io/config-type=accelerator' },
+            },
+            (req) =>
+              configsReady.then(() => {
+                req.reply(
+                  mockK8sResourceList([
+                    mockLLMInferenceServiceConfigK8sResource({
+                      name: 'gpu-config',
+                      displayName: 'GPU accelerator config',
+                      recommendedAccelerators: '["nvidia.com/gpu"]',
+                    }),
+                  ]),
+                );
+              }),
+          );
+          modelServingWizard.selectDeploymentMethodByKey(method);
+          cy.findByText('Loading accelerator configurations').should('exist');
+          cy.findByText('Accelerator configuration', { exact: true }).should('be.visible');
+          modelServingWizard.findModelServerManualSelectRadio().should('not.exist');
+          cy.then(() => releaseConfigs());
+          modelServingWizard.findModelServerAutoSelectRadio().should('be.checked');
+          modelServingWizard
+            .findModelServerAutoSelectSuggestion()
+            .should('contain.text', 'GPU accelerator config');
+          modelServingWizard.findModelServerManualSelectRadio().check().should('be.checked');
+          modelServingWizard.findServingRuntimeTemplateSearchSelector().should('be.visible');
+        });
+      },
+    );
 
     it('Deploy vLLM using LLMInferenceServiceConfig', () => {
       const deploymentName = 'test-vllm-config-deploy';

@@ -44,6 +44,7 @@ import { Link } from 'react-router-dom';
 import { isValidK8sName } from '@odh-dashboard/k8s-core';
 import ProjectSelectorEmptyState from './ProjectSelectorEmptyState';
 import WorkingProjectSelectorFooter from './WorkingProjectSelectorFooter';
+import ContentModal from '../ContentModal';
 import {
   type ProjectIdentity,
   type WorkingProjectStatus,
@@ -64,6 +65,7 @@ type Props = {
   aiLabel?: React.ReactNode;
   getProjectHref?: (name: string) => string;
   onCreateProject?: () => void;
+  /** Called after a project selection completes successfully. */
   onProjectSelected?: (project: ProjectIdentity) => void;
   onProjectReviewClosed?: () => void;
   projectToReview?: string;
@@ -290,7 +292,18 @@ const AddProjectModal: React.FC<{
 };
 
 const WorkingProjectSelector: React.FC<Props> = (props) => {
-  const { status, projects, activeProject, discoverProject, rememberProject } = useWorkingProject();
+  const {
+    status,
+    projects,
+    activeProject,
+    discoverProject,
+    rememberProject,
+    pendingProjectChange,
+    confirmProjectChange,
+    cancelProjectChange,
+    isConfirmingProjectChange,
+    projectChangeError,
+  } = useWorkingProject();
   const isEmptyProjectList = status === WorkingProjectStatusValue.EmptyList;
   const isListingUnavailable = status === WorkingProjectStatusValue.ListingUnavailable;
   const manualFallback = props.manualProjectMode && isListingUnavailable;
@@ -308,14 +321,35 @@ const WorkingProjectSelector: React.FC<Props> = (props) => {
     }
   }, [props.projectToReview]);
   const [adding, setAdding] = React.useState(false);
+  const [addedProjectToReview, setAddedProjectToReview] = React.useState<string>();
   const triggerRef = React.useRef<HTMLButtonElement>(null);
   const close = () => {
     setOpen(false);
     setAdding(false);
+    setAddedProjectToReview(undefined);
     if (props.projectToReview) {
       props.onProjectReviewClosed?.();
     }
     triggerRef.current?.focus();
+  };
+  const cancelProjectChangeRequest = () => {
+    if (isConfirmingProjectChange) {
+      return;
+    }
+    cancelProjectChange?.();
+    setOpen(true);
+  };
+  const handleProjectSelected = (project: ProjectIdentity) => {
+    if (manualFallback && project.name !== activeProject?.name) {
+      setUpdatedProject({ ...project, notificationId: ++notificationSequence.current });
+    }
+    props.onProjectSelected?.(project);
+  };
+  const confirmProjectChangeRequest = async () => {
+    const project = await confirmProjectChange?.();
+    if (project) {
+      handleProjectSelected(project);
+    }
   };
   const label = activeProject
     ? `Project: ${activeProject.displayName || activeProject.name}`
@@ -371,6 +405,9 @@ const WorkingProjectSelector: React.FC<Props> = (props) => {
                 props.onProjectSelected?.(project);
                 close();
               } else {
+                if (manualFallback) {
+                  setAddedProjectToReview(project.name);
+                }
                 setAdding(false);
               }
             }}
@@ -378,12 +415,8 @@ const WorkingProjectSelector: React.FC<Props> = (props) => {
         ) : (
           <WorkingProjectModal
             {...props}
-            onProjectSelected={(project) => {
-              if (manualFallback && project.name !== activeProject?.name) {
-                setUpdatedProject({ ...project, notificationId: ++notificationSequence.current });
-              }
-              props.onProjectSelected?.(project);
-            }}
+            projectToReview={addedProjectToReview ?? props.projectToReview}
+            onProjectSelected={handleProjectSelected}
             onClose={close}
             onAddProject={discoverProject && rememberProject ? () => setAdding(true) : undefined}
           />
@@ -420,6 +453,35 @@ const WorkingProjectSelector: React.FC<Props> = (props) => {
           )}
         </AlertGroup>
       )}
+      {pendingProjectChange && (
+        <ContentModal
+          title="Switch projects?"
+          onClose={cancelProjectChangeRequest}
+          variant="small"
+          dataTestId="switch-project-modal"
+          titleIconVariant="warning"
+          contents={pendingProjectChange.description}
+          error={projectChangeError}
+          alertTitle="Unable to switch projects"
+          buttonActions={[
+            {
+              label: 'Continue',
+              onClick: () => void confirmProjectChangeRequest(),
+              variant: 'primary',
+              dataTestId: 'confirm-project-switch',
+              isDisabled: isConfirmingProjectChange,
+              isLoading: isConfirmingProjectChange,
+            },
+            {
+              label: 'Cancel',
+              onClick: cancelProjectChangeRequest,
+              variant: 'link',
+              dataTestId: 'cancel-project-switch',
+              isDisabled: isConfirmingProjectChange,
+            },
+          ]}
+        />
+      )}
     </>
   );
 };
@@ -440,11 +502,21 @@ const WorkingProjectModal: React.FC<
   onAddProject,
 }) => {
   const headingId = React.useId();
-  const { status, projects, activeProject, selectProject } = useWorkingProject();
+  const {
+    status,
+    projects,
+    activeProject,
+    selectProject,
+    requestProjectChange,
+    hasProjectChangeHandler,
+  } = useWorkingProject();
   const isEmptyProjectList = status === WorkingProjectStatusValue.EmptyList;
   const isListingUnavailable = status === WorkingProjectStatusValue.ListingUnavailable;
   const manualFallback = manualProjectMode && isListingUnavailable;
   const showManualEmptyContent = isListingUnavailable && projects.length === 0;
+  const shouldShowEmptyProjectState =
+    isEmptyProjectList ||
+    (status === WorkingProjectStatusValue.RouteInvalid && projects.length === 0);
   const [selecting, setSelecting] = React.useState(false);
   const [hasUserSelectedProject, setHasUserSelectedProject] = React.useState(false);
   const [selectionError, setSelectionError] = React.useState<Error>();
@@ -574,9 +646,18 @@ const WorkingProjectModal: React.FC<
     setSelecting(true);
     setSelectionError(undefined);
     try {
-      await selectProject(selectedProject);
-      onProjectSelected?.(selectedProject);
-      onClose();
+      if (
+        hasProjectChangeHandler &&
+        requestProjectChange &&
+        selectedProject.name !== activeProject?.name
+      ) {
+        await requestProjectChange(selectedProject);
+        onClose();
+      } else {
+        await selectProject(selectedProject);
+        onProjectSelected?.(selectedProject);
+        onClose();
+      }
     } catch (error) {
       setSelectionError(
         error instanceof Error ? error : new Error('Unable to change project. Try again.'),
@@ -588,7 +669,7 @@ const WorkingProjectModal: React.FC<
 
   return (
     <Modal
-      variant={isEmptyProjectList || manualFallback ? 'medium' : 'large'}
+      variant={shouldShowEmptyProjectState || manualFallback ? 'medium' : 'large'}
       isOpen
       onClose={close}
       aria-labelledby={headingId}
@@ -603,7 +684,7 @@ const WorkingProjectModal: React.FC<
             <Alert isInline variant="danger" title="Projects unavailable">
               Unable to load projects. Try again later.
             </Alert>
-          ) : isEmptyProjectList || showManualEmptyContent ? (
+          ) : shouldShowEmptyProjectState || showManualEmptyContent ? (
             <ProjectSelectorEmptyState
               content={emptyProjectContent}
               showManualEmptyContent={showManualEmptyContent}
@@ -848,7 +929,8 @@ const WorkingProjectModal: React.FC<
         </Stack>
       </ModalBody>
       <WorkingProjectSelectorFooter
-        isEmptyProjectList={isEmptyProjectList}
+        isEmptyProjectList={shouldShowEmptyProjectState}
+        showEmptyListClose={typeof emptyListContent === 'string'}
         manualFallback={manualFallback}
         showManualEmptyContent={showManualEmptyContent}
         canSelectProject={canSelectProject}
