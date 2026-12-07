@@ -192,7 +192,7 @@
     "@babel/preset-react": "^7.29.7",
     "@babel/preset-typescript": "^7.29.7",
     "@cypress/code-coverage": "^3.14.7",
-    "@cypress/grep": "^4.1.1",
+    "@cypress/grep": "^7.0.0",
     "@jsdevtools/coverage-istanbul-loader": "^3.0.5",
     "@testing-library/cypress": "^10.1.3",
     "@testing-library/dom": "^9.3.4",
