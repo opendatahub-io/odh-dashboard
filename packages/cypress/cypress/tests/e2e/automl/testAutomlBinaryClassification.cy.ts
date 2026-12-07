@@ -97,6 +97,10 @@ describe('AutoML Binary Classification E2E', { testIsolation: false }, () => {
     'Can interact with results page (leaderboard, model details, download)',
     { tags: ['@AutoML', '@AutoMLRegression', '@Featureflagged'] },
     () => {
+      cy.step('Reset results page state so retries start with default columns and closed modals');
+      automlResultsPage.reload();
+      automlResultsPage.findLeaderboardTable().should('be.visible');
+      automlResultsPage.findManageColumnsModal().should('not.exist');
       verifyAutomlLeaderboardColumns();
       verifyAutomlResultsInteraction('binary');
     },
