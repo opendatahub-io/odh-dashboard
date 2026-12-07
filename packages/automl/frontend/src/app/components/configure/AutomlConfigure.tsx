@@ -376,6 +376,7 @@ function AutomlConfigure({
     error: columnsError,
     resetSchemaCache,
     sample: trainingSample,
+    dataUpdatedAt: trainingSchemaUpdatedAt,
     refetch: refetchTrainingSample,
   } = useS3GetFileSchemaQuery(
     namespace ?? '',
@@ -539,12 +540,16 @@ function AutomlConfigure({
   const hasMatchingTrainingObjectVersion = Boolean(
     trainingSample?.etag && trainingSample.etag === trainingRowCountSnapshot?.etag,
   );
-  const isTrainingRowCountCurrent =
-    trainingSample?.etag && trainingRowCountSnapshot?.etag
-      ? hasMatchingTrainingObjectVersion
-      : true;
-
-  const isTrainingRowCountStale = Boolean(trainingRowCountSnapshot && !isTrainingRowCountCurrent);
+  const isTrainingRowCountCurrent = hasMatchingTrainingObjectVersion;
+  const isTrainingRowCountUnverified = Boolean(
+    trainingRowCountSnapshot && (!trainingSample?.etag || !trainingRowCountSnapshot.etag),
+  );
+  const isTrainingRowCountStale = Boolean(
+    trainingRowCountSnapshot &&
+    !isTrainingRowCountCurrent &&
+    (!isTrainingRowCountUnverified ||
+      trainingRowCountSnapshot.schemaUpdatedAt !== trainingSchemaUpdatedAt),
+  );
 
   // KFP MySQL rejects non-ASCII column names in PipelineRuntimeManifest — hide them from picks.
   const columns = React.useMemo(
@@ -618,6 +623,7 @@ function AutomlConfigure({
     setDatasetNamespace(namespace);
     setConnectionModalGeneration(undefined);
     setSelectedSecret(undefined);
+    setNewConnectionNotLoaded(false);
     setValue('train_data_secret_name', '', { shouldValidate: true });
     setValue('train_data_bucket_name', '', { shouldValidate: true });
   }, [namespace, setValue]);
@@ -1066,7 +1072,8 @@ function AutomlConfigure({
                             !columnsError &&
                             !isFetchingRowCount &&
                             !rowCountError &&
-                            isTrainingRowCountCurrent &&
+                            (isTrainingRowCountCurrent ||
+                              (isTrainingRowCountUnverified && !isTrainingRowCountStale)) &&
                             trainingDataRowCount !== undefined &&
                             trainingSample &&
                             trainingSample.sampleSize > 0 &&
@@ -1074,14 +1081,26 @@ function AutomlConfigure({
                               <StackItem>
                                 <HelperText aria-live="polite">
                                   <HelperTextItem
-                                    variant="success"
-                                    icon={<CheckCircleIcon />}
-                                    data-testid="training-data-load-success"
+                                    variant={isTrainingRowCountCurrent ? 'success' : 'warning'}
+                                    icon={
+                                      isTrainingRowCountCurrent ? (
+                                        <CheckCircleIcon />
+                                      ) : (
+                                        <ExclamationTriangleIcon />
+                                      )
+                                    }
+                                    data-testid={
+                                      isTrainingRowCountCurrent
+                                        ? 'training-data-load-success'
+                                        : 'training-data-row-count-unverified'
+                                    }
                                   >
                                     {!hasMatchingTrainingObjectVersion ? (
                                       <>
-                                        Counted {trainingDataRowCount} data{' '}
-                                        {trainingDataRowCount === 1 ? 'record' : 'records'}.
+                                        Unverified row count: {trainingDataRowCount} data{' '}
+                                        {trainingDataRowCount === 1 ? 'record' : 'records'}. Storage
+                                        did not provide matching object identifiers, so the count
+                                        cannot be verified against the preview.
                                       </>
                                     ) : trainingSample.parseWarnings > 0 ? (
                                       <>

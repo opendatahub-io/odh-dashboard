@@ -725,6 +725,24 @@ describe('AutomlConfigure', () => {
       expect(await screen.findByText('submit backend detail')).toBeInTheDocument();
     });
 
+    it('should clear a missing connection warning when navigating to another project', async () => {
+      mockSecretRefresh.mockResolvedValueOnce([]);
+      const { rerender } = renderComponent();
+      openConnectionModal();
+      await fillConnectionModal();
+      await userEvent.setup().click(screen.getByRole('button', { name: 'Add connection' }));
+      expect(await screen.findByText('Connection added')).toBeInTheDocument();
+      rerender(<AutomlConfigure />);
+      expect(screen.getByText('Connection added')).toBeInTheDocument();
+
+      mockUseParams.mockReturnValue({ namespace: 'other-namespace' });
+      rerender(<AutomlConfigure />);
+      expect(screen.queryByText('Connection added')).not.toBeInTheDocument();
+      expect(
+        screen.queryByText(/The connection was created but could not be loaded/),
+      ).not.toBeInTheDocument();
+    });
+
     it.each([false, true])(
       'should ignore connection refresh results after navigation (round trip: %s)',
       async (roundTrip) => {
@@ -1199,10 +1217,13 @@ describe('AutomlConfigure', () => {
           expect(screen.queryByTestId('training-data-load-success')).not.toBeInTheDocument();
           expect(screen.getByRole('button', { name: 'Refresh row count' })).toBeInTheDocument();
         } else {
-          expect(screen.getByTestId('training-data-load-success')).toHaveTextContent(
-            'Counted 144 data records.',
+          expect(screen.queryByTestId('training-data-load-success')).not.toBeInTheDocument();
+          expect(screen.getByTestId('training-data-row-count-unverified')).toHaveTextContent(
+            'Unverified row count: 144 data records.',
           );
-          expect(screen.getByTestId('training-data-load-success')).not.toHaveTextContent('columns');
+          expect(screen.getByTestId('training-data-row-count-unverified')).toHaveTextContent(
+            'cannot be verified against the preview',
+          );
         }
       },
     );
@@ -1347,7 +1368,7 @@ describe('AutomlConfigure', () => {
       { schemaEtag: 'object-v1', countEtag: undefined },
       { schemaEtag: undefined, countEtag: 'object-v1' },
     ])(
-      'should keep the independent count after a schema refresh without both ETags: %j',
+      'should mark a count unverified and require a recount after a schema refresh without both ETags: %j',
       ({ schemaEtag, countEtag }) => {
         const schemaQuery = {
           data: MOCK_COLUMNS,
@@ -1375,8 +1396,9 @@ describe('AutomlConfigure', () => {
         fireEvent.click(screen.getByTestId('aws-secret-selector-select-secret-1'));
         fireEvent.click(screen.getByTestId('browse-bucket-button'));
         fireEvent.click(screen.getByTestId('file-explorer-select-file'));
-        expect(screen.getByTestId('training-data-load-success')).toHaveTextContent(
-          'Counted 144 data records.',
+        expect(screen.queryByTestId('training-data-load-success')).not.toBeInTheDocument();
+        expect(screen.getByTestId('training-data-row-count-unverified')).toHaveTextContent(
+          'Unverified row count: 144 data records.',
         );
 
         mockuseS3GetFileSchemaQuery.mockReturnValue({
@@ -1384,11 +1406,10 @@ describe('AutomlConfigure', () => {
           dataUpdatedAt: 200,
         } as unknown as ReturnType<typeof useS3GetFileSchemaQuery>);
         rerender(<AutomlConfigure />);
-        expect(screen.getByTestId('training-data-load-success')).toHaveTextContent(
-          'Counted 144 data records.',
-        );
-        expect(screen.getByTestId('training-data-load-success')).not.toHaveTextContent('columns');
-        expect(screen.queryByRole('button', { name: 'Refresh row count' })).not.toBeInTheDocument();
+        expect(screen.queryByTestId('training-data-load-success')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('training-data-row-count-unverified')).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Refresh row count' })).toBeInTheDocument();
+        expect(screen.queryByText(/144 data records/)).not.toBeInTheDocument();
       },
     );
 

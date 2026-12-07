@@ -9,6 +9,7 @@ type RowCountSnapshot = {
   rowCount: number;
   schemaUpdatedAt: number | undefined;
   etag?: string;
+  verification: 'verified' | 'unverified';
 };
 
 const RowCountResponseSchema = z.object({
@@ -42,7 +43,7 @@ export function useS3GetFileRowCountQuery(
   }, [enabled, queryClient, queryKey]);
   return useQuery({
     queryKey,
-    queryFn: async ({ signal }) => {
+    queryFn: async ({ signal }): Promise<RowCountSnapshot> => {
       if (!namespace || !secretName || !key) {
         throw new Error('Select a connection and CSV file to count rows');
       }
@@ -81,7 +82,12 @@ export function useS3GetFileRowCountQuery(
         }
         const { etag } = parsed.data.data;
         if (!sampleEtag || !etag || sampleEtag === etag) {
-          return { rowCount: parsed.data.data.row_count, schemaUpdatedAt, etag };
+          return {
+            rowCount: parsed.data.data.row_count,
+            schemaUpdatedAt,
+            etag,
+            verification: sampleEtag && etag ? 'verified' : 'unverified',
+          };
         }
         if (attempt === 0) {
           const schemaQuery = queryClient

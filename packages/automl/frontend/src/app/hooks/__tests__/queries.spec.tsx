@@ -228,8 +228,40 @@ describe('useS3GetFileRowCountQuery', () => {
       } else {
         await waitFor(() => expect(result.current.count.data?.etag).toBe('v2'));
         expect(result.current.schema.sample?.etag).toBe('v2');
+        expect(result.current.count.data?.verification).toBe('verified');
       }
       expect(global.fetch).toHaveBeenCalledTimes(4);
+    },
+  );
+  it.each([
+    { sampleEtag: undefined, countEtag: undefined },
+    { sampleEtag: 'v1', countEtag: undefined },
+    { sampleEtag: undefined, countEtag: 'v1' },
+    { sampleEtag: 'v1', countEtag: 'v1' },
+  ])(
+    'should verify a count only when both object versions match: %j',
+    async ({ sampleEtag, countEtag }) => {
+      const { Wrapper, queryClient } = createWrapper();
+      queryClient.setQueryData(['files', 'ns', 'secret', 'bucket', 'data.csv'], {
+        columns: [],
+        sampleRows: [],
+        sampleSize: 0,
+        parseWarnings: 0,
+        etag: sampleEtag,
+      });
+      jest.mocked(global.fetch).mockResolvedValueOnce({
+        ok: true,
+        headers: { get: () => null },
+        blob: async () => new Blob([JSON.stringify({ data: { row_count: 144, etag: countEtag } })]),
+      } as unknown as Response);
+      const { result } = renderHook(
+        () => useS3GetFileRowCountQuery('ns', 'secret', 'bucket', 'data.csv'),
+        { wrapper: Wrapper },
+      );
+      await waitFor(() => expect(result.current.data?.rowCount).toBe(144));
+      expect(result.current.data?.verification).toBe(
+        sampleEtag && countEtag ? 'verified' : 'unverified',
+      );
     },
   );
   it('should load the total row count independently of the schema sample', async () => {

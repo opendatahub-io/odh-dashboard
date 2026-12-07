@@ -23,6 +23,37 @@ const props = () => ({
 });
 
 describe('DatasetCompatibilityCheck', () => {
+  it('should draw warning borders on mismatched headers and sample cells only', () => {
+    const input = { ...props(), test: sample('string') };
+    for (const dataset of [input.training, input.test]) {
+      dataset.columns.push({ name: 'matching', type: 'string', task_type: 'binary' });
+      dataset.sampleRows = dataset.sampleRows.map((row) => [...row, 'same']);
+    }
+    render(<DatasetCompatibilityCheck {...input} />);
+    fireEvent.click(screen.getByRole('button', { name: 'View details' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Data preview' }));
+    for (const label of ['Training data preview', 'Test data preview']) {
+      const table = within(screen.getByRole('grid', { name: label }));
+      expect(table.getByRole('columnheader', { name: 'amount' })).toHaveClass(
+        'pf-m-border-left',
+        'automl-m-mismatch',
+      );
+      expect(table.getByRole('cell', { name: 'row-1' })).toHaveClass(
+        'pf-m-border-left',
+        'automl-m-mismatch',
+      );
+      expect(table.getByRole('columnheader', { name: 'matching' })).not.toHaveClass(
+        'automl-m-mismatch',
+      );
+      expect(table.getByRole('columnheader', { name: 'matching' })).not.toHaveClass(
+        'pf-m-border-left',
+      );
+      for (const cell of table.getAllByRole('cell', { name: 'same' })) {
+        expect(cell).not.toHaveClass('pf-m-border-left');
+        expect(cell).not.toHaveClass('automl-m-mismatch');
+      }
+    }
+  });
   it.each(['training', 'test'] as const)(
     'should discard an open comparison when the %s file changes',
     (dataset) => {
