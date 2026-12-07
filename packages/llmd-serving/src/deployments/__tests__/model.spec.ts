@@ -36,11 +36,32 @@ describe('extractModelLocationData', () => {
     'should reject a spec with no model location to extract (baseRefs=%j)',
     (baseRefs) => {
       const model = mockLLMInferenceServiceK8sResource({});
-      model.spec = baseRefs === undefined ? {} : { baseRefs };
+      model.spec = { baseRefs, template: { imagePullSecrets: [{ name: 'runtime-registry' }] } };
 
       expect(() => extractModelLocationData({ model })).toThrow(
         'No model location could be read from this deployment.',
       );
+    },
+  );
+
+  it.each(['hf://org/model', 'oci://registry.example.com/model:v1'])(
+    'should preserve the unannotated %s URI and keep runtime credentials separate',
+    (uri) => {
+      const model = mockLLMInferenceServiceK8sResource({ modelUri: uri });
+      const imagePullSecrets = [{ name: 'runtime-registry' }];
+      model.spec.template = { ...model.spec.template, imagePullSecrets };
+
+      const location = extractModelLocationData({ model });
+      const result = applyModelLocation(model, location);
+
+      expect(location).toMatchObject({ type: ModelLocationType.NEW, fieldValues: { URI: uri } });
+      expect(location.connection).toBeUndefined();
+      expect(result.spec.model?.uri).toBe(uri);
+      expect(result.spec.template?.imagePullSecrets).toEqual(imagePullSecrets);
+      expect(getModelLocationConnectionName(result)).toBeUndefined();
+      expect(validateExtraction({ model, modelServingPlatformId: 'llmd-serving' })).toEqual([
+        'A direct model URI without a connection can be edited in YAML.',
+      ]);
     },
   );
 
@@ -87,8 +108,14 @@ describe('extractModelLocationData', () => {
     const model = mockLLMInferenceServiceK8sResource({});
     delete model.spec.model;
     model.spec.baseRefs = [{ name: 'model-location-preset' }];
+    model.spec.template = {
+      ...model.spec.template,
+      imagePullSecrets: [{ name: 'runtime-registry' }],
+    };
 
-    expect(extractModelLocationData({ model }).fieldValues.URI).toBeUndefined();
+    const location = extractModelLocationData({ model });
+    expect(location.fieldValues.URI).toBeUndefined();
+    expect(location.connection).toBeUndefined();
     expect(validateExtraction({ model, modelServingPlatformId: 'llmd-serving' })).toContain(
       'No connection could be resolved for this deployment.',
     );

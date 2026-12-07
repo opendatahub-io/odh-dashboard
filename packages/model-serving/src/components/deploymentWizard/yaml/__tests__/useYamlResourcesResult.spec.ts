@@ -344,6 +344,7 @@ describe('useFormYamlResources', () => {
   it('should have no yaml snapshot when the editor is seeded from an existing deployment', () => {
     const renderResult = testHook(useFormYamlResources)({ existingDeployment: mockDeployment });
     expect(renderResult.result.current.yamlAtEntry).toBeUndefined();
+    expect(renderResult.result.current.modelAtYamlEntry).toBeUndefined();
   });
 
   it('should snapshot the generated yaml when reinitialized from the form and keep it while editing', () => {
@@ -352,11 +353,13 @@ describe('useFormYamlResources', () => {
       renderResult.result.current.reinitYamlFromResources({ model: mockModel });
     });
     expect(renderResult.result.current.yamlAtEntry).toBe(stringify(mockModel));
+    expect(renderResult.result.current.modelAtYamlEntry).toBe(mockModel);
 
     act(() => {
       renderResult.result.current.setYaml({ yaml: stringify({ ...mockModel, spec: {} }) });
     });
     expect(renderResult.result.current.yamlAtEntry).toBe(stringify(mockModel));
+    expect(renderResult.result.current.modelAtYamlEntry).toBe(mockModel);
     expect(renderResult).hookToHaveUpdateCount(3);
   });
 

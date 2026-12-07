@@ -1,5 +1,8 @@
 import { MetadataAnnotation, type SecretKind } from '@odh-dashboard/k8s-core';
-import { mockConnectionTypeConfigMapObj } from '@odh-dashboard/k8s-core/__mocks__/mockConnectionType';
+import {
+  mockConnectionTypeConfigMapObj,
+  mockOciConnectionType,
+} from '@odh-dashboard/k8s-core/__mocks__/mockConnectionType';
 import { mockCustomSecretK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockSecretK8sResource';
 import type { SecretOps } from '@odh-dashboard/plugin-core';
 import { ModelLocationType, type WizardFormData } from '../../../shared/types/form-data';
@@ -7,41 +10,59 @@ import type { DeployExtension } from '../deploying/useDeployMethod';
 import { deployModel } from '../utils';
 
 describe('deployModel', () => {
-  it.each([false, true])(
-    'should validate an unnamed, unsaved S3 connection before the deployment dry run (connection rejected=%s)',
-    async (rejectConnection) => {
+  it.each([
+    { kind: 'S3', editedYaml: false, rejectConnection: true },
+    { kind: 'S3', editedYaml: false, rejectConnection: false },
+    { kind: 'S3', editedYaml: true, rejectConnection: false },
+    { kind: 'OCI', editedYaml: true, rejectConnection: false },
+  ])(
+    'should validate and keep an unnamed $kind connection (edited YAML=$editedYaml, rejected=$rejectConnection)',
+    async ({ kind, editedYaml, rejectConnection }) => {
+      const isOCI = kind === 'OCI';
+      const uri = isOCI ? 'oci://registry.example.com/model:v1' : '';
       const wizardState = {
         project: { projectName: 'test-project' },
         modelLocationData: {
           data: {
             type: ModelLocationType.NEW,
-            connectionTypeObject: mockConnectionTypeConfigMapObj({
-              name: 's3',
-              fields: [
-                'AWS_ACCESS_KEY_ID',
-                'AWS_SECRET_ACCESS_KEY',
-                'AWS_S3_ENDPOINT',
-                'AWS_S3_BUCKET',
-              ].map((envVar) => ({ type: 'short-text', name: envVar, envVar, properties: {} })),
-            }),
-            fieldValues: {
-              AWS_ACCESS_KEY_ID: 'test-access-key',
-              AWS_SECRET_ACCESS_KEY: 'test-secret-key',
-              AWS_S3_ENDPOINT: 'https://s3.example.com',
-              AWS_S3_BUCKET: 'models',
-            },
-            additionalFields: { modelPath: 'my-model' },
+            connectionTypeObject: isOCI
+              ? mockOciConnectionType()
+              : mockConnectionTypeConfigMapObj({
+                  name: 's3',
+                  fields: [
+                    'AWS_ACCESS_KEY_ID',
+                    'AWS_SECRET_ACCESS_KEY',
+                    'AWS_S3_ENDPOINT',
+                    'AWS_S3_BUCKET',
+                  ].map((envVar) => ({ type: 'short-text', name: envVar, envVar, properties: {} })),
+                }),
+            fieldValues: isOCI
+              ? {
+                  OCI_HOST: 'registry.example.com',
+                  OCI_USERNAME: 'registry-user',
+                  OCI_PASSWORD: 'test-password',
+                }
+              : {
+                  AWS_ACCESS_KEY_ID: 'test-access-key',
+                  AWS_SECRET_ACCESS_KEY: 'test-secret-key',
+                  AWS_S3_ENDPOINT: 'https://s3.example.com',
+                  AWS_S3_BUCKET: 'models',
+                },
+            additionalFields: isOCI ? { modelUri: uri } : { modelPath: 'my-model' },
           },
         },
         createConnectionData: { data: { saveConnection: false } },
         huggingFaceApiKey: { data: { token: '' } },
       } as unknown as WizardFormData['state'];
-      const resource = {
+      const modelAtEntry = {
         apiVersion: 'serving.kserve.io/v1alpha2',
         kind: 'LLMInferenceService',
         metadata: { name: 's3-model', namespace: 'test-project' },
-        spec: { model: { uri: '' } },
+        spec: { model: { uri }, baseRefs: [{ name: 'runtime-config' }] },
       };
+      const resource = editedYaml
+        ? { ...modelAtEntry, spec: { ...modelAtEntry.spec, replicas: 2 } }
+        : modelAtEntry;
       const secretOps: jest.Mocked<SecretOps> = {
         createSecret: jest.fn(async (secret) => {
           if (rejectConnection) {
@@ -74,6 +95,14 @@ describe('deployModel', () => {
         { platform: 'llmd-serving', isActive: true, priority: 0, deploy },
         undefined,
         resource,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        editedYaml ? { modelAtEntry } : undefined,
       );
 
       if (rejectConnection) {
@@ -105,11 +134,19 @@ describe('deployModel', () => {
   );
 
   it.each([undefined, 'yaml-connection'])(
-    'should preserve a submitted connection separately during dry-run preparation: %s',
+    'should preserve a direct form URI or pass a submitted connection separately in the dry run: %s',
     async (connectionName) => {
       const wizardState = {
         project: { projectName: 'test-project' },
-        modelLocationData: { data: undefined },
+        modelLocationData: {
+          data: connectionName
+            ? undefined
+            : {
+                type: ModelLocationType.NEW,
+                fieldValues: { URI: 'hf://org/model' },
+                additionalFields: {},
+              },
+        },
         createConnectionData: { data: {} },
         huggingFaceApiKey: { data: { token: '' } },
       } as unknown as WizardFormData['state'];
@@ -165,15 +202,28 @@ describe('deployModel', () => {
     },
   );
 
-  it.each([ModelLocationType.EXISTING, ModelLocationType.NEW])(
-    'should use an explicit YAML connection instead of the %s form connection',
-    async (formLocationType) => {
+  it.each([
+    { formLocationType: ModelLocationType.EXISTING, connection: 'yaml-connection' },
+    { formLocationType: ModelLocationType.NEW, connection: 'yaml-connection' },
+    { formLocationType: ModelLocationType.EXISTING, connection: undefined },
+    { formLocationType: ModelLocationType.NEW, connection: undefined },
+    { formLocationType: ModelLocationType.NEW, connection: undefined, useBaseRef: true },
+    {
+      formLocationType: ModelLocationType.NEW,
+      connection: undefined,
+      useBaseRef: true,
+      isUnnamed: true,
+    },
+  ])(
+    'should use the submitted YAML (connection=$connection, baseRef=$useBaseRef) instead of $formLocationType form data (unnamed=$isUnnamed)',
+    async ({ formLocationType, connection, useBaseRef, isUnnamed }) => {
+      const formConnection = isUnnamed ? undefined : 'form-connection';
       const wizardState = {
         project: { projectName: 'test-project' },
         modelLocationData: {
           data: {
             type: formLocationType,
-            connection: 'form-connection',
+            connection: formConnection,
             fieldValues: { URI: 'https://example.com/form' },
             additionalFields: {},
           },
@@ -187,10 +237,36 @@ describe('deployModel', () => {
         metadata: {
           name: 'yaml-model',
           namespace: 'test-project',
-          annotations: { [MetadataAnnotation.ConnectionName]: 'yaml-connection' },
+          ...(connection && { annotations: { [MetadataAnnotation.ConnectionName]: connection } }),
         },
-        spec: { model: { uri: '' } },
+        spec: useBaseRef
+          ? { baseRefs: [{ name: 'model-config' }] }
+          : { model: { uri: connection ? '' : 'hf://org/model' } },
       };
+      const modelAtEntry = {
+        ...resource,
+        metadata: {
+          ...resource.metadata,
+          annotations: formConnection
+            ? { [MetadataAnnotation.ConnectionName]: formConnection }
+            : undefined,
+        },
+        spec: { model: { uri: '' }, baseRefs: [{ name: 'runtime-config' }] },
+      };
+      const existingDeployment =
+        useBaseRef && !isUnnamed
+          ? {
+              modelServingPlatformId: 'llmd-serving',
+              model: {
+                ...resource,
+                metadata: {
+                  ...resource.metadata,
+                  annotations: { [MetadataAnnotation.ConnectionName]: 'form-connection' },
+                },
+                spec: { model: { uri: 's3://bucket/old-model' } },
+              },
+            }
+          : undefined;
       const secretOps: jest.Mocked<SecretOps> = {
         createSecret: jest.fn(),
         getSecret: jest.fn(),
@@ -207,9 +283,9 @@ describe('deployModel', () => {
         wizardState,
         {},
         secretOps,
-        'form-connection',
+        formConnection,
         { platform: 'llmd-serving', isActive: true, priority: 0, deploy },
-        undefined,
+        existingDeployment,
         resource,
         undefined,
         undefined,
@@ -218,19 +294,17 @@ describe('deployModel', () => {
         undefined,
         undefined,
         undefined,
-        { preferSubmittedConnection: true },
+        { modelAtEntry },
       );
 
       const [dryRun, submission] = deploy.mock.calls;
       expect(dryRun[7]).toBe(true);
       expect(submission[7]).toBe(false);
       for (const args of [dryRun, submission]) {
-        expect(args[8]).toBe('yaml-connection');
+        expect(args[8]).toBe(connection);
         expect(args[4]).toEqual(resource);
       }
-      expect(secretOps.createSecret).not.toHaveBeenCalled();
-      expect(secretOps.getSecret).not.toHaveBeenCalled();
-      expect(secretOps.deleteSecret).not.toHaveBeenCalled();
+      Object.values(secretOps).forEach((operation) => expect(operation).not.toHaveBeenCalled());
     },
   );
 
@@ -306,7 +380,7 @@ describe('deployModel', () => {
         undefined,
         undefined,
         undefined,
-        { preferSubmittedConnection: formLocationType === ModelLocationType.EXISTING },
+        formLocationType === ModelLocationType.EXISTING ? {} : undefined,
       );
 
       expect(secretOps.createSecret).not.toHaveBeenCalled();
@@ -331,7 +405,11 @@ describe('deployModel', () => {
     },
   );
 
-  describe.each(['Form', 'YAML'])('%s direct PVC edits', (source) => {
+  describe.each([
+    { source: 'Form', uri: 'pvc://models/weights', location: 'PVC location' },
+    { source: 'YAML', uri: 'pvc://models/weights', location: 'PVC location' },
+    { source: 'YAML', uri: 'hf://org/model', location: 'model URI' },
+  ])('$source edits to a direct $location', ({ source, uri, location }) => {
     it.each([
       { name: 'saved S3', owned: false, previousUri: 's3://previous-bucket/model' },
       { name: 'deployment-owned S3', owned: true, previousUri: 's3://previous-bucket/model' },
@@ -345,7 +423,6 @@ describe('deployModel', () => {
     ])(
       'should reject a $name connection before any submit calls',
       async ({ owned, previousUri }) => {
-        const uri = 'pvc://models/weights';
         const previousConnection = mockCustomSecretK8sResource({
           name: owned ? 'deployment-connection' : 'saved-connection',
           namespace: 'test-project',
@@ -423,15 +500,15 @@ describe('deployModel', () => {
             resource,
             undefined,
             undefined,
-            undefined,
+            fromYaml && owned,
             undefined,
             undefined,
             runPreDeploy,
             runPostDeploy,
-            { preferSubmittedConnection: fromYaml },
+            fromYaml ? { modelAtEntry: existingDeployment.model } : undefined,
           ),
         ).rejects.toThrow(
-          'This deployment uses a model connection and cannot be saved with a direct PVC location. Create a new deployment to use the PVC directly.',
+          `This deployment uses a model connection and cannot be saved with a direct ${location}.`,
         );
 
         Object.values(secretOps).forEach((operation) => expect(operation).not.toHaveBeenCalled());

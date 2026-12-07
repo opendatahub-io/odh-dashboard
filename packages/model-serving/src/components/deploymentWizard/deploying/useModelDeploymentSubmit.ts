@@ -6,7 +6,7 @@ import { useWizardFieldPreDeploy } from './useWizardFieldPreDeploy';
 import { useWizardFieldPostDeploy } from './useWizardFieldPostDeploy';
 import { ModelDeploymentWizardValidation } from '../useDeploymentWizardValidation';
 import { useWizardFieldApply } from '../useWizardFieldApply';
-import { deployModel, getConnectionSecret } from '../utils';
+import { deployModel, getConnectionSecret, type YamlSubmissionSource } from '../utils';
 import { Deployment } from '../../../../extension-points';
 import {
   DeploymentAssemblyResources,
@@ -34,6 +34,7 @@ export const useModelDeploymentSubmit = (
   initialWizardData?: InitialWizardFormData,
   existingDeployment?: Deployment,
   yamlErrors?: Error[],
+  yamlSource?: YamlSubmissionSource,
 ): {
   onSave: (overwrite?: boolean) => Promise<void>;
   onOverwrite?: () => Promise<void>;
@@ -134,7 +135,7 @@ export const useModelDeploymentSubmit = (
           applyAllFieldDataFn,
           runPreDeploy,
           runPostDeploy,
-          { preferSubmittedConnection: viewMode === 'yaml-edit' },
+          yamlSource,
         );
 
         try {
@@ -161,6 +162,7 @@ export const useModelDeploymentSubmit = (
       externalData,
       validation.isAllValid,
       yamlErrors,
+      yamlSource,
       resources.model,
       resources.server,
       isReady,

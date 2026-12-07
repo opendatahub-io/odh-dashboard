@@ -1,8 +1,13 @@
 import React from 'react';
 import { setupDefaults } from '@odh-dashboard/k8s-core';
 import { useDashboardNamespace } from '@odh-dashboard/plugin-core';
+import { SupportedArea } from '@odh-dashboard/plugin-core/areas';
 import useFetch, { NotReadyError } from '@odh-dashboard/ui-core/hooks/useFetch';
-import { getExternalRouteFromDeployment, getTokenAuthenticationFromDeployment } from './utils';
+import {
+  getExternalRouteFromDeployment,
+  getTokenAuthenticationFromDeployment,
+  hasDirectModelUri,
+} from './utils';
 import { useWizardFieldExtractors } from './useWizardFieldExtractors';
 import { type InitialWizardFormData } from '../../shared/types/form-data';
 import { type Deployment, type ExtractionResult } from '../../../extension-points';
@@ -178,6 +183,8 @@ export const useExtractFormDataFromDeployment = (
       const hardwareProfileResult =
         formDataExtension?.properties.extractHardwareProfileConfig(deployment);
       const replicasResult = formDataExtension?.properties.extractReplicas(deployment);
+      const modelLocationData =
+        formDataExtension?.properties.extractModelLocationData(deployment) ?? undefined;
 
       const formData: InitialWizardFormData = {
         modelTypeField:
@@ -202,8 +209,11 @@ export const useExtractFormDataFromDeployment = (
         numReplicas: replicasResult?.data ?? undefined,
 
         // Extract model location data (where the model is stored)
-        modelLocationData:
-          formDataExtension?.properties.extractModelLocationData(deployment) ?? undefined,
+        modelLocationData,
+        ...(deployment.modelServingPlatformId === SupportedArea.LLMD_SERVING &&
+          hasDirectModelUri(modelLocationData) && {
+            createConnectionData: { saveConnection: false },
+          }),
 
         // Determine if external route is enabled for this deployment
         externalRoute: getExternalRouteFromDeployment(deployment),

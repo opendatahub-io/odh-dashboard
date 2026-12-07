@@ -233,11 +233,7 @@ export const extractModelLocationData = (deployment: {
     };
   }
 
-  // Older deployments may only have the OCI connection recorded as an image pull Secret.
-  const imagePullSecretName = deployment.model.spec.template?.imagePullSecrets?.[0]?.name;
-  const connectionName =
-    getModelLocationConnectionName(deployment.model) ||
-    (typeof imagePullSecretName === 'string' ? imagePullSecretName.trim() || undefined : undefined);
+  const connectionName = getModelLocationConnectionName(deployment.model);
 
   if (
     !deployment.model.spec.model &&
@@ -260,7 +256,7 @@ export const extractModelLocationData = (deployment: {
 
   return {
     type: ModelLocationType.NEW,
-    fieldValues: { URI: uri },
+    fieldValues: uri ? { URI: uri } : {},
     additionalFields,
   };
 };
