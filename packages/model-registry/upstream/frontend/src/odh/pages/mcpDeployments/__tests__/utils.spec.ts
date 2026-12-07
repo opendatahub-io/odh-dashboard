@@ -290,10 +290,13 @@ describe('getStatusSortWeight', () => {
   });
 
   it('should give highest weight (last) to success statuses', () => {
-    expect(getStatusSortWeight(createReadyConditions())).toBe(3);
+    expect(getStatusSortWeight(createReadyConditions())).toBe(4);
   });
 
-  it('should give the neutral status the same weight as success', () => {
+  it('should place the neutral status before success', () => {
     expect(getStatusSortWeight(mockAuthRequiredConditions())).toBe(3);
+    expect(getStatusSortWeight(mockAuthRequiredConditions())).toBeLessThan(
+      getStatusSortWeight(createReadyConditions()),
+    );
   });
 });

@@ -2,6 +2,7 @@ import {
   McpConditionStatus,
   McpConditionType,
   McpAvailableReason,
+  McpVerifiedReason,
 } from '~/odh/types/mcpDeploymentTypes';
 import {
   getCondition,
@@ -237,11 +238,13 @@ describe('getMcpServerPhase', () => {
       });
     });
 
-    it('should return running with the Verified condition when Verified is reported without Available', () => {
-      expect(getMcpServerPhase([accepted, verified])).toEqual({
-        phase: McpServerPhase.RUNNING,
-        condition: verified,
-      });
+    it('should return unknown when Verified is True without Available', () => {
+      expect(getMcpServerPhase([accepted, verified])).toEqual({ phase: McpServerPhase.UNKNOWN });
+    });
+
+    it('should return unknown when Verified is True with reason AuthSkipped without Available', () => {
+      const authSkipped = mockMcpVerifiedCondition({ reason: McpVerifiedReason.AUTH_SKIPPED });
+      expect(getMcpServerPhase([accepted, authSkipped])).toEqual({ phase: McpServerPhase.UNKNOWN });
     });
 
     it('should return initializing for a server its gateway has not registered when Verified is not reported', () => {

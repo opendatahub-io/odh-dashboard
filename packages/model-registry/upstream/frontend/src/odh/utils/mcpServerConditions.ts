@@ -103,10 +103,10 @@ export const getMcpServerPhase = (conditions: McpDeploymentCondition[]): McpServ
   if (verified?.status === McpConditionStatus.FALSE) {
     return { phase: McpServerPhase.HANDSHAKE_FAILED, condition: verified };
   }
-  if (verified && isConditionTrue(verified)) {
+  if (available && isConditionTrue(available) && verified && isConditionTrue(verified)) {
     return verified.reason === McpVerifiedReason.AUTH_SKIPPED
       ? { phase: McpServerPhase.RUNNING_UNVERIFIED, condition: verified }
-      : { phase: McpServerPhase.RUNNING, condition: available ?? verified };
+      : { phase: McpServerPhase.RUNNING, condition: available };
   }
   if (available) {
     return { phase: McpServerPhase.HANDSHAKE_PENDING };

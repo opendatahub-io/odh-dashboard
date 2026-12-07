@@ -106,7 +106,7 @@ const STATUS_SORT_WEIGHTS: Record<McpDeploymentStatusInfo['status'], number> = {
   warning: 1,
   info: 2,
   neutral: 3,
-  success: 3,
+  success: 4,
 };
 
 export const getStatusSortWeight = (conditions: McpDeploymentCondition[]): number =>
