@@ -342,13 +342,15 @@ func UpsertSecret(
 	if desired.Labels != nil {
 		labels = desired.Labels
 	}
-	patch := map[string]interface{}{
-		"metadata": map[string]interface{}{
-			"annotations":     stringMapMergePatch(current.Annotations, annotations),
-			"labels":          stringMapMergePatch(current.Labels, labels),
-			"resourceVersion": current.ResourceVersion,
-		},
+	metadataPatch := map[string]interface{}{
+		"annotations":     stringMapMergePatch(current.Annotations, annotations),
+		"labels":          stringMapMergePatch(current.Labels, labels),
+		"resourceVersion": current.ResourceVersion,
 	}
+	if desired.OwnerReferences != nil {
+		metadataPatch["ownerReferences"] = desired.OwnerReferences
+	}
+	patch := map[string]interface{}{"metadata": metadataPatch}
 	if desired.Type != "" {
 		patch["type"] = desired.Type
 	}

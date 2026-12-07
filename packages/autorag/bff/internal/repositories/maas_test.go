@@ -915,6 +915,93 @@ func TestRollbackJournalRestoresMissingGeneratedSecretFromSnapshot(t *testing.T)
 	assert.Equal(t, "b2xkLWtleS12YWx1ZQ==", createdData["MAAS_API_KEY"])
 }
 
+func TestRollbackJournalDoesNotRestoreRevokedPreviousKey(t *testing.T) {
+	current := &v1.Secret{ObjectMeta: metav1.ObjectMeta{
+		Name:            SubscriptionSecretName("enterprise"),
+		Namespace:       "ns",
+		ResourceVersion: "7",
+		Annotations: map[string]string{
+			maasGeneratedAnnotation:          maasGeneratedValue,
+			maasSubscriptionAnnotation:       "enterprise",
+			maasKeyIDAnnotation:              "new-key",
+			maasRevokedKeysAnnotation:        `["old-key"]`,
+			maasRollbackPendingAnnotation:    "new-key",
+			maasPendingRevocationsAnnotation: `["old-key"]`,
+		},
+	}}
+	snapshot := &v1.Secret{ObjectMeta: metav1.ObjectMeta{
+		Name:            SubscriptionRollbackSnapshotName("enterprise"),
+		Namespace:       "ns",
+		ResourceVersion: "5",
+		Annotations: map[string]string{
+			maasGeneratedAnnotation:        maasGeneratedValue,
+			maasSubscriptionAnnotation:     "enterprise",
+			maasKeyIDAnnotation:            "old-key",
+			maasRollbackSnapshotAnnotation: maasRollbackSnapshotValue,
+		},
+	}}
+	patchCalled := false
+	deleteCalled := false
+	revokeCalled := false
+	k8s := &mockK8sService{
+		getSecretFn: func(_ context.Context, _, name string) (*v1.Secret, error) {
+			if name == current.Name {
+				return current.DeepCopy(), nil
+			}
+			return snapshot.DeepCopy(), nil
+		},
+		patchResourceFn: func(
+			_context context.Context,
+			_gvr schema.GroupVersionResource,
+			_,
+			_ string,
+			_ types.PatchType,
+			_ []byte,
+		) (*unstructured.Unstructured, error) {
+			patchCalled = true
+			return nil, nil
+		},
+		deleteResourceWithVersionFn: func(
+			_context context.Context,
+			_gvr schema.GroupVersionResource,
+			_,
+			name,
+			resourceVersion string,
+		) error {
+			assert.Equal(t, snapshot.Name, name)
+			assert.Equal(t, snapshot.ResourceVersion, resourceVersion)
+			deleteCalled = true
+			return nil
+		},
+	}
+	repo := NewMaaSRepositoryWithBFF(
+		slog.Default(),
+		&mockMaaSClient{},
+		k8s,
+		nil,
+		&mockMaaSBFFClient{
+			revokeKeyFn: func(string) error {
+				revokeCalled = true
+				return nil
+			},
+		},
+	)
+
+	recovered, err := repo.connection.recoverRollbackRecord(context.Background(), maasLifecycleRecord{
+		Namespace:        "ns",
+		SubscriptionName: "enterprise",
+		SecretName:       current.Name,
+		NewKeyID:         "new-key",
+		SnapshotName:     snapshot.Name,
+		State:            maasLifecycleStateRollback,
+	})
+	require.NoError(t, err)
+	assert.True(t, recovered)
+	assert.True(t, deleteCalled)
+	assert.False(t, patchCalled)
+	assert.False(t, revokeCalled)
+}
+
 func TestPrepareSubscriptionSecretRejectsGeneratedSecretWithoutMatchingOwnership(t *testing.T) {
 	repo := NewMaaSRepositoryWithBFF(
 		slog.Default(),
@@ -1100,6 +1187,65 @@ func TestRetryPendingRevocations(t *testing.T) {
 	updated := repo.retryPendingRevocations(context.Background(), current)
 	assert.Equal(t, 1, revokeCalls)
 	assert.NotContains(t, updated.Annotations, maasPendingRevocationsAnnotation)
+	assert.Equal(t, `["old-key"]`, updated.Annotations[maasRevokedKeysAnnotation])
+}
+
+func TestRetryPendingRevocationsPreservesConcurrentPendingKeys(t *testing.T) {
+	current := &v1.Secret{ObjectMeta: metav1.ObjectMeta{
+		Name:            SubscriptionSecretName("enterprise"),
+		Namespace:       "ns",
+		ResourceVersion: "7",
+		Annotations: map[string]string{
+			maasGeneratedAnnotation:          maasGeneratedValue,
+			maasSubscriptionAnnotation:       "enterprise",
+			maasKeyIDAnnotation:              "new-key",
+			maasPendingRevocationsAnnotation: `["old-key"]`,
+		},
+	}}
+	patchCalls := 0
+	k8s := &mockK8sService{
+		getSecretFn: func(context.Context, string, string) (*v1.Secret, error) {
+			refreshed := current.DeepCopy()
+			refreshed.ResourceVersion = "8"
+			refreshed.Annotations[maasPendingRevocationsAnnotation] = `["old-key","concurrent-key"]`
+			return refreshed, nil
+		},
+		patchResourceFn: func(
+			_context context.Context,
+			_gvr schema.GroupVersionResource,
+			_,
+			_ string,
+			_ types.PatchType,
+			data []byte,
+		) (*unstructured.Unstructured, error) {
+			patchCalls++
+			var patch map[string]interface{}
+			require.NoError(t, json.Unmarshal(data, &patch))
+			if patchCalls == 1 {
+				return nil, kubernetes.ErrConflict
+			}
+			annotations := patch["metadata"].(map[string]interface{})["annotations"].(map[string]interface{})
+			assert.Equal(t, `["concurrent-key"]`, annotations[maasPendingRevocationsAnnotation])
+			assert.Equal(t, `["old-key"]`, annotations[maasRevokedKeysAnnotation])
+			return &unstructured.Unstructured{Object: map[string]interface{}{
+				"metadata": map[string]interface{}{"resourceVersion": "9"},
+			}}, nil
+		},
+	}
+	repo := NewMaaSRepositoryWithBFF(
+		slog.Default(),
+		&mockMaaSClient{},
+		k8s,
+		nil,
+		&mockMaaSBFFClient{
+			revokeKeyFn: func(string) error { return nil },
+		},
+	)
+
+	updated := repo.connection.retryPendingRevocations(context.Background(), current)
+	require.NotNil(t, updated)
+	assert.Equal(t, 2, patchCalls)
+	assert.Equal(t, `["concurrent-key"]`, updated.Annotations[maasPendingRevocationsAnnotation])
 	assert.Equal(t, `["old-key"]`, updated.Annotations[maasRevokedKeysAnnotation])
 }
 

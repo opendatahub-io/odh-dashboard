@@ -151,6 +151,7 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
   );
   const [isSourceSelectOpen, setIsSourceSelectOpen] = React.useState(false);
   const [isConnectionModalOpen, setIsConnectionModalOpen] = React.useState(false);
+  const [isModelRequirementsOpen, setIsModelRequirementsOpen] = React.useState(false);
   const hasOpenedRef = React.useRef(false);
   const sourceInitializedRef = React.useRef(false);
   const hasSourceRequirement = namespace !== undefined;
@@ -171,10 +172,28 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
     () => manualSecrets.filter((secret) => secret.generatedBy !== 'autorag'),
     [manualSecrets],
   );
+
+  React.useEffect(() => {
+    if (!isModelRequirementsOpen) {
+      return undefined;
+    }
+    const handleDocumentKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      setIsModelRequirementsOpen(false);
+    };
+    document.addEventListener('keydown', handleDocumentKeyDown, true);
+    return () => document.removeEventListener('keydown', handleDocumentKeyDown, true);
+  }, [isModelRequirementsOpen]);
   const subscriptionsReady =
     !subscriptionsLoading &&
     !subscriptionsError &&
     (subscriptionsLoaded || subscriptions.length > 0);
+  const manualAccessListReady =
+    !connectionsLoading && !connectionsError && (connectionsLoaded || manualSecrets.length > 0);
 
   const unavailableGeneratedSources = React.useMemo<MaaSSubscriptionSource[]>(() => {
     const sources = new Map<string, MaaSSubscriptionSource>();
@@ -248,8 +267,6 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
     const values = getValues();
     const persistedSubscriptionName = values.maas_subscription.trim();
     const persistedSecretName = values.maas_secret_name.trim();
-    const connectionsReady =
-      !connectionsLoading && !connectionsError && (connectionsLoaded || manualSecrets.length > 0);
     let currentSource: MaaSModelAccessSource | undefined;
 
     if (persistedSubscriptionName) {
@@ -271,7 +288,7 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
     } else if (persistedSecretName) {
       // Manual connections do not depend on subscription discovery. Restore
       // them as soon as their own list is available.
-      if (!connectionsReady) {
+      if (!manualAccessListReady) {
         return;
       }
       const persistedSecret = manualSecrets.find((secret) => secret.name === persistedSecretName);
@@ -324,6 +341,7 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
     connectionsLoaded,
     connectionsError,
     connectionsLoading,
+    manualAccessListReady,
   ]);
 
   React.useEffect(() => {
@@ -354,15 +372,22 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
     subscriptions.length > 0;
   const subscriptionAccessListNotReady =
     activeSource?.kind === 'subscription' && hasSubscriptionAccessListState && !subscriptionsReady;
+  const hasManualAccessListState =
+    connectionsLoaded ||
+    connectionsLoading ||
+    Boolean(connectionsError) ||
+    manualSecrets.length > 0;
+  // Manual fallback remains independent of subscription discovery, but a selected manual
+  // connection cannot be saved against a stale or failed connection list.
+  const manualAccessListNotReady =
+    activeSource?.kind === 'secret' && hasManualAccessListState && !manualAccessListReady;
   const sourceIsMissingFromAccessList =
     Boolean(activeSource) &&
     ((activeSource?.kind === 'subscription' &&
       subscriptionsReady &&
       !subscriptions.some((subscription) => subscription.name === activeSource.name)) ||
       (activeSource?.kind === 'secret' &&
-        connectionsLoaded &&
-        !connectionsLoading &&
-        !connectionsError &&
+        manualAccessListReady &&
         !manualSecretsForDropdown.some((secret) => secret.name === activeSource.name)));
   const sourceIsUnavailable =
     (activeSource?.kind === 'subscription' && activeSource.unavailable === true) ||
@@ -375,6 +400,7 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
     sourceIsRequiredAndMissing ||
     sourceIsUnavailable ||
     subscriptionAccessListNotReady ||
+    manualAccessListNotReady ||
     (hasSourceRequirement && (!modelsLoaded || modelsFetching)) ||
     Boolean(modelsError);
 
@@ -466,6 +492,12 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
       isOpen={isOpen}
       onClose={closeWithoutSaving}
       onEscapePress={(event) => {
+        if (isModelRequirementsOpen) {
+          event.preventDefault();
+          event.stopPropagation();
+          setIsModelRequirementsOpen(false);
+          return;
+        }
         if (isConnectionModalOpen) {
           event.preventDefault();
           event.stopPropagation();
@@ -498,6 +530,9 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
               bodyContent={<ModelAccessHelpContent />}
               aria-label="Model requirements"
               maxWidth="30rem"
+              isVisible={isModelRequirementsOpen}
+              shouldOpen={() => setIsModelRequirementsOpen(true)}
+              shouldClose={() => setIsModelRequirementsOpen(false)}
             >
               <Button variant="link" isInline data-testid="model-requirements-help">
                 Learn about model requirements

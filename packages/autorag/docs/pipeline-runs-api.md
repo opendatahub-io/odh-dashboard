@@ -42,7 +42,7 @@ This endpoint requires authentication via the standard authentication method con
 - `disabled`: No authentication (for development/testing only)
 
 **Authorization:**
-The endpoint enforces RBAC authorization checks to verify that the authenticated user has permission to list DSPipelineApplications in the requested namespace.
+The endpoint enforces RBAC authorization checks to verify that the authenticated user has permission to list DSPipelineApplications in the requested namespace. Subscription-backed pipeline creation additionally requires namespace-scoped access to the generated MaaS Secret (`get`, `create`, `patch`, and `delete`), the `autorag-maas-lifecycle` ConfigMap (`create`, `get`, `patch`, and `delete`), and the subscription Lease (`get`, `create`, and `patch`). See the [MaaS model endpoint lifecycle guidance](../bff/docs/maas-models-endpoint.md#subscription-source) for the user-token Role prerequisite.
 
 ## Parameters
 
@@ -427,6 +427,29 @@ curl -X POST "http://localhost:4000/api/v1/pipeline-runs?namespace=my-namespace"
     "optimization_metric": "overall_score"
   }'
 ```
+
+### Subscription-backed Request Example
+
+Use `maas_subscription` instead of `maas_secret_name` when the BFF should create or rotate the namespace-scoped 24-hour MaaS credential Secret:
+
+```bash
+curl -X POST "http://localhost:4000/api/v1/pipeline-runs?namespace=my-namespace" \
+  -H "kubeflow-userid: user@example.com" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "display_name": "subscription-backed-run",
+    "test_data_secret_name": "minio-secret",
+    "test_data_bucket_name": "autorag",
+    "test_data_key": "test_data.json",
+    "input_data_secret_name": "minio-secret",
+    "input_data_bucket_name": "autorag",
+    "input_data_keys": ["documents/"],
+    "maas_subscription": "enterprise-subscription",
+    "db_secret_name": "database-secret"
+  }'
+```
+
+The response keeps the existing pipeline-run contract. AutoRAG resolves `maas_subscription` to its generated Secret internally; callers do not supply or receive the MaaS API key through this endpoint.
 
 ### Response Format
 

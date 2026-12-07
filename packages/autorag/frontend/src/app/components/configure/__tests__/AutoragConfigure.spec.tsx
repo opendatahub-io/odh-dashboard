@@ -719,6 +719,57 @@ describe('AutoragConfigure', () => {
       });
     });
 
+    it('should keep a generated Secret persisted until a background subscription refresh settles', async () => {
+      mockUseMaaSSubscriptionsQuery.mockReturnValue({
+        data: {
+          subscriptions: [
+            {
+              name: 'enterprise',
+              displayName: 'Enterprise',
+              secretName: 'maas-secret',
+            },
+          ],
+        },
+        isLoading: false,
+        isFetching: true,
+        isError: false,
+        isSuccess: true,
+      } as unknown as ReturnType<typeof useMaaSSubscriptionsQuery>);
+      mockUseSecretsQuery.mockReturnValue({
+        data: [
+          {
+            uuid: 'maas-secret',
+            name: 'maas-secret',
+            type: 'maas',
+            generatedBy: 'autorag',
+            maasSubscription: 'enterprise',
+          },
+        ],
+        isLoading: false,
+        isFetching: false,
+        isError: false,
+        refetch: jest.fn().mockResolvedValue({ data: [] }),
+      } as unknown as ReturnType<typeof useSecretsQuery>);
+
+      renderWithInitialValues(
+        {
+          maas_secret_name: 'maas-secret',
+          generation_models: ['available-generation'],
+          embedding_models: ['available-embedding'],
+        },
+        undefined,
+        true,
+      );
+
+      await waitFor(() => {
+        expect(getLatestFormValues().maas_subscription).toBe('');
+        expect(getLatestFormValues().maas_secret_name).toBe('maas-secret');
+      });
+      expect(mockUseMaaSModelsQuery).not.toHaveBeenCalledWith('test-namespace', {
+        subscription: 'enterprise',
+      });
+    });
+
     it('should keep a generated Secret unresolved while the subscription lookup is stale', async () => {
       mockUseMaaSSubscriptionsQuery.mockReturnValue({
         data: {

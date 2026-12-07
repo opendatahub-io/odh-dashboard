@@ -543,6 +543,12 @@ func TestUpsertSecret(t *testing.T) {
 				ObjectMeta: metav1.ObjectMeta{
 					Name:        "generated-secret",
 					Annotations: map[string]string{"owner": "autorag"},
+					OwnerReferences: []metav1.OwnerReference{{
+						APIVersion: "v1",
+						Kind:       "ConfigMap",
+						Name:       "autorag-maas-lifecycle",
+						UID:        "journal-uid",
+					}},
 				},
 				Type:       v1.SecretTypeOpaque,
 				StringData: map[string]string{"MAAS_API_KEY": "new-key"},
@@ -565,6 +571,14 @@ func TestUpsertSecret(t *testing.T) {
 		}
 		if metadata["labels"].(map[string]interface{})["managed"] != "true" {
 			t.Fatalf("existing labels were not preserved: %v", metadata["labels"])
+		}
+		ownerReferences, found := metadata["ownerReferences"].([]interface{})
+		if !found || len(ownerReferences) != 1 {
+			t.Fatalf("owner references were not included in the update patch: %v", metadata)
+		}
+		ownerReference := ownerReferences[0].(map[string]interface{})
+		if ownerReference["name"] != "autorag-maas-lifecycle" || ownerReference["uid"] != "journal-uid" {
+			t.Fatalf("owner reference = %v", ownerReference)
 		}
 		if metadata["annotations"].(map[string]interface{})["owner"] != "autorag" {
 			t.Fatalf("annotations = %v, want owner annotation", metadata["annotations"])

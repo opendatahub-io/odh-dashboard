@@ -1338,6 +1338,46 @@ func (r *SubscriptionMaaSService) recoverRollbackRecord(
 		)
 	}
 
+	snapshotKeyID := snapshot.Annotations[maasKeyIDAnnotation]
+	previousKeyRevoked := containsKeyID(
+		snapshot.Annotations,
+		maasRevokedKeysAnnotation,
+		snapshotKeyID,
+	)
+	if current != nil {
+		previousKeyRevoked =
+			previousKeyRevoked ||
+				containsKeyID(current.Annotations, maasRevokedKeysAnnotation, snapshotKeyID)
+	}
+	if previousKeyRevoked {
+		if current == nil {
+			return false, fmt.Errorf(
+				"%w: rollback snapshot %q contains a revoked key",
+				ErrMaaSLifecycleRecoveryPending,
+				record.SnapshotName,
+			)
+		}
+		if snapshotErr := r.deleteRollbackSnapshot(
+			ctx,
+			record.Namespace,
+			record.SubscriptionName,
+			record.SnapshotName,
+		); snapshotErr != nil {
+			_ = r.appendLifecycleRecord(ctx, maasLifecycleRecord{
+				Namespace:        record.Namespace,
+				SubscriptionName: record.SubscriptionName,
+				SecretName:       record.SecretName,
+				NewKeyID:         record.NewKeyID,
+				SnapshotName:     record.SnapshotName,
+				State:            maasLifecycleStateSnapshotCleanup,
+			})
+			return false, nil
+		}
+		// The live generated Secret already has the only known usable key. Do not
+		// restore a snapshot whose previous credential is known to be revoked.
+		return true, nil
+	}
+
 	if current == nil {
 		restored := snapshot.DeepCopy()
 		restored.Name = record.SecretName
@@ -1742,31 +1782,26 @@ func (r *SubscriptionMaaSService) retryPendingRevocations(ctx context.Context, s
 	if len(pending) == 0 {
 		return secret
 	}
-	remaining := make([]string, 0, len(pending))
-	revoked := keyIDsFromAnnotation(secret.Annotations, maasRevokedKeysAnnotation)
+	revokedByThisAttempt := make([]string, 0, len(pending))
 	changed := false
 	for _, keyID := range pending {
 		if err := r.maasBFFClient.RevokeAPIKey(ctx, keyID); err != nil {
-			remaining = append(remaining, keyID)
 			continue
 		}
-		revoked = appendKeyID(revoked, keyID)
+		revokedByThisAttempt = appendKeyID(revokedByThisAttempt, keyID)
 		_ = r.removeLifecycleRecord(ctx, secret.Namespace, keyID)
 		changed = true
 	}
 	if !changed {
 		return secret
 	}
-	annotations := cloneAnnotations(secret.Annotations)
-	setKeyIDsAnnotation(annotations, maasPendingRevocationsAnnotation, remaining)
-	setKeyIDsAnnotation(annotations, maasRevokedKeysAnnotation, revoked)
 	expectedUID := secret.UID
 	expectedSubscription := secret.Annotations[maasSubscriptionAnnotation]
 	expectedKeyID := secret.Annotations[maasKeyIDAnnotation]
-	updated, err := r.patchSecretAnnotationsWithRetry(
+	updated, err := r.patchPendingRevocationAnnotationsWithRetry(
 		ctx,
 		secret,
-		annotations,
+		revokedByThisAttempt,
 		func(refreshed *v1.Secret) bool {
 			return refreshed.UID == expectedUID &&
 				refreshed.Annotations[maasGeneratedAnnotation] == maasGeneratedValue &&
@@ -1779,6 +1814,43 @@ func (r *SubscriptionMaaSService) retryPendingRevocations(ctx context.Context, s
 		return secret
 	}
 	return updated
+}
+
+func (r *SubscriptionMaaSService) patchPendingRevocationAnnotationsWithRetry(
+	ctx context.Context,
+	secret *v1.Secret,
+	revokedKeyIDs []string,
+	validate func(*v1.Secret) bool,
+) (*v1.Secret, error) {
+	current := secret
+	for attempt := 0; attempt < 3; attempt++ {
+		annotations := cloneAnnotations(current.Annotations)
+		pending := keyIDsFromAnnotation(annotations, maasPendingRevocationsAnnotation)
+		revoked := keyIDsFromAnnotation(annotations, maasRevokedKeysAnnotation)
+		for _, keyID := range revokedKeyIDs {
+			pending = removeKeyID(pending, keyID)
+			revoked = appendKeyID(revoked, keyID)
+		}
+		setKeyIDsAnnotation(annotations, maasPendingRevocationsAnnotation, pending)
+		setKeyIDsAnnotation(annotations, maasRevokedKeysAnnotation, revoked)
+
+		updated, err := r.patchSecretAnnotations(ctx, current, annotations)
+		if err == nil {
+			return updated, nil
+		}
+		if !errors.Is(err, kubernetes.ErrConflict) {
+			return nil, err
+		}
+		refreshed, getErr := r.k8sService.GetSecret(ctx, current.Namespace, current.Name)
+		if getErr != nil || refreshed == nil {
+			return nil, err
+		}
+		if validate != nil && !validate(refreshed) {
+			return nil, fmt.Errorf("%w: generated MaaS Secret identity changed during annotation update", ErrMaaSSecretCollision)
+		}
+		current = refreshed
+	}
+	return nil, fmt.Errorf("failed to patch pending MaaS revocations after resource conflicts")
 }
 
 func (r *SubscriptionMaaSService) updateKeyLifecycleAnnotation(

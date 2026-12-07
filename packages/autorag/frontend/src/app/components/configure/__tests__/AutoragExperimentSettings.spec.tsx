@@ -246,6 +246,25 @@ describe('AutoragExperimentSettings', () => {
       expect(screen.getByRole('button', { name: 'Copy tool-calling command' })).toBeInTheDocument();
     });
 
+    it('should close model requirements help without closing the tear sheet', async () => {
+      const user = userEvent.setup();
+      renderComponent({ namespace: 'test-namespace' });
+
+      await user.click(screen.getByTestId('model-requirements-help'));
+      expect(
+        await screen.findByText(
+          '--enable-auto-tool-choice --tool-call-parser=<model_compatible_parser>',
+        ),
+      ).toBeInTheDocument();
+
+      await user.keyboard('{Escape}');
+
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
+      expect(
+        screen.getByText('--enable-auto-tool-choice --tool-call-parser=<model_compatible_parser>'),
+      ).not.toBeVisible();
+    });
+
     it('should render Save and Cancel buttons', () => {
       renderComponent();
       expect(screen.getByTestId('experiment-settings-save')).toBeInTheDocument();
@@ -404,6 +423,58 @@ describe('AutoragExperimentSettings', () => {
           ],
           subscriptionsLoaded: true,
           subscriptionsError: new Error('subscriptions unavailable'),
+          models: [
+            { id: 'generation-model', ready: true },
+            { id: 'embedding-model', ready: true },
+          ],
+          modelsLoaded: true,
+        },
+        {
+          defaultValues: {
+            generation_models: ['generation-model'],
+            embedding_models: ['embedding-model'],
+          },
+        },
+      );
+
+      expect(screen.getByTestId('experiment-settings-save')).toBeDisabled();
+      expect(screen.queryByTestId('autorag-source-missing-helper')).not.toBeInTheDocument();
+    });
+
+    it('should block a selected manual connection during a background refresh', () => {
+      renderComponent(
+        {
+          namespace: 'test-namespace',
+          source: { kind: 'secret', name: 'manual-maas', label: 'Manual MaaS' },
+          manualSecrets: [{ uuid: 'manual-1', name: 'manual-maas', type: 'maas' }],
+          connectionsLoaded: true,
+          connectionsLoading: true,
+          models: [
+            { id: 'generation-model', ready: true },
+            { id: 'embedding-model', ready: true },
+          ],
+          modelsLoaded: true,
+        },
+        {
+          defaultValues: {
+            generation_models: ['generation-model'],
+            embedding_models: ['embedding-model'],
+          },
+        },
+      );
+
+      expect(screen.getByTestId('experiment-settings-save')).toBeDisabled();
+      expect(screen.queryByTestId('autorag-source-missing-helper')).not.toBeInTheDocument();
+    });
+
+    it('should block a selected manual connection after an access-list error', () => {
+      renderComponent(
+        {
+          namespace: 'test-namespace',
+          source: { kind: 'secret', name: 'manual-maas', label: 'Manual MaaS' },
+          manualSecrets: [{ uuid: 'manual-1', name: 'manual-maas', type: 'maas' }],
+          connectionsLoaded: true,
+          connectionsError: new Error('connections unavailable'),
           models: [
             { id: 'generation-model', ready: true },
             { id: 'embedding-model', ready: true },
@@ -1054,17 +1125,18 @@ describe('AutoragExperimentSettings', () => {
         },
         {
           defaultValues: {
-            maas_secret_name: 'maas-secret',
-            generation_models: ['draft-generation'],
-            embedding_models: ['draft-embedding'],
+            generation_models: [],
+            embedding_models: [],
           },
         },
       );
 
+      expect(latestForm.getValues('maas_secret_name')).toBe('');
       await user.click(screen.getByTestId('autorag-model-access-select'));
       const manualOption = screen.getByTestId('autorag-secret-option-maas-secret');
       expect(manualOption).toBeInTheDocument();
       await user.click(manualOption.querySelector('button') ?? manualOption);
+      await user.click(screen.getByTestId('draft-both-models'));
       await user.click(screen.getByTestId('experiment-settings-save'));
 
       expect(latestForm.getValues('maas_secret_name')).toBe('maas-secret');

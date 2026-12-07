@@ -58,7 +58,7 @@ make run LOG_LEVEL=DEBUG
 | Flag                            | Env Var                        | Description                                                                                                        |
 | ------------------------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
 | `-port`                         | `PORT`                         | Listen port (default 4000)                                                                                         |
-| `-deployment-mode`              | `DEPLOYMENT_MODE`              | `standalone` or `integrated` (default `standalone`)                                                                |
+| `-deployment-mode`              | `DEPLOYMENT_MODE`              | `standalone`, `kubeflow`, or `federated` (default `standalone`)                                                    |
 | `-dev-mode`                     | `DEV_MODE`                     | Enables relaxed behaviors (namespaces listing, etc.)                                                               |
 | `-mock-k8s-client`              | `MOCK_K8S_CLIENT`              | Use in‑memory stub for namespace/user resolution                                                                   |
 | `-mock-maas-client`             | `MOCK_MAAS_CLIENT`             | Use mock client for MaaS model discovery (avoids external MaaS calls)                                              |
@@ -169,6 +169,12 @@ curl -i -H "kubeflow-userid: user@example.com" "localhost:4000/api/v1/pipeline-r
 curl -i -X POST -H "kubeflow-userid: user@example.com" -H "Content-Type: application/json" \
   "localhost:4000/api/v1/pipeline-runs?namespace=test-namespace" \
   -d '{"display_name":"test-run","test_data_secret_name":"s","test_data_bucket_name":"b","test_data_key":"k","input_data_secret_name":"s","input_data_bucket_name":"b","input_data_keys":["k"],"maas_secret_name":"maas","db_secret_name":"database"}'
+
+# Create a subscription-backed pipeline run. This requires the user lifecycle
+# Role and namespace Secret permissions described above.
+curl -i -X POST -H "kubeflow-userid: user@example.com" -H "Content-Type: application/json" \
+  "localhost:4000/api/v1/pipeline-runs?namespace=test-namespace" \
+  -d '{"display_name":"subscription-run","test_data_secret_name":"s","test_data_bucket_name":"b","test_data_key":"k","input_data_secret_name":"s","input_data_bucket_name":"b","input_data_keys":["k"],"maas_subscription":"enterprise","db_secret_name":"database"}'
 ```
 
 ### Responses endpoint (`POST /api/v1/responses`)

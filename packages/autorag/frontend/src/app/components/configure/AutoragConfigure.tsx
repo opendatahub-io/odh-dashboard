@@ -292,7 +292,10 @@ function AutoragConfigure({
         ?.filter(isGeneratedMaaSSecret)
         .find((secret) => secret.name === maasSecretName);
       if (generatedSecret?.maasSubscription) {
-        if (isReconfigure && !subscriptionAccessListReady) {
+        // A persisted generated Secret is migrated to a subscription only after the
+        // current subscription refresh settles. Cached metadata must not rewrite the
+        // reconfigure form before the refreshed access list verifies that source.
+        if (isReconfigure && (subscriptionsLoading || !subscriptionAccessListReady)) {
           return undefined;
         }
         const recoveredSubscription = maasSubscriptionsQuery.data?.subscriptions.find(
@@ -332,6 +335,7 @@ function AutoragConfigure({
     isReconfigure,
     manualAccessListReady,
     subscriptionAccessListReady,
+    subscriptionsLoading,
   ]);
   const sourceForModels = isExperimentSettingsOpen ? maasPreviewSource : committedMaaSSource;
   const sourceForModelsUnavailable =
