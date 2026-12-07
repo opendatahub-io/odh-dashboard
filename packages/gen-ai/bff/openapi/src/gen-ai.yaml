@@ -4777,14 +4777,20 @@ components:
             # OGX Server:
             #    - Your OGX instance must be running and accessible
             #    - Set the OGX_URL variable to the base URL of your OGX server
+            #    - Set the OGX_API_KEY variable to the API key your OGX instance expects.
+            #      The default works when auth is disabled; replace it if your instance
+            #      requires a key.
             #
             # Model Configuration:
-            #    - The selected model (e.g., "llama3.2:3b") must be available in your OGX deployment.
+            #    - The selected model (e.g., "llama3.2:3b") must be registered in your OGX
+            #      deployment. The script resolves the model name against your instance's
+            #      registry automatically; see client.models.list() for the registered ids.
             #
             # Tools (MCP Integration):
             #    - Any tools used must be properly pre-configured in your OGX setup.
 
             OGX_URL = ""
+            OGX_API_KEY = "unused"  # API key for your OGX instance — replace if it requires one
             # Client configuration — adjust these if you experience timeouts with RAG or large file uploads.
             # timeout: Maximum seconds to wait for a response (default: 600s / 10 minutes).
             # max_retries: Number of automatic retries on transient errors (default: 2).
@@ -4804,7 +4810,31 @@ components:
             import os
             from openai import OpenAI
 
-            client = OpenAI(base_url=f"{OGX_URL}/v1", api_key="unused", max_retries=MAX_RETRIES, timeout=REQUEST_TIMEOUT)
+            client = OpenAI(
+                base_url=f"{OGX_URL}/v1",
+                api_key=OGX_API_KEY,
+                max_retries=MAX_RETRIES,
+                timeout=REQUEST_TIMEOUT,
+            )
+
+            # OGX identifies models as "<provider_id>/<model_id>" (e.g. "my-vllm/<model>").
+            # The model name above is the bare model id — resolve it against your OGX
+            # instance's registry so it works regardless of the provider you registered
+            # the model under. See client.models.list() for the available models.
+            _available_models = [m.id for m in client.models.list()]
+            if model_name not in _available_models:
+                _matching_models = [m for m in _available_models if m.endswith("/" + model_name)]
+                if not _matching_models:
+                    raise SystemExit(
+                        f"Model '{model_name}' is not registered on your OGX instance. "
+                        "Run client.models.list() to see available models and set model_name accordingly."
+                    )
+                if len(_matching_models) > 1:
+                    raise SystemExit(
+                        f"Model '{model_name}' matches multiple registered models: "
+                        f"{', '.join(_matching_models)}. Set model_name to the exact id."
+                    )
+                model_name = _matching_models[0]
 
             # Create vector store
             vector_store = client.vector_stores.create(

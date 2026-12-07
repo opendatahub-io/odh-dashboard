@@ -146,16 +146,20 @@ client = OpenAI(
 # The model name above is the bare model id — resolve it against your OGX
 # instance's registry so it works regardless of the provider you registered
 # the model under. See client.models.list() for the available models.
-_matching_models = [
-    m.id for m in client.models.list()
-    if m.id == model_name or m.id.endswith("/" + model_name)
-]
-if not _matching_models:
-    raise SystemExit(
-        f"Model '{model_name}' is not registered on your OGX instance. "
-        "Run client.models.list() to see available models and set model_name accordingly."
-    )
-model_name = _matching_models[0]
+_available_models = [m.id for m in client.models.list()]
+if model_name not in _available_models:
+    _matching_models = [m for m in _available_models if m.endswith("/" + model_name)]
+    if not _matching_models:
+        raise SystemExit(
+            f"Model '{model_name}' is not registered on your OGX instance. "
+            "Run client.models.list() to see available models and set model_name accordingly."
+        )
+    if len(_matching_models) > 1:
+        raise SystemExit(
+            f"Model '{model_name}' matches multiple registered models: "
+            f"{', '.join(_matching_models)}. Set model_name to the exact id."
+        )
+    model_name = _matching_models[0]
 {{- if .ASRModel }}
 
 # --- Audio Transcription ---

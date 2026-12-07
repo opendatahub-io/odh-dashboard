@@ -1092,8 +1092,11 @@ func TestGeneratePythonCodeNeutralAuth(t *testing.T) {
 	assert.NotContains(t, code, "X-OGX-Provider-Data")
 	assert.NotContains(t, code, "passthrough_api_key")
 	assert.NotContains(t, code, "genai-bff-proxy")
-	// The script resolves the bare model id against the user's OGX registry
+	// The script resolves the bare model id against the user's OGX registry:
+	// exact match wins, a single suffix match resolves, ambiguity errors.
 	assert.Contains(t, code, "client.models.list()")
-	assert.Contains(t, code, `m.id == model_name or m.id.endswith("/" + model_name)`)
+	assert.Contains(t, code, "if model_name not in _available_models:")
+	assert.Contains(t, code, `m.endswith("/" + model_name)`)
 	assert.Contains(t, code, "is not registered on your OGX instance")
+	assert.Contains(t, code, "matches multiple registered models")
 }
