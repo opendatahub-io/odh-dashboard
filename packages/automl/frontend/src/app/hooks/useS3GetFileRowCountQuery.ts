@@ -100,7 +100,9 @@ export function useS3GetFileRowCountQuery(
       throw new Error('The file changed while its rows were being counted. Retry row count.');
     },
     enabled: enabled && Boolean(namespace && secretName && key),
-    // Match the schema query: returning to the form reuses the selected file snapshot.
+    // Always run the schema/count refresh on reactivation, including in standalone mode.
+    staleTime: 0,
+    // Returning to the form reuses the selected file snapshot until activation or an explicit retry.
     refetchOnMount: false,
     retry: false,
   });

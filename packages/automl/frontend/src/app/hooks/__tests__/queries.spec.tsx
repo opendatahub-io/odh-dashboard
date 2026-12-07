@@ -102,6 +102,58 @@ describe('useS3GetFileRowCountQuery', () => {
     expect(result.current.schema.schemaRevision).toBeGreaterThan(countedRevision ?? 0);
     expect(result.current.count.data?.schemaRevision).toBe(countedRevision);
   });
+  it.each([false, true])(
+    'should refresh a fresh standalone count and schema on reactivation (offline: %s)',
+    async (offline) => {
+      let version = 'original';
+      let rowCount = 144;
+      jest.mocked(global.fetch).mockImplementation(async (url) => {
+        const counting = typeof url === 'string' && url.includes('view=row-count');
+        const data = counting
+          ? { row_count: rowCount, etag: version }
+          : { columns: [{ name: version, type: 'string', task_type: 'binary' }], etag: version };
+        return {
+          ok: true,
+          headers: { get: () => null },
+          blob: async () => new Blob([JSON.stringify({ data })]),
+        } as unknown as Response;
+      });
+      const { Wrapper, queryClient } = createWrapper();
+      queryClient.setDefaultOptions({ queries: { retry: false, staleTime: 30000 } });
+      const { result, rerender } = renderHook(
+        ({ automatic }) => ({
+          schema: useS3GetFileSchemaQuery('ns', 'secret', 'bucket', 'data.csv'),
+          count: useS3GetFileRowCountQuery('ns', 'secret', 'bucket', 'data.csv', automatic),
+        }),
+        { initialProps: { automatic: true }, wrapper: Wrapper },
+      );
+      await waitFor(() => expect(result.current.count.data?.rowCount).toBe(144));
+      expect(result.current.schema.sample?.etag).toBe('original');
+      expect(result.current.count.data?.etag).toBe('original');
+      expect(global.fetch).toHaveBeenCalledTimes(2);
+      rerender({ automatic: false });
+      version = 'replacement';
+      rowCount = 250;
+      if (offline) {
+        onlineManager.setOnline(false);
+      }
+      rerender({ automatic: true });
+      // Cached matching ETags must not be presented as a completed verification.
+      expect(result.current.count.isFetching || result.current.count.isPaused).toBe(true);
+      if (offline) {
+        expect(result.current.count.isPaused).toBe(true);
+        expect(global.fetch).toHaveBeenCalledTimes(2);
+        await act(async () => onlineManager.setOnline(true));
+      }
+      await waitFor(() => expect(result.current.count.data?.rowCount).toBe(250));
+      expect(result.current.schema.data[0]?.name).toBe('replacement');
+      expect(result.current.schema.sample?.etag).toBe('replacement');
+      expect(result.current.count.data?.etag).toBe('replacement');
+      expect(result.current.count.data?.schemaRevision).toBe(result.current.schema.schemaRevision);
+      expect(global.fetch).toHaveBeenCalledTimes(4);
+    },
+  );
+
   it('should await a required schema refresh that pauses after counting is activated', async () => {
     jest.mocked(global.fetch).mockImplementation(
       async (url) =>

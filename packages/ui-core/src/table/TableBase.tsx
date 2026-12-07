@@ -136,6 +136,7 @@ const TableBase = <T,>({
 
   const pagination = (variant: 'top' | 'bottom') => (
     <Pagination
+      className={!showBottomPagination && variant === 'top' ? 'pf-m-display-full' : undefined}
       isCompact={enablePagination === 'compact'}
       {...(!disableItemCount && { itemCount })}
       perPage={perPage}
