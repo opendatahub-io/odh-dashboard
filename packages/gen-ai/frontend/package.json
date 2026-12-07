@@ -4,7 +4,7 @@
   "description": "Gen AI",
   "license": "MIT",
   "private": true,
-  "packageManager": "npm@11.8.0",
+  "packageManager": "npm@11.21.3",
   "overrides": {
     "axios": "^1.16.1",
     "csstype": "3.2.3",
