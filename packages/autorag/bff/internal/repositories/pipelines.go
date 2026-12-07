@@ -386,9 +386,10 @@ func (r *PipelinesRepository) isManaged(run pipelines.PipelineRun, discovered ma
 }
 
 // toManagedRun converts the autox-core canonical run into the BFF's public contract.
-// PipelineVersionReference, RuntimeConfig, RuntimeStatus, ErrorInfo, RunDetails,
-// TaskDetail, and ChildTask are shared type aliases (see models/pipelines.go), so
-// those fields carry over directly with no field-by-field copying.
+// PipelineVersionReference, RuntimeConfig, RuntimeStatus, ErrorInfo, and PipelineTask
+// are shared type aliases (see models/pipelines.go), so those fields carry over
+// directly with no field-by-field copying. Task status is tasks from GetRun view=FULL.
+// run_details.task_details is not forwarded.
 func toManagedRun(run *pipelines.PipelineRun, pipelineType string) models.PipelineRun {
 	return models.PipelineRun{
 		RunID:                    run.RunID,
@@ -406,7 +407,7 @@ func toManagedRun(run *pipelines.PipelineRun, pipelineType string) models.Pipeli
 		PipelineSpec:             run.PipelineSpec,
 		StateHistory:             run.StateHistory,
 		Error:                    run.Error,
-		RunDetails:               run.RunDetails,
+		Tasks:                    run.Tasks,
 		PipelineType:             pipelineType,
 	}
 }

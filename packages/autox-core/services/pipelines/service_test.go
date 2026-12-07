@@ -18,6 +18,7 @@ import (
 type mockPipelineClient struct {
 	createPipelineRunFn     func(ctx context.Context, baseURL string, input *CreatePipelineRunInput) (*PipelineRun, error)
 	getPipelineRunFn        func(ctx context.Context, baseURL string, runID string) (*PipelineRun, error)
+	getPipelineRunFullFn    func(ctx context.Context, baseURL string, runID string) (*PipelineRun, error)
 	listPipelineRunsFn      func(ctx context.Context, baseURL string, params *ListRunsParams) (*PipelineRunResponse, error)
 	terminateRunFn          func(ctx context.Context, baseURL string, runID string) error
 	retryRunFn              func(ctx context.Context, baseURL string, runID string) error
@@ -34,6 +35,12 @@ func (m *mockPipelineClient) CreatePipelineRun(ctx context.Context, baseURL stri
 }
 func (m *mockPipelineClient) GetPipelineRun(ctx context.Context, baseURL string, runID string) (*PipelineRun, error) {
 	return m.getPipelineRunFn(ctx, baseURL, runID)
+}
+func (m *mockPipelineClient) GetPipelineRunFull(ctx context.Context, baseURL string, runID string) (*PipelineRun, error) {
+	if m.getPipelineRunFullFn != nil {
+		return m.getPipelineRunFullFn(ctx, baseURL, runID)
+	}
+	return &PipelineRun{RunID: runID}, nil
 }
 func (m *mockPipelineClient) ListPipelineRuns(ctx context.Context, baseURL string, params *ListRunsParams) (*PipelineRunResponse, error) {
 	return m.listPipelineRunsFn(ctx, baseURL, params)
@@ -531,6 +538,45 @@ func TestService_GetPipelineRunWithSpec(t *testing.T) {
 		}
 		if run.PipelineSpec != nil {
 			t.Error("expected nil PipelineSpec when no version ref")
+		}
+	})
+
+	t.Run("merges tasks from the full view and keeps the version reference", func(t *testing.T) {
+		client := &mockPipelineClient{
+			getPipelineRunFn: func(ctx context.Context, baseURL string, runID string) (*PipelineRun, error) {
+				return &PipelineRun{
+					RunID: "r1",
+					PipelineVersionReference: &PipelineVersionReference{
+						PipelineID:        "p1",
+						PipelineVersionID: "v1",
+					},
+				}, nil
+			},
+			getPipelineRunFullFn: func(ctx context.Context, baseURL string, runID string) (*PipelineRun, error) {
+				return &PipelineRun{
+					RunID: "r1",
+					Tasks: []PipelineTask{{
+						TaskID: "task-1",
+						Name:   "publish-component-stage-map",
+						State:  RunStateSucceeded,
+					}},
+				}, nil
+			},
+			getPipelineVersionFn: func(ctx context.Context, baseURL string, pipelineID, versionID string) (*PipelineVersion, error) {
+				return &PipelineVersion{PipelineSpec: []byte(`{"root":{}}`)}, nil
+			},
+		}
+		svc := newTestServiceWithMock(client)
+
+		run, err := svc.GetPipelineRunWithSpec(testCtx(), "test-ns", "r1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if run.PipelineVersionReference == nil || run.PipelineVersionReference.PipelineID != "p1" {
+			t.Fatalf("reference = %+v", run.PipelineVersionReference)
+		}
+		if len(run.Tasks) != 1 || run.Tasks[0].Name != "publish-component-stage-map" {
+			t.Fatalf("tasks = %+v", run.Tasks)
 		}
 	})
 

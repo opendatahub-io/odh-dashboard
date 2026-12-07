@@ -38,6 +38,11 @@ export type PipelineSpec = PipelineSpecVariable;
 export type PipelineRunTaskDetail = {
   run_id?: string;
   task_id: string;
+  /**
+   * Pipeline spec task name from KFP `tasks[].name`.
+   * Artifact directories are `{root}/{run id}/{name}/`.
+   */
+  name?: string;
   display_name?: string;
   create_time?: string;
   start_time?: string;
@@ -45,6 +50,7 @@ export type PipelineRunTaskDetail = {
   state?: string;
   state_history?: PipelineRunStateHistoryEntry[];
   execution_id?: string;
+  parent_task_id?: string;
   child_tasks?: { pod_name?: string; task_id?: string }[];
   error?: PipelineRunError;
 };
@@ -77,6 +83,8 @@ export type PipelineRun<TParams = Record<string, unknown>> = {
   error?: PipelineRunError;
   state_history?: PipelineRunStateHistoryEntry[];
   run_details?: PipelineRunDetails;
+  /** KFP v2beta1 tasks from GetRun view=FULL. Replaces run_details.task_details. */
+  tasks?: PipelineRunTaskDetail[];
 };
 
 /** Response shape from BFF pipeline-runs API. Exported for hooks/tables that need pagination. */

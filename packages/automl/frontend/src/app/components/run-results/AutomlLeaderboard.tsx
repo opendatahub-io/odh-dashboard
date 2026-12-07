@@ -37,7 +37,11 @@ import {
   RunInProgress,
 } from '@odh-dashboard/autox-core/ui/components/feature';
 import { ManageColumnsModal } from '@odh-dashboard/autox-core/ui/components/primitive';
-import { findFirstFailedTaskKey, useTaskExecutorError } from '@odh-dashboard/autox-core/ui/hooks';
+import {
+  findFirstFailedTaskKey,
+  pipelineRunTasks,
+  useTaskExecutorError,
+} from '@odh-dashboard/autox-core/ui/hooks';
 import { useAutomlResultsContext, type AutomlModel } from '~/app/context/AutomlResultsContext';
 import { useAutomlOutputDir } from '~/app/hooks/useAutomlOutputDir';
 import emptyStateImage from '~/app/bgimages/empty-state.svg';
@@ -464,7 +468,7 @@ function AutomlLeaderboard({
     () =>
       isRunFailed && Object.keys(models).length === 0
         ? findFirstFailedTaskKey(
-            pipelineRun.run_details?.task_details ?? [],
+            pipelineRunTasks(pipelineRun),
             componentStageMap?.components.map((component) => component.id) ?? [],
             rootDir,
           )

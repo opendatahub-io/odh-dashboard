@@ -398,19 +398,17 @@ describe('getStageMapDetails', () => {
         display_name: 'Test Run',
         state: 'FAILED',
         created_at: '2025-01-17T00:00:00Z',
-        run_details: {
-          task_details: [
-            {
-              run_id: 'run-123',
-              task_id: 'automl-data-loader',
-              display_name: 'automl-data-loader',
-              create_time: '2025-01-17T00:00:00Z',
-              start_time: '2026-06-04T17:49:19.232065Z',
-              end_time: '2026-06-04T17:49:40.232065Z',
-              state: 'FAILED',
-            },
-          ],
-        },
+        tasks: [
+          {
+            run_id: 'run-123',
+            task_id: 'automl-data-loader',
+            display_name: 'automl-data-loader',
+            create_time: '2025-01-17T00:00:00Z',
+            start_time: '2026-06-04T17:49:19.232065Z',
+            end_time: '2026-06-04T17:49:40.232065Z',
+            state: 'FAILED',
+          },
+        ],
       } as never,
       undefined,
       'pending',
@@ -488,19 +486,17 @@ describe('getStageMapDetails', () => {
         display_name: 'Test Run',
         state: 'FAILED',
         created_at: '2025-01-17T00:00:00Z',
-        run_details: {
-          task_details: [
-            {
-              run_id: 'run-123',
-              task_id: 'automl-data-loader',
-              display_name: 'automl-data-loader',
-              create_time: '2025-01-17T00:00:00Z',
-              start_time: '2026-06-04T17:49:19.232065Z',
-              end_time: '2026-06-04T17:49:40.232065Z',
-              state: 'FAILED',
-            },
-          ],
-        },
+        tasks: [
+          {
+            run_id: 'run-123',
+            task_id: 'automl-data-loader',
+            display_name: 'automl-data-loader',
+            create_time: '2025-01-17T00:00:00Z',
+            start_time: '2026-06-04T17:49:19.232065Z',
+            end_time: '2026-06-04T17:49:40.232065Z',
+            state: 'FAILED',
+          },
+        ],
       } as never,
       undefined,
       'failed',
@@ -541,25 +537,23 @@ describe('getStageMapDetails', () => {
       display_name: 'Test Run',
       state: 'FAILED',
       created_at: '2024-09-15T18:35:00Z',
-      run_details: {
-        task_details: [
-          {
-            task_id: 'automl-data-loader',
-            display_name: 'automl-data-loader',
-            create_time: '2024-09-15T18:35:00Z',
-            start_time: '2024-09-15T18:35:10Z',
-            end_time: '2024-10-05T18:37:51Z',
-            state: 'FAILED',
-            state_history: [
-              { state: 'RUNNING', update_time: '2024-09-15T18:35:10Z' },
-              { state: 'FAILED', update_time: '2024-09-15T18:40:00Z' },
-              { state: 'PENDING', update_time: '2024-10-05T18:35:55Z' },
-              { state: 'RUNNING', update_time: '2024-10-05T18:36:01Z' },
-              { state: 'FAILED', update_time: '2024-10-05T18:37:51Z' },
-            ],
-          },
-        ],
-      },
+      tasks: [
+        {
+          task_id: 'automl-data-loader',
+          display_name: 'automl-data-loader',
+          create_time: '2024-09-15T18:35:00Z',
+          start_time: '2024-09-15T18:35:10Z',
+          end_time: '2024-10-05T18:37:51Z',
+          state: 'FAILED',
+          state_history: [
+            { state: 'RUNNING', update_time: '2024-09-15T18:35:10Z' },
+            { state: 'FAILED', update_time: '2024-09-15T18:40:00Z' },
+            { state: 'PENDING', update_time: '2024-10-05T18:35:55Z' },
+            { state: 'RUNNING', update_time: '2024-10-05T18:36:01Z' },
+            { state: 'FAILED', update_time: '2024-10-05T18:37:51Z' },
+          ],
+        },
+      ],
     } as never;
     const parsed = parseStageMapNodeId('automl_data_loader__prepare_data');
     const details = getStageMapDetails(parsed!, stageMap, pipelineRun, undefined, 'failed');
@@ -593,18 +587,16 @@ describe('getStageMapDetails', () => {
         display_name: 'Test Run',
         state: 'FAILED',
         created_at: '2025-01-17T00:00:00Z',
-        run_details: {
-          task_details: [
-            {
-              run_id: 'run-123',
-              task_id: 'automl-data-loader',
-              display_name: 'automl-data-loader',
-              create_time: '2025-01-17T00:00:00Z',
-              end_time: '2026-06-04T17:49:40.232065Z',
-              state: 'FAILED',
-            },
-          ],
-        },
+        tasks: [
+          {
+            run_id: 'run-123',
+            task_id: 'automl-data-loader',
+            display_name: 'automl-data-loader',
+            create_time: '2025-01-17T00:00:00Z',
+            end_time: '2026-06-04T17:49:40.232065Z',
+            state: 'FAILED',
+          },
+        ],
       } as never,
       undefined,
       'failed',
@@ -655,18 +647,16 @@ describe('getStageMapDetails', () => {
         display_name: 'Test Run',
         state: 'RUNNING',
         created_at: '2025-01-17T00:00:00Z',
-        run_details: {
-          task_details: [
-            {
-              run_id: 'run-123',
-              task_id: 'automl-data-loader',
-              display_name: 'automl-data-loader',
-              create_time: '2025-01-17T00:00:00Z',
-              start_time: '2026-06-04T17:49:35.232065Z',
-              state: 'RUNNING',
-            },
-          ],
-        },
+        tasks: [
+          {
+            run_id: 'run-123',
+            task_id: 'automl-data-loader',
+            display_name: 'automl-data-loader',
+            create_time: '2025-01-17T00:00:00Z',
+            start_time: '2026-06-04T17:49:35.232065Z',
+            state: 'RUNNING',
+          },
+        ],
       } as never,
       undefined,
       'active',
@@ -702,19 +692,17 @@ describe('getStageMapDetails', () => {
       state: 'FAILED',
       created_at: '2025-01-17T00:00:00Z',
       finished_at: '2026-06-04T17:49:40.232065Z',
-      run_details: {
-        task_details: [
-          {
-            run_id: 'run-123',
-            task_id: 'automl-data-loader',
-            display_name: 'automl-data-loader',
-            create_time: '2025-01-17T00:00:00Z',
-            start_time: '2026-06-04T17:49:19.232065Z',
-            end_time: '2026-06-04T17:49:40.232065Z',
-            state: 'FAILED',
-          },
-        ],
-      },
+      tasks: [
+        {
+          run_id: 'run-123',
+          task_id: 'automl-data-loader',
+          display_name: 'automl-data-loader',
+          create_time: '2025-01-17T00:00:00Z',
+          start_time: '2026-06-04T17:49:19.232065Z',
+          end_time: '2026-06-04T17:49:40.232065Z',
+          state: 'FAILED',
+        },
+      ],
     } as never;
     const details = getStageMapDetails(parsed!, stageMap, pipelineRun, undefined, 'failed');
 

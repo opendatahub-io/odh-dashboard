@@ -9,6 +9,8 @@ import {
   isKfpDriverTaskName,
   isKfpSystemTaskName,
   matchesComponentTaskName,
+  runDetailsFromTasks,
+  taskIdentityNames,
 } from '../taskMatching';
 
 const task = (overrides: Partial<PipelineRunTaskDetail>): PipelineRunTaskDetail => ({
@@ -289,5 +291,60 @@ describe('findTaskDirPrefix', () => {
       undefined,
     );
     expect(findTaskDirPrefix([], ['documents-discovery'])).toBe(undefined);
+  });
+});
+
+describe('taskIdentityNames', () => {
+  it('should put the spec task name ahead of a runtime task id', () => {
+    expect(
+      taskIdentityNames({
+        task_id: '8f3c2a10-1b2c-4d5e-9f00-aabbccddeeff',
+        name: 'documents-discovery',
+      }),
+    ).toEqual(['documents-discovery', '8f3c2a10-1b2c-4d5e-9f00-aabbccddeeff']);
+  });
+});
+
+describe('runDetailsFromTasks', () => {
+  it('should fill display_name and start_time from the spec task name and create_time', () => {
+    expect(
+      runDetailsFromTasks([
+        {
+          task_id: '8f3c2a10-1b2c-4d5e-9f00-aabbccddeeff',
+          name: 'documents-discovery',
+          create_time: '2026-02-24T10:30:00Z',
+          state: 'SUCCEEDED',
+        },
+      ]),
+    ).toEqual({
+      task_details: [
+        {
+          run_id: '',
+          task_id: '8f3c2a10-1b2c-4d5e-9f00-aabbccddeeff',
+          display_name: 'documents-discovery',
+          create_time: '2026-02-24T10:30:00Z',
+          start_time: '2026-02-24T10:30:00Z',
+          end_time: '',
+          execution_id: undefined,
+          state: 'SUCCEEDED',
+          state_history: undefined,
+          parent_task_id: undefined,
+        },
+      ],
+    });
+  });
+
+  it('should keep the spec task name when display_name is a driver label', () => {
+    expect(
+      runDetailsFromTasks([
+        {
+          task_id: '49c6bea4-33de-456b-921d-36d74010dc11',
+          name: 'condition-4',
+          display_name: 'Condition Branch',
+          create_time: '2026-12-07T18:52:23Z',
+          state: 'SUCCEEDED',
+        },
+      ])?.task_details[0].display_name,
+    ).toBe('condition-4');
   });
 });

@@ -626,17 +626,15 @@ func TestToAutoMLRun(t *testing.T) {
 				{UpdateTime: "t1", State: "PENDING"},
 				{UpdateTime: "t2", State: "RUNNING", Error: &pipelines.ErrorInfo{Code: 2, Message: "warn"}},
 			},
-			RunDetails: &pipelines.RunDetails{
-				TaskDetails: []pipelines.TaskDetail{
-					{
-						TaskID:      "task1",
-						DisplayName: "train",
-						State:       "SUCCEEDED",
-						Error:       &pipelines.ErrorInfo{Code: 3, Message: "task err"},
-						ChildTasks:  []pipelines.ChildTask{{PodName: "pod-1"}},
-						StateHistory: []pipelines.RuntimeStatus{
-							{UpdateTime: "t3", State: "RUNNING"},
-						},
+			Tasks: []pipelines.PipelineTask{
+				{
+					TaskID:      "task1",
+					Name:        "train",
+					DisplayName: "train",
+					State:       "SUCCEEDED",
+					Error:       &pipelines.ErrorInfo{Code: 3, Message: "task err"},
+					StateHistory: []pipelines.RuntimeStatus{
+						{UpdateTime: "t3", State: "RUNNING"},
 					},
 				},
 			},
@@ -666,18 +664,21 @@ func TestToAutoMLRun(t *testing.T) {
 		if run.StateHistory[1].Error == nil || run.StateHistory[1].Error.Message != "warn" {
 			t.Error("StateHistory error not mapped")
 		}
-		if run.RunDetails == nil || len(run.RunDetails.TaskDetails) != 1 {
-			t.Fatal("RunDetails not mapped")
+		if run.RunDetails != nil {
+			t.Fatal("run_details.task_details must not be forwarded")
 		}
-		td := run.RunDetails.TaskDetails[0]
-		if td.TaskID != "task1" || td.Error == nil || len(td.ChildTasks) != 1 || len(td.StateHistory) != 1 {
-			t.Errorf("TaskDetail not fully mapped: %+v", td)
+		if len(run.Tasks) != 1 {
+			t.Fatal("Tasks not mapped")
+		}
+		td := run.Tasks[0]
+		if td.TaskID != "task1" || td.Name != "train" || td.Error == nil || len(td.StateHistory) != 1 {
+			t.Errorf("PipelineTask not fully mapped: %+v", td)
 		}
 	})
 
 	t.Run("nil optional fields", func(t *testing.T) {
 		run := toAutoMLRun(&pipelines.PipelineRun{RunID: "r2"}, "tabular")
-		if run.PipelineVersionReference != nil || run.RuntimeConfig != nil || run.Error != nil || run.RunDetails != nil {
+		if run.PipelineVersionReference != nil || run.RuntimeConfig != nil || run.Error != nil || run.Tasks != nil {
 			t.Error("nil optional fields should stay nil")
 		}
 	})

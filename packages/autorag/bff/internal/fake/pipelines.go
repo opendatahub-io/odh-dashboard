@@ -27,7 +27,7 @@ const (
 
 // fakePipelineSpec includes a publish-component-stage-map task so the frontend
 // activates the stage-map topology path. Component IDs in the stage map
-// (e.g. "test_data_loader") map to task IDs via componentIdToTaskId() which
+// (e.g. "test_data_loader") map to tasks[].name via componentIdToTaskId() which
 // replaces "_" with "-" (e.g. "test-data-loader").
 var fakePipelineSpec = json.RawMessage(`{
   "root": {
@@ -124,6 +124,10 @@ func (c *PipelinesClient) CreatePipelineRun(_ context.Context, _ string, input *
 	go c.progressRun(runID)
 
 	return run, nil
+}
+
+func (c *PipelinesClient) GetPipelineRunFull(ctx context.Context, baseURL string, runID string) (*plsvc.PipelineRun, error) {
+	return c.GetPipelineRun(ctx, baseURL, runID)
 }
 
 func (c *PipelinesClient) GetPipelineRun(_ context.Context, _ string, runID string) (*plsvc.PipelineRun, error) {
@@ -267,12 +271,12 @@ func (c *PipelinesClient) progressRun(runID string) {
 	now := time.Now().UTC().Format(time.RFC3339)
 	run.State = "RUNNING"
 	run.StateHistory = append(run.StateHistory, plsvc.RuntimeStatus{UpdateTime: now, State: "RUNNING"})
-	run.RunDetails = &plsvc.RunDetails{TaskDetails: make([]plsvc.TaskDetail, 0, len(taskNames))}
+	run.Tasks = make([]plsvc.PipelineTask, 0, len(taskNames))
 
 	for _, name := range taskNames {
-		run.RunDetails.TaskDetails = append(run.RunDetails.TaskDetails, plsvc.TaskDetail{
-			RunID: runID, TaskID: uuid.New().String(), DisplayName: name,
-			State: "PENDING", CreateTime: run.CreatedAt, StartTime: now,
+		run.Tasks = append(run.Tasks, plsvc.PipelineTask{
+			RunID: runID, TaskID: uuid.New().String(), Name: name, DisplayName: name,
+			State: "PENDING", CreateTime: run.CreatedAt,
 			StateHistory: []plsvc.RuntimeStatus{{UpdateTime: now, State: "PENDING"}},
 		})
 	}
@@ -287,8 +291,8 @@ func (c *PipelinesClient) progressRun(runID string) {
 		return
 	}
 	fin := time.Now().UTC().Format(time.RFC3339)
-	for i := range run.RunDetails.TaskDetails {
-		td := &run.RunDetails.TaskDetails[i]
+	for i := range run.Tasks {
+		td := &run.Tasks[i]
 		td.State = "SUCCEEDED"
 		td.EndTime = fin
 		td.StateHistory = append(td.StateHistory,
@@ -343,7 +347,7 @@ func (c *PipelinesClient) seedRuns() {
 			ScheduledAt:    createdAt,
 			FinishedAt:     finishedAt,
 			StateHistory:   history,
-			RunDetails:     buildSeedRunDetails(id, state, createdAt, finishedAt),
+			Tasks:          buildSeedTasks(id, state, createdAt, finishedAt),
 		}
 	}
 
@@ -362,17 +366,17 @@ func dagTaskNames() []string {
 	}
 }
 
-func buildSeedRunDetails(runID string, state plsvc.RunState, createdAt, finishedAt string) *plsvc.RunDetails {
-	tasks := dagTaskNames()
-	details := make([]plsvc.TaskDetail, 0, len(tasks))
-	for _, name := range tasks {
-		details = append(details, plsvc.TaskDetail{
+func buildSeedTasks(runID string, state plsvc.RunState, createdAt, finishedAt string) []plsvc.PipelineTask {
+	names := dagTaskNames()
+	tasks := make([]plsvc.PipelineTask, 0, len(names))
+	for _, name := range names {
+		tasks = append(tasks, plsvc.PipelineTask{
 			RunID:       runID,
 			TaskID:      uuid.New().String(),
+			Name:        name,
 			DisplayName: name,
 			State:       state,
 			CreateTime:  createdAt,
-			StartTime:   createdAt,
 			EndTime:     finishedAt,
 			StateHistory: []plsvc.RuntimeStatus{
 				{UpdateTime: createdAt, State: "RUNNING"},
@@ -380,5 +384,5 @@ func buildSeedRunDetails(runID string, state plsvc.RunState, createdAt, finished
 			},
 		})
 	}
-	return &plsvc.RunDetails{TaskDetails: details}
+	return tasks
 }

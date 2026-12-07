@@ -17,6 +17,7 @@ type ErrorInfo = plsvc.ErrorInfo
 type RunDetails = plsvc.RunDetails
 type TaskDetail = plsvc.TaskDetail
 type ChildTask = plsvc.ChildTask
+type PipelineTask = plsvc.PipelineTask
 
 // PipelineRun represents a Kubeflow Pipeline Run from the v2beta1 API
 // This is the stable public API format exposed to the frontend
@@ -37,6 +38,7 @@ type PipelineRun struct {
 	StateHistory             []RuntimeStatus           `json:"state_history,omitempty"`
 	Error                    *ErrorInfo                `json:"error,omitempty"`
 	RunDetails               *RunDetails               `json:"run_details,omitempty"`
+	Tasks                    []PipelineTask            `json:"tasks,omitempty"`
 	PipelineType             string                    `json:"pipeline_type,omitempty"`
 }
 

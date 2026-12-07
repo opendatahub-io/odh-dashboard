@@ -811,15 +811,13 @@ describe('AutoragResults', () => {
     it('should show hydrating state when stage map is published but merged map is still loading', () => {
       const publishedStageMapRun: PipelineRun = {
         ...stageMapRun,
-        run_details: {
-          task_details: [
-            {
-              display_name: 'publish-component-stage-map',
-              task_id: 'publish-component-stage-map',
-              state: 'SUCCEEDED',
-            },
-          ],
-        } as unknown as PipelineRun['run_details'],
+        tasks: [
+          {
+            display_name: 'publish-component-stage-map',
+            task_id: 'publish-component-stage-map',
+            state: 'SUCCEEDED',
+          },
+        ],
       };
 
       renderWithContext(publishedStageMapRun, {}, 'test-namespace', {
@@ -833,15 +831,13 @@ describe('AutoragResults', () => {
     it('should fall back to task topology when stage map fetch completes without a map', () => {
       const publishedStageMapRun: PipelineRun = {
         ...stageMapRun,
-        run_details: {
-          task_details: [
-            {
-              display_name: 'publish-component-stage-map',
-              task_id: 'publish-component-stage-map',
-              state: 'SUCCEEDED',
-            },
-          ],
-        } as unknown as PipelineRun['run_details'],
+        tasks: [
+          {
+            display_name: 'publish-component-stage-map',
+            task_id: 'publish-component-stage-map',
+            state: 'SUCCEEDED',
+          },
+        ],
       };
 
       renderWithContext(publishedStageMapRun, {}, 'test-namespace', {
@@ -862,15 +858,13 @@ describe('AutoragResults', () => {
       const publishedStageMapRun: PipelineRun = {
         ...stageMapRun,
         state: 'SUCCEEDED',
-        run_details: {
-          task_details: [
-            {
-              display_name: 'publish-component-stage-map',
-              task_id: 'publish-component-stage-map',
-              state: 'SUCCEEDED',
-            },
-          ],
-        } as unknown as PipelineRun['run_details'],
+        tasks: [
+          {
+            display_name: 'publish-component-stage-map',
+            task_id: 'publish-component-stage-map',
+            state: 'SUCCEEDED',
+          },
+        ],
       };
 
       renderWithContext(publishedStageMapRun, {}, 'test-namespace', {
@@ -885,15 +879,13 @@ describe('AutoragResults', () => {
     it('should show visualization with stage map nodes when componentStageMap is available', () => {
       const publishedStageMapRun: PipelineRun = {
         ...stageMapRun,
-        run_details: {
-          task_details: [
-            {
-              display_name: 'publish-component-stage-map',
-              task_id: 'publish-component-stage-map',
-              state: 'SUCCEEDED',
-            },
-          ],
-        } as unknown as PipelineRun['run_details'],
+        tasks: [
+          {
+            display_name: 'publish-component-stage-map',
+            task_id: 'publish-component-stage-map',
+            state: 'SUCCEEDED',
+          },
+        ],
       };
 
       renderWithContext(publishedStageMapRun, {}, 'test-namespace', {
@@ -921,15 +913,13 @@ describe('AutoragResults', () => {
 
       const publishedStageMapRun: PipelineRun = {
         ...stageMapRun,
-        run_details: {
-          task_details: [
-            {
-              display_name: 'publish-component-stage-map',
-              task_id: 'publish-component-stage-map',
-              state: 'SUCCEEDED',
-            },
-          ],
-        } as unknown as PipelineRun['run_details'],
+        tasks: [
+          {
+            display_name: 'publish-component-stage-map',
+            task_id: 'publish-component-stage-map',
+            state: 'SUCCEEDED',
+          },
+        ],
       };
 
       renderWithContext(publishedStageMapRun, {}, 'test-namespace', {

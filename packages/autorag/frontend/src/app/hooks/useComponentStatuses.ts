@@ -5,6 +5,8 @@ import {
   findComponentTaskInRunDetails,
   isKfpDriverTaskName,
   matchesComponentTaskName,
+  pipelineRunTasks,
+  taskIdentityNames,
   useS3FileFetchers,
   useS3FileOperations,
   useS3ListFilesQuery,
@@ -124,8 +126,8 @@ export function buildRunLevelPrefixesFromTaskDetails(
   const seen = new Set<string>();
 
   for (const taskDetail of taskDetails) {
-    for (const name of [taskDetail.task_id, taskDetail.display_name]) {
-      if (name == null || isKfpDriverTaskName(name)) {
+    for (const name of taskIdentityNames(taskDetail)) {
+      if (isKfpDriverTaskName(name)) {
         continue;
       }
       const prefix = `${rootDir}/${runId}/${name}/`;
@@ -145,12 +147,14 @@ export function resolveActiveRunLevelPrefix(
   componentStageMap: ComponentStageMap,
   pipelineRun: PipelineRun,
 ): string | undefined {
-  const taskDetails = pipelineRun.run_details?.task_details ?? [];
+  const taskDetails = pipelineRunTasks(pipelineRun);
   const componentsToFetch = getComponentsToFetch(componentStageMap, pipelineRun, new Set());
 
   for (const componentId of componentsToFetch) {
     const task = findComponentTaskInRunDetails(taskDetails, componentId);
-    const taskName = task?.task_id ?? task?.display_name;
+    const taskName = task
+      ? taskIdentityNames(task).find((name) => !isKfpDriverTaskName(name))
+      : undefined;
     if (taskName && !isKfpDriverTaskName(taskName)) {
       return `${rootDir}/${runId}/${taskName}`;
     }
@@ -185,7 +189,7 @@ export function getComponentsToFetch(
     return [];
   }
 
-  const taskDetails = pipelineRun.run_details?.task_details ?? [];
+  const taskDetails = pipelineRunTasks(pipelineRun);
   const isRunSucceeded = isRunCompleted(pipelineRun.state);
 
   return componentStageMap.components
@@ -438,18 +442,12 @@ export function useComponentStatuses(
     if (runIsTerminal) {
       return runLevelFiles?.common_prefixes;
     }
-    const taskDetails = pipelineRun?.run_details?.task_details;
-    if (!runId || !taskDetails?.length) {
+    const taskDetails = pipelineRunTasks(pipelineRun);
+    if (!runId || taskDetails.length === 0) {
       return undefined;
     }
     return buildRunLevelPrefixesFromTaskDetails(rootDir, runId, taskDetails);
-  }, [
-    runIsTerminal,
-    runLevelFiles?.common_prefixes,
-    runId,
-    rootDir,
-    pipelineRun?.run_details?.task_details,
-  ]);
+  }, [runIsTerminal, runLevelFiles?.common_prefixes, runId, rootDir, pipelineRun]);
   const completedRef = React.useRef(new Set<string>());
   const statusCacheRef = React.useRef(new Map<string, ComponentStatusFile>());
   const errorsRef = React.useRef(new Map<string, ComponentStatusError>());

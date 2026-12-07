@@ -41,7 +41,11 @@ import {
   ManageColumnsModal,
   type ColumnPreset,
 } from '@odh-dashboard/autox-core/ui/components/primitive';
-import { findFirstFailedTaskKey, useTaskExecutorError } from '@odh-dashboard/autox-core/ui/hooks';
+import {
+  findFirstFailedTaskKey,
+  pipelineRunTasks,
+  useTaskExecutorError,
+} from '@odh-dashboard/autox-core/ui/hooks';
 import { useAutoragResultsContext } from '~/app/context/AutoragResultsContext';
 import { useAutoragOutputDir } from '~/app/hooks/useAutoragOutputDir';
 import type { AutoragPattern, MetricReference } from '~/app/types/autoragPattern';
@@ -475,7 +479,7 @@ function AutoragLeaderboard({
     () =>
       isRunFailed && Object.keys(patterns).length === 0
         ? findFirstFailedTaskKey(
-            pipelineRun.run_details?.task_details ?? [],
+            pipelineRunTasks(pipelineRun),
             componentStageMap?.components.map((component) => component.id) ?? [],
             rootDir,
           )

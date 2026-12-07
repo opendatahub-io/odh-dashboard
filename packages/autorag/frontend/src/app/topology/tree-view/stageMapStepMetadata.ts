@@ -2,6 +2,7 @@ import {
   getPipelineTaskAttemptTimestamp,
   getPipelineTaskTiming,
 } from '@odh-dashboard/autox-core/ui/utils';
+import { pipelineRunTasks } from '@odh-dashboard/autox-core/ui/hooks';
 import type {
   ComponentStageMap,
   ComponentStageMapComponent,
@@ -310,7 +311,7 @@ const getComponentTaskTimes = (
   pipelineRun?: PipelineRun,
 ): { start?: string; end?: string; retryStart?: string } | undefined => {
   const task = pipelineRun
-    ? findComponentTaskInRunDetails(pipelineRun.run_details?.task_details ?? [], component.id)
+    ? findComponentTaskInRunDetails(pipelineRunTasks(pipelineRun), component.id)
     : undefined;
   const { end: taskEnd, retryStart } = getPipelineTaskTiming(task);
 

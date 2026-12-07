@@ -1,4 +1,5 @@
 import { getPipelineTaskTiming } from '@odh-dashboard/autox-core/ui/utils';
+import { pipelineRunTasks, taskIdentityNames } from '@odh-dashboard/autox-core/ui/hooks';
 import type { ComponentStageMap } from '~/app/hooks/useComponentStageMap';
 import {
   componentIdToTaskId,
@@ -100,8 +101,8 @@ const findTaskDetailForNode = (
   nodeId: string,
   pipelineRun?: PipelineRun,
 ): PipelineRunTaskDetail | undefined => {
-  const taskDetails = pipelineRun?.run_details?.task_details;
-  if (!taskDetails?.length) {
+  const taskDetails = pipelineRunTasks(pipelineRun);
+  if (taskDetails.length === 0) {
     return undefined;
   }
 
@@ -113,9 +114,7 @@ const findTaskDetailForNode = (
 
   // Fall back to the matching driver task when no executor is present.
   const driverTaskId = `${componentIdToTaskId(nodeId)}-driver`;
-  return taskDetails.find((task) =>
-    [task.task_id, task.display_name].some((name): name is string => name === driverTaskId),
-  );
+  return taskDetails.find((task) => taskIdentityNames(task).includes(driverTaskId));
 };
 
 const getDetailsFromPipelineRun = (nodeId: string, pipelineRun?: PipelineRun): StepDetail[] => {
@@ -180,10 +179,7 @@ export const getStepMetadata = (
     let details = mapDetails;
 
     if (!hasStageMapError && pipelineRun && stepState === 'failed') {
-      const task = findComponentTaskInRunDetails(
-        pipelineRun.run_details?.task_details ?? [],
-        parsed.componentId,
-      );
+      const task = findComponentTaskInRunDetails(pipelineRunTasks(pipelineRun), parsed.componentId);
       if (task?.error?.message) {
         details = [...mapDetails, { label: 'Error', value: task.error.message }];
       }

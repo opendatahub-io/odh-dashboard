@@ -2,7 +2,7 @@ import { useTrackEvent } from '@odh-dashboard/analytics/react';
 import { Alert, AlertActionCloseButton, Stack, StackItem } from '@patternfly/react-core';
 import React from 'react';
 import { useNavigate, useParams } from 'react-router';
-import { useFetchS3File } from '@odh-dashboard/autox-core/ui/hooks';
+import { runDetailsFromTasks, useFetchS3File } from '@odh-dashboard/autox-core/ui/hooks';
 import { isRunInTerminalState } from '~/app/types/pipeline';
 import { useAutoragResultsContext } from '~/app/context/AutoragResultsContext';
 import { isTaskSucceeded } from '~/app/hooks/useComponentStageMap';
@@ -13,7 +13,6 @@ import { useTreeViewData } from '~/app/topology/tree-view';
 import { transformPipelineData } from '~/app/topology/tree-view/transformPipelineData';
 import { useAutoragTaskTopology } from '~/app/topology/useAutoragTaskTopology';
 import { buildStageMapTopology } from '~/app/topology/buildStageMapTopology';
-import type { RunDetailsKF } from '~/app/types/pipeline';
 import {
   downloadBlob,
   formatPatternName,
@@ -93,8 +92,7 @@ function AutoragResults({ onTryPattern, onViewCode }: AutoragResultsProps): Reac
   }, [managedPipelinesQueryFailed, managedPipelinesQueryError, notification]);
   const createIndexingRunMutation = useCreateIndexingPipelineRunMutation(namespace ?? '');
 
-  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-  const runDetails = pipelineRun?.run_details as RunDetailsKF | undefined;
+  const runDetails = runDetailsFromTasks(pipelineRun?.tasks);
 
   const runState = React.useMemo(
     () => normalizePipelineRunState(pipelineRun?.state),

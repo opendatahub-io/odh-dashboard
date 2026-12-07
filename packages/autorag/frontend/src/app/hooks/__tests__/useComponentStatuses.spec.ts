@@ -121,7 +121,7 @@ const mockComponentStatus: ComponentStatusFile = {
 
 const createMockPipelineRun = (
   state: string,
-  taskDetails: { task_id: string; display_name?: string; state?: string }[] = [],
+  taskDetails: { task_id: string; name?: string; display_name?: string; state?: string }[] = [],
 ): PipelineRun =>
   /* eslint-disable prettier/prettier -- preserve the established fixture assertion formatting */
   // prettier-ignore -- preserve the established fixture assertion formatting
@@ -130,17 +130,16 @@ const createMockPipelineRun = (
     display_name: 'Test Run',
     state,
     created_at: '2025-01-17T00:00:00Z',
-    run_details: {
-      task_details: taskDetails.map((td) => ({
+    tasks: taskDetails.map((td) => ({
         run_id: 'run-123',
         task_id: td.task_id,
+        name: td.name,
         display_name: td.display_name ?? td.task_id,
         create_time: '2025-01-17T00:00:00Z',
         start_time: '2025-01-17T00:00:00Z',
         end_time: '2025-01-17T00:00:00Z',
         state: td.state,
       })),
-    },
   } as PipelineRun);
 /* eslint-enable prettier/prettier */
 
@@ -339,12 +338,50 @@ describe('buildRunLevelPrefixesFromTaskDetails', () => {
       { prefix: 'documents-rag-optimization-pipeline/run-123/data-ingestion/' },
     ]);
   });
+
+  it('should keep the spec task name directory when task_id is a runtime uuid', () => {
+    const prefixes = buildRunLevelPrefixesFromTaskDetails(
+      'documents-rag-optimization-pipeline',
+      'run-123',
+      [
+        {
+          task_id: '8f3c2a10-1b2c-4d5e-9f00-aabbccddeeff',
+          name: 'data-ingestion',
+          state: 'RUNNING',
+        },
+      ],
+    );
+
+    expect(prefixes.map((entry) => entry.prefix)).toEqual([
+      'documents-rag-optimization-pipeline/run-123/data-ingestion/',
+      'documents-rag-optimization-pipeline/run-123/8f3c2a10-1b2c-4d5e-9f00-aabbccddeeff/',
+    ]);
+  });
 });
 
 describe('resolveActiveRunLevelPrefix', () => {
   it('should resolve the executor task directory for an active branch-suffixed component', () => {
     const pipelineRun = createMockPipelineRun('RUNNING', [
       { task_id: 'rag-optimization-2', state: 'RUNNING' },
+    ]);
+
+    expect(
+      resolveActiveRunLevelPrefix(
+        'documents-rag-optimization-pipeline',
+        'run-123',
+        mockComponentStageMap,
+        pipelineRun,
+      ),
+    ).toBe('documents-rag-optimization-pipeline/run-123/rag-optimization-2');
+  });
+
+  it('should resolve the active prefix from the spec task name when task_id is a uuid', () => {
+    const pipelineRun = createMockPipelineRun('RUNNING', [
+      {
+        task_id: '8f3c2a10-1b2c-4d5e-9f00-aabbccddeeff',
+        name: 'rag-optimization-2',
+        state: 'RUNNING',
+      },
     ]);
 
     expect(

@@ -1,4 +1,5 @@
 import type { PipelineRunTaskDetail } from '../../api/pipelines/types';
+import { RuntimeStateKF, type RunDetailsKF, type TaskDetailKF } from '../../api/pipelines/kfTypes';
 
 /**
  * Shared KFP task-matching helpers for resolving pipeline components to their
@@ -8,6 +9,96 @@ import type { PipelineRunTaskDetail } from '../../api/pipelines/types';
 
 export function componentIdToTaskId(componentId: string): string {
   return componentId.replace(/_/g, '-');
+}
+
+/** Tasks on a run. `run_details.task_details` is not read. */
+export function pipelineRunTasks(
+  run?: {
+    tasks?: PipelineRunTaskDetail[];
+  } | null,
+): PipelineRunTaskDetail[] {
+  return run?.tasks ?? [];
+}
+
+/**
+ * Names that identify a task for component matching and S3 directories.
+ * `name` is the spec task name and the artifact directory. `display_name`
+ * is the same directory on the old task_details payload. `task_id` is the
+ * runtime id; fake data sometimes stores the spec name there.
+ */
+export function taskIdentityNames(task: {
+  task_id?: string;
+  name?: string;
+  display_name?: string;
+}): string[] {
+  const names = [task.name, task.display_name, task.task_id].filter(
+    (name): name is string => name != null && name !== '',
+  );
+  return [...new Set(names)];
+}
+
+const taskLabel = (task: PipelineRunTaskDetail): string =>
+  task.display_name || task.name || task.task_id;
+
+function runtimeState(state: string | undefined): RuntimeStateKF | undefined {
+  switch (state) {
+    case RuntimeStateKF.RUNTIME_STATE_UNSPECIFIED:
+      return RuntimeStateKF.RUNTIME_STATE_UNSPECIFIED;
+    case RuntimeStateKF.PENDING:
+      return RuntimeStateKF.PENDING;
+    case RuntimeStateKF.RUNNING:
+      return RuntimeStateKF.RUNNING;
+    case RuntimeStateKF.SUCCEEDED:
+      return RuntimeStateKF.SUCCEEDED;
+    case RuntimeStateKF.SKIPPED:
+      return RuntimeStateKF.SKIPPED;
+    case RuntimeStateKF.FAILED:
+      return RuntimeStateKF.FAILED;
+    case RuntimeStateKF.CANCELING:
+      return RuntimeStateKF.CANCELING;
+    case RuntimeStateKF.CANCELED:
+      return RuntimeStateKF.CANCELED;
+    case RuntimeStateKF.CACHED:
+      return RuntimeStateKF.CACHED;
+    case RuntimeStateKF.PAUSED:
+      return RuntimeStateKF.PAUSED;
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * Project `run.tasks` into the RunDetails shape the topology helpers already
+ * match on. `display_name` is the spec task name (`name`). KFP overwrites the
+ * API display_name to labels such as "Condition Branch", and the topology
+ * matcher treats display_name as the node id. `start_time` falls back to
+ * `create_time` because PipelineTask has no start.
+ */
+export function runDetailsFromTasks(
+  tasks: PipelineRunTaskDetail[] | undefined,
+): RunDetailsKF | undefined {
+  if (tasks == null) {
+    return undefined;
+  }
+  // RunDetailsKF keeps the KFP task_details field names the topology helpers match on.
+  /* eslint-disable camelcase */
+  const taskDetails: TaskDetailKF[] = tasks.map((task) => ({
+    run_id: task.run_id ?? '',
+    task_id: task.task_id,
+    display_name: task.name || task.display_name,
+    create_time: task.create_time ?? task.start_time ?? '',
+    start_time: task.start_time ?? task.create_time ?? '',
+    end_time: task.end_time ?? '',
+    execution_id: task.execution_id,
+    state: runtimeState(task.state),
+    state_history: task.state_history?.map((entry) => ({
+      update_time: entry.update_time,
+      state: entry.state ?? '',
+    })),
+    parent_task_id: task.parent_task_id,
+  }));
+  return { task_details: taskDetails };
+  /* eslint-enable camelcase */
 }
 
 /** Match a component's base task id or a KFP branch suffix variant (e.g. `-2`). */
@@ -67,9 +158,9 @@ export function findComponentTasksInRunDetails(
   componentId: string,
 ): PipelineRunTaskDetail[] {
   return taskDetails.filter((taskDetail) =>
-    [taskDetail.task_id, taskDetail.display_name]
-      .filter((name): name is string => name != null)
-      .some((name) => !isKfpDriverTaskName(name) && matchesComponentTaskName(name, componentId)),
+    taskIdentityNames(taskDetail).some(
+      (name) => !isKfpDriverTaskName(name) && matchesComponentTaskName(name, componentId),
+    ),
   );
 }
 
@@ -101,7 +192,7 @@ export function findFirstFailedTaskKey(
       (taskDetail) => taskDetail.state === 'FAILED',
     );
     if (failed) {
-      return failed.display_name ?? failed.task_id;
+      return taskLabel(failed);
     }
   }
   if (componentIds.length > 0) {
@@ -110,10 +201,10 @@ export function findFirstFailedTaskKey(
   const failed = taskDetails.find(
     (taskDetail) =>
       taskDetail.state === 'FAILED' &&
-      !isKfpDriverTaskName(taskDetail.display_name ?? taskDetail.task_id) &&
-      !isKfpSystemTaskName(taskDetail.display_name ?? taskDetail.task_id, pipelineName),
+      !isKfpDriverTaskName(taskLabel(taskDetail)) &&
+      !isKfpSystemTaskName(taskLabel(taskDetail), pipelineName),
   );
-  return failed?.display_name ?? failed?.task_id;
+  return failed ? taskLabel(failed) : undefined;
 }
 
 /**

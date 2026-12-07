@@ -112,6 +112,9 @@ func TestClient_GetPipelineRun(t *testing.T) {
 			if !strings.Contains(r.URL.Path, "/runs/run-1") {
 				t.Errorf("unexpected path: %s", r.URL.Path)
 			}
+			if r.URL.Query().Get("view") != "" {
+				t.Errorf("view = %q, want the default view", r.URL.Query().Get("view"))
+			}
 			jsonResponse(w, PipelineRun{RunID: "run-1", State: "RUNNING"})
 		})
 		defer ts.Close()
@@ -134,6 +137,27 @@ func TestClient_GetPipelineRun(t *testing.T) {
 		_, err := c.GetPipelineRun(context.Background(), ts.URL, "")
 		if err == nil || !errors.Is(err, ErrInvalidInput) {
 			t.Errorf("expected ErrInvalidInput, got %v", err)
+		}
+	})
+
+	t.Run("full view requests tasks", func(t *testing.T) {
+		ts, c := newTestServer(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Query().Get("view") != "FULL" {
+				t.Errorf("view = %q, want FULL", r.URL.Query().Get("view"))
+			}
+			jsonResponse(w, PipelineRun{
+				RunID: "run-1",
+				Tasks: []PipelineTask{{TaskID: "task-1", Name: "publish-component-stage-map"}},
+			})
+		})
+		defer ts.Close()
+
+		run, err := c.GetPipelineRunFull(context.Background(), ts.URL, "run-1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(run.Tasks) != 1 || run.Tasks[0].Name != "publish-component-stage-map" {
+			t.Errorf("tasks = %+v", run.Tasks)
 		}
 	})
 
