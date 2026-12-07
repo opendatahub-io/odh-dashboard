@@ -49,6 +49,44 @@ export class CreateRunPage {
     return cy.findByTestId(this.testId);
   }
 
+  findScrollContainer(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.findByTestId('pipeline-run-form-content');
+  }
+
+  private positionToggleNearScrollBoundary(toggle: Cypress.Chainable<JQuery<HTMLElement>>): void {
+    this.findScrollContainer().then(($scroll) => {
+      toggle.then(($toggle) => {
+        const scroll = $scroll[0];
+        scroll.scrollTop = 0;
+        const regionBottom = scroll.getBoundingClientRect().bottom;
+        const toggleBottomAtTop = $toggle[0].getBoundingClientRect().bottom;
+        scroll.scrollTop = Math.max(0, toggleBottomAtTop - (regionBottom - 40));
+      });
+    });
+  }
+
+  positionPipelineSelectorNearScrollBoundary(): void {
+    this.positionToggleNearScrollBoundary(this.pipelineSelect.findToggleButton());
+  }
+
+  positionRunGroupSelectorNearScrollBoundary(): void {
+    this.positionToggleNearScrollBoundary(this.runGroupSelect.findToggleButton());
+  }
+
+  positionRunEveryUnitNearScrollBoundary(): void {
+    this.positionToggleNearScrollBoundary(this.findRunEveryUnitDropdown());
+  }
+
+  shouldBeOutsideScrollContainer(element: Cypress.Chainable<JQuery<HTMLElement>>): this {
+    element.should(($element) => {
+      expect(
+        $element.closest('[data-testid="pipeline-run-form-content"]'),
+        'menu is portaled outside the run form scroll region',
+      ).to.have.length(0);
+    });
+    return this;
+  }
+
   findNameInput(): Cypress.Chainable<JQuery<HTMLElement>> {
     return this.find().findByTestId('run-name');
   }

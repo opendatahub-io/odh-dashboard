@@ -1474,12 +1474,9 @@ describe('Workbench Hardware Profiles', () => {
       cy.wait('@getLocalQueues');
 
       editSpawnerPage.findLocalQueueMissingIcon().scrollIntoView().should('be.visible').click();
-      editSpawnerPage
-        .findLocalQueueMissingPopoverBody()
-        .should('be.visible')
-        .then(($body) => {
-          expect($body.closest('#workbench-spawner-page')).to.have.length(0);
-        });
+      editSpawnerPage.shouldBeOutsideScrollContainer(
+        editSpawnerPage.findLocalQueueMissingPopoverBody().should('be.visible'),
+      );
     });
 
     it('does not show LQ warning when the referenced local queue exists', () => {

@@ -32,19 +32,6 @@ import {
   StorageClassModel,
 } from '../../../utils/models';
 
-const SPAWNER_SCROLL_CONTAINER = '#workbench-spawner-page';
-
-const expectOutsideSpawnerScroll = ($el: JQuery<HTMLElement>): void => {
-  expect(
-    $el.closest(SPAWNER_SCROLL_CONTAINER),
-    'overlay is portaled outside the spawner scroll container',
-  ).to.have.length(0);
-};
-
-const expectInsideDialog = ($el: JQuery<HTMLElement>): void => {
-  expect($el.closest('[role="dialog"]'), 'overlay stays inside its modal dialog').to.have.length(1);
-};
-
 describe('Workbench spawner overlays at a short viewport', () => {
   beforeEach(() => {
     cy.viewport(1280, 600);
@@ -55,28 +42,32 @@ describe('Workbench spawner overlays at a short viewport', () => {
     workbenchPage.visit('test-project');
     workbenchPage.findCreateButton().click();
 
-    createSpawnerPage
-      .findNotebookImage('test-8')
-      .should('be.visible')
-      .then(expectOutsideSpawnerScroll)
-      .click();
+    createSpawnerPage.shouldBeOutsideScrollContainer(
+      createSpawnerPage.findNotebookImage('test-8').should('be.visible'),
+    );
+    createSpawnerPage.findNotebookImage('test-8').click();
 
     createSpawnerPage.findNotebookImageVersionSelector().scrollIntoView().click();
+    createSpawnerPage.shouldBeOutsideScrollContainer(
+      createSpawnerPage
+        .findNotebookImageDropdown()
+        .findImageVersionButton(
+          '2024.2 (12345) Latest Software: Python v3.8 Build date: 6/30/2023, 3:07:36 PM UTC',
+        )
+        .should('be.visible'),
+    );
     createSpawnerPage
       .findNotebookImageDropdown()
       .findImageVersionButton(
         '2024.2 (12345) Latest Software: Python v3.8 Build date: 6/30/2023, 3:07:36 PM UTC',
       )
-      .should('be.visible')
-      .then(expectOutsideSpawnerScroll)
       .click();
 
     hardwareProfileSection.findSelect().scrollIntoView().should('exist').click();
-    hardwareProfileSection
-      .findProfileOption(/Small Profile/)
-      .should('be.visible')
-      .then(expectOutsideSpawnerScroll)
-      .click();
+    createSpawnerPage.shouldBeOutsideScrollContainer(
+      hardwareProfileSection.findProfileOption(/Small Profile/).should('be.visible'),
+    );
+    hardwareProfileSection.findProfileOption(/Small Profile/).click();
   });
 
   it('keeps the connections modal selector inside its dialog', () => {
@@ -95,12 +86,8 @@ describe('Workbench spawner overlays at a short viewport', () => {
 
     createSpawnerPage.findAttachConnectionButton().scrollIntoView().click();
     attachConnectionModal.shouldBeOpen();
-    attachConnectionModal
-      .findConnectionsCombobox()
-      .findSelectOption('test1')
-      .should('be.visible')
-      .then(expectInsideDialog)
-      .click();
+    attachConnectionModal.shouldHaveConnectionOptionInsideDialog('test1');
+    attachConnectionModal.findConnectionOption('test1').click();
     attachConnectionModal.clickAttachButton();
   });
 
@@ -172,15 +159,13 @@ describe('Workbench spawner overlays at a short viewport', () => {
     cy.wait('@getLocalQueues');
 
     editSpawnerPage.findLocalQueueMissingWarning().should('exist');
-    cy.findByTestId('notebook-restart-alert').should('exist');
+    editSpawnerPage.findWorkbenchRestartAlert().should('exist');
 
     // Both alerts stack above the actions in the footer; the form scroll region must keep
     // usable space instead of collapsing under the footer's natural height. The floor is
     // 25vh, which resolves slightly differently per platform — CI Linux settles at 93px
     // where macOS gets 108px — so the guard is the 0px collapse, well below either.
-    cy.get(SPAWNER_SCROLL_CONTAINER).should(($el) => {
-      expect($el[0].clientHeight, 'form scroll region keeps usable height').to.be.greaterThan(60);
-    });
+    editSpawnerPage.shouldKeepUsableScrollHeight(60);
 
     // The action buttons must stay reachable by scrolling, as in the original page layout.
     editSpawnerPage.findSubmitButton().scrollIntoView().should('be.visible');

@@ -231,6 +231,7 @@ const ManageConnectionTypePage: React.FC<Props> = ({ prefill, isEdit, onSave }) 
                     inputId="connection-type-category"
                     data-testid="connection-type-category"
                     toggleTestId="connection-type-category-toggle"
+                    popperProps={{ appendTo: () => document.body }}
                     ariaLabel="Category"
                     placeholder="Select a category"
                     isCreatable

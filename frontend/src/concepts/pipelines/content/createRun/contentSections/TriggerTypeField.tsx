@@ -75,7 +75,7 @@ const TriggerTypeField: React.FC<TriggerTypeFieldProps> = ({ data, onChange }) =
             <SplitItem>
               <SimpleSelect
                 dataTestId="run-every-unit-dropdown"
-                popperProps={{ maxWidth: undefined }}
+                popperProps={{ maxWidth: undefined, appendTo: () => document.body }}
                 isFullWidth
                 options={Object.values(PeriodicOptions).map(
                   (v): SimpleSelectOption => ({

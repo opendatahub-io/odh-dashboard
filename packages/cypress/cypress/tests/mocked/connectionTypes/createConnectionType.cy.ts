@@ -113,7 +113,7 @@ describe('create', () => {
     createConnectionTypePage.findFooterError().should('not.contain.text', 'configmaps');
   });
 
-  it('portals the model serving template menu outside the form scroll region', () => {
+  it('portals page-level menus outside the form scroll region', () => {
     cy.viewport(1280, 400);
     cy.interceptOdh('GET /api/connection-types', [
       mockConnectionTypeConfigMap({
@@ -150,31 +150,26 @@ describe('create', () => {
     ]);
     createConnectionTypePage.visitCreatePage();
 
-    // Pin the template toggle near the bottom of the short scroll region, as when the Fields
-    // section sits midway down a short form, so the menu has to open across the boundary.
-    cy.get('.pf-v6-c-page__main-section.pf-m-overflow-scroll').then(($scroll) => {
-      createConnectionTypePage.findModelServingCompatibleTypeDropdown().then(($toggle) => {
-        const scroll = $scroll[0];
-        scroll.scrollTop = 0;
-        const regionBottom = scroll.getBoundingClientRect().bottom;
-        const toggleBottomAtTop = $toggle[0].getBoundingClientRect().bottom;
-        scroll.scrollTop = Math.max(0, toggleBottomAtTop - (regionBottom - 40));
-      });
-    });
+    createConnectionTypePage.positionModelServingCompatibleTypeDropdownNearScrollBoundary();
     createConnectionTypePage
       .findModelServingCompatibleTypeDropdown()
       .click({ scrollBehavior: false });
 
-    createConnectionTypePage
-      .findModelServingCompatibleTypeDropdown()
-      .findDropdownItem('OCI compliant registry')
-      .should('be.visible')
-      .and(($el) => {
-        expect($el.closest('.pf-m-overflow-scroll')).to.have.length(
-          0,
-          'template menu is portaled outside the form scroll region',
-        );
-      });
+    createConnectionTypePage.shouldBeOutsideScrollContainer(
+      createConnectionTypePage
+        .findModelServingCompatibleTypeOption('OCI compliant registry')
+        .should('be.visible'),
+    );
+    createConnectionTypePage.findModelServingCompatibleTypeOption('OCI compliant registry').click();
+
+    createConnectionTypePage.positionCategorySelectorNearScrollBoundary();
+    createConnectionTypePage.getCategorySection().findCategoryTable();
+    createConnectionTypePage.shouldBeOutsideScrollContainer(
+      createConnectionTypePage
+        .getCategorySection()
+        .findMultiGroupSelectButton('URI')
+        .should('be.visible'),
+    );
   });
 
   it('redirect from v2 to v3 route', () => {

@@ -196,6 +196,7 @@ const ApplicationsPage: React.FC<ApplicationsPageProps> = ({
             className="odh-dashboard-applications-page__scroll-content"
             aria-label={scrollableContentAriaLabel}
             id={scrollableContentId}
+            data-testid={scrollableContentId ?? 'applications-page-scroll-content'}
           >
             {renderContents()}
           </PageSection>
