@@ -20,7 +20,7 @@
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "cypress:server:build": "pnpm run build --output-path ./public-cypress/maas-portal",
-    "cypress:server": "serve ./public-cypress -l tcp://127.0.0.1:4021 -c ../config/serve.cypress.json -L",
+    "cypress:server": "serve ./public-cypress -l tcp://127.0.0.1:4021 -c ./config/serve.cypress.json -L",
     "cypress:open:mock": "cypress open --project src/__tests__/cypress",
     "cypress:run:mock": "rimraf src/__tests__/cypress/.nyc_output src/__tests__/cypress/results/coverage && cypress run --browser electron --project src/__tests__/cypress",
     "test:cypress-ci": "pnpm run cypress:server:build && concurrently -P -k -s first \"pnpm run cypress:server\" \"wait-on http-get://127.0.0.1:4021/maas-portal/ && pnpm run cypress:run:mock {@}\" --"
