@@ -175,9 +175,11 @@ describe('Workbench spawner overlays at a short viewport', () => {
     cy.findByTestId('notebook-restart-alert').should('exist');
 
     // Both alerts stack above the actions in the footer; the form scroll region must keep
-    // usable space instead of collapsing under the footer's natural height.
+    // usable space instead of collapsing under the footer's natural height. The floor is
+    // 25vh, which resolves slightly differently per platform — CI Linux settles at 93px
+    // where macOS gets 108px — so the guard is the 0px collapse, well below either.
     cy.get(SPAWNER_SCROLL_CONTAINER).should(($el) => {
-      expect($el[0].clientHeight, 'form scroll region keeps usable height').to.be.greaterThan(100);
+      expect($el[0].clientHeight, 'form scroll region keeps usable height').to.be.greaterThan(60);
     });
 
     // The action buttons must stay reachable by scrolling, as in the original page layout.
