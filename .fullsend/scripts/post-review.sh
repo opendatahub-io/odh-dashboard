@@ -1728,9 +1728,12 @@ def apply_readiness_todos(result):
         if check.get("status") != "could-not-verify":
             continue
         label = dimension_label(check.get("id") or "") or check.get("id") or ""
+        # Do not embed the check summary: the Checks table already shows it,
+        # and render_todo_section would strip a restated summary from the
+        # Judgement bullet, leaving only "Verify … by hand".
         append_todo(result, {
             "category": "judgement",
-            "text": f"Verify {label} by hand: {check.get('summary') or ''}",
+            "text": f"Verify {label} by hand.",
         })
     return result
 
@@ -3802,8 +3805,8 @@ JSON
     fi
   fi
 
-  printf '%s' "{${common},\"findings\":[{\"severity\":\"medium\",\"category\":\"correctness\",\"file\":\"a.ts\",\"line\":1,\"description\":\"Service name mismatch.\",\"why\":\"Config disagrees with the Service manifest.\",\"remediation\":\"Align the service name with the manifest.\"},{\"severity\":\"low\",\"category\":\"style-conventions\",\"file\":\"b.ts\",\"description\":\"Minor naming nit.\",\"actionable\":true}],\"checks\":[{\"id\":\"pr-description-review\",\"status\":\"fail\",\"summary\":\"Problem section is empty.\"}],\"todo\":[{\"category\":\"findings\",\"text\":\"Align the service name with the manifest.\"},{\"category\":\"checks\",\"text\":\"Problem section is empty.\"},{\"category\":\"judgement\",\"text\":\"Obtain human approval for the protected-path change.\"},{\"category\":\"nits\",\"text\":\"Minor naming nit.\"}],\"product_ask\":{\"status\":\"none\"}}" > "${tmp}/todo-cats.json"
-  transform_review_result "${tmp}/todo-cats.json" > "${tmp}/todo-cats-out.json"
+  printf '%s' "{${common},\"findings\":[{\"severity\":\"medium\",\"category\":\"correctness\",\"file\":\"a.ts\",\"line\":1,\"description\":\"Service name mismatch.\",\"why\":\"Config disagrees with the Service manifest.\",\"remediation\":\"Align the service name with the manifest.\"},{\"severity\":\"low\",\"category\":\"style-conventions\",\"file\":\"b.ts\",\"description\":\"Minor naming nit.\",\"actionable\":true}],\"checks\":[{\"id\":\"pr-description-review\",\"status\":\"fail\",\"summary\":\"Problem section is empty.\"}],\"todo\":[{\"category\":\"findings\",\"text\":\"Align the service name with the manifest.\"},{\"category\":\"checks\",\"text\":\"Problem section is empty.\"},{\"category\":\"judgement\",\"text\":\"Obtain human approval for the protected-path change.\"},{\"category\":\"nits\",\"text\":\"Minor naming nit.\"}],\"producers\":{\"dispatched\":[\"pr-description-review\"],\"adapters\":[],\"skipped\":[],\"returned\":[\"pr-description-review\"],\"raised\":{},\"challenger\":{\"status\":\"skipped\",\"reason\":\"no findings to adjudicate\"}},\"product_ask\":{\"status\":\"none\"}}" > "${tmp}/todo-cats.json"
+  legacy_transform "${tmp}/todo-cats.json" > "${tmp}/todo-cats-out.json"
   body=$(jq -r .body "${tmp}/todo-cats-out.json")
   todo_block=$(todo_of "${body}")
   # findings, checks and nits are dropped by category; only judgement survives.
@@ -3919,7 +3922,7 @@ COUNTS
   fi
 
   printf '%s' "{${common},\"findings\":[],\"checks\":[{\"id\":\"test-impact-review\",\"status\":\"could-not-verify\",\"summary\":\"CI host context was unavailable.\"}],\"todo\":[{\"category\":\"judgement\",\"text\":\"Re-run when CI context is available.\"}]}" > "${tmp}/check-cnv.json"
-  transform_review_result "${tmp}/check-cnv.json" > "${tmp}/check-cnv-out.json"
+  legacy_transform "${tmp}/check-cnv.json" > "${tmp}/check-cnv-out.json"
   if [[ "$(jq -r .action "${tmp}/check-cnv-out.json")" != "comment" ]] ||
      ! grep -Fq '**Needs human judgment.**' <<<"$(jq -r .body "${tmp}/check-cnv-out.json")"; then
     echo "FAIL check-cnv: could-not-verify must refuse approve and need a human" >&2
@@ -4292,7 +4295,7 @@ COUNTS
   printf '%s' "{${common},\"findings\":[{\"severity\":\"high\",\"category\":\"logic-error\",\"file\":\"a.ts\",\"description\":\"Crash on empty input.\",\"remediation\":\"Guard the list.\"}],\"checks\":[{\"id\":\"pr-description-review\",\"status\":\"fail\",\"summary\":\"Problem section is empty.\"}],\"producers\":{\"dispatched\":[\"pr-description-review\"],\"adapters\":[],\"skipped\":[],\"returned\":[],\"raised\":{},\"challenger\":{\"status\":\"skipped\",\"reason\":\"no findings to adjudicate\"}},\"todo\":[{\"category\":\"judgement\",\"text\":\"Crash on empty input.\"},{\"category\":\"judgement\",\"text\":\"Guard the list.\"},{\"category\":\"judgement\",\"text\":\"Problem section is empty.\"},{\"category\":\"judgement\",\"text\":\"Crash on empty input.\"},{\"category\":\"judgement\",\"text\":\"Do the human thing.\"},{\"category\":\"judgement\",\"text\":\"A human must approve this protected-path change: .github/workflows/ci.yaml\"}]}" > "${tmp}/todo-dedupe.json"
   (
     export REVIEW_FORCE_PROTECTED_PATH=".github/workflows/ci.yaml"
-    transform_review_result "${tmp}/todo-dedupe.json"
+    legacy_transform "${tmp}/todo-dedupe.json"
   ) > "${tmp}/todo-dedupe-out.json"
   todo_block=$(todo_of "$(jq -r .body "${tmp}/todo-dedupe-out.json")")
   if grep -Fq 'Crash on empty input.' <<<"${todo_block}" ||
@@ -5643,10 +5646,10 @@ Draft202012Validator(json.load(open(sys.argv[1], encoding='utf-8'))).validate(js
      and ([.checks[] | select(.id | startswith("test-impact-")) | .status] | map(select(. == "pass")) | length) == 1
      and ([.checks[] | select(.id | startswith("test-impact-")) | .status] | map(select(. == "could-not-verify")) | length) == 3
      and ([.todo[] | select(.category == "checks")] | length) == 0
-     and ([.todo[] | select(.category == "judgement") | .text] | map(startswith("Verify Test: ")) | all)
+     and ([.todo[] | select(.category == "judgement") | .text] | map(startswith("Verify Test: ") and endswith(" by hand.")) | all)
      and ([.todo[] | select(.category == "judgement") | .text] | length) == 3' \
-    '^- Verify Test: Efficiency by hand:' '^- Verify Test: Evidence depth by hand:' \
-    '^- Verify Test: Visual evidence by hand:'
+    '^- Verify Test: Efficiency by hand\.$' '^- Verify Test: Evidence depth by hand\.$' \
+    '^- Verify Test: Visual evidence by hand\.$'
 
   # A conflicting duplicate (pass and fail for one id) is floored to
   # could-not-verify by reconciliation. The TODO must follow the reconciled
@@ -5664,9 +5667,9 @@ Draft202012Validator(json.load(open(sys.argv[1], encoding='utf-8'))).validate(js
     '.action == "comment"
      and ([.checks[] | select(.id == "test-impact-automation") | .status] == ["could-not-verify"])
      and ([.todo[] | select(.category == "checks")] | length) == 0
-     and ([.todo[] | select(.category == "judgement") | .text] | map(select(startswith("Verify Test: Automation by hand:"))) | length) == 1
+     and ([.todo[] | select(.category == "judgement") | .text] | map(select(. == "Verify Test: Automation by hand.")) | length) == 1
      and ([.todo[] | select(.text == "No automated coverage.")] | length) == 0' \
-    '^- Verify Test: Automation by hand:'
+    '^- Verify Test: Automation by hand\.$'
 
   # Transcripts are the dispatch evidence when the directory is there.
   norm_setup transcripts
