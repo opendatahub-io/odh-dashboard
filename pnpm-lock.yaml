@@ -1853,12 +1853,24 @@ importers:
 
   packages/ai-safety/frontend:
     dependencies:
+      '@monaco-editor/react':
+        specifier: ^4.7.0
+        version: 4.7.0(monaco-editor@0.56.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@odh-dashboard/plugin-core':
         specifier: workspace:*
         version: link:../../plugin-core
+      '@odh-dashboard/ui-core':
+        specifier: workspace:*
+        version: link:../../ui-core
       '@patternfly/patternfly':
         specifier: 6.7.0
         version: 6.7.0
+      '@patternfly/react-code-editor':
+        specifier: 6.7.0
+        version: 6.7.0(monaco-editor@0.56.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@patternfly/react-component-groups':
+        specifier: ~6.7.0
+        version: 6.7.0(@patternfly/react-drag-drop@6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-core':
         specifier: 6.7.0
         version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
@@ -1880,6 +1892,9 @@ importers:
       mod-arch-core:
         specifier: ^1.21.0
         version: 1.21.0(@types/eslint@9.6.1)(prettier@3.8.1)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(supports-color@8.1.1)(typescript@5.9.3)
+      monaco-editor:
+        specifier: ^0.56.0
+        version: 0.56.0
       react:
         specifier: ^18
         version: 18.3.1
@@ -1980,6 +1995,12 @@ importers:
       junit-report-merger:
         specifier: ^8.0.0
         version: 8.0.1
+      mocha-junit-reporter:
+        specifier: ^2.2.1
+        version: 2.2.1(mocha@10.8.2)(supports-color@8.1.1)
+      monaco-editor-webpack-plugin:
+        specifier: ^7.1.1
+        version: 7.1.1(monaco-editor@0.56.0)(webpack@5.104.1)
       postcss:
         specifier: '>=8.5.23 <9.0.0'
         version: 8.5.28
@@ -3569,6 +3590,9 @@ importers:
 
   packages/data-registry:
     dependencies:
+      '@odh-dashboard/data-connect-hub':
+        specifier: workspace:*
+        version: link:../data-connect-hub
       '@odh-dashboard/internal':
         specifier: workspace:*
         version: link:../../frontend/src
@@ -3600,9 +3624,18 @@ importers:
       '@odh-dashboard/analytics':
         specifier: workspace:*
         version: link:../../analytics
+      '@odh-dashboard/plugin-core':
+        specifier: workspace:*
+        version: link:../../plugin-core
+      '@odh-dashboard/ui-core':
+        specifier: workspace:*
+        version: link:../../ui-core
       '@patternfly/patternfly':
         specifier: 6.7.0
         version: 6.7.0
+      '@patternfly/react-component-groups':
+        specifier: ~6.7.0
+        version: 6.7.0(@patternfly/react-drag-drop@6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-core':
         specifier: 6.7.0
         version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)

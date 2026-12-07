@@ -37,6 +37,14 @@ export class Card {
     return this.find().findByTestId('jupyter-app-link');
   }
 
+  findOpenApplicationDisabled(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.find().findByTestId('open-application-disabled');
+  }
+
+  findExternalApplicationLink(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.find().findByTestId('external-app-link');
+  }
+
   findExploreCard(metadataName: string): Cypress.Chainable<JQuery<HTMLElement>> {
     return cy.findByTestId(['card', metadataName]);
   }

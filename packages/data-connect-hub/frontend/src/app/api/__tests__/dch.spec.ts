@@ -63,6 +63,46 @@ describe('getConnectionType', () => {
     );
   });
 
+  it.each<{ name: string; fields: Record<string, unknown>; valid: boolean }>([
+    { name: 'omitted optional fields', fields: {}, valid: true },
+    { name: 'null enum values', fields: { enum_values: null }, valid: true },
+    { name: 'empty enum array', fields: { enum_values: [] }, valid: true },
+    {
+      name: 'empty enum strings',
+      fields: { enum_values: [{ value: '', label: '' }] },
+      valid: true,
+    },
+    { name: 'false booleans', fields: { multiple: false, sensitive: false }, valid: true },
+    { name: 'true booleans', fields: { multiple: true, sensitive: true }, valid: true },
+    { name: 'null multiple', fields: { multiple: null }, valid: false },
+    { name: 'null sensitive', fields: { sensitive: null }, valid: false },
+    { name: 'non-boolean multiple', fields: { multiple: 'false' }, valid: false },
+    { name: 'non-boolean sensitive', fields: { sensitive: 0 }, valid: false },
+    { name: 'non-array enum values', fields: { enum_values: {} }, valid: false },
+    { name: 'null enum item', fields: { enum_values: [null] }, valid: false },
+    { name: 'missing enum label', fields: { enum_values: [{ value: 'x' }] }, valid: false },
+    { name: 'missing enum value', fields: { enum_values: [{ label: 'X' }] }, valid: false },
+  ])('should follow the credential-field contract for $name', async ({ fields, valid }) => {
+    const original = mockConnectionType().original;
+    const connectionType = {
+      ...original,
+      resource: {
+        ...original.resource,
+        credentials_fields: [
+          { name: 'access', label: 'Access', required: false, type: 'enum', ...fields },
+        ],
+      },
+    };
+    mockRestGET.mockResolvedValue({ data: connectionType });
+
+    const request = getConnectionType('')({}, 'test-project', original.metadata.id);
+    if (valid) {
+      await expect(request).resolves.toEqual(connectionType);
+    } else {
+      await expect(request).rejects.toThrow('Invalid response format');
+    }
+  });
+
   it.each([
     ['a non-mod-arch response', false, { data: mockConnectionType() }],
     ['missing response data', true, { data: undefined }],
@@ -95,29 +135,37 @@ describe('getConnections', () => {
     mockIsModArchResponse.mockReturnValue(true);
   });
 
-  it('returns connections from a valid response', async () => {
-    const connection = {
-      metadata: { id: '550e8400-e29b-41d4-a716-446655440001' },
-      resource: {
-        name: 'warehouse',
-        data_connection_type_id: '550e8400-e29b-41d4-a716-446655440003',
-        format: 'tabular' as const,
-        credentials_ref: { secret: 'warehouse' },
-      },
-      status: { state: 'ready' as const },
-    };
-    const fetchMock = jest
-      .fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>()
-      .mockResolvedValue(response(200, JSON.stringify({ data: [connection] })));
-    Object.defineProperty(globalThis, 'fetch', { configurable: true, value: fetchMock });
+  it.each([undefined, { resolveConnectionTypes: false }, { resolveConnectionTypes: true }])(
+    'returns connections with resolution options %j',
+    async (options) => {
+      const connection = {
+        metadata: { id: '550e8400-e29b-41d4-a716-446655440001' },
+        resource: {
+          name: 'warehouse',
+          data_connection_type_id: '550e8400-e29b-41d4-a716-446655440003',
+          ...(options?.resolveConnectionTypes && {
+            data_connection_type: mockConnectionType().original,
+          }),
+          format: 'tabular' as const,
+          credentials_ref: { secret: 'warehouse' },
+        },
+        status: { state: 'ready' as const },
+      };
+      const fetchMock = jest
+        .fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>()
+        .mockResolvedValue(response(200, JSON.stringify({ data: [connection] })));
+      Object.defineProperty(globalThis, 'fetch', { configurable: true, value: fetchMock });
 
-    await expect(getConnections('')({}, 'test-project')).resolves.toEqual([connection]);
-    expect(fetchMock).toHaveBeenCalledWith(
-      '/data-connect-hub/api/v1/connections?namespace=test-project',
-      expect.objectContaining({ method: 'GET' }),
-    );
-    delete (globalThis as { fetch?: typeof fetch }).fetch;
-  });
+      await expect(getConnections('')({}, 'test-project', options)).resolves.toEqual([connection]);
+      expect(fetchMock).toHaveBeenCalledWith(
+        `/data-connect-hub/api/v1/connections?namespace=test-project${
+          options?.resolveConnectionTypes ? '&resolve_connection_types=true' : ''
+        }`,
+        expect.objectContaining({ method: 'GET' }),
+      );
+      delete (globalThis as { fetch?: typeof fetch }).fetch;
+    },
+  );
 
   it.each(['sensitive', 'multiple'])(
     'rejects connection type fields with a null %s flag',

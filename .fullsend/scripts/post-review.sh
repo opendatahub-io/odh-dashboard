@@ -528,10 +528,12 @@ def todo_text(value):
 
 
 def build_todo(out, config_dir, labels):
-    """The closed TODO recipe: findings, checks, judgement, nits."""
+    """Human actions the reader cannot read off the sections above.
+
+    Gating and non-gating findings are summarized as counts by the renderer;
+    failed checks, could-not-verify summaries and actionable nits are already
+    visible in their own sections, so the host does not restate them here."""
     policy = load_policy(config_dir)
-    rank = {name: i for i, name in enumerate(("info", "low", "medium", "high", "critical"))}
-    threshold = rank.get(os.environ.get("REVIEW_FINDING_SEVERITY_THRESHOLD") or "", 0)
     todo = []
 
     def add(category, value):
@@ -539,22 +541,9 @@ def build_todo(out, config_dir, labels):
         if item["text"] and item not in todo:
             todo.append(item)
 
-    def where(finding):
-        if finding["file"] == "N/A":
-            return ""
-        return finding["file"] + (f":{finding['line']}" if finding.get("line") else "") + ": "
-
-    posted = [f for f in out["findings"] if rank[f["severity"]] >= threshold]
-    for finding in posted:
-        gated = policy["blocking_finding_severities"] | policy["human_judgment_finding_severities"]
-        if finding["severity"] in gated and finding["category"].lower() not in policy["exclude_blocking_categories"]:
-            add("findings", where(finding) + (finding.get("remediation") or finding["description"]))
-    for check in out["checks"]:
-        if check["status"] == "fail":
-            add("checks", check["summary"])
     for check in out["checks"]:
         if check["status"] == "could-not-verify":
-            add("judgement", f"Verify {labels.get(check['id'], check['id'])} by hand: {check['summary']}")
+            add("judgement", f"Verify {labels.get(check['id'], check['id'])} by hand.")
     if out["risk"]["level"] in policy["risk_refuse_approve"]:
         add("judgement", f"A human must decide whether to approve: risk is {out['risk']['level']}. {out['risk']['why']}")
     if out["confidence"]["level"] in policy["confidence_refuse_approve"]:
@@ -568,9 +557,6 @@ def build_todo(out, config_dir, labels):
         ask_needs_human = bool(rules.get("needs_human", True)) if isinstance(rules, dict) else True
     if ask_needs_human:
         add("judgement", "Decide whether the PR can go ahead although it does not match the linked issue (see Product ask).")
-    for finding in posted:
-        if finding["severity"] in ("low", "info") and finding.get("actionable") is True:
-            add("nits", where(finding) + finding["description"])
     return todo
 
 
@@ -1062,6 +1048,9 @@ def load_rating_policy():
 
 POLICY = load_rating_policy()
 
+# Order of the ## Findings severity headings and the ## TODO breakdown.
+SEVERITY_ORDER = ("critical", "high", "medium", "low", "info")
+
 def load_dimension_registry():
     """Map dimension id → {label, output, result_fields} from dimensions.json."""
     registry = {}
@@ -1352,20 +1341,22 @@ def cap_confidence(result):
     result["confidence"] = {"level": floor, "why": (why + " " + limit).strip()}
     return result
 
-def protected_path_todo(listed):
-    return f"A human must approve this protected-path change: {listed}"
+PROTECTED_PATH_TODO_PREFIX = "A human must approve this protected-path change:"
 
-# Sticky ## TODO category ids → plain-text labels (not markdown headers).
-TODO_CATEGORIES = (
-    ("findings", "Findings"),
-    ("checks", "Checks"),
-    ("judgement", "Judgement"),
-    ("nits", "Nits"),
-)
-TODO_CATEGORY_IDS = {cid for cid, _ in TODO_CATEGORIES}
+def protected_path_todo(listed):
+    return f"{PROTECTED_PATH_TODO_PREFIX} {listed}"
+
+# Sticky ## TODO category ids. Only judgement is rendered; the renderer drops
+# the rest by category because their content is already visible above.
+TODO_CATEGORY_IDS = frozenset({"findings", "checks", "judgement", "nits"})
 
 def infer_todo_category(text, result):
-    """Best-effort category for legacy plain-string todo bullets."""
+    """Best-effort category for legacy plain-string todo bullets.
+
+    The renderer keeps only judgement, so a string that restates a finding or
+    a check is classified here and then dropped with the rest of its bucket.
+    Text that matches neither is kept as Judgement so a human action is not
+    lost."""
     if "protected-path" in text.lower():
         return "judgement"
     for check in failed_checks(result):
@@ -1385,9 +1376,10 @@ def infer_todo_category(text, result):
             nit_match = True
     if nit_match:
         return "nits"
-    if needs_human(result) or approve_refuse_reason(result):
-        return "judgement"
-    return "findings"
+    # Anything that restates neither a finding nor a check is a human action.
+    # It must stay Judgement: classifying it as Findings would silently drop
+    # the instruction from the rendered TODO.
+    return "judgement"
 
 def normalize_todo_item(item, result):
     if isinstance(item, str):
@@ -1534,11 +1526,10 @@ def augment_inspected(result):
     return result
 
 def group_findings(findings):
-    order = ["critical", "high", "medium", "low", "info"]
-    grouped = {s: [] for s in order}
+    grouped = {s: [] for s in SEVERITY_ORDER}
     for f in findings:
         grouped.setdefault(f.get("severity") or "info", []).append(f)
-    return [(s, grouped[s]) for s in order if grouped.get(s)]
+    return [(s, grouped[s]) for s in SEVERITY_ORDER if grouped.get(s)]
 
 def suppress_mentions(text):
     """Keep agent prose from turning @words into GitHub mentions/links."""
@@ -1748,12 +1739,12 @@ def author_wait_detail(result):
     bits = []
     if count:
         noun = "finding" if count == 1 else "findings"
-        bits.append(f"{count} blocking {noun}")
+        bits.append(f"{count} gating {noun}")
     if failed:
         n = len(failed)
         noun = "readiness check" if n == 1 else "readiness checks"
         bits.append(f"{n} failed {noun}")
-    listed = " and ".join(bits) if bits else "blocking issues"
+    listed = " and ".join(bits) if bits else "gating issues"
     return f"{listed} before the agent bar can clear. Human still finalizes."
 
 STATUS_MARK = {"pass": "✅", "warning": "🟡", "fail": "❌", "not-applicable": "➖", "could-not-verify": "❔"}
@@ -2193,7 +2184,7 @@ def status_headline(result, action):
         count = len(human_judgment_findings(result))
         noun = "finding" if count == 1 else "findings"
         return (f"{mark(ACTION_MARK, action)} **Needs human judgment** — "
-                f"{count} non-blocking {noun}. Human still finalizes.")
+                f"{count} non-gating {noun}. Human still finalizes.")
     if action == "comment" and needs_human(result):
         return f"{mark(ACTION_MARK, action)} **Needs human judgment.**"
     if action == "comment":
@@ -2204,7 +2195,7 @@ def status_headline(result, action):
         if refuse == "confidence":
             return (f"{mark(ACTION_MARK, action)} **Cannot approve** — low confidence. "
                     f"Human still finalizes.")
-        return f"{mark(ACTION_MARK, action)} **Advisory** — no blocking findings. Human still finalizes."
+        return f"{mark(ACTION_MARK, action)} **Advisory** — no gating findings. Human still finalizes."
     if action == "approve":
         return f"{mark(ACTION_MARK, action)} **Agent bar cleared for this head.** Human still finalizes."
     if action == "reject":
@@ -2240,19 +2231,129 @@ def render_checks_table(result):
             f"| {check_details_cell(check)} |")
     return lines
 
-def render_todo_section(result):
-    todos = todo_items(result)
-    if not todos:
-        return []
-    by_category = {cid: [] for cid, _ in TODO_CATEGORIES}
-    for item in todos:
-        by_category[item["category"]].append(item["text"])
-    lines = ["", "## TODO"]
-    for cid, label in TODO_CATEGORIES:
-        items = by_category[cid]
-        if not items:
+def todo_finding_buckets(result):
+    """Gating and non-gating findings, for the TODO summary lines.
+
+    Computed from result.findings — the same list the ### {Severity} (N)
+    headings render — so the counts cannot drift from the sections above.
+    A protected-path finding stays in the bucket its severity names; its
+    category only changes the verdict, never the count. Justified findings
+    are not in findings[], so both counts exclude them."""
+    gating, non_gating = [], []
+    for finding in result.get("findings") or []:
+        if not isinstance(finding, dict):
             continue
-        lines += ["", label] + [f"- {inline_text(text)}" for text in items]
+        severity = finding.get("severity") or "info"
+        if severity not in SEVERITY_ORDER:
+            # group_findings renders only these exact keys, so neither does
+            # the summary: an unknown severity would otherwise skew a count.
+            continue
+        (gating if severity in POLICY["_blocking_severities"] else non_gating).append(finding)
+    return gating, non_gating
+
+def todo_bucket_line(label, findings):
+    """One count line: bucket size, severity breakdown, suggested fixes."""
+    counts = {}
+    for finding in findings:
+        severity = finding.get("severity") or "info"
+        counts[severity] = counts.get(severity, 0) + 1
+    breakdown = ", ".join(
+        f"{counts[severity]} {severity}"
+        for severity in SEVERITY_ORDER if counts.get(severity)
+    )
+    suggested = sum(1 for finding in findings if str(finding.get("remediation") or "").strip())
+    return f"- **{len(findings)} {label}** ({breakdown}) — {suggested} with a suggested fix"
+
+def _todo_compare(text):
+    return " ".join(clean(text).split()).casefold()
+
+def _protected_path_paths(text):
+    """Paths listed after the protected-path prefix, split on the join comma."""
+    if not text.startswith(PROTECTED_PATH_TODO_PREFIX):
+        return set()
+    listed = text[len(PROTECTED_PATH_TODO_PREFIX):]
+    return {part.strip() for part in listed.split(",") if part.strip()}
+
+def _strip_repeated(text, repeated):
+    """Remove restated finding/check text but keep the human instruction.
+
+    A Judgement bullet often wraps a repeated explanation ("... risk is high.
+    <why>"). Dropping the whole bullet would hide the human decision, so remove
+    only the repeated span. A bullet that is nothing but repetition becomes
+    empty and is dropped by the caller."""
+    residual = text
+    for value in sorted(repeated, key=len, reverse=True):
+        if not value:
+            continue
+        residual = re.sub(re.escape(value), " ", residual, flags=re.IGNORECASE)
+    residual = " ".join(residual.split()).strip(" ,;:\u2014-")
+    if not any(ch.isalnum() for ch in residual):
+        return ""
+    return residual
+
+def todo_judgement_texts(result):
+    """Judgement bullets the reader cannot get from the sections above.
+
+    A bullet that repeats a finding description/remediation or a check summary
+    keeps only its remaining human instruction; pure repetition is dropped.
+    Protected-path approvals are host-owned and never deduped away, so they are
+    collected before prose trimming. Notices are merged by path so an earlier
+    partial notice cannot hide a later, more complete one."""
+    repeated = set()
+    for finding in result.get("findings") or []:
+        if not isinstance(finding, dict):
+            continue
+        for key in ("description", "remediation"):
+            value = _todo_compare(finding.get(key))
+            if value:
+                repeated.add(value)
+    for check in checks(result):
+        value = _todo_compare(check.get("summary"))
+        if value:
+            repeated.add(value)
+
+    texts = []
+    seen = set()
+    protected_paths = set()
+    has_protected = False
+    for item in todo_items(result):
+        if item["category"] != "judgement":
+            continue
+        text = item["text"]
+        if text.startswith(PROTECTED_PATH_TODO_PREFIX):
+            has_protected = True
+            protected_paths.update(_protected_path_paths(text))
+            continue
+        residual = _strip_repeated(text, repeated)
+        key = _todo_compare(residual)
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        texts.append(residual)
+    if has_protected:
+        listed = ", ".join(sorted(protected_paths))
+        texts.insert(0, protected_path_todo(listed) if listed else PROTECTED_PATH_TODO_PREFIX)
+    return texts
+
+def render_todo_section(result):
+    """Summarize the findings as gating/non-gating counts, not per finding.
+
+    One line per non-empty bucket; zero-count severities are omitted. Only
+    Judgement bullets survive: findings, checks and nits are read off the
+    sections above, and dropping them is category-based, not text-based."""
+    gating, non_gating = todo_finding_buckets(result)
+    judgement = todo_judgement_texts(result)
+    if not gating and not non_gating and not judgement:
+        return []
+    lines = ["", "## TODO"]
+    if gating or non_gating:
+        lines += ["", "Address all **gating** findings. Addressing **non-gating** findings is optional.", ""]
+        if gating:
+            lines.append(todo_bucket_line("gating", gating))
+        if non_gating:
+            lines.append(todo_bucket_line("non-gating", non_gating))
+    if judgement:
+        lines += ["", "Judgement"] + [f"- {inline_text(text)}" for text in judgement]
     return lines
 
 def _pa_status_line(label, record, suffix=""):
@@ -2764,6 +2865,11 @@ run_self_test() {
   cleanup_self_test() { rm -rf "${tmp}"; }
   trap cleanup_self_test EXIT
 
+  # The visible ## TODO block, without the collapsed review details.
+  todo_of() {
+    awk '/^## TODO$/{p=1;next} /^## |^<details>/{p=0} p' <<<"$1"
+  }
+
   # Every adapter credential the registry names reaches this script through
   # env.runner, so the unset line at the top must list it. Only the top-level
   # env.runner mapping counts: a mention elsewhere in the harness does not.
@@ -3229,11 +3335,12 @@ JSON
   # Gate matrix: below-bar findings defer to a human instead of blocking.
   render_fixture judgment-findings comment "{${common},\"findings\":[{\"severity\":\"medium\",\"category\":\"style-conventions\",\"file\":\"a.ts\",\"line\":1,\"description\":\"Naming drift.\",\"why\":\"Public export renamed without alias.\",\"remediation\":\"Rename the export or add an alias.\"}],\"todo\":[{\"category\":\"findings\",\"text\":\"Rename the export or add an alias.\"}],\"product_ask\":{\"status\":\"none\"}}"
   body=$(jq -r .body "${tmp}/judgment-findings-out.json")
-  if ! grep -Fq '**Needs human judgment** — 1 non-blocking finding.' <<<"${body}" ||
+  if ! grep -Fq '**Needs human judgment** — 1 non-gating finding.' <<<"${body}" ||
      ! grep -q '### Medium (1)' <<<"${body}" ||
      ! grep -q '## TODO' <<<"${body}" ||
-     ! grep -Fxq 'Findings' <<<"${body}"; then
-    echo "FAIL judgment-findings: status, severity group, or TODO missing" >&2
+     ! grep -Fq -- '- **1 non-gating** (1 medium) — 1 with a suggested fix' <<<"${body}" ||
+     grep -Fxq 'Findings' <<<"${body}"; then
+    echo "FAIL judgment-findings: status, severity group, or TODO counts missing" >&2
     fail=1
   else
     echo "PASS below-bar review yields comment/needs-human and keeps the finding visible"
@@ -3275,7 +3382,7 @@ JSON
   b_anchor="$(diff_anchor b.ts)"
 
   body=$(jq -r .body "${tmp}/request-changes-out.json")
-  if ! grep -Fq '**Waiting on author** — 1 blocking finding' <<<"${body}" ||
+  if ! grep -Fq '**Waiting on author** — 1 gating finding' <<<"${body}" ||
      ! grep -Fq "[a.ts:12](https://github.com/o/r/pull/1/changes#diff-${a_anchor}R12)" <<<"${body}" ||
      grep -Fq '/blob/' <<<"${body}"; then
     echo "FAIL request-changes: status count or PR Files-changed link missing" >&2
@@ -3326,7 +3433,7 @@ JSON
     echo "PASS approve omits findings section"
   fi
 
-  printf '%s' "{${common},\"checks\":[{\"id\":\"test-impact-review\",\"status\":\"warning\",\"summary\":\"No targeted tests were changed.\",\"details\":[\"PR body explains manual verification only.\",\"Second detail line.\"]}],\"todo\":[{\"category\":\"findings\",\"text\":\"Confirm the manual verification note is enough.\"}],\"producers\":{\"dispatched\":[\"test-impact-review\"],\"adapters\":[],\"skipped\":[],\"returned\":[\"test-impact-review\"],\"raised\":{},\"challenger\":{\"status\":\"skipped\",\"reason\":\"no findings to adjudicate\"}}}" > "${tmp}/structured.json"
+  printf '%s' "{${common},\"checks\":[{\"id\":\"test-impact-review\",\"status\":\"warning\",\"summary\":\"No targeted tests were changed.\",\"details\":[\"PR body explains manual verification only.\",\"Second detail line.\"]}],\"todo\":[{\"category\":\"judgement\",\"text\":\"Confirm the manual verification note is enough.\"}],\"producers\":{\"dispatched\":[\"test-impact-review\"],\"adapters\":[],\"skipped\":[],\"returned\":[\"test-impact-review\"],\"raised\":{},\"challenger\":{\"status\":\"skipped\",\"reason\":\"no findings to adjudicate\"}}}" > "${tmp}/structured.json"
   transform_review_result "${tmp}/structured.json" > "${tmp}/structured-out.json"
   body=$(jq -r .body "${tmp}/structured-out.json")
   if [[ "$(jq -r .action "${tmp}/structured-out.json")" != "approve" ]] ||
@@ -3335,7 +3442,7 @@ JSON
      ! grep -q 'Test impact' <<<"${body}" ||
      ! grep -Fq 'No targeted tests were changed.<br><br>PR body explains manual verification only.<br><br>Second detail line.' <<<"${body}" ||
      ! grep -q '## TODO' <<<"${body}" ||
-     ! grep -Fxq 'Findings' <<<"${body}" ||
+     ! grep -Fxq 'Judgement' <<<"${body}" ||
      grep -q '### Verification' <<<"${body}" ||
      grep -q '### Jira acceptance criteria' <<<"${body}" ||
      grep -q '### Readiness checks' <<<"${body}"; then
@@ -3358,32 +3465,107 @@ JSON
   printf '%s' "{${common},\"findings\":[{\"severity\":\"medium\",\"category\":\"correctness\",\"file\":\"a.ts\",\"line\":1,\"description\":\"Service name mismatch.\",\"why\":\"Config disagrees with the Service manifest.\",\"remediation\":\"Align the service name with the manifest.\"},{\"severity\":\"low\",\"category\":\"style-conventions\",\"file\":\"b.ts\",\"description\":\"Minor naming nit.\",\"actionable\":true}],\"checks\":[{\"id\":\"pr-description-review\",\"status\":\"fail\",\"summary\":\"Problem section is empty.\"}],\"todo\":[{\"category\":\"findings\",\"text\":\"Align the service name with the manifest.\"},{\"category\":\"checks\",\"text\":\"Problem section is empty.\"},{\"category\":\"judgement\",\"text\":\"Obtain human approval for the protected-path change.\"},{\"category\":\"nits\",\"text\":\"Minor naming nit.\"}],\"product_ask\":{\"status\":\"none\"}}" > "${tmp}/todo-cats.json"
   transform_review_result "${tmp}/todo-cats.json" > "${tmp}/todo-cats-out.json"
   body=$(jq -r .body "${tmp}/todo-cats-out.json")
-  # Category labels live under ## TODO as plain text (not ## / ### headings).
-  todo_block=$(awk '/^## TODO$/{p=1;next} /^## /{p=0} p' <<<"${body}")
-  findings_label=$(grep -n '^Findings$' <<<"${todo_block}" | head -1 | cut -d: -f1)
-  checks_label=$(grep -n '^Checks$' <<<"${todo_block}" | head -1 | cut -d: -f1)
-  human_label=$(grep -n '^Judgement$' <<<"${todo_block}" | head -1 | cut -d: -f1)
-  nits_label=$(grep -n '^Nits$' <<<"${todo_block}" | head -1 | cut -d: -f1)
-  if [[ -z "${findings_label}" || -z "${checks_label}" || -z "${human_label}" || -z "${nits_label}" ||
-        "${findings_label}" -ge "${checks_label}" || "${checks_label}" -ge "${human_label}" ||
-        "${human_label}" -ge "${nits_label}" ]] ||
-     grep -Eq '^#{1,6}[[:space:]]+(Findings|Checks|Judgement|Nits)$' <<<"${todo_block}"; then
-    echo "FAIL todo-cats: categorized TODO labels missing, misordered, or markdown-headed" >&2
+  todo_block=$(todo_of "${body}")
+  # findings, checks and nits are dropped by category; only judgement survives.
+  if [[ "$(grep -c '^- ' <<<"${todo_block}")" -ne 2 ]] ||
+     grep -Fq 'Align the service name with the manifest.' <<<"${todo_block}" ||
+     grep -Fq 'Problem section is empty.' <<<"${todo_block}" ||
+     grep -Fq 'Minor naming nit.' <<<"${todo_block}" ||
+     grep -Eq '^#{1,6}[[:space:]]+(Findings|Checks|Judgement|Nits)$' <<<"${todo_block}" ||
+     ! grep -Fxq 'Judgement' <<<"${todo_block}" ||
+     ! grep -Fq -- '- **2 non-gating** (1 medium, 1 low) — 1 with a suggested fix' <<<"${todo_block}" ||
+     ! grep -Fxq -- '- Obtain human approval for the protected-path change.' <<<"${todo_block}"; then
+    echo "FAIL todo-cats: only judgement survives and the counts come from findings" >&2
     fail=1
   else
-    echo "PASS categorized TODO labels render as plain text in recipe order"
+    echo "PASS todo[] categories findings/checks/nits are dropped; only judgement survives"
   fi
 
-  # Legacy string TODO matching both a nit (listed first) and a blocker
-  # remediation must categorize as Findings, not Nits.
-  printf '%s' "{${common},\"findings\":[{\"severity\":\"low\",\"category\":\"style-conventions\",\"file\":\"b.ts\",\"description\":\"Align the service name with the manifest.\",\"actionable\":true},{\"severity\":\"medium\",\"category\":\"correctness\",\"file\":\"a.ts\",\"line\":1,\"description\":\"Service name mismatch.\",\"why\":\"Config disagrees with the Service manifest.\",\"remediation\":\"Align the service name with the manifest.\"}],\"todo\":[\"Align the service name with the manifest.\"],\"product_ask\":{\"status\":\"none\"}}" > "${tmp}/todo-infer-order.json"
-  transform_review_result "${tmp}/todo-infer-order.json" > "${tmp}/todo-infer-order-out.json"
-  todo_block=$(awk '/^## TODO$/{p=1;next} /^## /{p=0} p' <<<"$(jq -r .body "${tmp}/todo-infer-order-out.json")")
-  if ! grep -Fxq 'Findings' <<<"${todo_block}" || grep -Fxq 'Nits' <<<"${todo_block}"; then
-    echo "FAIL todo-infer-order: sticky must show Findings, not Nits, when blocker matches first" >&2
+  # A legacy plain-string TODO that restates a finding is dropped, not
+  # re-categorized: the renderer filters by category, never by text.
+  printf '%s' "{${common},\"findings\":[{\"severity\":\"medium\",\"category\":\"correctness\",\"file\":\"a.ts\",\"line\":1,\"description\":\"Service name mismatch.\",\"why\":\"Config disagrees with the Service manifest.\",\"remediation\":\"Align the service name with the manifest.\"}],\"todo\":[\"Align the service name with the manifest.\"],\"product_ask\":{\"status\":\"none\"}}" > "${tmp}/todo-legacy.json"
+  transform_review_result "${tmp}/todo-legacy.json" > "${tmp}/todo-legacy-out.json"
+  todo_block=$(todo_of "$(jq -r .body "${tmp}/todo-legacy-out.json")")
+  if grep -Fq 'Align the service name with the manifest.' <<<"${todo_block}" ||
+     ! grep -Fq -- '- **1 non-gating** (1 medium) — 1 with a suggested fix' <<<"${todo_block}"; then
+    echo "FAIL todo-legacy: a restating legacy todo reached the sticky" >&2
     fail=1
   else
-    echo "PASS legacy string TODO prefers blocking match over earlier nit"
+    echo "PASS legacy string TODO restating a finding is not rendered"
+  fi
+
+  # A gating finding without a remediation reports zero suggested fixes.
+  printf '%s' "{${common},\"findings\":[{\"severity\":\"high\",\"category\":\"logic-error\",\"file\":\"a.ts\",\"line\":2,\"description\":\"Crash on empty input.\"}],\"product_ask\":{\"status\":\"none\"}}" > "${tmp}/todo-no-fix.json"
+  transform_review_result "${tmp}/todo-no-fix.json" > "${tmp}/todo-no-fix-out.json"
+  todo_block=$(todo_of "$(jq -r .body "${tmp}/todo-no-fix-out.json")")
+  if ! grep -Fxq -- '- **1 gating** (1 high) — 0 with a suggested fix' <<<"${todo_block}" ||
+     grep -Fq -- '- **0 gating**' <<<"${todo_block}"; then
+    echo "FAIL todo-no-fix: a gating finding without remediation must report 0 suggested fixes" >&2
+    fail=1
+  else
+    echo "PASS gating finding without remediation reports 0 with a suggested fix"
+  fi
+
+  # #10847 shape: 16 findings (1 high, 6 medium, 9 low) and a TODO of 18
+  # per-finding bullets. Two count lines, no per-finding bullets.
+  python3 - "${tmp}/todo-10847.json" "${common}" <<'FIXTURE'
+import json, sys
+path, common = sys.argv[1], json.loads("{%s}" % sys.argv[2])
+findings = [{"severity": "high", "category": "logic-error", "file": "a.ts", "line": 1,
+             "description": "High finding.", "remediation": "Fix the high finding."}]
+findings += [{"severity": "medium", "category": "edge-case", "file": "m%s.ts" % i,
+              "description": "Medium finding %d." % i,
+              **({"remediation": "Fix medium %d." % i} if i < 6 else {})}
+             for i in range(6)]
+findings += [{"severity": "low", "category": "naming-convention", "file": "l%s.ts" % i,
+              "description": "Low finding %d." % i, "actionable": True} for i in range(9)]
+todo = [{"category": "findings", "text": "Restates finding %d." % i} for i in range(7)]
+todo += [{"category": "judgement", "text": "Human action %d." % i} for i in range(2)]
+todo += [{"category": "nits", "text": "Restates nit %d." % i} for i in range(9)]
+common.update({"findings": findings, "todo": todo, "product_ask": {"status": "none"}})
+json.dump(common, open(path, "w"))
+FIXTURE
+  transform_review_result "${tmp}/todo-10847.json" > "${tmp}/todo-10847-out.json"
+  body=$(jq -r .body "${tmp}/todo-10847-out.json")
+  todo_block=$(todo_of "${body}")
+  if [[ "$(grep -c '^- ' <<<"${todo_block}")" -ne 4 ]] ||
+     ! grep -Fxq 'Address all **gating** findings. Addressing **non-gating** findings is optional.' <<<"${todo_block}" ||
+     ! grep -Fxq -- '- **1 gating** (1 high) — 1 with a suggested fix' <<<"${todo_block}" ||
+     ! grep -Fxq -- '- **15 non-gating** (6 medium, 9 low) — 6 with a suggested fix' <<<"${todo_block}" ||
+     grep -Fq 'Restates finding' <<<"${todo_block}" ||
+     grep -Fq 'Restates nit' <<<"${todo_block}"; then
+    echo "FAIL todo-10847: expected two count lines and no per-finding bullets" >&2
+    fail=1
+  else
+    echo "PASS #10847-shaped TODO summarizes gating/non-gating instead of restating findings"
+  fi
+
+  # Counts in the TODO must equal the ### {Severity} (N) headings.
+  printf '%s' "${body}" > "${tmp}/todo-counts-body.md"
+  if ! python3 - "${tmp}/todo-counts-body.md" <<'COUNTS'
+import re, sys
+body = open(sys.argv[1], encoding="utf-8").read()
+headings = {m.group(1).lower(): int(m.group(2)) for m in
+            re.finditer(r"^### (Critical|High|Medium|Low|Info) \((\d+)\)$", body, re.M)}
+todo = body.split("## TODO", 1)[1].split("<details", 1)[0] if "## TODO" in body else ""
+counts = {}
+seen = set()
+for line in todo.splitlines():
+    m = re.match(r"- \*\*\d+ (?:non-)?gating\*\* \((.*)\) — \d+ with a suggested fix$", line)
+    if not m:
+        continue
+    for count, severity in re.findall(r"(\d+) (critical|high|medium|low|info)", m.group(1)):
+        assert severity not in seen, "severity appears in both buckets"
+        seen.add(severity)
+        counts[severity] = int(count)
+diff = {k: v for k, v in headings.items() if counts.get(k, 0) != v}
+sys.exit(1 if diff or set(counts) - set(headings) else 0)
+COUNTS
+  then
+    echo "FAIL todo-counts: TODO severity counts do not match the severity headings" >&2
+    fail=1
+  else
+    echo "PASS TODO severity counts match the severity headings"
   fi
 
   printf '%s' "{${common},\"findings\":[],\"checks\":[{\"id\":\"pr-description-review\",\"status\":\"fail\",\"summary\":\"Problem section is empty.\"}],\"producers\":{\"dispatched\":[\"pr-description-review\"],\"adapters\":[],\"skipped\":[],\"returned\":[\"pr-description-review\"],\"raised\":{},\"challenger\":{\"status\":\"skipped\",\"reason\":\"no findings to adjudicate\"}}}" > "${tmp}/check-fail.json"
@@ -3494,6 +3676,24 @@ JSON
     echo "PASS protected-path gate reads the changed files passed by file"
   fi
 
+  # A high-severity protected-path finding is gating in the TODO summary but
+  # its category still routes the verdict to comment, not request-changes.
+  printf '%s' "{${common},\"findings\":[{\"severity\":\"high\",\"category\":\"protected-path\",\"file\":\".github/workflows/ci.yaml\",\"description\":\"Workflow change.\"}]}" > "${tmp}/pp-high.json"
+  (
+    export REVIEW_PROTECTED_PATHS=".github/,scripts/"
+    export REVIEW_CHANGED_FILES=$'.github/workflows/ci.yaml\nsrc/app.ts'
+    transform_review_result "${tmp}/pp-high.json"
+  ) > "${tmp}/pp-high-out.json"
+  body=$(jq -r .body "${tmp}/pp-high-out.json")
+  if [[ "$(jq -r .action "${tmp}/pp-high-out.json")" != "comment" ]] ||
+     ! grep -Fxq -- '- **1 gating** (1 high) — 0 with a suggested fix' <<<"${body}" ||
+     ! grep -Fq 'A human must approve this protected-path change: .github/workflows/ci.yaml' <<<"${body}"; then
+    echo "FAIL protected-path-high: gating count or protected-path notice is wrong" >&2
+    fail=1
+  else
+    echo "PASS high-severity protected-path finding counts as gating and still yields comment"
+  fi
+
   # Host-owned protected-path TODO keeps Judgement even when an agent already
   # listed the same text under Findings.
   local pp_todo_text
@@ -3521,11 +3721,83 @@ JSON
     echo "FAIL protected-path-todo-dup: host Judgement must replace matching agent Findings TODO" >&2
     fail=1
   elif ! grep -Fxq 'Judgement' <<<"$(jq -r .body "${tmp}/pp-todo-dup-out.json")" ||
-       grep -Fxq 'Findings' <<<"$(awk '/^## TODO$/{p=1;next} /^## /{p=0} p' <<<"$(jq -r .body "${tmp}/pp-todo-dup-out.json")")"; then
+       grep -Fxq 'Findings' <<<"$(todo_of "$(jq -r .body "${tmp}/pp-todo-dup-out.json")")"; then
     echo "FAIL protected-path-todo-dup: sticky must show Judgement, not Findings, for the TODO" >&2
     fail=1
   else
     echo "PASS host-owned protected-path TODO retains Judgement over matching Findings"
+  fi
+
+  # Judgement bullets are deduped: they never repeat a finding description or
+  # remediation, a check summary, or another copy of the protected-path notice.
+  printf '%s' "{${common},\"findings\":[{\"severity\":\"high\",\"category\":\"logic-error\",\"file\":\"a.ts\",\"description\":\"Crash on empty input.\",\"remediation\":\"Guard the list.\"}],\"checks\":[{\"id\":\"pr-description-review\",\"status\":\"fail\",\"summary\":\"Problem section is empty.\"}],\"producers\":{\"dispatched\":[\"pr-description-review\"],\"adapters\":[],\"skipped\":[],\"returned\":[],\"raised\":{},\"challenger\":{\"status\":\"skipped\",\"reason\":\"no findings to adjudicate\"}},\"todo\":[{\"category\":\"judgement\",\"text\":\"Crash on empty input.\"},{\"category\":\"judgement\",\"text\":\"Guard the list.\"},{\"category\":\"judgement\",\"text\":\"Problem section is empty.\"},{\"category\":\"judgement\",\"text\":\"Crash on empty input.\"},{\"category\":\"judgement\",\"text\":\"Do the human thing.\"},{\"category\":\"judgement\",\"text\":\"A human must approve this protected-path change: .github/workflows/ci.yaml\"}]}" > "${tmp}/todo-dedupe.json"
+  (
+    export REVIEW_FORCE_PROTECTED_PATH=".github/workflows/ci.yaml"
+    transform_review_result "${tmp}/todo-dedupe.json"
+  ) > "${tmp}/todo-dedupe-out.json"
+  todo_block=$(todo_of "$(jq -r .body "${tmp}/todo-dedupe-out.json")")
+  if grep -Fq 'Crash on empty input.' <<<"${todo_block}" ||
+     grep -Fq 'Guard the list.' <<<"${todo_block}" ||
+     grep -Fq 'Problem section is empty.' <<<"${todo_block}" ||
+     [[ "$(grep -Fc 'must approve this protected-path change' <<<"${todo_block}")" -ne 1 ]] ||
+     [[ "$(grep -Fc -- '- Do the human thing.' <<<"${todo_block}")" -ne 1 ]]; then
+    echo "FAIL todo-dedupe: a judgement bullet repeated a section above or the protected-path notice" >&2
+    fail=1
+  else
+    echo "PASS judgement bullets are deduped against findings, checks and the protected-path notice"
+  fi
+
+  # A finding remediation that repeats the host protected-path notice must not
+  # suppress the canonical host-owned approval.
+  printf '%s' "{${common},\"findings\":[{\"severity\":\"medium\",\"category\":\"correctness\",\"file\":\"a.ts\",\"description\":\"Governance file touched.\",\"remediation\":\"A human must approve this protected-path change: .github/workflows/ci.yaml\"}],\"product_ask\":{\"status\":\"none\"}}" > "${tmp}/todo-pp-remediation.json"
+  (
+    export REVIEW_FORCE_PROTECTED_PATH=".github/workflows/ci.yaml"
+    transform_review_result "${tmp}/todo-pp-remediation.json"
+  ) > "${tmp}/todo-pp-remediation-out.json"
+  todo_block=$(todo_of "$(jq -r .body "${tmp}/todo-pp-remediation-out.json")")
+  if [[ "$(grep -Fc 'A human must approve this protected-path change: .github/workflows/ci.yaml' <<<"${todo_block}")" -ne 1 ]]; then
+    echo "FAIL todo-pp-remediation: repeated remediation suppressed the protected-path approval" >&2
+    fail=1
+  else
+    echo "PASS protected-path approval survives a finding remediation that repeats it"
+  fi
+
+  # A human-decision bullet that embeds a finding description keeps the decision
+  # and trims only the repeated explanation.
+  printf '%s' "{${common},\"findings\":[{\"severity\":\"medium\",\"category\":\"logic-error\",\"file\":\"a.ts\",\"description\":\"Crash on empty input.\",\"remediation\":\"Guard the list.\"}],\"todo\":[{\"category\":\"judgement\",\"text\":\"A human must decide whether to approve: risk is high. Crash on empty input.\"}],\"product_ask\":{\"status\":\"none\"}}" > "${tmp}/todo-embedded.json"
+  transform_review_result "${tmp}/todo-embedded.json" > "${tmp}/todo-embedded-out.json"
+  todo_block=$(todo_of "$(jq -r .body "${tmp}/todo-embedded-out.json")")
+  if ! grep -Fq -- '- A human must decide whether to approve: risk is high.' <<<"${todo_block}" ||
+     grep -Fq -- '- Crash on empty input.' <<<"${todo_block}"; then
+    echo "FAIL todo-embedded: repeated explanation dropped the human decision instead of trimming it" >&2
+    fail=1
+  else
+    echo "PASS judgement bullet keeps the human decision and trims the repeated explanation"
+  fi
+
+  # A legacy plain-string TODO that matches no finding or check is a human
+  # action and must be preserved as Judgement.
+  printf '%s' "{${common},\"findings\":[],\"todo\":[\"Do the human thing.\"],\"product_ask\":{\"status\":\"none\"}}" > "${tmp}/todo-legacy-human.json"
+  transform_review_result "${tmp}/todo-legacy-human.json" > "${tmp}/todo-legacy-human-out.json"
+  todo_block=$(todo_of "$(jq -r .body "${tmp}/todo-legacy-human-out.json")")
+  if ! grep -Fq -- '- Do the human thing.' <<<"${todo_block}"; then
+    echo "FAIL todo-legacy-human: unmatched legacy todo was dropped instead of kept as Judgement" >&2
+    fail=1
+  else
+    echo "PASS unmatched legacy todo is preserved as a human action"
+  fi
+
+  # Two protected-path notices merge; a partial earlier notice must not hide a
+  # later notice carrying additional paths.
+  printf '%s' "{${common},\"findings\":[],\"todo\":[{\"category\":\"judgement\",\"text\":\"A human must approve this protected-path change: a.yaml\"},{\"category\":\"judgement\",\"text\":\"A human must approve this protected-path change: a.yaml, b.yaml\"}],\"product_ask\":{\"status\":\"none\"}}" > "${tmp}/todo-pp-merge.json"
+  transform_review_result "${tmp}/todo-pp-merge.json" > "${tmp}/todo-pp-merge-out.json"
+  todo_block=$(todo_of "$(jq -r .body "${tmp}/todo-pp-merge-out.json")")
+  if [[ "$(grep -Fc 'must approve this protected-path change' <<<"${todo_block}")" -ne 1 ]] ||
+     ! grep -Fq 'a.yaml, b.yaml' <<<"${todo_block}"; then
+    echo "FAIL todo-pp-merge: protected-path notices did not consolidate their paths" >&2
+    fail=1
+  else
+    echo "PASS protected-path notices consolidate paths into one approval"
   fi
 
   # result.producers is authoritative; legacy inspected.producers is dropped.
@@ -4734,18 +5006,22 @@ Draft202012Validator(json.load(open(sys.argv[1], encoding='utf-8'))).validate(js
   printf '%s' '[{"id":"coderabbit","kind":"cli-adapter","output":"findings","status":"ok","findings":[{"severity":"info","category":"coderabbit","file":"d.ts","line":"2","description":"Drop the unused import.","actionable":true}]}]' > "${case_dir}/config/.run/collected.json"
   norm_run
   if grep -q '<b>zero' <<<"${body}"; then
-    echo "FAIL normalize todo: TODO text was not escaped" >&2
+    echo "FAIL normalize todo: finding text was not escaped" >&2
+    fail=1
+  elif grep -qE '^- (a\.ts:4|b\.ts:|d\.ts:2|No test covers)' <<<"${body}"; then
+    echo "FAIL normalize todo: a per-finding or check bullet restated a section above" >&2
     fail=1
   else
-    norm_expect "TODO buckets are built on the host" \
-      '([.todo[] | select(.category == "findings") | .text] == ["a.ts:4: Guard the empty list.", "No handling for <b>zero</b> pages."])
-       and ([.todo[] | select(.category == "checks") | .text] == ["No test covers the new helper."])
-       and ([.todo[] | select(.category == "judgement")] | length == 4)
-       and ([.todo[] | select(.category == "nits") | .text] == ["b.ts: Rename tmp.", "d.ts:2: Drop the unused import."])' \
-      '^## TODO$' '^- a\.ts:4: Guard the empty list\.$' '^- No test covers the new helper\.$' \
-      '^- Verify PR description by hand: ' '^- A human must decide whether to approve: risk is high\.' \
-      '^- A human must decide whether to approve: confidence is low\.' '^- Decide whether the PR can go ahead' \
-      '^- d\.ts:2: Drop the unused import\.$'
+    norm_expect "TODO is the derived count summary plus human actions" \
+      '([.todo[] | .category] | unique == ["judgement"]) and (.todo | length == 4)' \
+      '^## TODO$' \
+      '^Address all \*\*gating\*\* findings\. Addressing \*\*non-gating\*\* findings is optional\.$' \
+      '^- \*\*1 gating\*\* \(1 high\) — 1 with a suggested fix$' \
+      '^- \*\*4 non-gating\*\* \(1 medium, 2 low, 1 info\) — 0 with a suggested fix$' \
+      '^- Verify PR description by hand\.$' \
+      '^- A human must decide whether to approve: risk is high\.' \
+      '^- A human must decide whether to approve: confidence is low\.' \
+      '^- Decide whether the PR can go ahead'
   fi
   norm_setup todo-empty
   norm_run
