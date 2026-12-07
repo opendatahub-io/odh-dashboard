@@ -14,6 +14,12 @@ class ExecutionRedirectPage {
   findRunsTitle() {
     return cy.findByTestId('app-page-title');
   }
+
+  waitForRunsPage() {
+    cy.wait(['@listPipelines', '@listRuns']);
+    this.findRunsTitle().should('contain.text', 'Runs');
+    cy.testA11y();
+  }
 }
 
 export const executionRedirectPage = new ExecutionRedirectPage();

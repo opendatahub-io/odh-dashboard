@@ -30,8 +30,7 @@ describe('Retired execution routes', () => {
   it('redirects a canonical execution list to Runs and explains the move', () => {
     executionRedirectPage.visit(`/develop-train/pipelines/executions/${projectName}`);
     cy.url().should('include', `/develop-train/pipelines/runs/${projectName}`);
-    cy.wait(['@listPipelines', '@listRuns']);
-    executionRedirectPage.findRunsTitle().should('contain.text', 'Runs');
+    executionRedirectPage.waitForRunsPage();
     executionRedirectPage.findNotice().should('contain.text', 'select a task');
     executionRedirectPage.findDismissButton().click();
     executionRedirectPage.findNotice().should('not.exist');
@@ -42,6 +41,7 @@ describe('Retired execution routes', () => {
     executionRedirectPage.visit(`/executions/${projectName}/289`);
     cy.url().should('include', `/develop-train/pipelines/runs/${projectName}`);
     cy.url().should('include', 'executionRedirect=detail');
+    executionRedirectPage.waitForRunsPage();
     executionRedirectPage.findNotice().should('contain.text', 'cannot select a task automatically');
     cy.url().should('not.include', '/289');
   });
@@ -49,6 +49,7 @@ describe('Retired execution routes', () => {
   it('resolves namespace-less bookmarks and retains the notice', () => {
     executionRedirectPage.visit('/executions');
     cy.url().should('include', `/develop-train/pipelines/runs/${projectName}`);
+    executionRedirectPage.waitForRunsPage();
     executionRedirectPage.findNotice().should('exist');
   });
 });
