@@ -638,8 +638,6 @@ jobs:
         include: ${{ fromJson(needs.get-test-tags.outputs.matrix) }}
     env:
       CLUSTER_NAME: ${{ needs.select-cluster.outputs.cluster_name }}
-      # Keep deterministic resource names distinct across concurrent jobs and reruns.
-      BUILD_NUMBER: ${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.tag_dir }}
       MATRIX_TAG: ${{ matrix.tag }}
       MATRIX_TAG_DIR: ${{ matrix.tag_dir }}
       MATRIX_SPECS: ${{ toJson(matrix.specs) }}

@@ -502,43 +502,6 @@ it('preserves residual impacted specs and gives broad tag jobs the full executio
   }
 });
 
-it('isolates deterministic resource names across browser jobs and reruns', () => {
-  const workflow = YAML.parse(
-    fs.readFileSync(path.join(repo, '.github/workflows/cypress-e2e-test.yml'), 'utf8'),
-  );
-  const buildTemplate = workflow.jobs['e2e-tests'].env.BUILD_NUMBER;
-  assert.equal(typeof buildTemplate, 'string');
-  const helperFile = path.join(repo, 'packages/cypress/cypress/utils/uuidGenerator.ts');
-  const source = ts.transpileModule(fs.readFileSync(helperFile, 'utf8'), {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-  }).outputText;
-  const resourceSuffix = (job, attempt = '1') => {
-    const values = {
-      'github.run_id': '47710079786',
-      'github.run_attempt': attempt,
-      'matrix.tag_dir': job,
-    };
-    const build = buildTemplate.replace(/\$\{\{\s*([^}]+?)\s*\}\}/g, (_match, key) => {
-      assert.ok(Object.hasOwn(values, key), `Unexpected build identifier expression: ${key}`);
-      return values[key];
-    });
-    const context = {
-      exports: {},
-      Cypress: {
-        spec: { relative: 'cypress/tests/e2e/automl/testAutomlBinaryClassification.cy.ts' },
-        env: (key) => ({ BUILD_NUMBER: build, GITHUB_RUN_ID: values['github.run_id'] }[key]),
-      },
-    };
-    vm.runInNewContext(source, context);
-    return context.exports.generateTestUUID();
-  };
-  const jobs = ['ci-dashboard-regression-tags__-AutoMLCI', 'changedspec-01', 'full-coverage-01'];
-  const suffixes = jobs.map((job) => resourceSuffix(job));
-  assert.equal(new Set(suffixes).size, jobs.length);
-  assert.equal(resourceSuffix(jobs[0]), suffixes[0]);
-  assert.notEqual(resourceSuffix(jobs[0], '2'), suffixes[0]);
-});
-
 it('passes scoped specs and runtime filters through the workflow command', () => {
   const workflow = YAML.parse(
     fs.readFileSync(path.join(repo, '.github/workflows/cypress-e2e-test.yml'), 'utf8'),

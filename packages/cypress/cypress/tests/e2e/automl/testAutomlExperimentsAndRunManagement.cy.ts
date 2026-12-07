@@ -4,7 +4,7 @@ import { deleteAutoXS3TestFiles } from '../../../utils/oc_commands/autoXS3Cleanu
 import { HTPASSWD_CLUSTER_ADMIN_USER } from '../../../utils/e2eUsers';
 import { provisionProjectForAutoX, waitForManagedPipelines } from '../../../utils/autoXPipelines';
 import { retryableBefore } from '../../../utils/retryableHooks';
-import { generateTestUUID } from '../../../utils/uuidGenerator';
+import { generateAutoXTestId } from '../../../utils/autoXTestId';
 import type { AutomlTestData } from '../../../types';
 import { automlConfigurePage } from '../../../pages/automl/configurePage';
 import { automlExperimentsPage } from '../../../pages/automl/experimentsPage';
@@ -16,7 +16,7 @@ import {
   verifyAutomlRunSubmitted,
 } from '../../../utils/automlTestFlows';
 
-const uuid = generateTestUUID();
+const uuid = generateAutoXTestId();
 
 describe('AutoML Experiments List and Run Management E2E', { testIsolation: false }, () => {
   let testData: AutomlTestData;

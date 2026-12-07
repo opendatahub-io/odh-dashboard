@@ -1262,6 +1262,7 @@ export type AutomlConfigurationTestData = Pick<
   'projectNamePrefix' | 'dspaSecretName' | 'awsBucket'
 > & {
   defaultPreset: string;
+  changedPreset: string;
   recommendedBadgeLabel: string;
   defaultMetricKeys: Record<AutomlTestData['taskType'], string>;
   topModels: {

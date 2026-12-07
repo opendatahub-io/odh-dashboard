@@ -3,7 +3,7 @@ import { deleteOpenShiftProject } from '../../../utils/oc_commands/project';
 import { deleteAutoXS3TestFiles } from '../../../utils/oc_commands/autoXS3Cleanup';
 import { provisionProjectForAutoX } from '../../../utils/autoXPipelines';
 import { retryableBefore } from '../../../utils/retryableHooks';
-import { generateTestUUID } from '../../../utils/uuidGenerator';
+import { generateAutoXTestId } from '../../../utils/autoXTestId';
 import type { AutomlTestData } from '../../../types';
 import { automlConfigurePage } from '../../../pages/automl/configurePage';
 import type { AutomlSourceRunState } from '../../../utils/automlTestFlows';
@@ -17,7 +17,7 @@ import {
   verifyAndChangeOptimizationMetric,
 } from '../../../utils/automlTestFlows';
 
-const uuid = generateTestUUID();
+const uuid = generateAutoXTestId();
 
 describe('AutoML Regression E2E', { testIsolation: false }, () => {
   let testData: AutomlTestData;
