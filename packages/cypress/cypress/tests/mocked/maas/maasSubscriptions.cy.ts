@@ -214,6 +214,7 @@ describe('Subscriptions Page', () => {
     premiumRow.findExpandedModelName().should('exist');
     premiumRow.findExpandedModelName().should('have.length', 2);
     premiumRow.findExpandedModelName().eq(0).should('contain.text', 'Granite 3 8B Instruct');
+    premiumRow.findExpandedModelDescription().should('not.exist');
     premiumRow.findExpandedModelResourceName().should('have.length', 2);
     premiumRow
       .findExpandedModelResourceName()

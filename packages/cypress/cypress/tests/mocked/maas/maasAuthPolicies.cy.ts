@@ -229,6 +229,7 @@ describe('MaaS Auth Policies', () => {
     premiumPolicy.findExpandedModelName().should('exist');
     premiumPolicy.findExpandedModelName().should('have.length', 2);
     premiumPolicy.findExpandedModelName().eq(0).should('contain.text', 'Granite 3 8B Instruct');
+    premiumPolicy.findExpandedModelDescription().should('not.exist');
     premiumPolicy.findExpandedModelResourceName().should('have.length', 2);
     premiumPolicy
       .findExpandedModelResourceName()
