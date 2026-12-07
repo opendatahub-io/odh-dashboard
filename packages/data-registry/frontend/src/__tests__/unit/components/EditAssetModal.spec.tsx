@@ -16,6 +16,72 @@ import {
   registryPermissionTooltip,
 } from '~/app/utilities/access';
 
+let mockDchWizardOnCreated:
+  | ((
+      connection: {
+        metadata: { id: string };
+        resource: { name: string; data_connection_type_id: string };
+      },
+      namespace: string,
+    ) => void)
+  | undefined;
+
+jest.mock('@odh-dashboard/data-connect-hub/EmbeddableConnectionWizard', () => ({
+  __esModule: true,
+  default: ({
+    isOpen,
+    namespace,
+    onCreated,
+    onClose,
+    onAvailabilityChange,
+  }: {
+    isOpen: boolean;
+    namespace: string;
+    onCreated?: (
+      connection: {
+        metadata: { id: string };
+        resource: { name: string; data_connection_type_id: string };
+      },
+      namespace: string,
+    ) => void;
+    onClose?: () => void;
+    onAvailabilityChange?: (availability: { status: 'unavailable'; reason: 'remote' }) => void;
+  }) => {
+    if (!isOpen) {
+      return null;
+    }
+    mockDchWizardOnCreated = onCreated;
+    return (
+      <div data-testid="dch-connection-wizard">
+        <span data-testid="dch-connection-wizard-namespace">{namespace}</span>
+        <button
+          type="button"
+          data-testid="dch-connection-wizard-create"
+          onClick={() => {
+            onCreated?.(
+              {
+                metadata: { id: '550e8400-e29b-41d4-a716-446655440001' },
+                resource: { name: 'New DCH connection', data_connection_type_id: 's3' },
+              },
+              namespace,
+            );
+            onClose?.();
+          }}
+        >
+          Complete connection creation
+        </button>
+        <button
+          type="button"
+          data-testid="dch-connection-wizard-unavailable-trigger"
+          onClick={() => onAvailabilityChange?.({ status: 'unavailable', reason: 'remote' })}
+        >
+          Mark wizard unavailable
+        </button>
+      </div>
+    );
+  },
+}));
+
 jest.mock('~/app/api/dataRegistry');
 jest.mock('~/app/hooks/useConnections');
 jest.mock('~/app/hooks/useLabels');
@@ -37,6 +103,7 @@ const asset = mockAssetResponse({
 describe('EditAssetModal', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockDchWizardOnCreated = undefined;
     refreshConnections.mockResolvedValue([]);
     mockUseConnections.mockReturnValue([[], true, undefined, refreshConnections, []]);
     mockUseLabels.mockReturnValue([['gold', 'team a', 'production'], true, undefined, jest.fn()]);
@@ -205,6 +272,258 @@ describe('EditAssetModal', () => {
     await waitFor(() => expect(mockUpdateGenericTable).toHaveBeenCalled());
     expect(mockUpdateGenericTable.mock.calls[0][3]).not.toHaveProperty('add_labels');
     expect(mockUpdateGenericTable.mock.calls[0][3]).not.toHaveProperty('remove_labels');
+  });
+
+  it('should create and select a DCH connection while editing an asset', async () => {
+    const user = userEvent.setup();
+    const createdConnection = mockDchConnection({
+      id: '550e8400-e29b-41d4-a716-446655440001',
+      name: 'New DCH connection',
+    });
+    mockUpdateGenericTable.mockResolvedValue(undefined);
+    refreshConnections.mockResolvedValue([createdConnection]);
+    mockUseConnections.mockReturnValue([[rhaiConnection], true, undefined, refreshConnections, []]);
+    render(
+      <EditAssetModal
+        isOpen
+        asset={asset}
+        assetKind="table"
+        access={grantedRegistryAccess()}
+        project="test-project"
+        collection="analytics"
+        name="claims-data"
+        onClose={jest.fn()}
+        onSaved={jest.fn()}
+      />,
+    );
+
+    await user.click(screen.getByTestId('create-connection-button'));
+    expect(screen.getByTestId('dch-connection-wizard-namespace')).toHaveTextContent('test-project');
+    await user.click(screen.getByTestId('dch-connection-wizard-create'));
+
+    await waitFor(() => expect(refreshConnections).toHaveBeenCalled());
+    expect(screen.getByTestId('data-connection-toggle')).toHaveTextContent('New DCH connection');
+
+    await user.click(screen.getByTestId('edit-asset-save'));
+
+    await waitFor(() => expect(mockUpdateGenericTable).toHaveBeenCalled());
+    expect(mockUpdateGenericTable.mock.calls[0][3].connection_ref).toEqual({
+      type: 'dch',
+      id: '550e8400-e29b-41d4-a716-446655440001',
+    });
+  });
+
+  it('should keep a newly created DCH connection selected while refresh is pending or fails', async () => {
+    const user = userEvent.setup();
+    let rejectConnectionRefresh: (reason?: unknown) => void = () => undefined;
+    refreshConnections.mockImplementation(
+      () =>
+        new Promise<never>((_resolve, reject) => {
+          rejectConnectionRefresh = reject;
+        }),
+    );
+    mockUseConnections.mockReturnValue([[rhaiConnection], true, undefined, refreshConnections, []]);
+
+    render(
+      <EditAssetModal
+        isOpen
+        asset={asset}
+        assetKind="table"
+        access={grantedRegistryAccess()}
+        project="test-project"
+        collection="analytics"
+        name="claims-data"
+        onClose={jest.fn()}
+        onSaved={jest.fn()}
+      />,
+    );
+
+    await user.click(screen.getByTestId('create-connection-button'));
+    await user.click(screen.getByTestId('dch-connection-wizard-create'));
+
+    await waitFor(() => expect(refreshConnections).toHaveBeenCalledTimes(1));
+    expect(screen.getByTestId('data-connection-toggle')).toHaveTextContent('New DCH connection');
+
+    await act(async () => {
+      rejectConnectionRefresh(new Error('Connection refresh failed'));
+      await Promise.resolve();
+    });
+
+    expect(screen.getByTestId('data-connection-toggle')).toHaveTextContent('New DCH connection');
+  });
+
+  it('should retry an unavailable embedded DCH wizard without losing edit data', async () => {
+    const user = userEvent.setup();
+    mockUseConnections.mockReturnValue([[rhaiConnection], true, undefined, refreshConnections, []]);
+    render(
+      <EditAssetModal
+        isOpen
+        asset={asset}
+        assetKind="table"
+        access={grantedRegistryAccess()}
+        project="test-project"
+        collection="analytics"
+        name="claims-data"
+        onClose={jest.fn()}
+        onSaved={jest.fn()}
+      />,
+    );
+
+    const description = screen.getByTestId('data-description-input');
+    await user.clear(description);
+    await user.type(description, 'Updated while retrying');
+    await user.click(screen.getByTestId('create-connection-button'));
+    await user.click(screen.getByTestId('dch-connection-wizard-unavailable-trigger'));
+
+    expect(screen.queryByTestId('dch-connection-wizard')).not.toBeInTheDocument();
+    expect(screen.getByTestId('dch-connection-wizard-unavailable')).toHaveTextContent(
+      'Data Connect Hub is unavailable.',
+    );
+    await user.click(screen.getByTestId('dch-connection-wizard-retry'));
+
+    expect(screen.getByTestId('dch-connection-wizard')).toBeInTheDocument();
+    expect(screen.getByTestId('data-description-input')).toHaveValue('Updated while retrying');
+  });
+
+  it('should ignore a connection callback from before retrying the DCH wizard', async () => {
+    const user = userEvent.setup();
+    mockUseConnections.mockReturnValue([[rhaiConnection], true, undefined, refreshConnections, []]);
+    render(
+      <EditAssetModal
+        isOpen
+        asset={asset}
+        assetKind="table"
+        access={grantedRegistryAccess()}
+        project="test-project"
+        collection="analytics"
+        name="claims-data"
+        onClose={jest.fn()}
+        onSaved={jest.fn()}
+      />,
+    );
+
+    await user.click(screen.getByTestId('create-connection-button'));
+    const staleOnCreated = mockDchWizardOnCreated;
+    expect(staleOnCreated).toBeDefined();
+
+    await user.click(screen.getByTestId('dch-connection-wizard-unavailable-trigger'));
+    await user.click(screen.getByTestId('dch-connection-wizard-retry'));
+    const currentOnCreated = mockDchWizardOnCreated;
+    expect(currentOnCreated).toBeDefined();
+    expect(currentOnCreated).not.toBe(staleOnCreated);
+
+    await act(async () => {
+      staleOnCreated?.(
+        {
+          metadata: { id: '550e8400-e29b-41d4-a716-446655440002' },
+          resource: { name: 'Stale DCH connection', data_connection_type_id: 's3' },
+        },
+        'test-project',
+      );
+    });
+
+    expect(screen.getByTestId('dch-connection-wizard')).toBeInTheDocument();
+    expect(screen.getByTestId('data-connection-toggle')).not.toHaveTextContent(
+      'Stale DCH connection',
+    );
+  });
+
+  it('should ignore DCH connection creation that completes after editing is cancelled', async () => {
+    const user = userEvent.setup();
+    const onClose = jest.fn();
+    mockUseConnections.mockReturnValue([[rhaiConnection], true, undefined, refreshConnections, []]);
+    render(
+      <EditAssetModal
+        isOpen
+        asset={asset}
+        assetKind="table"
+        access={grantedRegistryAccess()}
+        project="test-project"
+        collection="analytics"
+        name="claims-data"
+        onClose={onClose}
+        onSaved={jest.fn()}
+      />,
+    );
+
+    await user.click(screen.getByTestId('create-connection-button'));
+    const lateOnCreated = mockDchWizardOnCreated;
+    expect(lateOnCreated).toBeDefined();
+
+    await user.click(screen.getByTestId('edit-asset-cancel'));
+    await act(async () => {
+      await lateOnCreated?.(
+        {
+          metadata: { id: '550e8400-e29b-41d4-a716-446655440001' },
+          resource: { name: 'Late DCH connection', data_connection_type_id: 's3' },
+        },
+        'test-project',
+      );
+    });
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('dch-connection-wizard')).not.toBeInTheDocument();
+    expect(screen.getByTestId('data-connection-toggle')).not.toHaveTextContent(
+      'Late DCH connection',
+    );
+  });
+
+  it('should keep the edit modal open when Escape is pressed in the DCH wizard', async () => {
+    const user = userEvent.setup();
+    const onClose = jest.fn();
+    render(
+      <EditAssetModal
+        isOpen
+        asset={asset}
+        assetKind="table"
+        access={grantedRegistryAccess()}
+        project="test-project"
+        collection="analytics"
+        name="claims-data"
+        onClose={onClose}
+        onSaved={jest.fn()}
+      />,
+    );
+
+    await user.click(screen.getByTestId('create-connection-button'));
+    fireEvent.keyDown(document, { key: 'Escape', code: 'Escape' });
+
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByTestId('edit-asset-modal')).toBeInTheDocument();
+    expect(screen.getByTestId('data-description-input')).toHaveValue(
+      'A test table for unit testing',
+    );
+  });
+
+  it('should hide DCH connection creation while editing when lookup falls back to RHOAI', async () => {
+    mockUseConnections.mockReturnValue([
+      [rhaiConnection],
+      true,
+      undefined,
+      refreshConnections,
+      [
+        {
+          code: 'DCH_FALLBACK',
+          message: 'Some connections could not be loaded. Showing available connections.',
+        },
+      ],
+    ]);
+    render(
+      <EditAssetModal
+        isOpen
+        asset={asset}
+        assetKind="table"
+        access={grantedRegistryAccess()}
+        project="test-project"
+        collection="analytics"
+        name="claims-data"
+        onClose={jest.fn()}
+        onSaved={jest.fn()}
+      />,
+    );
+
+    expect(screen.queryByTestId('create-connection-button')).not.toBeInTheDocument();
+    expect(screen.getByTestId('data-connection-toggle')).toHaveTextContent('My S3 Connection');
   });
 
   describe.each(['table', 'volume'] as const)('%s connection updates', (kind) => {
