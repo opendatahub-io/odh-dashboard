@@ -68,7 +68,7 @@ export class ImportCollectionModal extends Modal {
       });
   }
 
-  findFileInput(): Cypress.Chainable<JQuery<HTMLInputElement>> {
+  findFileInput(): Cypress.Chainable<JQuery<HTMLElement>> {
     return this.findEditor().findByTestId('import-collection-file-input');
   }
 
@@ -77,31 +77,32 @@ export class ImportCollectionModal extends Modal {
     return this.findEditor().find('.squiggly-error');
   }
 
-  /** Assert warning markers on the model, including lines Monaco has not rendered. */
+  /** Retry against the live Monaco model until the expected warning markers are published. */
   shouldHaveWarningMarkers(expectedMessages: string[]): void {
     this.waitForEditorReady();
     this.findEditor().should(($container) => {
       const win = $container[0].ownerDocument.defaultView as unknown as {
         monaco?: MonacoGlobal;
       };
-      const { monaco } = win;
-      if (!monaco) {
+      if (!win.monaco) {
         throw new Error('Monaco editor was not found on window');
       }
-      const editors = monaco.editor.getEditors().filter((editor) => {
-        const node = editor.getDomNode();
+      const { monaco } = win;
+      const editor = monaco.editor.getEditors().find((candidate) => {
+        const node = candidate.getDomNode();
         return node !== null && $container[0].contains(node);
       });
-      expect(editors, 'Monaco editor inside the import dialog').to.have.length(1);
-      const model = editors[0].getModel();
+      if (!editor) {
+        throw new Error('Monaco editor inside the import dialog was not found');
+      }
+      const model = editor.getModel();
       if (!model) {
         throw new Error('The import editor has no Monaco model');
       }
-      const warningMessages = monaco.editor
+      const warnings = monaco.editor
         .getModelMarkers({ owner: 'evalhub-import', resource: model.uri })
-        .filter((marker) => marker.severity === monaco.MarkerSeverity.Warning)
-        .map((marker) => marker.message);
-      expect(warningMessages).to.include.members(expectedMessages);
+        .filter((marker) => marker.severity === monaco.MarkerSeverity.Warning);
+      expect(warnings.map(({ message }) => message)).to.include.members(expectedMessages);
     });
   }
 
@@ -182,7 +183,7 @@ export class ImportCollectionModal extends Modal {
     return this.find().find('.pf-v6-c-code-editor__tab-text');
   }
 
-  findNameInput(): Cypress.Chainable<JQuery<HTMLInputElement>> {
+  findNameInput(): Cypress.Chainable<JQuery<HTMLElement>> {
     return this.find().findByTestId('import-collection-name');
   }
 

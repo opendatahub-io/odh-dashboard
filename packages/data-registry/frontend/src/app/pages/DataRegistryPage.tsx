@@ -214,7 +214,7 @@ const DataRegistryPage: React.FC = () => {
     connections,
     connectionsLoaded,
     connectionsError,
-    ,
+    connectionsRefresh,
     connectionWarnings,
     fetchedConnectionDisplayData,
   ] = useConnections(selectedProject);
@@ -239,8 +239,13 @@ const DataRegistryPage: React.FC = () => {
   const access = useDataRegistryAccess(selectedProject);
 
   const handleRefresh = React.useCallback(async () => {
-    await Promise.all([assetsRefresh(), collectionsRefresh(), labelsRefresh()]);
-  }, [assetsRefresh, collectionsRefresh, labelsRefresh]);
+    await Promise.allSettled([
+      assetsRefresh(),
+      collectionsRefresh(),
+      connectionsRefresh(),
+      labelsRefresh(),
+    ]);
+  }, [assetsRefresh, collectionsRefresh, connectionsRefresh, labelsRefresh]);
 
   const handleCollectionsModalClose = React.useCallback(async () => {
     setIsCollectionsModalOpen(false);

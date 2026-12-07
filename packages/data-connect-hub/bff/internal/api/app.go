@@ -52,6 +52,7 @@ type App struct {
 	dataConnectHubAPIURL        *helper.StringHolder
 	discoveryCancel             context.CancelFunc
 	dataConnectHubHTTPTransport *http.Transport
+	dataConnectHubTypeWarnings  repositories.ConnectionTypeWarnings
 }
 
 func NewApp(cfg config.EnvConfig, logger *slog.Logger) (*App, error) {
