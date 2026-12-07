@@ -151,6 +151,7 @@ func TestClient_GetObject(t *testing.T) {
 				return &awss3.GetObjectOutput{
 					Body:        io.NopCloser(strings.NewReader("content")),
 					ContentType: aws.String("text/csv"),
+					ETag:        aws.String(`"object-v1"`),
 				}, nil
 			},
 		}
@@ -161,6 +162,9 @@ func TestClient_GetObject(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer body.Close()
+		if ObjectETag(body) != `"object-v1"` {
+			t.Fatalf("missing response ETag: %q", ObjectETag(body))
+		}
 
 		if ct != "text/csv" {
 			t.Errorf("content type = %q", ct)
@@ -745,6 +749,7 @@ func TestTranslateS3Error(t *testing.T) {
 		{"404 code", &s3CodedError{code: "404"}, ErrObjectNotFound},
 		{"NoSuchBucket code", &s3CodedError{code: "NoSuchBucket"}, ErrBucketNotFound},
 		{"AccessDenied code", &s3CodedError{code: "AccessDenied"}, ErrAccessDenied},
+		{"InvalidRange code", &s3CodedError{code: "InvalidRange"}, ErrInvalidRange},
 		{"unknown returns nil", fmt.Errorf("random"), nil},
 	}
 	for _, tt := range tests {
