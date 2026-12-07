@@ -156,7 +156,7 @@ jobs:
           NEW_COMMIT=$(jq -r '.subtree.commit' "${{ env.PACKAGE_DIR }}/package.json")
           echo "new_commit=$NEW_COMMIT" >> "$GITHUB_OUTPUT"
 
-          if grep -q 'Conflict detected' "$RUNNER_TEMP/sync-output.txt" 2>/dev/null || \
+          if grep -Fxq 'SUBTREE_SYNC_OUTCOME=conflict' "$RUNNER_TEMP/sync-output.txt" 2>/dev/null || \
              [[ -n "$(git diff --name-only --diff-filter=U)" ]]; then
             echo "status=conflict" >> "$GITHUB_OUTPUT"
             echo "Sync hit conflicts."
