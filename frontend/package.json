@@ -126,7 +126,7 @@
     "@odh-dashboard/tsconfig": "*",
     "@pmmmwh/react-refresh-webpack-plugin": "^0.5.17",
     "@swc/core": "^1.15.40",
-    "@types/dompurify": "^2.4.0",
+    "@types/dompurify": "^3.0.0",
     "@types/google-protobuf": "^3.15.12",
     "@types/lodash-es": "^4.17.12",
     "@types/react": "^18.3.31",
