@@ -214,7 +214,17 @@ describe('Subscriptions Page', () => {
     premiumRow.findExpandedModelName().should('exist');
     premiumRow.findExpandedModelName().should('have.length', 2);
     premiumRow.findExpandedModelName().eq(0).should('contain.text', 'Granite 3 8B Instruct');
-    premiumRow.findExpandedModelDescription().should('not.exist');
+    // The panel keeps the seeded model names but not their descriptions.
+    premiumRow
+      .findModelsExpandedPanel()
+      .should(
+        'not.contain.text',
+        'Granite 3 8B Instruct is a large language model that is used for advanced tasks.',
+      )
+      .and(
+        'not.contain.text',
+        'Flan T5 Small is a small language model that is used for basic tasks.',
+      );
     premiumRow.findExpandedModelResourceName().should('have.length', 2);
     premiumRow
       .findExpandedModelResourceName()
