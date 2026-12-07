@@ -108,75 +108,110 @@ describe('AutoML prediction type configuration E2E', () => {
       });
     },
   );
-  [
-    { title: 'binary classification', fixture: 'testAutomlBinaryClassification.yaml' },
-    { title: 'multiclass classification', fixture: 'testAutomlMulticlassClassification.yaml' },
-    { title: 'regression', fixture: 'testAutomlRegression.yaml' },
-    { title: 'time series', fixture: 'testAutomlTimeseries.yaml' },
-  ].forEach(({ title, fixture }) => {
-    it(
-      `Configures ${title} from uploaded dataset recommendations`,
-      {
-        tags: [
-          '@AutoML',
-          '@AutoMLCI',
-          '@AutoMLConfiguration',
-          '@AutoMLRegression',
-          '@Featureflagged',
-        ],
-      },
-      () => {
-        loadAutomlFixture(`e2e/automl/${fixture}`).then((testData) => {
-          configureAutomlRun(testData, projectName, `${uuid}-${testData.taskType}-recommendation`);
+  const verifyDatasetRecommendations = (fixture: string): void => {
+    loadAutomlFixture(`e2e/automl/${fixture}`).then((testData) => {
+      configureAutomlRun(testData, projectName, `${uuid}-${testData.taskType}-recommendation`);
 
-          cy.step('Require a target before offering prediction types');
-          automlConfigurePage.findPredictionTypeHelperWithoutTarget().should('be.visible');
-          automlConfigurePage.findTaskTypeRadio(testData.taskType).should('not.exist');
-          automlConfigurePage.findCreateRunButton().should('be.disabled');
+      cy.step('Require a target before offering prediction types');
+      automlConfigurePage.findPredictionTypeHelperWithoutTarget().should('be.visible');
+      automlConfigurePage.findTaskTypeRadio(testData.taskType).should('not.exist');
+      automlConfigurePage.findCreateRunButton().should('be.disabled');
 
-          cy.step('Select only the target and verify the automatically selected prediction type');
-          automlConfigurePage.findTargetColumnSelect().should('be.enabled').click();
-          automlConfigurePage
-            .findSelectOption((testData.labelColumn ?? testData.targetColumn) as string)
-            .click();
-          automlConfigurePage.findPredictionTypeHelperWithoutTarget().should('not.exist');
-          automlConfigurePage.findTaskTypeRadio(testData.taskType).should('be.checked');
-          automlConfigurePage
-            .findRecommendedTaskTypeBadge(testData.taskType)
-            .should('be.visible')
-            .and('have.text', configuration.recommendedBadgeLabel);
-          automlConfigurePage.findPresetRadio(configuration.defaultPreset).should('be.checked');
-          automlConfigurePage
-            .findOptimizationMetricValue()
-            .should('contain.text', testData.defaultMetricLabel);
+      cy.step('Select only the target and verify the automatically selected prediction type');
+      automlConfigurePage.findTargetColumnSelect().should('be.enabled').click();
+      automlConfigurePage
+        .findSelectOption((testData.labelColumn ?? testData.targetColumn) as string)
+        .click();
+      automlConfigurePage.findPredictionTypeHelperWithoutTarget().should('not.exist');
+      automlConfigurePage.findTaskTypeRadio(testData.taskType).should('be.checked');
+      automlConfigurePage
+        .findRecommendedTaskTypeBadge(testData.taskType)
+        .should('be.visible')
+        .and('have.text', configuration.recommendedBadgeLabel);
+      automlConfigurePage.findPresetRadio(configuration.defaultPreset).should('be.checked');
+      automlConfigurePage
+        .findOptimizationMetricValue()
+        .should('contain.text', testData.defaultMetricLabel);
 
-          if (testData.taskType === 'timeseries') {
-            cy.step('Automatically select the timestamp while requiring an explicit series ID');
-            automlConfigurePage
-              .findTimestampColumnSelect()
-              .should('contain.text', testData.timestampColumn);
-            automlConfigurePage
-              .findIdColumnSelect()
-              .should('contain.text', configuration.columnPlaceholder);
-            automlConfigurePage.findCreateRunButton().should('be.disabled');
-            automlConfigurePage.findIdColumnSelect().click();
-            automlConfigurePage.findSelectOption(testData.idColumn as string).click();
-          }
-          automlConfigurePage.findCreateRunButton().should('be.enabled');
+      if (testData.taskType === 'timeseries') {
+        cy.step('Automatically select the timestamp while requiring an explicit series ID');
+        automlConfigurePage
+          .findTimestampColumnSelect()
+          .should('contain.text', testData.timestampColumn);
+        automlConfigurePage
+          .findIdColumnSelect()
+          .should('contain.text', configuration.columnPlaceholder);
+        automlConfigurePage.findCreateRunButton().should('be.disabled');
+        automlConfigurePage.findIdColumnSelect().click();
+        automlConfigurePage.findSelectOption(testData.idColumn as string).click();
+      }
+      automlConfigurePage.findCreateRunButton().should('be.enabled');
 
-          if (testData.taskType === 'multiclass') {
-            cy.step('Change the preset in the configuration inferred from the uploaded dataset');
-            automlConfigurePage.findPresetRadio(configuration.reconfigure.preset).click();
-            automlConfigurePage
-              .findPresetRadio(configuration.reconfigure.preset)
-              .should('be.checked');
-            automlConfigurePage.findTaskTypeRadio(testData.taskType).should('be.checked');
-            automlConfigurePage.findCreateRunButton().should('be.enabled');
-          }
-        });
-      },
-    );
-  });
+      if (testData.taskType === 'multiclass') {
+        cy.step('Change the preset in the configuration inferred from the uploaded dataset');
+        automlConfigurePage.findPresetRadio(configuration.reconfigure.preset).click();
+        automlConfigurePage.findPresetRadio(configuration.reconfigure.preset).should('be.checked');
+        automlConfigurePage.findTaskTypeRadio(testData.taskType).should('be.checked');
+        automlConfigurePage.findCreateRunButton().should('be.enabled');
+      }
+    });
+  };
+
+  it(
+    'Configures binary classification from uploaded dataset recommendations',
+    {
+      tags: [
+        '@AutoML',
+        '@AutoMLCI',
+        '@AutoMLConfiguration',
+        '@AutoMLRegression',
+        '@Featureflagged',
+      ],
+    },
+    () => verifyDatasetRecommendations('testAutomlBinaryClassification.yaml'),
+  );
+
+  it(
+    'Configures multiclass classification from uploaded dataset recommendations',
+    {
+      tags: [
+        '@AutoML',
+        '@AutoMLCI',
+        '@AutoMLConfiguration',
+        '@AutoMLRegression',
+        '@Featureflagged',
+      ],
+    },
+    () => verifyDatasetRecommendations('testAutomlMulticlassClassification.yaml'),
+  );
+
+  it(
+    'Configures regression from uploaded dataset recommendations',
+    {
+      tags: [
+        '@AutoML',
+        '@AutoMLCI',
+        '@AutoMLConfiguration',
+        '@AutoMLRegression',
+        '@Featureflagged',
+      ],
+    },
+    () => verifyDatasetRecommendations('testAutomlRegression.yaml'),
+  );
+
+  it(
+    'Configures time series from uploaded dataset recommendations',
+    {
+      tags: [
+        '@AutoML',
+        '@AutoMLCI',
+        '@AutoMLConfiguration',
+        '@AutoMLRegression',
+        '@Featureflagged',
+      ],
+    },
+    () => verifyDatasetRecommendations('testAutomlTimeseries.yaml'),
+  );
 
   it(
     'Clears previous dataset selections and detects the replacement dataset columns',
