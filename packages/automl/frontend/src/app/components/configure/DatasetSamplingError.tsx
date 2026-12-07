@@ -1,5 +1,6 @@
 import React from 'react';
 import { Alert, Button } from '@patternfly/react-core';
+import { isDatasetSamplingValidationError } from '~/app/utilities/datasetSampling';
 
 type DatasetSamplingErrorProps = {
   error?: Error | null;
@@ -14,8 +15,7 @@ export default function DatasetSamplingError({
 }: DatasetSamplingErrorProps): React.JSX.Element {
   const code = error && 'code' in error ? error.code : undefined;
   const isSamplingLimitError = code === 'CSV_SAMPLE_LIMIT';
-  const isCsvValidationError = code === 'CSV_VALIDATION' || isSamplingLimitError;
-  if (isCsvValidationError) {
+  if (isDatasetSamplingValidationError(error)) {
     return (
       <Alert
         variant="danger"

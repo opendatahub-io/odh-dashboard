@@ -98,6 +98,28 @@ func TestInferCSVSchema_HeaderReadFailure(t *testing.T) {
 	}
 }
 
+type oneShotHeaderErrorReader struct{ failed bool }
+
+func (r *oneShotHeaderErrorReader) Read([]byte) (int, error) {
+	if r.failed {
+		return 0, io.EOF
+	}
+	r.failed = true
+	return 0, io.ErrUnexpectedEOF
+}
+
+func TestInferCSVSchema_OneShotHeaderReadFailure(t *testing.T) {
+	for _, prefix := range []string{"", "i", "id", "\xef", "\xef\xbb", "\ufeff", "\"name"} {
+		t.Run(fmt.Sprintf("prefix %q", prefix), func(t *testing.T) {
+			input := io.MultiReader(strings.NewReader(prefix), &oneShotHeaderErrorReader{})
+			_, err := InferCSVSchema(input)
+			if !errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, ErrCSVValidation) {
+				t.Fatalf("expected retryable transport failure without CSV validation, got: %v", err)
+			}
+		})
+	}
+}
+
 func TestInferCSVSchema_EmptyFile(t *testing.T) {
 	_, err := InferCSVSchema(strings.NewReader(""))
 	if err == nil {

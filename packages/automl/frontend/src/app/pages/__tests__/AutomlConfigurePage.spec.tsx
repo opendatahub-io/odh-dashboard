@@ -1517,6 +1517,25 @@ describe('AutomlConfigurePage', () => {
           />,
         );
         const user = await navigateToConfigure();
+        async function chooseFile(button: HTMLElement, file: File): Promise<void> {
+          const selectedInputs: HTMLInputElement[] = [];
+          const chooser = jest
+            .spyOn(HTMLInputElement.prototype, 'click')
+            .mockImplementation(function captureChooser(this: HTMLInputElement) {
+              selectedInputs.push(this);
+            });
+          try {
+            await user.click(button);
+            expect(chooser).toHaveBeenCalledTimes(1);
+            const selectedInput = selectedInputs.pop();
+            if (!selectedInput) {
+              throw new Error('The upload control must open a file chooser');
+            }
+            fireEvent.change(selectedInput, { target: { files: [file] } });
+          } finally {
+            chooser.mockRestore();
+          }
+        }
         await user.click(screen.getByTestId('test-data-accordion-toggle'));
         await user.click(
           within(screen.getByRole('group', { name: 'Choose how to add test data' })).getByRole(
@@ -1525,9 +1544,12 @@ describe('AutomlConfigurePage', () => {
           ),
         );
         mockUploadMutateAsync.mockResolvedValueOnce({ uploaded: true, key: 'test.csv' });
-        fireEvent.change(screen.getByTestId('test-data-upload-file-input'), {
-          target: { files: [new File(['name\na\n'], 'test.csv', { type: 'text/csv' })] },
-        });
+        await chooseFile(
+          within(screen.getByTestId('test-data-upload-zone')).getByRole('button', {
+            name: 'Upload',
+          }),
+          new File(['name\na\n'], 'test.csv', { type: 'text/csv' }),
+        );
         const submit = screen.getByTestId('automl-create-run-button');
         await waitFor(() => expect(submit).toBeEnabled());
         let rejectUpload!: (error: Error) => void;
@@ -1536,9 +1558,14 @@ describe('AutomlConfigurePage', () => {
             rejectUpload = reject;
           }),
         );
-        fireEvent.change(screen.getByTestId('test-data-upload-file-input'), {
-          target: { files: [new File(['name\nb\n'], 'replacement.csv', { type: 'text/csv' })] },
-        });
+        const accordion = screen.getByTestId('test-data-accordion-toggle');
+        await waitFor(() => expect(accordion).toHaveAttribute('aria-expanded', 'false'));
+        await user.click(accordion);
+        await user.click(screen.getByRole('button', { name: 'Uploaded file actions' }));
+        await chooseFile(
+          screen.getByRole('menuitem', { name: 'Replace' }),
+          new File(['name\nb\n'], 'replacement.csv', { type: 'text/csv' }),
+        );
         await waitFor(() => expect(submit).toBeDisabled());
         const form = submit.closest('form');
         if (!form) {
@@ -1559,9 +1586,12 @@ describe('AutomlConfigurePage', () => {
         expect(mockMutateAsync).not.toHaveBeenCalled();
 
         mockUploadMutateAsync.mockResolvedValueOnce({ uploaded: true, key: 'replacement.csv' });
-        fireEvent.change(screen.getByTestId('test-data-upload-file-input'), {
-          target: { files: [new File(['name\nb\n'], 'replacement.csv', { type: 'text/csv' })] },
-        });
+        const uploadZone = screen.getByTestId('test-data-upload-zone');
+        expect(uploadZone).toBeVisible();
+        await chooseFile(
+          within(uploadZone).getByRole('button', { name: 'Upload' }),
+          new File(['name\nb\n'], 'replacement.csv', { type: 'text/csv' }),
+        );
         await waitFor(() => expect(submit).toBeEnabled());
         await user.click(submit);
         await waitFor(() =>

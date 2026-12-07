@@ -1349,6 +1349,9 @@ function AutomlConfigure({
                               isCovered={Boolean(previewFileKey)}
                               hasError={Boolean(columnsError || testSampleQuery.error)}
                               onViewFile={openFilePreview}
+                              onRestoreFocus={() =>
+                                document.getElementById('training-data-accordion-toggle')?.focus()
+                              }
                               onRetry={() => {
                                 void Promise.all([
                                   refetchTrainingSample(),

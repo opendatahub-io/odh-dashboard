@@ -22,8 +22,19 @@ const maxCSVRecordBytes int64 = 1 << 20 // 1 MiB
 // Files and logical records exceeding the limits return ErrInvalidCSV without a partial count.
 func CountCSVRows(ctx context.Context, r io.Reader) (int64, error) {
 	input := &io.LimitedReader{R: r, N: MaxCSVRowCountBytes + 1}
-	recordInput := &io.LimitedReader{R: input}
+	recordInput := &io.LimitedReader{R: input, N: maxCSVRecordBytes + 1}
 	bufferedInput := bufio.NewReader(recordInput)
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	// Ignore one leading UTF-8 BOM, retaining its bytes in the whole-file budget.
+	prefix, err := bufferedInput.Peek(3)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return 0, fmt.Errorf("error reading CSV: %w", err)
+	}
+	if string(prefix) == "\xef\xbb\xbf" {
+		_, _ = bufferedInput.Discard(3)
+	}
 	reader := csv.NewReader(bufferedInput)
 	reader.TrimLeadingSpace = true
 	reader.FieldsPerRecord = -1

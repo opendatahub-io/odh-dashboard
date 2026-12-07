@@ -21,6 +21,7 @@ import {
   ExclamationCircleIcon,
   ExclamationTriangleIcon,
 } from '@patternfly/react-icons';
+import { isDatasetSamplingValidationError } from '~/app/utilities/datasetSampling';
 import DatasetSamplingError from './DatasetSamplingError';
 
 type DatasetAccordionProps = {
@@ -69,9 +70,17 @@ export default function DatasetAccordion({
     status = (
       <ExclamationCircleIcon color="var(--pf-t--global--icon--color--status--danger--default)" />
     );
-  } else if (fileKey && hasColumns) {
-    status = <CheckCircleIcon color="var(--pf-t--global--icon--color--status--success--default)" />;
+  } else if (fileKey && hasColumns && !isPaused) {
+    status = (
+      <CheckCircleIcon
+        data-testid={`${prefix}-sampling-success`}
+        color="var(--pf-t--global--icon--color--status--success--default)"
+      />
+    );
   }
+  const errorInstruction = isDatasetSamplingValidationError(error)
+    ? 'Sampling failed — open section for details'
+    : 'Sampling failed — open section to retry';
 
   return (
     <Accordion
@@ -111,9 +120,7 @@ export default function DatasetAccordion({
                 {fileKey && !isFetching && (isPaused || error) && (
                   <FlexItem>
                     <span role="status">
-                      {isPaused
-                        ? 'Waiting for connection'
-                        : 'Sampling failed — open section to retry'}
+                      {isPaused ? 'Waiting for connection' : errorInstruction}
                     </span>
                   </FlexItem>
                 )}

@@ -34,6 +34,20 @@ func TestCountCSVRows(t *testing.T) {
 	}
 }
 
+func TestCountCSVRows_UTF8BOM(t *testing.T) {
+	for _, prefix := range []string{"", "\ufeff"} {
+		for _, header := range []string{"id,value", "\"id\",value"} {
+			t.Run(fmt.Sprintf("prefix %q header %q", prefix, header), func(t *testing.T) {
+				input := prefix + header + "\n" + strings.Repeat("123,value\n", 100)
+				count, err := CountCSVRows(context.Background(), strings.NewReader(input))
+				if err != nil || count != 100 {
+					t.Fatalf("expected 100 rows with optional leading BOM, got %d, %v", count, err)
+				}
+			})
+		}
+	}
+}
+
 func TestCountCSVRows_InvalidQuotes(t *testing.T) {
 	for _, record := range []string{"\"unterminated", "\"two\nlines\n", "bare\"quote,2\n"} {
 		t.Run(record, func(t *testing.T) {
@@ -68,7 +82,7 @@ func (r *oneShotFailingCSVReader) Read([]byte) (int, error) {
 }
 
 func TestCountCSVRows_OneShotReadFailure(t *testing.T) {
-	for _, prefix := range []string{"name\nrow\n", "name\nrow\n\r"} {
+	for _, prefix := range []string{"", "i", "id", "\xef", "\xef\xbb", "\ufeff", "name\nrow\n", "name\nrow\n\r"} {
 		t.Run(fmt.Sprintf("prefix %q", prefix), func(t *testing.T) {
 			input := io.MultiReader(strings.NewReader(prefix), &oneShotFailingCSVReader{})
 			count, err := CountCSVRows(context.Background(), input)
@@ -139,6 +153,13 @@ func TestCountCSVRows_FileLimit(t *testing.T) {
 			t.Fatalf("expected a complete count at the file limit, got %d, %v", count, err)
 		}
 	})
+	t.Run("BOM counts toward file limit", func(t *testing.T) {
+		count, err := CountCSVRows(context.Background(), io.MultiReader(strings.NewReader("\ufeff"), strings.NewReader(input)))
+		if count != 0 || !errors.Is(err, ErrInvalidCSV) || !strings.Contains(err.Error(), "files up to 32 MiB") {
+			t.Fatalf("expected BOM bytes to count toward the file limit, got %d, %v", count, err)
+		}
+	})
+
 	t.Run("over limit", func(t *testing.T) {
 		count, err := CountCSVRows(context.Background(), io.MultiReader(strings.NewReader(input), strings.NewReader("a")))
 		if count != 0 || !errors.Is(err, ErrInvalidCSV) || !strings.Contains(err.Error(), "files up to 32 MiB") {

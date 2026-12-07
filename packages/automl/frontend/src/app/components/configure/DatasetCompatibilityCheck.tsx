@@ -48,6 +48,7 @@ type DatasetCompatibilityCheckProps = {
   isCovered?: boolean;
   onViewFile: (fileKey: string, event: React.MouseEvent<HTMLButtonElement>) => void;
   onRetry?: () => void;
+  onRestoreFocus?: () => void;
 };
 
 function DatasetCompatibilityCheck({
@@ -61,7 +62,10 @@ function DatasetCompatibilityCheck({
   isCovered = false,
   onViewFile,
   onRetry,
+  onRestoreFocus,
 }: DatasetCompatibilityCheckProps): React.JSX.Element | null {
+  const detailsButtonRef = React.useRef<HTMLButtonElement>(null);
+  const restoreFocusOnCloseRef = React.useRef(false);
   const [openSamples, setOpenSamples] = React.useState<{
     training: DatasetSample;
     test: DatasetSample;
@@ -72,6 +76,16 @@ function DatasetCompatibilityCheck({
   const isOpen = Boolean(
     openSamples && openSamples.trainingFile === trainingFile && openSamples.testFile === testFile,
   );
+  React.useEffect(() => {
+    if (!isOpen && restoreFocusOnCloseRef.current) {
+      restoreFocusOnCloseRef.current = false;
+      if (detailsButtonRef.current?.isConnected) {
+        detailsButtonRef.current.focus();
+      } else {
+        onRestoreFocus?.();
+      }
+    }
+  }, [isOpen, onRestoreFocus]);
   const hasCurrentSamples = Boolean(
     currentTraining?.columns.length &&
     currentTest?.columns.length &&
@@ -182,6 +196,7 @@ function DatasetCompatibilityCheck({
               {title}
               {needsReview ? ' ' : ' · '}
               <Button
+                ref={detailsButtonRef}
                 variant="link"
                 isInline
                 data-testid="dataset-compatibility-view-details"
@@ -201,6 +216,7 @@ function DatasetCompatibilityCheck({
           modalProps={{ disableFocusTrap: isCovered }}
           onClose={() => {
             if (!isCovered) {
+              restoreFocusOnCloseRef.current = true;
               setOpenSamples(undefined);
             }
           }}

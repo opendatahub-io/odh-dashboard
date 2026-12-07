@@ -63,7 +63,11 @@ const minDataRowsRequired = 100
 func InferCSVSchema(r io.Reader) (CSVSchemaResult, error) {
 	input := bufio.NewReader(r)
 	// Remove a UTF-8 BOM before CSV parsing, including before a quoted first header.
-	if prefix, _ := input.Peek(3); string(prefix) == "\xef\xbb\xbf" {
+	prefix, err := input.Peek(3)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return CSVSchemaResult{}, fmt.Errorf("error reading CSV header: %w", err)
+	}
+	if string(prefix) == "\xef\xbb\xbf" {
 		_, _ = input.Discard(3)
 	}
 	reader := csv.NewReader(input)

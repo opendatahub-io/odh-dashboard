@@ -1,7 +1,7 @@
 /* eslint-disable camelcase -- API schema field names */
 import React from 'react';
 import '@testing-library/jest-dom';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { DatasetSample } from '~/app/hooks/useS3GetFileSchemaQuery';
 import DatasetCompatibilityCheck from '~/app/components/configure/DatasetCompatibilityCheck';
 
@@ -23,6 +23,61 @@ const props = () => ({
 });
 
 describe('DatasetCompatibilityCheck', () => {
+  it('should focus the current details button after closing a refreshed comparison', async () => {
+    const input = props();
+    const { rerender } = render(<DatasetCompatibilityCheck {...input} />);
+    const originalButton = screen.getByTestId('dataset-compatibility-view-details');
+    originalButton.focus();
+    fireEvent.click(originalButton);
+    rerender(<DatasetCompatibilityCheck {...input} isChecking />);
+    expect(originalButton.isConnected).toBe(false);
+    rerender(<DatasetCompatibilityCheck {...input} />);
+    const currentButton = screen.getByTestId('dataset-compatibility-view-details');
+    expect(currentButton).not.toBe(originalButton);
+    fireEvent.click(
+      within(screen.getByRole('dialog', { name: 'Compatibility check' })).getByRole('button', {
+        name: 'Close',
+      }),
+    );
+    await waitFor(() => expect(currentButton).toHaveFocus());
+  });
+
+  it.each(['refreshing', 'paused', 'failed', 'empty'])(
+    'should focus a stable document control when closing while %s',
+    async (state) => {
+      const input = props();
+      const target = React.createRef<HTMLButtonElement>();
+      const restoreFocus = () => target.current?.focus();
+      const view = (unavailable = false) => (
+        <>
+          <button ref={target}>Training data</button>
+          <DatasetCompatibilityCheck
+            {...input}
+            onRestoreFocus={restoreFocus}
+            isChecking={unavailable && state === 'refreshing'}
+            isPaused={unavailable && state === 'paused'}
+            hasError={unavailable && state === 'failed'}
+            training={
+              unavailable && state === 'empty'
+                ? { ...input.training, sampleRows: [], sampleSize: 0 }
+                : input.training
+            }
+          />
+        </>
+      );
+      const { rerender } = render(view());
+      fireEvent.click(screen.getByTestId('dataset-compatibility-view-details'));
+      rerender(view(true));
+      fireEvent.click(
+        within(screen.getByRole('dialog', { name: 'Compatibility check' })).getByRole('button', {
+          name: 'Close',
+        }),
+      );
+      await waitFor(() => expect(target.current).toHaveFocus());
+      expect(screen.queryByText(/Compatibility check passed/)).not.toBeInTheDocument();
+    },
+  );
+
   it.each(['training', 'test', 'both'])(
     'should explain unavailable comparison when %s has no sampled rows',
     (dataset) => {
