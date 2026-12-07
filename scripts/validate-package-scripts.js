@@ -560,7 +560,7 @@ function inspectSegment(segment, ctx, cwd, report) {
     checkPath(command, ctx, cwd, report, `command "${command}"`);
   }
 
-  inspectFlags(tokens, ctx, cwd, report);
+  inspectFlags(tokens, ctx, cwd, report, command);
   return cwd;
 }
 
@@ -592,7 +592,15 @@ function inspectPathRunner(command, args, ctx, cwd, report) {
   }
 }
 
-function inspectFlags(tokens, ctx, cwd, report) {
+function inspectFlags(tokens, ctx, cwd, report, command) {
+  // `serve <dir> -c <file>` reads <file> relative to the directory it serves, not to the
+  // caller's cwd: `serve ./public-cypress -c ../config/x.json` is the package's config.
+  const serveRoot =
+    command === 'serve'
+      ? tokens.slice(1).find((token) => !isFlag(token) && !token.includes('://'))
+      : undefined;
+  const inputBase = serveRoot ? path.resolve(cwd, serveRoot) : cwd;
+
   for (let i = 0; i < tokens.length; i += 1) {
     const token = tokens[i];
     const equalsIndex = token.indexOf('=');
@@ -600,11 +608,12 @@ function inspectFlags(tokens, ctx, cwd, report) {
     const isTscProject = OVERWRITE_FLAGS_FOR_TSC.has(flagName);
 
     if (INPUT_FLAGS.has(flagName) || isTscProject) {
-      if (equalsIndex >= 0) {
-        checkPath(token.slice(equalsIndex + 1), ctx, cwd, report, `flag ${flagName}`);
-      } else if (i + 1 < tokens.length) {
-        checkPath(tokens[i + 1], ctx, cwd, report, `flag ${flagName}`);
+      const raw = equalsIndex >= 0 ? token.slice(equalsIndex + 1) : tokens[i + 1];
+      if (raw === undefined) {
+        continue;
       }
+      const value = path.isAbsolute(raw) ? raw : path.relative(cwd, path.resolve(inputBase, raw));
+      checkPath(value, ctx, cwd, report, `flag ${flagName}`);
     }
   }
 }

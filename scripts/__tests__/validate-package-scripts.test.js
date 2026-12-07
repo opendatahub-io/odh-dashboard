@@ -169,6 +169,29 @@ describe('validateManifests', () => {
     assert.match(errors[0], /scripts\.build flag --config references missing file/);
   });
 
+  it('resolves serve -c relative to the directory being served', (t) => {
+    const root = createFixture(t, {
+      'package.json': {
+        name: 'serve-pkg',
+        scripts: {
+          server: 'serve ./public-cypress -l tcp://127.0.0.1:4021 -c ../config/serve.json -L',
+          // Sibling configs resolve against the served dir, so this one is missing at runtime.
+          wrongRoot: 'serve ./public-cypress -c ./config/serve.json',
+          missing: 'serve ./public-cypress -c ../config/nope.json',
+        },
+      },
+      'config/serve.json': '{}',
+    });
+
+    const { errors } = validateManifests({
+      root,
+      manifests: loadManifests(root, ['.']),
+    });
+    assert.deepEqual(errors.toSorted(), [
+      'package.json scripts.missing flag -c references missing file "config/nope.json"',
+    ]);
+  });
+
   it('resolves node script paths as the package runners would', (t) => {
     const errors = validateSingle(
       t,
