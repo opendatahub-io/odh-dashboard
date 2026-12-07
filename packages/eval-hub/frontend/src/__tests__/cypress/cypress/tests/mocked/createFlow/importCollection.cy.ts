@@ -120,8 +120,10 @@ describe('Import collection', () => {
     importCollectionModal.setValue(
       'name: warn-me\ncategory: safety\nmystery: 1\nbenchmarks:\n  - id: bench-alpha\n    provider_id: test-provider\n',
     );
-    // Missing description plus the unrecognized field produce warning markers.
-    importCollectionModal.findWarningSquiggles().should('have.length.at.least', 2);
+    importCollectionModal.shouldHaveWarningMarkers([
+      'No description provided. Consider adding one so the collection is easy to identify.',
+      'Unrecognized field "mystery" will be ignored.',
+    ]);
     importCollectionModal.findSubmitButton().should('be.enabled');
   });
 
