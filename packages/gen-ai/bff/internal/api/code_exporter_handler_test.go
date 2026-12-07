@@ -242,7 +242,7 @@ func TestGeneratePythonCode(t *testing.T) {
 		assert.Contains(t, code, `client = OpenAI(`)
 		assert.Contains(t, code, `base_url=f"{OGX_URL}/v1"`)
 		assert.Contains(t, code, `api_key=OGX_API_KEY,`)
-		assert.Contains(t, code, `OGX_API_KEY = ""`)
+		assert.Contains(t, code, `OGX_API_KEY = "unused"`)
 		assert.Contains(t, code, "MAX_RETRIES = 2")
 		assert.Contains(t, code, "REQUEST_TIMEOUT = 600.0")
 		assert.NotContains(t, code, "ogx_client")
@@ -1087,7 +1087,7 @@ func TestGeneratePythonCodeNeutralAuth(t *testing.T) {
 	assert.NoError(t, err)
 	// The script targets a user's own OGX instance: a single neutral API key
 	// placeholder, no dashboard-internal routing headers.
-	assert.Contains(t, code, `OGX_API_KEY = ""`)
+	assert.Contains(t, code, `OGX_API_KEY = "unused"`)
 	assert.Contains(t, code, `api_key=OGX_API_KEY,`)
 	assert.NotContains(t, code, "X-OGX-Provider-Data")
 	assert.NotContains(t, code, "passthrough_api_key")

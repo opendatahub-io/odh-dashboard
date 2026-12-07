@@ -17,8 +17,9 @@ const PythonCodeTemplate = `# OGX Quickstart Script
 # OGX Server:
 #    - Your OGX instance must be running and accessible
 #    - Set the OGX_URL variable to the base URL of your OGX server
-#    - Set the OGX_API_KEY variable to the API key your OGX instance expects,
-#      if any (any value works when auth is disabled)
+#    - Set the OGX_API_KEY variable to the API key your OGX instance expects.
+#      The default works when auth is disabled; replace it if your instance
+#      requires a key.
 #
 # Model Configuration:
 #    - The selected model (e.g., "llama3.2:3b") must be registered in your OGX
@@ -71,7 +72,7 @@ const PythonCodeTemplate = `# OGX Quickstart Script
 
 # Configuration adjust as needed:
 OGX_URL = ""
-OGX_API_KEY = ""  # API key for your OGX instance, if it requires one (any value works when auth is disabled)
+OGX_API_KEY = "unused"  # API key for your OGX instance — replace if it requires one
 # Client configuration — adjust these if you experience timeouts with RAG or large file uploads.
 # timeout: Maximum seconds to wait for a response (default: 600s / 10 minutes).
 # max_retries: Number of automatic retries on transient errors (default: 2).
@@ -79,7 +80,7 @@ MAX_RETRIES = 2
 REQUEST_TIMEOUT = 600.0
 {{- if .ASRModel }}
 ASR_MODEL_URL = ""
-ASR_MODEL_API_KEY = ""  # API key for your ASR model endpoint, if it requires one
+ASR_MODEL_API_KEY = "unused"  # API key for your ASR model endpoint — replace if it requires one
 ASR_MODEL_NAME = "{{.ASRModel}}"
 AUDIO_FILE_PATH = ""  # Path to your audio file (.wav or .mp3)
 {{- end }}
