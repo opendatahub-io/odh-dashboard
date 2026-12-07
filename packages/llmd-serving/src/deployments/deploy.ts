@@ -338,7 +338,10 @@ export const deployLLMdDeployment = async (
   }
   const { model, baseRefs } = modelResource.spec;
   // Dry runs carry the connection separately while the Secret may not exist yet.
-  const connectionName = getModelLocationConnectionName(modelResource, connectionSecretName);
+  const connectionName = getModelLocationConnectionName(
+    modelResource,
+    dryRun ? connectionSecretName : undefined,
+  );
   if (!model?.uri.trim() && !connectionName && !hasNamedModelConfigReference(baseRefs)) {
     throw new Error(
       'Provide a model URI, a connection, or a configuration reference that supplies the model location.',

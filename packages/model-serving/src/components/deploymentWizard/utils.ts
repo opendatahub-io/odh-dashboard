@@ -118,6 +118,7 @@ export const deployModel = async (
   applyAllFieldDataFn?: DeploymentAssemblyFn,
   runPreDeploy?: RunPreDeployFns,
   runPostDeploy?: RunPostDeployFns,
+  options?: { preferSubmittedConnection?: boolean },
 ): Promise<Deployment> => {
   const projectName = wizardState.project.projectName || modelResource?.metadata.namespace;
   if (!projectName) {
@@ -142,18 +143,36 @@ export const deployModel = async (
     'uri' in submittedModel &&
     typeof submittedModel.uri === 'string' &&
     isPVCUri(submittedModel.uri);
-  const connectionLocation = usesDirectPVC ? undefined : wizardState.modelLocationData.data;
-  const requestedConnectionName = usesDirectPVC ? undefined : secretName;
-
-  // ----- Dry Runs -----
-
-  // Preserve resolver context separately while the annotation is omitted for webhook validation.
+  if (
+    usesDirectPVC &&
+    existingDeployment?.model.metadata.annotations?.[MetadataAnnotation.ConnectionName]?.trim()
+  ) {
+    // Removing the old connection can cause admission to clear the submitted PVC URI.
+    throw new Error(
+      'This deployment uses a model connection and cannot be saved with a direct PVC location. Create a new deployment to use the PVC directly.',
+    );
+  }
   const submittedConnectionName = usesDirectPVC
     ? undefined
     : modelResourceWithNamespace?.metadata.annotations?.[MetadataAnnotation.ConnectionName];
-  // If connection name doesn't exist yet, it will fail the dry run
+  const yamlConnectionOverride =
+    options?.preferSubmittedConnection &&
+    deployMethod.platform === SupportedArea.LLMD_SERVING &&
+    submittedConnectionName !== secretName
+      ? submittedConnectionName
+      : undefined;
+  const connectionLocation =
+    usesDirectPVC || yamlConnectionOverride ? undefined : wizardState.modelLocationData.data;
+  const requestedConnectionName = usesDirectPVC ? undefined : yamlConnectionOverride ?? secretName;
+
+  // ----- Dry Runs -----
+
   const dryRunModelResource = structuredClone(modelResourceWithNamespace);
-  delete dryRunModelResource?.metadata.annotations?.[MetadataAnnotation.ConnectionName];
+  // The explicit YAML reference names an existing Secret that admission can validate.
+  // Form-generated names may not exist yet, so those travel separately in the dry run.
+  if (!yamlConnectionOverride) {
+    delete dryRunModelResource?.metadata.annotations?.[MetadataAnnotation.ConnectionName];
+  }
 
   // Validate the connection first so generated names are available to the deployment dry run.
   const dryRuns: Promise<unknown>[] = [];
@@ -228,7 +247,8 @@ export const deployModel = async (
   const modelResourceWithConnection = structuredClone(modelResourceWithNamespace);
   if (usesDirectPVC) {
     delete modelResourceWithConnection?.metadata.annotations?.[MetadataAnnotation.ConnectionName];
-  } else if (createdSecretName && modelResourceWithConnection?.metadata.annotations) {
+  } else if (createdSecretName && modelResourceWithConnection) {
+    modelResourceWithConnection.metadata.annotations ??= {};
     modelResourceWithConnection.metadata.annotations[MetadataAnnotation.ConnectionName] =
       createdSecretName;
   }

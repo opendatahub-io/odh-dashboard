@@ -166,7 +166,7 @@ describe('LLM inference service preview and submission', () => {
   });
 
   it.each([true, false])(
-    'should submit a model with a location connection in imagePullSecrets (dryRun=%s)',
+    'should reject a model whose only source reference is an image pull Secret (dryRun=%s)',
     async (dryRun) => {
       const resource = mockLLMInferenceServiceK8sResource({ modelUri: '' });
       delete resource.metadata.annotations?.[MetadataAnnotation.ConnectionName];
@@ -182,8 +182,8 @@ describe('LLM inference service preview and submission', () => {
           undefined,
           dryRun,
         ),
-      ).resolves.toMatchObject({ model: resource });
-      expect(createResource).toHaveBeenCalledTimes(1);
+      ).rejects.toThrow('model URI');
+      expect(createResource).not.toHaveBeenCalled();
     },
   );
 
@@ -298,5 +298,26 @@ describe('LLM inference service preview and submission', () => {
         }),
       }),
     );
+  });
+
+  it('should reject a supplemental connection name on submission when its annotation is missing', async () => {
+    const wizard = form('');
+    const resource = mockLLMInferenceServiceK8sResource({ modelUri: '' });
+    delete resource.metadata.annotations?.[MetadataAnnotation.ConnectionName];
+
+    await expect(
+      deployLLMdDeployment(
+        wizard.state,
+        {},
+        'test-project',
+        undefined,
+        resource,
+        undefined,
+        undefined,
+        false,
+        'unattached-connection',
+      ),
+    ).rejects.toThrow('model URI');
+    expect(createResource).not.toHaveBeenCalled();
   });
 });

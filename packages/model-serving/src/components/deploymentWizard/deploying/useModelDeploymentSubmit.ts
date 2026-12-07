@@ -134,6 +134,7 @@ export const useModelDeploymentSubmit = (
           applyAllFieldDataFn,
           runPreDeploy,
           runPostDeploy,
+          { preferSubmittedConnection: viewMode === 'yaml-edit' },
         );
 
         try {

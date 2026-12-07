@@ -39,7 +39,7 @@ describe('deployModel', () => {
       const resource = {
         apiVersion: 'serving.kserve.io/v1alpha2',
         kind: 'LLMInferenceService',
-        metadata: { name: 's3-model', namespace: 'test-project', annotations: {} },
+        metadata: { name: 's3-model', namespace: 'test-project' },
         spec: { model: { uri: '' } },
       };
       const secretOps: jest.Mocked<SecretOps> = {
@@ -100,7 +100,7 @@ describe('deployModel', () => {
       expect(submission[4]?.metadata.annotations?.[MetadataAnnotation.ConnectionName]).toBe(
         connectionSubmission[0].metadata.name,
       );
-      expect(resource.metadata.annotations).toEqual({});
+      expect(resource.metadata).not.toHaveProperty('annotations');
     },
   );
 
@@ -165,9 +165,82 @@ describe('deployModel', () => {
     },
   );
 
-  it.each([ModelLocationType.PVC, ModelLocationType.EXISTING])(
-    'should submit an LLMD PVC URI without a connection when form source is %s',
+  it.each([ModelLocationType.EXISTING, ModelLocationType.NEW])(
+    'should use an explicit YAML connection instead of the %s form connection',
     async (formLocationType) => {
+      const wizardState = {
+        project: { projectName: 'test-project' },
+        modelLocationData: {
+          data: {
+            type: formLocationType,
+            connection: 'form-connection',
+            fieldValues: { URI: 'https://example.com/form' },
+            additionalFields: {},
+          },
+        },
+        createConnectionData: { data: {} },
+        huggingFaceApiKey: { data: { token: '' } },
+      } as unknown as WizardFormData['state'];
+      const resource = {
+        apiVersion: 'serving.kserve.io/v1alpha2',
+        kind: 'LLMInferenceService',
+        metadata: {
+          name: 'yaml-model',
+          namespace: 'test-project',
+          annotations: { [MetadataAnnotation.ConnectionName]: 'yaml-connection' },
+        },
+        spec: { model: { uri: '' } },
+      };
+      const secretOps: jest.Mocked<SecretOps> = {
+        createSecret: jest.fn(),
+        getSecret: jest.fn(),
+        deleteSecret: jest.fn(),
+        patchSecretWithOwnerReference: jest.fn(),
+        patchSecretWithProtocolAnnotation: jest.fn(),
+      };
+      const deploy = jest.fn(async (...args: Parameters<DeployExtension['deploy']>) => ({
+        modelServingPlatformId: 'llmd-serving',
+        model: args[4] ?? resource,
+      }));
+
+      await deployModel(
+        wizardState,
+        {},
+        secretOps,
+        'form-connection',
+        { platform: 'llmd-serving', isActive: true, priority: 0, deploy },
+        undefined,
+        resource,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        { preferSubmittedConnection: true },
+      );
+
+      const [dryRun, submission] = deploy.mock.calls;
+      expect(dryRun[7]).toBe(true);
+      expect(submission[7]).toBe(false);
+      for (const args of [dryRun, submission]) {
+        expect(args[8]).toBe('yaml-connection');
+        expect(args[4]).toEqual(resource);
+      }
+      expect(secretOps.createSecret).not.toHaveBeenCalled();
+      expect(secretOps.getSecret).not.toHaveBeenCalled();
+      expect(secretOps.deleteSecret).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    { formLocationType: ModelLocationType.PVC, previousUri: undefined },
+    { formLocationType: ModelLocationType.EXISTING, previousUri: undefined },
+    { formLocationType: ModelLocationType.PVC, previousUri: 'pvc://models/old-weights' },
+  ])(
+    'should submit a direct LLM-d PVC URI for $formLocationType when the previous URI is $previousUri without a connection',
+    async ({ formLocationType, previousUri }) => {
       const uri = 'pvc://models/weights';
       const wizardState = {
         project: { projectName: 'test-project' },
@@ -207,6 +280,16 @@ describe('deployModel', () => {
         modelServingPlatformId: 'llmd-serving',
         model: args[4] ?? resource,
       }));
+      const existingDeployment = previousUri
+        ? {
+            modelServingPlatformId: 'llmd-serving',
+            model: {
+              ...resource,
+              metadata: { ...resource.metadata, annotations: {} },
+              spec: { model: { uri: previousUri } },
+            },
+          }
+        : undefined;
 
       await deployModel(
         wizardState,
@@ -214,14 +297,24 @@ describe('deployModel', () => {
         secretOps,
         'previous-connection',
         { platform: 'llmd-serving', isActive: true, priority: 0, deploy },
-        undefined,
+        existingDeployment,
         resource,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        { preferSubmittedConnection: formLocationType === ModelLocationType.EXISTING },
       );
 
       expect(secretOps.createSecret).not.toHaveBeenCalled();
       expect(secretOps.getSecret).not.toHaveBeenCalled();
       expect(deploy).toHaveBeenCalledTimes(2);
       const [dryRun, submission] = deploy.mock.calls;
+      expect(dryRun[3]).toBe(existingDeployment);
+      expect(submission[3]).toBe(existingDeployment);
       const expected = {
         ...resource,
         metadata: { ...resource.metadata, annotations: { 'example.com/model': 'demo' } },
@@ -237,4 +330,115 @@ describe('deployModel', () => {
       );
     },
   );
+
+  describe.each(['Form', 'YAML'])('%s direct PVC edits', (source) => {
+    it.each([
+      { name: 'saved S3', owned: false, previousUri: 's3://previous-bucket/model' },
+      { name: 'deployment-owned S3', owned: true, previousUri: 's3://previous-bucket/model' },
+      { name: 'saved URI', owned: false, previousUri: 'https://example.com/model' },
+      { name: 'deployment-owned URI', owned: true, previousUri: 'https://example.com/model' },
+      {
+        name: 'legacy PVC with an unchanged URI',
+        owned: true,
+        previousUri: 'pvc://models/weights',
+      },
+    ])(
+      'should reject a $name connection before any submit calls',
+      async ({ owned, previousUri }) => {
+        const uri = 'pvc://models/weights';
+        const previousConnection = mockCustomSecretK8sResource({
+          name: owned ? 'deployment-connection' : 'saved-connection',
+          namespace: 'test-project',
+          data: {},
+        });
+        if (owned) {
+          previousConnection.metadata.ownerReferences = [
+            {
+              apiVersion: 'serving.kserve.io/v1alpha2',
+              kind: 'LLMInferenceService',
+              name: 'pvc-model',
+              uid: 'deployment-uid',
+            },
+          ];
+        }
+        const fromYaml = source === 'YAML';
+        const wizardState = {
+          project: { projectName: 'test-project' },
+          modelLocationData: {
+            data: fromYaml
+              ? {
+                  type: ModelLocationType.EXISTING,
+                  connection: previousConnection.metadata.name,
+                  fieldValues: {},
+                  additionalFields: {},
+                }
+              : {
+                  type: ModelLocationType.PVC,
+                  fieldValues: { URI: uri },
+                  additionalFields: { pvcConnection: 'models' },
+                },
+            selectedConnection: previousConnection,
+          },
+          createConnectionData: { data: {} },
+          huggingFaceApiKey: { data: { token: '' } },
+        } as unknown as WizardFormData['state'];
+        const resource = {
+          apiVersion: 'serving.kserve.io/v1alpha2',
+          kind: 'LLMInferenceService',
+          metadata: { name: 'pvc-model', namespace: 'test-project' },
+          spec: { model: { uri } },
+        };
+        const existingDeployment = {
+          modelServingPlatformId: 'llmd-serving',
+          model: {
+            ...resource,
+            metadata: {
+              ...resource.metadata,
+              annotations: {
+                [MetadataAnnotation.ConnectionName]: previousConnection.metadata.name,
+              },
+            },
+            spec: { model: { uri: previousUri } },
+          },
+        };
+        const secretOps: jest.Mocked<SecretOps> = {
+          createSecret: jest.fn(),
+          getSecret: jest.fn(),
+          deleteSecret: jest.fn(),
+          patchSecretWithOwnerReference: jest.fn(),
+          patchSecretWithProtocolAnnotation: jest.fn(),
+        };
+        const deploy = jest.fn();
+        const runPreDeploy = jest.fn();
+        const runPostDeploy = jest.fn();
+
+        await expect(
+          deployModel(
+            wizardState,
+            {},
+            secretOps,
+            fromYaml ? previousConnection.metadata.name : undefined,
+            { platform: 'llmd-serving', isActive: true, priority: 0, deploy },
+            existingDeployment,
+            resource,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            runPreDeploy,
+            runPostDeploy,
+            { preferSubmittedConnection: fromYaml },
+          ),
+        ).rejects.toThrow(
+          'This deployment uses a model connection and cannot be saved with a direct PVC location. Create a new deployment to use the PVC directly.',
+        );
+
+        Object.values(secretOps).forEach((operation) => expect(operation).not.toHaveBeenCalled());
+        expect(deploy).not.toHaveBeenCalled();
+        expect(runPreDeploy).not.toHaveBeenCalled();
+        expect(runPostDeploy).not.toHaveBeenCalled();
+      },
+    );
+  });
 });

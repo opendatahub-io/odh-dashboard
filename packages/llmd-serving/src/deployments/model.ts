@@ -39,18 +39,10 @@ const CONNECTION_PATH_ANNOTATION = 'opendatahub.io/connection-path';
 export const getModelLocationConnectionName = (
   service: LLMInferenceServiceKind,
   connectionSecretName?: string,
-): string | undefined => {
-  const configuredConnection =
-    service.metadata.annotations?.[MetadataAnnotation.ConnectionName]?.trim() ||
-    connectionSecretName?.trim();
-  if (configuredConnection) {
-    return configuredConnection;
-  }
-  const imagePullSecretName = service.spec.template?.imagePullSecrets?.[0]?.name;
-  return typeof imagePullSecretName === 'string'
-    ? imagePullSecretName.trim() || undefined
-    : undefined;
-};
+): string | undefined =>
+  service.metadata.annotations?.[MetadataAnnotation.ConnectionName]?.trim() ||
+  connectionSecretName?.trim() ||
+  undefined;
 
 export const applyModelLocation = (
   llmdInferenceService: LLMInferenceServiceKind,
@@ -241,7 +233,11 @@ export const extractModelLocationData = (deployment: {
     };
   }
 
-  const connectionName = getModelLocationConnectionName(deployment.model);
+  // Older deployments may only have the OCI connection recorded as an image pull Secret.
+  const imagePullSecretName = deployment.model.spec.template?.imagePullSecrets?.[0]?.name;
+  const connectionName =
+    getModelLocationConnectionName(deployment.model) ||
+    (typeof imagePullSecretName === 'string' ? imagePullSecretName.trim() || undefined : undefined);
 
   if (
     !deployment.model.spec.model &&

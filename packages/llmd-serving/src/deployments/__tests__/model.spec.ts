@@ -20,7 +20,7 @@ describe('getModelLocationConnectionName', () => {
   it.each([
     [' annotated ', ' selected ', 'annotated'],
     [' ', ' selected ', 'selected'],
-    [undefined, ' ', 'image-pull-secret'],
+    [undefined, ' ', undefined],
   ])(
     'should resolve the connection for annotation %j and submission name %j',
     (annotation, selected, expected) => {
@@ -245,6 +245,24 @@ describe('applyModelLocation', () => {
       'existing-connection',
     );
     expect(result.spec.model?.uri).toBe('');
+  });
+
+  it('should clear a direct URI when the new model connection only matches a runtime pull Secret', () => {
+    const service = mockLLMInferenceServiceK8sResource({
+      modelUri: 'https://example.com/old-model',
+    });
+    delete service.metadata.annotations?.[MetadataAnnotation.ConnectionName];
+    service.spec.template = { imagePullSecrets: [{ name: 'new-connection' }] };
+    const result = applyModelLocation(service, {
+      type: ModelLocationType.EXISTING,
+      connection: 'new-connection',
+      fieldValues: {},
+      additionalFields: {},
+    });
+
+    expect(result.spec.model?.uri).toBe('');
+    expect(result.metadata.annotations?.[MetadataAnnotation.ConnectionName]).toBe('new-connection');
+    expect(result.spec.template?.imagePullSecrets).toEqual([{ name: 'new-connection' }]);
   });
 
   it.each([false, true])('should apply a URI-compatible connection field (dryRun=%s)', (dryRun) => {
