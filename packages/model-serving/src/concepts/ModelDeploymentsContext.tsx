@@ -70,10 +70,15 @@ const PlatformDeploymentWatcher: React.FC<
     onStateChange,
     platformId,
     unloadPlatformDeployments,
-    skipInaccessibleProjects,
+    skipInaccessibleProjects = false,
   } = props;
   const namespace = project.metadata.name;
-  const resource = { platformId: props.watcher.properties.platform, namespace };
+  // Preflight only when aggregating projects. For a selected project the list/watch reports denials.
+  const resource = {
+    platformId: props.watcher.properties.platform,
+    namespace,
+    reviewAccess: skipInaccessibleProjects,
+  };
   const listAccess = useModelResourceAccess({ ...resource, verb: 'list' });
   const watchAccess = useModelResourceAccess({ ...resource, verb: 'watch' });
   const allowed = listAccess.allowed && watchAccess.allowed;

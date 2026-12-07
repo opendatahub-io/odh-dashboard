@@ -10,6 +10,8 @@ type ModelResourceAccessOptions = {
   name?: string;
   /** Defer a review until the action is needed. An enabled action still needs a project. */
   enabled?: boolean;
+  /** Set to false when the resource request reports authorization failures itself. */
+  reviewAccess?: boolean;
 };
 
 /**
@@ -22,6 +24,7 @@ export const useModelResourceAccess = ({
   namespace,
   name,
   enabled = true,
+  reviewAccess = true,
 }: ModelResourceAccessOptions): {
   allowed: boolean;
   loaded: boolean;
@@ -42,7 +45,7 @@ export const useModelResourceAccess = ({
       namespace,
       name,
     },
-    enabled && !deploymentApi?.discovery && supported && !!namespace,
+    enabled && reviewAccess && !deploymentApi?.discovery && supported && !!namespace,
   );
   if (!deploymentApi) {
     return requireModelResourceAccessReview
@@ -71,6 +74,9 @@ export const useModelResourceAccess = ({
   }
   if (!supported) {
     return { allowed: false, loaded: true, reason: `The deployment API does not support ${verb}.` };
+  }
+  if (!reviewAccess) {
+    return { allowed: true, loaded: true };
   }
   const target = `${verb} ${deploymentApi.resource} in project ${namespace}`;
   const reason = !review.loaded
