@@ -12,6 +12,7 @@ import {
   StackItem,
   TextInput,
 } from '@patternfly/react-core';
+import { is403Error } from '~/app/api/dataRegistry';
 import {
   COLLECTION_DELETE_CONFIRMATION,
   COLLECTION_DELETE_WITH_ASSETS_BODY,
@@ -26,12 +27,20 @@ import {
   type CollectionAssetRef,
 } from '~/app/utilities/collectionUtils';
 import { CollectionInfo } from '~/app/hooks/useCollections';
+import RegistrySubmitNotice from '~/app/components/RegistrySubmitNotice';
+import {
+  registryAccessBlockReason,
+  registryPermissionDeniedMessage,
+  registryPermissionTooltip,
+  type RegistryAccess,
+} from '~/app/utilities/access';
 
 type DeleteCollectionModalProps = {
   isOpen: boolean;
   onClose: () => void;
   project: string;
   collection: CollectionInfo | null;
+  access: RegistryAccess;
   onDeleted: () => void;
 };
 
@@ -40,8 +49,14 @@ const DeleteCollectionModal: React.FC<DeleteCollectionModalProps> = ({
   onClose,
   project,
   collection,
+  access,
   onDeleted,
 }) => {
+  const deleteReason = registryAccessBlockReason(
+    access,
+    access.delete,
+    registryPermissionTooltip('delete', 'this collection'),
+  );
   const [isDeleting, setIsDeleting] = React.useState(false);
   const [error, setError] = React.useState('');
   const [confirmation, setConfirmation] = React.useState('');
@@ -51,7 +66,7 @@ const DeleteCollectionModal: React.FC<DeleteCollectionModalProps> = ({
   const hasAssets = liveAssets.length > 0;
 
   const handleDelete = React.useCallback(async () => {
-    if (!collection) {
+    if (!collection || deleteReason) {
       return;
     }
     setIsDeleting(true);
@@ -78,11 +93,16 @@ const DeleteCollectionModal: React.FC<DeleteCollectionModalProps> = ({
       } catch {
         // Keep the last known list when the refresh itself fails.
       }
-      setError(err instanceof Error ? err.message : 'Failed to delete collection');
+      if (is403Error(err)) {
+        setError(registryPermissionDeniedMessage('delete', 'this collection'));
+        access.refresh();
+      } else {
+        setError(err instanceof Error ? err.message : 'Failed to delete collection');
+      }
     } finally {
       setIsDeleting(false);
     }
-  }, [collection, confirmedAssets, project, onDeleted, onClose]);
+  }, [access, collection, confirmedAssets, deleteReason, project, onDeleted, onClose]);
 
   const handleClose = React.useCallback(() => {
     if (!isDeleting) {
@@ -152,12 +172,22 @@ const DeleteCollectionModal: React.FC<DeleteCollectionModalProps> = ({
                   data-testid="confirm-delete-input"
                   isDisabled={isDeleting}
                   onKeyDown={(event) => {
-                    if (event.key === 'Enter' && confirmationMatches && !isDeleting) {
+                    if (
+                      event.key === 'Enter' &&
+                      confirmationMatches &&
+                      !isDeleting &&
+                      !deleteReason
+                    ) {
                       void handleDelete();
                     }
                   }}
                 />
               </Flex>
+            </StackItem>
+          ) : null}
+          {deleteReason ? (
+            <StackItem>
+              <RegistrySubmitNotice access={access} reason={deleteReason} />
             </StackItem>
           ) : null}
         </Stack>
@@ -170,7 +200,9 @@ const DeleteCollectionModal: React.FC<DeleteCollectionModalProps> = ({
             void handleDelete();
           }}
           onCancel={handleClose}
-          isSubmitDisabled={isDeleting || (hasAssets && !confirmationMatches)}
+          isSubmitDisabled={
+            Boolean(deleteReason) || isDeleting || (hasAssets && !confirmationMatches)
+          }
           isSubmitLoading={isDeleting}
           submitButtonTestId="confirm-delete-button"
         />

@@ -1,4 +1,5 @@
 import {
+  DataRegistryApiError,
   is503Error,
   is403Error,
   isConflictError,
@@ -38,6 +39,15 @@ describe('Error type guards', () => {
     it('should return false for a network error', () => {
       const error = new Error('Network error');
       expect(is403Error(error)).toBe(false);
+    });
+
+    it('prefers a numeric status over a message that looks like another failure', () => {
+      const forbidden = new DataRegistryApiError('Error communicating with server', 403);
+      expect(is403Error(forbidden)).toBe(true);
+      expect(isConnectionError(forbidden)).toBe(false);
+      expect(is403Error(new DataRegistryApiError('Failed to fetch', 403))).toBe(true);
+      expect(is503Error({ status: 503, message: 'Access forbidden' })).toBe(true);
+      expect(is403Error({ status: 503, message: 'Access forbidden' })).toBe(false);
     });
   });
 

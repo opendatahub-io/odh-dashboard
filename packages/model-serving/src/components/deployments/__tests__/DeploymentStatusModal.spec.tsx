@@ -3,10 +3,24 @@ import '@testing-library/jest-dom';
 import { screen, fireEvent, type RenderOptions } from '@testing-library/react';
 import { PluginStoreProvider } from '@openshift/dynamic-plugin-sdk';
 import { PluginStore } from '@odh-dashboard/plugin-core';
+import { KueueWorkloadStatus } from '@odh-dashboard/k8s-core/kueue/types';
+import { KUEUE_QUEUE_LABEL } from '@odh-dashboard/k8s-core/kueue/workloadStatus';
 import type { Deployment, DeploymentCondition } from '../../../../extension-points';
 import { ModelDeploymentState } from '../../../shared/types';
 import DeploymentStatusModal from '../DeploymentStatusModal';
 import { createTrackingRender } from '../../../__tests__/TrackingProvider';
+
+const MockLogsPanel = () => {
+  const [count, setCount] = React.useState(0);
+  return (
+    <button type="button" onClick={() => setCount(count + 1)}>{`Logs instance ${count}`}</button>
+  );
+};
+
+jest.mock('../logs/DeploymentLogsTab', () => ({
+  __esModule: true,
+  default: () => jest.requireActual<typeof React>('react').createElement(MockLogsPanel),
+}));
 
 const mockTrackEvent = jest.fn();
 const renderWithTracking = createTrackingRender(mockTrackEvent);
@@ -45,6 +59,45 @@ const createMockDeployment = (
 describe('DeploymentStatusModal', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+  });
+
+  it('offers lazy, identity-scoped Logs for deployments with Pod discovery', () => {
+    const deployment = createMockDeployment([]);
+    const onClose = jest.fn();
+    const { rerender } = render(
+      <DeploymentStatusModal deployment={deployment} onClose={onClose} />,
+    );
+    expect(screen.queryByRole('tab', { name: 'Container logs' })).not.toBeInTheDocument();
+    const supported = { ...deployment, podDiscovery: { pods: [], loaded: false } };
+    rerender(<DeploymentStatusModal deployment={supported} onClose={onClose} />);
+    expect(screen.getByRole('tab', { name: /progress/i })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.queryByRole('button', { name: 'Logs instance 0' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Container logs' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Logs instance 0' }));
+    expect(screen.getByRole('button', { name: 'Logs instance 1' })).toBeVisible();
+    const other = {
+      ...supported,
+      model: { ...supported.model, metadata: { ...supported.model.metadata, uid: 'replacement' } },
+    };
+    rerender(<DeploymentStatusModal deployment={other} onClose={onClose} />);
+    expect(screen.getByRole('button', { name: 'Logs instance 0' })).toBeVisible();
+    fireEvent.click(screen.getByRole('tab', { name: /progress/i }));
+    expect(screen.queryByRole('button', { name: 'Logs instance 0' })).not.toBeInTheDocument();
+  });
+
+  it('should show deletion progress instead of stale readiness conditions', () => {
+    const deployment = createMockDeployment(
+      [{ type: 'Ready', label: 'Deployment ready', status: 'True' }],
+      {
+        state: ModelDeploymentState.DELETING,
+        message: 'Waiting for serving controllers to delete.',
+      },
+    );
+    render(<DeploymentStatusModal deployment={deployment} onClose={jest.fn()} />);
+    expect(screen.getByTestId('deployment-deletion-progress')).toHaveTextContent(
+      'Waiting for serving controllers to delete.',
+    );
+    expect(screen.queryByText('Deployment ready')).not.toBeInTheDocument();
   });
 
   it('should render the modal with deployment name and status', () => {
@@ -249,6 +302,111 @@ describe('DeploymentStatusModal', () => {
     expect(
       screen.getByText('Steps may occur in any order, depending on the deployment type.'),
     ).toBeInTheDocument();
+  });
+
+  it('should show the queued Kueue state and position in an inline alert', () => {
+    const deployment = createMockDeployment([], {
+      kueueStatus: {
+        status: KueueWorkloadStatus.Queued,
+        queueName: 'constrained-queue',
+        queuePosition: 2,
+      },
+    });
+
+    render(<DeploymentStatusModal deployment={deployment} onClose={jest.fn()} />);
+
+    const alert = screen.getByTestId('deployment-status-kueue-alert');
+    expect(alert).toHaveTextContent('Queued: Waiting for quota in constrained-queue');
+    expect(alert).toHaveTextContent('2nd in constrained-queue');
+    expect(
+      alert.compareDocumentPosition(screen.getByTestId('deployment-status-tabs')) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it('should use the workload reason for the queued alert', () => {
+    const deployment = createMockDeployment([], {
+      kueueStatus: {
+        status: KueueWorkloadStatus.Queued,
+        message: 'namespace does not match the ClusterQueue namespace selector',
+        queueName: 'constrained-queue',
+      },
+    });
+
+    render(<DeploymentStatusModal deployment={deployment} onClose={jest.fn()} />);
+
+    expect(screen.getByTestId('deployment-status-kueue-alert')).toHaveTextContent(
+      'Queued: Waiting for resources in constrained-queue',
+    );
+  });
+
+  it('should use the model LocalQueue label when the workload queue name is missing', () => {
+    const deployment = createMockDeployment([], {
+      kueueStatus: { status: KueueWorkloadStatus.Queued, queuePosition: 2 },
+    });
+    deployment.model.metadata.labels = { [KUEUE_QUEUE_LABEL]: 'constrained-queue' };
+
+    render(<DeploymentStatusModal deployment={deployment} onClose={jest.fn()} />);
+
+    const alert = screen.getByTestId('deployment-status-kueue-alert');
+    expect(alert).toHaveTextContent('Queued: Waiting for quota in constrained-queue');
+    expect(alert).not.toHaveTextContent('2nd');
+  });
+
+  it.each([
+    ['Stopped', { isRunning: false, isStopped: true, isStarting: false, isStopping: false }],
+    ['Stopping', { isRunning: false, isStopped: false, isStarting: false, isStopping: true }],
+  ])('should not show a queued alert when the deployment is %s', (statusLabel, stoppedStates) => {
+    const deployment = createMockDeployment([], {
+      state: ModelDeploymentState.UNKNOWN,
+      stoppedStates,
+      kueueStatus: { status: KueueWorkloadStatus.Queued, queueName: 'constrained-queue' },
+    });
+
+    render(<DeploymentStatusModal deployment={deployment} onClose={jest.fn()} />);
+
+    expect(screen.getByText(statusLabel)).toBeInTheDocument();
+    expect(screen.queryByTestId('deployment-status-kueue-alert')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [ModelDeploymentState.LOADING, undefined],
+    [ModelDeploymentState.STANDBY, undefined],
+    [
+      ModelDeploymentState.UNKNOWN,
+      { isRunning: false, isStopped: false, isStarting: true, isStopping: false },
+    ],
+  ])('should show the admitted Kueue message when starting in state %s', (state, stoppedStates) => {
+    const deployment = createMockDeployment([], {
+      state,
+      stoppedStates,
+      kueueStatus: { status: KueueWorkloadStatus.Admitted, queueName: 'constrained-queue' },
+    });
+
+    render(<DeploymentStatusModal deployment={deployment} onClose={jest.fn()} />);
+
+    const alert = screen.getByTestId('deployment-status-kueue-alert');
+    expect(screen.getByText('Starting')).toBeInTheDocument();
+    expect(alert).toHaveTextContent(
+      'Kueue has admitted this job, looking for available resources to start.',
+    );
+    expect(alert).not.toHaveTextContent('in constrained-queue');
+  });
+
+  it('should not show the starting message for a ready deployment', () => {
+    const deployment = createMockDeployment([], {
+      kueueStatus: { status: KueueWorkloadStatus.Admitted, queueName: 'constrained-queue' },
+    });
+
+    render(<DeploymentStatusModal deployment={deployment} onClose={jest.fn()} />);
+
+    expect(screen.queryByTestId('deployment-status-kueue-alert')).not.toBeInTheDocument();
+  });
+
+  it('should not show the Kueue alert without a waiting or admitted workload', () => {
+    render(<DeploymentStatusModal deployment={createMockDeployment([])} onClose={jest.fn()} />);
+
+    expect(screen.queryByTestId('deployment-status-kueue-alert')).not.toBeInTheDocument();
   });
 
   it('should always show the tab strip with a Progress tab, even when Kueue/Resources is not available', () => {

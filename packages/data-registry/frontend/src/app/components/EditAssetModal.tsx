@@ -4,8 +4,19 @@ import DashboardModalFooter from '@odh-dashboard/ui-core/components/DashboardMod
 import { Alert, Form, Modal, ModalBody, ModalFooter, ModalHeader } from '@patternfly/react-core';
 import { useForm, FormProvider } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { AssetResponse, LICENSE_VALUES, MATURITY_VALUES, PII_STATUS_VALUES } from '~/app/types';
+import type {
+  ConnectionWizardAvailability,
+  DchConnection,
+} from '@odh-dashboard/data-connect-hub/types';
 import {
+  AssetResponse,
+  ConnectionModel,
+  LICENSE_VALUES,
+  MATURITY_VALUES,
+  PII_STATUS_VALUES,
+} from '~/app/types';
+import {
+  is403Error,
   isConflictError,
   createLabel,
   updateGenericTable,
@@ -15,7 +26,15 @@ import { useConnections } from '~/app/hooks/useConnections';
 import { confirmConnection, getConnectionKey } from '~/app/utilities/connectionUtils';
 import { editAssetSchema, EditAssetFormData } from '~/app/schemas/editAsset.schema';
 import { isStructuredFormat, isUnstructuredFormat } from '~/app/utilities/formatUtils';
+import {
+  registryAccessBlockReason,
+  registryPermissionDeniedMessage,
+  registryPermissionTooltip,
+  type RegistryAccess,
+} from '~/app/utilities/access';
+import RegistrySubmitNotice from '~/app/components/RegistrySubmitNotice';
 import DataLocationSection from './register-data/DataLocationSection';
+import DchConnectionCreator from './register-data/DchConnectionCreator';
 import PropertiesSection from './register-data/PropertiesSection';
 import SchemaSection from './register-data/SchemaSection';
 import {
@@ -32,12 +51,23 @@ type EditAssetModalProps = {
   project: string;
   collection: string;
   name: string;
+  access: RegistryAccess;
   onClose: () => void;
   onSaved: () => void;
   onManageCollections?: () => void;
   onManageLabels?: () => void;
   hasExistingDchConnectionReferences?: boolean;
 };
+
+type CreatedDchConnection = {
+  namespace: string;
+  connection: ConnectionModel;
+};
+
+type ConnectionWizardUnavailableReason = Extract<
+  ConnectionWizardAvailability,
+  { status: 'unavailable' }
+>['reason'];
 
 const WELL_KNOWN_PROPERTIES = new Set(['purpose', 'license', 'maturity', 'domain', 'pii']);
 
@@ -50,7 +80,25 @@ const getValidLabels = (labels: string[]): string[] => [
   ...new Set(labels.map((label) => label.trim()).filter(Boolean)),
 ];
 
-const buildFormDefaults = (props: EditAssetModalProps, idStart: number): EditAssetFormData => {
+const includeCreatedConnection = (
+  connections: ConnectionModel[],
+  createdConnection?: ConnectionModel,
+): ConnectionModel[] => {
+  if (
+    !createdConnection ||
+    connections.some(
+      (connection) => getConnectionKey(connection) === getConnectionKey(createdConnection),
+    )
+  ) {
+    return connections;
+  }
+  return [...connections, createdConnection];
+};
+
+const buildFormDefaults = (
+  props: Pick<EditAssetModalProps, 'asset' | 'assetKind' | 'collection'>,
+  idStart: number,
+): EditAssetFormData => {
   const { asset, assetKind, collection } = props;
   const properties = asset.properties ?? {};
   const customProperties = Object.entries(properties)
@@ -92,6 +140,7 @@ const EditAssetModal: React.FC<EditAssetModalProps> = ({
   project,
   collection,
   name,
+  access,
   onClose,
   onSaved,
   onManageCollections,
@@ -107,21 +156,40 @@ const EditAssetModal: React.FC<EditAssetModalProps> = ({
     connectionWarnings,
     fetchedConnectionDisplayData,
   ] = useConnections(project);
-  const connectionDisplayData = fetchedConnectionDisplayData ?? connections;
+  const [isDchConnectionWizardOpen, setIsDchConnectionWizardOpen] = React.useState(false);
+  const [isDchConnectionWizardUnavailable, setIsDchConnectionWizardUnavailable] =
+    React.useState(false);
+  const [dchConnectionWizardUnavailableReason, setDchConnectionWizardUnavailableReason] =
+    React.useState<ConnectionWizardUnavailableReason>();
+  const dchConnectionWizardSequenceRef = React.useRef(0);
+  const activeDchConnectionWizardRef = React.useRef<number>();
+  const [dchConnectionWizardInstance, setDchConnectionWizardInstance] = React.useState(0);
+  const isDchFallback = connectionWarnings.some((warning) => warning.code === 'DCH_FALLBACK');
+  const [createdDchConnection, setCreatedDchConnection] = React.useState<CreatedDchConnection>();
+  const currentCreatedDchConnection =
+    createdDchConnection?.namespace === project ? createdDchConnection.connection : undefined;
+  const selectableConnections = includeCreatedConnection(connections, currentCreatedDchConnection);
+  const connectionDisplayData = includeCreatedConnection(
+    fetchedConnectionDisplayData ?? connections,
+    currentCreatedDchConnection,
+  );
   const originalConnectionKey = asset.connection_ref ? getConnectionKey(asset.connection_ref) : '';
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [error, setError] = React.useState('');
+  const [createdLabelNames, setCreatedLabelNames] = React.useState<string[]>([]);
+  const saveReason = registryAccessBlockReason(
+    access,
+    access.patch,
+    registryPermissionTooltip('edit', 'this data asset'),
+  );
   const idRef = React.useRef(0);
   const assetKey = `${project}:${collection}:${name}:${assetKind}`;
 
   const defaults = React.useMemo(() => {
-    const result = buildFormDefaults(
-      { asset, assetKind, project, collection, name, onClose, onSaved },
-      idRef.current,
-    );
+    const result = buildFormDefaults({ asset, assetKind, collection }, idRef.current);
     idRef.current += result.customProperties.length + result.schemaFields.length;
     return result;
-  }, [asset, assetKind, collection, name, onClose, onSaved, project]);
+  }, [asset, assetKind, collection]);
 
   const assetLabels = React.useMemo(() => getValidLabels(asset.labels ?? []), [asset.labels]);
   const originalLabels = assetLabels;
@@ -136,6 +204,11 @@ const EditAssetModal: React.FC<EditAssetModalProps> = ({
   React.useEffect(() => {
     if (previousAssetKey.current !== assetKey) {
       previousAssetKey.current = assetKey;
+      activeDchConnectionWizardRef.current = undefined;
+      setIsDchConnectionWizardOpen(false);
+      setIsDchConnectionWizardUnavailable(false);
+      setDchConnectionWizardUnavailableReason(undefined);
+      setCreatedDchConnection(undefined);
       form.reset(defaults);
     }
   }, [assetKey, defaults, form]);
@@ -146,12 +219,83 @@ const EditAssetModal: React.FC<EditAssetModalProps> = ({
     }
   }, [assetLabels, form]);
 
+  const handleOpenDchConnectionWizard = React.useCallback(() => {
+    const instance = ++dchConnectionWizardSequenceRef.current;
+    activeDchConnectionWizardRef.current = instance;
+    setDchConnectionWizardInstance(instance);
+    setIsDchConnectionWizardUnavailable(false);
+    setDchConnectionWizardUnavailableReason(undefined);
+    setIsDchConnectionWizardOpen(true);
+  }, []);
+
+  const handleCloseDchConnectionWizard = React.useCallback((instance: number) => {
+    if (activeDchConnectionWizardRef.current !== instance) {
+      return;
+    }
+    activeDchConnectionWizardRef.current = undefined;
+    setIsDchConnectionWizardOpen(false);
+  }, []);
+
+  const handleDchConnectionWizardAvailabilityChange = React.useCallback(
+    (instance: number, availability: ConnectionWizardAvailability) => {
+      if (activeDchConnectionWizardRef.current !== instance) {
+        return;
+      }
+      if (availability.status === 'unavailable') {
+        activeDchConnectionWizardRef.current = undefined;
+        setIsDchConnectionWizardOpen(false);
+        setIsDchConnectionWizardUnavailable(true);
+        setDchConnectionWizardUnavailableReason(availability.reason);
+      }
+    },
+    [],
+  );
+
+  const handleDchConnectionCreated = React.useCallback(
+    (instance: number, connection: DchConnection, namespace: string) => {
+      if (activeDchConnectionWizardRef.current !== instance || namespace !== project) {
+        return;
+      }
+      const createdConnection: ConnectionModel = {
+        type: 'dch',
+        id: connection.metadata.id,
+        name: connection.resource.name,
+      };
+      setCreatedDchConnection({ namespace, connection: createdConnection });
+      form.setValue('connection', getConnectionKey(createdConnection), {
+        shouldDirty: true,
+        shouldValidate: true,
+      });
+      void refreshConnections().catch(() => undefined);
+    },
+    [form, project, refreshConnections],
+  );
+
+  const handleClose = React.useCallback(() => {
+    activeDchConnectionWizardRef.current = undefined;
+    setIsDchConnectionWizardOpen(false);
+    setIsDchConnectionWizardUnavailable(false);
+    setDchConnectionWizardUnavailableReason(undefined);
+    setCreatedDchConnection(undefined);
+    onClose();
+  }, [onClose]);
+
   const handleSubmit = React.useCallback(
     async (data: EditAssetFormData) => {
+      if (saveReason) {
+        return;
+      }
       setIsSubmitting(true);
       setError('');
 
       const labels = getValidLabels(data.labels);
+      const labelsToCreate = [
+        ...new Set(
+          createdLabelNames
+            .map((label) => label.trim())
+            .filter((label) => labels.includes(label) && !originalLabels.includes(label)),
+        ),
+      ];
       const addLabels = labels.filter((label) => !originalLabels.includes(label));
       const removeLabels = originalLabels.filter((label) => !labels.includes(label));
       const customProperties: Record<string, string> = {};
@@ -174,6 +318,7 @@ const EditAssetModal: React.FC<EditAssetModalProps> = ({
           !incompleteCustomPropertyKeys.has(key),
       );
 
+      let failedStep: 'connection' | 'label' | 'asset' = 'connection';
       try {
         const connectionUpdate =
           data.connection !== originalConnectionKey
@@ -199,9 +344,10 @@ const EditAssetModal: React.FC<EditAssetModalProps> = ({
           properties: customProperties,
         };
 
-        if (addLabels.length > 0) {
+        failedStep = 'label';
+        if (labelsToCreate.length > 0) {
           await Promise.all(
-            addLabels.map((label) =>
+            labelsToCreate.map((label) =>
               createLabel(project, { name: label }).catch((err) => {
                 if (isConflictError(err)) {
                   return;
@@ -212,6 +358,7 @@ const EditAssetModal: React.FC<EditAssetModalProps> = ({
           );
         }
 
+        failedStep = 'asset';
         if (isTable) {
           await updateGenericTable(project, collection, name, {
             ...commonUpdate,
@@ -229,15 +376,27 @@ const EditAssetModal: React.FC<EditAssetModalProps> = ({
             ...(isUnstructuredFormat(data.format) ? { format: data.format } : {}),
           });
         }
+        activeDchConnectionWizardRef.current = undefined;
+        setIsDchConnectionWizardOpen(false);
         onSaved();
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Failed to save changes');
+        if (is403Error(err) && failedStep === 'label') {
+          setError(registryPermissionDeniedMessage('create', 'a label'));
+          access.refresh();
+        } else if (is403Error(err) && failedStep === 'asset') {
+          setError(registryPermissionDeniedMessage('edit', 'this data asset'));
+          access.refresh();
+        } else {
+          setError(err instanceof Error ? err.message : 'Failed to save changes');
+        }
       } finally {
         setIsSubmitting(false);
       }
     },
     [
+      access,
       collection,
+      createdLabelNames,
       defaults,
       isTable,
       name,
@@ -247,13 +406,14 @@ const EditAssetModal: React.FC<EditAssetModalProps> = ({
       project,
       asset.properties,
       refreshConnections,
+      saveReason,
     ],
   );
 
   return (
     <Modal
       isOpen={isOpen}
-      onClose={isSubmitting ? undefined : onClose}
+      onClose={isSubmitting || isDchConnectionWizardOpen ? undefined : handleClose}
       variant="medium"
       data-testid="edit-asset-modal"
     >
@@ -273,8 +433,32 @@ const EditAssetModal: React.FC<EditAssetModalProps> = ({
           <Form className={styles.registrationForm}>
             <RegistrationIdentitySection isEditMode />
             <DataLocationSection
-              connections={connections}
+              project={project}
+              connections={selectableConnections}
               connectionDisplayData={connectionDisplayData}
+              connectionAction={
+                <DchConnectionCreator
+                  key={dchConnectionWizardInstance}
+                  namespace={project}
+                  isOpen={isDchConnectionWizardOpen}
+                  isDisabled={isSubmitting}
+                  isUnavailable={isDchConnectionWizardUnavailable || isDchFallback}
+                  isFallback={isDchFallback}
+                  unavailableReason={dchConnectionWizardUnavailableReason}
+                  onOpen={handleOpenDchConnectionWizard}
+                  onRetry={handleOpenDchConnectionWizard}
+                  onClose={() => handleCloseDchConnectionWizard(dchConnectionWizardInstance)}
+                  onCreated={(connection, namespace) =>
+                    handleDchConnectionCreated(dchConnectionWizardInstance, connection, namespace)
+                  }
+                  onAvailabilityChange={(availability) =>
+                    handleDchConnectionWizardAvailabilityChange(
+                      dchConnectionWizardInstance,
+                      availability,
+                    )
+                  }
+                />
+              }
               connectionsLoaded={connectionsLoaded}
               connectionsError={connectionsError}
               connectionWarnings={connectionWarnings}
@@ -289,20 +473,23 @@ const EditAssetModal: React.FC<EditAssetModalProps> = ({
             {isTable ? <SchemaSection /> : null}
             <RegistrationOrganizationSection
               project={project}
+              access={access}
               isEditMode
+              onCreatedLabelsChange={setCreatedLabelNames}
               onManageCollections={onManageCollections}
               onManageLabels={onManageLabels}
             />
             <PropertiesSection />
           </Form>
         </FormProvider>
+        <RegistrySubmitNotice access={access} reason={isSubmitting ? undefined : saveReason} />
       </ModalBody>
       <ModalFooter>
         <DashboardModalFooter
           submitLabel="Save"
           onSubmit={form.handleSubmit(handleSubmit)}
-          onCancel={onClose}
-          isSubmitDisabled={isSubmitting}
+          onCancel={handleClose}
+          isSubmitDisabled={isSubmitting || Boolean(saveReason)}
           isSubmitLoading={isSubmitting}
           isCancelDisabled={isSubmitting}
           submitButtonTestId="edit-asset-save"

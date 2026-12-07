@@ -14,7 +14,15 @@ import {
 } from '@patternfly/react-core';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import { useNamespaceSelector, type UseNamespaceSelectorArgs } from 'mod-arch-core';
+import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
+import {
+  requiresWorkingProjectSelection,
+  useWorkingProject,
+  WorkingProjectStatusValue,
+} from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import ProjectSelector from '@odh-dashboard/ui-core/components/projectSelector/ProjectSelector';
+import EmptyStateErrorMessage from '@odh-dashboard/ui-core/components/EmptyStateErrorMessage';
+import InvalidDataRegistryProject from '~/app/pages/InvalidDataRegistryProject';
 import { useNamespaces } from '~/app/hooks/useNamespaces';
 import NewProjectButton from '~/app/components/NewProjectButton';
 import './DataRegistryPage.scss';
@@ -23,7 +31,8 @@ import { useAssets } from '~/app/hooks/useAssets';
 import { useConnections } from '~/app/hooks/useConnections';
 import { useLabels } from '~/app/hooks/useLabels';
 import { is503Error, is403Error, isConnectionError } from '~/app/api/dataRegistry';
-import { hasDataRegistryWriteAccess } from '~/app/utilities/access';
+import { hasDataRegistryWriteAccess, useDataRegistryAccess } from '~/app/utilities/access';
+import RegistryAccessAlert from '~/app/components/RegistryAccessAlert';
 import RegistryTable from '~/app/components/RegistryTable';
 import ManageCollectionsModal from '~/app/components/ManageCollectionsModal';
 import ManageLabelsModal from '~/app/components/ManageLabelsModal';
@@ -35,6 +44,7 @@ import { shouldDisplayConnectionWarning } from '~/app/utilities/connectionUtils'
 import noProjectsImage from '~/images/RHOAI-Registerdata-Noprojects-RGB.png';
 import { useDataRegistryTrackEvent } from '~/app/hooks/useDataRegistryTrackEvent';
 import { DATA_REGISTRY_EVENT_NAMES } from '~/app/utilities/tracking';
+import { browseUrl } from '~/app/utilities/routes';
 
 // TODO: Replace with isAvailableProject from @odh-dashboard/k8s-core when BFF returns filtered projects
 const HIDDEN_NS_PREFIXES = ['openshift-', 'kube-'];
@@ -105,6 +115,14 @@ const ProjectCreationErrorPage: React.FC<ProjectCreationErrorPageProps> = ({
 const DataRegistryPage: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
+  const isUnifiedProjectSelectorEnabled = useIsAreaAvailable(
+    SupportedArea.UNIFIED_PROJECT_SELECTOR,
+  ).status;
+  const {
+    activeProject,
+    projects: workingProjects,
+    status: workingProjectStatus,
+  } = useWorkingProject();
   const trackEvent = useDataRegistryTrackEvent();
   const requestedProject = searchParams.get('project') || '';
   const [isCollectionsModalOpen, setIsCollectionsModalOpen] = React.useState(false);
@@ -136,12 +154,23 @@ const DataRegistryPage: React.FC = () => {
       })),
     [projects],
   );
+  // UPS working projects are host-validated and authoritative when the unified selector is enabled;
+  // the legacy Data Registry namespace list may be incomplete or unavailable in that mode.
+  const availableProjects = isUnifiedProjectSelectorEnabled ? workingProjects : projectNamespaces;
+  const projectsLoaded = isUnifiedProjectSelectorEnabled
+    ? workingProjectStatus !== 'loading'
+    : namespacesLoaded;
+  const projectsError = isUnifiedProjectSelectorEnabled
+    ? workingProjectStatus === WorkingProjectStatusValue.ProjectSourceError
+    : Boolean(namespacesError);
   const validPreferredNamespace = projectNamespaces.find(
     (project) => project.name === preferredNamespace?.name,
   );
   const requestedNamespace = projectNamespaces.find((project) => project.name === requestedProject);
   let selectedProject = '';
-  if (requestedNamespace) {
+  if (isUnifiedProjectSelectorEnabled) {
+    selectedProject = activeProject?.name ?? '';
+  } else if (requestedNamespace) {
     selectedProject = requestedNamespace.name;
   } else if (validPreferredNamespace) {
     selectedProject = validPreferredNamespace.name;
@@ -150,7 +179,7 @@ const DataRegistryPage: React.FC = () => {
   }
 
   React.useEffect(() => {
-    if (!selectedProject) {
+    if (isUnifiedProjectSelectorEnabled || !selectedProject) {
       return;
     }
 
@@ -170,6 +199,7 @@ const DataRegistryPage: React.FC = () => {
       );
     }
   }, [
+    isUnifiedProjectSelectorEnabled,
     preferredNamespace,
     projectNamespaces,
     requestedProject,
@@ -184,7 +214,7 @@ const DataRegistryPage: React.FC = () => {
     connections,
     connectionsLoaded,
     connectionsError,
-    ,
+    connectionsRefresh,
     connectionWarnings,
     fetchedConnectionDisplayData,
   ] = useConnections(selectedProject);
@@ -206,12 +236,16 @@ const DataRegistryPage: React.FC = () => {
     collectionNames,
   );
   const [labels, , , labelsRefresh] = useLabels(selectedProject);
-
-  const hasWriteAccess = hasDataRegistryWriteAccess(assetsError, collectionsError);
+  const access = useDataRegistryAccess(selectedProject);
 
   const handleRefresh = React.useCallback(async () => {
-    await Promise.all([assetsRefresh(), collectionsRefresh(), labelsRefresh()]);
-  }, [assetsRefresh, collectionsRefresh, labelsRefresh]);
+    await Promise.allSettled([
+      assetsRefresh(),
+      collectionsRefresh(),
+      connectionsRefresh(),
+      labelsRefresh(),
+    ]);
+  }, [assetsRefresh, collectionsRefresh, connectionsRefresh, labelsRefresh]);
 
   const handleCollectionsModalClose = React.useCallback(async () => {
     setIsCollectionsModalOpen(false);
@@ -272,7 +306,7 @@ const DataRegistryPage: React.FC = () => {
       }
 
       setProjectCreationFailure(undefined);
-      navigate(`/ai-hub/data/browse?project=${encodeURIComponent(projectName)}`);
+      navigate(browseUrl(projectName), { replace: true });
     },
     [namespacesRefresh, navigate],
   );
@@ -293,7 +327,18 @@ const DataRegistryPage: React.FC = () => {
     );
   }
 
-  if (namespacesError) {
+  if (projectsError && isUnifiedProjectSelectorEnabled) {
+    return (
+      <PageSection hasBodyWrapper={false} isFilled>
+        <EmptyStateErrorMessage
+          title="Projects unavailable"
+          bodyText="Your projects could not be loaded. Try again later."
+        />
+      </PageSection>
+    );
+  }
+
+  if (projectsError && !isUnifiedProjectSelectorEnabled && namespacesError) {
     if (is503Error(namespacesError)) {
       return (
         <PageSection hasBodyWrapper={false} isFilled>
@@ -328,7 +373,7 @@ const DataRegistryPage: React.FC = () => {
     );
   }
 
-  if (!namespacesLoaded) {
+  if (!projectsLoaded) {
     return (
       <PageSection hasBodyWrapper={false} isFilled>
         <EmptyState headingLevel="h2" titleText="Loading" variant={EmptyStateVariant.lg}>
@@ -338,24 +383,65 @@ const DataRegistryPage: React.FC = () => {
     );
   }
 
-  if (projects.length === 0) {
+  if (availableProjects.length === 0) {
     return <NoProjectsPage onProjectCreated={handleProjectCreated} />;
+  }
+
+  const canValidateRequestedProject =
+    workingProjectStatus === WorkingProjectStatusValue.Listed ||
+    workingProjectStatus === WorkingProjectStatusValue.RouteInvalid;
+  const isInvalidRequestedProject =
+    isUnifiedProjectSelectorEnabled &&
+    canValidateRequestedProject &&
+    requestedProject &&
+    !availableProjects.some(({ name }) => name === requestedProject);
+
+  if (isInvalidRequestedProject) {
+    return (
+      <PageSection hasBodyWrapper={false} isFilled>
+        <InvalidDataRegistryProject projectName={requestedProject} />
+      </PageSection>
+    );
+  }
+
+  const requiresProjectSelection =
+    isUnifiedProjectSelectorEnabled && requiresWorkingProjectSelection(workingProjectStatus);
+
+  if (requiresProjectSelection) {
+    return (
+      <PageSection hasBodyWrapper={false} isFilled>
+        <EmptyState
+          headingLevel="h2"
+          titleText="Select a project to begin"
+          variant={EmptyStateVariant.lg}
+          data-testid="select-project-empty-state"
+        >
+          <EmptyStateBody>Choose a project from the project selector to continue.</EmptyStateBody>
+        </EmptyState>
+      </PageSection>
+    );
   }
 
   return (
     <>
-      <PageSection hasBodyWrapper={false}>
-        <Flex alignItems={{ default: 'alignItemsCenter' }} spaceItems={{ default: 'spaceItemsMd' }}>
-          <FlexItem>
-            <ProjectSelector
-              namespace={selectedProject}
-              onSelection={handleProjectSelect}
-              namespacesOverride={projectNamespaces}
-              showTitle
-            />
-          </FlexItem>
-        </Flex>
-      </PageSection>
+      {!isUnifiedProjectSelectorEnabled ? (
+        <PageSection hasBodyWrapper={false}>
+          <Flex
+            alignItems={{ default: 'alignItemsCenter' }}
+            spaceItems={{ default: 'spaceItemsMd' }}
+          >
+            <FlexItem>
+              <ProjectSelector
+                namespace={selectedProject}
+                onSelection={handleProjectSelect}
+                namespacesOverride={projectNamespaces}
+                isLoading={!namespacesLoaded}
+                showTitle
+              />
+            </FlexItem>
+          </Flex>
+        </PageSection>
+      ) : null}
 
       {!selectedProject ? (
         <PageSection hasBodyWrapper={false} isFilled>
@@ -386,6 +472,7 @@ const DataRegistryPage: React.FC = () => {
               ))}
             </PageSection>
           ) : null}
+          <RegistryAccessAlert access={access} />
           <RegistryTable
             assets={assets}
             loaded={assetsLoaded && collectionsLoaded}
@@ -420,12 +507,14 @@ const DataRegistryPage: React.FC = () => {
               setIsRegisterModalOpen(true);
             }}
             onRetry={handleRefresh}
-            hasWriteAccess={hasWriteAccess}
+            access={access}
+            hasWriteAccess={hasDataRegistryWriteAccess(assetsError, collectionsError)}
           />
           <ManageCollectionsModal
             isOpen={isCollectionsModalOpen}
             onClose={handleCollectionsModalClose}
             project={selectedProject}
+            access={access}
             onRefresh={handleRefresh}
           />
           <ManageLabelsModal
@@ -434,6 +523,7 @@ const DataRegistryPage: React.FC = () => {
             project={selectedProject}
             labels={labels}
             assets={assets}
+            access={access}
             onRefresh={handleRefresh}
           />
           <RegisterDataModal
@@ -442,6 +532,7 @@ const DataRegistryPage: React.FC = () => {
             onClose={() => setIsRegisterModalOpen(false)}
             project={selectedProject}
             collections={collectionNames}
+            access={access}
             hasExistingDchConnectionReferences={hasExistingDchConnectionReferences}
             hasExistingRhaiConnectionReferences={hasExistingRhaiConnectionReferences}
             onCreated={handleRefresh}
