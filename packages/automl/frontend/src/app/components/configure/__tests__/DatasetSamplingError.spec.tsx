@@ -51,7 +51,7 @@ describe('DatasetSamplingError', () => {
       />,
     );
 
-    expect(screen.getByTestId('dataset-sampling-error')).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByRole('status').closest('[aria-busy="true"]')).toBeNull();
     expect(screen.getByRole('status')).toHaveTextContent('Retrying sample');
     expect(screen.getByTestId('dataset-sampling-retry')).toBeDisabled();
   });

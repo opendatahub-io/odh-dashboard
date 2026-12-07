@@ -12,6 +12,7 @@ import { useS3GetFileSchemaQuery, type DatasetSample } from '~/app/hooks/useS3Ge
 import DatasetCompatibilityCheck from '~/app/components/configure/DatasetCompatibilityCheck';
 import DatasetFileDetailsPreview from '~/app/components/configure/DatasetFileDetailsPreview';
 import DatasetFilePreview from '~/app/components/configure/DatasetFilePreview';
+import useDatasetPreviewFocusRestore from '~/app/hooks/useDatasetPreviewFocusRestore';
 
 jest.mock('~/app/hooks/useS3GetFileSchemaQuery');
 
@@ -30,6 +31,7 @@ function PreviewStack({
   revision: number;
 }) {
   const [preview, setPreview] = React.useState<{ fileKey: string; trigger: HTMLElement }>();
+  useDatasetPreviewFocusRestore(preview);
   const openPreview = (fileKey: string, event: React.MouseEvent<HTMLButtonElement>) =>
     setPreview({ fileKey, trigger: event.currentTarget });
   return (

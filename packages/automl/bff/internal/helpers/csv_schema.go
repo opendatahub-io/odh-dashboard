@@ -1,6 +1,7 @@
 package helper
 
 import (
+	"bufio"
 	"encoding/csv"
 	"errors"
 	"fmt"
@@ -60,7 +61,12 @@ const minDataRowsRequired = 100
 // Returns an error if the file has fewer than minDataRowsRequired data rows or is not
 // valid UTF-8 CSV.
 func InferCSVSchema(r io.Reader) (CSVSchemaResult, error) {
-	reader := csv.NewReader(r)
+	input := bufio.NewReader(r)
+	// Remove a UTF-8 BOM before CSV parsing, including before a quoted first header.
+	if prefix, _ := input.Peek(3); string(prefix) == "\xef\xbb\xbf" {
+		_, _ = input.Discard(3)
+	}
+	reader := csv.NewReader(input)
 	reader.TrimLeadingSpace = true
 
 	header, err := reader.Read()

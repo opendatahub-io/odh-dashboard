@@ -52,6 +52,28 @@ func numberedRows(n int, cols int, fill string) [][]string {
 
 // === InferCSVSchema ===
 
+func TestInferCSVSchema_UTF8BOM(t *testing.T) {
+	for _, header := range []string{"id,value", "\"id\",value"} {
+		t.Run(header, func(t *testing.T) {
+			body := header + "\n" + strings.Repeat("123,\ufeffkept\n", minDataRowsRequired)
+			want, err := InferCSVSchema(strings.NewReader(body))
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := InferCSVSchema(strings.NewReader("\ufeff" + body))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("BOM changed schema or sample: got %#v, want %#v", got, want)
+			}
+			if got.Columns[0].Name != "id" || got.SampleRows[0][1] != "\ufeffkept" {
+				t.Fatalf("expected only the leading BOM to be removed: %#v", got)
+			}
+		})
+	}
+}
+
 func TestInferCSVSchema_MalformedHeader(t *testing.T) {
 	for _, header := range []string{"na\"me,age\n", "\"name,age\n"} {
 		t.Run(header, func(t *testing.T) {

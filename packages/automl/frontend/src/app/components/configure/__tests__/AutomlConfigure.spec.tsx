@@ -419,6 +419,14 @@ function dropFilesOnTrainingDataUploadZone(files: File[]): void {
   });
 }
 
+function readReconciledFormValues(output: Node): unknown {
+  const text = output.textContent;
+  if (text === null) {
+    throw new Error('Expected reconciled form values to contain JSON text');
+  }
+  return JSON.parse(text);
+}
+
 describe('AutomlConfigure', () => {
   it.each(['binary', 'timeseries'] as const)(
     'should reconcile removed columns after a same-key %s schema refresh',
@@ -465,9 +473,9 @@ describe('AutomlConfigure', () => {
         id_column: 'old_id',
         known_covariates_names: ['old_covariate', 'safe'],
       });
-      expect(
-        JSON.parse(screen.getByTestId('reconciled-form-values').textContent).target_column,
-      ).toBe('old_target');
+      expect(readReconciledFormValues(screen.getByTestId('reconciled-form-values'))).toMatchObject({
+        target_column: 'old_target',
+      });
       columns = ['safe', 'new_target', 'new_column'].map((name) => ({
         name,
         type: 'string' as const,
@@ -475,7 +483,9 @@ describe('AutomlConfigure', () => {
       }));
       rerender(view());
       await waitFor(() =>
-        expect(JSON.parse(screen.getByTestId('reconciled-form-values').textContent)).toMatchObject({
+        expect(
+          readReconciledFormValues(screen.getByTestId('reconciled-form-values')),
+        ).toMatchObject({
           train_data_file_key: 'train.csv',
           target_column: '',
           task_type: '',
@@ -2406,6 +2416,94 @@ describe('AutomlConfigure', () => {
           'aria-expanded',
           'true',
         );
+      },
+    );
+
+    it.each([
+      { dataset: 'training', newerSelection: 'native' },
+      { dataset: 'test', newerSelection: 'native' },
+      { dataset: 'training', newerSelection: 'drop' },
+      { dataset: 'test', newerSelection: 'drop' },
+    ])(
+      'should ignore an older $dataset extraction after a newer $newerSelection selection',
+      async ({ dataset, newerSelection }) => {
+        renderComponent();
+        fireEvent.click(screen.getByTestId('aws-secret-selector-select-secret-1'));
+        fireEvent.click(screen.getByTestId('dataset-split-separate'));
+        const prefix = `${dataset}-data`;
+        const toggle = screen.getByTestId(`${prefix}-accordion-toggle`);
+        if (toggle.getAttribute('aria-expanded') !== 'true') {
+          fireEvent.click(toggle);
+        }
+        fireEvent.click(
+          within(screen.getByTestId(`${prefix}-source-upload-toggle`)).getByRole('button'),
+        );
+        let finishExtraction!: (file: File) => void;
+        fireEvent.drop(screen.getByTestId(`${prefix}-upload-zone`), {
+          dataTransfer: {
+            types: ['Files'],
+            items: [
+              {
+                kind: 'file',
+                webkitGetAsEntry: () => ({
+                  isDirectory: true,
+                  createReader: () => {
+                    let read = false;
+                    return {
+                      readEntries: (callback: (entries: object[]) => void) => {
+                        const entries = read
+                          ? []
+                          : [
+                              {
+                                isDirectory: false,
+                                file: (resolveFile: (file: File) => void) => {
+                                  finishExtraction = resolveFile;
+                                },
+                              },
+                            ];
+                        read = true;
+                        callback(entries);
+                      },
+                    };
+                  },
+                }),
+              },
+            ],
+          },
+        });
+        const newerFile = new File(['rows'], 'newer.csv', { type: 'text/csv' });
+        let finishUpload!: (result: { uploaded: boolean; key: string }) => void;
+        mockS3MutateAsync.mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              finishUpload = resolve;
+            }),
+        );
+        if (newerSelection === 'native') {
+          fireEvent.change(
+            screen.getByTestId(
+              dataset === 'training' ? 'automl-upload-file-input' : 'test-data-upload-file-input',
+            ),
+            {
+              target: { files: [newerFile] },
+            },
+          );
+        } else {
+          fireEvent.drop(screen.getByTestId(`${prefix}-upload-zone`), {
+            dataTransfer: mockDataTransferForDrop([newerFile]),
+          });
+        }
+        await waitFor(() => expect(mockS3MutateAsync).toHaveBeenCalledTimes(1));
+        const upload = mockS3MutateAsync.mock.calls[0][0];
+        expect(upload.file).toBe(newerFile);
+        await act(async () =>
+          finishExtraction(new File(['rows'], 'older.csv', { type: 'text/csv' })),
+        );
+        expect(mockS3MutateAsync).toHaveBeenCalledTimes(1);
+        expect(upload.signal.aborted).toBe(false);
+        await act(async () => finishUpload({ uploaded: true, key: 'newer.csv' }));
+        expect(toggle).toHaveTextContent('newer.csv');
+        expect(screen.queryByText('older.csv')).not.toBeInTheDocument();
       },
     );
 

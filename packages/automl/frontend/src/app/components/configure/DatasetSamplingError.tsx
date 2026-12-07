@@ -35,7 +35,6 @@ export default function DatasetSamplingError({
       isInline
       title="Unable to sample document data"
       data-testid="dataset-sampling-error"
-      aria-busy={isRetrying}
     >
       An error occurred while sampling data from this document.{' '}
       {onRetry ? (

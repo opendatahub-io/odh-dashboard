@@ -232,10 +232,14 @@ describe('useS3GetFileRowCountQuery', () => {
     'should recover an object-version mismatch once (keeps changing: %s)',
     async (keepsChanging) => {
       let version = 1;
+      let countReads = 0;
       jest.mocked(global.fetch).mockImplementation(async (url) => {
         const counting = typeof url === 'string' && url.includes('view=row-count');
         if (counting && (version === 1 || keepsChanging)) {
           version += 1;
+        }
+        if (counting) {
+          countReads += 1;
         }
         return {
           ok: true,
@@ -244,7 +248,7 @@ describe('useS3GetFileRowCountQuery', () => {
             new Blob([
               JSON.stringify({
                 data: counting
-                  ? { row_count: 250, etag: `v${version}` }
+                  ? { row_count: countReads * 250, etag: `v${version}` }
                   : {
                       columns: [
                         { name: `column-v${version}`, type: 'string', task_type: 'binary' },
@@ -266,7 +270,9 @@ describe('useS3GetFileRowCountQuery', () => {
         await waitFor(() => expect(result.current.count.isError).toBe(true));
         expect(result.current.count.data).toBeUndefined();
       } else {
-        await waitFor(() => expect(result.current.count.data?.etag).toBe('v2'));
+        await waitFor(() =>
+          expect(result.current.count.data).toMatchObject({ rowCount: 500, etag: 'v2' }),
+        );
         expect(result.current.schema.sample?.etag).toBe('v2');
         expect(result.current.count.data?.verification).toBe('verified');
       }

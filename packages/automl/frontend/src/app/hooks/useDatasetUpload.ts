@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useMemo, useRef } from 'react';
-import type { MutableRefObject } from 'react';
-import type { FileRejection } from 'react-dropzone';
+import type { MutableRefObject, SyntheticEvent } from 'react';
+import type { DropEvent, FileRejection } from 'react-dropzone';
 import { useS3FileUploadMutation } from '@odh-dashboard/autox-core/ui/hooks';
 import { useNotification } from '~/app/hooks/useNotification';
 import {
@@ -33,8 +33,15 @@ export default function useDatasetUpload({
   onUploadingChange,
 }: DatasetUploadOptions): {
   uploadFile: (file?: File) => Promise<void>;
-  processDrop: (acceptedFiles: File[], fileRejections: FileRejection[]) => void;
+  captureSelection: (event: SyntheticEvent) => void;
+  processDrop: (acceptedFiles: File[], fileRejections: FileRejection[], event: DropEvent) => void;
 } {
+  const selectionSequenceRef = useRef(0);
+  const dropSelectionsRef = useRef(new WeakMap<object, number>());
+  const captureSelection = useCallback((event: SyntheticEvent) => {
+    // Capture ordering before Dropzone starts asynchronous file extraction.
+    dropSelectionsRef.current.set(event.nativeEvent, ++selectionSequenceRef.current);
+  }, []);
   const sequence = requestSequenceRef;
   const connection = useMemo(
     () => ({ namespace, secretName, bucket, isActive }),
@@ -53,6 +60,7 @@ export default function useDatasetUpload({
   const { mutateAsync: uploadFileToS3 } = useS3FileUploadMutation('');
   const uploadFile = useCallback(
     async (file?: File) => {
+      selectionSequenceRef.current += 1;
       // Dropzone may finish extracting files after the connection or split mode has changed.
       if (
         !file ||
@@ -121,7 +129,11 @@ export default function useDatasetUpload({
   );
 
   const processDrop = useCallback(
-    (acceptedFiles: File[], fileRejections: FileRejection[]) => {
+    (acceptedFiles: File[], fileRejections: FileRejection[], event: DropEvent) => {
+      const sourceEvent = 'nativeEvent' in event ? event.nativeEvent : event;
+      if (dropSelectionsRef.current.get(sourceEvent) !== selectionSequenceRef.current) {
+        return;
+      }
       const outcome = resolveSingleFileDropOutcome(acceptedFiles, fileRejections);
       if (outcome.kind === 'reject') {
         if (!namespace || !connection.isActive || activeConnectionRef.current !== connection) {
@@ -138,5 +150,5 @@ export default function useDatasetUpload({
     [connection, namespace, notification, uploadFile],
   );
 
-  return { uploadFile, processDrop };
+  return { uploadFile, processDrop, captureSelection };
 }

@@ -70,10 +70,31 @@ function AutomlReconfigureLoader(): React.JSX.Element {
     return configureBasePartial.safeParse(params);
   }, [params]);
 
+  const savedTrainingParams = configureBasePartial
+    // eslint-disable-next-line camelcase -- API parameter names
+    .pick({ train_data_secret_name: true, train_data_bucket_name: true, train_data_file_key: true })
+    .safeParse(params ?? {});
+  const trainingParams = savedTrainingParams.success ? savedTrainingParams.data : {};
+  const savedTestBucket = params?.test_data_bucket_name;
+  const savedTestKey = params?.test_data_file_key;
+  const hasSavedTestData =
+    typeof savedTestBucket === 'string' &&
+    Boolean(savedTestBucket.trim()) &&
+    savedTestBucket === trainingParams.train_data_bucket_name &&
+    Boolean(trainingParams.train_data_file_key?.trim()) &&
+    typeof savedTestKey === 'string' &&
+    Boolean(savedTestKey.trim()) &&
+    savedTestKey !== trainingParams.train_data_file_key;
+
+  const hasUnrestorableTestData =
+    !hasSavedTestData &&
+    [savedTestBucket, savedTestKey].some((value) => value != null && value !== '');
+
   const shownWarnings = React.useRef({
     secretsLoadError: false,
     parseError: false,
     secretMissing: false,
+    testDataMissing: false,
   });
 
   React.useEffect(() => {
@@ -120,6 +141,16 @@ function AutomlReconfigureLoader(): React.JSX.Element {
     // notify once when secrets are loaded
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params?.train_data_secret_name, secrets]);
+
+  React.useEffect(() => {
+    if (hasUnrestorableTestData && !shownWarnings.current.testDataMissing) {
+      shownWarnings.current.testDataMissing = true;
+      notification.warning(
+        'Unable to restore test dataset',
+        'The previous test dataset settings are incomplete or incompatible with the training dataset. Automatic splitting is selected. Select separate datasets and choose a test file to restore that setup.',
+      );
+    }
+  }, [hasUnrestorableTestData, notification]);
 
   const invalidPipelineRunId =
     pipelineRunError &&
@@ -180,21 +211,6 @@ function AutomlReconfigureLoader(): React.JSX.Element {
   }
 
   const parsed = parsedParams?.success ? parsedParams.data : {};
-  const savedTrainingParams = configureBasePartial
-    // eslint-disable-next-line camelcase -- API parameter names
-    .pick({ train_data_secret_name: true, train_data_bucket_name: true, train_data_file_key: true })
-    .safeParse(params ?? {});
-  const trainingParams = savedTrainingParams.success ? savedTrainingParams.data : {};
-  const savedTestBucket = params?.test_data_bucket_name;
-  const savedTestKey = params?.test_data_file_key;
-  const hasSavedTestData =
-    typeof savedTestBucket === 'string' &&
-    Boolean(savedTestBucket.trim()) &&
-    savedTestBucket === trainingParams.train_data_bucket_name &&
-    Boolean(trainingParams.train_data_file_key?.trim()) &&
-    typeof savedTestKey === 'string' &&
-    Boolean(savedTestKey.trim()) &&
-    savedTestKey !== trainingParams.train_data_file_key;
 
   // Prefer the unified key, then legacy timeseries key, then legacy tabular key.
   const targetColumn = parsed.target_column || parsed.target || parsed.label_column || '';

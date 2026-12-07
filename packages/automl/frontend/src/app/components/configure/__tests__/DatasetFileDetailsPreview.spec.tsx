@@ -55,12 +55,13 @@ describe('DatasetFileDetailsPreview', () => {
         .mockReturnValue({ sample, ...state } as unknown as ReturnType<
           typeof useS3GetFileSchemaQuery
         >);
+      const onViewFile = jest.fn();
       const { rerender } = render(
         <DatasetFileDetailsPreview
           namespace="ns"
           secretName="s3"
           fileKey="data.csv"
-          onViewFile={jest.fn()}
+          onViewFile={onViewFile}
         />,
       );
       const table = screen.getByRole('grid');
@@ -80,13 +81,16 @@ describe('DatasetFileDetailsPreview', () => {
           namespace="ns"
           secretName="s3"
           fileKey="data.csv"
-          onViewFile={jest.fn()}
+          onViewFile={onViewFile}
         />,
       );
       expect(screen.getByRole('grid')).toBe(table);
       expect(table).toHaveTextContent('refreshed');
       expect(screen.queryByText('cached')).not.toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'View file' })).toBeEnabled();
+      const viewFile = screen.getByRole('button', { name: 'View file' });
+      expect(viewFile).not.toHaveAttribute('aria-disabled', 'true');
+      fireEvent.click(viewFile);
+      expect(onViewFile).toHaveBeenCalledTimes(1);
     },
   );
 

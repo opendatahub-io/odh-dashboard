@@ -818,25 +818,29 @@ describe('createConfigureSchema', () => {
       }
     });
 
-    it('should omit the test dataset pair for auto-split runs', () => {
-      const result = schema.full.safeParse({
-        ...schema.defaults,
-        display_name: 'test',
-        train_data_secret_name: 'secret',
-        train_data_bucket_name: 'bucket',
-        train_data_file_key: 'train.csv',
-        test_data_bucket_name: 'stale-bucket',
-        test_data_file_key: 'stale-test.csv',
-        task_type: TASK_TYPE_BINARY,
-        target_column: 'target',
-      });
-      expect(result.success).toBe(true);
-      if (result.success) {
-        expect(result.data).not.toHaveProperty('test_data_bucket_name');
-        expect(result.data).not.toHaveProperty('test_data_file_key');
-        expect(result.data).not.toHaveProperty('dataset_split_mode');
-      }
-    });
+    it.each([undefined, 'auto'])(
+      'should omit the test dataset pair for auto-split mode %s',
+      (mode) => {
+        const result = schema.full.safeParse({
+          ...schema.defaults,
+          dataset_split_mode: mode,
+          display_name: 'test',
+          train_data_secret_name: 'secret',
+          train_data_bucket_name: 'bucket',
+          train_data_file_key: 'train.csv',
+          test_data_bucket_name: 'stale-bucket',
+          test_data_file_key: 'stale-test.csv',
+          task_type: TASK_TYPE_BINARY,
+          target_column: 'target',
+        });
+        expect(result.success).toBe(true);
+        if (result.success) {
+          expect(result.data).not.toHaveProperty('test_data_bucket_name');
+          expect(result.data).not.toHaveProperty('test_data_file_key');
+          expect(result.data).not.toHaveProperty('dataset_split_mode');
+        }
+      },
+    );
 
     it('should map target_column to label_column for tabular task types', () => {
       const result = schema.full.safeParse({

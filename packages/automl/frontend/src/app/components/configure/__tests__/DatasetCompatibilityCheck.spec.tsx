@@ -23,6 +23,58 @@ const props = () => ({
 });
 
 describe('DatasetCompatibilityCheck', () => {
+  it.each(['training', 'test', 'both'])(
+    'should explain unavailable comparison when %s has no sampled rows',
+    (dataset) => {
+      const input = props();
+      const empty = { ...sample(), sampleSize: 0, sampleRows: [] };
+      if (dataset !== 'test') {
+        input.training = empty;
+      }
+      if (dataset !== 'training') {
+        input.test = empty;
+      }
+      render(<DatasetCompatibilityCheck {...input} />);
+      expect(screen.getByText('Compatibility check unavailable')).toBeInTheDocument();
+      expect(screen.getByText(/You can continue/)).toBeInTheDocument();
+      expect(screen.queryByText(/Compatibility check passed/)).not.toBeInTheDocument();
+      expect(screen.queryByText('View details')).not.toBeInTheDocument();
+    },
+  );
+
+  it.each(['refreshing', 'paused', 'failed', 'empty'])(
+    'should not report retained samples as a current pass while %s',
+    (state) => {
+      const input = props();
+      const { rerender } = render(<DatasetCompatibilityCheck {...input} />);
+      fireEvent.click(screen.getByTestId('dataset-compatibility-view-details'));
+      rerender(
+        <DatasetCompatibilityCheck
+          {...input}
+          isChecking={state === 'refreshing'}
+          isPaused={state === 'paused'}
+          hasError={state === 'failed'}
+          training={
+            state === 'empty'
+              ? { ...input.training, sampleSize: 0, sampleRows: [] }
+              : input.training
+          }
+        />,
+      );
+      expect(screen.queryByText(/Compatibility check passed/)).not.toBeInTheDocument();
+      expect(screen.getByRole('cell', { name: 'Match' })).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          state === 'refreshing' || state === 'paused'
+            ? 'Compatibility check refreshing'
+            : 'Compatibility check unavailable',
+        ),
+      ).toBeInTheDocument();
+      rerender(<DatasetCompatibilityCheck {...input} />);
+      expect(screen.getByText(/Compatibility check passed/)).toBeInTheDocument();
+    },
+  );
+
   it('should draw warning borders on mismatched headers and sample cells only', () => {
     const input = { ...props(), test: sample('string') };
     for (const dataset of [input.training, input.test]) {

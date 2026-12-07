@@ -1,5 +1,4 @@
 import React from 'react';
-import { flushSync } from 'react-dom';
 import { Button, Content, Flex, Spinner } from '@patternfly/react-core';
 import { Tearsheet, TearsheetBody, TearsheetHeader } from '@patternfly/react-component-groups';
 import { useS3GetFileSchemaQuery } from '~/app/hooks/useS3GetFileSchemaQuery';
@@ -12,7 +11,6 @@ export type DatasetFilePreviewProps = {
   bucket?: string;
   fileKey: string;
   onClose: () => void;
-  trigger?: HTMLElement;
 };
 
 export default function DatasetFilePreview({
@@ -21,7 +19,6 @@ export default function DatasetFilePreview({
   bucket,
   fileKey,
   onClose,
-  trigger,
 }: DatasetFilePreviewProps): React.JSX.Element {
   const query = useS3GetFileSchemaQuery(namespace, secretName, bucket, fileKey, true);
   const hasSample = Boolean(query.sample?.columns.length && query.sample.sampleRows.length);
@@ -31,28 +28,18 @@ export default function DatasetFilePreview({
   } else if (hasSample) {
     loadingMessage = 'Refreshing file preview…';
   }
-  const closePreview = () => {
-    // Commit the parent's focus-trap activation before scheduling return focus.
-    flushSync(onClose);
-    setTimeout(() => {
-      if (trigger?.isConnected && !trigger.closest('[aria-hidden="true"]')) {
-        trigger.focus();
-      }
-    }, 0);
-  };
   return (
     <Tearsheet
       isOpen
       stackLevel={1}
       modalProps={{ backdropClassName: 'automl-dataset-file-preview-backdrop' }}
-      onClose={closePreview}
+      onClose={onClose}
       onEscapePress={(event) => {
-        event.stopPropagation();
-        closePreview();
+        event.stopImmediatePropagation();
+        onClose();
       }}
-      // Share the parent's portal subtree so its sibling isolation cannot hide this preview.
-      // Append beside the dialog, outside its focus trap's dialog content.
-      appendTo={trigger?.closest('[role="dialog"]')?.parentElement ?? undefined}
+      // Parent and child share PatternFly's modal stack and screen-reader isolation target.
+      appendTo={() => document.body}
       aria-label={`Preview ${fileKey}`}
     >
       <TearsheetHeader title={fileKey.split('/').pop() ?? fileKey} />

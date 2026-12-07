@@ -528,6 +528,7 @@ describe('AutomlReconfigureLoader', () => {
         test_data_file_key: 'train.csv',
       },
       {},
+      { test_data_bucket_name: '', test_data_file_key: '' },
       {
         top_n: -1,
         train_data_bucket_name: 'my-bucket',
@@ -557,6 +558,26 @@ describe('AutomlReconfigureLoader', () => {
       expect(capturedProps.initialValues?.dataset_split_mode).toBe('auto');
       expect(capturedProps.initialValues).not.toHaveProperty('test_data_bucket_name');
       expect(capturedProps.initialValues).not.toHaveProperty('test_data_file_key');
+      if (
+        Object.entries(params).some(
+          ([key, value]) => key.startsWith('test_data_') && value != null && value !== '',
+        )
+      ) {
+        expect(mockNotification.warning).toHaveBeenCalledWith(
+          'Unable to restore test dataset',
+          expect.stringContaining('Automatic splitting is selected'),
+        );
+        expect(
+          mockNotification.warning.mock.calls.filter(
+            ([title]) => title === 'Unable to restore test dataset',
+          ),
+        ).toHaveLength(1);
+      } else {
+        expect(mockNotification.warning).not.toHaveBeenCalledWith(
+          'Unable to restore test dataset',
+          expect.anything(),
+        );
+      }
     });
 
     it('should pass timeseries parameters as initialValues', async () => {

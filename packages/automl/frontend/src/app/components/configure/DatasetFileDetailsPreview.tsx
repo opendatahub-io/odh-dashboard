@@ -11,7 +11,7 @@ export default function DatasetFileDetailsPreview({
   bucket,
   fileKey,
   onViewFile,
-}: Omit<DatasetFilePreviewProps, 'onClose' | 'trigger'> & {
+}: Omit<DatasetFilePreviewProps, 'onClose'> & {
   onViewFile: (event: React.MouseEvent<HTMLButtonElement>) => void;
 }): React.JSX.Element {
   const query = useS3GetFileSchemaQuery(namespace, secretName, bucket, fileKey, true);

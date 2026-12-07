@@ -8,10 +8,6 @@ import type { Connection } from '@odh-dashboard/k8s-core';
 import { useWatchConnectionTypes } from '@odh-dashboard/internal/utilities/useWatchConnectionTypes';
 import {
   Alert,
-  Accordion,
-  AccordionContent,
-  AccordionItem,
-  AccordionToggle,
   Button,
   Card,
   CardBody,
@@ -34,19 +30,12 @@ import {
   Select,
   SelectList,
   SelectOption,
-  Spinner,
   Split,
   SplitItem,
   Stack,
   StackItem,
-  Tooltip,
 } from '@patternfly/react-core';
-import {
-  CheckCircleIcon,
-  CubesIcon,
-  ExclamationCircleIcon,
-  ExclamationTriangleIcon,
-} from '@patternfly/react-icons';
+import { CheckCircleIcon, CubesIcon, ExclamationTriangleIcon } from '@patternfly/react-icons';
 import { findKey } from 'es-toolkit';
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Controller, useFormContext, useWatch } from 'react-hook-form';
@@ -98,6 +87,7 @@ import {
   TrackingOutcome,
   type AutomlFunnelStep,
 } from '~/app/utilities/tracking';
+import useDatasetPreviewFocusRestore from '~/app/hooks/useDatasetPreviewFocusRestore';
 import LoadingFormField from './LoadingFormField';
 import AutomlPredictionTypeHelperText from './AutomlPredictionTypeHelperText';
 import AutomlPredictionTypeSelector from './AutomlPredictionTypeSelector';
@@ -106,6 +96,7 @@ import OptimizationMetricModal from './OptimizationMetricModal';
 import DatasetCompatibilityCheck from './DatasetCompatibilityCheck';
 import DatasetFileDetailsPreview from './DatasetFileDetailsPreview';
 import DatasetFilePreview from './DatasetFilePreview';
+import DatasetAccordion from './DatasetAccordion';
 import DatasetSamplingError from './DatasetSamplingError';
 import DatasetFilePicker, { type DatasetFileSourceMode } from './DatasetFilePicker';
 import '@patternfly/react-styles/css/utilities/Sizing/sizing.css';
@@ -196,7 +187,6 @@ function AutomlConfigure({
   const [fileExplorerTarget, setFileExplorerTarget] = useState<'train' | 'test'>('train');
   const [isTrainingAccordionExpanded, setIsTrainingAccordionExpanded] = useState(false);
   const [isTestAccordionExpanded, setIsTestAccordionExpanded] = useState(false);
-  const [focusedDataset, setFocusedDataset] = useState<'training' | 'test'>();
   const initialFileKey = getValues('train_data_file_key');
   const initialTestFileKey = getValues('test_data_file_key');
 
@@ -534,9 +524,12 @@ function AutomlConfigure({
 
   const previewScope = `${namespace}/${trainDataSecretName}/${trainDataBucketName}`;
   const previewFileKey = filePreview?.scope === previewScope ? filePreview.fileKey : undefined;
+  useDatasetPreviewFocusRestore(filePreview, previewScope);
   const openFilePreview = (fileKey: string, event: React.MouseEvent<HTMLButtonElement>) =>
     setFilePreview({ fileKey, scope: previewScope, trigger: event.currentTarget });
-  const fileExplorerScope = `${namespace}/${datasetSecretName}/${datasetBucketName}/${datasetSplitMode}/${fileExplorerTarget}/${trainDataFileKey}/${testDataFileKey ?? ''}`;
+  const fileExplorerScope = `${namespace}/${datasetSecretName}/${datasetBucketName}/${datasetSplitMode}/${fileExplorerTarget}/${trainDataFileKey}/${
+    testDataFileKey ?? ''
+  }`;
   useLayoutEffect(() => {
     fileExplorerScopeRef.current = fileExplorerScope;
   }, [fileExplorerScope]);
@@ -764,17 +757,20 @@ function AutomlConfigure({
     [setValue, fireTrainingDataMilestoneOnce],
   );
 
-  const { uploadFile: uploadTrainingDataFile, processDrop: processTrainingDataDropOutcome } =
-    useDatasetUpload({
-      namespace,
-      secretName: trainDataSecretName,
-      bucket: trainDataBucketName,
-      isActive: trainingDataSourceMode === 'upload',
-      requestSequenceRef: trainingDataUploadSeqRef,
-      onStart: startTrainingDataUpload,
-      onSuccess: completeTrainingDataUpload,
-      onUploadingChange: setIsTrainingDataFileUploading,
-    });
+  const {
+    uploadFile: uploadTrainingDataFile,
+    processDrop: processTrainingDataDropOutcome,
+    captureSelection: captureTrainingDataSelection,
+  } = useDatasetUpload({
+    namespace,
+    secretName: trainDataSecretName,
+    bucket: trainDataBucketName,
+    isActive: trainingDataSourceMode === 'upload',
+    requestSequenceRef: trainingDataUploadSeqRef,
+    onStart: startTrainingDataUpload,
+    onSuccess: completeTrainingDataUpload,
+    onUploadingChange: setIsTrainingDataFileUploading,
+  });
 
   const openTrainingDataReplaceFileDialog = useCallback(() => {
     setIsTrainingDataUploadDropdownOpen(false);
@@ -805,17 +801,20 @@ function AutomlConfigure({
     [setValue],
   );
 
-  const { uploadFile: uploadTestDataFile, processDrop: processTestDataDropOutcome } =
-    useDatasetUpload({
-      namespace,
-      secretName: trainDataSecretName,
-      bucket: trainDataBucketName,
-      isActive: datasetSplitMode === DATASET_SPLIT_SEPARATE && testDataSourceMode === 'upload',
-      requestSequenceRef: testDataUploadSeqRef,
-      onStart: startTestDataUpload,
-      onSuccess: completeTestDataUpload,
-      onUploadingChange: setIsTestDataFileUploading,
-    });
+  const {
+    uploadFile: uploadTestDataFile,
+    processDrop: processTestDataDropOutcome,
+    captureSelection: captureTestDataSelection,
+  } = useDatasetUpload({
+    namespace,
+    secretName: trainDataSecretName,
+    bucket: trainDataBucketName,
+    isActive: datasetSplitMode === DATASET_SPLIT_SEPARATE && testDataSourceMode === 'upload',
+    requestSequenceRef: testDataUploadSeqRef,
+    onStart: startTestDataUpload,
+    onSuccess: completeTestDataUpload,
+    onUploadingChange: setIsTestDataFileUploading,
+  });
 
   const openTestDataReplaceFileDialog = useCallback(() => {
     setIsTestDataUploadDropdownOpen(false);
@@ -1057,6 +1056,7 @@ function AutomlConfigure({
                               void uploadTrainingDataFile(file);
                             }}
                             onDrop={processTrainingDataDropOutcome}
+                            onSelectionStart={captureTrainingDataSelection}
                             onClearUpload={clearTrainingDataUpload}
                             onReplaceUpload={openTrainingDataReplaceFileDialog}
                           />
@@ -1202,333 +1202,130 @@ function AutomlConfigure({
                       {datasetSplitMode === DATASET_SPLIT_SEPARATE && (
                         <>
                           <StackItem>
-                            <Accordion
-                              asDefinitionList={false}
-                              togglePosition="end"
-                              className="automl-configure__dataset-accordion"
+                            <DatasetAccordion
+                              dataset="training"
+                              fileKey={trainDataFileKey}
+                              fileName={selectedTrainingDataFile?.name}
+                              isExpanded={isTrainingAccordionExpanded}
+                              onToggle={() => {
+                                const isExpanding = !isTrainingAccordionExpanded;
+                                setIsTrainingAccordionExpanded(isExpanding);
+                                if (isExpanding) {
+                                  setIsTestAccordionExpanded(false);
+                                }
+                              }}
+                              isFetching={isFetchingColumns}
+                              isPaused={isTrainingSamplePaused}
+                              error={columnsError}
+                              hasColumns={schemaColumns.length > 0}
+                              onRetry={() => {
+                                void refetchTrainingSample();
+                              }}
+                              connection={renderConnectionSelector(
+                                SHARED_DATA_CONNECTION_DESCRIPTION,
+                                'training-data-aws-secret-selector',
+                              )}
+                              isConnected={Boolean(trainDataSecretName)}
+                              newConnectionNotLoaded={newConnectionNotLoaded}
                             >
-                              <AccordionItem isExpanded={isTrainingAccordionExpanded}>
-                                <AccordionToggle
-                                  id="training-data-accordion-toggle"
-                                  aria-controls="training-data-accordion-content"
-                                  onFocus={() => setFocusedDataset('training')}
-                                  onBlur={() => setFocusedDataset(undefined)}
-                                  data-testid="training-data-accordion-toggle"
-                                  onClick={() => {
-                                    const isExpanding = !isTrainingAccordionExpanded;
-                                    setIsTrainingAccordionExpanded(isExpanding);
-                                    if (isExpanding) {
-                                      setIsTestAccordionExpanded(false);
-                                    }
-                                  }}
-                                >
-                                  <Split hasGutter>
-                                    <SplitItem className="pf-v6-u-text-nowrap">
-                                      <strong>1. Training data</strong>
-                                    </SplitItem>
-                                    <SplitItem
-                                      isFilled
-                                      className="pf-v6-u-min-width pf-v6-u-font-weight-normal"
-                                    >
-                                      <Flex
-                                        flexWrap={{ default: 'nowrap' }}
-                                        spaceItems={{ default: 'spaceItemsSm' }}
-                                        alignItems={{ default: 'alignItemsCenter' }}
-                                        justifyContent={{ default: 'justifyContentFlexEnd' }}
-                                      >
-                                        <FlexItem>
-                                          {isFetchingColumns && trainDataFileKey ? (
-                                            <Spinner
-                                              size="sm"
-                                              aria-label="Sampling training data"
-                                            />
-                                          ) : columnsError && trainDataFileKey ? (
-                                            <ExclamationCircleIcon color="var(--pf-t--global--icon--color--status--danger--default)" />
-                                          ) : trainDataFileKey && schemaColumns.length > 0 ? (
-                                            <CheckCircleIcon color="var(--pf-t--global--icon--color--status--success--default)" />
-                                          ) : (
-                                            <ExclamationTriangleIcon color="var(--pf-t--global--icon--color--regular)" />
-                                          )}
-                                        </FlexItem>
-                                        <FlexItem
-                                          id="training-data-filename"
-                                          className="pf-v6-u-min-width pf-v6-u-text-truncate"
-                                          onMouseEnter={() => setFocusedDataset('training')}
-                                          onMouseLeave={() => setFocusedDataset(undefined)}
-                                        >
-                                          {selectedTrainingDataFile?.name ??
-                                            (trainDataFileKey || 'Incomplete')}
-                                        </FlexItem>
-                                        {trainDataFileKey &&
-                                          !isFetchingColumns &&
-                                          (isTrainingSamplePaused || columnsError) && (
-                                            <FlexItem>
-                                              <span role="status">
-                                                {isTrainingSamplePaused
-                                                  ? 'Waiting for connection'
-                                                  : 'Sampling failed — open section to retry'}
-                                              </span>
-                                            </FlexItem>
-                                          )}
-                                      </Flex>
-                                    </SplitItem>
-                                  </Split>
-                                </AccordionToggle>
-                                {trainDataFileKey && (
-                                  <Tooltip
-                                    position="top"
-                                    trigger="mouseenter"
-                                    isVisible={focusedDataset === 'training'}
-                                    content={selectedTrainingDataFile?.name ?? trainDataFileKey}
-                                    triggerRef={() =>
-                                      document.getElementById('training-data-filename')!
-                                    }
-                                  />
-                                )}
-                                <AccordionContent id="training-data-accordion-content">
-                                  <Stack hasGutter>
-                                    <StackItem>
-                                      <Content component="p">
-                                        Select or upload the CSV file used to train your model.
-                                        Choose from an existing connection, create a new connection,
-                                        or upload a file.
-                                      </Content>
-                                    </StackItem>
-                                    {renderConnectionSelector(
-                                      SHARED_DATA_CONNECTION_DESCRIPTION,
-                                      'training-data-aws-secret-selector',
-                                    )}
-                                    {newConnectionNotLoaded && (
-                                      <StackItem>
-                                        <Alert variant="warning" isInline title="Connection added">
-                                          The connection was created but could not be loaded. Please
-                                          refresh the page to see it.
-                                        </Alert>
-                                      </StackItem>
-                                    )}
-                                    {Boolean(trainDataSecretName) && (
-                                      <>
-                                        <StackItem>
-                                          <Divider />
-                                        </StackItem>
-                                        <StackItem>
-                                          <Content component="h4">2. Choose a file</Content>
-                                        </StackItem>
-                                        <DatasetFilePicker
-                                          dataset="training"
-                                          testIdPrefix="training-data"
-                                          selectDescription="Select one CSV file from this bucket to use as training data for your experiment."
-                                          fileKey={trainDataFileKey}
-                                          selectedFile={selectedTrainingDataFile}
-                                          sourceMode={trainingDataSourceMode}
-                                          onSourceModeChange={setTrainingDataSourceMode}
-                                          onBrowse={() => openFileExplorer('train')}
-                                          onRemoveSelection={() => {
-                                            setSelectedTrainingDataFile(undefined);
-                                            setValue('train_data_file_key', '', {
-                                              shouldValidate: true,
-                                            });
-                                          }}
-                                          canSelectFiles={canSelectFiles}
-                                          formIsSubmitting={formIsSubmitting}
-                                          isUploading={isTrainingDataFileUploading}
-                                          isUploadDropdownOpen={isTrainingDataUploadDropdownOpen}
-                                          onUploadDropdownOpenChange={
-                                            setIsTrainingDataUploadDropdownOpen
-                                          }
-                                          nativeInputRef={trainingDataNativeInputRef}
-                                          onNativeFileChange={(file) => {
-                                            void uploadTrainingDataFile(file);
-                                          }}
-                                          onDrop={processTrainingDataDropOutcome}
-                                          onClearUpload={clearTrainingDataUpload}
-                                          onReplaceUpload={openTrainingDataReplaceFileDialog}
-                                        />
-                                        {columnsError && (
-                                          <StackItem>
-                                            <DatasetSamplingError
-                                              onRetry={() => {
-                                                void refetchTrainingSample();
-                                              }}
-                                              error={columnsError}
-                                              isRetrying={isFetchingColumns}
-                                            />
-                                          </StackItem>
-                                        )}
-                                      </>
-                                    )}
-                                  </Stack>
-                                </AccordionContent>
-                              </AccordionItem>
-                            </Accordion>
+                              <DatasetFilePicker
+                                dataset="training"
+                                testIdPrefix="training-data"
+                                selectDescription="Select one CSV file from this bucket to use as training data for your experiment."
+                                fileKey={trainDataFileKey}
+                                selectedFile={selectedTrainingDataFile}
+                                sourceMode={trainingDataSourceMode}
+                                onSourceModeChange={setTrainingDataSourceMode}
+                                onBrowse={() => openFileExplorer('train')}
+                                onRemoveSelection={() => {
+                                  setSelectedTrainingDataFile(undefined);
+                                  setValue('train_data_file_key', '', {
+                                    shouldValidate: true,
+                                  });
+                                }}
+                                canSelectFiles={canSelectFiles}
+                                formIsSubmitting={formIsSubmitting}
+                                isUploading={isTrainingDataFileUploading}
+                                isUploadDropdownOpen={isTrainingDataUploadDropdownOpen}
+                                onUploadDropdownOpenChange={setIsTrainingDataUploadDropdownOpen}
+                                nativeInputRef={trainingDataNativeInputRef}
+                                onNativeFileChange={(file) => {
+                                  void uploadTrainingDataFile(file);
+                                }}
+                                onDrop={processTrainingDataDropOutcome}
+                                onSelectionStart={captureTrainingDataSelection}
+                                onClearUpload={clearTrainingDataUpload}
+                                onReplaceUpload={openTrainingDataReplaceFileDialog}
+                              />
+                            </DatasetAccordion>
                           </StackItem>
                           <StackItem>
-                            <Accordion
-                              asDefinitionList={false}
-                              togglePosition="end"
-                              className="automl-configure__dataset-accordion"
+                            <DatasetAccordion
+                              dataset="test"
+                              fileKey={testDataFileKey ?? ''}
+                              fileName={selectedTestDataFile?.name}
+                              isExpanded={isTestAccordionExpanded}
+                              onToggle={() => {
+                                const isExpanding = !isTestAccordionExpanded;
+                                setIsTestAccordionExpanded(isExpanding);
+                                if (isExpanding) {
+                                  setIsTrainingAccordionExpanded(false);
+                                }
+                              }}
+                              isFetching={testSampleQuery.isFetching}
+                              isPaused={testSampleQuery.isPaused}
+                              error={testSampleQuery.error}
+                              hasColumns={testSampleQuery.data.length > 0}
+                              isInvalid={hasIdenticalDatasetFiles}
+                              onRetry={() => {
+                                void testSampleQuery.refetch();
+                              }}
+                              connection={renderConnectionSelector(
+                                SHARED_DATA_CONNECTION_DESCRIPTION,
+                                'test-data-aws-secret-selector',
+                              )}
+                              isConnected={Boolean(trainDataSecretName)}
+                              newConnectionNotLoaded={newConnectionNotLoaded}
                             >
-                              <AccordionItem isExpanded={isTestAccordionExpanded}>
-                                <AccordionToggle
-                                  id="test-data-accordion-toggle"
-                                  aria-controls="test-data-accordion-content"
-                                  onFocus={() => setFocusedDataset('test')}
-                                  onBlur={() => setFocusedDataset(undefined)}
-                                  data-testid="test-data-accordion-toggle"
-                                  onClick={() => {
-                                    const isExpanding = !isTestAccordionExpanded;
-                                    setIsTestAccordionExpanded(isExpanding);
-                                    if (isExpanding) {
-                                      setIsTrainingAccordionExpanded(false);
-                                    }
-                                  }}
-                                >
-                                  <Split hasGutter>
-                                    <SplitItem className="pf-v6-u-text-nowrap">
-                                      <strong>2. Test data</strong>
-                                    </SplitItem>
-                                    <SplitItem
-                                      isFilled
-                                      className="pf-v6-u-min-width pf-v6-u-font-weight-normal"
-                                    >
-                                      <Flex
-                                        flexWrap={{ default: 'nowrap' }}
-                                        spaceItems={{ default: 'spaceItemsSm' }}
-                                        alignItems={{ default: 'alignItemsCenter' }}
-                                        justifyContent={{ default: 'justifyContentFlexEnd' }}
-                                      >
-                                        <FlexItem>
-                                          {testSampleQuery.isFetching && testDataFileKey ? (
-                                            <Spinner size="sm" aria-label="Sampling test data" />
-                                          ) : (testSampleQuery.error && testDataFileKey) ||
-                                            hasIdenticalDatasetFiles ? (
-                                            <ExclamationCircleIcon color="var(--pf-t--global--icon--color--status--danger--default)" />
-                                          ) : testDataFileKey && testSampleQuery.data.length > 0 ? (
-                                            <CheckCircleIcon color="var(--pf-t--global--icon--color--status--success--default)" />
-                                          ) : (
-                                            <ExclamationTriangleIcon color="var(--pf-t--global--icon--color--regular)" />
-                                          )}
-                                        </FlexItem>
-                                        <FlexItem
-                                          id="test-data-filename"
-                                          className="pf-v6-u-min-width pf-v6-u-text-truncate"
-                                          onMouseEnter={() => setFocusedDataset('test')}
-                                          onMouseLeave={() => setFocusedDataset(undefined)}
-                                        >
-                                          {selectedTestDataFile?.name ??
-                                            (testDataFileKey || 'Incomplete')}
-                                        </FlexItem>
-                                        {testDataFileKey &&
-                                          !testSampleQuery.isFetching &&
-                                          (testSampleQuery.isPaused || testSampleQuery.error) && (
-                                            <FlexItem>
-                                              <span role="status">
-                                                {testSampleQuery.isPaused
-                                                  ? 'Waiting for connection'
-                                                  : 'Sampling failed — open section to retry'}
-                                              </span>
-                                            </FlexItem>
-                                          )}
-                                      </Flex>
-                                    </SplitItem>
-                                  </Split>
-                                </AccordionToggle>
-                                {testDataFileKey && (
-                                  <Tooltip
-                                    position="top"
-                                    trigger="mouseenter"
-                                    isVisible={focusedDataset === 'test'}
-                                    content={selectedTestDataFile?.name ?? testDataFileKey}
-                                    triggerRef={() =>
-                                      document.getElementById('test-data-filename')!
-                                    }
-                                  />
-                                )}
-                                <AccordionContent id="test-data-accordion-content">
-                                  <Stack hasGutter>
-                                    <StackItem>
-                                      <Content component="p">
-                                        Select or upload the CSV file used to test your model.
-                                        Choose from an existing connection, create a new connection,
-                                        or upload a file.
-                                      </Content>
-                                    </StackItem>
-                                    {renderConnectionSelector(
-                                      SHARED_DATA_CONNECTION_DESCRIPTION,
-                                      'test-data-aws-secret-selector',
-                                    )}
-                                    {newConnectionNotLoaded && (
-                                      <StackItem>
-                                        <Alert variant="warning" isInline title="Connection added">
-                                          The connection was created but could not be loaded. Please
-                                          refresh the page to see it.
-                                        </Alert>
-                                      </StackItem>
-                                    )}
-                                    {Boolean(trainDataSecretName) && (
-                                      <>
-                                        <StackItem>
-                                          <Divider />
-                                        </StackItem>
-                                        <StackItem>
-                                          <Content component="h4">2. Choose a file</Content>
-                                        </StackItem>
-                                        <DatasetFilePicker
-                                          dataset="test"
-                                          testIdPrefix="test-data"
-                                          selectDescription="Select one CSV file from this bucket to use as test data for your experiment."
-                                          fileKey={testDataFileKey ?? ''}
-                                          selectedFile={selectedTestDataFile}
-                                          sourceMode={testDataSourceMode}
-                                          onSourceModeChange={setTestDataSourceMode}
-                                          onBrowse={() => openFileExplorer('test')}
-                                          onRemoveSelection={() => {
-                                            setSelectedTestDataFile(undefined);
-                                            setValue('test_data_file_key', '', {
-                                              shouldValidate: true,
-                                            });
-                                          }}
-                                          canSelectFiles={canSelectFiles}
-                                          formIsSubmitting={formIsSubmitting}
-                                          isUploading={isTestDataFileUploading}
-                                          isUploadDropdownOpen={isTestDataUploadDropdownOpen}
-                                          onUploadDropdownOpenChange={
-                                            setIsTestDataUploadDropdownOpen
-                                          }
-                                          nativeInputRef={testDataNativeInputRef}
-                                          onNativeFileChange={(file) => {
-                                            void uploadTestDataFile(file);
-                                          }}
-                                          onDrop={processTestDataDropOutcome}
-                                          onClearUpload={clearTestDataUpload}
-                                          onReplaceUpload={openTestDataReplaceFileDialog}
-                                        />
-                                        {testDataFileError && !hasIdenticalDatasetFiles && (
-                                          <StackItem>
-                                            <HelperText>
-                                              <HelperTextItem variant="error">
-                                                {testDataFileError}
-                                              </HelperTextItem>
-                                            </HelperText>
-                                          </StackItem>
-                                        )}
-                                        {testSampleQuery.error && (
-                                          <StackItem>
-                                            <DatasetSamplingError
-                                              onRetry={() => {
-                                                void testSampleQuery.refetch();
-                                              }}
-                                              error={testSampleQuery.error}
-                                              isRetrying={testSampleQuery.isFetching}
-                                            />
-                                          </StackItem>
-                                        )}
-                                      </>
-                                    )}
-                                  </Stack>
-                                </AccordionContent>
-                              </AccordionItem>
-                            </Accordion>
+                              <DatasetFilePicker
+                                dataset="test"
+                                testIdPrefix="test-data"
+                                selectDescription="Select one CSV file from this bucket to use as test data for your experiment."
+                                fileKey={testDataFileKey ?? ''}
+                                selectedFile={selectedTestDataFile}
+                                sourceMode={testDataSourceMode}
+                                onSourceModeChange={setTestDataSourceMode}
+                                onBrowse={() => openFileExplorer('test')}
+                                onRemoveSelection={() => {
+                                  setSelectedTestDataFile(undefined);
+                                  setValue('test_data_file_key', '', {
+                                    shouldValidate: true,
+                                  });
+                                }}
+                                canSelectFiles={canSelectFiles}
+                                formIsSubmitting={formIsSubmitting}
+                                isUploading={isTestDataFileUploading}
+                                isUploadDropdownOpen={isTestDataUploadDropdownOpen}
+                                onUploadDropdownOpenChange={setIsTestDataUploadDropdownOpen}
+                                nativeInputRef={testDataNativeInputRef}
+                                onNativeFileChange={(file) => {
+                                  void uploadTestDataFile(file);
+                                }}
+                                onDrop={processTestDataDropOutcome}
+                                onSelectionStart={captureTestDataSelection}
+                                onClearUpload={clearTestDataUpload}
+                                onReplaceUpload={openTestDataReplaceFileDialog}
+                              />
+                              {testDataFileError && !hasIdenticalDatasetFiles && (
+                                <StackItem>
+                                  <HelperText>
+                                    <HelperTextItem variant="error">
+                                      {testDataFileError}
+                                    </HelperTextItem>
+                                  </HelperText>
+                                </StackItem>
+                              )}
+                            </DatasetAccordion>
                             {hasIdenticalDatasetFiles && (
                               <HelperText className="pf-v6-u-mt-sm">
                                 <HelperTextItem variant="error">{testDataFileError}</HelperTextItem>
@@ -2034,7 +1831,6 @@ function AutomlConfigure({
           secretName={datasetSecretName}
           bucket={datasetBucketName}
           fileKey={previewFileKey}
-          trigger={filePreview?.trigger}
           onClose={() => setFilePreview(undefined)}
         />
       )}

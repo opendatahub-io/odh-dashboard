@@ -18,7 +18,7 @@ import {
 } from '@patternfly/react-core';
 import { Table, Tbody, Td, Th, Thead, Tr } from '@patternfly/react-table';
 import { EllipsisVIcon, TimesIcon, UploadIcon } from '@patternfly/react-icons';
-import type { FileRejection } from 'react-dropzone';
+import type { DropEvent, FileRejection } from 'react-dropzone';
 import React from 'react';
 import type { ExplorerFile } from '@odh-dashboard/internal/concepts/fileExplorer/types';
 import {
@@ -48,7 +48,8 @@ type DatasetFilePickerProps = {
   onUploadDropdownOpenChange: (open: boolean) => void;
   nativeInputRef: React.Ref<HTMLInputElement>;
   onNativeFileChange: (file: File) => void;
-  onDrop: (acceptedFiles: File[], fileRejections: FileRejection[]) => void;
+  onSelectionStart: (event: React.SyntheticEvent) => void;
+  onDrop: (acceptedFiles: File[], fileRejections: FileRejection[], event: DropEvent) => void;
   onClearUpload: () => void;
   onReplaceUpload: () => void;
 };
@@ -71,6 +72,7 @@ function DatasetFilePicker({
   nativeInputRef,
   onNativeFileChange,
   onDrop,
+  onSelectionStart,
   onClearUpload,
   onReplaceUpload,
 }: DatasetFilePickerProps): React.JSX.Element {
@@ -210,6 +212,8 @@ function DatasetFilePicker({
             />
             {showUploadDropzone && (
               <MultipleFileUpload
+                onDropCapture={onSelectionStart}
+                onChangeCapture={onSelectionStart}
                 aria-describedby={`${testIdPrefix}-upload-description`}
                 data-testid={`${testIdPrefix}-upload-zone`}
                 dropzoneProps={{

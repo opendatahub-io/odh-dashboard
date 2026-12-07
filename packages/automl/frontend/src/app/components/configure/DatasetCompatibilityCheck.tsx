@@ -113,14 +113,20 @@ function DatasetCompatibilityCheck({
       </Flex>
     );
   }
+  if (hasError && !isOpen) {
+    return null;
+  }
   if (
-    (hasError && !isOpen) ||
     !training?.columns.length ||
     !test?.columns.length ||
     !training.sampleSize ||
     !test.sampleSize
   ) {
-    return null;
+    return (
+      <Alert isInline isPlain variant="info" title="Compatibility check unavailable">
+        There are no sampled rows to compare. You can continue, but review the source files first.
+      </Alert>
+    );
   }
   const comparison = compareDatasetColumns(training.columns, test.columns);
   const hasConflicts = comparison.some(({ status }) => status !== 'match' && status !== 'unknown');
@@ -151,27 +157,44 @@ function DatasetCompatibilityCheck({
 
   return (
     <>
-      <Alert
-        isInline
-        isPlain
-        variant={needsReview ? 'warning' : 'success'}
-        title={
-          <>
-            {title}
-            {needsReview ? ' ' : ' · '}
-            <Button
-              variant="link"
-              isInline
-              data-testid="dataset-compatibility-view-details"
-              onClick={() => setOpenSamples({ training, test, trainingFile, testFile })}
-            >
-              View details
-            </Button>
-          </>
-        }
-      >
-        {description}
-      </Alert>
+      {!hasReadySamples ? (
+        <Alert
+          isInline
+          isPlain
+          variant="info"
+          title={
+            isChecking || isPaused
+              ? 'Compatibility check refreshing'
+              : 'Compatibility check unavailable'
+          }
+        >
+          {isPaused
+            ? 'Waiting for connection to check the selected files.'
+            : 'The current files have not been compared successfully. The open comparison shows previously sampled data.'}
+        </Alert>
+      ) : (
+        <Alert
+          isInline
+          isPlain
+          variant={needsReview ? 'warning' : 'success'}
+          title={
+            <>
+              {title}
+              {needsReview ? ' ' : ' · '}
+              <Button
+                variant="link"
+                isInline
+                data-testid="dataset-compatibility-view-details"
+                onClick={() => setOpenSamples({ training, test, trainingFile, testFile })}
+              >
+                View details
+              </Button>
+            </>
+          }
+        >
+          {description}
+        </Alert>
+      )}
       {isOpen && (
         <Tearsheet
           isOpen
