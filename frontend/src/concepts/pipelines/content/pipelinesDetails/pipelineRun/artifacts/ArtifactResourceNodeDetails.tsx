@@ -14,7 +14,7 @@ import { ArtifactKF, ArtifactType, PipelineArtifactTypeKF } from '#~/concepts/pi
 import { usePipelinesAPI } from '#~/concepts/pipelines/context';
 import { artifactsDetailsRoute } from '#~/routes/pipelines/artifacts';
 import PipelinesTableRowTime from '#~/concepts/pipelines/content/tables/PipelinesTableRowTime';
-import { ExecutionDetailsPropertiesValueCode } from '#~/pages/pipelines/global/experiments/executions/details/ExecutionDetailsPropertiesValue';
+import TaskDetailsPropertiesValueCode from '#~/concepts/pipelines/content/pipelinesDetails/taskDetails/TaskDetailsPropertiesValueCode';
 import { scalarMetricRows } from './metricArtifacts';
 
 const METRIC_ARTIFACT_TYPES = new Set<PipelineArtifactTypeKF>([
@@ -48,7 +48,7 @@ const metadataValue = (value: unknown): React.ReactNode => {
     return '—';
   }
   if (typeof value === 'object') {
-    return <ExecutionDetailsPropertiesValueCode code={JSON.stringify(value, null, 2)} />;
+    return <TaskDetailsPropertiesValueCode code={JSON.stringify(value, null, 2)} />;
   }
   return String(value);
 };
