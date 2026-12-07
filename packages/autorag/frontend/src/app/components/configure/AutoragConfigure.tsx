@@ -257,9 +257,9 @@ function AutoragConfigure({
   const connectionsLoading =
     Boolean(maasSecretsQuery.isLoading) || Boolean(maasSecretsQuery.isFetching);
   const manualAccessListReady =
-    !connectionsLoading && !maasSecretsQuery.isError && Boolean(maasSecretsQuery.data);
+    !maasSecretsQuery.isLoading && !maasSecretsQuery.isError && Boolean(maasSecretsQuery.data);
   const subscriptionAccessListReady =
-    !subscriptionsLoading &&
+    !maasSubscriptionsQuery.isLoading &&
     !maasSubscriptionsQuery.isError &&
     Boolean(maasSubscriptionsQuery.data);
   // Reconfigure model discovery waits for the access list relevant to the persisted source so a

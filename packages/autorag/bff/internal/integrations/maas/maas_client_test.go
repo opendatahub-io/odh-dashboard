@@ -841,21 +841,34 @@ func TestMaaSBFFClientKeyLifecycle(t *testing.T) {
 	assert.Equal(t, "/api/v1/api-keys/key-id", revokePath)
 }
 
-func TestMaaSBFFClientRejectsMissingIdentityAndOversizedResponses(t *testing.T) {
+func TestMaaSBFFClientRejectsMissingIdentity(t *testing.T) {
 	client := NewMaaSBFFClient(MaaSBFFClientConfig{
 		HTTPClient: &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
-			return &http.Response{
-				StatusCode: http.StatusOK,
-				Body:       io.NopCloser(strings.NewReader(strings.Repeat("x", defaultMaaSBFFMaxBody+1))),
-				Header:     make(http.Header),
-			}, nil
+			t.Fatal("the request should not be sent without an identity")
+			return nil, nil
 		})},
 	})
 
 	_, err := client.ListSubscriptions(context.Background())
 	assert.ErrorIs(t, err, ErrMaaSBFFTokenUnavailable)
+}
 
-	_, err = client.ListSubscriptions(bffClientTestContext())
+func TestMaaSBFFClientRejectsOversizedValidJSONResponses(t *testing.T) {
+	responseBody := fmt.Sprintf(
+		`{"data":[],"padding":"%s"}`,
+		strings.Repeat("x", defaultMaaSBFFMaxBody),
+	)
+	client := NewMaaSBFFClient(MaaSBFFClientConfig{
+		HTTPClient: &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Body:       io.NopCloser(strings.NewReader(responseBody)),
+				Header:     make(http.Header),
+			}, nil
+		})},
+	})
+
+	_, err := client.ListSubscriptions(bffClientTestContext())
 	assert.ErrorIs(t, err, ErrMaaSBFFInvalidResponse)
 }
 

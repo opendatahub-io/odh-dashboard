@@ -355,6 +355,73 @@ describe('AutoragExperimentSettings', () => {
       });
     });
 
+    it('should keep a selected subscription pending instead of missing during a background refetch', () => {
+      renderComponent(
+        {
+          namespace: 'test-namespace',
+          source: { kind: 'subscription', name: 'enterprise', label: 'Enterprise' },
+          subscriptions: [
+            {
+              name: 'enterprise',
+              displayName: 'Enterprise',
+              priority: 1,
+              secretName: 'enterprise-secret',
+            },
+          ],
+          subscriptionsLoaded: true,
+          subscriptionsLoading: true,
+          models: [
+            { id: 'generation-model', ready: true },
+            { id: 'embedding-model', ready: true },
+          ],
+          modelsLoaded: true,
+        },
+        {
+          defaultValues: {
+            generation_models: ['generation-model'],
+            embedding_models: ['embedding-model'],
+          },
+        },
+      );
+
+      expect(screen.getByTestId('experiment-settings-save')).toBeDisabled();
+      expect(screen.getByTestId('autorag-subscriptions-loading')).toBeInTheDocument();
+      expect(screen.queryByTestId('autorag-source-missing-helper')).not.toBeInTheDocument();
+    });
+
+    it('should keep a selected subscription blocked without calling it missing after an access-list error', () => {
+      renderComponent(
+        {
+          namespace: 'test-namespace',
+          source: { kind: 'subscription', name: 'enterprise', label: 'Enterprise' },
+          subscriptions: [
+            {
+              name: 'enterprise',
+              displayName: 'Enterprise',
+              priority: 1,
+              secretName: 'enterprise-secret',
+            },
+          ],
+          subscriptionsLoaded: true,
+          subscriptionsError: new Error('subscriptions unavailable'),
+          models: [
+            { id: 'generation-model', ready: true },
+            { id: 'embedding-model', ready: true },
+          ],
+          modelsLoaded: true,
+        },
+        {
+          defaultValues: {
+            generation_models: ['generation-model'],
+            embedding_models: ['embedding-model'],
+          },
+        },
+      );
+
+      expect(screen.getByTestId('experiment-settings-save')).toBeDisabled();
+      expect(screen.queryByTestId('autorag-source-missing-helper')).not.toBeInTheDocument();
+    });
+
     it('should resolve restored overlaps in favor of generation models', () => {
       renderComponent(
         {},

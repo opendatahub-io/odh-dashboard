@@ -345,13 +345,20 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
   const hasIncompleteModelSelection =
     draftForSave.generationModels.length === 0 || draftForSave.embeddingModels.length === 0;
   const sourceIsRequiredAndMissing = hasSourceRequirement && !activeSource;
+  // A selected subscription may remain visible from settled query data during a background
+  // refetch, but it cannot be saved until the current access list is settled successfully.
+  const hasSubscriptionAccessListState =
+    subscriptionsLoaded ||
+    subscriptionsLoading ||
+    Boolean(subscriptionsError) ||
+    subscriptions.length > 0;
+  const subscriptionAccessListNotReady =
+    activeSource?.kind === 'subscription' && hasSubscriptionAccessListState && !subscriptionsReady;
   const sourceIsMissingFromAccessList =
     Boolean(activeSource) &&
     ((activeSource?.kind === 'subscription' &&
-      (subscriptionsLoading ||
-        Boolean(subscriptionsError) ||
-        ((subscriptionsLoaded || subscriptions.length > 0) &&
-          !subscriptions.some((subscription) => subscription.name === activeSource.name)))) ||
+      subscriptionsReady &&
+      !subscriptions.some((subscription) => subscription.name === activeSource.name)) ||
       (activeSource?.kind === 'secret' &&
         connectionsLoaded &&
         !connectionsLoading &&
@@ -367,6 +374,7 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
     hasIncompleteModelSelection ||
     sourceIsRequiredAndMissing ||
     sourceIsUnavailable ||
+    subscriptionAccessListNotReady ||
     (hasSourceRequirement && (!modelsLoaded || modelsFetching)) ||
     Boolean(modelsError);
 

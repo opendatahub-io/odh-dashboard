@@ -467,12 +467,14 @@ Returns `200 OK` with the created pipeline run:
 
 | Status | Condition |
 |--------|-----------|
-| `400 Bad Request` | Missing required fields, invalid `optimization_metric`, unknown JSON fields, malformed JSON, or missing `namespace` |
+| `400 Bad Request` | Missing required fields (including `maas_secret_name or maas_subscription`), invalid `optimization_metric`, unknown JSON fields, malformed JSON, or missing `namespace` |
 | `401 Unauthorized` | Missing or invalid authentication |
-| `403 Forbidden` | User lacks permission to access pipeline servers in the namespace |
+| `403 Forbidden` | User lacks permission to access the Pipeline Server, namespace Secrets, lifecycle ConfigMap, or lifecycle Lease |
 | `404 Not Found` | Required managed pipelines are unavailable in the namespace (List, Create, Get, Delete, Terminate, and Retry) |
+| `409 Conflict` | MaaS subscription access is currently being prepared, a generated Secret collides with an existing resource, or a concurrent lifecycle update conflicts |
 | `500 Internal Server Error` | KFP client failure or internal error |
-| `503 Service Unavailable` | Pipeline Server exists but is not ready |
+| `502 Bad Gateway` | MaaS BFF or another upstream MaaS request failed |
+| `503 Service Unavailable` | Pipeline Server exists but is not ready, MaaS subscription access is unavailable, or lifecycle recovery is pending |
 
 #### Example Validation Errors
 
@@ -482,7 +484,7 @@ Returns `200 OK` with the created pipeline run:
 {
   "error": {
     "code": "400",
-        "message": "missing required fields: display_name, test_data_secret_name, input_data_keys, maas_secret_name, db_secret_name"
+    "message": "missing required fields: display_name, test_data_secret_name, input_data_keys, maas_secret_name or maas_subscription, db_secret_name"
   }
 }
 ```

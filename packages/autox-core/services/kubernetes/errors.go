@@ -136,17 +136,17 @@ func TranslateK8sError(err error, resource, action string) error {
 	// Translate based on K8s error type
 	switch {
 	case apierrors.IsUnauthorized(statusErr):
-		return fmt.Errorf("%w: %v", &UnauthorizedError{}, err)
+		return fmt.Errorf("%w: %w", &UnauthorizedError{}, err)
 	case apierrors.IsForbidden(statusErr):
-		return fmt.Errorf("%w: %v", &ForbiddenError{Resource: resource, Action: action}, err)
+		return fmt.Errorf("%w: %w", &ForbiddenError{Resource: resource, Action: action}, err)
 	case apierrors.IsNotFound(statusErr):
-		return fmt.Errorf("%w: %v", &NotFoundError{Resource: resource, Name: k8sName}, err)
+		return fmt.Errorf("%w: %w", &NotFoundError{Resource: resource, Name: k8sName}, err)
 	case apierrors.IsAlreadyExists(statusErr):
-		return fmt.Errorf("%w: %v", &ConflictError{Resource: resource, Name: k8sName}, err)
+		return fmt.Errorf("%w: %w", &ConflictError{Resource: resource, Name: k8sName}, err)
 	case apierrors.IsConflict(statusErr):
-		return fmt.Errorf("%w: %v", &ConflictError{Resource: resource, Name: k8sName}, err)
+		return fmt.Errorf("%w: %w", &ConflictError{Resource: resource, Name: k8sName}, err)
 	case apierrors.IsInvalid(statusErr), apierrors.IsBadRequest(statusErr):
-		return fmt.Errorf("%w: %v", ErrInvalid, err)
+		return fmt.Errorf("%w: %w", ErrInvalid, err)
 	default:
 		// Unknown K8s error - wrap with context
 		return fmt.Errorf("kubernetes API error for %s %s: %w", action, resource, err)
