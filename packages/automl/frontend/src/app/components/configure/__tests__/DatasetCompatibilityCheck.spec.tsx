@@ -266,16 +266,16 @@ describe('DatasetCompatibilityCheck', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Data preview' }));
     expect(screen.getAllByRole('navigation', { name: 'top pagination' })).toHaveLength(2);
     expect(screen.queryByRole('navigation', { name: 'bottom pagination' })).not.toBeInTheDocument();
-    expect(screen.getAllByText('Previewing rows 1–10 of 21')).toHaveLength(2);
+    expect(screen.getAllByText('Previewing sampled rows 1–10 of 21')).toHaveLength(2);
     const trainingTable = screen.getByRole('grid', { name: 'Training data preview' });
     expect(within(trainingTable).getByText('row-1')).toBeInTheDocument();
     expect(within(trainingTable).queryByText('row-11')).not.toBeInTheDocument();
     fireEvent.click(screen.getAllByLabelText('Go to next page')[0]);
     expect(within(trainingTable).getByText('row-11')).toBeInTheDocument();
-    expect(screen.getByText('Previewing rows 11–20 of 21')).toBeInTheDocument();
-    expect(screen.getByText('Previewing rows 1–10 of 21')).toBeInTheDocument();
+    expect(screen.getByText('Previewing sampled rows 11–20 of 21')).toBeInTheDocument();
+    expect(screen.getByText('Previewing sampled rows 1–10 of 21')).toBeInTheDocument();
     fireEvent.click(screen.getAllByLabelText('Go to last page')[0]);
-    expect(screen.getByText('Previewing rows 21–21 of 21')).toBeInTheDocument();
+    expect(screen.getByText('Previewing sampled rows 21–21 of 21')).toBeInTheDocument();
     expect(within(trainingTable).getByText('row-21')).toBeInTheDocument();
     fireEvent.click(screen.getAllByRole('button', { name: 'View file' })[1]);
     expect(input.onViewFile).toHaveBeenCalledWith(
@@ -290,11 +290,11 @@ describe('DatasetCompatibilityCheck', () => {
     fireEvent.click(screen.getByRole('button', { name: 'View details' }));
     fireEvent.click(screen.getByRole('tab', { name: 'Data preview' }));
     fireEvent.click(screen.getAllByLabelText('Go to last page')[0]);
-    expect(screen.getByText('Previewing rows 21–21 of 21')).toBeInTheDocument();
+    expect(screen.getByText('Previewing sampled rows 21–21 of 21')).toBeInTheDocument();
 
     const training = { ...input.training, sampleRows: [['replacement']], sampleSize: 1 };
     rerender(<DatasetCompatibilityCheck {...input} training={training} />);
-    expect(screen.getByText('Previewing rows 1–1 of 1')).toBeInTheDocument();
+    expect(screen.getByText('Previewing sampled rows 1–1 of 1')).toBeInTheDocument();
     expect(
       within(screen.getByRole('grid', { name: 'Training data preview' })).getByText('replacement'),
     ).toBeInTheDocument();

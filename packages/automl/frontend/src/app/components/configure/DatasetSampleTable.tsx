@@ -58,7 +58,23 @@ export default function DatasetSampleTable({
   const rowStart = compact ? 0 : (currentPage - 1) * perPage;
   const rows = sample.sampleRows.slice(rowStart, rowStart + (compact ? 3 : perPage));
   return (
-    <div className="automl-dataset-preview">
+    <div
+      className="automl-dataset-preview"
+      role="presentation"
+      onKeyDownCapture={(event) => {
+        if (event.key !== 'Escape') {
+          return;
+        }
+        // PF pagination listens on window, after modal Escape handlers on body.
+        // Reserve Escape for the menu; its window listener closes it and restores focus.
+        const toggle = event.currentTarget.querySelector<HTMLButtonElement>(
+          'button[aria-haspopup="listbox"][aria-expanded="true"]',
+        );
+        if (toggle) {
+          event.preventDefault();
+        }
+      }}
+    >
       {skippedRowsNotice}
       <TableBase
         aria-label={label}
@@ -69,7 +85,7 @@ export default function DatasetSampleTable({
               {heading}
               {showRowRange && (
                 <Content component="small">
-                  Previewing rows {rowStart + 1}–{rowStart + rows.length} of{' '}
+                  Previewing sampled rows {rowStart + 1}–{rowStart + rows.length} of{' '}
                   {sample.sampleRows.length}
                 </Content>
               )}

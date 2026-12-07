@@ -493,6 +493,7 @@ describe('useS3GetFileRowCountQuery', () => {
     const refreshGate = new Promise<void>((resolve) => {
       releaseRefresh = resolve;
     });
+    let supersededBodyRead: Promise<string> | undefined;
     jest.mocked(global.fetch).mockImplementation(async (url) => {
       const isCount = typeof url === 'string' && url.includes('view=row-count');
       const requestedName = name;
@@ -502,14 +503,23 @@ describe('useS3GetFileRowCountQuery', () => {
       return {
         ok: true,
         headers: { get: () => null },
-        blob: async () =>
-          new Blob([
+        blob: async () => {
+          const blob = new Blob([
             JSON.stringify({
               data: isCount
                 ? { row_count: rowCount }
                 : { columns: [{ name: requestedName, type: 'string', task_type: 'binary' }] },
             }),
-          ]),
+          ]);
+          if (!isCount && requestedName === 'first-refresh') {
+            const readText = blob.text.bind(blob);
+            blob.text = () => {
+              supersededBodyRead = readText();
+              return supersededBodyRead;
+            };
+          }
+          return blob;
+        },
       } as unknown as Response;
     });
     const { result, rerender } = renderHook(
@@ -532,9 +542,16 @@ describe('useS3GetFileRowCountQuery', () => {
     rerender({ automatic: true });
     await waitFor(() => expect(result.current.count.data?.rowCount).toBe(300));
     expect(result.current.schema.data[0]?.name).toBe('replacement');
-    await act(async () => releaseRefresh());
-    expect(result.current.schema.data[0]?.name).toBe('replacement');
-    expect(result.current.count.data?.schemaRevision).toBe(result.current.schema.schemaRevision);
+    await act(async () => {
+      releaseRefresh();
+      // Cancellation settles the query early; wait for the ignored transport's body too.
+      await waitFor(() => expect(supersededBodyRead).toBeDefined());
+      await supersededBodyRead;
+    });
+    await waitFor(() => {
+      expect(result.current.schema.data[0]?.name).toBe('replacement');
+      expect(result.current.count.data?.schemaRevision).toBe(result.current.schema.schemaRevision);
+    });
     expect(global.fetch).toHaveBeenCalledTimes(4);
   });
 

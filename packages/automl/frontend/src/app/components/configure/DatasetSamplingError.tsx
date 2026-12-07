@@ -24,7 +24,7 @@ export default function DatasetSamplingError({
         data-testid="dataset-sampling-error"
       >
         {isSamplingLimitError
-          ? 'The first 100 complete data rows must fit within the 1 MiB sampling limit. Reduce the size of those rows or select a different CSV file.'
+          ? 'The header and all rows through the 100th valid data row, including skipped rows, must fit within the 1 MiB sampling limit. Reduce their size or select a different CSV file.'
           : 'Use a UTF-8 CSV file with a header and at least 100 data rows. Remove the file, correct the document, and select it again, or upload a different document.'}
       </Alert>
     );

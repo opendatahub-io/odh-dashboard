@@ -93,6 +93,64 @@ describe('DatasetFilePreview accessibility in a stack', () => {
     } as ReturnType<typeof useS3GetFileSchemaQuery>);
   });
 
+  it.each(['explorer', 'comparison'] as const)(
+    'should close the preview page-size menu before its dialog over %s',
+    async (parent) => {
+      const user = userEvent.setup();
+      render(<PreviewStack parent={parent} revision={0} />);
+      if (parent === 'explorer') {
+        await user.click(
+          within(screen.getByTestId('file-explorer-row--data-csv')).getByRole('radio'),
+        );
+      } else {
+        await user.click(screen.getByTestId('dataset-compatibility-view-details'));
+        await user.click(screen.getByRole('tab', { name: 'Data preview' }));
+      }
+      await user.click(screen.getAllByRole('button', { name: 'View file' })[0]);
+      const preview = screen.getByRole('dialog', { name: 'Preview data.csv' });
+      await user.click(within(preview).getByRole('button', { name: 'Go to next page' }));
+      expect(within(preview).getByText('Previewing sampled rows 21–25 of 25')).toBeVisible();
+      const toggle = within(preview).getByRole('button', { name: /21 - 25 of 25/ });
+      await user.click(toggle);
+      const menuItem = await screen.findByRole('menuitem', { name: '10 per page' });
+      menuItem.focus();
+      await user.keyboard('{Escape}');
+      expect(screen.getByRole('dialog', { name: 'Preview data.csv' })).toBe(preview);
+      expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      expect(toggle).toHaveFocus();
+      expect(within(preview).getByText('row-21')).toBeVisible();
+      await user.keyboard('{Escape}');
+      expect(screen.queryByRole('dialog', { name: 'Preview data.csv' })).not.toBeInTheDocument();
+      expect(
+        screen.getByRole('dialog', {
+          name: parent === 'explorer' ? 'Select file or folder' : 'Compatibility check',
+        }),
+      ).toBeInTheDocument();
+    },
+  );
+
+  it('should close the comparison page-size menu before the comparison', async () => {
+    const user = userEvent.setup();
+    render(<PreviewStack parent="comparison" revision={0} />);
+    await user.click(screen.getByTestId('dataset-compatibility-view-details'));
+    await user.click(screen.getByRole('tab', { name: 'Data preview' }));
+    await user.click(screen.getAllByRole('button', { name: 'Go to next page' })[0]);
+    const comparison = screen.getByRole('dialog', { name: 'Compatibility check' });
+    const toggle = within(comparison).getAllByRole('button', { name: /11 - 20 of 25/ })[0];
+    await user.click(toggle);
+    const menuItem = await screen.findByRole('menuitem', { name: '20 per page' });
+    menuItem.focus();
+    await user.keyboard('{Escape}');
+    expect(screen.getByRole('dialog', { name: 'Compatibility check' })).toBe(comparison);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(toggle).toHaveFocus();
+    expect(
+      within(screen.getByRole('grid', { name: 'Training data preview' })).getByText('row-11'),
+    ).toBeVisible();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog', { name: 'Compatibility check' })).not.toBeInTheDocument();
+  });
+
   it.each([
     { isFetching: true, isPaused: false, error: null },
     { isFetching: false, isPaused: true, error: null },

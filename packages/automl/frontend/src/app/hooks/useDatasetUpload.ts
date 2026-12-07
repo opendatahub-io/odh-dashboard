@@ -92,7 +92,11 @@ export default function useDatasetUpload({
           secretName,
           bucket,
           key: file.name,
-          file,
+          // Windows may label CSV files as Excel; the BFF expects CSV metadata.
+          file:
+            file.type === 'application/vnd.ms-excel'
+              ? new File([file], file.name, { type: 'text/csv', lastModified: file.lastModified })
+              : file,
           signal: controller.signal,
         });
         if (isCurrentRequest()) {

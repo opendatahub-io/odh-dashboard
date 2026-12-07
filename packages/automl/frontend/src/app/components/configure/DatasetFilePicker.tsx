@@ -77,7 +77,15 @@ function DatasetFilePicker({
   onReplaceUpload,
 }: DatasetFilePickerProps): React.JSX.Element {
   const browseButtonRef = React.useRef<HTMLButtonElement>(null);
+  const uploadZoneRef = React.useRef<HTMLDivElement>(null);
+  const restoreUploadFocusRef = React.useRef(false);
   const showUploadDropzone = !isUploading && !fileKey.trim();
+  React.useEffect(() => {
+    if (restoreUploadFocusRef.current && showUploadDropzone && sourceMode === 'upload') {
+      uploadZoneRef.current?.querySelector<HTMLButtonElement>('button')?.focus();
+      restoreUploadFocusRef.current = false;
+    }
+  }, [showUploadDropzone, sourceMode]);
   const selectedTableLabel = `Selected ${dataset} data file`;
   const uploadTableLabel =
     dataset === 'test' ? 'Test data file upload' : 'Training data file upload';
@@ -211,28 +219,30 @@ function DatasetFilePicker({
               }}
             />
             {showUploadDropzone && (
-              <MultipleFileUpload
-                onDropCapture={onSelectionStart}
-                onChangeCapture={onSelectionStart}
-                aria-describedby={`${testIdPrefix}-upload-description`}
-                data-testid={`${testIdPrefix}-upload-zone`}
-                dropzoneProps={{
-                  accept: TRAINING_DATA_FILE_ACCEPT,
-                  disabled: formIsSubmitting || isUploading,
-                  maxFiles: AUTOML_TRAINING_UPLOAD_MAX_FILES,
-                  maxSize: AUTOML_TRAINING_UPLOAD_MAX_BYTES,
-                  multiple: false,
-                  onDrop,
-                }}
-              >
-                <MultipleFileUploadMain
-                  titleIcon={<UploadIcon />}
-                  titleText="Drag and drop files here"
-                  titleTextSeparator="or"
-                  infoText={`Accepted file types: CSV. Maximum file size: ${AUTOML_TRAINING_UPLOAD_MAX_SIZE_MIB} MiB`}
-                  browseButtonText="Upload"
-                />
-              </MultipleFileUpload>
+              <div ref={uploadZoneRef}>
+                <MultipleFileUpload
+                  onDropCapture={onSelectionStart}
+                  onChangeCapture={onSelectionStart}
+                  aria-describedby={`${testIdPrefix}-upload-description`}
+                  data-testid={`${testIdPrefix}-upload-zone`}
+                  dropzoneProps={{
+                    accept: TRAINING_DATA_FILE_ACCEPT,
+                    disabled: formIsSubmitting || isUploading,
+                    maxFiles: AUTOML_TRAINING_UPLOAD_MAX_FILES,
+                    maxSize: AUTOML_TRAINING_UPLOAD_MAX_BYTES,
+                    multiple: false,
+                    onDrop,
+                  }}
+                >
+                  <MultipleFileUploadMain
+                    titleIcon={<UploadIcon />}
+                    titleText="Drag and drop files here"
+                    titleTextSeparator="or"
+                    infoText={`Accepted file types: CSV. Maximum file size: ${AUTOML_TRAINING_UPLOAD_MAX_SIZE_MIB} MiB`}
+                    browseButtonText="Upload"
+                  />
+                </MultipleFileUpload>
+              </div>
             )}
             {!showUploadDropzone && (
               <Table
@@ -295,7 +305,10 @@ function DatasetFilePicker({
                             key="remove"
                             data-testid={`${testIdPrefix}-upload-remove`}
                             isDisabled={formIsSubmitting}
-                            onClick={onClearUpload}
+                            onClick={() => {
+                              restoreUploadFocusRef.current = true;
+                              onClearUpload();
+                            }}
                           >
                             Remove
                           </DropdownItem>

@@ -36,7 +36,7 @@ describe('DatasetSamplingError', () => {
       />,
     );
     expect(screen.getByTestId('dataset-sampling-error')).toHaveTextContent(
-      'The first 100 complete data rows must fit within the 1 MiB sampling limit.',
+      'The header and all rows through the 100th valid data row, including skipped rows, must fit within the 1 MiB sampling limit.',
     );
     expect(screen.queryByText(/at least 100 data rows/)).not.toBeInTheDocument();
     expect(screen.queryByTestId('dataset-sampling-retry')).not.toBeInTheDocument();

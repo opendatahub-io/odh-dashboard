@@ -35,6 +35,9 @@ export default function DatasetFilePreview({
       modalProps={{ backdropClassName: 'automl-dataset-file-preview-backdrop' }}
       onClose={onClose}
       onEscapePress={(event) => {
+        if (event.defaultPrevented) {
+          return;
+        }
         event.stopImmediatePropagation();
         onClose();
       }}
@@ -78,7 +81,6 @@ export default function DatasetFilePreview({
           <DatasetSampleTable
             sample={query.sample}
             label={`Preview of ${fileKey}`}
-            showRowRange={false}
             initialPerPage={20}
             onRetry={() => {
               void query.refetch();

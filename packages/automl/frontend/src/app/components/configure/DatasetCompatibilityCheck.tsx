@@ -220,6 +220,12 @@ function DatasetCompatibilityCheck({
               setOpenSamples(undefined);
             }
           }}
+          onEscapePress={(event) => {
+            if (!event.defaultPrevented && !isCovered) {
+              restoreFocusOnCloseRef.current = true;
+              setOpenSamples(undefined);
+            }
+          }}
           aria-label="Compatibility check"
         >
           <TearsheetHeader

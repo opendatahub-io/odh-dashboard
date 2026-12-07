@@ -537,6 +537,7 @@ function AutomlConfigure({
   const {
     data: trainingRowCountSnapshot,
     isFetching: isFetchingRowCount,
+    isPaused: isRowCountPaused,
     error: rowCountError,
     refetch: refetchRowCount,
   } = useS3GetFileRowCountQuery(
@@ -1095,6 +1096,7 @@ function AutomlConfigure({
                             !isTrainingSamplePaused &&
                             !columnsError &&
                             !isFetchingRowCount &&
+                            !isRowCountPaused &&
                             !rowCountError &&
                             (isTrainingRowCountCurrent ||
                               (isTrainingRowCountUnverified && !isTrainingRowCountStale)) &&
@@ -1167,6 +1169,13 @@ function AutomlConfigure({
                                 </HelperText>
                               </StackItem>
                             )}
+                          {isFileSelected && isRowCountPaused && (
+                            <StackItem>
+                              <Content component="p" role="status">
+                                Waiting for connection to count rows…
+                              </Content>
+                            </StackItem>
+                          )}
                           {isFileSelected &&
                             !columnsError &&
                             (rowCountError ||
@@ -1184,6 +1193,7 @@ function AutomlConfigure({
                                       isInline
                                       isDisabled={
                                         isFetchingRowCount ||
+                                        isRowCountPaused ||
                                         isFetchingColumns ||
                                         isTrainingSamplePaused
                                       }

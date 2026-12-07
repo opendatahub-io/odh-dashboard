@@ -476,6 +476,16 @@ describe('AutomlConfigure', () => {
       expect(readReconciledFormValues(screen.getByTestId('reconciled-form-values'))).toMatchObject({
         target_column: 'old_target',
       });
+      if (taskType === 'timeseries') {
+        expect(
+          readReconciledFormValues(screen.getByTestId('reconciled-form-values')),
+        ).toMatchObject({
+          task_type: 'timeseries',
+          timestamp_column: 'old_time',
+          id_column: 'old_id',
+          known_covariates_names: ['old_covariate', 'safe'],
+        });
+      }
       columns = ['safe', 'new_target', 'new_column'].map((name) => ({
         name,
         type: 'string' as const,
@@ -1014,6 +1024,78 @@ describe('AutomlConfigure', () => {
       );
     });
 
+    it.each(['drop', 'replacement'])(
+      'should reject CSV MIME with a non-CSV key before a %s upload',
+      async (path) => {
+        renderComponent();
+        fireEvent.click(screen.getByTestId('aws-secret-selector-select-secret-1'));
+        fireEvent.click(screen.getByRole('button', { name: 'Upload new file' }));
+        const file = new File(['name\nvalue'], 'report.txt', { type: 'text/csv' });
+        if (path === 'drop') {
+          dropFilesOnTrainingDataUploadZone([file]);
+        } else {
+          fireEvent.change(screen.getByTestId('automl-upload-file-input'), {
+            target: { files: [file] },
+          });
+        }
+        await waitFor(() =>
+          expect(mockNotificationError).toHaveBeenCalledWith(
+            'Invalid file type',
+            'File type must be CSV.',
+          ),
+        );
+        expect(mockS3MutateAsync).not.toHaveBeenCalled();
+      },
+    );
+
+    it('should normalize Windows CSV metadata while retaining its name and content', async () => {
+      renderComponent();
+      fireEvent.click(screen.getByTestId('aws-secret-selector-select-secret-1'));
+      fireEvent.click(screen.getByRole('button', { name: 'Upload new file' }));
+      const file = new File(['name\nvalue'], 'report.CSV', {
+        type: 'application/vnd.ms-excel',
+        lastModified: 123,
+      });
+      dropFilesOnTrainingDataUploadZone([file]);
+      await waitFor(() => expect(mockS3MutateAsync).toHaveBeenCalledTimes(1));
+      const uploaded: File = mockS3MutateAsync.mock.calls[0][0].file;
+      expect(mockS3MutateAsync.mock.calls[0][0].key).toBe('report.CSV');
+      expect(uploaded.name).toBe('report.CSV');
+      expect(uploaded.type).toBe('text/csv');
+      expect(uploaded.lastModified).toBe(123);
+      const content = new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(reader.error);
+        reader.readAsText(uploaded);
+      });
+      await expect(content).resolves.toBe('name\nvalue');
+    });
+
+    it('should return focus to Upload after removing an uploaded file', async () => {
+      const user = userEvent.setup();
+      renderComponent();
+      await user.click(screen.getByTestId('aws-secret-selector-select-secret-1'));
+      await user.click(screen.getByRole('button', { name: 'Upload new file' }));
+      fireEvent.change(screen.getByTestId('automl-upload-file-input'), {
+        target: { files: [new File(['name\nvalue'], 'report.csv', { type: 'text/csv' })] },
+      });
+      await waitFor(() =>
+        expect(screen.getByTestId('uploaded-file-cell')).toHaveTextContent('uploaded-key.csv'),
+      );
+      await user.click(screen.getByRole('button', { name: 'Uploaded file actions' }));
+      const remove = screen.getByRole('menuitem', { name: 'Remove' });
+      remove.focus();
+      await user.keyboard('{Enter}');
+      await waitFor(() =>
+        expect(
+          within(screen.getByTestId('training-data-upload-zone')).getByRole('button', {
+            name: 'Upload',
+          }),
+        ).toHaveFocus(),
+      );
+    });
+
     describe('MultipleFileUpload drag-and-drop', () => {
       it.each(['connection', 'namespace'])(
         'should not start an upload if the %s changes while extracting dropped files',
@@ -1262,6 +1344,33 @@ describe('AutomlConfigure', () => {
             resetSchemaCache: mockResetSchemaCache,
           }) as unknown as ReturnType<typeof useS3GetFileSchemaQuery>,
       );
+    });
+
+    it('should hide a matching cached count when reactivating automatic mode offline', () => {
+      const countState = {
+        data: { rowCount: 144, etag: 'object-v1' },
+        isFetching: false,
+        isPaused: false,
+        error: null,
+      };
+      jest
+        .mocked(useS3GetFileRowCountQuery)
+        .mockImplementation(() => countState as ReturnType<typeof useS3GetFileRowCountQuery>);
+      renderComponent();
+      fireEvent.click(screen.getByTestId('aws-secret-selector-select-secret-1'));
+      fireEvent.click(screen.getByTestId('browse-bucket-button'));
+      fireEvent.click(screen.getByTestId('file-explorer-select-file'));
+      expect(screen.getByTestId('training-data-load-success')).toBeVisible();
+      fireEvent.click(screen.getByTestId('dataset-split-separate'));
+      countState.isPaused = true;
+      fireEvent.click(screen.getByTestId('dataset-split-auto'));
+      expect(screen.queryByTestId('training-data-load-success')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('training-data-row-count-unverified')).not.toBeInTheDocument();
+      expect(screen.getByText('Waiting for connection to count rows…')).toBeVisible();
+      fireEvent.click(screen.getByTestId('dataset-split-separate'));
+      countState.isPaused = false;
+      fireEvent.click(screen.getByTestId('dataset-split-auto'));
+      expect(screen.getByTestId('training-data-load-success')).toBeVisible();
     });
 
     it.each([undefined, 'object-v2'])(
