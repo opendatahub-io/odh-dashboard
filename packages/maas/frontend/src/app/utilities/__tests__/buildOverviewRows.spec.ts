@@ -207,6 +207,34 @@ describe('buildOverviewGroups', () => {
     );
   });
 
+  it('should keep the registered metadata searchable when the reference supplies its own', () => {
+    const labelledSubs: MaaSSubscription[] = [
+      {
+        ...subscriptions[0],
+        modelRefs: [
+          {
+            ...subscriptions[0].modelRefs[0],
+            displayName: 'Custom Granite',
+            description: 'Custom description',
+          },
+        ],
+      },
+    ];
+    const groups = buildOverviewGroups(labelledSubs, [], modelRefs);
+    expect(groups[0].subscriptions[0].modelRefs[0]).toEqual(
+      expect.objectContaining({
+        displayName: 'Custom Granite',
+        description: 'Custom description',
+        searchAliases: ['Granite 3 8B Instruct', 'IBM Granite model'],
+      }),
+    );
+  });
+
+  it('should not add search aliases when the reference omits its own metadata', () => {
+    const groups = buildOverviewGroups(subscriptions, [], modelRefs);
+    expect(groups[0].subscriptions[0].modelRefs[0]).not.toHaveProperty('searchAliases');
+  });
+
   it('should return an empty array when no groups exist', () => {
     const noGroupSubs: MaaSSubscription[] = [{ ...subscriptions[0], owner: { groups: [] } }];
     expect(buildOverviewGroups(noGroupSubs, [])).toEqual([]);

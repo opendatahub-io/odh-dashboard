@@ -1,5 +1,9 @@
 import { SortableData } from '@odh-dashboard/ui-core';
-import { GroupOverviewItem, ModelOverviewItem } from '~/app/types/subscriptions';
+import {
+  GroupModelRefAliases,
+  GroupOverviewItem,
+  ModelOverviewItem,
+} from '~/app/types/subscriptions';
 import { OverviewFilterDataType, OverviewFilterOptions } from './const';
 
 /**
@@ -128,7 +132,14 @@ const groupMatchesAuthPolicyName = (row: GroupOverviewItem, filter: FilterSelect
 /** Model refs referenced by a group through both subscriptions and authorization policies. */
 const groupModelRefs = (
   row: GroupOverviewItem,
-): Array<{ name: string; namespace: string; displayName?: string; description?: string }> => [
+): Array<
+  GroupModelRefAliases & {
+    name: string;
+    namespace: string;
+    displayName?: string;
+    description?: string;
+  }
+> => [
   ...row.subscriptions.flatMap((sub) => sub.modelRefs),
   ...row.authPolicies.flatMap((policy) => policy.modelRefs),
 ];
@@ -139,7 +150,8 @@ const groupMatchesModelName = (row: GroupOverviewItem, filter: FilterSelection):
       ? textEquals(ref.name, filter.exact)
       : textIncludes(ref.name, filter.fragment) ||
         textIncludes(ref.displayName, filter.fragment) ||
-        textIncludes(ref.description, filter.fragment),
+        textIncludes(ref.description, filter.fragment) ||
+        (ref.searchAliases?.some((alias) => textIncludes(alias, filter.fragment)) ?? false),
   );
 
 const groupMatchesProject = (row: GroupOverviewItem, filter: FilterSelection): boolean =>

@@ -132,16 +132,29 @@ export const buildOverviewGroups = (
     T extends { name: string; namespace: string; displayName?: string; description?: string },
   >(
     modelRefs: T[],
-  ): T[] =>
+  ): Array<T & { searchAliases?: string[] }> =>
     modelRefs.map((ref) => {
       const registered = registeredByKey.get(modelKey(ref.namespace, ref.name));
-      return registered
-        ? {
-            ...ref,
-            displayName: ref.displayName ?? registered.displayName,
-            description: ref.description ?? registered.description,
-          }
-        : ref;
+      if (!registered) {
+        return ref;
+      }
+      const displayName = ref.displayName ?? registered.displayName;
+      const description = ref.description ?? registered.description;
+      // A reference that supplies its own label still shows the registered
+      // model in the typeahead, so the registered metadata stays searchable.
+      const searchAliases = [
+        ...new Set(
+          [registered.displayName, registered.description].filter((value): value is string =>
+            Boolean(value),
+          ),
+        ),
+      ].filter((value) => value !== displayName && value !== description);
+      return {
+        ...ref,
+        displayName,
+        description,
+        ...(searchAliases.length > 0 ? { searchAliases } : {}),
+      };
     });
 
   const groups = new Map<string, GroupOverviewItem>();

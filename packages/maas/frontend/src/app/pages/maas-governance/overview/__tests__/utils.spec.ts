@@ -167,6 +167,43 @@ describe('filterOverviewGroups', () => {
     expect(none).toHaveLength(0);
   });
 
+  it('should match a model fragment against registered metadata kept as search aliases', () => {
+    const aliasedGroups: GroupOverviewItem[] = [
+      {
+        name: 'custom-label-users',
+        subscriptions: [
+          {
+            name: 'custom-label-sub',
+            groups: ['custom-label-users'],
+            modelRefs: [
+              {
+                name: 'granite-3-8b-instruct',
+                namespace: 'maas-models',
+                displayName: 'Custom Granite',
+                description: 'Custom description',
+                searchAliases: ['Granite 3 8B Instruct', 'IBM Granite model'],
+                tokenRateLimits: [],
+              },
+            ],
+          },
+        ],
+        authPolicies: [],
+      },
+    ];
+
+    const byRegisteredName = filterOverviewGroups(aliasedGroups, {
+      ...initialOverviewFilterData,
+      [OverviewFilterOptions.modelName]: 'granite 3 8b',
+    });
+    expect(byRegisteredName.map((g) => g.name)).toEqual(['custom-label-users']);
+
+    const byRegisteredDescription = filterOverviewGroups(aliasedGroups, {
+      ...initialOverviewFilterData,
+      [OverviewFilterOptions.modelName]: 'ibm granite model',
+    });
+    expect(byRegisteredDescription.map((g) => g.name)).toEqual(['custom-label-users']);
+  });
+
   it('should return an empty array for empty input', () => {
     expect(filterOverviewGroups([], filters({}))).toEqual([]);
   });
