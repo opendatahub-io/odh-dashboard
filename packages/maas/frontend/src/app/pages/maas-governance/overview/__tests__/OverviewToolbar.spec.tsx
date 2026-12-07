@@ -8,10 +8,14 @@ import { GroupOverviewItem, ModelOverviewItem } from '~/app/types/subscriptions'
 import { initialOverviewFilterData } from '~/app/pages/maas-governance/overview/const';
 import { TrackingProvider } from '~/__tests__/unit/testUtils/TrackingProvider';
 
-const modelRow = (namespace: string, displayName: string): ModelOverviewItem => ({
+const modelRow = (
+  namespace: string,
+  displayName: string,
+  description?: string,
+): ModelOverviewItem => ({
   id: 'granite-3-8b-instruct',
   namespace,
-  modelDetails: { displayName },
+  modelDetails: { displayName, description },
   subscriptions: [],
   authPolicies: [],
 });
@@ -100,6 +104,21 @@ describe('OverviewToolbar', () => {
       value: 'granite-3-8b-instruct',
       label: 'Granite A',
     });
+  });
+
+  it('should keep model descriptions searchable from every project registration', async () => {
+    renderToolbar(
+      [
+        modelRow('project-a', 'Granite A', 'A compact instruct model'),
+        modelRow('project-b', 'Granite B', 'A larger instruct model'),
+      ],
+      [],
+    );
+
+    const combobox = await selectModelFilter(user);
+    await user.type(combobox, 'compact instruct');
+
+    expect(await screen.findByRole('option', { name: 'Granite A' })).toBeInTheDocument();
   });
 
   it('should not overwrite a registered model label with a group reference lacking a display name', async () => {

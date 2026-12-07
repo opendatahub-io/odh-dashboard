@@ -6,6 +6,11 @@ metadata:
   labels:
     app.kubernetes.io/name: dashboard-operator
     app.kubernetes.io/component: manager
+  annotations:
+    # Development installs use the mutable bootstrap tag. Production installs
+    # replace the image with the digest pinned by the operator bundle.
+    ignore-check.kube-linter.io/latest-tag: >-
+      Development bootstrap image tag; production installs inject an immutable digest.
 spec:
   selector:
     matchLabels:
@@ -18,11 +23,43 @@ spec:
     spec:
       securityContext:
         runAsNonRoot: true
+        # Let OpenShift assign fsGroup from the namespace's SCC group range.
+      initContainers:
+        - name: stage-manifests
+          image: controller:latest
+          imagePullPolicy: Always
+          # The manager rewrites params.env before rendering each operand. Stage
+          # the image-shipped tree on a writable emptyDir so the manager's root
+          # filesystem can remain read-only.
+          command:
+            - cp
+          args:
+            - -R
+            - /opt/manifests/dashboard/.
+            - /var/lib/odh-dashboard/manifests/
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+          volumeMounts:
+            - name: manifests
+              mountPath: /var/lib/odh-dashboard/manifests
       containers:
         - name: manager
           image: controller:latest
+          imagePullPolicy: Always
           args:
             - --namespace=$(OPERATOR_NAMESPACE)
+            - --manifests-base-path=/var/lib/odh-dashboard/manifests
             - --leader-elect
           env:
             - name: OPERATOR_NAMESPACE
@@ -43,6 +80,7 @@ spec:
               value: /etc/pki/tls/custom-certs/tls-ca-bundle.pem
           securityContext:
             allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
             capabilities:
               drop:
                 - ALL
@@ -54,6 +92,10 @@ spec:
               name: health
               protocol: TCP
           volumeMounts:
+            - name: manifests
+              mountPath: /var/lib/odh-dashboard/manifests
+            - name: tmp
+              mountPath: /tmp
             - name: metrics-certs
               mountPath: /tmp/k8s-metrics-server/serving-certs
               readOnly: true
@@ -80,6 +122,12 @@ spec:
               cpu: 10m
               memory: 192Mi
       volumes:
+        - name: manifests
+          emptyDir:
+            sizeLimit: 64Mi
+        - name: tmp
+          emptyDir:
+            sizeLimit: 16Mi
         - name: metrics-certs
           secret:
             secretName: dashboard-operator-metrics-tls

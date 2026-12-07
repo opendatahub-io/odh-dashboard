@@ -45,22 +45,41 @@ const AuthPoliciesToolbar: React.FC<AuthPoliciesToolbarProps> = ({
   const trackEvent = useTrackEvent();
   const { modelOptions, groupOptions, policyOptions } = React.useMemo(() => {
     const modelLabels = new Map<string, string>();
+    const modelAliases = new Map<string, string[]>();
     const groupLabels = new Map<string, string>();
     const policyLabels = new Map<string, string>();
     authPolicies.forEach((policy) => {
       policyLabels.set(policy.name, policy.displayName ?? policy.name);
       policy.subjects.groups?.forEach((group) => groupLabels.set(group.name, group.name));
-      policy.modelRefs.forEach((modelRef) =>
-        // A reference without a display name must not replace a label already
-        // known for that model from another namespace's reference
-        modelLabels.set(
-          modelRef.name,
-          modelRef.displayName ?? modelLabels.get(modelRef.name) ?? modelRef.name,
-        ),
-      );
+      policy.modelRefs.forEach((modelRef) => {
+        const knownLabel = modelLabels.get(modelRef.name);
+        if (!modelRef.displayName) {
+          // A reference without a display name must not replace a label already
+          // known for that model from another namespace's reference
+          modelLabels.set(modelRef.name, knownLabel ?? modelRef.name);
+          return;
+        }
+        if (knownLabel === undefined || knownLabel === modelRef.name) {
+          modelLabels.set(modelRef.name, modelRef.displayName);
+        } else if (knownLabel !== modelRef.displayName) {
+          // Alternate display names stay searchable so the option is findable
+          // by any name its references use
+          const aliases = modelAliases.get(modelRef.name) ?? [];
+          if (!aliases.includes(modelRef.displayName)) {
+            modelAliases.set(modelRef.name, [...aliases, modelRef.displayName]);
+          }
+        }
+      });
     });
     return {
-      modelOptions: toSelectOptions(modelLabels),
+      // The option value stays the model name so an exact selection matches
+      // every policy referencing that model
+      modelOptions: Array.from(modelLabels.entries())
+        .toSorted(([, a], [, b]) => a.localeCompare(b))
+        .map(([value, content]) => {
+          const searchAliases = modelAliases.get(value);
+          return { value, content, ...(searchAliases ? { searchAliases } : {}) };
+        }),
       groupOptions: toSelectOptions(groupLabels),
       policyOptions: toSelectOptions(policyLabels),
     };
@@ -77,33 +96,36 @@ const AuthPoliciesToolbar: React.FC<AuthPoliciesToolbarProps> = ({
       testId="auth-policies-table-toolbar"
       filterOptions={authPoliciesFilterOptions}
       filterOptionRenders={{
-        [AuthPoliciesFilterOptions.model]: ({ onChange, value }) => (
+        [AuthPoliciesFilterOptions.model]: ({ onChange, value, label }) => (
           <TypeaheadFilterField
             options={modelOptions}
-            placeholder="Select a model"
+            placeholder="Filter by model name, ID, or description"
             testId="auth-policies-model-filter-toggle"
             onChange={onChange}
             value={value}
+            label={label}
             onFilterApplied={() => fireFiltered(EventTrackingFilterAttribute.MODEL)}
           />
         ),
-        [AuthPoliciesFilterOptions.group]: ({ onChange, value }) => (
+        [AuthPoliciesFilterOptions.group]: ({ onChange, value, label }) => (
           <TypeaheadFilterField
             options={groupOptions}
-            placeholder="Select a group"
+            placeholder="Filter by group name"
             testId="auth-policies-group-filter-toggle"
             onChange={onChange}
             value={value}
+            label={label}
             onFilterApplied={() => fireFiltered(EventTrackingFilterAttribute.GROUP)}
           />
         ),
-        [AuthPoliciesFilterOptions.policy]: ({ onChange, value }) => (
+        [AuthPoliciesFilterOptions.policy]: ({ onChange, value, label }) => (
           <TypeaheadFilterField
             options={policyOptions}
-            placeholder="Select an authorization policy"
+            placeholder="Filter by authorization policy name"
             testId="auth-policies-policy-filter-toggle"
             onChange={onChange}
             value={value}
+            label={label}
             onFilterApplied={() => fireFiltered(EventTrackingFilterAttribute.POLICY)}
           />
         ),

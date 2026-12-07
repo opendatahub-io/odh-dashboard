@@ -40,6 +40,14 @@ const OverviewToolbar: React.FC<OverviewToolbarProps> = ({
       // Keyed by `${name}/${namespace}`: the same model name can be registered in
       // multiple projects, and each project's option keeps its own display label
       const modelLabels = new Map<string, string>();
+      // Descriptions from every registration stay searchable even though the
+      // option's value is the model name and its label is one display name
+      const modelDescriptions = new Map<string, string[]>();
+      const addModelDescription = (name: string, description?: string) => {
+        if (description) {
+          modelDescriptions.set(name, [...(modelDescriptions.get(name) ?? []), description]);
+        }
+      };
       // A reference without a display name never overwrites a label already known
       // for that model (e.g. a registered model's friendly label)
       const setModelLabel = (key: string, name: string, displayName?: string) => {
@@ -53,6 +61,7 @@ const OverviewToolbar: React.FC<OverviewToolbarProps> = ({
       const authPolicyLabels = new Map<string, string>();
       rows.forEach((row) => {
         modelLabels.set(`${row.id}/${row.namespace}`, row.modelDetails.displayName ?? row.id);
+        addModelDescription(row.id, row.modelDetails.description);
         projectLabels.set(row.namespace, row.namespace);
         row.subscriptions.forEach((sub) => {
           subscriptionLabels.set(sub.name, sub.displayName ?? sub.name);
@@ -71,6 +80,7 @@ const OverviewToolbar: React.FC<OverviewToolbarProps> = ({
           // Groups can reference models that have no registered overview row
           sub.modelRefs.forEach((ref) => {
             setModelLabel(`${ref.name}/${ref.namespace}`, ref.name, ref.displayName);
+            addModelDescription(ref.name, ref.description);
             projectLabels.set(ref.namespace, ref.namespace);
           });
         });
@@ -79,6 +89,7 @@ const OverviewToolbar: React.FC<OverviewToolbarProps> = ({
           policy.groups?.forEach((group) => groupLabels.set(group, group));
           policy.modelRefs.forEach((ref) => {
             setModelLabel(`${ref.name}/${ref.namespace}`, ref.name, ref.displayName);
+            addModelDescription(ref.name, ref.description);
             projectLabels.set(ref.namespace, ref.namespace);
           });
         });
@@ -97,6 +108,17 @@ const OverviewToolbar: React.FC<OverviewToolbarProps> = ({
           } else if (label !== existing.content) {
             existing.searchAliases = [...(existing.searchAliases ?? []), label];
           }
+        });
+        modelDescriptions.forEach((descriptions, name) => {
+          const option = optionsByName.get(name);
+          if (!option) {
+            return;
+          }
+          descriptions.forEach((description) => {
+            if (description !== option.content && !option.searchAliases?.includes(description)) {
+              option.searchAliases = [...(option.searchAliases ?? []), description];
+            }
+          });
         });
         return Array.from(optionsByName.values())
           .toSorted((a, b) => String(a.content).localeCompare(String(b.content)))

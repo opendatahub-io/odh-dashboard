@@ -2,7 +2,10 @@ import * as React from 'react';
 import FilterToolbar from '@odh-dashboard/ui-core/components/FilterToolbar';
 import { useTrackEvent } from '@odh-dashboard/analytics/react';
 import { MaaSSubscription } from '~/app/types/subscriptions';
-import TypeaheadFilterField, { toSelectOptions } from '~/app/components/TypeaheadFilterField';
+import TypeaheadFilterField, {
+  toSelectOptions,
+  TypeaheadFilterOption,
+} from '~/app/components/TypeaheadFilterField';
 import { CallerOrganizationContext, groupLabel } from '~/app/shared/GroupName';
 import {
   EventTrackingFilterAttribute,
@@ -38,27 +41,43 @@ const SubscriptionsFilterToolbar: React.FC<SubscriptionsFilterToolbarProps> = ({
   testIdPrefix = 'subscriptions',
   children,
 }) => {
-  const trackEvent = useTrackEvent();
   // On Model access, the caller's organization's groups are listed by its name; the value stays
   // the group's full name, so the filter matches as before.
   const organization = React.useContext(CallerOrganizationContext);
+  const trackEvent = useTrackEvent();
   const { subscriptionOptions, groupOptions, modelOptions } = React.useMemo(() => {
     const subscriptionLabels = new Map<string, string>();
     const groupLabels = new Map<string, string>();
-    const modelLabels = new Map<string, string>();
+    // Keyed by model name so the same model referenced by several subscriptions
+    // collapses into one option; each ref's description becomes a search alias
+    const modelsByName = new Map<string, TypeaheadFilterOption>();
     subscriptions.forEach((subscription) => {
       subscriptionLabels.set(subscription.name, subscription.displayName ?? subscription.name);
       subscription.owner.groups.forEach((group) =>
         groupLabels.set(group.name, groupLabel(group.name, organization)),
       );
-      subscription.modelRefs.forEach((modelRef) =>
-        modelLabels.set(modelRef.name, modelRef.displayName ?? modelRef.name),
-      );
+      subscription.modelRefs.forEach((modelRef) => {
+        const existing = modelsByName.get(modelRef.name);
+        if (!existing) {
+          modelsByName.set(modelRef.name, {
+            value: modelRef.name,
+            content: modelRef.displayName ?? modelRef.name,
+            ...(modelRef.description ? { searchAliases: [modelRef.description] } : {}),
+          });
+        } else if (
+          modelRef.description &&
+          !existing.searchAliases?.includes(modelRef.description)
+        ) {
+          existing.searchAliases = [...(existing.searchAliases ?? []), modelRef.description];
+        }
+      });
     });
     return {
       subscriptionOptions: toSelectOptions(subscriptionLabels),
       groupOptions: toSelectOptions(groupLabels),
-      modelOptions: toSelectOptions(modelLabels),
+      modelOptions: Array.from(modelsByName.values()).toSorted((a, b) =>
+        String(a.content).localeCompare(String(b.content)),
+      ),
     };
   }, [subscriptions, organization]);
 
@@ -73,33 +92,36 @@ const SubscriptionsFilterToolbar: React.FC<SubscriptionsFilterToolbarProps> = ({
       testId={`${testIdPrefix}-table-toolbar`}
       filterOptions={subscriptionsFilterOptions}
       filterOptionRenders={{
-        [SubscriptionsFilterOptions.subscription]: ({ onChange, value }) => (
+        [SubscriptionsFilterOptions.subscription]: ({ onChange, value, label }) => (
           <TypeaheadFilterField
             options={subscriptionOptions}
             placeholder="Filter by subscription name"
             testId={`${testIdPrefix}-subscription-filter-toggle`}
             onChange={onChange}
             value={value}
+            label={label}
             onFilterApplied={() => fireFiltered(EventTrackingFilterAttribute.SUBSCRIPTION)}
           />
         ),
-        [SubscriptionsFilterOptions.group]: ({ onChange, value }) => (
+        [SubscriptionsFilterOptions.group]: ({ onChange, value, label }) => (
           <TypeaheadFilterField
             options={groupOptions}
             placeholder="Filter by group name"
             testId={`${testIdPrefix}-group-filter-toggle`}
             onChange={onChange}
             value={value}
+            label={label}
             onFilterApplied={() => fireFiltered(EventTrackingFilterAttribute.GROUP)}
           />
         ),
-        [SubscriptionsFilterOptions.model]: ({ onChange, value }) => (
+        [SubscriptionsFilterOptions.model]: ({ onChange, value, label }) => (
           <TypeaheadFilterField
             options={modelOptions}
-            placeholder="Filter by model name or ID"
+            placeholder="Filter by model name, ID, or description"
             testId={`${testIdPrefix}-model-filter-toggle`}
             onChange={onChange}
             value={value}
+            label={label}
             onFilterApplied={() => fireFiltered(EventTrackingFilterAttribute.MODEL)}
           />
         ),

@@ -80,7 +80,7 @@ describe('Grid Model access', () => {
     });
   });
 
-  it('filters admin subscriptions by subscription text fragment across subscription details', () => {
+  it('filters admin subscriptions by typeahead selections across categories', () => {
     setupPortalMocks({ isMaaSAdmin: true });
     portal.visit('/maas/model-access');
     cy.findByTestId('subscriptions-table').should('contain.text', 'Premium Team Subscription');
@@ -90,17 +90,21 @@ describe('Grid Model access', () => {
     cy.findAllByTestId('subscription-row').should('have.length', 1);
     cy.findByRole('link', { name: 'Basic Team Subscription' }).should('be.visible');
     cy.findByRole('link', { name: 'Premium Team Subscription' }).should('not.exist');
+    subscriptionsPage.findFilterResetButton().click();
 
-    // Matches the group name
-    subscriptionsPage.filterByTypeahead('subscription', 'beta-testers', undefined, 'model-access');
+    // Matches the group name through the separate group category
+    subscriptionsPage.filterByTypeahead('group', 'beta-testers', 'beta-testers', 'model-access');
     cy.findAllByTestId('subscription-row').should('have.length', 1);
+    cy.findByRole('link', { name: 'Basic Team Subscription' }).should('not.exist');
+    subscriptionsPage.findFilterResetButton().click();
 
     // Matches the model display name across multiple subscriptions
-    subscriptionsPage.filterByTypeahead('subscription', 'Flan T5', undefined, 'model-access');
+    subscriptionsPage.filterByTypeahead('model', 'Flan T5', undefined, 'model-access');
     cy.findAllByTestId('subscription-row').should('have.length', 3);
     cy.findByRole('link', { name: 'Basic Team Subscription' }).should('be.visible');
     cy.findByRole('link', { name: 'Premium Team Subscription' }).should('be.visible');
     cy.findByRole('link', { name: 'Enterprise Multi-Group Llama Access' }).should('not.exist');
+    subscriptionsPage.findFilterResetButton().click();
 
     // A search with no matches empties the table until cleared
     subscriptionsPage.filterByTypeahead(
@@ -165,9 +169,9 @@ describe('Grid Model access', () => {
     cy.wait(['@whoami', '@adminSubscriptions']);
 
     subscriptionsPage.filterByTypeahead(
-      'subscription',
+      'group',
       'Grid Tenant 2/ai-grid-bob',
-      undefined,
+      'Grid Tenant 2/ai-grid-bob',
       'model-access',
     );
     cy.findAllByTestId('subscription-row').should('have.length', 1);

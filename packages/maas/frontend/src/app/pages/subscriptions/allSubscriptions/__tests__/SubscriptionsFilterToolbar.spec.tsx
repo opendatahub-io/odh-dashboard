@@ -16,6 +16,7 @@ type TypeaheadSelectProps = {
     options: { value: string; content: string }[],
   ) => unknown[];
   onInputChange?: (newValue: string) => void;
+  onToggle?: (open: boolean) => void;
   onSelect?: (event: unknown, selection: string | number | undefined) => void;
 };
 
@@ -150,13 +151,12 @@ describe('SubscriptionsFilterToolbar', () => {
     );
   });
 
-  it('forwards the applied filter to the host-supplied tracking callback', () => {
+  it('forwards the filter selection to the host-supplied callback', () => {
     const trackEvent = jest.fn();
     renderToolbar({ subscription: '', group: '', model: '' }, trackEvent);
 
     expect(trackEvent).not.toHaveBeenCalled();
     act(() => typeaheadProps.onSelect!(null, 'granite-8b'));
-
     expect(trackEvent).toHaveBeenCalledTimes(1);
     expect(trackEvent).toHaveBeenCalledWith('MaaS Settings List Filtered', {
       resourceType: 'subscription',
