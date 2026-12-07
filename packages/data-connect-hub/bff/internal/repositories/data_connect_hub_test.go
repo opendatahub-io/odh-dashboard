@@ -23,28 +23,30 @@ func TestListConnectionsValidatesEveryItem(t *testing.T) {
 	}`), &valid))
 	for _, tc := range []struct {
 		name   string
-		mutate func(*models.Connection)
+		mutate func(map[string]any)
 	}{
-		{"missing id", func(c *models.Connection) { c.Metadata.ID = "" }},
-		{"missing name", func(c *models.Connection) { c.Resource.Name = "" }},
-		{"missing type id", func(c *models.Connection) { c.Resource.DataConnectionTypeID = "" }},
-		{"missing format", func(c *models.Connection) { c.Resource.Format = "" }},
-		{"invalid format", func(c *models.Connection) { c.Resource.Format = "unsupported" }},
-		{"missing state", func(c *models.Connection) { c.Status.State = "" }},
-		{"unsupported state", func(c *models.Connection) { c.Status.State = "pending" }},
+		{"missing id", func(c map[string]any) { delete(c["metadata"].(map[string]any), "id") }},
+		{"missing name", func(c map[string]any) { delete(c["resource"].(map[string]any), "name") }},
+		{"missing type id", func(c map[string]any) { delete(c["resource"].(map[string]any), "data_connection_type_id") }},
+		{"missing format", func(c map[string]any) { delete(c["resource"].(map[string]any), "format") }},
+		{"invalid format", func(c map[string]any) { c["resource"].(map[string]any)["format"] = "unsupported" }},
+		{"missing state", func(c map[string]any) { delete(c["status"].(map[string]any), "state") }},
+		{"unsupported state", func(c map[string]any) { c["status"].(map[string]any)["state"] = "pending" }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			invalid := valid
-			tc.mutate(&invalid)
+			body, err := json.Marshal(valid)
+			require.NoError(t, err)
+			var invalid map[string]any
+			require.NoError(t, json.Unmarshal(body, &invalid))
+			tc.mutate(invalid)
 			// A valid first entry must not escape as a partial result.
 			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				require.NoError(t, json.NewEncoder(w).Encode(map[string]any{"items": []models.Connection{valid, invalid}}))
+				require.NoError(t, json.NewEncoder(w).Encode(map[string]any{"items": []any{valid, invalid}}))
 			}))
 			defer upstream.Close()
 			client, err := httpclient.NewHTTPClient(slog.Default(), "", upstream.URL, nil, false, nil)
 			require.NoError(t, err)
 			connections, err := NewDataConnectHubRepository(client, slog.Default(), nil, "").ListConnections(context.Background())
-			require.ErrorContains(t, err, "invalid data connection at index 1")
 			var invalidResponse *InvalidUpstreamResponseError
 			require.ErrorAs(t, err, &invalidResponse)
 			require.Nil(t, connections)

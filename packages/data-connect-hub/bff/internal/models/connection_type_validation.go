@@ -52,8 +52,15 @@ func (connectionType *ConnectionType) UnmarshalJSON(data []byte) error {
 }
 
 func (field *ConnectionTypeCredentialField) UnmarshalJSON(data []byte) error {
-	if _, err := requiredJSONProperties(data, "name", "label", "required", "type"); err != nil {
+	properties, err := requiredJSONProperties(data, "name", "label", "required", "type")
+	if err != nil {
 		return err
+	}
+	// DCH allows null enum_values, but optional booleans must be non-null when present.
+	for _, name := range []string{"multiple", "sensitive"} {
+		if value, present := properties[name]; present && bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
+			return fmt.Errorf("upstream response property %q must not be null", name)
+		}
 	}
 	type plainCredentialField ConnectionTypeCredentialField
 	var decoded plainCredentialField

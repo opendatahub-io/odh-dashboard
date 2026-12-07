@@ -16,10 +16,18 @@ import (
 
 func TestConnectionHandlersValidateUpstreamConnection(t *testing.T) {
 	for _, tc := range []struct {
-		name, credentialsRef, secret, properties string
-		wantProperties                           map[string]string
-		wantErr                                  bool
+		name, nameJSON, credentialsRef, secret, properties string
+		wantProperties                                     map[string]string
+		wantErr                                            bool
+		omitName                                           bool
 	}{
+		{name: "missing name", omitName: true, credentialsRef: `,"credentials_ref":{"secret":""}`, wantErr: true},
+		{name: "null name", nameJSON: `null`, credentialsRef: `,"credentials_ref":{"secret":""}`, wantErr: true},
+		{name: "numeric name", nameJSON: `0`, credentialsRef: `,"credentials_ref":{"secret":""}`, wantErr: true},
+		{name: "boolean name", nameJSON: `false`, credentialsRef: `,"credentials_ref":{"secret":""}`, wantErr: true},
+		{name: "object name", nameJSON: `{}`, credentialsRef: `,"credentials_ref":{"secret":""}`, wantErr: true},
+		{name: "array name", nameJSON: `[]`, credentialsRef: `,"credentials_ref":{"secret":""}`, wantErr: true},
+		{name: "empty name", nameJSON: `""`, credentialsRef: `,"credentials_ref":{"secret":""}`},
 		{name: "missing credentials_ref", wantErr: true},
 		{name: "null credentials_ref", credentialsRef: `,"credentials_ref":null`, wantErr: true},
 		{name: "missing secret", credentialsRef: `,"credentials_ref":{}`, wantErr: true},
@@ -42,9 +50,15 @@ func TestConnectionHandlersValidateUpstreamConnection(t *testing.T) {
 		for _, operation := range []string{"list", "get", "create"} {
 			t.Run(tc.name+"/"+operation, func(t *testing.T) {
 				const id = "550e8400-e29b-41d4-a716-446655440001"
+				nameProperty := `"name":"warehouse",`
+				if tc.omitName {
+					nameProperty = ""
+				} else if tc.nameJSON != "" {
+					nameProperty = `"name":` + tc.nameJSON + `,`
+				}
 				connectionJSON := `{
 					"metadata":{"id":"` + id + `"},
-					"resource":{"name":"warehouse","data_connection_type_id":"550e8400-e29b-41d4-a716-446655440003","format":"tabular"` + tc.properties + tc.credentialsRef + `},
+					"resource":{` + nameProperty + `"data_connection_type_id":"550e8400-e29b-41d4-a716-446655440003","format":"tabular"` + tc.properties + tc.credentialsRef + `},
 					"status":{"state":"ready"}
 				}`
 				upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -88,6 +102,10 @@ func TestConnectionHandlersValidateUpstreamConnection(t *testing.T) {
 					return
 				}
 				require.Equal(t, wantStatus, response.Code, response.Body.String())
+				wantName := "warehouse"
+				if tc.nameJSON != "" {
+					require.NoError(t, json.Unmarshal([]byte(tc.nameJSON), &wantName))
+				}
 				wantProperties := tc.wantProperties
 				if wantProperties == nil {
 					wantProperties = map[string]string{}
@@ -96,11 +114,13 @@ func TestConnectionHandlersValidateUpstreamConnection(t *testing.T) {
 					var envelope ConnectionsEnvelope
 					require.NoError(t, json.Unmarshal(response.Body.Bytes(), &envelope))
 					require.Len(t, envelope.Data, 1)
+					require.Equal(t, wantName, envelope.Data[0].Resource.Name)
 					require.Equal(t, tc.secret, envelope.Data[0].Resource.CredentialsRef.Secret)
 					require.Equal(t, wantProperties, envelope.Data[0].Resource.Properties)
 				} else {
 					var envelope ConnectionResponse
 					require.NoError(t, json.Unmarshal(response.Body.Bytes(), &envelope))
+					require.Equal(t, wantName, envelope.Data.Resource.Name)
 					require.Equal(t, tc.secret, envelope.Data.Resource.CredentialsRef.Secret)
 					require.Equal(t, wantProperties, envelope.Data.Resource.Properties)
 				}

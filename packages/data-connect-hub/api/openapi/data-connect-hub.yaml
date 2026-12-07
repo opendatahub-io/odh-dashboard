@@ -2,7 +2,15 @@ openapi: 3.0.3
 info:
   title: Data Connect Hub REST API
   version: 1.0.0
-  description: REST API Data Connect Hub BFF
+  description: |
+    REST API Data Connect Hub BFF. The BFF validates and projects the fields exposed
+    by these schemas rather than validating every field in the upstream DCH document.
+    Unknown upstream fields are ignored. In upstream connection responses, omitted or
+    null property maps are normalized to empty objects; null map members are rejected. Nullable
+    upstream credential-field descriptions, defaults, and enum lists are omitted
+    when null. Optional boolean fields may be omitted but cannot be null.
+    Connection names must be present strings; empty names are preserved in responses,
+    while create requests require a nonempty name.
   license:
     name: Apache 2.0
     url: 'https://www.apache.org/licenses/LICENSE-2.0'
@@ -367,6 +375,7 @@ components:
       properties:
         name:
           type: string
+          minLength: 1
         description:
           type: string
           nullable: true
@@ -536,6 +545,7 @@ components:
           type: string
         enum_values:
           type: array
+          nullable: true
           description: |
             Allowed values for enum fields. Only values present in this list are retained when
             rendering or submitting an enum field; unknown stored values are ignored.

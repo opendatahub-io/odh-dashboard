@@ -15,7 +15,7 @@ func (connection *UpstreamConnection) UnmarshalJSON(data []byte) error {
 	if err != nil {
 		return err
 	}
-	resource, err := requiredJSONProperties(properties["resource"], "credentials_ref")
+	resource, err := requiredJSONProperties(properties["resource"], "name", "credentials_ref")
 	if err != nil {
 		return err
 	}

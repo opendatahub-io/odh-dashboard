@@ -482,6 +482,8 @@ func TestCreateConnectionRequestValidation(t *testing.T) {
 		name   string
 		mutate func(*CreateConnectionRequest)
 	}{
+		{name: "empty name", mutate: func(request *CreateConnectionRequest) { request.Name = "" }},
+		{name: "empty secret", mutate: func(request *CreateConnectionRequest) { request.Credentials.Secret = "" }},
 		{name: "unsupported format", mutate: func(request *CreateConnectionRequest) { request.Format = "json" }},
 		{name: "missing properties", mutate: func(request *CreateConnectionRequest) { request.Properties = nil }},
 		{name: "missing credentials properties", mutate: func(request *CreateConnectionRequest) { request.Credentials.Properties = nil }},

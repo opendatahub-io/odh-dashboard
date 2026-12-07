@@ -21,10 +21,10 @@ type CreateConnectionRequest struct {
 	DataConnectionTypeID string  `json:"data_connection_type_id"`
 	Format               string  `json:"format"`
 	Credentials          struct {
-		Secret     string            `json:"secret"`
-		Properties map[string]string `json:"properties"`
+		Secret     string           `json:"secret"`
+		Properties stringProperties `json:"properties"`
 	} `json:"credentials"`
-	Properties map[string]string `json:"properties"`
+	Properties stringProperties `json:"properties"`
 }
 
 type ConnectionResponse Envelope[Connection, None]

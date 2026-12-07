@@ -83,7 +83,7 @@ type EnumValue struct {
 }
 
 func ValidateConnection(connection Connection) error {
-	if connection.Metadata.ID == "" || connection.Resource.Name == "" ||
+	if connection.Metadata.ID == "" ||
 		connection.Resource.DataConnectionTypeID == "" ||
 		(connection.Resource.Format != "tabular" && connection.Resource.Format != "binary") ||
 		connection.Status.State == "" {

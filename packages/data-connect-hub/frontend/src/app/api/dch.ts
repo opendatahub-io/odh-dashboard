@@ -98,6 +98,7 @@ const isConnectionTypeField = (value: unknown): boolean =>
   (value.sensitive === undefined || typeof value.sensitive === 'boolean') &&
   (value.multiple === undefined || typeof value.multiple === 'boolean') &&
   (value.enum_values === undefined ||
+    value.enum_values === null ||
     (Array.isArray(value.enum_values) &&
       value.enum_values.every(
         (item) =>

@@ -107,6 +107,7 @@ func TestConnectionTypeEnumValues(t *testing.T) {
 		wantErr bool
 	}{
 		{name: "omitted"},
+		{name: "null", body: `null`},
 		{name: "empty array", body: `[]`, want: []EnumValue{}},
 		{name: "valid items", body: `[{"value":"x","label":"X"},{"value":"y","label":"Y"}]`, want: []EnumValue{{Value: "x", Label: "X"}, {Value: "y", Label: "Y"}}},
 		{name: "empty strings", body: `[{"value":"","label":""}]`, want: []EnumValue{{}}},
@@ -138,7 +139,7 @@ func TestConnectionTypeEnumValues(t *testing.T) {
 			require.Equal(t, tc.want, connectionType.Resource.CredentialsFields[0].EnumValues)
 			encoded, err := json.Marshal(connectionType)
 			require.NoError(t, err)
-			if tc.body == "" {
+			if tc.body == "" || tc.body == "null" {
 				require.NotContains(t, string(encoded), `"enum_values"`)
 			} else {
 				var roundTrip ConnectionType
@@ -146,5 +147,46 @@ func TestConnectionTypeEnumValues(t *testing.T) {
 				require.Equal(t, connectionType, roundTrip)
 			}
 		})
+	}
+}
+
+func TestConnectionTypeOptionalBooleans(t *testing.T) {
+	for _, property := range []string{"multiple", "sensitive"} {
+		for _, tc := range []struct {
+			name    string
+			body    string
+			wantErr bool
+		}{
+			{name: "omitted"},
+			{name: "false", body: `false`},
+			{name: "true", body: `true`},
+			{name: "null", body: `null`, wantErr: true},
+			{name: "number", body: `0`, wantErr: true},
+			{name: "string", body: `"false"`, wantErr: true},
+		} {
+			t.Run(property+"/"+tc.name, func(t *testing.T) {
+				body := validConnectionTypeJSON
+				if tc.body != "" {
+					body = strings.Replace(body, `"type":"string"`, `"type":"string","`+property+`":`+tc.body, 1)
+				}
+				var connectionType ConnectionType
+				err := json.Unmarshal([]byte(body), &connectionType)
+				if tc.wantErr {
+					require.Error(t, err)
+					return
+				}
+				require.NoError(t, err)
+				require.NoError(t, ValidateConnectionType(connectionType))
+				field := connectionType.Resource.CredentialsFields[0]
+				if property == "multiple" {
+					require.Equal(t, tc.body == "true", field.Multiple)
+				} else if tc.body == "" {
+					require.Nil(t, field.Sensitive)
+				} else {
+					require.NotNil(t, field.Sensitive)
+					require.Equal(t, tc.body == "true", *field.Sensitive)
+				}
+			})
+		}
 	}
 }

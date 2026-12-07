@@ -47,6 +47,18 @@ func TestConnectionTypeResolutionContractServer(t *testing.T) {
 			}
 		}
 		connections := mockConnections(namespace)[:1]
+		if namespace == "empty-connection-name" {
+			connections[0].Resource.Name = ""
+		}
+		if r.Method == http.MethodPost {
+			if strings.HasSuffix(r.URL.Path, "/test/credentials") {
+				w.WriteHeader(http.StatusNoContent)
+			} else {
+				w.WriteHeader(http.StatusCreated)
+				require.NoError(t, json.NewEncoder(w).Encode(connections[0]))
+			}
+			return
+		}
 		if strings.HasPrefix(namespace, "state-") {
 			connections[0].Status.State = strings.ReplaceAll(strings.TrimPrefix(namespace, "state-"), "-", "_")
 		}
@@ -89,6 +101,12 @@ func TestConnectionTypeResolutionContractServer(t *testing.T) {
 				}
 			}
 			switch namespace {
+			case "empty-enum-values":
+				field["enum_values"] = []any{}
+			case "false-field-booleans":
+				field["multiple"], field["sensitive"] = false, false
+			case "true-field-booleans":
+				field["multiple"], field["sensitive"] = true, true
 			case "omitted":
 				delete(resource, "credentials_fields")
 			case "null":
@@ -163,6 +181,8 @@ func TestConnectionTypeResolutionContractServer(t *testing.T) {
 	router.GET(ConnectionsPath, app.GetConnectionsHandler)
 	router.GET(ConnectionPath, app.GetConnectionHandler)
 	router.GET(ConnectionTypesPath, app.GetConnectionTypesHandler)
+	router.POST(ConnectionsPath, app.CreateConnectionHandler)
+	router.POST(TestCredentialsPath, app.TestCredentialsHandler)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		identity := &k8s.RequestIdentity{UserID: "test-user", Token: "test-token"}
 		ctx := context.WithValue(r.Context(), constants.RequestIdentityKey, identity)

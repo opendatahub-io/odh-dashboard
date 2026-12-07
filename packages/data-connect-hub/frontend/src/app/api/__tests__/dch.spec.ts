@@ -63,6 +63,46 @@ describe('getConnectionType', () => {
     );
   });
 
+  it.each<{ name: string; fields: Record<string, unknown>; valid: boolean }>([
+    { name: 'omitted optional fields', fields: {}, valid: true },
+    { name: 'null enum values', fields: { enum_values: null }, valid: true },
+    { name: 'empty enum array', fields: { enum_values: [] }, valid: true },
+    {
+      name: 'empty enum strings',
+      fields: { enum_values: [{ value: '', label: '' }] },
+      valid: true,
+    },
+    { name: 'false booleans', fields: { multiple: false, sensitive: false }, valid: true },
+    { name: 'true booleans', fields: { multiple: true, sensitive: true }, valid: true },
+    { name: 'null multiple', fields: { multiple: null }, valid: false },
+    { name: 'null sensitive', fields: { sensitive: null }, valid: false },
+    { name: 'non-boolean multiple', fields: { multiple: 'false' }, valid: false },
+    { name: 'non-boolean sensitive', fields: { sensitive: 0 }, valid: false },
+    { name: 'non-array enum values', fields: { enum_values: {} }, valid: false },
+    { name: 'null enum item', fields: { enum_values: [null] }, valid: false },
+    { name: 'missing enum label', fields: { enum_values: [{ value: 'x' }] }, valid: false },
+    { name: 'missing enum value', fields: { enum_values: [{ label: 'X' }] }, valid: false },
+  ])('should follow the credential-field contract for $name', async ({ fields, valid }) => {
+    const original = mockConnectionType().original;
+    const connectionType = {
+      ...original,
+      resource: {
+        ...original.resource,
+        credentials_fields: [
+          { name: 'access', label: 'Access', required: false, type: 'enum', ...fields },
+        ],
+      },
+    };
+    mockRestGET.mockResolvedValue({ data: connectionType });
+
+    const request = getConnectionType('')({}, 'test-project', original.metadata.id);
+    if (valid) {
+      await expect(request).resolves.toEqual(connectionType);
+    } else {
+      await expect(request).rejects.toThrow('Invalid response format');
+    }
+  });
+
   it.each([
     ['a non-mod-arch response', false, { data: mockConnectionType() }],
     ['missing response data', true, { data: undefined }],
