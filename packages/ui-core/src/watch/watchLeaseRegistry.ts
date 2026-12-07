@@ -120,7 +120,7 @@ const getWatchQueryKey = ({ namespace, name, fieldSelector, limit, selector }: W
   });
 
 const getWatchKind = ({ model, resource }: WatchLeaseRequest) =>
-  model?.kind ?? resource.groupVersionKind?.kind ?? resource.kind?.split('~').at(-1);
+  model?.kind ?? resource.groupVersionKind?.kind ?? resource.kind?.split('~').pop();
 
 export class WatchLeaseRegistry {
   private readonly leases = new Map<string, WatchLease>();

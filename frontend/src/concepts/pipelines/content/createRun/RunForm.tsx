@@ -41,10 +41,19 @@ import { getInputDefinitionParams } from './utils';
 type RunFormProps = {
   data: RunFormData;
   onValueChange: (key: keyof RunFormData, value: ValueOf<RunFormData>) => void;
+  /** Same as onValueChange, for the values the form fills in by itself. */
+  onAutoValueChange: (key: keyof RunFormData, value: ValueOf<RunFormData>) => void;
   isDuplicated: boolean;
+  hasUserEdited: boolean;
 };
 
-const RunForm: React.FC<RunFormProps> = ({ data, onValueChange, isDuplicated }) => {
+const RunForm: React.FC<RunFormProps> = ({
+  data,
+  onValueChange,
+  onAutoValueChange,
+  isDuplicated,
+  hasUserEdited,
+}) => {
   const { api, namespace } = usePipelinesAPI();
   const { available: isMlflowAvailable } = useIsMlflowPipelinesAvailable();
   const [latestVersion, latestVersionLoaded] = useLatestPipelineVersion(data.pipeline?.pipeline_id);
@@ -52,12 +61,15 @@ const RunForm: React.FC<RunFormProps> = ({ data, onValueChange, isDuplicated }) 
   const [initialLoadedState, setInitialLoadedState] = React.useState(true);
   const selectedVersion = React.useMemo(() => {
     const version = data.version || latestVersion;
-    if (isArgoWorkflow(version?.pipeline_spec)) {
-      onValueChange('version', null);
-      return null;
+    return isArgoWorkflow(version?.pipeline_spec) ? null : version;
+  }, [data.version, latestVersion]);
+
+  // An Argo workflow has no pipeline version to select. Keep it empty without making the form dirty.
+  React.useEffect(() => {
+    if (isArgoWorkflow((data.version || latestVersion)?.pipeline_spec)) {
+      onAutoValueChange('version', null);
     }
-    return version;
-  }, [data.version, latestVersion, onValueChange]);
+  }, [data.version, latestVersion, onAutoValueChange]);
 
   const paramsRef = React.useRef(data.params);
   const isSchedule = data.runType.type === RunTypeOption.SCHEDULED;
@@ -92,8 +104,11 @@ const RunForm: React.FC<RunFormProps> = ({ data, onValueChange, isDuplicated }) 
   );
 
   const updateInputParams = React.useCallback(
-    (version: PipelineVersionKF | undefined) =>
-      onValueChange(
+    (
+      version: PipelineVersionKF | undefined,
+      setValue: (key: keyof RunFormData, value: ValueOf<RunFormData>) => void,
+    ) =>
+      setValue(
         'params',
         Object.entries(getInputDefinitionParams(version) || {}).reduce(
           (acc: RuntimeConfigParameters, [paramKey, paramValue]) => {
@@ -103,20 +118,20 @@ const RunForm: React.FC<RunFormProps> = ({ data, onValueChange, isDuplicated }) 
           {},
         ),
       ),
-    [onValueChange],
+    [],
   );
 
   React.useEffect(() => {
     if (!initialLoadedState && latestVersion) {
-      onValueChange('version', latestVersion);
-      onValueChange('versionToUse', PipelineVersionToUse.LATEST);
-      updateInputParams(latestVersion);
+      onAutoValueChange('version', latestVersion);
+      onAutoValueChange('versionToUse', PipelineVersionToUse.LATEST);
+      updateInputParams(latestVersion, onAutoValueChange);
     }
-  }, [initialLoadedState, latestVersion, onValueChange, updateInputParams]);
+  }, [initialLoadedState, latestVersion, onAutoValueChange, updateInputParams]);
 
   return (
     <Form onSubmit={(e) => e.preventDefault()} maxWidth="500px">
-      <RunTypeSection data={data} isDuplicated={isDuplicated} />
+      <RunTypeSection data={data} isDuplicated={isDuplicated} hasUserEdited={hasUserEdited} />
 
       <ProjectSection projectName={getDisplayNameFromK8sResource(data.project)} />
 

@@ -13,7 +13,8 @@ This service exposes:
 - GET `/healthcheck` – liveness probe
 - GET `/api/v1/user` – returns the authenticated (mock) user
 - GET `/api/v1/namespaces` – list namespaces using the authenticated caller's Kubernetes permissions
-- `/api/v1/*` (catchall, minus `/api/v1/user` and `/api/v1/namespaces` above) – Data Registry API
+- GET `/api/v1/registry-access?namespace=<project>` – the caller's create, patch, and delete decisions for Data Registry writes in that project
+- `/api/v1/*` (catchall, minus the explicit BFF routes above) – Data Registry API
   proxy (Iceberg REST Catalog-compatible + RHOAI extensions). See
   [Data Registry API proxy](#data-registry-api-proxy) below.
 
@@ -109,6 +110,7 @@ make docker-build
 GET /healthcheck
 GET /api/v1/user
 GET /api/v1/namespaces   (authenticated requests)
+GET /api/v1/registry-access?namespace=<project>
 /api/v1/*                (Data Registry API proxy catchall, see below)
 ```
 
@@ -116,7 +118,7 @@ Static assets (index.html fallback) are also served for any other path.
 
 ### OpenAPI Specification
 
-The BFF's own contract — covering `/healthcheck`, `/api/v1/user`, `/api/v1/namespaces`, and every
+The BFF's own contract — covering `/healthcheck`, `/api/v1/user`, `/api/v1/namespaces`, `/api/v1/registry-access`, and every
 Data Registry proxy route below — is documented at
 [`openapi/src/data-registry.yaml`](openapi/src/data-registry.yaml). Proxy route schemas are referenced via
 cross-file `$ref` into the vendored [`openapi/src/data-registry-api.yaml`](openapi/src/data-registry-api.yaml)
@@ -134,7 +136,7 @@ curl -i -H "x-forwarded-access-token: FAKE_CLUSTER_ADMIN_TOKEN" localhost:4000/a
 
 ### Data Registry API proxy
 
-Under `/api/v1/*` (minus the two explicit `/api/v1/user` and `/api/v1/namespaces` handlers
+Under `/api/v1/*` (minus the explicit `/api/v1/user`, `/api/v1/namespaces`, `/api/v1/connections/{namespace}`, and `/api/v1/registry-access` handlers
 above), the BFF is a **pure passthrough proxy** — a "dumb proxy" — to the upstream Data Registry
 API (an Iceberg REST Catalog-compatible server, plus RHOAI extensions). It performs no
 authorization, data persistence, or business logic of its own. See

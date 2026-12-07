@@ -121,9 +121,7 @@ describe('MaaS Governance Overview tab', () => {
       overviewTabPage.findTable().should('exist');
 
       cy.step('Filter to the test model and validate the overview row');
-      overviewTabPage.findFilterDropdownButton().click();
-      overviewTabPage.findFilterDropdownItem('modelName').click();
-      overviewTabPage.findFilterInput('model').type(modelName);
+      overviewTabPage.filterByTypeahead('model', modelName, modelName);
 
       const overviewRow = overviewTabPage.getRow(modelName, projectName);
       overviewRow.findModelName().should('contain.text', modelName);
@@ -213,7 +211,7 @@ describe('MaaS Governance Overview tab', () => {
 
       cy.step('Reopen Overview and verify the model is Ready after reconciliation');
       maasGovernancePage.visit('overview');
-      overviewTabPage.findFilterInput('model').type(modelName);
+      overviewTabPage.filterByTypeahead('model', modelName, modelName);
       overviewRow.findModelPhase().should('contain.text', PhaseStatus.READY);
 
       cy.step('Expand the model row and verify the subscription details');
@@ -283,18 +281,10 @@ describe('MaaS Governance Overview tab', () => {
       overviewTabPage.findTable().should('exist');
 
       cy.step('Verify the filter dropdown is displayed');
-      overviewTabPage.findFilterDropdownButton().click();
-      overviewTabPage.findFilterDropdownItem('project').click();
-      overviewTabPage.findFilterInput('project').type(projectName);
-      overviewTabPage.findFilterDropdownButton().click();
-      overviewTabPage.findFilterDropdownItem('groupName').click();
-      overviewTabPage.findFilterInput('group').type(subscriptionGroups[0]);
-      overviewTabPage.findFilterDropdownButton().click();
-      overviewTabPage.findFilterDropdownItem('subscriptionName').click();
-      overviewTabPage.findFilterInput('subscription').type(subscriptionName);
-      overviewTabPage.findFilterDropdownButton().click();
-      overviewTabPage.findFilterDropdownItem('authPolicyName').click();
-      overviewTabPage.findFilterInput('policy').type(policyName);
+      overviewTabPage.filterByTypeahead('project', projectName, projectName);
+      overviewTabPage.filterByTypeahead('group', subscriptionGroups[0], subscriptionGroups[0]);
+      overviewTabPage.filterByTypeahead('subscription', subscriptionName, subscriptionName);
+      overviewTabPage.filterByTypeahead('policy', policyName, policyName);
       overviewTabPage.findModelRows().should('have.length', 1);
 
       cy.step('Verify the link on policy name navigates to the policy details page');

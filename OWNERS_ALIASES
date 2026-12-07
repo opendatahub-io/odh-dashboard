@@ -254,23 +254,6 @@ aliases:
     - jesuino
     - bobbravo2
 
-  # NIM / Ecosystem Engineering
-  # (2026-11-19) External Contributors
-  nim-serving-approvers:
-    - TomerFi
-    - TheiaSurette
-    - trujillm
-    - mtalvi
-    - xieshenzh
-    - swati-kale
-  nim-serving-reviewers:
-    - TomerFi
-    - TheiaSurette
-    - trujillm
-    - mtalvi
-    - xieshenzh
-    - swati-kale
-
   # AutoRAG
   # (2026-11-19) Purple Scrum
   autorag-approvers:
