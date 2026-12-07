@@ -148,10 +148,11 @@ func NewMaaSBFFClient(cfg MaaSBFFClientConfig) *MaaSBFFClient {
 func (c *MaaSBFFClient) ListSubscriptions(ctx context.Context) ([]models.MaaSSubscription, error) {
 	var response struct {
 		Data *[]struct {
-			Name        string `json:"subscription_id_header"`
-			DisplayName string `json:"display_name"`
-			Description string `json:"subscription_description"`
-			Priority    *int32 `json:"priority"`
+			Name              string `json:"subscription_id_header"`
+			DisplayName       string `json:"display_name"`
+			Description       string `json:"subscription_description"`
+			Priority          *int32 `json:"priority"`
+			InferencePriority *int32 `json:"inference_priority"`
 		} `json:"data"`
 	}
 	if err := c.doJSON(ctx, http.MethodGet, "/subscriptions", nil, nil, &response); err != nil {
@@ -169,6 +170,8 @@ func (c *MaaSBFFClient) ListSubscriptions(ctx context.Context) ([]models.MaaSSub
 		priority := int32(0)
 		if item.Priority != nil {
 			priority = *item.Priority
+		} else if item.InferencePriority != nil {
+			priority = *item.InferencePriority
 		}
 		result = append(result, models.MaaSSubscription{
 			Name:        strings.TrimSpace(item.Name),

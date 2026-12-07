@@ -81,12 +81,35 @@ func TestK8sClientListsStoredResourcesAndAssignsFreshVersions(t *testing.T) {
 	if created.GetResourceVersion() == "provided-by-fixture" || created.GetResourceVersion() == "" {
 		t.Fatalf("create preserved invalid resourceVersion %q", created.GetResourceVersion())
 	}
+	if created.GetUID() == "" {
+		t.Fatal("created resource has no UID")
+	}
+	createdUID := created.GetUID()
 	list, err := client.ListResources(ctx, gvr, "ns")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(list.Items) != 1 || list.Items[0].GetName() != "stored" {
 		t.Fatalf("stored resource list = %#v, want stored ConfigMap", list.Items)
+	}
+	if list.Items[0].GetUID() != createdUID {
+		t.Fatalf("listed resource UID = %q, want %q", list.Items[0].GetUID(), createdUID)
+	}
+	if err := client.DeleteResourceWithResourceVersion(
+		ctx,
+		gvr,
+		"ns",
+		"stored",
+		created.GetResourceVersion(),
+	); err != nil {
+		t.Fatal(err)
+	}
+	recreated, err := client.CreateResource(ctx, gvr, "ns", object)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if recreated.GetUID() == createdUID {
+		t.Fatalf("recreated resource reused UID %q", createdUID)
 	}
 }
 
@@ -181,6 +204,38 @@ func TestK8sClientRejectsInvalidSecretDataWithoutReplacingReadableState(t *testi
 	}
 	if string(secret.Data["key"]) != "valid" {
 		t.Fatalf("stored Secret data = %q, want original readable value", secret.Data["key"])
+	}
+}
+
+func TestK8sClientRejectsMalformedSecretDataBeforeStringDataNormalization(t *testing.T) {
+	client := &K8sClient{}
+	ctx := context.Background()
+	created, err := client.CreateResource(ctx, fakeSecretGVR, "ns", &unstructured.Unstructured{Object: map[string]interface{}{
+		"metadata": map[string]interface{}{"name": "secret"},
+		"data":     map[string]interface{}{"existing": "dmFsaWQ="},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = client.PatchResource(
+		ctx,
+		fakeSecretGVR,
+		"ns",
+		"secret",
+		types.MergePatchType,
+		[]byte(`{"metadata":{"resourceVersion":"`+created.GetResourceVersion()+`"},"data":{"malformed":42},"stringData":{"other":"value"}}`),
+	)
+	if err == nil {
+		t.Fatal("malformed Secret data patch unexpectedly succeeded")
+	}
+
+	secret, err := client.GetSecret(ctx, "ns", "secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(secret.Data["existing"]) != "valid" || len(secret.Data) != 1 {
+		t.Fatalf("stored Secret data = %#v, want unchanged existing data", secret.Data)
 	}
 }
 

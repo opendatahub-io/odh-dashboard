@@ -607,6 +607,16 @@ func (r *SubscriptionMaaSService) PrepareSubscriptionSecret(
 				"secret_name", rotation.SecretName,
 				"error", verifyErr,
 			)
+			// The write may have succeeded even though both the write response
+			// and verification read were inconclusive. Preserve the key and
+			// snapshot so the next request can reconcile the Secret before
+			// revoking anything.
+			r.markRollbackPendingWithFreshContext(ctx, rotation)
+			return nil, fmt.Errorf(
+				"%w: generated MaaS Secret write outcome is unknown: %v",
+				ErrMaaSLifecycleRecoveryPending,
+				err,
+			)
 		}
 		r.revokePreparedKeyAfterFailure(ctx, rotation, key.ID)
 		return nil, fmt.Errorf("failed to store generated MaaS Secret: %w", err)
@@ -874,6 +884,9 @@ func (r *SubscriptionMaaSService) readLifecycleJournal(
 	if err := json.Unmarshal([]byte(rawJournal), &journal); err != nil {
 		return nil, fmt.Errorf("invalid MaaS lifecycle journal: %w", err)
 	}
+	if err := validateLifecycleJournal(journal, namespace); err != nil {
+		return nil, err
+	}
 	return &journal, nil
 }
 
@@ -913,6 +926,9 @@ func (r *SubscriptionMaaSService) updateLifecycleJournal(
 			}
 		}
 		mutate(journal)
+		if err := validateLifecycleJournal(*journal, namespace); err != nil {
+			return err
+		}
 		payload, err := json.Marshal(journal)
 		if err != nil {
 			return err
@@ -992,6 +1008,69 @@ func (r *SubscriptionMaaSService) updateLifecycleJournal(
 		}
 	}
 	return lastErr
+}
+
+// validateLifecycleJournal provides defense in depth for the user-writable
+// coordination record. It binds replay targets to the request namespace and
+// AutoRAG's deterministic resource names before any lifecycle mutation. Key
+// provenance still requires the protected journal design tracked separately.
+func validateLifecycleJournal(journal maasLifecycleJournal, namespace string) error {
+	for _, record := range journal.Records {
+		if record.Namespace != namespace || strings.TrimSpace(record.Namespace) == "" {
+			return fmt.Errorf(
+				"%w: lifecycle record namespace %q does not match %q",
+				ErrMaaSLifecycleRecoveryPending,
+				record.Namespace,
+				namespace,
+			)
+		}
+		if strings.TrimSpace(record.SubscriptionName) == "" {
+			return fmt.Errorf("%w: lifecycle record subscription is empty", ErrMaaSLifecycleRecoveryPending)
+		}
+		if record.SubscriptionName != strings.TrimSpace(record.SubscriptionName) {
+			return fmt.Errorf(
+				"%w: lifecycle record subscription has surrounding whitespace",
+				ErrMaaSLifecycleRecoveryPending,
+			)
+		}
+		if record.SecretName != SubscriptionSecretName(record.SubscriptionName) {
+			return fmt.Errorf(
+				"%w: lifecycle record Secret %q is not the generated Secret for subscription %q",
+				ErrMaaSLifecycleRecoveryPending,
+				record.SecretName,
+				record.SubscriptionName,
+			)
+		}
+		if strings.TrimSpace(record.NewKeyID) == "" {
+			return fmt.Errorf("%w: lifecycle record key ID is empty", ErrMaaSLifecycleRecoveryPending)
+		}
+		switch record.State {
+		case maasLifecycleStatePendingRevocation, maasLifecycleStateRollback:
+		case maasLifecycleStateSnapshotCleanup:
+			if record.SnapshotName == "" {
+				return fmt.Errorf(
+					"%w: snapshot-cleanup record has no snapshot",
+					ErrMaaSLifecycleRecoveryPending,
+				)
+			}
+		default:
+			return fmt.Errorf(
+				"%w: lifecycle record state %q is unknown",
+				ErrMaaSLifecycleRecoveryPending,
+				record.State,
+			)
+		}
+		if record.SnapshotName != "" &&
+			record.SnapshotName != SubscriptionRollbackSnapshotName(record.SubscriptionName) {
+			return fmt.Errorf(
+				"%w: lifecycle record snapshot %q is not the generated snapshot for subscription %q",
+				ErrMaaSLifecycleRecoveryPending,
+				record.SnapshotName,
+				record.SubscriptionName,
+			)
+		}
+	}
+	return nil
 }
 
 func isLifecycleJournalWriteRetryable(err error) bool {
@@ -1578,7 +1657,9 @@ func (r *SubscriptionMaaSService) revokeRolledBackKey(
 	}
 	if err := r.maasBFFClient.RevokeAPIKey(ctx, rotation.NewKeyID); err != nil {
 		r.logger.Warn("failed to revoke new MaaS subscription key during rollback", "secret_name", rotation.SecretName)
-		r.appendPendingLifecycleRecord(ctx, rotation, rotation.NewKeyID)
+		recoveryCtx, cancel := maasCleanupContext(ctx)
+		defer cancel()
+		r.appendPendingLifecycleRecord(recoveryCtx, rotation, rotation.NewKeyID)
 		return
 	}
 	r.updateKeyLifecycleAnnotation(ctx, rotation, rotation.NewKeyID, true)

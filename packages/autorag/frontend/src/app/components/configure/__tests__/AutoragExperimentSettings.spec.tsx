@@ -1291,6 +1291,49 @@ describe('AutoragExperimentSettings', () => {
       expect(latestForm.getValues('maas_subscription')).toBe('enterprise');
     });
 
+    it('should not select a cached subscription after a failed lookup', async () => {
+      const user = userEvent.setup();
+      renderComponent(
+        {
+          namespace: 'test-namespace',
+          subscriptions: [
+            {
+              name: 'enterprise',
+              displayName: 'Enterprise subscription',
+              priority: 10,
+              secretName: 'autorag-maas-enterprise-a1b2c3d4',
+            },
+          ],
+          subscriptionsLoaded: true,
+          subscriptionsError: new Error('subscriptions unavailable'),
+          connectionsLoaded: true,
+          models: [
+            { id: 'generation-model', ready: true },
+            { id: 'embedding-model', ready: true },
+          ],
+          modelsLoaded: true,
+        },
+        {
+          defaultValues: {
+            generation_models: ['generation-model'],
+            embedding_models: ['embedding-model'],
+          },
+        },
+      );
+
+      await user.click(screen.getByTestId('autorag-model-access-select'));
+      const option = screen.getByTestId('autorag-subscription-option-enterprise');
+      const optionButton = option.querySelector('button');
+      expect(optionButton).toBeDisabled();
+      await user.click(optionButton ?? option);
+
+      expect(screen.getByTestId('autorag-model-access-select')).toHaveTextContent(
+        'Select a subscription or connection',
+      );
+      expect(screen.getByTestId('experiment-settings-save')).toBeDisabled();
+      expect(latestForm.getValues('maas_subscription')).toBe('');
+    });
+
     it('should restore a generated Secret from a successful subscription lookup', async () => {
       renderComponent(
         {

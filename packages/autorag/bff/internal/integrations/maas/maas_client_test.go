@@ -748,6 +748,26 @@ func TestMaaSBFFClientSubscriptionAndModelRequests(t *testing.T) {
 	assert.Equal(t, "user-token", requests[1].header)
 }
 
+func TestMaaSBFFClientUsesInferencePriorityWhenPriorityIsAbsent(t *testing.T) {
+	client := NewMaaSBFFClient(MaaSBFFClientConfig{
+		HTTPClient: &http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+			assert.Equal(t, "/api/v1/subscriptions", request.URL.Path)
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Body: io.NopCloser(strings.NewReader(
+					`{"data":[{"subscription_id_header":"enterprise","inference_priority":7}]}`,
+				)),
+				Header: make(http.Header),
+			}, nil
+		})},
+	})
+
+	subscriptions, err := client.ListSubscriptions(bffClientTestContext())
+	require.NoError(t, err)
+	require.Len(t, subscriptions, 1)
+	assert.Equal(t, int32(7), subscriptions[0].Priority)
+}
+
 func TestMaaSBFFClientRejectsMissingDiscoveryEnvelopes(t *testing.T) {
 	tests := []struct {
 		name string

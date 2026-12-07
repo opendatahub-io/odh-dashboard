@@ -171,6 +171,10 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
     () => manualSecrets.filter((secret) => secret.generatedBy !== 'autorag'),
     [manualSecrets],
   );
+  const subscriptionsReady =
+    !subscriptionsLoading &&
+    !subscriptionsError &&
+    (subscriptionsLoaded || subscriptions.length > 0);
 
   const unavailableGeneratedSources = React.useMemo<MaaSSubscriptionSource[]>(() => {
     const sources = new Map<string, MaaSSubscriptionSource>();
@@ -244,10 +248,6 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
     const values = getValues();
     const persistedSubscriptionName = values.maas_subscription.trim();
     const persistedSecretName = values.maas_secret_name.trim();
-    const subscriptionsReady =
-      !subscriptionsLoading &&
-      !subscriptionsError &&
-      (subscriptionsLoaded || subscriptions.length > 0);
     const connectionsReady =
       !connectionsLoading && !connectionsError && (connectionsLoaded || manualSecrets.length > 0);
     let currentSource: MaaSModelAccessSource | undefined;
@@ -320,6 +320,7 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
     subscriptionsLoaded,
     subscriptionsError,
     subscriptionsLoading,
+    subscriptionsReady,
     connectionsLoaded,
     connectionsError,
     connectionsLoading,
@@ -347,10 +348,10 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
   const sourceIsMissingFromAccessList =
     Boolean(activeSource) &&
     ((activeSource?.kind === 'subscription' &&
-      subscriptionsLoaded &&
-      !subscriptionsLoading &&
-      !subscriptionsError &&
-      !subscriptions.some((subscription) => subscription.name === activeSource.name)) ||
+      (subscriptionsLoading ||
+        Boolean(subscriptionsError) ||
+        ((subscriptionsLoaded || subscriptions.length > 0) &&
+          !subscriptions.some((subscription) => subscription.name === activeSource.name)))) ||
       (activeSource?.kind === 'secret' &&
         connectionsLoaded &&
         !connectionsLoading &&
@@ -391,6 +392,11 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
   };
 
   const commitSource = (option: MaaSModelAccessSource) => {
+    // Cached subscription options remain visible during a failed refresh, but
+    // cannot be selected until the current access list succeeds.
+    if (option.kind === 'subscription' && !subscriptionsReady) {
+      return;
+    }
     // Product decision: an explicit source choice takes precedence over any persisted-source
     // restoration that may finish asynchronously after the user makes the choice.
     sourceInitializedRef.current = true;
@@ -558,9 +564,9 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
                           <SelectOption
                             key={`subscription:${subscription.name}`}
                             value={`subscription:${subscription.name}`}
-                            isDisabled={subscription.unavailable}
+                            isDisabled={subscription.unavailable || !subscriptionsReady}
                             onClick={() => {
-                              if (!subscription.unavailable) {
+                              if (!subscription.unavailable && subscriptionsReady) {
                                 commitSource({
                                   kind: 'subscription',
                                   name: subscription.name,

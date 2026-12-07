@@ -106,6 +106,75 @@ func TestSubscriptionSecretName(t *testing.T) {
 	}
 }
 
+func TestValidateLifecycleJournalRejectsUntrustedTargets(t *testing.T) {
+	validRecord := maasLifecycleRecord{
+		Namespace:        "ns",
+		SubscriptionName: "enterprise",
+		SecretName:       SubscriptionSecretName("enterprise"),
+		NewKeyID:         "key-id",
+		SnapshotName:     SubscriptionRollbackSnapshotName("enterprise"),
+		State:            maasLifecycleStateRollback,
+	}
+	tests := []struct {
+		name   string
+		mutate func(*maasLifecycleRecord)
+	}{
+		{
+			name: "wrong namespace",
+			mutate: func(record *maasLifecycleRecord) {
+				record.Namespace = "other"
+			},
+		},
+		{
+			name: "wrong Secret",
+			mutate: func(record *maasLifecycleRecord) {
+				record.SecretName = "other-secret"
+			},
+		},
+		{
+			name: "missing key",
+			mutate: func(record *maasLifecycleRecord) {
+				record.NewKeyID = ""
+			},
+		},
+		{
+			name: "unknown state",
+			mutate: func(record *maasLifecycleRecord) {
+				record.State = "unknown"
+			},
+		},
+		{
+			name: "wrong snapshot",
+			mutate: func(record *maasLifecycleRecord) {
+				record.SnapshotName = "other-snapshot"
+			},
+		},
+		{
+			name: "snapshot cleanup without snapshot",
+			mutate: func(record *maasLifecycleRecord) {
+				record.State = maasLifecycleStateSnapshotCleanup
+				record.SnapshotName = ""
+			},
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			record := validRecord
+			test.mutate(&record)
+			err := validateLifecycleJournal(
+				maasLifecycleJournal{Records: []maasLifecycleRecord{record}},
+				"ns",
+			)
+			require.ErrorIs(t, err, ErrMaaSLifecycleRecoveryPending)
+		})
+	}
+
+	require.NoError(
+		t,
+		validateLifecycleJournal(maasLifecycleJournal{Records: []maasLifecycleRecord{validRecord}}, "ns"),
+	)
+}
+
 func TestListSubscriptionsSortsByPriorityAndStableName(t *testing.T) {
 	repo := NewMaaSRepositoryWithBFF(
 		slog.Default(),
@@ -193,6 +262,85 @@ func TestPrepareSubscriptionSecretCreatesRegularKeyAndSecret(t *testing.T) {
 	assert.Equal(t, "https://maas.apps.example.com:443", stringData["MAAS_BASE_URL"])
 	assert.Equal(t, "new-key", stringData["MAAS_API_KEY"])
 	repo.FinalizeSubscriptionSecret(context.Background(), rotation)
+}
+
+func TestPrepareSubscriptionSecretRetainsKeyWhenSecretWriteVerificationIsIndeterminate(t *testing.T) {
+	var (
+		journalObject *unstructured.Unstructured
+		secretReads   int
+		revokeCalls   []string
+		journalStates []string
+	)
+	k8s := &mockK8sService{
+		getSecretFn: func(context.Context, string, string) (*v1.Secret, error) {
+			secretReads++
+			if secretReads <= 2 {
+				return nil, kubernetes.ErrNotFound
+			}
+			return nil, errors.New("Secret read unavailable")
+		},
+		getResourceFn: func(_ context.Context, _ schema.GroupVersionResource, _, _ string) (*unstructured.Unstructured, error) {
+			if journalObject == nil {
+				return nil, nil
+			}
+			return journalObject.DeepCopy(), nil
+		},
+		createResourceFn: func(
+			_ context.Context,
+			gvr schema.GroupVersionResource,
+			_ string,
+			object *unstructured.Unstructured,
+		) (*unstructured.Unstructured, error) {
+			if gvr == configMapGVR {
+				journalObject = object.DeepCopy()
+				return object, nil
+			}
+			return nil, errors.New("Secret write response lost")
+		},
+		patchResourceFn: func(
+			_ context.Context,
+			_ schema.GroupVersionResource,
+			_,
+			_ string,
+			_ types.PatchType,
+			patchData []byte,
+		) (*unstructured.Unstructured, error) {
+			var patch map[string]interface{}
+			require.NoError(t, json.Unmarshal(patchData, &patch))
+			data, ok := patch["data"].(map[string]interface{})
+			require.True(t, ok)
+			raw, ok := data[maasLifecycleConfigMapDataKey].(string)
+			require.True(t, ok)
+			var journal maasLifecycleJournal
+			require.NoError(t, json.Unmarshal([]byte(raw), &journal))
+			for _, record := range journal.Records {
+				journalStates = append(journalStates, record.State)
+			}
+			return journalObject.DeepCopy(), nil
+		},
+	}
+	repo := NewMaaSRepositoryWithBFF(
+		slog.Default(),
+		&mockMaaSClient{},
+		k8s,
+		repositoryGatewayResolver{origin: maas.MaaSOrigin{Host: "maas.apps.example.com", Port: "443"}},
+		&mockMaaSBFFClient{
+			subscriptions: []models.MaaSSubscription{{Name: "enterprise"}},
+			createKeyFn: func(models.MaaSAPIKeyCreateRequest) (models.MaaSAPIKeyCreateResponse, error) {
+				return models.MaaSAPIKeyCreateResponse{ID: "new-key-id", Key: "new-key"}, nil
+			},
+			revokeKeyFn: func(id string) error {
+				revokeCalls = append(revokeCalls, id)
+				return nil
+			},
+		},
+	)
+
+	rotation, err := repo.PrepareSubscriptionSecret(context.Background(), "ns", "enterprise")
+	require.Nil(t, rotation)
+	require.ErrorIs(t, err, ErrMaaSLifecycleRecoveryPending)
+	assert.Empty(t, revokeCalls)
+	assert.Contains(t, journalStates, maasLifecycleStateRollback)
 }
 
 func TestPrepareSubscriptionSecretRejectsUnmarkedCollision(t *testing.T) {

@@ -256,7 +256,6 @@ function AutoragConfigure({
     Boolean(maasSubscriptionsQuery.isLoading) || Boolean(maasSubscriptionsQuery.isFetching);
   const connectionsLoading =
     Boolean(maasSecretsQuery.isLoading) || Boolean(maasSecretsQuery.isFetching);
-  const accessListsLoading = subscriptionsLoading || connectionsLoading;
   const manualAccessListReady =
     !connectionsLoading && !maasSecretsQuery.isError && Boolean(maasSecretsQuery.data);
   const subscriptionAccessListReady =
@@ -353,6 +352,10 @@ function AutoragConfigure({
         : {},
     [usableSourceForModels],
   );
+  const sourceMatchesCommitted =
+    Boolean(usableSourceForModels && committedMaaSSource) &&
+    usableSourceForModels?.kind === committedMaaSSource?.kind &&
+    usableSourceForModels?.name === committedMaaSSource?.name;
   const maasModelsQuery = useMaaSModelsQuery(namespace ?? '', maasSource);
   const maasModels = React.useMemo(
     () => maasModelsQuery.data?.models ?? [],
@@ -367,7 +370,7 @@ function AutoragConfigure({
   const notifiedAccessErrorRef = useRef<{ subscriptions?: string; connections?: string }>({});
   const notifiedReconfigureModelErrorRef = useRef<string>();
   const reconfigureBackgroundRequestRef = useRef<{ sourceKey: string; active: boolean }>();
-  const wasExperimentSettingsOpenRef = useRef(false);
+  const observedModelRequestRef = useRef<{ sourceKey?: string; isFetching: boolean }>();
 
   // Product decision: final background access-list failures use independent toasts after query
   // retries; successful empty lists remain neutral dropdown states.
@@ -414,23 +417,29 @@ function AutoragConfigure({
       return;
     }
     const sourceKey = usableSourceForModels ? JSON.stringify(maasSource) : undefined;
-    if (!isExperimentSettingsOpen && sourceKey) {
-      reconfigureBackgroundRequestRef.current = { sourceKey, active: true };
-    } else if (isExperimentSettingsOpen && !wasExperimentSettingsOpenRef.current) {
-      if (
-        !sourceKey ||
-        reconfigureBackgroundRequestRef.current?.sourceKey !== sourceKey ||
-        !maasModelsQuery.isFetching
-      ) {
-        reconfigureBackgroundRequestRef.current = undefined;
-      }
-    } else if (
-      isExperimentSettingsOpen &&
-      reconfigureBackgroundRequestRef.current?.sourceKey !== sourceKey
-    ) {
+    const previousRequest = observedModelRequestRef.current;
+    const sourceChanged = previousRequest?.sourceKey !== sourceKey;
+    const requestStarted =
+      Boolean(sourceKey) &&
+      maasModelsQuery.isFetching &&
+      (!previousRequest?.isFetching || sourceChanged);
+    const backgroundRequestPredatesObservation =
+      !previousRequest && Boolean(sourceKey) && !isExperimentSettingsOpen;
+
+    if (requestStarted || backgroundRequestPredatesObservation) {
+      // Capture the request origin at the fetch transition. Closing the tear
+      // sheet later must not reclassify an in-sheet retry as a background load.
+      reconfigureBackgroundRequestRef.current = {
+        sourceKey: sourceKey!,
+        active: !isExperimentSettingsOpen,
+      };
+    } else if (sourceChanged && !maasModelsQuery.isFetching) {
       reconfigureBackgroundRequestRef.current = undefined;
     }
-    wasExperimentSettingsOpenRef.current = isExperimentSettingsOpen;
+    observedModelRequestRef.current = {
+      sourceKey,
+      isFetching: maasModelsQuery.isFetching,
+    };
   }, [
     isExperimentSettingsOpen,
     isReconfigure,
@@ -523,10 +532,22 @@ function AutoragConfigure({
     () => new Set(maasModels.filter((model) => model.ready).map((model) => model.id)),
     [maasModels],
   );
+  const persistedGeneratedSecret = maasSecretName
+    ? maasSecretsQuery.data?.find(
+        (secret) => secret.name === maasSecretName && isGeneratedMaaSSecret(secret),
+      )
+    : undefined;
   const committedSourceUnavailable =
     committedMaaSSource?.kind === 'subscription' && committedMaaSSource.unavailable === true;
+  const reconfigureSourceAccessListsLoading =
+    maasSubscription !== ''
+      ? subscriptionsLoading
+      : maasSecretName !== ''
+        ? connectionsLoading ||
+          Boolean(persistedGeneratedSecret?.maasSubscription && subscriptionsLoading)
+        : false;
   const reconfigureSourceResolutionPending =
-    isReconfigure && !committedMaaSSource && accessListsLoading;
+    isReconfigure && !committedMaaSSource && reconfigureSourceAccessListsLoading;
   const reconfigureSourceResolutionFailed =
     isReconfigure &&
     !reconfigureSourceResolutionPending &&
@@ -545,13 +566,13 @@ function AutoragConfigure({
     hasValidSelectedModelPair && (!isReconfigure || (!maasModelsError && !maasModelsFetching));
 
   useEffect(() => {
-    if (!maasModelsLoaded) {
+    if (!maasModelsLoaded && (!isExperimentSettingsOpen || sourceMatchesCommitted)) {
       onMaaSModelsReady?.(false);
     }
-  }, [maasModelsLoaded, onMaaSModelsReady]);
+  }, [isExperimentSettingsOpen, maasModelsLoaded, onMaaSModelsReady, sourceMatchesCommitted]);
 
   useEffect(() => {
-    if (!maasModelsLoaded) {
+    if (!maasModelsLoaded || (isExperimentSettingsOpen && !sourceMatchesCommitted)) {
       return;
     }
 
@@ -596,6 +617,7 @@ function AutoragConfigure({
     availableReadyModelIds,
     notification,
     onMaaSModelsReady,
+    sourceMatchesCommitted,
     setValue,
   ]);
 
@@ -1477,7 +1499,9 @@ function AutoragConfigure({
                                       >
                                         <Content>
                                           {selectedGenerationModels.length
-                                            ? `${selectedGenerationModels.length} generation models`
+                                            ? `${selectedGenerationModels.length} generation model${
+                                                selectedGenerationModels.length === 1 ? '' : 's'
+                                              }`
                                             : 'No generation models selected'}
                                         </Content>
                                         {!!selectedGenerationModels.length && (
@@ -1692,7 +1716,13 @@ function AutoragConfigure({
         connectionsLoading={connectionsLoading}
         connectionsError={maasSecretsQuery.error}
         connectionsLoaded={Boolean(maasSecretsQuery.data)}
-        refreshManualSecrets={async () => (await maasSecretsQuery.refetch()).data}
+        refreshManualSecrets={async () => {
+          const result = await maasSecretsQuery.refetch();
+          if (result.isError) {
+            throw result.error;
+          }
+          return result.data;
+        }}
         refetchModels={() => maasModelsQuery.refetch()}
         source={maasPreviewSource}
         models={maasModels}

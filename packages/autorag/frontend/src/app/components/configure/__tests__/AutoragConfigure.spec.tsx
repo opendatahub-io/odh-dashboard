@@ -1906,7 +1906,7 @@ describe('AutoragConfigure', () => {
       );
 
       await waitFor(() => {
-        expect(screen.getByText('1 generation models')).toBeInTheDocument();
+        expect(screen.getByText('1 generation model')).toBeInTheDocument();
         expect(screen.getByText('1 embedding models')).toBeInTheDocument();
       });
 
@@ -1921,7 +1921,7 @@ describe('AutoragConfigure', () => {
       fireEvent.click(screen.getByTestId('preset-radio-balanced'));
 
       await waitFor(() => {
-        expect(screen.getByText('1 generation models')).toBeInTheDocument();
+        expect(screen.getByText('1 generation model')).toBeInTheDocument();
       });
       expect(onMaaSModelsReady).toHaveBeenLastCalledWith(false);
       expect(mockNotificationError).not.toHaveBeenCalled();
@@ -2119,7 +2119,7 @@ describe('AutoragConfigure', () => {
       );
 
       await waitFor(() => {
-        expect(screen.getByText('1 generation models')).toBeInTheDocument();
+        expect(screen.getByText('1 generation model')).toBeInTheDocument();
         expect(screen.getByText('1 embedding models')).toBeInTheDocument();
       });
       expect(screen.queryByTestId('maas-models-loading')).not.toBeInTheDocument();
@@ -2520,7 +2520,7 @@ describe('AutoragConfigure', () => {
       // Assert the exact retained model IDs (not just counts) so a regression that
       // swaps the selection for a same-sized set of different models (e.g.
       // llm-model-1 -> llm-model-2) is caught rather than passing on count alone.
-      expect(screen.getByText(/1 generation models/)).toBeInTheDocument();
+      expect(screen.getByText(/1 generation model/)).toBeInTheDocument();
       expect(screen.getByText(/1 embedding models/)).toBeInTheDocument();
       expect(screen.queryByTestId('selected-models-warning')).not.toBeInTheDocument();
       expect(getLatestFormValues().generation_models).toEqual(['llm-model-1']);

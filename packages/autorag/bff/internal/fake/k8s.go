@@ -8,6 +8,7 @@ import (
 	"sort"
 	"sync"
 
+	"github.com/google/uuid"
 	kubernetes "github.com/opendatahub-io/odh-dashboard/packages/autox-core/services/kubernetes"
 	v1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -361,6 +362,7 @@ func (c *K8sClient) CreateResource(
 		}
 	}
 	created.SetResourceVersion(c.nextResourceVersion())
+	created.SetUID(types.UID(uuid.New().String()))
 	c.resources[key] = created
 	return created.DeepCopy(), nil
 }
@@ -622,7 +624,10 @@ func normalizeFakeSecret(gvr schema.GroupVersionResource, object *unstructured.U
 	if err != nil || !found {
 		return
 	}
-	data, _, _ := unstructured.NestedStringMap(object.Object, "data")
+	data, _, dataErr := unstructured.NestedStringMap(object.Object, "data")
+	if dataErr != nil {
+		return
+	}
 	if data == nil {
 		data = make(map[string]string, len(stringData))
 	}
