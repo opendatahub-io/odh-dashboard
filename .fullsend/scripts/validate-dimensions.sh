@@ -25,7 +25,7 @@ jq -e 'type == "array" and length > 0 and all(.[]; type == "string" and . != "")
 jq -e '(.dimensions | type == "array" and length > 0) and all(.dimensions[]; type == "object")' \
   "${REGISTRY}" >/dev/null || fail "dimensions must be a non-empty array of objects"
 
-jq -e 'all(.dimensions[]; .id | type == "string" and test("^[a-z0-9][a-z0-9-]{0,63}$"))' \
+jq -e 'all(.dimensions[]; .id | type == "string" and test("^[a-z0-9][a-z0-9-]{0,63}\\z"))' \
   "${REGISTRY}" >/dev/null || fail "every row needs an id of lowercase letters, digits and hyphens"
 
 jq -e '([.dimensions[].id] | length) == ([.dimensions[].id] | unique | length)' \
@@ -42,10 +42,10 @@ jq -e '
     (.checks | type == "array" and length > 0) and
     all(.checks[];
       (type == "object") and
-      ((.id // "") | type == "string" and length > 0) and
+      ((.id // "") | type == "string" and test("^[a-z0-9][a-z0-9-]{0,63}\\z")) and
       ((.label // "") | type == "string" and length > 0)) and
     ((.checks | map(.id) | unique | length) == (.checks | length)))
-' "${REGISTRY}" >/dev/null || fail "checks[] is only valid on check:* rows and must be a non-empty array of unique {id,label} objects"
+' "${REGISTRY}" >/dev/null || fail "checks[] is only valid on check:* rows: a non-empty array of unique {id,label} objects, and ids must be canonical lowercase letters, digits and hyphens"
 
 if ! jq -e '
   ([.dimensions[].id]) as $dims |

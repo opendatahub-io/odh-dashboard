@@ -115,15 +115,14 @@ How to treat them:
   when visual proof is claimed, record
   `Could not verify image evidence: <reason or limitation>` rather than
   reading it as "the author attached nothing more".
-- A missing image is absent proof (⚠️). An image offered as the proof for this
-  change that does not show it is ❌ only when no other accepted artifact or
-  committed test already shows the change; an extra image that does not show
-  the change beside accepted proof is not ❌ — do not credit it, and record it
-  as a limitation when it was offered as proof. An attached image that cannot
-  be inspected is `could-not-verify` only when the triage class needs it and no
-  accepted artifact or committed test already satisfies that class; otherwise
-  keep the accepted artifact's status and record the unreadable image as a
-  limitation. Say which case applies.
+- Score the artifact set in the skill's order and stop at the first rule that
+  applies: accepted proof that shows the change (✅); else an unreadable
+  artifact the class could use (`could-not-verify` — defer, do not fail); else
+  offered proof that does not show the change (❌); else absent proof (⚠️). An
+  extra image that does not show the change, or cannot be inspected, is not ❌
+  or `could-not-verify` when another accepted artifact or committed test
+  already satisfies the class — do not credit it, and record it as a
+  limitation when it was offered as proof. Say which case applies.
 
 ## Ground rules
 

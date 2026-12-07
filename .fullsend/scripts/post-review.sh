@@ -157,7 +157,6 @@ UNCHALLENGED_CATEGORIES = frozenset({
     "sub-agent-failure", "protected-path", "provenance-warning", "scope-authorization-implicit",
 })
 CHALLENGER_FAILURE_PREFIX = "The challenger sub-agent did not return findings:"
-IMAGE_LIMIT_PREFIX = "Could not verify image evidence:"
 CHANGE_SUMMARY_MAX = 500
 NO_CHANGE_SUMMARY = "No change summary was recorded for this run."
 FINDING_ID_RE = re.compile(r"f_[A-Za-z0-9]+")
@@ -179,13 +178,15 @@ def text(value):
     return value.strip() if isinstance(value, str) and value.strip() else ""
 
 
-def escape_link_syntax(value):
-    """Escape backslashes and brackets so Markdown renders them literally.
+def diagnostic_check_id(value):
+    """An untrusted check id for a host diagnostic, as one literal code span.
 
-    Mirrors the transform's escaper; this program is a separate heredoc and
-    cannot share it. Model-authored ids reach the host's diagnostic notes, so
-    they must not become links there."""
-    return value.replace("\\", "\\\\").replace("[", "\\[").replace("]", "\\]")
+    The id is model-authored. A bare URL would autolink and bracketed text
+    would become a link, so it renders as inline code; backticks are
+    neutralized so the value cannot break out of the span, and whitespace is
+    flattened to keep it on one line."""
+    flat = " ".join(str(value or "").split()).replace("`", "'")
+    return f"`{flat}`"
 
 
 def positive_int(value):
@@ -816,13 +817,11 @@ def normalize(result_path, side_dir, manifest_path, transcripts_dir):
                     owned.append(check)
                 else:
                     notes.append(
-                        f"{label} returned check id '{escape_link_syntax(check['id'])}', which "
+                        f"{label} returned check id {diagnostic_check_id(check['id'])}, which "
                         "is not one of its declared checks; the row was dropped.")
             returned = owned
             if returned:
                 reported.add(row["id"])
-                for check in returned:
-                    notes += [d for d in check.get("details", []) if d.startswith(IMAGE_LIMIT_PREFIX)]
                 check_ids[row["id"]] = [check["id"] for check in returned]
                 checks.extend(returned)
             else:
@@ -1162,6 +1161,10 @@ for _dim_id, _entry in DIMENSION_REGISTRY.items():
     for _check_id, _check_label in _entry.get("checks") or []:
         CHECK_REGISTRY.setdefault(_check_id, {"label": _check_label, "owner": _dim_id})
 
+# Image-limitation details the personas write; collected from the retained rows
+# after reconciliation (see reconcile_readiness_checks).
+IMAGE_LIMIT_PREFIX = "Could not verify image evidence:"
+
 def dimension_label(dim_id):
     """Human-facing name for a registry id or declared sub-check id."""
     if not isinstance(dim_id, str) or not dim_id:
@@ -1407,7 +1410,7 @@ def reconcile_readiness_checks(result, producers, ran_ids, inspected):
             if first.get("status") == row.get("status"):
                 add_limit(
                     inspected,
-                    f"Dropped a duplicate readiness check row for '{label_text(check_id)}'.",
+                    f"Dropped a duplicate readiness check row for {diagnostic_check_id(check_id)}.",
                 )
                 continue
             # Two rows for one check disagree. Neither order can be trusted,
@@ -1415,7 +1418,7 @@ def reconcile_readiness_checks(result, producers, ran_ids, inspected):
             # is not a duplicate and still gates as fail.
             first["status"] = "could-not-verify"
             first["summary"] = (
-                f"Conflicting duplicate readiness check rows for '{label_text(check_id)}'; "
+                f"Conflicting duplicate readiness check rows for {diagnostic_check_id(check_id)}; "
                 "the check could not be verified."
             )
             # Neither row's proof can be trusted once the statuses disagree, so
@@ -1424,14 +1427,14 @@ def reconcile_readiness_checks(result, producers, ran_ids, inspected):
             first.pop("details", None)
             add_limit(
                 inspected,
-                f"Conflicting duplicate statuses for '{label_text(check_id)}' were "
+                f"Conflicting duplicate statuses for {diagnostic_check_id(check_id)} were "
                 "floored to could-not-verify.",
             )
             continue
         if check_id in reject_self_id:
             add_limit(
                 inspected,
-                f"Dropped a readiness row '{label_text(check_id)}' that used a producer "
+                f"Dropped a readiness row {diagnostic_check_id(check_id)} that used a producer "
                 "id instead of one of its declared sub-check ids.",
             )
             rejected_aggregate.setdefault(check_id, row)
@@ -1439,7 +1442,7 @@ def reconcile_readiness_checks(result, producers, ran_ids, inspected):
         if registry_loaded and check_owner(check_id) is None:
             add_limit(
                 inspected,
-                f"Dropped a readiness row with undeclared check id '{label_text(check_id)}'.",
+                f"Dropped a readiness row with undeclared check id {diagnostic_check_id(check_id)}.",
             )
             continue
         positions[check_id] = len(kept)
@@ -1485,8 +1488,8 @@ def reconcile_readiness_checks(result, producers, ran_ids, inspected):
             if check_id not in declared:
                 add_limit(
                     inspected,
-                    f"result.producers.check_ids records '{label_text(check_id)}' for "
-                    f"'{label_text(name)}', which is not one of its declared checks.",
+                    f"result.producers.check_ids records {diagnostic_check_id(check_id)} for "
+                    f"{diagnostic_check_id(name)}, which is not one of its declared checks.",
                 )
 
     # Sub-checks count as run only through the ledger of a producer that ran:
@@ -1516,12 +1519,12 @@ def reconcile_readiness_checks(result, producers, ran_ids, inspected):
         if owner is None:
             row["status"] = "could-not-verify"
             row["summary"] = (
-                f"Check id '{label_text(check_id)}' is not declared by any check producer in "
+                f"Check id {diagnostic_check_id(check_id)} is not declared by any check producer in "
                 f"dimensions.json, so the reported status ({prior}) is not a completed check."
             )
             add_limit(
                 inspected,
-                f"Undeclared readiness check id '{label_text(check_id)}' was floored to could-not-verify.",
+                f"Undeclared readiness check id {diagnostic_check_id(check_id)} was floored to could-not-verify.",
             )
             continue
         if row.get("status") == "could-not-verify":
@@ -1552,6 +1555,16 @@ def reconcile_readiness_checks(result, producers, ran_ids, inspected):
         return (producer_index, declared_index, index)
 
     kept = [row for _, row in sorted(enumerate(kept), key=sort_key)]
+
+    # Image-evidence limits belong to the retained rows: a dropped duplicate or
+    # a conflicting row has no trustworthy details, so the notes are collected
+    # here, after reconciliation, rather than from the pre-reconciliation side
+    # file where a discarded row's limitation would still reach the audit.
+    for row in kept:
+        for detail in row.get("details") or []:
+            if isinstance(detail, str) and detail.startswith(IMAGE_LIMIT_PREFIX):
+                add_limit(inspected, detail)
+
     if kept or "checks" in result:
         result["checks"] = kept
 
@@ -2010,6 +2023,17 @@ def prose_bullet_lines(items):
         lines.append(f"- {first}")
         lines.extend(f"  {cont}" if cont.strip() else "" for cont in rest)
     return lines
+
+def diagnostic_check_id(value):
+    """An untrusted check id for a host diagnostic, as one literal code span.
+
+    Ids come from the registry or the model. A bare URL would autolink and
+    bracketed text would become a link, so the value renders as inline code;
+    backticks are neutralized so it cannot break out of the span, and
+    whitespace is flattened to keep it on one line."""
+    flat = " ".join(str(value or "").split()).replace("`", "'")
+    return f"`{flat}`"
+
 
 def label_text(text):
     """Registry label or id as literal Markdown.
@@ -4187,6 +4211,31 @@ COUNTS
     fi
   done
 
+  # Image limitations belong to the retained rows: a conflicting duplicate's
+  # details are cleared, so its image note must not reach the evidence audit.
+  printf '%s' "{${common},\"findings\":[],\"checks\":[{\"id\":\"test-impact-automation\",\"status\":\"pass\",\"summary\":\"Units cover the change.\"},{\"id\":\"test-impact-efficiency\",\"status\":\"pass\",\"summary\":\"Efficient tier.\"},{\"id\":\"test-impact-evidence\",\"status\":\"pass\",\"summary\":\"Evidence covers the change.\"},{\"id\":\"test-impact-visual\",\"status\":\"pass\",\"summary\":\"Screenshot shows the change.\",\"details\":[\"Could not verify image evidence: the second screenshot was not available.\"]},{\"id\":\"test-impact-visual\",\"status\":\"fail\",\"summary\":\"Screenshot shows the old layout.\"}],\"producers\":{\"dispatched\":[\"test-impact-review\"],\"adapters\":[],\"skipped\":[],\"returned\":[\"test-impact-review\"],\"raised\":{},\"check_ids\":{\"test-impact-review\":[\"test-impact-automation\",\"test-impact-efficiency\",\"test-impact-evidence\",\"test-impact-visual\"]},\"challenger\":{\"status\":\"skipped\",\"reason\":\"no findings to adjudicate\"}}}" > "${tmp}/multi-check-conflict-image.json"
+  transform_review_result "${tmp}/multi-check-conflict-image.json" > "${tmp}/multi-check-conflict-image-out.json"
+  if ! jq -e '.action == "comment" and ([.checks[] | select(.id == "test-impact-visual") | .status] == ["could-not-verify"])' "${tmp}/multi-check-conflict-image-out.json" >/dev/null; then
+    echo "FAIL multi-check-conflict-image: expected the conflicting visual row to be could-not-verify" >&2
+    fail=1
+  elif jq -e '(.inspected.could_not_verify // []) | any(.[]; contains("second screenshot was not available"))' "${tmp}/multi-check-conflict-image-out.json" >/dev/null; then
+    echo "FAIL multi-check-conflict-image: a discarded row's image limitation reached the audit" >&2
+    fail=1
+  else
+    echo "PASS a discarded row's image limitation stays out of the evidence audit"
+  fi
+
+  # A retained row's image limitation is still published, proving the notes are
+  # collected from the reconciled rows rather than dropped altogether.
+  printf '%s' "{${common},\"findings\":[],\"checks\":[{\"id\":\"test-impact-automation\",\"status\":\"pass\",\"summary\":\"Units cover the change.\"},{\"id\":\"test-impact-efficiency\",\"status\":\"pass\",\"summary\":\"Efficient tier.\"},{\"id\":\"test-impact-evidence\",\"status\":\"pass\",\"summary\":\"Evidence covers the change.\"},{\"id\":\"test-impact-visual\",\"status\":\"pass\",\"summary\":\"Screenshot shows the change.\",\"details\":[\"Could not verify image evidence: the recording was not inspectable.\"]}],\"producers\":{\"dispatched\":[\"test-impact-review\"],\"adapters\":[],\"skipped\":[],\"returned\":[\"test-impact-review\"],\"raised\":{},\"check_ids\":{\"test-impact-review\":[\"test-impact-automation\",\"test-impact-efficiency\",\"test-impact-evidence\",\"test-impact-visual\"]},\"challenger\":{\"status\":\"skipped\",\"reason\":\"no findings to adjudicate\"}}}" > "${tmp}/multi-check-retained-image.json"
+  transform_review_result "${tmp}/multi-check-retained-image.json" > "${tmp}/multi-check-retained-image-out.json"
+  if ! jq -e '.action == "approve" and ((.inspected.could_not_verify // []) | index("Could not verify image evidence: the recording was not inspectable."))' "${tmp}/multi-check-retained-image-out.json" >/dev/null; then
+    echo "FAIL multi-check-retained-image: a retained row's image limitation was not recorded" >&2
+    fail=1
+  else
+    echo "PASS a retained row's image limitation is recorded from the reconciled row"
+  fi
+
   # A single valid failing row is not a duplicate and must still gate.
   printf '%s' "{${common},\"findings\":[],\"checks\":[{\"id\":\"test-impact-efficiency\",\"status\":\"pass\",\"summary\":\"Efficient tier.\"},{\"id\":\"test-impact-visual\",\"status\":\"pass\",\"summary\":\"Screenshot shows the changed surface.\"},{\"id\":\"test-impact-evidence\",\"status\":\"pass\",\"summary\":\"Evidence covers the change.\"},{\"id\":\"test-impact-automation\",\"status\":\"fail\",\"summary\":\"No automated coverage.\"}],\"producers\":{\"dispatched\":[\"test-impact-review\"],\"adapters\":[],\"skipped\":[],\"returned\":[\"test-impact-review\"],\"raised\":{},\"check_ids\":{\"test-impact-review\":[\"test-impact-automation\",\"test-impact-efficiency\",\"test-impact-evidence\",\"test-impact-visual\"]},\"challenger\":{\"status\":\"skipped\",\"reason\":\"no findings to adjudicate\"}}}" > "${tmp}/multi-check-single-fail.json"
   transform_review_result "${tmp}/multi-check-single-fail.json" > "${tmp}/multi-check-single-fail-out.json"
@@ -4212,6 +4261,21 @@ COUNTS
     echo "PASS a host verification bullet keeps the check label it names"
   fi
 
+  # A check adapter that did not run is still a producer: unlike a findings
+  # adapter, its absent rows must not silently approve.
+  mkdir -p "${tmp}/check-adapter-cfg"
+  jq '.dimensions += [{"id":"check-adapter","label":"Check adapter","kind":"cli-adapter","output":"check:adapter","failure_severity":"info","checks":[{"id":"adapter-a","label":"Adapter A"}]}]' \
+    "${POST_REVIEW_SCRIPT_DIR}/../dimensions.json" > "${tmp}/check-adapter-cfg/dimensions.json"
+  printf '%s' "{${common},\"findings\":[],\"producers\":{\"dispatched\":[],\"adapters\":[{\"id\":\"check-adapter\",\"status\":\"skipped\",\"reason\":\"not-run\"}],\"skipped\":[],\"returned\":[],\"raised\":{},\"challenger\":{\"status\":\"skipped\",\"reason\":\"no findings to adjudicate\"}}}" > "${tmp}/check-adapter-skipped.json"
+  FULLSEND_CONFIG_DIR="${tmp}/check-adapter-cfg" transform_review_result "${tmp}/check-adapter-skipped.json" > "${tmp}/check-adapter-skipped-out.json"
+  if ! jq -e '.action == "comment" and ([.checks[] | select(.id == "adapter-a") | .status] == ["could-not-verify"])' "${tmp}/check-adapter-skipped-out.json" >/dev/null; then
+    echo "FAIL check-adapter-skipped: a skipped check adapter must leave its rows unverified" >&2
+    fail=1
+  else
+    echo "PASS a skipped check adapter leaves its rows unverified rather than approving"
+  fi
+
+  # A row that declares exactly one check keeps today's single-row behaviour.
   # A row that declares exactly one check keeps today's single-row behaviour.
   mkdir -p "${tmp}/single-cfg"
   jq '.dimensions |= map(if .id == "pr-description-review" then .checks = [{"id":"pr-description-body","label":"PR description"}] else . end)' \
@@ -5478,23 +5542,24 @@ Draft202012Validator(json.load(open(sys.argv[1], encoding='utf-8'))).validate(js
     '.action == "request-changes" and ([.checks[] | select(.id == "pr-description-problem") | .status] == ["fail"]) and (.producers.check_ids."test-impact-review" | index("pr-description-problem") == null) and (.inspected.could_not_verify | any(.[]; contains("pr-description-problem")))' \
     '^\| PR description: Problem \| ❌ fail \|'
 
-  # A rejected check id is model-authored. Escape its link syntax like every
-  # other id so a forged id cannot render as a link inside the host note.
+  # A rejected check id is model-authored. Render it as inline code: bracketed
+  # text would become a link and a bare URL would autolink, so the id must sit
+  # inside a code span, with backticks neutralized so it cannot break out.
   norm_setup forged-check-id
-  jq '.checks += [{"id":"[docs](https://evil.test)","status":"pass","summary":"Looks fine."}]' \
+  jq '.checks += [{"id":"[docs](https://evil.test)","status":"pass","summary":"Looks fine."},{"id":"`x` https://evil.test/y","status":"pass","summary":"Looks fine."}]' \
     "${case_dir}/output/odh/test-impact-review.json" > "${case_dir}/r.json" && mv "${case_dir}/r.json" "${case_dir}/output/odh/test-impact-review.json"
   norm_run
   if ! sticky_input_valid "${norm}"; then
     echo "FAIL normalize forged-check-id: sticky input is not schema-valid" >&2
     fail=1
-  elif ! grep -Fq '\[docs\](https://evil.test)' <<<"${body}"; then
-    echo "FAIL normalize forged-check-id: the rejected id was not escaped in the host note" >&2
+  elif ! grep -Fq 'check id `[docs](https://evil.test)`, which is not' <<<"${body}"; then
+    echo "FAIL normalize forged-check-id: the rejected id was not rendered as inline code" >&2
     fail=1
-  elif grep -Fq '[docs](https://evil.test)' <<<"${body}"; then
-    echo "FAIL normalize forged-check-id: a forged id rendered as a live link" >&2
+  elif ! jq -e '.inspected.could_not_verify | any(.[]; contains("check id \u0060\u0027x\u0027 https://evil.test/y\u0060, which is not"))' "${out}" >/dev/null; then
+    echo "FAIL normalize forged-check-id: a backtick in the id broke out of the code span" >&2
     fail=1
   else
-    echo "PASS normalize a forged check id cannot become a link in the host note"
+    echo "PASS normalize a forged check id is rendered as inline code"
   fi
 
   # Full run: findings with ids, challenger audit, CodeRabbit finding.

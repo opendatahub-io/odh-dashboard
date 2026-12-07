@@ -326,6 +326,13 @@ rows pass. `not-applicable` rows never add TODO noise. The host labels every
 row from the registry; a persona never names a row. Single-check producers
 need no change: a row without `checks[]` is one check whose id is the row id.
 
+A check producer that did not run leaves its declared rows unverified. A
+`check:*` adapter is a producer by output kind, not by adapter status: even a
+`skipped` one backfills its declared rows as `could-not-verify`, because a
+readiness check that never happened cannot silently approve. That differs from a
+`findings` adapter, whose `skipped` or `none` status contributes nothing and
+leaves the approve path open.
+
 The criteria live in the skills
 ([`pr-description-review`](../.claude/skills/pr-description-review/SKILL.md),
 [`test-impact-review`](../.claude/skills/test-impact-review/SKILL.md)), read

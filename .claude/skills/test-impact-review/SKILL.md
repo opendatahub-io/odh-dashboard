@@ -86,10 +86,12 @@ Score the visual artifact this head requires, using the [visual-evidence triage]
 
 - **Inspect attached images before crediting them.** When the change produces UI or visual behavior and the PR body carries screenshots, open the local copies listed in the context file and judge whether they depict the changed behavior. A media link, filename, or caption alone is not evidence. If a listed image is missing, unreadable, or unrelated to the claim, do not credit it.
 - Class `none` → ➖.
-- The accepted artifact for the class is present and shows the change → ✅.
-- The accepted artifact is missing → ⚠️. Absence alone is never ❌.
-- The artifact offered as the proof for this change does not show it (off-surface, wrong state or otherwise unrelated), and no other accepted artifact already satisfies the class → ❌. An extra attachment that does not show the change is not ❌ when another accepted artifact does: do not credit it, and record it as a limitation when it was offered as proof.
-- An artifact the class needs is attached but cannot be inspected, and no other accepted artifact already satisfies the class → `could-not-verify`, with `Could not verify image evidence: <detail>` in the summary. Do not let an unreadable extra override accepted proof: when a committed test or another readable artifact already satisfies the class, do not credit the unreadable one and keep the accepted artifact's status.
+- Score the artifact set in this order and stop at the first rule that applies:
+  1. An accepted artifact for the class is present and shows the change → ✅.
+  2. No artifact shows the change, but one the class could use cannot be inspected → `could-not-verify`, with `Could not verify image evidence: <detail>` in the summary. Defer rather than fail: the unreadable artifact could still satisfy the class.
+  3. The artifact offered as the proof for this change does not show it (off-surface, wrong state or otherwise unrelated), and no accepted artifact satisfies the class → ❌.
+  4. No accepted artifact is present → ⚠️. Absence alone is never ❌.
+- An extra attachment that does not show the change, or cannot be inspected, is not ❌ or `could-not-verify` when another accepted artifact already satisfies the class: do not credit it, and record it as a limitation when it was offered as proof.
 - **Stills prove static state only.** A screenshot can show rendering, layout, and a selected state; it cannot demonstrate first paint, live OS or media-query transitions, interaction, or sequence. Do not let a still close a gap that needs a recording or an automated test.
 
 ### Visual-evidence triage
