@@ -169,6 +169,9 @@ func (s *service) acquireLeaseResourceOnce(
 	if current == nil || errors.Is(err, ErrNotFound) {
 		_, createErr := s.CreateResource(ctx, leaseGVR, namespace, leaseObject(name, namespace, holder, duration, now))
 		if createErr == nil {
+			if !time.Now().Before(now.Add(duration)) {
+				return time.Time{}, fmt.Errorf("%w: Lease %q expired before acquisition completed", ErrConflict, name)
+			}
 			return now, nil
 		}
 		if !errors.Is(createErr, ErrConflict) && !apierrors.IsAlreadyExists(createErr) {
@@ -191,6 +194,9 @@ func (s *service) acquireLeaseResourceOnce(
 	}
 	if err := s.patchLease(ctx, current, holder, duration, now, false); err != nil {
 		return time.Time{}, err
+	}
+	if !time.Now().Before(now.Add(duration)) {
+		return time.Time{}, fmt.Errorf("%w: Lease %q expired before acquisition completed", ErrConflict, name)
 	}
 	s.clearLeaseObservation(namespace, name, current.GetResourceVersion(), currentHolder(current))
 	return now, nil
@@ -362,60 +368,68 @@ func (s *service) patchLease(
 }
 
 func (h *LeaseHandle) renew() {
-	ticker := time.NewTicker(h.duration / 3)
-	defer ticker.Stop()
 	defer close(h.renewalStopped)
 	for {
+		h.statusMu.RLock()
+		nextRenewal := h.lastRenewal.Add(h.duration / 3)
+		h.statusMu.RUnlock()
+		if !waitForLeaseRenewal(h.stopRenewal, time.Until(nextRenewal)) {
+			return
+		}
+
+		h.statusMu.RLock()
 		select {
-		case <-ticker.C:
-			h.statusMu.RLock()
-			select {
-			case <-h.lost:
-				h.statusMu.RUnlock()
-				return
-			default:
-			}
-			lastRenewal := h.lastRenewal
-			duration := h.duration
+		case <-h.lost:
 			h.statusMu.RUnlock()
-			deadline := lastRenewal.Add(duration)
-			if !time.Now().Before(deadline) {
+			return
+		default:
+		}
+		lastRenewal := h.lastRenewal
+		duration := h.duration
+		h.statusMu.RUnlock()
+		deadline := lastRenewal.Add(duration)
+		if !time.Now().Before(deadline) {
+			h.markLost()
+			return
+		}
+
+		renewed := false
+		for !renewed {
+			var lost bool
+			renewed, lost = h.tryRenewal(lastRenewal, deadline)
+			if renewed {
+				break
+			}
+			if lost || !time.Now().Before(deadline) {
 				h.markLost()
 				return
 			}
-			for {
-				renewed, lost := h.tryRenewal(lastRenewal, deadline)
-				if renewed {
-					break
-				}
-				if lost || !time.Now().Before(deadline) {
-					h.markLost()
-					return
-				}
-				retryDelay := leaseRetryInterval
-				if remaining := time.Until(deadline); remaining < retryDelay {
-					retryDelay = remaining
-				}
-				if retryDelay <= 0 {
-					h.markLost()
-					return
-				}
-				retryTimer := time.NewTimer(retryDelay)
-				select {
-				case <-h.stopRenewal:
-					if !retryTimer.Stop() {
-						select {
-						case <-retryTimer.C:
-						default:
-						}
-					}
-					return
-				case <-retryTimer.C:
-				}
+			retryDelay := leaseRetryInterval
+			if remaining := time.Until(deadline); remaining < retryDelay {
+				retryDelay = remaining
 			}
-		case <-h.stopRenewal:
-			return
+			if retryDelay <= 0 {
+				h.markLost()
+				return
+			}
+			if !waitForLeaseRenewal(h.stopRenewal, retryDelay) {
+				return
+			}
 		}
+	}
+}
+
+func waitForLeaseRenewal(stop <-chan struct{}, delay time.Duration) bool {
+	if delay < 0 {
+		delay = 0
+	}
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+		return true
+	case <-stop:
+		return false
 	}
 }
 
@@ -458,6 +472,15 @@ func (h *LeaseHandle) tryRenewal(lastRenewal, deadline time.Time) (renewed, lost
 	}
 	h.statusMu.Lock()
 	defer h.statusMu.Unlock()
+	select {
+	case <-h.lost:
+		return false, true
+	default:
+	}
+	if !time.Now().Before(deadline) {
+		h.markLost()
+		return false, true
+	}
 	if !h.lastRenewal.Equal(lastRenewal) {
 		return true, false
 	}
@@ -474,9 +497,9 @@ func leaseRenewContext(parent context.Context, deadline time.Time) (context.Cont
 }
 
 func (h *LeaseHandle) markLostIfExpired() {
-	h.statusMu.RLock()
+	h.statusMu.Lock()
+	defer h.statusMu.Unlock()
 	expired := time.Since(h.lastRenewal) >= h.duration
-	h.statusMu.RUnlock()
 	if expired {
 		h.markLost()
 	}

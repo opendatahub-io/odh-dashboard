@@ -1470,7 +1470,7 @@ func (r *SubscriptionMaaSService) RollbackSubscriptionSecret(ctx context.Context
 	ctx = cleanupCtx
 	defer releaseRotation(rotation)
 	if !rotationLeaseHealthy(rotation) {
-		r.markRollbackPending(ctx, rotation)
+		r.markRollbackPendingWithFreshContext(ctx, rotation)
 		return
 	}
 
@@ -1480,14 +1480,14 @@ func (r *SubscriptionMaaSService) RollbackSubscriptionSecret(ctx context.Context
 			"unable to verify generated MaaS Secret during rollback; retaining new key",
 			"secret_name", rotation.SecretName,
 		)
-		r.markRollbackPending(ctx, rotation)
+		r.markRollbackPendingWithFreshContext(ctx, rotation)
 		return
 	}
 	if errors.Is(err, kubernetes.ErrNotFound) || current == nil {
 		// If a prior Secret existed, the durable snapshot is the only safe
 		// source for restoring it after a process or pod restart.
 		if rotation.PreviousSecret != nil {
-			r.markRollbackPending(ctx, rotation)
+			r.markRollbackPendingWithFreshContext(ctx, rotation)
 			return
 		}
 		r.revokeRolledBackKey(ctx, rotation)
@@ -1498,7 +1498,7 @@ func (r *SubscriptionMaaSService) RollbackSubscriptionSecret(ctx context.Context
 			"refusing to roll back a generated MaaS Secret with mismatched ownership",
 			"secret_name", rotation.SecretName,
 		)
-		r.markRollbackPending(ctx, rotation)
+		r.markRollbackPendingWithFreshContext(ctx, rotation)
 		return
 	}
 	if current.Annotations[maasKeyIDAnnotation] != rotation.NewKeyID {
@@ -1537,7 +1537,7 @@ func (r *SubscriptionMaaSService) RollbackSubscriptionSecret(ctx context.Context
 			current.GetResourceVersion(),
 		); err != nil {
 			r.logger.Warn("failed to delete generated MaaS Secret during rollback", "secret_name", rotation.SecretName)
-			r.markRollbackPending(ctx, rotation)
+			r.markRollbackPendingWithFreshContext(ctx, rotation)
 			return
 		}
 		r.revokeRolledBackKey(ctx, rotation)
@@ -1551,7 +1551,7 @@ func (r *SubscriptionMaaSService) RollbackSubscriptionSecret(ctx context.Context
 	)
 	if patchErr != nil {
 		r.logger.Warn("failed to encode generated MaaS Secret rollback", "secret_name", rotation.SecretName)
-		r.markRollbackPending(ctx, rotation)
+		r.markRollbackPendingWithFreshContext(ctx, rotation)
 		return
 	}
 	if _, patchErr := r.k8sService.PatchResource(
@@ -1563,7 +1563,7 @@ func (r *SubscriptionMaaSService) RollbackSubscriptionSecret(ctx context.Context
 		patch,
 	); patchErr != nil {
 		r.logger.Warn("failed to restore generated MaaS Secret during rollback", "secret_name", rotation.SecretName)
-		r.markRollbackPending(ctx, rotation)
+		r.markRollbackPendingWithFreshContext(ctx, rotation)
 		return
 	}
 	r.revokeRolledBackKey(ctx, rotation)
@@ -1638,6 +1638,19 @@ func (r *SubscriptionMaaSService) markRollbackPending(ctx context.Context, rotat
 	); err != nil {
 		r.logger.Warn("failed to persist MaaS rollback recovery state", "secret_name", rotation.SecretName)
 	}
+}
+
+// markRollbackPendingWithFreshContext keeps recovery persistence independent of
+// the bounded Secret mutation that may have consumed the original cleanup
+// deadline. maasCleanupContext intentionally removes cancellation from its
+// parent before applying a new bounded deadline.
+func (r *SubscriptionMaaSService) markRollbackPendingWithFreshContext(
+	ctx context.Context,
+	rotation *SubscriptionSecretRotation,
+) {
+	recoveryCtx, cancel := maasCleanupContext(ctx)
+	defer cancel()
+	r.markRollbackPending(recoveryCtx, rotation)
 }
 
 func (r *SubscriptionMaaSService) retryPendingRevocations(ctx context.Context, secret *v1.Secret) *v1.Secret {

@@ -58,12 +58,15 @@ Returns **`503 Service Unavailable`** while MaaS gateway discovery has not compl
 
 ---
 
+## AutoRAG BFF — lifecycle consumer (`packages/autorag/bff`)
+
+- AutoRAG creates regular keys with `expiresIn: "24h"`. After a successful pipeline submission, it keeps the new key and attempts to revoke the previous key. During rollback, it restores or removes the generated Secret and attempts to revoke the new key through `DELETE /api/v1/api-keys/:id`.
+
 ## Gen-AI BFF — reference consumer (`packages/gen-ai/bff`)
 
 The Gen-AI and AutoRAG BFFs call the contract endpoints in production. The bullets below describe the Gen-AI integration specifically.
 
 - **`ephemeral: true`** is intended to be set when creating keys through this path so keys are short-lived; callers of Gen-AI need not send it if the BFF always sets it.
-- AutoRAG creates regular keys with `expiresIn: "24h"`. After a successful pipeline submission, it keeps the new key and attempts to revoke the previous key. During rollback, it restores or removes the generated Secret and attempts to revoke the new key through `DELETE /api/v1/api-keys/:id`.
 - Inter-BFF middleware sets **`X-MaaS-Return-All-Models: true`** to request enriched model results, including aggregated subscription metadata. This header is explicitly allowlisted by the MaaS BFF; Gen-AI callers do not need to change.
 - Auth to the MaaS BFF uses the Gen-AI BFF’s configured token header (often **`x-forwarded-access-token`**).
 

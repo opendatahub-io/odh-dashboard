@@ -941,6 +941,28 @@ describe('AutoragExperimentSettings', () => {
       });
     });
 
+    it('should restore a persisted manual source while subscriptions are loading', async () => {
+      renderComponent(
+        {
+          namespace: 'test-namespace',
+          subscriptionsLoading: true,
+          manualSecrets: [{ uuid: 'manual-1', name: 'manual-maas', type: 'maas' }],
+          connectionsLoaded: true,
+        },
+        {
+          defaultValues: {
+            maas_secret_name: 'manual-maas',
+            generation_models: ['gpt-4'],
+            embedding_models: ['minilm-v2'],
+          },
+        },
+      );
+
+      await waitFor(() => {
+        expect(screen.getByTestId('autorag-model-access-select')).toHaveTextContent('manual-maas');
+      });
+    });
+
     it('should keep an unmarked manual Secret selectable when its name matches a subscription Secret name', async () => {
       const user = userEvent.setup();
       renderComponent(
@@ -1202,7 +1224,7 @@ describe('AutoragExperimentSettings', () => {
       expect(screen.getByTestId('experiment-settings-save')).toBeDisabled();
     });
 
-    it('should restore a generated Secret to its subscription source', async () => {
+    it('should not restore a generated Secret from a failed subscription lookup', async () => {
       renderComponent(
         {
           namespace: 'test-namespace',
@@ -1216,6 +1238,7 @@ describe('AutoragExperimentSettings', () => {
               maasSubscription: 'enterprise',
             },
           ],
+          connectionsLoaded: true,
         },
         {
           defaultValues: {
@@ -1228,11 +1251,82 @@ describe('AutoragExperimentSettings', () => {
 
       await waitFor(() => {
         expect(screen.getByTestId('autorag-model-access-select')).toHaveTextContent(
-          'enterprise (temporarily unavailable)',
+          'Select a subscription or connection',
         );
       });
       expect(latestForm.getValues('maas_subscription')).toBe('');
       expect(screen.getByTestId('experiment-settings-save')).toBeDisabled();
+    });
+
+    it('should not restore stale subscription data after a failed lookup', async () => {
+      renderComponent(
+        {
+          namespace: 'test-namespace',
+          subscriptions: [
+            {
+              name: 'enterprise',
+              displayName: 'Enterprise subscription',
+              priority: 10,
+              secretName: 'autorag-maas-enterprise-a1b2c3d4',
+            },
+          ],
+          subscriptionsLoaded: true,
+          subscriptionsError: new Error('subscriptions unavailable'),
+          connectionsLoaded: true,
+        },
+        {
+          defaultValues: {
+            maas_subscription: 'enterprise',
+            generation_models: ['gpt-4'],
+            embedding_models: ['minilm-v2'],
+          },
+        },
+      );
+
+      await waitFor(() => {
+        expect(screen.getByTestId('autorag-model-access-select')).toHaveTextContent(
+          'Select a subscription or connection',
+        );
+      });
+      expect(latestForm.getValues('maas_subscription')).toBe('enterprise');
+    });
+
+    it('should restore a generated Secret from a successful subscription lookup', async () => {
+      renderComponent(
+        {
+          namespace: 'test-namespace',
+          subscriptions: [
+            {
+              name: 'enterprise',
+              displayName: 'Enterprise subscription',
+              priority: 10,
+              secretName: 'autorag-maas-enterprise-a1b2c3d4',
+            },
+          ],
+          subscriptionsLoaded: true,
+          connectionsLoaded: true,
+          manualSecrets: [
+            {
+              uuid: 'generated-1',
+              name: 'autorag-maas-enterprise-a1b2c3d4',
+              type: 'maas',
+              generatedBy: 'autorag',
+              maasSubscription: 'enterprise',
+            },
+          ],
+        },
+        {
+          defaultValues: {
+            maas_secret_name: 'autorag-maas-enterprise-a1b2c3d4',
+          },
+        },
+      );
+
+      await waitFor(() => {
+        expect(screen.getByTestId('autorag-model-access-select')).toHaveTextContent(
+          'Enterprise subscription',
+        );
+      });
     });
 
     it('should fire with outcome: cancel when Cancel is clicked', async () => {

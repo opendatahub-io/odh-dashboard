@@ -202,23 +202,6 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
     );
   }, [getValues, manualSecrets, subscriptions]);
 
-  const sourceOptions = React.useMemo<MaaSModelAccessSource[]>(
-    () => [
-      ...subscriptions.map((subscription) => ({
-        kind: 'subscription' as const,
-        name: subscription.name,
-        label: subscription.displayName || subscription.name,
-      })),
-      ...unavailableGeneratedSources,
-      ...manualSecretsForDropdown.map((secret) => ({
-        kind: 'secret' as const,
-        name: secret.name,
-        label: secret.displayName || secret.name,
-      })),
-    ],
-    [manualSecretsForDropdown, subscriptions, unavailableGeneratedSources],
-  );
-
   React.useEffect(() => {
     if (!isOpen) {
       hasOpenedRef.current = false;
@@ -255,45 +238,71 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
   }, [availableModelIds, isOpen, shouldReconcileDraftAgainstModels]);
 
   React.useEffect(() => {
-    if (
-      !isOpen ||
-      !hasSourceRequirement ||
-      sourceInitializedRef.current ||
-      (subscriptionsLoading && !subscriptionsError)
-    ) {
+    if (!isOpen || !hasSourceRequirement || sourceInitializedRef.current) {
       return;
     }
     const values = getValues();
-    const generatedSecret = values.maas_secret_name
-      ? manualSecrets.find((secret) => secret.name === values.maas_secret_name)
-      : undefined;
-    const generatedSubscription =
-      generatedSecret?.generatedBy === 'autorag' && generatedSecret.maasSubscription
-        ? subscriptions.find(
-            (subscription) => subscription.name === generatedSecret.maasSubscription,
-          )
-        : undefined;
-    const generatedSubscriptionName =
-      generatedSecret?.generatedBy === 'autorag' ? generatedSecret.maasSubscription : undefined;
-    const currentSource = values.maas_subscription
-      ? sourceOptions.find(
-          (option) => option.kind === 'subscription' && option.name === values.maas_subscription,
-        )
-      : generatedSubscription
-        ? sourceOptions.find(
-            (option) =>
-              option.kind === 'subscription' && option.name === generatedSubscription.name,
-          )
-        : generatedSubscriptionName
-          ? sourceOptions.find(
-              (option) =>
-                option.kind === 'subscription' && option.name === generatedSubscriptionName,
-            )
-          : values.maas_secret_name
-            ? sourceOptions.find(
-                (option) => option.kind === 'secret' && option.name === values.maas_secret_name,
-              )
-            : undefined;
+    const persistedSubscriptionName = values.maas_subscription.trim();
+    const persistedSecretName = values.maas_secret_name.trim();
+    const subscriptionsReady =
+      !subscriptionsLoading &&
+      !subscriptionsError &&
+      (subscriptionsLoaded || subscriptions.length > 0);
+    const connectionsReady =
+      !connectionsLoading && !connectionsError && (connectionsLoaded || manualSecrets.length > 0);
+    let currentSource: MaaSModelAccessSource | undefined;
+
+    if (persistedSubscriptionName) {
+      // A subscription source is restored only from a settled, successful
+      // access-list response; cached data from a failed refresh is not trusted.
+      if (!subscriptionsReady) {
+        return;
+      }
+      const subscription = subscriptions.find(
+        (candidate) => candidate.name === persistedSubscriptionName,
+      );
+      if (subscription) {
+        currentSource = {
+          kind: 'subscription',
+          name: subscription.name,
+          label: subscription.displayName || subscription.name,
+        };
+      }
+    } else if (persistedSecretName) {
+      // Manual connections do not depend on subscription discovery. Restore
+      // them as soon as their own list is available.
+      if (!connectionsReady) {
+        return;
+      }
+      const persistedSecret = manualSecrets.find((secret) => secret.name === persistedSecretName);
+      if (persistedSecret?.generatedBy === 'autorag') {
+        if (!persistedSecret.maasSubscription || !subscriptionsReady) {
+          return;
+        }
+        const subscription = subscriptions.find(
+          (candidate) => candidate.name === persistedSecret.maasSubscription,
+        );
+        currentSource = subscription
+          ? {
+              kind: 'subscription',
+              name: subscription.name,
+              label: subscription.displayName || subscription.name,
+            }
+          : {
+              kind: 'subscription',
+              name: persistedSecret.maasSubscription,
+              label: `${persistedSecret.maasSubscription} (temporarily unavailable)`,
+              unavailable: true,
+            };
+      } else if (persistedSecret) {
+        currentSource = {
+          kind: 'secret',
+          name: persistedSecret.name,
+          label: persistedSecret.displayName || persistedSecret.name,
+        };
+      }
+    }
+
     if (currentSource) {
       sourceInitializedRef.current = true;
       updateSource(currentSource);
@@ -307,10 +316,13 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
     isOpen,
     manualSecrets,
     updateSource,
-    sourceOptions,
     subscriptions,
+    subscriptionsLoaded,
     subscriptionsError,
     subscriptionsLoading,
+    connectionsLoaded,
+    connectionsError,
+    connectionsLoading,
   ]);
 
   React.useEffect(() => {

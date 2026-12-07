@@ -348,7 +348,9 @@ func UpsertSecret(
 			"labels":          stringMapMergePatch(current.Labels, labels),
 			"resourceVersion": current.ResourceVersion,
 		},
-		"type": desired.Type,
+	}
+	if desired.Type != "" {
+		patch["type"] = desired.Type
 	}
 	if desiredData, replaceData := secretDataForUpdate(desired); replaceData {
 		patch["data"] = secretDataMergePatch(current.Data, desiredData)

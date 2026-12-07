@@ -341,11 +341,11 @@ func TestLeaseRenewRetriesTransientReadFailure(t *testing.T) {
 		namespace:      "my-ns",
 		name:           "test-lease",
 		holder:         "holder",
-		duration:       time.Second,
+		duration:       3 * time.Second,
 		renewalContext: context.Background(),
 		stopRenewal:    make(chan struct{}),
 		renewalStopped: make(chan struct{}),
-		lastRenewal:    time.Now(),
+		lastRenewal:    time.Now().Add(-2400 * time.Millisecond),
 		lost:           make(chan struct{}),
 	}
 	var stopOnce sync.Once
@@ -374,6 +374,7 @@ func TestLeaseReleaseRetriesTransientReadFailure(t *testing.T) {
 	var (
 		mu       sync.Mutex
 		getCalls int
+		patch    []byte
 	)
 	lease := &unstructured.Unstructured{Object: map[string]interface{}{
 		"metadata": map[string]interface{}{
@@ -396,7 +397,15 @@ func TestLeaseReleaseRetriesTransientReadFailure(t *testing.T) {
 			}
 			return lease.DeepCopy(), nil
 		},
-		patchResourceFn: func(context.Context, schema.GroupVersionResource, string, string, types.PatchType, []byte) (*unstructured.Unstructured, error) {
+		patchResourceFn: func(
+			_ context.Context,
+			_ schema.GroupVersionResource,
+			_,
+			_ string,
+			_ types.PatchType,
+			patchData []byte,
+		) (*unstructured.Unstructured, error) {
+			patch = append([]byte(nil), patchData...)
 			return lease.DeepCopy(), nil
 		},
 	}
@@ -419,6 +428,23 @@ func TestLeaseReleaseRetriesTransientReadFailure(t *testing.T) {
 	defer mu.Unlock()
 	if getCalls != 2 {
 		t.Fatalf("Lease reads = %d, want 2 after transient failure", getCalls)
+	}
+	var patchObject map[string]interface{}
+	if err := json.Unmarshal(patch, &patchObject); err != nil {
+		t.Fatal(err)
+	}
+	metadata, ok := patchObject["metadata"].(map[string]interface{})
+	if !ok || metadata["resourceVersion"] != "1" {
+		t.Fatalf("release resourceVersion = %v, want 1", patchObject["metadata"])
+	}
+	spec, ok := patchObject["spec"].(map[string]interface{})
+	if !ok {
+		t.Fatalf("release patch spec = %v, want map", patchObject["spec"])
+	}
+	for _, field := range []string{"holderIdentity", "acquireTime", "renewTime"} {
+		if value, found := spec[field]; !found || value != nil {
+			t.Fatalf("release patch %s = %v, want explicit null", field, value)
+		}
 	}
 }
 

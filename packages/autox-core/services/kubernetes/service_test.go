@@ -661,6 +661,54 @@ func TestUpsertSecret(t *testing.T) {
 			t.Fatalf("nil desired data must omit data from the patch: %v", patchObject)
 		}
 	})
+
+	t.Run("omits an unset type from an existing typed Secret patch", func(t *testing.T) {
+		var patch []byte
+		client := &mockClient{
+			getSecretFn: func(context.Context, string, string) (*v1.Secret, error) {
+				return &v1.Secret{
+					ObjectMeta: metav1.ObjectMeta{Name: "tls-secret", ResourceVersion: "7"},
+					Type:       v1.SecretTypeTLS,
+				}, nil
+			},
+			patchResourceFn: func(
+				_ context.Context,
+				_ schema.GroupVersionResource,
+				_,
+				_ string,
+				_ types.PatchType,
+				gotPatch []byte,
+			) (*unstructured.Unstructured, error) {
+				patch = gotPatch
+				return &unstructured.Unstructured{Object: map[string]interface{}{
+					"metadata": map[string]interface{}{"resourceVersion": "8"},
+				}}, nil
+			},
+		}
+		expectedResourceVersion := "7"
+		_, err := UpsertSecret(
+			ctxWithUser("alice"),
+			newTestService(client),
+			"my-ns",
+			&v1.Secret{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:        "tls-secret",
+					Annotations: map[string]string{"owner": "autorag"},
+				},
+			},
+			&expectedResourceVersion,
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var patchObject map[string]interface{}
+		if err := json.Unmarshal(patch, &patchObject); err != nil {
+			t.Fatal(err)
+		}
+		if _, found := patchObject["type"]; found {
+			t.Fatalf("unset type must be omitted from an existing typed Secret patch: %v", patchObject)
+		}
+	})
 }
 
 func TestService_DeleteResourceWithResourceVersion(t *testing.T) {
