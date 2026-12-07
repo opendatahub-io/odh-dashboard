@@ -142,9 +142,10 @@ Layout, in order:
 4. `## Findings`, grouped by severity, then `### Justified (N)` when present.
    On `approve` with neither, the host renders "Looks good to me."
 5. `## Product ask`
-6. `## TODO` (omitted when empty). The host builds it from the findings,
-   checks and verdict, and adds the protected-path notice when a changed file
-   matches `REVIEW_PROTECTED_PATHS`.
+6. `## TODO` (omitted when empty). The host summarizes the findings as
+   gating/non-gating counts and keeps only Judgement bullets — the human
+   actions a reader cannot get from the sections above, including the
+   protected-path notice when a changed file matches `REVIEW_PROTECTED_PATHS`.
 7. Collapsed **Review details**: Producers, Challenger (counts and the removed
    audit), Evidence inspected, Labels
 
@@ -155,6 +156,32 @@ findings are left out because the stock validator rejects their category.
 When a finding cannot be represented or a reviewer failed, the payload is a
 withheld sentinel and the next run is a first review. This needs
 the marker on the first line, which is where the host writes it.
+
+### TODO summary
+
+`## TODO` summarizes the findings rather than listing them. Its counts are
+derived from the findings the severity headings render, so the two can never
+disagree.
+
+- One fixed lead sentence: "Address all **gating** findings. Addressing
+  **non-gating** findings is optional."
+- One line per non-empty bucket:
+  `- **N gating** (<counts>) — M with a suggested fix`. Severities are
+  ordered critical → high → medium → low → info, and zero-count severities
+  are omitted.
+- **Gating** is a severity in `blocking_finding_severities`; everything else
+  is non-gating. A protected-path finding keeps its severity's bucket even
+  though its category routes the verdict to `comment`. Justified findings
+  are excluded from both counts.
+- `M` is the number of findings in the bucket with a non-empty `remediation`.
+- The counts come from `result.findings` (after the severity filter,
+  protected-path normalization and host todos) — never from agent-authored
+  `todo[]` prose.
+- Only Judgement items are rendered; `findings`, `checks` and `nits` items are
+  accepted but not shown (filtered by category, never by matching text).
+  Judgement bullets that repeat a finding description/remediation or a check
+  summary are omitted, and the protected-path approval appears exactly once.
+- The section is omitted when both buckets and the Judgement bullets are empty.
 
 ### Producers table
 
@@ -494,8 +521,8 @@ its own orchestrator.
 - Checks and product ask come from side files. When a reviewer does not
   write one, a check shows `could-not-verify`, and product ask is omitted with
   a note under Evidence inspected.
-- The orchestrator no longer synthesizes `## TODO`. The host builds it from
-  the findings, checks and verdict with a fixed recipe.
+- The orchestrator no longer synthesizes `## TODO`. The host summarizes the
+  findings as gating/non-gating counts and keeps only Judgement bullets.
 - The local orchestrator `SKILL.md`, `agents/review.md`, the vendored stock
   personas, the meta-prompts and the `producers.json` ledger are gone.
 - Finding categories are the stock ones:
