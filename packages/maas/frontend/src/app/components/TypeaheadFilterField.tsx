@@ -82,6 +82,12 @@ const TypeaheadFilterField: React.FC<TypeaheadFilterFieldProps> = ({
     value,
     isFragment: false,
   });
+  // FilterToolbar chip deletion and parent clear-all change the controlled
+  // value without passing through onSelect; reconcile the replay guard so
+  // reapplying the same filter afterwards still counts as a new application.
+  if (lastApplied.current.value !== value) {
+    lastApplied.current = { value, isFragment: false };
+  }
 
   // A committed fragment (or a navigation-initialized display name) has no
   // option with a matching resource value; synthesize one so it stays visible
@@ -104,6 +110,13 @@ const TypeaheadFilterField: React.FC<TypeaheadFilterFieldProps> = ({
       selected={value}
       onSelect={(_event, selection) => {
         const selected = String(selection);
+        // TypeaheadSelect's clear button replays the current selection with no
+        // event after clearing the edited text. Ignore it: a committed fragment
+        // whose text equals a resource value must stay a fragment, and the
+        // replay must not count as a new filter application.
+        if (!_event && String(value) === selected) {
+          return;
+        }
         // Resolve against the original options first: a resource value that
         // happens to begin with the fragment prefix must stay an exact
         // selection with its own label, not be truncated into a fragment.

@@ -3,22 +3,26 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import '@testing-library/jest-dom';
-import { NoopAnalyticsTrackingProvider } from '@odh-dashboard/analytics/react';
 import OverviewToolbar from '~/app/pages/maas-governance/overview/OverviewToolbar';
 import { ModelOverviewItem } from '~/app/types/subscriptions';
 import { initialOverviewFilterData } from '~/app/pages/maas-governance/overview/const';
+import { TrackingProvider } from '~/__tests__/unit/testUtils/TrackingProvider';
 
-const modelRow = (namespace: string, displayName: string): ModelOverviewItem => ({
+const modelRow = (
+  namespace: string,
+  displayName: string,
+  description?: string,
+): ModelOverviewItem => ({
   id: 'granite-3-8b-instruct',
   namespace,
-  modelDetails: { displayName },
+  modelDetails: { displayName, description },
   subscriptions: [],
   authPolicies: [],
 });
 
 const renderToolbar = (rows: ModelOverviewItem[]) =>
   render(
-    <NoopAnalyticsTrackingProvider>
+    <TrackingProvider trackEvent={jest.fn()}>
       <MemoryRouter>
         <OverviewToolbar
           filterData={initialOverviewFilterData}
@@ -26,7 +30,7 @@ const renderToolbar = (rows: ModelOverviewItem[]) =>
           rows={rows}
         />
       </MemoryRouter>
-    </NoopAnalyticsTrackingProvider>,
+    </TrackingProvider>,
   );
 
 const selectModelFilter = async (user: ReturnType<typeof userEvent.setup>) => {
@@ -61,7 +65,7 @@ describe('OverviewToolbar', () => {
   it('should select the model by resource name through the real typeahead', async () => {
     const onFilterUpdate = jest.fn();
     render(
-      <NoopAnalyticsTrackingProvider>
+      <TrackingProvider trackEvent={jest.fn()}>
         <MemoryRouter>
           <OverviewToolbar
             filterData={initialOverviewFilterData}
@@ -69,7 +73,7 @@ describe('OverviewToolbar', () => {
             rows={[modelRow('project-a', 'Granite A'), modelRow('project-b', 'Granite B')]}
           />
         </MemoryRouter>
-      </NoopAnalyticsTrackingProvider>,
+      </TrackingProvider>,
     );
 
     await selectModelFilter(user);
@@ -79,5 +83,17 @@ describe('OverviewToolbar', () => {
       value: 'granite-3-8b-instruct',
       label: 'Granite A',
     });
+  });
+
+  it('should keep model descriptions searchable from every project registration', async () => {
+    renderToolbar([
+      modelRow('project-a', 'Granite A', 'A compact instruct model'),
+      modelRow('project-b', 'Granite B', 'A larger instruct model'),
+    ]);
+
+    const combobox = await selectModelFilter(user);
+    await user.type(combobox, 'compact instruct');
+
+    expect(await screen.findByRole('option', { name: 'Granite A' })).toBeInTheDocument();
   });
 });

@@ -76,12 +76,22 @@ export const notifySegmentReady = (): void => {
   listeners.forEach((listener) => listener());
 };
 
+const deliverEvent = (send: () => unknown): boolean => {
+  try {
+    void Promise.resolve(send()).catch(() => undefined);
+    return true;
+  } catch {
+    // SDK delivery is best effort and must not interrupt the user's action.
+    return false;
+  }
+};
+
 export const fireTrackingEvent = (
   eventName: string,
   properties: BaseTrackingEventProperties,
   params: { clusterID: string; devMode: boolean; version: string },
   options?: TrackEventOptions,
-): void => {
+): boolean => {
   const { clusterID, devMode, version } = params;
   if (devMode) {
     /* eslint-disable-next-line no-console */
@@ -98,15 +108,18 @@ export const fireTrackingEvent = (
     if (options?.pageContextPolicy && !isCompletePageContext(page)) {
       throw new Error('Page-context policies must return all page fields as strings');
     }
-    window.analytics.track(
-      eventName,
-      { ...properties, clusterID },
-      {
-        app: { version },
-        ...(page ? { page } : {}),
-      },
+    return deliverEvent(() =>
+      window.analytics.track(
+        eventName,
+        { ...properties, clusterID },
+        {
+          app: { version },
+          ...(page ? { page } : {}),
+        },
+      ),
     );
   }
+  return false;
 };
 
 export const firePageEvent = (params: {
@@ -119,14 +132,16 @@ export const firePageEvent = (params: {
     /* eslint-disable-next-line no-console */
     console.log(`Page event triggered for version ${version} : ${window.location.pathname}`);
   } else if (window.analytics) {
-    window.analytics.page(
-      undefined,
-      { clusterID },
-      {
-        app: {
-          version,
+    deliverEvent(() =>
+      window.analytics.page(
+        undefined,
+        { clusterID },
+        {
+          app: {
+            version,
+          },
         },
-      },
+      ),
     );
   }
 };

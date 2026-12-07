@@ -158,8 +158,17 @@ describe('Subscriptions Page', () => {
     const pendingRow = subscriptionsPage.getRow('pending-sub');
     pendingRow.findPhase().should('contain.text', 'Pending');
 
+    // A subscription fragment matches only subscription fields; both the
+    // Premium subscription's display name and description contain "premium"
     subscriptionsPage.filterByTypeahead('subscription', 'premium');
     subscriptionsPage.findRows().should('have.length', 1);
+    subscriptionsPage.getRow('Premium Team Subscription').findName().should('exist');
+    subscriptionsPage.findFilterResetButton().should('exist').click();
+    subscriptionsPage.findRows().should('have.length', 8);
+
+    // The premium-users group matches through the separate group category
+    subscriptionsPage.filterByTypeahead('group', 'premium-users', 'premium-users');
+    subscriptionsPage.findRows().should('have.length', 2);
     subscriptionsPage.findFilterResetButton().should('exist').click();
     subscriptionsPage.findRows().should('have.length', 8);
 
@@ -205,6 +214,14 @@ describe('Subscriptions Page', () => {
     premiumRow.findExpandedModelName().should('exist');
     premiumRow.findExpandedModelName().should('have.length', 2);
     premiumRow.findExpandedModelName().eq(0).should('contain.text', 'Granite 3 8B Instruct');
+    premiumRow.findExpandedModelDescription().should('have.length', 2);
+    premiumRow
+      .findExpandedModelDescription()
+      .eq(0)
+      .should(
+        'contain.text',
+        'Granite 3 8B Instruct is a large language model that is used for advanced tasks.',
+      );
     premiumRow.findExpandedModelResourceName().should('have.length', 2);
     premiumRow
       .findExpandedModelResourceName()
@@ -243,8 +260,8 @@ describe('Subscriptions Page', () => {
     // The fragment matches the Enterprise subscription's display name and the
     // Premium subscription's description
     subscriptionsPage.findRows().should('have.length', 2);
-    subscriptionsPage.getRow('Premium Team Subscription').should('exist');
-    subscriptionsPage.getRow('Enterprise Multi-Group Llama Access').should('exist');
+    subscriptionsPage.getRow('Premium Team Subscription').findName().should('exist');
+    subscriptionsPage.getRow('Enterprise Multi-Group Llama Access').findName().should('exist');
     subscriptionsPage.findFilterResetButton().click();
     subscriptionsPage.findRows().should('have.length', 8);
 
@@ -414,6 +431,7 @@ describe('View Subscription Page', () => {
     subscriptionsPage.findCreateSubscriptionButton().should('exist');
 
     subscriptionsPage.filterByTypeahead('subscription', 'premium');
+    // The fragment matches only the Premium subscription's own details
     subscriptionsPage.findRows().should('have.length', 1);
     subscriptionsPage.findFilterResetButton().click();
     subscriptionsPage.findRows().should('have.length', 8);

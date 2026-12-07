@@ -37,7 +37,7 @@ export type K8sVerb =
 export type AccessReviewResourceAttributes = {
   group?: '*' | string;
   resource?: string;
-  subresource?: '' | 'api' | 'spec' | 'status';
+  subresource?: '' | 'api' | 'log' | 'spec' | 'status';
   verb: '*' | K8sVerb;
   name?: string;
   namespace?: string;
