@@ -124,6 +124,35 @@ describe('TypeaheadFilterField', () => {
     expect(onChange).toHaveBeenCalledWith('granite-8b', 'Granite 8B');
   });
 
+  it('should keep display and fragment option identities distinct for a re-typed committed fragment', () => {
+    render(
+      <TypeaheadFilterField
+        options={[{ value: 'granite-8b', content: 'Granite 8B' }]}
+        placeholder="Filter"
+        testId="filter-field"
+        onChange={onChange}
+        value="granite-8b"
+      />,
+    );
+
+    act(() => {
+      typeaheadProps.onInputChange!('granite-8b');
+    });
+    const fragmentOption = typeaheadProps.selectOptions.find((o) => o.isCreateOption);
+    const displayOption = typeaheadProps.selectOptions.find((o) => o.isAriaDisabled);
+    expect(fragmentOption).toBeDefined();
+    expect(displayOption).toBeDefined();
+    expect(fragmentOption!.value).not.toBe(displayOption!.value);
+    // TypeaheadSelect selects the first option whose value matches the click
+    expect(
+      typeaheadProps.selectOptions.find((o) => o.value === fragmentOption!.value)?.isAriaDisabled,
+    ).not.toBe(true);
+
+    typeaheadProps.onSelect!(new MouseEvent('click'), String(fragmentOption!.value));
+
+    expect(onChange).toHaveBeenCalledWith('granite-8b');
+  });
+
   it('should show a committed fragment as a non-selectable display option', () => {
     render(
       <TypeaheadFilterField

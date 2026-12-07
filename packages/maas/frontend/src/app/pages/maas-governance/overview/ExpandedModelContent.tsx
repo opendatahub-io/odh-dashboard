@@ -248,6 +248,8 @@ const SectionEmptyState: React.FC<EmptyStateProps> = ({ title, subtitle }) => (
   </div>
 );
 
+type ExpandedSubject = 'model' | 'group';
+
 type SubscriptionsSectionProps = {
   subscriptions: Array<ModelOverviewSubscription & { modelRefs?: ModelSubscriptionRef[] }>;
   expandedSubs: Set<string>;
@@ -257,6 +259,7 @@ type SubscriptionsSectionProps = {
   setHighlightedGroup: (group: string | null) => void;
   returnTo: string;
   onGroupSelect: (group: string) => void;
+  subject: ExpandedSubject;
 };
 
 const SubscriptionsSection: React.FC<SubscriptionsSectionProps> = ({
@@ -268,6 +271,7 @@ const SubscriptionsSection: React.FC<SubscriptionsSectionProps> = ({
   setHighlightedGroup,
   returnTo,
   onGroupSelect,
+  subject,
 }) => {
   const trackEvent = useTrackEvent();
   const allExpanded =
@@ -290,7 +294,11 @@ const SubscriptionsSection: React.FC<SubscriptionsSectionProps> = ({
       {subscriptions.length === 0 ? (
         <SectionEmptyState
           title="No subscriptions"
-          subtitle="To make this model callable through the MaaS API gateway and to configure rate limits, add this model to a subscription."
+          subtitle={
+            subject === 'group'
+              ? 'To make the models in this group callable through the MaaS API gateway and to configure rate limits, add them to a subscription.'
+              : 'To make this model callable through the MaaS API gateway and to configure rate limits, add this model to a subscription.'
+          }
         />
       ) : (
         subscriptions.map((sub, index) => {
@@ -380,6 +388,7 @@ type PoliciesSectionProps = {
   setHighlightedGroup: (group: string | null) => void;
   returnTo: string;
   onGroupSelect: (group: string) => void;
+  subject: ExpandedSubject;
 };
 
 const PoliciesSection: React.FC<PoliciesSectionProps> = ({
@@ -391,6 +400,7 @@ const PoliciesSection: React.FC<PoliciesSectionProps> = ({
   setHighlightedGroup,
   returnTo,
   onGroupSelect,
+  subject,
 }) => {
   const trackEvent = useTrackEvent();
   const allExpanded =
@@ -411,7 +421,11 @@ const PoliciesSection: React.FC<PoliciesSectionProps> = ({
       {policies.length === 0 ? (
         <SectionEmptyState
           title="No authorization policies"
-          subtitle="To authorize users to access this model, create and assign an authorization policy."
+          subtitle={
+            subject === 'group'
+              ? 'To authorize users to access the models in this group, create and assign an authorization policy.'
+              : 'To authorize users to access this model, create and assign an authorization policy.'
+          }
         />
       ) : (
         policies.map((policy, index) => {
@@ -468,12 +482,14 @@ type ExpandedModelContentProps = {
   subscriptions: Array<ModelOverviewSubscription & { modelRefs?: ModelSubscriptionRef[] }>;
   policies: ModelOverviewPolicy[];
   returnTo: string;
+  subject?: ExpandedSubject;
 };
 
 const ExpandedModelContent: React.FC<ExpandedModelContentProps> = ({
   subscriptions,
   policies,
   returnTo,
+  subject = 'model',
 }) => {
   const trackEvent = useTrackEvent();
   const [expandedSubs, setExpandedSubs] = React.useState<Set<string>>(new Set());
@@ -551,6 +567,7 @@ const ExpandedModelContent: React.FC<ExpandedModelContentProps> = ({
           setHighlightedGroup={setHighlightedGroup}
           returnTo={returnTo}
           onGroupSelect={onGroupSelect}
+          subject={subject}
         />
       </GridItem>
       <GridItem span={6}>
@@ -563,6 +580,7 @@ const ExpandedModelContent: React.FC<ExpandedModelContentProps> = ({
           setHighlightedGroup={setHighlightedGroup}
           returnTo={returnTo}
           onGroupSelect={onGroupSelect}
+          subject={subject}
         />
       </GridItem>
     </Grid>

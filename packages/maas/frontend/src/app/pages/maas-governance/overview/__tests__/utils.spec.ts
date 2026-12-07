@@ -181,6 +181,49 @@ describe('filterOverviewGroups', () => {
     expect(byProject.map((g) => g.name)).toEqual(['policy-only-users']);
   });
 
+  it('should require one model ref to satisfy both model and project filters', () => {
+    const splitGroups: GroupOverviewItem[] = [
+      {
+        name: 'split-users',
+        subscriptions: [
+          {
+            name: 'split-sub',
+            groups: ['split-users'],
+            modelRefs: [
+              { name: 'granite-3-8b-instruct', namespace: 'project-a', tokenRateLimits: [] },
+              { name: 'llama-3-70b', namespace: 'project-b', tokenRateLimits: [] },
+            ],
+          },
+        ],
+        authPolicies: [],
+      },
+    ];
+
+    const fragmentMismatch = filterOverviewGroups(splitGroups, {
+      ...initialOverviewFilterData,
+      [OverviewFilterOptions.modelName]: 'granite',
+      [OverviewFilterOptions.project]: 'project-b',
+    });
+    expect(fragmentMismatch).toEqual([]);
+
+    const exactMismatch = filterOverviewGroups(splitGroups, {
+      ...initialOverviewFilterData,
+      [OverviewFilterOptions.modelName]: {
+        label: 'Granite 3 8B',
+        value: 'granite-3-8b-instruct',
+      },
+      [OverviewFilterOptions.project]: { label: 'project-b', value: 'project-b' },
+    });
+    expect(exactMismatch).toEqual([]);
+
+    const matched = filterOverviewGroups(splitGroups, {
+      ...initialOverviewFilterData,
+      [OverviewFilterOptions.modelName]: 'granite',
+      [OverviewFilterOptions.project]: 'project-a',
+    });
+    expect(matched.map((g) => g.name)).toEqual(['split-users']);
+  });
+
   it('should match a model fragment against the model description', () => {
     const describedGroups: GroupOverviewItem[] = [
       {

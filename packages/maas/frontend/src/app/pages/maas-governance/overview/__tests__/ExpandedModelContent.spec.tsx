@@ -77,6 +77,53 @@ describe('ExpandedModelContent', () => {
     expect(tokenLimits).toHaveTextContent('Granite Shared (other-project)');
   });
 
+  it('should use group-specific empty-state instructions when the subject is a group', () => {
+    render(
+      <MemoryRouter>
+        <ExpandedModelContent
+          subscriptions={[]}
+          policies={[]}
+          returnTo="/maas/maas-governance/overview?view=groups"
+          subject="group"
+        />
+      </MemoryRouter>,
+    );
+
+    expect(
+      screen.getByText(
+        'To make the models in this group callable through the MaaS API gateway and to configure rate limits, add them to a subscription.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'To authorize users to access the models in this group, create and assign an authorization policy.',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('should keep model-specific empty-state instructions by default', () => {
+    render(
+      <MemoryRouter>
+        <ExpandedModelContent
+          subscriptions={[]}
+          policies={[]}
+          returnTo="/maas/maas-governance/overview"
+        />
+      </MemoryRouter>,
+    );
+
+    expect(
+      screen.getByText(
+        'To make this model callable through the MaaS API gateway and to configure rate limits, add this model to a subscription.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'To authorize users to access this model, create and assign an authorization policy.',
+      ),
+    ).toBeInTheDocument();
+  });
+
   it('should render a plain label for unique token-limit model refs', () => {
     render(
       <MemoryRouter>

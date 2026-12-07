@@ -144,22 +144,20 @@ const groupModelRefs = (
   ...row.authPolicies.flatMap((policy) => policy.modelRefs),
 ];
 
-const groupMatchesModelName = (row: GroupOverviewItem, filter: FilterSelection): boolean =>
-  groupModelRefs(row).some((ref) =>
-    filter.exact
-      ? textEquals(ref.name, filter.exact)
-      : textIncludes(ref.name, filter.fragment) ||
-        textIncludes(ref.displayName, filter.fragment) ||
-        textIncludes(ref.description, filter.fragment) ||
-        (ref.searchAliases?.some((alias) => textIncludes(alias, filter.fragment)) ?? false),
-  );
+type GroupOverviewModelRef = ReturnType<typeof groupModelRefs>[number];
 
-const groupMatchesProject = (row: GroupOverviewItem, filter: FilterSelection): boolean =>
-  groupModelRefs(row).some((ref) =>
-    filter.exact
-      ? textEquals(ref.namespace, filter.exact)
-      : textIncludes(ref.namespace, filter.fragment),
-  );
+const refMatchesModelName = (ref: GroupOverviewModelRef, filter: FilterSelection): boolean =>
+  filter.exact
+    ? textEquals(ref.name, filter.exact)
+    : textIncludes(ref.name, filter.fragment) ||
+      textIncludes(ref.displayName, filter.fragment) ||
+      textIncludes(ref.description, filter.fragment) ||
+      (ref.searchAliases?.some((alias) => textIncludes(alias, filter.fragment)) ?? false);
+
+const refMatchesProject = (ref: GroupOverviewModelRef, filter: FilterSelection): boolean =>
+  filter.exact
+    ? textEquals(ref.namespace, filter.exact)
+    : textIncludes(ref.namespace, filter.fragment);
 
 export const filterOverviewGroups = (
   rows: GroupOverviewItem[],
@@ -170,6 +168,8 @@ export const filterOverviewGroups = (
   const authPolicyFilter = getFilterSelection(filterData, OverviewFilterOptions.authPolicyName);
   const modelFilter = getFilterSelection(filterData, OverviewFilterOptions.modelName);
   const projectFilter = getFilterSelection(filterData, OverviewFilterOptions.project);
+  const hasModelFilter = Boolean(modelFilter.exact || modelFilter.fragment);
+  const hasProjectFilter = Boolean(projectFilter.exact || projectFilter.fragment);
 
   return rows.filter((row) => {
     if ((groupFilter.exact || groupFilter.fragment) && !groupMatchesName(row, groupFilter)) {
@@ -187,14 +187,17 @@ export const filterOverviewGroups = (
     ) {
       return false;
     }
-    if ((modelFilter.exact || modelFilter.fragment) && !groupMatchesModelName(row, modelFilter)) {
-      return false;
-    }
-    if (
-      (projectFilter.exact || projectFilter.fragment) &&
-      !groupMatchesProject(row, projectFilter)
-    ) {
-      return false;
+    if (hasModelFilter || hasProjectFilter) {
+      // Model and project filters must be satisfied by the same model ref, matching
+      // the Models view where both filters apply to a single model resource.
+      const matchesRef = groupModelRefs(row).some(
+        (ref) =>
+          (!hasModelFilter || refMatchesModelName(ref, modelFilter)) &&
+          (!hasProjectFilter || refMatchesProject(ref, projectFilter)),
+      );
+      if (!matchesRef) {
+        return false;
+      }
     }
     return true;
   });

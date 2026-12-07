@@ -46,6 +46,16 @@ export const filterByLabelOrValue = (
 const FRAGMENT_VALUE_PREFIX = '__maas-fragment__:';
 
 /**
+ * Base prefix for the toggle's display identity of a committed fragment. It is
+ * a different family from FRAGMENT_VALUE_PREFIX so the aria-disabled display
+ * option never shares a value with the selectable fragment option for the same
+ * text. TypeaheadSelect resolves a click to the first option with a matching
+ * value, so a shared value would select the disabled display option and drop
+ * the "Filter by" action.
+ */
+const DISPLAY_VALUE_PREFIX = '__maas-display__:';
+
+/**
  * Builds the "Filter by" fragment option for the currently typed text. Unlike
  * TypeaheadSelect's built-in creatable behavior, the fragment option is offered
  * even when the typed text exactly matches an existing option, so committing a
@@ -56,6 +66,15 @@ const toFragmentOption = (filterValue: string, prefix: string): TypeaheadSelectO
   content: `Filter by "${filterValue}"`,
   isCreateOption: true,
 });
+
+/** Extends a base prefix past any option value that already uses it. */
+const unusedValuePrefix = (base: string, options: TypeaheadSelectOption[]): string => {
+  let prefix = base;
+  while (options.some((option) => String(option.value).startsWith(prefix))) {
+    prefix += '_';
+  }
+  return prefix;
+};
 
 /** Deduplicates labels by resource name and sorts them for display. */
 export const toSelectOptions = (labels: Map<string, string>): TypeaheadSelectOption[] =>
@@ -81,23 +100,24 @@ const TypeaheadFilterField: React.FC<TypeaheadFilterFieldProps> = ({
   // TypeaheadSelect only resolves selections against selectOptions.
   const [filterValue, setFilterValue] = React.useState('');
 
-  // No option value starts with the fragment prefix, so a synthesized fragment
-  // value can never equal a resource option value (which would resolve the
-  // fragment selection into an exact resource selection).
-  const fragmentPrefix = React.useMemo(() => {
-    let prefix = FRAGMENT_VALUE_PREFIX;
-    while (options.some((option) => String(option.value).startsWith(prefix))) {
-      prefix += '_';
-    }
-    return prefix;
-  }, [options]);
+  // No option value starts with either prefix, so a synthesized value can never
+  // equal a resource option value (which would resolve the selection into an
+  // exact resource selection). The prefixes also have distinct bases, so a
+  // fragment option value can never equal a display option value.
+  const { fragmentPrefix, displayPrefix } = React.useMemo(
+    () => ({
+      fragmentPrefix: unusedValuePrefix(FRAGMENT_VALUE_PREFIX, options),
+      displayPrefix: unusedValuePrefix(DISPLAY_VALUE_PREFIX, options),
+    }),
+    [options],
+  );
 
   // An exact selection carries its label; a value without one is a fragment.
   const isFragment = Boolean(value) && label === undefined;
-  // A fragment's display option is identified by the fragment prefix so its
-  // identity can never resolve to a resource value; the toggle then shows the
-  // typed text even when that text equals a resource name.
-  const displayValue = isFragment ? `${fragmentPrefix}${value}` : value;
+  // A fragment's display option gets its own identity so it can never resolve
+  // to a resource value or to the selectable fragment option; the toggle then
+  // shows the typed text even when that text equals a resource name.
+  const displayValue = isFragment ? `${displayPrefix}${value}` : value;
 
   // A committed fragment (or a navigation-initialized display name) has no
   // option with a matching resource value; synthesize one so it stays visible
@@ -127,6 +147,12 @@ const TypeaheadFilterField: React.FC<TypeaheadFilterFieldProps> = ({
         // happens to begin with the fragment prefix must stay an exact
         // selection with its own label, not be truncated into a fragment.
         const option = options.find((o) => String(o.value) === selected);
+        // A displayed fragment selection carries the display identity;
+        // TypeaheadSelect replays it when clearing edited input, which is not a
+        // new choice.
+        if (selected.startsWith(displayPrefix)) {
+          return;
+        }
         const selectedFragment = !option && selected.startsWith(fragmentPrefix);
         const nextValue = selectedFragment ? selected.slice(fragmentPrefix.length) : selected;
         // TypeaheadSelect replays the current selection without an event when
