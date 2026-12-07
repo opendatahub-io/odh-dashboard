@@ -69,9 +69,10 @@ describe('useExtractFormDataFromDeployment', () => {
     } as unknown as ReturnType<typeof useDeploymentAuthTokens>);
     mockUseWizardFieldExtractors.mockReturnValue({
       extractedFieldData: {},
+      fieldExtractionErrors: [],
       extractorsLoaded: true,
       extractorErrors: [],
-    } as unknown as ReturnType<typeof useWizardFieldExtractors>);
+    });
   });
 
   it('should report loaded with no errors when there is no deployment', () => {
@@ -117,6 +118,22 @@ describe('useExtractFormDataFromDeployment', () => {
     expect(renderResult.result.current.loaded).toBe(true);
     expect(renderResult.result.current.errors).toStrictEqual([]);
     expect(renderResult.result.current.formData).toBeDefined();
+  });
+
+  it('should report a failed wizard field extractor without form data, so it cannot be applied', () => {
+    mockUseWizardFieldExtractors.mockReturnValue({
+      extractedFieldData: { 'other/field': 'value' },
+      fieldExtractionErrors: ['Could not read the "maas/field" field'],
+      extractorsLoaded: true,
+      extractorErrors: [],
+    });
+
+    const renderResult = testHook(useExtractFormDataFromDeployment)(mockDeployment);
+    expect(renderResult).hookToStrictEqual({
+      formData: undefined,
+      loaded: true,
+      errors: [new Error('Could not read the "maas/field" field')],
+    } satisfies UseExtractFormDataFromDeploymentReturn);
   });
 
   it('should leave the Hugging Face key requirement unset when the deployment has no key', () => {
