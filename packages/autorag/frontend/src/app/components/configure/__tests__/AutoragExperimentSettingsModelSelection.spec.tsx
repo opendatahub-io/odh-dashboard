@@ -109,7 +109,7 @@ describe('AutoragExperimentSettingsModelSelection', () => {
     );
 
     expect(screen.getByTestId('model-selection-empty-state')).toHaveTextContent(
-      'Select a model access source to view available models',
+      'No selectable models available',
     );
     expect(screen.getByTestId('models-to-test-section')).toHaveClass('pf-v6-u-flex-fill');
     expect(screen.getByTestId('model-selection-empty-state-container')).toHaveClass(
@@ -159,7 +159,7 @@ describe('AutoragExperimentSettingsModelSelection', () => {
     );
 
     expect(screen.getByTestId('model-selection-empty-state')).toHaveTextContent(
-      'Select a model access source to view available models',
+      'No selectable models available',
     );
     expect(screen.queryByTestId('model-selection-grid')).not.toBeInTheDocument();
     expect(screen.queryByTestId('models-to-test-label')).not.toBeInTheDocument();
@@ -203,7 +203,7 @@ describe('AutoragExperimentSettingsModelSelection', () => {
 
     expect(screen.queryByTestId('model-selection-grid')).not.toBeInTheDocument();
     expect(screen.getByTestId('model-selection-empty-state')).toHaveTextContent(
-      'Select a model access source to view available models',
+      'No selectable models available',
     );
     expect(screen.queryByTestId('models-to-test-label')).not.toBeInTheDocument();
   });
@@ -471,7 +471,7 @@ describe('AutoragExperimentSettingsModelSelection', () => {
 
     expect(screen.queryByTestId('model-selection-grid')).not.toBeInTheDocument();
     expect(screen.getByTestId('model-selection-empty-state')).toHaveTextContent(
-      'Select a model access source to view available models',
+      'No selectable models available',
     );
   });
 });

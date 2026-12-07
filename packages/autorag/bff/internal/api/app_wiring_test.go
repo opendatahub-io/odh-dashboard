@@ -66,7 +66,7 @@ func TestShouldConfigureMaaSGatewayResolverForLocalOverride(t *testing.T) {
 		PodNamespace:       "applications",
 		BFFMaaSServiceName: "odh-dashboard-maas-ui",
 	}))
-	require.False(t, shouldConfigureMaaSGatewayResolver(config.EnvConfig{
+	require.True(t, shouldConfigureMaaSGatewayResolver(config.EnvConfig{
 		PodNamespace: "applications",
 	}))
 	require.False(t, shouldConfigureMaaSGatewayResolver(config.EnvConfig{}))

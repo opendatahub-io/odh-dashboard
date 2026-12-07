@@ -1219,6 +1219,21 @@ describe('AutoragExperimentSettings', () => {
       expect(screen.getByTestId('autorag-secret-option-nov-25')).toBeInTheDocument();
     });
 
+    it('should disable cached manual options while the connection list refresh has failed', async () => {
+      const user = userEvent.setup();
+      renderComponent({
+        namespace: 'test-namespace',
+        manualSecrets: [{ uuid: 'connection-1', name: 'nov-25', type: 'maas' }],
+        connectionsError: new Error('connections unavailable'),
+      });
+
+      await user.click(screen.getByTestId('autorag-model-access-select'));
+
+      expect(
+        screen.getByTestId('autorag-secret-option-nov-25').querySelector('button'),
+      ).toBeDisabled();
+    });
+
     it('should keep the default helper text and show independent access-list loading items', async () => {
       const { rerender } = renderComponent({
         namespace: 'test-namespace',

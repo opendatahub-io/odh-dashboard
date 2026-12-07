@@ -973,7 +973,10 @@ function AutoragConfigure({
                               data-testid="browse-bucket-button"
                               onClick={() => setFileExplorerMode('input_data')}
                               isDisabled={
-                                !inputDataSecretName || selectedSecret?.invalid || isSubmitting
+                                !inputDataSecretName ||
+                                !selectedSecret ||
+                                selectedSecret.invalid ||
+                                isSubmitting
                               }
                             >
                               Browse bucket
@@ -1449,14 +1452,36 @@ function AutoragConfigure({
                         label="Candidate models"
                         description="Choose generation and embedding models for the optimization engine to consider."
                       >
-                        {/* Product decision: reconfigure model discovery owns the page-level loading
-                            state; new runs remain button-only until a valid selection is saved. */}
+                        {/* Reconfigure model discovery owns the page-level loading state, but
+                             model settings remain reachable so users can switch to another source. */}
                         {reconfigureModelsPending ? (
-                          <Skeleton
-                            data-testid="maas-models-loading"
-                            width="100%"
-                            screenreaderText="Loading available models"
-                          />
+                          <Stack hasGutter>
+                            <StackItem>
+                              <Skeleton
+                                data-testid="maas-models-loading"
+                                width="100%"
+                                screenreaderText="Loading available models"
+                              />
+                            </StackItem>
+                            <StackItem>
+                              <Button
+                                variant="secondary"
+                                isBlock={false}
+                                className="pf-v6-u-align-self-flex-start"
+                                onClick={openExperimentSettings}
+                                data-testid="select-models-button"
+                                isDisabled={
+                                  !inputDataBucketName ||
+                                  inputDataKeys.length === 0 ||
+                                  form.formState.isSubmitting
+                                }
+                              >
+                                {generationModels.length > 0 || embeddingModels.length > 0
+                                  ? 'Edit'
+                                  : 'Select models'}
+                              </Button>
+                            </StackItem>
+                          </Stack>
                         ) : showSelectedModelsCard ? (
                           <Card>
                             <CardHeader>

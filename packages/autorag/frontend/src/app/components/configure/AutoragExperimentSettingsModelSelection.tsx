@@ -168,6 +168,9 @@ const MODEL_CATALOG_HELP =
 const MODEL_ACCESS_EMPTY_STATE_TITLE = 'Select a model access source to view available models';
 const MODEL_ACCESS_EMPTY_STATE_BODY =
   'Select a subscription or connection above to view available models.';
+const MODEL_SELECTION_EMPTY_STATE_TITLE = 'No selectable models available';
+const MODEL_SELECTION_EMPTY_STATE_BODY =
+  'The selected source does not currently have any models available.';
 
 // Product decision: keep tool-calling guidance model-agnostic because parser settings vary by
 // model server; do not prescribe a universal vLLM command or parser value.
@@ -602,12 +605,16 @@ const AutoragExperimentSettingsModelSelection: React.FC<
           >
             <EmptyState
               variant="xs"
-              titleText={MODEL_ACCESS_EMPTY_STATE_TITLE}
+              titleText={
+                hasModelAccess ? MODEL_SELECTION_EMPTY_STATE_TITLE : MODEL_ACCESS_EMPTY_STATE_TITLE
+              }
               headingLevel="h5"
               icon={CubesIcon}
               data-testid={hasModelAccess ? 'model-selection-empty-state' : 'model-access-required'}
             >
-              <EmptyStateBody>{MODEL_ACCESS_EMPTY_STATE_BODY}</EmptyStateBody>
+              <EmptyStateBody>
+                {hasModelAccess ? MODEL_SELECTION_EMPTY_STATE_BODY : MODEL_ACCESS_EMPTY_STATE_BODY}
+              </EmptyStateBody>
             </EmptyState>
           </Flex>
         )}

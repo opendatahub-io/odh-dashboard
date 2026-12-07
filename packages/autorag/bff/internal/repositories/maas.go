@@ -271,15 +271,17 @@ func SubscriptionSecretName(subscriptionName string) string {
 }
 
 func SubscriptionSecretNameForPrincipal(subscriptionName, namespace, principal string) string {
-	return slugWithPrefix(
+	return slugWithPrefixAndHash(
 		strings.Join([]string{subscriptionName, namespace, principal}, "-"),
+		principalScopedIdentity(subscriptionName, namespace, principal),
 		maasSecretPrefix,
 	)
 }
 
 func subscriptionKeyNameForPrincipal(subscriptionName, namespace, principal string) string {
-	return slugWithPrefix(
+	return slugWithPrefixAndHash(
 		strings.Join([]string{subscriptionName, namespace, principal}, "-"),
+		principalScopedIdentity(subscriptionName, namespace, principal),
 		maasKeyPrefix,
 	)
 }
@@ -293,13 +295,17 @@ func slugWithHash(value string) string {
 }
 
 func slugWithPrefix(value, prefix string) string {
+	return slugWithPrefixAndHash(value, value, prefix)
+}
+
+func slugWithPrefixAndHash(value, hashValue, prefix string) string {
 	normalized := strings.ToLower(strings.TrimSpace(value))
 	slug := nonDNSCharacters.ReplaceAllString(normalized, "-")
 	slug = strings.Trim(slug, "-")
 	if slug == "" {
 		slug = "subscription"
 	}
-	sum := sha256.Sum256([]byte(strings.TrimSpace(value)))
+	sum := sha256.Sum256([]byte(hashValue))
 	suffix := hex.EncodeToString(sum[:])[:8]
 	maxSlugLength := 63 - len(prefix) - len(suffix) - 1
 	if maxSlugLength < 1 {
@@ -309,6 +315,15 @@ func slugWithPrefix(value, prefix string) string {
 		slug = strings.TrimRight(slug[:maxSlugLength], "-")
 	}
 	return prefix + slug + "-" + suffix
+}
+
+func principalScopedIdentity(parts ...string) string {
+	var builder strings.Builder
+	for _, part := range parts {
+		fmt.Fprintf(&builder, "%d:", len(part))
+		builder.WriteString(part)
+	}
+	return builder.String()
 }
 
 func principalFromContext(ctx context.Context, service kubernetes.Service) (string, error) {
@@ -447,9 +462,14 @@ func (r *SubscriptionMaaSService) PrepareSubscriptionSecret(
 		Subscription: subscriptionName,
 	})
 	if err != nil {
-		if searchErr := r.reconcileCreatedKey(ctx, principal, subscriptionName, keyName); searchErr != nil {
-			if !errors.Is(searchErr, errMaaSKeyNotFound) {
-				return nil, fmt.Errorf("%w: key creation outcome is unresolved: %v", ErrMaaSLifecycleRecoveryPending, searchErr)
+		// Only errors that prove the MaaS BFF rejected the request are definitive.
+		// Transport failures and incomplete successful responses may follow a committed
+		// key creation, so those outcomes still require metadata reconciliation.
+		if isAmbiguousMaaSKeyCreationError(err) {
+			if searchErr := r.reconcileCreatedKey(ctx, principal, subscriptionName, keyName); searchErr != nil {
+				if !errors.Is(searchErr, errMaaSKeyNotFound) {
+					return nil, fmt.Errorf("%w: key creation outcome is unresolved: %v", ErrMaaSLifecycleRecoveryPending, searchErr)
+				}
 			}
 		}
 		return nil, fmt.Errorf("failed to create MaaS subscription key: %w", err)
@@ -528,6 +548,14 @@ func (r *SubscriptionMaaSService) ensureSubscriptionSecretAccess(
 		}
 	}
 	return nil
+}
+
+func isAmbiguousMaaSKeyCreationError(err error) bool {
+	if err == nil || errors.Is(err, maas.ErrMaaSBFFTokenUnavailable) {
+		return false
+	}
+	var bffErr *maas.MaaSBFFError
+	return !errors.As(err, &bffErr)
 }
 
 func (r *SubscriptionMaaSService) reconcileCreatedKey(

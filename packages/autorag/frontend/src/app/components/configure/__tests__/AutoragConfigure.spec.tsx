@@ -2086,7 +2086,7 @@ describe('AutoragConfigure', () => {
       expect(screen.queryByText('Selected models')).not.toBeInTheDocument();
     });
 
-    it('should show a skeleton and hide the action while reconfigure models are loading', () => {
+    it('should show a skeleton while keeping model settings reachable during reconfigure loading', () => {
       mockUseMaaSModelsQuery.mockReturnValue({
         data: undefined,
         isLoading: true,
@@ -2119,8 +2119,33 @@ describe('AutoragConfigure', () => {
       );
 
       expect(screen.getByTestId('maas-models-loading')).toBeInTheDocument();
-      expect(screen.queryByTestId('select-models-button')).not.toBeInTheDocument();
+      expect(screen.getByTestId('select-models-button')).toBeInTheDocument();
       expect(screen.queryByText('Selected models')).not.toBeInTheDocument();
+    });
+
+    it('should disable browsing until a restored S3 connection is verified', () => {
+      mockUseSecretsQuery.mockReturnValue({
+        data: undefined,
+        isLoading: true,
+        isFetching: true,
+        isError: false,
+        refetch: jest.fn().mockResolvedValue({ data: undefined }),
+      } as unknown as ReturnType<typeof useSecretsQuery>);
+
+      renderWithInitialValues(
+        {
+          input_data_secret_name: 'restored-storage',
+          input_data_bucket_name: 'restored-bucket',
+          input_data_keys: ['input.txt'],
+          test_data_secret_name: 'restored-storage',
+          test_data_bucket_name: 'restored-bucket',
+          test_data_key: 'eval.json',
+        },
+        undefined,
+        true,
+      );
+
+      expect(screen.getByTestId('browse-bucket-button')).toBeDisabled();
     });
 
     it('should keep a resolved manual source available while subscriptions are loading', async () => {

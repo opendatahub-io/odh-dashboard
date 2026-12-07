@@ -638,13 +638,17 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
                           <SelectOption
                             key={`secret:${secret.name}`}
                             value={`secret:${secret.name}`}
-                            onClick={() =>
+                            isDisabled={!manualAccessListReady}
+                            onClick={() => {
+                              if (!manualAccessListReady) {
+                                return;
+                              }
                               commitSource({
                                 kind: 'secret',
                                 name: secret.name,
                                 label: secret.displayName || secret.name,
-                              })
-                            }
+                              });
+                            }}
                             data-testid={`autorag-secret-option-${secret.name}`}
                           >
                             {secret.displayName || secret.name}

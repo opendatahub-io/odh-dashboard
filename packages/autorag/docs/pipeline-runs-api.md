@@ -248,7 +248,6 @@ GET /api/v1/pipeline-runs/{runId}
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `namespace` | query string | Yes | Kubernetes namespace where the Pipeline Server is deployed |
-
 | `runId` | path parameter | Yes | Unique identifier of the pipeline run to retrieve |
 
 ### Security & Filtering
@@ -413,6 +412,7 @@ The request body accepts AutoRAG-specific parameters. The BFF translates these i
 ```bash
 curl -X POST "http://localhost:4000/api/v1/pipeline-runs?namespace=my-namespace" \
   -H "kubeflow-userid: user@example.com" \
+  -H "Authorization: Bearer <your-token>" \
   -H "Content-Type: application/json" \
   -d '{
     "display_name": "my-optimization-run",

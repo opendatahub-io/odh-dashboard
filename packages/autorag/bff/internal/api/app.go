@@ -63,7 +63,8 @@ var newPortForwardManager = k8s.NewPortForwardManager
 var newInClusterK8sClient = k8s.NewInClusterClient
 
 func shouldConfigureMaaSGatewayResolver(cfg config.EnvConfig) bool {
-	return (cfg.PodNamespace != "" && cfg.BFFMaaSServiceName != "") ||
+	return cfg.PodNamespace != "" ||
+		cfg.BFFMaaSServiceName != "" ||
 		strings.TrimSpace(cfg.BFFMaaSDevURL) != ""
 }
 

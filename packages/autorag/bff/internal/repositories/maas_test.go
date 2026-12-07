@@ -2,8 +2,11 @@ package repositories
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"log/slog"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -125,6 +128,16 @@ func TestSubscriptionSecretNameForPrincipalIsDeterministicAndIsolated(t *testing
 	assert.Equal(t, "", strings.Trim(alice, "abcdefghijklmnopqrstuvwxyz0123456789-"))
 }
 
+func TestSubscriptionPrincipalScopedNamesAvoidTupleCollisions(t *testing.T) {
+	firstSecret := SubscriptionSecretNameForPrincipal("team-ns-bob", "ns", "alice@example.com")
+	secondSecret := SubscriptionSecretNameForPrincipal("team", "ns", "bob-ns-alice@example.com")
+	firstKey := subscriptionKeyNameForPrincipal("team-ns-bob", "ns", "alice@example.com")
+	secondKey := subscriptionKeyNameForPrincipal("team", "ns", "bob-ns-alice@example.com")
+
+	assert.NotEqual(t, firstSecret, secondSecret)
+	assert.NotEqual(t, firstKey, secondKey)
+}
+
 func TestPrepareSubscriptionSecretReusesValidPrincipalScopedSecret(t *testing.T) {
 	expiresAt := time.Now().Add(18 * time.Hour).UTC()
 	name := SubscriptionSecretNameForPrincipal("enterprise", "ns", "alice@example.com")
@@ -227,7 +240,15 @@ func TestPrepareSubscriptionSecretRotatesNearExpiryWithoutRevokingPreviousKey(t 
 	require.NotNil(t, rotation)
 	assert.False(t, rotation.Reused)
 	assert.Equal(t, "new-key", rotation.KeyID)
-	assert.Contains(t, string(patch), "new-key")
+	var patchObject map[string]interface{}
+	require.NoError(t, json.Unmarshal(patch, &patchObject))
+	data, ok := patchObject["data"].(map[string]interface{})
+	require.True(t, ok)
+	encodedKey, ok := data["MAAS_API_KEY"].(string)
+	require.True(t, ok)
+	decodedKey, err := base64.StdEncoding.DecodeString(encodedKey)
+	require.NoError(t, err)
+	assert.Equal(t, "new-key-value", string(decodedKey))
 }
 
 func TestPrepareSubscriptionSecretRejectsLegacySharedSecret(t *testing.T) {
@@ -334,6 +355,36 @@ func TestPrepareSubscriptionSecretReconcilesAmbiguousKeyCreation(t *testing.T) {
 	assert.ErrorIs(t, err, ErrMaaSLifecycleRecoveryPending)
 }
 
+func TestPrepareSubscriptionSecretPreservesDefinitiveKeyCreationRejection(t *testing.T) {
+	searchCalls := 0
+	repo := newSubscriptionRepository(t, &mockK8sService{}, &mockMaaSBFFClient{
+		subscriptions: []models.MaaSSubscription{{Name: "enterprise"}},
+		createKeyFn: func(models.MaaSAPIKeyCreateRequest) (models.MaaSAPIKeyCreateResponse, error) {
+			return models.MaaSAPIKeyCreateResponse{}, &maas.MaaSBFFError{
+				StatusCode: http.StatusUnauthorized,
+				Message:    "MaaS BFF rejected the request",
+			}
+		},
+		searchKeysFn: func(models.MaaSAPIKeySearchRequest) ([]models.MaaSAPIKeyMetadata, error) {
+			searchCalls++
+			return []models.MaaSAPIKeyMetadata{{
+				ID:               "older-key",
+				Name:             subscriptionKeyNameForPrincipal("enterprise", "ns", "alice@example.com"),
+				SubscriptionName: "enterprise",
+				Status:           "active",
+			}}, nil
+		},
+	})
+
+	_, err := repo.PrepareSubscriptionSecret(subscriptionContext(), "ns", "enterprise")
+	require.Error(t, err)
+	var bffErr *maas.MaaSBFFError
+	require.ErrorAs(t, err, &bffErr)
+	assert.Equal(t, http.StatusUnauthorized, bffErr.StatusCode)
+	assert.Zero(t, searchCalls)
+	assert.NotErrorIs(t, err, ErrMaaSLifecycleRecoveryPending)
+}
+
 func TestPrepareSubscriptionSecretChecksOnlySecretPermissions(t *testing.T) {
 	var capabilities []string
 	repo := newSubscriptionRepository(t, &mockK8sService{
@@ -367,4 +418,99 @@ func TestPrepareSubscriptionSecretChecksOnlySecretPermissions(t *testing.T) {
 	_, err := repo.PrepareSubscriptionSecret(subscriptionContext(), "ns", "enterprise")
 	require.NoError(t, err)
 	assert.ElementsMatch(t, []string{"get//secrets", "create//secrets", "patch//secrets"}, capabilities)
+}
+
+func TestGetMaaSModels(t *testing.T) {
+	k8s := &mockK8sService{
+		getSecretFn: func(context.Context, string, string) (*v1.Secret, error) {
+			return &v1.Secret{
+				ObjectMeta: metav1.ObjectMeta{Name: "maas", Namespace: "ns"},
+				Data: map[string][]byte{
+					"MAAS_BASE_URL": []byte("https://maas.example.com/"),
+					"MAAS_API_KEY":  []byte("key"),
+				},
+			}, nil
+		},
+	}
+	client := &mockMaaSClient{
+		listModelsFn: func(_ context.Context, baseURL, apiKey string) ([]models.MaaSNativeModel, error) {
+			if baseURL != "https://maas.example.com/" || apiKey != "key" {
+				t.Fatalf("unexpected credentials: %q %q", baseURL, apiKey)
+			}
+			return []models.MaaSNativeModel{
+				{ID: "model-a", OwnedBy: "models", Ready: true, ModelDetails: &models.MaaSModelDetails{DisplayName: "Model A", Description: "Description"}},
+				{ID: "model-b", Ready: false},
+				{ID: "", Ready: true},
+			}, nil
+		},
+	}
+
+	repo := NewMaaSRepository(slog.Default(), client, k8s)
+	got, err := repo.GetMaaSModels(context.Background(), "ns", "maas")
+	require.NoError(t, err)
+	require.Len(t, got.Models, 2)
+	assert.Equal(t, "Model A", got.Models[0].DisplayName)
+	assert.Equal(t, "model-b", got.Models[1].ID)
+}
+
+func TestGetMaaSModelsRequiresCredentials(t *testing.T) {
+	k8s := &mockK8sService{
+		getSecretFn: func(context.Context, string, string) (*v1.Secret, error) {
+			return &v1.Secret{Data: map[string][]byte{"MAAS_BASE_URL": []byte("https://maas.example.com")}}, nil
+		},
+	}
+	repo := NewMaaSRepository(slog.Default(), &mockMaaSClient{}, k8s)
+	_, err := repo.GetMaaSModels(context.Background(), "ns", "maas")
+	assert.ErrorIs(t, err, ErrMaaSCredentialValidation)
+}
+
+func TestGetMaaSModelsPropagatesURLValidation(t *testing.T) {
+	k8s := &mockK8sService{
+		getSecretFn: func(context.Context, string, string) (*v1.Secret, error) {
+			return &v1.Secret{Data: map[string][]byte{
+				"MAAS_BASE_URL": []byte("https://maas-api.namespace.svc.cluster.local"),
+				"MAAS_API_KEY":  []byte("key"),
+			}}, nil
+		},
+	}
+	client := &mockMaaSClient{
+		listModelsFn: func(context.Context, string, string) ([]models.MaaSNativeModel, error) {
+			return nil, maas.NewMaaSError(maas.ErrCodeInvalidRequest, "MaaS base URL must use HTTPS for non-local endpoints", http.StatusBadRequest)
+		},
+	}
+
+	repo := NewMaaSRepository(slog.Default(), client, k8s)
+	_, err := repo.GetMaaSModels(context.Background(), "ns", "maas")
+	var maaSErr *maas.MaaSError
+	require.ErrorAs(t, err, &maaSErr)
+	assert.Equal(t, http.StatusBadRequest, maaSErr.StatusCode)
+	assert.Equal(t, maas.ErrCodeInvalidRequest, maaSErr.Code)
+}
+
+func TestGetMaaSModelsAttachesDiscoveredTrustedOrigin(t *testing.T) {
+	resolver := repositoryGatewayResolver{origin: maas.MaaSOrigin{Host: "maas.apps.example.com", Port: "443"}}
+	k8s := &mockK8sService{
+		getSecretFn: func(context.Context, string, string) (*v1.Secret, error) {
+			return &v1.Secret{Data: map[string][]byte{
+				"MAAS_BASE_URL": []byte("https://maas.apps.example.com/maas-api"),
+				"MAAS_API_KEY":  []byte("key"),
+			}}, nil
+		},
+	}
+	client := &mockMaaSClient{
+		listModelsFn: func(ctx context.Context, baseURL, apiKey string) ([]models.MaaSNativeModel, error) {
+			assert.Equal(t, "https://maas.apps.example.com/maas-api", baseURL)
+			assert.Equal(t, "key", apiKey)
+			origin, ok := maas.TrustedMaaSOriginFromContext(ctx)
+			if !ok || !origin.Equal(resolver.origin) {
+				return nil, errors.New("trusted MaaS origin was not attached")
+			}
+			return []models.MaaSNativeModel{{ID: "model-a"}}, nil
+		},
+	}
+
+	repo := NewMaaSRepository(slog.Default(), client, k8s, resolver)
+	data, err := repo.GetMaaSModels(context.Background(), "ns", "maas")
+	require.NoError(t, err)
+	require.Len(t, data.Models, 1)
 }
