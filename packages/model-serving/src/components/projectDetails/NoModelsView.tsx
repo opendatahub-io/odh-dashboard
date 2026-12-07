@@ -11,7 +11,8 @@ export const NoModelsView: React.FC<{
   project: ProjectKind;
   errorSelectingPlatform?: Error;
   clearErrorSelectingPlatform: () => void;
-}> = ({ platform, project, errorSelectingPlatform, clearErrorSelectingPlatform }) => (
+  onDeploy?: (navigate: () => void) => void;
+}> = ({ platform, project, errorSelectingPlatform, clearErrorSelectingPlatform, onDeploy }) => (
   <EmptyDetailsView
     allowCreate
     iconImage={typedEmptyImage(ProjectObjectType.modelServer)}
@@ -28,6 +29,6 @@ export const NoModelsView: React.FC<{
         <StackItem>{platform.properties.deployedModelsView.startHintDescription}</StackItem>
       </Stack>
     }
-    createButton={<DeployButton project={project} fromProject />}
+    createButton={<DeployButton project={project} fromProject onClick={onDeploy} />}
   />
 );

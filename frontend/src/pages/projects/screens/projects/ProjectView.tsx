@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { Content, Flex } from '@patternfly/react-core';
 import type { AccessReviewResourceAttributes } from '@odh-dashboard/k8s-core';
 import TitleWithIcon from '@odh-dashboard/ui-core/design/TitleWithIcon';
 import { ApplicationsPage } from '@odh-dashboard/ui-core';
@@ -9,6 +10,7 @@ import LaunchJupyterButton from '#~/pages/projects/screens/projects/LaunchJupyte
 import { useAppContext } from '#~/app/AppContext';
 import EmptyProjects from './EmptyProjects';
 import ProjectListView from './ProjectListView';
+import WorkingProjectCard from './WorkingProjectCard';
 
 const accessReviewResource: AccessReviewResourceAttributes = {
   group: 'project.openshift.io',
@@ -27,10 +29,16 @@ const ProjectView: React.FC = () => {
       headerAction={
         dashboardConfig.spec.notebookController?.enabled ? <LaunchJupyterButton /> : undefined
       }
+      headerActionAlignItems={{ default: 'alignItemsCenter' }}
       description={
-        rbacLoaded
-          ? `View your existing projects${allowCreate ? ' or create new projects' : ''}.`
-          : undefined
+        rbacLoaded ? (
+          <Flex direction={{ default: 'column' }}>
+            <Content>
+              View your existing projects{allowCreate ? ' or create new projects' : ''}.
+            </Content>
+            <WorkingProjectCard />
+          </Flex>
+        ) : undefined
       }
       loaded={rbacLoaded}
       empty={projects.length === 0}

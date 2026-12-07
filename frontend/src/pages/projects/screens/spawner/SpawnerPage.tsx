@@ -27,8 +27,10 @@ import K8sNameDescriptionField, {
   useK8sNameDescriptionFieldData,
 } from '@odh-dashboard/ui-core/components/K8sNameDescriptionField';
 import { ApplicationsPage } from '@odh-dashboard/ui-core';
+import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import { ImageStreamAndVersion } from '#~/types';
 import ExtendedButton from '#~/components/ExtendedButton';
+import ProjectChangeConfirmation from '#~/components/ProjectChangeConfirmation';
 import GenericSidebar from '#~/components/GenericSidebar';
 import { ProjectDetailsContext } from '#~/pages/projects/ProjectDetailsContext';
 import { NotebookKind } from '#~/k8sTypes';
@@ -100,6 +102,7 @@ const SpawnerPage: React.FC<SpawnerPageProps> = ({ existingNotebook }) => {
     localQueues: { data: localQueues, loaded: localQueuesLoaded },
   } = React.useContext(ProjectDetailsContext);
   const displayName = getDisplayNameFromK8sResource(currentProject);
+  const { activeProject } = useWorkingProject();
 
   const k8sNameDescriptionData = useK8sNameDescriptionFieldData({
     initialData: existingNotebook,
@@ -227,6 +230,15 @@ const SpawnerPage: React.FC<SpawnerPageProps> = ({ existingNotebook }) => {
       ...notebookConnections.map((connection) => connection.metadata.name),
     ]);
 
+  const hasUnsavedWorkbenchChanges =
+    k8sNameDescriptionData.data.name !== '' ||
+    k8sNameDescriptionData.data.k8sName.state.touched ||
+    selectedImage.imageStream !== undefined ||
+    envVariables.length > 0 ||
+    storageData.length > (existingNotebook ? existingPvcs.length : 1) ||
+    notebookConnections.length > 0 ||
+    selectedFeatureStores.length > 0;
+
   const existingSecretsData = useExistingSecrets(currentProject.metadata.name);
 
   const notebooksUsingPVCsWithSizeChanges = React.useMemo(() => {
@@ -267,6 +279,9 @@ const SpawnerPage: React.FC<SpawnerPageProps> = ({ existingNotebook }) => {
     : '';
 
   const isMlflowAvailable = useIsAreaAvailable(SupportedArea.MLFLOW).status;
+  const unifiedProjectSelectorEnabled = useIsAreaAvailable(
+    SupportedArea.UNIFIED_PROJECT_SELECTOR,
+  ).status;
 
   const sectionIDs = React.useMemo(
     () =>
@@ -403,7 +418,22 @@ const SpawnerPage: React.FC<SpawnerPageProps> = ({ existingNotebook }) => {
         </Stack>
       }
     >
-      <PageSection hasBodyWrapper={false} isFilled aria-label="spawner-page-spawner-section">
+      {unifiedProjectSelectorEnabled && hasUnsavedWorkbenchChanges && (
+        <ProjectChangeConfirmation
+          projectName={currentProject.metadata.name}
+          projectDisplayName={displayName}
+          activeProjectName={activeProject?.name}
+          activeProjectDisplayName={activeProject?.displayName}
+          onConfirmed={() => undefined}
+          onCancelled={() => undefined}
+        />
+      )}
+      <PageSection
+        hasBodyWrapper={false}
+        isFilled
+        id={ScrollableSelectorID}
+        aria-label="spawner-page-spawner-section"
+      >
         <GenericSidebar
           sections={sectionIDs}
           titles={SpawnerPageSectionTitles}
