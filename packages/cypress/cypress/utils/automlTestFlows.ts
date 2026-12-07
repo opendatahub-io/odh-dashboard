@@ -171,19 +171,19 @@ export const waitForAutomlRunCompletion = (timeoutMs?: number): void => {
   automlResultsPage.findTopRankLabel().should('exist');
 };
 
-/** A source run is usable for reconfiguration only after its results page is known. */
+/** A source run can be restored once its uploaded data key and results page are known. */
 export type AutomlSourceRun = {
   trainingDataKey: string;
   resultsUrl: string;
 };
 
-/** Populated incrementally so a submission can record its key before completion. */
+/** Populated as a run records its uploaded data key and results page URL. */
 export type AutomlSourceRunState = Partial<AutomlSourceRun>;
 
 /**
- * Create and complete a run for an isolated reconfiguration test.
+ * Create and complete a run for an isolated results or reconfiguration test.
  * The normal suite reuses the run from its creation test; this fallback keeps
- * a focused retry or selectively executed reconfiguration test self-contained.
+ * a focused retry or selectively executed test self-contained.
  */
 export const createCompletedAutomlRun = (
   testData: AutomlTestData,
@@ -204,6 +204,28 @@ export const createCompletedAutomlRun = (
       trainingDataKey: resolvedTrainingDataKey,
       resultsUrl,
     }));
+  });
+
+/** Restore a known run or create one when a result check is selected on its own. */
+export const ensureCompletedAutomlRun = (
+  testData: AutomlTestData,
+  sourceRun: AutomlSourceRunState,
+  projectName: string,
+  uuid: string,
+): Cypress.Chainable<AutomlSourceRun> =>
+  cy.then(() => {
+    const { trainingDataKey, resultsUrl } = sourceRun;
+    if (trainingDataKey !== undefined && resultsUrl !== undefined) {
+      cy.step('Restore the source run results page and wait for completion');
+      cy.visitWithLogin(resultsUrl, HTPASSWD_CLUSTER_ADMIN_USER);
+      waitForAutomlRunCompletion();
+      return cy.wrap({ trainingDataKey, resultsUrl });
+    }
+
+    return createCompletedAutomlRun(testData, projectName, uuid).then((completedSourceRun) => {
+      Object.assign(sourceRun, completedSourceRun);
+      return completedSourceRun;
+    });
   });
 
 /** Verify Save applies column visibility and Cancel discards a pending change. */
@@ -253,21 +275,8 @@ export const verifyAutomlReconfiguration = (
       const sourcePreset = testData.preset ?? configuration.defaultPreset;
       const sourceTopN = testData.topN ?? configuration.topModels.min;
       const targetColumn = testData.labelColumn ?? testData.targetColumn;
-      const ensureSourceRun = (): Cypress.Chainable<string> => {
-        if (sourceRun.trainingDataKey !== undefined && sourceRun.resultsUrl !== undefined) {
-          cy.step('Restore the completed source run results page');
-          cy.visitWithLogin(sourceRun.resultsUrl, HTPASSWD_CLUSTER_ADMIN_USER);
-          waitForAutomlRunCompletion();
-          return cy.wrap(sourceRun.trainingDataKey);
-        }
-
-        return createCompletedAutomlRun(testData, projectName, uuid).then((completedSourceRun) => {
-          Object.assign(sourceRun, completedSourceRun);
-          return completedSourceRun.trainingDataKey;
-        });
-      };
-
-      ensureSourceRun().then((resolvedTrainingDataKey) => {
+      ensureCompletedAutomlRun(testData, sourceRun, projectName, uuid).then((run) => {
+        const resolvedTrainingDataKey = run.trainingDataKey;
         const verifyRestoredSettings = (): void => {
           automlConfigurePage
             .findNameInput(30000)

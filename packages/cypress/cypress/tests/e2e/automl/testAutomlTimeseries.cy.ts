@@ -9,6 +9,7 @@ import { automlConfigurePage } from '../../../pages/automl/configurePage';
 import type { AutomlSourceRunState } from '../../../utils/automlTestFlows';
 import {
   configureAutomlRun,
+  ensureCompletedAutomlRun,
   submitAutomlRun,
   waitForAutomlRunCompletion,
   verifyAutomlResultsInteraction,
@@ -97,6 +98,7 @@ describe('AutoML Time Series Forecasting E2E', { testIsolation: false }, () => {
     'Can interact with results page (leaderboard, model details, download)',
     { tags: ['@AutoML', '@AutoMLRegression', '@Featureflagged'] },
     () => {
+      ensureCompletedAutomlRun(testData, sourceRun, projectName, uuid);
       verifyAutomlResultsInteraction('timeseries');
     },
   );

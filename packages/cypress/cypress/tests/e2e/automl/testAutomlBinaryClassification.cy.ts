@@ -10,8 +10,8 @@ import { automlResultsPage } from '../../../pages/automl/resultsPage';
 import type { AutomlSourceRunState } from '../../../utils/automlTestFlows';
 import {
   configureAutomlRun,
+  ensureCompletedAutomlRun,
   submitAutomlRun,
-  waitForAutomlRunCompletion,
   verifyAutomlLeaderboardColumns,
   verifyAutomlResultsInteraction,
   verifyAutomlReconfiguration,
@@ -49,7 +49,7 @@ describe('AutoML Binary Classification E2E', { testIsolation: false }, () => {
 
   it(
     'Can create and submit an AutoML binary classification run',
-    { tags: ['@AutoML', '@AutoMLCI', '@Featureflagged'] },
+    { tags: ['@AutoML', '@AutoMLCI', '@AutoMLRegression', '@Featureflagged'] },
     () => {
       configureAutomlRun(testData, projectName, uuid).then((resolvedKey) => {
         sourceRun.trainingDataKey = resolvedKey;
@@ -75,6 +75,9 @@ describe('AutoML Binary Classification E2E', { testIsolation: false }, () => {
       );
 
       submitAutomlRun();
+      cy.url().then((resultsUrl) => {
+        sourceRun.resultsUrl = resultsUrl;
+      });
     },
   );
 
@@ -85,11 +88,7 @@ describe('AutoML Binary Classification E2E', { testIsolation: false }, () => {
       retries: { runMode: 0, openMode: 0 },
     },
     () => {
-      cy.step('Wait for run to complete and verify leaderboard');
-      waitForAutomlRunCompletion();
-      cy.url().then((resultsUrl) => {
-        sourceRun.resultsUrl = resultsUrl;
-      });
+      ensureCompletedAutomlRun(testData, sourceRun, projectName, uuid);
     },
   );
 
@@ -97,9 +96,7 @@ describe('AutoML Binary Classification E2E', { testIsolation: false }, () => {
     'Can interact with results page (leaderboard, model details, download)',
     { tags: ['@AutoML', '@AutoMLRegression', '@Featureflagged'] },
     () => {
-      cy.step('Reset results page state so retries start with default columns and closed modals');
-      automlResultsPage.reload();
-      automlResultsPage.findLeaderboardTable().should('be.visible');
+      ensureCompletedAutomlRun(testData, sourceRun, projectName, uuid);
       automlResultsPage.findManageColumnsModal().should('not.exist');
       verifyAutomlLeaderboardColumns();
       verifyAutomlResultsInteraction('binary');
@@ -110,6 +107,7 @@ describe('AutoML Binary Classification E2E', { testIsolation: false }, () => {
     'Can open register model modal from model details',
     { tags: ['@AutoML', '@AutoMLRegression', '@Featureflagged'] },
     () => {
+      ensureCompletedAutomlRun(testData, sourceRun, projectName, uuid);
       cy.step('Open model details for top-ranked model');
       automlResultsPage.findModelLink(1).click();
       automlResultsPage.findModelDetailsModal().should('be.visible');
