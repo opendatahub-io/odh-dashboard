@@ -841,6 +841,35 @@ func TestMaaSBFFClientKeyLifecycle(t *testing.T) {
 	assert.Equal(t, "/api/v1/api-keys/key-id", revokePath)
 }
 
+func TestMaaSBFFClientSearchAPIKeys(t *testing.T) {
+	var requestBody map[string]any
+	client := NewMaaSBFFClient(MaaSBFFClientConfig{
+		HTTPClient: &http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+			if request.Method != http.MethodPost || request.URL.Path != "/api/v1/api-keys/search" {
+				t.Fatalf("unexpected request: %s %s", request.Method, request.URL.Path)
+			}
+			require.NoError(t, json.NewDecoder(request.Body).Decode(&requestBody))
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Body:       io.NopCloser(strings.NewReader(`{"data":{"data":[{"id":"key-id","name":"generated-key","username":"alice@example.com","subscription":"enterprise","status":"active"}]}}`)),
+				Header:     make(http.Header),
+			}, nil
+		})},
+	})
+
+	keys, err := client.SearchAPIKeys(bffClientTestContext(), models.MaaSAPIKeySearchRequest{
+		Filters: &models.MaaSAPIKeySearchFilters{
+			Username:     "alice@example.com",
+			Subscription: "enterprise",
+			Status:       []string{"active"},
+		},
+	})
+	require.NoError(t, err)
+	require.Len(t, keys, 1)
+	assert.Equal(t, "key-id", keys[0].ID)
+	assert.Equal(t, "alice@example.com", requestBody["data"].(map[string]any)["filters"].(map[string]any)["username"])
+}
+
 func TestMaaSBFFClientRejectsMissingIdentity(t *testing.T) {
 	client := NewMaaSBFFClient(MaaSBFFClientConfig{
 		HTTPClient: &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {

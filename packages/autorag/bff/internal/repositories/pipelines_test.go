@@ -104,9 +104,7 @@ func (m *mockPipelinesService) GetDSPAStatus(_ context.Context, _ string) (*pipe
 }
 
 type mockMaaSConnection struct {
-	prepareFn     func(context.Context, string, string) (*SubscriptionSecretRotation, error)
-	finalizeCalls int
-	rollbackCalls int
+	prepareFn func(context.Context, string, string) (*SubscriptionSecretRotation, error)
 }
 
 func (m *mockMaaSConnection) ListSubscriptions(context.Context, string) ([]models.MaaSSubscription, error) {
@@ -119,14 +117,6 @@ func (m *mockMaaSConnection) GetMaaSModelsForSubscription(context.Context, strin
 
 func (m *mockMaaSConnection) PrepareSubscriptionSecret(ctx context.Context, namespace, subscription string) (*SubscriptionSecretRotation, error) {
 	return m.prepareFn(ctx, namespace, subscription)
-}
-
-func (m *mockMaaSConnection) FinalizeSubscriptionSecret(context.Context, *SubscriptionSecretRotation) {
-	m.finalizeCalls++
-}
-
-func (m *mockMaaSConnection) RollbackSubscriptionSecret(context.Context, *SubscriptionSecretRotation) {
-	m.rollbackCalls++
 }
 
 // --- Helpers ---
@@ -926,11 +916,9 @@ func TestCreateRun(t *testing.T) {
 		require.NotNil(t, gotInput)
 		assert.Equal(t, "generated-maas-secret", gotInput.RuntimeConfig.Parameters["maas_secret_name"])
 		assert.NotContains(t, gotInput.RuntimeConfig.Parameters, "maas_subscription")
-		assert.Equal(t, 1, maasConnection.finalizeCalls)
-		assert.Equal(t, 0, maasConnection.rollbackCalls)
 	})
 
-	t.Run("pipeline failure rolls back subscription Secret", func(t *testing.T) {
+	t.Run("pipeline failure retains subscription credential for expiry", func(t *testing.T) {
 		maasConnection := &mockMaaSConnection{
 			prepareFn: func(context.Context, string, string) (*SubscriptionSecretRotation, error) {
 				return &SubscriptionSecretRotation{SecretName: "generated-maas-secret"}, nil
@@ -955,8 +943,6 @@ func TestCreateRun(t *testing.T) {
 
 		_, err := repo.CreateRun(context.Background(), "ns", request)
 		require.Error(t, err)
-		assert.Equal(t, 0, maasConnection.finalizeCalls)
-		assert.Equal(t, 1, maasConnection.rollbackCalls)
 	})
 
 	t.Run("discovery failure", func(t *testing.T) {

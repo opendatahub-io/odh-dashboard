@@ -202,7 +202,11 @@ func TestNewAppMockMaaSSubscriptionRunsUseMockGatewayAndTypedSecrets(t *testing.
 		t.Fatalf("failed to list mock Secrets: %v", err)
 	}
 	foundGenerated := false
-	expectedSecretName := repositories.SubscriptionSecretName(request.MaaSSubscription)
+	expectedSecretName := repositories.SubscriptionSecretNameForPrincipal(
+		request.MaaSSubscription,
+		"my-project",
+		"fake-user@example.com",
+	)
 	for _, secret := range secrets {
 		if secret.Name == expectedSecretName &&
 			secret.Annotations["autorag.opendatahub.io/maas-generated"] == "true" {

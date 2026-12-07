@@ -259,13 +259,7 @@ func (r *PipelinesRepository) CreateRun(ctx context.Context, namespace string, r
 
 	coreRun, err := r.core.CreatePipelineRun(ctx, namespace, input)
 	if err != nil {
-		if rotation != nil {
-			r.maasConnection.RollbackSubscriptionSecret(ctx, rotation)
-		}
 		return nil, fmt.Errorf("failed to create pipeline run: %w", err)
-	}
-	if rotation != nil {
-		r.maasConnection.FinalizeSubscriptionSecret(ctx, rotation)
 	}
 
 	run := toManagedRun(coreRun, constants.PipelineTypeAutoRAG)

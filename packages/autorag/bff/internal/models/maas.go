@@ -1,5 +1,7 @@
 package models
 
+import "time"
+
 // MaaSNativeModel is the upstream OpenAI-compatible MaaS model shape.
 // Optional metadata is retained only for translation into the AutoRAG contract.
 type MaaSNativeModel struct {
@@ -61,6 +63,40 @@ type MaaSAPIKeyCreateRequest struct {
 }
 
 type MaaSAPIKeyCreateResponse struct {
-	Key string `json:"key"`
-	ID  string `json:"id"`
+	Key       string     `json:"key"`
+	ID        string     `json:"id"`
+	Name      string     `json:"name,omitempty"`
+	Username  string     `json:"username,omitempty"`
+	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
+}
+
+type MaaSAPIKeySearchRequest struct {
+	Filters    *MaaSAPIKeySearchFilters    `json:"filters,omitempty"`
+	Sort       *MaaSAPIKeySearchSort       `json:"sort,omitempty"`
+	Pagination *MaaSAPIKeySearchPagination `json:"pagination,omitempty"`
+}
+
+type MaaSAPIKeySearchFilters struct {
+	Username     string   `json:"username,omitempty"`
+	Subscription string   `json:"subscription,omitempty"`
+	Status       []string `json:"status,omitempty"`
+}
+
+type MaaSAPIKeySearchSort struct {
+	By    string `json:"by,omitempty"`
+	Order string `json:"order,omitempty"`
+}
+
+type MaaSAPIKeySearchPagination struct {
+	Limit  int `json:"limit,omitempty"`
+	Offset int `json:"offset,omitempty"`
+}
+
+type MaaSAPIKeyMetadata struct {
+	ID               string     `json:"id"`
+	Name             string     `json:"name"`
+	Username         string     `json:"username,omitempty"`
+	SubscriptionName string     `json:"subscription,omitempty"`
+	Status           string     `json:"status"`
+	ExpirationDate   *time.Time `json:"expirationDate,omitempty"`
 }

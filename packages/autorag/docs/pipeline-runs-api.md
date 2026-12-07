@@ -42,7 +42,7 @@ This endpoint requires authentication via the standard authentication method con
 - `disabled`: No authentication (for development/testing only)
 
 **Authorization:**
-The endpoint enforces RBAC authorization checks to verify that the authenticated user has permission to list DSPipelineApplications in the requested namespace. Subscription-backed pipeline creation additionally requires namespace-scoped access to the generated MaaS Secret (`get`, `create`, `patch`, and `delete`), the `autorag-maas-lifecycle` ConfigMap (`create`, `get`, `patch`, and `delete`), and the subscription Lease (`get`, `create`, and `patch`). See the [MaaS model endpoint lifecycle guidance](../bff/docs/maas-models-endpoint.md#subscription-source) for the user-token Role prerequisite.
+The endpoint enforces RBAC authorization checks to verify that the authenticated user has permission to list DSPipelineApplications in the requested namespace. Subscription-backed pipeline creation additionally requires namespace-scoped `get`, `create`, and `patch` access to the principal-scoped generated MaaS Secret. No lifecycle ConfigMap or Lease permissions are required by the expiry-based flow.
 
 ## Parameters
 
@@ -248,6 +248,7 @@ GET /api/v1/pipeline-runs/{runId}
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `namespace` | query string | Yes | Kubernetes namespace where the Pipeline Server is deployed |
+
 | `runId` | path parameter | Yes | Unique identifier of the pipeline run to retrieve |
 
 ### Security & Filtering
@@ -430,7 +431,7 @@ curl -X POST "http://localhost:4000/api/v1/pipeline-runs?namespace=my-namespace"
 
 ### Subscription-backed Request Example
 
-Use `maas_subscription` instead of `maas_secret_name` when the BFF should create or rotate the namespace-scoped 24-hour MaaS credential Secret:
+Use `maas_subscription` instead of `maas_secret_name` when the BFF should prepare the principal-scoped MaaS credential Secret:
 
 ```bash
 curl -X POST "http://localhost:4000/api/v1/pipeline-runs?namespace=my-namespace" \
@@ -492,12 +493,12 @@ Returns `200 OK` with the created pipeline run:
 |--------|-----------|
 | `400 Bad Request` | Missing required fields (including `maas_secret_name or maas_subscription`), invalid `optimization_metric`, unknown JSON fields, malformed JSON, or missing `namespace` |
 | `401 Unauthorized` | Missing or invalid authentication |
-| `403 Forbidden` | User lacks permission to access the Pipeline Server, namespace Secrets, lifecycle ConfigMap, or lifecycle Lease |
+| `403 Forbidden` | User lacks permission to access the Pipeline Server or principal-scoped namespace Secret |
 | `404 Not Found` | Required managed pipelines are unavailable in the namespace (List, Create, Get, Delete, Terminate, and Retry) |
-| `409 Conflict` | MaaS subscription access is currently being prepared, a generated Secret collides with an existing resource, or a concurrent lifecycle update conflicts |
+| `409 Conflict` | A generated Secret collides with an existing resource or a concurrent Secret update conflicts |
 | `500 Internal Server Error` | KFP client failure or internal error |
 | `502 Bad Gateway` | MaaS BFF or another upstream MaaS request failed |
-| `503 Service Unavailable` | Pipeline Server exists but is not ready, MaaS subscription access is unavailable, or lifecycle recovery is pending |
+| `503 Service Unavailable` | Pipeline Server exists but is not ready or MaaS subscription access is unavailable |
 
 #### Example Validation Errors
 

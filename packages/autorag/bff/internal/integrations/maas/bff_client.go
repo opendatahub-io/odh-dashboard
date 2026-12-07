@@ -34,6 +34,7 @@ type MaaSBFFClientInterface interface {
 	ListSubscriptions(context.Context) ([]models.MaaSSubscription, error)
 	ListModels(context.Context) ([]models.MaaSNativeModel, error)
 	CreateAPIKey(context.Context, models.MaaSAPIKeyCreateRequest) (models.MaaSAPIKeyCreateResponse, error)
+	SearchAPIKeys(context.Context, models.MaaSAPIKeySearchRequest) ([]models.MaaSAPIKeyMetadata, error)
 	RevokeAPIKey(context.Context, string) error
 }
 
@@ -215,6 +216,26 @@ func (c *MaaSBFFClient) CreateAPIKey(
 		return models.MaaSAPIKeyCreateResponse{}, ErrMaaSBFFInvalidResponse
 	}
 	return response.Data, nil
+}
+
+func (c *MaaSBFFClient) SearchAPIKeys(
+	ctx context.Context,
+	request models.MaaSAPIKeySearchRequest,
+) ([]models.MaaSAPIKeyMetadata, error) {
+	var response struct {
+		Data struct {
+			Data []models.MaaSAPIKeyMetadata `json:"data"`
+		} `json:"data"`
+	}
+	if err := c.doJSON(ctx, http.MethodPost, "/api-keys/search", struct {
+		Data models.MaaSAPIKeySearchRequest `json:"data"`
+	}{Data: request}, nil, &response); err != nil {
+		return nil, err
+	}
+	if response.Data.Data == nil {
+		return []models.MaaSAPIKeyMetadata{}, nil
+	}
+	return response.Data.Data, nil
 }
 
 func (c *MaaSBFFClient) RevokeAPIKey(ctx context.Context, id string) error {

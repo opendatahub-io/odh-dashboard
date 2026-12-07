@@ -4,9 +4,6 @@ resources:
   - service-account.yaml
   - cluster-role.yaml
   - cluster-role-binding.yaml
-  - lifecycle-role.yaml
-  - lifecycle-role-binding.yaml
-  - user-lifecycle-role.yaml
   - router-ca-configmap.yaml
   - deployment.yaml
   - service.yaml

@@ -53,6 +53,11 @@ test: fmt vet envtest ## Runs the full test suite.
 	ENVTEST_ASSETS="$(shell $(ENVTEST) use $(ENVTEST_K8S_VERSION) --bin-dir $(LOCALBIN) -p path)" \
 	go test ./...
 
+.PHONY: test-integration
+test-integration: fmt vet envtest ## Runs Kubernetes envtest integration coverage.
+	KUBEBUILDER_ASSETS="$(shell $(ENVTEST) use $(ENVTEST_K8S_VERSION) --bin-dir $(LOCALBIN) -p path)" \
+	go test -tags=integration ./...
+
 .PHONY: test-v
 test-v: fmt vet envtest ## Runs the full test suite with verbose output (for local development).
 	ENVTEST_ASSETS="$(shell $(ENVTEST) use $(ENVTEST_K8S_VERSION) --bin-dir $(LOCALBIN) -p path)" \

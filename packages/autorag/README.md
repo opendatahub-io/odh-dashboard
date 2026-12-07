@@ -143,14 +143,11 @@ This workflow uses fixed local ports:
 AutoRAG connects to the local MaaS BFF through the development-only
 `BFF_MAAS_DEV_URL` override. The local targets use forwarded user-token authentication;
 do not use this override in a production deployment. Subscription-backed runs also require
-the forwarded user identity to have namespace-scoped `get`, `create`, `patch`, and `delete`
-access to the generated MaaS Secret, `create`, `get`, `patch`, and `delete` access to the
-`autorag-maas-lifecycle` ConfigMap, and `get`, `create`, and `patch` access to the
-subscription Lease. The local workflow does not grant these permissions; configure them
-in the cluster before testing subscription-backed runs. Apply the
-[Secret-free user lifecycle Role](bff/docs/maas-models-endpoint.md#subscription-source) to
-approved users or groups and provide the existing namespace Secret permissions through the
-deployment's normal RBAC overlay.
+the forwarded user identity to have namespace-scoped `get`, `create`, and `patch` access to
+the generated, principal-scoped MaaS Secret. The local workflow does not grant these
+permissions; configure them in the cluster before testing subscription-backed runs through
+the deployment's normal RBAC overlay. Generated keys are reused only while they have the
+configured minimum runway; normal AutoRAG cleanup does not revoke them before natural expiry.
 
 ### Deployment Modes
 

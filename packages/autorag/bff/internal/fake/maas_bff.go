@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sync/atomic"
+	"time"
 
 	"github.com/opendatahub-io/autorag-library/bff/internal/integrations/maas"
 	"github.com/opendatahub-io/autorag-library/bff/internal/models"
@@ -62,9 +63,18 @@ func (c *MaaSBFFClient) CreateAPIKey(
 ) (models.MaaSAPIKeyCreateResponse, error) {
 	id := c.keyCounter.Add(1)
 	return models.MaaSAPIKeyCreateResponse{
-		ID:  fmt.Sprintf("fake-key-%d", id),
-		Key: fmt.Sprintf("fake-api-key-%d", id),
+		ID:        fmt.Sprintf("fake-key-%d", id),
+		Key:       fmt.Sprintf("fake-api-key-%d", id),
+		Name:      request.Name,
+		ExpiresAt: func() *time.Time { value := time.Now().Add(24 * time.Hour); return &value }(),
 	}, nil
+}
+
+func (c *MaaSBFFClient) SearchAPIKeys(
+	context.Context,
+	models.MaaSAPIKeySearchRequest,
+) ([]models.MaaSAPIKeyMetadata, error) {
+	return []models.MaaSAPIKeyMetadata{}, nil
 }
 
 func (c *MaaSBFFClient) RevokeAPIKey(context.Context, string) error {
