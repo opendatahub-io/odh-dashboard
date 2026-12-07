@@ -90,7 +90,7 @@
     "@odh-dashboard/eslint-config": "*",
     "@types/node": "^22.19.19",
     "@types/react": "^18.3.31",
-    "concurrently": "^9.2.1",
+    "concurrently": "^10.0.0",
     "cross-env": "^10.1.0",
     "csstype": "^3.2.3",
     "dotenv": "^16.6.1",

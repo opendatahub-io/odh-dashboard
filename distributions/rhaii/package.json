@@ -40,7 +40,7 @@
     "@odh-dashboard/eslint-config": "*",
     "@odh-dashboard/tsconfig": "*",
     "@swc/core": "^1.15.40",
-    "concurrently": "^9.2.1",
+    "concurrently": "^10.0.0",
     "css-loader": "^5.2.7",
     "file-loader": "^6.2.0",
     "fork-ts-checker-webpack-plugin": "^9.1.0",
