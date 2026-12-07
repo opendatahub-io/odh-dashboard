@@ -195,7 +195,11 @@ const initIntercepts = ({
 
   cy.interceptK8sList(
     ProjectModel,
-    mockK8sResourceList([mockProjectK8sResource({ enableKServe: !disableKServe })]),
+    mockK8sResourceList([
+      mockProjectK8sResource({
+        enableKServe: !disableKServe,
+      }),
+    ]),
   );
 
   cy.interceptK8sList(PVCModel, mockK8sResourceList([mockPVCK8sResource({})]));
@@ -385,9 +389,11 @@ describe('Model Serving Deploy Wizard', () => {
     modelServingGlobal.findDeployModelButton().click();
 
     modelServingWizard.findModelSourceStep().should('be.enabled');
-    modelServingWizard.findModelTypeSelect().click();
-    cy.findByRole('option', { name: ModelTypeLabel.PREDICTIVE }).should('not.exist');
-    cy.findByRole('option', { name: ModelTypeLabel.GENERATIVE }).should('exist');
+    modelServingWizard.findModelTypeSelect().contains(ModelTypeLabel.GENERATIVE).should('exist');
+    modelServingWizard
+      .findModelTypeSelect()
+      .contains(ModelTypeLabel.PREDICTIVE)
+      .should('not.exist');
   });
 
   it('Create a new legacy generative deployment and submit', () => {
