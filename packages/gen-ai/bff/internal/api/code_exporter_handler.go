@@ -67,9 +67,9 @@ func (app *App) generatePythonCode(config models.CodeExportRequest, namespace st
 		return "", fmt.Errorf("failed to initialize Python template: %w", err)
 	}
 
-	// View Code calls OGX directly, so use the same qualified id the Playground
-	// sends (genai-bff-proxy/...). A namespace vLLM prefix is removed first.
-	// A MaaS id keeps the maas- discriminator the proxy uses to pick MaaS.
+	// View Code scripts target a user's own OGX instance, so export the bare
+	// model id — the dashboard's internal routing prefixes are meaningless
+	// outside the playground's OGX deployment.
 	config.Model = modelNameForCodeExport(config.Model)
 
 	// Execute the template with config data, injecting server-side fields
@@ -86,26 +86,28 @@ func (app *App) generatePythonCode(config models.CodeExportRequest, namespace st
 	return result, nil
 }
 
-// modelNameForCodeExport returns the model id the exported script must send to OGX.
-// This matches qualifyPassthroughModelID, which the Playground uses before calling OGX.
-// "vllm-inference-1/deepseek-r1" -> "genai-bff-proxy/deepseek-r1"
-// "vllm-inference-1/facebook/opt-125m" -> "genai-bff-proxy/facebook/opt-125m"
-// "maas-vllm-inference-2/llama-2-7b-chat" -> "genai-bff-proxy/maas-llama-2-7b-chat"
-// "genai-bff-proxy/llama-32-1b-instruct" is left unchanged.
+// modelNameForCodeExport returns the bare model id for the exported script.
+// View Code scripts are intended to run against a user's own OGX instance,
+// so the dashboard's internal routing prefixes — the genai-bff-proxy
+// passthrough provider, its maas- discriminator, and the vllm-inference-N /
+// maas-vllm-inference-N providers — are stripped. Everything else, including
+// slash-delimited catalog ids such as "publishers/<org>/models/<model>",
+// is left unchanged.
+// "vllm-inference-1/deepseek-r1" -> "deepseek-r1"
+// "maas-vllm-inference-2/llama-2-7b-chat" -> "llama-2-7b-chat"
+// "genai-bff-proxy/publishers/test/models/gemini-proxy" -> "publishers/test/models/gemini-proxy"
+// "llama-32-1b-instruct" is left unchanged.
 func modelNameForCodeExport(model string) string {
-	if strings.HasPrefix(model, constants.PassthroughProviderID+"/") {
-		return model
-	}
+	model = strings.TrimPrefix(model, constants.PassthroughProviderID+"/")
+	model = strings.TrimPrefix(model, constants.MaaSProviderPrefix)
 
-	// maas-vllm-inference-N/<model> -> maas-<model>. The proxy selects MaaS
-	// when the id still starts with maas-, then looks up the catalog id.
 	if rest, ok := modelAfterNumberedProvider(model, "maas-vllm-inference-"); ok {
-		model = constants.MaaSProviderPrefix + rest
-	} else if rest, ok := modelAfterNumberedProvider(model, "vllm-inference-"); ok {
-		model = rest
+		return rest
 	}
-
-	return qualifyPassthroughModelID(model)
+	if rest, ok := modelAfterNumberedProvider(model, "vllm-inference-"); ok {
+		return rest
+	}
+	return model
 }
 
 func modelAfterNumberedProvider(model, prefix string) (string, bool) {

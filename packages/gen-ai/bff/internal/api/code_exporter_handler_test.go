@@ -5,11 +5,9 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 
 	"github.com/opendatahub-io/gen-ai/internal/config"
-	"github.com/opendatahub-io/gen-ai/internal/constants"
 	"github.com/opendatahub-io/gen-ai/internal/integrations/llamastack/lsmocks"
 	"github.com/opendatahub-io/gen-ai/internal/models"
 	"github.com/opendatahub-io/gen-ai/internal/repositories"
@@ -243,9 +241,8 @@ func TestGeneratePythonCode(t *testing.T) {
 		assert.Contains(t, code, "from openai import OpenAI")
 		assert.Contains(t, code, `client = OpenAI(`)
 		assert.Contains(t, code, `base_url=f"{OGX_URL}/v1"`)
-		assert.Contains(t, code, `default_headers={"X-OGX-Provider-Data": json.dumps({`)
-		assert.Contains(t, code, `"passthrough_api_key": OGX_TOKEN,`)
-		assert.Contains(t, code, `OGX_TOKEN = ""`)
+		assert.Contains(t, code, `api_key=OGX_API_KEY,`)
+		assert.Contains(t, code, `OGX_API_KEY = ""`)
 		assert.Contains(t, code, "MAX_RETRIES = 2")
 		assert.Contains(t, code, "REQUEST_TIMEOUT = 600.0")
 		assert.NotContains(t, code, "ogx_client")
@@ -1031,78 +1028,72 @@ func TestModelNameForCodeExport(t *testing.T) {
 	tests := []struct {
 		in, want string
 	}{
-		{"vllm-inference-1/deepseek-aideepseek-r1-distill", "genai-bff-proxy/deepseek-aideepseek-r1-distill"},
-		{"vllm-inference-1/facebook/opt-125m", "genai-bff-proxy/facebook/opt-125m"},
-		{"maas-vllm-inference-2/llama-2-7b-chat", "genai-bff-proxy/maas-llama-2-7b-chat"},
-		{"llama3.2:3b", "genai-bff-proxy/llama3.2:3b"},
-		{"genai-bff-proxy/llama-32-1b-instruct", "genai-bff-proxy/llama-32-1b-instruct"},
-		{"genai-bff-proxy/publishers/test/models/gemini-proxy", "genai-bff-proxy/publishers/test/models/gemini-proxy"},
+		{"vllm-inference-1/deepseek-aideepseek-r1-distill", "deepseek-aideepseek-r1-distill"},
+		{"vllm-inference-1/facebook/opt-125m", "facebook/opt-125m"},
+		{"maas-vllm-inference-2/llama-2-7b-chat", "llama-2-7b-chat"},
+		{"llama3.2:3b", "llama3.2:3b"},
+		{"genai-bff-proxy/llama-32-1b-instruct", "llama-32-1b-instruct"},
+		{"genai-bff-proxy/maas-publishers/test/models/gemini-proxy", "publishers/test/models/gemini-proxy"},
+		{"genai-bff-proxy/publishers/test/models/gemini-proxy", "publishers/test/models/gemini-proxy"},
+		{"publishers/test/models/gemini-proxy", "publishers/test/models/gemini-proxy"},
 	}
 	for _, tt := range tests {
 		assert.Equal(t, tt.want, modelNameForCodeExport(tt.in), tt.in)
 	}
 }
 
-func TestGeneratePythonCodeUsesOGXRoutingID(t *testing.T) {
+func TestGeneratePythonCodeUsesBareModelID(t *testing.T) {
 	app := App{repositories: repositories.NewRepositories()}
 
-	t.Run("namespace model matches Playground OGX id", func(t *testing.T) {
+	t.Run("namespace model exports the bare id", func(t *testing.T) {
 		code, err := app.generatePythonCode(models.CodeExportRequest{
 			Input: "Hello",
 			Model: "vllm-inference-1/deepseek-aideepseek-r1-distill",
 		}, "", app.repositories.Template)
 		assert.NoError(t, err)
-		const exported = "genai-bff-proxy/deepseek-aideepseek-r1-distill"
-		assert.Contains(t, code, `model_name = "`+exported+`"`)
+		assert.Contains(t, code, `model_name = "deepseek-aideepseek-r1-distill"`)
 		assert.NotContains(t, code, "vllm-inference-1/")
-		assert.Equal(t, exported, qualifyPassthroughModelID("deepseek-aideepseek-r1-distill"))
+		assert.NotContains(t, code, "genai-bff-proxy/")
 	})
 
-	t.Run("maas model keeps the maas discriminator", func(t *testing.T) {
+	t.Run("passthrough-qualified model exports the bare id", func(t *testing.T) {
 		code, err := app.generatePythonCode(models.CodeExportRequest{
 			Input: "Hello",
-			Model: "maas-vllm-inference-2/llama-2-7b-chat",
+			Model: "genai-bff-proxy/maas-llama-2-7b-chat",
 		}, "", app.repositories.Template)
 		assert.NoError(t, err)
-		const exported = "genai-bff-proxy/maas-llama-2-7b-chat"
-		assert.Contains(t, code, `model_name = "`+exported+`"`)
-		routed := stripPassthroughProviderPrefix(exported)
-		assert.True(t, strings.HasPrefix(routed, constants.MaaSProviderPrefix), routed)
-		assert.Equal(t, "llama-2-7b-chat", normalizeMaaSModelID(routed))
+		assert.Contains(t, code, `model_name = "llama-2-7b-chat"`)
+		assert.NotContains(t, code, "genai-bff-proxy/")
+		assert.NotContains(t, code, "maas-llama-2-7b-chat")
+	})
+
+	t.Run("catalog id is preserved verbatim", func(t *testing.T) {
+		code, err := app.generatePythonCode(models.CodeExportRequest{
+			Input: "Hello",
+			Model: "genai-bff-proxy/publishers/test/models/gemini-proxy",
+		}, "", app.repositories.Template)
+		assert.NoError(t, err)
+		assert.Contains(t, code, `model_name = "publishers/test/models/gemini-proxy"`)
 	})
 }
 
-func TestGeneratePythonCodeProviderData(t *testing.T) {
+func TestGeneratePythonCodeNeutralAuth(t *testing.T) {
 	app := App{repositories: repositories.NewRepositories()}
 
-	t.Run("maas model embeds source type and subscription in provider data", func(t *testing.T) {
-		code, err := app.generatePythonCode(models.CodeExportRequest{
-			Input:           "Hello",
-			Model:           "genai-bff-proxy/publishers/tracing/models/gemini-proxy",
-			ModelSourceType: string(models.ModelSourceTypeMaaS),
-			Subscription:    "gemini-subscription",
-		}, "", app.repositories.Template)
-		assert.NoError(t, err)
-		assert.Contains(t, code, `"passthrough_api_key": OGX_TOKEN`)
-		assert.Contains(t, code, `"inference_model_source_type": "maas"`)
-		assert.Contains(t, code, `"maas_subscription": "gemini-subscription"`)
-		// The README must embed the OGX passthrough forward_headers config so users
-		// can copy-paste it — without it OGX drops the MaaS routing fields.
-		assert.Contains(t, code, "forward_headers:")
-		assert.Contains(t, code, "maas_subscription: X-MaaS-Subscription")
-		assert.Contains(t, code, "inference_model_source_type: X-Inference-Model-Source-Type")
-	})
-
-	t.Run("namespace model omits maas provider-data fields", func(t *testing.T) {
-		code, err := app.generatePythonCode(models.CodeExportRequest{
-			Input: "Hello",
-			Model: "genai-bff-proxy/llama-32-1b-instruct",
-		}, "", app.repositories.Template)
-		assert.NoError(t, err)
-		assert.Contains(t, code, `"passthrough_api_key": OGX_TOKEN`)
-		assert.NotContains(t, code, "inference_model_source_type")
-		assert.NotContains(t, code, "maas_subscription")
-		// No forward_headers guidance needed — namespace models need no OGX config
-		assert.NotContains(t, code, "forward_headers:")
-	})
+	code, err := app.generatePythonCode(models.CodeExportRequest{
+		Input: "Hello",
+		Model: "genai-bff-proxy/llama-32-1b-instruct",
+	}, "", app.repositories.Template)
+	assert.NoError(t, err)
+	// The script targets a user's own OGX instance: a single neutral API key
+	// placeholder, no dashboard-internal routing headers.
+	assert.Contains(t, code, `OGX_API_KEY = ""`)
+	assert.Contains(t, code, `api_key=OGX_API_KEY,`)
+	assert.NotContains(t, code, "X-OGX-Provider-Data")
+	assert.NotContains(t, code, "passthrough_api_key")
+	assert.NotContains(t, code, "genai-bff-proxy")
+	// The script resolves the bare model id against the user's OGX registry
+	assert.Contains(t, code, "client.models.list()")
+	assert.Contains(t, code, `m.id == model_name or m.id.endswith("/" + model_name)`)
+	assert.Contains(t, code, "is not registered on your OGX instance")
 }

@@ -17,33 +17,13 @@ const PythonCodeTemplate = `# OGX Quickstart Script
 # OGX Server:
 #    - Your OGX instance must be running and accessible
 #    - Set the OGX_URL variable to the base URL of your OGX server
-#    - Set the OGX_TOKEN variable to a token the OGX passthrough provider accepts
-#      (e.g. your OpenShift user token: oc whoami -t)
-{{- if eq .ModelSourceType "maas" }}
-#
-# MaaS Model Routing:
-#    - MaaS models are served through your dashboard's Gen AI proxy; your
-#      OGX instance reaches them via a genai-bff-proxy passthrough provider,
-#      which must forward the routing fields sent in X-OGX-Provider-Data.
-#      The OGX instance deployed with your dashboard (the one the Playground
-#      uses) is already configured this way — this only applies when running
-#      your own OGX instance. Configure its provider with forward_headers
-#      (copy-paste and adjust the base_url to your dashboard host and namespace):
-#
-#      providers:
-#        inference:
-#        - provider_id: genai-bff-proxy
-#          provider_type: remote::passthrough
-#          config:
-#            base_url: https://<your-dashboard-host>/gen-ai/api/v1/genai-proxy/ns/<namespace>
-#            api_key: ""  # leave empty — auth comes from X-OGX-Provider-Data per request
-#            forward_headers:
-#              maas_subscription: X-MaaS-Subscription
-#              inference_model_source_type: X-Inference-Model-Source-Type
-{{- end }}
+#    - Set the OGX_API_KEY variable to the API key your OGX instance expects,
+#      if any (any value works when auth is disabled)
 #
 # Model Configuration:
-#    - The selected model (e.g., "llama3.2:3b") must be available in your OGX deployment with the correct API key.
+#    - The selected model (e.g., "llama3.2:3b") must be registered in your OGX
+#      deployment. The script resolves the model name against your instance's
+#      registry automatically; see client.models.list() for the registered ids.
 #
 # Tools (MCP Integration):
 #    - Any tools used must be properly pre-configured in your OGX setup.
@@ -59,6 +39,8 @@ const PythonCodeTemplate = `# OGX Quickstart Script
 #
 # Audio Transcription (ASR):
 #    - Set ASR_MODEL_URL to the URL of your ASR model
+#    - Set ASR_MODEL_API_KEY to the API key your ASR model endpoint expects,
+#      if any (any value works when auth is disabled)
 #    - The model "{{.ASRModel}}" will be used for transcription
 {{- end }}
 {{- if .VisionImage }}
@@ -89,7 +71,7 @@ const PythonCodeTemplate = `# OGX Quickstart Script
 
 # Configuration adjust as needed:
 OGX_URL = ""
-OGX_TOKEN = ""  # Token sent to the OGX passthrough provider (e.g. OpenShift user token: oc whoami -t)
+OGX_API_KEY = ""  # API key for your OGX instance, if it requires one (any value works when auth is disabled)
 # Client configuration — adjust these if you experience timeouts with RAG or large file uploads.
 # timeout: Maximum seconds to wait for a response (default: 600s / 10 minutes).
 # max_retries: Number of automatic retries on transient errors (default: 2).
@@ -97,6 +79,7 @@ MAX_RETRIES = 2
 REQUEST_TIMEOUT = 600.0
 {{- if .ASRModel }}
 ASR_MODEL_URL = ""
+ASR_MODEL_API_KEY = ""  # API key for your ASR model endpoint, if it requires one
 ASR_MODEL_NAME = "{{.ASRModel}}"
 AUDIO_FILE_PATH = ""  # Path to your audio file (.wav or .mp3)
 {{- end }}
@@ -145,7 +128,6 @@ files_to_upload = [
 {{- end }}
 
 import os
-import json
 {{- if and .GuardrailConfig (or .GuardrailConfig.InputPrompt .GuardrailConfig.OutputPrompt) }}
 import requests
 {{- end }}
@@ -154,20 +136,29 @@ from openai import OpenAI
 
 client = OpenAI(
     base_url=f"{OGX_URL}/v1",
-    api_key=OGX_TOKEN,
+    api_key=OGX_API_KEY,
     max_retries=MAX_RETRIES,
     timeout=REQUEST_TIMEOUT,
-    # Authenticate to the OGX remote::passthrough provider
-    default_headers={"X-OGX-Provider-Data": json.dumps({
-        "passthrough_api_key": OGX_TOKEN,{{- if eq .ModelSourceType "maas" }}
-        "inference_model_source_type": "maas",
-        "maas_subscription": "{{.Subscription}}",{{- end }}
-    })},
 )
+
+# OGX identifies models as "<provider_id>/<model_id>" (e.g. "my-vllm/<model>").
+# The model name above is the bare model id — resolve it against your OGX
+# instance's registry so it works regardless of the provider you registered
+# the model under. See client.models.list() for the available models.
+_matching_models = [
+    m.id for m in client.models.list()
+    if m.id == model_name or m.id.endswith("/" + model_name)
+]
+if not _matching_models:
+    raise SystemExit(
+        f"Model '{model_name}' is not registered on your OGX instance. "
+        "Run client.models.list() to see available models and set model_name accordingly."
+    )
+model_name = _matching_models[0]
 {{- if .ASRModel }}
 
 # --- Audio Transcription ---
-asr_client = OpenAI(base_url=f"{ASR_MODEL_URL}/v1", api_key="unused")
+asr_client = OpenAI(base_url=f"{ASR_MODEL_URL}/v1", api_key=ASR_MODEL_API_KEY)
 with open(AUDIO_FILE_PATH, "rb") as audio_file:
     transcription = asr_client.audio.transcriptions.create(
         model=ASR_MODEL_NAME,

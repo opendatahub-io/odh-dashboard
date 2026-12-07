@@ -14,11 +14,7 @@ import { CodeEditor, Language } from '@patternfly/react-code-editor';
 import { CodeExportRequest, FileModel, MCPServerFromAPI, TokenInfo } from '~/app/types';
 import { GUARDRAIL_INPUT_PROMPT, GUARDRAIL_OUTPUT_PROMPT } from '~/app/Chatbot/const';
 import { substituteTemplateVariables } from '~/app/Chatbot/promptTemplateUtils';
-import {
-  generateMCPServerConfig,
-  getLlamaModelDisplayName,
-  splitLlamaModelId,
-} from '~/app/utilities';
+import { generateMCPServerConfig, getLlamaModelDisplayName } from '~/app/utilities';
 import useDarkMode from '~/app/Chatbot/hooks/useDarkMode';
 import useFetchVectorStores from '~/app/hooks/useFetchVectorStores';
 import { useGenAiAPI } from '~/app/hooks/useGenAiAPI';
@@ -140,7 +136,6 @@ const ViewCodeModal: React.FunctionComponent<ViewCodeModalProps> = ({
 
   const [vectorStores, vectorStoresLoaded] = useFetchVectorStores();
   const { api, apiAvailable } = useGenAiAPI();
-  const { aiModels } = React.useContext(ChatbotContext);
   // Get tool selections callback
   const toolSelections = React.useCallback(
     (cfgId: string, ns: string, url: string) =>
@@ -172,7 +167,6 @@ const ViewCodeModal: React.FunctionComponent<ViewCodeModalProps> = ({
         selectedAsrModel,
         isAsrModelEnabled,
         hasVisionImage,
-        selectedSubscription,
       } = config;
       const mcpServersToUse = mcpServers.filter((server) =>
         selectedMcpServerIds.includes(server.url),
@@ -225,20 +219,6 @@ const ViewCodeModal: React.FunctionComponent<ViewCodeModalProps> = ({
         const request: CodeExportRequest = {
           input,
           model: selectedModel,
-          // MaaS models need the source type + subscription embedded in the exported
-          // script's provider-data header so OGX can resolve the endpoint and mint an
-          // ephemeral token — same payload the chat request sends.
-          ...(() => {
-            const { id: baseModelId } = splitLlamaModelId(selectedModel);
-            const selectedAIModel = aiModels.find((m) => m.model_id === baseModelId);
-            if (selectedAIModel?.model_source_type !== 'maas') {
-              return {};
-            }
-            return {
-              model_source_type: 'maas' as const,
-              ...(selectedSubscription && { subscription: selectedSubscription }),
-            };
-          })(),
           instructions: substituteTemplateVariables(systemInstruction, variableValues),
           stream: false,
           mcp_servers: mcpServersToUse.map((server) => {
@@ -320,7 +300,6 @@ const ViewCodeModal: React.FunctionComponent<ViewCodeModalProps> = ({
       mcpServerTokens,
       namespace,
       toolSelections,
-      aiModels,
     ],
   );
 
@@ -331,7 +310,7 @@ const ViewCodeModal: React.FunctionComponent<ViewCodeModalProps> = ({
         exportCodeForConfig(cfgId);
       });
     }
-  }, [isOpen, configIds, exportCodeForConfig, aiModels]);
+  }, [isOpen, configIds, exportCodeForConfig]);
 
   const modalTitle = isCompareMode ? 'View Code - Compare Mode' : 'Playground configuration';
 

@@ -376,8 +376,6 @@ export type CodeExportRequest = {
   input: string;
   instructions?: string;
   model: string;
-  model_source_type?: 'namespace' | 'custom_endpoint' | 'maas';
-  subscription?: string;
   stream?: boolean;
   temperature?: number;
   tools?: CodeExportTool[];
