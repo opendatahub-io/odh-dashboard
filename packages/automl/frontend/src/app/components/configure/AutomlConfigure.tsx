@@ -368,6 +368,24 @@ function AutomlConfigure({
   const trainingQueryFileKey = isDatasetNamespaceCurrent ? trainDataFileKey : '';
   const testQueryFileKey = isDatasetNamespaceCurrent ? testDataFileKey : undefined;
 
+  const trainingSamplingSelection = React.useMemo(
+    () => ({
+      namespace,
+      datasetSecretName,
+      datasetBucketName,
+      trainingQueryFileKey,
+      datasetSplitMode,
+    }),
+    [namespace, datasetSecretName, datasetBucketName, trainingQueryFileKey, datasetSplitMode],
+  );
+  const activeTrainingSamplingRef = useRef<typeof trainingSamplingSelection>();
+  useLayoutEffect(() => {
+    activeTrainingSamplingRef.current = trainingSamplingSelection;
+    return () => {
+      activeTrainingSamplingRef.current = undefined;
+    };
+  }, [trainingSamplingSelection]);
+
   const {
     data: schemaColumns = [],
     isLoading: isLoadingColumns,
@@ -376,7 +394,7 @@ function AutomlConfigure({
     error: columnsError,
     resetSchemaCache,
     sample: trainingSample,
-    dataUpdatedAt: trainingSchemaUpdatedAt,
+    schemaRevision: trainingSchemaRevision,
     refetch: refetchTrainingSample,
   } = useS3GetFileSchemaQuery(
     namespace ?? '',
@@ -548,7 +566,7 @@ function AutomlConfigure({
     trainingRowCountSnapshot &&
     !isTrainingRowCountCurrent &&
     (!isTrainingRowCountUnverified ||
-      trainingRowCountSnapshot.schemaUpdatedAt !== trainingSchemaUpdatedAt),
+      trainingRowCountSnapshot.schemaRevision !== trainingSchemaRevision),
   );
 
   // KFP MySQL rejects non-ASCII column names in PipelineRuntimeManifest — hide them from picks.
@@ -1056,7 +1074,13 @@ function AutomlConfigure({
                                 isRetrying={isFetchingColumns || isTrainingSamplePaused}
                                 onRetry={() => {
                                   void refetchTrainingSample().then((result) => {
-                                    if (result.isSuccess) {
+                                    if (
+                                      result.isSuccess &&
+                                      trainingSamplingSelection.datasetSplitMode !==
+                                        DATASET_SPLIT_SEPARATE &&
+                                      activeTrainingSamplingRef.current ===
+                                        trainingSamplingSelection
+                                    ) {
                                       void refetchRowCount();
                                     }
                                   });

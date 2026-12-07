@@ -50,6 +50,7 @@ const ColumnSchemaArraySchema = z.array(
 type FileSchemaQueryResult = Omit<UseQueryResult<DatasetSample, Error>, 'data'> & {
   data: ColumnSchema[];
   sample?: DatasetSample;
+  schemaRevision: number;
   resetSchemaCache: () => void;
 };
 
@@ -156,6 +157,8 @@ export function useS3GetFileSchemaQuery(
     ...query,
     data: query.data?.columns ?? EMPTY_SAMPLE.columns,
     sample: query.data,
+    // Count successful cache updates even when responses share a millisecond timestamp.
+    schemaRevision: queryClient.getQueryState(queryKey)?.dataUpdateCount ?? 0,
     resetSchemaCache,
   };
 }

@@ -62,6 +62,46 @@ afterEach(async () => {
 });
 
 describe('useS3GetFileRowCountQuery', () => {
+  it('should distinguish schema revisions with the same update timestamp', async () => {
+    const { Wrapper, queryClient } = createWrapper();
+    const key = ['files', 'ns', 'secret', 'bucket', 'data.csv'];
+    const original = {
+      columns: [{ name: 'original', type: 'string', task_type: 'binary' }],
+      sampleRows: [],
+      sampleSize: 0,
+      parseWarnings: 0,
+    };
+    queryClient.setQueryData(key, original, { updatedAt: 100 });
+    jest.mocked(global.fetch).mockResolvedValueOnce({
+      ok: true,
+      headers: { get: () => null },
+      blob: async () => new Blob([JSON.stringify({ data: { row_count: 144 } })]),
+    } as unknown as Response);
+    const { result } = renderHook(
+      () => ({
+        schema: useS3GetFileSchemaQuery('ns', 'secret', 'bucket', 'data.csv'),
+        count: useS3GetFileRowCountQuery('ns', 'secret', 'bucket', 'data.csv'),
+      }),
+      { wrapper: Wrapper },
+    );
+    await waitFor(() => expect(result.current.count.data?.rowCount).toBe(144));
+    const countedRevision = result.current.count.data?.schemaRevision;
+    expect(countedRevision).toBe(result.current.schema.schemaRevision);
+    act(() => {
+      queryClient.setQueryData(
+        key,
+        {
+          ...original,
+          columns: [{ name: 'replacement', type: 'string', task_type: 'binary' }],
+        },
+        { updatedAt: 100 },
+      );
+    });
+    await waitFor(() => expect(result.current.schema.data[0]?.name).toBe('replacement'));
+    expect(result.current.schema.dataUpdatedAt).toBe(100);
+    expect(result.current.schema.schemaRevision).toBeGreaterThan(countedRevision ?? 0);
+    expect(result.current.count.data?.schemaRevision).toBe(countedRevision);
+  });
   it('should await a required schema refresh that pauses after counting is activated', async () => {
     jest.mocked(global.fetch).mockImplementation(
       async (url) =>
@@ -87,7 +127,7 @@ describe('useS3GetFileRowCountQuery', () => {
       }),
       { initialProps: { automatic: false }, wrapper: Wrapper },
     );
-    await waitFor(() => expect(result.current.schema.isSuccess).toBe(true));
+    await waitFor(() => expect(result.current.schema.data[0]?.name).toBe('value'));
     const schemaQuery = queryClient
       .getQueryCache()
       .find({ queryKey: ['files', 'ns', 'secret', 'bucket', 'data.csv'], exact: true });
@@ -136,7 +176,7 @@ describe('useS3GetFileRowCountQuery', () => {
       }),
       { initialProps: { automatic: false }, wrapper: createWrapper().Wrapper },
     );
-    await waitFor(() => expect(result.current.schema.isSuccess).toBe(true));
+    await waitFor(() => expect(result.current.schema.data[0]?.name).toBe('value'));
     schemaFails = true;
     rerender({ automatic: true });
     await waitFor(() => expect(result.current.count.isError).toBe(true));
@@ -176,7 +216,7 @@ describe('useS3GetFileRowCountQuery', () => {
       }),
       { initialProps: { automatic: false }, wrapper: createWrapper().Wrapper },
     );
-    await waitFor(() => expect(result.current.schema.isSuccess).toBe(true));
+    await waitFor(() => expect(result.current.schema.data[0]?.name).toBe('value'));
     onlineManager.setOnline(false);
     rerender({ automatic: true });
     await waitFor(() => expect(result.current.count.isPaused).toBe(true));
@@ -364,7 +404,7 @@ describe('useS3GetFileRowCountQuery', () => {
     );
     await waitFor(() => expect(result.current.count.data?.rowCount).toBe(144));
     const originalSnapshot = result.current.count.data;
-    expect(originalSnapshot?.schemaUpdatedAt).toBe(result.current.schema.dataUpdatedAt);
+    expect(originalSnapshot?.schemaRevision).toBe(result.current.schema.schemaRevision);
     name = 'replacement';
     rowCount = 250;
     await act(async () => {
@@ -372,8 +412,8 @@ describe('useS3GetFileRowCountQuery', () => {
     });
     await waitFor(() => expect(result.current.schema.data[0]?.name).toBe('replacement'));
     expect(result.current.count.data).toBe(originalSnapshot);
-    expect(result.current.count.data?.schemaUpdatedAt).not.toBe(
-      result.current.schema.dataUpdatedAt,
+    expect(result.current.count.data?.schemaRevision).not.toBe(
+      result.current.schema.schemaRevision,
     );
     // A schema-only refresh makes no count request, so it cannot form a refetch cycle.
     expect(
@@ -385,7 +425,7 @@ describe('useS3GetFileRowCountQuery', () => {
       await result.current.count.refetch();
     });
     await waitFor(() => expect(result.current.count.data?.rowCount).toBe(250));
-    expect(result.current.count.data?.schemaUpdatedAt).toBe(result.current.schema.dataUpdatedAt);
+    expect(result.current.count.data?.schemaRevision).toBe(result.current.schema.schemaRevision);
   });
 
   it('should refresh a cached separate-mode schema before counting the file in automatic mode', async () => {
@@ -488,7 +528,7 @@ describe('useS3GetFileRowCountQuery', () => {
     expect(result.current.schema.data[0]?.name).toBe('replacement');
     await act(async () => releaseRefresh());
     expect(result.current.schema.data[0]?.name).toBe('replacement');
-    expect(result.current.count.data?.schemaUpdatedAt).toBe(result.current.schema.dataUpdatedAt);
+    expect(result.current.count.data?.schemaRevision).toBe(result.current.schema.schemaRevision);
     expect(global.fetch).toHaveBeenCalledTimes(4);
   });
 

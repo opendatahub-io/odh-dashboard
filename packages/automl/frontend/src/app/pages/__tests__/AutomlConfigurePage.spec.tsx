@@ -1548,6 +1548,7 @@ describe('AutomlConfigurePage', () => {
           fireEvent.submit(form);
         });
         expect(mockMutateAsync).not.toHaveBeenCalled();
+        expect(mockNotificationError).not.toHaveBeenCalledWith('Form is invalid');
         await act(async () => rejectUpload(new Error('Upload failed')));
         expect(submit).toBeDisabled();
         expect(screen.getByTestId('test-data-accordion-toggle')).toHaveTextContent('Incomplete');

@@ -537,7 +537,7 @@ describe('AutomlConfigure', () => {
     jest.clearAllMocks();
     mockNotificationError.mockClear();
     jest.mocked(useS3GetFileRowCountQuery).mockReturnValue({
-      data: { etag: 'object-v1', rowCount: 144, schemaUpdatedAt: undefined },
+      data: { etag: 'object-v1', rowCount: 144, schemaRevision: undefined },
       isFetching: false,
       error: null,
     } as ReturnType<typeof useS3GetFileRowCountQuery>);
@@ -650,6 +650,59 @@ describe('AutomlConfigure', () => {
     fireEvent.click(screen.getByTestId('dataset-sampling-retry'));
     expect(refetch).toHaveBeenCalledTimes(1);
   });
+
+  it.each(['unchanged', 'separate', 'round trip', 'connection', 'namespace'])(
+    'should recount after a sampling retry only for the active automatic selection: %s',
+    async (change) => {
+      let finishRetry!: (result: { isSuccess: boolean }) => void;
+      const refetch = jest.fn(
+        () =>
+          new Promise<{ isSuccess: boolean }>((resolve) => {
+            finishRetry = resolve;
+          }),
+      );
+      const recount = jest.fn();
+      jest
+        .mocked(useS3GetFileRowCountQuery)
+        .mockReturnValue({ refetch: recount } as unknown as ReturnType<
+          typeof useS3GetFileRowCountQuery
+        >);
+      mockuseS3GetFileSchemaQuery.mockReturnValue({
+        data: [],
+        error: new Error('Sample failed'),
+        refetch,
+        isFetching: false,
+        resetSchemaCache: mockResetSchemaCache,
+      } as unknown as ReturnType<typeof useS3GetFileSchemaQuery>);
+      const { rerender } = renderWithInitialValues({
+        initialInputDataSecret: {
+          uuid: 'secret-1',
+          name: 'Test Secret 1',
+          data: { AWS_S3_BUCKET: 'test-bucket-1' },
+          type: 's3',
+          invalid: false,
+        },
+        dataset_split_mode: 'auto',
+        train_data_secret_name: 'Test Secret 1',
+        train_data_bucket_name: 'test-bucket-1',
+        train_data_file_key: 'train.csv',
+      });
+      fireEvent.click(screen.getByTestId('dataset-sampling-retry'));
+      if (change === 'separate' || change === 'round trip') {
+        fireEvent.click(screen.getByTestId('dataset-split-separate'));
+        if (change === 'round trip') {
+          fireEvent.click(screen.getByTestId('dataset-split-auto'));
+        }
+      } else if (change === 'connection') {
+        fireEvent.click(screen.getByTestId('aws-secret-selector-select-secret-2'));
+      } else if (change === 'namespace') {
+        mockUseParams.mockReturnValue({ namespace: 'other-namespace' });
+        rerender(<AutomlConfigure />);
+      }
+      await act(async () => finishRetry({ isSuccess: true }));
+      expect(recount).toHaveBeenCalledTimes(change === 'unchanged' ? 1 : 0);
+    },
+  );
 
   it('should explain paused automatic-mode sampling and hide the cached success message', async () => {
     const onDatasetSamplingBlockedChange = jest.fn();
@@ -1380,6 +1433,7 @@ describe('AutomlConfigure', () => {
             parseWarnings: 0,
           },
           dataUpdatedAt: 100,
+          schemaRevision: 100,
           isLoading: false,
           isFetching: false,
           resetSchemaCache: mockResetSchemaCache,
@@ -1388,7 +1442,7 @@ describe('AutomlConfigure', () => {
           schemaQuery as unknown as ReturnType<typeof useS3GetFileSchemaQuery>,
         );
         jest.mocked(useS3GetFileRowCountQuery).mockReturnValue({
-          data: { etag: countEtag, rowCount: 144, schemaUpdatedAt: 100 },
+          data: { etag: countEtag, rowCount: 144, schemaRevision: 100 },
           isFetching: false,
           error: null,
         } as ReturnType<typeof useS3GetFileRowCountQuery>);
@@ -1403,7 +1457,8 @@ describe('AutomlConfigure', () => {
 
         mockuseS3GetFileSchemaQuery.mockReturnValue({
           ...schemaQuery,
-          dataUpdatedAt: 200,
+          dataUpdatedAt: 100,
+          schemaRevision: 200,
         } as unknown as ReturnType<typeof useS3GetFileSchemaQuery>);
         rerender(<AutomlConfigure />);
         expect(screen.queryByTestId('training-data-load-success')).not.toBeInTheDocument();
@@ -1424,6 +1479,7 @@ describe('AutomlConfigure', () => {
           parseWarnings: 0,
         },
         dataUpdatedAt: 100,
+        schemaRevision: 100,
         isLoading: false,
         isFetching: false,
         resetSchemaCache: mockResetSchemaCache,
@@ -1434,7 +1490,7 @@ describe('AutomlConfigure', () => {
       const refetch = jest.fn();
       const countQuery = {
         refetch,
-        data: { etag: 'object-v1', rowCount: 144, schemaUpdatedAt: 100 },
+        data: { etag: 'object-v1', rowCount: 144, schemaRevision: 100 },
         isFetching: false,
         error: null,
       };
@@ -1448,7 +1504,8 @@ describe('AutomlConfigure', () => {
       expect(screen.getByTestId('training-data-load-success')).toHaveTextContent('144 rows');
       mockuseS3GetFileSchemaQuery.mockReturnValue({
         ...schemaQuery,
-        dataUpdatedAt: 200,
+        dataUpdatedAt: 100,
+        schemaRevision: 200,
         sample: { ...schemaQuery.sample, etag: 'object-v2' },
       } as unknown as ReturnType<typeof useS3GetFileSchemaQuery>);
       rerender(<AutomlConfigure />);
@@ -1466,7 +1523,7 @@ describe('AutomlConfigure', () => {
       expect(refetch).toHaveBeenCalledTimes(1);
       jest.mocked(useS3GetFileRowCountQuery).mockReturnValue({
         ...countQuery,
-        data: { etag: 'object-v2', rowCount: 250, schemaUpdatedAt: 200 },
+        data: { etag: 'object-v2', rowCount: 250, schemaRevision: 200 },
       } as unknown as ReturnType<typeof useS3GetFileRowCountQuery>);
       rerender(<AutomlConfigure />);
       expect(screen.getByTestId('training-data-load-success')).toHaveTextContent('250 rows');
@@ -1710,6 +1767,36 @@ describe('AutomlConfigure', () => {
       expect(screen.queryByTestId('training-data-load-success')).not.toBeInTheDocument();
     });
 
+    it.each(['training', 'test'] as const)(
+      'should return keyboard focus to Browse bucket after removing the %s selection',
+      async (dataset) => {
+        renderComponent();
+        fireEvent.click(screen.getByTestId('aws-secret-selector-select-secret-1'));
+        if (dataset === 'test') {
+          fireEvent.click(screen.getByTestId('dataset-split-separate'));
+          fireEvent.click(screen.getByTestId('test-data-accordion-toggle'));
+        }
+        const browseId =
+          dataset === 'training' ? 'browse-bucket-button' : 'test-data-browse-bucket-button';
+        fireEvent.click(screen.getByTestId(browseId));
+        fireEvent.click(
+          screen.getByTestId(
+            dataset === 'training' ? 'file-explorer-select-file' : 'file-explorer-select-test-file',
+          ),
+        );
+        if (dataset === 'test') {
+          fireEvent.click(screen.getByTestId('test-data-accordion-toggle'));
+        }
+        const remove = screen.getByRole('button', { name: 'Remove selection' });
+        remove.focus();
+        await userEvent.setup().keyboard('{Enter}');
+        expect(
+          screen.queryByRole('grid', { name: `Selected ${dataset} data file` }),
+        ).not.toBeInTheDocument();
+        expect(screen.getByTestId(browseId)).toHaveFocus();
+      },
+    );
+
     it('after S3 select then switch to upload, should only show the upload table (not both tables)', async () => {
       jest.mocked(useS3GetFileRowCountQuery).mockImplementation(
         (_namespace, _secret, _bucket, key) =>
@@ -1717,7 +1804,7 @@ describe('AutomlConfigure', () => {
             data: {
               etag: 'object-v1',
               rowCount: key === 'uploaded-key.csv' ? 250 : 144,
-              schemaUpdatedAt: undefined,
+              schemaRevision: undefined,
             },
             isFetching: false,
             error: null,
@@ -2388,6 +2475,29 @@ describe('AutomlConfigure', () => {
         expect(mockNotificationError).not.toHaveBeenCalled();
       },
     );
+
+    it('should upload a valid test-data drop while its scope remains active', async () => {
+      renderComponent();
+      fireEvent.click(screen.getByTestId('aws-secret-selector-select-secret-1'));
+      fireEvent.click(screen.getByTestId('dataset-split-separate'));
+      fireEvent.click(screen.getByTestId('test-data-accordion-toggle'));
+      fireEvent.click(
+        within(screen.getByTestId('test-data-source-upload-toggle')).getByRole('button'),
+      );
+      const file = new File(['test rows'], 'test.csv', { type: 'text/csv' });
+      fireEvent.drop(screen.getByTestId('test-data-upload-zone'), {
+        dataTransfer: mockDataTransferForDrop([file]),
+      });
+      await waitFor(() =>
+        expect(mockS3MutateAsync).toHaveBeenCalledWith(
+          expect.objectContaining({ file, namespace: 'test-namespace', key: 'test.csv' }),
+        ),
+      );
+      expect(mockS3MutateAsync).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('test-data-accordion-toggle')).toHaveTextContent(
+        'uploaded-key.csv',
+      );
+    });
 
     it.each([false, true])(
       'should reject a delayed test drop after leaving separate mode (switch back: %s)',

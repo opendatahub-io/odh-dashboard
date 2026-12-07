@@ -74,6 +74,7 @@ function DatasetFilePicker({
   onClearUpload,
   onReplaceUpload,
 }: DatasetFilePickerProps): React.JSX.Element {
+  const browseButtonRef = React.useRef<HTMLButtonElement>(null);
   const showUploadDropzone = !isUploading && !fileKey.trim();
   const selectedTableLabel = `Selected ${dataset} data file`;
   const uploadTableLabel =
@@ -115,6 +116,7 @@ function DatasetFilePicker({
           </StackItem>
           <StackItem>
             <Button
+              ref={browseButtonRef}
               key={`browse-bucket-${testIdPrefix}`}
               variant="secondary"
               data-testid={
@@ -158,7 +160,10 @@ function DatasetFilePicker({
                           aria-label="Remove selection"
                           icon={<TimesIcon />}
                           isDisabled={formIsSubmitting}
-                          onClick={onRemoveSelection}
+                          onClick={() => {
+                            onRemoveSelection();
+                            browseButtonRef.current?.focus();
+                          }}
                         />
                       </Tooltip>
                     </Td>

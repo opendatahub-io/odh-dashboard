@@ -7,7 +7,7 @@ import type { DatasetSample } from './useS3GetFileSchemaQuery';
 
 type RowCountSnapshot = {
   rowCount: number;
-  schemaUpdatedAt: number | undefined;
+  schemaRevision: number | undefined;
   etag?: string;
   verification: 'verified' | 'unverified';
 };
@@ -67,7 +67,7 @@ export function useS3GetFileRowCountQuery(
       // Bound version recovery to one retry so a frequently replaced file cannot cause a loop.
       for (let attempt = 0; attempt < 2; attempt += 1) {
         const sampleEtag = queryClient.getQueryData<DatasetSample>(schemaKey)?.etag;
-        const schemaUpdatedAt = queryClient.getQueryState(schemaKey)?.dataUpdatedAt;
+        const schemaRevision = queryClient.getQueryState(schemaKey)?.dataUpdateCount;
         signal.throwIfAborted();
         const result = await fetchS3Json<unknown>(namespace, key, {
           signal,
@@ -84,7 +84,7 @@ export function useS3GetFileRowCountQuery(
         if (!sampleEtag || !etag || sampleEtag === etag) {
           return {
             rowCount: parsed.data.data.row_count,
-            schemaUpdatedAt,
+            schemaRevision,
             etag,
             verification: sampleEtag && etag ? 'verified' : 'unverified',
           };
