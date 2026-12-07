@@ -299,6 +299,19 @@ Cypress.Commands.addQuery(
 );
 
 /**
+ * Origins accepted when an authenticated browser returns to the dashboard.
+ */
+const getExpectedDashboardOrigins = (): string[] => {
+  const expectedOrigins = getDashboardOrigins();
+  if (expectedOrigins.length === 0) {
+    throw new Error(
+      'Cypress baseUrl or ODH_DASHBOARD_CANONICAL_URL is required to validate the OAuth redirect',
+    );
+  }
+  return expectedOrigins;
+};
+
+/**
  * Helper function to handle Keycloak/OIDC login
  */
 const handleKeycloakLogin = (credentials: UserAuthConfig, destinationUrl: string): void => {
@@ -351,9 +364,10 @@ const handleKeycloakLogin = (credentials: UserAuthConfig, destinationUrl: string
   // The OAuth callback can include the Keycloak issuer in its `iss` query
   // parameter. Wait for the actual destination path, not text in the URL.
   const destination = new URL(destinationUrl);
+  const expectedOrigins = [...new Set([...getExpectedDashboardOrigins(), destination.origin])];
   cy.url({ timeout: 30000 }).should((currentUrl) => {
     const current = new URL(currentUrl);
-    expect(current.origin).to.equal(destination.origin);
+    expect(current.origin, 'Keycloak redirect origin').to.be.oneOf(expectedOrigins);
     expect(current.pathname).to.include(destination.pathname.replace(/\/$/, '') || '/');
     expect(current.pathname).to.not.match(/^\/oauth2(?:\/|$)/);
     expect(current.pathname).to.not.include('/oauth2/callback');
@@ -380,12 +394,7 @@ const handleOAuthLogin = (credentials: UserAuthConfig, targetUrl: string): void 
   cy.get('input[type="submit"], button[type="submit"]').click();
 
   // Wait for redirect back to dashboard
-  const dashboardOrigins = getDashboardOrigins();
-  if (dashboardOrigins.length === 0) {
-    throw new Error(
-      'Cypress baseUrl or ODH_DASHBOARD_CANONICAL_URL is required to validate the OAuth redirect',
-    );
-  }
+  const expectedOrigins = getExpectedDashboardOrigins();
 
   cy.url().should('not.include', '/login/');
   cy.url().should('not.include', '/oauth');
@@ -399,7 +408,7 @@ const handleOAuthLogin = (credentials: UserAuthConfig, targetUrl: string): void 
   cy.findByRole('banner', { name: 'page masthead' }).should('be.visible');
 
   cy.location('origin').should((origin) => {
-    expect(origin, 'OAuth redirect origin').to.be.oneOf(dashboardOrigins);
+    expect(origin, 'OAuth redirect origin').to.be.oneOf(expectedOrigins);
   });
 };
 

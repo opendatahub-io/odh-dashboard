@@ -22,6 +22,7 @@ AUTH_PROXY_NAME="maas-consumer-portal-auth-proxy"
 STATE_FILE="${MAAS_PORTAL_E2E_STATE_FILE:?MAAS_PORTAL_E2E_STATE_FILE is required}"
 REALMS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/realms" && pwd)"
 NAMESPACE_CREATED=false
+KEYCLOAK_BASE_URL=''
 
 require_command() {
   command -v "$1" >/dev/null 2>&1 || {
@@ -256,7 +257,7 @@ EOF
 
   oc wait --for=condition=Ready "keycloak/${KEYCLOAK_NAME}" \
     -n "$NAMESPACE" --timeout=10m >/dev/null
-  printf 'https://%s\n' "$hostname"
+  KEYCLOAK_BASE_URL="https://${hostname}"
 }
 
 keycloak_admin_token() {
@@ -266,6 +267,7 @@ keycloak_admin_token() {
   password="$(oc get secret "${KEYCLOAK_NAME}-initial-admin" -n "$NAMESPACE" \
     -o jsonpath='{.data.password}' | base64 -d)"
   curl --fail --silent --show-error --insecure \
+    --connect-timeout 10 --max-time 60 \
     -X POST "${base_url}/realms/master/protocol/openid-connect/token" \
     -H 'Content-Type: application/x-www-form-urlencoded' \
     --data-urlencode grant_type=password \
@@ -293,6 +295,7 @@ configure_realm() {
     --arg redirect "${portal}/oauth2/callback" \
     --arg origin "$portal" \
     --arg extraGroup "portal-e2e-users" '
+      .accessTokenLifespan = 600 |
       .users |= map(
         . as $user |
         .email = (.username + "@portal-e2e.test") | .emailVerified = true |
@@ -323,7 +326,8 @@ configure_realm() {
           .webOrigins = [$origin])]
       else . end
     ' "$realm_file" |
-    curl --fail --silent --show-error --insecure -X POST \
+    curl --fail --silent --show-error --insecure \
+      --connect-timeout 10 --max-time 60 -X POST \
       "${base_url}/admin/realms" \
       -H "Authorization: Bearer ${token}" \
       -H 'Content-Type: application/json' --data-binary @- >/dev/null
@@ -466,10 +470,10 @@ oc create namespace "$NAMESPACE" >/dev/null
 NAMESPACE_CREATED=true
 oc label namespace "$NAMESPACE" app.kubernetes.io/managed-by=maas-portal-e2e --overwrite >/dev/null
 save_state
-keycloak_base_url="$(create_keycloak)"
-configure_realm "$keycloak_base_url"
+create_keycloak
+configure_realm "$KEYCLOAK_BASE_URL"
 oc get secret "$CLIENT_SECRET_NAME" -n "$(tenant_workload_namespace)" >/dev/null
-configure_default_tenant "${keycloak_base_url}/realms/${REALM}" "$CLIENT_ID"
-wait_for_portal "$keycloak_base_url"
+configure_default_tenant "${KEYCLOAK_BASE_URL}/realms/${REALM}" "$CLIENT_ID"
+wait_for_portal "$KEYCLOAK_BASE_URL"
 trap - EXIT
 printf '%s\n' "$(portal_origin)/maas-portal/"
