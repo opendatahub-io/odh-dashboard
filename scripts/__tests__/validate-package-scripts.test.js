@@ -352,4 +352,86 @@ describe('validateManifests', () => {
     assert.equal(errors.length, 1);
     assert.match(errors[0], /invalid package name/);
   });
+
+  it('resolves run-s and run-p globs the way npm-run-all does', (t) => {
+    const errors = validateSingle(t, {
+      name: 'glob-pkg',
+      scripts: {
+        dev: 'run-p -l dev:*',
+        'dev:frontend': 'echo ok',
+        'test:lint:frontend': 'echo ok',
+        nested: 'run-s test:*',
+        missing: 'run-p missing:*',
+      },
+    });
+    assert.deepEqual(errors.toSorted(), [
+      'package.json scripts.missing run-p target "missing:*" matches no scripts in package.json',
+      'package.json scripts.nested run-s target "test:*" matches no scripts in package.json',
+    ]);
+  });
+
+  it('walks the command after pnpm exec', (t) => {
+    const errors = validateSingle(t, {
+      name: 'exec-walk',
+      devDependencies: { concurrently: '^9.0.0' },
+      scripts: {
+        dev: 'pnpm exec concurrently -P "pnpm run build" "node ./scripts/missing.js"',
+      },
+    });
+    assert.deepEqual(errors.toSorted(), [
+      'package.json scripts.dev node script references missing file "./scripts/missing.js"',
+      'package.json scripts.dev pnpm run references script "build" which is not defined in package.json',
+    ]);
+  });
+
+  it('resolves pnpm exec bins from declared dependencies when nothing is installed', (t) => {
+    const root = createFixture(t, {
+      'package.json': {
+        name: 'root-pkg',
+        devDependencies: { 'wait-on': '^7.0.0' },
+        scripts: {},
+      },
+      'frontend/package.json': {
+        name: 'frontend-pkg',
+        scripts: {
+          'start:dev:wait': 'pnpm exec wait-on http://localhost:4010',
+          bad: 'pnpm exec nope-cli',
+        },
+      },
+    });
+    const { errors } = validateManifests({
+      root,
+      manifests: loadManifests(root, ['.', 'frontend']),
+    });
+    assert.deepEqual(errors, [
+      'frontend/package.json scripts.bad pnpm exec runs "nope-cli" via pnpm exec but no dependency is named "nope-cli" and node_modules/.bin is not installed',
+    ]);
+  });
+
+  it('validates turbo --filter in the space form', (t) => {
+    const errors = validateSingle(
+      t,
+      {
+        name: 'turbo-filter-pkg',
+        scripts: { lint: 'turbo run lint --filter not-a-package' },
+      },
+      {},
+      new Set(['lint']),
+    );
+    assert.equal(errors.length, 1);
+    assert.match(errors[0], /turbo --filter="not-a-package" matches no workspace package/);
+  });
+
+  it('inspects sh -c command bodies and leaves dynamic ones alone', (t) => {
+    const errors = validateSingle(t, {
+      name: 'shell-pkg',
+      scripts: {
+        broken: "sh -c 'node ./scripts/missing.js'",
+        dynamic: 'sh -c \'node "./${FILE}"\'',
+      },
+    });
+    assert.deepEqual(errors, [
+      'package.json scripts.broken node script references missing file "./scripts/missing.js"',
+    ]);
+  });
 });

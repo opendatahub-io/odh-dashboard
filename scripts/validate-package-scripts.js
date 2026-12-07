@@ -9,11 +9,21 @@
  *                            npm-run-all targets, resolved against the package.json that
  *                            owns the current working directory (so `cd frontend && pnpm
  *                            run build` is checked against frontend/package.json).
- *   3. Manager selectors     `pnpm --filter <selector>` and `turbo --filter=<selector>`
- *                            must match a workspace package name or directory.
+ *                            Globs follow npm-run-all: `*` does not cross `:`, so
+ *                            `dev:*` matches `dev:frontend` and `test:*` does not match
+ *                            `test:lint:unit`. A glob that matches nothing is an error.
+ *   3. Manager selectors     `pnpm --filter <selector>` and `turbo --filter <selector>`
+ *                            (both `--filter=` and the space form) must match a workspace
+ *                            package name or directory.
  *   4. Turbo tasks           `turbo run <task>` must be declared in turbo.jsonc or exist
  *                            as a script in at least one workspace package.
- *   5. Executables           `pnpm exec <bin>` must resolve in a node_modules/.bin.
+ *   5. Executables           `pnpm exec <bin> <args>` must resolve `<bin>`, then the
+ *                            args are validated as their own command (so
+ *                            `pnpm exec concurrently "pnpm run build"` is not opaque).
+ *                            An installed tree resolves `<bin>` in node_modules/.bin.
+ *                            A fresh tree resolves it when the owning package or the
+ *                            workspace root declares a dependency of that name, which is
+ *                            how pnpm exec finds wait-on, concurrently, and cypress.
  *   6. Manifest hygiene      tracked package.json files must parse; workspace names must
  *                            be unique; `workspace:` deps must resolve; `bin` entries must
  *                            exist.
@@ -467,6 +477,41 @@ function checkPath(token, ctx, cwd, report, where) {
   }
 }
 
+/** npm-run-all swaps ":" and "/" so `*` matches within one script-name segment. */
+function swapColonAndSlash(value) {
+  return value.replace(/[:/]/g, (char) => (char === ':' ? '/' : ':'));
+}
+
+/**
+ * `dev:*` matches `dev:frontend` and not `dev:lint:unit`. `**` crosses the colon.
+ * Returns null when the token is not a script glob.
+ */
+function scriptGlobToRegExp(pattern) {
+  if (isDynamic(pattern) || !/[*?]/.test(pattern)) {
+    return null;
+  }
+  const swapped = swapColonAndSlash(pattern);
+  let source = '^';
+  for (let i = 0; i < swapped.length; i += 1) {
+    const char = swapped[i];
+    if (char === '*' && swapped[i + 1] === '*') {
+      source += '.*';
+      i += 1;
+    } else if (char === '*') {
+      source += '[^/]*';
+    } else if (char === '?') {
+      source += '[^/]';
+    } else {
+      source += escapeRegExp(char);
+    }
+  }
+  return new RegExp(`${source}$`);
+}
+
+function manifestLabel(manifest) {
+  return manifest.path === '.' ? 'package.json' : `${manifest.path}/package.json`;
+}
+
 function checkScriptName(name, ctx, cwd, report, where) {
   if (!name || isDynamic(name) || isGlob(name) || name.startsWith('-')) {
     return;
@@ -476,24 +521,101 @@ function checkScriptName(name, ctx, cwd, report, where) {
     return;
   }
   if (!Object.prototype.hasOwnProperty.call(owner.pkg.scripts, name)) {
-    report(
-      `${where} references script "${name}" which is not defined in ${
-        owner.path === '.' ? 'package.json' : `${owner.path}/package.json`
-      }`,
-    );
+    report(`${where} references script "${name}" which is not defined in ${manifestLabel(owner)}`);
   }
+}
+
+function checkScriptGlob(pattern, ctx, cwd, report, command) {
+  const matcher = scriptGlobToRegExp(pattern);
+  if (!matcher) {
+    return;
+  }
+  const owner = findOwningManifest(ctx, cwd);
+  if (!owner?.pkg?.scripts) {
+    return;
+  }
+  const matched = Object.keys(owner.pkg.scripts).some((name) =>
+    matcher.test(swapColonAndSlash(name)),
+  );
+  if (!matched) {
+    report(`${command} target "${pattern}" matches no scripts in ${manifestLabel(owner)}`);
+  }
+}
+
+const DEPENDENCY_FIELDS = [
+  'dependencies',
+  'devDependencies',
+  'peerDependencies',
+  'optionalDependencies',
+];
+
+function packageProvidesBin(pkg, binName) {
+  if (!pkg) {
+    return false;
+  }
+  if (typeof pkg.bin === 'string') {
+    return pkg.name === binName;
+  }
+  return Boolean(pkg.bin && Object.prototype.hasOwnProperty.call(pkg.bin, binName));
+}
+
+/**
+ * pnpm exec finds a bin in the current package and, in a workspace, walks up to
+ * the root. Without an install, the same lookup is "a dependency is named this"
+ * (wait-on, concurrently, cypress) or a workspace package's bin field.
+ */
+function declaredDependencyProvidesBin(ctx, cwd, binName) {
+  const packages = [];
+  const owner = findOwningManifest(ctx, cwd);
+  if (owner?.pkg) {
+    packages.push(owner.pkg);
+  }
+  const rootManifest = ctx.manifestsByDir.get(path.resolve(ctx.root));
+  if (rootManifest?.pkg && rootManifest.pkg !== owner?.pkg) {
+    packages.push(rootManifest.pkg);
+  }
+
+  for (const pkg of packages) {
+    if (packageProvidesBin(pkg, binName)) {
+      return true;
+    }
+    for (const field of DEPENDENCY_FIELDS) {
+      for (const depName of Object.keys(pkg[field] ?? {})) {
+        if (depName === binName) {
+          return true;
+        }
+        const workspace = ctx.manifests.find((manifest) => manifest.pkg?.name === depName);
+        if (packageProvidesBin(workspace?.pkg, binName)) {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
 }
 
 function checkBin(token, ctx, cwd, report, where) {
   if (!token || isDynamic(token) || token.includes('/') || token.startsWith('-')) {
     return;
   }
-  const candidates = [
-    path.join(cwd, 'node_modules', '.bin', token),
-    path.join(ctx.root, 'node_modules', '.bin', token),
+  const binDirs = [
+    path.join(cwd, 'node_modules', '.bin'),
+    path.join(ctx.root, 'node_modules', '.bin'),
   ];
-  if (!candidates.some((candidate) => fs.existsSync(candidate))) {
-    report(`${where} runs "${token}" via pnpm exec but no node_modules/.bin/${token} exists`);
+  // An install is the source of truth: a declared dependency whose bin has a
+  // different name (typescript → tsc) still has to be linked.
+  if (binDirs.some((dir) => fs.existsSync(dir))) {
+    const linked = binDirs.some((dir) => fs.existsSync(path.join(dir, token)));
+    if (!linked) {
+      report(`${where} runs "${token}" via pnpm exec but no node_modules/.bin/${token} exists`);
+    }
+    return;
+  }
+  if (!declaredDependencyProvidesBin(ctx, cwd, token)) {
+    report(
+      `${where} runs "${token}" via pnpm exec but no dependency is named "${token}" ` +
+        'and node_modules/.bin is not installed',
+    );
   }
 }
 
@@ -523,6 +645,10 @@ function inspectSegment(segment, ctx, cwd, report) {
     const args = rest.filter((token) => token !== '--');
     for (const arg of args) {
       if (arg.startsWith('-') || arg === '--') {
+        continue;
+      }
+      if (scriptGlobToRegExp(arg)) {
+        checkScriptGlob(arg, ctx, cwd, report, command);
         continue;
       }
       checkScriptName(arg, ctx, cwd, report, `${command} target`);
@@ -566,26 +692,46 @@ function inspectSegment(segment, ctx, cwd, report) {
 
 function inspectPathRunner(command, args, ctx, cwd, report) {
   const runnerArgs = command === 'tsx' ? args.filter((arg) => arg !== 'watch') : args;
+  const shell = command === 'sh' || command === 'bash' || command === 'zsh';
   let skipNext = false;
+  let pendingShellCommand = false;
+
   for (const arg of runnerArgs) {
     if (skipNext) {
       skipNext = false;
+      if (pendingShellCommand) {
+        pendingShellCommand = false;
+        // `sh -c 'node ./missing.js'` is a command, not a script path. Dynamic
+        // bodies (`${VAR}`) stay opaque rather than being guessed at.
+        if (!isDynamic(arg)) {
+          inspectCommand(arg, ctx, cwd, report);
+        }
+      }
       continue;
     }
     if (isFlag(arg)) {
       const flagName = arg.split('=')[0];
+      if (shell && (flagName === '-c' || flagName === '--command')) {
+        if (arg.includes('=')) {
+          const body = arg.slice(arg.indexOf('=') + 1);
+          if (body && !isDynamic(body)) {
+            inspectCommand(body, ctx, cwd, report);
+          }
+        } else {
+          pendingShellCommand = true;
+          skipNext = true;
+        }
+        continue;
+      }
       if (RUNNER_INPUT_FLAGS.has(flagName) && arg.includes('=')) {
         checkPath(arg.slice(arg.indexOf('=') + 1), ctx, cwd, report, `${command} ${flagName}`);
-      } else if (RUNNER_VALUE_FLAGS.has(flagName) || RUNNER_INPUT_FLAGS.has(arg)) {
+      } else if (RUNNER_VALUE_FLAGS.has(flagName) || RUNNER_INPUT_FLAGS.has(flagName)) {
         skipNext = true;
       }
       continue;
     }
-    if (command === 'sh' || command === 'bash' || command === 'zsh') {
-      // `sh -c '<command>'` style strings are handled by the caller via tokenize.
-      if (isDynamic(arg)) {
-        return;
-      }
+    if (shell && isDynamic(arg)) {
+      return;
     }
     checkPath(arg, ctx, cwd, report, `${command} script`);
     return;
@@ -622,19 +768,18 @@ function inspectTurbo(args, ctx, cwd, report) {
   const taskNames = [];
   const filters = [];
   let afterRun = false;
-  let skipNext = false;
 
-  for (const arg of args) {
-    if (skipNext) {
-      skipNext = false;
-      continue;
-    }
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i];
     if (arg === 'run') {
       afterRun = true;
       continue;
     }
     if (arg === '--filter' || arg === '-F') {
-      skipNext = true;
+      if (args[i + 1]) {
+        filters.push(args[i + 1]);
+        i += 1;
+      }
       continue;
     }
     if (arg.startsWith('--filter=')) {
@@ -705,8 +850,16 @@ function inspectPackageManager(command, args, ctx, cwd, report) {
   const isScriptRun = subcommand === 'run' || subcommand === 'run-script';
   if (PACKAGE_MANAGER_BUILTINS.has(subcommand) && !isScriptRun) {
     if (subcommand === 'exec') {
-      const bin = args.slice(index + 1).find((token) => !isFlag(token));
-      checkBin(bin, ctx, cwd, report, `${command} exec`);
+      const after = args.slice(index + 1);
+      const separator = after.indexOf('--');
+      const tail = separator >= 0 ? after.slice(separator + 1) : after;
+      const binIndex = tail.findIndex((token) => !isFlag(token));
+      if (binIndex >= 0) {
+        checkBin(tail[binIndex], ctx, cwd, report, `${command} exec`);
+        // `pnpm exec concurrently "pnpm run build"` is a real command. Stopping
+        // at the bin name left every cypress orchestration script unchecked.
+        inspectSegment(tail.slice(binIndex), ctx, cwd, report);
+      }
     }
     return;
   }

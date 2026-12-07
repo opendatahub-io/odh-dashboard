@@ -63,10 +63,14 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           # The validator reads pnpm's workspace graph but never imports a dependency.
           install-dependencies: 'false'
+      # Invoke node directly. `pnpm run` installs the workspace before the script when
+      # node_modules is missing, which downloads Cypress here and makes this job depend
+      # on an install the step above just declined. Exec bins are checked against
+      # declared dependency names when node_modules/.bin is absent.
       - name: Test the run target validator
-        run: pnpm run test:validate-package-scripts
+        run: node --test scripts/__tests__/validate-package-scripts.test.js
       - name: Validate every package.json run target
-        run: pnpm run validate:package-scripts
+        run: node scripts/validate-package-scripts.js
 
   local-dev-smoke:
     name: local dev smoke
