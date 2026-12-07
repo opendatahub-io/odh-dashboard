@@ -201,7 +201,7 @@ it('should show known Pod role descriptions and keep complete names available', 
   const worker = mockPodK8sResource({ name: 'worker-pod' });
   worker.metadata.labels = { 'app.kubernetes.io/component': 'unknown', component: 'worker' };
   const unlabelled = mockPodK8sResource({ name: 'my-model-prefill', namespace: 'test-project' });
-  unlabelled.metadata.labels = { component: 'llminferenceservice-router-scheduler' };
+  unlabelled.metadata.labels = { 'app.kubernetes.io/component': 'decode', component: 'epp' };
   render(
     <DeploymentLogsTab
       deployment={{

@@ -20,17 +20,14 @@ const unavailable = 'The selected Pod or container is no longer available.';
 const denied = 'Insufficient permissions to view container logs.';
 
 const commonPodRoles = new Map([
-  ['prefill', 'Prefill'],
-  ['decode', 'Decode'],
   ['leader', 'Leader'],
   ['worker', 'Worker'],
-  ['epp', 'EPP'],
 ]);
 
 const getCommonPodRole = (labels: PodKind['metadata']['labels']): string | undefined => {
   for (const key of ['app.kubernetes.io/component', 'component']) {
     const value = labels?.[key];
-    const role = typeof value === 'string' ? commonPodRoles.get(value) : undefined;
+    const role = value ? commonPodRoles.get(value) : undefined;
     if (role) {
       return role;
     }
