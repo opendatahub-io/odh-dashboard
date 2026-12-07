@@ -43,6 +43,7 @@ export const useModelDeploymentSubmit = (
   isReadinessLoading: boolean;
   accessReason?: string;
   accessLoading: boolean;
+  retrySaveAccess?: () => void;
   submitError: Error | null;
   clearSubmitError: () => void;
 } => {
@@ -217,6 +218,7 @@ export const useModelDeploymentSubmit = (
       isReadinessLoading,
       accessReason: saveAccess.reason,
       accessLoading: !saveAccess.loaded,
+      retrySaveAccess: saveAccess.retry,
       submitError,
       clearSubmitError: () => setSubmitError(null),
     }),
@@ -232,6 +234,7 @@ export const useModelDeploymentSubmit = (
       saveAccess.allowed,
       saveAccess.loaded,
       saveAccess.reason,
+      saveAccess.retry,
     ],
   );
 };

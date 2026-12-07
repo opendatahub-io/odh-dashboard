@@ -13,7 +13,10 @@ import ModelServingProjectSelection from './ModelServingProjectSelection';
 import NoProjectsPage from './NoProjectsPage';
 import GlobalModelsLoading from './GlobalModelsLoading';
 import { deploymentsInternalPath, deploymentsLegacyPath } from './deploymentsPaths';
-import { ModelDeploymentsContext } from '../../concepts/ModelDeploymentsContext';
+import {
+  DeploymentAccessReviewError,
+  ModelDeploymentsContext,
+} from '../../concepts/ModelDeploymentsContext';
 import { useModelServingDeployMethods } from '../../concepts/useModelServingDeployMethods';
 import EmptyModelServingPlatform from '../projectDetails/EmptyModelServingPlatform';
 import DeploymentsBannerSlot from '../deployments/DeploymentsBannerSlot';
@@ -54,6 +57,11 @@ const GlobalDeploymentsView: React.FC<GlobalDeploymentsViewProps> = ({
   const deploymentErrorMessages = Array.from(
     new Set(deploymentsErrors?.map((error) => error.message)),
   );
+  const accessReviewErrors =
+    deploymentsErrors?.filter((error) => error instanceof DeploymentAccessReviewError) ?? [];
+  const retryAfterWatchError = deploymentsErrors?.some((error) => error instanceof K8sStatusError)
+    ? retryDiscovery
+    : undefined;
   const pageDescription = hidePageDescription
     ? undefined
     : 'View and manage the health and performance of deployed models. ';
@@ -67,9 +75,19 @@ const GlobalDeploymentsView: React.FC<GlobalDeploymentsViewProps> = ({
         isExpandable
         data-testid="error-loading-deployments"
         actionLinks={
-          retryDiscovery &&
-          deploymentsErrors?.some((error) => error instanceof K8sStatusError) && (
-            <AlertActionLink onClick={retryDiscovery}>Retry discovery</AlertActionLink>
+          (retryAfterWatchError || accessReviewErrors.length > 0) && (
+            <>
+              {retryAfterWatchError && (
+                <AlertActionLink onClick={retryAfterWatchError}>Retry discovery</AlertActionLink>
+              )}
+              {accessReviewErrors.length > 0 && (
+                <AlertActionLink
+                  onClick={() => accessReviewErrors.forEach((error) => error.retry())}
+                >
+                  Retry access checks
+                </AlertActionLink>
+              )}
+            </>
           )
         }
       >

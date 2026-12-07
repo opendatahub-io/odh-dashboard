@@ -7,7 +7,10 @@ import { PluginStore } from '@odh-dashboard/plugin-core';
 import { K8sStatusError } from '@openshift/dynamic-plugin-sdk-utils';
 import { mock403Error } from '@odh-dashboard/k8s-core/__mocks__/mockK8sStatus';
 import { ModelServingDataContext } from '@odh-dashboard/model-serving/shared/contexts/ModelServingDataContext';
-import { ModelDeploymentsContext } from '../../../concepts/ModelDeploymentsContext';
+import {
+  DeploymentAccessReviewError,
+  ModelDeploymentsContext,
+} from '../../../concepts/ModelDeploymentsContext';
 import GlobalDeploymentsView from '../GlobalDeploymentsView';
 
 jest.mock('../NoProjectsPage', () => () => null);
@@ -74,6 +77,24 @@ describe('GlobalDeploymentsView discovery retry', () => {
     renderErrors(new Error('Access denied to list llminferenceservices in project test.'));
     expect(screen.getByTestId('error-loading-deployments')).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Retry discovery' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Retry access checks' })).not.toBeInTheDocument();
+  });
+
+  it('should retry failed project access reviews without repeating API discovery', () => {
+    const retryFirstProject = jest.fn();
+    const retrySecondProject = jest.fn();
+    renderErrors(
+      new DeploymentAccessReviewError('Could not review access in project one.', retryFirstProject),
+      new DeploymentAccessReviewError(
+        'Could not review access in project two.',
+        retrySecondProject,
+      ),
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry access checks' }));
+    expect(retryFirstProject).toHaveBeenCalledTimes(1);
+    expect(retrySecondProject).toHaveBeenCalledTimes(1);
+    expect(retryDiscovery).not.toHaveBeenCalled();
   });
 
   it('should show each deployment error message once', () => {

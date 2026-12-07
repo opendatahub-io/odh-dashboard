@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { PluginStoreProvider } from '@openshift/dynamic-plugin-sdk';
 import { K8sStatusError } from '@openshift/dynamic-plugin-sdk-utils';
 import { PluginStore } from '@odh-dashboard/plugin-core';
@@ -14,7 +14,11 @@ import type {
   Deployment,
   ModelServingPlatformWatchDeploymentsExtension,
 } from '../../../extension-points';
-import { ModelDeploymentsContext, ModelDeploymentsProvider } from '../ModelDeploymentsContext';
+import {
+  DeploymentAccessReviewError,
+  ModelDeploymentsContext,
+  ModelDeploymentsProvider,
+} from '../ModelDeploymentsContext';
 import { useModelResourceAccess } from '../useModelResourceAccess';
 
 const projects = ['readable', 'restricted', 'list-denied', 'watch-denied'].map((name) =>
@@ -50,7 +54,14 @@ const Summary: React.FC = () => {
         <p key={model.metadata.name}>{model.metadata.name}</p>
       ))}
       {errors?.map((e) => (
-        <p key={e.message}>{e.message}</p>
+        <React.Fragment key={e.message}>
+          <p>{e.message}</p>
+          {e instanceof DeploymentAccessReviewError && (
+            <button type="button" aria-label={`Retry ${e.message}`} onClick={e.retry}>
+              Retry
+            </button>
+          )}
+        </React.Fragment>
       ))}
       <p>{create.reason}</p>
       {remove.allowed && <p>Delete allowed</p>}
@@ -207,4 +218,39 @@ describe('deployment watches on a host with a discovered resource', () => {
     view.rerender(<Host />);
     expect(checkAccess).toHaveBeenCalledTimes(reviews);
   });
+
+  it.each(['list', 'watch'] as const)(
+    'should retry only the failed %s review in All projects',
+    async (failedVerb) => {
+      let failReview = true;
+      const checkAccess = jest.fn<
+        ReturnType<HostApiCoreServices['checkAccess']>,
+        Parameters<HostApiCoreServices['checkAccess']>
+      >(async ({ verb }) => {
+        if (verb === failedVerb && failReview) {
+          throw new Error('review unavailable');
+        }
+        return verb === 'list' || verb === 'watch';
+      });
+      const watchResult: [Deployment[], boolean, undefined] = [
+        [readableDeployment],
+        true,
+        undefined,
+      ];
+      const watch = jest.fn(() => watchResult);
+      renderDeploymentWatches({ checkAccess, watch, skipInaccessibleProjects: true });
+
+      const retry = await screen.findByRole('button', { name: /Retry Could not check access/ });
+      expect(watch).not.toHaveBeenCalled();
+      const reviewed = checkAccess.mock.calls.length;
+      failReview = false;
+      fireEvent.click(retry);
+
+      expect(await screen.findByText('test-model')).toBeVisible();
+      expect(checkAccess.mock.calls.slice(reviewed)).toEqual([
+        [expect.objectContaining({ namespace: 'readable', verb: failedVerb })],
+      ]);
+      expect(screen.queryByRole('button', { name: /Retry Could not check access/ })).toBeNull();
+    },
+  );
 });

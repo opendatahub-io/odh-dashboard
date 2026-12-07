@@ -1,5 +1,12 @@
 import React from 'react';
-import { Alert, PageSection, Spinner, Wizard, WizardStep } from '@patternfly/react-core';
+import {
+  Alert,
+  AlertActionLink,
+  PageSection,
+  Spinner,
+  Wizard,
+  WizardStep,
+} from '@patternfly/react-core';
 import { ApplicationsPage } from '@odh-dashboard/ui-core';
 import type { ProjectKind } from '@odh-dashboard/k8s-core';
 import {
@@ -158,6 +165,7 @@ const DeploymentWizardForm: React.FC<DeploymentWizardFormProps> = ({
     isLoading,
     isReadinessLoading,
     accessReason,
+    retrySaveAccess,
     accessLoading,
     submitError,
     clearSubmitError,
@@ -252,8 +260,17 @@ const DeploymentWizardForm: React.FC<DeploymentWizardFormProps> = ({
           setExternalData={setExternalData}
           dispatch={wizardFormData.dispatch}
         />
-        {accessReason && currentProjectName && (
-          <Alert isInline variant={accessLoading ? 'info' : 'warning'} title={accessReason} />
+        {accessReason && (currentProjectName || retrySaveAccess) && (
+          <Alert
+            isInline
+            variant={accessLoading ? 'info' : 'warning'}
+            title={accessReason}
+            actionLinks={
+              retrySaveAccess && (
+                <AlertActionLink onClick={retrySaveAccess}>Retry access check</AlertActionLink>
+              )
+            }
+          />
         )}
         {isExitModalOpen && (
           <ExitDeploymentModal onClose={closeExitModal} onConfirm={handleExitConfirm} />

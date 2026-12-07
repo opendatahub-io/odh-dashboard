@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { HostApiCoreContext } from '@odh-dashboard/plugin-core/host-api';
+import { HostApiCoreContext, type HostApiCoreServices } from '@odh-dashboard/plugin-core/host-api';
 import { ModelServingDataContext } from '@odh-dashboard/model-serving/shared/contexts/ModelServingDataContext';
 import * as access from '../../../../concepts/useModelResourceAccess';
 import * as modelOperations from '../../utils';
@@ -73,6 +73,28 @@ const renderSubmit = (
   );
 };
 
+const withDeploymentAccess = (checkAccess: HostApiCoreServices['checkAccess']) => {
+  const modelResourceApi = {
+    group: 'serving.kserve.io',
+    resource: 'llminferenceservices',
+    resources: { llminferenceservices: ['create', 'update'] },
+  };
+  const Wrapper: React.FC<React.PropsWithChildren> = ({ children }) => {
+    const core = React.useContext(HostApiCoreContext);
+    const value = React.useMemo(() => ({ ...core, checkAccess }), [core]);
+    return React.createElement(
+      HostApiCoreContext.Provider,
+      { value },
+      React.createElement(
+        ModelServingDataContext.Provider,
+        { value: { modelResourceApi } },
+        children,
+      ),
+    );
+  };
+  return Wrapper;
+};
+
 describe('useModelDeploymentSubmit readiness', () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -129,34 +151,49 @@ describe('useModelDeploymentSubmit readiness', () => {
     },
   );
 
+  it.each(['create', 'update'] as const)(
+    'should allow Save after retrying a failed %s review',
+    async (verb) => {
+      const checkAccess = jest
+        .fn()
+        .mockRejectedValueOnce(new Error('review unavailable'))
+        .mockResolvedValue(true);
+      const existing =
+        verb === 'update'
+          ? {
+              modelServingPlatformId: 'llmd-serving',
+              model: {
+                apiVersion: 'serving.kserve.io/v1alpha2',
+                kind: 'LLMInferenceService',
+                metadata: { name: 'test-model', namespace: 'test-project' },
+              },
+            }
+          : undefined;
+      const { result } = renderSubmit(existing, withDeploymentAccess(checkAccess));
+
+      await waitFor(() => expect(result.current.accessReason).toContain('review unavailable'));
+      expect(result.current.isReady).toBe(false);
+      expect(result.current.retrySaveAccess).toBeDefined();
+      await act(async () => result.current.retrySaveAccess?.());
+
+      expect(result.current.isReady).toBe(true);
+      expect(result.current.retrySaveAccess).toBeUndefined();
+      expect(checkAccess).toHaveBeenCalledTimes(2);
+      expect(checkAccess).toHaveBeenLastCalledWith(
+        expect.objectContaining({ verb, namespace: 'test-project' }),
+      );
+    },
+  );
+
   it('should revoke submission access when YAML changes to a pending or denied namespace', async () => {
     let resolveReview: (allowed: boolean) => void = () => undefined;
     const nextReview = new Promise<boolean>((resolve) => {
       resolveReview = resolve;
     });
     const checkAccess = jest.fn().mockResolvedValueOnce(true).mockReturnValue(nextReview);
-    const deploymentApi = {
-      group: 'serving.kserve.io',
-      resource: 'llminferenceservices',
-      resources: { llminferenceservices: ['create'] },
-    };
-    const Wrapper: React.FC<React.PropsWithChildren> = ({ children }) => {
-      const core = React.useContext(HostApiCoreContext);
-      const value = React.useMemo(() => ({ ...core, checkAccess }), [core]);
-      return React.createElement(
-        HostApiCoreContext.Provider,
-        { value },
-        React.createElement(
-          ModelServingDataContext.Provider,
-          { value: { modelResourceApi: deploymentApi } },
-          children,
-        ),
-      );
-    };
-
     const deploy = jest.spyOn(modelOperations, 'deployModel');
     try {
-      const { result, rerender } = renderSubmit(undefined, Wrapper);
+      const { result, rerender } = renderSubmit(undefined, withDeploymentAccess(checkAccess));
       await waitFor(() => expect(result.current.isReady).toBe(true));
 
       rerender('restricted-project');

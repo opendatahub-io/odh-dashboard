@@ -75,6 +75,7 @@ const mockSubmit = (
   methodAvailable = true,
   accessReason?: string,
   accessLoading = false,
+  retrySaveAccess?: () => void,
 ) => {
   jest.mocked(useModelDeploymentSubmit).mockReturnValue({
     onSave: jest.fn(),
@@ -83,6 +84,7 @@ const mockSubmit = (
     isReadinessLoading: loading,
     accessReason,
     accessLoading,
+    retrySaveAccess,
     submitError: null,
     clearSubmitError: jest.fn(),
   });
@@ -164,6 +166,15 @@ describe('ModelDeploymentWizard submit readiness', () => {
       expect(screen.getByText(accessReason)).toBeVisible();
       expect(screen.getByText('Warning alert:')).toBeInTheDocument();
       expect(screen.getByTestId('wizard-submit-button')).toBeDisabled();
+      expect(screen.queryByRole('button', { name: 'Retry access check' })).not.toBeInTheDocument();
+
+      const retrySaveAccess = jest.fn();
+      mockSubmit(false, true, 'Could not check deployment access.', false, retrySaveAccess);
+      rerender(view);
+      expect(screen.getByTestId('wizard-submit-button')).toBeDisabled();
+      fireEvent.click(screen.getByRole('button', { name: 'Retry access check' }));
+      expect(retrySaveAccess).toHaveBeenCalledTimes(1);
+
       mockSubmit(false);
       rerender(<ModelDeploymentWizard title="Deploy" primaryButtonText="Deploy model" />);
       expect(screen.queryByText(accessReason)).not.toBeInTheDocument();

@@ -22,6 +22,13 @@ export const ModelDeploymentsContext = React.createContext<ModelDeploymentsConte
   projects: undefined,
 });
 
+export class DeploymentAccessReviewError extends Error {
+  constructor(message: string, readonly retry: () => void) {
+    super(message);
+    this.name = 'DeploymentAccessReviewError';
+  }
+}
+
 const deploymentWatcherKey = (platform: string, namespace: string): string =>
   `${platform}/${namespace}`;
 
@@ -87,16 +94,34 @@ const PlatformDeploymentWatcher: React.FC<
   const watchReason =
     skipInaccessibleProjects && watchAccess.denied ? undefined : watchAccess.reason;
   const reason = listReason ?? watchReason;
+  const retryList = listAccess.retry;
+  const retryWatch = watchAccess.retry;
   React.useEffect(() => {
     if (allowed) {
       return undefined;
     }
-    onStateChange(platformId, {
-      loaded,
-      errors: loaded && reason ? [new Error(reason)] : undefined,
-    });
+    let error: Error | undefined;
+    if (loaded && reason) {
+      error =
+        retryList || retryWatch
+          ? new DeploymentAccessReviewError(reason, () => {
+              retryList?.();
+              retryWatch?.();
+            })
+          : new Error(reason);
+    }
+    onStateChange(platformId, { loaded, errors: error ? [error] : undefined });
     return () => unloadPlatformDeployments(platformId);
-  }, [allowed, loaded, reason, onStateChange, platformId, unloadPlatformDeployments]);
+  }, [
+    allowed,
+    loaded,
+    reason,
+    retryList,
+    retryWatch,
+    onStateChange,
+    platformId,
+    unloadPlatformDeployments,
+  ]);
   return allowed ? <ProjectDeploymentWatcher {...props} /> : null;
 };
 
