@@ -267,8 +267,8 @@ describe('Evaluations Page - Tabs', () => {
     evaluationsPage
       .findIndividualBenchmarksDescription()
       .should('contain.text', 'Select a benchmark to run on your model, agent, or dataset.');
-    cy.findByTestId('benchmarks-filter-toolbar').should('exist');
-    cy.findByTestId('benchmark-card-test-provider-bench-alpha').should('exist');
+    evaluationsPage.findBenchmarksFilterToolbar().should('exist');
+    evaluationsPage.findIndividualBenchmarkCard('test-provider', 'bench-alpha').should('exist');
     cy.url().should('include', `?tab=individual-benchmarks`);
   });
 
@@ -300,10 +300,7 @@ describe('Evaluations Page - Tabs', () => {
       expect(getComputedStyle($toggle[0]).borderTopLeftRadius).to.eq('6px');
     });
     // Pagination wraps only when the toolbar row runs out of space.
-    cy.findByTestId('benchmarks-filter-toolbar')
-      .closest('.pf-v6-c-toolbar__content-section')
-      .findByTestId('benchmarks-pagination')
-      .should('exist');
+    evaluationsPage.findBenchmarksPagination().should('exist');
     evaluationsPage
       .findBenchmarkCards()
       .first()
@@ -325,10 +322,10 @@ describe('Evaluations Page - Tabs', () => {
       .should('have.attr', 'data-testid', 'benchmark-card-test-provider-bench-beta');
 
     evaluationsPage.findBenchmarkCategoryFilter().click();
-    cy.findByTestId('benchmarks-category-filter-option-Truthfulness').click();
+    evaluationsPage.findBenchmarkCategoryFilterOption('Truthfulness').click();
     evaluationsPage.findBenchmarkCategoryFilter().should('contain.text', 'Category');
     evaluationsPage.findBenchmarkCategoryFilter().should('not.contain.text', 'All categories');
-    cy.findByTestId('benchmarks-category-filter-badge').should('have.text', '1');
+    evaluationsPage.findBenchmarkCategoryFilterBadge().should('have.text', '1');
   });
 
   it('should open the benchmark details in the page-level drawer', () => {
@@ -481,7 +478,7 @@ describe('Evaluations Page - Tabs', () => {
     evaluationsPage.findBenchmarkSuiteCard('model-suite-2').should('contain.text', 'Model suite 2');
     evaluationsPage.findBenchmarkSuitesFilterToolbar().should('exist');
     evaluationsPage.findBenchmarkSuitesPagination().should('exist');
-    cy.findByTestId('benchmark-suites-view-all').should('not.exist');
+    evaluationsPage.findBenchmarkSuitesViewAll().should('not.exist');
   });
 
   it('should sort benchmark suites by date created, name ascending, and name descending', () => {
@@ -777,7 +774,7 @@ describe('Evaluations Page - Empty state', () => {
   it('should open import from the empty state', () => {
     evaluationsPage.visitRuns(NAMESPACE);
     evaluationsPage.findEmptyStateImportCollectionButton().should('be.enabled').click();
-    cy.findByTestId('import-collection-modal').should('be.visible');
+    evaluationsPage.findImportCollectionModal().should('be.visible');
   });
 });
 
@@ -808,7 +805,7 @@ describe('Evaluations Page - Collections empty state', () => {
     // Filter-empty messaging keeps its existing copy.
     evaluationsPage.findCollectionsEmptyState().should('not.contain.text', 'No collections found');
     // The filter/sort toolbar is hidden when there are no collections at all.
-    cy.findByTestId('benchmark-suites-filter-toolbar').should('not.exist');
+    evaluationsPage.findBenchmarkSuitesFilterToolbar().should('not.exist');
   });
 
   it('should navigate to the Gallery from the collections empty state', () => {
@@ -825,7 +822,7 @@ describe('Evaluations Page - Collections empty state', () => {
     evaluationsPage.visit(NAMESPACE);
     evaluationsPage.findEvaluateTab().click();
     evaluationsPage.findCollectionsEmptyStateImportButton().click();
-    cy.findByTestId('import-collection-modal').should('be.visible');
+    evaluationsPage.findImportCollectionModal().should('be.visible');
   });
 });
 

@@ -2,6 +2,12 @@ import { Modal } from './Modal';
 
 type MonacoModel = {
   getValue: () => string;
+  uri: unknown;
+};
+
+type MonacoMarker = {
+  message: string;
+  severity: number;
 };
 
 type MonacoGlobal = {
@@ -10,8 +16,13 @@ type MonacoGlobal = {
       getDomNode: () => HTMLElement | null;
       getModel: () => MonacoModel | null;
     }[];
+    getModelMarkers: (filter: { owner?: string; resource?: unknown }) => MonacoMarker[];
   };
 };
+
+// monaco.MarkerSeverity.Warning — the enum is not imported to keep Monaco out
+// of the Cypress bundle.
+const MONACO_MARKER_SEVERITY_WARNING = 4;
 
 export class ImportCollectionModal extends Modal {
   constructor() {
@@ -69,11 +80,6 @@ export class ImportCollectionModal extends Modal {
     return this.findEditor().find('.squiggly-error');
   }
 
-  /** Monaco's warning marker squiggles (advisory warnings). */
-  findWarningSquiggles(): Cypress.Chainable<JQuery<HTMLElement>> {
-    return this.findEditor().find('.squiggly-warning');
-  }
-
   /**
    * Monaco virtualizes lines, so the content is read through the Monaco
    * model rather than the DOM.
@@ -124,6 +130,43 @@ export class ImportCollectionModal extends Modal {
         throw new Error('The import editor has no Monaco model');
       }
       expect(model.getValue()).to.match(pattern);
+    });
+  }
+
+  /**
+   * Asserts the advisory warnings on the editor's Monaco model. Markers are
+   * read from the model rather than counted as squiggle DOM nodes: squiggle
+   * rendering is asynchronous and can merge markers displaced by a
+   * full-content swap, while the model markers are the source of truth the
+   * squiggles, margin icons, and hover text derive from.
+   */
+  shouldHaveWarningMessages(expected: RegExp[]): void {
+    this.waitForEditorReady();
+    this.findEditor().should(($container) => {
+      const win = $container[0].ownerDocument.defaultView as unknown as {
+        monaco?: MonacoGlobal;
+      };
+      if (!win.monaco) {
+        throw new Error('Monaco editor was not found on window');
+      }
+      const editors = win.monaco.editor.getEditors().filter((editor) => {
+        const node = editor.getDomNode();
+        return node !== null && $container[0].contains(node);
+      });
+      expect(editors, 'Monaco editor inside the import dialog').to.have.length(1);
+      const model = editors[0].getModel();
+      if (!model) {
+        throw new Error('The import editor has no Monaco model');
+      }
+      const warnings = win.monaco.editor
+        .getModelMarkers({ owner: 'evalhub-import', resource: model.uri })
+        .filter((marker) => marker.severity === MONACO_MARKER_SEVERITY_WARNING);
+      expected.forEach((pattern) => {
+        expect(
+          warnings.some((warning) => pattern.test(warning.message)),
+          `warning marker matching ${pattern}`,
+        ).to.equal(true);
+      });
     });
   }
 

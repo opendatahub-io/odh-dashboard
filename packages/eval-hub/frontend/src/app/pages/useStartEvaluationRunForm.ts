@@ -101,6 +101,7 @@ type UseStartEvaluationRunFormParams = {
 const buildDefaultEvaluationName = (
   initialValues: ReconfigureFormData | undefined,
   defaultEvaluationName: string | undefined,
+  benchmarkName: string | undefined,
 ): string => {
   if (initialValues) {
     return initialValues.evaluationName;
@@ -108,7 +109,7 @@ const buildDefaultEvaluationName = (
   if (defaultEvaluationName?.trim()) {
     return defaultEvaluationName.trim();
   }
-  return new Date().toLocaleString('en-US', {
+  const date = new Date().toLocaleString('en-US', {
     month: 'short',
     day: 'numeric',
     year: 'numeric',
@@ -116,6 +117,7 @@ const buildDefaultEvaluationName = (
     minute: '2-digit',
     hour12: true,
   });
+  return benchmarkName ? `${benchmarkName} - ${date}` : date;
 };
 
 const buildInitialFormValues = ({
@@ -124,15 +126,17 @@ const buildInitialFormValues = ({
   defaultSourceMode,
   defaultThreshold,
   defaultPrimaryMetric,
+  benchmarkName,
 }: {
   initialValues?: ReconfigureFormData;
   defaultEvaluationName?: string;
   defaultSourceMode?: SourceMode;
   defaultThreshold: number;
   defaultPrimaryMetric?: string;
+  benchmarkName?: string;
 }): StartEvaluationRunFormValues => ({
   ...startEvaluationRunDefaultValues,
-  evaluationName: buildDefaultEvaluationName(initialValues, defaultEvaluationName),
+  evaluationName: buildDefaultEvaluationName(initialValues, defaultEvaluationName, benchmarkName),
   sourceMode: initialValues?.sourceMode ?? defaultSourceMode ?? 'model',
   modelSelection: initialValues?.modelSelection ?? 'cluster',
   selectedInferenceServiceName: initialValues?.selectedInferenceService?.name,
@@ -222,6 +226,7 @@ export function useStartEvaluationRunForm({
         defaultSourceMode,
         defaultThreshold,
         defaultPrimaryMetric,
+        benchmarkName: benchmark?.name,
       }),
       ...initialRunValues,
     },

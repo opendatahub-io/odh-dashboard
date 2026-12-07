@@ -116,8 +116,28 @@ class EvaluationsPage {
     return cy.findByPlaceholderText('Search benchmarks');
   }
 
+  findBenchmarksFilterToolbar() {
+    return cy.findByTestId('benchmarks-filter-toolbar');
+  }
+
+  findBenchmarksPagination() {
+    // Scoped to the toolbar content section: pagination lives in the toolbar row,
+    // not in a standalone section below it.
+    return this.findBenchmarksFilterToolbar()
+      .closest('.pf-v6-c-toolbar__content-section')
+      .findByTestId('benchmarks-pagination');
+  }
+
   findBenchmarkCategoryFilter() {
     return cy.findByTestId('benchmarks-category-filter');
+  }
+
+  findBenchmarkCategoryFilterOption(category: string) {
+    return cy.findByTestId(`benchmarks-category-filter-option-${category}`);
+  }
+
+  findBenchmarkCategoryFilterBadge() {
+    return cy.findByTestId('benchmarks-category-filter-badge');
   }
 
   findBenchmarkFrameworkFilter() {
@@ -182,6 +202,14 @@ class EvaluationsPage {
 
   findImportCollectionButton() {
     return cy.findByTestId('import-collection-button');
+  }
+
+  findImportCollectionModal() {
+    return cy.findByTestId('import-collection-modal');
+  }
+
+  findBenchmarkSuitesViewAll() {
+    return cy.findByTestId('benchmark-suites-view-all');
   }
 
   findBenchmarkSuiteCard(collectionId: string) {

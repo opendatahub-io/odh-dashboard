@@ -622,6 +622,60 @@ func TestEvalHubClient_ListCollections_TruncatesAtMaxItems(t *testing.T) {
 	assert.Equal(t, collectionsMaxItems/collectionsPageSize, int(requestCount.Load()))
 }
 
+func TestEvalHubClient_ListCollections_TruncatesCompletionPastMaxItems(t *testing.T) {
+	// The upstream clamps the requested page size to 70, which does not divide the
+	// item cap, and reports a total just above it: the total-count completion fires
+	// with the aggregate past the cap, so the completion branch must enforce it.
+	const pageSize = 70
+	const upstreamTotal = 15 * pageSize
+	var requestCount atomic.Int32
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "100", r.URL.Query().Get("limit"))
+		offsetStr := r.URL.Query().Get("offset")
+		if offsetStr == "" {
+			offsetStr = "0"
+		}
+		offset, err := strconv.Atoi(offsetStr)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+
+		remaining := upstreamTotal - offset
+		if remaining > pageSize {
+			remaining = pageSize
+		}
+		items := make([]Collection, 0, remaining)
+		for i := 0; i < remaining; i++ {
+			items = append(items, Collection{Resource: CollectionResource{ID: fmt.Sprintf("col-%d", offset+i)}})
+		}
+		requestCount.Add(1)
+
+		resp := CollectionsResponse{
+			TotalCount: upstreamTotal,
+			Limit:      pageSize,
+			Items:      items,
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(resp)
+	}))
+	defer server.Close()
+
+	client := NewEvalHubClient(server.URL, "", false, nil, "/api/v1")
+	result, err := client.ListCollections(context.Background(), ListCollectionsParams{Namespace: "my-ns"})
+
+	require.NoError(t, err)
+	assert.Len(t, result.Items, collectionsMaxItems)
+	assert.Equal(t, upstreamTotal, result.TotalCount)
+	assert.Equal(t, collectionsMaxItems, result.Limit)
+	assert.True(t, result.Truncated)
+	assert.Equal(t, "col-999", result.Items[collectionsMaxItems-1].Resource.ID)
+	// Every upstream page is fetched because the aggregate only completes on the
+	// final page.
+	assert.Equal(t, upstreamTotal/pageSize, int(requestCount.Load()))
+}
+
 func TestEvalHubClient_ListCollections_StopsAtPageBudget(t *testing.T) {
 	// Misbehaving upstream: reports total_count 0 and re-serves the same items so dedup
 	// keeps the aggregate below the item cap. The offset budget must terminate the loop.

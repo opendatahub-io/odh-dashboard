@@ -148,6 +148,20 @@ describe('StartEvaluationRunPage', () => {
     });
   });
 
+  it('should prefill the evaluation name with the benchmark name and date/time', () => {
+    renderPage();
+
+    expect((screen.getByTestId('evaluation-name-input') as HTMLInputElement).value).toMatch(
+      /^Benchmark A - .+/,
+    );
+  });
+
+  it('should prefill the evaluation name from reconfigure values', () => {
+    renderPage({ initialValues: reconfigureValues, sourceJobId: 'job-123' });
+
+    expect(screen.getByTestId('evaluation-name-input')).toHaveValue('Reconfigured eval');
+  });
+
   it('should track job create opened when the full-page create form loads', () => {
     renderPage();
 

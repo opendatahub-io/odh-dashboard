@@ -956,6 +956,17 @@ func (c *EvalHubClient) ListCollections(ctx context.Context, params ListCollecti
 		// short page, or once the aggregate covers the upstream total count.
 		if pageSize <= 0 || pageItemCount == 0 || pageItemCount < pageSize ||
 			(resp.TotalCount > 0 && len(collections) >= resp.TotalCount) {
+			// An effective page size that does not divide the cap can complete the
+			// aggregate past collectionsMaxItems before the loop-level cap check
+			// below runs, so enforce the cap here too.
+			if len(collections) > collectionsMaxItems {
+				slog.Warn("collections list truncated",
+					"max_items", collectionsMaxItems,
+					"total_count", resp.TotalCount,
+				)
+				resp.Items = collections[:collectionsMaxItems]
+				resp.Truncated = true
+			}
 			// limit describes the aggregate returned, not the last upstream page.
 			resp.Limit = len(resp.Items)
 			return *resp, nil
