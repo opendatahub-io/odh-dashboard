@@ -188,7 +188,9 @@ describe('AutoragExperimentSettings', () => {
   describe('Rendering', () => {
     it('should render the modal when isOpen is true', () => {
       renderComponent();
-      expect(screen.getByRole('dialog')).toBeInTheDocument();
+      expect(
+        screen.getByRole('dialog', { name: 'Select generation and embedding models' }),
+      ).toBeInTheDocument();
     });
 
     it('should render the modal header with the model selection title and description', () => {
@@ -259,7 +261,9 @@ describe('AutoragExperimentSettings', () => {
 
       await user.keyboard('{Escape}');
 
-      expect(screen.getByRole('dialog')).toBeInTheDocument();
+      expect(
+        screen.getByRole('dialog', { name: 'Select generation and embedding models' }),
+      ).toBeInTheDocument();
       expect(
         screen.getByText('--enable-auto-tool-choice --tool-call-parser=<model_compatible_parser>'),
       ).not.toBeVisible();
