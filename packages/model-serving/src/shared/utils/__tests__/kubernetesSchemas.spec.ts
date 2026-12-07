@@ -43,6 +43,27 @@ describe('namespacedMetadataSchema', () => {
     expect(namespacedMetadataSchema.parse(metadata)).toStrictEqual(metadata);
   });
 
+  it('should leave out a null creationTimestamp, which Kubernetes reads as unset', () => {
+    expect(
+      namespacedMetadataSchema.parse({
+        name: 'model',
+        namespace: 'project',
+        creationTimestamp: null,
+        notModeled: true,
+      }),
+    ).toStrictEqual({ name: 'model', namespace: 'project', notModeled: true });
+  });
+
+  it('should report a creationTimestamp that is neither a string nor null', () => {
+    expect(
+      issuesOf(namespacedMetadataSchema, {
+        name: 'model',
+        namespace: 'project',
+        creationTimestamp: 0,
+      }),
+    ).toStrictEqual(['creationTimestamp: Expected string, received number']);
+  });
+
   it('should require a name and a namespace', () => {
     expect(issuesOf(namespacedMetadataSchema, {})).toStrictEqual([
       'name: Required',

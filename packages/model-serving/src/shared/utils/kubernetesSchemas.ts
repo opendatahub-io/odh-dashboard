@@ -20,26 +20,40 @@ const ownerReferenceSchema = z
   })
   .passthrough();
 
+// Kubernetes reads a null creationTimestamp as unset, and a resource that was written out before
+// it was created has one (e.g. by `kubectl create --dry-run -o yaml`). It says nothing, so it's
+// left out without a message. Needs to be done before zod to not surface this recoverable error
+const withoutNullCreationTimestamp = (metadata: unknown): unknown =>
+  typeof metadata === 'object' &&
+  metadata !== null &&
+  'creationTimestamp' in metadata &&
+  metadata.creationTimestamp === null
+    ? omit(metadata, 'creationTimestamp')
+    : metadata;
+
 /** K8sResourceCommon's metadata, of a resource that has a name and a namespace */
-export const namespacedMetadataSchema = z
-  .object({
-    name: z.string(),
-    namespace: z.string(),
-    annotations: z.record(z.string()).optional(),
-    labels: z.record(z.string()).optional(),
-    clusterName: z.string().optional(),
-    creationTimestamp: z.string().optional(),
-    deletionGracePeriodSeconds: z.number().optional(),
-    deletionTimestamp: z.string().optional(),
-    finalizers: z.array(z.string()).optional(),
-    generateName: z.string().optional(),
-    generation: z.number().optional(),
-    managedFields: z.array(z.unknown()).optional(),
-    ownerReferences: z.array(ownerReferenceSchema).optional(),
-    resourceVersion: z.string().optional(),
-    uid: z.string().optional(),
-  })
-  .passthrough();
+export const namespacedMetadataSchema = z.preprocess(
+  withoutNullCreationTimestamp,
+  z
+    .object({
+      name: z.string(),
+      namespace: z.string(),
+      annotations: z.record(z.string()).optional(),
+      labels: z.record(z.string()).optional(),
+      clusterName: z.string().optional(),
+      creationTimestamp: z.string().optional(),
+      deletionGracePeriodSeconds: z.number().optional(),
+      deletionTimestamp: z.string().optional(),
+      finalizers: z.array(z.string()).optional(),
+      generateName: z.string().optional(),
+      generation: z.number().optional(),
+      managedFields: z.array(z.unknown()).optional(),
+      ownerReferences: z.array(ownerReferenceSchema).optional(),
+      resourceVersion: z.string().optional(),
+      uid: z.string().optional(),
+    })
+    .passthrough(),
+);
 
 const quantitySchema = z.union([z.string(), z.number()]);
 

@@ -38,6 +38,16 @@ describe('validateResources', () => {
     });
   });
 
+  it('should leave out a null creationTimestamp without reporting it', () => {
+    const model = mockLLMInferenceServiceK8sResource({});
+    const metadata = { name: model.metadata.name, namespace: model.metadata.namespace };
+    expect(
+      validateResources({
+        model: { ...model, metadata: { ...metadata, creationTimestamp: null } },
+      }),
+    ).toStrictEqual({ success: true, resources: { model: { ...model, metadata } } });
+  });
+
   it('should drop labels and annotations that are not strings, keeping the others', () => {
     const model = mockLLMInferenceServiceK8sResource({});
     const withMetadata = (metadata: Record<string, unknown>) => ({
