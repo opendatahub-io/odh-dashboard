@@ -171,7 +171,11 @@ const OverviewTab: React.FC = () => {
     <PageSection isFilled>
       {toolbar}
       {view === 'groups' ? (
-        <GroupsTable data={filteredGroupRows} onClearFilters={onClearFilters} />
+        <GroupsTable
+          data={filteredGroupRows}
+          onClearFilters={onClearFilters}
+          hasNoGroups={groupRows.length === 0}
+        />
       ) : (
         <OverviewTable
           data={filteredRows}

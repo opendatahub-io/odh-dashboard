@@ -90,5 +90,13 @@ describe('GroupsTable', () => {
 
     expect(screen.getByTestId('groups-table')).toBeInTheDocument();
     expect(screen.getByTestId('dashboard-empty-table-state')).toBeInTheDocument();
+    expect(screen.getByTestId('clear-filters-button')).toBeInTheDocument();
+  });
+
+  it('should show a no-groups state without clear filters when no groups exist', () => {
+    render(<GroupsTable data={[]} onClearFilters={onClearFilters} hasNoGroups />);
+
+    expect(screen.getByText('No groups found')).toBeInTheDocument();
+    expect(screen.queryByTestId('clear-filters-button')).not.toBeInTheDocument();
   });
 });

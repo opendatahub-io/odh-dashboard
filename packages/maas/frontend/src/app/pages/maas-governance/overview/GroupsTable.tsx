@@ -12,9 +12,11 @@ const RETURN_TO = `${URL_PREFIX}/maas-governance/overview?view=groups`;
 type GroupsTableProps = {
   data: GroupOverviewItem[];
   onClearFilters: () => void;
+  /** Distinguishes "no groups exist" from "filters matched nothing". */
+  hasNoGroups?: boolean;
 };
 
-const GroupsTable: React.FC<GroupsTableProps> = ({ data, onClearFilters }) => {
+const GroupsTable: React.FC<GroupsTableProps> = ({ data, onClearFilters, hasNoGroups = false }) => {
   const [expandedGroups, setExpandedGroups] = React.useState<Set<string>>(new Set());
 
   const toggleGroup = (name: string) =>
@@ -78,7 +80,19 @@ const GroupsTable: React.FC<GroupsTableProps> = ({ data, onClearFilters }) => {
           </Tbody>
         );
       }}
-      emptyTableView={<DashboardEmptyTableView onClearFilters={onClearFilters} />}
+      emptyTableView={
+        <DashboardEmptyTableView
+          onClearFilters={onClearFilters}
+          hasIcon={!hasNoGroups}
+          showClearFilters={!hasNoGroups}
+          titleText={hasNoGroups ? 'No groups found' : undefined}
+          bodyText={
+            hasNoGroups
+              ? 'Groups appear in this view when a subscription or authorization policy includes them.'
+              : undefined
+          }
+        />
+      }
       onClearFilters={onClearFilters}
     />
   );
