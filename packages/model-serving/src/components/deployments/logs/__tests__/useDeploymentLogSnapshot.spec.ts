@@ -3,6 +3,7 @@ import { checkAccess } from '@odh-dashboard/k8s-core/api/accessReview';
 import { fetchPodLogSnapshot, PodLogHttpError } from '@odh-dashboard/k8s-core/api/podLogs';
 import { useDeploymentLogSnapshot } from '../useDeploymentLogSnapshot';
 
+jest.mock('@odh-dashboard/ui-core/utilities', () => ({ POLL_INTERVAL: 5000 }));
 jest.mock('@odh-dashboard/k8s-core/api/accessReview');
 jest.mock('@odh-dashboard/k8s-core/api/podLogs', () => ({
   ...jest.requireActual('@odh-dashboard/k8s-core/api/podLogs'),
@@ -29,7 +30,7 @@ it('should check Current for new output without replacing the applied snapshot',
   });
   expect(result.current.state).toMatchObject({ text: 'base', hasNewOutput: false });
   await act(async () => {
-    await jest.advanceTimersByTimeAsync(29999);
+    await jest.advanceTimersByTimeAsync(4999);
   });
   expect(fetchLogs).toHaveBeenCalledTimes(1);
   await act(async () => {
@@ -165,7 +166,7 @@ it('should preserve freshness on transient probe errors and stop on denial', asy
   });
   fetchLogs.mockRejectedValueOnce(new Error('network'));
   await act(async () => {
-    await jest.advanceTimersByTimeAsync(30000);
+    await jest.advanceTimersByTimeAsync(5000);
   });
   expect(result.current.state).toMatchObject({ text: 'base', hasNewOutput: true });
   fetchLogs.mockRejectedValueOnce(new PodLogHttpError(403));

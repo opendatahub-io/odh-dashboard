@@ -2,6 +2,7 @@ import React from 'react';
 import { K8sStatusError } from '@odh-dashboard/k8s-core';
 import { checkAccess } from '@odh-dashboard/k8s-core/api/accessReview';
 import { fetchPodLogSnapshot, PodLogHttpError } from '@odh-dashboard/k8s-core/api/podLogs';
+import { POLL_INTERVAL } from '@odh-dashboard/ui-core/utilities';
 
 export type PodLogTarget = {
   podUid: string;
@@ -224,7 +225,7 @@ export const useDeploymentLogSnapshot = (
             }
           },
         );
-      }, 30000);
+      }, POLL_INTERVAL);
     };
     schedule();
     return () => {
