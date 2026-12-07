@@ -348,7 +348,6 @@ describe('Model Serving Deploy Wizard', () => {
     );
 
     modelServingGlobal.visit('test-project');
-    modelServingGlobal.selectSingleServingModelButtonIfExists();
     modelServingGlobal.findDeployModelButton().click();
     cy.url().should('include', 'ai-hub/models/deployments/deploy');
     cy.findByRole('heading', { name: 'Deploy a model' }).should('exist');
