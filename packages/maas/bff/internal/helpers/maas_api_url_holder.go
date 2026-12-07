@@ -125,7 +125,7 @@ func runMaasApiDiscoveryLoop(
 			holder.Set(discoveredURL)
 		}
 
-		logger.Info("MaaS API URL discovered after retry", "url", discoveredURL)
+		logger.Info("MaaS API URL discovered after retry", "url", discoveredURL, "source", "discovery")
 		return
 	}
 }
