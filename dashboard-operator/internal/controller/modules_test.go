@@ -21,7 +21,7 @@ func TestResolveModuleStatuses(t *testing.T) {
 		wantMessage map[string]string
 	}{
 		{
-			name:    "default spec — all modules deployed",
+			name:    "default spec — notebooks requires explicit Workbenches V2 availability",
 			wantLen: 11,
 			spec:    v1alpha1.DashboardSpec{},
 			wantPhases: map[string]v1alpha1.ModulePhase{
@@ -33,7 +33,7 @@ func TestResolveModuleStatuses(t *testing.T) {
 				"automl":         v1alpha1.ModulePhaseDeployed,
 				"autorag":        v1alpha1.ModulePhaseDeployed,
 				"agentOps":       v1alpha1.ModulePhaseDeployed,
-				"notebooks":      v1alpha1.ModulePhaseDeployed,
+				"notebooks":      v1alpha1.ModulePhaseDisabled,
 				"dataRegistry":   v1alpha1.ModulePhaseDeployed,
 				"dataConnectHub": v1alpha1.ModulePhaseDeployed,
 			},

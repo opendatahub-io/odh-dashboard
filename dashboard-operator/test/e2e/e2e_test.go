@@ -103,6 +103,10 @@ func setupE2EFixture() (string, error) {
 		managedGatewayDomain = gatewayDomain
 		uid, err := createDashboardCR(k8sClient, dashboardv1alpha1.DashboardSpec{
 			ManagementSpec: common.ManagementSpec{ManagementState: common.Managed},
+			Components: components(
+				"modelregistry", "Managed", "mlflowoperator", "Managed", "trustyai", "Managed",
+				"aipipelines", "Managed", "dataRegistry", "Managed", "workbenchesV2", "Managed",
+			),
 			Gateway: &dashboardv1alpha1.GatewaySpec{
 				Domain: gatewayDomain,
 			},

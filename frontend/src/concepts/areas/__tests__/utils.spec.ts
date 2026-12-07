@@ -7,6 +7,18 @@ import { SupportedAreasStateMap } from '#~/concepts/areas/const';
 import { isAreaAvailable } from '#~/concepts/areas/utils';
 
 describe('isAreaAvailable', () => {
+  it.each([
+    [null, false],
+    [mockDscStatus({ components: { workbenches: { managementState: 'Managed' } } }), false],
+    [mockDscStatus({ components: { workbenchesV2: { managementState: 'Removed' } } }), false],
+    [mockDscStatus({ components: { workbenchesV2: { managementState: 'Managed' } } }), true],
+  ] as const)('gates notebooks on DSC Workspaces (%j)', (dsc, enabled) => {
+    expect(
+      isAreaAvailable(SupportedArea.PLUGIN_NOTEBOOKS, mockDashboardConfig({}).spec, dsc, null)
+        .status,
+    ).toBe(enabled);
+  });
+
   describe('community plugins settings', () => {
     it('should show the settings area when the dashboard feature flag is not disabled', () => {
       const isAvailable = isAreaAvailable(

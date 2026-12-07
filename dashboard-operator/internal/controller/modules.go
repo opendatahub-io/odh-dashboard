@@ -118,12 +118,13 @@ var moduleRegistry = map[string]ModuleDefinition{
 		},
 	},
 	"notebooks": {
-		Name:          "notebooks",
-		ContainerName: "notebooks-ui",
-		Port:          9043,
-		ImageEnvVar:   "RELATED_IMAGE_ODH_MOD_ARCH_NOTEBOOKS_IMAGE",
-		ManifestSlug:  "notebooks",
-		TLS:           true,
+		RequiredDSCComponents: []string{"workbenchesV2"},
+		Name:                  "notebooks",
+		ContainerName:         "notebooks-ui",
+		Port:                  9043,
+		ImageEnvVar:           "RELATED_IMAGE_ODH_MOD_ARCH_NOTEBOOKS_IMAGE",
+		ManifestSlug:          "notebooks",
+		TLS:                   true,
 	},
 	"dataRegistry": {
 		Name:                  "dataRegistry",
@@ -189,8 +190,8 @@ func resolveModuleStatuses(spec *v1alpha1.DashboardSpec) map[string]v1alpha1.Mod
 			continue
 		}
 
-		// Check DSC component dependencies (only when Components map is non-nil)
-		if len(mod.RequiredDSCComponents) > 0 && spec.Components != nil {
+		// Older orchestrators omit Components. Workspaces requires explicit opt-in.
+		if len(mod.RequiredDSCComponents) > 0 && (spec.Components != nil || name == "notebooks") {
 			disabled := false
 			for _, comp := range mod.RequiredDSCComponents {
 				ca, exists := spec.Components[comp]

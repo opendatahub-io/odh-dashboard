@@ -94,6 +94,7 @@ func TestIntegration_FederationConfigMap_AllModulesEnabled(t *testing.T) {
 	dashboard := newDashboard(v1alpha1.DashboardSpec{
 		Gateway: &v1alpha1.GatewaySpec{Domain: "test.example.com"},
 		Components: map[string]v1alpha1.ComponentAvailability{
+			"workbenchesV2":  {ManagementState: "Managed"},
 			"modelregistry":  {ManagementState: "Managed"},
 			"mlflowoperator": {ManagementState: "Managed"},
 			"trustyai":       {ManagementState: "Managed"},
@@ -126,6 +127,36 @@ func TestIntegration_FederationConfigMap_AllModulesEnabled(t *testing.T) {
 
 	// Observability is off, so there must be no perses entry.
 	assert.Nil(t, findFederationEntry(entries, "perses"), "perses should be absent when observability is disabled")
+}
+
+func TestIntegration_NotebooksWorkbenchesV2Transition(t *testing.T) {
+	ctx := context.Background()
+	r := newManifestReconciler(createIntegrationManifests(t, []string{"notebooks"}))
+	dashboard := newDashboard(v1alpha1.DashboardSpec{
+		Gateway: &v1alpha1.GatewaySpec{Domain: "test.example.com"},
+		Modules: disableAllModulesExcept("notebooks"),
+	})
+	require.NoError(t, k8sClient.Create(ctx, dashboard))
+	t.Cleanup(func() {
+		deleteDashboard(t)
+		cleanupModuleResources(t)
+	})
+
+	for _, state := range []string{"Removed", "Managed", "Removed"} {
+		dashboard = getDashboard(t)
+		dashboard.Spec.Components = map[string]v1alpha1.ComponentAvailability{
+			"workbenchesV2": {ManagementState: state},
+		}
+		require.NoError(t, k8sClient.Update(ctx, dashboard))
+		reconcile(t, r)
+		reconcile(t, r)
+
+		entries := parseFederationEntries(t, getConfigMap(t, "federation-config"))
+		enabled := state == "Managed"
+		assert.Equal(t, enabled, findFederationEntry(entries, "notebooks") != nil)
+		assert.Equal(t, enabled, len(listDeployments(t, "notebooks")) == 1)
+		assert.Equal(t, enabled, len(listServices(t, "notebooks")) == 1)
+	}
 }
 
 // TestIntegration_FederationConfigMap_HashAnnotation verifies the reconciler stamps
