@@ -32,6 +32,7 @@ import {
 import { modelVersionRoute } from '#~/routes/modelRegistry/modelVersions';
 import useNotification from '#~/utilities/useNotification';
 import {
+  ArtifactKF,
   PipelineKF,
   PipelineRecurringRunKF,
   PipelineRunKF,
@@ -198,7 +199,20 @@ const FineTunePageFooter: React.FC<FineTunePageFooterProps> = ({
           .getPipelineRun({ signal }, runId)
           .then(async (response): Promise<NotificationWatcherResponse> => {
             if (response.state === RuntimeStateKF.SUCCEEDED) {
-              const artifacts = await listArtifactsForRun(api, { signal }, runId);
+              let artifacts: ArtifactKF[] = [];
+              try {
+                artifacts = await listArtifactsForRun(api, { signal }, runId);
+              } catch (artifactError) {
+                if (
+                  signal.aborted ||
+                  (artifactError instanceof Error && artifactError.name === 'AbortError')
+                ) {
+                  throw artifactError;
+                }
+                // A failed artifact lookup must not hide the completed-run notice.
+                // eslint-disable-next-line no-console
+                console.error('Error loading artifacts for a completed run', artifactError);
+              }
               const model = artifacts
                 .map((artifact) => getRegisteredModelData(artifact.metadata))
                 .find((entry) => entry?.registeredModelName);

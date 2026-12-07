@@ -63,4 +63,26 @@ describe('useNestedMlflowRuns', () => {
       'run-1': [{ taskName: 'train-step', mlflowRunId: 'nested-1' }],
     });
   });
+
+  it('should drop the root id when it arrives on the same run', async () => {
+    mockListTasks.mockResolvedValue({
+      tasks: [task('root-step', 'root-id'), task('train-step', 'nested-1')],
+    });
+    const pending = buildMockRunKF({ run_id: 'run-1' });
+
+    const renderResult = testHook(useNestedMlflowRuns)([pending], true);
+    await renderResult.waitForNextUpdate();
+
+    expect(renderResult.result.current.data['run-1']?.map((nested) => nested.mlflowRunId)).toEqual([
+      'root-id',
+      'nested-1',
+    ]);
+
+    renderResult.rerender([mlflowRun], true);
+
+    expect(mockListTasks).toHaveBeenCalledTimes(1);
+    expect(renderResult.result.current.data).toEqual({
+      'run-1': [{ taskName: 'train-step', mlflowRunId: 'nested-1' }],
+    });
+  });
 });
