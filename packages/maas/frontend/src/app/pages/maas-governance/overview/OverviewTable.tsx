@@ -14,9 +14,15 @@ import OverviewTableRow from './OverviewTableRow';
 type OverviewTableProps = {
   data: ModelOverviewItem[];
   onClearFilters: () => void;
+  /** Distinguishes "no models registered" from "filters matched nothing". */
+  hasNoRegisteredModels?: boolean;
 };
 
-const OverviewTable: React.FC<OverviewTableProps> = ({ data, onClearFilters }) => {
+const OverviewTable: React.FC<OverviewTableProps> = ({
+  data,
+  onClearFilters,
+  hasNoRegisteredModels = false,
+}) => {
   const trackEvent = useTrackEvent();
   const [expandedModels, setExpandedModels] = React.useState<Set<string>>(new Set());
   const [page, setPage] = React.useState(1);
@@ -88,7 +94,17 @@ const OverviewTable: React.FC<OverviewTableProps> = ({ data, onClearFilters }) =
           <Tbody>
             <Tr>
               <Td colSpan={overviewColumns.length}>
-                <DashboardEmptyTableView onClearFilters={onClearFilters} />
+                <DashboardEmptyTableView
+                  onClearFilters={onClearFilters}
+                  hasIcon={!hasNoRegisteredModels}
+                  showClearFilters={!hasNoRegisteredModels}
+                  titleText={hasNoRegisteredModels ? 'No registered MaaS models' : undefined}
+                  bodyText={
+                    hasNoRegisteredModels
+                      ? 'Subscriptions or authorization policies exist, but there are no registered MaaS models to show in the overview.'
+                      : undefined
+                  }
+                />
               </Td>
             </Tr>
           </Tbody>

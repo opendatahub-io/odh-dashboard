@@ -62,6 +62,56 @@ describe('filterOverviewGroups', () => {
     expect(filtered.map((g) => g.name)).toEqual(['beta-users']);
   });
 
+  it('should match exact selections against identifiers while fragments match by inclusion', () => {
+    const exactSubscription = filterOverviewGroups(groups, {
+      ...initialOverviewFilterData,
+      [OverviewFilterOptions.subscriptionName]: {
+        label: 'Alpha Subscription',
+        value: 'alpha-users-sub',
+      },
+    });
+    expect(exactSubscription.map((g) => g.name)).toEqual(['alpha-users']);
+
+    const displayNameAsValue = filterOverviewGroups(groups, {
+      ...initialOverviewFilterData,
+      [OverviewFilterOptions.subscriptionName]: {
+        label: 'Alpha Subscription',
+        value: 'Alpha Subscription',
+      },
+    });
+    expect(displayNameAsValue).toEqual([]);
+
+    const exactPolicy = filterOverviewGroups(groups, {
+      ...initialOverviewFilterData,
+      [OverviewFilterOptions.authPolicyName]: { label: 'Beta Policy', value: 'beta-users-policy' },
+    });
+    expect(exactPolicy.map((g) => g.name)).toEqual(['beta-users']);
+
+    const exactModelPrefix = filterOverviewGroups(groups, {
+      ...initialOverviewFilterData,
+      [OverviewFilterOptions.modelName]: { label: 'Granite', value: 'granite' },
+    });
+    expect(exactModelPrefix).toEqual([]);
+    expect(
+      filterOverviewGroups(groups, {
+        ...initialOverviewFilterData,
+        [OverviewFilterOptions.modelName]: 'granite',
+      }),
+    ).toHaveLength(3);
+
+    const exactProjectPrefix = filterOverviewGroups(groups, {
+      ...initialOverviewFilterData,
+      [OverviewFilterOptions.project]: { label: 'maas-models', value: 'maas' },
+    });
+    expect(exactProjectPrefix).toEqual([]);
+    expect(
+      filterOverviewGroups(groups, {
+        ...initialOverviewFilterData,
+        [OverviewFilterOptions.project]: 'maas',
+      }),
+    ).toHaveLength(3);
+  });
+
   it('should filter by subscription name fragment', () => {
     const filtered = filterOverviewGroups(groups, {
       ...initialOverviewFilterData,

@@ -62,6 +62,20 @@ describe('OverviewTable', () => {
     expect(screen.queryByRole('navigation', { name: /pagination/i })).not.toBeInTheDocument();
   });
 
+  it('should explain that no models are registered without offering to clear filters', () => {
+    render(<OverviewTable data={[]} onClearFilters={onClearFilters} hasNoRegisteredModels />);
+
+    expect(screen.getByText('No registered MaaS models')).toBeInTheDocument();
+    expect(screen.queryByTestId('clear-filters-button')).not.toBeInTheDocument();
+  });
+
+  it('should offer clear filters when models exist but no rows match the filters', () => {
+    render(<OverviewTable data={[]} onClearFilters={onClearFilters} />);
+
+    expect(screen.getByText('No results found')).toBeInTheDocument();
+    expect(screen.getByTestId('clear-filters-button')).toBeInTheDocument();
+  });
+
   it('should render pagination when data length exceeds page size', () => {
     const data = Array.from({ length: 15 }, (_, i) => mockOverviewItem(`model-${i}`));
     render(<OverviewTable data={data} onClearFilters={onClearFilters} />);

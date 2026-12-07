@@ -90,6 +90,7 @@ describe('MaaS Governance Page / Overview Tab', () => {
     cy.url().should('include', 'view=groups');
     overviewTabPage.findGroupsTable().should('exist');
     overviewTabPage.findGroupRows().should('have.length.greaterThan', 0);
+    cy.testA11y();
 
     // Model filter options come from subscription model refs when no models are registered
     overviewTabPage.filterByTypeahead('model', 'granite-3-8b-instruct', 'Granite 3 8B Instruct');
@@ -105,6 +106,7 @@ describe('MaaS Governance Page / Overview Tab', () => {
     // The groups table paginates; narrow to the group so its row is on the first page
     overviewTabPage.filterByTypeahead('group', 'premium-users', 'premium-users');
     overviewTabPage.findGroupRow('premium-users').should('exist');
+    cy.testA11y();
 
     overviewTabPage.expandGroupRow('premium-users');
     overviewTabPage.expandExpandableItemInGroupRow('premium-users', 'Premium Team Subscription');
@@ -122,6 +124,7 @@ describe('MaaS Governance Page / Overview Tab', () => {
     cy.url().should('include', 'view=groups');
     overviewTabPage.findGroupsTable().should('exist');
     overviewTabPage.findGroupRows().should('have.length.greaterThan', 0);
+    cy.testA11y();
   });
 
   it('should show the filter empty state when overview filters match no models', () => {

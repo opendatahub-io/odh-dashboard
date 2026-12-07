@@ -15,6 +15,7 @@ import { buildOverviewGroups } from '~/app/utilities/buildOverviewRows';
 import OverviewTable from './overview/OverviewTable';
 import OverviewToolbar from './overview/OverviewToolbar';
 import OverviewViewToggle from './overview/OverviewViewToggle';
+import type { OverviewView } from './overview/OverviewViewToggle';
 import GroupsTable from './overview/GroupsTable';
 import {
   initialOverviewFilterData,
@@ -54,7 +55,7 @@ const OverviewTab: React.FC = () => {
   const view = searchParams.get('view') === 'groups' ? 'groups' : 'models';
 
   const onSelectView = React.useCallback(
-    (nextView: 'models' | 'groups') => {
+    (nextView: OverviewView) => {
       setSearchParams(
         (prev) => {
           const next = new URLSearchParams(prev);
@@ -172,7 +173,11 @@ const OverviewTab: React.FC = () => {
       {view === 'groups' ? (
         <GroupsTable data={filteredGroupRows} onClearFilters={onClearFilters} />
       ) : (
-        <OverviewTable data={filteredRows} onClearFilters={onClearFilters} />
+        <OverviewTable
+          data={filteredRows}
+          onClearFilters={onClearFilters}
+          hasNoRegisteredModels={rows.length === 0}
+        />
       )}
     </PageSection>
   );
