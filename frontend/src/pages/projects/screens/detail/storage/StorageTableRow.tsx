@@ -24,7 +24,6 @@ import { TableRowTitleDescription } from '#~/components/table';
 import { getStorageClassConfig } from '#~/pages/storageClasses/utils';
 import AccessModeFullName from '#~/pages/projects/screens/detail/storage/AccessModeFullName';
 import ConnectedResources from '#~/pages/projects/screens/detail/connections/ConnectedResources';
-import { useInferenceServicesForConnection } from '#~/pages/projects/useInferenceServicesForConnection';
 import useIsRootVolume from './useIsRootVolume';
 import StorageWarningStatus from './StorageWarningStatus';
 import { StorageTableData } from './types';
@@ -78,25 +77,6 @@ const StorageTableRow: React.FC<StorageTableRowProps> = ({
       },
     });
   }
-
-  // Temporary workaround until we implement using the connected resources extension point for PVCs
-  const legacyConnectedModels = useInferenceServicesForConnection(obj.pvc);
-
-  const extensionResources = getConnectedResourceLabels(obj.pvc);
-
-  // Prevent duplicates by combining the extension resources and the legacy connected models
-  const connectedResources = [
-    ...extensionResources,
-    ...legacyConnectedModels
-      .filter(
-        (model) => !extensionResources.some((resource) => resource.key === model.metadata.name),
-      )
-      .map((model) => ({
-        key: model.metadata.name,
-        title: getDisplayNameFromK8sResource(model),
-        kind: 'connected-models' as const,
-      })),
-  ];
 
   return (
     <ResourceTr resource={obj.pvc} {...(rowIndex % 2 === 0 && { isStriped: true })}>
@@ -201,7 +181,7 @@ const StorageTableRow: React.FC<StorageTableRowProps> = ({
         <Td dataLabel="Connected resources">
           <ConnectedResources
             pvc={obj.pvc}
-            additionalResources={connectedResources}
+            additionalResources={getConnectedResourceLabels(obj.pvc)}
             additionalResourcesLoaded={additionalResourcesLoaded}
           />
         </Td>

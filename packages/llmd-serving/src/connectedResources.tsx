@@ -9,17 +9,17 @@ import {
   modelServingResourceUsesResource,
   type ConnectedResourceKind,
 } from '@odh-dashboard/model-serving/shared/utils/connectedResources';
-import { LLMInferenceServiceKind } from '../types';
-import { useWatchLLMInferenceService } from '../api/LLMInferenceService';
+import { LLMInferenceServiceKind } from './types';
+import { useWatchLLMInferenceService } from './api/LLMInferenceService';
 
-export type LLMdConnectionsResourcesData = {
+export type LLMdConnectedResourcesData = {
   llmInferenceServices: LLMInferenceServiceKind[];
 };
 
-/** Lists the project's LLMd LLMInferenceServices for connection matching. */
-export const useConnectedResources = (
+/** Lists the project's LLMd LLMInferenceServices for connected-resource matching. */
+export const useConnectedLLMdResources = (
   project: ProjectKind,
-): ConnectionsConnectedResources<LLMdConnectionsResourcesData> => {
+): ConnectionsConnectedResources<LLMdConnectedResourcesData> => {
   const [llmInferenceServices, llmInferenceServicesLoaded, llmInferenceServicesError] =
     useWatchLLMInferenceService(project.metadata.name);
 
@@ -49,9 +49,9 @@ const llmInferenceServiceUsesResource = (
 /**
  * Returns a label for each LLMd LLMInferenceService that references the given connection or PVC.
  */
-export const getConnectedResourceLabels = (
+export const getConnectedLLMdResourceLabels = (
   resource: Connection | PersistentVolumeClaimKind,
-  { llmInferenceServices }: LLMdConnectionsResourcesData,
+  { llmInferenceServices }: LLMdConnectedResourcesData,
 ): ConnectedResourceLabel[] => {
   const resourceName = resource.metadata.name;
   if (!resourceName) {
