@@ -19,7 +19,11 @@ import { FieldPath, FormProvider, useForm, useWatch } from 'react-hook-form';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { ContextBreadcrumb } from '@odh-dashboard/autox-core/ui/components/primitive';
 import type { SecretSelection } from '@odh-dashboard/autox-core/ui/components/feature';
-import { useProjectChangeHandler } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
+import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
+import {
+  useProjectChangeHandler,
+  useWorkingProject,
+} from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import AutomlHeader from '~/app/components/common/AutomlHeader/AutomlHeader';
 import AutomlConfigure from '~/app/components/configure/AutomlConfigure';
 import AutomlCreate from '~/app/components/create/AutomlCreate';
@@ -58,12 +62,12 @@ type AutomlConfigurePageProps = {
   sourceRunName?: string;
 };
 
-const ReconfigureProjectChangeHandler: React.FC = () => {
-  const navigate = useNavigate();
+const ProjectChangeGuard: React.FC = () => {
+  const { selectProject } = useWorkingProject();
 
   useProjectChangeHandler((project) => ({
-    description: `Switching to ${project.name} will discard your progress in the AutoML reconfigure form.`,
-    onConfirm: () => navigate(`${automlExperimentsPathname}/${project.name}`, { replace: true }),
+    description: `Switching to ${project.name} will discard your progress in the AutoML form.`,
+    onConfirm: () => selectProject(project),
   }));
 
   return null;
@@ -78,6 +82,9 @@ function AutomlConfigurePage({
   const trackEvent = useTrackEvent();
   const navigate = useNavigate();
   const notification = useNotification();
+  const unifiedProjectSelectorEnabled = useIsAreaAvailable(
+    SupportedArea.UNIFIED_PROJECT_SELECTOR,
+  ).status;
   const mounted = React.useRef(true);
   const location = useLocation();
   const locationFrom =
@@ -123,6 +130,7 @@ function AutomlConfigurePage({
     resolver: zodResolver(configureSchema.full),
     defaultValues: initialFormValues,
   });
+  const { isDirty } = form.formState;
 
   React.useEffect(() => {
     mounted.current = true;
@@ -386,7 +394,7 @@ function AutomlConfigurePage({
       loadError={namespacesLoadError}
       loaded={namespacesLoaded}
     >
-      {sourceRunId && <ReconfigureProjectChangeHandler />}
+      {unifiedProjectSelectorEnabled && isDirty && <ProjectChangeGuard />}
       <FormProvider {...form}>
         <Stack
           component="form"

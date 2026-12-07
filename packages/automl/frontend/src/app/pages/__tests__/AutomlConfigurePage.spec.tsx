@@ -301,6 +301,7 @@ describe('AutomlConfigurePage', () => {
     mockUseWorkingProject.mockReturnValue({
       projects: [],
       activeProject: null,
+      selectProject: jest.fn(),
       status: 'listed',
     });
   });
