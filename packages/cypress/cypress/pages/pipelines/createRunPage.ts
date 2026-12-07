@@ -90,11 +90,13 @@ export class CreateRunPage {
   }
 
   findScheduledRunTypeSelectorPeriodic(): Cypress.Chainable<JQuery<HTMLElement>> {
-    return this.find().findByRole('option', { name: 'Periodic' });
+    // The trigger menu portals to the document body to escape the form scroll region, so the
+    // options are queried at the document level like the other select helpers.
+    return cy.findByRole('option', { name: 'Periodic' });
   }
 
   findScheduledRunTypeSelectorCron(): Cypress.Chainable<JQuery<HTMLElement>> {
-    return this.find().findByRole('option', { name: 'Cron' });
+    return cy.findByRole('option', { name: 'Cron' });
   }
 
   findScheduledRunRunEvery(): Cypress.Chainable<JQuery<HTMLElement>> {

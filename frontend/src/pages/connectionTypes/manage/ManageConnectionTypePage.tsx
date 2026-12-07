@@ -266,6 +266,7 @@ const ManageConnectionTypePage: React.FC<Props> = ({ prefill, isEdit, onSave }) 
                             testId="select-model-serving-compatible-type"
                             toggleLabel="Select a model serving compatible type"
                             variant="secondary"
+                            menuAppendTo={() => document.body}
                             dropdownItems={modelServingConnectionTypesMetadata.map((t) => ({
                               key: t.key,
                               label: t.name,

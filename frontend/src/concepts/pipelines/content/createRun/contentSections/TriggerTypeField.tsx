@@ -147,7 +147,7 @@ const TriggerTypeField: React.FC<TriggerTypeFieldProps> = ({ data, onChange }) =
 
               onChange({ ...data, triggerType, value });
             }}
-            popperProps={{ appendTo: 'inline' }}
+            popperProps={{ appendTo: () => document.body }}
           />
         </FormGroup>
       </StackItem>

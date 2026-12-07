@@ -113,6 +113,70 @@ describe('create', () => {
     createConnectionTypePage.findFooterError().should('not.contain.text', 'configmaps');
   });
 
+  it('portals the model serving template menu outside the form scroll region', () => {
+    cy.viewport(1280, 400);
+    cy.interceptOdh('GET /api/connection-types', [
+      mockConnectionTypeConfigMap({
+        displayName: 'URI - v1',
+        name: 'uri-v1',
+        fields: [{ type: 'uri', name: 'URI field', envVar: 'URI', required: true, properties: {} }],
+      }),
+      mockConnectionTypeConfigMap({
+        displayName: 'S3',
+        name: 's3',
+        fields: [
+          {
+            type: 'short-text',
+            name: 'Access key',
+            envVar: 'AWS_ACCESS_KEY_ID',
+            required: true,
+            properties: {},
+          },
+        ],
+      }),
+      mockConnectionTypeConfigMap({
+        displayName: 'OCI - v1',
+        name: 'oci-v1',
+        fields: [
+          {
+            type: 'short-text',
+            name: 'Registry host',
+            envVar: 'OCI_HOST',
+            required: true,
+            properties: {},
+          },
+        ],
+      }),
+    ]);
+    createConnectionTypePage.visitCreatePage();
+
+    // Pin the template toggle near the bottom of the short scroll region, as when the Fields
+    // section sits midway down a short form, so the menu has to open across the boundary.
+    cy.get('.pf-v6-c-page__main-section.pf-m-overflow-scroll').then(($scroll) => {
+      createConnectionTypePage.findModelServingCompatibleTypeDropdown().then(($toggle) => {
+        const scroll = $scroll[0];
+        scroll.scrollTop = 0;
+        const regionBottom = scroll.getBoundingClientRect().bottom;
+        const toggleBottomAtTop = $toggle[0].getBoundingClientRect().bottom;
+        scroll.scrollTop = Math.max(0, toggleBottomAtTop - (regionBottom - 40));
+      });
+    });
+    createConnectionTypePage
+      .findModelServingCompatibleTypeDropdown()
+      .click({ scrollBehavior: false });
+
+    createConnectionTypePage
+      .findModelServingCompatibleTypeDropdown()
+      .findDropdownItem('OCI compliant registry')
+      .should('be.visible')
+      .and(($el) => {
+        expect($el.closest('.pf-m-overflow-scroll')).to.have.length(
+          0,
+          'template menu is portaled outside the form scroll region',
+        );
+      });
+  });
+
   it('redirect from v2 to v3 route', () => {
     cy.visitWithLogin('/connectionTypes/create');
     cy.findAllByText('Create connection type').should('exist');

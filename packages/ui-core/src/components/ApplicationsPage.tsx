@@ -193,6 +193,7 @@ const ApplicationsPage: React.FC<ApplicationsPageProps> = ({
             hasOverflowScroll
             hasBodyWrapper={false}
             padding={{ default: 'noPadding' }}
+            className="odh-dashboard-applications-page__scroll-content"
             aria-label={scrollableContentAriaLabel}
             id={scrollableContentId}
           >
