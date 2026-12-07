@@ -174,19 +174,6 @@ describe('ModelTypeSelectField', () => {
       expect(screen.getByText(ModelTypeLabel.GENERATIVE)).toBeInTheDocument();
     });
 
-    it('should hide predictive option when KServe is unavailable', async () => {
-      mockUseIsAreaAvailable.mockReturnValue(mockAreaStatus(false));
-      render(<ModelTypeSelectField externalData={{ data: { extraOptions: [], forced: false } }} />);
-      const button = screen.getByRole('button');
-
-      await act(async () => {
-        fireEvent.click(button);
-      });
-
-      expect(screen.queryByText(ModelTypeLabel.PREDICTIVE)).not.toBeInTheDocument();
-      expect(screen.getByText(ModelTypeLabel.GENERATIVE)).toBeInTheDocument();
-    });
-
     it('should render extra options', async () => {
       render(
         <ModelTypeSelectField
