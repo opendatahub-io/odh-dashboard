@@ -6,8 +6,11 @@ function resolvePositivePollInterval(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined;
 }
 
+const POLL_INTERVAL_KEY = 'POLL_INTERVAL';
+const FAST_POLL_INTERVAL_KEY = 'FAST_POLL_INTERVAL';
+
 function getPollIntervalFromWindow(
-  key: 'POLL_INTERVAL' | 'FAST_POLL_INTERVAL',
+  key: typeof POLL_INTERVAL_KEY | typeof FAST_POLL_INTERVAL_KEY,
 ): number | undefined {
   if (typeof window === 'undefined') {
     return undefined;
@@ -17,12 +20,12 @@ function getPollIntervalFromWindow(
 }
 
 const POLL_INTERVAL =
-  getPollIntervalFromWindow('POLL_INTERVAL') ??
+  getPollIntervalFromWindow(POLL_INTERVAL_KEY) ??
   resolvePositivePollInterval(Number(process.env.POLL_INTERVAL)) ??
   30000;
 
 const FAST_POLL_INTERVAL =
-  getPollIntervalFromWindow('FAST_POLL_INTERVAL') ??
+  getPollIntervalFromWindow(FAST_POLL_INTERVAL_KEY) ??
   resolvePositivePollInterval(Number(process.env.FAST_POLL_INTERVAL)) ??
   3000;
 
