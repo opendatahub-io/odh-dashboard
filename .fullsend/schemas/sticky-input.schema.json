@@ -21,7 +21,7 @@
     "product_ask": { "$ref": "#/$defs/product_ask" },
     "checks": {
       "type": "array",
-      "description": "Flattened readiness rows. A check:* producer that declares several checks in dimensions.json contributes one row per declared check id; a producer without a declared set contributes one row whose id is the producer id. Order is host-controlled: dispatch order, then registry declaration order.",
+      "description": "Flattened readiness rows. A check:* producer that declares several checks in dimensions.json contributes one row per declared check id; a producer without a declared set contributes one row whose id is the producer id. The one-row-per-check and ordering guarantees hold for the reconciled output, not for this input array: normalize_stock_result copies only the rows a producer returned, so a partial result can arrive with fewer rows, and transform_review_result backfills the declared ids and sorts them by dispatch order, then registry declaration order.",
       "items": { "$ref": "#/$defs/readiness_check" }
     },
     "todo": {

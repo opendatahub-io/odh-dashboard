@@ -179,6 +179,15 @@ def text(value):
     return value.strip() if isinstance(value, str) and value.strip() else ""
 
 
+def escape_link_syntax(value):
+    """Escape backslashes and brackets so Markdown renders them literally.
+
+    Mirrors the transform's escaper; this program is a separate heredoc and
+    cannot share it. Model-authored ids reach the host's diagnostic notes, so
+    they must not become links there."""
+    return value.replace("\\", "\\\\").replace("[", "\\[").replace("]", "\\]")
+
+
 def positive_int(value):
     if isinstance(value, bool):
         return None
@@ -807,8 +816,8 @@ def normalize(result_path, side_dir, manifest_path, transcripts_dir):
                     owned.append(check)
                 else:
                     notes.append(
-                        f"{label} returned check id '{check['id']}', which is not one of "
-                        "its declared checks; the row was dropped.")
+                        f"{label} returned check id '{escape_link_syntax(check['id'])}', which "
+                        "is not one of its declared checks; the row was dropped.")
             returned = owned
             if returned:
                 reported.add(row["id"])
@@ -2656,6 +2665,8 @@ def _strip_repeated(text, repeated):
         return ""
     return residual
 
+VERIFY_BY_HAND_RE = re.compile(r"^verify .+ by hand\.$", re.IGNORECASE)
+
 def todo_judgement_texts(result):
     """Judgement bullets the reader cannot get from the sections above.
 
@@ -2689,7 +2700,13 @@ def todo_judgement_texts(result):
             has_protected = True
             protected_paths.update(_protected_path_paths(text))
             continue
-        residual = _strip_repeated(text, repeated)
+        if VERIFY_BY_HAND_RE.match(text.strip()):
+            # Host-generated verification instructions name the check a human
+            # must look at. Trimming them against a check summary would shorten
+            # the label ("Verify Test: by hand."), so keep them whole.
+            residual = text.strip()
+        else:
+            residual = _strip_repeated(text, repeated)
         key = _todo_compare(residual)
         if not key or key in seen:
             continue
@@ -4180,6 +4197,21 @@ COUNTS
     echo "PASS a lone failing row still requests changes"
   fi
 
+  # A host-generated verification bullet names the check a human must look at.
+  # When a check summary repeats that name ("Visual evidence"), prose trimming
+  # must not shorten it to "Verify Test: by hand.".
+  printf '%s' "{${common},\"findings\":[],\"checks\":[{\"id\":\"test-impact-automation\",\"status\":\"pass\",\"summary\":\"Units cover the change.\"},{\"id\":\"test-impact-efficiency\",\"status\":\"pass\",\"summary\":\"Efficient tier.\"},{\"id\":\"test-impact-evidence\",\"status\":\"pass\",\"summary\":\"Evidence covers the change.\"},{\"id\":\"test-impact-visual\",\"status\":\"could-not-verify\",\"summary\":\"Visual evidence\"}],\"producers\":{\"dispatched\":[\"test-impact-review\"],\"adapters\":[],\"skipped\":[],\"returned\":[\"test-impact-review\"],\"raised\":{},\"check_ids\":{\"test-impact-review\":[\"test-impact-automation\",\"test-impact-efficiency\",\"test-impact-evidence\",\"test-impact-visual\"]},\"challenger\":{\"status\":\"skipped\",\"reason\":\"no findings to adjudicate\"}}}" > "${tmp}/multi-check-verify-label.json"
+  transform_review_result "${tmp}/multi-check-verify-label.json" > "${tmp}/multi-check-verify-label-out.json"
+  if ! jq -e '.action == "comment" and ([.checks[] | select(.id == "test-impact-visual") | .status] == ["could-not-verify"])' "${tmp}/multi-check-verify-label-out.json" >/dev/null; then
+    echo "FAIL multi-check-verify-label: expected the visual row to stay could-not-verify" >&2
+    fail=1
+  elif ! grep -Fxq -- '- Verify Test: Visual evidence by hand.' <<<"$(jq -r .body "${tmp}/multi-check-verify-label-out.json")"; then
+    echo "FAIL multi-check-verify-label: prose trimming shortened the host verification bullet" >&2
+    fail=1
+  else
+    echo "PASS a host verification bullet keeps the check label it names"
+  fi
+
   # A row that declares exactly one check keeps today's single-row behaviour.
   mkdir -p "${tmp}/single-cfg"
   jq '.dimensions |= map(if .id == "pr-description-review" then .checks = [{"id":"pr-description-body","label":"PR description"}] else . end)' \
@@ -5445,6 +5477,25 @@ Draft202012Validator(json.load(open(sys.argv[1], encoding='utf-8'))).validate(js
   norm_expect "a foreign check id cannot stand in for the owner's failing row" \
     '.action == "request-changes" and ([.checks[] | select(.id == "pr-description-problem") | .status] == ["fail"]) and (.producers.check_ids."test-impact-review" | index("pr-description-problem") == null) and (.inspected.could_not_verify | any(.[]; contains("pr-description-problem")))' \
     '^\| PR description: Problem \| ❌ fail \|'
+
+  # A rejected check id is model-authored. Escape its link syntax like every
+  # other id so a forged id cannot render as a link inside the host note.
+  norm_setup forged-check-id
+  jq '.checks += [{"id":"[docs](https://evil.test)","status":"pass","summary":"Looks fine."}]' \
+    "${case_dir}/output/odh/test-impact-review.json" > "${case_dir}/r.json" && mv "${case_dir}/r.json" "${case_dir}/output/odh/test-impact-review.json"
+  norm_run
+  if ! sticky_input_valid "${norm}"; then
+    echo "FAIL normalize forged-check-id: sticky input is not schema-valid" >&2
+    fail=1
+  elif ! grep -Fq '\[docs\](https://evil.test)' <<<"${body}"; then
+    echo "FAIL normalize forged-check-id: the rejected id was not escaped in the host note" >&2
+    fail=1
+  elif grep -Fq '[docs](https://evil.test)' <<<"${body}"; then
+    echo "FAIL normalize forged-check-id: a forged id rendered as a live link" >&2
+    fail=1
+  else
+    echo "PASS normalize a forged check id cannot become a link in the host note"
+  fi
 
   # Full run: findings with ids, challenger audit, CodeRabbit finding.
   norm_setup full

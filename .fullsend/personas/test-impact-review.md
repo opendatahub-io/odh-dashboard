@@ -115,8 +115,15 @@ How to treat them:
   when visual proof is claimed, record
   `Could not verify image evidence: <reason or limitation>` rather than
   reading it as "the author attached nothing more".
-- A missing, unreadable or unrelated image scores as absent proof; say which
-  one.
+- A missing image is absent proof (⚠️). An image offered as the proof for this
+  change that does not show it is ❌ only when no other accepted artifact or
+  committed test already shows the change; an extra image that does not show
+  the change beside accepted proof is not ❌ — do not credit it, and record it
+  as a limitation when it was offered as proof. An attached image that cannot
+  be inspected is `could-not-verify` only when the triage class needs it and no
+  accepted artifact or committed test already satisfies that class; otherwise
+  keep the accepted artifact's status and record the unreadable image as a
+  limitation. Say which case applies.
 
 ## Ground rules
 
@@ -178,10 +185,13 @@ Write one JSON object, once, with the Write tool, to
   producer, not a pass, and the host floors it to `could-not-verify`.
 - `status` is per aspect, from the skill's aspect rules and its `Check ids`
   table: ✅ / ⚠️ / ❌ / ➖ are `pass` / `warning` / `fail` / `not-applicable`.
-  Use `could-not-verify` for the Visual evidence row when an attached artifact
-  cannot be inspected, and otherwise only when you could not read what the
-  skill needs (the skill file, the diff). Never use it because CI coverage is
-  unknown, and never guess a pass.
+  Use `could-not-verify` for the Visual evidence row only when the triage
+  class needs an attached artifact that cannot be inspected and no other
+  accepted artifact or committed test already satisfies that class. An
+  unreadable extra beside accepted proof keeps the row's `pass` /
+  `not-applicable` status and goes in `details` as a limitation. Otherwise use
+  it only when you could not read what the skill needs (the skill file, the
+  diff). Never use it because CI coverage is unknown, and never guess a pass.
 - Automation and Efficiency may be `not-applicable` for a non-product-code
   head; Visual evidence is `not-applicable` when the triage class is `none`;
   Evidence depth remains required for those heads. Do not mark every row
