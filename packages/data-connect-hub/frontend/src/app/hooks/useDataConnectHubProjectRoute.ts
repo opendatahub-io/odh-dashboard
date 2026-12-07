@@ -25,7 +25,7 @@ export const useDataConnectHubProjectRoute = (
   const getProjectLocation = React.useCallback(
     (projectName: string): ProjectRouteLocation => ({
       ...(listingRoute
-        ? { pathname: listingRoute() }
+        ? { pathname: listingRoute }
         : { pathname: location.pathname, hash: location.hash }),
       search: updateProjectQueryParam(location.search, 'project', projectName),
     }),

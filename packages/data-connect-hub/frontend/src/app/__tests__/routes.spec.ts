@@ -23,7 +23,7 @@ describe('Data Connect Hub routes', () => {
       const listingRoute = getListingRouteForParams(params);
 
       expect(listingRoute).toBeDefined();
-      expect(listingRoute?.()).toBe(`/ai-hub/connections/${expected}`);
+      expect(listingRoute).toBe(`/ai-hub/connections/${expected}`);
     });
 
     it.each([
@@ -42,7 +42,7 @@ describe('Data Connect Hub routes', () => {
         connectionTypeId: 'type-id',
       });
 
-      expect(listingRoute?.()).toBe('/ai-hub/connections/connection-types');
+      expect(listingRoute).toBe('/ai-hub/connections/connection-types');
     });
 
     it('should ignore an unsupported parameter even when it has a value', () => {
@@ -62,8 +62,10 @@ describe('Data Connect Hub routes', () => {
     );
     expect(connectionsListingRoute()).toBe('/ai-hub/connections/connections');
     expect(connectionTypesListingRoute()).toBe('/ai-hub/connections/connection-types');
-    expect(getListingRouteForParams({ connectionId: 'id' })).toBe(connectionsListingRoute);
-    expect(getListingRouteForParams({ connectionTypeId: 'id' })).toBe(connectionTypesListingRoute);
+    expect(getListingRouteForParams({ connectionId: 'id' })).toBe(connectionsListingRoute());
+    expect(getListingRouteForParams({ connectionTypeId: 'id' })).toBe(
+      connectionTypesListingRoute(),
+    );
   });
 
   it('should use the standalone route base and omit the project link', () => {
@@ -79,11 +81,11 @@ describe('Data Connect Hub routes', () => {
         );
         expect(standaloneRoutes.connectionsListingRoute()).toBe('/main-view/connections');
         expect(standaloneRoutes.connectionTypesListingRoute()).toBe('/main-view/connection-types');
+        expect(standaloneRoutes.getListingRouteForParams({ connectionId: 'connection-id' })).toBe(
+          '/main-view/connections',
+        );
         expect(
-          standaloneRoutes.getListingRouteForParams({ connectionId: 'connection-id' })?.(),
-        ).toBe('/main-view/connections');
-        expect(
-          standaloneRoutes.getListingRouteForParams({ connectionTypeId: 'connection-type-id' })?.(),
+          standaloneRoutes.getListingRouteForParams({ connectionTypeId: 'connection-type-id' }),
         ).toBe('/main-view/connection-types');
       } finally {
         jest.dontMock('~/app/utilities/const');

@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
+import { ProjectObjectType, TitleWithIcon } from '@odh-dashboard/ui-core';
 import {
   updateProjectQueryParam,
   useWorkingProjectRouteSync,
@@ -76,7 +77,7 @@ const DataConnectHubCoreLoader: React.FC = () => {
       <ApplicationsPage
         loaded
         empty
-        title="Connections"
+        title={<TitleWithIcon title="Connections" objectType={ProjectObjectType.connections} />}
         emptyStatePage={
           <InvalidDataConnectHubProject
             projectName={requestedProject}
@@ -103,7 +104,12 @@ const DataConnectHubCoreLoader: React.FC = () => {
           : {}),
     };
 
-    return <ApplicationsPage title="Connections" {...statusPageProps} />;
+    return (
+      <ApplicationsPage
+        title={<TitleWithIcon title="Connections" objectType={ProjectObjectType.connections} />}
+        {...statusPageProps}
+      />
+    );
   }
 
   // Remount project-scoped pages after a project switch so connection/detail state cannot leak.

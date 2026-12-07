@@ -12,18 +12,18 @@ export const connectionDetailsRoute = (connectionId: string, namespace: string):
 export const connectionsListingRoute = (): string => `${routeBase}/connections`;
 
 export const connectionTypesListingRoute = (): string => `${routeBase}/connection-types`;
-const detailRouteListingByParam: Record<string, () => string> = {
-  connectionId: connectionsListingRoute,
-  connectionTypeId: connectionTypesListingRoute,
+const detailRouteListingByParam: Record<string, string> = {
+  connectionId: connectionsListingRoute(),
+  connectionTypeId: connectionTypesListingRoute(),
 };
 
 export const getListingRouteForParams = (
   params: Readonly<Record<string, string | undefined>>,
-): (() => string) | undefined =>
+): string | undefined =>
   Object.keys(params)
     .filter((paramName) => params[paramName] !== undefined)
     .map((paramName) => detailRouteListingByParam[paramName])
-    .find((listingRoute): listingRoute is () => string => Boolean(listingRoute));
+    .find(Boolean);
 
 export const projectHomeRoute = (namespace: string): string | undefined =>
   DEPLOYMENT_MODE === DeploymentMode.Federated ? `/projects/${namespace}` : undefined;

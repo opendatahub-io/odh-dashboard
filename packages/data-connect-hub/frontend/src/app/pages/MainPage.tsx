@@ -6,9 +6,8 @@ import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/ar
 import ProjectSelector from '@odh-dashboard/ui-core/components/projectSelector/ProjectSelector';
 import { useNamespaceSelector, type UseNamespaceSelectorArgs } from 'mod-arch-core';
 import {
-  type WorkingProjectStatus,
+  requiresWorkingProjectSelection,
   useWorkingProject,
-  WorkingProjectStatusValue,
 } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import ApplicationsPage from '~/app/components/ApplicationsPage';
 import ConnectionTypesTab from '~/app/pages/ConnectionTypesTab';
@@ -24,10 +23,6 @@ type TabKey = 'connection-types' | 'connections';
 type MainPageProps = {
   activeTabKey: TabKey;
 };
-
-export const isWorkingProjectLoaded = (status: WorkingProjectStatus): boolean =>
-  status !== WorkingProjectStatusValue.Loading &&
-  status !== WorkingProjectStatusValue.ProjectSourceError;
 
 const MainPage: React.FC<MainPageProps> = ({ activeTabKey }) => {
   const navigate = useNavigate();
@@ -75,7 +70,7 @@ const MainPage: React.FC<MainPageProps> = ({ activeTabKey }) => {
     : legacySelectedProject;
   const availableProjects = isUnifiedProjectSelectorEnabled ? workingProjects : namespaces;
   const projectsLoaded = isUnifiedProjectSelectorEnabled
-    ? isWorkingProjectLoaded(workingProjectStatus)
+    ? !requiresWorkingProjectSelection(workingProjectStatus)
     : namespacesLoaded;
   const projectsError = isUnifiedProjectSelectorEnabled ? undefined : namespaceError;
 

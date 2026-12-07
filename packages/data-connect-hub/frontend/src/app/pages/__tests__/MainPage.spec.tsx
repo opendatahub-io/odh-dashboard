@@ -8,9 +8,7 @@ import { useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import {
   useWorkingProject,
   WorkingProjectStatusValue,
-  type WorkingProjectStatus,
 } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
-import { isWorkingProjectLoaded } from '~/app/pages/MainPage';
 import AppRoutes from '~/app/AppRoutes';
 
 jest.mock('@odh-dashboard/plugin-core/areas', () => ({
@@ -172,27 +170,6 @@ describe('MainPage', () => {
       initializationError: undefined,
       clearStoredNamespace: jest.fn(),
     });
-  });
-
-  it.each([
-    [WorkingProjectStatusValue.Loading, false],
-    [WorkingProjectStatusValue.ProjectSourceError, false],
-    [WorkingProjectStatusValue.Listed, true],
-    [WorkingProjectStatusValue.EmptyList, true],
-    [WorkingProjectStatusValue.NoProjectSelected, true],
-    [WorkingProjectStatusValue.ListingUnavailable, true],
-    [WorkingProjectStatusValue.RouteInvalid, true],
-    [WorkingProjectStatusValue.ProviderAbsent, true],
-  ] as [WorkingProjectStatus, boolean][])('should mark %s as loaded=%s', (status, loaded) => {
-    expect(isWorkingProjectLoaded(status)).toBe(loaded);
-  });
-
-  it('should not keep the page loading when the project list is empty', () => {
-    expect(isWorkingProjectLoaded(WorkingProjectStatusValue.EmptyList)).toBe(true);
-  });
-
-  it('should not keep the page loading when project listing is unavailable', () => {
-    expect(isWorkingProjectLoaded(WorkingProjectStatusValue.ListingUnavailable)).toBe(true);
   });
 
   it('should redirect the base route to the connection types tab', async () => {
