@@ -74,8 +74,16 @@ func TestInferCSVSchema_UTF8BOM(t *testing.T) {
 	}
 }
 
+func TestInferCSVSchema_QuotedCRLFHeader(t *testing.T) {
+	input := "\"name\"\r\n" + strings.Repeat("value\r\n", minDataRowsRequired)
+	got, err := InferCSVSchema(strings.NewReader(input))
+	if err != nil || got.SampleSize != minDataRowsRequired || len(got.Columns) != 1 || got.Columns[0].Name != "name" {
+		t.Fatalf("expected complete CRLF CSV to succeed, got %#v, %v", got, err)
+	}
+}
+
 func TestInferCSVSchema_MalformedHeader(t *testing.T) {
-	for _, header := range []string{"na\"me,age\n", "\"name,age\n"} {
+	for _, header := range []string{"na\"me,age\n", "\"name,age\n", "\"name\"\rx"} {
 		t.Run(header, func(t *testing.T) {
 			_, err := InferCSVSchema(strings.NewReader(header))
 			var parseError *csv.ParseError
@@ -109,7 +117,7 @@ func (r *oneShotHeaderErrorReader) Read([]byte) (int, error) {
 }
 
 func TestInferCSVSchema_OneShotHeaderReadFailure(t *testing.T) {
-	for _, prefix := range []string{"", "i", "id", "\xef", "\xef\xbb", "\ufeff", "\"name"} {
+	for _, prefix := range []string{"", "i", "id", "\xef", "\xef\xbb", "\ufeff", "\"name\"\r", "\"name"} {
 		t.Run(fmt.Sprintf("prefix %q", prefix), func(t *testing.T) {
 			input := io.MultiReader(strings.NewReader(prefix), &oneShotHeaderErrorReader{})
 			_, err := InferCSVSchema(input)
@@ -117,6 +125,14 @@ func TestInferCSVSchema_OneShotHeaderReadFailure(t *testing.T) {
 				t.Fatalf("expected retryable transport failure without CSV validation, got: %v", err)
 			}
 		})
+	}
+}
+
+func TestInferCSVSchema_RecordReadFailure(t *testing.T) {
+	input := io.MultiReader(strings.NewReader("name\n\"value\"\r"), &oneShotHeaderErrorReader{})
+	_, err := InferCSVSchema(input)
+	if !errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, ErrCSVValidation) {
+		t.Fatalf("expected retryable record transfer failure without CSV validation, got: %v", err)
 	}
 }
 

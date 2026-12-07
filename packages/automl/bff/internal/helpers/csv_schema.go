@@ -51,6 +51,21 @@ const maxMulticlassUniqueValues = 10
 // for schema inference.
 const minDataRowsRequired = 100
 
+// csvSchemaReadErrorTracker preserves transfer failures that encoding/csv may replace
+// with a parse error, such as a quoted field ending in an interrupted CRLF.
+type csvSchemaReadErrorTracker struct {
+	io.Reader
+	err error
+}
+
+func (r *csvSchemaReadErrorTracker) Read(p []byte) (int, error) {
+	n, err := r.Reader.Read(p)
+	if r.err == nil && err != nil && !errors.Is(err, io.EOF) {
+		r.err = err
+	}
+	return n, err
+}
+
 // InferCSVSchema reads CSV data from r row by row, collecting exactly minDataRowsRequired
 // data rows (or as many as are available) before inferring column types and task types.
 //
@@ -61,7 +76,8 @@ const minDataRowsRequired = 100
 // Returns an error if the file has fewer than minDataRowsRequired data rows or is not
 // valid UTF-8 CSV.
 func InferCSVSchema(r io.Reader) (CSVSchemaResult, error) {
-	input := bufio.NewReader(r)
+	source := &csvSchemaReadErrorTracker{Reader: r}
+	input := bufio.NewReader(source)
 	// Remove a UTF-8 BOM before CSV parsing, including before a quoted first header.
 	prefix, err := input.Peek(3)
 	if err != nil && !errors.Is(err, io.EOF) {
@@ -75,6 +91,9 @@ func InferCSVSchema(r io.Reader) (CSVSchemaResult, error) {
 
 	header, err := reader.Read()
 	if err != nil {
+		if source.err != nil {
+			return CSVSchemaResult{}, fmt.Errorf("error reading CSV header: %w", source.err)
+		}
 		if err == io.EOF {
 			return CSVSchemaResult{}, fmt.Errorf("%w: file is empty", ErrCSVValidation)
 		}
@@ -97,6 +116,9 @@ func InferCSVSchema(r io.Reader) (CSVSchemaResult, error) {
 	parseWarnings := 0
 	for len(dataRows) < minDataRowsRequired {
 		row, err := reader.Read()
+		if err != nil && source.err != nil {
+			return CSVSchemaResult{}, fmt.Errorf("error reading CSV record: %w", source.err)
+		}
 		if err == io.EOF {
 			break
 		}

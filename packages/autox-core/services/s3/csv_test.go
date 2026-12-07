@@ -17,6 +17,7 @@ func TestCountCSVRows(t *testing.T) {
 	}{
 		{name: "empty"},
 		{name: "header only", csv: "name,value\n"},
+		{name: "quoted CRLF header", csv: "\"name\"\r\nvalue\r\n", want: 1},
 		{name: "no trailing newline", csv: "name,value\na,1", want: 1},
 		{name: "beyond schema sample", csv: "name,value\n" + strings.Repeat("a,1\n", 144), want: 144},
 		{name: "quoted multiline and commas", csv: "name,value\n\"a,b\",1\n\"two\nlines\",2\n", want: 2},
@@ -49,7 +50,7 @@ func TestCountCSVRows_UTF8BOM(t *testing.T) {
 }
 
 func TestCountCSVRows_InvalidQuotes(t *testing.T) {
-	for _, record := range []string{"\"unterminated", "\"two\nlines\n", "bare\"quote,2\n"} {
+	for _, record := range []string{"\"unterminated", "\"two\nlines\n", "bare\"quote,2\n", "\"name\"\rx"} {
 		t.Run(record, func(t *testing.T) {
 			count, err := CountCSVRows(context.Background(), strings.NewReader("name,value\nvalid,1\n"+record))
 			if count != 0 || !errors.Is(err, ErrInvalidCSV) {
@@ -82,7 +83,7 @@ func (r *oneShotFailingCSVReader) Read([]byte) (int, error) {
 }
 
 func TestCountCSVRows_OneShotReadFailure(t *testing.T) {
-	for _, prefix := range []string{"", "i", "id", "\xef", "\xef\xbb", "\ufeff", "name\nrow\n", "name\nrow\n\r"} {
+	for _, prefix := range []string{"", "i", "id", "\xef", "\xef\xbb", "\ufeff", "\"name\"\r", "name\nrow\n", "name\nrow\n\r", "name\n\"value\"\r"} {
 		t.Run(fmt.Sprintf("prefix %q", prefix), func(t *testing.T) {
 			input := io.MultiReader(strings.NewReader(prefix), &oneShotFailingCSVReader{})
 			count, err := CountCSVRows(context.Background(), input)
