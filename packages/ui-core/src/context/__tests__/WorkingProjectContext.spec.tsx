@@ -592,6 +592,18 @@ describe('WorkingProjectProvider', () => {
     expect(renderResult.result.current.pendingProjectChange).toBeUndefined();
   });
 
+  it('should select immediately when requested project is already active', () => {
+    const onProjectChange = jest.fn();
+    const renderResult = renderHook(() => useWorkingProject(), {
+      wrapper: createWrapper([firstProject, secondProject], firstProject, onProjectChange),
+    });
+
+    act(() => renderResult.result.current.requestProjectChange?.(firstProject));
+
+    expect(onProjectChange).toHaveBeenCalledWith(firstProject);
+    expect(renderResult.result.current.pendingProjectChange).toBeUndefined();
+  });
+
   it('should return immediate asynchronous project changes to the caller', async () => {
     let resolveChange: (() => void) | undefined;
     const onProjectChange = jest.fn(

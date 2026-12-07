@@ -9,13 +9,16 @@ import {
   ToolbarItem,
 } from '@patternfly/react-core';
 import { PlusCircleIcon } from '@patternfly/react-icons';
-import { Link, useNavigate } from 'react-router-dom';
+import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
+import { useNavigate } from 'react-router-dom';
 import { Table, DashboardEmptyTableView } from '@odh-dashboard/ui-core';
+import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import { useAccessReview } from '@odh-dashboard/plugin-core/host-api';
 import { RoleModel } from '@odh-dashboard/k8s-core/api/models';
 import type { RoleRef } from '#~/concepts/permissions/types';
 import { usePermissionsContext } from '#~/concepts/permissions/PermissionsContext';
 import { fireLinkTrackingEvent } from '#~/concepts/analyticsTracking/segmentIOUtils';
+import ProjectChangeConfirmation from '#~/components/ProjectChangeConfirmation';
 import RoleDetailsModal from '#~/pages/projects/projectPermissions/roleDetails/RoleDetailsModal';
 import { CUSTOM_ROLE_TRACKING_EVENTS } from './trackingUtils';
 import { SEARCH_PLACEHOLDER } from './const';
@@ -29,6 +32,7 @@ import './RolesTable.scss';
 type RolesTableProps = {
   rows: RoleListRow[];
   namespace: string;
+  projectDisplayName?: string;
   searchFilter: string;
   onSearchChange: (value: string) => void;
 };
@@ -36,10 +40,16 @@ type RolesTableProps = {
 const RolesTable: React.FC<RolesTableProps> = ({
   rows,
   namespace,
+  projectDisplayName,
   searchFilter,
   onSearchChange,
 }) => {
   const navigate = useNavigate();
+  const { activeProject } = useWorkingProject();
+  const unifiedProjectSelectorEnabled = useIsAreaAvailable(
+    SupportedArea.UNIFIED_PROJECT_SELECTOR,
+  ).status;
+  const [projectChangeRequested, setProjectChangeRequested] = React.useState(false);
   const { roles } = usePermissionsContext();
   const [detailsRoleRef, setDetailsRoleRef] = React.useState<RoleRef>();
   const [previewRow, setPreviewRow] = React.useState<RoleListRow>();
@@ -58,12 +68,38 @@ const RolesTable: React.FC<RolesTableProps> = ({
     onSearchChange('');
   };
 
+  const navigateToCreateRole = React.useCallback(
+    () => navigate(`/projects/${namespace}/roles/create`),
+    [navigate, namespace],
+  );
+
+  const handleCreateRole = React.useCallback(() => {
+    if (!unifiedProjectSelectorEnabled || activeProject?.name === namespace) {
+      navigateToCreateRole();
+      return;
+    }
+    setProjectChangeRequested(true);
+  }, [activeProject?.name, namespace, navigateToCreateRole, unifiedProjectSelectorEnabled]);
+
   const emptyTableView = hasFilters ? (
     <DashboardEmptyTableView onClearFilters={handleClearFilters} />
   ) : undefined;
 
   const toolbarContent = (
     <>
+      {projectChangeRequested && (
+        <ProjectChangeConfirmation
+          projectName={namespace}
+          projectDisplayName={projectDisplayName}
+          activeProjectName={activeProject?.name}
+          activeProjectDisplayName={activeProject?.displayName}
+          onConfirmed={() => {
+            setProjectChangeRequested(false);
+            navigateToCreateRole();
+          }}
+          onCancelled={() => setProjectChangeRequested(false)}
+        />
+      )}
       <ToolbarItem>
         <SearchInput
           className="odh-roles-table__search"
@@ -78,14 +114,14 @@ const RolesTable: React.FC<RolesTableProps> = ({
       <ToolbarItem>
         <Button
           variant="primary"
-          component={(props) => <Link {...props} to={`/projects/${namespace}/roles/create`} />}
           data-testid="create-role-button"
-          onClick={() =>
+          onClick={() => {
+            handleCreateRole();
             fireLinkTrackingEvent(CUSTOM_ROLE_TRACKING_EVENTS.CREATION_INITIATED, {
               to: `/projects/${namespace}/roles/create`,
               type: 'roles-list-page',
-            })
-          }
+            });
+          }}
         >
           Create custom role
         </Button>
@@ -108,14 +144,14 @@ const RolesTable: React.FC<RolesTableProps> = ({
           <EmptyStateActions>
             <Button
               variant="primary"
-              component={(props) => <Link {...props} to={`/projects/${namespace}/roles/create`} />}
               data-testid="create-role-button"
-              onClick={() =>
+              onClick={() => {
+                handleCreateRole();
                 fireLinkTrackingEvent(CUSTOM_ROLE_TRACKING_EVENTS.CREATION_INITIATED, {
                   to: `/projects/${namespace}/roles/create`,
                   type: 'empty-state',
-                })
-              }
+                });
+              }}
             >
               Create custom role
             </Button>

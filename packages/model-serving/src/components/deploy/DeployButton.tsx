@@ -11,7 +11,8 @@ export const DeployButton: React.FC<{
   project: ProjectKind | null;
   variant?: ButtonProps['variant'];
   fromProject?: boolean;
-}> = ({ project, variant = 'primary', fromProject = false }) => {
+  onClick?: (navigate: () => void) => void;
+}> = ({ project, variant = 'primary', fromProject = false, onClick }) => {
   const navigateToDeploymentWizard = useNavigateToDeploymentWizard(
     undefined,
     undefined,
@@ -26,7 +27,13 @@ export const DeployButton: React.FC<{
     <Button
       data-testid="deploy-button"
       variant={variant}
-      onClick={() => navigateToDeploymentWizard(project?.metadata.name)}
+      onClick={() => {
+        if (onClick) {
+          onClick(() => navigateToDeploymentWizard(project?.metadata.name));
+          return;
+        }
+        navigateToDeploymentWizard(project?.metadata.name);
+      }}
       isAriaDisabled={disabled}
       isInline={variant === 'link'}
     >

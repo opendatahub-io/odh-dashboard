@@ -37,7 +37,13 @@ const useTrustyCRState = (project: ProjectKind): UseTrustyCRState => {
   switch (statusState.type) {
     case TrustyInstallState.INFRA_ERROR:
     case TrustyInstallState.CR_ERROR:
-      action = <TrustyAIInstalledState onDelete={deleteCR} permissionDenied={!allowed} />;
+      action = (
+        <TrustyAIInstalledState
+          namespace={namespace}
+          onDelete={deleteCR}
+          permissionDenied={!allowed}
+        />
+      );
       status = (
         <Alert
           variant="danger"
@@ -52,7 +58,13 @@ const useTrustyCRState = (project: ProjectKind): UseTrustyCRState => {
       );
       break;
     case TrustyInstallState.INSTALLED:
-      action = <TrustyAIInstalledState onDelete={deleteCR} permissionDenied={!allowed} />;
+      action = (
+        <TrustyAIInstalledState
+          namespace={namespace}
+          onDelete={deleteCR}
+          permissionDenied={!allowed}
+        />
+      );
       status = statusState.showSuccess && (
         <Alert
           data-testid="trustyai-service-installed-alert"
@@ -75,7 +87,14 @@ const useTrustyCRState = (project: ProjectKind): UseTrustyCRState => {
       action = <Skeleton data-testid="trustyai-initializing-state" height="35px" width="250px" />;
       break;
     case TrustyInstallState.INSTALLING:
-      action = <TrustyAIInstalledState onDelete={deleteCR} permissionDenied={!allowed} />;
+      /* project namespace keeps uninstall confirmation scoped to viewed project */
+      action = (
+        <TrustyAIInstalledState
+          namespace={namespace}
+          onDelete={deleteCR}
+          permissionDenied={!allowed}
+        />
+      );
       status = (
         <Split hasGutter data-testid="trustyai-installing-state">
           <SplitItem>
@@ -86,8 +105,14 @@ const useTrustyCRState = (project: ProjectKind): UseTrustyCRState => {
       );
       break;
     case TrustyInstallState.UNINSTALLING:
+      /* project namespace keeps uninstall confirmation scoped to viewed project */
       action = (
-        <TrustyAIInstalledState uninstalling onDelete={deleteCR} permissionDenied={!allowed} />
+        <TrustyAIInstalledState
+          namespace={namespace}
+          uninstalling
+          onDelete={deleteCR}
+          permissionDenied={!allowed}
+        />
       );
       break;
     case TrustyInstallState.UNINSTALLED:

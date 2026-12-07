@@ -17,6 +17,11 @@ import {
   Tooltip,
 } from '@patternfly/react-core';
 import { CheckCircleIcon } from '@patternfly/react-icons';
+import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
+import {
+  useProjectChangeHandler,
+  useWorkingProject,
+} from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 // eslint-disable-next-line @odh-dashboard/no-restricted-imports -- reusing existing DeleteModal pattern
 import DeleteModal from '@odh-dashboard/internal/pages/projects/components/DeleteModal';
 import { TrackingOutcome } from '@odh-dashboard/analytics/types';
@@ -52,6 +57,41 @@ const sleep = (ms: number): Promise<void> =>
     setTimeout(resolve, ms);
   });
 
+const NIMProjectChangeHandler: React.FC<{
+  namespace: string;
+  activeProjectName?: string;
+  activeProjectDisplayName?: string;
+  onConfirmed: () => void;
+  onCancelled: () => void;
+}> = ({ namespace, activeProjectName, activeProjectDisplayName, onConfirmed, onCancelled }) => {
+  const { requestProjectChange, selectProject } = useWorkingProject();
+
+  useProjectChangeHandler(() => ({
+    description: (
+      <>
+        To continue, switch your working project from{' '}
+        <strong>{activeProjectDisplayName || activeProjectName || 'current project'}</strong> to{' '}
+        <strong>{namespace}</strong>. The change will be made in the project you are viewing.
+      </>
+    ),
+    onCancel: onCancelled,
+    titleIconVariant: undefined,
+    confirmLabel: 'Switch and continue',
+    cancelLabel: 'Cancel',
+    reopenSelectorOnCancel: false,
+    onConfirm: async () => {
+      await selectProject({ name: namespace });
+      onConfirmed();
+    },
+  }));
+
+  React.useLayoutEffect(() => {
+    void requestProjectChange?.({ name: namespace });
+  }, [namespace, requestProjectChange]);
+
+  return null;
+};
+
 type NIMSettingsCardProps = {
   namespace: string;
 };
@@ -64,12 +104,33 @@ const NIMSettingsCard: React.FC<NIMSettingsCardProps> = ({ namespace }) => {
   const { loaded: accessReviewLoaded, allowed } = useNIMSettingsAccessAllowed(namespace);
 
   const [isApiKeyModalOpen, setIsApiKeyModalOpen] = React.useState(false);
+  const { activeProject } = useWorkingProject();
+  const unifiedProjectSelectorEnabled = useIsAreaAvailable(
+    SupportedArea.UNIFIED_PROJECT_SELECTOR,
+  ).status;
+  const [projectChangeRequested, setProjectChangeRequested] = React.useState(false);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = React.useState(false);
   const [isDeleting, setIsDeleting] = React.useState(false);
   const [deleteError, setDeleteError] = React.useState<Error>();
 
   const deletePollSettledRef = React.useRef(false);
   const isDeletePollSettled = React.useCallback(() => deletePollSettledRef.current, []);
+
+  const handleApiKeyModalOpen = React.useCallback(() => {
+    if (!unifiedProjectSelectorEnabled || activeProject?.name === namespace) {
+      setIsApiKeyModalOpen(true);
+      return;
+    }
+    setProjectChangeRequested(true);
+  }, [activeProject?.name, namespace, unifiedProjectSelectorEnabled]);
+
+  const handleRemoveClick = React.useCallback(() => {
+    if (!unifiedProjectSelectorEnabled || activeProject?.name === namespace) {
+      setIsDeleteModalOpen(true);
+      return;
+    }
+    setProjectChangeRequested(true);
+  }, [activeProject?.name, namespace, unifiedProjectSelectorEnabled]);
   const hasTrackedDeleteRef = React.useRef(false);
   const trackDeleteRemoved = React.useCallback(
     (properties: NimAccountRemovedProperties) => {
@@ -202,7 +263,7 @@ const NIMSettingsCard: React.FC<NIMSettingsCardProps> = ({ namespace }) => {
       <Button
         variant="tertiary"
         isAriaDisabled={!allowed}
-        onClick={() => setIsApiKeyModalOpen(true)}
+        onClick={handleApiKeyModalOpen}
         data-testid="nim-enable-button"
       >
         Add personal API key
@@ -222,7 +283,7 @@ const NIMSettingsCard: React.FC<NIMSettingsCardProps> = ({ namespace }) => {
             <Button
               variant="tertiary"
               isAriaDisabled={!allowed}
-              onClick={() => setIsDeleteModalOpen(true)}
+              onClick={handleRemoveClick}
               data-testid="nim-remove-button"
             >
               Remove
@@ -240,7 +301,7 @@ const NIMSettingsCard: React.FC<NIMSettingsCardProps> = ({ namespace }) => {
             <Button
               variant="link"
               isAriaDisabled={!allowed}
-              onClick={() => setIsApiKeyModalOpen(true)}
+              onClick={handleApiKeyModalOpen}
               data-testid="nim-replace-key-button"
             >
               Replace key
@@ -289,6 +350,18 @@ const NIMSettingsCard: React.FC<NIMSettingsCardProps> = ({ namespace }) => {
 
   return (
     <>
+      {projectChangeRequested && (
+        <NIMProjectChangeHandler
+          namespace={namespace}
+          activeProjectName={activeProject?.name}
+          activeProjectDisplayName={activeProject?.displayName}
+          onConfirmed={() => {
+            setProjectChangeRequested(false);
+            setIsApiKeyModalOpen(true);
+          }}
+          onCancelled={() => setProjectChangeRequested(false)}
+        />
+      )}
       <Card style={{ maxWidth: '675px' }} data-testid="nim-settings-card">
         <CardHeader>
           <CardTitle>NVIDIA NIM</CardTitle>
