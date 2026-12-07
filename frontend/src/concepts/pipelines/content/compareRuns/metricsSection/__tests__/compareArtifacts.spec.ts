@@ -6,7 +6,10 @@ import {
   PipelineRunKF,
   PipelineTaskKF,
 } from '#~/concepts/pipelines/kfTypes';
-import { compareArtifactsFromTasks } from '#~/concepts/pipelines/content/compareRuns/metricsSection/compareArtifacts';
+import {
+  compareArtifactsFromTasks,
+  tasksWithLinkedOutputArtifacts,
+} from '#~/concepts/pipelines/content/compareRuns/metricsSection/compareArtifacts';
 import { filterCompareArtifacts } from '#~/concepts/pipelines/content/compareRuns/metricsSection/utils';
 import { MetricsType } from '#~/concepts/pipelines/content/compareRuns/metricsSection/const';
 import { generateTableStructure } from '#~/concepts/pipelines/content/compareRuns/metricsSection/scalar/utils';
@@ -149,5 +152,58 @@ describe('compareArtifactsFromTasks', () => {
 
     expect(runA[0]?.id).toBe('run-a:task-a:classification_metrics:shared-roc');
     expect(runB[0]?.id).toBe('run-b:task-b:classification_metrics:shared-roc');
+  });
+
+  it('should use a linked artifact when the output group has none embedded', () => {
+    const html = {
+      artifact_id: 'html-uuid',
+      name: 'html',
+      type: PipelineArtifactTypeKF.HTML,
+      uri: 's3://bucket/page',
+    };
+    const tasks = tasksWithLinkedOutputArtifacts(
+      [
+        task({
+          outputs: {
+            artifacts: [
+              {
+                type: IOTypeKF.OUTPUT,
+                artifact_key: 'metrics',
+                artifacts: [metric('accuracy', 0.91)],
+              },
+              {
+                type: IOTypeKF.OUTPUT,
+                artifact_key: 'html',
+                artifacts: [],
+              },
+            ],
+          },
+        }),
+      ],
+      [
+        {
+          artifact_id: 'html-uuid',
+          run_id: 'run-a',
+          task_id: 'task-1',
+          type: IOTypeKF.OUTPUT,
+          key: 'html',
+        },
+        {
+          artifact_id: 'metrics-link',
+          run_id: 'run-a',
+          task_id: 'task-1',
+          type: IOTypeKF.OUTPUT,
+          key: 'metrics',
+        },
+      ],
+      new Map([['html-uuid', html]]),
+    );
+    const artifacts = compareArtifactsFromTasks(run, tasks);
+
+    expect(artifacts.map((artifact) => artifact.artifact.artifact_id)).toEqual([
+      'accuracy-id',
+      'html-uuid',
+    ]);
+    expect(artifacts[1]?.artifact.type).toBe(PipelineArtifactTypeKF.HTML);
   });
 });

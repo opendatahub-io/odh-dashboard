@@ -71,7 +71,9 @@ const useFetchMarkdownMaps = (
             url = await storageUrl(apiRef.current, artifact.artifact_id, 'RENDER');
           }
         } else if (artifact.type === PipelineArtifactTypeKF.HTML) {
-          url = await storageUrl(apiRef.current, artifact.artifact_id, 'RENDER');
+          url =
+            (await storageUrl(apiRef.current, artifact.artifact_id, 'RENDER')) ??
+            (await storageUrl(apiRef.current, artifact.artifact_id, 'DOWNLOAD'));
         }
 
         if (url === undefined && markdownContent === undefined) {

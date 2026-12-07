@@ -12,6 +12,7 @@ import { ConfusionMatrixConfig } from '#~/concepts/pipelines/content/artifacts/c
 import { buildConfusionMatrixConfig } from '#~/concepts/pipelines/content/artifacts/charts/confusionMatrix/utils';
 import ConfusionMatrix from '#~/concepts/pipelines/content/artifacts/charts/confusionMatrix/ConfusionMatrix';
 import { CompareRunsNoMetrics } from '#~/concepts/pipelines/content/compareRuns/CompareRunsNoMetrics';
+import { confusionMatrixValue } from '#~/concepts/pipelines/content/pipelinesDetails/pipelineRun/artifacts/classificationMetadata';
 import { isConfusionMatrix } from './utils';
 import { ConfusionMatrixConfigAndTitle } from './types';
 
@@ -42,7 +43,9 @@ const ConfusionMatrixCompare: React.FC<ConfusionMatrixCompareProps> = ({
         configMap: Record<string, { title: string; config: ConfusionMatrixConfig }[]>;
       }>(
         (acc, compareArtifact) => {
-          const confusionMatrixData = compareArtifact.artifact.metadata?.confusionMatrix;
+          const confusionMatrixData = confusionMatrixValue(
+            compareArtifact.artifact.metadata?.confusionMatrix,
+          );
           if (isConfusionMatrix(confusionMatrixData)) {
             const runId = compareArtifact.run.run_id;
             const metric = {

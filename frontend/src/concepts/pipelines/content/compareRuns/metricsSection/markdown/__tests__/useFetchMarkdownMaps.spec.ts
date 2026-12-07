@@ -110,6 +110,26 @@ describe('useFetchMarkdownMaps', () => {
     );
   });
 
+  it('should iframe HTML from the download URL when render has none', async () => {
+    mockGetArtifact.mockImplementation((_opts: unknown, _artifactId: string, view?: string) =>
+      Promise.resolve(
+        view === 'DOWNLOAD' ? { download_url: 'https://storage.example/page.html' } : {},
+      ),
+    );
+
+    const renderResult = testHook(useFetchMarkdownMaps)(
+      documents(PipelineArtifactTypeKF.HTML, 's3://bucket/page'),
+    );
+    await waitForConfigs(renderResult);
+
+    expect(mockGetArtifact).toHaveBeenCalledWith(expect.anything(), 'art-1', 'RENDER');
+    expect(mockGetArtifact).toHaveBeenCalledWith(expect.anything(), 'art-1', 'DOWNLOAD');
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(renderResult.result.current.configMap['run-a'][0]?.config).toBe(
+      'https://storage.example/page.html',
+    );
+  });
+
   it('should omit the artifact when storage returns no URL', async () => {
     mockGetArtifact.mockResolvedValue({});
 

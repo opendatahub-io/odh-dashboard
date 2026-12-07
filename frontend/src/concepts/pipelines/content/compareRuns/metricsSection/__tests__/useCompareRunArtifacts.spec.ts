@@ -15,6 +15,7 @@ const run = (runId: string): PipelineRunKF =>
 describe('useCompareRunArtifacts', () => {
   const mockListTasks = jest.fn();
   const mockListArtifactTasks = jest.fn();
+  const mockGetArtifactResource = jest.fn();
   const mockUsePipelinesAPI = jest.mocked(usePipelinesAPI);
 
   beforeEach(() => {
@@ -22,7 +23,8 @@ describe('useCompareRunArtifacts', () => {
     const api = {
       listTasks: mockListTasks,
       listArtifactTasks: mockListArtifactTasks,
-    } satisfies Pick<PipelineAPIs, 'listTasks' | 'listArtifactTasks'>;
+      getArtifactResource: mockGetArtifactResource,
+    } satisfies Pick<PipelineAPIs, 'listTasks' | 'listArtifactTasks' | 'getArtifactResource'>;
     mockUsePipelinesAPI.mockReturnValue({
       api,
     } as unknown as ReturnType<typeof usePipelinesAPI>);
@@ -33,6 +35,7 @@ describe('useCompareRunArtifacts', () => {
     expect(renderResult).hookToStrictEqual(standardUseFetchState([]));
     expect(mockListTasks).not.toHaveBeenCalled();
     expect(mockListArtifactTasks).not.toHaveBeenCalled();
+    expect(mockGetArtifactResource).not.toHaveBeenCalled();
   });
 
   it('should load tasks per run without listing artifact tasks', async () => {
@@ -69,11 +72,66 @@ describe('useCompareRunArtifacts', () => {
 
     expect(mockListTasks).toHaveBeenCalledTimes(2);
     expect(mockListArtifactTasks).not.toHaveBeenCalled();
+    expect(mockGetArtifactResource).not.toHaveBeenCalled();
     expect(renderResult.result.current[0].map((item) => item.run.run_id)).toEqual([
       'run-a',
       'run-b',
     ]);
     expect(renderResult.result.current[0][0]?.artifacts[0]?.artifact.metadata?.accuracy).toBe(0.91);
     expect(renderResult.result.current[0][1]?.artifacts[0]?.artifact.metadata?.accuracy).toBe(0.72);
+  });
+
+  it('should load a linked artifact when ListTasks returns an empty output group', async () => {
+    mockListTasks.mockResolvedValue({
+      tasks: [
+        {
+          name: 'write-html',
+          task_id: 'task-1',
+          run_id: 'run-a',
+          outputs: {
+            artifacts: [
+              {
+                type: IOTypeKF.OUTPUT,
+                artifact_key: 'html',
+                artifacts: [],
+              },
+            ],
+          },
+        },
+      ],
+    });
+    mockListArtifactTasks.mockResolvedValue({
+      artifact_tasks: [
+        {
+          artifact_id: 'html-uuid',
+          run_id: 'run-a',
+          task_id: 'task-1',
+          type: IOTypeKF.OUTPUT,
+          key: 'html',
+        },
+      ],
+    });
+    mockGetArtifactResource.mockResolvedValue({
+      artifact_id: 'html-uuid',
+      name: 'html',
+      type: PipelineArtifactTypeKF.HTML,
+      uri: 's3://bucket/page',
+    });
+
+    const renderResult = testHook(useCompareRunArtifacts)([run('run-a')]);
+    await renderResult.waitForNextUpdate();
+
+    expect(mockListArtifactTasks).toHaveBeenCalledWith(expect.anything(), {
+      runIds: ['run-a'],
+      pageSize: 100,
+      pageToken: undefined,
+    });
+    expect(mockGetArtifactResource).toHaveBeenCalledWith(expect.anything(), 'html-uuid');
+    expect(renderResult.result.current[0][0]?.artifacts[0]?.artifact).toEqual(
+      expect.objectContaining({
+        artifact_id: 'html-uuid',
+        type: PipelineArtifactTypeKF.HTML,
+      }),
+    );
   });
 });

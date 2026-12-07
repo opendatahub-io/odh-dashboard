@@ -11,9 +11,10 @@ import {
 } from '#~/concepts/pipelines/content/compareRuns/metricsSection/utils';
 import { CompareRunsEmptyState } from '#~/concepts/pipelines/content/compareRuns/CompareRunsEmptyState';
 import { CompareRunsNoMetrics } from '#~/concepts/pipelines/content/compareRuns/CompareRunsNoMetrics';
+import { confidenceMetricsValue } from '#~/concepts/pipelines/content/pipelinesDetails/pipelineRun/artifacts/classificationMetadata';
 import RocCurveTable from './RocCurveTable';
 import { RocArtifactConfig } from './types';
-import { isConfidenceMetric, buildRocCurveConfig } from './utils';
+import { buildRocCurveConfig } from './utils';
 
 type RocCurveCompareProps = {
   runArtifacts?: CompareRunArtifacts[];
@@ -31,11 +32,10 @@ const RocCurveCompare: React.FC<RocCurveCompareProps> = ({ runArtifacts, isLoade
     }
 
     return flattenCompareArtifacts(runArtifacts).flatMap((artifact, index) => {
-      const confidenceMetrics = artifact.artifact.metadata?.confidenceMetrics;
-      if (
-        !Array.isArray(confidenceMetrics) ||
-        !confidenceMetrics.every((metric) => isConfidenceMetric(metric))
-      ) {
+      const confidenceMetrics = confidenceMetricsValue(
+        artifact.artifact.metadata?.confidenceMetrics,
+      );
+      if (!confidenceMetrics) {
         return [];
       }
       return [{ artifact, config: buildRocCurveConfig(confidenceMetrics, index) }];

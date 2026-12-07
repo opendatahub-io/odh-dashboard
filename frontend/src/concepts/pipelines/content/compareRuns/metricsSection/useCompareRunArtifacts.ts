@@ -6,9 +6,15 @@ import useFetchState, {
 import { K8sAPIOptions } from '#~/k8sTypes';
 import { usePipelinesAPI } from '#~/concepts/pipelines/context';
 import { PipelineAPIs } from '#~/concepts/pipelines/types';
-import { PipelineRunKF } from '#~/concepts/pipelines/kfTypes';
+import { ArtifactKF, PipelineRunKF } from '#~/concepts/pipelines/kfTypes';
+import { listArtifactTasksForRuns } from '#~/concepts/pipelines/apiHooks/useArtifactsForPipelineRun';
 import { listAllTasks } from '#~/concepts/pipelines/apiHooks/useTasksForPipelineRun';
-import { compareArtifactsFromTasks } from './compareArtifacts';
+import {
+  compareArtifactsFromTasks,
+  linkedOutputArtifactIds,
+  runHasEmptyOutputGroup,
+  tasksWithLinkedOutputArtifacts,
+} from './compareArtifacts';
 import { CompareRunArtifacts } from './types';
 
 export const loadCompareRunArtifacts = async (
@@ -23,10 +29,26 @@ export const loadCompareRunArtifacts = async (
   const runIds = selected.map((run) => run.run_id);
 
   const tasksByRun = await Promise.all(runIds.map((runId) => listAllTasks(api, opts, runId)));
+  const runIdsNeedingLinks = selected.flatMap((run, index) =>
+    runHasEmptyOutputGroup(tasksByRun[index] ?? []) ? [run.run_id] : [],
+  );
+  const links =
+    runIdsNeedingLinks.length > 0
+      ? await listArtifactTasksForRuns(api, opts, runIdsNeedingLinks)
+      : [];
+  const artifactsById = new Map<string, ArtifactKF>();
+  await Promise.all(
+    linkedOutputArtifactIds(tasksByRun.flat(), links).map(async (artifactId) => {
+      artifactsById.set(artifactId, await api.getArtifactResource(opts, artifactId));
+    }),
+  );
 
   return selected.map((run, index) => ({
     run,
-    artifacts: compareArtifactsFromTasks(run, tasksByRun[index] ?? []),
+    artifacts: compareArtifactsFromTasks(
+      run,
+      tasksWithLinkedOutputArtifacts(tasksByRun[index] ?? [], links, artifactsById),
+    ),
   }));
 };
 
