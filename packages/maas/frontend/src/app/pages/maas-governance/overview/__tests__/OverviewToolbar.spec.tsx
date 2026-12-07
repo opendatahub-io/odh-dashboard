@@ -129,4 +129,15 @@ describe('OverviewToolbar', () => {
     const option = await screen.findByRole('option', { name: /granite a/i });
     expect(option).toHaveTextContent('Granite A');
   });
+
+  it('should keep a registered label and search a conflicting reference label as an alias', async () => {
+    renderToolbar([modelRow('maas-models', 'Granite A')], [groupRow('Custom Granite')]);
+
+    const combobox = await selectModelFilter(user);
+    expect(await screen.findByRole('option', { name: 'Granite A' })).toBeInTheDocument();
+
+    await user.type(combobox, 'Custom Granite');
+
+    expect(await screen.findByRole('option', { name: 'Granite A' })).toBeInTheDocument();
+  });
 });

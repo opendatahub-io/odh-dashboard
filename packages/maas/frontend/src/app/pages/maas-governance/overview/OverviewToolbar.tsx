@@ -40,19 +40,34 @@ const OverviewToolbar: React.FC<OverviewToolbarProps> = ({
       // Keyed by `${name}/${namespace}`: the same model name can be registered in
       // multiple projects, and each project's option keeps its own display label
       const modelLabels = new Map<string, string>();
+      // Reference labels that cannot become the option label stay searchable
+      const modelLabelAliases = new Map<string, Set<string>>();
       // Descriptions from every registration stay searchable even though the
       // option's value is the model name and its label is one display name
-      const modelDescriptions = new Map<string, string[]>();
+      const modelDescriptions = new Map<string, Set<string>>();
       const addModelDescription = (name: string, description?: string) => {
         if (description) {
-          modelDescriptions.set(name, [...(modelDescriptions.get(name) ?? []), description]);
+          const descriptions = modelDescriptions.get(name) ?? new Set<string>();
+          descriptions.add(description);
+          modelDescriptions.set(name, descriptions);
         }
       };
-      // A reference without a display name never overwrites a label already known
-      // for that model (e.g. a registered model's friendly label)
+      // A registered model's label wins over a reference's label; a reference
+      // without a display name never overwrites a label already known
       const setModelLabel = (key: string, name: string, displayName?: string) => {
-        if (displayName || !modelLabels.has(key)) {
-          modelLabels.set(key, displayName ?? modelLabels.get(key) ?? name);
+        if (!displayName) {
+          if (!modelLabels.has(key)) {
+            modelLabels.set(key, name);
+          }
+          return;
+        }
+        const label = modelLabels.get(key);
+        if (label === undefined) {
+          modelLabels.set(key, displayName);
+        } else if (label !== displayName) {
+          const aliases = modelLabelAliases.get(key) ?? new Set<string>();
+          aliases.add(displayName);
+          modelLabelAliases.set(key, aliases);
         }
       };
       const projectLabels = new Map<string, string>();
@@ -98,6 +113,13 @@ const OverviewToolbar: React.FC<OverviewToolbarProps> = ({
       // project that registered it; same-name registrations collapse into one
       // option whose label is the first label seen, with every other
       // registration label kept as a search alias so each stays discoverable
+      const withSearchAlias = (
+        option: TypeaheadFilterOption,
+        alias: string,
+      ): TypeaheadFilterOption =>
+        alias === option.content || option.searchAliases?.includes(alias)
+          ? option
+          : { ...option, searchAliases: [...(option.searchAliases ?? []), alias] };
       const toModelOptions = (): TypeaheadFilterOption[] => {
         const optionsByName = new Map<string, TypeaheadFilterOption>();
         modelLabels.forEach((label, key) => {
@@ -105,20 +127,22 @@ const OverviewToolbar: React.FC<OverviewToolbarProps> = ({
           const existing = optionsByName.get(name);
           if (!existing) {
             optionsByName.set(name, { value: name, content: label });
-          } else if (label !== existing.content) {
-            existing.searchAliases = [...(existing.searchAliases ?? []), label];
+          } else {
+            optionsByName.set(name, withSearchAlias(existing, label));
+          }
+        });
+        modelLabelAliases.forEach((aliases, key) => {
+          const name = key.slice(0, key.lastIndexOf('/'));
+          const option = optionsByName.get(name);
+          if (option) {
+            optionsByName.set(name, Array.from(aliases).reduce(withSearchAlias, option));
           }
         });
         modelDescriptions.forEach((descriptions, name) => {
           const option = optionsByName.get(name);
-          if (!option) {
-            return;
+          if (option) {
+            optionsByName.set(name, Array.from(descriptions).reduce(withSearchAlias, option));
           }
-          descriptions.forEach((description) => {
-            if (description !== option.content && !option.searchAliases?.includes(description)) {
-              option.searchAliases = [...(option.searchAliases ?? []), description];
-            }
-          });
         });
         return Array.from(optionsByName.values())
           .toSorted((a, b) => String(a.content).localeCompare(String(b.content)))
