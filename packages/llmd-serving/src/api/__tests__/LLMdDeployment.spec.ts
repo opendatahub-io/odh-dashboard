@@ -132,7 +132,9 @@ describe('deleteDeployment', () => {
       },
     });
 
-    await expect(deleteDeployment(deployment)).rejects.toBe(unavailable);
+    await expect(deleteDeployment(deployment)).rejects.toThrow(
+      `Model deletion was accepted, but configuration cleanup failed. ${unavailable.message}`,
+    );
     expect(remainingConfigs).toEqual(new Set([topology]));
     await expect(deleteDeployment(deployment)).resolves.toBeUndefined();
     expect(remainingConfigs.size).toBe(0);
@@ -155,7 +157,7 @@ describe('deleteDeployment', () => {
     expect(mockK8sDeleteResource).toHaveBeenCalledWith(
       expect.objectContaining({
         model: LLMInferenceServiceModel,
-        queryOptions: { name: DEPLOYMENT_NAME, ns: NAMESPACE },
+        queryOptions: expect.objectContaining({ name: DEPLOYMENT_NAME, ns: NAMESPACE }),
       }),
     );
   });
@@ -212,6 +214,52 @@ describe('deleteDeployment', () => {
     expect(deletedNames(LLMInferenceServiceConfigModel)).toEqual([DEPLOYMENT_NAME]);
   });
 
+  it('should dry-run all copied configurations and avoid deleting the model if one is denied', async () => {
+    const deployment = makeDeployment({
+      baseRefs: [{ name: DEPLOYMENT_NAME }],
+      annotations: { [TOPOLOGY_CONFIG_REF_ANNOTATION]: 'topology-config' },
+    });
+    mockK8sDeleteResource
+      .mockResolvedValueOnce({ kind: 'Status', status: 'Success' })
+      .mockRejectedValueOnce(k8sStatusError(403));
+
+    await expect(deleteDeployment(deployment, { preflightRelatedResources: true })).rejects.toThrow(
+      'Configuration deletion dry run failed.',
+    );
+    expect(deletedNames(LLMInferenceServiceConfigModel)).toEqual([
+      DEPLOYMENT_NAME,
+      'topology-config',
+    ]);
+    for (const [options] of mockK8sDeleteResource.mock.calls) {
+      expect(options.queryOptions?.queryParams).toEqual(expect.objectContaining({ dryRun: 'All' }));
+    }
+    expect(deletedNames(LLMInferenceServiceModel)).toEqual([]);
+  });
+
+  it('should preflight the config once before deleting the model and the config', async () => {
+    await deleteDeployment(makeDeployment({ baseRefs: [{ name: DEPLOYMENT_NAME }] }), {
+      preflightRelatedResources: true,
+    });
+    expect(
+      mockK8sDeleteResource.mock.calls.map(([options]) => [
+        options.model.plural,
+        options.queryOptions?.queryParams?.dryRun,
+      ]),
+    ).toEqual([
+      [LLMInferenceServiceConfigModel.plural, 'All'],
+      [LLMInferenceServiceModel.plural, undefined],
+      [LLMInferenceServiceConfigModel.plural, undefined],
+    ]);
+  });
+
+  it('should leave the configurations in place if Kubernetes rejects the model deletion', async () => {
+    mockK8sDeleteResource.mockRejectedValueOnce(k8sStatusError(403));
+    await expect(
+      deleteDeployment(makeDeployment({ baseRefs: [{ name: DEPLOYMENT_NAME }] })),
+    ).rejects.toBeInstanceOf(K8sStatusError);
+    expect(deletedNames(LLMInferenceServiceConfigModel)).toEqual([]);
+  });
+
   it('should delete the local accelerator config copy named by the annotation', async () => {
     const localConfigName = `${DEPLOYMENT_NAME}-rocm`;
     await deleteDeployment(
@@ -266,6 +314,6 @@ describe('deleteDeployment', () => {
           annotations: { [TOPOLOGY_CONFIG_REF_ANNOTATION]: localConfigName },
         }),
       ),
-    ).rejects.toBeInstanceOf(K8sStatusError);
+    ).rejects.toThrow('Model deletion was accepted, but configuration cleanup failed.');
   });
 });

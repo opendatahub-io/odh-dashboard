@@ -2,6 +2,7 @@ import * as React from 'react';
 import { z } from 'zod';
 import {
   Alert,
+  AlertActionLink,
   Flex,
   FlexItem,
   FormGroup,
@@ -99,6 +100,7 @@ type ModelServerTemplateSelectFieldProps = {
   helperText?: string;
   isLoading?: boolean;
   loadError?: Error;
+  onRetry?: () => void;
 };
 
 const ModelServerTemplateSelectField: React.FC<ModelServerTemplateSelectFieldProps> = ({
@@ -108,6 +110,7 @@ const ModelServerTemplateSelectField: React.FC<ModelServerTemplateSelectFieldPro
   helperText,
   isLoading,
   loadError,
+  onRetry,
 }) => {
   const { data, setData, options } = modelServerState;
   const [searchServer, setSearchServer] = React.useState('');
@@ -258,7 +261,12 @@ const ModelServerTemplateSelectField: React.FC<ModelServerTemplateSelectFieldPro
         </FormHelperText>
       )}
       {loadError && (
-        <Alert isInline variant="danger" title={`Unable to load ${label.toLowerCase()}s`} />
+        <Alert
+          isInline
+          variant="danger"
+          title={`Unable to load ${label.toLowerCase()}s`}
+          actionLinks={onRetry && <AlertActionLink onClick={onRetry}>Retry</AlertActionLink>}
+        />
       )}
       {showSkeleton && <Skeleton screenreaderText={`Loading ${label.toLowerCase()}s`} />}
       {showSelector && isEditing && (

@@ -1,3 +1,4 @@
+import { groupVersionKind } from '@odh-dashboard/k8s-core/api/k8sUtils';
 import type {
   DeploymentCondition,
   DeploymentStatus,
@@ -11,12 +12,11 @@ import {
 import { k8sPatchResource } from '@openshift/dynamic-plugin-sdk-utils';
 import type { K8sAPIOptions, K8sWatchResult, PodKind } from '@odh-dashboard/k8s-core';
 import { PodModel } from '@odh-dashboard/k8s-core/api/models';
-import { groupVersionKind } from '@odh-dashboard/k8s-core/api/k8sUtils';
-import useK8sWatchResourceList from '@odh-dashboard/ui-core/hooks/useK8sWatchResourceList';
 import { getModelDeploymentStoppedStates } from '@odh-dashboard/model-serving/utils';
 import { getKueueSchedulingSubStep } from '@odh-dashboard/ui-core/kueue/statusInfo';
 import { KUEUE_STATUSES_PAST_ADMISSION } from '@odh-dashboard/k8s-core/kueue/types';
 import type { KueueWorkloadStatusWithMessage } from '@odh-dashboard/k8s-core/kueue/types';
+import useK8sWatchResourceList from '@odh-dashboard/ui-core/hooks/useK8sWatchResourceList';
 import {
   LLMdDeployment,
   LLMInferenceServiceKind,
@@ -34,14 +34,9 @@ export const useLLMInferenceServicePods = (
   const result = useK8sWatchResourceList<PodKind[]>(
     enabled
       ? {
-          isList: true,
           groupVersionKind: groupVersionKind(PodModel),
           namespace,
-          selector: {
-            matchLabels: {
-              'app.kubernetes.io/part-of': 'llminferenceservice',
-            },
-          },
+          selector: { matchLabels: { 'app.kubernetes.io/part-of': 'llminferenceservice' } },
         }
       : null,
     PodModel,
@@ -197,22 +192,25 @@ export const getLLMdDeploymentConditions = (
 
 export const getLLMdDeploymentStatus = (
   inferenceService: LLMInferenceServiceKind,
-  deploymentPods: PodKind[],
+  deploymentPods: PodKind[] | undefined,
   kueueStatus?: KueueWorkloadStatusWithMessage | null,
 ): DeploymentStatus => {
-  const deploymentPod = deploymentPods.length > 0 ? deploymentPods[0] : undefined;
+  const deploymentPod = deploymentPods?.[0];
 
   const modelPodStatus = deploymentPod ? checkModelPodStatus(deploymentPod) : undefined;
 
   const state = getLLMInferenceServiceModelState(inferenceService, modelPodStatus);
   const message = getLLMInferenceServiceStatusMessage(inferenceService, modelPodStatus);
 
-  const stoppedStates = getModelDeploymentStoppedStates(
-    state,
-    inferenceService.metadata.annotations,
-    deploymentPod,
-    kueueStatus,
-  );
+  // Only a successful Pod list can confirm that the workload is gone.
+  const stoppedStates =
+    deploymentPods &&
+    getModelDeploymentStoppedStates(
+      state,
+      inferenceService.metadata.annotations,
+      deploymentPod,
+      kueueStatus,
+    );
 
   const conditions = getLLMdDeploymentConditions(inferenceService, kueueStatus);
 

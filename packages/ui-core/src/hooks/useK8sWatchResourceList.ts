@@ -7,6 +7,7 @@ import {
   useK8sWatchResource,
 } from '@openshift/dynamic-plugin-sdk-utils';
 import { isK8sStatus, K8sStatusError, type K8sWatchResult } from '@odh-dashboard/k8s-core';
+import { useDeepCompareMemoize } from './useDeepCompareMemoize';
 import {
   getWatchLeaseKey,
   supportsWatch,
@@ -15,6 +16,20 @@ import {
   type K8sWatchOptions,
   type WatchLeaseRequest,
 } from '../watch/watchLeaseRegistry';
+
+export type K8sListWatchAdapter = {
+  supports: (model: K8sModelCommon, resource: WatchK8sResource) => boolean;
+  watch: (
+    model: K8sModelCommon,
+    resource: WatchK8sResource,
+    signal: AbortSignal,
+    onChange: (result: K8sWatchResult<K8sResourceCommon[]>) => void,
+  ) => Promise<void>;
+  generation?: number;
+};
+
+export const K8sListWatchContext = React.createContext<K8sListWatchAdapter | undefined>(undefined);
+const empty: K8sResourceCommon[] = [];
 
 // The SDK can return undefined while discovery is pending or when no model matches.
 const useOptionalK8sModel: (
@@ -57,16 +72,7 @@ const useK8sWatchResourceListRaw = <T extends K8sResourceCommon[]>(
   return [React.useMemo(() => data ?? [], [data]), loaded, loadError];
 };
 
-/**
- * Watches a Kubernetes resource list and normalizes Kubernetes status responses to errors.
- * Reuses watches across remounts when a SharedWatchProvider retains them.
- *
- * @param resource - Resource watch configuration, or `null` to disable the watch.
- * @param initModel - Optional Kubernetes model used by the SDK watch.
- * @param options - Optional WebSocket and request options passed to the SDK watch.
- * @returns Watched list data (empty before data arrives), its loaded state, and any load error.
- */
-const useK8sWatchResourceList = <T extends K8sResourceCommon[]>(
+const useK8sWatchResourceListWithRetention = <T extends K8sResourceCommon[]>(
   resource: WatchK8sResource | null,
   initModel?: K8sModelCommon,
   options?: K8sWatchOptions,
@@ -162,6 +168,80 @@ const useK8sWatchResourceList = <T extends K8sResourceCommon[]>(
 
   return [data, !waitingForHandoff && loaded, error];
 };
+
+/**
+ * Watches a Kubernetes resource list using the host adapter when it supports the request.
+ * SDK watches normalize Kubernetes status responses and can be retained by SharedWatchProvider.
+ *
+ * @param resource - Resource watch configuration, or `null` to disable the watch.
+ * @param initModel - Optional Kubernetes model used by the watch.
+ * @param options - An abort signal is supported by either transport. Other options use the SDK.
+ * @returns Watched list data (empty before data arrives), its loaded state, and any load error.
+ */
+function useK8sWatchResourceList<T extends K8sResourceCommon[]>(
+  resource: WatchK8sResource | null,
+  initModel?: K8sModelCommon,
+  options?: K8sWatchOptions,
+): K8sWatchResult<T>;
+function useK8sWatchResourceList(
+  resource: WatchK8sResource | null,
+  initModel?: K8sModelCommon,
+  options?: K8sWatchOptions,
+): K8sWatchResult<K8sResourceCommon[]> {
+  const adapter = React.useContext(K8sListWatchContext);
+  // The host adapter supports cancellation. Keep other request options on the SDK transport.
+  const hasUnsupportedHostOptions =
+    options && Object.keys(options).some((option) => option !== 'signal');
+  const hostWatch =
+    adapter &&
+    resource &&
+    initModel &&
+    !hasUnsupportedHostOptions &&
+    adapter.supports(initModel, resource)
+      ? adapter
+      : undefined;
+  const target = useDeepCompareMemoize({ resource, model: initModel });
+  const signal = options?.signal;
+  const request = React.useMemo(() => ({ target, hostWatch, signal }), [target, hostWatch, signal]);
+  const [hostState, setHostState] = React.useState<{
+    request: typeof request;
+    result: K8sWatchResult<K8sResourceCommon[]>;
+  }>();
+
+  React.useEffect(() => {
+    const {
+      target: { resource: watchResource, model },
+      hostWatch: transport,
+      signal: parent,
+    } = request;
+    if (!transport || !watchResource || !model || parent?.aborted) {
+      return undefined;
+    }
+    const controller = new AbortController();
+    const abort = () => controller.abort(parent?.reason);
+    parent?.addEventListener('abort', abort, { once: true });
+    void transport.watch(model, watchResource, controller.signal, (result) => {
+      if (!controller.signal.aborted) {
+        setHostState({ request, result });
+      }
+    });
+    return () => {
+      parent?.removeEventListener('abort', abort);
+      controller.abort();
+    };
+  }, [request]);
+
+  // Host watches do not participate in the SDK lease registry.
+  const sdkResult = useK8sWatchResourceListWithRetention(
+    hostWatch ? null : resource,
+    initModel,
+    options,
+  );
+  if (hostWatch) {
+    return hostState?.request === request ? hostState.result : [empty, false, undefined];
+  }
+  return sdkResult;
+}
 
 export { useK8sWatchResourceListRaw };
 export type { K8sWatchOptions };

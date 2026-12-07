@@ -355,16 +355,23 @@ describe('AcceleratorConfigFieldComponent edit configRef resolution', () => {
 
   it('should show only a known saved selection if discovery fails on edit', () => {
     const onChange = jest.fn();
+    const refresh = jest.fn();
     const props = {
       id: 'accelerator-config',
       onChange,
       isEditing: true,
-      externalData: { data: { configs: [] }, loaded: false, loadError: new Error('Forbidden') },
+      externalData: {
+        data: { configs: [], refresh },
+        loaded: false,
+        loadError: new Error('Forbidden'),
+      },
     };
     const { rerender } = render(
       <AcceleratorConfigFieldComponent {...props} value={{ configRef: 'rocm' }} />,
     );
     expect(screen.getByText('Unable to load accelerator configurations')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(refresh).toHaveBeenCalledTimes(1);
     expect(
       screen.queryByTestId('serving-runtime-template-selection-toggle'),
     ).not.toBeInTheDocument();

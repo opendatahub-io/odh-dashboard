@@ -1,6 +1,6 @@
 # RHAII Local Development Environment
 
-Run the RHAII dashboard against a local [Kind](https://kind.sigs.k8s.io/) cluster with [Tilt](https://tilt.dev/) for live rebuilds. The stack includes KServe, LLMInferenceService controllers, and a demo InferenceService so model serving works end to end.
+Run the RHAII dashboard against a local [Kind](https://kind.sigs.k8s.io/) cluster with [Tilt](https://tilt.dev/) for live rebuilds. The stack includes KServe, LLMInferenceService controllers, and a demo LLMInferenceService so model serving works end to end.
 
 ## Prerequisites
 
