@@ -119,7 +119,6 @@ type EnvConfig struct {
 	// Multiple entries are comma-separated. Unset (the default) changes nothing.
 	GuardrailsDialMap map[string]string
 
-
 	// ─── DEPRECATED ─────────────────────────────────────────────
 	// The following fields are deprecated and maintained for backward compatibility
 	// Use DeploymentMode instead

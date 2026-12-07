@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
-	"crypto/x509"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -247,7 +246,6 @@ func (e *GuardrailUpstreamError) Error() string {
 	return e.Detail
 }
 
-
 // guardrailTransport builds the HTTP transport for guardrail test calls. The
 // dialMap is a local-development override: it redirects TCP connections to a
 // guardrail service hostname (typically an `oc port-forward` listener) while
@@ -297,33 +295,6 @@ func validateGuardrailEndpoint(endpoint string) error {
 	hostname := parsed.Hostname()
 	if !strings.HasSuffix(hostname, ".svc") && !strings.HasSuffix(hostname, ".svc.cluster.local") {
 		return fmt.Errorf("deployment endpoint %q is not an in-cluster service URL", endpoint)
-	}
-	return nil
-}
-
-// guardrailTLSConfig builds the TLS configuration trusting the CA that signs
-// the guardrail service certificate. The operator creates a per-deployment
-// CA bundle ConfigMap (<name>-ca-bundle); the namespace-synced
-// openshift-service-ca.crt ConfigMap is the fallback. When neither is
-// readable, nil is returned and the system pool is used.
-func (r *GuardrailsRepository) guardrailTLSConfig(client k8s.KubernetesClientInterface, ctx context.Context, namespace, name string) *tls.Config {
-	configMapNames := []string{
-		fmt.Sprintf("%s-ca-bundle", name),
-		constants.ServiceCAConfigMapFallback,
-	}
-	for _, configMapName := range configMapNames {
-		configMap, err := client.GetConfigMap(ctx, namespace, configMapName)
-		if err != nil {
-			continue
-		}
-		pemBytes, ok := configMap.Data[constants.ServiceCAConfigMapKey]
-		if !ok {
-			continue
-		}
-		pool := x509.NewCertPool()
-		if pool.AppendCertsFromPEM([]byte(pemBytes)) {
-			return &tls.Config{RootCAs: pool}
-		}
 	}
 	return nil
 }

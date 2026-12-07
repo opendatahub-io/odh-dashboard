@@ -60,7 +60,7 @@ type fakeGuardrailsClient struct {
 	// configuration reads pass the new pre-checks. Tests asserting the
 	// denial paths set this.
 	denyGetConfigMapReviews bool
-	allowCreate     bool
+	allowCreate             bool
 
 	createdConfigMaps          []corev1.ConfigMap
 	createdNemoGuardrails      []unstructured.Unstructured

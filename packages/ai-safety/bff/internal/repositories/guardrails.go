@@ -2,8 +2,8 @@ package repositories
 
 import (
 	"context"
-	"errors"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"regexp"
@@ -1652,9 +1652,9 @@ func (r *GuardrailsRepository) AttachConfigurationToServer(
 			for _, configMapRef := range entry.ConfigMaps {
 				if configMapRef == request.ConfigurationName {
 					return nil, &ConfigurationAlreadyHostedError{
-						Server:          serverName,
+						Server:            serverName,
 						ConfigurationName: request.ConfigurationName,
-						ConfigID:        entry.Name,
+						ConfigID:          entry.Name,
 					}
 				}
 			}
@@ -1825,9 +1825,9 @@ func (e *ConfigIDExistsError) Error() string {
 // ConfigMap referenced by several entries as ambiguous, so an alias
 // would create state the editor cannot save.
 type ConfigurationAlreadyHostedError struct {
-	Server           string
+	Server            string
 	ConfigurationName string
-	ConfigID         string
+	ConfigID          string
 }
 
 func (e *ConfigurationAlreadyHostedError) Error() string {

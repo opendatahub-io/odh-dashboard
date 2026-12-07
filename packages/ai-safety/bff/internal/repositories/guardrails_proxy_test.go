@@ -26,8 +26,8 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/yaml"
 )
 
@@ -476,9 +476,6 @@ func TestMainModelNameFromConfig(t *testing.T) {
 	assert.Equal(t, "", mainModelNameFromConfig("\tinvalid: ["))
 }
 
-
-
-
 // routeCAPool builds a CA pool trusting the given PEM certificate — the
 // test servers' serving certificates play the router's role.
 func routeCAPool(caPEM string) *x509.CertPool {
@@ -639,7 +636,7 @@ func TestTestServerConfigChecksOnlyWithoutModel(t *testing.T) {
 	}}
 	client := &fakeGuardrailsClient{
 		nemoGuardrails: []unstructured.Unstructured{cr},
-			routes:            []unstructured.Unstructured{testRoute("test-ns", "my-checks-guardrail", "my-checks-guardrail.test-ns.svc.cluster.local")},
+		routes:         []unstructured.Unstructured{testRoute("test-ns", "my-checks-guardrail", "my-checks-guardrail.test-ns.svc.cluster.local")},
 		configMaps: []corev1.ConfigMap{
 			{
 				ObjectMeta: metav1.ObjectMeta{Namespace: "test-ns", Name: "guardrail-my-checks-guardrail"},
@@ -714,7 +711,7 @@ func TestTestServerConfigModelNameRequiredWhenEnvWired(t *testing.T) {
 	}}
 	client := &fakeGuardrailsClient{
 		nemoGuardrails: []unstructured.Unstructured{cr},
-			routes:            []unstructured.Unstructured{testRoute("test-ns", "my-envwired-guardrail", "my-envwired-guardrail.test-ns.svc.cluster.local")},
+		routes:         []unstructured.Unstructured{testRoute("test-ns", "my-envwired-guardrail", "my-envwired-guardrail.test-ns.svc.cluster.local")},
 		configMaps: []corev1.ConfigMap{
 			{
 				ObjectMeta: metav1.ObjectMeta{Namespace: "test-ns", Name: "guardrail-my-envwired-guardrail"},
@@ -773,7 +770,7 @@ func TestTestServerConfigSelfCheckRailsRequireModel(t *testing.T) {
 	}}
 	client := &fakeGuardrailsClient{
 		nemoGuardrails: []unstructured.Unstructured{cr},
-			routes:            []unstructured.Unstructured{testRoute("test-ns", "my-selfcheck-guardrail", "my-selfcheck-guardrail.test-ns.svc.cluster.local")},
+		routes:         []unstructured.Unstructured{testRoute("test-ns", "my-selfcheck-guardrail", "my-selfcheck-guardrail.test-ns.svc.cluster.local")},
 		configMaps: []corev1.ConfigMap{
 			{
 				ObjectMeta: metav1.ObjectMeta{Namespace: "test-ns", Name: "guardrail-my-selfcheck-guardrail"},
@@ -836,7 +833,7 @@ func TestTestServerConfigUnreadableSourceFailsClosed(t *testing.T) {
 	}}
 	client := &fakeGuardrailsClient{
 		nemoGuardrails: []unstructured.Unstructured{cr},
-			routes:            []unstructured.Unstructured{testRoute("test-ns", "my-unreadable-guardrail", "my-unreadable-guardrail.test-ns.svc.cluster.local")},
+		routes:         []unstructured.Unstructured{testRoute("test-ns", "my-unreadable-guardrail", "my-unreadable-guardrail.test-ns.svc.cluster.local")},
 		configMaps: []corev1.ConfigMap{
 			// The per-deployment CA bundle ConfigMap trusting the test
 			// server's serving certificate.
@@ -926,7 +923,7 @@ func TestTestServerConfigAnnotatedModelNameResolves(t *testing.T) {
 	}}
 	client := &fakeGuardrailsClient{
 		nemoGuardrails: []unstructured.Unstructured{cr},
-			routes:            []unstructured.Unstructured{testRoute("test-ns", "my-annotated-guardrail", "my-annotated-guardrail.test-ns.svc.cluster.local")},
+		routes:         []unstructured.Unstructured{testRoute("test-ns", "my-annotated-guardrail", "my-annotated-guardrail.test-ns.svc.cluster.local")},
 		configMaps: []corev1.ConfigMap{
 			{
 				ObjectMeta: metav1.ObjectMeta{Namespace: "test-ns", Name: "guardrail-my-annotated-guardrail"},
