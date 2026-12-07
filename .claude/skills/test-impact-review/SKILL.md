@@ -89,7 +89,7 @@ Score the visual artifact this head requires, using the [visual-evidence triage]
 - The accepted artifact for the class is present and shows the change → ✅.
 - The accepted artifact is missing → ⚠️. Absence alone is never ❌.
 - An artifact is attached but does not show the change → ❌.
-- An artifact is attached but cannot be inspected → `could-not-verify`, with `Could not verify image evidence: <detail>` in the summary.
+- An artifact the class needs is attached but cannot be inspected, and no other accepted artifact already satisfies the class → `could-not-verify`, with `Could not verify image evidence: <detail>` in the summary. Do not let an unreadable extra override accepted proof: when a committed test or another readable artifact already satisfies the class, do not credit the unreadable one and keep the accepted artifact's status.
 - **Stills prove static state only.** A screenshot can show rendering, layout, and a selected state; it cannot demonstrate first paint, live OS or media-query transitions, interaction, or sequence. Do not let a still close a gap that needs a recording or an automated test.
 
 ### Visual-evidence triage
@@ -113,7 +113,7 @@ Rules:
 
 The mappings in this section apply to the direct-CLI Markdown report only.
 
-For the single-row report, overall status follows the applicable aspects (ignore ➖), in this precedence: any ❌ → failed; else any `could-not-verify` → could not verify; else any ⚠️ → warning; else passed when at least one aspect was scored. If every aspect is ➖, the check is not applicable. An attached but uninspectable artifact is `could-not-verify`, so it can never roll up to passed.
+For the single-row report, overall status follows the applicable aspects (ignore ➖), in this precedence: any ❌ → failed; else any `could-not-verify` → could not verify; else any ⚠️ → warning; else passed when at least one aspect was scored. If every aspect is ➖, the check is not applicable. An artifact the class needs that is attached but uninspectable is `could-not-verify`, so it can never roll up to passed.
 
 | Status | Meaning |
 | --- | --- |

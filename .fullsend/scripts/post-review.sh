@@ -1374,17 +1374,21 @@ def reconcile_readiness_checks(result, producers, ran_ids, inspected):
 
     # A producer that declares sub-checks must return those sub-checks; its
     # producer id is never one of them, so a producer-id row is always an
-    # incomplete current result. Only a host-opted legacy replay still accepts
-    # that row, and the choice comes from the environment, never from a
-    # missing, empty or inconsistent model-authored ledger.
+    # incomplete current result. The rejection set comes from the registry
+    # declaration, never from the dispatch ledger: a producer that was skipped
+    # or never dispatched can still ship an aggregate row, and it must not reach
+    # the Checks table either. Only a host-opted legacy replay still accepts that
+    # row, and the choice comes from the environment, never from a missing,
+    # empty or inconsistent model-authored ledger.
     reject_self_id = set()
     if not legacy:
-        for name in producers_order:
-            if declares_subchecks(name):
+        for name in DIMENSION_REGISTRY:
+            if dimension_type(name) == "check" and declares_subchecks(name):
                 reject_self_id.add(name)
 
     kept = []
     positions = {}
+    rejected_aggregate = {}
     for row in rows:
         check_id = row.get("id")
         if not isinstance(check_id, str) or not check_id:
@@ -1405,6 +1409,10 @@ def reconcile_readiness_checks(result, producers, ran_ids, inspected):
                 f"Conflicting duplicate readiness check rows for '{label_text(check_id)}'; "
                 "the check could not be verified."
             )
+            # Neither row's proof can be trusted once the statuses disagree, so
+            # a retained details block would publish one run's conclusion under
+            # the conflict notice. Keep details only for an agreeing duplicate.
+            first.pop("details", None)
             add_limit(
                 inspected,
                 f"Conflicting duplicate statuses for '{label_text(check_id)}' were "
@@ -1417,6 +1425,7 @@ def reconcile_readiness_checks(result, producers, ran_ids, inspected):
                 f"Dropped a readiness row '{label_text(check_id)}' that used a producer "
                 "id instead of one of its declared sub-check ids.",
             )
+            rejected_aggregate.setdefault(check_id, row)
             continue
         if registry_loaded and check_owner(check_id) is None:
             add_limit(
@@ -1427,7 +1436,15 @@ def reconcile_readiness_checks(result, producers, ran_ids, inspected):
         positions[check_id] = len(kept)
         kept.append(row)
 
-    for name in producers_order:
+    # A rejected aggregate row is often the only record a producer that never
+    # ran leaves behind. Keep those producers in the row ordering and backfill
+    # their declared checks as could-not-verify, so the verdict still needs a
+    # human instead of silently losing the producer's one row.
+    row_order = list(producers_order)
+    for name in rejected_aggregate:
+        if name not in row_order:
+            row_order.append(name)
+    for name in row_order:
         declared = declared_check_ids(name)
         if not declared:
             continue
@@ -1436,10 +1453,20 @@ def reconcile_readiness_checks(result, producers, ran_ids, inspected):
             # Host-opted legacy replay: a result produced before this producer
             # declared sub-checks still gates as its single producer-id row.
             continue
+        aggregate = rejected_aggregate.get(name)
+        aggregate_summary = None
+        if aggregate is not None:
+            reason = aggregate.get("summary")
+            reason = reason.strip() if isinstance(reason, str) and reason.strip() else "no summary"
+            aggregate_summary = (
+                f"{dimension_label(name)} reported one aggregate row instead of this check: {reason}"
+            )
         for check_id in declared:
             if check_id in mine_ids:
                 continue
-            summary = f"The producer did not return this check (expected '{check_id}')."
+            summary = aggregate_summary or (
+                f"The producer did not return this check (expected '{check_id}')."
+            )
             kept.append({"id": check_id, "status": "could-not-verify", "summary": summary})
             add_limit(inspected, f"{dimension_label(check_id)}: {summary}")
 
@@ -1491,15 +1518,23 @@ def reconcile_readiness_checks(result, producers, ran_ids, inspected):
         if row.get("status") == "could-not-verify":
             continue
         row["status"] = "could-not-verify"
-        row["summary"] = (
-            f"result.producers does not record '{owner}' as running, "
-            f"so '{check_id}' ({prior}) is not a completed check."
-        )
+        if owner in ran_ids:
+            # The owner ran but its ledger omits this declared check: report the
+            # missing record, not a producer that the Producers table shows ran.
+            row["summary"] = (
+                f"'{owner}' ran, but result.producers.check_ids does not record "
+                f"'{check_id}' ({prior}) among its returned checks."
+            )
+        else:
+            row["summary"] = (
+                f"result.producers does not record '{owner}' as running, "
+                f"so '{check_id}' ({prior}) is not a completed check."
+            )
 
     def sort_key(item):
         index, row = item
         owner = check_owner(row.get("id"))
-        producer_index = producers_order.index(owner) if owner in producers_order else len(producers_order)
+        producer_index = row_order.index(owner) if owner in row_order else len(row_order)
         declared = declared_check_ids(owner)
         try:
             declared_index = declared.index(row.get("id"))
@@ -3946,7 +3981,8 @@ COUNTS
        ! grep -qE '^\| Test: Visual evidence \| ➖ N/A \|' <<<"${body}"; then
     echo "FAIL multi-check: one labelled row per aspect was not rendered" >&2
     fail=1
-  elif grep -q '^Checks$' <<<"${body}"; then
+  elif grep -q '^## TODO' <<<"${body}" ||
+       ! jq -e '(.todo // []) | length == 0' "${tmp}/multi-check-out.json" >/dev/null; then
     echo "FAIL multi-check: not-applicable rows must not become TODO noise" >&2
     fail=1
   else
@@ -3989,6 +4025,17 @@ COUNTS
     fail=1
   else
     echo "PASS an omitted declared check is floored, recorded, and caps confidence"
+  fi
+
+  # A producer that ran but whose ledger omits a declared check it did report is
+  # a missing check record, not an unrun producer: the Producers table shows it ran.
+  printf '%s' "{${common},\"findings\":[],\"checks\":[{\"id\":\"test-impact-automation\",\"status\":\"pass\",\"summary\":\"Units cover the new helper.\"},{\"id\":\"test-impact-efficiency\",\"status\":\"pass\",\"summary\":\"Efficient tier.\"}],\"producers\":{\"dispatched\":[\"test-impact-review\"],\"adapters\":[],\"skipped\":[],\"returned\":[\"test-impact-review\"],\"raised\":{},\"check_ids\":{\"test-impact-review\":[\"test-impact-automation\"]},\"challenger\":{\"status\":\"skipped\",\"reason\":\"no findings to adjudicate\"}}}" > "${tmp}/multi-check-missing-record.json"
+  transform_review_result "${tmp}/multi-check-missing-record.json" > "${tmp}/multi-check-missing-record-out.json"
+  if ! jq -e '([.checks[] | select(.id == "test-impact-efficiency") | .summary] | first) | contains("ran, but") and contains("check_ids") and (contains("does not record '"'"'test-impact-review'"'"' as running") | not)' "${tmp}/multi-check-missing-record-out.json" >/dev/null; then
+    echo "FAIL multi-check-missing-record: a producer that ran must be reported as missing its check record, not as unrun" >&2
+    fail=1
+  else
+    echo "PASS a missing check record from a producer that ran is reported as such"
   fi
 
   # An id no producer declares is a producer-side schema failure, not an extra
@@ -4094,7 +4141,13 @@ COUNTS
       fail-pass) first_status="fail"; second_status="pass" ;;
       pass-pass) first_status="pass"; second_status="pass" ;;
     esac
-    printf '%s' "{${common},\"findings\":[],\"checks\":[{\"id\":\"test-impact-efficiency\",\"status\":\"pass\",\"summary\":\"Efficient tier.\"},{\"id\":\"test-impact-visual\",\"status\":\"pass\",\"summary\":\"Screenshot shows the changed surface.\"},{\"id\":\"test-impact-evidence\",\"status\":\"pass\",\"summary\":\"Evidence covers the change.\"},{\"id\":\"test-impact-automation\",\"status\":\"${first_status}\",\"summary\":\"First automation row.\"},{\"id\":\"test-impact-automation\",\"status\":\"${second_status}\",\"summary\":\"Second automation row.\"}],\"producers\":{\"dispatched\":[\"test-impact-review\"],\"adapters\":[],\"skipped\":[],\"returned\":[\"test-impact-review\"],\"raised\":{},\"check_ids\":{\"test-impact-review\":[\"test-impact-automation\",\"test-impact-efficiency\",\"test-impact-evidence\",\"test-impact-visual\"]},\"challenger\":{\"status\":\"skipped\",\"reason\":\"no findings to adjudicate\"}}}" > "${tmp}/multi-check-dupe-${dup_order}.json"
+    # Only the conflicting orders carry proof on the first row: a row that was
+    # floored to could-not-verify must not publish either run's details.
+    first_details=""
+    if [[ "${first_status}" != "${second_status}" ]]; then
+      first_details='"details":["Unit test covers the branch."],'
+    fi
+    printf '%s' "{${common},\"findings\":[],\"checks\":[{\"id\":\"test-impact-efficiency\",\"status\":\"pass\",\"summary\":\"Efficient tier.\"},{\"id\":\"test-impact-visual\",\"status\":\"pass\",\"summary\":\"Screenshot shows the changed surface.\"},{\"id\":\"test-impact-evidence\",\"status\":\"pass\",\"summary\":\"Evidence covers the change.\"},{\"id\":\"test-impact-automation\",${first_details}\"status\":\"${first_status}\",\"summary\":\"First automation row.\"},{\"id\":\"test-impact-automation\",\"status\":\"${second_status}\",\"summary\":\"Second automation row.\"}],\"producers\":{\"dispatched\":[\"test-impact-review\"],\"adapters\":[],\"skipped\":[],\"returned\":[\"test-impact-review\"],\"raised\":{},\"check_ids\":{\"test-impact-review\":[\"test-impact-automation\",\"test-impact-efficiency\",\"test-impact-evidence\",\"test-impact-visual\"]},\"challenger\":{\"status\":\"skipped\",\"reason\":\"no findings to adjudicate\"}}}" > "${tmp}/multi-check-dupe-${dup_order}.json"
     transform_review_result "${tmp}/multi-check-dupe-${dup_order}.json" > "${tmp}/multi-check-dupe-${dup_order}-out.json"
     if [[ "${dup_order}" == "pass-pass" ]]; then
       if ! jq -e '.action == "approve" and ([.checks[] | select(.id == "test-impact-automation") | .status] == ["pass"]) and (.checks | length) == 4' "${tmp}/multi-check-dupe-${dup_order}-out.json" >/dev/null; then
@@ -4108,6 +4161,9 @@ COUNTS
       fail=1
     elif ! jq -e '.inspected.could_not_verify | any(.[]; contains("test-impact-automation"))' "${tmp}/multi-check-dupe-${dup_order}-out.json" >/dev/null; then
       echo "FAIL multi-check-dupe-${dup_order}: the conflicting duplicate was not recorded" >&2
+      fail=1
+    elif ! jq -e '[.checks[] | select(.id == "test-impact-automation") | .details] == [null]' "${tmp}/multi-check-dupe-${dup_order}-out.json" >/dev/null; then
+      echo "FAIL multi-check-dupe-${dup_order}: a conflicting row must not keep one run's details" >&2
       fail=1
     else
       echo "PASS conflicting duplicate rows (${dup_order}) are could-not-verify"
@@ -4392,16 +4448,23 @@ COUNTS
   # An unavailable readiness check is an incomplete review, even when every
   # verification row passed. This is the shape the 51-minute smoke run hit: a
   # readiness check reported could-not-verify while confidence still claimed high.
+  # The aggregate id is not a declared check even when the producer never ran:
+  # it is dropped in current mode and each declared row is backfilled as
+  # could-not-verify, carrying the aggregate's reason, so a skipped producer
+  # still forces a human instead of vanishing from Checks.
   printf '%s' "{${common},\"findings\":[],\"checks\":[{\"id\":\"test-impact-review\",\"status\":\"could-not-verify\",\"summary\":\"CI host context was unavailable.\"}]}" > "${tmp}/unavailable-check.json"
   transform_review_result "${tmp}/unavailable-check.json" > "${tmp}/unavailable-check-out.json"
-  if ! jq -e '.action == "comment" and .confidence.level == "medium" and (.confidence.why | contains("Test impact"))' "${tmp}/unavailable-check-out.json" >/dev/null; then
-    echo "FAIL unavailable-check: confidence stayed high or approve was not refused" >&2
+  if ! jq -e '.action == "comment" and .confidence.level == "medium" and ([.checks[].id] == ["test-impact-automation","test-impact-efficiency","test-impact-evidence","test-impact-visual"]) and ([.checks[].status] | unique == ["could-not-verify"])' "${tmp}/unavailable-check-out.json" >/dev/null; then
+    echo "FAIL unavailable-check: an aggregate row for an undispatched producer must backfill declared rows" >&2
     fail=1
-  elif ! jq -e '.inspected.could_not_verify | any(.[]; contains("Test impact"))' "${tmp}/unavailable-check-out.json" >/dev/null; then
-    echo "FAIL unavailable-check: the limit was not recorded in inspected" >&2
+  elif ! jq -e '.inspected.could_not_verify | any(.[]; contains("CI host context was unavailable"))' "${tmp}/unavailable-check-out.json" >/dev/null; then
+    echo "FAIL unavailable-check: the aggregate reason was not recorded in inspected" >&2
+    fail=1
+  elif ! grep -Fq 'Verify Test: Automation by hand.' <<<"$(jq -r .body "${tmp}/unavailable-check-out.json")"; then
+    echo "FAIL unavailable-check: the backfilled rows must ask for manual verification" >&2
     fail=1
   else
-    echo "PASS unavailable readiness check caps confidence and is recorded"
+    echo "PASS unavailable readiness check caps confidence and backfills declared rows"
   fi
 
   # A skipped producer cannot leave a passed check in place. result.producers
