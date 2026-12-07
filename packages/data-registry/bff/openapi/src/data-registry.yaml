@@ -19,7 +19,7 @@ info:
     The proxy paths below mirror the vendored upstream contract,
     [`data-registry-api.yaml`](./data-registry-api.yaml) (from
     [opendatahub-io/data-registry](https://github.com/opendatahub-io/data-registry)
-    `api-contract/data-registry-api.yaml`, version 0.9.1), 1:1 under the `/api/v1` prefix
+    `api-contract/data-registry-api.yaml`, version 0.11.1), 1:1 under the `/api/v1` prefix
     instead of the upstream's `/v1` root — only the literal `/api` segment is stripped
     before forwarding. Because responses are relayed verbatim, request/response schemas
     for these routes are referenced directly from `data-registry-api.yaml` rather than
@@ -940,7 +940,8 @@ paths:
                 $ref: "data-registry-api.yaml#/components/schemas/AssetListResponse"
               example:
                 assets:
-                  - name: sales_2024
+                  - name: sales-2024
+                    display_name: Sales 2024
                     asset_type: table
                     uuid: "3fa85f64-5717-4562-b3fc-2c963f66afa6"
                     format: iceberg
@@ -1123,6 +1124,7 @@ paths:
                 assets:
                   - uuid: "3fa85f64-5717-4562-b3fc-2c963f66afa7"
                     name: source-documents
+                    display_name: Source Documents
                     description: Source documents for the RAG pipeline.
                     owner: data-team
                     asset_type: volume
@@ -1130,6 +1132,7 @@ paths:
                     collection: archive
                   - uuid: "3fa85f64-5717-4562-b3fc-2c963f66afa6"
                     name: claims
+                    display_name: Claims
                     description: Claims data for underwriting.
                     owner: data-team
                     asset_type: table
@@ -1162,7 +1165,7 @@ paths:
           schema:
             type: string
             default: ""
-          description: Text search across name, description, metadata values, schema fields, and storage URI. Empty returns all.
+          description: Text search across resource name, display name, description, metadata values, schema fields, and storage URI. Empty returns all.
         - name: namespace
           in: query
           schema:
@@ -1202,15 +1205,15 @@ paths:
           in: query
           schema:
             type: string
-            enum: [score, name]
+            enum: [score, name, display_name]
             default: score
-          description: Sort by score or alphabetical name
+          description: Sort by score, resource name, or human-readable display name.
         - name: sort_order
           in: query
           schema:
             type: string
             enum: [asc, desc]
-          description: Sort direction; defaults to descending score or ascending name.
+          description: Sort direction; defaults to descending score or ascending resource or display name.
         - name: page
           in: query
           schema:
@@ -1245,7 +1248,8 @@ paths:
                 results:
                   - type: table
                     namespace: [default]
-                    name: sales_2024
+                    name: sales-2024
+                    display_name: Sales 2024
                     description: Quarterly sales facts
                     properties:
                       format: iceberg

@@ -310,13 +310,20 @@ describe('RegisterDataModal', () => {
     );
     render(<RegisterDataModal {...defaultProps} />);
 
-    await user.type(screen.getByTestId('data-name-input'), 'Claims Déjà Vu');
+    const displayNameInput = screen.getByTestId('data-name-input');
+    await user.type(displayNameInput, 'Claims Déjà Vu');
     expect(screen.getByText(/The resource name will be/)).toHaveTextContent('claims-deja-vu');
 
     await user.click(screen.getByTestId('data-edit-resource-name'));
     const resourceNameInput = screen.getByTestId('data-resource-name-input');
+    await user.type(displayNameInput, ' Updated');
+    expect(resourceNameInput).toHaveValue('claims-deja-vu-updated');
     await user.clear(resourceNameInput);
     await user.type(resourceNameInput, 'claims-custom');
+    await user.click(screen.getByRole('button', { name: 'Hide resource name' }));
+    expect(screen.queryByTestId('data-resource-name-input')).toBeNull();
+    await user.clear(displayNameInput);
+    await user.type(displayNameInput, 'Final Claims Name');
     await user.click(screen.getByTestId('data-collection-toggle'));
     await user.click(screen.getByText('collection-1'));
     await user.click(screen.getByTestId('register-data-submit'));
@@ -324,7 +331,7 @@ describe('RegisterDataModal', () => {
     await waitFor(() => {
       expect(mockCreateGenericTable).toHaveBeenCalledWith('test-project', 'collection-1', {
         name: 'claims-custom',
-        display_name: 'Claims Déjà Vu',
+        display_name: 'Final Claims Name',
         format: 'other',
       });
     });
@@ -653,6 +660,7 @@ describe('RegisterDataModal', () => {
     await waitFor(() =>
       expect(mockCreateGenericTable).toHaveBeenCalledWith('test-project', 'collection-1', {
         name: 'dch-asset',
+        display_name: 'dch-asset',
         format: 'other',
         connection_ref: { type: 'dch', id: createdConnection.id },
       }),

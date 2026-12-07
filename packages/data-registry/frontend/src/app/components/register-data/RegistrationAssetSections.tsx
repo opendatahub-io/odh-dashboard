@@ -71,6 +71,7 @@ export const RegistrationIdentitySection: React.FC<EditModeProps> = ({
 }) => {
   const form = useFormContext<AssetFormData>();
   const [isEditingResourceName, setIsEditingResourceName] = React.useState(false);
+  const [isResourceNameCustomized, setIsResourceNameCustomized] = React.useState(false);
 
   return (
     <FormSection title="Data asset details" titleElement="h2">
@@ -98,7 +99,7 @@ export const RegistrationIdentitySection: React.FC<EditModeProps> = ({
               data-testid="data-name-input"
               onChange={(_event, value) => {
                 field.onChange(value);
-                if (!isEditMode && !isEditingResourceName) {
+                if (!isEditMode && !isResourceNameCustomized) {
                   form.setValue('name', toResourceName(value), { shouldValidate: true });
                 }
               }}
@@ -140,6 +141,10 @@ export const RegistrationIdentitySection: React.FC<EditModeProps> = ({
                   isRequired
                   validated={form.formState.errors.name ? 'error' : 'default'}
                   data-testid="data-resource-name-input"
+                  onChange={(_event, value) => {
+                    field.onChange(value);
+                    setIsResourceNameCustomized(true);
+                  }}
                 />
                 <HelperText>
                   <HelperTextItem>Cannot exceed 30 characters.</HelperTextItem>
@@ -157,7 +162,6 @@ export const RegistrationIdentitySection: React.FC<EditModeProps> = ({
                       variant="link"
                       isInline
                       onClick={() => {
-                        form.setValue('name', toResourceName(form.getValues('displayName')));
                         setIsEditingResourceName(false);
                       }}
                     >
