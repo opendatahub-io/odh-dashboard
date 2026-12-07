@@ -831,10 +831,6 @@ class SubscriptionTableRow extends TableRow {
     return this.scope().findAllByTestId('subscription-expanded-model-display-name');
   }
 
-  findExpandedModelDescription(): Cypress.Chainable<JQuery<HTMLElement>> {
-    return this.scope().findAllByTestId('subscription-expanded-model-description');
-  }
-
   findExpandedModelResourceName(): Cypress.Chainable<JQuery<HTMLElement>> {
     return this.scope().findAllByTestId('subscription-expanded-model-resource-name');
   }
@@ -1561,10 +1557,6 @@ class AuthPolicyTableRow extends TableRow {
     return this.scope().findAllByTestId('auth-policy-expanded-model-display-name');
   }
 
-  findExpandedModelDescription(): Cypress.Chainable<JQuery<HTMLElement>> {
-    return this.scope().findAllByTestId('auth-policy-expanded-model-description');
-  }
-
   findExpandedModelResourceName(): Cypress.Chainable<JQuery<HTMLElement>> {
     return this.scope().findAllByTestId('auth-policy-expanded-model-resource-name');
   }
@@ -1782,10 +1774,6 @@ class OverviewTableRow extends TableRow {
 
   findModelId(): Cypress.Chainable<JQuery<HTMLElement>> {
     return this.find().find('[data-label="Model name"]');
-  }
-
-  findModelDescription(): Cypress.Chainable<JQuery<HTMLElement>> {
-    return this.find().findByTestId('table-row-title-description');
   }
 
   findModelProject(): Cypress.Chainable<JQuery<HTMLElement>> {
