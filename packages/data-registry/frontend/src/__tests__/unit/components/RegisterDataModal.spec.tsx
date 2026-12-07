@@ -628,6 +628,32 @@ describe('RegisterDataModal', () => {
     );
   });
 
+  it('should keep a newly created DCH connection selected while refresh is pending or fails', async () => {
+    const user = userEvent.setup();
+    let rejectConnectionRefresh: (reason?: unknown) => void = () => undefined;
+    mockRefreshConnections.mockImplementation(
+      () =>
+        new Promise<never>((_resolve, reject) => {
+          rejectConnectionRefresh = reject;
+        }),
+    );
+
+    render(<RegisterDataModal {...defaultProps} />);
+
+    await user.click(screen.getByTestId('create-connection-button'));
+    await user.click(screen.getByTestId('dch-connection-wizard-create'));
+
+    await waitFor(() => expect(mockRefreshConnections).toHaveBeenCalledTimes(1));
+    expect(screen.getByTestId('data-connection-toggle')).toHaveTextContent('New DCH connection');
+
+    await act(async () => {
+      rejectConnectionRefresh(new Error('Connection refresh failed'));
+      await Promise.resolve();
+    });
+
+    expect(screen.getByTestId('data-connection-toggle')).toHaveTextContent('New DCH connection');
+  });
+
   it('should retry an unavailable embedded DCH wizard without losing registration data', async () => {
     const user = userEvent.setup();
     render(<RegisterDataModal {...defaultProps} />);
@@ -645,6 +671,36 @@ describe('RegisterDataModal', () => {
 
     expect(screen.getByTestId('dch-connection-wizard')).toBeInTheDocument();
     expect(screen.getByTestId('data-name-input')).toHaveValue('asset-that-needs-a-connection');
+  });
+
+  it('should ignore a connection callback from before retrying the DCH wizard', async () => {
+    const user = userEvent.setup();
+    render(<RegisterDataModal {...defaultProps} />);
+
+    await user.click(screen.getByTestId('create-connection-button'));
+    const staleOnCreated = mockDchWizardOnCreated;
+    expect(staleOnCreated).toBeDefined();
+
+    await user.click(screen.getByTestId('dch-connection-wizard-unavailable-trigger'));
+    await user.click(screen.getByTestId('dch-connection-wizard-retry'));
+    const currentOnCreated = mockDchWizardOnCreated;
+    expect(currentOnCreated).toBeDefined();
+    expect(currentOnCreated).not.toBe(staleOnCreated);
+
+    await act(async () => {
+      await staleOnCreated?.(
+        {
+          metadata: { id: '550e8400-e29b-41d4-a716-446655440002' },
+          resource: { name: 'Stale DCH connection', data_connection_type_id: 's3' },
+        },
+        'test-project',
+      );
+    });
+
+    expect(screen.getByTestId('dch-connection-wizard')).toBeInTheDocument();
+    expect(screen.getByTestId('data-connection-toggle')).not.toHaveTextContent(
+      'Stale DCH connection',
+    );
   });
 
   it('should keep registration data when the embedded DCH wizard is cancelled', async () => {

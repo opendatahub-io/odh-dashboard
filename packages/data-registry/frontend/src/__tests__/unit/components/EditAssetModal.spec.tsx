@@ -313,6 +313,45 @@ describe('EditAssetModal', () => {
     });
   });
 
+  it('should keep a newly created DCH connection selected while refresh is pending or fails', async () => {
+    const user = userEvent.setup();
+    let rejectConnectionRefresh: (reason?: unknown) => void = () => undefined;
+    refreshConnections.mockImplementation(
+      () =>
+        new Promise<never>((_resolve, reject) => {
+          rejectConnectionRefresh = reject;
+        }),
+    );
+    mockUseConnections.mockReturnValue([[rhaiConnection], true, undefined, refreshConnections, []]);
+
+    render(
+      <EditAssetModal
+        isOpen
+        asset={asset}
+        assetKind="table"
+        access={grantedRegistryAccess()}
+        project="test-project"
+        collection="analytics"
+        name="claims-data"
+        onClose={jest.fn()}
+        onSaved={jest.fn()}
+      />,
+    );
+
+    await user.click(screen.getByTestId('create-connection-button'));
+    await user.click(screen.getByTestId('dch-connection-wizard-create'));
+
+    await waitFor(() => expect(refreshConnections).toHaveBeenCalledTimes(1));
+    expect(screen.getByTestId('data-connection-toggle')).toHaveTextContent('New DCH connection');
+
+    await act(async () => {
+      rejectConnectionRefresh(new Error('Connection refresh failed'));
+      await Promise.resolve();
+    });
+
+    expect(screen.getByTestId('data-connection-toggle')).toHaveTextContent('New DCH connection');
+  });
+
   it('should retry an unavailable embedded DCH wizard without losing edit data', async () => {
     const user = userEvent.setup();
     mockUseConnections.mockReturnValue([[rhaiConnection], true, undefined, refreshConnections, []]);
@@ -344,6 +383,49 @@ describe('EditAssetModal', () => {
 
     expect(screen.getByTestId('dch-connection-wizard')).toBeInTheDocument();
     expect(screen.getByTestId('data-description-input')).toHaveValue('Updated while retrying');
+  });
+
+  it('should ignore a connection callback from before retrying the DCH wizard', async () => {
+    const user = userEvent.setup();
+    mockUseConnections.mockReturnValue([[rhaiConnection], true, undefined, refreshConnections, []]);
+    render(
+      <EditAssetModal
+        isOpen
+        asset={asset}
+        assetKind="table"
+        access={grantedRegistryAccess()}
+        project="test-project"
+        collection="analytics"
+        name="claims-data"
+        onClose={jest.fn()}
+        onSaved={jest.fn()}
+      />,
+    );
+
+    await user.click(screen.getByTestId('create-connection-button'));
+    const staleOnCreated = mockDchWizardOnCreated;
+    expect(staleOnCreated).toBeDefined();
+
+    await user.click(screen.getByTestId('dch-connection-wizard-unavailable-trigger'));
+    await user.click(screen.getByTestId('dch-connection-wizard-retry'));
+    const currentOnCreated = mockDchWizardOnCreated;
+    expect(currentOnCreated).toBeDefined();
+    expect(currentOnCreated).not.toBe(staleOnCreated);
+
+    await act(async () => {
+      staleOnCreated?.(
+        {
+          metadata: { id: '550e8400-e29b-41d4-a716-446655440002' },
+          resource: { name: 'Stale DCH connection', data_connection_type_id: 's3' },
+        },
+        'test-project',
+      );
+    });
+
+    expect(screen.getByTestId('dch-connection-wizard')).toBeInTheDocument();
+    expect(screen.getByTestId('data-connection-toggle')).not.toHaveTextContent(
+      'Stale DCH connection',
+    );
   });
 
   it('should ignore DCH connection creation that completes after editing is cancelled', async () => {
