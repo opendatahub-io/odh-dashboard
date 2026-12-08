@@ -31,7 +31,7 @@ module.exports = {
   transformIgnorePatterns: pnpmTransformIgnorePatterns,
   snapshotSerializers: [],
   setupFilesAfterEnv: ['<rootDir>/src/__tests__/unit/jest.setup.ts'],
-  coverageDirectory: 'jest-coverage',
+  coverageDirectory: '../jest-coverage',
   collectCoverageFrom: [
     '<rootDir>/src/**/*.{ts,tsx}',
     '!<rootDir>/src/__tests__/**',
