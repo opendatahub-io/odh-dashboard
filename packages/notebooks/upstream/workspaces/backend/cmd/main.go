@@ -262,6 +262,7 @@ func run() (status int) {
 		getEnvAsStr("SWAGGER_SCHEME", "http"),
 		"Scheme used in the Swagger UI (http or https)",
 	)
+	flag.Parse()
 
 	flag.StringVar(
 		&cfg.StaticAssetsDir,
