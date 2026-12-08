@@ -1109,7 +1109,6 @@ export type ExternalModelTestData = {
   externalModelName: string;
   externalModelDescription: string;
   providerType: string;
-  providerEndpoint: string;
   providerAuthType: string;
   providerPhase: string;
   providerConfigPair: {
@@ -1117,12 +1116,13 @@ export type ExternalModelTestData = {
     value: string;
   };
   targetModel: string;
+  targetPath: string;
+  overrideTargetModel: string;
   weight: number;
   weightPercentage: number;
   providerRef: {
     displayName: string;
     providerType: string;
-    endpoint: string;
     newSecret: {
       name: string;
       apiKey: string;
