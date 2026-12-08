@@ -9,8 +9,10 @@ type ProjectChangeConfirmationProps = {
   projectDisplayName?: string;
   activeProjectName?: string;
   activeProjectDisplayName?: string;
-  onConfirmed: () => void;
-  onCancelled: () => void;
+  shouldRequestOnMount?: boolean;
+  onBeforeSelect?: (projectName: string) => void;
+  onConfirmed?: (projectName: string) => void;
+  onCancelled?: () => void;
 };
 
 const ProjectChangeConfirmation: React.FC<ProjectChangeConfirmationProps> = ({
@@ -18,37 +20,47 @@ const ProjectChangeConfirmation: React.FC<ProjectChangeConfirmationProps> = ({
   projectDisplayName,
   activeProjectName,
   activeProjectDisplayName,
+  shouldRequestOnMount = true,
+  onBeforeSelect,
   onConfirmed,
   onCancelled,
 }) => {
   const { activeProject, requestProjectChange, selectProject } = useWorkingProject();
 
-  useProjectChangeHandler(() => ({
-    description: (
-      <>
-        To continue, switch your working project from{' '}
-        <strong>{activeProjectDisplayName || activeProjectName}</strong> to{' '}
-        <strong>{projectDisplayName || projectName}</strong>. The change will be made in the project
-        you are viewing.
-      </>
-    ),
-    onCancel: onCancelled,
-    titleIconVariant: undefined,
-    confirmLabel: 'Switch and continue',
-    cancelLabel: 'Cancel',
-    reopenSelectorOnCancel: false,
-    onConfirm: async () => {
-      await selectProject({ name: projectName });
-      onConfirmed();
-    },
-  }));
+  useProjectChangeHandler((requestedProject) => {
+    const targetProjectName = shouldRequestOnMount ? projectName : requestedProject.name;
+    const targetProjectDisplayName = shouldRequestOnMount
+      ? projectDisplayName || projectName
+      : requestedProject.displayName || requestedProject.name;
+
+    return {
+      description: (
+        <>
+          To continue, switch your working project from{' '}
+          <strong>{activeProjectDisplayName || activeProjectName}</strong> to{' '}
+          <strong>{targetProjectDisplayName}</strong>. The change will be made in the project you
+          are viewing.
+        </>
+      ),
+      onCancel: onCancelled,
+      titleIconVariant: undefined,
+      confirmLabel: 'Switch and continue',
+      cancelLabel: 'Cancel',
+      reopenSelectorOnCancel: false,
+      onConfirm: async () => {
+        onBeforeSelect?.(targetProjectName);
+        await selectProject({ name: targetProjectName });
+        onConfirmed?.(targetProjectName);
+      },
+    };
+  });
 
   React.useLayoutEffect(() => {
-    if (activeProject?.name === projectName) {
+    if (!shouldRequestOnMount || activeProject?.name === projectName) {
       return;
     }
     void requestProjectChange?.({ name: projectName });
-  }, [activeProject?.name, projectName, requestProjectChange]);
+  }, [activeProject?.name, projectName, shouldRequestOnMount, requestProjectChange]);
 
   return null;
 };
