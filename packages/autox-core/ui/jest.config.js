@@ -1,6 +1,7 @@
 const { pnpmTransformIgnorePatterns } = require('@odh-dashboard/jest-config/pnpm');
 
 module.exports = {
+  rootDir: __dirname,
   roots: ['<rootDir>/src/'],
   testMatch: [
     '**/src/__tests__/unit/**/?(*.)+(spec|test).ts?(x)',
