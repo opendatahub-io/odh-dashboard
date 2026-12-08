@@ -39,9 +39,10 @@ const McpServerDeployAction: React.FC<{
             serverName: getDisplayNameFromK8sResource(crData),
             image: crData.spec.source.containerImage?.ref ?? '',
             yaml: mcpServerCRToYaml(crData),
+            catalogVersion: server.data?.version,
           }
         : undefined,
-    [crData],
+    [crData, server.data?.version],
   );
 
   // The BFF's variable list, which the prefilled YAML was built from, replaces the catalog's.

@@ -104,6 +104,19 @@ describe('McpServerDeployAction', () => {
     expect(mockUseMcpServerDeployReadiness).not.toHaveBeenCalledWith('4');
   });
 
+  it('should pass the catalog version to the deploy modal', async () => {
+    mockUseMcpServerConverter.mockReturnValue([{ mcpServer: mockMcpServerCR() }, true, undefined]);
+    renderAction({ ...server, version: '0.4.0' });
+
+    await userEvent.click(getButton());
+    expect(jest.mocked(McpDeployModal).mock.lastCall?.[0].data).toEqual(
+      expect.objectContaining({
+        image: 'ghcr.io/kubernetes/mcp-server:latest',
+        catalogVersion: '0.4.0',
+      }),
+    );
+  });
+
   it('should render nothing when the server has no deployable artifact', () => {
     renderAction({ ...server, artifacts: [] });
     expect(screen.queryByTestId('mcp-deploy-button')).not.toBeInTheDocument();
