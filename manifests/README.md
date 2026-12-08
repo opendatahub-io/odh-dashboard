@@ -87,4 +87,6 @@ Dashboard-operator manifest tests also validate the RHAII bundle's Gateway param
 
 Run the enforcing lint suite locally from the repository root with `make lint-manifests`. `make print-lint-profiles` lists every profile, the profile registry and per-profile targets live in `hack/lint-manifests.mk`, and the namespace-aware overlays live in `hack/lint-manifests/profiles/`. The engine's failure-path regression tests run with `make test-lint-manifests`.
 
+The Dashboard-specific rationale for every check in `.kube-linter.yaml`, including the manifest kinds it scopes to, checked-in examples, and known limitations, is recorded in [`docs/kube-linter-check-selection.md`](../docs/kube-linter-check-selection.md).
+
 This validation ensures that manifest changes neither break Kustomize rendering nor introduce policy findings before they merge. If a profile fails, run the same command from `hack/lint-manifests.mk` locally to reproduce it.

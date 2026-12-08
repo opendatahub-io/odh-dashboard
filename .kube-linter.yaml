@@ -1,31 +1,23 @@
 # kube-linter configuration for odh-dashboard.
 #
-# Adapted from the rhai-kube-linter baseline without disabling a baseline
-# check. The profiles in hack/lint-manifests.mk render each deployment context
-# that the dashboard controller actually applies, using the same namespace
-# injection as the controller. That makes the namespace-composition checks
-# meaningful rather than exempting them.
+# The check set is adapted from the rhai-kube-linter baseline without
+# disabling a baseline check. The profiles in hack/lint-manifests.mk render
+# each deployment context that the dashboard controller actually applies,
+# using the same namespace injection as the controller. That makes the
+# namespace-composition checks meaningful rather than exempting them.
 #
-# The baseline's attribution follows.
-#
-# kube-linter configuration — ATTRIBUTED BASELINE, ADAPT BEFORE PROPOSING
+# Dashboard-specific check-selection evidence - manifest kinds, checked-in
+# examples, and limitations for every check - is in
+# docs/kube-linter-check-selection.md. Update that assessment when adding,
+# removing, or customizing a check.
 #
 # Attribution: OpenDataHub operator `.kube-linter.yaml`
 #   https://raw.githubusercontent.com/opendatahub-io/opendatahub-operator/4558b26044ce3ed76719e6fb3461357decb5a0b6/.kube-linter.yaml
 #   revision 4558b26044ce3ed76719e6fb3461357decb5a0b6 (2026-01-22)
 #
-# This file is a CANDIDATE STARTING POINT, not a policy to copy verbatim.
-# Before proposing it to a consumer repository:
-#   1. Justify every included check from the repository's actual manifests.
-#   2. Justify every check you omit, disable, or customize — "it fails" is not
-#      a rationale; never tune to green.
-#   3. Preserve any existing consumer kube-linter checks, custom checks, and
-#      annotations; merge rather than replace.
-#   4. The category comments below (including CIS benchmark references) are
-#      the source project's policy intentions. They are not proof of
-#      compliance, and adopting this config is not a CIS/RHAI certification.
-#   5. Record the adapted config's rationale in the assessment report's
-#      check-selection matrix.
+# The category comments and CIS benchmark references below are inherited from
+# the attributed baseline. They are policy intent from that source, not proof
+# of compliance and not evidence about this repository's manifests.
 #
 # Validated against kube-linter v0.8.3 (module golang.stackrox.io/kube-linter).
 
@@ -58,11 +50,10 @@ checks:
     # ===========================================================================
     # RBAC & ACCESS CONTROL
     # ===========================================================================
-    # The source project maps these to CIS Kubernetes Benchmark recommendations.
-    # For operators — especially module operators that install operands —
-    # findings here are RISK SIGNALS to explain with manifest evidence, not
-    # automatic defects. Never blanket-exempt operator RBAC; see
-    # recipes/module-operator.md for containment analysis.
+    # The CIS benchmark mappings below are inherited from the source project.
+    # In this repository, intentional broad access is explained with manifest
+    # evidence and narrow object-level annotations; no check is disabled.
+    # See docs/kube-linter-check-selection.md.
     - "cluster-admin-role-binding"        # CIS 5.1.1: Restrict cluster-admin
     - "access-to-secrets"                 # CIS 5.1.2: Limit secret access
     - "wildcard-in-rules"                 # CIS 5.1.3: No wildcards in RBAC
@@ -100,14 +91,17 @@ checks:
     - "no-readiness-probe"                # Require readiness probes
     # Probe ports must be declared by the container (container.ports). The API
     # accepts probes targeting undeclared ports — runtime-works-today,
-    # nothing-cross-checks-it. Fires on the feast operator manager container
-    # (probes target 8081; the kubebuilder scaffold never declared ports).
+    # nothing-cross-checks-it. Dashboard evidence: kube-rbac-proxy declares and
+    # probes port 8444, core-bff declares and probes 8943, and the operator
+    # manager declares and probes health port 8081. See
+    # docs/kube-linter-check-selection.md.
     - "liveness-port"                      # Liveness probe port must be container-declared
     - "readiness-port"                     # Readiness probe port must be container-declared
     # ServiceMonitor selectors must resolve to a Service in the lint corpus —
-    # label or namespace drift breaks metric scraping silently. Endpoint port
-    # names are NOT validated against Service ports in v0.8.3. Clean on the
-    # feast module-operator rhoai render.
+    # label or namespace drift breaks metric scraping silently. The current
+    # Dashboard corpus has no ServiceMonitor objects; this check is retained
+    # for future monitoring manifests. Endpoint port names are NOT validated
+    # against Service ports in v0.8.3. See docs/kube-linter-check-selection.md.
     - "dangling-servicemonitor"            # ServiceMonitor must resolve to a Service
     - "unset-cpu-requirements"            # Require CPU requests/limits
     - "unset-memory-requirements"         # Require memory requests/limits
@@ -132,9 +126,10 @@ checks:
     - "latest-tag"                        # No 'latest' tag (use immutable tags)
 
 customChecks:
-  # Flags ClusterRoleBindings whose subjects include system:* groups
-  # (e.g. system:authenticated, system:unauthenticated). Inherited from the
-  # attributed baseline; keep unless the consumer has an equivalent check.
+  # Flags ClusterRoleBindings whose subjects include system:* groups. Dashboard
+  # all-users bindings intentionally target system:authenticated; the get-only
+  # Ray GatewayConfig discovery binding is the documented exception. See
+  # docs/kube-linter-check-selection.md.
   - name: "no-system-group-binding"
     description: "Ensure ClusterRoleBindings do not target system groups"
     remediation: "Remove references to system groups (e.g., system:authenticated, system:unauthenticated) from ClusterRoleBinding subjects"
