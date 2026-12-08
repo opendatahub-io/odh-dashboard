@@ -46,6 +46,7 @@ export type SecretSelectorProps = Omit<
   value?: string;
   valueName?: string;
   onChange: (selection: SecretSelection | undefined) => void;
+  onResolvedSelection?: (selection: SecretSelection) => void;
   additionalRequiredKeys?: Readonly<Partial<Record<string, readonly string[]>>>;
   onRefreshReady?: (refresh: () => Promise<SecretListItem[] | undefined>) => void;
   showDescription?: boolean;
@@ -62,6 +63,7 @@ const SecretSelector: React.FC<SecretSelectorProps> = ({
   value,
   valueName,
   onChange,
+  onResolvedSelection,
   placeholder = 'Select a secret',
   isDisabled = false,
   isRequired = false,
@@ -76,6 +78,7 @@ const SecretSelector: React.FC<SecretSelectorProps> = ({
   ...props
 }) => {
   const [validationError, setValidationError] = React.useState<string>('');
+  const resolvedSelectionRef = React.useRef<string>();
   const {
     data: secrets,
     isPending: loading,
@@ -175,6 +178,23 @@ const SecretSelector: React.FC<SecretSelectorProps> = ({
       onChange(undefined);
     }
   }, [availableSecrets, error, loaded, onChange, selectedValue]);
+
+  React.useEffect(() => {
+    if (!loaded || error || !valueName) {
+      return;
+    }
+    const secret = availableSecrets.find((item) => item.name === valueName);
+    if (!secret) {
+      return;
+    }
+    const selectionKey = `${secret.name}:${secret.uuid}`;
+    if (resolvedSelectionRef.current === selectionKey) {
+      return;
+    }
+    resolvedSelectionRef.current = selectionKey;
+    const missingKeys = validateSecretKeys(secret);
+    onResolvedSelection?.({ ...secret, invalid: missingKeys.length > 0 });
+  }, [availableSecrets, error, loaded, onResolvedSelection, validateSecretKeys, valueName]);
 
   const options: TypeaheadSelectOption[] = React.useMemo(
     () =>

@@ -263,6 +263,30 @@ describe('SecretSelector', () => {
     await waitFor(() => expect(onChange).toHaveBeenCalledWith(undefined));
   });
 
+  it('should notify when a valueName resolves to a loaded selection', async () => {
+    const onResolvedSelection = jest.fn();
+    mockUseSecretsQuery.mockReturnValue({
+      data: secrets,
+      isPending: false,
+      error: null,
+      refetch: jest.fn(),
+    } as never);
+
+    render(
+      <SecretSelector
+        namespace="test"
+        valueName="valid-secret"
+        onChange={jest.fn()}
+        onResolvedSelection={onResolvedSelection}
+        additionalRequiredKeys={{ storage: ['REQUIRED'] }}
+      />,
+    );
+
+    await waitFor(() =>
+      expect(onResolvedSelection).toHaveBeenCalledWith({ ...secrets[0], invalid: false }),
+    );
+  });
+
   it('should preserve a newly available valueName after a refreshed result', () => {
     const onChange = jest.fn();
     const refreshedSecret = { ...secrets[0], uuid: 'new-uuid', name: 'new-secret' };

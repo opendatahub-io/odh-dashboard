@@ -280,9 +280,15 @@ function AutoragConfigure({
           label: subscription.displayName || subscription.name,
         };
       }
-      return isReconfigure
-        ? undefined
-        : { kind: 'subscription', name: maasSubscription, label: maasSubscription };
+      if (!subscriptionAccessListReady) {
+        return { kind: 'subscription', name: maasSubscription, label: maasSubscription };
+      }
+      return {
+        kind: 'subscription',
+        name: maasSubscription,
+        label: `${maasSubscription} (temporarily unavailable)`,
+        unavailable: true,
+      };
     }
     if (maasSecretName) {
       if (isReconfigure && !manualAccessListReady) {
@@ -295,7 +301,10 @@ function AutoragConfigure({
         // A persisted generated Secret is migrated to a subscription only after the
         // current subscription refresh settles. Cached metadata must not rewrite the
         // reconfigure form before the refreshed access list verifies that source.
-        if (isReconfigure && (subscriptionsLoading || !subscriptionAccessListReady)) {
+        if (
+          isReconfigure &&
+          (connectionsLoading || subscriptionsLoading || !subscriptionAccessListReady)
+        ) {
           return undefined;
         }
         const recoveredSubscription = maasSubscriptionsQuery.data?.subscriptions.find(
@@ -335,6 +344,7 @@ function AutoragConfigure({
     isReconfigure,
     manualAccessListReady,
     subscriptionAccessListReady,
+    connectionsLoading,
     subscriptionsLoading,
   ]);
   const sourceForModels = isExperimentSettingsOpen ? maasPreviewSource : committedMaaSSource;
@@ -893,6 +903,21 @@ function AutoragConfigure({
                                       : true;
                                     setSelectedSecret({ ...secret, invalid });
                                     onChange(invalid ? '' : secret.name);
+                                  }}
+                                  onResolvedSelection={(secret) => {
+                                    // React Hook Form retains the S3 name across Back → Next while
+                                    // SecretSelector remounts; hydrate only the local selection so
+                                    // the retained bucket and file choices remain untouched.
+                                    const requiredKeys =
+                                      REQUIRED_CONNECTION_SECRET_KEYS[secret.type ?? ''];
+                                    const invalid = requiredKeys
+                                      ? getMissingRequiredKeys(
+                                          requiredKeys,
+                                          Object.keys(secret.data ?? {}),
+                                        ).length > 0
+                                      : true;
+                                    preserveInitialStorageHydrationRef.current = true;
+                                    setSelectedSecret({ ...secret, invalid });
                                   }}
                                   onRefreshReady={(refresh) => {
                                     secretsRefreshRef.current = refresh;

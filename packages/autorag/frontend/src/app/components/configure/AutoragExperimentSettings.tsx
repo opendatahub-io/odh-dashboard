@@ -394,6 +394,12 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
     sourceIsMissingFromAccessList;
   const hasNoSelectableModels =
     Boolean(activeSource) && modelsLoaded && !modelsError && models.every((model) => !model.ready);
+  const hasInsufficientDistinctModels =
+    Boolean(activeSource) &&
+    modelsLoaded &&
+    !modelsError &&
+    availableModelIds.size > 0 &&
+    availableModelIds.size < 2;
   const showDefaultModelAccessHelper = !activeSource;
   const isSaveDisabled =
     hasIncompleteModelSelection ||
@@ -402,6 +408,7 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
     subscriptionAccessListNotReady ||
     manualAccessListNotReady ||
     (hasSourceRequirement && (!modelsLoaded || modelsFetching)) ||
+    hasInsufficientDistinctModels ||
     Boolean(modelsError);
 
   const fireModelsSelected = (outcome: TrackingOutcome) => {
@@ -715,6 +722,15 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
                   {hasNoSelectableModels ? (
                     <HelperTextItem variant="warning" data-testid="autorag-models-empty-helper">
                       No models are available from this subscription or connection.
+                    </HelperTextItem>
+                  ) : null}
+                  {hasInsufficientDistinctModels ? (
+                    <HelperTextItem
+                      variant="warning"
+                      data-testid="autorag-models-insufficient-helper"
+                    >
+                      This source has only one ready model. Choose another source with at least two
+                      ready models.
                     </HelperTextItem>
                   ) : null}
                 </HelperText>

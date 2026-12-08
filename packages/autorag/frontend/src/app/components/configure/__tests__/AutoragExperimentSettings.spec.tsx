@@ -1345,6 +1345,19 @@ describe('AutoragExperimentSettings', () => {
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
 
+    it('should warn when a source cannot provide distinct generation and embedding models', () => {
+      renderComponent({
+        namespace: 'test-namespace',
+        source: { kind: 'subscription', name: 'enterprise', label: 'Enterprise' },
+        modelsLoaded: true,
+        models: [{ id: 'ready-model', ready: true }],
+      });
+
+      expect(screen.getByTestId('autorag-models-insufficient-helper')).toHaveTextContent(
+        'Choose another source with at least two ready models.',
+      );
+    });
+
     it('should keep generated Secrets out of manual access when subscription discovery fails', async () => {
       renderComponent(
         {

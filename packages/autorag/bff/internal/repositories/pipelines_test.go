@@ -104,8 +104,9 @@ func (m *mockPipelinesService) GetDSPAStatus(_ context.Context, _ string) (*pipe
 }
 
 type mockMaaSConnection struct {
-	prepareFn      func(context.Context, string, string) (*SubscriptionSecretRotation, error)
-	prepareRetryFn func(context.Context, string, string) error
+	prepareFn        func(context.Context, string, string) (*SubscriptionSecretRotation, error)
+	prepareRetryFn   func(context.Context, string, string) error
+	validateManualFn func(context.Context, string, string) error
 }
 
 func (m *mockMaaSConnection) PrepareSubscriptionSecret(ctx context.Context, namespace, subscription string) (*SubscriptionSecretRotation, error) {
@@ -115,6 +116,13 @@ func (m *mockMaaSConnection) PrepareSubscriptionSecret(ctx context.Context, name
 func (m *mockMaaSConnection) PrepareSecretForRetry(ctx context.Context, namespace, secretName string) error {
 	if m.prepareRetryFn != nil {
 		return m.prepareRetryFn(ctx, namespace, secretName)
+	}
+	return nil
+}
+
+func (m *mockMaaSConnection) ValidateManualSecret(ctx context.Context, namespace, secretName string) error {
+	if m.validateManualFn != nil {
+		return m.validateManualFn(ctx, namespace, secretName)
 	}
 	return nil
 }
@@ -958,6 +966,23 @@ func TestCreateRun(t *testing.T) {
 		require.NotNil(t, gotInput)
 		assert.Equal(t, "generated-maas-secret", gotInput.RuntimeConfig.Parameters["maas_secret_name"])
 		assert.NotContains(t, gotInput.RuntimeConfig.Parameters, "maas_subscription")
+	})
+
+	t.Run("manual source rejects an AutoRAG-generated Secret", func(t *testing.T) {
+		mock := &mockPipelinesService{}
+		maasConnection := &mockMaaSConnection{
+			validateManualFn: func(context.Context, string, string) error {
+				return ErrMaaSGeneratedSecretManual
+			},
+		}
+		repo := NewPipelinesRepository(
+			slog.Default(),
+			mock,
+			PipelinesRepositoryConfig{AutoRAGPipelineName: "rag", MaaSConnection: maasConnection},
+		)
+
+		_, err := repo.CreateRun(context.Background(), "ns", validRequest())
+		require.ErrorIs(t, err, ErrMaaSGeneratedSecretManual)
 	})
 
 	t.Run("pipeline failure retains subscription credential for expiry", func(t *testing.T) {

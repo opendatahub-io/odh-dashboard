@@ -436,6 +436,7 @@ Use `maas_subscription` instead of `maas_secret_name` when the BFF should prepar
 ```bash
 curl -X POST "http://localhost:4000/api/v1/pipeline-runs?namespace=my-namespace" \
   -H "kubeflow-userid: user@example.com" \
+  -H "Authorization: Bearer <your-token>" \
   -H "Content-Type: application/json" \
   -d '{
     "display_name": "subscription-backed-run",

@@ -229,6 +229,11 @@ func (r *PipelinesRepository) CreateRun(ctx context.Context, namespace string, r
 	if err := ValidateCreateAutoRAGRunRequest(req); err != nil {
 		return nil, err
 	}
+	if strings.TrimSpace(req.MaaSSecretName) != "" && r.maasConnection != nil {
+		if err := r.maasConnection.ValidateManualSecret(ctx, namespace, req.MaaSSecretName); err != nil {
+			return nil, fmt.Errorf("failed to validate MaaS connection: %w", err)
+		}
+	}
 
 	discovered, err := r.DiscoverNamedPipelines(ctx, namespace)
 	if err != nil {

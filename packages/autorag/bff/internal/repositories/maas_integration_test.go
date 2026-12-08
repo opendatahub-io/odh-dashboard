@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 	v1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
@@ -67,11 +68,50 @@ func TestIntegration_PrincipalScopedSecretUsesResourceVersionGuard(t *testing.T)
 	created, err := corek8s.UpsertSecret(ctx, service, namespace, secret, &expectedResourceVersion)
 	require.NoError(t, err)
 	require.NotEmpty(t, created.ResourceVersion)
+	currentResourceVersion := created.ResourceVersion
 
-	staleResourceVersion := "0"
-	_, err = corek8s.UpsertSecret(ctx, service, namespace, &v1.Secret{
+	racyService := &resourceVersionRaceService{
+		Service:   service,
+		clientset: clientset,
+		t:         t,
+	}
+	_, err = corek8s.UpsertSecret(ctx, racyService, namespace, &v1.Secret{
 		ObjectMeta: metav1.ObjectMeta{Name: secret.Name, Namespace: namespace},
 		Data:       map[string][]byte{"MAAS_API_KEY": []byte("stale-write")},
-	}, &staleResourceVersion)
+	}, &currentResourceVersion)
 	require.ErrorIs(t, err, corek8s.ErrConflict)
+
+	latest, err := service.GetSecret(ctx, namespace, secret.Name)
+	require.NoError(t, err)
+	_, err = corek8s.UpsertSecret(ctx, service, namespace, &v1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: secret.Name, Namespace: namespace},
+		Data:       map[string][]byte{"MAAS_API_KEY": []byte("current-write")},
+	}, &latest.ResourceVersion)
+	require.NoError(t, err)
+}
+
+type resourceVersionRaceService struct {
+	corek8s.Service
+	clientset kubernetes.Interface
+	t         *testing.T
+}
+
+func (s *resourceVersionRaceService) GetSecret(
+	ctx context.Context,
+	namespace,
+	name string,
+) (*v1.Secret, error) {
+	secret, err := s.Service.GetSecret(ctx, namespace, name)
+	if err != nil {
+		return secret, err
+	}
+	_, patchErr := s.clientset.CoreV1().Secrets(namespace).Patch(
+		ctx,
+		name,
+		types.MergePatchType,
+		[]byte(`{"metadata":{"annotations":{"race":"true"}}}`),
+		metav1.PatchOptions{},
+	)
+	require.NoError(s.t, patchErr)
+	return secret, nil
 }

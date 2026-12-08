@@ -329,6 +329,10 @@ func (h *PipelinesHandler) mapPipelineError(w http.ResponseWriter, r *http.Reque
 		conflictResponse(h.logger, w, r, err.Error())
 		return
 	}
+	if errors.Is(err, repositories.ErrMaaSGeneratedSecretManual) {
+		badRequestResponse(h.logger, w, r, err.Error())
+		return
+	}
 	if errors.Is(err, kubernetes.ErrConflict) {
 		conflictResponse(h.logger, w, r, err.Error())
 		return

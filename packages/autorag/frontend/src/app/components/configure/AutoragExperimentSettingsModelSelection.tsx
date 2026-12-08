@@ -182,6 +182,16 @@ const MODEL_TOOL_CALLING_COMMAND =
 export const ModelAccessHelpContent: React.FC = () => {
   const [copied, setCopied] = React.useState(false);
   const copyAttemptRef = React.useRef(0);
+  const copiedFeedbackTimerRef = React.useRef<number>();
+
+  React.useEffect(
+    () => () => {
+      if (copiedFeedbackTimerRef.current !== undefined) {
+        window.clearTimeout(copiedFeedbackTimerRef.current);
+      }
+    },
+    [],
+  );
 
   return (
     <>
@@ -200,6 +210,10 @@ export const ModelAccessHelpContent: React.FC = () => {
                 onClick={async () => {
                   const copyAttempt = ++copyAttemptRef.current;
                   setCopied(false);
+                  if (copiedFeedbackTimerRef.current !== undefined) {
+                    window.clearTimeout(copiedFeedbackTimerRef.current);
+                    copiedFeedbackTimerRef.current = undefined;
+                  }
                   try {
                     if (!('clipboard' in navigator)) {
                       return;
@@ -207,13 +221,15 @@ export const ModelAccessHelpContent: React.FC = () => {
                     await navigator.clipboard.writeText(MODEL_TOOL_CALLING_COMMAND);
                     if (copyAttempt === copyAttemptRef.current) {
                       setCopied(true);
+                      copiedFeedbackTimerRef.current = window.setTimeout(() => {
+                        if (copyAttempt === copyAttemptRef.current) {
+                          setCopied(false);
+                        }
+                      }, 600);
                     }
                   } catch {
                     // Copy failed; leave the helper content unchanged.
                   }
-                }}
-                onTooltipHidden={() => {
-                  setCopied(false);
                 }}
               >
                 {copied ? 'Copied!' : 'Copy to clipboard'}
@@ -357,7 +373,6 @@ const ModelSelectionPanel: React.FC<ModelSelectionPanelProps> = ({
                     aria-label={`More information about ${label.toLowerCase()}`}
                     icon={<OutlinedQuestionCircleIcon />}
                     hasNoPadding
-                    onClick={() => setIsHelpPopoverOpen(true)}
                   />
                 </Popover>
               </Flex>
@@ -506,8 +521,8 @@ const AutoragExperimentSettingsModelSelection: React.FC<
     embedding: { page: 1, perPage: DEFAULT_PER_PAGE, sortDirection: 'asc' },
   });
   const hasSelectableModels = models.some((model) => model.ready);
-  const showModelTables =
-    hasModelAccess && modelsLoaded && !modelsLoading && !modelsError && hasSelectableModels;
+  const showModelTables = hasModelAccess && modelsLoaded && !modelsError && hasSelectableModels;
+  const showModelLoading = hasModelAccess && !modelsError && (!modelsLoaded || modelsLoading);
 
   React.useEffect(() => {
     setTableStates({
@@ -606,14 +621,22 @@ const AutoragExperimentSettingsModelSelection: React.FC<
             <EmptyState
               variant="xs"
               titleText={
-                hasModelAccess ? MODEL_SELECTION_EMPTY_STATE_TITLE : MODEL_ACCESS_EMPTY_STATE_TITLE
+                !hasModelAccess
+                  ? MODEL_ACCESS_EMPTY_STATE_TITLE
+                  : showModelLoading
+                    ? 'Loading models'
+                    : MODEL_SELECTION_EMPTY_STATE_TITLE
               }
               headingLevel="h5"
               icon={CubesIcon}
               data-testid={hasModelAccess ? 'model-selection-empty-state' : 'model-access-required'}
             >
               <EmptyStateBody>
-                {hasModelAccess ? MODEL_SELECTION_EMPTY_STATE_BODY : MODEL_ACCESS_EMPTY_STATE_BODY}
+                {!hasModelAccess
+                  ? MODEL_ACCESS_EMPTY_STATE_BODY
+                  : showModelLoading
+                    ? 'Available models are loading.'
+                    : MODEL_SELECTION_EMPTY_STATE_BODY}
               </EmptyStateBody>
             </EmptyState>
           </Flex>

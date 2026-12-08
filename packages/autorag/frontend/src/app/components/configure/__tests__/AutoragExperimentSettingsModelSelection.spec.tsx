@@ -91,9 +91,10 @@ describe('AutoragExperimentSettingsModelSelection', () => {
 
     await user.click(copyButton);
     await waitFor(() => expect(screen.queryByRole('status')).not.toBeInTheDocument());
+    expect(writeText).toHaveBeenCalledTimes(2);
   });
 
-  it('should keep the extra-small EmptyState until available models are loaded', () => {
+  it('should show a loading state until available models are loaded', () => {
     render(
       <FormWrapper>
         <AutoragExperimentSettingsModelSelection
@@ -108,15 +109,31 @@ describe('AutoragExperimentSettingsModelSelection', () => {
       </FormWrapper>,
     );
 
-    expect(screen.getByTestId('model-selection-empty-state')).toHaveTextContent(
-      'No selectable models available',
-    );
+    expect(screen.getByTestId('model-selection-empty-state')).toHaveTextContent('Loading models');
     expect(screen.getByTestId('models-to-test-section')).toHaveClass('pf-v6-u-flex-fill');
     expect(screen.getByTestId('model-selection-empty-state-container')).toHaveClass(
       'pf-v6-u-h-100',
     );
     expect(screen.queryByTestId('llm-selected-count')).not.toBeInTheDocument();
     expect(screen.queryByTestId('models-to-test-label')).not.toBeInTheDocument();
+  });
+
+  it('should keep the current model tables mounted during a background refresh', () => {
+    render(
+      <FormWrapper>
+        <AutoragExperimentSettingsModelSelection
+          generationModels={[]}
+          embeddingModels={[]}
+          models={models}
+          modelsLoaded
+          modelsLoading
+          onGenerationModelsChange={jest.fn()}
+          onEmbeddingModelsChange={jest.fn()}
+        />
+      </FormWrapper>,
+    );
+
+    expect(screen.getByTestId('model-selection-grid')).toBeInTheDocument();
   });
 
   it('should ask the user to select model access before loading models', () => {

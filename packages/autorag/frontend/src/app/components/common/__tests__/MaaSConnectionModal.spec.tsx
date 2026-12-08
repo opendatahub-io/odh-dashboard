@@ -110,6 +110,39 @@ describe('MaaSConnectionModal', () => {
     expect(onCloseMock).toHaveBeenCalled();
   });
 
+  it('should freeze connection fields while Secret creation is pending', async () => {
+    let resolveCreate: () => void = () => undefined;
+    createSecretMock.mockReturnValue(
+      new Promise<void>((resolve) => {
+        resolveCreate = resolve;
+      }),
+    );
+    renderModal();
+
+    await act(async () => {
+      fireEvent.change(screen.getByTestId('maas-connection-name'), {
+        target: { value: 'MaaS connection' },
+      });
+      fireEvent.change(screen.getByTestId('maas-connection-base-url'), {
+        target: { value: 'https://maas.example.com' },
+      });
+      fireEvent.change(screen.getByTestId('maas-connection-api-key'), {
+        target: { value: 'test-key' },
+      });
+      screen.getByRole('button', { name: 'Add connection' }).click();
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('maas-connection-name')).toHaveAttribute('aria-readonly', 'true');
+      expect(screen.getByTestId('maas-connection-base-url')).toBeDisabled();
+      expect(screen.getByTestId('maas-connection-api-key')).toBeDisabled();
+    });
+
+    await act(async () => {
+      resolveCreate();
+    });
+  });
+
   it('should explain how to retry selection after the Secret is created', async () => {
     onSubmitMock.mockRejectedValueOnce(new Error('connection list refresh failed'));
     renderModal();

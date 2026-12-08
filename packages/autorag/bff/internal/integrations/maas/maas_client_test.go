@@ -790,6 +790,17 @@ func TestMaaSBFFClientRejectsMissingDiscoveryEnvelopes(t *testing.T) {
 				return err
 			},
 		},
+		{
+			name: "api-key search",
+			path: "/api/v1/api-keys/search",
+			call: func(client *MaaSBFFClient) error {
+				_, err := client.SearchAPIKeys(
+					bffClientTestContext(),
+					models.MaaSAPIKeySearchRequest{},
+				)
+				return err
+			},
+		},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -863,6 +874,23 @@ func TestMaaSBFFClientSearchAPIKeys(t *testing.T) {
 	require.Len(t, keys, 1)
 	assert.Equal(t, "key-id", keys[0].ID)
 	assert.Equal(t, "alice@example.com", requestBody["data"].(map[string]any)["filters"].(map[string]any)["username"])
+}
+
+func TestMaaSBFFClientSearchAPIKeysAcceptsValidEmptyResult(t *testing.T) {
+	client := NewMaaSBFFClient(MaaSBFFClientConfig{
+		HTTPClient: &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Body:       io.NopCloser(strings.NewReader(`{"data":{"data":[]}}`)),
+				Header:     make(http.Header),
+			}, nil
+		})},
+	})
+
+	keys, err := client.SearchAPIKeys(bffClientTestContext(), models.MaaSAPIKeySearchRequest{})
+	require.NoError(t, err)
+	assert.NotNil(t, keys)
+	assert.Empty(t, keys)
 }
 
 func TestMaaSBFFClientRejectsMissingIdentity(t *testing.T) {

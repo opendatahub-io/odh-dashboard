@@ -222,8 +222,8 @@ func (c *MaaSBFFClient) SearchAPIKeys(
 	request models.MaaSAPIKeySearchRequest,
 ) ([]models.MaaSAPIKeyMetadata, error) {
 	var response struct {
-		Data struct {
-			Data []models.MaaSAPIKeyMetadata `json:"data"`
+		Data *struct {
+			Data *[]models.MaaSAPIKeyMetadata `json:"data"`
 		} `json:"data"`
 	}
 	if err := c.doJSON(ctx, http.MethodPost, "/api-keys/search", struct {
@@ -231,10 +231,10 @@ func (c *MaaSBFFClient) SearchAPIKeys(
 	}{Data: request}, nil, &response); err != nil {
 		return nil, err
 	}
-	if response.Data.Data == nil {
-		return []models.MaaSAPIKeyMetadata{}, nil
+	if response.Data == nil || response.Data.Data == nil {
+		return nil, fmt.Errorf("%w: API-key search data is missing", ErrMaaSBFFInvalidResponse)
 	}
-	return response.Data.Data, nil
+	return *response.Data.Data, nil
 }
 
 func (c *MaaSBFFClient) doJSON(

@@ -25,6 +25,7 @@ var (
 	ErrMaaSSubscriptionUnavailable  = errors.New("MaaS subscription automation is unavailable")
 	ErrMaaSSubscriptionNotFound     = errors.New("MaaS subscription not found")
 	ErrMaaSSecretCollision          = errors.New("generated MaaS Secret name is already in use")
+	ErrMaaSGeneratedSecretManual    = errors.New("generated MaaS Secret requires a subscription selector")
 	ErrMaaSLifecycleRecoveryPending = errors.New("MaaS subscription lifecycle recovery is pending")
 	errMaaSKeyNotFound              = errors.New("no matching MaaS key found")
 )
@@ -174,6 +175,14 @@ func (r *MaaSRepository) PrepareSecretForRetry(
 	return r.connection.PrepareSecretForRetry(ctx, namespace, secretName)
 }
 
+func (r *MaaSRepository) ValidateManualSecret(
+	ctx context.Context,
+	namespace,
+	secretName string,
+) error {
+	return r.connection.ValidateManualSecret(ctx, namespace, secretName)
+}
+
 func (r *MaaSRepository) MaaSConnectionService() MaaSConnectionService {
 	return r.connection
 }
@@ -265,7 +274,7 @@ func (r *MaaSRepository) GetMaaSModelsForSubscription(
 
 func modelBelongsToSubscription(model models.MaaSNativeModel, subscriptionName string) bool {
 	for _, subscription := range model.Subscriptions {
-		if subscription.Name == subscriptionName {
+		if strings.TrimSpace(subscription.Name) == subscriptionName {
 			return true
 		}
 	}
@@ -428,6 +437,7 @@ func (r *SubscriptionMaaSService) PrepareSubscriptionSecret(
 		}
 		if expiresAt, ok := secretExpiry(current); ok &&
 			expiresAt.After(time.Now().Add(maasKeyRunway)) &&
+			strings.TrimSpace(string(current.Data["MAAS_BASE_URL"])) != "" &&
 			strings.TrimSpace(string(current.Data["MAAS_API_KEY"])) != "" {
 			return &SubscriptionSecretRotation{
 				Namespace:        namespace,
@@ -464,10 +474,13 @@ func (r *SubscriptionMaaSService) PrepareSubscriptionSecret(
 		}
 		return nil, fmt.Errorf("failed to create MaaS subscription key: %w", err)
 	}
-	expiresAt := time.Now().Add(24 * time.Hour)
-	if key.ExpiresAt != nil {
-		expiresAt = key.ExpiresAt.UTC()
+	if key.ExpiresAt == nil {
+		return nil, fmt.Errorf(
+			"%w: MaaS key response did not include an expiration timestamp",
+			ErrMaaSLifecycleRecoveryPending,
+		)
 	}
+	expiresAt := key.ExpiresAt.UTC()
 	if !expiresAt.After(time.Now().Add(maasKeyRunway)) {
 		return nil, fmt.Errorf(
 			"%w: MaaS key lifetime does not provide the required run runway",
@@ -497,9 +510,14 @@ func (r *SubscriptionMaaSService) PrepareSubscriptionSecret(
 		&expectedResourceVersion,
 	); err != nil {
 		latest, readErr := r.k8sService.GetSecret(ctx, namespace, secretName)
-		if readErr == nil && latest != nil &&
-			generatedSecretOwnedBy(latest, subscriptionName, namespace, principal) &&
-			latest.Annotations[maasKeyIDAnnotation] == key.ID {
+		if readErr == nil && generatedSecretMatches(
+			latest,
+			secret,
+			subscriptionName,
+			namespace,
+			principal,
+			key.ID,
+		) {
 			return &SubscriptionSecretRotation{
 				Namespace:        namespace,
 				SecretName:       secretName,
@@ -510,7 +528,7 @@ func (r *SubscriptionMaaSService) PrepareSubscriptionSecret(
 			}, nil
 		}
 		return nil, fmt.Errorf(
-			"%w: generated MaaS Secret write is inconclusive; the previous Secret was preserved: %v",
+			"%w: generated MaaS Secret write outcome could not be verified; the installed credential state is unknown: %v",
 			ErrMaaSLifecycleRecoveryPending,
 			err,
 		)
@@ -578,6 +596,24 @@ func (r *SubscriptionMaaSService) PrepareSecretForRetry(
 	return nil
 }
 
+// ValidateManualSecret prevents the manual selector from bypassing the
+// subscription authorization boundary by naming an AutoRAG-generated Secret
+// directly. Ordinary manually configured MaaS Secrets remain valid.
+func (r *SubscriptionMaaSService) ValidateManualSecret(
+	ctx context.Context,
+	namespace,
+	secretName string,
+) error {
+	secret, err := r.k8sService.GetSecret(ctx, namespace, strings.TrimSpace(secretName))
+	if err != nil {
+		return err
+	}
+	if secret != nil && secret.Annotations[maasGeneratedAnnotation] == maasGeneratedValue {
+		return fmt.Errorf("%w: select the subscription instead", ErrMaaSGeneratedSecretManual)
+	}
+	return nil
+}
+
 func (r *SubscriptionMaaSService) ensureSubscriptionSecretAccess(
 	ctx context.Context,
 	namespace string,
@@ -599,7 +635,13 @@ func isAmbiguousMaaSKeyCreationError(err error) bool {
 		return false
 	}
 	var bffErr *maas.MaaSBFFError
-	return !errors.As(err, &bffErr)
+	if !errors.As(err, &bffErr) {
+		return true
+	}
+	return bffErr.StatusCode == 0 ||
+		bffErr.StatusCode == 408 ||
+		bffErr.StatusCode == 429 ||
+		bffErr.StatusCode >= 500
 }
 
 func (r *SubscriptionMaaSService) reconcileCreatedKey(
@@ -679,6 +721,37 @@ func generatedSecretOwnedBy(
 		secret.Annotations[maasSubscriptionAnnotation] == subscriptionName &&
 		secret.Annotations[maasPrincipalAnnotation] == principal &&
 		strings.TrimSpace(secret.Annotations[maasKeyIDAnnotation]) != ""
+}
+
+func generatedSecretMatches(
+	secret,
+	expected *v1.Secret,
+	subscriptionName,
+	namespace,
+	principal,
+	keyID string,
+) bool {
+	if !generatedSecretOwnedBy(secret, subscriptionName, namespace, principal) ||
+		secret.Annotations[maasKeyIDAnnotation] != keyID ||
+		expected == nil {
+		return false
+	}
+	return strings.TrimSpace(string(secret.Data["MAAS_BASE_URL"])) ==
+		strings.TrimSpace(secretStringData(expected, "MAAS_BASE_URL")) &&
+		strings.TrimSpace(string(secret.Data["MAAS_API_KEY"])) ==
+			strings.TrimSpace(secretStringData(expected, "MAAS_API_KEY")) &&
+		secret.Annotations[maasExpiresAtAnnotation] ==
+			expected.Annotations[maasExpiresAtAnnotation]
+}
+
+func secretStringData(secret *v1.Secret, key string) string {
+	if secret == nil {
+		return ""
+	}
+	if value := secret.Data[key]; len(value) > 0 {
+		return string(value)
+	}
+	return secret.StringData[key]
 }
 
 func secretExpiry(secret *v1.Secret) (time.Time, bool) {

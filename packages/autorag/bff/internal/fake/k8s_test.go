@@ -48,7 +48,13 @@ func TestK8sClientPersistsGenericResources(t *testing.T) {
 	if patched.GetAnnotations()["marker"] != "present" {
 		t.Fatalf("patch did not persist annotation: %+v", patched.GetAnnotations())
 	}
-
+	stored, err := client.GetResource(ctx, gvr, "ns", object.GetName())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored.GetAnnotations()["marker"] != "present" {
+		t.Fatalf("stored patch annotation = %+v, want present", stored.GetAnnotations())
+	}
 }
 
 func TestK8sClientListsStoredResourcesAndAssignsFreshVersions(t *testing.T) {
@@ -193,6 +199,138 @@ func TestK8sClientRejectsMalformedSecretDataBeforeStringDataNormalization(t *tes
 	}
 	if string(secret.Data["existing"]) != "valid" || len(secret.Data) != 1 {
 		t.Fatalf("stored Secret data = %#v, want unchanged existing data", secret.Data)
+	}
+}
+
+func TestK8sClientRejectsInvalidBase64BeforeStringDataOverride(t *testing.T) {
+	client := &K8sClient{}
+	ctx := context.Background()
+	created, err := client.CreateResource(ctx, fakeSecretGVR, "ns", &unstructured.Unstructured{Object: map[string]interface{}{
+		"metadata": map[string]interface{}{"name": "secret"},
+		"data":     map[string]interface{}{"key": "dmFsaWQ="},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = client.PatchResource(
+		ctx,
+		fakeSecretGVR,
+		"ns",
+		"secret",
+		types.MergePatchType,
+		[]byte(`{"metadata":{"resourceVersion":"`+created.GetResourceVersion()+`"},"data":{"key":"not-base64"},"stringData":{"key":"replacement"}}`),
+	)
+	if err == nil {
+		t.Fatal("invalid base64 patch unexpectedly succeeded")
+	}
+
+	secret, err := client.GetSecret(ctx, "ns", "secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(secret.Data["key"]) != "valid" {
+		t.Fatalf("stored Secret data = %q, want original readable value", secret.Data["key"])
+	}
+}
+
+func TestK8sClientPreservesNestedResourceVersionAndRejectsIdentityChanges(t *testing.T) {
+	client := &K8sClient{}
+	ctx := context.Background()
+	gvr := schema.GroupVersionResource{Version: "v1", Resource: "configmaps"}
+	object := &unstructured.Unstructured{Object: map[string]interface{}{
+		"metadata": map[string]interface{}{"name": "config", "namespace": "ns"},
+		"spec": map[string]interface{}{
+			"metadata": map[string]interface{}{"resourceVersion": "application-value"},
+		},
+	}}
+	created, err := client.CreateResource(ctx, gvr, "ns", object)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	patched, err := client.PatchResource(
+		ctx,
+		gvr,
+		"ns",
+		"config",
+		types.MergePatchType,
+		[]byte(`{"metadata":{"resourceVersion":"`+created.GetResourceVersion()+`"},"spec":{"metadata":{"resourceVersion":"updated-value"}}}`),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nested, found, err := unstructured.NestedString(
+		patched.Object,
+		"spec",
+		"metadata",
+		"resourceVersion",
+	)
+	if err != nil || !found || nested != "updated-value" {
+		t.Fatalf("nested resourceVersion = %q, found=%v, err=%v", nested, found, err)
+	}
+
+	_, err = client.PatchResource(
+		ctx,
+		gvr,
+		"ns",
+		"config",
+		types.MergePatchType,
+		[]byte(`{"metadata":{"resourceVersion":"`+patched.GetResourceVersion()+`","name":"renamed"}}`),
+	)
+	if err == nil {
+		t.Fatal("identity-changing patch unexpectedly succeeded")
+	}
+}
+
+func TestK8sClientPreservesIntegerTypesInMergePatches(t *testing.T) {
+	client := &K8sClient{}
+	ctx := context.Background()
+	gvr := schema.GroupVersionResource{Version: "v1", Resource: "configmaps"}
+	created, err := client.CreateResource(ctx, gvr, "ns", &unstructured.Unstructured{
+		Object: map[string]interface{}{
+			"metadata": map[string]interface{}{"name": "config"},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	patched, err := client.PatchResource(
+		ctx,
+		gvr,
+		"ns",
+		"config",
+		types.MergePatchType,
+		[]byte(`{"metadata":{"resourceVersion":"`+created.GetResourceVersion()+`"},"spec":{"count":9007199254740993}}`),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	count, found, err := unstructured.NestedInt64(patched.Object, "spec", "count")
+	if err != nil || !found || count != 9007199254740993 {
+		t.Fatalf("patched integer = %d, found=%v, err=%v", count, found, err)
+	}
+}
+
+func TestK8sClientUsesOneBackingStoreForDSPA(t *testing.T) {
+	client := &K8sClient{}
+	ctx := context.Background()
+	gvr := schema.GroupVersionResource{
+		Group: "opendatahub.io", Version: "v1alpha1", Resource: "datasciencepipelinesapplications",
+	}
+
+	list, err := client.ListResources(ctx, gvr, "my-project")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Items) != 1 || list.Items[0].GetName() != "dspa" {
+		t.Fatalf("DSPA list = %#v, want dspa", list.Items)
+	}
+	if _, err := client.CreateResource(ctx, gvr, "my-project", &unstructured.Unstructured{
+		Object: map[string]interface{}{"metadata": map[string]interface{}{"name": "dspa"}},
+	}); !apierrors.IsAlreadyExists(err) {
+		t.Fatalf("DSPA create error = %v, want AlreadyExists", err)
 	}
 }
 
