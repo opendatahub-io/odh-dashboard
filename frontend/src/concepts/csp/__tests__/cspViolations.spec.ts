@@ -8,6 +8,8 @@ import {
   bufferCspViolationsUntilReporter,
   clearCspViolationThrottle,
   installCspViolationReporter,
+  isPuppeteerSourceFile,
+  sanitizeBlockedUri,
   sanitizeUrl,
   subscribeToCspViolations,
 } from '#~/concepts/csp/cspViolations';
@@ -92,6 +94,14 @@ describe('sanitizeUrl', () => {
     // A malformed URL can still carry credentials; never forward it verbatim.
     expect(sanitizeUrl('https://user:pass@[::1', 'not a base')).toBe(INVALID_URL_MARKER);
   });
+
+  it('keeps Puppeteer source tokens instead of resolving them onto the page origin', () => {
+    expect(isPuppeteerSourceFile('pptr')).toBe(true);
+    expect(isPuppeteerSourceFile('pptr:internal')).toBe(true);
+    expect(sanitizeUrl('pptr')).toBe('pptr');
+    expect(sanitizeUrl('pptr:internal')).toBe('pptr');
+    expect(sanitizeUrl('pptr')).not.toContain(window.location.host);
+  });
 });
 
 describe('blockedHost', () => {
@@ -111,6 +121,36 @@ describe('blockedHost', () => {
 
   it('reports a marker for an unparseable blockedURI instead of raw input', () => {
     expect(blockedHost('https://user:pass@[::1', 'not a base')).toBe(INVALID_URL_MARKER);
+  });
+});
+
+describe('sanitizeBlockedUri', () => {
+  it('keeps scheme, host and path for network URLs', () => {
+    expect(sanitizeBlockedUri('https://user:pass@evil.example:8443/a/b?token=1#frag')).toBe(
+      'https://evil.example:8443/a/b',
+    );
+  });
+
+  it('preserves websocket schemes so ws vs wss is diagnosable', () => {
+    expect(sanitizeBlockedUri('ws://dashboard.example/wss/k8s')).toBe(
+      'ws://dashboard.example/wss/k8s',
+    );
+    expect(sanitizeBlockedUri('wss://dashboard.example/wss/k8s')).toBe(
+      'wss://dashboard.example/wss/k8s',
+    );
+  });
+
+  it.each([
+    ['inline', 'inline'],
+    ['eval', 'eval'],
+    ['data:image/png;base64,AAAA', 'data'],
+    ['blob:https://example.com/1234', 'blob'],
+  ])('reports non-network %s as %s', (blockedURI, expected) => {
+    expect(sanitizeBlockedUri(blockedURI)).toBe(expected);
+  });
+
+  it('returns an empty string for empty input', () => {
+    expect(sanitizeBlockedUri('')).toBe('');
   });
 });
 
@@ -169,11 +209,11 @@ describe('installCspViolationReporter', () => {
         originalPolicy: "script-src 'self'",
       }),
     );
-    // Same directive and host: throttled.
+    // Same sanitized blocked URI: throttled.
     document.dispatchEvent(
       makeViolation({
         effectiveDirective: 'script-src',
-        blockedURI: 'https://evil.example/other.js',
+        blockedURI: 'https://evil.example/x.js',
       }),
     );
 
@@ -182,6 +222,7 @@ describe('installCspViolationReporter', () => {
       CSP_VIOLATION_SEGMENT_EVENT,
       {
         effectiveDirective: 'script-src',
+        blockedURI: 'https://evil.example/x.js',
         blockedHost: 'evil.example',
         disposition: 'enforce',
         pagePath: window.location.pathname,
@@ -195,6 +236,42 @@ describe('installCspViolationReporter', () => {
       },
       { app: { version: process.env.INTERNAL_DASHBOARD_VERSION ?? '' } },
     );
+  });
+
+  it('treats distinct blocked paths on the same host as separate violations', () => {
+    install();
+
+    document.dispatchEvent(
+      makeViolation({
+        effectiveDirective: 'script-src',
+        blockedURI: 'https://evil.example/a.js',
+      }),
+    );
+    document.dispatchEvent(
+      makeViolation({
+        effectiveDirective: 'script-src',
+        blockedURI: 'https://evil.example/b.js',
+      }),
+    );
+
+    expect(track).toHaveBeenCalledTimes(2);
+  });
+
+  it('skips Segment telemetry for Puppeteer pptr sourceFiles', () => {
+    const storage = memoryStorage();
+    install({ storage });
+
+    document.dispatchEvent(
+      makeViolation({
+        effectiveDirective: 'script-src-elem',
+        blockedURI: 'inline',
+        sourceFile: 'pptr',
+      }),
+    );
+
+    expect(console.warn).toHaveBeenCalledTimes(1);
+    expect(track).not.toHaveBeenCalled();
+    expect(storage.data[CSP_VIOLATION_STORAGE_KEY]).toBeUndefined();
   });
 
   it('sanitizes malformed URLs in every reported field', () => {
@@ -213,6 +290,7 @@ describe('installCspViolationReporter', () => {
     const [eventName, properties] = track.mock.calls[0];
     expect(eventName).toBe(CSP_VIOLATION_SEGMENT_EVENT);
     expect(properties).toMatchObject({
+      blockedURI: INVALID_URL_MARKER,
       blockedHost: INVALID_URL_MARKER,
       sourceFile: INVALID_URL_MARKER,
       referrer: INVALID_URL_MARKER,
@@ -252,7 +330,9 @@ describe('installCspViolationReporter', () => {
 
     document.dispatchEvent(violation);
     expect(track).toHaveBeenCalledTimes(2);
-    expect(storage.getItem(CSP_VIOLATION_STORAGE_KEY)).toContain('script-src|evil.example');
+    expect(storage.getItem(CSP_VIOLATION_STORAGE_KEY)).toContain(
+      'script-src|https://evil.example/a.js',
+    );
 
     document.dispatchEvent(violation);
     expect(track).toHaveBeenCalledTimes(2);
@@ -272,7 +352,9 @@ describe('installCspViolationReporter', () => {
     document.dispatchEvent(violation);
 
     expect(track).toHaveBeenCalledTimes(1);
-    expect(storage.data[CSP_VIOLATION_STORAGE_KEY]).toContain('script-src|evil.example');
+    expect(storage.data[CSP_VIOLATION_STORAGE_KEY]).toContain(
+      'script-src|https://evil.example/a.js',
+    );
   });
 
   it('replays violations buffered before the reporter was installed', () => {
@@ -324,7 +406,7 @@ describe('installCspViolationReporter', () => {
       expect.anything(),
     );
     expect(Object.keys(JSON.parse(storage.data[CSP_VIOLATION_STORAGE_KEY]))).toEqual([
-      'enforce|script-src|evil.example',
+      'enforce|script-src|https://evil.example/boot.js',
     ]);
   });
 
@@ -441,7 +523,10 @@ describe('installCspViolationReporter', () => {
 
     expect(track).toHaveBeenCalledTimes(2);
     expect(Object.keys(JSON.parse(storage.data[CSP_VIOLATION_STORAGE_KEY]))).toEqual(
-      expect.arrayContaining(['report|script-src|evil.example', 'enforce|script-src|evil.example']),
+      expect.arrayContaining([
+        'report|script-src|https://evil.example/a.js',
+        'enforce|script-src|https://evil.example/a.js',
+      ]),
     );
   });
 
@@ -493,7 +578,9 @@ describe('installCspViolationReporter', () => {
     second();
 
     expect(track).toHaveBeenCalledTimes(1);
-    expect(storage.data[CSP_VIOLATION_STORAGE_KEY]).toContain('script-src|evil.example');
+    expect(storage.data[CSP_VIOLATION_STORAGE_KEY]).toContain(
+      'script-src|https://evil.example/a.js',
+    );
   });
 
   it('notifies subscribers once per unique violation per session', () => {
@@ -509,7 +596,10 @@ describe('installCspViolationReporter', () => {
       document.dispatchEvent(violation);
 
       expect(listener).toHaveBeenCalledTimes(1);
-      expect(listener.mock.calls[0][0]).toMatchObject({ blockedHost: 'evil.example' });
+      expect(listener.mock.calls[0][0]).toMatchObject({
+        blockedURI: 'https://evil.example/a.js',
+        blockedHost: 'evil.example',
+      });
     } finally {
       unsubscribe();
     }

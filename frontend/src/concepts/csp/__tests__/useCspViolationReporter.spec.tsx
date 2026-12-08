@@ -46,18 +46,23 @@ describe('useCspViolationReporter', () => {
     expect(getByTestId('count').textContent).toBe('2');
   });
 
-  it('calls onViolation once per unique violation', () => {
+  it('calls onViolation once per unique blocked URI', () => {
     const onViolation = jest.fn();
     render(<Probe onViolation={onViolation} />);
 
     act(() => {
       document.dispatchEvent(makeViolation('script-src', 'https://evil.example/a.js'));
+      document.dispatchEvent(makeViolation('script-src', 'https://evil.example/a.js'));
       document.dispatchEvent(makeViolation('script-src', 'https://evil.example/b.js'));
     });
 
-    expect(onViolation).toHaveBeenCalledTimes(1);
+    expect(onViolation).toHaveBeenCalledTimes(2);
     expect(onViolation).toHaveBeenCalledWith(
-      expect.objectContaining({ effectiveDirective: 'script-src', blockedHost: 'evil.example' }),
+      expect.objectContaining({
+        effectiveDirective: 'script-src',
+        blockedURI: 'https://evil.example/a.js',
+        blockedHost: 'evil.example',
+      }),
     );
   });
 
