@@ -413,49 +413,6 @@ func (c *K8sClient) PatchResource(
 	return updated.DeepCopy(), nil
 }
 
-func (c *K8sClient) DeleteResource(
-	_ context.Context,
-	gvr schema.GroupVersionResource,
-	namespace,
-	name string,
-) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.ensureResourceStore()
-	key := fakeResourceKey{gvr: gvr, namespace: namespace, name: name}
-	if _, found := c.resources[key]; !found {
-		return apierrors.NewNotFound(schema.GroupResource{Group: gvr.Group, Resource: gvr.Resource}, name)
-	}
-	delete(c.resources, key)
-	return nil
-}
-
-func (c *K8sClient) DeleteResourceWithResourceVersion(
-	ctx context.Context,
-	gvr schema.GroupVersionResource,
-	namespace,
-	name,
-	resourceVersion string,
-) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.ensureResourceStore()
-	key := fakeResourceKey{gvr: gvr, namespace: namespace, name: name}
-	current, found := c.resources[key]
-	if !found {
-		return apierrors.NewNotFound(schema.GroupResource{Group: gvr.Group, Resource: gvr.Resource}, name)
-	}
-	if current.GetResourceVersion() != resourceVersion {
-		return apierrors.NewConflict(
-			schema.GroupResource{Group: gvr.Group, Resource: gvr.Resource},
-			name,
-			fmt.Errorf("resource version changed"),
-		)
-	}
-	delete(c.resources, key)
-	return nil
-}
-
 func (c *K8sClient) ensureResourceStore() {
 	if c.resources == nil {
 		c.resources = make(map[fakeResourceKey]*unstructured.Unstructured)

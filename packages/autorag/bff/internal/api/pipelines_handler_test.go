@@ -476,15 +476,6 @@ func TestCreatePipelineRunHandler(t *testing.T) {
 			wantStatusCode: http.StatusNotFound,
 			wantBodySubstr: "Pipeline Server",
 		},
-		{
-			name:           "Lease held",
-			namespace:      ns,
-			body:           validBody,
-			repoResult:     nil,
-			repoErr:        kubernetes.ErrLeaseHeld,
-			wantStatusCode: http.StatusConflict,
-			wantBodySubstr: "currently being prepared",
-		},
 	}
 
 	for _, tt := range tests {

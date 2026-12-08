@@ -107,14 +107,6 @@ type mockMaaSConnection struct {
 	prepareFn func(context.Context, string, string) (*SubscriptionSecretRotation, error)
 }
 
-func (m *mockMaaSConnection) ListSubscriptions(context.Context, string) ([]models.MaaSSubscription, error) {
-	return nil, nil
-}
-
-func (m *mockMaaSConnection) GetMaaSModelsForSubscription(context.Context, string, string) (*models.MaaSModelsData, error) {
-	return nil, nil
-}
-
 func (m *mockMaaSConnection) PrepareSubscriptionSecret(ctx context.Context, namespace, subscription string) (*SubscriptionSecretRotation, error) {
 	return m.prepareFn(ctx, namespace, subscription)
 }

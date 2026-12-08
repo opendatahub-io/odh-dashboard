@@ -77,10 +77,6 @@ func (m *mockMaaSBFFClient) SearchAPIKeys(
 	return nil, nil
 }
 
-func (m *mockMaaSBFFClient) RevokeAPIKey(context.Context, string) error {
-	return nil
-}
-
 var _ maas.MaaSBFFClientInterface = (*mockMaaSBFFClient)(nil)
 
 func subscriptionContext() context.Context {
@@ -253,7 +249,7 @@ func TestPrepareSubscriptionSecretRotatesNearExpiryWithoutRevokingPreviousKey(t 
 
 func TestPrepareSubscriptionSecretRejectsLegacySharedSecret(t *testing.T) {
 	legacy := &v1.Secret{ObjectMeta: metav1.ObjectMeta{
-		Name:      SubscriptionSecretName("enterprise"),
+		Name:      "autorag-maas-enterprise-legacy",
 		Namespace: "ns",
 		Annotations: map[string]string{
 			maasGeneratedAnnotation:    maasGeneratedValue,

@@ -16,20 +16,19 @@ import (
 )
 
 type mockClient struct {
-	listResourcesFn             func(ctx context.Context, gvr schema.GroupVersionResource, namespace string) (*unstructured.UnstructuredList, error)
-	getResourceFn               func(ctx context.Context, gvr schema.GroupVersionResource, namespace, name string) (*unstructured.Unstructured, error)
-	createResourceFn            func(ctx context.Context, gvr schema.GroupVersionResource, namespace string, obj *unstructured.Unstructured) (*unstructured.Unstructured, error)
-	getNamespacesFn             func(ctx context.Context) ([]v1.Namespace, error)
-	getPodsFn                   func(ctx context.Context, namespace string) (*v1.PodList, error)
-	getSecretsFn                func(ctx context.Context, namespace string) ([]v1.Secret, error)
-	getSecretFn                 func(ctx context.Context, namespace, secretName string) (*v1.Secret, error)
-	getUserFn                   func(ctx context.Context) (string, error)
-	isClusterAdminFn            func(ctx context.Context) (bool, error)
-	canAccessResourceFn         func(ctx context.Context, namespace, verb, group, resource, name string) (bool, error)
-	discoverResourceGVRFn       func(ctx context.Context, group, resource, namespace string, knownVersions []string) (schema.GroupVersionResource, error)
-	patchResourceFn             func(ctx context.Context, gvr schema.GroupVersionResource, namespace, name string, patchType types.PatchType, patchData []byte) (*unstructured.Unstructured, error)
-	deleteResourceWithVersionFn func(ctx context.Context, gvr schema.GroupVersionResource, namespace, name, resourceVersion string) error
-	patchDeploymentFn           func(ctx context.Context, namespace, name string, patchType types.PatchType, patchData []byte) error
+	listResourcesFn       func(ctx context.Context, gvr schema.GroupVersionResource, namespace string) (*unstructured.UnstructuredList, error)
+	getResourceFn         func(ctx context.Context, gvr schema.GroupVersionResource, namespace, name string) (*unstructured.Unstructured, error)
+	createResourceFn      func(ctx context.Context, gvr schema.GroupVersionResource, namespace string, obj *unstructured.Unstructured) (*unstructured.Unstructured, error)
+	getNamespacesFn       func(ctx context.Context) ([]v1.Namespace, error)
+	getPodsFn             func(ctx context.Context, namespace string) (*v1.PodList, error)
+	getSecretsFn          func(ctx context.Context, namespace string) ([]v1.Secret, error)
+	getSecretFn           func(ctx context.Context, namespace, secretName string) (*v1.Secret, error)
+	getUserFn             func(ctx context.Context) (string, error)
+	isClusterAdminFn      func(ctx context.Context) (bool, error)
+	canAccessResourceFn   func(ctx context.Context, namespace, verb, group, resource, name string) (bool, error)
+	discoverResourceGVRFn func(ctx context.Context, group, resource, namespace string, knownVersions []string) (schema.GroupVersionResource, error)
+	patchResourceFn       func(ctx context.Context, gvr schema.GroupVersionResource, namespace, name string, patchType types.PatchType, patchData []byte) (*unstructured.Unstructured, error)
+	patchDeploymentFn     func(ctx context.Context, namespace, name string, patchType types.PatchType, patchData []byte) error
 }
 
 func (m *mockClient) ListResources(ctx context.Context, gvr schema.GroupVersionResource, namespace string) (*unstructured.UnstructuredList, error) {
@@ -72,15 +71,6 @@ func (m *mockClient) PatchResource(ctx context.Context, gvr schema.GroupVersionR
 	return &unstructured.Unstructured{}, nil
 }
 
-func (m *mockClient) DeleteResource(context.Context, schema.GroupVersionResource, string, string) error {
-	return nil
-}
-func (m *mockClient) DeleteResourceWithResourceVersion(ctx context.Context, gvr schema.GroupVersionResource, namespace, name, resourceVersion string) error {
-	if m.deleteResourceWithVersionFn != nil {
-		return m.deleteResourceWithVersionFn(ctx, gvr, namespace, name, resourceVersion)
-	}
-	return nil
-}
 func (m *mockClient) PatchDeployment(ctx context.Context, namespace, name string, patchType types.PatchType, patchData []byte) error {
 	if m.patchDeploymentFn != nil {
 		return m.patchDeploymentFn(ctx, namespace, name, patchType, patchData)
@@ -723,29 +713,6 @@ func TestUpsertSecret(t *testing.T) {
 			t.Fatalf("unset type must be omitted from an existing typed Secret patch: %v", patchObject)
 		}
 	})
-}
-
-func TestService_DeleteResourceWithResourceVersion(t *testing.T) {
-	var gotResourceVersion string
-	client := &mockClient{
-		deleteResourceWithVersionFn: func(_ context.Context, _ schema.GroupVersionResource, _, _, resourceVersion string) error {
-			gotResourceVersion = resourceVersion
-			return nil
-		},
-	}
-	err := newTestService(client).DeleteResourceWithResourceVersion(
-		ctxWithUser("alice"),
-		schema.GroupVersionResource{Version: "v1", Resource: "secrets"},
-		"my-ns",
-		"generated-secret",
-		"7",
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if gotResourceVersion != "7" {
-		t.Fatalf("resourceVersion = %q, want 7", gotResourceVersion)
-	}
 }
 
 // --- User & Auth Tests ---

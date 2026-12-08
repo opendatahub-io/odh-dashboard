@@ -77,8 +77,4 @@ func (c *MaaSBFFClient) SearchAPIKeys(
 	return []models.MaaSAPIKeyMetadata{}, nil
 }
 
-func (c *MaaSBFFClient) RevokeAPIKey(context.Context, string) error {
-	return nil
-}
-
 var _ maas.MaaSBFFClientInterface = (*MaaSBFFClient)(nil)

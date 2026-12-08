@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"sync"
 
 	v1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -83,10 +82,8 @@ type ServiceConfig struct {
 }
 
 type service struct {
-	Client             Client
-	Logger             *slog.Logger
-	leaseObservationMu sync.Mutex
-	leaseObservations  map[string]leaseObservation
+	Client Client
+	Logger *slog.Logger
 }
 
 var secretResourceGVR = schema.GroupVersionResource{Version: "v1", Resource: "secrets"}
@@ -606,99 +603,6 @@ func (s *service) PatchResource(ctx context.Context, gvr schema.GroupVersionReso
 	}
 
 	return resource, nil
-}
-
-// ResourceDeleter is the optional generic delete capability. It is kept
-// separate from Service/Client so adding delete support does not break
-// downstream interface implementations.
-type ResourceDeleter interface {
-	DeleteResource(context.Context, schema.GroupVersionResource, string, string) error
-}
-
-func (s *service) DeleteResource(ctx context.Context, gvr schema.GroupVersionResource, namespace, name string) error {
-	logger := s.loggerWithIdentity(ctx)
-	logger.Info("deleting resource", "gvr", gvr, "namespace", namespace, "name", name)
-
-	if err := ValidateNamespaceName(namespace); err != nil {
-		s.Logger.Error("invalid namespace name", "error", err)
-		return err
-	}
-	if err := ValidateResourceName(gvr.Resource, name); err != nil {
-		s.Logger.Error("invalid resource name", "error", err)
-		return err
-	}
-
-	deleter, ok := s.Client.(ResourceDeleter)
-	if !ok {
-		return fmt.Errorf("%w: Kubernetes client does not support resource deletion", ErrInvalid)
-	}
-	if err := deleter.DeleteResource(ctx, gvr, namespace, name); err != nil {
-		s.Logger.Error("failed to delete resource", "gvr", gvr, "namespace", namespace, "name", name, "error", err)
-		return TranslateK8sError(err, gvr.Resource, "delete")
-	}
-
-	return nil
-}
-
-// DeleteResourceWithResourceVersion uses a Kubernetes precondition when the
-// underlying client supports it, preventing a stale rollback from deleting a
-// newer resource. Refuse to fall back to an unguarded delete when the caller
-// explicitly requested the precondition.
-func (s *service) DeleteResourceWithResourceVersion(
-	ctx context.Context,
-	gvr schema.GroupVersionResource,
-	namespace,
-	name,
-	resourceVersion string,
-) error {
-	if err := ValidateNamespaceName(namespace); err != nil {
-		return err
-	}
-	if err := ValidateResourceName(gvr.Resource, name); err != nil {
-		return err
-	}
-	if deleter, ok := s.Client.(interface {
-		DeleteResourceWithResourceVersion(context.Context, schema.GroupVersionResource, string, string, string) error
-	}); ok {
-		return TranslateK8sError(
-			deleter.DeleteResourceWithResourceVersion(ctx, gvr, namespace, name, resourceVersion),
-			gvr.Resource,
-			"delete",
-		)
-	}
-	return fmt.Errorf("%w: Kubernetes client does not support resource-version guarded deletion", ErrInvalid)
-}
-
-// DeleteResourceWithResourceVersion exposes the optional precondition-aware
-// operation without expanding the shared Service interface used by consumers.
-func DeleteResourceWithResourceVersion(
-	ctx context.Context,
-	service Service,
-	gvr schema.GroupVersionResource,
-	namespace,
-	name,
-	resourceVersion string,
-) error {
-	if deleter, ok := service.(interface {
-		DeleteResourceWithResourceVersion(context.Context, schema.GroupVersionResource, string, string, string) error
-	}); ok {
-		return deleter.DeleteResourceWithResourceVersion(ctx, gvr, namespace, name, resourceVersion)
-	}
-	return fmt.Errorf("%w: Kubernetes service does not support resource-version guarded deletion", ErrInvalid)
-}
-
-// DeleteResource invokes the optional generic delete capability.
-func DeleteResource(
-	ctx context.Context,
-	service Service,
-	gvr schema.GroupVersionResource,
-	namespace,
-	name string,
-) error {
-	if deleter, ok := service.(ResourceDeleter); ok {
-		return deleter.DeleteResource(ctx, gvr, namespace, name)
-	}
-	return fmt.Errorf("%w: Kubernetes service does not support resource deletion", ErrInvalid)
 }
 
 func (s *service) PatchDeployment(ctx context.Context, namespace, name string, patchType types.PatchType, patchData []byte) error {

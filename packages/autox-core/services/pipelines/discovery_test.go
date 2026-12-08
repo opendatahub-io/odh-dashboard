@@ -294,9 +294,6 @@ func (m *mockK8sClient) GetResource(ctx context.Context, gvr schema.GroupVersion
 func (m *mockK8sClient) PatchResource(ctx context.Context, gvr schema.GroupVersionResource, namespace, name string, patchType types.PatchType, patchData []byte) (*unstructured.Unstructured, error) {
 	return m.patchResourceFn(ctx, gvr, namespace, name, patchType, patchData)
 }
-func (m *mockK8sClient) DeleteResource(context.Context, schema.GroupVersionResource, string, string) error {
-	return nil
-}
 func (m *mockK8sClient) PatchDeployment(ctx context.Context, namespace, name string, patchType types.PatchType, patchData []byte) error {
 	return m.patchDeploymentFn(ctx, namespace, name, patchType, patchData)
 }

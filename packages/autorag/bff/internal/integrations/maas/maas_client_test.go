@@ -810,19 +810,17 @@ func TestMaaSBFFClientRejectsMissingDiscoveryEnvelopes(t *testing.T) {
 
 func TestMaaSBFFClientKeyLifecycle(t *testing.T) {
 	var createRequest map[string]any
-	var revokePath string
 	client := NewMaaSBFFClient(MaaSBFFClientConfig{
 		HTTPClient: &http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
-			if request.Method == http.MethodPost {
-				require.NoError(t, json.NewDecoder(request.Body).Decode(&createRequest))
-				return &http.Response{
-					StatusCode: http.StatusOK,
-					Body:       io.NopCloser(strings.NewReader(`{"data":{"id":"key-id","key":"secret-key"}}`)),
-					Header:     make(http.Header),
-				}, nil
+			if request.Method != http.MethodPost {
+				t.Fatalf("unexpected request method: %s", request.Method)
 			}
-			revokePath = request.URL.Path
-			return &http.Response{StatusCode: http.StatusNoContent, Body: io.NopCloser(strings.NewReader(""))}, nil
+			require.NoError(t, json.NewDecoder(request.Body).Decode(&createRequest))
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Body:       io.NopCloser(strings.NewReader(`{"data":{"id":"key-id","key":"secret-key"}}`)),
+				Header:     make(http.Header),
+			}, nil
 		})},
 	})
 
@@ -836,9 +834,6 @@ func TestMaaSBFFClientKeyLifecycle(t *testing.T) {
 	assert.Equal(t, "secret-key", response.Key)
 	assert.Equal(t, "24h", createRequest["data"].(map[string]any)["expiresIn"])
 	assert.Equal(t, "enterprise", createRequest["data"].(map[string]any)["subscription"])
-
-	require.NoError(t, client.RevokeAPIKey(bffClientTestContext(), "key-id"))
-	assert.Equal(t, "/api/v1/api-keys/key-id", revokePath)
 }
 
 func TestMaaSBFFClientSearchAPIKeys(t *testing.T) {

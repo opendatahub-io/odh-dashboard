@@ -85,9 +85,6 @@ func (m *mockK8sServiceForMR) DiscoverResourceGVR(context.Context, string, strin
 func (m *mockK8sServiceForMR) PatchResource(context.Context, schema.GroupVersionResource, string, string, types.PatchType, []byte) (*unstructured.Unstructured, error) {
 	return nil, nil
 }
-func (m *mockK8sServiceForMR) DeleteResource(context.Context, schema.GroupVersionResource, string, string) error {
-	return nil
-}
 func (m *mockK8sServiceForMR) PatchDeployment(context.Context, string, string, types.PatchType, []byte) error {
 	return nil
 }

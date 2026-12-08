@@ -67,9 +67,6 @@ func (m *mockK8sServiceForS3) CreateResource(context.Context, schema.GroupVersio
 func (m *mockK8sServiceForS3) PatchResource(_ context.Context, _ schema.GroupVersionResource, _, _ string, _ types.PatchType, _ []byte) (*unstructured.Unstructured, error) {
 	return nil, nil
 }
-func (m *mockK8sServiceForS3) DeleteResource(_ context.Context, _ schema.GroupVersionResource, _, _ string) error {
-	return nil
-}
 func (m *mockK8sServiceForS3) PatchDeployment(_ context.Context, _, _ string, _ types.PatchType, _ []byte) error {
 	return nil
 }

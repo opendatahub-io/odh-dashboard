@@ -329,10 +329,6 @@ func (h *PipelinesHandler) mapPipelineError(w http.ResponseWriter, r *http.Reque
 		conflictResponse(h.logger, w, r, err.Error())
 		return
 	}
-	if errors.Is(err, kubernetes.ErrLeaseHeld) {
-		conflictResponse(h.logger, w, r, "MaaS subscription access is currently being prepared; retry the request")
-		return
-	}
 	if errors.Is(err, kubernetes.ErrConflict) {
 		conflictResponse(h.logger, w, r, err.Error())
 		return

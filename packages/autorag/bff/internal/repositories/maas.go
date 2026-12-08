@@ -264,12 +264,6 @@ func modelBelongsToSubscription(model models.MaaSNativeModel, subscriptionName s
 	return false
 }
 
-// SubscriptionSecretName is retained for legacy callers and old resource
-// filtering. New subscription resources must use the principal-scoped form.
-func SubscriptionSecretName(subscriptionName string) string {
-	return slugWithHash(subscriptionName)
-}
-
 func SubscriptionSecretNameForPrincipal(subscriptionName, namespace, principal string) string {
 	return slugWithPrefixAndHash(
 		strings.Join([]string{subscriptionName, namespace, principal}, "-"),
@@ -284,18 +278,6 @@ func subscriptionKeyNameForPrincipal(subscriptionName, namespace, principal stri
 		principalScopedIdentity(subscriptionName, namespace, principal),
 		maasKeyPrefix,
 	)
-}
-
-func SubscriptionRollbackSnapshotName(subscriptionName string) string {
-	return slugWithPrefix(subscriptionName, "autorag-maas-rollback-")
-}
-
-func slugWithHash(value string) string {
-	return slugWithPrefix(value, maasSecretPrefix)
-}
-
-func slugWithPrefix(value, prefix string) string {
-	return slugWithPrefixAndHash(value, value, prefix)
 }
 
 func slugWithPrefixAndHash(value, hashValue, prefix string) string {

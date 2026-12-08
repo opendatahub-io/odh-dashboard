@@ -35,7 +35,6 @@ type MaaSBFFClientInterface interface {
 	ListModels(context.Context) ([]models.MaaSNativeModel, error)
 	CreateAPIKey(context.Context, models.MaaSAPIKeyCreateRequest) (models.MaaSAPIKeyCreateResponse, error)
 	SearchAPIKeys(context.Context, models.MaaSAPIKeySearchRequest) ([]models.MaaSAPIKeyMetadata, error)
-	RevokeAPIKey(context.Context, string) error
 }
 
 type MaaSBFFClientConfig struct {
@@ -236,13 +235,6 @@ func (c *MaaSBFFClient) SearchAPIKeys(
 		return []models.MaaSAPIKeyMetadata{}, nil
 	}
 	return response.Data.Data, nil
-}
-
-func (c *MaaSBFFClient) RevokeAPIKey(ctx context.Context, id string) error {
-	if strings.TrimSpace(id) == "" {
-		return nil
-	}
-	return c.doJSON(ctx, http.MethodDelete, "/api-keys/"+url.PathEscape(id), nil, nil, nil)
 }
 
 func (c *MaaSBFFClient) doJSON(

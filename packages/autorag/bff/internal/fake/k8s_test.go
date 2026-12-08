@@ -11,13 +11,13 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 )
 
-func TestK8sClientPersistsLifecycleResources(t *testing.T) {
+func TestK8sClientPersistsGenericResources(t *testing.T) {
 	client := &K8sClient{}
 	ctx := context.Background()
 	gvr := schema.GroupVersionResource{Version: "v1", Resource: "configmaps"}
 	object := &unstructured.Unstructured{Object: map[string]interface{}{
 		"metadata": map[string]interface{}{
-			"name":      "autorag-maas-lifecycle",
+			"name":      "autorag-maas-resource",
 			"namespace": "ns",
 			"annotations": map[string]interface{}{
 				"owner": "autorag",
@@ -40,27 +40,15 @@ func TestK8sClientPersistsLifecycleResources(t *testing.T) {
 		"ns",
 		object.GetName(),
 		types.MergePatchType,
-		[]byte(`{"metadata":{"resourceVersion":"`+resourceVersion+`","annotations":{"journal":"present"}}}`),
+		[]byte(`{"metadata":{"resourceVersion":"`+resourceVersion+`","annotations":{"marker":"present"}}}`),
 	)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if patched.GetAnnotations()["journal"] != "present" {
+	if patched.GetAnnotations()["marker"] != "present" {
 		t.Fatalf("patch did not persist annotation: %+v", patched.GetAnnotations())
 	}
 
-	if err := client.DeleteResourceWithResourceVersion(
-		ctx,
-		gvr,
-		"ns",
-		object.GetName(),
-		patched.GetResourceVersion(),
-	); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := client.GetResource(ctx, gvr, "ns", object.GetName()); !apierrors.IsNotFound(err) {
-		t.Fatalf("deleted resource error = %v, want NotFound", err)
-	}
 }
 
 func TestK8sClientListsStoredResourcesAndAssignsFreshVersions(t *testing.T) {
@@ -95,25 +83,9 @@ func TestK8sClientListsStoredResourcesAndAssignsFreshVersions(t *testing.T) {
 	if list.Items[0].GetUID() != createdUID {
 		t.Fatalf("listed resource UID = %q, want %q", list.Items[0].GetUID(), createdUID)
 	}
-	if err := client.DeleteResourceWithResourceVersion(
-		ctx,
-		gvr,
-		"ns",
-		"stored",
-		created.GetResourceVersion(),
-	); err != nil {
-		t.Fatal(err)
-	}
-	recreated, err := client.CreateResource(ctx, gvr, "ns", object)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if recreated.GetUID() == createdUID {
-		t.Fatalf("recreated resource reused UID %q", createdUID)
-	}
 }
 
-func TestK8sClientFixtureAndGeneratedSecretsShareIdentity(t *testing.T) {
+func TestK8sClientFixtureSecretsShareIdentity(t *testing.T) {
 	client := &K8sClient{}
 	ctx := context.Background()
 
@@ -123,23 +95,8 @@ func TestK8sClientFixtureAndGeneratedSecretsShareIdentity(t *testing.T) {
 	if _, err := client.CreateResource(ctx, fakeSecretGVR, "my-project", fixture); !apierrors.IsAlreadyExists(err) {
 		t.Fatalf("fixture Secret create error = %v, want AlreadyExists", err)
 	}
-	if err := client.DeleteResource(ctx, fakeSecretGVR, "my-project", "maas"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := client.GetSecret(ctx, "my-project", "maas"); !apierrors.IsNotFound(err) {
-		t.Fatalf("deleted fixture Secret error = %v, want NotFound", err)
-	}
-}
-
-func TestK8sClientCanDeleteSeededSecretBeforeOtherAccess(t *testing.T) {
-	client := &K8sClient{}
-	ctx := context.Background()
-
-	if err := client.DeleteResource(ctx, fakeSecretGVR, "my-project", "maas"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := client.GetSecret(ctx, "my-project", "maas"); !apierrors.IsNotFound(err) {
-		t.Fatalf("deleted seeded Secret error = %v, want NotFound", err)
+	if _, err := client.GetSecret(ctx, "my-project", "maas"); err != nil {
+		t.Fatalf("fixture Secret error = %v, want success", err)
 	}
 }
 

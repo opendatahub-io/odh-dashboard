@@ -62,7 +62,7 @@ Returns **`503 Service Unavailable`** while MaaS gateway discovery has not compl
 
 ## AutoRAG BFF — lifecycle consumer (`packages/autorag/bff`)
 
-- AutoRAG creates regular keys with `expiresIn: "24h"`. After a successful pipeline submission, it keeps the new key and attempts to revoke the previous key. During rollback, it restores or removes the generated Secret and attempts to revoke the new key through `DELETE /api/v1/api-keys/:id`.
+- AutoRAG creates regular keys with `expiresIn: "24h"` and retains generated credentials until their natural expiry so overlapping runs are not invalidated. Normal AutoRAG success or failure does not revoke keys; emergency revocation remains an administrator/MaaS operation.
 
 ## Gen-AI BFF — reference consumer (`packages/gen-ai/bff`)
 
