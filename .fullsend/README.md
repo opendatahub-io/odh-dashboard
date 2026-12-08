@@ -286,9 +286,11 @@ file matches `REVIEW_PROTECTED_PATHS`. Separately, an `approve` for a PR that
 touches a protected path is downgraded to `comment`.
 
 **Checks.** `pass`, `warning` and `not-applicable` do not affect the action.
-A `check:*` producer declares one or more sub-checks in `dimensions.json`
-`checks[]`; the Checks table renders one row per returned sub-check, labelled
-from the registry and ordered by dispatch order, then declaration order. The
+A `check:*` producer is one of two shapes. It may declare its sub-checks in
+`dimensions.json` `checks[]`, and the Checks table then renders one row per
+returned sub-check, labelled from the registry. Or it may declare nothing,
+which is the single-check form: the producer's own id is the check id and it
+returns one row. Rows are ordered by dispatch order, then declaration order. The
 rule above applies per row: one `fail` sub-check requests changes even when the
 producer's other rows pass, and one `could-not-verify` row blocks approval. A
 check whose side file is missing or unreadable becomes one `could-not-verify`

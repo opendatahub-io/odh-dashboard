@@ -50,8 +50,9 @@ the check.
 4. Score the four aspects as the skill directs, then write the result and
    return, as described under Output.
 
-If the skill file cannot be read, write the check with status
-`could-not-verify` and say so in `summary`; do not improvise the criteria.
+If the skill file cannot be read, still write one object for each of the four
+ids listed under Output, all `could-not-verify`, and give the unreadable skill
+file as the `summary` for each; do not improvise the criteria.
 
 ## Attached PR images
 

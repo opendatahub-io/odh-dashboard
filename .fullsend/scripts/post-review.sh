@@ -1331,7 +1331,10 @@ def add_limit(inspected, note):
     inspected["could_not_verify"] = notes
 
 def ran_producer_ids(producers):
-    """Ids that count as having run: dispatched LLM rows + adapter ids."""
+    """Ids that count as having run: dispatched LLM rows + adapter ids.
+
+    A skipped adapter did not run, so its ledger must not certify checks; only
+    an adapter that actually ran (ok/none/error) counts."""
     ran = []
     for item in (producers or {}).get("dispatched") or []:
         if isinstance(item, str) and item and item not in ran:
@@ -1339,6 +1342,8 @@ def ran_producer_ids(producers):
     for item in (producers or {}).get("adapters") or []:
         if isinstance(item, dict):
             aid = item.get("id")
+            if isinstance(item.get("status"), str) and item["status"].strip().lower() == "skipped":
+                continue
             if isinstance(aid, str) and aid and aid not in ran:
                 ran.append(aid)
         elif isinstance(item, str) and item and item not in ran:
@@ -1456,6 +1461,14 @@ def reconcile_readiness_checks(result, producers, ran_ids, inspected):
     for name in rejected_aggregate:
         if name not in row_order:
             row_order.append(name)
+    # A producer whose rows survived gets its own sort slot even when it never
+    # dispatched (a skipped multi-check producer still ships the rows the
+    # normalizer wrote). Without this they share the tail index and two skipped
+    # producers' rows interleave. Registry order keeps it deterministic.
+    retained_owners = {check_owner(row.get("id")) for row in kept}
+    for name in DIMENSION_REGISTRY:
+        if name in retained_owners and name not in row_order:
+            row_order.append(name)
     for name in row_order:
         declared = declared_check_ids(name)
         if not declared:
@@ -1518,6 +1531,7 @@ def reconcile_readiness_checks(result, producers, ran_ids, inspected):
         owner = check_owner(check_id)
         if owner is None:
             row["status"] = "could-not-verify"
+            row.pop("details", None)
             row["summary"] = (
                 f"Check id {diagnostic_check_id(check_id)} is not declared by any check producer in "
                 f"dimensions.json, so the reported status ({prior}) is not a completed check."
@@ -1530,6 +1544,9 @@ def reconcile_readiness_checks(result, producers, ran_ids, inspected):
         if row.get("status") == "could-not-verify":
             continue
         row["status"] = "could-not-verify"
+        # The row did not run, so its details are not evidence for anything; a
+        # retained detail would present proof under a check that never executed.
+        row.pop("details", None)
         if owner in ran_ids:
             # The owner ran but its ledger omits this declared check: report the
             # missing record, not a producer that the Producers table shows ran.
@@ -1779,18 +1796,21 @@ def apply_readiness_todos(result):
     checks need manual verification (and a conflicting duplicate would keep a
     stale failure under Checks). Failed checks are already visible in the
     Checks table, so they are not restated here."""
-    for check in result.get("checks") or []:
-        if not isinstance(check, dict):
-            continue
-        if check.get("status") != "could-not-verify":
-            continue
-        label = dimension_label(check.get("id") or "") or check.get("id") or ""
+    unverified = [c for c in (result.get("checks") or [])
+                  if isinstance(c, dict) and c.get("status") == "could-not-verify"]
+    labels = [dimension_label(c.get("id") or "") or c.get("id") or "check"
+              for c in unverified]
+    for check, label in zip(unverified, labels):
+        # Two checks may share a label (the validator only requires it to be
+        # non-empty), and the judgement dedupe keeps the first bullet per text.
+        # Name the id on a colliding label so no check loses its manual task.
+        name = f"{label} ({check.get('id') or label})" if labels.count(label) > 1 else label
         # Do not embed the check summary: the Checks table already shows it,
         # and render_todo_section would strip a restated summary from the
         # Judgement bullet, leaving only "Verify … by hand".
         append_todo(result, {
             "category": "judgement",
-            "text": f"Verify {label} by hand.",
+            "text": f"Verify {name} by hand.",
         })
     return result
 
@@ -3267,6 +3287,9 @@ pr_file_list_incomplete() {
 }
 
 run_self_test() {
+  # Current-mode fixtures must not inherit a legacy replay opt-in; the legacy
+  # fixtures set it inside legacy_transform.
+  unset FULLSEND_LEGACY_SINGLE_CHECK
   local fail=0 tmp
   tmp=$(mktemp -d)
   cleanup_self_test() { rm -rf "${tmp}"; }
@@ -4164,10 +4187,16 @@ COUNTS
   fi
 
   # A ledger entry does not rescue a sub-check whose producer never ran.
-  printf '%s' "{${common},\"findings\":[],\"checks\":[{\"id\":\"test-impact-automation\",\"status\":\"pass\",\"summary\":\"Units cover the new helper.\"},{\"id\":\"test-impact-efficiency\",\"status\":\"pass\",\"summary\":\"Efficient tier.\"},{\"id\":\"test-impact-evidence\",\"status\":\"pass\",\"summary\":\"Evidence covers the change.\"}],\"producers\":{\"dispatched\":[\"pr-description-review\"],\"adapters\":[],\"skipped\":[{\"id\":\"test-impact-review\",\"reason\":\"budget exhausted\"}],\"returned\":[\"pr-description-review\"],\"raised\":{},\"check_ids\":{\"test-impact-review\":[\"test-impact-automation\",\"test-impact-efficiency\",\"test-impact-evidence\"]},\"challenger\":{\"status\":\"skipped\",\"reason\":\"no findings to adjudicate\"}}}" > "${tmp}/multi-check-unrun.json"
+  printf '%s' "{${common},\"findings\":[],\"checks\":[{\"id\":\"test-impact-automation\",\"status\":\"pass\",\"summary\":\"Units cover the new helper.\",\"details\":[\"Unit test covers the new branch.\"]},{\"id\":\"test-impact-efficiency\",\"status\":\"pass\",\"summary\":\"Efficient tier.\"},{\"id\":\"test-impact-evidence\",\"status\":\"pass\",\"summary\":\"Evidence covers the change.\",\"details\":[\"Could not verify image evidence: the screenshot was unavailable.\"]}],\"producers\":{\"dispatched\":[\"pr-description-review\"],\"adapters\":[],\"skipped\":[{\"id\":\"test-impact-review\",\"reason\":\"budget exhausted\"}],\"returned\":[\"pr-description-review\"],\"raised\":{},\"check_ids\":{\"test-impact-review\":[\"test-impact-automation\",\"test-impact-efficiency\",\"test-impact-evidence\"]},\"challenger\":{\"status\":\"skipped\",\"reason\":\"no findings to adjudicate\"}}}" > "${tmp}/multi-check-unrun.json"
   transform_review_result "${tmp}/multi-check-unrun.json" > "${tmp}/multi-check-unrun-out.json"
   if ! jq -e '.action == "comment" and ([.checks[] | select(.id | startswith("test-impact-")) | .status] | unique) == ["could-not-verify"]' "${tmp}/multi-check-unrun-out.json" >/dev/null; then
     echo "FAIL multi-check-unrun: an unrun producer must not keep passing sub-checks" >&2
+    fail=1
+  elif ! jq -e '([.checks[] | select(.id == "test-impact-automation") | has("details")] == [false])' "${tmp}/multi-check-unrun-out.json" >/dev/null; then
+    echo "FAIL multi-check-unrun: a disqualified row kept its evidence details" >&2
+    fail=1
+  elif jq -e '(.inspected.could_not_verify // []) | any(.[]; contains("the screenshot was unavailable"))' "${tmp}/multi-check-unrun-out.json" >/dev/null; then
+    echo "FAIL multi-check-unrun: a disqualified row's image limitation reached the audit" >&2
     fail=1
   else
     echo "PASS an unrun producer cannot keep passing sub-checks"
@@ -4246,6 +4275,33 @@ COUNTS
     echo "PASS a lone failing row still requests changes"
   fi
 
+  # Two skipped multi-check producers keep their rows grouped: each retained
+  # producer gets its own sort slot instead of sharing the tail index.
+  printf '%s' "{${common},\"findings\":[],\"checks\":[{\"id\":\"test-impact-automation\",\"status\":\"pass\",\"summary\":\"a\"},{\"id\":\"pr-description-problem\",\"status\":\"pass\",\"summary\":\"b\"},{\"id\":\"test-impact-efficiency\",\"status\":\"pass\",\"summary\":\"c\"},{\"id\":\"pr-description-solution\",\"status\":\"pass\",\"summary\":\"d\"},{\"id\":\"test-impact-evidence\",\"status\":\"pass\",\"summary\":\"e\"},{\"id\":\"pr-description-evidence\",\"status\":\"pass\",\"summary\":\"f\"},{\"id\":\"test-impact-visual\",\"status\":\"pass\",\"summary\":\"g\"}],\"producers\":{\"dispatched\":[],\"adapters\":[],\"skipped\":[{\"id\":\"test-impact-review\",\"reason\":\"budget exhausted\"},{\"id\":\"pr-description-review\",\"reason\":\"budget exhausted\"}],\"returned\":[],\"raised\":{},\"challenger\":{\"status\":\"skipped\",\"reason\":\"no findings to adjudicate\"}}}" > "${tmp}/multi-check-grouped.json"
+  transform_review_result "${tmp}/multi-check-grouped.json" > "${tmp}/multi-check-grouped-out.json"
+  if ! jq -e '([.checks[].id] == ["test-impact-automation","test-impact-efficiency","test-impact-evidence","test-impact-visual","pr-description-problem","pr-description-solution","pr-description-evidence"])' "${tmp}/multi-check-grouped-out.json" >/dev/null; then
+    echo "FAIL multi-check-grouped: two skipped producers' rows interleaved" >&2
+    fail=1
+  else
+    echo "PASS two skipped multi-check producers keep their rows grouped"
+  fi
+
+  # Two unverified checks may share a label; each still needs its own manual
+  # task, so a colliding label carries the check id.
+  mkdir -p "${tmp}/dup-label-cfg"
+  jq '.dimensions |= map(if .id == "test-impact-review" then .checks = [{"id":"test-impact-a","label":"Same label"},{"id":"test-impact-b","label":"Same label"}] else . end)' \
+    "${POST_REVIEW_SCRIPT_DIR}/../dimensions.json" > "${tmp}/dup-label-cfg/dimensions.json"
+  printf '%s' "{${common},\"findings\":[],\"checks\":[{\"id\":\"test-impact-a\",\"status\":\"could-not-verify\",\"summary\":\"Unreadable.\"},{\"id\":\"test-impact-b\",\"status\":\"could-not-verify\",\"summary\":\"Unreadable.\"}],\"producers\":{\"dispatched\":[\"test-impact-review\"],\"adapters\":[],\"skipped\":[],\"returned\":[\"test-impact-review\"],\"raised\":{},\"check_ids\":{\"test-impact-review\":[\"test-impact-a\",\"test-impact-b\"]},\"challenger\":{\"status\":\"skipped\",\"reason\":\"no findings to adjudicate\"}}}" > "${tmp}/multi-check-dup-label.json"
+  FULLSEND_CONFIG_DIR="${tmp}/dup-label-cfg" transform_review_result "${tmp}/multi-check-dup-label.json" > "${tmp}/multi-check-dup-label-out.json"
+  body=$(jq -r .body "${tmp}/multi-check-dup-label-out.json")
+  if ! grep -Fxq -- '- Verify Same label (test-impact-a) by hand.' <<<"${body}" ||
+     ! grep -Fxq -- '- Verify Same label (test-impact-b) by hand.' <<<"${body}"; then
+    echo "FAIL multi-check-dup-label: two unverified checks sharing a label collapsed into one task" >&2
+    fail=1
+  else
+    echo "PASS unverified checks sharing a label each keep a manual task"
+  fi
+
   # A host-generated verification bullet names the check a human must look at.
   # When a check summary repeats that name ("Visual evidence"), prose trimming
   # must not shorten it to "Verify Test: by hand.".
@@ -4275,7 +4331,17 @@ COUNTS
     echo "PASS a skipped check adapter leaves its rows unverified rather than approving"
   fi
 
-  # A row that declares exactly one check keeps today's single-row behaviour.
+  # A skipped adapter is a producer for backfill, but its ledger cannot certify
+  # checks: only an adapter that actually ran counts as having run.
+  printf '%s' "{${common},\"findings\":[],\"checks\":[{\"id\":\"adapter-a\",\"status\":\"pass\",\"summary\":\"Adapter ran the check.\"}],\"producers\":{\"dispatched\":[],\"adapters\":[{\"id\":\"check-adapter\",\"status\":\"skipped\",\"reason\":\"not-run\"}],\"skipped\":[],\"returned\":[],\"raised\":{},\"check_ids\":{\"check-adapter\":[\"adapter-a\"]},\"challenger\":{\"status\":\"skipped\",\"reason\":\"no findings to adjudicate\"}}}" > "${tmp}/check-adapter-ledger.json"
+  FULLSEND_CONFIG_DIR="${tmp}/check-adapter-cfg" transform_review_result "${tmp}/check-adapter-ledger.json" > "${tmp}/check-adapter-ledger-out.json"
+  if ! jq -e '.action == "comment" and ([.checks[] | select(.id == "adapter-a") | .status] == ["could-not-verify"])' "${tmp}/check-adapter-ledger-out.json" >/dev/null; then
+    echo "FAIL check-adapter-ledger: a skipped adapter's ledger certified a passing check" >&2
+    fail=1
+  else
+    echo "PASS a skipped adapter cannot certify a check through its ledger"
+  fi
+
   # A row that declares exactly one check keeps today's single-row behaviour.
   mkdir -p "${tmp}/single-cfg"
   jq '.dimensions |= map(if .id == "pr-description-review" then .checks = [{"id":"pr-description-body","label":"PR description"}] else . end)' \
