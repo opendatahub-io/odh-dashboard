@@ -24,6 +24,10 @@ const testConfig: TestConfig | undefined = env.CY_TEST_CONFIG
   ? YAML.parse(fs.readFileSync(env.CY_TEST_CONFIG).toString())
   : undefined;
 
+// Keys only: the config contains credentials, so values are not printed
+console.log('CY_TEST_CONFIG keys:', testConfig ? Object.keys(testConfig) : 'not loaded');
+console.log('CY_TEST_CONFIG FILEMAPPING:', JSON.stringify(testConfig?.FILEMAPPING, null, 2));
+
 export const BASE_URL = env.CYPRESS_E2E_PROXY
   ? `http://localhost:${env.PROXY_PORT || '4040'}`
   : testConfig?.ODH_DASHBOARD_URL || env.BASE_URL || '';
