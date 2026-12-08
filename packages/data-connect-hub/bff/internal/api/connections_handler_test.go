@@ -23,14 +23,19 @@ import (
 )
 
 type authorizationTestClient struct {
-	allowed      bool
-	err          error
-	token        string
-	secretExists bool
-	secretErr    error
-	verb         string
-	group        string
-	resource     string
+	allowed             bool
+	err                 error
+	token               string
+	secretExists        bool
+	secretErr           error
+	secretData          map[string]string
+	secretDataErr       error
+	updatedSecret       map[string]string
+	updateErr           error
+	disallowedResources map[string]bool
+	verb                string
+	group               string
+	resource            string
 }
 
 func (c *authorizationTestClient) GetNamespaces(context.Context, *k8s.RequestIdentity) ([]corev1.Namespace, error) {
@@ -41,6 +46,9 @@ func (c *authorizationTestClient) CanAccessResource(_ context.Context, _ *k8s.Re
 	c.verb = verb
 	c.group = group
 	c.resource = resource
+	if c.disallowedResources[resource] {
+		return false, c.err
+	}
 	return c.allowed, c.err
 }
 
@@ -54,6 +62,15 @@ func (c *authorizationTestClient) BearerToken() (string, error) { return c.token
 
 func (c *authorizationTestClient) SecretExists(_ context.Context, _ string, _ string) (bool, error) {
 	return c.secretExists, c.secretErr
+}
+
+func (c *authorizationTestClient) GetSecretData(_ context.Context, _ string, _ string) (map[string]string, error) {
+	return c.secretData, c.secretDataErr
+}
+
+func (c *authorizationTestClient) UpdateSecretData(_ context.Context, _ string, _ string, data map[string]string) error {
+	c.updatedSecret = data
+	return c.updateErr
 }
 
 type authorizationTestFactory struct{ client k8s.KubernetesClientInterface }

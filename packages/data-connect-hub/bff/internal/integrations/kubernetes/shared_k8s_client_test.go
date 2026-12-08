@@ -1,0 +1,72 @@
+package kubernetes
+
+import (
+	"context"
+	"log/slog"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes/fake"
+)
+
+func TestGetSecretDataDecodesSecretValues(t *testing.T) {
+	client := fake.NewSimpleClientset(&corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: "warehouse", Namespace: "test-project"},
+		Data: map[string][]byte{
+			"URI":      []byte("postgres://db"),
+			"username": []byte("admin"),
+			"binary":   {0xff, 0xfe},
+		},
+	})
+	logic := &SharedClientLogic{Client: client, Logger: slog.Default()}
+
+	data, err := logic.GetSecretData(context.Background(), "test-project", "warehouse")
+
+	require.NoError(t, err)
+	require.Equal(t, "postgres://db", data["URI"])
+	require.Equal(t, "admin", data["username"])
+	require.Equal(t, string([]byte{0xff, 0xfe}), data["binary"])
+}
+
+func TestGetSecretDataReturnsNotFound(t *testing.T) {
+	logic := &SharedClientLogic{Client: fake.NewSimpleClientset(), Logger: slog.Default()}
+
+	_, err := logic.GetSecretData(context.Background(), "test-project", "missing")
+
+	require.ErrorIs(t, err, ErrSecretNotFound)
+}
+
+func TestUpdateSecretDataReplacesDataAndPreservesMetadata(t *testing.T) {
+	client := fake.NewSimpleClientset(&corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "warehouse",
+			Namespace: "test-project",
+			Labels:    map[string]string{"managed-by": "data-connect-hub"},
+		},
+		Data: map[string][]byte{
+			"URI":      []byte("postgres://old"),
+			"password": []byte("old-password"),
+		},
+	})
+	logic := &SharedClientLogic{Client: client, Logger: slog.Default()}
+
+	err := logic.UpdateSecretData(context.Background(), "test-project", "warehouse", map[string]string{
+		"URI": "postgres://new",
+	})
+	require.NoError(t, err)
+
+	secret, err := client.CoreV1().Secrets("test-project").Get(context.Background(), "warehouse", metav1.GetOptions{})
+	require.NoError(t, err)
+	require.Equal(t, map[string][]byte{"URI": []byte("postgres://new")}, secret.Data)
+	require.Equal(t, map[string]string{"managed-by": "data-connect-hub"}, secret.Labels)
+}
+
+func TestUpdateSecretDataReturnsNotFound(t *testing.T) {
+	logic := &SharedClientLogic{Client: fake.NewSimpleClientset(), Logger: slog.Default()}
+
+	err := logic.UpdateSecretData(context.Background(), "test-project", "missing", map[string]string{"URI": "value"})
+
+	require.ErrorIs(t, err, ErrSecretNotFound)
+}

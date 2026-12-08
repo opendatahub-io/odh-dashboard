@@ -1,0 +1,255 @@
+package api
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"strings"
+
+	"github.com/julienschmidt/httprouter"
+	"github.com/opendatahub-io/data-connect-hub/bff/internal/constants"
+	k8s "github.com/opendatahub-io/data-connect-hub/bff/internal/integrations/kubernetes"
+	"github.com/opendatahub-io/data-connect-hub/bff/internal/models"
+	"github.com/opendatahub-io/data-connect-hub/bff/internal/repositories"
+	"k8s.io/apimachinery/pkg/util/validation"
+)
+
+// UpdateConnectionRequest is the BFF-level payload used by the edit wizard.
+// The connection type, format, and tenant cannot be changed.
+type UpdateConnectionRequest struct {
+	Name *string `json:"name,omitempty"`
+	// Description is a raw value so that an omitted field can be distinguished
+	// from an explicit null (which clears the description).
+	Description json.RawMessage   `json:"description,omitempty"`
+	Properties  map[string]string `json:"properties,omitempty"`
+	Credentials map[string]string `json:"credentials,omitempty"`
+}
+
+func (app *App) UpdateConnectionHandler(w http.ResponseWriter, r *http.Request, params httprouter.Params) {
+	namespace := r.URL.Query().Get(string(constants.NamespaceHeaderParameterKey))
+	if err := validateNamespace(namespace); err != nil {
+		app.badRequestResponse(w, r, err)
+		return
+	}
+
+	identity, ok := r.Context().Value(constants.RequestIdentityKey).(*k8s.RequestIdentity)
+	if !ok || identity == nil {
+		app.badRequestResponse(w, r, fmt.Errorf("missing RequestIdentity in context"))
+		return
+	}
+	if !app.authorizeNamespace(w, r, namespace, identity, "update", "data-connections") {
+		return
+	}
+
+	connectionID := params.ByName("id")
+	if err := validateID("path parameter", "id", connectionID); err != nil {
+		app.badRequestResponse(w, r, err)
+		return
+	}
+	connectionID = strings.ToLower(connectionID)
+
+	var request UpdateConnectionRequest
+	if err := app.ReadJSON(w, r, &request); err != nil {
+		app.badRequestResponse(w, r, err)
+		return
+	}
+	description, hasDescription, err := parseOptionalDescription(request.Description)
+	if err != nil {
+		app.badRequestResponse(w, r, err)
+		return
+	}
+	if request.Name != nil {
+		if *request.Name == "" {
+			app.badRequestResponse(w, r, fmt.Errorf("name must not be empty"))
+			return
+		}
+		if errors := validation.IsDNS1123Label(*request.Name); len(errors) > 0 {
+			app.badRequestResponse(w, r, fmt.Errorf("invalid name: must be a valid RFC 1123 DNS label"))
+			return
+		}
+	}
+	if request.Credentials != nil && len(request.Credentials) == 0 {
+		app.badRequestResponse(w, r, fmt.Errorf("credentials must not be empty"))
+		return
+	}
+	if request.Name == nil && !hasDescription && request.Properties == nil && request.Credentials == nil {
+		app.badRequestResponse(w, r, fmt.Errorf("request does not contain any changes"))
+		return
+	}
+
+	repository, err := app.dataConnectHubRepository(r.Context(), identity, namespace)
+	if err != nil {
+		app.serverErrorResponse(w, r, err)
+		return
+	}
+	current, err := repository.GetConnection(r.Context(), connectionID)
+	if err != nil {
+		app.dataConnectHubErrorResponse(w, r, err)
+		return
+	}
+
+	if app.config.MockHTTPClient {
+		updated := applyConnectionUpdate(current, request.Name, description, hasDescription, request.Properties)
+		if err := app.WriteJSON(w, http.StatusOK, ConnectionResponse{Data: updated}, nil); err != nil {
+			app.serverErrorResponse(w, r, err)
+		}
+		return
+	}
+
+	var (
+		k8sClient  k8s.KubernetesClientInterface
+		secretName string
+	)
+	if request.Credentials != nil {
+		secretName = current.Resource.CredentialsRef.Secret
+		if secretName == "" {
+			app.badRequestResponse(w, r, fmt.Errorf("connection does not reference a credentials secret"))
+			return
+		}
+		if !app.authorizeResource(w, r, namespace, identity, "update", "", "secrets") {
+			return
+		}
+		if app.kubernetesClientFactory == nil {
+			app.serverErrorResponse(w, r, fmt.Errorf("kubernetes client is not configured"))
+			return
+		}
+		k8sClient, err = app.kubernetesClientFactory.GetClient(r.Context())
+		if err != nil {
+			app.serverErrorResponse(w, r, fmt.Errorf("failed to get Kubernetes client: %w", err))
+			return
+		}
+	}
+
+	patch := map[string]any{}
+	if request.Name != nil {
+		patch["name"] = *request.Name
+	}
+	if hasDescription {
+		if description == nil {
+			patch["description"] = nil
+		} else {
+			patch["description"] = *description
+		}
+	}
+	if request.Properties != nil {
+		// DCH applies an RFC 7396 merge patch, so removed keys must be sent as
+		// explicit nulls or they would be retained from the existing connection.
+		propertiesPatch := make(map[string]any, len(request.Properties)+len(current.Resource.Properties))
+		for key, value := range request.Properties {
+			propertiesPatch[key] = value
+		}
+		for key := range current.Resource.Properties {
+			if _, ok := request.Properties[key]; !ok {
+				propertiesPatch[key] = nil
+			}
+		}
+		patch["properties"] = propertiesPatch
+	}
+
+	apiURL := app.config.DataConnectHubAPIURL
+	if app.dataConnectHubAPIURL != nil {
+		apiURL = app.dataConnectHubAPIURL.Get()
+	}
+	if apiURL == "" {
+		app.serverErrorResponse(w, r, fmt.Errorf("data connect hub API URL is not configured"))
+		return
+	}
+	headers, err := app.dataConnectHubHeaders(r.Context(), identity, namespace)
+	if err != nil {
+		app.serverErrorResponse(w, r, err)
+		return
+	}
+	client, err := app.newDataConnectHubHTTPClient(apiURL, headers)
+	if err != nil {
+		app.serverErrorResponse(w, r, fmt.Errorf("failed to create Data Connect Hub client: %w", err))
+		return
+	}
+
+	var updated Connection
+	if len(patch) > 0 {
+		body, err := json.Marshal(patch)
+		if err != nil {
+			app.serverErrorResponse(w, r, fmt.Errorf("failed to encode update connection request: %w", err))
+			return
+		}
+		responseBody, err := client.PATCH(
+			"/api/v1alpha1/data/connections/"+url.PathEscape(connectionID),
+			bytes.NewReader(body),
+		)
+		if err != nil {
+			if app.upstreamErrorResponse(w, r, err) {
+				return
+			}
+			app.serverErrorResponse(w, r, fmt.Errorf("failed to update data connection: %w", err))
+			return
+		}
+		var upstream models.UpstreamConnection
+		if err := json.Unmarshal(responseBody, &upstream); err != nil {
+			app.dataConnectHubErrorResponse(w, r, &repositories.InvalidUpstreamResponseError{
+				Err: fmt.Errorf("failed to decode updated data connection: %w", err),
+			})
+			return
+		}
+		updated = Connection(upstream)
+		models.NormalizeConnection(&updated)
+		if err := validateConnection(updated); err != nil {
+			app.dataConnectHubErrorResponse(w, r, &repositories.InvalidUpstreamResponseError{
+				Err: err,
+			})
+			return
+		}
+	} else {
+		updated = current
+	}
+
+	if request.Credentials != nil {
+		if err := k8sClient.UpdateSecretData(r.Context(), namespace, secretName, request.Credentials); err != nil {
+			if errors.Is(err, k8s.ErrSecretNotFound) {
+				app.notFoundResponse(w, r)
+				return
+			}
+			app.serverErrorResponse(w, r, fmt.Errorf("failed to update connection credentials: %w", err))
+			return
+		}
+	}
+
+	if err := app.WriteJSON(w, http.StatusOK, ConnectionResponse{Data: updated}, nil); err != nil {
+		app.serverErrorResponse(w, r, err)
+	}
+}
+
+func parseOptionalDescription(raw json.RawMessage) (*string, bool, error) {
+	if len(raw) == 0 {
+		return nil, false, nil
+	}
+	if string(raw) == "null" {
+		return nil, true, nil
+	}
+	var description string
+	if err := json.Unmarshal(raw, &description); err != nil {
+		return nil, true, fmt.Errorf("description must be a string or null")
+	}
+	return &description, true, nil
+}
+
+func applyConnectionUpdate(
+	connection Connection,
+	name *string,
+	description *string,
+	hasDescription bool,
+	properties map[string]string,
+) Connection {
+	if name != nil {
+		connection.Resource.Name = *name
+	}
+	if hasDescription {
+		connection.Resource.Description = description
+	}
+	if properties != nil {
+		connection.Resource.Properties = properties
+	}
+	return connection
+}

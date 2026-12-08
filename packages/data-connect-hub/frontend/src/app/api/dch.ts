@@ -5,7 +5,9 @@ import {
   ConnectionType,
   ConnectionNameAvailability,
   CreateConnectionRequest,
+  ConnectionCredentials,
   TestCredentialsRequest,
+  UpdateConnectionRequest,
 } from '~/app/types';
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -235,6 +237,50 @@ export const getConnection =
     throw new Error('Invalid response format');
   };
 
+export const getConnectionCredentials =
+  (hostPath: string) =>
+  async (
+    opts: APIOptions,
+    namespace: string,
+    connectionId: string,
+  ): Promise<ConnectionCredentials> => {
+    const searchParams = new URLSearchParams({ namespace });
+    const response = await fetch(
+      `${hostPath}${URL_PREFIX}/api/${BFF_API_VERSION}/connections/${encodeURIComponent(
+        connectionId,
+      )}/credentials?${searchParams.toString()}`,
+      {
+        method: 'GET',
+        headers: opts.headers,
+        signal: opts.signal,
+        cache: 'no-store',
+      },
+    );
+    const body = await response.text();
+
+    if (!response.ok) {
+      throw new ConnectionApiError(getResponseErrorMessage(body, response.status), response.status);
+    }
+
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(body);
+    } catch {
+      throw new Error('Invalid response format');
+    }
+    if (
+      isModArchResponse<unknown>(parsed) &&
+      isRecord(parsed.data) &&
+      isRecord(parsed.data.credentials) &&
+      Object.entries(parsed.data.credentials).every(
+        ([key, value]) => typeof key === 'string' && typeof value === 'string',
+      )
+    ) {
+      return { credentials: parsed.data.credentials as Record<string, string> };
+    }
+    throw new Error('Invalid response format');
+  };
+
 export const getConnectionTypes =
   (hostPath: string) =>
   async (opts: APIOptions, namespace: string): Promise<ConnectionType[]> => {
@@ -281,6 +327,47 @@ export const createConnection =
       `${hostPath}${URL_PREFIX}/api/${BFF_API_VERSION}/connections?${searchParams.toString()}`,
       {
         method: 'POST',
+        headers: {
+          ...opts.headers,
+          'Content-Type': 'application/json;charset=UTF-8',
+        },
+        body: JSON.stringify(request),
+        signal: opts.signal,
+      },
+    );
+    const body = await response.text();
+
+    if (!response.ok) {
+      throw new ConnectionApiError(getResponseErrorMessage(body, response.status), response.status);
+    }
+
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(body);
+    } catch {
+      throw new Error('Invalid response format');
+    }
+    if (isModArchResponse<unknown>(parsed) && isConnection(parsed.data)) {
+      return parsed.data;
+    }
+    throw new Error('Invalid response format');
+  };
+
+export const updateConnection =
+  (hostPath: string) =>
+  async (
+    opts: APIOptions,
+    namespace: string,
+    connectionId: string,
+    request: UpdateConnectionRequest,
+  ): Promise<Connection> => {
+    const searchParams = new URLSearchParams({ namespace });
+    const response = await fetch(
+      `${hostPath}${URL_PREFIX}/api/${BFF_API_VERSION}/connections/${encodeURIComponent(
+        connectionId,
+      )}?${searchParams.toString()}`,
+      {
+        method: 'PATCH',
         headers: {
           ...opts.headers,
           'Content-Type': 'application/json;charset=UTF-8',

@@ -44,7 +44,7 @@ export type EmbeddableConnectionWizardProps = {
   onAvailabilityChange?: (availability: ConnectionWizardAvailability) => void;
 };
 
-export type ConnectionWizardCloseOutcome = 'created' | 'cancelled';
+export type ConnectionWizardCloseOutcome = 'created' | 'updated' | 'cancelled';
 
 export type ConnectionTypeProviders = [string, ...string[]];
 

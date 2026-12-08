@@ -83,11 +83,18 @@ type RequestLogValuer struct {
 }
 
 func shouldRedactRequestBody(r *http.Request) bool {
-	if r == nil || r.URL == nil || r.Method != http.MethodPost {
+	if r == nil || r.URL == nil {
 		return false
 	}
 	path := strings.ToLower(strings.TrimRight(r.URL.Path, "/"))
-	return strings.HasSuffix(path, "/connections") || strings.HasSuffix(path, "/test/credentials")
+	switch r.Method {
+	case http.MethodPost:
+		return strings.HasSuffix(path, "/connections") || strings.HasSuffix(path, "/test/credentials")
+	case http.MethodPatch:
+		return strings.Contains(path, "/connections/")
+	default:
+		return false
+	}
 }
 
 func (r RequestLogValuer) LogValue() slog.Value {

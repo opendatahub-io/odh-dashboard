@@ -1,0 +1,297 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/julienschmidt/httprouter"
+	"github.com/opendatahub-io/data-connect-hub/bff/internal/config"
+	"github.com/opendatahub-io/data-connect-hub/bff/internal/constants"
+	k8s "github.com/opendatahub-io/data-connect-hub/bff/internal/integrations/kubernetes"
+	"github.com/stretchr/testify/require"
+)
+
+const testConnectionID = "550e8400-e29b-41d4-a716-446655440001"
+
+func requestWithIdentityAndBody(t *testing.T, method, path, body string) (*httptest.ResponseRecorder, *http.Request) {
+	t.Helper()
+	identity := &k8s.RequestIdentity{UserID: "test-user", Token: "test-token"}
+	ctx := context.WithValue(context.Background(), constants.RequestIdentityKey, identity)
+	req := httptest.NewRequest(method, path, strings.NewReader(body)).WithContext(ctx)
+	req.Header.Set("Content-Type", "application/json")
+	return httptest.NewRecorder(), req
+}
+
+func TestUpdateConnectionHandlerUpdatesMockConnection(t *testing.T) {
+	app := &App{config: config.EnvConfig{MockHTTPClient: true, MockK8Client: true}, logger: slog.Default()}
+	response, request := requestWithIdentityAndBody(
+		t,
+		http.MethodPatch,
+		"/api/v1/connections/"+testConnectionID+"?namespace=test-project",
+		`{"name":"warehouse-renamed","description":"Updated","properties":{"region":"us-east-2"}}`,
+	)
+
+	app.UpdateConnectionHandler(response, request, httprouter.Params{{Key: "id", Value: testConnectionID}})
+
+	require.Equal(t, http.StatusOK, response.Code)
+	var envelope ConnectionResponse
+	require.NoError(t, json.NewDecoder(response.Body).Decode(&envelope))
+	require.Equal(t, "warehouse-renamed", envelope.Data.Resource.Name)
+	require.NotNil(t, envelope.Data.Resource.Description)
+	require.Equal(t, "Updated", *envelope.Data.Resource.Description)
+	require.Equal(t, map[string]string{"region": "us-east-2"}, envelope.Data.Resource.Properties)
+}
+
+func TestUpdateConnectionHandlerClearsDescription(t *testing.T) {
+	app := &App{config: config.EnvConfig{MockHTTPClient: true, MockK8Client: true}, logger: slog.Default()}
+	response, request := requestWithIdentityAndBody(
+		t,
+		http.MethodPatch,
+		"/api/v1/connections/"+testConnectionID+"?namespace=test-project",
+		`{"description":null}`,
+	)
+
+	app.UpdateConnectionHandler(response, request, httprouter.Params{{Key: "id", Value: testConnectionID}})
+
+	require.Equal(t, http.StatusOK, response.Code)
+	var envelope ConnectionResponse
+	require.NoError(t, json.NewDecoder(response.Body).Decode(&envelope))
+	require.Nil(t, envelope.Data.Resource.Description)
+}
+
+func TestUpdateConnectionHandlerPreservesDescriptionWhenOmitted(t *testing.T) {
+	app := &App{config: config.EnvConfig{MockHTTPClient: true, MockK8Client: true}, logger: slog.Default()}
+	response, request := requestWithIdentityAndBody(
+		t,
+		http.MethodPatch,
+		"/api/v1/connections/"+testConnectionID+"?namespace=test-project",
+		`{"name":"warehouse-renamed"}`,
+	)
+
+	app.UpdateConnectionHandler(response, request, httprouter.Params{{Key: "id", Value: testConnectionID}})
+
+	require.Equal(t, http.StatusOK, response.Code)
+	var envelope ConnectionResponse
+	require.NoError(t, json.NewDecoder(response.Body).Decode(&envelope))
+	require.NotNil(t, envelope.Data.Resource.Description)
+	require.Equal(t, "Sales data warehouse", *envelope.Data.Resource.Description)
+}
+
+func TestUpdateConnectionHandlerRemovesMissingProperties(t *testing.T) {
+	var patchedBody map[string]any
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.Method {
+		case http.MethodGet:
+			_, err := w.Write([]byte(`{
+				"metadata":{"id":"` + testConnectionID + `"},
+				"resource":{"name":"warehouse","data_connection_type_id":"550e8400-e29b-41d4-a716-446655440003","format":"tabular","credentials_ref":{"secret":"warehouse"},"properties":{"keep":"1","remove":"2"}},
+				"status":{"state":"ready"}
+			}`))
+			require.NoError(t, err)
+		case http.MethodPatch:
+			body, err := io.ReadAll(r.Body)
+			require.NoError(t, err)
+			require.NoError(t, json.Unmarshal(body, &patchedBody))
+			_, err = w.Write([]byte(`{
+				"metadata":{"id":"` + testConnectionID + `"},
+				"resource":{"name":"warehouse","data_connection_type_id":"550e8400-e29b-41d4-a716-446655440003","format":"tabular","credentials_ref":{"secret":"warehouse"},"properties":{"keep":"1"}},
+				"status":{"state":"ready"}
+			}`))
+			require.NoError(t, err)
+		default:
+			t.Fatalf("unexpected method %s", r.Method)
+		}
+	}))
+	defer upstream.Close()
+
+	app := &App{
+		config:                  config.EnvConfig{DataConnectHubAPIURL: upstream.URL},
+		logger:                  slog.Default(),
+		kubernetesClientFactory: &authorizationTestFactory{client: &authorizationTestClient{allowed: true}},
+	}
+	response, request := requestWithIdentityAndBody(
+		t,
+		http.MethodPatch,
+		"/api/v1/connections/"+testConnectionID+"?namespace=test-project",
+		`{"name":"warehouse","properties":{"keep":"1"}}`,
+	)
+
+	app.UpdateConnectionHandler(response, request, httprouter.Params{{Key: "id", Value: testConnectionID}})
+
+	require.Equal(t, http.StatusOK, response.Code)
+	require.Equal(t, map[string]any{"keep": "1", "remove": nil}, patchedBody["properties"])
+}
+
+func TestUpdateConnectionHandlerDoesNotPatchWhenSecretAccessDenied(t *testing.T) {
+	patchCalled := false
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.Method {
+		case http.MethodGet:
+			_, err := w.Write([]byte(`{
+				"metadata":{"id":"` + testConnectionID + `"},
+				"resource":{"name":"warehouse","data_connection_type_id":"550e8400-e29b-41d4-a716-446655440003","format":"tabular","credentials_ref":{"secret":"warehouse"},"properties":{}},
+				"status":{"state":"ready"}
+			}`))
+			require.NoError(t, err)
+		case http.MethodPatch:
+			patchCalled = true
+			_, err := w.Write([]byte(`{
+				"metadata":{"id":"` + testConnectionID + `"},
+				"resource":{"name":"warehouse","data_connection_type_id":"550e8400-e29b-41d4-a716-446655440003","format":"tabular","credentials_ref":{"secret":"warehouse"},"properties":{}},
+				"status":{"state":"ready"}
+			}`))
+			require.NoError(t, err)
+		default:
+			t.Fatalf("unexpected method %s", r.Method)
+		}
+	}))
+	defer upstream.Close()
+
+	client := &authorizationTestClient{
+		allowed:             true,
+		disallowedResources: map[string]bool{"secrets": true},
+	}
+	app := &App{
+		config:                  config.EnvConfig{DataConnectHubAPIURL: upstream.URL},
+		logger:                  slog.Default(),
+		kubernetesClientFactory: &authorizationTestFactory{client: client},
+	}
+	response, request := requestWithIdentityAndBody(
+		t,
+		http.MethodPatch,
+		"/api/v1/connections/"+testConnectionID+"?namespace=test-project",
+		`{"name":"warehouse","credentials":{"URI":"postgres://new"}}`,
+	)
+
+	app.UpdateConnectionHandler(response, request, httprouter.Params{{Key: "id", Value: testConnectionID}})
+
+	require.Equal(t, http.StatusForbidden, response.Code)
+	require.False(t, patchCalled)
+}
+
+func TestUpdateConnectionHandlerValidatesRequest(t *testing.T) {
+	tests := []struct {
+		name string
+		body string
+	}{
+		{name: "empty name", body: `{"name":""}`},
+		{name: "invalid name", body: `{"name":"Not_Valid"}`},
+		{name: "invalid description type", body: `{"description":42}`},
+		{name: "no changes", body: `{}`},
+		{name: "empty credentials", body: `{"credentials":{}}`},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			app := &App{config: config.EnvConfig{MockHTTPClient: true, MockK8Client: true}, logger: slog.Default()}
+			response, request := requestWithIdentityAndBody(
+				t,
+				http.MethodPatch,
+				"/api/v1/connections/"+testConnectionID+"?namespace=test-project",
+				tt.body,
+			)
+
+			app.UpdateConnectionHandler(response, request, httprouter.Params{{Key: "id", Value: testConnectionID}})
+
+			require.Equal(t, http.StatusBadRequest, response.Code)
+		})
+	}
+}
+
+func TestUpdateConnectionHandlerForwardsPatchAndUpdatesSecret(t *testing.T) {
+	var patchedBody map[string]any
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.Method {
+		case http.MethodGet:
+			_, err := w.Write([]byte(`{
+				"metadata":{"id":"` + testConnectionID + `"},
+				"resource":{"name":"warehouse","data_connection_type_id":"550e8400-e29b-41d4-a716-446655440003","format":"tabular","credentials_ref":{"secret":"warehouse"},"properties":{}},
+				"status":{"state":"ready"}
+			}`))
+			require.NoError(t, err)
+		case http.MethodPatch:
+			require.Equal(t, "/api/v1alpha1/data/connections/"+testConnectionID, r.URL.Path)
+			body, err := io.ReadAll(r.Body)
+			require.NoError(t, err)
+			require.NoError(t, json.Unmarshal(body, &patchedBody))
+			_, err = w.Write([]byte(`{
+				"metadata":{"id":"` + testConnectionID + `"},
+				"resource":{"name":"warehouse-renamed","description":"Updated","data_connection_type_id":"550e8400-e29b-41d4-a716-446655440003","format":"tabular","credentials_ref":{"secret":"warehouse"},"properties":{"region":"us-east-2"}},
+				"status":{"state":"ready"}
+			}`))
+			require.NoError(t, err)
+		default:
+			t.Fatalf("unexpected method %s", r.Method)
+		}
+	}))
+	defer upstream.Close()
+
+	client := &authorizationTestClient{allowed: true}
+	app := &App{
+		config:                  config.EnvConfig{DataConnectHubAPIURL: upstream.URL},
+		logger:                  slog.Default(),
+		kubernetesClientFactory: &authorizationTestFactory{client: client},
+	}
+	response, request := requestWithIdentityAndBody(
+		t,
+		http.MethodPatch,
+		"/api/v1/connections/"+testConnectionID+"?namespace=test-project",
+		`{"name":"warehouse-renamed","description":"Updated","properties":{"region":"us-east-2"},"credentials":{"URI":"postgres://new"}}`,
+	)
+
+	app.UpdateConnectionHandler(response, request, httprouter.Params{{Key: "id", Value: testConnectionID}})
+
+	require.Equal(t, http.StatusOK, response.Code)
+	require.Equal(t, map[string]any{
+		"name":        "warehouse-renamed",
+		"description": "Updated",
+		"properties":  map[string]any{"region": "us-east-2"},
+	}, patchedBody)
+	require.Equal(t, "update", client.verb)
+	require.Equal(t, "secrets", client.resource)
+	require.Equal(t, map[string]string{"URI": "postgres://new"}, client.updatedSecret)
+}
+
+func TestUpdateConnectionHandlerRequiresUpdatePermission(t *testing.T) {
+	client := &authorizationTestClient{allowed: false}
+	app := &App{
+		config:                  config.EnvConfig{DataConnectHubAPIURL: "https://example.com"},
+		logger:                  slog.Default(),
+		kubernetesClientFactory: &authorizationTestFactory{client: client},
+	}
+	response, request := requestWithIdentityAndBody(
+		t,
+		http.MethodPatch,
+		"/api/v1/connections/"+testConnectionID+"?namespace=test-project",
+		`{"name":"warehouse-renamed"}`,
+	)
+
+	app.UpdateConnectionHandler(response, request, httprouter.Params{{Key: "id", Value: testConnectionID}})
+
+	require.Equal(t, http.StatusForbidden, response.Code)
+	require.Equal(t, "update", client.verb)
+	require.Equal(t, "data-connections", client.resource)
+}
+
+func TestUpdateConnectionHandlerRejectsInvalidPathID(t *testing.T) {
+	app := &App{config: config.EnvConfig{MockHTTPClient: true, MockK8Client: true}, logger: slog.Default()}
+	response, request := requestWithIdentityAndBody(
+		t,
+		http.MethodPatch,
+		"/api/v1/connections/invalid-id?namespace=test-project",
+		`{"name":"warehouse-renamed"}`,
+	)
+
+	app.UpdateConnectionHandler(response, request, httprouter.Params{{Key: "id", Value: "invalid-id"}})
+
+	require.Equal(t, http.StatusBadRequest, response.Code)
+}

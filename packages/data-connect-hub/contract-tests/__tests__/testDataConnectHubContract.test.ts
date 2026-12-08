@@ -163,6 +163,22 @@ describe('Data Connect Hub BFF Contract Tests', () => {
       }
     });
 
+    it('should update a connection for a project', async () => {
+      const result = await apiClient.patch(
+        `/api/v1/connections/${connectionId}?namespace=default`,
+        {
+          name: 'warehouse-renamed',
+          description: 'Updated description',
+          properties: { region: 'us-east-2' },
+          credentials: { URI: 'postgres://example-updated' },
+        },
+      );
+      expect(result).toMatchContract(bffSchema, {
+        ref: '#/components/responses/ConnectionResponse/content/application~1json/schema',
+        status: 200,
+      });
+    });
+
     it('should return not found for an unknown connection', async () => {
       const result = await apiClient.get(
         `/api/v1/connections/${unknownResourceId}?namespace=default`,
@@ -177,6 +193,18 @@ describe('Data Connect Hub BFF Contract Tests', () => {
           },
         );
       }
+    });
+  });
+
+  describe('Connection Credentials Endpoint', () => {
+    it('should retrieve credentials for a connection', async () => {
+      const result = await apiClient.get(
+        `/api/v1/connections/${connectionId}/credentials?namespace=default`,
+      );
+      expect(result).toMatchContract(bffSchema, {
+        ref: '#/components/responses/ConnectionCredentialsResponse/content/application~1json/schema',
+        status: 200,
+      });
     });
   });
 

@@ -35,3 +35,43 @@ func (kc *SharedClientLogic) SecretExists(ctx context.Context, namespace, name s
 	}
 	return false, fmt.Errorf("failed to get secret: %w", err)
 }
+
+// GetSecretData returns the string data stored in the named secret.
+func (kc *SharedClientLogic) GetSecretData(ctx context.Context, namespace, name string) (map[string]string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	secret, err := kc.Client.CoreV1().Secrets(namespace).Get(ctx, name, metav1.GetOptions{})
+	if err != nil {
+		if k8serrors.IsNotFound(err) {
+			return nil, ErrSecretNotFound
+		}
+		return nil, fmt.Errorf("failed to get secret: %w", err)
+	}
+	data := make(map[string]string, len(secret.Data))
+	for key, value := range secret.Data {
+		data[key] = string(value)
+	}
+	return data, nil
+}
+
+// UpdateSecretData replaces the data of an existing secret. The secret's
+// metadata is preserved so that ownership references and labels stay intact.
+func (kc *SharedClientLogic) UpdateSecretData(ctx context.Context, namespace, name string, data map[string]string) error {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	secret, err := kc.Client.CoreV1().Secrets(namespace).Get(ctx, name, metav1.GetOptions{})
+	if err != nil {
+		if k8serrors.IsNotFound(err) {
+			return ErrSecretNotFound
+		}
+		return fmt.Errorf("failed to get secret: %w", err)
+	}
+	secret.Data = make(map[string][]byte, len(data))
+	for key, value := range data {
+		secret.Data[key] = []byte(value)
+	}
+	if _, err := kc.Client.CoreV1().Secrets(namespace).Update(ctx, secret, metav1.UpdateOptions{}); err != nil {
+		return fmt.Errorf("failed to update secret: %w", err)
+	}
+	return nil
+}

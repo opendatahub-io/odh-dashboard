@@ -43,9 +43,10 @@ import {
   useParams,
   useSearchParams,
 } from 'react-router-dom';
-import { verifyConnection } from '~/app/api/dch';
+import { updateConnection, verifyConnection } from '~/app/api/dch';
 import ApplicationsPage from '~/app/components/ApplicationsPage';
 import ConnectionDeleteModal from '~/app/components/ConnectionDeleteModal';
+import EditConnectionWizard from '~/app/components/EditConnectionWizard';
 import RelativeTimestamp from '~/app/components/RelativeTimestamp';
 import { useConnection } from '~/app/hooks/useConnection';
 import { useConnectionType } from '~/app/hooks/useConnectionType';
@@ -59,6 +60,7 @@ import {
 } from '~/app/utilities/tracking';
 import {
   hasVerificationOutcome,
+  isVerificationStale,
   isValidTimestamp,
   statusVariant,
 } from '~/app/utilities/connectionStatus';
@@ -84,13 +86,31 @@ const ConnectionDetailsContent: React.FC<ConnectionDetailsContentProps> = ({ nam
     namespace,
     'delete',
   );
+  const { isAllowed: canUpdateConnection, loaded: updateAccessLoaded } = useConnectionAccess(
+    namespace,
+    'update',
+  );
+  const { isAllowed: canReadSecrets, loaded: secretsAccessLoaded } = useConnectionAccess(
+    namespace,
+    'get',
+    'secrets',
+  );
+  const { isAllowed: canReadTypes, loaded: typesAccessLoaded } = useConnectionAccess(
+    namespace,
+    'get',
+    'data-connection-types',
+  );
   const isVerifyAccessDisabled = !canVerifyConnection || !verifyAccessLoaded;
+  const isEditAccessLoaded = updateAccessLoaded && secretsAccessLoaded && typesAccessLoaded;
+  const isEditAccessDisabled =
+    !isEditAccessLoaded || !canUpdateConnection || !canReadSecrets || !canReadTypes;
   const [namespaces] = useNamespaces();
   const [connection, loaded, loadError, refresh] = useConnection(namespace, connectionId);
   const [verifying, setVerifying] = React.useState(false);
   const [verificationError, setVerificationError] = React.useState<Error>();
   const [actionsOpen, setActionsOpen] = React.useState(false);
   const [deleteOpen, setDeleteOpen] = React.useState(false);
+  const [editOpen, setEditOpen] = React.useState(false);
   const [ingestionExample, setIngestionExample] = React.useState<'python' | 'rest'>('python');
   const verificationOperationRef = React.useRef(0);
   const navigate = useNavigate();
@@ -104,6 +124,7 @@ const ConnectionDetailsContent: React.FC<ConnectionDetailsContentProps> = ({ nam
   const hasValidTimestamp = isValidTimestamp(connection?.status.updated_at);
   const testedConnection =
     connection && hasValidTimestamp && hasVerificationOutcome(connection) ? connection : undefined;
+  const isStaleVerification = connection ? isVerificationStale(connection) : false;
   const properties = Object.entries(connection?.resource.properties ?? {});
   const connectionTypeId = connection?.resource.data_connection_type_id ?? '';
   const [connectionType] = useConnectionType(
@@ -233,6 +254,31 @@ const ConnectionDetailsContent: React.FC<ConnectionDetailsContentProps> = ({ nam
                 }}
               >
                 Verify connection
+              </DropdownItem>
+              <DropdownItem
+                isAriaDisabled={isEditAccessDisabled}
+                tooltipProps={
+                  isEditAccessDisabled
+                    ? {
+                        content: !isEditAccessLoaded
+                          ? 'Checking access...'
+                          : !canUpdateConnection
+                            ? getConnectionAccessTooltip('update')
+                            : !canReadSecrets
+                              ? getConnectionAccessTooltip('get', 'secrets')
+                              : getConnectionAccessTooltip('get', 'data-connection-types'),
+                      }
+                    : undefined
+                }
+                onClick={() => {
+                  if (isEditAccessDisabled) {
+                    return;
+                  }
+                  setActionsOpen(false);
+                  setEditOpen(true);
+                }}
+              >
+                Edit
               </DropdownItem>
               <Divider />
               <DropdownItem
@@ -408,7 +454,7 @@ const ConnectionDetailsContent: React.FC<ConnectionDetailsContentProps> = ({ nam
                         >
                           Verifying
                         </Label>
-                      ) : testedConnection ? (
+                      ) : testedConnection && !isStaleVerification ? (
                         <Label
                           variant="outline"
                           status={statusVariant[testedConnection.status.state]}
@@ -425,7 +471,7 @@ const ConnectionDetailsContent: React.FC<ConnectionDetailsContentProps> = ({ nam
                   <DescriptionListGroup>
                     <DescriptionListTerm>Last tested</DescriptionListTerm>
                     <DescriptionListDescription data-testid="connection-last-tested">
-                      {testedConnection?.status.updated_at ? (
+                      {testedConnection?.status.updated_at && !isStaleVerification ? (
                         <RelativeTimestamp datetime={testedConnection.status.updated_at} />
                       ) : (
                         '-'
@@ -458,6 +504,22 @@ const ConnectionDetailsContent: React.FC<ConnectionDetailsContentProps> = ({ nam
           </GridItem>
         </Grid>
       </PageSection>
+      <EditConnectionWizard
+        isOpen={editOpen}
+        namespace={namespace}
+        connection={connection ?? undefined}
+        onClose={() => setEditOpen(false)}
+        onUpdate={async (data, selectedNamespace, targetConnectionId) => {
+          const updated = await updateConnection('')(
+            {},
+            selectedNamespace,
+            targetConnectionId,
+            data,
+          );
+          await refresh();
+          return updated;
+        }}
+      />
       {deleteOpen && connection && (
         <ConnectionDeleteModal
           key={`${namespace}:${connection.metadata.id}`}

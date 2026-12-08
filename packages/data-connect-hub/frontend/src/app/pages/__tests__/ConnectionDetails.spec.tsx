@@ -19,6 +19,7 @@ import { useConnection } from '~/app/hooks/useConnection';
 import { useConnectionType } from '~/app/hooks/useConnectionType';
 import { useNamespaces } from '~/app/hooks/useNamespaces';
 import { useConnectionAccess } from '~/app/hooks/useConnectionAccess';
+import { useConnectionCredentials } from '~/app/hooks/useConnectionCredentials';
 import TrackingProvider from '~/__tests__/unit/testUtils/TrackingProvider';
 import * as snippets from '~/app/utilities/dchSnippets';
 import type { Connection } from '~/app/types';
@@ -27,6 +28,7 @@ jest.mock('~/app/hooks/useConnection');
 jest.mock('~/app/hooks/useConnectionType');
 jest.mock('~/app/hooks/useNamespaces');
 jest.mock('~/app/hooks/useConnectionAccess');
+jest.mock('~/app/hooks/useConnectionCredentials');
 jest.mock('monaco-editor', () => ({ __esModule: true, editor: {} }), { virtual: true });
 jest.mock('@monaco-editor/react', () => ({ loader: { config: jest.fn() } }));
 jest.mock('@patternfly/react-code-editor', () => ({
@@ -42,6 +44,7 @@ jest.mock('@patternfly/react-code-editor', () => ({
 jest.mock('~/app/api/dch', () => ({
   deleteConnection: jest.fn(),
   getConnection: jest.fn(),
+  updateConnection: jest.fn(),
   verifyConnection: jest.fn(),
 }));
 jest.mock('@odh-dashboard/ui-core', () => ({
@@ -75,6 +78,7 @@ const mockUseConnectionType = jest.mocked(useConnectionType);
 const mockUseNamespaces = jest.mocked(useNamespaces);
 const mockUseConnectionAccess = jest.mocked(useConnectionAccess);
 const mockGetConnection = jest.mocked(getConnection);
+const mockUseConnectionCredentials = jest.mocked(useConnectionCredentials);
 const mockVerifyConnection = jest.mocked(verifyConnection);
 const mockDeleteConnection = jest.mocked(deleteConnection);
 const { useConnection: useActualConnection } = jest.requireActual<
@@ -173,6 +177,7 @@ describe('ConnectionDetails', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockUseConnectionAccess.mockReturnValue({ isAllowed: true, loaded: true });
+    mockUseConnectionCredentials.mockReturnValue([{ URI: 'postgres://example' }, true, undefined]);
     mockUseNamespaces.mockReturnValue([
       [{ name: 'test-project', displayName: 'Test Project' }],
       true,
@@ -344,6 +349,23 @@ describe('ConnectionDetails', () => {
     expect(screen.getByRole('button', { name: 'Verify connection' })).toBeTruthy();
   });
 
+  it('renders unverified when the connection was updated after verification', () => {
+    mockUseConnection.mockReturnValue([
+      {
+        ...connection,
+        metadata: { ...connection.metadata, updated_at: '2026-09-09T16:00:00Z' },
+      },
+      true,
+      undefined,
+      refresh,
+    ]);
+
+    renderDetails();
+
+    expect(screen.getByTestId('connection-status-label').textContent).toBe('Unverified');
+    expect(screen.getByTestId('connection-last-tested').textContent).toBe('-');
+  });
+
   it('renders unverified when the last-tested timestamp is absent', () => {
     mockUseConnection.mockReturnValue([
       { ...connection, status: { state: 'ready' } },
@@ -416,6 +438,65 @@ describe('ConnectionDetails', () => {
       );
       expect(refresh).toHaveBeenCalledTimes(1);
     });
+  });
+
+  it('opens the edit wizard from the header actions menu', async () => {
+    const user = userEvent.setup();
+    mockUseConnection.mockReturnValue([connection, true, undefined, refresh]);
+
+    renderDetails();
+    await user.click(screen.getByTestId('connection-actions-toggle'));
+    await user.click(screen.getByRole('menuitem', { name: 'Edit' }));
+
+    expect(await screen.findByRole('heading', { name: 'Edit connection' })).toBeTruthy();
+  });
+
+  it('disables editing when the user cannot read secrets', async () => {
+    const user = userEvent.setup();
+    mockUseConnection.mockReturnValue([connection, true, undefined, refresh]);
+    mockUseConnectionAccess.mockImplementation((_namespace, _verb, resource) => ({
+      isAllowed: resource !== 'secrets',
+      loaded: true,
+    }));
+
+    renderDetails();
+    await user.click(screen.getByTestId('connection-actions-toggle'));
+    const editItem = screen.getByRole('menuitem', { name: 'Edit' });
+    expect(editItem.getAttribute('aria-disabled')).toBe('true');
+
+    await user.hover(editItem);
+    expect(
+      screen.getByText(
+        'This action requires the get permission on secrets. To request permission, contact your administrator.',
+      ),
+    ).toBeTruthy();
+
+    fireEvent.click(editItem);
+    expect(screen.queryByRole('heading', { name: 'Edit connection' })).toBeNull();
+  });
+
+  it('disables editing when the user cannot read connection types', async () => {
+    const user = userEvent.setup();
+    mockUseConnection.mockReturnValue([connection, true, undefined, refresh]);
+    mockUseConnectionAccess.mockImplementation((_namespace, _verb, resource) => ({
+      isAllowed: resource !== 'data-connection-types',
+      loaded: true,
+    }));
+
+    renderDetails();
+    await user.click(screen.getByTestId('connection-actions-toggle'));
+    const editItem = screen.getByRole('menuitem', { name: 'Edit' });
+    expect(editItem.getAttribute('aria-disabled')).toBe('true');
+
+    await user.hover(editItem);
+    expect(
+      screen.getByText(
+        'This action requires the get permission on data-connection-types. To request permission, contact your administrator.',
+      ),
+    ).toBeTruthy();
+
+    fireEvent.click(editItem);
+    expect(screen.queryByRole('heading', { name: 'Edit connection' })).toBeNull();
   });
 
   it('deletes the connection from the header actions menu', async () => {

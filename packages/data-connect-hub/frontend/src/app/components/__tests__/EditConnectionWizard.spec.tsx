@@ -1,0 +1,225 @@
+import React from 'react';
+import { MemoryRouter } from 'react-router-dom';
+import { fireEvent, render as rtlRender, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, jest } from '@jest/globals';
+import EditConnectionWizard from '~/app/components/EditConnectionWizard';
+import { ConnectionTypeInstance } from '~/app/components/ConnectionType';
+import TrackingProvider from '~/__tests__/unit/testUtils/TrackingProvider';
+import { useConnectionTypes } from '~/app/hooks/useConnectionTypes';
+import { useNamespaces } from '~/app/hooks/useNamespaces';
+import { useCreateConnectionNamespaces } from '~/app/hooks/useCreateConnectionNamespaces';
+import { useConnectionAccess } from '~/app/hooks/useConnectionAccess';
+import { useConnectionNameAvailability } from '~/app/hooks/useConnectionNameAvailability';
+import { useConnectionCredentials } from '~/app/hooks/useConnectionCredentials';
+import { testCredentials } from '~/app/api/dch';
+import type { Connection, NamespaceKind } from '~/app/types';
+
+jest.mock('~/app/hooks/useConnectionTypes');
+jest.mock('~/app/hooks/useNamespaces');
+jest.mock('~/app/hooks/useCreateConnectionNamespaces');
+jest.mock('~/app/hooks/useConnectionAccess');
+jest.mock('~/app/hooks/useConnectionNameAvailability');
+jest.mock('~/app/hooks/useConnectionCredentials');
+const mockNotificationError = jest.fn();
+jest.mock('~/app/hooks/useNotification', () => ({
+  useNotification: () => ({ success: jest.fn(), error: mockNotificationError, warning: jest.fn() }),
+}));
+jest.mock('~/app/api/dch', () => ({
+  testCredentials: jest.fn(),
+}));
+
+const mockUseConnectionTypes = jest.mocked(useConnectionTypes);
+const mockUseNamespaces = jest.mocked(useNamespaces);
+const mockUseCreateConnectionNamespaces = jest.mocked(useCreateConnectionNamespaces);
+const mockUseConnectionAccess = jest.mocked(useConnectionAccess);
+const mockUseConnectionNameAvailability = jest.mocked(useConnectionNameAvailability);
+const mockUseConnectionCredentials = jest.mocked(useConnectionCredentials);
+const mockTestCredentials = jest.mocked(testCredentials);
+
+const TrackingWrapper: React.FC<React.PropsWithChildren> = ({ children }) => (
+  <TrackingProvider trackEvent={jest.fn()}>{children}</TrackingProvider>
+);
+const render = (ui: React.ReactElement) =>
+  rtlRender(<MemoryRouter>{ui}</MemoryRouter>, { wrapper: TrackingWrapper });
+
+const connectionTypeId = '550e8400-e29b-41d4-a716-446655440003';
+
+const connectionTypes = [
+  new ConnectionTypeInstance({
+    metadata: {
+      id: connectionTypeId,
+      created_at: '2026-09-08T16:00:00Z',
+      updated_at: '2026-09-08T16:00:00Z',
+    },
+    resource: {
+      name: 'PostgreSQL',
+      provider: 'postgresql',
+      credentials_fields: [{ name: 'URI', label: 'URI', required: true, type: 'string' }],
+    },
+    status: { flight_ready: true },
+  }),
+];
+
+const connection: Connection = {
+  metadata: { id: '550e8400-e29b-41d4-a716-446655440001' },
+  resource: {
+    name: 'warehouse',
+    description: 'Sales data warehouse',
+    data_connection_type_id: connectionTypeId,
+    format: 'tabular',
+    credentials_ref: { secret: 'warehouse' },
+    properties: { region: 'us-east-1' },
+  },
+  status: { state: 'ready' },
+};
+
+describe('EditConnectionWizard', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockTestCredentials.mockImplementation(() => () => Promise.resolve());
+    mockUseConnectionTypes.mockReturnValue([connectionTypes, true, undefined]);
+    mockUseNamespaces.mockReturnValue([[{ name: 'test-project' }], true, undefined]);
+    mockUseCreateConnectionNamespaces.mockImplementation((namespaces: NamespaceKind[]) => [
+      namespaces,
+      true,
+      undefined,
+    ]);
+    mockUseConnectionAccess.mockReturnValue({ isAllowed: true, loaded: true });
+    mockUseConnectionNameAvailability.mockReturnValue([
+      { available: true, conflicts_with: [] },
+      true,
+      undefined,
+    ]);
+    mockUseConnectionCredentials.mockReturnValue([{ URI: 'postgres://db' }, true, undefined]);
+  });
+
+  it('hides the connection type step and locks the project', async () => {
+    render(
+      <EditConnectionWizard
+        isOpen
+        namespace="test-project"
+        connection={connection}
+        onClose={jest.fn()}
+      />,
+    );
+
+    expect(await screen.findByRole('heading', { name: 'Details' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Connection type' })).toBeNull();
+    expect(screen.queryByTestId('connection-project-select')).toBeNull();
+    expect(screen.getByTestId('connection-project-value').textContent).toBe('test-project');
+    expect((screen.getByTestId('connection-name-input') as HTMLInputElement).value).toBe(
+      'warehouse',
+    );
+  });
+
+  it('disables save when there are no changes', async () => {
+    const user = userEvent.setup();
+    render(
+      <EditConnectionWizard
+        isOpen
+        namespace="test-project"
+        connection={connection}
+        onClose={jest.fn()}
+      />,
+    );
+
+    await user.click(await screen.findByRole('button', { name: 'Next' }));
+    await user.click(await screen.findByRole('button', { name: 'Next' }));
+
+    expect(await screen.findByRole('heading', { name: 'Review' })).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('prefills credentials from the referenced secret and saves changes', async () => {
+    const user = userEvent.setup();
+    const onUpdate = jest.fn(() => Promise.resolve(connection));
+    const onClose = jest.fn();
+    render(
+      <EditConnectionWizard
+        isOpen
+        namespace="test-project"
+        connection={connection}
+        onClose={onClose}
+        onUpdate={onUpdate}
+      />,
+    );
+
+    await user.click(await screen.findByRole('button', { name: 'Next' }));
+    expect(await screen.findByRole('heading', { name: 'Configuration' })).toBeTruthy();
+    const uriInput = screen.getByTestId('credential-URI') as HTMLInputElement;
+    expect(uriInput.value).toBe('postgres://db');
+    fireEvent.change(uriInput, { target: { value: 'postgres://new' } });
+    expect(uriInput.value).toBe('postgres://new');
+
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    expect(await screen.findByRole('heading', { name: 'Review' })).toBeTruthy();
+
+    const saveButton = screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement;
+    await waitFor(() => expect(saveButton.disabled).toBe(false));
+    await user.click(saveButton);
+
+    await waitFor(() =>
+      expect(onUpdate).toHaveBeenCalledWith(
+        {
+          name: 'warehouse',
+          description: 'Sales data warehouse',
+          properties: { region: 'us-east-1' },
+          credentials: { URI: 'postgres://new' },
+        },
+        'test-project',
+        connection.metadata.id,
+      ),
+    );
+    expect(onClose).toHaveBeenCalledWith('updated');
+  });
+
+  it('notifies when connection types fail to load', () => {
+    mockUseConnectionTypes.mockReturnValue([[], false, new Error('type failure')]);
+    render(
+      <EditConnectionWizard
+        isOpen
+        namespace="test-project"
+        connection={connection}
+        onClose={jest.fn()}
+      />,
+    );
+
+    expect(mockNotificationError).toHaveBeenCalledWith(
+      'Unable to load connection types',
+      'type failure',
+    );
+  });
+
+  it('shows a loading state until credentials are available', () => {
+    mockUseConnectionCredentials.mockReturnValue([undefined, false, undefined]);
+    render(
+      <EditConnectionWizard
+        isOpen
+        namespace="test-project"
+        connection={connection}
+        onClose={jest.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId('edit-connection-wizard-loading')).toBeTruthy();
+  });
+
+  it('shows an error when credentials cannot be loaded', () => {
+    mockUseConnectionCredentials.mockReturnValue([
+      undefined,
+      true,
+      new Error('Unable to load connection credentials'),
+    ]);
+    render(
+      <EditConnectionWizard
+        isOpen
+        namespace="test-project"
+        connection={connection}
+        onClose={jest.fn()}
+      />,
+    );
+
+    expect(screen.getAllByText('Unable to load connection credentials').length).toBeGreaterThan(0);
+  });
+});
