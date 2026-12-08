@@ -19,16 +19,18 @@ const renderNotice = (search = '') =>
 describe('ExecutionRedirectNotice', () => {
   it('should show list guidance after a redirected reload', () => {
     renderNotice('?executionRedirect=list');
-    expect(screen.getByTestId('execution-redirect-notice')).toHaveTextContent(
-      'Open a run and select a task',
+    const notice = screen.getByTestId('execution-redirect-notice');
+    expect(notice).toHaveTextContent('Execution pages have moved to Runs and task details.');
+    expect(notice).toHaveTextContent(
+      'Open a run and select a task to view its inputs, outputs, status, and logs.',
     );
-    expect(screen.queryByText(/old execution ID/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/legacy execution link/)).not.toBeInTheDocument();
   });
 
-  it('should explain that a detail ID cannot select a task', () => {
+  it('should explain that a legacy execution link cannot select a task', () => {
     renderNotice('?executionRedirect=detail');
     expect(screen.getByTestId('execution-redirect-notice')).toHaveTextContent(
-      'An old execution ID cannot select a task automatically.',
+      'This legacy execution link cannot select the corresponding task automatically.',
     );
   });
 

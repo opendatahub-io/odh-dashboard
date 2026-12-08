@@ -31,7 +31,7 @@ describe('Retired execution routes', () => {
     executionRedirectPage.visit(`/develop-train/pipelines/executions/${projectName}`);
     cy.url().should('include', `/develop-train/pipelines/runs/${projectName}`);
     executionRedirectPage.waitForRunsPage();
-    executionRedirectPage.findNotice().should('contain.text', 'select a task');
+    executionRedirectPage.findNotice().should('contain.text', 'inputs, outputs, status, and logs');
     executionRedirectPage.findDismissButton().click();
     executionRedirectPage.findNotice().should('not.exist');
     cy.url().should('not.include', 'executionRedirect');
@@ -42,7 +42,12 @@ describe('Retired execution routes', () => {
     cy.url().should('include', `/develop-train/pipelines/runs/${projectName}`);
     cy.url().should('include', 'executionRedirect=detail');
     executionRedirectPage.waitForRunsPage();
-    executionRedirectPage.findNotice().should('contain.text', 'cannot select a task automatically');
+    executionRedirectPage
+      .findNotice()
+      .should(
+        'contain.text',
+        'This legacy execution link cannot select the corresponding task automatically.',
+      );
     cy.url().should('not.include', '/289');
   });
 

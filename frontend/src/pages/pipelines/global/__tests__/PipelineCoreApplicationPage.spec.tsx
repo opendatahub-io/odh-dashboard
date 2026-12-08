@@ -193,7 +193,7 @@ describe('PipelineCoreApplicationPage', () => {
     ])('keeps the execution redirect notice visible in the header during $label', (options) => {
       renderState({ ...options, headerNotice: true });
       expect(within(getPageHeader()).getByTestId('execution-redirect-notice')).toHaveTextContent(
-        'An old execution ID cannot select a task automatically.',
+        'This legacy execution link cannot select the corresponding task automatically.',
       );
       expect(screen.queryByTestId('page-children')).not.toBeInTheDocument();
     });
