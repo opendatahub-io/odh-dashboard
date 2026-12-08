@@ -89,9 +89,12 @@ describe('radarChartUtils', () => {
 
   it('should complete a large adversarial label without quadratic backtracking', () => {
     const label = ' (a'.repeat(65536); // 256 KiB, no closing paren
-    // Jest's test timeout guards against reintroduced quadratic backtracking;
-    // here we assert the wrapped output shape rather than wall-clock timing.
+    // Jest's test timeout cannot fire during a synchronous call, so it does not
+    // guard against blocking — assert a wall-clock bound instead. The quadratic
+    // regex this replaced took ~4s on this input; the linear scan takes ~3ms.
+    const start = performance.now();
     const result = formatRadarLabel(label);
+    expect(performance.now() - start).toBeLessThan(500);
     const lines = result.split('\n');
     expect(lines).toHaveLength(2);
     const tokens = lines.flatMap((line) => line.split(' '));
