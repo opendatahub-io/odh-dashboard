@@ -32,12 +32,12 @@ var k8sNameRegexp = regexp.MustCompile(`^[a-z0-9]([a-z0-9\-]*[a-z0-9])?$`)
 
 var mcpServerGVR = schema.GroupVersionResource{
 	Group:    "mcp.x-k8s.io",
-	Version:  "v1alpha1",
+	Version:  "v1",
 	Resource: "mcpservers",
 }
 
 const (
-	mcpServerAPIVersion          = "mcp.x-k8s.io/v1alpha1"
+	mcpServerAPIVersion          = "mcp.x-k8s.io/v1"
 	mcpServerKind                = "MCPServer"
 	mcpDisplayNameAnnotation     = "mcp.opendatahub.io/display-name"
 	mcpCatalogServerAnnotation   = "mcp.opendatahub.io/catalog-server"

@@ -225,7 +225,7 @@ func TestGetMcpServerConverterHandlerSuccess(t *testing.T) {
 		assert.Contains(t, path, "namespace=kubeflow")
 		envelope, ok := response.(*mcpServerCREnvelope)
 		require.True(t, ok)
-		envelope.Data = json.RawMessage(`{"apiVersion":"mcp.x-k8s.io/v1alpha1","kind":"MCPServer","metadata":{"name":"server-1"},"spec":{"source":{"type":"Image"},"config":{"port":8080}}}`)
+		envelope.Data = json.RawMessage(`{"apiVersion":"mcp.x-k8s.io/v1","kind":"MCPServer","metadata":{"name":"server-1"},"spec":{"source":{"type":"ContainerImage","containerImage":{"ref":"quay.io/example/server-1:1.0.0"}},"config":{"port":8080}}}`)
 		return nil
 	}
 
