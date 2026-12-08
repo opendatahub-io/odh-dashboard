@@ -1,7 +1,12 @@
 import React from 'react';
 import { omit } from 'lodash-es';
 import { useResolvedExtensions } from '@odh-dashboard/plugin-core';
-import { convertResourcesToYaml, convertYamlToResources, YamlParseResult } from './yamlUtils';
+import {
+  convertResourcesToYaml,
+  convertYamlToResources,
+  getImmutableIdentityError,
+  type YamlParseResult,
+} from './yamlUtils';
 import { type Deployment } from '../../../../extension-points';
 import {
   useExtractFormDataFromDeployment,
@@ -42,6 +47,7 @@ type UseFormYamlResourcesResult = {
   yamlSubmitErrors: Error[];
   /** What to tell the user before the form takes the YAML: why it can't, or what it drops */
   yamlToFormErrors: Error[];
+  hasImmutableIdentityError: boolean;
 };
 
 /**
@@ -50,6 +56,8 @@ type UseFormYamlResourcesResult = {
  */
 export const useFormYamlResources = (
   existingDeployment?: Deployment,
+  enforceImmutableIdentity = false,
+  expectedNamespace?: string,
 ): UseFormYamlResourcesResult => {
   // The latest form snapshot: only the model is editable in YAML, so the other resources come from
   // here. Only a deployment's resources, so its other fields (e.g. live endpoints) don't leak in.
@@ -74,10 +82,31 @@ export const useFormYamlResources = (
     [setEditorYaml],
   );
 
-  const unsafeYamlResourcesResult = React.useMemo(
-    () => convertYamlToResources(editorYaml.yaml),
-    [editorYaml],
-  );
+  const unsafeYamlResourcesResult = React.useMemo(() => {
+    const result = convertYamlToResources(editorYaml.yaml);
+    const immutableIdentityError = enforceImmutableIdentity
+      ? getImmutableIdentityError(
+          existingDeployment?.model,
+          result.resources.model,
+          expectedNamespace,
+        )
+      : undefined;
+
+    return {
+      ...result,
+      ...(result.error ? null : { error: immutableIdentityError }),
+      resources: {
+        ...result.resources,
+        ...(formResources.server ? { server: formResources.server } : {}),
+      },
+    };
+  }, [
+    editorYaml,
+    enforceImmutableIdentity,
+    existingDeployment,
+    expectedNamespace,
+    formResources.server,
+  ]);
 
   const [formDataExtensions, formDataExtensionsLoaded] = useResolvedExtensions(
     isModelServingDeploymentFormDataExtension,
@@ -140,6 +169,10 @@ export const useFormYamlResources = (
     };
   }, [unsafeYamlResourcesResult, formResources, formDataExtensions, formDataExtensionsLoaded]);
 
+  const hasImmutableIdentityError =
+    enforceImmutableIdentity &&
+    unsafeYamlResourcesResult.error?.message.startsWith('YAML cannot change ') === true;
+
   const extractFormDataFromYamlResult: UseExtractFormDataFromDeploymentReturn =
     useExtractFormDataFromDeployment(safeYamlDeploymentResult.deployment);
 
@@ -166,6 +199,7 @@ export const useFormYamlResources = (
         ...safeYamlDeploymentResult.toFormErrors,
         ...(extractFormDataFromYamlResult.errors ?? []),
       ],
+      hasImmutableIdentityError,
     } satisfies UseFormYamlResourcesResult;
   }, [
     editorYaml,
@@ -176,5 +210,6 @@ export const useFormYamlResources = (
     safeYamlDeploymentResult,
     formResources,
     extractFormDataFromYamlResult,
+    hasImmutableIdentityError,
   ]);
 };

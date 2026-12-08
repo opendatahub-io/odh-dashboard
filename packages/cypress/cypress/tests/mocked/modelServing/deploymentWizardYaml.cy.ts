@@ -838,6 +838,62 @@ describe('Deployment wizard YAML view', () => {
     });
   });
 
+  it('blocks switching to the form when YAML changes immutable deployment identity fields', () => {
+    cy.interceptK8sList(
+      LLMInferenceServiceModel,
+      mockK8sResourceList([
+        mockLLMInferenceServiceK8sResource({
+          name: 'test-llm-inference-service',
+          displayName: 'Test LLM Inference Service',
+          secretName: 'test-s3-secret',
+        }),
+      ]),
+    );
+
+    modelServingGlobal.visit('test-project');
+    modelServingGlobal.getModelRow('Test LLM Inference Service').findKebabAction('Edit').click();
+    modelServingWizardEdit.yaml.findYAMLViewerToggle('YAML').click();
+
+    editYaml(
+      (yaml) => yaml.replace('name: test-llm-inference-service', 'name: renamed-in-yaml'),
+      'name: renamed-in-yaml',
+    );
+
+    modelServingWizardEdit.yaml.findYAMLViewerToggle('Form').click();
+    modelServingWizardEdit.yaml.findYamlErrorsModal().should('exist');
+    modelServingWizardEdit.yaml
+      .findYamlErrorsModal()
+      .should(
+        'contain.text',
+        'YAML cannot change metadata.name when editing an existing deployment.',
+      );
+  });
+
+  it('blocks submit when YAML changes immutable deployment identity fields', () => {
+    cy.interceptK8sList(
+      LLMInferenceServiceModel,
+      mockK8sResourceList([
+        mockLLMInferenceServiceK8sResource({
+          name: 'test-llm-inference-service',
+          displayName: 'Test LLM Inference Service',
+          secretName: 'test-s3-secret',
+        }),
+      ]),
+    );
+
+    modelServingGlobal.visit('test-project');
+    modelServingGlobal.getModelRow('Test LLM Inference Service').findKebabAction('Edit').click();
+    modelServingWizardEdit.yaml.findYAMLViewerToggle('YAML').click();
+
+    editYaml(
+      (yaml) => yaml.replace('kind: LLMInferenceService', 'kind: InferenceService'),
+      'kind: InferenceService',
+    );
+
+    modelServingWizardEdit.findDeployButton().should('be.enabled').click();
+    cy.contains('YAML cannot change kind when editing an existing deployment.').should('exist');
+  });
+
   it('disables the Form toggle in YAML edit mode when the GA feature flag is off', () => {
     // Re-mock config without the GA flag
     cy.interceptOdh(

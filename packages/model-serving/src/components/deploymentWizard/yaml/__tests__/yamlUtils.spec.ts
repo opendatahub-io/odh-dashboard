@@ -1,6 +1,7 @@
 import { stringify } from 'yaml';
 import {
   convertYamlToResources,
+  getImmutableIdentityError,
   isYamlDirty,
   getKindReferenceFromYaml,
   getKindReferenceKey,
@@ -210,5 +211,61 @@ describe('getKindReferenceKey', () => {
 
   it('should return null when the kind reference is absent', () => {
     expect(getKindReferenceKey(null)).toBeNull();
+  });
+});
+
+describe('getImmutableIdentityError', () => {
+  const original = {
+    apiVersion: 'serving.kserve.io/v1alpha2',
+    kind: 'LLMInferenceService',
+    metadata: {
+      name: 'test-resource',
+      namespace: 'test-ns',
+    },
+  };
+
+  it('should return undefined when immutable identity fields are unchanged', () => {
+    expect(
+      getImmutableIdentityError(original, {
+        ...original,
+        spec: {},
+      }),
+    ).toBeUndefined();
+  });
+
+  it('should report immutable identity changes for existing deployments', () => {
+    expect(
+      getImmutableIdentityError(original, {
+        apiVersion: 'serving.kserve.io/v1beta1',
+        kind: 'InferenceService',
+        metadata: {
+          name: 'other-name',
+          namespace: 'other-ns',
+        },
+        spec: {},
+      }),
+    ).toEqual(
+      new Error(
+        'YAML cannot change apiVersion, kind, metadata.name, metadata.namespace when editing an existing deployment.',
+      ),
+    );
+  });
+
+  it('should report namespace changes when creating a deployment', () => {
+    expect(
+      getImmutableIdentityError(
+        undefined,
+        {
+          apiVersion: 'serving.kserve.io/v1alpha2',
+          kind: 'LLMInferenceService',
+          metadata: {
+            name: 'test-resource',
+            namespace: 'other-ns',
+          },
+          spec: {},
+        },
+        'test-ns',
+      ),
+    ).toEqual(new Error('YAML cannot change metadata.namespace when creating a deployment.'));
   });
 });

@@ -39,6 +39,9 @@ jest.mock('@odh-dashboard/ui-core', () => ({
     </div>
   ),
 }));
+jest.mock('@openshift/dynamic-plugin-sdk', () => ({
+  useFeatureFlag: jest.fn(() => [true]),
+}));
 jest.mock('../ExternalDataLoader', () => ({
   ...jest.requireActual('../ExternalDataLoader'),
   ExternalDataLoader: () => null,
@@ -107,6 +110,7 @@ describe('ModelDeploymentWizard submit readiness', () => {
       resources: {},
       yamlSubmitErrors: [],
       yamlToFormErrors: [],
+      hasImmutableIdentityError: false,
     });
   });
 
@@ -182,6 +186,7 @@ describe('ModelDeploymentWizard submit readiness', () => {
       resources: {},
       yamlSubmitErrors: [],
       yamlToFormErrors: [new Error('failed to load deployment secrets')],
+      hasImmutableIdentityError: false,
       initialData: {
         formData: undefined,
         loaded: true,
@@ -229,6 +234,7 @@ describe('ModelDeploymentWizard re-init from YAML', () => {
       initialData: { formData: formDataFromYaml, loaded: true, errors: [] },
       yamlSubmitErrors: [],
       yamlToFormErrors: [],
+      hasImmutableIdentityError: false,
       ...overrides,
     });
   };
@@ -344,7 +350,7 @@ describe('ModelDeploymentWizard re-init from YAML', () => {
   });
 
   it.each([true, false])(
-    'should seed the YAML editor from the deployment only in auto-fallback (%s)',
+    'should pass the existing deployment to YAML resources for edit validation (%s)',
     (isAutoFallback) => {
       jest.mocked(useYamlViewSession).mockReturnValue({
         viewMode: 'yaml-edit',
@@ -357,9 +363,7 @@ describe('ModelDeploymentWizard re-init from YAML', () => {
       });
       renderWizard();
 
-      expect(jest.mocked(useFormYamlResources)).toHaveBeenLastCalledWith(
-        isAutoFallback ? existingDeployment : undefined,
-      );
+      expect(jest.mocked(useFormYamlResources)).toHaveBeenLastCalledWith(existingDeployment, true);
     },
   );
 

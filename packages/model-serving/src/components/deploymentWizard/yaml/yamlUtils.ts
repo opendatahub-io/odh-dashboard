@@ -66,6 +66,15 @@ export type ResourcesParseResult = {
   error?: Error;
 };
 
+type ImmutableYamlIdentity = {
+  apiVersion: string;
+  kind: string;
+  metadata: {
+    name: string;
+    namespace: string;
+  };
+};
+
 export const convertYamlToResources = (yaml?: string): ResourcesParseResult => {
   try {
     if (!yaml?.trim()) {
@@ -85,6 +94,56 @@ export const convertYamlToResources = (yaml?: string): ResourcesParseResult => {
       error: error instanceof Error ? error : new Error('Failed to parse YAML'),
     };
   }
+};
+
+export const getImmutableIdentityError = (
+  original: ImmutableYamlIdentity | undefined,
+  editedModel: unknown,
+  expectedNamespace?: string,
+): Error | undefined => {
+  const candidate = typeof editedModel === 'object' && editedModel !== null ? editedModel : null;
+  const apiVersion = Reflect.get(candidate ?? {}, 'apiVersion');
+  const kind = Reflect.get(candidate ?? {}, 'kind');
+  const metadata = Reflect.get(candidate ?? {}, 'metadata');
+  const metadataName =
+    typeof metadata === 'object' && metadata !== null ? Reflect.get(metadata, 'name') : undefined;
+  const metadataNamespace =
+    typeof metadata === 'object' && metadata !== null
+      ? Reflect.get(metadata, 'namespace')
+      : undefined;
+
+  if (
+    !candidate ||
+    typeof apiVersion !== 'string' ||
+    typeof kind !== 'string' ||
+    typeof metadataName !== 'string' ||
+    typeof metadataNamespace !== 'string'
+  ) {
+    return undefined;
+  }
+
+  if (!original && expectedNamespace && metadataNamespace !== expectedNamespace) {
+    return new Error('YAML cannot change metadata.namespace when creating a deployment.');
+  }
+
+  if (!original) {
+    return undefined;
+  }
+
+  const changedFields = [
+    original.apiVersion !== apiVersion ? 'apiVersion' : null,
+    original.kind !== kind ? 'kind' : null,
+    original.metadata.name !== metadataName ? 'metadata.name' : null,
+    original.metadata.namespace !== metadataNamespace ? 'metadata.namespace' : null,
+  ].filter((field): field is string => field !== null);
+
+  if (changedFields.length === 0) {
+    return undefined;
+  }
+
+  return new Error(
+    `YAML cannot change ${changedFields.join(', ')} when editing an existing deployment.`,
+  );
 };
 
 /**
