@@ -4821,20 +4821,26 @@ components:
             # The model name above is the bare model id — resolve it against your OGX
             # instance's registry so it works regardless of the provider you registered
             # the model under. See client.models.list() for the available models.
-            _available_models = [m.id for m in client.models.list()]
-            if model_name not in _available_models:
-                _matching_models = [m for m in _available_models if m.endswith("/" + model_name)]
-                if not _matching_models:
-                    raise SystemExit(
-                        f"Model '{model_name}' is not registered on your OGX instance. "
-                        "Run client.models.list() to see available models and set model_name accordingly."
-                    )
-                if len(_matching_models) > 1:
-                    raise SystemExit(
-                        f"Model '{model_name}' matches multiple registered models: "
-                        f"{', '.join(_matching_models)}. Set model_name to the exact id."
-                    )
-                model_name = _matching_models[0]
+            # If the key is not allowed to list models (OGX route policies can permit
+            # inference while denying /v1/models), skip resolution and use the model
+            # name as-is — any problem then surfaces from the inference request itself.
+            try:
+                _available_models = [m.id for m in client.models.list()]
+                if model_name not in _available_models:
+                    _matching_models = [m for m in _available_models if m.endswith("/" + model_name)]
+                    if not _matching_models:
+                        raise SystemExit(
+                            f"Model '{model_name}' is not registered on your OGX instance. "
+                            "Run client.models.list() to see available models and set model_name accordingly."
+                        )
+                    if len(_matching_models) > 1:
+                        raise SystemExit(
+                            f"Model '{model_name}' matches multiple registered models: "
+                            f"{', '.join(_matching_models)}. Set model_name to the exact id."
+                        )
+                    model_name = _matching_models[0]
+            except PermissionDeniedError:
+                pass
 
             # Create vector store
             vector_store = client.vector_stores.create(
