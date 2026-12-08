@@ -43,10 +43,6 @@ class AutomlConfigurePage {
     return cy.findByTestId('test-data-accordion-toggle', timeout ? { timeout } : undefined);
   }
 
-  findDatasetSelectionCount() {
-    return cy.findByTestId('dataset-selection-count');
-  }
-
   findDatasetSamplingSuccess(dataset: 'training' | 'test') {
     return cy.findByTestId(`${dataset}-data-sampling-success`, { timeout: 60000 });
   }
@@ -79,8 +75,8 @@ class AutomlConfigurePage {
     return cy.findByTestId('automl-upload-file-input');
   }
 
-  findUploadSpinner() {
-    return cy.findByTestId('training-data-upload-spinner');
+  findUploadSpinner(timeout?: number) {
+    return cy.findByTestId('training-data-upload-spinner', timeout ? { timeout } : undefined);
   }
 
   findUploadRemoveAction() {

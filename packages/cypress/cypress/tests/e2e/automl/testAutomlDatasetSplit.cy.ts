@@ -46,7 +46,7 @@ describe('AutoML training and validation files E2E', () => {
       `Can submit an AutoML run using ${description}`,
       { tags: ['@AutoML', '@AutoMLCI', '@Featureflagged'] },
       () => {
-        const scenarioUuid = `${uuid}-${mode}`;
+        const scenarioUuid = `${uuid}-${mode}-${Cypress.currentRetry}`;
         const scenarioData = {
           ...testData,
           runName: `${testData.runName}-${scenarioUuid}`,

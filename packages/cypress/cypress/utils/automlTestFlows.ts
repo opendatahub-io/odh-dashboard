@@ -60,7 +60,7 @@ export const configureAutomlRun = (
 
   cy.step('Wait for upload to complete');
   automlConfigurePage.findUploadedFileCell(60000).should('be.visible');
-  automlConfigurePage.findUploadSpinner().should('not.exist');
+  automlConfigurePage.findUploadSpinner(60000).should('not.exist');
 
   cy.step('Verify uploaded file is browsable in file explorer and select it');
   automlConfigurePage.findSelectFileToggle().find('button').click();
@@ -75,7 +75,8 @@ export const configureAutomlRun = (
     cy.step('Use separate training and validation datasets');
     automlConfigurePage.findSeparateDatasetsRadio().click();
     automlConfigurePage.findTrainingAccordion().should('contain.text', uploadFileName);
-    automlConfigurePage.findDatasetSelectionCount().should('have.text', '1 of 2 datasets selected');
+    automlConfigurePage.findDatasetSamplingSuccess('training').should('exist');
+    automlConfigurePage.findDatasetSamplingSuccess('test').should('not.exist');
     automlConfigurePage.findCreateRunButton().should('be.disabled');
     automlConfigurePage.findTargetColumnSelect().should('not.exist');
 
@@ -94,7 +95,6 @@ export const configureAutomlRun = (
     automlConfigurePage.findValidationUploadSpinner().should('not.exist');
     automlConfigurePage.findDatasetSamplingSuccess('training').should('exist');
     automlConfigurePage.findDatasetSamplingSuccess('test').should('exist');
-    automlConfigurePage.findDatasetSelectionCount().should('have.text', '2 of 2 datasets selected');
   }
 };
 
