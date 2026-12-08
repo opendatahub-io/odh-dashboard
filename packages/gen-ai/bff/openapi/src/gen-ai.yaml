@@ -4808,7 +4808,7 @@ components:
             ]
 
             import os
-            from openai import OpenAI
+            from openai import OpenAI, PermissionDeniedError
 
             client = OpenAI(
                 base_url=f"{OGX_URL}/v1",
