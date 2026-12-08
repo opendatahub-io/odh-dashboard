@@ -36,13 +36,12 @@ spec:
                 raise SystemExit(1)
 
             print('diagnostics-current')
-            trigger = Path('/state/emit')
 
             def emit():
                 while True:
-                    if trigger.exists():
+                    for trigger in state.parent.glob('diagnostics-fresh-*'):
                         trigger.unlink()
-                        print('diagnostics-fresh')
+                        print(trigger.name)
                     sleep(0.2)
 
             class Handler(BaseHTTPRequestHandler):
