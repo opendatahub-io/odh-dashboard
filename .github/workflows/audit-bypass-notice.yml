@@ -1,93 +1,161 @@
 name: Audit bypass notice
 
+# Posts the ok-to-skip-audit notice on PRs that merged without the dependency
+# audit passing.
+#
+# Reconciler, not an event handler. The notice is needed on merged PRs opened
+# from forks (most PRs here), where a pull_request run gets a read-only token
+# and cannot comment, and pull_request_target is blocked by default in public
+# repositories. An hourly sweep with a marker comment is idempotent, survives
+# dropped deliveries and late artifact uploads, and backfills PRs that merged
+# while the event-driven version was broken.
 on:
-  pull_request_target:
-    types: [closed]
+  schedule:
+    - cron: '23 * * * *'
+  workflow_dispatch:
+    inputs:
+      lookback_days:
+        description: 'Days of merged PRs to reconcile'
+        required: false
+        default: '1'
+        type: string
+      pull_request:
+        description: 'Optional single PR number to reconcile'
+        required: false
+        type: number
+      dry_run:
+        description: 'Log actions only; post no comments'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
   pull-requests: write
   actions: read
 
+concurrency:
+  group: audit-bypass-notice
+  cancel-in-progress: false
+
 jobs:
   post-bypass-notice:
-    if: >
-      github.repository == 'opendatahub-io/odh-dashboard' &&
-      github.event.pull_request.merged == true &&
-      contains(github.event.pull_request.labels.*.name, 'ok-to-skip-audit')
+    if: github.repository == 'opendatahub-io/odh-dashboard'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     steps:
-      - name: Find audit workflow run
-        id: find-run
+      - name: Reconcile bypass notices
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          LOOKBACK_DAYS: ${{ inputs.lookback_days || '1' }}
+          SINGLE_PR: ${{ inputs.pull_request || '' }}
+          DRY_RUN: ${{ inputs.dry_run || 'false' }}
         run: |
-          RUN_ID=$(gh run list \
-            --repo "$REPO" \
-            --workflow dependency-validation.yml \
-            --limit 100 \
-            --json databaseId,headSha,conclusion \
-            --jq "[.[] | select(.headSha == \"$HEAD_SHA\" and .conclusion == \"success\")] | .[0].databaseId")
+          set -euo pipefail
+          # Hidden marker: presence means the notice for this PR was already
+          # posted, so a re-run (or a later sweep window) never duplicates it.
+          MARKER='<!-- audit-bypass-notice -->'
+          posted=0
+          skipped=0
 
-          if [ -z "$RUN_ID" ] || [ "$RUN_ID" = "null" ]; then
-            echo "No successful Dependency Validation run found for $HEAD_SHA"
-            echo "found=false" >> "$GITHUB_OUTPUT"
+          if [ -n "$SINGLE_PR" ]; then
+            printf '%s\n' "$SINGLE_PR" > prs.txt
+          else
+            since=$(date -u -d "-${LOOKBACK_DAYS} days" +%Y-%m-%dT%H:%M:%SZ)
+            # `--paginate` with `--jq` emits one number per line across pages.
+            gh api --method GET --paginate search/issues \
+              -f q="repo:$REPO is:pr is:merged label:ok-to-skip-audit merged:>=${since}" \
+              -f per_page=100 \
+              --jq '.items[].number' > prs.txt
+          fi
+
+          if [ ! -s prs.txt ]; then
+            echo "No merged ok-to-skip-audit PRs in range; nothing to do."
             exit 0
           fi
 
-          echo "run_id=$RUN_ID" >> "$GITHUB_OUTPUT"
-          echo "found=true" >> "$GITHUB_OUTPUT"
+          while read -r pr; do
+            [ -n "$pr" ] || continue
 
-      - name: Download bypass details
-        if: steps.find-run.outputs.found == 'true'
-        id: download
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          REPO: ${{ github.repository }}
-          RUN_ID: ${{ steps.find-run.outputs.run_id }}
-        run: |
-          mkdir -p bypass-details
-          gh run download "$RUN_ID" \
-            --repo "$REPO" \
-            --pattern "audit-bypass-*" \
-            --dir bypass-details 2>/dev/null || true
+            # `case` rather than a grep pipeline: grep -q closes the pipe early,
+            # and under pipefail that reads as "marker absent", which would
+            # duplicate every comment.
+            comments=$(gh api "repos/$REPO/issues/$pr/comments" --paginate --jq '.[].body')
+            case "$comments" in
+              *"$MARKER"*)
+                echo "PR #$pr: notice already posted, skipping"
+                skipped=$((skipped + 1))
+                continue
+                ;;
+            esac
 
-          if [ -z "$(find bypass-details -name 'report.txt' 2>/dev/null)" ]; then
-            echo "No bypass artifacts found"
-            echo "has_details=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
+            head_sha=$(gh api "repos/$REPO/pulls/$pr" --jq '.head.sha // ""')
+            if [ -z "$head_sha" ]; then
+              echo "PR #$pr: cannot read head SHA, skipping"
+              skipped=$((skipped + 1))
+              continue
+            fi
 
-          echo "has_details=true" >> "$GITHUB_OUTPUT"
+            run_id=$(gh run list \
+              --repo "$REPO" \
+              --workflow dependency-validation.yml \
+              --limit 100 \
+              --json databaseId,headSha,conclusion \
+              --jq "[.[] | select(.headSha == \"$head_sha\" and .conclusion == \"success\")] | .[0].databaseId")
 
-      - name: Post bypass comment
-        if: steps.download.outputs.has_details == 'true'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          REPO: ${{ github.repository }}
-        run: |
+            if [ -z "$run_id" ] || [ "$run_id" = "null" ]; then
+              echo "PR #$pr: no successful Dependency Validation run for $head_sha, skipping"
+              skipped=$((skipped + 1))
+              continue
+            fi
+
+            out="work/$pr"
+            mkdir -p "$out"
+            gh run download "$run_id" \
+              --repo "$REPO" \
+              --pattern "audit-bypass-*" \
+              --dir "$out" 2>/dev/null || true
+
+            reports=$(find "$out" -name 'report.txt' -type f 2>/dev/null || true)
+            if [ -z "$reports" ]; then
+              echo "PR #$pr: run $run_id has no bypass artifact, skipping"
+              skipped=$((skipped + 1))
+              continue
+            fi
+
+            body="$out/comment.md"
+            {
+              printf '%s\n' "$MARKER"
+              echo "### Audit bypassed via \`ok-to-skip-audit\` label"
+              echo ""
+              for report in $reports; do
+                dir=$(head -1 "$report" | sed 's/^DIR=//')
+                count=$(sed -n '2p' "$report" | sed 's/^COUNT=//')
+                advisories=$(tail -n +3 "$report")
+
+                word="advisories"
+                [ "$count" = "1" ] && word="advisory"
+                echo "**${count}** new production ${word} in \`${dir}\` not present on the base branch:"
+                echo ""
+                echo "$advisories" | sed 's/^/- /'
+                echo ""
+              done
+              echo "> This PR was merged with known advisories accepted via the \`ok-to-skip-audit\` label."
+            } > "$body"
+
+            if [ "$DRY_RUN" = "true" ]; then
+              echo "PR #$pr: would post bypass notice (dry run)"
+            else
+              gh pr comment "$pr" --repo "$REPO" --body-file "$body"
+              echo "PR #$pr: posted bypass notice"
+            fi
+            posted=$((posted + 1))
+          done < prs.txt
+
+          echo "posted=$posted skipped=$skipped" >> "$GITHUB_STEP_SUMMARY"
           {
-            echo "### Audit bypassed via \`ok-to-skip-audit\` label"
-            echo ""
-
-            for report in $(find bypass-details -name 'report.txt' -type f | sort); do
-              DIR=$(head -1 "$report" | sed 's/^DIR=//')
-              COUNT=$(sed -n '2p' "$report" | sed 's/^COUNT=//')
-              ADVISORIES=$(tail -n +3 "$report")
-
-              WORD="advisories"
-              [ "$COUNT" = "1" ] && WORD="advisory"
-              echo "**${COUNT}** new production ${WORD} in \`${DIR}\` not present on the base branch:"
-              echo ""
-              echo "$ADVISORIES" | sed 's/^/- /'
-              echo ""
-            done
-
-            echo "> This PR was merged with known advisories accepted via the \`ok-to-skip-audit\` label."
-          } > comment-body.txt
-
-          gh pr comment "$PR_NUMBER" --repo "$REPO" --body-file comment-body.txt
+            echo "### Audit bypass notice sweep"
+            echo "- posted: $posted"
+            echo "- skipped: $skipped"
+          } >> "$GITHUB_STEP_SUMMARY"

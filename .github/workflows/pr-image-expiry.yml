@@ -1,18 +1,36 @@
 name: Apply PR Image Expiry Label
 
+# Labels pr-<N> images with quay.expires-after so the images for closed PRs are
+# cleaned up.
+#
+# Reconciler, not an event handler. PR images are built for fork PRs too, and a
+# pull_request run for a fork gets no secrets (QUAY_ROBOT_TOKEN), while
+# pull_request_target is blocked by default in public repositories. An hourly
+# sweep is idempotent (the image config records whether the label is already
+# set), covers merged and closed-unmerged PRs alike, needs no "wait for the
+# image to appear" loop, and backfills PRs that closed while the event-driven
+# version was broken.
 on:
-  # Use pull_request_target to access secrets for PRs from forks
-  # This is safe because we only label existing images, not run untrusted PR code
-  pull_request_target:
-    types: [closed]
-  workflow_dispatch: {}
+  schedule:
+    - cron: '41 * * * *'
+  workflow_dispatch:
+    inputs:
+      lookback_days:
+        description: 'Days of closed PRs to reconcile'
+        required: false
+        default: '1'
+        type: string
+      pull_request:
+        description: 'Optional single PR number to (re)label'
+        required: false
+        type: number
 
 permissions:
   contents: read
 
 concurrency:
-  group: pr-image-expiry-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: pr-image-expiry
+  cancel-in-progress: false
 
 env:
   # Default Quay image repo; can be overridden by secret if provided
@@ -22,10 +40,8 @@ env:
 jobs:
   apply-expiry-label:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - name: Checkout
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
-
       - name: Install crane
         shell: bash
         run: |
@@ -57,37 +73,75 @@ jobs:
           crane auth login quay.io -u "$QUAY_ROBOT_USERNAME" -p "$QUAY_TOKEN"
           echo "logged_in=true" >> "$GITHUB_OUTPUT"
 
-      - name: Apply expiry label to PR image (best-effort)
+      - name: Reconcile expiry labels
         if: steps.quay-login.outputs.logged_in == 'true'
         env:
-          PR_NUMBER: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          LOOKBACK_DAYS: ${{ inputs.lookback_days || '1' }}
+          SINGLE_PR: ${{ inputs.pull_request || '' }}
+          QUAY_ODH_DASHBOARD_IMAGE_REPO: ${{ env.QUAY_ODH_DASHBOARD_IMAGE_REPO }}
+          EXPIRES_AFTER: ${{ env.EXPIRES_AFTER }}
         shell: bash
         run: |
           set -euo pipefail
-          if [[ -z "${PR_NUMBER:-}" ]]; then
-            echo "Not a pull_request event; nothing to do." && exit 0
+          labeled=0
+          skipped=0
+
+          if [ -n "$SINGLE_PR" ]; then
+            printf '%s\n' "$SINGLE_PR" > prs.txt
+          else
+            since=$(date -u -d "-${LOOKBACK_DAYS} days" +%Y-%m-%dT%H:%M:%SZ)
+            # `--paginate` with `--jq` emits one number per line across pages.
+            # `closed` covers both merged and closed-unmerged PRs.
+            gh api --method GET --paginate search/issues \
+              -f q="repo:$REPO is:pr is:closed closed:>=${since}" \
+              -f per_page=100 \
+              --jq '.items[].number' > prs.txt
           fi
 
-          IMAGE_REF="${QUAY_ODH_DASHBOARD_IMAGE_REPO}:pr-${PR_NUMBER}"
-          echo "Target image: $IMAGE_REF"
-
-          # Wait for the PR image to exist (Konflux/AppStudio push) up to ~2 minutes
-          image_found=false
-          for i in {1..12}; do
-            if crane manifest "$IMAGE_REF" >/dev/null 2>&1; then
-              echo "Found image $IMAGE_REF"
-              image_found=true
-              break
-            fi
-            echo "Image not found yet. Retry $i/12 ..."
-            sleep 10
-          done
-
-          if [[ "$image_found" != "true" ]]; then
-            echo "PR image not available; skipping label application."
+          if [ ! -s prs.txt ]; then
+            echo "No closed PRs in range; nothing to do."
             exit 0
           fi
 
-          echo "Applying label quay.expires-after=${EXPIRES_AFTER} to $IMAGE_REF"
-          crane mutate --label "quay.expires-after=${EXPIRES_AFTER}" "$IMAGE_REF"
-          echo "Label applied."
+          while read -r pr; do
+            [ -n "$pr" ] || continue
+            ref="${QUAY_ODH_DASHBOARD_IMAGE_REPO}:pr-${pr}"
+
+            # The build may never have pushed an image (or it was already
+            # garbage-collected); neither is an error.
+            if ! crane manifest "$ref" >/dev/null 2>&1; then
+              echo "PR #$pr: no image $ref, skipping"
+              skipped=$((skipped + 1))
+              continue
+            fi
+
+            # crane mutate cannot set labels on an index. Every pr-* tag is a
+            # single-arch image today; fail soft if that ever changes.
+            media=$(crane manifest "$ref" | jq -r '.mediaType // empty')
+            case "$media" in
+              *image.index*|*manifest.list*)
+                echo "PR #$pr: $media is an index, not an image; skipping"
+                skipped=$((skipped + 1))
+                continue
+                ;;
+            esac
+
+            existing=$(crane config "$ref" | jq -r '.config.Labels["quay.expires-after"] // empty')
+            if [ -n "$existing" ]; then
+              echo "PR #$pr: already labeled quay.expires-after=${existing}, skipping"
+              skipped=$((skipped + 1))
+              continue
+            fi
+
+            crane mutate --label "quay.expires-after=${EXPIRES_AFTER}" "$ref"
+            echo "PR #$pr: applied quay.expires-after=${EXPIRES_AFTER}"
+            labeled=$((labeled + 1))
+          done < prs.txt
+
+          {
+            echo "### PR image expiry sweep"
+            echo "- labeled: $labeled"
+            echo "- skipped: $skipped"
+          } >> "$GITHUB_STEP_SUMMARY"
