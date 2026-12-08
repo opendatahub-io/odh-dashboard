@@ -1,6 +1,0 @@
-# Complete deployment context for the standalone data-connect-hub module render.
-apiVersion: kustomize.config.k8s.io/v1beta1
-kind: Kustomization
-namespace: redhat-ods-applications
-resources:
-  - ../../../../manifests/modules/data-connect-hub

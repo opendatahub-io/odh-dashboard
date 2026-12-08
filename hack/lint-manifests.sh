@@ -17,6 +17,7 @@ set -euo pipefail
 
 config=".kube-linter.yaml"
 kube_linter_version="v0.8.3"
+helm_version="v4.3.2"
 
 die() {
   printf 'kube-linter: ERROR: %s\n' "$1"
@@ -54,7 +55,10 @@ text="$(mktemp "${TMPDIR:-/tmp}/kube-linter.XXXXXX")" || die "cannot create temp
 report="$(mktemp "${TMPDIR:-/tmp}/kube-linter.XXXXXX")" || die "cannot create temporary report"
 render_err="$(mktemp "${TMPDIR:-/tmp}/kube-linter.XXXXXX")" || die "cannot create temporary report"
 lint_err="$(mktemp "${TMPDIR:-/tmp}/kube-linter.XXXXXX")" || die "cannot create temporary report"
-trap 'rm -f -- "$text" "$report" "$render_err" "$lint_err" 2>/dev/null || printf "%s\n" "kube-linter: WARNING: report cleanup failed"' EXIT
+helm_err="$(mktemp "${TMPDIR:-/tmp}/kube-linter.XXXXXX")" || die "cannot create temporary report"
+helm_bin_dir="${KUBE_LINTER_HELM_BIN_DIR:-}"
+helm_owned_dir=""
+trap 'rm -f -- "$text" "$report" "$render_err" "$lint_err" "$helm_err" 2>/dev/null || printf "%s\n" "kube-linter: WARNING: report cleanup failed"; [ -z "$helm_owned_dir" ] || rm -rf -- "$helm_owned_dir" 2>/dev/null || printf "%s\n" "kube-linter: WARNING: Helm cleanup failed"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
@@ -62,6 +66,26 @@ tool_log() {
   # Prefix tool text and neutralize legacy Actions command syntax.
   sed 's/[[:cntrl:]]/ /g; s/##\[/# #[/g; s/^/kube-linter:   /' "$1"
 }
+
+# Kustomize inflates helmCharts by exec'ing helm from PATH. Install the same
+# pinned Helm used by the operator-chart target even when the current corpus
+# has no chart generators: chart reach is not locally enumerable, and a host
+# Helm must never silently change the rendered profile.
+if [ -z "$helm_bin_dir" ]; then
+  helm_bin_dir="$(mktemp -d "${TMPDIR:-/tmp}/kube-linter-helm.XXXXXX")" ||
+    die "cannot create the pinned Helm directory"
+  helm_owned_dir="$helm_bin_dir"
+fi
+mkdir -p -- "$helm_bin_dir" || die "cannot create the pinned Helm directory"
+if [ ! -x "$helm_bin_dir/helm" ]; then
+  if ! env GOFLAGS= GOWORK=off GOBIN="$helm_bin_dir" go install "helm.sh/helm/v4/cmd/helm@$helm_version" 2> "$helm_err"; then
+    printf 'kube-linter: ERROR: failed to install pinned Helm %s\n' "$helm_version" >&2
+    tool_log "$helm_err"
+    exit 1
+  fi
+fi
+PATH="$helm_bin_dir:$PATH"
+export PATH
 
 # Helm emits a "---\n# Source: <file>" header for each source file. A
 # controller-generated CRD that itself starts with "---" therefore produces a
@@ -160,7 +184,7 @@ fi
 # against the messages expected from pinned kube-linter v0.8.3.
 known=true
 if ! awk -v status="$status" -v count="$count" '
-  !NF || /^go: downloading / || /^go: toolchain / || /^Wrote (plain|sarif) output to / { next }
+  !NF || /^go: downloading / || /^go: toolchain / || /^go: .* requires go >= .*; switching to go[0-9.]+$/ || /^Wrote (plain|sarif) output to / { next }
   /^Flag --fail-on-invalid-resource has been deprecated, Use \047schema-validation\047 builtin check or kubeconform template for better schema validation\.$/ { next }
   /^Error: found [0-9]+ lint errors?$/ && status == 1 && $3 == count && count > 0 { next }
   /^exit status 1$/ && status == 1 && count > 0 { next }

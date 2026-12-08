@@ -12,7 +12,8 @@ LINT_PROFILES := \
   module-agent-ops \
   module-automl \
   module-autorag \
-  module-data-connect-hub \
+  module-data-connect-hub-odh \
+  module-data-connect-hub-rhoai \
   module-data-registry \
   module-eval-hub \
   module-gen-ai \
@@ -40,8 +41,9 @@ lint-manifests/core-rhoai: ## Lint the self-managed RHOAI core profile
 
 # The controller renders each module directory separately. Both ODH and RHOAI
 # use the same namespace-free module root; the controller injects
-# ApplicationsNamespace. The overlays use redhat-ods-applications as the
-# complete RHOAI context.
+# ApplicationsNamespace. Data Connect Hub needs two profiles because the
+# controller selects and remaps a platform-specific gateway RBAC pair after
+# rendering; the other modules have only namespace differences.
 lint-manifests/module-agent-ops: ## Lint the agent-ops module profile
 	bash ./hack/lint-manifests.sh module-agent-ops hack/lint-manifests/profiles/module-agent-ops/kustomization.yaml \
 	  sigs.k8s.io/kustomize/kustomize/v5@v5.4.1 build --enable-helm hack/lint-manifests/profiles/module-agent-ops
@@ -54,9 +56,13 @@ lint-manifests/module-autorag: ## Lint the autorag module profile
 	bash ./hack/lint-manifests.sh module-autorag hack/lint-manifests/profiles/module-autorag/kustomization.yaml \
 	  sigs.k8s.io/kustomize/kustomize/v5@v5.4.1 build --enable-helm hack/lint-manifests/profiles/module-autorag
 
-lint-manifests/module-data-connect-hub: ## Lint the data-connect-hub module profile
-	bash ./hack/lint-manifests.sh module-data-connect-hub hack/lint-manifests/profiles/module-data-connect-hub/kustomization.yaml \
-	  sigs.k8s.io/kustomize/kustomize/v5@v5.4.1 build --enable-helm hack/lint-manifests/profiles/module-data-connect-hub
+lint-manifests/module-data-connect-hub-odh: ## Lint the ODH data-connect-hub module profile
+	bash ./hack/lint-manifests.sh module-data-connect-hub-odh hack/lint-manifests/profiles/module-data-connect-hub-odh/kustomization.yaml \
+	  sigs.k8s.io/kustomize/kustomize/v5@v5.4.1 build --enable-helm hack/lint-manifests/profiles/module-data-connect-hub-odh
+
+lint-manifests/module-data-connect-hub-rhoai: ## Lint the RHOAI data-connect-hub module profile
+	bash ./hack/lint-manifests.sh module-data-connect-hub-rhoai hack/lint-manifests/profiles/module-data-connect-hub-rhoai/kustomization.yaml \
+	  sigs.k8s.io/kustomize/kustomize/v5@v5.4.1 build --enable-helm hack/lint-manifests/profiles/module-data-connect-hub-rhoai
 
 lint-manifests/module-data-registry: ## Lint the data-registry module profile
 	bash ./hack/lint-manifests.sh module-data-registry hack/lint-manifests/profiles/module-data-registry/kustomization.yaml \
@@ -116,8 +122,10 @@ lint-manifests/operator-chart: ## Lint the operator bootstrap Helm chart
 	  --namespace opendatahub --include-crds
 
 lint-manifests: ## Lint every manifest profile (all run; fails afterwards)
-	@failed=0; for profile in $(LINT_PROFILES); do \
-	  $(MAKE) --no-print-directory lint-manifests/$$profile || failed=1; done; exit $$failed
+	@helm_dir="$$(mktemp -d "$${TMPDIR:-/tmp}/kube-linter-helm.XXXXXX")" || exit 1; \
+	  trap 'rm -rf -- "$$helm_dir"' EXIT; \
+	  failed=0; for profile in $(LINT_PROFILES); do \
+	    KUBE_LINTER_HELM_BIN_DIR="$$helm_dir" $(MAKE) --no-print-directory lint-manifests/$$profile || failed=1; done; exit $$failed
 
 test-lint-manifests: ## Run lint engine regression tests
 	bash ./hack/__tests__/lint-manifests.test.sh

@@ -19,6 +19,21 @@ mkdir -p "$bin"
 cat > "$bin/go" <<'SH'
 #!/usr/bin/env bash
 set -euo pipefail
+if [ "${1-}" = install ]; then
+  shift
+  [ "${1-}" = "helm.sh/helm/v4/cmd/helm@v4.3.2" ] || {
+    printf 'unexpected Helm install invocation: %s\n' "${1-}" >&2
+    exit 2
+  }
+  [ -n "${GOBIN-}" ] || { printf 'GOBIN must be set for fake install\n' >&2; exit 2; }
+  mkdir -p "$GOBIN"
+  cat > "$GOBIN/helm" <<'HELM'
+#!/usr/bin/env bash
+exit 0
+HELM
+  chmod +x "$GOBIN/helm"
+  exit 0
+fi
 [ "${1-}" = run ] || { printf 'unexpected fake go invocation\n' >&2; exit 2; }
 shift
 module="${1-}"
@@ -104,6 +119,10 @@ case "${LINT_MODE:-clean}" in
   clean)
     write_report true '[]'
     ;;
+  toolchain)
+    write_report true '[]'
+    printf 'go: golang.stackrox.io/kube-linter@v0.8.3 requires go >= 1.25.5; switching to go1.26.11\n' >&2
+    ;;
   findings)
     write_report false "$finding"
     printf 'Error: found 1 lint errors\n' >&2
@@ -180,6 +199,8 @@ run_case() {
 
 run_case "clean profile" 0 "[test-profile] clean" \
   RENDER_MODE=clean LINT_MODE=clean
+run_case "Go toolchain switch is informational" 0 "[test-profile] clean" \
+  RENDER_MODE=clean LINT_MODE=toolchain
 run_case "enforcing findings fail" 1 "ERROR [test-profile] 1 finding(s)" \
   RENDER_MODE=clean LINT_MODE=findings
 run_case "advisory findings warn" 0 "WARNING [test-profile] 1 finding(s)" \
@@ -198,6 +219,31 @@ run_case "operational failure fails" 1 "lint could not complete" \
   RENDER_MODE=clean LINT_MODE=operational
 run_case "invalid advisory mode fails" 1 "KUBE_LINTER_FAIL_ON_FINDINGS must be" \
   RENDER_MODE=clean LINT_MODE=clean KUBE_LINTER_FAIL_ON_FINDINGS=maybe
+
+sarif_dir="$tmp/sarif"
+github_output="$tmp/github-output"
+mkdir -p "$sarif_dir"
+: > "$github_output"
+set +e
+output="$(env PATH="$test_path" RENDER_MODE=clean LINT_MODE=findings \
+  KUBE_LINTER_FAIL_ON_FINDINGS=false KUBE_LINTER_SARIF_DIR="$sarif_dir" \
+  GITHUB_OUTPUT="$github_output" \
+  bash ./hack/lint-manifests.sh test-profile "$entry" fake-renderer 2>&1)"
+status=$?
+set -e
+if [ "$status" -eq 0 ] &&
+  jq -e --arg entry "$entry" '
+    .runs[0].automationDetails.id == "kube-linter/test-profile/"
+    and .runs[0].results[0].locations[0].physicalLocation.artifactLocation.uri == $entry
+    and .runs[0].results[0].partialFingerprints.primaryLocationLineHash == "test-rule:ConfigMap/fixture/fixture"
+  ' "$sarif_dir/test-profile.sarif" >/dev/null &&
+  grep -qx 'sarif-ready=true' "$github_output"; then
+  printf 'ok - SARIF attribution and output marker\n'
+  passes=$((passes + 1))
+else
+  printf 'not ok - SARIF attribution and output marker: exit %s\n%s\n' "$status" "$output"
+  failures=$((failures + 1))
+fi
 
 output=""
 set +e
