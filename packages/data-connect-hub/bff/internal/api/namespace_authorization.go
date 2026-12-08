@@ -27,7 +27,7 @@ func (app *App) authorizeResource(w http.ResponseWriter, r *http.Request, namesp
 		return true
 	}
 	if app.kubernetesClientFactory == nil {
-		app.serverErrorResponse(w, r, fmt.Errorf("Kubernetes client is not configured"))
+		app.serverErrorResponse(w, r, fmt.Errorf("kubernetes client is not configured"))
 		return false
 	}
 	client, err := app.kubernetesClientFactory.GetClient(r.Context())

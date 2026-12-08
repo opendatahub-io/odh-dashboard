@@ -34,12 +34,24 @@ const extensions: LLMDServingExtension[] = [
   vllmDeploymentMethodFieldOverride,
   llmdDeploymentMethodFieldOverride,
   {
+    type: 'app.cluster-storage/connected-resources',
+    properties: {
+      useConnectedResources: () =>
+        import('../src/connectedResources').then((m) => m.useConnectedLLMdResources),
+      getConnectedResources: () =>
+        import('../src/connectedResources').then((m) => m.getConnectedLLMdResourceLabels),
+    },
+    flags: {
+      required: [SupportedArea.LLMD_SERVING],
+    },
+  },
+  {
     type: 'app.connections/connected-resources',
     properties: {
       useConnectedResources: () =>
-        import('../src/connections/connectedResources').then((m) => m.useConnectedResources),
+        import('../src/connectedResources').then((m) => m.useConnectedLLMdResources),
       getConnectedResources: () =>
-        import('../src/connections/connectedResources').then((m) => m.getConnectedResourceLabels),
+        import('../src/connectedResources').then((m) => m.getConnectedLLMdResourceLabels),
     },
     flags: {
       required: [SupportedArea.LLMD_SERVING],

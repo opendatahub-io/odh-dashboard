@@ -274,7 +274,7 @@ func TestGetConnectionHandlerNormalizesMissingProperties(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		_, err := w.Write([]byte(`{
 			"metadata":{"id":"550e8400-e29b-41d4-a716-446655440001"},
-			"resource":{"name":"warehouse","data_connection_type_id":"550e8400-e29b-41d4-a716-446655440003","format":"tabular"},
+			"resource":{"name":"warehouse","data_connection_type_id":"550e8400-e29b-41d4-a716-446655440003","format":"tabular","credentials_ref":{"secret":"warehouse"}},
 			"status":{"state":"ready"}
 		}`))
 		require.NoError(t, err)
@@ -302,7 +302,7 @@ func TestGetConnectionHandlerAcceptsEquivalentUUIDCasing(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		_, err := w.Write([]byte(`{
 			"metadata":{"id":"550e8400-e29b-41d4-a716-446655440001"},
-			"resource":{"name":"warehouse","data_connection_type_id":"550e8400-e29b-41d4-a716-446655440003","format":"tabular"},
+			"resource":{"name":"warehouse","data_connection_type_id":"550e8400-e29b-41d4-a716-446655440003","format":"tabular","credentials_ref":{"secret":"warehouse"}},
 			"status":{"state":"ready"}
 		}`))
 		require.NoError(t, err)
@@ -377,7 +377,7 @@ func TestGetConnectionHandlerHandlesUpstreamFailures(t *testing.T) {
 				kubernetesClientFactory: &authorizationTestFactory{client: &authorizationTestClient{allowed: true}},
 				repositories:            repositories.NewRepositories(),
 			}
-			response, request := requestWithIdentity(t, http.MethodGet, "/api/v1/connections/550e8400-e29b-41d4-a716-446655440001?namespace=test-project")
+			response, request := requestWithIdentity(t, http.MethodGet, "/api/v1/connections/550e8400-e29b-41d4-a716-446655440001?namespace=test-project&resolve_connection_types=true")
 
 			app.GetConnectionHandler(response, request, httprouter.Params{{Key: "id", Value: "550e8400-e29b-41d4-a716-446655440001"}})
 
@@ -482,6 +482,8 @@ func TestCreateConnectionRequestValidation(t *testing.T) {
 		name   string
 		mutate func(*CreateConnectionRequest)
 	}{
+		{name: "empty name", mutate: func(request *CreateConnectionRequest) { request.Name = "" }},
+		{name: "empty secret", mutate: func(request *CreateConnectionRequest) { request.Credentials.Secret = "" }},
 		{name: "unsupported format", mutate: func(request *CreateConnectionRequest) { request.Format = "json" }},
 		{name: "missing properties", mutate: func(request *CreateConnectionRequest) { request.Properties = nil }},
 		{name: "missing credentials properties", mutate: func(request *CreateConnectionRequest) { request.Credentials.Properties = nil }},
@@ -511,6 +513,7 @@ func TestCreateConnectionHandlerNegativePaths(t *testing.T) {
 		upstreamStatus int
 		upstreamBody   string
 		expectedStatus int
+		expectedCode   string
 	}{
 		{
 			name:           "authorization denied",
@@ -560,14 +563,34 @@ func TestCreateConnectionHandlerNegativePaths(t *testing.T) {
 			upstreamStatus: http.StatusBadGateway,
 			upstreamBody:   `{"code":"upstream_error","message":"upstream failed"}`,
 			expectedStatus: http.StatusBadGateway,
+			expectedCode:   "upstream_error",
 		},
 		{
-			name:           "malformed upstream response",
+			name:           "invalid upstream JSON",
+			body:           validBody,
+			allowed:        true,
+			upstreamStatus: http.StatusCreated,
+			upstreamBody:   `{invalid`,
+			expectedStatus: http.StatusInternalServerError,
+			expectedCode:   "UPSTREAM_INVALID_RESPONSE",
+		},
+		{
+			name:           "invalid upstream field type",
+			body:           validBody,
+			allowed:        true,
+			upstreamStatus: http.StatusCreated,
+			upstreamBody:   `{"resource":{"name":false}}`,
+			expectedStatus: http.StatusInternalServerError,
+			expectedCode:   "UPSTREAM_INVALID_RESPONSE",
+		},
+		{
+			name:           "missing upstream required fields",
 			body:           validBody,
 			allowed:        true,
 			upstreamStatus: http.StatusCreated,
 			upstreamBody:   `{}`,
 			expectedStatus: http.StatusInternalServerError,
+			expectedCode:   "UPSTREAM_INVALID_RESPONSE",
 		},
 	}
 
@@ -602,6 +625,14 @@ func TestCreateConnectionHandlerNegativePaths(t *testing.T) {
 			app.CreateConnectionHandler(response, request, httprouter.Params{})
 
 			require.Equal(t, tt.expectedStatus, response.Code)
+			if tt.expectedCode != "" {
+				var envelope HTTPError
+				require.NoError(t, json.Unmarshal(response.Body.Bytes(), &envelope))
+				require.Equal(t, tt.expectedCode, envelope.Error.Code)
+				if tt.expectedCode == "UPSTREAM_INVALID_RESPONSE" {
+					require.JSONEq(t, `{"error":{"code":"UPSTREAM_INVALID_RESPONSE","message":"Data Connect Hub returned an invalid response"}}`, response.Body.String())
+				}
+			}
 		})
 	}
 }

@@ -104,3 +104,25 @@ func TestConnectionNameAvailabilityHandlerReturnsAvailable(t *testing.T) {
 	require.True(t, envelope.Data.Available)
 	require.Empty(t, envelope.Data.ConflictsWith)
 }
+
+func TestConnectionNameAvailabilityHandlerRejectsInvalidUpstreamItem(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, err := w.Write([]byte(`{"items":[{}]}`))
+		require.NoError(t, err)
+	}))
+	defer upstream.Close()
+	app := &App{
+		config:                  config.EnvConfig{DataConnectHubAPIURL: upstream.URL},
+		logger:                  slog.Default(),
+		kubernetesClientFactory: &authorizationTestFactory{client: &authorizationTestClient{allowed: true}},
+		repositories:            repositories.NewRepositories(),
+	}
+	response, request := requestWithIdentity(t, http.MethodGet,
+		"/api/v1/connection-name-availability?namespace=test-project&name=warehouse")
+
+	app.ConnectionNameAvailabilityHandler(response, request, httprouter.Params{})
+
+	require.Equal(t, http.StatusInternalServerError, response.Code)
+	require.JSONEq(t, `{"error":{"code":"UPSTREAM_INVALID_RESPONSE","message":"Data Connect Hub returned an invalid response"}}`, response.Body.String())
+}
