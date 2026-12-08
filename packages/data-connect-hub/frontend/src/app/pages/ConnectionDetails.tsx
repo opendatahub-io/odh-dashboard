@@ -302,7 +302,7 @@ const ConnectionDetailsContent: React.FC<ConnectionDetailsContentProps> = ({ nam
                     properties: {
                       project: namespace,
                       connectionTypeProvider:
-                        getConnectionTypeProvider(connectionType) ?? 'unknown',
+                        getConnectionTypeProvider(connectionType ?? undefined) ?? 'unknown',
                     },
                   });
                   setDeleteOpen(true);

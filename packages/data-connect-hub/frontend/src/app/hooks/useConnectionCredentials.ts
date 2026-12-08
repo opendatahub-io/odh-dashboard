@@ -6,11 +6,13 @@ export const useConnectionCredentials = (
   namespace: string,
   connectionId: string,
   fetchEnabled = true,
-): [Record<string, string> | undefined, boolean, Error | undefined] => {
-  const callback = React.useCallback<FetchStateCallbackPromise<Record<string, string> | undefined>>(
+): [Record<string, string> | null, boolean, Error | undefined] => {
+  const callback = React.useCallback<FetchStateCallbackPromise<Record<string, string> | null>>(
     async (opts: APIOptions) => {
+      // useFetchState treats an undefined promise result as an error, so disabled
+      // fetches intentionally resolve to null instead.
       if (!namespace || !connectionId || !fetchEnabled) {
-        return undefined;
+        return null;
       }
       const response = await getConnectionCredentials('')(opts, namespace, connectionId);
       return response.credentials;
@@ -18,9 +20,9 @@ export const useConnectionCredentials = (
     [connectionId, fetchEnabled, namespace],
   );
 
-  const [credentials, loaded, error] = useFetchState<Record<string, string> | undefined>(
+  const [credentials, loaded, error] = useFetchState<Record<string, string> | null>(
     callback,
-    undefined,
+    null,
     { initialPromisePurity: true },
   );
   return [credentials, loaded, error];

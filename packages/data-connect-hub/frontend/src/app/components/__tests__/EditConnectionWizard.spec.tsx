@@ -471,7 +471,7 @@ describe('EditConnectionWizard', () => {
   });
 
   it('shows a loading state until credentials are available', () => {
-    mockUseConnectionCredentials.mockReturnValue([undefined, false, undefined]);
+    mockUseConnectionCredentials.mockReturnValue([null, false, undefined]);
     render(
       <EditConnectionWizard
         isOpen
@@ -486,7 +486,7 @@ describe('EditConnectionWizard', () => {
 
   it('shows an error when credentials cannot be loaded', () => {
     mockUseConnectionCredentials.mockReturnValue([
-      undefined,
+      null,
       true,
       new Error('Unable to load connection credentials'),
     ]);
