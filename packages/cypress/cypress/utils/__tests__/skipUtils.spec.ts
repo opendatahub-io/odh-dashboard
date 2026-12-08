@@ -189,4 +189,23 @@ describe('visitWithUnifiedProjectSelector', () => {
     expect(visitWithLogin).toHaveBeenCalledWith('/projects?tab=runs#details');
     expect(visitWithLogin).toHaveBeenCalledTimes(1);
   });
+
+  it('leaves devFeatureFlags=true alone because it already enables every flag', () => {
+    jest.isolateModules(() => {
+      loadIsolated(mapWithFlag).visitWithUnifiedProjectSelector('/projects?devFeatureFlags=true');
+    });
+
+    expect(visitWithLogin).toHaveBeenCalledWith('/projects?devFeatureFlags=true');
+    expect(visitWithLogin).toHaveBeenCalledTimes(1);
+  });
+
+  it('throws on devFeatureFlags=false because it cannot keep every flag off', () => {
+    expect(() => {
+      jest.isolateModules(() => {
+        loadIsolated(mapWithFlag).visitWithUnifiedProjectSelector(
+          '/projects?devFeatureFlags=false',
+        );
+      });
+    }).toThrow(/devFeatureFlags=false/);
+  });
 });

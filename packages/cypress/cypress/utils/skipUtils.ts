@@ -139,7 +139,9 @@ const UNIFIED_PROJECT_SELECTOR_FLAG = 'unifiedProjectSelector';
 /**
  * Appends the unified project selector dev flag to `path`, keeping any existing flags.
  * A `devFeatureFlags` already present is merged into a single parameter, and the fragment is
- * preserved at the end of the URL.
+ * preserved at the end of the URL. `devFeatureFlags=true` is the all-flags shorthand, so the
+ * path is returned untouched; `devFeatureFlags=false` throws, because the helper can only
+ * enable one flag and the full flag list lives in the app.
  */
 const addUnifiedProjectSelectorFlag = (path: string): string => {
   const hashIndex = path.indexOf('#');
@@ -159,14 +161,29 @@ const addUnifiedProjectSelectorFlag = (path: string): string => {
   const isDevFlagsParam = (param: string): boolean =>
     param === DEV_FLAGS_PARAM || param.startsWith(`${DEV_FLAGS_PARAM}=`);
 
-  const existingFlags = params
+  const devFlagEntries = params
     .filter(isDevFlagsParam)
-    .flatMap((param) => (param.includes('=') ? param.slice(param.indexOf('=') + 1).split(',') : []))
-    .filter(
-      (entry) =>
-        entry !== UNIFIED_PROJECT_SELECTOR_FLAG &&
-        !entry.startsWith(`${UNIFIED_PROJECT_SELECTOR_FLAG}=`),
+    .flatMap((param) =>
+      param.includes('=') ? param.slice(param.indexOf('=') + 1).split(',') : [],
     );
+
+  // `true` / `false` on its own is a shorthand for every known flag, not a flag name.
+  if (devFlagEntries.length === 1 && devFlagEntries[0] === 'true') {
+    return path;
+  }
+  if (devFlagEntries.length === 1 && devFlagEntries[0] === 'false') {
+    throw new Error(
+      'visitWithUnifiedProjectSelector cannot be used with devFeatureFlags=false: the helper can only enable one flag, not all of them off.',
+    );
+  }
+
+  const existingFlags = devFlagEntries.filter(
+    (entry) =>
+      entry !== UNIFIED_PROJECT_SELECTOR_FLAG &&
+      !entry.startsWith(`${UNIFIED_PROJECT_SELECTOR_FLAG}=`) &&
+      entry !== 'true' &&
+      entry !== 'false',
+  );
 
   const query = [
     ...params.filter((param) => !isDevFlagsParam(param)),
@@ -179,8 +196,10 @@ const addUnifiedProjectSelectorFlag = (path: string): string => {
 /**
  * Visits `path` with the unified project selector dev flag turned on.
  * While the flag exists the query parameter is applied, merging any `devFeatureFlags` already
- * on the path into a single parameter and keeping the fragment intact; once the flag is gone
- * the path is visited untouched, so no call site changes on the day the flag is removed.
+ * on the path into a single parameter and keeping the fragment intact. `devFeatureFlags=true`
+ * already enables every flag, so the path is visited untouched; `devFeatureFlags=false`
+ * throws, since the helper cannot express every flag off. Once the flag is gone the path is
+ * visited untouched, so no call site changes on the day the flag is removed.
  */
 export const visitWithUnifiedProjectSelector = (path: string): void => {
   cy.visitWithLogin(isUnifiedProjectSelectorShipped() ? addUnifiedProjectSelectorFlag(path) : path);
