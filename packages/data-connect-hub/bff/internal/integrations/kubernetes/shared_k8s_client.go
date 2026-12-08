@@ -9,6 +9,7 @@ import (
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/util/retry"
 )
 
 type SharedClientLogic struct {
@@ -59,19 +60,21 @@ func (kc *SharedClientLogic) GetSecretData(ctx context.Context, namespace, name 
 func (kc *SharedClientLogic) UpdateSecretData(ctx context.Context, namespace, name string, data map[string]string) error {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	secret, err := kc.Client.CoreV1().Secrets(namespace).Get(ctx, name, metav1.GetOptions{})
-	if err != nil {
-		if k8serrors.IsNotFound(err) {
-			return ErrSecretNotFound
+	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		secret, err := kc.Client.CoreV1().Secrets(namespace).Get(ctx, name, metav1.GetOptions{})
+		if err != nil {
+			if k8serrors.IsNotFound(err) {
+				return ErrSecretNotFound
+			}
+			return fmt.Errorf("failed to get secret: %w", err)
 		}
-		return fmt.Errorf("failed to get secret: %w", err)
-	}
-	secret.Data = make(map[string][]byte, len(data))
-	for key, value := range data {
-		secret.Data[key] = []byte(value)
-	}
-	if _, err := kc.Client.CoreV1().Secrets(namespace).Update(ctx, secret, metav1.UpdateOptions{}); err != nil {
-		return fmt.Errorf("failed to update secret: %w", err)
-	}
-	return nil
+		secret.Data = make(map[string][]byte, len(data))
+		for key, value := range data {
+			secret.Data[key] = []byte(value)
+		}
+		if _, err := kc.Client.CoreV1().Secrets(namespace).Update(ctx, secret, metav1.UpdateOptions{}); err != nil {
+			return fmt.Errorf("failed to update secret: %w", err)
+		}
+		return nil
+	})
 }

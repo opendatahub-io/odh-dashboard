@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -100,8 +101,9 @@ func (app *App) UpdateConnectionHandler(w http.ResponseWriter, r *http.Request, 
 	}
 
 	var (
-		k8sClient  k8s.KubernetesClientInterface
-		secretName string
+		k8sClient           k8s.KubernetesClientInterface
+		secretName          string
+		previousCredentials map[string]string
 	)
 	if request.Credentials != nil {
 		secretName = current.Resource.CredentialsRef.Secret
@@ -119,6 +121,15 @@ func (app *App) UpdateConnectionHandler(w http.ResponseWriter, r *http.Request, 
 		k8sClient, err = app.kubernetesClientFactory.GetClient(r.Context())
 		if err != nil {
 			app.serverErrorResponse(w, r, fmt.Errorf("failed to get Kubernetes client: %w", err))
+			return
+		}
+		previousCredentials, err = k8sClient.GetSecretData(r.Context(), namespace, secretName)
+		if err != nil {
+			if errors.Is(err, k8s.ErrSecretNotFound) {
+				app.notFoundResponse(w, r)
+				return
+			}
+			app.serverErrorResponse(w, r, fmt.Errorf("failed to read connection credentials: %w", err))
 			return
 		}
 	}
@@ -168,6 +179,20 @@ func (app *App) UpdateConnectionHandler(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 
+	// Update the secret first so a secret failure cannot leave the connection
+	// metadata persisted without matching credentials. If the connection patch
+	// later fails, restore the previous secret as a best-effort compensation.
+	if request.Credentials != nil {
+		if err := k8sClient.UpdateSecretData(r.Context(), namespace, secretName, request.Credentials); err != nil {
+			if errors.Is(err, k8s.ErrSecretNotFound) {
+				app.notFoundResponse(w, r)
+				return
+			}
+			app.serverErrorResponse(w, r, fmt.Errorf("failed to update connection credentials: %w", err))
+			return
+		}
+	}
+
 	var updated Connection
 	if len(patch) > 0 {
 		body, err := json.Marshal(patch)
@@ -180,6 +205,7 @@ func (app *App) UpdateConnectionHandler(w http.ResponseWriter, r *http.Request, 
 			bytes.NewReader(body),
 		)
 		if err != nil {
+			app.restoreSecretData(r.Context(), k8sClient, namespace, secretName, previousCredentials)
 			if app.upstreamErrorResponse(w, r, err) {
 				return
 			}
@@ -188,6 +214,7 @@ func (app *App) UpdateConnectionHandler(w http.ResponseWriter, r *http.Request, 
 		}
 		var upstream models.UpstreamConnection
 		if err := json.Unmarshal(responseBody, &upstream); err != nil {
+			app.restoreSecretData(r.Context(), k8sClient, namespace, secretName, previousCredentials)
 			app.dataConnectHubErrorResponse(w, r, &repositories.InvalidUpstreamResponseError{
 				Err: fmt.Errorf("failed to decode updated data connection: %w", err),
 			})
@@ -196,6 +223,7 @@ func (app *App) UpdateConnectionHandler(w http.ResponseWriter, r *http.Request, 
 		updated = Connection(upstream)
 		models.NormalizeConnection(&updated)
 		if err := validateConnection(updated); err != nil {
+			app.restoreSecretData(r.Context(), k8sClient, namespace, secretName, previousCredentials)
 			app.dataConnectHubErrorResponse(w, r, &repositories.InvalidUpstreamResponseError{
 				Err: err,
 			})
@@ -205,19 +233,28 @@ func (app *App) UpdateConnectionHandler(w http.ResponseWriter, r *http.Request, 
 		updated = current
 	}
 
-	if request.Credentials != nil {
-		if err := k8sClient.UpdateSecretData(r.Context(), namespace, secretName, request.Credentials); err != nil {
-			if errors.Is(err, k8s.ErrSecretNotFound) {
-				app.notFoundResponse(w, r)
-				return
-			}
-			app.serverErrorResponse(w, r, fmt.Errorf("failed to update connection credentials: %w", err))
-			return
-		}
-	}
-
 	if err := app.WriteJSON(w, http.StatusOK, ConnectionResponse{Data: updated}, nil); err != nil {
 		app.serverErrorResponse(w, r, err)
+	}
+}
+
+func (app *App) restoreSecretData(
+	ctx context.Context,
+	client k8s.KubernetesClientInterface,
+	namespace string,
+	secretName string,
+	credentials map[string]string,
+) {
+	if client == nil || secretName == "" {
+		return
+	}
+	if err := client.UpdateSecretData(context.WithoutCancel(ctx), namespace, secretName, credentials); err != nil {
+		app.logger.Error(
+			"failed to restore connection credentials after update failure",
+			"namespace", namespace,
+			"secret", secretName,
+			"error", err,
+		)
 	}
 }
 

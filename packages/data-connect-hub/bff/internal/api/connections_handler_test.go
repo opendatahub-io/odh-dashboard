@@ -31,6 +31,7 @@ type authorizationTestClient struct {
 	secretData          map[string]string
 	secretDataErr       error
 	updatedSecret       map[string]string
+	updatedSecrets      []map[string]string
 	updateErr           error
 	disallowedResources map[string]bool
 	verb                string
@@ -70,6 +71,7 @@ func (c *authorizationTestClient) GetSecretData(_ context.Context, _ string, _ s
 
 func (c *authorizationTestClient) UpdateSecretData(_ context.Context, _ string, _ string, data map[string]string) error {
 	c.updatedSecret = data
+	c.updatedSecrets = append(c.updatedSecrets, data)
 	return c.updateErr
 }
 
