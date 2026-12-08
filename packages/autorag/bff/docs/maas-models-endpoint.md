@@ -51,8 +51,9 @@ Normal AutoRAG cleanup does not revoke a previous key before natural expiry. Thi
 overlapping run from invalidating credentials used by another run. If key creation may have
 succeeded but the response is inconclusive, AutoRAG searches existing MaaS API-key metadata for
 the deterministic key name and never writes a plaintext key that it did not receive. If a Secret
-write is inconclusive, the previous known-good Secret is preserved; an unresolved new key may
-remain until natural expiry.
+write response and its verification read are both inconclusive, the installed credential state is
+unknown; AutoRAG returns lifecycle recovery pending rather than claiming that the previous Secret
+was preserved. An unresolved new key may remain until natural expiry.
 
 The user-writable lifecycle journal, rollback snapshots, and lifecycle Lease are no longer
 authoritative parts of the subscription path. Existing legacy resources are not automatically
@@ -73,10 +74,10 @@ kubectl -n "$NAMESPACE" get secret "$SECRET_NAME" \
   -o jsonpath='{.metadata.annotations.autorag\.opendatahub\.io/maas-principal}{"\n"}{.metadata.annotations.autorag\.opendatahub\.io/maas-key-id}{"\n"}{.metadata.annotations.autorag\.opendatahub\.io/maas-expires-at}{"\n"}'
 ```
 
-The working proposal retains the current 24-hour regular-key lifetime and rotates when less than
-12 hours remain. These values are planning assumptions, not an AutoRAG Jira requirement, and
-must be confirmed before implementation. Runs are bounded by the key lifetime; updating a Secret
-does not refresh credentials already loaded into a running workload.
+AutoRAG requests the current 24-hour regular-key lifetime and rotates when the MaaS-reported
+expiration leaves less than 12 hours of runway. Reuse is based on the actual expiration timestamp
+returned by MaaS, not only the requested lifetime. Runs are bounded by the key lifetime; updating
+a Secret does not refresh credentials already loaded into a running workload.
 
 Emergency revocation remains an administrator/MaaS operation. AutoRAG does not replay
 user-writable records to revoke keys automatically.

@@ -26,23 +26,33 @@ type Props = {
   onSubmit: (secretName: string) => void | Promise<void>;
 };
 
-const isValidUrl = (url: string): boolean => {
+const getValidOrigin = (url: string): string | undefined => {
   try {
     const parsed = new URL(url.trim());
     // New manual connections store the MaaS gateway origin. The `/maas-api`
     // management path belongs to control-plane URLs and must not be persisted
     // in the workload Secret created by this dialog.
-    if (parsed.pathname !== '' && parsed.pathname !== '/') {
-      return false;
+    if (
+      (parsed.pathname !== '' && parsed.pathname !== '/') ||
+      parsed.username ||
+      parsed.password ||
+      parsed.search ||
+      parsed.hash
+    ) {
+      return undefined;
     }
     if (parsed.protocol === 'https:') {
-      return true;
+      return parsed.origin;
     }
-    return (
-      parsed.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname)
-    );
+    if (
+      parsed.protocol === 'http:' &&
+      ['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname)
+    ) {
+      return parsed.origin;
+    }
+    return undefined;
   } catch {
-    return false;
+    return undefined;
   }
 };
 
@@ -57,7 +67,8 @@ const MaaSConnectionModal: React.FC<Props> = ({ namespace, onClose, onSubmit }) 
   const [hasCreatedSecret, setHasCreatedSecret] = React.useState(false);
   const createSecretMutation = useCreateSecretMutation();
 
-  const baseUrlValid = React.useMemo(() => isValidUrl(baseUrl), [baseUrl]);
+  const validBaseUrl = React.useMemo(() => getValidOrigin(baseUrl), [baseUrl]);
+  const baseUrlValid = validBaseUrl !== undefined;
   const showBaseUrlError = baseUrlTouched && baseUrl.trim() !== '' && !baseUrlValid;
   const isFormValid =
     isK8sNameDescriptionDataValid(nameDescData) && baseUrlValid && apiKey.trim() !== '';
@@ -79,7 +90,7 @@ const MaaSConnectionModal: React.FC<Props> = ({ namespace, onClose, onSubmit }) 
         },
       },
       stringData: {
-        MAAS_BASE_URL: baseUrl.trim(),
+        MAAS_BASE_URL: validBaseUrl ?? '',
         MAAS_API_KEY: apiKey.trim(),
       },
     };

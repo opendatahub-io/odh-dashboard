@@ -287,7 +287,7 @@ describe('SecretSelector', () => {
     );
   });
 
-  it('should wait for a background refresh before resolving a retained valueName', async () => {
+  it('should keep a retained valueName mounted during a background refresh', async () => {
     const onChange = jest.fn();
     const onResolvedSelection = jest.fn();
     const { rerender } = render(
@@ -315,7 +315,7 @@ describe('SecretSelector', () => {
       />,
     );
 
-    expect(screen.queryByText('valid-secret')).not.toBeInTheDocument();
+    expect(screen.getByText('valid-secret')).toBeInTheDocument();
     expect(onChange).not.toHaveBeenCalledWith(undefined);
     expect(onResolvedSelection).not.toHaveBeenCalled();
 
@@ -338,6 +338,54 @@ describe('SecretSelector', () => {
     await waitFor(() =>
       expect(onResolvedSelection).toHaveBeenCalledWith({ ...secrets[0], invalid: false }),
     );
+  });
+
+  it('should resolve the same valueName again after it is cleared and restored', async () => {
+    const onResolvedSelection = jest.fn();
+    const { rerender } = render(
+      <SecretSelector
+        namespace="test"
+        valueName="valid-secret"
+        onChange={jest.fn()}
+        onResolvedSelection={onResolvedSelection}
+      />,
+    );
+
+    mockUseSecretsQuery.mockReturnValue({
+      data: secrets,
+      isPending: false,
+      isFetching: false,
+      error: null,
+      refetch: jest.fn(),
+    } as never);
+    rerender(
+      <SecretSelector
+        namespace="test"
+        valueName="valid-secret"
+        onChange={jest.fn()}
+        onResolvedSelection={onResolvedSelection}
+      />,
+    );
+    await waitFor(() => expect(onResolvedSelection).toHaveBeenCalledTimes(1));
+
+    rerender(
+      <SecretSelector
+        namespace="test"
+        valueName=""
+        onChange={jest.fn()}
+        onResolvedSelection={onResolvedSelection}
+      />,
+    );
+    rerender(
+      <SecretSelector
+        namespace="test"
+        valueName="valid-secret"
+        onChange={jest.fn()}
+        onResolvedSelection={onResolvedSelection}
+      />,
+    );
+
+    await waitFor(() => expect(onResolvedSelection).toHaveBeenCalledTimes(2));
   });
 
   it('should re-resolve a retained valueName when required-key validity changes', async () => {

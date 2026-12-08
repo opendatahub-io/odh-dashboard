@@ -1006,6 +1006,7 @@ function AutoragConfigure({
                               isDisabled={
                                 !inputDataSecretName ||
                                 !selectedSecret ||
+                                selectedSecret.name !== inputDataSecretName ||
                                 selectedSecret.invalid ||
                                 isSubmitting
                               }
@@ -1709,7 +1710,7 @@ function AutoragConfigure({
         id="AutoRagConfigure-S3FileExplorer"
         apiPath="/autorag/api/v1/s3"
         namespace={namespace}
-        s3SecretName={selectedSecret?.name ?? inputDataSecretName}
+        s3SecretName={inputDataSecretName}
         isOpen={Boolean(fileExplorerMode)}
         onClose={() => {
           if (fileExplorerMode === 'input_data' && !inputDataS3SelectionCommittedRef.current) {

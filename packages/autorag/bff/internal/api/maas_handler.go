@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strings"
 	"unicode/utf8"
 
@@ -40,7 +41,11 @@ func (h *MaaSHandler) MaaSModelsHandler(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 
-	query := r.URL.Query()
+	query, queryErr := url.ParseQuery(r.URL.RawQuery)
+	if queryErr != nil {
+		badRequestResponse(h.logger, w, r, fmt.Sprintf("invalid query parameters: %v", queryErr))
+		return
+	}
 	_, hasSecretName := query["secretName"]
 	_, hasSubscription := query["subscription"]
 	if hasSecretName == hasSubscription {
@@ -111,6 +116,8 @@ func (h *MaaSHandler) handleMaaSError(w http.ResponseWriter, r *http.Request, er
 	switch {
 	case errors.Is(err, repositories.ErrMaaSSubscriptionNotFound):
 		notFoundResponseWithMessage(h.logger, w, r, err.Error())
+	case errors.Is(err, repositories.ErrMaaSGeneratedSecretManual):
+		badRequestResponse(h.logger, w, r, err.Error())
 	case errors.Is(err, repositories.ErrMaaSSecretCollision):
 		conflictResponse(h.logger, w, r, err.Error())
 	case errors.Is(err, kubernetes.ErrConflict):

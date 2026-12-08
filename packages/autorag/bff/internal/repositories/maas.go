@@ -112,7 +112,7 @@ func firstGatewayResolver(resolvers []maas.GatewayHostResolver) maas.GatewayHost
 }
 
 // GetMaaSModels reads manually configured credentials. Subscription-generated
-// credentials use the same data-plane contract after preparation.
+// credentials must use the subscription path so its access checks remain applied.
 func (r *MaaSRepository) GetMaaSModels(
 	ctx context.Context,
 	namespace,
@@ -124,6 +124,9 @@ func (r *MaaSRepository) GetMaaSModels(
 	}
 	if secret == nil {
 		return nil, fmt.Errorf("secret %q not found in namespace %q", secretName, namespace)
+	}
+	if err := validateManualMaaSSecret(secret); err != nil {
+		return nil, err
 	}
 
 	baseURL := strings.TrimSpace(string(secret.Data["MAAS_BASE_URL"]))
@@ -399,7 +402,8 @@ func (r *SubscriptionMaaSService) PrepareSubscriptionSecret(
 	if err != nil {
 		return nil, err
 	}
-	if err := r.ensureSubscriptionSecretAccess(ctx, namespace); err != nil {
+	secretName := SubscriptionSecretNameForPrincipal(subscriptionName, namespace, principal)
+	if err := r.ensureSubscriptionSecretAccess(ctx, namespace, secretName); err != nil {
 		return nil, err
 	}
 	if r.listSubscriptions == nil {
@@ -426,7 +430,6 @@ func (r *SubscriptionMaaSService) PrepareSubscriptionSecret(
 	}
 	defer unlock()
 
-	secretName := SubscriptionSecretNameForPrincipal(subscriptionName, namespace, principal)
 	current, err := r.k8sService.GetSecret(ctx, namespace, secretName)
 	if err != nil && !errors.Is(err, kubernetes.ErrNotFound) {
 		return nil, fmt.Errorf("failed to inspect generated MaaS Secret: %w", err)
@@ -728,24 +731,40 @@ func (r *SubscriptionMaaSService) ValidateManualSecret(
 	if err != nil {
 		return err
 	}
-	if secret != nil && secret.Annotations[maasGeneratedAnnotation] == maasGeneratedValue {
-		return fmt.Errorf("%w: select the subscription instead", ErrMaaSGeneratedSecretManual)
-	}
-	return nil
+	return validateManualMaaSSecret(secret)
 }
 
 func (r *SubscriptionMaaSService) ensureSubscriptionSecretAccess(
 	ctx context.Context,
 	namespace string,
+	secretName string,
 ) error {
 	for _, verb := range []string{"get", "create", "patch"} {
-		allowed, err := r.k8sService.CanAccessResource(ctx, namespace, verb, "", "secrets", "")
+		resourceName := ""
+		if verb == "get" || verb == "patch" {
+			resourceName = secretName
+		}
+		allowed, err := r.k8sService.CanAccessResource(
+			ctx,
+			namespace,
+			verb,
+			"",
+			"secrets",
+			resourceName,
+		)
 		if err != nil {
 			return fmt.Errorf("failed to verify Secret %s permission: %w", verb, err)
 		}
 		if !allowed {
 			return kubernetes.ErrForbidden
 		}
+	}
+	return nil
+}
+
+func validateManualMaaSSecret(secret *v1.Secret) error {
+	if secret != nil && secret.Annotations[maasGeneratedAnnotation] == maasGeneratedValue {
+		return fmt.Errorf("%w: select the subscription instead", ErrMaaSGeneratedSecretManual)
 	}
 	return nil
 }

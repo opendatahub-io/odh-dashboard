@@ -196,6 +196,7 @@ export const ModelAccessHelpContent: React.FC = () => {
 
   React.useEffect(
     () => () => {
+      copyAttemptRef.current += 1;
       if (copiedFeedbackTimerRef.current !== undefined) {
         window.clearTimeout(copiedFeedbackTimerRef.current);
       }

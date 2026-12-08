@@ -1081,8 +1081,9 @@ func TestModelSubscriptionReferenceIsTrimmed(t *testing.T) {
 	))
 }
 
-func TestPrepareSubscriptionSecretChecksOnlySecretPermissions(t *testing.T) {
+func TestPrepareSubscriptionSecretChecksResourceScopedSecretPermissions(t *testing.T) {
 	var capabilities []string
+	secretName := SubscriptionSecretNameForPrincipal("enterprise", "ns", "alice@example.com")
 	repo := newSubscriptionRepository(t, &mockK8sService{
 		canAccessResourceFn: func(
 			_context context.Context,
@@ -1090,9 +1091,9 @@ func TestPrepareSubscriptionSecretChecksOnlySecretPermissions(t *testing.T) {
 			verb,
 			group,
 			resource,
-			_ string,
+			name string,
 		) (bool, error) {
-			capabilities = append(capabilities, strings.Join([]string{verb, group, resource}, "/"))
+			capabilities = append(capabilities, strings.Join([]string{verb, group, resource, name}, "/"))
 			return true, nil
 		},
 		createResourceFn: func(
@@ -1113,7 +1114,15 @@ func TestPrepareSubscriptionSecretChecksOnlySecretPermissions(t *testing.T) {
 
 	_, err := repo.PrepareSubscriptionSecret(subscriptionContext(), "ns", "enterprise")
 	require.NoError(t, err)
-	assert.ElementsMatch(t, []string{"get//secrets", "create//secrets", "patch//secrets"}, capabilities)
+	assert.ElementsMatch(
+		t,
+		[]string{
+			"get//secrets/" + secretName,
+			"create//secrets/",
+			"patch//secrets/" + secretName,
+		},
+		capabilities,
+	)
 }
 
 func TestPrepareSubscriptionSecretFailsWhenSecretPermissionIsDenied(t *testing.T) {
@@ -1182,6 +1191,32 @@ func TestGetMaaSModelsRequiresCredentials(t *testing.T) {
 	repo := NewMaaSRepository(slog.Default(), &mockMaaSClient{}, k8s)
 	_, err := repo.GetMaaSModels(context.Background(), "ns", "maas")
 	assert.ErrorIs(t, err, ErrMaaSCredentialValidation)
+}
+
+func TestGetMaaSModelsRejectsGeneratedSecret(t *testing.T) {
+	k8s := &mockK8sService{
+		getSecretFn: func(context.Context, string, string) (*v1.Secret, error) {
+			return &v1.Secret{
+				ObjectMeta: metav1.ObjectMeta{
+					Name: "generated",
+					Annotations: map[string]string{
+						maasGeneratedAnnotation: maasGeneratedValue,
+					},
+				},
+			}, nil
+		},
+	}
+	client := &mockMaaSClient{
+		listModelsFn: func(context.Context, string, string) ([]models.MaaSNativeModel, error) {
+			t.Fatal("generated Secrets must not reach manual model discovery")
+			return nil, nil
+		},
+	}
+	repo := NewMaaSRepository(slog.Default(), client, k8s)
+
+	_, err := repo.GetMaaSModels(context.Background(), "ns", "generated")
+
+	assert.ErrorIs(t, err, ErrMaaSGeneratedSecretManual)
 }
 
 func TestGetMaaSModelsPropagatesURLValidation(t *testing.T) {

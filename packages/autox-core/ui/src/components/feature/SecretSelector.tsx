@@ -121,7 +121,7 @@ const SecretSelector: React.FC<SecretSelectorProps> = ({
   }, [availableSecrets, preserveSelectedValue, preservedSelection, type, valueName]);
   const hasSecrets = displaySecrets.length > 0;
   const hasError = !!error;
-  const isLoading = !loaded;
+  const isLoading = loading;
   const hasNoSecrets = loaded && !hasError && !hasSecrets;
   const isSelectDisabled = isDisabled || hasError || !hasSecrets || isLoading;
   const selectedValue = valueName
@@ -181,11 +181,16 @@ const SecretSelector: React.FC<SecretSelectorProps> = ({
   }, [availableSecrets, error, loaded, onChange, selectedValue]);
 
   React.useEffect(() => {
-    if (!loaded || error || !valueName) {
+    if (!valueName) {
+      resolvedSelectionRef.current = undefined;
+      return;
+    }
+    if (!loaded || error) {
       return;
     }
     const secret = availableSecrets.find((item) => item.name === valueName);
     if (!secret) {
+      resolvedSelectionRef.current = undefined;
       return;
     }
     const missingKeys = validateSecretKeys(secret);

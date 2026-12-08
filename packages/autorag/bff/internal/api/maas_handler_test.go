@@ -165,6 +165,7 @@ func TestMaaSModelsHandlerRejectsBlankOrMixedSourceSelectors(t *testing.T) {
 		{name: "blank subscription", path: "/api/v1/maas/models?subscription=%20"},
 		{name: "blank subscription alongside manual Secret", path: "/api/v1/maas/models?secretName=manual&subscription=%20"},
 		{name: "blank manual Secret", path: "/api/v1/maas/models?secretName="},
+		{name: "malformed query", path: "/api/v1/maas/models?subscription=%zz"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -181,6 +182,26 @@ func TestMaaSModelsHandlerRejectsBlankOrMixedSourceSelectors(t *testing.T) {
 			assert.Equal(t, http.StatusBadRequest, rr.Code)
 		})
 	}
+}
+
+func TestMaaSModelsHandlerRejectsGeneratedSecretManualSource(t *testing.T) {
+	repo := new(mockMaaSRepo)
+	repo.On("GetMaaSModels", mock.Anything, "ns", "generated").Return(
+		nil,
+		repositories.ErrMaaSGeneratedSecretManual,
+	).Once()
+	handler := &MaaSHandler{
+		logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		repo:   repo,
+	}
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/maas/models?secretName=generated", nil)
+	req = req.WithContext(context.WithValue(req.Context(), constants.NamespaceHeaderParameterKey, "ns"))
+	rr := httptest.NewRecorder()
+
+	handler.MaaSModelsHandler(rr, req, httprouter.Params{})
+
+	assert.Equal(t, http.StatusBadRequest, rr.Code)
+	repo.AssertExpectations(t)
 }
 
 func TestMaaSModelsHandlerCountsSubscriptionCharacters(t *testing.T) {

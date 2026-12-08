@@ -448,6 +448,8 @@ curl -X POST "http://localhost:4000/api/v1/pipeline-runs?namespace=my-namespace"
     "input_data_secret_name": "minio-secret",
     "input_data_bucket_name": "autorag",
     "input_data_keys": ["documents/"],
+    "embedding_models": ["granite-embedding-278m"],
+    "generation_models": ["granite-3-8b-instruct"],
     "maas_subscription": "enterprise-subscription",
     "db_secret_name": "database-secret"
   }'

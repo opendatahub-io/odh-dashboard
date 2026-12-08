@@ -108,6 +108,29 @@ describe('MaaSConnectionModal', () => {
     },
   );
 
+  it.each([
+    'https://maas.example.com/?region=west',
+    'https://maas.example.com/#details',
+    'https://user:password@maas.example.com',
+  ])('should reject a non-origin endpoint URL: %s', async (baseUrl) => {
+    renderModal();
+
+    await act(async () => {
+      fireEvent.change(screen.getByTestId('maas-connection-name'), {
+        target: { value: 'MaaS connection' },
+      });
+      fireEvent.change(screen.getByTestId('maas-connection-base-url'), {
+        target: { value: baseUrl },
+      });
+      fireEvent.change(screen.getByTestId('maas-connection-api-key'), {
+        target: { value: 'test-key' },
+      });
+      fireEvent.blur(screen.getByTestId('maas-connection-base-url'));
+    });
+
+    expect(screen.getByRole('button', { name: 'Add connection' })).toBeDisabled();
+  });
+
   it('should create a MaaS Secret and submit its name', async () => {
     renderModal();
 
@@ -116,7 +139,7 @@ describe('MaaSConnectionModal', () => {
         target: { value: 'MaaS connection' },
       });
       fireEvent.change(screen.getByTestId('maas-connection-base-url'), {
-        target: { value: 'https://maas.example.com' },
+        target: { value: 'https://maas.example.com/' },
       });
       fireEvent.change(screen.getByTestId('maas-connection-api-key'), {
         target: { value: 'test-key' },
