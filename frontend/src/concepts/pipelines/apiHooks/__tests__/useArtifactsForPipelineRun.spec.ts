@@ -2,6 +2,7 @@
 import { standardUseFetchStateObject, testHook } from '@odh-dashboard/jest-config/hooks';
 import { usePipelinesAPI } from '#~/concepts/pipelines/context';
 import useArtifactsForPipelineRun, {
+  ArtifactTaskListError,
   ArtifactTaskPageLimitError,
   listArtifactTasksForRuns,
 } from '#~/concepts/pipelines/apiHooks/useArtifactsForPipelineRun';
@@ -213,5 +214,52 @@ describe('useArtifactsForPipelineRun', () => {
       expect(caught.tasks[0]?.id).toBe('page-0');
     }
     expect(mockListArtifactTasks).toHaveBeenCalledTimes(MAX_PIPELINE_RUN_LIST_PAGES);
+  });
+
+  it('should keep pages already loaded when a later page request fails', async () => {
+    const abortError = new Error('The operation was aborted.');
+    abortError.name = 'AbortError';
+    mockListArtifactTasks
+      .mockResolvedValueOnce({
+        artifact_tasks: [artifactTask('link-1')],
+        next_page_token: 'page-2',
+      })
+      .mockRejectedValueOnce(new Error('page two failed'));
+
+    const api = { listArtifactTasks: mockListArtifactTasks } as unknown as PipelineAPIs;
+    let caught: unknown;
+    try {
+      await listArtifactTasksForRuns(api, {}, ['run-1']);
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(caught).toBeInstanceOf(ArtifactTaskListError);
+    if (caught instanceof ArtifactTaskListError) {
+      expect(caught.runId).toBe('run-1');
+      expect(caught.tasks.map((task) => task.id)).toEqual(['link-1']);
+    }
+    expect(mockListArtifactTasks).toHaveBeenCalledTimes(2);
+
+    mockListArtifactTasks.mockReset();
+    mockListArtifactTasks.mockRejectedValueOnce(abortError);
+    await expect(listArtifactTasksForRuns(api, {}, ['run-1'])).rejects.toBe(abortError);
+  });
+
+  it('should report no loaded pages when the first page fails', async () => {
+    mockListArtifactTasks.mockRejectedValue(new Error('first page failed'));
+    const api = { listArtifactTasks: mockListArtifactTasks } as unknown as PipelineAPIs;
+    let caught: unknown;
+    try {
+      await listArtifactTasksForRuns(api, {}, ['run-1']);
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(caught).toBeInstanceOf(ArtifactTaskListError);
+    if (caught instanceof ArtifactTaskListError) {
+      expect(caught.tasks).toEqual([]);
+      expect(caught.message).toBe('first page failed');
+    }
   });
 });

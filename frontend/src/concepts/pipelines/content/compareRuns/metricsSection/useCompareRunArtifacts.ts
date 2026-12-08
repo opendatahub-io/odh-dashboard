@@ -13,7 +13,7 @@ import {
   PipelineTaskKF,
 } from '#~/concepts/pipelines/kfTypes';
 import {
-  ArtifactTaskPageLimitError,
+  ArtifactTaskListError,
   listAllArtifactTasks,
 } from '#~/concepts/pipelines/apiHooks/useArtifactsForPipelineRun';
 import { listAllTasks } from '#~/concepts/pipelines/apiHooks/useTasksForPipelineRun';
@@ -103,7 +103,7 @@ export const loadCompareRunArtifacts = async (
             throw error;
           }
           const kept =
-            error instanceof ArtifactTaskPageLimitError && error.runId === runId ? error.tasks : [];
+            error instanceof ArtifactTaskListError && error.runId === runId ? error.tasks : [];
           return { runId, links: kept, truncated: true };
         }
       }),

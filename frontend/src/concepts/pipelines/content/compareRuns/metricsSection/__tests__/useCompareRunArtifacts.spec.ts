@@ -671,4 +671,54 @@ describe('useCompareRunArtifacts', () => {
       ['run-b', ['html-b']],
     ]);
   });
+
+  it('should hydrate links loaded before a later artifact-task page fails', async () => {
+    mockListTasks.mockResolvedValue({
+      tasks: [
+        {
+          name: 'write',
+          task_id: 'task-1',
+          run_id: 'run-a',
+          outputs: {
+            artifacts: [{ type: IOTypeKF.OUTPUT, artifact_key: 'html', artifacts: [] }],
+          },
+        },
+      ],
+    });
+    mockListArtifactTasks.mockImplementation((_opts: unknown, params: { pageToken?: string }) => {
+      if (!params.pageToken) {
+        return Promise.resolve({
+          artifact_tasks: [
+            {
+              artifact_id: 'html-a',
+              run_id: 'run-a',
+              task_id: 'task-1',
+              type: IOTypeKF.OUTPUT,
+              key: 'html',
+            },
+          ],
+          next_page_token: 'page-2',
+        });
+      }
+      return Promise.reject(new Error('page two failed'));
+    });
+    mockGetArtifactResource.mockResolvedValue({
+      artifact_id: 'html-a',
+      name: 'page',
+      type: PipelineArtifactTypeKF.HTML,
+      uri: 's3://bucket/page',
+    });
+
+    const renderResult = testHook(useCompareRunArtifacts)([run('run-a')]);
+    await renderResult.waitForNextUpdate();
+
+    expect(mockGetArtifactResource).toHaveBeenCalledWith(expect.anything(), 'html-a');
+    expect(renderResult.result.current[0].failedRunIds).toEqual([]);
+    expect(renderResult.result.current[0].partialRunIds).toEqual(['run-a']);
+    expect(
+      renderResult.result.current[0].runs[0]?.artifacts.map(
+        (artifact) => artifact.artifact.artifact_id,
+      ),
+    ).toEqual(['html-a']);
+  });
 });
