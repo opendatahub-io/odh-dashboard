@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   Alert,
   AlertActionCloseButton,
@@ -90,6 +90,7 @@ type SpawnerPageProps = {
 const appendMenuToDocumentBody = () => document.body;
 
 const SpawnerPage: React.FC<SpawnerPageProps> = ({ existingNotebook }) => {
+  const navigate = useNavigate();
   const {
     currentProject,
     connections: {
@@ -424,8 +425,15 @@ const SpawnerPage: React.FC<SpawnerPageProps> = ({ existingNotebook }) => {
           projectDisplayName={displayName}
           activeProjectName={activeProject?.name}
           activeProjectDisplayName={activeProject?.displayName}
-          onConfirmed={() => undefined}
-          onCancelled={() => undefined}
+          shouldRequestOnMount={false}
+          onBeforeSelect={(projectName) => {
+            navigate(
+              existingNotebook
+                ? `/projects/${projectName}?section=workbenches`
+                : `/projects/${projectName}/spawner`,
+              { replace: true },
+            );
+          }}
         />
       )}
       <PageSection
