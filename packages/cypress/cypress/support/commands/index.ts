@@ -1,3 +1,5 @@
+/// <reference types="@cypress/grep" />
+
 import '@testing-library/cypress/add-commands';
 import './application';
 import './axe';
