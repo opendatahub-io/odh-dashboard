@@ -1180,6 +1180,114 @@ describe('WorkingProjectSelector', () => {
     expect(screen.queryByTestId(`working-project-option-${project.name}`)).not.toBeInTheDocument();
   });
 
+  it.each(['hover', 'keyboard'])(
+    'should expose a truncated description using %s without another tab stop',
+    async (interaction) => {
+      const description = 'A long project description. '.repeat(30);
+      // JSDOM does not lay out text; simulate content taller than the two-line preview.
+      jest
+        .spyOn(HTMLElement.prototype, 'offsetHeight', 'get')
+        .mockImplementation(function getMockHeight(this: HTMLElement) {
+          if (this.dataset.testid === `working-project-description-${project.name}`) {
+            return 32;
+          }
+          return this.textContent === description ? 64 : 0;
+        });
+      const user = userEvent.setup();
+      render(
+        <WorkingProjectProvider
+          projects={[project]}
+          activeProject={project}
+          onProjectChange={jest.fn()}
+        >
+          <WorkingProjectSelector
+            getProjectDescription={() => description}
+            emptyListContent="No projects"
+          />
+        </WorkingProjectProvider>,
+      );
+      await user.click(screen.getByTestId('working-project-selector'));
+      const preview = screen.getByTestId(`working-project-description-${project.name}`);
+      expect(preview).toHaveProperty('style.WebkitLineClamp', '2');
+      expect(preview).toHaveStyle({ overflow: 'hidden' });
+      expect(preview).not.toHaveAttribute('tabindex');
+      expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+
+      const option = screen.getByTestId(`working-project-option-${project.name}`);
+      expect(option).toHaveAttribute('tabindex', '0');
+      expect(option).toHaveAccessibleDescription(description.trim());
+      if (interaction === 'hover') {
+        await user.hover(preview);
+      } else {
+        act(() => option.focus());
+        expect(option).toHaveFocus();
+        expect(option).toHaveAccessibleDescription(description.trim());
+        await user.tab();
+        expect(screen.getByTestId('modal-cancel-button')).toHaveFocus();
+        return;
+      }
+
+      const tooltip = await screen.findByRole('tooltip');
+      const tooltipContent = within(tooltip).getByText(description.trim());
+      expect(tooltipContent).toHaveProperty('style.WebkitLineClamp', '20');
+      expect(tooltipContent).toHaveStyle({ overflow: 'hidden' });
+    },
+  );
+
+  it('should display a short description without a tooltip', async () => {
+    const user = userEvent.setup();
+    render(
+      <WorkingProjectProvider
+        projects={[project]}
+        activeProject={project}
+        onProjectChange={jest.fn()}
+      >
+        <WorkingProjectSelector
+          getProjectDescription={() => 'Short description'}
+          emptyListContent="No projects"
+        />
+      </WorkingProjectProvider>,
+    );
+    await user.click(screen.getByTestId('working-project-selector'));
+    const preview = screen.getByTestId(`working-project-description-${project.name}`);
+    expect(preview).toHaveTextContent('Short description');
+    expect(preview).not.toHaveAttribute('tabindex');
+    await user.hover(preview);
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+  });
+
+  it('should search the full description and allow selecting the matching project', async () => {
+    const onProjectChange = jest.fn();
+    const target = { name: 'another-project' };
+    const description = `${'A long description. '.repeat(30)}unique-search-term`;
+    render(
+      <WorkingProjectProvider
+        projects={[project, target]}
+        activeProject={project}
+        onProjectChange={onProjectChange}
+      >
+        <WorkingProjectSelector
+          getProjectDescription={(name) =>
+            name === target.name ? description : 'Short description'
+          }
+          emptyListContent="No projects"
+        />
+      </WorkingProjectProvider>,
+    );
+    fireEvent.click(screen.getByTestId('working-project-selector'));
+    fireEvent.change(
+      screen.getByRole('textbox', { name: 'Filter projects by name or description' }),
+      { target: { value: 'unique-search-term' } },
+    );
+    expect(screen.queryByTestId(`working-project-option-${project.name}`)).not.toBeInTheDocument();
+    expect(screen.getByTestId(`working-project-description-${target.name}`)).toHaveTextContent(
+      'unique-search-term',
+    );
+    fireEvent.click(screen.getByTestId(`working-project-option-${target.name}`));
+    fireEvent.click(screen.getByTestId('modal-submit-button'));
+    await waitFor(() => expect(onProjectChange).toHaveBeenCalledWith(target));
+  });
+
   it.each([
     ['a route-invalid state', WorkingProjectStatusValue.RouteInvalid],
     ['no selected project', undefined],

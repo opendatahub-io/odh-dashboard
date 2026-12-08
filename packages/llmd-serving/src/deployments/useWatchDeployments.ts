@@ -7,6 +7,7 @@ import { getGenericErrorCode } from '@odh-dashboard/k8s-core/api/errorUtils';
 import { ProjectsContext } from '@odh-dashboard/ui-core/context/ProjectsContext';
 import { SupportedArea } from '@odh-dashboard/plugin-core/areas';
 import { getLLMdDeploymentEndpoints } from './endpoints';
+import { getPodLogRole } from './getPodLogRole';
 import { getLLMdDeploymentStatus, useLLMInferenceServicePods } from './status';
 import { useWatchLLMInferenceService } from '../api/LLMInferenceService';
 import { useWatchLLMInferenceServiceConfigs } from '../api/LLMInferenceServiceConfigs';
@@ -60,6 +61,12 @@ export const useWatchDeployments = (
         (pod) =>
           pod.metadata.labels?.['app.kubernetes.io/name'] === llmInferenceService.metadata.name,
       );
+      const rolesByUid = Object.fromEntries(
+        modelPods.flatMap(({ metadata: { uid, labels } }) => {
+          const role = getPodLogRole(labels);
+          return uid && role ? [[uid, role] as const] : [];
+        }),
+      );
       const statusPods = modelPods.filter(
         (pod) =>
           pod.metadata.labels?.['app.kubernetes.io/component'] === 'llminferenceservice-workload',
@@ -87,7 +94,12 @@ export const useWatchDeployments = (
         // getLLMdDeploymentStatus uses the first matching Pod, so pass it only llminferenceservice-workload pods
         // so that leader, worker, prefill, and scheduler Pods are available for diagnostics but not used for status.
         status: getLLMdDeploymentStatus(llmInferenceService, statusPods, kueueStatus),
-        podDiscovery: { pods: modelPods, loaded: deploymentPodsLoaded, error: deploymentPodsError },
+        podDiscovery: {
+          pods: modelPods,
+          loaded: deploymentPodsLoaded,
+          error: deploymentPodsError,
+          ...(Object.keys(rolesByUid).length > 0 ? { rolesByUid } : {}),
+        },
       };
     });
   }, [

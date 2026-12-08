@@ -15,6 +15,7 @@ import (
 	"github.com/julienschmidt/httprouter"
 	"github.com/opendatahub-io/automl-library/bff/internal/constants"
 	helper "github.com/opendatahub-io/automl-library/bff/internal/helpers"
+	"github.com/opendatahub-io/automl-library/bff/internal/integrations"
 	"github.com/opendatahub-io/automl-library/bff/internal/repositories"
 	kubernetes "github.com/opendatahub-io/odh-dashboard/packages/autox-core/services/kubernetes"
 	pipelines "github.com/opendatahub-io/odh-dashboard/packages/autox-core/services/pipelines"
@@ -24,6 +25,7 @@ import (
 type s3Repository interface {
 	GetObject(ctx context.Context, req repositories.S3RequestContext, key string) (*repositories.GetObjectResult, error)
 	GetCSVSchema(ctx context.Context, req repositories.S3RequestContext, key string) (helper.CSVSchemaResult, error)
+	GetCSVRowCount(ctx context.Context, req repositories.S3RequestContext, key string) (repositories.CSVRowCountResult, error)
 	UploadCSVFile(ctx context.Context, req repositories.S3RequestContext, key string, body io.Reader, rawContentType, filename string, maxAttempts int) (string, error)
 	ListObjects(ctx context.Context, req repositories.S3RequestContext, options s3.ListObjectsOptions) (*s3.ListObjectsResponse, error)
 }
@@ -144,12 +146,23 @@ func handleS3RepoError(logger *slog.Logger, w http.ResponseWriter, r *http.Reque
 		serviceUnavailableResponseWithMessage(logger, w, r, err, err.Error())
 		return
 	}
+	if errors.Is(err, helper.ErrCSVValidation) {
+		code := "CSV_VALIDATION"
+		if errors.Is(err, helper.ErrCSVSampleLimit) {
+			code = "CSV_SAMPLE_LIMIT"
+		}
+		errorResponse(logger, w, r, &integrations.HTTPError{
+			StatusCode:    http.StatusBadRequest,
+			ErrorResponse: integrations.ErrorResponse{Code: code, Message: err.Error()},
+		})
+		return
+	}
 	if errors.Is(err, s3.ErrInvalidKey) ||
+		errors.Is(err, s3.ErrInvalidCSV) ||
 		errors.Is(err, kubernetes.ErrAmbiguousSecretKey) ||
 		errors.Is(err, s3.ErrEndpointValidation) ||
 		errors.Is(err, repositories.ErrS3Configuration) ||
-		errors.Is(err, repositories.ErrCSVUploadValidation) ||
-		errors.Is(err, helper.ErrCSVValidation) {
+		errors.Is(err, repositories.ErrCSVUploadValidation) {
 		badRequestResponse(logger, w, r, err.Error())
 		return
 	}
@@ -196,8 +209,8 @@ func (h *S3Handler) GetS3FileHandler(w http.ResponseWriter, r *http.Request, ps 
 		return
 	}
 
-	if v := queryParams.Get("view"); v != "" && v != "schema" {
-		badRequestResponse(h.logger, w, r, fmt.Sprintf("unsupported view: %q (supported: schema)", v))
+	if v := queryParams.Get("view"); v != "" && v != "schema" && v != "row-count" {
+		badRequestResponse(h.logger, w, r, fmt.Sprintf("unsupported view: %q (supported: schema, row-count)", v))
 		return
 	}
 
@@ -208,6 +221,18 @@ func (h *S3Handler) GetS3FileHandler(w http.ResponseWriter, r *http.Request, ps 
 
 	if queryParams.Get("view") == "schema" {
 		h.getS3FileSchemaHandler(w, r, req, key)
+		return
+	}
+	if queryParams.Get("view") == "row-count" {
+		rowCount, err := h.repo.GetCSVRowCount(r.Context(), req, key)
+		if err != nil {
+			h.handleS3RepoError(w, r, err, key)
+			return
+		}
+		response := map[string]any{"data": rowCount}
+		if err := writeJSON(w, http.StatusOK, response, nil); err != nil {
+			h.logger.Error("error writing JSON response", "error", err)
+		}
 		return
 	}
 
@@ -238,10 +263,7 @@ func (h *S3Handler) getS3FileSchemaHandler(w http.ResponseWriter, r *http.Reques
 	}
 
 	response := map[string]any{
-		"data": map[string]any{
-			"columns":        schemaResult.Columns,
-			"parse_warnings": schemaResult.ParseWarnings,
-		},
+		"data": schemaResult,
 	}
 
 	if err := writeJSON(w, http.StatusOK, response, nil); err != nil {

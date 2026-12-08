@@ -3,6 +3,8 @@ import {
   Alert,
   FormGroup,
   FormSection,
+  Flex,
+  FlexItem,
   TextInput,
   Select,
   SelectOption,
@@ -30,6 +32,7 @@ type DataLocationSectionProps = {
   project?: string;
   connections?: ConnectionModel[];
   connectionDisplayData?: ConnectionModel[];
+  connectionAction?: React.ReactNode;
   connectionsLoaded?: boolean;
   connectionsError?: Error;
   connectionWarnings?: ConnectionWarning[];
@@ -45,6 +48,7 @@ const DataLocationSection: React.FC<DataLocationSectionProps> = (props) => {
     project,
     connections = [],
     connectionDisplayData,
+    connectionAction,
     connectionsLoaded = true,
     connectionsError,
     connectionWarnings = [],
@@ -137,68 +141,73 @@ const DataLocationSection: React.FC<DataLocationSectionProps> = (props) => {
             <Content component="p">
               Select the connection in this project where the data is located.
             </Content>
-            <Select
-              isOpen={isConnectionOpen}
-              selected={field.value}
-              onSelect={(_event, value) => {
-                const selectedConnection = String(value);
-                if (project && selectedConnection && selectedConnection !== field.value) {
-                  trackEvent({
-                    eventName: DATA_REGISTRY_EVENT_NAMES.connectionSelected,
-                    properties: { project },
-                  });
-                }
-                field.onChange(selectedConnection);
-                setIsConnectionOpen(false);
-              }}
-              onOpenChange={setIsConnectionOpen}
-              toggle={(toggleRef: React.Ref<MenuToggleElement>) => (
-                <MenuToggle
-                  ref={toggleRef}
-                  onClick={() => setIsConnectionOpen((prev) => !prev)}
-                  isExpanded={isConnectionOpen}
-                  isFullWidth
-                  isDisabled={!connectionsLoaded || !!connectionsError || isConnectionDisabled}
-                  className={styles.connectionToggle}
-                  data-testid="data-connection-toggle"
-                >
-                  {!connectionsLoaded && !connectionsError && !field.value ? (
-                    <Spinner size="sm" />
-                  ) : (
-                    getToggleLabel(field.value)
-                  )}
-                </MenuToggle>
-              )}
-            >
-              <SelectList>
-                {currentConnectionUnavailable ? (
-                  <SelectOption value={getConnectionKey(currentConnection)}>
-                    {CONNECTION_UNAVAILABLE_LABEL}
-                  </SelectOption>
-                ) : null}
-                {connections.length === 0 ? (
-                  <SelectOption value="" isDisabled>
-                    No connections available
-                  </SelectOption>
-                ) : (
-                  connections.map((connection) => (
-                    <SelectOption
-                      key={getConnectionKey(connection)}
-                      value={getConnectionKey(connection)}
-                      description={connection.connectionType}
-                      data-testid={`connection-option-${getConnectionKey(connection)}`}
+            <Flex alignItems={{ default: 'alignItemsCenter' }}>
+              <FlexItem flex={{ default: 'flex_1' }} className="pf-v6-u-min-width">
+                <Select
+                  isOpen={isConnectionOpen}
+                  selected={field.value}
+                  onSelect={(_event, value) => {
+                    const selectedConnection = String(value);
+                    if (project && selectedConnection && selectedConnection !== field.value) {
+                      trackEvent({
+                        eventName: DATA_REGISTRY_EVENT_NAMES.connectionSelected,
+                        properties: { project },
+                      });
+                    }
+                    field.onChange(selectedConnection);
+                    setIsConnectionOpen(false);
+                  }}
+                  onOpenChange={setIsConnectionOpen}
+                  toggle={(toggleRef: React.Ref<MenuToggleElement>) => (
+                    <MenuToggle
+                      ref={toggleRef}
+                      onClick={() => setIsConnectionOpen((prev) => !prev)}
+                      isExpanded={isConnectionOpen}
+                      isFullWidth
+                      isDisabled={!connectionsLoaded || !!connectionsError || isConnectionDisabled}
+                      className={styles.connectionToggle}
+                      data-testid="data-connection-toggle"
                     >
-                      {getConnectionDisplayName(
-                        connection,
-                        displayConnections,
-                        connectionsLoaded,
-                        connectionsError,
+                      {!connectionsLoaded && !connectionsError && !field.value ? (
+                        <Spinner size="sm" />
+                      ) : (
+                        getToggleLabel(field.value)
                       )}
-                    </SelectOption>
-                  ))
-                )}
-              </SelectList>
-            </Select>
+                    </MenuToggle>
+                  )}
+                >
+                  <SelectList>
+                    {currentConnectionUnavailable ? (
+                      <SelectOption value={getConnectionKey(currentConnection)}>
+                        {CONNECTION_UNAVAILABLE_LABEL}
+                      </SelectOption>
+                    ) : null}
+                    {connections.length === 0 ? (
+                      <SelectOption value="" isDisabled>
+                        No connections available
+                      </SelectOption>
+                    ) : (
+                      connections.map((connection) => (
+                        <SelectOption
+                          key={getConnectionKey(connection)}
+                          value={getConnectionKey(connection)}
+                          description={connection.connectionType}
+                          data-testid={`connection-option-${getConnectionKey(connection)}`}
+                        >
+                          {getConnectionDisplayName(
+                            connection,
+                            displayConnections,
+                            connectionsLoaded,
+                            connectionsError,
+                          )}
+                        </SelectOption>
+                      ))
+                    )}
+                  </SelectList>
+                </Select>
+              </FlexItem>
+              {connectionAction ? <FlexItem>{connectionAction}</FlexItem> : null}
+            </Flex>
           </FormGroup>
         )}
       />

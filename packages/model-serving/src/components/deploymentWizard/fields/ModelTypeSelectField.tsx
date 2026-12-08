@@ -4,6 +4,7 @@ import { z, type ZodIssue } from 'zod';
 import SimpleSelect from '@odh-dashboard/ui-core/components/SimpleSelect';
 import { FieldValidationProps } from '@odh-dashboard/ui-core/hooks/useZodFormValidation';
 import { ZodErrorHelperText } from '@odh-dashboard/ui-core/components/ZodErrorFormHelperText';
+import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { ServingRuntimeModelType } from '@odh-dashboard/model-serving/shared';
 import {
   isModelTypeFieldOverride,
@@ -36,6 +37,7 @@ export const useModelTypeField = (
   existingData?: ModelTypeFieldData,
   modelLocationData?: ModelLocationData,
 ): ModelTypeField => {
+  const isKServeAvailable = useIsAreaAvailable(SupportedArea.K_SERVE).status;
   const overrideFormData = React.useMemo(
     () => ({
       modelLocationData: { data: modelLocationData },
@@ -49,10 +51,15 @@ export const useModelTypeField = (
   );
 
   const forcedOverride = modelTypeOverrides.find((o) => o.forced);
-  const modelType = React.useMemo(
-    () => (forcedOverride ? { type: forcedOverride.extraOption.key } : modelTypeState),
-    [forcedOverride, modelTypeState],
-  );
+  const modelType = React.useMemo(() => {
+    if (forcedOverride) {
+      return { type: forcedOverride.extraOption.key };
+    }
+    if (!isKServeAvailable && modelTypeState?.type === ServingRuntimeModelType.PREDICTIVE) {
+      return undefined;
+    }
+    return modelTypeState;
+  }, [forcedOverride, modelTypeState, isKServeAvailable]);
 
   return React.useMemo(
     () => ({
@@ -80,7 +87,8 @@ type ModelTypeSelectFieldProps = {
   isDisabled?: boolean;
   externalData: ModelTypeField['externalData'];
 };
-export const ModelTypeSelectField: React.FC<ModelTypeSelectFieldProps> = ({
+
+export const ModelTypeSelectField = ({
   modelType,
   isDisabled,
   setModelType,
@@ -88,20 +96,26 @@ export const ModelTypeSelectField: React.FC<ModelTypeSelectFieldProps> = ({
   validationIssues = [],
   isEditing,
   externalData,
-}) => {
-  const options = React.useMemo(() => {
-    return [
-      {
-        key: ServingRuntimeModelType.PREDICTIVE,
-        label: ModelTypeLabel.PREDICTIVE,
-      },
+}: ModelTypeSelectFieldProps): React.ReactElement => {
+  const isKServeAvailable = useIsAreaAvailable(SupportedArea.K_SERVE).status;
+  const options = React.useMemo(
+    () => [
+      ...(isKServeAvailable
+        ? [
+            {
+              key: ServingRuntimeModelType.PREDICTIVE,
+              label: ModelTypeLabel.PREDICTIVE,
+            },
+          ]
+        : []),
       {
         key: ServingRuntimeModelType.GENERATIVE,
         label: ModelTypeLabel.GENERATIVE,
       },
       ...externalData.data.extraOptions,
-    ];
-  }, [externalData.data.extraOptions]);
+    ],
+    [isKServeAvailable, externalData.data.extraOptions],
+  );
 
   return (
     <>

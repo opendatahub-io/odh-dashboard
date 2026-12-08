@@ -149,7 +149,7 @@ const DeploymentWizardForm: React.FC<DeploymentWizardFormProps> = ({
       formDataFromYaml &&
       isYamlDirty(yaml?.yaml ?? '', yamlAtEntry)
     ) {
-      onReinitFromYaml(formDataFromYaml, yamlAsResources.resources.model);
+      onReinitFromYaml(formDataFromYaml, yamlAsResources.model);
     }
     // Ideally set 'LastUpdated' when a field is updated, but that's only possible for extension based fields using the dispatch to set state
     setLastUpdatedSource('form');
@@ -160,7 +160,7 @@ const DeploymentWizardForm: React.FC<DeploymentWizardFormProps> = ({
     useModelDeploymentSubmit(
       wizardFormData.state,
       wizardFormData.deployMethodActivationInput,
-      lastUpdatedSource === 'form' ? formAsResources : yamlAsResources.resources,
+      lastUpdatedSource === 'form' ? formAsResources : yamlAsResources,
       validation,
       externalData,
       exitWizardOnSubmit,

@@ -55,6 +55,7 @@ import {
 import SimpleSelect from '../SimpleSelect';
 import FieldGroupHelpLabelIcon from '../FieldGroupHelpLabelIcon';
 import DashboardModalFooter from '../DashboardModalFooter';
+import TruncatedText from '../TruncatedText';
 import './WorkingProjectSelector.scss';
 
 type Props = {
@@ -870,6 +871,11 @@ const WorkingProjectModal: React.FC<
                         key={name}
                         id={name}
                         aria-labelledby={`working-project-${name}`}
+                        aria-describedby={
+                          manualFallback || getProjectDescription?.(name)
+                            ? `working-project-description-${name}`
+                            : undefined
+                        }
                         data-testid={`working-project-option-${name}`}
                       >
                         <DataListItemRow>
@@ -906,7 +912,13 @@ const WorkingProjectModal: React.FC<
                                       component="small"
                                       className="pf-v6-u-text-color-subtle"
                                     >
-                                      {getProjectDescription?.(name) || 'No description'}
+                                      <TruncatedText
+                                        maxLines={2}
+                                        tooltipMaxLines={20}
+                                        content={getProjectDescription?.(name) || 'No description'}
+                                        id={`working-project-description-${name}`}
+                                        data-testid={`working-project-description-${name}`}
+                                      />
                                     </Content>
                                   )}
                                 </Stack>
