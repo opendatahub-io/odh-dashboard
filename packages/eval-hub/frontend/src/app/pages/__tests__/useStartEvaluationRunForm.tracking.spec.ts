@@ -190,6 +190,70 @@ describe('useStartEvaluationRunForm - Tracking Events', () => {
     mockKueueAvailabilityError = undefined;
   });
 
+  it.each([undefined, reconfigureValues])(
+    'should leave initialized create and reconfigure forms pristine',
+    async (initialValues) => {
+      const { result } = renderForm({ initialValues });
+      await waitFor(() => expect(result.current.experimentMode).toBe('new'));
+      expect(result.current.isDirty).toBe(false);
+    },
+  );
+
+  it.each([
+    [
+      'name',
+      (form: ReturnType<typeof useStartEvaluationRunForm>) => form.setEvaluationName('Edited'),
+    ],
+    [
+      'model',
+      (form: ReturnType<typeof useStartEvaluationRunForm>) =>
+        form.handleModelDropdownSelect('model-a', mockInferenceServices),
+    ],
+    [
+      'source',
+      (form: ReturnType<typeof useStartEvaluationRunForm>) => form.handleSourceModeChange('agent'),
+    ],
+    [
+      'endpoint',
+      (form: ReturnType<typeof useStartEvaluationRunForm>) =>
+        form.setEndpointUrl('https://model.example.com'),
+    ],
+    [
+      'threshold',
+      (form: ReturnType<typeof useStartEvaluationRunForm>) => form.handleThresholdChange(42),
+    ],
+    [
+      'metric',
+      (form: ReturnType<typeof useStartEvaluationRunForm>) =>
+        form.handlePrimaryMetricChange('f1_score'),
+    ],
+    [
+      'test data',
+      (form: ReturnType<typeof useStartEvaluationRunForm>) =>
+        form.setTestDataRef({ ...testDataRefDefaultValues, bucket: 'edited' }),
+    ],
+    [
+      'hardware',
+      (form: ReturnType<typeof useStartEvaluationRunForm>) =>
+        form.setHardwareProfile(mockCompatibleHardwareProfile.name),
+    ],
+  ] as const)('should mark a user change to %s dirty', async (_field, edit) => {
+    mockHardwareProfiles = [mockCompatibleHardwareProfile];
+    const { result } = renderForm();
+    expect(result.current.isDirty).toBe(false);
+    await act(async () => edit(result.current));
+    expect(result.current.isDirty).toBe(true);
+  });
+
+  it('should clear the dirty state when an edit is reverted', async () => {
+    const { result } = renderForm();
+    const originalName = result.current.evaluationName;
+    await act(async () => result.current.setEvaluationName('Edited'));
+    expect(result.current.isDirty).toBe(true);
+    await act(async () => result.current.setEvaluationName(originalName));
+    expect(result.current.isDirty).toBe(false);
+  });
+
   it('should remain invalid while hardware profile data is loading', () => {
     mockHardwareProfilesLoaded = false;
     const renderResult = renderForm();

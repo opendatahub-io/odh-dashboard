@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -26,6 +27,68 @@ func connectionTypeTestApp(cfg config.EnvConfig) *App {
 
 func TestMockConnectionTypesAreDeterministic(t *testing.T) {
 	require.Equal(t, mockConnectionTypes("test-project"), mockConnectionTypes("test-project"))
+}
+
+func TestGetConnectionTypesHandlerLogsDroppedCount(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, err := w.Write([]byte(`{"items":[
+			{"metadata":{"id":"550e8400-e29b-41d4-a716-446655440003","created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:00:00Z"},
+			 "resource":{"name":"PostgreSQL","provider":"postgres","credentials_fields":[]}},
+			{"resource":{"name":"Missing metadata"}},
+			{"metadata":42}
+		]}`))
+		require.NoError(t, err)
+	}))
+	t.Cleanup(server.Close)
+
+	for _, level := range []slog.Level{slog.LevelInfo, slog.LevelDebug} {
+		t.Run(level.String(), func(t *testing.T) {
+			var logs bytes.Buffer
+			app := connectionTypeTestApp(config.EnvConfig{MockK8Client: true, DataConnectHubAPIURL: server.URL})
+			app.logger = slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: level}))
+			// Each poll creates a fresh repository; warnings must be shared by App.
+			for range 2 {
+				response, request := requestWithIdentity(t, http.MethodGet, "/api/v1/connection-types?namespace=test-project")
+				app.GetConnectionTypesHandler(response, request, httprouter.Params{})
+
+				require.Equal(t, http.StatusOK, response.Code)
+				var envelope ConnectionTypesEnvelope
+				require.NoError(t, json.NewDecoder(response.Body).Decode(&envelope))
+				require.Len(t, envelope.Data, 1)
+				require.Equal(t, "PostgreSQL", envelope.Data[0].Resource.Name)
+			}
+			decoder := json.NewDecoder(&logs)
+			droppedLogs := 0
+			var droppedIndices []any
+			for {
+				var entry map[string]any
+				err := decoder.Decode(&entry)
+				if err == io.EOF {
+					break
+				}
+				require.NoError(t, err)
+				switch entry["msg"] {
+				case "Ignoring invalid upstream connection types":
+					require.Equal(t, "WARN", entry["level"])
+					require.Equal(t, "test-project", entry["namespace"])
+					droppedLogs++
+					require.Equal(t, float64(2), entry["dropped_count"])
+				case "Ignoring invalid upstream connection type":
+					require.Equal(t, "DEBUG", entry["level"])
+					droppedIndices = append(droppedIndices, entry["index"])
+					require.NotEmpty(t, entry["error"])
+				default:
+					require.Equal(t, "DEBUG", entry["level"])
+				}
+			}
+			require.Equal(t, 1, droppedLogs)
+			if level == slog.LevelDebug {
+				require.Equal(t, []any{float64(1), float64(2), float64(1), float64(2)}, droppedIndices)
+			} else {
+				require.Empty(t, droppedIndices)
+			}
+		})
+	}
 }
 
 func TestGetConnectionTypesHandlerReturnsMockTypes(t *testing.T) {
@@ -157,15 +220,18 @@ func TestConnectionTypeHandlersPreserveUpstreamTags(t *testing.T) {
 		resource string
 		wantTags any
 	}{
-		{name: "populated", resource: `"tags":["domain: database","engine: postgresql"]`, wantTags: []any{"domain: database", "engine: postgresql"}},
-		{name: "empty", resource: `"tags":[]`, wantTags: []any{}},
-		{name: "null", resource: `"tags":null`},
-		{name: "omitted", resource: `"name":"PostgreSQL"`},
+		{name: "populated", resource: `,"tags":["domain: database","engine: postgresql"]`, wantTags: []any{"domain: database", "engine: postgresql"}},
+		{name: "empty", resource: `,"tags":[]`, wantTags: []any{}},
+		{name: "null", resource: `,"tags":null`},
+		{name: "omitted"},
 	}
 	for _, tt := range tests {
 		for _, list := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/list=%t", tt.name, list), func(t *testing.T) {
-				upstream := fmt.Sprintf(`{"resource":{%s}}`, tt.resource)
+				upstream := fmt.Sprintf(`{
+					"metadata":{"id":"550e8400-e29b-41d4-a716-446655440003","created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:00:00Z"},
+					"resource":{"name":"PostgreSQL","provider":"postgres","credentials_fields":[]%s}
+				}`, tt.resource)
 				if list {
 					upstream = `{"items":[` + upstream + `]}`
 				}
@@ -209,6 +275,7 @@ func TestConnectionTypeHandlersPreserveUpstreamTags(t *testing.T) {
 }
 
 func TestConnectionTypeHandlersPreserveUpstreamSensitiveAndMultipleFields(t *testing.T) {
+	const metadata = `"metadata":{"id":"550e8400-e29b-41d4-a716-446655440003","created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:00:00Z"}`
 	const credentialsFields = `"credentials_fields":[
 		{"name":"URI","label":"URI","required":true,"type":"string","sensitive":true},
 		{"name":"USERNAME","label":"Username","required":true,"type":"string","sensitive":false},
@@ -223,12 +290,12 @@ func TestConnectionTypeHandlersPreserveUpstreamSensitiveAndMultipleFields(t *tes
 	}{
 		{
 			name:     "detail",
-			upstream: `{"metadata":{"id":"550e8400-e29b-41d4-a716-446655440003"},"resource":{` + credentialsFields + `}}`,
+			upstream: `{` + metadata + `,"resource":{"name":"PostgreSQL","provider":"postgres",` + credentialsFields + `}}`,
 		},
 		{
 			name:     "list",
 			list:     true,
-			upstream: `{"items":[{"metadata":{"id":"550e8400-e29b-41d4-a716-446655440003"},"resource":{` + credentialsFields + `}}]}`,
+			upstream: `{"items":[{` + metadata + `,"resource":{"name":"PostgreSQL","provider":"postgres",` + credentialsFields + `}}]}`,
 		},
 	}
 

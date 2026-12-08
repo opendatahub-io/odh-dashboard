@@ -12,8 +12,8 @@ import (
 )
 
 type TestCredentialsRequest struct {
-	DataConnectionTypeID string            `json:"data_connection_type_id"`
-	Credentials          map[string]string `json:"credentials"`
+	DataConnectionTypeID string           `json:"data_connection_type_id"`
+	Credentials          stringProperties `json:"credentials"`
 }
 
 const TestCredentialsPath = ApiPathPrefix + "/test/credentials"

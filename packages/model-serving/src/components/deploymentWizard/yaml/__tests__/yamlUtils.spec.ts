@@ -52,6 +52,17 @@ describe('convertYamlToResources', () => {
     },
   );
 
+  it.each([
+    { annotations: null },
+    { annotations: { custom: 42 } },
+    { labels: [] },
+    { labels: { custom: false } },
+    { finalizers: 'not-a-list', ownerReferences: [null] },
+  ])('should leave the other metadata validation to extensions: %j', (metadata) => {
+    const model = { ...resource, metadata: { ...resource.metadata, ...metadata } };
+    expect(convertYamlToResources(stringify(model))).toStrictEqual({ resources: { model } });
+  });
+
   it.each([undefined, '', ' \n\t'])('should reject empty YAML: %j', (yaml) => {
     expect(convertYamlToResources(yaml)).toStrictEqual({
       resources: { model: undefined },
@@ -85,19 +96,6 @@ describe('convertYamlToResources', () => {
     ['metadata.namespace', { ...resource, metadata: { name: 'test-resource' } }],
     ['metadata.namespace', { ...resource, metadata: { ...resource.metadata, namespace: '' } }],
     ['metadata.namespace', { ...resource, metadata: { ...resource.metadata, namespace: false } }],
-    [
-      'metadata.annotations',
-      { ...resource, metadata: { ...resource.metadata, annotations: null } },
-    ],
-    [
-      'metadata.annotations.custom',
-      { ...resource, metadata: { ...resource.metadata, annotations: { custom: 42 } } },
-    ],
-    ['metadata.labels', { ...resource, metadata: { ...resource.metadata, labels: [] } }],
-    [
-      'metadata.labels.custom',
-      { ...resource, metadata: { ...resource.metadata, labels: { custom: false } } },
-    ],
     ['spec', { ...resource, spec: undefined }],
     ['spec', { ...resource, spec: null }],
     ['spec', { ...resource, spec: 'not-a-spec' }],

@@ -3,7 +3,6 @@ import { Label, LabelGroup, Tooltip } from '@patternfly/react-core';
 import {
   parseModelCapabilities,
   getModelCapabilityLabelColor,
-  normalizeModelCapability,
 } from '../../shared/modelCapabilities';
 import { Deployment } from '../../../extension-points';
 
@@ -34,11 +33,11 @@ const DeploymentCapabilities: React.FC<DeploymentCapabilitiesProps> = ({
           color={getModelCapabilityLabelColor(capability)}
           data-testid="deployment-capability-label"
         >
-          {normalizeModelCapability(capability)}
+          {capability}
         </Label>
       ))}
       {overflowCount > 0 && (
-        <Tooltip content={capabilities.map(normalizeModelCapability).join(', ')}>
+        <Tooltip content={capabilities.join(', ')}>
           <Label
             isCompact
             variant="overflow"

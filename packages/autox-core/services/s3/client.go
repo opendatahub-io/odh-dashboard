@@ -140,6 +140,24 @@ type client struct {
 	Provider ClientProvider
 }
 
+// objectBody retains metadata from the same GetObject response without changing
+// the existing streaming Client and Service contracts.
+type objectBody struct {
+	io.ReadCloser
+	etag string
+}
+
+func (b *objectBody) ETag() string { return b.etag }
+
+// ObjectETag returns a streaming response's entity tag, or an empty string when
+// the storage client does not expose one. Never infer a version from a separate read.
+func ObjectETag(body io.Reader) string {
+	if metadata, ok := body.(interface{ ETag() string }); ok {
+		return metadata.ETag()
+	}
+	return ""
+}
+
 func (c *client) GetObject(ctx context.Context, opts ConnectionOptions, input GetObjectInput) (io.ReadCloser, string, error) {
 	apiClient, err := c.Provider.CreateAPIClient(opts)
 	if err != nil {
@@ -167,7 +185,7 @@ func (c *client) GetObject(ctx context.Context, opts ConnectionOptions, input Ge
 		contentType = *result.ContentType
 	}
 
-	return result.Body, contentType, nil
+	return &objectBody{ReadCloser: result.Body, etag: aws.ToString(result.ETag)}, contentType, nil
 }
 
 func (c *client) DownloadObject(ctx context.Context, opts ConnectionOptions, input DownloadObjectInput) (io.ReadCloser, string, error) {
@@ -435,6 +453,8 @@ func translateS3Error(err error) error {
 			return ErrBucketNotFound
 		case "AccessDenied":
 			return ErrAccessDenied
+		case "InvalidRange":
+			return ErrInvalidRange
 		}
 	}
 

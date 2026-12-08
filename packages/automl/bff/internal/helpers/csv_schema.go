@@ -1,6 +1,7 @@
 package helper
 
 import (
+	"bufio"
 	"encoding/csv"
 	"errors"
 	"fmt"
@@ -16,6 +17,9 @@ import (
 // (empty file, no columns, too few rows, invalid encoding).
 var ErrCSVValidation = errors.New("CSV validation error")
 
+// ErrCSVSampleLimit distinguishes a bounded sample overflow from invalid CSV content.
+var ErrCSVSampleLimit = fmt.Errorf("%w: could not sample 100 complete data rows within 1 MiB", ErrCSVValidation)
+
 // ColumnSchema represents a column with its name and inferred type.
 type ColumnSchema struct {
 	Name        string        `json:"name"`
@@ -29,6 +33,9 @@ type ColumnSchema struct {
 type CSVSchemaResult struct {
 	Columns       []ColumnSchema `json:"columns"`
 	ParseWarnings int            `json:"parse_warnings"`
+	SampleRows    [][]string     `json:"sample_rows"`
+	SampleSize    int            `json:"sample_size"`
+	ETag          string         `json:"etag,omitempty"`
 }
 
 // maxBinaryUniqueValues is the maximum number of distinct values for a column
@@ -44,6 +51,21 @@ const maxMulticlassUniqueValues = 10
 // for schema inference.
 const minDataRowsRequired = 100
 
+// csvSchemaReadErrorTracker preserves transfer failures that encoding/csv may replace
+// with a parse error, such as a quoted field ending in an interrupted CRLF.
+type csvSchemaReadErrorTracker struct {
+	io.Reader
+	err error
+}
+
+func (r *csvSchemaReadErrorTracker) Read(p []byte) (int, error) {
+	n, err := r.Reader.Read(p)
+	if r.err == nil && err != nil && !errors.Is(err, io.EOF) {
+		r.err = err
+	}
+	return n, err
+}
+
 // InferCSVSchema reads CSV data from r row by row, collecting exactly minDataRowsRequired
 // data rows (or as many as are available) before inferring column types and task types.
 //
@@ -54,14 +76,29 @@ const minDataRowsRequired = 100
 // Returns an error if the file has fewer than minDataRowsRequired data rows or is not
 // valid UTF-8 CSV.
 func InferCSVSchema(r io.Reader) (CSVSchemaResult, error) {
-	reader := csv.NewReader(r)
+	source := &csvSchemaReadErrorTracker{Reader: r}
+	input := bufio.NewReader(source)
+	// Remove a UTF-8 BOM before CSV parsing, including before a quoted first header.
+	prefix, err := input.Peek(3)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return CSVSchemaResult{}, fmt.Errorf("error reading CSV header: %w", err)
+	}
+	if string(prefix) == "\xef\xbb\xbf" {
+		_, _ = input.Discard(3)
+	}
+	reader := csv.NewReader(input)
 	reader.TrimLeadingSpace = true
-	reader.LazyQuotes = true
 
 	header, err := reader.Read()
 	if err != nil {
+		if source.err != nil {
+			return CSVSchemaResult{}, fmt.Errorf("error reading CSV header: %w", source.err)
+		}
 		if err == io.EOF {
 			return CSVSchemaResult{}, fmt.Errorf("%w: file is empty", ErrCSVValidation)
+		}
+		if errors.Is(err, csv.ErrBareQuote) || errors.Is(err, csv.ErrQuote) {
+			return CSVSchemaResult{}, fmt.Errorf("%w: error reading CSV header: %w", ErrCSVValidation, err)
 		}
 		return CSVSchemaResult{}, fmt.Errorf("error reading CSV header: %w", err)
 	}
@@ -71,26 +108,33 @@ func InferCSVSchema(r io.Reader) (CSVSchemaResult, error) {
 	if len(header) == 0 {
 		return CSVSchemaResult{}, fmt.Errorf("%w: file has no columns in header", ErrCSVValidation)
 	}
+	if err := validateUTF8Fields(header); err != nil {
+		return CSVSchemaResult{}, err
+	}
 
 	var dataRows [][]string
 	parseWarnings := 0
 	for len(dataRows) < minDataRowsRequired {
 		row, err := reader.Read()
+		if err != nil && source.err != nil {
+			return CSVSchemaResult{}, fmt.Errorf("error reading CSV record: %w", source.err)
+		}
 		if err == io.EOF {
 			break
 		}
 		if err != nil {
-			// Validate the header row for UTF-8 on first parse error, as the error
-			// may indicate binary/non-text content rather than a malformed row.
-			if parseWarnings == 0 {
-				for _, col := range header {
-					if !utf8.ValidString(col) {
-						return CSVSchemaResult{}, fmt.Errorf("%w: file does not appear to be a valid text/CSV file (invalid UTF-8)", ErrCSVValidation)
-					}
-				}
+			var parseError *csv.ParseError
+			if !errors.As(err, &parseError) {
+				return CSVSchemaResult{}, fmt.Errorf("error reading CSV record: %w", err)
+			}
+			if utf8Err := validateUTF8Fields(row); utf8Err != nil {
+				return CSVSchemaResult{}, utf8Err
 			}
 			parseWarnings++
 			continue
+		}
+		if utf8Err := validateUTF8Fields(row); utf8Err != nil {
+			return CSVSchemaResult{}, utf8Err
 		}
 		dataRows = append(dataRows, row)
 	}
@@ -119,7 +163,21 @@ func InferCSVSchema(r io.Reader) (CSVSchemaResult, error) {
 	return CSVSchemaResult{
 		Columns:       columnSchemas,
 		ParseWarnings: parseWarnings,
+		SampleRows:    dataRows,
+		SampleSize:    len(dataRows),
 	}, nil
+}
+
+func validateUTF8Fields(fields []string) error {
+	for _, field := range fields {
+		if !utf8.ValidString(field) {
+			return fmt.Errorf(
+				"%w: file does not appear to be a valid text/CSV file (invalid UTF-8)",
+				ErrCSVValidation,
+			)
+		}
+	}
+	return nil
 }
 
 // inferColumnType scans a column's values to determine its type.

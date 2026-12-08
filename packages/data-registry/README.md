@@ -79,6 +79,12 @@ Names and provider labels are temporary display information. Asset requests cont
 the source and stable identifier. Existing references are preserved when unavailable,
 and unrelated edits omit `connection_ref` so they can proceed without a successful lookup.
 
+When DCH is available, the registration form can open DCH's embedded connection-creation
+wizard without unmounting the form. On success, the returned connection is selected
+immediately and the picker refreshes in the background. When the DCH lookup falls back to
+Secret-backed RHOAI connections, inline creation is hidden and those existing connections
+remain selectable.
+
 See [BFF connection configuration](bff/README.md#dch-connection-lookup) for setup and local
 mock testing. Production deployment requires the DCH onboarding changes that use port 9243. Volume connection replacement additionally requires a Data Registry server implementing
 `UpdateVolumeRequest.connection_ref` from API contract 0.8.0. This Dashboard change alone
