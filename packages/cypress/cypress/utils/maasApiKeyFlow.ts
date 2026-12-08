@@ -1,27 +1,23 @@
 import { getClipboardContent, stubClipboard } from './clipboardUtils';
-import { executeMaaSUsageExample, parseMaaSUsageExample } from './maasApiKeyRevocation';
+import {
+  parseMaaSUsageExample,
+  requestMaaSCompletion,
+  verifyCreatedMaaSApiKeyRevoked,
+} from './maasApiKeyRevocation';
 import { buildMaaSInferenceUrl } from './oc_commands/maas';
-import { apiKeysPage, copyApiKeyModal, createApiKeyModal } from '../pages/modelsAsAService';
+import {
+  apiKeysPage,
+  copyApiKeyModal,
+  createApiKeyModal,
+  revokeAPIKeyModal,
+} from '../pages/modelsAsAService';
 
-/** Create a key for this test's subscription and verify inference with it. */
-export const createPortalApiKeyAndVerifyInference = (
-  portalUrl: string,
-  subscriptionName: string,
-  apiKeyName: string,
-  modelRoute?: { projectName: string; modelName: string },
-): void => {
-  const subscriptionsUrl = `${portalUrl.replace(/\/$/, '')}/maas/api/v1/subscriptions`;
-  const waitForSubscription = (attempt = 0): Cypress.Chainable<null> =>
-    cy
-      .request({
-        url: subscriptionsUrl,
-        followRedirect: false,
-        failOnStatusCode: false,
-        log: false,
-      })
-      .then((response) => {
-        expect(response.status, 'Portal subscriptions HTTP status').to.equal(200);
-        const body = response.body as {
+const waitForMaaSSubscription = (subscriptionName: string): void => {
+  const verifySubscription = (attempt = 0): Cypress.Chainable<void> =>
+    cy.reload().then(() =>
+      cy.wait('@maasSubscriptions').then(({ response }) => {
+        expect(response?.statusCode, 'MaaS subscriptions HTTP status').to.equal(200);
+        const body = response?.body as {
           data?: Array<{
             subscription_id_header?: string;
             subscription_description?: string;
@@ -36,20 +32,27 @@ export const createPortalApiKeyAndVerifyInference = (
             'string',
           );
           expect(subscription.model_refs, 'subscription model references').to.be.an('array');
-          return cy.wrap(null);
+          return cy.wrap(undefined as void);
         }
-        if (attempt >= 12) {
-          throw new Error(
-            `The Portal did not expose subscription ${subscriptionName} within 60 seconds`,
-          );
+        if (attempt >= 11) {
+          throw new Error(`The MaaS app did not expose subscription ${subscriptionName}`);
         }
-        // eslint-disable-next-line cypress/no-unnecessary-waiting -- MaaS subscription propagation
-        return cy.wait(5000, { log: false }).then(() => waitForSubscription(attempt + 1));
-      });
+        return verifySubscription(attempt + 1);
+      }),
+    );
 
-  cy.step('Wait for the generated subscription to reach the Portal');
-  waitForSubscription();
-  apiKeysPage.findTitle().should('contain.text', 'API keys');
+  cy.intercept({ method: 'GET', url: '**/maas/api/v1/subscriptions*' }).as('maasSubscriptions');
+  cy.step('Wait for the generated subscription to be available to the MaaS app');
+  verifySubscription();
+};
+
+/** Create a key for this test's subscription and verify inference with it. */
+export const createMaaSApiKeyAndVerifyInference = (
+  subscriptionName: string,
+  apiKeyName: string,
+  modelRoute: { projectName: string; modelName: string },
+): void => {
+  waitForMaaSSubscription(subscriptionName);
 
   cy.step('Create an API key for the generated subscription');
   apiKeysPage.findCreateApiKeyButton().click();
@@ -82,9 +85,9 @@ export const createPortalApiKeyAndVerifyInference = (
     .should('be.visible')
     .and('contain.text', 'Endpoint compatibility');
 
-  stubClipboard('copiedPortalApiKey', { log: false });
+  stubClipboard('copiedMaaSApiKey', { log: false });
   copyApiKeyModal.findApiKeyTokenCopyButton().click();
-  getClipboardContent('copiedPortalApiKey', { log: false }).then(([apiKey]) => {
+  getClipboardContent('copiedMaaSApiKey', { log: false }).then(([apiKey]) => {
     expect(typeof apiKey, 'copied API key type').to.equal('string');
     expect(apiKey.length, 'copied API key length').to.be.greaterThan(0);
     cy.wrap(apiKey, { log: false }).as('storedApiKey');
@@ -92,7 +95,7 @@ export const createPortalApiKeyAndVerifyInference = (
 
   cy.step('Run the copied usage example and verify HTTP 200');
   copyApiKeyModal.findUsageExampleCopyButton().click();
-  getClipboardContent('copiedPortalApiKey', { log: false })
+  getClipboardContent('copiedMaaSApiKey', { log: false })
     .should((copiedValues) => {
       // Check the count only: a failed have.length assertion prints the copied array, which
       // shows a short key in full.
@@ -100,30 +103,32 @@ export const createPortalApiKeyAndVerifyInference = (
     })
     .then((copiedValues) => {
       const usageExample = copiedValues[1];
-      const { endpoint: usageEndpoint, requestBody } = parseMaaSUsageExample(usageExample);
-      const endpoint = modelRoute
-        ? buildMaaSInferenceUrl(
-            new URL(usageEndpoint).host,
-            modelRoute.projectName,
-            modelRoute.modelName,
-          )
-        : usageEndpoint;
-      const portalModelId = requestBody.model;
-      if (modelRoute) {
-        requestBody.model = modelRoute.modelName;
-      }
+      const {
+        endpoint: usageEndpoint,
+        apiKey: usageExampleApiKey,
+        requestBody,
+      } = parseMaaSUsageExample(usageExample);
+      const copiedApiKey = copiedValues[0];
+      // Compare booleans so a failed assertion never prints either token.
+      expect(copiedApiKey === usageExampleApiKey, 'copied API key matches usage example').to.equal(
+        true,
+      );
+      const endpoint = buildMaaSInferenceUrl(
+        new URL(usageEndpoint).host,
+        modelRoute.projectName,
+        modelRoute.modelName,
+      );
+      const usageExampleModelId = requestBody.model;
+      requestBody.model = modelRoute.modelName;
       cy.wrap(endpoint).as('createdEndpoint');
       cy.wrap(requestBody).as('createdRequestBody');
-      cy.wrap(portalModelId).as('createdModelId');
       copyApiKeyModal
         .findModelID()
         .invoke('val')
-        .then((modelId) => expect(portalModelId, 'usage example model').to.equal(String(modelId)));
-      executeMaaSUsageExample(
-        usageExample,
-        modelRoute ? endpoint : undefined,
-        modelRoute ? requestBody : undefined,
-      ).then(({ status }) => {
+        .then((modelId) =>
+          expect(usageExampleModelId, 'usage example model').to.equal(String(modelId)),
+        );
+      requestMaaSCompletion(endpoint, copiedApiKey, requestBody).then(({ status }) => {
         expect(status, 'MaaS inference response').to.equal(200);
       });
     });
@@ -131,4 +136,18 @@ export const createPortalApiKeyAndVerifyInference = (
   copyApiKeyModal.acknowledgeKeyCopiedCheckbox();
   copyApiKeyModal.findCloseButton().should('be.enabled').click();
   copyApiKeyModal.shouldBeOpen(false);
+};
+
+/** Revoke the created key in the UI, then verify that its inference request returns HTTP 403. */
+export const revokeMaaSApiKeyAndVerifyRevoked = (apiKeyName: string): void => {
+  cy.step('Revoke the test API key');
+  apiKeysPage.getRow(apiKeyName).findRevokeButton().click();
+  revokeAPIKeyModal.shouldBeOpen();
+  revokeAPIKeyModal.findRevokeConfirmationInput().clear().type(apiKeyName);
+  revokeAPIKeyModal.findRevokeButton().should('be.enabled').click();
+  revokeAPIKeyModal.shouldBeOpen(false);
+  apiKeysPage.findRows().should('not.contain.text', apiKeyName);
+
+  cy.step('Verify the revoked key returns HTTP 403');
+  verifyCreatedMaaSApiKeyRevoked();
 };

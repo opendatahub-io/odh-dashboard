@@ -3,6 +3,7 @@ import { Modal } from './components/Modal';
 import { Contextual } from './components/Contextual';
 import { TableRow } from './components/table';
 import { DashboardCodeEditor } from './components/DashboardCodeEditor';
+import { appChrome } from './appChrome';
 import type { UserAuthConfig } from '../types';
 
 /**
@@ -39,6 +40,12 @@ class MaaSWizardField {
 }
 
 class APIKeysPage {
+  findNavItem(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return appChrome
+      .findNavItem({ name: 'API keys', rootSection: 'Gen AI studio' })
+      .filter('a[href="/maas/keys-and-subs"]');
+  }
+
   visitWithLogin(): void {
     cy.visitWithLogin('/maas/keys-and-subs');
     this.wait();
