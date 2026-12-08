@@ -1,10 +1,11 @@
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, useParams } from 'react-router-dom';
 import { mockAssetResponse } from '~/__mocks__/mockAssetResponse';
 import { mockVolumeInfo } from '~/__mocks__/mockVolumeInfo';
 import { useGenericTable } from '~/app/hooks/useGenericTable';
 import { useVolume } from '~/app/hooks/useVolume';
+import { useConnections } from '~/app/hooks/useConnections';
 import TableDetailPage from '~/app/pages/TableDetailPage';
 import * as access from '~/app/utilities/access';
 
@@ -43,8 +44,12 @@ jest.mock('~/app/components/DeleteAssetModal', () => ({
 }));
 jest.mock('~/app/components/EditAssetModal', () => ({
   __esModule: true,
-  default: ({ isOpen }: { isOpen: boolean }) =>
-    isOpen ? <div data-testid="edit-asset-modal" /> : null,
+  default: ({ isOpen, onSaved }: { isOpen: boolean; onSaved: () => void }) =>
+    isOpen ? (
+      <button type="button" data-testid="edit-asset-modal" onClick={onSaved}>
+        Save
+      </button>
+    ) : null,
 }));
 jest.mock('~/app/utilities/access', () => {
   const actual = jest.requireActual('~/app/utilities/access');
@@ -145,5 +150,17 @@ describe('TableDetailPage permissions', () => {
     );
 
     expect(screen.getByTestId('edit-asset-modal')).toBeInTheDocument();
+  });
+
+  it('refreshes connections after an asset edit is saved', async () => {
+    const refreshConnections = jest.fn().mockResolvedValue([]);
+    jest.mocked(useConnections).mockReturnValue([[], true, undefined, refreshConnections, [], []]);
+
+    renderPage('?edit=true');
+    await waitFor(() => expect(screen.getByTestId('edit-asset-modal')).toBeInTheDocument());
+
+    fireEvent.click(screen.getByTestId('edit-asset-modal'));
+
+    await waitFor(() => expect(refreshConnections).toHaveBeenCalledTimes(1));
   });
 });

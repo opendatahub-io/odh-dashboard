@@ -20,13 +20,14 @@ import type {
 } from '@odh-dashboard/model-serving/extension-points/deployment-wizard';
 import type {
   AreaExtension,
+  ClusterStorageConnectedResourcesExtension,
   ConnectionsConnectedResourcesExtension,
   HrefNavItemExtension,
   RouteExtension,
   TabRouteTabExtension,
 } from '@odh-dashboard/plugin-core/extension-points';
 import type { FetchStateObject } from '@odh-dashboard/ui-core/hooks/useFetch';
-import type { LLMdConnectionsResourcesData } from '../src/connections/connectedResources';
+import type { LLMdConnectedResourcesData } from '../src/connectedResources';
 import type {
   LLMdDeployment,
   LLMInferenceServiceConfigKind,
@@ -106,5 +107,6 @@ export type LLMDServingExtension =
   | HrefNavItemExtension
   | RouteExtension
   | TabRouteTabExtension
-  | ConnectionsConnectedResourcesExtension<LLMdConnectionsResourcesData>
+  | ClusterStorageConnectedResourcesExtension<LLMdConnectedResourcesData>
+  | ConnectionsConnectedResourcesExtension<LLMdConnectedResourcesData>
   | RuntimeImageInstallTargetExtension;
