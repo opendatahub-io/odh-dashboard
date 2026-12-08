@@ -853,12 +853,9 @@ describe('Deployment wizard YAML view', () => {
     modelServingGlobal.visit('test-project');
     modelServingGlobal.getModelRow('Test LLM Inference Service').findKebabAction('Edit').click();
     modelServingWizardEdit.yaml.findYAMLViewerToggle('YAML').click();
-
-    editYaml(
-      (yaml) => yaml.replace('name: test-llm-inference-service', 'name: renamed-in-yaml'),
-      'name: renamed-in-yaml',
-    );
-
+    modelServingWizardEdit.yaml
+      .findYAMLCodeEditor()
+      .replaceInEditor('name: test-llm-inference-service', 'name: test-llm-inference-service-1');
     modelServingWizardEdit.yaml.findYAMLViewerToggle('Form').click();
     modelServingWizardEdit.yaml.findYamlErrorsModal().should('exist');
     modelServingWizardEdit.yaml
@@ -884,14 +881,14 @@ describe('Deployment wizard YAML view', () => {
     modelServingGlobal.visit('test-project');
     modelServingGlobal.getModelRow('Test LLM Inference Service').findKebabAction('Edit').click();
     modelServingWizardEdit.yaml.findYAMLViewerToggle('YAML').click();
-
-    editYaml(
-      (yaml) => yaml.replace('kind: LLMInferenceService', 'kind: InferenceService'),
-      'kind: InferenceService',
-    );
+    modelServingWizardEdit.yaml
+      .findYAMLCodeEditor()
+      .replaceInEditor('name: test-llm-inference-service', 'name: test-llm-inference-service-1');
 
     modelServingWizardEdit.findDeployButton().should('be.enabled').click();
-    cy.contains('YAML cannot change kind when editing an existing deployment.').should('exist');
+    cy.contains('YAML cannot change metadata.name when editing an existing deployment.').should(
+      'exist',
+    );
   });
 
   it('disables the Form toggle in YAML edit mode when the GA feature flag is off', () => {

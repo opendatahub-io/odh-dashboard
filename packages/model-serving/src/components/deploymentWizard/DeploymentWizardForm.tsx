@@ -2,7 +2,6 @@ import React from 'react';
 import { PageSection, Spinner, Wizard, WizardStep } from '@patternfly/react-core';
 import { ApplicationsPage } from '@odh-dashboard/ui-core';
 import type { ProjectKind } from '@odh-dashboard/k8s-core';
-import { useFeatureFlag } from '@openshift/dynamic-plugin-sdk';
 import {
   ExternalDataLoader,
   isExternalDataReady,
@@ -102,7 +101,6 @@ const DeploymentWizardForm: React.FC<DeploymentWizardFormProps> = ({
     project,
     wizardFormData.initialData,
   );
-  const [isBidirectionalYamlWizardGaEnabled] = useFeatureFlag('bidirectionalYamlWizardGa');
 
   const validation = useModelDeploymentWizardValidation(
     wizardFormData.state,
@@ -136,11 +134,7 @@ const DeploymentWizardForm: React.FC<DeploymentWizardFormProps> = ({
     yamlSubmitErrors,
     yamlToFormErrors,
     hasImmutableIdentityError,
-  } = useFormYamlResources(
-    existingDeployment,
-    isBidirectionalYamlWizardGaEnabled,
-    project?.metadata.name,
-  );
+  } = useFormYamlResources(existingDeployment, project?.metadata.name);
 
   const handleSwitchToForm = (updateFormWithYaml: boolean) => {
     const formDataFromYaml = initialDataFromYaml?.formData;

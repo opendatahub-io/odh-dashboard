@@ -363,7 +363,10 @@ describe('ModelDeploymentWizard re-init from YAML', () => {
       });
       renderWizard();
 
-      expect(jest.mocked(useFormYamlResources)).toHaveBeenLastCalledWith(existingDeployment, true);
+      expect(jest.mocked(useFormYamlResources)).toHaveBeenLastCalledWith(
+        existingDeployment,
+        undefined,
+      );
     },
   );
 

@@ -56,7 +56,6 @@ type UseFormYamlResourcesResult = {
  */
 export const useFormYamlResources = (
   existingDeployment?: Deployment,
-  enforceImmutableIdentity = false,
   expectedNamespace?: string,
 ): UseFormYamlResourcesResult => {
   // The latest form snapshot: only the model is editable in YAML, so the other resources come from
@@ -84,29 +83,15 @@ export const useFormYamlResources = (
 
   const unsafeYamlResourcesResult = React.useMemo(() => {
     const result = convertYamlToResources(editorYaml.yaml);
-    const immutableIdentityError = enforceImmutableIdentity
-      ? getImmutableIdentityError(
-          existingDeployment?.model,
-          result.resources.model,
-          expectedNamespace,
-        )
-      : undefined;
 
     return {
       ...result,
-      ...(result.error ? null : { error: immutableIdentityError }),
       resources: {
         ...result.resources,
         ...(formResources.server ? { server: formResources.server } : {}),
       },
     };
-  }, [
-    editorYaml,
-    enforceImmutableIdentity,
-    existingDeployment,
-    expectedNamespace,
-    formResources.server,
-  ]);
+  }, [editorYaml, formResources.server]);
 
   const [formDataExtensions, formDataExtensionsLoaded] = useResolvedExtensions(
     isModelServingDeploymentFormDataExtension,
@@ -119,15 +104,26 @@ export const useFormYamlResources = (
     submitErrors: Error[];
     toFormErrors: Error[];
     isValidatorLoading: boolean;
+    immutableIdentityError?: Error;
   } => {
     const { resources } = unsafeYamlResourcesResult;
 
     // Not a resource: the parse error is already reported
     if (resources.model === undefined) {
-      return { deployment: null, submitErrors: [], toFormErrors: [], isValidatorLoading: false };
+      return {
+        deployment: null,
+        submitErrors: [],
+        toFormErrors: [],
+        isValidatorLoading: false,
+      };
     }
     if (!formDataExtensionsLoaded) {
-      return { deployment: null, submitErrors: [], toFormErrors: [], isValidatorLoading: true };
+      return {
+        deployment: null,
+        submitErrors: [],
+        toFormErrors: [],
+        isValidatorLoading: true,
+      };
     }
 
     const refusals: string[] = [];
@@ -140,6 +136,12 @@ export const useFormYamlResources = (
         );
         if (result.success) {
           const dropped = result.dropped ?? [];
+          const immutableIdentityError = getImmutableIdentityError(
+            existingDeployment?.model,
+            result.resources.model,
+            expectedNamespace,
+          );
+
           return {
             deployment: {
               modelServingPlatformId: properties.platform,
@@ -149,10 +151,17 @@ export const useFormYamlResources = (
             },
             // The YAML is never submitted without what was dropped: it's refused with what's
             // wrong with it as written
-            submitErrors: toErrors(result.errors ?? dropped),
+            submitErrors: [
+              ...toErrors(result.errors ?? dropped),
+              ...(immutableIdentityError ? [immutableIdentityError] : []),
+            ],
             // The form only takes what's left after the user agrees to what's dropped
-            toFormErrors: toErrors(dropped),
+            toFormErrors: [
+              ...toErrors(dropped),
+              ...(immutableIdentityError ? [immutableIdentityError] : []),
+            ],
             isValidatorLoading: false,
+            immutableIdentityError,
           };
         }
         // Every platform that refused it says why
@@ -167,11 +176,18 @@ export const useFormYamlResources = (
       toFormErrors: errors,
       isValidatorLoading: false,
     };
-  }, [unsafeYamlResourcesResult, formResources, formDataExtensions, formDataExtensionsLoaded]);
+  }, [
+    unsafeYamlResourcesResult,
+    formResources,
+    formDataExtensions,
+    formDataExtensionsLoaded,
+    existingDeployment,
+    expectedNamespace,
+  ]);
 
   const hasImmutableIdentityError =
-    enforceImmutableIdentity &&
-    unsafeYamlResourcesResult.error?.message.startsWith('YAML cannot change ') === true;
+    safeYamlDeploymentResult.immutableIdentityError?.message.startsWith('YAML cannot change ') ===
+    true;
 
   const extractFormDataFromYamlResult: UseExtractFormDataFromDeploymentReturn =
     useExtractFormDataFromDeployment(safeYamlDeploymentResult.deployment);
