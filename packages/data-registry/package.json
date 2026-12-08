@@ -38,6 +38,7 @@
     "cypress:server:wait": "pnpm exec wait-on -i 1000 http://localhost:9103"
   },
   "dependencies": {
+    "@odh-dashboard/data-connect-hub": "workspace:*",
     "@odh-dashboard/internal": "workspace:*",
     "@odh-dashboard/plugin-core": "workspace:*",
     "@odh-dashboard/ui-core": "workspace:*"

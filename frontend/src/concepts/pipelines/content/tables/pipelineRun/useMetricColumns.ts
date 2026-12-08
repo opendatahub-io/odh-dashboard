@@ -1,8 +1,7 @@
 import React from 'react';
-import { useGetArtifactsByRuns } from '#~/concepts/pipelines/apiHooks/mlmd/useGetArtifactsByRuns';
-import { ArtifactType, PipelineRunKF } from '#~/concepts/pipelines/kfTypes';
-import { Context } from '#~/third_party/mlmd';
-import { getArtifactProperties } from '#~/concepts/pipelines/content/pipelinesDetails/pipelineRun/artifacts/utils';
+import { PipelineArtifactTypeKF, PipelineRunKF } from '#~/concepts/pipelines/kfTypes';
+import { scalarMetricRows } from '#~/concepts/pipelines/content/pipelinesDetails/pipelineRun/artifacts/metricArtifacts';
+import useCompareRunArtifacts from '#~/concepts/pipelines/content/compareRuns/metricsSection/useCompareRunArtifacts';
 import { ArtifactProperty } from '#~/concepts/pipelines/content/pipelinesDetails/pipelineRun/artifacts/types';
 import { RunWithMetrics } from '#~/concepts/pipelines/content/tables/pipelineRun/types';
 import { getMetricsColumnsLocalStorageKey } from './utils';
@@ -48,36 +47,36 @@ export const useMetricColumnNames = (
 
 export const useMetricColumns = (
   runs: PipelineRunKF[],
-  contexts: Context[],
   experimentId?: string,
 ): {
   runs: RunWithMetrics[];
   metricsColumnNames: string[];
   runArtifactsLoaded: boolean;
   runArtifactsError: Error | undefined;
+  failedRunIds: string[];
+  partialRunIds: string[];
+  refreshRunArtifacts: () => void;
 } => {
-  const [runArtifacts, runArtifactsLoaded, runArtifactsError] = useGetArtifactsByRuns(
-    runs,
-    contexts,
-  );
+  const [compareLoad, runArtifactsLoaded, runArtifactsError, refreshRunArtifacts] =
+    useCompareRunArtifacts(runs);
+  const compareRuns = compareLoad.runs;
   const metricsNames = new Set<string>();
 
   const runsWithMetrics: RunWithMetrics[] = runs.map((run) => ({
     ...run,
-    metrics: runArtifacts.reduce((acc: ArtifactProperty[], runArtifactsMap) => {
-      const artifacts = Object.entries(runArtifactsMap).find(
-        ([runId]) => run.run_id === runId,
-      )?.[1];
-
-      artifacts?.forEach((artifact) => {
-        if (artifact.getType() === ArtifactType.METRICS) {
-          const artifactProperties = getArtifactProperties(artifact);
-
-          artifactProperties.map((artifactProp) => metricsNames.add(artifactProp.name));
-          acc.push(...artifactProperties);
+    metrics: compareRuns.reduce((acc: ArtifactProperty[], compareRun) => {
+      if (compareRun.run.run_id !== run.run_id) {
+        return acc;
+      }
+      compareRun.artifacts.forEach((compareArtifact) => {
+        if (compareArtifact.artifact.type !== PipelineArtifactTypeKF.METRIC) {
+          return;
         }
+        scalarMetricRows(compareArtifact.artifact).forEach((metric) => {
+          metricsNames.add(metric.name);
+          acc.push(metric);
+        });
       });
-
       return acc;
     }, []),
   }));
@@ -89,5 +88,10 @@ export const useMetricColumns = (
     metricsColumnNames,
     runArtifactsLoaded,
     runArtifactsError,
+    failedRunIds: compareLoad.failedRunIds,
+    partialRunIds: compareLoad.partialRunIds,
+    refreshRunArtifacts: () => {
+      void refreshRunArtifacts();
+    },
   };
 };

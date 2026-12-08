@@ -60,7 +60,6 @@ const TableDetailPage: React.FC = () => {
   const trackEvent = useDataRegistryTrackEvent();
 
   const isVolume = assetType === 'volume';
-
   const [genericTable, genericLoaded, genericError, refreshGenericTable] = useGenericTable(
     isVolume ? undefined : project,
     isVolume ? undefined : collection,
@@ -100,10 +99,10 @@ const TableDetailPage: React.FC = () => {
     connections,
     connectionsLoaded,
     connectionsError,
-    ,
+    refreshConnections,
     connectionWarnings,
     fetchedConnectionDisplayData,
-  ] = useConnections(project ?? '', !!asset?.connection_ref);
+  ] = useConnections(project ?? '');
   const connectionDisplayData = fetchedConnectionDisplayData ?? connections;
   const visibleConnectionWarnings = getAssetDetailConnectionWarnings(
     connectionWarnings,
@@ -187,7 +186,15 @@ const TableDetailPage: React.FC = () => {
     }
     assetsRefresh();
     labelsRefresh();
-  }, [assetsRefresh, isVolume, labelsRefresh, refreshGenericTable, refreshVolume]);
+    void refreshConnections().catch(() => undefined);
+  }, [
+    assetsRefresh,
+    isVolume,
+    labelsRefresh,
+    refreshConnections,
+    refreshGenericTable,
+    refreshVolume,
+  ]);
 
   const handleSaved = React.useCallback(() => {
     closeEditModal();

@@ -52,6 +52,8 @@ type PipelineRunTableRowProps = {
   hasRowActions?: boolean;
   runType?: PipelineRunType;
   onRunGroupClick?: (experiment: ExperimentKF) => void;
+  /** Model-registered status still comes from MLMD. Compare runs leaves it off until that lookup moves to REST. */
+  loadModelRegistration?: boolean;
 };
 
 const PipelineRunTableRow: React.FC<PipelineRunTableRowProps> = ({
@@ -61,6 +63,7 @@ const PipelineRunTableRow: React.FC<PipelineRunTableRowProps> = ({
   mlflow,
   nestedMlflowRuns,
   onDelete,
+  loadModelRegistration = true,
   onRunGroupClick,
   run,
   runType,
@@ -82,7 +85,7 @@ const PipelineRunTableRow: React.FC<PipelineRunTableRowProps> = ({
 
   const { status: modelRegistryAvailable } = useIsAreaAvailable(SupportedArea.MODEL_REGISTRY);
   const { data: runArtifacts } = useFetchRunArtifact(
-    modelRegistryAvailable ? run.run_id : undefined,
+    loadModelRegistration && modelRegistryAvailable ? run.run_id : undefined,
   );
   const isRegistered = isPipelineRunRegistered(runArtifacts);
   const [searchParams] = useSearchParams();

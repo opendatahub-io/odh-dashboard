@@ -10,6 +10,7 @@ import (
 	admissionregistrationv1 "k8s.io/api/admissionregistration/v1"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/kustomize/api/krusty"
@@ -28,11 +29,12 @@ const (
 
 // renderedConfig holds the objects of one kustomize build of config/.
 type renderedConfig struct {
-	deployment   *appsv1.Deployment
-	vwcs         []admissionregistrationv1.ValidatingWebhookConfiguration
-	services     map[string]corev1.Service
-	certificates map[string]*unstructured.Unstructured
-	issuers      map[string]bool
+	deployment      *appsv1.Deployment
+	vwcs            []admissionregistrationv1.ValidatingWebhookConfiguration
+	services        map[string]corev1.Service
+	certificates    map[string]*unstructured.Unstructured
+	issuers         map[string]bool
+	networkPolicies []networkingv1.NetworkPolicy
 }
 
 // renderConfig runs `kustomize build` on dir (relative to this package) with
@@ -65,6 +67,10 @@ func renderConfig(t *testing.T, dir string) renderedConfig {
 			var svc corev1.Service
 			require.NoError(t, runtime.DefaultUnstructuredConverter.FromUnstructured(obj, &svc))
 			out.services[svc.Namespace+"/"+svc.Name] = svc
+		case "NetworkPolicy":
+			var policy networkingv1.NetworkPolicy
+			require.NoError(t, runtime.DefaultUnstructuredConverter.FromUnstructured(obj, &policy))
+			out.networkPolicies = append(out.networkPolicies, policy)
 		case "Certificate":
 			out.certificates[u.GetNamespace()+"/"+u.GetName()] = u
 		case "Issuer":
@@ -73,6 +79,133 @@ func renderConfig(t *testing.T, dir string) renderedConfig {
 	}
 	require.NotNil(t, out.deployment, "%s renders no Deployment", dir)
 	return out
+}
+
+func TestConfigRuntimeHardening(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		dir         string
+		wantWebhook bool
+	}{
+		{name: "default", dir: "../../config/default"},
+		{name: "webhook-enabled", dir: "../../config/webhook-enabled", wantWebhook: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := renderConfig(t, tc.dir)
+			podSpec := cfg.deployment.Spec.Template.Spec
+			mgr := cfg.manager(t)
+
+			require.Equal(t, corev1.PullAlways, mgr.ImagePullPolicy)
+			stage := initContainerByName(t, podSpec.InitContainers, "stage-manifests")
+			require.Equal(t, corev1.PullAlways, stage.ImagePullPolicy)
+			require.Equal(t, []string{"cp"}, stage.Command)
+			require.Equal(t, []string{"-R", "/opt/manifests/dashboard/.", "/var/lib/odh-dashboard/manifests/"}, stage.Args)
+			assertReadOnlyRoot(t, "manager", mgr)
+			assertReadOnlyRoot(t, "stage-manifests", stage)
+			require.True(t, hasVolumeMount(mgr.VolumeMounts, "manifests", "/var/lib/odh-dashboard/manifests"))
+			require.True(t, hasVolumeMount(stage.VolumeMounts, "manifests", "/var/lib/odh-dashboard/manifests"))
+
+			policy := networkPolicyBySuffix(t, cfg.networkPolicies, "dashboard-operator-metrics")
+			assert.Equal(t, "dashboard-operator", policy.Spec.PodSelector.MatchLabels["app.kubernetes.io/name"])
+			assert.Equal(t, []networkingv1.PolicyType{networkingv1.PolicyTypeIngress}, policy.Spec.PolicyTypes)
+			require.NotEmpty(t, policy.Spec.Ingress)
+			for i, rule := range policy.Spec.Ingress {
+				assert.NotEmpty(t, rule.Ports, "ingress rule %d must be port-scoped", i)
+			}
+
+			healthRule := networkPolicyRuleForPort(t, policy, 8081)
+			assert.Empty(t, healthRule.From, "health rule must not add source peers")
+
+			metricsRules := networkPolicyRulesForPort(policy, 8443)
+			require.Len(t, metricsRules, 1, "metrics must have exactly one restricted rule")
+			require.Len(t, metricsRules[0].From, 4, "metrics rule must have exactly four namespace peers")
+			assert.ElementsMatch(t, []string{
+				"openshift-monitoring",
+				"openshift-user-workload-monitoring",
+				"redhat-ods-monitoring",
+				"opendatahub-monitoring",
+			}, networkPolicyPeerNamespaces(metricsRules[0]))
+
+			webhookRules := networkPolicyRulesForPort(policy, 9443)
+			if tc.wantWebhook {
+				require.Len(t, webhookRules, 1)
+				assert.Empty(t, webhookRules[0].From, "webhook rule must not add source peers")
+			} else {
+				assert.Empty(t, webhookRules, "default overlay must not admit webhook traffic")
+			}
+		})
+	}
+}
+
+func initContainerByName(t *testing.T, containers []corev1.Container, name string) corev1.Container {
+	t.Helper()
+	for _, container := range containers {
+		if container.Name == name {
+			return container
+		}
+	}
+	require.FailNow(t, "init container not found", name)
+	return corev1.Container{}
+}
+
+func assertReadOnlyRoot(t *testing.T, name string, container corev1.Container) {
+	t.Helper()
+	require.NotNil(t, container.SecurityContext, "%s securityContext", name)
+	require.NotNil(t, container.SecurityContext.ReadOnlyRootFilesystem, "%s readOnlyRootFilesystem", name)
+	assert.True(t, *container.SecurityContext.ReadOnlyRootFilesystem, "%s readOnlyRootFilesystem", name)
+}
+
+func hasVolumeMount(mounts []corev1.VolumeMount, name, path string) bool {
+	for _, mount := range mounts {
+		if mount.Name == name && mount.MountPath == path {
+			return true
+		}
+	}
+	return false
+}
+
+func networkPolicyBySuffix(t *testing.T, policies []networkingv1.NetworkPolicy, suffix string) networkingv1.NetworkPolicy {
+	t.Helper()
+	var found []networkingv1.NetworkPolicy
+	for _, policy := range policies {
+		if strings.HasSuffix(policy.Name, suffix) {
+			found = append(found, policy)
+		}
+	}
+	require.Len(t, found, 1, "NetworkPolicy named *%s", suffix)
+	return found[0]
+}
+
+func networkPolicyRuleForPort(t *testing.T, policy networkingv1.NetworkPolicy, port int32) networkingv1.NetworkPolicyIngressRule {
+	t.Helper()
+	rules := networkPolicyRulesForPort(policy, port)
+	require.Len(t, rules, 1, "ingress rule for port %d", port)
+	return rules[0]
+}
+
+func networkPolicyRulesForPort(policy networkingv1.NetworkPolicy, port int32) []networkingv1.NetworkPolicyIngressRule {
+	var rules []networkingv1.NetworkPolicyIngressRule
+	for _, rule := range policy.Spec.Ingress {
+		for _, candidate := range rule.Ports {
+			if candidate.Port != nil && candidate.Port.IntVal == port && (candidate.Protocol == nil || *candidate.Protocol == corev1.ProtocolTCP) {
+				rules = append(rules, rule)
+				break
+			}
+		}
+	}
+	return rules
+}
+
+func networkPolicyPeerNamespaces(rule networkingv1.NetworkPolicyIngressRule) []string {
+	var namespaces []string
+	for _, peer := range rule.From {
+		if peer.NamespaceSelector != nil && len(peer.NamespaceSelector.MatchExpressions) == 0 {
+			if name := peer.NamespaceSelector.MatchLabels["kubernetes.io/metadata.name"]; name != "" {
+				namespaces = append(namespaces, name)
+			}
+		}
+	}
+	return namespaces
 }
 
 // dashboardVWCs returns the rendered dashboard webhook configurations, whatever

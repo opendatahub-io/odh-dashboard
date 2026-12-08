@@ -35,9 +35,8 @@ import { fireFormTrackingEvent } from '#~/concepts/analyticsTracking/segmentIOUt
 import { PipelineRunExperimentsContext } from '#~/pages/pipelines/global/runs/PipelineRunExperimentsContext';
 import RestoreRunWithArchivedExperimentModal from '#~/pages/pipelines/global/runs/RestoreRunWithArchivedExperimentModal';
 import useMlflowExperiments from '#~/concepts/mlflow/hooks/useMlflowExperiments';
-import { useMlmdContextsByType } from '#~/concepts/pipelines/apiHooks/mlmd/useMlmdContextsByType';
-import { MlmdContextTypes } from '#~/concepts/pipelines/apiHooks/mlmd/types';
 import { useNestedMlflowRuns } from '#~/concepts/pipelines/apiHooks/useNestedMlflowRuns';
+import { CompareRunArtifactsAlert } from '#~/concepts/pipelines/content/compareRuns/metricsSection/CompareRunArtifactsAlert';
 import { CustomMetricsColumnsModal } from './CustomMetricsColumnsModal';
 import { UnavailableMetricValue } from './UnavailableMetricValue';
 import { useMetricColumns } from './useMetricColumns';
@@ -85,14 +84,15 @@ const PipelineRunTable: React.FC<PipelineRunTableProps> = ({
     workspace: isMlflowAvailable ? namespace : '',
   });
   const { onClearFilters, ...filterToolbarProps } = usePipelineFilterSearchParams(setFilter);
-  // Metric columns still read MLMD contexts. Nested MLflow ids come from ListTasks.
-  const [contexts, , contextsError] = useMlmdContextsByType(MlmdContextTypes.RUN);
   const {
     metricsColumnNames,
     runs: runsWithMetrics,
     runArtifactsError,
     runArtifactsLoaded,
-  } = useMetricColumns(runWithoutMetrics, contexts, experiment?.experiment_id);
+    failedRunIds = [],
+    partialRunIds = [],
+    refreshRunArtifacts,
+  } = useMetricColumns(runWithoutMetrics, experiment?.experiment_id);
   const { data: nestedRunsByRunId } = useNestedMlflowRuns(
     isMlflowAvailable ? runWithoutMetrics : emptyRuns,
     isMlflowAvailable,
@@ -289,6 +289,12 @@ const PipelineRunTable: React.FC<PipelineRunTableProps> = ({
 
   return (
     <>
+      <CompareRunArtifactsAlert
+        runs={runWithoutMetrics}
+        failedRunIds={failedRunIds}
+        partialRunIds={partialRunIds}
+        onRetry={refreshRunArtifacts}
+      />
       <TableBase
         {...checkboxTableProps}
         hasStickyColumns
@@ -361,7 +367,7 @@ const PipelineRunTable: React.FC<PipelineRunTableProps> = ({
             nestedMlflowRuns={nestedRunsByRunId[run.run_id]}
             customCells={visibleMetricsColumnNames.map((metricName: string) => (
               <Td key={metricName} dataLabel={metricName}>
-                {!runArtifactsLoaded && !runArtifactsError && !contextsError ? (
+                {!runArtifactsLoaded && !runArtifactsError ? (
                   <Skeleton />
                 ) : (
                   run.metrics.find((metric) => metric.name === metricName)?.value ?? (

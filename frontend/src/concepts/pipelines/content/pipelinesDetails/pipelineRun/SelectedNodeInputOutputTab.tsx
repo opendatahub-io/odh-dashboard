@@ -23,7 +23,7 @@ import {
   PipelineTaskKF,
 } from '#~/concepts/pipelines/kfTypes';
 import { NoValue } from '#~/components/NoValue';
-import { ExecutionDetailsPropertiesValueCode } from '#~/pages/pipelines/global/experiments/executions/details/ExecutionDetailsPropertiesValue';
+import TaskDetailsPropertiesValueCode from '#~/concepts/pipelines/content/pipelinesDetails/taskDetails/TaskDetailsPropertiesValueCode';
 import { usePipelinesAPI } from '#~/concepts/pipelines/context';
 import { artifactsDetailsRoute } from '#~/routes/pipelines/artifacts';
 
@@ -79,14 +79,14 @@ const formatParameterValue = (value: unknown): React.ReactNode => {
         return value;
       }
       if (typeof parsed === 'object') {
-        return <ExecutionDetailsPropertiesValueCode code={JSON.stringify(parsed, null, 2)} />;
+        return <TaskDetailsPropertiesValueCode code={JSON.stringify(parsed, null, 2)} />;
       }
     } catch {
       return value;
     }
     return value;
   }
-  return <ExecutionDetailsPropertiesValueCode code={JSON.stringify(value, null, 2)} />;
+  return <TaskDetailsPropertiesValueCode code={JSON.stringify(value, null, 2)} />;
 };
 
 const parameterItems = (parameters: IOParameterKF[] | undefined) =>

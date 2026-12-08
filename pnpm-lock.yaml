@@ -3569,6 +3569,9 @@ importers:
 
   packages/data-registry:
     dependencies:
+      '@odh-dashboard/data-connect-hub':
+        specifier: workspace:*
+        version: link:../data-connect-hub
       '@odh-dashboard/internal':
         specifier: workspace:*
         version: link:../../frontend/src
@@ -3600,9 +3603,18 @@ importers:
       '@odh-dashboard/analytics':
         specifier: workspace:*
         version: link:../../analytics
+      '@odh-dashboard/plugin-core':
+        specifier: workspace:*
+        version: link:../../plugin-core
+      '@odh-dashboard/ui-core':
+        specifier: workspace:*
+        version: link:../../ui-core
       '@patternfly/patternfly':
         specifier: 6.7.0
         version: 6.7.0
+      '@patternfly/react-component-groups':
+        specifier: ~6.7.0
+        version: 6.7.0(@patternfly/react-drag-drop@6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-core':
         specifier: 6.7.0
         version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)

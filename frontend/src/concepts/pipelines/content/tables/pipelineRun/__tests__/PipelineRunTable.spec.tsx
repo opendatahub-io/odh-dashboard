@@ -12,6 +12,7 @@ import {
   setupMlflowMocks,
 } from '#~/concepts/pipelines/content/tables/__tests__/pipelineRunTableTestUtils';
 import { useNestedMlflowRuns } from '#~/concepts/pipelines/apiHooks/useNestedMlflowRuns';
+import { useMetricColumns } from '#~/concepts/pipelines/content/tables/pipelineRun/useMetricColumns';
 
 jest.mock('#~/concepts/mlflow/hooks/useIsMlflowPipelinesAvailable');
 jest.mock('#~/concepts/mlflow/hooks/useMlflowExperiments');
@@ -282,6 +283,36 @@ describe('PipelineRunTable', () => {
       }
 
       expect(screen.getByTestId('compare-runs-button')).toHaveAttribute('aria-disabled', 'true');
+    });
+  });
+
+  describe('metric load warning', () => {
+    it('should name a run whose metrics failed to load and retry', async () => {
+      const refresh = jest.fn();
+      const failedRun = buildMockRunKF({ run_id: 'run-b', display_name: 'Run B' });
+      const mockedColumns = jest.mocked(useMetricColumns);
+      const original = mockedColumns.getMockImplementation();
+      mockedColumns.mockImplementation(() => ({
+        runs: [{ ...failedRun, metrics: [] }],
+        metricsColumnNames: [],
+        runArtifactsLoaded: true,
+        runArtifactsError: undefined,
+        failedRunIds: ['run-b'],
+        partialRunIds: [],
+        refreshRunArtifacts: refresh,
+      }));
+
+      renderTable({ runs: [failedRun], totalSize: 1 });
+
+      expect(screen.getByTestId('compare-run-artifacts-alert')).toHaveTextContent(
+        'Metrics could not be loaded for Run B.',
+      );
+      await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+      expect(refresh).toHaveBeenCalledTimes(1);
+
+      if (original) {
+        mockedColumns.mockImplementation(original);
+      }
     });
   });
 });
