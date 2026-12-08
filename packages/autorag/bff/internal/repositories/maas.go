@@ -27,6 +27,8 @@ var (
 	ErrMaaSSecretCollision          = errors.New("generated MaaS Secret name is already in use")
 	ErrMaaSGeneratedSecretManual    = errors.New("generated MaaS Secret requires a subscription selector")
 	ErrMaaSLifecycleRecoveryPending = errors.New("MaaS subscription lifecycle recovery is pending")
+	ErrMaaSKeySearchBudgetExceeded  = errors.New("MaaS API-key search exceeded its safety budget")
+	ErrMaaSKeySearchInvalidPage     = errors.New("MaaS API-key search returned invalid pagination")
 	errMaaSKeyNotFound              = errors.New("no matching MaaS key found")
 )
 
@@ -96,6 +98,7 @@ func newMaaSRepository(
 		logger:          logger,
 		gatewayResolver: gatewayResolver,
 		rotationLocks:   make(map[string]*rotationLock),
+		keySearchSlots:  make(chan struct{}, maxConcurrentKeySearches),
 	}
 	repository.connection.listSubscriptions = repository.ListSubscriptions
 	return repository
@@ -620,55 +623,97 @@ func (r *SubscriptionMaaSService) generatedKeyIsActive(
 	secret *v1.Secret,
 ) (bool, error) {
 	keyID := strings.TrimSpace(secret.Annotations[maasKeyIDAnnotation])
-	keys, err := r.searchMaaSAPIKeys(ctx, models.MaaSAPIKeySearchRequest{
+	active := false
+	err := r.visitMaaSAPIKeyPages(ctx, models.MaaSAPIKeySearchRequest{
 		Filters: &models.MaaSAPIKeySearchFilters{
 			Username:     principal,
 			Subscription: subscriptionName,
 			Status:       []string{"active"},
 		},
 		Pagination: &models.MaaSAPIKeySearchPagination{Limit: maasKeySearchPageSize},
+	}, func(keys []models.MaaSAPIKeyMetadata) bool {
+		for _, key := range keys {
+			if strings.TrimSpace(key.ID) == keyID &&
+				strings.EqualFold(strings.TrimSpace(key.Status), "active") {
+				active = true
+				return true
+			}
+		}
+		return false
 	})
 	if err != nil {
 		return false, err
 	}
-	for _, key := range keys {
-		if strings.TrimSpace(key.ID) == keyID &&
-			strings.EqualFold(strings.TrimSpace(key.Status), "active") {
-			return true, nil
-		}
-	}
-	return false, nil
+	return active, nil
 }
 
-func (r *SubscriptionMaaSService) searchMaaSAPIKeys(
+type maaSAPIKeyPageVisitor func([]models.MaaSAPIKeyMetadata) bool
+
+// visitMaaSAPIKeyPages bounds both the number and duration of upstream search
+// requests. The visitor lets callers stop once they have enough information,
+// so a found key or an ambiguous reconciliation result never scans the rest
+// of the catalog or accumulates every page in memory.
+func (r *SubscriptionMaaSService) visitMaaSAPIKeyPages(
 	ctx context.Context,
 	request models.MaaSAPIKeySearchRequest,
-) ([]models.MaaSAPIKeyMetadata, error) {
+	visitor maaSAPIKeyPageVisitor,
+) error {
+	searchCtx, cancel := context.WithTimeout(ctx, maasKeySearchTimeout)
+	defer cancel()
+
+	if err := searchCtx.Err(); err != nil {
+		return err
+	}
+	if r.keySearchSlots == nil {
+		return fmt.Errorf("%w: search limiter is not configured", ErrMaaSKeySearchBudgetExceeded)
+	}
+	select {
+	case r.keySearchSlots <- struct{}{}:
+		defer func() { <-r.keySearchSlots }()
+	case <-searchCtx.Done():
+		return fmt.Errorf("%w: waiting for a search slot: %v", ErrMaaSKeySearchBudgetExceeded, searchCtx.Err())
+	}
+
 	pagination := models.MaaSAPIKeySearchPagination{Limit: maasKeySearchPageSize}
 	if request.Pagination != nil {
 		pagination = *request.Pagination
-		if pagination.Limit <= 0 {
+		if pagination.Limit <= 0 || pagination.Limit > maasKeySearchPageSize {
 			pagination.Limit = maasKeySearchPageSize
 		}
 	}
+	if pagination.Offset < 0 {
+		pagination.Offset = 0
+	}
 
-	var keys []models.MaaSAPIKeyMetadata
 	for page := 0; page < maxMaaSKeySearchPages; page++ {
 		pageRequest := request
 		pagePagination := pagination
 		pagePagination.Offset = pagination.Offset + page*pagination.Limit
 		pageRequest.Pagination = &pagePagination
 
-		result, err := r.maasBFFClient.SearchAPIKeys(ctx, pageRequest)
+		result, err := r.maasBFFClient.SearchAPIKeys(searchCtx, pageRequest)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		keys = append(keys, result.Keys...)
+		if result.HasMore && len(result.Keys) == 0 {
+			return fmt.Errorf(
+				"%w: page at offset %d was empty but reported more results",
+				ErrMaaSKeySearchInvalidPage,
+				pagePagination.Offset,
+			)
+		}
+		if visitor(result.Keys) {
+			return nil
+		}
 		if !result.HasMore {
-			return keys, nil
+			return nil
 		}
 	}
-	return nil, fmt.Errorf("MaaS API-key search exceeded maximum pagination pages (%d)", maxMaaSKeySearchPages)
+	return fmt.Errorf(
+		"%w: maximum pagination pages (%d)",
+		ErrMaaSKeySearchBudgetExceeded,
+		maxMaaSKeySearchPages,
+	)
 }
 
 // ValidateManualSecret prevents the manual selector from bypassing the
@@ -725,22 +770,27 @@ func (r *SubscriptionMaaSService) reconcileCreatedKey(
 	subscriptionName,
 	keyName string,
 ) error {
-	keys, err := r.searchMaaSAPIKeys(ctx, models.MaaSAPIKeySearchRequest{
+	matches := 0
+	err := r.visitMaaSAPIKeyPages(ctx, models.MaaSAPIKeySearchRequest{
 		Filters: &models.MaaSAPIKeySearchFilters{
 			Username:     principal,
 			Subscription: subscriptionName,
 			Status:       []string{"active"},
 		},
 		Pagination: &models.MaaSAPIKeySearchPagination{Limit: maasKeySearchPageSize},
+	}, func(keys []models.MaaSAPIKeyMetadata) bool {
+		for _, key := range keys {
+			if key.Name == keyName {
+				matches++
+				if matches > 1 {
+					return true
+				}
+			}
+		}
+		return false
 	})
 	if err != nil {
 		return err
-	}
-	matches := 0
-	for _, key := range keys {
-		if key.Name == keyName {
-			matches++
-		}
 	}
 	if matches > 1 {
 		return fmt.Errorf("multiple active keys found for deterministic name %q", keyName)

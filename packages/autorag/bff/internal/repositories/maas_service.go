@@ -46,13 +46,19 @@ type SubscriptionMaaSService struct {
 	listSubscriptions func(context.Context, string) ([]models.MaaSSubscription, error)
 	rotationMu        sync.Mutex
 	rotationLocks     map[string]*rotationLock
+	keySearchSlots    chan struct{}
 }
 
 const (
-	maasKeyExpiration       = "24h"
-	maasKeyRunway           = 12 * time.Hour
-	maasKeySearchPageSize   = 100
-	maxMaaSKeySearchPages   = 100
-	maasPrincipalAnnotation = "autorag.opendatahub.io/maas-principal"
-	maasExpiresAtAnnotation = "autorag.opendatahub.io/maas-expires-at"
+	// Key metadata reconciliation is intentionally bounded: the user-requested
+	// hardening prevents a malformed or unexpectedly large MaaS catalog from
+	// turning one run preparation into unbounded upstream work.
+	maasKeyExpiration        = "24h"
+	maasKeyRunway            = 12 * time.Hour
+	maasKeySearchPageSize    = 100
+	maxMaaSKeySearchPages    = 10 // 1,000 records maximum per reconciliation.
+	maasKeySearchTimeout     = 15 * time.Second
+	maxConcurrentKeySearches = 4
+	maasPrincipalAnnotation  = "autorag.opendatahub.io/maas-principal"
+	maasExpiresAtAnnotation  = "autorag.opendatahub.io/maas-expires-at"
 )

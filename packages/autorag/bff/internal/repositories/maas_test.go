@@ -256,7 +256,14 @@ func TestPrepareSubscriptionSecretReusesKeyFoundOnLaterSearchPage(t *testing.T) 
 		searchKeysResultFn: func(request models.MaaSAPIKeySearchRequest) (models.MaaSAPIKeySearchResult, error) {
 			offsets = append(offsets, request.Pagination.Offset)
 			if request.Pagination.Offset == 0 {
-				return models.MaaSAPIKeySearchResult{HasMore: true}, nil
+				firstPage := make([]models.MaaSAPIKeyMetadata, maasKeySearchPageSize)
+				for index := range firstPage {
+					firstPage[index] = models.MaaSAPIKeyMetadata{
+						ID:     "unrelated-key",
+						Status: "active",
+					}
+				}
+				return models.MaaSAPIKeySearchResult{Keys: firstPage, HasMore: true}, nil
 			}
 			return models.MaaSAPIKeySearchResult{
 				Keys: []models.MaaSAPIKeyMetadata{{ID: "later-page-key", Status: "active"}},
@@ -270,6 +277,116 @@ func TestPrepareSubscriptionSecretReusesKeyFoundOnLaterSearchPage(t *testing.T) 
 	assert.True(t, rotation.Reused)
 	assert.Equal(t, "later-page-key", rotation.KeyID)
 	assert.Equal(t, []int{0, maasKeySearchPageSize}, offsets)
+}
+
+func TestGeneratedKeyIsActiveStopsAfterFindingTheKey(t *testing.T) {
+	searchCalls := 0
+	repo := newSubscriptionRepository(t, &mockK8sService{}, &mockMaaSBFFClient{
+		searchKeysResultFn: func(models.MaaSAPIKeySearchRequest) (models.MaaSAPIKeySearchResult, error) {
+			searchCalls++
+			return models.MaaSAPIKeySearchResult{
+				Keys:    []models.MaaSAPIKeyMetadata{{ID: "target-key", Status: "active"}},
+				HasMore: true,
+			}, nil
+		},
+	})
+
+	active, err := repo.connection.generatedKeyIsActive(
+		subscriptionContext(),
+		"alice@example.com",
+		"enterprise",
+		&v1.Secret{ObjectMeta: metav1.ObjectMeta{
+			Annotations: map[string]string{maasKeyIDAnnotation: "target-key"},
+		}},
+	)
+	require.NoError(t, err)
+	assert.True(t, active)
+	assert.Equal(t, 1, searchCalls)
+}
+
+func TestReconcileCreatedKeyStopsAfterFindingAmbiguity(t *testing.T) {
+	searchCalls := 0
+	repo := newSubscriptionRepository(t, &mockK8sService{}, &mockMaaSBFFClient{
+		searchKeysResultFn: func(models.MaaSAPIKeySearchRequest) (models.MaaSAPIKeySearchResult, error) {
+			searchCalls++
+			return models.MaaSAPIKeySearchResult{
+				Keys: []models.MaaSAPIKeyMetadata{
+					{Name: "deterministic-name"},
+					{Name: "deterministic-name"},
+				},
+				HasMore: true,
+			}, nil
+		},
+	})
+
+	err := repo.connection.reconcileCreatedKey(
+		subscriptionContext(),
+		"alice@example.com",
+		"enterprise",
+		"deterministic-name",
+	)
+	require.Error(t, err)
+	assert.ErrorContains(t, err, "multiple active keys")
+	assert.Equal(t, 1, searchCalls)
+}
+
+func TestMaaSKeySearchRejectsEmptyPageWithMoreResults(t *testing.T) {
+	searchCalls := 0
+	repo := newSubscriptionRepository(t, &mockK8sService{}, &mockMaaSBFFClient{
+		searchKeysResultFn: func(models.MaaSAPIKeySearchRequest) (models.MaaSAPIKeySearchResult, error) {
+			searchCalls++
+			return models.MaaSAPIKeySearchResult{HasMore: true}, nil
+		},
+	})
+
+	err := repo.connection.visitMaaSAPIKeyPages(
+		context.Background(),
+		models.MaaSAPIKeySearchRequest{},
+		func([]models.MaaSAPIKeyMetadata) bool { return false },
+	)
+	require.ErrorIs(t, err, ErrMaaSKeySearchInvalidPage)
+	assert.Equal(t, 1, searchCalls)
+}
+
+func TestMaaSKeySearchStopsAtSafetyBudget(t *testing.T) {
+	searchCalls := 0
+	repo := newSubscriptionRepository(t, &mockK8sService{}, &mockMaaSBFFClient{
+		searchKeysResultFn: func(models.MaaSAPIKeySearchRequest) (models.MaaSAPIKeySearchResult, error) {
+			searchCalls++
+			return models.MaaSAPIKeySearchResult{
+				Keys:    []models.MaaSAPIKeyMetadata{{ID: "unrelated-key"}},
+				HasMore: true,
+			}, nil
+		},
+	})
+
+	err := repo.connection.visitMaaSAPIKeyPages(
+		context.Background(),
+		models.MaaSAPIKeySearchRequest{},
+		func([]models.MaaSAPIKeyMetadata) bool { return false },
+	)
+	require.ErrorIs(t, err, ErrMaaSKeySearchBudgetExceeded)
+	assert.Equal(t, maxMaaSKeySearchPages, searchCalls)
+}
+
+func TestMaaSKeySearchHonorsContextCancellation(t *testing.T) {
+	searchCalls := 0
+	repo := newSubscriptionRepository(t, &mockK8sService{}, &mockMaaSBFFClient{
+		searchKeysResultFn: func(models.MaaSAPIKeySearchRequest) (models.MaaSAPIKeySearchResult, error) {
+			searchCalls++
+			return models.MaaSAPIKeySearchResult{}, nil
+		},
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	err := repo.connection.visitMaaSAPIKeyPages(
+		ctx,
+		models.MaaSAPIKeySearchRequest{},
+		func([]models.MaaSAPIKeyMetadata) bool { return false },
+	)
+	require.ErrorIs(t, err, context.Canceled)
+	assert.Equal(t, 0, searchCalls)
 }
 
 func TestPrepareSubscriptionSecretRotatesOwnedSecretWhenMaaSKeyIsRevoked(t *testing.T) {
