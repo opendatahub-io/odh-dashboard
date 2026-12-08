@@ -53,8 +53,12 @@ export const useMetricColumns = (
   metricsColumnNames: string[];
   runArtifactsLoaded: boolean;
   runArtifactsError: Error | undefined;
+  failedRunIds: string[];
+  partialRunIds: string[];
+  refreshRunArtifacts: () => void;
 } => {
-  const [compareLoad, runArtifactsLoaded, runArtifactsError] = useCompareRunArtifacts(runs);
+  const [compareLoad, runArtifactsLoaded, runArtifactsError, refreshRunArtifacts] =
+    useCompareRunArtifacts(runs);
   const compareRuns = compareLoad.runs;
   const metricsNames = new Set<string>();
 
@@ -84,5 +88,10 @@ export const useMetricColumns = (
     metricsColumnNames,
     runArtifactsLoaded,
     runArtifactsError,
+    failedRunIds: compareLoad.failedRunIds,
+    partialRunIds: compareLoad.partialRunIds,
+    refreshRunArtifacts: () => {
+      void refreshRunArtifacts();
+    },
   };
 };

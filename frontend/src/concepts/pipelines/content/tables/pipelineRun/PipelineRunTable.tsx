@@ -38,6 +38,7 @@ import useMlflowExperiments from '#~/concepts/mlflow/hooks/useMlflowExperiments'
 import { useMlmdContextsByType } from '#~/concepts/pipelines/apiHooks/mlmd/useMlmdContextsByType';
 import { MlmdContextTypes } from '#~/concepts/pipelines/apiHooks/mlmd/types';
 import { useGetExecutionsByRuns } from '#~/concepts/pipelines/apiHooks/mlmd/useGetExecutionsByRuns';
+import { CompareRunArtifactsAlert } from '#~/concepts/pipelines/content/compareRuns/metricsSection/CompareRunArtifactsAlert';
 import { CustomMetricsColumnsModal } from './CustomMetricsColumnsModal';
 import { UnavailableMetricValue } from './UnavailableMetricValue';
 import { useMetricColumns } from './useMetricColumns';
@@ -97,6 +98,9 @@ const PipelineRunTable: React.FC<PipelineRunTableProps> = ({
     runs: runsWithMetrics,
     runArtifactsError,
     runArtifactsLoaded,
+    failedRunIds = [],
+    partialRunIds = [],
+    refreshRunArtifacts,
   } = useMetricColumns(runWithoutMetrics, experiment?.experiment_id);
   const [runExecutions, runExecutionsLoaded] = useGetExecutionsByRuns(
     isMlflowAvailable ? runWithoutMetrics : emptyRuns,
@@ -311,6 +315,12 @@ const PipelineRunTable: React.FC<PipelineRunTableProps> = ({
 
   return (
     <>
+      <CompareRunArtifactsAlert
+        runs={runWithoutMetrics}
+        failedRunIds={failedRunIds}
+        partialRunIds={partialRunIds}
+        onRetry={refreshRunArtifacts}
+      />
       <TableBase
         {...checkboxTableProps}
         hasStickyColumns

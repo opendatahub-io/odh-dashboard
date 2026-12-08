@@ -26,6 +26,7 @@ import { CompareRunArtifactsResult } from './types';
 const EMPTY_COMPARE_RUN_ARTIFACTS: CompareRunArtifactsResult = {
   runs: [],
   failedRunIds: [],
+  partialRunIds: [],
 };
 
 const isAbortReason = (opts: K8sAPIOptions, reason: unknown): boolean =>
@@ -55,7 +56,7 @@ export const loadCompareRunArtifacts = async (
 ): Promise<CompareRunArtifactsResult> => {
   const selected = runs.filter((run) => run.run_id.length > 0);
   if (selected.length === 0) {
-    return { runs: [], failedRunIds: [] };
+    return { runs: [], failedRunIds: [], partialRunIds: [] };
   }
 
   // One run's task list can fail without discarding the runs that loaded.
@@ -84,6 +85,7 @@ export const loadCompareRunArtifacts = async (
     runHasEmptyOutputGroup(item.tasks) ? [item.run.run_id] : [],
   );
   let links: ArtifactTaskKF[] = [];
+  let artifactTasksFailed = false;
   if (runIdsNeedingLinks.length > 0) {
     try {
       links = await listArtifactTasksForRuns(api, opts, runIdsNeedingLinks);
@@ -91,6 +93,7 @@ export const loadCompareRunArtifacts = async (
       if (isAbortReason(opts, error)) {
         throw error instanceof Error ? error : new Error('The operation was aborted.');
       }
+      artifactTasksFailed = true;
       links = [];
     }
   }
@@ -101,24 +104,51 @@ export const loadCompareRunArtifacts = async (
     ...new Set(loadedLists.flatMap((item) => linkedOutputArtifactIds(item.tasks, links))),
   ];
   const [loadedLinks, failedLinks] = await allSettledPromises<
-    { artifactId: string; artifact: ArtifactKF },
+    { artifactId: string; artifact?: ArtifactKF; failed: boolean },
     unknown
   >(
-    linkedIds.map(async (artifactId) => ({
-      artifactId,
-      artifact: await api.getArtifactResource(opts, artifactId),
-    })),
+    linkedIds.map(async (artifactId) => {
+      try {
+        return {
+          artifactId,
+          artifact: await api.getArtifactResource(opts, artifactId),
+          failed: false,
+        };
+      } catch (error) {
+        if (isAbortReason(opts, error)) {
+          throw error;
+        }
+        return { artifactId, failed: true };
+      }
+    }),
   );
-  loadedLinks.forEach((result) => {
-    artifactsById.set(result.value.artifactId, result.value.artifact);
-  });
   throwIfAborted(
     opts,
     failedLinks.map((failure) => failure.reason),
   );
+  const failedArtifactIds = new Set<string>();
+  loadedLinks.forEach((result) => {
+    if (result.value.failed || !result.value.artifact) {
+      failedArtifactIds.add(result.value.artifactId);
+      return;
+    }
+    artifactsById.set(result.value.artifactId, result.value.artifact);
+  });
+
+  const incompleteRunIds = new Set<string>(artifactTasksFailed ? runIdsNeedingLinks : []);
+  links.forEach((link) => {
+    if (failedArtifactIds.has(link.artifact_id)) {
+      incompleteRunIds.add(link.run_id);
+    }
+  });
+  const failedRunIdSet = new Set(failedRunIds);
+  const partialRunIds = selected.flatMap((run) =>
+    incompleteRunIds.has(run.run_id) && !failedRunIdSet.has(run.run_id) ? [run.run_id] : [],
+  );
 
   return {
     failedRunIds,
+    partialRunIds,
     runs: loadedLists.map((item) => ({
       run: item.run,
       artifacts: compareArtifactsFromTasks(

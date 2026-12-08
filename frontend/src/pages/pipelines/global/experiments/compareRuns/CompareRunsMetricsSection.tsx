@@ -1,6 +1,13 @@
 import React from 'react';
 import * as _ from 'lodash-es';
-import { ExpandableSection, Tab, TabContentBody, TabTitleText, Tabs } from '@patternfly/react-core';
+import {
+  ExpandableSection,
+  Stack,
+  Tab,
+  TabContentBody,
+  TabTitleText,
+  Tabs,
+} from '@patternfly/react-core';
 import { useCompareRuns } from '#~/concepts/pipelines/content/compareRuns/CompareRunsContext';
 import {
   MetricSectionTabLabels,
@@ -14,10 +21,11 @@ import ConfusionMatrixCompare from '#~/concepts/pipelines/content/compareRuns/me
 import MarkdownCompare from '#~/concepts/pipelines/content/compareRuns/metricsSection/markdown/MarkdownCompare';
 import useFetchMarkdownMaps from '#~/concepts/pipelines/content/compareRuns/metricsSection/markdown/useFetchMarkdownMaps';
 import { CompareRunArtifacts } from '#~/concepts/pipelines/content/compareRuns/metricsSection/types';
+import { CompareRunArtifactsAlert } from '#~/concepts/pipelines/content/compareRuns/metricsSection/CompareRunArtifactsAlert';
 
 export const CompareRunMetricsSection: React.FunctionComponent = () => {
   const { runs, selectedRuns } = useCompareRuns();
-  const [compareLoad, compareRunsLoaded] = useCompareRunArtifacts(runs);
+  const [compareLoad, compareRunsLoaded, , refreshCompareRuns] = useCompareRunArtifacts(runs);
   const compareRuns = compareLoad.runs;
   const [isSectionOpen, setIsSectionOpen] = React.useState(true);
   const [activeTabKey, setActiveTabKey] = React.useState<string | number>(
@@ -102,75 +110,85 @@ export const CompareRunMetricsSection: React.FunctionComponent = () => {
       isIndented
       data-testid="compare-runs-metrics-content"
     >
-      <Tabs activeKey={activeTabKey} onSelect={(_e, key) => setActiveTabKey(key)}>
-        <Tab
-          eventKey={MetricSectionTabLabels.SCALAR}
-          title={<TabTitleText>{MetricSectionTabLabels.SCALAR}</TabTitleText>}
-          data-testid="compare-runs-scalar-metrics-tab"
-        >
-          <TabContentBody hasPadding data-testid="compare-runs-scalar-metrics-tab-content">
-            <ScalarMetricTable
-              runArtifacts={scalarMetricsArtifactData}
-              isEmpty={isEmpty}
-              isLoaded={compareRunsLoaded}
-            />
-          </TabContentBody>
-        </Tab>
-        <Tab
-          eventKey={MetricSectionTabLabels.CONFUSION_MATRIX}
-          title={<TabTitleText>{MetricSectionTabLabels.CONFUSION_MATRIX}</TabTitleText>}
-          data-testid="compare-runs-confusion-matrix-tab"
-        >
-          <TabContentBody hasPadding data-testid="compare-runs-confusion-matrix-tab-content">
-            <ConfusionMatrixCompare
-              runArtifacts={confusionMatrixArtifactData}
-              isEmpty={isEmpty}
-              isLoaded={compareRunsLoaded}
-            />
-          </TabContentBody>
-        </Tab>
-        <Tab
-          eventKey={MetricSectionTabLabels.ROC_CURVE}
-          title={<TabTitleText>{MetricSectionTabLabels.ROC_CURVE}</TabTitleText>}
-          data-testid="compare-runs-roc-curve-tab"
-        >
-          <TabContentBody hasPadding data-testid="compare-runs-roc-curve-tab-content">
-            <RocCurveCompare
-              runArtifacts={rocCurveArtifactData}
-              isEmpty={isEmpty}
-              isLoaded={compareRunsLoaded}
-            />
-          </TabContentBody>
-        </Tab>
-        <Tab
-          eventKey={MetricSectionTabLabels.MARKDOWN}
-          title={<TabTitleText>{MetricSectionTabLabels.MARKDOWN}</TabTitleText>}
-          data-testid="compare-runs-markdown-tab"
-        >
-          <TabContentBody hasPadding data-testid="compare-runs-markdown-tab-content">
-            <MarkdownCompare
-              configMap={selectedMarkdownConfigMap}
-              runMap={selectedMarkdownRunMap}
-              isEmpty={isEmpty}
-              isLoaded={compareRunsLoaded && markdownLoaded}
-            />
-          </TabContentBody>
-        </Tab>
-        <Tab
-          eventKey={MetricSectionTabLabels.HTML}
-          title={<TabTitleText>{MetricSectionTabLabels.HTML}</TabTitleText>}
-          data-testid="compare-runs-html-tab"
-        >
-          <TabContentBody hasPadding data-testid="compare-runs-html-tab-content">
-            <MarkdownCompare
-              configMap={selectedHtmlConfigMap}
-              runMap={selectedHtmlRunMap}
-              isEmpty={isEmpty}
-              isLoaded={compareRunsLoaded && htmlLoaded}
-            />
-          </TabContentBody>
-        </Tab>
-      </Tabs>
+      <Stack hasGutter>
+        <CompareRunArtifactsAlert
+          runs={runs}
+          failedRunIds={compareRunsLoaded ? compareLoad.failedRunIds : []}
+          partialRunIds={compareRunsLoaded ? compareLoad.partialRunIds : []}
+          onRetry={() => {
+            void refreshCompareRuns();
+          }}
+        />
+        <Tabs activeKey={activeTabKey} onSelect={(_e, key) => setActiveTabKey(key)}>
+          <Tab
+            eventKey={MetricSectionTabLabels.SCALAR}
+            title={<TabTitleText>{MetricSectionTabLabels.SCALAR}</TabTitleText>}
+            data-testid="compare-runs-scalar-metrics-tab"
+          >
+            <TabContentBody hasPadding data-testid="compare-runs-scalar-metrics-tab-content">
+              <ScalarMetricTable
+                runArtifacts={scalarMetricsArtifactData}
+                isEmpty={isEmpty}
+                isLoaded={compareRunsLoaded}
+              />
+            </TabContentBody>
+          </Tab>
+          <Tab
+            eventKey={MetricSectionTabLabels.CONFUSION_MATRIX}
+            title={<TabTitleText>{MetricSectionTabLabels.CONFUSION_MATRIX}</TabTitleText>}
+            data-testid="compare-runs-confusion-matrix-tab"
+          >
+            <TabContentBody hasPadding data-testid="compare-runs-confusion-matrix-tab-content">
+              <ConfusionMatrixCompare
+                runArtifacts={confusionMatrixArtifactData}
+                isEmpty={isEmpty}
+                isLoaded={compareRunsLoaded}
+              />
+            </TabContentBody>
+          </Tab>
+          <Tab
+            eventKey={MetricSectionTabLabels.ROC_CURVE}
+            title={<TabTitleText>{MetricSectionTabLabels.ROC_CURVE}</TabTitleText>}
+            data-testid="compare-runs-roc-curve-tab"
+          >
+            <TabContentBody hasPadding data-testid="compare-runs-roc-curve-tab-content">
+              <RocCurveCompare
+                runArtifacts={rocCurveArtifactData}
+                isEmpty={isEmpty}
+                isLoaded={compareRunsLoaded}
+              />
+            </TabContentBody>
+          </Tab>
+          <Tab
+            eventKey={MetricSectionTabLabels.MARKDOWN}
+            title={<TabTitleText>{MetricSectionTabLabels.MARKDOWN}</TabTitleText>}
+            data-testid="compare-runs-markdown-tab"
+          >
+            <TabContentBody hasPadding data-testid="compare-runs-markdown-tab-content">
+              <MarkdownCompare
+                configMap={selectedMarkdownConfigMap}
+                runMap={selectedMarkdownRunMap}
+                isEmpty={isEmpty}
+                isLoaded={compareRunsLoaded && markdownLoaded}
+              />
+            </TabContentBody>
+          </Tab>
+          <Tab
+            eventKey={MetricSectionTabLabels.HTML}
+            title={<TabTitleText>{MetricSectionTabLabels.HTML}</TabTitleText>}
+            data-testid="compare-runs-html-tab"
+          >
+            <TabContentBody hasPadding data-testid="compare-runs-html-tab-content">
+              <MarkdownCompare
+                configMap={selectedHtmlConfigMap}
+                runMap={selectedHtmlRunMap}
+                isEmpty={isEmpty}
+                isLoaded={compareRunsLoaded && htmlLoaded}
+              />
+            </TabContentBody>
+          </Tab>
+        </Tabs>
+      </Stack>
     </ExpandableSection>
   );
 };

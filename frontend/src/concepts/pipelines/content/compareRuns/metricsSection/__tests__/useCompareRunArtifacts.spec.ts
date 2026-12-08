@@ -34,7 +34,9 @@ describe('useCompareRunArtifacts', () => {
 
   it('should not call the APIs when no runs are selected', () => {
     const renderResult = testHook(useCompareRunArtifacts)([]);
-    expect(renderResult).hookToStrictEqual(standardUseFetchState({ runs: [], failedRunIds: [] }));
+    expect(renderResult).hookToStrictEqual(
+      standardUseFetchState({ runs: [], failedRunIds: [], partialRunIds: [] }),
+    );
     expect(mockListTasks).not.toHaveBeenCalled();
     expect(mockListArtifactTasks).not.toHaveBeenCalled();
     expect(mockGetArtifactResource).not.toHaveBeenCalled();
@@ -80,6 +82,7 @@ describe('useCompareRunArtifacts', () => {
       'run-b',
     ]);
     expect(renderResult.result.current[0].failedRunIds).toEqual([]);
+    expect(renderResult.result.current[0].partialRunIds).toEqual([]);
     expect(renderResult.result.current[0].runs[0]?.artifacts[0]?.artifact.metadata?.accuracy).toBe(
       0.91,
     );
@@ -218,6 +221,8 @@ describe('useCompareRunArtifacts', () => {
         (artifact) => artifact.artifact.artifact_id,
       ),
     ).toEqual(['accuracy-id', 'md-uuid']);
+    expect(renderResult.result.current[0].failedRunIds).toEqual([]);
+    expect(renderResult.result.current[0].partialRunIds).toEqual(['run-a']);
   });
 
   it('should rethrow an aborted linked artifact request', async () => {
@@ -420,6 +425,7 @@ describe('useCompareRunArtifacts', () => {
 
     expect(renderResult.result.current[2]).toBeUndefined();
     expect(renderResult.result.current[0].failedRunIds).toEqual(['run-b']);
+    expect(renderResult.result.current[0].partialRunIds).toEqual([]);
     expect(renderResult.result.current[0].runs.map((item) => item.run.run_id)).toEqual(['run-a']);
     expect(renderResult.result.current[0].runs[0]?.artifacts[0]?.artifact.metadata?.accuracy).toBe(
       0.91,
@@ -465,9 +471,77 @@ describe('useCompareRunArtifacts', () => {
 
     expect(renderResult.result.current[2]).toBeUndefined();
     expect(renderResult.result.current[0].failedRunIds).toEqual([]);
+    expect(renderResult.result.current[0].partialRunIds).toEqual(['run-a']);
     expect(mockGetArtifactResource).not.toHaveBeenCalled();
     expect(renderResult.result.current[0].runs[0]?.artifacts[0]?.artifact.artifact_id).toBe(
       'accuracy-id',
     );
+  });
+
+  it('should name only the run whose linked artifact failed', async () => {
+    mockListTasks.mockImplementation((_opts: unknown, runId: string) =>
+      Promise.resolve({
+        tasks: [
+          {
+            name: 'write',
+            task_id: `${runId}-task`,
+            run_id: runId,
+            outputs: {
+              artifacts: [{ type: IOTypeKF.OUTPUT, artifact_key: 'html', artifacts: [] }],
+            },
+          },
+        ],
+      }),
+    );
+    mockListArtifactTasks.mockResolvedValue({
+      artifact_tasks: [
+        {
+          artifact_id: 'html-a',
+          run_id: 'run-a',
+          task_id: 'run-a-task',
+          type: IOTypeKF.OUTPUT,
+          key: 'html',
+        },
+        {
+          artifact_id: 'html-b',
+          run_id: 'run-b',
+          task_id: 'run-b-task',
+          type: IOTypeKF.OUTPUT,
+          key: 'html',
+        },
+      ],
+    });
+    mockGetArtifactResource.mockImplementation((_opts: unknown, artifactId: string) => {
+      if (artifactId === 'html-b') {
+        return Promise.reject(new Error('storage unavailable'));
+      }
+      return Promise.resolve({
+        artifact_id: artifactId,
+        name: 'page',
+        type: PipelineArtifactTypeKF.HTML,
+        uri: 's3://bucket/page',
+      });
+    });
+
+    const renderResult = testHook(useCompareRunArtifacts)([run('run-a'), run('run-b')]);
+    await renderResult.waitForNextUpdate();
+
+    expect(mockListArtifactTasks).toHaveBeenCalledWith(expect.anything(), {
+      runIds: ['run-a', 'run-b'],
+      pageSize: 100,
+      pageToken: undefined,
+    });
+    expect(renderResult.result.current[2]).toBeUndefined();
+    expect(renderResult.result.current[0].failedRunIds).toEqual([]);
+    expect(renderResult.result.current[0].partialRunIds).toEqual(['run-b']);
+    expect(
+      renderResult.result.current[0].runs.map((item) => [
+        item.run.run_id,
+        item.artifacts.map((artifact) => artifact.artifact.artifact_id),
+      ]),
+    ).toEqual([
+      ['run-a', ['html-a']],
+      ['run-b', []],
+    ]);
   });
 });

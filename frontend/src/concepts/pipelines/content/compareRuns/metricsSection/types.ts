@@ -14,8 +14,13 @@ export type CompareRunArtifacts = {
   artifacts: CompareArtifact[];
 };
 
-/** Loaded compare metrics. Runs whose task list failed are named and omitted from `runs`. */
+/**
+ * Loaded compare metrics.
+ * `failedRunIds` are runs whose task list failed; they are omitted from `runs`.
+ * `partialRunIds` are runs that loaded, but an artifact link or artifact fetch failed.
+ */
 export type CompareRunArtifactsResult = {
   runs: CompareRunArtifacts[];
   failedRunIds: string[];
+  partialRunIds: string[];
 };
