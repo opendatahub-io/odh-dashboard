@@ -1239,6 +1239,7 @@ export type AutomlTestData = {
   runName: string;
   runDescription: string;
   trainingDataFile: string;
+  validationDataFile?: string;
   taskType: 'binary' | 'multiclass' | 'regression' | 'timeseries';
   awsBucket: 'BUCKET_2' | 'BUCKET_3';
   // AutoGluon preset ('speed' or 'balanced')

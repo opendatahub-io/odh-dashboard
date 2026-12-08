@@ -12,7 +12,8 @@ import type { AutomlTestData } from '../types';
  *
  * Handles: login, wait for DSPA + managed pipelines, navigate to experiments
  * page, click create run, fill name/description, select S3 connection, upload
- * CSV file, and verify/select the file via the file explorer.
+ * CSV file, and verify/select the file via the file explorer. When
+ * validationDataFile is provided, also select separate datasets and upload it.
  *
  * After this, configure task-specific options (task type, columns, preset, etc.)
  * then call `submitAutomlRun()`.
@@ -42,6 +43,7 @@ export const configureAutomlRun = (
   automlConfigurePage.findConfigureStepSubtitle().should('contain.text', testData.runName);
 
   cy.step('Select S3 connection');
+  automlConfigurePage.findAutoSplitRadio().should('be.checked');
   automlConfigurePage.findSecretSelector().click();
   automlConfigurePage.findSecretSelector().type(testData.secretName);
   automlConfigurePage.findSelectOption(new RegExp(testData.secretName, 'i')).click();
@@ -58,6 +60,7 @@ export const configureAutomlRun = (
 
   cy.step('Wait for upload to complete');
   automlConfigurePage.findUploadedFileCell(60000).should('be.visible');
+  automlConfigurePage.findUploadSpinner().should('not.exist');
 
   cy.step('Verify uploaded file is browsable in file explorer and select it');
   automlConfigurePage.findSelectFileToggle().find('button').click();
@@ -67,6 +70,32 @@ export const configureAutomlRun = (
   automlConfigurePage.findFileExplorerTable().contains('td', uploadFileName).should('be.visible');
   automlConfigurePage.findFileExplorerTable().contains('td', uploadFileName).click();
   automlConfigurePage.findFileExplorerSelectBtn().click();
+
+  if (testData.validationDataFile) {
+    cy.step('Use separate training and validation datasets');
+    automlConfigurePage.findSeparateDatasetsRadio().click();
+    automlConfigurePage.findTrainingAccordion().should('contain.text', uploadFileName);
+    automlConfigurePage.findDatasetSelectionCount().should('have.text', '1 of 2 datasets selected');
+    automlConfigurePage.findCreateRunButton().should('be.disabled');
+    automlConfigurePage.findTargetColumnSelect().should('not.exist');
+
+    cy.step('Upload a different CSV file for validation');
+    const validationFileName = `${testData.validationDataFile.replace('.csv', '')}-${uuid}.csv`;
+    automlConfigurePage.findTestAccordion().click();
+    automlConfigurePage.findValidationUploadToggle().click();
+    automlConfigurePage.findValidationUploadInput().selectFile(
+      {
+        contents: `resources/automl/${testData.validationDataFile}`,
+        fileName: validationFileName,
+      },
+      { force: true },
+    );
+    automlConfigurePage.findTestAccordion(60000).should('contain.text', validationFileName);
+    automlConfigurePage.findValidationUploadSpinner().should('not.exist');
+    automlConfigurePage.findDatasetSamplingSuccess('training').should('exist');
+    automlConfigurePage.findDatasetSamplingSuccess('test').should('exist');
+    automlConfigurePage.findDatasetSelectionCount().should('have.text', '2 of 2 datasets selected');
+  }
 };
 
 /**
