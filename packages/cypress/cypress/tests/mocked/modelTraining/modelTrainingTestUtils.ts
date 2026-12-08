@@ -30,7 +30,6 @@ export const projectDisplayName = 'Test Model Training Project';
 
 export const modelTrainingTestIds = {
   allProjectsBanner: 'training-jobs-all-projects-banner',
-  exitAllProjectsView: 'training-jobs-exit-all-projects',
   viewAcrossAllProjects: 'training-jobs-view-all-projects',
 } as const;
 
@@ -543,7 +542,7 @@ export const initIntercepts = ({
         ns: '',
       },
       mockK8sResourceList(mockAllProjectsTrainJobs),
-    );
+    ).as('allProjectsTrainJobs');
 
     cy.interceptK8sList(
       {
@@ -551,6 +550,6 @@ export const initIntercepts = ({
         ns: '',
       },
       mockK8sResourceList(mockAllProjectsRayJobs),
-    );
+    ).as('allProjectsRayJobs');
   }
 };

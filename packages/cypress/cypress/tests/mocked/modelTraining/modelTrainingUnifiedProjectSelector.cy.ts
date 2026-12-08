@@ -10,41 +10,64 @@ import {
 } from './modelTrainingTestUtils';
 import { asClusterAdminUser, asProjectEditUser } from '../../../utils/mockUsers';
 import { modelTrainingGlobal } from '../../../pages/modelTraining';
-import { tablePagination } from '../../../pages/components/Pagination';
 
 describe('Model Training unified project selector', () => {
   beforeEach(() => {
     asClusterAdminUser();
   });
 
-  it('should allow an admin to view all training jobs when the flag is enabled', () => {
+  it('should keep an admin on the selected project when the flag is enabled', () => {
     initIntercepts({ allProjects: true });
     modelTrainingGlobal.visit(projectName, false, ['unifiedProjectSelector=true']);
     cy.testA11y();
 
-    modelTrainingGlobal.findViewAcrossAllProjectsLink().should('be.visible').click();
-    cy.location('pathname').should('eq', '/develop-train/training-jobs');
-    cy.location('search').should('eq', '?allProjects=true');
-    cy.testA11y();
+    modelTrainingGlobal
+      .findTrainingJobTable()
+      .should('contain.text', mockTrainJobs[0].metadata.name)
+      .and('contain.text', mockRayJobs[0].metadata.name)
+      .and('not.contain.text', mockAllProjectsTrainJobs.at(-1)?.metadata.name ?? '')
+      .and('not.contain.text', mockAllProjectsRayJobs.at(-1)?.metadata.name ?? '');
+    modelTrainingGlobal.findViewAcrossAllProjectsLink().should('not.exist');
+    modelTrainingGlobal.findAllProjectsBanner().should('not.exist');
+    cy.location('pathname').should('eq', `/develop-train/training-jobs/${projectName}`);
+    cy.get('@allProjectsTrainJobs.all').should('have.length', 0);
+    cy.get('@allProjectsRayJobs.all').should('have.length', 0);
+  });
 
-    modelTrainingGlobal
-      .findAllProjectsBanner()
-      .should('be.visible')
-      .and('contain.text', "You're viewing jobs across every project you have access to.");
-    tablePagination.top.selectToggleOption('20 per page');
+  it('should redirect a legacy allProjects URL to the selected project for an admin', () => {
+    initIntercepts({ allProjects: true });
+    modelTrainingGlobal.visit(projectName, false, ['unifiedProjectSelector=true']);
     modelTrainingGlobal.findTrainingJobTable().should('be.visible');
+
+    cy.visitWithLogin(
+      '/develop-train/training-jobs?allProjects=true&devFeatureFlags=unifiedProjectSelector=true',
+    );
+
+    cy.location('pathname').should('eq', `/develop-train/training-jobs/${projectName}`);
+    cy.location('search').should('not.contain', 'allProjects');
     modelTrainingGlobal
       .findTrainingJobTable()
-      .should('contain.text', mockTrainJobs[0].metadata.name);
-    modelTrainingGlobal.findTrainingJobTable().should('contain.text', mockRayJobs[0].metadata.name);
-    modelTrainingGlobal
-      .findTrainingJobTable()
-      .should('contain.text', mockAllProjectsTrainJobs.at(-1)?.metadata.name ?? '');
-    modelTrainingGlobal
-      .findTrainingJobTable()
-      .should('contain.text', mockAllProjectsRayJobs.at(-1)?.metadata.name ?? '');
-    modelTrainingGlobal.findExitAllProjectsLink().click({ force: true });
-    cy.location('pathname').should('match', /\/develop-train\/training-jobs\/[^/]+$/);
+      .should('contain.text', mockTrainJobs[0].metadata.name)
+      .and('not.contain.text', mockAllProjectsTrainJobs.at(-1)?.metadata.name ?? '');
+    modelTrainingGlobal.findAllProjectsBanner().should('not.exist');
+    cy.get('@allProjectsTrainJobs.all').should('have.length', 0);
+    cy.get('@allProjectsRayJobs.all').should('have.length', 0);
+  });
+
+  it('should redirect a legacy allProjects URL to the selected project for a non-admin', () => {
+    asProjectEditUser({ projects: [projectName] });
+    initIntercepts({ allProjects: true });
+    modelTrainingGlobal.visit(projectName, false, ['unifiedProjectSelector=true']);
+    modelTrainingGlobal.findTrainingJobTable().should('be.visible');
+
+    cy.visitWithLogin(
+      '/develop-train/training-jobs?allProjects=true&devFeatureFlags=unifiedProjectSelector=true',
+    );
+
+    cy.location('pathname').should('eq', `/develop-train/training-jobs/${projectName}`);
+    modelTrainingGlobal.findAllProjectsBanner().should('not.exist');
+    cy.get('@allProjectsTrainJobs.all').should('have.length', 0);
+    cy.get('@allProjectsRayJobs.all').should('have.length', 0);
   });
 
   it('should preserve the legacy project selector when the flag is disabled', () => {

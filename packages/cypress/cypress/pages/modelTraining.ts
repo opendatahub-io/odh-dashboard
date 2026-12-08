@@ -91,10 +91,6 @@ class ModelTrainingGlobal {
     return cy.findByTestId(modelTrainingTestIds.allProjectsBanner);
   }
 
-  findExitAllProjectsLink() {
-    return cy.findByTestId(modelTrainingTestIds.exitAllProjectsView);
-  }
-
   findCancelLoadingButton() {
     return cy.findByRole('button', { name: 'Cancel' });
   }
