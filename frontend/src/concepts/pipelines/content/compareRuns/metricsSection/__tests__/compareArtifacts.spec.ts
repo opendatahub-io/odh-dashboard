@@ -1,6 +1,7 @@
 /* eslint-disable camelcase -- KFP v2beta1 field names */
 import {
   ArtifactKF,
+  IOArtifactKF,
   IOTypeKF,
   PipelineArtifactTypeKF,
   PipelineRunKF,
@@ -300,5 +301,64 @@ describe('compareArtifactsFromTasks', () => {
 
     expect(onlyParent).toHaveLength(1);
     expect(withBranch.map((artifact) => artifact.taskName)).toEqual(['branch']);
+  });
+
+  it('should keep a propagated output when the producing task belongs to another run', () => {
+    const produced = metric('accuracy', 0.4);
+    const artifacts = compareArtifactsFromTasks(run, [
+      task({
+        name: 'condition',
+        task_id: 'cond-a',
+        run_id: 'run-a',
+        outputs: {
+          artifacts: [
+            {
+              type: IOTypeKF.ONE_OF_OUTPUT,
+              artifact_key: 'metrics',
+              producer: { task_name: 'train' },
+              artifacts: [produced],
+            },
+          ],
+        },
+      }),
+      task({
+        name: 'train',
+        task_id: 'train-b',
+        run_id: 'run-b',
+        outputs: {
+          artifacts: [
+            {
+              type: IOTypeKF.OUTPUT,
+              artifact_key: 'metrics',
+              artifacts: [metric('loss', 0.1)],
+            },
+          ],
+        },
+      }),
+    ]);
+
+    expect(artifacts.map((artifact) => artifact.taskName)).toEqual(['condition', 'train']);
+  });
+
+  it('should read an output group that omits its artifacts field', () => {
+    const omitted = {
+      type: IOTypeKF.OUTPUT,
+      artifact_key: 'metrics',
+    } as IOArtifactKF;
+    const tasks = tasksWithLinkedOutputArtifacts(
+      [task({ outputs: { artifacts: [omitted] } })],
+      [
+        {
+          artifact_id: 'accuracy-id',
+          run_id: 'run-a',
+          task_id: 'task-1',
+          type: IOTypeKF.OUTPUT,
+          key: 'metrics',
+        },
+      ],
+      new Map([['accuracy-id', metric('accuracy', 0.91)]]),
+    );
+
+    expect(compareArtifactsFromTasks(run, tasks)[0]?.artifact.artifact_id).toBe('accuracy-id');
   });
 });

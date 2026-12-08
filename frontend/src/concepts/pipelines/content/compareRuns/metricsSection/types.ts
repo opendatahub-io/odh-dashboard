@@ -13,3 +13,9 @@ export type CompareRunArtifacts = {
   run: PipelineRunKF;
   artifacts: CompareArtifact[];
 };
+
+/** Loaded compare metrics. Runs whose task list failed are named and omitted from `runs`. */
+export type CompareRunArtifactsResult = {
+  runs: CompareRunArtifacts[];
+  failedRunIds: string[];
+};

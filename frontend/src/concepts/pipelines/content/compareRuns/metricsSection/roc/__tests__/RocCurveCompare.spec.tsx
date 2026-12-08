@@ -51,6 +51,20 @@ describe('RocCurveCompare', () => {
     expect(screen.queryByTestId('compare-runs-roc-curve-no-data-state')).not.toBeInTheDocument();
   });
 
+  it('should show the empty state when confidence metrics are an empty list', () => {
+    const { rerender } = render(
+      <RocCurveCompare isLoaded isEmpty={false} runArtifacts={rocArtifacts([])} />,
+    );
+
+    expect(screen.getByTestId('compare-runs-roc-curve-no-data-state')).toBeVisible();
+    expect(screen.queryByText('roc chart')).not.toBeInTheDocument();
+
+    rerender(
+      <RocCurveCompare isLoaded isEmpty={false} runArtifacts={rocArtifacts({ list: [] })} />,
+    );
+    expect(screen.getByTestId('compare-runs-roc-curve-no-data-state')).toBeVisible();
+  });
+
   it('should render confidence metrics encoded as a JSON string', () => {
     render(
       <RocCurveCompare

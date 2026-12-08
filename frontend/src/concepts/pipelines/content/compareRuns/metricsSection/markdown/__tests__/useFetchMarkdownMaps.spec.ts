@@ -130,6 +130,60 @@ describe('useFetchMarkdownMaps', () => {
     );
   });
 
+  it('should request storage URLs when a document has no uri', async () => {
+    mockGetArtifact.mockResolvedValue({ download_url: 'https://storage.example/doc.md' });
+    const withoutUri = documents(PipelineArtifactTypeKF.MARKDOWN, 's3://bucket/doc', {
+      content: '# Not this',
+    });
+    delete withoutUri[0]?.artifacts[0]?.artifact.uri;
+
+    const renderResult = testHook(useFetchMarkdownMaps)(withoutUri);
+    await waitForConfigs(renderResult);
+
+    expect(mockGetArtifact).toHaveBeenCalledWith(expect.anything(), 'art-1', 'DOWNLOAD');
+    expect(renderResult.result.current.configMap['run-a'][0]?.markdownContent).toBe(
+      '# From storage',
+    );
+  });
+
+  it('should omit a document that has no uri when storage returns no URL', async () => {
+    mockGetArtifact.mockResolvedValue({});
+    const withoutUri = documents(PipelineArtifactTypeKF.HTML, 's3://bucket/page', {
+      content: '<p>Not this</p>',
+    });
+    delete withoutUri[0]?.artifacts[0]?.artifact.uri;
+
+    const renderResult = testHook(useFetchMarkdownMaps)(withoutUri);
+    await waitForConfigs(renderResult);
+
+    expect(mockGetArtifact).toHaveBeenCalledWith(expect.anything(), 'art-1', 'RENDER');
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(renderResult.result.current.configMap).toEqual({});
+  });
+
+  it('should stay unloaded when the document list changes until the new request finishes', async () => {
+    let resolveStorage: (value: { download_url: string }) => void = () => undefined;
+    mockGetArtifact.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveStorage = resolve;
+        }),
+    );
+
+    const renderResult = testHook(useFetchMarkdownMaps)([]);
+    await waitForConfigs(renderResult);
+
+    renderResult.rerender(documents(PipelineArtifactTypeKF.MARKDOWN, 's3://bucket/doc'));
+    expect(renderResult.result.current.configsLoaded).toBe(false);
+    expect(renderResult.result.current.configMap).toEqual({});
+
+    resolveStorage({ download_url: 'https://storage.example/doc.md' });
+    await waitForConfigs(renderResult);
+    expect(renderResult.result.current.configMap['run-a'][0]?.markdownContent).toBe(
+      '# From storage',
+    );
+  });
+
   it('should omit the artifact when storage returns no URL', async () => {
     mockGetArtifact.mockResolvedValue({});
 

@@ -28,6 +28,7 @@ const isCompareOutputGroup = (group: IOArtifactKF): boolean =>
 /**
  * A loop or condition parent re-links an artifact the producing task already owns.
  * Keep that copy when the producing task is not in this run.
+ * Producer names are matched inside the task's run, so another compared run cannot hide it.
  */
 const isPropagatedCopy = (
   task: PipelineTaskKF,
@@ -38,7 +39,16 @@ const isPropagatedCopy = (
   if (!producerName || producerName === task.name) {
     return false;
   }
-  return tasks.some((other) => other.task_id !== task.task_id && other.name === producerName);
+  return tasks.some(
+    (other) =>
+      other.run_id === task.run_id && other.task_id !== task.task_id && other.name === producerName,
+  );
+};
+
+/** protojson omits an empty repeated field, so a missing list is an empty group. */
+const groupArtifacts = (group: IOArtifactKF): ArtifactKF[] => {
+  const { artifacts } = group;
+  return Array.isArray(artifacts) ? artifacts : [];
 };
 
 const comparableOutputGroups = (task: PipelineTaskKF, tasks: PipelineTaskKF[]): IOArtifactKF[] =>
@@ -55,7 +65,7 @@ const outputArtifacts = (
   const collected: TaskOutputArtifact[] = [];
 
   comparableOutputGroups(task, tasks).forEach((group) => {
-    const { artifacts } = group;
+    const artifacts = groupArtifacts(group);
     // Linked artifacts are copied onto empty groups before this runs.
     if (artifacts.length === 0) {
       return;
@@ -90,7 +100,7 @@ const isEmptyOutputGroup = (
   group: IOArtifactKF,
   tasks: PipelineTaskKF[],
 ): boolean =>
-  group.artifacts.length === 0 &&
+  groupArtifacts(group).length === 0 &&
   isCompareOutputGroup(group) &&
   !isPropagatedCopy(task, group, tasks);
 

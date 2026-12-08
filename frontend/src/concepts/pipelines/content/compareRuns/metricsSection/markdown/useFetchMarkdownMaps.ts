@@ -34,7 +34,6 @@ const useFetchMarkdownMaps = (
   const { api } = usePipelinesAPI();
   const apiRef = React.useRef(api);
   apiRef.current = api;
-  const [configsLoaded, setConfigsLoaded] = React.useState(false);
   const [configMapBuilder, setConfigMapBuilder] = React.useState<
     Record<string, MarkdownAndTitle[]>
   >({});
@@ -49,9 +48,6 @@ const useFetchMarkdownMaps = (
     () =>
       artifacts.map(async (compareArtifact) => {
         const { artifact, run } = compareArtifact;
-        if (!artifact.uri) {
-          return null;
-        }
 
         let url: string | undefined;
         let markdownContent: string | undefined;
@@ -83,12 +79,15 @@ const useFetchMarkdownMaps = (
       }),
     [artifacts],
   );
+  const [settledPromises, setSettledPromises] = React.useState<typeof fetchDocumentPromises | null>(
+    null,
+  );
+  // Compare the finished request with the current one during render. An effect that clears
+  // a loaded flag runs too late and flashes the empty state.
+  const configsLoaded = settledPromises === fetchDocumentPromises;
 
   React.useEffect(() => {
     let cancelled = false;
-    setConfigsLoaded(false);
-    setConfigMapBuilder({});
-    setRunMapBuilder({});
 
     allSettledPromises(fetchDocumentPromises).then(([successes]) => {
       if (cancelled) {
@@ -115,7 +114,7 @@ const useFetchMarkdownMaps = (
       });
       setRunMapBuilder(nextRunMap);
       setConfigMapBuilder(nextConfigMap);
-      setConfigsLoaded(true);
+      setSettledPromises(fetchDocumentPromises);
     });
 
     return () => {

@@ -69,7 +69,7 @@ const isConfidenceMetricRecord = (
 
 /**
  * Accept a bare array, `{ list: [...] }`, or a JSON string of either.
- * Numeric-string rates are coerced. A partial list is rejected.
+ * Numeric-string rates are coerced. An empty or partial list is not a curve.
  */
 export const confidenceMetricsValue = (value: unknown): ConfidenceMetric[] | undefined => {
   const parsed = asRecord(value);
@@ -84,7 +84,7 @@ export const confidenceMetricsValue = (value: unknown): ConfidenceMetric[] | und
   ) {
     list = parsed.list;
   }
-  if (!list) {
+  if (!list || list.length === 0) {
     return undefined;
   }
   const metrics = list.flatMap((item) => {

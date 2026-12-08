@@ -17,15 +17,25 @@ import { CompareRunArtifacts } from '#~/concepts/pipelines/content/compareRuns/m
 
 export const CompareRunMetricsSection: React.FunctionComponent = () => {
   const { runs, selectedRuns } = useCompareRuns();
-  const [compareRuns, compareRunsLoaded] = useCompareRunArtifacts(runs);
+  const [compareLoad, compareRunsLoaded] = useCompareRunArtifacts(runs);
+  const compareRuns = compareLoad.runs;
   const [isSectionOpen, setIsSectionOpen] = React.useState(true);
   const [activeTabKey, setActiveTabKey] = React.useState<string | number>(
     MetricSectionTabLabels.SCALAR,
   );
 
-  const [markdownArtifacts, htmlArtifacts, ...allArtifacts] = React.useMemo(() => {
+  // Keep this tuple intact. Rest-destructuring it would allocate a new array every render
+  // and reset ROC curve selection when another tab re-renders this section.
+  const artifactGroups = React.useMemo((): [
+    CompareRunArtifacts[],
+    CompareRunArtifacts[],
+    CompareRunArtifacts[],
+    CompareRunArtifacts[],
+    CompareRunArtifacts[],
+  ] => {
     if (!compareRunsLoaded) {
-      return [[], [], [], [], []];
+      const none: CompareRunArtifacts[] = [];
+      return [none, none, none, none, none];
     }
 
     return [
@@ -36,6 +46,8 @@ export const CompareRunMetricsSection: React.FunctionComponent = () => {
       filterCompareArtifacts(compareRuns, MetricsType.ROC_CURVE),
     ];
   }, [compareRuns, compareRunsLoaded]);
+  const markdownArtifacts = artifactGroups[0];
+  const htmlArtifacts = artifactGroups[1];
 
   const {
     configMap: markdownConfigMap,
@@ -75,8 +87,11 @@ export const CompareRunMetricsSection: React.FunctionComponent = () => {
 
   const [scalarMetricsArtifactData, confusionMatrixArtifactData, rocCurveArtifactData] =
     React.useMemo(
-      () => allArtifacts.map((artifacts) => artifacts.filter(filterSelected)),
-      [allArtifacts, filterSelected],
+      () =>
+        [artifactGroups[2], artifactGroups[3], artifactGroups[4]].map((artifacts) =>
+          artifacts.filter(filterSelected),
+        ),
+      [artifactGroups, filterSelected],
     );
 
   return (

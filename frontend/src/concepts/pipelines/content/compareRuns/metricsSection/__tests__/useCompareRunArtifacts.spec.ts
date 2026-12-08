@@ -34,7 +34,7 @@ describe('useCompareRunArtifacts', () => {
 
   it('should not call the APIs when no runs are selected', () => {
     const renderResult = testHook(useCompareRunArtifacts)([]);
-    expect(renderResult).hookToStrictEqual(standardUseFetchState([]));
+    expect(renderResult).hookToStrictEqual(standardUseFetchState({ runs: [], failedRunIds: [] }));
     expect(mockListTasks).not.toHaveBeenCalled();
     expect(mockListArtifactTasks).not.toHaveBeenCalled();
     expect(mockGetArtifactResource).not.toHaveBeenCalled();
@@ -75,12 +75,17 @@ describe('useCompareRunArtifacts', () => {
     expect(mockListTasks).toHaveBeenCalledTimes(2);
     expect(mockListArtifactTasks).not.toHaveBeenCalled();
     expect(mockGetArtifactResource).not.toHaveBeenCalled();
-    expect(renderResult.result.current[0].map((item) => item.run.run_id)).toEqual([
+    expect(renderResult.result.current[0].runs.map((item) => item.run.run_id)).toEqual([
       'run-a',
       'run-b',
     ]);
-    expect(renderResult.result.current[0][0]?.artifacts[0]?.artifact.metadata?.accuracy).toBe(0.91);
-    expect(renderResult.result.current[0][1]?.artifacts[0]?.artifact.metadata?.accuracy).toBe(0.72);
+    expect(renderResult.result.current[0].failedRunIds).toEqual([]);
+    expect(renderResult.result.current[0].runs[0]?.artifacts[0]?.artifact.metadata?.accuracy).toBe(
+      0.91,
+    );
+    expect(renderResult.result.current[0].runs[1]?.artifacts[0]?.artifact.metadata?.accuracy).toBe(
+      0.72,
+    );
   });
 
   it('should load a linked artifact when ListTasks returns an empty output group', async () => {
@@ -129,7 +134,7 @@ describe('useCompareRunArtifacts', () => {
       pageToken: undefined,
     });
     expect(mockGetArtifactResource).toHaveBeenCalledWith(expect.anything(), 'html-uuid');
-    expect(renderResult.result.current[0][0]?.artifacts[0]?.artifact).toEqual(
+    expect(renderResult.result.current[0].runs[0]?.artifacts[0]?.artifact).toEqual(
       expect.objectContaining({
         artifact_id: 'html-uuid',
         type: PipelineArtifactTypeKF.HTML,
@@ -209,7 +214,9 @@ describe('useCompareRunArtifacts', () => {
 
     expect(renderResult.result.current[2]).toBeUndefined();
     expect(
-      renderResult.result.current[0][0]?.artifacts.map((artifact) => artifact.artifact.artifact_id),
+      renderResult.result.current[0].runs[0]?.artifacts.map(
+        (artifact) => artifact.artifact.artifact_id,
+      ),
     ).toEqual(['accuracy-id', 'md-uuid']);
   });
 
@@ -248,5 +255,219 @@ describe('useCompareRunArtifacts', () => {
         run('run-a'),
       ]),
     ).rejects.toBe(abortError);
+  });
+
+  it('should load a linked artifact when another run reuses the producer task name', async () => {
+    mockListTasks.mockImplementation((_opts: unknown, runId: string) => {
+      if (runId === 'run-b') {
+        return Promise.resolve({
+          tasks: [
+            {
+              name: 'train',
+              task_id: 'train-b',
+              run_id: 'run-b',
+              outputs: {
+                artifacts: [
+                  {
+                    type: IOTypeKF.OUTPUT,
+                    artifact_key: 'metrics',
+                    artifacts: [
+                      {
+                        artifact_id: 'b-metric',
+                        name: 'accuracy',
+                        type: PipelineArtifactTypeKF.METRIC,
+                        number_value: 0.2,
+                        metadata: { accuracy: 0.2 },
+                      },
+                    ],
+                  },
+                ],
+              },
+            },
+          ],
+        });
+      }
+      return Promise.resolve({
+        tasks: [
+          {
+            name: 'condition',
+            task_id: 'cond-a',
+            run_id: 'run-a',
+            outputs: {
+              artifacts: [
+                {
+                  type: IOTypeKF.ONE_OF_OUTPUT,
+                  artifact_key: 'metrics',
+                  producer: { task_name: 'train' },
+                  artifacts: [],
+                },
+              ],
+            },
+          },
+        ],
+      });
+    });
+    mockListArtifactTasks.mockResolvedValue({
+      artifact_tasks: [
+        {
+          artifact_id: 'a-metric',
+          run_id: 'run-a',
+          task_id: 'cond-a',
+          type: IOTypeKF.ONE_OF_OUTPUT,
+          key: 'metrics',
+        },
+      ],
+    });
+    mockGetArtifactResource.mockResolvedValue({
+      artifact_id: 'a-metric',
+      name: 'accuracy',
+      type: PipelineArtifactTypeKF.METRIC,
+      number_value: 0.4,
+      metadata: { accuracy: 0.4 },
+    });
+
+    const renderResult = testHook(useCompareRunArtifacts)([run('run-a'), run('run-b')]);
+    await renderResult.waitForNextUpdate();
+
+    expect(mockGetArtifactResource).toHaveBeenCalledWith(expect.anything(), 'a-metric');
+    expect(
+      renderResult.result.current[0].runs.map((item) => [
+        item.run.run_id,
+        item.artifacts.map((artifact) => artifact.artifact.artifact_id),
+      ]),
+    ).toEqual([
+      ['run-a', ['a-metric']],
+      ['run-b', ['b-metric']],
+    ]);
+  });
+
+  it('should load a linked artifact when an output group omits its artifacts field', async () => {
+    mockListTasks.mockResolvedValue({
+      tasks: [
+        {
+          name: 'record-metrics',
+          task_id: 'task-1',
+          run_id: 'run-a',
+          outputs: {
+            artifacts: [{ type: IOTypeKF.OUTPUT, artifact_key: 'metrics' }],
+          },
+        },
+      ],
+    });
+    mockListArtifactTasks.mockResolvedValue({
+      artifact_tasks: [
+        {
+          artifact_id: 'accuracy-id',
+          run_id: 'run-a',
+          task_id: 'task-1',
+          type: IOTypeKF.OUTPUT,
+          key: 'metrics',
+        },
+      ],
+    });
+    mockGetArtifactResource.mockResolvedValue({
+      artifact_id: 'accuracy-id',
+      name: 'accuracy',
+      type: PipelineArtifactTypeKF.METRIC,
+      number_value: 0.91,
+      metadata: { accuracy: 0.91 },
+    });
+
+    const renderResult = testHook(useCompareRunArtifacts)([run('run-a')]);
+    await renderResult.waitForNextUpdate();
+
+    expect(mockGetArtifactResource).toHaveBeenCalledWith(expect.anything(), 'accuracy-id');
+    expect(renderResult.result.current[0].runs[0]?.artifacts[0]?.artifact.artifact_id).toBe(
+      'accuracy-id',
+    );
+  });
+
+  it('should keep metrics for runs whose tasks loaded when another run fails', async () => {
+    mockListTasks.mockImplementation((_opts: unknown, runId: string) => {
+      if (runId === 'run-b') {
+        return Promise.reject(new Error('ListTasks failed'));
+      }
+      return Promise.resolve({
+        tasks: [
+          {
+            name: 'record-metrics',
+            task_id: 'task-a',
+            run_id: 'run-a',
+            outputs: {
+              artifacts: [
+                {
+                  type: IOTypeKF.OUTPUT,
+                  artifact_key: 'metrics',
+                  artifacts: [
+                    {
+                      artifact_id: 'accuracy-id',
+                      name: 'accuracy',
+                      type: PipelineArtifactTypeKF.METRIC,
+                      number_value: 0.91,
+                      metadata: { accuracy: 0.91 },
+                    },
+                  ],
+                },
+              ],
+            },
+          },
+        ],
+      });
+    });
+
+    const renderResult = testHook(useCompareRunArtifacts)([run('run-a'), run('run-b')]);
+    await renderResult.waitForNextUpdate();
+
+    expect(renderResult.result.current[2]).toBeUndefined();
+    expect(renderResult.result.current[0].failedRunIds).toEqual(['run-b']);
+    expect(renderResult.result.current[0].runs.map((item) => item.run.run_id)).toEqual(['run-a']);
+    expect(renderResult.result.current[0].runs[0]?.artifacts[0]?.artifact.metadata?.accuracy).toBe(
+      0.91,
+    );
+  });
+
+  it('should keep embedded metrics when the artifact-task list fails', async () => {
+    mockListTasks.mockResolvedValue({
+      tasks: [
+        {
+          name: 'record-metrics',
+          task_id: 'task-1',
+          run_id: 'run-a',
+          outputs: {
+            artifacts: [
+              {
+                type: IOTypeKF.OUTPUT,
+                artifact_key: 'metrics',
+                artifacts: [
+                  {
+                    artifact_id: 'accuracy-id',
+                    name: 'accuracy',
+                    type: PipelineArtifactTypeKF.METRIC,
+                    number_value: 0.91,
+                    metadata: { accuracy: 0.91 },
+                  },
+                ],
+              },
+              {
+                type: IOTypeKF.OUTPUT,
+                artifact_key: 'html',
+                artifacts: [],
+              },
+            ],
+          },
+        },
+      ],
+    });
+    mockListArtifactTasks.mockRejectedValue(new Error('ListArtifactTasks failed'));
+
+    const renderResult = testHook(useCompareRunArtifacts)([run('run-a')]);
+    await renderResult.waitForNextUpdate();
+
+    expect(renderResult.result.current[2]).toBeUndefined();
+    expect(renderResult.result.current[0].failedRunIds).toEqual([]);
+    expect(mockGetArtifactResource).not.toHaveBeenCalled();
+    expect(renderResult.result.current[0].runs[0]?.artifacts[0]?.artifact.artifact_id).toBe(
+      'accuracy-id',
+    );
   });
 });

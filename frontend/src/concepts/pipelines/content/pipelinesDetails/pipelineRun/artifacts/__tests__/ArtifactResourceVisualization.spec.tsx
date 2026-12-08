@@ -45,6 +45,23 @@ describe('ArtifactResourceVisualization', () => {
     expect(screen.queryByText('confusion chart')).not.toBeInTheDocument();
   });
 
+  it('should fall back to raw metadata when confidence metrics are empty', () => {
+    render(
+      <ArtifactResourceVisualization
+        artifact={{
+          artifact_id: 'roc',
+          name: 'classification_metrics',
+          type: PipelineArtifactTypeKF.CLASSIFICATION_METRIC,
+          metadata: { confidenceMetrics: { list: [] } },
+        }}
+      />,
+    );
+
+    expect(screen.getByRole('heading', { name: 'ROC curve' })).toBeVisible();
+    expect(document.querySelector('.pf-v6-c-code-editor')).toBeInTheDocument();
+    expect(screen.queryByText('roc chart')).not.toBeInTheDocument();
+  });
+
   it('should render a confusion matrix and an ROC curve from the same artifact', () => {
     render(
       <ArtifactResourceVisualization
