@@ -1,5 +1,4 @@
-import { modelServingGlobal as serving } from '@odh-dashboard/cypress/cypress/pages/modelServing';
-import { projectDetails, projectListPage } from '@odh-dashboard/cypress/cypress/pages/projects';
+import { deploymentDiagnostics as serving } from '@odh-dashboard/cypress/cypress/pages/modelServing/deploymentDiagnostics';
 import { applyOpenShiftYaml } from '@odh-dashboard/cypress/cypress/utils/oc_commands/baseCommands';
 import {
   createDiagnosticEvent,
@@ -49,11 +48,7 @@ describe('llm-d deployment diagnostics', () => {
       waitForDiagnosticPod(project, `${selector}-workload`).then((workload) => {
         waitForDiagnosticPod(project, `${selector}-router-scheduler`).then((scheduler) => {
           cy.step('Verify an Event from the scheduler branch');
-          cy.visitWithLogin('/');
-          projectListPage.navigate();
-          projectListPage.filterProjectByName(project);
-          projectListPage.findProjectLink(project).click();
-          projectDetails.findSectionTab('model-server').click();
+          serving.visitProjectModelServing(project);
           serving.openDeploymentStatusModal(model).should('be.visible');
           serving.findDeploymentEventsTab().click();
           createDiagnosticEvent(project, scheduler, eventMessage).then((uid) => {

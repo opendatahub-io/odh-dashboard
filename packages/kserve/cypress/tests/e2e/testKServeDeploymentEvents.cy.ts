@@ -1,7 +1,4 @@
-import {
-  modelServingGlobal as serving,
-  modelServingSection,
-} from '@odh-dashboard/cypress/cypress/pages/modelServing';
+import { deploymentDiagnostics as serving } from '@odh-dashboard/cypress/cypress/pages/modelServing/deploymentDiagnostics';
 import { applyOpenShiftYaml } from '@odh-dashboard/cypress/cypress/utils/oc_commands/baseCommands';
 import {
   createDiagnosticsProject,
@@ -32,7 +29,7 @@ describe('Standard KServe deployment Events', () => {
     () => {
       cy.step('Open the deployment status modal and check the real quota warning');
       findQuotaWarning(project, model).then(({ source, reason }) => {
-        modelServingSection.visit(project);
+        serving.visitProjectModelServing(project);
         serving.openDeploymentStatusModal(model).should('be.visible');
         serving.findDeploymentEventsTab().click();
         const expectQuotaWarning = () =>
@@ -78,7 +75,8 @@ describe('Standard KServe deployment Events', () => {
               serving.findDeploymentEventAutoRefresh().should('not.be.checked');
               serving.findDeploymentEventRow(related).should('be.visible');
               createDiagnosticEvent(project, source, 'diagnostics-paused').then((paused) => {
-                serving.findDeploymentEventRow(paused).should('not.exist');
+                // Observe across watch propagation rather than checking absence once.
+                serving.expectDeploymentEventAbsentFor(paused, 3000);
                 serving.findDeploymentEventAutoRefreshLabel().click();
                 serving.findDeploymentEventAutoRefresh().should('be.checked');
                 serving.findDeploymentEventRow(paused).should('be.visible');

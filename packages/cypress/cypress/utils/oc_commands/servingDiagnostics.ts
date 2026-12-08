@@ -1,14 +1,23 @@
-import { applyOpenShiftYaml, execWithOutput, pollUntilSuccess } from './baseCommands';
+/// <reference types="@cypress/grep" />
+
+import {
+  applyOpenShiftYaml,
+  ensureAdminOcSession,
+  execWithOutput,
+  pollUntilSuccess,
+} from './baseCommands';
 
 type EventSource = { kind: string; apiVersion: string; name: string; uid?: string };
 type QuotaWarning = { reason: string; source: EventSource };
 type DiagnosticPod = EventSource & { uid: string; container: string };
 
 // Unlike `oc new-project`, creating a namespace does not change the current CLI context.
-export const createDiagnosticsProject = (project: string): Cypress.Chainable<Cypress.Exec> =>
-  cy
-    .exec(`oc create namespace ${project}`)
-    .then(() => cy.exec(`oc label namespace ${project} opendatahub.io/dashboard=true`));
+export const createDiagnosticsProject = (project: string): Cypress.Chainable<Cypress.Exec> => {
+  ensureAdminOcSession();
+  cy.exec(`oc create namespace ${project}`);
+  cy.exec(`oc wait namespace ${project} --for=jsonpath='{.status.phase}'=Active --timeout=30s`);
+  return cy.exec(`oc label namespace ${project} opendatahub.io/dashboard=true`);
+};
 
 const deleteDiagnosticsProject = (project: string): Cypress.Chainable<Cypress.Exec> =>
   cy
@@ -124,8 +133,9 @@ export const deleteDiagnosticDeployment = (
   project: string,
   kind: 'inferenceservice' | 'llmisvc',
   model: string,
-): Cypress.Chainable<Cypress.Exec> =>
-  cy
+): Cypress.Chainable<Cypress.Exec> => {
+  ensureAdminOcSession();
+  return cy
     .exec(`oc -n ${project} delete ${kind} ${model} --ignore-not-found --timeout=90s`, {
       timeout: 95_000,
       failOnNonZeroExit: false,
@@ -134,9 +144,13 @@ export const deleteDiagnosticDeployment = (
       deleteDiagnosticsProject(project).then((projectRemoval) => {
         expect(deploymentRemoval.exitCode, deploymentRemoval.stderr).to.eq(0);
         return kind === 'llmisvc'
-          ? cy.exec(
-              `remaining=$(oc get clusterrolebinding ${project}-${model}-epp-auth-rb --ignore-not-found -o name) && test -z "$remaining"`,
+          ? pollUntilSuccess(
+              `bindings=$(oc get clusterrolebindings -o json) && printf '%s' "$bindings" | jq -e --arg project ${project} '
+                all(.items[].subjects[]?; .kind != "ServiceAccount" or .namespace != $project)'`,
+              `no cluster bindings for ServiceAccounts in ${project}`,
+              { maxAttempts: 15, pollIntervalMs: 2000 },
             )
           : cy.wrap(projectRemoval, { log: false });
       }),
     );
+};
