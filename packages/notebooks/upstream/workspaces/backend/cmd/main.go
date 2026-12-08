@@ -25,6 +25,7 @@ import (
 	"os"
 	"strconv"
 
+	"github.com/go-logr/logr"
 	"k8s.io/apiserver/pkg/authentication/authenticator"
 	"k8s.io/client-go/kubernetes"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -169,6 +170,10 @@ func run() (status int) {
 	// Define command line flags
 	cfg := &config.EnvConfig{}
 	var certFile, keyFile string
+	flag.BoolVar(&cfg.DebugMode,
+		"debug-mode",
+		getEnvAsBool("DEBUG_MODE", false),
+		"Enable development mode. Increases logging verbosity.")
 	flag.IntVar(&cfg.Port,
 		"port",
 		getEnvAsInt("PORT", 4000),
@@ -285,7 +290,19 @@ func run() (status int) {
 	}
 
 	// Initialize the logger
-	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
+	var logHandler slog.Handler
+	if cfg.DebugMode {
+		loggerOpts := &slog.HandlerOptions{Level: slog.LevelDebug}
+		logHandler = slog.NewJSONHandler(os.Stdout, loggerOpts)
+	} else {
+		loggerOpts := &slog.HandlerOptions{Level: slog.LevelInfo}
+		logHandler = slog.NewJSONHandler(os.Stdout, loggerOpts)
+	}
+	logger := slog.New(logHandler)
+
+	// Set the controller-runtime logger to use our slog logger
+	// Otherwise it will complain about not having a logger set during startup.
+	ctrl.SetLogger(logr.FromSlogHandler(logHandler))
 	odhFlags.warn(logger)
 
 	kubeconfig, stopMockK8s, err := resolveKubeconfig(cfg, logger)
