@@ -195,7 +195,7 @@ describe('DataConnectHubCoreLoader', () => {
       projects,
       selectProject: jest.fn(),
       registerProjectRouteSync: jest.fn(),
-      status: WorkingProjectStatusValue.RouteInvalid,
+      status: WorkingProjectStatusValue.Listed,
     });
 
     renderLoader(

@@ -71,7 +71,8 @@ const DataConnectHubCoreLoader: React.FC = () => {
   if (
     isUnifiedProjectSelectorEnabled &&
     requestedProject &&
-    status === WorkingProjectStatusValue.RouteInvalid
+    !requiresWorkingProjectSelection(status) &&
+    !projects.some(({ name }) => name === requestedProject)
   ) {
     return (
       <ApplicationsPage
