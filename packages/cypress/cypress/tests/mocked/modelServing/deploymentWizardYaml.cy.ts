@@ -7,7 +7,10 @@ import { mockProjectK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockPr
 import { mockDscStatus } from '@odh-dashboard/plugin-core/__mocks__/mockDscStatus';
 import { mockGlobalScopedHardwareProfiles } from '@odh-dashboard/hardware-profiles/__mocks__/mockHardwareProfile';
 import { mockStandardModelServingTemplateK8sResources } from '@odh-dashboard/model-serving/__mocks__/mockServingRuntimeTemplateK8sResource';
-import { mockConnectionTypeConfigMap } from '@odh-dashboard/k8s-core/__mocks__/mockConnectionType';
+import {
+  mockConnectionTypeConfigMap,
+  mockOciConnectionTypeConfigMap,
+} from '@odh-dashboard/k8s-core/__mocks__/mockConnectionType';
 import { mockLLMInferenceServiceK8sResource } from '@odh-dashboard/llmd-serving/__mocks__/mockLLMInferenceServiceK8sResource';
 import { mockLLMInferenceServiceConfigK8sResource } from '@odh-dashboard/llmd-serving/__mocks__/mockLLMInferenceServiceConfigK8sResource';
 // eslint-disable-next-line import/no-extraneous-dependencies
@@ -47,6 +50,7 @@ type WizardYamlResource = {
     labels?: Record<string, string>;
   };
   spec: {
+    model?: { uri?: unknown; name?: unknown };
     replicas?: unknown;
     router?: { gateway?: { refs?: { name: string; namespace: string }[] } };
     template?: { containers?: { name: string; env?: { name: string; value?: string }[] }[] };
@@ -806,6 +810,64 @@ describe('Deployment wizard YAML view', () => {
     cy.get('@createLLMInferenceService.all').should('have.length', 0);
   });
 
+  it('should keep unsaved OCI credentials when only the YAML model tag changes', () => {
+    const registry = 'registry.example.com:5000';
+    const image = `${registry}/models/model`;
+    const dockerConfig = JSON.stringify({ auths: { [registry]: { auth: 'dGVzdDp0ZXN0' } } });
+    cy.interceptOdh('GET /api/connection-types', [mockOciConnectionTypeConfigMap()]);
+    cy.interceptK8s('POST', { model: SecretModel, ns: 'test-project' }, (request) => {
+      request.reply(request.body);
+    }).as('createOciSecret');
+    cy.interceptK8s(
+      'GET',
+      { model: SecretModel, ns: 'test-project', name: 'secret-*' },
+      (request) => {
+        request.reply(mockSecretK8sResource({ name: request.url.split('/').at(-1) }));
+      },
+    );
+
+    modelServingGlobal.visit('test-project');
+    modelServingGlobal.findDeployModelButton().click();
+    modelServingWizard.findModelTypeSelectOption(ModelTypeLabel.GENERATIVE).click();
+    modelServingWizard.selectModelLocationOption(ModelLocationSelectOption.OCI);
+    cy.findByTestId('field OCI_HOST').type(registry);
+    cy.findByTestId('field .dockerconfigjson')
+      .find('input[type="file"]')
+      .selectFile(
+        { contents: Cypress.Buffer.from(dockerConfig), fileName: 'config.json' },
+        { force: true },
+      );
+    modelServingWizard.findOCIModelURI().type(`${image}:v1`).blur();
+    modelServingWizard.findSaveConnectionCheckbox().uncheck();
+    modelServingWizard.findNextButton().click();
+    modelServingWizard.findModelDeploymentNameInput().type(MODEL_NAME);
+    modelServingWizard.selectDeploymentMethodByKey('llm-inference-service-llmd');
+    modelServingWizard.yaml.findYAMLViewerToggle('YAML').click();
+    editYamlResource(
+      (resource) =>
+        withSpec(resource, { model: { ...resource.spec.model, uri: `oci://${image}:v2` } }),
+      `oci://${image}:v2`,
+    );
+
+    modelServingWizard.findDeployButton().click();
+    cy.wait('@createOciSecret'); // dry run
+    cy.wait('@createOciSecret').then(({ request }) => {
+      expect(request.body.type).to.equal('kubernetes.io/dockerconfigjson');
+      expect(JSON.parse(request.body.stringData['.dockerconfigjson'])).to.deep.equal(
+        JSON.parse(dockerConfig),
+      );
+      const connectionName = request.body.metadata.name;
+
+      cy.wait('@createLLMInferenceService'); // dry run
+      cy.wait('@createLLMInferenceService').then(({ request: deploymentRequest }) => {
+        expect(deploymentRequest.body.metadata.annotations['opendatahub.io/connections']).to.equal(
+          connectionName,
+        );
+        expect(deploymentRequest.body.spec.model.uri).to.equal(`oci://${image}:v2`);
+      });
+    });
+  });
+
   it('force continue applies the readable YAML values to the form', () => {
     setupWizardWithFormData();
     modelServingWizard.yaml.findYAMLViewerToggle('YAML').click();
@@ -939,7 +1001,7 @@ spec: {}
     setupWizardWithFormData();
     modelServingWizard.yaml.findYAMLViewerToggle('YAML').click();
 
-    // Valid resource shell, but no spec: the platform extractors cannot read it
+    // Valid resource shell with a spec that cannot be read as an object.
     const editor = modelServingWizard.yaml.findYAMLCodeEditor();
     editor.waitForReady();
     editor.setValue(`apiVersion: serving.kserve.io/v1alpha1
@@ -947,9 +1009,9 @@ kind: LLMInferenceService
 metadata:
   name: ${MODEL_NAME}
   namespace: test-project
-spec: {}
+spec: invalid
 `);
-    editor.shouldContainTextInModel('spec: {}');
+    editor.shouldContainTextInModel('spec: invalid');
 
     modelServingWizard.yaml.findYAMLViewerToggle('Form').click();
     modelServingWizard.yaml.findYamlErrorsModal().should('exist');

@@ -816,8 +816,6 @@ describe('Model Serving LLMD', () => {
         .findModelTypeSelect()
         .should('be.disabled')
         .should('have.text', ModelTypeLabel.GENERATIVE);
-      modelServingWizardEdit.findSaveConnectionCheckbox().should('be.checked');
-      modelServingWizardEdit.findSaveConnectionCheckbox().click();
       modelServingWizardEdit.findSaveConnectionCheckbox().should('not.be.checked');
       modelServingWizardEdit.findNextButton().should('be.enabled').click();
 
@@ -855,6 +853,10 @@ describe('Model Serving LLMD', () => {
 
       cy.wait('@updateLLMInferenceService').then((interception) => {
         expect(interception.request.url).to.include('?dryRun=All');
+        expect(interception.request.body.spec.model.uri).to.equal('hf://updated-uri');
+        expect(interception.request.body.metadata.annotations).not.to.have.property(
+          'opendatahub.io/connections',
+        );
         expect(interception.request.body.metadata.annotations).to.containSubset({
           'openshift.io/display-name': 'test-llmd-model-2',
           'openshift.io/description': 'test-llmd-description-2',
@@ -873,6 +875,10 @@ describe('Model Serving LLMD', () => {
 
       cy.wait('@updateLLMInferenceService').then((interception) => {
         expect(interception.request.url).not.to.include('?dryRun=All');
+        expect(interception.request.body.spec.model.uri).to.equal('hf://updated-uri');
+        expect(interception.request.body.metadata.annotations).not.to.have.property(
+          'opendatahub.io/connections',
+        );
         // Verify complex scheduler yaml is preserved
         expect(interception.request.body.spec.router.scheduler).to.deep.equal(
           llmInferenceService.spec.router?.scheduler,
@@ -1180,7 +1186,7 @@ describe('Model Serving LLMD', () => {
       // Step 1: Model source — switch to URI
       modelServingWizardEdit.findModelLocationSelectOption(ModelLocationSelectOption.URI).click();
       modelServingWizardEdit.findUrilocationInput().clear().type('hf://updated-uri');
-      modelServingWizardEdit.findSaveConnectionCheckbox().click();
+      modelServingWizardEdit.findSaveConnectionCheckbox().uncheck();
       modelServingWizardEdit.findNextButton().should('be.enabled').click();
 
       // Step 2: Model deployment — select a compatible hardware profile for the deployment's resources
@@ -1354,8 +1360,8 @@ describe('Model Serving LLMD', () => {
 
       // Step 1: Model source — select URI, enter the model location, and proceed
       modelServingWizardEdit.findModelLocationSelectOption(ModelLocationSelectOption.URI).click();
-      modelServingWizardEdit.findUrilocationInput().type('hf://facebook/opt-125m');
-      modelServingWizardEdit.findSaveConnectionCheckbox().click();
+      modelServingWizardEdit.findUrilocationInput().clear().type('hf://facebook/opt-125m');
+      modelServingWizardEdit.findSaveConnectionCheckbox().uncheck();
       modelServingWizardEdit.findNextButton().should('be.enabled').click();
 
       // Step 2: Verify the Serving runtime selector is pre-filled with the vLLM config name
@@ -1378,9 +1384,6 @@ describe('Model Serving LLMD', () => {
       row.findServingRuntimeVersionLabel().should('not.exist');
       modelServingGlobal.getModelRow('GPU vLLM Deployment').findKebabAction('Edit').click();
 
-      modelServingWizardEdit.findModelLocationSelectOption(ModelLocationSelectOption.URI).click();
-      modelServingWizardEdit.findUrilocationInput().type('hf://facebook/opt-125m');
-      modelServingWizardEdit.findSaveConnectionCheckbox().click();
       modelServingWizardEdit.findNextButton().should('be.enabled').click();
 
       modelServingWizardEdit
@@ -1695,8 +1698,8 @@ describe('Model Serving LLMD', () => {
 
       // Step 1: Model source
       modelServingWizardEdit.findModelLocationSelectOption(ModelLocationSelectOption.URI).click();
-      modelServingWizardEdit.findUrilocationInput().type('hf://updated/model');
-      modelServingWizardEdit.findSaveConnectionCheckbox().click();
+      modelServingWizardEdit.findUrilocationInput().clear().type('hf://updated/model');
+      modelServingWizardEdit.findSaveConnectionCheckbox().uncheck();
       modelServingWizardEdit.findNextButton().should('be.enabled').click();
 
       // Step 2: Verify the config selector is pre-filled with the existing config and disabled

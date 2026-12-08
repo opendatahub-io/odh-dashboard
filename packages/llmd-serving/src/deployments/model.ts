@@ -52,8 +52,7 @@ export const applyModelLocation = (
   dryRun?: boolean,
 ): LLMInferenceServiceKind => {
   const result = structuredClone(llmdInferenceService);
-  const annotations = { ...result.metadata.annotations };
-  result.metadata.annotations = annotations;
+  const annotations = (result.metadata.annotations ??= {});
   const { type, connection, connectionTypeObject, fieldValues, additionalFields } =
     modelLocationData;
   const isPVC = type === ModelLocationType.PVC;
@@ -86,10 +85,10 @@ export const applyModelLocation = (
   // Direct inputs supply a location. Saved connections use the deployed URI or admission.
   const usesDirectUri =
     isPVC || (type === ModelLocationType.NEW && (!connectionTypeObject || protocol === 'uri'));
-  const directUri = usesDirectUri ? fieldValues.URI : undefined;
-  const explicitUri = protocol === 'oci' ? additionalFields.modelUri : directUri;
-  if (typeof explicitUri === 'string') {
-    result.spec.model = { ...result.spec.model, uri: explicitUri.trim() };
+  const uriFromLocationField = usesDirectUri ? fieldValues.URI : undefined;
+  const uriToWrite = protocol === 'oci' ? additionalFields.modelUri : uriFromLocationField;
+  if (typeof uriToWrite === 'string') {
+    result.spec.model = { ...result.spec.model, uri: uriToWrite.trim() };
   } else if (result.spec.model && !isPVC) {
     const changedConnection =
       (type === ModelLocationType.EXISTING || isS3Connection) && !sameConnection;
@@ -235,14 +234,6 @@ export const extractModelLocationData = (deployment: {
 
   const connectionName = getModelLocationConnectionName(deployment.model);
 
-  if (
-    !deployment.model.spec.model &&
-    !connectionName &&
-    !hasNamedModelConfigReference(deployment.model.spec.baseRefs)
-  ) {
-    throw new Error('No model location could be read from this deployment.');
-  }
-
   const additionalFields = extractAdditionalFields(deployment.model);
 
   if (connectionName) {
@@ -259,6 +250,15 @@ export const extractModelLocationData = (deployment: {
     fieldValues: uri ? { URI: uri } : {},
     additionalFields,
   };
+};
+
+export const extractCreateConnectionData = ({
+  model,
+}: LLMdDeployment): CreateConnectionFieldData | undefined => {
+  const uri = getModelLocationUri(model);
+  return uri?.trim() && !isPVCUri(uri) && !getModelLocationConnectionName(model)
+    ? { saveConnection: false }
+    : undefined;
 };
 
 export const getConnectionTypeFromUri = (uri: string): ModelServingCompatibleTypes => {

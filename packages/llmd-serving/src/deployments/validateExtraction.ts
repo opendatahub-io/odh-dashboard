@@ -1,5 +1,9 @@
 import { isPVCUri } from '@odh-dashboard/model-serving/shared';
-import { getModelLocationConnectionName, getModelLocationUri } from './model';
+import {
+  getModelLocationConnectionName,
+  getModelLocationUri,
+  hasNamedModelConfigReference,
+} from './model';
 import type { LLMdDeployment } from '../types';
 
 /**
@@ -21,11 +25,13 @@ export const validateExtraction = (deployment: LLMdDeployment): string[] => {
 
   const uri = getModelLocationUri(deployment.model);
   if (!(uri && isPVCUri(uri)) && !getModelLocationConnectionName(deployment.model)) {
-    errors.push(
-      uri?.trim()
-        ? 'A direct model URI without a connection can be edited in YAML.'
-        : 'No connection could be resolved for this deployment.',
-    );
+    if (uri?.trim()) {
+      errors.push('A direct model URI without a connection can be edited in YAML.');
+    } else if (hasNamedModelConfigReference(deployment.model.spec.baseRefs)) {
+      errors.push('A model location inherited from a configuration can be edited in YAML.');
+    } else {
+      errors.push('No model location could be read from this deployment.');
+    }
   }
 
   return errors;

@@ -48,6 +48,9 @@ export type ModelServingDeploymentFormDataExtension<D extends Deployment = Deplo
       (deployment: D) => { saveAsAiAsset: boolean; useCase?: string } | null
     >;
     extractModelLocationData: CodeRef<(deployment: D) => ModelLocationData | null>;
+    extractCreateConnectionData?: CodeRef<
+      (deployment: D) => InitialWizardFormData['createConnectionData']
+    >;
     extractDeploymentStrategy?: CodeRef<
       (deployment: D) => WizardFormData['state']['deploymentStrategy']['data'] | null
     >;
@@ -108,6 +111,22 @@ export type DeployMethodActivationInput = Pick<WizardFormData['state'], 'deploym
   modelLocationData: Pick<WizardFormData['state']['modelLocationData'], 'data'>;
 };
 
+export type YamlSubmissionSource<D extends Deployment = Deployment> = {
+  modelAtEntry?: D['model'];
+};
+
+/** Return undefined for the form connection, or an override with an optional existing name.
+ * An override without a name skips connection Secret operations and removes the annotation.
+ */
+export type PrepareDeployment<D extends Deployment = Deployment> = (input: {
+  model?: D['model'];
+  existingDeployment?: D;
+  yamlSource?: YamlSubmissionSource<D>;
+  formLocation?: ModelLocationData;
+  formConnectionName?: string;
+  saveConnection?: boolean;
+}) => { connectionName?: string } | undefined;
+
 export type ModelServingDeploy<D extends Deployment = Deployment> = Extension<
   'model-serving.deployment/deploy',
   {
@@ -123,6 +142,8 @@ export type ModelServingDeploy<D extends Deployment = Deployment> = Extension<
     priority: number | 0;
     supportsOverwrite?: boolean;
     supportsDRAHardwareProfiles?: boolean;
+    /** Select the connection and validate the submission before any API calls, including dry runs. */
+    prepareDeployment?: CodeRef<PrepareDeployment<D>>;
     deploy: CodeRef<
       (
         wizardData: WizardFormData['state'],

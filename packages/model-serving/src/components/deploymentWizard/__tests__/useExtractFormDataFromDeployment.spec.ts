@@ -30,16 +30,17 @@ const mockUseResolvedDeploymentExtension = jest.mocked(useResolvedDeploymentExte
 const mockUseDeploymentAuthTokens = jest.mocked(useDeploymentAuthTokens);
 const mockUseWizardFieldExtractors = jest.mocked(useWizardFieldExtractors);
 const mockExtractModelLocationData = jest.fn();
+const mockExtractCreateConnectionData = jest.fn();
 
 const mockDeployment: Deployment = {
-  modelServingPlatformId: 'llmd-serving',
+  modelServingPlatformId: 'test-platform',
   model: {
-    apiVersion: 'llmd.ai/v1alpha1',
-    kind: 'LLMInferenceService',
+    apiVersion: 'serving.kserve.io/v1beta1',
+    kind: 'InferenceService',
     metadata: { name: 'test-model', namespace: 'test-ns' },
-    spec: { model: { uri: 'hf://test/model' } },
+    spec: {},
   },
-} as unknown as Deployment;
+};
 
 describe('useExtractFormDataFromDeployment', () => {
   beforeEach(() => {
@@ -56,6 +57,7 @@ describe('useExtractFormDataFromDeployment', () => {
           extractHardwareProfileConfig: () => ({ data: undefined }),
           extractReplicas: () => ({ data: undefined }),
           extractModelLocationData: mockExtractModelLocationData,
+          extractCreateConnectionData: mockExtractCreateConnectionData,
           extractRuntimeArgs: () => undefined,
           extractEnvironmentVariables: () => undefined,
           extractModelAvailabilityData: () => undefined,
@@ -87,17 +89,19 @@ describe('useExtractFormDataFromDeployment', () => {
     } satisfies UseExtractFormDataFromDeploymentReturn);
   });
 
-  it('should allow an extracted direct LLM-d URI in the form without a connection name', () => {
+  it('should use the platform connection defaults when extracting the form', () => {
     const modelLocationData = {
       type: ModelLocationType.NEW,
       fieldValues: { URI: 'hf://test/model' },
       additionalFields: {},
     };
     mockExtractModelLocationData.mockReturnValueOnce(modelLocationData);
+    mockExtractCreateConnectionData.mockReturnValueOnce({ saveConnection: false });
 
     const { result } = testHook(useExtractFormDataFromDeployment)(mockDeployment);
 
     expect(result.current.formData?.modelLocationData).toEqual(modelLocationData);
+    expect(mockExtractCreateConnectionData).toHaveBeenCalledWith(mockDeployment);
     const connectionData = result.current.formData?.createConnectionData;
     expect(connectionData).toEqual({ saveConnection: false });
     expect(createConnectionDataSchema.safeParse(connectionData).success).toBe(true);

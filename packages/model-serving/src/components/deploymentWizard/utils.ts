@@ -14,8 +14,6 @@ import type {
   ProjectKind,
 } from '@odh-dashboard/k8s-core';
 import type { SecretOps } from '@odh-dashboard/plugin-core';
-import { SupportedArea } from '@odh-dashboard/plugin-core/areas';
-import { isEqual } from 'lodash-es';
 import { type TokenAuthenticationFieldData } from './fields/TokenAuthenticationField';
 import { DeployExtension } from './deploying/useDeployMethod';
 import { ExternalDataMap } from './ExternalDataLoader';
@@ -30,7 +28,6 @@ import {
   WizardStepTitle,
 } from '../../shared/types/form-data';
 import { shouldAttachHfTokenOwnerRefs } from '../../shared/wizard-fields';
-import { isPVCUri } from '../../shared/utils/pvcUtils';
 import {
   handleConnectionCreation,
   handleSecretOwnerReferencePatch,
@@ -46,7 +43,11 @@ import type {
   DeploymentEndpoint,
   DeploymentHookPayload,
 } from '../../../extension-points';
-import { DeploymentAssemblyFn } from '../../../extension-points/deployment-wizard';
+import {
+  type DeploymentAssemblyFn,
+  type PrepareDeployment,
+  type YamlSubmissionSource,
+} from '../../../extension-points/deployment-wizard';
 import { isDeploymentAuthEnabled } from '../../concepts/auth';
 
 export const getDeploymentWizardRoute = (): string => {
@@ -60,13 +61,6 @@ export const getConnectionSecret = (wizardFormState: WizardFormState): string | 
 export const isExistingModelLocation = (data?: ModelLocationData): data is ModelLocationData => {
   return data?.type === ModelLocationType.EXISTING;
 };
-
-export const hasDirectModelUri = (data?: ModelLocationData): boolean =>
-  data?.type === ModelLocationType.NEW &&
-  !data.connection &&
-  !data.connectionTypeObject &&
-  typeof data.fieldValues.URI === 'string' &&
-  !!data.fieldValues.URI.trim();
 
 export const getExternalRouteFromDeployment = (deployment: Deployment): boolean => {
   return (
@@ -111,18 +105,6 @@ const toDeploymentHookPayload = (
   server?: Deployment['server'],
 ): DeploymentHookPayload => ({ modelServingPlatformId: platform, model, server });
 
-const getModelResourceUri = (resource?: Deployment['model']): string | undefined => {
-  const model: unknown = resource?.spec?.model;
-  return typeof model === 'object' &&
-    model !== null &&
-    'uri' in model &&
-    typeof model.uri === 'string'
-    ? model.uri
-    : undefined;
-};
-
-export type YamlSubmissionSource = { modelAtEntry?: Deployment['model'] };
-
 export const deployModel = async (
   wizardState: WizardFormData['state'],
   externalData: ExternalDataMap,
@@ -155,67 +137,38 @@ export const deployModel = async (
     throw new Error('Deploy method is required. Model serving platform could be missing.');
   }
 
-  const submittedUri = getModelResourceUri(modelResourceWithNamespace);
-  const hasSubmittedUri = !!submittedUri?.trim();
-  const isLLMd = deployMethod.platform === SupportedArea.LLMD_SERVING;
-  const usesDirectPVC = isLLMd && !!submittedUri && isPVCUri(submittedUri);
-  const existingConnectionName =
-    existingDeployment?.model.metadata.annotations?.[MetadataAnnotation.ConnectionName]?.trim();
-  if (usesDirectPVC && existingConnectionName) {
-    // Removing the old connection can cause admission to clear the submitted PVC URI.
-    throw new Error(
-      'This deployment uses a model connection and cannot be saved with a direct PVC location. Create a new deployment to use the PVC directly.',
-    );
-  }
-  const submittedConnectionName = usesDirectPVC
-    ? undefined
-    : modelResourceWithNamespace?.metadata.annotations?.[MetadataAnnotation.ConnectionName];
-  const yamlConnectionName = submittedConnectionName?.trim() || undefined;
-  const modelAtEntry = yamlSource?.modelAtEntry;
-  const connectionAtEntry =
-    modelAtEntry?.metadata.annotations?.[MetadataAnnotation.ConnectionName]?.trim() || undefined;
-  // A preset can supply the model location when YAML has no explicit URI.
-  const useYamlConnection =
-    isLLMd &&
-    !!yamlSource &&
-    (!modelAtEntry ||
-      yamlConnectionName !== connectionAtEntry ||
-      (yamlConnectionName
-        ? yamlConnectionName !== secretName
-        : submittedUri !== getModelResourceUri(modelAtEntry) ||
-          (!hasSubmittedUri &&
-            !isEqual(modelAtEntry.spec?.baseRefs, modelResourceWithNamespace?.spec?.baseRefs))));
-  const formLocation = wizardState.modelLocationData.data;
-  // A direct URI extracted from an existing deployment has no connection type to save.
-  const hasDirectFormUri =
-    isLLMd &&
-    hasSubmittedUri &&
-    !submittedConnectionName &&
-    !secretName &&
-    hasDirectModelUri(formLocation);
-  if (
-    (useYamlConnection || hasDirectFormUri) &&
-    !yamlConnectionName &&
-    existingConnectionName &&
-    hasSubmittedUri
-  ) {
-    throw new Error(
-      'This deployment uses a model connection and cannot be saved with a direct model URI. Keep a model connection or create a new deployment to use the URI directly.',
-    );
-  }
-  const useFormConnection = !usesDirectPVC && !hasDirectFormUri && !useYamlConnection;
-  const connectionLocation = useFormConnection ? formLocation : undefined;
-  const requestedConnectionName = useFormConnection ? secretName : yamlConnectionName;
-  const dryRunConnectionName =
-    requestedConnectionName ?? (useFormConnection ? submittedConnectionName : undefined);
+  const { prepareDeployment } = deployMethod;
+  const connectionOverride: ReturnType<PrepareDeployment> =
+    typeof prepareDeployment === 'function'
+      ? prepareDeployment({
+          model: modelResourceWithNamespace,
+          existingDeployment,
+          yamlSource,
+          formLocation: wizardState.modelLocationData.data,
+          formConnectionName: secretName,
+          saveConnection: wizardState.createConnectionData.data.saveConnection,
+        })
+      : undefined;
+  const connectionLocation = connectionOverride ? undefined : wizardState.modelLocationData.data;
+  const requestedConnectionName = connectionOverride
+    ? connectionOverride.connectionName
+    : secretName;
+  const dryRunConnectionName = connectionOverride
+    ? connectionOverride.connectionName
+    : secretName ??
+      modelResourceWithNamespace?.metadata.annotations?.[MetadataAnnotation.ConnectionName];
 
   // ----- Dry Runs -----
 
   const dryRunModelResource = structuredClone(modelResourceWithNamespace);
-  // The explicit YAML reference names an existing Secret that admission can validate.
+  // An explicit override names an existing Secret that admission can validate.
   // Form-generated names may not exist yet, so those travel separately in the dry run.
-  if (!useYamlConnection || !yamlConnectionName) {
+  if (!connectionOverride?.connectionName) {
     delete dryRunModelResource?.metadata.annotations?.[MetadataAnnotation.ConnectionName];
+  } else if (dryRunModelResource) {
+    dryRunModelResource.metadata.annotations ??= {};
+    dryRunModelResource.metadata.annotations[MetadataAnnotation.ConnectionName] =
+      connectionOverride.connectionName;
   }
 
   // Validate the connection first so generated names are available to the deployment dry run.
@@ -289,7 +242,7 @@ export const deployModel = async (
 
   // Create deployment
   const modelResourceWithConnection = structuredClone(modelResourceWithNamespace);
-  if (usesDirectPVC || (useYamlConnection && !yamlConnectionName)) {
+  if (connectionOverride && !createdSecretName) {
     delete modelResourceWithConnection?.metadata.annotations?.[MetadataAnnotation.ConnectionName];
   } else if (createdSecretName && modelResourceWithConnection) {
     modelResourceWithConnection.metadata.annotations ??= {};

@@ -11,6 +11,7 @@ import {
   applyDefaultScheduler,
   applyK8sNameAndNamespace,
   applyModelLocation,
+  extractCreateConnectionData,
   extractModelLocationData,
   getModelLocationConnectionName,
 } from '../model';
@@ -33,14 +34,15 @@ describe('getModelLocationConnectionName', () => {
 
 describe('extractModelLocationData', () => {
   it.each([undefined, [], [{ name: ' ' }]])(
-    'should reject a spec with no model location to extract (baseRefs=%j)',
+    'should report a missing source in extraction validation (baseRefs=%j)',
     (baseRefs) => {
       const model = mockLLMInferenceServiceK8sResource({});
       model.spec = { baseRefs, template: { imagePullSecrets: [{ name: 'runtime-registry' }] } };
 
-      expect(() => extractModelLocationData({ model })).toThrow(
+      expect(extractModelLocationData({ model }).fieldValues).toEqual({});
+      expect(validateExtraction({ model, modelServingPlatformId: 'llmd-serving' })).toEqual([
         'No model location could be read from this deployment.',
-      );
+      ]);
     },
   );
 
@@ -59,6 +61,11 @@ describe('extractModelLocationData', () => {
       expect(result.spec.model?.uri).toBe(uri);
       expect(result.spec.template?.imagePullSecrets).toEqual(imagePullSecrets);
       expect(getModelLocationConnectionName(result)).toBeUndefined();
+      expect(
+        extractCreateConnectionData({ model, modelServingPlatformId: 'llmd-serving' }),
+      ).toEqual({
+        saveConnection: false,
+      });
       expect(validateExtraction({ model, modelServingPlatformId: 'llmd-serving' })).toEqual([
         'A direct model URI without a connection can be edited in YAML.',
       ]);
@@ -117,7 +124,7 @@ describe('extractModelLocationData', () => {
     expect(location.fieldValues.URI).toBeUndefined();
     expect(location.connection).toBeUndefined();
     expect(validateExtraction({ model, modelServingPlatformId: 'llmd-serving' })).toContain(
-      'No connection could be resolved for this deployment.',
+      'A model location inherited from a configuration can be edited in YAML.',
     );
   });
 });
