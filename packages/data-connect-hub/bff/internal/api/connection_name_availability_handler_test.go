@@ -39,6 +39,44 @@ func TestConnectionNameAvailabilityHandlerReportsConnectionAndSecretConflicts(t 
 	require.Equal(t, []string{"connection", "secret"}, envelope.Data.ConflictsWith)
 }
 
+func TestConnectionNameAvailabilityHandlerCanSkipSecretConflicts(t *testing.T) {
+	app := &App{
+		config: config.EnvConfig{MockHTTPClient: true, MockK8Client: true},
+		kubernetesClientFactory: &authorizationTestFactory{
+			client: &authorizationTestClient{allowed: true, secretExists: true},
+		},
+		repositories: repositories.NewRepositories(),
+	}
+	response, request := requestWithIdentity(
+		t,
+		http.MethodGet,
+		"/api/v1/connection-name-availability?namespace=test-project&name=available-name&check_secret_names=false",
+	)
+
+	app.ConnectionNameAvailabilityHandler(response, request, httprouter.Params{})
+
+	require.Equal(t, http.StatusOK, response.Code)
+	body, err := io.ReadAll(response.Body)
+	require.NoError(t, err)
+	var envelope ConnectionNameAvailabilityEnvelope
+	require.NoError(t, json.Unmarshal(body, &envelope))
+	require.True(t, envelope.Data.Available)
+	require.Empty(t, envelope.Data.ConflictsWith)
+}
+
+func TestConnectionNameAvailabilityHandlerRejectsInvalidCheckSecretNames(t *testing.T) {
+	app := &App{config: config.EnvConfig{MockHTTPClient: true, MockK8Client: true}}
+	response, request := requestWithIdentity(
+		t,
+		http.MethodGet,
+		"/api/v1/connection-name-availability?namespace=test-project&name=warehouse&check_secret_names=maybe",
+	)
+
+	app.ConnectionNameAvailabilityHandler(response, request, httprouter.Params{})
+
+	require.Equal(t, http.StatusBadRequest, response.Code)
+}
+
 func TestConnectionNameAvailabilityHandlerChecksUpstreamConnections(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

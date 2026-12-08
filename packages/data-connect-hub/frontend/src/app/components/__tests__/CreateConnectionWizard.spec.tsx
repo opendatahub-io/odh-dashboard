@@ -661,7 +661,7 @@ describe('CreateConnectionWizard', () => {
     expect(screen.queryByText('Checking name availability…')).toBeNull();
     expect(
       screen.getByText(
-        'A connection or secret with this name already exists in this project. Choose a different name.',
+        'A connection and a secret with this name already exist in this project. Choose a different name.',
       ),
     ).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Next' })).toHaveProperty('disabled', true);

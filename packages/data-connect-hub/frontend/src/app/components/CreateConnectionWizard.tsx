@@ -64,6 +64,7 @@ import { useCreateConnectionNamespaces } from '~/app/hooks/useCreateConnectionNa
 import { useConnectionAccess } from '~/app/hooks/useConnectionAccess';
 import { connectionDetailsRoute, projectHomeRoute } from '~/app/routes';
 import { getConnectionAccessTooltip } from '~/app/utilities/connectionAccess';
+import { getConnectionNameConflictMessage } from '~/app/utilities/connectionName';
 import {
   SENSITIVE_CREDENTIAL_MASK,
   getCredentialEnumDisplayValue,
@@ -220,6 +221,7 @@ type ConnectionDetailsStepProps = {
   namespacesLoaded: boolean;
   namespacesError?: Error;
   isNamespaceSelectable: boolean;
+  nameConflictMessage?: string;
   connectionTypeWarning?: { connectionTypeName: string; namespace: string };
   unavailableConnectionTypeId?: string;
   onNamespaceChange: (namespace: string) => void;
@@ -244,6 +246,7 @@ const ConnectionDetailsStep: React.FC<ConnectionDetailsStepProps> = ({
   namespacesLoaded,
   namespacesError,
   isNamespaceSelectable,
+  nameConflictMessage,
   connectionTypeWarning,
   unavailableConnectionTypeId,
   onNamespaceChange,
@@ -382,7 +385,7 @@ const ConnectionDetailsStep: React.FC<ConnectionDetailsStepProps> = ({
                 <HelperText>
                   <HelperTextItem variant="error">
                     {hasNameConflict
-                      ? 'A connection or secret with this name already exists in this project. Choose a different name.'
+                      ? nameConflictMessage
                       : 'Use lowercase letters, numbers, and hyphens. Start and end with a letter or number, and use no more than 63 characters.'}
                   </HelperTextItem>
                 </HelperText>
@@ -1122,9 +1125,13 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
       selectedNamespace,
       formData.name,
       isOpen && hasSelectedConnectionType && isNameValid && !isKeepingExistingName,
+      !isEditing,
     );
   const nameConflicts = isKeepingExistingName ? [] : (nameAvailability?.conflicts_with ?? []);
   const hasNameConflict = nameConflicts.length > 0;
+  const nameConflictMessage = hasNameConflict
+    ? getConnectionNameConflictMessage(nameConflicts)
+    : undefined;
   const hasResolvedNameAvailability =
     isKeepingExistingName || nameAvailabilityLoaded || Boolean(nameAvailabilityError);
   const notification = useNotification();
@@ -1833,6 +1840,7 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
               namespacesLoaded={hasNamespacesReady}
               namespacesError={projectLoadError}
               isNamespaceSelectable={isEditing ? false : isNamespaceSelectable}
+              nameConflictMessage={nameConflictMessage}
               connectionTypeWarning={connectionTypeWarning}
               unavailableConnectionTypeId={unavailableEditConnectionTypeId}
               onNamespaceChange={handleNamespaceChange}

@@ -111,6 +111,12 @@ describe('EditConnectionWizard', () => {
     expect((screen.getByTestId('connection-name-input') as HTMLInputElement).value).toBe(
       'warehouse',
     );
+    expect(mockUseConnectionNameAvailability).toHaveBeenCalledWith(
+      'test-project',
+      'warehouse',
+      false,
+      false,
+    );
   });
 
   it('disables save when there are no changes', async () => {
@@ -129,6 +135,37 @@ describe('EditConnectionWizard', () => {
 
     expect(await screen.findByRole('heading', { name: 'Review' })).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('describes name conflicts as connection-only in edit mode', async () => {
+    mockUseConnectionNameAvailability.mockReturnValue([
+      { available: false, conflicts_with: ['connection'] },
+      true,
+      undefined,
+    ]);
+    render(
+      <EditConnectionWizard
+        isOpen
+        namespace="test-project"
+        connection={connection}
+        onClose={jest.fn()}
+      />,
+    );
+
+    fireEvent.change(await screen.findByTestId('connection-name-input'), {
+      target: { value: 'existing-connection' },
+    });
+
+    expect(
+      await screen.findByText(
+        'A connection with this name already exists in this project. Choose a different name.',
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.queryByText(
+        'A connection or secret with this name already exists in this project. Choose a different name.',
+      ),
+    ).toBeNull();
   });
 
   it('prefills credentials from the referenced secret and saves changes', async () => {

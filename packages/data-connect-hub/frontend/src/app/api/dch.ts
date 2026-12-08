@@ -168,8 +168,12 @@ export const getConnectionNameAvailability =
     opts: APIOptions,
     namespace: string,
     name: string,
+    checkSecretNames = true,
   ): Promise<ConnectionNameAvailability> => {
     const searchParams = new URLSearchParams({ namespace, name });
+    if (!checkSecretNames) {
+      searchParams.set('check_secret_names', 'false');
+    }
     const response = await fetch(
       `${hostPath}${URL_PREFIX}/api/${BFF_API_VERSION}/connection-name-availability?${searchParams.toString()}`,
       {

@@ -271,6 +271,25 @@ describe('getConnectionNameAvailability', () => {
     );
     delete (globalThis as { fetch?: typeof fetch }).fetch;
   });
+
+  it('can skip secret-name conflicts for edit flows', async () => {
+    const fetchMock = jest
+      .fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>()
+      .mockResolvedValue(
+        response(200, JSON.stringify({ data: { available: true, conflicts_with: [] } })),
+      );
+
+    Object.defineProperty(globalThis, 'fetch', { configurable: true, value: fetchMock });
+
+    await expect(
+      getConnectionNameAvailability('')({}, 'test-project', 'warehouse', false),
+    ).resolves.toEqual({ available: true, conflicts_with: [] });
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/data-connect-hub/api/v1/connection-name-availability?namespace=test-project&name=warehouse&check_secret_names=false',
+      expect.objectContaining({ method: 'GET' }),
+    );
+    delete (globalThis as { fetch?: typeof fetch }).fetch;
+  });
 });
 
 describe('getConnectionTypes', () => {

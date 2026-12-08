@@ -167,6 +167,16 @@ paths:
             pattern: '^[a-z0-9]([-a-z0-9]*[a-z0-9])?$'
           in: query
           required: true
+        - name: check_secret_names
+          description: >-
+            Whether to report existing secret names as conflicts. Defaults to true.
+            Edit flows that only rename the connection pass false because they do
+            not create or rename a secret.
+          schema:
+            type: boolean
+            default: true
+          in: query
+          required: false
       responses:
         '200':
           $ref: '#/components/responses/ConnectionNameAvailabilityResponse'
@@ -185,9 +195,10 @@ paths:
       operationId: getConnectionNameAvailability
       summary: Check data connection name availability
       description: >-
-        Returns whether a connection or secret already uses the requested name in
-        the selected project. An invalid upstream connection list returns 500 with
-        error.code UPSTREAM_INVALID_RESPONSE instead of reporting the name as available.
+        Returns whether a connection or, when check_secret_names is true, a secret
+        already uses the requested name in the selected project. An invalid upstream
+        connection list returns 500 with error.code UPSTREAM_INVALID_RESPONSE instead
+        of reporting the name as available.
   /api/v1/connection-types:
     summary: Path used to list connection types for a project.
     get:
