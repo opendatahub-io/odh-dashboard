@@ -27,6 +27,8 @@ import { NAME_CHARACTER_LIMIT } from '#~/concepts/pipelines/content/const';
 import { usePipelinesAPI } from '#~/concepts/pipelines/context';
 import MlflowExperimentSelector from '#~/concepts/mlflow/MlflowExperimentSelector';
 
+const appendMenuToDocumentBody = () => document.body;
+
 const MLFLOW_AUTOLOG_SNIPPET = `import os, mlflow
 if os.getenv("MLFLOW_RUN_ID"):
     mlflow.autolog()
@@ -144,6 +146,7 @@ const MlflowIntegrationSection: React.FC<MlflowIntegrationSectionProps> = ({
                 workspace={workspace}
                 selection={existingExperimentName}
                 isDisabled={isDisabled}
+                appendTo={appendMenuToDocumentBody}
                 onSelect={(experiment) =>
                   onChange({
                     isExperimentTrackingEnabled: true,
