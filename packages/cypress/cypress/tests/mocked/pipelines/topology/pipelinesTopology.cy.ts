@@ -486,9 +486,10 @@ describe('Pipeline topology', () => {
 
       pipelineDetails.findGroupButton('for-loop-2').focus();
       cy.press(Cypress.Keyboard.Keys.ENTER);
-      pipelineDetails.findGroupTask('simple-task').focus();
+      // Nested DAG tasks are scoped (`for-loop-2~simple-task`); the label stays simple-task.
+      pipelineDetails.findGroupTask('for-loop-2~simple-task').focus();
       cy.press(Cypress.Keyboard.Keys.ENTER);
-      pipelineDetails.findGroupTask('simple-task').should('not.exist');
+      pipelineDetails.findGroupTask('for-loop-2~simple-task').should('not.exist');
       // PatternFly may return focus to the group's trigger as the popover closes.
       pipelineDetails.findGroupButton('for-loop-2').focus();
       pipelineDetails.findDrawerTaskTitle().should('be.focused');
@@ -506,13 +507,13 @@ describe('Pipeline topology', () => {
 
       pipelineDetails.findGroupButton('for-loop-2').focus();
       cy.press(Cypress.Keyboard.Keys.ENTER);
-      pipelineDetails.findGroupTask('simple-task').focus();
+      pipelineDetails.findGroupTask('for-loop-2~simple-task').focus();
       cy.press(Cypress.Keyboard.Keys.ENTER);
       pipelineDetails.findDrawerTaskTitle().should('be.focused');
 
       pipelineDetails.findGroupButton('for-loop-2').focus();
       cy.press(Cypress.Keyboard.Keys.ENTER);
-      pipelineDetails.findGroupTask('simple-task').focus();
+      pipelineDetails.findGroupTask('for-loop-2~simple-task').focus();
       cy.press(Cypress.Keyboard.Keys.ENTER);
       pipelineDetails.findDrawerTaskTitle().should('be.focused');
     });
@@ -528,9 +529,9 @@ describe('Pipeline topology', () => {
       afterNextFocusEffect(() => {
         pipelineDetails.findGroupButton('for-loop-2').focus();
         cy.press(Cypress.Keyboard.Keys.ENTER);
-        pipelineDetails.findGroupTask('simple-task').focus();
+        pipelineDetails.findGroupTask('for-loop-2~simple-task').focus();
         cy.press(Cypress.Keyboard.Keys.ENTER);
-        pipelineDetails.findGroupTask('simple-task').should('not.exist');
+        pipelineDetails.findGroupTask('for-loop-2~simple-task').should('not.exist');
         pipelineDetails.findGroupToggle('for-loop-2').focus();
       });
       pipelineDetails.findGroupToggle('for-loop-2').should('be.focused');
@@ -614,10 +615,12 @@ describe('Pipeline topology', () => {
 
       pipelineDetails.findGraphButtons().then(($buttons) => {
         const buttonIds = [...$buttons].map((button) => button.dataset.pipelineNodeId);
-        const firstChildIndex = buttonIds.indexOf('z-first');
-        const secondChildIndex = buttonIds.indexOf('a-second');
-        const childButtonOrder = buttonIds.filter((id) => id === 'z-first' || id === 'a-second');
-        expect(childButtonOrder).to.deep.equal(['z-first', 'a-second']);
+        const firstChildIndex = buttonIds.indexOf('for-loop-2~z-first');
+        const secondChildIndex = buttonIds.indexOf('for-loop-2~a-second');
+        const childButtonOrder = buttonIds.filter(
+          (id) => id === 'for-loop-2~z-first' || id === 'for-loop-2~a-second',
+        );
+        expect(childButtonOrder).to.deep.equal(['for-loop-2~z-first', 'for-loop-2~a-second']);
         expect(firstChildIndex).to.be.greaterThan(0);
         expect(secondChildIndex).to.be.greaterThan(firstChildIndex);
 
@@ -625,13 +628,13 @@ describe('Pipeline topology', () => {
         cy.press(Cypress.Keyboard.Keys.TAB);
         pipelineDetails
           .findFocusedGraphButton()
-          .should('have.attr', 'data-pipeline-node-id', 'z-first');
+          .should('have.attr', 'data-pipeline-node-id', 'for-loop-2~z-first');
 
         cy.wrap($buttons[secondChildIndex - 1]).focus();
         cy.press(Cypress.Keyboard.Keys.TAB);
         pipelineDetails
           .findFocusedGraphButton()
-          .should('have.attr', 'data-pipeline-node-id', 'a-second');
+          .should('have.attr', 'data-pipeline-node-id', 'for-loop-2~a-second');
       });
     });
 
@@ -755,7 +758,7 @@ describe('Pipeline topology', () => {
       );
 
       pipelineDetails.findGroupHoverSurface('for-loop-2').trigger('mouseenter');
-      pipelineDetails.findGroupPreviewTask('simple-task').should('be.visible');
+      pipelineDetails.findGroupPreviewTask('for-loop-2~simple-task').should('be.visible');
     });
 
     it('opens collapsed group details when the group is clicked', () => {
