@@ -829,10 +829,17 @@ func (s *service) GetPipelineRunWithSpec(ctx context.Context, namespace, runID s
 
 	// view=FULL supplies tasks. This API server omits pipeline_version_reference
 	// on that view, so the default run stays the source of the reference.
+	// Tasks come only from view=FULL. A failed fetch must surface so callers
+	// retry it. Returning the default run with no tasks looks complete, and
+	// terminal runs are not polled again.
 	full, fullErr := s.Client.GetPipelineRunFull(ctx, baseURL, runID)
 	if fullErr != nil {
-		logger.Warn("failed to fetch pipeline run tasks", "run_id", runID, "error", fullErr)
-	} else if full != nil {
+		if errors.Is(fullErr, ErrPipelineNotFound) {
+			return nil, ErrPipelineRunNotFound
+		}
+		return nil, fmt.Errorf("error fetching pipeline run tasks: %w", fullErr)
+	}
+	if full != nil {
 		run.Tasks = full.Tasks
 		if len(run.PipelineSpec) == 0 && len(full.PipelineSpec) > 0 {
 			run.PipelineSpec = full.PipelineSpec

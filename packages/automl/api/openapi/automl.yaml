@@ -1748,6 +1748,13 @@ components:
         state:
           type: string
           example: "SUCCEEDED"
+        state_history:
+          type: array
+          description: History of state transitions for this task
+          items:
+            $ref: "#/components/schemas/RuntimeStatus"
+        error:
+          $ref: "#/components/schemas/ErrorInfo"
 
     RunDetails:
       type: object

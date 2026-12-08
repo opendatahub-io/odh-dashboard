@@ -37,8 +37,13 @@ export function taskIdentityNames(task: {
   return [...new Set(names)];
 }
 
+/**
+ * Identity used to name a task and to exclude system tasks.
+ * `name` is the spec task name. KFP overwrites `display_name` with shared
+ * labels such as "Condition Branch", so that label is not an identity.
+ */
 const taskLabel = (task: PipelineRunTaskDetail): string =>
-  task.display_name || task.name || task.task_id;
+  task.name || task.display_name || task.task_id;
 
 function runtimeState(state: string | undefined): RuntimeStateKF | undefined {
   switch (state) {
@@ -166,8 +171,9 @@ export function findComponentTasksInRunDetails(
 
 /**
  * Task key for `useTaskExecutorError` naming the run's first failed executor
- * task — the step where the pipeline stopped. Prefers the display name (the
- * KFP artifact-dir name), falling back to the task id.
+ * task — the step where the pipeline stopped. The key is the spec task name
+ * (`name`), then `display_name`, then `task_id`. A shared display label would
+ * match a different task when the executor log is resolved.
  *
  * `componentIds` is the product's stage-map component list in pipeline order.
  * When provided, the first component whose KFP task failed is used: KFP also

@@ -163,45 +163,15 @@ The endpoint returns a JSON response with the following structure:
             "update_time": "2026-02-24T11:15:00Z",
             "state": "SUCCEEDED"
           }
-        ],
-        "run_details": {
-          "task_details": [
-            {
-              "run_id": "abc123-def456-ghi789",
-              "task_id": "task-data-preprocessing-123",
-              "display_name": "Data Preprocessing",
-              "create_time": "2026-02-24T10:30:00Z",
-              "start_time": "2026-02-24T10:30:05Z",
-              "end_time": "2026-02-24T10:35:00Z",
-              "state": "SUCCEEDED",
-              "state_history": [
-                {
-                  "update_time": "2026-02-24T10:30:05Z",
-                  "state": "PENDING"
-                },
-                {
-                  "update_time": "2026-02-24T10:30:10Z",
-                  "state": "RUNNING"
-                },
-                {
-                  "update_time": "2026-02-24T10:35:00Z",
-                  "state": "SUCCEEDED"
-                }
-              ],
-              "child_tasks": [
-                {
-                  "pod_name": "data-preprocessing-pod-abc123"
-                }
-              ]
-            }
-          ]
-        }
+        ]
       }
     ],
     "total_size": 1
   }
 }
 ```
+
+List responses omit `tasks`. Fetch one run to read task status. `run_details` is no longer populated.
 
 ### Response Fields
 
@@ -222,7 +192,8 @@ The endpoint returns a JSON response with the following structure:
 | `finished_at` | string | Completion timestamp in ISO 8601 format (if finished) |
 | `error` | object | Optional error information if the run failed (contains `code` and `message` fields) |
 | `state_history` | array | History of state changes (see below) |
-| `run_details` | object | Detailed task execution information (see below) |
+| `tasks` | array | Tasks for this run. Present on the single-run response. `name` is the pipeline spec task name. List responses omit this field. |
+| `run_details` | object | No longer populated. Task status is on `tasks`. |
 | `pipeline_type` | string | Type of AutoML pipeline that produced this run (`timeseries` or `tabular`) |
 
 #### PipelineVersionReference Object
@@ -240,32 +211,20 @@ The endpoint returns a JSON response with the following structure:
 | `state` | string | The state at this time |
 | `error` | object | Optional error information (if the state change was due to an error) |
 
-#### RunDetails Object
+#### PipelineTask Object
+
+Returned on `tasks` for a single run. `name` is the pipeline spec task name. `run_details` is no longer populated.
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `task_details` | array | Array of TaskDetail objects representing individual task executions |
-
-#### TaskDetail Object
-
-| Field | Type | Description |
-|-------|------|-------------|
-| `run_id` | string | ID of the parent pipeline run |
-| `task_id` | string | Unique identifier for this task |
-| `display_name` | string | Human-readable task name |
+| `task_id` | string | Runtime id of the task |
+| `name` | string | Pipeline spec task name. Artifact directories are `{pipeline root}/{run id}/{name}/`. |
+| `display_name` | string | Display label from the API. Match tasks and name directories with `name`. |
 | `create_time` | string | Task creation timestamp in ISO 8601 format |
-| `start_time` | string | Task execution start timestamp in ISO 8601 format |
 | `end_time` | string | Task completion timestamp in ISO 8601 format (if finished) |
-| `state` | string | Current task state (UNKNOWN, PENDING, RUNNING, SUCCEEDED, SKIPPED, FAILED, ERROR, CANCELED) |
+| `state` | string | Current task state |
 | `state_history` | array | History of state changes for this task (same format as run state_history) |
-| `child_tasks` | array | Array of ChildTask objects (see below) |
-| `error` | object | Optional error information if the task failed |
-
-#### ChildTask Object
-
-| Field | Type | Description |
-|-------|------|-------------|
-| `pod_name` | string | Kubernetes pod name that executed this task |
+| `error` | object | Optional error information if the task failed (`code` and `message`) |
 
 #### PipelineRunsData Object
 
@@ -298,7 +257,7 @@ curl -X GET "http://localhost:4003/api/v1/pipeline-runs/abc123-def456-ghi789?nam
 
 ### Response Format
 
-Returns a single PipelineRun object with full details including task execution information:
+Returns one PipelineRun. Task status is on `tasks`. `tasks[].name` is the pipeline spec task name. `run_details` is no longer populated.
 
 ```json
 {
@@ -327,38 +286,24 @@ Returns a single PipelineRun object with full details including task execution i
         "state": "SUCCEEDED"
       }
     ],
-    "run_details": {
-      "task_details": [
-        {
-          "run_id": "abc123-def456-ghi789",
-          "task_id": "task-prepare-data",
-          "display_name": "Prepare Data",
-          "create_time": "2026-02-24T10:30:00Z",
-          "start_time": "2026-02-24T10:30:05Z",
-          "end_time": "2026-02-24T10:32:00Z",
-          "state": "SUCCEEDED",
-          "child_tasks": [
-            {
-              "pod_name": "prepare-data-pod"
-            }
-          ]
-        },
-        {
-          "run_id": "abc123-def456-ghi789",
-          "task_id": "task-train-model",
-          "display_name": "Train Model",
-          "create_time": "2026-02-24T10:30:00Z",
-          "start_time": "2026-02-24T10:32:10Z",
-          "end_time": "2026-02-24T11:15:00Z",
-          "state": "SUCCEEDED",
-          "child_tasks": [
-            {
-              "pod_name": "train-model-pod"
-            }
-          ]
-        }
-      ]
-    }
+    "tasks": [
+      {
+        "task_id": "8f3c2a10-1b2c-4d5e-9f00-aabbccddeeff",
+        "name": "prepare-data",
+        "display_name": "prepare-data",
+        "create_time": "2026-02-24T10:30:00Z",
+        "end_time": "2026-02-24T10:32:00Z",
+        "state": "SUCCEEDED"
+      },
+      {
+        "task_id": "9a4d3b21-2c3d-5e6f-a011-bbccddeeff00",
+        "name": "train-model",
+        "display_name": "train-model",
+        "create_time": "2026-02-24T10:32:10Z",
+        "end_time": "2026-02-24T11:15:00Z",
+        "state": "SUCCEEDED"
+      }
+    ]
   }
 }
 ```
@@ -1020,21 +965,13 @@ async function createTimeSeriesRun(namespace, token, config) {
   return data.data;
 }
 
-// Access task details from a run
+// Access task details from a single run. `name` is the pipeline spec task name.
 function displayTaskDetails(run) {
-  if (run.run_details?.task_details) {
-    run.run_details.task_details.forEach(task => {
-      console.log(`Task: ${task.display_name}`);
-      console.log(`  State: ${task.state}`);
-      console.log(`  Duration: ${task.start_time} to ${task.end_time}`);
-
-      if (task.child_tasks) {
-        task.child_tasks.forEach(child => {
-          console.log(`  Pod: ${child.pod_name}`);
-        });
-      }
-    });
-  }
+  (run.tasks ?? []).forEach((task) => {
+    console.log(`Task: ${task.name}`);
+    console.log(`  State: ${task.state}`);
+    console.log(`  Ended: ${task.end_time}`);
+  });
 }
 ```
 

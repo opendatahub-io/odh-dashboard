@@ -1458,6 +1458,41 @@ components:
               state:
                 type: string
                 example: 'SUCCEEDED'
+              state_history:
+                type: array
+                description: History of state transitions for this task
+                items:
+                  type: object
+                  properties:
+                    update_time:
+                      type: string
+                      format: date-time
+                      description: When the state changed
+                    state:
+                      type: string
+                      description: The state at this time
+                    error:
+                      type: object
+                      nullable: true
+                      description: Error information if the state change was due to an error
+                      properties:
+                        code:
+                          type: integer
+                          format: int32
+                        message:
+                          type: string
+              error:
+                type: object
+                nullable: true
+                description: Error information if the task failed
+                properties:
+                  code:
+                    type: integer
+                    format: int32
+                    description: Error code
+                  message:
+                    type: string
+                    description: Error message
         run_details:
           type: object
           description: >-

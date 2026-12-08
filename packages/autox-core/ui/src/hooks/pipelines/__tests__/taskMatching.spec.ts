@@ -226,6 +226,43 @@ describe('findFirstFailedTaskKey', () => {
     expect(findFirstFailedTaskKey(details, [], ROOT_DIR)).toBe('publish-component-stage-map');
   });
 
+  it('should identify a failed component by spec name when display labels collide', () => {
+    const details = [
+      task({
+        task_id: 'uuid-1',
+        name: 'evaluate',
+        display_name: 'Condition Branch',
+        state: 'FAILED',
+      }),
+      task({
+        task_id: 'uuid-2',
+        name: 'train',
+        display_name: 'Condition Branch',
+        state: 'FAILED',
+      }),
+    ];
+    expect(findFirstFailedTaskKey(details, ['train', 'evaluate'])).toBe('train');
+    expect(findComponentTasksInRunDetails(details, 'train')[0]).toBe(details[1]);
+  });
+
+  it('should skip a system task whose spec name is root when its display name differs', () => {
+    const details = [
+      task({
+        task_id: 'uuid-1',
+        name: 'root',
+        display_name: 'Condition Branch',
+        state: 'FAILED',
+      }),
+      task({
+        task_id: 'uuid-2',
+        name: 'publish-component-stage-map',
+        display_name: 'publish',
+        state: 'FAILED',
+      }),
+    ];
+    expect(findFirstFailedTaskKey(details, [], ROOT_DIR)).toBe('publish-component-stage-map');
+  });
+
   it('should fall back to the first failed non-system task without stage-map components', () => {
     const details = [
       task({

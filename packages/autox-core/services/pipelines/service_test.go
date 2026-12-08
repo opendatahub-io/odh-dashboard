@@ -580,6 +580,44 @@ func TestService_GetPipelineRunWithSpec(t *testing.T) {
 		}
 	})
 
+	t.Run("full view failure is returned", func(t *testing.T) {
+		fullErr := fmt.Errorf("temporary failure")
+		client := &mockPipelineClient{
+			getPipelineRunFn: func(ctx context.Context, baseURL string, runID string) (*PipelineRun, error) {
+				return &PipelineRun{RunID: "r1", State: RunStateFailed}, nil
+			},
+			getPipelineRunFullFn: func(ctx context.Context, baseURL string, runID string) (*PipelineRun, error) {
+				return nil, fullErr
+			},
+		}
+		svc := newTestServiceWithMock(client)
+
+		run, err := svc.GetPipelineRunWithSpec(testCtx(), "test-ns", "r1")
+		if !errors.Is(err, fullErr) {
+			t.Fatalf("err = %v, want full view failure", err)
+		}
+		if run != nil {
+			t.Fatalf("run = %+v, want nil", run)
+		}
+	})
+
+	t.Run("full view not found is a missing run", func(t *testing.T) {
+		client := &mockPipelineClient{
+			getPipelineRunFn: func(ctx context.Context, baseURL string, runID string) (*PipelineRun, error) {
+				return &PipelineRun{RunID: "r1"}, nil
+			},
+			getPipelineRunFullFn: func(ctx context.Context, baseURL string, runID string) (*PipelineRun, error) {
+				return nil, fmt.Errorf("%w: missing", ErrPipelineNotFound)
+			},
+		}
+		svc := newTestServiceWithMock(client)
+
+		_, err := svc.GetPipelineRunWithSpec(testCtx(), "test-ns", "r1")
+		if !errors.Is(err, ErrPipelineRunNotFound) {
+			t.Fatalf("err = %v, want ErrPipelineRunNotFound", err)
+		}
+	})
+
 	t.Run("run not found", func(t *testing.T) {
 		client := &mockPipelineClient{
 			getPipelineRunFn: func(ctx context.Context, baseURL string, runID string) (*PipelineRun, error) {
