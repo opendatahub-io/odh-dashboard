@@ -484,7 +484,7 @@ class CreateApiKeyModal extends Modal {
     return this.find()
       .findByTestId('subscription-models-table')
       .contains('tr', modelName)
-      .find('[data-label="Token limits"]');
+      .find('[data-label="Token rate limit"]');
   }
 
   findNoSubscriptionsAlert(): Cypress.Chainable<JQuery<HTMLElement>> {

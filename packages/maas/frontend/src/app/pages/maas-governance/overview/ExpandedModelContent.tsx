@@ -295,7 +295,7 @@ const SubscriptionsSection: React.FC<SubscriptionsSectionProps> = ({
               resourceUrl={getSubscriptionViewUrl(sub.name)}
             >
               <Content className="pf-v6-u-mb-sm" data-testid="expandable-item-token-limits">
-                <strong className="pf-v6-u-mr-md">Token limits</strong>
+                <strong className="pf-v6-u-mr-md">Token rate limit</strong>
                 {sub.unlimited === true
                   ? 'Unlimited'
                   : formatTokenLimits(sub.tokenRateLimits ?? [])}
