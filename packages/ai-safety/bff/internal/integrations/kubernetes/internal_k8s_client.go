@@ -6,10 +6,12 @@ import (
 	"log/slog"
 	"time"
 
-	helper "github.com/opendatahub-io/ai-safety/bff/internal/helpers"
+	"github.com/opendatahub-io/ai-safety/bff/internal/constants"
+	k8shelper "github.com/opendatahub-io/ai-safety/bff/internal/helpers"
 	authv1 "k8s.io/api/authorization/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
 )
 
@@ -23,7 +25,7 @@ type InternalKubernetesClient struct {
 // If running locally (e.g. for development), it uses the current user's kubeconfig context.
 func newInternalKubernetesClient(logger *slog.Logger) (KubernetesClientInterface, error) {
 	// Get kubeconfig
-	kubeconfig, err := helper.GetKubeconfig()
+	kubeconfig, err := k8shelper.GetKubeconfig()
 	if err != nil {
 		logger.Error("failed to get kubeconfig", "error", err)
 		return nil, fmt.Errorf("failed to get kubeconfig: %w", err)
@@ -36,13 +38,197 @@ func newInternalKubernetesClient(logger *slog.Logger) (KubernetesClientInterface
 		return nil, fmt.Errorf("failed to create Kubernetes client: %w", err)
 	}
 
+	dynamicClient, err := dynamic.NewForConfig(kubeconfig)
+	if err != nil {
+		logger.Error("failed to create dynamic Kubernetes client", "error", err)
+		return nil, fmt.Errorf("failed to create dynamic Kubernetes client: %w", err)
+	}
+
 	return &InternalKubernetesClient{
 		SharedClientLogic: SharedClientLogic{
-			Client: clientset,
-			Logger: logger,
-			Token:  NewBearerToken(kubeconfig.BearerToken),
+			Client:        clientset,
+			Logger:        logger,
+			Token:         NewBearerToken(kubeconfig.BearerToken),
+			DynamicClient: dynamicClient,
 		},
 	}, nil
+}
+
+// subjectAccessReview performs a SubjectAccessReview for the request identity.
+func (kc *InternalKubernetesClient) subjectAccessReview(ctx context.Context, identity *RequestIdentity, verb, group, resource, namespace string) (bool, error) {
+	sar := &authv1.SubjectAccessReview{
+		Spec: authv1.SubjectAccessReviewSpec{
+			User:   identity.UserID,
+			Groups: identity.Groups,
+			ResourceAttributes: &authv1.ResourceAttributes{
+				Verb:      verb,
+				Group:     group,
+				Resource:  resource,
+				Namespace: namespace,
+			},
+		},
+	}
+
+	response, err := kc.Client.AuthorizationV1().SubjectAccessReviews().Create(ctx, sar, metav1.CreateOptions{})
+	if err != nil {
+		return false, fmt.Errorf("failed to create SubjectAccessReview: %w", err)
+	}
+	return response.Status.Allowed, nil
+}
+
+// subjectAccessReviewNamed performs a name-aware SubjectAccessReview: the
+// resource name makes the review match resourceNames-scoped grants (a user
+// may get a specific resource without list access to the type).
+func (kc *InternalKubernetesClient) subjectAccessReviewNamed(ctx context.Context, identity *RequestIdentity, verb, group, resource, namespace, name string) (bool, error) {
+	sar := &authv1.SubjectAccessReview{
+		Spec: authv1.SubjectAccessReviewSpec{
+			User:   identity.UserID,
+			Groups: identity.Groups,
+			ResourceAttributes: &authv1.ResourceAttributes{
+				Verb:      verb,
+				Group:     group,
+				Resource:  resource,
+				Namespace: namespace,
+				Name:      name,
+			},
+		},
+	}
+
+	response, err := kc.Client.AuthorizationV1().SubjectAccessReviews().Create(ctx, sar, metav1.CreateOptions{})
+	if err != nil {
+		return false, fmt.Errorf("failed to create SubjectAccessReview: %w", err)
+	}
+	return response.Status.Allowed, nil
+}
+
+// SelfSubjectAccessReview performs a generic access review for the
+// request identity through a SubjectAccessReview: the standalone
+// frontend's permission checks in the local-development internal mode
+// (in that mode the review evaluates the identity the request carries,
+// using the backend's credentials).
+func (kc *InternalKubernetesClient) SelfSubjectAccessReview(ctx context.Context, identity *RequestIdentity, verb, group, resource, namespace, name string) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+
+	return kc.subjectAccessReviewNamed(ctx, identity, verb, group, resource, namespace, name)
+}
+
+// CanGetConfigMap reports whether the request identity may get the named
+// ConfigMap — name-aware, so resourceNames-scoped grants pass.
+func (kc *InternalKubernetesClient) CanGetConfigMap(ctx context.Context, identity *RequestIdentity, namespace, name string) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+
+	return kc.subjectAccessReviewNamed(ctx, identity, "get", "", "configmaps", namespace, name)
+}
+
+// CanGetNemoGuardrails reports whether the request identity may get the
+// named NemoGuardrails resource — name-aware.
+func (kc *InternalKubernetesClient) CanGetNemoGuardrails(ctx context.Context, identity *RequestIdentity, namespace, name string) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+
+	return kc.subjectAccessReviewNamed(ctx, identity, "get", constants.NemoGuardrailsAPIGroup, constants.NemoGuardrailsPlural, namespace, name)
+}
+
+// CanListNemoGuardrails performs a SubjectAccessReview for the request identity
+// against the NemoGuardrails resource in the namespace.
+func (kc *InternalKubernetesClient) CanListNemoGuardrails(ctx context.Context, identity *RequestIdentity, namespace string) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+
+	return kc.subjectAccessReview(ctx, identity, "list", constants.NemoGuardrailsAPIGroup, constants.NemoGuardrailsPlural, namespace)
+}
+
+// ValidateRequesterToken is a no-op in internal authentication mode: the
+// identity comes from the kubeflow-userid header and carries no token to
+// verify. Internal mode is a development configuration; the deployed
+// user_token mode verifies the caller's token before BFF-credential reads.
+func (kc *InternalKubernetesClient) ValidateRequesterToken(_ context.Context, _ *RequestIdentity) error {
+	return nil
+}
+
+// CanListConfigMaps performs a SubjectAccessReview for the request identity
+// against ConfigMaps in the namespace.
+func (kc *InternalKubernetesClient) CanListConfigMaps(ctx context.Context, identity *RequestIdentity, namespace string) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+
+	return kc.subjectAccessReview(ctx, identity, "list", "", "configmaps", namespace)
+}
+
+// CanCreateConfigMaps performs a SubjectAccessReview for the request identity
+// against ConfigMap creation in the namespace.
+func (kc *InternalKubernetesClient) CanCreateConfigMaps(ctx context.Context, identity *RequestIdentity, namespace string) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+
+	return kc.subjectAccessReview(ctx, identity, "create", "", "configmaps", namespace)
+}
+
+// CanUpdateConfigMaps performs a SubjectAccessReview for the request identity
+// against ConfigMap updates in the namespace.
+func (kc *InternalKubernetesClient) CanUpdateConfigMaps(ctx context.Context, identity *RequestIdentity, namespace, name string) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+
+	return kc.subjectAccessReviewNamed(ctx, identity, "update", "", "configmaps", namespace, name)
+}
+
+// CanDeleteConfigMaps performs a SubjectAccessReview for the request identity
+// against ConfigMap deletions in the namespace.
+func (kc *InternalKubernetesClient) CanDeleteConfigMaps(ctx context.Context, identity *RequestIdentity, namespace, name string) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+
+	return kc.subjectAccessReviewNamed(ctx, identity, "delete", "", "configmaps", namespace, name)
+}
+
+// CanUpdateNemoGuardrails performs a SubjectAccessReview for the request
+// identity against NemoGuardrails updates in the namespace.
+func (kc *InternalKubernetesClient) CanUpdateNemoGuardrails(ctx context.Context, identity *RequestIdentity, namespace, name string) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+
+	return kc.subjectAccessReviewNamed(ctx, identity, "update", constants.NemoGuardrailsAPIGroup, constants.NemoGuardrailsPlural, namespace, name)
+}
+
+// CanListInferenceServices performs a SubjectAccessReview for the request
+// identity against KServe InferenceServices in the namespace.
+func (kc *InternalKubernetesClient) CanListInferenceServices(ctx context.Context, identity *RequestIdentity, namespace string) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+
+	return kc.subjectAccessReview(ctx, identity, "list", constants.KServeAPIGroup, constants.InferenceServicePlural, namespace)
+}
+
+// CanListLLMInferenceServices performs a SubjectAccessReview for the request
+// identity against KServe LLMInferenceServices in the namespace.
+func (kc *InternalKubernetesClient) CanListLLMInferenceServices(ctx context.Context, identity *RequestIdentity, namespace string) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+
+	return kc.subjectAccessReview(ctx, identity, "list", constants.KServeAPIGroup, constants.LLMInferenceServicePlural, namespace)
+}
+
+// CanDeleteNemoGuardrails performs a SubjectAccessReview for the request
+// identity against NemoGuardrails deletion in the namespace.
+func (kc *InternalKubernetesClient) CanDeleteNemoGuardrails(ctx context.Context, identity *RequestIdentity, namespace, name string) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+
+	return kc.subjectAccessReviewNamed(ctx, identity, "delete", constants.NemoGuardrailsAPIGroup, constants.NemoGuardrailsPlural, namespace, name)
+}
+
+// CanCreateNemoGuardrails performs a SubjectAccessReview for the request
+// identity against NemoGuardrails creation in the namespace. Server
+// creation attaches existing configurations and creates no ConfigMaps, so
+// this is the only verb the creation path performs.
+func (kc *InternalKubernetesClient) CanCreateNemoGuardrails(ctx context.Context, identity *RequestIdentity, namespace string) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+
+	return kc.subjectAccessReview(ctx, identity, "create", constants.NemoGuardrailsAPIGroup, constants.NemoGuardrailsPlural, namespace)
 }
 
 // Removed service discovery and service-level access checks for starter template.
