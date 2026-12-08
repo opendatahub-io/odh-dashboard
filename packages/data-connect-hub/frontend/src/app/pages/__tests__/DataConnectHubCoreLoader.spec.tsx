@@ -45,6 +45,7 @@ jest.mock('~/app/components/ApplicationsPage', () => ({
     empty: boolean;
     emptyMessage?: string;
     loadError?: Error;
+    emptyStatePage?: React.ReactNode;
   }) => (
     <div data-testid="applications-page">
       {JSON.stringify({
@@ -53,6 +54,7 @@ jest.mock('~/app/components/ApplicationsPage', () => ({
         emptyMessage: props.emptyMessage,
         loadError: props.loadError?.message,
       })}
+      {props.emptyStatePage}
     </div>
   ),
 }));
@@ -64,11 +66,17 @@ jest.mock('~/app/pages/InvalidDataConnectHubProject', () => ({
 
 const projects = [{ name: 'project-1' }, { name: 'project-2' }];
 
-const renderLoader = (initialEntry: string, route: string) =>
+const renderLoader = (
+  initialEntry: string,
+  route: string,
+  child: React.ReactNode = <div data-testid="scoped-content" />,
+) =>
   render(
     <MemoryRouter initialEntries={[initialEntry]}>
       <Routes>
-        <Route path={route} element={<DataConnectHubCoreLoader />} />
+        <Route path={route} element={<DataConnectHubCoreLoader />}>
+          <Route index element={child} />
+        </Route>
       </Routes>
       <LocationDisplay />
     </MemoryRouter>,
@@ -177,6 +185,28 @@ describe('DataConnectHubCoreLoader', () => {
         '/ai-hub/connections/connection-types?filter=s3&project=project-1#types',
       );
     });
+  });
+
+  it('should not mount project-scoped content for an invalid project route', () => {
+    const scopedContent = jest.fn(() => <div data-testid="scoped-content" />);
+    const ScopedContent: React.FC = () => scopedContent();
+    mockUseWorkingProject.mockReturnValue({
+      activeProject: projects[0],
+      projects,
+      selectProject: jest.fn(),
+      registerProjectRouteSync: jest.fn(),
+      status: WorkingProjectStatusValue.RouteInvalid,
+    });
+
+    renderLoader(
+      '/ai-hub/connections/connections?project=missing-project',
+      '/ai-hub/connections/connections',
+      <ScopedContent />,
+    );
+
+    expect(screen.getByTestId('invalid-project')).toBeTruthy();
+    expect(screen.queryByTestId('scoped-content')).toBeNull();
+    expect(scopedContent).not.toHaveBeenCalled();
   });
 
   it.each([
