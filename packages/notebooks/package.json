@@ -56,7 +56,7 @@
       "workspaces/controller/manifests/kustomize/base/namespace/",
       "workspaces/controller/manifests/kustomize/base/kustomization.yaml"
     ],
-    "commit": "6c483f87b6cea5e1be5260e954d0e805948bc6c8",
+    "commit": "32feb06cebfb5c68fcad5fcd8fdcbe82ea1d8596",
     "syncBase": "56db4fff7e1561d0e46ef753e415fbd427db28b6",
     "syncTarget": "9765040bee0ccd31b2c961eec8c967ae751240ab"
   },
