@@ -40,25 +40,59 @@ const isInvalidResponse = (error?: Error | null): boolean =>
  * Maps MaaS failures to actionable UI copy while keeping the BFF contract unchanged.
  * Status codes are extracted from the flattened Error messages produced by handleRestFailures.
  */
-export const getMaaSModelsErrorMessage = (error?: Error | null): string => {
+export type MaaSModelsErrorDetails = {
+  title: string;
+  message: string;
+};
+
+export const getMaaSModelsErrorDetails = (error?: Error | null): MaaSModelsErrorDetails => {
   switch (getStatus(error)) {
     case 401:
-      return 'MaaS authorization failed. If you’re using a subscription, make sure it’s active and available to you. If you’re using a connection, verify that its API key is valid and not expired, then try again.';
+      return {
+        title: 'MaaS authorization failed',
+        message:
+          'MaaS authorization failed. If you’re using a subscription, make sure it’s active and available to you. If you’re using a connection, verify that its API key is valid and not expired, then try again.',
+      };
     case 403:
-      return 'MaaS access was denied. If you’re using a subscription, make sure it’s active and available to you. If you’re using a connection, verify that its API key is valid and not expired, then try again.';
+      return {
+        title: 'MaaS access denied',
+        message:
+          'MaaS access was denied. If you’re using a subscription, make sure it’s active and available to you. If you’re using a connection, verify that its API key is valid and not expired, then try again.',
+      };
     case 404:
-      return 'The selected MaaS subscription or connection is no longer available. Choose another access option and try again.';
+      return {
+        title: 'MaaS access unavailable',
+        message:
+          'The selected MaaS subscription or connection is no longer available. Choose another access option and try again.',
+      };
     case 400:
-      return 'The selected MaaS access configuration was rejected. Choose another subscription or connection and try again.';
+      return {
+        title: 'MaaS access configuration rejected',
+        message:
+          'The selected MaaS access configuration was rejected. Choose another subscription or connection and try again.',
+      };
     case 502:
     case 503:
-      return 'The MaaS service is temporarily unavailable. Try again later or choose another access option.';
+      return {
+        title: 'MaaS service unavailable',
+        message:
+          'The MaaS service is temporarily unavailable. Try again later or choose another access option.',
+      };
     default:
       return isInvalidResponse(error)
-        ? 'MaaS returned an unexpected response. Try again later.'
-        : 'MaaS models could not be loaded. Choose another access option or try again.';
+        ? {
+            title: 'Unexpected MaaS response',
+            message: 'MaaS returned an unexpected response. Try again later.',
+          }
+        : {
+            title: 'Unable to load MaaS models',
+            message: 'MaaS models could not be loaded. Choose another access option or try again.',
+          };
   }
 };
+
+export const getMaaSModelsErrorMessage = (error?: Error | null): string =>
+  getMaaSModelsErrorDetails(error).message;
 
 export const getMaaSSubscriptionsErrorMessage = (error?: Error | null): string => {
   switch (getStatus(error)) {

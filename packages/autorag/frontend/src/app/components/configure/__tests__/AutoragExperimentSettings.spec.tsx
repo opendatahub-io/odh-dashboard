@@ -19,7 +19,11 @@ const TrackingWrapper: React.FC<React.PropsWithChildren> = ({ children }) => (
 const renderWithTracking = (ui: React.ReactElement) => render(ui, { wrapper: TrackingWrapper });
 
 jest.mock('mod-arch-shared', () => ({
-  DashboardPopupIconButton: (props: Record<string, unknown>) => <button {...props} />,
+  DashboardPopupIconButton: (props: Record<string, unknown>) => {
+    const buttonProps = { ...props };
+    delete buttonProps.hasNoPadding;
+    return <button {...buttonProps} />;
+  },
 }));
 
 jest.mock('~/app/components/configure/AutoragExperimentSettingsModelSelection', () => {
@@ -30,6 +34,7 @@ jest.mock('~/app/components/configure/AutoragExperimentSettingsModelSelection', 
     onEmbeddingModelsChange,
     modelsError,
     hasModelAccess,
+    emptyState,
   }: {
     generationModels: string[];
     embeddingModels: string[];
@@ -37,12 +42,26 @@ jest.mock('~/app/components/configure/AutoragExperimentSettingsModelSelection', 
     onEmbeddingModelsChange: (models: string[]) => void;
     modelsError?: Error | null;
     hasModelAccess?: boolean;
+    emptyState?: {
+      title: string;
+      description?: React.ReactNode;
+      status?: 'danger' | 'warning';
+      testId: string;
+    };
   }) => (
     <div data-testid="mock-model-selection">
       <span data-testid="draft-generation-values">{generationModels.join(',')}</span>
       <span data-testid="draft-embedding-values">{embeddingModels.join(',')}</span>
-      {hasModelAccess === false ? <div data-testid="model-access-required" /> : null}
-      {modelsError ? <div data-testid="mock-model-load-error">Couldn’t load models</div> : null}
+      {emptyState ? (
+        <div data-testid={emptyState.testId} data-status={emptyState.status}>
+          <span data-testid="model-selection-empty-title">{emptyState.title}</span>
+          {emptyState.description}
+        </div>
+      ) : null}
+      {!emptyState && hasModelAccess === false ? <div data-testid="model-access-required" /> : null}
+      {!emptyState && modelsError ? (
+        <div data-testid="mock-model-load-error">Couldn’t load models</div>
+      ) : null}
       <button
         data-testid="draft-generation-model"
         onClick={() => onGenerationModelsChange(['draft-generation'])}
@@ -371,10 +390,9 @@ describe('AutoragExperimentSettings', () => {
 
       await waitFor(() => {
         expect(screen.getByTestId('experiment-settings-save')).toBeDisabled();
-        expect(screen.getByTestId('autorag-source-missing-helper')).toHaveTextContent(
-          'The selected source is no longer available. Choose another subscription or connection.',
+        expect(screen.getByTestId('model-selection-empty-state')).toHaveTextContent(
+          'Model access unavailable',
         );
-        expect(screen.getByTestId('model-access-required')).toBeInTheDocument();
       });
     });
 
@@ -408,8 +426,7 @@ describe('AutoragExperimentSettings', () => {
       );
 
       expect(screen.getByTestId('experiment-settings-save')).toBeDisabled();
-      expect(screen.getByTestId('autorag-subscriptions-loading')).toBeInTheDocument();
-      expect(screen.queryByTestId('autorag-source-missing-helper')).not.toBeInTheDocument();
+      expect(screen.getByTestId('model-access-loading')).toHaveTextContent('Loading model access');
     });
 
     it('should keep a selected subscription blocked without calling it missing after an access-list error', () => {
@@ -442,7 +459,9 @@ describe('AutoragExperimentSettings', () => {
       );
 
       expect(screen.getByTestId('experiment-settings-save')).toBeDisabled();
-      expect(screen.queryByTestId('autorag-source-missing-helper')).not.toBeInTheDocument();
+      expect(screen.getByTestId('model-access-error')).toHaveTextContent(
+        'Unable to load subscriptions',
+      );
     });
 
     it('should block a selected manual connection during a background refresh', () => {
@@ -468,7 +487,7 @@ describe('AutoragExperimentSettings', () => {
       );
 
       expect(screen.getByTestId('experiment-settings-save')).toBeDisabled();
-      expect(screen.queryByTestId('autorag-source-missing-helper')).not.toBeInTheDocument();
+      expect(screen.getByTestId('model-access-loading')).toHaveTextContent('Loading model access');
     });
 
     it('should block a selected manual connection after an access-list error', () => {
@@ -494,7 +513,9 @@ describe('AutoragExperimentSettings', () => {
       );
 
       expect(screen.getByTestId('experiment-settings-save')).toBeDisabled();
-      expect(screen.queryByTestId('autorag-source-missing-helper')).not.toBeInTheDocument();
+      expect(screen.getByTestId('model-access-error')).toHaveTextContent(
+        'Unable to load MaaS connections',
+      );
     });
 
     it('should resolve restored overlaps in favor of generation models', () => {
@@ -959,7 +980,9 @@ describe('AutoragExperimentSettings', () => {
         },
       });
 
-      expect(screen.getByTestId('mock-model-load-error')).toBeInTheDocument();
+      expect(screen.getByTestId('model-selection-empty-state')).toHaveTextContent(
+        'MaaS authorization failed',
+      );
       await user.click(screen.getByTestId('autorag-model-access-select'));
       const manualOption = screen.getByTestId('autorag-secret-option-manual-maas');
       await user.click(manualOption.querySelector('button') ?? manualOption);
@@ -976,7 +999,7 @@ describe('AutoragExperimentSettings', () => {
       );
 
       await waitFor(() => {
-        expect(screen.queryByTestId('mock-model-load-error')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('model-selection-empty-state')).not.toBeInTheDocument();
         expect(screen.getByTestId('autorag-model-access-select')).toHaveTextContent('manual-maas');
       });
       await user.click(screen.getByTestId('draft-both-models'));
@@ -1234,7 +1257,7 @@ describe('AutoragExperimentSettings', () => {
       ).toBeDisabled();
     });
 
-    it('should keep the default helper text and show independent access-list loading items', async () => {
+    it('should keep the default helper text and show the access-loading EmptyState', async () => {
       const { rerender } = renderComponent({
         namespace: 'test-namespace',
         subscriptionsLoading: true,
@@ -1244,12 +1267,7 @@ describe('AutoragExperimentSettings', () => {
       expect(screen.getByTestId('autorag-model-access-helper')).toHaveTextContent(
         'Choose a subscription or connection to load available models.',
       );
-      expect(screen.getByTestId('autorag-subscriptions-loading')).toHaveTextContent(
-        'Loading subscriptions…',
-      );
-      expect(screen.getByTestId('autorag-connections-loading')).toHaveTextContent(
-        'Loading connections…',
-      );
+      expect(screen.getByTestId('model-access-loading')).toHaveTextContent('Loading model access');
 
       rerender(
         <FormWrapper>
@@ -1262,12 +1280,11 @@ describe('AutoragExperimentSettings', () => {
         </FormWrapper>,
       );
 
-      expect(screen.queryByTestId('autorag-subscriptions-loading')).not.toBeInTheDocument();
-      expect(screen.getByTestId('autorag-connections-loading')).toBeInTheDocument();
+      expect(screen.getByTestId('model-access-loading')).toHaveTextContent('Loading model access');
       expect(screen.getByTestId('autorag-model-access-helper')).toBeInTheDocument();
     });
 
-    it('should show model error and empty-result HelperTextItems without an Alert', () => {
+    it('should show a categorized model error EmptyState without an Alert', () => {
       renderComponent({
         namespace: 'test-namespace',
         source: { kind: 'subscription', name: 'enterprise', label: 'Enterprise' },
@@ -1275,11 +1292,35 @@ describe('AutoragExperimentSettings', () => {
         modelsError: new Error('401 Unauthorized'),
       });
 
-      expect(screen.getByTestId('autorag-models-error-helper')).toHaveTextContent(
+      expect(screen.getByTestId('model-selection-empty-state')).toHaveTextContent(
+        'MaaS authorization failed',
+      );
+      expect(screen.getByTestId('model-selection-empty-state')).toHaveTextContent(
         'MaaS authorization failed. If you’re using a subscription, make sure it’s active and available to you. If you’re using a connection, verify that its API key is valid and not expired, then try again.',
       );
-      expect(screen.queryByTestId('autorag-model-access-helper')).not.toBeInTheDocument();
+      expect(screen.getByTestId('autorag-model-access-helper')).toBeInTheDocument();
+      expect(screen.getByTestId('autorag-model-access-select')).toHaveClass('pf-m-danger');
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    it('should combine access-list failures in one danger EmptyState', () => {
+      renderComponent({
+        namespace: 'test-namespace',
+        subscriptionsError: new Error('subscriptions unavailable'),
+        connectionsError: new Error('connections unavailable'),
+      });
+
+      expect(screen.getByTestId('model-access-error')).toHaveTextContent(
+        'Unable to load model access',
+      );
+      expect(screen.getByTestId('model-access-error')).toHaveTextContent(
+        'MaaS subscriptions could not be loaded. Try again or choose a MaaS connection.',
+      );
+      expect(screen.getByTestId('model-access-error')).toHaveTextContent(
+        'MaaS connections could not be loaded. Try again.',
+      );
+      expect(screen.getByTestId('autorag-model-access-select')).toHaveClass('pf-m-danger');
+      expect(screen.getByTestId('autorag-model-access-helper')).toBeInTheDocument();
     });
 
     it('should refetch models when the failed source is selected again', async () => {
@@ -1308,18 +1349,18 @@ describe('AutoragExperimentSettings', () => {
       expect(refetchModels).toHaveBeenCalledTimes(1);
     });
 
-    it('should show a model-loading HelperTextItem for the selected access source', () => {
+    it('should show a model-loading EmptyState for the selected access source', () => {
       renderComponent({
         namespace: 'test-namespace',
         source: { kind: 'subscription', name: 'enterprise', label: 'Enterprise' },
         modelsFetching: true,
       });
 
-      expect(screen.getByTestId('autorag-models-loading')).toHaveTextContent('Loading models…');
-      expect(screen.queryByTestId('autorag-model-access-helper')).not.toBeInTheDocument();
+      expect(screen.getByTestId('model-selection-empty-state')).toHaveTextContent('Loading models');
+      expect(screen.getByTestId('autorag-model-access-helper')).toBeInTheDocument();
     });
 
-    it('should hide the default helper after a valid model result', () => {
+    it('should keep the default helper after a valid model result', () => {
       renderComponent({
         namespace: 'test-namespace',
         source: { kind: 'subscription', name: 'enterprise', label: 'Enterprise' },
@@ -1327,10 +1368,10 @@ describe('AutoragExperimentSettings', () => {
         modelsLoaded: true,
       });
 
-      expect(screen.queryByTestId('autorag-model-access-helper')).not.toBeInTheDocument();
+      expect(screen.getByTestId('autorag-model-access-helper')).toBeInTheDocument();
     });
 
-    it('should show a warning HelperTextItem when a source has no selectable models', () => {
+    it('should show a warning EmptyState when a source has no selectable models', () => {
       renderComponent({
         namespace: 'test-namespace',
         source: { kind: 'subscription', name: 'enterprise', label: 'Enterprise' },
@@ -1338,10 +1379,14 @@ describe('AutoragExperimentSettings', () => {
         models: [{ id: 'unready-model', ready: false }],
       });
 
-      expect(screen.getByTestId('autorag-models-empty-helper')).toHaveTextContent(
-        'No models are available from this subscription or connection.',
+      expect(screen.getByTestId('model-selection-empty-state')).toHaveTextContent(
+        'No models available',
       );
-      expect(screen.queryByTestId('autorag-model-access-helper')).not.toBeInTheDocument();
+      expect(screen.getByTestId('model-selection-empty-state')).toHaveTextContent(
+        'The selected source does not currently have any models available.',
+      );
+      expect(screen.getByTestId('autorag-model-access-helper')).toBeInTheDocument();
+      expect(screen.getByTestId('autorag-model-access-select')).toHaveClass('pf-m-warning');
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
 
@@ -1353,8 +1398,11 @@ describe('AutoragExperimentSettings', () => {
         models: [{ id: 'ready-model', ready: true }],
       });
 
-      expect(screen.getByTestId('autorag-models-insufficient-helper')).toHaveTextContent(
-        'Choose another source with at least two ready models.',
+      expect(screen.getByTestId('model-selection-empty-state')).toHaveTextContent(
+        'Not enough models available',
+      );
+      expect(screen.getByTestId('model-selection-empty-state')).toHaveTextContent(
+        'This source has only one ready model. Choose another source with at least two ready models.',
       );
     });
 

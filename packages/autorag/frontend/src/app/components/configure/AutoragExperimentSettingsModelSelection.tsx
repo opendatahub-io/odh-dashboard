@@ -16,14 +16,21 @@ import {
   Label,
   Pagination,
   Popover,
+  Spinner,
   Tooltip,
 } from '@patternfly/react-core';
-import { CubesIcon, OutlinedQuestionCircleIcon } from '@patternfly/react-icons';
+import {
+  CubesIcon,
+  ExclamationCircleIcon,
+  ExclamationTriangleIcon,
+  OutlinedQuestionCircleIcon,
+} from '@patternfly/react-icons';
 import { Table, Tbody, Td, Th, ThProps, Thead, Tr } from '@patternfly/react-table';
 import { DashboardPopupIconButton } from 'mod-arch-shared';
 import React from 'react';
 import './AutoragExperimentSettingsModelSelection.scss';
 import type { MaaSModel } from '~/app/types';
+import { getMaaSModelsErrorDetails } from '~/app/utilities/maasErrorMessages';
 
 type ModelType = 'llm' | 'embedding';
 
@@ -168,9 +175,12 @@ const MODEL_CATALOG_HELP =
 const MODEL_ACCESS_EMPTY_STATE_TITLE = 'Select a model access source to view available models';
 const MODEL_ACCESS_EMPTY_STATE_BODY =
   'Select a subscription or connection above to view available models.';
-const MODEL_SELECTION_EMPTY_STATE_TITLE = 'No selectable models available';
+const MODEL_SELECTION_EMPTY_STATE_TITLE = 'No models available';
 const MODEL_SELECTION_EMPTY_STATE_BODY =
   'The selected source does not currently have any models available.';
+const MODEL_SELECTION_INSUFFICIENT_TITLE = 'Not enough models available';
+const MODEL_SELECTION_INSUFFICIENT_BODY =
+  'This source has only one ready model. Choose another source with at least two ready models.';
 
 // Product decision: keep tool-calling guidance model-agnostic because parser settings vary by
 // model server; do not prescribe a universal vLLM command or parser value.
@@ -257,6 +267,93 @@ type AutoragExperimentSettingsModelSelectionProps = {
   modelsLoading: boolean;
   modelsError?: Error | null;
   hasModelAccess?: boolean;
+  emptyState?: ModelSelectionEmptyState;
+};
+
+export type ModelSelectionEmptyState = {
+  kind:
+    | 'no-source'
+    | 'access-loading'
+    | 'access-error'
+    | 'model-loading'
+    | 'model-error'
+    | 'source-unavailable'
+    | 'no-models'
+    | 'insufficient-models';
+  title: string;
+  description?: React.ReactNode;
+  icon: React.ComponentType;
+  status?: 'danger' | 'warning';
+  testId: string;
+};
+
+const getFallbackEmptyState = ({
+  hasModelAccess,
+  modelsLoaded,
+  modelsLoading,
+  modelsError,
+  readyModelCount,
+}: {
+  hasModelAccess: boolean;
+  modelsLoaded: boolean;
+  modelsLoading: boolean;
+  modelsError?: Error | null;
+  readyModelCount: number;
+}): ModelSelectionEmptyState | undefined => {
+  if (!hasModelAccess) {
+    return {
+      kind: 'no-source',
+      title: MODEL_ACCESS_EMPTY_STATE_TITLE,
+      description: MODEL_ACCESS_EMPTY_STATE_BODY,
+      icon: CubesIcon,
+      testId: 'model-access-required',
+    };
+  }
+
+  if (modelsLoading || (!modelsLoaded && !modelsError)) {
+    return {
+      kind: 'model-loading',
+      title: 'Loading models',
+      icon: Spinner,
+      testId: 'model-selection-empty-state',
+    };
+  }
+
+  if (modelsError) {
+    const { title, message } = getMaaSModelsErrorDetails(modelsError);
+    return {
+      kind: 'model-error',
+      title,
+      description: message,
+      icon: ExclamationCircleIcon,
+      status: 'danger',
+      testId: 'model-selection-empty-state',
+    };
+  }
+
+  if (readyModelCount === 0) {
+    return {
+      kind: 'no-models',
+      title: MODEL_SELECTION_EMPTY_STATE_TITLE,
+      description: MODEL_SELECTION_EMPTY_STATE_BODY,
+      icon: ExclamationTriangleIcon,
+      status: 'warning',
+      testId: 'model-selection-empty-state',
+    };
+  }
+
+  if (readyModelCount === 1) {
+    return {
+      kind: 'insufficient-models',
+      title: MODEL_SELECTION_INSUFFICIENT_TITLE,
+      description: MODEL_SELECTION_INSUFFICIENT_BODY,
+      icon: ExclamationTriangleIcon,
+      status: 'warning',
+      testId: 'model-selection-empty-state',
+    };
+  }
+
+  return undefined;
 };
 
 type TableState = {
@@ -515,14 +612,23 @@ const AutoragExperimentSettingsModelSelection: React.FC<
   modelsLoading,
   modelsError,
   hasModelAccess = true,
+  emptyState,
 }) => {
   const [tableStates, setTableStates] = React.useState<Record<ModelType, TableState>>({
     llm: { page: 1, perPage: DEFAULT_PER_PAGE, sortDirection: 'asc' },
     embedding: { page: 1, perPage: DEFAULT_PER_PAGE, sortDirection: 'asc' },
   });
-  const hasSelectableModels = models.some((model) => model.ready);
-  const showModelTables = hasModelAccess && modelsLoaded && !modelsError && hasSelectableModels;
-  const showModelLoading = hasModelAccess && !modelsError && (!modelsLoaded || modelsLoading);
+  const readyModelCount = models.filter((model) => model.ready).length;
+  const resolvedEmptyState =
+    emptyState ??
+    getFallbackEmptyState({
+      hasModelAccess,
+      modelsLoaded,
+      modelsLoading,
+      modelsError,
+      readyModelCount,
+    });
+  const showModelTables = !resolvedEmptyState && readyModelCount >= 2;
 
   React.useEffect(() => {
     setTableStates({
@@ -544,8 +650,8 @@ const AutoragExperimentSettingsModelSelection: React.FC<
         className="pf-v6-u-min-height"
         data-testid="model-selection-section"
       >
-        {/* Product decision: source/model status is explained by the Model Access HelperText;
-            the model area stays neutral when no selectable models are available. */}
+        {/* Product decision: source/model status is represented by this EmptyState while the
+            access dropdown keeps one persistent instructional helper. */}
         {showModelTables ? (
           <Grid hasGutter data-testid="model-selection-grid">
             {MODEL_SECTIONS.map(({ modelType, label, description, testId }) => {
@@ -618,27 +724,20 @@ const AutoragExperimentSettingsModelSelection: React.FC<
             className="pf-v6-u-h-100 pf-v6-u-min-height"
             data-testid="model-selection-empty-state-container"
           >
-            <EmptyState
-              variant="xs"
-              titleText={
-                !hasModelAccess
-                  ? MODEL_ACCESS_EMPTY_STATE_TITLE
-                  : showModelLoading
-                    ? 'Loading models'
-                    : MODEL_SELECTION_EMPTY_STATE_TITLE
-              }
-              headingLevel="h5"
-              icon={CubesIcon}
-              data-testid={hasModelAccess ? 'model-selection-empty-state' : 'model-access-required'}
-            >
-              <EmptyStateBody>
-                {!hasModelAccess
-                  ? MODEL_ACCESS_EMPTY_STATE_BODY
-                  : showModelLoading
-                    ? 'Available models are loading.'
-                    : MODEL_SELECTION_EMPTY_STATE_BODY}
-              </EmptyStateBody>
-            </EmptyState>
+            {resolvedEmptyState ? (
+              <EmptyState
+                variant="xs"
+                titleText={resolvedEmptyState.title}
+                headingLevel="h5"
+                icon={resolvedEmptyState.icon}
+                status={resolvedEmptyState.status}
+                data-testid={resolvedEmptyState.testId}
+              >
+                {resolvedEmptyState.description ? (
+                  <EmptyStateBody>{resolvedEmptyState.description}</EmptyStateBody>
+                ) : null}
+              </EmptyState>
+            ) : null}
           </Flex>
         )}
       </FlexItem>

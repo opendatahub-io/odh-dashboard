@@ -10,7 +10,11 @@ import AutoragExperimentSettingsModelSelection, {
 import { ConfigureSchema, createConfigureSchema } from '~/app/schemas/configure.schema';
 
 jest.mock('mod-arch-shared', () => ({
-  DashboardPopupIconButton: (props: Record<string, unknown>) => <button {...props} />,
+  DashboardPopupIconButton: (props: Record<string, unknown>) => {
+    const buttonProps = { ...props };
+    delete buttonProps.hasNoPadding;
+    return <button {...buttonProps} />;
+  },
 }));
 
 const schema = createConfigureSchema();
@@ -110,6 +114,8 @@ describe('AutoragExperimentSettingsModelSelection', () => {
     );
 
     expect(screen.getByTestId('model-selection-empty-state')).toHaveTextContent('Loading models');
+    expect(screen.queryByText('Available models are loading.')).not.toBeInTheDocument();
+    expect(screen.getByTestId('model-selection-empty-state')).not.toHaveClass('pf-m-warning');
     expect(screen.getByTestId('models-to-test-section')).toHaveClass('pf-v6-u-flex-fill');
     expect(screen.getByTestId('model-selection-empty-state-container')).toHaveClass(
       'pf-v6-u-h-100',
@@ -118,7 +124,7 @@ describe('AutoragExperimentSettingsModelSelection', () => {
     expect(screen.queryByTestId('models-to-test-label')).not.toBeInTheDocument();
   });
 
-  it('should keep the current model tables mounted during a background refresh', () => {
+  it('should replace the current model tables with a loading EmptyState during refresh', () => {
     render(
       <FormWrapper>
         <AutoragExperimentSettingsModelSelection
@@ -133,7 +139,8 @@ describe('AutoragExperimentSettingsModelSelection', () => {
       </FormWrapper>,
     );
 
-    expect(screen.getByTestId('model-selection-grid')).toBeInTheDocument();
+    expect(screen.queryByTestId('model-selection-grid')).not.toBeInTheDocument();
+    expect(screen.getByTestId('model-selection-empty-state')).toHaveTextContent('Loading models');
   });
 
   it('should ask the user to select model access before loading models', () => {
@@ -159,7 +166,7 @@ describe('AutoragExperimentSettingsModelSelection', () => {
     expect(screen.queryByTestId('models-to-test-label')).not.toBeInTheDocument();
   });
 
-  it('should leave the model area empty for a model-load error so the access HelperText can explain it', () => {
+  it('should show a danger EmptyState for a model-load error', () => {
     render(
       <FormWrapper>
         <AutoragExperimentSettingsModelSelection
@@ -176,7 +183,10 @@ describe('AutoragExperimentSettingsModelSelection', () => {
     );
 
     expect(screen.getByTestId('model-selection-empty-state')).toHaveTextContent(
-      'No selectable models available',
+      'Unable to load MaaS models',
+    );
+    expect(screen.getByTestId('model-selection-empty-state')).toHaveTextContent(
+      'MaaS models could not be loaded. Choose another access option or try again.',
     );
     expect(screen.queryByTestId('model-selection-grid')).not.toBeInTheDocument();
     expect(screen.queryByTestId('models-to-test-label')).not.toBeInTheDocument();
@@ -220,7 +230,7 @@ describe('AutoragExperimentSettingsModelSelection', () => {
 
     expect(screen.queryByTestId('model-selection-grid')).not.toBeInTheDocument();
     expect(screen.getByTestId('model-selection-empty-state')).toHaveTextContent(
-      'No selectable models available',
+      'No models available',
     );
     expect(screen.queryByTestId('models-to-test-label')).not.toBeInTheDocument();
   });
@@ -433,8 +443,8 @@ describe('AutoragExperimentSettingsModelSelection', () => {
 
   it('should disable select all when every eligible model is selected in the opposite category', () => {
     render(
-      <FormWrapper defaultValues={{ generation_models: ['model-a'] }}>
-        <ModelSelectionForm availableModels={[models[0]]} />
+      <FormWrapper defaultValues={{ generation_models: ['model-a', 'model-b'] }}>
+        <ModelSelectionForm availableModels={[models[0], models[1]]} />
       </FormWrapper>,
     );
 
@@ -471,13 +481,13 @@ describe('AutoragExperimentSettingsModelSelection', () => {
     expect(screen.getAllByTestId('model-row-model-c')[0].querySelector('input')).not.toBeChecked();
   });
 
-  it('should leave the model area empty when the selected access has no models', () => {
+  it('should show a warning EmptyState when exactly one model is ready', () => {
     render(
       <FormWrapper>
         <AutoragExperimentSettingsModelSelection
           generationModels={[]}
           embeddingModels={[]}
-          models={[]}
+          models={[{ id: 'ready-model', ready: true }]}
           modelsLoaded
           modelsLoading={false}
           onGenerationModelsChange={jest.fn()}
@@ -488,7 +498,10 @@ describe('AutoragExperimentSettingsModelSelection', () => {
 
     expect(screen.queryByTestId('model-selection-grid')).not.toBeInTheDocument();
     expect(screen.getByTestId('model-selection-empty-state')).toHaveTextContent(
-      'No selectable models available',
+      'Not enough models available',
+    );
+    expect(screen.getByTestId('model-selection-empty-state')).toHaveTextContent(
+      'This source has only one ready model. Choose another source with at least two ready models.',
     );
   });
 });

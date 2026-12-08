@@ -16,6 +16,7 @@ import {
   SelectOption,
   Spinner,
 } from '@patternfly/react-core';
+import { CubesIcon, ExclamationCircleIcon, ExclamationTriangleIcon } from '@patternfly/react-icons';
 import {
   Tearsheet,
   TearsheetBody,
@@ -33,10 +34,15 @@ import type {
 } from '~/app/types';
 import { useRunTriggeredTracking } from '~/app/context/RunTriggeredTrackingContext';
 import { fireAutoragModelsSelected, TrackingOutcome } from '~/app/utilities/tracking';
-import { getMaaSModelsErrorMessage } from '~/app/utilities/maasErrorMessages';
+import {
+  getMaaSConnectionsErrorMessage,
+  getMaaSModelsErrorDetails,
+  getMaaSSubscriptionsErrorMessage,
+} from '~/app/utilities/maasErrorMessages';
 import MaaSConnectionModal from '~/app/components/common/MaaSConnectionModal';
 import AutoragExperimentSettingsModelSelection, {
   ModelAccessHelpContent,
+  type ModelSelectionEmptyState,
 } from './AutoragExperimentSettingsModelSelection';
 
 type AutoragExperimentSettingsProps = {
@@ -108,6 +114,206 @@ const areModelSelectionsEqual = (
   first.embeddingModels.every((modelId, index) => modelId === second.embeddingModels[index]);
 
 const sourceValue = (source: MaaSModelAccessSource): string => `${source.kind}:${source.name}`;
+
+type AccessListError = {
+  title: string;
+  message: string;
+};
+
+type ModelSelectionEmptyStateInput = {
+  activeSource?: MaaSModelAccessSource;
+  models: MaaSModel[];
+  modelsLoaded: boolean;
+  modelsLoading: boolean;
+  modelsFetching: boolean;
+  modelsError?: Error | null;
+  subscriptionsLoading: boolean;
+  subscriptionsError?: Error | null;
+  connectionsLoading: boolean;
+  connectionsError?: Error | null;
+  sourceIsUnavailable: boolean;
+};
+
+const getAccessListErrors = ({
+  activeSource,
+  subscriptionsError,
+  connectionsError,
+}: Pick<
+  ModelSelectionEmptyStateInput,
+  'activeSource' | 'subscriptionsError' | 'connectionsError'
+>): AccessListError[] => {
+  if (activeSource?.kind === 'subscription') {
+    return subscriptionsError
+      ? [
+          {
+            title: 'Unable to load subscriptions',
+            message: getMaaSSubscriptionsErrorMessage(subscriptionsError),
+          },
+        ]
+      : [];
+  }
+  if (activeSource?.kind === 'secret') {
+    return connectionsError
+      ? [
+          {
+            title: 'Unable to load MaaS connections',
+            message: getMaaSConnectionsErrorMessage(connectionsError),
+          },
+        ]
+      : [];
+  }
+
+  return [
+    subscriptionsError
+      ? {
+          title: 'Unable to load subscriptions',
+          message: getMaaSSubscriptionsErrorMessage(subscriptionsError),
+        }
+      : undefined,
+    connectionsError
+      ? {
+          title: 'Unable to load MaaS connections',
+          message: getMaaSConnectionsErrorMessage(connectionsError),
+        }
+      : undefined,
+  ].filter((error): error is AccessListError => Boolean(error));
+};
+
+const getAccessListDescription = (errors: AccessListError[]): React.ReactNode => {
+  if (errors.length < 2) {
+    return errors[0]?.message;
+  }
+  return (
+    <>
+      {errors.map((error) => (
+        <Content component="p" key={error.title}>
+          {error.message}
+        </Content>
+      ))}
+    </>
+  );
+};
+
+const getModelSelectionEmptyState = ({
+  activeSource,
+  models,
+  modelsLoaded,
+  modelsLoading,
+  modelsFetching,
+  modelsError,
+  subscriptionsLoading,
+  subscriptionsError,
+  connectionsLoading,
+  connectionsError,
+  sourceIsUnavailable,
+}: ModelSelectionEmptyStateInput): ModelSelectionEmptyState | undefined => {
+  const accessListErrors = getAccessListErrors({
+    activeSource,
+    subscriptionsError,
+    connectionsError,
+  });
+  const accessListLoading = activeSource
+    ? activeSource.kind === 'subscription'
+      ? subscriptionsLoading
+      : connectionsLoading
+    : subscriptionsLoading || connectionsLoading;
+
+  if (accessListLoading) {
+    return {
+      kind: 'access-loading',
+      title: 'Loading model access',
+      icon: Spinner,
+      testId: 'model-access-loading',
+    };
+  }
+
+  const modelRequestLoading =
+    Boolean(activeSource) &&
+    (modelsLoading ||
+      modelsFetching ||
+      (!modelsLoaded && !modelsError && !sourceIsUnavailable && accessListErrors.length === 0));
+  if (modelRequestLoading) {
+    return {
+      kind: 'model-loading',
+      title: 'Loading models',
+      icon: Spinner,
+      testId: 'model-selection-empty-state',
+    };
+  }
+
+  if (activeSource && !sourceIsUnavailable && modelsError) {
+    const { title, message } = getMaaSModelsErrorDetails(modelsError);
+    return {
+      kind: 'model-error',
+      title,
+      description: message,
+      icon: ExclamationCircleIcon,
+      status: 'danger',
+      testId: 'model-selection-empty-state',
+    };
+  }
+
+  if (accessListErrors.length > 0) {
+    return {
+      kind: 'access-error',
+      title:
+        accessListErrors.length > 1 ? 'Unable to load model access' : accessListErrors[0].title,
+      description: getAccessListDescription(accessListErrors),
+      icon: ExclamationCircleIcon,
+      status: 'danger',
+      testId: 'model-access-error',
+    };
+  }
+
+  if (sourceIsUnavailable) {
+    return {
+      kind: 'source-unavailable',
+      title: 'Model access unavailable',
+      description:
+        'The selected source is no longer available. Choose another subscription or connection.',
+      icon: ExclamationCircleIcon,
+      status: 'danger',
+      testId: 'model-selection-empty-state',
+    };
+  }
+
+  if (!activeSource) {
+    return {
+      kind: 'no-source',
+      title: 'Select a model access source to view available models',
+      description: 'Select a subscription or connection above to view available models.',
+      icon: CubesIcon,
+      testId: 'model-access-required',
+    };
+  }
+
+  if (modelsLoaded && !modelsError) {
+    const readyModelCount = models.filter((model) => model.ready).length;
+    if (readyModelCount === 0) {
+      return {
+        kind: 'no-models',
+        title: 'No models available',
+        description: 'The selected source does not currently have any models available.',
+        icon: ExclamationTriangleIcon,
+        status: 'warning',
+        testId: 'model-selection-empty-state',
+      };
+    }
+    if (readyModelCount === 1) {
+      return {
+        kind: 'insufficient-models',
+        title: 'Not enough models available',
+        description:
+          'This source has only one ready model. Choose another source with at least two ready models.',
+        icon: ExclamationTriangleIcon,
+        status: 'warning',
+        testId: 'model-selection-empty-state',
+      };
+    }
+  }
+
+  return undefined;
+};
 
 const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
   isOpen,
@@ -392,15 +598,24 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
   const sourceIsUnavailable =
     (activeSource?.kind === 'subscription' && activeSource.unavailable === true) ||
     sourceIsMissingFromAccessList;
-  const hasNoSelectableModels =
-    Boolean(activeSource) && modelsLoaded && !modelsError && models.every((model) => !model.ready);
-  const hasInsufficientDistinctModels =
-    Boolean(activeSource) &&
-    modelsLoaded &&
-    !modelsError &&
-    availableModelIds.size > 0 &&
-    availableModelIds.size < 2;
-  const showDefaultModelAccessHelper = !activeSource;
+  const modelSelectionEmptyState = hasSourceRequirement
+    ? getModelSelectionEmptyState({
+        activeSource,
+        models,
+        modelsLoaded,
+        modelsLoading,
+        modelsFetching,
+        modelsError,
+        subscriptionsLoading,
+        subscriptionsError,
+        connectionsLoading,
+        connectionsError,
+        sourceIsUnavailable,
+      })
+    : undefined;
+  const hasInsufficientReadyModels =
+    modelSelectionEmptyState?.kind === 'no-models' ||
+    modelSelectionEmptyState?.kind === 'insufficient-models';
   const isSaveDisabled =
     hasIncompleteModelSelection ||
     sourceIsRequiredAndMissing ||
@@ -408,7 +623,7 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
     subscriptionAccessListNotReady ||
     manualAccessListNotReady ||
     (hasSourceRequirement && (!modelsLoaded || modelsFetching)) ||
-    hasInsufficientDistinctModels ||
+    hasInsufficientReadyModels ||
     Boolean(modelsError);
 
   const fireModelsSelected = (outcome: TrackingOutcome) => {
@@ -581,6 +796,7 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
                         className="pf-v6-u-w-100"
                         onClick={() => setIsSourceSelectOpen((open) => !open)}
                         isExpanded={isSourceSelectOpen}
+                        status={modelSelectionEmptyState?.status}
                         aria-labelledby={`${MODEL_ACCESS_LABEL_ID} ${MODEL_ACCESS_VALUE_ID}`}
                         data-testid="autorag-model-access-select"
                       >
@@ -675,64 +891,13 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
                   </Button>
                 </FlexItem>
               </Flex>
-              {/* Product decision: show the default helper only before source selection; loading,
-                  error, no-model, and valid-result states do not repeat it. */}
-              <FormHelperText>
+              {/* Product decision: keep this instructional helper visible in every model-access
+                  state; state-specific feedback is represented by the model-area EmptyState. */}
+              <FormHelperText className="pf-v6-u-mt-sm">
                 <HelperText>
-                  {showDefaultModelAccessHelper ? (
-                    <HelperTextItem data-testid="autorag-model-access-helper">
-                      Choose a subscription or connection to load available models.
-                    </HelperTextItem>
-                  ) : null}
-                  {sourceIsMissingFromAccessList ? (
-                    <HelperTextItem variant="error" data-testid="autorag-source-missing-helper">
-                      The selected source is no longer available. Choose another subscription or
-                      connection.
-                    </HelperTextItem>
-                  ) : null}
-                  {subscriptionsLoading ? (
-                    <HelperTextItem
-                      icon={<Spinner size="sm" aria-label="Loading subscriptions" />}
-                      data-testid="autorag-subscriptions-loading"
-                    >
-                      Loading subscriptions…
-                    </HelperTextItem>
-                  ) : null}
-                  {connectionsLoading ? (
-                    <HelperTextItem
-                      icon={<Spinner size="sm" aria-label="Loading connections" />}
-                      data-testid="autorag-connections-loading"
-                    >
-                      Loading connections…
-                    </HelperTextItem>
-                  ) : null}
-                  {activeSource && (modelsLoading || modelsFetching) && !modelsError ? (
-                    <HelperTextItem
-                      icon={<Spinner size="sm" aria-label="Loading models" />}
-                      data-testid="autorag-models-loading"
-                    >
-                      Loading models…
-                    </HelperTextItem>
-                  ) : null}
-                  {modelsError ? (
-                    <HelperTextItem variant="error" data-testid="autorag-models-error-helper">
-                      {getMaaSModelsErrorMessage(modelsError)}
-                    </HelperTextItem>
-                  ) : null}
-                  {hasNoSelectableModels ? (
-                    <HelperTextItem variant="warning" data-testid="autorag-models-empty-helper">
-                      No models are available from this subscription or connection.
-                    </HelperTextItem>
-                  ) : null}
-                  {hasInsufficientDistinctModels ? (
-                    <HelperTextItem
-                      variant="warning"
-                      data-testid="autorag-models-insufficient-helper"
-                    >
-                      This source has only one ready model. Choose another source with at least two
-                      ready models.
-                    </HelperTextItem>
-                  ) : null}
+                  <HelperTextItem data-testid="autorag-model-access-helper">
+                    Choose a subscription or connection to load available models.
+                  </HelperTextItem>
                 </HelperText>
               </FormHelperText>
             </FormGroup>
@@ -744,6 +909,7 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
           modelsLoading={modelsLoading || modelsFetching}
           modelsError={modelsError}
           hasModelAccess={!hasSourceRequirement || Boolean(activeSource && !sourceIsUnavailable)}
+          emptyState={modelSelectionEmptyState}
           generationModels={draft.generationModels}
           embeddingModels={draft.embeddingModels}
           onGenerationModelsChange={(generationModels) =>

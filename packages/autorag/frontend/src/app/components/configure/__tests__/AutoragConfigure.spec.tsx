@@ -1872,6 +1872,15 @@ describe('AutoragConfigure', () => {
 
   describe('Model error handling', () => {
     it('should show an inline model-load error instead of an error notification', async () => {
+      mockUseSecretsQuery.mockReturnValue({
+        data: [{ uuid: 'maas-secret', name: 'maas-secret', type: 'maas' }],
+        isLoading: false,
+        isFetching: false,
+        isError: false,
+        refetch: jest.fn().mockResolvedValue({
+          data: [{ uuid: 'maas-secret', name: 'maas-secret', type: 'maas' }],
+        }),
+      } as unknown as ReturnType<typeof useSecretsQuery>);
       mockUseMaaSModelsQuery.mockReturnValue({
         data: undefined,
         isLoading: false,
@@ -1898,7 +1907,10 @@ describe('AutoragConfigure', () => {
 
       expect(screen.queryByTestId('maas-models-error')).not.toBeInTheDocument();
       fireEvent.click(screen.getByTestId('select-models-button'));
-      expect(screen.getByTestId('autorag-models-error-helper')).toHaveTextContent(
+      expect(screen.getByTestId('model-selection-empty-state')).toHaveTextContent(
+        'Unable to load MaaS models',
+      );
+      expect(screen.getByTestId('model-selection-empty-state')).toHaveTextContent(
         'MaaS models could not be loaded. Choose another access option or try again.',
       );
       expect(mockNotificationError).not.toHaveBeenCalledWith(
@@ -1978,9 +1990,7 @@ describe('AutoragConfigure', () => {
       expect(mockNotificationError).not.toHaveBeenCalled();
 
       fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
-      expect(screen.getByTestId('autorag-models-error-helper')).toHaveTextContent(
-        'MaaS models could not be loaded. Choose another access option or try again.',
-      );
+      expect(screen.getByTestId('model-selection-empty-state')).toHaveTextContent('Loading models');
       expect(screen.getByTestId('experiment-settings-save')).toBeDisabled();
 
       mockUseMaaSModelsQuery.mockReturnValue({
@@ -1994,7 +2004,7 @@ describe('AutoragConfigure', () => {
 
       await waitFor(() => {
         expect(onMaaSModelsReady).toHaveBeenLastCalledWith(true);
-        expect(screen.queryByTestId('autorag-models-error-helper')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('model-selection-empty-state')).not.toBeInTheDocument();
         expect(screen.getByTestId('experiment-settings-save')).toBeEnabled();
       });
     });
@@ -2885,6 +2895,15 @@ describe('AutoragConfigure', () => {
     });
 
     it('should allow opening the model selection error state when model loading fails', async () => {
+      mockUseSecretsQuery.mockReturnValue({
+        data: [{ uuid: 'maas-secret', name: 'maas-secret', type: 'maas' }],
+        isLoading: false,
+        isFetching: false,
+        isError: false,
+        refetch: jest.fn().mockResolvedValue({
+          data: [{ uuid: 'maas-secret', name: 'maas-secret', type: 'maas' }],
+        }),
+      } as unknown as ReturnType<typeof useSecretsQuery>);
       mockUseMaaSModelsQuery.mockReturnValue({
         data: undefined,
         isLoading: false,
@@ -2911,7 +2930,9 @@ describe('AutoragConfigure', () => {
 
       expect(screen.getByTestId('select-models-button')).toBeEnabled();
       fireEvent.click(screen.getByTestId('select-models-button'));
-      expect(screen.getByTestId('autorag-models-error-helper')).toBeInTheDocument();
+      expect(screen.getByTestId('model-selection-empty-state')).toHaveTextContent(
+        'Unable to load MaaS models',
+      );
       expect(screen.getByTestId('experiment-settings-save')).toBeDisabled();
     });
 

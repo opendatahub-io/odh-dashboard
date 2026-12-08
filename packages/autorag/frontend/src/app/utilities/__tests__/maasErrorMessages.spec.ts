@@ -1,8 +1,31 @@
 import {
   getMaaSConnectionsErrorMessage,
+  getMaaSModelsErrorDetails,
   getMaaSModelsErrorMessage,
   getMaaSSubscriptionsErrorMessage,
 } from '~/app/utilities/maasErrorMessages';
+
+describe('getMaaSModelsErrorDetails', () => {
+  it.each([
+    ['401', 'MaaS authorization failed'],
+    ['403', 'MaaS access denied'],
+    ['404', 'MaaS access unavailable'],
+    ['400', 'MaaS access configuration rejected'],
+    ['503', 'MaaS service unavailable'],
+  ])('should provide a distinct title for status code %s', (statusCode, title) => {
+    expect(getMaaSModelsErrorDetails(new Error(`status code ${statusCode}`)).title).toBe(title);
+  });
+
+  it('should distinguish an unexpected response from a generic model failure', () => {
+    expect(getMaaSModelsErrorDetails(new Error('Invalid response format'))).toEqual({
+      title: 'Unexpected MaaS response',
+      message: 'MaaS returned an unexpected response. Try again later.',
+    });
+    expect(getMaaSModelsErrorDetails(new Error('unexpected failure')).title).toBe(
+      'Unable to load MaaS models',
+    );
+  });
+});
 
 describe('getMaaSModelsErrorMessage', () => {
   it('should explain denied access for subscription or connection sources', () => {
