@@ -53,7 +53,6 @@ import {
   KUEUE_STATUSES_OVERRIDE_MODEL_DEPLOYMENT,
 } from '@odh-dashboard/k8s-core/kueue/types';
 import {
-  appendModelDeploymentPodAdmissionSuffix,
   formatQueuePosition,
   getHumanReadableKueueMessage,
   getQueuePosition,
@@ -273,12 +272,10 @@ const DeploymentKueueAlert: React.FC<{
   }
 
   const { status, message, queueName } = kueueStatus;
-  const title = appendModelDeploymentPodAdmissionSuffix(
+  const title =
     status === KueueWorkloadStatus.Admitted
       ? 'Kueue has admitted this job, looking for available resources to start.'
-      : `Queued: ${getHumanReadableKueueMessage(status, message, queueName ?? localQueueName)}`,
-    kueueStatus,
-  );
+      : `Queued: ${getHumanReadableKueueMessage(status, message, queueName ?? localQueueName)}`;
   const queuePosition = getQueuePosition(kueueStatus);
 
   return (
