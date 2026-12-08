@@ -34,7 +34,7 @@ type MaaSBFFClientInterface interface {
 	ListSubscriptions(context.Context) ([]models.MaaSSubscription, error)
 	ListModels(context.Context) ([]models.MaaSNativeModel, error)
 	CreateAPIKey(context.Context, models.MaaSAPIKeyCreateRequest) (models.MaaSAPIKeyCreateResponse, error)
-	SearchAPIKeys(context.Context, models.MaaSAPIKeySearchRequest) ([]models.MaaSAPIKeyMetadata, error)
+	SearchAPIKeys(context.Context, models.MaaSAPIKeySearchRequest) (models.MaaSAPIKeySearchResult, error)
 }
 
 type MaaSBFFClientConfig struct {
@@ -220,21 +220,28 @@ func (c *MaaSBFFClient) CreateAPIKey(
 func (c *MaaSBFFClient) SearchAPIKeys(
 	ctx context.Context,
 	request models.MaaSAPIKeySearchRequest,
-) ([]models.MaaSAPIKeyMetadata, error) {
+) (models.MaaSAPIKeySearchResult, error) {
 	var response struct {
 		Data *struct {
-			Data *[]models.MaaSAPIKeyMetadata `json:"data"`
+			Data    *[]models.MaaSAPIKeyMetadata `json:"data"`
+			HasMore bool                         `json:"has_more"`
 		} `json:"data"`
 	}
 	if err := c.doJSON(ctx, http.MethodPost, "/api-keys/search", struct {
 		Data models.MaaSAPIKeySearchRequest `json:"data"`
 	}{Data: request}, nil, &response); err != nil {
-		return nil, err
+		return models.MaaSAPIKeySearchResult{}, err
 	}
 	if response.Data == nil || response.Data.Data == nil {
-		return nil, fmt.Errorf("%w: API-key search data is missing", ErrMaaSBFFInvalidResponse)
+		return models.MaaSAPIKeySearchResult{}, fmt.Errorf(
+			"%w: API-key search data is missing",
+			ErrMaaSBFFInvalidResponse,
+		)
 	}
-	return *response.Data.Data, nil
+	return models.MaaSAPIKeySearchResult{
+		Keys:    *response.Data.Data,
+		HasMore: response.Data.HasMore,
+	}, nil
 }
 
 func (c *MaaSBFFClient) doJSON(

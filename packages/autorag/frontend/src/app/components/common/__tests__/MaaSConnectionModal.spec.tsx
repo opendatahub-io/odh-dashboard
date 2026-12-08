@@ -76,10 +76,37 @@ describe('MaaSConnectionModal', () => {
     expect(addButton).toBeEnabled();
     expect(
       screen.getByText(
-        'The HTTPS endpoint URL for the MaaS service. HTTP is supported only for local development.',
+        'Enter the MaaS gateway origin without /maas-api. HTTP is supported only for local development.',
       ),
     ).toBeInTheDocument();
   });
+
+  it.each(['https://maas.example.com/maas-api', 'https://maas.example.com/maas-api/'])(
+    'should reject a MaaS management path in the endpoint URL: %s',
+    async (baseUrl) => {
+      renderModal();
+
+      await act(async () => {
+        fireEvent.change(screen.getByTestId('maas-connection-name'), {
+          target: { value: 'MaaS connection' },
+        });
+        fireEvent.change(screen.getByTestId('maas-connection-base-url'), {
+          target: { value: baseUrl },
+        });
+        fireEvent.change(screen.getByTestId('maas-connection-api-key'), {
+          target: { value: 'test-key' },
+        });
+        fireEvent.blur(screen.getByTestId('maas-connection-base-url'));
+      });
+
+      expect(screen.getByRole('button', { name: 'Add connection' })).toBeDisabled();
+      expect(
+        screen.getByText(
+          'Enter the MaaS gateway origin without /maas-api, or an HTTP origin for localhost.',
+        ),
+      ).toBeInTheDocument();
+    },
+  );
 
   it('should create a MaaS Secret and submit its name', async () => {
     renderModal();
@@ -219,7 +246,9 @@ describe('MaaSConnectionModal', () => {
 
       expect(screen.getByRole('button', { name: 'Add connection' })).toBeDisabled();
       expect(
-        screen.getByText('Enter a valid HTTPS URL, or an HTTP URL for localhost.'),
+        screen.getByText(
+          'Enter the MaaS gateway origin without /maas-api, or an HTTP origin for localhost.',
+        ),
       ).toBeInTheDocument();
     },
   );

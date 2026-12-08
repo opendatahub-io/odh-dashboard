@@ -172,6 +172,15 @@ func mapMaaSBFFError(logger *slog.Logger, w http.ResponseWriter, r *http.Request
 	if !errors.As(err, &bffErr) {
 		return false
 	}
+	badGateway := func() {
+		errorResponse(logger, w, r, &integrations.HTTPError{
+			StatusCode: http.StatusBadGateway,
+			ErrorResponse: integrations.ErrorResponse{
+				Code:    "bad_gateway",
+				Message: "MaaS is temporarily unavailable",
+			},
+		})
+	}
 	switch bffErr.StatusCode {
 	case http.StatusUnauthorized:
 		unauthorizedResponse(logger, w, r, bffErr.Message)
@@ -180,17 +189,18 @@ func mapMaaSBFFError(logger *slog.Logger, w http.ResponseWriter, r *http.Request
 	case http.StatusNotFound:
 		notFoundResponseWithMessage(logger, w, r, bffErr.Message)
 	case http.StatusBadGateway, http.StatusTooManyRequests, http.StatusInternalServerError:
-		errorResponse(logger, w, r, &integrations.HTTPError{
-			StatusCode: http.StatusBadGateway,
-			ErrorResponse: integrations.ErrorResponse{
-				Code:    "bad_gateway",
-				Message: "MaaS is temporarily unavailable",
-			},
-		})
+		badGateway()
 	case http.StatusGatewayTimeout, http.StatusServiceUnavailable:
 		serviceUnavailableResponse(logger, w, r, bffErr)
 	default:
-		badRequestResponse(logger, w, r, bffErr.Message)
+		// Unknown upstream 5xx and non-HTTP-class statuses are upstream failures,
+		// not client input errors. The explicit 429 case above retains its
+		// existing transient-upstream mapping.
+		if bffErr.StatusCode >= http.StatusInternalServerError || bffErr.StatusCode < http.StatusBadRequest {
+			badGateway()
+		} else {
+			badRequestResponse(logger, w, r, bffErr.Message)
+		}
 	}
 	return true
 }

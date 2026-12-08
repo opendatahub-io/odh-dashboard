@@ -51,6 +51,8 @@ type SubscriptionMaaSService struct {
 const (
 	maasKeyExpiration       = "24h"
 	maasKeyRunway           = 12 * time.Hour
+	maasKeySearchPageSize   = 100
+	maxMaaSKeySearchPages   = 100
 	maasPrincipalAnnotation = "autorag.opendatahub.io/maas-principal"
 	maasExpiresAtAnnotation = "autorag.opendatahub.io/maas-expires-at"
 )

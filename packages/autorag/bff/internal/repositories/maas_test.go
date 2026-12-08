@@ -37,10 +37,11 @@ func (m *mockMaaSClient) ListModels(ctx context.Context, baseURL, apiKey string)
 var _ maas.MaaSClientInterface = (*mockMaaSClient)(nil)
 
 type mockMaaSBFFClient struct {
-	subscriptions []models.MaaSSubscription
-	models        []models.MaaSNativeModel
-	createKeyFn   func(models.MaaSAPIKeyCreateRequest) (models.MaaSAPIKeyCreateResponse, error)
-	searchKeysFn  func(models.MaaSAPIKeySearchRequest) ([]models.MaaSAPIKeyMetadata, error)
+	subscriptions      []models.MaaSSubscription
+	models             []models.MaaSNativeModel
+	createKeyFn        func(models.MaaSAPIKeyCreateRequest) (models.MaaSAPIKeyCreateResponse, error)
+	searchKeysFn       func(models.MaaSAPIKeySearchRequest) ([]models.MaaSAPIKeyMetadata, error)
+	searchKeysResultFn func(models.MaaSAPIKeySearchRequest) (models.MaaSAPIKeySearchResult, error)
 }
 
 func (m *mockMaaSBFFClient) ListSubscriptions(context.Context) ([]models.MaaSSubscription, error) {
@@ -70,11 +71,15 @@ func (m *mockMaaSBFFClient) CreateAPIKey(
 func (m *mockMaaSBFFClient) SearchAPIKeys(
 	_ context.Context,
 	request models.MaaSAPIKeySearchRequest,
-) ([]models.MaaSAPIKeyMetadata, error) {
-	if m.searchKeysFn != nil {
-		return m.searchKeysFn(request)
+) (models.MaaSAPIKeySearchResult, error) {
+	if m.searchKeysResultFn != nil {
+		return m.searchKeysResultFn(request)
 	}
-	return nil, nil
+	if m.searchKeysFn != nil {
+		keys, err := m.searchKeysFn(request)
+		return models.MaaSAPIKeySearchResult{Keys: keys}, err
+	}
+	return models.MaaSAPIKeySearchResult{}, nil
 }
 
 var _ maas.MaaSBFFClientInterface = (*mockMaaSBFFClient)(nil)
@@ -185,6 +190,86 @@ func TestPrepareSubscriptionSecretReusesValidPrincipalScopedSecret(t *testing.T)
 	assert.True(t, rotation.Reused)
 	assert.Equal(t, "existing-key", rotation.KeyID)
 	assert.Equal(t, 0, createCalls)
+}
+
+func TestPrepareSubscriptionSecretFailsClosedWhenKeyStatusLookupFails(t *testing.T) {
+	expiresAt := time.Now().Add(18 * time.Hour).UTC()
+	name := SubscriptionSecretNameForPrincipal("enterprise", "ns", "alice@example.com")
+	repo := newSubscriptionRepository(t, &mockK8sService{
+		getSecretFn: func(context.Context, string, string) (*v1.Secret, error) {
+			return &v1.Secret{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      name,
+					Namespace: "ns",
+					Annotations: map[string]string{
+						maasGeneratedAnnotation:    maasGeneratedValue,
+						maasSubscriptionAnnotation: "enterprise",
+						maasPrincipalAnnotation:    "alice@example.com",
+						maasKeyIDAnnotation:        "existing-key",
+						maasExpiresAtAnnotation:    expiresAt.Format(time.RFC3339),
+					},
+				},
+				Data: map[string][]byte{
+					"MAAS_BASE_URL": []byte("https://maas.example.com"),
+					"MAAS_API_KEY":  []byte("existing-key-value"),
+				},
+			}, nil
+		},
+	}, &mockMaaSBFFClient{
+		subscriptions: []models.MaaSSubscription{{Name: "enterprise"}},
+		searchKeysFn: func(models.MaaSAPIKeySearchRequest) ([]models.MaaSAPIKeyMetadata, error) {
+			return nil, errors.New("key status lookup unavailable")
+		},
+	})
+
+	_, err := repo.PrepareSubscriptionSecret(subscriptionContext(), "ns", "enterprise")
+	require.Error(t, err)
+	assert.ErrorContains(t, err, "failed to verify generated MaaS key status")
+}
+
+func TestPrepareSubscriptionSecretReusesKeyFoundOnLaterSearchPage(t *testing.T) {
+	expiresAt := time.Now().Add(18 * time.Hour).UTC()
+	name := SubscriptionSecretNameForPrincipal("enterprise", "ns", "alice@example.com")
+	var offsets []int
+	repo := newSubscriptionRepository(t, &mockK8sService{
+		getSecretFn: func(context.Context, string, string) (*v1.Secret, error) {
+			return &v1.Secret{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      name,
+					Namespace: "ns",
+					Annotations: map[string]string{
+						maasGeneratedAnnotation:    maasGeneratedValue,
+						maasSubscriptionAnnotation: "enterprise",
+						maasPrincipalAnnotation:    "alice@example.com",
+						maasKeyIDAnnotation:        "later-page-key",
+						maasExpiresAtAnnotation:    expiresAt.Format(time.RFC3339),
+					},
+				},
+				Data: map[string][]byte{
+					"MAAS_BASE_URL": []byte("https://maas.example.com"),
+					"MAAS_API_KEY":  []byte("existing-key-value"),
+				},
+			}, nil
+		},
+	}, &mockMaaSBFFClient{
+		subscriptions: []models.MaaSSubscription{{Name: "enterprise"}},
+		searchKeysResultFn: func(request models.MaaSAPIKeySearchRequest) (models.MaaSAPIKeySearchResult, error) {
+			offsets = append(offsets, request.Pagination.Offset)
+			if request.Pagination.Offset == 0 {
+				return models.MaaSAPIKeySearchResult{HasMore: true}, nil
+			}
+			return models.MaaSAPIKeySearchResult{
+				Keys: []models.MaaSAPIKeyMetadata{{ID: "later-page-key", Status: "active"}},
+			}, nil
+		},
+	})
+
+	rotation, err := repo.PrepareSubscriptionSecret(subscriptionContext(), "ns", "enterprise")
+	require.NoError(t, err)
+	require.NotNil(t, rotation)
+	assert.True(t, rotation.Reused)
+	assert.Equal(t, "later-page-key", rotation.KeyID)
+	assert.Equal(t, []int{0, maasKeySearchPageSize}, offsets)
 }
 
 func TestPrepareSubscriptionSecretRotatesOwnedSecretWhenMaaSKeyIsRevoked(t *testing.T) {
@@ -912,6 +997,30 @@ func TestPrepareSubscriptionSecretChecksOnlySecretPermissions(t *testing.T) {
 	_, err := repo.PrepareSubscriptionSecret(subscriptionContext(), "ns", "enterprise")
 	require.NoError(t, err)
 	assert.ElementsMatch(t, []string{"get//secrets", "create//secrets", "patch//secrets"}, capabilities)
+}
+
+func TestPrepareSubscriptionSecretFailsWhenSecretPermissionIsDenied(t *testing.T) {
+	repo := newSubscriptionRepository(t, &mockK8sService{
+		canAccessResourceFn: func(
+			_context context.Context,
+			_ string,
+			verb,
+			_,
+			_,
+			_ string,
+		) (bool, error) {
+			return verb != "create", nil
+		},
+	}, &mockMaaSBFFClient{})
+
+	_, err := repo.PrepareSubscriptionSecret(subscriptionContext(), "ns", "enterprise")
+	require.ErrorIs(t, err, kubernetes.ErrForbidden)
+}
+
+func TestHasMaaSKeyRunway(t *testing.T) {
+	now := time.Date(2026, time.January, 1, 12, 0, 0, 0, time.UTC)
+	assert.True(t, hasMaaSKeyRunway(now.Add(maasKeyRunway+time.Second), now))
+	assert.False(t, hasMaaSKeyRunway(now.Add(maasKeyRunway), now))
 }
 
 func TestGetMaaSModels(t *testing.T) {

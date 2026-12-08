@@ -100,3 +100,8 @@ type MaaSAPIKeyMetadata struct {
 	Status           string     `json:"status"`
 	ExpirationDate   *time.Time `json:"expirationDate,omitempty"`
 }
+
+type MaaSAPIKeySearchResult struct {
+	Keys    []MaaSAPIKeyMetadata
+	HasMore bool
+}

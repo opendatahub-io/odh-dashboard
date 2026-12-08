@@ -875,6 +875,45 @@ func TestRetryRunPreparesSubscriptionSecretBeforeDelegating(t *testing.T) {
 	assert.True(t, prepared)
 }
 
+func TestRetryRunDoesNotDelegateWhenSubscriptionPreparationFails(t *testing.T) {
+	retryCalled := false
+	mock := &mockPipelinesService{
+		getPipelineRunWithSpecFn: func(context.Context, string, string) (*pipelines.PipelineRun, error) {
+			return &pipelines.PipelineRun{
+				RunID:                    "r1",
+				PipelineVersionReference: &pipelines.PipelineVersionReference{PipelineID: "rag-pid"},
+				RuntimeConfig: &pipelines.RuntimeConfig{
+					Parameters: map[string]any{
+						"maas_secret_name": "autorag-maas-enterprise-a1b2c3d4",
+					},
+				},
+			}, nil
+		},
+		discoverNamedPipelinesFn: func(context.Context, string, string, map[string]string) (map[string]*pipelines.DiscoveredPipeline, error) {
+			return testDiscovered(), nil
+		},
+		retryRunFn: func(context.Context, string, string) error {
+			retryCalled = true
+			return nil
+		},
+	}
+	maasConnection := &mockMaaSConnection{
+		prepareRetryFn: func(context.Context, string, string) error {
+			return errors.New("credential preparation failed")
+		},
+	}
+	repo := NewPipelinesRepository(
+		slog.Default(),
+		mock,
+		PipelinesRepositoryConfig{AutoRAGPipelineName: "rag", MaaSConnection: maasConnection},
+	)
+
+	err := repo.RetryRun(context.Background(), "ns", "r1")
+	require.Error(t, err)
+	assert.ErrorContains(t, err, "credential preparation failed")
+	assert.False(t, retryCalled)
+}
+
 func TestCreateRun(t *testing.T) {
 	t.Run("validation failure", func(t *testing.T) {
 		repo := NewPipelinesRepository(slog.Default(), &mockPipelinesService{}, PipelinesRepositoryConfig{})

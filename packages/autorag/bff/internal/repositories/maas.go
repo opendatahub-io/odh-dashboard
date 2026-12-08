@@ -436,14 +436,16 @@ func (r *SubscriptionMaaSService) PrepareSubscriptionSecret(
 			return nil, fmt.Errorf("%w: %s", ErrMaaSSecretCollision, secretName)
 		}
 		if expiresAt, ok := secretExpiry(current); ok &&
-			expiresAt.After(time.Now().Add(maasKeyRunway)) &&
+			hasMaaSKeyRunway(expiresAt, time.Now()) &&
 			strings.TrimSpace(string(current.Data["MAAS_BASE_URL"])) != "" &&
 			strings.TrimSpace(string(current.Data["MAAS_API_KEY"])) != "" {
 			active, statusErr := r.generatedKeyIsActive(ctx, principal, subscriptionName, current)
 			if statusErr != nil {
 				return nil, fmt.Errorf("failed to verify generated MaaS key status: %w", statusErr)
 			}
-			if active {
+			// The status lookup is an external request. Recheck the runway after it
+			// returns so a credential cannot be reused after crossing the boundary.
+			if active && hasMaaSKeyRunway(expiresAt, time.Now()) {
 				return &SubscriptionSecretRotation{
 					Namespace:        namespace,
 					SecretName:       secretName,
@@ -618,13 +620,13 @@ func (r *SubscriptionMaaSService) generatedKeyIsActive(
 	secret *v1.Secret,
 ) (bool, error) {
 	keyID := strings.TrimSpace(secret.Annotations[maasKeyIDAnnotation])
-	keys, err := r.maasBFFClient.SearchAPIKeys(ctx, models.MaaSAPIKeySearchRequest{
+	keys, err := r.searchMaaSAPIKeys(ctx, models.MaaSAPIKeySearchRequest{
 		Filters: &models.MaaSAPIKeySearchFilters{
 			Username:     principal,
 			Subscription: subscriptionName,
 			Status:       []string{"active"},
 		},
-		Pagination: &models.MaaSAPIKeySearchPagination{Limit: 100},
+		Pagination: &models.MaaSAPIKeySearchPagination{Limit: maasKeySearchPageSize},
 	})
 	if err != nil {
 		return false, err
@@ -636,6 +638,37 @@ func (r *SubscriptionMaaSService) generatedKeyIsActive(
 		}
 	}
 	return false, nil
+}
+
+func (r *SubscriptionMaaSService) searchMaaSAPIKeys(
+	ctx context.Context,
+	request models.MaaSAPIKeySearchRequest,
+) ([]models.MaaSAPIKeyMetadata, error) {
+	pagination := models.MaaSAPIKeySearchPagination{Limit: maasKeySearchPageSize}
+	if request.Pagination != nil {
+		pagination = *request.Pagination
+		if pagination.Limit <= 0 {
+			pagination.Limit = maasKeySearchPageSize
+		}
+	}
+
+	var keys []models.MaaSAPIKeyMetadata
+	for page := 0; page < maxMaaSKeySearchPages; page++ {
+		pageRequest := request
+		pagePagination := pagination
+		pagePagination.Offset = pagination.Offset + page*pagination.Limit
+		pageRequest.Pagination = &pagePagination
+
+		result, err := r.maasBFFClient.SearchAPIKeys(ctx, pageRequest)
+		if err != nil {
+			return nil, err
+		}
+		keys = append(keys, result.Keys...)
+		if !result.HasMore {
+			return keys, nil
+		}
+	}
+	return nil, fmt.Errorf("MaaS API-key search exceeded maximum pagination pages (%d)", maxMaaSKeySearchPages)
 }
 
 // ValidateManualSecret prevents the manual selector from bypassing the
@@ -692,13 +725,13 @@ func (r *SubscriptionMaaSService) reconcileCreatedKey(
 	subscriptionName,
 	keyName string,
 ) error {
-	keys, err := r.maasBFFClient.SearchAPIKeys(ctx, models.MaaSAPIKeySearchRequest{
+	keys, err := r.searchMaaSAPIKeys(ctx, models.MaaSAPIKeySearchRequest{
 		Filters: &models.MaaSAPIKeySearchFilters{
 			Username:     principal,
 			Subscription: subscriptionName,
 			Status:       []string{"active"},
 		},
-		Pagination: &models.MaaSAPIKeySearchPagination{Limit: 100},
+		Pagination: &models.MaaSAPIKeySearchPagination{Limit: maasKeySearchPageSize},
 	})
 	if err != nil {
 		return err
@@ -806,4 +839,8 @@ func secretExpiry(secret *v1.Secret) (time.Time, bool) {
 	}
 	expiresAt, err := time.Parse(time.RFC3339, value)
 	return expiresAt, err == nil
+}
+
+func hasMaaSKeyRunway(expiresAt, now time.Time) bool {
+	return expiresAt.After(now.Add(maasKeyRunway))
 }

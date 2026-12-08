@@ -202,6 +202,7 @@ func TestNewAppMockMaaSSubscriptionRunsUseMockGatewayAndTypedSecrets(t *testing.
 		t.Fatalf("failed to list mock Secrets: %v", err)
 	}
 	foundGenerated := false
+	generatedKeyID := ""
 	expectedSecretName := repositories.SubscriptionSecretNameForPrincipal(
 		request.MaaSSubscription,
 		"my-project",
@@ -211,11 +212,15 @@ func TestNewAppMockMaaSSubscriptionRunsUseMockGatewayAndTypedSecrets(t *testing.
 		if secret.Name == expectedSecretName &&
 			secret.Annotations["autorag.opendatahub.io/maas-generated"] == "true" {
 			foundGenerated = true
+			generatedKeyID = secret.Annotations["autorag.opendatahub.io/maas-key-id"]
 			break
 		}
 	}
 	if !foundGenerated {
 		t.Fatalf("mock Secret list did not include the generated subscription Secret: %#v", secrets)
+	}
+	if generatedKeyID != "fake-key-1" {
+		t.Fatalf("second mock subscription run did not reuse the first key: %q", generatedKeyID)
 	}
 }
 

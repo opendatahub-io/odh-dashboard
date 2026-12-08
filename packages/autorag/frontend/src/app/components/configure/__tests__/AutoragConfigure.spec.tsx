@@ -837,6 +837,12 @@ describe('AutoragConfigure', () => {
         expect(getLatestFormValues().maas_subscription).toBe('');
         expect(getLatestFormValues().maas_secret_name).toBe('maas-secret');
       });
+      expect(mockUseMaaSModelsQuery).not.toHaveBeenCalledWith('test-namespace', {
+        subscription: 'enterprise',
+      });
+      expect(mockUseMaaSModelsQuery).not.toHaveBeenCalledWith('test-namespace', {
+        secretName: 'maas-secret',
+      });
     });
 
     it('should reconcile later form changes against the same loaded MaaS result', async () => {
@@ -2017,10 +2023,27 @@ describe('AutoragConfigure', () => {
         data: models,
         isLoading: false,
         isFetching: false,
+        isError: true,
+        isSuccess: false,
+        error: new Error('settled background refetch failed'),
+      } as unknown as ReturnType<typeof useMaaSModelsQuery>);
+      fireEvent.click(screen.getByTestId('preset-radio-speed'));
+
+      await waitFor(() => {
+        expect(screen.getByTestId('model-selection-empty-state')).toHaveTextContent(
+          'Unable to load MaaS models',
+        );
+      });
+      expect(screen.getByTestId('experiment-settings-save')).toBeDisabled();
+
+      mockUseMaaSModelsQuery.mockReturnValue({
+        data: models,
+        isLoading: false,
+        isFetching: false,
         isError: false,
         isSuccess: true,
       } as unknown as ReturnType<typeof useMaaSModelsQuery>);
-      fireEvent.click(screen.getByTestId('preset-radio-speed'));
+      fireEvent.click(screen.getByTestId('preset-radio-balanced'));
 
       await waitFor(() => {
         expect(onMaaSModelsReady).toHaveBeenLastCalledWith(true);
@@ -2153,7 +2176,8 @@ describe('AutoragConfigure', () => {
       expect(screen.queryByText('Selected models')).not.toBeInTheDocument();
     });
 
-    it('should disable browsing until a restored S3 connection is verified', () => {
+    it('should disable browsing until a restored S3 connection is verified', async () => {
+      const user = userEvent.setup();
       mockUseSecretsQuery.mockReturnValue({
         data: undefined,
         isLoading: true,
@@ -2176,6 +2200,10 @@ describe('AutoragConfigure', () => {
       );
 
       expect(screen.getByTestId('browse-bucket-button')).toBeDisabled();
+      await user.click(screen.getByTestId('aws-secret-selector-select-secret-1'));
+      await waitFor(() => {
+        expect(screen.getByTestId('browse-bucket-button')).toBeEnabled();
+      });
     });
 
     it('should keep a resolved manual source available while subscriptions are loading', async () => {

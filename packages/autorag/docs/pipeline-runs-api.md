@@ -41,6 +41,8 @@ This endpoint requires authentication via the standard authentication method con
 - `internal`: Uses the BFF's service account with user identity from `kubeflow-userid` header
 - `disabled`: No authentication (for development/testing only)
 
+Subscription automation is supported only with `user_token` authentication because the AutoRAG BFF must forward the authenticated user's token to the MaaS BFF. Subscription-backed requests are unsupported in `internal` auth mode; manual `maas_secret_name` requests remain available there.
+
 **Authorization:**
 The endpoint enforces RBAC authorization checks to verify that the authenticated user has permission to list DSPipelineApplications in the requested namespace. Subscription-backed pipeline creation additionally requires namespace-scoped `get`, `create`, and `patch` access to the principal-scoped generated MaaS Secret. No lifecycle ConfigMap or Lease permissions are required by the expiry-based flow.
 

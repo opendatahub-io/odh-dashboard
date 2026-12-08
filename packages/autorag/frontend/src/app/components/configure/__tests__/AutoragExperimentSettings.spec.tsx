@@ -816,6 +816,8 @@ describe('AutoragExperimentSettings', () => {
       await user.click(screen.getByTestId('draft-both-models'));
       await user.click(screen.getByTestId('experiment-settings-save'));
 
+      expect(latestForm.getValues('generation_models')).toEqual(['draft-generation']);
+      expect(latestForm.getValues('embedding_models')).toEqual(['draft-embedding']);
       expect(latestForm.getValues('maas_subscription')).toBe('enterprise');
       expect(latestForm.getValues('maas_secret_name')).toBe('');
     });
@@ -900,6 +902,8 @@ describe('AutoragExperimentSettings', () => {
       await user.click(screen.getByTestId('draft-both-models'));
       await user.click(screen.getByTestId('experiment-settings-save'));
 
+      expect(latestForm.getValues('generation_models')).toEqual(['draft-generation']);
+      expect(latestForm.getValues('embedding_models')).toEqual(['draft-embedding']);
       expect(latestForm.getValues('maas_subscription')).toBe('');
       expect(latestForm.getValues('maas_secret_name')).toBe('manual-maas');
     });

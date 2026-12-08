@@ -190,12 +190,20 @@ describe('AutoragExperimentSettings Escape handling', () => {
       screen.getByRole('button', { name: 'More information about embedding models' }),
     );
     await waitFor(() => expect(screen.getAllByText('Embedding models')).toHaveLength(2));
+    expect(
+      screen.getByText('Convert documents and queries into vectors for retrieval.'),
+    ).toBeInTheDocument();
 
     await user.keyboard('{Escape}');
 
     expect(onClose).not.toHaveBeenCalled();
     expect(revertChanges).not.toHaveBeenCalled();
     expect(screen.getByTestId('embedding-model-checkbox-model-c')).toBeChecked();
+    await waitFor(() =>
+      expect(
+        screen.queryByText('Convert documents and queries into vectors for retrieval.'),
+      ).not.toBeInTheDocument(),
+    );
 
     await user.keyboard('{Escape}');
 

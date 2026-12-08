@@ -857,7 +857,7 @@ func TestMaaSBFFClientSearchAPIKeys(t *testing.T) {
 			require.NoError(t, json.NewDecoder(request.Body).Decode(&requestBody))
 			return &http.Response{
 				StatusCode: http.StatusOK,
-				Body:       io.NopCloser(strings.NewReader(`{"data":{"data":[{"id":"key-id","name":"generated-key","username":"alice@example.com","subscription":"enterprise","status":"active"}]}}`)),
+				Body:       io.NopCloser(strings.NewReader(`{"data":{"data":[{"id":"key-id","name":"generated-key","username":"alice@example.com","subscription":"enterprise","status":"active"}],"has_more":true}}`)),
 				Header:     make(http.Header),
 			}, nil
 		})},
@@ -871,8 +871,9 @@ func TestMaaSBFFClientSearchAPIKeys(t *testing.T) {
 		},
 	})
 	require.NoError(t, err)
-	require.Len(t, keys, 1)
-	assert.Equal(t, "key-id", keys[0].ID)
+	require.Len(t, keys.Keys, 1)
+	assert.Equal(t, "key-id", keys.Keys[0].ID)
+	assert.True(t, keys.HasMore)
 	assert.Equal(t, "alice@example.com", requestBody["data"].(map[string]any)["filters"].(map[string]any)["username"])
 }
 
@@ -889,8 +890,9 @@ func TestMaaSBFFClientSearchAPIKeysAcceptsValidEmptyResult(t *testing.T) {
 
 	keys, err := client.SearchAPIKeys(bffClientTestContext(), models.MaaSAPIKeySearchRequest{})
 	require.NoError(t, err)
-	assert.NotNil(t, keys)
-	assert.Empty(t, keys)
+	assert.NotNil(t, keys.Keys)
+	assert.Empty(t, keys.Keys)
+	assert.False(t, keys.HasMore)
 }
 
 func TestMaaSBFFClientRejectsMissingIdentity(t *testing.T) {

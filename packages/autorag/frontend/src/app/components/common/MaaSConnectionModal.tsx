@@ -29,6 +29,12 @@ type Props = {
 const isValidUrl = (url: string): boolean => {
   try {
     const parsed = new URL(url.trim());
+    // New manual connections store the MaaS gateway origin. The `/maas-api`
+    // management path belongs to control-plane URLs and must not be persisted
+    // in the workload Secret created by this dialog.
+    if (parsed.pathname !== '' && parsed.pathname !== '/') {
+      return false;
+    }
     if (parsed.protocol === 'https:') {
       return true;
     }
@@ -135,8 +141,8 @@ const MaaSConnectionModal: React.FC<Props> = ({ namespace, onClose, onSubmit }) 
               <HelperText>
                 <HelperTextItem variant={showBaseUrlError ? 'error' : 'default'}>
                   {showBaseUrlError
-                    ? 'Enter a valid HTTPS URL, or an HTTP URL for localhost.'
-                    : 'The HTTPS endpoint URL for the MaaS service. HTTP is supported only for local development.'}
+                    ? 'Enter the MaaS gateway origin without /maas-api, or an HTTP origin for localhost.'
+                    : 'Enter the MaaS gateway origin without /maas-api. HTTP is supported only for local development.'}
                 </HelperTextItem>
               </HelperText>
             </FormHelperText>

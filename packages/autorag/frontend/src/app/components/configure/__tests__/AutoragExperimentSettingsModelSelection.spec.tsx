@@ -57,13 +57,13 @@ const ModelSelectionForm: React.FC<{ availableModels?: typeof models }> = ({
 };
 
 describe('AutoragExperimentSettingsModelSelection', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
   it('should provide copied feedback when tool-calling guidance is copied', async () => {
     const user = userEvent.setup();
-    const writeText = jest.fn().mockResolvedValue(undefined);
-    Object.defineProperty(navigator, 'clipboard', {
-      configurable: true,
-      value: { writeText },
-    });
+    const writeText = jest.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
 
     render(<ModelAccessHelpContent />);
 
@@ -79,13 +79,9 @@ describe('AutoragExperimentSettingsModelSelection', () => {
   it('should clear copied feedback when a later clipboard write fails', async () => {
     const user = userEvent.setup();
     const writeText = jest
-      .fn()
+      .spyOn(navigator.clipboard, 'writeText')
       .mockResolvedValueOnce(undefined)
       .mockRejectedValueOnce(new Error('clipboard unavailable'));
-    Object.defineProperty(navigator, 'clipboard', {
-      configurable: true,
-      value: { writeText },
-    });
 
     render(<ModelAccessHelpContent />);
 
