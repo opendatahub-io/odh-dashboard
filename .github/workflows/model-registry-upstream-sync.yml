@@ -546,19 +546,21 @@ jobs:
           )
 
           IFS=',' read -ra ASSIGNEES <<< "${{ env.SYNC_PR_ASSIGNEES }}"
-          ASSIGNEE_ARGS=()
+          CREATE_ASSIGNEE_ARGS=()
+          EDIT_ASSIGNEE_ARGS=()
           for user in "${ASSIGNEES[@]}"; do
-            ASSIGNEE_ARGS+=(--add-assignee "$user")
+            CREATE_ASSIGNEE_ARGS+=(--assignee "$user")
+            EDIT_ASSIGNEE_ARGS+=(--add-assignee "$user")
           done
 
           EXISTING="${{ needs.sync.outputs.existing_pr }}"
           if [[ -n "$EXISTING" ]]; then
             PR_NUMBER="${EXISTING##*/}"
-            gh pr edit "$PR_NUMBER" --title "$TITLE" --body "$BODY" "${ASSIGNEE_ARGS[@]}"
+            gh pr edit "$PR_NUMBER" --title "$TITLE" --body "$BODY" "${EDIT_ASSIGNEE_ARGS[@]}"
             PR_URL="$EXISTING"
             echo "Updated existing PR: $PR_URL"
           else
-            PR_URL=$(gh pr create --base main --head "${{ env.SYNC_BRANCH }}" --title "$TITLE" --body "$BODY" "${ASSIGNEE_ARGS[@]}")
+            PR_URL=$(gh pr create --base main --head "${{ env.SYNC_BRANCH }}" --title "$TITLE" --body "$BODY" "${CREATE_ASSIGNEE_ARGS[@]}")
             echo "Created PR: $PR_URL"
           fi
 
