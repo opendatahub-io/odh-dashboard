@@ -28,7 +28,7 @@ const taskState = (state: RuntimeStateKF | undefined): TaskStateKF => {
 /** Iris training tasks. Pod names match the run-details log fixtures. */
 export const irisPipelineTasks = (runId: string): PipelineTaskKF[] =>
   (buildMockRunKF().run_details.task_details ?? []).map((detail) => ({
-    name: detail.display_name,
+    name: detail.display_name ?? detail.task_id,
     task_id: detail.task_id,
     run_id: runId,
     state: taskState(detail.state),
