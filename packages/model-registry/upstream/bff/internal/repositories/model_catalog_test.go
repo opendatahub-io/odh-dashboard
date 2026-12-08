@@ -34,6 +34,7 @@ var _ = Describe("ModelCatalogRepository", func() {
 
 		Expect(err).NotTo(HaveOccurred())
 		Expect(modelCatalog.ServerAddress).To(Equal("https://model-catalog.rhoai-model-registries.svc:8443/api/model_catalog/v1alpha1"))
+		Expect(modelCatalog.ExternalServerAddress).To(Equal("https://rh-ai.apps.example.com/catalog/api/model_catalog/v1alpha1"))
 	})
 
 	It("resolves all catalog API paths", func() {
@@ -64,5 +65,30 @@ var _ = Describe("ModelCatalogRepository", func() {
 
 		Expect(err).NotTo(HaveOccurred())
 		Expect(modelCatalog.ServerAddress).To(Equal("https://model-catalog.rhoai-model-registries.svc:8443/api/model_catalog/v1alpha1"))
+		Expect(modelCatalog.ExternalServerAddress).To(BeEmpty())
+	})
+})
+
+var _ = Describe("SelectCatalogBaseURL", func() {
+	const (
+		inCluster = "https://model-catalog.rhoai-model-registries.svc:8443/api/model_catalog/v1alpha1"
+		external  = "https://rh-ai.apps.example.com/catalog/api/model_catalog/v1alpha1"
+		localhost = "https://localhost:8086/api/model_catalog/v1alpha1"
+	)
+
+	It("keeps in-cluster DNS when the BFF is not in dev mode", func() {
+		Expect(SelectCatalogBaseURL(false, true, inCluster, external, localhost)).To(Equal(inCluster))
+	})
+
+	It("uses the port-forward for local dev", func() {
+		Expect(SelectCatalogBaseURL(true, false, inCluster, external, localhost)).To(Equal(localhost))
+	})
+
+	It("uses the external route for cluster-backed Cypress", func() {
+		Expect(SelectCatalogBaseURL(true, true, inCluster, external, localhost)).To(Equal(external))
+	})
+
+	It("uses the port-forward when Cypress has no external route", func() {
+		Expect(SelectCatalogBaseURL(true, true, inCluster, "", localhost)).To(Equal(localhost))
 	})
 })
