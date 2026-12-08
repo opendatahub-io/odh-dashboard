@@ -209,8 +209,11 @@ _formatted = prompt.format(**prompt_variable_values)
 _formatted = prompt.format()
 {{- end }}
 # Prompts may be plain strings or chat prompts (list of messages);
-# handle both when extracting the system instructions.
-system_instructions = _formatted if isinstance(_formatted, str) else next(m["content"] for m in _formatted if m["role"] == "system")
+# handle both when extracting the system instructions. Chat prompts may
+# have no system message — pass None so no instructions are sent.
+system_instructions = _formatted if isinstance(_formatted, str) else next(
+    (m["content"] for m in _formatted if m["role"] == "system"), None
+)
 {{- end }}
 {{- if and .VectorStore .VectorStore.ID }}
 
