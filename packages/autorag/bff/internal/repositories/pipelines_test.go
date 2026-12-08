@@ -104,11 +104,19 @@ func (m *mockPipelinesService) GetDSPAStatus(_ context.Context, _ string) (*pipe
 }
 
 type mockMaaSConnection struct {
-	prepareFn func(context.Context, string, string) (*SubscriptionSecretRotation, error)
+	prepareFn      func(context.Context, string, string) (*SubscriptionSecretRotation, error)
+	prepareRetryFn func(context.Context, string, string) error
 }
 
 func (m *mockMaaSConnection) PrepareSubscriptionSecret(ctx context.Context, namespace, subscription string) (*SubscriptionSecretRotation, error) {
 	return m.prepareFn(ctx, namespace, subscription)
+}
+
+func (m *mockMaaSConnection) PrepareSecretForRetry(ctx context.Context, namespace, secretName string) error {
+	if m.prepareRetryFn != nil {
+		return m.prepareRetryFn(ctx, namespace, secretName)
+	}
+	return nil
 }
 
 // --- Helpers ---
@@ -815,6 +823,48 @@ func TestMutationOwnershipGating(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestRetryRunPreparesSubscriptionSecretBeforeDelegating(t *testing.T) {
+	prepared := false
+	mock := &mockPipelinesService{
+		getPipelineRunWithSpecFn: func(context.Context, string, string) (*pipelines.PipelineRun, error) {
+			return &pipelines.PipelineRun{
+				RunID:                    "r1",
+				PipelineVersionReference: &pipelines.PipelineVersionReference{PipelineID: "rag-pid"},
+				RuntimeConfig: &pipelines.RuntimeConfig{
+					Parameters: map[string]any{
+						"maas_secret_name": "autorag-maas-enterprise-a1b2c3d4",
+					},
+				},
+			}, nil
+		},
+		discoverNamedPipelinesFn: func(context.Context, string, string, map[string]string) (map[string]*pipelines.DiscoveredPipeline, error) {
+			return testDiscovered(), nil
+		},
+		retryRunFn: func(context.Context, string, string) error {
+			if !prepared {
+				return errors.New("retry started before MaaS preparation")
+			}
+			return nil
+		},
+	}
+	maasConnection := &mockMaaSConnection{
+		prepareRetryFn: func(_ context.Context, namespace, secretName string) error {
+			assert.Equal(t, "ns", namespace)
+			assert.Equal(t, "autorag-maas-enterprise-a1b2c3d4", secretName)
+			prepared = true
+			return nil
+		},
+	}
+	repo := NewPipelinesRepository(
+		slog.Default(),
+		mock,
+		PipelinesRepositoryConfig{AutoRAGPipelineName: "rag", MaaSConnection: maasConnection},
+	)
+
+	require.NoError(t, repo.RetryRun(context.Background(), "ns", "r1"))
+	assert.True(t, prepared)
 }
 
 func TestCreateRun(t *testing.T) {

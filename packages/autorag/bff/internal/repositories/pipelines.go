@@ -376,8 +376,16 @@ func (r *PipelinesRepository) TerminateRun(ctx context.Context, namespace, runID
 }
 
 func (r *PipelinesRepository) RetryRun(ctx context.Context, namespace, runID string) error {
-	if _, err := r.GetManagedRun(ctx, namespace, runID); err != nil {
+	run, err := r.GetManagedRun(ctx, namespace, runID)
+	if err != nil {
 		return err
+	}
+	if r.maasConnection != nil {
+		if secretName := maaSSecretNameForRetry(run); secretName != "" {
+			if err := r.maasConnection.PrepareSecretForRetry(ctx, namespace, secretName); err != nil {
+				return fmt.Errorf("failed to prepare MaaS subscription access for retry: %w", err)
+			}
+		}
 	}
 	return r.core.RetryRun(ctx, namespace, runID)
 }
@@ -390,6 +398,17 @@ func (r *PipelinesRepository) DeleteRun(ctx context.Context, namespace, runID st
 }
 
 // --- Helpers ---
+
+func maaSSecretNameForRetry(run *models.PipelineRun) string {
+	if run == nil || run.RuntimeConfig == nil {
+		return ""
+	}
+	secretName, ok := run.RuntimeConfig.Parameters["maas_secret_name"].(string)
+	if !ok {
+		return ""
+	}
+	return strings.TrimSpace(secretName)
+}
 
 func (r *PipelinesRepository) isManaged(run pipelines.PipelineRun, discovered map[string]*pipelines.DiscoveredPipeline) bool {
 	if run.PipelineVersionReference == nil {

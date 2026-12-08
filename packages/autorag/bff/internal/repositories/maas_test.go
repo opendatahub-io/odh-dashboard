@@ -111,6 +111,15 @@ func newSubscriptionRepository(
 	)
 }
 
+func mustUnstructuredSecret(t *testing.T, secret *v1.Secret) *unstructured.Unstructured {
+	t.Helper()
+	payload, err := json.Marshal(secret)
+	require.NoError(t, err)
+	var object map[string]interface{}
+	require.NoError(t, json.Unmarshal(payload, &object))
+	return &unstructured.Unstructured{Object: object}
+}
+
 func TestSubscriptionSecretNameForPrincipalIsDeterministicAndIsolated(t *testing.T) {
 	alice := SubscriptionSecretNameForPrincipal("enterprise", "ns", "alice@example.com")
 	again := SubscriptionSecretNameForPrincipal("enterprise", "ns", "alice@example.com")
@@ -280,6 +289,167 @@ func TestPrepareSubscriptionSecretRejectsLegacySharedSecret(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotNil(t, rotation)
 	assert.NotEqual(t, legacy.Name, rotation.SecretName)
+}
+
+func TestPrepareSecretForRetryLeavesManualSecretUnchanged(t *testing.T) {
+	getCalls := 0
+	repo := newSubscriptionRepository(t, &mockK8sService{
+		getSecretFn: func(context.Context, string, string) (*v1.Secret, error) {
+			getCalls++
+			return nil, errors.New("manual Secret should not be inspected")
+		},
+	}, &mockMaaSBFFClient{})
+
+	err := repo.MaaSConnectionService().PrepareSecretForRetry(
+		subscriptionContext(),
+		"ns",
+		"manual-maas",
+	)
+	require.NoError(t, err)
+	assert.Zero(t, getCalls)
+}
+
+func TestPrepareSecretForRetryReusesOwnedGeneratedSecret(t *testing.T) {
+	expiresAt := time.Now().Add(18 * time.Hour).UTC()
+	name := SubscriptionSecretNameForPrincipal("enterprise", "ns", "alice@example.com")
+	current := &v1.Secret{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      name,
+			Namespace: "ns",
+			Annotations: map[string]string{
+				maasGeneratedAnnotation:    maasGeneratedValue,
+				maasSubscriptionAnnotation: "enterprise",
+				maasPrincipalAnnotation:    "alice@example.com",
+				maasKeyIDAnnotation:        "existing-key",
+				maasExpiresAtAnnotation:    expiresAt.Format(time.RFC3339),
+			},
+		},
+		Data: map[string][]byte{
+			"MAAS_BASE_URL": []byte("https://maas.example.com"),
+			"MAAS_API_KEY":  []byte("existing-key-value"),
+		},
+	}
+	createCalls := 0
+	repo := newSubscriptionRepository(t, &mockK8sService{
+		getSecretFn: func(context.Context, string, string) (*v1.Secret, error) {
+			return current.DeepCopy(), nil
+		},
+	}, &mockMaaSBFFClient{
+		subscriptions: []models.MaaSSubscription{{Name: "enterprise"}},
+		createKeyFn: func(models.MaaSAPIKeyCreateRequest) (models.MaaSAPIKeyCreateResponse, error) {
+			createCalls++
+			return models.MaaSAPIKeyCreateResponse{}, errors.New("should not create")
+		},
+	})
+
+	err := repo.MaaSConnectionService().PrepareSecretForRetry(
+		subscriptionContext(),
+		"ns",
+		name,
+	)
+	require.NoError(t, err)
+	assert.Zero(t, createCalls)
+}
+
+func TestPrepareSecretForRetryRotatesNearExpiryGeneratedSecret(t *testing.T) {
+	name := SubscriptionSecretNameForPrincipal("enterprise", "ns", "alice@example.com")
+	current := &v1.Secret{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:            name,
+			Namespace:       "ns",
+			ResourceVersion: "7",
+			Annotations: map[string]string{
+				maasGeneratedAnnotation:    maasGeneratedValue,
+				maasSubscriptionAnnotation: "enterprise",
+				maasPrincipalAnnotation:    "alice@example.com",
+				maasKeyIDAnnotation:        "old-key",
+				maasExpiresAtAnnotation:    time.Now().Add(time.Hour).UTC().Format(time.RFC3339),
+			},
+		},
+		Data: map[string][]byte{
+			"MAAS_BASE_URL": []byte("https://maas.example.com"),
+			"MAAS_API_KEY":  []byte("old-key-value"),
+		},
+	}
+	newExpiry := time.Now().Add(24 * time.Hour).UTC()
+	createCalls := 0
+	repo := newSubscriptionRepository(t, &mockK8sService{
+		getSecretFn: func(context.Context, string, string) (*v1.Secret, error) {
+			return current.DeepCopy(), nil
+		},
+		patchResourceFn: func(
+			_ context.Context,
+			_ schema.GroupVersionResource,
+			_,
+			_ string,
+			_ types.PatchType,
+			_ []byte,
+		) (*unstructured.Unstructured, error) {
+			return mustUnstructuredSecret(t, generatedSecret(
+				name,
+				"ns",
+				"enterprise",
+				"alice@example.com",
+				"new-key",
+				"https://maas.example.com",
+				"new-key-value",
+				newExpiry,
+			)), nil
+		},
+	}, &mockMaaSBFFClient{
+		subscriptions: []models.MaaSSubscription{{Name: "enterprise"}},
+		createKeyFn: func(models.MaaSAPIKeyCreateRequest) (models.MaaSAPIKeyCreateResponse, error) {
+			createCalls++
+			return models.MaaSAPIKeyCreateResponse{
+				ID:        "new-key",
+				Key:       "new-key-value",
+				ExpiresAt: &newExpiry,
+			}, nil
+		},
+	})
+
+	err := repo.MaaSConnectionService().PrepareSecretForRetry(
+		subscriptionContext(),
+		"ns",
+		name,
+	)
+	require.NoError(t, err)
+	assert.Equal(t, 1, createCalls)
+}
+
+func TestPrepareSecretForRetryRejectsGeneratedSecretOwnedByAnotherPrincipal(t *testing.T) {
+	name := SubscriptionSecretNameForPrincipal("enterprise", "ns", "bob@example.com")
+	repo := newSubscriptionRepository(t, &mockK8sService{
+		getSecretFn: func(context.Context, string, string) (*v1.Secret, error) {
+			return &v1.Secret{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      name,
+					Namespace: "ns",
+					Annotations: map[string]string{
+						maasGeneratedAnnotation:    maasGeneratedValue,
+						maasSubscriptionAnnotation: "enterprise",
+						maasPrincipalAnnotation:    "bob@example.com",
+						maasKeyIDAnnotation:        "bob-key",
+						maasExpiresAtAnnotation:    time.Now().Add(18 * time.Hour).UTC().Format(time.RFC3339),
+					},
+				},
+				Data: map[string][]byte{
+					"MAAS_BASE_URL": []byte("https://maas.example.com"),
+					"MAAS_API_KEY":  []byte("bob-key-value"),
+				},
+			}, nil
+		},
+	}, &mockMaaSBFFClient{
+		subscriptions: []models.MaaSSubscription{{Name: "enterprise"}},
+	})
+
+	err := repo.MaaSConnectionService().PrepareSecretForRetry(
+		subscriptionContext(),
+		"ns",
+		name,
+	)
+	require.Error(t, err)
+	assert.ErrorIs(t, err, ErrMaaSLifecycleRecoveryPending)
 }
 
 func TestPrepareSubscriptionSecretPreservesOldSecretOnWriteFailure(t *testing.T) {

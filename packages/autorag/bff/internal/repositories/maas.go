@@ -166,6 +166,14 @@ func (r *MaaSRepository) PrepareSubscriptionSecret(
 	return r.connection.PrepareSubscriptionSecret(ctx, namespace, subscriptionName)
 }
 
+func (r *MaaSRepository) PrepareSecretForRetry(
+	ctx context.Context,
+	namespace,
+	secretName string,
+) error {
+	return r.connection.PrepareSecretForRetry(ctx, namespace, secretName)
+}
+
 func (r *MaaSRepository) MaaSConnectionService() MaaSConnectionService {
 	return r.connection
 }
@@ -514,6 +522,60 @@ func (r *SubscriptionMaaSService) PrepareSubscriptionSecret(
 		Principal:        principal,
 		KeyID:            key.ID,
 	}, nil
+}
+
+// PrepareSecretForRetry refreshes an AutoRAG-generated Secret before a KFP
+// retry when its remaining lifetime is below the normal runway. Manual MaaS
+// Secrets are intentionally left untouched so retry behavior for existing
+// manual connections remains unchanged.
+func (r *SubscriptionMaaSService) PrepareSecretForRetry(
+	ctx context.Context,
+	namespace,
+	secretName string,
+) error {
+	secretName = strings.TrimSpace(secretName)
+	if secretName == "" || !strings.HasPrefix(secretName, maasSecretPrefix) {
+		return nil
+	}
+	secret, err := r.k8sService.GetSecret(ctx, namespace, secretName)
+	if errors.Is(err, kubernetes.ErrNotFound) {
+		return fmt.Errorf(
+			"%w: generated MaaS Secret %q no longer exists",
+			ErrMaaSLifecycleRecoveryPending,
+			secretName,
+		)
+	}
+	if err != nil {
+		return fmt.Errorf("failed to inspect generated MaaS Secret for retry: %w", err)
+	}
+	if secret == nil || secret.Annotations[maasGeneratedAnnotation] != maasGeneratedValue {
+		return nil
+	}
+
+	principal, err := principalFromContext(ctx, r.k8sService)
+	if err != nil {
+		return err
+	}
+	subscriptionName := strings.TrimSpace(secret.Annotations[maasSubscriptionAnnotation])
+	if subscriptionName == "" || !generatedSecretOwnedBy(secret, subscriptionName, namespace, principal) {
+		return fmt.Errorf(
+			"%w: generated MaaS Secret %q is not owned by the authenticated principal",
+			ErrMaaSLifecycleRecoveryPending,
+			secretName,
+		)
+	}
+
+	rotation, err := r.PrepareSubscriptionSecret(ctx, namespace, subscriptionName)
+	if err != nil {
+		return err
+	}
+	if rotation == nil || rotation.SecretName != secretName {
+		return fmt.Errorf(
+			"%w: retry credential resolved to an unexpected generated Secret",
+			ErrMaaSLifecycleRecoveryPending,
+		)
+	}
+	return nil
 }
 
 func (r *SubscriptionMaaSService) ensureSubscriptionSecretAccess(

@@ -26,6 +26,7 @@ type SubscriptionSecretRotation struct {
 
 type MaaSConnectionService interface {
 	PrepareSubscriptionSecret(context.Context, string, string) (*SubscriptionSecretRotation, error)
+	PrepareSecretForRetry(context.Context, string, string) error
 }
 
 type rotationLock struct {
