@@ -1948,6 +1948,34 @@ describe('ProjectsContextProvider — waitForProject settlement', () => {
     expect(screen.getByTestId('known-projects')).toHaveTextContent('allowed,project-c');
   });
 
+  it('applies a reported Terminating phase to a project the outage cannot verify', async () => {
+    mockFetchNamespaces.mockRejectedValue(new MockNamespaceListUnavailableError());
+    mockFetchNamespaceByName.mockResolvedValue(project('project-c'));
+    const waitForProject = await renderWait();
+    await act(async () => {
+      await expect(waitForProject('project-c')).resolves.toBeUndefined();
+    });
+    expect(screen.getByTestId('known-projects')).toHaveTextContent('project-c');
+    expect(screen.getByTestId('deploy-targets')).toHaveTextContent('project-c');
+
+    mockFetchNamespaces.mockRejectedValue(
+      new MockNamespaceListUnavailableError([
+        Object.assign(project('project-c'), {
+          canView: false,
+          canDeploy: false,
+          actionsUnverified: true,
+          status: { phase: 'Terminating' },
+        }),
+      ]),
+    );
+    mockFetchNamespaceByName.mockResolvedValue(project('allowed'));
+    await act(async () => {
+      await expect(waitForProject('allowed')).resolves.toBeUndefined();
+    });
+    expect(screen.getByTestId('known-projects')).not.toHaveTextContent('project-c');
+    expect(screen.getByTestId('deploy-targets')).not.toHaveTextContent('project-c');
+  });
+
   it('marks the listing partial when a poll after a complete load is partial', async () => {
     mockFetchNamespaces.mockResolvedValue([project('allowed')]);
     const waitForProject = await renderWait();
@@ -2013,5 +2041,69 @@ describe('ProjectsContextProvider — waitForProject settlement', () => {
     await act(async () => {
       await expect(waitForProject('project-c')).resolves.toBeUndefined();
     });
+  });
+});
+
+describe('ProjectsContextProvider — working project selection race', () => {
+  it('does not let a stale selection lookup override a newer one', async () => {
+    mockFetchNamespaces.mockRejectedValue(
+      new MockNamespaceListUnavailableError([project('team-a'), project('team-b')]),
+    );
+
+    let working: ReturnType<typeof useWorkingProject> | undefined;
+    const SelectionConsumer: React.FC = () => {
+      working = useWorkingProject();
+      return null;
+    };
+
+    await act(async () => {
+      render(
+        <ProjectsContextProvider>
+          <SelectionConsumer />
+        </ProjectsContextProvider>,
+      );
+    });
+
+    let resolveFirst: (project: ProjectKind) => void = () => undefined;
+    let resolveSecond: (project: ProjectKind) => void = () => undefined;
+    mockFetchNamespaceByName
+      .mockImplementationOnce(
+        () =>
+          new Promise<ProjectKind>((resolve) => {
+            resolveFirst = resolve;
+          }),
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise<ProjectKind>((resolve) => {
+            resolveSecond = resolve;
+          }),
+      );
+
+    // The user selects team-a, then changes their mind to team-b before the
+    // first lookup settles.
+    await act(async () => {
+      void working?.selectProject({ name: 'team-a' });
+    });
+    await act(async () => {
+      void working?.selectProject({ name: 'team-b' });
+    });
+    expect(mockFetchNamespaceByName).toHaveBeenNthCalledWith(1, 'team-a', undefined);
+    expect(mockFetchNamespaceByName).toHaveBeenNthCalledWith(2, 'team-b', undefined);
+
+    // The later selection's lookup resolves first; the user's choice applies.
+    await act(async () => {
+      resolveSecond(project('team-b'));
+      await Promise.resolve();
+    });
+    expect(working?.activeProject?.name).toBe('team-b');
+
+    // The stale, now-superseded selection resolves after it. It must not
+    // undo what the user picked since.
+    await act(async () => {
+      resolveFirst(project('team-a'));
+      await Promise.resolve();
+    });
+    expect(working?.activeProject?.name).toBe('team-b');
   });
 });

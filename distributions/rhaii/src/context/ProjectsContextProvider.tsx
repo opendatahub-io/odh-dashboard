@@ -67,13 +67,18 @@ const readRecentNames = (): string[] => {
 /**
  * Merges by name; entries from `incoming` replace earlier ones, except that a
  * name listed without verified actions (a discovery outage) never replaces a
- * project a lookup already verified.
+ * project a lookup already verified. A reported phase still applies even
+ * then: a project deleted during the outage leaves the active lists instead
+ * of being kept as an active deployment target under its old actions.
  */
 const mergeProjects = (previous: RhaiiProject[], incoming: RhaiiProject[]): RhaiiProject[] => {
   const byProjectName = new Map(previous.map((project) => [project.metadata.name, project]));
   incoming.forEach((project) => {
     const known = byProjectName.get(project.metadata.name);
     if (project.actionsUnverified && known && !known.actionsUnverified) {
+      if (project.status?.phase !== known.status?.phase) {
+        byProjectName.set(project.metadata.name, { ...known, status: project.status });
+      }
       return;
     }
     byProjectName.set(project.metadata.name, project);
@@ -671,15 +676,22 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
     onProjectValidated,
   });
 
+  // Each call starts its own lookup, keyed by name; an older one resolving
+  // after a newer selection must not undo it.
+  const selectionSeqRef = React.useRef(0);
   const changeWorkingProject = React.useCallback(
     (identity: { name: string }) => {
       if (status !== 'listing-unavailable') {
         selectProject(identity);
         return;
       }
+      selectionSeqRef.current += 1;
+      const seq = selectionSeqRef.current;
       return validateProject(identity.name).then((project) => {
         addProject(project);
-        updatePreferredProject(project);
+        if (seq === selectionSeqRef.current) {
+          updatePreferredProject(project);
+        }
       });
     },
     [status, selectProject, validateProject, addProject, updatePreferredProject],

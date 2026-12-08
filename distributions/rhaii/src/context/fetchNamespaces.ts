@@ -47,6 +47,9 @@ type NamespaceAccessList = {
   complete?: unknown;
   issueCodes: string[];
   namespaces: NamespaceAccessItem[];
+  // An entry in the raw response this client could not read as a namespace:
+  // a namespace it cannot account for, so a complete list is not exhaustive.
+  hasUnreadableEntry: boolean;
 };
 
 // Issues that leave every authorized namespace in the result: a failed review
@@ -110,6 +113,7 @@ const parseNamespaceAccessList = (value: unknown): NamespaceAccessList => {
   if (!isRecord(data) || !Array.isArray(data.namespaces)) {
     throw new Error('Invalid namespace list response');
   }
+  const namespaces = data.namespaces.filter((item): item is NamespaceAccessItem => isRecord(item));
   return {
     source: data.source,
     complete: data.complete,
@@ -120,7 +124,8 @@ const parseNamespaceAccessList = (value: unknown): NamespaceAccessList => {
           isRecord(issue) && typeof issue.code === 'string' ? issue.code : UNRECOGNIZED_ISSUE,
         )
       : [],
-    namespaces: data.namespaces.filter((item): item is NamespaceAccessItem => isRecord(item)),
+    namespaces,
+    hasUnreadableEntry: namespaces.length !== data.namespaces.length,
   };
 };
 
@@ -368,10 +373,13 @@ const fetchNamespaces = async (signal?: AbortSignal): Promise<RhaiiProject[]> =>
     .filter((project): project is RhaiiProject => project !== null);
   const exhaustive =
     list.source === 'cluster-list' &&
+    !list.hasUnreadableEntry &&
     (list.complete === true ||
       (list.issueCodes.length > 0 &&
         list.issueCodes.every((code) => ISSUES_KEEPING_EVERY_NAMESPACE.has(code))));
-  // An entry this client could not read is a namespace it cannot account for.
+  // A namespace this client could read but could not turn into a project
+  // (for example a missing or malformed name) is also one it cannot
+  // account for.
   const discardedEntries = projects.length !== list.namespaces.length;
   if (!exhaustive || discardedEntries) {
     // Discovery from candidates, or one that hit failures that may have

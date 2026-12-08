@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -595,7 +596,7 @@ func TestDiscover_BoundsConcurrentReviews(t *testing.T) {
 	allow := map[string]bool{}
 	existing := map[string]*corev1.Namespace{}
 	for i := 0; i < 40; i++ {
-		n := "ns-" + itoa(i)
+		n := "ns-" + strconv.Itoa(i)
 		candidates = append(candidates, n)
 		viewer(allow, n)
 		existing[n] = activeNS(n, "")
@@ -614,25 +615,13 @@ func TestDiscover_TruncatesCandidates(t *testing.T) {
 	requested := make([]string, 0, MaxDiscoveryCandidates+5)
 	configured := []string{}
 	for i := 0; i < MaxDiscoveryCandidates+5; i++ {
-		configured = append(configured, "ns-"+itoa(i))
+		configured = append(configured, "ns-"+strconv.Itoa(i))
 	}
 	repo := NewNamespaceAccessRepository(configured, "opendatahub")
 	list, err := repo.Discover(context.Background(), &rbacClient{}, identity(), requested)
 	require.NoError(t, err, "truncation alone is not a failure")
 	assert.False(t, list.Complete)
 	assert.Equal(t, []models.NamespaceDiscoveryIssue{{Code: models.IssueCandidatesTruncated, Count: 5}}, list.Issues)
-}
-
-func itoa(i int) string {
-	const digits = "0123456789"
-	if i == 0 {
-		return "0"
-	}
-	out := ""
-	for ; i > 0; i /= 10 {
-		out = string(digits[i%10]) + out
-	}
-	return out
 }
 
 func TestGet_Outcomes(t *testing.T) {
@@ -836,7 +825,7 @@ func TestNamespacePermissionMatrix_CoversEveryActionReview(t *testing.T) {
 func TestDiscover_RequestedNamesSurviveTruncation(t *testing.T) {
 	configured := []string{}
 	for i := 0; i < MaxDiscoveryCandidates+10; i++ {
-		configured = append(configured, "aa-"+itoa(i))
+		configured = append(configured, "aa-"+strconv.Itoa(i))
 	}
 	allow := map[string]bool{}
 	viewer(allow, "zz-mine")
@@ -1022,7 +1011,7 @@ func TestDiscover_ClusterListIsNotCapped(t *testing.T) {
 	allow := map[string]bool{}
 	existing := map[string]*corev1.Namespace{}
 	for i := 0; i < MaxDiscoveryCandidates+5; i++ {
-		n := "ns-" + itoa(i)
+		n := "ns-" + strconv.Itoa(i)
 		existing[n] = activeNS(n, "")
 	}
 	// Sorted by name, ns-99 falls past the first 200 candidates.

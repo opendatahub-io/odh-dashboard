@@ -202,6 +202,19 @@ describe('fetchNamespaces', () => {
       ).toEqual(['team-a']);
     });
 
+    it('should report a complete list as partial when a raw entry is not an object', async () => {
+      mockRoutes({
+        access: ok(accessList('cluster-list', [accessEntry('team-a'), null])),
+      });
+
+      const error = await fetchNamespaces().catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(NamespaceListUnavailableError);
+      expect(
+        (error as NamespaceListUnavailableError).projects?.map((p) => p.metadata.name),
+      ).toEqual(['team-a']);
+    });
+
     it('should reject a malformed discovery response', async () => {
       mockRoutes({ access: ok({ data: { source: 'cluster-list' } }) });
       await expect(fetchNamespaces()).rejects.toThrow('Invalid namespace list response');
