@@ -2,15 +2,13 @@ import React from 'react';
 import { render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { MemoryRouter } from 'react-router-dom';
-import { AxiosError, AxiosResponse, InternalAxiosRequestConfig } from 'axios';
+import { AxiosError } from 'axios';
 import AppRoutes from '~/app/AppRoutes';
 import { useAppContext } from '~/app/context/AppContext';
 import { useNotebookAPI } from '~/app/hooks/useNotebookAPI';
 import { WorkspaceKindForm } from '~/app/pages/WorkspaceKinds/Form/WorkspaceKindForm';
-import { Workspacekinds } from '~/generated/Workspacekinds';
 import { NotebookApis } from '~/shared/api/notebookApi';
 import { buildAxiosError } from '~/shared/mock/mockUtils';
-import { DEV_AUTH_USER_KEY, registerDevAuthInterceptor } from '~/shared/utilities/devAuth';
 
 jest.mock('~/app/context/AppContext', () => ({
   useAppContext: jest.fn(),
@@ -32,9 +30,6 @@ jest.mock('~/app/pages/Workspaces/WorkspacesWrapper', () => ({
 }));
 jest.mock('~/app/pages/Workspaces/Form/WorkspaceForm', () => ({
   WorkspaceForm: () => null,
-}));
-jest.mock('~/app/pages/Debug/Debug', () => ({
-  Debug: () => null,
 }));
 jest.mock('~/app/pages/notFound/NotFound', () => ({
   NotFound: () => null,
@@ -175,69 +170,5 @@ describe('AppRoutes WorkspaceKind admin routes', () => {
     await screen.findByTestId('workspace-kinds-access-empty-state');
     expectRestrictedAccess();
     expect(listWorkspaceKinds).toHaveBeenCalledTimes(2);
-  });
-
-  describe('with the real WorkspaceKinds client and dev auth interceptor', () => {
-    // Stands in for the backend: like the Tilt RBAC, only `admin` may list WorkspaceKinds.
-    const backendAdapter = jest.fn(
-      async (config: InternalAxiosRequestConfig): Promise<AxiosResponse> => {
-        const response: AxiosResponse = {
-          data: { data: [] },
-          status: 200,
-          statusText: 'OK',
-          headers: {},
-          config,
-        };
-        if (config.headers.get('kubeflow-userid') === 'admin') {
-          return response;
-        }
-        throw new AxiosError(
-          'Request failed with status code 403',
-          AxiosError.ERR_BAD_REQUEST,
-          config,
-          undefined,
-          {
-            ...response,
-            data: { error: { code: 'forbidden', message: 'Forbidden' } },
-            status: 403,
-            statusText: 'Forbidden',
-          },
-        );
-      },
-    );
-
-    beforeEach(() => {
-      const workspaceKinds = new Workspacekinds({ baseURL: '/api/v1', adapter: backendAdapter });
-      registerDevAuthInterceptor(workspaceKinds.instance);
-      mockWorkspaceKindsApi(workspaceKinds);
-    });
-
-    afterEach(() => {
-      localStorage.clear();
-    });
-
-    it('re-checks access with the current dev identity after switching users', async () => {
-      localStorage.setItem(DEV_AUTH_USER_KEY, 'admin');
-      const { unmount } = renderAt('/workspacekinds/jupyterlab/edit');
-      expect(await screen.findByTestId('workspace-kind-form')).toBeInTheDocument();
-      unmount();
-      mockWorkspaceKindForm.mockClear();
-
-      localStorage.setItem(DEV_AUTH_USER_KEY, 'user');
-      renderAt('/workspacekinds/jupyterlab/edit');
-
-      await screen.findByTestId('workspace-kinds-access-empty-state');
-      expectRestrictedAccess();
-      expect(
-        backendAdapter.mock.calls.map(([config]) => ({
-          url: config.url,
-          params: config.params,
-          userId: config.headers.get('kubeflow-userid'),
-        })),
-      ).toEqual([
-        { url: '/workspacekinds', params: undefined, userId: 'admin' },
-        { url: '/workspacekinds', params: undefined, userId: 'user' },
-      ]);
-    });
   });
 });

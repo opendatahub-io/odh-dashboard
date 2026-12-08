@@ -5,10 +5,19 @@ import '@testing-library/jest-dom';
 import { WorkspaceKindFormPodTemplate } from '~/app/pages/WorkspaceKinds/Form/podTemplate/WorkspaceKindFormPodTemplate';
 import { WorkspaceKindPodTemplateData } from '~/app/types';
 
+jest.mock('~/app/hooks/useNamespaceSelectorWrapper', () => ({
+  useNamespaceSelectorWrapper: () => ({ selectedNamespace: 'test-project' }),
+}));
+
+jest.mock('~/app/pages/Workspaces/Form/properties/WorkspaceFormPropertiesVolumes', () => ({
+  WorkspaceFormPropertiesVolumes: () => null,
+}));
+
 jest.mock('mod-arch-kubeflow', () => ({
   useThemeContext: () => ({ isMUITheme: false }),
 }));
 
+/* cspell:ignore patternfly */
 jest.mock('@patternfly/react-code-editor', () => ({
   Language: { shell: 'shell' },
   CodeEditor: ({ code, onChange }: { code: string; onChange: (value: string) => void }) => (

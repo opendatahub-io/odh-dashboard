@@ -6,6 +6,10 @@ import { WorkspaceKindForm } from '~/app/pages/WorkspaceKinds/Form/WorkspaceKind
 import useWorkspaceKindByName from '~/app/hooks/useWorkspaceKindByName';
 import { buildMockWorkspaceKind, buildMockWorkspaceKindUpdate } from '~/shared/mock/mockBuilder';
 
+jest.mock('~/app/hooks/useNamespaceSelectorWrapper', () => ({
+  useNamespaceSelectorWrapper: () => ({ selectedNamespace: 'test-project' }),
+}));
+
 jest.mock('mod-arch-kubeflow', () => ({
   Theme: { MUI: 'mui' },
   useThemeContext: () => ({ isMUITheme: false }),
@@ -51,6 +55,7 @@ jest.mock('~/app/pages/WorkspaceKinds/Form/yamlEditor/WorkspaceKindYamlEditor', 
     />
   ),
 }));
+/* cspell:ignore patternfly */
 jest.mock('@patternfly/react-code-editor', () => ({
   Language: { shell: 'shell' },
   CodeEditor: ({ code, onChange }: { code: string; onChange: (value: string) => void }) => (
