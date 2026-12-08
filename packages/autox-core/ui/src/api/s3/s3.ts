@@ -121,7 +121,9 @@ export function createS3Api(urlPrefix: string, bffApiVersion: string): S3Api {
     const path = `${urlPrefix}/api/${bffApiVersion}/s3/files/${encodeURIComponent(params.key)}`;
 
     const response = await handleRestWithUIErrors(
-      restCREATE(hostPath, path, formData, queryParams),
+      params.signal
+        ? restCREATE(hostPath, path, formData, queryParams, { signal: params.signal })
+        : restCREATE(hostPath, path, formData, queryParams),
     );
 
     if (!isS3UploadSuccessPayload(response)) {
@@ -217,15 +219,19 @@ export function createS3Api(urlPrefix: string, bffApiVersion: string): S3Api {
 
       if (!response.ok) {
         let errorMessage = response.statusText;
+        let code: string | undefined;
         try {
           const errorData = await response.json();
           if (errorData?.error?.message) {
             errorMessage = errorData.error.message;
           }
+          if (typeof errorData?.error?.code === 'string') {
+            code = errorData.error.code;
+          }
         } catch {
           // If parsing fails, fall back to statusText
         }
-        throw new Error(`Failed to fetch file: ${errorMessage}`);
+        throw Object.assign(new Error(`Failed to fetch file: ${errorMessage}`), { code });
       }
 
       if (maxBytes != null) {

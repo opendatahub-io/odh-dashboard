@@ -218,6 +218,26 @@ describe('Projects details', () => {
     projectListPage.getProjectRow('Test Project').find().should('exist');
   });
 
+  it('should filter by resource name as well as display name', () => {
+    cy.interceptK8sList(
+      ProjectModel,
+      mockK8sResourceList([
+        mockProjectK8sResource({ k8sName: 'user-troyer', displayName: 'User TRoyer' }),
+        mockProjectK8sResource({ k8sName: 'other-project', displayName: 'Other Project' }),
+      ]),
+    );
+    projectListPage.visit();
+
+    const projectListToolbar = projectListPage.getTableToolbar();
+    projectListToolbar.findNameFilter().type('user-t');
+    projectListPage.getProjectRow('User TRoyer').find().should('exist');
+    projectListPage.findProjectLink('Other Project').should('not.exist');
+
+    projectListToolbar.findNameFilter().clear().type('TRoyer');
+    projectListPage.getProjectRow('User TRoyer').find().should('exist');
+    projectListPage.findProjectLink('Other Project').should('not.exist');
+  });
+
   it('should filter by user', () => {
     initIntercepts();
     projectListPage.visit();
