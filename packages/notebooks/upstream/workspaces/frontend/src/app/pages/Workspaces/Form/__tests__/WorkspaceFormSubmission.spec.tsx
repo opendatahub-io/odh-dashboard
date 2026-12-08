@@ -119,7 +119,7 @@ describe('WorkspaceForm submission with the real loader and payload builder', ()
         }),
       );
       expect(getWorkspace).toHaveBeenCalledWith('team-a', 'research-notebook');
-      expect(mockNavigate).toHaveBeenCalledWith('workspaces');
+      expect(mockNavigate).toHaveBeenCalledWith(-1);
       expect(mockSuccess).toHaveBeenCalledWith(expect.stringContaining('updated successfully'));
     },
   );
