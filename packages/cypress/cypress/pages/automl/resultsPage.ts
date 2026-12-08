@@ -24,8 +24,8 @@ class AutomlResultsPage {
   }
 
   // Leaderboard
-  findLeaderboardTable() {
-    return cy.findByTestId('leaderboard-table');
+  findLeaderboardTable(timeout?: number) {
+    return cy.findByTestId('leaderboard-table', timeout ? { timeout } : undefined);
   }
 
   findLeaderboardLoading() {

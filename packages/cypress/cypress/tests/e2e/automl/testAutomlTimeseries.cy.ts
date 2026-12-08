@@ -103,7 +103,7 @@ describe('AutoML Time Series Forecasting E2E', { testIsolation: false }, () => {
     },
   );
   it(
-    'Can restore saved run settings and discard reconfiguration changes',
+    'Can discard draft edits and submit a reconfigured run without changing the source',
     { tags: ['@AutoML', '@AutoMLRegression', '@Featureflagged'] },
     () => {
       verifyAutomlReconfiguration(testData, sourceRun, projectName, uuid);

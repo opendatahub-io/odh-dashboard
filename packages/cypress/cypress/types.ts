@@ -1261,6 +1261,7 @@ export type AutomlConfigurationTestData = Pick<
   AutomlTestData,
   'projectNamePrefix' | 'dspaSecretName' | 'awsBucket'
 > & {
+  completedRunStatus: string;
   defaultPreset: string;
   changedPreset: string;
   recommendedBadgeLabel: string;

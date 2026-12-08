@@ -1,6 +1,7 @@
 projectNamePrefix: cy-e2e-automl-config
 dspaSecretName: dashboard-dspa-secret
 awsBucket: BUCKET_2
+completedRunStatus: Succeeded
 defaultPreset: speed
 changedPreset: balanced
 recommendedBadgeLabel: Recommended

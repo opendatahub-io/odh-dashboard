@@ -1,9 +1,21 @@
+/* eslint-disable camelcase -- AutoML API payloads use snake_case. */
+import fs from 'fs';
+import path from 'path';
+import yaml from 'js-yaml';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { automlExperimentsPage } from '../../pages/automl/experimentsPage';
 import { automlConfigurePage } from '../../pages/automl/configurePage';
 import { automlResultsPage } from '../../pages/automl/resultsPage';
-import type { AutomlTestData } from '../../types';
-import { ensureCompletedAutomlRun } from '../automlTestFlows';
+import { loadAutomlConfigurationFixture } from '../dataLoader';
+import type { AutomlConfigurationTestData, AutomlTestData } from '../../types';
+import {
+  ensureCompletedAutomlRun,
+  waitForAutomlRunCompletion,
+  verifyAutomlReconfiguration,
+} from '../automlTestFlows';
 import type { AutomlSourceRunState } from '../automlTestFlows';
+
+const mockCreateRunButton = { should: jest.fn(), click: jest.fn() };
 
 const mockElement = {
   as: jest.fn(),
@@ -24,7 +36,6 @@ jest.mock('../dataLoader', () => ({ loadAutomlConfigurationFixture: jest.fn() })
 jest.mock('../../support/timeouts', () => ({ AUTOML_RUN_TIMEOUT: 1200000 }));
 jest.mock('../../pages/automl/experimentsPage', () => ({
   automlExperimentsPage: {
-    pathWithDefaults: () => '/experiments',
     visit: jest.fn(),
     findAnyCreateRunButton: () => mockElement,
   },
@@ -38,7 +49,9 @@ jest.mock('../../pages/automl/configurePage', () => ({
         return (_target: object, name: string) => {
           let method = methods.get(name);
           if (!method) {
-            method = jest.fn(() => mockElement);
+            method = jest.fn(() =>
+              name === 'findCreateRunButton' ? mockCreateRunButton : mockElement,
+            );
             methods.set(name, method);
           }
           return method;
@@ -53,8 +66,17 @@ jest.mock('../../pages/automl/resultsPage', () => ({
     findRunStatusLabel: jest.fn(() => mockElement),
     findLeaderboardTable: jest.fn(() => mockElement),
     findTopRankLabel: jest.fn(() => mockElement),
+    findReconfigureButton: jest.fn(() => mockElement),
+    reload: jest.fn(),
   },
 }));
+
+const configuration = yaml.load(
+  fs.readFileSync(
+    path.join(__dirname, '../../fixtures/e2e/automl/testAutomlConfiguration.yaml'),
+    'utf8',
+  ),
+) as AutomlConfigurationTestData;
 
 const testData: AutomlTestData = {
   projectNamePrefix: 'automl-test',
@@ -81,16 +103,32 @@ const asPromise = <T>(chainable: Cypress.Chainable<T>): Promise<T> =>
 describe('ensureCompletedAutomlRun', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockCreateRunButton.should.mockReturnValue(mockCreateRunButton);
+    jest
+      .mocked(loadAutomlConfigurationFixture)
+      .mockImplementation(
+        () =>
+          Promise.resolve(
+            configuration,
+          ) as unknown as Cypress.Chainable<AutomlConfigurationTestData>,
+      );
     Object.values(mockElement).forEach((method) => method.mockReturnValue(mockElement));
     mockElement.then.mockImplementation((callback) =>
       Promise.resolve().then(callback as () => unknown),
     );
     Object.assign(globalThis, {
-      // Upload assertions use Cypress's Chai global; this test exercises run setup and reuse.
-      expect: () => ({
+      // Adapt the Chai assertions used by the flow to Jest without a browser runtime.
+      expect: (actual: unknown) => ({
         to: {
-          eq: jest.fn(),
-          be: { a: () => ({ and: { not: { eq: jest.fn() } } }) },
+          eq: (expected: unknown) => expect(actual).toBe(expected),
+          be: {
+            a: (expectedType: string) => {
+              expect(typeof actual).toBe(expectedType);
+              return {
+                and: { not: { eq: (expected: unknown) => expect(actual).not.toBe(expected) } },
+              };
+            },
+          },
         },
       }),
       cy: {
@@ -99,12 +137,31 @@ describe('ensureCompletedAutomlRun', () => {
         then: jest.fn((callback: () => unknown) => Promise.resolve().then(callback)),
         wrap: jest.fn((value: unknown) => Promise.resolve(value)),
         intercept: jest.fn(() => mockElement),
-        wait: jest.fn(() =>
-          Promise.resolve({
-            response: {
-              statusCode: 201,
-              body: { uploaded: true, key: completedRun.trainingDataKey },
-            },
+        wait: jest.fn((alias: string) =>
+          Promise.resolve(
+            alias === '@automlReconfiguredRun'
+              ? {
+                  request: {
+                    body: {
+                      preset: configuration.reconfigure.preset,
+                      top_n: configuration.reconfigure.topN,
+                      eval_metric: configuration.defaultMetricKeys.binary,
+                      train_data_file_key: completedRun.trainingDataKey,
+                    },
+                  },
+                  response: { statusCode: 200, body: { data: { run_id: 'new-run-id' } } },
+                }
+              : {
+                  response: {
+                    statusCode: 201,
+                    body: { uploaded: true, key: completedRun.trainingDataKey },
+                  },
+                },
+          ),
+        ),
+        location: jest.fn(() =>
+          Object.assign(Promise.resolve(completedRun.resultsUrl), {
+            should: jest.fn(() => mockElement),
           }),
         ),
         url: jest.fn(() =>
@@ -132,6 +189,41 @@ describe('ensureCompletedAutomlRun', () => {
     expect(automlConfigurePage.findUploadFileInput).not.toHaveBeenCalled();
   });
 
+  it('should wait for visible success and allow the leaderboard to load after page bootstrap', () => {
+    waitForAutomlRunCompletion(90000);
+    return Promise.resolve().then(() => {
+      expect(automlResultsPage.findRunStatusLabel).toHaveBeenCalledWith(90000);
+      expect(mockElement.should).toHaveBeenCalledWith('be.visible');
+      expect(mockElement.and).toHaveBeenCalledWith('have.text', configuration.completedRunStatus);
+      expect(automlResultsPage.findLeaderboardTable).toHaveBeenCalledWith(90000);
+      const statusOrder = jest.mocked(automlResultsPage.findRunStatusLabel).mock
+        .invocationCallOrder[0];
+      const leaderboardOrder = jest.mocked(automlResultsPage.findLeaderboardTable).mock
+        .invocationCallOrder[0];
+      const progressOrder = jest.mocked(automlResultsPage.findRunInProgressMessage).mock
+        .invocationCallOrder[0];
+      expect(statusOrder).toBeLessThan(leaderboardOrder);
+      expect(leaderboardOrder).toBeLessThan(progressOrder);
+    });
+  });
+
+  // eslint-disable-next-line cypress/no-async-tests -- Jest awaits stubbed commands.
+  it('should submit a new reconfigured run and restore the source run afterward', async () => {
+    await asPromise(verifyAutomlReconfiguration(testData, { ...completedRun }, 'project', 'uuid'));
+    expect(cy.intercept).toHaveBeenCalledWith('POST', '**/api/v1/pipeline-runs?namespace=project');
+    expect(cy.wait).toHaveBeenCalledWith('@automlReconfiguredRun', { responseTimeout: 60000 });
+    expect(automlConfigurePage.findCreateRunButton).toHaveBeenCalled();
+    expect(mockCreateRunButton.click).toHaveBeenCalledTimes(1);
+    expect(cy.visitWithLogin).toHaveBeenLastCalledWith(completedRun.resultsUrl, {});
+    expect(automlResultsPage.findReconfigureButton).toHaveBeenCalledTimes(3);
+    expect(automlConfigurePage.findPresetRadio).toHaveBeenCalledWith(
+      configuration.reconfigure.preset,
+    );
+    expect(automlConfigurePage.findPresetRadio).toHaveBeenLastCalledWith(
+      configuration.defaultPreset,
+    );
+  });
+
   it.each<AutomlSourceRunState>([
     {},
     { trainingDataKey: 'unfinished-upload.csv' },
@@ -142,6 +234,8 @@ describe('ensureCompletedAutomlRun', () => {
     ).resolves.toEqual(completedRun);
 
     expect(state).toEqual(completedRun);
+    expect(cy.visitWithLogin).not.toHaveBeenCalled();
+    expect(automlExperimentsPage.visit).toHaveBeenCalledTimes(1);
     expect(automlConfigurePage.findUploadFileInput).toHaveBeenCalledTimes(1);
     expect(automlConfigurePage.findCreateRunButton).toHaveBeenCalledTimes(1);
     expect(automlResultsPage.findLeaderboardTable).toHaveBeenCalled();
