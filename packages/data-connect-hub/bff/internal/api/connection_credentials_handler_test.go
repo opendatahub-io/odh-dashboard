@@ -115,6 +115,31 @@ func TestGetConnectionCredentialsHandlerForbiddenWithoutSecretAccess(t *testing.
 	require.Equal(t, http.StatusForbidden, response.Code)
 }
 
+func TestGetConnectionCredentialsHandlerRejectsBinarySecretData(t *testing.T) {
+	client := &authorizationTestClient{allowed: true, secretDataErr: k8s.ErrSecretBinaryData}
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, err := w.Write([]byte(`{
+			"metadata":{"id":"550e8400-e29b-41d4-a716-446655440001"},
+			"resource":{"name":"warehouse","data_connection_type_id":"550e8400-e29b-41d4-a716-446655440003","format":"tabular","credentials_ref":{"secret":"warehouse"},"properties":{}},
+			"status":{"state":"ready"}
+		}`))
+		require.NoError(t, err)
+	}))
+	defer upstream.Close()
+
+	app := &App{
+		config:                  config.EnvConfig{DataConnectHubAPIURL: upstream.URL},
+		logger:                  slog.Default(),
+		kubernetesClientFactory: &authorizationTestFactory{client: client},
+	}
+	response, request := requestWithIdentity(t, http.MethodGet, "/api/v1/connections/550e8400-e29b-41d4-a716-446655440001/credentials?namespace=test-project")
+
+	app.GetConnectionCredentialsHandler(response, request, httprouter.Params{{Key: "id", Value: "550e8400-e29b-41d4-a716-446655440001"}})
+
+	require.Equal(t, http.StatusUnprocessableEntity, response.Code)
+}
+
 func TestGetConnectionCredentialsHandlerReturnsNotFoundForUnknownConnection(t *testing.T) {
 	app := &App{config: config.EnvConfig{MockHTTPClient: true, MockK8Client: true}, logger: slog.Default()}
 	response, request := requestWithIdentity(t, http.MethodGet, "/api/v1/connections/550e8400-e29b-41d4-a716-446655440099/credentials?namespace=test-project")

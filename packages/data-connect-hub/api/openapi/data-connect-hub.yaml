@@ -355,7 +355,8 @@ paths:
         Partially updates the editable fields of a data connection. The connection
         type, format, and project cannot be changed. When credentials are supplied,
         the values are written to the secret referenced by the connection using the
-        caller's Kubernetes identity.
+        caller's Kubernetes identity. Credentials that cannot be represented as JSON
+        strings are rejected with 422 before any write occurs.
     delete:
       tags:
         - DataOperation
@@ -399,6 +400,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
         '500':
           $ref: '#/components/responses/InternalServerError'
         default:
@@ -408,6 +411,8 @@ paths:
       description: |
         Returns the credential values stored in the Kubernetes secret referenced by
         the data connection. Requires permission to read the secret in the project.
+        Returns 422 when the secret contains non-UTF-8 values that cannot be
+        represented losslessly as JSON strings.
   /api/v1/test/credentials:
     summary: Path used to test data connection credentials.
     post:

@@ -12,6 +12,10 @@ const ComponentLabelValue = "mod-arch"
 // ErrSecretNotFound indicates that a referenced Kubernetes secret does not exist.
 var ErrSecretNotFound = errors.New("secret not found")
 
+// ErrSecretBinaryData indicates that a secret contains values that cannot be
+// represented losslessly as JSON strings.
+var ErrSecretBinaryData = errors.New("secret contains non-UTF-8 data")
+
 // KubernetesClientInterface exposes only the minimal surface needed by the starter project.
 type KubernetesClientInterface interface {
 	GetNamespaces(ctx context.Context, identity *RequestIdentity) ([]corev1.Namespace, error)

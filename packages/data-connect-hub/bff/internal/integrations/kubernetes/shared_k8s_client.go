@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"time"
+	"unicode/utf8"
 
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -50,6 +51,9 @@ func (kc *SharedClientLogic) GetSecretData(ctx context.Context, namespace, name 
 	}
 	data := make(map[string]string, len(secret.Data))
 	for key, value := range secret.Data {
+		if !utf8.Valid(value) {
+			return nil, fmt.Errorf("%w: key %q", ErrSecretBinaryData, key)
+		}
 		data[key] = string(value)
 	}
 	return data, nil

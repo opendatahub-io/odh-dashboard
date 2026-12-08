@@ -178,6 +178,48 @@ func TestUpdateConnectionHandlerDoesNotPatchWhenSecretAccessDenied(t *testing.T)
 	require.False(t, patchCalled)
 }
 
+func TestUpdateConnectionHandlerRejectsBinarySecretData(t *testing.T) {
+	patchCalled := false
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.Method {
+		case http.MethodGet:
+			_, err := w.Write([]byte(`{
+				"metadata":{"id":"` + testConnectionID + `"},
+				"resource":{"name":"warehouse","data_connection_type_id":"550e8400-e29b-41d4-a716-446655440003","format":"tabular","credentials_ref":{"secret":"warehouse"},"properties":{}},
+				"status":{"state":"ready"}
+			}`))
+			require.NoError(t, err)
+		case http.MethodPatch:
+			patchCalled = true
+			_, err := w.Write([]byte(`{}`))
+			require.NoError(t, err)
+		default:
+			t.Fatalf("unexpected method %s", r.Method)
+		}
+	}))
+	defer upstream.Close()
+
+	client := &authorizationTestClient{allowed: true, secretDataErr: k8s.ErrSecretBinaryData}
+	app := &App{
+		config:                  config.EnvConfig{DataConnectHubAPIURL: upstream.URL},
+		logger:                  slog.Default(),
+		kubernetesClientFactory: &authorizationTestFactory{client: client},
+	}
+	response, request := requestWithIdentityAndBody(
+		t,
+		http.MethodPatch,
+		"/api/v1/connections/"+testConnectionID+"?namespace=test-project",
+		`{"name":"warehouse-renamed","credentials":{"URI":"postgres://new"}}`,
+	)
+
+	app.UpdateConnectionHandler(response, request, httprouter.Params{{Key: "id", Value: testConnectionID}})
+
+	require.Equal(t, http.StatusUnprocessableEntity, response.Code)
+	require.False(t, patchCalled)
+	require.Empty(t, client.updatedSecrets)
+}
+
 func TestUpdateConnectionHandlerCredentialsOnlyRefreshesMetadata(t *testing.T) {
 	var patchedBody map[string]any
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

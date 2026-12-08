@@ -17,7 +17,6 @@ func TestGetSecretDataDecodesSecretValues(t *testing.T) {
 		Data: map[string][]byte{
 			"URI":      []byte("postgres://db"),
 			"username": []byte("admin"),
-			"binary":   {0xff, 0xfe},
 		},
 	})
 	logic := &SharedClientLogic{Client: client, Logger: slog.Default()}
@@ -27,7 +26,21 @@ func TestGetSecretDataDecodesSecretValues(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "postgres://db", data["URI"])
 	require.Equal(t, "admin", data["username"])
-	require.Equal(t, string([]byte{0xff, 0xfe}), data["binary"])
+}
+
+func TestGetSecretDataRejectsNonUTF8Values(t *testing.T) {
+	client := fake.NewSimpleClientset(&corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: "warehouse", Namespace: "test-project"},
+		Data: map[string][]byte{
+			"URI":    []byte("postgres://db"),
+			"binary": {0xff, 0xfe},
+		},
+	})
+	logic := &SharedClientLogic{Client: client, Logger: slog.Default()}
+
+	_, err := logic.GetSecretData(context.Background(), "test-project", "warehouse")
+
+	require.ErrorIs(t, err, ErrSecretBinaryData)
 }
 
 func TestGetSecretDataReturnsNotFound(t *testing.T) {

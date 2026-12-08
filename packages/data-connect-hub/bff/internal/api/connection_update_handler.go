@@ -129,6 +129,10 @@ func (app *App) UpdateConnectionHandler(w http.ResponseWriter, r *http.Request, 
 				app.notFoundResponse(w, r)
 				return
 			}
+			if errors.Is(err, k8s.ErrSecretBinaryData) {
+				app.unprocessableEntityResponse(w, r, "connection credentials contain binary data and cannot be edited")
+				return
+			}
 			app.serverErrorResponse(w, r, fmt.Errorf("failed to read connection credentials: %w", err))
 			return
 		}
