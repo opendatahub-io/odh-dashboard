@@ -3,7 +3,9 @@ import { standardUseFetchState, testHook } from '@odh-dashboard/jest-config/hook
 import { usePipelinesAPI } from '#~/concepts/pipelines/context';
 import { IOTypeKF, PipelineArtifactTypeKF, PipelineRunKF } from '#~/concepts/pipelines/kfTypes';
 import { PipelineAPIs } from '#~/concepts/pipelines/types';
-import useCompareRunArtifacts from '#~/concepts/pipelines/content/compareRuns/metricsSection/useCompareRunArtifacts';
+import useCompareRunArtifacts, {
+  loadCompareRunArtifacts,
+} from '#~/concepts/pipelines/content/compareRuns/metricsSection/useCompareRunArtifacts';
 
 jest.mock('#~/concepts/pipelines/context', () => ({
   usePipelinesAPI: jest.fn(),
@@ -133,5 +135,118 @@ describe('useCompareRunArtifacts', () => {
         type: PipelineArtifactTypeKF.HTML,
       }),
     );
+  });
+
+  it('should keep embedded metrics and successful links when one linked artifact fails', async () => {
+    mockListTasks.mockResolvedValue({
+      tasks: [
+        {
+          name: 'write',
+          task_id: 'task-1',
+          run_id: 'run-a',
+          outputs: {
+            artifacts: [
+              {
+                type: IOTypeKF.OUTPUT,
+                artifact_key: 'metrics',
+                artifacts: [
+                  {
+                    artifact_id: 'accuracy-id',
+                    name: 'accuracy',
+                    type: PipelineArtifactTypeKF.METRIC,
+                    number_value: 0.91,
+                    metadata: { accuracy: 0.91 },
+                  },
+                ],
+              },
+              {
+                type: IOTypeKF.OUTPUT,
+                artifact_key: 'html',
+                artifacts: [],
+              },
+              {
+                type: IOTypeKF.OUTPUT,
+                artifact_key: 'markdown',
+                artifacts: [],
+              },
+            ],
+          },
+        },
+      ],
+    });
+    mockListArtifactTasks.mockResolvedValue({
+      artifact_tasks: [
+        {
+          artifact_id: 'html-uuid',
+          run_id: 'run-a',
+          task_id: 'task-1',
+          type: IOTypeKF.OUTPUT,
+          key: 'html',
+        },
+        {
+          artifact_id: 'md-uuid',
+          run_id: 'run-a',
+          task_id: 'task-1',
+          type: IOTypeKF.OUTPUT,
+          key: 'markdown',
+        },
+      ],
+    });
+    mockGetArtifactResource.mockImplementation((_opts: unknown, artifactId: string) => {
+      if (artifactId === 'html-uuid') {
+        return Promise.reject(new Error('storage unavailable'));
+      }
+      return Promise.resolve({
+        artifact_id: artifactId,
+        name: 'notes',
+        type: PipelineArtifactTypeKF.MARKDOWN,
+        uri: 's3://bucket/notes',
+      });
+    });
+
+    const renderResult = testHook(useCompareRunArtifacts)([run('run-a')]);
+    await renderResult.waitForNextUpdate();
+
+    expect(renderResult.result.current[2]).toBeUndefined();
+    expect(
+      renderResult.result.current[0][0]?.artifacts.map((artifact) => artifact.artifact.artifact_id),
+    ).toEqual(['accuracy-id', 'md-uuid']);
+  });
+
+  it('should rethrow an aborted linked artifact request', async () => {
+    const abortError = new Error('The operation was aborted.');
+    abortError.name = 'AbortError';
+    const api = {
+      listTasks: jest.fn().mockResolvedValue({
+        tasks: [
+          {
+            name: 'write-html',
+            task_id: 'task-1',
+            run_id: 'run-a',
+            outputs: {
+              artifacts: [{ type: IOTypeKF.OUTPUT, artifact_key: 'html', artifacts: [] }],
+            },
+          },
+        ],
+      }),
+      listArtifactTasks: jest.fn().mockResolvedValue({
+        artifact_tasks: [
+          {
+            artifact_id: 'html-uuid',
+            run_id: 'run-a',
+            task_id: 'task-1',
+            type: IOTypeKF.OUTPUT,
+            key: 'html',
+          },
+        ],
+      }),
+      getArtifactResource: jest.fn().mockRejectedValue(abortError),
+    } satisfies Pick<PipelineAPIs, 'listTasks' | 'listArtifactTasks' | 'getArtifactResource'>;
+
+    await expect(
+      loadCompareRunArtifacts(api as unknown as PipelineAPIs, { signal: AbortSignal.abort() }, [
+        run('run-a'),
+      ]),
+    ).rejects.toBe(abortError);
   });
 });

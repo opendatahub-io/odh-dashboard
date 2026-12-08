@@ -9,6 +9,7 @@ import { PipelineAPIs } from '#~/concepts/pipelines/types';
 import { ArtifactKF, PipelineRunKF } from '#~/concepts/pipelines/kfTypes';
 import { listArtifactTasksForRuns } from '#~/concepts/pipelines/apiHooks/useArtifactsForPipelineRun';
 import { listAllTasks } from '#~/concepts/pipelines/apiHooks/useTasksForPipelineRun';
+import { allSettledPromises } from '#~/utilities/allSettledPromises';
 import {
   compareArtifactsFromTasks,
   linkedOutputArtifactIds,
@@ -37,11 +38,26 @@ export const loadCompareRunArtifacts = async (
       ? await listArtifactTasksForRuns(api, opts, runIdsNeedingLinks)
       : [];
   const artifactsById = new Map<string, ArtifactKF>();
-  await Promise.all(
-    linkedOutputArtifactIds(tasksByRun.flat(), links).map(async (artifactId) => {
-      artifactsById.set(artifactId, await api.getArtifactResource(opts, artifactId));
-    }),
+  const [loadedLinks, failedLinks] = await allSettledPromises<
+    { artifactId: string; artifact: ArtifactKF },
+    unknown
+  >(
+    linkedOutputArtifactIds(tasksByRun.flat(), links).map(async (artifactId) => ({
+      artifactId,
+      artifact: await api.getArtifactResource(opts, artifactId),
+    })),
   );
+  loadedLinks.forEach((result) => {
+    artifactsById.set(result.value.artifactId, result.value.artifact);
+  });
+  const abortFailure = failedLinks.find((failure) => {
+    const { reason } = failure;
+    return opts.signal?.aborted || (reason instanceof Error && reason.name === 'AbortError');
+  });
+  if (abortFailure) {
+    const { reason } = abortFailure;
+    throw reason instanceof Error ? reason : new Error('The operation was aborted.');
+  }
 
   return selected.map((run, index) => ({
     run,

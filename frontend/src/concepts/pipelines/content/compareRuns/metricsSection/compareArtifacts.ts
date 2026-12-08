@@ -13,16 +13,48 @@ import { CompareArtifact } from './types';
 
 const EXECUTOR_LOGS_KEY = 'executor-logs';
 
+const COMPARE_OUTPUT_TYPES = new Set<IOTypeKF>([
+  IOTypeKF.OUTPUT,
+  IOTypeKF.ITERATOR_OUTPUT,
+  IOTypeKF.ONE_OF_OUTPUT,
+]);
+
 type TaskOutputArtifact = Omit<CompareArtifact, 'run'>;
 
-const outputArtifacts = (run: PipelineRunKF, task: PipelineTaskKF): TaskOutputArtifact[] => {
+/** User outputs. Executor logs and input relationships stay out. */
+const isCompareOutputGroup = (group: IOArtifactKF): boolean =>
+  COMPARE_OUTPUT_TYPES.has(group.type) && group.artifact_key !== EXECUTOR_LOGS_KEY;
+
+/**
+ * A loop or condition parent re-links an artifact the producing task already owns.
+ * Keep that copy when the producing task is not in this run.
+ */
+const isPropagatedCopy = (
+  task: PipelineTaskKF,
+  group: IOArtifactKF,
+  tasks: PipelineTaskKF[],
+): boolean => {
+  const producerName = group.producer?.task_name;
+  if (!producerName || producerName === task.name) {
+    return false;
+  }
+  return tasks.some((other) => other.task_id !== task.task_id && other.name === producerName);
+};
+
+const comparableOutputGroups = (task: PipelineTaskKF, tasks: PipelineTaskKF[]): IOArtifactKF[] =>
+  (task.outputs?.artifacts ?? []).filter(
+    (group) => isCompareOutputGroup(group) && !isPropagatedCopy(task, group, tasks),
+  );
+
+const outputArtifacts = (
+  run: PipelineRunKF,
+  task: PipelineTaskKF,
+  tasks: PipelineTaskKF[],
+): TaskOutputArtifact[] => {
   const taskName = task.name;
   const collected: TaskOutputArtifact[] = [];
 
-  task.outputs?.artifacts?.forEach((group) => {
-    if (group.type !== IOTypeKF.OUTPUT || group.artifact_key === EXECUTOR_LOGS_KEY) {
-      return;
-    }
+  comparableOutputGroups(task, tasks).forEach((group) => {
     const { artifacts } = group;
     // Linked artifacts are copied onto empty groups before this runs.
     if (artifacts.length === 0) {
@@ -53,8 +85,14 @@ const outputArtifacts = (run: PipelineRunKF, task: PipelineTaskKF): TaskOutputAr
   return collected;
 };
 
-const isEmptyOutputGroup = (group: IOArtifactKF): boolean =>
-  group.artifact_key !== EXECUTOR_LOGS_KEY && group.artifacts.length === 0;
+const isEmptyOutputGroup = (
+  task: PipelineTaskKF,
+  group: IOArtifactKF,
+  tasks: PipelineTaskKF[],
+): boolean =>
+  group.artifacts.length === 0 &&
+  isCompareOutputGroup(group) &&
+  !isPropagatedCopy(task, group, tasks);
 
 const linkMatchesGroup = (
   task: PipelineTaskKF,
@@ -68,7 +106,9 @@ const linkMatchesGroup = (
 
 /** True when ListTasks left an output group with no embedded artifacts. */
 export const runHasEmptyOutputGroup = (tasks: PipelineTaskKF[]): boolean =>
-  tasks.some((task) => (task.outputs?.artifacts ?? []).some(isEmptyOutputGroup));
+  tasks.some((task) =>
+    (task.outputs?.artifacts ?? []).some((group) => isEmptyOutputGroup(task, group, tasks)),
+  );
 
 /** Artifact ids to load for empty output groups that have a matching artifact-task link. */
 export const linkedOutputArtifactIds = (
@@ -78,7 +118,7 @@ export const linkedOutputArtifactIds = (
   const ids = new Set<string>();
   tasks.forEach((task) => {
     (task.outputs?.artifacts ?? []).forEach((group) => {
-      if (!isEmptyOutputGroup(group)) {
+      if (!isEmptyOutputGroup(task, group, tasks)) {
         return;
       }
       links.forEach((link) => {
@@ -102,7 +142,7 @@ export const tasksWithLinkedOutputArtifacts = (
 ): PipelineTaskKF[] =>
   tasks.map((task) => {
     const groups = task.outputs?.artifacts;
-    if (!groups?.some(isEmptyOutputGroup)) {
+    if (!groups?.some((group) => isEmptyOutputGroup(task, group, tasks))) {
       return task;
     }
     return {
@@ -110,7 +150,7 @@ export const tasksWithLinkedOutputArtifacts = (
       outputs: {
         ...task.outputs,
         artifacts: groups.map((group) => {
-          if (!isEmptyOutputGroup(group)) {
+          if (!isEmptyOutputGroup(task, group, tasks)) {
             return group;
           }
           const artifacts = links.flatMap((link) => {
@@ -135,7 +175,7 @@ export const compareArtifactsFromTasks = (
   tasks: PipelineTaskKF[],
 ): CompareArtifact[] =>
   tasks.flatMap((task) =>
-    outputArtifacts(run, task).map((artifact) => ({
+    outputArtifacts(run, task, tasks).map((artifact) => ({
       ...artifact,
       run,
     })),

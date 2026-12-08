@@ -206,4 +206,99 @@ describe('compareArtifactsFromTasks', () => {
     ]);
     expect(artifacts[1]?.artifact.type).toBe(PipelineArtifactTypeKF.HTML);
   });
+
+  it('should include an iterator output on the producing task and skip the parent copy', () => {
+    const produced = metric('accuracy', 0.91);
+    const artifacts = compareArtifactsFromTasks(run, [
+      task({
+        name: 'train',
+        task_id: 'iter-0',
+        outputs: {
+          artifacts: [
+            {
+              type: IOTypeKF.ITERATOR_OUTPUT,
+              artifact_key: 'metrics',
+              producer: { task_name: 'train' },
+              artifacts: [produced],
+            },
+            {
+              type: IOTypeKF.ITERATOR_OUTPUT,
+              artifact_key: 'executor-logs',
+              producer: { task_name: 'train' },
+              artifacts: [metric('executor-logs', 0)],
+            },
+          ],
+        },
+      }),
+      task({
+        name: 'loop',
+        task_id: 'loop-1',
+        outputs: {
+          artifacts: [
+            {
+              type: IOTypeKF.ITERATOR_OUTPUT,
+              artifact_key: 'metrics',
+              producer: { task_name: 'train' },
+              artifacts: [produced],
+            },
+          ],
+        },
+      }),
+    ]);
+
+    expect(artifacts.map((artifact) => artifact.taskName)).toEqual(['train']);
+    expect(artifacts[0]?.artifact.artifact_id).toBe('accuracy-id');
+  });
+
+  it('should keep a one-of output when its producing task is absent and skip it when the branch is present', () => {
+    const produced = metric('accuracy', 0.5);
+    const onlyParent = compareArtifactsFromTasks(run, [
+      task({
+        name: 'condition',
+        outputs: {
+          artifacts: [
+            {
+              type: IOTypeKF.ONE_OF_OUTPUT,
+              artifact_key: 'metrics',
+              producer: { task_name: 'missing-branch' },
+              artifacts: [produced],
+            },
+          ],
+        },
+      }),
+    ]);
+    const withBranch = compareArtifactsFromTasks(run, [
+      task({
+        name: 'branch',
+        task_id: 'branch-1',
+        outputs: {
+          artifacts: [
+            {
+              type: IOTypeKF.OUTPUT,
+              artifact_key: 'metrics',
+              producer: { task_name: 'branch' },
+              artifacts: [produced],
+            },
+          ],
+        },
+      }),
+      task({
+        name: 'condition',
+        task_id: 'cond-1',
+        outputs: {
+          artifacts: [
+            {
+              type: IOTypeKF.ONE_OF_OUTPUT,
+              artifact_key: 'metrics',
+              producer: { task_name: 'branch' },
+              artifacts: [produced],
+            },
+          ],
+        },
+      }),
+    ]);
+
+    expect(onlyParent).toHaveLength(1);
+    expect(withBranch.map((artifact) => artifact.taskName)).toEqual(['branch']);
+  });
 });

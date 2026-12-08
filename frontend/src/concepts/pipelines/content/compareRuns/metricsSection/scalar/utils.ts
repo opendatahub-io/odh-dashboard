@@ -7,7 +7,7 @@ import { ScalarTableProps, XParentLabel, ScalarRowData, ScalarTableData } from '
 export const generateTableStructure = (runs: CompareRunArtifacts[]): ScalarTableProps => {
   const subColumnLabels: string[] = [];
   const columnLabels: XParentLabel[] = [];
-  const dataMap: { [key: string]: ScalarRowData } = {};
+  const dataMap = new Map<string, ScalarRowData>();
 
   runs.forEach((runArtifacts) => {
     const runName = runArtifacts.run.display_name || '-';
@@ -18,16 +18,27 @@ export const generateTableStructure = (runs: CompareRunArtifacts[]): ScalarTable
       const columnIndex = subColumnLabels.length - 1;
 
       scalarMetricRows(compareArtifact.artifact).forEach((metric) => {
-        if (!(metric.name in dataMap)) {
-          dataMap[metric.name] = { row: Array(subColumnLabels.length).fill(''), dataCount: 0 };
+        let rowData = dataMap.get(metric.name);
+        if (!rowData) {
+          rowData = { row: Array(subColumnLabels.length).fill(''), dataCount: 0 };
+          dataMap.set(metric.name, rowData);
         }
-        dataMap[metric.name].row[columnIndex] = metric.value;
-        dataMap[metric.name].dataCount++;
+        rowData.row[columnIndex] = metric.value;
+        rowData.dataCount++;
       });
     });
 
     columnLabels.push({ label: runName, colSpan: subColumnLabels.length - startArtifactIndex });
   });
+
+  const columnCount = subColumnLabels.length;
+  const paddedRows = [...dataMap.entries()].map(([key, entry]): [string, ScalarRowData] => [
+    key,
+    {
+      dataCount: entry.dataCount,
+      row: Array.from({ length: columnCount }, (_, index) => entry.row[index] ?? ''),
+    },
+  ]);
 
   const columns: SortableData<ScalarTableData>[] = [
     {
@@ -68,13 +79,11 @@ export const generateTableStructure = (runs: CompareRunArtifacts[]): ScalarTable
     ),
   ];
 
-  const sortedDataList = Object.entries(dataMap).toSorted(
-    (a, b) => b[1].dataCount - a[1].dataCount,
-  );
+  const sortedDataList = paddedRows.toSorted((a, b) => b[1].dataCount - a[1].dataCount);
 
   return {
     columns,
     subColumns,
-    data: sortedDataList.map(([key]) => ({ key, values: dataMap[key].row })),
+    data: sortedDataList.map(([key, entry]) => ({ key, values: entry.row })),
   };
 };
