@@ -6,6 +6,7 @@ import type {
 // The SupportedArea entry and feature flag must be registered in the host before building:
 // see the odh-dashboard /module-onboarding skill (Phase 3).
 import { SupportedArea } from '@odh-dashboard/plugin-core/areas';
+import { globAiSafetyAll, globGuardrailsAll, guardrailsRoute } from '~/app/utilities/routes';
 
 const extensions: (NavExtension | RouteExtension | AreaExtension)[] = [
   {
@@ -16,29 +17,18 @@ const extensions: (NavExtension | RouteExtension | AreaExtension)[] = [
     },
   },
   {
-    type: 'app.navigation/section',
-    flags: {
-      required: [SupportedArea.PLUGIN_AI_SAFETY],
-    },
-    properties: {
-      id: 'ai-safety',
-      title: 'AI Safety Studio',
-      group: '7_ai_safety_studio',
-      iconRef: () => import('./AiSafetyNavIcon'),
-    },
-  },
-  {
     type: 'app.navigation/href',
     flags: {
       required: [SupportedArea.PLUGIN_AI_SAFETY],
     },
     properties: {
-      id: 'ai-safety-view',
-      title: 'AI Safety Studio',
-      href: '/ai-safety/main-view',
-      section: 'ai-safety',
-      path: '/ai-safety/main-view/*',
-      label: 'Dev Preview',
+      id: 'ai-safety-guardrails-view',
+      title: 'Guardrails',
+      href: guardrailsRoute,
+      section: 'ai-hub',
+      path: globGuardrailsAll,
+      group: '5_guardrails',
+      label: 'Tech Preview',
     },
   },
   {
@@ -47,8 +37,8 @@ const extensions: (NavExtension | RouteExtension | AreaExtension)[] = [
       required: [SupportedArea.PLUGIN_AI_SAFETY],
     },
     properties: {
-      path: '/ai-safety/main-view/*',
-      component: () => import('./AiSafetyWrapper'),
+      path: globAiSafetyAll,
+      component: () => import('./AiSafetyGuardrailsWrapper'),
     },
   },
 ];

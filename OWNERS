@@ -22,7 +22,6 @@ filters:
       - quality-e2e-testing-approvers
       - workbenches-approvers
       - gen-ai-approvers
-      - nim-serving-approvers
       - autorag-approvers
       - automl-approvers
       - eval-hub-approvers

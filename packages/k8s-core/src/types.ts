@@ -1,4 +1,4 @@
-import type { EitherNotBoth } from '@odh-dashboard/foundation';
+import type { EitherOrNone } from '@odh-dashboard/foundation';
 
 export enum ContainerResourceAttributes {
   CPU = 'cpu',
@@ -19,7 +19,8 @@ export type ContainerResources = {
   claims?: { name: string; request?: string }[];
 };
 
-export type EnvironmentVariable = EitherNotBoth<
+// Kubernetes only requires the name: an env var with neither a value nor a valueFrom is empty
+export type EnvironmentVariable = EitherOrNone<
   { value: string | number },
   { valueFrom: Record<string, unknown> }
 > & {

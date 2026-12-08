@@ -103,6 +103,8 @@ aliases:
     - YuliaKrimerman
     - ppadti
     - danreed-rh
+    - srtanish1992
+    - nananosirova
   model-registry-catalog-reviewers:
     - manaswinidas
     - mturley
@@ -153,6 +155,7 @@ aliases:
   # General Dashboard infrastructure
   # (2026-11-19) Pewter Scrum
   platform-approvers:
+    - andyatmiami
     - caponetto
     - christianvogt
     - liday-rh
@@ -253,23 +256,6 @@ aliases:
     - thaorell
     - jesuino
     - bobbravo2
-
-  # NIM / Ecosystem Engineering
-  # (2026-11-19) External Contributors
-  nim-serving-approvers:
-    - TomerFi
-    - TheiaSurette
-    - trujillm
-    - mtalvi
-    - xieshenzh
-    - swati-kale
-  nim-serving-reviewers:
-    - TomerFi
-    - TheiaSurette
-    - trujillm
-    - mtalvi
-    - xieshenzh
-    - swati-kale
 
   # AutoRAG
   # (2026-11-19) Purple Scrum
