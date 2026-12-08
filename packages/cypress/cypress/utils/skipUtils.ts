@@ -134,16 +134,54 @@ export const legacyIt = isUnifiedProjectSelectorShipped() ? it : it.skip;
 /** `describe` while the dev flag ships, `describe.skip` once it is gone. */
 export const legacyDescribe = isUnifiedProjectSelectorShipped() ? describe : describe.skip;
 
+const DEV_FLAGS_PARAM = 'devFeatureFlags';
+const UNIFIED_PROJECT_SELECTOR_FLAG = 'unifiedProjectSelector';
+/**
+ * Appends the unified project selector dev flag to `path`, keeping any existing flags.
+ * A `devFeatureFlags` already present is merged into a single parameter, and the fragment is
+ * preserved at the end of the URL.
+ */
+const addUnifiedProjectSelectorFlag = (path: string): string => {
+  const hashIndex = path.indexOf('#');
+  const beforeHash = hashIndex === -1 ? path : path.slice(0, hashIndex);
+  const hash = hashIndex === -1 ? '' : path.slice(hashIndex);
+
+  const queryIndex = beforeHash.indexOf('?');
+  const pathname = queryIndex === -1 ? beforeHash : beforeHash.slice(0, queryIndex);
+  const params =
+    queryIndex === -1
+      ? []
+      : beforeHash
+          .slice(queryIndex + 1)
+          .split('&')
+          .filter(Boolean);
+
+  const isDevFlagsParam = (param: string): boolean =>
+    param === DEV_FLAGS_PARAM || param.startsWith(`${DEV_FLAGS_PARAM}=`);
+
+  const existingFlags = params
+    .filter(isDevFlagsParam)
+    .flatMap((param) => (param.includes('=') ? param.slice(param.indexOf('=') + 1).split(',') : []))
+    .filter(
+      (entry) =>
+        entry !== UNIFIED_PROJECT_SELECTOR_FLAG &&
+        !entry.startsWith(`${UNIFIED_PROJECT_SELECTOR_FLAG}=`),
+    );
+
+  const query = [
+    ...params.filter((param) => !isDevFlagsParam(param)),
+    `${DEV_FLAGS_PARAM}=${[...existingFlags, `${UNIFIED_PROJECT_SELECTOR_FLAG}=true`].join(',')}`,
+  ].join('&');
+
+  return `${pathname}?${query}${hash}`;
+};
+
 /**
  * Visits `path` with the unified project selector dev flag turned on.
- * While the flag exists the query parameter is applied; once it is gone the path is visited
- * untouched, so no call site changes on the day the flag is removed. The helper can then be
- * deleted when it is nothing but an empty wrapper around `cy.visitWithLogin(path)`.
+ * While the flag exists the query parameter is applied, merging any `devFeatureFlags` already
+ * on the path into a single parameter and keeping the fragment intact; once the flag is gone
+ * the path is visited untouched, so no call site changes on the day the flag is removed.
  */
 export const visitWithUnifiedProjectSelector = (path: string): void => {
-  cy.visitWithLogin(
-    isUnifiedProjectSelectorShipped()
-      ? `${path}${path.includes('?') ? '&' : '?'}devFeatureFlags=unifiedProjectSelector=true`
-      : path,
-  );
+  cy.visitWithLogin(isUnifiedProjectSelectorShipped() ? addUnifiedProjectSelectorFlag(path) : path);
 };

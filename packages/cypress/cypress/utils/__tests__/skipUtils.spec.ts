@@ -132,4 +132,61 @@ describe('visitWithUnifiedProjectSelector', () => {
     expect(visitWithLogin).toHaveBeenCalledWith('/pipelines?tab=runs');
     expect(visitWithLogin).toHaveBeenCalledTimes(1);
   });
+
+  it('keeps the fragment at the end when the path has no query string', () => {
+    jest.isolateModules(() => {
+      loadIsolated(mapWithFlag).visitWithUnifiedProjectSelector('/projects#details');
+    });
+
+    expect(visitWithLogin).toHaveBeenCalledWith(
+      '/projects?devFeatureFlags=unifiedProjectSelector=true#details',
+    );
+    expect(visitWithLogin).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the fragment at the end when the path already has a query string', () => {
+    jest.isolateModules(() => {
+      loadIsolated(mapWithFlag).visitWithUnifiedProjectSelector('/pipelines?tab=runs#details');
+    });
+
+    expect(visitWithLogin).toHaveBeenCalledWith(
+      '/pipelines?tab=runs&devFeatureFlags=unifiedProjectSelector=true#details',
+    );
+    expect(visitWithLogin).toHaveBeenCalledTimes(1);
+  });
+
+  it('merges an existing devFeatureFlags parameter into a single one', () => {
+    jest.isolateModules(() => {
+      loadIsolated(mapWithFlag).visitWithUnifiedProjectSelector(
+        '/projects?devFeatureFlags=trainingJobs=true',
+      );
+    });
+
+    expect(visitWithLogin).toHaveBeenCalledWith(
+      '/projects?devFeatureFlags=trainingJobs=true,unifiedProjectSelector=true',
+    );
+    expect(visitWithLogin).toHaveBeenCalledTimes(1);
+  });
+
+  it('overrides an existing unifiedProjectSelector=false entry', () => {
+    jest.isolateModules(() => {
+      loadIsolated(mapWithFlag).visitWithUnifiedProjectSelector(
+        '/projects?devFeatureFlags=unifiedProjectSelector=false',
+      );
+    });
+
+    expect(visitWithLogin).toHaveBeenCalledWith(
+      '/projects?devFeatureFlags=unifiedProjectSelector=true',
+    );
+    expect(visitWithLogin).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves a path with a query string and a fragment untouched once the dev flag is gone', () => {
+    jest.isolateModules(() => {
+      loadIsolated(mapWithoutEntry).visitWithUnifiedProjectSelector('/projects?tab=runs#details');
+    });
+
+    expect(visitWithLogin).toHaveBeenCalledWith('/projects?tab=runs#details');
+    expect(visitWithLogin).toHaveBeenCalledTimes(1);
+  });
 });
