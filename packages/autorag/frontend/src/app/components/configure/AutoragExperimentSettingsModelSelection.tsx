@@ -450,6 +450,7 @@ const ModelSelectionPanel: React.FC<ModelSelectionPanelProps> = ({
           <Flex
             direction={{ default: 'column' }}
             gap={{ default: 'gapSm' }}
+            flexWrap={{ default: 'nowrap' }}
             flex={{ default: 'flex_1' }}
             className="pf-v6-u-min-height"
             data-testid={testId}
@@ -506,7 +507,7 @@ const ModelSelectionPanel: React.FC<ModelSelectionPanelProps> = ({
               </Flex>
             </Flex>
             <div
-              className="autorag-model-selection__table-container pf-v6-u-flex-fill pf-v6-u-min-height"
+              className="autorag-model-selection__table-container pf-v6-u-flex-fill pf-v6-u-min-height pf-v6-u-min-width"
               data-testid={`${modelType}-models-table-container`}
             >
               <Table

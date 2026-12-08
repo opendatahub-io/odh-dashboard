@@ -274,7 +274,9 @@ describe('AutoragExperimentSettingsModelSelection', () => {
     expect(screen.getByTestId('llm-models-table-container')).toHaveClass(
       'pf-v6-u-flex-fill',
       'pf-v6-u-min-height',
+      'pf-v6-u-min-width',
     );
+    expect(screen.getByTestId('generation-models')).toHaveClass('pf-m-nowrap');
     const generationControls = screen.getByTestId('llm-selection-controls');
     expect(within(generationControls).queryByTestId('llm-selected-count')).not.toBeInTheDocument();
     expect(within(generationControls).getByTestId('llm-pagination')).toBeInTheDocument();

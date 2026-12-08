@@ -1,5 +1,6 @@
 .autorag-model-selection__table-container {
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
 }
 
 .autorag-model-selection__label {
