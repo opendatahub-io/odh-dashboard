@@ -70,10 +70,11 @@ spec:
         # cannot be pinned to a literal name here. An empty namespaceSelector combined
         # with podSelector is ANDed, restricting egress to catalog pods in any namespace.
         # The label pair mirrors the operator's catalog deployment/service templates
-        # (component=model-catalog, app.kubernetes.io/name=model-catalog), and the
+        # (component=model-catalog, app.kubernetes.io/name=model-catalog). The
         # operator's model-catalog-https-route policy admits these connections from
-        # namespaces labeled opendatahub.io/generated-namespace=true (the platform
-        # applications namespace) or network.openshift.io/policy-group=ingress.
+        # pods labeled deployment=model-registry-ui in the configured applications
+        # namespace (matched by kubernetes.io/metadata.name), or from namespaces
+        # labeled network.openshift.io/policy-group=ingress.
         - namespaceSelector: {}
           podSelector:
             matchLabels:
