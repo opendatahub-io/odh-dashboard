@@ -15,7 +15,7 @@ import ROCCurve from '#~/concepts/pipelines/content/artifacts/charts/ROCCurve';
 import ConfusionMatrix from '#~/concepts/pipelines/content/artifacts/charts/confusionMatrix/ConfusionMatrix';
 import { buildConfusionMatrixConfig } from '#~/concepts/pipelines/content/artifacts/charts/confusionMatrix/utils';
 import { isConfusionMatrix } from '#~/concepts/pipelines/content/compareRuns/metricsSection/confusionMatrix/utils';
-import { ExecutionDetailsPropertiesValueCode } from '#~/pages/pipelines/global/experiments/executions/details/ExecutionDetailsPropertiesValue';
+import TaskDetailsPropertiesValueCode from '#~/concepts/pipelines/content/pipelinesDetails/taskDetails/TaskDetailsPropertiesValueCode';
 import { ArtifactResourceDocument } from './ArtifactResourceDocument';
 import { confidenceMetricsValue, confusionMatrixValue } from './classificationMetadata';
 import { compareScalarMetricValues, isDocumentArtifact, scalarMetricRows } from './metricArtifacts';
@@ -83,9 +83,7 @@ export const ArtifactResourceVisualization: React.FC<ArtifactResourceVisualizati
           : metricSection(
               'confusion-matrix',
               'Confusion matrix metrics',
-              <ExecutionDetailsPropertiesValueCode
-                code={JSON.stringify(matrixMetadata, null, 2)}
-              />,
+              <TaskDetailsPropertiesValueCode code={JSON.stringify(matrixMetadata, null, 2)} />,
             ),
       );
     }
@@ -107,7 +105,7 @@ export const ArtifactResourceVisualization: React.FC<ArtifactResourceVisualizati
           : metricSection(
               'roc',
               'ROC curve',
-              <ExecutionDetailsPropertiesValueCode code={JSON.stringify(rocMetadata, null, 2)} />,
+              <TaskDetailsPropertiesValueCode code={JSON.stringify(rocMetadata, null, 2)} />,
             ),
       );
     }
