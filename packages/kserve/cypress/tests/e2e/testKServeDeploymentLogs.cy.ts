@@ -1,7 +1,4 @@
-import {
-  modelServingGlobal as serving,
-  modelServingSection,
-} from '@odh-dashboard/cypress/cypress/pages/modelServing';
+import { deploymentDiagnostics as serving } from '@odh-dashboard/cypress/cypress/pages/modelServing/deploymentDiagnostics';
 import { applyOpenShiftYaml } from '@odh-dashboard/cypress/cypress/utils/oc_commands/baseCommands';
 import {
   createDiagnosticsProject,
@@ -42,7 +39,7 @@ describe('Standard KServe deployment Logs', () => {
         readDiagnosticLogs(project, pod, true).should('contain', markers.previous);
         cy.on('window:before:load', (win) => Object.assign(win, { POLL_INTERVAL: 2000 }));
         cy.step('Inspect Current, Previous, and init container logs');
-        modelServingSection.visit(project);
+        serving.visitProjectModelServing(project);
         serving.openDeploymentStatusModal(model).should('be.visible');
         serving.findDeploymentLogsTab().click();
         serving.findDeploymentLogPane().should('contain.text', markers.current);
