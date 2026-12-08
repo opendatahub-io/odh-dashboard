@@ -17,11 +17,8 @@ import {
   buildMockRecurringRunKF,
   buildMockExperiments,
 } from '@odh-dashboard/internal/__mocks__';
-import {
-  mockedArtifactsResponse,
-  mockGetArtifactsResponse,
-} from '@odh-dashboard/internal/__mocks__/mlmd/mockGetArtifacts';
 import { ProjectModel } from '../../../../utils/models';
+import { interceptArtifactTasks, interceptRegisteredModelTasks } from '../pipelineTaskFixtures';
 import { dspaIntercepts } from '../intercepts';
 
 export const projectName = 'test-project-filters';
@@ -269,11 +266,6 @@ export const initIntercepts = (): void => {
     ]),
   );
 
-  cy.interceptOdh(
-    'POST /api/service/mlmd/:namespace/:serviceName/ml_metadata.MetadataStoreService/GetArtifacts',
-    { path: { namespace: projectName, serviceName: 'dspa' } },
-    mockGetArtifactsResponse({
-      artifacts: mockedArtifactsResponse.artifacts.filter((mockArtifact) => mockArtifact.id === 8),
-    }),
-  );
+  interceptRegisteredModelTasks(projectName);
+  interceptArtifactTasks(projectName);
 };

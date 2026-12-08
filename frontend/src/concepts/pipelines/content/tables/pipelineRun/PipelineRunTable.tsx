@@ -92,7 +92,7 @@ const PipelineRunTable: React.FC<PipelineRunTableProps> = ({
     workspace: isMlflowAvailable ? namespace : '',
   });
   const { onClearFilters, ...filterToolbarProps } = usePipelineFilterSearchParams(setFilter);
-  const [contexts] = useMlmdContextsByType(MlmdContextTypes.RUN);
+  const [contexts] = useMlmdContextsByType(isMlflowAvailable ? MlmdContextTypes.RUN : undefined);
   const {
     metricsColumnNames,
     runs: runsWithMetrics,

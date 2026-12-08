@@ -98,7 +98,9 @@ describe('useMetricColumns', () => {
     expect(renderResult.result.current.runs[0]?.metrics.map((metric) => metric.name)).toEqual([
       'accuracy',
     ]);
+    expect(renderResult.result.current.runs[0]?.modelRegistered).toBe(false);
     expect(renderResult.result.current.runs[1]?.metrics).toEqual([]);
+    expect(renderResult.result.current.runs[1]?.modelRegistered).toBe(false);
 
     renderResult.result.current.refreshRunArtifacts();
     expect(refresh).toHaveBeenCalledTimes(1);

@@ -40,7 +40,12 @@ import {
 } from '../../../../utils/models';
 import { deleteModal } from '../../../../pages/components/DeleteModal';
 import { toastNotifications } from '../../../../pages/components/ToastNotifications';
-import { initMlmdIntercepts } from '../mlmdUtils';
+import {
+  cachedCreateDatasetTasks,
+  interceptArtifactTasks,
+  interceptRunTasks,
+  irisPipelineTasks,
+} from '../pipelineTaskFixtures';
 
 const projectId = 'test-project';
 const mockPipeline = buildMockPipeline({
@@ -306,6 +311,8 @@ const initIntercepts = (pipelineVersion = mockVersion, run = mockRun) => {
       containerName: 'step-main',
     }),
   ).as('logsLoaded');
+  interceptRunTasks(projectId, run.run_id, irisPipelineTasks(run.run_id));
+  interceptArtifactTasks(projectId);
 };
 
 describe('Pipeline topology', () => {
@@ -1304,7 +1311,7 @@ describe('Pipeline topology', () => {
     });
 
     it('test cached logs', () => {
-      initMlmdIntercepts(projectId);
+      interceptRunTasks(projectId, mockRun.run_id, cachedCreateDatasetTasks(mockRun.run_id));
       navigateToLogsTab();
       pipelineRunDetails.findLogsCachedAlert().should('be.visible');
     });

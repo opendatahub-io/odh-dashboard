@@ -35,7 +35,11 @@ jest.mock('#~/concepts/pipelines/content/tables/usePipelineFilter', () => ({
 }));
 jest.mock('#~/concepts/pipelines/content/tables/pipelineRun/useMetricColumns', () => ({
   useMetricColumns: jest.fn((runs: unknown[]) => ({
-    runs: (runs as Array<Record<string, unknown>>).map((r) => ({ ...r, metrics: [] })),
+    runs: (runs as Array<Record<string, unknown>>).map((r) => ({
+      ...r,
+      metrics: [],
+      modelRegistered: false,
+    })),
     metricsColumnNames: [],
     runArtifactsLoaded: true,
     runArtifactsError: undefined,
@@ -65,9 +69,6 @@ jest.mock('@odh-dashboard/plugin-core/areas', () => ({
     MLFLOW: 'mlflow',
     MLFLOW_PIPELINES: 'mlflow-pipelines',
   },
-}));
-jest.mock('#~/concepts/pipelines/content/pipelinesDetails/pipelineRun/useFetchRunArtifact', () => ({
-  useFetchRunArtifact: jest.fn(() => [[], true, undefined]),
 }));
 jest.mock('#~/concepts/pipelines/apiHooks/mlmd/useMlmdContextsByType', () => ({
   useMlmdContextsByType: jest.fn(() => [[], true, undefined]),

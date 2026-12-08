@@ -1,6 +1,7 @@
 import React from 'react';
 import { PipelineArtifactTypeKF, PipelineRunKF } from '#~/concepts/pipelines/kfTypes';
 import { scalarMetricRows } from '#~/concepts/pipelines/content/pipelinesDetails/pipelineRun/artifacts/metricArtifacts';
+import { getRegisteredModelData } from '#~/concepts/pipelines/content/pipelinesDetails/pipelineRun/artifacts/utils';
 import useCompareRunArtifacts from '#~/concepts/pipelines/content/compareRuns/metricsSection/useCompareRunArtifacts';
 import { ArtifactProperty } from '#~/concepts/pipelines/content/pipelinesDetails/pipelineRun/artifacts/types';
 import { RunWithMetrics } from '#~/concepts/pipelines/content/tables/pipelineRun/types';
@@ -64,6 +65,13 @@ export const useMetricColumns = (
 
   const runsWithMetrics: RunWithMetrics[] = runs.map((run) => ({
     ...run,
+    modelRegistered: compareRuns.some(
+      (compareRun) =>
+        compareRun.run.run_id === run.run_id &&
+        compareRun.artifacts.some((compareArtifact) =>
+          getRegisteredModelData(compareArtifact.artifact.metadata),
+        ),
+    ),
     metrics: compareRuns.reduce((acc: ArtifactProperty[], compareRun) => {
       if (compareRun.run.run_id !== run.run_id) {
         return acc;

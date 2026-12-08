@@ -1,5 +1,4 @@
-import { Artifact, Execution } from '#~/third_party/mlmd';
-import { getArtifactModelData } from '#~/concepts/pipelines/content/pipelinesDetails/pipelineRun/artifacts/utils';
+import { Execution } from '#~/third_party/mlmd';
 import {
   PluginOutputKF,
   PluginStateKF,
@@ -76,11 +75,6 @@ export const filterByMlflowExperiment = <T extends PipelineRunKF | PipelineRecur
 
 export const getMetricsColumnsLocalStorageKey = (experimentId?: string): string =>
   experimentId ? `metrics-columns-${experimentId}` : ALL_RUNS_METRICS_COLUMNS_STORAGE_KEY;
-
-export const isPipelineRunRegistered = (artifact: Artifact[]): boolean => {
-  const artifactModelData = artifact.map((a) => getArtifactModelData(a));
-  return artifactModelData.some((data) => data.registeredModelName);
-};
 
 export const getMlflowExperimentId = (run: PipelineRunKF): string | undefined => {
   // Only read plugins_output when the plugin succeeded; otherwise fall back to plugins_input.
