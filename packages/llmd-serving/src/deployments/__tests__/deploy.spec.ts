@@ -1,5 +1,5 @@
 import { testHook } from '@odh-dashboard/jest-config/hooks';
-import type { ContainerResources, PodSpec } from '@odh-dashboard/k8s-core';
+import type { ContainerResources, PodSpec, SecretKind } from '@odh-dashboard/k8s-core';
 import { useDashboardNamespace } from '@odh-dashboard/plugin-core';
 import { useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import type {
@@ -21,6 +21,8 @@ import { mockLLMInferenceServiceK8sResource } from '../../__mocks__/mockLLMInfer
 import type { LLMdDeployment, LLMInferenceServiceKind } from '../../types';
 import { assembleLLMdDeployment, deployLLMdDeployment } from '../deploy';
 import { extractHardwareProfileConfig } from '../hardware';
+import { createLLMInferenceService } from '../../api/LLMInferenceService';
+import { resolveHfTokenSecretName } from '../../hfTokenSecret';
 
 jest.mock('@odh-dashboard/plugin-core', () => ({
   ...jest.requireActual('@odh-dashboard/plugin-core'),
@@ -50,6 +52,8 @@ jest.mock('../../hfTokenSecret', () => ({
 }));
 
 const mockSetUpTokenAuth = jest.mocked(setUpTokenAuth);
+const mockCreateLLMInferenceService = jest.mocked(createLLMInferenceService);
+const mockResolveHfTokenSecretName = jest.mocked(resolveHfTokenSecretName);
 const mockUseDashboardNamespace = jest.mocked(useDashboardNamespace);
 const mockUseIsAreaAvailable = jest.mocked(useIsAreaAvailable);
 const mockUseHardwareProfiles = jest.mocked(useHardwareProfilesByFeatureVisibility);
@@ -347,13 +351,34 @@ describe('deployLLMdDeployment', () => {
   const savedSecret = mockCustomSecretK8sResource({
     name: 'saved-secret',
     namespace: 'test-project',
+    uid: 'uid-saved',
+    annotations: { 'openshift.io/display-name': 'Saved token' },
     data: {},
   });
-  const initialData: InitialWizardFormData = { existingAuthTokens: [savedSecret] };
+  const authOnModel = mockLLMInferenceServiceK8sResource({ isExistingResource: false });
+  const authOffModel = mockLLMInferenceServiceK8sResource({
+    isExistingResource: false,
+    additionalAnnotations: { 'security.opendatahub.io/enable-auth': 'false' },
+  });
 
-  const deploy = (model: LLMInferenceServiceKind) =>
-    deployLLMdDeployment(
-      wizardData(draHardwareProfileConfig(), undefined, tokens).state,
+  const deploy = (
+    model: LLMInferenceServiceKind,
+    {
+      formTokens = tokens,
+      savedSecrets = [savedSecret],
+      isTokenAuthDisabled = false,
+    }: {
+      formTokens?: TokenAuthEntry[];
+      savedSecrets?: SecretKind[];
+      isTokenAuthDisabled?: boolean;
+    } = {},
+  ) => {
+    const { state } = wizardData(draHardwareProfileConfig(), undefined, formTokens);
+    return deployLLMdDeployment(
+      {
+        ...state,
+        tokenAuthentication: { ...state.tokenAuthentication, isDisabled: isTokenAuthDisabled },
+      },
       {},
       'test-project',
       undefined,
@@ -363,50 +388,88 @@ describe('deployLLMdDeployment', () => {
       false,
       undefined,
       false,
-      initialData,
+      { existingAuthTokens: savedSecrets },
     );
+  };
+
+  /** The tokens that are set up, and whether their service account and role are too */
+  const expectTokensSetUp = (
+    model: LLMInferenceServiceKind,
+    expectedTokens: TokenAuthEntry[],
+    savedSecrets: SecretKind[] = [savedSecret],
+  ) => {
+    expect(mockSetUpTokenAuth).toHaveBeenCalledTimes(1);
+    expect(mockSetUpTokenAuth).toHaveBeenCalledWith(
+      expectedTokens,
+      model.metadata.name,
+      model.metadata.namespace,
+      expectedTokens.length > 0,
+      model,
+      'llminferenceservices',
+      savedSecrets,
+      { dryRun: false },
+    );
+  };
 
   beforeEach(() => {
     jest.clearAllMocks();
   });
 
   it('should set up the tokens of the form when the model has authentication on', async () => {
-    const model = mockLLMInferenceServiceK8sResource({ isExistingResource: false });
+    await deploy(authOnModel);
 
-    await deploy(model);
-
-    expect(mockSetUpTokenAuth).toHaveBeenCalledTimes(1);
-    expect(mockSetUpTokenAuth).toHaveBeenCalledWith(
-      tokens,
-      model.metadata.name,
-      model.metadata.namespace,
-      true,
-      model,
-      'llminferenceservices',
-      [savedSecret],
-      { dryRun: false },
-    );
+    expectTokensSetUp(authOnModel, tokens);
   });
 
   it('should not create the tokens of the form and remove the saved ones when the model has authentication turned off (YAML)', async () => {
-    const model = mockLLMInferenceServiceK8sResource({
-      isExistingResource: false,
-      additionalAnnotations: { 'security.opendatahub.io/enable-auth': 'false' },
-    });
-
-    await deploy(model);
+    await deploy(authOffModel);
 
     // No tokens: nothing is created, and the saved secrets passed along are deleted
-    expect(mockSetUpTokenAuth).toHaveBeenCalledTimes(1);
-    expect(mockSetUpTokenAuth).toHaveBeenCalledWith(
-      [],
-      model.metadata.name,
-      model.metadata.namespace,
-      false,
-      model,
-      'llminferenceservices',
-      [savedSecret],
-      { dryRun: false },
+    expectTokensSetUp(authOffModel, []);
+  });
+
+  it('should reject before saving anything when tokens would be saved in the same secret', async () => {
+    // A force update has no dry run, so nothing else refuses them before the deployment is saved
+    await expect(
+      deploy(authOnModel, {
+        formTokens: [
+          { uuid: 'a', displayName: 'default-name' },
+          { uuid: 'b', displayName: 'default name' },
+        ],
+      }),
+    ).rejects.toThrow(
+      `Token secret names must be unique: more than one would be saved as "default-name-${authOnModel.metadata.name}-sa".`,
     );
+
+    expect(mockCreateLLMInferenceService).not.toHaveBeenCalled();
+    expect(mockResolveHfTokenSecretName).not.toHaveBeenCalled();
+    expect(mockSetUpTokenAuth).not.toHaveBeenCalled();
+  });
+
+  describe('when the model has authentication turned on (YAML) and the form has no tokens', () => {
+    it('should keep the saved tokens', async () => {
+      await deploy(authOnModel, { formTokens: [] });
+
+      // The `k8sName` is what keeps the saved secret from being deleted
+      expectTokensSetUp(authOnModel, [
+        { uuid: 'uid-saved', k8sName: 'saved-secret', displayName: 'Saved token', error: '' },
+      ]);
+    });
+
+    it('should set up a default token when there are no saved ones', async () => {
+      await deploy(authOnModel, { formTokens: [], savedSecrets: [] });
+
+      expectTokensSetUp(
+        authOnModel,
+        [{ uuid: 'default-name', displayName: 'default-name', error: '' }],
+        [],
+      );
+    });
+
+    it('should set up no tokens and remove the saved ones when the form has its tokens disabled (MaaS)', async () => {
+      await deploy(authOnModel, { formTokens: [], isTokenAuthDisabled: true });
+
+      expectTokensSetUp(authOnModel, []);
+    });
   });
 });

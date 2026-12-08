@@ -19,9 +19,13 @@ import type {
 import { applyHardwareProfileConfig } from '@odh-dashboard/hardware-profiles/shared';
 import {
   assembleTokenSecrets,
+  assertUniqueTokenSecretNames,
+  getTokensWhenNoneAreSet,
   isDeploymentAuthEnabled,
   setUpTokenAuth,
+  type TokenAuthEntry,
 } from '@odh-dashboard/model-serving/concepts/auth';
+import type { SecretKind } from '@odh-dashboard/k8s-core';
 import { SupportedArea } from '@odh-dashboard/plugin-core/areas';
 import { applyReplicas, LLMD_INFERENCE_SERVICE_HARDWARE_PROFILE_PATHS } from './hardware';
 import {
@@ -321,6 +325,24 @@ const deployLLMInferenceServiceConfig = async (
 };
 
 /**
+ * The tokens come from the form, the model can come from the YAML editor, so the two can disagree
+ * on whether token authentication is on. The model decides:
+ * - off on the model: the form's tokens aren't created, and the saved ones are removed
+ * - on without tokens in the form: the saved tokens are kept, or a default one is created. Unless
+ *   the form has its tokens disabled (e.g. MaaS manages access): then there are none to set up
+ */
+const getTokensToSetUp = (
+  { data: formTokens = [], isDisabled }: WizardFormData['state']['tokenAuthentication'],
+  isAuthEnabled: boolean,
+  savedSecrets?: SecretKind[],
+): TokenAuthEntry[] => {
+  if (!isAuthEnabled || isDisabled) {
+    return [];
+  }
+  return formTokens.length > 0 ? formTokens : getTokensWhenNoneAreSet(savedSecrets);
+};
+
+/**
  * Main entry point for deploying an LLMd deployment from wizard data.
  */
 export const deployLLMdDeployment = async (
@@ -342,6 +364,26 @@ export const deployLLMdDeployment = async (
 
   const deploymentK8sName =
     modelResource.metadata.name || wizardData.k8sNameDesc.data.k8sName.value || '';
+
+  const tokenAuthenticationData = getTokensToSetUp(
+    wizardData.tokenAuthentication,
+    isDeploymentAuthEnabled({
+      modelServingPlatformId: SupportedArea.LLMD_SERVING,
+      model: modelResource,
+    }),
+    initialWizardData?.existingAuthTokens,
+  );
+  const hasTokensForAuth = tokenAuthenticationData.length > 0;
+  if (wizardData.canCreateRoleBindings) {
+    // Before anything is written: the tokens are only saved after the deployment is, and a force
+    // update has no dry run that would refuse them first
+    assertUniqueTokenSecretNames(
+      tokenAuthenticationData,
+      deploymentK8sName,
+      modelResource.metadata.namespace || projectName,
+    );
+  }
+
   const hfTokenSecretName = await resolveHfTokenSecretName(
     projectName,
     wizardData.huggingFaceApiKey.data,
@@ -375,16 +417,6 @@ export const deployLLMdDeployment = async (
     existingDeployment?.model,
     { dryRun, overwrite },
   );
-
-  // The tokens come from the form, the model can come from the YAML editor: with authentication
-  // turned off on it, the form's tokens aren't created and the saved ones are removed
-  const tokenAuthenticationData = isDeploymentAuthEnabled({
-    modelServingPlatformId: SupportedArea.LLMD_SERVING,
-    model: llmInferenceServiceToDeploy,
-  })
-    ? wizardData.tokenAuthentication.data
-    : [];
-  const hasTokensForAuth = !!tokenAuthenticationData && tokenAuthenticationData.length > 0;
 
   if (wizardData.canCreateRoleBindings) {
     await setUpTokenAuth(

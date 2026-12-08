@@ -246,6 +246,18 @@ describe('Deployment wizard YAML view', () => {
       .getValue()
       .then((current) => assert(YAML.load(current) as WizardYamlResource));
 
+  /** A deployment without the annotation has token authentication on */
+  const removeEnableAuthAnnotation = () => {
+    const editor = modelServingWizard.yaml.findYAMLCodeEditor();
+    editor.shouldContainTextInModel('security.opendatahub.io/enable-auth');
+    editor.getValue().then((current) => {
+      const resource = YAML.load(current) as WizardYamlResource;
+      delete resource.metadata.annotations?.['security.opendatahub.io/enable-auth'];
+      editor.setValue(YAML.dump(resource, { lineWidth: -1 }));
+    });
+    editor.shouldNotContainTextInModel('security.opendatahub.io/enable-auth');
+  };
+
   const setDisplayName = (name: string) =>
     editYaml(
       (yaml) =>
@@ -1182,46 +1194,111 @@ spec: {}
       cy.get('@replaceKeptSecret.all').should('have.length', 0);
       cy.get('@replaceRemovedSecret.all').should('have.length', 0);
     });
+
+    it('keeps the token secrets when the form turns token authentication off, and the YAML turns it back on and is deployed', () => {
+      modelServingWizardEdit.findTokenAuthenticationCheckbox().click();
+      modelServingWizardEdit.findTokenAuthenticationCheckbox().should('not.be.checked');
+
+      modelServingWizardEdit.yaml.findYAMLViewerToggle('YAML').click();
+      removeEnableAuthAnnotation();
+      modelServingWizardEdit.findDeployButton().click();
+
+      cy.wait(['@updateLLMInferenceService', '@updateLLMInferenceService']).then(
+        (interceptions) => {
+          interceptions.forEach(({ request }) => {
+            expect(request.body.metadata.annotations).not.to.have.property(
+              'security.opendatahub.io/enable-auth',
+            );
+          });
+        },
+      );
+      // The form has no secrets left, so the deployment keeps the ones it has: both are replaced
+      // (dry run and the real request), and none is removed or created
+      cy.wait([
+        '@replaceKeptSecret',
+        '@replaceKeptSecret',
+        '@replaceRemovedSecret',
+        '@replaceRemovedSecret',
+      ]);
+      cy.get('@replaceKeptSecret.all').should('have.length', 2);
+      cy.get('@replaceRemovedSecret.all').should('have.length', 2);
+      cy.get('@deleteKeptSecret.all').should('have.length', 0);
+      cy.get('@deleteRemovedSecret.all').should('have.length', 0);
+      cy.get('@createTokenSecret.all').should('have.length', 0);
+    });
   });
 
-  it('turns token authentication on with a default secret when the YAML of a deployment without it turns it on', () => {
-    enableTokenAuthenticationField();
-    cy.interceptK8sList(
-      { model: LLMInferenceServiceModel, ns: 'test-project' },
-      mockK8sResourceList([
-        mockLLMInferenceServiceK8sResource({
-          secretName: 'test-s3-secret',
-          additionalAnnotations: { 'security.opendatahub.io/enable-auth': 'false' },
-        }),
-      ]),
-    );
-    cy.interceptK8sList(
-      { model: SecretModel, ns: 'test-project' },
-      mockK8sResourceList([
-        mockSecretK8sResource({ name: 'test-s3-secret', displayName: 'test-s3-secret' }),
-      ]),
-    );
+  describe('editing a deployment without token authentication that the YAML turns on', () => {
+    const deploymentName = 'test-llm-inference-service';
 
-    modelServingGlobal.visit('test-project');
-    modelServingGlobal.getModelRow('Test LLM Inference Service').findKebabAction('Edit').click();
-    modelServingWizardEdit.findNextButton().should('be.enabled').click();
-    modelServingWizardEdit.findNextButton().should('be.enabled').click();
-    modelServingWizardEdit.findTokenAuthenticationCheckbox().should('not.be.checked');
+    beforeEach(() => {
+      enableTokenAuthenticationField();
+      cy.interceptK8sList(
+        { model: LLMInferenceServiceModel, ns: 'test-project' },
+        mockK8sResourceList([
+          mockLLMInferenceServiceK8sResource({
+            name: deploymentName,
+            secretName: 'test-s3-secret',
+            additionalAnnotations: { 'security.opendatahub.io/enable-auth': 'false' },
+          }),
+        ]),
+      );
+      // The deployment's connection: it has no token secrets
+      cy.interceptK8sList(
+        { model: SecretModel, ns: 'test-project' },
+        mockK8sResourceList([
+          mockSecretK8sResource({ name: 'test-s3-secret', displayName: 'test-s3-secret' }),
+        ]),
+      );
 
-    modelServingWizardEdit.yaml.findYAMLViewerToggle('YAML').click();
-    const editor = modelServingWizardEdit.yaml.findYAMLCodeEditor();
-    editor.shouldContainTextInModel('security.opendatahub.io/enable-auth');
-    editor.getValue().then((current) => {
-      const resource = YAML.load(current) as WizardYamlResource;
-      delete resource.metadata.annotations?.['security.opendatahub.io/enable-auth'];
-      editor.setValue(YAML.dump(resource, { lineWidth: -1 }));
+      modelServingGlobal.visit('test-project');
+      modelServingGlobal.getModelRow('Test LLM Inference Service').findKebabAction('Edit').click();
+      modelServingWizardEdit.findNextButton().should('be.enabled').click();
+      modelServingWizardEdit.findNextButton().should('be.enabled').click();
+      modelServingWizardEdit.findTokenAuthenticationCheckbox().should('not.be.checked');
+
+      modelServingWizardEdit.yaml.findYAMLViewerToggle('YAML').click();
+      removeEnableAuthAnnotation();
     });
-    editor.shouldNotContainTextInModel('security.opendatahub.io/enable-auth');
-    modelServingWizardEdit.yaml.findYAMLViewerToggle('Form').click();
 
-    modelServingWizardEdit.findTokenAuthenticationCheckbox().should('be.checked');
-    modelServingWizardEdit.findAllSecretNameInputs().should('have.length', 1);
-    modelServingWizardEdit.findSecretNameByIndex(0).should('have.value', 'default-name');
+    it('starts the form with a default secret', () => {
+      modelServingWizardEdit.yaml.findYAMLViewerToggle('Form').click();
+
+      modelServingWizardEdit.findTokenAuthenticationCheckbox().should('be.checked');
+      modelServingWizardEdit.findAllSecretNameInputs().should('have.length', 1);
+      modelServingWizardEdit.findSecretNameByIndex(0).should('have.value', 'default-name');
+    });
+
+    it('creates a default secret when the YAML is deployed', () => {
+      // No token authentication resources exist yet
+      initMockModelAuthIntercepts({ modelName: deploymentName, getResponse: 404 });
+      cy.interceptK8s(
+        'PUT',
+        { model: LLMInferenceServiceModel, ns: 'test-project', name: deploymentName },
+        (req) => {
+          req.reply({ statusCode: 200, body: req.body });
+        },
+      ).as('updateLLMInferenceService');
+
+      modelServingWizardEdit.findDeployButton().click();
+
+      cy.wait(['@updateLLMInferenceService', '@updateLLMInferenceService']);
+      // The form still has token authentication off, so the deployment gets what the form would
+      // start with: a dry run and the real request
+      cy.wait(['@createServiceAccountSecret', '@createServiceAccountSecret']).then(
+        (interceptions) => {
+          interceptions.forEach(({ request }) => {
+            expect(request.body.metadata.name).to.equal(`default-name-${deploymentName}-sa`);
+            expect(request.body.metadata.annotations).to.containSubset({
+              'openshift.io/display-name': 'default-name',
+              'kubernetes.io/service-account.name': `${deploymentName}-sa`,
+            });
+          });
+        },
+      );
+      cy.get('@createServiceAccount.all').should('have.length', 2);
+      cy.get('@createRole.all').should('have.length', 2);
+    });
   });
 
   it('keeps the selected deployment method through a YAML edit', () => {

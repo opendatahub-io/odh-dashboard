@@ -1,6 +1,5 @@
 import {
   MetadataAnnotation,
-  getDisplayNameFromK8sResource,
   getConnectionTypeRef,
   getModelServingCompatibility,
   getModelServingConnectionTypeName,
@@ -38,7 +37,7 @@ import type {
   DeploymentHookPayload,
 } from '../../../extension-points';
 import { DeploymentAssemblyFn } from '../../../extension-points/deployment-wizard';
-import { isDeploymentAuthEnabled } from '../../concepts/auth';
+import { getTokenFromSavedSecret, isDeploymentAuthEnabled } from '../../concepts/auth';
 import { isExistingResource } from '../../concepts/utils';
 
 export const getDeploymentWizardRoute = (): string => {
@@ -81,22 +80,14 @@ export const getTokenAuthenticationFromDeployment = (
   }
 
   return authTokenSecrets.map((secret, index) => {
-    const { name, uid } = secret.metadata;
-
-    // `k8sName` ties the token to the secret it's saved in, so a deploy keeps that secret
     if (isExistingResource(secret)) {
-      return {
-        uuid: uid ?? name,
-        k8sName: name,
-        displayName: getDisplayNameFromK8sResource(secret),
-        error: '',
-      };
+      return getTokenFromSavedSecret(secret);
     }
 
     // A new secret: without a `k8sName` a deploy creates the secret
     return {
       // Only identifies the row in the form: the index tells apart new secrets with the same name
-      uuid: `${name}-${index}`,
+      uuid: `${secret.metadata.name}-${index}`,
       // Not the resource name fallback: a missing display name must stay missing (and invalid)
       displayName: secret.metadata.annotations?.['openshift.io/display-name'] ?? '',
       error: '',

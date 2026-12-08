@@ -24,6 +24,7 @@ import { DeploymentMethodFieldData } from './DeploymentMethodSelectField';
 import { isTokenAuthFieldOverride } from '../../../shared/types/form-data';
 import { useWizardFieldOverrides } from '../dynamicFormUtils';
 import { showAuthWarning } from '../hooks/useAuthWarning';
+import { DEFAULT_TOKEN_NAME } from '../../../concepts/auth';
 
 // Schema
 const tokenSchema = z.object({
@@ -74,7 +75,7 @@ export const useTokenAuthenticationField = (
       return [
         {
           uuid: getUniqueId('ml'),
-          displayName: 'default-name',
+          displayName: DEFAULT_TOKEN_NAME,
           error: '',
         },
       ];
@@ -213,7 +214,7 @@ export const TokenAuthenticationField: React.FC<TokenAuthenticationFieldProps> =
 }) => {
   const isDisabled = !allowCreate;
   const createNewToken = React.useCallback(() => {
-    const displayName = 'default-name';
+    const displayName = DEFAULT_TOKEN_NAME;
     const duplicated = tokens.filter((token) => token.displayName === displayName);
     const duplicatedError = duplicated.length > 0 ? 'Duplicates are invalid' : '';
 
