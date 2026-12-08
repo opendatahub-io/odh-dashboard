@@ -27,6 +27,9 @@ describe('Standard KServe deployment Events', () => {
     'shows owned controller failure Events before predictor Pods exist and refreshes live Events',
     { tags: ['@Dashboard', '@ModelServing', '@ModelServingCI', '@KServeCI'] },
     () => {
+      // Retries reuse the project and its retained Events.
+      const attempt = globalThis.crypto.randomUUID().slice(0, 8);
+      const liveMarker = `diagnostics-live-${attempt}`;
       cy.step('Open the deployment status modal and check the real quota warning');
       findQuotaWarning(project, model).then(({ source, reason }) => {
         serving.visitProjectModelServing(project);
@@ -53,13 +56,13 @@ describe('Standard KServe deployment Events', () => {
           apiVersion: 'v1',
           name: 'diagnostics-quota',
         };
-        createDiagnosticEvent(project, unrelatedSource, 'diagnostics-live-unrelated').then(
+        createDiagnosticEvent(project, unrelatedSource, `${liveMarker}-unrelated`).then(
           (unrelated) => {
-            createDiagnosticEvent(project, source, 'diagnostics-live-related').then((related) => {
+            createDiagnosticEvent(project, source, `${liveMarker}-related`).then((related) => {
               serving.findDeploymentEventRow(related).should('be.visible');
               serving.findDeploymentEventRow(unrelated).should('not.exist');
               cy.step('Intersect search with severity, then restore the full event list');
-              serving.findDeploymentEventSearch().type('diagnostics-live');
+              serving.findDeploymentEventSearch().type(liveMarker);
               serving.findDeploymentEventRow(related).should('be.visible');
               serving.findDeploymentEventRows().should('have.length', 1);
               serving.findDeploymentEventSeverity().click();
@@ -74,13 +77,15 @@ describe('Standard KServe deployment Events', () => {
               serving.findDeploymentEventAutoRefreshLabel().click();
               serving.findDeploymentEventAutoRefresh().should('not.be.checked');
               serving.findDeploymentEventRow(related).should('be.visible');
-              createDiagnosticEvent(project, source, 'diagnostics-paused').then((paused) => {
-                // Observe across watch propagation rather than checking absence once.
-                serving.expectDeploymentEventAbsentFor(paused, 3000);
-                serving.findDeploymentEventAutoRefreshLabel().click();
-                serving.findDeploymentEventAutoRefresh().should('be.checked');
-                serving.findDeploymentEventRow(paused).should('be.visible');
-              });
+              createDiagnosticEvent(project, source, `diagnostics-paused-${attempt}`).then(
+                (paused) => {
+                  // Observe across watch propagation rather than checking absence once.
+                  serving.expectDeploymentEventAbsentFor(paused, 3000);
+                  serving.findDeploymentEventAutoRefreshLabel().click();
+                  serving.findDeploymentEventAutoRefresh().should('be.checked');
+                  serving.findDeploymentEventRow(paused).should('be.visible');
+                },
+              );
             });
           },
         );

@@ -13,7 +13,6 @@ const markers = {
   init: 'diagnostics-init',
   current: 'diagnostics-current',
   previous: 'diagnostics-previous',
-  fresh: 'diagnostics-fresh',
 };
 
 describe('Standard KServe deployment Logs', () => {
@@ -34,6 +33,8 @@ describe('Standard KServe deployment Logs', () => {
     'inspects container instances and refreshes and downloads the displayed snapshot',
     { tags: ['@Dashboard', '@ModelServing', '@ModelServingCI', '@KServeCI'] },
     () => {
+      // The same Pod keeps any output emitted by a previous attempt.
+      const freshMarker = `diagnostics-fresh-${globalThis.crypto.randomUUID().slice(0, 8)}`;
       const selector = `serving.kserve.io/inferenceservice=${model}`;
       waitForDiagnosticPod(project, selector, 1).then((pod) => {
         readDiagnosticLogs(project, pod, true).should('contain', markers.previous);
@@ -58,16 +59,16 @@ describe('Standard KServe deployment Logs', () => {
           .and('not.contain.text', markers.previous);
 
         cy.step('Keep the old snapshot until manual Refresh applies new output');
-        triggerDiagnosticLog(project, pod);
+        triggerDiagnosticLog(project, pod, freshMarker);
         serving.findDeploymentLogRefreshCue().should('be.visible');
         serving
           .findDeploymentLogPane()
           .should('contain.text', markers.current)
-          .and('not.contain.text', markers.fresh);
+          .and('not.contain.text', freshMarker);
         serving.findDeploymentLogRefresh().click();
-        serving.findDeploymentLogPane().should('contain.text', markers.fresh);
+        serving.findDeploymentLogPane().should('contain.text', freshMarker);
         waitForDiagnosticPod(project, selector, 1).its('uid').should('eq', pod.uid);
-        readDiagnosticLogs(project, pod).should('contain', markers.fresh);
+        readDiagnosticLogs(project, pod).should('contain', freshMarker);
 
         cy.step('Read the actual downloaded Current snapshot');
         let filename: string | undefined;
@@ -95,7 +96,7 @@ describe('Standard KServe deployment Logs', () => {
           }
           cy.readFile(`${Cypress.config('downloadsFolder')}/${filename}`)
             .should('contain', markers.current)
-            .and('contain', markers.fresh)
+            .and('contain', freshMarker)
             .and('not.contain', markers.previous)
             .and('not.contain', markers.init);
         });

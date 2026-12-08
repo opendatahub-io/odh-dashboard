@@ -115,8 +115,13 @@ export const waitForDiagnosticPod = (
 export const triggerDiagnosticLog = (
   project: string,
   { name, container }: DiagnosticPod,
-): Cypress.Chainable<Cypress.Exec> =>
-  cy.exec(`oc -n ${project} exec ${name} -c ${container} -- touch /state/emit`);
+  marker: string,
+): Cypress.Chainable<Cypress.Exec> => {
+  if (!/^diagnostics-fresh-[a-f0-9]{8}$/.test(marker)) {
+    throw new Error('Expected a diagnostics log marker with an eight-digit hex suffix');
+  }
+  return cy.exec(`oc -n ${project} exec ${name} -c ${container} -- touch /state/${marker}`);
+};
 
 export const readDiagnosticLogs = (
   project: string,
