@@ -29,9 +29,11 @@ const GlobalPipelineExecutionsRedirect: React.FC = () => {
     (unifiedProjects
       ? workingProjects.some(({ name }) => name === first)
       : projects.some(({ metadata }) => metadata.name === first));
-  // A lone numeric legacy ID is not a namespace or a native Task ID.
+  // MLMD execution ids are int64. A lone non-numeric segment is a project list URL.
   const namespace = isKnownNamespace ? first : undefined;
-  const isDetail = segments.length > 1 || (segments.length === 1 && !isKnownNamespace);
+  const isLegacyExecutionId = !!first && /^[0-9]+$/.test(first);
+  const isDetail =
+    segments.length > 1 || (segments.length === 1 && !isKnownNamespace && isLegacyExecutionId);
   const marker = isDetail ? 'detail' : 'list';
 
   return (

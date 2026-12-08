@@ -85,6 +85,11 @@ describe('GlobalPipelineExecutionsRoutes', () => {
       '/develop-train/pipelines/executions/unknown/289',
       '/develop-train/pipelines/runs?executionRedirect=detail',
     ],
+    ['/executions/unknown-project', '/develop-train/pipelines/runs?executionRedirect=list'],
+    [
+      '/develop-train/pipelines/executions/unknown-project',
+      '/develop-train/pipelines/runs?executionRedirect=list',
+    ],
   ])('should redirect %s to %s without treating an execution ID as a task', (from, to) => {
     renderRedirect(from);
     expect(screen.getByTestId('destination')).toHaveTextContent(to);
