@@ -372,9 +372,11 @@ const handleOAuthLogin = (credentials: UserAuthConfig, targetUrl: string): void 
   cy.get('input[type="submit"], button[type="submit"]').click();
 
   // Wait for redirect back to dashboard
-  const baseUrl = Cypress.config('baseUrl');
-  if (typeof baseUrl !== 'string' || baseUrl.length === 0) {
-    throw new Error('Cypress baseUrl is required to validate the OAuth redirect');
+  const dashboardOrigins = getDashboardOrigins();
+  if (dashboardOrigins.length === 0) {
+    throw new Error(
+      'Cypress baseUrl or ODH_DASHBOARD_CANONICAL_URL is required to validate the OAuth redirect',
+    );
   }
 
   cy.url().should('not.include', '/login/');
@@ -388,14 +390,8 @@ const handleOAuthLogin = (credentials: UserAuthConfig, targetUrl: string): void 
 
   cy.findByRole('banner', { name: 'page masthead' }).should('be.visible');
 
-  const expectedOrigins = [new URL(baseUrl).origin];
-  const canonicalDashboardUrl = Cypress.env('ODH_DASHBOARD_CANONICAL_URL');
-  if (typeof canonicalDashboardUrl === 'string' && canonicalDashboardUrl.length > 0) {
-    expectedOrigins.push(new URL(canonicalDashboardUrl).origin);
-  }
-
   cy.location('origin').should((origin) => {
-    expect(origin, 'OAuth redirect origin').to.be.oneOf(expectedOrigins);
+    expect(origin, 'OAuth redirect origin').to.be.oneOf(dashboardOrigins);
   });
 };
 
