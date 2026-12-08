@@ -135,17 +135,13 @@ if [ "$normalize_status" -ne 0 ]; then
 fi
 
 if [ "$render_status" -ne 0 ]; then
-  # A renderer killed by SIGPIPE means the linter exited before draining
-  # stdin — usually a configuration error, whose failure is the root
-  # cause: fall through to the linter classification below, which fails
-  # closed. Any other renderer failure fails here, whatever the linter
-  # said about the partial stream.
-  if [ "$lint_status" -eq 0 ] ||
-    { [ "$render_status" -ne 141 ] && ! grep -q 'signal: broken pipe' "$render_err"; }; then
-    printf 'kube-linter: ERROR [%s] render failed (exit %s, %s)\n' "$profile" "$render_status" "$entry"
-    tool_log "$render_err"
-    exit 1
+  printf 'kube-linter: ERROR [%s] render failed (exit %s, %s)\n' "$profile" "$render_status" "$entry"
+  tool_log "$render_err"
+  if [ -s "$lint_err" ]; then
+    printf 'kube-linter: lint diagnostics after render failure:\n'
+    tool_log "$lint_err"
   fi
+  exit 1
 fi
 tool_log "$render_err"
 

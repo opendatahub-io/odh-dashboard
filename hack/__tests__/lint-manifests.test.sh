@@ -235,6 +235,8 @@ run_case "advisory findings warn" 0 "WARNING [test-profile] 1 finding(s)" \
   RENDER_MODE=clean LINT_MODE=findings KUBE_LINTER_FAIL_ON_FINDINGS=false
 run_case "partial render fails" 1 "render failed" \
   RENDER_MODE=partial LINT_MODE=clean
+run_case "renderer failure stays fatal in advisory mode" 1 "render failed" \
+  RENDER_MODE=sigpipe LINT_MODE=findings KUBE_LINTER_FAIL_ON_FINDINGS=false
 run_case "empty render fails" 1 "render produced no objects" \
   RENDER_MODE=empty LINT_MODE=no-objects
 run_case "malformed report fails" 1 "missing or invalid lint report" \
