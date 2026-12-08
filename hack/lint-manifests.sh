@@ -219,14 +219,15 @@ if [ -n "$sarif_dir" ]; then
   # failing the same check would merge into a single alert (and a
   # dismissal would apply to both); the primaryLocationLineHash partial
   # fingerprint — the only key Code Scanning consumes, and one the upload
-  # action never overwrites — is built from the result's own rule ID and
-  # object identity to keep them distinct.
+  # action never overwrites — is built from the result's own rule ID, object
+  # identity, and diagnostic message. The message keeps per-container results
+  # distinct when one object violates the same rule more than once.
   jq --arg profile "$profile" --arg entry "$entry" '
     def loc($k): [.locations[0].logicalLocations[]? | select(.kind == $k) | .name] | first // "";
     .runs[0].automationDetails.id = "kube-linter/\($profile)/"
     | .runs[0].results |= ((. // []) | map(
         .partialFingerprints.primaryLocationLineHash =
-          ((.ruleId // "") + ":" + (loc("GVK/Kind") + "/" + loc("Object Namespace") + "/" + loc("Object Name")))
+          ((.ruleId // "") + ":" + (loc("GVK/Kind") + "/" + loc("Object Namespace") + "/" + loc("Object Name")) + ":" + (.message.text // ""))
         | .locations |= ((. // []) | map(.physicalLocation.artifactLocation.uri = $entry))))
   ' "$report" > "$sarif_dir/$profile.sarif" || die "cannot write the SARIF report"
   if [ -n "${GITHUB_OUTPUT:-}" ]; then

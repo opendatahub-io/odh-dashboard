@@ -135,6 +135,7 @@ write_report() {
 }
 
 finding='[{"ruleId":"test-rule","message":{"text":"test finding"},"locations":[{"logicalLocations":[{"kind":"GVK/Kind","name":"ConfigMap"},{"kind":"Object Namespace","name":"fixture"},{"kind":"Object Name","name":"fixture"}]}]}]'
+container_findings='[{"ruleId":"test-rule","message":{"text":"container \"first\" is not set to runAsNonRoot"},"locations":[{"logicalLocations":[{"kind":"GVK/Kind","name":"Deployment"},{"kind":"Object Namespace","name":"fixture"},{"kind":"Object Name","name":"fixture"}]}]},{"ruleId":"test-rule","message":{"text":"container \"second\" is not set to runAsNonRoot"},"locations":[{"logicalLocations":[{"kind":"GVK/Kind","name":"Deployment"},{"kind":"Object Namespace","name":"fixture"},{"kind":"Object Name","name":"fixture"}]}]}]'
 
 case "${LINT_MODE:-clean}" in
   clean)
@@ -147,6 +148,11 @@ case "${LINT_MODE:-clean}" in
   findings)
     write_report false "$finding"
     printf 'Error: found 1 lint errors\n' >&2
+    exit 1
+    ;;
+  container-findings)
+    write_report false "$container_findings"
+    printf 'Error: found 2 lint errors\n' >&2
     exit 1
     ;;
   cel)
@@ -277,13 +283,38 @@ if [ "$status" -eq 0 ] &&
   jq -e --arg entry "$entry" '
     .runs[0].automationDetails.id == "kube-linter/test-profile/"
     and .runs[0].results[0].locations[0].physicalLocation.artifactLocation.uri == $entry
-    and .runs[0].results[0].partialFingerprints.primaryLocationLineHash == "test-rule:ConfigMap/fixture/fixture"
+    and .runs[0].results[0].partialFingerprints.primaryLocationLineHash == "test-rule:ConfigMap/fixture/fixture:test finding"
   ' "$sarif_dir/test-profile.sarif" >/dev/null &&
   grep -qx 'sarif-ready=true' "$github_output"; then
   printf 'ok - SARIF attribution and output marker\n'
   passes=$((passes + 1))
 else
   printf 'not ok - SARIF attribution and output marker: exit %s\n%s\n' "$status" "$output"
+  failures=$((failures + 1))
+fi
+
+: > "$github_output"
+set +e
+output="$(env PATH="$test_path" RENDER_MODE=clean LINT_MODE=container-findings \
+  KUBE_LINTER_FAIL_ON_FINDINGS=false KUBE_LINTER_SARIF_DIR="$sarif_dir" \
+  GITHUB_OUTPUT="$github_output" \
+  bash ./hack/lint-manifests.sh test-profile "$entry" fake-renderer 2>&1)"
+status=$?
+set -e
+if [ "$status" -eq 0 ] &&
+  jq -e --arg entry "$entry" '
+    .runs[0].results | length == 2
+    and ([.[].locations[0].physicalLocation.artifactLocation.uri] | unique == [$entry])
+    and ([.[].partialFingerprints.primaryLocationLineHash] | unique | length == 2)
+    and (.[0].partialFingerprints.primaryLocationLineHash
+      | startswith("test-rule:Deployment/fixture/fixture:") and contains("first"))
+    and (.[1].partialFingerprints.primaryLocationLineHash
+      | startswith("test-rule:Deployment/fixture/fixture:") and contains("second"))
+  ' "$sarif_dir/test-profile.sarif" >/dev/null; then
+  printf 'ok - SARIF fingerprints distinguish per-container results\n'
+  passes=$((passes + 1))
+else
+  printf 'not ok - SARIF fingerprints distinguish per-container results: exit %s\n%s\n' "$status" "$output"
   failures=$((failures + 1))
 fi
 
