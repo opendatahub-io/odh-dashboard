@@ -46,11 +46,18 @@ paths:
                     type: object
                     description: Metadata about the response
                   data:
-                    type: object
-                    properties:
-                      name:
-                        type: string
-                        example: default-namespace
+                    type: array
+                    items:
+                      type: object
+                      required:
+                        - name
+                      properties:
+                        name:
+                          type: string
+                          example: default-namespace
+                        displayName:
+                          type: string
+                          example: Default Namespace
         '500':
           $ref: '#/components/responses/InternalServerError'
       operationId: getNamespaces
