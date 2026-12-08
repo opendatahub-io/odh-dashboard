@@ -24,11 +24,11 @@ const PipelineCoreProjectSelector: React.FC<PipelineCoreProjectSelectorProps> = 
   return (
     <Stack hasGutter>
       {hasDeprecationAlert && (
-        <StackItem>
+        <StackItem data-testid="pipeline-experiment-deprecated-alert-slot">
           <PipelineExperimentDeprecationAlert objectType={objectType} />
         </StackItem>
       )}
-      <StackItem>
+      <StackItem data-testid="pipeline-project-selector">
         <ProjectSelectorNavigator
           getRedirectPath={getRedirectPath}
           queryParamNamespace={queryParamNamespace}

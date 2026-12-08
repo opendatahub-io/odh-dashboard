@@ -13,8 +13,14 @@ import CompareEvaluationsPage from './pages/CompareEvaluationsPage';
 import ChooseCompareBenchmarksPage from './pages/ChooseCompareBenchmarksPage';
 import { evaluationComparePathSegment } from './routeSegments';
 import EvaluationReconfigureLoader from './pages/EvaluationReconfigureLoader';
-import CopySuitePage, { CreateSuitePage, EditSuitePage } from './pages/CopySuitePage';
-import { evaluationEvaluateRoute } from './routes';
+import ManualCollectionEditorPage from './pages/ManualCollectionEditorPage';
+import CreateCollectionChooserPage from './pages/CreateCollectionChooserPage';
+import CreateCollectionFromGoalPage from './pages/CreateCollectionFromGoalPage';
+import {
+  evaluationCreateSuiteRoute,
+  evaluationEvaluateRoute,
+  isGoalCollectionBuilderEnabled,
+} from './routes';
 
 /** `/collections` now lives on the Evaluations page as the Custom collections tab. */
 const LegacyBenchmarkSuitesRedirect: React.FC = () => {
@@ -29,6 +35,11 @@ export const useNavData = (): NavDataItem[] => [
     href: evalHubRootPath,
   },
 ];
+
+const RedirectToCreateCollectionForm: React.FC = () => {
+  const { namespace } = useParams<{ namespace: string }>();
+  return <Navigate to={evaluationCreateSuiteRoute(namespace)} replace />;
+};
 
 const AppRoutes: React.FC = () => (
   <>
@@ -46,6 +57,26 @@ const AppRoutes: React.FC = () => (
         />
         <Route path=":namespace/results/:jobId" element={<EvaluationResultsPage />} />
         <Route
+          path=":namespace/create-suite"
+          element={
+            isGoalCollectionBuilderEnabled() ? (
+              <CreateCollectionChooserPage />
+            ) : (
+              <RedirectToCreateCollectionForm />
+            )
+          }
+        />
+        <Route
+          path=":namespace/create-suite/from-goal"
+          element={
+            isGoalCollectionBuilderEnabled() ? (
+              <CreateCollectionFromGoalPage />
+            ) : (
+              <RedirectToCreateCollectionForm />
+            )
+          }
+        />
+        <Route
           path={`:namespace/${evaluationComparePathSegment}/benchmarks`}
           element={<ChooseCompareBenchmarksPage />}
         />
@@ -53,14 +84,17 @@ const AppRoutes: React.FC = () => (
           path={`:namespace/${evaluationComparePathSegment}`}
           element={<CompareEvaluationsPage />}
         />
-        <Route path=":namespace/create/collections/new" element={<CreateSuitePage />} />
+        <Route
+          path=":namespace/create/collections/new"
+          element={<ManualCollectionEditorPage mode="create" />}
+        />
         <Route
           path=":namespace/create/collections/:collectionId/edit"
-          element={<EditSuitePage />}
+          element={<ManualCollectionEditorPage mode="edit" />}
         />
         <Route
           path=":namespace/create/collections/:collectionId/copy"
-          element={<CopySuitePage />}
+          element={<ManualCollectionEditorPage mode="copy" />}
         />
         <Route path=":namespace/create/start" element={<StartEvaluationRunPage />} />
         <Route path=":namespace/reconfigure/:jobId" element={<EvaluationReconfigureLoader />} />

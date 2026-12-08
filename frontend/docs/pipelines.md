@@ -5,6 +5,13 @@
 - Manage Kubeflow Pipelines (KFP) v2 workflows in a Data Science Project: import definitions, create and schedule runs, inspect DAGs and outputs, compare metrics, and browse MLMD artifacts and executions.
 - Namespace-scoped; requires a ready pipeline server (`DSPipelineKind` CR) before operations are available.
 
+## Keyboard interaction with pipeline graphs
+
+- Tab through task, artifact, and task-group controls in visual reading order. Screen readers announce each control's name and available status.
+- Press Enter or Space on a task or artifact to open its details. Closing the details returns focus to the graph control.
+- For a collapsed task group, use its task-list button to choose a child or view group details. Use the task-group toggle to expand or collapse the group.
+- Focusing a graph control pans it into the visible graph viewport when needed.
+
 ## UI Entry Points
 
 | Nav Item | Route | Feature Flag(s) Required |
@@ -70,4 +77,4 @@
 - **MLMD in dev:** With `DEV_MODE`, [grpc-web-devtools](https://github.com/SafetyCulture/grpc-web-devtools) helps inspect gRPC-web; otherwise network tab is opaque.
 - **DSPipeline spec:** Context checks `spec.dspVersion === 'v2'` for `hasCompatibleVersion`; older spec can warn even if reachable.
 - **Bookmarking:** With the `unifiedProjectSelector` dev flag on, a namespace-less `/develop-train/pipelines/...` resolves to the active project, the one selected in the masthead, so a bookmark without `/:namespace` can open a different project than the one selected when it was saved; a masthead project switch lands on the section base route.
-- **Model Customization (strict loader):** with the `unifiedProjectSelector` flag on, `/ai-hub/model-customization/fine-tune/:namespace` mounts the same loader with `strict`. A strict page keeps its own namespace, so a masthead project switch does not move its route and the form keeps its input; a selection made from the masthead there is reverted to the page's project, since the pipelines provider still writes the preferred project from that namespace.
+- **Model Customization (strict loader):** with the `unifiedProjectSelector` flag on, `/ai-hub/model-customization/fine-tune/:namespace` mounts the same loader with `strict`. A masthead project switch there asks for confirmation first: confirming navigates to the fine-tune route of the selected project and the form remounts with a fresh state for that project, while cancelling leaves the page untouched.

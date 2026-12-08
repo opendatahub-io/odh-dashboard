@@ -5,6 +5,18 @@ import { TableRow } from './components/table';
 import { DashboardCodeEditor } from './components/DashboardCodeEditor';
 import type { UserAuthConfig } from '../types';
 
+/**
+ * Types a partial text fragment into a typeahead filter and commits it. By
+ * default the typed text is committed as a fragment via the "Filter by"
+ * option; pass optionName to select a specific menu option instead.
+ */
+const filterByTypeahead = (toggleTestId: string, text: string, optionName?: string): void => {
+  cy.findByTestId(toggleTestId).click();
+  cy.findByTestId(toggleTestId).find('input').clear();
+  cy.findByTestId(toggleTestId).find('input').type(text);
+  cy.findByRole('option', { name: optionName ?? `Filter by "${text}"` }).click();
+};
+
 // MaaS Wizard Field helpers for the model deployment wizard
 class MaaSWizardField {
   findProjectMembersRadio() {
@@ -696,8 +708,24 @@ class SubscriptionsPage {
     return cy.findByTestId('app-page-description');
   }
 
-  findFilterInput(): Cypress.Chainable<JQuery<HTMLElement>> {
-    return cy.findByTestId('subscriptions-subscription-filter-input');
+  /** Model is the default filter category; select it explicitly for clarity after filtering others. */
+  selectFilterCategory(
+    category: 'model' | 'group' | 'subscription',
+    testIdPrefix = 'subscriptions',
+  ): void {
+    cy.findByTestId(`${testIdPrefix}-table-toolbar-dropdown`).click();
+    cy.findByTestId(`${testIdPrefix}-table-toolbar-option-${category}`).click();
+  }
+
+  /** Commits a partial text fragment (or a specific option) in a typeahead filter. */
+  filterByTypeahead(
+    category: 'model' | 'group' | 'subscription',
+    text: string,
+    optionName?: string,
+    testIdPrefix = 'subscriptions',
+  ): void {
+    this.selectFilterCategory(category, testIdPrefix);
+    filterByTypeahead(`${testIdPrefix}-${category}-filter-toggle`, text, optionName);
   }
 
   findFilterResetButton(): Cypress.Chainable<JQuery<HTMLElement>> {
@@ -974,8 +1002,15 @@ class CreateSubscriptionPage {
     return cy.findByTestId('cancel-subscription-button');
   }
 
+  findModelActionsMenu(index: number): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findModelsTable().findByTestId(`model-actions-${index}`);
+  }
+
   addTokenRateLimit(index: number): void {
-    this.findModelsTable().findByTestId(`add-token-limit-${index}`).click();
+    this.findModelsTable()
+      .find(`[data-testid="edit-token-limits-${index}"], [data-testid="add-token-limit-${index}"]`)
+      .click();
+    editRateLimitsModal.findCustomModeRadio().check();
   }
 
   findTokenLimitRequiredError(index: number): Cypress.Chainable<JQuery<HTMLElement>> {
@@ -1104,6 +1139,10 @@ class EditRateLimitsModal extends Modal {
 
   find(): Cypress.Chainable<JQuery<HTMLElement>> {
     return cy.findByRole('dialog', { name: /Edit subscription token limits/ });
+  }
+
+  findCustomModeRadio(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.find().findByTestId('custom-rate-limits');
   }
 
   findCountInput(index: number): Cypress.Chainable<JQuery<HTMLElement>> {
@@ -1427,8 +1466,20 @@ class AuthPoliciesPage {
     return cy.findByTestId('empty-auth-policies-page');
   }
 
-  findKeywordFilterInput(): Cypress.Chainable<JQuery<HTMLElement>> {
-    return cy.findByTestId('auth-policies-filter-name-input');
+  /** Model is the default filter category; select it explicitly for clarity after filtering others. */
+  selectFilterCategory(category: 'model' | 'group' | 'policy'): void {
+    cy.findByTestId('auth-policies-table-toolbar-dropdown').click();
+    cy.findByTestId(`auth-policies-table-toolbar-option-${category}`).click();
+  }
+
+  /** Commits a partial text fragment (or a specific option) in a typeahead filter. */
+  filterByTypeahead(
+    category: 'model' | 'group' | 'policy',
+    text: string,
+    optionName?: string,
+  ): void {
+    this.selectFilterCategory(category);
+    filterByTypeahead(`auth-policies-${category}-filter-toggle`, text, optionName);
   }
 
   clearAllFilters(): void {
@@ -1644,12 +1695,12 @@ class SubscriptionsTab {
     return cy.findByTestId('subscriptions-toolbar');
   }
 
-  findSearchInput(): Cypress.Chainable<JQuery<HTMLElement>> {
-    return cy.findByTestId('subscriptions-search-input');
+  findSearchInput(): Cypress.Chainable<JQuery<HTMLInputElement>> {
+    return cy.findByTestId('subscriptions-search-input').find('input');
   }
 
   clearSearch(): void {
-    this.findSearchInput().find('button[aria-label="Reset"]').click();
+    cy.findByTestId('subscriptions-search-input').find('button[aria-label="Reset"]').click();
   }
 
   findSortBySubscriptionButton(): Cypress.Chainable<JQuery<HTMLElement>> {
@@ -1955,8 +2006,22 @@ class OverviewTabPage {
     return cy.findByRole('menuitem', { name });
   }
 
-  findFilterInput(name: string): Cypress.Chainable<JQuery<HTMLElement>> {
-    return cy.findByTestId(`overview-${name}-name-filter-input`);
+  /** Commits a partial text fragment (or a specific option) in a typeahead filter. */
+  filterByTypeahead(
+    name: 'model' | 'project' | 'group' | 'subscription' | 'policy',
+    text: string,
+    optionName?: string,
+  ): void {
+    const filterKeys: Record<string, string> = {
+      model: 'modelName',
+      project: 'project',
+      group: 'groupName',
+      subscription: 'subscriptionName',
+      policy: 'authPolicyName',
+    };
+    this.findFilterDropdownButton().click();
+    this.findFilterDropdownItem(filterKeys[name]).click();
+    filterByTypeahead(`overview-${name}-name-filter-toggle`, text, optionName);
   }
 
   findFilterDropdownButton(): Cypress.Chainable<JQuery<HTMLElement>> {

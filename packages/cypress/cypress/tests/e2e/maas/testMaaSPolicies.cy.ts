@@ -207,7 +207,7 @@ describe('An admin can manage MaaS authorization policies and control model acce
       policyPage.findSubmitButton().click();
 
       cy.step('Verify the authorization policy is updated');
-      authPoliciesPage.findKeywordFilterInput().type(policiesUpdatedName);
+      authPoliciesPage.filterByTypeahead('policy', policiesUpdatedName, policiesUpdatedName);
       authPoliciesPage.findRows().should('have.length', 1);
       policyRow = authPoliciesPage.getRow(policiesUpdatedName);
       policyRow.findTitleButton().should('contain.text', policiesUpdatedName);
@@ -262,11 +262,10 @@ describe('An admin can manage MaaS authorization policies and control model acce
       createSubscriptionPage.addTokenRateLimit(0);
       editRateLimitsModal.shouldBeOpen();
       editRateLimitsModal.findCountInput(0).clear();
-      editRateLimitsModal.findCountInput(0).type(tokenRateLimit.limit.toString());
+      editRateLimitsModal.findCountInput(0).type(tokenRateLimit.limit.replace(/,/g, ''));
       editRateLimitsModal.findTimeInput(0).clear();
-      editRateLimitsModal.findTimeInput(0).type(tokenRateLimit.window.toString());
-      editRateLimitsModal.findUnitDropdown(0).click();
-      cy.findByText(tokenRateLimit.unit).should('be.visible').click();
+      editRateLimitsModal.findTimeInput(0).type(tokenRateLimit.window.replace(/,/g, ''));
+      editRateLimitsModal.selectUnit(0, tokenRateLimit.unit);
       editRateLimitsModal.findSaveButton().click();
 
       // Verify the auth policy checkbox is checked by default
@@ -283,7 +282,7 @@ describe('An admin can manage MaaS authorization policies and control model acce
 
       cy.step('Verify the policy is visible in policies page');
       authPoliciesPage.visit();
-      authPoliciesPage.findKeywordFilterInput().type(subscriptionName);
+      authPoliciesPage.filterByTypeahead('policy', subscriptionName);
       authPoliciesPage.getFirstRowPolicyName().as('subscriptionPolicyName');
       policiesDescription = `Auth policy created for subscription "${subscriptionName}"`;
 
@@ -380,7 +379,11 @@ describe('An admin can manage MaaS authorization policies and control model acce
           cy.then(() => {
             cy.step(' Remove group from the policy');
             authPoliciesPage.visit();
-            authPoliciesPage.findKeywordFilterInput().type(subscriptionPolicyName);
+            authPoliciesPage.filterByTypeahead(
+              'policy',
+              subscriptionPolicyName,
+              subscriptionPolicyName,
+            );
             authPoliciesPage.findRows().should('have.length', 1);
             const editPolicyRow = authPoliciesPage.getRow(subscriptionPolicyName);
             editPolicyRow.findActionsToggle().click();

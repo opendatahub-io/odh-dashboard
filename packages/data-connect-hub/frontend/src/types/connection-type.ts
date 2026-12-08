@@ -11,6 +11,8 @@ export type ConnectionTypeCredentialField = {
   type: string;
   enum_values?: ConnectionTypeEnumValue[] | null;
   default_value?: string | null;
+  sensitive?: boolean;
+  multiple?: boolean;
 };
 
 export type ConnectionType = {

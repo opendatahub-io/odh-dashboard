@@ -150,7 +150,7 @@ describe('deriveModelGroups', () => {
           display_name: 'Granite 3 8B',
           source: 'internal',
           description: 'A granite model',
-          token_rate_limits: [{ limit: 2000, window: '1d' }],
+          unlimited: true,
         },
       ],
     },
@@ -162,10 +162,23 @@ describe('deriveModelGroups', () => {
     expect(groups).toHaveLength(2);
   });
 
-  it('should aggregate subscriptions under the same model', () => {
+  it('should keep token limits per subscription when grouping by model', () => {
     const groups = deriveModelGroups(mockSubscriptions);
     const graniteGroup = groups.find((g) => g.name === 'granite-3-8b');
-    expect(graniteGroup?.subscriptions).toHaveLength(2);
+    expect(graniteGroup?.subscriptions).toEqual([
+      {
+        subscriptionIdHeader: 'sub-1',
+        displayName: 'Subscription One',
+        keyCount: 2,
+        tokenRateLimits: [{ limit: 1000, window: '1h' }],
+      },
+      {
+        subscriptionIdHeader: 'sub-2',
+        displayName: 'Subscription Two',
+        keyCount: 1,
+        unlimited: true,
+      },
+    ]);
   });
 
   it('should populate model metadata from the first occurrence', () => {

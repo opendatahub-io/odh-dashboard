@@ -38,7 +38,7 @@ import {
 } from '~/app/utilities/evaluationUtils';
 import {
   evaluationCopySuiteRoute,
-  evaluationCreateSuiteRoute,
+  evaluationCreateCollectionEntryRoute,
   evaluationEditSuiteRoute,
   evaluationEvaluateNavigationState,
   evaluationGalleryNavigationState,
@@ -48,6 +48,7 @@ import { useEvaluationJobs } from '~/app/hooks/useEvaluationJobs';
 import useEvalHubHealth from '~/app/hooks/useEvalHubHealth';
 import { useHardwareProfiles } from '~/app/hooks/useHardwareProfiles';
 import { useCollectionNameMap } from '~/app/hooks/useCollectionNameMap';
+import { useCanCreateCollections } from '~/app/hooks/collections';
 import useUser from '~/app/hooks/useUser';
 import EvalHubHeader from '~/app/components/EvalHubHeader';
 import EvalHubProjectSelector from '~/app/components/EvalHubProjectSelector';
@@ -70,7 +71,6 @@ import {
   EVAL_HUB_EVENTS,
   type EvalHubCollectionSurface,
 } from '~/app/tracking/evalhubTrackingConstants';
-import { useCanImportCollections } from '~/app/hooks/collections';
 import CustomCollectionsTab from './CustomCollectionsTab';
 import GalleryTab from './GalleryTab';
 import IndividualBenchmarksTab from './IndividualBenchmarksTab';
@@ -106,20 +106,20 @@ const EvaluationsPage: React.FC = () => {
   const isPollingEnabled = usePageVisibility();
 
   const { isHealthy, loaded: healthLoaded, error: healthError } = useEvalHubHealth(namespace);
-
-  const [isImportOpen, setIsImportOpen] = React.useState(false);
-  const canImportQuery = useCanImportCollections(namespace ?? '');
-  // Import is enabled only on an explicit allowed result: it stays disabled
-  // while the check is pending or has failed, so limited-access users are
+  // Create and Import are enabled only on an explicit allowed result: they stay
+  // disabled while the check is pending or has failed, so limited-access users are
   // never offered a creation flow the upstream authorization rejects.
   // isError also covers a failed refetch, where React Query keeps the last
   // (possibly allowed) result.
-  const canImport = canImportQuery.data === true && !canImportQuery.isError;
-  const importDisabledTooltip = canImportQuery.isPending
+  const createAccessQuery = useCanCreateCollections(namespace ?? '');
+  const canCreateCollection = createAccessQuery.data === true && !createAccessQuery.isError;
+  const createPermissionTooltip = createAccessQuery.isPending
     ? 'Checking permission to create collections in this project...'
-    : canImportQuery.isError
+    : createAccessQuery.isError
       ? 'Unable to verify permission to create collections in this project'
       : 'You do not have permission to create collections in this project';
+
+  const [isImportOpen, setIsImportOpen] = React.useState(false);
   const isGalleryTab = activeTab === GALLERY_TAB;
   const headerSurface: EvalHubCollectionSurface = isGalleryTab
     ? 'collection_gallery'
@@ -293,7 +293,7 @@ const EvaluationsPage: React.FC = () => {
 
   const handleCreateCollection = React.useCallback(() => {
     trackEvalHubEvent(EVAL_HUB_EVENTS.COLLECTION_CREATE_OPENED, { surface: headerSurface });
-    navigate(evaluationCreateSuiteRoute(namespace), {
+    navigate(evaluationCreateCollectionEntryRoute(namespace), {
       state: isGalleryTab ? evaluationGalleryNavigationState : evaluationEvaluateNavigationState,
     });
   }, [trackEvalHubEvent, navigate, namespace, headerSurface, isGalleryTab]);
@@ -439,7 +439,7 @@ const EvaluationsPage: React.FC = () => {
                 headerAction={
                   showHeaderActions ? (
                     <Flex alignItems={{ default: 'alignItemsCenter' }} gap={{ default: 'gapSm' }}>
-                      {canImport ? (
+                      {canCreateCollection ? (
                         <Button
                           variant="secondary"
                           onClick={() => setIsImportOpen(true)}
@@ -448,7 +448,7 @@ const EvaluationsPage: React.FC = () => {
                           Import collection
                         </Button>
                       ) : (
-                        <Tooltip content={importDisabledTooltip}>
+                        <Tooltip content={createPermissionTooltip}>
                           {/* Span wrapper: hover events do not fire on a disabled button;
                               tabIndex keeps the tooltip reachable by keyboard. */}
                           {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- focus proxy for the disabled button so keyboard users can reach the tooltip */}
@@ -463,19 +463,23 @@ const EvaluationsPage: React.FC = () => {
                           </span>
                         </Tooltip>
                       )}
-                      {canImport ? (
+                      {canCreateCollection ? (
                         <Button
                           variant="primary"
                           onClick={handleCreateCollection}
-                          data-testid="create-suite-button"
+                          data-testid="create-suite-header-button"
                         >
                           Create collection
                         </Button>
                       ) : (
-                        <Tooltip content={importDisabledTooltip}>
+                        <Tooltip content={createPermissionTooltip}>
                           {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- focus proxy for the disabled button so keyboard users can reach the tooltip */}
                           <span tabIndex={0}>
-                            <Button variant="primary" isDisabled data-testid="create-suite-button">
+                            <Button
+                              variant="primary"
+                              isDisabled
+                              data-testid="create-suite-header-button"
+                            >
                               Create collection
                             </Button>
                           </span>
@@ -611,10 +615,10 @@ const EvaluationsPage: React.FC = () => {
                           onViewGallery={handleViewGallery}
                           onCreateCollection={handleCreateCollection}
                           onImportCollection={() => setIsImportOpen(true)}
-                          isImportDisabled={!canImport}
-                          importDisabledTooltip={importDisabledTooltip}
-                          isCreateDisabled={!canImport}
-                          createDisabledTooltip={importDisabledTooltip}
+                          isImportDisabled={!canCreateCollection}
+                          importDisabledTooltip={createPermissionTooltip}
+                          isCreateDisabled={!canCreateCollection}
+                          createDisabledTooltip={createPermissionTooltip}
                         />
                       }
                       onSelectCollection={handleSelectCollection}
@@ -681,10 +685,10 @@ const EvaluationsPage: React.FC = () => {
                             onViewGallery={handleViewGallery}
                             onCreateCollection={handleCreateCollection}
                             onImportCollection={() => setIsImportOpen(true)}
-                            isImportDisabled={!canImport}
-                            importDisabledTooltip={importDisabledTooltip}
-                            isCreateDisabled={!canImport}
-                            createDisabledTooltip={importDisabledTooltip}
+                            isImportDisabled={!canCreateCollection}
+                            importDisabledTooltip={createPermissionTooltip}
+                            isCreateDisabled={!canCreateCollection}
+                            createDisabledTooltip={createPermissionTooltip}
                           />
                         ) : (
                           <EvaluationsTable

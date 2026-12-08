@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  Alert,
   Button,
   Content,
   ContentVariants,
@@ -46,7 +47,16 @@ import { ClusterQueueModel } from '@odh-dashboard/k8s-core/api/models';
 import { ProjectsContext } from '@odh-dashboard/ui-core/context/ProjectsContext';
 import { TrackingOutcome } from '@odh-dashboard/analytics/types';
 import { KUEUE_QUEUE_LABEL } from '@odh-dashboard/k8s-core/kueue/workloadStatus';
-import { KUEUE_STATUSES_OVERRIDE_MODEL_DEPLOYMENT } from '@odh-dashboard/k8s-core/kueue/types';
+import {
+  KueueWorkloadStatus,
+  KUEUE_STATUSES_OVERRIDE_MODEL_DEPLOYMENT,
+} from '@odh-dashboard/k8s-core/kueue/types';
+import {
+  appendModelDeploymentPodAdmissionSuffix,
+  formatQueuePosition,
+  getHumanReadableKueueMessage,
+  getQueuePosition,
+} from '@odh-dashboard/k8s-core/kueue/messageUtils';
 import {
   ModelStatusIcon,
   getDeploymentStatusSubtitleColor,
@@ -54,7 +64,9 @@ import {
 import { ModelDeploymentState } from '@odh-dashboard/model-serving/shared';
 import DeploymentResourcesTab from './DeploymentResourcesTab';
 import DeploymentEventsTabContainer from './events/DeploymentEventsTabContainer';
+import DeploymentLogsTab from './logs/DeploymentLogsTab';
 import { isModelServingEventsDiscovery } from '../../../extension-points';
+import { isModelDeploymentStarting } from '../../shared/components/ModelStatusIcon';
 import {
   DeploymentTrackingEvent,
   fireDeploymentStatusEvent,
@@ -218,6 +230,7 @@ const ConditionsProgressStepper: React.FC<{
 const PROGRESS_TAB = 'progress';
 const RESOURCES_TAB = 'resources';
 const EVENTS_TAB = 'events';
+const LOGS_TAB = 'logs';
 
 const DeploymentProgressDisclaimer: React.FC = () => (
   <HelperText data-testid="deployment-status-progress-disclaimer">
@@ -231,19 +244,60 @@ const DeploymentProgressDisclaimer: React.FC = () => (
   </HelperText>
 );
 
+const DeploymentKueueAlert: React.FC<{
+  deploymentStatus?: DeploymentStatus | null;
+  localQueueName?: string;
+}> = ({ deploymentStatus, localQueueName }) => {
+  const kueueStatus = deploymentStatus?.kueueStatus;
+  if (
+    !kueueStatus ||
+    deploymentStatus.stoppedStates?.isStopped ||
+    deploymentStatus.stoppedStates?.isStopping ||
+    (kueueStatus.status !== KueueWorkloadStatus.Queued &&
+      kueueStatus.status !== KueueWorkloadStatus.Admitted) ||
+    (kueueStatus.status === KueueWorkloadStatus.Admitted &&
+      !isModelDeploymentStarting(deploymentStatus.state, deploymentStatus.stoppedStates))
+  ) {
+    return null;
+  }
+
+  const { status, message, queueName } = kueueStatus;
+  const title = appendModelDeploymentPodAdmissionSuffix(
+    status === KueueWorkloadStatus.Admitted
+      ? 'Kueue has admitted this job, looking for available resources to start.'
+      : `Queued: ${getHumanReadableKueueMessage(status, message, queueName ?? localQueueName)}`,
+    kueueStatus,
+  );
+  const queuePosition = getQueuePosition(kueueStatus);
+
+  return (
+    <StackItem>
+      <Alert variant="info" isInline title={title} data-testid="deployment-status-kueue-alert">
+        {queuePosition && formatQueuePosition(queuePosition.position, queuePosition.queue)}
+      </Alert>
+    </StackItem>
+  );
+};
+
 const DeploymentProgressTab: React.FC<{
   conditions: DeploymentCondition[];
   deploymentStatus?: DeploymentStatus | null;
-}> = ({ conditions, deploymentStatus }) => (
-  <Stack hasGutter>
-    <StackItem>
-      <DeploymentProgressDisclaimer />
-    </StackItem>
-    <StackItem>
-      <ConditionsProgressStepper conditions={conditions} deploymentStatus={deploymentStatus} />
-    </StackItem>
-  </Stack>
-);
+}> = ({ conditions, deploymentStatus }) =>
+  deploymentStatus?.state === ModelDeploymentState.DELETING ? (
+    <Content component={ContentVariants.p} data-testid="deployment-deletion-progress">
+      {deploymentStatus.message ||
+        'Waiting for serving controllers to finish deleting this deployment.'}
+    </Content>
+  ) : (
+    <Stack hasGutter>
+      <StackItem>
+        <DeploymentProgressDisclaimer />
+      </StackItem>
+      <StackItem>
+        <ConditionsProgressStepper conditions={conditions} deploymentStatus={deploymentStatus} />
+      </StackItem>
+    </Stack>
+  );
 
 const DeploymentStatusModal: React.FC<DeploymentStatusModalProps> = ({
   deployment,
@@ -272,7 +326,16 @@ const DeploymentStatusModal: React.FC<DeploymentStatusModalProps> = ({
     isKueueFeatureEnabled && isProjectKueueEnabled && canViewClusterQueue,
   );
 
+  const showLogsTab = deployment.podDiscovery !== undefined;
+  const logsIdentity = JSON.stringify([
+    deployment.modelServingPlatformId,
+    namespace,
+    deployment.model.metadata.name,
+    deployment.model.metadata.uid,
+  ]);
   const [activeTab, setActiveTab] = React.useState<string>(PROGRESS_TAB);
+  const logsVisible = showLogsTab && activeTab === LOGS_TAB;
+  const [logsExpanded, setLogsExpanded] = React.useState(false);
   const eventDiscovery = useExtensions(isModelServingEventsDiscovery).find(
     ({ properties }) => properties.platform === deployment.modelServingPlatformId,
   )?.properties;
@@ -319,15 +382,19 @@ const DeploymentStatusModal: React.FC<DeploymentStatusModalProps> = ({
   );
 
   React.useEffect(() => {
-    if (!showResourcesTab && activeTab === RESOURCES_TAB) {
+    if (
+      (!showResourcesTab && activeTab === RESOURCES_TAB) ||
+      (!showLogsTab && activeTab === LOGS_TAB)
+    ) {
       setActiveTab(PROGRESS_TAB);
     }
-  }, [showResourcesTab, activeTab]);
+  }, [showResourcesTab, showLogsTab, activeTab]);
 
   return (
     <Modal
       appendTo={document.body}
-      variant={ModalVariant.medium}
+      variant={logsVisible ? ModalVariant.large : ModalVariant.medium}
+      width={logsVisible && logsExpanded ? '94vw' : undefined}
       isOpen
       onClose={() => {
         trackModalAction('close');
@@ -346,7 +413,7 @@ const DeploymentStatusModal: React.FC<DeploymentStatusModalProps> = ({
                 stoppedStates={deployment.status?.stoppedStates}
                 kueueStatus={deployment.status?.kueueStatus}
                 isCompact
-                variant="outline"
+                variant="filled"
               />
             </FlexItem>
           </Flex>
@@ -354,6 +421,10 @@ const DeploymentStatusModal: React.FC<DeploymentStatusModalProps> = ({
       />
       <ModalBody>
         <Stack hasGutter>
+          <DeploymentKueueAlert
+            deploymentStatus={deployment.status}
+            localQueueName={localQueueName}
+          />
           <StackItem>
             <Tabs
               activeKey={activeTab}
@@ -380,14 +451,22 @@ const DeploymentStatusModal: React.FC<DeploymentStatusModalProps> = ({
                   id={eventsTabId}
                   tabContentId={eventsPanelId}
                   eventKey={EVENTS_TAB}
-                  title={<TabTitleText>Events log</TabTitleText>}
+                  title={<TabTitleText>Events</TabTitleText>}
                   data-testid="deployment-status-events-tab"
                 />
               )}
+              {showLogsTab && <Tab eventKey={LOGS_TAB} title={<TabTitleText>Logs</TabTitleText>} />}
             </Tabs>
           </StackItem>
           <StackItem hidden={eventsVisible}>
-            {showResourcesTab && activeTab === RESOURCES_TAB && namespace ? (
+            {logsVisible ? (
+              <DeploymentLogsTab
+                key={logsIdentity}
+                deployment={deployment}
+                isExpanded={logsExpanded}
+                onToggleExpand={() => setLogsExpanded((expanded) => !expanded)}
+              />
+            ) : showResourcesTab && activeTab === RESOURCES_TAB && namespace ? (
               <DeploymentResourcesTab
                 localQueueName={localQueueName}
                 namespace={namespace}

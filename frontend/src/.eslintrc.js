@@ -73,6 +73,15 @@ module.exports = require('@odh-dashboard/eslint-config')
     },
     overrides: [
       {
+        // Host-owned analytics delivery, legacy wrappers, and CSP reporting readiness.
+        files: [
+          '**/concepts/analyticsTracking/**/*.{ts,tsx}',
+          '**/HostApiProvider.tracking.spec.tsx',
+          'concepts/csp/{cspViolations.ts,__tests__/cspViolations.spec.ts}',
+        ],
+        rules: { '@odh-dashboard/no-direct-analytics': 'off' },
+      },
+      {
         files: ['./components/modals/ContentModal.tsx'],
         rules: {
           '@odh-dashboard/no-restricted-imports': 'off',

@@ -16,12 +16,13 @@ const mockDeployment = (annotations?: Record<string, string>): Deployment => ({
 });
 
 describe('applyModelCapabilities', () => {
-  it('should set the model capabilities annotation as a JSON string array', () => {
+  it('should store canonical and custom capabilities verbatim in the annotation', () => {
     const deployment = mockDeployment();
-    const result = applyModelCapabilities(deployment, ['Vision', 'Transcription']);
+    const capabilities = ['vision', 'audio-transcription', '  Custom Capability  '];
+    const result = applyModelCapabilities(deployment, capabilities);
 
     expect(result.model.metadata.annotations?.[MODEL_CAPABILITIES_ANNOTATION]).toBe(
-      JSON.stringify(['Vision', 'Transcription']),
+      JSON.stringify(capabilities),
     );
   });
 
@@ -36,29 +37,30 @@ describe('applyModelCapabilities', () => {
 
   it('should initialize annotations when missing', () => {
     const deployment = mockDeployment();
-    const result = applyModelCapabilities(deployment, ['Vision']);
+    const result = applyModelCapabilities(deployment, ['vision']);
 
     expect(result.model.metadata.annotations).toBeDefined();
     expect(result.model.metadata.annotations?.[MODEL_CAPABILITIES_ANNOTATION]).toBe(
-      JSON.stringify(['Vision']),
+      JSON.stringify(['vision']),
     );
   });
 
   it('should not mutate the original deployment', () => {
     const deployment = mockDeployment();
-    applyModelCapabilities(deployment, ['Vision']);
+    applyModelCapabilities(deployment, ['vision']);
 
     expect(deployment.model.metadata.annotations).toBeUndefined();
   });
 });
 
 describe('extractModelCapabilities', () => {
-  it('should return parsed capabilities from the annotation', () => {
+  it('should read legacy and custom capabilities verbatim from the annotation', () => {
+    const capabilities = ['Vision', 'Transcription', '  Custom Capability  '];
     const deployment = mockDeployment({
-      [MODEL_CAPABILITIES_ANNOTATION]: JSON.stringify(['Vision', 'Custom']),
+      [MODEL_CAPABILITIES_ANNOTATION]: JSON.stringify(capabilities),
     });
 
-    expect(extractModelCapabilities(deployment)).toEqual(['Vision', 'Custom']);
+    expect(extractModelCapabilities(deployment)).toEqual(capabilities);
   });
 
   it('should return undefined when annotation is missing', () => {

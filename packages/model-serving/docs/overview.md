@@ -4,6 +4,7 @@
 
 - `@odh-dashboard/model-serving` is the Model Serving UI for ODH Dashboard: serving runtimes, deploy wizard, inference endpoints, and deployment status across projects.
 - Replaces deprecated `frontend/src/pages/modelServing/`.
+- While Kubernetes is deleting a deployment, the status modal shows deletion progress and the deployment row hides endpoints and disables lifecycle actions.
 
 ## Design Intent
 
@@ -166,6 +167,14 @@ wizard support until those host integrations are implemented and verified.
 | Zero imports from `@odh-dashboard/model-registry` | Clean |
 | Standalone MF build | Working (`remoteEntry.js` + `mf-manifest.json` produced) |
 | Host removal without breaking other packages | Not yet achieved — `frontend/src/` has legacy imports (hybrid mode) |
+
+## Container Logs
+
+The deployment status modal uses the serving platform's existing project Pod watch (`Deployment.podDiscovery`) to offer model-associated Pods without another Pod watch. The **Logs** tab checks namespaced `get pods/log` access and fetches a bounded snapshot for the selected Pod and regular or init container through the Kubernetes proxy.
+
+- With a loaded **Current** snapshot, the open tab checks for fresher output at the Dashboard's configured polling interval (30 seconds by default). When new output is available, it highlights **Refresh** without replacing the displayed snapshot. Use **Refresh** to apply the latest output or fetch on demand. **Previous** remains manual-only.
+- **Download snapshot** saves the displayed text without another request. **Expand logs** enlarges the modal and log viewport; **Collapse logs** restores the default Logs size.
+- The tab does not stream logs or retrieve logs from deleted Pods.
 
 ## Known Issues / Gotchas
 

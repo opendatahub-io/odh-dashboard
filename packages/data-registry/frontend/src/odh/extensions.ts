@@ -1,5 +1,6 @@
 import type { Extension } from '@openshift/dynamic-plugin-sdk';
 import { SupportedArea } from '@odh-dashboard/plugin-core/areas';
+import { DATA_REGISTRY_DESCRIPTION } from '~/app/utilities/const';
 
 const PLUGIN_DATA_REGISTRY = 'plugin-data-registry';
 
@@ -20,8 +21,7 @@ const extensions: Extension[] = [
     properties: {
       id: 'data-tab-page',
       title: 'Data',
-      description:
-        'View and manage this project’s data assets. Data assets are metadata records that help users discover and understand external data. They store information like location, format, and schema, but not the data itself.',
+      description: DATA_REGISTRY_DESCRIPTION,
       href: '/ai-hub/data',
       path: '/ai-hub/data/*',
       group: '4_data',

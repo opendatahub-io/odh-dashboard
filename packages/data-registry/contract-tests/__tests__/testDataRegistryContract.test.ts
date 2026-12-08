@@ -247,6 +247,37 @@ describe('Data Registry BFF Contract Tests', () => {
     );
   });
 
+  describe('Registry access', () => {
+    it('should return the caller create, patch, and delete decisions', async () => {
+      const result = await apiClient.get<{
+        data: { create: boolean; patch: boolean; delete: boolean };
+      }>('/api/v1/registry-access?namespace=test-project');
+      expect(result).toMatchContract(bffSchema, {
+        ref: '#/components/responses/RegistryAccessResponse/content/application~1json/schema',
+        status: 200,
+      });
+      if (result.success) {
+        expect(result.response.data).toEqual({
+          data: { create: true, patch: true, delete: true },
+        });
+      }
+    });
+
+    it('should reject an invalid project namespace', async () => {
+      const result = await apiClient.get('/api/v1/registry-access?namespace=Invalid_Project');
+      expect(result.success).toBe(false);
+      if (!result.success) {
+        expect({ status: result.error.status, data: result.error.data }).toMatchContract(
+          bffSchema,
+          {
+            ref: '#/components/responses/BadRequest/content/application~1json/schema',
+            status: 400,
+          },
+        );
+      }
+    });
+  });
+
   describe('Data Registry Proxy Routes - Upstream Unavailable', () => {
     it('should return 503 for get config when upstream is unavailable', async () => {
       const result = await apiClient.get('/api/v1/config');

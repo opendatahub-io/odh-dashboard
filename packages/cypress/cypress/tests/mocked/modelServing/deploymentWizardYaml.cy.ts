@@ -18,6 +18,7 @@ import { SecretModel } from '@odh-dashboard/k8s-core/api/models';
 import { mockSelfSubjectAccessReview } from '@odh-dashboard/internal/__mocks__/mockSelfSubjectAccessReview';
 import { asProductAdminUser } from '../../../utils/mockUsers';
 import { ModelLocationSelectOption, ModelTypeLabel } from '../../../utils/modelServingConstants';
+import { shouldUseBundledMonaco } from '../../../utils/monacoUtils';
 import {
   modelServingGlobal,
   modelServingWizard,
@@ -524,15 +525,72 @@ describe('Deployment wizard YAML view', () => {
     });
   });
 
-  it('keeps Next disabled when a YAML edit gives a form field the wrong type', () => {
+  it('drops a form field with the wrong type when forcing continue to the form', () => {
     setupWizardWithFormData();
     modelServingWizard.yaml.findYAMLViewerToggle('YAML').click();
 
     editYaml((yaml) => setReplicasOnYaml(yaml, '"abc"'), 'replicas: "abc"');
 
     modelServingWizard.yaml.findYAMLViewerToggle('Form').click();
-    modelServingWizard.findNumReplicasInput().should('exist');
-    modelServingWizard.findNextButton().should('be.disabled');
+    modelServingWizard.yaml
+      .findYamlErrorsModal()
+      .should('contain.text', 'spec.replicas will be dropped: Expected number, received string');
+    modelServingWizard.yaml.findForceContinueToFormButton().click();
+    // The dropped replicas fall back to the form default
+    modelServingWizard.findNumReplicasInputField().should('have.value', '1');
+    modelServingWizard.findNextButton().should('be.enabled');
+  });
+
+  it('does not deploy YAML with a field of the wrong type, and says what is wrong with it', () => {
+    setupWizardWithFormData();
+    modelServingWizard.yaml.findYAMLViewerToggle('YAML').click();
+
+    editYaml((yaml) => setReplicasOnYaml(yaml, '"abc"'), 'replicas: "abc"');
+
+    modelServingWizard.findDeployButton().click();
+    // Nothing is dropped on submit: the YAML is refused as written
+    modelServingWizard
+      .findErrorMessageAlert()
+      .should('contain.text', 'spec.replicas: Expected number, received string')
+      .and('not.contain.text', 'will be dropped');
+    cy.get('@createLLMInferenceService.all').should('have.length', 0);
+  });
+
+  it('keeps the schema-aware YAML editor mounted for typed YAML edits', () => {
+    setupWizardWithFormData();
+    modelServingWizard.yaml.findYAMLViewerToggle('YAML').click();
+
+    shouldUseBundledMonaco();
+
+    const editor = modelServingWizard.yaml.findYAMLCodeEditor();
+    editor.waitForReady();
+    editor.shouldContainTextInModel('apiVersion: serving.kserve.io/v1alpha2');
+
+    editYamlResource((resource) => withSpec(resource, { replicas: 'abc' }), 'replicas: abc');
+    editor.shouldContainTextInModel('replicas: abc');
+  });
+
+  it('updates the YAML model when switching between deployment kinds', () => {
+    setupWizardWithFormData();
+    modelServingWizard.yaml.findYAMLViewerToggle('YAML').click();
+
+    const editor = modelServingWizard.yaml.findYAMLCodeEditor();
+    editor.waitForReady();
+
+    editYaml(
+      (yaml) =>
+        yaml
+          .replace(
+            'apiVersion: serving.kserve.io/v1alpha2',
+            'apiVersion: serving.kserve.io/v1beta1',
+          )
+          .replace('kind: LLMInferenceService', 'kind: InferenceService')
+          .replace(/^spec:[\s\S]*$/m, 'spec:\n  predictor: {}'),
+      'kind: InferenceService',
+    );
+
+    editor.shouldContainTextInModel('apiVersion: serving.kserve.io/v1beta1');
+    editor.shouldContainTextInModel('kind: InferenceService');
   });
 
   it('preserves annotations added in YAML through form edits and submit', () => {
@@ -824,6 +882,55 @@ spec: {}
     modelServingWizard.yaml.findUseSavedFormInputsButton().click();
     // The wizard is still usable instead of being replaced by a runtime error
     modelServingWizard.findModelDeploymentNameInput().should('exist');
+  });
+
+  it('lists what an invalid shape drops and continues to the form without it', () => {
+    setupWizardWithFormData();
+    modelServingWizard.yaml.findYAMLViewerToggle('YAML').click();
+
+    // Valid YAML, but refs must be a list: form fields would crash reading or applying it
+    editYaml(
+      (yaml) => yaml.replace(/\n(\s*)gateway: \{\}/, '\n$1gateway:\n$1  refs: invalid'),
+      'refs: invalid',
+    );
+
+    modelServingWizard.yaml.findYAMLViewerToggle('Form').click();
+    modelServingWizard.yaml
+      .findYamlErrorsModal()
+      .should(
+        'contain.text',
+        'spec.router.gateway.refs will be dropped: Expected array, received string',
+      );
+    modelServingWizard.yaml.findForceContinueToFormButton().click();
+    modelServingWizard.findModelDeploymentNameInput().should('have.value', MODEL_NAME);
+  });
+
+  it('drops an annotation that is not a string and keeps the rest of the metadata', () => {
+    setupWizardWithFormData();
+    modelServingWizard.yaml.findYAMLViewerToggle('YAML').click();
+
+    // An unquoted number: YAML doesn't read it as the string an annotation has to be
+    editYaml(
+      (yaml) =>
+        yaml.replace(/^(\s*)(.*openshift\.io\/display-name.*)$/m, '$1$2\n$1example.com/retries: 3'),
+      'example.com/retries: 3',
+    );
+
+    modelServingWizard.yaml.findYAMLViewerToggle('Form').click();
+    modelServingWizard.yaml
+      .findYamlErrorsModal()
+      .should(
+        'contain.text',
+        'metadata.annotations.example.com/retries will be dropped: Expected string, received number',
+      );
+    modelServingWizard.yaml.findForceContinueToFormButton().click();
+    modelServingWizard.findModelDeploymentNameInput().should('have.value', MODEL_NAME);
+
+    modelServingWizard.yaml.findYAMLViewerToggle('YAML').click();
+    expectYamlResource(({ metadata }) => {
+      expect(metadata.annotations).to.not.have.property('example.com/retries');
+      expect(metadata.annotations).to.have.property('openshift.io/display-name', MODEL_NAME);
+    });
   });
 
   it('falls back to YAML edit mode when an existing deployment cannot be displayed in the form', () => {

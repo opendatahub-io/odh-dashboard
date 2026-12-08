@@ -181,11 +181,44 @@ cd frontend && pnpm run test:cypress-ci -- --spec "**/testfile.cy.ts"
 
 ### Current Endpoints
 
-| Method | Path                 | Description                          |
-| ------ | -------------------- | ------------------------------------ |
-| GET    | `/healthcheck`       | Liveness probe                       |
-| GET    | `/api/v1/user`       | Returns authenticated user info      |
-| GET    | `/api/v1/namespaces` | List namespaces (dev/mock mode only) |
+| Method | Path                                                        | Description                                                   |
+| ------ | ----------------------------------------------------------- | ------------------------------------------------------------- |
+| GET    | `/healthcheck`                                              | Liveness probe                                                |
+| GET    | `/api/v1/user`                                              | Returns authenticated user info                               |
+| GET    | `/api/v1/namespaces`                                        | List namespaces (dev/mock mode only)                          |
+| GET    | `/api/v1/guardrails/templates`                              | List the platform template catalog                            |
+| GET    | `/api/v1/guardrails/templates/{name}`                       | Get a guardrail template with full file contents              |
+| GET    | `/api/v1/guardrails/configurations`                         | List guardrail configurations in a namespace                  |
+| POST   | `/api/v1/guardrails/configurations`                         | Create a configuration (config.yaml, template clone, or both) |
+| GET    | `/api/v1/guardrails/configurations/{name}`                  | Get a configuration with its file contents                    |
+| PUT    | `/api/v1/guardrails/configurations/{name}`                  | Update a configuration's config.yaml and description          |
+| DELETE | `/api/v1/guardrails/configurations/{name}`                  | Delete a configuration (blocked while attached, 409)          |
+| GET    | `/api/v1/guardrails/servers`                                | List NemoGuardrails servers in a namespace                    |
+| GET    | `/api/v1/guardrails/servers/{name}`                         | Get a server with its full specification                      |
+| PUT    | `/api/v1/guardrails/servers/{name}`                         | Atomic apply: create/update a server's complete desired state |
+| DELETE | `/api/v1/guardrails/servers/{name}`                         | Delete a server CR (configurations remain, detached)          |
+| POST   | `/api/v1/guardrails/servers/{name}/configs`                 | Attach configurations, creating the server when absent        |
+| DELETE | `/api/v1/guardrails/servers/{name}/configs/{configId}`      | Detach a configuration (last one deletes the server)          |
+| PUT    | `/api/v1/guardrails/servers/{name}/default`                 | Change the server's default configuration                     |
+| POST   | `/api/v1/guardrails/servers/{name}/configs/{configId}/test` | Test a configuration with a message                           |
+| GET    | `/api/v1/models`                                            | List served models available for wiring                       |
+
+Guardrails notes:
+
+- Templates are ConfigMaps labeled `nemo-guardrails-config=true` in the namespace configured by
+  `-guardrails-template-namespace` / `GUARDRAILS_TEMPLATE_NAMESPACE` (default `redhat-ods-applications`).
+  Platform catalog reads use the BFF's own credentials (after verifying the requester's token), like
+  the MLflow DashboardConfig pattern. Detail requests for a user namespace instead check the
+  requester's access to the named ConfigMap and read it with the requester's credentials.
+- Deployments are `NemoGuardrails` CRs (`trustyai.opendatahub.io/v1alpha1`) read with the requesting
+  user's token and gated by SelfSubjectAccessReviews matching the verbs performed. In normal
+  (`user_token`) mode Kubernetes enforces authorization natively on every operation; in internal
+  development mode the BFF's credential is used and the SSAR gates are the authorization boundary.
+- Each deployment reports its configuration sources: ConfigMaps referenced by `spec.nemoConfigs`,
+  classified as template (no model spec) or custom config (`config.yaml` declares `models:`).
+  Each `spec.nemoConfigs` entry carries `name` (the entry ID / `config_id` clients select),
+  `configMaps` (the ConfigMaps comprising that configuration), and `default` (serves requests
+  that omit `guardrails.config_id`).
 
 ---
 
