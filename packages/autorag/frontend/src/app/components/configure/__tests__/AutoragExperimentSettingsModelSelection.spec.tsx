@@ -263,6 +263,18 @@ describe('AutoragExperimentSettingsModelSelection', () => {
     expect(screen.queryByTestId('embedding-selected-count')).not.toBeInTheDocument();
     expect(screen.getByTestId('llm-models-card')).toBeInTheDocument();
     expect(screen.getByTestId('embedding-models-card')).toBeInTheDocument();
+    expect(screen.getByTestId('model-selection-grid-container')).toHaveClass(
+      'pf-v6-u-h-100',
+      'pf-v6-u-min-height',
+    );
+    expect(screen.getByTestId('model-selection-grid')).toHaveClass(
+      'pf-v6-u-flex-fill',
+      'pf-v6-u-min-height',
+    );
+    expect(screen.getByTestId('llm-models-table-container')).toHaveClass(
+      'pf-v6-u-flex-fill',
+      'pf-v6-u-min-height',
+    );
     const generationControls = screen.getByTestId('llm-selection-controls');
     expect(within(generationControls).queryByTestId('llm-selected-count')).not.toBeInTheDocument();
     expect(within(generationControls).getByTestId('llm-pagination')).toBeInTheDocument();

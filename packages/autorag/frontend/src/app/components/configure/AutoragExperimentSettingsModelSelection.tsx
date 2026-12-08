@@ -444,10 +444,16 @@ const ModelSelectionPanel: React.FC<ModelSelectionPanelProps> = ({
   }, [isHelpPopoverOpen]);
 
   return (
-    <GridItem span={12} md={6} data-testid={`${testId}-panel`}>
+    <GridItem span={12} md={6} className="pf-v6-u-min-height" data-testid={`${testId}-panel`}>
       <Card isFullHeight data-testid={`${modelType}-models-card`}>
-        <CardBody>
-          <Flex direction={{ default: 'column' }} gap={{ default: 'gapSm' }} data-testid={testId}>
+        <CardBody className="pf-v6-u-display-flex pf-v6-u-flex-direction-column pf-v6-u-min-height">
+          <Flex
+            direction={{ default: 'column' }}
+            gap={{ default: 'gapSm' }}
+            flex={{ default: 'flex_1' }}
+            className="pf-v6-u-min-height"
+            data-testid={testId}
+          >
             <Flex
               alignItems={{ default: 'alignItemsCenter' }}
               justifyContent={{ default: 'justifyContentSpaceBetween' }}
@@ -499,7 +505,10 @@ const ModelSelectionPanel: React.FC<ModelSelectionPanelProps> = ({
                 />
               </Flex>
             </Flex>
-            <div className="autorag-model-selection__table-container">
+            <div
+              className="autorag-model-selection__table-container pf-v6-u-flex-fill pf-v6-u-min-height"
+              data-testid={`${modelType}-models-table-container`}
+            >
               <Table
                 aria-label={`${label} table`}
                 data-testid={`${modelType}-models-table`}
@@ -653,68 +662,81 @@ const AutoragExperimentSettingsModelSelection: React.FC<
         {/* Product decision: source/model status is represented by this EmptyState while the
             access dropdown keeps one persistent instructional helper. */}
         {showModelTables ? (
-          <Grid hasGutter data-testid="model-selection-grid">
-            {MODEL_SECTIONS.map(({ modelType, label, description, testId }) => {
-              const isGeneration = modelType === 'llm';
-              const selectedModels = isGeneration ? generationModels : embeddingModels;
-              const oppositeSelectedModels = isGeneration ? embeddingModels : generationModels;
-              const onChange = isGeneration ? onGenerationModelsChange : onEmbeddingModelsChange;
-              const oppositeOnChange = isGeneration
-                ? onEmbeddingModelsChange
-                : onGenerationModelsChange;
+          /* Keep model cards in the same full-height body layout as the EmptyState. */
+          <Flex
+            direction={{ default: 'column' }}
+            flex={{ default: 'flex_1' }}
+            fullWidth={{ default: 'fullWidth' }}
+            className="pf-v6-u-h-100 pf-v6-u-min-height"
+            data-testid="model-selection-grid-container"
+          >
+            <Grid
+              hasGutter
+              className="pf-v6-u-flex-fill pf-v6-u-min-height"
+              data-testid="model-selection-grid"
+            >
+              {MODEL_SECTIONS.map(({ modelType, label, description, testId }) => {
+                const isGeneration = modelType === 'llm';
+                const selectedModels = isGeneration ? generationModels : embeddingModels;
+                const oppositeSelectedModels = isGeneration ? embeddingModels : generationModels;
+                const onChange = isGeneration ? onGenerationModelsChange : onEmbeddingModelsChange;
+                const oppositeOnChange = isGeneration
+                  ? onEmbeddingModelsChange
+                  : onGenerationModelsChange;
 
-              return (
-                <ModelSelectionPanel
-                  key={modelType}
-                  modelType={modelType}
-                  label={label}
-                  description={description}
-                  testId={testId}
-                  selectedModels={selectedModels}
-                  oppositeSelectedModels={oppositeSelectedModels}
-                  models={models}
-                  tableState={tableStates[modelType]}
-                  onTableStateChange={(state) =>
-                    setTableStates((current) => ({ ...current, [modelType]: state }))
-                  }
-                  onSelectAll={(isSelecting) => {
-                    if (!isSelecting) {
-                      onChange([]);
-                      return;
+                return (
+                  <ModelSelectionPanel
+                    key={modelType}
+                    modelType={modelType}
+                    label={label}
+                    description={description}
+                    testId={testId}
+                    selectedModels={selectedModels}
+                    oppositeSelectedModels={oppositeSelectedModels}
+                    models={models}
+                    tableState={tableStates[modelType]}
+                    onTableStateChange={(state) =>
+                      setTableStates((current) => ({ ...current, [modelType]: state }))
                     }
+                    onSelectAll={(isSelecting) => {
+                      if (!isSelecting) {
+                        onChange([]);
+                        return;
+                      }
 
-                    const oppositeSelectedModelIds = new Set(oppositeSelectedModels);
-                    const selectedIds = models
-                      .filter((model) => model.ready && !oppositeSelectedModelIds.has(model.id))
-                      .map((model) => model.id)
-                      .toSorted((a, b) => a.localeCompare(b));
-                    const selectedIdSet = new Set(selectedIds);
-                    const updatedOppositeModels = oppositeSelectedModels.filter(
-                      (id) => !selectedIdSet.has(id),
-                    );
+                      const oppositeSelectedModelIds = new Set(oppositeSelectedModels);
+                      const selectedIds = models
+                        .filter((model) => model.ready && !oppositeSelectedModelIds.has(model.id))
+                        .map((model) => model.id)
+                        .toSorted((a, b) => a.localeCompare(b));
+                      const selectedIdSet = new Set(selectedIds);
+                      const updatedOppositeModels = oppositeSelectedModels.filter(
+                        (id) => !selectedIdSet.has(id),
+                      );
 
-                    onChange(selectedIds);
-                    oppositeOnChange(updatedOppositeModels);
-                  }}
-                  onToggleModel={(model, isSelecting) => {
-                    if (!model.ready) {
-                      return;
-                    }
-                    const updated = isSelecting
-                      ? [
-                          ...selectedModels.filter((selectedModel) => selectedModel !== model.id),
-                          model.id,
-                        ]
-                      : selectedModels.filter((selectedModel) => selectedModel !== model.id);
-                    onChange(updated.toSorted((a, b) => a.localeCompare(b)));
-                    if (isSelecting) {
-                      oppositeOnChange(oppositeSelectedModels.filter((id) => id !== model.id));
-                    }
-                  }}
-                />
-              );
-            })}
-          </Grid>
+                      onChange(selectedIds);
+                      oppositeOnChange(updatedOppositeModels);
+                    }}
+                    onToggleModel={(model, isSelecting) => {
+                      if (!model.ready) {
+                        return;
+                      }
+                      const updated = isSelecting
+                        ? [
+                            ...selectedModels.filter((selectedModel) => selectedModel !== model.id),
+                            model.id,
+                          ]
+                        : selectedModels.filter((selectedModel) => selectedModel !== model.id);
+                      onChange(updated.toSorted((a, b) => a.localeCompare(b)));
+                      if (isSelecting) {
+                        oppositeOnChange(oppositeSelectedModels.filter((id) => id !== model.id));
+                      }
+                    }}
+                  />
+                );
+              })}
+            </Grid>
+          </Flex>
         ) : (
           <Flex
             flex={{ default: 'flex_1' }}
