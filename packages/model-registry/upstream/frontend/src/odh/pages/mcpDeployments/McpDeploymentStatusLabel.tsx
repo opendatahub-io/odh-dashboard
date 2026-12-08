@@ -18,6 +18,7 @@ const statusIconMap: Record<McpDeploymentStatusInfo['status'], React.ReactNode> 
   danger: <ExclamationCircleIcon />,
   warning: <ExclamationTriangleIcon />,
   info: <InProgressIcon />,
+  neutral: undefined,
 };
 
 const McpDeploymentStatusLabel: React.FC<McpDeploymentStatusLabelProps> = ({ conditions }) => {
@@ -25,7 +26,11 @@ const McpDeploymentStatusLabel: React.FC<McpDeploymentStatusLabelProps> = ({ con
 
   return (
     <Popover bodyContent={popoverBody} data-testid="mcp-deployment-status-popover">
-      <Label status={status} icon={statusIconMap[status]} data-testid="mcp-deployment-status-label">
+      <Label
+        status={status === 'neutral' ? undefined : status}
+        icon={statusIconMap[status]}
+        data-testid="mcp-deployment-status-label"
+      >
         {label}
       </Label>
     </Popover>

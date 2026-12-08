@@ -7,3 +7,11 @@
     --pf-v6-l-stack--m-gutter--Gap: var(--pf-t--global--spacer--sm);
   }
 }
+
+// Keep the scrolling form body usable when a sibling footer grows tall (e.g. the workbench
+// edit footer stacking the invalid-profile and restart alerts above its actions). Without a
+// floor, the footer's natural height squeezes this section to 0px; with it, the page column
+// overflows and scrolls, keeping both the form and the footer reachable.
+.odh-dashboard-applications-page__scroll-content {
+  min-height: 25vh;
+}

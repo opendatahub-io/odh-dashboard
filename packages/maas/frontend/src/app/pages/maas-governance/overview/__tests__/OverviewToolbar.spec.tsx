@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import '@testing-library/jest-dom';
 import OverviewToolbar from '~/app/pages/maas-governance/overview/OverviewToolbar';
-import { ModelOverviewItem } from '~/app/types/subscriptions';
+import { GroupOverviewItem, ModelOverviewItem } from '~/app/types/subscriptions';
 import { initialOverviewFilterData } from '~/app/pages/maas-governance/overview/const';
 import { TrackingProvider } from '~/__tests__/unit/testUtils/TrackingProvider';
 
@@ -20,17 +20,36 @@ const modelRow = (
   authPolicies: [],
 });
 
-const renderToolbar = (rows: ModelOverviewItem[]) =>
+const groupRow = (modelDisplayName?: string): GroupOverviewItem => ({
+  name: 'data-science',
+  subscriptions: [
+    {
+      name: 'team-sub',
+      modelRefs: [
+        {
+          name: 'granite-3-8b-instruct',
+          namespace: 'maas-models',
+          displayName: modelDisplayName,
+          tokenRateLimits: [],
+        },
+      ],
+    },
+  ],
+  authPolicies: [],
+});
+
+const renderToolbar = (rows: ModelOverviewItem[], groupRows: GroupOverviewItem[]) =>
   render(
-    <TrackingProvider trackEvent={jest.fn()}>
-      <MemoryRouter>
+    <MemoryRouter>
+      <TrackingProvider>
         <OverviewToolbar
           filterData={initialOverviewFilterData}
           onFilterUpdate={jest.fn()}
           rows={rows}
+          groupRows={groupRows}
         />
-      </MemoryRouter>
-    </TrackingProvider>,
+      </TrackingProvider>
+    </MemoryRouter>,
   );
 
 const selectModelFilter = async (user: ReturnType<typeof userEvent.setup>) => {
@@ -44,14 +63,15 @@ const selectModelFilter = async (user: ReturnType<typeof userEvent.setup>) => {
 };
 
 describe('OverviewToolbar', () => {
-  const user = userEvent.setup();
+  let user: ReturnType<typeof userEvent.setup>;
 
   beforeEach(() => {
+    user = userEvent.setup();
     jest.clearAllMocks();
   });
 
   it('should collapse same-name models registered in multiple projects into one option', async () => {
-    renderToolbar([modelRow('project-a', 'Granite A'), modelRow('project-b', 'Granite B')]);
+    renderToolbar([modelRow('project-a', 'Granite A'), modelRow('project-b', 'Granite B')], []);
 
     await selectModelFilter(user);
 
@@ -65,15 +85,16 @@ describe('OverviewToolbar', () => {
   it('should select the model by resource name through the real typeahead', async () => {
     const onFilterUpdate = jest.fn();
     render(
-      <TrackingProvider trackEvent={jest.fn()}>
-        <MemoryRouter>
+      <MemoryRouter>
+        <TrackingProvider>
           <OverviewToolbar
             filterData={initialOverviewFilterData}
             onFilterUpdate={onFilterUpdate}
             rows={[modelRow('project-a', 'Granite A'), modelRow('project-b', 'Granite B')]}
+            groupRows={[]}
           />
-        </MemoryRouter>
-      </TrackingProvider>,
+        </TrackingProvider>
+      </MemoryRouter>,
     );
 
     await selectModelFilter(user);
@@ -86,13 +107,36 @@ describe('OverviewToolbar', () => {
   });
 
   it('should keep model descriptions searchable from every project registration', async () => {
-    renderToolbar([
-      modelRow('project-a', 'Granite A', 'A compact instruct model'),
-      modelRow('project-b', 'Granite B', 'A larger instruct model'),
-    ]);
+    renderToolbar(
+      [
+        modelRow('project-a', 'Granite A', 'A compact instruct model'),
+        modelRow('project-b', 'Granite B', 'A larger instruct model'),
+      ],
+      [],
+    );
 
     const combobox = await selectModelFilter(user);
     await user.type(combobox, 'compact instruct');
+
+    expect(await screen.findByRole('option', { name: 'Granite A' })).toBeInTheDocument();
+  });
+
+  it('should not overwrite a registered model label with a group reference lacking a display name', async () => {
+    renderToolbar([modelRow('maas-models', 'Granite A')], [groupRow(undefined)]);
+
+    await selectModelFilter(user);
+
+    const option = await screen.findByRole('option', { name: /granite a/i });
+    expect(option).toHaveTextContent('Granite A');
+  });
+
+  it('should keep a registered label and search a conflicting reference label as an alias', async () => {
+    renderToolbar([modelRow('maas-models', 'Granite A')], [groupRow('Custom Granite')]);
+
+    const combobox = await selectModelFilter(user);
+    expect(await screen.findByRole('option', { name: 'Granite A' })).toBeInTheDocument();
+
+    await user.type(combobox, 'Custom Granite');
 
     expect(await screen.findByRole('option', { name: 'Granite A' })).toBeInTheDocument();
   });
