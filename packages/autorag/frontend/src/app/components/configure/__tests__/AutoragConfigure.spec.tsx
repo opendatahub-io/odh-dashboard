@@ -171,6 +171,7 @@ jest.mock('@odh-dashboard/autox-core/ui/components/feature', () => {
     },
     SecretSelector: ({
       onChange,
+      onResolvedSelection,
       value,
       dataTestId,
     }: {
@@ -185,6 +186,12 @@ jest.mock('@odh-dashboard/autox-core/ui/components/feature', () => {
             }
           | undefined,
       ) => void;
+      onResolvedSelection?: (secret: {
+        uuid: string;
+        name: string;
+        data: Record<string, string>;
+        type?: string;
+      }) => void;
       value?: string;
       dataTestId?: string;
     }) => (
@@ -230,6 +237,19 @@ jest.mock('@odh-dashboard/autox-core/ui/components/feature', () => {
           }
         >
           Select Invalid Secret
+        </button>
+        <button
+          data-testid={`${dataTestId}-resolve-invalid-secret`}
+          onClick={() =>
+            onResolvedSelection?.({
+              uuid: 'secret-1',
+              name: 'Test Secret 1',
+              data: {},
+              type: 's3',
+            })
+          }
+        >
+          Resolve Invalid Secret
         </button>
         {value && (
           <div data-testid={`${dataTestId}-value`}>
@@ -2892,6 +2912,17 @@ describe('AutoragConfigure', () => {
       // Verify the "Browse bucket" button is enabled
       const browseButton = screen.getByRole('button', { name: 'Browse bucket' });
       expect(browseButton).toBeEnabled();
+    });
+
+    it('should clear a retained S3 form value when its resolved Secret is invalid', () => {
+      renderComponent();
+
+      fireEvent.click(screen.getByTestId('aws-secret-selector-select-secret-1'));
+      expect(getLatestFormValues().input_data_secret_name).toBe('Test Secret 1');
+
+      fireEvent.click(screen.getByTestId('aws-secret-selector-resolve-invalid-secret'));
+
+      expect(getLatestFormValues().input_data_secret_name).toBe('');
     });
 
     it('should allow opening the model selection error state when model loading fails', async () => {

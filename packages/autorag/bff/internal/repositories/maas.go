@@ -439,14 +439,20 @@ func (r *SubscriptionMaaSService) PrepareSubscriptionSecret(
 			expiresAt.After(time.Now().Add(maasKeyRunway)) &&
 			strings.TrimSpace(string(current.Data["MAAS_BASE_URL"])) != "" &&
 			strings.TrimSpace(string(current.Data["MAAS_API_KEY"])) != "" {
-			return &SubscriptionSecretRotation{
-				Namespace:        namespace,
-				SecretName:       secretName,
-				SubscriptionName: subscriptionName,
-				Principal:        principal,
-				KeyID:            current.Annotations[maasKeyIDAnnotation],
-				Reused:           true,
-			}, nil
+			active, statusErr := r.generatedKeyIsActive(ctx, principal, subscriptionName, current)
+			if statusErr != nil {
+				return nil, fmt.Errorf("failed to verify generated MaaS key status: %w", statusErr)
+			}
+			if active {
+				return &SubscriptionSecretRotation{
+					Namespace:        namespace,
+					SecretName:       secretName,
+					SubscriptionName: subscriptionName,
+					Principal:        principal,
+					KeyID:            current.Annotations[maasKeyIDAnnotation],
+					Reused:           true,
+				}, nil
+			}
 		}
 	}
 
@@ -582,6 +588,15 @@ func (r *SubscriptionMaaSService) PrepareSecretForRetry(
 			secretName,
 		)
 	}
+	expectedSecretName := SubscriptionSecretNameForPrincipal(subscriptionName, namespace, principal)
+	if secretName != expectedSecretName {
+		return fmt.Errorf(
+			"%w: generated MaaS Secret %q does not match the expected principal-scoped name %q",
+			ErrMaaSLifecycleRecoveryPending,
+			secretName,
+			expectedSecretName,
+		)
+	}
 
 	rotation, err := r.PrepareSubscriptionSecret(ctx, namespace, subscriptionName)
 	if err != nil {
@@ -594,6 +609,33 @@ func (r *SubscriptionMaaSService) PrepareSecretForRetry(
 		)
 	}
 	return nil
+}
+
+func (r *SubscriptionMaaSService) generatedKeyIsActive(
+	ctx context.Context,
+	principal,
+	subscriptionName string,
+	secret *v1.Secret,
+) (bool, error) {
+	keyID := strings.TrimSpace(secret.Annotations[maasKeyIDAnnotation])
+	keys, err := r.maasBFFClient.SearchAPIKeys(ctx, models.MaaSAPIKeySearchRequest{
+		Filters: &models.MaaSAPIKeySearchFilters{
+			Username:     principal,
+			Subscription: subscriptionName,
+			Status:       []string{"active"},
+		},
+		Pagination: &models.MaaSAPIKeySearchPagination{Limit: 100},
+	})
+	if err != nil {
+		return false, err
+	}
+	for _, key := range keys {
+		if strings.TrimSpace(key.ID) == keyID &&
+			strings.EqualFold(strings.TrimSpace(key.Status), "active") {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // ValidateManualSecret prevents the manual selector from bypassing the

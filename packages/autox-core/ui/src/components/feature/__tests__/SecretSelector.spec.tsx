@@ -287,6 +287,114 @@ describe('SecretSelector', () => {
     );
   });
 
+  it('should wait for a background refresh before resolving a retained valueName', async () => {
+    const onChange = jest.fn();
+    const onResolvedSelection = jest.fn();
+    const { rerender } = render(
+      <SecretSelector
+        namespace="test"
+        valueName="valid-secret"
+        onChange={onChange}
+        onResolvedSelection={onResolvedSelection}
+      />,
+    );
+
+    mockUseSecretsQuery.mockReturnValue({
+      data: secrets,
+      isPending: false,
+      isFetching: true,
+      error: null,
+      refetch: jest.fn(),
+    } as never);
+    rerender(
+      <SecretSelector
+        namespace="test"
+        valueName="valid-secret"
+        onChange={onChange}
+        onResolvedSelection={onResolvedSelection}
+      />,
+    );
+
+    expect(screen.queryByText('valid-secret')).not.toBeInTheDocument();
+    expect(onChange).not.toHaveBeenCalledWith(undefined);
+    expect(onResolvedSelection).not.toHaveBeenCalled();
+
+    mockUseSecretsQuery.mockReturnValue({
+      data: secrets,
+      isPending: false,
+      isFetching: false,
+      error: null,
+      refetch: jest.fn(),
+    } as never);
+    rerender(
+      <SecretSelector
+        namespace="test"
+        valueName="valid-secret"
+        onChange={onChange}
+        onResolvedSelection={onResolvedSelection}
+      />,
+    );
+
+    await waitFor(() =>
+      expect(onResolvedSelection).toHaveBeenCalledWith({ ...secrets[0], invalid: false }),
+    );
+  });
+
+  it('should re-resolve a retained valueName when required-key validity changes', async () => {
+    const onResolvedSelection = jest.fn();
+    const { rerender } = render(
+      <SecretSelector
+        namespace="test"
+        valueName="valid-secret"
+        onChange={jest.fn()}
+        onResolvedSelection={onResolvedSelection}
+        additionalRequiredKeys={{ storage: ['REQUIRED'] }}
+      />,
+    );
+
+    mockUseSecretsQuery.mockReturnValue({
+      data: secrets,
+      isPending: false,
+      isFetching: false,
+      error: null,
+      refetch: jest.fn(),
+    } as never);
+    rerender(
+      <SecretSelector
+        namespace="test"
+        valueName="valid-secret"
+        onChange={jest.fn()}
+        onResolvedSelection={onResolvedSelection}
+        additionalRequiredKeys={{ storage: ['REQUIRED'] }}
+      />,
+    );
+    await waitFor(() =>
+      expect(onResolvedSelection).toHaveBeenCalledWith({ ...secrets[0], invalid: false }),
+    );
+
+    const invalidatedSecret = { ...secrets[0], data: {} };
+    mockUseSecretsQuery.mockReturnValue({
+      data: [invalidatedSecret],
+      isPending: false,
+      isFetching: false,
+      error: null,
+      refetch: jest.fn(),
+    } as never);
+    rerender(
+      <SecretSelector
+        namespace="test"
+        valueName="valid-secret"
+        onChange={jest.fn()}
+        onResolvedSelection={onResolvedSelection}
+        additionalRequiredKeys={{ storage: ['REQUIRED'] }}
+      />,
+    );
+
+    await waitFor(() =>
+      expect(onResolvedSelection).toHaveBeenLastCalledWith({ ...invalidatedSecret, invalid: true }),
+    );
+  });
+
   it('should preserve a newly available valueName after a refreshed result', () => {
     const onChange = jest.fn();
     const refreshedSecret = { ...secrets[0], uuid: 'new-uuid', name: 'new-secret' };

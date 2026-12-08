@@ -57,6 +57,54 @@ func TestK8sClientPersistsGenericResources(t *testing.T) {
 	}
 }
 
+func TestK8sClientRejectsStaleResourceVersionPatches(t *testing.T) {
+	client := &K8sClient{}
+	ctx := context.Background()
+	gvr := schema.GroupVersionResource{Version: "v1", Resource: "configmaps"}
+	object := &unstructured.Unstructured{Object: map[string]interface{}{
+		"metadata": map[string]interface{}{"name": "config", "namespace": "ns"},
+		"data":     map[string]interface{}{"value": "initial"},
+	}}
+
+	created, err := client.CreateResource(ctx, gvr, "ns", object)
+	if err != nil {
+		t.Fatal(err)
+	}
+	updated, err := client.PatchResource(
+		ctx,
+		gvr,
+		"ns",
+		"config",
+		types.MergePatchType,
+		[]byte(`{"metadata":{"resourceVersion":"`+created.GetResourceVersion()+`"},"data":{"value":"updated"}}`),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = client.PatchResource(
+		ctx,
+		gvr,
+		"ns",
+		"config",
+		types.MergePatchType,
+		[]byte(`{"metadata":{"resourceVersion":"`+created.GetResourceVersion()+`"},"data":{"value":"stale"}}`),
+	)
+	if !apierrors.IsConflict(err) {
+		t.Fatalf("stale patch error = %v, want Conflict", err)
+	}
+	stored, err := client.GetResource(ctx, gvr, "ns", "config")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if value, _, _ := unstructured.NestedString(stored.Object, "data", "value"); value != "updated" {
+		t.Fatalf("stored value = %q, want successful patch value", value)
+	}
+	if stored.GetResourceVersion() != updated.GetResourceVersion() {
+		t.Fatalf("stored resourceVersion = %q, want %q", stored.GetResourceVersion(), updated.GetResourceVersion())
+	}
+}
+
 func TestK8sClientListsStoredResourcesAndAssignsFreshVersions(t *testing.T) {
 	client := &K8sClient{}
 	ctx := context.Background()

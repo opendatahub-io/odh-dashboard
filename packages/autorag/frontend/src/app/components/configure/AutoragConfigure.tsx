@@ -918,6 +918,12 @@ function AutoragConfigure({
                                       : true;
                                     preserveInitialStorageHydrationRef.current = true;
                                     setSelectedSecret({ ...secret, invalid });
+                                    // A retained Secret can resolve after the form remounts. Keep
+                                    // invalid restored connections out of the submit gate even
+                                    // when the Secret name was already retained by React Hook Form.
+                                    setValue('input_data_secret_name', invalid ? '' : secret.name, {
+                                      shouldValidate: true,
+                                    });
                                   }}
                                   onRefreshReady={(refresh) => {
                                     secretsRefreshRef.current = refresh;

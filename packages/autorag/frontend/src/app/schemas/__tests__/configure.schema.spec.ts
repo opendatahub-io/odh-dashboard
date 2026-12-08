@@ -94,6 +94,23 @@ describe('Configure Schema', () => {
     expect(result.success).toBe(false);
   });
 
+  it('should reject a missing MaaS source while retaining the database connection', () => {
+    const result = schema.full.safeParse({
+      ...validData,
+      maas_secret_name: '',
+    });
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.error.issues).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            path: ['maas_secret_name'],
+          }),
+        ]),
+      );
+    }
+  });
+
   it('should accept a subscription source without a manual Secret', () => {
     const result = schema.full.safeParse({
       ...validData,

@@ -170,6 +170,9 @@ func TestPrepareSubscriptionSecretReusesValidPrincipalScopedSecret(t *testing.T)
 		},
 	}, &mockMaaSBFFClient{
 		subscriptions: []models.MaaSSubscription{{Name: "enterprise"}},
+		searchKeysFn: func(models.MaaSAPIKeySearchRequest) ([]models.MaaSAPIKeyMetadata, error) {
+			return []models.MaaSAPIKeyMetadata{{ID: "existing-key", Status: "active"}}, nil
+		},
 		createKeyFn: func(models.MaaSAPIKeyCreateRequest) (models.MaaSAPIKeyCreateResponse, error) {
 			createCalls++
 			return models.MaaSAPIKeyCreateResponse{}, errors.New("should not create")
@@ -182,6 +185,73 @@ func TestPrepareSubscriptionSecretReusesValidPrincipalScopedSecret(t *testing.T)
 	assert.True(t, rotation.Reused)
 	assert.Equal(t, "existing-key", rotation.KeyID)
 	assert.Equal(t, 0, createCalls)
+}
+
+func TestPrepareSubscriptionSecretRotatesOwnedSecretWhenMaaSKeyIsRevoked(t *testing.T) {
+	expiresAt := time.Now().Add(18 * time.Hour).UTC()
+	name := SubscriptionSecretNameForPrincipal("enterprise", "ns", "alice@example.com")
+	newExpiry := time.Now().Add(24 * time.Hour).UTC()
+	createCalls := 0
+	repo := newSubscriptionRepository(t, &mockK8sService{
+		getSecretFn: func(context.Context, string, string) (*v1.Secret, error) {
+			return &v1.Secret{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      name,
+					Namespace: "ns",
+					Annotations: map[string]string{
+						maasGeneratedAnnotation:    maasGeneratedValue,
+						maasSubscriptionAnnotation: "enterprise",
+						maasPrincipalAnnotation:    "alice@example.com",
+						maasKeyIDAnnotation:        "revoked-key",
+						maasExpiresAtAnnotation:    expiresAt.Format(time.RFC3339),
+					},
+				},
+				Data: map[string][]byte{
+					"MAAS_BASE_URL": []byte("https://maas.example.com"),
+					"MAAS_API_KEY":  []byte("revoked-value"),
+				},
+			}, nil
+		},
+		patchResourceFn: func(
+			_ context.Context,
+			_ schema.GroupVersionResource,
+			_,
+			_ string,
+			_ types.PatchType,
+			_ []byte,
+		) (*unstructured.Unstructured, error) {
+			return mustUnstructuredSecret(t, generatedSecret(
+				name,
+				"ns",
+				"enterprise",
+				"alice@example.com",
+				"replacement-key",
+				"https://maas.example.com",
+				"replacement-value",
+				newExpiry,
+			)), nil
+		},
+	}, &mockMaaSBFFClient{
+		subscriptions: []models.MaaSSubscription{{Name: "enterprise"}},
+		searchKeysFn: func(models.MaaSAPIKeySearchRequest) ([]models.MaaSAPIKeyMetadata, error) {
+			return []models.MaaSAPIKeyMetadata{{ID: "revoked-key", Status: "revoked"}}, nil
+		},
+		createKeyFn: func(models.MaaSAPIKeyCreateRequest) (models.MaaSAPIKeyCreateResponse, error) {
+			createCalls++
+			return models.MaaSAPIKeyCreateResponse{
+				ID:        "replacement-key",
+				Key:       "replacement-value",
+				ExpiresAt: &newExpiry,
+			}, nil
+		},
+	})
+
+	rotation, err := repo.PrepareSubscriptionSecret(subscriptionContext(), "ns", "enterprise")
+	require.NoError(t, err)
+	require.NotNil(t, rotation)
+	assert.False(t, rotation.Reused)
+	assert.Equal(t, "replacement-key", rotation.KeyID)
+	assert.Equal(t, 1, createCalls)
 }
 
 func TestPrepareSubscriptionSecretDoesNotReuseIncompleteConnection(t *testing.T) {
@@ -358,6 +428,11 @@ func TestPrepareSubscriptionSecretRotatesNearExpiryWithoutRevokingPreviousKey(t 
 	decodedKey, err := base64.StdEncoding.DecodeString(encodedKey)
 	require.NoError(t, err)
 	assert.Equal(t, "new-key-value", string(decodedKey))
+	encodedBaseURL, ok := data["MAAS_BASE_URL"].(string)
+	require.True(t, ok)
+	decodedBaseURL, err := base64.StdEncoding.DecodeString(encodedBaseURL)
+	require.NoError(t, err)
+	assert.Equal(t, "https://maas.example.com:443", string(decodedBaseURL))
 }
 
 func TestPrepareSubscriptionSecretRejectsLegacySharedSecret(t *testing.T) {
@@ -440,6 +515,9 @@ func TestPrepareSecretForRetryReusesOwnedGeneratedSecret(t *testing.T) {
 		},
 	}, &mockMaaSBFFClient{
 		subscriptions: []models.MaaSSubscription{{Name: "enterprise"}},
+		searchKeysFn: func(models.MaaSAPIKeySearchRequest) ([]models.MaaSAPIKeyMetadata, error) {
+			return []models.MaaSAPIKeyMetadata{{ID: "existing-key", Status: "active"}}, nil
+		},
 		createKeyFn: func(models.MaaSAPIKeyCreateRequest) (models.MaaSAPIKeyCreateResponse, error) {
 			createCalls++
 			return models.MaaSAPIKeyCreateResponse{}, errors.New("should not create")
@@ -554,6 +632,46 @@ func TestPrepareSecretForRetryRejectsGeneratedSecretOwnedByAnotherPrincipal(t *t
 	)
 	require.Error(t, err)
 	assert.ErrorIs(t, err, ErrMaaSLifecycleRecoveryPending)
+}
+
+func TestPrepareSecretForRetryRejectsNonCanonicalGeneratedSecretName(t *testing.T) {
+	wrongName := "autorag-maas-enterprise-wrong"
+	createCalls := 0
+	repo := newSubscriptionRepository(t, &mockK8sService{
+		getSecretFn: func(context.Context, string, string) (*v1.Secret, error) {
+			return &v1.Secret{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      wrongName,
+					Namespace: "ns",
+					Annotations: map[string]string{
+						maasGeneratedAnnotation:    maasGeneratedValue,
+						maasSubscriptionAnnotation: "enterprise",
+						maasPrincipalAnnotation:    "alice@example.com",
+						maasKeyIDAnnotation:        "key-id",
+						maasExpiresAtAnnotation:    time.Now().Add(18 * time.Hour).UTC().Format(time.RFC3339),
+					},
+				},
+				Data: map[string][]byte{
+					"MAAS_BASE_URL": []byte("https://maas.example.com"),
+					"MAAS_API_KEY":  []byte("value"),
+				},
+			}, nil
+		},
+	}, &mockMaaSBFFClient{
+		createKeyFn: func(models.MaaSAPIKeyCreateRequest) (models.MaaSAPIKeyCreateResponse, error) {
+			createCalls++
+			return models.MaaSAPIKeyCreateResponse{}, nil
+		},
+	})
+
+	err := repo.MaaSConnectionService().PrepareSecretForRetry(
+		subscriptionContext(),
+		"ns",
+		wrongName,
+	)
+	require.Error(t, err)
+	assert.ErrorIs(t, err, ErrMaaSLifecycleRecoveryPending)
+	assert.Zero(t, createCalls)
 }
 
 func TestPrepareSubscriptionSecretPreservesOldSecretOnWriteFailure(t *testing.T) {

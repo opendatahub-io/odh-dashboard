@@ -1254,11 +1254,13 @@ describe('AutoragReconfigureLoader', () => {
       ]);
     });
     await screen.findByTestId('configure-page');
-    expect(capturedProps.initialDatabaseSecret).toMatchObject({
-      uuid: 'database-uuid',
-      name: 'database',
-      invalid: false,
-    });
+    await waitFor(() =>
+      expect(capturedProps.initialDatabaseSecret).toMatchObject({
+        uuid: 'database-uuid',
+        name: 'database',
+        invalid: false,
+      }),
+    );
     expect(mockWarning).not.toHaveBeenCalled();
   });
 });

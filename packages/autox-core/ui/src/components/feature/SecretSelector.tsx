@@ -82,6 +82,7 @@ const SecretSelector: React.FC<SecretSelectorProps> = ({
   const {
     data: secrets,
     isPending: loading,
+    isFetching,
     error,
     refetch,
   } = useSecretsQuery(namespace, type, provider);
@@ -91,7 +92,7 @@ const SecretSelector: React.FC<SecretSelectorProps> = ({
     onRefreshReady?.(refresh);
   }, [refresh, onRefreshReady]);
 
-  const loaded = !loading;
+  const loaded = !loading && !isFetching;
   const availableSecrets = React.useMemo(() => {
     const allSecrets = Array.isArray(secrets) ? secrets : [];
     if (!isDatabaseSecretType(type)) {
@@ -187,12 +188,12 @@ const SecretSelector: React.FC<SecretSelectorProps> = ({
     if (!secret) {
       return;
     }
-    const selectionKey = `${secret.name}:${secret.uuid}`;
+    const missingKeys = validateSecretKeys(secret);
+    const selectionKey = `${secret.name}:${secret.uuid}:${missingKeys.length > 0}`;
     if (resolvedSelectionRef.current === selectionKey) {
       return;
     }
     resolvedSelectionRef.current = selectionKey;
-    const missingKeys = validateSecretKeys(secret);
     onResolvedSelection?.({ ...secret, invalid: missingKeys.length > 0 });
   }, [availableSecrets, error, loaded, onResolvedSelection, validateSecretKeys, valueName]);
 

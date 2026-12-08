@@ -581,6 +581,10 @@ func TestUpsertSecret(t *testing.T) {
 		if !dataPresent || removedData != nil {
 			t.Fatalf("removed data key was not explicitly cleared: %v", patchObject["data"])
 		}
+		keptData, keepPresent := patchObject["data"].(map[string]interface{})["keep"]
+		if !keepPresent || keptData != nil {
+			t.Fatalf("replaced data key was not explicitly cleared: %v", patchObject["data"])
+		}
 		if patchObject["type"] != string(v1.SecretTypeOpaque) {
 			t.Fatalf("type = %v, want %q", patchObject["type"], v1.SecretTypeOpaque)
 		}
