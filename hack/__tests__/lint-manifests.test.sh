@@ -7,6 +7,10 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$repo_root"
 
+# Keep caller exports from changing individual case expectations or writing
+# into the caller's GitHub step output.
+unset KUBE_LINTER_FAIL_ON_FINDINGS KUBE_LINTER_SARIF_DIR KUBE_LINTER_HELM_BIN_DIR GITHUB_OUTPUT
+
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/lint-manifests-test.XXXXXX")"
 trap 'rm -rf -- "$tmp"' EXIT
 
@@ -67,6 +71,23 @@ YAML
     printf 'apiVersion: v1\n'
     exit 141
     ;;
+  mixed)
+    cat <<'YAML'
+---
+# comment-only document
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: first
+---
+# comment attached to a real object
+apiVersion: v1
+kind: Secret
+metadata:
+  name: second
+YAML
+    ;;
   *)
     printf 'unknown render mode %s\n' "$RENDER_MODE" >&2
     exit 2
@@ -97,7 +118,7 @@ done
 
 [ -n "$text_out" ] || { printf 'missing plain output path\n' >&2; exit 2; }
 [ -n "$sarif_out" ] || { printf 'missing sarif output path\n' >&2; exit 2; }
-cat >/dev/null
+cat > "$FAKE_LINTER_STDIN"
 printf 'KubeLinter\n' > "$text_out"
 
 write_report() {
@@ -166,6 +187,7 @@ chmod +x "$tmp/awk-fail/awk"
 
 export FAKE_RENDERER="$tmp/render.sh"
 export FAKE_LINTER="$tmp/lint.sh"
+export FAKE_LINTER_STDIN="$tmp/linter-stdin"
 test_path="$bin:$PATH"
 
 passes=0
@@ -219,6 +241,26 @@ run_case "operational failure fails" 1 "lint could not complete" \
   RENDER_MODE=clean LINT_MODE=operational
 run_case "invalid advisory mode fails" 1 "KUBE_LINTER_FAIL_ON_FINDINGS must be" \
   RENDER_MODE=clean LINT_MODE=clean KUBE_LINTER_FAIL_ON_FINDINGS=maybe
+
+set +e
+output="$(env PATH="$test_path" RENDER_MODE=mixed LINT_MODE=clean \
+  bash ./hack/lint-manifests.sh test-profile "$entry" fake-renderer 2>&1)"
+status=$?
+set -e
+object_count="$(grep -c '^apiVersion:' "$FAKE_LINTER_STDIN" || true)"
+if [ "$status" -eq 0 ] &&
+  [ "$object_count" -eq 2 ] &&
+  grep -qx 'kind: ConfigMap' "$FAKE_LINTER_STDIN" &&
+  grep -qx 'kind: Secret' "$FAKE_LINTER_STDIN" &&
+  grep -Fq '# comment attached to a real object' "$FAKE_LINTER_STDIN" &&
+  ! grep -Fq '# comment-only document' "$FAKE_LINTER_STDIN"; then
+  printf 'ok - normalization preserves objects and drops comment-only documents\n'
+  passes=$((passes + 1))
+else
+  printf 'not ok - normalization preserves objects and drops comment-only documents: exit %s, objects %s\n%s\n' \
+    "$status" "$object_count" "$output"
+  failures=$((failures + 1))
+fi
 
 sarif_dir="$tmp/sarif"
 github_output="$tmp/github-output"
